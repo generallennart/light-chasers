@@ -30,6 +30,7 @@ var parked: Dictionary = {}      # ship_id -> true: spare ship waiting at base, 
 var spares_made: Array = [0, 0]  # spare ships each team got so far
 var players_seen: Array = [0, 0] # players each team had
 var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
+var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
 var stats: Array = [{}, {}]      # per team counters for tests and the log
@@ -61,6 +62,7 @@ func _ready() -> void:
 	view.econ = self
 	add_child(view)
 	if multiplayer.is_server():
+		print("[econ] economy on (%s match)" % ("galaxy" if arena.get("galaxy") != null else "test"))
 		_spawn_bases.call_deferred()
 	for a in OS.get_cmdline_user_args():
 		if a == "--econ-test" or a == "--greed-test":
@@ -732,6 +734,8 @@ func _finish(j: Dictionary) -> void:
 	if s == null:
 		return
 	owner_of[id] = j.peer
+	if j.free:
+		jumps_left[id] = EconDefs.START_JUMPS
 	if j.free and not j.get("seat", false):
 		parked[id] = true
 	arena.log_event("printed", {"team": j.team, "design": j.design, "free": j.free, "ghosts": j.get("ghosts", []).size(), "minute": snappedf(time / 60.0, 0.01)})
@@ -764,6 +768,12 @@ func _spawn_bases() -> void:
 	while players_seen.size() < teams:
 		players_seen.append(0)
 		spares_made.append(0)
+	while stats.size() < teams:
+		stats.append({})
+	# Ships already out (galaxy starting ships and spares) get starting fuel.
+	for id in arena.ships:
+		if not is_base(arena.ships[id]):
+			jumps_left[id] = EconDefs.START_JUMPS
 	for t in teams:
 		if not team_bases(t).is_empty():
 			_fill_bank(team_bases(t)[0])
@@ -920,10 +930,14 @@ func _step_spills() -> void:
 
 ## Jump fuel (bible: Volatiles = tiles / 10), from the ship's refined cargo.
 func has_fuel(s: Node, n: float) -> bool:
-	return refined(s.ship_id, "volatiles") + 0.001 >= n
+	return jumps_left.get(s.ship_id, 0) > 0 or refined(s.ship_id, "volatiles") + 0.001 >= n
 
 
+## Starting fuel goes first, then the cargo's refined Volatiles.
 func take_fuel(s: Node, n: float) -> bool:
+	if jumps_left.get(s.ship_id, 0) > 0:
+		jumps_left[s.ship_id] -= 1
+		return true
 	return ship_pay(s.ship_id, {"volatiles": n})
 
 
@@ -970,7 +984,7 @@ func _snapshot() -> Dictionary:
 		var h: Dictionary = hold(id)
 		var a := ammo_summary(s)
 		ships[id] = [h.raw.get("ferrite", 0.0), h.raw.get("volatiles", 0.0), h.ref.get("ferrite", 0.0),
-			h.ref.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1)]
+			h.ref.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0)]
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,

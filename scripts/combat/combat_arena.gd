@@ -188,9 +188,10 @@ func _build_for_mode() -> void:
 	else:
 		_build_world()
 	# The economy needs the rocks, so it starts once the world exists.
-	# Galaxy matches run it with --galaxy --economy (or settings "economy");
-	# then the galaxy's own Outposts are the bases.
-	if Scenarios.economy(Net.settings) or bool(Net.settings.get("economy", false)):
+	# Galaxy matches run it unless the host switched it off (lobby
+	# "Economy: Off", --no-economy); the galaxy's own Outposts are the bases.
+	# Test fights run it only in the "Economy match" scenario or --economy.
+	if (galaxy != null and bool(Net.settings.get("economy", true))) or (galaxy == null and Scenarios.economy(Net.settings)):
 		economy = Economy.new(self)
 		add_child(economy)
 

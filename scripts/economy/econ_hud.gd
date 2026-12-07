@@ -150,6 +150,9 @@ func _draw() -> void:
 		if e[6] > 0:
 			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 12
 		var s = econ().arena.ships.get(sid)
+		if econ().arena.get("galaxy") != null and e.size() > 9:
+			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
+			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 12
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if s and econ().docked_base(s):

@@ -22,6 +22,7 @@ var _mode: OptionButton
 var _galaxy_row: HBoxContainer
 var _teams: OptionButton
 var _pirates: OptionButton
+var _economy: OptionButton
 var _scenario_row: HBoxContainer
 
 
@@ -146,6 +147,16 @@ func _build_ui() -> void:
 	_pirates.selected = clampi(int(Net.settings.get("pirates", 1)), 0, 2)
 	_pirates.item_selected.connect(func(i): Net.settings.pirates = i)
 	_galaxy_row.add_child(_pirates)
+	var el := Label.new()
+	el.text = "  Economy:"
+	_galaxy_row.add_child(el)
+	_economy = OptionButton.new()
+	for k in ["On", "Off"]:
+		_economy.add_item(k)
+	_economy.selected = 0 if bool(Net.settings.get("economy", true)) else 1
+	_economy.tooltip_text = "On: mine, refine, print ships, pay for ammo and jump fuel.\nOff: free rebuilds, like the test fights."
+	_economy.item_selected.connect(func(i): Net.settings.economy = i == 0)
+	_galaxy_row.add_child(_economy)
 	box.add_child(_galaxy_row)
 
 	# Scenario: which fleets fight (host only). See scripts/builder/scenarios.gd.
@@ -296,6 +307,9 @@ func _handle_command_line() -> void:
 			Net.settings.galaxy_seed = int(a.trim_prefix("--seed="))
 		elif a.begins_with("--systems="):
 			Net.settings.systems = clampi(int(a.trim_prefix("--systems=")), 3, 5)
+		elif a == "--no-economy":
+			Net.settings.economy = false
+			_economy.selected = 1
 		elif a.begins_with("--pirates="):
 			Net.settings.pirates = clampi(int(a.trim_prefix("--pirates=")), 0, 2)
 		elif a.begins_with("--core-countdown="):

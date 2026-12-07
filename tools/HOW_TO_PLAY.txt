@@ -240,7 +240,11 @@ or Duel with Ionizer, Halberdier, Prism, Tug, Bomber, Firestarter, Hacker):
     (10 s, 20 s under fire, everyone sees the ring). Away from jump points,
     holding Space cruises when the galaxy allows it.
 
-ECONOMY MATCH (scenario "Economy match", first test of the real game loop):
+ECONOMY (on in every galaxy match; lobby "Economy: Off" or --no-economy
+switches it off; in test fights only in the scenario "Economy match"):
+  JUMP FUEL: your starting ship (and every spare) has fuel for 2 free jumps.
+    After that each jump burns refined Volatiles from your cargo (1 per 10
+    tiles of ship); with none, the jump charges for 60 s instead of 10 s.
   Each team has an Outpost (a base: a ship without thrusters). You start in
   a free ship; the base also holds spare ships, about one for every two
   players. Lose your ship and you respawn inside the base: press Y to take
