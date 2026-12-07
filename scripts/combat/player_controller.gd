@@ -47,6 +47,7 @@ var _place_panels: Callable
 var _freed_once := false
 var _tgt_panel: Control
 var _globe: Control
+var _was_ready := false
 var _incoming: Label
 ## Pilot: free flight steers toward a heading (mouse aim point, A/D turn);
 ## lock-on holds a pose toward the target (mouse turns it) while the keys
@@ -602,7 +603,11 @@ func _update_volley_label() -> void:
 		lines.append(vt)
 	_volley_label.text = "\n".join(lines)
 	_incoming.text = _fx.incoming_text()
-	_volley_label.modulate = Color("8ccbff") if lines and lines[0].begins_with("VOLLEY READY") else Color(1.0, 0.9, 0.5)
+	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
+	if ready and not _was_ready:
+		Clarity.sound("ui_volley_ready")
+	_was_ready = ready
+	_volley_label.modulate = Color("8ccbff") if ready else Color(1.0, 0.9, 0.5)
 
 
 func _physics_process(delta: float) -> void:
