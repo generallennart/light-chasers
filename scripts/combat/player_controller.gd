@@ -260,7 +260,7 @@ func _physics_process(delta: float) -> void:
 		var strafe := 0.0
 		if Input.is_physical_key_pressed(KEY_Z):
 			strafe -= 1.0
-		if Input.is_physical_key_pressed(KEY_C):
+		if Input.is_physical_key_pressed(KEY_X):
 			strafe += 1.0
 		# A/D turn the nose like a flight game; mouse adds fine steering.
 		var yaw := -Input.get_axis("move_left", "move_right")
@@ -346,6 +346,14 @@ func _walk_hud(ship: Node, target: int) -> String:
 	return "\n".join(lines)
 
 
+## Strafe uses the two keys right of left Shift: Y/X on German keyboards,
+## Z/X on US ones. Show whatever this keyboard has printed on them.
+func _strafe_keys() -> String:
+	var a := OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(KEY_Z))
+	var b := OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(KEY_X))
+	return "%s/%s" % [a, b]
+
+
 func _aim_dir(ship: Node) -> Vector3:
 	var local := Basis.from_euler(Vector3(_aim_pitch, _aim_yaw, 0.0)) * Vector3.FORWARD
 	return (ship.global_basis * local).normalized()
@@ -394,7 +402,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		ship.count_alive("thruster"), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
 	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
 	if seat == "helm":
-		lines.append("W/S thrust  A/D turn  Mouse steer  Space/Ctrl up/down  Q/E roll  Z/C strafe  Click fire")
+		lines.append("W/S thrust  A/D turn  Mouse steer  Space/Ctrl up/down  Q/E roll  %s strafe  Click fire" % _strafe_keys())
 		lines.append("T lock the enemy in your crosshair  V or middle mouse ping  Tab free mouse")
 	else:
 		lines.append("Mouse aim  Click fire  V or middle mouse ping  Tab free mouse")

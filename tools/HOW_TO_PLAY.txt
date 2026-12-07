@@ -20,7 +20,7 @@ Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
 Bots fill every seat nobody sits in. Press a number key to switch seats.
 
 PILOT:   W/S thrust, A/D turn, mouse steers, Space/Ctrl up/down, Q/E roll,
-         Z/C strafe, left click fires the nose guns.
+         Y/X strafe (Z/X on US keyboards), left click fires the nose guns.
          T locks the enemy in your crosshair: the whole crew sees it in the
          target panel (bottom right). Your own ship is bottom left.
 GUNNER:  mouse aims the turret, left click fires
