@@ -10,6 +10,7 @@ var _name_edit: LineEdit
 var _ip_edit: LineEdit
 var _game_list: VBoxContainer
 var _play: Button
+var _bots: OptionButton
 
 
 func _ready() -> void:
@@ -81,6 +82,24 @@ func _build_ui() -> void:
 	host_btn.pressed.connect(_start_host)
 	box.add_child(host_btn)
 
+	var practice := Button.new()
+	practice.text = "Practice offline (just you and bots)"
+	practice.pressed.connect(_start_offline)
+	box.add_child(practice)
+
+	var bots_row := HBoxContainer.new()
+	var bots_label := Label.new()
+	bots_label.text = "Bots when you host:"
+	bots_row.add_child(bots_label)
+	_bots = OptionButton.new()
+	for m in Net.BOT_MODES:
+		_bots.add_item(m)
+	_bots.selected = Net.settings.bots
+	_bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bots.item_selected.connect(func(i): Net.settings.bots = i)
+	bots_row.add_child(_bots)
+	box.add_child(bots_row)
+
 
 func _refresh_games(games: Array) -> void:
 	for c in _game_list.get_children():
@@ -117,6 +136,11 @@ func _start_host() -> void:
 	Net.host()
 
 
+func _start_offline() -> void:
+	_apply_name()
+	Net.start_offline()
+
+
 func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
 	if ip == "":
 		_set_status("Type an address first.")
@@ -145,14 +169,19 @@ func _set_buttons(enabled: bool) -> void:
 	_play.disabled = not enabled
 
 
-## Supports: --name=X  --play  --host  --join=IP  (after "--" on the command line)
+## Supports: --name=X  --bots=0|1|2  --play  --offline  --host  --join=IP  (after "--" on the command line)
 func _handle_command_line() -> void:
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--name="):
 			_name_edit.text = a.trim_prefix("--name=")
+		elif a.begins_with("--bots="):
+			Net.settings.bots = clampi(int(a.trim_prefix("--bots=")), 0, Net.BOT_MODES.size() - 1)
+			_bots.selected = Net.settings.bots
 	for a in args:
-		if a == "--play":
+		if a == "--offline":
+			_start_offline()
+		elif a == "--play":
 			_on_play()
 		elif a == "--host":
 			_start_host()

@@ -20,6 +20,12 @@ const PROTOCOL := "light-chasers/0"
 var player_name := "Pilot"
 ## peer_id -> name. Kept in sync by the host.
 var players: Dictionary = {}
+## Match settings chosen by the host. Every player always sees them.
+## bots: 0 = off, 1 = fill every empty seat, 2 = only the team with fewer players
+var settings: Dictionary = {"bots": 1}
+const BOT_MODES := ["Off", "Fill every empty seat", "Only the smaller team"]
+
+signal settings_changed(note: String)
 
 var _listener := PacketPeerUDP.new()
 var _announcer: PacketPeerUDP
@@ -67,6 +73,37 @@ func host(port: int = GAME_PORT) -> Error:
 	return OK
 
 
+## Practice alone: no network at all, nothing is hosted.
+func start_offline() -> void:
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	players = {1: player_name}
+	_announcer = null
+	session_started.emit()
+	players_changed.emit()
+
+
+func set_setting(key: String, value) -> void:
+	if not multiplayer.is_server():
+		return
+	settings[key] = value
+	if is_online():
+		_sync_settings.rpc(settings, _describe(key))
+	else:
+		_sync_settings(settings, _describe(key))
+
+
+func _describe(key: String) -> String:
+	if key == "bots":
+		return "Host changed bots to: %s" % BOT_MODES[settings.bots]
+	return "Host changed %s" % key
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_settings(data: Dictionary, note: String) -> void:
+	settings = data
+	settings_changed.emit(note)
+
+
 func join(ip: String, port: int = GAME_PORT) -> Error:
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(ip, port)
@@ -90,6 +127,10 @@ func leave() -> void:
 func is_online() -> bool:
 	return multiplayer.multiplayer_peer != null \
 		and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer
+
+
+func is_offline_session() -> bool:
+	return multiplayer.multiplayer_peer is OfflineMultiplayerPeer and not players.is_empty()
 
 
 func games() -> Array:
@@ -120,6 +161,7 @@ func _register(name: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
 	_sync_players.rpc(players)
+	_sync_settings.rpc_id(id, settings, "Match settings: bots %s" % BOT_MODES[settings.bots])
 	players_changed.emit()
 
 
@@ -146,6 +188,7 @@ func _announce() -> void:
 		"name": "%s's game" % player_name,
 		"port": GAME_PORT,
 		"players": players.size(),
+		"bots": settings.bots,
 	})
 	_announcer.set_dest_address("255.255.255.255", DISCOVERY_PORT)
 	_announcer.put_packet(msg.to_utf8_buffer())

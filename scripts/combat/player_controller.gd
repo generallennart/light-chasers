@@ -11,6 +11,7 @@ var arena: Node
 var _camera: Camera3D
 var _hud: Label
 var _cross: Label
+var _notice: Label
 var _stick := Vector2.ZERO        # helm virtual stick from mouse
 var _aim_yaw := 0.0                # gunner view, relative to ship
 var _aim_pitch := 0.15
@@ -46,6 +47,23 @@ func _ready() -> void:
 	_cross.set_anchors_preset(Control.PRESET_CENTER)
 	layer.add_child(_cross)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_notice = Label.new()
+	_notice.add_theme_font_size_override("font_size", 26)
+	_notice.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_notice.position = Vector2(-300, 40)
+	_notice.custom_minimum_size = Vector2(600, 0)
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(_notice)
+	Net.settings_changed.connect(_show_notice)
+
+
+## Every settings change is announced to every player.
+func _show_notice(text: String) -> void:
+	_notice.text = text
+	_notice.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(4.0)
+	tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
 func _my() -> Dictionary:
@@ -73,7 +91,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode >= KEY_1 and event.keycode <= KEY_9:
 		_switch_seat(event.keycode - KEY_1)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
-		arena.bots_enabled = not arena.bots_enabled
+		Net.set_setting("bots", (int(Net.settings.bots) + 1) % Net.BOT_MODES.size())
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
@@ -277,6 +295,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 				who = Net.players.get(p, "player")
 		lines.append("  %d  %s %s  (%s)" % [n, s.design.name, entry[1], who])
 		n += 1
-	if multiplayer.is_server():
-		lines.append("B  bots in empty seats: %s" % ("on" if arena.bots_enabled else "off"))
+	lines.append("Bots: %s%s" % [Net.BOT_MODES[Net.settings.bots], "   (B to change)" if multiplayer.is_server() else ""])
+	if Net.is_offline_session():
+		lines.append("Offline practice")
 	return "\n".join(lines)

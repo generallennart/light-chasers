@@ -1,11 +1,20 @@
 LIGHT CHASERS
 
 1. Unzip this folder anywhere.
-2. Double-click LightChasers.
+2. Double-click Play.bat (or LightChasers).
 3. Type your name and press PLAY.
 
 If someone on your network is already playing, you join them.
 Otherwise you start a game and the others join you.
+
+Practice.bat starts an offline game: just you and bots, nothing hosted,
+no network needed.
+
+BOTS: the host picks one of three settings in the menu (or presses B in game):
+  Off                    - only humans
+  Fill every empty seat  - bots on both teams (default)
+  Only the smaller team  - evens out uneven teams, for example 3 vs 4
+Every player sees the setting on screen and is told when it changes.
 
 Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
 Bots fill every seat nobody sits in. Press a number key to switch seats.

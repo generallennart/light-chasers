@@ -32,8 +32,8 @@ jobs:
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 
-      - name: Crew test (repair, refuel, hook boarding, sabotage)
-        run: timeout 120 godot --headless --path . -- --host --crew-test
+      - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
+        run: timeout 120 godot --headless --path . -- --offline --crew-test
 
       - name: Balance sim (bots, 20 simulated minutes, informational)
         run: tools/balance_sim.sh godot 1200 || true
@@ -51,7 +51,7 @@ jobs:
           unzip -q win.zip -d /tmp/win
           cp /tmp/win/Godot_v${GODOT_VERSION}-stable_win64.exe dist/LightChasers-windows/LightChasers.exe
           cp /usr/local/bin/godot dist/LightChasers-linux/LightChasers
-          cp tools/HOW_TO_PLAY.txt dist/LightChasers-windows/
+          cp tools/HOW_TO_PLAY.txt tools/Play.bat tools/Practice.bat dist/LightChasers-windows/
           cp tools/HOW_TO_PLAY.txt dist/LightChasers-linux/
 
       - uses: actions/upload-artifact@v4

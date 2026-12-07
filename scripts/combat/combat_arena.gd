@@ -16,7 +16,6 @@ const SMOKE_TIMEOUT := 90.0
 var ships: Dictionary = {}          # ship_id -> ship node
 ## peer_id -> {"team", "ship" (seated ship or 0), "seat", "walk" (ship walked on or 0), "hp", "dead"}
 var crew: Dictionary = {}
-var bots_enabled := true
 
 var _ships_root: Node3D
 var _fx_root: Node3D
@@ -410,10 +409,24 @@ func _physics_process(delta: float) -> void:
 			s.fuel = minf(100.0, s.fuel + Defs.BOT_REFUEL_RATE * delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				s.inputs[seat] = Bot.think(s, seat, self) if bots_enabled else {}
+				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.simulate(delta, self)
 	_step_projectiles(delta)
 	_step_respawns(delta)
+
+
+## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players
+## (no bots when teams are even).
+func _bots_allowed(team: int) -> bool:
+	var mode: int = Net.settings.get("bots", 1)
+	if mode == 0:
+		return false
+	if mode == 1:
+		return true
+	var counts := [0, 0]
+	for p in crew:
+		counts[crew[p].team] += 1
+	return counts[team] < counts[1 - team]
 
 
 func _has_human(ship_id: int) -> bool:
@@ -713,7 +726,7 @@ func _run_smoke_test() -> void:
 
 ## CI check for crew on foot: repair, refuel, hook boarding and sabotage.
 func _run_crew_test() -> void:
-	bots_enabled = false
+	Net.settings.bots = 0
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var fails := []
