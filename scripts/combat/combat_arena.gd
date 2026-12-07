@@ -745,6 +745,8 @@ func _update_avatars() -> void:
 		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		a.get_node("Cell").visible = c.get("carry", 0) == 1
+		# Basic scanners show rooms, not people.
+		a.visible = inside.detail >= 2
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -1708,6 +1710,10 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller:
 					controller._autofire[crew[me].seat] = true
+				if "--shot-scan" in OS.get_cmdline_user_args():
+					# Turn one hull block into a deep scanner to show the view.
+					var sc = ships[crew[me].ship]
+					sc.types[sc.types.find("hull")] = "deep_scanner"
 				if "--shot-inside" in OS.get_cmdline_user_args():
 					var sh = ships[crew[me].ship]
 					request_stand()

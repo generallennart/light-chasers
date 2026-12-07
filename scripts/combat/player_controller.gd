@@ -603,10 +603,19 @@ func _physics_process(delta: float) -> void:
 		# One ship model: the ship you walk in opens up (cutaway to your deck).
 		var walk_id: int = me.get("walk", 0)
 		var deck: int = Interior.tile_of(_walk_pos).y
+		var scanned := scanned_target()
 		for id in arena.ships:
 			var sh = arena.ships[id]
-			if is_instance_valid(sh):
-				sh.set_cutaway(id == walk_id, deck)
+			if not is_instance_valid(sh):
+				continue
+			if id == walk_id:
+				sh.set_cutaway(true, deck)
+				sh.interior.set_detail(2)
+			elif not scanned.is_empty() and id == scanned[0]:
+				sh.set_cutaway(true, 99)
+				sh.interior.set_detail(scanned[1])
+			else:
+				sh.set_cutaway(false)
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -1103,3 +1112,18 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	if _pilot_xform.origin.distance_to(want.origin) > r * 8.0:
 		_pilot_xform = want
 	return _pilot_xform
+
+
+## The locked enemy your ship's scanner sees inside: [ship_id, tier] or [].
+func scanned_target() -> Array:
+	var me := _my()
+	var mine = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	if mine == null or mine.team != me.get("team", -1):
+		return []
+	var tier: int = mine.scan_tier()
+	var t = arena.ships.get(mine.target_id)
+	if tier <= 0 or t == null or not t.alive or t.team == mine.team:
+		return []
+	if t.global_position.distance_to(mine.global_position) > Defs.SCAN_RANGE:
+		return []
+	return [t.ship_id, tier]

@@ -31,7 +31,7 @@ const BIBLE := {
 ## Two-letter codes used by the text layouts in designs.gd.
 const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "command", "R": "reactor", "T": "thruster",
 	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
-	"M": "medbay", "O": "pod"}
+	"M": "medbay", "O": "pod", "Y": "scanner", "Z": "deep_scanner"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
 

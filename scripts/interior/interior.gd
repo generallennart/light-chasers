@@ -264,7 +264,7 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
 static func module_label(type: String) -> String:
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
-		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target",
+		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR"}.get(type, type.to_upper())
 
 
@@ -341,6 +341,19 @@ func _deck(d: int) -> Node3D:
 func show_up_to(deck: int) -> void:
 	for d in _decks:
 		_decks[d].visible = d <= deck
+
+
+## How much a viewer sees: 2 = everything (own ship, deep scanner),
+## 1 = rooms and systems only (basic scanner: no fires, breaches or crew).
+var detail := 2
+
+
+func set_detail(tier: int) -> void:
+	detail = tier
+	for t in _fire_fx:
+		_fire_fx[t].visible = tier >= 2
+	for t in _breach_fx:
+		_breach_fx[t].visible = tier >= 2
 
 
 func _ladder(pos: Vector3, up: bool, root: Node3D) -> void:
@@ -471,6 +484,7 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.fires:
 		if not _fire_fx.has(t):
 			_fire_fx[t] = _make_fire(t)
+			_fire_fx[t].visible = detail >= 2
 		var f: Node3D = _fire_fx[t]
 		var k: float = ship.fires[t]
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
@@ -483,6 +497,7 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.breaches:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
+			_breach_fx[t].visible = detail >= 2
 		var lab: Label3D = _breach_fx[t].get_node("Label")
 		lab.text = "HULL BREACH\nhold R to seal  %d%%" % roundi(ship.breaches[t] * 100)
 

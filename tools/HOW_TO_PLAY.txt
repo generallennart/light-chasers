@@ -109,7 +109,10 @@ YOUR SHOTS ARE WHITE-HOT and bigger, your crewmates' a pale team colour,
          everyone else's in their team colour (enemy trails are dashed).
          Where a shot lands a number pops up ("-120 THRUSTER", "SHIELD DOWN",
          "MISS"). Your own results are listed under the charge bar.
-INSIDE:  F leaves your seat and you stand INSIDE the ship. Every part is a
+INSIDE:  F leaves your seat and you stand INSIDE the ship. The inside IS the
+         ship: every block outside is a room in exactly the same place
+         (3 m per block), and every height level is a deck. Ladders connect
+         stacked rooms: E climbs up, C climbs down. Every part is a
          room: corridors have yellow stripes, machines are labelled. WASD
          walk, mouse turns you and tilts the view. Stand next to a machine
          and hold R: put out FIRE first, then seal HULL BREACHES, then repair
@@ -132,6 +135,10 @@ CONTROL: like Cosmoteer's command points. The helm gives 10 control while
          control only decides whether it runs at all. More crew = more on.
          When the pilot stands up (to refuel or fight boarders), whatever
          is on stays on until someone sits down again.
+SCANNERS: a SCANNER module lets your ship look inside the enemy you lock
+         (within 700 m): its hull opens up in the target view and you see
+         every room, so you find their reactor and helm. A DEEP SCANNER also
+         shows their crew, fires, breaches and boarders.
 DOORS:   every room has doors, closed by default. Your crew walks through
          them; enemies must stand at one and hold R to break it. Q opens or
          closes the door next to you, L locks down (or opens) every door.

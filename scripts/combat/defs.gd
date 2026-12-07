@@ -47,6 +47,11 @@ const MODULES := {
 	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
 	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
 	"pod":     {"hp": 70.0,  "color": Color("4db6ac"), "cp": 2},
+	# Scanners look inside the locked target (G: "possible to look inside other
+	# ships with some upgrades or modules"). Tier 1: rooms and systems, so you
+	# find the reactor and helm. Tier 2 adds crew, fires, breaches, boarders.
+	"scanner": {"hp": 50.0,  "color": Color("009e73"), "cp": 2, "scan_tier": 1},
+	"deep_scanner": {"hp": 60.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2},
 }
 
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and
@@ -117,6 +122,7 @@ const POD_COOLDOWN := 25.0
 const POD_HP := 12.0             # point defence can shoot pods down
 const POD_COUNTDOWN := 3.0       # warning before a pod leaves (the target is told)
 const PD_RANGE := 90.0
+const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5
 const REACTOR_BLAST_DAMAGE := 150.0

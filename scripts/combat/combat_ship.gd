@@ -409,6 +409,15 @@ func _aim_for(seat: String) -> Vector3:
 
 # --- Module state -------------------------------------------------------------
 
+## Best working, online scanner on board (0 = none).
+func scan_tier() -> int:
+	var best := 0
+	for i in types.size():
+		if hp[i] > 0.0 and is_online(i):
+			best = maxi(best, int(Defs.MODULES[types[i]].get("scan_tier", 0)))
+	return best
+
+
 ## Ship-local centre of module i in metres.
 func cell_pos(i: int) -> Vector3:
 	return Vector3(cells[i]) * CELL
