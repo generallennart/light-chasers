@@ -170,6 +170,27 @@ func _run() -> void:
 			await fight(false)
 		"fight_nolock":
 			await fight(true)
+		"views":
+			await click(MOUSE_BUTTON_RIGHT)
+			key(KEY_D, true)
+			for v in 3:
+				await wait(2.5)
+				await shot("view%d_locked" % Clarity.view)
+				await tap(KEY_F2)
+			key(KEY_D, false)
+			await click(MOUSE_BUTTON_RIGHT)
+			for v in 3:
+				await wait(2.0)
+				await shot("view%d_free" % Clarity.view)
+				await tap(KEY_F2)
+			# Gunner seat while the pilot (a bot here) flies.
+			await tap(KEY_2)
+			await wait(2.0)
+			await shot("gunner_view%d" % Clarity.view)
+		"survive":
+			await survive(false)
+		"survive_dodge":
+			await survive(true)
 		"gunner":
 			await tap(KEY_2)
 			await wait(1.5)
@@ -380,7 +401,7 @@ func gunner() -> void:
 		dealt += maxf(0.0, prev_hp - now_hp)
 		prev_hp = now_hp
 		if s.seat_full_charge(seat) >= 1.0:
-			var m := reactor if t.hp[reactor] > 0.0 else t.hp.find(t.hp.max())
+			var m: int = reactor if t.hp[reactor] > 0.0 else t.hp.find(t.hp.max())
 			var p = card_point(t, m)
 			if p == null:
 				continue
@@ -407,3 +428,58 @@ func click_here(button: MouseButton) -> void:
 	var u := e.duplicate()
 	u.pressed = false
 	Input.parse_input_event(u)
+
+
+## Small ship against a big one: lock, circle, fire when ready, for 60 s or
+## until the ship dies. dodge: a player who reverses the circle (A <-> D)
+## whenever the INCOMING warning shows, a simple learnable skill.
+func survive(dodge: bool) -> void:
+	var s = ship()
+	var name: String = s.display_name()
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(0.3)
+	var t = target()
+	var t_name: String = t.display_name() if t else "none"
+	var parts0 := 0
+	if t:
+		for h in t.hp:
+			parts0 += 1 if h > 0.0 else 0
+	var dealt := 0.0
+	var prev_hp := hp_sum(t) if t else 0.0
+	var volleys := 0
+	var dir := KEY_D
+	var was_incoming := false
+	var reversals := 0
+	key(dir, true)
+	var t0 := Time.get_ticks_msec()
+	var died := -1.0
+	while (Time.get_ticks_msec() - t0) < 60000:
+		await get_tree().physics_frame
+		if not is_instance_valid(s) or not s.alive or ship() != s:
+			died = (Time.get_ticks_msec() - t0) / 1000.0
+			break
+		if not is_instance_valid(t) or not t.alive:
+			break
+		var now_hp := hp_sum(t)
+		dealt += maxf(0.0, prev_hp - now_hp)
+		prev_hp = now_hp
+		if dodge:
+			var inc: bool = ctl()._fx.incoming_text() != ""
+			if inc and not was_incoming:
+				key(dir, false)
+				dir = KEY_A if dir == KEY_D else KEY_D
+				key(dir, true)
+				reversals += 1
+			was_incoming = inc
+		if s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
+			await click(MOUSE_BUTTON_LEFT)
+			volleys += 1
+		if (Time.get_ticks_msec() - t0) > 8000 and (Time.get_ticks_msec() - t0) < 8100:
+			await shot("survive")
+	key(dir, false)
+	var parts1 := 0
+	if is_instance_valid(t):
+		for h in t.hp:
+			parts1 += 1 if h > 0.0 else 0
+	report("survive_dodge" if dodge else "survive", {"ship": name, "vs": t_name, "alive_s": died if died >= 0.0 else 60.0,
+		"damage": roundi(dealt), "parts_destroyed": parts0 - parts1, "volleys": volleys, "reversals": reversals})

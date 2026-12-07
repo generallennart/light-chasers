@@ -56,6 +56,12 @@ func _draw() -> void:
 	var mid := rect.position + rect.size / 2.0
 	# Text column clear of the sensor globe (top left) and the pose picture.
 	var tx := rect.position.x + rect.size.x * 0.6
+	var g: Control = controller._globe
+	if g and g.visible and g.position.y < 200.0:
+		tx = maxf(tx, g.position.x + g.size.x + 240.0)
+	tx = minf(tx, rect.position.x + rect.size.x - 250.0)
+	if not controller._split_on():
+		tx = mid.x
 	var white := Color(1, 1, 1, 0.9)
 	var yellow := Color("f0e442")
 	if controller.pilot_locked():
@@ -71,7 +77,10 @@ func _draw() -> void:
 		var face: Vector3 = controller.pilot_face()
 		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, yellow)
 		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %d m (holding %d)" % [controller.face_name(face), roundi(dist), roundi(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
-		_draw_pose(Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300), face)
+		var pose_at := Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300)
+		if not controller._split_on():
+			pose_at = Vector2(mid.x + 330, mid.y + 60)
+		_draw_pose(pose_at, face)
 		_text(Vector2(tx, rect.position.y + 172), "A/D circle it   Q/E over / under   W/S closer / farther", 15, Color(1, 1, 1, 0.8))
 		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
 	else:

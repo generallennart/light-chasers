@@ -735,7 +735,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 ## Z/X on US ones. Show whatever this keyboard has printed on them.
 func _controls_text() -> String:
 	return "\n".join([
-		"Pilot: mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Q/E up/down" % _strafe_keys(),
+		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
+		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
 		"Click fires a VOLLEY (every charged gun)   C autofire   T lock / next enemy",
 		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
 		"Chase view: Tab frees the mouse, click a tile on the target panel to declare it",
@@ -870,7 +871,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d%%  (F to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
 	lines.append("F  leave the seat (walk, repair, inside the ship)")
 	if seat == "helm":
-		lines.append("Mouse steers  W/S  A/D roll  %s  Q/E   click: volley" % _strafe_keys())
+		lines.append("Right click: lock on   click: volley")
 	elif Clarity.split():
 		lines.append("Point at an enemy tile: click fires, right click declares it")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
