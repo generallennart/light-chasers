@@ -98,3 +98,7 @@ const PD_COOLDOWN := 0.35
 const BASE_TURN := 1.6
 const DAMPING := 0.35
 const ANGULAR_DAMPING := 3.0
+## Pilot assists: orbit and approach speed as a share of the ship's top speed,
+## and the farthest range a lock holds.
+const PILOT_SPEED_FRAC := 1.0
+const LOCK_MAX_RANGE := 900.0

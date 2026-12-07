@@ -45,6 +45,18 @@ var _freed_once := false
 var _tgt_panel: Control
 var _globe: Control
 var _incoming: Label
+## Pilot: free flight steers toward a heading (mouse aim point, A/D turn);
+## lock-on holds a pose toward the target (mouse turns it) while the keys
+## move you around the target.
+var _lock_on := false
+var _head_yaw := 0.0
+var _head_pitch := 0.0
+var _face_raw := Vector3.ZERO
+var _pilot_ship := 0
+var _pilot_xform := Transform3D.IDENTITY
+var _pilot_hud: Control
+const FACE_SENS := 0.003
+const FACE_SNAP := 0.2
 
 
 func teleport(local: Vector3) -> void:
@@ -114,6 +126,10 @@ func _ready() -> void:
 	tgt.show_target = true
 	_tgt_panel = tgt
 	layer.add_child(tgt)
+	_pilot_hud = preload("res://scripts/combat/pilot_hud.gd").new()
+	_pilot_hud.arena = arena
+	_pilot_hud.controller = self
+	layer.add_child(_pilot_hud)
 	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
 		own.position = Vector2(16, vs.y - own.size.y - 16)
@@ -377,8 +393,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_walk_yaw -= event.relative.x * AIM_SENS
 			_look_pitch = clampf(_look_pitch - event.relative.y * AIM_SENS, -1.2, 1.0)
 		elif seat == "helm":
-			_stick += event.relative * MOUSE_TURN
-			_stick = _stick.limit_length(1.0)
+			if pilot_locked():
+				_face_raw.y = wrapf(_face_raw.y - event.relative.x * FACE_SENS, -PI, PI)
+				_face_raw.x = clampf(_face_raw.x - event.relative.y * FACE_SENS, -PI / 2.0, PI / 2.0)
+			else:
+				_head_yaw = wrapf(_head_yaw - event.relative.x * AIM_SENS, -PI, PI)
+				_head_pitch = clampf(_head_pitch - event.relative.y * AIM_SENS, -1.35, 1.35)
 		else:
 			_aim_yaw -= event.relative.x * AIM_SENS
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
@@ -401,7 +421,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if on_ship != 0:
 			_call("lockdown", [on_ship])
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
-		_lock_target()
+		if _my().get("seat", "") == "helm":
+			_pilot_next_target()
+		else:
+			_lock_target()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and _my().get("seat", "") == "helm":
+		_pilot_toggle_lock()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and _my().get("seat", "") == "helm":
+		_face_raw = Vector3.ZERO
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 		_zoom = clampf(_zoom * 0.88, 0.35, 3.0)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -460,7 +487,10 @@ func _process(delta: float) -> void:
 	if team >= 0:
 		for id in arena.ships:
 			arena.ships[id].set_view_team(team)
-	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() else 75.0
+			# Your own ship's name tag would sit right on your aim point.
+			if arena.ships[id]._tag:
+				arena.ships[id]._tag.visible = id != _my().get("ship", 0)
+	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() and _my().get("seat", "") not in ["helm", ""] else 75.0
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
 	# The split view draws the world itself; the main camera then only clears.
@@ -569,21 +599,7 @@ func _physics_process(delta: float) -> void:
 	if _headless:
 		input = {}
 	elif seat == "helm":
-		_stick = _stick.move_toward(Vector2.ZERO, STICK_DECAY * delta * maxf(_stick.length(), 0.05))
-		# A/D roll around the forward axis like a screw. Rotating about local
-		# -Z by a positive angle rolls clockwise from the pilot's view.
-		var roll := Input.get_axis("move_left", "move_right")
-		var strafe := 0.0
-		if Input.is_physical_key_pressed(KEY_Z):
-			strafe -= 1.0
-		if Input.is_physical_key_pressed(KEY_X):
-			strafe += 1.0
-		# Mouse points the nose (pitch and yaw). W/S thrust or brake/reverse.
-		input = {
-			"move": Vector3(strafe, Input.get_axis("move_down", "move_up"), Input.get_axis("move_forward", "move_back")),
-			"turn": Vector3(-_stick.y, -_stick.x, roll),
-			"volley": _volley,
-		}
+		input = _pilot_input(ship, delta)
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
 	_auto_wait -= delta
@@ -795,8 +811,8 @@ func _update_view(ship: Node, seat: String) -> void:
 		return
 	var r: float = ship.radius
 	if seat == "helm":
-		var target: Transform3D = ship.global_transform.translated_local(Vector3(0, r * 0.45, r * 2.2) * _zoom)
-		_camera.global_transform = _camera.global_transform.interpolate_with(target, 0.25)
+		if not _split_on():
+			_camera.global_transform = pilot_cam(ship, get_physics_process_delta_time())
 	else:
 		var turret := _turret_pos(ship, seat)
 		var dir := _aim_dir(ship)
@@ -892,3 +908,160 @@ func _pod_hint(ship: Node) -> String:
 	if t.shield_arc_for(ship.global_position, Defs.POD_SHIELD_PASS) >= 0:
 		return "G: LAUNCH POD - WARNING: their shield faces you and will bounce it. Break that shield first!"
 	return "G: LAUNCH BOARDING POD at %s (%d m) - their shield on this side is down" % [t.display_name(), roundi(d)]
+
+
+# --- Pilot ------------------------------------------------------------------------
+
+## True while the pilot holds a lock-on pose (and the target still exists).
+func pilot_locked() -> bool:
+	if not _lock_on:
+		return false
+	var ship = arena.ships.get(_my().get("ship", 0))
+	return ship != null and _my().get("seat", "") == "helm" and ship.lock_ok(arena)
+
+
+## The pose offset the pilot holds toward the target, with soft detents on
+## the six faces (nose, sides, stern, top, belly).
+func pilot_face() -> Vector3:
+	var f := _face_raw
+	for k in [-PI, -PI / 2.0, 0.0, PI / 2.0, PI]:
+		if absf(f.y - k) < FACE_SNAP:
+			f.y = k
+		if absf(f.x - k) < FACE_SNAP:
+			f.x = k
+		if absf(f.z - k) < FACE_SNAP:
+			f.z = k
+	return f
+
+
+## Which face of your ship points at the target with this pose offset.
+static func face_name(face: Vector3) -> String:
+	var to_target := Basis.from_euler(face).inverse() * Vector3.FORWARD
+	var names := [[Vector3.FORWARD, "NOSE"], [Vector3.BACK, "STERN"], [Vector3.RIGHT, "RIGHT SIDE"],
+		[Vector3.LEFT, "LEFT SIDE"], [Vector3.UP, "TOP"], [Vector3.DOWN, "BELLY"]]
+	var best := ""
+	var bd := -2.0
+	for n in names:
+		var d: float = to_target.dot(n[0])
+		if d > bd:
+			bd = d
+			best = n[1]
+	return best if bd > 0.97 else best + " (angled)"
+
+
+func _set_heading_from(ship: Node) -> void:
+	var f: Vector3 = -ship.global_basis.z
+	_head_yaw = atan2(-f.x, -f.z)
+	_head_pitch = clampf(asin(clampf(f.y, -1.0, 1.0)), -1.35, 1.35)
+
+
+func pilot_heading() -> Vector3:
+	return Basis.from_euler(Vector3(_head_pitch, _head_yaw, 0.0)) * Vector3.FORWARD
+
+
+func _pilot_input(ship: Node, delta: float) -> Dictionary:
+	if _pilot_ship != ship.ship_id:
+		_pilot_ship = ship.ship_id
+		_set_heading_from(ship)
+		_lock_on = false
+		_face_raw = Vector3.ZERO
+	if _lock_on and not ship.lock_ok(arena):
+		_lock_on = false
+		_set_heading_from(ship)
+		_show_notice("Lock lost: back to free flight (right click locks again)")
+	var side := Input.get_axis("move_left", "move_right")
+	var updown := Input.get_axis("move_down", "move_up")
+	var fwd := Input.get_axis("move_forward", "move_back")
+	var yx := 0.0
+	if Input.is_physical_key_pressed(KEY_Z):
+		yx -= 1.0
+	if Input.is_physical_key_pressed(KEY_X):
+		yx += 1.0
+	if pilot_locked():
+		# Y/X roll the pose about the line to the target.
+		_face_raw.z = wrapf(_face_raw.z - yx * 1.6 * delta, -PI, PI)
+		_set_heading_from(ship)
+		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": Vector3(side, updown, fwd), "volley": _volley}
+	# Free flight: A/D turn the heading left and right as fast as the ship can.
+	var lim: Vector2 = ship.turn_limits(ship.count_alive("thruster"), float(ship.types.size()))
+	_head_yaw = wrapf(_head_yaw - side * minf(lim.x, 1.0) * delta, -PI, PI)
+	return {"pilot": 1, "lock": false, "heading": pilot_heading(), "move": Vector3(yx, updown, fwd), "volley": _volley}
+
+
+func _pilot_toggle_lock() -> void:
+	var ship = arena.ships.get(_my().get("ship", 0))
+	if ship == null:
+		return
+	if pilot_locked():
+		_lock_on = false
+		_set_heading_from(ship)
+		return
+	if not ship.lock_ok(arena):
+		var pick := _pilot_pick(ship)
+		if pick == 0:
+			_show_notice("No enemy to lock on to")
+			return
+		_call("lock_target", [ship.ship_id, pick])
+		ship.target_id = pick  # show it at once; the host confirms
+	_lock_on = true
+	_face_raw = Vector3.ZERO
+
+
+func _pilot_next_target() -> void:
+	var ship = arena.ships.get(_my().get("ship", 0))
+	if ship == null:
+		return
+	var list := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team != ship.team and s.alive:
+			list.append([s.global_position.distance_to(ship.global_position), id])
+	list.sort()
+	if list.is_empty():
+		return
+	var idx := 0
+	for k in list.size():
+		if list[k][1] == ship.target_id:
+			idx = (k + 1) % list.size()
+	_call("lock_target", [ship.ship_id, list[idx][1]])
+	ship.target_id = list[idx][1]
+	_lock_on = true
+
+
+## The enemy nearest the middle of the pilot's view; any enemy if none is near.
+func _pilot_pick(ship: Node) -> int:
+	var fwd := pilot_heading()
+	var best := 0
+	var best_score := -INF
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == ship.team or not s.alive:
+			continue
+		var to: Vector3 = s.global_position - ship.global_position
+		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
+		if score > best_score:
+			best_score = score
+			best = id
+	return best
+
+
+## Pilot camera. Free flight: behind the aim direction with a level horizon.
+## Locked: behind you on the line to the target, so you always see both.
+func pilot_cam(ship: Node, delta: float) -> Transform3D:
+	var r: float = ship.radius
+	var want: Transform3D
+	var t = arena.ships.get(ship.target_id)
+	if pilot_locked() and t:
+		var b: Basis = ship.los_basis(ship.global_position, t.global_position, Vector3.UP)
+		var pos: Vector3 = ship.global_position + b * (Vector3(0, r * 1.1, r * 3.2) * _zoom)
+		var look: Vector3 = ship.global_position.lerp(t.global_position, 0.6)
+		want = Transform3D(Basis.looking_at(look - pos, b.y), pos)
+	else:
+		var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
+		b = b * Basis(Vector3.RIGHT, -0.12)
+		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.7, r * 2.9) * _zoom))
+	var k := clampf(delta * 8.0, 0.0, 1.0)
+	_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, k).orthonormalized(), _pilot_xform.origin.lerp(want.origin, clampf(delta * 14.0, 0.0, 1.0)))
+	if _pilot_xform.origin.distance_to(want.origin) > r * 8.0:
+		_pilot_xform = want
+	return _pilot_xform
