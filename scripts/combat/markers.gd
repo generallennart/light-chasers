@@ -60,7 +60,7 @@ func _draw() -> void:
 			var frac: float = my_ship.hp[i] / my_ship.max_hp[i]
 			if frac >= 0.6:
 				continue
-			var world: Vector3 = my_ship.global_transform * Vector3(my_ship.cells[i])
+			var world: Vector3 = my_ship.global_transform * my_ship.cell_pos(i)
 			if cam.is_position_behind(world):
 				continue
 			var p := cam.unproject_position(world)
@@ -79,7 +79,7 @@ func _draw() -> void:
 	if tgt and tgt.alive:
 		var aim_point: Vector3 = tgt.global_position
 		if my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size():
-			aim_point = tgt.global_transform * Vector3(tgt.cells[my_ship.target_module])
+			aim_point = tgt.global_transform * tgt.cell_pos(my_ship.target_module)
 			if not cam.is_position_behind(aim_point):
 				var tp := cam.unproject_position(aim_point)
 				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)

@@ -302,7 +302,7 @@ func _update_hover(me: Dictionary) -> void:
 			hover_tile = hit[0]
 	var point: Vector3
 	if hover_ship:
-		point = hover_ship.global_transform * Vector3(hover_ship.cells[hover_tile])
+		point = hover_ship.global_transform * hover_ship.cell_pos(hover_tile)
 	else:
 		# Free fire: at the depth of the card's ship, or of the primary target.
 		var center: Vector3 = mine.global_position - mine.global_basis.z * 150.0
@@ -332,8 +332,8 @@ static func ray_tile(ship: Node, origin: Vector3, dir: Vector3) -> Array:
 	for i in ship.cells.size():
 		if ship.hp[i] <= 0.0:
 			continue
-		var c := Vector3(ship.cells[i])
-		var t := _ray_box(o, d, c - Vector3.ONE * 0.5, c + Vector3.ONE * 0.5)
+		var c: Vector3 = ship.cell_pos(i)
+		var t := _ray_box(o, d, c - Vector3.ONE * 0.5 * ship.CELL, c + Vector3.ONE * 0.5 * ship.CELL)
 		if t >= 0.0 and t < best_t:
 			best_t = t
 			best = i
@@ -386,7 +386,7 @@ func _draw() -> void:
 	# Hovered tile, in every view that shows it, so a click on a card is
 	# visibly the same tile on the real ship in the big view.
 	if hover_ship and hover_tile >= 0:
-		var world: Vector3 = hover_ship.global_transform * Vector3(hover_ship.cells[hover_tile])
+		var world: Vector3 = hover_ship.global_transform * hover_ship.cell_pos(hover_tile)
 		for i in VIEWS:
 			if _rects[i].size.x <= 0.0:
 				continue
@@ -438,7 +438,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		var critical: bool = ship.types[m] == "reactor" or ship.types[m] == "helm"
 		if frac >= 0.6 and not critical:
 			continue
-		var p = _project(i, ship.global_transform * Vector3(ship.cells[m]))
+		var p = _project(i, ship.global_transform * ship.cell_pos(m))
 		if p == null or not _rects[i].has_point(p):
 			continue
 		if critical and frac > 0.0:

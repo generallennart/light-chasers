@@ -32,12 +32,12 @@ const CP_MODES := [
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	"armor":   {"hp": 120.0, "color": Color("3b4250")},
-	"helm":    {"hp": 120.0,  "color": Color("4fc3f7"), "cp_supply": 10},
+	"helm":    {"hp": 220.0,  "color": Color("4fc3f7"), "cp_supply": 10},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
 	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24},
 	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50},
-	"reactor": {"hp": 140.0,  "color": Color("ffd54f")},
+	"reactor": {"hp": 240.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
 	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
@@ -116,7 +116,7 @@ const POD_SPEED := 60.0
 const POD_COOLDOWN := 25.0
 const POD_HP := 12.0             # point defence can shoot pods down
 const POD_COUNTDOWN := 3.0       # warning before a pod leaves (the target is told)
-const PD_RANGE := 45.0
+const PD_RANGE := 90.0
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5
 const REACTOR_BLAST_DAMAGE := 150.0

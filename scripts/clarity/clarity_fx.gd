@@ -102,7 +102,7 @@ func _update_damage() -> void:
 			d.erase(m)
 			if state > 0:
 				var p := _emitter(state)
-				p.position = Vector3(s.cells[m])
+				p.position = s.cell_pos(m)
 				s.add_child(p)
 				d[m] = [state, p]
 
@@ -348,7 +348,7 @@ func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, 
 	if not Clarity.trails:
 		return
 	if kind == arena.IMPACT_HULL and s and module >= 0:
-		_pin(s, Vector3(s.cells[module]), col, broke)
+		_pin(s, s.cell_pos(module), col, broke)
 	if broke and kind == arena.IMPACT_HULL and s:
 		_debris(pos, s)
 

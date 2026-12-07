@@ -7,7 +7,7 @@ extends Node3D
 
 signal destroyed(ship: Node)
 
-const CELL := 1.0
+const CELL := 3.0   # metres per grid cell (G, 2026-12-07: 3 m cells, human-sized crew)
 
 var ship_id := 0
 var team := 0
@@ -143,7 +143,7 @@ func setup(data: Dictionary) -> void:
 			shield_mods.append(types.size() - 1)
 			shield_arc_hp.append(Defs.MODULES.shield.shield_hp)
 			_arc_delay.append(0.0)
-		radius = maxf(radius, Vector3(c[1], c[2], c[3]).length() + 1.5)
+		radius = maxf(radius, Vector3(c[1], c[2], c[3]).length() * CELL + 1.5 * CELL)
 	shield_hp = shield_max
 	_build_visuals()
 	_build_sync()
@@ -191,6 +191,7 @@ func _build_visuals() -> void:
 			tm.albedo_color = def.color
 			tube.material_override = tm
 			barrel.add_child(tube)
+			barrel.scale = Vector3.ONE * CELL
 			node.add_child(barrel)
 			_barrels.append(barrel)
 		else:
@@ -228,6 +229,28 @@ func _build_visuals() -> void:
 	_outline.grow_amount = 0.07
 	for m in _mats:
 		m.next_pass = _outline
+
+
+## Someone looks inside this ship (their own, or a scanned enemy): the hull
+## blocks give way to the interior, which is the same grid. Decks above
+## `deck` are cut away so the camera sees the deck the viewer stands on.
+var _cutaway := -999
+
+
+func set_cutaway(on: bool, deck := 0) -> void:
+	var key := deck if on else -999
+	if key == _cutaway or _meshes.is_empty():
+		return
+	_cutaway = key
+	if interior:
+		interior.visible = on
+		if on:
+			interior.show_up_to(deck)
+	for i in _meshes.size():
+		var node: Node3D = _meshes[i]
+		var box: Node3D = node.get_child(0)
+		box.visible = not on
+		node.visible = not on or cells[i].y <= deck
 
 
 const FRIEND_HULL := Color("2f7cff")
@@ -386,6 +409,11 @@ func _aim_for(seat: String) -> Vector3:
 
 # --- Module state -------------------------------------------------------------
 
+## Ship-local centre of module i in metres.
+func cell_pos(i: int) -> Vector3:
+	return Vector3(cells[i]) * CELL
+
+
 func module_alive(i: int) -> bool:
 	return hp[i] > 0.0
 
@@ -407,7 +435,7 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 	var best := -1
 	var best_d := max_dist
 	for i in cells.size():
-		var d := Vector3(cells[i]).distance_to(local_pos - Vector3(0, 0.9, 0))
+		var d := cell_pos(i).distance_to(local_pos - Vector3(0, 0.9, 0))
 		if d < best_d:
 			best_d = d
 			best = i
@@ -559,7 +587,7 @@ func simulate(delta: float, arena: Node) -> void:
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
-			var muzzle: Vector3 = global_transform * (Vector3(cells[m]) * CELL) + qdir * 1.2
+			var muzzle: Vector3 = global_transform * (Vector3(cells[m]) * CELL) + qdir * 1.2 * CELL
 			arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle, q[2] * Clarity.speed(wd) + velocity, seat_of[m])
 
 
@@ -700,7 +728,7 @@ func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, are
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
-		point = t.global_transform * (Vector3(t.cells[target_module]) * CELL)
+		point = t.global_transform * (t.cell_pos(target_module))
 	var dist := muzzle.distance_to(point)
 	var lead: Vector3 = point + (t.velocity - velocity) * (dist / Clarity.speed(w))
 	var want := (lead - muzzle).normalized()
@@ -871,7 +899,7 @@ func _unpack_doors() -> void:
 
 
 func shield_radius() -> float:
-	return radius + 1.0
+	return radius + CELL
 
 
 ## Finds the alive module cell hit by a segment (world space), or -1.
@@ -879,7 +907,7 @@ func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()
 	var a := inv * from
 	var b := inv * to
-	var steps := int(ceil(a.distance_to(b) / 0.35)) + 1
+	var steps := int(ceil(a.distance_to(b) / (0.35 * CELL))) + 1
 	for s in steps + 1:
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))

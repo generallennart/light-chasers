@@ -10,7 +10,7 @@ const Bot := preload("res://scripts/combat/bot.gd")
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-const TEAM_SPAWNS := [Vector3(0, 0, 160), Vector3(0, 0, -160)]
+const TEAM_SPAWNS := [Vector3(0, 0, 220), Vector3(0, 0, -220)]
 const TEAM_YAW := [0.0, PI]
 ## Fleets come from the scenario the host picked (scripts/builder/scenarios.gd).
 var fleets: Array = []
@@ -25,7 +25,6 @@ var crew: Dictionary = {}
 
 var _ships_root: Node3D
 var _fx_root: Node3D
-var _interiors_root: Node3D
 var _spawner: MultiplayerSpawner
 var _next_ship_id := 1
 var _next_proj_id := 1
@@ -49,9 +48,6 @@ func _ready() -> void:
 	_fx_root = Node3D.new()
 	_fx_root.name = "Fx"
 	add_child(_fx_root)
-	_interiors_root = Node3D.new()
-	_interiors_root.name = "Interiors"
-	add_child(_interiors_root)
 	_spawner = MultiplayerSpawner.new()
 	_spawner.name = "ShipSpawner"
 	add_child(_spawner)
@@ -98,9 +94,9 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	var d := DesignLib.get_design(design)
 	# Side by side, spaced by the biggest ship of the fleet.
 	var n: int = fleets[team].size()
-	var gap := 40.0
+	var gap := 40.0 * CombatShip.CELL
 	for other in fleets[team]:
-		gap = maxf(gap, DesignLib.get_design(other).cells.size() * 0.35 + 30.0)
+		gap = maxf(gap, (DesignLib.get_design(other).cells.size() * 0.35 + 30.0) * CombatShip.CELL)
 	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
 	_spawner.spawn({"id": _next_ship_id, "team": team, "design": design, "design_data": d, "slot": slot, "pos": pos, "yaw": TEAM_YAW[team]})
 	_next_ship_id += 1
@@ -111,16 +107,14 @@ func _make_ship(data: Dictionary) -> Node:
 	ship.setup(data)
 	ship.set_meta("slot", data.get("slot", 0))
 	ships[ship.ship_id] = ship
-	# The walkable inside of the ship, built far away as a pocket.
+	# The walkable inside of the ship: the same grid, inside the hull.
 	var inside := Interior.new()
 	inside.ship = ship
-	inside.name = "Interior%d" % ship.ship_id
+	inside.name = "Interior"
+	inside.visible = false
 	ship.interior = inside
-	_interiors_root.add_child.call_deferred(inside)
-	ship.tree_exiting.connect(func():
-		ships.erase(ship.ship_id)
-		if is_instance_valid(inside):
-			inside.queue_free())
+	ship.add_child.call_deferred(inside)
+	ship.tree_exiting.connect(func(): ships.erase(ship.ship_id))
 	if multiplayer.is_server():
 		ship.destroyed.connect(_on_ship_destroyed)
 		ship.doors = Interior.default_doors(ship)
@@ -179,7 +173,7 @@ func _seat_anywhere(peer: int) -> bool:
 		var s = ships[id]
 		if s.team == team and s.alive and s.count_alive("clone") > 0:
 			var c: Vector3i = s.cells[s.types.find("clone")]
-			_put_on_foot(peer, id, Interior.tile_center(Interior.nearest_walkable(s, Vector2i(c.x, c.z))))
+			_put_on_foot(peer, id, Interior.tile_center(Interior.nearest_walkable(s, Vector3i(c))))
 			return true
 	return false
 
@@ -580,7 +574,7 @@ func _step_pod_countdowns() -> void:
 func _launch(peer: int, c: Dictionary, home: Node, bay: int, target: Node) -> void:
 	home.pod_loaded = false
 	home.set_meta("pod_ready_at", _time + Defs.POD_COOLDOWN)
-	var start: Vector3 = home.global_transform * Vector3(home.cells[bay])
+	var start: Vector3 = home.global_transform * home.cell_pos(bay)
 	# The pod flies at the declared tile, so boarders choose their way in.
 	var aim := -1
 	if home.target_id == target.ship_id and home.target_module >= 0 and home.target_module < target.cells.size():
@@ -613,7 +607,7 @@ func _step_pods(delta: float) -> void:
 			continue
 		var goal: Vector3 = t.global_position
 		if p.aim >= 0:
-			goal = t.global_transform * Vector3(t.cells[p.aim])
+			goal = t.global_transform * t.cell_pos(p.aim)
 		var to: Vector3 = goal - p.pos
 		if t.global_position.distance_to(p.pos) <= t.shield_radius() and t.shield_arc_for(p.pos, Defs.POD_SHIELD_PASS) >= 0:
 			# A healthy shield faces the pod: it bounces off and breaks up.
@@ -634,7 +628,7 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	var tile := Interior.edge_tile(t, dir_local)
 	if p.aim >= 0:
 		var ac: Vector3i = t.cells[p.aim]
-		tile = Interior.nearest_walkable(t, Vector2i(ac.x, ac.z))
+		tile = Interior.nearest_walkable(t, Vector3i(ac))
 	var b: Dictionary = t.breaches.duplicate()
 	b[tile] = 0.0
 	t.breaches = b
@@ -1104,7 +1098,7 @@ func _step_projectiles(delta: float) -> void:
 					var before: float = s.hp[m]
 					s.damage_module(m, w.damage, w.splash, self)
 					Hazards.on_hit(s, m, p.weapon)
-					_impact.rpc(s.global_transform * Vector3(s.cells[m]), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
+					_impact.rpc(s.global_transform * s.cell_pos(m), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
 						before - s.hp[m], s.hp[m] <= 0.0)
 					_tell_shooters(p.owner, sid, 0)
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
@@ -1129,7 +1123,7 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 
 ## Point defence: shoots the nearest enemy rocket in range. Returns true if it fired.
 func point_defense(ship: Node, module: int) -> bool:
-	var origin: Vector3 = ship.global_transform * Vector3(ship.cells[module])
+	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
 		if p.team != ship.team and p.weapon == "rocket" and origin.distance_to(p.pos) < Defs.PD_RANGE:
@@ -1333,7 +1327,7 @@ func _hit_marker(target_ship: int, kind: int) -> void:
 
 ## Host: a reactor died. Big blast for everyone to see.
 func reactor_exploded(ship: Node, module: int) -> void:
-	_explode.rpc(ship.global_transform * Vector3(ship.cells[module]), ship.radius * 1.5)
+	_explode.rpc(ship.global_transform * ship.cell_pos(module), ship.radius * 1.5)
 	log_event("reactor_exploded", {"ship": ship.display_name()})
 
 
@@ -1496,7 +1490,7 @@ func _run_crew_test() -> void:
 	var rc: Vector3i = own.cells[m]
 	var hull: int = own.types.find("hull")
 	var hc: Vector3i = own.cells[hull]
-	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(hc.x, hc.z)))
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(hc)))
 	own.set_module_hp(hull, 10.0)
 	if Interior.work_target(own, avatar_pos[1][1], true) != hull:
 		fails.append("work target is not the damaged hull")
@@ -1505,7 +1499,7 @@ func _run_crew_test() -> void:
 	if own.hp[hull] <= 10.0:
 		fails.append("repair did nothing")
 	# Fire and breach in the hull tile: R puts out the fire, then seals the breach.
-	var ht := Vector2i(hc.x, hc.z)
+	var ht := Vector3i(hc)
 	own.fires = {ht: 1.0}
 	own.breaches = {ht: 0.0}
 	for i in 60 * 3:
@@ -1524,7 +1518,7 @@ func _run_crew_test() -> void:
 	own.breaches = {}
 	# Haul a power cell from the reactor to a gun.
 	own.fuel = 20.0
-	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(rc.x, rc.z)))
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(rc)))
 	if Interior.work_target(own, avatar_pos[1][1], true) != m:
 		fails.append("work target at the reactor is not the reactor")
 	for i in 70:
@@ -1537,7 +1531,7 @@ func _run_crew_test() -> void:
 			gun = i
 			break
 	var gc: Vector3i = own.cells[gun]
-	_put_on_foot(1, own.ship_id, Interior.tile_center(Interior.nearest_walkable(own, Vector2i(gc.x, gc.z))))
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Interior.nearest_walkable(own, Vector3i(gc))))
 	var gt: int = Interior.work_target(own, avatar_pos[1][1], true, true)
 	if gt < 0 or not Defs.MODULES[own.types[gt]].has("weapon"):
 		fails.append("carrying a cell, the work target is not a gun")
@@ -1548,7 +1542,7 @@ func _run_crew_test() -> void:
 	# Medbay heals.
 	var mb: int = own.types.find("medbay")
 	var mc: Vector3i = own.cells[mb]
-	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(mc.x, mc.z)))
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(mc)))
 	crew[1].hp = 40.0
 	_hurt_crew_inside(1.0)
 	if crew[1].hp <= 40.0:
@@ -1559,14 +1553,29 @@ func _run_crew_test() -> void:
 		fails.append("ship has no doors")
 	else:
 		var k: Vector4i = edges[0]
-		var a := Interior.tile_center(Vector2i(k.x, k.y))
-		var step := (Interior.tile_center(Vector2i(k.z, k.w)) - a)
+		var dt: Array = Interior.door_tiles(k)
+		var a := Interior.tile_center(dt[0])
+		var step := (Interior.tile_center(dt[1]) - a)
 		if own.doors.get(k, 0) != Interior.DOOR_CLOSED:
 			fails.append("doors do not start closed")
 		if Interior.move(own, a, step, false) != a:
 			fails.append("enemy walked through a closed door")
 		if Interior.move(own, a, step, true) == a:
 			fails.append("crew blocked by their own door")
+	# One ship model: every module cell is a tile in the same place; stacked
+	# rooms connect by ladders.
+	for i in own.cells.size():
+		if own.types[i] != "armor" and Interior.tile_of(Interior.tile_center(own.cells[i])) != own.cells[i]:
+			fails.append("interior tile does not match module cell %s" % own.cells[i])
+			break
+	var climbed := false
+	for t in Interior.tiles(own):
+		if Interior.has_ladder(own, t, 1):
+			var up := Interior.climb(own, Interior.tile_center(t), 1)
+			climbed = Interior.tile_of(up) == t + Vector3i(0, 1, 0)
+			break
+	if not climbed:
+		fails.append("no ladder between decks worked")
 	# Control points: over budget, the pilot's priority decides what runs.
 	own.crew_aboard = 1
 	own.helm_manned = true
@@ -1602,7 +1611,7 @@ func _run_crew_test() -> void:
 	own.target_id = enemy.ship_id
 	var pb: int = own.types.find("pod")
 	var pc: Vector3i = own.cells[pb]
-	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(pc.x, pc.y if false else pc.z)))
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
 	launch_pod()
 	if _pod_countdown.has(1):
 		fails.append("pod launched without a power cell")
@@ -1622,7 +1631,7 @@ func _run_crew_test() -> void:
 	crew[1].dead = 0.0
 	for a in enemy.shield_arc_hp.size():
 		enemy.damage_shield(99999.0, a)
-	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(pc.x, pc.z)))
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
 	own.pod_loaded = true
 	own.set_meta("pod_ready_at", 0.0)
 	launch_pod()
@@ -1703,8 +1712,8 @@ func _take_screenshots(prefix: String) -> void:
 					var sh = ships[crew[me].ship]
 					request_stand()
 					var st := Interior.seat_tile(sh, "helm")
-					sh.fires = {Interior.nearest_walkable(sh, st + Vector2i(1, 1)): 1.0}
-					sh.breaches = {Interior.nearest_walkable(sh, st + Vector2i(-1, 1)): 0.3}
+					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
+					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 	get_tree().quit(0)

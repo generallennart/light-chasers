@@ -288,7 +288,7 @@ func _ping_crosshair() -> void:
 		var local: Vector3 = hit_ship.global_transform.affine_inverse() * point
 		var m: int = hit_ship.nearest_module(local + Vector3(0, 0.9, 0), 99.0)
 		var verb := "attack" if hit_ship.team != _my().get("team", 0) else "help"
-		send_ping(hit_ship.ship_id, Vector3(hit_ship.cells[m]) if m >= 0 else local, "%s %s %s" % [verb, hit_ship.design.name, hit_ship.types[m] if m >= 0 else ""])
+		send_ping(hit_ship.ship_id, hit_ship.cell_pos(m) if m >= 0 else local, "%s %s %s" % [verb, hit_ship.design.name, hit_ship.types[m] if m >= 0 else ""])
 	else:
 		send_ping(0, point, "asteroid" if hit_rock else "go here")
 
@@ -420,6 +420,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var on_ship: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
 		if on_ship != 0:
 			_call("lockdown", [on_ship])
+	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_E or event.keycode == KEY_C) and _my().get("walk", 0) != 0:
+		var ws = arena.ships.get(_my().walk)
+		if ws:
+			_walk_pos = Interior.climb(ws, _walk_pos, 1 if event.keycode == KEY_E else -1)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
 		if _my().get("seat", "") == "helm":
 			_pilot_next_target()
@@ -545,7 +549,7 @@ func _update_tile_box() -> void:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	_tile_box.visible = true
-	_tile_box.global_transform = t.global_transform.translated_local(Vector3(t.cells[mine.target_module]))
+	_tile_box.global_transform = t.global_transform.translated_local(t.cell_pos(mine.target_module))
 	_tile_box.scale = Vector3.ONE * (1.0 + 0.15 * sin(now * 7.0))
 	_tile_mat.albedo_color.a = 0.5 + 0.3 * sin(now * 7.0)
 
@@ -595,6 +599,14 @@ func _update_volley_label() -> void:
 
 func _physics_process(delta: float) -> void:
 	var me := _my()
+	if not _headless:
+		# One ship model: the ship you walk in opens up (cutaway to your deck).
+		var walk_id: int = me.get("walk", 0)
+		var deck: int = Interior.tile_of(_walk_pos).y
+		for id in arena.ships:
+			var sh = arena.ships[id]
+			if is_instance_valid(sh):
+				sh.set_cutaway(id == walk_id, deck)
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -631,7 +643,7 @@ func _walk(ship: Node, delta: float) -> void:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
 		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta, ship.team == _my().get("team", -1))
-	_walk_pos.y = Interior.BODY_Y
+	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
 	if not Interior.can_stand(ship, _walk_pos):
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	if multiplayer.is_server():
@@ -665,8 +677,8 @@ func _walk(ship: Node, delta: float) -> void:
 		shake = maxf(shake, clampf(1.0 - (now - t) / 0.4, 0.0, 1.0))
 	cam_local += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.12 * shake
 	_camera.global_position = inside.global_transform * cam_local
-	var fwd := view * Vector3.FORWARD
-	_camera.look_at(_camera.global_position + fwd, Vector3.UP)
+	var fwd: Vector3 = inside.global_basis.orthonormalized() * (view * Vector3.FORWARD)
+	_camera.look_at(_camera.global_position + fwd, inside.global_basis.y.normalized())
 	_hud.text = _walk_hud(ship, target)
 
 
@@ -836,7 +848,7 @@ func _update_view(ship: Node, seat: String) -> void:
 func _turret_pos(ship: Node, seat: String) -> Vector3:
 	for i in ship.types.size():
 		if ship.seat_of[i] == seat:
-			return ship.global_transform * Vector3(ship.cells[i])
+			return ship.global_transform * ship.cell_pos(i)
 	return ship.global_position
 
 

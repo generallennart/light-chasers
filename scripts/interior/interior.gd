@@ -2,19 +2,21 @@ class_name ShipInterior
 extends Node3D
 ## The inside of a ship: "ships have a life inside of them".
 ##
-## Every column of the ship's 1 m module grid becomes a 3 m deck tile, so a
-## person fits inside. Hull cells are corridors, systems are rooms with their
-## machine in the middle, armour is solid wall. Guns and parts above or below
-## the main deck are reached from the tile under them (a hatch).
+## ONE SHIP MODEL: the interior is the inside of the real ship. Every module
+## cell of the ship's grid is a room (or corridor) in exactly the same place,
+## on the deck of its own height: the shield generator inside sits where the
+## shield generator is outside. Armour cells are solid. Decks connect through
+## ladders where two rooms are stacked.
 ##
-## The interior is a "pocket": it is built far below the arena, one per ship,
-## and never moves. Crew positions are stored in its local space (floor at
-## y = 0, a standing body's centre at y = 0.9). The host only uses the static
-## layout functions; clients also build and animate the geometry.
+## The node is a child of the ship, scaled by combat_ship.CELL / TILE, so its
+## own units are "crew metres" (a tile is TILE wide, a body 1.8 tall) while in
+## the world each tile is exactly one ship cell. Crew positions are stored in
+## these interior-local units. The host only uses the static layout
+## functions; clients also build and animate the geometry.
+##
+## Tiles are Vector3i(x, deck, z) = the module cell itself.
 
 const TILE := 3.0
-const ORIGIN := Vector3(0, -60000, 0)
-const SPACING := 1000.0
 ## Walls are cut down to waist-chest height (doll-house cutaway, like The
 ## Sims or FTL seen from above) so the raised camera sees into every room.
 const WALL_H := 1.5
@@ -23,56 +25,54 @@ const BODY_R := 0.35
 ## How far a crew member reaches from where they stand (to a tile centre).
 const REACH := 2.4
 const STRUCTURE := ["hull", "armor"]
+const FLAT := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+const UPDOWN := [Vector3i(0, 1, 0), Vector3i(0, -1, 0)]
 
 var ship: Node
-var _tile_nodes: Dictionary = {}     # Vector2i -> {"floor": mat, "light": OmniLight3D}
+var _tile_nodes: Dictionary = {}     # Vector3i -> {"floor": mat, "light": OmniLight3D, "root": Node3D}
 var _machines: Array = []            # per module: {"mat", "node", "label"} or null
 var _wall_mat: StandardMaterial3D
-var _fire_fx: Dictionary = {}        # Vector2i -> Node3D
+var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _door_mats := {}
-var _breach_fx: Dictionary = {}      # Vector2i -> Node3D
-
-
-static func origin_for(ship_id: int) -> Vector3:
-	return ORIGIN + Vector3((ship_id % 64) * SPACING, 0, 0)
+var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
+var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck)
 
 
 # --- Layout (host and clients) ----------------------------------------------------
 
-## Vector2i tile -> module indices in that column (main deck first).
+## Vector3i tile -> module indices in that cell.
 static func tiles(s: Node) -> Dictionary:
 	if s.has_meta("interior_tiles"):
 		return s.get_meta("interior_tiles")
 	var out := {}
 	for i in s.cells.size():
-		var c: Vector3i = s.cells[i]
-		var t := Vector2i(c.x, c.z)
+		var t: Vector3i = s.cells[i]
 		if not out.has(t):
 			out[t] = []
-		if c.y == 0:
-			out[t].push_front(i)
-		else:
-			out[t].append(i)
+		out[t].append(i)
 	s.set_meta("interior_tiles", out)
 	return out
 
 
-static func tile_of(local: Vector3) -> Vector2i:
-	return Vector2i(roundi(local.x / TILE), roundi(local.z / TILE))
+## Floor height of a deck in interior units (the bottom of the ship cell).
+static func floor_y(deck: int) -> float:
+	return deck * TILE - TILE / 2.0
 
 
-static func tile_center(t: Vector2i) -> Vector3:
-	return Vector3(t.x * TILE, BODY_Y, t.y * TILE)
+static func tile_of(local: Vector3) -> Vector3i:
+	return Vector3i(roundi(local.x / TILE), roundi((local.y - BODY_Y + TILE / 2.0) / TILE), roundi(local.z / TILE))
 
 
-## Tiles you can walk on: a main-deck module that is not armour.
-static func walkable(s: Node, t: Vector2i) -> bool:
+## Where a standing body's centre is on tile t.
+static func tile_center(t: Vector3i) -> Vector3:
+	return Vector3(t.x * TILE, floor_y(t.y) + BODY_Y, t.z * TILE)
+
+
+## Tiles you can walk on: any module cell that is not armour.
+static func walkable(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
-	if col.is_empty():
-		return false
-	var main: int = col[0]
-	return s.cells[main].y == 0 and s.types[main] != "armor"
+	return not col.is_empty() and s.types[col[0]] != "armor"
 
 
 static func can_stand(s: Node, local: Vector3) -> bool:
@@ -85,27 +85,49 @@ static func can_stand(s: Node, local: Vector3) -> bool:
 ## Slide a step along walls: try the full move, then each axis alone.
 ## Closed doors stop enemies (friendly crew open them as they pass).
 static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vector3:
+	step.y = 0.0
 	for to in [from + step, from + Vector3(step.x, 0, 0), from + Vector3(0, 0, step.z)]:
 		if can_stand(s, to) and (friendly or not door_blocks(s, tile_of(from), tile_of(to))):
 			return to
 	return from
 
 
-# --- Doors (FTL): between a room and its neighbours ------------------------------
+## Ladder: the tile above (dir 1) or below (dir -1) if both are rooms.
+## Returns the new position, or from if there is no way.
+static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
+	var t := tile_of(from)
+	var n := t + Vector3i(0, dir, 0)
+	if not walkable(s, n):
+		return from
+	var to := tile_center(n)
+	to.x = from.x
+	to.z = from.z
+	return to if can_stand(s, to) else tile_center(n)
+
+
+static func has_ladder(s: Node, t: Vector3i, dir: int) -> bool:
+	return walkable(s, t) and walkable(s, t + Vector3i(0, dir, 0))
+
+
+# --- Doors (FTL): between a room and its neighbours on the same deck -------------
 
 const DOOR_OPEN := 0
 const DOOR_CLOSED := 1
 const DOOR_BROKEN := -1
-const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
 
-static func door_key(a: Vector2i, b: Vector2i) -> Vector4i:
-	if a.x < b.x or (a.x == b.x and a.y < b.y):
-		return Vector4i(a.x, a.y, b.x, b.y)
-	return Vector4i(b.x, b.y, a.x, a.y)
+## Door key: the lower tile plus the axis to its neighbour (0 = +x, 1 = +z).
+static func door_key(a: Vector3i, b: Vector3i) -> Vector4i:
+	var lo := a if (a.x < b.x or a.z < b.z) else b
+	return Vector4i(lo.x, lo.y, lo.z, 0 if a.x != b.x else 1)
 
 
-static func is_room(s: Node, t: Vector2i) -> bool:
+static func door_tiles(k: Vector4i) -> Array:
+	var a := Vector3i(k.x, k.y, k.z)
+	return [a, a + (Vector3i(1, 0, 0) if k.w == 0 else Vector3i(0, 0, 1))]
+
+
+static func is_room(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
 	return not col.is_empty() and not s.types[col[0]] in STRUCTURE
 
@@ -118,8 +140,8 @@ static func door_edges(s: Node) -> Array:
 	for t in tiles(s):
 		if not walkable(s, t):
 			continue
-		for d in [Vector2i(1, 0), Vector2i(0, 1)]:
-			var n: Vector2i = t + d
+		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+			var n: Vector3i = t + d
 			if walkable(s, n) and (is_room(s, t) or is_room(s, n)):
 				out.append(door_key(t, n))
 	s.set_meta("door_edges", out)
@@ -134,17 +156,21 @@ static func default_doors(s: Node) -> Dictionary:
 
 
 ## True if air, fire and enemies can not pass between neighbouring tiles a, b.
-static func door_blocks(s: Node, a: Vector2i, b: Vector2i) -> bool:
-	if a == b:
+## Ladders between decks are open hatches.
+static func door_blocks(s: Node, a: Vector3i, b: Vector3i) -> bool:
+	if a == b or a.y != b.y:
 		return false
 	return s.doors.get(door_key(a, b), DOOR_OPEN) == DOOR_CLOSED
 
 
-## Nearest doorway within reach of local (Vector4i, or Vector4i(0,0,0,0) w/ found=false).
+## Nearest doorway on the same deck within reach of local (empty or [key]).
 static func nearest_door(s: Node, local: Vector3, reach := 2.0) -> Array:
 	var best = null
 	var best_d := reach
+	var deck := tile_of(local).y
 	for k in door_edges(s):
+		if k.y != deck:
+			continue
 		var mid := door_mid(k)
 		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
 		if d < best_d:
@@ -153,13 +179,19 @@ static func nearest_door(s: Node, local: Vector3, reach := 2.0) -> Array:
 	return [best] if best != null else []
 
 
+## Floor point in the middle of a doorway.
 static func door_mid(k: Vector4i) -> Vector3:
-	return Vector3((k.x + k.z) * 0.5 * TILE, 0, (k.y + k.w) * 0.5 * TILE)
+	var t: Array = door_tiles(k)
+	var a: Vector3i = t[0]
+	var b: Vector3i = t[1]
+	return Vector3((a.x + b.x) * 0.5 * TILE, floor_y(k.y), (a.z + b.z) * 0.5 * TILE)
 
 
 static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 	var c: Vector3i = s.cells[module]
-	var center := tile_center(Vector2i(c.x, c.z))
+	if c.y != tile_of(local).y:
+		return false
+	var center := tile_center(c)
 	return Vector2(center.x - local.x, center.z - local.z).length() <= REACH
 
 
@@ -193,24 +225,21 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 	return best
 
 
-## The tile where a seat's console stands.
-static func seat_tile(s: Node, seat: String) -> Vector2i:
+## The tile where a seat's console stands: the module itself.
+static func seat_tile(s: Node, seat: String) -> Vector3i:
 	for i in s.types.size():
 		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
-			var c: Vector3i = s.cells[i]
-			var t := Vector2i(c.x, c.z)
-			if walkable(s, t):
-				return t
-			return nearest_walkable(s, t)
-	return nearest_walkable(s, Vector2i.ZERO)
+			var t: Vector3i = s.cells[i]
+			return t if walkable(s, t) else nearest_walkable(s, t)
+	return nearest_walkable(s, Vector3i.ZERO)
 
 
-static func nearest_walkable(s: Node, t: Vector2i) -> Vector2i:
+static func nearest_walkable(s: Node, t: Vector3i) -> Vector3i:
 	var best := t
 	var best_d := INF
 	for k in tiles(s):
 		if walkable(s, k):
-			var d := Vector2(k - t).length()
+			var d := Vector3(k - t).length()
 			if d < best_d:
 				best_d = d
 				best = k
@@ -219,13 +248,13 @@ static func nearest_walkable(s: Node, t: Vector2i) -> Vector2i:
 
 ## Walkable tile on the side of the ship facing a direction (ship-local):
 ## where boarders come in.
-static func edge_tile(s: Node, dir_local: Vector3) -> Vector2i:
-	var d2 := Vector2(dir_local.x, dir_local.z).normalized()
-	var best := Vector2i.ZERO
+static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
+	var d3 := dir_local.normalized()
+	var best := Vector3i.ZERO
 	var best_v := -INF
 	for k in tiles(s):
 		if walkable(s, k):
-			var v := Vector2(k).dot(d2)
+			var v := Vector3(k).dot(d3)
 			if v > best_v:
 				best_v = v
 				best = k
@@ -242,7 +271,8 @@ static func module_label(type: String) -> String:
 # --- Visuals (clients) ------------------------------------------------------------------
 
 func _ready() -> void:
-	position = origin_for(ship.ship_id)
+	# Exactly inside the hull: one tile = one ship cell.
+	scale = Vector3.ONE * (ship.CELL / TILE)
 	if DisplayServer.get_name() == "headless":
 		return
 	var hull_col: Color = Clarity.hull(ship.team).darkened(0.45)
@@ -252,11 +282,12 @@ func _ready() -> void:
 	armor_mat.albedo_color = Color("2c3038")
 	var layout := tiles(ship)
 	_machines.resize(ship.types.size())
-	for t: Vector2i in layout:
-		var c := tile_center(t) - Vector3(0, BODY_Y, 0)
+	for t: Vector3i in layout:
+		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
+		var root := _deck(t.y)
 		if not walkable(ship, t):
-			# Armour (or a column with nothing on the main deck): solid block.
-			_box(c + Vector3(0, WALL_H / 2.0, 0), Vector3(TILE, WALL_H, TILE), armor_mat)
+			# Armour: a solid block filling the cell up to wall height.
+			_box(c + Vector3(0, WALL_H / 2.0, 0), Vector3(TILE, WALL_H, TILE), armor_mat, root)
 			continue
 		var floor_mat := StandardMaterial3D.new()
 		var main: int = layout[t][0]
@@ -264,40 +295,84 @@ func _ready() -> void:
 		floor_mat.albedo_color = Color("3a3f4a") if room else Color("272b33")
 		floor_mat.emission_enabled = true
 		floor_mat.emission = Color.BLACK
-		_box(c - Vector3(0, 0.1, 0), Vector3(TILE, 0.2, TILE), floor_mat)
+		_box(c - Vector3(0, 0.1, 0), Vector3(TILE, 0.2, TILE), floor_mat, root)
 		# Corridor stripe so corridors read as corridors.
 		if not room:
 			var stripe := StandardMaterial3D.new()
 			stripe.albedo_color = Color(0.9, 0.75, 0.2)
 			stripe.emission_enabled = true
 			stripe.emission = Color(0.9, 0.75, 0.2) * 0.3
-			_box(c + Vector3(0, 0.01, 0), Vector3(0.12, 0.02, TILE * 0.9), stripe)
+			_box(c + Vector3(0, 0.01, 0), Vector3(0.12, 0.02, TILE * 0.9), stripe, root)
 		var light := OmniLight3D.new()
 		light.position = c + Vector3(0, WALL_H - 0.3, 0)
 		light.omni_range = TILE * 1.6
 		light.light_energy = 0.9
 		light.light_color = Color(1.0, 0.95, 0.85)
-		add_child(light)
+		root.add_child(light)
 		_tile_nodes[t] = {"floor": floor_mat, "light": light}
 		# Walls on edges that face no walkable tile.
-		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for d: Vector3i in FLAT:
 			if not walkable(ship, t + d):
-				var off := Vector3(d.x, 0, d.y) * (TILE / 2.0)
+				var off := Vector3(d.x, 0, d.z) * (TILE / 2.0)
 				var size := Vector3(0.2, WALL_H, TILE) if d.x != 0 else Vector3(TILE, WALL_H, 0.2)
-				_box(c + off + Vector3(0, WALL_H / 2.0, 0), size, _wall_mat)
+				_box(c + off + Vector3(0, WALL_H / 2.0, 0), size, _wall_mat, root)
+		# Ladders up and down (stacked rooms).
+		if has_ladder(ship, t, 1):
+			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), true, root)
+		if has_ladder(ship, t, -1):
+			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), false, root)
 		for i in layout[t]:
 			_build_machine(i, c)
 	_build_doors()
 
 
-func _box(pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
+## All geometry of one deck hangs under one node, so viewers can cut away
+## the decks above them.
+func _deck(d: int) -> Node3D:
+	if not _decks.has(d):
+		var n := Node3D.new()
+		n.name = "Deck%d" % d
+		add_child(n)
+		_decks[d] = n
+	return _decks[d]
+
+
+## Show the decks up to and including `deck` (the ones above are cut away).
+func show_up_to(deck: int) -> void:
+	for d in _decks:
+		_decks[d].visible = d <= deck
+
+
+func _ladder(pos: Vector3, up: bool, root: Node3D) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.85, 0.85, 0.9) if up else Color(0.1, 0.1, 0.12)
+	mat.emission_enabled = true
+	mat.emission = Color(0.6, 0.8, 1.0) * (0.4 if up else 0.15)
+	if up:
+		for side in [-0.3, 0.3]:
+			_box(pos + Vector3(side, TILE / 2.0, 0), Vector3(0.06, TILE, 0.06), mat, root)
+		for k in 6:
+			_box(pos + Vector3(0, 0.3 + k * 0.45, 0), Vector3(0.6, 0.05, 0.05), mat, root)
+	else:
+		_box(pos + Vector3(0, 0.02, 0), Vector3(0.8, 0.04, 0.8), mat, root)
+	var label := Label3D.new()
+	label.text = "LADDER UP (E)" if up else "HATCH DOWN (C)"
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 24
+	label.pixel_size = 0.006
+	label.outline_size = 6
+	label.position = pos + Vector3(0, 1.0 if up else 0.4, 0)
+	root.add_child(label)
+
+
+func _box(pos: Vector3, size: Vector3, mat: Material, root: Node3D = null) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	var b := BoxMesh.new()
 	b.size = size
 	m.mesh = b
 	m.material_override = mat
 	m.position = pos
-	add_child(m)
+	(root if root else self).add_child(m)
 	return m
 
 
@@ -311,36 +386,20 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	mat.emission_enabled = true
 	mat.emission = col
 	mat.emission_energy_multiplier = 0.4
-	var y: int = ship.cells[i].y
-	var node: MeshInstance3D
-	var where := ""
-	if y == 0:
-		node = _box(floor_center + Vector3(0, 0.6, 0), Vector3(1.3, 1.2, 1.3), mat)
-	else:
-		# Hatch with a pillar to the part above or below the deck.
-		var cyl := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.45
-		cm.bottom_radius = 0.55
-		cm.height = 0.9
-		cyl.mesh = cm
-		cyl.material_override = mat
-		cyl.position = floor_center + Vector3(0.85, 0.45, 0.85)
-		add_child(cyl)
-		node = cyl
-		where = " (above)" if y > 0 else " (below)"
+	var root := _deck(ship.cells[i].y)
+	var node := _box(floor_center + Vector3(-0.3, 0.6, -0.3), Vector3(1.3, 1.2, 1.3), mat, root)
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
-	label.text = module_label(type) + where + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat", "gun3": "GUNNER 3 seat", "gun4": "GUNNER 4 seat"}.get(seat, "") if seat != "" else "")
-	if type == "helm":
-		label.text = "HELM\npilot seat"
+	label.text = module_label(type) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat", "gun3": "GUNNER 3 seat", "gun4": "GUNNER 4 seat"}.get(seat, "") if seat != "" else "")
+	if type in Defs.BRAINS:
+		label.text = module_label(type).get_slice("\n", 0) + "\npilot seat"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 32
 	label.pixel_size = 0.006
 	label.outline_size = 8
 	label.modulate = col.lightened(0.4)
-	label.position = node.position + Vector3(0, 1.3 if y == 0 else 0.9, 0)
-	add_child(label)
+	label.position = node.position + Vector3(0, 1.3, 0)
+	root.add_child(label)
 	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col}
 
 
@@ -416,7 +475,7 @@ func _update_hazard_fx(now: float) -> void:
 		var k: float = ship.fires[t]
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
 		var light: OmniLight3D = f.get_node("Light")
-		light.light_energy = (1.5 + 0.8 * sin(now * 13.0 + t.x) + 0.5 * sin(now * 7.0 + t.y)) * k
+		light.light_energy = (1.5 + 0.8 * sin(now * 13.0 + t.x) + 0.5 * sin(now * 7.0 + t.z)) * k
 	for t in _breach_fx.keys():
 		if not ship.breaches.has(t):
 			_breach_fx[t].queue_free()
@@ -428,7 +487,7 @@ func _update_hazard_fx(now: float) -> void:
 		lab.text = "HULL BREACH\nhold R to seal  %d%%" % roundi(ship.breaches[t] * 100)
 
 
-func _make_fire(t: Vector2i) -> Node3D:
+func _make_fire(t: Vector3i) -> Node3D:
 	var root := Node3D.new()
 	root.position = tile_center(t) - Vector3(0, BODY_Y, 0)
 	var p := CPUParticles3D.new()
@@ -474,11 +533,11 @@ func _make_fire(t: Vector2i) -> Node3D:
 	label.modulate = Color(1.0, 0.55, 0.1)
 	label.position = Vector3(0, 2.4, 0)
 	root.add_child(label)
-	add_child(root)
+	_deck(t.y).add_child(root)
 	return root
 
 
-func _make_breach(t: Vector2i) -> Node3D:
+func _make_breach(t: Vector3i) -> Node3D:
 	var root := Node3D.new()
 	root.position = tile_center(t) - Vector3(0, BODY_Y, 0)
 	var hole := MeshInstance3D.new()
@@ -528,7 +587,7 @@ func _make_breach(t: Vector2i) -> Node3D:
 	label.modulate = Color(0.6, 0.85, 1.0)
 	label.position = Vector3(0, 2.2, 0)
 	root.add_child(label)
-	add_child(root)
+	_deck(t.y).add_child(root)
 	return root
 
 
@@ -548,13 +607,15 @@ func _build_doors() -> void:
 	var opening := 1.3
 	for k: Vector4i in door_edges(ship):
 		var mid := door_mid(k)
-		var along_x := k.x == k.z     # tiles stacked in z: the doorway runs along x
+		var root := _deck(k.y)
+		var along_x := k.w == 1     # tiles stacked in z: the doorway runs along x
 		var stub := (TILE - opening) / 2.0
 		for side in [-1, 1]:
 			var off: float = (opening / 2.0 + stub / 2.0) * side
 			var pos := mid + (Vector3(off, 0, 0) if along_x else Vector3(0, 0, off)) + Vector3(0, WALL_H / 2.0, 0)
-			_box(pos, Vector3(stub, WALL_H, 0.2) if along_x else Vector3(0.2, WALL_H, stub), _wall_mat)
-		var leaf := _box(mid + Vector3(0, 0.65, 0), Vector3(opening, 1.3, 0.15) if along_x else Vector3(0.15, 1.3, opening), _door_mats[DOOR_CLOSED])
+			_box(pos, Vector3(stub, WALL_H, 0.2) if along_x else Vector3(0.2, WALL_H, stub), _wall_mat, root)
+		var leaf := _box(mid + Vector3(0, 0.65, 0), Vector3(opening, 1.3, 0.15) if along_x else Vector3(0.15, 1.3, opening), _door_mats[DOOR_CLOSED], root)
+		leaf.set_meta("floor", mid.y)
 		_door_nodes[k] = leaf
 
 
@@ -565,4 +626,4 @@ func _update_doors() -> void:
 		leaf.material_override = _door_mats[state]
 		var h: float = {DOOR_CLOSED: 1.3, DOOR_OPEN: 0.05, DOOR_BROKEN: 0.35}[state]
 		leaf.scale.y = lerpf(leaf.scale.y, h / 1.3, 0.25)
-		leaf.position.y = leaf.scale.y * 0.65
+		leaf.position.y = float(leaf.get_meta("floor", 0.0)) + leaf.scale.y * 0.65

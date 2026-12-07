@@ -8,9 +8,9 @@ class_name Hazards
 ## it by holding R in the room: fire first, then the breach, then repairs.
 ##
 ## State lives on the ship (host-simulated, synced to clients):
-##   fires:    {Vector2i tile: strength 0..1}
-##   breaches: {Vector2i tile: patch progress 0..1 (1 = sealed)}
-##   air:      {Vector2i tile: oxygen 0..100} (per room, flows through open doors)
+##   fires:    {Vector3i tile: strength 0..1}
+##   breaches: {Vector3i tile: patch progress 0..1 (1 = sealed)}
+##   air:      {Vector3i tile: oxygen 0..100} (per room, flows through open doors)
 ##   oxygen:   0..100 (ship average, for HUDs)
 
 const Interior := preload("res://scripts/interior/interior.gd")
@@ -34,7 +34,7 @@ const SUFFOCATE_DAMAGE := 6.4      # crew HP per second below the danger line
 ## A weapon hit module i: maybe start a fire or tear a breach in its room.
 static func on_hit(s: Node, module: int, weapon: String) -> void:
 	var c: Vector3i = s.cells[module]
-	var t := Vector2i(c.x, c.z)
+	var t: Vector3i = c
 	if not Interior.walkable(s, t):
 		t = Interior.nearest_walkable(s, t)
 	var is_hull: bool = s.types[module] in Interior.STRUCTURE
@@ -46,7 +46,7 @@ static func on_hit(s: Node, module: int, weapon: String) -> void:
 		s.breaches = b
 
 
-static func _set_fire(s: Node, t: Vector2i, v: float) -> void:
+static func _set_fire(s: Node, t: Vector3i, v: float) -> void:
 	var f: Dictionary = s.fires.duplicate()
 	if v <= 0.0:
 		f.erase(t)
@@ -71,7 +71,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			s.fire_clock = 0.0
 			for t in s.fires.keys():
 				if randf() < FIRE_SPREAD_CHANCE:
-					var n: Vector2i = t + [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)].pick_random()
+					var n: Vector3i = t + (Interior.FLAT + Interior.UPDOWN).pick_random()
 					# Closed doors hold fire back (FTL).
 					if Interior.walkable(s, n) and not s.fires.has(n) and not Interior.door_blocks(s, t, n):
 						_set_fire(s, n, 0.6)
@@ -102,8 +102,8 @@ static func _step_air(s: Node, delta: float) -> void:
 	for t in layout:
 		if not Interior.walkable(s, t):
 			continue
-		for d in [Vector2i(1, 0), Vector2i(0, 1)]:
-			var n: Vector2i = t + d
+		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 1, 0)]:
+			var n: Vector3i = t + d
 			if air.has(n) and not Interior.door_blocks(s, t, n):
 				var flow: float = (air[t] - air[n]) * clampf(O2_FLOW * delta, 0.0, 0.5)
 				air[t] -= flow
@@ -120,7 +120,7 @@ static func _step_air(s: Node, delta: float) -> void:
 static func work(s: Node, local: Vector3, delta: float) -> bool:
 	var t := Interior.tile_of(local)
 	var near := [t]
-	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+	for d in Interior.FLAT:
 		var c := Interior.tile_center(t + d)
 		if Vector2(c.x - local.x, c.z - local.z).length() <= Interior.REACH:
 			near.append(t + d)
@@ -142,15 +142,15 @@ static func work(s: Node, local: Vector3, delta: float) -> bool:
 ## What R would do here, for the HUD ("" if no hazard in reach).
 static func work_label(s: Node, local: Vector3) -> String:
 	var t := Interior.tile_of(local)
-	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
-		if d != Vector2i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
+		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.fires.has(t + d):
 			return "Hold R: PUT OUT THE FIRE (%d%%)" % roundi(s.fires[t + d] * 100)
-	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
-		if d != Vector2i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
+		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.breaches.has(t + d):
 			return "Hold R: SEAL THE HULL BREACH (%d%%)" % roundi(s.breaches[t + d] * 100)
@@ -172,11 +172,11 @@ static func crew_damage(s: Node, local: Vector3) -> float:
 ## fires and seals breaches (players do it much faster).
 static func bot_crew(s: Node, delta: float) -> void:
 	if not s.fires.is_empty() and randf() < delta * 2.0:
-		var t: Vector2i = s.fires.keys().pick_random()
+		var t: Vector3i = s.fires.keys().pick_random()
 		_set_fire(s, t, s.fires[t] - 0.5 * delta / EXTINGUISH_TIME * 3.0)
 	if not s.breaches.is_empty() and randf() < delta * 2.0:
 		var b: Dictionary = s.breaches.duplicate()
-		var t: Vector2i = b.keys().pick_random()
+		var t: Vector3i = b.keys().pick_random()
 		b[t] += 0.5 * delta / PATCH_TIME * 3.0
 		if b[t] >= 1.0:
 			b.erase(t)

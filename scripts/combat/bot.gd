@@ -49,7 +49,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
 	if ship.target_module >= 0 and ship.target_module < target.cells.size():
-		point = target.global_transform * Vector3(target.cells[ship.target_module])
+		point = target.global_transform * target.cell_pos(ship.target_module)
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()

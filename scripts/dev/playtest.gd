@@ -385,7 +385,7 @@ func card_point(t: Node, m: int):
 		if sv.cards[c] == t:
 			var i: int = c + 1
 			var cam: Camera3D = sv._cams[i]
-			var p: Vector3 = t.global_transform * Vector3(t.cells[m])
+			var p: Vector3 = t.global_transform * t.cell_pos(m)
 			if cam.is_position_behind(p):
 				return null
 			var rect: Rect2 = sv._rects[i]
