@@ -25,7 +25,7 @@ const BIBLE := {
 	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
-	"pod": {"value": 55, "cp": 2},
+	"pod": {"value": 55, "cp": 2}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
 }
 
 ## Two-letter codes used by the text layouts in designs.gd.

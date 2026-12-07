@@ -9,10 +9,10 @@ extends Node3D
 
 const MENU := "res://scenes/main_menu.tscn"
 const ARENA := "res://scenes/combat_arena.tscn"
-const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod"]
+const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay"}
+	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner"}
 const PART_HELP := {
 	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
@@ -29,6 +29,8 @@ const PART_HELP := {
 	"clone": "Respawn point for dead crew.",
 	"medbay": "Heals crew standing in it.",
 	"pod": "Launches a boarding pod at a declared room.",
+	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
+	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
 }
 const BOUNDS := Vector3i(12, 4, 16)
 const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": Color("e69f00"), "gun3": Color("cc79a7"), "gun4": Color("ffffff")}
@@ -436,7 +438,7 @@ func _build_ui() -> void:
 	var lbox := VBoxContainer.new()
 	left.add_child(lbox)
 	_title(lbox, "PARTS")
-	var keys := ["1", "2", "3", "", "", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"]
+	var keys := ["1", "2", "3", "", "", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp", "", ""]
 	for i in PARTS.size():
 		var b := Button.new()
 		b.text = ("%s  %s" % [keys[i], PART_NAMES[PARTS[i]]]) if keys[i] != "" else "     " + PART_NAMES[PARTS[i]]
