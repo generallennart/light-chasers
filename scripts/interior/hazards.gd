@@ -1,0 +1,152 @@
+class_name Hazards
+## Jobs under fire, FTL style: fires, hull breaches and oxygen.
+##
+## Heavy hits can start a FIRE in the room they land in. Fire slowly wrecks
+## the parts in that room, burns crew standing in it and spreads to
+## neighbouring rooms. Hits on bare hull can tear a BREACH, which vents the
+## ship's OXYGEN; with too little air everybody inside chokes. Crew fix all of
+## it by holding R in the room: fire first, then the breach, then repairs.
+##
+## State lives on the ship (host-simulated, synced to clients):
+##   fires:    {Vector2i tile: strength 0..1}
+##   breaches: {Vector2i tile: patch progress 0..1 (1 = sealed)}
+##   oxygen:   0..100
+
+const Interior := preload("res://scripts/interior/interior.gd")
+
+const FIRE_CHANCE := {"cannon": 0.35, "rocket": 0.45, "laser": 0.08}
+const BREACH_CHANCE := {"cannon": 0.2, "rocket": 0.35, "laser": 0.0}
+const FIRE_DAMAGE := 3.0           # module HP per second per burning room
+const FIRE_CREW_DAMAGE := 8.0      # crew HP per second standing in fire
+const FIRE_SPREAD_TIME := 8.0      # seconds between spread attempts
+const FIRE_SPREAD_CHANCE := 0.4
+const EXTINGUISH_TIME := 2.5       # seconds of R to put a full fire out
+const PATCH_TIME := 4.0            # seconds of R to seal a breach
+const O2_LOSS_PER_BREACH := 2.0    # percent per second
+const O2_REFILL := 1.5             # percent per second with power, no breach
+const O2_DANGER := 20.0
+const SUFFOCATE_DAMAGE := 6.4      # crew HP per second below the danger line
+
+
+## A weapon hit module i: maybe start a fire or tear a breach in its room.
+static func on_hit(s: Node, module: int, weapon: String) -> void:
+	var c: Vector3i = s.cells[module]
+	var t := Vector2i(c.x, c.z)
+	if not Interior.walkable(s, t):
+		t = Interior.nearest_walkable(s, t)
+	var is_hull: bool = s.types[module] in Interior.STRUCTURE
+	if not is_hull and randf() < FIRE_CHANCE.get(weapon, 0.0):
+		_set_fire(s, t, 1.0)
+	if is_hull and randf() < BREACH_CHANCE.get(weapon, 0.0) and not s.breaches.has(t):
+		var b: Dictionary = s.breaches.duplicate()
+		b[t] = 0.0
+		s.breaches = b
+
+
+static func _set_fire(s: Node, t: Vector2i, v: float) -> void:
+	var f: Dictionary = s.fires.duplicate()
+	if v <= 0.0:
+		f.erase(t)
+	else:
+		f[t] = v
+	s.fires = f
+
+
+## Host, every physics tick.
+static func step(s: Node, delta: float, arena: Node) -> void:
+	if not s.alive:
+		return
+	# Fire burns what is in the room and creeps into neighbouring rooms.
+	if not s.fires.is_empty():
+		var layout: Dictionary = Interior.tiles(s)
+		for t in s.fires.keys():
+			for i in layout.get(t, []):
+				if s.hp[i] > 0.0:
+					s.damage_module(i, FIRE_DAMAGE * delta, 0.0, arena)
+		s.fire_clock += delta
+		if s.fire_clock >= FIRE_SPREAD_TIME:
+			s.fire_clock = 0.0
+			for t in s.fires.keys():
+				if randf() < FIRE_SPREAD_CHANCE:
+					var n: Vector2i = t + [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)].pick_random()
+					if Interior.walkable(s, n) and not s.fires.has(n):
+						_set_fire(s, n, 0.6)
+		# No air, no fire.
+		if s.oxygen < 5.0:
+			s.fires = {}
+	# Oxygen.
+	var open := 0
+	for t in s.breaches:
+		if s.breaches[t] < 1.0:
+			open += 1
+	if open > 0:
+		s.oxygen = maxf(0.0, s.oxygen - O2_LOSS_PER_BREACH * open * delta)
+	elif s.has_power():
+		s.oxygen = minf(100.0, s.oxygen + O2_REFILL * delta)
+
+
+## Crew working in a room (host). Returns true if the R press went to a
+## hazard (so it should not also repair this tick).
+static func work(s: Node, local: Vector3, delta: float) -> bool:
+	var t := Interior.tile_of(local)
+	var near := [t]
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var c := Interior.tile_center(t + d)
+		if Vector2(c.x - local.x, c.z - local.z).length() <= Interior.REACH:
+			near.append(t + d)
+	for n in near:
+		if s.fires.has(n):
+			_set_fire(s, n, s.fires[n] - delta / EXTINGUISH_TIME)
+			return true
+	for n in near:
+		if s.breaches.has(n) and s.breaches[n] < 1.0:
+			var b: Dictionary = s.breaches.duplicate()
+			b[n] = b[n] + delta / PATCH_TIME
+			if b[n] >= 1.0:
+				b.erase(n)
+			s.breaches = b
+			return true
+	return false
+
+
+## What R would do here, for the HUD ("" if no hazard in reach).
+static func work_label(s: Node, local: Vector3) -> String:
+	var t := Interior.tile_of(local)
+	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var c := Interior.tile_center(t + d)
+		if d != Vector2i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
+			continue
+		if s.fires.has(t + d):
+			return "Hold R: PUT OUT THE FIRE (%d%%)" % roundi(s.fires[t + d] * 100)
+	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var c := Interior.tile_center(t + d)
+		if d != Vector2i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
+			continue
+		if s.breaches.has(t + d):
+			return "Hold R: SEAL THE HULL BREACH (%d%%)" % roundi(s.breaches[t + d] * 100)
+	return ""
+
+
+## Damage per second to a crew member standing at local on ship s.
+static func crew_damage(s: Node, local: Vector3) -> float:
+	var dmg := 0.0
+	if s.fires.has(Interior.tile_of(local)):
+		dmg += FIRE_CREW_DAMAGE
+	if s.oxygen < O2_DANGER:
+		dmg += SUFFOCATE_DAMAGE
+	return dmg
+
+
+## Ships with no human aboard have a weak drone crew that slowly fights
+## fires and seals breaches (players do it much faster).
+static func bot_crew(s: Node, delta: float) -> void:
+	if not s.fires.is_empty() and randf() < delta * 2.0:
+		var t: Vector2i = s.fires.keys().pick_random()
+		_set_fire(s, t, s.fires[t] - 0.5 * delta / EXTINGUISH_TIME * 3.0)
+	if not s.breaches.is_empty() and randf() < delta * 2.0:
+		var b: Dictionary = s.breaches.duplicate()
+		var t: Vector2i = b.keys().pick_random()
+		b[t] += 0.5 * delta / PATCH_TIME * 3.0
+		if b[t] >= 1.0:
+			b.erase(t)
+		s.breaches = b

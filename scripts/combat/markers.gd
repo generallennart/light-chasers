@@ -34,6 +34,8 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var me: Dictionary = controller.my()
+	if me.get("walk", 0) != 0:
+		return  # Inside a ship: the camera is in the interior, not in space.
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var locked: int = my_ship.target_id if my_ship else 0

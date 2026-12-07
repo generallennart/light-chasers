@@ -7,6 +7,8 @@ extends Node3D
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const Controller := preload("res://scripts/combat/player_controller.gd")
 const Bot := preload("res://scripts/combat/bot.gd")
+const Interior := preload("res://scripts/interior/interior.gd")
+const Hazards := preload("res://scripts/interior/hazards.gd")
 
 const TEAM_SPAWNS := [Vector3(0, 0, 160), Vector3(0, 0, -160)]
 const TEAM_YAW := [0.0, PI]
@@ -22,6 +24,7 @@ var crew: Dictionary = {}
 
 var _ships_root: Node3D
 var _fx_root: Node3D
+var _interiors_root: Node3D
 var _spawner: MultiplayerSpawner
 var _next_ship_id := 1
 var _next_proj_id := 1
@@ -45,6 +48,9 @@ func _ready() -> void:
 	_fx_root = Node3D.new()
 	_fx_root.name = "Fx"
 	add_child(_fx_root)
+	_interiors_root = Node3D.new()
+	_interiors_root.name = "Interiors"
+	add_child(_interiors_root)
 	_spawner = MultiplayerSpawner.new()
 	_spawner.name = "ShipSpawner"
 	add_child(_spawner)
@@ -90,7 +96,16 @@ func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
 	ship.setup(data)
 	ships[ship.ship_id] = ship
-	ship.tree_exiting.connect(func(): ships.erase(ship.ship_id))
+	# The walkable inside of the ship, built far away as a pocket.
+	var inside := Interior.new()
+	inside.ship = ship
+	inside.name = "Interior%d" % ship.ship_id
+	ship.interior = inside
+	_interiors_root.add_child.call_deferred(inside)
+	ship.tree_exiting.connect(func():
+		ships.erase(ship.ship_id)
+		if is_instance_valid(inside):
+			inside.queue_free())
 	if multiplayer.is_server():
 		ship.destroyed.connect(_on_ship_destroyed)
 	return ship
@@ -143,11 +158,12 @@ func _seat_anywhere(peer: int) -> bool:
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank):
 				_put_in_seat(peer, id, seat_rank)
 				return true
-	# All seats taken: stand on deck at the first friendly clone bay.
+	# All seats taken: wake up inside, at the first friendly clone bay.
 	for id in _sorted_ship_ids():
 		var s = ships[id]
 		if s.team == team and s.alive and s.count_alive("clone") > 0:
-			_put_on_foot(peer, id, Vector3(s.cells[s.types.find("clone")]) + Vector3(0, 1.4, 0))
+			var c: Vector3i = s.cells[s.types.find("clone")]
+			_put_on_foot(peer, id, Interior.tile_center(Interior.nearest_walkable(s, Vector2i(c.x, c.z))))
 			return true
 	return false
 
@@ -236,9 +252,10 @@ func request_stand() -> void:
 	if c == null or c.ship == 0 or not ships.has(c.ship):
 		return
 	var s = ships[c.ship]
-	var idx: int = s.seat_of.find(c.seat)
-	var local: Vector3 = Vector3(s.cells[max(idx, 0)])
-	local.y = s.deck_y() + 0.9
+	# Stand up inside, next to the seat's console.
+	var local := Interior.tile_center(Interior.seat_tile(s, c.seat)) + Vector3(0.9, 0, 0.9)
+	if not Interior.can_stand(s, local):
+		local = Interior.tile_center(Interior.seat_tile(s, c.seat))
 	_put_on_foot(peer, c.ship, local)
 	_sync_crew.rpc(crew)
 
@@ -256,12 +273,11 @@ func request_sit() -> void:
 		return
 	var local: Vector3 = avatar_pos[peer][1]
 	for seat in s.seats():
-		for i in s.types.size():
-			if s.seat_of[i] == seat or (seat == "helm" and s.types[i] == "helm"):
-				if Vector3(s.cells[i]).distance_to(local - Vector3(0, 0.9, 0)) < Defs.REACH + 0.6 and not seat_taken(s.ship_id, seat):
-					_put_in_seat(peer, s.ship_id, seat)
-					_sync_crew.rpc(crew)
-					return
+		var center := Interior.tile_center(Interior.seat_tile(s, seat))
+		if Vector2(center.x - local.x, center.z - local.z).length() <= Interior.REACH and not seat_taken(s.ship_id, seat):
+			_put_in_seat(peer, s.ship_id, seat)
+			_sync_crew.rpc(crew)
+			return
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -289,9 +305,11 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if c == null or s == null or c.walk != ship_id or not avatar_pos.has(peer) or module < 0 or module >= s.cells.size():
 		return
 	var local: Vector3 = avatar_pos[peer][1]
-	if Vector3(s.cells[module]).distance_to(local - Vector3(0, 0.9, 0)) > Defs.REACH:
+	if not Interior.in_reach(s, local, module):
 		return
 	delta = minf(delta, 0.1)
+	if s.team == c.team and Hazards.work(s, local, delta):
+		return
 	if s.team == c.team:
 		if s.types[module] == "reactor" and s.hp[module] > 0.0 and s.fuel < 100.0:
 			s.fuel = minf(100.0, s.fuel + Defs.REFUEL_RATE * delta)
@@ -323,7 +341,33 @@ func shoot_crew(target: int) -> void:
 	_sync_crew.rpc(crew)
 
 
-## Grappling hook: jump to the nearest other ship within range.
+var _crew_sync_clock := 0.0
+
+
+## Fire and thin air hurt crew inside (host).
+func _hurt_crew_inside(delta: float) -> void:
+	var changed := false
+	for peer in crew:
+		var c = crew[peer]
+		if c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+			continue
+		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1])
+		if dmg > 0.0:
+			c.hp -= dmg * delta
+			changed = true
+			if c.hp <= 0.0:
+				log_event("crew_killed", {"by": "hazard", "target": peer})
+				_kill(peer)
+	_crew_sync_clock += delta
+	if changed and _crew_sync_clock > 0.25:
+		_crew_sync_clock = 0.0
+		_sync_crew.rpc(crew)
+
+
+## Boarding line (G): from inside a ship, shoot a line to the nearest other
+## ship in range and cross over, inside to inside. You come in through the
+## hull on the side facing the ship you left. G again on an enemy ship takes
+## you back the same way.
 @rpc("any_peer", "reliable")
 func hook() -> void:
 	if not multiplayer.is_server():
@@ -333,21 +377,19 @@ func hook() -> void:
 	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 		return
 	var from_ship = ships[c.walk]
-	var world: Vector3 = from_ship.global_transform * avatar_pos[peer][1]
 	var best = null
 	var best_d := Defs.HOOK_RANGE
 	for id in ships:
 		var s = ships[id]
 		if id != c.walk and s.alive:
-			var d: float = s.global_position.distance_to(world) - s.radius
+			var d: float = s.global_position.distance_to(from_ship.global_position) - s.radius - from_ship.radius
 			if d < best_d:
 				best_d = d
 				best = s
 	if best == null:
 		return
-	var local: Vector3 = best.global_transform.affine_inverse() * world
-	var b: Rect2 = best.deck_bounds()
-	local = Vector3(clampf(local.x, b.position.x, b.end.x), best.deck_y() + 0.9, clampf(local.z, b.position.y, b.end.y))
+	var dir_local: Vector3 = best.global_basis.inverse() * (from_ship.global_position - best.global_position)
+	var local := Interior.tile_center(Interior.edge_tile(best, dir_local))
 	log_event("hook", {"peer": peer, "to": best.display_name(), "boarding": best.team != c.team})
 	_put_on_foot(peer, best.ship_id, local)
 	_sync_crew.rpc(crew)
@@ -370,10 +412,13 @@ func _update_avatars() -> void:
 			a = _make_avatar(peer, c.team)
 			_avatars[peer] = a
 		var s = ships[c.walk]
-		if a.get_parent() != s:
+		var inside: Node3D = s.interior
+		if inside == null or not inside.is_inside_tree():
+			continue
+		if a.get_parent() != inside:
 			if a.get_parent():
 				a.get_parent().remove_child(a)
-			s.add_child(a)
+			inside.add_child(a)
 		var target: Vector3 = avatar_pos[peer][1]
 		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
@@ -501,11 +546,14 @@ func _physics_process(delta: float) -> void:
 		var s = ships[id]
 		if not _has_human(id):
 			s.fuel = minf(100.0, s.fuel + Defs.BOT_REFUEL_RATE * delta)
+			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
 				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.simulate(delta, self)
+		Hazards.step(s, delta, self)
 		_collide_rocks(s)
+	_hurt_crew_inside(delta)
 	_step_projectiles(delta)
 	_step_respawns(delta)
 
@@ -649,6 +697,7 @@ func _step_projectiles(delta: float) -> void:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					var before: float = s.hp[m]
 					s.damage_module(m, w.damage, w.splash, self)
+					Hazards.on_hit(s, m, p.weapon)
 					_impact.rpc(s.global_transform * Vector3(s.cells[m]), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
 						before - s.hp[m], s.hp[m] <= 0.0)
 					_tell_shooters(p.owner, sid, 0)
@@ -1006,14 +1055,39 @@ func _run_crew_test() -> void:
 	# Stand up next to a hull module, break it, repair it.
 	request_stand()
 	var m: int = own.types.find("reactor")
-	_put_on_foot(1, own.ship_id, Vector3(own.cells[m]) + Vector3(0, 1.4, 0))
-	var hull: int = own.nearest_module(avatar_pos[1][1], Defs.REACH)
+	var rc: Vector3i = own.cells[m]
+	var hull: int = own.types.find("hull")
+	var hc: Vector3i = own.cells[hull]
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(hc.x, hc.z)))
 	own.set_module_hp(hull, 10.0)
+	if Interior.work_target(own, avatar_pos[1][1], true) != hull:
+		fails.append("work target is not the damaged hull")
 	for i in 60:
 		work(own.ship_id, hull, 1.0 / 60.0)
 	if own.hp[hull] <= 10.0:
 		fails.append("repair did nothing")
+	# Fire and breach in the hull tile: R puts out the fire, then seals the breach.
+	var ht := Vector2i(hc.x, hc.z)
+	own.fires = {ht: 1.0}
+	own.breaches = {ht: 0.0}
+	for i in 60 * 3:
+		work(own.ship_id, hull, 1.0 / 60.0)
+	if own.fires.has(ht):
+		fails.append("fire not put out")
+	for i in 60 * 5:
+		work(own.ship_id, hull, 1.0 / 60.0)
+	if own.breaches.has(ht):
+		fails.append("breach not sealed")
+	own.breaches = {ht: 0.0}
+	var o2: float = own.oxygen
+	Hazards.step(own, 1.0, self)
+	if own.oxygen >= o2:
+		fails.append("breach does not vent oxygen")
+	own.breaches = {}
 	own.fuel = 20.0
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(rc.x, rc.z)))
+	if Interior.work_target(own, avatar_pos[1][1], true) != m:
+		fails.append("work target at the reactor is not the reactor")
 	for i in 60:
 		work(own.ship_id, m, 1.0 / 60.0)
 	if own.fuel <= 20.0:
@@ -1024,7 +1098,10 @@ func _run_crew_test() -> void:
 	if crew[1].walk != enemy.ship_id:
 		fails.append("hook failed")
 	else:
-		var target: int = enemy.nearest_module(avatar_pos[1][1], Defs.REACH)
+		var target: int = Interior.work_target(enemy, avatar_pos[1][1], false)
+		if target < 0:
+			fails.append("nothing to sabotage at the boarding point")
+			target = 0
 		var before: float = enemy.hp[target]
 		for i in 60:
 			work(enemy.ship_id, target, 1.0 / 60.0)
@@ -1050,6 +1127,12 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller:
 					controller._autofire[crew[me].seat] = true
+				if "--shot-inside" in OS.get_cmdline_user_args():
+					var sh = ships[crew[me].ship]
+					request_stand()
+					var st := Interior.seat_tile(sh, "helm")
+					sh.fires = {Interior.nearest_walkable(sh, st + Vector2i(1, 1)): 1.0}
+					sh.breaches = {Interior.nearest_walkable(sh, st + Vector2i(-1, 1)): 0.3}
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 	get_tree().quit(0)

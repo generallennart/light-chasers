@@ -38,6 +38,13 @@ var fuel := 100.0
 var charges: PackedFloat32Array = []
 ## Client-side: when each module was last hit (panels flash it).
 var hit_time: PackedFloat32Array = []
+## The walkable inside (scripts/interior/interior.gd), set by the arena.
+var interior: Node3D
+## Hazards inside (scripts/interior/hazards.gd), host-simulated and synced.
+var fires: Dictionary = {}
+var breaches: Dictionary = {}
+var oxygen := 100.0
+var fire_clock := 0.0
 var shield_hit_time := -10.0
 
 # Host-only simulation state.
@@ -270,7 +277,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -324,19 +331,6 @@ func count_alive(type: String) -> int:
 
 func has_power() -> bool:
 	return count_alive("reactor") > 0 and fuel > 0.0
-
-
-## Deck the crew walks on: top of the main layer, in local space.
-func deck_y() -> float:
-	return 0.5 * CELL
-
-
-func deck_bounds() -> Rect2:
-	var r := Rect2(Vector2(cells[0].x, cells[0].z), Vector2.ZERO)
-	for c in cells:
-		if c.y == 0:
-			r = r.expand(Vector2(c.x, c.z))
-	return r.grow(0.45)
 
 
 func nearest_module(local_pos: Vector3, max_dist: float) -> int:

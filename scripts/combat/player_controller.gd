@@ -6,6 +6,8 @@ extends Node
 const MOUSE_TURN := 0.012
 const STICK_DECAY := 4.0
 const AIM_SENS := 0.0025
+const Interior := preload("res://scripts/interior/interior.gd")
+const Hazards := preload("res://scripts/interior/hazards.gd")
 
 var arena: Node
 var _camera: Camera3D
@@ -120,6 +122,48 @@ func _ready() -> void:
 	_tile_box.material_override = _tile_mat
 	_tile_box.visible = false
 	add_child(_tile_box)
+	_build_window(layer)
+
+
+## While you walk inside, a window shows your ship from outside, so you still
+## see the fight (and the boarding line's target).
+var _window: PanelContainer
+var _window_cam: Camera3D
+
+func _build_window(layer: CanvasLayer) -> void:
+	_window = PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.02, 0.03, 0.06, 0.85)
+	style.border_color = Color("4fc3f7")
+	style.set_border_width_all(2)
+	style.set_content_margin_all(4)
+	_window.add_theme_stylebox_override("panel", style)
+	var box := VBoxContainer.new()
+	_window.add_child(box)
+	var title := Label.new()
+	title.text = "OUTSIDE"
+	title.add_theme_color_override("font_color", Color("4fc3f7"))
+	box.add_child(title)
+	var holder := SubViewportContainer.new()
+	holder.stretch = true
+	holder.custom_minimum_size = Vector2(384, 216)
+	box.add_child(holder)
+	var sub := SubViewport.new()
+	sub.size = Vector2i(384, 216)
+	sub.world_3d = get_viewport().world_3d
+	holder.add_child(sub)
+	_window_cam = Camera3D.new()
+	_window_cam.far = 20000
+	_window_cam.fov = 60
+	sub.add_child(_window_cam)
+	_window_cam.current = true
+	_window.visible = false
+	layer.add_child(_window)
+	var place := func():
+		var vs := get_viewport().get_visible_rect().size
+		_window.position = Vector2(vs.x / 2.0 - 196, vs.y - 262)
+	place.call()
+	get_viewport().size_changed.connect(place)
 
 
 func _place_volley_label() -> void:
@@ -202,6 +246,10 @@ func _lock_target() -> void:
 	var on_ship: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
 	if on_ship == 0 or not arena.ships.has(on_ship) or arena.ships[on_ship].team != me.team:
 		return
+	if me.get("walk", 0) != 0:
+		# Inside the ship there is no crosshair on space: lock the nearest enemy.
+		_call("lock_target", [on_ship, arena._nearest_enemy(me.team, arena.ships[on_ship].global_position)])
+		return
 	var fwd := -_camera.global_basis.z
 	var best := 0
 	var best_dot := 0.94
@@ -266,7 +314,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_zoom = clampf(_zoom / 0.88, 0.35, 3.0)
 	elif (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V) \
 			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE):
-		_ping_crosshair()
+		if _my().get("walk", 0) == 0:
+			_ping_crosshair()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("walk", 0) != 0:
@@ -322,6 +371,13 @@ func _process(delta: float) -> void:
 	_camera.fov = _fov
 	_update_tile_box()
 	_update_volley_label()
+	var me := _my()
+	var inside_ship = arena.ships.get(me.get("walk", 0))
+	_window.visible = inside_ship != null
+	if inside_ship:
+		var r: float = inside_ship.radius
+		_window_cam.global_transform = inside_ship.global_transform.translated_local(Vector3(0, r * 0.8, r * 3.0))
+		_window_cam.look_at(inside_ship.global_position, inside_ship.global_basis.y)
 
 
 func _update_tile_box() -> void:
@@ -427,15 +483,16 @@ func _walk(ship: Node, delta: float) -> void:
 	if not _headless:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
-		_walk_pos += move.limit_length(1.0) * Defs.WALK_SPEED * delta
-	var b: Rect2 = ship.deck_bounds()
-	_walk_pos = Vector3(clampf(_walk_pos.x, b.position.x, b.end.x), ship.deck_y() + 0.9, clampf(_walk_pos.z, b.position.y, b.end.y))
+		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta)
+	_walk_pos.y = Interior.BODY_Y
+	if not Interior.can_stand(ship, _walk_pos):
+		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	if multiplayer.is_server():
 		arena.avatar_state(ship.ship_id, _walk_pos, _walk_yaw)
 	else:
 		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _walk_yaw)
 		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _walk_yaw]
-	var target: int = ship.nearest_module(_walk_pos, Defs.REACH)
+	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1))
 	if not _headless and Input.is_physical_key_pressed(KEY_R) and target >= 0:
 		if multiplayer.is_server():
 			arena.work(ship.ship_id, target, delta)
@@ -443,14 +500,26 @@ func _walk(ship: Node, delta: float) -> void:
 			arena.work.rpc_id(1, ship.ship_id, target, delta)
 	if _headless:
 		return
-	# Over-the-shoulder camera.
+	# Over-the-shoulder camera inside the ship. It stays below the wall tops
+	# and is pulled in when a wall is behind you. The ship shakes on hits.
+	var inside: Node3D = ship.interior
+	if inside == null or not inside.is_inside_tree():
+		return
+	# Raised three-quarter view: interiors have no ceiling, so you look down
+	# into the rooms like a doll's house (Cosmoteer/FTL readability), while
+	# the mouse still turns you and tilts the view.
 	var look := Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0))
-	var head: Vector3 = ship.global_transform * (_walk_pos + Vector3(0, 0.7, 0))
-	var back: Vector3 = ship.global_basis * (look * Vector3(0.7, 0.4, 3.2) * _zoom)
-	_camera.global_position = head + back
-	var fwd: Vector3 = ship.global_basis * (look * Vector3.FORWARD)
-	if absf(fwd.dot(ship.global_basis.y)) < 0.99:
-		_camera.look_at(_camera.global_position + fwd, ship.global_basis.y)
+	var pitch := clampf(_look_pitch - 0.75, -1.4, -0.3)
+	var view := Basis.from_euler(Vector3(pitch, _walk_yaw, 0))
+	var cam_local := _walk_pos + Vector3(0, 0.6, 0) + view * Vector3(0, 0, 8.5 * _zoom)
+	var shake := 0.0
+	var now := Time.get_ticks_msec() / 1000.0
+	for t in ship.hit_time:
+		shake = maxf(shake, clampf(1.0 - (now - t) / 0.4, 0.0, 1.0))
+	cam_local += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.12 * shake
+	_camera.global_position = inside.global_transform * cam_local
+	var fwd := view * Vector3.FORWARD
+	_camera.look_at(_camera.global_position + fwd, Vector3.UP)
 	_hud.text = _walk_hud(ship, target)
 
 
@@ -463,7 +532,7 @@ func _fire_pistol() -> void:
 		var c = arena.crew[p]
 		if c.team != me.team and c.walk == me.walk and arena.avatar_pos.has(p):
 			var ship = arena.ships[me.walk]
-			var world: Vector3 = ship.global_transform * (arena.avatar_pos[p][1] as Vector3)
+			var world: Vector3 = ship.interior.global_transform * (arena.avatar_pos[p][1] as Vector3)
 			var d := (world - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -476,13 +545,20 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
 	var friendly: bool = ship.team == me.team
 	var lines := []
-	lines.append("ON FOOT  %s %s   Your health %d" % ["aboard" if friendly else "BOARDING ENEMY", ship.display_name(), roundi(me.hp)])
-	lines.append("Hull %d%%   Shield %d   Fuel %d%%   Power %s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
-	if target >= 0:
+	lines.append("INSIDE  %s %s   Your health %d" % ["your" if friendly else "ENEMY SHIP (boarding)", ship.display_name(), roundi(me.hp)])
+	lines.append("Hull %d%%   Shield %d   Fuel %d%%   Power %s   Oxygen %d%%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN",
+		roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
+	if not ship.fires.is_empty() or not ship.breaches.is_empty():
+		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
+	var hz: String = Hazards.work_label(ship, _walk_pos) if friendly else ""
+	if hz != "":
+		lines.append(hz)
+	elif target >= 0:
 		var t: String = ship.types[target]
 		var verb := "sabotage" if not friendly else ("refuel" if t == "reactor" and ship.fuel < 100.0 and ship.hp[target] > 0.0 else "repair")
 		lines.append("Hold R: %s %s (%d / %d)" % [verb, t, roundi(ship.hp[target]), roundi(ship.max_hp[target])])
-	lines.append("WASD walk  Mouse look  F take nearest seat  G grappling hook  Click pistol  T lock target  V ping  Wheel zoom")
+	lines.append("WASD walk  Mouse look  F sit at the console you stand at  Click pistol  T lock nearest enemy  Wheel zoom")
+	lines.append("G boarding line: cross into the nearest ship within %d m (G again to go back)" % roundi(Defs.HOOK_RANGE))
 	return "\n".join(lines)
 
 
@@ -541,6 +617,8 @@ func _hud_text(ship: Node, seat: String) -> String:
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
 		roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
 	lines.append("Working: " + ship.parts_summary())
+	if not ship.fires.is_empty() or not ship.breaches.is_empty() or ship.oxygen < 60.0:
+		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d%%  (F to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
 	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
 	if seat == "helm":
 		lines.append("Mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Q/E up/down" % _strafe_keys())
