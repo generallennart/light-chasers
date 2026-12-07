@@ -72,6 +72,11 @@ func _draw() -> void:
 	var vs := get_viewport_rect().size
 	_draw_compass(vs)
 	_draw_status(vs)
+	# Nothing on the target cards: the system map fills that column, so the
+	# idle screen still says where to go next (clarity layout pass).
+	var split = arena.controller._split if arena.controller else null
+	if map_mode == 0 and split and split.visible and split.idle_rect.size.x > 0.0:
+		_draw_system_map(vs, galaxy.view_system, split.idle_rect)
 	if map_mode == 1:
 		_draw_system_map(vs, galaxy.view_system)
 	elif map_mode == 2:
@@ -81,6 +86,7 @@ func _draw() -> void:
 # --- Compass and status --------------------------------------------------------
 
 func _draw_compass(vs: Vector2) -> void:
+	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -90,11 +96,19 @@ func _draw_compass(vs: Vector2) -> void:
 	# Top of the left (own ship) view, right of the sensor globe, clear of
 	# the ship title on the right of that view.
 	var w := 300.0
-	var cx := _cx(vs)
+	# Chase view: centred at the top, clear of the economy bar on the left.
+	var cx := _cx(vs) if split else vs.x * 0.5
 	var x0 := cx - w * 0.5
 	var y0 := 6.0
-	draw_rect(Rect2(x0, y0, w, 26), Color(0, 0, 0, 0.35))
+	if split:
+		# The sensor globe already shows N/E/S/W and your heading there;
+		# the strip would only crowd the top of your ship view.
+		w = 0.0
+	if w > 0.0:
+		draw_rect(Rect2(x0, y0, w, 26), Color(0, 0, 0, 0.35))
 	for deg in range(-180, 541, 15):
+		if w <= 0.0:
+			break
 		var rel := wrapf(deg - heading, -180.0, 180.0)
 		if absf(rel) > 70.0:
 			continue
@@ -104,13 +118,14 @@ func _draw_compass(vs: Vector2) -> void:
 			draw_string(_font, Vector2(x - 5, y0 + 19), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.75, 0.85, 1.0))
 		else:
 			draw_line(Vector2(x, y0 + 4), Vector2(x, y0 + (10 if posmod(deg, 45) == 0 else 7)), Color(0.6, 0.7, 0.9, 0.7))
-	draw_line(Vector2(cx, y0), Vector2(cx, y0 + 26), Color(1, 1, 1, 0.9), 2.0)
+	if w > 0.0:
+		draw_line(Vector2(cx, y0), Vector2(cx, y0 + 26), Color(1, 1, 1, 0.9), 2.0)
 	var s := _my_ship()
 	var height := ""
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
-	_text_l(Vector2(20, 372), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
+	_text_l(Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
 
 
 func _draw_status(vs: Vector2) -> void:
@@ -120,8 +135,9 @@ func _draw_status(vs: Vector2) -> void:
 	var secs := int(rules.clock) % 60
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
 		int(galaxy.survey_data.get(team, 0))]
-	_text_l(Vector2(20, 352), line, 14, Color(0.85, 0.9, 1.0))
-	var y := 394.0
+	var y0: float = Clarity.under_globe
+	_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
+	var y := y0 + 42.0
 	for t in rules.cores:
 		var c: Dictionary = rules.cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
@@ -144,8 +160,9 @@ func _draw_status(vs: Vector2) -> void:
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
 			txt += "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
 		if txt != "":
-			_text_l(Vector2(20, y), txt, 14, Clarity.glow(int(t)))
+			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
 			y += 18
+	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
 		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
 	# Jump hint for the pilot.
@@ -183,14 +200,19 @@ func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
 
 # --- System map ------------------------------------------------------------------
 
-func _draw_system_map(vs: Vector2, sys_id: int) -> void:
+func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var team := _my_team()
 	var sys: Dictionary = galaxy.system(sys_id)
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
+	if area.size.x > 0.0:
+		size = minf(area.size.x - 40.0, area.size.y - 120.0)
+		centre = area.get_center() + Vector2(0, 30)
 	var scale := size * 0.5 / (Gen.RADIUS * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.88))
 	var title := "%s · %s   (system map, M: galaxy map)" % [sys.name, galaxy.type_name(sys_id, team)]
+	if area.size.x > 0.0:
+		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), title, 16, Color(0.85, 0.9, 1.0))
 	var to_map := func(local: Vector3) -> Vector2:
 		return centre + Vector2(local.x, local.z) * scale
@@ -395,7 +417,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var p: Vector2 = pos.call(galaxy.system(galaxy.system_of(c.pos)))
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
 	draw_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		"Numbers: your ships (team colour), enemies your sensors see. Squares: homes. Diamonds: Cores. Pink star: pirate nest. Disc: merchant.",
+		"Numbers: your ships (team colour), enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
 		HORIZONTAL_ALIGNMENT_LEFT, size, 11, Color(0.7, 0.75, 0.85))
 
 

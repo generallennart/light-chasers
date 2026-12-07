@@ -290,7 +290,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var edge := _ring(BLACKHOLE_EDGE, 3.0, Color("e8e8f0"), 0.6)
 		root.add_child(edge)
 	elif t.star_size > 0.0:
-		root.add_child(_sphere(t.star_size, t.star, 3.0))
+		root.add_child(_star(t.star_size, t.star))
 	if s.type == "pulsar":
 		var beam := Node3D.new()
 		var bm := MeshInstance3D.new()
@@ -393,6 +393,30 @@ func _plane_grid() -> MeshInstance3D:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_color = Color(0.45, 0.6, 1.0, 0.10)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mi.material_override = m
+	return mi
+
+
+## The star as a sphere with a darker rim (limb darkening) and a capped
+## brightness, so it reads as a ball in the sky and never as a blown-out
+## white disc that hides ships or shot landings (clarity rule: fx and
+## scenery stay dimmer than combat).
+func _star(r: float, col: Color) -> MeshInstance3D:
+	# Drawn at 55% of its map size: big enough to be a landmark, small
+	# enough not to fill the view from the home Outpost (2.6 km out).
+	var mi := _sphere(r * 0.55, col, 0.0)
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded;
+uniform vec3 tint;
+void fragment() {
+	float mu = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float limb = 0.35 + 0.65 * pow(mu, 0.6);
+	ALBEDO = tint * limb * 0.82;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
 	mi.material_override = m
 	return mi
 

@@ -123,42 +123,53 @@ func _draw() -> void:
 			EconDefs.add_to(ref, {"ferrite": e[2], "volatiles": e[3]})
 			EconDefs.add_to(raw, {"ferrite": e[0], "volatiles": e[1]})
 			cap += e[4]
-	# Top left, above the sensor globe: the one free strip in every view.
-	var w := get_viewport_rect().size.x
-	var y := 22.0
+	# Top left, above the sensor globe, at most 430 px wide so it never
+	# reaches your ship's title on the right (clarity layout pass).
+	var y := 20.0
 	var x := 22.0
-	draw_rect(Rect2(x - 12, 4, 560, 48), Color(0.03, 0.04, 0.07, 0.62))
-	var x2 := _row(x, y, "TEAM STORE", ref, raw)
+	var rows := 2
+	var sid: int = me.get("ship", 0)
+	if sid == 0:
+		sid = me.get("walk", 0)
+	var mine_e: Array = ships.get(sid, [])
+	if not mine_e.is_empty():
+		rows = 3
+	var docked = econ().arena.ships.get(sid)
+	var is_docked: bool = docked != null and econ().docked_base(docked) != null
+	if is_docked:
+		rows = 4
+	draw_rect(Rect2(x - 12, 4, 430, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
+	Clarity.top_reserved = 12.0 + rows * 19.0
+	_row(x, y, "TEAM STORE", ref, raw)
 	var used := 0.0
 	for m in ref:
 		used += ref[m]
 	for m in raw:
 		used += raw[m] * EconDefs.RAW_SPACE
-	_text(Vector2(maxf(x2, x + 300), y), "%d/%d" % [int(used), int(cap)], DIM, 13)
+	_text(Vector2(x + 250, y), "%d/%d" % [int(used), int(cap)], DIM, 13)
+	_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
 	# My ship's cargo, magazines and miners.
-	var sid: int = me.get("ship", 0)
-	if sid == 0:
-		sid = me.get("walk", 0)
-	if ships.has(sid):
-		var e: Array = ships[sid]
-		y += 20
-		var xs := _row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
+	if not mine_e.is_empty():
+		var e: Array = mine_e
+		y += 19
+		_row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
 		var su: float = e[2] + e[3] + (e[0] + e[1]) * EconDefs.RAW_SPACE
-		xs = maxf(xs, x + 300)
 		if e[4] > 0:
-			xs += _text(Vector2(xs, y), "%d/%d" % [int(su), int(e[4])], WARN if su >= e[4] - 1 else DIM, 13) + 12
+			_text(Vector2(x + 250, y), "%d/%d" % [int(su), int(e[4])], WARN if su >= e[4] - 1 else DIM, 13)
+		y += 19
+		var xs := x
 		if e[6] > 0:
-			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 12
+			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 14
 		var s = econ().arena.ships.get(sid)
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
-			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 12
+			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 14
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
-		if s and econ().docked_base(s):
-			_text(Vector2(x, y + 18), "DOCKED: unloading, rearming, repairing", DIM, 13)
+		if is_docked:
+			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing", DIM, 13)
 	# Prints in progress for my team.
-	var py := 330.0  # under the globe
+	var py := Clarity.under_globe_next  # under the globe and galaxy status
 	for j in snap.jobs:
 		if j[0] != team:
 			continue
@@ -169,16 +180,15 @@ func _draw() -> void:
 			label = "Printing %s  %d%%  about %ds of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
 			label = "Queued %s: waiting for materials" % j[1]
-		_text(Vector2(x, py), label, DIM, 13)
+		_text(Vector2(Clarity.under_globe_x, py), label, DIM, 13)
 		py += 17
-	_text(Vector2(x + 470, 22), "Y shipyard", DIM, 13)
 	# Notices.
 	var now := Time.get_ticks_msec() / 1000.0
 	_notices = _notices.filter(func(n): return n[1] > now)
 	var ny := get_viewport_rect().size.y * 0.3
 	for n in _notices:
 		var tw := _font.get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		_text(Vector2(w * 0.5 - tw * 0.5, ny), n[0], WARN, 18)
+		_text(Vector2(get_viewport_rect().size.x * 0.5 - tw * 0.5, ny), n[0], WARN, 18)
 		ny += 24
 
 

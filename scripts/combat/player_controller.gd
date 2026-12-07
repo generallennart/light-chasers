@@ -234,7 +234,20 @@ func _build_window(layer: CanvasLayer) -> void:
 
 func _place_volley_label() -> void:
 	var vs := get_viewport().get_visible_rect().size
-	_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
+	if _split and _split_on():
+		# Battle/duel view: centred in the free part of your ship view, right
+		# of your ship map, wrapped so it never crosses into the cards.
+		var left_w: float = _split._rects[0].size.x
+		var x0: float = 16.0 + 345.0 * Clarity.panel_scale() / 1.15 + 10.0
+		var w: float = maxf(300.0, left_w - x0 - 10.0)
+		_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_volley_label.custom_minimum_size = Vector2(w, 0)
+		_volley_label.size = Vector2(w, 0)
+		_volley_label.position = Vector2(x0, vs.y - 20.0 - _volley_label.get_combined_minimum_size().y)
+	else:
+		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_volley_label.custom_minimum_size = Vector2(520, 0)
+		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
 
 
 ## Called by the arena when one of YOUR shots lands (or misses).
@@ -525,18 +538,29 @@ func _process(delta: float) -> void:
 	# Sensor globe: top left in the split views; in the chase view next to
 	# your ship panel.
 	if _split_on():
-		_globe.position = Vector2(12, 12)
+		_globe.position = Vector2(12, 12 + Clarity.top_reserved)
 	else:
 		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
+	if _split_on() and _globe.visible:
+		Clarity.under_globe = _globe.position.y + _globe.size.y + 10.0
+		Clarity.under_globe_x = 20.0
+	else:
+		# Chase view: the globe sits at the bottom next to your ship map, so
+		# the status lines go just above the globe.
+		Clarity.under_globe = _globe.position.y - 80.0
+		Clarity.under_globe_x = _globe.position.x + 8.0
+		if _hud.position.y + _hud.size.y > Clarity.under_globe:
+			Clarity.under_globe_x = maxf(Clarity.under_globe_x, _hud.position.x + _hud.size.x + 24.0)
 	# Split view: the ship headers own the top of the screen, so the HUD text
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
-	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 24.0 - _hud.size.y) if _split_on() else Vector2(20, 16)
+	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 24.0 - _hud.size.y) if _split_on() else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
 	_update_volley_label()
+	_place_volley_label()
 	var me := _my()
 	var inside_ship = arena.ships.get(me.get("walk", 0))
 	_window.visible = inside_ship != null
