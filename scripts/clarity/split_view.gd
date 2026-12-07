@@ -252,8 +252,11 @@ func _draw() -> void:
 	if mine == null:
 		return
 	_ship_parts(0, mine, font)
+	_facing(0, mine)
 	if target:
 		_ship_parts(1, target, font)
+		_facing(1, target)
+	_shooters(font)
 	_headers(font)
 	_lane(font)
 	_radar(font)
@@ -299,9 +302,18 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	for m in ship.cells.size():
 		var frac: float = ship.hp[m] / ship.max_hp[m]
-		if frac >= 0.6:
+		var critical: bool = ship.types[m] == "reactor" or ship.types[m] == "helm"
+		if frac >= 0.6 and not critical:
 			continue
 		var p = _project(i, ship.global_transform * Vector3(ship.cells[m]))
+		if p != null and critical and frac > 0.0:
+			# Heart and brain: lose either and the ship is finished.
+			var cc := Color(1.0, 0.85, 0.2) if ship.types[m] == "reactor" else Color(0.5, 0.95, 1.0)
+			var d := k + 3.0
+			draw_polyline(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)]), cc, 2.0)
+			_label(font, p + Vector2(-d, -d - 4), "%s %d%%" % [ship.types[m].to_upper(), roundi(frac * 100)], cc, 12)
+			if frac >= 0.6:
+				continue
 		if p == null:
 			continue
 		if frac <= 0.0:
@@ -314,6 +326,39 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				_label(font, p + Vector2(k + 3, 5), ship.types[m].to_upper(), c, 13)
 		else:
 			draw_arc(p, k * 0.8, 0, TAU, 14, Color(1.0, 0.75, 0.1) if frac >= 0.3 else Color(1.0, 0.35, 0.1), 2.5)
+
+
+## Which way each ship points: an arrow from its middle past its nose, so
+## you can see which face it shows (shields and armour will be directional).
+func _facing(i: int, ship: Node) -> void:
+	var c = _project(i, ship.global_position)
+	var n = _project(i, ship.global_position - ship.global_basis.z * (ship.radius + 2.5))
+	if c == null or n == null:
+		return
+	var col := Color("38d0ff") if ship.team == mine.team else Color("ff4a1c")
+	var d: Vector2 = n - c
+	if d.length() < 4.0:
+		# Pointing straight at or away from the camera: a ring instead.
+		draw_arc(c, 10.0, 0, TAU, 16, Color(col, 0.8), 2.0)
+		return
+	var tip: Vector2 = n
+	var dir := d.normalized()
+	draw_line(c + dir * d.length() * 0.55, tip, Color(col, 0.9), 3.0)
+	draw_colored_polygon(PackedVector2Array([tip + dir * 10.0, tip + dir.orthogonal() * 7.0, tip - dir.orthogonal() * 7.0]), col)
+
+
+## Enemy ships (other than the target) with shots on the way to you: named in
+## red under the target header, and ringed on the radar.
+func _shooters(font: Font) -> void:
+	var names := []
+	for id in controller._fx.shooters:
+		var s = arena.ships.get(id)
+		if s and s != target:
+			names.append(s.display_name())
+	if names.is_empty():
+		return
+	var hr := half_rect(1)
+	_label(font, Vector2(hr.position.x + 18.0, 196.0), "ALSO FIRING AT YOU: " + ", ".join(names), Color(1.0, 0.3, 0.2), 18)
 
 
 func _headers(font: Font) -> void:
@@ -417,6 +462,9 @@ func _radar(font: Font) -> void:
 			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -sz), top + Vector2(sz, 0), top + Vector2(0, sz), top + Vector2(-sz, 0)]), col)
 		if s == target:
 			draw_arc(top, sz + 4.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
+		if controller._fx.shooters.has(s.ship_id):
+			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
+			draw_arc(top, sz + 8.0, 0, TAU, 16, Color(1.0, 0.2, 0.1, 0.4 + 0.6 * pulse), 2.5)
 
 
 func _label(font: Font, pos: Vector2, text: String, col: Color, fs: int) -> void:

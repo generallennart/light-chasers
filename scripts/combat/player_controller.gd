@@ -184,22 +184,22 @@ func _build_window(layer: CanvasLayer) -> void:
 	box.add_child(title)
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
-	holder.custom_minimum_size = Vector2(384, 216)
+	holder.custom_minimum_size = Vector2(576, 324)
 	box.add_child(holder)
 	var sub := SubViewport.new()
-	sub.size = Vector2i(384, 216)
+	sub.size = Vector2i(576, 324)
 	sub.world_3d = get_viewport().world_3d
 	holder.add_child(sub)
 	_window_cam = Camera3D.new()
 	_window_cam.far = 20000
-	_window_cam.fov = 60
+	_window_cam.fov = 34
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window.visible = false
 	layer.add_child(_window)
 	var place := func():
 		var vs := get_viewport().get_visible_rect().size
-		_window.position = Vector2(vs.x / 2.0 - 196, vs.y - 262)
+		_window.position = Vector2(vs.x / 2.0 - 292, vs.y - 370)
 	place.call()
 	get_viewport().size_changed.connect(place)
 

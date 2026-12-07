@@ -11,8 +11,10 @@ const VIEW_NAMES := ["DUEL SPLIT: pilot flies from behind, gunners see both ship
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Slower shots are easier to
 ## follow and to dodge, like FTL's visible projectiles. Range stays the same.
-const SPEEDS := [1.0, 0.6, 0.35]
-const SPEED_NAMES := ["normal", "slower (60%)", "slow (35%)"]
+## Defaults (v0.6.1) are 2/3 of the v0.5 speeds, so volleys can be read and
+## answered by turning; "fast" brings back the v0.5 speeds.
+const SPEEDS := [1.0, 0.6, 1.5]
+const SPEED_NAMES := ["normal", "slower", "fast (v0.5 speeds)"]
 
 ## Camera layout. SPLIT: left half your ship, right half your target, both
 ## big and seen from the same side, so shots fly left to right across the

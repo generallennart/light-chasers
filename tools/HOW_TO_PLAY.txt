@@ -40,8 +40,12 @@ CLARITY OPTIONS (try them all and tell us what works):
          normal), duel side (side-on for the pilot too), or the old single
          camera behind the ship. F3 damage smoke and fire,
          F4 shot trails and hit rings, F5 incoming warning, F6 panel size,
-         F7 (host only) shot speed: slower shots are easier to follow and
-         dodge.
+         F7 (host only) shot speed: normal, slower, or fast (the old v0.5
+         speeds). Shots now fly a third slower than in v0.5 so volleys can
+         be read and answered by turning.
+         Arrows show which way each ship points. Diamonds mark the REACTOR
+         and HELM: lose either and the ship is finished. Enemies with shots
+         on the way to you blink red on the radar.
 
 PILOT:   mouse points the nose in any direction, W thrust, S brake and
          reverse, A/D roll like a screw, Y/X slide sideways (Z/X on US
