@@ -50,7 +50,8 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 const HELM_COOLDOWN_MULT := 1.3
 
 const FUEL_PER_SHIELD_HP := 0.02
-const REFUEL_RATE := 30.0        # fuel per second while a crew member works the reactor
+const CELL_PICKUP_TIME := 1.0    # seconds of R at the reactor to take a power cell
+const CELL_POWER := 30.0         # one cell adds this to the gun or shield bank
 const BOT_REFUEL_RATE := 1.5     # ships with no human crew refuel on their own
 
 # Crew on foot.

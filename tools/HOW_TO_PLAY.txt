@@ -36,8 +36,11 @@ INSIDE:  F leaves your seat and you stand INSIDE the ship. Every part is a
          room: corridors have yellow stripes, machines are labelled. WASD
          walk, mouse turns you and tilts the view. Stand next to a machine
          and hold R: put out FIRE first, then seal HULL BREACHES, then repair
-         broken parts, or refuel at the yellow reactor. F at a console takes
-         that seat. The OUTSIDE window shows your ship in the fight.
+         broken parts. POWER CELLS: hold R at the yellow reactor to take a
+         cell, carry it to a gun or a shield generator and hold R to plug
+         it in. Guns need gun power, shields need shield power.
+         F at a console takes that seat. The OUTSIDE window shows your
+         ship in the fight.
          Heavy hits start fires (they spread and burn parts and crew) and
          tear breaches (they vent oxygen; without air everyone inside
          chokes). The panels show fires (orange) and breaches (blue rings).
@@ -64,6 +67,7 @@ EVERYONE: T locks the enemy in your crosshair for your whole crew: it shows
 
 Asteroids stop shots and hurt ships that crash into them.
 Lasers are weak against shields, cannons are strong. Rockets home in and can
-be shot down by point defence. Firing burns reactor fuel: someone has to
-refuel. A destroyed ship is rebuilt after 20 s; you respawn after 10 s.
+be shot down by point defence. Firing drains gun power and shields drain
+shield power: someone has to carry power cells.
+A destroyed ship is rebuilt after 20 s; you respawn after 10 s.
 Esc frees the mouse. The host can press B to switch bots on or off.

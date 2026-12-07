@@ -492,7 +492,7 @@ func _walk(ship: Node, delta: float) -> void:
 	else:
 		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _walk_yaw)
 		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _walk_yaw]
-	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1))
+	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1), _my().get("carry", 0) == 1)
 	if not _headless and Input.is_physical_key_pressed(KEY_R) and target >= 0:
 		if multiplayer.is_server():
 			arena.work(ship.ship_id, target, delta)
@@ -551,11 +551,17 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
 	var hz: String = Hazards.work_label(ship, _walk_pos) if friendly else ""
+	if friendly:
+		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
+	if me.get("carry", 0) == 1:
+		lines.append("CARRYING A POWER CELL: plug it into a GUN or SHIELD GEN (hold R next to it)")
 	if hz != "":
 		lines.append(hz)
 	elif target >= 0:
 		var t: String = ship.types[target]
-		var verb := "sabotage" if not friendly else ("refuel" if t == "reactor" and ship.fuel < 100.0 and ship.hp[target] > 0.0 else "repair")
+		var verb := "sabotage" if not friendly else ("take a power cell from the" if t == "reactor" and ship.hp[target] >= ship.max_hp[target] else "repair")
+		if friendly and me.get("carry", 0) == 1 and ship.hp[target] > 0.0 and (Defs.MODULES[t].has("weapon") or t == "shield"):
+			verb = "plug the cell into the"
 		lines.append("Hold R: %s %s (%d / %d)" % [verb, t, roundi(ship.hp[target]), roundi(ship.max_hp[target])])
 	if friendly:
 		for st in ship.seats():
@@ -619,9 +625,11 @@ func _update_dead_view(me: Dictionary) -> void:
 func _hud_text(ship: Node, seat: String) -> String:
 	var lines := []
 	lines.append("%s   seat: %s" % [ship.display_name(), {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2"}.get(seat, seat)])
-	lines.append("Hull %d%%   Shield %d / %d   Fuel %d%%   Power %s" % [
+	lines.append("Hull %d%%   Shield %d / %d   Gun power %d%%   Shield power %d%%   Reactor %s" % [
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
-		roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
+		roundi(ship.fuel), roundi(ship.shield_power), "OK" if ship.has_power() else "DOWN"])
+	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
+		lines.append("LOW POWER: someone must carry power cells from the reactor (F, then R at the reactor)")
 	lines.append("Working: " + ship.parts_summary())
 	if not ship.fires.is_empty() or not ship.breaches.is_empty() or ship.oxygen < 60.0:
 		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d%%  (F to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])

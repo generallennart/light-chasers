@@ -132,7 +132,7 @@ func _add_crew(peer: int) -> void:
 	for p in crew:
 		counts[crew[p].team] += 1
 	var team := 0 if counts[0] <= counts[1] else 1
-	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0}
+	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "team": team})
 	_sync_crew.rpc(crew)
@@ -173,6 +173,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].seat = seat
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
+	crew[peer].carry = 0
 
 
 func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
@@ -189,6 +190,7 @@ func _kill(peer: int) -> void:
 	crew[peer].seat = ""
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
+	crew[peer].carry = 0
 
 
 func _sorted_ship_ids() -> Array:
@@ -311,10 +313,9 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if s.team == c.team and Hazards.work(s, local, delta):
 		return
 	if s.team == c.team:
-		if s.types[module] == "reactor" and s.hp[module] > 0.0 and s.fuel < 100.0:
-			s.fuel = minf(100.0, s.fuel + Defs.REFUEL_RATE * delta)
-		else:
-			s.heal_module(module, Defs.REPAIR_RATE * delta)
+		if _haul(peer, c, s, module, delta):
+			return
+		s.heal_module(module, Defs.REPAIR_RATE * delta)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
 
@@ -342,6 +343,35 @@ func shoot_crew(target: int) -> void:
 
 
 var _crew_sync_clock := 0.0
+var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
+
+
+## Power cells, Cosmoteer style: hold R at a working reactor to take a cell,
+## then hold R at a gun (gun bank) or a shield generator (shield bank) to
+## plug it in. Returns true if this R press went to hauling.
+func _haul(peer: int, c: Dictionary, s: Node, module: int, delta: float) -> bool:
+	var t: String = s.types[module]
+	var carrying: bool = c.get("carry", 0) == 1
+	if not carrying and t == "reactor" and s.hp[module] > 0.0:
+		_pickup[peer] = _pickup.get(peer, 0.0) + delta
+		if _pickup[peer] >= Defs.CELL_PICKUP_TIME:
+			_pickup[peer] = 0.0
+			c.carry = 1
+			_sync_crew.rpc(crew)
+		return true
+	if carrying and s.hp[module] > 0.0:
+		if Defs.MODULES[t].has("weapon") and s.fuel < 100.0:
+			s.fuel = minf(100.0, s.fuel + Defs.CELL_POWER)
+		elif t == "shield" and s.shield_power < 100.0:
+			s.shield_power = minf(100.0, s.shield_power + Defs.CELL_POWER)
+		else:
+			return false
+		c.carry = 0
+		log_event("cell_delivered", {"peer": peer, "to": t})
+		_sync_crew.rpc(crew)
+		return true
+	return false
+
 
 
 ## Fire and thin air hurt crew inside (host).
@@ -422,6 +452,7 @@ func _update_avatars() -> void:
 		var target: Vector3 = avatar_pos[peer][1]
 		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
+		a.get_node("Cell").visible = c.get("carry", 0) == 1
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -437,6 +468,20 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	mat.emission = mat.albedo_color * 0.3
 	body.material_override = mat
 	a.add_child(body)
+	var cell := MeshInstance3D.new()
+	cell.name = "Cell"
+	var cb := BoxMesh.new()
+	cb.size = Vector3(0.35, 0.5, 0.35)
+	cell.mesh = cb
+	var cm := StandardMaterial3D.new()
+	cm.albedo_color = Color("ffd54f")
+	cm.emission_enabled = true
+	cm.emission = Color("ffd54f")
+	cm.emission_energy_multiplier = 2.0
+	cell.material_override = cm
+	cell.position = Vector3(0, 0.1, -0.4)
+	cell.visible = false
+	a.add_child(cell)
 	var tag := Label3D.new()
 	tag.text = str(Net.players.get(peer, "Crew"))
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -546,6 +591,7 @@ func _physics_process(delta: float) -> void:
 		var s = ships[id]
 		if not _has_human(id):
 			s.fuel = minf(100.0, s.fuel + Defs.BOT_REFUEL_RATE * delta)
+			s.shield_power = minf(100.0, s.shield_power + Defs.BOT_REFUEL_RATE * delta)
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
@@ -1084,14 +1130,29 @@ func _run_crew_test() -> void:
 	if own.oxygen >= o2:
 		fails.append("breach does not vent oxygen")
 	own.breaches = {}
+	# Haul a power cell from the reactor to a gun.
 	own.fuel = 20.0
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(rc.x, rc.z)))
 	if Interior.work_target(own, avatar_pos[1][1], true) != m:
 		fails.append("work target at the reactor is not the reactor")
-	for i in 60:
+	for i in 70:
 		work(own.ship_id, m, 1.0 / 60.0)
-	if own.fuel <= 20.0:
-		fails.append("refuel did nothing")
+	if crew[1].get("carry", 0) != 1:
+		fails.append("no power cell taken at the reactor")
+	var gun := -1
+	for i in own.types.size():
+		if Defs.MODULES[own.types[i]].has("weapon") and own.cells[i].y == 0:
+			gun = i
+			break
+	var gc: Vector3i = own.cells[gun]
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Interior.nearest_walkable(own, Vector2i(gc.x, gc.z))))
+	var gt: int = Interior.work_target(own, avatar_pos[1][1], true, true)
+	if gt < 0 or not Defs.MODULES[own.types[gt]].has("weapon"):
+		fails.append("carrying a cell, the work target is not a gun")
+	else:
+		work(own.ship_id, gt, 1.0 / 60.0)
+	if own.fuel <= 20.0 or crew[1].carry != 0:
+		fails.append("cell not delivered to the gun bank")
 	# Bring the enemy close, hook over, sabotage.
 	enemy.global_position = own.global_position + Vector3(0, 0, -25)
 	hook()

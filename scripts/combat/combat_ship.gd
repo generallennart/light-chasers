@@ -34,6 +34,9 @@ var target_module := -1
 ## Reactor fuel. Firing and shield regeneration burn it; crew refill it by
 ## working at the reactor. Small ships make the pilot leave the seat for this.
 var fuel := 100.0
+## Power cells in the shield bank (Cosmoteer logistics): crew carry cells
+## from the reactor to the guns (fuel) and to the shield generators (this).
+var shield_power := 100.0
 ## Weapon charge per module, synced so every client can show charge bars.
 var charges: PackedFloat32Array = []
 ## Client-side: when each module was last hit (panels flash it).
@@ -277,7 +280,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen", ":shield_power"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -329,8 +332,9 @@ func count_alive(type: String) -> int:
 	return n
 
 
+## The reactor runs (life support, shields and guns need it).
 func has_power() -> bool:
-	return count_alive("reactor") > 0 and fuel > 0.0
+	return count_alive("reactor") > 0
 
 
 func nearest_module(local_pos: Vector3, max_dist: float) -> int:
@@ -402,11 +406,12 @@ func simulate(delta: float, arena: Node) -> void:
 	# Shields regenerate after a pause, only with power.
 	shield_max = Defs.MODULES.shield.shield_hp * count_alive("shield")
 	shield_delay -= delta
-	if has_power() and shield_delay <= 0.0 and shield_max > 0.0 and shield_hp < shield_max:
+	var shields_on := has_power() and shield_power > 0.0
+	if shields_on and shield_delay <= 0.0 and shield_max > 0.0 and shield_hp < shield_max:
 		var regen: float = Defs.MODULES.shield.regen * count_alive("shield") * delta
 		shield_hp = minf(shield_max, shield_hp + regen)
-		fuel = maxf(0.0, fuel - regen * Defs.FUEL_PER_SHIELD_HP)
-	if shield_max <= 0.0 or not has_power():
+		shield_power = maxf(0.0, shield_power - regen * Defs.FUEL_PER_SHIELD_HP)
+	if shield_max <= 0.0 or not shields_on:
 		shield_hp = 0.0
 
 	# Aim and weapons.
@@ -416,7 +421,7 @@ func simulate(delta: float, arena: Node) -> void:
 		aim_gun1 = g1.aim
 	if g2.has("aim"):
 		aim_gun2 = g2.aim
-	if not has_power():
+	if not has_power() or fuel <= 0.0:
 		return
 	var spread := Defs.HELM_SPREAD_PER_MODULE * mass
 	# Seats that clicked since last tick fire every charged weapon they own.

@@ -98,10 +98,11 @@ static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 	return Vector2(center.x - local.x, center.z - local.z).length() <= REACH
 
 
-## What R works on from here. Friendly ship: the most damaged part in reach,
-## else the reactor if it needs fuel. Enemy ship: the nearest working part,
-## systems before hull.
-static func work_target(s: Node, local: Vector3, friendly: bool) -> int:
+## What R works on from here. Friendly ship: carrying a power cell, the
+## nearest gun or shield generator whose bank has room; else the most damaged
+## part in reach; else the reactor (to take a cell) if a bank is not full.
+## Enemy ship: the nearest working part, systems before hull.
+static func work_target(s: Node, local: Vector3, friendly: bool, carrying := false) -> int:
 	var best := -1
 	var best_score := INF
 	for i in s.cells.size():
@@ -112,9 +113,12 @@ static func work_target(s: Node, local: Vector3, friendly: bool) -> int:
 		var d := Vector2(c.x * TILE - local.x, c.z * TILE - local.z).length()
 		var score := INF
 		if friendly:
-			if frac < 1.0:
+			var is_gun: bool = Defs.MODULES[s.types[i]].has("weapon")
+			if carrying and frac > 0.0 and ((is_gun and s.fuel < 100.0) or (s.types[i] == "shield" and s.shield_power < 100.0)):
+				score = -10.0 + d
+			elif frac < 1.0:
 				score = frac * 10.0 + d * 0.1
-			elif s.types[i] == "reactor" and s.fuel < 100.0:
+			elif not carrying and s.types[i] == "reactor" and (s.fuel < 100.0 or s.shield_power < 100.0):
 				score = 20.0 + d
 		elif s.hp[i] > 0.0:
 			score = d + (5.0 if s.types[i] in STRUCTURE else 0.0)
