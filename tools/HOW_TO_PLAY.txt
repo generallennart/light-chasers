@@ -21,18 +21,23 @@ Bots fill every seat nobody sits in. Press a number key to switch seats.
 
 PILOT:   mouse points the nose in any direction, W thrust, S brake and
          reverse, A/D roll like a screw, Y/X slide sideways (Z/X on US
-         keyboards), Space/Ctrl up/down, left click fires the nose guns.
-         T locks the enemy in your crosshair: the whole crew sees it in the
-         target panel (bottom right). Your own ship is bottom left.
+         keyboards), Q/E up/down, left click fires the nose guns.
+         (Shift and Space are kept free for boost and hyperspeed later.)
 GUNNER:  mouse aims the turret, left click fires
 ON FOOT: F leaves or takes a seat. WASD walk, hold R next to a module to
          repair it (or refuel at the yellow reactor), G grappling-hooks you
          onto the nearest ship, left click shoots enemy crew.
          On an enemy ship, hold R to sabotage what you stand next to.
 
-EVERYONE: V or middle mouse pings what you point at for your team.
+EVERYONE: T locks the enemy in your crosshair for your whole crew: it shows
+         live in the target window (top right) with its parts below.
+         Your own ship's parts are bottom left.
+         Mouse wheel zooms the camera, hold right mouse for a close-up.
+         Your team is BLUE with a cyan glow, the enemy is RED with an
+         orange glow, on every screen.
+         V or middle mouse pings what you point at for your team.
          Tab frees the mouse: click a module in the target panel to mark it
-         ("aim here"). Red brackets = enemies, blue = friends, yellow = target.
+         ("aim here"). Brackets: red = enemy, blue = friend, yellow = target.
          Circles on your ship = damaged parts, X = broken.
 
 Asteroids stop shots and hurt ships that crash into them.

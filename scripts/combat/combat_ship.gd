@@ -43,6 +43,10 @@ var radius := 4.0
 var inputs: Dictionary = {}
 
 var _meshes: Array[Node3D] = []
+var _mats: Array[StandardMaterial3D] = []
+var _outline: StandardMaterial3D
+var _tag: Label3D
+var _view_team := -1
 var _barrels: Array[Node3D] = []
 var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
@@ -99,6 +103,7 @@ func _build_visuals() -> void:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
 		box.material_override = mat
+		_mats.append(mat)
 		node.add_child(box)
 		if def.has("weapon") or def.has("point_defense"):
 			var barrel := Node3D.new()
@@ -135,13 +140,48 @@ func _build_visuals() -> void:
 	_shield_mesh.visible = shield_max > 0.0
 	add_child(_shield_mesh)
 
-	var tag := Label3D.new()
-	tag.text = display_name()
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
-	tag.font_size = 64
-	tag.modulate = team_color
-	add_child(tag)
+	_tag = Label3D.new()
+	_tag.text = display_name()
+	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
+	_tag.font_size = 64
+	_tag.modulate = team_color
+	add_child(_tag)
+
+	# Glowing outline around every block; its colour says friend or foe.
+	_outline = StandardMaterial3D.new()
+	_outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_outline.cull_mode = BaseMaterial3D.CULL_FRONT
+	_outline.grow = true
+	_outline.grow_amount = 0.07
+	for m in _mats:
+		m.next_pass = _outline
+
+
+const FRIEND_HULL := Color("2f7cff")
+const FRIEND_GLOW := Color("38d0ff")
+const ENEMY_HULL := Color("e0281c")
+const ENEMY_GLOW := Color("ff4a1c")
+
+
+## Colours ships by how the local player sees them: your team is blue with a
+## cyan outline, the enemy is red with an orange-red outline, on every screen.
+func set_view_team(my_team: int) -> void:
+	if my_team == _view_team or _mats.is_empty():
+		return
+	_view_team = my_team
+	var friend := team == my_team
+	var hull := FRIEND_HULL if friend else ENEMY_HULL
+	var glow := FRIEND_GLOW if friend else ENEMY_GLOW
+	for i in _mats.size():
+		var base: Color = Defs.MODULES[types[i]].color
+		var is_system: bool = types[i] in ["hull", "armor"]
+		_mats[i].albedo_color = hull.lerp(base, 0.08 if is_system else 0.35)
+		_mats[i].emission_enabled = true
+		_mats[i].emission = hull
+		_mats[i].emission_energy_multiplier = 0.35
+	_outline.albedo_color = glow
+	_tag.modulate = glow
 
 
 func _build_sync() -> void:
@@ -158,7 +198,7 @@ func _process(_delta: float) -> void:
 	if _shield_mesh.visible != (shield_hp > 1.0 and alive):
 		_shield_mesh.visible = shield_hp > 1.0 and alive
 	if shield_max > 0.0:
-		_shield_mat.albedo_color.a = 0.04 + 0.12 * shield_hp / shield_max
+		_shield_mat.albedo_color.a = 0.02 + 0.06 * shield_hp / shield_max
 	for i in _barrels.size():
 		var b := _barrels[i]
 		if b == null:

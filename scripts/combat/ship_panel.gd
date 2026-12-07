@@ -45,7 +45,7 @@ func _draw() -> void:
 	if _ship.shield_max > 0.0:
 		var w := size.x - 20.0
 		draw_rect(Rect2(10, 46, w, 7), Color(0.2, 0.2, 0.3))
-		draw_rect(Rect2(10, 46, w * _ship.shield_hp / _ship.shield_max, 7), Color(0.55, 0.45, 1.0))
+		draw_rect(Rect2(10, 46, w * clampf(_ship.shield_hp / _ship.shield_max, 0.0, 1.0), 7), Color(0.55, 0.45, 1.0))
 
 	# Grid, nose up.
 	var b: Rect2 = Rect2(Vector2(_ship.cells[0].x, _ship.cells[0].z), Vector2.ZERO)

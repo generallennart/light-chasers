@@ -25,6 +25,7 @@ godot --path .                          # open in the editor
 tools/smoke_lan.sh /path/to/godot       # headless host + client test
 tools/balance_sim.sh /path/to/godot 1200 # bot battle, median time-to-kill per class
 godot --path . -- --host --name=Me      # start straight into hosting
+xvfb-run godot --rendering-driver opengl3 --path . -- --offline --shot=/tmp/s   # screenshots without a screen
 godot --path . -- --join=192.168.1.20   # join a specific address
 ```
 

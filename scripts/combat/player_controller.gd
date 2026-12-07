@@ -13,6 +13,9 @@ var _hud: Label
 var _cross: Label
 var _notice: Label
 var _markers: Control
+## Mouse wheel: camera distance. Hold right mouse: close-up.
+var _zoom := 1.0
+var _fov := 75.0
 var _stick := Vector2.ZERO        # helm virtual stick from mouse
 var _aim_yaw := 0.0                # gunner view, relative to ship
 var _aim_pitch := 0.15
@@ -67,16 +70,22 @@ func _ready() -> void:
 	layer.add_child(own)
 	own.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	own.position = Vector2(16, get_viewport().get_visible_rect().size.y - 306)
+	var view := preload("res://scripts/combat/target_view.gd").new()
+	view.arena = arena
+	view.controller = self
+	layer.add_child(view)
 	var tgt := preload("res://scripts/combat/ship_panel.gd").new()
 	tgt.arena = arena
 	tgt.controller = self
 	tgt.show_target = true
 	layer.add_child(tgt)
-	tgt.position = get_viewport().get_visible_rect().size - Vector2(316, 306)
-	get_viewport().size_changed.connect(func():
+	var place := func():
 		var vs := get_viewport().get_visible_rect().size
 		own.position = Vector2(16, vs.y - 306)
-		tgt.position = vs - Vector2(316, 306))
+		view.position = Vector2(vs.x - 470, 16)
+		tgt.position = Vector2(vs.x - 316, 380)
+	place.call()
+	get_viewport().size_changed.connect(place)
 
 
 func show_hit(kind: int) -> void:
@@ -133,11 +142,11 @@ func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
 	return -b - sqrt(disc)
 
 
-## Pilot: lock the enemy closest to the crosshair.
+## Anyone aboard: lock the enemy closest to the crosshair for the whole crew.
 func _lock_target() -> void:
 	var me := _my()
-	if me.get("seat", "") != "helm":
-		_show_notice("Only the pilot can lock targets")
+	var on_ship: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
+	if on_ship == 0 or not arena.ships.has(on_ship) or arena.ships[on_ship].team != me.team:
 		return
 	var fwd := -_camera.global_basis.z
 	var best := 0
@@ -149,7 +158,7 @@ func _lock_target() -> void:
 			if d > best_dot:
 				best_dot = d
 				best = id
-	_call("lock_target", [me.ship, best])
+	_call("lock_target", [on_ship, best])
 
 
 ## Every settings change is announced to every player.
@@ -197,6 +206,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_call("hook")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
 		_lock_target()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		_zoom = clampf(_zoom * 0.88, 0.35, 3.0)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		_zoom = clampf(_zoom / 0.88, 0.35, 3.0)
 	elif (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V) \
 			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE):
 		_ping_crosshair()
@@ -235,6 +248,18 @@ func _switch_seat(index: int) -> void:
 			arena.request_seat(list[index][0], list[index][1])
 		else:
 			arena.request_seat.rpc_id(1, list[index][0], list[index][1])
+
+
+func _process(delta: float) -> void:
+	if _headless:
+		return
+	var team: int = _my().get("team", -1)
+	if team >= 0:
+		for id in arena.ships:
+			arena.ships[id].set_view_team(team)
+	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 75.0
+	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
+	_camera.fov = _fov
 
 
 func _physics_process(delta: float) -> void:
@@ -303,7 +328,7 @@ func _walk(ship: Node, delta: float) -> void:
 	# Over-the-shoulder camera.
 	var look := Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0))
 	var head: Vector3 = ship.global_transform * (_walk_pos + Vector3(0, 0.7, 0))
-	var back: Vector3 = ship.global_basis * (look * Vector3(0.7, 0.4, 3.2))
+	var back: Vector3 = ship.global_basis * (look * Vector3(0.7, 0.4, 3.2) * _zoom)
 	_camera.global_position = head + back
 	var fwd: Vector3 = ship.global_basis * (look * Vector3.FORWARD)
 	if absf(fwd.dot(ship.global_basis.y)) < 0.99:
@@ -339,7 +364,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var t: String = ship.types[target]
 		var verb := "sabotage" if not friendly else ("refuel" if t == "reactor" and ship.fuel < 100.0 and ship.hp[target] > 0.0 else "repair")
 		lines.append("Hold R: %s %s (%d / %d)" % [verb, t, roundi(ship.hp[target]), roundi(ship.max_hp[target])])
-	lines.append("WASD walk  Mouse look  F take nearest seat  G grappling hook to nearest ship  Click pistol  V ping")
+	lines.append("WASD walk  Mouse look  F take nearest seat  G grappling hook  Click pistol  T lock target  V ping  Wheel zoom")
 	return "\n".join(lines)
 
 
@@ -361,13 +386,13 @@ func _update_view(ship: Node, seat: String) -> void:
 		return
 	var r: float = ship.radius
 	if seat == "helm":
-		var target: Transform3D = ship.global_transform.translated_local(Vector3(0, r * 0.45, r * 2.2))
+		var target: Transform3D = ship.global_transform.translated_local(Vector3(0, r * 0.45, r * 2.2) * _zoom)
 		_camera.global_transform = _camera.global_transform.interpolate_with(target, 0.25)
 	else:
 		var turret := _turret_pos(ship, seat)
 		var dir := _aim_dir(ship)
 		var up: Vector3 = ship.global_basis.y
-		var pos := turret - dir * 6.0 + up * 1.6
+		var pos := turret - dir * 6.0 * _zoom + up * 1.6
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
@@ -399,10 +424,10 @@ func _hud_text(ship: Node, seat: String) -> String:
 		ship.count_alive("thruster"), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
 	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
 	if seat == "helm":
-		lines.append("Mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Space/Ctrl up/down  Click fire" % _strafe_keys())
-		lines.append("T lock the enemy in your crosshair  V or middle mouse ping  Tab free mouse")
+		lines.append("Mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Q/E up/down  Click fire" % _strafe_keys())
 	else:
-		lines.append("Mouse aim  Click fire  V or middle mouse ping  Tab free mouse")
+		lines.append("Mouse aim  Click fire")
+	lines.append("T lock target  V or middle mouse ping  Wheel zoom  Hold right mouse close-up  Tab free mouse")
 	lines.append("")
 	lines.append("Seats (press number):")
 	var n := 1

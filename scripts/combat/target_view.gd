@@ -1,0 +1,83 @@
+extends PanelContainer
+## Top-right target window, FTL/Cosmoteer style: a live camera circling the
+## ship your crew has locked, with its name, distance, hull and shield.
+## Anyone aboard can lock (T); everyone aboard sees the same target.
+
+const VIEW_SIZE := Vector2i(440, 260)
+
+var arena: Node
+var controller: Node
+var _sub: SubViewport
+var _cam: Camera3D
+var _title: Label
+var _stats: Label
+var _empty: Label
+var _angle := 0.0
+
+
+func _ready() -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.02, 0.03, 0.06, 0.85)
+	style.border_color = Color("ffd740")
+	style.set_border_width_all(2)
+	style.set_content_margin_all(6)
+	add_theme_stylebox_override("panel", style)
+	var box := VBoxContainer.new()
+	add_child(box)
+	_title = Label.new()
+	_title.add_theme_font_size_override("font_size", 16)
+	_title.add_theme_color_override("font_color", Color("ffd740"))
+	box.add_child(_title)
+	var holder := SubViewportContainer.new()
+	holder.stretch = true
+	holder.custom_minimum_size = Vector2(VIEW_SIZE)
+	box.add_child(holder)
+	_sub = SubViewport.new()
+	_sub.size = VIEW_SIZE
+	_sub.world_3d = get_viewport().world_3d
+	_sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	holder.add_child(_sub)
+	_cam = Camera3D.new()
+	_cam.fov = 40
+	_cam.far = 5000
+	_sub.add_child(_cam)
+	_cam.current = true
+	_empty = Label.new()
+	_empty.text = "No target.\nPress T with an enemy in your crosshair."
+	_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_empty.set_anchors_preset(Control.PRESET_FULL_RECT)
+	holder.add_child(_empty)
+	_stats = Label.new()
+	_stats.add_theme_font_size_override("font_size", 13)
+	box.add_child(_stats)
+
+
+func _process(delta: float) -> void:
+	var me: Dictionary = controller.my()
+	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	var t = null
+	if mine and arena.ships.has(mine.target_id) and arena.ships[mine.target_id].alive:
+		t = arena.ships[mine.target_id]
+	_empty.visible = t == null
+	_sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS if t else SubViewport.UPDATE_DISABLED
+	if t == null:
+		_title.text = "TARGET"
+		_stats.text = ""
+		return
+	_angle += delta * 0.35
+	var r: float = t.radius
+	var offset := Vector3(cos(_angle), 0.55, sin(_angle)).normalized() * r * 3.4
+	_cam.global_position = t.global_position + t.global_basis * offset
+	_cam.look_at(t.global_position, t.global_basis.y)
+	var dist := 0.0
+	if mine:
+		dist = mine.global_position.distance_to(t.global_position)
+	_title.text = "TARGET: %s   %d m" % [t.display_name(), roundi(dist)]
+	var broken := []
+	for i in t.types.size():
+		if t.hp[i] <= 0.0 and t.types[i] not in ["hull", "armor"]:
+			broken.append(t.types[i])
+	_stats.text = "Hull %d%%   Shield %d / %d   Power %s\nBroken: %s" % [
+		roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
+		"OK" if t.has_power() else "DOWN", ", ".join(broken) if broken else "nothing yet"]

@@ -15,7 +15,7 @@ var _hit_kind := 0
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
@@ -30,7 +30,7 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	var cam := get_viewport().get_camera_3d()
-	if cam == null or arena == null:
+	if cam == null or arena == null or size.x < 100.0 or size.y < 100.0:
 		return
 	var font := ThemeDB.fallback_font
 	var me: Dictionary = controller.my()
@@ -46,9 +46,10 @@ func _draw() -> void:
 		if id == locked:
 			col = TARGET
 		var dist := cam.global_position.distance_to(s.global_position)
-		var label := "%s  %dm  %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
-		if s.shield_max > 0.0:
-			label += "  shield %d" % roundi(s.shield_hp)
+		# Short labels for everyone, full numbers for the locked target.
+		var label := "%s %dm" % [s.design.name, roundi(dist)]
+		if id == locked:
+			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font)
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.

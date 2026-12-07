@@ -53,8 +53,8 @@ func _ready() -> void:
 
 	controller = Controller.new()
 	controller.name = "Controller"
+	controller.arena = self  # before add_child: its _ready builds panels that need it
 	add_child(controller)
-	controller.arena = self
 
 	Net.session_failed.connect(func(_r): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	if multiplayer.is_server():
@@ -67,6 +67,9 @@ func _ready() -> void:
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
 		_run_smoke_test()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot="):
+			_take_screenshots(a.trim_prefix("--shot="))
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	for a in OS.get_cmdline_user_args():
@@ -400,14 +403,16 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 
 # --- Target lock and pings ------------------------------------------------------
 
-## The pilot locks a target; the whole crew sees it in the target panel.
+## Anyone aboard can lock a target; the whole crew sees it in the target view.
 @rpc("any_peer", "reliable")
 func lock_target(ship_id: int, target_id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _sender()
 	var c = crew.get(peer)
-	if c == null or c.ship != ship_id or c.seat != "helm" or not ships.has(ship_id):
+	if c == null or not ships.has(ship_id) or ships[ship_id].team != c.team:
+		return
+	if c.ship != ship_id and c.walk != ship_id:
 		return
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 
@@ -637,15 +642,15 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.18 if weapon == "laser" else 0.35
-	mesh.height = 5.0 if weapon == "laser" else 1.6
+	mesh.radius = 0.1 if weapon == "laser" else 0.2
+	mesh.height = 3.5 if weapon == "laser" else 0.9
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = w.color
 	mat.emission_enabled = true
 	mat.emission = w.color
-	mat.emission_energy_multiplier = 6.0
+	mat.emission_energy_multiplier = 3.0
 	m.material_override = mat
 	m.position = pos
 	m.set_meta("vel", vel)
@@ -887,3 +892,17 @@ func _run_crew_test() -> void:
 	else:
 		print("CREW TEST FAIL: ", fails)
 		get_tree().quit(1)
+
+
+## Dev aid: saves screenshots of a running game so changes can be looked at
+## without a person at the screen. --shot=prefix  (writes prefix_1.png ...)
+func _take_screenshots(prefix: String) -> void:
+	for i in 3:
+		await get_tree().create_timer(6.0 if i == 0 else 4.0).timeout
+		if i == 0:
+			var me := multiplayer.get_unique_id()
+			if crew.has(me) and ships.has(crew[me].ship):
+				ships[crew[me].ship].target_id = _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
+	get_tree().quit(0)
