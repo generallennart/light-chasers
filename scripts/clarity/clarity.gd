@@ -16,6 +16,20 @@ const SPEEDS := [1.0, 0.6, 1.5]
 const SPEED_NAMES := ["normal", "slower", "fast (v0.5 speeds)"]
 
 ## Camera layout, see split_view.gd. CHASE is the old single view.
+## Team colours (G, 2026-12-07): blue and red for two teams, yellow for a
+## third, grey for a fourth. Fixed per team, the same on every screen. Red
+## vs yellow differ strongly in brightness and blue vs anything in hue, so
+## they also hold for red-green colour blindness without looking "special".
+const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b7280")]
+const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
+const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
+
+static func hull(team: int) -> Color:
+	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
+
+static func glow(team: int) -> Color:
+	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
+
 static var view := View.BATTLE
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true

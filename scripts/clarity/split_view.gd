@@ -462,7 +462,7 @@ func _facing(i: int, ship: Node) -> void:
 	var n = _project(i, ship.global_position - ship.global_basis.z * (ship.radius + 2.5))
 	if c == null or n == null:
 		return
-	var col := Color("38d0ff") if ship.team == mine.team else Color("ff4a1c")
+	var col := Clarity.glow(ship.team)
 	var d: Vector2 = n - c
 	if d.length() < 4.0:
 		draw_arc(c, 10.0, 0, TAU, 16, Color(col, 0.8), 2.0)
@@ -483,7 +483,7 @@ func _brackets(font: Font) -> void:
 		var p = _project(0, s.global_position)
 		if p == null or not _rects[0].has_point(p):
 			continue
-		var col := Color("38d0ff") if s.team == mine.team else Color("ff4a1c")
+		var col := Clarity.glow(s.team)
 		if s == locked:
 			col = Color("ffd740")
 		var r := maxf(12.0, _tile_px(0, s) * s.radius * 0.8)
@@ -527,7 +527,7 @@ func _card(c: int, font: Font) -> void:
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
 	draw_rect(hr, Color("ffd740") if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
 	var title: String = "%d  %s%s" % [c + 1, "TARGET  " if locked else "", s.display_name()]
-	_label(font, hr.position + Vector2(14, 24), title, Color("ffd740") if locked else Color("ff4a1c"), 20)
+	_label(font, hr.position + Vector2(14, 24), title, Color("ffd740") if locked else Clarity.glow(s.team), 20)
 	if not locked:
 		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
 	var dist: float = mine.global_position.distance_to(s.global_position)
@@ -557,8 +557,8 @@ func _lane(c: int, r: Rect2) -> void:
 	var b := Vector2(r.end.x - 8, a.y)
 	draw_rect(r, Color(0, 0, 0, 0.55))
 	draw_line(a, b, Color(1, 1, 1, 0.2), 1.5)
-	draw_circle(a, 4.0, Color("38d0ff"))
-	draw_circle(b, 4.0, Color("ff4a1c"))
+	draw_circle(a, 4.0, Clarity.glow(mine.team))
+	draw_circle(b, 4.0, Clarity.glow(s.team))
 	var from: Vector3 = mine.global_position
 	var to: Vector3 = s.global_position
 	var dist := from.distance_to(to)
@@ -608,7 +608,7 @@ func _radar(font: Font) -> void:
 		var p := Vector2(rel.dot(right), -rel.dot(fwd)) / RANGE * R
 		if p.length() > R:
 			p = p.normalized() * R
-		var col := Color("38d0ff") if s.team == mine.team else Color("ff4a1c")
+		var col := Clarity.glow(s.team)
 		var h := clampf(rel.y / RANGE * R, -R * 0.4, R * 0.4)
 		var at := c + p
 		if absf(h) > 2.0:

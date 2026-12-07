@@ -44,7 +44,7 @@ func _draw() -> void:
 		var s = arena.ships[id]
 		if not s.alive or s == my_ship:
 			continue
-		var col := FRIEND if s.team == my_team else ENEMY
+		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
 		var dist := cam.global_position.distance_to(s.global_position)

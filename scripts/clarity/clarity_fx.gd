@@ -267,7 +267,7 @@ func _update_lights() -> void:
 			l.position = Vector3(0, s.radius * 0.9, 0)
 			s.add_child(l)
 			_lights[id] = l
-		l.light_color = FRIEND if s.team == my_team else ENEMY
+		l.light_color = Clarity.glow(s.team)
 		l.visible = s.alive
 
 
@@ -388,7 +388,7 @@ func _debris(pos: Vector3, ship: Node) -> void:
 	box.size = Vector3.ONE * 0.3
 	var mat := StandardMaterial3D.new()
 	var me: Dictionary = controller.my()
-	mat.albedo_color = (FRIEND if ship.team == me.get("team", -1) else ENEMY).darkened(0.3)
+	mat.albedo_color = Clarity.glow(ship.team).darkened(0.3)
 	mat.emission_enabled = true
 	mat.emission = Color(1.0, 0.5, 0.1)
 	mat.emission_energy_multiplier = 0.6
@@ -452,8 +452,7 @@ func _update_incoming() -> void:
 	var started := false
 	for id in arena._proj_nodes:
 		var m: MeshInstance3D = arena._proj_nodes[id]
-		var col: Color = m.material_override.albedo_color
-		if not col.is_equal_approx(arena.SHOT_COLORS[arena.REL_ENEMY]):
+		if int(m.get_meta("rel", -1)) != arena.REL_ENEMY:
 			continue
 		var vel: Vector3 = m.get_meta("vel")
 		var rel: Vector3 = mine.global_position - m.position

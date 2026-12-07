@@ -335,7 +335,7 @@ func _update_scene() -> void:
 		var rim := rel.length() > RANGE
 		pos_of[s.ship_id] = p
 		var friend: bool = s.team == my_team
-		var col := ALLY if friend else ENEMY
+		var col := Clarity.glow(s.team)
 		var node: Node3D = c.node
 		node.position = p
 		var sz: float = 0.06 + clampf(s.radius, 3.0, 40.0) * 0.002
@@ -419,7 +419,7 @@ func _update_scene() -> void:
 		var mine_line: bool = s == _mine
 		if not big and not at_me and not mine_line:
 			continue
-		var col := LOCK if mine_line else (WARN if at_me else (ALLY if s.team == my_team else ENEMY))
+		var col := LOCK if mine_line else (WARN if at_me else Clarity.glow(s.team))
 		var a: Vector3 = pos_of[s.ship_id]
 		var b: Vector3 = pos_of[tid]
 		var len := a.distance_to(b)

@@ -47,16 +47,15 @@ THE BATTLE VIEW (new, default while you sit in a seat):
 SENSOR GLOBE (top left): a little 3D snow globe of the whole fight that
          never depends on your camera. You are the white dart in the middle,
          the glass disc is the system plane with N/E/S/W. It turns with your
-         ship (ahead = far side). Allies are BALLS, enemies are SPIKY
-         DIAMONDS; ships above the plane stand on a solid stem, below it
+         ship (ahead = far side). Your team are BALLS, enemies SPIKY
+         DIAMONDS, in their team colour; ships above the plane stand on a solid stem, below it
          hang on a dotted one. The yellow ring + LOCK is your target, a "!"
          means that ship shoots at you, beads flow along who aims at whom.
          Numbers match the target cards. Click an enemy in the globe to
          lock it. F8 makes it big (shows every aim line, names and
          distances), F9 switches heading-up / north-up.
-COLOUR-BLIND SAFE: nothing depends on red vs green. Team is told by shape
-         and by blue vs orange; your ship map runs light blue (healthy) ->
-         yellow -> dark orange -> black with a white X (destroyed).
+YOUR SHIP MAP runs light blue (healthy) -> yellow -> dark orange -> black
+         with a white X (destroyed).
          GUNNERS: one mouse, no modes. Point at a tile on ANY card or on a
          ship in the big view and click: the volley flies there, with lead.
          Point at empty space to fire freely. Right click declares the tile
@@ -83,8 +82,9 @@ VOLLEYS: guns charge up (bar at the bottom of the screen). One click fires
          EVERY charged gun of your seat at once. Wait for "VOLLEY READY" to
          hit hard. C toggles autofire (fires the moment the volley is ready).
          Shots that point close to the declared tile are steered onto it.
-YOUR SHOTS ARE BRIGHT YELLOW, your crewmates' white, other allies' cyan,
-         enemies' dark orange-red.
+TEAM COLOURS: blue and red (yellow and grey when there are more teams).
+YOUR SHOTS ARE WHITE-HOT and bigger, your crewmates' a pale team colour,
+         everyone else's in their team colour (enemy trails are dashed).
          Where a shot lands a number pops up ("-120 THRUSTER", "SHIELD DOWN",
          "MISS"). Your own results are listed under the charge bar.
 INSIDE:  F leaves your seat and you stand INSIDE the ship. Every part is a

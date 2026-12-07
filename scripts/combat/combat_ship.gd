@@ -130,7 +130,7 @@ func seats() -> Array:
 # --- Visuals ------------------------------------------------------------------
 
 func _build_visuals() -> void:
-	var team_color: Color = [Color("4fc3f7"), Color("ff7043")][team % 2]
+	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
 		var node := Node3D.new()
@@ -206,13 +206,12 @@ const ENEMY_HULL := Color("e0281c")
 const ENEMY_GLOW := Color("ff4a1c")
 
 
-## Colours ships by how the local player sees them: your team is blue with a
-## cyan outline, the enemy is red with an orange-red outline, on every screen.
+## Ships wear their team colour (blue, red, yellow, grey) on every screen.
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
-	var glow := FRIEND_GLOW if team == my_team else ENEMY_GLOW
+	var glow := Clarity.glow(team)
 	_outline.albedo_color = glow
 	_tag.modulate = glow
 	for i in _mats.size():
@@ -223,7 +222,7 @@ func set_view_team(my_team: int) -> void:
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
 	var friend := team == _view_team or _view_team < 0
-	var hull := FRIEND_HULL if friend else ENEMY_HULL
+	var hull := Clarity.hull(team)
 	var base: Color = Defs.MODULES[types[i]].color
 	var is_system: bool = types[i] in ["hull", "armor"]
 	var m := _mats[i]

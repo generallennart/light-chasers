@@ -245,7 +245,7 @@ func _ready() -> void:
 	position = origin_for(ship.ship_id)
 	if DisplayServer.get_name() == "headless":
 		return
-	var hull_col: Color = [Color("2b4a7a"), Color("7a2b2b")][ship.team % 2]
+	var hull_col: Color = Clarity.hull(ship.team).darkened(0.45)
 	_wall_mat = StandardMaterial3D.new()
 	_wall_mat.albedo_color = hull_col.lightened(0.15)
 	var armor_mat := StandardMaterial3D.new()

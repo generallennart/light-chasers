@@ -743,7 +743,7 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	cap.height = 1.7
 	body.mesh = cap
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = [Color("81d4fa"), Color("ffab91")][team % 2]
+	mat.albedo_color = Clarity.glow(team).lightened(0.3)
 	mat.emission_enabled = true
 	mat.emission = mat.albedo_color * 0.3
 	body.material_override = mat
@@ -1087,7 +1087,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	# your team (cyan), the enemy (dark vermillion, dashed trail). Shape says
 	# the weapon.
 	var rel := relation(owner, team, seat)
-	var col: Color = SHOT_COLORS[rel]
+	var col: Color = shot_color(rel, team)
 	var big := 1.6 if rel == REL_ME else 1.0
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
@@ -1143,10 +1143,19 @@ const REL_CREW := 1
 const REL_ALLY := 2
 const REL_ENEMY := 3
 const REL_NONE := 4
-## Colour-blind safe (deuteranopia/protanopia): yours bright yellow, allies
-## sky blue, enemies dark vermillion (far darker than yellow, so brightness
-## alone tells them apart). Never red vs green.
-const SHOT_COLORS := [Color("f0e442"), Color("ffffff"), Color("3ee6ff"), Color("d55e00"), Color(0.75, 0.7, 0.6)]
+## Fallbacks; shot_color() gives allies and enemies their team colour.
+const SHOT_COLORS := [Color("fffbe8"), Color("ffffff"), Color("3ee6ff"), Color("d55e00"), Color(0.75, 0.7, 0.6)]
+
+
+## Yours white-hot (and bigger), your ship's crew a pale team colour,
+## everyone else their team colour
+## (enemy trails are dashed as well).
+func shot_color(rel: int, team: int) -> Color:
+	if rel == REL_ALLY or rel == REL_ENEMY:
+		return Clarity.glow(team)
+	if rel == REL_CREW:
+		return Clarity.glow(team).lightened(0.55)
+	return SHOT_COLORS[rel]
 
 
 ## How the local player relates to whoever fired a shot.
@@ -1170,7 +1179,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	if DisplayServer.get_name() == "headless":
 		return
 	var rel := relation(owner, team, seat)
-	var col: Color = SHOT_COLORS[rel]
+	var col: Color = shot_color(rel, team)
 	var big := 1.5 if rel == REL_ME else 1.0
 	match kind:
 		IMPACT_HULL:
