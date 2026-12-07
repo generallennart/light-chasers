@@ -524,6 +524,90 @@ const CATEGORIES := {
 	"Boarding": ["Needle", "Wasp", "Siege Barge"],
 }
 
+
+# --- Workstream D test ships (new weapons and systems) ---------------------------
+# Letters: I ion, E EMP, U stun EMP, | Halberd, e emitter, q prism, A aperture, G tractor,
+# F fire bombs, b breach bombs, P hacking probes, p probes II, ! charge, V ram spike, J jump drive,
+# j jump drive L, k bomb ward, d repair drones.
+
+const IONIZER := {
+	"name": "Ionizer", "category": "Test", "size": "", "note": "Shield breaker shuttle: two ion pulsers and an EMP for one pilot. Strips shields, does little damage itself.",
+	"layers": {0: [
+		"IpEpIp",
+		"h H h ",
+		"T R T ",
+		"T J T ",
+	]},
+}
+
+const HALBERDIER := {
+	"name": "Halberdier", "category": "Test", "size": "", "note": "Beam corvette: a Halberd beam for the gunner that sweeps a line of rooms, pilot lasers.",
+	"layers": {0: [
+		"h |1h ",
+		"LpH Lp",
+		"h R h ",
+		"T B T ",
+		"T J T ",
+	]},
+}
+
+const PRISM := {
+	"name": "Prism", "category": "Test", "size": "", "note": "Beam array corvette: 2 emitters + 2 prisms feed one aperture (100 dmg/s while it burns). Fragile: a heavy hit on the aperture blows the array.",
+	"layers": {0: [
+		"# A1# ",
+		"# q # ",
+		"e q e ",
+		"h H h ",
+		"h R h ",
+		"T B T ",
+		"T J T ",
+	]},
+}
+
+const TUG := {
+	"name": "Tug", "category": "Test", "size": "", "note": "Tractor corvette: the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).",
+	"layers": {0: [
+		"h G1h ",
+		"LpH Lp",
+		"T R T ",
+		"T J T ",
+	]},
+}
+
+const BOMBER := {
+	"name": "Bomber", "category": "Test", "size": "", "note": "Suicide bomber: ram spikes and three explosive charges. Ram the target, hold K to blow it all up.",
+	"layers": {0: [
+		"V V V ",
+		"! ! ! ",
+		"h H h ",
+		"T R T ",
+		"T T T ",
+	]},
+}
+
+const FIRESTARTER := {
+	"name": "Firestarter", "category": "Test", "size": "", "note": "FTL bomber shuttle: fire bombs and a breach bomb. Slow shots that point defence can stop.",
+	"layers": {0: [
+		"FpbpFp",
+		"h H h ",
+		"T R T ",
+		"T J T ",
+	]},
+}
+
+const HACKER := {
+	"name": "Hacker", "category": "Test", "size": "", "note": "Hacking shuttle: a probe switches off the declared system until the enemy crew tears it off; lasers to finish.",
+	"layers": {0: [
+		"LpPpLp",
+		"h H h ",
+		"T R T ",
+		"T J T ",
+	]},
+}
+
 ## Order shown in menus: by category, then the Behemoth and test ships.
-const ORDER := ["Frame S", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Glint", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Lighthouse", "Mallet"]
-const ALL := {"Frame S": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Glint": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET}
+const ORDER := ["Frame S", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Glint", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Lighthouse", "Mallet",
+	"Ionizer", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker"]
+const ALL := {"Frame S": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Glint": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
+	"Ionizer": IONIZER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
+	"Firestarter": FIRESTARTER, "Hacker": HACKER}

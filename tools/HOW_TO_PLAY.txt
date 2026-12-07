@@ -210,3 +210,32 @@ SHIP BUILDER (menu button "Ship builder"):
   code on the clipboard for Discord; Paste code loads one.
   TEST (T) saves and flies the ship at once against the ship you pick:
   fighting back, holding still, or flying without shooting.
+
+NEW WEAPONS AND SYSTEMS (try the "Weapons lab" and "Dirty tricks" scenarios,
+or Duel with Ionizer, Halberdier, Prism, Tug, Bomber, Firestarter, Hacker):
+  Ion pulser: each bolt strips a shield layer and stalls that arc 5 s, or
+    switches the part it hits off for 5 s. Stacks. Little damage.
+  EMP torpedo: slow, point defence can stop it. On a shield it switches the
+    generator off; on hull it switches off everything near. Stun EMP also
+    stuns the crew at those stations for 3 s.
+  Halberd beam: sweeps a line of rooms. Gets through one shield layer at half
+    damage; a full arc stops it.
+  Beam array (emitters + prisms + an aperture, touching): click to switch it
+    on, it burns while it has power. It heats up; overheated, crew must hold
+    R at an array part to vent it. A heavy hit on the aperture or losing any
+    array part blows up the whole array.
+  Tractor beam (gunner): click grabs the ship or small rock you aim at
+    (300 m). It pulls; hold Q to push; click again to let go.
+  Fire and breach bombs: slow, point defence can stop them, they pass through
+    shields and start a fire or tear a breach. A bomb ward stops one bomb
+    every 12 s.
+  Hacking probe: sticks to the part you declared (right click a tile). Click
+    the launcher again to switch it on: the part goes dark for 6 s. Probe II
+    reaches the 3 nearest parts. Crew hold R on the probe to tear it off.
+  Explosive charges: pilot holds K for 1 s to blow them (they also blow when
+    destroyed). Ram spikes deal triple ramming damage and take a fifth.
+  Ships that touch now collide; ramming hurts the parts that meet.
+  Repair drone bay: puts out fires, seals breaches and mends parts by itself.
+  Jump drive: the pilot presses Space at a jump point to charge a jump
+    (10 s, 20 s under fire, everyone sees the ring). Away from jump points,
+    holding Space cruises when the galaxy allows it.

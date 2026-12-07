@@ -18,6 +18,7 @@ const SMOKE_TIMEOUT := 90.0
 
 var ships: Dictionary = {}          # ship_id -> ship node
 var rocks: Array = []               # [position, radius]
+var rock_nodes: Array = []          # rock meshes, same order (tractors move small rocks)
 ## Team pings: [{team, pos (world) or ship+local, label, until}]
 var pings: Array = []
 ## peer_id -> {"team", "ship" (seated ship or 0), "seat", "walk" (ship walked on or 0), "hp", "dead"}
@@ -84,6 +85,10 @@ func _ready() -> void:
 			add_child(pt)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--systems-test" in OS.get_cmdline_user_args():
+		var st: Node = load("res://scripts/dev/systems_test.gd").new()
+		st.arena = self
+		add_child(st)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sim="):
 			get_tree().create_timer(float(a.trim_prefix("--sim=")), true, true).timeout.connect(func(): get_tree().quit(0))
@@ -326,6 +331,8 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
 	if s.team == c.team and Hazards.work(s, local, delta):
+		return
+	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
 		return
 	if s.team == c.team:
 		if _haul(peer, c, s, module, delta):
@@ -896,8 +903,10 @@ func _physics_process(delta: float) -> void:
 		s.assign_control()
 		s.simulate(delta, self)
 		Hazards.step(s, delta, self)
+		ShipSystems.step(s, delta, self)
 		s.pack_interior()
 		_collide_rocks(s)
+	ShipSystems.collide_ships(self)
 	_hurt_crew_inside(delta)
 	_step_projectiles(delta)
 	_step_pod_countdowns()
@@ -1085,22 +1094,30 @@ func _step_projectiles(delta: float) -> void:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
-			var arc: int = s.shield_arc_for(closest) if dist <= s.shield_radius() else -1
-			if arc >= 0:
+			var arc: int = s.shield_arc_for(closest, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else -1
+			if arc >= 0 and w.get("pod_like", false):
+				# Probes bounce off strong arcs like pods.
+				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false)
+				hit = true
+			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
 				var sd: float = minf(s.shield_arc_hp[arc], w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0)
+				ShipSystems.on_shield_hit(self, p, s, arc)
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
 			elif dist <= s.radius:
 				var m: int = s.raycast_module(from, to)
-				if m >= 0:
+				if m >= 0 and ShipSystems.ward_blocks(self, p, s, m):
+					hit = true
+				elif m >= 0:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					var before: float = s.hp[m]
 					s.damage_module(m, w.damage, w.splash, self)
 					Hazards.on_hit(s, m, p.weapon, s.last_ray_cell)
+					ShipSystems.on_hull_hit(self, p, s, m)
 					_impact.rpc(s.global_transform * s.cell_pos(m), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
 						before - s.hp[m], s.hp[m] <= 0.0)
 					_tell_shooters(p.owner, sid, 0)
@@ -1129,9 +1146,11 @@ func point_defense(ship: Node, module: int) -> bool:
 	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
-		if p.team != ship.team and p.weapon == "rocket" and origin.distance_to(p.pos) < Defs.PD_RANGE:
+		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and origin.distance_to(p.pos) < Defs.PD_RANGE:
 			p.hp -= 4.0
 			_tracer_fx.rpc(origin, p.pos)
+			if p.hp <= 0.0 and p.weapon != "rocket":
+				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
 			return true
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
@@ -1156,8 +1175,9 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var big := 1.6 if rel == REL_ME else 1.0
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
-	mesh.radius = (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24)) * big * Clarity.FX * 0.7
-	mesh.height = (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8)) * big * Clarity.FX * 0.7
+	var look: Array = Defs.WEAPONS[weapon].get("size", [])
+	mesh.radius = (look[0] if look else (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24))) * big * Clarity.FX * 0.7
+	mesh.height = (look[1] if look else (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8))) * big * Clarity.FX * 0.7
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1273,9 +1293,9 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			var part: String = s.types[module].to_upper() if s and module >= 0 else "HULL"
-			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part])
+			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
-			text = "SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg)
+			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
 			text = "MISS"
 		IMPACT_ROCK:
@@ -1346,6 +1366,12 @@ func reactor_exploded(ship: Node, module: int) -> void:
 	_explode.rpc(ship.global_transform * ship.cell_pos(module), ship.radius * 0.6)
 	_reactor_sfx.rpc(ship.global_transform * ship.cell_pos(module))
 	log_event("reactor_exploded", {"ship": ship.display_name()})
+
+
+## Workstream D effects (beams, EMP bursts, jumps, blasts, moved rocks).
+@rpc("authority", "call_local", "unreliable")
+func sys_fx(kind: int, data: Array) -> void:
+	ShipSystems.client_fx(self, kind, data)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1725,6 +1751,8 @@ func _take_screenshots(prefix: String) -> void:
 		if a.begins_with("--burst="):
 			count = int(a.trim_prefix("--burst="))
 			gap = 0.12
+		if a.begins_with("--shot-gap="):
+			gap = float(a.trim_prefix("--shot-gap="))
 		if a.begins_with("--speed="):
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:

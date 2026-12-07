@@ -35,6 +35,9 @@ jobs:
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
+        run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
+
       - name: Balance sim (bots, 20 simulated minutes, informational)
         run: tools/balance_sim.sh godot 1200 || true
 
