@@ -10,6 +10,7 @@ const LIST := [
 	{"name": "Classic: Vanguard + Ranger each side", "teams": [["Vanguard", "Ranger"], ["Vanguard", "Ranger"]]},
 	{"name": "Duel: pick your ship and the enemy ship", "teams": [[], []]},
 	{"name": "4 small ships vs Behemoth Lighthouse", "teams": [["Dart", "Lancer", "Wasp", "Ranger"], ["Lighthouse"]]},
+	{"name": "Anti-shield swarm: 3 Mallets + Lancer vs Lighthouse", "teams": [["Mallet", "Mallet", "Mallet", "Lancer"], ["Lighthouse"]]},
 	{"name": "Boarders vs Behemoth: Wasp + 2 Needles + Dart vs Lighthouse", "teams": [["Wasp", "Needle", "Needle", "Dart"], ["Lighthouse"]]},
 	{"name": "Swarm vs brick: 3 Darts + Needle vs Redoubt", "teams": [["Dart", "Dart", "Dart", "Needle"], ["Redoubt"]]},
 	{"name": "Glass vs shields: Ravager vs Redoubt", "teams": [["Ravager"], ["Redoubt"]]},

@@ -29,6 +29,17 @@ const DART := {
 	]},
 }
 
+const MALLET := {
+	"name": "Mallet", "note": "Anti-shield shuttle: two cannons and a rocket for one pilot, no shield.",
+	"layers": {0: [
+		"CpKpCp",
+		"h H h ",
+		"h R h ",
+		"T h T ",
+		"T . T ",
+	]},
+}
+
 const NEEDLE := {
 	"name": "Needle", "note": "One-player boarding capsule: get close, launch the pod, fight inside.",
 	"layers": {0: [
@@ -253,8 +264,8 @@ const LIGHTHOUSE := {
 }
 
 ## Order shown in menus: small and fast first, huge and shielded last.
-const ORDER := ["Glint", "Dart", "Needle", "Ranger", "Lancer", "Wasp", "Vanguard",
+const ORDER := ["Glint", "Dart", "Mallet", "Needle", "Ranger", "Lancer", "Wasp", "Vanguard",
 	"Ravager", "Redoubt", "Citadel", "Lighthouse"]
-const ALL := {"Glint": GLINT, "Dart": DART, "Needle": NEEDLE, "Ranger": RANGER,
+const ALL := {"Glint": GLINT, "Dart": DART, "Mallet": MALLET, "Needle": NEEDLE, "Ranger": RANGER,
 	"Lancer": LANCER, "Wasp": WASP, "Vanguard": VANGUARD, "Ravager": RAVAGER,
 	"Redoubt": REDOUBT, "Citadel": CITADEL, "Lighthouse": LIGHTHOUSE}
