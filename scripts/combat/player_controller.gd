@@ -632,7 +632,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var friendly: bool = ship.team == me.team
 	var lines := []
 	lines.append("INSIDE  %s %s   Your health %d" % ["your" if friendly else "ENEMY SHIP (boarding)", ship.display_name(), roundi(me.hp)])
-	lines.append("Hull %d%%   Shield %d   Fuel %d%%   Power %s   Oxygen %d%%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN",
+	lines.append("Hull %d%%   Shield %d   Reactor %s   Oxygen %d%%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
 		roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
