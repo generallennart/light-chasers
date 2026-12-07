@@ -194,7 +194,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a in ["--smoke-test", "--crew-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a in ["--smoke-test", "--crew-test", "--systems-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -233,6 +233,9 @@ func jump_fuel_ok(ship: Node) -> bool:
 func on_jump(ship: Node, target: int) -> void:
 	if galaxy:
 		galaxy.on_jump(ship, target)
+	else:
+		# Scenario fights have no galaxy: a short hop forward.
+		ship.global_position += -ship.global_basis.z * Defs.JUMP_FAKE_DISTANCE
 
 
 func cruise_mult(ship: Node) -> float:

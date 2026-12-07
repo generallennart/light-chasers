@@ -25,8 +25,8 @@ const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): magenta, outside the team set.
-const NPC_HULL := Color("8a2f6e")
-const NPC_GLOW := Color("ff5ec4")
+const NPC_HULL := Color("1f2b27")   # near-black hull: "not a team" in any vision
+const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-checked)
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10

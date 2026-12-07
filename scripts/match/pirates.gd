@@ -184,7 +184,7 @@ func _plan_raid() -> void:
 
 @rpc("authority", "call_local", "unreliable")
 func _tell(pos: Vector3) -> void:
-	arena._flash(pos, Color("ff5ec4"), 80.0, 2.0)
+	arena._flash(pos, Clarity.NPC_GLOW, 80.0, 2.0)
 
 
 func _launch_raid(p: Dictionary) -> void:
