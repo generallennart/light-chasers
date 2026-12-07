@@ -8,8 +8,8 @@ enum Dmg { LASER, BALLISTIC, ROCKET }
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	"armor":   {"hp": 120.0, "color": Color("3b4250")},
-	"helm":    {"hp": 50.0,  "color": Color("4fc3f7")},
-	"reactor": {"hp": 70.0,  "color": Color("ffd54f")},
+	"helm":    {"hp": 120.0,  "color": Color("4fc3f7")},
+	"reactor": {"hp": 140.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
 	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5},
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser"},
@@ -72,6 +72,9 @@ const PING_TIME := 8.0
 const RESPAWN_TIME := 10.0
 const SHIP_REBUILD_TIME := 20.0
 const PD_RANGE := 45.0
+## Losing the reactor kills the ship and blows up its surroundings.
+const REACTOR_BLAST_RADIUS := 2.5
+const REACTOR_BLAST_DAMAGE := 150.0
 const PD_COOLDOWN := 0.35
 
 ## Ship flight. Mass comes from module count.

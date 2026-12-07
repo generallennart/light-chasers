@@ -950,6 +950,12 @@ func _hit_marker(target_ship: int, kind: int) -> void:
 		controller.show_hit(kind)
 
 
+## Host: a reactor died. Big blast for everyone to see.
+func reactor_exploded(ship: Node, module: int) -> void:
+	_explode.rpc(ship.global_transform * Vector3(ship.cells[module]), ship.radius * 1.5)
+	log_event("reactor_exploded", {"ship": ship.display_name()})
+
+
 @rpc("authority", "call_local", "reliable")
 func _explode(pos: Vector3, size: float) -> void:
 	_flash(pos, Color(1.0, 0.7, 0.3), size * 1.6, 1.2)

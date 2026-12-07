@@ -551,12 +551,27 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
+		if types[i] == "reactor":
+			_reactor_blast(i, arena)
+
+
+## A dying reactor explodes and wrecks what is around it.
+func _reactor_blast(i: int, arena: Node) -> void:
+	arena.reactor_exploded(self, i)
+	var center := Vector3(cells[i])
+	for j in cells.size():
+		if j != i and hp[j] > 0.0:
+			var d := Vector3(cells[j]).distance_to(center)
+			if d <= Defs.REACTOR_BLAST_RADIUS:
+				_hurt(j, Defs.REACTOR_BLAST_DAMAGE * (1.0 - d / (Defs.REACTOR_BLAST_RADIUS + 0.5)), arena)
 
 
 func _check_destroyed(arena: Node) -> void:
 	if not alive:
 		return
-	if health_fraction() < 0.35 or (count_alive("helm") == 0 and count_alive("reactor") == 0):
+	# Critical systems, Cosmoteer style: without its helm (brain) or reactor
+	# (heart) the ship is out. Also out when most of it is wrecked.
+	if health_fraction() < 0.35 or count_alive("helm") == 0 or count_alive("reactor") == 0:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)
