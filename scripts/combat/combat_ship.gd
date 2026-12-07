@@ -18,6 +18,8 @@ var design: Dictionary
 var types: PackedStringArray = []
 var cells: Array[Vector3i] = []
 var seat_of: PackedStringArray = []
+## Shield facing per module ("" = outward from the centre, see DesignLib).
+var facing_of: PackedStringArray = []
 var hp: PackedFloat32Array = []
 var max_hp: PackedFloat32Array = []
 var cooldown: PackedFloat32Array = []
@@ -28,6 +30,8 @@ var shield_max := 0.0
 var alive := true
 var aim_gun1 := Vector3.FORWARD
 var aim_gun2 := Vector3.FORWARD
+var aim_gun3 := Vector3.FORWARD
+var aim_gun4 := Vector3.FORWARD
 ## Ship the crew has locked (0 = none) and the declared tile on it (-1 = whole ship).
 var target_id := 0
 var target_module := -1
@@ -37,8 +41,14 @@ var fuel := 100.0
 ## Power cells in the shield bank (Cosmoteer logistics): crew carry cells
 ## from the reactor to the guns (fuel) and to the shield generators (this).
 var shield_power := 100.0
-## Weapon charge per module, synced so every client can show charge bars.
+## Weapon charge per module (host). Clients get it as charge_bytes, one
+## byte per weapon, so big ships stay under the network packet size.
 var charges: PackedFloat32Array = []
+var charge_bytes: PackedByteArray = []:
+	set(v):
+		charge_bytes = v
+		if not multiplayer.is_server():
+			_unpack_charges()
 ## Client-side: when each module was last hit (panels flash it).
 var hit_time: PackedFloat32Array = []
 ## The walkable inside (scripts/interior/interior.gd), set by the arena.
@@ -94,7 +104,9 @@ func setup(data: Dictionary) -> void:
 	ship_id = data.id
 	team = data.team
 	design_name = data.design
-	design = Designs.ALL[design_name]
+	# The host sends the whole design, so designs saved on the host's PC
+	# (ship builder) work for every player.
+	design = DesignLib.normalize(data.design_data) if data.has("design_data") else DesignLib.get_design(design_name)
 	name = "Ship%d" % ship_id
 	position = data.pos
 	if data.has("yaw"):
@@ -103,6 +115,7 @@ func setup(data: Dictionary) -> void:
 		types.append(c[0])
 		cells.append(Vector3i(c[1], c[2], c[3]))
 		seat_of.append(c[4])
+		facing_of.append(c[5] if c.size() > 5 else "")
 		var m: float = Defs.MODULES[c[0]].hp
 		hp.append(m)
 		max_hp.append(m)
@@ -302,7 +315,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -338,6 +351,8 @@ func _aim_for(seat: String) -> Vector3:
 	match seat:
 		"gun1": return aim_gun1
 		"gun2": return aim_gun2
+		"gun3": return aim_gun3
+		"gun4": return aim_gun4
 		"helm": return -global_basis.z
 	return Vector3.ZERO
 
@@ -447,12 +462,10 @@ func simulate(delta: float, arena: Node) -> void:
 	shield_hp = total
 
 	# Aim and weapons.
-	var g1: Dictionary = inputs.get("gun1", {})
-	var g2: Dictionary = inputs.get("gun2", {})
-	if g1.has("aim"):
-		aim_gun1 = g1.aim
-	if g2.has("aim"):
-		aim_gun2 = g2.aim
+	for g in ["gun1", "gun2", "gun3", "gun4"]:
+		var gi: Dictionary = inputs.get(g, {})
+		if gi.has("aim"):
+			set("aim_" + g, gi.aim)
 	if not has_power() or fuel <= 0.0:
 		return
 	var spread := Defs.HELM_SPREAD_PER_MODULE * mass
@@ -487,7 +500,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if seat == "helm":
 			dir = -global_basis.z
 		else:
-			dir = (aim_gun1 if seat == "gun1" else aim_gun2).normalized()
+			dir = _aim_for(seat).normalized()
 		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
 		if seat == "helm" and spread > 0.0:
 			dir = (dir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
@@ -541,6 +554,12 @@ const _Interior := preload("res://scripts/interior/interior.gd")
 
 ## Host: pack room air (0..255) and door states into bytes, in layout order.
 func pack_interior() -> void:
+	var cb := PackedByteArray()
+	for i in charges.size():
+		if Defs.MODULES[types[i]].has("weapon"):
+			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
+	if cb != charge_bytes:
+		charge_bytes = cb
 	var a := PackedByteArray()
 	for t in _Interior.tiles(self):
 		if _Interior.walkable(self, t):
@@ -552,6 +571,16 @@ func pack_interior() -> void:
 		d.append(doors.get(k, 0) + 1)
 	if d != door_bytes:
 		door_bytes = d
+
+
+func _unpack_charges() -> void:
+	if charges.size() != types.size():
+		charges.resize(types.size())
+	var n := 0
+	for i in types.size():
+		if Defs.MODULES[types[i]].has("weapon"):
+			charges[i] = charge_bytes[n] / 255.0 if n < charge_bytes.size() else 1.0
+			n += 1
 
 
 func _unpack_air() -> void:
@@ -618,6 +647,9 @@ func damage_shield(amount: float, arc := -1) -> void:
 
 ## Outward facing of shield arc a, ship-local.
 func arc_dir(a: int) -> Vector3:
+	var f: String = facing_of[shield_mods[a]] if shield_mods[a] < facing_of.size() else ""
+	if DesignLib.FACING_DIRS.has(f):
+		return DesignLib.FACING_DIRS[f]
 	var c := Vector3(cells[shield_mods[a]])
 	c.y = 0.0
 	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD

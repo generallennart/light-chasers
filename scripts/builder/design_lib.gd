@@ -1,0 +1,312 @@
+class_name DesignLib
+## Every ship design the game knows: the presets in designs.gd plus the
+## ones players saved in the ship builder (user://designs/*.json).
+##
+## A design is {"name", "class", "note", "cells": [[type, x, y, z, seat, facing], ...]}.
+## -Z is the front, +Y is up, layer y = 0 is the crew deck (the walkable
+## interior). seat says who fires a weapon: "helm" (pilot) or "gun1".."gun4".
+## facing (optional, shields only) turns a shield's arc: "front", "back",
+## "left", "right"; empty means "outward from the ship's centre".
+
+const SAVE_DIR := "user://designs"
+const CODE_PREFIX := "LC1:"
+const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4"]
+const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4"}
+const FACINGS := ["", "front", "right", "back", "left"]
+const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0)}
+const WEAPONS := ["laser", "cannon", "rocket"]
+
+## Cost and control from the design bible (value = recipe in materials;
+## cp = control points the part needs, helms supply). Shown, not enforced.
+const BIBLE := {
+	"hull": {"value": 4, "cp": 0}, "armor": {"value": 10, "cp": 0},
+	"helm": {"value": 60, "cp": 0, "cp_supply": 10}, "reactor": {"value": 80, "cp": 0},
+	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
+	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
+	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
+	"pod": {"value": 55, "cp": 2},
+}
+const CP_PER_PLAYER := 4
+
+## Two-letter codes used by the text layouts in designs.gd.
+const CODES := {"h": "hull", "#": "armor", "H": "helm", "R": "reactor", "T": "thruster",
+	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
+	"M": "medbay", "O": "pod"}
+const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
+const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
+
+static var _saved: Dictionary = {}
+static var _loaded := false
+
+
+# --- Lookup ---------------------------------------------------------------------
+
+## All design names: presets first (in designs.gd order), then saved ones.
+static func names() -> Array:
+	_load_saved()
+	var out: Array = Designs.ORDER.duplicate()
+	for n in _saved:
+		if not n in out:
+			out.append(n)
+	return out
+
+
+static func is_preset(design_name: String) -> bool:
+	return Designs.ALL.has(design_name)
+
+
+static func has(design_name: String) -> bool:
+	_load_saved()
+	return _saved.has(design_name) or Designs.ALL.has(design_name)
+
+
+## The design as cells, ready to spawn. Saved designs win over presets of the
+## same name so a player can tweak a preset and keep its name.
+static func get_design(design_name: String) -> Dictionary:
+	_load_saved()
+	if _saved.has(design_name):
+		return normalize(_saved[design_name])
+	if Designs.ALL.has(design_name):
+		return normalize(Designs.ALL[design_name])
+	return normalize(Designs.ALL[Designs.ORDER[0]])
+
+
+## Fills in cells (from text layers if needed), seats and class.
+static func normalize(d: Dictionary) -> Dictionary:
+	var out := d.duplicate(true)
+	if not out.has("cells") and out.has("layers"):
+		out.cells = cells_from_layers(out.layers)
+	out.erase("layers")
+	var cells: Array = []
+	for c in out.get("cells", []):
+		var e: Array = [str(c[0]), int(c[1]), int(c[2]), int(c[3]), str(c[4]) if c.size() > 4 else "", str(c[5]) if c.size() > 5 else ""]
+		if Defs.MODULES.has(e[0]):
+			cells.append(e)
+	out.cells = cells
+	out.seats = seats_of(cells)
+	if not out.has("name") or str(out.name) == "":
+		out.name = "Unnamed"
+	out["class"] = class_of(cells)
+	return out
+
+
+## Text layouts: {layer_y: [rows front to back]}, two characters per cell:
+## part letter (CODES) + seat (p, 1-4) for weapons or facing (f b l r) for
+## shields. ". " is empty. All layers share one grid, centred on the origin.
+static func cells_from_layers(layers: Dictionary) -> Array:
+	var out := []
+	for y in layers:
+		var rows: Array = layers[y]
+		var depth := rows.size()
+		for r in depth:
+			var row: String = rows[r]
+			var width := ceili(row.length() / 2.0)
+			for col in width:
+				var code := row.substr(col * 2, 2) + " "
+				var part: String = CODES.get(code[0], "")
+				if part == "":
+					continue
+				var seat := ""
+				var facing := ""
+				if part in WEAPONS:
+					seat = SEAT_CODES.get(code[1], "helm")
+				elif part == "shield":
+					facing = FACING_CODES.get(code[1], "")
+				out.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
+	return out
+
+
+static func seats_of(cells: Array) -> Array:
+	var used := {"helm": true}
+	for c in cells:
+		if c[0] in WEAPONS and c[4] != "":
+			used[c[4]] = true
+	var out := []
+	for s in SEAT_ORDER:
+		if used.has(s):
+			out.append(s)
+	return out
+
+
+## Bible classes follow crew stations (seats), tile count breaks ties.
+static func class_of(cells: Array) -> String:
+	var seats := seats_of(cells).size()
+	var tiles := cells.size()
+	if seats >= 5 or tiles >= 180:
+		return "Behemoth"
+	if seats == 4 or tiles >= 90:
+		return "Juggernaut"
+	if seats == 3 or tiles >= 45:
+		return "Frigate"
+	if seats == 2 or tiles > 20:
+		return "Corvette"
+	return "Shuttle"
+
+
+# --- Numbers for the builder and the scenario picker -------------------------------
+
+static func stats(d: Dictionary) -> Dictionary:
+	var cells: Array = d.cells
+	var count := {}
+	var value := 0
+	var cp_cost := 0
+	var helms := 0
+	var guns := {}
+	for c in cells:
+		count[c[0]] = count.get(c[0], 0) + 1
+		var b: Dictionary = BIBLE.get(c[0], {})
+		value += int(b.get("value", 0))
+		cp_cost += int(b.get("cp", 0))
+		if c[0] == "helm":
+			helms += 1
+		if c[0] in WEAPONS:
+			guns[c[4]] = guns.get(c[4], []) + [c[0]]
+	var seats := seats_of(cells)
+	var mass := float(maxi(cells.size(), 1))
+	var thrusters: int = count.get("thruster", 0)
+	var accel := thrusters * float(Defs.MODULES.thruster.thrust) / mass * 6.0
+	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
+	var hp := 0.0
+	for c in cells:
+		hp += float(Defs.MODULES[c[0]].hp)
+	return {
+		"tiles": cells.size(), "count": count, "value": value, "seats": seats,
+		"cp_cost": cp_cost, "cp_supply": helms * 10 + seats.size() * CP_PER_PLAYER,
+		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
+		"shield": count.get("shield", 0) * float(Defs.MODULES.shield.shield_hp),
+		"hp": hp, "guns": guns, "class": class_of(cells),
+	}
+
+
+## Rule checks. Errors stop a ship from working; warnings are advice.
+static func check(d: Dictionary) -> Dictionary:
+	var cells: Array = d.cells
+	var errors := []
+	var warnings := []
+	var at := {}
+	for i in cells.size():
+		at[Vector3i(cells[i][1], cells[i][2], cells[i][3])] = i
+	var n := {}
+	for c in cells:
+		n[c[0]] = n.get(c[0], 0) + 1
+	if n.get("helm", 0) == 0:
+		errors.append("No helm: nobody can fly it (and losing it ends the ship).")
+	if n.get("reactor", 0) == 0:
+		errors.append("No reactor: no power, and the ship counts as dead.")
+	if n.get("thruster", 0) == 0:
+		errors.append("No thrusters: it cannot move.")
+	var deck := 0
+	for c in cells:
+		if c[2] == 0 and c[0] != "armor":
+			deck += 1
+	if deck == 0 and not cells.is_empty():
+		errors.append("Nothing on the crew deck (layer 0): crew have nowhere to stand.")
+	# Connected to the helm, face to face.
+	var start := -1
+	for i in cells.size():
+		if cells[i][0] == "helm":
+			start = i
+			break
+	if start >= 0:
+		var seen := {start: true}
+		var todo := [start]
+		while not todo.is_empty():
+			var i: int = todo.pop_back()
+			var p := Vector3i(cells[i][1], cells[i][2], cells[i][3])
+			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+				var j: int = at.get(p + dv, -1)
+				if j >= 0 and not seen.has(j):
+					seen[j] = true
+					todo.append(j)
+		var loose := cells.size() - seen.size()
+		if loose > 0:
+			errors.append("%d part(s) not connected to the helm (they would break off)." % loose)
+	# The heart and the brain: warn when exposed on the outer hull.
+	for c in cells:
+		if c[0] in ["helm", "reactor"]:
+			var p := Vector3i(c[1], c[2], c[3])
+			var open := 0
+			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+				if not at.has(p + dv):
+					open += 1
+			if open > 0:
+				warnings.append("%s at %d,%d,%d is on the outer hull: one volley there ends the ship." % [c[0].capitalize(), c[1], c[2], c[3]])
+	# Pilot guns shoot straight ahead: warn when a part sits in front.
+	for c in cells:
+		if c[0] in WEAPONS and c[4] == "helm":
+			var p := Vector3i(c[1], c[2], c[3])
+			for k in range(1, 30):
+				if at.has(p + Vector3i(0, 0, -k)):
+					warnings.append("Pilot %s at %d,%d,%d is blocked by a part in front of it." % [c[0], c[1], c[2], c[3]])
+					break
+	if n.get("clone", 0) == 0 and cells.size() > 12:
+		warnings.append("No clone bay: crew who die cannot respawn aboard.")
+	var s := stats(d)
+	if s.cp_cost > s.cp_supply:
+		warnings.append("Control: needs %d CP, a full crew gives %d (bible numbers, not enforced yet)." % [s.cp_cost, s.cp_supply])
+	return {"errors": errors, "warnings": warnings}
+
+
+# --- Saving and sharing -------------------------------------------------------------
+
+static func _load_saved() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	_saved.clear()
+	var dir := DirAccess.open(SAVE_DIR)
+	if dir == null:
+		return
+	for f in dir.get_files():
+		if f.ends_with(".json"):
+			var txt := FileAccess.get_file_as_string(SAVE_DIR + "/" + f)
+			var d = JSON.parse_string(txt)
+			if d is Dictionary and d.has("cells"):
+				_saved[str(d.get("name", f.get_basename()))] = d
+
+
+static func save(d: Dictionary) -> String:
+	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells}
+	var path := "%s/%s.json" % [SAVE_DIR, _file_name(d.name)]
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return "Could not save to %s" % path
+	f.store_string(JSON.stringify(clean, "\t"))
+	f.close()
+	_loaded = false
+	return ""
+
+
+static func delete(design_name: String) -> void:
+	DirAccess.remove_absolute("%s/%s.json" % [SAVE_DIR, _file_name(design_name)])
+	_loaded = false
+
+
+static func _file_name(design_name: String) -> String:
+	var out := ""
+	for ch in design_name:
+		out += ch if (ch.is_valid_identifier() or ch.is_valid_int() or ch in "-_ ") else "_"
+	return out.strip_edges()
+
+
+## A short text to paste into Discord: LC1: + base64 of the zipped JSON.
+static func to_code(d: Dictionary) -> String:
+	var raw := JSON.stringify({"name": d.name, "cells": d.cells}).to_utf8_buffer()
+	var packed := raw.compress(FileAccess.COMPRESSION_DEFLATE)
+	return "%s%d:%s" % [CODE_PREFIX, raw.size(), Marshalls.raw_to_base64(packed)]
+
+
+static func from_code(code: String) -> Dictionary:
+	code = code.strip_edges()
+	if not code.begins_with(CODE_PREFIX):
+		return {}
+	var parts := code.trim_prefix(CODE_PREFIX).split(":", false, 1)
+	if parts.size() != 2:
+		return {}
+	var packed := Marshalls.base64_to_raw(parts[1])
+	var raw := packed.decompress(int(parts[0]), FileAccess.COMPRESSION_DEFLATE)
+	var d = JSON.parse_string(raw.get_string_from_utf8())
+	if d is Dictionary and d.has("cells"):
+		return normalize(d)
+	return {}

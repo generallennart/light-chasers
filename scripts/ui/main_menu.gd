@@ -3,6 +3,7 @@ extends Control
 ## hosts a new one if none is running. Everything else is optional.
 
 const ARENA := "res://scenes/combat_arena.tscn"
+const BUILDER := "res://scenes/ship_builder.tscn"
 const SEARCH_TIME := 1.5
 
 var _status: Label
@@ -11,6 +12,12 @@ var _ip_edit: LineEdit
 var _game_list: VBoxContainer
 var _play: Button
 var _bots: OptionButton
+var _scenario: OptionButton
+var _my_ship: OptionButton
+var _enemy_ship: OptionButton
+var _duel_row: HBoxContainer
+var _swap: CheckBox
+var _fleet_info: Label
 
 
 func _ready() -> void:
@@ -32,7 +39,7 @@ func _build_ui() -> void:
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
 	box.custom_minimum_size = Vector2(420, 0)
-	box.position = Vector2(-210, -220)
+	box.position = Vector2(-210, -300)
 	box.add_theme_constant_override("separation", 12)
 	add_child(box)
 
@@ -99,6 +106,61 @@ func _build_ui() -> void:
 	_bots.item_selected.connect(func(i): Net.settings.bots = i)
 	bots_row.add_child(_bots)
 	box.add_child(bots_row)
+
+	# Scenario: which fleets fight (host only). See scripts/builder/scenarios.gd.
+	var sc_row := HBoxContainer.new()
+	var sc_label := Label.new()
+	sc_label.text = "Scenario:"
+	sc_row.add_child(sc_label)
+	_scenario = OptionButton.new()
+	for n in Scenarios.names():
+		_scenario.add_item(n)
+	_scenario.selected = int(Net.settings.get("scenario", 0))
+	_scenario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scenario.item_selected.connect(func(i): Net.settings.scenario = i; _refresh_fleet())
+	sc_row.add_child(_scenario)
+	box.add_child(sc_row)
+	_duel_row = HBoxContainer.new()
+	_my_ship = _ship_picker("my_ship")
+	_enemy_ship = _ship_picker("enemy_ship")
+	var vs := Label.new()
+	vs.text = " vs "
+	_duel_row.add_child(_my_ship)
+	_duel_row.add_child(vs)
+	_duel_row.add_child(_enemy_ship)
+	box.add_child(_duel_row)
+	_swap = CheckBox.new()
+	_swap.text = "Play the other side"
+	_swap.button_pressed = Net.settings.get("swap", false)
+	_swap.toggled.connect(func(on): Net.settings.swap = on; _refresh_fleet())
+	box.add_child(_swap)
+	_fleet_info = Label.new()
+	_fleet_info.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_fleet_info.modulate = Color(1, 1, 1, 0.75)
+	box.add_child(_fleet_info)
+	var builder := Button.new()
+	builder.text = "Ship builder"
+	builder.pressed.connect(func(): get_tree().change_scene_to_file(BUILDER))
+	box.add_child(builder)
+	_refresh_fleet()
+
+
+func _ship_picker(key: String) -> OptionButton:
+	var o := OptionButton.new()
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var names := DesignLib.names()
+	for n in names:
+		o.add_item(n)
+	var cur := str(Net.settings.get(key, "Ranger"))
+	o.selected = maxi(0, names.find(cur))
+	Net.settings[key] = names[o.selected]
+	o.item_selected.connect(func(i): Net.settings[key] = names[i]; _refresh_fleet())
+	return o
+
+
+func _refresh_fleet() -> void:
+	_duel_row.visible = int(Net.settings.get("scenario", 0)) == Scenarios.DUEL
+	_fleet_info.text = Scenarios.describe(Net.settings)
 
 
 func _refresh_games(games: Array) -> void:
@@ -175,10 +237,30 @@ func _handle_command_line() -> void:
 	for a in args:
 		if a.begins_with("--name="):
 			_name_edit.text = a.trim_prefix("--name=")
+		elif a.begins_with("--scenario="):
+			Net.settings.scenario = clampi(int(a.trim_prefix("--scenario=")), 0, Scenarios.LIST.size() - 1)
+			_scenario.selected = Net.settings.scenario
+			_refresh_fleet()
+		elif a.begins_with("--my-ship="):
+			Net.settings.my_ship = a.trim_prefix("--my-ship=")
+		elif a.begins_with("--enemy-ship="):
+			Net.settings.enemy_ship = a.trim_prefix("--enemy-ship=")
+		elif a == "--swap":
+			Net.settings.swap = true
+		elif a.begins_with("--menu-shot="):
+			_menu_shot(a.trim_prefix("--menu-shot="))
+			return
+		elif a == "--designs-report":
+			_designs_report()
+			return
 		elif a.begins_with("--bots="):
 			Net.settings.bots = clampi(int(a.trim_prefix("--bots=")), 0, Net.BOT_MODES.size() - 1)
 			_bots.selected = Net.settings.bots
+	_refresh_fleet()
 	for a in args:
+		if a == "--builder" or a.begins_with("--builder="):
+			get_tree().change_scene_to_file.call_deferred(BUILDER)
+			return
 		if a == "--offline":
 			_start_offline()
 		elif a == "--play":
@@ -187,3 +269,33 @@ func _handle_command_line() -> void:
 			_start_host()
 		elif a.begins_with("--join="):
 			_start_join(a.trim_prefix("--join="))
+
+
+## Prints every preset's numbers and rule checks, then quits (for tests).
+func _designs_report() -> void:
+	var bad := 0
+	for n in DesignLib.names():
+		var d := DesignLib.get_design(n)
+		var st := DesignLib.stats(d)
+		var ck := DesignLib.check(d)
+		print("[design] %-10s %-10s tiles %3d seats %d value %5d cp %2d/%2d speed %4.1f turn %3.0f deg/s shield %4d hp %5d guns %s" % [
+			n, st["class"], st.tiles, st.seats.size(), st.value, st.cp_cost, st.cp_supply, st.top_speed, st.turn_deg, st.shield, st.hp, str(st.guns)])
+		for e in ck.errors:
+			print("[design]    ERROR ", e)
+			bad += 1
+		for w in ck.warnings:
+			print("[design]    warn  ", w)
+	var code := DesignLib.to_code(DesignLib.get_design("Lighthouse"))
+	var back := DesignLib.from_code(code)
+	print("[design] code roundtrip: %s (%d chars)" % ["ok" if back.cells.size() == DesignLib.get_design("Lighthouse").cells.size() else "FAILED", code.length()])
+	for i in Scenarios.LIST.size():
+		print("[scenario] %d %s\n%s" % [i, Scenarios.LIST[i].name, Scenarios.describe({"scenario": i})])
+	get_tree().quit(1 if bad > 0 else 0)
+
+
+func _menu_shot(path: String) -> void:
+	for i in 6:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	get_tree().quit(0)

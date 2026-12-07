@@ -331,7 +331,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		where = " (above)" if y > 0 else " (below)"
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
-	label.text = module_label(type) + where + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat"}.get(seat, "") if seat != "" else "")
+	label.text = module_label(type) + where + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat", "gun3": "GUNNER 3 seat", "gun4": "GUNNER 4 seat"}.get(seat, "") if seat != "" else "")
 	if type == "helm":
 		label.text = "HELM\npilot seat"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED

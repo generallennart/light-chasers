@@ -12,7 +12,8 @@ const Hazards := preload("res://scripts/interior/hazards.gd")
 
 const TEAM_SPAWNS := [Vector3(0, 0, 160), Vector3(0, 0, -160)]
 const TEAM_YAW := [0.0, PI]
-const FLEET := ["Vanguard", "Ranger"]
+## Fleets come from the scenario the host picked (scripts/builder/scenarios.gd).
+var fleets: Array = []
 const SMOKE_TIMEOUT := 90.0
 
 var ships: Dictionary = {}          # ship_id -> ship node
@@ -30,7 +31,7 @@ var _next_ship_id := 1
 var _next_proj_id := 1
 var _projectiles: Dictionary = {}   # id -> {pos, vel, weapon, team, owner, life, hp, target}
 var _proj_nodes: Dictionary = {}    # id -> MeshInstance3D (all peers)
-var _rebuild_queue: Array = []      # [{team, design, at}]
+var _rebuild_queue: Array = []      # [{team, design, slot, at}]
 var _time := 0.0
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
@@ -65,10 +66,13 @@ func _ready() -> void:
 	Net.session_failed.connect(func(_r): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	if multiplayer.is_server():
 		_open_log()
+		fleets = Scenarios.fleets(Net.settings)
 		for t in 2:
-			for d in FLEET:
-				_spawn_ship(t, d)
-		_add_crew(1)
+			for k in fleets[t].size():
+				_spawn_ship(t, fleets[t][k], k)
+		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
+		if not "--spectate" in OS.get_cmdline_user_args():
+			_add_crew(1)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
@@ -85,16 +89,22 @@ func _ready() -> void:
 
 # --- Ships --------------------------------------------------------------------
 
-func _spawn_ship(team: int, design: String) -> void:
-	var slot := FLEET.find(design)
-	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - 0.5) * 40.0, 0, 0)
-	_spawner.spawn({"id": _next_ship_id, "team": team, "design": design, "pos": pos, "yaw": TEAM_YAW[team]})
+func _spawn_ship(team: int, design: String, slot: int) -> void:
+	var d := DesignLib.get_design(design)
+	# Side by side, spaced by the biggest ship of the fleet.
+	var n: int = fleets[team].size()
+	var gap := 40.0
+	for other in fleets[team]:
+		gap = maxf(gap, DesignLib.get_design(other).cells.size() * 0.35 + 30.0)
+	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
+	_spawner.spawn({"id": _next_ship_id, "team": team, "design": design, "design_data": d, "slot": slot, "pos": pos, "yaw": TEAM_YAW[team]})
 	_next_ship_id += 1
 
 
 func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
 	ship.setup(data)
+	ship.set_meta("slot", data.get("slot", 0))
 	ships[ship.ship_id] = ship
 	# The walkable inside of the ship, built far away as a pocket.
 	var inside := Interior.new()
@@ -120,7 +130,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 	_sync_crew.rpc(crew)
-	_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "at": _time + Defs.SHIP_REBUILD_TIME})
+	_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
 			ship.queue_free())
@@ -153,7 +163,7 @@ func seat_taken(ship_id: int, seat: String) -> bool:
 
 func _seat_anywhere(peer: int) -> bool:
 	var team: int = crew[peer].team
-	for seat_rank in ["helm", "gun1", "gun2"]:
+	for seat_rank in DesignLib.SEAT_ORDER:
 		for id in _sorted_ship_ids():
 			var s = ships[id]
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank):
@@ -953,7 +963,7 @@ func _step_respawns(delta: float) -> void:
 	for r in _rebuild_queue.duplicate():
 		if _time >= r.at:
 			_rebuild_queue.erase(r)
-			_spawn_ship(r.team, r.design)
+			_spawn_ship(r.team, r.design, r.slot)
 			log_event("ship_rebuilt", {"team": r.team, "design": r.design})
 	if changed:
 		_sync_crew.rpc(crew)
