@@ -217,9 +217,30 @@ func _refresh_panel() -> void:
 		if ps and ps.team == me.team:
 			spare += 1
 	var sp := Label.new()
-	sp.text = "\nSpare ships parked at base: %d  (a dead player respawns into one)" % spare
+	sp.text = "\nTAKE A SHIP  (spares parked at base: %d, or join a teammate's crew)" % spare
 	sp.add_theme_color_override("font_color", DIM)
 	_list.add_child(sp)
+	var arena: Node = econ().arena
+	var ids: Array = arena.ships.keys()
+	ids.sort()
+	for id in ids:
+		var s = arena.ships[id]
+		if not s.alive or s.team != me.team or econ().is_base(s):
+			continue
+		var free_seat := ""
+		for seat in s.seats():
+			if not arena.seat_taken(id, seat):
+				free_seat = seat
+				break
+		if free_seat == "" or (me.get("ship", 0) == id):
+			continue
+		var b := Button.new()
+		var parked: bool = id in view.snap.get("parked", [])
+		b.text = ("Take spare %s (pilot)" if parked else "Join %s as %s") % ([s.design.name] if parked else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)])
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var seat_to := free_seat
+		b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
+		_list.add_child(b)
 	var paid_title := Label.new()
 	paid_title.text = "\nPRINT  (value · time · cost · storage now)  Parts are paid as the frame grows."
 	paid_title.add_theme_color_override("font_color", DIM)

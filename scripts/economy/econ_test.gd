@@ -204,12 +204,17 @@ func _econ_test() -> void:
 			_phase = 11
 		11:
 			var c: Dictionary = arena.crew[77]
-			if c.dead <= 0.0 and c.ship != 0:
-				_check(c.ship in _ids.spares, "a player who lost their ship respawns into a spare at base")
-				_check(not econ.parked.has(c.ship), "the spare is no longer parked once taken")
+			if c.dead <= 0.0 and (c.walk != 0 or c.ship != 0):
+				var base = arena.ships.get(c.walk)
+				_check(base != null and econ.is_base(base), "a player who lost their ship respawns inside the base")
+				# They pick a spare (G: the player's choice, not automatic).
+				var spare: int = econ.spare_for(0)
+				arena._put_in_seat(77, spare, "helm")
+				econ.step(0.0)
+				_check(arena.crew[77].ship == spare and not econ.parked.has(spare), "they take a parked spare ship")
 				_finish()
 			elif t - _t0 > 30.0:
-				_check(false, "a player who lost their ship respawns into a spare at base")
+				_check(false, "a player who lost their ship respawns inside the base")
 				_finish()
 
 

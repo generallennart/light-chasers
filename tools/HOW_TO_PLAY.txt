@@ -214,7 +214,8 @@ SHIP BUILDER (menu button "Ship builder"):
 ECONOMY MATCH (scenario "Economy match", first test of the real game loop):
   Each team has an Outpost (a base: a ship without thrusters). You start in
   a free ship; the base also holds spare ships, about one for every two
-  players. Lose your ship and you respawn into a spare, or join a teammate.
+  players. Lose your ship and you respawn inside the base: press Y to take
+  a spare ship or join a teammate's crew.
   There is no free rebuild: a lost ship is gone, its wreck stays 20 min.
   MINE: ships with a mining laser mine the rock or wreck they point at
     within 120 m (N switches the miners on/off). Ferrite rocks carry small

@@ -183,13 +183,14 @@ func seat_taken(ship_id: int, seat: String) -> bool:
 
 func _seat_anywhere(peer: int) -> bool:
 	var team: int = crew[peer].team
-	# Economy: respawn into a spare ship parked at base first.
+	# Economy (G): respawn in the base; from there the player picks a spare
+	# ship or joins a teammate's crew (shipyard panel, Y).
 	if economy:
-		var spare: int = economy.spare_for(team)
-		if spare > 0:
-			economy.parked.erase(spare)
-			_put_in_seat(peer, spare, "helm")
-			return true
+		for b in economy.team_bases(team):
+			if b.count_alive("clone") > 0:
+				var bc: Vector3i = b.cells[b.types.find("clone")]
+				_put_on_foot(peer, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, Vector3i(bc))))
+				return true
 	for seat_rank in DesignLib.SEAT_ORDER:
 		for id in _sorted_ship_ids():
 			var s = ships[id]
