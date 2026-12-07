@@ -35,8 +35,8 @@ const MODULES := {
 	"helm":    {"hp": 220.0,  "color": Color("4fc3f7"), "cp_supply": 10},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
-	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24},
-	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50},
+	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24, "size": Vector3i(2, 1, 2)},
+	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "size": Vector3i(3, 1, 3)},
 	"reactor": {"hp": 240.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
 	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
@@ -52,6 +52,10 @@ const MODULES := {
 	# find the reactor and helm. Tier 2 adds crew, fires, breaches, boarders.
 	"scanner": {"hp": 50.0,  "color": Color("009e73"), "cp": 2, "scan_tier": 1},
 	"deep_scanner": {"hp": 60.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2},
+	# Industry (design bible). No function in combat yet: the economy work
+	# gives them one. They are here so farming designs can be built now.
+	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(1, 1, 2)},
+	"cargo":   {"hp": 60.0,  "color": Color("8d6e63")},
 }
 
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and

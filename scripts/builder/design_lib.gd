@@ -5,7 +5,7 @@ class_name DesignLib
 ## A design is {"name", "class", "note", "cells": [[type, x, y, z, seat, facing, rot, ghost], ...]},
 ## one entry per PART. x, y, z is the part's anchor cell (its lowest corner);
 ## parts bigger than one cell (Defs.MODULES[type].size) cover more cells.
-## Cells are 3 m (CombatShip.CELL). -Z is the front, +Y is up, y is the deck
+## Cells are 3 m (CELL_M). -Z is the front, +Y is up, y is the deck
 ## (deck 0 = main deck; every non-armour cell is walkable, stacked cells get
 ## ladders). seat says who fires a weapon: "helm" (pilot) or "gun1".."gun4".
 ## facing (shields): "front", "back", "left", "right", "" = outward.
@@ -15,6 +15,8 @@ class_name DesignLib
 
 const SAVE_DIR := "user://designs"
 const CODE_PREFIX := "LC1:"
+## Metres per grid cell (CombatShip.CELL).
+const CELL_M := 3.0
 const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4"]
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4"}
 const FACINGS := ["", "front", "right", "back", "left"]
@@ -30,13 +32,14 @@ const BIBLE := {
 	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
-	"pod": {"value": 55, "cp": 2}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
+	"pod": {"value": 55, "cp": 2},
+	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
 }
 
 ## Two-letter codes used by the text layouts in designs.gd.
 const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "command", "R": "reactor", "T": "thruster",
 	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
-	"M": "medbay", "O": "pod", "Y": "scanner", "Z": "deep_scanner"}
+	"M": "medbay", "O": "pod", "N": "mining", "Q": "cargo", "Y": "scanner", "Z": "deep_scanner"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
@@ -208,8 +211,8 @@ static func stats(d: Dictionary) -> Dictionary:
 	for c in cells:
 		hp += float(Defs.MODULES[c[0]].hp)
 	return {
-		"tiles": tiles, "parts": cells.size(), "ghosts": ghosts, "length_m": _extent(cells).z * CombatShip.CELL,
-		"width_m": _extent(cells).x * CombatShip.CELL, "count": count, "value": value, "seats": seats,
+		"tiles": tiles, "parts": cells.size(), "ghosts": ghosts, "length_m": _extent(cells).z * CELL_M,
+		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats,
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
 		"shield": count.get("shield", 0) * float(Defs.MODULES.shield.shield_hp),

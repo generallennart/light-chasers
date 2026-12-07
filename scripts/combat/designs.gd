@@ -1,32 +1,335 @@
 class_name Designs
-## Preset ship designs, from fast and unshielded to huge and shielded.
-## Two ways to write one: "cells" = [type, x, y, z, seat, facing] (see
-## scripts/builder/design_lib.gd), or "layers" = text grids per deck, two
-## characters per cell (part letter + seat or shield facing):
-##   h hull  # armour  H helm  W bridge  X command deck  R reactor  T thruster  S shield  L laser
-##   C cannon  K rocket  D point defence  B clone bay  M medbay  O pod bay
-##   seat: p pilot, 1-4 gunner    shield facing: f b l r (empty = outward)
-## Rows run front (top) to back; layer 0 is the crew deck.
-## Players can copy any preset in the ship builder and save their own.
+## The starter design library (game-design.md): 7 categories in 3 sizes
+## (S = starter shuttle, M = solo kitted, L = crew of 2-3) plus the Behemoth
+## Lighthouse and test ships. One cell is 3 m (CombatShip.CELL).
+## Written as text grids per deck (see DesignLib.cells_from_layers), two
+## characters per cell: part letter + seat / shield facing / flag.
+##   h hull  # armour  H helm  W bridge (2x2)  X command deck (3x3)
+##   R reactor  T thruster  S shield  L laser  C cannon  K rocket
+##   D point defence  B clone bay  M medbay  O pod bay  Y scanner
+##   Z deep scanner  N mining laser (1x2)  Q cargo bay
+##   seat: p pilot, 1-4 gunner   shield facing: f b l r   t turned  g ghost
+##   "+ " = covered by a bigger part (written at its front-left corner)
+## Rows run front (top) to back; deck 0 is the main deck. Thrusters need two
+## clear cells behind them (Cosmoteer).
+const FRAME_S := {
+	"name": "Frame S", "category": "Frame", "size": "S",
+	"note": "Efficient adaptable starter: two lasers, point defence, a clone bay.",
+	"layers": {
+		0: [
+			"Lp. Lp",
+			"h H h ",
+			"D R B ",
+			"T h T ",
+		],
+	},
+}
+
+const FRAME_M := {
+	"name": "Frame M", "category": "Frame", "size": "M",
+	"note": "Adaptable solo ship with a gunner seat: front shield, lasers, a cannon.",
+	"layers": {
+		0: [
+			". . # . . ",
+			". LpH Lp. ",
+			"D h Sfh D ",
+			"h B R M h ",
+			"T h C1h T ",
+			". T . T . ",
+		],
+	},
+}
+
+const FRAME_L := {
+	"name": "Frame L", "category": "Frame", "size": "L",
+	"note": "Adaptable crew frigate: bridge, side shields, cannons on two decks.",
+	"layers": {
+		0: [
+			". . # # # . . ",
+			". LpW + h Lp. ",
+			"D h + + h h D ",
+			"h B h R h M h ",
+			"SlC2h h h C2Sr",
+			"h h O h h h h ",
+			". T T . T T . ",
+		],
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". C1. . . C1. ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+	},
+}
+
+const WAYFARER := {
+	"name": "Wayfarer", "category": "Allrounder", "size": "S",
+	"note": "The free starter shuttle: one laser, a clone bay, gets you anywhere.",
+	"layers": {
+		0: [
+			". Lp. ",
+			"h H h ",
+			"h R h ",
+			"T B T ",
+		],
+	},
+}
+
+const RANGER := {
+	"name": "Ranger", "category": "Allrounder", "size": "M",
+	"note": "Allrounder for one pilot plus a gunner cannon on top.",
+	"layers": {
+		0: [
+			". # . ",
+			"LpH Lp",
+			"h h h ",
+			"O R M ",
+			"T B T ",
+			". T . ",
+		],
+		1: [
+			". . . ",
+			". . . ",
+			". . . ",
+			". C1. ",
+			". . . ",
+			". . . ",
+		],
+	},
+}
+
+const VANGUARD := {
+	"name": "Vanguard", "category": "Allrounder", "size": "L",
+	"note": "Allrounder frigate for three: bridge, one shield, every weapon type.",
+	"layers": {
+		0: [
+			". # # # . ",
+			"LpW + h Lp",
+			"h + + h h ",
+			"D h Sfh D ",
+			"# h R h # ",
+			"M h B h O ",
+			"T h h h T ",
+			". T . T . ",
+		],
+		1: [
+			". . . . . ",
+			". . . . . ",
+			". C1. C1. ",
+			". . . . . ",
+			". . K2. . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+		],
+		-1: [
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . L2. . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+		],
+	},
+}
+
+const GLEANER := {
+	"name": "Gleaner", "category": "Farming", "size": "S",
+	"note": "Starter miner: two mining lasers and cargo, a point defence, no guns.",
+	"layers": {
+		0: [
+			"N . N ",
+			"+ H + ",
+			"Q R Q ",
+			"T D T ",
+		],
+	},
+}
+
+const PROSPECTOR := {
+	"name": "Prospector", "category": "Farming", "size": "M",
+	"note": "Solo miner: two mining lasers, four cargo bays, one laser to argue with.",
+	"layers": {
+		0: [
+			". N LpN . ",
+			". + H + . ",
+			"D Q h Q D ",
+			"Q h R h Q ",
+			"T Q B Q T ",
+			". T . T . ",
+		],
+	},
+}
+
+const RECLAIMER := {
+	"name": "Reclaimer", "category": "Farming", "size": "L",
+	"note": "Salvage barge for three: mining lasers, lots of cargo, shields and turrets.",
+	"layers": {
+		0: [
+			". N . # . N . ",
+			"D + h W + + D ",
+			"h Q h + + Q h ",
+			"SlQ Q R Q Q Sr",
+			"h Q B h M Q h ",
+			"h h O h h h h ",
+			". T T . T T . ",
+		],
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". C1. . . C1. ",
+			". . . . . . . ",
+			". L2. . . L2. ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+	},
+}
 
 const GLINT := {
-	"name": "Glint", "note": "Scout shuttle. Fastest thing in space, one laser, no shield.",
-	"layers": {0: [
-		". Lp. ",
-		"h H h ",
-		"T R T ",
-		"T . T ",
-	]},
+	"name": "Glint", "category": "Scouting", "size": "S",
+	"note": "Scout shuttle: fastest thing in space, a scanner, one laser, no shield.",
+	"layers": {
+		0: [
+			". Lp. ",
+			"h H h ",
+			"Y R h ",
+			"T T T ",
+		],
+	},
+}
+
+const PATHFINDER := {
+	"name": "Pathfinder", "category": "Scouting", "size": "M",
+	"note": "Solo scout: scanner, two lasers, point defence, very fast.",
+	"layers": {
+		0: [
+			". Lp. Lp. ",
+			". h H h . ",
+			"D h Y h D ",
+			"h h R B h ",
+			"T T T T T ",
+		],
+	},
+}
+
+const WATCHTOWER := {
+	"name": "Watchtower", "category": "Scouting", "size": "L",
+	"note": "Crew scout: deep scanner and scanner, long-range rockets, side shields.",
+	"layers": {
+		0: [
+			". # # # . ",
+			"D W + Z D ",
+			"h + + Y h ",
+			"Slh R h Sr",
+			"h B h M h ",
+			"T h O h T ",
+			". T . T . ",
+		],
+		1: [
+			". . . . . ",
+			". Lp. Lp. ",
+			". K1. K1. ",
+			". . . . . ",
+			". L2. L2. ",
+			". . . . . ",
+			". . . . . ",
+		],
+	},
+}
+
+const SHELL := {
+	"name": "Shell", "category": "Defensive", "size": "S",
+	"note": "Defensive shuttle: a front shield and armour, two lasers.",
+	"layers": {
+		0: [
+			". Sf. ",
+			"LpH Lp",
+			"# R # ",
+			"T B T ",
+		],
+	},
+}
+
+const REDOUBT := {
+	"name": "Redoubt", "category": "Defensive", "size": "M",
+	"note": "Defensive brick for a pilot and a gunner: four shields, armour all round, slow.",
+	"layers": {
+		0: [
+			"# # # # # ",
+			"# h H h # ",
+			"SlD SfD Sr",
+			"# h R h # ",
+			"# M SbB # ",
+			"# h h h # ",
+			". T T T . ",
+		],
+		1: [
+			". . . . . ",
+			". Lp. Lp. ",
+			". . . . . ",
+			". . C1. . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+		],
+	},
+}
+
+const CITADEL := {
+	"name": "Citadel", "category": "Defensive", "size": "L",
+	"note": "Fortress for three: two reactors, four shields, heavy armour, cannons on top.",
+	"layers": {
+		0: [
+			". # # # # # # # . ",
+			"# # h W + h h # # ",
+			"# D h + + Sfh D # ",
+			"# h B h R h M h # ",
+			"Slh h h h h h h Sr",
+			"# h O h R h O h # ",
+			"# h h h Sbh h h # ",
+			"# h h h h h h h # ",
+			". T T T . T T T . ",
+		],
+		1: [
+			". . . . . . . . . ",
+			". . . Lp. Lp. . . ",
+			". . . . . . . . . ",
+			". C1. . . . . C1. ",
+			". . . . H . . . . ",
+			". C2. . . . . C2. ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+		],
+		-1: [
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . # # # . . . ",
+			". . . # # # . . . ",
+			". . . # # # . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+		],
+	},
 }
 
 const DART := {
-	"name": "Dart", "note": "Glass cannon shuttle: lasers, cannon and a rocket for one pilot, no shield. Slightly over control: the pilot picks what runs.",
+	"name": "Dart", "category": "Offensive", "size": "S",
+	"note": "Glass cannon shuttle: lasers, cannon and a rocket, no shield. Slightly over control: the pilot picks what runs.",
 	"layers": {
 		0: [
 			"LpCpLp",
 			"h H h ",
-			"T R T ",
-			"T h T ",
+			"h R h ",
+			"T T T ",
 		],
 		1: [
 			". . . ",
@@ -37,50 +340,15 @@ const DART := {
 	},
 }
 
-const MALLET := {
-	"name": "Mallet", "note": "Anti-shield shuttle: two cannons and a rocket for one pilot, no shield.",
-	"layers": {0: [
-		"CpKpCp",
-		"h H h ",
-		"h R h ",
-		"T h T ",
-		"T . T ",
-	]},
-}
-
-const NEEDLE := {
-	"name": "Needle", "note": "One-player boarding capsule: get close, launch the pod, fight inside.",
-	"layers": {0: [
-		". # . ",
-		"LpH Lp",
-		"h O h ",
-		"T R T ",
-		". T . ",
-	]},
-}
-
-const RANGER := {
-	"name": "Ranger", "note": "Allrounder corvette (v0.7 classic): pilot lasers, a gunner cannon.",
-	"cells": [
-		["armor", 0, 0, -3, ""], ["helm", 0, 0, -2, ""],
-		["laser", -1, 0, -2, "helm"], ["laser", 1, 0, -2, "helm"],
-		["armor", 0, 0, -1, ""], ["hull", -1, 0, -1, ""], ["hull", 1, 0, -1, ""],
-		["reactor", 0, 0, 0, ""],
-		["cannon", 0, 1, 0, "gun1"],
-		["clone", 0, 0, 1, ""],
-		["pod", -1, 0, 0, ""], ["medbay", 1, 0, 0, ""],
-		["thruster", -1, 0, 1, ""], ["thruster", 1, 0, 1, ""], ["thruster", 0, 0, 2, ""],
-	],
-}
-
 const LANCER := {
-	"name": "Lancer", "note": "Offensive corvette: rockets and lasers, one shield facing forward.",
+	"name": "Lancer", "category": "Offensive", "size": "M",
+	"note": "Offensive ship for a pilot and a rocket gunner, one front shield.",
 	"layers": {
 		0: [
 			". . # . . ",
-			". LpW Lp. ",
-			"Kph Sfh Kp",
-			"D h R h D ",
+			". LpH Lp. ",
+			"D h Sfh D ",
+			"h h R h h ",
 			"T h B h T ",
 			". T M T . ",
 		],
@@ -88,15 +356,55 @@ const LANCER := {
 			". . . . . ",
 			". . . . . ",
 			". . . . . ",
-			". L1. L1. ",
+			". K1. K1. ",
 			". . . . . ",
 			". . . . . ",
 		],
 	},
 }
 
+const RAVAGER := {
+	"name": "Ravager", "category": "Offensive", "size": "L",
+	"note": "Offensive frigate for three: guns everywhere, one light front shield.",
+	"layers": {
+		0: [
+			". . # # . . . ",
+			". KpW + LpKp. ",
+			"h h + + Sfh h ",
+			"D h B R M h D ",
+			"h h O h h h h ",
+			"h h h h h h h ",
+			". T T . T T . ",
+		],
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". L1. . . L1. ",
+			". . . . . . . ",
+			". C2. . . C2. ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+	},
+}
+
+const NEEDLE := {
+	"name": "Needle", "category": "Boarding", "size": "S",
+	"note": "One-player boarding capsule: get close, launch the pod, fight inside.",
+	"layers": {
+		0: [
+			". # . ",
+			"LpH Lp",
+			"h O h ",
+			"T R T ",
+			". T . ",
+		],
+	},
+}
+
 const WASP := {
-	"name": "Wasp", "note": "Boarding corvette: three pod bays, medbay and clone bay to win inside.",
+	"name": "Wasp", "category": "Boarding", "size": "M",
+	"note": "Boarding ship: three pod bays, medbay and clone bay to win inside.",
 	"layers": {
 		0: [
 			". . # . . ",
@@ -117,128 +425,48 @@ const WASP := {
 	},
 }
 
-const VANGUARD := {
-	"name": "Vanguard", "note": "Allrounder frigate (v0.7 classic): three seats, one shield.",
-	"cells": [
-		["armor", -1, 0, -4, ""], ["armor", 0, 0, -4, ""], ["armor", 1, 0, -4, ""],
-		["laser", -2, 0, -3, "helm"], ["bridge", 0, 0, -3, ""], ["laser", 2, 0, -3, "helm"],
-		["hull", -1, 0, -3, ""], ["hull", 1, 0, -3, ""],
-		["hull", -2, 0, -2, ""], ["hull", -1, 0, -2, ""], ["hull", 0, 0, -2, ""], ["hull", 1, 0, -2, ""], ["hull", 2, 0, -2, ""],
-		["cannon", -1, 1, -2, "gun1"], ["cannon", 1, 1, -2, "gun1"],
-		["shield", 0, 0, -1, ""], ["hull", -1, 0, -1, ""], ["hull", 1, 0, -1, ""],
-		["pd", -2, 0, -1, ""], ["pd", 2, 0, -1, ""],
-		["reactor", 0, 0, 0, ""], ["hull", -1, 0, 0, ""], ["hull", 1, 0, 0, ""],
-		["rocket", 0, 1, 0, "gun2"], ["laser", 0, -1, 0, "gun2"],
-		["clone", 0, 0, 1, ""], ["medbay", -1, 0, 1, ""], ["pod", 1, 0, 1, ""],
-		["armor", -2, 0, 0, ""], ["armor", 2, 0, 0, ""],
-		["thruster", -2, 0, 1, ""], ["thruster", -1, 0, 2, ""], ["thruster", 0, 0, 2, ""],
-		["thruster", 1, 0, 2, ""], ["thruster", 2, 0, 1, ""],
-	],
-}
-
-const RAVAGER := {
-	"name": "Ravager", "note": "Offensive frigate: lots of guns, one light front shield, thin sides.",
+const SIEGE_BARGE := {
+	"name": "Siege Barge", "category": "Boarding", "size": "L",
+	"note": "Boarding carrier for three: six pod bays, two clone bays, two medbays.",
 	"layers": {
 		0: [
-			". . . # . . . ",
-			". KpLpW LpKp. ",
-			"h h h Sfh h h ",
-			"D h B R M h D ",
-			"h h O h h h h ",
-			"h T h h h T h ",
+			"# # # # # # # ",
+			"# D W + h D # ",
+			"O h + + h h O ",
+			"O M h R h B O ",
+			"SlB h h h M Sr",
+			"h h O h O h h ",
 			". T T . T T . ",
 		],
 		1: [
 			". . . . . . . ",
+			". . Lp. Lp. . ",
 			". . . . . . . ",
-			". L1. K1. L1. ",
-			". . . . . . . ",
-			". C2. . . C2. ",
-			". . . . . . . ",
-			". . . . . . . ",
-		],
-	},
-}
-
-const REDOUBT := {
-	"name": "Redoubt", "note": "Defensive brick: four shields (front, back, both sides), armour all round, slow.",
-	"layers": {
-		0: [
-			"# # # # # # # ",
-			"# h h W h h # ",
-			"# D h Sfh D # ",
-			"Slh h R h h Sr",
-			"# M h Sbh B # ",
-			"# T h O h T # ",
-			". T T h T T . ",
-		],
-		1: [
-			". . . . . . . ",
-			". . LpLpLp. . ",
 			". C1. . . C1. ",
 			". . . . . . . ",
-			". C2. . . C2. ",
+			". . L2. L2. . ",
 			". . . . . . . ",
-			". . . . . . . ",
-		],
-	},
-}
-
-const CITADEL := {
-	"name": "Citadel", "note": "Juggernaut for four: two reactors, three shields, guns on both decks.",
-	"layers": {
-		0: [
-			". # # # # # # # . ",
-			"# # h h X h h # # ",
-			"# D h h Sfh h D # ",
-			"# h B h R h M h # ",
-			"Slh h h h h h h Sr",
-			"# h O h R h O h # ",
-			"# D h H Sbh h D # ",
-			"# T h T h T h T # ",
-			". T . T . T . T . ",
-		],
-		1: [
-			". . . . . . . . . ",
-			". . . LpLpLp. . . ",
-			". . . . . . . . . ",
-			". C1. . . . . C1. ",
-			". . . L2. L2. . . ",
-			". C3. . . . . C3. ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-		],
-		-1: [
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . # # # . . . ",
-			". . K2# # # K2. . ",
-			". . . # # # . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
 		],
 	},
 }
 
 const LIGHTHOUSE := {
-	"name": "Lighthouse", "note": "Behemoth for five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow.",
+	"name": "Lighthouse", "category": "Behemoth", "size": "",
+	"note": "Behemoth for five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow.",
 	"layers": {
 		0: [
 			". . . # # # # # . . . ",
-			". . # # h X h # # . . ",
-			". # # S h h h S # # . ",
-			"# # D h h h h h D # # ",
+			". . # # X + + # # . . ",
+			". # # S + + + S # # . ",
+			"# # D h + + + h D # # ",
 			"# h h B h R h M h h # ",
 			"Slh h h h h h h h h Sr",
 			"# h O h h R h h O h # ",
-			"# h h h h W h h h h # ",
-			"# h B h h R h h M h # ",
+			"# h h h W + h h h h # ",
+			"# h B h + + R h M h # ",
 			"# # D h h h h h D # # ",
-			"# T h T h T h T h T # ",
-			". T . T . T . T . T . ",
+			"# h h h h h h h h h # ",
+			". T T T T T T T T T . ",
 		],
 		1: [
 			". . . . . . . . . . . ",
@@ -271,9 +499,31 @@ const LIGHTHOUSE := {
 	},
 }
 
-## Order shown in menus: small and fast first, huge and shielded last.
-const ORDER := ["Glint", "Dart", "Mallet", "Needle", "Ranger", "Lancer", "Wasp", "Vanguard",
-	"Ravager", "Redoubt", "Citadel", "Lighthouse"]
-const ALL := {"Glint": GLINT, "Dart": DART, "Mallet": MALLET, "Needle": NEEDLE, "Ranger": RANGER,
-	"Lancer": LANCER, "Wasp": WASP, "Vanguard": VANGUARD, "Ravager": RAVAGER,
-	"Redoubt": REDOUBT, "Citadel": CITADEL, "Lighthouse": LIGHTHOUSE}
+const MALLET := {
+	"name": "Mallet", "category": "Test", "size": "",
+	"note": "Anti-shield test shuttle: two cannons and a rocket for one pilot, no shield.",
+	"layers": {
+		0: [
+			"CpKpCp",
+			"h H h ",
+			"h R h ",
+			"h h h ",
+			"T T T ",
+		],
+	},
+}
+
+## Categories in menu order, each with its S, M, L design.
+const CATEGORIES := {
+	"Frame": ["Frame S", "Frame M", "Frame L"],
+	"Allrounder": ["Wayfarer", "Ranger", "Vanguard"],
+	"Farming": ["Gleaner", "Prospector", "Reclaimer"],
+	"Scouting": ["Glint", "Pathfinder", "Watchtower"],
+	"Defensive": ["Shell", "Redoubt", "Citadel"],
+	"Offensive": ["Dart", "Lancer", "Ravager"],
+	"Boarding": ["Needle", "Wasp", "Siege Barge"],
+}
+
+## Order shown in menus: by category, then the Behemoth and test ships.
+const ORDER := ["Frame S", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Glint", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Lighthouse", "Mallet"]
+const ALL := {"Frame S": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Glint": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET}

@@ -9,10 +9,10 @@ extends Node3D
 
 const MENU := "res://scenes/main_menu.tscn"
 const ARENA := "res://scenes/combat_arena.tscn"
-const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner"]
+const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner", "mining", "cargo"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner"}
+	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay"}
 const PART_HELP := {
 	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
@@ -31,6 +31,8 @@ const PART_HELP := {
 	"pod": "Launches a boarding pod at a declared room.",
 	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
+	"mining": "Mining laser (2 cells long): mines asteroids and salvages wrecks once the economy lands.",
+	"cargo": "Cargo bay: holds mined and salvaged goods once the economy lands.",
 }
 const BOUNDS := Vector3i(12, 4, 16)
 const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": Color("e69f00"), "gun3": Color("cc79a7"), "gun4": Color("ffffff")}
@@ -490,7 +492,7 @@ func _update_hover(mouse: Vector2) -> void:
 		_ghost.position = _center(_hover, sz)
 		_ghost.scale = Vector3(sz)
 		var col: Color = Defs.MODULES[tool].color
-		var ok := _fits(_hover, sz) or (_owner.get(_hover, Vector3i(999, 0, 0)) == _hover)
+		var ok: bool = _fits(_hover, sz) or (_owner.get(_hover, Vector3i(999, 0, 0)) == _hover)
 		_ghost_mat.albedo_color = Color(col, 0.45) if ok and not _owner.has(_hover) else Color(1, 1, 1, 0.25)
 
 
@@ -504,7 +506,15 @@ func _build_ui() -> void:
 	var lbox := VBoxContainer.new()
 	left.add_child(lbox)
 	_title(lbox, "PARTS")
-	var keys := ["1", "2", "3", "", "", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp", "", ""]
+	var key_names := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"]
+	var keys := []
+	var k_i := 0
+	for p in PARTS:
+		if p in ["bridge", "command"] or k_i >= key_names.size():
+			keys.append("")
+		else:
+			keys.append(key_names[k_i])
+			k_i += 1
 	for i in PARTS.size():
 		var b := Button.new()
 		b.text = ("%s  %s" % [keys[i], PART_NAMES[PARTS[i]]]) if keys[i] != "" else "     " + PART_NAMES[PARTS[i]]

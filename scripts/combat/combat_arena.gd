@@ -1099,7 +1099,7 @@ func _step_projectiles(delta: float) -> void:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					var before: float = s.hp[m]
 					s.damage_module(m, w.damage, w.splash, self)
-					Hazards.on_hit(s, m, p.weapon)
+					Hazards.on_hit(s, m, p.weapon, s.last_ray_cell)
 					_impact.rpc(s.global_transform * s.cell_pos(m), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
 						before - s.hp[m], s.hp[m] <= 0.0)
 					_tell_shooters(p.owner, sid, 0)
