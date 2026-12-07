@@ -47,6 +47,9 @@ var interior: Node3D
 var fires: Dictionary = {}
 var breaches: Dictionary = {}
 var oxygen := 100.0
+var air: Dictionary = {}
+## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
+var doors: Dictionary = {}
 var fire_clock := 0.0
 var shield_hit_time := -10.0
 
@@ -280,7 +283,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen", ":shield_power"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen", ":shield_power", ":air", ":doors"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0

@@ -17,6 +17,8 @@ const MODULES := {
 	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket"},
 	"pd":      {"hp": 40.0,  "color": Color("80cbc4"), "point_defense": true},
 	"clone":   {"hp": 60.0,  "color": Color("66bb6a")},
+	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
+	"pod":     {"hp": 70.0,  "color": Color("4db6ac")},
 }
 
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and
@@ -71,6 +73,15 @@ const PING_TIME := 8.0
 
 const RESPAWN_TIME := 10.0
 const SHIP_REBUILD_TIME := 20.0
+## Interior defence (FTL): doors, medbay.
+const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
+const DOOR_FIX_TIME := 2.0       # crew mend a broken door
+const MEDBAY_HEAL := 15.0        # crew HP per second standing in a working medbay
+## Boarding pods: the only way aboard an enemy ship.
+const POD_RANGE := 260.0
+const POD_SPEED := 60.0
+const POD_COOLDOWN := 25.0
+const POD_HP := 12.0             # point defence can shoot pods down
 const PD_RANGE := 45.0
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5

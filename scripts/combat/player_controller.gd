@@ -371,7 +371,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
-		_call("hook")
+		_call("launch_pod")
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q and _my().get("walk", 0) != 0:
+		var ws = arena.ships.get(_my().walk)
+		if ws:
+			var found: Array = Interior.nearest_door(ws, _walk_pos, 2.2)
+			if not found.is_empty():
+				_call("toggle_door", [ws.ship_id, found[0]])
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_L:
+		var on_ship: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
+		if on_ship != 0:
+			_call("lockdown", [on_ship])
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
 		_lock_target()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -569,7 +579,7 @@ func _walk(ship: Node, delta: float) -> void:
 	if not _headless:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
-		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta)
+		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta, ship.team == _my().get("team", -1))
 	_walk_pos.y = Interior.BODY_Y
 	if not Interior.can_stand(ship, _walk_pos):
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
@@ -579,7 +589,7 @@ func _walk(ship: Node, delta: float) -> void:
 		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _walk_yaw)
 		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _walk_yaw]
 	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1), _my().get("carry", 0) == 1)
-	if not _headless and Input.is_physical_key_pressed(KEY_R) and target >= 0:
+	if not _headless and Input.is_physical_key_pressed(KEY_R):
 		if multiplayer.is_server():
 			arena.work(ship.ship_id, target, delta)
 		else:
@@ -656,7 +666,19 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append("Press F: take the %s seat" % {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2"}.get(st, st))
 				break
 	lines.append("WASD walk  Mouse look  F sit at the console you stand at  Click pistol  T lock nearest enemy  Wheel zoom")
-	lines.append("G boarding line: cross into the nearest ship within %d m (G again to go back)" % roundi(Defs.HOOK_RANGE))
+	if friendly:
+		var on_pod := false
+		for i in Interior.tiles(ship).get(Interior.tile_of(_walk_pos), []):
+			if ship.types[i] == "pod" and ship.hp[i] > 0.0:
+				on_pod = true
+		lines.append("G: LAUNCH BOARDING POD at the target (range %d m)" % roundi(Defs.POD_RANGE) if on_pod else "To board an enemy: go to the BOARDING POD room and press G")
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2)
+		lines.append("Q: %s this door   L: lock down / open all doors" % ("open" if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close") if not door.is_empty() else "L: lock down / open all doors (closed doors stop boarders, fire and air)")
+	else:
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
+		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
+			lines.append("Hold R: BREAK THIS DOOR")
+		lines.append("You are boarding: sabotage (hold R), shoot crew (click). There is no way back.")
 	return "\n".join(lines)
 
 
@@ -760,6 +782,16 @@ func _turret_pos(ship: Node, seat: String) -> Vector3:
 
 func _update_dead_view(me: Dictionary) -> void:
 	if _headless:
+		return
+	var pod: Node3D = arena.pod_node(multiplayer.get_unique_id())
+	if pod and me.has("pod"):
+		# Riding a boarding pod: chase camera behind it.
+		var tgt = arena.ships.get(me.pod)
+		var aim: Vector3 = tgt.global_position if tgt else pod.global_position + Vector3.FORWARD
+		var back := (pod.global_position - aim).normalized()
+		_camera.global_position = pod.global_position + back * 12.0 + Vector3.UP * 3.0
+		_camera.look_at(aim, Vector3.UP)
+		_hud.text = "IN A BOARDING POD  %d m to go\nPoint defence can shoot you down. You land in the room you strike." % roundi(pod.global_position.distance_to(aim))
 		return
 	var t := Time.get_ticks_msec() / 6000.0
 	_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)

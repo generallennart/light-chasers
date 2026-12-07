@@ -15,7 +15,9 @@ extends Node3D
 const TILE := 3.0
 const ORIGIN := Vector3(0, -60000, 0)
 const SPACING := 1000.0
-const WALL_H := 2.8
+## Walls are cut down to waist-chest height (doll-house cutaway, like The
+## Sims or FTL seen from above) so the raised camera sees into every room.
+const WALL_H := 1.5
 const BODY_Y := 0.9
 const BODY_R := 0.35
 ## How far a crew member reaches from where they stand (to a tile centre).
@@ -27,6 +29,8 @@ var _tile_nodes: Dictionary = {}     # Vector2i -> {"floor": mat, "light": OmniL
 var _machines: Array = []            # per module: {"mat", "node", "label"} or null
 var _wall_mat: StandardMaterial3D
 var _fire_fx: Dictionary = {}        # Vector2i -> Node3D
+var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
+var _door_mats := {}
 var _breach_fx: Dictionary = {}      # Vector2i -> Node3D
 
 
@@ -79,17 +83,78 @@ static func can_stand(s: Node, local: Vector3) -> bool:
 
 
 ## Slide a step along walls: try the full move, then each axis alone.
-static func move(s: Node, from: Vector3, step: Vector3) -> Vector3:
-	var to := from + step
-	if can_stand(s, to):
-		return to
-	var x := from + Vector3(step.x, 0, 0)
-	if can_stand(s, x):
-		return x
-	var z := from + Vector3(0, 0, step.z)
-	if can_stand(s, z):
-		return z
+## Closed doors stop enemies (friendly crew open them as they pass).
+static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vector3:
+	for to in [from + step, from + Vector3(step.x, 0, 0), from + Vector3(0, 0, step.z)]:
+		if can_stand(s, to) and (friendly or not door_blocks(s, tile_of(from), tile_of(to))):
+			return to
 	return from
+
+
+# --- Doors (FTL): between a room and its neighbours ------------------------------
+
+const DOOR_OPEN := 0
+const DOOR_CLOSED := 1
+const DOOR_BROKEN := -1
+const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+
+
+static func door_key(a: Vector2i, b: Vector2i) -> Vector4i:
+	if a.x < b.x or (a.x == b.x and a.y < b.y):
+		return Vector4i(a.x, a.y, b.x, b.y)
+	return Vector4i(b.x, b.y, a.x, a.y)
+
+
+static func is_room(s: Node, t: Vector2i) -> bool:
+	var col: Array = tiles(s).get(t, [])
+	return not col.is_empty() and not s.types[col[0]] in STRUCTURE
+
+
+## Every doorway of the ship: walkable neighbours where at least one is a room.
+static func door_edges(s: Node) -> Array:
+	if s.has_meta("door_edges"):
+		return s.get_meta("door_edges")
+	var out := []
+	for t in tiles(s):
+		if not walkable(s, t):
+			continue
+		for d in [Vector2i(1, 0), Vector2i(0, 1)]:
+			var n: Vector2i = t + d
+			if walkable(s, n) and (is_room(s, t) or is_room(s, n)):
+				out.append(door_key(t, n))
+	s.set_meta("door_edges", out)
+	return out
+
+
+static func default_doors(s: Node) -> Dictionary:
+	var d := {}
+	for k in door_edges(s):
+		d[k] = DOOR_CLOSED
+	return d
+
+
+## True if air, fire and enemies can not pass between neighbouring tiles a, b.
+static func door_blocks(s: Node, a: Vector2i, b: Vector2i) -> bool:
+	if a == b:
+		return false
+	return s.doors.get(door_key(a, b), DOOR_OPEN) == DOOR_CLOSED
+
+
+## Nearest doorway within reach of local (Vector4i, or Vector4i(0,0,0,0) w/ found=false).
+static func nearest_door(s: Node, local: Vector3, reach := 2.0) -> Array:
+	var best = null
+	var best_d := reach
+	for k in door_edges(s):
+		var mid := door_mid(k)
+		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
+		if d < best_d:
+			best_d = d
+			best = k
+	return [best] if best != null else []
+
+
+static func door_mid(k: Vector4i) -> Vector3:
+	return Vector3((k.x + k.z) * 0.5 * TILE, 0, (k.y + k.w) * 0.5 * TILE)
 
 
 static func in_reach(s: Node, local: Vector3, module: int) -> bool:
@@ -170,6 +235,7 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector2i:
 static func module_label(type: String) -> String:
 	return {"helm": "HELM", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
+		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target",
 		"hull": "", "armor": "ARMOUR"}.get(type, type.to_upper())
 
 
@@ -221,6 +287,7 @@ func _ready() -> void:
 				_box(c + off + Vector3(0, WALL_H / 2.0, 0), size, _wall_mat)
 		for i in layout[t]:
 			_build_machine(i, c)
+	_build_doors()
 
 
 func _box(pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
@@ -292,7 +359,10 @@ func _process(_delta: float) -> void:
 				broken = true
 		var n: Dictionary = _tile_nodes[t]
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
-		n.floor.emission = Color(1.0, 0.1, 0.05) * flash * 0.6
+		# Thin air tints the room (FTL): pink below half, red when deadly.
+		var a: float = ship.air.get(t, 100.0)
+		var thin := Color(0.6, 0.1, 0.3) * clampf((50.0 - a) / 50.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
+		n.floor.emission = Color(1.0, 0.1, 0.05) * flash * 0.6 + thin
 		var light: OmniLight3D = n.light
 		if broken:
 			light.light_color = Color(1.0, 0.25, 0.1)
@@ -301,6 +371,7 @@ func _process(_delta: float) -> void:
 			light.light_color = Color(1.0, 0.95, 0.85).lerp(Color(1.0, 0.2, 0.1), flash)
 			light.light_energy = 0.9 + flash
 	_update_hazard_fx(now)
+	_update_doors()
 	for i in _machines.size():
 		var m = _machines[i]
 		if m == null:
@@ -459,3 +530,39 @@ func _make_breach(t: Vector2i) -> Node3D:
 	root.add_child(label)
 	add_child(root)
 	return root
+
+
+# --- Doors ------------------------------------------------------------------------------
+
+## Each doorway: wall stubs either side and a door leaf in the middle. Closed
+## doors are amber slabs, open ones vanish into the floor, broken ones are
+## dark red stumps.
+func _build_doors() -> void:
+	for state in [DOOR_OPEN, DOOR_CLOSED, DOOR_BROKEN]:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = {DOOR_CLOSED: Color("ffb300"), DOOR_OPEN: Color("ffb300"), DOOR_BROKEN: Color("5a1a10")}[state]
+		m.emission_enabled = true
+		m.emission = m.albedo_color
+		m.emission_energy_multiplier = 0.5 if state != DOOR_BROKEN else 0.1
+		_door_mats[state] = m
+	var opening := 1.3
+	for k: Vector4i in door_edges(ship):
+		var mid := door_mid(k)
+		var along_x := k.x == k.z     # tiles stacked in z: the doorway runs along x
+		var stub := (TILE - opening) / 2.0
+		for side in [-1, 1]:
+			var off: float = (opening / 2.0 + stub / 2.0) * side
+			var pos := mid + (Vector3(off, 0, 0) if along_x else Vector3(0, 0, off)) + Vector3(0, WALL_H / 2.0, 0)
+			_box(pos, Vector3(stub, WALL_H, 0.2) if along_x else Vector3(0.2, WALL_H, stub), _wall_mat)
+		var leaf := _box(mid + Vector3(0, 0.65, 0), Vector3(opening, 1.3, 0.15) if along_x else Vector3(0.15, 1.3, opening), _door_mats[DOOR_CLOSED])
+		_door_nodes[k] = leaf
+
+
+func _update_doors() -> void:
+	for k in _door_nodes:
+		var leaf: MeshInstance3D = _door_nodes[k]
+		var state: int = ship.doors.get(k, DOOR_OPEN)
+		leaf.material_override = _door_mats[state]
+		var h: float = {DOOR_CLOSED: 1.3, DOOR_OPEN: 0.05, DOOR_BROKEN: 0.35}[state]
+		leaf.scale.y = lerpf(leaf.scale.y, h / 1.3, 0.25)
+		leaf.position.y = leaf.scale.y * 0.65

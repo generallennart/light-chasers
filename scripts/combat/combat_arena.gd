@@ -108,6 +108,7 @@ func _make_ship(data: Dictionary) -> Node:
 			inside.queue_free())
 	if multiplayer.is_server():
 		ship.destroyed.connect(_on_ship_destroyed)
+		ship.doors = Interior.default_doors(ship)
 	return ship
 
 
@@ -191,6 +192,8 @@ func _kill(peer: int) -> void:
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
 	crew[peer].carry = 0
+	crew[peer].erase("pod")
+	avatar_pos.erase(peer)
 
 
 func _sorted_ship_ids() -> Array:
@@ -304,12 +307,14 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	var peer := _sender()
 	var c = crew.get(peer)
 	var s = ships.get(ship_id)
-	if c == null or s == null or c.walk != ship_id or not avatar_pos.has(peer) or module < 0 or module >= s.cells.size():
+	if c == null or s == null or c.walk != ship_id or not avatar_pos.has(peer):
 		return
 	var local: Vector3 = avatar_pos[peer][1]
-	if not Interior.in_reach(s, local, module):
-		return
 	delta = minf(delta, 0.1)
+	if _work_door(c, s, local, delta):
+		return
+	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
+		return
 	if s.team == c.team and Hazards.work(s, local, delta):
 		return
 	if s.team == c.team:
@@ -343,6 +348,74 @@ func shoot_crew(target: int) -> void:
 
 
 var _crew_sync_clock := 0.0
+var _door_hp: Dictionary = {}   # [ship_id, Vector4i] -> hp (host)
+var _door_fix: Dictionary = {}  # [ship_id, Vector4i] -> repair progress (host)
+
+
+## Doors under R: boarders hack through a closed door in reach; the crew
+## mend a broken one. Returns true if the press went to a door.
+func _work_door(c: Dictionary, s: Node, local: Vector3, delta: float) -> bool:
+	var found := Interior.nearest_door(s, local, 1.6)
+	if found.is_empty():
+		return false
+	var k: Vector4i = found[0]
+	var state: int = s.doors.get(k, Interior.DOOR_OPEN)
+	var key := [s.ship_id, k]
+	if s.team != c.team and state == Interior.DOOR_CLOSED:
+		_door_hp[key] = _door_hp.get(key, Defs.DOOR_HP) - Defs.SABOTAGE_RATE * delta
+		if _door_hp[key] <= 0.0:
+			_door_hp.erase(key)
+			_set_door(s, k, Interior.DOOR_BROKEN)
+			log_event("door_broken", {"ship": s.display_name()})
+		return true
+	if s.team == c.team and state == Interior.DOOR_BROKEN:
+		_door_fix[key] = _door_fix.get(key, 0.0) + delta / Defs.DOOR_FIX_TIME
+		if _door_fix[key] >= 1.0:
+			_door_fix.erase(key)
+			_set_door(s, k, Interior.DOOR_CLOSED)
+		return true
+	return false
+
+
+func _set_door(s: Node, k: Vector4i, state: int) -> void:
+	var d: Dictionary = s.doors.duplicate()
+	d[k] = state
+	s.doors = d
+
+
+## Q: open or close the door next to you (your own ship). Broken doors stay open.
+@rpc("any_peer", "reliable")
+func toggle_door(ship_id: int, k: Vector4i) -> void:
+	if not multiplayer.is_server():
+		return
+	var c = crew.get(_sender())
+	var s = ships.get(ship_id)
+	if c == null or s == null or s.team != c.team or not s.doors.has(k) or s.doors[k] == Interior.DOOR_BROKEN:
+		return
+	if c.walk != ship_id and c.ship != ship_id:
+		return
+	_set_door(s, k, Interior.DOOR_OPEN if s.doors[k] == Interior.DOOR_CLOSED else Interior.DOOR_CLOSED)
+
+
+## L: anyone aboard (seated or walking) closes every door, or opens them all
+## if they are all closed already. Door control is the defenders' edge (FTL).
+@rpc("any_peer", "reliable")
+func lockdown(ship_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var c = crew.get(_sender())
+	var s = ships.get(ship_id)
+	if c == null or s == null or s.team != c.team or (c.walk != ship_id and c.ship != ship_id):
+		return
+	var all_closed := true
+	for k in s.doors:
+		if s.doors[k] == Interior.DOOR_OPEN:
+			all_closed = false
+	var d: Dictionary = s.doors.duplicate()
+	for k in d:
+		if d[k] != Interior.DOOR_BROKEN:
+			d[k] = Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED
+	s.doors = d
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
 
 
@@ -382,6 +455,10 @@ func _hurt_crew_inside(delta: float) -> void:
 		if c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 			continue
 		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1])
+		var med := _medbay_at(ships[c.walk], avatar_pos[peer][1])
+		if med and ships[c.walk].team == c.team and c.hp < Defs.CREW_HP:
+			c.hp = minf(Defs.CREW_HP, c.hp + Defs.MEDBAY_HEAL * delta)
+			changed = true
 		if dmg > 0.0:
 			c.hp -= dmg * delta
 			changed = true
@@ -394,35 +471,180 @@ func _hurt_crew_inside(delta: float) -> void:
 		_sync_crew.rpc(crew)
 
 
-## Boarding line (G): from inside a ship, shoot a line to the nearest other
-## ship in range and cross over, inside to inside. You come in through the
-## hull on the side facing the ship you left. G again on an enemy ship takes
-## you back the same way.
+func _medbay_at(s: Node, local: Vector3) -> bool:
+	for i in Interior.tiles(s).get(Interior.tile_of(local), []):
+		if s.types[i] == "medbay" and s.hp[i] > 0.0:
+			return true
+	return false
+
+
+# --- Boarding pods ------------------------------------------------------------------
+
+## peer -> {"pos", "target", "hp", "team", "from"} (host); peer -> MeshInstance3D (all)
+var _pods: Dictionary = {}
+var _pod_nodes: Dictionary = {}
+
+
+## G inside your ship, standing in a working POD BAY: you launch in a pod at
+## your locked target (or the nearest enemy in range). The pod flies over,
+## punches through the hull where it strikes (a breach) and drops you in that
+## room. Point defence can shoot pods down. The defenders are warned. There
+## is no way back: you fight on their turf until you die (FTL boarding).
 @rpc("any_peer", "reliable")
-func hook() -> void:
+func launch_pod() -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _sender()
 	var c = crew.get(peer)
 	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 		return
-	var from_ship = ships[c.walk]
-	var best = null
-	var best_d := Defs.HOOK_RANGE
-	for id in ships:
-		var s = ships[id]
-		if id != c.walk and s.alive:
-			var d: float = s.global_position.distance_to(from_ship.global_position) - s.radius - from_ship.radius
-			if d < best_d:
-				best_d = d
-				best = s
-	if best == null:
+	var home = ships[c.walk]
+	if home.team != c.team or _time < home.get_meta("pod_ready_at", 0.0):
 		return
-	var dir_local: Vector3 = best.global_basis.inverse() * (from_ship.global_position - best.global_position)
-	var local := Interior.tile_center(Interior.edge_tile(best, dir_local))
-	log_event("hook", {"peer": peer, "to": best.display_name(), "boarding": best.team != c.team})
-	_put_on_foot(peer, best.ship_id, local)
+	var bay := -1
+	for i in Interior.tiles(home).get(Interior.tile_of(avatar_pos[peer][1]), []):
+		if home.types[i] == "pod" and home.hp[i] > 0.0:
+			bay = i
+	if bay < 0:
+		return
+	var target = ships.get(home.target_id)
+	if target == null or not target.alive or target.team == c.team \
+			or target.global_position.distance_to(home.global_position) > Defs.POD_RANGE:
+		target = ships.get(_nearest_enemy(c.team, home.global_position))
+	if target == null or target.global_position.distance_to(home.global_position) > Defs.POD_RANGE:
+		return
+	home.set_meta("pod_ready_at", _time + Defs.POD_COOLDOWN)
+	var start: Vector3 = home.global_transform * Vector3(home.cells[bay])
+	_pods[peer] = {"pos": start, "target": target.ship_id, "hp": Defs.POD_HP, "team": c.team}
+	c.walk = 0
+	c.ship = 0
+	c.seat = ""
+	c["pod"] = target.ship_id
+	avatar_pos.erase(peer)
+	log_event("pod_launched", {"peer": peer, "to": target.display_name()})
 	_sync_crew.rpc(crew)
+	_pod_visual.rpc(peer, start, c.team, true)
+
+
+func _step_pods(delta: float) -> void:
+	for peer in _pods.keys():
+		var p: Dictionary = _pods[peer]
+		var t = ships.get(p.target)
+		var c = crew.get(peer)
+		if c == null or t == null or not t.alive or p.hp <= 0.0:
+			# Shot down, or the target is gone: the boarder dies.
+			_pods.erase(peer)
+			_pod_visual.rpc(peer, p.pos, p.team, false)
+			_explode.rpc(p.pos, 1.5)
+			if c:
+				c.erase("pod")
+				_kill(peer)
+				_sync_crew.rpc(crew)
+			continue
+		var to: Vector3 = t.global_position - p.pos
+		if to.length() <= t.radius:
+			_land_pod(peer, p, t)
+			continue
+		p.pos += to.normalized() * minf(Defs.POD_SPEED * delta, to.length())
+		_pod_pos.rpc(peer, p.pos)
+
+
+func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
+	_pods.erase(peer)
+	_pod_visual.rpc(peer, p.pos, p.team, false)
+	var dir_local: Vector3 = t.global_basis.inverse() * (p.pos - t.global_position)
+	var tile := Interior.edge_tile(t, dir_local)
+	var b: Dictionary = t.breaches.duplicate()
+	b[tile] = 0.0
+	t.breaches = b
+	crew[peer].erase("pod")
+	_put_on_foot(peer, t.ship_id, Interior.tile_center(tile))
+	_hit_fx_pod(p.pos)
+	log_event("pod_landed", {"peer": peer, "on": t.display_name()})
+	var label := "BOARDERS in the %s room!" % Interior.module_label(t.types[Interior.tiles(t)[tile][0]]).get_slice("\n", 0).to_lower()
+	for q in crew:
+		if crew[q].team == t.team:
+			if q == multiplayer.get_unique_id():
+				_tile_notice("ALARM", label)
+			else:
+				_tile_notice.rpc_id(q, "ALARM", label)
+	_sync_crew.rpc(crew)
+
+
+func _hit_fx_pod(pos: Vector3) -> void:
+	_explode.rpc(pos, 1.2)
+
+
+@rpc("authority", "call_local", "reliable")
+func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
+	if _pod_nodes.has(peer):
+		_pod_nodes[peer].queue_free()
+		_pod_nodes.erase(peer)
+	if not alive or DisplayServer.get_name() == "headless":
+		return
+	var m := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.6
+	cap.height = 2.2
+	m.mesh = cap
+	var mat := StandardMaterial3D.new()
+	var mine: bool = team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	mat.albedo_color = Color("4db6ac") if mine else Color("ff7043")
+	mat.emission_enabled = true
+	mat.emission = mat.albedo_color
+	mat.emission_energy_multiplier = 2.5
+	m.material_override = mat
+	m.position = pos
+	var tag := Label3D.new()
+	tag.text = "BOARDING POD"
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.fixed_size = true
+	tag.pixel_size = 0.0007
+	tag.font_size = 32
+	tag.modulate = mat.albedo_color
+	tag.position.y = 2.0
+	m.add_child(tag)
+	_fx_root.add_child(m)
+	_pod_nodes[peer] = m
+
+
+@rpc("authority", "call_local", "unreliable")
+func _pod_pos(peer: int, pos: Vector3) -> void:
+	var m = _pod_nodes.get(peer)
+	if m:
+		if m.position.distance_to(pos) > 0.1:
+			m.look_at(pos, Vector3.UP)
+			m.rotate_object_local(Vector3.RIGHT, PI / 2)
+		m.position = pos
+
+
+func pod_node(peer: int) -> Node3D:
+	return _pod_nodes.get(peer)
+
+
+## Host: tell clients where everyone is walking (each client reports its own).
+var _avatar_clock := 0.0
+
+func _broadcast_avatars(delta: float) -> void:
+	_avatar_clock += delta
+	if _avatar_clock < 1.0 / 15.0:
+		return
+	_avatar_clock = 0.0
+	if multiplayer.get_peers().is_empty():
+		return
+	_avatars_sync.rpc(avatar_pos)
+
+
+@rpc("authority", "unreliable_ordered")
+func _avatars_sync(data: Dictionary) -> void:
+	var me := multiplayer.get_unique_id()
+	for peer in data:
+		if peer != me:
+			avatar_pos[peer] = data[peer]
+	for peer in avatar_pos.keys():
+		if peer != me and not data.has(peer):
+			avatar_pos.erase(peer)
 
 
 func _update_avatars() -> void:
@@ -601,6 +823,8 @@ func _physics_process(delta: float) -> void:
 		_collide_rocks(s)
 	_hurt_crew_inside(delta)
 	_step_projectiles(delta)
+	_step_pods(delta)
+	_broadcast_avatars(delta)
 	_step_respawns(delta)
 
 
@@ -775,6 +999,12 @@ func point_defense(ship: Node, module: int) -> bool:
 		if p.team != ship.team and p.weapon == "rocket" and origin.distance_to(p.pos) < Defs.PD_RANGE:
 			p.hp -= 4.0
 			_tracer_fx.rpc(origin, p.pos)
+			return true
+	for peer in _pods:
+		var pod: Dictionary = _pods[peer]
+		if pod.team != ship.team and origin.distance_to(pod.pos) < Defs.PD_RANGE:
+			pod.hp -= 4.0
+			_tracer_fx.rpc(origin, pod.pos)
 			return true
 	return false
 
@@ -1165,21 +1395,59 @@ func _run_crew_test() -> void:
 		work(own.ship_id, gt, 1.0 / 60.0)
 	if own.fuel <= 20.0 or crew[1].carry != 0:
 		fails.append("cell not delivered to the gun bank")
-	# Bring the enemy close, hook over, sabotage.
-	enemy.global_position = own.global_position + Vector3(0, 0, -25)
-	hook()
-	if crew[1].walk != enemy.ship_id:
-		fails.append("hook failed")
+	# Medbay heals.
+	var mb: int = own.types.find("medbay")
+	var mc: Vector3i = own.cells[mb]
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(mc.x, mc.z)))
+	crew[1].hp = 40.0
+	_hurt_crew_inside(1.0)
+	if crew[1].hp <= 40.0:
+		fails.append("medbay did not heal")
+	# Doors: closed doors stop enemies but not crew; boarders can break them.
+	var edges: Array = Interior.door_edges(own)
+	if edges.is_empty():
+		fails.append("ship has no doors")
 	else:
+		var k: Vector4i = edges[0]
+		var a := Interior.tile_center(Vector2i(k.x, k.y))
+		var step := (Interior.tile_center(Vector2i(k.z, k.w)) - a)
+		if own.doors.get(k, 0) != Interior.DOOR_CLOSED:
+			fails.append("doors do not start closed")
+		if Interior.move(own, a, step, false) != a:
+			fails.append("enemy walked through a closed door")
+		if Interior.move(own, a, step, true) == a:
+			fails.append("crew blocked by their own door")
+	# Launch a boarding pod from the pod bay, land, sabotage.
+	enemy.global_position = own.global_position + Vector3(0, 0, -60)
+	own.target_id = enemy.ship_id
+	var pb: int = own.types.find("pod")
+	var pc: Vector3i = own.cells[pb]
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector2i(pc.x, pc.y if false else pc.z)))
+	launch_pod()
+	if not _pods.has(1):
+		fails.append("pod did not launch")
+	for i in 60 * 5:
+		_step_pods(1.0 / 60.0)
+	if crew[1].walk != enemy.ship_id:
+		fails.append("pod did not land on the enemy")
+	else:
+		if enemy.breaches.is_empty():
+			fails.append("pod landing made no breach")
 		var target: int = Interior.work_target(enemy, avatar_pos[1][1], false)
 		if target < 0:
 			fails.append("nothing to sabotage at the boarding point")
 			target = 0
 		var before: float = enemy.hp[target]
-		for i in 60:
+		for i in 60 * 5:
 			work(enemy.ship_id, target, 1.0 / 60.0)
 		if enemy.hp[target] >= before:
-			fails.append("sabotage did nothing")
+			# A closed door in reach takes the R press first; that is fine too.
+			var any_door := false
+			for k2 in enemy.doors:
+				if enemy.doors[k2] == Interior.DOOR_BROKEN:
+					any_door = true
+			if not any_door:
+				fails.append("sabotage did nothing")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)

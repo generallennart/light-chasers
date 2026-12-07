@@ -10,7 +10,8 @@ class_name Hazards
 ## State lives on the ship (host-simulated, synced to clients):
 ##   fires:    {Vector2i tile: strength 0..1}
 ##   breaches: {Vector2i tile: patch progress 0..1 (1 = sealed)}
-##   oxygen:   0..100
+##   air:      {Vector2i tile: oxygen 0..100} (per room, flows through open doors)
+##   oxygen:   0..100 (ship average, for HUDs)
 
 const Interior := preload("res://scripts/interior/interior.gd")
 
@@ -22,7 +23,9 @@ const FIRE_SPREAD_TIME := 8.0      # seconds between spread attempts
 const FIRE_SPREAD_CHANCE := 0.4
 const EXTINGUISH_TIME := 2.5       # seconds of R to put a full fire out
 const PATCH_TIME := 4.0            # seconds of R to seal a breach
-const O2_LOSS_PER_BREACH := 2.0    # percent per second
+const O2_BREACH_DRAIN := 18.0     # percent per second in the breached room
+const O2_FIRE_USE := 3.0           # fire burns the room's air
+const O2_FLOW := 1.2               # how fast air evens out through open doorways
 const O2_REFILL := 1.5             # percent per second with power, no breach
 const O2_DANGER := 20.0
 const SUFFOCATE_DAMAGE := 6.4      # crew HP per second below the danger line
@@ -69,20 +72,47 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			for t in s.fires.keys():
 				if randf() < FIRE_SPREAD_CHANCE:
 					var n: Vector2i = t + [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)].pick_random()
-					if Interior.walkable(s, n) and not s.fires.has(n):
+					# Closed doors hold fire back (FTL).
+					if Interior.walkable(s, n) and not s.fires.has(n) and not Interior.door_blocks(s, t, n):
 						_set_fire(s, n, 0.6)
-		# No air, no fire.
-		if s.oxygen < 5.0:
-			s.fires = {}
-	# Oxygen.
-	var open := 0
-	for t in s.breaches:
-		if s.breaches[t] < 1.0:
-			open += 1
-	if open > 0:
-		s.oxygen = maxf(0.0, s.oxygen - O2_LOSS_PER_BREACH * open * delta)
-	elif s.has_power():
-		s.oxygen = minf(100.0, s.oxygen + O2_REFILL * delta)
+		# Fire eats the room's air and dies without it.
+		var f: Dictionary = s.fires
+		for t in f.keys():
+			if s.air.get(t, 100.0) < 8.0:
+				_set_fire(s, t, 0.0)
+	_step_air(s, delta)
+
+
+## Oxygen per room: life support (needs the reactor) refills every room,
+## breaches vent theirs, and air flows between rooms through open doorways.
+static func _step_air(s: Node, delta: float) -> void:
+	var air: Dictionary = s.air.duplicate()
+	var layout: Dictionary = Interior.tiles(s)
+	for t in layout:
+		if not Interior.walkable(s, t):
+			continue
+		var v: float = air.get(t, 100.0)
+		if s.has_power():
+			v += O2_REFILL * delta
+		if s.breaches.has(t) and s.breaches[t] < 1.0:
+			v -= O2_BREACH_DRAIN * delta
+		if s.fires.has(t):
+			v -= O2_FIRE_USE * delta
+		air[t] = clampf(v, 0.0, 100.0)
+	for t in layout:
+		if not Interior.walkable(s, t):
+			continue
+		for d in [Vector2i(1, 0), Vector2i(0, 1)]:
+			var n: Vector2i = t + d
+			if air.has(n) and not Interior.door_blocks(s, t, n):
+				var flow: float = (air[t] - air[n]) * clampf(O2_FLOW * delta, 0.0, 0.5)
+				air[t] -= flow
+				air[n] += flow
+	s.air = air
+	var total := 0.0
+	for t in air:
+		total += air[t]
+	s.oxygen = total / maxf(1.0, air.size())
 
 
 ## Crew working in a room (host). Returns true if the R press went to a
@@ -130,9 +160,10 @@ static func work_label(s: Node, local: Vector3) -> String:
 ## Damage per second to a crew member standing at local on ship s.
 static func crew_damage(s: Node, local: Vector3) -> float:
 	var dmg := 0.0
-	if s.fires.has(Interior.tile_of(local)):
+	var t := Interior.tile_of(local)
+	if s.fires.has(t):
 		dmg += FIRE_CREW_DAMAGE
-	if s.oxygen < O2_DANGER:
+	if s.air.get(t, 100.0) < O2_DANGER:
 		dmg += SUFFOCATE_DAMAGE
 	return dmg
 

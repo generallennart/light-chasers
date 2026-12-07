@@ -128,7 +128,7 @@ func _cell_rect(c: Vector3i) -> Rect2:
 
 func _abbr(t: String) -> String:
 	return {"hull": "", "armor": "A", "helm": "H", "reactor": "R", "thruster": "T", "shield": "S",
-		"laser": "L", "cannon": "C", "rocket": "M", "pd": "PD", "clone": "+"}.get(t, t.left(1))
+		"laser": "L", "cannon": "C", "rocket": "M", "pd": "PD", "clone": "+", "medbay": "M+", "pod": "B"}.get(t, t.left(1))
 
 
 func _gui_input(event: InputEvent) -> void:
