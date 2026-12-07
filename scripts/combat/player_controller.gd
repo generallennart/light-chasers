@@ -500,7 +500,7 @@ func _process(delta: float) -> void:
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
 	# The split view draws the world itself; the main camera then only clears.
-	_camera.cull_mask = 0 if _split_on() else 0xFFFFF
+	_camera.cull_mask = 0 if _split_on() else (0xFFFFF & ~Clarity.LAYER_OUTSIDE)
 	_markers.visible = not _split_on()
 	_target_view.visible = not _split_on()
 	# The target cards replace the target panel in the split views.

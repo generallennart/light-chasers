@@ -1153,8 +1153,8 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var big := 1.6 if rel == REL_ME else 1.0
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
-	mesh.radius = (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24)) * big
-	mesh.height = (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8)) * big
+	mesh.radius = (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24)) * big * Clarity.FX * 0.7
+	mesh.height = (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8)) * big * Clarity.FX * 0.7
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1245,15 +1245,15 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var big := 1.5 if rel == REL_ME else 1.0
 	match kind:
 		IMPACT_HULL:
-			_flash(pos, col, 1.6 * big, 0.45)
-			_flash(pos, Color(1.0, 0.55, 0.15), 1.0 * big, 0.3)
+			_flash(pos, col, (1.6 * big) * Clarity.FX, 0.45)
+			_flash(pos, Color(1.0, 0.55, 0.15), (1.0 * big) * Clarity.FX, 0.3)
 		IMPACT_SHIELD:
-			_flash(pos, Color(0.55, 0.5, 1.0, 0.8), 2.0, 0.4)
-			_flash(pos, col, 1.0 * big, 0.35)
+			_flash(pos, Color(0.55, 0.5, 1.0, 0.8), (2.0) * Clarity.FX, 0.4)
+			_flash(pos, col, (1.0 * big) * Clarity.FX, 0.35)
 		IMPACT_ROCK:
-			_flash(pos, Color(0.75, 0.7, 0.6), 1.4, 0.35)
+			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
 		IMPACT_MISS:
-			_flash(pos, Color(col, 0.5), 0.7 * big, 0.3)
+			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -1338,7 +1338,7 @@ func _explode(pos: Vector3, size: float) -> void:
 
 @rpc("authority", "call_local", "unreliable")
 func _tracer_fx(a: Vector3, b: Vector3) -> void:
-	_flash(b, Color(0.5, 1.0, 0.9), 0.6, 0.12)
+	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
 
 
 func _flash(pos: Vector3, color: Color, size: float, time: float) -> void:

@@ -24,6 +24,13 @@ const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
+## Render layer for things only the OUTSIDE window may see (your hull
+## while you walk inside it). Main cameras leave it out then.
+const LAYER_OUTSIDE := 1 << 10
+## Size of shots and hit effects in metres per "unit": ships grew 3x with
+## the 3 m grid, so effects grow with them and keep their on-screen size.
+const FX := 3.0
+
 static func hull(team: int) -> Color:
 	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
 
