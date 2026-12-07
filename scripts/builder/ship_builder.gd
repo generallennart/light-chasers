@@ -91,6 +91,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_screenshot(a.trim_prefix("--shot="))
+		elif a == "--builder-selftest":
+			_selftest()
 
 
 # --- World ------------------------------------------------------------------------
@@ -788,3 +790,69 @@ func _screenshot(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit(0)
+
+
+## --builder-selftest: drives the editor with real mouse events, then
+## saves, reloads and checks the result. Prints BUILDER TEST PASS/FAIL.
+func _selftest() -> void:
+	await get_tree().process_frame
+	var fails := []
+	_new()
+	_set_tool("armor")
+	var target := Vector3i(3, 0, -1)
+	var screen := _camera.unproject_position(Vector3(target))
+	_click(screen, MOUSE_BUTTON_LEFT)
+	await get_tree().process_frame
+	if not cells.has(target) or cells[target][0] != "armor":
+		fails.append("left click did not place armour at %s (hover %s)" % [target, _hover])
+	if not cells.has(Vector3i(-3, 0, -1)):
+		fails.append("mirror did not place the left copy")
+	_click(screen, MOUSE_BUTTON_RIGHT)
+	await get_tree().process_frame
+	if cells.has(target) or cells.has(Vector3i(-3, 0, -1)):
+		fails.append("right click did not remove both copies")
+	_set_tool("laser")
+	_set_seat("gun3")
+	_set_layer(1)
+	var t2 := Vector3i(0, 1, 0)
+	_click(_camera.unproject_position(Vector3(t2)), MOUSE_BUTTON_LEFT)
+	await get_tree().process_frame
+	if not cells.has(t2) or cells[t2][1] != "gun3":
+		fails.append("laser for gunner 3 not placed on layer 1")
+	_set_layer(0)
+	_set_tool("shield")
+	_set_facing("left")
+	_snapshot()
+	cells[Vector3i(1, 0, 0)] = ["shield", "", "left"]
+	_do_undo()
+	if cells.has(Vector3i(1, 0, 0)):
+		fails.append("undo did not remove the last change")
+	design_name = "Selftest Probe"
+	if not _save():
+		fails.append("save failed")
+	DesignLib._loaded = false
+	var back := DesignLib.get_design("Selftest Probe")
+	if back.cells.size() != cells.size():
+		fails.append("reload has %d parts, editor %d" % [back.cells.size(), cells.size()])
+	if not "gun3" in back.seats:
+		fails.append("seats after reload: %s" % str(back.seats))
+	var code := DesignLib.from_code(DesignLib.to_code(back))
+	if code.cells.size() != back.cells.size():
+		fails.append("text code round trip lost parts")
+	DesignLib.delete("Selftest Probe")
+	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+func _click(pos: Vector2, button: MouseButton) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = pos
+	m.global_position = pos
+	get_viewport().push_input(m)
+	for pressed in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = button
+		e.pressed = pressed
+		e.position = pos
+		e.global_position = pos
+		get_viewport().push_input(e)

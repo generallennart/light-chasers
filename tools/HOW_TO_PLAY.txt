@@ -145,3 +145,24 @@ be shot down by point defence. Firing drains gun power and shields drain
 shield power: someone has to carry power cells.
 A destroyed ship is rebuilt after 20 s; you respawn after 10 s.
 Esc frees the mouse. The host can press B to switch bots on or off.
+
+SCENARIOS (menu, host only): pick which fleets fight, e.g. "4 small ships
+vs Behemoth Lighthouse". "Play the other side" swaps the fleets. "Duel" lets
+you pick your ship and the enemy ship from every preset and saved design.
+The line under the picker shows both sides' crew seats and total value.
+
+SHIP BUILDER (menu button "Ship builder"):
+  Left click places the chosen part (drag to paint), right click removes,
+  right drag turns the view, wheel zooms. 1-0, -, = and Backspace pick parts.
+  Q / E go a layer down / up. Layer 0 is the crew deck: crew walk on its
+  hull tiles; guns above or below are reached through hatches.
+  M mirrors left/right (on by default). Tab picks which seat fires a new
+  weapon: P = pilot (shoots straight ahead), 1-4 = gunners (aim freely).
+  F turns a shield: Auto faces outward, or pick front/right/back/left. The
+  blue fans on the grid show what your shields cover.
+  The right panel shows class, speed, value, control (how much crew the
+  guns need, from the design bible, not enforced yet) and any problems.
+  Save keeps the ship (presets are copied as "mk2"). Copy code puts a text
+  code on the clipboard for Discord; Paste code loads one.
+  TEST (T) saves and flies the ship at once against the ship you pick:
+  fighting back, holding still, or flying without shooting.
