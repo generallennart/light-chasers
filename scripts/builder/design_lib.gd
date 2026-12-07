@@ -16,20 +16,20 @@ const FACINGS := ["", "front", "right", "back", "left"]
 const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0)}
 const WEAPONS := ["laser", "cannon", "rocket"]
 
-## Cost and control from the design bible (value = recipe in materials;
-## cp = control points the part needs, helms supply). Shown, not enforced.
+## Value from the design bible (recipe in materials). Control costs live in
+## Defs.MODULES ("cp"); the "cp" here is only the bible's reference number.
 const BIBLE := {
 	"hull": {"value": 4, "cp": 0}, "armor": {"value": 10, "cp": 0},
-	"helm": {"value": 60, "cp": 0, "cp_supply": 10}, "reactor": {"value": 80, "cp": 0},
+	"helm": {"value": 60, "cp": 0}, "bridge": {"value": 150, "cp": 0}, "command": {"value": 390, "cp": 0},
+	"reactor": {"value": 80, "cp": 0},
 	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
 	"pod": {"value": 55, "cp": 2},
 }
-const CP_PER_PLAYER := 4
 
 ## Two-letter codes used by the text layouts in designs.gd.
-const CODES := {"h": "hull", "#": "armor", "H": "helm", "R": "reactor", "T": "thruster",
+const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "command", "R": "reactor", "T": "thruster",
 	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
 	"M": "medbay", "O": "pod"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
@@ -150,15 +150,14 @@ static func stats(d: Dictionary) -> Dictionary:
 	var count := {}
 	var value := 0
 	var cp_cost := 0
-	var helms := 0
+	var brain_cp := 0
 	var guns := {}
 	for c in cells:
 		count[c[0]] = count.get(c[0], 0) + 1
 		var b: Dictionary = BIBLE.get(c[0], {})
 		value += int(b.get("value", 0))
-		cp_cost += int(b.get("cp", 0))
-		if c[0] == "helm":
-			helms += 1
+		cp_cost += int(Defs.MODULES[c[0]].get("cp", 0))
+		brain_cp = maxi(brain_cp, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
 		if c[0] in WEAPONS:
 			guns[c[4]] = guns.get(c[4], []) + [c[0]]
 	var seats := seats_of(cells)
@@ -171,7 +170,7 @@ static func stats(d: Dictionary) -> Dictionary:
 		hp += float(Defs.MODULES[c[0]].hp)
 	return {
 		"tiles": cells.size(), "count": count, "value": value, "seats": seats,
-		"cp_cost": cp_cost, "cp_supply": helms * 10 + seats.size() * CP_PER_PLAYER,
+		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
 		"shield": count.get("shield", 0) * float(Defs.MODULES.shield.shield_hp),
 		"hp": hp, "guns": guns, "class": class_of(cells),
@@ -189,8 +188,8 @@ static func check(d: Dictionary) -> Dictionary:
 	var n := {}
 	for c in cells:
 		n[c[0]] = n.get(c[0], 0) + 1
-	if n.get("helm", 0) == 0:
-		errors.append("No helm: nobody can fly it (and losing it ends the ship).")
+	if n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) == 0:
+		errors.append("No helm, bridge or command deck: nobody can fly it.")
 	if n.get("reactor", 0) == 0:
 		errors.append("No reactor: no power, and the ship counts as dead.")
 	if n.get("thruster", 0) == 0:
@@ -204,7 +203,7 @@ static func check(d: Dictionary) -> Dictionary:
 	# Connected to the helm, face to face.
 	var start := -1
 	for i in cells.size():
-		if cells[i][0] == "helm":
+		if cells[i][0] in Defs.BRAINS:
 			start = i
 			break
 	if start >= 0:
@@ -223,7 +222,7 @@ static func check(d: Dictionary) -> Dictionary:
 			errors.append("%d part(s) not connected to the helm (they would break off)." % loose)
 	# The heart and the brain: warn when exposed on the outer hull.
 	for c in cells:
-		if c[0] in ["helm", "reactor"]:
+		if c[0] in ["helm", "bridge", "command", "reactor"]:
 			var p := Vector3i(c[1], c[2], c[3])
 			var open := 0
 			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
@@ -243,7 +242,7 @@ static func check(d: Dictionary) -> Dictionary:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
-		warnings.append("Control: needs %d CP, a full crew gives %d (bible numbers, not enforced yet)." % [s.cp_cost, s.cp_supply])
+		warnings.append("Control: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a helm (10)." % [s.cp_cost, s.cp_supply])
 	return {"errors": errors, "warnings": warnings}
 
 

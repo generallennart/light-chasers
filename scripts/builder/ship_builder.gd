@@ -9,14 +9,16 @@ extends Node3D
 
 const MENU := "res://scenes/main_menu.tscn"
 const ARENA := "res://scenes/combat_arena.tscn"
-const PARTS := ["hull", "armor", "helm", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod"]
-const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "reactor": "Reactor",
+const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod"]
+const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
 	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay"}
 const PART_HELP := {
 	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
-	"helm": "The brain: the pilot sits here. Lose every helm and the ship is out.",
+	"helm": "A brain: the pilot sits here, 10 control. Lose every helm/bridge/command deck and the ship is out.",
+	"bridge": "Bigger brain: 24 control for the crew's systems, 300 HP. Extra helms are backup brains.",
+	"command": "Behemoth brain: 50 control, 600 HP.",
 	"reactor": "The heart: power for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"thruster": "9 thrust. More thrusters per tile = faster and turns better.",
 	"shield": "200 HP arc, 80 degrees each side of its facing. Regrows after 1.5 s without hits.",
@@ -164,7 +166,7 @@ func _rebuild() -> void:
 		var mat := StandardMaterial3D.new()
 		var col: Color = Defs.MODULES[e[0]].color
 		mat.albedo_color = col
-		if e[0] in ["helm", "reactor"]:
+		if e[0] in ["helm", "bridge", "command", "reactor"]:
 			mat.emission_enabled = true
 			mat.emission = col
 			mat.emission_energy_multiplier = 0.6
@@ -180,13 +182,13 @@ func _rebuild() -> void:
 		if e[0] in DesignLib.WEAPONS:
 			text = {"helm": "P", "gun1": "1", "gun2": "2", "gun3": "3", "gun4": "4"}.get(e[1], "?")
 			tcol = SEAT_COLORS.get(e[1], Color.WHITE)
-		elif e[0] == "helm":
-			text = "HELM"
+		elif e[0] in Defs.BRAINS:
+			text = {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND"}[e[0]]
 		elif e[0] == "reactor":
 			text = "REACTOR"
 		elif e[0] == "shield":
 			text = {"": "S", "front": "S^", "back": "Sv", "left": "<S", "right": "S>"}.get(e[2], "S")
-		if text != "" and (on_layer or e[0] in ["helm", "reactor"]):
+		if text != "" and (on_layer or e[0] in ["helm", "bridge", "command", "reactor"]):
 			var l := Label3D.new()
 			l.text = text
 			l.font_size = 64 if text.length() == 1 else 40
@@ -364,16 +366,10 @@ func _key(event: InputEventKey) -> void:
 	var k := event.keycode
 	if event.ctrl_pressed and k == KEY_Z:
 		_do_undo()
-	elif k >= KEY_1 and k <= KEY_9:
-		_set_tool(PARTS[k - KEY_1])
-	elif k == KEY_0:
-		_set_tool(PARTS[9])
-	elif k == KEY_MINUS:
-		_set_tool(PARTS[10])
-	elif k == KEY_EQUAL:
-		_set_tool(PARTS[11])
-	elif k == KEY_BACKSPACE:
-		_set_tool(PARTS[12])
+	elif (k >= KEY_1 and k <= KEY_9) or k in [KEY_0, KEY_MINUS, KEY_EQUAL, KEY_BACKSPACE]:
+		var keyed := PARTS.filter(func(p): return not p in ["bridge", "command"])
+		var idx: int = {KEY_0: 9, KEY_MINUS: 10, KEY_EQUAL: 11, KEY_BACKSPACE: 12}.get(k, k - KEY_1)
+		_set_tool(keyed[idx])
 	elif k == KEY_Q or k == KEY_PAGEDOWN:
 		_set_layer(layer - 1)
 	elif k == KEY_E or k == KEY_PAGEUP:
@@ -440,10 +436,10 @@ func _build_ui() -> void:
 	var lbox := VBoxContainer.new()
 	left.add_child(lbox)
 	_title(lbox, "PARTS")
-	var keys := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"]
+	var keys := ["1", "2", "3", "", "", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"]
 	for i in PARTS.size():
 		var b := Button.new()
-		b.text = "%s  %s" % [keys[i], PART_NAMES[PARTS[i]]]
+		b.text = ("%s  %s" % [keys[i], PART_NAMES[PARTS[i]]]) if keys[i] != "" else "     " + PART_NAMES[PARTS[i]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
 		b.add_theme_color_override("font_color", Defs.MODULES[PARTS[i]].color.lightened(0.3))

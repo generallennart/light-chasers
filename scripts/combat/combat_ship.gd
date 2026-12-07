@@ -168,7 +168,7 @@ func _build_visuals() -> void:
 		box.mesh = bm
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = def.color.lerp(team_color, 0.25)
-		if types[i] in ["helm", "reactor", "shield", "clone", "thruster"]:
+		if types[i] in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
 		box.material_override = mat
@@ -288,7 +288,7 @@ func _flash_module(i: int) -> void:
 
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
-	var groups := {"Helm": ["helm"], "Reactor": ["reactor"], "Thrusters": ["thruster"],
+	var groups := {"Helm": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
 		"Guns": ["laser", "cannon", "rocket"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
 	var out := []
 	for g in groups:
@@ -436,7 +436,7 @@ func simulate(delta: float, arena: Node) -> void:
 	var helm: Dictionary = inputs.get("helm", {})
 	var mass := float(types.size())
 	var thrusters := count_alive("thruster")
-	var can_steer := count_alive("helm") > 0
+	var can_steer := count_brains() > 0
 	var thrust := 0.0
 	for i in types.size():
 		if types[i] == "thruster" and hp[i] > 0.0:
@@ -607,6 +607,14 @@ func _unpack_charges() -> void:
 
 func is_online(i: int) -> bool:
 	return i >= online.size() or online[i] == 1
+
+
+## Working command parts (helm, bridge, command deck).
+func count_brains() -> int:
+	var n := 0
+	for b in Defs.BRAINS:
+		n += count_alive(b)
+	return n
 
 
 func cp_supply() -> int:
@@ -819,7 +827,7 @@ func _check_destroyed(arena: Node) -> void:
 		return
 	# Critical systems, Cosmoteer style: without its helm (brain) or reactor
 	# (heart) the ship is out. Also out when most of it is wrecked.
-	if health_fraction() < 0.35 or count_alive("helm") == 0 or count_alive("reactor") == 0:
+	if health_fraction() < 0.35 or count_brains() == 0 or count_alive("reactor") == 0:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)
