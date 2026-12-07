@@ -105,7 +105,7 @@ func shown_target() -> Node:
 	return best
 
 
-func _place_cameras(delta: float, _seat: String) -> void:
+func _place_cameras(delta: float, seat: String) -> void:
 	if mine == null:
 		# Dead: both halves watch the middle of the arena.
 		var t := Time.get_ticks_msec() / 6000.0
@@ -132,8 +132,11 @@ func _place_cameras(delta: float, _seat: String) -> void:
 	var dist := r * FIT / (tan(deg_to_rad(FOV) / 2.0) * aspect)
 	dist *= controller._zoom
 	_cams[0].global_transform = Transform3D(_basis, mine.global_position + _basis.z * dist)
-	if Clarity.view == Clarity.View.SPLIT_FLY:
-		var chase: Transform3D = mine.global_transform.translated_local(Vector3(0, mine.radius * 0.45, mine.radius * 2.4))
+	if Clarity.view == Clarity.View.SPLIT and seat == "helm":
+		# Behind and above, tipped down a little, so the ship sits just
+		# below the middle of the half and clear of the panels.
+		var chase: Transform3D = mine.global_transform.translated_local(Vector3(0, mine.radius * 0.6, mine.radius * 2.8) * controller._zoom)
+		chase.basis = chase.basis * Basis(Vector3.RIGHT, -0.14)
 		_fly_xform = _fly_xform.interpolate_with(chase, clampf(delta * 12.0, 0.0, 1.0))
 		_cams[0].global_transform = _fly_xform
 		_cams[0].fov = 70.0
@@ -264,6 +267,16 @@ func _draw() -> void:
 			var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
 			_label(font, p + Vector2(r + 6, -r), "%s  %d%%" % [hover_ship.types[hover_tile].to_upper(), roundi(frac * 100)], Color.WHITE, 18)
 			_label(font, p + Vector2(r + 6, -r + 20), "click: fire   right click: declare for crew", Color(1, 1, 1, 0.7), 13)
+	# Pilot: where the nose guns point, at the target's distance, in both halves.
+	if controller.my().get("seat", "") == "helm":
+		var reach: float = mine.global_position.distance_to(target.global_position) if target else 150.0
+		var nose: Vector3 = mine.global_position - mine.global_basis.z * reach
+		for i in 2:
+			var np = _project(i, nose)
+			if np != null and half_rect(i).has_point(np):
+				draw_arc(np, 10.0, 0, TAU, 20, Color(0.4, 1.0, 0.5, 0.9), 2.0)
+				draw_line(np + Vector2(-16, 0), np + Vector2(-6, 0), Color(0.4, 1.0, 0.5, 0.9), 2.0)
+				draw_line(np + Vector2(16, 0), np + Vector2(6, 0), Color(0.4, 1.0, 0.5, 0.9), 2.0)
 	if aim_point != null:
 		var ai := 0 if half_rect(0).has_point(get_viewport().get_mouse_position()) else 1
 		var ap = _project(ai, aim_point)

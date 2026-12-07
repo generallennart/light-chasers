@@ -439,6 +439,7 @@ func _process(delta: float) -> void:
 	_camera.cull_mask = 0 if _split_on() else 0xFFFFF
 	_markers.visible = not _split_on()
 	_target_view.visible = not _split_on()
+	_cross.visible = not _split_on()
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -451,7 +452,7 @@ func _process(delta: float) -> void:
 	# Split view: the ship headers own the top of the screen, so the HUD text
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
-	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 70.0) if _split_on() else Vector2(20, 16)
+	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 24.0 - _hud.size.y) if _split_on() else Vector2(20, 16)
 	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
