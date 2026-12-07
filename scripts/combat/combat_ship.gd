@@ -48,17 +48,34 @@ var fires: Dictionary = {}
 var breaches: Dictionary = {}
 var oxygen := 100.0
 var air: Dictionary = {}
+## Boarding pod bay loaded with a power cell (needed to launch).
+var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
 var fire_clock := 0.0
 var shield_hit_time := -10.0
+## Directional shields: one entry per shield generator (module index), with
+## its own strength. shield_hp / shield_max stay as totals for HUDs.
+var shield_mods: PackedInt32Array = []
+var shield_arc_hp: PackedFloat32Array = []
+var _arc_delay: PackedFloat32Array = []
+## Interior state packed for the network (a dictionary each was too big).
+var air_bytes: PackedByteArray = []:
+	set(v):
+		air_bytes = v
+		if not multiplayer.is_server():
+			_unpack_air()
+var door_bytes: PackedByteArray = []:
+	set(v):
+		door_bytes = v
+		if not multiplayer.is_server():
+			_unpack_doors()
 
 # Host-only simulation state.
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
 var _last_volley: Dictionary = {}   # seat -> volley counter already fired
 var _queued: Array = []             # [delay, module, dir] shots of a burst still to fire
-var shield_delay := 0.0
 var radius := 4.0
 ## seat -> latest input dictionary (set by Arena from players or bots)
 var inputs: Dictionary = {}
@@ -93,6 +110,9 @@ func setup(data: Dictionary) -> void:
 		hit_time.append(-10.0)
 		if c[0] == "shield":
 			shield_max += Defs.MODULES.shield.shield_hp
+			shield_mods.append(types.size() - 1)
+			shield_arc_hp.append(Defs.MODULES.shield.shield_hp)
+			_arc_delay.append(0.0)
 		radius = maxf(radius, Vector3(c[1], c[2], c[3]).length() + 1.5)
 	shield_hp = shield_max
 	_build_visuals()
@@ -283,7 +303,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen", ":shield_power", ":air", ":doors"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -406,16 +426,24 @@ func simulate(delta: float, arena: Node) -> void:
 	rotate_object_local(Vector3.FORWARD, ang_velocity.z * delta)
 	quaternion = quaternion.normalized()
 
-	# Shields regenerate after a pause, only with power.
-	shield_max = Defs.MODULES.shield.shield_hp * count_alive("shield")
-	shield_delay -= delta
+	# Shields: each generator's arc regenerates on its own after a pause,
+	# only with the reactor running and shield power in the bank.
 	var shields_on := has_power() and shield_power > 0.0
-	if shields_on and shield_delay <= 0.0 and shield_max > 0.0 and shield_hp < shield_max:
-		var regen: float = Defs.MODULES.shield.regen * count_alive("shield") * delta
-		shield_hp = minf(shield_max, shield_hp + regen)
-		shield_power = maxf(0.0, shield_power - regen * Defs.FUEL_PER_SHIELD_HP)
-	if shield_max <= 0.0 or not shields_on:
-		shield_hp = 0.0
+	var arc_max: float = Defs.MODULES.shield.shield_hp
+	shield_max = 0.0
+	var total := 0.0
+	for a in shield_mods.size():
+		if hp[shield_mods[a]] <= 0.0 or not shields_on:
+			shield_arc_hp[a] = 0.0
+			continue
+		shield_max += arc_max
+		_arc_delay[a] -= delta
+		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < arc_max:
+			var regen: float = Defs.MODULES.shield.regen * delta
+			shield_arc_hp[a] = minf(arc_max, shield_arc_hp[a] + regen)
+			shield_power = maxf(0.0, shield_power - regen * Defs.FUEL_PER_SHIELD_HP)
+		total += shield_arc_hp[a]
+	shield_hp = total
 
 	# Aim and weapons.
 	var g1: Dictionary = inputs.get("gun1", {})
@@ -505,6 +533,44 @@ func shield_up() -> bool:
 	return shield_hp > 1.0 and alive
 
 
+# --- Interior state on the network -------------------------------------------------
+
+const _Interior := preload("res://scripts/interior/interior.gd")
+
+
+## Host: pack room air (0..255) and door states into bytes, in layout order.
+func pack_interior() -> void:
+	var a := PackedByteArray()
+	for t in _Interior.tiles(self):
+		if _Interior.walkable(self, t):
+			a.append(clampi(roundi(air.get(t, 100.0) * 2.55), 0, 255))
+	if a != air_bytes:
+		air_bytes = a
+	var d := PackedByteArray()
+	for k in _Interior.door_edges(self):
+		d.append(doors.get(k, 0) + 1)
+	if d != door_bytes:
+		door_bytes = d
+
+
+func _unpack_air() -> void:
+	var out := {}
+	var n := 0
+	for t in _Interior.tiles(self):
+		if _Interior.walkable(self, t) and n < air_bytes.size():
+			out[t] = air_bytes[n] / 2.55
+			n += 1
+	air = out
+
+
+func _unpack_doors() -> void:
+	var out := {}
+	var edges: Array = _Interior.door_edges(self)
+	for n in mini(edges.size(), door_bytes.size()):
+		out[edges[n]] = door_bytes[n] - 1
+	doors = out
+
+
 func shield_radius() -> float:
 	return radius + 1.0
 
@@ -536,10 +602,44 @@ func damage_module(i: int, amount: float, splash: float, arena: Node) -> void:
 	_check_destroyed(arena)
 
 
-func damage_shield(amount: float) -> void:
-	shield_hp = maxf(0.0, shield_hp - amount)
-	shield_delay = Defs.MODULES.shield.regen_delay
+func damage_shield(amount: float, arc := -1) -> void:
+	if arc < 0:
+		arc = 0
+	if arc >= shield_arc_hp.size():
+		return
+	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
+	_arc_delay[arc] = Defs.MODULES.shield.regen_delay
+	shield_hp = 0.0
+	for v in shield_arc_hp:
+		shield_hp += v
 	_shield_hit.rpc()
+
+
+## Outward facing of shield arc a, ship-local.
+func arc_dir(a: int) -> Vector3:
+	var c := Vector3(cells[shield_mods[a]])
+	c.y = 0.0
+	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
+
+
+## The shield arc that covers a point (world space), or -1. With min_frac,
+## only arcs at least that strong count (pods slip through weak ones).
+func shield_arc_for(world: Vector3, min_frac := 0.0) -> int:
+	if not alive:
+		return -1
+	var local := global_transform.affine_inverse() * world
+	local.y *= 0.3   # cones are generous up and down
+	var dir := local.normalized()
+	var best := -1
+	var best_dot := cos(deg_to_rad(Defs.SHIELD_ARC_DEG))
+	for a in shield_mods.size():
+		if shield_arc_hp[a] <= 1.0 or shield_arc_hp[a] < min_frac * Defs.MODULES.shield.shield_hp:
+			continue
+		var d := arc_dir(a).dot(dir)
+		if d >= best_dot:
+			best_dot = d
+			best = a
+	return best
 
 
 @rpc("authority", "call_local", "unreliable")

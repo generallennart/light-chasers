@@ -179,7 +179,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 		var score := INF
 		if friendly:
 			var is_gun: bool = Defs.MODULES[s.types[i]].has("weapon")
-			if carrying and frac > 0.0 and ((is_gun and s.fuel < 100.0) or (s.types[i] == "shield" and s.shield_power < 100.0)):
+			if carrying and frac > 0.0 and ((is_gun and s.fuel < 100.0) or (s.types[i] == "shield" and s.shield_power < 100.0) or (s.types[i] == "pod" and not s.pod_loaded)):
 				score = -10.0 + d
 			elif frac < 1.0:
 				score = frac * 10.0 + d * 0.1

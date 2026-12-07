@@ -169,7 +169,7 @@ func _set_buttons(enabled: bool) -> void:
 	_play.disabled = not enabled
 
 
-## Supports: --name=X  --bots=0|1|2  --play  --offline  --host  --join=IP  (after "--" on the command line)
+## Supports: --name=X  --bots=0|1|2|3|4  --play  --offline  --host  --join=IP  (after "--" on the command line)
 func _handle_command_line() -> void:
 	var args := OS.get_cmdline_user_args()
 	for a in args:

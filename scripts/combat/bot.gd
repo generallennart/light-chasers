@@ -60,6 +60,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 static func _volley(ship: Node, seat: String, want: bool) -> int:
 	var key := "bot_volley_" + seat
 	var n: int = ship.get_meta(key, 0)
+	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
+		return n  # Moving target dummies never shoot.
 	if want and ship.seat_full_charge(seat) >= 1.0:
 		n += 1
 		ship.set_meta(key, n)

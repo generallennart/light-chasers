@@ -671,7 +671,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		for i in Interior.tiles(ship).get(Interior.tile_of(_walk_pos), []):
 			if ship.types[i] == "pod" and ship.hp[i] > 0.0:
 				on_pod = true
-		lines.append("G: LAUNCH BOARDING POD at the target (range %d m)" % roundi(Defs.POD_RANGE) if on_pod else "To board an enemy: go to the BOARDING POD room and press G")
+		if on_pod:
+			lines.append(_pod_hint(ship))
+		else:
+			lines.append("To board an enemy: carry a power cell to the BOARDING POD room, then press G there")
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2)
 		lines.append("Q: %s this door   L: lock down / open all doors" % ("open" if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close") if not door.is_empty() else "L: lock down / open all doors (closed doors stop boarders, fire and air)")
 	else:
@@ -843,3 +846,17 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if Net.is_offline_session():
 		lines.append("Offline practice")
 	return "\n".join(lines)
+
+
+func _pod_hint(ship: Node) -> String:
+	if not ship.pod_loaded:
+		return "BOARDING POD is empty: bring a power cell from the reactor (hold R) to load it"
+	var t = arena.ships.get(ship.target_id)
+	if t == null or not t.alive:
+		return "BOARDING POD loaded: lock a target (T), then press G"
+	var d: float = ship.global_position.distance_to(t.global_position)
+	if d > Defs.POD_RANGE:
+		return "BOARDING POD loaded: target too far (%d / %d m)" % [roundi(d), roundi(Defs.POD_RANGE)]
+	if t.shield_arc_for(ship.global_position, Defs.POD_SHIELD_PASS) >= 0:
+		return "G: LAUNCH POD - WARNING: their shield faces you and will bounce it. Break that shield first!"
+	return "G: LAUNCH BOARDING POD at %s (%d m) - their shield on this side is down" % [t.display_name(), roundi(d)]

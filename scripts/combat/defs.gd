@@ -40,6 +40,11 @@ const WEAPONS := {
 ## one after another, starting 1.5 s after the last hit: a volley has to land
 ## its shield-breaking shots together, or the layer is back.
 const SHIELD_LAYER := 100.0
+## Directional shields (Cosmoteer): each generator covers a cone facing out
+## from the ship's centre through the generator. Half-angle in degrees.
+const SHIELD_ARC_DEG := 80.0
+## Pods slip through an arc below this fraction of its strength.
+const POD_SHIELD_PASS := 0.5
 
 ## Aim helper: a volley fired within this angle of the declared target tile
 ## is steered onto it (with lead). Radians.
@@ -82,6 +87,7 @@ const POD_RANGE := 260.0
 const POD_SPEED := 60.0
 const POD_COOLDOWN := 25.0
 const POD_HP := 12.0             # point defence can shoot pods down
+const POD_COUNTDOWN := 3.0       # warning before a pod leaves (the target is told)
 const PD_RANGE := 45.0
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5

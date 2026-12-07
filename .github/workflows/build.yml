@@ -51,7 +51,7 @@ jobs:
           unzip -q win.zip -d /tmp/win
           cp /tmp/win/Godot_v${GODOT_VERSION}-stable_win64.exe dist/LightChasers-windows/LightChasers.exe
           cp /usr/local/bin/godot dist/LightChasers-linux/LightChasers
-          cp tools/HOW_TO_PLAY.txt tools/Play.bat tools/Play-Test.bat dist/LightChasers-windows/
+          cp tools/HOW_TO_PLAY.txt tools/Play.bat tools/Play-Test.bat tools/Play-Targets.bat dist/LightChasers-windows/
           cp tools/HOW_TO_PLAY.txt dist/LightChasers-linux/
 
       - uses: actions/upload-artifact@v4

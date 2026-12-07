@@ -9,11 +9,16 @@ Otherwise you start a game and the others join you.
 
 Play-Test.bat starts an offline game: just you and bots, nothing hosted,
 no network needed.
+Play-Targets.bat starts an offline game against TARGET DUMMIES: enemy ships
+that don't shoot back. Press B in game to switch between still dummies and
+dummies that fly around.
 
-BOTS: the host picks one of three settings in the menu (or presses B in game):
+BOTS: the host picks one of five settings in the menu (or presses B in game):
   Off                    - only humans
   Fill every empty seat  - bots on both teams (default)
   Only the smaller team  - evens out uneven teams, for example 3 vs 4
+  Target dummies         - enemy ships sit still and never shoot
+  Moving dummies         - enemy ships fly around but never shoot
 Every player sees the setting on screen and is told when it changes.
 
 Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
@@ -72,9 +77,28 @@ INSIDE:  F leaves your seat and you stand INSIDE the ship. Every part is a
          Heavy hits start fires (they spread and burn parts and crew) and
          tear breaches (they vent oxygen; without air everyone inside
          chokes). The panels show fires (orange) and breaches (blue rings).
-BOARDING: G shoots a boarding line into the nearest ship within 90 m: you
-         come in through its hull, on the side facing your ship. Hold R
-         there to sabotage, left click shoots enemy crew. G takes you back.
+DOORS:   every room has doors, closed by default. Your crew walks through
+         them; enemies must stand at one and hold R to break it. Q opens or
+         closes the door next to you, L locks down (or opens) every door.
+         Closed doors also stop fire and keep the air in. Hold R on a broken
+         door to mend it. MEDBAY rooms (M+) heal everyone of your crew who
+         stands in them.
+CRITICAL: lose the HELM or the REACTOR and the ship is out. A dying reactor
+         EXPLODES and wrecks the rooms around it.
+SHIELDS: each shield generator guards one SIDE of the ship (the side it
+         sits on). Hit a side whose shield is down to reach the hull. The
+         shield pips in the panels show the total.
+BOARDING: you can't just jump over. You need a BOARDING POD bay (B) and:
+         1. carry a power cell from the reactor into the pod bay (hold R),
+         2. lock a target within 260 m and declare the room you want to hit,
+         3. stand in the bay and press G. The target is warned, after 3 s
+            the pod flies. Point defence can shoot it down, and a healthy
+            shield on the side facing you bounces it: break that shield
+            first. The HUD in the pod bay tells you if it will bounce.
+         The pod smashes into the room you aimed at (a hull breach). There
+         is no way back: break doors (hold R), sabotage machines (hold R),
+         shoot their crew (left click). Their medbay and doors are their
+         advantage. The bay needs 25 s and a new cell for the next pod.
 
 EVERYONE: T locks the enemy in your crosshair for your whole crew: it shows
          live in the target window (top right) with its parts below.

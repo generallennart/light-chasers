@@ -21,9 +21,14 @@ var player_name := "Pilot"
 ## peer_id -> name. Kept in sync by the host.
 var players: Dictionary = {}
 ## Match settings chosen by the host. Every player always sees them.
-## bots: 0 = off, 1 = fill every empty seat, 2 = only the team with fewer players
+## bots: 0 = off, 1 = fill every empty seat, 2 = only the team with fewer players,
+## 3 = target dummies (no bots; enemy ships sit still), 4 = moving dummies
+## (bots fly the enemy ships but never fire; no bots on human teams)
 var settings: Dictionary = {"bots": 1}
-const BOT_MODES := ["Off", "Fill every empty seat", "Only the smaller team"]
+const BOT_MODES := ["Off", "Fill every empty seat", "Only the smaller team",
+	"Target dummies (enemies hold still)", "Moving dummies (enemies fly, never shoot)"]
+const BOTS_DUMMIES := 3
+const BOTS_MOVING_DUMMIES := 4
 
 signal settings_changed(note: String)
 
