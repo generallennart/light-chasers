@@ -31,6 +31,19 @@ const LAYER_OUTSIDE := 1 << 10
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0
 
+## Plays a HUD sound from the art thread's Sfx (assets/scripts/sfx.gd) when
+## it exists; silent otherwise, so this works on any branch.
+static var _sfx: Script = null
+static var _sfx_checked := false
+
+static func sound(name: String) -> void:
+	if not _sfx_checked:
+		_sfx_checked = true
+		if ResourceLoader.exists("res://assets/scripts/sfx.gd"):
+			_sfx = load("res://assets/scripts/sfx.gd")
+	if _sfx:
+		_sfx.call("ui", name)
+
 static func hull(team: int) -> Color:
 	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
 

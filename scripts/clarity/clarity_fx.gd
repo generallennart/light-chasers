@@ -59,7 +59,16 @@ func _my_ship() -> Node:
 	return arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 
 
+var _last_lock := -1
+
+
 func _process(delta: float) -> void:
+	# A short chime whenever your ship's target changes (anyone locks).
+	var ms := _my_ship()
+	if ms:
+		if ms.target_id != _last_lock and _last_lock != -1 and ms.target_id != 0:
+			Clarity.sound("ui_lock")
+		_last_lock = ms.target_id
 	_tick -= delta
 	if _tick <= 0.0:
 		_tick = 0.2
