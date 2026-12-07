@@ -103,8 +103,19 @@ func _draw() -> void:
 				col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - frac) * 2.0, 0, 1))
 			if frac <= 0.0:
 				col = Color(0.15, 0.12, 0.12)
-			draw_rect(r, col.darkened(0.35))
-			draw_rect(r, col, false, 1.5)
+			var off: bool = frac > 0.0 and not _ship.is_online(i)
+			if off:
+				# OFFLINE (no control): dark tile, diagonal hatching.
+				draw_rect(r, Color(0.13, 0.14, 0.17))
+				var sz := r.size.x
+				for o in [-sz * 0.5, 0.0, sz * 0.5]:
+					var x0 := maxf(o, 0.0)
+					var x1 := minf(sz, sz + o)
+					draw_line(r.position + Vector2(x0, sz - (x0 - o)), r.position + Vector2(x1, sz - (x1 - o)), Color(0.6, 0.62, 0.68, 0.75), 1.0)
+				draw_rect(r, Color(0.6, 0.62, 0.68), false, 1.0)
+			else:
+				draw_rect(r, col.darkened(0.35))
+				draw_rect(r, col, false, 1.5)
 			draw_string(font, r.position + Vector2(3, r.size.y - 6), _abbr(_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(_cell * 0.46, 7.0, 10.0)), Color.WHITE)
 			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
 			var age: float = now - (_ship.hit_time[i] if i < _ship.hit_time.size() else -10.0)
