@@ -632,8 +632,6 @@ func cruise_mult(ship: Node) -> float:
 func jump_allowed(ship: Node) -> String:
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
-	if Defs.MODULES.has("jump") and ship.count_alive("jump") == 0:
-		return "No working jump drive"
 	var nj := nearest_jump(ship.global_position)
 	if nj[0] < 0:
 		return "No jump lanes here"

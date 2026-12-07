@@ -142,13 +142,40 @@ func _spawn_teams() -> void:
 		var side := inward.cross(Vector3.UP).normalized()
 		for k in per_team:
 			var pos := op + inward * 140.0 + side * (k - (per_team - 1) * 0.5) * 45.0
-			arena.spawn_ship_at(t, STARTERS[k % STARTERS.size()], {}, pos, yaw)
+			var d: String = STARTERS[k % STARTERS.size()]
+			arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), pos, yaw)
 		var n_spare := spare_count(per_team)
 		for k in n_spare:
 			var pos := op - inward * 110.0 + side * (k - (n_spare - 1) * 0.5) * 45.0
-			var id: int = arena.spawn_ship_at(t, STARTERS[(k + 1) % STARTERS.size()], {}, pos, yaw)
+			var d: String = STARTERS[(k + 1) % STARTERS.size()]
+			var id: int = arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), pos, yaw)
 			spares[id] = true
 		arena.log_event("team_spawned", {"team": t, "system": galaxy.system(sys).name, "ships": per_team, "spares": n_spare})
+
+
+## Starters must be able to jump (bible). Until the presets carry a jump
+## drive, a galaxy match fits one at the stern of the main deck.
+static func with_jump_drive(d: Dictionary) -> Dictionary:
+	if not Defs.MODULES.has("jump"):
+		return d
+	for c in d.cells:
+		if int(Defs.MODULES.get(c[0], {}).get("jump", 0)) >= d.cells.size() + 1:
+			return d
+	var out := d.duplicate(true)
+	var taken := {}
+	var rear := -999
+	for c in out.cells:
+		taken[Vector3i(c[1], c[2], c[3])] = true
+		if c[2] == 0:
+			rear = maxi(rear, c[3])
+	for x in [0, 1, -1, 2, -2]:
+		for z in range(rear, -999, -1):
+			if taken.has(Vector3i(x, 0, z)):
+				if not taken.has(Vector3i(x, 0, z + 1)):
+					out.cells.append(["jump", x, 0, z + 1, "", ""])
+					return DesignLib.normalize(out)
+				break
+	return d
 
 
 static func spare_count(players: int) -> int:
@@ -676,11 +703,16 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			return
 		dest = galaxy.jump_point(here, path[0])
 		if s.global_position.distance_to(dest) < Galaxy.JUMP_RANGE * 0.8:
-			if s.has_method("start_jump"):
-				s.start_jump(path[0])
+			var h := {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": s.inputs.get("helm", {}).get("volley", 0)}
+			if "jump_charge" in s:
+				# The real jump drive (systems.gd): a press starts the charge.
+				if s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
+					s.jump_target = path[0]
+					h["jump"] = s._jump_seen + 1
+					st["pressed"] = clock
 			elif not galaxy.jumping.has(s.ship_id):
 				galaxy.begin_jump(s, path[0])
-			s.inputs["helm"] = {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": s.inputs.get("helm", {}).get("volley", 0)}
+			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
 	_steer(s, dest, stop)
@@ -783,15 +815,22 @@ func run_galaxy_test() -> void:
 	var here: int = galaxy.system_of(ship.global_position)
 	var to: int = galaxy.system(here).links[0]
 	ship.global_position = galaxy.jump_point(here, to) + Vector3(50, 0, 0)
-	var why: String = galaxy.begin_jump(ship, to)
+	ship.velocity = Vector3.ZERO
+	var why: String = galaxy.jump_allowed(ship)
 	if why != "":
 		return fail.call("jump refused: " + why)
-	await get_tree().create_timer(Galaxy.JUMP_CHARGE + 1.5).timeout
+	# The bot pilot flies there: same path as any bot (presses the drive).
+	_bot_state[ship.ship_id] = {"goal": "test", "dest": galaxy.to_world(to, Vector3.ZERO), "at": 1e9}
+	for k in 30:
+		await get_tree().create_timer(1.0).timeout
+		if galaxy.system_of(ship.global_position) == to:
+			break
 	if galaxy.system_of(ship.global_position) != to:
-		return fail.call("jump did not arrive")
+		return fail.call("jump did not arrive (%s)" % ship.get("jump_note"))
 	if not galaxy.is_known(0, to):
 		return fail.call("arrival system not discovered")
 	print("jump ok: now in %s" % galaxy.system(to).name)
+	_bot_state.erase(ship.ship_id)
 	# 2) Break team 1's vault: the Core drops.
 	var vi := vault_index(b1)
 	b1.damage_module(vi, 10000.0, 0.0, arena)
