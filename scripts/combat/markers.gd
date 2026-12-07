@@ -57,6 +57,8 @@ func _draw() -> void:
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
 	if my_ship:
 		for i in my_ship.types.size():
+			if my_ship.ghost[i]:
+				continue  # Planned part: nothing to mark.
 			var frac: float = my_ship.hp[i] / my_ship.max_hp[i]
 			if frac >= 0.6:
 				continue

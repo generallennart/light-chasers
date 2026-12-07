@@ -87,6 +87,8 @@ func _update_damage() -> void:
 		for m in s.cells.size():
 			var frac: float = s.hp[m] / s.max_hp[m]
 			var state := 0
+			if s.ghost[m]:
+				frac = 1.0  # Ghost parts never smoke or burn.
 			if Clarity.damage_fx and s.alive:
 				if frac <= 0.0:
 					state = 3

@@ -472,6 +472,8 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	var small := px < 14.0
 	for m in ship.cells.size():
+		if ship.ghost[m]:
+			continue  # Planned, not built: no X, no ring (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = ship.types[m] == "reactor" or ship.types[m] == "helm"
 		if frac >= 0.6 and not critical:
