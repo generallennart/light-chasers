@@ -18,6 +18,7 @@ var _damage: Dictionary = {}     # ship_id -> {module: [state, node]}
 var _lights: Dictionary = {}     # ship_id -> OmniLight3D
 var _arcs: Dictionary = {}       # ship_id -> [[MeshInstance3D, StandardMaterial3D], ...] per shield arc
 var _hist: Dictionary = {}       # proj id -> PackedVector3Array of recent positions
+var _hist_n: Dictionary = {}     # proj id -> total positions recorded (dash phase)
 var _trail_mesh: ImmediateMesh
 var _trail_inst: MeshInstance3D
 var _warn_mesh: ImmediateMesh
@@ -276,17 +277,20 @@ func _update_trails() -> void:
 	_trail_mesh.clear_surfaces()
 	if not Clarity.trails:
 		_hist.clear()
+		_hist_n.clear()
 		return
 	var live: Dictionary = arena._proj_nodes
 	for id in _hist.keys():
 		if not live.has(id):
 			_hist.erase(id)
+			_hist_n.erase(id)
 	var keep := int(TRAIL_TIME * 60.0)
 	var any := false
 	for id in live:
 		var m: MeshInstance3D = live[id]
 		var h: PackedVector3Array = _hist.get(id, PackedVector3Array())
 		h.append(m.position)
+		_hist_n[id] = int(_hist_n.get(id, 0)) + 1
 		if h.size() > keep:
 			h = h.slice(h.size() - keep)
 		_hist[id] = h
@@ -297,11 +301,17 @@ func _update_trails() -> void:
 			any = true
 		var col: Color = m.material_override.albedo_color
 		var w: float = 0.35 if m.get_meta("weapon") == "laser" else 0.6
+		# Enemy trails are DASHED (fixed in space): a shape cue on top of
+		# colour, so colour-blind players never rely on hue alone.
+		var dashed: bool = int(m.get_meta("rel", 0)) == 3
+		var base_n: int = int(_hist_n[id]) - h.size()
 		# Two crossed ribbons, so the trail reads from any camera angle.
 		for axis in [Vector3.UP, Vector3.RIGHT]:
 			for k in h.size() - 1:
 				var a: Vector3 = h[k]
 				var b: Vector3 = h[k + 1]
+				if dashed and ((base_n + k) / 2) % 2 == 1:
+					continue
 				var dir := (b - a)
 				if dir.length() < 0.001:
 					continue

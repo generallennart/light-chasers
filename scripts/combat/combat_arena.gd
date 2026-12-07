@@ -1083,8 +1083,9 @@ func point_defense(ship: Node, module: int) -> bool:
 func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	# Colour says WHO fired: you (gold, biggest), your ship's crew (white),
-	# your team (cyan), the enemy (red). Shape says the weapon.
+	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
+	# your team (cyan), the enemy (dark vermillion, dashed trail). Shape says
+	# the weapon.
 	var rel := relation(owner, team, seat)
 	var col: Color = SHOT_COLORS[rel]
 	var big := 1.6 if rel == REL_ME else 1.0
@@ -1105,6 +1106,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("weapon", weapon)
 	m.set_meta("target", target)
 	m.set_meta("owner", owner)
+	m.set_meta("rel", rel)
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 
