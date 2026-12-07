@@ -629,14 +629,14 @@ func lock_ok(arena: Node) -> bool:
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
-## ship would reach within two seconds.
-func _rock_avoid(arena: Node, top: float) -> Vector3:
+## ship would reach within three seconds.
+func _rock_avoid(arena: Node, top: float, v_want: Vector3) -> Vector3:
 	var push := Vector3.ZERO
-	var ahead := global_position + velocity * 2.0
+	var ahead := global_position + velocity * 3.0
 	for rk in arena.rocks:
 		var c: Vector3 = rk[0]
-		var clear: float = rk[1] + radius + 6.0
-		# Closest point of the path (now -> 2 s ahead) to the rock.
+		var clear: float = rk[1] + radius + 3.0 * CELL
+		# Closest point of the path (now -> 3 s ahead) to the rock.
 		var seg := ahead - global_position
 		var k := clampf((c - global_position).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
 		var p := global_position + seg * k
@@ -646,8 +646,13 @@ func _rock_avoid(arena: Node, top: float) -> Vector3:
 			if d < 0.01:
 				away = Vector3.UP
 				d = 0.01
-			push += away / d * top * (1.0 - d / clear) * 1.5
-	return push.limit_length(top)
+			var n := away / d
+			# Never ask to move into the rock, and lean away from it.
+			var into := v_want.dot(-n)
+			if into > 0.0:
+				v_want += n * into
+			push += n * top * (1.0 - d / clear) * 2.0
+	return v_want + push.limit_length(top)
 
 
 ## Returns true when it handled both turning and movement (no plain damping).
@@ -684,7 +689,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: 
 		# A/D circle the target, Q/E go over or under it; the target's own
 		# motion is matched so the orbit stays around it.
 		var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
-		v_want += _rock_avoid(arena, top)
+		v_want = _rock_avoid(arena, top, v_want)
 		velocity = velocity.move_toward(v_want, accel * delta)
 		if accel < 0.01:
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
