@@ -19,6 +19,28 @@ Every player sees the setting on screen and is told when it changes.
 Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
 Bots fill every seat nobody sits in. Press a number key to switch seats.
 
+THE DUEL VIEW (new, default while you sit in a seat):
+         The screen is split like FTL. LEFT half: your ship. RIGHT half: your
+         target (or the nearest enemy). Both are live cameras from the same
+         side at the same size, so your shots fly left to right across the
+         middle and enemy shots fly the other way. The strip at the top
+         centre shows every shot in flight between the two ships. Broken
+         parts carry a red X with their name, damaged parts a yellow ring.
+         Damaged parts smoke, badly damaged parts burn. Coloured rings stay
+         a few seconds where hits landed. A red INCOMING line warns you when
+         an enemy volley is on its way. Top left: radar of everything within
+         400 m (you are the white arrow, enemies red diamonds).
+         GUNNERS aim with the mouse cursor: point at a tile of the enemy
+         ship, left click fires the volley there, right click declares that
+         tile for the whole crew. T steps the target through the enemies.
+CLARITY OPTIONS (try them all and tell us what works):
+         F1 shows controls and options. F2 switches the view: duel split,
+         duel split with the left half behind your ship (easier to fly), or
+         the old single camera behind the ship. F3 damage smoke and fire,
+         F4 shot trails and hit rings, F5 incoming warning, F6 panel size,
+         F7 (host only) shot speed: slower shots are easier to follow and
+         dodge.
+
 PILOT:   mouse points the nose in any direction, W thrust, S brake and
          reverse, A/D roll like a screw, Y/X slide sideways (Z/X on US
          keyboards), Q/E up/down, left click fires a volley from the nose guns.

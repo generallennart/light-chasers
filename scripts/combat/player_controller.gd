@@ -110,7 +110,7 @@ func _ready() -> void:
 	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
 		own.position = Vector2(16, vs.y - own.size.y - 16)
-		if Clarity.split():
+		if _split_on():
 			tgt.position = Vector2(vs.x - tgt.size.x - 16, vs.y - tgt.size.y - 16)
 		else:
 			view.position = Vector2(vs.x - view.size.x - 16, 16)

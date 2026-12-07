@@ -44,7 +44,7 @@ func _ready() -> void:
 		var sub := SubViewport.new()
 		sub.world_3d = get_viewport().world_3d
 		sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		sub.msaa_3d = Viewport.MSAA_4X
+		sub.msaa_3d = Viewport.MSAA_2X
 		holder.add_child(sub)
 		var cam := Camera3D.new()
 		cam.fov = FOV
