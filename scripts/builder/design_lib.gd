@@ -21,7 +21,8 @@ const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4"]
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4"}
 const FACINGS := ["", "front", "right", "back", "left"]
 const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0)}
-const WEAPONS := ["laser", "cannon", "rocket"]
+const WEAPONS := ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
+	"firebomb", "breachbomb", "probe", "probe2"]
 
 ## Value from the design bible (recipe in materials). Control costs live in
 ## Defs.MODULES ("cp"); the "cp" here is only the bible's reference number.
@@ -34,6 +35,12 @@ const BIBLE := {
 	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
 	"pod": {"value": 55, "cp": 2},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
+	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
+	"halberd": {"value": 130, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
+	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6},
+	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
+	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
+	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2},
 	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
 }
 
@@ -41,7 +48,10 @@ const BIBLE := {
 const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "command", "R": "reactor", "T": "thruster",
 	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
 	"M": "medbay", "O": "pod", "N": "mining", "Q": "cargo", "Y": "scanner", "Z": "deep_scanner",
-	"F": "refinery", "J": "dock", "A": "yard"}
+	# Workstream D parts.
+	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
+	"G": "tractor", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
+	"f": "refinery", "o": "dock", "y": "yard"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
 

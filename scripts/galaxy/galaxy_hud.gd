@@ -1,0 +1,451 @@
+extends Control
+## Galaxy match HUD: compass, match clock and Core status, the system map and
+## the galaxy map (M cycles: system map, galaxy map, off), jump hint, and the
+## end-of-match screen.
+##
+## Orientation rule (G): every system has the same compass. North is -Z,
+## east is +X, up is +Y; the system plane is y = 0. Maps are seen from above
+## with north at the top. Heights show as a tick up (above the plane) or a
+## hollow tick down (below).
+
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const ICONS := {"ferrite": "square", "lumen": "diamond", "volatiles": "droplet", "biomass": "hexagon", "exotics": "star"}
+
+var arena: Node
+var galaxy: Node
+var rules: Node
+var map_mode := 0                 # 0 off, 1 system map, 2 galaxy map
+var _end: Control
+var _font: Font
+var _notice_until := 0.0
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = ThemeDB.fallback_font
+
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_M:
+			map_mode = (map_mode + 1) % 3
+			queue_redraw()
+		elif e.keycode == KEY_SPACE:
+			_try_jump()
+
+
+## Space at a jump point. When the hyperdrive part (weapons branch) is in,
+## it handles Space itself; this is the fallback.
+func _try_jump() -> void:
+	var me := _me()
+	if me.get("seat", "") != "helm":
+		return
+	var s = arena.ships.get(me.ship)
+	if s == null or "jump_charge" in s:
+		return
+	galaxy.request_jump.rpc_id(1, s.ship_id)
+
+
+func _me() -> Dictionary:
+	return arena.crew.get(multiplayer.get_unique_id(), {})
+
+
+func _my_team() -> int:
+	return int(_me().get("team", 0))
+
+
+func _my_ship() -> Node:
+	var me := _me()
+	var id: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
+	var s = arena.ships.get(id)
+	return s if s != null and is_instance_valid(s) else null
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _draw() -> void:
+	if not galaxy.built:
+		return
+	var vs := get_viewport_rect().size
+	_draw_compass(vs)
+	_draw_status(vs)
+	if map_mode == 1:
+		_draw_system_map(vs, galaxy.view_system)
+	elif map_mode == 2:
+		_draw_galaxy_map(vs)
+
+
+# --- Compass and status --------------------------------------------------------
+
+func _draw_compass(vs: Vector2) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var f := -cam.global_basis.z
+	var heading := rad_to_deg(atan2(f.x, -f.z))
+	var pitch := rad_to_deg(asin(clampf(f.y, -1, 1)))
+	# Top of the left (own ship) view, right of the sensor globe, clear of
+	# the ship title on the right of that view.
+	var w := 300.0
+	var cx := _cx(vs)
+	var x0 := cx - w * 0.5
+	var y0 := 6.0
+	draw_rect(Rect2(x0, y0, w, 26), Color(0, 0, 0, 0.35))
+	for deg in range(-180, 541, 15):
+		var rel := wrapf(deg - heading, -180.0, 180.0)
+		if absf(rel) > 70.0:
+			continue
+		var x := cx + rel / 70.0 * w * 0.5
+		var lbl: String = {0: "N", 90: "E", 180: "S", 270: "W", 360: "N"}.get(posmod(deg, 360), "")
+		if lbl != "":
+			draw_string(_font, Vector2(x - 5, y0 + 19), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.75, 0.85, 1.0))
+		else:
+			draw_line(Vector2(x, y0 + 4), Vector2(x, y0 + (10 if posmod(deg, 45) == 0 else 7)), Color(0.6, 0.7, 0.9, 0.7))
+	draw_line(Vector2(cx, y0), Vector2(cx, y0 + 26), Color(1, 1, 1, 0.9), 2.0)
+	var s := _my_ship()
+	var height := ""
+	if s:
+		var local: Vector3 = galaxy.local_of(s.global_position)
+		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
+	_text_l(Vector2(20, 372), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
+
+
+func _draw_status(vs: Vector2) -> void:
+	var team := _my_team()
+	var sys: Dictionary = galaxy.system(galaxy.view_system)
+	var mins := int(rules.clock) / 60
+	var secs := int(rules.clock) % 60
+	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
+		int(galaxy.survey_data.get(team, 0))]
+	_text_l(Vector2(20, 352), line, 14, Color(0.85, 0.9, 1.0))
+	var y := 394.0
+	for t in rules.cores:
+		var c: Dictionary = rules.cores[t]
+		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
+		var txt := ""
+		match str(c.state):
+			"home":
+				if int(t) == team:
+					txt = "Your Core is safe in its vault"
+			"dropped":
+				txt = "%s CORE is loose in %s" % [tn, galaxy.system(galaxy.system_of(c.pos)).name]
+			"carried":
+				var cs = arena.ships.get(c.carrier)
+				txt = "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
+			"captured":
+				txt = "%s CORE held by %s" % [tn, Clarity.TEAM_NAMES[int(c.holder) % 4]]
+			"on_foot":
+				txt = "%s CORE taken by a boarder: stop them before they reach a dock" % tn
+			"broken":
+				txt = "%s CORE broke" % tn
+		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
+			txt += "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
+		if txt != "":
+			_text_l(Vector2(20, y), txt, 14, Clarity.glow(int(t)))
+			y += 18
+	if rules.out.has(team) and rules.winner == -2:
+		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
+	# Jump hint for the pilot.
+	var me := _me()
+	var s := _my_ship()
+	if s and me.get("seat", "") == "helm" and not ("jump_charge" in s):
+		var hint := ""
+		var charge: float = galaxy.jump_left.get(s.ship_id, -1.0)
+		if charge >= 0.0:
+			hint = "JUMP CHARGING  %.0f s" % charge
+		else:
+			var nj: Array = galaxy.nearest_jump(s.global_position)
+			if nj[0] >= 0 and nj[1] <= Galaxy.JUMP_RANGE:
+				hint = "SPACE: jump to %s" % galaxy.system(nj[0]).name
+			elif nj[0] >= 0 and nj[1] < 2500.0:
+				hint = "Jump point to %s: %.1f km" % [galaxy.system(nj[0]).name, nj[1] / 1000.0]
+		if hint != "":
+			_text_c(Vector2(vs.x * 0.5, vs.y - 150), hint, 18, Color("9fd8ff"))
+
+
+func _cx(vs: Vector2) -> float:
+	return vs.x * 0.30
+
+
+func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
+	draw_string(_font, p + Vector2(1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
+	draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	draw_string(_font, p + Vector2(-w * 0.5 + 1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
+	draw_string(_font, p - Vector2(w * 0.5, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+# --- System map ------------------------------------------------------------------
+
+func _draw_system_map(vs: Vector2, sys_id: int) -> void:
+	var team := _my_team()
+	var sys: Dictionary = galaxy.system(sys_id)
+	var size := minf(vs.x, vs.y) * 0.82
+	var centre := vs * 0.5 + Vector2(0, 20)
+	var scale := size * 0.5 / (Gen.RADIUS * 1.08)
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.88))
+	var title := "%s · %s   (system map, M: galaxy map)" % [sys.name, galaxy.type_name(sys_id, team)]
+	_text_c(centre + Vector2(0, -size * 0.5 - 10), title, 16, Color(0.85, 0.9, 1.0))
+	var to_map := func(local: Vector3) -> Vector2:
+		return centre + Vector2(local.x, local.z) * scale
+	for k in range(1, 7):
+		draw_arc(centre, k * 1000.0 * scale, 0, TAU, 64, Color(0.45, 0.6, 1.0, 0.12), 1.0)
+	for d in [["N", Vector2(0, -1)], ["E", Vector2(1, 0)], ["S", Vector2(0, 1)], ["W", Vector2(-1, 0)]]:
+		_text_c(centre + d[1] * (Gen.RADIUS * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
+	var known: bool = galaxy.is_known(team, sys_id)
+	var t: Dictionary = Gen.TYPES[sys.type]
+	if known:
+		if sys.type == "blackhole":
+			draw_circle(centre, maxf(3.0, Galaxy.BLACKHOLE_EDGE * scale), Color(0.9, 0.9, 1.0, 0.25))
+			draw_circle(centre, 4.0, Color.BLACK)
+		elif t.star_size > 0.0:
+			draw_circle(centre, maxf(4.0, t.star_size * scale), t.star)
+		for p in sys.planets:
+			draw_circle(to_map.call(p[0]), maxf(3.0, p[1] * scale), Color(0.45, 0.45, 0.5, 0.6))
+		for g in sys.gas:
+			draw_circle(to_map.call(g[0]), maxf(4.0, g[1] * scale), Color(0.48, 0.35, 0.19, 0.25))
+		_draw_pockets(sys, to_map)
+		for n in sys.get("nests", []):
+			_icon(to_map.call(n), "star", 7.0, Clarity.NPC_GLOW)
+			draw_string(_font, to_map.call(n) + Vector2(9, 4), "pirate nest", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Clarity.NPC_GLOW)
+		if sys.get("merchant", false) and sys.has("station"):
+			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
+			draw_string(_font, to_map.call(sys.station) + Vector2(9, 4), "merchant", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("d8d4c8"))
+	else:
+		_text_c(centre, "UNKNOWN: visit or scan to reveal", 18, Color(0.7, 0.7, 0.8))
+	for to in sys.links:
+		var p: Vector2 = to_map.call(sys.jumps[to])
+		draw_arc(p, 8.0, 0, TAU, 16, Color("9fd8ff"), 2.0)
+		draw_string(_font, p + Vector2(11, 4), "> %s" % galaxy.system(to).name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("9fd8ff"))
+	_draw_ships_on(sys_id, team, to_map, scale)
+	_draw_cores_on(sys_id, team, to_map)
+
+
+func _draw_pockets(sys: Dictionary, to_map: Callable) -> void:
+	var seen := {}
+	for i in arena.rock_info.size():
+		var info: Dictionary = arena.rock_info[i]
+		if info.system != sys.id or info.kind != "rock" or info.pocket < 0 or seen.has(info.pocket):
+			continue
+		seen[info.pocket] = true
+		var pk: Dictionary = sys.pockets[info.pocket]
+		var left := 0.0
+		var total := 0.0
+		for j in arena.rock_info.size():
+			var o: Dictionary = arena.rock_info[j]
+			if o.system == sys.id and o.pocket == info.pocket:
+				left += float(o.amount)
+				total += float(o.max_amount)
+		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
+		if total > 0.0 and left / total < 0.1:
+			col = col.darkened(0.6)
+		var p: Vector2 = to_map.call(pk.pos)
+		_icon(p, ICONS.get(pk.material, "square"), 6.0 if pk.rich else 4.5, col)
+		_height_tick(p, pk.pos.y, col)
+
+
+func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> void:
+	var me := _my_ship()
+	var contacts: Array = galaxy.contacts.get(team, [])
+	var revealed := {}
+	for rt in rules.reveal_pos:
+		for e in rules.reveal_pos[rt]:
+			revealed[int(e[0])] = true
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or galaxy.system_of(s.global_position) != sys_id:
+			continue
+		var mine: bool = s.team == team
+		if not mine and not (id in contacts) and not revealed.has(id):
+			continue
+		var local: Vector3 = galaxy.local_of(s.global_position)
+		var p: Vector2 = to_map.call(local)
+		var col: Color = Clarity.glow(s.team)
+		if s.design.get("base", false):
+			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
+			draw_string(_font, p + Vector2(9, -6), s.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+			continue
+		var f: Vector3 = -s.global_basis.z
+		var dir := Vector2(f.x, f.z).normalized()
+		if dir == Vector2.ZERO:
+			dir = Vector2(0, -1)
+		var side := dir.orthogonal()
+		var pts := PackedVector2Array([p + dir * 7.0, p - dir * 4.0 + side * 4.0, p - dir * 4.0 - side * 4.0])
+		draw_colored_polygon(pts, col)
+		if s == me:
+			draw_arc(p, 10.0, 0, TAU, 20, Color.WHITE, 1.5)
+		_height_tick(p, local.y, col)
+
+
+func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
+	for t in rules.cores:
+		var c: Dictionary = rules.cores[t]
+		if c.state == "broken":
+			continue
+		# Your own Core always; a stolen Core is visible to everyone.
+		if int(t) != team and c.state == "home":
+			continue
+		if galaxy.system_of(c.pos) != sys_id:
+			continue
+		var p: Vector2 = to_map.call(galaxy.local_of(c.pos))
+		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
+		draw_string(_font, p + Vector2(11, 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+
+
+func _height_tick(p: Vector2, y: float, col: Color) -> void:
+	if absf(y) < 60.0:
+		return
+	var l := clampf(absf(y) / 1400.0 * 18.0, 3.0, 18.0)
+	if y > 0.0:
+		draw_line(p, p + Vector2(0, -l), col, 1.5)
+	else:
+		draw_line(p, p + Vector2(0, l), Color(col, 0.6), 1.0)
+		draw_arc(p + Vector2(0, l), 2.0, 0, TAU, 8, Color(col, 0.6), 1.0)
+
+
+## Material shapes (bible): square, diamond, droplet, hexagon, star. Shape
+## always carries the meaning; colour never alone.
+func _icon(p: Vector2, shape: String, r: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	match shape:
+		"square":
+			pts = PackedVector2Array([p + Vector2(-r, -r), p + Vector2(r, -r), p + Vector2(r, r), p + Vector2(-r, r)])
+		"diamond":
+			pts = PackedVector2Array([p + Vector2(0, -r * 1.3), p + Vector2(r, 0), p + Vector2(0, r * 1.3), p + Vector2(-r, 0)])
+		"droplet":
+			for k in 12:
+				var a := TAU * k / 12.0
+				var rr := r * (1.0 + 0.6 * maxf(0.0, -sin(a)) ** 3)
+				pts.append(p + Vector2(cos(a) * r * 0.85, sin(a) * rr))
+		"hexagon":
+			for k in 6:
+				var a := TAU * k / 6.0
+				pts.append(p + Vector2(cos(a), sin(a)) * r)
+		_:
+			for k in 8:
+				var a := TAU * k / 8.0 - PI * 0.5
+				pts.append(p + Vector2(cos(a), sin(a)) * (r * 1.3 if k % 2 == 0 else r * 0.45))
+	draw_colored_polygon(pts, col)
+
+
+# --- Galaxy map -----------------------------------------------------------------
+
+func _draw_galaxy_map(vs: Vector2) -> void:
+	var team := _my_team()
+	var size := minf(vs.x, vs.y) * 0.8
+	var centre := vs * 0.5 + Vector2(0, 20)
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.9))
+	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
+	var span := 1.0
+	for s in galaxy.data.systems:
+		span = maxf(span, absf(s.ly.x))
+		span = maxf(span, absf(s.ly.y))
+	var scale := size * 0.40 / span
+	var pos := func(s: Dictionary) -> Vector2:
+		return centre + Vector2(s.ly.x, -s.ly.y) * scale
+	for l in galaxy.data.lanes:
+		var a: Vector2 = pos.call(galaxy.system(l[0]))
+		var b: Vector2 = pos.call(galaxy.system(l[1]))
+		draw_line(a, b, Color(0.6, 0.8, 1.0, 0.5), 2.0)
+		_text_c((a + b) * 0.5 + Vector2(0, -4), "%.1f ly" % l[2], 12, Color(0.6, 0.8, 1.0, 0.8))
+	var contacts: Array = galaxy.contacts.get(team, [])
+	for s in galaxy.data.systems:
+		var p: Vector2 = pos.call(s)
+		var known: bool = galaxy.is_known(team, s.id)
+		var col: Color = Gen.TYPES[s.type].star if known else Color(0.5, 0.5, 0.6)
+		draw_circle(p, 20.0, Color(col, 0.25))
+		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
+		if s.id == galaxy.view_system:
+			draw_arc(p, 26.0, 0, TAU, 32, Color.WHITE, 1.5)
+		_text_c(p + Vector2(0, 38), s.name, 15, Color(0.9, 0.92, 1.0))
+		_text_c(p + Vector2(0, 54), galaxy.type_name(s.id, team) if known else "unknown", 12, Color(0.7, 0.75, 0.85))
+		if known:
+			for h in s.homes:
+				draw_rect(Rect2(p + Vector2(-30 + 12 * h, -36), Vector2(10, 10)), Clarity.glow(h))
+			if not s.get("nests", []).is_empty():
+				_icon(p + Vector2(26, -18), "star", 6.0, Clarity.NPC_GLOW)
+			if s.get("merchant", false):
+				draw_circle(p + Vector2(-26, -18), 5.0, Color("d8d4c8"))
+		# Ships: yours always, enemies your sensors see.
+		var mine := 0
+		var seen := 0
+		for id in arena.ships:
+			var sh = arena.ships[id]
+			if not sh.alive or sh.design.get("base", false) or galaxy.system_of(sh.global_position) != s.id:
+				continue
+			if sh.team == team:
+				mine += 1
+			elif id in contacts:
+				seen += 1
+		var y := -4.0
+		if mine > 0:
+			draw_string(_font, p + Vector2(-14, y + 4), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
+		if seen > 0:
+			draw_string(_font, p + Vector2(4, y + 4), "%d" % seen, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff4a1c"))
+	for t in rules.cores:
+		var c: Dictionary = rules.cores[t]
+		if c.state == "broken" or (int(t) != team and c.state == "home"):
+			continue
+		var p: Vector2 = pos.call(galaxy.system(galaxy.system_of(c.pos)))
+		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
+	draw_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
+		"Numbers: your ships (team colour), enemies your sensors see. Squares: homes. Diamonds: Cores. Pink star: pirate nest. Disc: merchant.",
+		HORIZONTAL_ALIGNMENT_LEFT, size, 11, Color(0.7, 0.75, 0.85))
+
+
+# --- End of match --------------------------------------------------------------
+
+func show_end() -> void:
+	if _end:
+		return
+	_end = PanelContainer.new()
+	_end.mouse_filter = Control.MOUSE_FILTER_STOP
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	_end.add_child(box)
+	var title := Label.new()
+	var w: int = rules.winner
+	title.text = "DRAW" if w < 0 else "%s WINS" % Clarity.TEAM_NAMES[w % 4]
+	title.add_theme_font_size_override("font_size", 44)
+	title.add_theme_color_override("font_color", Color.WHITE if w < 0 else Clarity.glow(w))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := Label.new()
+	sub.text = "Match time %d:%02d" % [int(rules.clock) / 60, int(rules.clock) % 60]
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	var grid := GridContainer.new()
+	grid.columns = 6
+	box.add_child(grid)
+	for h in ["Team", "Ships lost", "Value lost", "Cores taken", "Cores delivered", "Survey Data"]:
+		var l := Label.new()
+		l.text = h + "   "
+		grid.add_child(l)
+	for t in rules.teams:
+		var st: Dictionary = rules.stats.get(t, {})
+		var row := [Clarity.TEAM_NAMES[t % 4] + (" (out: %s)" % rules.out[t] if rules.out.has(t) else ""),
+			st.get("ships_lost", 0), st.get("value_lost", 0), st.get("cores_taken", 0), st.get("cores_delivered", 0),
+			galaxy.survey_data.get(t, 0)]
+		for k in row.size():
+			var l := Label.new()
+			l.text = str(row[k])
+			if k == 0:
+				l.add_theme_color_override("font_color", Clarity.glow(t))
+			grid.add_child(l)
+	var leave := Button.new()
+	leave.text = "Back to the menu"
+	leave.pressed.connect(func():
+		Net.leave()
+		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+	box.add_child(leave)
+	add_child(_end)
+	_end.set_anchors_preset(Control.PRESET_CENTER)
+	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
+	_end.custom_minimum_size = Vector2(600, 0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

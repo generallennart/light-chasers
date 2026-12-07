@@ -18,8 +18,16 @@ const SMOKE_TIMEOUT := 90.0
 
 var ships: Dictionary = {}          # ship_id -> ship node
 var rocks: Array = []               # [position, radius]
-var rock_nodes: Array = []          # parallel to rocks: the rock nodes
-## The economy (scripts/economy/economy.gd) in economy matches, else null.
+## Parallel to rocks (galaxy matches): the mesh (or null) and
+## {"system", "material", "amount", "max_amount", "size", "pocket", "kind"}.
+var rock_nodes: Array = []
+var rock_info: Array = []
+## Galaxy matches: [{pos, radius, material, amount, system}] (no collision).
+var gas_clouds: Array = []
+## Galaxy matches (scripts/galaxy, scripts/match); null in test scenarios.
+var galaxy: Node
+var match_rules: Node
+## The economy (scripts/economy/economy.gd) when switched on, else null.
 var economy: Node = null
 ## Team pings: [{team, pos (world) or ship+local, label, until}]
 var pings: Array = []
@@ -45,7 +53,12 @@ var controller: Node
 
 
 func _ready() -> void:
-	_build_world()
+	if multiplayer.is_server() or Net.settings_received:
+		_build_for_mode()
+	else:
+		# A joining player builds the world once the host's settings say
+		# whether this is a galaxy match or a test fight.
+		Net.settings_changed.connect(func(_n): _build_for_mode(), CONNECT_ONE_SHOT)
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
@@ -66,14 +79,13 @@ func _ready() -> void:
 	Net.session_failed.connect(func(_r): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	if multiplayer.is_server():
 		_open_log()
-		fleets = Scenarios.fleets(Net.settings)
-	if Scenarios.economy(Net.settings):
-		economy = Economy.new(self)
-		add_child(economy)
-	if multiplayer.is_server():
-		for t in 2:
-			for k in fleets[t].size():
-				_spawn_ship(t, fleets[t][k], k)
+		if match_rules:
+			match_rules.setup_host()
+		else:
+			fleets = Scenarios.fleets(Net.settings)
+			for t in 2:
+				for k in fleets[t].size():
+					_spawn_ship(t, fleets[t][k], k)
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
@@ -89,8 +101,17 @@ func _ready() -> void:
 			var pt: Node = load("res://scripts/dev/playtest.gd").new()
 			pt.arena = self
 			add_child(pt)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--galaxy-shot=") and match_rules:
+			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
+	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_galaxy_test()
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--systems-test" in OS.get_cmdline_user_args():
+		var st: Node = load("res://scripts/dev/systems_test.gd").new()
+		st.arena = self
+		add_child(st)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sim="):
 			get_tree().create_timer(float(a.trim_prefix("--sim=")), true, true).timeout.connect(func(): get_tree().quit(0))
@@ -119,9 +140,130 @@ func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0
 	return id
 
 
+## Galaxy matches: a ship at an exact place (design_data may be {} to use
+## the named design). Returns its id.
+func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float) -> int:
+	var d := design_data if not design_data.is_empty() else DesignLib.get_design(design)
+	var id := _next_ship_id
+	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
+	_next_ship_id += 1
+	return id
+
+
+## Rocks that can matter near a point (galaxy maps hold hundreds, so ships
+## and shots only look at their own grid cell). Test arenas: all rocks.
+const ROCK_CELL := 600.0
+const ROCK_MARGIN := 400.0
+var _rock_grid: Dictionary = {}
+var _rock_grid_size := -1
+
+func rocks_near(pos: Vector3) -> Array:
+	if galaxy == null:
+		return rocks
+	if _rock_grid_size != rocks.size():
+		_rock_grid.clear()
+		_rock_grid_size = rocks.size()
+		for rk in rocks:
+			var r: float = rk[1] + ROCK_MARGIN
+			var lo := Vector3i(((rk[0] - Vector3.ONE * r) / ROCK_CELL).floor())
+			var hi := Vector3i(((rk[0] + Vector3.ONE * r) / ROCK_CELL).floor())
+			for x in range(lo.x, hi.x + 1):
+				for y in range(lo.y, hi.y + 1):
+					for z in range(lo.z, hi.z + 1):
+						var k := Vector3i(x, y, z)
+						if not _rock_grid.has(k):
+							_rock_grid[k] = []
+						_rock_grid[k].append(rk)
+	return _rock_grid.get(Vector3i((pos / ROCK_CELL).floor()), [])
+
+
+var _world_built := false
+
+func _build_for_mode() -> void:
+	if _world_built:
+		return
+	_world_built = true
+	if is_galaxy_match():
+		_setup_galaxy()
+	else:
+		_build_world()
+	# The economy needs the rocks, so it starts once the world exists.
+	# Galaxy matches run it with --galaxy --economy (or settings "economy");
+	# then the galaxy's own Outposts are the bases.
+	if Scenarios.economy(Net.settings) or bool(Net.settings.get("economy", false)):
+		economy = Economy.new(self)
+		add_child(economy)
+
+
+func is_galaxy_match() -> bool:
+	if not multiplayer.is_server():
+		return str(Net.settings.get("mode", "galaxy")) == "galaxy"   # the host decided
+	var on := _host_wants_galaxy()
+	Net.settings.mode = "galaxy" if on else "test"   # synced to joining players
+	return on
+
+
+func _host_wants_galaxy() -> bool:
+	var args := OS.get_cmdline_user_args()
+	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=")):
+		Net.settings.mode = "galaxy"
+		return true
+	if not "--galaxy" in args:
+		# Existing test tools run the scenario fights unless asked otherwise.
+		for a in args:
+			if a in ["--smoke-test", "--crew-test", "--systems-test", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+				return false
+	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
+
+
+func _setup_galaxy() -> void:
+	galaxy = load("res://scripts/galaxy/galaxy.gd").new()
+	galaxy.name = "Galaxy"
+	galaxy.arena = self
+	add_child(galaxy)
+	match_rules = load("res://scripts/match/match_rules.gd").new()
+	match_rules.name = "MatchRules"
+	match_rules.arena = self
+	match_rules.galaxy = galaxy
+	add_child(match_rules)
+	var pirates: Node = load("res://scripts/match/pirates.gd").new()
+	pirates.name = "Pirates"
+	pirates.arena = self
+	pirates.galaxy = galaxy
+	add_child(pirates)
+	if multiplayer.is_server():
+		var seed_value := int(Net.settings.get("galaxy_seed", 0))
+		if seed_value == 0:
+			seed_value = randi() % 1000000 + 1
+		galaxy.setup_host(seed_value, Net.settings, maxi(1, Net.players.size()))
+
+
+## Weapons branch hooks (hyperdrive and cruise), answered by the galaxy.
+func jump_allowed(ship: Node) -> String:
+	return galaxy.jump_allowed(ship) if galaxy else ""
+
+
+func jump_fuel_ok(ship: Node) -> bool:
+	return galaxy.jump_fuel_ok(ship) if galaxy else true
+
+
+func on_jump(ship: Node, target: int) -> void:
+	if galaxy:
+		galaxy.on_jump(ship, target)
+	else:
+		# Scenario fights have no galaxy: a short hop forward.
+		ship.global_position += -ship.global_basis.z * Defs.JUMP_FAKE_DISTANCE
+
+
+func cruise_mult(ship: Node) -> float:
+	return galaxy.cruise_mult(ship) if galaxy else 1.0
+
+
 func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
 	ship.setup(data)
+	if ship.design.get("base", false):
+		ship.design["class"] = "Base"
 	ship.set_meta("slot", data.get("slot", 0))
 	ships[ship.ship_id] = ship
 	# The walkable inside of the ship: the same grid, inside the hull.
@@ -146,9 +288,11 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 	_sync_crew.rpc(crew)
+	if match_rules:
+		match_rules.on_ship_destroyed(ship)
 	if economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
-	else:
+	elif not match_rules:
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
@@ -157,11 +301,21 @@ func _on_ship_destroyed(ship: Node) -> void:
 
 # --- Crew and seats -------------------------------------------------------------
 
+func team_count() -> int:
+	return match_rules.teams if match_rules else 2
+
+
 func _add_crew(peer: int) -> void:
-	var counts := [0, 0]
+	var counts := []
+	counts.resize(team_count())
+	counts.fill(0)
 	for p in crew:
-		counts[crew[p].team] += 1
-	var team := 0 if counts[0] <= counts[1] else 1
+		if crew[p].team < counts.size():
+			counts[crew[p].team] += 1
+	var team := 0
+	for t in counts.size():
+		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
+			team = t
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	if not (economy and economy.on_join(peer)):
 		_seat_anywhere(peer)
@@ -195,7 +349,8 @@ func _seat_anywhere(peer: int) -> bool:
 		for id in _sorted_ship_ids():
 			var s = ships[id]
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank) \
-					and not (seat_rank == "helm" and not "thruster" in s.types):  # nobody pilots a base
+					and not s.design.get("base", false) \
+					and not (seat_rank == "helm" and not "thruster" in s.types):  # base guns are manned by walking there; nobody pilots a base
 				_put_in_seat(peer, id, seat_rank)
 				return true
 	# All seats taken: wake up inside, at the first friendly clone bay.
@@ -356,11 +511,15 @@ func work(ship_id: int, module: int, delta: float) -> void:
 		return
 	if s.team == c.team and Hazards.work(s, local, delta):
 		return
+	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
+		return
 	if s.team == c.team:
 		if _haul(peer, c, s, module, delta):
 			return
 		s.heal_module(module, Defs.REPAIR_RATE * delta)
 	else:
+		if match_rules and match_rules.boarder_work(peer, s, module, delta):
+			return   # taking the Core out of an enemy vault
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
 
 
@@ -922,11 +1081,17 @@ func _physics_process(delta: float) -> void:
 				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.crew_aboard = _crew_aboard(s)
 		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
+		if match_rules:
+			match_rules.before_simulate(s, delta)
 		s.assign_control()
 		s.simulate(delta, self)
+		if match_rules:
+			match_rules.after_simulate(s, delta)
 		Hazards.step(s, delta, self)
+		ShipSystems.step(s, delta, self)
 		s.pack_interior()
 		_collide_rocks(s)
+	ShipSystems.collide_ships(self)
 	_hurt_crew_inside(delta)
 	if economy:
 		economy.step(delta)
@@ -935,6 +1100,10 @@ func _physics_process(delta: float) -> void:
 	_step_pods(delta)
 	_broadcast_avatars(delta)
 	_step_respawns(delta)
+	if galaxy:
+		galaxy.step(delta)
+		match_rules.step(delta)
+		get_node("Pirates").step(delta)
 
 
 ## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players
@@ -988,28 +1157,30 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 
 func _bots_allowed(team: int) -> bool:
 	var mode: int = Net.settings.get("bots", 1)
+	if team >= 4:
+		return true   # pirates and other NPCs always fly themselves
 	if mode == 0:
 		return false
 	if mode == 1:
 		return true
-	var counts := [0, 0]
+	var counts := []
+	counts.resize(maxi(team_count(), team + 1))
+	counts.fill(0)
 	for p in crew:
-		counts[crew[p].team] += 1
+		if crew[p].team < counts.size():
+			counts[crew[p].team] += 1
 	if mode == Net.BOTS_DUMMIES:
 		return false
 	if mode == Net.BOTS_MOVING_DUMMIES:
 		return counts[team] == 0
-	counts = [0, 0]
-	for p in crew:
-		counts[crew[p].team] += 1
-	return counts[team] < counts[1 - team]
+	return counts[team] < counts.max()
 
 
 ## Ships bounce off asteroids; the faster the impact, the more it breaks.
 func _collide_rocks(s: Node) -> void:
 	if not s.alive:
 		return
-	for rk in rocks:
+	for rk in rocks_near(s.global_position):
 		var away: Vector3 = s.global_position - rk[0]
 		var reach: float = rk[1] + s.radius * 0.7
 		var d := away.length()
@@ -1102,7 +1273,7 @@ func _step_projectiles(delta: float) -> void:
 			if ad < p.near:
 				p.near = ad
 				p.near_pos = ac
-		for rk in rocks:
+		for rk in rocks_near(from):
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
@@ -1116,22 +1287,30 @@ func _step_projectiles(delta: float) -> void:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
-			var arc: int = s.shield_arc_for(closest) if dist <= s.shield_radius() else -1
-			if arc >= 0:
+			var arc: int = s.shield_arc_for(closest, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else -1
+			if arc >= 0 and w.get("pod_like", false):
+				# Probes bounce off strong arcs like pods.
+				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false)
+				hit = true
+			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
 				var sd: float = minf(s.shield_arc_hp[arc], w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0)
+				ShipSystems.on_shield_hit(self, p, s, arc)
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
 			elif dist <= s.radius:
 				var m: int = s.raycast_module(from, to)
-				if m >= 0:
+				if m >= 0 and ShipSystems.ward_blocks(self, p, s, m):
+					hit = true
+				elif m >= 0:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					var before: float = s.hp[m]
 					s.damage_module(m, w.damage, w.splash, self)
 					Hazards.on_hit(s, m, p.weapon, s.last_ray_cell)
+					ShipSystems.on_hull_hit(self, p, s, m)
 					_impact.rpc(s.global_transform * s.cell_pos(m), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
 						before - s.hp[m], s.hp[m] <= 0.0)
 					_tell_shooters(p.owner, sid, 0)
@@ -1160,9 +1339,11 @@ func point_defense(ship: Node, module: int) -> bool:
 	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
-		if p.team != ship.team and p.weapon == "rocket" and origin.distance_to(p.pos) < Defs.PD_RANGE:
+		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and origin.distance_to(p.pos) < Defs.PD_RANGE:
 			p.hp -= 4.0
 			_tracer_fx.rpc(origin, p.pos)
+			if p.hp <= 0.0 and p.weapon != "rocket":
+				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
 			return true
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
@@ -1187,8 +1368,9 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var big := 1.6 if rel == REL_ME else 1.0
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
-	mesh.radius = (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24)) * big * Clarity.FX * 0.7
-	mesh.height = (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8)) * big * Clarity.FX * 0.7
+	var look: Array = Defs.WEAPONS[weapon].get("size", [])
+	mesh.radius = (look[0] if look else (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24))) * big * Clarity.FX * 0.7
+	mesh.height = (look[1] if look else (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8))) * big * Clarity.FX * 0.7
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1304,9 +1486,9 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			var part: String = s.types[module].to_upper() if s and module >= 0 else "HULL"
-			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part])
+			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
-			text = "SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg)
+			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
 			text = "MISS"
 		IMPACT_ROCK:
@@ -1377,6 +1559,12 @@ func reactor_exploded(ship: Node, module: int) -> void:
 	_explode.rpc(ship.global_transform * ship.cell_pos(module), ship.radius * 0.6)
 	_reactor_sfx.rpc(ship.global_transform * ship.cell_pos(module))
 	log_event("reactor_exploded", {"ship": ship.display_name()})
+
+
+## Workstream D effects (beams, EMP bursts, jumps, blasts, moved rocks).
+@rpc("authority", "call_local", "unreliable")
+func sys_fx(kind: int, data: Array) -> void:
+	ShipSystems.client_fx(self, kind, data)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1756,6 +1944,8 @@ func _take_screenshots(prefix: String) -> void:
 		if a.begins_with("--burst="):
 			count = int(a.trim_prefix("--burst="))
 			gap = 0.12
+		if a.begins_with("--shot-gap="):
+			gap = float(a.trim_prefix("--shot-gap="))
 		if a.begins_with("--speed="):
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:

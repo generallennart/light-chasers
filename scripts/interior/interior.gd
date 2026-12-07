@@ -273,7 +273,12 @@ static func module_label(type: String) -> String:
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
 		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
-		"hull": "", "armor": "ARMOUR"}.get(type, type.to_upper())
+		"hull": "", "armor": "ARMOUR",
+		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
+		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
+		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
+		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------

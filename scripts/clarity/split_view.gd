@@ -161,6 +161,9 @@ func _pick_cards() -> void:
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team != mine.team and s.global_position.distance_to(mine.global_position) < bd:
+				# Galaxy match: only what your team's sensors see in this system.
+				if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
+					continue
 				bd = s.global_position.distance_to(mine.global_position)
 				best = s
 		if best:

@@ -20,6 +20,8 @@ const LIST := [
 	{"name": "Behemoth vs double the value: Lighthouse vs 2 Redoubts + 2 Ravagers", "teams": [["Redoubt", "Ravager", "Ravager", "Redoubt"], ["Lighthouse"]]},
 	{"name": "Juggernaut + counter shuttles vs Behemoth (about 1.2x its value)", "teams": [["Citadel", "Ravager", "Mallet", "Dart"], ["Lighthouse"]]},
 	{"name": "Fast vs fast: Glint + Dart vs Glint + Dart", "teams": [["Glint", "Dart"], ["Glint", "Dart"]]},
+	{"name": "Weapons lab: Ionizer + Halberdier + Prism + Tug vs Redoubt + Vanguard", "teams": [["Ionizer", "Halberdier", "Prism", "Tug"], ["Redoubt", "Vanguard"]]},
+	{"name": "Dirty tricks: Hacker + Firestarter + 2 Bombers vs Lighthouse", "teams": [["Hacker", "Firestarter", "Bomber", "Bomber"], ["Lighthouse"]]},
 	{"name": "Economy match: mine, print, salvage (thin slice)", "teams": [[], []], "economy": true},
 ]
 

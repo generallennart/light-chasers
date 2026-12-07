@@ -24,6 +24,9 @@ const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
+## NPCs (team 4 and up, pirates are 8): magenta, outside the team set.
+const NPC_HULL := Color("1f2b27")   # near-black hull: "not a team" in any vision
+const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-checked)
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
@@ -32,9 +35,13 @@ const LAYER_OUTSIDE := 1 << 10
 const FX := 3.0
 
 static func hull(team: int) -> Color:
+	if team >= 4:
+		return NPC_HULL
 	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team >= 4:
+		return NPC_GLOW
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.BATTLE

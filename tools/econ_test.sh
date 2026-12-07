@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Headless economy tests in simulated time.
 #   tools/econ_test.sh [godot]          mine, haul, refine, print, ghosts, ammo, wreck, salvage
 #   tools/econ_test.sh [godot] greed    farming-only team: when does it launch a Behemoth?

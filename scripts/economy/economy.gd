@@ -760,10 +760,16 @@ func _crowded(at: Vector3, r: float) -> bool:
 
 ## Stand-in Outposts, only for teams the galaxy code gave no base.
 func _spawn_bases() -> void:
-	for t in 2:
+	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
+	while players_seen.size() < teams:
+		players_seen.append(0)
+		spares_made.append(0)
+	for t in teams:
 		if not team_bases(t).is_empty():
 			_fill_bank(team_bases(t)[0])
 			continue
+		if arena.get("galaxy") != null:
+			continue   # galaxy matches place their own Outposts (scripts/galaxy/outpost.gd)
 		var id: int = arena.spawn_design(t, "Outpost", arena.TEAM_SPAWNS[t] + Vector3(0, 0, 60 if t == 0 else -60), arena.TEAM_YAW[t])
 		var b = arena.ships[id]
 		owner_of[id] = -1
@@ -784,6 +790,9 @@ func on_join(peer: int) -> bool:
 	if c == null:
 		return false
 	var t: int = c.team
+	while players_seen.size() <= t:
+		players_seen.append(0)
+		spares_made.append(0)
 	var n: int = players_seen[t]
 	players_seen[t] += 1
 	var rules = arena.get("match_rules")

@@ -4,6 +4,9 @@ class_name BotBrain
 
 const AIM_ERROR := 0.035
 const ENGAGE_RANGE := 480.0
+## Galaxy matches: bots only notice enemies this close (a test arena has no
+## limit). Their strategy (scripts/match) moves them between fights.
+const NOTICE_RANGE := 1500.0
 
 
 static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
@@ -16,6 +19,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)
+	if target != null and arena.get("galaxy") and target.global_position.distance_to(ship.global_position) > NOTICE_RANGE * 1.3:
+		target = null
 	if target == null or not target.alive or target.team == ship.team:
 		target = _target(ship, arena)
 		if seat == "helm":
@@ -43,7 +48,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Strafe in a slow weave so fights are not static.
 		move.x = sin(Time.get_ticks_msec() / 1400.0 + ship.ship_id) * 0.6
 		# Steer around asteroids ahead.
-		for rk in arena.rocks:
+		for rk in arena.rocks_near(ship.global_position):
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -89,6 +94,8 @@ static func _target(ship: Node, arena: Node):
 		var s = arena.ships[id]
 		if s.team != ship.team and s.alive:
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
+			if arena.get("galaxy") and d > NOTICE_RANGE * NOTICE_RANGE:
+				continue
 			if d < best_d:
 				best_d = d
 				best = s
