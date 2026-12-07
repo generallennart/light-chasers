@@ -342,7 +342,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -455,14 +455,18 @@ func simulate(delta: float, arena: Node) -> void:
 		if types[i] == "thruster" and hp[i] > 0.0:
 			thrust += Defs.MODULES.thruster.thrust
 	var accel := thrust / mass * 6.0
-	if can_steer and not helm.is_empty():
+	var piloted := false
+	if can_steer and helm.has("pilot"):
+		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
+	elif can_steer and not helm.is_empty():
 		var move: Vector3 = helm.get("move", Vector3.ZERO)
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
 		var turn: Vector3 = helm.get("turn", Vector3.ZERO)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
-	velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
-	ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
+	if not piloted:
+		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
 	position += velocity * delta
 	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
 	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
@@ -557,6 +561,107 @@ func simulate(delta: float, arena: Node) -> void:
 			var qdir: Vector3 = q[2]
 			var muzzle: Vector3 = global_transform * (Vector3(cells[m]) * CELL) + qdir * 1.2
 			arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle, q[2] * Clarity.speed(wd) + velocity, seat_of[m])
+
+
+# --- Pilot assists (lock-on and free flight) -------------------------------------
+# The pilot never fights the physics: they say where the ship should point
+# and how it should move, and the ship's thrusters do it as fast as they can.
+# A ship with fewer thrusters or more mass simply does it slower.
+
+## Pilot lock: the range the ship holds to its target (W/S change it).
+var hold_range := 0.0
+## What the helm is doing, for the crew's HUD: "" free, "lock" orbiting.
+var helm_mode := ""
+var helm_face := Vector3.ZERO
+var _free_roll := 0.0
+
+
+## Turn rate and acceleration limits of this ship right now.
+func turn_limits(thrusters: int, mass: float) -> Vector2:
+	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
+
+
+## Frame looking from this ship at a point: -Z toward it, Y as close to the
+## system's up as possible (so the view never tips over).
+static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
+	var d := to - from
+	if d.length() < 0.01:
+		d = Vector3.FORWARD
+	d = d.normalized()
+	var up := Vector3.UP
+	if absf(d.dot(up)) > 0.97:
+		up = up_hint
+	return Basis.looking_at(d, up)
+
+
+func lock_ok(arena: Node) -> bool:
+	var t = arena.ships.get(target_id)
+	return t != null and t.alive and t.team != team
+
+
+## Returns true when it handled both turning and movement (no plain damping).
+func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: float, arena: Node) -> bool:
+	var lim := turn_limits(thrusters, mass)
+	var move: Vector3 = helm.get("move", Vector3.ZERO)
+	var want: Basis
+	var t = arena.ships.get(target_id)
+	var locked: bool = helm.get("lock", false) and lock_ok(arena)
+	helm_mode = "lock" if locked else ""
+	if locked:
+		var face: Vector3 = helm.get("face", Vector3.ZERO)
+		helm_face = face
+		var f := los_basis(global_position, t.global_position, global_basis.y)
+		want = f * Basis.from_euler(face)
+		var dist: float = global_position.distance_to(t.global_position)
+		var min_range: float = radius + t.radius + 12.0
+		if hold_range <= 0.0:
+			hold_range = dist
+		var top := Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING
+		var radial := 0.0
+		if absf(move.z) > 0.1:
+			# W closes in, S backs off; the new range is held when let go.
+			radial = move.z * top
+			hold_range = clampf(dist, min_range, Defs.LOCK_MAX_RANGE)
+		else:
+			hold_range = maxf(hold_range, min_range)
+			radial = clampf((hold_range - dist) * 0.9, -top, top)
+		var side := Vector3(move.x, move.y, 0.0).limit_length(1.0) * top
+		# A/D circle the target, Q/E go over or under it; the target's own
+		# motion is matched so the orbit stays around it.
+		var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
+		var boost := 1.0 + float(helm.get("boost", 0.0))
+		velocity = velocity.move_toward(v_want, accel * boost * delta)
+	else:
+		hold_range = 0.0
+		var h: Vector3 = helm.get("heading", -global_basis.z)
+		if h.length() < 0.1:
+			h = -global_basis.z
+		h = h.normalized()
+		# Free flight: nose to the mouse aim point, wings level with the
+		# system plane; Y/X sidestep, holding roll tilts while held.
+		var roll_in: float = helm.get("roll", 0.0)
+		_free_roll = move_toward(_free_roll, roll_in * 0.9, delta * 1.5)
+		want = los_basis(Vector3.ZERO, h, global_basis.y) * Basis(Vector3.FORWARD, _free_roll)
+		var thrust_dir := want * Vector3(move.x, move.y, move.z)
+		velocity += thrust_dir.limit_length(1.0) * accel * delta
+		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+	# Attitude: turn toward the wanted pose as fast as the ship can and stop
+	# on it without overshoot.
+	var q_err := (want.get_rotation_quaternion() * global_basis.get_rotation_quaternion().inverse()).normalized()
+	if q_err.w < 0.0:
+		q_err = -q_err
+	var angle := 2.0 * acos(clampf(q_err.w, -1.0, 1.0))
+	var w_world := Vector3.ZERO
+	if angle > 0.0005:
+		var axis := Vector3(q_err.x, q_err.y, q_err.z).normalized()
+		var speed := minf(lim.x, sqrt(2.0 * lim.y * angle) * 0.85)
+		speed = minf(speed, angle / maxf(delta, 0.001))
+		w_world = axis * speed
+	var wl := global_basis.inverse() * w_world
+	# ang_velocity is (about +X, about +Y, about -Z), see rotate_object_local below.
+	ang_velocity = ang_velocity.move_toward(Vector3(wl.x, wl.y, -wl.z), lim.y * delta)
+	return true
 
 
 ## Aim helper: if the shot points close enough to the declared target tile

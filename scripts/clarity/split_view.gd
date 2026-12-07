@@ -222,10 +222,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 	elif seat == "helm":
 		# Behind and above, tipped down a little, so the ship sits just
 		# below the middle and clear of the panels.
-		var chase: Transform3D = mine.global_transform.translated_local(Vector3(0, r * 0.6, r * 2.8) * controller._zoom)
-		chase.basis = chase.basis * Basis(Vector3.RIGHT, -0.14)
-		_fly_xform = _fly_xform.interpolate_with(chase, clampf(delta * 12.0, 0.0, 1.0))
-		_cams[0].global_transform = _fly_xform
+		# Pilot camera (controls thread): level horizon, see player_controller.pilot_cam.
+		_cams[0].global_transform = controller.pilot_cam(mine, delta)
 		_cams[0].fov = 70.0
 		_cams[0].h_offset = 0.0
 		_cams[0].v_offset = 0.0

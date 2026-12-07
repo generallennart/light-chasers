@@ -80,6 +80,11 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_take_screenshots(a.trim_prefix("--shot="))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--playtest="):
+			var pt: Node = load("res://scripts/dev/playtest.gd").new()
+			pt.arena = self
+			add_child(pt)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	for a in OS.get_cmdline_user_args():
