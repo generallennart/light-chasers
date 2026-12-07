@@ -68,6 +68,8 @@ func _ready() -> void:
 		var cam := Camera3D.new()
 		cam.fov = FOV
 		cam.far = 6000
+		# Opened ships (scanned targets) show their inside, not their hull.
+		cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
 		sub.add_child(cam)
 		cam.current = true
 		_holders.append(holder)
