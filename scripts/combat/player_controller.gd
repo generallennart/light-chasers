@@ -15,6 +15,15 @@ var _stick := Vector2.ZERO        # helm virtual stick from mouse
 var _aim_yaw := 0.0                # gunner view, relative to ship
 var _aim_pitch := 0.15
 var _headless := DisplayServer.get_name() == "headless"
+# On foot (ship-local coordinates).
+var _walk_pos := Vector3.ZERO
+var _walk_yaw := 0.0
+var _look_pitch := -0.2
+var _walk_ship := 0
+
+
+func teleport(local: Vector3) -> void:
+	_walk_pos = local
 
 
 func _ready() -> void:
@@ -52,7 +61,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var seat: String = _my().get("seat", "")
-		if seat == "helm":
+		if _my().get("walk", 0) != 0:
+			_walk_yaw -= event.relative.x * AIM_SENS
+			_look_pitch = clampf(_look_pitch - event.relative.y * AIM_SENS, -1.2, 1.0)
+		elif seat == "helm":
 			_stick += event.relative * MOUSE_TURN
 			_stick = _stick.limit_length(1.0)
 		else:
@@ -62,6 +74,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		_switch_seat(event.keycode - KEY_1)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
 		arena.bots_enabled = not arena.bots_enabled
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
+		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
+		_call("hook")
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("walk", 0) != 0:
+		_fire_pistol()
+
+
+func _call(method: String, args: Array = []) -> void:
+	if multiplayer.is_server():
+		arena.callv(method, args)
+	else:
+		Callable(arena, "rpc_id").callv([1, method] + args)
 
 
 func seat_list() -> Array:
@@ -90,6 +115,9 @@ func _switch_seat(index: int) -> void:
 
 func _physics_process(delta: float) -> void:
 	var me := _my()
+	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
+		_walk(arena.ships[me.walk], delta)
+		return
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null or me.get("seat", "") == "":
 		_update_dead_view(me)
@@ -117,6 +145,74 @@ func _physics_process(delta: float) -> void:
 	else:
 		arena.submit_input.rpc_id(1, ship.ship_id, seat, input)
 	_update_view(ship, seat)
+
+
+func _walk(ship: Node, delta: float) -> void:
+	if _walk_ship != ship.ship_id:
+		_walk_ship = ship.ship_id
+		var known = arena.avatar_pos.get(multiplayer.get_unique_id())
+		if known != null and known[0] == ship.ship_id:
+			_walk_pos = known[1]
+	if not _headless:
+		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
+		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
+		_walk_pos += move.limit_length(1.0) * Defs.WALK_SPEED * delta
+	var b: Rect2 = ship.deck_bounds()
+	_walk_pos = Vector3(clampf(_walk_pos.x, b.position.x, b.end.x), ship.deck_y() + 0.9, clampf(_walk_pos.z, b.position.y, b.end.y))
+	if multiplayer.is_server():
+		arena.avatar_state(ship.ship_id, _walk_pos, _walk_yaw)
+	else:
+		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _walk_yaw)
+		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _walk_yaw]
+	var target: int = ship.nearest_module(_walk_pos, Defs.REACH)
+	if not _headless and Input.is_physical_key_pressed(KEY_R) and target >= 0:
+		if multiplayer.is_server():
+			arena.work(ship.ship_id, target, delta)
+		else:
+			arena.work.rpc_id(1, ship.ship_id, target, delta)
+	if _headless:
+		return
+	# Over-the-shoulder camera.
+	var look := Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0))
+	var head: Vector3 = ship.global_transform * (_walk_pos + Vector3(0, 0.7, 0))
+	var back: Vector3 = ship.global_basis * (look * Vector3(0.7, 0.4, 3.2))
+	_camera.global_position = head + back
+	var fwd: Vector3 = ship.global_basis * (look * Vector3.FORWARD)
+	if absf(fwd.dot(ship.global_basis.y)) < 0.99:
+		_camera.look_at(_camera.global_position + fwd, ship.global_basis.y)
+	_hud.text = _walk_hud(ship, target)
+
+
+func _fire_pistol() -> void:
+	var me := _my()
+	var best := 0
+	var best_dot := 0.97
+	var fwd := -_camera.global_basis.z
+	for p in arena.crew:
+		var c = arena.crew[p]
+		if c.team != me.team and c.walk == me.walk and arena.avatar_pos.has(p):
+			var ship = arena.ships[me.walk]
+			var world: Vector3 = ship.global_transform * (arena.avatar_pos[p][1] as Vector3)
+			var d := (world - _camera.global_position).normalized().dot(fwd)
+			if d > best_dot:
+				best_dot = d
+				best = p
+	if best != 0:
+		_call("shoot_crew", [best])
+
+
+func _walk_hud(ship: Node, target: int) -> String:
+	var me := _my()
+	var friendly: bool = ship.team == me.team
+	var lines := []
+	lines.append("ON FOOT  %s %s   Your health %d" % ["aboard" if friendly else "BOARDING ENEMY", ship.display_name(), roundi(me.hp)])
+	lines.append("Hull %d%%   Shield %d   Fuel %d%%   Power %s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
+	if target >= 0:
+		var t: String = ship.types[target]
+		var verb := "sabotage" if not friendly else ("refuel" if t == "reactor" and ship.fuel < 100.0 and ship.hp[target] > 0.0 else "repair")
+		lines.append("Hold R: %s %s (%d / %d)" % [verb, t, roundi(ship.hp[target]), roundi(ship.max_hp[target])])
+	lines.append("WASD walk  Mouse look  F take nearest seat  G grappling hook to nearest ship  Click pistol")
+	return "\n".join(lines)
 
 
 func _aim_dir(ship: Node) -> Vector3:
@@ -162,9 +258,10 @@ func _update_dead_view(me: Dictionary) -> void:
 func _hud_text(ship: Node, seat: String) -> String:
 	var lines := []
 	lines.append("%s   seat: %s" % [ship.display_name(), {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2"}.get(seat, seat)])
-	lines.append("Hull %d%%   Shield %d / %d   Thrusters %d   Power %s" % [
+	lines.append("Hull %d%%   Shield %d / %d   Thrusters %d   Fuel %d%%   Power %s" % [
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
-		ship.count_alive("thruster"), "OK" if ship.has_power() else "DOWN"])
+		ship.count_alive("thruster"), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
+	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
 	if seat == "helm":
 		lines.append("Mouse steer  WASD move  Space/Ctrl up/down  Q/E roll  Click fire (nose guns)")
 	else:

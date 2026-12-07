@@ -29,8 +29,14 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import || true
 
-      - name: LAN smoke test (Play button finds host, both see ships)
+      - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
+
+      - name: Crew test (repair, refuel, hook boarding, sabotage)
+        run: timeout 120 godot --headless --path . -- --host --crew-test
+
+      - name: Balance sim (bots, 20 simulated minutes, informational)
+        run: tools/balance_sim.sh godot 1200 || true
 
       - name: Package zips (official signed Godot runtime + game pack)
         # The official Godot binaries are code-signed by the Godot project's

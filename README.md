@@ -14,22 +14,16 @@ itself is `LightChasers.pck` next to it. Builds come from the **Actions** tab
 (Build workflow, artifacts). If someone on
 your network already has a game running you join it; otherwise you host one.
 
-## Controls (phase 0 test arena)
+## Controls
 
-| Key | Action |
-| --- | --- |
-| Mouse | Pitch and yaw |
-| W / S | Forward / back |
-| A / D | Strafe |
-| Space / Ctrl | Up / down |
-| Q / E | Roll |
-| Esc | Free the mouse |
+See `tools/HOW_TO_PLAY.txt` (shipped inside the zip).
 
 ## Developing
 
 ```
 godot --path .                          # open in the editor
-tools/smoke_lan.sh /path/to/godot       # headless host + client connection test
+tools/smoke_lan.sh /path/to/godot       # headless host + client test
+tools/balance_sim.sh /path/to/godot 1200 # bot battle, median time-to-kill per class
 godot --path . -- --host --name=Me      # start straight into hosting
 godot --path . -- --join=192.168.1.20   # join a specific address
 ```

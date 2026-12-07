@@ -14,7 +14,7 @@ const FLEET := ["Vanguard", "Ranger"]
 const SMOKE_TIMEOUT := 90.0
 
 var ships: Dictionary = {}          # ship_id -> ship node
-## peer_id -> {"team": int, "ship": int, "seat": String, "dead": float}
+## peer_id -> {"team", "ship" (seated ship or 0), "seat", "walk" (ship walked on or 0), "hp", "dead"}
 var crew: Dictionary = {}
 var bots_enabled := true
 
@@ -65,6 +65,8 @@ func _ready() -> void:
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
 		_run_smoke_test()
+	if "--crew-test" in OS.get_cmdline_user_args():
+		_run_crew_test()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sim="):
 			get_tree().create_timer(float(a.trim_prefix("--sim=")), true, true).timeout.connect(func(): get_tree().quit(0))
@@ -94,10 +96,8 @@ func _on_ship_destroyed(ship: Node) -> void:
 	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
 	_explode.rpc(ship.global_position, ship.radius)
 	for peer in crew:
-		if crew[peer].ship == ship.ship_id:
-			crew[peer].dead = Defs.RESPAWN_TIME
-			crew[peer].ship = 0
-			crew[peer].seat = ""
+		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
+			_kill(peer)
 	_sync_crew.rpc(crew)
 	_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
@@ -112,7 +112,7 @@ func _add_crew(peer: int) -> void:
 	for p in crew:
 		counts[crew[p].team] += 1
 	var team := 0 if counts[0] <= counts[1] else 1
-	crew[peer] = {"team": team, "ship": 0, "seat": "", "dead": 0.0}
+	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0}
 	_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "team": team})
 	_sync_crew.rpc(crew)
@@ -136,10 +136,38 @@ func _seat_anywhere(peer: int) -> bool:
 		for id in _sorted_ship_ids():
 			var s = ships[id]
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank):
-				crew[peer].ship = id
-				crew[peer].seat = seat_rank
+				_put_in_seat(peer, id, seat_rank)
 				return true
+	# All seats taken: stand on deck at the first friendly clone bay.
+	for id in _sorted_ship_ids():
+		var s = ships[id]
+		if s.team == team and s.alive and s.count_alive("clone") > 0:
+			_put_on_foot(peer, id, Vector3(s.cells[s.types.find("clone")]) + Vector3(0, 1.4, 0))
+			return true
 	return false
+
+
+func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
+	crew[peer].ship = ship_id
+	crew[peer].seat = seat
+	crew[peer].walk = 0
+	crew[peer].hp = Defs.CREW_HP
+
+
+func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
+	crew[peer].ship = 0
+	crew[peer].seat = ""
+	crew[peer].walk = ship_id
+	avatar_pos[peer] = [ship_id, local, 0.0]
+	_place_avatar.rpc(peer, ship_id, local)
+
+
+func _kill(peer: int) -> void:
+	crew[peer].dead = Defs.RESPAWN_TIME
+	crew[peer].ship = 0
+	crew[peer].seat = ""
+	crew[peer].walk = 0
+	crew[peer].hp = Defs.CREW_HP
 
 
 func _sorted_ship_ids() -> Array:
@@ -160,8 +188,7 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team or not seat in s.seats() or seat_taken(ship_id, seat):
 		return
-	crew[peer].ship = ship_id
-	crew[peer].seat = seat
+	_put_in_seat(peer, ship_id, seat)
 	_sync_crew.rpc(crew)
 
 
@@ -182,21 +209,218 @@ func submit_input(ship_id: int, seat: String, input: Dictionary) -> void:
 		s.inputs[seat] = input
 
 
+# --- Crew on foot -----------------------------------------------------------------
+
+## peer -> [ship_id, local_pos, yaw]; the owner reports it, everyone draws it.
+var avatar_pos: Dictionary = {}
+var _avatars: Dictionary = {}       # peer -> Node3D
+var _pistol_cd: Dictionary = {}
+
+
+func _sender() -> int:
+	var p := multiplayer.get_remote_sender_id()
+	return 1 if p == 0 else p
+
+
+@rpc("any_peer", "reliable")
+func request_stand() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.ship == 0 or not ships.has(c.ship):
+		return
+	var s = ships[c.ship]
+	var idx: int = s.seat_of.find(c.seat)
+	var local: Vector3 = Vector3(s.cells[max(idx, 0)])
+	local.y = s.deck_y() + 0.9
+	_put_on_foot(peer, c.ship, local)
+	_sync_crew.rpc(crew)
+
+
+@rpc("any_peer", "reliable")
+func request_sit() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	var s = ships[c.walk]
+	if s.team != c.team:
+		return
+	var local: Vector3 = avatar_pos[peer][1]
+	for seat in s.seats():
+		for i in s.types.size():
+			if s.seat_of[i] == seat or (seat == "helm" and s.types[i] == "helm"):
+				if Vector3(s.cells[i]).distance_to(local - Vector3(0, 0.9, 0)) < Defs.REACH + 0.6 and not seat_taken(s.ship_id, seat):
+					_put_in_seat(peer, s.ship_id, seat)
+					_sync_crew.rpc(crew)
+					return
+
+
+@rpc("any_peer", "unreliable_ordered")
+func avatar_state(ship_id: int, local: Vector3, yaw: float) -> void:
+	var peer := _sender()
+	if crew.has(peer) and crew[peer].walk == ship_id:
+		avatar_pos[peer] = [ship_id, local, yaw]
+
+
+@rpc("authority", "call_local", "reliable")
+func _place_avatar(peer: int, ship_id: int, local: Vector3) -> void:
+	avatar_pos[peer] = [ship_id, local, 0.0]
+	if peer == multiplayer.get_unique_id() and controller:
+		controller.teleport(local)
+
+
+## Repair, refuel or sabotage the nearest module, for one physics tick.
+@rpc("any_peer", "unreliable")
+func work(ship_id: int, module: int, delta: float) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	var s = ships.get(ship_id)
+	if c == null or s == null or c.walk != ship_id or not avatar_pos.has(peer) or module < 0 or module >= s.cells.size():
+		return
+	var local: Vector3 = avatar_pos[peer][1]
+	if Vector3(s.cells[module]).distance_to(local - Vector3(0, 0.9, 0)) > Defs.REACH:
+		return
+	delta = minf(delta, 0.1)
+	if s.team == c.team:
+		if s.types[module] == "reactor" and s.hp[module] > 0.0 and s.fuel < 100.0:
+			s.fuel = minf(100.0, s.fuel + Defs.REFUEL_RATE * delta)
+		else:
+			s.heal_module(module, Defs.REPAIR_RATE * delta)
+	else:
+		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
+
+
+@rpc("any_peer", "reliable")
+func shoot_crew(target: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	var t = crew.get(target)
+	if c == null or t == null or c.team == t.team or c.walk == 0 or t.walk != c.walk:
+		return
+	if _time < _pistol_cd.get(peer, 0.0) or not avatar_pos.has(peer) or not avatar_pos.has(target):
+		return
+	if (avatar_pos[peer][1] as Vector3).distance_to(avatar_pos[target][1]) > Defs.PISTOL_RANGE:
+		return
+	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
+	t.hp -= Defs.PISTOL_DAMAGE
+	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
+	if t.hp <= 0.0:
+		log_event("crew_killed", {"by": peer, "target": target})
+		_kill(target)
+	_sync_crew.rpc(crew)
+
+
+## Grappling hook: jump to the nearest other ship within range.
+@rpc("any_peer", "reliable")
+func hook() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	var from_ship = ships[c.walk]
+	var world: Vector3 = from_ship.global_transform * avatar_pos[peer][1]
+	var best = null
+	var best_d := Defs.HOOK_RANGE
+	for id in ships:
+		var s = ships[id]
+		if id != c.walk and s.alive:
+			var d: float = s.global_position.distance_to(world) - s.radius
+			if d < best_d:
+				best_d = d
+				best = s
+	if best == null:
+		return
+	var local: Vector3 = best.global_transform.affine_inverse() * world
+	var b: Rect2 = best.deck_bounds()
+	local = Vector3(clampf(local.x, b.position.x, b.end.x), best.deck_y() + 0.9, clampf(local.z, b.position.y, b.end.y))
+	log_event("hook", {"peer": peer, "to": best.display_name(), "boarding": best.team != c.team})
+	_put_on_foot(peer, best.ship_id, local)
+	_sync_crew.rpc(crew)
+
+
+func _update_avatars() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	for peer in _avatars.keys():
+		var c = crew.get(peer)
+		if c == null or c.walk == 0 or not ships.has(c.walk):
+			_avatars[peer].queue_free()
+			_avatars.erase(peer)
+	for peer in crew:
+		var c = crew[peer]
+		if c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+			continue
+		var a: Node3D = _avatars.get(peer)
+		if a == null:
+			a = _make_avatar(peer, c.team)
+			_avatars[peer] = a
+		var s = ships[c.walk]
+		if a.get_parent() != s:
+			if a.get_parent():
+				a.get_parent().remove_child(a)
+			s.add_child(a)
+		var target: Vector3 = avatar_pos[peer][1]
+		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
+		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
+
+
+func _make_avatar(peer: int, team: int) -> Node3D:
+	var a := Node3D.new()
+	var body := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.3
+	cap.height = 1.7
+	body.mesh = cap
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = [Color("81d4fa"), Color("ffab91")][team % 2]
+	mat.emission_enabled = true
+	mat.emission = mat.albedo_color * 0.3
+	body.material_override = mat
+	a.add_child(body)
+	var tag := Label3D.new()
+	tag.text = str(Net.players.get(peer, "Crew"))
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.position.y = 1.3
+	tag.font_size = 32
+	a.add_child(tag)
+	return a
+
+
 # --- Host loop ------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
 	_step_projectile_visuals(delta)
+	_update_avatars()
 	if not multiplayer.is_server():
 		return
 	_time += delta
 	for id in ships:
 		var s = ships[id]
+		if not _has_human(id):
+			s.fuel = minf(100.0, s.fuel + Defs.BOT_REFUEL_RATE * delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
 				s.inputs[seat] = Bot.think(s, seat, self) if bots_enabled else {}
 		s.simulate(delta, self)
 	_step_projectiles(delta)
 	_step_respawns(delta)
+
+
+func _has_human(ship_id: int) -> bool:
+	for p in crew:
+		if crew[p].ship == ship_id or (crew[p].walk == ship_id and ships[ship_id].team == crew[p].team):
+			return true
+	return false
 
 
 func _step_respawns(delta: float) -> void:
@@ -459,6 +683,7 @@ func _build_world() -> void:
 func _run_smoke_test() -> void:
 	var deadline := Time.get_ticks_msec() + int(SMOKE_TIMEOUT * 1000)
 	var destroyed_modules := 0
+	var stood_up := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 		var me := multiplayer.get_unique_id()
@@ -474,9 +699,60 @@ func _run_smoke_test() -> void:
 				await get_tree().create_timer(1.0).timeout
 				get_tree().quit(0)
 				return
-		elif crew.has(me) and crew[me].seat != "" and ships.size() >= 4:
-			print("SMOKE PASS client: seat=%s on ship %d" % [crew[me].seat, crew[me].ship])
+		elif crew.has(me) and crew[me].seat != "" and ships.size() >= 4 and not stood_up:
+			print("SMOKE client: seated %s on ship %d, standing up" % [crew[me].seat, crew[me].ship])
+			request_stand.rpc_id(1)
+			stood_up = true
+		elif stood_up and crew.has(me) and crew[me].walk != 0 and avatar_pos.has(me):
+			print("SMOKE PASS client: walking on ship %d at %s" % [crew[me].walk, avatar_pos[me][1]])
 			get_tree().quit(0)
 			return
 	print("SMOKE FAIL: hits=%d broken_modules=%d crew=%d" % [_smoke_hits, destroyed_modules, _smoke_max_crew])
 	get_tree().quit(1)
+
+
+## CI check for crew on foot: repair, refuel, hook boarding and sabotage.
+func _run_crew_test() -> void:
+	bots_enabled = false
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var fails := []
+	var own = ships[_sorted_ship_ids()[0]]
+	var enemy = null
+	for id in ships:
+		if ships[id].team != own.team:
+			enemy = ships[id]
+			break
+	# Stand up next to a hull module, break it, repair it.
+	request_stand()
+	var m: int = own.types.find("reactor")
+	_put_on_foot(1, own.ship_id, Vector3(own.cells[m]) + Vector3(0, 1.4, 0))
+	var hull: int = own.nearest_module(avatar_pos[1][1], Defs.REACH)
+	own.set_module_hp(hull, 10.0)
+	for i in 60:
+		work(own.ship_id, hull, 1.0 / 60.0)
+	if own.hp[hull] <= 10.0:
+		fails.append("repair did nothing")
+	own.fuel = 20.0
+	for i in 60:
+		work(own.ship_id, m, 1.0 / 60.0)
+	if own.fuel <= 20.0:
+		fails.append("refuel did nothing")
+	# Bring the enemy close, hook over, sabotage.
+	enemy.global_position = own.global_position + Vector3(0, 0, -25)
+	hook()
+	if crew[1].walk != enemy.ship_id:
+		fails.append("hook failed")
+	else:
+		var target: int = enemy.nearest_module(avatar_pos[1][1], Defs.REACH)
+		var before: float = enemy.hp[target]
+		for i in 60:
+			work(enemy.ship_id, target, 1.0 / 60.0)
+		if enemy.hp[target] >= before:
+			fails.append("sabotage did nothing")
+	if fails.is_empty():
+		print("CREW TEST PASS")
+		get_tree().quit(0)
+	else:
+		print("CREW TEST FAIL: ", fails)
+		get_tree().quit(1)

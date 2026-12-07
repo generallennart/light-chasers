@@ -28,6 +28,9 @@ var shield_max := 0.0
 var alive := true
 var aim_gun1 := Vector3.FORWARD
 var aim_gun2 := Vector3.FORWARD
+## Reactor fuel. Firing and shield regeneration burn it; crew refill it by
+## working at the reactor. Small ships make the pilot leave the seat for this.
+var fuel := 100.0
 
 # Host-only simulation state.
 var velocity := Vector3.ZERO
@@ -142,7 +145,7 @@ func _build_visuals() -> void:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -188,7 +191,37 @@ func count_alive(type: String) -> int:
 
 
 func has_power() -> bool:
-	return count_alive("reactor") > 0
+	return count_alive("reactor") > 0 and fuel > 0.0
+
+
+## Deck the crew walks on: top of the main layer, in local space.
+func deck_y() -> float:
+	return 0.5 * CELL
+
+
+func deck_bounds() -> Rect2:
+	var r := Rect2(Vector2(cells[0].x, cells[0].z), Vector2.ZERO)
+	for c in cells:
+		if c.y == 0:
+			r = r.expand(Vector2(c.x, c.z))
+	return r.grow(0.45)
+
+
+func nearest_module(local_pos: Vector3, max_dist: float) -> int:
+	var best := -1
+	var best_d := max_dist
+	for i in cells.size():
+		var d := Vector3(cells[i]).distance_to(local_pos - Vector3(0, 0.9, 0))
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func heal_module(i: int, amount: float) -> void:
+	var rate := amount if hp[i] > 0.0 else amount * 0.4
+	if hp[i] < max_hp[i]:
+		set_module_hp.rpc(i, minf(max_hp[i], hp[i] + rate))
 
 
 func health_fraction() -> float:
@@ -242,8 +275,10 @@ func simulate(delta: float, arena: Node) -> void:
 	# Shields regenerate after a pause, only with power.
 	shield_max = Defs.MODULES.shield.shield_hp * count_alive("shield")
 	shield_delay -= delta
-	if has_power() and shield_delay <= 0.0 and shield_max > 0.0:
-		shield_hp = minf(shield_max, shield_hp + Defs.MODULES.shield.regen * count_alive("shield") * delta)
+	if has_power() and shield_delay <= 0.0 and shield_max > 0.0 and shield_hp < shield_max:
+		var regen: float = Defs.MODULES.shield.regen * count_alive("shield") * delta
+		shield_hp = minf(shield_max, shield_hp + regen)
+		fuel = maxf(0.0, fuel - regen * Defs.FUEL_PER_SHIELD_HP)
 	if shield_max <= 0.0 or not has_power():
 		shield_hp = 0.0
 
@@ -285,6 +320,7 @@ func simulate(delta: float, arena: Node) -> void:
 			if (global_basis.inverse() * dir).dot(Vector3(cells[i]).normalized()) < -0.7:
 				continue
 		cooldown[i] = cd
+		fuel = maxf(0.0, fuel - w.fuel)
 		var muzzle := global_transform * (Vector3(cells[i]) * CELL) + dir * 1.2
 		arena.fire(self, def.weapon, muzzle, dir * w.speed + velocity)
 
