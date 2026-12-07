@@ -42,10 +42,18 @@ func _draw() -> void:
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var line2: String = "Hull %d%%   Fuel %d%%   Power %s" % [roundi(_ship.health_fraction() * 100), roundi(_ship.fuel), "OK" if _ship.has_power() else "DOWN"]
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
+	var now := Time.get_ticks_msec() / 1000.0
 	if _ship.shield_max > 0.0:
-		var w := size.x - 20.0
-		draw_rect(Rect2(10, 46, w, 7), Color(0.2, 0.2, 0.3))
-		draw_rect(Rect2(10, 46, w * clampf(_ship.shield_hp / _ship.shield_max, 0.0, 1.0), 7), Color(0.55, 0.45, 1.0))
+		# One pip per shield layer, FTL style.
+		var layers := ceili(_ship.shield_max / Defs.SHIELD_LAYER)
+		var pw := minf(46.0, (size.x - 20.0) / layers - 4.0)
+		var flash := clampf(1.0 - (now - _ship.shield_hit_time) / 0.4, 0.0, 1.0)
+		for k in layers:
+			var fill := clampf((_ship.shield_hp - k * Defs.SHIELD_LAYER) / Defs.SHIELD_LAYER, 0.0, 1.0)
+			var r := Rect2(10 + k * (pw + 4.0), 45, pw, 10)
+			draw_rect(r, Color(0.15, 0.15, 0.25))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * fill, r.size.y)), Color(0.55, 0.45, 1.0).lerp(Color.WHITE, flash) if fill >= 1.0 else Color(0.35, 0.3, 0.6))
+			draw_rect(r, Color(0.7, 0.6, 1.0), false, 1.0)
 
 	# Grid, nose up.
 	var b: Rect2 = Rect2(Vector2(_ship.cells[0].x, _ship.cells[0].z), Vector2.ZERO)
@@ -71,6 +79,13 @@ func _draw() -> void:
 			draw_rect(r, col.darkened(0.35))
 			draw_rect(r, col, false, 1.5)
 			draw_string(font, r.position + Vector2(3, r.size.y - 6), _abbr(_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
+			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
+			var age: float = now - (_ship.hit_time[i] if i < _ship.hit_time.size() else -10.0)
+			if age < 0.6:
+				var sys: bool = not _ship.types[i] in ["hull", "armor"]
+				var fc := Color(1.0, 0.15, 0.1) if sys else Color(1, 1, 1)
+				fc.a = 0.85 * (1.0 - age / 0.6)
+				draw_rect(r.grow(2), fc)
 			if frac <= 0.0:
 				draw_line(r.position, r.end, Color.RED, 1.5)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.RED, 1.5)

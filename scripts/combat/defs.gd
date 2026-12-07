@@ -11,7 +11,7 @@ const MODULES := {
 	"helm":    {"hp": 50.0,  "color": Color("4fc3f7")},
 	"reactor": {"hp": 70.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
-	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 12.0, "regen_delay": 4.0},
+	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5},
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser"},
 	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon"},
 	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket"},
@@ -33,6 +33,11 @@ const WEAPONS := {
 		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
 		"homing": 1.4, "hp": 10.0, "color": Color("ffab40")},
 }
+
+## Shields are split into layers (FTL pips). A layer refills in about 2.5 s,
+## one after another, starting 1.5 s after the last hit: a volley has to land
+## its shield-breaking shots together, or the layer is back.
+const SHIELD_LAYER := 100.0
 
 ## Aim helper: a volley fired within this angle of the declared target tile
 ## is steered onto it (with lead). Radians.

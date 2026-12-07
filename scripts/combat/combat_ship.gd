@@ -36,6 +36,9 @@ var target_module := -1
 var fuel := 100.0
 ## Weapon charge per module, synced so every client can show charge bars.
 var charges: PackedFloat32Array = []
+## Client-side: when each module was last hit (panels flash it).
+var hit_time: PackedFloat32Array = []
+var shield_hit_time := -10.0
 
 # Host-only simulation state.
 var velocity := Vector3.ZERO
@@ -74,6 +77,7 @@ func setup(data: Dictionary) -> void:
 		hp.append(m)
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)
+		hit_time.append(-10.0)
 		if c[0] == "shield":
 			shield_max += Defs.MODULES.shield.shield_hp
 		radius = maxf(radius, Vector3(c[1], c[2], c[3]).length() + 1.5)
@@ -365,6 +369,8 @@ func health_fraction() -> float:
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
 	hp[i] = value
+	if hurt:
+		hit_time[i] = Time.get_ticks_msec() / 1000.0
 	if i < _mats.size():
 		_paint(i)
 		if hurt:
@@ -531,6 +537,12 @@ func damage_module(i: int, amount: float, splash: float, arena: Node) -> void:
 func damage_shield(amount: float) -> void:
 	shield_hp = maxf(0.0, shield_hp - amount)
 	shield_delay = Defs.MODULES.shield.regen_delay
+	_shield_hit.rpc()
+
+
+@rpc("authority", "call_local", "unreliable")
+func _shield_hit() -> void:
+	shield_hit_time = Time.get_ticks_msec() / 1000.0
 
 
 func _hurt(i: int, amount: float, arena: Node) -> void:

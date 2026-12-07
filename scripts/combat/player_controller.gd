@@ -357,6 +357,12 @@ func _update_volley_label() -> void:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
 		if _autofire.get(seat, false):
 			lines[0] += "   AUTOFIRE"
+		# Crew-wide strip so the crew can call "fire together".
+		var strip := []
+		for st in ship.seats():
+			var c: float = ship.seat_full_charge(st)
+			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2"}.get(st, st), "READY" if c >= 1.0 else "%d%%" % roundi(c * 100)])
+		lines.append("   ".join(strip))
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
 	while not _report.is_empty() and now - _report[0][0] > 3.0:
