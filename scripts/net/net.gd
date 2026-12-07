@@ -1,0 +1,193 @@
+extends Node
+## Networking entry point (autoload "Net").
+##
+## One player's PC hosts; everyone else joins. On a LAN, hosts announce
+## themselves by UDP broadcast so joining is a single click. Online play
+## (room codes over a relay) plugs in here later without touching game code.
+
+signal games_changed(games: Array)
+signal session_started
+signal session_failed(reason: String)
+signal players_changed
+
+const GAME_PORT := 47000
+const DISCOVERY_PORT := 47001
+const MAX_PLAYERS := 10
+const ANNOUNCE_INTERVAL := 1.0
+const GAME_TIMEOUT := 3.5
+const PROTOCOL := "light-chasers/0"
+
+var player_name := "Pilot"
+## peer_id -> name. Kept in sync by the host.
+var players: Dictionary = {}
+
+var _listener := PacketPeerUDP.new()
+var _announcer: PacketPeerUDP
+var _announce_timer := 0.0
+## "ip:port" -> {ip, port, name, players, seen}
+var _games: Dictionary = {}
+
+
+func _ready() -> void:
+	player_name = _default_name()
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(func(): _fail("Could not reach the host."))
+	multiplayer.server_disconnected.connect(func(): _fail("The host left the game."))
+	start_listening()
+
+
+func _process(delta: float) -> void:
+	_poll_discovery()
+	if _announcer:
+		_announce_timer -= delta
+		if _announce_timer <= 0.0:
+			_announce_timer = ANNOUNCE_INTERVAL
+			_announce()
+
+
+# --- Sessions -------------------------------------------------------------
+
+func host(port: int = GAME_PORT) -> Error:
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(port, MAX_PLAYERS)
+	if err != OK:
+		_fail("Could not start a game on port %d (%s)." % [port, error_string(err)])
+		return err
+	multiplayer.multiplayer_peer = peer
+	players = {1: player_name}
+	# Free the discovery port so another copy on this PC can still find us.
+	_listener.close()
+	_announcer = PacketPeerUDP.new()
+	_announcer.set_broadcast_enabled(true)
+	_announce_timer = 0.0
+	session_started.emit()
+	players_changed.emit()
+	return OK
+
+
+func join(ip: String, port: int = GAME_PORT) -> Error:
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(ip, port)
+	if err != OK:
+		_fail("Could not connect to %s:%d (%s)." % [ip, port, error_string(err)])
+		return err
+	multiplayer.multiplayer_peer = peer
+	return OK
+
+
+func leave() -> void:
+	if multiplayer.multiplayer_peer:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = null
+	_announcer = null
+	players.clear()
+	start_listening()
+	players_changed.emit()
+
+
+func is_online() -> bool:
+	return multiplayer.multiplayer_peer != null \
+		and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer
+
+
+func games() -> Array:
+	return _games.values()
+
+
+# --- Player list ------------------------------------------------------------
+
+func _on_connected_to_server() -> void:
+	_register.rpc_id(1, player_name)
+	session_started.emit()
+
+
+func _on_peer_connected(_id: int) -> void:
+	pass  # Clients announce their name through _register.
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if players.erase(id) and multiplayer.is_server():
+		_sync_players.rpc(players)
+	players_changed.emit()
+
+
+@rpc("any_peer", "reliable")
+func _register(name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var id := multiplayer.get_remote_sender_id()
+	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
+	_sync_players.rpc(players)
+	players_changed.emit()
+
+
+@rpc("authority", "reliable")
+func _sync_players(list: Dictionary) -> void:
+	players = list
+	players_changed.emit()
+
+
+# --- LAN discovery ----------------------------------------------------------
+
+func start_listening() -> void:
+	if _listener.is_bound():
+		return
+	_listener.set_broadcast_enabled(true)
+	var err := _listener.bind(DISCOVERY_PORT)
+	if err != OK:
+		push_warning("LAN discovery unavailable: %s" % error_string(err))
+
+
+func _announce() -> void:
+	var msg := JSON.stringify({
+		"p": PROTOCOL,
+		"name": "%s's game" % player_name,
+		"port": GAME_PORT,
+		"players": players.size(),
+	})
+	_announcer.set_dest_address("255.255.255.255", DISCOVERY_PORT)
+	_announcer.put_packet(msg.to_utf8_buffer())
+
+
+func _poll_discovery() -> void:
+	var changed := false
+	var now := Time.get_ticks_msec() / 1000.0
+	while _listener.is_bound() and _listener.get_available_packet_count() > 0:
+		var data := _listener.get_packet().get_string_from_utf8()
+		var ip := _listener.get_packet_ip()
+		var msg = JSON.parse_string(data)
+		if typeof(msg) != TYPE_DICTIONARY or msg.get("p") != PROTOCOL:
+			continue
+		var key := "%s:%d" % [ip, int(msg.get("port", GAME_PORT))]
+		if not _games.has(key):
+			changed = true
+		_games[key] = {
+			"ip": ip,
+			"port": int(msg.get("port", GAME_PORT)),
+			"name": str(msg.get("name", "Game")),
+			"players": int(msg.get("players", 0)),
+			"seen": now,
+		}
+	for key in _games.keys():
+		if now - _games[key].seen > GAME_TIMEOUT:
+			_games.erase(key)
+			changed = true
+	if changed:
+		games_changed.emit(games())
+
+
+# --- Helpers ------------------------------------------------------------------
+
+func _fail(reason: String) -> void:
+	leave()
+	session_failed.emit(reason)
+
+
+func _default_name() -> String:
+	for key in ["USERNAME", "USER"]:
+		var v := OS.get_environment(key)
+		if v != "":
+			return v.left(24)
+	return "Pilot"

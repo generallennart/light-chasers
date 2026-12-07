@@ -1,0 +1,160 @@
+extends Control
+## Main menu: one big Play button. It joins a game found on the LAN, or
+## hosts a new one if none is running. Everything else is optional.
+
+const ARENA := "res://scenes/arena.tscn"
+const SEARCH_TIME := 1.5
+
+var _status: Label
+var _name_edit: LineEdit
+var _ip_edit: LineEdit
+var _game_list: VBoxContainer
+var _play: Button
+
+
+func _ready() -> void:
+	_build_ui()
+	Net.games_changed.connect(_refresh_games)
+	Net.session_started.connect(_on_session_started)
+	Net.session_failed.connect(func(r): _set_status(r); _set_buttons(true))
+	_refresh_games(Net.games())
+	_handle_command_line()
+
+
+func _build_ui() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.color = Color("0b0f1a")
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.custom_minimum_size = Vector2(420, 0)
+	box.position = Vector2(-210, -220)
+	box.add_theme_constant_override("separation", 12)
+	add_child(box)
+
+	var title := Label.new()
+	title.text = "LIGHT CHASERS"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 44)
+	box.add_child(title)
+
+	_name_edit = LineEdit.new()
+	_name_edit.placeholder_text = "Your name"
+	_name_edit.text = Net.player_name
+	_name_edit.max_length = 24
+	box.add_child(_name_edit)
+
+	_play = Button.new()
+	_play.text = "PLAY"
+	_play.custom_minimum_size = Vector2(0, 72)
+	_play.add_theme_font_size_override("font_size", 32)
+	_play.pressed.connect(_on_play)
+	box.add_child(_play)
+
+	_status = Label.new()
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD
+	box.add_child(_status)
+
+	var games_title := Label.new()
+	games_title.text = "Games on your network"
+	box.add_child(games_title)
+	_game_list = VBoxContainer.new()
+	box.add_child(_game_list)
+
+	var row := HBoxContainer.new()
+	_ip_edit = LineEdit.new()
+	_ip_edit.placeholder_text = "Join by address (optional)"
+	_ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_ip_edit)
+	var join_ip := Button.new()
+	join_ip.text = "Join"
+	join_ip.pressed.connect(func(): _start_join(_ip_edit.text.strip_edges()))
+	row.add_child(join_ip)
+	box.add_child(row)
+
+	var host_btn := Button.new()
+	host_btn.text = "Host a new game"
+	host_btn.pressed.connect(_start_host)
+	box.add_child(host_btn)
+
+
+func _refresh_games(games: Array) -> void:
+	for c in _game_list.get_children():
+		c.queue_free()
+	if games.is_empty():
+		var none := Label.new()
+		none.text = "None yet. Press Play to start one."
+		none.modulate = Color(1, 1, 1, 0.6)
+		_game_list.add_child(none)
+		return
+	for g in games:
+		var b := Button.new()
+		b.text = "%s  (%d players)" % [g.name, g.players]
+		b.pressed.connect(_start_join.bind(g.ip, g.port))
+		_game_list.add_child(b)
+
+
+func _on_play() -> void:
+	_set_buttons(false)
+	var games := Net.games()
+	if games.is_empty():
+		_set_status("Looking for games...")
+		await get_tree().create_timer(SEARCH_TIME).timeout
+		games = Net.games()
+	if games.is_empty():
+		_start_host()
+	else:
+		_start_join(games[0].ip, games[0].port)
+
+
+func _start_host() -> void:
+	_apply_name()
+	_set_status("Starting a game...")
+	Net.host()
+
+
+func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
+	if ip == "":
+		_set_status("Type an address first.")
+		return
+	_apply_name()
+	_set_buttons(false)
+	_set_status("Joining %s..." % ip)
+	Net.join(ip, port)
+
+
+func _on_session_started() -> void:
+	get_tree().change_scene_to_file.call_deferred(ARENA)
+
+
+func _apply_name() -> void:
+	var n := _name_edit.text.strip_edges()
+	if n != "":
+		Net.player_name = n
+
+
+func _set_status(t: String) -> void:
+	_status.text = t
+
+
+func _set_buttons(enabled: bool) -> void:
+	_play.disabled = not enabled
+
+
+## Supports: --name=X  --play  --host  --join=IP  (after "--" on the command line)
+func _handle_command_line() -> void:
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a.begins_with("--name="):
+			_name_edit.text = a.trim_prefix("--name=")
+	for a in args:
+		if a == "--play":
+			_on_play()
+		elif a == "--host":
+			_start_host()
+		elif a.begins_with("--join="):
+			_start_join(a.trim_prefix("--join="))
