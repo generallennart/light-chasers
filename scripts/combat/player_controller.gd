@@ -402,6 +402,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_call("lockdown", [on_ship])
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
 		_lock_target()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
+		_call("cycle_cp_mode")
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 		_zoom = clampf(_zoom * 0.88, 0.35, 3.0)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -543,6 +545,7 @@ func _update_volley_label() -> void:
 			var c: float = ship.seat_full_charge(st)
 			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d%%" % roundi(c * 100)])
 		lines.append("   ".join(strip))
+		lines.append(_control_line(ship, seat))
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
 	while not _report.is_empty() and now - _report[0][0] > 3.0:
@@ -881,6 +884,9 @@ func _hud_text(ship: Node, seat: String) -> String:
 
 
 func _pod_hint(ship: Node) -> String:
+	var bay: int = ship.types.find("pod")
+	if bay >= 0 and not ship.is_online(bay):
+		return "BOARDING POD has no CONTROL: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
 		return "BOARDING POD is empty: bring a power cell from the reactor (hold R) to load it"
 	var t = arena.ships.get(ship.target_id)
@@ -892,3 +898,15 @@ func _pod_hint(ship: Node) -> String:
 	if t.shield_arc_for(ship.global_position, Defs.POD_SHIELD_PASS) >= 0:
 		return "G: LAUNCH POD - WARNING: their shield faces you and will bounce it. Break that shield first!"
 	return "G: LAUNCH BOARDING POD at %s (%d m) - their shield on this side is down" % [t.display_name(), roundi(d)]
+
+
+## CONTROL line: budget, the pilot's priority and what is switched off.
+func _control_line(ship: Node, seat: String) -> String:
+	var mode: String = Defs.CP_MODES[clampi(ship.cp_mode, 0, Defs.CP_MODES.size() - 1)].name
+	var line := "CONTROL %d / %d   %s" % [ship.cp_used, ship.cp_supply(), mode]
+	if seat == "helm":
+		line += " (P to change)"
+	var off: String = ship.offline_summary()
+	if off != "":
+		line += "   OFF: " + off
+	return line

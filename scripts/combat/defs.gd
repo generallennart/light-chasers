@@ -5,20 +5,34 @@ class_name Defs
 enum Dmg { LASER, BALLISTIC, ROCKET }
 
 ## Module types. size = cells (1 m each). hp = hit points.
+## CONTROL (Cosmoteer command points): every helm supplies CP_PER_HELM, every
+## player (or seat bot) aboard adds CP_PER_PLAYER. Systems with a "cp" cost
+## run only while the budget covers them; the pilot picks the order (P).
+## Equally effective whoever runs them: control decides IF a system works.
+const CP_PER_HELM := 10
+const CP_PER_PLAYER := 4
+## Pilot priority presets (P cycles). Each is an order of system groups.
+const CP_MODES := [
+	{"name": "BALANCED", "order": ["mix"]},
+	{"name": "GUNS FIRST", "order": ["guns", "defence", "pod"]},
+	{"name": "SHIELDS FIRST", "order": ["defence", "guns", "pod"]},
+	{"name": "BOARDING", "order": ["pod", "defence", "guns"]},
+]
+
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	"armor":   {"hp": 120.0, "color": Color("3b4250")},
 	"helm":    {"hp": 120.0,  "color": Color("4fc3f7")},
 	"reactor": {"hp": 140.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
-	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5},
-	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser"},
-	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon"},
-	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket"},
-	"pd":      {"hp": 40.0,  "color": Color("80cbc4"), "point_defense": true},
+	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
+	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
+	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
+	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket", "cp": 5},
+	"pd":      {"hp": 40.0,  "color": Color("80cbc4"), "point_defense": true, "cp": 1},
 	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
 	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
-	"pod":     {"hp": 70.0,  "color": Color("4db6ac")},
+	"pod":     {"hp": 70.0,  "color": Color("4db6ac"), "cp": 2},
 }
 
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and
@@ -54,7 +68,7 @@ const HELM_AIM_ASSIST := 0.14
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.
 const HELM_SPREAD_PER_MODULE := 0.0006
-const HELM_COOLDOWN_MULT := 1.3
+const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
 const CELL_PICKUP_TIME := 1.0    # seconds of R at the reactor to take a power cell

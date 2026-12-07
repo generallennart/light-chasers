@@ -99,6 +99,14 @@ INSIDE:  F leaves your seat and you stand INSIDE the ship. Every part is a
          Heavy hits start fires (they spread and burn parts and crew) and
          tear breaches (they vent oxygen; without air everyone inside
          chokes). The panels show fires (orange) and breaches (blue rings).
+CONTROL: like Cosmoteer's command points. Every HELM gives 10 control, every
+         player aboard (or bot in a seat) gives 4 more. Guns, shields,
+         point defence and the pod bay each cost control (laser 3, cannon 4,
+         rocket 5, shield 2, PD 1, pod bay 2). Over budget, some systems
+         switch OFF; the line under the charge bar says which. The pilot
+         presses P to choose what stays on: BALANCED, GUNS FIRST, SHIELDS
+         FIRST or BOARDING. A system works just as well whoever runs it;
+         control only decides whether it runs at all. More crew = more on.
 DOORS:   every room has doors, closed by default. Your crew walks through
          them; enemies must stand at one and hold R to break it. Q opens or
          closes the door next to you, L locks down (or opens) every door.

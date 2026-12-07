@@ -517,6 +517,9 @@ func launch_pod() -> void:
 	for i in Interior.tiles(home).get(Interior.tile_of(avatar_pos[peer][1]), []):
 		if home.types[i] == "pod" and home.hp[i] > 0.0:
 			bay = i
+	if bay >= 0 and not home.is_online(bay):
+		_tile_notice_to(peer, "POD", "No control for the pod bay: the pilot must free CP (P) or more crew come aboard")
+		return
 	if bay < 0 or not home.pod_loaded or _pod_countdown.has(peer):
 		return
 	var target = ships.get(home.target_id)
@@ -886,6 +889,8 @@ func _physics_process(delta: float) -> void:
 		for seat in s.seats():
 			if not seat_taken(id, seat):
 				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
+		s.crew_aboard = _crew_aboard(s)
+		s.assign_control()
 		s.simulate(delta, self)
 		Hazards.step(s, delta, self)
 		s.pack_interior()
@@ -900,6 +905,41 @@ func _physics_process(delta: float) -> void:
 
 ## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players
 ## (no bots when teams are even).
+## Players aboard (seated or walking, alive) plus bots in empty seats: each
+## adds Defs.CP_PER_PLAYER control. NPC drones (later) add none.
+func _crew_aboard(s: Node) -> int:
+	var n := 0
+	for p in crew:
+		var c: Dictionary = crew[p]
+		if c.team == s.team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id):
+			n += 1
+	if _bots_allowed(s.team):
+		for seat in s.seats():
+			if not seat_taken(s.ship_id, seat):
+				n += 1
+	return n
+
+
+## Pilot: cycle the control priority preset.
+@rpc("any_peer", "call_local", "reliable")
+func cycle_cp_mode() -> void:
+	if not multiplayer.is_server():
+		return
+	var c = crew.get(_sender())
+	if c == null or c.seat != "helm" or not ships.has(c.ship):
+		return
+	var s = ships[c.ship]
+	s.cp_mode = (s.cp_mode + 1) % Defs.CP_MODES.size()
+	log_event("cp_mode", {"ship": s.display_name(), "mode": Defs.CP_MODES[s.cp_mode].name})
+
+
+func _tile_notice_to(peer: int, title: String, note: String) -> void:
+	if peer == multiplayer.get_unique_id():
+		_tile_notice(title, note)
+	else:
+		_tile_notice.rpc_id(peer, title, note)
+
+
 func _bots_allowed(team: int) -> bool:
 	var mode: int = Net.settings.get("bots", 1)
 	if mode == 0:
@@ -1509,6 +1549,18 @@ func _run_crew_test() -> void:
 			fails.append("enemy walked through a closed door")
 		if Interior.move(own, a, step, true) == a:
 			fails.append("crew blocked by their own door")
+	# Control points: over budget, the pilot's priority decides what runs.
+	own.crew_aboard = 0
+	own.cp_mode = 1   # guns first
+	own.assign_control()
+	if own.cp_used > own.cp_supply():
+		fails.append("control budget overspent")
+	if own.cp_needed() > own.cp_supply() and own.offline_summary() == "":
+		fails.append("nothing switched off although over the control budget")
+	own.cp_mode = 3   # boarding first
+	own.assign_control()
+	if not own.is_online(own.types.find("pod")):
+		fails.append("boarding priority did not power the pod bay")
 	# Launch a boarding pod from the pod bay, land, sabotage.
 	enemy.global_position = own.global_position + Vector3(0, 0, -60)
 	own.target_id = enemy.ship_id

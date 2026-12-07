@@ -41,6 +41,18 @@ var fuel := 100.0
 ## Power cells in the shield bank (Cosmoteer logistics): crew carry cells
 ## from the reactor to the guns (fuel) and to the shield generators (this).
 var shield_power := 100.0
+## CONTROL: 1 per module while it is online (host decides, synced as bits).
+var online: PackedByteArray = []
+var online_bits: PackedByteArray = []:
+	set(v):
+		online_bits = v
+		if not multiplayer.is_server():
+			_unpack_online()
+## Pilot's priority preset (index into Defs.CP_MODES), synced.
+var cp_mode := 0
+## Host: players and seat bots aboard (the arena sets it every tick). Synced.
+var crew_aboard := 0
+var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
 ## byte per weapon, so big ships stay under the network packet size.
 var charges: PackedFloat32Array = []
@@ -295,7 +307,7 @@ func seat_charge(seat: String) -> float:
 	var best := 0.0
 	var any := false
 	for i in types.size():
-		if seat_of[i] == seat and hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon"):
+		if seat_of[i] == seat and hp[i] > 0.0 and is_online(i) and Defs.MODULES[types[i]].has("weapon"):
 			any = true
 			best = maxf(best, charges[i] if i < charges.size() else 1.0)
 	return best if any else 0.0
@@ -306,7 +318,7 @@ func seat_full_charge(seat: String) -> float:
 	var low := 1.0
 	var any := false
 	for i in types.size():
-		if seat_of[i] == seat and hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon"):
+		if seat_of[i] == seat and hp[i] > 0.0 and is_online(i) and Defs.MODULES[types[i]].has("weapon"):
 			any = true
 			low = minf(low, charges[i] if i < charges.size() else 1.0)
 	return low if any else 0.0
@@ -315,7 +327,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -449,7 +461,7 @@ func simulate(delta: float, arena: Node) -> void:
 	shield_max = 0.0
 	var total := 0.0
 	for a in shield_mods.size():
-		if hp[shield_mods[a]] <= 0.0 or not shields_on:
+		if hp[shield_mods[a]] <= 0.0 or not shields_on or not is_online(shield_mods[a]):
 			shield_arc_hp[a] = 0.0
 			continue
 		shield_max += arc_max
@@ -482,6 +494,12 @@ func simulate(delta: float, arena: Node) -> void:
 	for i in types.size():
 		cooldown[i] = maxf(0.0, cooldown[i] - delta)
 		var def: Dictionary = Defs.MODULES[types[i]]
+		if not is_online(i):
+			# No control: the system is off. Guns lose their charge.
+			if def.has("weapon"):
+				cooldown[i] = Defs.WEAPONS[def.weapon].charge
+				charges[i] = 0.0
+			continue
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
 			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
@@ -517,7 +535,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if q[0] <= 0.0:
 			_queued.erase(q)
 			var m: int = q[1]
-			if hp[m] <= 0.0:
+			if hp[m] <= 0.0 or not is_online(m):
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
@@ -581,6 +599,93 @@ func _unpack_charges() -> void:
 		if Defs.MODULES[types[i]].has("weapon"):
 			charges[i] = charge_bytes[n] / 255.0 if n < charge_bytes.size() else 1.0
 			n += 1
+
+
+# --- Control (command points) ------------------------------------------------
+
+func is_online(i: int) -> bool:
+	return i >= online.size() or online[i] == 1
+
+
+func cp_supply() -> int:
+	return count_alive("helm") * Defs.CP_PER_HELM + crew_aboard * Defs.CP_PER_PLAYER
+
+
+func cp_needed() -> int:
+	var n := 0
+	for i in types.size():
+		if hp[i] > 0.0:
+			n += int(Defs.MODULES[types[i]].get("cp", 0))
+	return n
+
+
+static func cp_group(type: String) -> String:
+	var def: Dictionary = Defs.MODULES[type]
+	if def.has("weapon"):
+		return "guns"
+	if type == "pod":
+		return "pod"
+	return "defence"
+
+
+## Host: switch systems on in the pilot's priority order until the budget
+## runs out. Broken parts cost nothing (Cosmoteer).
+func assign_control() -> void:
+	online.resize(types.size())
+	var groups := {"guns": [], "defence": [], "pod": []}
+	for i in types.size():
+		online[i] = 1
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
+			online[i] = 0
+			groups[cp_group(types[i])].append(i)
+	# Defence: shields before point defence. Guns keep layout order.
+	groups.defence.sort_custom(func(a, b): return (types[a] == "shield") and types[b] != "shield")
+	var order := []
+	var mode: Dictionary = Defs.CP_MODES[clampi(cp_mode, 0, Defs.CP_MODES.size() - 1)]
+	if mode.order[0] == "mix":
+		# Round robin: one shield, one gun, one PD, ... then the pod.
+		var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
+		while not lists[0].is_empty() or not lists[1].is_empty():
+			for l in lists:
+				if not l.is_empty():
+					order.append(l.pop_front())
+		order.append_array(groups.pod)
+	else:
+		for g in mode.order:
+			order.append_array(groups[g])
+	var budget := cp_supply()
+	var used := 0
+	for i in order:
+		var c: int = Defs.MODULES[types[i]].cp
+		if used + c <= budget:
+			used += c
+			online[i] = 1
+	cp_used = used
+	var bits := PackedByteArray()
+	bits.resize((types.size() + 7) / 8)
+	for i in types.size():
+		if online[i] == 1:
+			bits[i / 8] |= 1 << (i % 8)
+	if bits != online_bits:
+		online_bits = bits
+
+
+func _unpack_online() -> void:
+	online.resize(types.size())
+	for i in types.size():
+		online[i] = 1 if i / 8 < online_bits.size() and online_bits[i / 8] & (1 << (i % 8)) else 0
+
+
+## Names of systems that are off for lack of control (for HUDs).
+func offline_summary() -> String:
+	var n := {}
+	for i in types.size():
+		if hp[i] > 0.0 and not is_online(i):
+			n[types[i]] = n.get(types[i], 0) + 1
+	var out := []
+	for t in n:
+		out.append("%d %s" % [n[t], t.to_upper()])
+	return ", ".join(out)
 
 
 func _unpack_air() -> void:
