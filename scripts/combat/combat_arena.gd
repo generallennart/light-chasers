@@ -895,7 +895,7 @@ func _physics_process(delta: float) -> void:
 			if not seat_taken(id, seat):
 				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.crew_aboard = _crew_aboard(s)
-		s.helm_manned = seat_taken(id, "helm") or (_bots_allowed(s.team) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
 		s.assign_control()
 		s.simulate(delta, self)
 		Hazards.step(s, delta, self)
@@ -919,11 +919,23 @@ func _crew_aboard(s: Node) -> int:
 		var c: Dictionary = crew[p]
 		if c.team == s.team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id):
 			n += 1
-	if _bots_allowed(s.team):
+	if _bots_allowed(s.team) or _dummy_crew(s.team):
 		for seat in s.seats():
 			if not seat_taken(s.ship_id, seat):
 				n += 1
 	return n
+
+
+## Target dummies count as fully crewed for control, so their shields and
+## point defence run like a real crew's (they still never shoot).
+func _dummy_crew(team: int) -> bool:
+	var mode: int = Net.settings.get("bots", 1)
+	if mode != Net.BOTS_DUMMIES and mode != Net.BOTS_MOVING_DUMMIES:
+		return false
+	for p in crew:
+		if crew[p].team == team:
+			return false
+	return true
 
 
 ## Pilot: cycle the control priority preset.
