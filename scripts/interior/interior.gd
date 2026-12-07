@@ -361,7 +361,7 @@ func _process(_delta: float) -> void:
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
 		# Thin air tints the room (FTL): pink below half, red when deadly.
 		var a: float = ship.air.get(t, 100.0)
-		var thin := Color(0.6, 0.1, 0.3) * clampf((50.0 - a) / 50.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
+		var thin := Color(0.15, 0.3, 1.0) * clampf((50.0 - a) / 50.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
 		n.floor.emission = Color(1.0, 0.1, 0.05) * flash * 0.6 + thin
 		var light: OmniLight3D = n.light
 		if broken:

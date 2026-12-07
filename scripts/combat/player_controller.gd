@@ -43,6 +43,7 @@ var _show_help := false
 var _place_panels: Callable
 var _freed_once := false
 var _tgt_panel: Control
+var _globe: Control
 var _incoming: Label
 
 
@@ -88,6 +89,10 @@ func _ready() -> void:
 	_split.controller = self
 	layer.add_child(_split)
 	layer.move_child(_split, 0)
+	_globe = preload("res://scripts/clarity/globe.gd").new()
+	_globe.arena = arena
+	_globe.controller = self
+	layer.add_child(_globe)
 	_fx = preload("res://scripts/clarity/clarity_fx.gd").new()
 	_fx.arena = arena
 	_fx.controller = self
@@ -341,8 +346,11 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F7:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F9:
 		_clarity_key(event.keycode)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
+			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and _globe.click(event.position):
+		pass
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
 			and _split_on() and _split.hover_card >= 0 and _split.hover_card < _split.cards.size():
 		# Click a target card's title bar: lock that ship for the crew.
@@ -472,6 +480,12 @@ func _process(delta: float) -> void:
 		_freed_once = false
 	_help.visible = _show_help
 	_place_panels.call()
+	# Sensor globe: top left in the split views; in the chase view next to
+	# your ship panel.
+	if _split_on():
+		_globe.position = Vector2(12, 12)
+	else:
+		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
 	# Split view: the ship headers own the top of the screen, so the HUD text
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
@@ -538,7 +552,7 @@ func _update_volley_label() -> void:
 		lines.append(vt)
 	_volley_label.text = "\n".join(lines)
 	_incoming.text = _fx.incoming_text()
-	_volley_label.modulate = Color(0.45, 1.0, 0.55) if lines and lines[0].begins_with("VOLLEY READY") else Color(1.0, 0.9, 0.5)
+	_volley_label.modulate = Color("8ccbff") if lines and lines[0].begins_with("VOLLEY READY") else Color(1.0, 0.9, 0.5)
 
 
 func _physics_process(delta: float) -> void:
@@ -739,6 +753,11 @@ func _clarity_key(k: int) -> void:
 		KEY_F5:
 			Clarity.incoming = not Clarity.incoming
 			_show_notice("Incoming volley warning: " + Clarity._on(Clarity.incoming))
+		KEY_F8:
+			Globe.big = not Globe.big
+		KEY_F9:
+			Globe.north_up = not Globe.north_up
+			_show_notice("Sensor globe: " + ("north up (same for the whole team)" if Globe.north_up else "turns with your heading"))
 		KEY_F7:
 			if not multiplayer.is_server():
 				_show_notice("Only the host can change shot speed")

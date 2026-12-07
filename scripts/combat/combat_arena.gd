@@ -1141,7 +1141,10 @@ const REL_CREW := 1
 const REL_ALLY := 2
 const REL_ENEMY := 3
 const REL_NONE := 4
-const SHOT_COLORS := [Color("ffd21f"), Color("ffffff"), Color("3ee6ff"), Color("ff3b2b"), Color(0.75, 0.7, 0.6)]
+## Colour-blind safe (deuteranopia/protanopia): yours bright yellow, allies
+## sky blue, enemies dark vermillion (far darker than yellow, so brightness
+## alone tells them apart). Never red vs green.
+const SHOT_COLORS := [Color("f0e442"), Color("ffffff"), Color("3ee6ff"), Color("d55e00"), Color(0.75, 0.7, 0.6)]
 
 
 ## How the local player relates to whoever fired a shot.
@@ -1553,6 +1556,10 @@ func _take_screenshots(prefix: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--view="):
 			Clarity.view = int(a.trim_prefix("--view=")) as Clarity.View
+		if a == "--globe-big":
+			Globe.big = true
+		if a == "--north-up":
+			Globe.north_up = true
 		if a.begins_with("--panel="):
 			Clarity.panel_size = int(a.trim_prefix("--panel="))
 	for a in OS.get_cmdline_user_args():

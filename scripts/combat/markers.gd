@@ -6,7 +6,7 @@ extends Control
 const ENEMY := Color("ff5a4f")
 const FRIEND := Color("4fc3f7")
 const TARGET := Color("ffd740")
-const PING := Color("69f0ae")
+const PING := Color("ffffff")
 
 var arena: Node
 var controller: Node
@@ -64,7 +64,7 @@ func _draw() -> void:
 			if cam.is_position_behind(world):
 				continue
 			var p := cam.unproject_position(world)
-			var c := Color.RED if frac < 0.25 else Color.YELLOW
+			var c := Color("d55e00") if frac < 0.25 else Color("f0e442")
 			if frac <= 0.0:
 				draw_line(p + Vector2(-6, -6), p + Vector2(6, 6), c, 2.0)
 				draw_line(p + Vector2(-6, 6), p + Vector2(6, -6), c, 2.0)

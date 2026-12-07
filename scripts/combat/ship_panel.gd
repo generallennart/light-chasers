@@ -93,9 +93,11 @@ func _draw() -> void:
 			if pass_layer == 1:
 				r = r.grow(-5)
 			var frac: float = _ship.hp[i] / _ship.max_hp[i]
-			var col := Color(0.25, 0.9, 0.4).lerp(Color(1.0, 0.85, 0.2), clampf((1.0 - frac) * 2.0, 0, 1))
+			# Colour-blind safe ramp: light blue (healthy) -> yellow -> dark
+			# vermillion (nearly gone) -> black with a white X (destroyed).
+			var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - frac) * 2.0, 0, 1))
 			if frac < 0.5:
-				col = Color(1.0, 0.85, 0.2).lerp(Color(1.0, 0.2, 0.15), clampf((0.5 - frac) * 2.0, 0, 1))
+				col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - frac) * 2.0, 0, 1))
 			if frac <= 0.0:
 				col = Color(0.15, 0.12, 0.12)
 			draw_rect(r, col.darkened(0.35))
@@ -109,8 +111,8 @@ func _draw() -> void:
 				fc.a = 0.85 * (1.0 - age / 0.6)
 				draw_rect(r.grow(2), fc)
 			if frac <= 0.0:
-				draw_line(r.position, r.end, Color.RED, 1.5)
-				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.RED, 1.5)
+				draw_line(r.position, r.end, Color.WHITE, 2.0)
+				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 2.0)
 	# Hazards inside: fire (orange, flickering) and hull breaches (blue ring).
 	for t in _ship.fires:
 		var fr := _cell_rect(Vector3i(t.x, 0, t.y)).grow(-3)
@@ -120,7 +122,7 @@ func _draw() -> void:
 		var br := _cell_rect(Vector3i(t.x, 0, t.y))
 		draw_arc(br.get_center(), CELL_PX * 0.35, 0, TAU, 12, Color(0.4, 0.8, 1.0), 2.5)
 	if not show_target and _ship.oxygen < 100.0:
-		var oc := Color(1.0, 0.3, 0.2) if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
+		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		draw_string(font, Vector2(size.x - 92, 38), "O2 %d%%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
 
 	# The declared tile: thick pulsing gold frame, plus a label.

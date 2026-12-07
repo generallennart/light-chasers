@@ -377,7 +377,6 @@ func _draw() -> void:
 		if _rects[c + 1].size.x > 0.0:
 			_card(c, font)
 	_shooters(font)
-	_radar(font)
 	# Hovered tile, in every view that shows it, so a click on a card is
 	# visibly the same tile on the real ship in the big view.
 	if hover_ship and hover_tile >= 0:
@@ -403,9 +402,9 @@ func _draw() -> void:
 				continue
 			var np = _project(i, nose)
 			if np != null and _rects[i].has_point(np):
-				draw_arc(np, 10.0, 0, TAU, 20, Color(0.4, 1.0, 0.5, 0.9), 2.0)
-				draw_line(np + Vector2(-16, 0), np + Vector2(-6, 0), Color(0.4, 1.0, 0.5, 0.9), 2.0)
-				draw_line(np + Vector2(16, 0), np + Vector2(6, 0), Color(0.4, 1.0, 0.5, 0.9), 2.0)
+				draw_arc(np, 10.0, 0, TAU, 20, Color(0.75, 0.95, 1.0, 0.9), 2.0)
+				draw_line(np + Vector2(-16, 0), np + Vector2(-6, 0), Color(0.75, 0.95, 1.0, 0.9), 2.0)
+				draw_line(np + Vector2(16, 0), np + Vector2(6, 0), Color(0.75, 0.95, 1.0, 0.9), 2.0)
 	# Aim point, in the view you point in and in the big view.
 	if aim_point != null:
 		for i in [0, _aim_view]:
@@ -445,7 +444,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if frac >= 0.6:
 				continue
 		if frac <= 0.0:
-			var c := Color(1.0, 0.15, 0.1)
+			var c := Color.WHITE
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), Color.BLACK, 6.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), Color.BLACK, 6.0)
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
@@ -453,7 +452,8 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor":
 				_label(font, p + Vector2(k + 3, 5), ship.types[m].to_upper(), c, 13)
 		else:
-			draw_arc(p, k * 0.8, 0, TAU, 14, Color(1.0, 0.75, 0.1) if frac >= 0.3 else Color(1.0, 0.35, 0.1), 2.5)
+			draw_arc(p, k * 0.8, 0, TAU, 14, Color.BLACK, 5.0)
+			draw_arc(p, k * 0.8, 0, TAU, 14, Color("f0e442") if frac >= 0.3 else Color.WHITE, 2.5)
 
 
 ## Which way a ship points: an arrow from its middle past its nose.
@@ -582,7 +582,7 @@ func _shooters(font: Font) -> void:
 		if s and cards.find(s) < 0:
 			names.append(s.display_name())
 	if not names.is_empty():
-		_label(font, Vector2(24, 240), "ALSO FIRING AT YOU: " + ", ".join(names), Color(1.0, 0.3, 0.2), 18)
+		_label(font, Vector2(24, controller._globe.size.y + 40.0), "ALSO FIRING AT YOU: " + ", ".join(names), Color(1.0, 0.3, 0.2), 18)
 
 
 ## Top-left: top-down radar of everything within 400 m. Stems show height.

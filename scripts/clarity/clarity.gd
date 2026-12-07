@@ -46,6 +46,7 @@ static func describe() -> String:
 		"F4  Shot trails and hit pins: %s" % _on(trails),
 		"F5  Incoming volley warning: %s" % _on(incoming),
 		"F6  Panel size: %s" % PANEL_NAMES[panel_size],
+		"F8  Sensor globe size   F9  globe north-up / heading-up",
 		"F7  Shot speed (host, for everyone): %s" % SPEED_NAMES[maxi(0, SPEEDS.find(float(Net.settings.get("shot_speed", 1.0))))],
 	])
 

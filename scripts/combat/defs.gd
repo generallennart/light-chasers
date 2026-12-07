@@ -16,7 +16,7 @@ const MODULES := {
 	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon"},
 	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket"},
 	"pd":      {"hp": 40.0,  "color": Color("80cbc4"), "point_defense": true},
-	"clone":   {"hp": 60.0,  "color": Color("66bb6a")},
+	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
 	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
 	"pod":     {"hp": 70.0,  "color": Color("4db6ac")},
 }
