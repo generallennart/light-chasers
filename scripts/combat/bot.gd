@@ -11,7 +11,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return {}
 	# Economy matches: spare ships wait at base for a player; ships with
 	# mining lasers farm instead of fighting.
-	if arena.economy and arena.economy.parked.has(ship.ship_id):
+	if arena.economy and arena.economy.is_parked(ship.ship_id):
 		return {}
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)

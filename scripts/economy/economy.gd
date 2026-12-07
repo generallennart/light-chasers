@@ -786,6 +786,17 @@ func on_join(peer: int) -> bool:
 	var t: int = c.team
 	var n: int = players_seen[t]
 	players_seen[t] += 1
+	var rules = arena.get("match_rules")
+	if rules != null:
+		# The galaxy code spawns a ship per player slot at match start: seat
+		# the player in a free one; only late joiners without one get a ship.
+		for id in _sorted_ids():
+			var s = arena.ships[id]
+			if s.alive and s.team == t and not is_base(s) and not is_parked(id) and not arena.seat_taken(id, "helm"):
+				arena._put_in_seat(peer, id, "helm")
+				return true
+		if float(rules.get("clock") if "clock" in rules else 0.0) <= 5.0 and _team_ships(t) >= players_seen[t]:
+			return false
 	prints.append({"team": t, "design": EconDefs.START_SHIPS[n % EconDefs.START_SHIPS.size()], "peer": peer,
 		"free": true, "seat": true, "left": 0.0, "total": 0.0, "started": true})
 	add_spares(t, roundi(players_seen[t] * EconDefs.SPARE_SHARE))
@@ -793,10 +804,26 @@ func on_join(peer: int) -> bool:
 	return c.get("ship", 0) != 0
 
 
+func is_parked(id: int) -> bool:
+	if parked.has(id):
+		return true
+	var rules = arena.get("match_rules")
+	return rules != null and "spares" in rules and rules.spares.has(id)
+
+
+func _team_ships(team: int) -> int:
+	var n := 0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team == team and not is_base(s) and not is_parked(id):
+			n += 1
+	return n
+
+
 func spare_for(team: int) -> int:
 	for id in _sorted_ids():
 		var s = arena.ships[id]
-		if parked.has(id) and s.alive and s.team == team and not arena.seat_taken(id, "helm"):
+		if is_parked(id) and s.alive and s.team == team and not arena.seat_taken(id, "helm"):
 			return id
 	return 0
 
@@ -944,4 +971,4 @@ func _snapshot() -> Dictionary:
 		var w: Dictionary = wrecks[id]
 		wl[id] = [w.pos, w.radius, EconDefs.value_of(w.pool)]
 	return {"t": time, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
-		"wrecks": wl, "parked": parked.keys()}
+		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id))}
