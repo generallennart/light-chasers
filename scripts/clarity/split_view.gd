@@ -215,6 +215,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 		var line0: Vector3 = (target.global_position - mine.global_position).normalized() if target else -mine.global_basis.z
 		var b0 := _side_basis(0, line0, delta)
 		_cams[0].fov = FOV
+		_cams[0].h_offset = 0.0
+		_cams[0].v_offset = 0.0
 		var rr: float = maxf(r, target.radius) if target else r
 		_cams[0].global_transform = Transform3D(b0, mine.global_position + b0.z * _fit_dist(0, rr) * controller._zoom)
 	elif seat == "helm":
@@ -225,6 +227,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_fly_xform = _fly_xform.interpolate_with(chase, clampf(delta * 12.0, 0.0, 1.0))
 		_cams[0].global_transform = _fly_xform
 		_cams[0].fov = 70.0
+		_cams[0].h_offset = 0.0
+		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
 		# the cards, so the whole fight is in front of you.
@@ -243,6 +247,10 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_deck_xform = Transform3D(_deck_xform.basis.slerp(want.basis, k).orthonormalized(), pos)
 		_cams[0].global_transform = _deck_xform
 		_cams[0].fov = 46.0
+		# Slide the picture so your ship sits right of and above your ship
+		# map (bottom left); matters for big ships that would hide under it.
+		_cams[0].h_offset = -r * 0.55 * controller._zoom
+		_cams[0].v_offset = -r * 0.45 * controller._zoom
 
 
 # --- Cursor aiming --------------------------------------------------------------

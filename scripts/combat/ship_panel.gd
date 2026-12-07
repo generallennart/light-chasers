@@ -5,6 +5,8 @@ extends Control
 ## it as the crew's target tile (FTL / Cosmoteer style).
 
 const CELL_PX := 22.0
+## Actual tile size: CELL_PX, smaller for big ships so the map always fits.
+var _cell := CELL_PX
 
 var arena: Node
 var controller: Node
@@ -67,12 +69,13 @@ func _draw() -> void:
 	var b: Rect2 = Rect2(Vector2(_ship.cells[0].x, _ship.cells[0].z), Vector2.ZERO)
 	for c in _ship.cells:
 		b = b.expand(Vector2(c.x, c.z))
-	var grid_size := (b.size + Vector2.ONE) * CELL_PX
-	_origin = Vector2((_base.x - grid_size.x) / 2.0, 62.0 + (_base.y - 72.0 - grid_size.y) / 2.0) - b.position * CELL_PX
+	_cell = minf(CELL_PX, minf((_base.x - 44.0) / (b.size.x + 1.0), (_base.y - 72.0 - 44.0) / (b.size.y + 1.0)))
+	var grid_size := (b.size + Vector2.ONE) * _cell
+	_origin = Vector2((_base.x - grid_size.x) / 2.0, 62.0 + (_base.y - 72.0 - grid_size.y) / 2.0) - b.position * _cell
 	# Directional shields: a purple wedge around the map on each guarded side,
 	# thick when full, thin when weak, gone when down.
 	if not _ship.shield_mods.is_empty():
-		var center := _origin + (b.position + b.size / 2.0) * CELL_PX + Vector2.ONE * CELL_PX / 2.0
+		var center := _origin + (b.position + b.size / 2.0) * _cell + Vector2.ONE * _cell / 2.0
 		var rad := maxf(grid_size.x, grid_size.y) / 2.0 + 10.0
 		var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
 		var flash2 := clampf(1.0 - (now - _ship.shield_hit_time) / 0.4, 0.0, 1.0)
@@ -102,7 +105,7 @@ func _draw() -> void:
 				col = Color(0.15, 0.12, 0.12)
 			draw_rect(r, col.darkened(0.35))
 			draw_rect(r, col, false, 1.5)
-			draw_string(font, r.position + Vector2(3, r.size.y - 6), _abbr(_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
+			draw_string(font, r.position + Vector2(3, r.size.y - 6), _abbr(_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(_cell * 0.46, 7.0, 10.0)), Color.WHITE)
 			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
 			var age: float = now - (_ship.hit_time[i] if i < _ship.hit_time.size() else -10.0)
 			if age < 0.6:
@@ -120,7 +123,7 @@ func _draw() -> void:
 		draw_string(font, fr.position + Vector2(2, fr.size.y - 4), "F", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 	for t in _ship.breaches:
 		var br := _cell_rect(Vector3i(t.x, 0, t.y))
-		draw_arc(br.get_center(), CELL_PX * 0.35, 0, TAU, 12, Color(0.4, 0.8, 1.0), 2.5)
+		draw_arc(br.get_center(), _cell * 0.35, 0, TAU, 12, Color(0.4, 0.8, 1.0), 2.5)
 	if not show_target and _ship.oxygen < 100.0:
 		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		draw_string(font, Vector2(size.x - 92, 38), "O2 %d%%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
@@ -139,7 +142,7 @@ func _draw() -> void:
 
 
 func _cell_rect(c: Vector3i) -> Rect2:
-	return Rect2(_origin + Vector2(c.x, c.z) * CELL_PX + Vector2.ONE, Vector2.ONE * (CELL_PX - 2.0))
+	return Rect2(_origin + Vector2(c.x, c.z) * _cell + Vector2.ONE, Vector2.ONE * (_cell - 2.0))
 
 
 func _abbr(t: String) -> String:
