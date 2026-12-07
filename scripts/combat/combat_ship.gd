@@ -52,6 +52,8 @@ var online_bits: PackedByteArray = []:
 var cp_mode := 0
 ## Host: players and seat bots aboard (the arena sets it every tick). Synced.
 var crew_aboard := 0
+## Host: someone (player or bot) sits in the pilot seat. Synced.
+var helm_manned := false
 var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
 ## byte per weapon, so big ships stay under the network packet size.
@@ -327,7 +329,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -608,7 +610,12 @@ func is_online(i: int) -> bool:
 
 
 func cp_supply() -> int:
-	return count_alive("helm") * Defs.CP_PER_HELM + crew_aboard * Defs.CP_PER_PLAYER
+	var helm_cp := 0
+	if helm_manned:
+		for i in types.size():
+			if hp[i] > 0.0:
+				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
+	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER
 
 
 func cp_needed() -> int:

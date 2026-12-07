@@ -890,6 +890,7 @@ func _physics_process(delta: float) -> void:
 			if not seat_taken(id, seat):
 				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.crew_aboard = _crew_aboard(s)
+		s.helm_manned = seat_taken(id, "helm") or (_bots_allowed(s.team) and "helm" in s.seats())
 		s.assign_control()
 		s.simulate(delta, self)
 		Hazards.step(s, delta, self)
@@ -1550,7 +1551,12 @@ func _run_crew_test() -> void:
 		if Interior.move(own, a, step, true) == a:
 			fails.append("crew blocked by their own door")
 	# Control points: over budget, the pilot's priority decides what runs.
-	own.crew_aboard = 0
+	own.crew_aboard = 1
+	own.helm_manned = false
+	own.assign_control()
+	if own.cp_supply() != Defs.CP_PER_PLAYER:
+		fails.append("an empty helm still gave control")
+	own.helm_manned = true
 	own.cp_mode = 1   # guns first
 	own.assign_control()
 	if own.cp_used > own.cp_supply():
@@ -1561,7 +1567,14 @@ func _run_crew_test() -> void:
 	own.assign_control()
 	if not own.is_online(own.types.find("pod")):
 		fails.append("boarding priority did not power the pod bay")
-	# Launch a boarding pod from the pod bay, land, sabotage.
+	# Launch a boarding pod from the pod bay, land, sabotage. The enemy is
+	# fully crewed, so its shields are online and bounce the first pod.
+	enemy.helm_manned = true
+	enemy.crew_aboard = enemy.seats().size()
+	enemy.cp_mode = 2
+	enemy.assign_control()
+	for a in enemy.shield_arc_hp.size():
+		enemy.shield_arc_hp[a] = Defs.MODULES.shield.shield_hp
 	enemy.global_position = own.global_position + Vector3(0, 0, -60)
 	own.target_id = enemy.ship_id
 	var pb: int = own.types.find("pod")

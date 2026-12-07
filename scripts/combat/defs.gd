@@ -5,11 +5,12 @@ class_name Defs
 enum Dmg { LASER, BALLISTIC, ROCKET }
 
 ## Module types. size = cells (1 m each). hp = hit points.
-## CONTROL (Cosmoteer command points): every helm supplies CP_PER_HELM, every
-## player (or seat bot) aboard adds CP_PER_PLAYER. Systems with a "cp" cost
+## CONTROL (Cosmoteer command points): an OCCUPIED pilot seat supplies the
+## "cp_supply" of the best working command part (helm 10; bigger command parts
+## later), every player (or seat bot) aboard adds CP_PER_PLAYER. Empty helm =
+## no helm control. Extra helm tiles add nothing (people are the limit). Systems with a "cp" cost
 ## run only while the budget covers them; the pilot picks the order (P).
 ## Equally effective whoever runs them: control decides IF a system works.
-const CP_PER_HELM := 10
 const CP_PER_PLAYER := 4
 ## Pilot priority presets (P cycles). Each is an order of system groups.
 const CP_MODES := [
@@ -22,7 +23,7 @@ const CP_MODES := [
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	"armor":   {"hp": 120.0, "color": Color("3b4250")},
-	"helm":    {"hp": 120.0,  "color": Color("4fc3f7")},
+	"helm":    {"hp": 120.0,  "color": Color("4fc3f7"), "cp_supply": 10},
 	"reactor": {"hp": 140.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
 	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},

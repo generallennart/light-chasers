@@ -906,6 +906,8 @@ func _control_line(ship: Node, seat: String) -> String:
 	var line := "CONTROL %d / %d   %s" % [ship.cp_used, ship.cp_supply(), mode]
 	if seat == "helm":
 		line += " (P to change)"
+	elif not ship.helm_manned:
+		line += "   PILOT SEAT EMPTY: no helm control"
 	var off: String = ship.offline_summary()
 	if off != "":
 		line += "   OFF: " + off
