@@ -1,0 +1,118 @@
+extends Control
+## The pilot's cues, drawn over the pilot's view:
+## free flight: the aim cross (where you steer) and a ring where the nose
+## points now; locked: brackets on the target, the face you show it, the
+## range you hold and the keys that move you around it.
+
+var arena: Node
+var controller: Node
+var _font: Font
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = ThemeDB.fallback_font
+
+
+func _process(_delta: float) -> void:
+	visible = controller.my().get("seat", "") == "helm"
+	if visible:
+		queue_redraw()
+
+
+## Camera and screen rectangle of the pilot's view.
+func _view() -> Array:
+	if controller._split_on():
+		var sv = controller._split
+		return [sv._cams[0], sv._rects[0], Vector2(sv._subs[0].size)]
+	var vs := get_viewport().get_visible_rect().size
+	return [controller._camera, Rect2(Vector2.ZERO, vs), vs]
+
+
+func _project(v: Array, p: Vector3):
+	var cam: Camera3D = v[0]
+	if cam.is_position_behind(p):
+		return null
+	var rect: Rect2 = v[1]
+	var sp := cam.unproject_position(p)
+	return rect.position + sp * (rect.size / v[2])
+
+
+func _text(pos: Vector2, s: String, size: int, col: Color, center := true) -> void:
+	var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var at := pos - Vector2(w / 2.0 if center else 0.0, 0)
+	draw_string_outline(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0, 0, 0, 0.85))
+	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+func _draw() -> void:
+	var me: Dictionary = controller.my()
+	var ship = arena.ships.get(me.get("ship", 0))
+	if ship == null:
+		return
+	var v := _view()
+	var rect: Rect2 = v[1]
+	var mid := rect.position + rect.size / 2.0
+	# Text column clear of the sensor globe (top left) and the pose picture.
+	var tx := rect.position.x + rect.size.x * 0.6
+	var g: Control = controller._globe
+	if g and g.visible and g.position.y < 200.0:
+		tx = maxf(tx, g.position.x + g.size.x + 240.0)
+	tx = minf(tx, rect.position.x + rect.size.x - 250.0)
+	if not controller._split_on():
+		tx = mid.x
+	var white := Color(1, 1, 1, 0.9)
+	var yellow := Color("f0e442")
+	if controller.pilot_locked():
+		var t = arena.ships.get(ship.target_id)
+		var tp = _project(v, t.global_position)
+		if tp != null:
+			var s := 26.0
+			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var corner: Vector2 = tp + c * s
+				draw_line(corner, corner - Vector2(c.x * 10, 0), yellow, 3.0)
+				draw_line(corner, corner - Vector2(0, c.y * 10), yellow, 3.0)
+		var dist: float = ship.global_position.distance_to(t.global_position)
+		var face: Vector3 = controller.pilot_face()
+		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, yellow)
+		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %d m (holding %d)" % [controller.face_name(face), roundi(dist), roundi(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
+		var pose_at := Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300)
+		if not controller._split_on():
+			pose_at = Vector2(mid.x + 330, mid.y + 60)
+		_draw_pose(pose_at, face)
+		_text(Vector2(tx, rect.position.y + 172), "A/D circle it   Q/E over / under   W/S closer / farther", 15, Color(1, 1, 1, 0.8))
+		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
+	else:
+		# Where you steer (middle) and where the nose points now.
+		draw_arc(mid, 7.0, 0, TAU, 20, white, 2.0)
+		var np = _project(v, ship.global_position - ship.global_basis.z * 400.0)
+		if np != null:
+			draw_arc(np, 16.0, 0, TAU, 28, Color(0.55, 0.8, 1.0, 0.8), 2.0)
+		_text(Vector2(mid.x, rect.position.y + 120), "FREE FLIGHT   right click: LOCK ON to the enemy nearest your aim", 18, Color(1, 1, 1, 0.85))
+		_text(Vector2(mid.x, rect.position.y + 144), "mouse steers   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
+
+
+## A little top-down and side picture of your ship's pose toward the target
+## (target above), so the crew can see which side faces it.
+func _draw_pose(c: Vector2, face: Vector3) -> void:
+	var b := Basis.from_euler(face)
+	draw_circle(c, 46.0, Color(0, 0, 0, 0.45))
+	draw_line(c, c + Vector2(0, -44), Color("f0e442"), 2.0)
+	_text(c + Vector2(0, -50), "target", 12, Color("f0e442"))
+	# Top-down: the ship's nose arrow projected on the plane.
+	var nose := b * Vector3.FORWARD
+	var right := b * Vector3.RIGHT
+	var n2 := Vector2(nose.x, nose.z)
+	var r2 := Vector2(right.x, right.z)
+	var col := Color("8ccbff")
+	if n2.length() > 0.2:
+		n2 = n2.normalized()
+		var tip := c + n2 * 30.0
+		draw_line(c - n2 * 22.0, tip, col, 4.0)
+		draw_line(tip, tip - n2 * 10.0 + n2.orthogonal() * 7.0, col, 4.0)
+		draw_line(tip, tip - n2 * 10.0 - n2.orthogonal() * 7.0, col, 4.0)
+	else:
+		_text(c + Vector2(0, 6), "UP" if nose.y > 0.0 else "DOWN", 14, col)
+	if r2.length() > 0.2:
+		draw_line(c - r2.normalized() * 12.0, c + r2.normalized() * 12.0, col, 2.0)

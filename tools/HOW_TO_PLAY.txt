@@ -72,9 +72,25 @@ CLARITY OPTIONS (try them all and tell us what works):
          and HELM: lose either and the ship is finished. Enemies with shots
          on the way to you get a "!" on the sensor globe.
 
-PILOT:   mouse points the nose in any direction, W thrust, S brake and
-         reverse, A/D roll like a screw, Y/X slide sideways (Z/X on US
-         keyboards), Q/E up/down, left click fires a volley from the nose guns.
+PILOT:   two ways to fly, same keys.
+         FREE FLIGHT (travel): the mouse moves your aim (the small circle in
+         the middle) and the ship turns to it; the bigger ring shows where
+         the nose points right now. A/D turn left and right, W faster,
+         S brake and reverse, Q/E up/down, Y/X slide sideways (Z/X on US
+         keyboards). The ship keeps its wings level by itself, so you never
+         end up upside down.
+         LOCK ON (fighting): RIGHT CLICK locks the enemy nearest your aim
+         (T steps to the next one). Your ship now keeps facing it by itself,
+         and the camera stays behind you looking at it. Then:
+           A/D circle around it, Q/E go over or under it,
+           W/S closer or farther (the new range is held when you let go),
+           the mouse turns your ship to show it another side (it clicks
+           into nose, left side, right side, stern, top and belly),
+           Y/X roll, R puts your nose back on it.
+         The picture top right of your view shows which side faces it.
+         RIGHT CLICK again lets go at once, keeping your speed: break away
+         to spoil their volley.
+         Left click fires a volley from the nose guns.
          (Shift and Space are kept free for boost and hyperspeed later.)
 GUNNER:  mouse aims the turret, left click fires a volley
 
@@ -136,7 +152,7 @@ BOARDING: you can't just jump over. You need a BOARDING POD bay (B) and:
 EVERYONE: T locks the enemy in your crosshair for your whole crew: it shows
          live in the target window (top right) with its parts below.
          Your own ship's parts are bottom left.
-         Mouse wheel zooms the camera, hold right mouse for a close-up.
+         Mouse wheel zooms the camera; gunners hold right mouse for a close-up.
          Your team is BLUE with a cyan glow, the enemy is RED with an
          orange glow, on every screen.
          V or middle mouse pings what you point at for your team.

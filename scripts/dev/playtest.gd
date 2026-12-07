@@ -1,0 +1,518 @@
+extends Node
+## Scripted playtests: plays the game through real input events (keys and
+## mouse, as a person would) and measures how easy the controls are.
+## Run: godot --path . -- --offline --bots=4 --playtest=pilot [--shots=/tmp/pt]
+## Prints "[playtest] name: {...}" lines and "PLAYTEST DONE".
+
+var arena: Node
+var scenario := "pilot"
+var shots := ""
+var results := {}
+var _shot_n := 0
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--playtest="):
+			scenario = a.trim_prefix("--playtest=")
+		if a.begins_with("--shots="):
+			shots = a.trim_prefix("--shots=")
+	_run.call_deferred()
+
+
+func ctl() -> Node:
+	return arena.controller
+
+
+func me() -> Dictionary:
+	return ctl().my()
+
+
+func ship() -> Node:
+	return arena.ships.get(me().get("ship", 0))
+
+
+func target() -> Node:
+	var s = ship()
+	return arena.ships.get(s.target_id) if s else null
+
+
+# --- Input, exactly as a person makes it ------------------------------------------
+
+func key(k: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func tap(k: Key) -> void:
+	key(k, true)
+	await frames(2)
+	key(k, false)
+
+
+func click(button: MouseButton) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = true
+	e.position = get_viewport().get_visible_rect().size / 2.0
+	Input.parse_input_event(e)
+	await frames(2)
+	var u := e.duplicate()
+	u.pressed = false
+	Input.parse_input_event(u)
+
+
+## Moves the mouse like a hand: total pixels spread over a time.
+func mouse(total: Vector2, seconds: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	var sent := Vector2.ZERO
+	while true:
+		var k := clampf((Time.get_ticks_msec() - t0) / 1000.0 / seconds, 0.0, 1.0)
+		var e := InputEventMouseMotion.new()
+		e.relative = total * k - sent
+		sent = total * k
+		e.position = get_viewport().get_visible_rect().size / 2.0
+		Input.parse_input_event(e)
+		if k >= 1.0:
+			break
+		await get_tree().process_frame
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func wait(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+
+
+func shot(tag: String) -> void:
+	if shots == "":
+		return
+	await RenderingServer.frame_post_draw
+	_shot_n += 1
+	get_viewport().get_texture().get_image().save_png("%s_%02d_%s.png" % [shots, _shot_n, tag])
+
+
+func report(name: String, data: Dictionary) -> void:
+	results[name] = data
+	print("[playtest] %s: %s" % [name, JSON.stringify(data)])
+
+
+# --- Measures ---------------------------------------------------------------------
+
+## Angle (degrees) between where the pose should point and where it points.
+func pose_error() -> float:
+	var s = ship()
+	var t = target()
+	if s == null or t == null:
+		return 180.0
+	var want: Basis = s.los_basis(s.global_position, t.global_position, s.global_basis.y) * Basis.from_euler(ctl().pilot_face())
+	return rad_to_deg(want.get_rotation_quaternion().angle_to(s.global_basis.get_rotation_quaternion()))
+
+
+func nose_error() -> float:
+	var s = ship()
+	var t = target()
+	if s == null or t == null:
+		return 180.0
+	return rad_to_deg((-s.global_basis.z).angle_to(t.global_position - s.global_position))
+
+
+func dist() -> float:
+	return ship().global_position.distance_to(target().global_position)
+
+
+## How level the pilot camera is (1 = horizon flat).
+func cam_level() -> float:
+	var cam: Camera3D = ctl()._split._cams[0] if ctl()._split_on() else ctl()._camera
+	return cam.global_basis.x.dot(Vector3.UP)
+
+
+## Seconds until cond() holds (or the limit).
+func time_until(cond: Callable, limit: float) -> float:
+	var t0 := Time.get_ticks_msec()
+	while (Time.get_ticks_msec() - t0) / 1000.0 < limit:
+		if cond.call():
+			return (Time.get_ticks_msec() - t0) / 1000.0
+		await get_tree().physics_frame
+	return -1.0
+
+
+# --- Scenarios --------------------------------------------------------------------
+
+func _run() -> void:
+	await wait(2.0)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await wait(0.5)
+	if ship() == null:
+		print("PLAYTEST FAIL: no ship")
+		get_tree().quit(1)
+		return
+	print("[playtest] mouse mode %d, seat %s, ship %s, fps %d" % [Input.mouse_mode, me().get("seat", ""), ship().display_name(), Engine.get_frames_per_second()])
+	match scenario:
+		"pilot":
+			await pilot()
+		"corvette":
+			await tap(KEY_4)
+			await wait(1.5)
+			print("[playtest] now flying %s" % ship().display_name())
+			await pilot()
+		"fight":
+			await fight(false)
+		"fight_corvette":
+			await tap(KEY_4)
+			await wait(1.5)
+			await fight(false)
+		"fight_nolock":
+			await fight(true)
+		"views":
+			await click(MOUSE_BUTTON_RIGHT)
+			key(KEY_D, true)
+			for v in 3:
+				await wait(2.5)
+				await shot("view%d_locked" % Clarity.view)
+				await tap(KEY_F2)
+			key(KEY_D, false)
+			await click(MOUSE_BUTTON_RIGHT)
+			for v in 3:
+				await wait(2.0)
+				await shot("view%d_free" % Clarity.view)
+				await tap(KEY_F2)
+			# Gunner seat while the pilot (a bot here) flies.
+			await tap(KEY_2)
+			await wait(2.0)
+			await shot("gunner_view%d" % Clarity.view)
+		"inside":
+			await tap(KEY_F)
+			await wait(1.5)
+			await shot("stood_up")
+			key(KEY_W, true)
+			await wait(1.5)
+			key(KEY_W, false)
+			await mouse(Vector2(400, 0), 0.6)
+			await wait(0.5)
+			await shot("walked")
+			await tap(KEY_F)
+			await wait(1.0)
+			report("inside", {"walk": me().get("walk", 0), "seat": me().get("seat", "")})
+			await shot("seat_again")
+		"clip":
+			# Frames for a short clip: lock, circle, show a broadside, go over.
+			var cap := func(n: int):
+				for i in n:
+					await shot("f")
+					await wait(0.12)
+			await cap.call(6)
+			await click(MOUSE_BUTTON_RIGHT)
+			await cap.call(10)
+			key(KEY_D, true)
+			await cap.call(20)
+			await mouse(Vector2(520, 0), 0.6)
+			await cap.call(16)
+			key(KEY_D, false)
+			key(KEY_Q, true)
+			await cap.call(14)
+			key(KEY_Q, false)
+			await tap(KEY_R)
+			await cap.call(14)
+		"survive":
+			await survive(false)
+		"survive_dodge":
+			await survive(true)
+		"gunner":
+			await tap(KEY_2)
+			await wait(1.5)
+			await gunner()
+	print("PLAYTEST DONE ", JSON.stringify(results))
+	get_tree().quit(0)
+
+
+## A newcomer: right click to lock, then hold one key at a time.
+func pilot() -> void:
+	await shot("start")
+	# 1. Lock on with one right click; how long until the nose is on it?
+	await click(MOUSE_BUTTON_RIGHT)
+	await frames(3)
+	var locked: bool = ctl().pilot_locked()
+	var t_face: float = await time_until(func(): return pose_error() < 8.0, 15.0)
+	report("lock", {"locked": locked, "target": target().display_name() if target() else "", "face_s": t_face, "dist": roundi(dist())})
+	await shot("locked")
+	# 2. Hold D for 10 s: circle the target.
+	var s = ship()
+	var t = target()
+	var start_dir: Vector3 = (s.global_position - t.global_position).normalized()
+	var hold0: float = s.hold_range
+	var worst_pose := 0.0
+	var worst_range := 0.0
+	var levels := 1.0
+	key(KEY_D, true)
+	var t0 := Time.get_ticks_msec()
+	var swept := 0.0
+	var prev := start_dir
+	while (Time.get_ticks_msec() - t0) < 10000:
+		await get_tree().physics_frame
+		if not is_instance_valid(t) or not t.alive:
+			break
+		var d: Vector3 = (s.global_position - t.global_position).normalized()
+		swept += rad_to_deg(prev.angle_to(d))
+		prev = d
+		if (Time.get_ticks_msec() - t0) > 2000:
+			worst_pose = maxf(worst_pose, pose_error())
+		worst_range = maxf(worst_range, absf(dist() - hold0) / hold0)
+		levels = minf(levels, absf(cam_level() - 0.0) if false else 1.0 - absf(cam_level()))
+		if (Time.get_ticks_msec() - t0) > 5000 and (Time.get_ticks_msec() - t0) < 5100:
+			await shot("orbit")
+	key(KEY_D, false)
+	report("orbit_D_10s", {"swept_deg": roundi(swept), "worst_pose_deg_after_2s": snappedf(worst_pose, 0.1), "worst_range_dev": snappedf(worst_range, 0.01), "cam_level_min": snappedf(levels, 0.01)})
+	# 3. Hold Q for 5 s: over the top.
+	var el0: float = rad_to_deg(asin(clampf((s.global_position - t.global_position).normalized().y, -1, 1)))
+	key(KEY_Q, true)
+	await wait(5.0)
+	key(KEY_Q, false)
+	var el1: float = rad_to_deg(asin(clampf((s.global_position - t.global_position).normalized().y, -1, 1)))
+	report("over_Q_5s", {"elev_from": roundi(el0), "elev_to": roundi(el1), "pose_err": snappedf(pose_error(), 0.1), "cam_level": snappedf(1.0 - absf(cam_level()), 0.01)})
+	await shot("over")
+	# 4. Show a broadside: mouse 520 px right over 0.6 s.
+	await mouse(Vector2(520, 0), 0.6)
+	var t_side: float = await time_until(func(): return pose_error() < 8.0, 15.0)
+	t_side += 0.6
+	report("broadside", {"face": ctl().face_name(ctl().pilot_face()), "settle_s": t_side})
+	await shot("broadside")
+	# 5. Hold W until 100 m closer, let go: does the new range hold?
+	var r0 := dist()
+	key(KEY_W, true)
+	var t_close: float = await time_until(func(): return dist() < r0 - 100.0, 20.0)
+	key(KEY_W, false)
+	var r1 := dist()
+	await wait(4.0)
+	report("closer_W_100m", {"range_from": roundi(r0), "seconds": t_close, "range_to": roundi(r1), "after_4s": roundi(dist())})
+	# 6. R: nose back on.
+	await tap(KEY_R)
+	var t_nose: float = await time_until(func(): return pose_error() < 8.0, 15.0)
+	report("reset_R", {"settle_s": t_nose, "face": ctl().face_name(ctl().pilot_face())})
+	# 7. Let go and fly free: A for 3 s turns left, level horizon.
+	await click(MOUSE_BUTTON_RIGHT)
+	await frames(3)
+	var yaw0: float = s.global_rotation.y
+	key(KEY_A, true)
+	await wait(3.0)
+	key(KEY_A, false)
+	await wait(1.0)
+	var roll: float = rad_to_deg(s.global_basis.x.dot(Vector3.UP))
+	report("free_A_3s", {"unlocked": not ctl().pilot_locked(), "yaw_turned_deg": roundi(rad_to_deg(wrapf(s.global_rotation.y - yaw0, -PI, PI))), "roll_tilt": snappedf(roll, 0.1), "cam_level": snappedf(1.0 - absf(cam_level()), 0.01)})
+	await shot("free")
+	# 8. Mouse 300 px down-left: the nose follows the aim point.
+	await mouse(Vector2(-300, 150), 0.5)
+	report("free_mouse_aim_start", {"err_deg": roundi(rad_to_deg((-s.global_basis.z).angle_to(ctl().pilot_heading())))})
+	var t_aim: float = await time_until(func(): return rad_to_deg((-s.global_basis.z).angle_to(ctl().pilot_heading())) < 5.0, 10.0)
+	report("free_mouse_aim", {"settle_s": t_aim})
+
+
+func hp_sum(s: Node) -> float:
+	var n := 0.0
+	for h in s.hp:
+		n += h
+	return n + s.shield_hp
+
+
+## Is the ship on the pilot's screen?
+func on_screen(p: Vector3) -> bool:
+	var cam: Camera3D = ctl()._split._cams[0] if ctl()._split_on() else ctl()._camera
+	if cam.is_position_behind(p):
+		return false
+	var sp := cam.unproject_position(p)
+	var size: Vector2 = Vector2(ctl()._split._subs[0].size) if ctl()._split_on() else get_viewport().get_visible_rect().size
+	return Rect2(Vector2.ZERO, size).has_point(sp)
+
+
+## A newcomer in a fight against a moving dummy: lock, hold D to circle,
+## click whenever the pilot guns are ready. nolock: the same newcomer
+## without lock-on, chasing with the mouse (aim straight at it, crude hand).
+func fight(nolock: bool) -> void:
+	var s = ship()
+	if not nolock:
+		await click(MOUSE_BUTTON_RIGHT)
+	else:
+		s.target_id = arena._nearest_enemy(s.team, s.global_position)
+	await wait(0.5)
+	var t = target()
+	var dealt := 0.0
+	var prev_hp := hp_sum(t)
+	var volleys := 0
+	var seen := 0
+	var frames_n := 0
+	var t0 := Time.get_ticks_msec()
+	key(KEY_D, true)
+	while (Time.get_ticks_msec() - t0) < 40000:
+		await get_tree().physics_frame
+		if not is_instance_valid(t) or not t.alive:
+			break
+		frames_n += 1
+		var now_hp := hp_sum(t)
+		dealt += maxf(0.0, prev_hp - now_hp)
+		prev_hp = now_hp
+		if on_screen(t.global_position):
+			seen += 1
+		if nolock:
+			# Hand on the mouse: push the aim toward the target, 6 px a frame max.
+			var cam: Camera3D = ctl()._split._cams[0]
+			var sp: Vector2 = cam.unproject_position(t.global_position) - Vector2(ctl()._split._subs[0].size) / 2.0
+			if cam.is_position_behind(t.global_position):
+				sp = Vector2(400, 0)
+			var e := InputEventMouseMotion.new()
+			e.relative = sp.limit_length(6.0)
+			Input.parse_input_event(e)
+		if s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
+			await click(MOUSE_BUTTON_LEFT)
+			volleys += 1
+		if (Time.get_ticks_msec() - t0) > 20000 and (Time.get_ticks_msec() - t0) < 20100:
+			await shot("fight")
+	key(KEY_D, false)
+	report("fight_nolock" if nolock else "fight", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead",
+		"damage": roundi(dealt), "killed": not is_instance_valid(t) or not t.alive, "volleys": volleys,
+		"target_on_screen": snappedf(float(seen) / maxf(frames_n, 1), 0.01), "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+
+
+## Screen point of a module of a ship on the first card that shows it.
+func card_point(t: Node, m: int):
+	var sv = ctl()._split
+	for c in sv.cards.size():
+		if sv.cards[c] == t:
+			var i: int = c + 1
+			var cam: Camera3D = sv._cams[i]
+			var p: Vector3 = t.global_transform * Vector3(t.cells[m])
+			if cam.is_position_behind(p):
+				return null
+			var rect: Rect2 = sv._rects[i]
+			return rect.position + cam.unproject_position(p) * (rect.size / Vector2(sv._subs[i].size))
+	return null
+
+
+func move_mouse_to(p: Vector2, seconds: float) -> void:
+	var from := get_viewport().get_mouse_position()
+	var t0 := Time.get_ticks_msec()
+	while true:
+		var k := clampf((Time.get_ticks_msec() - t0) / 1000.0 / seconds, 0.0, 1.0)
+		Input.warp_mouse(from.lerp(p, k))
+		var e := InputEventMouseMotion.new()
+		e.position = from.lerp(p, k)
+		Input.parse_input_event(e)
+		if k >= 1.0:
+			break
+		await get_tree().process_frame
+
+
+## A newcomer gunner: waits for VOLLEY READY, points at the enemy reactor
+## (the yellow diamond) on the big card and clicks.
+func gunner() -> void:
+	var s = ship()
+	await wait(1.0)
+	print("[playtest] gunner seat %s, mouse mode %d" % [me().get("seat", ""), Input.mouse_mode])
+	var sv = ctl()._split
+	var t = sv.cards[0] if not sv.cards.is_empty() else null
+	if t == null:
+		report("gunner", {"error": "no card"})
+		return
+	var reactor: int = t.types.find("reactor")
+	var dealt := 0.0
+	var prev_hp := hp_sum(t)
+	var volleys := 0
+	var first := -1.0
+	var hovered_ok := 0
+	var t0 := Time.get_ticks_msec()
+	var seat: String = me().seat
+	while (Time.get_ticks_msec() - t0) < 40000:
+		await get_tree().physics_frame
+		if not is_instance_valid(t) or not t.alive:
+			break
+		var now_hp := hp_sum(t)
+		dealt += maxf(0.0, prev_hp - now_hp)
+		prev_hp = now_hp
+		if s.seat_full_charge(seat) >= 1.0:
+			var m: int = reactor if t.hp[reactor] > 0.0 else t.hp.find(t.hp.max())
+			var p = card_point(t, m)
+			if p == null:
+				continue
+			await move_mouse_to(p, 0.4)
+			await frames(2)
+			if sv.hover_ship == t:
+				hovered_ok += 1
+			if volleys == 0:
+				first = (Time.get_ticks_msec() - t0) / 1000.0
+				await shot("gunner_aim")
+			await click_here(MOUSE_BUTTON_LEFT)
+			volleys += 1
+	report("gunner", {"vs": t.display_name() if is_instance_valid(t) else "dead", "damage": roundi(dealt), "volleys": volleys,
+		"hover_on_tile": hovered_ok, "first_shot_s": first, "killed": not is_instance_valid(t) or not t.alive})
+
+
+func click_here(button: MouseButton) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = true
+	e.position = get_viewport().get_mouse_position()
+	Input.parse_input_event(e)
+	await frames(2)
+	var u := e.duplicate()
+	u.pressed = false
+	Input.parse_input_event(u)
+
+
+## Small ship against a big one: lock, circle, fire when ready, for 60 s or
+## until the ship dies. dodge: a player who reverses the circle (A <-> D)
+## whenever the INCOMING warning shows, a simple learnable skill.
+func survive(dodge: bool) -> void:
+	var s = ship()
+	var name: String = s.display_name()
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(0.3)
+	var t = target()
+	var t_name: String = t.display_name() if t else "none"
+	var parts0 := 0
+	if t:
+		for h in t.hp:
+			parts0 += 1 if h > 0.0 else 0
+	var dealt := 0.0
+	var prev_hp := hp_sum(t) if t else 0.0
+	var volleys := 0
+	var dir := KEY_D
+	var was_incoming := false
+	var reversals := 0
+	key(dir, true)
+	var t0 := Time.get_ticks_msec()
+	var died := -1.0
+	while (Time.get_ticks_msec() - t0) < 60000:
+		await get_tree().physics_frame
+		if not is_instance_valid(s) or not s.alive or ship() != s:
+			died = (Time.get_ticks_msec() - t0) / 1000.0
+			break
+		if not is_instance_valid(t) or not t.alive:
+			break
+		var now_hp := hp_sum(t)
+		dealt += maxf(0.0, prev_hp - now_hp)
+		prev_hp = now_hp
+		if dodge:
+			var inc: bool = ctl()._fx.incoming_text() != ""
+			if inc and not was_incoming:
+				key(dir, false)
+				dir = KEY_A if dir == KEY_D else KEY_D
+				key(dir, true)
+				reversals += 1
+			was_incoming = inc
+		if s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
+			await click(MOUSE_BUTTON_LEFT)
+			volleys += 1
+		if (Time.get_ticks_msec() - t0) > 8000 and (Time.get_ticks_msec() - t0) < 8100:
+			await shot("survive")
+	key(dir, false)
+	var parts1 := 0
+	if is_instance_valid(t):
+		for h in t.hp:
+			parts1 += 1 if h > 0.0 else 0
+	report("survive_dodge" if dodge else "survive", {"ship": name, "vs": t_name, "alive_s": died if died >= 0.0 else 60.0,
+		"damage": roundi(dealt), "parts_destroyed": parts0 - parts1, "volleys": volleys, "reversals": reversals})

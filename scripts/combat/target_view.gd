@@ -43,7 +43,7 @@ func _ready() -> void:
 	_sub.add_child(_cam)
 	_cam.current = true
 	_empty = Label.new()
-	_empty.text = "No target.\nPress T with an enemy in your crosshair."
+	_empty.text = "No target.\nPilot: right click locks on.  Anyone: T locks the nearest enemy."
 	_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty.set_anchors_preset(Control.PRESET_FULL_RECT)
