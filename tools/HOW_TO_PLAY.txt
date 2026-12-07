@@ -34,16 +34,29 @@ THE BATTLE VIEW (new, default while you sit in a seat):
          your shots come in from the left, so you see exactly which tile
          they hit. The strip under the title shows shots in flight between
          you and that ship. Click a card's title bar to lock that ship.
-         Broken parts carry a red X with their name, damaged parts a yellow
-         ring, REACTOR and HELM a diamond (lose either and the ship is
+         Broken parts carry a white X with their name, damaged parts a yellow
+         ring (white when nearly gone), REACTOR and HELM a diamond (lose either and the ship is
          finished). Arrows show which way each ship points. Damaged parts
          smoke and burn; coloured rings stay where hits landed. A red
          INCOMING line warns of enemy volleys on the way; cards of ships
-         shooting at you blink FIRING AT YOU. Top left: radar (400 m).
+         shooting at you blink FIRING AT YOU. Top left: the SENSOR GLOBE.
          SHIELDS are directional: each shield generator guards one side.
          You see a purple shell on that side of the ship (brighter = more
          left) and a purple arc around the ship maps. Turn a full side
          toward incoming fire, or hit the enemy where its arc is down.
+SENSOR GLOBE (top left): a little 3D snow globe of the whole fight that
+         never depends on your camera. You are the white dart in the middle,
+         the glass disc is the system plane with N/E/S/W. It turns with your
+         ship (ahead = far side). Allies are BALLS, enemies are SPIKY
+         DIAMONDS; ships above the plane stand on a solid stem, below it
+         hang on a dotted one. The yellow ring + LOCK is your target, a "!"
+         means that ship shoots at you, beads flow along who aims at whom.
+         Numbers match the target cards. Click an enemy in the globe to
+         lock it. F8 makes it big (shows every aim line, names and
+         distances), F9 switches heading-up / north-up.
+COLOUR-BLIND SAFE: nothing depends on red vs green. Team is told by shape
+         and by blue vs orange; your ship map runs light blue (healthy) ->
+         yellow -> dark orange -> black with a white X (destroyed).
          GUNNERS: one mouse, no modes. Point at a tile on ANY card or on a
          ship in the big view and click: the volley flies there, with lead.
          Point at empty space to fire freely. Right click declares the tile
@@ -58,7 +71,7 @@ CLARITY OPTIONS (try them all and tell us what works):
          be read and answered by turning.
          Arrows show which way each ship points. Diamonds mark the REACTOR
          and HELM: lose either and the ship is finished. Enemies with shots
-         on the way to you blink red on the radar.
+         on the way to you get a "!" on the sensor globe.
 
 PILOT:   mouse points the nose in any direction, W thrust, S brake and
          reverse, A/D roll like a screw, Y/X slide sideways (Z/X on US
@@ -70,7 +83,8 @@ VOLLEYS: guns charge up (bar at the bottom of the screen). One click fires
          EVERY charged gun of your seat at once. Wait for "VOLLEY READY" to
          hit hard. C toggles autofire (fires the moment the volley is ready).
          Shots that point close to the declared tile are steered onto it.
-YOUR SHOTS ARE GOLD, your crewmates' white, other allies' cyan, enemies' red.
+YOUR SHOTS ARE BRIGHT YELLOW, your crewmates' white, other allies' cyan,
+         enemies' dark orange-red.
          Where a shot lands a number pops up ("-120 THRUSTER", "SHIELD DOWN",
          "MISS"). Your own results are listed under the charge bar.
 INSIDE:  F leaves your seat and you stand INSIDE the ship. Every part is a
