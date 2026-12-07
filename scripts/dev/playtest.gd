@@ -170,6 +170,10 @@ func _run() -> void:
 			await fight(false)
 		"fight_nolock":
 			await fight(true)
+		"gunner":
+			await tap(KEY_2)
+			await wait(1.5)
+			await gunner()
 	print("PLAYTEST DONE ", JSON.stringify(results))
 	get_tree().quit(0)
 
@@ -318,3 +322,88 @@ func fight(nolock: bool) -> void:
 	report("fight_nolock" if nolock else "fight", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead",
 		"damage": roundi(dealt), "killed": not is_instance_valid(t) or not t.alive, "volleys": volleys,
 		"target_on_screen": snappedf(float(seen) / maxf(frames_n, 1), 0.01), "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+
+
+## Screen point of a module of a ship on the first card that shows it.
+func card_point(t: Node, m: int):
+	var sv = ctl()._split
+	for c in sv.cards.size():
+		if sv.cards[c] == t:
+			var i: int = c + 1
+			var cam: Camera3D = sv._cams[i]
+			var p: Vector3 = t.global_transform * Vector3(t.cells[m])
+			if cam.is_position_behind(p):
+				return null
+			var rect: Rect2 = sv._rects[i]
+			return rect.position + cam.unproject_position(p) * (rect.size / Vector2(sv._subs[i].size))
+	return null
+
+
+func move_mouse_to(p: Vector2, seconds: float) -> void:
+	var from := get_viewport().get_mouse_position()
+	var t0 := Time.get_ticks_msec()
+	while true:
+		var k := clampf((Time.get_ticks_msec() - t0) / 1000.0 / seconds, 0.0, 1.0)
+		Input.warp_mouse(from.lerp(p, k))
+		var e := InputEventMouseMotion.new()
+		e.position = from.lerp(p, k)
+		Input.parse_input_event(e)
+		if k >= 1.0:
+			break
+		await get_tree().process_frame
+
+
+## A newcomer gunner: waits for VOLLEY READY, points at the enemy reactor
+## (the yellow diamond) on the big card and clicks.
+func gunner() -> void:
+	var s = ship()
+	await wait(1.0)
+	print("[playtest] gunner seat %s, mouse mode %d" % [me().get("seat", ""), Input.mouse_mode])
+	var sv = ctl()._split
+	var t = sv.cards[0] if not sv.cards.is_empty() else null
+	if t == null:
+		report("gunner", {"error": "no card"})
+		return
+	var reactor: int = t.types.find("reactor")
+	var dealt := 0.0
+	var prev_hp := hp_sum(t)
+	var volleys := 0
+	var first := -1.0
+	var hovered_ok := 0
+	var t0 := Time.get_ticks_msec()
+	var seat: String = me().seat
+	while (Time.get_ticks_msec() - t0) < 40000:
+		await get_tree().physics_frame
+		if not is_instance_valid(t) or not t.alive:
+			break
+		var now_hp := hp_sum(t)
+		dealt += maxf(0.0, prev_hp - now_hp)
+		prev_hp = now_hp
+		if s.seat_full_charge(seat) >= 1.0:
+			var m := reactor if t.hp[reactor] > 0.0 else t.hp.find(t.hp.max())
+			var p = card_point(t, m)
+			if p == null:
+				continue
+			await move_mouse_to(p, 0.4)
+			await frames(2)
+			if sv.hover_ship == t:
+				hovered_ok += 1
+			if volleys == 0:
+				first = (Time.get_ticks_msec() - t0) / 1000.0
+				await shot("gunner_aim")
+			await click_here(MOUSE_BUTTON_LEFT)
+			volleys += 1
+	report("gunner", {"vs": t.display_name() if is_instance_valid(t) else "dead", "damage": roundi(dealt), "volleys": volleys,
+		"hover_on_tile": hovered_ok, "first_shot_s": first, "killed": not is_instance_valid(t) or not t.alive})
+
+
+func click_here(button: MouseButton) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = true
+	e.position = get_viewport().get_mouse_position()
+	Input.parse_input_event(e)
+	await frames(2)
+	var u := e.duplicate()
+	u.pressed = false
+	Input.parse_input_event(u)
