@@ -252,21 +252,18 @@ func _physics_process(delta: float) -> void:
 		input = {}
 	elif seat == "helm":
 		_stick = _stick.move_toward(Vector2.ZERO, STICK_DECAY * delta * maxf(_stick.length(), 0.05))
-		var roll := 0.0
-		if Input.is_physical_key_pressed(KEY_Q):
-			roll += 1.0
-		if Input.is_physical_key_pressed(KEY_E):
-			roll -= 1.0
+		# A/D roll around the forward axis like a screw. Rotating about local
+		# -Z by a positive angle rolls clockwise from the pilot's view.
+		var roll := Input.get_axis("move_left", "move_right")
 		var strafe := 0.0
 		if Input.is_physical_key_pressed(KEY_Z):
 			strafe -= 1.0
 		if Input.is_physical_key_pressed(KEY_X):
 			strafe += 1.0
-		# A/D turn the nose like a flight game; mouse adds fine steering.
-		var yaw := -Input.get_axis("move_left", "move_right")
+		# Mouse points the nose (pitch and yaw). W/S thrust or brake/reverse.
 		input = {
 			"move": Vector3(strafe, Input.get_axis("move_down", "move_up"), Input.get_axis("move_forward", "move_back")),
-			"turn": Vector3(-_stick.y, clampf(-_stick.x + yaw, -1.0, 1.0), roll),
+			"turn": Vector3(-_stick.y, -_stick.x, roll),
 			"fire": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),
 		}
 	else:
@@ -402,7 +399,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		ship.count_alive("thruster"), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
 	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
 	if seat == "helm":
-		lines.append("W/S thrust  A/D turn  Mouse steer  Space/Ctrl up/down  Q/E roll  %s strafe  Click fire" % _strafe_keys())
+		lines.append("Mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Space/Ctrl up/down  Click fire" % _strafe_keys())
 		lines.append("T lock the enemy in your crosshair  V or middle mouse ping  Tab free mouse")
 	else:
 		lines.append("Mouse aim  Click fire  V or middle mouse ping  Tab free mouse")

@@ -7,7 +7,7 @@ LIGHT CHASERS
 If someone on your network is already playing, you join them.
 Otherwise you start a game and the others join you.
 
-Practice.bat starts an offline game: just you and bots, nothing hosted,
+Play-Test.bat starts an offline game: just you and bots, nothing hosted,
 no network needed.
 
 BOTS: the host picks one of three settings in the menu (or presses B in game):
@@ -19,8 +19,9 @@ Every player sees the setting on screen and is told when it changes.
 Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
 Bots fill every seat nobody sits in. Press a number key to switch seats.
 
-PILOT:   W/S thrust, A/D turn, mouse steers, Space/Ctrl up/down, Q/E roll,
-         Y/X strafe (Z/X on US keyboards), left click fires the nose guns.
+PILOT:   mouse points the nose in any direction, W thrust, S brake and
+         reverse, A/D roll like a screw, Y/X slide sideways (Z/X on US
+         keyboards), Space/Ctrl up/down, left click fires the nose guns.
          T locks the enemy in your crosshair: the whole crew sees it in the
          target panel (bottom right). Your own ship is bottom left.
 GUNNER:  mouse aims the turret, left click fires

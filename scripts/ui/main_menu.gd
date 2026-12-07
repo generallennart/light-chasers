@@ -83,7 +83,7 @@ func _build_ui() -> void:
 	box.add_child(host_btn)
 
 	var practice := Button.new()
-	practice.text = "Practice offline (just you and bots)"
+	practice.text = "Play-test offline (just you and bots)"
 	practice.pressed.connect(_start_offline)
 	box.add_child(practice)
 
