@@ -679,7 +679,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	if w.has("homing"):
 		target = aim_ship
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
-		"owner": ship.ship_id, "seat": seat, "life": w.range / w.speed, "hp": w.get("hp", 0.0),
+		"owner": ship.ship_id, "seat": seat, "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
 		"target": target, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat)
 
@@ -763,7 +763,7 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if not w.has("homing") or not ships.has(p.target):
 		return
 	var t = ships[p.target]
-	var want: Vector3 = (t.global_position - p.pos).normalized() * w.speed
+	var want: Vector3 = (t.global_position - p.pos).normalized() * Clarity.speed(w)
 	p.vel = p.vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
 
 
@@ -824,7 +824,7 @@ func _step_projectile_visuals(delta: float) -> void:
 		var vel: Vector3 = m.get_meta("vel")
 		var w: Dictionary = Defs.WEAPONS[m.get_meta("weapon")]
 		if w.has("homing") and ships.has(m.get_meta("target")):
-			var want: Vector3 = (ships[m.get_meta("target")].global_position - m.position).normalized() * w.speed
+			var want: Vector3 = (ships[m.get_meta("target")].global_position - m.position).normalized() * Clarity.speed(w)
 			vel = vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
 			m.set_meta("vel", vel)
 		m.position += vel * delta
@@ -895,6 +895,9 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	# and enemy shots landing on your own team.
 	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
 	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
+	if kind == IMPACT_SHIELD and not broke and Clarity.split():
+		text = ""
 	if text != "" and (mine or on_us) and not (kind == IMPACT_MISS and rel != REL_ME):
 		var tcol := col
 		if on_us and broke:
@@ -1198,8 +1201,16 @@ func _take_screenshots(prefix: String) -> void:
 			get_tree().create_timer(5.5).timeout.connect(func():
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				Input.warp_mouse(Vector2(float(xy[0]), float(xy[1]))))
-	for i in 3:
-		await get_tree().create_timer(6.0 if i == 0 else 3.0).timeout
+	var gap := 3.0
+	var count := 3
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--burst="):
+			count = int(a.trim_prefix("--burst="))
+			gap = 0.12
+		if a.begins_with("--speed="):
+			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
+	for i in count:
+		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
 		if i == 0:
 			var me := multiplayer.get_unique_id()
 			if crew.has(me) and ships.has(crew[me].ship):

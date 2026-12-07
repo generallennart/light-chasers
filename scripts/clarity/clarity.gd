@@ -7,6 +7,10 @@ class_name Clarity
 enum View { SPLIT, SPLIT_FLY, CHASE }
 const VIEW_NAMES := ["DUEL SPLIT: both ships side-on (FTL style)", "DUEL SPLIT, left half behind your ship", "CHASE: behind your ship (v0.5)"]
 const PANEL_NAMES := ["small", "medium", "large"]
+## Shot speed multipliers (host setting, F7). Slower shots are easier to
+## follow and to dodge, like FTL's visible projectiles. Range stays the same.
+const SPEEDS := [1.0, 0.6, 0.35]
+const SPEED_NAMES := ["normal", "slower (60%)", "slow (35%)"]
 
 ## Camera layout. SPLIT: left half your ship, right half your target, both
 ## big and seen from the same side, so shots fly left to right across the
@@ -21,6 +25,10 @@ static var trails := true
 static var incoming := true
 ## Size of the panels (ship maps, target window).
 static var panel_size := 1
+
+
+static func speed(w: Dictionary) -> float:
+	return w.speed * float(Net.settings.get("shot_speed", 1.0))
 
 
 static func split() -> bool:
@@ -38,6 +46,7 @@ static func describe() -> String:
 		"F4  Shot trails and hit pins: %s" % _on(trails),
 		"F5  Incoming volley warning: %s" % _on(incoming),
 		"F6  Panel size: %s" % PANEL_NAMES[panel_size],
+		"F7  Shot speed (host, for everyone): %s" % SPEED_NAMES[maxi(0, SPEEDS.find(float(Net.settings.get("shot_speed", 1.0))))],
 	])
 
 

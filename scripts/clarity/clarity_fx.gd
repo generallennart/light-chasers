@@ -112,6 +112,7 @@ func _emitter(state: int) -> CPUParticles3D:
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = _soft_dot()
 	quad.material = mat
 	p.mesh = quad
 	p.local_coords = false
@@ -154,6 +155,25 @@ func _emitter(state: int) -> CPUParticles3D:
 			ramp.set_color(1, Color(1.0, 0.3, 0.0, 0.0))
 	p.color_ramp = ramp
 	return p
+
+
+static var _dot: GradientTexture2D
+
+
+## Round soft particle sprite, made once.
+static func _soft_dot() -> GradientTexture2D:
+	if _dot == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		_dot = GradientTexture2D.new()
+		_dot.gradient = g
+		_dot.fill = GradientTexture2D.FILL_RADIAL
+		_dot.fill_from = Vector2(0.5, 0.5)
+		_dot.fill_to = Vector2(1.0, 0.5)
+		_dot.width = 32
+		_dot.height = 32
+	return _dot
 
 
 # --- Team light ---------------------------------------------------------------------

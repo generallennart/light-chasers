@@ -12,7 +12,7 @@ extends Control
 
 const TILT := 0.42          # radians the cameras look down onto the plane
 const FOV := 32.0
-const FIT := 1.75           # ship radius * FIT fills half the half-width
+const FIT := 1.35           # ship radius * FIT fills half the half-width
 const LANE_W := 420.0
 
 var arena: Node
@@ -72,7 +72,8 @@ func half_rect(i: int) -> Rect2:
 
 
 func _process(delta: float) -> void:
-	visible = Clarity.split()
+	# Only while seated: walking inside, the main camera is in the interior.
+	visible = Clarity.split() and controller.my().get("seat", "") != ""
 	for s in _subs:
 		s.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
 	if not visible:
@@ -252,6 +253,7 @@ func _draw() -> void:
 		_ship_parts(1, target, font)
 	_headers(font)
 	_lane(font)
+	_radar(font)
 	# Hovered tile and the declared tile, drawn on the right half.
 	if hover_ship and hover_tile >= 0:
 		var hi := 1 if hover_ship == target else 0
@@ -338,8 +340,8 @@ func _lane(font: Font) -> void:
 	if target == null:
 		return
 	var vs := size
-	var a := Vector2(vs.x / 2.0 - LANE_W / 2.0, 92.0)
-	var b := Vector2(vs.x / 2.0 + LANE_W / 2.0, 92.0)
+	var a := Vector2(vs.x / 2.0 - LANE_W / 2.0, 122.0)
+	var b := Vector2(vs.x / 2.0 + LANE_W / 2.0, 122.0)
 	draw_rect(Rect2(a - Vector2(14, 16), Vector2(LANE_W + 28, 32)), Color(0, 0, 0, 0.7))
 	draw_line(a, b, Color(1, 1, 1, 0.25), 2.0)
 	draw_circle(a, 6.0, Color("38d0ff"))
@@ -359,6 +361,49 @@ func _lane(font: Font) -> void:
 		var vel: Vector3 = m.get_meta("vel")
 		var dy := -6.0 if vel.dot(line) > 0.0 else 6.0
 		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.5, col)
+
+
+## Top-left: a small top-down radar of everything within 400 m, seen from
+## above the system plane, so you know who else is around while the halves
+## show the duel. Stems show height above or below you.
+func _radar(font: Font) -> void:
+	const R := 88.0
+	const RANGE := 400.0
+	var c := Vector2(24 + R, 96 + R)
+	draw_circle(c, R + 4.0, Color(0, 0, 0, 0.65))
+	draw_arc(c, R, 0, TAU, 48, Color(1, 1, 1, 0.25), 1.5)
+	draw_arc(c, R * 0.5, 0, TAU, 48, Color(1, 1, 1, 0.12), 1.0)
+	_label(font, c + Vector2(-R, R + 18), "RADAR 400 m", Color(1, 1, 1, 0.5), 12)
+	# Up on the radar = the way your ship points, flattened onto the plane.
+	var fwd: Vector3 = -mine.global_basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = Vector3.FORWARD
+	fwd = fwd.normalized()
+	var right := fwd.cross(Vector3.UP)
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive:
+			continue
+		var rel: Vector3 = s.global_position - mine.global_position
+		var p := Vector2(rel.dot(right), -rel.dot(fwd)) / RANGE * R
+		if p.length() > R:
+			p = p.normalized() * R
+		var col := Color("38d0ff") if s.team == mine.team else Color("ff4a1c")
+		var h := clampf(rel.y / RANGE * R, -R * 0.4, R * 0.4)
+		var at := c + p
+		if absf(h) > 2.0:
+			draw_line(at, at - Vector2(0, h), Color(col, 0.6), 1.5)
+		var top := at - Vector2(0, h)
+		var sz: float = 4.0 + s.radius * 0.6
+		if s == mine:
+			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -sz), top + Vector2(sz * 0.7, sz * 0.7), top + Vector2(-sz * 0.7, sz * 0.7)]), Color.WHITE)
+		elif s.team == mine.team:
+			draw_circle(top, sz * 0.7, col)
+		else:
+			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -sz), top + Vector2(sz, 0), top + Vector2(0, sz), top + Vector2(-sz, 0)]), col)
+		if s == target:
+			draw_arc(top, sz + 4.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
 
 
 func _label(font: Font, pos: Vector2, text: String, col: Color, fs: int) -> void:

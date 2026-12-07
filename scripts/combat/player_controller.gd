@@ -143,7 +143,7 @@ func _ready() -> void:
 	_incoming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_incoming.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_incoming.custom_minimum_size = Vector2(700, 0)
-	_incoming.position = Vector2(-350, 128)
+	_incoming.position = Vector2(-350, 150)
 	layer.add_child(_incoming)
 	# The declared target tile: a pulsing gold box seen through everything,
 	# in the main view and in the target window.
@@ -284,11 +284,11 @@ func _lock_target() -> void:
 	var on_ship: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
 	if on_ship == 0 or not arena.ships.has(on_ship) or arena.ships[on_ship].team != me.team:
 		return
-	if me.get("walk", 0) != 0 and not Clarity.split():
+	if me.get("walk", 0) != 0:
 		# Inside the ship there is no crosshair on space: lock the nearest enemy.
 		_call("lock_target", [on_ship, arena._nearest_enemy(me.team, arena.ships[on_ship].global_position)])
 		return
-	if Clarity.split():
+	if _split_on():
 		# No crosshair in the split view: T steps through enemies, nearest first.
 		var list := []
 		for id in arena.ships:
@@ -338,7 +338,7 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F6:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F7:
 		_clarity_key(event.keycode)
 	elif event is InputEventMouseButton and event.pressed and _cursor_aims():
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -432,13 +432,13 @@ func _process(delta: float) -> void:
 	if team >= 0:
 		for id in arena.ships:
 			arena.ships[id].set_view_team(team)
-	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not Clarity.split() else 75.0
+	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() else 75.0
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
 	# The split view draws the world itself; the main camera then only clears.
-	_camera.cull_mask = 0 if Clarity.split() else 0xFFFFF
-	_markers.visible = not Clarity.split()
-	_target_view.visible = not Clarity.split()
+	_camera.cull_mask = 0 if _split_on() else 0xFFFFF
+	_markers.visible = not _split_on()
+	_target_view.visible = not _split_on()
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -447,6 +447,12 @@ func _process(delta: float) -> void:
 	if seat_now == "helm" or seat_now == "":
 		_freed_once = false
 	_help.visible = _show_help
+	_place_panels.call()
+	# Split view: the ship headers own the top of the screen, so the HUD text
+	# sits above your ship panel instead.
+	var vs := get_viewport().get_visible_rect().size
+	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 70.0) if _split_on() else Vector2(20, 16)
+	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
@@ -666,6 +672,10 @@ func _controls_text() -> String:
 	])
 
 
+func _split_on() -> bool:
+	return _split != null and _split.visible
+
+
 func _cursor_aims() -> bool:
 	return _split != null and _split.cursor_aims(_my().get("seat", ""))
 
@@ -690,6 +700,12 @@ func _clarity_key(k: int) -> void:
 		KEY_F5:
 			Clarity.incoming = not Clarity.incoming
 			_show_notice("Incoming volley warning: " + Clarity._on(Clarity.incoming))
+		KEY_F7:
+			if not multiplayer.is_server():
+				_show_notice("Only the host can change shot speed")
+				return
+			var i := Clarity.SPEEDS.find(float(Net.settings.get("shot_speed", 1.0)))
+			Net.set_setting("shot_speed", Clarity.SPEEDS[(i + 1) % Clarity.SPEEDS.size()])
 		KEY_F6:
 			Clarity.panel_size = (Clarity.panel_size + 1) % 3
 			_show_notice("Panel size: " + Clarity.PANEL_NAMES[Clarity.panel_size])
@@ -760,7 +776,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
 		lines.append("LOW POWER: someone must carry power cells from the reactor (F, then R at the reactor)")
 	lines.append("Working: " + ship.parts_summary())
-	if Clarity.split():
+	if _split_on():
 		# The split view shows hull and parts in its headers: keep this short.
 		lines = [lines[0]]
 	if not ship.fires.is_empty() or not ship.breaches.is_empty() or ship.oxygen < 60.0:
@@ -772,8 +788,14 @@ func _hud_text(ship: Node, seat: String) -> String:
 		lines.append("Point at an enemy tile: click fires, right click declares it")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
-	if Clarity.split() and not _show_help:
-		return "\n".join(lines)
+	if _split_on() and not _show_help:
+		# Seat name, any alert from inside, and the help key; nothing else.
+		var short := [lines[0]]
+		for l in lines:
+			if l.begins_with("ALERT"):
+				short.append(l)
+		short.append(lines[-2])
+		return "\n".join(short)
 	lines.append("Seats (press number):")
 	var n := 1
 	for entry in seat_list():

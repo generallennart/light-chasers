@@ -152,5 +152,5 @@ func _seat_speed(ship: Node, seat: String) -> float:
 		return 0.0
 	for i in ship.types.size():
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
-			return Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon].speed
+			return Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon])
 	return 0.0

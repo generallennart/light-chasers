@@ -95,6 +95,8 @@ func set_setting(key: String, value) -> void:
 func _describe(key: String) -> String:
 	if key == "bots":
 		return "Host changed bots to: %s" % BOT_MODES[settings.bots]
+	if key == "shot_speed":
+		return "Host changed shot speed to: %s" % Clarity.SPEED_NAMES[Clarity.SPEEDS.find(float(settings.shot_speed))]
 	return "Host changed %s" % key
 
 

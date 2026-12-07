@@ -54,7 +54,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	var want := Vector2(VIEW_SIZE) * Clarity.panel_scale() * 1.15
+	var want := Vector2(VIEW_SIZE) * Clarity.panel_scale()
 	if _sub.get_parent().custom_minimum_size != want:
 		_sub.get_parent().custom_minimum_size = want
 		reset_size()

@@ -477,7 +477,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
 			var muzzle: Vector3 = global_transform * (Vector3(cells[m]) * CELL) + qdir * 1.2
-			arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle, q[2] * wd.speed + velocity, seat_of[m])
+			arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle, q[2] * Clarity.speed(wd) + velocity, seat_of[m])
 
 
 ## Aim helper: if the shot points close enough to the declared target tile
@@ -490,7 +490,7 @@ func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, are
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
 		point = t.global_transform * (Vector3(t.cells[target_module]) * CELL)
 	var dist := muzzle.distance_to(point)
-	var lead: Vector3 = point + (t.velocity - velocity) * (dist / w.speed)
+	var lead: Vector3 = point + (t.velocity - velocity) * (dist / Clarity.speed(w))
 	var want := (lead - muzzle).normalized()
 	if dir.angle_to(want) <= max_angle:
 		return want
