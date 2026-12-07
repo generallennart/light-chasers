@@ -2,7 +2,7 @@ extends Control
 ## Main menu: one big Play button. It joins a game found on the LAN, or
 ## hosts a new one if none is running. Everything else is optional.
 
-const ARENA := "res://scenes/arena.tscn"
+const ARENA := "res://scenes/combat_arena.tscn"
 const SEARCH_TIME := 1.5
 
 var _status: Label
