@@ -50,10 +50,12 @@ var controller: Node
 
 
 func _ready() -> void:
-	if is_galaxy_match():
-		_setup_galaxy()
+	if multiplayer.is_server() or Net.settings_received:
+		_build_for_mode()
 	else:
-		_build_world()
+		# A joining player builds the world once the host's settings say
+		# whether this is a galaxy match or a test fight.
+		Net.settings_changed.connect(func(_n): _build_for_mode(), CONNECT_ONE_SHOT)
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
@@ -96,6 +98,8 @@ func _ready() -> void:
 			var pt: Node = load("res://scripts/dev/playtest.gd").new()
 			pt.arena = self
 			add_child(pt)
+	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_galaxy_test()
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	for a in OS.get_cmdline_user_args():
@@ -127,8 +131,58 @@ func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vect
 	return id
 
 
+## Rocks that can matter near a point (galaxy maps hold hundreds, so ships
+## and shots only look at their own grid cell). Test arenas: all rocks.
+const ROCK_CELL := 600.0
+const ROCK_MARGIN := 400.0
+var _rock_grid: Dictionary = {}
+var _rock_grid_size := -1
+
+func rocks_near(pos: Vector3) -> Array:
+	if galaxy == null:
+		return rocks
+	if _rock_grid_size != rocks.size():
+		_rock_grid.clear()
+		_rock_grid_size = rocks.size()
+		for rk in rocks:
+			var r: float = rk[1] + ROCK_MARGIN
+			var lo := Vector3i(((rk[0] - Vector3.ONE * r) / ROCK_CELL).floor())
+			var hi := Vector3i(((rk[0] + Vector3.ONE * r) / ROCK_CELL).floor())
+			for x in range(lo.x, hi.x + 1):
+				for y in range(lo.y, hi.y + 1):
+					for z in range(lo.z, hi.z + 1):
+						var k := Vector3i(x, y, z)
+						if not _rock_grid.has(k):
+							_rock_grid[k] = []
+						_rock_grid[k].append(rk)
+	return _rock_grid.get(Vector3i((pos / ROCK_CELL).floor()), [])
+
+
+var _world_built := false
+
+func _build_for_mode() -> void:
+	if _world_built:
+		return
+	_world_built = true
+	if is_galaxy_match():
+		_setup_galaxy()
+	else:
+		_build_world()
+
+
 func is_galaxy_match() -> bool:
+	if not multiplayer.is_server():
+		return str(Net.settings.get("mode", "galaxy")) == "galaxy"   # the host decided
+	var on := _host_wants_galaxy()
+	Net.settings.mode = "galaxy" if on else "test"   # synced to joining players
+	return on
+
+
+func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
+	if "--galaxy-test" in args:
+		Net.settings.mode = "galaxy"
+		return true
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
@@ -1078,7 +1132,7 @@ func _bots_allowed(team: int) -> bool:
 func _collide_rocks(s: Node) -> void:
 	if not s.alive:
 		return
-	for rk in rocks:
+	for rk in rocks_near(s.global_position):
 		var away: Vector3 = s.global_position - rk[0]
 		var reach: float = rk[1] + s.radius * 0.7
 		var d := away.length()
@@ -1171,7 +1225,7 @@ func _step_projectiles(delta: float) -> void:
 			if ad < p.near:
 				p.near = ad
 				p.near_pos = ac
-		for rk in rocks:
+		for rk in rocks_near(from):
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)

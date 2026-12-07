@@ -31,6 +31,9 @@ const BOTS_DUMMIES := 3
 const BOTS_MOVING_DUMMIES := 4
 
 signal settings_changed(note: String)
+## Clients: true once the host's settings arrived (the arena waits for them
+## to know whether to build a galaxy match or a test fight).
+var settings_received := false
 
 var _listener := PacketPeerUDP.new()
 var _announcer: PacketPeerUDP
@@ -108,6 +111,7 @@ func _describe(key: String) -> String:
 @rpc("authority", "call_local", "reliable")
 func _sync_settings(data: Dictionary, note: String) -> void:
 	settings = data
+	settings_received = true
 	settings_changed.emit(note)
 
 
@@ -122,6 +126,7 @@ func join(ip: String, port: int = GAME_PORT) -> Error:
 
 
 func leave() -> void:
+	settings_received = false
 	if multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null

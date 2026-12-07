@@ -67,10 +67,15 @@ var _started := false
 var _hud: Control
 
 
+## Lobby knob "core_countdown" (seconds), default 5 minutes (G).
+static func countdown_time() -> float:
+	return float(Net.settings.get("core_countdown", CORE_COUNTDOWN))
+
+
 func setup_host() -> void:
 	teams = Gen.team_count(Net.settings)
 	for t in teams:
-		cores[t] = {"state": "home", "base": 0, "carrier": 0, "pos": Vector3.ZERO, "countdown": CORE_COUNTDOWN, "holder": -1}
+		cores[t] = {"state": "home", "base": 0, "carrier": 0, "pos": Vector3.ZERO, "countdown": countdown_time(), "holder": -1}
 		stats[t] = {"ships_lost": 0, "value_lost": 0, "cores_taken": 0, "cores_delivered": 0, "kills": 0}
 		_next_reveal[t] = 0.0
 	_spawn_teams()
@@ -284,6 +289,7 @@ func step(delta: float) -> void:
 	_step_cores(delta)
 	_step_reveals()
 	_step_repairs(delta)
+	_step_bot_spares()
 	if winner == -2:
 		_check_elimination()
 	_clock_sync -= delta
@@ -317,6 +323,34 @@ func on_ship_destroyed(s: Node) -> void:
 		_announce_all("BASE LOST", "%s %s was destroyed" % [Clarity.TEAM_NAMES[s.team % 4], s.display_name()])
 		return
 	spares.erase(s.ship_id)
+
+
+## Bot crews respawn too: when a team flown by bots has fewer ships out than
+## it started with, a bot takes a spare from the base (like a player would).
+func _step_bot_spares() -> void:
+	if spares.is_empty():
+		return
+	var per := _ships_per_team()
+	for t in teams:
+		if out.has(t) or not arena._bots_allowed(t):
+			continue
+		var active := 0
+		var spare_id := 0
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.team != t or not s.alive or is_base(s):
+				continue
+			if spares.has(id):
+				spare_id = id
+			else:
+				active += 1
+		var humans := 0
+		for p in arena.crew:
+			if arena.crew[p].team == t:
+				humans += 1
+		if spare_id != 0 and active < per and humans < per:
+			spares.erase(spare_id)
+			arena.log_event("spare_taken", {"team": t, "ship": arena.ships[spare_id].display_name()})
 
 
 # --- The Core ---------------------------------------------------------------------
@@ -423,7 +457,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			c.base = 0
 			if cr.team == t:
 				c.holder = -1
-				c.countdown = CORE_COUNTDOWN
+				c.countdown = countdown_time()
 			elif stats.has(cr.team):
 				stats[cr.team].cores_taken += 1
 			arena.log_event("core_handoff", {"team": t, "to": s.display_name()})
@@ -473,7 +507,7 @@ func _try_pickup(t: int) -> void:
 		if c.holder >= 0:
 			_announce_all("CORE", "%s retook their Core" % Clarity.TEAM_NAMES[t % 4])
 		c.holder = -1
-		c.countdown = CORE_COUNTDOWN
+		c.countdown = countdown_time()
 		return
 	c.state = "carried"
 	c.carrier = best.ship_id
@@ -489,7 +523,7 @@ func _core_home(t: int, b: Node) -> void:
 	c.base = b.ship_id
 	c.carrier = 0
 	c.holder = -1
-	c.countdown = CORE_COUNTDOWN
+	c.countdown = countdown_time()
 	c.pos = vault_world(b)
 	arena.log_event("core_home", {"team": t})
 	_announce_all("CORE", "%s Core is back home" % Clarity.TEAM_NAMES[t % 4])
@@ -710,7 +744,7 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	if local.z > 0.0:
 		turn.y = 1.0 if local.x <= 0.0 else -1.0
 	var move := Vector3(0, 0, -1.0 if local.z < -0.7 else -0.2)
-	for rk in arena.rocks:
+	for rk in arena.rocks_near(s.global_position):
 		var rel: Vector3 = s.global_basis.inverse() * (rk[0] - s.global_position)
 		if rel.z < 0.0 and rel.z > -(rk[1] + 80.0) and Vector2(rel.x, rel.y).length() < rk[1] + s.radius + 6.0:
 			turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -718,3 +752,76 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			move.z = -0.3
 			break
 	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley}
+
+
+# --- CI test: --galaxy-test ------------------------------------------------------
+# Runs a scripted match headless: jump a ship, break a vault, steal the Core,
+# deliver it, let the countdown run out, and check the win. Exits 0 or 1.
+
+func run_galaxy_test() -> void:
+	var fail := func(why: String):
+		print("GALAXY TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	if galaxy.system_count() < 3:
+		return fail.call("only %d systems" % galaxy.system_count())
+	var b0 := home_base(0)
+	var b1 := home_base(1)
+	if b0 == null or b1 == null or not has_vault(b0) or not has_vault(b1):
+		return fail.call("bases or vaults missing")
+	print("galaxy: %d systems, homes %s / %s" % [galaxy.system_count(), galaxy.system(galaxy.home_system(0)).name, galaxy.system(galaxy.home_system(1)).name])
+	# A team-0 ship (not a spare).
+	var ship = null
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team == 0 and not is_base(s) and not spares.has(id):
+			ship = s
+			break
+	if ship == null:
+		return fail.call("no team ship")
+	# 1) Jump: park at a jump point and charge.
+	var here: int = galaxy.system_of(ship.global_position)
+	var to: int = galaxy.system(here).links[0]
+	ship.global_position = galaxy.jump_point(here, to) + Vector3(50, 0, 0)
+	var why: String = galaxy.begin_jump(ship, to)
+	if why != "":
+		return fail.call("jump refused: " + why)
+	await get_tree().create_timer(Galaxy.JUMP_CHARGE + 1.5).timeout
+	if galaxy.system_of(ship.global_position) != to:
+		return fail.call("jump did not arrive")
+	if not galaxy.is_known(0, to):
+		return fail.call("arrival system not discovered")
+	print("jump ok: now in %s" % galaxy.system(to).name)
+	# 2) Break team 1's vault: the Core drops.
+	var vi := vault_index(b1)
+	b1.damage_module(vi, 10000.0, 0.0, arena)
+	await get_tree().create_timer(0.5).timeout
+	if cores[1].state != "dropped":
+		return fail.call("core not dropped after vault broke (%s)" % cores[1].state)
+	# 3) Touch it: carried, and slowed.
+	ship.global_position = cores[1].pos + Vector3(0, 0, ship.radius + 5.0)
+	await get_tree().create_timer(0.5).timeout
+	if cores[1].state != "carried" or cores[1].carrier != ship.ship_id:
+		return fail.call("core not picked up (%s)" % cores[1].state)
+	ship.velocity = Vector3(200, 0, 0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if ship.velocity.length() > carrier_speed(ship) + 0.5:
+		return fail.call("carrier not slowed (%.1f > %.1f)" % [ship.velocity.length(), carrier_speed(ship)])
+	print("core carried, speed cap %.1f m/s (base %.1f)" % [carrier_speed(ship), base_speed(ship)])
+	# 4) Deliver to team 0's base: countdown, then the Core breaks.
+	ship.global_position = b0.global_position + Vector3(0, 0, b0.radius + ship.radius + 40.0)
+	ship.velocity = Vector3.ZERO
+	await get_tree().create_timer(0.5).timeout
+	if cores[1].state != "captured":
+		return fail.call("core not captured (%s)" % cores[1].state)
+	cores[1].countdown = 2.0
+	await get_tree().create_timer(3.5).timeout
+	if cores[1].state != "broken" or not out.has(1):
+		return fail.call("core did not break / team 1 not out")
+	if teams == 2 and winner != 0:
+		return fail.call("winner is %d, expected 0" % winner)
+	if teams > 2 and winner != -2:
+		return fail.call("match ended with %d teams still in" % (teams - out.size()))
+	print("GALAXY TEST PASSED (%d teams): Core stolen, delivered, broke; %s at %.0f s" % [teams, "team 0 won" if winner == 0 else "match goes on", clock])
+	get_tree().quit(0)

@@ -193,6 +193,7 @@ func nearest_jump(pos: Vector3) -> Array:
 
 func _build() -> void:
 	built = true
+	print("[galaxy] built %d systems, seed %d, %d teams" % [data.systems.size(), data.seed, data.teams])
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_COLOR
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR

@@ -86,13 +86,18 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 ## Oxygen per room: life support (needs the reactor) refills every room,
 ## breaches vent theirs, and air flows between rooms through open doorways.
 static func _step_air(s: Node, delta: float) -> void:
+	var powered: bool = s.has_power()
+	# Calm ship (power on, no fires or breaches, air full): nothing to do.
+	# Saves a lot on big ships and bases.
+	if powered and s.fires.is_empty() and s.breaches.is_empty() and s.oxygen >= 99.99:
+		return
 	var air: Dictionary = s.air.duplicate()
 	var layout: Dictionary = Interior.tiles(s)
 	for t in layout:
 		if not Interior.walkable(s, t):
 			continue
 		var v: float = air.get(t, 100.0)
-		if s.has_power():
+		if powered:
 			v += O2_REFILL * delta
 		if s.breaches.has(t) and s.breaches[t] < 1.0:
 			v -= O2_BREACH_DRAIN * delta

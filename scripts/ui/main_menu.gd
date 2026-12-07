@@ -263,13 +263,7 @@ func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
 
 
 func _on_session_started() -> void:
-	# A joining player waits for the host's match settings (galaxy or test
-	# fight), so their arena is built the same way as the host's.
-	if multiplayer.is_server():
-		get_tree().change_scene_to_file.call_deferred(ARENA)
-		return
-	_set_status("Joining: getting the match settings...")
-	Net.settings_changed.connect(func(_n): get_tree().change_scene_to_file.call_deferred(ARENA), CONNECT_ONE_SHOT)
+	get_tree().change_scene_to_file.call_deferred(ARENA)
 
 
 func _apply_name() -> void:
@@ -304,6 +298,8 @@ func _handle_command_line() -> void:
 			Net.settings.systems = clampi(int(a.trim_prefix("--systems=")), 3, 5)
 		elif a.begins_with("--pirates="):
 			Net.settings.pirates = clampi(int(a.trim_prefix("--pirates=")), 0, 2)
+		elif a.begins_with("--core-countdown="):
+			Net.settings.core_countdown = float(a.trim_prefix("--core-countdown="))
 		elif a.begins_with("--raid-minute="):
 			Net.settings.bot_raid_minute = float(a.trim_prefix("--raid-minute="))
 		elif a.begins_with("--scenario="):

@@ -277,7 +277,7 @@ func _ping_crosshair() -> void:
 			best_t = t
 			hit_ship = s
 	var hit_rock := false
-	for rk in arena.rocks:
+	for rk in arena.rocks_near(from):
 		var t: float = _ray_sphere(from, dir, rk[0], rk[1])
 		if t > 0.0 and t < best_t:
 			best_t = t

@@ -633,7 +633,7 @@ func lock_ok(arena: Node) -> bool:
 func _rock_avoid(arena: Node, top: float) -> Vector3:
 	var push := Vector3.ZERO
 	var ahead := global_position + velocity * 2.0
-	for rk in arena.rocks:
+	for rk in arena.rocks_near(global_position):
 		var c: Vector3 = rk[0]
 		var clear: float = rk[1] + radius + 6.0
 		# Closest point of the path (now -> 2 s ahead) to the rock.
