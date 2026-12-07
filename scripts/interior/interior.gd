@@ -404,7 +404,9 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var type: String = ship.types[i]
 	if type in STRUCTURE:
 		return
-	var col: Color = Defs.MODULES[type].color
+	# Tinted toward the team's hull colour like outside, so a laser room in a
+	# blue ship never reads as a red-team object (labels name the machine).
+	var col: Color = Defs.MODULES[type].color.lerp(Clarity.hull(ship.team), 0.55)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.emission_enabled = true
