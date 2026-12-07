@@ -29,6 +29,11 @@ enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE
 
 # --- State helpers (ship side) ---------------------------------------------------
 
+## Centre of part i in cell units (multi-cell parts count from their middle).
+static func _c(s: Node, i: int) -> Vector3:
+	return s.cell_pos(i) / s.CELL
+
+
 ## Host: switch part i off for secs (stacks up to Defs.ION_MAX).
 static func ion(s: Node, i: int, secs: float) -> void:
 	if i < 0 or i >= s.ion_t.size() or s.hp[i] <= 0.0:
@@ -189,7 +194,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 			ion(s, gen, Defs.EMP_TIME)
 			_emp_drain(s)
 			if w.get("stun", false):
-				_stun_near(s, Vector3(s.cells[gen]))
+				_stun_near(s, _c(s, gen))
 			arena.sys_fx.rpc(Fx.EMP_BURST, [s.global_transform * s.cell_pos(gen), 1.2 * s.CELL])
 			_label(arena, s.global_transform * s.cell_pos(gen), "EMP: SHIELD GEN OFF", p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "shield"})
@@ -205,9 +210,9 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
 			_label(arena, at, "ION: %s OFF" % s.types[m].to_upper(), p)
 		"emp":
-			var c := Vector3(s.cells[m])
+			var c := _c(s, m)
 			for j in s.cells.size():
-				if Vector3(s.cells[j]).distance_to(c) <= Defs.EMP_RADIUS:
+				if _c(s, j).distance_to(c) <= Defs.EMP_RADIUS:
 					ion(s, j, Defs.EMP_TIME)
 			_emp_drain(s)
 			if w.get("stun", false):
@@ -245,9 +250,9 @@ static func _emp_drain(s: Node) -> void:
 ## Stunner: every station within the blast loses its crew's control briefly.
 static func _stun_near(s: Node, center: Vector3) -> void:
 	for i in s.cells.size():
-		if s.seat_of[i] != "" and Vector3(s.cells[i]).distance_to(center) <= Defs.EMP_RADIUS:
+		if s.seat_of[i] != "" and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS:
 			s.stun[s.seat_of[i]] = Defs.STUN_TIME
-		if s.types[i] in Defs.BRAINS and Vector3(s.cells[i]).distance_to(center) <= Defs.EMP_RADIUS:
+		if s.types[i] in Defs.BRAINS and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS + 1.0:
 			s.stun["helm"] = Defs.STUN_TIME
 
 
@@ -287,11 +292,11 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 
 ## Working system parts nearest to part m (m itself first), up to n.
 static func _nearest_systems(s: Node, m: int, n: int) -> Array:
-	var c := Vector3(s.cells[m])
+	var c := _c(s, m)
 	var list := []
 	for j in s.types.size():
 		if s.hp[j] > 0.0 and not s.types[j] in Interior.STRUCTURE:
-			list.append([Vector3(s.cells[j]).distance_squared_to(c), j])
+			list.append([_c(s, j).distance_squared_to(c), j])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	var out := []
 	for e in list.slice(0, n):
@@ -480,19 +485,19 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 ## The emitters, prisms and apertures touching aperture i (6-neighbour chain).
 static func array_chain(s: Node, i: int) -> Array:
 	var out := [i]
-	var seen := {s.cells[i]: true}
-	var q := [s.cells[i]]
+	var seen := {i: true}
+	var q := [i]
 	while not q.is_empty():
-		var c: Vector3i = q.pop_back()
-		for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
-			var n: Vector3i = c + d
-			if seen.has(n):
-				continue
-			var j: int = s.cells.find(n)
-			if j >= 0 and Defs.MODULES[s.types[j]].has("array") and s.types[j] != "aperture":
-				seen[n] = true
-				out.append(j)
-				q.append(n)
+		var k: int = q.pop_back()
+		for c in s.cells_of(k):
+			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var j: int = s.cell_owner.get(c + d, -1)
+				if j < 0 or seen.has(j):
+					continue
+				if Defs.MODULES[s.types[j]].has("array") and s.types[j] != "aperture":
+					seen[j] = true
+					out.append(j)
+					q.append(j)
 	return out
 
 
@@ -589,9 +594,9 @@ static func array_explode(s: Node, i: int, arena: Node) -> void:
 		if s.hp[j] > 0.0:
 			s.set_module_hp.rpc(j, 0.0)
 	for j in chain:
-		var c := Vector3(s.cells[j])
+		var c := _c(s, j)
 		for k in s.cells.size():
-			if s.hp[k] > 0.0 and not k in chain and Vector3(s.cells[k]).distance_to(c) <= 1.5:
+			if s.hp[k] > 0.0 and not k in chain and _c(s, k).distance_to(c) <= 1.5:
 				s._hurt(k, Defs.ARRAY_BLAST_DAMAGE, arena)
 
 
@@ -736,7 +741,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		for k in o.cells.size():
 			if (o == s and k == i) or o.hp[k] <= 0.0:
 				continue
-			var d := Vector3(o.cells[k]).distance_to(local)
+			var d := _c(o, k).distance_to(local)
 			if d <= Defs.CHARGE_RADIUS:
 				o._hurt(k, Defs.CHARGE_DAMAGE * (1.0 - d / (Defs.CHARGE_RADIUS + 0.5)), arena)
 		if o != s:

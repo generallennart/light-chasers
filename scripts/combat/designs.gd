@@ -535,19 +535,19 @@ const IONIZER := {
 	"layers": {0: [
 		"IpEpIp",
 		"h H h ",
-		"T R T ",
-		"T J T ",
+		"J R h ",
+		"T h T ",
 	]},
 }
 
 const HALBERDIER := {
-	"name": "Halberdier", "category": "Test", "size": "", "note": "Beam corvette: a Halberd beam for the gunner that sweeps a line of rooms, pilot lasers.",
+	"name": "Halberdier", "category": "Test", "size": "", "note": "Beam corvette: a Halberd beam (3 cells long) for the gunner that sweeps a line of rooms, pilot lasers.",
 	"layers": {0: [
-		"h |1h ",
-		"LpH Lp",
-		"h R h ",
-		"T B T ",
-		"T J T ",
+		"|1. Lp",
+		". H h ",
+		". R B ",
+		"J h h ",
+		"T h T ",
 	]},
 }
 
@@ -558,19 +558,20 @@ const PRISM := {
 		"# q # ",
 		"e q e ",
 		"h H h ",
-		"h R h ",
-		"T B T ",
-		"T J T ",
+		"J R B ",
+		"T h T ",
 	]},
 }
 
 const TUG := {
-	"name": "Tug", "category": "Test", "size": "", "note": "Tractor corvette: the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).",
+	"name": "Tug", "category": "Test", "size": "", "note": "Tractor corvette: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).",
 	"layers": {0: [
-		"h G1h ",
-		"LpH Lp",
-		"T R T ",
-		"T J T ",
+		"G1. . ",
+		". . . ",
+		". . . ",
+		"h H h ",
+		"J R B ",
+		"T h T ",
 	]},
 }
 
@@ -580,7 +581,7 @@ const BOMBER := {
 		"V V V ",
 		"! ! ! ",
 		"h H h ",
-		"T R T ",
+		"h R h ",
 		"T T T ",
 	]},
 }
@@ -590,8 +591,8 @@ const FIRESTARTER := {
 	"layers": {0: [
 		"FpbpFp",
 		"h H h ",
-		"T R T ",
-		"T J T ",
+		"J R h ",
+		"T h T ",
 	]},
 }
 
@@ -600,8 +601,8 @@ const HACKER := {
 	"layers": {0: [
 		"LpPpLp",
 		"h H h ",
-		"T R T ",
-		"T J T ",
+		"J R h ",
+		"T h T ",
 	]},
 }
 
