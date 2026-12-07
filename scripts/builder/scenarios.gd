@@ -17,6 +17,7 @@ const LIST := [
 	{"name": "Boarders: Wasp + Needle vs Vanguard", "teams": [["Wasp", "Needle"], ["Vanguard"]]},
 	{"name": "Juggernaut vs two frigates: Citadel vs Vanguard + Ravager", "teams": [["Vanguard", "Ravager"], ["Citadel"]]},
 	{"name": "Big vs big: Lighthouse vs Citadel + Lancer", "teams": [["Citadel", "Lancer"], ["Lighthouse"]]},
+	{"name": "Behemoth vs double the value: Lighthouse vs 2 Redoubts + 2 Ravagers", "teams": [["Redoubt", "Ravager", "Ravager", "Redoubt"], ["Lighthouse"]]},
 	{"name": "Fast vs fast: Glint + Dart vs Glint + Dart", "teams": [["Glint", "Dart"], ["Glint", "Dart"]]},
 ]
 

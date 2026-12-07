@@ -18,6 +18,9 @@ const CP_HOLD_WHEN_HELM_EMPTY := true
 ## An offline gun bleeds its charge at this fraction of its charge time per
 ## second instead of losing it at once.
 const CP_OFFLINE_DRAIN := 0.5
+## Command parts: the ship's brains. Steering works and the ship lives while
+## any of them works; the pilot sits at the best one.
+const BRAINS := ["helm", "bridge", "command"]
 ## Pilot priority presets (P cycles). Each is an order of system groups.
 const CP_MODES := [
 	{"name": "BALANCED", "order": ["mix"]},
@@ -30,6 +33,10 @@ const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	"armor":   {"hp": 120.0, "color": Color("3b4250")},
 	"helm":    {"hp": 120.0,  "color": Color("4fc3f7"), "cp_supply": 10},
+	# Bigger command parts (bible: bridge, command deck). One tile for now;
+	# sturdier and they give a full crew enough control for big ships.
+	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24},
+	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50},
 	"reactor": {"hp": 140.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
 	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},

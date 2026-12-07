@@ -3,7 +3,7 @@ class_name Designs
 ## Two ways to write one: "cells" = [type, x, y, z, seat, facing] (see
 ## scripts/builder/design_lib.gd), or "layers" = text grids per deck, two
 ## characters per cell (part letter + seat or shield facing):
-##   h hull  # armour  H helm  R reactor  T thruster  S shield  L laser
+##   h hull  # armour  H helm  W bridge  X command deck  R reactor  T thruster  S shield  L laser
 ##   C cannon  K rocket  D point defence  B clone bay  M medbay  O pod bay
 ##   seat: p pilot, 1-4 gunner    shield facing: f b l r (empty = outward)
 ## Rows run front (top) to back; layer 0 is the crew deck.
@@ -20,13 +20,21 @@ const GLINT := {
 }
 
 const DART := {
-	"name": "Dart", "note": "Glass cannon shuttle: two lasers and a cannon for one pilot, no shield.",
-	"layers": {0: [
-		"LpCpLp",
-		"h H h ",
-		"T R T ",
-		"T h T ",
-	]},
+	"name": "Dart", "note": "Glass cannon shuttle: lasers, cannon and a rocket for one pilot, no shield. Slightly over control: the pilot picks what runs.",
+	"layers": {
+		0: [
+			"LpCpLp",
+			"h H h ",
+			"T R T ",
+			"T h T ",
+		],
+		1: [
+			". . . ",
+			". Kp. ",
+			". . . ",
+			". . . ",
+		],
+	},
 }
 
 const MALLET := {
@@ -70,7 +78,7 @@ const LANCER := {
 	"layers": {
 		0: [
 			". . # . . ",
-			". LpH Lp. ",
+			". LpW Lp. ",
 			"Kph Sfh Kp",
 			"D h R h D ",
 			"T h B h T ",
@@ -113,7 +121,7 @@ const VANGUARD := {
 	"name": "Vanguard", "note": "Allrounder frigate (v0.7 classic): three seats, one shield.",
 	"cells": [
 		["armor", -1, 0, -4, ""], ["armor", 0, 0, -4, ""], ["armor", 1, 0, -4, ""],
-		["laser", -2, 0, -3, "helm"], ["helm", 0, 0, -3, ""], ["laser", 2, 0, -3, "helm"],
+		["laser", -2, 0, -3, "helm"], ["bridge", 0, 0, -3, ""], ["laser", 2, 0, -3, "helm"],
 		["hull", -1, 0, -3, ""], ["hull", 1, 0, -3, ""],
 		["hull", -2, 0, -2, ""], ["hull", -1, 0, -2, ""], ["hull", 0, 0, -2, ""], ["hull", 1, 0, -2, ""], ["hull", 2, 0, -2, ""],
 		["cannon", -1, 1, -2, "gun1"], ["cannon", 1, 1, -2, "gun1"],
@@ -133,7 +141,7 @@ const RAVAGER := {
 	"layers": {
 		0: [
 			". . . # . . . ",
-			". KpLpH LpKp. ",
+			". KpLpW LpKp. ",
 			"h h h Sfh h h ",
 			"D h B R M h D ",
 			"h h O h h h h ",
@@ -157,7 +165,7 @@ const REDOUBT := {
 	"layers": {
 		0: [
 			"# # # # # # # ",
-			"# h h H h h # ",
+			"# h h W h h # ",
 			"# D h Sfh D # ",
 			"Slh h R h h Sr",
 			"# M h Sbh B # ",
@@ -181,12 +189,12 @@ const CITADEL := {
 	"layers": {
 		0: [
 			". # # # # # # # . ",
-			"# # h h H h h # # ",
+			"# # h h X h h # # ",
 			"# D h h Sfh h D # ",
 			"# h B h R h M h # ",
 			"Slh h h h h h h Sr",
 			"# h O h R h O h # ",
-			"# D h h Sbh h D # ",
+			"# D h H Sbh h D # ",
 			"# T h T h T h T # ",
 			". T . T . T . T . ",
 		],
@@ -216,17 +224,17 @@ const CITADEL := {
 }
 
 const LIGHTHOUSE := {
-	"name": "Lighthouse", "note": "Behemoth for five: three reactors, four shields over the front and flanks, an open stern. Slow.",
+	"name": "Lighthouse", "note": "Behemoth for five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow.",
 	"layers": {
 		0: [
 			". . . # # # # # . . . ",
-			". . # # h H h # # . . ",
+			". . # # h X h # # . . ",
 			". # # S h h h S # # . ",
 			"# # D h h h h h D # # ",
 			"# h h B h R h M h h # ",
 			"Slh h h h h h h h h Sr",
 			"# h O h h R h h O h # ",
-			"# h h h h h h h h h # ",
+			"# h h h h W h h h h # ",
 			"# h B h h R h h M h # ",
 			"# # D h h h h h D # # ",
 			"# T h T h T h T h T # ",

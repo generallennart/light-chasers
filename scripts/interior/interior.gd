@@ -196,7 +196,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 ## The tile where a seat's console stands.
 static func seat_tile(s: Node, seat: String) -> Vector2i:
 	for i in s.types.size():
-		if (seat == "helm" and s.types[i] == "helm") or (seat != "helm" and s.seat_of[i] == seat):
+		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
 			var c: Vector3i = s.cells[i]
 			var t := Vector2i(c.x, c.z)
 			if walkable(s, t):
@@ -233,7 +233,7 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector2i:
 
 
 static func module_label(type: String) -> String:
-	return {"helm": "HELM", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
+	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
 		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target",
 		"hull": "", "armor": "ARMOUR"}.get(type, type.to_upper())
