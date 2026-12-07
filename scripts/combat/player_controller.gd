@@ -12,6 +12,7 @@ var _camera: Camera3D
 var _hud: Label
 var _cross: Label
 var _notice: Label
+var _markers: Control
 var _stick := Vector2.ZERO        # helm virtual stick from mouse
 var _aim_yaw := 0.0                # gunner view, relative to ship
 var _aim_pitch := 0.15
@@ -55,6 +56,100 @@ func _ready() -> void:
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	layer.add_child(_notice)
 	Net.settings_changed.connect(_show_notice)
+	_markers = preload("res://scripts/combat/markers.gd").new()
+	_markers.arena = arena
+	_markers.controller = self
+	layer.add_child(_markers)
+	layer.move_child(_markers, 0)
+	var own := preload("res://scripts/combat/ship_panel.gd").new()
+	own.arena = arena
+	own.controller = self
+	layer.add_child(own)
+	own.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	own.position = Vector2(16, get_viewport().get_visible_rect().size.y - 306)
+	var tgt := preload("res://scripts/combat/ship_panel.gd").new()
+	tgt.arena = arena
+	tgt.controller = self
+	tgt.show_target = true
+	layer.add_child(tgt)
+	tgt.position = get_viewport().get_visible_rect().size - Vector2(316, 306)
+	get_viewport().size_changed.connect(func():
+		var vs := get_viewport().get_visible_rect().size
+		own.position = Vector2(16, vs.y - 306)
+		tgt.position = vs - Vector2(316, 306))
+
+
+func show_hit(kind: int) -> void:
+	if _markers:
+		_markers.show_hit(kind)
+
+
+func on_ping(who: String, label: String) -> void:
+	if _notice:
+		_show_notice("%s pinged: %s" % [who, label])
+
+
+func send_ping(ship_id: int, local: Vector3, label: String) -> void:
+	_call("ping", [ship_id, local, label])
+
+
+## Ping whatever is under the crosshair: a module, an asteroid or a spot in space.
+func _ping_crosshair() -> void:
+	var from := _camera.global_position
+	var dir := -_camera.global_basis.z
+	var best_t := 400.0
+	var hit_ship = null
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive:
+			continue
+		var t: float = _ray_sphere(from, dir, s.global_position, s.radius)
+		if t > 0.0 and t < best_t:
+			best_t = t
+			hit_ship = s
+	var hit_rock := false
+	for rk in arena.rocks:
+		var t: float = _ray_sphere(from, dir, rk[0], rk[1])
+		if t > 0.0 and t < best_t:
+			best_t = t
+			hit_ship = null
+			hit_rock = true
+	var point := from + dir * (best_t if (hit_ship or hit_rock) else 220.0)
+	if hit_ship:
+		var local: Vector3 = hit_ship.global_transform.affine_inverse() * point
+		var m: int = hit_ship.nearest_module(local + Vector3(0, 0.9, 0), 99.0)
+		var verb := "attack" if hit_ship.team != _my().get("team", 0) else "help"
+		send_ping(hit_ship.ship_id, Vector3(hit_ship.cells[m]) if m >= 0 else local, "%s %s %s" % [verb, hit_ship.design.name, hit_ship.types[m] if m >= 0 else ""])
+	else:
+		send_ping(0, point, "asteroid" if hit_rock else "go here")
+
+
+func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
+	var oc := o - c
+	var b := oc.dot(d)
+	var disc := b * b - (oc.length_squared() - r * r)
+	if disc < 0.0:
+		return -1.0
+	return -b - sqrt(disc)
+
+
+## Pilot: lock the enemy closest to the crosshair.
+func _lock_target() -> void:
+	var me := _my()
+	if me.get("seat", "") != "helm":
+		_show_notice("Only the pilot can lock targets")
+		return
+	var fwd := -_camera.global_basis.z
+	var best := 0
+	var best_dot := 0.94
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.team != me.team and s.alive:
+			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
+			if d > best_dot:
+				best_dot = d
+				best = id
+	_call("lock_target", [me.ship, best])
 
 
 ## Every settings change is announced to every player.
@@ -64,6 +159,10 @@ func _show_notice(text: String) -> void:
 	var tw := create_tween()
 	tw.tween_interval(4.0)
 	tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
+
+
+func my() -> Dictionary:
+	return _my()
 
 
 func _my() -> Dictionary:
@@ -96,6 +195,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
 		_call("hook")
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
+		_lock_target()
+	elif (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V) \
+			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE):
+		_ping_crosshair()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("walk", 0) != 0:
 		_fire_pistol()
 
@@ -151,9 +257,16 @@ func _physics_process(delta: float) -> void:
 			roll += 1.0
 		if Input.is_physical_key_pressed(KEY_E):
 			roll -= 1.0
+		var strafe := 0.0
+		if Input.is_physical_key_pressed(KEY_Z):
+			strafe -= 1.0
+		if Input.is_physical_key_pressed(KEY_C):
+			strafe += 1.0
+		# A/D turn the nose like a flight game; mouse adds fine steering.
+		var yaw := -Input.get_axis("move_left", "move_right")
 		input = {
-			"move": Vector3(Input.get_axis("move_left", "move_right"), Input.get_axis("move_down", "move_up"), Input.get_axis("move_forward", "move_back")),
-			"turn": Vector3(-_stick.y, -_stick.x, roll),
+			"move": Vector3(strafe, Input.get_axis("move_down", "move_up"), Input.get_axis("move_forward", "move_back")),
+			"turn": Vector3(-_stick.y, clampf(-_stick.x + yaw, -1.0, 1.0), roll),
 			"fire": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),
 		}
 	else:
@@ -229,7 +342,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var t: String = ship.types[target]
 		var verb := "sabotage" if not friendly else ("refuel" if t == "reactor" and ship.fuel < 100.0 and ship.hp[target] > 0.0 else "repair")
 		lines.append("Hold R: %s %s (%d / %d)" % [verb, t, roundi(ship.hp[target]), roundi(ship.max_hp[target])])
-	lines.append("WASD walk  Mouse look  F take nearest seat  G grappling hook to nearest ship  Click pistol")
+	lines.append("WASD walk  Mouse look  F take nearest seat  G grappling hook to nearest ship  Click pistol  V ping")
 	return "\n".join(lines)
 
 
@@ -281,9 +394,10 @@ func _hud_text(ship: Node, seat: String) -> String:
 		ship.count_alive("thruster"), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
 	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
 	if seat == "helm":
-		lines.append("Mouse steer  WASD move  Space/Ctrl up/down  Q/E roll  Click fire (nose guns)")
+		lines.append("W/S thrust  A/D turn  Mouse steer  Space/Ctrl up/down  Q/E roll  Z/C strafe  Click fire")
+		lines.append("T lock the enemy in your crosshair  V or middle mouse ping  Tab free mouse")
 	else:
-		lines.append("Mouse aim  Click fire")
+		lines.append("Mouse aim  Click fire  V or middle mouse ping  Tab free mouse")
 	lines.append("")
 	lines.append("Seats (press number):")
 	var n := 1

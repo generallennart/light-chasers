@@ -50,6 +50,10 @@ const PISTOL_RANGE := 20.0
 const HOOK_RANGE := 90.0
 const REACH := 2.6
 
+const ROCK_DAMAGE_SPEED := 6.0   # impacts slower than this only bounce
+const ROCK_DAMAGE_PER_SPEED := 9.0
+const PING_TIME := 8.0
+
 const RESPAWN_TIME := 10.0
 const SHIP_REBUILD_TIME := 20.0
 const PD_RANGE := 45.0

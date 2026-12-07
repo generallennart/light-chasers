@@ -19,14 +19,22 @@ Every player sees the setting on screen and is told when it changes.
 Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
 Bots fill every seat nobody sits in. Press a number key to switch seats.
 
-PILOT:   mouse steer, W/S forward/back, A/D sideways, Space/Ctrl up/down,
-         Q/E roll, left click fires the nose guns
+PILOT:   W/S thrust, A/D turn, mouse steers, Space/Ctrl up/down, Q/E roll,
+         Z/C strafe, left click fires the nose guns.
+         T locks the enemy in your crosshair: the whole crew sees it in the
+         target panel (bottom right). Your own ship is bottom left.
 GUNNER:  mouse aims the turret, left click fires
 ON FOOT: F leaves or takes a seat. WASD walk, hold R next to a module to
          repair it (or refuel at the yellow reactor), G grappling-hooks you
          onto the nearest ship, left click shoots enemy crew.
          On an enemy ship, hold R to sabotage what you stand next to.
 
+EVERYONE: V or middle mouse pings what you point at for your team.
+         Tab frees the mouse: click a module in the target panel to mark it
+         ("aim here"). Red brackets = enemies, blue = friends, yellow = target.
+         Circles on your ship = damaged parts, X = broken.
+
+Asteroids stop shots and hurt ships that crash into them.
 Lasers are weak against shields, cannons are strong. Rockets home in and can
 be shot down by point defence. Firing burns reactor fuel: someone has to
 refuel. A destroyed ship is rebuilt after 20 s; you respawn after 10 s.

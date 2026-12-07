@@ -1,0 +1,120 @@
+extends Control
+## Screen overlay: brackets on every ship (red enemy, blue friend), the
+## locked target, damaged parts of your own ship, team pings and hit markers.
+## Off-screen ships and pings get an arrow at the screen edge.
+
+const ENEMY := Color("ff5a4f")
+const FRIEND := Color("4fc3f7")
+const TARGET := Color("ffd740")
+const PING := Color("69f0ae")
+
+var arena: Node
+var controller: Node
+var _hit_until := 0.0
+var _hit_kind := 0
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func show_hit(kind: int) -> void:
+	_hit_until = Time.get_ticks_msec() / 1000.0 + 0.25
+	_hit_kind = kind
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _draw() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or arena == null:
+		return
+	var font := ThemeDB.fallback_font
+	var me: Dictionary = controller.my()
+	var my_team: int = me.get("team", 0)
+	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	var locked: int = my_ship.target_id if my_ship else 0
+
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s == my_ship:
+			continue
+		var col := FRIEND if s.team == my_team else ENEMY
+		if id == locked:
+			col = TARGET
+		var dist := cam.global_position.distance_to(s.global_position)
+		var label := "%s  %dm  %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
+		if s.shield_max > 0.0:
+			label += "  shield %d" % roundi(s.shield_hp)
+		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font)
+
+	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
+	if my_ship:
+		for i in my_ship.types.size():
+			var frac: float = my_ship.hp[i] / my_ship.max_hp[i]
+			if frac >= 0.6:
+				continue
+			var world: Vector3 = my_ship.global_transform * Vector3(my_ship.cells[i])
+			if cam.is_position_behind(world):
+				continue
+			var p := cam.unproject_position(world)
+			var c := Color.RED if frac < 0.25 else Color.YELLOW
+			if frac <= 0.0:
+				draw_line(p + Vector2(-6, -6), p + Vector2(6, 6), c, 2.0)
+				draw_line(p + Vector2(-6, 6), p + Vector2(6, -6), c, 2.0)
+			else:
+				draw_arc(p, 6.0, 0, TAU, 12, c, 2.0)
+			if me.get("walk", 0) != 0:
+				draw_string(font, p + Vector2(9, 4), my_ship.types[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+
+	# Team pings.
+	var now := Time.get_ticks_msec() / 1000.0
+	for pg in arena.pings.duplicate():
+		if now > pg.until:
+			arena.pings.erase(pg)
+			continue
+		var w = arena.ping_world_pos(pg)
+		if w == null:
+			continue
+		var pulse := 10.0 + 4.0 * sin(now * 8.0)
+		_mark(cam, w, PING, "%s: %s" % [pg.who, pg.label], pulse, false, font, true)
+
+	# Hit marker around the crosshair.
+	if now < _hit_until:
+		var c: Color = [Color(1, 0.6, 0.2), Color(0.6, 0.55, 1.0)][_hit_kind]
+		var m := size / 2.0
+		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
+
+
+func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false) -> void:
+	var rect := Rect2(Vector2.ZERO, size).grow(-24)
+	var behind := cam.is_position_behind(world)
+	var p := cam.unproject_position(world)
+	if behind or not rect.has_point(p):
+		# Edge arrow pointing toward it.
+		var center := size / 2.0
+		var dir := (p - center).normalized()
+		if behind:
+			dir = -dir
+		if dir == Vector2.ZERO:
+			dir = Vector2.DOWN
+		var t := minf(absf((rect.size.x / 2.0) / dir.x) if dir.x != 0.0 else INF, absf((rect.size.y / 2.0) / dir.y) if dir.y != 0.0 else INF)
+		var e := center + dir * t
+		var side := dir.orthogonal() * 7.0
+		draw_colored_polygon(PackedVector2Array([e + dir * 10.0, e + side, e - side]), col)
+		draw_string(font, e - dir * 18.0 - Vector2(30, 0), label.get_slice("  ", 0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		return
+	if diamond:
+		draw_polyline(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)]), col, 2.0)
+	else:
+		var k := r * 0.4
+		for cx in [-1, 1]:
+			for cy in [-1, 1]:
+				var corner := p + Vector2(cx * r, cy * r)
+				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
+				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
+	draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)

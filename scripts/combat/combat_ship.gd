@@ -28,6 +28,8 @@ var shield_max := 0.0
 var alive := true
 var aim_gun1 := Vector3.FORWARD
 var aim_gun2 := Vector3.FORWARD
+## Ship the pilot has locked, shown to the whole crew (0 = none).
+var target_id := 0
 ## Reactor fuel. Firing and shield regeneration burn it; crew refill it by
 ## working at the reactor. Small ships make the pilot leave the seat for this.
 var fuel := 100.0
@@ -145,7 +147,7 @@ func _build_visuals() -> void:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0

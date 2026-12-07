@@ -9,7 +9,11 @@ const ENGAGE_RANGE := 480.0
 static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if not ship.alive:
 		return {}
-	var target = _target(ship, arena)
+	var target = arena.ships.get(ship.target_id)
+	if target == null or not target.alive or target.team == ship.team:
+		target = _target(ship, arena)
+		if seat == "helm":
+			ship.target_id = target.ship_id if target else 0
 	if target == null:
 		return {}
 	var to: Vector3 = target.global_position - ship.global_position
@@ -26,6 +30,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			move.z = 0.6
 		# Strafe in a slow weave so fights are not static.
 		move.x = sin(Time.get_ticks_msec() / 1400.0 + ship.ship_id) * 0.6
+		# Steer around asteroids ahead.
+		for rk in arena.rocks:
+			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
+			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
+				turn.y = -1.0 if rel.x < 0.0 else 1.0
+				turn.x = -0.5 if rel.y > 0.0 else 0.5
+				move.z = 0.3
+				break
 		return {"move": move, "turn": turn, "fire": local.z < -0.96 and dist < ENGAGE_RANGE}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]

@@ -14,6 +14,9 @@ const FLEET := ["Vanguard", "Ranger"]
 const SMOKE_TIMEOUT := 90.0
 
 var ships: Dictionary = {}          # ship_id -> ship node
+var rocks: Array = []               # [position, radius]
+## Team pings: [{team, pos (world) or ship+local, label, until}]
+var pings: Array = []
 ## peer_id -> {"team", "ship" (seated ship or 0), "seat", "walk" (ship walked on or 0), "hp", "dead"}
 var crew: Dictionary = {}
 
@@ -395,6 +398,56 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	return a
 
 
+# --- Target lock and pings ------------------------------------------------------
+
+## The pilot locks a target; the whole crew sees it in the target panel.
+@rpc("any_peer", "reliable")
+func lock_target(ship_id: int, target_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.ship != ship_id or c.seat != "helm" or not ships.has(ship_id):
+		return
+	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
+
+
+## A ping marks a spot, a ship or one module for the whole team for 8 s.
+## ship_id = 0 means a plain point in space.
+@rpc("any_peer", "reliable")
+func ping(ship_id: int, local: Vector3, label: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null:
+		return
+	var who := str(Net.players.get(peer, "Crew"))
+	for p in crew:
+		if crew[p].team == c.team:
+			if p == multiplayer.get_unique_id():
+				_show_ping(ship_id, local, label, who)
+			else:
+				_show_ping.rpc_id(p, ship_id, local, label, who)
+
+
+@rpc("authority", "reliable")
+func _show_ping(ship_id: int, local: Vector3, label: String, who: String) -> void:
+	pings.append({"ship": ship_id, "local": local, "label": label, "who": who,
+		"until": Time.get_ticks_msec() / 1000.0 + Defs.PING_TIME})
+	if controller:
+		controller.on_ping(who, label)
+
+
+func ping_world_pos(p: Dictionary) -> Variant:
+	if p.ship == 0:
+		return p.local
+	var s = ships.get(p.ship)
+	if s == null:
+		return null
+	return s.global_transform * (p.local as Vector3)
+
+
 # --- Host loop ------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
@@ -411,6 +464,7 @@ func _physics_process(delta: float) -> void:
 			if not seat_taken(id, seat):
 				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.simulate(delta, self)
+		_collide_rocks(s)
 	_step_projectiles(delta)
 	_step_respawns(delta)
 
@@ -427,6 +481,30 @@ func _bots_allowed(team: int) -> bool:
 	for p in crew:
 		counts[crew[p].team] += 1
 	return counts[team] < counts[1 - team]
+
+
+## Ships bounce off asteroids; the faster the impact, the more it breaks.
+func _collide_rocks(s: Node) -> void:
+	if not s.alive:
+		return
+	for rk in rocks:
+		var away: Vector3 = s.global_position - rk[0]
+		var reach: float = rk[1] + s.radius * 0.7
+		var d := away.length()
+		if d >= reach or d < 0.01:
+			continue
+		var n := away / d
+		s.global_position = rk[0] + n * reach
+		var into: float = -s.velocity.dot(n)
+		if into > 0.0:
+			s.velocity += n * into * 1.5
+			if into > Defs.ROCK_DAMAGE_SPEED:
+				var local_hit: Vector3 = s.global_transform.affine_inverse() * (rk[0] + n * rk[1])
+				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
+				if m >= 0:
+					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
+					_hit_fx.rpc(rk[0] + n * rk[1], 2)
+					log_event("rock_impact", {"ship": s.display_name(), "speed": snappedf(into, 0.1)})
 
 
 func _has_human(ship_id: int) -> bool:
@@ -492,7 +570,15 @@ func _step_projectiles(delta: float) -> void:
 		p.pos = to
 		p.life -= delta
 		var hit := false
+		for rk in rocks:
+			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
+			if c.distance_to(rk[0]) <= rk[1]:
+				_hit_fx.rpc(c, 2)
+				hit = true
+				break
 		for sid in ships:
+			if hit:
+				break
 			var s = ships[sid]
 			if s.team == p.team or not s.alive:
 				continue
@@ -501,7 +587,8 @@ func _step_projectiles(delta: float) -> void:
 			if s.shield_up() and dist <= s.shield_radius():
 				_first_hit[sid] = _first_hit.get(sid, _time)
 				s.damage_shield(w.damage * w.dmg_vs_shield)
-				_hit_fx.rpc(closest, true)
+				_hit_fx.rpc(closest, 1)
+				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
 			elif dist <= s.radius:
@@ -509,7 +596,8 @@ func _step_projectiles(delta: float) -> void:
 				if m >= 0:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					s.damage_module(m, w.damage, w.splash, self)
-					_hit_fx.rpc(closest, false)
+					_hit_fx.rpc(closest, 0)
+					_tell_shooters(p.owner, sid, 0)
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
 					hit = true
@@ -549,15 +637,15 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.12 if weapon == "laser" else 0.25
-	mesh.height = 2.4 if weapon == "laser" else 0.9
+	mesh.radius = 0.18 if weapon == "laser" else 0.35
+	mesh.height = 5.0 if weapon == "laser" else 1.6
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = w.color
 	mat.emission_enabled = true
 	mat.emission = w.color
-	mat.emission_energy_multiplier = 3.0
+	mat.emission_energy_multiplier = 6.0
 	m.material_override = mat
 	m.position = pos
 	m.set_meta("vel", vel)
@@ -590,9 +678,27 @@ func _step_projectile_visuals(delta: float) -> void:
 			m.rotate_object_local(Vector3.RIGHT, PI / 2)
 
 
+## kind: 0 hull, 1 shield, 2 asteroid
 @rpc("authority", "call_local", "unreliable")
-func _hit_fx(pos: Vector3, on_shield: bool) -> void:
-	_flash(pos, Color(0.6, 0.5, 1.0) if on_shield else Color(1.0, 0.6, 0.2), 1.2, 0.18)
+func _hit_fx(pos: Vector3, kind: int) -> void:
+	var colors := [Color(1.0, 0.55, 0.15), Color(0.55, 0.5, 1.0), Color(0.75, 0.7, 0.6)]
+	_flash(pos, colors[kind], [2.2, 1.8, 1.4][kind], 0.35)
+
+
+## Hit markers: the crew of the ship that fired learns what their shot hit.
+func _tell_shooters(owner_ship: int, target_ship: int, kind: int) -> void:
+	for peer in crew:
+		if crew[peer].ship == owner_ship:
+			if peer == multiplayer.get_unique_id():
+				_hit_marker(target_ship, kind)
+			else:
+				_hit_marker.rpc_id(peer, target_ship, kind)
+
+
+@rpc("authority", "unreliable")
+func _hit_marker(target_ship: int, kind: int) -> void:
+	if controller:
+		controller.show_hit(kind)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -675,18 +781,30 @@ func _build_world() -> void:
 	grid.position.y = -30
 	add_child(grid)
 
+	# Asteroids: same seed on every machine, so everyone has the same field.
+	# They block shots and hurt ships that fly into them.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	for i in 60:
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_color = Color("6d6258")
+	rock_mat.roughness = 1.0
+	for i in 90:
+		var r := rng.randf_range(3.0, 14.0)
+		var pos := Vector3(rng.randf_range(-320, 320), rng.randf_range(-50, 50), rng.randf_range(-260, 260))
+		if pos.distance_to(TEAM_SPAWNS[0]) < 70 or pos.distance_to(TEAM_SPAWNS[1]) < 70:
+			continue
 		var rock := MeshInstance3D.new()
-		var s := SphereMesh.new()
-		var r := rng.randf_range(2.0, 10.0)
-		s.radius = r
-		s.height = r * 2.0 * rng.randf_range(0.6, 1.0)
-		rock.mesh = s
-		rock.position = Vector3(rng.randf_range(-400, 400), rng.randf_range(-60, 60), rng.randf_range(-400, 400))
-		if rock.position.length() > 60:
-			add_child(rock)
+		var sm := SphereMesh.new()
+		sm.radius = r
+		sm.height = r * 2.0
+		sm.radial_segments = 10
+		sm.rings = 6
+		rock.mesh = sm
+		rock.material_override = rock_mat
+		rock.position = pos
+		rock.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
+		add_child(rock)
+		rocks.append([pos, r])
 
 
 # --- Smoke test -------------------------------------------------------------------

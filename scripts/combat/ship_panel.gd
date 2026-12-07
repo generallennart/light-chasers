@@ -1,0 +1,101 @@
+extends Control
+## FTL-style ship panel: a top-down map of a ship's modules, coloured by
+## health. One panel shows your own ship, one the target the pilot locked.
+## With the mouse freed (Tab), click a module on the target panel to ping it
+## for your team ("aim here").
+
+const CELL_PX := 22.0
+
+var arena: Node
+var controller: Node
+var show_target := false
+var _ship: Node
+var _origin := Vector2.ZERO
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(300, 290)
+	size = custom_minimum_size
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func _process(_delta: float) -> void:
+	var me: Dictionary = controller.my()
+	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	_ship = null
+	if show_target:
+		if mine and arena.ships.has(mine.target_id):
+			_ship = arena.ships[mine.target_id]
+	else:
+		_ship = mine
+	visible = _ship != null
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _ship == null:
+		return
+	var font := ThemeDB.fallback_font
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.78))
+	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
+	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
+	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
+	var line2: String = "Hull %d%%   Fuel %d%%   Power %s" % [roundi(_ship.health_fraction() * 100), roundi(_ship.fuel), "OK" if _ship.has_power() else "DOWN"]
+	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
+	if _ship.shield_max > 0.0:
+		var w := size.x - 20.0
+		draw_rect(Rect2(10, 46, w, 7), Color(0.2, 0.2, 0.3))
+		draw_rect(Rect2(10, 46, w * _ship.shield_hp / _ship.shield_max, 7), Color(0.55, 0.45, 1.0))
+
+	# Grid, nose up.
+	var b: Rect2 = Rect2(Vector2(_ship.cells[0].x, _ship.cells[0].z), Vector2.ZERO)
+	for c in _ship.cells:
+		b = b.expand(Vector2(c.x, c.z))
+	var grid_size := (b.size + Vector2.ONE) * CELL_PX
+	_origin = Vector2((size.x - grid_size.x) / 2.0, 62.0 + (size.y - 72.0 - grid_size.y) / 2.0) - b.position * CELL_PX
+	# Main deck first, then upper and lower parts as smaller tiles on top.
+	for pass_layer in [0, 1]:
+		for i in _ship.cells.size():
+			var c: Vector3i = _ship.cells[i]
+			if (c.y == 0) != (pass_layer == 0):
+				continue
+			var r := _cell_rect(c)
+			if pass_layer == 1:
+				r = r.grow(-5)
+			var frac: float = _ship.hp[i] / _ship.max_hp[i]
+			var col := Color(0.25, 0.9, 0.4).lerp(Color(1.0, 0.85, 0.2), clampf((1.0 - frac) * 2.0, 0, 1))
+			if frac < 0.5:
+				col = Color(1.0, 0.85, 0.2).lerp(Color(1.0, 0.2, 0.15), clampf((0.5 - frac) * 2.0, 0, 1))
+			if frac <= 0.0:
+				col = Color(0.15, 0.12, 0.12)
+			draw_rect(r, col.darkened(0.35))
+			draw_rect(r, col, false, 1.5)
+			draw_string(font, r.position + Vector2(3, r.size.y - 6), _abbr(_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
+			if frac <= 0.0:
+				draw_line(r.position, r.end, Color.RED, 1.5)
+				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.RED, 1.5)
+	if show_target:
+		draw_string(font, Vector2(10, size.y - 8), "Tab frees the mouse: click a module to mark it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+
+
+func _cell_rect(c: Vector3i) -> Rect2:
+	return Rect2(_origin + Vector2(c.x, c.z) * CELL_PX + Vector2.ONE, Vector2.ONE * (CELL_PX - 2.0))
+
+
+func _abbr(t: String) -> String:
+	return {"hull": "", "armor": "A", "helm": "H", "reactor": "R", "thruster": "T", "shield": "S",
+		"laser": "L", "cannon": "C", "rocket": "M", "pd": "PD", "clone": "+"}.get(t, t.left(1))
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not show_target or _ship == null:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var best := -1
+		for i in _ship.cells.size():
+			if _ship.hp[i] > 0.0 and _cell_rect(_ship.cells[i]).grow(2).has_point(event.position):
+				if best < 0 or _ship.cells[i].y > _ship.cells[best].y:
+					best = i
+		if best >= 0:
+			controller.send_ping(_ship.ship_id, Vector3(_ship.cells[best]), "aim at %s" % _ship.types[best])
+			accept_event()
