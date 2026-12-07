@@ -201,6 +201,25 @@ func _run() -> void:
 			await wait(1.0)
 			report("inside", {"walk": me().get("walk", 0), "seat": me().get("seat", "")})
 			await shot("seat_again")
+		"clip":
+			# Frames for a short clip: lock, circle, show a broadside, go over.
+			var cap := func(n: int):
+				for i in n:
+					await shot("f")
+					await wait(0.12)
+			await cap.call(6)
+			await click(MOUSE_BUTTON_RIGHT)
+			await cap.call(10)
+			key(KEY_D, true)
+			await cap.call(20)
+			await mouse(Vector2(520, 0), 0.6)
+			await cap.call(16)
+			key(KEY_D, false)
+			key(KEY_Q, true)
+			await cap.call(14)
+			key(KEY_Q, false)
+			await tap(KEY_R)
+			await cap.call(14)
 		"survive":
 			await survive(false)
 		"survive_dodge":

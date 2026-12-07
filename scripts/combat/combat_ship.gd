@@ -641,13 +641,17 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: 
 			hold_range = dist
 		var top := Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING
 		var radial := 0.0
+		var closing: float = (velocity - t.velocity).dot((t.global_position - global_position).normalized())
 		if absf(move.z) > 0.1:
-			# W closes in, S backs off; the new range is held when let go.
+			# W closes in, S backs off; when let go, the ship stops where its
+			# speed carries it and holds that range (no bounce back).
 			radial = move.z * top
-			hold_range = clampf(dist, min_range, Defs.LOCK_MAX_RANGE)
+			var stop := closing * absf(closing) / (2.0 * maxf(accel, 0.1))
+			hold_range = clampf(dist - stop, min_range, Defs.LOCK_MAX_RANGE)
 		else:
 			hold_range = maxf(hold_range, min_range)
-			radial = clampf((hold_range - dist) * 0.9, -top, top)
+			var err := hold_range - dist
+			radial = signf(err) * minf(top, minf(sqrt(2.0 * accel * absf(err)) * 0.8, absf(err) * 2.0))
 		var side := Vector3(move.x, move.y, 0.0).limit_length(1.0) * top
 		# A/D circle the target, Q/E go over or under it; the target's own
 		# motion is matched so the orbit stays around it.
