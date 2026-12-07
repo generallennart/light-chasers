@@ -40,6 +40,10 @@ THE BATTLE VIEW (new, default while you sit in a seat):
          smoke and burn; coloured rings stay where hits landed. A red
          INCOMING line warns of enemy volleys on the way; cards of ships
          shooting at you blink FIRING AT YOU. Top left: radar (400 m).
+         SHIELDS are directional: each shield generator guards one side.
+         You see a purple shell on that side of the ship (brighter = more
+         left) and a purple arc around the ship maps. Turn a full side
+         toward incoming fire, or hit the enemy where its arc is down.
          GUNNERS: one mouse, no modes. Point at a tile on ANY card or on a
          ship in the big view and click: the volley flies there, with lead.
          Point at empty space to fire freely. Right click declares the tile

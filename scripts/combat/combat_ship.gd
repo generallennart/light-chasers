@@ -318,8 +318,10 @@ func _process(delta: float) -> void:
 	if not multiplayer.is_server() and delta > 0.0:
 		velocity = velocity.lerp((position - _prev_pos) / delta, clampf(delta * 6.0, 0.0, 1.0))
 	_prev_pos = position
-	if _shield_mesh.visible != (shield_hp > 1.0 and alive):
-		_shield_mesh.visible = shield_hp > 1.0 and alive
+	# Directional shields draw their own arcs (clarity_fx.gd), not a bubble.
+	var bubble := shield_hp > 1.0 and alive and shield_mods.is_empty()
+	if _shield_mesh.visible != bubble:
+		_shield_mesh.visible = bubble
 	if shield_max > 0.0:
 		_shield_mat.albedo_color.a = 0.02 + 0.06 * shield_hp / shield_max
 	for i in _barrels.size():

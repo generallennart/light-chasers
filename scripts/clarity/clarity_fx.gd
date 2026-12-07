@@ -16,6 +16,7 @@ var controller: Node
 
 var _damage: Dictionary = {}     # ship_id -> {module: [state, node]}
 var _lights: Dictionary = {}     # ship_id -> OmniLight3D
+var _arcs: Dictionary = {}       # ship_id -> [[MeshInstance3D, StandardMaterial3D], ...] per shield arc
 var _hist: Dictionary = {}       # proj id -> PackedVector3Array of recent positions
 var _trail_mesh: ImmediateMesh
 var _trail_inst: MeshInstance3D
@@ -65,6 +66,7 @@ func _process(delta: float) -> void:
 		_update_lights()
 	_update_trails()
 	_update_incoming()
+	_update_arcs()
 
 
 # --- Damage smoke and fire ------------------------------------------------------
@@ -176,6 +178,73 @@ static func _soft_dot() -> GradientTexture2D:
 		_dot.width = 32
 		_dot.height = 32
 	return _dot
+
+
+# --- Directional shield arcs --------------------------------------------------------
+
+## Each shield generator guards one side: a glowing shell segment on that
+## side of the ship, brighter the more it holds, flashing when hit.
+func _update_arcs() -> void:
+	for id in _arcs.keys():
+		if not arena.ships.has(id):
+			_arcs.erase(id)
+	var now := Time.get_ticks_msec() / 1000.0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.shield_mods.is_empty():
+			continue
+		var list: Array = _arcs.get(id, [])
+		if list.size() != s.shield_mods.size():
+			for e in list:
+				if is_instance_valid(e[0]):
+					e[0].queue_free()
+			list = []
+			for a in s.shield_mods.size():
+				list.append(_make_arc(s, a))
+			_arcs[id] = list
+		var flash := clampf(1.0 - (now - s.shield_hit_time) / 0.35, 0.0, 1.0)
+		for a in list.size():
+			var frac: float = s.shield_arc_hp[a] / Defs.MODULES.shield.shield_hp if a < s.shield_arc_hp.size() else 0.0
+			var mi: MeshInstance3D = list[a][0]
+			var mat: StandardMaterial3D = list[a][1]
+			mi.visible = s.alive and frac > 0.01
+			mat.albedo_color = Color(0.55, 0.5, 1.0, 0.03 + 0.11 * frac).lerp(Color(1, 1, 1, 0.6), flash * 0.7)
+
+
+func _make_arc(s: Node, a: int) -> Array:
+	var r: float = s.shield_radius()
+	var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const LON := 16
+	const LAT := 8
+	var lat_max := deg_to_rad(50.0)
+	# A band of a sphere around +Z, +-half wide, +-50 deg tall.
+	var pt := func(u: float, v: float) -> Vector3:
+		var lon := lerpf(-half, half, u)
+		var lat := lerpf(-lat_max, lat_max, v)
+		return Vector3(sin(lon) * cos(lat), sin(lat) * 0.75, cos(lon) * cos(lat)) * r
+	for i in LON:
+		for j in LAT:
+			var u0 := float(i) / LON
+			var u1 := float(i + 1) / LON
+			var v0 := float(j) / LAT
+			var v1 := float(j + 1) / LAT
+			for p in [pt.call(u0, v0), pt.call(u1, v0), pt.call(u1, v1), pt.call(u0, v0), pt.call(u1, v1), pt.call(u0, v1)]:
+				st.add_vertex(p)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var dir: Vector3 = s.arc_dir(a)
+	mi.basis = Basis.looking_at(-dir, Vector3.UP)  # +Z of the band points along dir
+	s.add_child(mi)
+	return [mi, mat]
 
 
 # --- Team light ---------------------------------------------------------------------

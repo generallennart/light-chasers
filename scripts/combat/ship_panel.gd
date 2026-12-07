@@ -69,6 +69,20 @@ func _draw() -> void:
 		b = b.expand(Vector2(c.x, c.z))
 	var grid_size := (b.size + Vector2.ONE) * CELL_PX
 	_origin = Vector2((_base.x - grid_size.x) / 2.0, 62.0 + (_base.y - 72.0 - grid_size.y) / 2.0) - b.position * CELL_PX
+	# Directional shields: a purple wedge around the map on each guarded side,
+	# thick when full, thin when weak, gone when down.
+	if not _ship.shield_mods.is_empty():
+		var center := _origin + (b.position + b.size / 2.0) * CELL_PX + Vector2.ONE * CELL_PX / 2.0
+		var rad := maxf(grid_size.x, grid_size.y) / 2.0 + 10.0
+		var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
+		var flash2 := clampf(1.0 - (now - _ship.shield_hit_time) / 0.4, 0.0, 1.0)
+		for a in _ship.shield_mods.size():
+			var d: Vector3 = _ship.arc_dir(a)
+			var ang := atan2(d.z, d.x)
+			var frac: float = _ship.shield_arc_hp[a] / Defs.MODULES.shield.shield_hp if a < _ship.shield_arc_hp.size() else 0.0
+			draw_arc(center, rad, ang - half, ang + half, 24, Color(0.3, 0.25, 0.5, 0.6), 2.0)
+			if frac > 0.01:
+				draw_arc(center, rad, ang - half, ang + half, 24, Color(0.6, 0.5, 1.0).lerp(Color.WHITE, flash2), 2.0 + 5.0 * frac)
 	# Main deck first, then upper and lower parts as smaller tiles on top.
 	for pass_layer in [0, 1]:
 		for i in _ship.cells.size():
