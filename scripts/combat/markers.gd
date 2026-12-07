@@ -71,6 +71,29 @@ func _draw() -> void:
 			if me.get("walk", 0) != 0:
 				draw_string(font, p + Vector2(9, 4), my_ship.types[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
 
+	# Declared target tile: pulsing gold square on screen, and a lead circle
+	# showing where to point so a shot meets it.
+	var tgt = arena.ships.get(locked) if my_ship else null
+	if tgt and tgt.alive:
+		var aim_point: Vector3 = tgt.global_position
+		if my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size():
+			aim_point = tgt.global_transform * Vector3(tgt.cells[my_ship.target_module])
+			if not cam.is_position_behind(aim_point):
+				var tp := cam.unproject_position(aim_point)
+				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+				draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
+				draw_string(font, tp + Vector2(pr + 4, 4), tgt.types[my_ship.target_module].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+		var seat: String = me.get("seat", "")
+		var speed := _seat_speed(my_ship, seat)
+		if speed > 0.0:
+			var dist: float = my_ship.global_position.distance_to(aim_point)
+			var lead: Vector3 = aim_point + (tgt.velocity - my_ship.velocity) * (dist / speed)
+			if not cam.is_position_behind(lead):
+				var lp := cam.unproject_position(lead)
+				draw_arc(lp, 7.0, 0, TAU, 16, TARGET, 2.0)
+				draw_line(lp + Vector2(-11, 0), lp + Vector2(-4, 0), TARGET, 2.0)
+				draw_line(lp + Vector2(11, 0), lp + Vector2(4, 0), TARGET, 2.0)
+
 	# Team pings.
 	var now := Time.get_ticks_msec() / 1000.0
 	for pg in arena.pings.duplicate():
@@ -119,3 +142,13 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
 	draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+
+
+## Shot speed of the first gun in a seat (0 if the seat has none).
+func _seat_speed(ship: Node, seat: String) -> float:
+	if seat == "":
+		return 0.0
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
+			return Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon].speed
+	return 0.0

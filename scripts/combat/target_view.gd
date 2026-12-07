@@ -74,10 +74,9 @@ func _process(delta: float) -> void:
 	if mine:
 		dist = mine.global_position.distance_to(t.global_position)
 	_title.text = "TARGET: %s   %d m" % [t.display_name(), roundi(dist)]
-	var broken := []
-	for i in t.types.size():
-		if t.hp[i] <= 0.0 and t.types[i] not in ["hull", "armor"]:
-			broken.append(t.types[i])
-	_stats.text = "Hull %d%%   Shield %d / %d   Power %s\nBroken: %s" % [
+	var tile := ""
+	if mine.target_module >= 0 and mine.target_module < t.types.size():
+		tile = "   Declared tile: %s" % t.types[mine.target_module].to_upper()
+	_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [
 		roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
-		"OK" if t.has_power() else "DOWN", ", ".join(broken) if broken else "nothing yet"]
+		"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]

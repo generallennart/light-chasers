@@ -19,21 +19,30 @@ const MODULES := {
 	"clone":   {"hp": 60.0,  "color": Color("66bb6a")},
 }
 
-## Weapons. dmg_vs_shield multiplies damage that lands on a shield.
+## Weapons charge up, then fire a whole VOLLEY with one click (FTL and
+## Cosmoteer pacing: few shots, each one matters). charge = seconds to
+## recharge; burst = shots per volley; damage is per shot.
 const WEAPONS := {
-	"laser":  {"type": Dmg.LASER, "damage": 9.0, "speed": 260.0, "cooldown": 0.22,
-		"range": 520.0, "fuel": 0.12, "dmg_vs_shield": 0.45, "splash": 0.0, "color": Color("ff5252")},
-	"cannon": {"type": Dmg.BALLISTIC, "damage": 34.0, "speed": 170.0, "cooldown": 1.1,
-		"range": 600.0, "fuel": 0.5, "dmg_vs_shield": 1.3, "splash": 1.5, "color": Color("fff3e0")},
-	"rocket": {"type": Dmg.ROCKET, "damage": 70.0, "speed": 75.0, "cooldown": 3.5,
-		"range": 900.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 3.5, "homing": 1.4, "hp": 10.0,
-		"color": Color("ffab40")},
+	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 450.0,
+		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"color": Color("ff5252")},
+	"cannon": {"type": Dmg.BALLISTIC, "damage": 120.0, "burst": 1, "burst_gap": 0.0, "speed": 260.0,
+		"charge": 8.0, "range": 640.0, "fuel": 2.0, "dmg_vs_shield": 1.4, "splash": 1.5,
+		"color": Color("fff3e0")},
+	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 110.0,
+		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
+		"homing": 1.4, "hp": 10.0, "color": Color("ffab40")},
 }
+
+## Aim helper: a volley fired within this angle of the declared target tile
+## is steered onto it (with lead). Radians.
+const AIM_ASSIST := 0.22
+const HELM_AIM_ASSIST := 0.14
 
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.
-const HELM_SPREAD_PER_MODULE := 0.0012
-const HELM_COOLDOWN_MULT := 1.35
+const HELM_SPREAD_PER_MODULE := 0.0006
+const HELM_COOLDOWN_MULT := 1.3
 
 const FUEL_PER_SHIELD_HP := 0.02
 const REFUEL_RATE := 30.0        # fuel per second while a crew member works the reactor

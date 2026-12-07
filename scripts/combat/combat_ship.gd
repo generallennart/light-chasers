@@ -28,15 +28,20 @@ var shield_max := 0.0
 var alive := true
 var aim_gun1 := Vector3.FORWARD
 var aim_gun2 := Vector3.FORWARD
-## Ship the pilot has locked, shown to the whole crew (0 = none).
+## Ship the crew has locked (0 = none) and the declared tile on it (-1 = whole ship).
 var target_id := 0
+var target_module := -1
 ## Reactor fuel. Firing and shield regeneration burn it; crew refill it by
 ## working at the reactor. Small ships make the pilot leave the seat for this.
 var fuel := 100.0
+## Weapon charge per module, synced so every client can show charge bars.
+var charges: PackedFloat32Array = []
 
 # Host-only simulation state.
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
+var _last_volley: Dictionary = {}   # seat -> volley counter already fired
+var _queued: Array = []             # [delay, module, dir] shots of a burst still to fire
 var shield_delay := 0.0
 var radius := 4.0
 ## seat -> latest input dictionary (set by Arena from players or bots)
@@ -170,31 +175,112 @@ func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
-	var friend := team == my_team
-	var hull := FRIEND_HULL if friend else ENEMY_HULL
-	var glow := FRIEND_GLOW if friend else ENEMY_GLOW
-	for i in _mats.size():
-		var base: Color = Defs.MODULES[types[i]].color
-		var is_system: bool = types[i] in ["hull", "armor"]
-		_mats[i].albedo_color = hull.lerp(base, 0.08 if is_system else 0.35)
-		_mats[i].emission_enabled = true
-		_mats[i].emission = hull
-		_mats[i].emission_energy_multiplier = 0.35
+	var glow := FRIEND_GLOW if team == my_team else ENEMY_GLOW
 	_outline.albedo_color = glow
 	_tag.modulate = glow
+	for i in _mats.size():
+		_paint(i)
+
+
+## One module's look: team colour, darker when damaged, a black crumpled
+## wreck when broken (it stays visible so everyone sees what was lost).
+func _paint(i: int) -> void:
+	var friend := team == _view_team or _view_team < 0
+	var hull := FRIEND_HULL if friend else ENEMY_HULL
+	var base: Color = Defs.MODULES[types[i]].color
+	var is_system: bool = types[i] in ["hull", "armor"]
+	var m := _mats[i]
+	var frac := hp[i] / max_hp[i]
+	var node := _meshes[i]
+	if frac <= 0.0:
+		m.albedo_color = Color(0.07, 0.06, 0.06)
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.3, 0.05)
+		m.emission_energy_multiplier = 0.15
+		m.next_pass = null
+		node.scale = Vector3.ONE * 0.72
+		if _barrels[i]:
+			_barrels[i].visible = false
+		return
+	node.scale = Vector3.ONE
+	if _barrels[i]:
+		_barrels[i].visible = true
+	m.next_pass = _outline
+	m.albedo_color = hull.lerp(base, 0.08 if is_system else 0.35).darkened(0.55 * (1.0 - frac))
+	m.emission_enabled = true
+	m.emission = hull
+	m.emission_energy_multiplier = 0.35
+
+
+func _flash_module(i: int) -> void:
+	var m := _mats[i]
+	if hp[i] <= 0.0:
+		return
+	m.emission = Color(1.0, 0.95, 0.8)
+	m.emission_energy_multiplier = 4.0
+	var tw := create_tween()
+	tw.tween_property(m, "emission_energy_multiplier", 0.35, 0.35)
+	tw.tween_callback(_paint.bind(i))
+
+
+## "Thrusters 3/5  Guns 4/6 ..." for panels.
+func parts_summary() -> String:
+	var groups := {"Helm": ["helm"], "Reactor": ["reactor"], "Thrusters": ["thruster"],
+		"Guns": ["laser", "cannon", "rocket"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
+	var out := []
+	for g in groups:
+		var total := 0
+		var ok := 0
+		for i in types.size():
+			if types[i] in groups[g]:
+				total += 1
+				if hp[i] > 0.0:
+					ok += 1
+		if total > 0:
+			out.append("%s %d/%d" % [g, ok, total])
+	return "  ".join(out)
+
+
+## 0..1 charge of the weapons in a seat group (1 = volley ready).
+func seat_charge(seat: String) -> float:
+	var best := 0.0
+	var any := false
+	for i in types.size():
+		if seat_of[i] == seat and hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon"):
+			any = true
+			best = maxf(best, charges[i] if i < charges.size() else 1.0)
+	return best if any else 0.0
+
+
+## 0..1 charge of the slowest working weapon in a seat: 1 = the full volley is ready.
+func seat_full_charge(seat: String) -> float:
+	var low := 1.0
+	var any := false
+	for i in types.size():
+		if seat_of[i] == seat and hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon"):
+			any = true
+			low = minf(low, charges[i] if i < charges.size() else 1.0)
+	return low if any else 0.0
 
 
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":fuel", ":target_id", ":target_module", ":charges"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
 	add_child(sync)
 
 
-func _process(_delta: float) -> void:
+var _prev_pos := Vector3.ZERO
+
+
+func _process(delta: float) -> void:
+	# Clients only get positions: estimate velocity for lead markers.
+	if not multiplayer.is_server() and delta > 0.0:
+		velocity = velocity.lerp((position - _prev_pos) / delta, clampf(delta * 6.0, 0.0, 1.0))
+	_prev_pos = position
 	if _shield_mesh.visible != (shield_hp > 1.0 and alive):
 		_shield_mesh.visible = shield_hp > 1.0 and alive
 	if shield_max > 0.0:
@@ -277,13 +363,12 @@ func health_fraction() -> float:
 
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
+	var hurt := value < hp[i]
 	hp[i] = value
-	if i < _meshes.size():
-		_meshes[i].visible = value > 0.0
-		var box := _meshes[i].get_child(0) as MeshInstance3D
-		var mat := box.material_override as StandardMaterial3D
-		var frac := value / max_hp[i]
-		mat.albedo_color = mat.albedo_color.lerp(Color(0.15, 0.1, 0.1), 0.0 if frac > 0.6 else 0.3)
+	if i < _mats.size():
+		_paint(i)
+		if hurt:
+			_flash_module(i)
 
 
 # --- Host simulation ------------------------------------------------------------
@@ -334,37 +419,77 @@ func simulate(delta: float, arena: Node) -> void:
 	if not has_power():
 		return
 	var spread := Defs.HELM_SPREAD_PER_MODULE * mass
+	# Seats that clicked since last tick fire every charged weapon they own.
+	var volley_seats := []
+	for seat in seats():
+		var inp: Dictionary = inputs.get(seat, {})
+		var v: int = inp.get("volley", 0)
+		if v != _last_volley.get(seat, 0):
+			_last_volley[seat] = v
+			volley_seats.append(seat)
+	if charges.size() != types.size():
+		charges.resize(types.size())
 	for i in types.size():
-		cooldown[i] -= delta
+		cooldown[i] = maxf(0.0, cooldown[i] - delta)
+		var def: Dictionary = Defs.MODULES[types[i]]
+		if def.has("weapon"):
+			var w0: Dictionary = Defs.WEAPONS[def.weapon]
+			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
-		var def: Dictionary = Defs.MODULES[types[i]]
 		if def.has("point_defense"):
 			if arena.point_defense(self, i):
 				cooldown[i] = Defs.PD_COOLDOWN
 			continue
-		if not def.has("weapon"):
+		if not def.has("weapon") or not seat_of[i] in volley_seats:
 			continue
 		var seat := seat_of[i]
-		var inp: Dictionary = inputs.get(seat, {})
-		if not inp.get("fire", false):
-			continue
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
+		var muzzle_local := Vector3(cells[i]) * CELL
 		var dir: Vector3
-		var cd: float = w.cooldown
 		if seat == "helm":
 			dir = -global_basis.z
-			dir = (dir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
-			cd *= Defs.HELM_COOLDOWN_MULT
 		else:
 			dir = (aim_gun1 if seat == "gun1" else aim_gun2).normalized()
-			# Turrets cannot shoot through their own ship's back.
-			if (global_basis.inverse() * dir).dot(Vector3(cells[i]).normalized()) < -0.7:
-				continue
-		cooldown[i] = cd
+		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
+		if seat == "helm" and spread > 0.0:
+			dir = (dir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
+		# Turrets cannot shoot through their own ship's back.
+		if seat != "helm" and (global_basis.inverse() * dir).dot(Vector3(cells[i]).normalized()) < -0.7:
+			continue
+		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		fuel = maxf(0.0, fuel - w.fuel)
-		var muzzle := global_transform * (Vector3(cells[i]) * CELL) + dir * 1.2
-		arena.fire(self, def.weapon, muzzle, dir * w.speed + velocity)
+		for b in int(w.burst):
+			_queued.append([b * w.burst_gap, i, dir])
+	# Fire queued burst shots.
+	for q in _queued.duplicate():
+		q[0] -= delta
+		if q[0] <= 0.0:
+			_queued.erase(q)
+			var m: int = q[1]
+			if hp[m] <= 0.0:
+				continue
+			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
+			var qdir: Vector3 = q[2]
+			var muzzle: Vector3 = global_transform * (Vector3(cells[m]) * CELL) + qdir * 1.2
+			arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle, q[2] * wd.speed + velocity, seat_of[m])
+
+
+## Aim helper: if the shot points close enough to the declared target tile
+## (or the locked ship), steer it onto the tile with lead.
+func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node) -> Vector3:
+	var t = arena.ships.get(target_id)
+	if t == null or not t.alive:
+		return dir
+	var point: Vector3 = t.global_position
+	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
+		point = t.global_transform * (Vector3(t.cells[target_module]) * CELL)
+	var dist := muzzle.distance_to(point)
+	var lead: Vector3 = point + (t.velocity - velocity) * (dist / w.speed)
+	var want := (lead - muzzle).normalized()
+	if dir.angle_to(want) <= max_angle:
+		return want
+	return dir
 
 
 ## Returns true if the point (world space) is inside the shield bubble.

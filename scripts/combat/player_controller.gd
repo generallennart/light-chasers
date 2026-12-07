@@ -25,6 +25,14 @@ var _walk_pos := Vector3.ZERO
 var _walk_yaw := 0.0
 var _look_pitch := -0.2
 var _walk_ship := 0
+## Volleys: each click adds one; the host fires every charged gun of your seat.
+var _volley := 0
+var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
+var _auto_wait := 0.0
+var _volley_label: Label
+var _report: Array = []            # [time, text] results of your own shots
+var _tile_box: MeshInstance3D
+var _tile_mat: StandardMaterial3D
 
 
 func teleport(local: Vector3) -> void:
@@ -86,6 +94,52 @@ func _ready() -> void:
 		tgt.position = Vector2(vs.x - 316, 380)
 	place.call()
 	get_viewport().size_changed.connect(place)
+	_volley_label = Label.new()
+	_volley_label.add_theme_font_size_override("font_size", 18)
+	_volley_label.add_theme_constant_override("outline_size", 6)
+	_volley_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_volley_label.set_anchors_preset(Control.PRESET_CENTER)
+	_volley_label.custom_minimum_size = Vector2(520, 0)
+	_volley_label.position = Vector2(-260, 40)
+	layer.add_child(_volley_label)
+	_place_volley_label()
+	get_viewport().size_changed.connect(_place_volley_label)
+	# The declared target tile: a pulsing gold box seen through everything,
+	# in the main view and in the target window.
+	_tile_box = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3.ONE * 1.3
+	_tile_box.mesh = bm
+	_tile_mat = StandardMaterial3D.new()
+	_tile_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tile_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tile_mat.no_depth_test = true
+	_tile_mat.render_priority = 5
+	_tile_mat.albedo_color = Color(1.0, 0.85, 0.1, 0.5)
+	_tile_box.material_override = _tile_mat
+	_tile_box.visible = false
+	add_child(_tile_box)
+
+
+func _place_volley_label() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
+
+
+## Called by the arena when one of YOUR shots lands (or misses).
+func on_my_impact(_kind: int, text: String) -> void:
+	if text != "":
+		_report.append([Time.get_ticks_msec() / 1000.0, text])
+
+
+## Anyone aboard: declare a tile on a ship (from the target panel).
+func declare_tile(target_id: int, module: int) -> void:
+	var me := _my()
+	var on_ship: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
+	if on_ship == 0:
+		return
+	_call("declare_tile", [on_ship, target_id, module])
 
 
 func show_hit(kind: int) -> void:
@@ -217,6 +271,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("walk", 0) != 0:
 		_fire_pistol()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
+		_volley += 1
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C and _my().get("seat", "") != "":
+		var seat: String = _my().seat
+		_autofire[seat] = not _autofire.get(seat, false)
+		_show_notice("Autofire %s: guns fire the moment the whole volley is charged" % ("ON" if _autofire[seat] else "OFF"))
 
 
 func _call(method: String, args: Array = []) -> void:
@@ -260,6 +320,54 @@ func _process(delta: float) -> void:
 	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 75.0
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
+	_update_tile_box()
+	_update_volley_label()
+
+
+func _update_tile_box() -> void:
+	var me := _my()
+	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	var t = arena.ships.get(mine.target_id) if mine else null
+	if t == null or not t.alive or mine.target_module < 0 or mine.target_module >= t.cells.size():
+		_tile_box.visible = false
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	_tile_box.visible = true
+	_tile_box.global_transform = t.global_transform.translated_local(Vector3(t.cells[mine.target_module]))
+	_tile_box.scale = Vector3.ONE * (1.0 + 0.15 * sin(now * 7.0))
+	_tile_mat.albedo_color.a = 0.5 + 0.3 * sin(now * 7.0)
+
+
+func _update_volley_label() -> void:
+	var me := _my()
+	var lines := []
+	var ship = arena.ships.get(me.get("ship", 0))
+	var seat: String = me.get("seat", "")
+	if ship and seat != "":
+		var full: float = ship.seat_full_charge(seat)
+		var first: float = ship.seat_charge(seat)
+		var bar := ""
+		for k in 10:
+			bar += "|" if k < floori(full * 10.0) else "."
+		if full >= 1.0:
+			lines.append("VOLLEY READY  click to fire")
+		elif first >= 1.0:
+			lines.append("[%s] %d%%   some guns ready" % [bar, roundi(full * 100)])
+		else:
+			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
+		if _autofire.get(seat, false):
+			lines[0] += "   AUTOFIRE"
+		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
+	var now := Time.get_ticks_msec() / 1000.0
+	while not _report.is_empty() and now - _report[0][0] > 3.0:
+		_report.pop_front()
+	if not _report.is_empty():
+		var parts := []
+		for r in _report:
+			parts.append(r[1])
+		lines.append("YOUR SHOTS: " + ",  ".join(parts.slice(maxi(0, parts.size() - 6))))
+	_volley_label.text = "\n".join(lines)
+	_volley_label.modulate = Color(0.45, 1.0, 0.55) if lines and lines[0].begins_with("VOLLEY READY") else Color(1.0, 0.9, 0.5)
 
 
 func _physics_process(delta: float) -> void:
@@ -289,10 +397,14 @@ func _physics_process(delta: float) -> void:
 		input = {
 			"move": Vector3(strafe, Input.get_axis("move_down", "move_up"), Input.get_axis("move_forward", "move_back")),
 			"turn": Vector3(-_stick.y, -_stick.x, roll),
-			"fire": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),
+			"volley": _volley,
 		}
 	else:
-		input = {"aim": _aim_dir(ship), "fire": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)}
+		input = {"aim": _aim_dir(ship), "volley": _volley}
+	_auto_wait -= delta
+	if _autofire.get(seat, false) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+		_volley += 1
+		_auto_wait = 0.6
 	if multiplayer.is_server():
 		ship.inputs[seat] = input
 	else:
@@ -419,15 +531,17 @@ func _update_dead_view(me: Dictionary) -> void:
 func _hud_text(ship: Node, seat: String) -> String:
 	var lines := []
 	lines.append("%s   seat: %s" % [ship.display_name(), {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2"}.get(seat, seat)])
-	lines.append("Hull %d%%   Shield %d / %d   Thrusters %d   Fuel %d%%   Power %s" % [
+	lines.append("Hull %d%%   Shield %d / %d   Fuel %d%%   Power %s" % [
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
-		ship.count_alive("thruster"), roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
+		roundi(ship.fuel), "OK" if ship.has_power() else "DOWN"])
+	lines.append("Working: " + ship.parts_summary())
 	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
 	if seat == "helm":
-		lines.append("Mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Q/E up/down  Click fire" % _strafe_keys())
+		lines.append("Mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Q/E up/down" % _strafe_keys())
 	else:
-		lines.append("Mouse aim  Click fire")
-	lines.append("T lock target  V or middle mouse ping  Wheel zoom  Hold right mouse close-up  Tab free mouse")
+		lines.append("Mouse aim")
+	lines.append("Click fires a VOLLEY (every charged gun)  C autofire  T lock ship  Tab + click a tile on the target panel to declare it")
+	lines.append("V or middle mouse ping  Wheel zoom  Hold right mouse close-up")
 	lines.append("")
 	lines.append("Seats (press number):")
 	var n := 1

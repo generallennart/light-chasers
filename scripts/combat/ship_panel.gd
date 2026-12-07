@@ -1,8 +1,8 @@
 extends Control
 ## FTL-style ship panel: a top-down map of a ship's modules, coloured by
 ## health. One panel shows your own ship, one the target the pilot locked.
-## With the mouse freed (Tab), click a module on the target panel to ping it
-## for your team ("aim here").
+## With the mouse freed (Tab), click a module on the target panel to declare
+## it as the crew's target tile (FTL / Cosmoteer style).
 
 const CELL_PX := 22.0
 
@@ -74,8 +74,17 @@ func _draw() -> void:
 			if frac <= 0.0:
 				draw_line(r.position, r.end, Color.RED, 1.5)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.RED, 1.5)
+	# The declared tile: thick pulsing gold frame, plus a label.
+	var me: Dictionary = controller.my()
+	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	if show_target and mine and mine.target_id == _ship.ship_id and mine.target_module >= 0 and mine.target_module < _ship.cells.size():
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+		var r := _cell_rect(_ship.cells[mine.target_module]).grow(3.0 + 2.0 * pulse)
+		draw_rect(r, Color(1.0, 0.85, 0.1, 0.35 + 0.3 * pulse))
+		draw_rect(r, Color(1.0, 0.85, 0.1), false, 3.5)
+		draw_string(font, Vector2(10, size.y - 22), ("Declared tile: %s  (all guns aim here)" % _ship.types[mine.target_module].to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
-		draw_string(font, Vector2(10, size.y - 8), "Tab frees the mouse: click a module to mark it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+		draw_string(font, Vector2(10, size.y - 8), "Tab frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 
 
 func _cell_rect(c: Vector3i) -> Rect2:
@@ -97,5 +106,8 @@ func _gui_input(event: InputEvent) -> void:
 				if best < 0 or _ship.cells[i].y > _ship.cells[best].y:
 					best = i
 		if best >= 0:
-			controller.send_ping(_ship.ship_id, Vector3(_ship.cells[best]), "aim at %s" % _ship.types[best])
+			var me: Dictionary = controller.my()
+			var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+			# Clicking the declared tile again clears it.
+			controller.declare_tile(_ship.ship_id, -1 if mine and mine.target_module == best else best)
 			accept_event()

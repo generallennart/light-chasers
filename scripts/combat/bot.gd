@@ -14,8 +14,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		target = _target(ship, arena)
 		if seat == "helm":
 			ship.target_id = target.ship_id if target else 0
+			ship.target_module = -1
 	if target == null:
 		return {}
+	# With no human aboard, the bot crew declares a tile like a player would:
+	# a gun or thruster first.
+	if seat == "helm" and not arena._has_human(ship.ship_id):
+		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
+			ship.target_module = _pick_tile(target)
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	if seat == "helm":
@@ -38,13 +44,34 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				turn.x = -0.5 if rel.y > 0.0 else 0.5
 				move.z = 0.3
 				break
-		return {"move": move, "turn": turn, "fire": local.z < -0.96 and dist < ENGAGE_RANGE}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
-	var lead: Vector3 = target.velocity * (dist / w.speed)
-	var aim: Vector3 = (to + lead).normalized()
+	var point: Vector3 = target.global_position
+	if ship.target_module >= 0 and ship.target_module < target.cells.size():
+		point = target.global_transform * Vector3(target.cells[ship.target_module])
+	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / w.speed)
+	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
-	return {"aim": aim, "fire": dist < ENGAGE_RANGE}
+	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE)}
+
+
+## Bots fire full volleys only: they wait until every gun of the seat is charged.
+static func _volley(ship: Node, seat: String, want: bool) -> int:
+	var key := "bot_volley_" + seat
+	var n: int = ship.get_meta(key, 0)
+	if want and ship.seat_full_charge(seat) >= 1.0:
+		n += 1
+		ship.set_meta(key, n)
+	return n
+
+
+static func _pick_tile(target: Node) -> int:
+	var options := []
+	for i in target.types.size():
+		if target.hp[i] > 0.0 and target.types[i] in ["laser", "cannon", "rocket", "thruster", "shield", "helm"]:
+			options.append(i)
+	return options.pick_random() if options else -1
 
 
 static func _target(ship: Node, arena: Node):

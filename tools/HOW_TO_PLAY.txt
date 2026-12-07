@@ -21,9 +21,17 @@ Bots fill every seat nobody sits in. Press a number key to switch seats.
 
 PILOT:   mouse points the nose in any direction, W thrust, S brake and
          reverse, A/D roll like a screw, Y/X slide sideways (Z/X on US
-         keyboards), Q/E up/down, left click fires the nose guns.
+         keyboards), Q/E up/down, left click fires a volley from the nose guns.
          (Shift and Space are kept free for boost and hyperspeed later.)
-GUNNER:  mouse aims the turret, left click fires
+GUNNER:  mouse aims the turret, left click fires a volley
+
+VOLLEYS: guns charge up (bar at the bottom of the screen). One click fires
+         EVERY charged gun of your seat at once. Wait for "VOLLEY READY" to
+         hit hard. C toggles autofire (fires the moment the volley is ready).
+         Shots that point close to the declared tile are steered onto it.
+YOUR SHOTS ARE GOLD, your crewmates' white, other allies' cyan, enemies' red.
+         Where a shot lands a number pops up ("-120 THRUSTER", "SHIELD DOWN",
+         "MISS"). Your own results are listed under the charge bar.
 ON FOOT: F leaves or takes a seat. WASD walk, hold R next to a module to
          repair it (or refuel at the yellow reactor), G grappling-hooks you
          onto the nearest ship, left click shoots enemy crew.
@@ -36,9 +44,15 @@ EVERYONE: T locks the enemy in your crosshair for your whole crew: it shows
          Your team is BLUE with a cyan glow, the enemy is RED with an
          orange glow, on every screen.
          V or middle mouse pings what you point at for your team.
-         Tab frees the mouse: click a module in the target panel to mark it
-         ("aim here"). Brackets: red = enemy, blue = friend, yellow = target.
-         Circles on your ship = damaged parts, X = broken.
+         DECLARE A TARGET TILE: Tab frees the mouse, click a module in the
+         target panel (right side). Anyone aboard can do it. The tile pulses
+         gold on the ship, in the panel and in the target window, and every
+         gun of your ship aims at it. Click it again to clear. The small gold
+         circle shows where to point so your shot meets the tile.
+         Brackets: red = enemy, blue = friend, yellow = target.
+         Circles on your ship = damaged parts, X = broken. Broken parts stay
+         on the ship as black wrecks; "Working: Thrusters 3/5 ..." lists what
+         is left on your ship (top left) and the target (target window).
 
 Asteroids stop shots and hurt ships that crash into them.
 Lasers are weak against shields, cannons are strong. Rockets home in and can

@@ -415,6 +415,42 @@ func lock_target(ship_id: int, target_id: int) -> void:
 	if c.ship != ship_id and c.walk != ship_id:
 		return
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
+	ships[ship_id].target_module = -1
+
+
+## Anyone aboard declares a target tile (one module of an enemy ship), FTL /
+## Cosmoteer style: every gun of the ship then aims at it, and the tile is
+## highlighted for the whole crew. module -1 clears the tile but keeps the lock.
+@rpc("any_peer", "reliable")
+func declare_tile(ship_id: int, target_id: int, module: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or not ships.has(ship_id) or ships[ship_id].team != c.team or not ships.has(target_id):
+		return
+	if c.ship != ship_id and c.walk != ship_id:
+		return
+	var s = ships[ship_id]
+	var t = ships[target_id]
+	if module >= t.types.size():
+		return
+	s.target_id = target_id
+	s.target_module = module
+	var who := str(Net.players.get(peer, "Crew"))
+	var label: String = ("target %s %s" % [t.design.name, t.types[module]]) if module >= 0 else "target %s" % t.design.name
+	for p in crew:
+		if crew[p].ship == ship_id or crew[p].walk == ship_id:
+			if p == multiplayer.get_unique_id():
+				_tile_notice(who, label)
+			else:
+				_tile_notice.rpc_id(p, who, label)
+
+
+@rpc("authority", "reliable")
+func _tile_notice(who: String, label: String) -> void:
+	if controller:
+		controller.on_ping(who, label)
 
 
 ## A ping marks a spot, a ship or one module for the whole team for 8 s.
@@ -508,7 +544,7 @@ func _collide_rocks(s: Node) -> void:
 				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
 				if m >= 0:
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
-					_hit_fx.rpc(rk[0] + n * rk[1], 2)
+					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
 					log_event("rock_impact", {"ship": s.display_name(), "speed": snappedf(into, 0.1)})
 
 
@@ -540,16 +576,18 @@ func _step_respawns(delta: float) -> void:
 
 # --- Projectiles ----------------------------------------------------------------
 
-func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3) -> void:
+func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") -> void:
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var id := _next_proj_id
 	_next_proj_id += 1
+	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos)
 	var target := 0
 	if w.has("homing"):
-		target = _nearest_enemy(ship.team, pos)
+		target = aim_ship
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
-		"owner": ship.ship_id, "life": w.range / w.speed, "hp": w.get("hp", 0.0), "target": target}
-	_spawn_proj_visual.rpc(id, weapon, pos, vel, target)
+		"owner": ship.ship_id, "seat": seat, "life": w.range / w.speed, "hp": w.get("hp", 0.0),
+		"target": target, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat)
 
 
 func _nearest_enemy(team: int, pos: Vector3) -> int:
@@ -575,10 +613,18 @@ func _step_projectiles(delta: float) -> void:
 		p.pos = to
 		p.life -= delta
 		var hit := false
+		# Track how close it came to what it was aimed at, to show a MISS there.
+		var aimed = ships.get(p.aim_ship)
+		if aimed and aimed.alive:
+			var ac := Geometry3D.get_closest_point_to_segment(aimed.global_position, from, to)
+			var ad := ac.distance_to(aimed.global_position)
+			if ad < p.near:
+				p.near = ad
+				p.near_pos = ac
 		for rk in rocks:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
-				_hit_fx.rpc(c, 2)
+				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				hit = true
 				break
 		for sid in ships:
@@ -591,8 +637,9 @@ func _step_projectiles(delta: float) -> void:
 			var dist := closest.distance_to(s.global_position)
 			if s.shield_up() and dist <= s.shield_radius():
 				_first_hit[sid] = _first_hit.get(sid, _time)
+				var sd: float = minf(s.shield_hp, w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield)
-				_hit_fx.rpc(closest, 1)
+				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_hp <= 0.0)
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
@@ -600,14 +647,18 @@ func _step_projectiles(delta: float) -> void:
 				var m: int = s.raycast_module(from, to)
 				if m >= 0:
 					_first_hit[sid] = _first_hit.get(sid, _time)
+					var before: float = s.hp[m]
 					s.damage_module(m, w.damage, w.splash, self)
-					_hit_fx.rpc(closest, 0)
+					_impact.rpc(s.global_transform * Vector3(s.cells[m]), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
+						before - s.hp[m], s.hp[m] <= 0.0)
 					_tell_shooters(p.owner, sid, 0)
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
 					hit = true
 			if hit:
 				break
+		if not hit and p.life <= 0.0 and p.near < 40.0:
+			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
 			_projectiles.erase(id)
 			_end_proj_visual.rpc(id)
@@ -636,21 +687,25 @@ func point_defense(ship: Node, module: int) -> bool:
 # --- Visual effects (all peers) ---------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int) -> void:
+func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var w: Dictionary = Defs.WEAPONS[weapon]
+	# Colour says WHO fired: you (gold, biggest), your ship's crew (white),
+	# your team (cyan), the enemy (red). Shape says the weapon.
+	var rel := relation(owner, team, seat)
+	var col: Color = SHOT_COLORS[rel]
+	var big := 1.6 if rel == REL_ME else 1.0
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.1 if weapon == "laser" else 0.2
-	mesh.height = 3.5 if weapon == "laser" else 0.9
+	mesh.radius = (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24)) * big
+	mesh.height = (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8)) * big
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = w.color
+	mat.albedo_color = col
 	mat.emission_enabled = true
-	mat.emission = w.color
-	mat.emission_energy_multiplier = 3.0
+	mat.emission = col
+	mat.emission_energy_multiplier = 4.0
 	m.material_override = mat
 	m.position = pos
 	m.set_meta("vel", vel)
@@ -683,11 +738,100 @@ func _step_projectile_visuals(delta: float) -> void:
 			m.rotate_object_local(Vector3.RIGHT, PI / 2)
 
 
-## kind: 0 hull, 1 shield, 2 asteroid
+const IMPACT_HULL := 0
+const IMPACT_SHIELD := 1
+const IMPACT_ROCK := 2
+const IMPACT_MISS := 3
+const REL_ME := 0
+const REL_CREW := 1
+const REL_ALLY := 2
+const REL_ENEMY := 3
+const REL_NONE := 4
+const SHOT_COLORS := [Color("ffd21f"), Color("ffffff"), Color("3ee6ff"), Color("ff3b2b"), Color(0.75, 0.7, 0.6)]
+
+
+## How the local player relates to whoever fired a shot.
+func relation(owner: int, team: int, seat: String) -> int:
+	if team < 0:
+		return REL_NONE
+	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if me.is_empty():
+		return REL_ALLY if team == 0 else REL_ENEMY
+	if owner == me.ship and seat == me.seat:
+		return REL_ME
+	if owner == me.ship or owner == me.walk:
+		return REL_CREW
+	return REL_ALLY if team == me.team else REL_ENEMY
+
+
+## Every hit, shield hit and near miss shows where it landed, in the colour
+## of who fired it, with a floating number naming what it did.
 @rpc("authority", "call_local", "unreliable")
-func _hit_fx(pos: Vector3, kind: int) -> void:
-	var colors := [Color(1.0, 0.55, 0.15), Color(0.55, 0.5, 1.0), Color(0.75, 0.7, 0.6)]
-	_flash(pos, colors[kind], [2.2, 1.8, 1.4][kind], 0.35)
+func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var rel := relation(owner, team, seat)
+	var col: Color = SHOT_COLORS[rel]
+	var big := 1.5 if rel == REL_ME else 1.0
+	match kind:
+		IMPACT_HULL:
+			_flash(pos, col, 1.6 * big, 0.45)
+			_flash(pos, Color(1.0, 0.55, 0.15), 1.0 * big, 0.3)
+		IMPACT_SHIELD:
+			_flash(pos, Color(0.55, 0.5, 1.0, 0.8), 2.0, 0.4)
+			_flash(pos, col, 1.0 * big, 0.35)
+		IMPACT_ROCK:
+			_flash(pos, Color(0.75, 0.7, 0.6), 1.4, 0.35)
+		IMPACT_MISS:
+			_flash(pos, Color(col, 0.5), 0.7 * big, 0.3)
+	var s = ships.get(target_ship)
+	var text := ""
+	match kind:
+		IMPACT_HULL:
+			var part: String = s.types[module].to_upper() if s and module >= 0 else "HULL"
+			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part])
+		IMPACT_SHIELD:
+			text = "SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg)
+		IMPACT_MISS:
+			text = "MISS"
+		IMPACT_ROCK:
+			text = "BLOCKED BY ROCK" if rel == REL_ME else ""
+	# Numbers only for shots you care about: yours, your crew's, your team's,
+	# and enemy shots landing on your own team.
+	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
+	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	if text != "" and (mine or on_us) and not (kind == IMPACT_MISS and rel != REL_ME):
+		var tcol := col
+		if on_us and broke:
+			tcol = Color(1.0, 0.25, 0.1)
+		var sc: float = {REL_ME: 1.0, REL_CREW: 0.75, REL_ALLY: 0.65}.get(rel, 0.6)
+		_float_text(pos, text, tcol, sc * (1.25 if broke else 1.0))
+	if rel == REL_ME and controller:
+		controller.on_my_impact(kind, text)
+
+
+func _float_text(pos: Vector3, text: String, col: Color, scale: float) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = true
+	l.pixel_size = 0.0008 * scale
+	l.font_size = 40
+	l.outline_size = 12
+	l.outline_modulate = Color(0, 0, 0, 0.9)
+	l.modulate = col
+	l.render_priority = 10
+	l.outline_render_priority = 9
+	# Small random offset so the numbers of one volley do not stack.
+	pos += Vector3(randf_range(-1.5, 1.5), randf_range(0.0, 1.5), randf_range(-1.5, 1.5))
+	l.position = pos
+	_fx_root.add_child(l)
+	var tw := create_tween()
+	tw.tween_property(l, "position", pos + Vector3.UP * 3.0, 1.8)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 1.8).set_delay(0.9)
+	tw.parallel().tween_property(l, "outline_modulate:a", 0.0, 1.8).set_delay(0.9)
+	tw.tween_callback(l.queue_free)
 
 
 ## Hit markers: the crew of the ship that fired learns what their shot hit.
@@ -898,11 +1042,14 @@ func _run_crew_test() -> void:
 ## without a person at the screen. --shot=prefix  (writes prefix_1.png ...)
 func _take_screenshots(prefix: String) -> void:
 	for i in 3:
-		await get_tree().create_timer(6.0 if i == 0 else 4.0).timeout
+		await get_tree().create_timer(6.0 if i == 0 else 3.0).timeout
 		if i == 0:
 			var me := multiplayer.get_unique_id()
 			if crew.has(me) and ships.has(crew[me].ship):
 				ships[crew[me].ship].target_id = _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)
+				ships[crew[me].ship].target_module = 0
+				if controller:
+					controller._autofire[crew[me].seat] = true
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 	get_tree().quit(0)
