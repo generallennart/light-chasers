@@ -87,28 +87,30 @@ func _draw_compass(vs: Vector2) -> void:
 	var f := -cam.global_basis.z
 	var heading := rad_to_deg(atan2(f.x, -f.z))
 	var pitch := rad_to_deg(asin(clampf(f.y, -1, 1)))
-	var w := 420.0
-	var x0 := vs.x * 0.5 - w * 0.5
-	var y0 := 8.0
+	# Top of the left (own ship) view, right of the sensor globe, clear of
+	# the ship title on the right of that view.
+	var w := 300.0
+	var cx := _cx(vs)
+	var x0 := cx - w * 0.5
+	var y0 := 6.0
 	draw_rect(Rect2(x0, y0, w, 26), Color(0, 0, 0, 0.35))
 	for deg in range(-180, 541, 15):
 		var rel := wrapf(deg - heading, -180.0, 180.0)
 		if absf(rel) > 70.0:
 			continue
-		var x := vs.x * 0.5 + rel / 70.0 * w * 0.5
+		var x := cx + rel / 70.0 * w * 0.5
 		var lbl: String = {0: "N", 90: "E", 180: "S", 270: "W", 360: "N"}.get(posmod(deg, 360), "")
 		if lbl != "":
 			draw_string(_font, Vector2(x - 5, y0 + 19), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.75, 0.85, 1.0))
 		else:
 			draw_line(Vector2(x, y0 + 4), Vector2(x, y0 + (10 if posmod(deg, 45) == 0 else 7)), Color(0.6, 0.7, 0.9, 0.7))
-	draw_line(Vector2(vs.x * 0.5, y0), Vector2(vs.x * 0.5, y0 + 26), Color(1, 1, 1, 0.9), 2.0)
+	draw_line(Vector2(cx, y0), Vector2(cx, y0 + 26), Color(1, 1, 1, 0.9), 2.0)
 	var s := _my_ship()
 	var height := ""
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
-	draw_string(_font, Vector2(x0 + w + 8, y0 + 18), "%03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height],
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.75, 0.85, 1.0, 0.9))
+	_text_l(Vector2(20, 372), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
 
 
 func _draw_status(vs: Vector2) -> void:
@@ -118,8 +120,8 @@ func _draw_status(vs: Vector2) -> void:
 	var secs := int(rules.clock) % 60
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
 		int(galaxy.survey_data.get(team, 0))]
-	_text_c(Vector2(vs.x * 0.5, 54), line, 14, Color(0.85, 0.9, 1.0))
-	var y := 74.0
+	_text_l(Vector2(20, 352), line, 14, Color(0.85, 0.9, 1.0))
+	var y := 394.0
 	for t in rules.cores:
 		var c: Dictionary = rules.cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
@@ -142,7 +144,7 @@ func _draw_status(vs: Vector2) -> void:
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
 			txt += "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
 		if txt != "":
-			_text_c(Vector2(vs.x * 0.5, y), txt, 15, Clarity.glow(int(t)))
+			_text_l(Vector2(20, y), txt, 14, Clarity.glow(int(t)))
 			y += 18
 	if rules.out.has(team) and rules.winner == -2:
 		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
@@ -162,6 +164,15 @@ func _draw_status(vs: Vector2) -> void:
 				hint = "Jump point to %s: %.1f km" % [galaxy.system(nj[0]).name, nj[1] / 1000.0]
 		if hint != "":
 			_text_c(Vector2(vs.x * 0.5, vs.y - 150), hint, 18, Color("9fd8ff"))
+
+
+func _cx(vs: Vector2) -> float:
+	return vs.x * 0.30
+
+
+func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
+	draw_string(_font, p + Vector2(1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
+	draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 
 func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:

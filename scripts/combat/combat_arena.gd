@@ -99,6 +99,9 @@ func _ready() -> void:
 			var pt: Node = load("res://scripts/dev/playtest.gd").new()
 			pt.arena = self
 			add_child(pt)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--galaxy-shot=") and match_rules:
+			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--crew-test" in OS.get_cmdline_user_args():
@@ -185,7 +188,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args:
+	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:

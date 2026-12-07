@@ -864,3 +864,15 @@ func run_galaxy_test() -> void:
 		return fail.call("match ended with %d teams still in" % (teams - out.size()))
 	print("GALAXY TEST PASSED (%d teams): Core stolen, delivered, broke; %s at %.0f s" % [teams, "team 0 won" if winner == 0 else "match goes on", clock])
 	get_tree().quit(0)
+
+
+## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
+func take_galaxy_shots(prefix: String) -> void:
+	await get_tree().create_timer(6.0).timeout
+	for mode in [0, 1, 2]:
+		if _hud:
+			_hud.map_mode = mode
+		await get_tree().create_timer(1.0).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s-%d.png" % [prefix, mode])
+	get_tree().quit(0)
