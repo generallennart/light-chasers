@@ -903,6 +903,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		_float_text(pos, text, tcol, sc * (1.25 if broke else 1.0))
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
+	if controller and controller._fx:
+		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke)
 
 
 func _float_text(pos: Vector3, text: String, col: Color, scale: float) -> void:
@@ -911,7 +913,7 @@ func _float_text(pos: Vector3, text: String, col: Color, scale: float) -> void:
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.fixed_size = true
-	l.pixel_size = 0.0008 * scale
+	l.pixel_size = 0.0008 * scale * (0.5 if Clarity.split() else 1.0)
 	l.font_size = 40
 	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.9)
@@ -1179,6 +1181,23 @@ func _run_crew_test() -> void:
 ## Dev aid: saves screenshots of a running game so changes can be looked at
 ## without a person at the screen. --shot=prefix  (writes prefix_1.png ...)
 func _take_screenshots(prefix: String) -> void:
+	# Optional: --view=N (Clarity view), --seat=gun1, --mouse=x,y, --f=F3F4 toggles.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--view="):
+			Clarity.view = int(a.trim_prefix("--view=")) as Clarity.View
+		if a.begins_with("--panel="):
+			Clarity.panel_size = int(a.trim_prefix("--panel="))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seat="):
+			await get_tree().create_timer(1.0).timeout
+			var me := multiplayer.get_unique_id()
+			if crew.has(me) and ships.has(crew[me].ship):
+				request_seat(crew[me].ship, a.trim_prefix("--seat="))
+		if a.begins_with("--mouse="):
+			var xy := a.trim_prefix("--mouse=").split(",")
+			get_tree().create_timer(5.5).timeout.connect(func():
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				Input.warp_mouse(Vector2(float(xy[0]), float(xy[1]))))
 	for i in 3:
 		await get_tree().create_timer(6.0 if i == 0 else 3.0).timeout
 		if i == 0:

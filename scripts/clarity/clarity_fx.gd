@@ -1,0 +1,392 @@
+extends Node
+## In-world readability effects, all drawn on the real ships and shots:
+## - damaged parts smoke, badly damaged parts burn, broken parts spark (F3)
+## - glowing trails behind shots, pins that stay where hits landed (F4)
+## - incoming volley warning: red lines from enemy shots to your ship (F5)
+## - a team-coloured glow light around every ship
+## - one summary line per volley you fired ("VOLLEY 3/4 HIT ...")
+
+const TRAIL_TIME := 0.45
+const PIN_TIME := 4.0
+const FRIEND := Color("38d0ff")
+const ENEMY := Color("ff4a1c")
+
+var arena: Node
+var controller: Node
+
+var _damage: Dictionary = {}     # ship_id -> {module: [state, node]}
+var _lights: Dictionary = {}     # ship_id -> OmniLight3D
+var _hist: Dictionary = {}       # proj id -> PackedVector3Array of recent positions
+var _trail_mesh: ImmediateMesh
+var _trail_inst: MeshInstance3D
+var _warn_mesh: ImmediateMesh
+var _warn_inst: MeshInstance3D
+var _tick := 0.0
+var _batch: Dictionary = {}      # my current volley: {start, last, hits, misses, notes}
+var incoming: Array = []         # [[eta, weapon, color]]
+
+
+func _ready() -> void:
+	_trail_mesh = ImmediateMesh.new()
+	_trail_inst = _mesh_node(_trail_mesh, false)
+	_warn_mesh = ImmediateMesh.new()
+	_warn_inst = _mesh_node(_warn_mesh, true)
+
+
+func _mesh_node(mesh: ImmediateMesh, through: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.no_depth_test = through
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 16384.0
+	add_child(mi)
+	return mi
+
+
+func _my_ship() -> Node:
+	var me: Dictionary = controller.my()
+	return arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+
+
+func _process(delta: float) -> void:
+	_tick -= delta
+	if _tick <= 0.0:
+		_tick = 0.2
+		_update_damage()
+		_update_lights()
+	_update_trails()
+	_update_incoming()
+
+
+# --- Damage smoke and fire ------------------------------------------------------
+
+func _update_damage() -> void:
+	for id in _damage.keys():
+		if not arena.ships.has(id):
+			for m in _damage[id]:
+				var n = _damage[id][m][1]
+				if is_instance_valid(n):
+					n.queue_free()
+			_damage.erase(id)
+	for id in arena.ships:
+		var s = arena.ships[id]
+		var d: Dictionary = _damage.get(id, {})
+		_damage[id] = d
+		for m in s.cells.size():
+			var frac: float = s.hp[m] / s.max_hp[m]
+			var state := 0
+			if Clarity.damage_fx and s.alive:
+				if frac <= 0.0:
+					state = 3
+				elif frac < 0.3:
+					state = 2
+				elif frac < 0.65:
+					state = 1
+			var cur: int = d[m][0] if d.has(m) else 0
+			if cur == state:
+				continue
+			if d.has(m) and is_instance_valid(d[m][1]):
+				d[m][1].queue_free()
+			d.erase(m)
+			if state > 0:
+				var p := _emitter(state)
+				p.position = Vector3(s.cells[m])
+				s.add_child(p)
+				d[m] = [state, p]
+
+
+## 1 = grey smoke, 2 = fire and black smoke, 3 = broken: sparks and embers.
+func _emitter(state: int) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * (0.55 if state != 3 else 0.18)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	quad.material = mat
+	p.mesh = quad
+	p.local_coords = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.35
+	p.direction = Vector3.UP
+	p.spread = 35.0
+	p.gravity = Vector3.ZERO
+	var ramp := Gradient.new()
+	match state:
+		1:
+			p.amount = 10
+			p.lifetime = 1.4
+			p.initial_velocity_min = 0.8
+			p.initial_velocity_max = 1.6
+			p.scale_amount_min = 1.0
+			p.scale_amount_max = 2.2
+			ramp.set_color(0, Color(0.75, 0.75, 0.75, 0.55))
+			ramp.set_color(1, Color(0.4, 0.4, 0.4, 0.0))
+		2:
+			p.amount = 22
+			p.lifetime = 1.0
+			p.initial_velocity_min = 1.2
+			p.initial_velocity_max = 2.5
+			p.scale_amount_min = 1.0
+			p.scale_amount_max = 2.6
+			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			ramp.set_color(0, Color(1.0, 0.75, 0.2, 1.0))
+			ramp.add_point(0.35, Color(1.0, 0.3, 0.05, 0.8))
+			ramp.set_color(ramp.get_point_count() - 1, Color(0.1, 0.05, 0.05, 0.0))
+		3:
+			p.amount = 8
+			p.lifetime = 0.7
+			p.explosiveness = 0.3
+			p.spread = 180.0
+			p.initial_velocity_min = 1.5
+			p.initial_velocity_max = 4.0
+			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			ramp.set_color(0, Color(1.0, 0.9, 0.5, 1.0))
+			ramp.set_color(1, Color(1.0, 0.3, 0.0, 0.0))
+	p.color_ramp = ramp
+	return p
+
+
+# --- Team light ---------------------------------------------------------------------
+
+func _update_lights() -> void:
+	var me: Dictionary = controller.my()
+	var my_team: int = me.get("team", -1)
+	for id in _lights.keys():
+		if not arena.ships.has(id):
+			_lights.erase(id)
+	for id in arena.ships:
+		var s = arena.ships[id]
+		var l: OmniLight3D = _lights.get(id)
+		if l == null or not is_instance_valid(l):
+			l = OmniLight3D.new()
+			l.omni_range = s.radius * 2.6
+			l.light_energy = 2.2
+			l.shadow_enabled = false
+			l.position = Vector3(0, s.radius * 0.9, 0)
+			s.add_child(l)
+			_lights[id] = l
+		l.light_color = FRIEND if s.team == my_team else ENEMY
+		l.visible = s.alive
+
+
+# --- Shot trails and hit pins -----------------------------------------------------------
+
+func _update_trails() -> void:
+	_trail_mesh.clear_surfaces()
+	if not Clarity.trails:
+		_hist.clear()
+		return
+	var live: Dictionary = arena._proj_nodes
+	for id in _hist.keys():
+		if not live.has(id):
+			_hist.erase(id)
+	var keep := int(TRAIL_TIME * 60.0)
+	var any := false
+	for id in live:
+		var m: MeshInstance3D = live[id]
+		var h: PackedVector3Array = _hist.get(id, PackedVector3Array())
+		h.append(m.position)
+		if h.size() > keep:
+			h = h.slice(h.size() - keep)
+		_hist[id] = h
+		if h.size() < 2:
+			continue
+		if not any:
+			_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			any = true
+		var col: Color = m.material_override.albedo_color
+		var w: float = 0.35 if m.get_meta("weapon") == "laser" else 0.6
+		# Two crossed ribbons, so the trail reads from any camera angle.
+		for axis in [Vector3.UP, Vector3.RIGHT]:
+			for k in h.size() - 1:
+				var a: Vector3 = h[k]
+				var b: Vector3 = h[k + 1]
+				var dir := (b - a)
+				if dir.length() < 0.001:
+					continue
+				var side: Vector3 = dir.cross(axis)
+				if side.length() < 0.001:
+					side = dir.cross(Vector3.FORWARD)
+				side = side.normalized()
+				var fa := float(k) / h.size()
+				var fb := float(k + 1) / h.size()
+				var ca := Color(col, fa * 0.8)
+				var cb := Color(col, fb * 0.8)
+				var wa := side * w * fa
+				var wb := side * w * fb
+				_tri(a - wa, ca, a + wa, ca, b + wb, cb)
+				_tri(a - wa, ca, b + wb, cb, b - wb, cb)
+	if any:
+		_trail_mesh.surface_end()
+
+
+func _tri(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -> void:
+	_trail_mesh.surface_set_color(ca)
+	_trail_mesh.surface_add_vertex(a)
+	_trail_mesh.surface_set_color(cb)
+	_trail_mesh.surface_add_vertex(b)
+	_trail_mesh.surface_set_color(cc)
+	_trail_mesh.surface_add_vertex(c)
+
+
+## Called by the arena for every impact, on every screen.
+func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool) -> void:
+	var s = arena.ships.get(target_ship)
+	if rel == arena.REL_ME:
+		_add_to_volley(kind, s, module, dmg, broke)
+	if not Clarity.trails:
+		return
+	if kind == arena.IMPACT_HULL and s and module >= 0:
+		_pin(s, Vector3(s.cells[module]), col, broke)
+	if broke and kind == arena.IMPACT_HULL and s:
+		_debris(pos, s)
+
+
+## A small glowing marker stuck on the hit tile, fading over a few seconds,
+## so you can look over after the volley and still see where it landed.
+func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
+	var root := Node3D.new()
+	root.position = local
+	ship.add_child(root)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.55
+	tm.outer_radius = 0.75
+	ring.mesh = tm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.no_depth_test = true
+	mat.render_priority = 4
+	mat.albedo_color = Color(col, 0.95)
+	ring.material_override = mat
+	ring.rotation_degrees.x = 90.0
+	root.add_child(ring)
+	root.scale = Vector3.ONE * (1.4 if broke else 1.0)
+	var tw := root.create_tween()
+	tw.tween_property(root, "scale", root.scale * 0.6, 0.25).from(root.scale * 2.2)
+	tw.tween_interval(PIN_TIME * 0.6)
+	tw.tween_property(mat, "albedo_color:a", 0.0, PIN_TIME * 0.4)
+	tw.tween_callback(root.queue_free)
+
+
+## A broken part throws chunks in the ship's colour.
+func _debris(pos: Vector3, ship: Node) -> void:
+	var p := CPUParticles3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * 0.3
+	var mat := StandardMaterial3D.new()
+	var me: Dictionary = controller.my()
+	mat.albedo_color = (FRIEND if ship.team == me.get("team", -1) else ENEMY).darkened(0.3)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.5, 0.1)
+	mat.emission_energy_multiplier = 0.6
+	box.material = mat
+	p.mesh = box
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.amount = 18
+	p.lifetime = 1.6
+	p.spread = 180.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = 3.0
+	p.initial_velocity_max = 9.0
+	p.angular_velocity_min = -360.0
+	p.angular_velocity_max = 360.0
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.6
+	p.position = pos
+	arena.add_child(p)
+	p.emitting = true
+	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
+
+
+# --- Volley summary ----------------------------------------------------------------------
+
+func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if _batch.is_empty() or now - _batch.last > 1.0:
+		_batch = {"start": now, "last": now, "hits": 0, "shots": 0, "notes": []}
+	_batch.last = now
+	_batch.shots += 1
+	match kind:
+		arena.IMPACT_HULL:
+			_batch.hits += 1
+			var part: String = s.types[module].to_upper() if s and module >= 0 else "HULL"
+			_batch.notes.append(("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part]))
+		arena.IMPACT_SHIELD:
+			_batch.hits += 1
+			_batch.notes.append("SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg))
+		arena.IMPACT_ROCK:
+			_batch.notes.append("ROCK")
+
+
+## "VOLLEY 3/4 HIT   -90 REACTOR  LASER DESTROYED", shown for a few seconds.
+func volley_text() -> String:
+	if _batch.is_empty() or Time.get_ticks_msec() / 1000.0 - _batch.last > 3.5:
+		return ""
+	var notes: Array = _batch.notes
+	return "LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "  ".join(notes.slice(maxi(0, notes.size() - 5)))]
+
+
+# --- Incoming volley warning --------------------------------------------------------------
+
+func _update_incoming() -> void:
+	_warn_mesh.clear_surfaces()
+	incoming.clear()
+	var mine := _my_ship()
+	if mine == null or not Clarity.incoming:
+		return
+	var started := false
+	for id in arena._proj_nodes:
+		var m: MeshInstance3D = arena._proj_nodes[id]
+		var col: Color = m.material_override.albedo_color
+		if not col.is_equal_approx(arena.SHOT_COLORS[arena.REL_ENEMY]):
+			continue
+		var vel: Vector3 = m.get_meta("vel")
+		var rel: Vector3 = mine.global_position - m.position
+		var rv: Vector3 = vel - mine.velocity
+		var sp: float = rv.length()
+		if sp < 1.0:
+			continue
+		var t: float = rel.dot(rv) / (sp * sp)
+		if t < 0.0 or t > 4.0:
+			continue
+		var miss: float = (m.position + rv * t - mine.global_position).length()
+		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
+			continue
+		incoming.append([t, m.get_meta("weapon")])
+		if not started:
+			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+			started = true
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 80.0)
+		_warn_mesh.surface_set_color(Color(1.0, 0.15, 0.1, 0.25 + 0.5 * pulse))
+		_warn_mesh.surface_add_vertex(m.position)
+		_warn_mesh.surface_set_color(Color(1.0, 0.15, 0.1, 0.05))
+		_warn_mesh.surface_add_vertex(m.position + rv * t)
+	if started:
+		_warn_mesh.surface_end()
+	incoming.sort()
+
+
+## "INCOMING  3 laser  1 rocket   0.8 s" or "".
+func incoming_text() -> String:
+	if incoming.is_empty():
+		return ""
+	var counts := {}
+	for e in incoming:
+		counts[e[1]] = counts.get(e[1], 0) + 1
+	var parts := []
+	for w in counts:
+		parts.append("%d %s" % [counts[w], w])
+	return "INCOMING  %s   %.1f s" % ["  ".join(parts), incoming[0][0]]

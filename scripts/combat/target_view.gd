@@ -54,6 +54,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var want := Vector2(VIEW_SIZE) * Clarity.panel_scale() * 1.15
+	if _sub.get_parent().custom_minimum_size != want:
+		_sub.get_parent().custom_minimum_size = want
+		reset_size()
 	var me: Dictionary = controller.my()
 	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var t = null

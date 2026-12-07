@@ -11,11 +11,14 @@ var controller: Node
 var show_target := false
 var _ship: Node
 var _origin := Vector2.ZERO
+## Drawn at this base size, then scaled by the panel-size option (F6).
+var _base := Vector2(300, 290)
+var _scale := 1.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(300, 290)
-	size = custom_minimum_size
+	custom_minimum_size = _base
+	size = _base
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
@@ -29,6 +32,10 @@ func _process(_delta: float) -> void:
 	else:
 		_ship = mine
 	visible = _ship != null
+	if _scale != Clarity.panel_scale():
+		_scale = Clarity.panel_scale()
+		custom_minimum_size = _base * _scale
+		size = custom_minimum_size
 	queue_redraw()
 
 
@@ -36,7 +43,8 @@ func _draw() -> void:
 	if _ship == null:
 		return
 	var font := ThemeDB.fallback_font
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.78))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
+	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
@@ -46,7 +54,7 @@ func _draw() -> void:
 	if _ship.shield_max > 0.0:
 		# One pip per shield layer, FTL style.
 		var layers := ceili(_ship.shield_max / Defs.SHIELD_LAYER)
-		var pw := minf(46.0, (size.x - 20.0) / layers - 4.0)
+		var pw := minf(46.0, (_base.x - 20.0) / layers - 4.0)
 		var flash := clampf(1.0 - (now - _ship.shield_hit_time) / 0.4, 0.0, 1.0)
 		for k in layers:
 			var fill := clampf((_ship.shield_hp - k * Defs.SHIELD_LAYER) / Defs.SHIELD_LAYER, 0.0, 1.0)
@@ -60,7 +68,7 @@ func _draw() -> void:
 	for c in _ship.cells:
 		b = b.expand(Vector2(c.x, c.z))
 	var grid_size := (b.size + Vector2.ONE) * CELL_PX
-	_origin = Vector2((size.x - grid_size.x) / 2.0, 62.0 + (size.y - 72.0 - grid_size.y) / 2.0) - b.position * CELL_PX
+	_origin = Vector2((_base.x - grid_size.x) / 2.0, 62.0 + (_base.y - 72.0 - grid_size.y) / 2.0) - b.position * CELL_PX
 	# Main deck first, then upper and lower parts as smaller tiles on top.
 	for pass_layer in [0, 1]:
 		for i in _ship.cells.size():
@@ -109,9 +117,9 @@ func _draw() -> void:
 		var r := _cell_rect(_ship.cells[mine.target_module]).grow(3.0 + 2.0 * pulse)
 		draw_rect(r, Color(1.0, 0.85, 0.1, 0.35 + 0.3 * pulse))
 		draw_rect(r, Color(1.0, 0.85, 0.1), false, 3.5)
-		draw_string(font, Vector2(10, size.y - 22), ("Declared tile: %s  (all guns aim here)" % _ship.types[mine.target_module].to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
+		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % _ship.types[mine.target_module].to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
-		draw_string(font, Vector2(10, size.y - 8), "Tab frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+		draw_string(font, Vector2(10, _base.y - 8), "Tab frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 
 
 func _cell_rect(c: Vector3i) -> Rect2:
@@ -127,9 +135,10 @@ func _gui_input(event: InputEvent) -> void:
 	if not show_target or _ship == null:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var pos: Vector2 = event.position / _scale
 		var best := -1
 		for i in _ship.cells.size():
-			if _ship.hp[i] > 0.0 and _cell_rect(_ship.cells[i]).grow(2).has_point(event.position):
+			if _ship.hp[i] > 0.0 and _cell_rect(_ship.cells[i]).grow(2).has_point(pos):
 				if best < 0 or _ship.cells[i].y > _ship.cells[best].y:
 					best = i
 		if best >= 0:

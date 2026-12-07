@@ -35,6 +35,14 @@ var _volley_label: Label
 var _report: Array = []            # [time, text] results of your own shots
 var _tile_box: MeshInstance3D
 var _tile_mat: StandardMaterial3D
+var _split: Control
+var _fx: Node
+var _target_view: Control
+var _help: Label
+var _show_help := false
+var _place_panels: Callable
+var _freed_once := false
+var _incoming: Label
 
 
 func teleport(local: Vector3) -> void:
@@ -74,6 +82,15 @@ func _ready() -> void:
 	_markers.controller = self
 	layer.add_child(_markers)
 	layer.move_child(_markers, 0)
+	_split = preload("res://scripts/clarity/split_view.gd").new()
+	_split.arena = arena
+	_split.controller = self
+	layer.add_child(_split)
+	layer.move_child(_split, 0)
+	_fx = preload("res://scripts/clarity/clarity_fx.gd").new()
+	_fx.arena = arena
+	_fx.controller = self
+	add_child(_fx)
 	var own := preload("res://scripts/combat/ship_panel.gd").new()
 	own.arena = arena
 	own.controller = self
@@ -81,6 +98,7 @@ func _ready() -> void:
 	own.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	own.position = Vector2(16, get_viewport().get_visible_rect().size.y - 306)
 	var view := preload("res://scripts/combat/target_view.gd").new()
+	_target_view = view
 	view.arena = arena
 	view.controller = self
 	layer.add_child(view)
@@ -89,13 +107,23 @@ func _ready() -> void:
 	tgt.controller = self
 	tgt.show_target = true
 	layer.add_child(tgt)
-	var place := func():
+	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
-		own.position = Vector2(16, vs.y - 306)
-		view.position = Vector2(vs.x - 470, 16)
-		tgt.position = Vector2(vs.x - 316, 380)
-	place.call()
-	get_viewport().size_changed.connect(place)
+		own.position = Vector2(16, vs.y - own.size.y - 16)
+		if Clarity.split():
+			tgt.position = Vector2(vs.x - tgt.size.x - 16, vs.y - tgt.size.y - 16)
+		else:
+			view.position = Vector2(vs.x - view.size.x - 16, 16)
+			tgt.position = Vector2(vs.x - tgt.size.x - 16, view.position.y + view.size.y + 12)
+	_place_panels.call()
+	get_viewport().size_changed.connect(_place_panels)
+	_help = Label.new()
+	_help.add_theme_font_size_override("font_size", 17)
+	_help.add_theme_constant_override("outline_size", 6)
+	_help.add_theme_color_override("font_outline_color", Color.BLACK)
+	_help.position = Vector2(480, 180)
+	_help.visible = false
+	layer.add_child(_help)
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
@@ -107,6 +135,16 @@ func _ready() -> void:
 	layer.add_child(_volley_label)
 	_place_volley_label()
 	get_viewport().size_changed.connect(_place_volley_label)
+	_incoming = Label.new()
+	_incoming.add_theme_font_size_override("font_size", 26)
+	_incoming.add_theme_constant_override("outline_size", 8)
+	_incoming.add_theme_color_override("font_outline_color", Color.BLACK)
+	_incoming.add_theme_color_override("font_color", Color(1.0, 0.25, 0.15))
+	_incoming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_incoming.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_incoming.custom_minimum_size = Vector2(700, 0)
+	_incoming.position = Vector2(-350, 128)
+	layer.add_child(_incoming)
 	# The declared target tile: a pulsing gold box seen through everything,
 	# in the main view and in the target window.
 	_tile_box = MeshInstance3D.new()
@@ -246,9 +284,26 @@ func _lock_target() -> void:
 	var on_ship: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
 	if on_ship == 0 or not arena.ships.has(on_ship) or arena.ships[on_ship].team != me.team:
 		return
-	if me.get("walk", 0) != 0:
+	if me.get("walk", 0) != 0 and not Clarity.split():
 		# Inside the ship there is no crosshair on space: lock the nearest enemy.
 		_call("lock_target", [on_ship, arena._nearest_enemy(me.team, arena.ships[on_ship].global_position)])
+		return
+	if Clarity.split():
+		# No crosshair in the split view: T steps through enemies, nearest first.
+		var list := []
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.team != me.team and s.alive:
+				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
+		list.sort()
+		if list.is_empty():
+			return
+		var cur: int = arena.ships[on_ship].target_id
+		var idx := 0
+		for k in list.size():
+			if list[k][1] == cur:
+				idx = (k + 1) % list.size()
+		_call("lock_target", [on_ship, list[idx][1]])
 		return
 	var fwd := -_camera.global_basis.z
 	var best := 0
@@ -283,7 +338,18 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F6:
+		_clarity_key(event.keycode)
+	elif event is InputEventMouseButton and event.pressed and _cursor_aims():
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_volley += 1
+		elif event.button_index == MOUSE_BUTTON_RIGHT and _split.hover_ship and _split.hover_ship.team != _my().team:
+			declare_tile(_split.hover_ship.ship_id, _split.hover_tile)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom = clampf(_zoom * 0.88, 0.35, 3.0)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom = clampf(_zoom / 0.88, 0.35, 3.0)
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -366,9 +432,23 @@ func _process(delta: float) -> void:
 	if team >= 0:
 		for id in arena.ships:
 			arena.ships[id].set_view_team(team)
-	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 75.0
+	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not Clarity.split() else 75.0
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
+	# The split view draws the world itself; the main camera then only clears.
+	_camera.cull_mask = 0 if Clarity.split() else 0xFFFFF
+	_markers.visible = not Clarity.split()
+	_target_view.visible = not Clarity.split()
+	var seat_now: String = _my().get("seat", "")
+	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
+		# Gunners aim with the cursor in the split view.
+		Input.mouse_mode = Input.MOUSE_MODE_CONFINED
+		_freed_once = true
+	if seat_now == "helm" or seat_now == "":
+		_freed_once = false
+	_help.visible = _show_help
+	if _show_help:
+		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
 	_update_volley_label()
 	var me := _my()
@@ -423,12 +503,11 @@ func _update_volley_label() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	while not _report.is_empty() and now - _report[0][0] > 3.0:
 		_report.pop_front()
-	if not _report.is_empty():
-		var parts := []
-		for r in _report:
-			parts.append(r[1])
-		lines.append("YOUR SHOTS: " + ",  ".join(parts.slice(maxi(0, parts.size() - 6))))
+	var vt: String = _fx.volley_text()
+	if vt != "":
+		lines.append(vt)
 	_volley_label.text = "\n".join(lines)
+	_incoming.text = _fx.incoming_text()
 	_volley_label.modulate = Color(0.45, 1.0, 0.55) if lines and lines[0].begins_with("VOLLEY READY") else Color(1.0, 0.9, 0.5)
 
 
@@ -576,6 +655,47 @@ func _walk_hud(ship: Node, target: int) -> String:
 
 ## Strafe uses the two keys right of left Shift: Y/X on German keyboards,
 ## Z/X on US ones. Show whatever this keyboard has printed on them.
+func _controls_text() -> String:
+	return "\n".join([
+		"Pilot: mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Q/E up/down" % _strafe_keys(),
+		"Click fires a VOLLEY (every charged gun)   C autofire   T lock / next enemy",
+		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
+		"Chase view: Tab frees the mouse, click a tile on the target panel to declare it",
+		"F  leave the seat (walk, repair, refuel at the reactor, board with G)",
+		"V or middle mouse ping   Wheel zoom   1-9 switch seat",
+	])
+
+
+func _cursor_aims() -> bool:
+	return _split != null and _split.cursor_aims(_my().get("seat", ""))
+
+
+func _clarity_key(k: int) -> void:
+	match k:
+		KEY_F1:
+			_show_help = not _show_help
+			return
+		KEY_F2:
+			Clarity.view = (Clarity.view + 1) % Clarity.VIEW_NAMES.size() as Clarity.View
+			_freed_once = false
+			if not Clarity.split():
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_show_notice("View: " + Clarity.VIEW_NAMES[Clarity.view])
+		KEY_F3:
+			Clarity.damage_fx = not Clarity.damage_fx
+			_show_notice("Damage smoke and fire: " + Clarity._on(Clarity.damage_fx))
+		KEY_F4:
+			Clarity.trails = not Clarity.trails
+			_show_notice("Shot trails and hit pins: " + Clarity._on(Clarity.trails))
+		KEY_F5:
+			Clarity.incoming = not Clarity.incoming
+			_show_notice("Incoming volley warning: " + Clarity._on(Clarity.incoming))
+		KEY_F6:
+			Clarity.panel_size = (Clarity.panel_size + 1) % 3
+			_show_notice("Panel size: " + Clarity.PANEL_NAMES[Clarity.panel_size])
+	_place_panels.call()
+
+
 func _strafe_keys() -> String:
 	var a := OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(KEY_Z))
 	var b := OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(KEY_X))
@@ -583,6 +703,15 @@ func _strafe_keys() -> String:
 
 
 func _aim_dir(ship: Node) -> Vector3:
+	if _cursor_aims() and _split.aim_point != null:
+		var turret := _turret_pos(ship, _my().get("seat", ""))
+		var d: Vector3 = _split.aim_point - turret
+		if d.length() > 0.5:
+			# Keep the turret view angles in step, for when you switch views.
+			var local_d: Vector3 = (ship.global_basis.inverse() * d).normalized()
+			_aim_yaw = atan2(-local_d.x, -local_d.z)
+			_aim_pitch = asin(clampf(local_d.y, -1.0, 1.0))
+			return d.normalized()
 	var local := Basis.from_euler(Vector3(_aim_pitch, _aim_yaw, 0.0)) * Vector3.FORWARD
 	return (ship.global_basis * local).normalized()
 
@@ -631,16 +760,20 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
 		lines.append("LOW POWER: someone must carry power cells from the reactor (F, then R at the reactor)")
 	lines.append("Working: " + ship.parts_summary())
+	if Clarity.split():
+		# The split view shows hull and parts in its headers: keep this short.
+		lines = [lines[0]]
 	if not ship.fires.is_empty() or not ship.breaches.is_empty() or ship.oxygen < 60.0:
 		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d%%  (F to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
-	lines.append("F  leave the seat (walk, repair, refuel at the reactor, board with G)")
+	lines.append("F  leave the seat (walk, repair, inside the ship)")
 	if seat == "helm":
-		lines.append("Mouse points the nose  W/S thrust / brake  A/D roll  %s sideways  Q/E up/down" % _strafe_keys())
-	else:
-		lines.append("Mouse aim")
-	lines.append("Click fires a VOLLEY (every charged gun)  C autofire  T lock ship  Tab + click a tile on the target panel to declare it")
-	lines.append("V or middle mouse ping  Wheel zoom  Hold right mouse close-up")
+		lines.append("Mouse steers  W/S  A/D roll  %s  Q/E   click: volley" % _strafe_keys())
+	elif Clarity.split():
+		lines.append("Point at an enemy tile: click fires, right click declares it")
+	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
+	if Clarity.split() and not _show_help:
+		return "\n".join(lines)
 	lines.append("Seats (press number):")
 	var n := 1
 	for entry in seat_list():
