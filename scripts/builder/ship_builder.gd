@@ -9,16 +9,16 @@ extends Node3D
 
 const MENU := "res://scenes/main_menu.tscn"
 const ARENA := "res://scenes/combat_arena.tscn"
-const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner"]
+const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner", "mining", "cargo"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner"}
+	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay"}
 const PART_HELP := {
 	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
 	"helm": "A brain: the pilot sits here, 10 control. Lose every helm/bridge/command deck and the ship is out.",
-	"bridge": "Bigger brain: 24 control for the crew's systems, 300 HP. Extra helms are backup brains.",
-	"command": "Behemoth brain: 50 control, 600 HP.",
+	"bridge": "Bigger brain (2x2): 24 control, 300 HP. A bigger target too. Extra helms are backups that work once someone sits there.",
+	"command": "Behemoth brain (3x3): 50 control, 600 HP. The biggest target on the ship: protect it.",
 	"reactor": "The heart: power for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"thruster": "9 thrust. More thrusters per tile = faster and turns better.",
 	"shield": "200 HP arc, 80 degrees each side of its facing. Regrows after 1.5 s without hits.",
@@ -31,13 +31,20 @@ const PART_HELP := {
 	"pod": "Launches a boarding pod at a declared room.",
 	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
+	"mining": "Mining laser (2 cells long): mines asteroids and salvages wrecks once the economy lands.",
+	"cargo": "Cargo bay: holds mined and salvaged goods once the economy lands.",
 }
 const BOUNDS := Vector3i(12, 4, 16)
 const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": Color("e69f00"), "gun3": Color("cc79a7"), "gun4": Color("ffffff")}
 const ARC_COLOR := Color(0.34, 0.71, 0.91, 0.16)
 
-## Vector3i -> [type, seat, facing]
+## Anchor cell (lowest corner) -> [type, seat, facing, rot, ghost]. One
+## entry per part; bigger parts cover more cells (see _owner).
 var cells: Dictionary = {}
+## Every covered cell -> the anchor of the part covering it.
+var _owner: Dictionary = {}
+var rot := 0
+var ghost_brush := false
 var design_name := "My ship"
 var note := ""
 var layer := 0
@@ -69,6 +76,7 @@ var _part_buttons: Dictionary = {}
 var _seat_buttons: Dictionary = {}
 var _facing_buttons: Dictionary = {}
 var _mirror_box: CheckBox
+var _ghost_box: CheckBox
 var _layer_label: Label
 var _name_edit: LineEdit
 var _stats: RichTextLabel
@@ -157,14 +165,19 @@ func _place_camera() -> void:
 func _rebuild() -> void:
 	for c in _ship_root.get_children():
 		c.queue_free()
+	_owner.clear()
+	for p in cells:
+		for c in DesignLib.covered([cells[p][0], p.x, p.y, p.z, "", "", cells[p][3]]):
+			_owner[c] = p
 	for p in cells:
 		var e: Array = cells[p]
+		var sz := DesignLib.footprint(e[0], e[3])
 		var node := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		var on_layer: bool = p.y == layer
-		bm.size = Vector3.ONE * (0.94 if on_layer else 0.8)
+		var on_layer: bool = layer >= p.y and layer < p.y + sz.y
+		bm.size = Vector3(sz) - Vector3.ONE * (0.06 if on_layer else 0.2)
 		node.mesh = bm
-		node.position = Vector3(p)
+		node.position = _center(p, sz)
 		var mat := StandardMaterial3D.new()
 		var col: Color = Defs.MODULES[e[0]].color
 		mat.albedo_color = col
@@ -172,10 +185,13 @@ func _rebuild() -> void:
 			mat.emission_enabled = true
 			mat.emission = col
 			mat.emission_energy_multiplier = 0.6
-		if not on_layer:
+		if not on_layer or e[4]:
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.albedo_color.a = 0.22 if absi(p.y - layer) == 1 else 0.08
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		if e[4]:
+			# Ghost: a planned part, drawn as a pale see-through frame.
+			mat.albedo_color = Color(col.lightened(0.5), 0.3 if on_layer else 0.1)
 		node.material_override = mat
 		_ship_root.add_child(node)
 		# Labels: who fires a gun, and where the heart and brain are.
@@ -190,6 +206,8 @@ func _rebuild() -> void:
 			text = "REACTOR"
 		elif e[0] == "shield":
 			text = {"": "S", "front": "S^", "back": "Sv", "left": "<S", "right": "S>"}.get(e[2], "S")
+		if e[4] and on_layer:
+			text = "plan " + (text if text != "" else str(PART_NAMES.get(e[0], e[0])).to_lower())
 		if text != "" and (on_layer or e[0] in ["helm", "bridge", "command", "reactor"]):
 			var l := Label3D.new()
 			l.text = text
@@ -199,7 +217,7 @@ func _rebuild() -> void:
 			l.modulate = tcol if on_layer else Color(tcol, 0.5)
 			l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			l.no_depth_test = on_layer
-			l.position = Vector3(p) + Vector3(0, 0.75, 0)
+			l.position = _center(p, sz) + Vector3(0, sz.y * 0.5 + 0.25, 0)
 			_ship_root.add_child(l)
 	_draw_grid()
 	_draw_arcs()
@@ -240,7 +258,7 @@ func _draw_arcs() -> void:
 	mat.vertex_color_use_as_albedo = true
 	mat.no_depth_test = false
 	var r := 3.0
-	for p in cells:
+	for p in _owner:
 		r = maxf(r, Vector2(p.x, p.z).length() + 3.0)
 	var any := false
 	var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
@@ -250,7 +268,7 @@ func _draw_arcs() -> void:
 		if not any:
 			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
 			any = true
-		var dir := _arc_dir(p, cells[p][2])
+		var dir := _arc_dir(Vector3i(_center(p, DesignLib.footprint("shield", cells[p][3])).round()), cells[p][2])
 		var a0 := atan2(dir.x, -dir.z)
 		var steps := 24
 		for k in steps:
@@ -273,6 +291,10 @@ func _arc_dir(p: Vector3i, f: String) -> Vector3:
 
 # --- Editing ----------------------------------------------------------------------
 
+func _center(anchor: Vector3i, sz: Vector3i) -> Vector3:
+	return Vector3(anchor) + Vector3(sz - Vector3i.ONE) * 0.5
+
+
 func _snapshot() -> void:
 	_undo.append(cells.duplicate(true))
 	if _undo.size() > 80:
@@ -283,25 +305,60 @@ func _in_bounds(p: Vector3i) -> bool:
 	return absi(p.x) <= BOUNDS.x and absi(p.y) <= BOUNDS.y and absi(p.z) <= BOUNDS.z
 
 
-func _mirror_of(p: Vector3i) -> Vector3i:
-	return Vector3i(-p.x, p.y, p.z)
+## Mirror image of a part's anchor (the part keeps its width).
+func _mirror_of(p: Vector3i, sz := Vector3i.ONE) -> Vector3i:
+	return Vector3i(-p.x - (sz.x - 1), p.y, p.z)
+
+
+## True if a part of footprint sz fits at anchor p (cells free, or held by
+## the part at p itself, which gets replaced).
+func _fits(p: Vector3i, sz: Vector3i) -> bool:
+	for dx in sz.x:
+		for dy in sz.y:
+			for dz in sz.z:
+				var c := p + Vector3i(dx, dy, dz)
+				if not _in_bounds(c):
+					return false
+				if _owner.has(c) and _owner[c] != p:
+					return false
+	return true
 
 
 func _place(p: Vector3i) -> void:
-	if not _in_bounds(p):
+	var sz := DesignLib.footprint(tool, rot)
+	if not _fits(p, sz):
+		_say("No room: a %s needs %d x %d x %d free cells there (R turns it)." % [PART_NAMES[tool], sz.x, sz.z, sz.y])
 		return
 	var f := facing if tool == "shield" else ""
 	var s := seat if tool in DesignLib.WEAPONS else ""
-	cells[p] = [tool, s, f]
-	if mirror and p.x != 0:
+	cells[p] = [tool, s, f, rot, ghost_brush]
+	_rebuild_owner()
+	var m := _mirror_of(p, sz)
+	if mirror and m != p and _fits(m, sz):
 		var mf: String = {"left": "right", "right": "left"}.get(f, f)
-		cells[_mirror_of(p)] = [tool, s, mf]
+		cells[m] = [tool, s, mf, rot, ghost_brush]
+		_rebuild_owner()
 
 
 func _remove(p: Vector3i) -> void:
-	cells.erase(p)
+	if not _owner.has(p):
+		return
+	var a: Vector3i = _owner[p]
+	var sz := DesignLib.footprint(cells[a][0], cells[a][3])
+	cells.erase(a)
+	_rebuild_owner()
 	if mirror:
-		cells.erase(_mirror_of(p))
+		var m := _mirror_of(a, sz)
+		if cells.has(m):
+			cells.erase(m)
+			_rebuild_owner()
+
+
+func _rebuild_owner() -> void:
+	_owner.clear()
+	for p in cells:
+		for c in DesignLib.covered([cells[p][0], p.x, p.y, p.z, "", "", cells[p][3]]):
+			_owner[c] = p
 
 
 func _paint_at(p: Vector3i, add: bool) -> void:
@@ -309,11 +366,11 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 		return
 	_last_painted = p
 	if add:
-		if cells.has(p) and cells[p][0] == tool and (cells[p][1] == (seat if tool in DesignLib.WEAPONS else "")) and cells[p][2] == (facing if tool == "shield" else ""):
+		if cells.has(p) and cells[p][0] == tool and (cells[p][1] == (seat if tool in DesignLib.WEAPONS else "")) and cells[p][2] == (facing if tool == "shield" else "") and cells[p][3] == rot and cells[p][4] == ghost_brush:
 			return
 		_place(p)
 	else:
-		if not cells.has(p):
+		if not _owner.has(p):
 			return
 		_remove(p)
 	_rebuild()
@@ -351,7 +408,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_right_down = false
 				_update_hover(event.position)
-				if _right_moved <= 6.0 and _hover_ok and cells.has(_hover):
+				if _right_moved <= 6.0 and _hover_ok and _owner.has(_hover):
 					_snapshot()
 					_last_painted = Vector3i(999, 999, 999)
 					_paint_at(_hover, false)
@@ -378,6 +435,13 @@ func _key(event: InputEventKey) -> void:
 		_set_layer(layer + 1)
 	elif k == KEY_M:
 		_mirror_box.button_pressed = not mirror
+	elif k == KEY_R:
+		rot = 1 - rot
+		var sz := DesignLib.footprint(tool, rot)
+		_say("Turned: %s is now %d wide, %d long." % [PART_NAMES[tool], sz.x, sz.z])
+		_update_hover(get_viewport().get_mouse_position())
+	elif k == KEY_G:
+		_ghost_box.button_pressed = not ghost_brush
 	elif k == KEY_TAB:
 		var i := DesignLib.SEAT_ORDER.find(seat)
 		_set_seat(DesignLib.SEAT_ORDER[(i + (-1 if event.shift_pressed else 1) + 5) % 5])
@@ -406,6 +470,7 @@ func _do_undo() -> void:
 	if _undo.is_empty():
 		return
 	cells = _undo.pop_back()
+	_rebuild_owner()
 	_rebuild()
 
 
@@ -423,9 +488,12 @@ func _update_hover(mouse: Vector2) -> void:
 			_hover_ok = true
 	_ghost.visible = _hover_ok
 	if _hover_ok:
-		_ghost.position = Vector3(_hover)
+		var sz := DesignLib.footprint(tool, rot)
+		_ghost.position = _center(_hover, sz)
+		_ghost.scale = Vector3(sz)
 		var col: Color = Defs.MODULES[tool].color
-		_ghost_mat.albedo_color = Color(col, 0.45) if not cells.has(_hover) else Color(1, 1, 1, 0.25)
+		var ok: bool = _fits(_hover, sz) or (_owner.get(_hover, Vector3i(999, 0, 0)) == _hover)
+		_ghost_mat.albedo_color = Color(col, 0.45) if ok and not _owner.has(_hover) else Color(1, 1, 1, 0.25)
 
 
 # --- UI ------------------------------------------------------------------------------
@@ -434,20 +502,33 @@ func _build_ui() -> void:
 	var layer_ui := CanvasLayer.new()
 	add_child(layer_ui)
 
-	var left := _panel(layer_ui, Vector2(10, 10), Vector2(230, 0))
+	var left := _panel(layer_ui, Vector2(10, 10), Vector2(310, 0))
 	var lbox := VBoxContainer.new()
 	left.add_child(lbox)
 	_title(lbox, "PARTS")
-	var keys := ["1", "2", "3", "", "", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp", "", ""]
+	var key_names := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"]
+	var keys := []
+	var k_i := 0
+	for p in PARTS:
+		if p in ["bridge", "command"] or k_i >= key_names.size():
+			keys.append("")
+		else:
+			keys.append(key_names[k_i])
+			k_i += 1
+	var grid := GridContainer.new()
+	grid.columns = 2
+	lbox.add_child(grid)
 	for i in PARTS.size():
 		var b := Button.new()
+		b.custom_minimum_size = Vector2(150, 0)
+		b.add_theme_font_size_override("font_size", 14)
 		b.text = ("%s  %s" % [keys[i], PART_NAMES[PARTS[i]]]) if keys[i] != "" else "     " + PART_NAMES[PARTS[i]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
 		b.add_theme_color_override("font_color", Defs.MODULES[PARTS[i]].color.lightened(0.3))
 		b.pressed.connect(_set_tool.bind(PARTS[i]))
 		b.tooltip_text = PART_HELP[PARTS[i]]
-		lbox.add_child(b)
+		grid.add_child(b)
 		_part_buttons[PARTS[i]] = b
 	_title(lbox, "WEAPON SEAT  (Tab)")
 	var srow := HBoxContainer.new()
@@ -479,6 +560,11 @@ func _build_ui() -> void:
 	_mirror_box.button_pressed = mirror
 	_mirror_box.toggled.connect(func(on): mirror = on)
 	lbox.add_child(_mirror_box)
+	_ghost_box = CheckBox.new()
+	_ghost_box.text = "Plan as ghost parts  (G)"
+	_ghost_box.tooltip_text = "Ghost parts are part of the blueprint but not built yet: the crew builds them in the field with R."
+	_ghost_box.toggled.connect(func(on): ghost_brush = on)
+	lbox.add_child(_ghost_box)
 	var lrow := HBoxContainer.new()
 	lbox.add_child(lrow)
 	var down := Button.new()
@@ -554,7 +640,7 @@ func _build_ui() -> void:
 	_status = Label.new()
 	bbox.add_child(_status)
 	_help = Label.new()
-	_help.text = "Left click: place (drag to paint)   Right click: remove   Right drag: turn view   Wheel: zoom   Q/E: layer   M: mirror   Ctrl+Z: undo   Layer 0 is the crew deck: crew walk on its hull tiles."
+	_help.text = "Left click: place (drag)   Right click: remove   Right drag: view   Wheel: zoom   Q/E: deck   R: turn part   M: mirror   G: ghost   Ctrl+Z: undo   One cell = 3 m. Crew walk every non-armour cell; stacked cells get ladders."
 	_help.modulate = Color(1, 1, 1, 0.6)
 	bbox.add_child(_help)
 	_refresh_lists()
@@ -626,7 +712,7 @@ func _set_facing(f: String) -> void:
 
 func _set_layer(l: int) -> void:
 	layer = clampi(l, -BOUNDS.y, BOUNDS.y)
-	_layer_label.text = "Layer %d%s" % [layer, " (crew)" if layer == 0 else ""]
+	_layer_label.text = "Deck %d%s" % [layer, " (main)" if layer == 0 else ""]
 	_place_camera()
 	if not cells.is_empty() or _ship_root.get_child_count() > 0:
 		_rebuild()
@@ -645,7 +731,7 @@ func _design() -> Dictionary:
 	keys.sort_custom(func(a, b): return a.y < b.y or (a.y == b.y and (a.z < b.z or (a.z == b.z and a.x < b.x))))
 	for p in keys:
 		var e: Array = cells[p]
-		list.append([e[0], p.x, p.y, p.z, e[1], e[2]])
+		list.append([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
 	return DesignLib.normalize({"name": design_name.strip_edges(), "note": note, "cells": list})
 
 
@@ -657,8 +743,9 @@ func _refresh_info() -> void:
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
 			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s])])
-	_stats.text = "[b]%s[/b]  %s, %d crew seats\n%d parts   value %d\nTop speed %.0f m/s   turn %.0f deg/s\nShields %d arcs (%d HP)   hull %d HP\n%s" % [
-		d.name, st["class"], st.seats.size(), st.tiles, st.value, st.top_speed, st.turn_deg,
+	_stats.text = "[b]%s[/b]  %s, %d crew seats\n%.0f m long, %.0f m wide, %d cells   value %d%s\nTop speed %.0f m/s   turn %.0f deg/s\nShields %d arcs (%d HP)   hull %d HP\n%s" % [
+		d.name, st["class"], st.seats.size(), st.length_m, st.width_m, st.tiles, st.value,
+		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", st.top_speed, st.turn_deg,
 		st.count.get("shield", 0), st.shield, st.hp, "\n".join(guns) if guns else "No weapons"]
 	_cp_label.text = "Control: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
@@ -681,13 +768,14 @@ func _load(n: String) -> void:
 	var d := DesignLib.get_design(n)
 	cells.clear()
 	for c in d.cells:
-		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5]]
+		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5], c[6], c[7]]
+	_rebuild_owner()
 	design_name = d.name
 	note = d.get("note", "")
 	_name_edit.text = design_name
 	_undo.clear()
 	var r := 3.0
-	for p in cells:
+	for p in _owner:
 		r = maxf(r, Vector3(p).length())
 	_cam_dist = maxf(14.0, r * 2.8)
 	_place_camera()
@@ -700,9 +788,10 @@ func _load(n: String) -> void:
 func _new() -> void:
 	_snapshot()
 	cells.clear()
-	cells[Vector3i(0, 0, -1)] = ["helm", "", ""]
-	cells[Vector3i(0, 0, 0)] = ["reactor", "", ""]
-	cells[Vector3i(0, 0, 1)] = ["thruster", "", ""]
+	cells[Vector3i(0, 0, -1)] = ["helm", "", "", 0, false]
+	cells[Vector3i(0, 0, 0)] = ["reactor", "", "", 0, false]
+	cells[Vector3i(0, 0, 1)] = ["thruster", "", "", 0, false]
+	_rebuild_owner()
 	design_name = "My ship"
 	note = ""
 	_name_edit.text = design_name
@@ -752,7 +841,8 @@ func _paste_code() -> void:
 	_snapshot()
 	cells.clear()
 	for c in d.cells:
-		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5]]
+		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5], c[6], c[7]]
+	_rebuild_owner()
 	design_name = d.name
 	_name_edit.text = design_name
 	_rebuild()
@@ -821,7 +911,7 @@ func _selftest() -> void:
 	_set_tool("shield")
 	_set_facing("left")
 	_snapshot()
-	cells[Vector3i(1, 0, 0)] = ["shield", "", "left"]
+	cells[Vector3i(1, 0, 0)] = ["shield", "", "left", 0, false]
 	_do_undo()
 	if cells.has(Vector3i(1, 0, 0)):
 		fails.append("undo did not remove the last change")
@@ -838,6 +928,41 @@ func _selftest() -> void:
 	if code.cells.size() != back.cells.size():
 		fails.append("text code round trip lost parts")
 	DesignLib.delete("Selftest Probe")
+	# Multi-cell parts: a bridge covers 2 x 2 cells, right click on any of
+	# them removes it, R turns a mining laser.
+	_new()
+	mirror = false
+	_set_tool("bridge")
+	var bp := Vector3i(2, 0, -4)
+	_click(_camera.unproject_position(Vector3(bp)), MOUSE_BUTTON_LEFT)
+	await get_tree().process_frame
+	if not cells.has(bp) or _owner.get(bp + Vector3i(1, 0, 1), Vector3i.ZERO) != bp:
+		fails.append("bridge did not cover 2x2 cells from %s" % bp)
+	_click(_camera.unproject_position(Vector3(bp + Vector3i(1, 0, 1))), MOUSE_BUTTON_RIGHT)
+	await get_tree().process_frame
+	if cells.has(bp):
+		fails.append("right click on a covered cell did not remove the bridge")
+	_set_tool("mining")
+	rot = 1
+	_place(Vector3i(-4, 0, 3))
+	if _owner.get(Vector3i(-3, 0, 3), Vector3i.ZERO) != Vector3i(-4, 0, 3):
+		fails.append("turned mining laser does not run along x")
+	rot = 0
+	# Runtime: a ghost part spawns unbuilt and does not count toward health.
+	var ship = load("res://scripts/combat/combat_ship.gd").new()
+	var dd := DesignLib.get_design("Frame M")
+	dd.cells[0][7] = true
+	ship.setup({"id": 99, "team": 0, "design": "Frame M", "design_data": dd, "pos": Vector3.ZERO})
+	if ship.ghost[0] != 1 or ship.hp[0] != 0.0 or absf(ship.health_fraction() - 1.0) > 0.001:
+		fails.append("ghost part spawned wrong (hp %s, health %s)" % [ship.hp[0], ship.health_fraction()])
+	var bd := DesignLib.get_design("Frame L")
+	var ship2 = load("res://scripts/combat/combat_ship.gd").new()
+	ship2.setup({"id": 98, "team": 0, "design": "Frame L", "design_data": bd, "pos": Vector3.ZERO})
+	var bi: int = ship2.types.find("bridge")
+	if bi < 0 or ship2.cells_of(bi).size() != 4 or ship2.cell_owner.get(ship2.cells[bi] + Vector3i(1, 0, 1), -1) != bi:
+		fails.append("bridge in a live ship does not cover 4 cells")
+	ship.free()
+	ship2.free()
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 	get_tree().quit(0 if fails.is_empty() else 1)
 

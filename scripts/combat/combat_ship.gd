@@ -18,6 +18,17 @@ var design: Dictionary
 var types: PackedStringArray = []
 var cells: Array[Vector3i] = []
 var seat_of: PackedStringArray = []
+## Multi-cell parts (Cosmoteer footprints): cells[i] is the part's anchor
+## (lowest corner), sizes[i] its footprint in cells, cell_owner maps every
+## covered cell to its module. Use cells_of(i) / cell_pos(i), not cells[i].
+var sizes: Array[Vector3i] = []
+var cell_owner: Dictionary = {}
+## Ghost parts: planned in the blueprint, not built yet (hp 0, no wreck,
+## not counted in health). Repairing one builds it.
+var ghost: PackedByteArray = []
+var total_cells := 0
+## The cell raycast_module last hit (rooms for fires and breaches).
+var last_ray_cell := Vector3i.ZERO
 ## Shield facing per module ("" = outward from the centre, see DesignLib).
 var facing_of: PackedStringArray = []
 var hp: PackedFloat32Array = []
@@ -133,10 +144,18 @@ func setup(data: Dictionary) -> void:
 	for c in design.cells:
 		types.append(c[0])
 		cells.append(Vector3i(c[1], c[2], c[3]))
+		var sz := DesignLib.footprint(c[0], c[6] if c.size() > 6 else 0)
+		sizes.append(sz)
+		for p in DesignLib.covered(c):
+			cell_owner[p] = types.size() - 1
+			total_cells += 1
+			radius = maxf(radius, Vector3(p).length() * CELL + 1.5 * CELL)
+		var is_ghost: bool = c.size() > 7 and c[7]
+		ghost.append(1 if is_ghost else 0)
 		seat_of.append(c[4])
 		facing_of.append(c[5] if c.size() > 5 else "")
 		var m: float = Defs.MODULES[c[0]].hp
-		hp.append(m)
+		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)
 		hit_time.append(-10.0)
@@ -166,10 +185,10 @@ func _build_visuals() -> void:
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
 		var node := Node3D.new()
-		node.position = Vector3(cells[i]) * CELL
+		node.position = cell_pos(i)
 		var box := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3.ONE * CELL * 0.94
+		bm.size = Vector3(sizes[i]) * CELL - Vector3.ONE * CELL * 0.06
 		box.mesh = bm
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = def.color.lerp(team_color, 0.25)
@@ -293,6 +312,17 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
+	if ghost[i]:
+		# Planned, not built: a faint see-through frame in the team colour.
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(hull.lightened(0.4), 0.14)
+		m.emission_enabled = false
+		m.next_pass = null
+		node.scale = Vector3.ONE
+		if _barrels[i]:
+			_barrels[i].visible = false
+		return
+	m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	if frac <= 0.0:
 		m.albedo_color = Color(0.07, 0.06, 0.06)
 		m.emission_enabled = true
@@ -431,8 +461,20 @@ func scan_tier() -> int:
 
 
 ## Ship-local centre of module i in metres.
+## Centre of module i's footprint, ship-local metres.
 func cell_pos(i: int) -> Vector3:
-	return Vector3(cells[i]) * CELL
+	return (Vector3(cells[i]) + Vector3(sizes[i] - Vector3i.ONE) * 0.5) * CELL
+
+
+## Every cell module i covers.
+func cells_of(i: int) -> Array:
+	var out := []
+	var sz := sizes[i]
+	for dx in sz.x:
+		for dy in sz.y:
+			for dz in sz.z:
+				out.append(cells[i] + Vector3i(dx, dy, dz))
+	return out
 
 
 func module_alive(i: int) -> bool:
@@ -473,6 +515,8 @@ func health_fraction() -> float:
 	var total := 0.0
 	var cur := 0.0
 	for i in hp.size():
+		if ghost[i]:
+			continue  # Not built yet: neither health nor damage.
 		total += max_hp[i]
 		cur += hp[i]
 	return cur / total if total > 0.0 else 0.0
@@ -482,6 +526,8 @@ func health_fraction() -> float:
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
 	hp[i] = value
+	if value > 0.0 and ghost[i]:
+		ghost[i] = 0  # The crew built it.
 	if hurt:
 		hit_time[i] = Time.get_ticks_msec() / 1000.0
 	if i < _mats.size():
@@ -496,7 +542,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if not alive:
 		return
 	var helm: Dictionary = inputs.get("helm", {})
-	var mass := float(types.size())
+	var mass := float(total_cells)
 	var thrusters := count_alive("thruster")
 	var can_steer := count_brains() > 0
 	var thrust := 0.0
@@ -582,7 +628,7 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		var seat := seat_of[i]
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
-		var muzzle_local := Vector3(cells[i]) * CELL
+		var muzzle_local := cell_pos(i)
 		var dir: Vector3
 		if seat == "helm":
 			dir = -global_basis.z
@@ -592,7 +638,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if seat == "helm" and spread > 0.0:
 			dir = (dir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
 		# Turrets cannot shoot through their own ship's back.
-		if seat != "helm" and (global_basis.inverse() * dir).dot(Vector3(cells[i]).normalized()) < -0.7:
+		if seat != "helm" and (global_basis.inverse() * dir).dot(cell_pos(i).normalized()) < -0.7:
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		fuel = maxf(0.0, fuel - w.fuel)
@@ -608,7 +654,7 @@ func simulate(delta: float, arena: Node) -> void:
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
-			var muzzle: Vector3 = global_transform * (Vector3(cells[m]) * CELL) + qdir * 1.2 * CELL
+			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle, q[2] * Clarity.speed(wd) + velocity, seat_of[m])
 
 
@@ -935,8 +981,9 @@ func raycast_module(from: Vector3, to: Vector3) -> int:
 	for s in steps + 1:
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))
-		var idx := cells.find(c)
+		var idx: int = cell_owner.get(c, -1)
 		if idx >= 0 and hp[idx] > 0.0:
+			last_ray_cell = c
 			return idx
 	return -1
 
@@ -944,10 +991,10 @@ func raycast_module(from: Vector3, to: Vector3) -> int:
 func damage_module(i: int, amount: float, splash: float, arena: Node) -> void:
 	_hurt(i, amount, arena)
 	if splash > 0.0:
-		var center := Vector3(cells[i])
+		var center := cell_pos(i) / CELL
 		for j in cells.size():
 			if j != i and hp[j] > 0.0:
-				var d := Vector3(cells[j]).distance_to(center)
+				var d := (cell_pos(j) / CELL).distance_to(center)
 				if d <= splash:
 					_hurt(j, amount * 0.5 * (1.0 - d / (splash + 0.01)), arena)
 	_check_destroyed(arena)
@@ -971,7 +1018,7 @@ func arc_dir(a: int) -> Vector3:
 	var f: String = facing_of[shield_mods[a]] if shield_mods[a] < facing_of.size() else ""
 	if DesignLib.FACING_DIRS.has(f):
 		return DesignLib.FACING_DIRS[f]
-	var c := Vector3(cells[shield_mods[a]])
+	var c := cell_pos(shield_mods[a]) / CELL
 	c.y = 0.0
 	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
 
@@ -1015,10 +1062,10 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 ## A dying reactor explodes and wrecks what is around it.
 func _reactor_blast(i: int, arena: Node) -> void:
 	arena.reactor_exploded(self, i)
-	var center := Vector3(cells[i])
+	var center := cell_pos(i) / CELL
 	for j in cells.size():
 		if j != i and hp[j] > 0.0:
-			var d := Vector3(cells[j]).distance_to(center)
+			var d := (cell_pos(j) / CELL).distance_to(center)
 			if d <= Defs.REACTOR_BLAST_RADIUS:
 				_hurt(j, Defs.REACTOR_BLAST_DAMAGE * (1.0 - d / (Defs.REACTOR_BLAST_RADIUS + 0.5)), arena)
 

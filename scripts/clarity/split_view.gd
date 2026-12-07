@@ -350,7 +350,8 @@ static func ray_tile(ship: Node, origin: Vector3, dir: Vector3) -> Array:
 		if ship.hp[i] <= 0.0:
 			continue
 		var c: Vector3 = ship.cell_pos(i)
-		var t := _ray_box(o, d, c - Vector3.ONE * 0.5 * ship.CELL, c + Vector3.ONE * 0.5 * ship.CELL)
+		var half: Vector3 = Vector3(ship.sizes[i]) * 0.5 * ship.CELL
+		var t := _ray_box(o, d, c - half, c + half)
 		if t >= 0.0 and t < best_t:
 			best_t = t
 			best = i

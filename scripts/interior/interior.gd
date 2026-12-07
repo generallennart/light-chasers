@@ -47,10 +47,10 @@ static func tiles(s: Node) -> Dictionary:
 		return s.get_meta("interior_tiles")
 	var out := {}
 	for i in s.cells.size():
-		var t: Vector3i = s.cells[i]
-		if not out.has(t):
-			out[t] = []
-		out[t].append(i)
+		for t: Vector3i in s.cells_of(i):
+			if not out.has(t):
+				out[t] = []
+			out[t].append(i)
 	s.set_meta("interior_tiles", out)
 	return out
 
@@ -142,7 +142,8 @@ static func door_edges(s: Node) -> Array:
 			continue
 		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
 			var n: Vector3i = t + d
-			if walkable(s, n) and (is_room(s, t) or is_room(s, n)):
+			# No doors inside one big part (a bridge is one room).
+			if walkable(s, n) and (is_room(s, t) or is_room(s, n)) and s.cell_owner.get(t, -1) != s.cell_owner.get(n, -2):
 				out.append(door_key(t, n))
 	s.set_meta("door_edges", out)
 	return out
@@ -188,11 +189,19 @@ static func door_mid(k: Vector4i) -> Vector3:
 
 
 static func in_reach(s: Node, local: Vector3, module: int) -> bool:
-	var c: Vector3i = s.cells[module]
-	if c.y != tile_of(local).y:
-		return false
-	var center := tile_center(c)
-	return Vector2(center.x - local.x, center.z - local.z).length() <= REACH
+	return _reach_dist(s, local, module) <= REACH
+
+
+## Flat distance from a body to the nearest cell of a module on its deck.
+static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
+	var deck := tile_of(local).y
+	var best := INF
+	for c: Vector3i in s.cells_of(module):
+		if c.y != deck:
+			continue
+		var center := tile_center(c)
+		best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+	return best
 
 
 ## What R works on from here. Friendly ship: carrying a power cell, the
@@ -206,8 +215,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 		if not in_reach(s, local, i):
 			continue
 		var frac: float = s.hp[i] / s.max_hp[i]
-		var c: Vector3i = s.cells[i]
-		var d := Vector2(c.x * TILE - local.x, c.z * TILE - local.z).length()
+		var d := _reach_dist(s, local, i)
 		var score := INF
 		if friendly:
 			var is_gun: bool = Defs.MODULES[s.types[i]].has("weapon")
@@ -322,7 +330,10 @@ func _ready() -> void:
 		if has_ladder(ship, t, -1):
 			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), false, root)
 		for i in layout[t]:
-			_build_machine(i, c)
+			# One machine per part, in the middle of its footprint.
+			if t == ship.cells[i]:
+				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
+				_build_machine(i, Vector3(mid.x, c.y, mid.z))
 	_build_doors()
 
 
