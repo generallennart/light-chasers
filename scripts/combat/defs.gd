@@ -12,6 +12,12 @@ enum Dmg { LASER, BALLISTIC, ROCKET }
 ## run only while the budget covers them; the pilot picks the order (P).
 ## Equally effective whoever runs them: control decides IF a system works.
 const CP_PER_PLAYER := 4
+## Pilot stands up (to refuel, fight boarders): systems that were on stay on,
+## running on stored power, until the seat is taken again. false = they drop.
+const CP_HOLD_WHEN_HELM_EMPTY := true
+## An offline gun bleeds its charge at this fraction of its charge time per
+## second instead of losing it at once.
+const CP_OFFLINE_DRAIN := 0.5
 ## Pilot priority presets (P cycles). Each is an order of system groups.
 const CP_MODES := [
 	{"name": "BALANCED", "order": ["mix"]},

@@ -499,8 +499,9 @@ func simulate(delta: float, arena: Node) -> void:
 		if not is_online(i):
 			# No control: the system is off. Guns lose their charge.
 			if def.has("weapon"):
-				cooldown[i] = Defs.WEAPONS[def.weapon].charge
-				charges[i] = 0.0
+				var full: float = Defs.WEAPONS[def.weapon].charge
+				cooldown[i] = minf(full, cooldown[i] + full * Defs.CP_OFFLINE_DRAIN * delta)
+				charges[i] = 1.0 - cooldown[i] / full
 			continue
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
@@ -638,6 +639,8 @@ static func cp_group(type: String) -> String:
 ## Host: switch systems on in the pilot's priority order until the budget
 ## runs out. Broken parts cost nothing (Cosmoteer).
 func assign_control() -> void:
+	if not helm_manned and Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size():
+		return   # nobody at the helm: what was on keeps running on stored power
 	online.resize(types.size())
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():

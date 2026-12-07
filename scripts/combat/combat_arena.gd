@@ -1552,10 +1552,16 @@ func _run_crew_test() -> void:
 			fails.append("crew blocked by their own door")
 	# Control points: over budget, the pilot's priority decides what runs.
 	own.crew_aboard = 1
+	own.helm_manned = true
+	own.cp_mode = 2
+	own.assign_control()
+	var was_on: int = own.cp_used
 	own.helm_manned = false
 	own.assign_control()
 	if own.cp_supply() != Defs.CP_PER_PLAYER:
 		fails.append("an empty helm still gave control")
+	if Defs.CP_HOLD_WHEN_HELM_EMPTY and own.cp_used != was_on:
+		fails.append("systems dropped when the pilot stood up")
 	own.helm_manned = true
 	own.cp_mode = 1   # guns first
 	own.assign_control()

@@ -108,6 +108,8 @@ CONTROL: like Cosmoteer's command points. The helm gives 10 control while
          presses P to choose what stays on: BALANCED, GUNS FIRST, SHIELDS
          FIRST or BOARDING. A system works just as well whoever runs it;
          control only decides whether it runs at all. More crew = more on.
+         When the pilot stands up (to refuel or fight boarders), whatever
+         is on stays on until someone sits down again.
 DOORS:   every room has doors, closed by default. Your crew walks through
          them; enemies must stand at one and hold R to break it. Q opens or
          closes the door next to you, L locks down (or opens) every door.
