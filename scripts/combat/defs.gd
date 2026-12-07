@@ -58,6 +58,11 @@ const MODULES := {
 	# gives them one. They are here so farming designs can be built now.
 	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(1, 1, 2)},
 	"cargo":   {"hp": 60.0,  "color": Color("8d6e63")},
+	# Base parts (scripts/economy/). A ship with a dock and no thrusters is a
+	# base: ships nearby unload, refine, rearm and repair; a yard prints ships.
+	"refinery":{"hp": 150.0, "color": Color("8d8371")},
+	"dock":    {"hp": 120.0, "color": Color("5e7b8c")},
+	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 }
 
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and

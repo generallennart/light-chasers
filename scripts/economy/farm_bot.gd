@@ -1,0 +1,122 @@
+class_name FarmBot
+## Bot pilot for ships with mining lasers: fly to the nearest rock (or wreck)
+## with something left, hover while the miners work, go home to a dock when
+## the hold is full, unload, repeat. Used for empty helms in economy matches
+## and by the headless economy and greed tests.
+
+const HOVER := 28.0       # metres from the rock's surface
+const FULL := 0.95
+
+
+## Whether this ship should farm instead of fight.
+static func wants(ship: Node, econ: Node) -> bool:
+	return "mining" in ship.types and "cargo" in ship.types and not econ.is_base(ship)
+
+
+static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictionary:
+	if seat != "helm" or not ship.alive:
+		return {}
+	var cap: float = econ.capacity(ship)
+	var full: bool = cap <= 0.0 or econ.used(ship.ship_id) >= cap * FULL
+	var dest := Vector3.INF
+	var stop := 0.0
+	var state: String = ship.get_meta("farm_state", "mine")
+	if full or ship.has_meta("retiring"):
+		state = "home"
+		ship.set_meta("farm_rock", -1)  # pick afresh next trip (what the team needs)
+	elif state == "home" and econ.used(ship.ship_id) < 1.0:
+		state = "mine"
+	if state == "home":
+		var best = null
+		for b in econ.team_bases(ship.team):
+			if b.count_alive("dock") > 0 and (best == null or b.global_position.distance_to(ship.global_position) < best.global_position.distance_to(ship.global_position)):
+				best = b
+		if best:
+			dest = best.global_position
+			stop = best.radius + EconDefs.DOCK_RANGE * 0.5
+	if state == "mine" or dest == Vector3.INF:
+		var t := _pick(ship, arena, econ)
+		if t.is_empty():
+			ship.set_meta("farm_state", state)
+			return {"move": Vector3.ZERO, "turn": Vector3.ZERO}
+		dest = t[0]
+		stop = t[1] + HOVER
+	ship.set_meta("farm_state", state)
+	return steer(ship, arena, dest, stop)
+
+
+## Nearest rock or wreck with material, sticky so the bot does not dither.
+static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
+	var cur: int = ship.get_meta("farm_rock", -1)
+	if cur >= 0 and cur < econ.rock_info.size() and econ.rock_info[cur].amount > 0.5:
+		return [arena.rocks[cur][0], arena.rocks[cur][1]]
+	for w in econ.wreck_list():
+		if w.pos.distance_to(ship.global_position) < 400.0:
+			return [w.pos, w.radius]
+	# Mine what the team is short of: Volatiles should be about a third of
+	# the stock by value (recipes need roughly that much).
+	var stock: Dictionary = econ.team_refined(ship.team)
+	EconDefs.add_to(stock, econ.team_raw(ship.team))
+	var fv: float = stock.get("ferrite", 0.0)
+	var vv: float = stock.get("volatiles", 0.0) * EconDefs.MATERIALS.volatiles.value
+	var want := "volatiles" if vv < (fv + vv) * 0.35 else ("ferrite" if vv > (fv + vv) * 0.5 else "")
+	var best := -1
+	var best_d := INF
+	for k in econ.rock_info.size():
+		var r: Dictionary = econ.rock_info[k]
+		if r.amount <= 0.5 or r.get("kind", "rock") == "gas":
+			continue
+		# Prefer rocks no other farmer of the team is on.
+		var taken := false
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if o != ship and o.team == ship.team and o.get_meta("farm_rock", -1) == k:
+				taken = true
+		var d: float = arena.rocks[k][0].distance_to(ship.global_position) * (3.0 if taken else 1.0)
+		if want != "" and r.material != want:
+			d *= 4.0
+		if d < best_d:
+			best_d = d
+			best = k
+	ship.set_meta("farm_rock", best)
+	if best < 0:
+		return []
+	return [arena.rocks[best][0], arena.rocks[best][1]]
+
+
+## Simple flight toward a point, stopping at `stop` metres.
+static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictionary:
+	var to: Vector3 = dest - ship.global_position
+	var dist := to.length()
+	var local: Vector3 = (ship.global_basis.inverse() * to).normalized()
+	var turn := Vector3(clampf(local.y * 3.0, -1, 1), clampf(-local.x * 3.0, -1, 1), 0.0)
+	if local.z > 0.0:
+		turn.y = 1.0 if local.x <= 0.0 else -1.0
+	var move := Vector3.ZERO
+	var speed: float = ship.velocity.length()
+	if dist > stop + 10.0:
+		var facing := local.z < -0.8
+		# Brake ahead of the stop point so the ship does not overshoot.
+		move.z = -1.0 if facing and speed * 2.5 < dist - stop else 0.0
+		if speed * 2.5 >= dist - stop:
+			move = ship.global_basis.inverse() * (-ship.velocity.normalized()) * 0.8
+	else:
+		move = ship.global_basis.inverse() * (-ship.velocity) * 0.3
+		move = move.limit_length(1.0)
+	# A rock in the way: slide sideways past it while still facing the
+	# destination (turning away instead made bots spin in place forever).
+	for rk in arena.rocks:
+		if rk[0].distance_to(dest) < 1.0:
+			continue
+		var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
+		var clear: float = rk[1] + ship.radius + 6.0
+		if rel.z < 0.0 and rel.z > -(clear + 40.0) and Vector2(rel.x, rel.y).length() < clear and -rel.z < dist:
+			var side := Vector2(-rel.x, -rel.y)
+			if side.length() < 0.5:
+				side = Vector2(1, 0)
+			side = side.normalized()
+			move.x = side.x
+			move.y = side.y
+			move.z = minf(move.z, 0.0) * 0.3
+			break
+	return {"move": move, "turn": turn}

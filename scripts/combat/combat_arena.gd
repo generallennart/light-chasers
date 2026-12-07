@@ -18,6 +18,9 @@ const SMOKE_TIMEOUT := 90.0
 
 var ships: Dictionary = {}          # ship_id -> ship node
 var rocks: Array = []               # [position, radius]
+var rock_nodes: Array = []          # parallel to rocks: the rock nodes
+## The economy (scripts/economy/economy.gd) in economy matches, else null.
+var economy: Node = null
 ## Team pings: [{team, pos (world) or ship+local, label, until}]
 var pings: Array = []
 ## peer_id -> {"team", "ship" (seated ship or 0), "seat", "walk" (ship walked on or 0), "hp", "dead"}
@@ -64,6 +67,10 @@ func _ready() -> void:
 	if multiplayer.is_server():
 		_open_log()
 		fleets = Scenarios.fleets(Net.settings)
+	if Scenarios.economy(Net.settings):
+		economy = Economy.new(self)
+		add_child(economy)
+	if multiplayer.is_server():
 		for t in 2:
 			for k in fleets[t].size():
 				_spawn_ship(t, fleets[t][k], k)
@@ -99,8 +106,17 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	for other in fleets[team]:
 		gap = maxf(gap, (DesignLib.get_design(other).cells.size() * 0.35 + 30.0) * CombatShip.CELL)
 	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
-	_spawner.spawn({"id": _next_ship_id, "team": team, "design": design, "design_data": d, "slot": slot, "pos": pos, "yaw": TEAM_YAW[team]})
+	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+
+
+## Host: puts a ship of a design into the world. Returns its id. data = the
+## design dictionary (default: the named design).
+func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0, data := {}) -> int:
+	var id := _next_ship_id
 	_next_ship_id += 1
+	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
+		"slot": slot, "pos": pos, "yaw": yaw})
+	return id
 
 
 func _make_ship(data: Dictionary) -> Node:
@@ -130,7 +146,10 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 	_sync_crew.rpc(crew)
-	_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+	if economy:
+		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
+	else:
+		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
 			ship.queue_free())
@@ -144,7 +163,8 @@ func _add_crew(peer: int) -> void:
 		counts[crew[p].team] += 1
 	var team := 0 if counts[0] <= counts[1] else 1
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
-	_seat_anywhere(peer)
+	if not (economy and economy.on_join(peer)):
+		_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "team": team})
 	_sync_crew.rpc(crew)
 
@@ -163,10 +183,18 @@ func seat_taken(ship_id: int, seat: String) -> bool:
 
 func _seat_anywhere(peer: int) -> bool:
 	var team: int = crew[peer].team
+	# Economy: respawn into a spare ship parked at base first.
+	if economy:
+		var spare: int = economy.spare_for(team)
+		if spare > 0:
+			economy.parked.erase(spare)
+			_put_in_seat(peer, spare, "helm")
+			return true
 	for seat_rank in DesignLib.SEAT_ORDER:
 		for id in _sorted_ship_ids():
 			var s = ships[id]
-			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank):
+			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank) \
+					and not (seat_rank == "helm" and not "thruster" in s.types):  # nobody pilots a base
 				_put_in_seat(peer, id, seat_rank)
 				return true
 	# All seats taken: wake up inside, at the first friendly clone bay.
@@ -899,6 +927,8 @@ func _physics_process(delta: float) -> void:
 		s.pack_interior()
 		_collide_rocks(s)
 	_hurt_crew_inside(delta)
+	if economy:
+		economy.step(delta)
 	_step_projectiles(delta)
 	_step_pod_countdowns()
 	_step_pods(delta)
@@ -1456,7 +1486,7 @@ func _build_world() -> void:
 		if pos.distance_to(TEAM_SPAWNS[0]) < 70 or pos.distance_to(TEAM_SPAWNS[1]) < 70:
 			continue
 		rocks.append([pos, r])
-	WorldArt.populate_rocks(self, rocks, _world_mood, 7)
+	rock_nodes = WorldArt.populate_rocks(self, rocks, _world_mood, 7)
 
 
 # --- Smoke test -------------------------------------------------------------------

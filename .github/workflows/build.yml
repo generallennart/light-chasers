@@ -35,6 +35,12 @@ jobs:
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
+        run: tools/econ_test.sh godot
+
+      - name: Greed test (farming-only team, Behemoth timing, informational)
+        run: tools/econ_test.sh godot greed || true
+
       - name: Balance sim (bots, 20 simulated minutes, informational)
         run: tools/balance_sim.sh godot 1200 || true
 

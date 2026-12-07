@@ -20,7 +20,17 @@ const LIST := [
 	{"name": "Behemoth vs double the value: Lighthouse vs 2 Redoubts + 2 Ravagers", "teams": [["Redoubt", "Ravager", "Ravager", "Redoubt"], ["Lighthouse"]]},
 	{"name": "Juggernaut + counter shuttles vs Behemoth (about 1.2x its value)", "teams": [["Citadel", "Ravager", "Mallet", "Dart"], ["Lighthouse"]]},
 	{"name": "Fast vs fast: Glint + Dart vs Glint + Dart", "teams": [["Glint", "Dart"], ["Glint", "Dart"]]},
+	{"name": "Economy match: mine, print, salvage (thin slice)", "teams": [[], []], "economy": true},
 ]
+
+
+## Economy matches start with an Outpost per team and a ship per player
+## (plus spares) instead of fixed fleets (scripts/economy/). --economy forces it.
+static func economy(settings: Dictionary) -> bool:
+	if "--economy" in OS.get_cmdline_user_args():
+		return true
+	var i: int = clampi(int(settings.get("scenario", 0)), 0, LIST.size() - 1)
+	return LIST[i].get("economy", false)
 
 
 static func names() -> Array:
@@ -31,6 +41,8 @@ static func names() -> Array:
 static func fleets(settings: Dictionary) -> Array:
 	var i: int = clampi(int(settings.get("scenario", 0)), 0, LIST.size() - 1)
 	var teams: Array = LIST[i].teams.duplicate(true)
+	if economy(settings):
+		return [[], []]
 	if i == DUEL:
 		teams = [[str(settings.get("my_ship", "Ranger"))], [str(settings.get("enemy_ship", "Ranger"))]]
 	for t in teams:

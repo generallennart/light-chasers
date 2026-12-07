@@ -489,6 +489,9 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 
 
 func heal_module(i: int, amount: float) -> void:
+	# Economy: rebuilding a destroyed or ghost part costs its recipe once.
+	if hp[i] <= 0.0 and Economy.current and not Economy.current.allow_rebuild(self, i):
+		return
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
 	if hp[i] < max_hp[i]:
 		set_module_hp.rpc(i, minf(max_hp[i], hp[i] + rate))
@@ -534,6 +537,11 @@ func simulate(delta: float, arena: Node) -> void:
 			thrust += Defs.MODULES.thruster.thrust
 	var accel := thrust / mass * 6.0
 	var piloted := false
+	# Bases are ships without thrusters: anchored, they never move or turn.
+	if not "thruster" in types:
+		can_steer = false
+		velocity = Vector3.ZERO
+		ang_velocity = Vector3.ZERO
 	if can_steer and helm.has("pilot"):
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
@@ -623,6 +631,8 @@ func simulate(delta: float, arena: Node) -> void:
 		# Turrets cannot shoot through their own ship's back.
 		if seat != "helm" and (global_basis.inverse() * dir).dot(cell_pos(i).normalized()) < -0.7:
 			continue
+		if Economy.current and not Economy.current.pay_shot(self, i):
+			continue  # Out of ammo: the gun keeps its charge until reloaded.
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		fuel = maxf(0.0, fuel - w.fuel)
 		for b in int(w.burst):

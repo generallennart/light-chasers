@@ -1,0 +1,343 @@
+extends Node
+## Headless economy tests (CI). Run with tools/econ_test.sh.
+##   --econ-test   mine -> haul -> unload -> refine -> print -> ghost parts ->
+##                 ammo -> lose a ship -> salvage the wreck. Exits 0 on pass.
+##   --greed-test  a farming-only team of four upgrades its farmers, then saves
+##                 for a Behemoth (Lighthouse). Prints the minute it can pay and
+##                 the minute it launches (the bible expects ~22 and ~30).
+## Both run in simulated time (--fixed-fps), so 30 minutes take seconds.
+
+var econ: Node
+var arena: Node
+var mode := ""
+var _phase := 0
+var _t0 := 0.0
+var _fails: Array = []
+var _notes: Array = []
+var _ids: Dictionary = {}
+var _greed := {"afford": -1.0, "order": -1.0, "launch": -1.0, "prospectors": [], "next": 0.0}
+const LIMIT_TEST := 900.0
+const LIMIT_GREED := 3600.0
+const FARMERS := 4
+const BIBLE_BEHEMOTH := 10000.0
+
+
+func _ready() -> void:
+	name = "EconTest"
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	print("[econ] test %s started" % mode)
+
+
+func _physics_process(_delta: float) -> void:
+	if not multiplayer.is_server() or econ == null:
+		return
+	# Ships the test orders have no player: let the bots fly them.
+	for id in econ.parked.keys():
+		if arena.ships.has(id) and arena.ships[id].team == 0 and _phase < 10:
+			econ.parked.erase(id)
+	if mode == "econ":
+		_econ_test()
+	else:
+		_greed_test()
+
+
+func _check(ok: bool, what: String) -> void:
+	if ok:
+		_notes.append("PASS " + what)
+	else:
+		_fails.append("FAIL " + what)
+	print("[econ] %s %s" % ["PASS" if ok else "FAIL", what])
+
+
+func _finish() -> void:
+	print("[econ] stats team0 %s" % JSON.stringify(econ.stats[0]))
+	print("[econ] %s: %d passed, %d failed" % ["OK" if _fails.is_empty() else "FAILED", _notes.size(), _fails.size()])
+	get_tree().quit(0 if _fails.is_empty() else 1)
+
+
+func _st(key: String) -> float:
+	return econ.stats[0].get(key, 0.0)
+
+
+func _rock_near(team: int) -> Vector3:
+	var home: Vector3 = arena.TEAM_SPAWNS[team]
+	var best := Vector3.ZERO
+	var best_d := INF
+	for k in econ.rock_info.size():
+		if econ.rock_info[k].amount > 50.0:
+			var d: float = arena.rocks[k][0].distance_to(home)
+			if d < best_d:
+				best_d = d
+				best = arena.rocks[k][0]
+	return best
+
+
+# --- Loop test --------------------------------------------------------------------
+
+func _econ_test() -> void:
+	var t: float = econ.time
+	if t > LIMIT_TEST:
+		_check(false, "test finished within %d simulated seconds (stuck in phase %d)" % [LIMIT_TEST, _phase])
+		_finish()
+		return
+	match _phase:
+		0:
+			var bank: Dictionary = econ.team_refined(0)
+			_check(econ.yard_of(0) != null, "team 0 has an Outpost with a shipyard")
+			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
+			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
+			_phase = 1
+		1:
+			var f = arena.ships.get(_ids.farmer)
+			if f and econ.used(f.ship_id) >= econ.capacity(f) * 0.9:
+				_check(true, "the Gleaner mines until its hold is full (%.0fs, %d units of space)" % [t, int(econ.capacity(f))])
+				_ids.unloaded0 = _st("unloaded")
+				_phase = 2
+		2:
+			if _st("unloaded") > _ids.unloaded0 + 20.0:
+				_check(true, "full hold flown home and unloaded at the dock (%.0fs)" % t)
+				_phase = 3
+		3:
+			if _st("refined") > 30.0:
+				_check(true, "the Outpost refines raw into refined (%.0f value so far)" % _st("refined"))
+				_ids.before = _st("spent")
+				var q: Dictionary = econ.quote(0, "Prospector")
+				_check(q.full, "the starting bank pays a Prospector in full (%d value, %ds)" % [int(q.value), int(q.time)])
+				econ.order_print(0, "Prospector")
+				_ids.print_value = q.value
+				_t0 = t
+				_phase = 4
+		4:
+			var pid := _find("Prospector")
+			if pid > 0:
+				var spent: float = _st("spent") - _ids.before
+				_check(t - _t0 >= EconDefs.print_time(_ids.print_value) - 0.5, "printing took %.0fs (1 s per 20 value)" % (t - _t0))
+				_check(absf(spent - _ids.print_value) < 1.0, "the price came out of team storage (about %d)" % int(spent))
+				_ids.prospector = pid
+				# Empty most of the storage, then order a Vanguard: ghost parts.
+				var h: Dictionary = econ.hold(econ.yard_of(0).ship_id)
+				h.ref = {"ferrite": 260.0, "volatiles": 90.0}
+				h.raw = {}
+				var q: Dictionary = econ.quote(0, "Vanguard")
+				_check(q.ok and q.ghosts > 0, "a short bank can pay a Vanguard's flying core but not %d parts" % q.ghosts)
+				econ.order_print(0, "Vanguard")
+				econ.launch_now(0, "Vanguard")
+				_phase = 5
+		5:
+			var vid := _find("Vanguard")
+			if vid > 0:
+				var v = arena.ships[vid]
+				var g := 0
+				for i in v.types.size():
+					if v.ghost[i] == 1:
+						g += 1
+				_check(g > 0 and v.alive and v.count_brains() > 0 and v.count_alive("reactor") > 0, "the Vanguard launched with %d ghost parts and a working helm and reactor" % g)
+				_ids.vanguard = vid
+				# Ammo: a cannon has a 3-shot magazine, then needs shells.
+				var ci: int = v.types.find("cannon")
+				var shots := 0
+				while econ.pay_shot(v, ci) and shots < 10:
+					shots += 1
+				_check(shots == EconDefs.MAGAZINE, "a cannon fires %d shells from its magazine, then stops" % shots)
+				_ids.cannon = ci
+				_ids.ghosts0 = g
+				var h: Dictionary = econ.hold(econ.yard_of(0).ship_id)
+				h.ref = {"ferrite": 1500.0, "volatiles": 600.0}
+				_t0 = t
+				_phase = 6
+		6:
+			# Hold the Vanguard at the dock: it rearms and its ghosts fill in.
+			var v = arena.ships.get(_ids.vanguard)
+			if v == null:
+				_check(false, "the Vanguard survives at the dock")
+				_finish()
+				return
+			var y: Node = econ.yard_of(0)
+			v.position = y.global_position + Vector3(0, 25, 0)
+			v.velocity = Vector3.ZERO
+			var g := 0
+			for i in v.types.size():
+				if v.ghost[i] == 1:
+					g += 1
+			if econ.magazine(v, _ids.cannon) >= EconDefs.MAGAZINE and g < _ids.ghosts0 and t - _t0 > 10.0:
+				_check(true, "docked: magazine refilled from team storage, ghosts %d -> %d" % [_ids.ghosts0, g])
+				_phase = 7
+		7:
+			# Kill the Vanguard: no free rebuild, a wreck instead.
+			var v = arena.ships.get(_ids.vanguard)
+			if v and v.alive:
+				var ri: int = v.types.find("reactor")
+				v.damage_module(ri, 10000.0, 0.0, arena)
+				_ids.wrecks0 = econ.wrecks.size()
+				_t0 = t
+				_phase = 8
+		8:
+			if t - _t0 > 25.0:
+				_check(_find("Vanguard") == 0, "a destroyed ship is not rebuilt for free")
+				_check(econ.wrecks.size() > 0, "it left a wreck worth %d" % int(_wreck_value()))
+				# Send the Prospector to the wreck: it salvages before rocks.
+				var w: Dictionary = econ.wreck_list()[0]
+				var p = arena.ships.get(_ids.prospector)
+				if p:
+					econ.hold(p.ship_id).raw = {}
+					econ.hold(p.ship_id).ref = {}
+					p.position = w.pos + Vector3(0, 0, w.radius + 30.0)
+					p.velocity = Vector3.ZERO
+				_phase = 9
+		9:
+			if _st("salvaged") > 5.0:
+				_check(true, "the Prospector's mining laser salvages the wreck (%.0f value)" % _st("salvaged"))
+				_phase = 10
+		10:
+			# G's rule: no free fallback ships. Players start in a ship and the
+			# base gets spares = 51% of the team's players, rounded.
+			for peer in [77, 78, 79]:
+				arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0}
+				econ.on_join(peer)
+			_check(arena.crew[77].ship != 0 and arena.crew[79].ship != 0, "joining players get a starting ship each")
+			_check(econ.spares_made[0] == 2, "3 players -> %d spare ships at base (51%%, rounded)" % econ.spares_made[0])
+			_ids.spares = econ.parked.keys()
+			var s = arena.ships[arena.crew[77].ship]
+			s.damage_module(s.types.find("reactor"), 10000.0, 0.0, arena)
+			_t0 = t
+			_phase = 11
+		11:
+			var c: Dictionary = arena.crew[77]
+			if c.dead <= 0.0 and c.ship != 0:
+				_check(c.ship in _ids.spares, "a player who lost their ship respawns into a spare at base")
+				_check(not econ.parked.has(c.ship), "the spare is no longer parked once taken")
+				_finish()
+			elif t - _t0 > 30.0:
+				_check(false, "a player who lost their ship respawns into a spare at base")
+				_finish()
+
+
+func _find(design: String) -> int:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.design.name == design:
+			return id
+	return 0
+
+
+func _wreck_value() -> float:
+	var v := 0.0
+	for id in econ.wrecks:
+		v += EconDefs.value_of(econ.wrecks[id].pool)
+	return v
+
+
+# --- Greed test -------------------------------------------------------------------
+
+func _greed_test() -> void:
+	var t: float = econ.time
+	if _phase == 0:
+		for k in FARMERS:
+			arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3((k - 1.5) * 30.0, 0, -40), arena.TEAM_YAW[0])
+		_phase = 1
+		print("[econ] greed: 4 free Gleaner farm; upgrade to Prospectors when affordable; then save for a Lighthouse (%d value)" % int(EconDefs.design_value(DesignLib.get_design("Lighthouse"))))
+	if t > LIMIT_GREED:
+		_check(false, "the farming team launched a Behemoth within 60 minutes")
+		_finish()
+		return
+	if t < _greed.next:
+		return
+	_greed.next = t + 2.0
+	var pros := _count("Prospector")
+	var busy: bool = not econ.prints.is_empty()
+	if int(t) % 60 < 2 and _greed.order > 0.0 and not econ.prints.is_empty():
+		var j: Dictionary = econ.prints[0]
+		print("[econ] greed print %s part %d/%d next cost %s work %.0f" % [j.design, j.next, j.order.size(), str(j.costs[mini(j.next, j.costs.size() - 1)]), j.work])
+	if int(t) % 60 < 2:
+		var st: Dictionary = econ.team_refined(0)
+		var mining := 0
+		var lasers := 0
+		for b in econ.beams:
+			mining += 1
+		for id in arena.ships:
+			if arena.ships[id].team == 0:
+				lasers += arena.ships[id].types.count("mining")
+		for id in arena.ships:
+			var sh = arena.ships[id]
+			if sh.team == 0 and "mining" in sh.types:
+				var rk: int = sh.get_meta("farm_rock", -1)
+				print("[econ]   ship %d brains %d manned %s in %s state %s rock %d %s dist %.0f hold %d/%d speed %.1f pos %s thr %d acc %.2f" % [id, sh.count_brains(), str(sh.helm_manned), str(sh.inputs.get("helm", {})), sh.get_meta("farm_state", "?"), rk, econ.rock_info[rk].material if rk >= 0 else "-", arena.rocks[rk][0].distance_to(sh.global_position) - arena.rocks[rk][1] if rk >= 0 else -1.0, int(econ.used(id)), int(econ.capacity(sh)), sh.velocity.length(), str(sh.global_position.snapped(Vector3.ONE)), sh.count_alive("thruster"), sh.total_cells])
+				print("[econ]     alive %s angv %s fuel %.0f online %s" % [str(sh.alive), str(sh.ang_velocity), sh.fuel, str(sh.online)])
+		print("[econ] greed min %d: storage F%d V%d, prospectors %d, mined %d, lasers busy %d/%d, rocks left %d%%" % [int(t / 60.0), int(st.get("ferrite", 0)), int(st.get("volatiles", 0)), pros, int(_st("mined")), mining, lasers, int(_rocks_left() * 100)])
+	if busy and _greed.order < 0.0:
+		return
+	if pros < FARMERS:
+		if econ.quote(0, "Prospector").full:
+			econ.order_print(0, "Prospector")
+			_greed.prospectors.append(snappedf(t / 60.0, 0.1))
+			_retire_gleaner.call_deferred()
+		return
+	if _greed.order < 0.0:
+		var q: Dictionary = econ.quote(0, "Lighthouse")
+		_greed.order = t
+		econ.order_print(0, "Lighthouse")
+		print("[econ] greed: four Prospectors farming; Lighthouse ordered at minute %.1f (paid part by part as income arrives)" % (t / 60.0))
+		return
+	if _greed.launch < 0.0 and _find("Lighthouse") > 0:
+		_greed.launch = t
+		print("[econ] greed: Prospectors printed at minutes %s" % str(_greed.prospectors))
+		print("[econ] greed: preset Lighthouse (%d value) LAUNCHED at minute %.1f" % [int(EconDefs.design_value(DesignLib.get_design("Lighthouse"))), t / 60.0])
+	# The bible prices a Behemoth at about 10,000. Keep farming and note when
+	# the team's total income (bank + mined) has paid for four Prospectors and
+	# a 10,000 Behemoth, plus its 8-minute print.
+	if _greed.launch >= 0.0:
+		# Stand-in for the big print absorbing refined stock as it arrives.
+		for b in econ.team_bases(0):
+			econ.hold(b.ship_id).ref = {}
+		var income: float = econ.start_bank() + _st("mined")
+		var need: float = BIBLE_BEHEMOTH + EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
+		if _greed.afford < 0.0 and income >= need:
+			_greed.afford = t
+			# Printing runs part by part alongside income, so it launches when the
+			# last part is paid, or 8 minutes after ordering if that is later.
+			var launch := maxf(t / 60.0, _greed.order / 60.0 + EconDefs.print_time(BIBLE_BEHEMOTH) / 60.0)
+			print("[econ] greed: a 10,000-value Behemoth ordered at minute %.1f is fully paid and launches about minute %.1f (bible: ~30). Income %.0f value/min from 4 Prospectors" % [_greed.order / 60.0, launch, _st("mined") / maxf(t / 60.0, 1.0)])
+			_check(launch > 20.0 and launch < 45.0, "greed timing: bible-size Behemoth launches in minute 20-45 (%.1f)" % launch)
+			_finish()
+
+
+func _count(design: String) -> int:
+	var n := 0
+	for id in arena.ships:
+		if arena.ships[id].alive and arena.ships[id].design.name == design:
+			n += 1
+	return n
+
+
+## When a Prospector is ordered, one Gleaner pilot will switch to it: the
+## Gleaner flies home and is parked (removed) once its hold is empty.
+func _retire_gleaner() -> void:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.design.name == "Gleaner" and not s.has_meta("retiring"):
+			s.set_meta("retiring", true)
+			econ.mining_off[id] = true
+			_park(s)
+			return
+
+
+func _park(s: Node) -> void:
+	while is_instance_valid(s) and (econ.used(s.ship_id) > 0.5 or econ.docked_base(s) == null):
+		s.set_meta("farm_state", "home")
+		econ.hold(s.ship_id)  # keep the hold alive
+		await get_tree().physics_frame
+		if econ.used(s.ship_id) <= 0.5 and econ.docked_base(s) != null:
+			break
+	if is_instance_valid(s):
+		econ.cargo.erase(s.ship_id)
+		s.queue_free()
+
+
+func _rocks_left() -> float:
+	var a := 0.0
+	var b := 0.0
+	for r in econ.rock_info:
+		a += r.amount
+		b += r.start
+	return a / maxf(b, 1.0)

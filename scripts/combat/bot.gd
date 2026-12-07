@@ -9,6 +9,12 @@ const ENGAGE_RANGE := 480.0
 static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if not ship.alive:
 		return {}
+	# Economy matches: spare ships wait at base for a player; ships with
+	# mining lasers farm instead of fighting.
+	if arena.economy and arena.economy.parked.has(ship.ship_id):
+		return {}
+	if arena.economy and FarmBot.wants(ship, arena.economy):
+		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)
 	if target == null or not target.alive or target.team == ship.team:
 		target = _target(ship, arena)

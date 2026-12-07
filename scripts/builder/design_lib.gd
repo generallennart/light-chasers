@@ -34,12 +34,14 @@ const BIBLE := {
 	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
 	"pod": {"value": 55, "cp": 2},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
+	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
 }
 
 ## Two-letter codes used by the text layouts in designs.gd.
 const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "command", "R": "reactor", "T": "thruster",
 	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
-	"M": "medbay", "O": "pod", "N": "mining", "Q": "cargo", "Y": "scanner", "Z": "deep_scanner"}
+	"M": "medbay", "O": "pod", "N": "mining", "Q": "cargo", "Y": "scanner", "Z": "deep_scanner",
+	"F": "refinery", "J": "dock", "A": "yard"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
@@ -168,6 +170,9 @@ static func seats_of(cells: Array) -> Array:
 
 ## Bible classes follow crew stations (seats), tile count breaks ties.
 static func class_of(cells: Array) -> String:
+	# Bases are ships without thrusters (economy: a dock makes it a base).
+	if cells.any(func(c): return c[0] == "dock") and not cells.any(func(c): return c[0] == "thruster"):
+		return "Base"
 	var seats := seats_of(cells).size()
 	var tiles := owners(cells).size()
 	if seats >= 5 or tiles >= 180:

@@ -525,5 +525,19 @@ const CATEGORIES := {
 }
 
 ## Order shown in menus: by category, then the Behemoth and test ships.
-const ORDER := ["Frame S", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Glint", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Lighthouse", "Mallet"]
-const ALL := {"Frame S": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Glint": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET}
+## Stand-in home base for economy matches until the galaxy thread's Outpost
+## lands: a ship without thrusters. Q cargo, F refinery, J dock, A shipyard.
+const OUTPOST := {
+	"name": "Outpost", "category": "Base", "size": "L",
+	"note": "Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, clone bays.",
+	"layers": {0: [
+		". Q Q Q Q Q . ",
+		"Q F J A J F Q ",
+		"Q h B W B h Q ",
+		"Q F h R h M Q ",
+		"Q Q Q Q Q Q Q ",
+	]},
+}
+
+const ORDER := ["Frame S", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Glint", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Lighthouse", "Mallet", "Outpost"]
+const ALL := {"Frame S": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Glint": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET, "Outpost": OUTPOST}

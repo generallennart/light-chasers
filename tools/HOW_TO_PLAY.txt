@@ -210,3 +210,26 @@ SHIP BUILDER (menu button "Ship builder"):
   code on the clipboard for Discord; Paste code loads one.
   TEST (T) saves and flies the ship at once against the ship you pick:
   fighting back, holding still, or flying without shooting.
+
+ECONOMY MATCH (scenario "Economy match", first test of the real game loop):
+  Each team has an Outpost (a base: a ship without thrusters). You start in
+  a free ship; the base also holds spare ships, about one for every two
+  players. Lose your ship and you respawn into a spare, or join a teammate.
+  There is no free rebuild: a lost ship is gone, its wreck stays 20 min.
+  MINE: ships with a mining laser mine the rock or wreck they point at
+    within 120 m (N switches the miners on/off). Ferrite rocks carry small
+    square studs, Volatiles (ice) rocks small droplets.
+  HAUL: raw ore fills your cargo bays (raw takes 3x the room). Fly within
+    about 100 m of your Outpost to dock: cargo unloads, the Outpost refines
+    it, your ship rearms and gets repaired.
+  PRINT (Y): the shipyard prints any design. Parts are paid from team
+    storage as the frame grows (1 s per 20 value). "Launch now" flies a
+    half-built ship as soon as helm, reactor and thrusters exist; the rest
+    are ghost parts that fill in at a dock.
+  AMMO: cannons and rockets hold 3 shots; crew reload from cargo
+    (a shell = 3 Ferrite + 2 Volatiles), docks rearm from team storage.
+    Lasers cost no material.
+  SALVAGE: point a mining laser at a wreck. Your own wrecks give back
+    nearly everything; enemy wrecks about a third.
+  Top left: team storage and your ship's cargo (square = Ferrite,
+  droplet = Volatiles).
