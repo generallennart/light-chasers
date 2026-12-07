@@ -134,7 +134,8 @@ CONTROL: like Cosmoteer's command points. The helm gives 10 control while
          FIRST or BOARDING. A system works just as well whoever runs it;
          control only decides whether it runs at all. More crew = more on.
          When the pilot stands up (to refuel or fight boarders), whatever
-         is on stays on until someone sits down again.
+         is on stays on for about 12 seconds, then the helm's control is
+         gone until someone sits down again.
 SCANNERS: a SCANNER module lets your ship look inside the enemy you lock
          (within 700 m): its hull opens up in the target view and you see
          every room, so you find their reactor and helm. A DEEP SCANNER also

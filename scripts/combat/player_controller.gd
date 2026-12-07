@@ -950,7 +950,7 @@ func _control_line(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		line += " (P to change)"
 	elif not ship.helm_manned:
-		line += "   PILOT SEAT EMPTY: systems held, no changes until someone sits"
+		line += "   PILOT SEAT EMPTY: systems switch off soon unless someone sits"
 	var off: String = ship.offline_summary()
 	if off != "":
 		line += "   OFF: " + off

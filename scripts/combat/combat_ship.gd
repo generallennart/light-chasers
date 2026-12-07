@@ -57,6 +57,8 @@ var cp_mode := 0
 var crew_aboard := 0
 ## Host: someone (player or bot) sits in the pilot seat. Synced.
 var helm_manned := false
+## Host: seconds the pilot seat has been empty (systems hold for a while).
+var helm_empty_for := 0.0
 var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
 ## byte per weapon, so big ships stay under the network packet size.
@@ -840,8 +842,11 @@ static func cp_group(type: String) -> String:
 ## Host: switch systems on in the pilot's priority order until the budget
 ## runs out. Broken parts cost nothing (Cosmoteer).
 func assign_control() -> void:
-	if not helm_manned and Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size():
-		return   # nobody at the helm: what was on keeps running on stored power
+	if helm_manned:
+		helm_empty_for = 0.0
+	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
+		helm_empty_for += get_physics_process_delta_time()
+		return   # nobody at the helm: what was on runs on stored power for a bit
 	online.resize(types.size())
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():

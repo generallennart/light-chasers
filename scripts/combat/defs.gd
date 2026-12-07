@@ -13,8 +13,10 @@ enum Dmg { LASER, BALLISTIC, ROCKET }
 ## Equally effective whoever runs them: control decides IF a system works.
 const CP_PER_PLAYER := 4
 ## Pilot stands up (to refuel, fight boarders): systems that were on stay on,
-## running on stored power, until the seat is taken again. false = they drop.
+## running on stored power, for CP_HOLD_SECONDS ("only for a bit", G), then
+## the helm's control is gone until someone sits down again.
 const CP_HOLD_WHEN_HELM_EMPTY := true
+const CP_HOLD_SECONDS := 12.0
 ## An offline gun bleeds its charge at this fraction of its charge time per
 ## second instead of losing it at once.
 const CP_OFFLINE_DRAIN := 0.5

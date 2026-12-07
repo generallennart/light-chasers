@@ -1590,6 +1590,12 @@ func _run_crew_test() -> void:
 		fails.append("an empty helm still gave control")
 	if Defs.CP_HOLD_WHEN_HELM_EMPTY and own.cp_used != was_on:
 		fails.append("systems dropped when the pilot stood up")
+	own.helm_empty_for = Defs.CP_HOLD_SECONDS + 1.0
+	own.assign_control()
+	if own.cp_used > Defs.CP_PER_PLAYER:
+		fails.append("systems kept running long after the pilot left")
+	own.helm_manned = true
+	own.assign_control()
 	own.helm_manned = true
 	own.cp_mode = 1   # guns first
 	own.assign_control()
