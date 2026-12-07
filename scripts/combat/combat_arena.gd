@@ -806,6 +806,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("vel", vel)
 	m.set_meta("weapon", weapon)
 	m.set_meta("target", target)
+	m.set_meta("owner", owner)
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 

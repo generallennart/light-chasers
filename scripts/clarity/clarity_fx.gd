@@ -23,7 +23,9 @@ var _warn_mesh: ImmediateMesh
 var _warn_inst: MeshInstance3D
 var _tick := 0.0
 var _batch: Dictionary = {}      # my current volley: {start, last, hits, misses, notes}
-var incoming: Array = []         # [[eta, weapon, color]]
+var incoming: Array = []         # [[eta, weapon]]
+## Enemy ships with shots on the way to you right now: ship_id -> true.
+var shooters: Dictionary = {}
 
 
 func _ready() -> void:
@@ -364,6 +366,7 @@ func volley_text() -> String:
 func _update_incoming() -> void:
 	_warn_mesh.clear_surfaces()
 	incoming.clear()
+	shooters.clear()
 	var mine := _my_ship()
 	if mine == null or not Clarity.incoming:
 		return
@@ -386,6 +389,7 @@ func _update_incoming() -> void:
 		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
 			continue
 		incoming.append([t, m.get_meta("weapon")])
+		shooters[m.get_meta("owner", 0)] = true
 		if not started:
 			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 			started = true
