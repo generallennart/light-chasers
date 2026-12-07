@@ -238,6 +238,7 @@ var _cutaway := -999
 
 
 func set_cutaway(on: bool, deck := 0) -> void:
+	# (deck: interior shows decks up to it; the hull is outside-only either way)
 	var key := deck if on else -999
 	if key == _cutaway or _meshes.is_empty():
 		return
@@ -246,11 +247,20 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		interior.visible = on
 		if on:
 			interior.show_up_to(deck)
+	# The hull is not hidden but moved to a render layer that only the
+	# OUTSIDE window sees: you walk in the opened ship, the window shows
+	# the real hull taking hits.
 	for i in _meshes.size():
 		var node: Node3D = _meshes[i]
-		var box: Node3D = node.get_child(0)
-		box.visible = not on
-		node.visible = not on or cells[i].y <= deck
+		node.visible = true
+		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+
+
+static func _set_layers(n: Node, mask: int) -> void:
+	if n is VisualInstance3D:
+		n.layers = mask
+	for c in n.get_children():
+		_set_layers(c, mask)
 
 
 const FRIEND_HULL := Color("2f7cff")

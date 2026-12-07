@@ -111,7 +111,7 @@ func _update_damage() -> void:
 func _emitter(state: int) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE * (0.55 if state != 3 else 0.18)
+	quad.size = Vector2.ONE * (0.55 if state != 3 else 0.18) * Clarity.FX
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
@@ -122,7 +122,7 @@ func _emitter(state: int) -> CPUParticles3D:
 	p.mesh = quad
 	p.local_coords = false
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = 0.35
+	p.emission_sphere_radius = 0.35 * Clarity.FX
 	p.direction = Vector3.UP
 	p.spread = 35.0
 	p.gravity = Vector3.ZERO
@@ -131,8 +131,8 @@ func _emitter(state: int) -> CPUParticles3D:
 		1:
 			p.amount = 10
 			p.lifetime = 1.4
-			p.initial_velocity_min = 0.8
-			p.initial_velocity_max = 1.6
+			p.initial_velocity_min = 0.8 * Clarity.FX
+			p.initial_velocity_max = 1.6 * Clarity.FX
 			p.scale_amount_min = 1.0
 			p.scale_amount_max = 2.2
 			ramp.set_color(0, Color(0.75, 0.75, 0.75, 0.55))
@@ -140,8 +140,8 @@ func _emitter(state: int) -> CPUParticles3D:
 		2:
 			p.amount = 22
 			p.lifetime = 1.0
-			p.initial_velocity_min = 1.2
-			p.initial_velocity_max = 2.5
+			p.initial_velocity_min = 1.2 * Clarity.FX
+			p.initial_velocity_max = 2.5 * Clarity.FX
 			p.scale_amount_min = 1.0
 			p.scale_amount_max = 2.6
 			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
@@ -153,8 +153,8 @@ func _emitter(state: int) -> CPUParticles3D:
 			p.lifetime = 0.7
 			p.explosiveness = 0.3
 			p.spread = 180.0
-			p.initial_velocity_min = 1.5
-			p.initial_velocity_max = 4.0
+			p.initial_velocity_min = 1.5 * Clarity.FX
+			p.initial_velocity_max = 4.0 * Clarity.FX
 			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			ramp.set_color(0, Color(1.0, 0.9, 0.5, 1.0))
 			ramp.set_color(1, Color(1.0, 0.3, 0.0, 0.0))
@@ -300,7 +300,7 @@ func _update_trails() -> void:
 			_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			any = true
 		var col: Color = m.material_override.albedo_color
-		var w: float = 0.35 if m.get_meta("weapon") == "laser" else 0.6
+		var w: float = (0.35 if m.get_meta("weapon") == "laser" else 0.6) * Clarity.FX
 		# Enemy trails are DASHED (fixed in space): a shape cue on top of
 		# colour, so colour-blind players never rely on hue alone.
 		var dashed: bool = int(m.get_meta("rel", 0)) == 3
@@ -373,7 +373,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	ring.material_override = mat
 	ring.rotation_degrees.x = 90.0
 	root.add_child(ring)
-	root.scale = Vector3.ONE * (1.4 if broke else 1.0)
+	root.scale = Vector3.ONE * (1.4 if broke else 1.0) * Clarity.FX
 	var tw := root.create_tween()
 	tw.tween_property(root, "scale", root.scale * 0.6, 0.25).from(root.scale * 2.2)
 	tw.tween_interval(PIN_TIME * 0.6)
@@ -385,7 +385,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 func _debris(pos: Vector3, ship: Node) -> void:
 	var p := CPUParticles3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3.ONE * 0.3
+	box.size = Vector3.ONE * 0.3 * Clarity.FX
 	var mat := StandardMaterial3D.new()
 	var me: Dictionary = controller.my()
 	mat.albedo_color = Clarity.glow(ship.team).darkened(0.3)
@@ -400,8 +400,8 @@ func _debris(pos: Vector3, ship: Node) -> void:
 	p.lifetime = 1.6
 	p.spread = 180.0
 	p.gravity = Vector3.ZERO
-	p.initial_velocity_min = 3.0
-	p.initial_velocity_max = 9.0
+	p.initial_velocity_min = 3.0 * Clarity.FX
+	p.initial_velocity_max = 9.0 * Clarity.FX
 	p.angular_velocity_min = -360.0
 	p.angular_velocity_max = 360.0
 	p.scale_amount_min = 0.6
