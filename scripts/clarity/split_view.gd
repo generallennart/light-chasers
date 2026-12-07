@@ -17,6 +17,9 @@ extends Control
 ## tile for the crew. Click a card's title bar to lock that ship. No modes.
 
 const TILT := 0.42          # radians the card cameras look down onto the plane
+## Cards swing this far from pure side-on toward YOUR side, so the faces
+## your guns can reach are the ones you see (G: "know what you can hit").
+const SWING := 0.55
 const FOV := 32.0
 const FIT := 1.35           # ship radius * FIT fills half the view width
 const CARD_RANGE := 450.0
@@ -34,6 +37,8 @@ var more := 0                        # relevant enemies without a card
 var hover_ship: Node = null
 var hover_tile := -1
 var hover_card := -1                 # card whose title bar is under the cursor
+var hit_tile := -1                   # what a shot from your ship would really hit
+var hit_shield := false              # ...or a shield arc that faces you first
 ## World point under the cursor that gunners aim at (with lead), or null.
 var aim_point = null
 var _aim_view := 0
@@ -175,6 +180,8 @@ func _side_basis(i: int, line: Vector3, delta: float) -> Basis:
 		up = mine.global_basis.y
 	var y := (up - line * line.dot(up)).normalized()
 	var want := Basis(line, y, line.cross(y)).rotated(line, -TILT).orthonormalized()
+	if i >= 1:
+		want = want.rotated(y, -SWING).orthonormalized()
 	var k := clampf(1.0 - exp(-delta * 5.0), 0.0, 1.0)
 	_bases[i] = Basis(_bases[i].get_rotation_quaternion().slerp(want.get_rotation_quaternion(), k)).orthonormalized()
 	return _bases[i]
@@ -268,6 +275,8 @@ func _update_hover(me: Dictionary) -> void:
 	hover_ship = null
 	hover_tile = -1
 	hover_card = -1
+	hit_tile = -1
+	hit_shield = false
 	aim_point = null
 	var seat: String = me.get("seat", "")
 	if mine == null:
@@ -303,6 +312,12 @@ func _update_hover(me: Dictionary) -> void:
 	var point: Vector3
 	if hover_ship:
 		point = hover_ship.global_transform * hover_ship.cell_pos(hover_tile)
+		# From where you are, does the shot reach that tile, or does
+		# something in front (or a shield arc facing you) take it first?
+		var fdir: Vector3 = (point - mine.global_position).normalized()
+		var from: Vector3 = point - fdir * (hover_ship.radius * 2.0 + 3.0)
+		hit_tile = hover_ship.raycast_module(from, point + fdir * 0.4 * hover_ship.CELL)
+		hit_shield = hover_ship.shield_arc_for(mine.global_position, 0.05) >= 0
 	else:
 		# Free fire: at the depth of the card's ship, or of the primary target.
 		var center: Vector3 = mine.global_position - mine.global_basis.z * 150.0
@@ -394,11 +409,31 @@ func _draw() -> void:
 			if p == null or not _rects[i].has_point(p):
 				continue
 			var r := _tile_px(i, hover_ship) * 0.6 + 4.0
-			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color(1, 1, 1), false, 2.0)
+			var covered: bool = hit_tile >= 0 and hit_tile != hover_tile
+			if covered:
+				_dashed_box(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color(1, 1, 1, 0.8))
+				# The tile that will really take the shot from where you are.
+				var hw: Vector3 = hover_ship.global_transform * hover_ship.cell_pos(hit_tile)
+				var hp2 = _project(i, hw)
+				if hp2 != null:
+					draw_rect(Rect2(hp2 - Vector2(r, r), Vector2(r, r) * 2.0), Color(1, 1, 1), false, 3.0)
+					draw_line(hp2, p, Color(1, 1, 1, 0.5), 1.5)
+			else:
+				draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color(1, 1, 1), false, 2.0)
 			if i == _aim_view:
 				var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
-				_label(font, p + Vector2(r + 6, -r), "%s  %d%%" % [hover_ship.types[hover_tile].to_upper(), roundi(frac * 100)], Color.WHITE, 18)
-				_label(font, p + Vector2(r + 6, -r + 20), "click: fire   right click: declare for crew", Color(1, 1, 1, 0.7), 13)
+				var note := "click: fire   right click: declare for crew"
+				if covered:
+					note = "COVERED from where you are: hits %s first" % hover_ship.types[hit_tile].to_upper()
+				if hit_shield:
+					note = ("SHIELD facing you takes it first.  " if not covered else "SHIELD first, then %s.  " % hover_ship.types[hit_tile].to_upper()) + "Move around it or break the arc"
+				# Keep the text inside the view: flip to the left side if needed.
+				var nw := font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				var lx: float = p.x + r + 6.0
+				if lx + nw > _rects[i].end.x - 6.0:
+					lx = maxf(_rects[i].position.x + 6.0, p.x - r - 6.0 - nw)
+				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [hover_ship.types[hover_tile].to_upper(), roundi(frac * 100)], Color.WHITE, 18)
+				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
 	if controller.my().get("seat", "") == "helm":
 		var reach: float = mine.global_position.distance_to(target.global_position) if target else 150.0
@@ -551,8 +586,68 @@ func _card(c: int, font: Font) -> void:
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
 	_ship_parts(i, s, font)
 	_facing(i, s)
+	_you_marker(i, s, font)
 	if c == 0 and more > 0:
 		_label(font, Vector2(hr.position.x + 14, hr.end.y - 10), "+%d more enemies nearby (radar)" % more, Color(1, 1, 1, 0.6), 13)
+
+
+## Where YOU are seen from this card: an arrow on the card's edge pointing
+## back at your ship, with a faint line of fire onto the target, so it is
+## clear which side of the target faces your guns.
+func _you_marker(i: int, s: Node, font: Font) -> void:
+	var hr := _rects[i]
+	var area := Rect2(hr.position + Vector2(10, TITLE_H + 30), hr.size - Vector2(20, TITLE_H + 40))
+	var tc = _project(i, s.global_position)
+	if tc == null:
+		return
+	# Direction on screen from the target toward your ship.
+	var toward: Vector3 = s.global_position + (mine.global_position - s.global_position).normalized() * s.radius * 3.0
+	var tp = _project(i, toward)
+	if tp == null:
+		return
+	var dir: Vector2 = (tp - tc).normalized()
+	if dir.length() < 0.1:
+		return
+	# Walk from the target to the card's edge.
+	var t := INF
+	for a in 2:
+		if absf(dir[a]) > 1e-4:
+			var lim: float = (area.end[a] if dir[a] > 0.0 else area.position[a])
+			t = minf(t, (lim - tc[a]) / dir[a])
+	var edge: Vector2 = tc + dir * t
+	var col := Clarity.glow(mine.team)
+	# Line of fire: a soft wedge from the edge onto the target.
+	var side := dir.orthogonal() * maxf(10.0, _tile_px(i, s) * s.radius * 0.45)
+	draw_colored_polygon(PackedVector2Array([edge, tc + side, tc - side]), Color(col, 0.06))
+	_dash_line(edge, tc + dir * (_tile_px(i, s) * s.radius * 0.9), Color(col, 0.55), 1.5)
+	# The arrow and label, pointing out toward your ship.
+	var tip := edge
+	var back := edge - dir * 18.0
+	draw_colored_polygon(PackedVector2Array([tip, back + dir.orthogonal() * 10.0, back - dir.orthogonal() * 10.0]), col)
+	var dist: float = mine.global_position.distance_to(s.global_position)
+	var label := "YOU  %d m" % roundi(dist)
+	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var lp := back - dir * 14.0 - Vector2(lw / 2.0, -5.0)
+	lp.x = clampf(lp.x, area.position.x, area.end.x - lw)
+	lp.y = clampf(lp.y, area.position.y + 12.0, area.end.y)
+	_label(font, lp, label, col, 15)
+
+
+func _dash_line(a: Vector2, b: Vector2, col: Color, w: float) -> void:
+	var len := a.distance_to(b)
+	if len < 1.0:
+		return
+	var d := (b - a) / len
+	var x := 0.0
+	while x < len:
+		draw_line(a + d * x, a + d * minf(x + 7.0, len), col, w)
+		x += 12.0
+
+
+func _dashed_box(r: Rect2, col: Color) -> void:
+	var pts := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for k in 4:
+		_dash_line(pts[k], pts[(k + 1) % 4], col, 2.0)
 
 
 ## A strip from you (left) to the card's ship (right) with every shot in

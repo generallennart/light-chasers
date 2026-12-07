@@ -56,6 +56,12 @@ SENSOR GLOBE (top left): a little 3D snow globe of the whole fight that
          distances), F9 switches heading-up / north-up.
 YOUR SHIP MAP runs light blue (healthy) -> yellow -> dark orange -> black
          with a white X (destroyed).
+         Cards look at the target from YOUR side: the "YOU" arrow on the
+         card's edge points back at your ship, with your line of fire.
+         Shots hit the first part in their way: point at a covered tile and
+         the card shows "COVERED: hits LASER first" (or the shield arc that
+         faces you) and frames the tile that will really be hit. Fly around
+         the target to reach what is hidden.
          GUNNERS: one mouse, no modes. Point at a tile on ANY card or on a
          ship in the big view and click: the volley flies there, with lead.
          Point at empty space to fire freely. Right click declares the tile
