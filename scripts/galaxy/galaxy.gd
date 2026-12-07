@@ -604,6 +604,14 @@ func _update_contacts() -> void:
 			if s.global_position.distance_to(e.global_position) <= r:
 				out[s.team].append(e.ship_id)
 	contacts = out
+	# A lock never reaches what your team can't sense: other systems are
+	# 40 km away, and a target that left sensor range is lost.
+	for s in list:
+		if s.target_id != 0 and out.has(s.team) and not s.target_id in out[s.team]:
+			var t = arena.ships.get(s.target_id)
+			if t == null or system_of(t.global_position) != system_of(s.global_position) or t.global_position.distance_to(s.global_position) > sensor_range(s) * 1.2:
+				s.target_id = 0
+				s.target_module = -1
 	jump_left = {}
 	for id in jumping:
 		jump_left[id] = jumping[id].t
