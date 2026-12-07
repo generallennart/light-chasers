@@ -3,6 +3,7 @@ extends Node3D
 ## xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-driver opengl3 --path . \
 ##   --resolution 1600x900 res://assets/scenes/art_gallery.tscn -- --out=/tmp/gallery.png [--mode=parts|fx|world|ship]
 
+const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const TYPES := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield",
 	"laser", "cannon", "rocket", "pd", "clone", "medbay", "pod"]
 
@@ -111,8 +112,41 @@ func _world() -> void:
 
 
 func _fx() -> void:
-	_env(Color("05060a"))
-	shot_at = 40
+	# Ship deaths side by side: a small ship and a Behemoth (Lighthouse).
+	# --design=NAME picks the big one. Writes out_1..out_5 over 7 seconds.
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
+	var design := "Lighthouse"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--design="):
+			design = a.substr(9)
+	var small := CombatShip.new()
+	small.setup({"id": 1, "team": 0, "design": "Dart", "pos": Vector3(-70, 0, -40)})
+	root3d.add_child(small)
+	var big := CombatShip.new()
+	big.setup({"id": 2, "team": 1, "design": design, "pos": Vector3(30, 0, -90)})
+	root3d.add_child(big)
+	small.set_view_team(0)
+	big.set_view_team(0)
+	cam.position = Vector3(-20, 45, 90)
+	cam.look_at(Vector3(-10, 0, -70))
+	cam.far = 20000
+	await get_tree().create_timer(0.6).timeout
+	_save(out.replace(".png", "_0.png"))
+	ArtFx.ship_death(root3d, small)
+	ArtFx.ship_death(root3d, big)
+	var times := [0.4, 1.2, 2.6, 3.6, 4.6, 6.5]
+	var t0 := 0.0
+	for i in times.size():
+		await get_tree().create_timer(times[i] - t0).timeout
+		t0 = times[i]
+		_save(out.replace(".png", "_%d.png" % (i + 1)))
+	get_tree().quit()
+
+
+func _save(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("saved ", path)
 
 
 func _ship() -> void:
@@ -121,12 +155,7 @@ func _ship() -> void:
 
 func _process(_delta: float) -> void:
 	frames += 1
-	if mode == "fx" and frames == 2:
-		ArtFx.explosion(root3d, Vector3(-12, 0, -30), 3.0)
-		ArtFx.explosion(root3d, Vector3(10, 0, -30), 9.0)
-		cam.position = Vector3(0, 4, 10)
-		cam.look_at(Vector3(0, 0, -30))
-	if frames == shot_at:
+	if frames == shot_at and mode != "fx":
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(out)
 		print("saved ", out)

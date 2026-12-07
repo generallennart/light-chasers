@@ -89,7 +89,7 @@ static func glow_material(team: int) -> StandardMaterial3D:
 ## {"root": Node3D, "body": MeshInstance3D, "glow": MeshInstance3D or null,
 ##  "barrel": Node3D or null (aim it; -Z is the muzzle), "wreck": MeshInstance3D}
 ## body_mat is applied to the body (pass the ship's per-module material).
-static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE) -> Dictionary:
+static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE, fx := true) -> Dictionary:
 	var ms := meshes(type)
 	var root := Node3D.new()
 	root.name = type
@@ -123,6 +123,12 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 			barrel.add_child(bg)
 		root.add_child(barrel)
 		out.barrel = barrel
+	if fx and type == "thruster":
+		var plume := ThrusterPlume.new()
+		plume.team = team
+		plume.position = Vector3(0, 0, 0.47)
+		holder.add_child(plume)
+		out["plume"] = plume
 	if ms.wreck:
 		var w := MeshInstance3D.new()
 		w.mesh = ms.wreck
@@ -142,6 +148,8 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 	part.body.visible = not wrecked
 	if part.glow:
 		part.glow.visible = not wrecked
+	if part.get("plume"):
+		part.plume.visible = not wrecked
 	if part.barrel:
 		part.barrel.visible = not wrecked
 
@@ -165,8 +173,22 @@ static func wreck_material() -> StandardMaterial3D:
 static func machine(type: String, team: int, body_mat: Material = null, facing := Vector3.ZERO) -> Dictionary:
 	if body_mat == null:
 		body_mat = body_material(Clarity.hull(team) if team >= 0 else Color(0.6, 0.62, 0.66))
-	var p := make_part(type, team, body_mat, facing)
+	var p := make_part(type, team, body_mat, facing, Vector3i.ONE, false)
 	var s := 0.42
 	p.root.scale = Vector3.ONE * s
 	p.root.position = Vector3(0, -0.5 + 0.47 * s, 0)
 	return p
+
+
+## Which way module i of a ship faces (ship-local), for make_part/machine:
+## shields face their arc (builder facing, or outward from the centre, like
+## CombatShip.arc_dir); everything else keeps the model's own orientation.
+static func part_facing(ship: Node, i: int) -> Vector3:
+	if ship.types[i] != "shield":
+		return Vector3.ZERO
+	var f: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+	if DesignLib.FACING_DIRS.has(f):
+		return DesignLib.FACING_DIRS[f]
+	var c := Vector3(ship.cells[i])
+	c.y = 0.0
+	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
