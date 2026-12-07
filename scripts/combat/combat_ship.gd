@@ -114,7 +114,8 @@ var _mats: Array[StandardMaterial3D] = []
 var _outline: StandardMaterial3D
 var _tag: Label3D
 var _view_team := -1
-var _barrels: Array[Node3D] = []
+var _barrels: Array = []           # Node3D or null per module (turret that aims)
+var _parts: Array = []             # Art.make_part() result per module
 var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 
@@ -167,37 +168,20 @@ func _build_visuals() -> void:
 		var def: Dictionary = Defs.MODULES[types[i]]
 		var node := Node3D.new()
 		node.position = Vector3(cells[i]) * CELL
-		var box := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3.ONE * CELL * 0.94
-		box.mesh = bm
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = def.color.lerp(team_color, 0.25)
+		mat.vertex_color_use_as_albedo = true   # the model's panel shading
 		if types[i] in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
-		box.material_override = mat
 		_mats.append(mat)
-		node.add_child(box)
-		if def.has("weapon") or def.has("point_defense"):
-			var barrel := Node3D.new()
-			var tube := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.12
-			cm.bottom_radius = 0.16
-			cm.height = 1.4
-			tube.mesh = cm
-			tube.rotation_degrees.x = -90
-			tube.position.z = -0.7
-			var tm := StandardMaterial3D.new()
-			tm.albedo_color = def.color
-			tube.material_override = tm
-			barrel.add_child(tube)
-			barrel.scale = Vector3.ONE * CELL
-			node.add_child(barrel)
-			_barrels.append(barrel)
-		else:
-			_barrels.append(null)
+		# Low-poly part model (assets/, Art): unit cell, scaled to CELL. Child
+		# 0 of the node is the hull look that set_cutaway() hides.
+		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i))
+		part.root.scale = Vector3.ONE * CELL
+		node.add_child(part.root)
+		_parts.append(part)
+		_barrels.append(part.barrel)
 		add_child(node)
 		_meshes.append(node)
 
@@ -300,22 +284,21 @@ func _paint(i: int) -> void:
 		m.emission_energy_multiplier = 0.15
 		m.next_pass = null
 		node.scale = Vector3.ONE * 0.72
-		if _barrels[i]:
-			_barrels[i].visible = false
+		Art.set_wrecked(_parts[i], true)
 		return
 	if not is_online(i):
 		# OFFLINE (no control): lights out, grey and pulled in a little,
 		# so it reads as switched off by shape and brightness, not hue.
 		node.scale = Vector3.ONE * 0.86
-		if _barrels[i]:
-			_barrels[i].visible = true
+		Art.set_wrecked(_parts[i], false)
+		if _parts[i].glow:
+			_parts[i].glow.visible = false   # lights out
 		m.next_pass = _outline
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
 	node.scale = Vector3.ONE
-	if _barrels[i]:
-		_barrels[i].visible = true
+	Art.set_wrecked(_parts[i], false)
 	m.next_pass = _outline
 	m.albedo_color = hull.lerp(base, 0.08 if is_system else 0.35).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
@@ -399,7 +382,7 @@ func _process(delta: float) -> void:
 	if shield_max > 0.0:
 		_shield_mat.albedo_color.a = 0.02 + 0.06 * shield_hp / shield_max
 	for i in _barrels.size():
-		var b := _barrels[i]
+		var b: Node3D = _barrels[i]
 		if b == null:
 			continue
 		var aim := _aim_for(seat_of[i])
