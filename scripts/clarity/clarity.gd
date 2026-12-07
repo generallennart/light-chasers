@@ -24,10 +24,18 @@ const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
+## NPCs (team 4 and up, pirates are 8): magenta, outside the team set.
+const NPC_HULL := Color("8a2f6e")
+const NPC_GLOW := Color("ff5ec4")
+
 static func hull(team: int) -> Color:
+	if team >= 4:
+		return NPC_HULL
 	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team >= 4:
+		return NPC_GLOW
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.BATTLE

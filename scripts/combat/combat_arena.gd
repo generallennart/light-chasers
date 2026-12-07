@@ -18,6 +18,15 @@ const SMOKE_TIMEOUT := 90.0
 
 var ships: Dictionary = {}          # ship_id -> ship node
 var rocks: Array = []               # [position, radius]
+## Parallel to rocks (galaxy matches): the mesh (or null) and
+## {"system", "material", "amount", "max_amount", "size", "pocket", "kind"}.
+var rock_nodes: Array = []
+var rock_info: Array = []
+## Galaxy matches: [{pos, radius, material, amount, system}] (no collision).
+var gas_clouds: Array = []
+## Galaxy matches (scripts/galaxy, scripts/match); null in test scenarios.
+var galaxy: Node
+var match_rules: Node
 ## Team pings: [{team, pos (world) or ship+local, label, until}]
 var pings: Array = []
 ## peer_id -> {"team", "ship" (seated ship or 0), "seat", "walk" (ship walked on or 0), "hp", "dead"}
@@ -41,7 +50,10 @@ var controller: Node
 
 
 func _ready() -> void:
-	_build_world()
+	if is_galaxy_match():
+		_setup_galaxy()
+	else:
+		_build_world()
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
@@ -62,10 +74,13 @@ func _ready() -> void:
 	Net.session_failed.connect(func(_r): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	if multiplayer.is_server():
 		_open_log()
-		fleets = Scenarios.fleets(Net.settings)
-		for t in 2:
-			for k in fleets[t].size():
-				_spawn_ship(t, fleets[t][k], k)
+		if match_rules:
+			match_rules.setup_host()
+		else:
+			fleets = Scenarios.fleets(Net.settings)
+			for t in 2:
+				for k in fleets[t].size():
+					_spawn_ship(t, fleets[t][k], k)
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
@@ -102,9 +117,71 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	_next_ship_id += 1
 
 
+## Galaxy matches: a ship at an exact place (design_data may be {} to use
+## the named design). Returns its id.
+func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float) -> int:
+	var d := design_data if not design_data.is_empty() else DesignLib.get_design(design)
+	var id := _next_ship_id
+	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
+	_next_ship_id += 1
+	return id
+
+
+func is_galaxy_match() -> bool:
+	var args := OS.get_cmdline_user_args()
+	if not "--galaxy" in args:
+		# Existing test tools run the scenario fights unless asked otherwise.
+		for a in args:
+			if a in ["--smoke-test", "--crew-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+				return false
+	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
+
+
+func _setup_galaxy() -> void:
+	galaxy = load("res://scripts/galaxy/galaxy.gd").new()
+	galaxy.name = "Galaxy"
+	galaxy.arena = self
+	add_child(galaxy)
+	match_rules = load("res://scripts/match/match_rules.gd").new()
+	match_rules.name = "MatchRules"
+	match_rules.arena = self
+	match_rules.galaxy = galaxy
+	add_child(match_rules)
+	var pirates: Node = load("res://scripts/match/pirates.gd").new()
+	pirates.name = "Pirates"
+	pirates.arena = self
+	pirates.galaxy = galaxy
+	add_child(pirates)
+	if multiplayer.is_server():
+		var seed_value := int(Net.settings.get("galaxy_seed", 0))
+		if seed_value == 0:
+			seed_value = randi() % 1000000 + 1
+		galaxy.setup_host(seed_value, Net.settings, maxi(1, Net.players.size()))
+
+
+## Weapons branch hooks (hyperdrive and cruise), answered by the galaxy.
+func jump_allowed(ship: Node) -> String:
+	return galaxy.jump_allowed(ship) if galaxy else ""
+
+
+func jump_fuel_ok(ship: Node) -> bool:
+	return galaxy.jump_fuel_ok(ship) if galaxy else true
+
+
+func on_jump(ship: Node, target: int) -> void:
+	if galaxy:
+		galaxy.on_jump(ship, target)
+
+
+func cruise_mult(ship: Node) -> float:
+	return galaxy.cruise_mult(ship) if galaxy else 1.0
+
+
 func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
 	ship.setup(data)
+	if ship.design.get("base", false):
+		ship.design["class"] = "Base"
 	ship.set_meta("slot", data.get("slot", 0))
 	ships[ship.ship_id] = ship
 	# The walkable inside of the ship: the same grid, inside the hull.
@@ -129,7 +206,10 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
 	_sync_crew.rpc(crew)
-	_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+	if match_rules:
+		match_rules.on_ship_destroyed(ship)
+	else:
+		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
 			ship.queue_free())
@@ -137,11 +217,21 @@ func _on_ship_destroyed(ship: Node) -> void:
 
 # --- Crew and seats -------------------------------------------------------------
 
+func team_count() -> int:
+	return match_rules.teams if match_rules else 2
+
+
 func _add_crew(peer: int) -> void:
-	var counts := [0, 0]
+	var counts := []
+	counts.resize(team_count())
+	counts.fill(0)
 	for p in crew:
-		counts[crew[p].team] += 1
-	var team := 0 if counts[0] <= counts[1] else 1
+		if crew[p].team < counts.size():
+			counts[crew[p].team] += 1
+	var team := 0
+	for t in counts.size():
+		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
+			team = t
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "team": team})
@@ -165,7 +255,8 @@ func _seat_anywhere(peer: int) -> bool:
 	for seat_rank in DesignLib.SEAT_ORDER:
 		for id in _sorted_ship_ids():
 			var s = ships[id]
-			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank):
+			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank) \
+					and not s.design.get("base", false):   # base guns are manned by walking there
 				_put_in_seat(peer, id, seat_rank)
 				return true
 	# All seats taken: wake up inside, at the first friendly clone bay.
@@ -331,6 +422,8 @@ func work(ship_id: int, module: int, delta: float) -> void:
 			return
 		s.heal_module(module, Defs.REPAIR_RATE * delta)
 	else:
+		if match_rules and match_rules.boarder_work(peer, s, module, delta):
+			return   # taking the Core out of an enemy vault
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
 
 
@@ -890,8 +983,12 @@ func _physics_process(delta: float) -> void:
 				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.crew_aboard = _crew_aboard(s)
 		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
+		if match_rules:
+			match_rules.before_simulate(s, delta)
 		s.assign_control()
 		s.simulate(delta, self)
+		if match_rules:
+			match_rules.after_simulate(s, delta)
 		Hazards.step(s, delta, self)
 		s.pack_interior()
 		_collide_rocks(s)
@@ -901,6 +998,10 @@ func _physics_process(delta: float) -> void:
 	_step_pods(delta)
 	_broadcast_avatars(delta)
 	_step_respawns(delta)
+	if galaxy:
+		galaxy.step(delta)
+		match_rules.step(delta)
+		get_node("Pirates").step(delta)
 
 
 ## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players
@@ -954,21 +1055,23 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 
 func _bots_allowed(team: int) -> bool:
 	var mode: int = Net.settings.get("bots", 1)
+	if team >= 4:
+		return true   # pirates and other NPCs always fly themselves
 	if mode == 0:
 		return false
 	if mode == 1:
 		return true
-	var counts := [0, 0]
+	var counts := []
+	counts.resize(maxi(team_count(), team + 1))
+	counts.fill(0)
 	for p in crew:
-		counts[crew[p].team] += 1
+		if crew[p].team < counts.size():
+			counts[crew[p].team] += 1
 	if mode == Net.BOTS_DUMMIES:
 		return false
 	if mode == Net.BOTS_MOVING_DUMMIES:
 		return counts[team] == 0
-	counts = [0, 0]
-	for p in crew:
-		counts[crew[p].team] += 1
-	return counts[team] < counts[1 - team]
+	return counts[team] < counts.max()
 
 
 ## Ships bounce off asteroids; the faster the impact, the more it breaks.

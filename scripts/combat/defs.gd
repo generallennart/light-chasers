@@ -47,6 +47,8 @@ const MODULES := {
 	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
 	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
 	"pod":     {"hp": 70.0,  "color": Color("4db6ac"), "cp": 2},
+	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
+	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
 }
 
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and
