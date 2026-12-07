@@ -557,6 +557,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var t: String = ship.types[target]
 		var verb := "sabotage" if not friendly else ("refuel" if t == "reactor" and ship.fuel < 100.0 and ship.hp[target] > 0.0 else "repair")
 		lines.append("Hold R: %s %s (%d / %d)" % [verb, t, roundi(ship.hp[target]), roundi(ship.max_hp[target])])
+	if friendly:
+		for st in ship.seats():
+			var sc := Interior.tile_center(Interior.seat_tile(ship, st))
+			if Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length() <= Interior.REACH and not arena.seat_taken(ship.ship_id, st):
+				lines.append("Press F: take the %s seat" % {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2"}.get(st, st))
+				break
 	lines.append("WASD walk  Mouse look  F sit at the console you stand at  Click pistol  T lock nearest enemy  Wheel zoom")
 	lines.append("G boarding line: cross into the nearest ship within %d m (G again to go back)" % roundi(Defs.HOOK_RANGE))
 	return "\n".join(lines)
