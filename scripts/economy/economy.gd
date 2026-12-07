@@ -61,7 +61,7 @@ func _ready() -> void:
 	view.econ = self
 	add_child(view)
 	if multiplayer.is_server():
-		_spawn_bases()
+		_spawn_bases.call_deferred()
 	for a in OS.get_cmdline_user_args():
 		if a == "--econ-test" or a == "--greed-test":
 			var script = load("res://scripts/economy/econ_test.gd")
@@ -99,7 +99,7 @@ func _init_rocks() -> void:
 		rock_info = arena.rock_info
 		for r in rock_info:
 			if not r.has("start"):
-				r["start"] = r.get("amount", 0.0)
+				r["start"] = r.get("max_amount", r.get("amount", 0.0))
 		return
 	rock_info = []
 	for i in arena.rocks.size():
@@ -322,7 +322,7 @@ func _mine_target(from: Vector3, s: Node) -> Array:
 				best = ["wreck", id]
 	for k in rock_info.size():
 		var r: Dictionary = rock_info[k]
-		if r.amount <= 0.01 or r.get("kind", "rock") == "gas":
+		if r.amount <= 0.01 or r.get("kind", "rock") != "rock":
 			continue
 		var d: float = from.distance_to(arena.rocks[k][0]) - arena.rocks[k][1]
 		if d < EconDefs.MINING_RANGE:
@@ -758,16 +758,23 @@ func _crowded(at: Vector3, r: float) -> bool:
 
 # --- Match start, joins and deaths --------------------------------------------------
 
+## Stand-in Outposts, only for teams the galaxy code gave no base.
 func _spawn_bases() -> void:
 	for t in 2:
+		if not team_bases(t).is_empty():
+			_fill_bank(team_bases(t)[0])
+			continue
 		var id: int = arena.spawn_design(t, "Outpost", arena.TEAM_SPAWNS[t] + Vector3(0, 0, 60 if t == 0 else -60), arena.TEAM_YAW[t])
 		var b = arena.ships[id]
 		owner_of[id] = -1
-		# The starting bank sits in the Outpost's cargo bays.
-		var bank := start_bank()
-		var f := bank * EconDefs.START_FERRITE_SHARE
-		hold(id).ref = {"ferrite": f, "volatiles": (bank - f) / EconDefs.MATERIALS.volatiles.value}
-		b.set_meta("base", true)
+		_fill_bank(b)
+
+
+## The starting bank sits in the Outpost's cargo bays.
+func _fill_bank(b: Node) -> void:
+	var bank := start_bank()
+	var f := bank * EconDefs.START_FERRITE_SHARE
+	hold(b.ship_id).ref = {"ferrite": f, "volatiles": (bank - f) / EconDefs.MATERIALS.volatiles.value}
 
 
 ## A player joins: their starting ship is ready at once, and the base gets
@@ -796,6 +803,8 @@ func spare_for(team: int) -> int:
 
 ## Tops a team's spare ships up to `target` (never takes any away).
 func add_spares(team: int, target: int) -> void:
+	if "galaxy" in arena and arena.galaxy != null:
+		return  # The galaxy code spawns and parks the spares.
 	while spares_made[team] < target:
 		var k: int = spares_made[team]
 		spares_made[team] += 1
@@ -869,6 +878,22 @@ func _step_spills() -> void:
 				over -= n * space
 				pool[m] = pool.get(m, 0.0) + n
 		add_wreck(s.global_position + Vector3(0, -s.radius, 0), 3.0, pool, s.team)
+
+
+# --- Hooks for the galaxy code ---------------------------------------------------
+
+## Jump fuel (bible: Volatiles = tiles / 10), from the ship's refined cargo.
+func has_fuel(s: Node, n: float) -> bool:
+	return refined(s.ship_id, "volatiles") + 0.001 >= n
+
+
+func take_fuel(s: Node, n: float) -> bool:
+	return ship_pay(s.ship_id, {"volatiles": n})
+
+
+## Pirate loot is its wreck (normal salvage). Scrip bounties come with Scrip.
+func on_pirate_killed(s: Node) -> void:
+	_count(1 - s.team if s.team < 2 else 0, "pirates", 1)
 
 
 func _tell(peer: int, text: String) -> void:
