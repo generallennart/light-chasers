@@ -1,41 +1,56 @@
 extends Control
-## DUEL SPLIT view, FTL style but in real 3D: the left half of the screen
-## shows your ship, the right half shows your target. Both cameras look from
-## the same side at the same scale, with the line between the ships running
-## left to right, so your shots leave the left half and land in the right
-## half, and enemy shots fly the other way. Both halves are live cameras on
-## the real world: what you see is what you play.
+## The seated combat view: live 3D cameras on the real world, laid out so a
+## 3D fight reads like FTL or Cosmoteer. What you see is what you play.
 ##
-## Gunners get a free cursor: point at a tile of the enemy ship and click to
-## fire the volley at it (with lead), right click to declare it for the whole
-## crew. Pilots keep mouse steering (Tab frees the cursor).
+## BATTLE (default): the left 58% shows your ship and the fight beyond it
+## (pilots from behind the ship, gunners from behind and above, looking at
+## the enemies). The right column holds up to three TARGET CARDS, one per
+## relevant enemy: the locked one big on top, others compact below. Each card
+## is a side-on camera on that ship, with the line of fire running left to
+## right, so your shots arrive from the left and you see exactly which tile
+## they hit.
+## DUEL: the v0.6 layout, your ship side-on on the left, one card on the right.
+##
+## Gunners always have the same cursor and one action: point at a tile on any
+## card (or on a ship in the big view) and click to fire the volley there,
+## with lead. Point at empty space to fire freely. Right click declares the
+## tile for the crew. Click a card's title bar to lock that ship. No modes.
 
-const TILT := 0.42          # radians the cameras look down onto the plane
+const TILT := 0.42          # radians the card cameras look down onto the plane
 const FOV := 32.0
-const FIT := 1.35           # ship radius * FIT fills half the half-width
-const LANE_W := 420.0
+const FIT := 1.35           # ship radius * FIT fills half the view width
+const CARD_RANGE := 450.0
+const MAX_CARDS := 3
+const TITLE_H := 64.0       # card title bar (click to lock)
+const VIEWS := 1 + MAX_CARDS
 
 var arena: Node
 var controller: Node
 
 var mine: Node = null
-var target: Node = null
+var target: Node = null              # the primary card's ship
+var cards: Array = []                # ships shown on cards, primary first
+var more := 0                        # relevant enemies without a card
 var hover_ship: Node = null
 var hover_tile := -1
+var hover_card := -1                 # card whose title bar is under the cursor
 ## World point under the cursor that gunners aim at (with lead), or null.
 var aim_point = null
+var _aim_view := 0
 
-var _halves: Array[SubViewportContainer] = []
+var _holders: Array[SubViewportContainer] = []
 var _subs: Array[SubViewport] = []
 var _cams: Array[Camera3D] = []
-var _basis := Basis.IDENTITY
+var _rects: Array[Rect2] = []
+var _bases: Array[Basis] = []
 var _fly_xform := Transform3D.IDENTITY
+var _deck_xform := Transform3D.IDENTITY
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in 2:
+	for i in VIEWS:
 		var holder := SubViewportContainer.new()
 		holder.stretch = true
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -43,7 +58,6 @@ func _ready() -> void:
 		add_child(holder)
 		var sub := SubViewport.new()
 		sub.world_3d = get_viewport().world_3d
-		sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		sub.msaa_3d = Viewport.MSAA_2X
 		holder.add_child(sub)
 		var cam := Camera3D.new()
@@ -51,72 +65,110 @@ func _ready() -> void:
 		cam.far = 6000
 		sub.add_child(cam)
 		cam.current = true
-		_halves.append(holder)
+		_holders.append(holder)
 		_subs.append(sub)
 		_cams.append(cam)
-	_layout()
-	get_viewport().size_changed.connect(_layout)
-
-
-func _layout() -> void:
-	var vs := get_viewport().get_visible_rect().size
-	var half := floorf(vs.x / 2.0) - 2.0
-	_halves[0].position = Vector2.ZERO
-	_halves[0].size = Vector2(half, vs.y)
-	_halves[1].position = Vector2(vs.x - half, 0)
-	_halves[1].size = Vector2(half, vs.y)
+		_rects.append(Rect2())
+		_bases.append(Basis.IDENTITY)
 
 
 func half_rect(i: int) -> Rect2:
-	return Rect2(_halves[i].position, _halves[i].size)
+	return _rects[i]
+
+
+## Screen rectangles: view 0 is your ship, views 1.. are the cards.
+func _layout(n_cards: int) -> void:
+	var vs := get_viewport().get_visible_rect().size
+	var battle := Clarity.view == Clarity.View.BATTLE
+	var left_w := floorf(vs.x * (0.58 if battle else 0.5)) - 2.0
+	_rects[0] = Rect2(0, 0, left_w, vs.y)
+	var x := left_w + 4.0
+	var w := vs.x - x
+	var shown := maxi(n_cards, 1)
+	if not battle:
+		shown = 1
+	for i in range(1, VIEWS):
+		_rects[i] = Rect2()
+	if shown == 1:
+		_rects[1] = Rect2(x, 0, w, vs.y)
+	else:
+		# Primary card big, the rest share the bottom.
+		var big := floorf(vs.y * 0.6)
+		_rects[1] = Rect2(x, 0, w, big)
+		var each := (vs.y - big - 4.0 * (shown - 1)) / float(shown - 1)
+		for k in range(2, shown + 1):
+			_rects[k] = Rect2(x, big + 4.0 + (k - 2) * (each + 4.0), w, each)
+	for i in VIEWS:
+		var on := _rects[i].size.x > 0.0 and visible
+		_holders[i].visible = on
+		_subs[i].render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+		if on:
+			_holders[i].position = _rects[i].position
+			_holders[i].size = _rects[i].size
 
 
 func _process(delta: float) -> void:
 	# Only while seated: walking inside, the main camera is in the interior.
 	visible = Clarity.split() and controller.my().get("seat", "") != ""
-	for s in _subs:
-		s.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
 	if not visible:
+		for s in _subs:
+			s.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	var me: Dictionary = controller.my()
 	mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
-	target = shown_target()
+	_pick_cards()
+	target = cards[0] if not cards.is_empty() else null
+	_layout(cards.size())
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
 
 
-## The locked ship, or else the nearest enemy (so the right half is never empty).
-func shown_target() -> Node:
+## Which enemies get a card, by relevance: the locked ship, ships with shots
+## on the way to you, then the nearest. Never more than three.
+func _pick_cards() -> void:
+	cards.clear()
+	more = 0
 	if mine == null:
-		return null
-	var t = arena.ships.get(mine.target_id)
-	if t and t.alive:
-		return t
-	var best: Node = null
-	var best_d := INF
+		return
+	var locked = arena.ships.get(mine.target_id)
+	var scored := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.alive and s.team != mine.team:
-			var d: float = s.global_position.distance_squared_to(mine.global_position)
-			if d < best_d:
-				best_d = d
+		if not s.alive or s.team == mine.team:
+			continue
+		var d: float = s.global_position.distance_to(mine.global_position)
+		var score := d
+		if s == locked:
+			score -= 100000.0
+		elif controller._fx.shooters.has(id):
+			score -= 10000.0
+		elif d > CARD_RANGE:
+			continue
+		scored.append([score, id])
+	scored.sort()
+	if scored.is_empty():
+		# Nothing near: still show the nearest enemy anywhere.
+		var best = null
+		var bd := INF
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team != mine.team and s.global_position.distance_to(mine.global_position) < bd:
+				bd = s.global_position.distance_to(mine.global_position)
 				best = s
-	return best
-
-
-func _place_cameras(delta: float, seat: String) -> void:
-	if mine == null:
-		# Dead: both halves watch the middle of the arena.
-		var t := Time.get_ticks_msec() / 6000.0
-		for c in _cams:
-			c.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
-			c.look_at(Vector3.ZERO, Vector3.UP)
+		if best:
+			cards.append(best)
 		return
-	var line: Vector3 = -mine.global_basis.z
-	if target:
-		line = (target.global_position - mine.global_position).normalized()
-	# Screen X runs along the line of fire; the cameras look down onto the
+	var cap := MAX_CARDS if Clarity.view == Clarity.View.BATTLE else 1
+	for k in scored.size():
+		if k < cap:
+			cards.append(arena.ships[scored[k][1]])
+		else:
+			more += 1
+
+
+func _side_basis(i: int, line: Vector3, delta: float) -> Basis:
+	# Screen X runs along the line of fire; the camera looks down onto the
 	# system plane from the side.
 	var up := Vector3.UP
 	if absf(line.dot(up)) > 0.95:
@@ -124,26 +176,73 @@ func _place_cameras(delta: float, seat: String) -> void:
 	var y := (up - line * line.dot(up)).normalized()
 	var want := Basis(line, y, line.cross(y)).rotated(line, -TILT).orthonormalized()
 	var k := clampf(1.0 - exp(-delta * 5.0), 0.0, 1.0)
-	_basis = Basis(_basis.get_rotation_quaternion().slerp(want.get_rotation_quaternion(), k)).orthonormalized()
+	_bases[i] = Basis(_bases[i].get_rotation_quaternion().slerp(want.get_rotation_quaternion(), k)).orthonormalized()
+	return _bases[i]
+
+
+## Camera distance so a ship of radius r fits the view below its title bar.
+func _fit_dist(i: int, r: float) -> float:
+	var rs := _rects[i].size
+	var aspect := rs.x / maxf(rs.y, 1.0)
+	var t := tan(deg_to_rad(FOV) / 2.0)
+	var by_w := r * FIT / (t * aspect)
+	var by_h := r * FIT * 0.85 / t * (rs.y / maxf(rs.y - TITLE_H, 1.0))
+	return maxf(by_w, by_h)
+
+
+func _place_cameras(delta: float, seat: String) -> void:
+	if mine == null:
+		# Dead: every view watches the middle of the arena.
+		var t := Time.get_ticks_msec() / 6000.0
+		for c in _cams:
+			c.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
+			c.look_at(Vector3.ZERO, Vector3.UP)
+		return
+	var k := clampf(delta * 8.0, 0.0, 1.0)
+	# Cards: side-on on each card's ship.
+	for c in cards.size():
+		var s: Node = cards[c]
+		var i := c + 1
+		if _rects[i].size.x <= 0.0:
+			continue
+		var line: Vector3 = (s.global_position - mine.global_position).normalized()
+		var b := _side_basis(i, line, delta)
+		_cams[i].fov = FOV
+		_cams[i].global_transform = Transform3D(b, s.global_position + b.z * _fit_dist(i, s.radius))
+	# Your ship.
 	var r: float = mine.radius
-	if target:
-		r = maxf(r, target.radius)
-	var aspect := _halves[0].size.x / maxf(_halves[0].size.y, 1.0)
-	var dist := r * FIT / (tan(deg_to_rad(FOV) / 2.0) * aspect)
-	dist *= controller._zoom
-	_cams[0].global_transform = Transform3D(_basis, mine.global_position + _basis.z * dist)
-	if Clarity.view == Clarity.View.SPLIT and seat == "helm":
+	if Clarity.view == Clarity.View.DUEL and seat != "helm":
+		var line0: Vector3 = (target.global_position - mine.global_position).normalized() if target else -mine.global_basis.z
+		var b0 := _side_basis(0, line0, delta)
+		_cams[0].fov = FOV
+		var rr: float = maxf(r, target.radius) if target else r
+		_cams[0].global_transform = Transform3D(b0, mine.global_position + b0.z * _fit_dist(0, rr) * controller._zoom)
+	elif seat == "helm":
 		# Behind and above, tipped down a little, so the ship sits just
-		# below the middle of the half and clear of the panels.
-		var chase: Transform3D = mine.global_transform.translated_local(Vector3(0, mine.radius * 0.6, mine.radius * 2.8) * controller._zoom)
+		# below the middle and clear of the panels.
+		var chase: Transform3D = mine.global_transform.translated_local(Vector3(0, r * 0.6, r * 2.8) * controller._zoom)
 		chase.basis = chase.basis * Basis(Vector3.RIGHT, -0.14)
 		_fly_xform = _fly_xform.interpolate_with(chase, clampf(delta * 12.0, 0.0, 1.0))
 		_cams[0].global_transform = _fly_xform
 		_cams[0].fov = 70.0
 	else:
-		_cams[0].fov = FOV
-	var tpos: Vector3 = target.global_position if target else mine.global_position + line * 150.0
-	_cams[1].global_transform = Transform3D(_basis, tpos + _basis.z * dist)
+		# Gunner deck: behind and above your ship, looking at the enemies on
+		# the cards, so the whole fight is in front of you.
+		var focus: Vector3 = mine.global_position - mine.global_basis.z * 120.0
+		if not cards.is_empty():
+			focus = Vector3.ZERO
+			for s in cards:
+				focus += s.global_position
+			focus /= cards.size()
+			focus = focus.lerp(cards[0].global_position, 0.5)
+		var to: Vector3 = focus - mine.global_position
+		var dir: Vector3 = to.normalized() if to.length() > 1.0 else -mine.global_basis.z
+		var up: Vector3 = Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else mine.global_basis.y
+		var pos: Vector3 = mine.global_position - dir * r * 4.6 * controller._zoom + up * r * 1.7 * controller._zoom
+		var want := Transform3D(Basis.IDENTITY, pos).looking_at(focus, up)
+		_deck_xform = Transform3D(_deck_xform.basis.slerp(want.basis, k).orthonormalized(), pos)
+		_cams[0].global_transform = _deck_xform
+		_cams[0].fov = 46.0
 
 
 # --- Cursor aiming --------------------------------------------------------------
@@ -152,48 +251,69 @@ func cursor_aims(seat: String) -> bool:
 	return visible and seat != "" and seat != "helm" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 
 
+func _view_at(p: Vector2) -> int:
+	for i in VIEWS:
+		if _rects[i].size.x > 0.0 and _rects[i].has_point(p):
+			return i
+	return -1
+
+
 func _update_hover(me: Dictionary) -> void:
 	hover_ship = null
 	hover_tile = -1
+	hover_card = -1
 	aim_point = null
 	var seat: String = me.get("seat", "")
-	if not cursor_aims(seat) or mine == null:
+	if mine == null:
 		return
 	var mp := get_viewport().get_mouse_position()
-	for i in 2:
-		var hr := half_rect(i)
-		if not hr.has_point(mp):
-			continue
-		var cam := _cams[i]
-		var local := (mp - hr.position) * (Vector2(_subs[i].size) / hr.size)
-		var o := cam.project_ray_origin(local)
-		var d := cam.project_ray_normal(local)
-		var ship: Node = target if i == 1 else null
-		if ship == null:
-			# Left half: any enemy ship near your own (they can come close).
-			for id in arena.ships:
-				var s = arena.ships[id]
-				if s.alive and s.team != mine.team and s.global_position.distance_to(mine.global_position) < 80.0:
-					ship = s
-		var hit := []
-		if ship:
-			hit = ray_tile(ship, o, d)
-		var point: Vector3
-		if not hit.is_empty():
-			hover_ship = ship
-			hover_tile = hit[0]
-			point = ship.global_transform * Vector3(ship.cells[hit[0]])
-		else:
-			# Aim at the plane through the shown ship, facing the camera.
-			var center: Vector3 = (target.global_position if (i == 1 and target) else mine.global_position)
-			var p = Plane(cam.global_basis.z, center).intersects_ray(o, d)
-			point = p if p != null else o + d * 200.0
-		var speed: float = controller._markers._seat_speed(mine, seat)
-		var lead := Vector3.ZERO
-		if hover_ship and speed > 0.0:
-			lead = (hover_ship.velocity - mine.velocity) * (mine.global_position.distance_to(point) / speed)
-		aim_point = point + lead
+	var i := _view_at(mp)
+	if i >= 1 and i - 1 < cards.size() and mp.y - _rects[i].position.y < TITLE_H:
+		hover_card = i - 1
 		return
+	if not cursor_aims(seat) or i < 0:
+		return
+	_aim_view = i
+	var cam := _cams[i]
+	var local := (mp - _rects[i].position) * (Vector2(_subs[i].size) / _rects[i].size)
+	var o := cam.project_ray_origin(local)
+	var d := cam.project_ray_normal(local)
+	# On a card: that card's ship. In the big view: any enemy the ray meets.
+	var candidates := []
+	if i >= 1 and i - 1 < cards.size():
+		candidates.append(cards[i - 1])
+	else:
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team != mine.team:
+				candidates.append(s)
+	var best_t := INF
+	for s in candidates:
+		var hit := ray_tile(s, o, d)
+		if not hit.is_empty() and hit[1] < best_t:
+			best_t = hit[1]
+			hover_ship = s
+			hover_tile = hit[0]
+	var point: Vector3
+	if hover_ship:
+		point = hover_ship.global_transform * Vector3(hover_ship.cells[hover_tile])
+	else:
+		# Free fire: at the depth of the card's ship, or of the primary target.
+		var center: Vector3 = mine.global_position - mine.global_basis.z * 150.0
+		if i >= 1 and i - 1 < cards.size():
+			center = cards[i - 1].global_position
+		elif target:
+			center = target.global_position
+		var p = Plane(cam.global_basis.z, center).intersects_ray(o, d)
+		point = p if p != null else o + d * 200.0
+	var speed: float = controller._markers._seat_speed(mine, seat)
+	var lead := Vector3.ZERO
+	var moving: Node = hover_ship
+	if moving == null and i >= 1 and i - 1 < cards.size():
+		moving = cards[i - 1]
+	if moving and speed > 0.0:
+		lead = (moving.velocity - mine.velocity) * (mine.global_position.distance_to(point) / speed)
+	aim_point = point + lead
 
 
 ## [module index, distance] of the first alive tile a ray meets, or [].
@@ -237,7 +357,7 @@ func _project(i: int, world: Vector3) -> Variant:
 	var cam := _cams[i]
 	if cam.is_position_behind(world):
 		return null
-	var hr := half_rect(i)
+	var hr := _rects[i]
 	return hr.position + cam.unproject_position(world) * (hr.size / Vector2(_subs[i].size))
 
 
@@ -245,46 +365,53 @@ func _draw() -> void:
 	if not visible:
 		return
 	var font := ThemeDB.fallback_font
-	var vs := size
-	# Divider.
-	draw_rect(Rect2(vs.x / 2.0 - 2.0, 0, 4.0, vs.y), Color(0.0, 0.0, 0.0))
-	draw_line(Vector2(vs.x / 2.0, 0), Vector2(vs.x / 2.0, vs.y), Color(1, 1, 1, 0.15), 1.0)
+	draw_rect(Rect2(_rects[0].end.x, 0, 4.0, size.y), Color.BLACK)
 	if mine == null:
 		return
+	# Your ship's view: your parts and facing, brackets on every other ship.
 	_ship_parts(0, mine, font)
 	_facing(0, mine)
-	if target:
-		_ship_parts(1, target, font)
-		_facing(1, target)
+	_brackets(font)
+	_own_header(font)
+	for c in cards.size():
+		if _rects[c + 1].size.x > 0.0:
+			_card(c, font)
 	_shooters(font)
-	_headers(font)
-	_lane(font)
 	_radar(font)
-	# Hovered tile and the declared tile, drawn on the right half.
+	# Hovered tile, in every view that shows it, so a click on a card is
+	# visibly the same tile on the real ship in the big view.
 	if hover_ship and hover_tile >= 0:
-		var hi := 1 if hover_ship == target else 0
-		var p = _project(hi, hover_ship.global_transform * Vector3(hover_ship.cells[hover_tile]))
-		if p != null:
-			var r := _tile_px(hi, hover_ship) * 0.6 + 4.0
+		var world: Vector3 = hover_ship.global_transform * Vector3(hover_ship.cells[hover_tile])
+		for i in VIEWS:
+			if _rects[i].size.x <= 0.0:
+				continue
+			var p = _project(i, world)
+			if p == null or not _rects[i].has_point(p):
+				continue
+			var r := _tile_px(i, hover_ship) * 0.6 + 4.0
 			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color(1, 1, 1), false, 2.0)
-			var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
-			_label(font, p + Vector2(r + 6, -r), "%s  %d%%" % [hover_ship.types[hover_tile].to_upper(), roundi(frac * 100)], Color.WHITE, 18)
-			_label(font, p + Vector2(r + 6, -r + 20), "click: fire   right click: declare for crew", Color(1, 1, 1, 0.7), 13)
-	# Pilot: where the nose guns point, at the target's distance, in both halves.
+			if i == _aim_view:
+				var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
+				_label(font, p + Vector2(r + 6, -r), "%s  %d%%" % [hover_ship.types[hover_tile].to_upper(), roundi(frac * 100)], Color.WHITE, 18)
+				_label(font, p + Vector2(r + 6, -r + 20), "click: fire   right click: declare for crew", Color(1, 1, 1, 0.7), 13)
+	# Pilot: where the nose guns point, at the target's distance.
 	if controller.my().get("seat", "") == "helm":
 		var reach: float = mine.global_position.distance_to(target.global_position) if target else 150.0
 		var nose: Vector3 = mine.global_position - mine.global_basis.z * reach
-		for i in 2:
+		for i in VIEWS:
+			if _rects[i].size.x <= 0.0:
+				continue
 			var np = _project(i, nose)
-			if np != null and half_rect(i).has_point(np):
+			if np != null and _rects[i].has_point(np):
 				draw_arc(np, 10.0, 0, TAU, 20, Color(0.4, 1.0, 0.5, 0.9), 2.0)
 				draw_line(np + Vector2(-16, 0), np + Vector2(-6, 0), Color(0.4, 1.0, 0.5, 0.9), 2.0)
 				draw_line(np + Vector2(16, 0), np + Vector2(6, 0), Color(0.4, 1.0, 0.5, 0.9), 2.0)
+	# Aim point, in the view you point in and in the big view.
 	if aim_point != null:
-		var ai := 0 if half_rect(0).has_point(get_viewport().get_mouse_position()) else 1
-		var ap = _project(ai, aim_point)
-		if ap != null:
-			draw_arc(ap, 7.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
+		for i in [0, _aim_view]:
+			var ap = _project(i, aim_point)
+			if ap != null and _rects[i].has_point(ap):
+				draw_arc(ap, 7.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
 
 
 func _tile_px(i: int, ship: Node) -> float:
@@ -295,41 +422,41 @@ func _tile_px(i: int, ship: Node) -> float:
 	return (b - a).length()
 
 
-## Broken parts get a red X and damaged parts a ring, seen through the hull,
-## so every lost thruster or gun is obvious on the real ship.
+## Broken parts get a red X and damaged parts a ring, seen through the hull;
+## reactor and helm (lose either and the ship is finished) get diamonds.
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var px := _tile_px(i, ship)
 	var k := clampf(px * 0.32, 4.0, 14.0)
+	var small := px < 14.0
 	for m in ship.cells.size():
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = ship.types[m] == "reactor" or ship.types[m] == "helm"
 		if frac >= 0.6 and not critical:
 			continue
 		var p = _project(i, ship.global_transform * Vector3(ship.cells[m]))
-		if p != null and critical and frac > 0.0:
-			# Heart and brain: lose either and the ship is finished.
+		if p == null or not _rects[i].has_point(p):
+			continue
+		if critical and frac > 0.0:
 			var cc := Color(1.0, 0.85, 0.2) if ship.types[m] == "reactor" else Color(0.5, 0.95, 1.0)
 			var d := k + 3.0
 			draw_polyline(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)]), cc, 2.0)
-			_label(font, p + Vector2(-d, -d - 4), "%s %d%%" % [ship.types[m].to_upper(), roundi(frac * 100)], cc, 12)
+			if not small:
+				_label(font, p + Vector2(-d, -d - 4), "%s %d%%" % [ship.types[m].to_upper(), roundi(frac * 100)], cc, 12)
 			if frac >= 0.6:
 				continue
-		if p == null:
-			continue
 		if frac <= 0.0:
 			var c := Color(1.0, 0.15, 0.1)
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), Color.BLACK, 6.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), Color.BLACK, 6.0)
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), c, 3.0)
-			if ship.types[m] != "hull" and ship.types[m] != "armor":
+			if not small and ship.types[m] != "hull" and ship.types[m] != "armor":
 				_label(font, p + Vector2(k + 3, 5), ship.types[m].to_upper(), c, 13)
 		else:
 			draw_arc(p, k * 0.8, 0, TAU, 14, Color(1.0, 0.75, 0.1) if frac >= 0.3 else Color(1.0, 0.35, 0.1), 2.5)
 
 
-## Which way each ship points: an arrow from its middle past its nose, so
-## you can see which face it shows (shields and armour will be directional).
+## Which way a ship points: an arrow from its middle past its nose.
 func _facing(i: int, ship: Node) -> void:
 	var c = _project(i, ship.global_position)
 	var n = _project(i, ship.global_position - ship.global_basis.z * (ship.radius + 2.5))
@@ -338,101 +465,135 @@ func _facing(i: int, ship: Node) -> void:
 	var col := Color("38d0ff") if ship.team == mine.team else Color("ff4a1c")
 	var d: Vector2 = n - c
 	if d.length() < 4.0:
-		# Pointing straight at or away from the camera: a ring instead.
 		draw_arc(c, 10.0, 0, TAU, 16, Color(col, 0.8), 2.0)
 		return
-	var tip: Vector2 = n
 	var dir := d.normalized()
-	draw_line(c + dir * d.length() * 0.55, tip, Color(col, 0.9), 3.0)
-	draw_colored_polygon(PackedVector2Array([tip + dir * 10.0, tip + dir.orthogonal() * 7.0, tip - dir.orthogonal() * 7.0]), col)
+	draw_line(c + dir * d.length() * 0.55, n, Color(col, 0.9), 3.0)
+	draw_colored_polygon(PackedVector2Array([n + dir * 10.0, n + dir.orthogonal() * 7.0, n - dir.orthogonal() * 7.0]), col)
 
 
-## Enemy ships (other than the target) with shots on the way to you: named in
-## red under the target header, and ringed on the radar.
-func _shooters(font: Font) -> void:
-	var names := []
-	for id in controller._fx.shooters:
-		var s = arena.ships.get(id)
-		if s and s != target:
-			names.append(s.display_name())
-	if names.is_empty():
-		return
-	var hr := half_rect(1)
-	_label(font, Vector2(hr.position.x + 18.0, 196.0), "ALSO FIRING AT YOU: " + ", ".join(names), Color(1.0, 0.3, 0.2), 18)
-
-
-func _headers(font: Font) -> void:
-	var friend := Color("38d0ff")
-	var enemy := Color("ff4a1c")
-	for i in 2:
-		var ship: Node = mine if i == 0 else target
-		var hr := half_rect(i)
-		var x := hr.position.x + 18.0
-		if ship == null:
-			_label(font, Vector2(x, hr.size.y * 0.5), "No enemy in sight", Color(1, 1, 1, 0.6), 22)
+## Big view: a bracket on every other ship (team colour, gold if locked, card
+## number if it has a card), so the cards connect to the real ships.
+func _brackets(font: Font) -> void:
+	var locked = arena.ships.get(mine.target_id)
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s == mine:
 			continue
-		var col := friend if ship.team == mine.team else enemy
-		var title: String = ("YOUR SHIP  " if i == 0 else ("TARGET  " if mine.target_id == ship.ship_id else "NEAREST ENEMY (T to lock)  ")) + ship.display_name()
-		var y := 34.0 if i == 1 else hr.size.y - 96.0
-		if i == 0:
-			y = 34.0
-			x = hr.position.x + hr.size.x - 18.0 - font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-		_label(font, Vector2(x, y), title, col, 24)
-		var line2 := "Hull %d%%   %s" % [roundi(ship.health_fraction() * 100), ship.parts_summary()]
-		if i == 1:
-			line2 = "%d m   " % roundi(mine.global_position.distance_to(ship.global_position)) + line2
-		var lx := x if i == 1 else hr.position.x + hr.size.x - 18.0 - font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-		_label(font, Vector2(lx, y + 24), line2, Color(0.9, 0.9, 0.95), 15)
-		# Shield bar.
-		if ship.shield_max > 0.0:
-			var w := 260.0
-			var bx := x if i == 1 else hr.position.x + hr.size.x - 18.0 - w
-			draw_rect(Rect2(bx, y + 34, w, 8), Color(0.15, 0.15, 0.25))
-			draw_rect(Rect2(bx, y + 34, w * clampf(ship.shield_hp / ship.shield_max, 0.0, 1.0), 8), Color(0.6, 0.5, 1.0))
-			_label(font, Vector2(bx + w + 8, y + 43), "SHIELD" if ship.shield_hp > 1.0 else "SHIELD DOWN", Color(0.7, 0.6, 1.0), 13)
+		var p = _project(0, s.global_position)
+		if p == null or not _rects[0].has_point(p):
+			continue
+		var col := Color("38d0ff") if s.team == mine.team else Color("ff4a1c")
+		if s == locked:
+			col = Color("ffd740")
+		var r := maxf(12.0, _tile_px(0, s) * s.radius * 0.8)
+		var kk := r * 0.4
+		for cx in [-1, 1]:
+			for cy in [-1, 1]:
+				var corner: Vector2 = p + Vector2(cx * r, cy * r)
+				draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
+				draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
+		var tag: String = s.design.name
+		var n := cards.find(s)
+		if n >= 0:
+			tag = "[%d] %s" % [n + 1, tag]
+		_label(font, p + Vector2(-r, -r - 6), "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
 
 
-## Top centre: a strip from your ship to the target with every shot in flight
-## between them, so you see volleys travel and know when they arrive.
-func _lane(font: Font) -> void:
-	if target == null:
-		return
-	var vs := size
-	var a := Vector2(vs.x / 2.0 - LANE_W / 2.0, 122.0)
-	var b := Vector2(vs.x / 2.0 + LANE_W / 2.0, 122.0)
-	draw_rect(Rect2(a - Vector2(14, 16), Vector2(LANE_W + 28, 32)), Color(0, 0, 0, 0.7))
-	draw_line(a, b, Color(1, 1, 1, 0.25), 2.0)
-	draw_circle(a, 6.0, Color("38d0ff"))
-	draw_circle(b, 6.0, Color("ff4a1c"))
+func _own_header(font: Font) -> void:
+	var hr := _rects[0]
+	var title: String = "YOUR SHIP  " + mine.display_name()
+	_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, 32), title, Color("38d0ff"), 22)
+	var line2 := "Hull %d%%   %s" % [roundi(mine.health_fraction() * 100), mine.parts_summary()]
+	_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 54), line2, Color(0.9, 0.9, 0.95), 14)
+	if mine.shield_max > 0.0:
+		var w := 220.0
+		var bx := hr.end.x - 18.0 - w
+		draw_rect(Rect2(bx, 62, w, 7), Color(0.15, 0.15, 0.25))
+		draw_rect(Rect2(bx, 62, w * clampf(mine.shield_hp / mine.shield_max, 0.0, 1.0), 7), Color(0.6, 0.5, 1.0))
+
+
+## One target card's overlay: title bar (click to lock), stats, shield, the
+## shots in flight between you and it, its parts and facing.
+func _card(c: int, font: Font) -> void:
+	var i := c + 1
+	var s: Node = cards[c]
+	var hr := _rects[i]
+	var locked: bool = mine.target_id == s.ship_id
+	var firing: bool = controller._fx.shooters.has(s.ship_id)
+	var bg := Color(0.25, 0.2, 0.0, 0.75) if locked else Color(0, 0, 0, 0.6)
+	if hover_card == c:
+		bg = bg.lightened(0.15)
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
+	draw_rect(hr, Color("ffd740") if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
+	var title: String = "%d  %s%s" % [c + 1, "TARGET  " if locked else "", s.display_name()]
+	_label(font, hr.position + Vector2(14, 24), title, Color("ffd740") if locked else Color("ff4a1c"), 20)
+	if not locked:
+		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
+	var dist: float = mine.global_position.distance_to(s.global_position)
+	var line2 := "%d m   Hull %d%%   %s" % [roundi(dist), roundi(s.health_fraction() * 100), s.parts_summary()]
+	_label(font, hr.position + Vector2(14, 44), line2, Color(0.9, 0.9, 0.95), 13)
+	if s.shield_max > 0.0:
+		var w := 160.0
+		var bx := hr.position.x + 14.0
+		draw_rect(Rect2(bx, hr.position.y + 52, w, 6), Color(0.15, 0.15, 0.25))
+		draw_rect(Rect2(bx, hr.position.y + 52, w * clampf(s.shield_hp / s.shield_max, 0.0, 1.0), 6), Color(0.6, 0.5, 1.0))
+		_label(font, Vector2(bx + w + 8, hr.position.y + 60), "SHIELD" if s.shield_hp > 1.0 else "SHIELD DOWN", Color(0.7, 0.6, 1.0), 12)
+	if firing:
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
+		_label(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", Color(1.0, 0.25, 0.15, 0.5 + 0.5 * pulse), 18)
+	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
+	_ship_parts(i, s, font)
+	_facing(i, s)
+	if c == 0 and more > 0:
+		_label(font, Vector2(hr.position.x + 14, hr.end.y - 10), "+%d more enemies nearby (radar)" % more, Color(1, 1, 1, 0.6), 13)
+
+
+## A strip from you (left) to the card's ship (right) with every shot in
+## flight between you, so you see volleys travel and when they arrive.
+func _lane(c: int, r: Rect2) -> void:
+	var s: Node = cards[c]
+	var a := Vector2(r.position.x + 8, r.position.y + r.size.y / 2.0)
+	var b := Vector2(r.end.x - 8, a.y)
+	draw_rect(r, Color(0, 0, 0, 0.55))
+	draw_line(a, b, Color(1, 1, 1, 0.2), 1.5)
+	draw_circle(a, 4.0, Color("38d0ff"))
+	draw_circle(b, 4.0, Color("ff4a1c"))
 	var from: Vector3 = mine.global_position
-	var to: Vector3 = target.global_position
+	var to: Vector3 = s.global_position
 	var dist := from.distance_to(to)
 	var line := (to - from) / maxf(dist, 0.01)
-	_label(font, Vector2(vs.x / 2.0 - 22.0, a.y - 20.0), "%d m" % roundi(dist), Color(1, 1, 1, 0.8), 14)
 	for id in arena._proj_nodes:
 		var m: MeshInstance3D = arena._proj_nodes[id]
 		var rel: Vector3 = m.position - from
 		var t := rel.dot(line) / maxf(dist, 0.01)
-		if t < -0.05 or t > 1.05 or (rel - line * rel.dot(line)).length() > 60.0:
+		if t < -0.05 or t > 1.05 or (rel - line * rel.dot(line)).length() > 40.0:
 			continue
-		var col: Color = m.material_override.albedo_color
 		var vel: Vector3 = m.get_meta("vel")
-		var dy := -6.0 if vel.dot(line) > 0.0 else 6.0
-		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.5, col)
+		var dy := -3.0 if vel.dot(line) > 0.0 else 3.0
+		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.0, m.material_override.albedo_color)
 
 
-## Top-left: a small top-down radar of everything within 400 m, seen from
-## above the system plane, so you know who else is around while the halves
-## show the duel. Stems show height above or below you.
+## Enemy ships without a card that have shots on the way to you.
+func _shooters(font: Font) -> void:
+	var names := []
+	for id in controller._fx.shooters:
+		var s = arena.ships.get(id)
+		if s and cards.find(s) < 0:
+			names.append(s.display_name())
+	if not names.is_empty():
+		_label(font, Vector2(24, 240), "ALSO FIRING AT YOU: " + ", ".join(names), Color(1.0, 0.3, 0.2), 18)
+
+
+## Top-left: top-down radar of everything within 400 m. Stems show height.
 func _radar(font: Font) -> void:
 	const R := 88.0
 	const RANGE := 400.0
-	var c := Vector2(24 + R, 96 + R)
+	var c := Vector2(24 + R, 24 + R)
 	draw_circle(c, R + 4.0, Color(0, 0, 0, 0.65))
 	draw_arc(c, R, 0, TAU, 48, Color(1, 1, 1, 0.25), 1.5)
 	draw_arc(c, R * 0.5, 0, TAU, 48, Color(1, 1, 1, 0.12), 1.0)
 	_label(font, c + Vector2(-R, R + 18), "RADAR 400 m", Color(1, 1, 1, 0.5), 12)
-	# Up on the radar = the way your ship points, flattened onto the plane.
 	var fwd: Vector3 = -mine.global_basis.z
 	fwd.y = 0.0
 	if fwd.length() < 0.01:
@@ -460,7 +621,10 @@ func _radar(font: Font) -> void:
 			draw_circle(top, sz * 0.7, col)
 		else:
 			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -sz), top + Vector2(sz, 0), top + Vector2(0, sz), top + Vector2(-sz, 0)]), col)
-		if s == target:
+			var n := cards.find(s)
+			if n >= 0:
+				_label(font, top + Vector2(sz + 2, -sz), str(n + 1), col, 12)
+		if s.ship_id == mine.target_id:
 			draw_arc(top, sz + 4.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
 		if controller._fx.shooters.has(s.ship_id):
 			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)

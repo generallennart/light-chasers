@@ -24,26 +24,30 @@ Every player sees the setting on screen and is told when it changes.
 Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
 Bots fill every seat nobody sits in. Press a number key to switch seats.
 
-THE DUEL VIEW (new, default while you sit in a seat):
-         The screen is split like FTL. LEFT half: your ship (pilots see it
-         from behind). RIGHT half: your
-         target (or the nearest enemy). Both are live cameras from the same
-         side at the same size, so your shots fly left to right across the
-         middle and enemy shots fly the other way. The strip at the top
-         centre shows every shot in flight between the two ships. Broken
-         parts carry a red X with their name, damaged parts a yellow ring.
-         Damaged parts smoke, badly damaged parts burn. Coloured rings stay
-         a few seconds where hits landed. A red INCOMING line warns you when
-         an enemy volley is on its way. Top left: radar of everything within
-         400 m (you are the white arrow, enemies red diamonds).
-         GUNNERS aim with the mouse cursor: point at a tile of the enemy
-         ship, left click fires the volley there, right click declares that
-         tile for the whole crew. T steps the target through the enemies.
+THE BATTLE VIEW (new, default while you sit in a seat):
+         LEFT: your ship, big. Pilots see it from behind; gunners from
+         behind and above, looking at the enemies, with a bracket on every
+         ship ([1], [2] = which card shows it).
+         RIGHT: a TARGET CARD for each enemy that matters (the locked one,
+         ships shooting at you, then the nearest), up to three. The locked
+         one is big on top. Each card is a live side-on camera on that ship:
+         your shots come in from the left, so you see exactly which tile
+         they hit. The strip under the title shows shots in flight between
+         you and that ship. Click a card's title bar to lock that ship.
+         Broken parts carry a red X with their name, damaged parts a yellow
+         ring, REACTOR and HELM a diamond (lose either and the ship is
+         finished). Arrows show which way each ship points. Damaged parts
+         smoke and burn; coloured rings stay where hits landed. A red
+         INCOMING line warns of enemy volleys on the way; cards of ships
+         shooting at you blink FIRING AT YOU. Top left: radar (400 m).
+         GUNNERS: one mouse, no modes. Point at a tile on ANY card or on a
+         ship in the big view and click: the volley flies there, with lead.
+         Point at empty space to fire freely. Right click declares the tile
+         for the whole crew.
 CLARITY OPTIONS (try them all and tell us what works):
-         F1 shows controls and options. F2 switches the view: duel split
-         (the pilot's left half sits behind the ship so flying feels
-         normal), duel side (side-on for the pilot too), or the old single
-         camera behind the ship. F3 damage smoke and fire,
+         F1 shows controls and options. F2 switches the view: battle (above),
+         duel (your ship and one target side by side, v0.6), or the old
+         single camera behind the ship (v0.5). F3 damage smoke and fire,
          F4 shot trails and hit rings, F5 incoming warning, F6 panel size,
          F7 (host only) shot speed: normal, slower, or fast (the old v0.5
          speeds). Shots now fly a third slower than in v0.5 so volleys can

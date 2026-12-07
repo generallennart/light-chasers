@@ -42,6 +42,7 @@ var _help: Label
 var _show_help := false
 var _place_panels: Callable
 var _freed_once := false
+var _tgt_panel: Control
 var _incoming: Label
 
 
@@ -106,6 +107,7 @@ func _ready() -> void:
 	tgt.arena = arena
 	tgt.controller = self
 	tgt.show_target = true
+	_tgt_panel = tgt
 	layer.add_child(tgt)
 	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
@@ -184,10 +186,10 @@ func _build_window(layer: CanvasLayer) -> void:
 	box.add_child(title)
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
-	holder.custom_minimum_size = Vector2(576, 324)
+	holder.custom_minimum_size = Vector2(448, 252)
 	box.add_child(holder)
 	var sub := SubViewport.new()
-	sub.size = Vector2i(576, 324)
+	sub.size = Vector2i(448, 252)
 	sub.world_3d = get_viewport().world_3d
 	holder.add_child(sub)
 	_window_cam = Camera3D.new()
@@ -199,7 +201,8 @@ func _build_window(layer: CanvasLayer) -> void:
 	layer.add_child(_window)
 	var place := func():
 		var vs := get_viewport().get_visible_rect().size
-		_window.position = Vector2(vs.x / 2.0 - 292, vs.y - 370)
+		# Left side, above your ship panel, clear of the middle of the view.
+		_window.position = Vector2(16, vs.y - 290.0 * Clarity.panel_scale() - 16.0 - 290.0)
 	place.call()
 	get_viewport().size_changed.connect(place)
 
@@ -340,6 +343,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F7:
 		_clarity_key(event.keycode)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
+			and _split_on() and _split.hover_card >= 0 and _split.hover_card < _split.cards.size():
+		# Click a target card's title bar: lock that ship for the crew.
+		var me := _my()
+		var on_ship: int = me.get("ship", 0)
+		if on_ship != 0:
+			_call("lock_target", [on_ship, _split.cards[_split.hover_card].ship_id])
 	elif event is InputEventMouseButton and event.pressed and _cursor_aims():
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_volley += 1
@@ -449,6 +459,9 @@ func _process(delta: float) -> void:
 	_camera.cull_mask = 0 if _split_on() else 0xFFFFF
 	_markers.visible = not _split_on()
 	_target_view.visible = not _split_on()
+	# The target cards replace the target panel in the split views.
+	_tgt_panel.modulate.a = 0.0 if _split_on() else 1.0
+	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if _split_on() else Control.MOUSE_FILTER_STOP
 	_cross.visible = not _split_on()
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:

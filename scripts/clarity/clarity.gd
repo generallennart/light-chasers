@@ -4,24 +4,19 @@ class_name Clarity
 ## Every option draws the REAL world (what you see is what you play): no
 ## fake 2D stand-ins.
 
-enum View { SPLIT, SPLIT_SIDE, CHASE }
-const VIEW_NAMES := ["DUEL SPLIT: pilot flies from behind, gunners see both ships side-on",
-	"DUEL SIDE: both ships side-on for everyone (pure FTL)",
+enum View { BATTLE, DUEL, CHASE }
+const VIEW_NAMES := ["BATTLE: your ship big on the left, a card per enemy on the right",
+	"DUEL: your ship and one target side by side (v0.6)",
 	"CHASE: one camera behind your ship (v0.5)"]
 const PANEL_NAMES := ["small", "medium", "large"]
-## Shot speed multipliers (host setting, F7). Slower shots are easier to
-## follow and to dodge, like FTL's visible projectiles. Range stays the same.
-## Defaults (v0.6.1) are 2/3 of the v0.5 speeds, so volleys can be read and
-## answered by turning; "fast" brings back the v0.5 speeds.
+## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
+## the v0.5 speeds, so volleys can be read and answered by turning; "fast"
+## brings back the v0.5 speeds. Range stays the same.
 const SPEEDS := [1.0, 0.6, 1.5]
 const SPEED_NAMES := ["normal", "slower", "fast (v0.5 speeds)"]
 
-## Camera layout. SPLIT: left half your ship, right half your target, both
-## big and seen from the same side, so shots fly left to right across the
-## screen like FTL; the pilot's left half sits behind the ship instead, so
-## flying stays natural. SPLIT_SIDE: side-on for the pilot too. CHASE: the
-## old single view behind the ship.
-static var view := View.SPLIT
+## Camera layout, see split_view.gd. CHASE is the old single view.
+static var view := View.BATTLE
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true
 ## Glowing trails behind every shot and pins that stay on hit tiles.
