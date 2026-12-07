@@ -48,6 +48,9 @@ var online_bits: PackedByteArray = []:
 		online_bits = v
 		if not multiplayer.is_server():
 			_unpack_online()
+		# Offline parts look powered down (repaint only when this changes).
+		for i in _mats.size():
+			_paint(i)
 ## Pilot's priority preset (index into Defs.CP_MODES), synced.
 var cp_mode := 0
 ## Host: players and seat bots aboard (the arena sets it every tick). Synced.
@@ -264,6 +267,16 @@ func _paint(i: int) -> void:
 		node.scale = Vector3.ONE * 0.72
 		if _barrels[i]:
 			_barrels[i].visible = false
+		return
+	if not is_online(i):
+		# OFFLINE (no control): lights out, grey and pulled in a little,
+		# so it reads as switched off by shape and brightness, not hue.
+		node.scale = Vector3.ONE * 0.86
+		if _barrels[i]:
+			_barrels[i].visible = true
+		m.next_pass = _outline
+		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
+		m.emission_enabled = false
 		return
 	node.scale = Vector3.ONE
 	if _barrels[i]:
