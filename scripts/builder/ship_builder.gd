@@ -502,7 +502,7 @@ func _build_ui() -> void:
 	var layer_ui := CanvasLayer.new()
 	add_child(layer_ui)
 
-	var left := _panel(layer_ui, Vector2(10, 10), Vector2(230, 0))
+	var left := _panel(layer_ui, Vector2(10, 10), Vector2(310, 0))
 	var lbox := VBoxContainer.new()
 	left.add_child(lbox)
 	_title(lbox, "PARTS")
@@ -515,15 +515,20 @@ func _build_ui() -> void:
 		else:
 			keys.append(key_names[k_i])
 			k_i += 1
+	var grid := GridContainer.new()
+	grid.columns = 2
+	lbox.add_child(grid)
 	for i in PARTS.size():
 		var b := Button.new()
+		b.custom_minimum_size = Vector2(150, 0)
+		b.add_theme_font_size_override("font_size", 14)
 		b.text = ("%s  %s" % [keys[i], PART_NAMES[PARTS[i]]]) if keys[i] != "" else "     " + PART_NAMES[PARTS[i]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
 		b.add_theme_color_override("font_color", Defs.MODULES[PARTS[i]].color.lightened(0.3))
 		b.pressed.connect(_set_tool.bind(PARTS[i]))
 		b.tooltip_text = PART_HELP[PARTS[i]]
-		lbox.add_child(b)
+		grid.add_child(b)
 		_part_buttons[PARTS[i]] = b
 	_title(lbox, "WEAPON SEAT  (Tab)")
 	var srow := HBoxContainer.new()
@@ -923,6 +928,41 @@ func _selftest() -> void:
 	if code.cells.size() != back.cells.size():
 		fails.append("text code round trip lost parts")
 	DesignLib.delete("Selftest Probe")
+	# Multi-cell parts: a bridge covers 2 x 2 cells, right click on any of
+	# them removes it, R turns a mining laser.
+	_new()
+	mirror = false
+	_set_tool("bridge")
+	var bp := Vector3i(2, 0, -4)
+	_click(_camera.unproject_position(Vector3(bp)), MOUSE_BUTTON_LEFT)
+	await get_tree().process_frame
+	if not cells.has(bp) or _owner.get(bp + Vector3i(1, 0, 1), Vector3i.ZERO) != bp:
+		fails.append("bridge did not cover 2x2 cells from %s" % bp)
+	_click(_camera.unproject_position(Vector3(bp + Vector3i(1, 0, 1))), MOUSE_BUTTON_RIGHT)
+	await get_tree().process_frame
+	if cells.has(bp):
+		fails.append("right click on a covered cell did not remove the bridge")
+	_set_tool("mining")
+	rot = 1
+	_place(Vector3i(-4, 0, 3))
+	if _owner.get(Vector3i(-3, 0, 3), Vector3i.ZERO) != Vector3i(-4, 0, 3):
+		fails.append("turned mining laser does not run along x")
+	rot = 0
+	# Runtime: a ghost part spawns unbuilt and does not count toward health.
+	var ship = load("res://scripts/combat/combat_ship.gd").new()
+	var dd := DesignLib.get_design("Frame M")
+	dd.cells[0][7] = true
+	ship.setup({"id": 99, "team": 0, "design": "Frame M", "design_data": dd, "pos": Vector3.ZERO})
+	if ship.ghost[0] != 1 or ship.hp[0] != 0.0 or absf(ship.health_fraction() - 1.0) > 0.001:
+		fails.append("ghost part spawned wrong (hp %s, health %s)" % [ship.hp[0], ship.health_fraction()])
+	var bd := DesignLib.get_design("Frame L")
+	var ship2 = load("res://scripts/combat/combat_ship.gd").new()
+	ship2.setup({"id": 98, "team": 0, "design": "Frame L", "design_data": bd, "pos": Vector3.ZERO})
+	var bi: int = ship2.types.find("bridge")
+	if bi < 0 or ship2.cells_of(bi).size() != 4 or ship2.cell_owner.get(ship2.cells[bi] + Vector3i(1, 0, 1), -1) != bi:
+		fails.append("bridge in a live ship does not cover 4 cells")
+	ship.free()
+	ship2.free()
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 	get_tree().quit(0 if fails.is_empty() else 1)
 

@@ -194,8 +194,11 @@ The line under the picker shows both sides' crew seats and total value.
 SHIP BUILDER (menu button "Ship builder"):
   Left click places the chosen part (drag to paint), right click removes,
   right drag turns the view, wheel zooms. 1-0, -, = and Backspace pick parts.
-  Q / E go a layer down / up. Layer 0 is the crew deck: crew walk on its
-  hull tiles; guns above or below are reached through hatches.
+  Q / E go a deck down / up. One cell is 3 m. Crew walk every cell that
+  is not armour; stacked cells get ladders.
+  Big parts (bridge 2x2, command deck 3x3, mining laser 1x2) cover several
+  cells: R turns them. G plans GHOST parts: they are in the blueprint but
+  not built; the ship flies without them and the crew builds them with R.
   M mirrors left/right (on by default). Tab picks which seat fires a new
   weapon: P = pilot (shoots straight ahead), 1-4 = gunners (aim freely).
   F turns a shield: Auto faces outward, or pick front/right/back/left. The
