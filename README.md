@@ -8,8 +8,10 @@ fight, board, mine and race to capture the enemy Core.
 
 ## Playing
 
-Download the latest build from the **Actions** tab (Build workflow, artifacts),
-unzip, run `LightChasers.exe`, type a name and press **Play**. If someone on
+Unzip the folder you were given, run `LightChasers`, type a name and press
+**Play**. The program is the official, code-signed Godot runtime; the game
+itself is `LightChasers.pck` next to it. Builds come from the **Actions** tab
+(Build workflow, artifacts). If someone on
 your network already has a game running you join it; otherwise you host one.
 
 ## Controls (phase 0 test arena)

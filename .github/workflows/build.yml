@@ -32,17 +32,27 @@ jobs:
       - name: LAN smoke test (Play button finds host, both see ships)
         run: tools/smoke_lan.sh godot
 
-      - name: Export Windows and Linux
+      - name: Package zips (official signed Godot runtime + game pack)
+        # The official Godot binaries are code-signed by the Godot project's
+        # publisher. Renamed to LightChasers, they load LightChasers.pck from
+        # the same folder, so friends never run an unsigned program of ours.
         run: |
-          mkdir -p build/windows build/linux
-          godot --headless --path . --export-release "Windows" build/windows/LightChasers.exe
-          godot --headless --path . --export-release "Linux" build/linux/LightChasers.x86_64
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          mkdir -p dist/LightChasers-windows dist/LightChasers-linux
+          godot --headless --path . --export-pack "Windows" dist/LightChasers-windows/LightChasers.pck
+          cp dist/LightChasers-windows/LightChasers.pck dist/LightChasers-linux/LightChasers.pck
+          curl -sSL -o win.zip "$base/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
+          unzip -q win.zip -d /tmp/win
+          cp /tmp/win/Godot_v${GODOT_VERSION}-stable_win64.exe dist/LightChasers-windows/LightChasers.exe
+          cp /usr/local/bin/godot dist/LightChasers-linux/LightChasers
+          cp tools/HOW_TO_PLAY.txt dist/LightChasers-windows/
+          cp tools/HOW_TO_PLAY.txt dist/LightChasers-linux/
 
       - uses: actions/upload-artifact@v4
         with:
           name: LightChasers-windows
-          path: build/windows/
+          path: dist/LightChasers-windows/
       - uses: actions/upload-artifact@v4
         with:
           name: LightChasers-linux
-          path: build/linux/
+          path: dist/LightChasers-linux/

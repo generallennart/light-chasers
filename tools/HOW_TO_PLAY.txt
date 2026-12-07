@@ -1,0 +1,11 @@
+LIGHT CHASERS
+
+1. Unzip this folder anywhere.
+2. Double-click LightChasers.
+3. Type your name and press PLAY.
+
+If someone on your network is already playing, you join them.
+Otherwise you start a game and the others join you.
+
+Controls: mouse to steer, W/S forward/back, A/D sideways,
+Space/Ctrl up/down, Q/E roll, Esc frees the mouse.
