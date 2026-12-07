@@ -995,7 +995,7 @@ func _collide_rocks(s: Node) -> void:
 				if m >= 0:
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
-					log_event("rock_impact", {"ship": s.display_name(), "speed": snappedf(into, 0.1)})
+					log_event("rock_impact", {"ship": s.display_name(), "team": s.team, "speed": snappedf(into, 0.1)})
 
 
 func _has_human(ship_id: int) -> bool:

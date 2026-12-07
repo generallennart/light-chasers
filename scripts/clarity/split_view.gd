@@ -234,7 +234,9 @@ func _place_cameras(delta: float, seat: String) -> void:
 		# Pilot camera (controls thread): level horizon, see player_controller.pilot_cam.
 		_cams[0].global_transform = controller.pilot_cam(mine, delta)
 		_cams[0].fov = 70.0
-		_cams[0].h_offset = 0.0
+		# Slide your ship right, clear of the ship map bottom left; far things
+		# (the aim point, the target) barely move.
+		_cams[0].h_offset = -r * 0.45 * controller._zoom
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
