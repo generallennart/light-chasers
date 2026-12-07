@@ -68,6 +68,8 @@ func _ready() -> void:
 		var cam := Camera3D.new()
 		cam.fov = FOV
 		cam.far = 6000
+		# Opened ships (scanned targets) show their inside, not their hull.
+		cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
 		sub.add_child(cam)
 		cam.current = true
 		_holders.append(holder)
@@ -232,7 +234,9 @@ func _place_cameras(delta: float, seat: String) -> void:
 		# Pilot camera (controls thread): level horizon, see player_controller.pilot_cam.
 		_cams[0].global_transform = controller.pilot_cam(mine, delta)
 		_cams[0].fov = 70.0
-		_cams[0].h_offset = 0.0
+		# Slide your ship right, clear of the ship map bottom left; far things
+		# (the aim point, the target) barely move.
+		_cams[0].h_offset = -r * 0.45 * controller._zoom
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
@@ -348,7 +352,8 @@ static func ray_tile(ship: Node, origin: Vector3, dir: Vector3) -> Array:
 		if ship.hp[i] <= 0.0:
 			continue
 		var c: Vector3 = ship.cell_pos(i)
-		var t := _ray_box(o, d, c - Vector3.ONE * 0.5 * ship.CELL, c + Vector3.ONE * 0.5 * ship.CELL)
+		var half: Vector3 = Vector3(ship.sizes[i]) * 0.5 * ship.CELL
+		var t := _ray_box(o, d, c - half, c + half)
 		if t >= 0.0 and t < best_t:
 			best_t = t
 			best = i

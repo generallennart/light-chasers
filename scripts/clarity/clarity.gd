@@ -27,6 +27,12 @@ const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 ## NPCs (team 4 and up, pirates are 8): magenta, outside the team set.
 const NPC_HULL := Color("8a2f6e")
 const NPC_GLOW := Color("ff5ec4")
+## Render layer for things only the OUTSIDE window may see (your hull
+## while you walk inside it). Main cameras leave it out then.
+const LAYER_OUTSIDE := 1 << 10
+## Size of shots and hit effects in metres per "unit": ships grew 3x with
+## the 3 m grid, so effects grow with them and keep their on-screen size.
+const FX := 3.0
 
 static func hull(team: int) -> Color:
 	if team >= 4:

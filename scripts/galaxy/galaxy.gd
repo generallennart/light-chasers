@@ -47,6 +47,7 @@ var jump_left: Dictionary = {}
 ## Client: the system the local player is in.
 var view_system := 0
 var _roots: Array = []
+var _rock_roots: Array = []
 var _env: Environment
 var _sun: DirectionalLight3D
 var _contact_clock := 0.0
@@ -213,7 +214,13 @@ func _build() -> void:
 		_roots.append(root)
 		if not headless:
 			_build_scenery(s, root)
-		_build_rocks(s, root, headless)
+		# Rock meshes sit in WORLD coordinates (tractors move them by world
+		# position), in their own holder that shows and hides with the system.
+		var rocks_root := Node3D.new()
+		rocks_root.name = "Rocks%d" % s.id
+		add_child(rocks_root)
+		_rock_roots.append(rocks_root)
+		_build_rocks(s, rocks_root, headless)
 	_apply_mood(0)
 
 
@@ -229,7 +236,7 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 			node = MeshInstance3D.new()
 			node.mesh = _rock_mesh()
 			node.scale = Vector3.ONE * r[1]
-			node.position = r[0]
+			node.position = s.offset + r[0]
 			node.rotation = Vector3(fmod(r[0].x, TAU), fmod(r[0].z, TAU), 0)
 			if not mats.has(r[2]):
 				mats[r[2]] = _rock_material(r[2])
@@ -452,6 +459,7 @@ func _apply_mood(sys: int) -> void:
 	_sun.light_energy = 0.35 if s.type == "dwarf" else (0.6 if s.type == "nebula" else 1.1)
 	for r in _roots.size():
 		_roots[r].visible = r == sys
+		_rock_roots[r].visible = r == sys
 
 
 # --- Client view -----------------------------------------------------------------

@@ -67,7 +67,7 @@ func _draw() -> void:
 
 	# Grid, nose up.
 	var b: Rect2 = Rect2(Vector2(_ship.cells[0].x, _ship.cells[0].z), Vector2.ZERO)
-	for c in _ship.cells:
+	for c in _ship.cell_owner:
 		b = b.expand(Vector2(c.x, c.z))
 	_cell = minf(CELL_PX, minf((_base.x - 44.0) / (b.size.x + 1.0), (_base.y - 72.0 - 44.0) / (b.size.y + 1.0)))
 	var grid_size := (b.size + Vector2.ONE) * _cell
@@ -92,7 +92,11 @@ func _draw() -> void:
 			var c: Vector3i = _ship.cells[i]
 			if (c.y == 0) != (pass_layer == 0):
 				continue
-			var r := _cell_rect(c)
+			var r := _part_rect(i)
+			if _ship.ghost[i]:
+				# Planned part, not built: dashed-looking faint outline only.
+				draw_rect(r.grow(-3), Color(0.7, 0.75, 0.85, 0.35), false, 1.0)
+				continue
 			if pass_layer == 1:
 				r = r.grow(-5)
 			var frac: float = _ship.hp[i] / _ship.max_hp[i]
@@ -144,12 +148,19 @@ func _draw() -> void:
 	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	if show_target and mine and mine.target_id == _ship.ship_id and mine.target_module >= 0 and mine.target_module < _ship.cells.size():
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
-		var r := _cell_rect(_ship.cells[mine.target_module]).grow(3.0 + 2.0 * pulse)
+		var r := _part_rect(mine.target_module).grow(3.0 + 2.0 * pulse)
 		draw_rect(r, Color(1.0, 0.85, 0.1, 0.35 + 0.3 * pulse))
 		draw_rect(r, Color(1.0, 0.85, 0.1), false, 3.5)
 		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % _ship.types[mine.target_module].to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
 		draw_string(font, Vector2(10, _base.y - 8), "Tab frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+
+
+## A part's footprint on the map (big parts are one big tile).
+func _part_rect(i: int) -> Rect2:
+	var c: Vector3i = _ship.cells[i]
+	var sz: Vector3i = _ship.sizes[i]
+	return Rect2(_origin + Vector2(c.x, c.z) * _cell + Vector2.ONE, Vector2(sz.x, sz.z) * _cell - Vector2.ONE * 2.0)
 
 
 func _cell_rect(c: Vector3i) -> Rect2:
@@ -168,7 +179,7 @@ func _gui_input(event: InputEvent) -> void:
 		var pos: Vector2 = event.position / _scale
 		var best := -1
 		for i in _ship.cells.size():
-			if _ship.hp[i] > 0.0 and _cell_rect(_ship.cells[i]).grow(2).has_point(pos):
+			if _ship.hp[i] > 0.0 and _part_rect(i).grow(2).has_point(pos):
 				if best < 0 or _ship.cells[i].y > _ship.cells[best].y:
 					best = i
 		if best >= 0:

@@ -47,10 +47,10 @@ static func tiles(s: Node) -> Dictionary:
 		return s.get_meta("interior_tiles")
 	var out := {}
 	for i in s.cells.size():
-		var t: Vector3i = s.cells[i]
-		if not out.has(t):
-			out[t] = []
-		out[t].append(i)
+		for t: Vector3i in s.cells_of(i):
+			if not out.has(t):
+				out[t] = []
+			out[t].append(i)
 	s.set_meta("interior_tiles", out)
 	return out
 
@@ -142,7 +142,8 @@ static func door_edges(s: Node) -> Array:
 			continue
 		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
 			var n: Vector3i = t + d
-			if walkable(s, n) and (is_room(s, t) or is_room(s, n)):
+			# No doors inside one big part (a bridge is one room).
+			if walkable(s, n) and (is_room(s, t) or is_room(s, n)) and s.cell_owner.get(t, -1) != s.cell_owner.get(n, -2):
 				out.append(door_key(t, n))
 	s.set_meta("door_edges", out)
 	return out
@@ -188,11 +189,19 @@ static func door_mid(k: Vector4i) -> Vector3:
 
 
 static func in_reach(s: Node, local: Vector3, module: int) -> bool:
-	var c: Vector3i = s.cells[module]
-	if c.y != tile_of(local).y:
-		return false
-	var center := tile_center(c)
-	return Vector2(center.x - local.x, center.z - local.z).length() <= REACH
+	return _reach_dist(s, local, module) <= REACH
+
+
+## Flat distance from a body to the nearest cell of a module on its deck.
+static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
+	var deck := tile_of(local).y
+	var best := INF
+	for c: Vector3i in s.cells_of(module):
+		if c.y != deck:
+			continue
+		var center := tile_center(c)
+		best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+	return best
 
 
 ## What R works on from here. Friendly ship: carrying a power cell, the
@@ -206,8 +215,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 		if not in_reach(s, local, i):
 			continue
 		var frac: float = s.hp[i] / s.max_hp[i]
-		var c: Vector3i = s.cells[i]
-		var d := Vector2(c.x * TILE - local.x, c.z * TILE - local.z).length()
+		var d := _reach_dist(s, local, i)
 		var score := INF
 		if friendly:
 			var is_gun: bool = Defs.MODULES[s.types[i]].has("weapon")
@@ -264,8 +272,13 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
 static func module_label(type: String) -> String:
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
-		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target",
-		"hull": "", "armor": "ARMOUR"}.get(type, type.to_upper())
+		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"hull": "", "armor": "ARMOUR",
+		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
+		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
+		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
+		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------
@@ -322,7 +335,10 @@ func _ready() -> void:
 		if has_ladder(ship, t, -1):
 			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), false, root)
 		for i in layout[t]:
-			_build_machine(i, c)
+			# One machine per part, in the middle of its footprint.
+			if t == ship.cells[i]:
+				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
+				_build_machine(i, Vector3(mid.x, c.y, mid.z))
 	_build_doors()
 
 
@@ -341,6 +357,19 @@ func _deck(d: int) -> Node3D:
 func show_up_to(deck: int) -> void:
 	for d in _decks:
 		_decks[d].visible = d <= deck
+
+
+## How much a viewer sees: 2 = everything (own ship, deep scanner),
+## 1 = rooms and systems only (basic scanner: no fires, breaches or crew).
+var detail := 2
+
+
+func set_detail(tier: int) -> void:
+	detail = tier
+	for t in _fire_fx:
+		_fire_fx[t].visible = tier >= 2
+	for t in _breach_fx:
+		_breach_fx[t].visible = tier >= 2
 
 
 func _ladder(pos: Vector3, up: bool, root: Node3D) -> void:
@@ -380,14 +409,23 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var type: String = ship.types[i]
 	if type in STRUCTURE:
 		return
-	var col: Color = Defs.MODULES[type].color
+	# Tinted toward the team's hull colour like outside, so a laser room in a
+	# blue ship never reads as a red-team object (labels name the machine).
+	var col: Color = Defs.MODULES[type].color.lerp(Clarity.hull(ship.team), 0.55)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.emission_enabled = true
 	mat.emission = col
 	mat.emission_energy_multiplier = 0.4
 	var root := _deck(ship.cells[i].y)
-	var node := _box(floor_center + Vector3(-0.3, 0.6, -0.3), Vector3(1.3, 1.2, 1.3), mat, root)
+	mat.vertex_color_use_as_albedo = true
+	# Same model as the part on the hull (Art), shrunk to a machine standing in
+	# the lower 40% of the room: the shield generator inside IS the one outside.
+	var part := Art.machine(type, ship.team, mat, Art.part_facing(ship, i))
+	var node: Node3D = part.root
+	node.scale *= ship.CELL
+	node.position = floor_center + Vector3(-0.3, (node.position.y + 0.5) * ship.CELL, -0.3)
+	root.add_child(node)
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat", "gun3": "GUNNER 3 seat", "gun4": "GUNNER 4 seat"}.get(seat, "") if seat != "" else "")
@@ -400,7 +438,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	label.modulate = col.lightened(0.4)
 	label.position = node.position + Vector3(0, 1.3, 0)
 	root.add_child(label)
-	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col}
+	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col, "part": part}
 
 
 func _process(_delta: float) -> void:
@@ -437,6 +475,7 @@ func _process(_delta: float) -> void:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var mat: StandardMaterial3D = m.mat
+		Art.set_wrecked(m.part, frac <= 0.0)
 		if frac <= 0.0:
 			# Wrecked: black, with a fire-like flicker. Repair brings it back.
 			mat.albedo_color = Color(0.08, 0.07, 0.07)
@@ -471,6 +510,7 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.fires:
 		if not _fire_fx.has(t):
 			_fire_fx[t] = _make_fire(t)
+			_fire_fx[t].visible = detail >= 2
 		var f: Node3D = _fire_fx[t]
 		var k: float = ship.fires[t]
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
@@ -483,6 +523,7 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.breaches:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
+			_breach_fx[t].visible = detail >= 2
 		var lab: Label3D = _breach_fx[t].get_node("Label")
 		lab.text = "HULL BREACH\nhold R to seal  %d%%" % roundi(ship.breaches[t] * 100)
 

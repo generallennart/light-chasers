@@ -34,6 +34,7 @@ var crew: Dictionary = {}
 
 var _ships_root: Node3D
 var _fx_root: Node3D
+var _world_mood := "common"
 var _spawner: MultiplayerSpawner
 var _next_ship_id := 1
 var _next_proj_id := 1
@@ -102,6 +103,10 @@ func _ready() -> void:
 		match_rules.run_galaxy_test()
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--systems-test" in OS.get_cmdline_user_args():
+		var st: Node = load("res://scripts/dev/systems_test.gd").new()
+		st.arena = self
+		add_child(st)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sim="):
 			get_tree().create_timer(float(a.trim_prefix("--sim=")), true, true).timeout.connect(func(): get_tree().quit(0))
@@ -255,7 +260,7 @@ func _make_ship(data: Dictionary) -> Node:
 func _on_ship_destroyed(ship: Node) -> void:
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
 	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
-	_explode.rpc(ship.global_position, ship.radius)
+	_ship_death_fx.rpc(ship.ship_id, ship.global_position, ship.radius)
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
@@ -470,6 +475,8 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
 	if s.team == c.team and Hazards.work(s, local, delta):
+		return
+	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
 		return
 	if s.team == c.team:
 		if _haul(peer, c, s, module, delta):
@@ -892,6 +899,8 @@ func _update_avatars() -> void:
 		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		a.get_node("Cell").visible = c.get("carry", 0) == 1
+		# Basic scanners show rooms, not people.
+		a.visible = inside.detail >= 2
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -1044,8 +1053,10 @@ func _physics_process(delta: float) -> void:
 		if match_rules:
 			match_rules.after_simulate(s, delta)
 		Hazards.step(s, delta, self)
+		ShipSystems.step(s, delta, self)
 		s.pack_interior()
 		_collide_rocks(s)
+	ShipSystems.collide_ships(self)
 	_hurt_crew_inside(delta)
 	_step_projectiles(delta)
 	_step_pod_countdowns()
@@ -1149,7 +1160,7 @@ func _collide_rocks(s: Node) -> void:
 				if m >= 0:
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
-					log_event("rock_impact", {"ship": s.display_name(), "speed": snappedf(into, 0.1)})
+					log_event("rock_impact", {"ship": s.display_name(), "team": s.team, "speed": snappedf(into, 0.1)})
 
 
 func _has_human(ship_id: int) -> bool:
@@ -1239,22 +1250,30 @@ func _step_projectiles(delta: float) -> void:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
-			var arc: int = s.shield_arc_for(closest) if dist <= s.shield_radius() else -1
-			if arc >= 0:
+			var arc: int = s.shield_arc_for(closest, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else -1
+			if arc >= 0 and w.get("pod_like", false):
+				# Probes bounce off strong arcs like pods.
+				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false)
+				hit = true
+			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
 				var sd: float = minf(s.shield_arc_hp[arc], w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0)
+				ShipSystems.on_shield_hit(self, p, s, arc)
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
 			elif dist <= s.radius:
 				var m: int = s.raycast_module(from, to)
-				if m >= 0:
+				if m >= 0 and ShipSystems.ward_blocks(self, p, s, m):
+					hit = true
+				elif m >= 0:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					var before: float = s.hp[m]
 					s.damage_module(m, w.damage, w.splash, self)
-					Hazards.on_hit(s, m, p.weapon)
+					Hazards.on_hit(s, m, p.weapon, s.last_ray_cell)
+					ShipSystems.on_hull_hit(self, p, s, m)
 					_impact.rpc(s.global_transform * s.cell_pos(m), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
 						before - s.hp[m], s.hp[m] <= 0.0)
 					_tell_shooters(p.owner, sid, 0)
@@ -1283,9 +1302,11 @@ func point_defense(ship: Node, module: int) -> bool:
 	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
-		if p.team != ship.team and p.weapon == "rocket" and origin.distance_to(p.pos) < Defs.PD_RANGE:
+		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and origin.distance_to(p.pos) < Defs.PD_RANGE:
 			p.hp -= 4.0
 			_tracer_fx.rpc(origin, p.pos)
+			if p.hp <= 0.0 and p.weapon != "rocket":
+				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
 			return true
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
@@ -1310,8 +1331,9 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var big := 1.6 if rel == REL_ME else 1.0
 	var m := MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
-	mesh.radius = (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24)) * big
-	mesh.height = (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8)) * big
+	var look: Array = Defs.WEAPONS[weapon].get("size", [])
+	mesh.radius = (look[0] if look else (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24))) * big * Clarity.FX * 0.7
+	mesh.height = (look[1] if look else (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8))) * big * Clarity.FX * 0.7
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1328,6 +1350,11 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("rel", rel)
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
+	# Art: muzzle flash, rocket exhaust and the weapon's sound.
+	ArtFx.muzzle(_fx_root, pos, vel.normalized(), {"laser": 0.6, "cannon": 1.4, "rocket": 1.0}.get(weapon, 0.8))
+	if weapon == "rocket":
+		ArtFx.rocket_exhaust(m, big)
+	Sfx.play(weapon + "_fire" if weapon != "rocket" else "rocket_launch", pos, 2.0 if rel == REL_ME else 0.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1402,23 +1429,29 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var big := 1.5 if rel == REL_ME else 1.0
 	match kind:
 		IMPACT_HULL:
-			_flash(pos, col, 1.6 * big, 0.45)
-			_flash(pos, Color(1.0, 0.55, 0.15), 1.0 * big, 0.3)
+			ArtFx.hull_sparks(_fx_root, pos, Vector3.ZERO, broke)
+			Sfx.play("part_destroyed" if broke else "hit_hull", pos)
 		IMPACT_SHIELD:
-			_flash(pos, Color(0.55, 0.5, 1.0, 0.8), 2.0, 0.4)
-			_flash(pos, col, 1.0 * big, 0.35)
+			Sfx.play("shield_down" if broke else "hit_shield", pos)
+	match kind:
+		IMPACT_HULL:
+			_flash(pos, col, (1.6 * big) * Clarity.FX, 0.45)
+			_flash(pos, Color(1.0, 0.55, 0.15), (1.0 * big) * Clarity.FX, 0.3)
+		IMPACT_SHIELD:
+			_flash(pos, Color(0.55, 0.5, 1.0, 0.8), (2.0) * Clarity.FX, 0.4)
+			_flash(pos, col, (1.0 * big) * Clarity.FX, 0.35)
 		IMPACT_ROCK:
-			_flash(pos, Color(0.75, 0.7, 0.6), 1.4, 0.35)
+			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
 		IMPACT_MISS:
-			_flash(pos, Color(col, 0.5), 0.7 * big, 0.3)
+			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
 		IMPACT_HULL:
 			var part: String = s.types[module].to_upper() if s and module >= 0 else "HULL"
-			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part])
+			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
-			text = "SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg)
+			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
 			text = "MISS"
 		IMPACT_ROCK:
@@ -1427,6 +1460,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	# and enemy shots landing on your own team.
 	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
 	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	if on_us and kind == IMPACT_HULL and s.ship_id == crew.get(multiplayer.get_unique_id(), {}).get("ship", -1):
+		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: one sound nothing else uses
 	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
 	if kind == IMPACT_SHIELD and not broke and Clarity.split():
 		text = ""
@@ -1484,18 +1519,48 @@ func _hit_marker(target_ship: int, kind: int) -> void:
 
 ## Host: a reactor died. Big blast for everyone to see.
 func reactor_exploded(ship: Node, module: int) -> void:
-	_explode.rpc(ship.global_transform * ship.cell_pos(module), ship.radius * 1.5)
+	_explode.rpc(ship.global_transform * ship.cell_pos(module), ship.radius * 0.6)
+	_reactor_sfx.rpc(ship.global_transform * ship.cell_pos(module))
 	log_event("reactor_exploded", {"ship": ship.display_name()})
+
+
+## Workstream D effects (beams, EMP bursts, jumps, blasts, moved rocks).
+@rpc("authority", "call_local", "unreliable")
+func sys_fx(kind: int, data: Array) -> void:
+	ShipSystems.client_fx(self, kind, data)
 
 
 @rpc("authority", "call_local", "reliable")
 func _explode(pos: Vector3, size: float) -> void:
-	_flash(pos, Color(1.0, 0.7, 0.3), size * 1.6, 1.2)
+	if DisplayServer.get_name() == "headless":
+		return
+	ArtFx.explosion(_fx_root, pos, size)
+	Sfx.boom(pos, size)
+
+
+## A ship died: the show scales with its size (ArtFx.ship_death).
+@rpc("authority", "call_local", "reliable")
+func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var s = ships.get(ship_id)
+	if s and is_instance_valid(s):
+		var t := ArtFx.ship_death(_fx_root, s)
+		Sfx.play("explosion_huge" if s.types.size() >= 60 else ("explosion_large" if s.types.size() >= 12 else "explosion_small"), pos)
+		if s.types.size() < 60:
+			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
+	else:
+		_explode(pos, size)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _reactor_sfx(pos: Vector3) -> void:
+	Sfx.play("reactor_blast", pos, 0.0, 0.02)
 
 
 @rpc("authority", "call_local", "unreliable")
 func _tracer_fx(a: Vector3, b: Vector3) -> void:
-	_flash(b, Color(0.5, 1.0, 0.9), 0.6, 0.12)
+	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
 
 
 func _flash(pos: Vector3, color: Color, size: float, time: float) -> void:
@@ -1541,19 +1606,14 @@ func log_event(kind: String, data: Dictionary) -> void:
 # --- World ------------------------------------------------------------------------
 
 func _build_world() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("03040a")
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("39425c")
-	e.glow_enabled = true
-	env.environment = e
-	add_child(env)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, 40, 0)
-	add_child(sun)
+	# Sky, star light and mood come from the art (assets/scripts/world_art.gd).
+	# --mood=NAME (or the host setting "mood") picks a system type's look.
+	var mood: String = Net.settings.get("mood", "common")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mood="):
+			mood = a.substr(7)
+	_world_mood = mood
+	WorldArt.build(self, {"mood": mood, "seed": 7})
 
 	var grid := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -1572,26 +1632,13 @@ func _build_world() -> void:
 	# They block shots and hurt ships that fly into them.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color("6d6258")
-	rock_mat.roughness = 1.0
 	for i in 90:
 		var r := rng.randf_range(3.0, 14.0)
 		var pos := Vector3(rng.randf_range(-320, 320), rng.randf_range(-50, 50), rng.randf_range(-260, 260))
 		if pos.distance_to(TEAM_SPAWNS[0]) < 70 or pos.distance_to(TEAM_SPAWNS[1]) < 70:
 			continue
-		var rock := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = r
-		sm.height = r * 2.0
-		sm.radial_segments = 10
-		sm.rings = 6
-		rock.mesh = sm
-		rock.material_override = rock_mat
-		rock.position = pos
-		rock.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
-		add_child(rock)
 		rocks.append([pos, r])
+	WorldArt.populate_rocks(self, rocks, _world_mood, 7)
 
 
 # --- Smoke test -------------------------------------------------------------------
@@ -1745,6 +1792,12 @@ func _run_crew_test() -> void:
 		fails.append("an empty helm still gave control")
 	if Defs.CP_HOLD_WHEN_HELM_EMPTY and own.cp_used != was_on:
 		fails.append("systems dropped when the pilot stood up")
+	own.helm_empty_for = Defs.CP_HOLD_SECONDS + 1.0
+	own.assign_control()
+	if own.cp_used > Defs.CP_PER_PLAYER:
+		fails.append("systems kept running long after the pilot left")
+	own.helm_manned = true
+	own.assign_control()
 	own.helm_manned = true
 	own.cp_mode = 1   # guns first
 	own.assign_control()
@@ -1854,6 +1907,8 @@ func _take_screenshots(prefix: String) -> void:
 		if a.begins_with("--burst="):
 			count = int(a.trim_prefix("--burst="))
 			gap = 0.12
+		if a.begins_with("--shot-gap="):
+			gap = float(a.trim_prefix("--shot-gap="))
 		if a.begins_with("--speed="):
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
@@ -1865,6 +1920,10 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller:
 					controller._autofire[crew[me].seat] = true
+				if "--shot-scan" in OS.get_cmdline_user_args():
+					# Turn one hull block into a deep scanner to show the view.
+					var sc = ships[crew[me].ship]
+					sc.types[sc.types.find("hull")] = "deep_scanner"
 				if "--shot-inside" in OS.get_cmdline_user_args():
 					var sh = ships[crew[me].ship]
 					request_stand()

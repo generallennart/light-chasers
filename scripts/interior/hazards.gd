@@ -15,7 +15,7 @@ class_name Hazards
 
 const Interior := preload("res://scripts/interior/interior.gd")
 
-const FIRE_CHANCE := {"cannon": 0.35, "rocket": 0.45, "laser": 0.08}
+const FIRE_CHANCE := {"cannon": 0.35, "rocket": 0.45, "laser": 0.08, "halberd": 0.25}
 const BREACH_CHANCE := {"cannon": 0.2, "rocket": 0.35, "laser": 0.0}
 const FIRE_DAMAGE := 3.0           # module HP per second per burning room
 const FIRE_CREW_DAMAGE := 8.0      # crew HP per second standing in fire
@@ -32,8 +32,8 @@ const SUFFOCATE_DAMAGE := 6.4      # crew HP per second below the danger line
 
 
 ## A weapon hit module i: maybe start a fire or tear a breach in its room.
-static func on_hit(s: Node, module: int, weapon: String) -> void:
-	var c: Vector3i = s.cells[module]
+static func on_hit(s: Node, module: int, weapon: String, cell := Vector3i(1 << 20, 0, 0)) -> void:
+	var c: Vector3i = cell if s.cell_owner.get(cell, -1) == module else s.cells[module]
 	var t: Vector3i = c
 	if not Interior.walkable(s, t):
 		t = Interior.nearest_walkable(s, t)
