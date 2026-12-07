@@ -187,6 +187,20 @@ func _run() -> void:
 			await tap(KEY_2)
 			await wait(2.0)
 			await shot("gunner_view%d" % Clarity.view)
+		"inside":
+			await tap(KEY_F)
+			await wait(1.5)
+			await shot("stood_up")
+			key(KEY_W, true)
+			await wait(1.5)
+			key(KEY_W, false)
+			await mouse(Vector2(400, 0), 0.6)
+			await wait(0.5)
+			await shot("walked")
+			await tap(KEY_F)
+			await wait(1.0)
+			report("inside", {"walk": me().get("walk", 0), "seat": me().get("seat", "")})
+			await shot("seat_again")
 		"survive":
 			await survive(false)
 		"survive_dodge":

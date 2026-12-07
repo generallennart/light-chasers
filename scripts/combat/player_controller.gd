@@ -576,6 +576,11 @@ func _update_volley_label() -> void:
 			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d%%" % roundi(c * 100)])
 		lines.append("   ".join(strip))
 		lines.append(_control_line(ship, seat))
+		# Gunners see what the pilot is doing: their firing arcs depend on it.
+		if seat != "helm" and ship.helm_mode == "lock":
+			var lt = arena.ships.get(ship.target_id)
+			if lt:
+				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
 	while not _report.is_empty() and now - _report[0][0] > 3.0:
