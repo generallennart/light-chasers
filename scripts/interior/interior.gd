@@ -411,7 +411,14 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	mat.emission = col
 	mat.emission_energy_multiplier = 0.4
 	var root := _deck(ship.cells[i].y)
-	var node := _box(floor_center + Vector3(-0.3, 0.6, -0.3), Vector3(1.3, 1.2, 1.3), mat, root)
+	mat.vertex_color_use_as_albedo = true
+	# Same model as the part on the hull (Art), shrunk to a machine standing in
+	# the lower 40% of the room: the shield generator inside IS the one outside.
+	var part := Art.machine(type, ship.team, mat, Art.part_facing(ship, i))
+	var node: Node3D = part.root
+	node.scale *= ship.CELL
+	node.position = floor_center + Vector3(-0.3, (node.position.y + 0.5) * ship.CELL, -0.3)
+	root.add_child(node)
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat", "gun3": "GUNNER 3 seat", "gun4": "GUNNER 4 seat"}.get(seat, "") if seat != "" else "")
@@ -424,7 +431,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	label.modulate = col.lightened(0.4)
 	label.position = node.position + Vector3(0, 1.3, 0)
 	root.add_child(label)
-	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col}
+	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col, "part": part}
 
 
 func _process(_delta: float) -> void:
@@ -461,6 +468,7 @@ func _process(_delta: float) -> void:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var mat: StandardMaterial3D = m.mat
+		Art.set_wrecked(m.part, frac <= 0.0)
 		if frac <= 0.0:
 			# Wrecked: black, with a fire-like flicker. Repair brings it back.
 			mat.albedo_color = Color(0.08, 0.07, 0.07)

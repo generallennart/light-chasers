@@ -25,6 +25,7 @@ var crew: Dictionary = {}
 
 var _ships_root: Node3D
 var _fx_root: Node3D
+var _world_mood := "common"
 var _spawner: MultiplayerSpawner
 var _next_ship_id := 1
 var _next_proj_id := 1
@@ -124,7 +125,7 @@ func _make_ship(data: Dictionary) -> Node:
 func _on_ship_destroyed(ship: Node) -> void:
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
 	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
-	_explode.rpc(ship.global_position, ship.radius)
+	_ship_death_fx.rpc(ship.ship_id, ship.global_position, ship.radius)
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
@@ -1173,6 +1174,11 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("rel", rel)
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
+	# Art: muzzle flash, rocket exhaust and the weapon's sound.
+	ArtFx.muzzle(_fx_root, pos, vel.normalized(), {"laser": 0.6, "cannon": 1.4, "rocket": 1.0}.get(weapon, 0.8))
+	if weapon == "rocket":
+		ArtFx.rocket_exhaust(m, big)
+	Sfx.play(weapon + "_fire" if weapon != "rocket" else "rocket_launch", pos, 2.0 if rel == REL_ME else 0.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1247,6 +1253,12 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var big := 1.5 if rel == REL_ME else 1.0
 	match kind:
 		IMPACT_HULL:
+			ArtFx.hull_sparks(_fx_root, pos, Vector3.ZERO, broke)
+			Sfx.play("part_destroyed" if broke else "hit_hull", pos)
+		IMPACT_SHIELD:
+			Sfx.play("shield_down" if broke else "hit_shield", pos)
+	match kind:
+		IMPACT_HULL:
 			_flash(pos, col, (1.6 * big) * Clarity.FX, 0.45)
 			_flash(pos, Color(1.0, 0.55, 0.15), (1.0 * big) * Clarity.FX, 0.3)
 		IMPACT_SHIELD:
@@ -1272,6 +1284,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	# and enemy shots landing on your own team.
 	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
 	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	if on_us and kind == IMPACT_HULL and s.ship_id == crew.get(multiplayer.get_unique_id(), {}).get("ship", -1):
+		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: one sound nothing else uses
 	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
 	if kind == IMPACT_SHIELD and not broke and Clarity.split():
 		text = ""
@@ -1329,13 +1343,37 @@ func _hit_marker(target_ship: int, kind: int) -> void:
 
 ## Host: a reactor died. Big blast for everyone to see.
 func reactor_exploded(ship: Node, module: int) -> void:
-	_explode.rpc(ship.global_transform * ship.cell_pos(module), ship.radius * 1.5)
+	_explode.rpc(ship.global_transform * ship.cell_pos(module), ship.radius * 0.6)
+	_reactor_sfx.rpc(ship.global_transform * ship.cell_pos(module))
 	log_event("reactor_exploded", {"ship": ship.display_name()})
 
 
 @rpc("authority", "call_local", "reliable")
 func _explode(pos: Vector3, size: float) -> void:
-	_flash(pos, Color(1.0, 0.7, 0.3), size * 1.6, 1.2)
+	if DisplayServer.get_name() == "headless":
+		return
+	ArtFx.explosion(_fx_root, pos, size)
+	Sfx.boom(pos, size)
+
+
+## A ship died: the show scales with its size (ArtFx.ship_death).
+@rpc("authority", "call_local", "reliable")
+func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var s = ships.get(ship_id)
+	if s and is_instance_valid(s):
+		var t := ArtFx.ship_death(_fx_root, s)
+		Sfx.play("explosion_huge" if s.types.size() >= 60 else ("explosion_large" if s.types.size() >= 12 else "explosion_small"), pos)
+		if s.types.size() < 60:
+			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
+	else:
+		_explode(pos, size)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _reactor_sfx(pos: Vector3) -> void:
+	Sfx.play("reactor_blast", pos, 0.0, 0.02)
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -1386,19 +1424,14 @@ func log_event(kind: String, data: Dictionary) -> void:
 # --- World ------------------------------------------------------------------------
 
 func _build_world() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("03040a")
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("39425c")
-	e.glow_enabled = true
-	env.environment = e
-	add_child(env)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, 40, 0)
-	add_child(sun)
+	# Sky, star light and mood come from the art (assets/scripts/world_art.gd).
+	# --mood=NAME (or the host setting "mood") picks a system type's look.
+	var mood: String = Net.settings.get("mood", "common")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mood="):
+			mood = a.substr(7)
+	_world_mood = mood
+	WorldArt.build(self, {"mood": mood, "seed": 7})
 
 	var grid := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -1417,26 +1450,13 @@ func _build_world() -> void:
 	# They block shots and hurt ships that fly into them.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color("6d6258")
-	rock_mat.roughness = 1.0
 	for i in 90:
 		var r := rng.randf_range(3.0, 14.0)
 		var pos := Vector3(rng.randf_range(-320, 320), rng.randf_range(-50, 50), rng.randf_range(-260, 260))
 		if pos.distance_to(TEAM_SPAWNS[0]) < 70 or pos.distance_to(TEAM_SPAWNS[1]) < 70:
 			continue
-		var rock := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = r
-		sm.height = r * 2.0
-		sm.radial_segments = 10
-		sm.rings = 6
-		rock.mesh = sm
-		rock.material_override = rock_mat
-		rock.position = pos
-		rock.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
-		add_child(rock)
 		rocks.append([pos, r])
+	WorldArt.populate_rocks(self, rocks, _world_mood, 7)
 
 
 # --- Smoke test -------------------------------------------------------------------
