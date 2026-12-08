@@ -460,9 +460,10 @@ func _update_hover(me: Dictionary) -> void:
 	if i >= 1 and i - 1 < cards.size():
 		candidates.append(cards[i - 1])
 	else:
+		# Friendly fire is real: allies can be aimed at too (with a warning).
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if s.alive and s.team != mine.team:
+			if s.alive and s != mine and s.visible:
 				candidates.append(s)
 	var best_t := INF
 	for s in candidates:
@@ -628,6 +629,15 @@ func _draw() -> void:
 			var ap = _project(i, aim_point)
 			if ap != null and _rects[i].has_point(ap):
 				draw_arc(ap, 7.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
+	# Aiming at a friendly ship: say so at the cursor (friendly fire is real).
+	if hover_ship and mine and hover_ship.team == mine.team:
+		var mp := get_viewport().get_mouse_position()
+		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 110.0)
+		var txt := "FRIENDLY: %s - you will hit them" % hover_ship.display_name()
+		var tri := mp + Vector2(22, -22)
+		draw_colored_polygon(PackedVector2Array([tri + Vector2(0, -11), tri + Vector2(10, 8), tri + Vector2(-10, 8)]), Color(1, 1, 1, pulse))
+		draw_string(font, tri + Vector2(-2, 6), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
+		_label(font, tri + Vector2(16, 6), txt, Color(1, 1, 1, pulse), 17)
 
 
 func _tile_px(i: int, ship: Node) -> float:
@@ -832,6 +842,7 @@ func _simple_card(font: Font) -> void:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	_ship_parts(1, s, font)
 	_you_marker(1, s, font)
+	_aim_lines(1, s, font)
 
 
 func _own_header(font: Font) -> void:
@@ -893,6 +904,7 @@ func _card(c: int, font: Font) -> void:
 	_ship_parts(i, s, font)
 	_facing(i, s)
 	_you_marker(i, s, font)
+	_aim_lines(i, s, font)
 	if c == 0 and more > 0:
 		_label(font, Vector2(hr.position.x + 14, hr.end.y - 10), "+%d more enemies nearby (radar)" % more, Color(1, 1, 1, 0.6), 13)
 
@@ -900,6 +912,102 @@ func _card(c: int, font: Font) -> void:
 ## Where YOU are seen from this card: an arrow on the card's edge pointing
 ## back at your ship, with a faint line of fire onto the target, so it is
 ## clear which side of the target faces your guns.
+## Aim lines (G 18:34): from each of your guns to where its shot would land,
+## drawn in the target window, so you see where you shoot from and what is
+## in the way. An ally in the line turns it into a warning.
+func _aim_lines(i: int, s: Node, font: Font) -> void:
+	var seat: String = controller.my().get("seat", "")
+	if seat == "" or mine == null:
+		return
+	var area := _rects[i].grow(-2.0)
+	var want: Vector3 = s.global_position
+	if hover_ship == s and aim_point != null and _aim_view == i:
+		want = aim_point
+	elif mine.target_id == s.ship_id and mine.target_module >= 0 and mine.target_module < s.cells.size():
+		want = s.global_transform * s.cell_pos(mine.target_module)
+	var ally_hit: Node = null
+	var n := 0
+	for g in mine.types.size():
+		if n >= 6:
+			break
+		if mine.seat_of[g] != seat or mine.hp[g] <= 0.0 or not Defs.MODULES.get(mine.types[g], {}).has("weapon"):
+			continue
+		n += 1
+		var m: Vector3 = mine.global_transform * mine.cell_pos(g)
+		var dir := (want - m).normalized()
+		var reach := m.distance_to(want) * 1.25
+		var hit_at: Vector3 = want
+		var hit_ship: Node = null
+		var best := reach
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if o == mine or not o.alive or not o.visible:
+				continue
+			var r := ray_tile(o, m, dir)
+			if not r.is_empty() and r[1] < best:
+				best = r[1]
+				hit_ship = o
+				hit_at = m + dir * r[1]
+		var a = _project(i, m)
+		if a == null:
+			# Your gun is behind the card camera: start the line where it
+			# comes into view (just in front of the camera).
+			var inv := _cams[i].global_transform.affine_inverse()
+			var za: float = (inv * m).z
+			var zb: float = (inv * hit_at).z
+			var front := -_cams[i].near * 4.0
+			if zb < front and za > front:
+				a = _project(i, m.lerp(hit_at, (front - za) / (zb - za)))
+		var b = _project(i, hit_at)
+		if a == null or b == null:
+			continue
+		var seg := _clip(a, b, area)
+		if seg.is_empty():
+			continue
+		var friendly: bool = hit_ship != null and hit_ship.team == mine.team
+		if friendly:
+			ally_hit = hit_ship
+		var col := Color(1, 1, 1, 0.95) if friendly else Color(Color("fffbe8"), 0.55)
+		if friendly:
+			_dash_line(seg[0], seg[1], col, 3.0)
+		else:
+			draw_line(seg[0], seg[1], col, 1.5)
+		if area.has_point(b):
+			draw_arc(b, 5.0, 0, TAU, 12, col, 2.0)
+	if ally_hit:
+		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 110.0)
+		var txt := "ALLY IN YOUR LINE OF FIRE: %s" % ally_hit.display_name()
+		var at := Vector2(area.position.x + 12.0, area.end.y - 40.0)
+		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		draw_rect(Rect2(at - Vector2(6, 20), Vector2(tw + 42, 28)), Color(0, 0, 0, 0.75))
+		var tri := at + Vector2(8, -6)
+		draw_colored_polygon(PackedVector2Array([tri + Vector2(0, -10), tri + Vector2(9, 7), tri + Vector2(-9, 7)]), Color(1, 1, 1, pulse))
+		draw_string(font, tri + Vector2(-2, 5), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+		_label(font, at + Vector2(24, 0), txt, Color(1, 1, 1, pulse), 17)
+
+
+## Segment a-b clipped to rect r (Liang-Barsky); [] when fully outside.
+static func _clip(a: Vector2, b: Vector2, r: Rect2) -> Array:
+	var t0 := 0.0
+	var t1 := 1.0
+	var d := b - a
+	for k in 4:
+		var p: float = [-d.x, d.x, -d.y, d.y][k]
+		var q: float = [a.x - r.position.x, r.end.x - a.x, a.y - r.position.y, r.end.y - a.y][k]
+		if absf(p) < 1e-6:
+			if q < 0.0:
+				return []
+			continue
+		var t := q / p
+		if p < 0.0:
+			t0 = maxf(t0, t)
+		else:
+			t1 = minf(t1, t)
+		if t0 > t1:
+			return []
+	return [a + d * t0, a + d * t1]
+
+
 func _you_marker(i: int, s: Node, font: Font) -> void:
 	var hr := _rects[i]
 	var area := Rect2(hr.position + Vector2(10, TITLE_H + 30), hr.size - Vector2(20, TITLE_H + 40))

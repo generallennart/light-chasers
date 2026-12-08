@@ -50,7 +50,8 @@ func _entries(role: String) -> Array:
 				["W S", "faster / slower", "updown"],
 				["A D", "turn left / right", "turn"],
 				["Q E", "climb / dive", "climb"],
-				[sx, "slide sideways", "slide"],
+				[sx, "slide sideways (FREE ROLL: roll)", "slide"],
+				["U", "FREE ROLL: loops and rolls, no auto-level", "roll"],
 			], [
 				["RMB", "LOCK ON the enemy you point at", "lock"],
 				["T", "next enemy", "next"],
