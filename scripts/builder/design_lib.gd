@@ -187,45 +187,63 @@ static func seats_of(cells: Array) -> Array:
 ## Knobs: [class, min score], biggest first. No ceiling past Behemoth.
 ## G gave no numbers; these fit the presets and are for playtests.
 const CLASSES := [
-	["Behemoth", 120],
-	["Juggernaut", 75],
-	["Frigate", 45],
-	["Corvette", 25],
-	["Shuttle", 8],
+	["Behemoth", 100],
+	["Juggernaut", 60],
+	["Frigate", 40],
+	["Corvette", 20],
+	["Shuttle", 4],
 ]
 const CLASS_BELOW := "Drone"
-const CLASS_POWER_WEIGHT := 1.0
+const CLASS_POWER_WEIGHT := 0.1   # per bank unit per minute
 const CLASS_CP_WEIGHT := 1.0
 
-## Power: each reactor supplies REACTOR_POWER; parts draw POWER_DRAW. For
-## now this number only feeds the class (power cells in play are separate).
-const REACTOR_POWER := 30
-const POWER_DRAW := {
-	"thruster": 1, "shield": 4, "laser": 3, "cannon": 2, "rocket": 2, "pd": 1,
-	"clone": 1, "medbay": 1, "pod": 1, "scanner": 1, "deep_scanner": 2,
-	"mining": 3, "refinery": 4, "yard": 6, "dock": 1,
-	"ion": 3, "emp": 3, "stunner": 3, "halberd": 6, "emitter": 4, "tractor": 5,
-	"firebomb": 2, "breachbomb": 2, "probe": 2, "probe2": 3, "ward": 2, "drones": 2,
-	"jump": 2, "jump_l": 4,
-}
+## POWER = the Cosmoteer model in play: reactors make power cells, crew carry
+## them to the gun bank and shield bank, and running systems drain those
+## banks. A part's draw comes from the same numbers the bank code uses, in
+## bank units per minute of steady use (power_draw). A part can declare its
+## own drain as "power" (bank units per second) in Defs.MODULES.
+## Parts the bank code does not drain yet (economy runs them at fixed rates)
+## use UNDRAINED_POWER, same units, so farmers can still be technical
+## Behemoths. Remove an entry once that part really drains the banks.
+const UNDRAINED_POWER := {"mining": 20.0, "refinery": 30.0, "yard": 45.0}
+
+
+## Bank units per minute that one running part of this type drains.
+static func power_draw(type: String) -> float:
+	var def: Dictionary = Defs.MODULES.get(type, {})
+	if def.has("power"):
+		return float(def.power) * 60.0
+	if type == "shield":
+		return float(def.regen) * Defs.FUEL_PER_SHIELD_HP * 60.0
+	if type == "emitter":
+		return Defs.ARRAY_FUEL_PER_EMITTER * 60.0
+	if def.has("weapon") and Defs.WEAPONS.has(def.weapon):
+		var w: Dictionary = Defs.WEAPONS[def.weapon]
+		return float(w.get("fuel", 0.0)) / maxf(float(w.get("charge", 1.0)), 0.1) * 60.0
+	return float(UNDRAINED_POWER.get(type, 0.0))
 
 
 ## [power used, CP used] of a design as built (ghost parts are not there
-## yet). Each is what the parts ask for, capped by what the ship supplies
-## (reactors for power, brain + a full crew for Command Points).
+## yet). CP used = what the systems ask for, capped by what a full crew
+## supplies. Power used = the draw of what can run: parts that cost CP run
+## only as far as the Command Points reach.
 static func power_command(cells: Array) -> Vector2i:
 	var built := cells.filter(func(c): return not (c.size() > 7 and c[7]))
 	var cost := 0
 	var brain := 0
-	var draw := 0
-	var reactors := 0
+	var free_draw := 0.0
+	var cp_draw := 0.0
 	for c in built:
-		cost += int(Defs.MODULES[c[0]].get("cp", 0))
+		var cp := int(Defs.MODULES[c[0]].get("cp", 0))
+		cost += cp
 		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
-		draw += int(POWER_DRAW.get(c[0], 0))
-		reactors += 1 if c[0] == "reactor" else 0
+		if cp > 0:
+			cp_draw += power_draw(c[0])
+		else:
+			free_draw += power_draw(c[0])
 	var supply := brain + seats_of(built).size() * Defs.CP_PER_PLAYER
-	return Vector2i(mini(draw, reactors * REACTOR_POWER), mini(cost, supply))
+	var runs := 1.0 if cost <= supply else float(supply) / float(cost)
+	return Vector2i(roundi(free_draw + cp_draw * runs), mini(cost, supply))
 
 
 static func class_score(pc: Vector2i) -> float:
