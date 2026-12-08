@@ -221,6 +221,12 @@ func _build() -> void:
 		add_child(rocks_root)
 		_rock_roots.append(rocks_root)
 		_build_rocks(s, rocks_root, headless)
+	if not headless:
+		# Sight radius: small rocks far away become a blurry haze (clarity).
+		var haze := preload("res://scripts/clarity/sight_haze.gd").new()
+		haze.galaxy = self
+		haze.arena = arena
+		add_child(haze)
 	_apply_mood(0)
 
 
