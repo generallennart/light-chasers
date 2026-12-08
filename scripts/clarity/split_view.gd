@@ -543,14 +543,14 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		if ship.ghost[m]:
 			continue  # Planned, not built: no X, no ring (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
-		var critical: bool = ship.types[m] == "reactor" or ship.types[m] == "helm"
+		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] == "helm"
 		if frac >= 0.6 and not critical:
 			continue
 		var p = _project(i, ship.global_transform * ship.cell_pos(m))
 		if p == null or not _rects[i].has_point(p):
 			continue
 		if critical and frac > 0.0:
-			var cc := Color(1.0, 0.85, 0.2) if ship.types[m] == "reactor" else Color(0.5, 0.95, 1.0)
+			var cc := Color(1.0, 0.85, 0.2) if Defs.family(ship.types[m]) == "reactor" else Color(0.5, 0.95, 1.0)
 			var d := k + 3.0
 			draw_polyline(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)]), cc, 2.0)
 			if not small:

@@ -216,7 +216,7 @@ func _update_arcs() -> void:
 			_arcs[id] = list
 		var flash := clampf(1.0 - (now - s.shield_hit_time) / 0.35, 0.0, 1.0)
 		for a in list.size():
-			var frac: float = s.shield_arc_hp[a] / Defs.MODULES.shield.shield_hp if a < s.shield_arc_hp.size() else 0.0
+			var frac: float = s.shield_arc_hp[a] / s.arc_max(a) if a < s.shield_arc_hp.size() else 0.0
 			var mi: MeshInstance3D = list[a][0]
 			var mat: StandardMaterial3D = list[a][1]
 			mi.visible = s.alive and frac > 0.01

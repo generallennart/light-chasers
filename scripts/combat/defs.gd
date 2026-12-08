@@ -4,6 +4,11 @@ class_name Defs
 
 enum Dmg { LASER, BALLISTIC, ROCKET }
 
+
+## The part family a type behaves as ("reactor_l" -> "reactor").
+static func family(t: String) -> String:
+	return MODULES.get(t, {}).get("family", t)
+
 ## Module types. size = cells (1 m each). hp = hit points.
 ## CONTROL (Cosmoteer command points): an OCCUPIED pilot seat supplies the
 ## "cp_supply" of the best working command part (helm 10; bigger command parts
@@ -42,6 +47,14 @@ const MODULES := {
 	"reactor": {"hp": 240.0,  "color": Color("ffd54f")},
 	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
 	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
+	# Size variants ("family" = the part they behave as; bigger is better per
+	# cell and per value, G's rule). Every check of a family goes through
+	# Defs.family(type), so new variants need no code changes.
+	"reactor_l":  {"hp": 640.0, "color": Color("ffd54f"), "family": "reactor", "size": Vector3i(2, 1, 2)},
+	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "size": Vector3i(2, 1, 2)},
+	# Big shields must sit on the outer hull (DesignLib.check): small ones
+	# work through hull, big ones project from the skin.
+	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
 	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
 	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket", "cp": 5},

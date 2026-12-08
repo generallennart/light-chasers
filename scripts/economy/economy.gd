@@ -151,7 +151,7 @@ func refined(ship_id: int, m: String) -> float:
 
 
 func is_base(ship: Node) -> bool:
-	return ship.alive and "dock" in ship.types and not "thruster" in ship.types
+	return ship.alive and "dock" in ship.types and not ship.has_family("thruster")
 
 
 func team_bases(team: int) -> Array:

@@ -25,6 +25,8 @@ static func meshes(type: String) -> Dictionary:
 	for k in KEYS:
 		out[k] = null
 	var path := PART_DIR + type + ".glb"
+	if not ResourceLoader.exists(path):
+		path = PART_DIR + Defs.family(type) + ".glb"   # size variants borrow their family's model
 	if ResourceLoader.exists(path):
 		var scene: PackedScene = load(path)
 		var root := scene.instantiate()
@@ -123,7 +125,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 			barrel.add_child(bg)
 		root.add_child(barrel)
 		out.barrel = barrel
-	if fx and type == "thruster":
+	if fx and Defs.family(type) == "thruster":
 		var plume := ThrusterPlume.new()
 		plume.team = team
 		plume.position = Vector3(0, 0, 0.47)
@@ -184,7 +186,7 @@ static func machine(type: String, team: int, body_mat: Material = null, facing :
 ## shields face their arc (builder facing, or outward from the centre, like
 ## CombatShip.arc_dir); everything else keeps the model's own orientation.
 static func part_facing(ship: Node, i: int) -> Vector3:
-	if ship.types[i] != "shield":
+	if Defs.family(ship.types[i]) != "shield":
 		return Vector3.ZERO
 	var f: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 	if DesignLib.FACING_DIRS.has(f):

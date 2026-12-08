@@ -10,14 +10,15 @@ extends Node3D
 const MENU := "res://scenes/main_menu.tscn"
 const ARENA := "res://scenes/combat_arena.tscn"
 const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner", "mining", "cargo",
-	"ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "tractor", "firebomb", "breachbomb", "probe", "charge", "ram", "jump", "jump_l", "probe2", "ward", "drones"]
+	"ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "tractor", "firebomb", "breachbomb", "probe", "charge", "ram", "jump", "jump_l", "probe2", "ward", "drones", "reactor_l", "thruster_l", "shield_l"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
 	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
-	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay"}
+	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
+	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L"}
 const PART_HELP := {
 	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
@@ -55,6 +56,9 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"probe2": "Armoured hacking probe: reaches the 3 parts nearest where it sticks.",
 	"ward": "Stops one fire or breach bomb every 12 s. Useless if the enemy brings no bombs.",
+	"reactor_l": "Big reactor (2x2): 640 HP, costs less than four small ones. Counts as a reactor; a bigger blast when it dies.",
+	"thruster_l": "Big thruster (2x2): 44 thrust, more than four small ones. Needs 2 clear cells behind.",
+	"shield_l": "Big shield (2x2): 700 HP arc that regrows fast. Must sit on the OUTER hull with nothing in front of its face; small shields work through hull.",
 	"drones": "Repair drone (placeholder): puts out fires, seals breaches, mends parts while switched on.",
 }
 const BOUNDS := Vector3i(12, 4, 16)

@@ -351,7 +351,7 @@ func _seat_anywhere(peer: int) -> bool:
 			var s = ships[id]
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank) \
 					and not s.design.get("base", false) \
-					and not (seat_rank == "helm" and not "thruster" in s.types):  # base guns are manned by walking there; nobody pilots a base
+					and not (seat_rank == "helm" and not s.has_family("thruster")):  # base guns are manned by walking there; nobody pilots a base
 				_put_in_seat(peer, id, seat_rank)
 				return true
 	# All seats taken: wake up inside, at the first friendly clone bay.
@@ -622,7 +622,7 @@ var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
 ## then hold R at a gun (gun bank) or a shield generator (shield bank) to
 ## plug it in. Returns true if this R press went to hauling.
 func _haul(peer: int, c: Dictionary, s: Node, module: int, delta: float) -> bool:
-	var t: String = s.types[module]
+	var t: String = Defs.family(s.types[module])
 	var carrying: bool = c.get("carry", 0) == 1
 	if not carrying and t == "reactor" and s.hp[module] > 0.0:
 		_pickup[peer] = _pickup.get(peer, 0.0) + delta
