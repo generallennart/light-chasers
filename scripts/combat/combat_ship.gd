@@ -454,7 +454,20 @@ func _build_sync() -> void:
 var _prev_pos := Vector3.ZERO
 
 
+## Per seat: [guns that can fire at the seat's aim now, guns of the seat]
+## (Gunnery.bearing), refreshed a few times a second on every peer, for the
+## "3/4 guns in arc" readout.
+var bearing := {}
+var _bearing_t := 0.0
+
+
 func _process(delta: float) -> void:
+	_bearing_t -= delta
+	if _bearing_t <= 0.0 and alive:
+		_bearing_t = 0.25
+		for seat in seats():
+			var b := Gunnery.bearing(self, seat)
+			bearing[seat] = [b.x, b.y]
 	# Clients only get positions: estimate velocity for lead markers.
 	if not multiplayer.is_server() and delta > 0.0:
 		velocity = velocity.lerp((position - _prev_pos) / delta, clampf(delta * 6.0, 0.0, 1.0))
@@ -689,25 +702,21 @@ func simulate(delta: float, arena: Node) -> void:
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
 		if def.has("point_defense"):
-			if arena.point_defense(self, i):
-				cooldown[i] = Defs.PD_COOLDOWN
+			cooldown[i] = arena.point_defense(self, i)
 			continue
 		if not def.has("weapon") or not seat_of[i] in volley_seats:
 			continue
 		var seat := seat_of[i]
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
-		var dir: Vector3
-		if seat == "helm":
-			dir = -global_basis.z
-		else:
-			dir = _aim_for(seat).normalized()
+		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
 		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
+		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
+		# parts in the line of fire, the gun holds its fire and its charge.
+		if Gunnery.can_bear(self, i, dir) != "":
+			continue
 		if seat == "helm" and spread > 0.0:
 			dir = (dir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
-		# Turrets cannot shoot through their own ship's back.
-		if seat != "helm" and (global_basis.inverse() * dir).dot(cell_pos(i).normalized()) < -0.7:
-			continue
 		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
@@ -734,8 +743,15 @@ func simulate(delta: float, arena: Node) -> void:
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
+			var sp: float = wd.get("spread", 0.0)
+			if sp > 0.0:
+				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
-			arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle, q[2] * Clarity.speed(wd) + velocity, seat_of[m])
+			var barrels: int = wd.get("barrels", 1)
+			var side := qdir.cross(global_basis.y).normalized() * 0.7
+			for bi in barrels:
+				var off := side * (float(bi) - (barrels - 1) * 0.5) * 2.0 if barrels > 1 else Vector3.ZERO
+				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m])
 
 
 # --- Pilot assists (lock-on and free flight) -------------------------------------

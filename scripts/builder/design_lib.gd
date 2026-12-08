@@ -21,7 +21,8 @@ const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4"]
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4"}
 const FACINGS := ["", "front", "right", "back", "left"]
 const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0)}
-const WEAPONS := ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
+const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_m", "laser_l", "cannon_lite", "cannon_m",
+	"cannon_l", "rocket_lite", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
 	"firebomb", "breachbomb", "probe", "probe2"]
 
 ## Value from the design bible (recipe in materials). Control costs live in
@@ -33,7 +34,10 @@ const BIBLE := {
 	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
 	"reactor_l": {"value": 240, "cp": 0}, "thruster_l": {"value": 60, "cp": 0}, "shield_l": {"value": 240, "cp": 5},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
-	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
+	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
+	"laser_lite": {"value": 34, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
+	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
@@ -54,9 +58,12 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"G": "tractor", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
 	"f": "refinery", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
-	"r": "reactor_l", "t": "thruster_l", "s": "shield_l"}
+	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
+	# Prototype weapon variants.
+	"l": "laser_lite", "w": "laser_m", "x": "laser_l", "c": "cannon_lite", "g": "cannon_m", "n": "cannon_l",
+	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
-const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
+const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
 static var _saved: Dictionary = {}
 static var _loaded := false

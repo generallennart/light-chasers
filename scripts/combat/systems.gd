@@ -27,6 +27,20 @@ const Hazards := preload("res://scripts/interior/hazards.gd")
 enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE }
 
 
+# --- Gunnery (scripts/combat/gunnery.gd), under the names the views use -------
+
+static func gun_dir(s: Node, i: int) -> Vector3:
+	return Gunnery.gun_dir(s, i)
+
+
+static func can_bear(s: Node, i: int, dir: Vector3) -> String:
+	return Gunnery.can_bear(s, i, dir)
+
+
+static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
+	return Gunnery.predict_hit(s, i, dir)
+
+
 # --- State helpers (ship side) ---------------------------------------------------
 
 ## Centre of part i in cell units (multi-cell parts count from their middle).
@@ -443,7 +457,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var b: Vector3 = aim_point + side * Defs.HALBERD_SWEEP * 0.5
 	var blocked := false
 	var mult := 1.0
-	if t and t.team != s.team:
+	if t and (t.team != s.team or Gunnery.friendly_fire()):
 		var entry: Vector3 = t.global_position - dir * t.shield_radius()
 		var arc: int = t.shield_arc_for(entry)
 		if arc >= 0:
@@ -473,7 +487,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 					s.seat_of[i], t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0)
 			arena._tell_shooters(s.ship_id, t.ship_id, 0)
 			arena.log_event("hit", {"weapon": "halberd", "on": "%d parts" % done.size(), "ship": t.display_name()})
-	if t == null or t.team == s.team:
+	if t == null or (t.team == s.team and not Gunnery.friendly_fire()):
 		arena.log_event("halberd_miss", {"ship": s.display_name()})
 	elif blocked:
 		arena.log_event("halberd_blocked", {"ship": s.display_name(), "on": t.display_name()})
@@ -559,7 +573,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	if not hit.is_empty():
 		var t = hit[0]
 		end = hit[1]
-		if t.team != s.team:
+		if t.team != s.team or Gunnery.friendly_fire():
 			var arc: int = t.shield_arc_for(hit[1])
 			if arc >= 0:
 				t.damage_shield(dps * w.dmg_vs_shield * delta, arc)

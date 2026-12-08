@@ -1,0 +1,225 @@
+extends "res://scripts/dev/systems_test.gd"
+## Headless check of the prototype weapons (run: -- --offline --spectate --weapons-test):
+## families and prices, firing arcs and own-part blocking, pierce and armour
+## soak, full friendly fire, aim prediction, synced barrels, flak.
+## Prints WEAPONS TEST PASS or the failures and quits.
+
+const W_DESIGNS := {
+	# A cannon on the nose (gun1), outward = forward.
+	"ArcTest": {"name": "ArcTest", "layers": {0: ["h C1h ", "h H h ", "T R T "]}},
+	# Heavy laser blaster (1x2) on the nose.
+	"TwinTest": {"name": "TwinTest", "layers": {0: ["h w1h ", "h + h ", "h H h ", "T R T "]}},
+	"Wall": {"name": "Wall", "layers": {0: ["h h h ", "h h h ", "h h h ", "h H h ", "T R T "]}},
+	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # ", "h h h ", "h h h ", "h H h ", "T R T "]}},
+	"Flak": {"name": "Flak", "layers": {0: ["h a h ", "h + h ", "h H h ", "T R T "]}},
+}
+
+
+func _ready() -> void:
+	Net.settings.bots = Net.BOTS_DUMMIES
+	await _frames(3)
+	await _run()
+	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
+	for f in fails:
+		print("  FAIL: ", f)
+	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+func _spawn_w(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	var d := DesignLib.normalize(W_DESIGNS[design])
+	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
+	return arena.ships[id]
+
+
+## Shooter at the origin facing -Z, the other ship gap metres ahead.
+func _two(a: String, b: String, b_team: int, gap := 60.0) -> Array:
+	await _clear()
+	arena._projectiles.clear()
+	var base := Vector3(0, 400, 0)
+	var s1 := _spawn_w(0, a, base, 0.0)
+	var s2 := _spawn_w(b_team, b, base + Vector3(0, 0, -gap), 0.0)
+	await _frames(3)
+	_occupy(s1, "gun1")
+	_occupy(s1, "helm")
+	_occupy(s2, "helm")
+	return [s1, s2]
+
+
+func _hp(s: Node) -> float:
+	var t := 0.0
+	for v in s.hp:
+		t += v
+	return t
+
+
+func _dps(t: String) -> float:
+	var w: Dictionary = Defs.WEAPONS[Defs.MODULES[t].weapon]
+	return w.damage * w.burst * w.get("barrels", 1) / w.charge
+
+
+func _value(t: String) -> float:
+	return EconDefs.value_of(EconDefs.part_cost(t))
+
+
+func _run() -> void:
+	# --- Families, prices, hidden later parts.
+	var fams := {"laser": ["laser_lite", "laser", "laser_m", "laser_l"], "cannon": ["cannon_lite", "cannon", "cannon_m", "cannon_l"],
+		"rocket": ["rocket_lite", "rocket", "rocket_m", "rocket_l"]}
+	var ok := true
+	for f in fams:
+		for t in fams[f]:
+			var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
+			if Defs.family(t) != f or not w.has("arc") or not w.has("look") or not EconDefs.RECIPES.has(t) or not DesignLib.BIBLE.has(t):
+				ok = false
+				print("    missing data: ", t)
+			if f != "laser" and not EconDefs.AMMO.has(t):
+				ok = false
+				print("    no ammo: ", t)
+			if absf(_value(t) - DesignLib.BIBLE[t].value) > 0.5:
+				ok = false
+				print("    recipe value %s %.0f != bible %d" % [t, _value(t), DesignLib.BIBLE[t].value])
+	_check(ok, "every weapon variant has family, arc, look, recipe, bible value and ammo")
+	ok = true
+	for f in fams:
+		var s_rate := _dps(fams[f][1]) / _value(fams[f][1])
+		for t in [fams[f][2], fams[f][3]]:
+			if _dps(t) / _value(t) < s_rate * 0.99:
+				ok = false
+				print("    %s: %.3f dps/value < S %.3f" % [t, _dps(t) / _value(t), s_rate])
+		if _dps(fams[f][0]) / _value(fams[f][0]) > s_rate * 1.01:
+			ok = false
+			print("    %s cheap part beats S per value" % fams[f][0])
+	_check(ok, "bigger guns are better per value, cheap ones a bit worse")
+	var hidden := 0
+	for t in Defs.MODULES:
+		if Defs.MODULES[t].get("hidden", false):
+			hidden += 1
+	_check(hidden == 16 and not Defs.MODULES.laser.has("hidden"), "16 later parts hidden, prototype parts shown")
+
+	# --- Arcs and own-part blocking.
+	var pr := await _two("ArcTest", "Wall", 1)
+	var a = pr[0]
+	var b = pr[1]
+	var g: int = _find(a, "cannon")
+	var fwd: Vector3 = -a.global_basis.z
+	_check(Gunnery.gun_dir(a, g) == Vector3(0, 0, -1), "a nose gun faces forward")
+	_check(Gunnery.can_bear(a, g, fwd) == "", "nose cannon bears forward")
+	_check(Gunnery.can_bear(a, g, a.global_basis.x) == "arc", "cannon (57 deg) cannot fire sideways")
+	_check(Gunnery.can_bear(a, g, (fwd + a.global_basis.x * 0.5).normalized()) == "", "cannon fires 27 deg off its nose")
+	a.facing_of[g] = "back"
+	_check(Gunnery.can_bear(a, g, -fwd) == "blocked", "a gun facing back is blocked by its own helm")
+	var ph: Dictionary = Gunnery.predict_hit(a, g, -fwd)
+	_check(ph.own_block and ph.ship_id == a.ship_id, "aim prediction flags own-part blocking")
+	# A volley out of arc holds fire and keeps its charge.
+	a.cooldown[g] = 0.0
+	a.inputs["gun1"] = {"aim": fwd, "volley": 1}
+	await _frames(20)
+	_check(arena._projectiles.is_empty() and a.cooldown[g] <= 0.0, "out-of-arc gun holds its fire and charge")
+	a.facing_of[g] = ""
+	a.inputs["gun1"] = {"aim": fwd, "volley": 2}
+	await _frames(4)
+	_check(arena._projectiles.size() == 1, "in arc the same click fires (%d shots)" % arena._projectiles.size())
+	await _frames(20)
+	_check(a.bearing.get("gun1", [0, 0]) == [1, 1], "ship.bearing says 1/1 guns in arc (%s)" % str(a.bearing.get("gun1")))
+	# Enemy ahead: prediction names it.
+	ph = Gunnery.predict_hit(a, g, fwd)
+	_check(ph.enemy and ph.ship_id == b.ship_id and ph.module >= 0 and ph.in_arc, "aim prediction finds the enemy part ahead")
+
+	# --- Pierce and armour soak.
+	pr = await _two("ArcTest", "Wall", 1)
+	b = pr[1]
+	var first: int = b.cell_owner[Vector3i(0, 0, -2)]
+	var hits: Array = Gunnery.pierce_hit(b, first, Vector3.ZERO, Vector3(0, 0, 1), Defs.WEAPONS.cannon_m, arena)
+	_check(hits.size() == 3, "large cannon (pierce 2) goes through 3 hull parts (%d)" % hits.size())
+	hits = Gunnery.pierce_hit(b, b.cell_owner[Vector3i(1, 0, -2)], Vector3.ZERO, Vector3(0, 0, 1), Defs.WEAPONS.laser, arena)
+	_check(hits.size() == 1, "a laser bolt stops in the first part")
+	pr = await _two("ArcTest", "ArmourWall", 1)
+	b = pr[1]
+	var arm: int = b.cell_owner[Vector3i(0, 0, -2)]
+	hits = Gunnery.pierce_hit(b, arm, Vector3.ZERO, Vector3(0, 0, 1), Defs.WEAPONS.cannon_m, arena)
+	_check(hits.size() == 2, "armour eats 2 of the large cannon's pierce (%d parts)" % hits.size())
+	var arm2: int = b.cell_owner[Vector3i(1, 0, -2)]
+	hits = Gunnery.pierce_hit(b, arm2, Vector3.ZERO, Vector3(0, 0, 1), Defs.WEAPONS.laser, arena)
+	_check(absf(hits[0][1] - (Defs.WEAPONS.laser.damage - Defs.MODULES.armor.soak)) < 0.1,
+		"armour soaks %d off a laser bolt (%.0f dealt)" % [Defs.MODULES.armor.soak, hits[0][1]])
+
+	# --- Full friendly fire.
+	pr = await _two("ArcTest", "Wall", 0)
+	a = pr[0]
+	b = pr[1]
+	g = _find(a, "cannon")
+	fwd = -a.global_basis.z
+	ph = Gunnery.predict_hit(a, g, fwd)
+	_check(ph.ally and not ph.enemy, "aim prediction warns: ally in the line")
+	var hp0 := _hp(b)
+	var own0 := _hp(a)
+	var muzzle: Vector3 = a.global_transform * a.cell_pos(g) + fwd * 3.6
+	arena.fire(a, "cannon", muzzle, fwd * Clarity.speed(Defs.WEAPONS.cannon), "gun1")
+	await _frames(40)
+	_check(_hp(b) < hp0 - 1.0 and absf(_hp(a) - own0) < 0.01, "friendly fire: the shot hits the ally, never its own ship")
+	Net.settings.friendly_fire = false
+	pr = await _two("ArcTest", "Wall", 0)
+	a = pr[0]
+	b = pr[1]
+	hp0 = _hp(b)
+	arena.fire(a, "cannon", muzzle, fwd * Clarity.speed(Defs.WEAPONS.cannon), "gun1")
+	await _frames(40)
+	_check(absf(_hp(b) - hp0) < 0.01, "friendly fire off: shots pass through allies")
+	Net.settings.friendly_fire = true
+	# Bots hold fire with an ally in the line.
+	_check(not BotBrain._clear_shot(a, "gun1", fwd), "bots hold fire when an ally is in the line")
+
+	# --- Synced barrels: a heavy laser volley is 2 barrels x 3 bolts.
+	await _clear()
+	arena._projectiles.clear()
+	a = _spawn_w(0, "TwinTest", Vector3(0, 400, 0))
+	await _frames(3)
+	_occupy(a, "gun1")
+	g = _find(a, "laser_m")
+	a.cooldown[g] = 0.0
+	a.inputs["gun1"] = {"aim": -a.global_basis.z, "volley": 1}
+	await _frames(40)
+	_check(arena._projectiles.size() == 6, "heavy laser fires 2 synced barrels x 3 (%d bolts)" % arena._projectiles.size())
+
+	# --- Flak bursts hurt every missile near the burst.
+	await _clear()
+	arena._projectiles.clear()
+	a = _spawn_w(0, "Flak", Vector3(0, 400, 0))
+	await _frames(3)
+	var f: int = _find(a, "pd_l")
+	var at: Vector3 = a.global_position + Vector3(0, 0, -120)
+	for k in 2:
+		arena._projectiles[90000 + k] = {"pos": at + Vector3(k * 6.0, 0, 0), "vel": Vector3.ZERO, "weapon": "rocket", "team": 1,
+			"owner": 0, "seat": "", "life": 5.0, "hp": 10.0, "target": 0, "aim_ship": 0, "near": INF, "near_pos": at}
+	var cd: float = arena.point_defense(a, f)
+	_check(cd > 0.0 and arena._projectiles[90000].hp < 10.0 and arena._projectiles[90001].hp < 10.0,
+		"flak at 120 m hits both missiles in its burst")
+	var pd_cd: float = arena.point_defense(a, f)
+	arena._projectiles.clear()
+	_check(pd_cd > 0.0, "flak keeps firing while missiles are in range")
+
+
+## --arc-report: for every preset, how many guns can fire straight along their
+## facing (blocked ones face into their own hull). Info for the builder.
+static func arc_report(arena_node: Node) -> void:
+	var base := Vector3(0, 900, 0)
+	for name in DesignLib.names():
+		var d: Dictionary = DesignLib.get_design(name)
+		var id: int = arena_node._next_ship_id
+		arena_node._next_ship_id += 1
+		arena_node._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": d, "slot": 0, "pos": base, "yaw": 0.0})
+		var s = arena_node.ships[id]
+		var n := 0
+		var bad := []
+		for i in s.types.size():
+			if not Defs.MODULES[s.types[i]].has("weapon"):
+				continue
+			n += 1
+			var dir: Vector3 = s.global_basis * Gunnery.gun_dir(s, i)
+			if Gunnery.blocker(s, i, dir) >= 0:
+				bad.append("%s@%s" % [s.types[i], str(s.cells[i])])
+		print("ARC %-14s guns %2d blocked %2d %s" % [name, n, bad.size(), ", ".join(bad)])
+		arena_node.ships.erase(id)
+		s.queue_free()
