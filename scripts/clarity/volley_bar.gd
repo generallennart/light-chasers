@@ -1,0 +1,122 @@
+extends Control
+## The volley readout as a picture (G: "load and fire and keep up with
+## rhythm"; visuals are the name of the game). Bottom centre:
+##  - your seat: one segment per gun, each filling with its own charge,
+##    a bright frame and "READY - CLICK" when the whole volley is loaded;
+##  - the crew strip: a small bar per seat on your ship, so the crew can
+##    fire together;
+##  - one small line under it: last volley result / Command Points problem.
+## Replaces the text label in SIMPLE and AUTO (Clarity.compact()).
+
+var controller: Node
+var arena: Node
+var _font: Font
+var _pulse_t := 0.0
+var _was_ready := false
+
+const W := 460.0
+const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}
+const FILL := Color("8ccbff")
+const READY := Color("fffbe8")
+
+
+func _ready() -> void:
+	_font = ThemeDB.fallback_font
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _ship() -> Node:
+	return arena.ships.get(controller.my().get("ship", 0))
+
+
+func _process(delta: float) -> void:
+	var me: Dictionary = controller.my()
+	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0
+	if not visible:
+		return
+	_pulse_t += delta
+	var vs := get_viewport_rect().size
+	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
+	size = Vector2(W, 96.0)
+	var cx := vs.x / 2.0
+	var sv = controller._split
+	if Clarity.eff() != Clarity.View.SIMPLE and sv and sv.visible:
+		# BATTLE layout: centre in your ship's view, right of your ship map.
+		var x0: float = 16.0 + 345.0 * Clarity.panel_scale() / 1.15 + 10.0
+		cx = (x0 + sv._rects[0].end.x) / 2.0
+	position = Vector2(cx - W / 2.0, vs.y - lift - size.y)
+	queue_redraw()
+
+
+func _draw() -> void:
+	var ship := _ship()
+	if ship == null:
+		return
+	var seat: String = controller.my().get("seat", "")
+	var guns := []
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon"):
+			guns.append(i)
+	var full: float = ship.seat_full_charge(seat)
+	var ready := full >= 1.0 and not guns.is_empty()
+	if ready and not _was_ready:
+		_pulse_t = 0.0
+	_was_ready = ready
+	# Main bar: one segment per gun.
+	var bar := Rect2(0, 8, W, 30)
+	draw_rect(bar.grow(3), Color(0.02, 0.04, 0.08, 0.8))
+	var n := maxi(guns.size(), 1)
+	var gap := 4.0
+	var sw := (W - gap * (n - 1)) / n
+	for k in guns.size():
+		var g: int = guns[k]
+		var r := Rect2(k * (sw + gap), bar.position.y, sw, bar.size.y)
+		var alive: bool = ship.hp[g] > 0.0
+		var on: bool = alive and ship.is_online(g)
+		var c: float = ship.charges[g] if g < ship.charges.size() else 0.0
+		draw_rect(r, Color(0.1, 0.12, 0.17))
+		if on:
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(c, 0, 1), r.size.y)), READY if c >= 1.0 else FILL.darkened(0.25))
+		elif alive:
+			# Off (no Command Points): hatched.
+			for x in range(0, int(r.size.x), 8):
+				draw_line(r.position + Vector2(x, r.size.y), r.position + Vector2(minf(x + r.size.y, r.size.x), 0), Color(0.5, 0.52, 0.58, 0.7), 1.0)
+		else:
+			draw_line(r.position + Vector2(r.size.x * 0.5 - 8, 6), r.position + Vector2(r.size.x * 0.5 + 8, r.size.y - 6), Color.WHITE, 2.0)
+			draw_line(r.position + Vector2(r.size.x * 0.5 + 8, 6), r.position + Vector2(r.size.x * 0.5 - 8, r.size.y - 6), Color.WHITE, 2.0)
+		var nm: String = ship.types[g].to_upper()
+		draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 13, Color(0.04, 0.05, 0.08) if on and c > 0.35 else Color(1, 1, 1, 0.75))
+	var frame := READY if ready else Color(1, 1, 1, 0.25)
+	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
+	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
+	var head := "VOLLEY READY - CLICK TO FIRE" if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	if controller._autofire.get(seat, false):
+		head += "    AUTOFIRE"
+	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
+	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
+	# Crew strip: everyone's charge, so you can fire together.
+	var seats: Array = ship.seats()
+	if seats.size() > 1:
+		var cw := (W - 6.0 * (seats.size() - 1)) / seats.size()
+		for k in seats.size():
+			var st: String = seats[k]
+			var cc: float = ship.seat_full_charge(st)
+			var r := Rect2(k * (cw + 6.0), 48, cw, 8)
+			draw_rect(r, Color(0.1, 0.12, 0.17, 0.9))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 else FILL.darkened(0.4))
+			if st == seat:
+				draw_rect(r.grow(1.5), Color(1, 1, 1, 0.6), false, 1.0)
+			var lab: String = SEAT_NAMES.get(st, st) + ("  READY" if cc >= 1.0 else "")
+			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
+			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
+	# One small line: last volley, or what's wrong.
+	var note: String = controller._fx.volley_text()
+	if note == "" and ship.offline_summary() != "":
+		note = "OFF, not enough Command Points: " + ship.offline_summary() + ("   (P: what stays on)" if seat == "helm" else "")
+	elif note == "" and seat != "helm" and not ship.helm_manned:
+		note = "PILOT SEAT EMPTY: systems switch off soon"
+	if note != "":
+		var nw := minf(_font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, W + 200.0)
+		draw_string_outline(_font, Vector2((W - nw) / 2.0, 90), note, HORIZONTAL_ALIGNMENT_LEFT, W + 200.0, 13, 5, Color(0, 0, 0, 0.9))
+		draw_string(_font, Vector2((W - nw) / 2.0, 90), note, HORIZONTAL_ALIGNMENT_LEFT, W + 200.0, 13, Color(1.0, 0.93, 0.6))

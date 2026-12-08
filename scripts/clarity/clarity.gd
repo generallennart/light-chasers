@@ -4,11 +4,12 @@ class_name Clarity
 ## Every option draws the REAL world (what you see is what you play): no
 ## fake 2D stand-ins.
 
-enum View { BATTLE, DUEL, CHASE, SIMPLE }
+enum View { BATTLE, DUEL, CHASE, SIMPLE, AUTO }
 const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the right",
 	"DUEL: your ship and one target side by side",
 	"CHASE: one camera behind your ship, old markers",
-	"SIMPLE: one big view behind your ship, your target in a window"]
+	"SIMPLE: one big view behind your ship, your target in a window",
+	"AUTO: SIMPLE while calm; in a fight the target window grows and gunners get the BATTLE cards"]
 
 ## SIGHT RADIUS (G 2026-12-08): ships farther than this from you are not
 ## drawn or marked at all; planets, rocks and asteroid fields stay visible.
@@ -81,7 +82,12 @@ static func glow(team: int) -> Color:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
-static var view := View.SIMPLE
+static var view := View.AUTO
+## AUTO view state, set every frame by the split view: a fight is on (enemy
+## in weapon range or shooting at you, held a few seconds), and whether this
+## seat then gets the BATTLE layout.
+static var fighting := false
+static var auto_battle := false
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true
 ## Glowing trails behind every shot and pins that stay on hit tiles.
@@ -96,12 +102,24 @@ static func speed(w: Dictionary) -> float:
 	return w.speed * float(Net.settings.get("shot_speed", 1.0))
 
 
+## The layout in use: AUTO resolves to SIMPLE or BATTLE.
+static func eff() -> View:
+	if view == View.AUTO:
+		return View.BATTLE if auto_battle else View.SIMPLE
+	return view
+
+
 static func split() -> bool:
-	return view != View.CHASE
+	return eff() != View.CHASE
 
 
 static func simple() -> bool:
-	return view == View.SIMPLE
+	return eff() == View.SIMPLE
+
+
+## Short HUD texts (SIMPLE and AUTO, also while AUTO shows BATTLE).
+static func compact() -> bool:
+	return view == View.SIMPLE or view == View.AUTO
 
 
 static func panel_scale() -> float:

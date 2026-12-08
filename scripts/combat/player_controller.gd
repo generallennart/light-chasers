@@ -42,6 +42,9 @@ var _split: Control
 var _fx: Node
 var _target_view: Control
 var _help: Label
+var own_panel: Control
+var _help_overlay: Control
+var _volley_bar: Control
 var _show_help := false
 var _place_panels: Callable
 var _freed_once := false
@@ -59,7 +62,23 @@ var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
 var _pilot_xform := Transform3D.IDENTITY
 var _pilot_hud: Control
+const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const FACE_SENS := 0.003
+## Pilot stance (G 18:24, Cosmoteer QOL): which side faces the target
+## (-1 = your own mouse pose, 0 = BEST side, 1.. = CombatShip.STANCE_FACES
+## index + 1), which range to hold (0 = where you are) and orbit direction.
+var stance_face := 1
+var stance_range := 0
+var stance_orbit := 0
+var _best_face := 0
+var _best_t := 0.0
+var _manual_px := 0.0
+## FREE ROLL (G 18:34: "needed when we want actual free movement like
+## loopings"): U toggles. The mouse turns the ship about its own axes, no
+## pitch limit, no auto-level; Z/X roll; the camera rolls with the ship.
+var acro := false
+var _acro_q := Quaternion.IDENTITY
+const RANGE_NAMES := ["HOLD", "CLOSE", "MID", "FAR"]
 const FACE_SNAP := 0.2
 
 
@@ -117,6 +136,7 @@ func _ready() -> void:
 	own.arena = arena
 	own.controller = self
 	layer.add_child(own)
+	own_panel = own
 	own.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	own.position = Vector2(16, get_viewport().get_visible_rect().size.y - 306)
 	var view := preload("res://scripts/combat/target_view.gd").new()
@@ -151,6 +171,15 @@ func _ready() -> void:
 	_help.position = Vector2(480, 180)
 	_help.visible = false
 	layer.add_child(_help)
+	_help_overlay = preload("res://scripts/clarity/help_overlay.gd").new()
+	_help_overlay.controller = self
+	_help_overlay.arena = arena
+	var vb := preload("res://scripts/clarity/volley_bar.gd").new()
+	vb.controller = self
+	vb.arena = arena
+	layer.add_child(vb)
+	_volley_bar = vb
+	layer.add_child.call_deferred(_help_overlay)   # last, so it draws on top
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
@@ -239,7 +268,10 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_volley_label.custom_minimum_size = Vector2(640, 0)
 		_volley_label.size = Vector2(640, 0)
-		_volley_label.position = Vector2(vs.x / 2.0 - 320.0, vs.y - 46.0 - _volley_label.get_combined_minimum_size().y)
+		var lift := 100.0 if (pilot_locked() or acro) else (64.0 if _my().get("seat", "") == "helm" else 20.0)
+		if _volley_bar and _volley_bar.visible:
+			lift += 104.0
+		_volley_label.position = Vector2(vs.x / 2.0 - 320.0, vs.y - lift - _volley_label.get_combined_minimum_size().y)
 	elif _split and _split_on():
 		# Battle/duel view: centred in the free part of your ship view, right
 		# of your ship map, wrapped so it never crosses into the cards.
@@ -417,8 +449,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_look_pitch = clampf(_look_pitch - event.relative.y * AIM_SENS, -1.2, 1.0)
 		elif seat == "helm":
 			if pilot_locked():
+				if stance_face >= 0:
+					_manual_px += event.relative.length()
+					if _manual_px < 40.0:
+						return
+					stance_face = -1
 				_face_raw.y = wrapf(_face_raw.y - event.relative.x * FACE_SENS, -PI, PI)
 				_face_raw.x = clampf(_face_raw.x - event.relative.y * FACE_SENS, -PI / 2.0, PI / 2.0)
+			elif acro:
+				_acro_q = (_acro_q * Quaternion(Vector3.UP, -event.relative.x * AIM_SENS) \
+					* Quaternion(Vector3.RIGHT, -event.relative.y * AIM_SENS)).normalized()
 			else:
 				_head_yaw = wrapf(_head_yaw - event.relative.x * AIM_SENS, -PI, PI)
 				_head_pitch = clampf(_head_pitch - event.relative.y * AIM_SENS, -1.35, 1.35)
@@ -456,6 +496,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pilot_toggle_lock()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and _my().get("seat", "") == "helm":
 		_face_raw = Vector3.ZERO
+		stance_face = 1
+		_manual_px = 0.0
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_H and _my().get("seat", "") == "helm":
+		# Side that faces the target: BEST -> NOSE -> LEFT -> RIGHT -> TOP -> BELLY.
+		stance_face = (maxi(stance_face, 0) + 1) % (CombatShip.STANCE_FACES.size() + 1)
+		_manual_px = 0.0
+		_show_notice("Facing the target with: " + stance_face_name())
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and _my().get("seat", "") == "helm":
+		stance_range = (stance_range + 1) % RANGE_NAMES.size()
+		_show_notice("Distance: " + stance_range_name())
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U and _my().get("seat", "") == "helm":
+		var sh = arena.ships.get(_my().get("ship", 0))
+		acro = not acro
+		if sh:
+			_acro_q = sh.global_basis.get_rotation_quaternion()
+			if not acro:
+				_set_heading_from(sh)
+		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_O and _my().get("seat", "") == "helm":
+		stance_orbit = 0 if stance_orbit != 0 else 1
+		_show_notice("Orbit: " + ("on (A/D picks the direction)" if stance_orbit != 0 else "off"))
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _my().get("seat", "") == "helm":
 		_jump_presses += 1
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
@@ -539,7 +600,7 @@ func _process(delta: float) -> void:
 		_freed_once = true
 	if seat_now == "helm" or seat_now == "":
 		_freed_once = false
-	_help.visible = _show_help
+	_help.visible = false   # the visual overlay replaced the text help
 	_place_panels.call()
 	# Sensor globe: top left in the split views; in the chase view next to
 	# your ship panel.
@@ -597,6 +658,7 @@ func _update_tile_box() -> void:
 func _update_volley_label() -> void:
 	var me := _my()
 	var lines := []
+	var extra := []   # what the volley bar does not show (compact views)
 	var ship = arena.ships.get(me.get("ship", 0))
 	var seat: String = me.get("seat", "")
 	if ship and seat != "":
@@ -613,7 +675,7 @@ func _update_volley_label() -> void:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
 		if _autofire.get(seat, false):
 			lines[0] += "   AUTOFIRE"
-		var simple := Clarity.simple()
+		var simple := Clarity.compact()
 		# Crew-wide strip so the crew can call "fire together".
 		var strip := []
 		for st in ship.seats():
@@ -630,11 +692,13 @@ func _update_volley_label() -> void:
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
+			extra.append(sys_line)
 		# Gunners see what the pilot is doing: their firing arcs depend on it.
 		if seat != "helm" and ship.helm_mode == "lock":
 			var lt = arena.ships.get(ship.target_id)
 			if lt:
 				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
+				extra.append(lines[-1])
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
 	while not _report.is_empty() and now - _report[0][0] > 3.0:
@@ -642,7 +706,7 @@ func _update_volley_label() -> void:
 	var vt: String = _fx.volley_text()
 	if vt != "":
 		lines.append(vt)
-	_volley_label.text = "\n".join(lines)
+	_volley_label.text = "\n".join(extra if Clarity.compact() else lines)
 	_incoming.text = _fx.incoming_text()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
 	if ready and not _was_ready:
@@ -783,7 +847,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
 	var friendly: bool = ship.team == me.team
 	# SIMPLE: only what you can act on right here; the rest is in F1 help.
-	var brief := Clarity.simple() and not _show_help
+	var brief := Clarity.compact()
 	var lines := []
 	if brief:
 		lines.append("INSIDE  %s %s   health %d   air %d%%%s   F1 help" % ["your" if friendly else "ENEMY SHIP", ship.display_name(), roundi(me.hp),
@@ -994,13 +1058,13 @@ func _hud_text(ship: Node, seat: String) -> String:
 		lines.append("Point at an enemy tile: click fires, right click declares it")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
-	if Clarity.simple() and _split_on() and not _show_help:
+	if Clarity.compact() and _split_on():
 		var one := ["%s   %s   F leave seat   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)]]
 		for l in lines:
 			if l.begins_with("ALERT"):
 				one.append(l)
 		return "\n".join(one)
-	if _split_on() and not _show_help:
+	if _split_on():
 		# Seat name, any alert from inside, and the help key; nothing else.
 		var short := [lines[0]]
 		for l in lines:
@@ -1136,6 +1200,8 @@ func _set_heading_from(ship: Node) -> void:
 
 
 func pilot_heading() -> Vector3:
+	if acro:
+		return Basis(_acro_q) * Vector3.FORWARD
 	return Basis.from_euler(Vector3(_head_pitch, _head_yaw, 0.0)) * Vector3.FORWARD
 
 
@@ -1161,11 +1227,65 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		# Y/X roll the pose about the line to the target.
 		_face_raw.z = wrapf(_face_raw.z - yx * 1.6 * delta, -PI, PI)
 		_set_heading_from(ship)
-		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": Vector3(side, updown, fwd), "volley": _volley}
-	# Free flight: A/D turn the heading left and right as fast as the ship can.
+		if stance_face >= 0:
+			var k := _stance_index(ship)
+			var pose: Vector3 = CombatShip.STANCE_FACES[k][2]
+			_face_raw = Vector3(pose.x, pose.y, _face_raw.z)
+		if absf(fwd) > 0.1:
+			stance_range = 0   # W/S take over the distance
+		if stance_orbit != 0 and absf(side) > 0.1:
+			stance_orbit = int(signf(side))
+		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": Vector3(side, updown, fwd), "volley": _volley,
+			"range": stance_range_m(ship), "orbit": float(stance_orbit)}
 	var lim: Vector2 = ship.turn_limits(ship.count_alive("thruster"), float(ship.types.size()))
+	if acro:
+		# Free roll: A/D yaw and Z/X roll about the ship's own axes.
+		var rate := minf(lim.x, 1.2) * delta
+		_acro_q = (_acro_q * Quaternion(Vector3.UP, -side * rate) * Quaternion(Vector3.FORWARD, yx * rate * 1.4)).normalized()
+		# Don't wind up far ahead of what the ship can follow.
+		var cur: Quaternion = ship.global_basis.get_rotation_quaternion()
+		if cur.angle_to(_acro_q) > 1.2:
+			_acro_q = cur.slerp(_acro_q, 1.2 / cur.angle_to(_acro_q))
+		return {"pilot": 1, "lock": false, "acro": _acro_q, "heading": Basis(_acro_q) * Vector3.FORWARD,
+			"move": Vector3(0.0, updown, fwd), "volley": _volley}
+	# Free flight: A/D turn the heading left and right as fast as the ship can.
 	_head_yaw = wrapf(_head_yaw - side * minf(lim.x, 1.0) * delta, -PI, PI)
 	return {"pilot": 1, "lock": false, "heading": pilot_heading(), "move": Vector3(yx, updown, fwd), "volley": _volley}
+
+
+func _stance_index(ship: Node) -> int:
+	if stance_face == 0:
+		var now := Time.get_ticks_msec() / 1000.0
+		if now > _best_t:
+			_best_t = now + 0.6
+			_best_face = ship.best_face()
+		return _best_face
+	return clampi(stance_face - 1, 0, CombatShip.STANCE_FACES.size() - 1)
+
+
+func stance_face_name() -> String:
+	if stance_face < 0:
+		return "YOUR POSE (H: back to presets)"
+	if stance_face == 0:
+		var ship = arena.ships.get(_my().get("ship", 0))
+		return "BEST SIDE (%s)" % CombatShip.STANCE_FACES[_stance_index(ship)][0] if ship else "BEST SIDE"
+	return CombatShip.STANCE_FACES[stance_face - 1][0]
+
+
+func stance_range_m(ship: Node) -> float:
+	var reach: float = ship.weapon_reach()
+	match stance_range:
+		1: return maxf(reach * 0.35, ship.radius * 2.0 + 60.0)
+		2: return reach * 0.65
+		3: return reach * 0.92
+	return 0.0
+
+
+func stance_range_name() -> String:
+	var ship = arena.ships.get(_my().get("ship", 0))
+	if stance_range == 0 or ship == null:
+		return "HOLD (stay where you are, W/S to change)"
+	return "%s %d m" % [RANGE_NAMES[stance_range], roundi(stance_range_m(ship))]
 
 
 func _pilot_toggle_lock() -> void:
@@ -1234,6 +1354,13 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var t = arena.ships.get(ship.target_id)
+	if acro and not pilot_locked():
+		# Free roll: the camera is fixed to the ship, rolls and loops with it.
+		var bq: Basis = (ship.global_basis as Basis).orthonormalized() * Basis(Vector3.RIGHT, -0.16)
+		var ka := clampf(delta * 6.0, 0.0, 1.0)
+		_pilot_xform.basis = _pilot_xform.basis.slerp(bq, ka).orthonormalized()
+		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * _zoom)
+		return _pilot_xform
 	if Clarity.simple() or not Clarity.split():
 		var fwd: Vector3 = -ship.global_basis.z
 		var flat := Vector3(fwd.x, 0.0, fwd.z)

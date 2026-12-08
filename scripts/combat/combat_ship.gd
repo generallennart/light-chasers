@@ -822,6 +822,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: 
 		var top := Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING
 		var radial := 0.0
 		var closing: float = (velocity - t.velocity).dot((t.global_position - global_position).normalized())
+		var preset: float = helm.get("range", 0.0)
 		if absf(move.z) > 0.1:
 			# W closes in, S backs off; when let go, the ship stops where its
 			# speed carries it and holds that range (no bounce back).
@@ -829,10 +830,17 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: 
 			var stop := closing * absf(closing) / (2.0 * maxf(accel, 0.1))
 			hold_range = clampf(dist - stop, min_range, Defs.LOCK_MAX_RANGE)
 		else:
+			if preset > 0.0:
+				# Stance range (pilot picked CLOSE / MID / FAR): go there and hold.
+				hold_range = clampf(preset, min_range, Defs.LOCK_MAX_RANGE)
 			hold_range = maxf(hold_range, min_range)
 			var err := hold_range - dist
 			radial = signf(err) * minf(top, minf(sqrt(2.0 * accel * absf(err)) * 0.8, absf(err) * 2.0))
 		var side := Vector3(move.x, move.y, 0.0).limit_length(1.0) * top
+		var orbit: float = helm.get("orbit", 0.0)
+		if absf(move.x) < 0.1 and orbit != 0.0:
+			# Orbit stance: keep circling at the held range, harder to hit.
+			side.x = signf(orbit) * top * 0.55
 		# A/D circle the target, Q/E go over or under it; the target's own
 		# motion is matched so the orbit stays around it.
 		var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
@@ -851,6 +859,9 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: 
 		var roll_in: float = helm.get("roll", 0.0)
 		_free_roll = move_toward(_free_roll, roll_in * 0.9, delta * 1.5)
 		want = los_basis(Vector3.ZERO, h, global_basis.y) * Basis(Vector3.FORWARD, _free_roll)
+		if helm.has("acro"):
+			# Free roll (pilot pressed U): any attitude, loops allowed.
+			want = Basis(helm.acro as Quaternion)
 		var thrust_dir := want * Vector3(move.x, move.y, move.z)
 		velocity += thrust_dir.limit_length(1.0) * accel * delta
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
@@ -1118,6 +1129,61 @@ func damage_shield(amount: float, arc := -1) -> void:
 	for v in shield_arc_hp:
 		shield_hp += v
 	_shield_hit.rpc()
+
+
+## Pilot stances (Cosmoteer-style "attack with this side"). Each entry:
+## name, ship-local direction that points at the target, lock-on pose.
+const STANCE_FACES := [
+	["NOSE", Vector3.FORWARD, Vector3.ZERO],
+	["LEFT SIDE", Vector3.LEFT, Vector3(0, -PI / 2.0, 0)],
+	["RIGHT SIDE", Vector3.RIGHT, Vector3(0, PI / 2.0, 0)],
+	["TOP", Vector3.UP, Vector3(-PI / 2.0, 0, 0)],
+	["BELLY", Vector3.DOWN, Vector3(PI / 2.0, 0, 0)],
+]
+
+## Strength of the side that faces direction d (ship-local): shield arcs
+## guarding it plus the armour exposed on it.
+func side_strength(d: Vector3) -> float:
+	var score := 0.0
+	var c_arc := cos(deg_to_rad(Defs.SHIELD_ARC_DEG))
+	for a in shield_mods.size():
+		if a < shield_arc_hp.size() and arc_dir(a).dot(d) >= c_arc:
+			score += shield_arc_hp[a]
+	var step := Vector3i(roundi(d.x), roundi(d.y), roundi(d.z))
+	for i in types.size():
+		if types[i] != "armor" or hp[i] <= 0.0 or ghost[i]:
+			continue
+		var c: Vector3i = cells[i]
+		var open := true
+		for k in range(1, 24):
+			if cell_owner.has(c + step * k):
+				open = false
+				break
+		if open:
+			score += hp[i] * 0.5
+	return score
+
+
+## Index into STANCE_FACES of the strongest side (nose wins ties).
+func best_face() -> int:
+	var best := 0
+	var bs := -1.0
+	for k in STANCE_FACES.size():
+		var v := side_strength(STANCE_FACES[k][1])
+		if v > bs + 1.0:
+			bs = v
+			best = k
+	return best
+
+
+## Longest range at which every working gun still reaches.
+func weapon_reach() -> float:
+	var r := INF
+	for i in types.size():
+		var m: Dictionary = Defs.MODULES.get(types[i], {})
+		if m.has("weapon") and hp[i] > 0.0 and not ghost[i] and Defs.WEAPONS.has(m.weapon):
+			r = minf(r, float(Defs.WEAPONS[m.weapon].range))
+	return 600.0 if r == INF else r
 
 
 ## Outward facing of shield arc a, ship-local.
