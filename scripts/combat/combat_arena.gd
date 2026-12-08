@@ -1503,20 +1503,32 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
 	if kind == IMPACT_SHIELD and not broke and Clarity.split():
 		text = ""
-	if text != "" and (mine or on_us) and not (kind == IMPACT_MISS and rel != REL_ME):
+	# Compact views (SIMPLE / AUTO): only big events float in the world; the
+	# small numbers go to the volley readout (clarity: fewer words on ships).
+	var big_event: bool = broke or kind == IMPACT_MISS or kind == IMPACT_ROCK
+	if text != "" and (mine or on_us) and not (kind == IMPACT_MISS and rel != REL_ME) \
+			and (big_event or not Clarity.compact()):
 		var tcol := col
 		if on_us and broke:
 			tcol = Color(1.0, 0.25, 0.1)
 		var sc: float = {REL_ME: 1.0, REL_CREW: 0.75, REL_ALLY: 0.65}.get(rel, 0.6)
-		_float_text(pos, text, tcol, sc * (1.25 if broke else 1.0))
+		_float_text(pos, text, tcol, sc * (1.25 if broke else 1.0), target_ship)
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
 		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke)
 
 
-func _float_text(pos: Vector3, text: String, col: Color, scale: float) -> void:
+var _float_stack := {}
+
+func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship := 0) -> void:
 	var l := Label3D.new()
+	# Texts on the same ship within a second stack upward instead of overlapping.
+	var now := Time.get_ticks_msec() / 1000.0
+	var st: Array = _float_stack.get(on_ship, [0.0, 0])
+	var n: int = st[1] + 1 if now - st[0] < 1.0 else 0
+	_float_stack[on_ship] = [now, n]
+	l.offset = Vector2(0, 46.0 * (n % 4))
 	l.text = text
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
