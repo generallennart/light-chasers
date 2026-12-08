@@ -52,39 +52,41 @@ func _env(bg := Color("0b0d14")) -> void:
 
 
 func _parts() -> void:
-	_env()
-	# 5 x 3 grid; per type: blue part, red part, wreck, interior machine.
-	for i in TYPES.size():
-		var gx := (i % 5 - 2) * 5.0
-		var gz := (i / 5 - 1) * 2.6
-		for k in 4:
+	# Every module type: blue part (left), red part, wreck (right). --only=a,b
+	WorldArt.build(root3d, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.8, 0.6)})
+	var types: Array = Defs.MODULES.keys()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			types = Array(a.substr(7).split(","))
+	var cols := mini(4, types.size())
+	var rows := int(ceil(types.size() / float(cols)))
+	for i in types.size():
+		var gx := (i % cols - (cols - 1) / 2.0) * 7.5
+		var gz := (i / cols - (rows - 1) / 2.0) * 5.0
+		var nat := Art.native(types[i])
+		var w := float(maxi(nat.x, 1))
+		for k in 3:
 			var team := 0 if k == 0 else 1
-			var p: Dictionary
-			if k == 3:
-				p = Art.machine(TYPES[i], 0)
-				var floor_box := MeshInstance3D.new()
-				var bm := BoxMesh.new()
-				bm.size = Vector3(1, 0.02, 1)
-				floor_box.mesh = bm
-				floor_box.position = Vector3(gx + k * 1.15 - 1.7, -0.51, gz)
-				root3d.add_child(floor_box)
-			else:
-				p = Art.make_part(TYPES[i], team, Art.body_material(Clarity.hull(team)))
-			p.root.position += Vector3(gx + k * 1.15 - 1.7, 0, gz)
+			var p := Art.make_part(types[i], team, Art.body_material(Clarity.hull(team)), Vector3.ZERO, nat)
+			var step := clampf(w + 0.3, 1.25, 3.3)
+			p.root.position = Vector3(gx + (k - 1) * step * (0.75 if w > 1 else 1.0), 0, gz)
+			if w > 1:
+				p.root.scale = Vector3.ONE * 0.7
 			if k == 2:
 				Art.set_wrecked(p, true)
 			if p.barrel:
 				p.barrel.rotation.y = 0.6
 			root3d.add_child(p.root)
 		var l := Label3D.new()
-		l.text = TYPES[i]
-		l.position = Vector3(gx, 0.2, gz + 0.95)
+		l.text = types[i]
+		l.position = Vector3(gx, 0.0, gz + 1.9)
 		l.rotation_degrees.x = -60
-		l.pixel_size = 0.005
+		l.pixel_size = 0.008
 		root3d.add_child(l)
-	cam.position = Vector3(0, 12.5, 8.5)
-	cam.look_at(Vector3(0, 0, 0.3))
+	cam.position = Vector3(0, 12.0 + rows * 5.0, 9.0 + rows * 3.5)
+	cam.look_at(Vector3(0, 0, 0.6))
 	cam.fov = 50
+	cam.far = 20000
 
 
 func _world() -> void:

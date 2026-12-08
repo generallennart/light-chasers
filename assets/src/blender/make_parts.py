@@ -19,6 +19,7 @@ import math
 import os
 import random
 import sys
+import zlib
 
 import bpy  # noqa: F401  (must come before bmesh)
 import bmesh
@@ -68,22 +69,36 @@ def p_helm(b):
 
 
 def p_bridge(b):
-    base(b["body"], -0.15)
-    box(b["body"], (0.84, 0.28, 0.8), (0, 0.0, 0.03), DARK, bevel=0.05)
-    box(b["glow"], (0.86, 0.08, 0.6), (0, 0.02, 0.0), 1.0)  # window band
-    box(b["body"], (0.6, 0.12, 0.6), (0, 0.2, 0.05), PANEL, bevel=0.03)
-    box(b["body"], (0.05, 0.22, 0.05), (-0.2, 0.37, 0.2), METAL)
+    # 2 x 1 x 2: a raised bridge with a wraparound window band, nose to -Z.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 2, 2, -0.2)
+    box(bm, (1.6, 0.3, 1.5), (0, -0.05, 0.1), DARK, bevel=0.06)
+    box(g, (1.64, 0.09, 1.3), (0, -0.03, 0.05), 1.0)
+    box(bm, (1.2, 0.2, 1.1), (0, 0.2, 0.2), PANEL, bevel=0.05, inset=0.06)
+    box(g, (0.9, 0.06, 0.08), (0, 0.22, -0.36), 1.0)
+    cyl(bm, 0.025, 0.025, 0.25, (0.45, 0.42, 0.55), "y", 6, METAL)
+    cyl(bm, 0.025, 0.025, 0.18, (-0.45, 0.38, 0.55), "y", 6, METAL)
+    sphere(g, 0.03, (0.45, 0.46, 0.55), 1, 1.0)
 
 
 def p_command(b):
-    base(b["body"], -0.2)
-    box(b["body"], (0.88, 0.22, 0.86), (0, -0.09, 0), DARK, bevel=0.04)
-    box(b["glow"], (0.9, 0.07, 0.7), (0, -0.08, 0), 1.0)
-    box(b["body"], (0.62, 0.2, 0.62), (0, 0.12, 0.04), PANEL, bevel=0.04)
-    box(b["glow"], (0.64, 0.06, 0.46), (0, 0.13, 0.04), 1.0)
-    box(b["body"], (0.34, 0.12, 0.34), (0, 0.28, 0.08), DARK, bevel=0.03)
-    cyl(b["body"], 0.02, 0.02, 0.2, (0.12, 0.32, 0.16), "y", 6, METAL)
-    sphere(b["glow"], 0.035, (0.12, 0.43, 0.16), 1, 1.0)
+    # 3 x 1 x 3: the command deck, a stepped tower with window bands, a
+    # sensor dish and masts. Biggest brain, biggest silhouette.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 3, 3, -0.25)
+    box(bm, (2.6, 0.26, 2.5), (0, -0.12, 0.1), DARK, bevel=0.06)
+    box(g, (2.64, 0.08, 2.2), (0, -0.1, 0.05), 1.0)
+    box(bm, (2.0, 0.2, 1.9), (0, 0.11, 0.2), PANEL, bevel=0.06, inset=0.08)
+    box(g, (2.04, 0.06, 1.6), (0, 0.12, 0.15), 1.0)
+    box(bm, (1.2, 0.16, 1.1), (0, 0.29, 0.35), DARK, bevel=0.04)
+    box(g, (1.0, 0.05, 0.08), (0, 0.3, -0.21), 1.0)
+    cyl(bm, 0.035, 0.035, 0.12, (0.0, 0.42, 0.55), "y", 6, METAL)
+    rot = __import__("mathutils").Matrix.Rotation(-0.5, 3, "X")
+    v = cyl(bm, 0.3, 0.08, 0.08, (0.0, 0.44, 0.55), "y", 12, METAL, cap2=False)
+    bmesh.ops.rotate(bm, verts=v, cent=(0, 0.44, 0.55), matrix=rot)
+    for x, h in ((-0.85, 0.35), (0.85, 0.25)):
+        cyl(bm, 0.03, 0.03, h, (x, 0.2 + h / 2, 0.9), "y", 6, METAL)
+        sphere(g, 0.04, (x, 0.2 + h, 0.9), 1, 1.0)
 
 
 def p_reactor(b):
@@ -218,46 +233,433 @@ PARTS = {
 }
 
 
+# --- systems added by the weapons, economy and galaxy workstreams --------------
+
+def fbase(bm, fx=1, fz=1, top=0.0, shade=PANEL):
+    """Deck block for a multi-cell footprint (fx by fz cells, one deck)."""
+    h = top + H
+    box(bm, (fx - 0.06, h, fz - 0.06), (0, -H + h / 2, 0), shade, bevel=0.035, inset=0.06)
+
+
+def p_vault(b):
+    bm = b["body"]
+    # Strongroom: thick armoured block with a round safe door on top.
+    box(bm, (0.94, 0.94, 0.94), shade=0.85, bevel=0.07, seam=0.4)
+    cyl(bm, 0.3, 0.3, 0.06, (0, 0.49, 0), "y", 12, METAL)
+    cyl(bm, 0.22, 0.22, 0.04, (0, 0.53, 0), "y", 12, DARK)
+    for a in range(4):
+        x, z = math.cos(a * math.pi / 2) * 0.17, math.sin(a * math.pi / 2) * 0.17
+        box(bm, (0.05, 0.04, 0.05), (x, 0.56, z), METAL)
+    torus(b["glow"], 0.32, 0.015, (0, 0.475, 0), "y", 16, 3, 1.0)
+
+
+def p_scanner(b):
+    bm = b["body"]
+    base(bm, -0.15)
+    cyl(bm, 0.06, 0.08, 0.25, (0, -0.03, 0), "y", 8, METAL)
+    # Tilted radar dish.
+    rot = __import__("mathutils").Matrix.Rotation(-0.6, 3, "X")
+    v = cyl(bm, 0.38, 0.12, 0.14, (0, 0.2, 0), "y", 14, PANEL, cap_shade=DARK)
+    bmesh.ops.rotate(bm, verts=v, cent=(0, 0.2, 0), matrix=rot)
+    sphere(b["glow"], 0.05, (0, 0.28, -0.08), 1, 1.0)
+
+
+def p_deep_scanner(b):
+    bm = b["body"]
+    base(bm, -0.2)
+    # Array of three tall masts with glowing sensor bulbs.
+    for i, (x, z, h) in enumerate(((-0.25, -0.2, 0.55), (0.25, -0.1, 0.45), (0.0, 0.25, 0.65))):
+        cyl(bm, 0.04, 0.03, h, (x, -0.2 + h / 2, z), "y", 6, METAL)
+        sphere(b["glow"], 0.07, (x, -0.2 + h, z), 1, 1.0)
+        torus(bm, 0.1, 0.015, (x, -0.2 + h * 0.6, z), "y", 8, 3, SEAM)
+
+
+def p_mining(b):
+    # 1 x 1 x 2: long drill-laser housing, cutting head at -Z.
+    bm = b["body"]
+    box(bm, (0.9, 0.7, 1.5), (0, -0.1, 0.2), PANEL, bevel=0.05, inset=0.06)
+    cyl(bm, 0.3, 0.22, 0.35, (0, -0.05, -0.72), "z", 8, METAL)
+    cyl(bm, 0.18, 0.04, 0.22, (0, -0.05, -0.97), "z", 8, DARK)
+    torus(b["glow"], 0.26, 0.02, (0, -0.05, -0.6), "z", 12, 3, 1.0)
+    for z in (-0.2, 0.2, 0.6):
+        box(bm, (0.95, 0.12, 0.1), (0, 0.18, z), SEAM)
+
+
+def p_cargo(b):
+    bm = b["body"]
+    # Open rack holding four crates.
+    box(bm, (0.94, 0.08, 0.94), (0, -0.43, 0), SEAM, bevel=0.02)
+    for x in (-0.43, 0.43):
+        for z in (-0.43, 0.43):
+            box(bm, (0.07, 0.9, 0.07), (x, 0, z), METAL)
+    for x in (-0.2, 0.2):
+        for z in (-0.2, 0.2):
+            box(bm, (0.36, 0.36, 0.36), (x, -0.2, z), PANEL, bevel=0.03, inset=0.04)
+    box(bm, (0.36, 0.3, 0.36), (0.2, 0.15, -0.2), PANEL, bevel=0.03, inset=0.04)
+
+
+def p_ion(b):
+    gun_base(b, 0.3)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.34, 0.22, 0.4), (0, 0.11, 0.0), PANEL, bevel=0.05)
+    cyl(bm, 0.06, 0.06, 0.6, (0, 0.12, -0.42), "z", 8, METAL)
+    for z in (-0.3, -0.45, -0.6):   # coil rings along the barrel
+        torus(g, 0.11, 0.025, (0, 0.12, z), "z", 10, 3, 1.0)
+    sphere(g, 0.06, (0, 0.12, -0.72), 1, 1.0)
+
+
+def _torpedo_launcher(b, prongs=False):
+    gun_base(b, 0.32)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.42, 0.34, 0.7), (0, 0.17, -0.2), PANEL, bevel=0.05, inset=0.04)
+    cyl(bm, 0.14, 0.14, 0.04, (0, 0.17, -0.56), "z", 10, BLACK)
+    sphere(g, 0.08, (0, 0.17, -0.5), 1, 1.0, squash=(1, 1, 1.6))
+    if prongs:
+        for x in (-0.16, 0.16):
+            box(bm, (0.04, 0.04, 0.2), (x, 0.3, -0.62), METAL)
+            sphere(g, 0.03, (x, 0.3, -0.72), 1, 1.0)
+
+
+def p_emp(b):
+    _torpedo_launcher(b)
+
+
+def p_stunner(b):
+    _torpedo_launcher(b, True)
+
+
+def p_halberd(b):
+    # 1 x 1 x 3: a long beam spine. Focus rings get bigger toward the muzzle.
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.5, 2.9), (0, -0.22, 0.0), PANEL, bevel=0.05, inset=0.07)
+    box(bm, (0.5, 0.3, 2.6), (0, 0.18, 0.1), DARK, bevel=0.04)
+    for i, z in enumerate((0.9, 0.3, -0.3, -0.9)):
+        r = 0.2 + i * 0.03
+        torus(bm, r, 0.05, (0, 0.18, z), "z", 12, 4, METAL)
+        torus(g, r - 0.05, 0.02, (0, 0.18, z - 0.06), "z", 12, 3, 1.0)
+    cyl(bm, 0.3, 0.22, 0.2, (0, 0.18, -1.36), "z", 12, METAL, cap1=False)
+    sphere(g, 0.12, (0, 0.18, -1.38), 1, 1.0)
+    box(g, (0.06, 0.04, 2.2), (0, 0.34, 0.0), 1.0)
+
+
+def p_emitter(b):
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.94, 0.94), shade=PANEL, bevel=0.04, inset=0.06)
+    # Coil column through the block: reads as "power runs through here".
+    for y in (-0.25, 0.0, 0.25):
+        torus(bm, 0.3, 0.05, (0, y, 0), "z", 12, 4, METAL)
+    cyl(g, 0.18, 0.18, 0.96, (0, 0, 0), "z", 8, 1.0)
+
+
+def p_prism(b):
+    bm, g = b["body"], b["glow"]
+    for x in (-0.42, 0.42):
+        for y in (-0.42, 0.42):
+            box(bm, (0.1, 0.1, 0.94), (x, y, 0), METAL)
+    for x in (-0.42, 0.42):
+        box(bm, (0.1, 0.94, 0.1), (x, 0, -0.42), SEAM)
+        box(bm, (0.1, 0.94, 0.1), (x, 0, 0.42), SEAM)
+    # The crystal: an elongated octahedron along the beam axis.
+    sphere(g, 0.32, (0, 0, 0), 0, 1.0, squash=(0.8, 0.8, 1.4))
+
+
+def p_aperture(b):
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.94, 0.5), (0, 0, 0.22), PANEL, bevel=0.04, inset=0.06)
+    cyl(bm, 0.46, 0.4, 0.3, (0, 0, -0.18), "z", 14, METAL, cap1=False)
+    for i in range(6):   # iris blades
+        a = i * math.pi / 3
+        box(bm, (0.08, 0.3, 0.04), (math.cos(a) * 0.25, math.sin(a) * 0.25, -0.33), DARK,
+            rot=__import__("mathutils").Matrix.Rotation(a, 3, "Z"))
+    sphere(g, 0.14, (0, 0, -0.3), 1, 1.0)
+
+
+def p_tractor(b):
+    # 3 x 1 x 3: a wide, low projector ring on a deck plate.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 3, 3, -0.2)
+    torus(bm, 1.15, 0.12, (0, -0.05, 0), "y", 28, 4, METAL)
+    torus(g, 1.0, 0.04, (0, -0.02, 0), "y", 28, 3, 1.0)
+    torus(g, 0.65, 0.035, (0, 0.06, 0), "y", 22, 3, 1.0)
+    cyl(bm, 0.25, 0.15, 0.45, (0, 0.0, 0), "y", 10, DARK)
+    sphere(g, 0.14, (0, 0.28, 0), 1, 1.0)
+    for i in range(4):
+        a = i * math.pi / 2 + math.pi / 4
+        box(bm, (0.12, 0.35, 0.12), (math.cos(a) * 1.15, 0.05, math.sin(a) * 1.15), SEAM)
+
+
+def _bomb_launcher(b, kind):
+    base(b["body"], -0.1)
+    turret_ring(b["body"], -0.1, 0.3)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.44, 0.28, 0.5), (0, 0.14, -0.05), PANEL, bevel=0.05)
+    # The bomb sits in an open cradle: fire bombs round, breach bombs spiked.
+    if kind == "fire":
+        sphere(bm, 0.14, (0, 0.34, -0.1), 1, DARK)
+        sphere(g, 0.06, (0, 0.47, -0.1), 1, 1.0)
+    else:
+        cyl(bm, 0.12, 0.12, 0.2, (0, 0.34, -0.1), "y", 6, DARK)
+        cyl(bm, 0.12, 0.0, 0.14, (0, 0.34, -0.3), "z", 6, METAL)
+        torus(g, 0.13, 0.015, (0, 0.34, -0.1), "y", 6, 3, 1.0)
+
+
+def p_firebomb(b):
+    _bomb_launcher(b, "fire")
+
+
+def p_breachbomb(b):
+    _bomb_launcher(b, "breach")
+
+
+def _probe_launcher(b, big):
+    base(b["body"], -0.1)
+    turret_ring(b["body"], -0.1, 0.28)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.3, 0.2, 0.35), (0, 0.1, 0.05), PANEL, bevel=0.04)
+    # Hacking probe: a spike with fins, nose forward.
+    cyl(bm, 0.07, 0.0, 0.3, (0, 0.12, -0.3), "z", 6, METAL)
+    cyl(bm, 0.07, 0.07, 0.2, (0, 0.12, -0.05), "z", 6, DARK)
+    for x in (-1, 1):
+        box(bm, (0.16, 0.02, 0.1), (x * 0.1, 0.12, 0.02), SEAM)
+    sphere(g, 0.04, (0, 0.12, -0.18), 1, 1.0)
+    if big:
+        for x in (-0.12, 0.12):
+            box(g, (0.03, 0.03, 0.35), (x, 0.24, -0.05), 1.0)
+
+
+def p_probe(b):
+    _probe_launcher(b, False)
+
+
+def p_probe2(b):
+    _probe_launcher(b, True)
+
+
+def p_ward(b):
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.2)
+    # Counter-hacking ward: a ring of short pylons around a humming core.
+    for i in range(6):
+        a = i * math.pi / 3
+        x, z = math.cos(a) * 0.33, math.sin(a) * 0.33
+        box(bm, (0.07, 0.4, 0.07), (x, 0.0, z), METAL)
+        sphere(g, 0.035, (x, 0.22, z), 1, 1.0)
+    sphere(bm, 0.15, (0, -0.05, 0), 1, DARK)
+    torus(g, 0.22, 0.015, (0, 0.05, 0), "y", 12, 3, 1.0)
+
+
+def p_drones(b):
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.25)
+    # Drone bay: two pads with a parked repair drone on each.
+    for x in (-0.22, 0.22):
+        cyl(bm, 0.2, 0.2, 0.03, (x, -0.21, 0), "y", 10, SEAM)
+        torus(g, 0.19, 0.012, (x, -0.19, 0), "y", 10, 3, 1.0)
+        sphere(bm, 0.1, (x, -0.08, 0), 1, PANEL, squash=(1, 0.6, 1))
+        for a in range(4):
+            dx, dz = math.cos(a * math.pi / 2 + 0.78) * 0.14, math.sin(a * math.pi / 2 + 0.78) * 0.14
+            cyl(bm, 0.045, 0.045, 0.02, (x + dx, -0.06, dz), "y", 6, DARK)
+        sphere(g, 0.025, (x, -0.04, -0.09), 1, 1.0)
+    box(bm, (0.94, 0.1, 0.94), (0, 0.42, 0), SEAM, bevel=0.02)   # roof hatch rails
+    for x in (-0.44, 0.44):
+        box(bm, (0.06, 0.62, 0.94), (x, 0.1, 0), METAL)
+
+
+def p_charge(b):
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.25)
+    # Explosive charge: a cluster of fat canisters with warning bands.
+    for x, z in ((-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2)):
+        cyl(bm, 0.17, 0.17, 0.55, (x, 0.05, z), "y", 8, DARK)
+        cyl(g, 0.175, 0.175, 0.06, (x, 0.18, z), "y", 8, 0.8)
+        cyl(bm, 0.08, 0.08, 0.05, (x, 0.35, z), "y", 6, METAL)
+    box(bm, (0.04, 0.04, 0.5), (0, 0.38, 0), METAL)
+
+
+def p_ram(b):
+    bm = b["body"]
+    # Ramming prow: a heavy wedge to the front (-Z).
+    box(bm, (0.94, 0.94, 0.4), (0, 0, 0.27), shade=0.85, bevel=0.05, seam=0.4)
+    v = cyl(bm, 0.66, 0.02, 0.6, (0, 0, -0.2), "-z", 4, 0.85)
+    bmesh.ops.rotate(bm, verts=v, cent=(0, 0, -0.2), matrix=__import__("mathutils").Matrix.Rotation(math.pi / 4, 3, "Z"))
+    for x in (-0.3, 0.3):
+        box(bm, (0.06, 0.94, 0.06), (x, 0, 0.05), METAL)
+
+
+def p_jump(b):
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.3)
+    # Jump drive: a gyroscope of two crossed rings around a bright core.
+    torus(bm, 0.36, 0.05, (0, 0.1, 0), "x", 16, 4, METAL)
+    torus(bm, 0.36, 0.05, (0, 0.1, 0), "z", 16, 4, METAL)
+    sphere(g, 0.16, (0, 0.1, 0), 2, 1.0)
+    torus(g, 0.25, 0.015, (0, 0.1, 0), "y", 14, 3, 1.0)
+
+
+def p_jump_l(b):
+    # 2 x 2 x 2: the big jump drive, a caged gyroscope two decks tall.
+    bm, g = b["body"], b["glow"]
+    box(bm, (1.94, 0.2, 1.94), (0, -0.88, 0), PANEL, bevel=0.04, inset=0.08)
+    box(bm, (1.94, 0.14, 1.94), (0, 0.9, 0), PANEL, bevel=0.04, inset=0.08)
+    for x in (-0.85, 0.85):
+        for z in (-0.85, 0.85):
+            box(bm, (0.22, 1.7, 0.22), (x, 0, z), SEAM, bevel=0.03)
+    torus(bm, 0.75, 0.08, (0, 0, 0), "x", 24, 4, METAL)
+    torus(bm, 0.75, 0.08, (0, 0, 0), "z", 24, 4, METAL)
+    torus(bm, 0.6, 0.06, (0, 0, 0), (1, 1, 0), 22, 4, METAL)
+    sphere(g, 0.32, (0, 0, 0), 2, 1.0)
+    torus(g, 0.45, 0.02, (0, 0, 0), "y", 20, 3, 1.0)
+
+
+def p_refinery(b):
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.3)
+    # Two tanks, a crusher hopper and a stack.
+    cyl(bm, 0.18, 0.18, 0.6, (-0.22, 0.0, 0.18), "y", 10, PANEL)
+    cyl(bm, 0.14, 0.14, 0.5, (0.22, -0.05, 0.22), "y", 10, PANEL)
+    cyl(bm, 0.3, 0.12, 0.3, (0.05, 0.0, -0.22), "y", 8, DARK)
+    cyl(bm, 0.06, 0.06, 0.8, (0.32, 0.1, -0.3), "y", 8, METAL)
+    torus(g, 0.19, 0.015, (-0.22, 0.15, 0.18), "y", 10, 3, 1.0)
+    cyl(g, 0.12, 0.12, 0.02, (0.05, 0.16, -0.22), "y", 8, 0.8)
+
+
+def p_dock(b):
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.5, 0.94), (0, -0.22, 0), PANEL, bevel=0.04, inset=0.06)
+    # Docking clamp: a collar with four arms reaching out.
+    cyl(bm, 0.3, 0.3, 0.12, (0, 0.09, 0), "y", 12, METAL)
+    for i in range(4):
+        a = i * math.pi / 2
+        box(bm, (0.08, 0.32, 0.08), (math.cos(a) * 0.36, 0.2, math.sin(a) * 0.36), SEAM)
+        box(bm, (0.16, 0.06, 0.06), (math.cos(a) * 0.3, 0.37, math.sin(a) * 0.3), METAL,
+            rot=__import__("mathutils").Matrix.Rotation(-a, 3, "Y"))
+    torus(g, 0.24, 0.02, (0, 0.16, 0), "y", 12, 3, 1.0)
+
+
+def p_yard(b):
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.12, 0.94), (0, -0.41, 0), PANEL, bevel=0.03, inset=0.05)
+    # Shipyard gantry: an open frame with a crane bridge and print head.
+    for x in (-0.42, 0.42):
+        for z in (-0.42, 0.42):
+            box(bm, (0.08, 0.86, 0.08), (x, 0.0, z), SEAM)
+        box(bm, (0.08, 0.08, 0.94), (x, 0.43, 0), METAL)
+    box(bm, (0.94, 0.08, 0.1), (0, 0.38, 0.05), METAL)
+    box(bm, (0.14, 0.14, 0.14), (0.1, 0.27, 0.05), DARK)
+    cyl(g, 0.025, 0.025, 0.25, (0.1, 0.08, 0.05), "y", 6, 1.0)
+
+
+PARTS.update({
+    "vault": p_vault, "scanner": p_scanner, "deep_scanner": p_deep_scanner, "mining": p_mining,
+    "cargo": p_cargo, "ion": p_ion, "emp": p_emp, "stunner": p_stunner, "halberd": p_halberd,
+    "emitter": p_emitter, "prism": p_prism, "aperture": p_aperture, "tractor": p_tractor,
+    "firebomb": p_firebomb, "breachbomb": p_breachbomb, "probe": p_probe, "probe2": p_probe2,
+    "ward": p_ward, "drones": p_drones, "charge": p_charge, "ram": p_ram, "jump": p_jump,
+    "jump_l": p_jump_l, "refinery": p_refinery, "dock": p_dock, "yard": p_yard,
+})
+
+# Native footprint of each model in cells (x, y up, z). The game scales by
+# CELL only when a part's footprint matches (turned parts are rotated); other
+# models are stretched to fit. Mining 1x1x2 and Halberd 1x1x3 run along Z.
+FOOTPRINT = {"mining": (1, 1, 2), "halberd": (1, 1, 3), "tractor": (3, 1, 3), "jump_l": (2, 2, 2),
+             "bridge": (2, 1, 2), "command": (3, 1, 3)}
+
+
 # --- wrecks ------------------------------------------------------------------------
 
-def make_wreck(src, name, seed):
-    """Charred stub: the part with a jagged bite blown out of it, flattened."""
+def make_wreck(src, name, seed, fp=(1, 1, 1)):
+    """Charred stub: the part with a crater blown into it, slumped onto its
+    deck, never leaving its footprint."""
     rnd = random.Random(seed)
     ob = src.copy()
     ob.data = src.data.copy()
     ob.name = name
     bpy.context.scene.collection.objects.link(ob)
-    # Crater: vertices inside a bite sphere are pushed onto its surface, which
-    # dents the part like a blast did (robust on open meshes, unlike booleans).
-    a = rnd.uniform(0, 6.28)
-    c = Vector((math.cos(a) * 0.35, math.sin(a) * 0.35, rnd.uniform(0.35, 0.55)))
-    r = rnd.uniform(0.5, 0.62)
-    for v in ob.data.vertices:
-        d = v.co - c
-        if d.length < r:
-            v.co = c + d.normalized() * r if d.length > 1e-4 else c - Vector((0, 0, r))
+    # Blender axes: x = x, y = -z (Godot), z = up.
+    hx, hy, hz = fp[0] / 2 - 0.03, fp[2] / 2 - 0.03, fp[1] / 2 - 0.03
+    k = min(fp)
+    # Craters: vertices inside a bite sphere are pushed onto its surface
+    # (robust on open meshes, unlike booleans). Big parts get several.
+    for _ in range(max(1, (fp[0] * fp[2]) // 2)):
+        a = rnd.uniform(0, 6.28)
+        c = Vector((rnd.uniform(-hx, hx) * 0.7 + math.cos(a) * 0.3, rnd.uniform(-hy, hy) * 0.7 + math.sin(a) * 0.3,
+                    hz - fp[1] + 0.5 + rnd.uniform(0.35, 0.55)))
+        r = rnd.uniform(0.5, 0.62) * k
+        for v in ob.data.vertices:
+            d = v.co - c
+            if d.length < r:
+                v.co = c + d.normalized() * r if d.length > 1e-4 else c - Vector((0, 0, r))
     me = ob.data
-    for v in me.vertices:  # crumple
-        v.co.z = (v.co.z + 0.47) * 0.8 - 0.47  # slumps, stays on its deck
+    for v in me.vertices:  # crumple and slump onto the deck
+        v.co.z = (v.co.z + hz) * 0.8 - hz
         v.co += Vector((rnd.uniform(-0.03, 0.03) for _ in range(3)))
-        v.co = Vector((max(-0.49, min(0.49, x)) for x in v.co))  # stays in its cell
+        v.co = Vector((max(-hx, min(hx, v.co.x)), max(-hy, min(hy, v.co.y)), max(-hz, min(hz, v.co.z))))
     col = me.color_attributes.get("Col")
     if col:
         for d in col.data:
             c = d.color
-            k = 0.35 * c[0]
-            d.color = (k, k, k, 1.0)
+            k2 = 0.35 * c[0]
+            d.color = (k2, k2, k2, 1.0)
     for p in me.polygons:
         p.use_smooth = False
     return ob
 
 
+def weather(bm, seed, fp):
+    """Bake wear into the shading: each panel a little different, grime toward
+    the underside, edges a touch lighter. Keeps the grey mask grey."""
+    rnd = random.Random(seed)
+    layer = bm.loops.layers.float_color["Col"]
+    hy = fp[1] / 2
+    for f in bm.faces:
+        c = f.calc_center_median()
+        under = max(0.0, min(1.0, (-c.y + hy * 0.3) / (hy * 1.3)))   # Godot axes: y up
+        k = rnd.uniform(0.88, 1.03) * (1.0 - 0.18 * under)
+        if f.normal.y < -0.5:
+            k *= 0.8
+        for l in f.loops:
+            col = l[layer]
+            l[layer] = (col[0] * k, col[1] * k, col[2] * k, 1.0)
+
+
+def split_paint(bm):
+    """Painted panels (team colour) and bare metal (frames, machinery) go to
+    two meshes. Returns (painted, metal) bmeshes."""
+    layer = bm.loops.layers.float_color["Col"]
+    painted = bm.copy()
+    metal = bm.copy()
+    bm.free()
+    for target, keep_painted in ((painted, True), (metal, False)):
+        lay = target.loops.layers.float_color["Col"]
+        kill = []
+        for f in target.faces:
+            is_paint = f.loops[0][lay][3] > 1.5 or f.loops[0][lay][0] >= 0.72
+            if is_paint != keep_painted:
+                kill.append(f)
+        bmesh.ops.delete(target, geom=kill, context="FACES")
+    return painted, metal
+
+
 def build(name, fn):
     reset_scene()
+    fp = FOOTPRINT.get(name, (1, 1, 1))
+    seed = zlib.crc32(name.encode())
     b = {k: new_bm() for k in ("body", "glow", "barrel", "barrel_glow")}
     fn(b)
     obs = []
-    for k in ("body", "glow", "barrel", "barrel_glow"):
+    # The wreck is made from the whole body before it is split.
+    whole = b["body"].copy()
+    wreck_src = to_object(whole, "whole")
+    for k in ("body", "barrel"):
+        bm = b.get(k)
+        if bm is None or len(bm.verts) == 0:
+            continue
+        painted, metal = split_paint(bm)
+        weather(painted, seed + len(k), fp)
+        weather(metal, seed + 7 + len(k), fp)
+        b[k] = painted
+        b[k + "_metal" if k == "barrel" else "metal"] = metal
+    for k in ("body", "metal", "glow", "barrel", "barrel_metal", "barrel_glow"):
         bm = b.get(k)
         if bm is None:
             continue
@@ -265,8 +667,8 @@ def build(name, fn):
             bm.free()
             continue
         obs.append(to_object(bm, k))
-    body = next(o for o in obs if o.name == "body")
-    obs.append(make_wreck(body, "wreck", hash(name) & 0xFFFF))
+    obs.append(make_wreck(wreck_src, "wreck", seed, fp))
+    bpy.data.objects.remove(wreck_src)
     path = os.path.abspath(os.path.join(OUT, name + ".glb"))
     export_glb(path, obs)
     print("part", name, [o.name for o in obs], sum(len(o.data.polygons) for o in obs), "faces")
