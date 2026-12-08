@@ -14,7 +14,10 @@ const KEYS := ["body", "metal", "glow", "barrel", "barrel_metal", "barrel_glow",
 ## Footprint (cells x, y, z) each model was built for; others are 1x1x1.
 ## Keep in step with FOOTPRINT in assets/src/blender/make_parts.py.
 const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tractor": Vector3i(3, 1, 3),
-	"jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3)}
+	"jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3),
+	"laser_m": Vector3i(1, 1, 2), "cannon_m": Vector3i(1, 1, 2), "rocket_m": Vector3i(1, 1, 2), "pd_l": Vector3i(1, 1, 2),
+	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2)}
+const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
 ## Weathered bare metal for frames, machinery and trim.
 const GUNMETAL := Color(0.7, 0.72, 0.75)
 ## How much of a ship wears its team colour: 0 = only the painted panels,
@@ -189,6 +192,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 			bg.mesh = ms.barrel_glow
 			bg.material_override = glow_material(team)
 			barrel.add_child(bg)
+		barrel.basis = facing_basis(facing)
 		root.add_child(barrel)
 		out.barrel = barrel
 	if fx and Defs.family(type) == "thruster":
@@ -257,9 +261,13 @@ static func machine(type: String, team: int, body_mat: Material = null, facing :
 ## shields face their arc (builder facing, or outward from the centre, like
 ## CombatShip.arc_dir); everything else keeps the model's own orientation.
 static func part_facing(ship: Node, i: int) -> Vector3:
-	if Defs.family(ship.types[i]) != "shield":
-		return Vector3.ZERO
+	var fam := Defs.family(ship.types[i])
 	var f: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+	if fam != "shield":
+		# Guns turn their base toward the side they cover; unset = forward.
+		if (fam in GUN_FAMILIES or fam in DesignLib.WEAPONS) and DesignLib.FACING_DIRS.has(f):
+			return DesignLib.FACING_DIRS[f]
+		return Vector3.ZERO
 	if DesignLib.FACING_DIRS.has(f):
 		return DesignLib.FACING_DIRS[f]
 	var c := Vector3(ship.cells[i])

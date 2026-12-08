@@ -12,6 +12,12 @@ const FIREBALL := preload("res://assets/shaders/fireball.gdshader")
 const SHOCKWAVE := preload("res://assets/shaders/shockwave.gdshader")
 const PLUME := preload("res://assets/shaders/plume.gdshader")
 
+## Budgets for laptop GPUs (G's floor: runs LoL on low). Past these, smoke
+## and small puffs are skipped first; big blasts always show.
+const MAX_FIREBALLS := 140
+const MAX_LIGHTS := 4
+static var _live_fireballs := 0
+static var _live_lights := 0
 static var _sphere: SphereMesh
 static var _spark_mesh: BoxMesh
 static var _spark_mat: StandardMaterial3D
@@ -27,15 +33,21 @@ static func _ball() -> SphereMesh:
 		_sphere = SphereMesh.new()
 		_sphere.radius = 1.0
 		_sphere.height = 2.0
-		_sphere.radial_segments = 28
-		_sphere.rings = 14
+		_sphere.radial_segments = 18
+		_sphere.rings = 9
 	return _sphere
 
 
 ## One fireball (or smoke puff) that grows to `radius` metres and dies after
 ## `life` seconds. heat 1 = fire, 0 = smoke.
 static func fireball(parent: Node, pos: Vector3, radius: float, life: float, heat := 1.0, delay := 0.0, drift := Vector3.ZERO, opacity := 1.0) -> void:
+	if _live_fireballs >= MAX_FIREBALLS and (heat < 1.0 or radius < 6.0):
+		return
+	if _live_fireballs >= MAX_FIREBALLS * 2:
+		return
+	_live_fireballs += 1
 	var m := MeshInstance3D.new()
+	m.tree_exited.connect(func(): _live_fireballs -= 1)
 	m.mesh = _ball()
 	var mat := ShaderMaterial.new()
 	mat.shader = FIREBALL
@@ -62,7 +74,11 @@ static func fireball(parent: Node, pos: Vector3, radius: float, life: float, hea
 
 ## A short, warm light pulse (lights up nearby hulls; big blasts only).
 static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: float, life: float, delay := 0.0) -> void:
+	if _live_lights >= MAX_LIGHTS:
+		return
+	_live_lights += 1
 	var l := OmniLight3D.new()
+	l.tree_exited.connect(func(): _live_lights -= 1)
 	l.light_color = Color(1.0, 0.72, 0.42)
 	l.omni_range = range_m
 	l.light_energy = 0.0
@@ -279,7 +295,7 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 				node.visible = false
 	# Chain reaction: parts cook off one after another.
 	var chain_time := clampf(0.25 + stakes * 1.6, 0.25, 4.5)
-	var pops := int(clampf(n * 0.35, 1, 40))
+	var pops := int(clampf(n * 0.3, 1, 24))
 	var order := range(n)
 	order.shuffle()
 	for k in pops:
@@ -287,11 +303,11 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 		var t := chain_time * float(k) / maxf(pops, 1) + randf() * 0.08
 		var local: Vector3 = ship.cell_pos(i)
 		var where := xf * local + vel * t
-		explosion(parent, where, cell * randf_range(0.6, 1.1), t)
+		explosion(parent, where, cell * randf_range(0.6, 1.1) * (1.0 + stakes * 0.5), t)
 	# The hull cooks: it darkens and starts to glow from inside.
 	var cook := parent.create_tween()
 	cook.tween_property(hull_mat, "albedo_color", Clarity.hull(ship.team).darkened(0.85), chain_time)
-	cook.parallel().tween_property(hull_mat, "emission_energy_multiplier", 0.3, chain_time)
+	cook.parallel().tween_property(hull_mat, "emission_energy_multiplier", 0.12, chain_time)
 	# Drift the snapshot along with the ship's last velocity.
 	var drift := parent.create_tween()
 	drift.tween_property(snap, "global_position", xf.origin + vel * (chain_time + 6.0), chain_time + 6.0)
@@ -308,7 +324,13 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	parent.get_tree().create_timer(chain_time).timeout.connect(func():
 		if not is_instance_valid(snap):
 			return
-		for m in parts:
+		# Budget: at most 60 pieces fly; the rest vanish in the blast.
+		parts.shuffle()
+		for j in parts.size():
+			var m: MeshInstance3D = parts[j]
+			if j >= 60:
+				m.queue_free()
+				continue
 			var wp: Vector3 = snap.global_transform * m.position
 			var out := (wp - snap.global_position)
 			var v := out.normalized() * randf_range(4.0, 12.0 + radius * 0.6) + vel + _jitter(3.0)
@@ -329,6 +351,33 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 			tw.tween_callback(m.queue_free)
 		snap.queue_free())
 	return chain_time + 2.0 + stakes
+
+
+## Size class and family of a weapon type name (see Sfx.weapon).
+static func weapon_class(type: String) -> Array:
+	var size := 1.0
+	if type.ends_with("_s") or type.ends_with("_lite"):
+		size = 0.6
+	elif type.ends_with("_l"):
+		size = 1.7
+	var fam := "laser"
+	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type:
+		fam = "cannon"
+	elif "missile" in type or "rocket" in type or "torpedo" in type or type in ["emp", "stunner"]:
+		fam = "missile"
+	return [fam, size]
+
+
+## Everything a shot does visually when it leaves the gun: muzzle flash
+## (cannons biggest, lasers a short glint) and, for missiles, exhaust on the
+## projectile node.
+static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3, dir: Vector3, big := 1.0) -> void:
+	var wc := weapon_class(type)
+	var fam: String = wc[0]
+	var size: float = wc[1]
+	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9}[fam])
+	if fam == "missile" and proj:
+		rocket_exhaust(proj, big * size)
 
 
 ## Muzzle flash at a gun: brief, warm, pointing along the shot.

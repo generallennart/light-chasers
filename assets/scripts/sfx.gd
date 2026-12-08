@@ -13,6 +13,9 @@ const MAX_VOICES := 6
 ## Per sound: base volume (dB) and how far it carries (unit size, metres).
 const MIX := {
 	"laser_fire": [-6.0, 60.0], "cannon_fire": [-2.0, 90.0], "rocket_launch": [-4.0, 80.0],
+	"laser_fire_s": [-8.0, 45.0], "laser_fire_m": [-6.0, 60.0], "laser_fire_l": [-3.0, 110.0],
+	"cannon_fire_s": [-5.0, 60.0], "cannon_fire_m": [-2.0, 90.0], "cannon_fire_l": [1.0, 160.0],
+	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
 	"pd_fire": [-10.0, 40.0], "pod_launch": [-4.0, 60.0], "hit_hull": [-3.0, 70.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
@@ -21,12 +24,51 @@ const MIX := {
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
+## How much the fight outside is muffled while you walk inside a ship
+## (0 = not at all, 1 = through a thick hull). Space is film-style audible.
+static var muffle := 1.0
+## Sounds that happen inside a ship: never muffled.
+const INSIDE := ["door", "fire_loop", "breach_loop", "repair_loop"]
+const BUS_OUT := "SfxOutside"
+const BUS_IN := "SfxInside"
+static var _inside := false
 static var _streams: Dictionary = {}
 static var _voices: Dictionary = {}   # name -> Array of players
 
 
 static func _ok() -> bool:
-	return enabled and DisplayServer.get_name() != "headless"
+	if not enabled or DisplayServer.get_name() == "headless":
+		return false
+	_buses()
+	return true
+
+
+## Two sound buses: outside (with a low-pass that closes while you are
+## inside a ship) and inside.
+static func _buses() -> void:
+	if AudioServer.get_bus_index(BUS_OUT) != -1:
+		return
+	for name in [BUS_OUT, BUS_IN]:
+		var i := AudioServer.bus_count
+		AudioServer.add_bus(i)
+		AudioServer.set_bus_name(i, name)
+		AudioServer.set_bus_send(i, "Master")
+	var lp := AudioEffectLowPassFilter.new()
+	lp.cutoff_hz = 20000.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index(BUS_OUT), lp)
+
+
+## Call every frame or on change: true while the local player is on foot
+## inside a ship.
+static func set_inside(on: bool) -> void:
+	if on == _inside or DisplayServer.get_name() == "headless":
+		return
+	_inside = on
+	_buses()
+	var b := AudioServer.get_bus_index(BUS_OUT)
+	var lp := AudioServer.get_bus_effect(b, 0) as AudioEffectLowPassFilter
+	lp.cutoff_hz = lerpf(20000.0, 650.0, muffle) if on else 20000.0
+	AudioServer.set_bus_volume_db(b, -7.0 * muffle if on else 0.0)
 
 
 static func stream(name: String) -> AudioStream:
@@ -78,6 +120,7 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	p.bus = BUS_IN if name in INSIDE else BUS_OUT
 	root.add_child(p)
 	p.global_position = pos
 	p.finished.connect(p.queue_free)
@@ -116,8 +159,28 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 	p.volume_db = m[0] + volume_db
 	p.unit_size = m[1]
 	p.autoplay = true
+	p.bus = BUS_IN if name in INSIDE else BUS_OUT
 	node.add_child(p)
 	return p
+
+
+## The firing sound of a weapon type: family by name (laser, cannon or
+## bullet, missile or rocket), size by an _s / _m / _l suffix (default m).
+static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
+	var size := "m"
+	if type.ends_with("_lite") or type in ["laser", "cannon", "rocket", "pd"]:
+		size = "s"
+	for suf in ["_s", "_m", "_l"]:
+		if type.ends_with(suf):
+			size = suf.substr(1)
+	var fam := "laser_fire_"
+	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type:
+		fam = "cannon_fire_"
+	elif "missile" in type or "rocket" in type or "torpedo" in type or "emp" in type or "stunner" in type or "bomb" in type or "probe" in type:
+		fam = "missile_launch_"
+	elif type == "ion":
+		size = "s"
+	play(fam + size, pos, volume_db, 0.05)
 
 
 ## Explosion sound picked by how big the blast is (metres).

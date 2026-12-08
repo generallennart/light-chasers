@@ -1067,6 +1067,8 @@ func ping_world_pos(p: Dictionary) -> Variant:
 
 func _physics_process(delta: float) -> void:
 	_step_projectile_visuals(delta)
+	# On foot inside a ship, the fight outside sounds muffled through the hull.
+	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
 	_update_avatars()
 	if not multiplayer.is_server():
 		return
@@ -1389,10 +1391,8 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 	# Art: muzzle flash, rocket exhaust and the weapon's sound.
-	ArtFx.muzzle(_fx_root, pos, vel.normalized(), {"laser": 0.6, "cannon": 1.4, "rocket": 1.0}.get(weapon, 0.8))
-	if weapon == "rocket":
-		ArtFx.rocket_exhaust(m, big)
-	Sfx.play(weapon + "_fire" if weapon != "rocket" else "rocket_launch", pos, 2.0 if rel == REL_ME else 0.0)
+	ArtFx.weapon_fired(_fx_root, m, weapon, pos, vel.normalized(), big)
+	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0)
 
 
 @rpc("authority", "call_local", "reliable")
