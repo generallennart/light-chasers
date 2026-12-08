@@ -199,8 +199,8 @@ SHIP BUILDER (menu button "Ship builder"):
   Q / E go a deck down / up. One cell is 3 m. Crew walk every cell that
   is not armour; stacked cells get ladders.
   The class (Drone, Shuttle, Corvette, Frigate, Juggernaut, Behemoth) comes
-  from the power its parts use (reactors supply it) plus the Command Points
-  they use. Even a ship with no guns can be a Behemoth. The builder shows
+  from the power its parts drain (power cells from the reactor) plus the
+  Command Points they use. Even a ship with no guns can be a Behemoth. The builder shows
   the score and what the next class needs.
   Big parts (bridge 2x2, command deck 3x3, mining laser 1x2) cover several
   cells: R turns them. G plans GHOST parts: they are in the blueprint but

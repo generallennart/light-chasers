@@ -768,7 +768,7 @@ func _refresh_info() -> void:
 			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s])])
 	_stats.text = "[b]%s[/b]  %s, %d crew seats\n[color=#9aa6b8]%s[/color]\n%.0f m long, %.0f m wide, %d cells   value %d%s\nTop speed %.0f m/s   turn %.0f deg/s\nShields %d arcs (%d HP)   hull %d HP\n%s" % [
 		d.name, st["class"], st.seats.size(),
-		"class score %d = power used %d + Command Points used %d%s" % [st.class_score, st.power_used, st.cp_used, ("   " + st.class_hint) if st.class_hint != "" else ""],
+		"class score %d = power %d/min x %s + Command Points %d%s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, ("   " + st.class_hint) if st.class_hint != "" else ""],
 		st.length_m, st.width_m, st.tiles, st.value,
 		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", st.top_speed, st.turn_deg,
 		st.count.get("shield", 0), st.shield, st.hp, "\n".join(guns) if guns else "No weapons"]
