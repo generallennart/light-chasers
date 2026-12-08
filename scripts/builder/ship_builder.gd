@@ -766,8 +766,10 @@ func _refresh_info() -> void:
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
 			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s])])
-	_stats.text = "[b]%s[/b]  %s, %d crew seats\n%.0f m long, %.0f m wide, %d cells   value %d%s\nTop speed %.0f m/s   turn %.0f deg/s\nShields %d arcs (%d HP)   hull %d HP\n%s" % [
-		d.name, st["class"], st.seats.size(), st.length_m, st.width_m, st.tiles, st.value,
+	_stats.text = "[b]%s[/b]  %s, %d crew seats\n[color=#9aa6b8]%s[/color]\n%.0f m long, %.0f m wide, %d cells   value %d%s\nTop speed %.0f m/s   turn %.0f deg/s\nShields %d arcs (%d HP)   hull %d HP\n%s" % [
+		d.name, st["class"], st.seats.size(),
+		("class by size and power used (%d CP)   %s" % [st.cp_used, st.class_hint]) if st.class_hint != "" else "class by size and power used (%d CP)" % st.cp_used,
+		st.length_m, st.width_m, st.tiles, st.value,
 		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", st.top_speed, st.turn_deg,
 		st.count.get("shield", 0), st.shield, st.hp, "\n".join(guns) if guns else "No weapons"]
 	_cp_label.text = "Control: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]

@@ -188,7 +188,8 @@ A destroyed ship is rebuilt after 20 s; you respawn after 10 s.
 Esc frees the mouse. The host can press B to switch bots on or off.
 
 SCENARIOS (menu, host only): pick which fleets fight, e.g. "4 small ships
-vs Behemoth Lighthouse". "Play the other side" swaps the fleets. "Duel" lets
+vs Behemoth Beacon". Beacon is the smallest Behemoth, Lighthouse the
+bible-size one (about 10,000 value, six times as many cells). "Play the other side" swaps the fleets. "Duel" lets
 you pick your ship and the enemy ship from every preset and saved design.
 The line under the picker shows both sides' crew seats and total value.
 
@@ -197,6 +198,9 @@ SHIP BUILDER (menu button "Ship builder"):
   right drag turns the view, wheel zooms. 1-0, -, = and Backspace pick parts.
   Q / E go a deck down / up. One cell is 3 m. Crew walk every cell that
   is not armour; stacked cells get ladders.
+  The class (Drone, Shuttle, Corvette, Frigate, Juggernaut, Behemoth) comes
+  from the ship's size in cells and the control (CP) its systems use; the
+  builder shows what the next class needs.
   Big parts (bridge 2x2, command deck 3x3, mining laser 1x2) cover several
   cells: R turns them. G plans GHOST parts: they are in the blueprint but
   not built; the ship flies without them and the crew builds them with R.

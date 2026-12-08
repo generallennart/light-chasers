@@ -316,6 +316,6 @@ func _run() -> void:
 	_check(a.jump_charge > 0.0, "Space at the helm starts a jump charge")
 	await _frames(int(Defs.JUMP_CHARGE * 60) + 10)
 	_check(a.global_position.distance_to(p0) > Defs.JUMP_FAKE_DISTANCE * 0.8, "the ship jumps after %d s" % Defs.JUMP_CHARGE)
-	var big = _spawn(0, "Lighthouse", Vector3(0, 800, 0))
+	var big = _spawn(0, "Beacon", Vector3(0, 800, 0))
 	await _frames(2)
 	_check(ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")

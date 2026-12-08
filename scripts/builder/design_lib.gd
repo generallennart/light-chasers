@@ -178,22 +178,63 @@ static func seats_of(cells: Array) -> Array:
 	return out
 
 
-## Bible classes follow crew stations (seats), tile count breaks ties.
+## Ship class = SIZE and SYSTEM POWER, not crew stations (G 2026-12-08).
+## Knobs: [class, min cells, min CP used], biggest first. A ship takes the
+## first class it reaches on EITHER number (CLASS_NEEDS_BOTH = true asks for
+## both). Past the Behemoth line there is no ceiling: one Behemoth can be 20x
+## another. G gave no numbers; these fit the presets and are for playtests.
+const CLASSES := [
+	["Behemoth", 140, 70],
+	["Juggernaut", 80, 45],
+	["Frigate", 40, 28],
+	["Corvette", 20, 16],
+	["Shuttle", 8, 4],
+]
+const CLASS_BELOW := "Drone"
+const CLASS_NEEDS_BOTH := false
+
+
+## [cells, CP used] of a design as built (ghost parts are not there yet).
+## CP used = what its systems ask for, capped by what a full crew supplies.
+static func size_power(cells: Array) -> Vector2i:
+	var built := cells.filter(func(c): return not (c.size() > 7 and c[7]))
+	var cost := 0
+	var brain := 0
+	for c in built:
+		cost += int(Defs.MODULES[c[0]].get("cp", 0))
+		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+	var supply := brain + seats_of(built).size() * Defs.CP_PER_PLAYER
+	return Vector2i(owners(built).size(), mini(cost, supply))
+
+
 static func class_of(cells: Array) -> String:
 	# Bases are ships without thrusters (economy: a dock makes it a base).
 	if cells.any(func(c): return c[0] == "dock") and not cells.any(func(c): return c[0] == "thruster"):
 		return "Base"
-	var seats := seats_of(cells).size()
-	var tiles := owners(cells).size()
-	if seats >= 5 or tiles >= 180:
-		return "Behemoth"
-	if seats == 4 or tiles >= 90:
-		return "Juggernaut"
-	if seats == 3 or tiles >= 45:
-		return "Frigate"
-	if seats == 2 or tiles > 20:
-		return "Corvette"
-	return "Shuttle"
+	return class_for(size_power(cells))
+
+
+## The class for [cells, CP used].
+static func class_for(sp: Vector2i) -> String:
+	for k in CLASSES:
+		var big: bool = sp.x >= int(k[1])
+		var strong: bool = sp.y >= int(k[2])
+		if (big and strong) if CLASS_NEEDS_BOTH else (big or strong):
+			return k[0]
+	return CLASS_BELOW
+
+
+## "next: Juggernaut at 80 cells or 45 CP used" for the builder, "" at the top.
+static func next_class_hint(sp: Vector2i) -> String:
+	var now := class_for(sp)
+	var next: Array = []
+	for k in CLASSES:
+		if k[0] == now:
+			break
+		next = k
+	if next.is_empty():
+		return ""
+	return "next: %s at %d cells %s %d CP used" % [next[0], next[1], "and" if CLASS_NEEDS_BOTH else "or", next[2]]
 
 
 # --- Numbers for the builder and the scenario picker -------------------------------
@@ -231,7 +272,8 @@ static func stats(d: Dictionary) -> Dictionary:
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
 		"shield": count.get("shield", 0) * float(Defs.MODULES.shield.shield_hp),
-		"hp": hp, "guns": guns, "class": class_of(cells),
+		"hp": hp, "guns": guns, "class": class_of(cells), "cp_used": size_power(cells).y,
+		"class_hint": next_class_hint(size_power(cells)),
 	}
 
 
