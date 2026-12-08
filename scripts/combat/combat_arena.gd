@@ -1525,10 +1525,11 @@ func _float_text(pos: Vector3, text: String, col: Color, scale: float, on_ship :
 	var l := Label3D.new()
 	# Texts on the same ship within a second stack upward instead of overlapping.
 	var now := Time.get_ticks_msec() / 1000.0
-	var st: Array = _float_stack.get(on_ship, [0.0, 0])
+	# One stack for everything near in time: a volley's texts never overlap.
+	var st: Array = _float_stack.get(0, [0.0, 0])
 	var n: int = st[1] + 1 if now - st[0] < 1.0 else 0
-	_float_stack[on_ship] = [now, n]
-	l.offset = Vector2(0, 46.0 * (n % 4))
+	_float_stack[0] = [now, n]
+	l.offset = Vector2(0, 52.0 * (n % 6))
 	l.text = text
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
