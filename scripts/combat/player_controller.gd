@@ -44,6 +44,7 @@ var _target_view: Control
 var _help: Label
 var own_panel: Control
 var _help_overlay: Control
+var _volley_bar: Control
 var _show_help := false
 var _place_panels: Callable
 var _freed_once := false
@@ -173,6 +174,11 @@ func _ready() -> void:
 	_help_overlay = preload("res://scripts/clarity/help_overlay.gd").new()
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
+	var vb := preload("res://scripts/clarity/volley_bar.gd").new()
+	vb.controller = self
+	vb.arena = arena
+	layer.add_child(vb)
+	_volley_bar = vb
 	layer.add_child.call_deferred(_help_overlay)   # last, so it draws on top
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
@@ -263,6 +269,8 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(640, 0)
 		_volley_label.size = Vector2(640, 0)
 		var lift := 100.0 if (pilot_locked() or acro) else (64.0 if _my().get("seat", "") == "helm" else 20.0)
+		if _volley_bar and _volley_bar.visible:
+			lift += 104.0
 		_volley_label.position = Vector2(vs.x / 2.0 - 320.0, vs.y - lift - _volley_label.get_combined_minimum_size().y)
 	elif _split and _split_on():
 		# Battle/duel view: centred in the free part of your ship view, right
@@ -650,6 +658,7 @@ func _update_tile_box() -> void:
 func _update_volley_label() -> void:
 	var me := _my()
 	var lines := []
+	var extra := []   # what the volley bar does not show (compact views)
 	var ship = arena.ships.get(me.get("ship", 0))
 	var seat: String = me.get("seat", "")
 	if ship and seat != "":
@@ -683,11 +692,13 @@ func _update_volley_label() -> void:
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
+			extra.append(sys_line)
 		# Gunners see what the pilot is doing: their firing arcs depend on it.
 		if seat != "helm" and ship.helm_mode == "lock":
 			var lt = arena.ships.get(ship.target_id)
 			if lt:
 				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
+				extra.append(lines[-1])
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
 	while not _report.is_empty() and now - _report[0][0] > 3.0:
@@ -695,7 +706,7 @@ func _update_volley_label() -> void:
 	var vt: String = _fx.volley_text()
 	if vt != "":
 		lines.append(vt)
-	_volley_label.text = "\n".join(lines)
+	_volley_label.text = "\n".join(extra if Clarity.compact() else lines)
 	_incoming.text = _fx.incoming_text()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
 	if ready and not _was_ready:
