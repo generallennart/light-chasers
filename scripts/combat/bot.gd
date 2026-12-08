@@ -55,7 +55,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				turn.x = -0.5 if rel.y > 0.0 else 0.5
 				move.z = 0.3
 				break
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE)}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE and _clear_shot(ship, seat, -ship.global_basis.z))}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -64,7 +64,23 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
-	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE)}
+	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE and _clear_shot(ship, seat, aim))}
+
+
+## Bots hold fire when the line would hit an ally or none of the seat's guns
+## can bear (friendly fire is full, G).
+static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
+	var any := false
+	for i in ship.types.size():
+		if ship.seat_of[i] != seat or ship.hp[i] <= 0.0 or not Defs.MODULES[ship.types[i]].has("weapon"):
+			continue
+		var dir: Vector3 = Gunnery.fire_dir(ship, i, aim)
+		if Gunnery.can_bear(ship, i, dir) != "":
+			continue
+		if Gunnery.friendly_fire() and Gunnery.predict_hit(ship, i, dir).ally:
+			return false
+		any = true
+	return any
 
 
 ## Bots fire full volleys only: they wait until every gun of the seat is charged.
