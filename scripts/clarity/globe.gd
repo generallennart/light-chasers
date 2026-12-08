@@ -27,6 +27,8 @@ const WARN := Color("ffffff")
 const BEADS := 600
 
 static var big := false
+## SIMPLE view starts without the globe (one view per job); F8 brings it.
+static var off_in_simple := true
 static var north_up := false
 
 var arena: Node
@@ -266,7 +268,7 @@ func sensed() -> Array:
 	var out := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.alive and s != _mine and s.global_position.distance_to(_mine.global_position) <= SENSOR_RANGE:
+		if s.alive and s != _mine and Clarity.in_sight(_mine, s):
 			out.append(s)
 	return out
 
@@ -295,7 +297,7 @@ func _place(rel: Vector3) -> Vector3:
 func _process(_delta: float) -> void:
 	var me: Dictionary = controller.my()
 	_mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
-	visible = _mine != null and me.get("walk", 0) == 0
+	visible = _mine != null and me.get("walk", 0) == 0 and not (Clarity.simple() and off_in_simple)
 	if not visible:
 		return
 	var d := diameter()

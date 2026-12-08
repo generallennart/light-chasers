@@ -34,7 +34,17 @@ func _process(_delta: float) -> void:
 	else:
 		_ship = mine
 	visible = _ship != null
-	if _scale != Clarity.panel_scale():
+	# SIMPLE view: the panel is only as tall as the ship map needs.
+	var want := Vector2(300, 290)
+	if _ship != null and Clarity.simple():
+		var z0: int = _ship.cells[0].z
+		var z1: int = z0
+		for c in _ship.cell_owner:
+			z0 = mini(z0, c.z)
+			z1 = maxi(z1, c.z)
+		want.y = clampf(72.0 + 44.0 + (z1 - z0 + 1) * CELL_PX, 170.0, 290.0)
+	if _scale != Clarity.panel_scale() or want != _base:
+		_base = want
 		_scale = Clarity.panel_scale()
 		custom_minimum_size = _base * _scale
 		size = custom_minimum_size

@@ -4,10 +4,24 @@ class_name Clarity
 ## Every option draws the REAL world (what you see is what you play): no
 ## fake 2D stand-ins.
 
-enum View { BATTLE, DUEL, CHASE }
-const VIEW_NAMES := ["BATTLE: your ship big on the left, a card per enemy on the right",
-	"DUEL: your ship and one target side by side (v0.6)",
-	"CHASE: one camera behind your ship (v0.5)"]
+enum View { BATTLE, DUEL, CHASE, SIMPLE }
+const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the right",
+	"DUEL: your ship and one target side by side",
+	"CHASE: one camera behind your ship, old markers",
+	"SIMPLE: one big view behind your ship, your target in a window"]
+
+## SIGHT RADIUS (G 2026-12-08): ships farther than this from you are not
+## drawn or marked at all; planets, rocks and asteroid fields stay visible.
+## One knob, a little beyond the longest weapon range (900 m).
+const SIGHT_RADIUS := 1100.0
+
+## True if a ship is close enough to your ship to be seen (sight radius).
+static func in_sight(mine: Node, s: Node) -> bool:
+	if mine == null or s == mine:
+		return true
+	# Measured to the hull's edge, so a huge ship shows up when its bow does.
+	var r: float = s.radius if "radius" in s else 0.0
+	return s.global_position.distance_to(mine.global_position) - r <= SIGHT_RADIUS
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
 ## the v0.5 speeds, so volleys can be read and answered by turning; "fast"
@@ -67,7 +81,7 @@ static func glow(team: int) -> Color:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
-static var view := View.BATTLE
+static var view := View.SIMPLE
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true
 ## Glowing trails behind every shot and pins that stay on hit tiles.
@@ -86,6 +100,10 @@ static func split() -> bool:
 	return view != View.CHASE
 
 
+static func simple() -> bool:
+	return view == View.SIMPLE
+
+
 static func panel_scale() -> float:
 	return [0.8, 1.15, 1.5][panel_size]
 
@@ -97,7 +115,7 @@ static func describe() -> String:
 		"F4  Shot trails and hit pins: %s" % _on(trails),
 		"F5  Incoming volley warning: %s" % _on(incoming),
 		"F6  Panel size: %s" % PANEL_NAMES[panel_size],
-		"F8  Sensor globe size   F9  globe north-up / heading-up",
+		"F8  Sensor globe (SIMPLE: off, small, big)   F9  globe north-up / heading-up",
 		"F7  Shot speed (host, for everyone): %s" % SPEED_NAMES[maxi(0, SPEEDS.find(float(Net.settings.get("shot_speed", 1.0))))],
 	])
 

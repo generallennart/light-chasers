@@ -42,7 +42,7 @@ func _draw() -> void:
 
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship:
+		if not s.alive or s == my_ship or not s.visible:
 			continue
 		var col := Clarity.glow(s.team)
 		if id == locked:

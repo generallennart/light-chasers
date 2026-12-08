@@ -234,7 +234,13 @@ func _build_window(layer: CanvasLayer) -> void:
 
 func _place_volley_label() -> void:
 	var vs := get_viewport().get_visible_rect().size
-	if _split and _split_on():
+	if _split and _split_on() and Clarity.simple():
+		# SIMPLE: centred under your ship, above the one-line pilot hints.
+		_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_volley_label.custom_minimum_size = Vector2(640, 0)
+		_volley_label.size = Vector2(640, 0)
+		_volley_label.position = Vector2(vs.x / 2.0 - 320.0, vs.y - 46.0 - _volley_label.get_combined_minimum_size().y)
+	elif _split and _split_on():
 		# Battle/duel view: centred in the free part of your ship view, right
 		# of your ship map, wrapped so it never crosses into the cards.
 		var left_w: float = _split._rects[0].size.x
@@ -287,7 +293,7 @@ func _ping_crosshair() -> void:
 	var hit_ship = null
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive:
+		if not s.alive or not s.visible:
 			continue
 		var t: float = _ray_sphere(from, dir, s.global_position, s.radius)
 		if t > 0.0 and t < best_t:
@@ -334,7 +340,7 @@ func _lock_target() -> void:
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if s.team != me.team and s.alive:
+			if s.team != me.team and s.alive and s.visible:
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -351,7 +357,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != me.team and s.alive:
+		if s.team != me.team and s.alive and s.visible:
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -521,7 +527,7 @@ func _process(delta: float) -> void:
 	# The split view draws the world itself; the main camera then only clears.
 	_camera.cull_mask = 0 if _split_on() else (0xFFFFF & ~Clarity.LAYER_OUTSIDE)
 	_markers.visible = not _split_on()
-	_target_view.visible = not _split_on()
+	_target_view.visible = not _split_on() and not Clarity.simple()
 	# The target cards replace the target panel in the split views.
 	_tgt_panel.modulate.a = 0.0 if _split_on() else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if _split_on() else Control.MOUSE_FILTER_STOP
@@ -543,6 +549,10 @@ func _process(delta: float) -> void:
 		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
 	if _split_on() and _globe.visible:
 		Clarity.under_globe = _globe.position.y + _globe.size.y + 10.0
+		Clarity.under_globe_x = 20.0
+	elif _split_on():
+		# SIMPLE without the globe: status lines start at the top left.
+		Clarity.under_globe = 12.0 + Clarity.top_reserved
 		Clarity.under_globe_x = 20.0
 	else:
 		# Chase view: the globe sits at the bottom next to your ship map, so
@@ -603,13 +613,20 @@ func _update_volley_label() -> void:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
 		if _autofire.get(seat, false):
 			lines[0] += "   AUTOFIRE"
+		var simple := Clarity.simple()
 		# Crew-wide strip so the crew can call "fire together".
 		var strip := []
 		for st in ship.seats():
 			var c: float = ship.seat_full_charge(st)
 			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d%%" % roundi(c * 100)])
-		lines.append("   ".join(strip))
-		lines.append(_control_line(ship, seat))
+		if not simple or strip.size() > 1:
+			lines.append("   ".join(strip))
+		if not simple:
+			lines.append(_control_line(ship, seat))
+		elif ship.offline_summary() != "":
+			lines.append("OFF, not enough Command Points: %s%s" % [ship.offline_summary(), "   (P: what stays on)" if seat == "helm" else ""])
+		elif seat != "helm" and not ship.helm_manned:
+			lines.append("PILOT SEAT EMPTY: systems switch off soon")
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
@@ -765,16 +782,22 @@ func _fire_pistol() -> void:
 func _walk_hud(ship: Node, target: int) -> String:
 	var me := _my()
 	var friendly: bool = ship.team == me.team
+	# SIMPLE: only what you can act on right here; the rest is in F1 help.
+	var brief := Clarity.simple() and not _show_help
 	var lines := []
-	lines.append("INSIDE  %s %s   Your health %d" % ["your" if friendly else "ENEMY SHIP (boarding)", ship.display_name(), roundi(me.hp)])
-	lines.append("Hull %d%%   Shield %d   Reactor %s   Oxygen %d%%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
+	if brief:
+		lines.append("INSIDE  %s %s   health %d   air %d%%%s   F1 help" % ["your" if friendly else "ENEMY SHIP", ship.display_name(), roundi(me.hp),
+			roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
+	else:
+		lines.append("INSIDE  %s %s   Your health %d" % ["your" if friendly else "ENEMY SHIP (boarding)", ship.display_name(), roundi(me.hp)])
+	if not brief: lines.append("Hull %d%%   Shield %d   Reactor %s   Oxygen %d%%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
 		roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
 	var hz: String = Hazards.work_label(ship, _walk_pos) if friendly else ""
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
-	if friendly:
+	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if me.get("carry", 0) == 1:
 		lines.append("CARRYING A POWER CELL: plug it into a GUN or SHIELD GEN (hold R next to it)")
@@ -792,7 +815,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length() <= Interior.REACH and not arena.seat_taken(ship.ship_id, st):
 				lines.append("Press F: take the %s seat" % DesignLib.SEAT_NAMES.get(st, st))
 				break
-	lines.append("WASD walk  Mouse look  F sit at the console you stand at  Click pistol  T lock nearest enemy  Wheel zoom")
+	if not brief: lines.append("WASD walk  Mouse look  F sit at the console you stand at  Click pistol  T lock nearest enemy  Wheel zoom")
 	if friendly:
 		var on_pod := false
 		for i in Interior.tiles(ship).get(Interior.tile_of(_walk_pos), []):
@@ -800,10 +823,14 @@ func _walk_hud(ship: Node, target: int) -> String:
 				on_pod = true
 		if on_pod:
 			lines.append(_pod_hint(ship))
-		else:
+		elif not brief:
 			lines.append("To board an enemy: carry a power cell to the BOARDING POD room, then press G there")
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2)
-		lines.append("Q: %s this door   L: lock down / open all doors" % ("open" if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close") if not door.is_empty() else "L: lock down / open all doors (closed doors stop boarders, fire and air)")
+		if brief:
+			if not door.is_empty():
+				lines.append("Q: %s this door" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))
+		else:
+			lines.append("Q: %s this door   L: lock down / open all doors" % ("open" if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close") if not door.is_empty() else "L: lock down / open all doors (closed doors stop boarders, fire and air)")
 	else:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
 		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
@@ -855,7 +882,17 @@ func _clarity_key(k: int) -> void:
 			Clarity.incoming = not Clarity.incoming
 			_show_notice("Incoming volley warning: " + Clarity._on(Clarity.incoming))
 		KEY_F8:
-			Globe.big = not Globe.big
+			if Clarity.simple():
+				# off -> small -> big -> off
+				if Globe.off_in_simple:
+					Globe.off_in_simple = false
+					Globe.big = false
+				elif not Globe.big:
+					Globe.big = true
+				else:
+					Globe.off_in_simple = true
+			else:
+				Globe.big = not Globe.big
 		KEY_F9:
 			Globe.north_up = not Globe.north_up
 			_show_notice("Sensor globe: " + ("north up (same for the whole team)" if Globe.north_up else "turns with your heading"))
@@ -957,6 +994,12 @@ func _hud_text(ship: Node, seat: String) -> String:
 		lines.append("Point at an enemy tile: click fires, right click declares it")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
+	if Clarity.simple() and _split_on() and not _show_help:
+		var one := ["%s   %s   F leave seat   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)]]
+		for l in lines:
+			if l.begins_with("ALERT"):
+				one.append(l)
+		return "\n".join(one)
 	if _split_on() and not _show_help:
 		# Seat name, any alert from inside, and the help key; nothing else.
 		var short := [lines[0]]
@@ -1151,7 +1194,7 @@ func _pilot_next_target() -> void:
 	var list := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive:
+		if s.team != ship.team and s.alive and s.visible:
 			list.append([s.global_position.distance_to(ship.global_position), id])
 	list.sort()
 	if list.is_empty():
@@ -1172,7 +1215,7 @@ func _pilot_pick(ship: Node) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == ship.team or not s.alive:
+		if s.team == ship.team or not s.alive or not s.visible:
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
@@ -1182,12 +1225,31 @@ func _pilot_pick(ship: Node) -> int:
 	return best
 
 
-## Pilot camera. Free flight: behind the aim direction with a level horizon.
-## Locked: behind you on the line to the target, so you always see both.
+## Pilot camera. G (2026-12-08): "a smooth back view". Straight behind your
+## ship's nose, a little above, horizon kept level, smoothly damped, in
+## free flight AND when locked on (the target is then shown by its marker,
+## the edge arrow and the target window, not by swinging the camera).
+## The old views keep the old cameras.
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var t = arena.ships.get(ship.target_id)
+	if Clarity.simple() or not Clarity.split():
+		var fwd: Vector3 = -ship.global_basis.z
+		var flat := Vector3(fwd.x, 0.0, fwd.z)
+		if flat.length() < 0.2:
+			flat = -_pilot_xform.basis.z
+			flat.y = 0.0
+		# Yaw follows the nose; pitch follows only half of it, so climbing
+		# and diving show without the horizon swinging.
+		var pitch := asin(clampf(fwd.y, -1.0, 1.0)) * 0.5
+		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, pitch - 0.16)
+		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.55, r * 3.0) * _zoom))
+		var kb := clampf(delta * 5.0, 0.0, 1.0)
+		_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), want.origin)
+		# Position always exactly behind (no lag sideways), only the turn eases.
+		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * _zoom)
+		return _pilot_xform
 	if pilot_locked() and t:
 		var b: Basis = ship.los_basis(ship.global_position, t.global_position, Vector3.UP)
 		var pos: Vector3 = ship.global_position + b * (Vector3(0, r * 1.1, r * 3.2) * _zoom)

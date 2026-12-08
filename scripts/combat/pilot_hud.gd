@@ -64,6 +64,9 @@ func _draw() -> void:
 		tx = mid.x
 	var white := Color(1, 1, 1, 0.9)
 	var yellow := Color("f0e442")
+	if Clarity.simple() or not controller._split_on():
+		_draw_simple(ship, v, rect, white)
+		return
 	if controller.pilot_locked():
 		var t = arena.ships.get(ship.target_id)
 		var tp = _project(v, t.global_position)
@@ -122,3 +125,23 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 		_text(c + Vector2(0, 6), "UP" if nose.y > 0.0 else "DOWN", 14, col)
 	if r2.length() > 0.2:
 		draw_line(c - r2.normalized() * 12.0, c + r2.normalized() * 12.0, col, 2.0)
+
+
+## SIMPLE view (and chase): the camera sits behind your nose, so draw where
+## you steer (a small cross where the mouse aim points) and where the nose
+## points now (a ring); one line of keys at the bottom, nothing else. The
+## target itself is marked by the split view (bracket, line, edge arrow).
+func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
+	var hint := ""
+	if controller.pilot_locked():
+		hint = "A/D circle it    Q/E over / under    W/S closer / farther    R nose to it    right click: let go"
+	else:
+		var ap = _project(v, ship.global_position + controller.pilot_heading() * 400.0)
+		if ap != null:
+			draw_line(ap - Vector2(9, 0), ap + Vector2(9, 0), white, 2.0)
+			draw_line(ap - Vector2(0, 9), ap + Vector2(0, 9), white, 2.0)
+		hint = "mouse steers    W/S speed    A/D turn    Q/E up / down    right click: lock on"
+	var np = _project(v, ship.global_position - ship.global_basis.z * 400.0)
+	if np != null:
+		draw_arc(np, 16.0, 0, TAU, 28, Color(0.55, 0.8, 1.0, 0.8), 2.0)
+	_text(Vector2(rect.position.x + rect.size.x * 0.5, rect.end.y - 18.0), hint, 15, Color(1, 1, 1, 0.7))

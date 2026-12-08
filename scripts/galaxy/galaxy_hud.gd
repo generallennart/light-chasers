@@ -125,6 +125,8 @@ func _draw_compass(vs: Vector2) -> void:
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
+	if Clarity.simple() and Globe.off_in_simple:
+		return   # SIMPLE: no compass numbers, the view itself shows the way
 	_text_l(Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
 
 

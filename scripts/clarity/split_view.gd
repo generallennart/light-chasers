@@ -25,6 +25,7 @@ const FIT := 1.35           # ship radius * FIT fills half the view width
 const CARD_RANGE := 450.0
 const MAX_CARDS := 3
 const TITLE_H := 64.0       # card title bar (click to lock)
+const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
 var arena: Node
@@ -90,6 +91,25 @@ func half_rect(i: int) -> Rect2:
 func _layout(n_cards: int) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var battle := Clarity.view == Clarity.View.BATTLE
+	if Clarity.simple():
+		# SIMPLE: one full-screen view behind your ship; the target (if any)
+		# in one window top right.
+		_rects[0] = Rect2(Vector2.ZERO, vs)
+		for i in range(1, VIEWS):
+			_rects[i] = Rect2()
+		idle_rect = Rect2()
+		if n_cards > 0:
+			var cw := floorf(vs.x * 0.34)
+			var ch := floorf(vs.y * 0.44)
+			_rects[1] = Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
+		for i in VIEWS:
+			var on := _rects[i].size.x > 0.0 and visible
+			_holders[i].visible = on
+			_subs[i].render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+			if on:
+				_holders[i].position = _rects[i].position
+				_holders[i].size = _rects[i].size
+		return
 	var left_w := floorf(vs.x * (0.58 if battle else 0.5)) - 2.0
 	_rects[0] = Rect2(0, 0, left_w, vs.y)
 	var x := left_w + 4.0
@@ -121,6 +141,7 @@ func _layout(n_cards: int) -> void:
 
 
 func _process(delta: float) -> void:
+	_apply_sight()
 	# Only while seated: walking inside, the main camera is in the interior.
 	visible = Clarity.split() and controller.my().get("seat", "") != ""
 	if not visible:
@@ -135,6 +156,18 @@ func _process(delta: float) -> void:
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
+
+
+## Sight radius (G): ships beyond it are simply not there for you. Planets,
+## rocks and dust stay. Wrecks and hulls in other systems fall out the same way.
+func _apply_sight() -> void:
+	var me: Dictionary = controller.my()
+	var own = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	for id in arena.ships:
+		var s = arena.ships[id]
+		var on := Clarity.in_sight(own, s)
+		if s.visible != on:
+			s.visible = on
 
 
 ## Which enemies get a card, by relevance: the locked ship, ships with shots
@@ -154,6 +187,9 @@ func _pick_cards() -> void:
 		# on a ship 40 km away in another system shows nothing useful).
 		if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
 			continue
+		# Sight radius: ships beyond it are not seen at all.
+		if not Clarity.in_sight(mine, s):
+			continue
 		var d: float = s.global_position.distance_to(mine.global_position)
 		var score := d
 		if s == locked:
@@ -170,7 +206,7 @@ func _pick_cards() -> void:
 		var bd := INF
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if s.alive and s.team != mine.team and s.global_position.distance_to(mine.global_position) < bd:
+			if s.alive and s.team != mine.team and Clarity.in_sight(mine, s) and s.global_position.distance_to(mine.global_position) < bd:
 				# Galaxy match: only what your team's sensors see in this system.
 				if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
 					continue
@@ -249,7 +285,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cams[0].fov = 70.0
 		# Slide your ship right, clear of the ship map bottom left; far things
 		# (the aim point, the target) barely move.
-		_cams[0].h_offset = -r * 0.45 * controller._zoom
+		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
@@ -271,8 +307,10 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cams[0].fov = 46.0
 		# Slide the picture so your ship sits right of and above your ship
 		# map (bottom left); matters for big ships that would hide under it.
-		_cams[0].h_offset = -r * 0.55 * controller._zoom
-		_cams[0].v_offset = -r * 0.45 * controller._zoom
+		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.55 * controller._zoom
+		_cams[0].v_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom
+		if Clarity.simple():
+			_cams[0].fov = 62.0
 
 
 # --- Cursor aiming --------------------------------------------------------------
@@ -282,7 +320,9 @@ func cursor_aims(seat: String) -> bool:
 
 
 func _view_at(p: Vector2) -> int:
-	for i in VIEWS:
+	# Last first: in SIMPLE the target window lies on top of the big view.
+	for k in VIEWS:
+		var i: int = VIEWS - 1 - k
 		if _rects[i].size.x > 0.0 and _rects[i].has_point(p):
 			return i
 	return -1
@@ -300,7 +340,7 @@ func _update_hover(me: Dictionary) -> void:
 		return
 	var mp := get_viewport().get_mouse_position()
 	var i := _view_at(mp)
-	if i >= 1 and i - 1 < cards.size() and mp.y - _rects[i].position.y < TITLE_H:
+	if i >= 1 and i - 1 < cards.size() and mp.y - _rects[i].position.y < (SIMPLE_TITLE_H if Clarity.simple() else TITLE_H):
 		hover_card = i - 1
 		return
 	if not cursor_aims(seat) or i < 0:
@@ -407,14 +447,20 @@ func _draw() -> void:
 	draw_rect(Rect2(_rects[0].end.x, 0, 4.0, size.y), Color.BLACK)
 	if mine == null:
 		return
-	# Your ship's view: your parts and facing, brackets on every other ship.
-	_ship_parts(0, mine, font)
-	_facing(0, mine)
-	_brackets(font)
-	_own_header(font)
-	for c in cards.size():
-		if _rects[c + 1].size.x > 0.0:
-			_card(c, font)
+	if Clarity.simple():
+		_ship_parts(0, mine, font)
+		_simple_marks(font)
+		if not cards.is_empty() and _rects[1].size.x > 0.0:
+			_simple_card(font)
+	else:
+		# Your ship's view: your parts and facing, brackets on every other ship.
+		_ship_parts(0, mine, font)
+		_facing(0, mine)
+		_brackets(font)
+		_own_header(font)
+		for c in cards.size():
+			if _rects[c + 1].size.x > 0.0:
+				_card(c, font)
 	_shooters(font)
 	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
 		var c := idle_rect.get_center()
@@ -566,6 +612,119 @@ func _brackets(font: Font) -> void:
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
 		_label(font, p + Vector2(-r, -r - 6), "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
+
+
+# --- SIMPLE view ---------------------------------------------------------------
+# G 2026-12-08: "very difficult to even know what you're targeting and where
+# it is in proportion to you". One unmissable answer in the main view:
+# your TARGET gets big yellow brackets, its name and distance, and a line
+# from your ship to it; off screen, a big arrow on the edge points to it.
+# Other ships in sight get small brackets in their team colour (or a small
+# edge arrow). Ships beyond the sight radius are not shown at all.
+
+const TARGET_COL := Color("f0e442")
+
+
+## Where a world point lies for view 0: [screen point, on_screen].
+## Off screen or behind the camera, the point is pushed to the screen edge.
+func _screen_or_edge(world: Vector3, margin: float) -> Array:
+	# Keep clear of the hint line and the volley text at the bottom.
+	var r := _rects[0].grow_individual(-margin, -margin, -margin, -margin - 70.0)
+	var cam := _cams[0]
+	var p = _project(0, world)
+	if p != null and r.has_point(p):
+		return [p, true]
+	var local: Vector3 = cam.global_transform.affine_inverse() * world
+	var d := Vector2(local.x, -local.y)
+	if d.length() < 0.001:
+		d = Vector2(0, 1)
+	d = d.normalized()
+	var c := r.get_center()
+	var t := INF
+	for a in 2:
+		if absf(d[a]) > 1e-4:
+			var lim: float = (r.end[a] if d[a] > 0.0 else r.position[a])
+			t = minf(t, (lim - c[a]) / d[a])
+	return [c + d * t, false]
+
+
+func _edge_arrow(at: Vector2, dir: Vector2, col: Color, size: float) -> void:
+	var o := dir.orthogonal()
+	draw_colored_polygon(PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8]), col)
+	draw_polyline(PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8, at + dir * size]), Color(0, 0, 0, 0.8), 2.0)
+
+
+func _simple_marks(font: Font) -> void:
+	var locked = arena.ships.get(mine.target_id)
+	var shooters: Dictionary = controller._fx.shooters
+	var me_p = _project(0, mine.global_position)
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s == mine or not Clarity.in_sight(mine, s):
+			continue
+		if s.team == mine.team:
+			continue   # friends wear their team colour; no marks needed
+		var is_t: bool = s == locked
+		var col: Color = TARGET_COL if is_t else Clarity.glow(s.team)
+		var dist := roundi(s.global_position.distance_to(mine.global_position))
+		var se := _screen_or_edge(s.global_position, 40.0 if is_t else 28.0)
+		var p: Vector2 = se[0]
+		var firing: bool = shooters.has(id)
+		if se[1]:
+			var r := maxf(14.0 if not is_t else 26.0, _tile_px(0, s) * s.radius * 0.8)
+			var kk := r * 0.45
+			var w := 4.0 if is_t else 2.0
+			for cx in [-1, 1]:
+				for cy in [-1, 1]:
+					var corner: Vector2 = p + Vector2(cx * r, cy * r)
+					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
+					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
+			if is_t:
+				# The line from you to your target: where it is from you.
+				if me_p != null:
+					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
+				var tt := "TARGET  %s  %d m" % [s.display_name(), dist]
+				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+				var lp := p + Vector2(-r, -r - 10)
+				# Never under the target window: flip to the other side.
+				if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
+					lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
+				_label(font, lp, tt, TARGET_COL, 20)
+			elif s.team != mine.team:
+				_label(font, p + Vector2(-r, -r - 6), "%s %d m" % [s.design.name, dist], col, 14)
+			if firing:
+				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
+				_label(font, p + Vector2(r + 6, 6), "FIRING AT YOU", Color(1, 1, 1, 0.5 + 0.5 * pulse), 15)
+		else:
+			# Off screen: an arrow on the edge pointing at it.
+			var c := _rects[0].get_center()
+			var dir := (p - c).normalized()
+			_edge_arrow(p, dir, col, 22.0 if is_t else 12.0)
+			var txt := ("TARGET %d m" % dist) if is_t else ("%d m" % dist)
+			if is_t or s.team != mine.team:
+				var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if is_t else 13).x
+				var lp := p - dir * (36.0 if is_t else 24.0) - Vector2(tw / 2.0, -6.0)
+				_label(font, lp, txt, col, 18 if is_t else 13)
+			if is_t and me_p != null:
+				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
+
+
+## The target window (SIMPLE): name, distance and hull; the live picture
+## from your side with clickable tiles (gunners aim here).
+func _simple_card(font: Font) -> void:
+	var s: Node = cards[0]
+	var hr := _rects[1]
+	var locked: bool = mine.target_id == s.ship_id
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.0, 0.0, 0.0, 0.6))
+	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
+	var title := "%s%s   %d m   hull %d%%" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), roundi(s.health_fraction() * 100)]
+	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), 18)
+	if not locked:
+		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
+	if s.shield_max > 0.0 and s.shield_hp <= 1.0:
+		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
+	_ship_parts(1, s, font)
+	_you_marker(1, s, font)
 
 
 func _own_header(font: Font) -> void:
