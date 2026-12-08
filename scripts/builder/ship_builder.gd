@@ -159,6 +159,7 @@ var _ed_cs := 28.0                   # pixels per cell
 var _ed_pan := Vector2.ZERO          # grid centre offset, pixels
 var _ed_drag := 0                    # 0 none, 1 paint, 2 erase, 3 pan
 var _ed_last := Vector2.ZERO
+var _rect_from = null                # Shift+drag: rectangle fill / erase start cell
 var _space := false
 var _deck_buttons: HBoxContainer
 var _orbit_down := false
@@ -661,6 +662,53 @@ func _remove(p: Vector3i) -> void:
 	_reskin()
 
 
+## Shift+drag: fill (or clear) a rectangle on this deck, part by part.
+func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
+	var lo := Vector3i(mini(a.x, b.x), layer, mini(a.z, b.z))
+	var hi := Vector3i(maxi(a.x, b.x), layer, maxi(a.z, b.z))
+	var sz := DesignLib.footprint(tool, rot)
+	var keep_mirror := [mirror, mirror_fb]
+	mirror = false
+	mirror_fb = false
+	if add:
+		var z := lo.z
+		while z + sz.z - 1 <= hi.z:
+			var x := lo.x
+			while x + sz.x - 1 <= hi.x:
+				if _fits(Vector3i(x, layer, z), sz):
+					var f := facing if _faces(tool) else ""
+					_do_op({"op": "place", "at": Vector3i(x, layer, z), "e": [tool, seat if DesignLib.is_weapon(tool) else "", f, rot, ghost_brush]})
+				x += sz.x
+			z += sz.z
+	else:
+		for x in range(lo.x, hi.x + 1):
+			for z in range(lo.z, hi.z + 1):
+				var c := Vector3i(x, layer, z)
+				if _owner.has(c) and cells.has(_owner[c]):
+					var at: Vector3i = _owner[c]
+					_do_op({"op": "suppress" if _auto.has(at) else "remove", "at": at})
+	mirror = keep_mirror[0]
+	mirror_fb = keep_mirror[1]
+	_reskin()
+	_rebuild()
+
+
+## Ctrl+arrows: move the whole ship one cell (all decks).
+func _shift_all(d: Vector3i) -> void:
+	_snapshot()
+	var moved := {}
+	for p in cells:
+		moved[p + d] = cells[p]
+	cells = moved
+	var au := {}
+	for p in _auto:
+		au[p + d] = true
+	_auto = au
+	_suppressed.clear()
+	_rebuild_owner()
+	_rebuild()
+
+
 ## Apply one edit locally and tell listeners (a yard sends it to the other
 ## editors of this design).
 func _do_op(op: Dictionary) -> void:
@@ -895,6 +943,8 @@ func _key(event: InputEventKey) -> void:
 		_test()
 	elif k == KEY_HOME:
 		_focus()
+	elif event.ctrl_pressed and k in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+		_shift_all({KEY_LEFT: Vector3i(-1, 0, 0), KEY_RIGHT: Vector3i(1, 0, 0), KEY_UP: Vector3i(0, 0, -1), KEY_DOWN: Vector3i(0, 0, 1)}[k])
 	elif k == KEY_LEFT:
 		_cam_yaw += 0.15
 	elif k == KEY_RIGHT:
@@ -1624,7 +1674,7 @@ func _editor_input(event: InputEvent) -> void:
 		if _ed_drag == 3:
 			_ed_pan += event.relative
 		_update_hover(event.position)
-		if _hover_ok and _ed_drag == 1:
+		if _hover_ok and _ed_drag == 1 and not event.shift_pressed:
 			_paint_at(_hover, true)
 		elif _hover_ok and _ed_drag == 2 and _owner.has(_hover):
 			_paint_at(_hover, false)
@@ -1642,12 +1692,19 @@ func _editor_input(event: InputEvent) -> void:
 			_update_hover(event.position)
 			return
 		if not event.pressed:
+			if _ed_drag in [4, 5] and _rect_from != null and _hover_ok:
+				_snapshot()
+				_fill_rect(_rect_from, _hover, _ed_drag == 4)
+			_rect_from = null
 			_ed_drag = 0
 			_last_painted = Vector3i(999, 999, 999)
 			return
 		_update_hover(event.position)
 		if b == MOUSE_BUTTON_MIDDLE or (b == MOUSE_BUTTON_LEFT and _space):
 			_ed_drag = 3
+		elif event.shift_pressed and _hover_ok and b in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			_ed_drag = 4 if b == MOUSE_BUTTON_LEFT else 5
+			_rect_from = _hover
 		elif b == MOUSE_BUTTON_LEFT and _hover_ok:
 			_ed_drag = 1
 			_snapshot()
@@ -1759,6 +1816,26 @@ func _draw_editor() -> void:
 			ed.draw_rect(r, OK_COLOR if ok else BAD_COLOR, false, 2.0)
 		if _owner.has(_hover):
 			ed.draw_rect(_cell_rect(_owner[_hover], DesignLib.footprint(cells[_owner[_hover]][0], cells[_owner[_hover]][3])), Color(1, 1, 1, 0.5), false, 1.0)
+	if _rect_from != null and _hover_ok:
+		var r0 := _cell_rect(Vector3i(mini(_rect_from.x, _hover.x), layer, mini(_rect_from.z, _hover.z)))
+		var r1 := _cell_rect(Vector3i(maxi(_rect_from.x, _hover.x), layer, maxi(_rect_from.z, _hover.z)))
+		var rr := r0.merge(r1)
+		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
+		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
+	# What is under the cursor.
+	if _hover_ok and _owner.has(_hover):
+		var he: Array = cells[_owner[_hover]]
+		var txt := _pname(he[0])
+		if DesignLib.is_weapon(he[0]):
+			txt += "  (" + DesignLib.SEAT_NAMES.get(he[1], "") + ")"
+		if he[4]:
+			txt += "  ghost"
+		elif _auto.has(_owner[_hover]):
+			txt += "  (auto skin)"
+		ed.draw_string(font, Vector2(10, 22), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
+	# Key legend.
+	var legend := "LMB place   RMB remove   Shift+drag fill / clear   MMB or Space+drag pan   Wheel zoom   R turn   F facing   Ctrl+arrows move ship   Ctrl+Z/Y undo/redo"
+	ed.draw_string(font, Vector2(10, ed.size.y - 30), legend, HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 
@@ -2140,6 +2217,17 @@ func _selftest() -> void:
 	_rebuild_owner()
 	if not DesignLib.check(_design()).errors.any(func(e): return "Big shield" in e):
 		fails.append("a buried big shield was not flagged")
+	# Shift+drag fills a rectangle; Ctrl+arrow moves the whole ship.
+	mirror = false
+	_set_tool("cargo")
+	_fill_rect(Vector3i(-8, 0, 6), Vector3i(-7, 0, 7), true)
+	if not (cells.has(Vector3i(-8, 0, 6)) and cells.has(Vector3i(-7, 0, 7))):
+		fails.append("rectangle fill missed cells")
+	var n_before := cells.size()
+	_shift_all(Vector3i(1, 0, 0))
+	if not cells.has(Vector3i(-7, 0, 6)) or cells.size() != n_before:
+		fails.append("moving the ship lost or misplaced parts")
+	_shift_all(Vector3i(-1, 0, 0))
 	# Co-op: an edit from another player at the yard lands like our own.
 	var got := []
 	op_applied.connect(func(op): got.append(op))
