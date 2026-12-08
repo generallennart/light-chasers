@@ -10,7 +10,18 @@ class_name Art
 ## Silhouette is the cue: every type reads by shape alone, in any team colour.
 
 const PART_DIR := "res://assets/models/parts/"
-const KEYS := ["body", "glow", "barrel", "barrel_glow", "wreck"]
+const KEYS := ["body", "metal", "glow", "barrel", "barrel_metal", "barrel_glow", "wreck"]
+## Footprint (cells x, y, z) each model was built for; others are 1x1x1.
+## Keep in step with FOOTPRINT in assets/src/blender/make_parts.py.
+const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tractor": Vector3i(3, 1, 3),
+	"jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3)}
+## Weathered bare metal for frames, machinery and trim.
+const GUNMETAL := Color(0.7, 0.72, 0.75)
+## How much of a ship wears its team colour: 0 = only the painted panels,
+## 1 = the bare metal is painted too. Vision keeper's start value 0.35 (hull
+## paint question is with G); change it here or call set_coverage().
+static var coverage := 0.35
+static var _metal_mats: Dictionary = {}
 
 static var _cache: Dictionary = {}       # type -> {key: Mesh}
 static var _glow_mats: Dictionary = {}   # team -> material
@@ -43,10 +54,38 @@ static func meshes(type: String) -> Dictionary:
 	return out
 
 
-## The body mesh alone (unit cell). footprint is for multi-cell parts; until a
-## part has its own big model it is stretched to fill the footprint.
+## The body mesh alone, in its native footprint (see NATIVE), cell units.
 static func part_mesh(type: String, _footprint := Vector3i.ONE) -> Mesh:
 	return meshes(type).body
+
+
+static func native(type: String) -> Vector3i:
+	return NATIVE.get(type, Vector3i.ONE)
+
+
+## Bare-metal material per team (shared): gunmetal, tinted toward the team
+## colour by `coverage`.
+static func metal_material(team: int) -> StandardMaterial3D:
+	if not _metal_mats.has(team):
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.roughness = 0.55
+		m.metallic = 0.15
+		_metal_mats[team] = m
+		_tint_metal(team)
+	return _metal_mats[team]
+
+
+static func _tint_metal(team: int) -> void:
+	var hull := Clarity.hull(team) if team >= 0 else GUNMETAL
+	_metal_mats[team].albedo_color = GUNMETAL.lerp(hull, coverage)
+
+
+## Change how much of every ship is team-painted (0..1), live.
+static func set_coverage(v: float) -> void:
+	coverage = clampf(v, 0.0, 1.0)
+	for t in _metal_mats:
+		_tint_metal(t)
 
 
 ## Which way a part looks, as a basis: shields and guns face -Z in the model,
@@ -91,14 +130,29 @@ static func glow_material(team: int) -> StandardMaterial3D:
 ## {"root": Node3D, "body": MeshInstance3D, "glow": MeshInstance3D or null,
 ##  "barrel": Node3D or null (aim it; -Z is the muzzle), "wreck": MeshInstance3D}
 ## body_mat is applied to the body (pass the ship's per-module material).
-static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE, fx := true) -> Dictionary:
+## Scale the returned root by the ship's CELL only: footprint (cells) fits
+## the model to the part, turning it 90 degrees for a turned part and
+## stretching only models that have no native version of that size.
+## skin_mask >= 0 (HullSkin.mask_of) turns hull and armour into the
+## continuous plated skin; skin_variant picks the panel pattern.
+static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE, fx := true, skin_mask := -1, skin_variant := 0) -> Dictionary:
 	var ms := meshes(type)
+	if skin_mask >= 0 and type in ["hull", "armor"]:
+		var sk := HullSkin.meshes(type, skin_mask, skin_variant)
+		ms = ms.duplicate()
+		ms.body = sk[0]
+		ms.metal = sk[1]
 	var root := Node3D.new()
 	root.name = type
 	var holder := Node3D.new()      # turns with the facing, never with aim
-	holder.basis = facing_basis(facing)
-	if footprint != Vector3i.ONE:
-		holder.scale = Vector3(footprint)
+	var nat := native(type)
+	var b := facing_basis(facing)
+	if footprint != nat:
+		if Vector3i(footprint.z, footprint.y, footprint.x) == nat:
+			b = b * Basis(Vector3.UP, PI / 2.0)
+		else:
+			b = b.scaled(Vector3(footprint) / Vector3(nat))
+	holder.basis = b
 	root.add_child(holder)
 	var out := {"root": root, "body": null, "glow": null, "barrel": null, "wreck": null, "holder": holder}
 	var body := MeshInstance3D.new()
@@ -106,6 +160,13 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 	body.material_override = body_mat
 	holder.add_child(body)
 	out.body = body
+	out["metal"] = null
+	if ms.metal:
+		var mm := MeshInstance3D.new()
+		mm.mesh = ms.metal
+		mm.material_override = metal_material(team)
+		holder.add_child(mm)
+		out.metal = mm
 	if ms.glow:
 		var g := MeshInstance3D.new()
 		g.mesh = ms.glow
@@ -118,6 +179,11 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		bmi.mesh = ms.barrel
 		bmi.material_override = body_mat
 		barrel.add_child(bmi)
+		if ms.barrel_metal:
+			var bmm := MeshInstance3D.new()
+			bmm.mesh = ms.barrel_metal
+			bmm.material_override = metal_material(team)
+			barrel.add_child(bmm)
 		if ms.barrel_glow:
 			var bg := MeshInstance3D.new()
 			bg.mesh = ms.barrel_glow
@@ -148,6 +214,8 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 		return
 	part.wreck.visible = wrecked
 	part.body.visible = not wrecked
+	if part.get("metal"):
+		part.metal.visible = not wrecked
 	if part.glow:
 		part.glow.visible = not wrecked
 	if part.get("plume"):
@@ -175,10 +243,13 @@ static func wreck_material() -> StandardMaterial3D:
 static func machine(type: String, team: int, body_mat: Material = null, facing := Vector3.ZERO) -> Dictionary:
 	if body_mat == null:
 		body_mat = body_material(Clarity.hull(team) if team >= 0 else Color(0.6, 0.62, 0.66))
-	var p := make_part(type, team, body_mat, facing, Vector3i.ONE, false)
-	var s := 0.42
+	var nat := native(type)
+	var p := make_part(type, team, body_mat, facing, nat, false)
+	# A big part's machine is a scale model too, about one and a half cells
+	# across at most, so its room keeps walking space.
+	var s := 0.42 * minf(1.0, 1.5 / float(maxi(nat.x, nat.z)))
 	p.root.scale = Vector3.ONE * s
-	p.root.position = Vector3(0, -0.5 + 0.47 * s, 0)
+	p.root.position = Vector3(0, -0.5 + 0.47 * float(nat.y) * s, 0)
 	return p
 
 

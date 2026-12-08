@@ -230,8 +230,10 @@ func _build_visuals() -> void:
 		_mats.append(mat)
 		# Low-poly part model (assets/, Art): unit cell, scaled to CELL. Child
 		# 0 of the node is the hull look that set_cutaway() hides.
-		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i))
-		part.root.scale = Vector3(sizes[i]) * CELL
+		var c: Vector3i = cells[i]
+		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
+			HullSkin.mask_of(self, i), absi(c.x * 7 + c.y * 13 + c.z * 3))
+		part.root.scale = Vector3.ONE * CELL
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)

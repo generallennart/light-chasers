@@ -266,6 +266,12 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 		m.basis = holder_basis.scaled(Vector3.ONE * cell)
 		snap.add_child(m)
 		parts.append(m)
+		if ship.hp[i] > 0.0 and ms.metal:
+			var mm := MeshInstance3D.new()
+			mm.mesh = ms.metal
+			mm.material_override = char_material()
+			mm.position = Vector3.ZERO
+			m.add_child(mm)
 	var meshes_node = ship.get("_meshes")
 	if meshes_node is Array:
 		for node in meshes_node:
