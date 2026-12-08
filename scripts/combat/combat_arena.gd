@@ -707,7 +707,7 @@ func launch_pod() -> void:
 		if home.types[i] == "pod" and home.hp[i] > 0.0:
 			bay = i
 	if bay >= 0 and not home.is_online(bay):
-		_tile_notice_to(peer, "POD", "No control for the pod bay: the pilot must free CP (P) or more crew come aboard")
+		_tile_notice_to(peer, "POD", "No Command Points for the pod bay: the pilot must free CP (P) or more crew come aboard")
 		return
 	if bay < 0 or not home.pod_loaded or _pod_countdown.has(peer):
 		return

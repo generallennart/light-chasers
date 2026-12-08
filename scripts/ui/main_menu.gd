@@ -358,8 +358,8 @@ func _designs_report() -> void:
 		var d := DesignLib.get_design(n)
 		var st := DesignLib.stats(d)
 		var ck := DesignLib.check(d)
-		print("[design] %-10s %-10s tiles %3d seats %d value %5d cp %2d/%2d speed %4.1f turn %3.0f deg/s shield %4d hp %5d guns %s" % [
-			n, st["class"], st.tiles, st.seats.size(), st.value, st.cp_cost, st.cp_supply, st.top_speed, st.turn_deg, st.shield, st.hp, str(st.guns)])
+		print("[design] %-10s %-10s score %3d (power %3d + CP %2d) tiles %3d seats %d value %5d cp %2d/%2d speed %4.1f turn %3.0f deg/s shield %4d hp %5d guns %s" % [
+			n, st["class"], st.class_score, st.power_used, st.cp_used, st.tiles, st.seats.size(), st.value, st.cp_cost, st.cp_supply, st.top_speed, st.turn_deg, st.shield, st.hp, str(st.guns)])
 		for e in ck.errors:
 			print("[design]    ERROR ", e)
 			bad += 1

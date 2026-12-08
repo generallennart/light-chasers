@@ -124,18 +124,18 @@ INSIDE:  F leaves your seat and you stand INSIDE the ship. The inside IS the
          Heavy hits start fires (they spread and burn parts and crew) and
          tear breaches (they vent oxygen; without air everyone inside
          chokes). The panels show fires (orange) and breaches (blue rings).
-CONTROL: like Cosmoteer's command points. The helm gives 10 control while
+COMMAND POINTS (CP, as in Cosmoteer): the helm gives 10 CP while
          someone sits in the pilot seat (none when the seat is empty), every
          player aboard (or bot in a seat) gives 4 more. Guns, shields,
-         point defence and the pod bay each cost control (laser 3, cannon 4,
+         point defence and the pod bay each cost CP (laser 3, cannon 4,
          rocket 5, shield 2, PD 1, pod bay 2). Over budget, some systems
          switch OFF; the line under the charge bar says which. The pilot
          presses P to choose what stays on: BALANCED, GUNS FIRST, SHIELDS
          FIRST or BOARDING. A system works just as well whoever runs it;
-         control only decides whether it runs at all. More crew = more on.
-         When the pilot stands up (to refuel or fight boarders), whatever
-         is on stays on for about 12 seconds, then the helm's control is
-         gone until someone sits down again.
+         Command Points only decide whether it runs at all. More crew =
+         more on. When the pilot stands up (to refuel or fight boarders),
+         whatever is on stays on for about 12 seconds, then the helm's
+         Command Points are gone until someone sits down again.
 SCANNERS: a SCANNER module lets your ship look inside the enemy you lock
          (within 700 m): its hull opens up in the target view and you see
          every room, so you find their reactor and helm. A DEEP SCANNER also
@@ -199,8 +199,9 @@ SHIP BUILDER (menu button "Ship builder"):
   Q / E go a deck down / up. One cell is 3 m. Crew walk every cell that
   is not armour; stacked cells get ladders.
   The class (Drone, Shuttle, Corvette, Frigate, Juggernaut, Behemoth) comes
-  from the ship's size in cells and the control (CP) its systems use; the
-  builder shows what the next class needs.
+  from the power its parts use (reactors supply it) plus the Command Points
+  they use. Even a ship with no guns can be a Behemoth. The builder shows
+  the score and what the next class needs.
   Big parts (bridge 2x2, command deck 3x3, mining laser 1x2) cover several
   cells: R turns them. G plans GHOST parts: they are in the blueprint but
   not built; the ship flies without them and the crew builds them with R.
@@ -208,8 +209,8 @@ SHIP BUILDER (menu button "Ship builder"):
   weapon: P = pilot (shoots straight ahead), 1-4 = gunners (aim freely).
   F turns a shield: Auto faces outward, or pick front/right/back/left. The
   blue fans on the grid show what your shields cover.
-  The right panel shows class, speed, value, control (how much crew the
-  guns need, from the design bible, not enforced yet) and any problems.
+  The right panel shows class, speed, value, Command Points (how much crew
+  the systems need) and any problems.
   Save keeps the ship (presets are copied as "mk2"). Copy code puts a text
   code on the clipboard for Discord; Paste code loads one.
   TEST (T) saves and flies the ship at once against the ship you pick:

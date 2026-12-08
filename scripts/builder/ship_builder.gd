@@ -21,9 +21,9 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm
 const PART_HELP := {
 	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
-	"helm": "A brain: the pilot sits here, 10 control. Lose every helm/bridge/command deck and the ship is out.",
-	"bridge": "Bigger brain (2x2): 24 control, 300 HP. A bigger target too. Extra helms are backups that work once someone sits there.",
-	"command": "Behemoth brain (3x3): 50 control, 600 HP. The biggest target on the ship: protect it.",
+	"helm": "A brain: the pilot sits here, 10 Command Points. Lose every helm/bridge/command deck and the ship is out.",
+	"bridge": "Bigger brain (2x2): 24 Command Points, 300 HP. A bigger target too. Extra helms are backups that work once someone sits there.",
+	"command": "Behemoth brain (3x3): 50 Command Points, 600 HP. The biggest target on the ship: protect it.",
 	"reactor": "The heart: power for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"thruster": "9 thrust. More thrusters per tile = faster and turns better.",
 	"shield": "200 HP arc, 80 degrees each side of its facing. Regrows after 1.5 s without hits.",
@@ -768,11 +768,11 @@ func _refresh_info() -> void:
 			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s])])
 	_stats.text = "[b]%s[/b]  %s, %d crew seats\n[color=#9aa6b8]%s[/color]\n%.0f m long, %.0f m wide, %d cells   value %d%s\nTop speed %.0f m/s   turn %.0f deg/s\nShields %d arcs (%d HP)   hull %d HP\n%s" % [
 		d.name, st["class"], st.seats.size(),
-		("class by size and power used (%d CP)   %s" % [st.cp_used, st.class_hint]) if st.class_hint != "" else "class by size and power used (%d CP)" % st.cp_used,
+		"class score %d = power used %d + Command Points used %d%s" % [st.class_score, st.power_used, st.cp_used, ("   " + st.class_hint) if st.class_hint != "" else ""],
 		st.length_m, st.width_m, st.tiles, st.value,
 		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", st.top_speed, st.turn_deg,
 		st.count.get("shield", 0), st.shield, st.hp, "\n".join(guns) if guns else "No weapons"]
-	_cp_label.text = "Control: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
+	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
 	_cp_bar.modulate = Color("f0e442") if st.cp_cost <= st.cp_supply else Color("d55e00")
@@ -780,7 +780,7 @@ func _refresh_info() -> void:
 	for e in ck.errors:
 		lines.append("[color=#ff9a6a]X  %s[/color]" % e)
 	for w in ck.warnings:
-		if not w.begins_with("Control"):
+		if not w.begins_with("Command Points"):
 			lines.append("[color=#f0e442]!  %s[/color]" % w)
 	if lines.is_empty():
 		lines.append("[color=#8ccbff]Ready to fly.[/color]")

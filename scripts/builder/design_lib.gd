@@ -178,55 +178,79 @@ static func seats_of(cells: Array) -> Array:
 	return out
 
 
-## Ship class = SIZE and SYSTEM POWER, not crew stations (G 2026-12-08).
-## Knobs: [class, min cells, min CP used], biggest first. A ship takes the
-## first class it reaches on EITHER number (CLASS_NEEDS_BOTH = true asks for
-## both). Past the Behemoth line there is no ceiling: one Behemoth can be 20x
-## another. G gave no numbers; these fit the presets and are for playtests.
+## Ship class = a blend of POWER USED and COMMAND POINTS USED (G 2026-12-08:
+## "power consumption and [command points] can make even a noncombatant a
+## technical behemoth"). Cell count is not an input: a huge low-power hull
+## stays small, a farmer full of refineries and mining lasers can be a
+## Behemoth. Both count only what the ship can actually run.
+## score = CLASS_POWER_WEIGHT * power used + CLASS_CP_WEIGHT * CP used.
+## Knobs: [class, min score], biggest first. No ceiling past Behemoth.
+## G gave no numbers; these fit the presets and are for playtests.
 const CLASSES := [
-	["Behemoth", 140, 70],
-	["Juggernaut", 80, 45],
-	["Frigate", 40, 28],
-	["Corvette", 20, 16],
-	["Shuttle", 8, 4],
+	["Behemoth", 120],
+	["Juggernaut", 75],
+	["Frigate", 45],
+	["Corvette", 25],
+	["Shuttle", 8],
 ]
 const CLASS_BELOW := "Drone"
-const CLASS_NEEDS_BOTH := false
+const CLASS_POWER_WEIGHT := 1.0
+const CLASS_CP_WEIGHT := 1.0
+
+## Power: each reactor supplies REACTOR_POWER; parts draw POWER_DRAW. For
+## now this number only feeds the class (power cells in play are separate).
+const REACTOR_POWER := 30
+const POWER_DRAW := {
+	"thruster": 1, "shield": 4, "laser": 3, "cannon": 2, "rocket": 2, "pd": 1,
+	"clone": 1, "medbay": 1, "pod": 1, "scanner": 1, "deep_scanner": 2,
+	"mining": 3, "refinery": 4, "yard": 6, "dock": 1,
+	"ion": 3, "emp": 3, "stunner": 3, "halberd": 6, "emitter": 4, "tractor": 5,
+	"firebomb": 2, "breachbomb": 2, "probe": 2, "probe2": 3, "ward": 2, "drones": 2,
+	"jump": 2, "jump_l": 4,
+}
 
 
-## [cells, CP used] of a design as built (ghost parts are not there yet).
-## CP used = what its systems ask for, capped by what a full crew supplies.
-static func size_power(cells: Array) -> Vector2i:
+## [power used, CP used] of a design as built (ghost parts are not there
+## yet). Each is what the parts ask for, capped by what the ship supplies
+## (reactors for power, brain + a full crew for Command Points).
+static func power_command(cells: Array) -> Vector2i:
 	var built := cells.filter(func(c): return not (c.size() > 7 and c[7]))
 	var cost := 0
 	var brain := 0
+	var draw := 0
+	var reactors := 0
 	for c in built:
 		cost += int(Defs.MODULES[c[0]].get("cp", 0))
 		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+		draw += int(POWER_DRAW.get(c[0], 0))
+		reactors += 1 if c[0] == "reactor" else 0
 	var supply := brain + seats_of(built).size() * Defs.CP_PER_PLAYER
-	return Vector2i(owners(built).size(), mini(cost, supply))
+	return Vector2i(mini(draw, reactors * REACTOR_POWER), mini(cost, supply))
+
+
+static func class_score(pc: Vector2i) -> float:
+	return CLASS_POWER_WEIGHT * pc.x + CLASS_CP_WEIGHT * pc.y
 
 
 static func class_of(cells: Array) -> String:
 	# Bases are ships without thrusters (economy: a dock makes it a base).
 	if cells.any(func(c): return c[0] == "dock") and not cells.any(func(c): return c[0] == "thruster"):
 		return "Base"
-	return class_for(size_power(cells))
+	return class_for(power_command(cells))
 
 
-## The class for [cells, CP used].
-static func class_for(sp: Vector2i) -> String:
+## The class for [power used, CP used].
+static func class_for(pc: Vector2i) -> String:
+	var score := class_score(pc)
 	for k in CLASSES:
-		var big: bool = sp.x >= int(k[1])
-		var strong: bool = sp.y >= int(k[2])
-		if (big and strong) if CLASS_NEEDS_BOTH else (big or strong):
+		if score >= float(k[1]):
 			return k[0]
 	return CLASS_BELOW
 
 
-## "next: Juggernaut at 80 cells or 45 CP used" for the builder, "" at the top.
-static func next_class_hint(sp: Vector2i) -> String:
-	var now := class_for(sp)
+## "next: Juggernaut at 70" for the builder, "" at the top.
+static func next_class_hint(pc: Vector2i) -> String:
+	var now := class_for(pc)
 	var next: Array = []
 	for k in CLASSES:
 		if k[0] == now:
@@ -234,7 +258,7 @@ static func next_class_hint(sp: Vector2i) -> String:
 		next = k
 	if next.is_empty():
 		return ""
-	return "next: %s at %d cells %s %d CP used" % [next[0], next[1], "and" if CLASS_NEEDS_BOTH else "or", next[2]]
+	return "next: %s at %d" % [next[0], next[1]]
 
 
 # --- Numbers for the builder and the scenario picker -------------------------------
@@ -272,8 +296,9 @@ static func stats(d: Dictionary) -> Dictionary:
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
 		"shield": count.get("shield", 0) * float(Defs.MODULES.shield.shield_hp),
-		"hp": hp, "guns": guns, "class": class_of(cells), "cp_used": size_power(cells).y,
-		"class_hint": next_class_hint(size_power(cells)),
+		"hp": hp, "guns": guns, "class": class_of(cells), "cp_used": power_command(cells).y,
+		"power_used": power_command(cells).x, "class_score": class_score(power_command(cells)),
+		"class_hint": next_class_hint(power_command(cells)),
 	}
 
 
@@ -382,7 +407,7 @@ static func check(d: Dictionary) -> Dictionary:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
-		warnings.append("Control: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a helm (10)." % [s.cp_cost, s.cp_supply])
+		warnings.append("Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a helm (10)." % [s.cp_cost, s.cp_supply])
 	return {"errors": errors, "warnings": warnings}
 
 
