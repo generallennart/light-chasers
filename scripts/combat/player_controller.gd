@@ -72,6 +72,11 @@ var stance_orbit := 0
 var _best_face := 0
 var _best_t := 0.0
 var _manual_px := 0.0
+## FREE ROLL (G 18:34: "needed when we want actual free movement like
+## loopings"): U toggles. The mouse turns the ship about its own axes, no
+## pitch limit, no auto-level; Z/X roll; the camera rolls with the ship.
+var acro := false
+var _acro_q := Quaternion.IDENTITY
 const RANGE_NAMES := ["HOLD", "CLOSE", "MID", "FAR"]
 const FACE_SNAP := 0.2
 
@@ -257,7 +262,7 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_volley_label.custom_minimum_size = Vector2(640, 0)
 		_volley_label.size = Vector2(640, 0)
-		var lift := 100.0 if pilot_locked() else (64.0 if _my().get("seat", "") == "helm" else 20.0)
+		var lift := 100.0 if (pilot_locked() or acro) else (64.0 if _my().get("seat", "") == "helm" else 20.0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 320.0, vs.y - lift - _volley_label.get_combined_minimum_size().y)
 	elif _split and _split_on():
 		# Battle/duel view: centred in the free part of your ship view, right
@@ -443,6 +448,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					stance_face = -1
 				_face_raw.y = wrapf(_face_raw.y - event.relative.x * FACE_SENS, -PI, PI)
 				_face_raw.x = clampf(_face_raw.x - event.relative.y * FACE_SENS, -PI / 2.0, PI / 2.0)
+			elif acro:
+				_acro_q = (_acro_q * Quaternion(Vector3.UP, -event.relative.x * AIM_SENS) \
+					* Quaternion(Vector3.RIGHT, -event.relative.y * AIM_SENS)).normalized()
 			else:
 				_head_yaw = wrapf(_head_yaw - event.relative.x * AIM_SENS, -PI, PI)
 				_head_pitch = clampf(_head_pitch - event.relative.y * AIM_SENS, -1.35, 1.35)
@@ -490,6 +498,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and _my().get("seat", "") == "helm":
 		stance_range = (stance_range + 1) % RANGE_NAMES.size()
 		_show_notice("Distance: " + stance_range_name())
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U and _my().get("seat", "") == "helm":
+		var sh = arena.ships.get(_my().get("ship", 0))
+		acro = not acro
+		if sh:
+			_acro_q = sh.global_basis.get_rotation_quaternion()
+			if not acro:
+				_set_heading_from(sh)
+		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_O and _my().get("seat", "") == "helm":
 		stance_orbit = 0 if stance_orbit != 0 else 1
 		_show_notice("Orbit: " + ("on (A/D picks the direction)" if stance_orbit != 0 else "off"))
@@ -1173,6 +1189,8 @@ func _set_heading_from(ship: Node) -> void:
 
 
 func pilot_heading() -> Vector3:
+	if acro:
+		return Basis(_acro_q) * Vector3.FORWARD
 	return Basis.from_euler(Vector3(_head_pitch, _head_yaw, 0.0)) * Vector3.FORWARD
 
 
@@ -1208,8 +1226,18 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 			stance_orbit = int(signf(side))
 		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": Vector3(side, updown, fwd), "volley": _volley,
 			"range": stance_range_m(ship), "orbit": float(stance_orbit)}
-	# Free flight: A/D turn the heading left and right as fast as the ship can.
 	var lim: Vector2 = ship.turn_limits(ship.count_alive("thruster"), float(ship.types.size()))
+	if acro:
+		# Free roll: A/D yaw and Z/X roll about the ship's own axes.
+		var rate := minf(lim.x, 1.2) * delta
+		_acro_q = (_acro_q * Quaternion(Vector3.UP, -side * rate) * Quaternion(Vector3.FORWARD, yx * rate * 1.4)).normalized()
+		# Don't wind up far ahead of what the ship can follow.
+		var cur: Quaternion = ship.global_basis.get_rotation_quaternion()
+		if cur.angle_to(_acro_q) > 1.2:
+			_acro_q = cur.slerp(_acro_q, 1.2 / cur.angle_to(_acro_q))
+		return {"pilot": 1, "lock": false, "acro": _acro_q, "heading": Basis(_acro_q) * Vector3.FORWARD,
+			"move": Vector3(0.0, updown, fwd), "volley": _volley}
+	# Free flight: A/D turn the heading left and right as fast as the ship can.
 	_head_yaw = wrapf(_head_yaw - side * minf(lim.x, 1.0) * delta, -PI, PI)
 	return {"pilot": 1, "lock": false, "heading": pilot_heading(), "move": Vector3(yx, updown, fwd), "volley": _volley}
 
@@ -1315,6 +1343,13 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var t = arena.ships.get(ship.target_id)
+	if acro and not pilot_locked():
+		# Free roll: the camera is fixed to the ship, rolls and loops with it.
+		var bq: Basis = (ship.global_basis as Basis).orthonormalized() * Basis(Vector3.RIGHT, -0.16)
+		var ka := clampf(delta * 6.0, 0.0, 1.0)
+		_pilot_xform.basis = _pilot_xform.basis.slerp(bq, ka).orthonormalized()
+		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * _zoom)
+		return _pilot_xform
 	if Clarity.simple() or not Clarity.split():
 		var fwd: Vector3 = -ship.global_basis.z
 		var flat := Vector3(fwd.x, 0.0, fwd.z)

@@ -859,6 +859,9 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: 
 		var roll_in: float = helm.get("roll", 0.0)
 		_free_roll = move_toward(_free_roll, roll_in * 0.9, delta * 1.5)
 		want = los_basis(Vector3.ZERO, h, global_basis.y) * Basis(Vector3.FORWARD, _free_roll)
+		if helm.has("acro"):
+			# Free roll (pilot pressed U): any attitude, loops allowed.
+			want = Basis(helm.acro as Quaternion)
 		var thrust_dir := want * Vector3(move.x, move.y, move.z)
 		velocity += thrust_dir.limit_length(1.0) * accel * delta
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())

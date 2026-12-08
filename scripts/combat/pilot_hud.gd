@@ -145,6 +145,8 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if ap != null:
 			draw_line(ap - Vector2(9, 0), ap + Vector2(9, 0), white, 2.0)
 			draw_line(ap - Vector2(0, 9), ap + Vector2(0, 9), white, 2.0)
+		if controller.acro:
+			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
 		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8))
 	var np = _project(v, ship.global_position - ship.global_basis.z * 400.0)
 	if np != null:

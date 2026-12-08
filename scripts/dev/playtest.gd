@@ -172,6 +172,8 @@ func _run() -> void:
 			await fight(true)
 		"stance":
 			await stance()
+		"loop":
+			await loop()
 		"views":
 			await click(MOUSE_BUTTON_RIGHT)
 			key(KEY_D, true)
@@ -549,3 +551,25 @@ func stance() -> void:
 	out["side"] = ctl().stance_face_name()
 	await shot("stance_side")
 	report("stance", out)
+
+
+## Free roll: U, then pull the mouse back steadily. Does the ship loop?
+func loop() -> void:
+	var s = ship()
+	await tap(KEY_U)
+	var turned := 0.0
+	var prev: Vector3 = -s.global_basis.z
+	var upside := false
+	var t0 := Time.get_ticks_msec()
+	while (Time.get_ticks_msec() - t0) < 20000 and turned < 380.0:
+		var e := InputEventMouseMotion.new()
+		e.relative = Vector2(0, 5)
+		Input.parse_input_event(e)
+		await get_tree().physics_frame
+		var f: Vector3 = -s.global_basis.z
+		turned += rad_to_deg(prev.angle_to(f))
+		prev = f
+		if s.global_basis.y.y < -0.5 and not upside:
+			upside = true
+			await shot("loop_upside_down")
+	report("loop", {"turned_deg": roundi(turned), "went_upside_down": upside, "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
