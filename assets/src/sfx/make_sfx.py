@@ -355,6 +355,53 @@ SOUNDS = {
     "repair_loop": repair_loop, "ambient_space": ambient_space,
 }
 
+# --- weapon sizes (S, M, L): same family voice, heavier as they grow --------------
+
+def laser_sized(k):
+    """k = 0 small, 1 medium, 2 large."""
+    d = (0.22, 0.32, 0.55)[k]
+    f0, f1 = (3200, 2600, 1700)[k], (520, 320, 140)[k]
+    t = t_(d)
+    car = sweep(f0, f1, d)
+    zap = np.sin(2 * np.pi * np.cumsum(f0 * (f1 / f0) ** (t / d) * (1 + 0.35 * np.sin(2 * np.pi * 90 * (1 + k) * t))) / SR)
+    body = (0.6 * zap + 0.4 * car) * env(len(t), 0.002, d, 3.5)
+    crack = hp(noise(0.03), 3000) * env(int(SR * 0.03), 0.001, 0.03, 5)
+    parts = [body, 0.5 * crack]
+    if k == 2:
+        parts.append(np.sin(2 * np.pi * 70 * t_(0.35)) * env(int(SR * 0.35), 0.002, 0.35, 4) * 0.8)
+    return fade(mix(*parts))
+
+
+def cannon_sized(k):
+    d = (0.6, 0.9, 1.6)[k]
+    t = t_(d)
+    hi, lo = (160, 110, 70)[k], (60, 40, 26)[k]
+    thump = np.sin(2 * np.pi * np.cumsum(hi * (lo / hi) ** (t / (0.25 + 0.1 * k)).clip(0, 1)) / SR) * env(len(t), 0.002, 0.35 + 0.2 * k, 4)
+    blast = lp(noise(d), (1400, 900, 650)[k]) * env(len(t), 0.001, 0.25 + 0.15 * k, 5)
+    crack = hp(noise(0.05), 1500) * env(int(SR * 0.05), 0.0005, 0.05, 6)
+    tail = lp(noise(d), 250) * env(len(t), 0.05, d, 3) * (0.3 + 0.2 * k)
+    return fade(mix(1.0 * thump, 0.8 * blast, (0.6, 0.5, 0.35)[k] * crack, tail))
+
+
+def missile_sized(k):
+    d = (0.8, 1.1, 1.7)[k]
+    n = noise(d)
+    whoosh = tv_lp(n, 400, (6000, 5000, 3500)[k]) * np.minimum(1, t_(d) / 0.08) * np.exp(-(2.2, 1.6, 1.1)[k] * t_(d))
+    ign = lp(noise(0.15 + 0.05 * k), 1200 - 300 * k) * env(int(SR * (0.15 + 0.05 * k)), 0.001, 0.15 + 0.05 * k, 4)
+    hiss = hp(noise(d), 4000) * env(int(SR * d), 0.1, d, 2) * 0.25
+    parts = [ign, whoosh, hiss]
+    if k == 2:   # big launcher: a mechanical clunk before the ignition
+        clunk = lp(noise(0.08), 500) * env(int(SR * 0.08), 0.001, 0.08, 5)
+        parts = [clunk] + [at(x, 0.07) for x in parts]
+    return fade(mix(*parts), 0.001, 0.15)
+
+
+for _k, _s in enumerate("sml"):
+    SOUNDS["laser_fire_" + _s] = (lambda k: lambda: laser_sized(k))(_k)
+    SOUNDS["cannon_fire_" + _s] = (lambda k: lambda: cannon_sized(k))(_k)
+    SOUNDS["missile_launch_" + _s] = (lambda k: lambda: missile_sized(k))(_k)
+
+
 if __name__ == "__main__":
     for name, fn in SOUNDS.items():
         save(name, fn(), 0.6 if name == "ambient_space" else 0.9)

@@ -512,6 +512,7 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.fires:
 		if not _fire_fx.has(t):
 			_fire_fx[t] = _make_fire(t)
+			Sfx.loop("fire_loop", _fire_fx[t])
 			_fire_fx[t].visible = detail >= 2
 		var f: Node3D = _fire_fx[t]
 		var k: float = ship.fires[t]
@@ -525,6 +526,7 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.breaches:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
+			Sfx.loop("breach_loop", _breach_fx[t])
 			_breach_fx[t].visible = detail >= 2
 		var lab: Label3D = _breach_fx[t].get_node("Label")
 		lab.text = "HULL BREACH\nhold R to seal  %d%%" % roundi(ship.breaches[t] * 100)

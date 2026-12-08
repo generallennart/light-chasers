@@ -565,6 +565,142 @@ FOOTPRINT = {"mining": (1, 1, 2), "halberd": (1, 1, 3), "tractor": (3, 1, 3), "j
              "bridge": (2, 1, 2), "command": (3, 1, 3)}
 
 
+# --- prototype weapons: lasers, cannons, missiles in S/M/L (Cosmoteer-like) -------
+# Turret top (aim pivot) at the cell centre; barrel geometry points -Z from it.
+# Multi-cell guns: 1x1x2 runs along Z, 2x1x2 is a 2x2 deck mount.
+
+def deck_mount(b, fx, fz, r):
+    fbase(b["body"], fx, fz, -0.1)
+    turret_ring(b["body"], -0.1, r)
+
+
+def p_laser_lite(b):
+    gun_base(b, 0.22)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.24, 0.16, 0.28), (0, 0.08, 0.02), PANEL, bevel=0.03)
+    box(bm, (0.05, 0.06, 0.45), (0, 0.08, -0.32), METAL, bevel=0.01)
+    box(g, (0.02, 0.02, 0.34), (0, 0.115, -0.3), 1.0)
+    cyl(g, 0.035, 0.035, 0.03, (0, 0.08, -0.55), "z", 8, 1.0)
+
+
+def p_laser_m(b):
+    # Heavy blaster: long housing, two synced barrels side by side.
+    deck_mount(b, 1, 2, 0.34)
+    for z in (-0.6, 0.6):
+        box(b["body"], (0.7, 0.06, 0.25), (0, -0.07, z), SEAM)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.5, 0.26, 0.6), (0, 0.13, 0.05), PANEL, bevel=0.05, inset=0.04)
+    for x in (-0.13, 0.13):
+        box(bm, (0.09, 0.1, 0.85), (x, 0.13, -0.62), METAL, bevel=0.015)
+        box(g, (0.03, 0.03, 0.7), (x, 0.19, -0.6), 1.0)
+        cyl(g, 0.05, 0.05, 0.03, (x, 0.13, -1.05), "z", 8, 1.0)
+        torus(bm, 0.07, 0.02, (x, 0.13, -0.95), "z", 8, 3, DARK)
+
+
+def p_laser_l(b):
+    # "Lance": a big square turret with one huge emitter and focusing rings.
+    deck_mount(b, 2, 2, 0.6)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.9, 0.38, 0.9), (0, 0.19, 0.1), PANEL, bevel=0.07, inset=0.07)
+    box(bm, (0.6, 0.12, 0.5), (0, 0.42, 0.25), DARK, bevel=0.03)
+    cyl(bm, 0.17, 0.17, 0.85, (0, 0.2, -0.75), "z", 10, METAL)
+    for i, z in enumerate((-0.5, -0.78, -1.06)):
+        torus(bm, 0.24 - i * 0.02, 0.05, (0, 0.2, z), "z", 12, 4, SEAM)
+        torus(g, 0.2 - i * 0.02, 0.018, (0, 0.2, z - 0.06), "z", 12, 3, 1.0)
+    sphere(g, 0.12, (0, 0.2, -1.18), 1, 1.0)
+    box(g, (0.5, 0.04, 0.04), (0, 0.39, -0.36), 1.0)
+
+
+def p_cannon_lite(b):
+    gun_base(b, 0.26)
+    bm = b["barrel"]
+    box(bm, (0.3, 0.18, 0.34), (0, 0.09, 0.02), PANEL, bevel=0.04)
+    tube(bm, 0.07, 0.04, 0.4, (0, 0.1, -0.33), "z", 8, METAL)
+    box(bm, (0.14, 0.09, 0.06), (0, 0.1, -0.54), DARK)
+    b["barrel_glow"] = None
+
+
+def p_cannon_m(b):
+    # Large cannon: armoured mantlet, one long barrel, recoil sleeve.
+    deck_mount(b, 1, 2, 0.38)
+    bm = b["barrel"]
+    sphere(bm, 0.32, (0, 0.05, 0.1), 1, PANEL, squash=(1.1, 0.8, 1.4), hemi=True)
+    box(bm, (0.42, 0.2, 0.3), (0, 0.15, -0.2), DARK, bevel=0.04)
+    cyl(bm, 0.16, 0.16, 0.3, (0, 0.16, -0.45), "z", 10, SEAM)
+    tube(bm, 0.12, 0.075, 0.75, (0, 0.16, -0.85), "z", 10, METAL)
+    box(bm, (0.3, 0.14, 0.1), (0, 0.16, -1.2), DARK, bevel=0.02)
+    b["barrel_glow"] = None
+
+
+def p_cannon_l(b):
+    # Deck cannon: a big round turret on top with two heavy barrels.
+    deck_mount(b, 2, 2, 0.75)
+    bm = b["barrel"]
+    cyl(bm, 0.7, 0.62, 0.3, (0, 0.15, 0.1), "y", 14, PANEL)
+    box(bm, (0.9, 0.28, 0.5), (0, 0.36, -0.2), PANEL, bevel=0.06, inset=0.05)
+    box(bm, (0.5, 0.12, 0.4), (0, 0.52, 0.2), DARK, bevel=0.03)
+    for x in (-0.22, 0.22):
+        cyl(bm, 0.15, 0.15, 0.25, (x, 0.34, -0.55), "z", 10, SEAM)
+        tube(bm, 0.11, 0.07, 0.6, (x, 0.34, -0.9), "z", 10, METAL)
+        box(bm, (0.26, 0.14, 0.08), (x, 0.34, -1.2), DARK, bevel=0.02)
+    b["barrel_glow"] = None
+
+
+def p_rocket_lite(b):
+    gun_base(b, 0.24)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.36, 0.2, 0.45), (0, 0.1, -0.05), PANEL, bevel=0.03, inset=0.03)
+    for x in (-0.08, 0.08):
+        cyl(bm, 0.06, 0.06, 0.03, (x, 0.1, -0.28), "z", 8, BLACK)
+        cyl(g, 0.03, 0.03, 0.02, (x, 0.1, -0.29), "z", 6, 1.0)
+
+
+def p_rocket_m(b):
+    # Missile rack: a long box launcher with three tubes in a row.
+    deck_mount(b, 1, 2, 0.34)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.62, 0.3, 1.2), (0, 0.15, -0.3), PANEL, bevel=0.05, inset=0.05)
+    for x in (-0.19, 0.0, 0.19):
+        cyl(bm, 0.08, 0.08, 0.04, (x, 0.15, -0.92), "z", 8, BLACK)
+        sphere(g, 0.045, (x, 0.15, -0.88), 1, 1.0, squash=(1, 1, 1.5))
+    box(bm, (0.66, 0.06, 0.08), (0, 0.32, -0.6), SEAM)
+
+
+def p_rocket_l(b):
+    # Heavy HE missile: a big launch rail with the missile itself on it.
+    deck_mount(b, 2, 2, 0.6)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.8, 0.22, 1.4), (0, 0.11, -0.25), PANEL, bevel=0.06, inset=0.06)
+    for x in (-0.36, 0.36):
+        box(bm, (0.08, 0.3, 1.3), (x, 0.3, -0.25), SEAM)
+    cyl(bm, 0.2, 0.2, 1.1, (0, 0.42, -0.2), "z", 10, DARK)
+    cyl(bm, 0.2, 0.0, 0.32, (0, 0.42, -0.91), "z", 10, METAL)
+    for a in range(4):
+        rot = __import__("mathutils").Matrix.Rotation(a * math.pi / 2, 3, "Z")
+        box(bm, (0.04, 0.18, 0.22), (0, 0.42, 0.25), SEAM, rot=rot)
+    torus(g, 0.205, 0.015, (0, 0.42, -0.6), "z", 10, 3, 1.0)
+
+
+def p_pd_l(b):
+    # Flak: twin short barrels and an ammo drum on a 1x1x2 mount.
+    deck_mount(b, 1, 2, 0.3)
+    cyl(b["body"], 0.22, 0.22, 0.3, (0, -0.0, 0.6), "x", 12, DARK)
+    bm, g = b["barrel"], b["barrel_glow"]
+    sphere(bm, 0.24, (0, 0.06, 0), 1, PANEL)
+    for x in (-0.09, 0.09):
+        tube(bm, 0.05, 0.03, 0.55, (x, 0.08, -0.38), "z", 8, METAL)
+    sphere(g, 0.05, (0, 0.2, -0.12), 1, 1.0)
+
+
+PARTS.update({
+    "laser_lite": p_laser_lite, "laser_m": p_laser_m, "laser_l": p_laser_l,
+    "cannon_lite": p_cannon_lite, "cannon_m": p_cannon_m, "cannon_l": p_cannon_l,
+    "rocket_lite": p_rocket_lite, "rocket_m": p_rocket_m, "rocket_l": p_rocket_l, "pd_l": p_pd_l,
+})
+FOOTPRINT.update({"laser_m": (1, 1, 2), "laser_l": (2, 1, 2), "cannon_m": (1, 1, 2), "cannon_l": (2, 1, 2),
+                  "rocket_m": (1, 1, 2), "rocket_l": (2, 1, 2), "pd_l": (1, 1, 2)})
+
+
 # --- wrecks ------------------------------------------------------------------------
 
 def make_wreck(src, name, seed, fp=(1, 1, 1)):
