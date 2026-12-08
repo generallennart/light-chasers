@@ -111,6 +111,39 @@ var door_bytes: PackedByteArray = []:
 		if not multiplayer.is_server():
 			_unpack_doors()
 
+# Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
+var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
+var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
+	set(v):
+		ion_bytes = v
+		if is_inside_tree() and not multiplayer.is_server():
+			_unpack_ion()
+		else:
+			_repaint_all()
+## synced: attach part -> [tile, tear-off progress, age, part, owner id, [cluster parts], seconds on]
+var hacks: Dictionary = {}:
+	set(v):
+		var before := _hack_on_key()
+		hacks = v
+		if _hack_on_key() != before:
+			_repaint_all()
+var stun: Dictionary = {}               # host: seat -> seconds without control
+var jump_charge := 0.0                  # synced 0..1 while a jump charges
+var jump_target := -1                   # system index (-1 = lane of this jump point)
+var jump_note := ""                     # synced: why Space did not start a jump
+var cruise := false                     # synced: Space held away from a jump point
+var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
+var tractor_mod := -1
+var tractor_time := 0.0
+var array_on := false                   # synced: beam array burning
+var array_mod := -1                     # synced: its aperture
+var array_heat := 0.0                   # synced 0..100
+var array_locked := false               # synced: overheated until vented
+var array_end := Vector3.ZERO           # synced: where the array beam ends
+var last_hit := -100.0                  # host: arena time of the last hit taken
+var _jump_seen := 0
+var _det_seen := 0
+
 # Host-only simulation state.
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
@@ -125,7 +158,8 @@ var _mats: Array[StandardMaterial3D] = []
 var _outline: StandardMaterial3D
 var _tag: Label3D
 var _view_team := -1
-var _barrels: Array[Node3D] = []
+var _barrels: Array = []           # Node3D or null per module (turret that aims)
+var _parts: Array = []             # Art.make_part() result per module
 var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 
@@ -159,6 +193,7 @@ func setup(data: Dictionary) -> void:
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)
 		hit_time.append(-10.0)
+		ion_t.append(0.0)
 		if c[0] == "shield":
 			shield_max += Defs.MODULES.shield.shield_hp
 			shield_mods.append(types.size() - 1)
@@ -186,39 +221,26 @@ func _build_visuals() -> void:
 		var def: Dictionary = Defs.MODULES[types[i]]
 		var node := Node3D.new()
 		node.position = cell_pos(i)
-		var box := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(sizes[i]) * CELL - Vector3.ONE * CELL * 0.06
-		box.mesh = bm
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = def.color.lerp(team_color, 0.25)
+		mat.vertex_color_use_as_albedo = true   # the model's panel shading
 		if types[i] in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
-		box.material_override = mat
 		_mats.append(mat)
-		node.add_child(box)
-		if def.has("weapon") or def.has("point_defense"):
-			var barrel := Node3D.new()
-			var tube := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.12
-			cm.bottom_radius = 0.16
-			cm.height = 1.4
-			tube.mesh = cm
-			tube.rotation_degrees.x = -90
-			tube.position.z = -0.7
-			var tm := StandardMaterial3D.new()
-			tm.albedo_color = def.color
-			tube.material_override = tm
-			barrel.add_child(tube)
-			barrel.scale = Vector3.ONE * CELL
-			node.add_child(barrel)
-			_barrels.append(barrel)
-		else:
-			_barrels.append(null)
+		# Low-poly part model (assets/, Art): unit cell, scaled to CELL. Child
+		# 0 of the node is the hull look that set_cutaway() hides.
+		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i))
+		part.root.scale = Vector3(sizes[i]) * CELL
+		node.add_child(part.root)
+		_parts.append(part)
+		_barrels.append(part.barrel)
 		add_child(node)
 		_meshes.append(node)
+
+	var sfx: Node3D = load("res://scripts/combat/systems_fx.gd").new()
+	sfx.ship = self
+	add_child(sfx)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -330,22 +352,33 @@ func _paint(i: int) -> void:
 		m.emission_energy_multiplier = 0.15
 		m.next_pass = null
 		node.scale = Vector3.ONE * 0.72
+		Art.set_wrecked(_parts[i], true)
+		return
+	if ShipSystems.disabled(self, i):
+		# ION / EMP / HACK: switched off from outside. Dark, pulled in, with an
+		# electric-blue glow (brightness + shape, never hue alone).
+		node.scale = Vector3.ONE * 0.8
 		if _barrels[i]:
-			_barrels[i].visible = false
+			_barrels[i].visible = true
+		m.next_pass = _outline
+		m.albedo_color = Color(0.12, 0.14, 0.2)
+		m.emission_enabled = true
+		m.emission = Color("d9a6e6") if ShipSystems.hacked(self, i) else Color("6fb6ff")
+		m.emission_energy_multiplier = 1.4
 		return
 	if not is_online(i):
 		# OFFLINE (no control): lights out, grey and pulled in a little,
 		# so it reads as switched off by shape and brightness, not hue.
 		node.scale = Vector3.ONE * 0.86
-		if _barrels[i]:
-			_barrels[i].visible = true
+		Art.set_wrecked(_parts[i], false)
+		if _parts[i].glow:
+			_parts[i].glow.visible = false   # lights out
 		m.next_pass = _outline
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
 	node.scale = Vector3.ONE
-	if _barrels[i]:
-		_barrels[i].visible = true
+	Art.set_wrecked(_parts[i], false)
 	m.next_pass = _outline
 	m.albedo_color = hull.lerp(base, 0.08 if is_system else 0.35).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
@@ -367,7 +400,7 @@ func _flash_module(i: int) -> void:
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
 	var groups := {"Helm": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
-		"Guns": ["laser", "cannon", "rocket"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
+		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
 	var out := []
 	for g in groups:
 		var total := 0
@@ -407,7 +440,9 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range"]:
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
+			":array_heat", ":array_locked", ":array_end"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -429,7 +464,7 @@ func _process(delta: float) -> void:
 	if shield_max > 0.0:
 		_shield_mat.albedo_color.a = 0.02 + 0.06 * shield_hp / shield_max
 	for i in _barrels.size():
-		var b := _barrels[i]
+		var b: Node3D = _barrels[i]
 		if b == null:
 			continue
 		var aim := _aim_for(seat_of[i])
@@ -506,6 +541,9 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 
 
 func heal_module(i: int, amount: float) -> void:
+	# Economy: rebuilding a destroyed or ghost part costs its recipe once.
+	if hp[i] <= 0.0 and Economy.current and not Economy.current.allow_rebuild(self, i):
+		return
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
 	if hp[i] < max_hp[i]:
 		set_module_hp.rpc(i, minf(max_hp[i], hp[i] + rate))
@@ -542,15 +580,22 @@ func simulate(delta: float, arena: Node) -> void:
 	if not alive:
 		return
 	var helm: Dictionary = inputs.get("helm", {})
+	if ShipSystems.stunned(self, "helm"):
+		helm = {}
 	var mass := float(total_cells)
 	var thrusters := count_alive("thruster")
-	var can_steer := count_brains() > 0
+	var can_steer := ShipSystems.brains_working(self) > 0
 	var thrust := 0.0
 	for i in types.size():
-		if types[i] == "thruster" and hp[i] > 0.0:
+		if types[i] == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i):
 			thrust += Defs.MODULES.thruster.thrust
-	var accel := thrust / mass * 6.0
+	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
 	var piloted := false
+	# Bases are ships without thrusters: anchored, they never move or turn.
+	if not "thruster" in types:
+		can_steer = false
+		velocity = Vector3.ZERO
+		ang_velocity = Vector3.ZERO
 	if can_steer and helm.has("pilot"):
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
@@ -590,7 +635,7 @@ func simulate(delta: float, arena: Node) -> void:
 	# Aim and weapons.
 	for g in ["gun1", "gun2", "gun3", "gun4"]:
 		var gi: Dictionary = inputs.get(g, {})
-		if gi.has("aim"):
+		if gi.has("aim") and not ShipSystems.stunned(self, g):
 			set("aim_" + g, gi.aim)
 	if not has_power() or fuel <= 0.0:
 		return
@@ -600,6 +645,8 @@ func simulate(delta: float, arena: Node) -> void:
 	for seat in seats():
 		var inp: Dictionary = inputs.get(seat, {})
 		var v: int = inp.get("volley", 0)
+		if ShipSystems.stunned(self, seat):
+			continue   # the click waits until the stun wears off
 		if v != _last_volley.get(seat, 0):
 			_last_volley[seat] = v
 			volley_seats.append(seat)
@@ -618,6 +665,9 @@ func simulate(delta: float, arena: Node) -> void:
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
 			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
+		if array_on and array_mod == i and seat_of[i] in volley_seats:
+			array_on = false   # a click on a burning beam array switches it off
+			continue
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
 		if def.has("point_defense"):
@@ -640,6 +690,18 @@ func simulate(delta: float, arena: Node) -> void:
 		# Turrets cannot shoot through their own ship's back.
 		if seat != "helm" and (global_basis.inverse() * dir).dot(cell_pos(i).normalized()) < -0.7:
 			continue
+		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
+			# A probe of ours is already on the enemy: this click switches it on.
+			cooldown[i] = w.charge
+			continue
+		if w.has("kind"):
+			# Beams, beam arrays and tractors act at once, no projectile.
+			if ShipSystems.fire_special(self, i, dir, arena):
+				cooldown[i] = w.charge
+				fuel = maxf(0.0, fuel - w.fuel)
+			continue
+		if Economy.current and not Economy.current.pay_shot(self, i):
+			continue  # Out of ammo: the gun keeps its charge until reloaded.
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		fuel = maxf(0.0, fuel - w.fuel)
 		for b in int(w.burst):
@@ -696,14 +758,14 @@ func lock_ok(arena: Node) -> bool:
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
-## ship would reach within two seconds.
-func _rock_avoid(arena: Node, top: float) -> Vector3:
+## ship would reach within three seconds.
+func _rock_avoid(arena: Node, top: float, v_want: Vector3) -> Vector3:
 	var push := Vector3.ZERO
-	var ahead := global_position + velocity * 2.0
-	for rk in arena.rocks:
+	var ahead := global_position + velocity * 3.0
+	for rk in arena.rocks_near(global_position):
 		var c: Vector3 = rk[0]
-		var clear: float = rk[1] + radius + 6.0
-		# Closest point of the path (now -> 2 s ahead) to the rock.
+		var clear: float = rk[1] + radius + 3.0 * CELL
+		# Closest point of the path (now -> 3 s ahead) to the rock.
 		var seg := ahead - global_position
 		var k := clampf((c - global_position).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
 		var p := global_position + seg * k
@@ -713,8 +775,13 @@ func _rock_avoid(arena: Node, top: float) -> Vector3:
 			if d < 0.01:
 				away = Vector3.UP
 				d = 0.01
-			push += away / d * top * (1.0 - d / clear) * 1.5
-	return push.limit_length(top)
+			var n := away / d
+			# Never ask to move into the rock, and lean away from it.
+			var into := v_want.dot(-n)
+			if into > 0.0:
+				v_want += n * into
+			push += n * top * (1.0 - d / clear) * 2.0
+	return v_want + push.limit_length(top)
 
 
 ## Returns true when it handled both turning and movement (no plain damping).
@@ -751,7 +818,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: 
 		# A/D circle the target, Q/E go over or under it; the target's own
 		# motion is matched so the orbit stays around it.
 		var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
-		v_want += _rock_avoid(arena, top)
+		v_want = _rock_avoid(arena, top, v_want)
 		velocity = velocity.move_toward(v_want, accel * delta)
 		if accel < 0.01:
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
@@ -848,7 +915,28 @@ func _unpack_charges() -> void:
 # --- Control (command points) ------------------------------------------------
 
 func is_online(i: int) -> bool:
-	return i >= online.size() or online[i] == 1
+	return (i >= online.size() or online[i] == 1) and not ShipSystems.disabled(self, i)
+
+
+func _hack_on_key() -> String:
+	var on := []
+	for k in hacks:
+		if hacks[k][6] > 0.0:
+			on.append_array(hacks[k][5])
+	return str(on)
+
+
+func _repaint_all() -> void:
+	for i in mini(_mats.size(), types.size()):
+		_paint(i)
+
+
+func _unpack_ion() -> void:
+	ion_t.resize(types.size())
+	for i in types.size():
+		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
+	for i in mini(_mats.size(), types.size()):
+		_paint(i)
 
 
 ## Working command parts (helm, bridge, command deck).
@@ -1006,7 +1094,8 @@ func damage_shield(amount: float, arc := -1) -> void:
 	if arc >= shield_arc_hp.size():
 		return
 	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
-	_arc_delay[arc] = Defs.MODULES.shield.regen_delay
+	_arc_delay[arc] = maxf(_arc_delay[arc], Defs.MODULES.shield.regen_delay)
+	last_hit = Time.get_ticks_msec() / 1000.0
 	shield_hp = 0.0
 	for v in shield_arc_hp:
 		shield_hp += v
@@ -1051,12 +1140,17 @@ func _shield_hit() -> void:
 func _hurt(i: int, amount: float, arena: Node) -> void:
 	if hp[i] <= 0.0:
 		return
+	last_hit = Time.get_ticks_msec() / 1000.0
+	ShipSystems.on_part_hit(self, i, amount, arena)
+	if hp[i] <= 0.0:
+		return   # the hit blew its beam array
 	var v := maxf(0.0, hp[i] - amount)
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
 		if types[i] == "reactor":
 			_reactor_blast(i, arena)
+		ShipSystems.on_part_destroyed(self, i, arena)
 
 
 ## A dying reactor explodes and wrecks what is around it.

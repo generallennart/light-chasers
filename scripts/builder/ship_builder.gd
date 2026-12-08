@@ -9,10 +9,15 @@ extends Node3D
 
 const MENU := "res://scenes/main_menu.tscn"
 const ARENA := "res://scenes/combat_arena.tscn"
-const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner", "mining", "cargo"]
+const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner", "mining", "cargo",
+	"ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "tractor", "firebomb", "breachbomb", "probe", "charge", "ram", "jump", "jump_l", "probe2", "ward", "drones"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay"}
+	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay",
+	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
+	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "firebomb": "Fire bombs",
+	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
+	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay"}
 const PART_HELP := {
 	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
@@ -33,6 +38,24 @@ const PART_HELP := {
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
 	"mining": "Mining laser (2 cells long): mines asteroids and salvages wrecks once the economy lands.",
 	"cargo": "Cargo bay: holds mined and salvaged goods once the economy lands.",
+	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s. Stacks.",
+	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off the shield generator it reaches, or everything within 1.5 cells. No hull damage.",
+	"stunner": "EMP torpedo that also stuns the crew at stations in the blast for 3 s.",
+	"halberd": "Beam every 10 s: sweeps a 12 m line across the target, 60 per part. Gets through one shield layer at half damage.",
+	"emitter": "Beam array: makes the beam. Touch it to prisms and an aperture. 25 dmg/s per emitter.",
+	"prism": "Beam array: each prism adds +50% (no more prisms than emitters). Heat rises with emitters x prisms.",
+	"aperture": "Beam array: where the beam leaves. Click on, burns while powered; a heavy hit here blows the whole array.",
+	"tractor": "Grabs a ship or small rock within 300 m. Pulls; hold Q to push; click again to let go.",
+	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
+	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
+	"probe": "Hacking probe: bounces off strong shields, sticks to the declared part. Click again to switch it on: the part goes off for 6 s. Crew tear it off with R.",
+	"charge": "Blows up (300 damage, 2 cells) when destroyed or when the pilot holds K. Bombers, ship splitting.",
+	"ram": "300 HP spike: rams deal 3x damage and take 0.2x.",
+	"jump": "Jump drive for ships up to 45 tiles. Pilot presses Space at a jump point.",
+	"jump_l": "Jump drive for any ship size.",
+	"probe2": "Armoured hacking probe: reaches the 3 parts nearest where it sticks.",
+	"ward": "Stops one fire or breach bomb every 12 s. Useless if the enemy brings no bombs.",
+	"drones": "Repair drone (placeholder): puts out fires, seals breaches, mends parts while switched on.",
 }
 const BOUNDS := Vector3i(12, 4, 16)
 const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": Color("e69f00"), "gun3": Color("cc79a7"), "gun4": Color("ffffff")}

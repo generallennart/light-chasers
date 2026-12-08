@@ -24,6 +24,9 @@ const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
+## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
+const NPC_HULL := Color("1f2b27")   # near-black hull: "not a team" in any vision
+const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-checked)
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
@@ -31,10 +34,37 @@ const LAYER_OUTSIDE := 1 << 10
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0
 
+## Plays a HUD sound from the art thread's Sfx (assets/scripts/sfx.gd) when
+## it exists; silent otherwise, so this works on any branch.
+static var _sfx: Script = null
+static var _sfx_checked := false
+
+static func sound(name: String) -> void:
+	if not _sfx_checked:
+		_sfx_checked = true
+		if ResourceLoader.exists("res://assets/scripts/sfx.gd"):
+			_sfx = load("res://assets/scripts/sfx.gd")
+	if _sfx:
+		_sfx.call("ui", name)
+
+## Shared HUD layout (top left of your ship view), so panels from other
+## workstreams stack instead of overprinting each other:
+## top_reserved = height of the economy bar above the globe;
+## under_globe = first free y under the globe; under_globe_next = after the
+## galaxy status lines (economy print jobs go there).
+static var top_reserved := 0.0
+static var under_globe := 352.0
+static var under_globe_next := 352.0
+static var under_globe_x := 20.0
+
 static func hull(team: int) -> Color:
+	if team >= 4:
+		return NPC_HULL
 	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team >= 4:
+		return NPC_GLOW
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.BATTLE

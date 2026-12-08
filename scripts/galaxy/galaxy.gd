@@ -1,0 +1,784 @@
+class_name Galaxy
+extends Node3D
+## The match map in the world: 3-5 solar systems side by side in one physics
+## world (GalaxyGen.SPACING apart), each a 12 km disc around its star.
+##
+## Host: scouting (system types are hidden until a teammate visits; shared
+## with the team), survey progress, sensor contacts for the maps, jumps along
+## the lanes, cruise rules and system hazards (black hole pull, pulsar beam).
+## Clients: build the same systems from the same seed, show only the system
+## the local player is in, with that system's light mood.
+##
+## Units: metres in a system, light-years between systems.
+
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+
+const SENSOR_RANGE := 3000.0        # metres a ship sees enemies on the map
+const BASE_SENSOR_RANGE := 4000.0
+const NEBULA_SENSOR := 400.0
+const JUMP_RANGE := 600.0           # how close to a jump point to start a jump
+const JUMP_CHARGE := 10.0           # seconds (fallback when the hyperdrive part is not in)
+const JUMP_ARRIVE_IN := 350.0       # arrive this far inside the target's jump point
+const CRUISE_MULT := 8.0
+const CRUISE_BLOCK_RANGE := 1500.0  # no cruise with a detected enemy this close
+const SURVEY_TIME := 60.0           # seconds in a system for a full survey
+const SURVEY_VISIT := 40            # Survey Data, first team visit
+const SURVEY_FULL := 40             # Survey Data, full survey
+const BLACKHOLE_PULL := 6.0         # m/s^2 at 1 km, falls off with distance
+const BLACKHOLE_EDGE := 700.0       # past this a ship is lost
+const PULSAR_PERIOD := 40.0         # seconds per sweep
+const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
+
+var arena: Node
+var data: Dictionary = {}
+var built := false
+## Host and clients (synced): team -> PackedByteArray, 1 = type known.
+var known: Dictionary = {}
+## Host: team -> PackedFloat32Array survey seconds per system.
+var surveyed: Dictionary = {}
+## Synced: team -> Survey Data (the research counter).
+var survey_data: Dictionary = {}
+## Synced: team -> Array of enemy ship ids that team's sensors see now.
+var contacts: Dictionary = {}
+## Host: ship_id -> {"t": seconds left, "to": system}
+var jumping: Dictionary = {}
+## Synced: ship_id -> seconds left of a fallback jump charge.
+var jump_left: Dictionary = {}
+## Client: the system the local player is in.
+var view_system := 0
+var _roots: Array = []
+var _rock_roots: Array = []
+var _env: Environment
+var _sun: DirectionalLight3D
+var _contact_clock := 0.0
+var _pulsar_nodes: Dictionary = {}   # system -> Node3D (rotates)
+var _sync_clock := 0.0
+
+
+func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
+	data = Gen.generate(seed_value, settings, players)
+	data["settings"] = settings.duplicate()
+	data["players"] = players
+	_init_team_state()
+	_build()
+
+
+func _ready() -> void:
+	if not multiplayer.is_server():
+		_request_data.rpc_id(1)
+
+
+@rpc("any_peer", "reliable")
+func _request_data() -> void:
+	if multiplayer.is_server() and built:
+		_receive_data.rpc_id(multiplayer.get_remote_sender_id(), data.seed, data.settings, data.players)
+		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data)
+
+
+@rpc("authority", "reliable")
+func _receive_data(seed_value: int, settings: Dictionary, players: int) -> void:
+	if built:
+		return
+	data = Gen.generate(seed_value, settings, players)
+	data["settings"] = settings
+	data["players"] = players
+	_init_team_state()
+	_build()
+
+
+func _init_team_state() -> void:
+	for t in data.teams:
+		var k := PackedByteArray()
+		k.resize(data.systems.size())
+		var sv := PackedFloat32Array()
+		sv.resize(data.systems.size())
+		for s in data.systems:
+			if t in s.homes:
+				k[s.id] = 1   # you know your own home
+		known[t] = k
+		surveyed[t] = sv
+		survey_data[t] = 0
+		contacts[t] = []
+
+
+func system_count() -> int:
+	return data.get("systems", []).size()
+
+
+func system(i: int) -> Dictionary:
+	return data.systems[clampi(i, 0, data.systems.size() - 1)]
+
+
+## Which system a world position is in (by X band). Interiors (far below)
+## count as nothing: ask with the ship's position instead.
+func system_of(pos: Vector3) -> int:
+	if data.is_empty():
+		return 0
+	var n: int = data.systems.size()
+	var i := roundi(pos.x / Gen.SPACING + (n - 1) * 0.5)
+	return clampi(i, 0, n - 1)
+
+
+func to_world(sys: int, local: Vector3) -> Vector3:
+	return system(sys).offset + local
+
+
+func local_of(pos: Vector3) -> Vector3:
+	return pos - system(system_of(pos)).offset
+
+
+func home_system(team: int) -> int:
+	for s in data.systems:
+		if team in s.homes:
+			return s.id
+	return 0
+
+
+func outpost_pos(team: int) -> Vector3:
+	var s := system(home_system(team))
+	return s.offset + s.outposts.get(team, Vector3.ZERO)
+
+
+func is_known(team: int, sys: int) -> bool:
+	var k = known.get(team)
+	return k != null and sys < k.size() and k[sys] == 1
+
+
+func type_name(sys: int, for_team: int) -> String:
+	if for_team >= 0 and not is_known(for_team, sys):
+		return "unknown"
+	return Gen.TYPES[system(sys).type].name
+
+
+## Lane-hop route from a to b (list of systems after a), [] if a == b.
+func route(a: int, b: int) -> Array:
+	var prev := {a: -1}
+	var queue := [a]
+	while not queue.is_empty():
+		var c: int = queue.pop_front()
+		if c == b:
+			break
+		for n in system(c).links:
+			if not prev.has(n):
+				prev[n] = c
+				queue.append(n)
+	if not prev.has(b):
+		return []
+	var out := []
+	var c := b
+	while c != a:
+		out.push_front(c)
+		c = prev[c]
+	return out
+
+
+## The jump point in sys that leads to `to`, world position.
+func jump_point(sys: int, to: int) -> Vector3:
+	return to_world(sys, system(sys).jumps.get(to, Vector3.ZERO))
+
+
+## Nearest jump point to a world position: [to_system, distance].
+func nearest_jump(pos: Vector3) -> Array:
+	var sys := system_of(pos)
+	var best := -1
+	var best_d := INF
+	for to in system(sys).links:
+		var d := pos.distance_to(jump_point(sys, to))
+		if d < best_d:
+			best_d = d
+			best = to
+	return [best, best_d]
+
+
+# --- Building the world (host and clients, same seed = same world) --------------
+
+func _build() -> void:
+	built = true
+	print("[galaxy] built %d systems, seed %d, %d teams" % [data.systems.size(), data.seed, data.teams])
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_COLOR
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_env.glow_enabled = true
+	var we := WorldEnvironment.new()
+	we.environment = _env
+	add_child(we)
+	_sun = DirectionalLight3D.new()
+	_sun.light_energy = 1.1
+	add_child(_sun)
+	var headless := DisplayServer.get_name() == "headless"
+	for s in data.systems:
+		var root := Node3D.new()
+		root.name = "System%d" % s.id
+		root.position = s.offset
+		add_child(root)
+		_roots.append(root)
+		if not headless:
+			_build_scenery(s, root)
+		# Rock meshes sit in WORLD coordinates (tractors move them by world
+		# position), in their own holder that shows and hides with the system.
+		var rocks_root := Node3D.new()
+		rocks_root.name = "Rocks%d" % s.id
+		add_child(rocks_root)
+		_rock_roots.append(rocks_root)
+		_build_rocks(s, rocks_root, headless)
+	_apply_mood(0)
+
+
+func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
+	var mats := {}
+	for r in s.rocks:
+		var world: Vector3 = s.offset + r[0]
+		arena.rocks.append([world, r[1]])
+		arena.rock_info.append({"system": s.id, "material": r[2], "amount": r[3], "max_amount": r[3],
+			"size": r[4], "pocket": r[5], "kind": "rock"})
+		var node: MeshInstance3D = null
+		if not headless:
+			node = MeshInstance3D.new()
+			node.mesh = _rock_mesh()
+			node.scale = Vector3.ONE * r[1]
+			node.position = s.offset + r[0]
+			node.rotation = Vector3(fmod(r[0].x, TAU), fmod(r[0].z, TAU), 0)
+			if not mats.has(r[2]):
+				mats[r[2]] = _rock_material(r[2])
+			node.material_override = mats[r[2]]
+			root.add_child(node)
+		arena.rock_nodes.append(node)
+	# Planets block flight and shots like huge rocks, but hold nothing.
+	for p in s.planets:
+		arena.rocks.append([s.offset + p[0], p[1]])
+		arena.rock_info.append({"system": s.id, "material": "", "amount": 0.0, "max_amount": 0.0,
+			"size": "planet", "pocket": -1, "kind": "planet"})
+		arena.rock_nodes.append(null)
+	for g in s.gas:
+		arena.gas_clouds.append({"pos": s.offset + g[0], "radius": g[1], "material": g[2], "amount": g[3], "system": s.id})
+
+
+static var _rmesh: Mesh
+static func _rock_mesh() -> Mesh:
+	if _rmesh == null:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 1.7
+		sm.radial_segments = 7
+		sm.rings = 4
+		_rmesh = sm
+	return _rmesh
+
+
+## Muted resource tints from the bible (clarity-checked); rock stays matte.
+const MAT_TINT := {"ferrite": Color("9aa0a6"), "lumen": Color("b8d4e0"), "volatiles": Color("7a5a30"),
+	"biomass": Color("9c9a6a"), "exotics": Color("cc79a7")}
+
+func _rock_material(mat: String) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	var tint: Color = MAT_TINT.get(mat, Color("6d6258"))
+	m.albedo_color = Color("5e5852").lerp(tint, 0.35)
+	m.roughness = 1.0
+	m.emission_enabled = true
+	m.emission = tint
+	m.emission_energy_multiplier = 0.12 if mat != "exotics" else 0.3
+	return m
+
+
+func _build_scenery(s: Dictionary, root: Node3D) -> void:
+	var t: Dictionary = Gen.TYPES[s.type]
+	# Star (or black hole) at the centre.
+	if s.type == "blackhole":
+		var hole := _sphere(t.star_size, Color.BLACK, 0.0)
+		root.add_child(hole)
+		root.add_child(_ring(t.star_size * 2.2, 12.0, Color("ffc890"), 2.0))
+		var edge := _ring(BLACKHOLE_EDGE, 3.0, Color("e8e8f0"), 0.6)
+		root.add_child(edge)
+	elif t.star_size > 0.0:
+		root.add_child(_star(t.star_size, t.star))
+	if s.type == "pulsar":
+		var beam := Node3D.new()
+		var bm := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(5800, 30, 30)
+		bm.mesh = box
+		bm.position.x = 2900 + 100
+		bm.material_override = _glow_mat(Color("e8f0ff"), 1.5, 0.35)
+		beam.add_child(bm)
+		var warn := MeshInstance3D.new()
+		var wb := BoxMesh.new()
+		wb.size = Vector3(5800, 8, 8)
+		warn.mesh = wb
+		warn.position.x = 2900 + 100
+		warn.rotation.y = -TAU * PULSAR_WARN / PULSAR_PERIOD
+		warn.material_override = _glow_mat(Color("e8f0ff"), 0.4, 0.15)
+		beam.add_child(warn)
+		root.add_child(beam)
+		_pulsar_nodes[s.id] = beam
+	# Planets: big matte spheres with a soft rim.
+	for p in s.planets:
+		var prng := RandomNumberGenerator.new()
+		prng.seed = p[2]
+		var col := Color.from_hsv(prng.randf(), prng.randf_range(0.1, 0.3), prng.randf_range(0.25, 0.45))
+		var pl := _sphere(p[1], col, 0.0)
+		pl.position = p[0]
+		root.add_child(pl)
+	# Gas clouds: soft amber volumes (Volatiles).
+	for g in s.gas:
+		var cloud := _sphere(g[1], Color(0.48, 0.35, 0.19, 0.10), 0.2, true)
+		cloud.position = g[0]
+		root.add_child(cloud)
+	# Jump points: a ring facing outward with the destination's name.
+	for to in s.links:
+		var jp: Vector3 = s.jumps[to]
+		var gate := _ring(70.0, 5.0, Color("9fd8ff"), 1.4)
+		gate.position = jp
+		gate.look_at_from_position(jp, jp * 2.0, Vector3.UP)
+		gate.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+		root.add_child(gate)
+		var lbl := Label3D.new()
+		var lane_ly := 0.0
+		for l in data.lanes:
+			if (l[0] == s.id and l[1] == to) or (l[1] == s.id and l[0] == to):
+				lane_ly = l[2]
+		lbl.text = "JUMP > %s  (%.1f ly)" % [system(to).name, lane_ly]
+		lbl.fixed_size = true
+		lbl.pixel_size = 0.0012
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = true
+		lbl.modulate = Color("9fd8ff")
+		lbl.position = jp + Vector3(0, 110, 0)
+		root.add_child(lbl)
+	# Pirate nests and merchant stations get a marker label (the ships and
+	# buildings themselves are spawned by the match).
+	if s.get("merchant", false) and s.has("station"):
+		var st := Label3D.new()
+		st.text = "MERCHANT STATION"
+		st.fixed_size = true
+		st.pixel_size = 0.0010
+		st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		st.modulate = Color("d8d4c8")
+		st.position = s.station + Vector3(0, 120, 0)
+		root.add_child(st)
+		var hub := _sphere(60.0, Color("8a8478"), 0.3)
+		hub.position = s.station
+		root.add_child(hub)
+	# Orientation: a faint plane grid (rings every km, spokes N E S W) and
+	# compass letters at the rim, so "up" and "north" always mean something.
+	root.add_child(_plane_grid())
+	for d in [["N", Vector3(0, 0, -1)], ["E", Vector3(1, 0, 0)], ["S", Vector3(0, 0, 1)], ["W", Vector3(-1, 0, 0)]]:
+		var c := Label3D.new()
+		c.text = d[0]
+		c.fixed_size = true
+		c.pixel_size = 0.002
+		c.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		c.modulate = Color(0.6, 0.75, 1.0, 0.5)
+		c.position = d[1] * (Gen.RADIUS + 300.0)
+		root.add_child(c)
+
+
+func _plane_grid() -> MeshInstance3D:
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_LINES)
+	for k in range(1, 7):
+		var r := k * 1000.0
+		var seg := 96
+		for i in seg:
+			var a0 := TAU * i / seg
+			var a1 := TAU * (i + 1) / seg
+			im.surface_add_vertex(Vector3(cos(a0) * r, 0, sin(a0) * r))
+			im.surface_add_vertex(Vector3(cos(a1) * r, 0, sin(a1) * r))
+	for d in [Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1)]:
+		im.surface_add_vertex(d * 300.0)
+		im.surface_add_vertex(d * Gen.RADIUS)
+	im.surface_end()
+	var mi := MeshInstance3D.new()
+	mi.mesh = im
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.45, 0.6, 1.0, 0.10)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mi.material_override = m
+	return mi
+
+
+## The star as a sphere with a darker rim (limb darkening) and a capped
+## brightness, so it reads as a ball in the sky and never as a blown-out
+## white disc that hides ships or shot landings (clarity rule: fx and
+## scenery stay dimmer than combat).
+func _star(r: float, col: Color) -> MeshInstance3D:
+	# Drawn at 55% of its map size: big enough to be a landmark, small
+	# enough not to fill the view from the home Outpost (2.6 km out).
+	var mi := _sphere(r * 0.55, col, 0.0)
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded;
+uniform vec3 tint;
+void fragment() {
+	float mu = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float limb = 0.35 + 0.65 * pow(mu, 0.6);
+	ALBEDO = tint * limb * 0.82;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	mi.material_override = m
+	return mi
+
+
+func _sphere(r: float, col: Color, glow: float, alpha := false) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 32
+	sm.rings = 16
+	mi.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	if glow > 0.0:
+		m.emission_enabled = true
+		m.emission = Color(col.r, col.g, col.b)
+		m.emission_energy_multiplier = glow
+	if alpha:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	return mi
+
+
+func _ring(r: float, thick: float, col: Color, glow: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = r - thick
+	tm.outer_radius = r + thick
+	tm.rings = 64
+	tm.ring_segments = 8
+	mi.mesh = tm
+	mi.material_override = _glow_mat(col, glow, 1.0)
+	return mi
+
+
+func _glow_mat(col: Color, glow: float, alpha: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	if alpha < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = glow
+	return m
+
+
+## Light mood of the system the local player is in (bible "How the world looks").
+func _apply_mood(sys: int) -> void:
+	view_system = sys
+	var s := system(sys)
+	var t: Dictionary = Gen.TYPES[s.type]
+	_env.background_color = t.sky
+	_env.ambient_light_color = t.ambient
+	_env.ambient_light_energy = 1.0
+	_env.fog_enabled = s.type == "nebula"
+	if _env.fog_enabled:
+		_env.fog_light_color = Color("3a2a16")
+		_env.fog_density = 0.006
+	_sun.light_color = t.star if t.star_size > 0.0 else Color("c08a40")
+	_sun.light_energy = 0.35 if s.type == "dwarf" else (0.6 if s.type == "nebula" else 1.1)
+	for r in _roots.size():
+		_roots[r].visible = r == sys
+		_rock_roots[r].visible = r == sys
+
+
+# --- Client view -----------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if not built:
+		return
+	var sys := _local_system()
+	if sys != view_system:
+		_apply_mood(sys)
+	# The star lights the scene from where it really is.
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.global_position.y > -20000.0:
+		var star: Vector3 = system(view_system).offset
+		var dir: Vector3 = cam.global_position - star
+		if dir.length() > 1.0:
+			_sun.look_at_from_position(Vector3.ZERO, dir.normalized() + Vector3(0, 0.0001, 0), Vector3.UP)
+	for k in _pulsar_nodes:
+		_pulsar_nodes[k].rotation.y = -TAU * fmod((arena.match_rules.clock if arena.match_rules else 0.0) / PULSAR_PERIOD, 1.0)
+
+
+func _local_system() -> int:
+	var me = arena.crew.get(multiplayer.get_unique_id())
+	if me != null:
+		var id: int = me.ship if me.ship != 0 else me.walk
+		var s = arena.ships.get(id)
+		if s != null and is_instance_valid(s):
+			return system_of(s.global_position)
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.global_position.y > -20000.0:
+		return system_of(cam.global_position)
+	return view_system
+
+
+# --- Host: scouting, contacts, jumps, hazards --------------------------------------
+
+func step(delta: float) -> void:
+	if not built:
+		return
+	var changed := false
+	var present := {}   # team -> {system: true}
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or not known.has(s.team):
+			continue
+		var sys := system_of(s.global_position)
+		if not present.has(s.team):
+			present[s.team] = {}
+		present[s.team][sys] = true
+	for team in present:
+		for sys in present[team]:
+			if known[team][sys] == 0:
+				known[team][sys] = 1
+				survey_data[team] += SURVEY_VISIT
+				changed = true
+				arena.log_event("system_discovered", {"team": team, "system": system(sys).name, "type": system(sys).type})
+				_announce_team(team, "Discovered %s: %s" % [system(sys).name, Gen.TYPES[system(sys).type].name])
+			var before: float = surveyed[team][sys]
+			if before < SURVEY_TIME:
+				surveyed[team][sys] = before + delta
+				if surveyed[team][sys] >= SURVEY_TIME:
+					survey_data[team] += SURVEY_FULL
+					changed = true
+					_announce_team(team, "Survey of %s complete (+%d Survey Data)" % [system(sys).name, SURVEY_FULL])
+	if changed:
+		_sync_state.rpc(known, survey_data)
+	_contact_clock -= delta
+	if _contact_clock <= 0.0:
+		_contact_clock = 0.5
+		_update_contacts()
+	_step_jumps(delta)
+	_step_hazards(delta)
+
+
+func surveyed_count(team: int) -> int:
+	var n := 0
+	var sv = surveyed.get(team)
+	if sv == null:
+		return 0
+	for v in sv:
+		if v >= SURVEY_TIME:
+			n += 1
+	return n
+
+
+@rpc("authority", "call_remote", "reliable")
+func _sync_state(k: Dictionary, sd: Dictionary) -> void:
+	known = k
+	survey_data = sd
+
+
+func _announce_team(team: int, text: String) -> void:
+	for peer in arena.crew:
+		if arena.crew[peer].team == team:
+			arena._tile_notice_to(peer, "SCOUTING", text)
+
+
+func sensor_range(s: Node) -> float:
+	var sys := system_of(s.global_position)
+	var r := BASE_SENSOR_RANGE if s.design.get("base", false) else SENSOR_RANGE
+	if system(sys).type == "nebula":
+		r = NEBULA_SENSOR
+	return r
+
+
+func _update_contacts() -> void:
+	var out := {}
+	for t in data.teams:
+		out[t] = []
+	var list: Array = arena.ships.values()
+	for s in list:
+		if not s.alive or not out.has(s.team):
+			continue
+		var r := sensor_range(s)
+		for e in list:
+			if e.team == s.team or not e.alive or e.ship_id in out[s.team]:
+				continue
+			if s.global_position.distance_to(e.global_position) <= r:
+				out[s.team].append(e.ship_id)
+	contacts = out
+	# A lock never reaches what your team can't sense: other systems are
+	# 40 km away, and a target that left sensor range is lost.
+	for s in list:
+		if s.target_id != 0 and out.has(s.team) and not s.target_id in out[s.team]:
+			var t = arena.ships.get(s.target_id)
+			if t == null or system_of(t.global_position) != system_of(s.global_position) or t.global_position.distance_to(s.global_position) > sensor_range(s) * 1.2:
+				s.target_id = 0
+				s.target_module = -1
+	jump_left = {}
+	for id in jumping:
+		jump_left[id] = jumping[id].t
+	_sync_contacts.rpc(out, jump_left)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _sync_contacts(c: Dictionary, j: Dictionary) -> void:
+	contacts = c
+	jump_left = j
+
+
+## Pilot pressed Space (fallback jump): start or cancel the charge.
+@rpc("any_peer", "call_local", "reliable")
+func request_jump(ship_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = 1
+	var c = arena.crew.get(peer)
+	if c == null or c.ship != ship_id or c.seat != "helm":
+		return
+	var s = arena.ships.get(ship_id)
+	if s == null:
+		return
+	if jumping.has(ship_id):
+		jumping.erase(ship_id)
+		arena._tile_notice_to(peer, "JUMP", "Jump cancelled")
+		return
+	var why := begin_jump(s)
+	arena._tile_notice_to(peer, "JUMP", why if why != "" else "Charging jump: %d s (hold the jump point)" % int(jumping[ship_id].t))
+
+
+## Cruise (bible: hold Space, about 8x): only with no detected enemy within
+## 1.5 km, and it drops when hit.
+func cruise_mult(ship: Node) -> float:
+	if not ship.get("cruise"):
+		return 1.0
+	if arena._time - ship.get_meta("last_hit", -99.0) < 3.0:
+		return 1.0
+	for id in contacts.get(ship.team, []):
+		var e = arena.ships.get(id)
+		if e and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+			return 1.0
+	return CRUISE_MULT
+
+
+## "" if the ship may start a jump here, otherwise why not.
+func jump_allowed(ship: Node) -> String:
+	if ship.design.get("base", false):
+		return "Bases cannot jump"
+	var nj := nearest_jump(ship.global_position)
+	if nj[0] < 0:
+		return "No jump lanes here"
+	if nj[1] > JUMP_RANGE:
+		return "Fly to a jump point (%s, %.1f km)" % [system(nj[0]).name, nj[1] / 1000.0]
+	return ""
+
+
+## Jump fuel (bible): Volatiles = tiles / 10 from cargo. The economy pays it
+## when it exists; without fuel a jump still works, it just charges for 60 s.
+func jump_fuel_ok(ship: Node) -> bool:
+	var eco = arena.get_node_or_null("Economy")
+	if eco and eco.has_method("has_fuel"):
+		return eco.has_fuel(ship, ceili(ship.types.size() / 10.0))
+	return true
+
+
+## Fallback jump charge, used when the hyperdrive part (weapons branch) is
+## not there to charge the jump itself. Bots use it too.
+func begin_jump(ship: Node, to := -1) -> String:
+	var why := jump_allowed(ship)
+	if why != "":
+		return why
+	if "jump_charge" in ship:
+		return "use the hyperdrive"
+	var t := JUMP_CHARGE if jump_fuel_ok(ship) else 60.0
+	jumping[ship.ship_id] = {"t": t, "to": to}
+	return ""
+
+
+func cancel_jump(ship: Node) -> void:
+	jumping.erase(ship.ship_id)
+
+
+func _step_jumps(delta: float) -> void:
+	for id in jumping.keys():
+		var s = arena.ships.get(id)
+		if s == null or not s.alive:
+			jumping.erase(id)
+			continue
+		if jump_allowed(s) != "":
+			jumping.erase(id)
+			continue
+		jumping[id].t -= delta
+		if jumping[id].t <= 0.0:
+			var to: int = jumping[id].to
+			jumping.erase(id)
+			on_jump(s, to)
+
+
+## Arrival: at the jump point of the target system that leads back, a little
+## inside, facing the system's centre. Takes the fuel.
+func on_jump(ship: Node, to := -1) -> void:
+	var from := system_of(ship.global_position)
+	var nj := nearest_jump(ship.global_position)
+	if to < 0 or not to in system(from).links:
+		to = nj[0]
+	if to < 0:
+		return
+	var eco = arena.get_node_or_null("Economy")
+	if eco and eco.has_method("take_fuel"):
+		eco.take_fuel(ship, ceili(ship.types.size() / 10.0))
+	var gate := jump_point(to, from)
+	var centre: Vector3 = system(to).offset
+	var inward := (centre - gate).normalized()
+	var side := inward.cross(Vector3.UP).normalized()
+	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
+	var arrive := gate + inward * JUMP_ARRIVE_IN + spread
+	var old_pos: Vector3 = ship.global_position
+	ship.global_position = arrive
+	ship.look_at(arrive + inward, Vector3.UP)
+	ship.velocity = inward * 10.0
+	ship.ang_velocity = Vector3.ZERO
+	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
+	_jump_flash.rpc(old_pos, arrive)
+	if arena.get("match_rules"):
+		arena.match_rules.on_jump(ship, from, to)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _jump_flash(a: Vector3, b: Vector3) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if arena.has_method("_flash"):
+		arena._flash(a, Color("9fd8ff"), 40.0, 0.8)
+		arena._flash(b, Color("9fd8ff"), 40.0, 0.8)
+
+
+## Black hole: pull toward the centre, lost past the edge. Pulsar: the
+## sweeping beam empties shields (ion) of ships it crosses.
+func _step_hazards(delta: float) -> void:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s.design.get("base", false):
+			continue
+		var sys := system_of(s.global_position)
+		var st := system(sys)
+		var local: Vector3 = s.global_position - st.offset
+		if st.type == "blackhole":
+			var d := local.length()
+			if d < BLACKHOLE_EDGE:
+				arena.log_event("lost_in_black_hole", {"ship": s.display_name(), "team": s.team})
+				for i in s.hp.size():
+					s.hp[i] = 0.0
+				s._check_destroyed(arena)
+				continue
+			var pull := BLACKHOLE_PULL * (1000.0 / maxf(d, 400.0)) ** 2
+			s.velocity -= local.normalized() * pull * delta
+		elif st.type == "pulsar":
+			var ang := TAU * fmod(arena._time / PULSAR_PERIOD, 1.0)
+			var beam := Vector2(cos(ang), sin(ang))   # (x, z), matches the visual (rotation.y = -ang)
+			var flat := Vector2(local.x, local.z)
+			if flat.length() > 150.0 and absf(local.y) < 200.0:
+				var cross := beam.x * flat.y - beam.y * flat.x
+				if absf(cross) < 40.0 and beam.dot(flat) > 0.0:
+					if s.shield_hp > 0.0:
+						s.damage_shield(9999.0)
+					s.shield_power = 0.0

@@ -1,0 +1,321 @@
+extends Node
+## Headless check of the workstream D systems (run: -- --offline --spectate --systems-test).
+## Each part spawns its own pair of ships in empty space and checks one system.
+## Prints SYSTEMS TEST PASS or the list of failures and quits.
+
+const Interior := preload("res://scripts/interior/interior.gd")
+
+var arena: Node
+var fails: Array = []
+
+
+func _ready() -> void:
+	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
+	await _frames(3)
+	await _run()
+	print("SYSTEMS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
+	for f in fails:
+		print("  FAIL: ", f)
+	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+## A stand-in crew member in a seat, so the arena leaves that seat's inputs alone.
+func _occupy(s: Node, seat: String) -> void:
+	arena.crew[900 + s.ship_id * 10 + s.seats().find(seat)] = {"team": s.team, "ship": s.ship_id, "seat": seat,
+		"walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+
+
+func _clear() -> void:
+	for p in arena.crew.keys():
+		if p >= 900:
+			arena.crew.erase(p)
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		arena.ships.erase(id)
+		s.queue_free()
+	arena._rebuild_queue.clear()
+	await _frames(2)
+
+
+const TEST_DESIGNS := {
+	"WardTest": {"name": "WardTest", "layers": {0: ["k d k ", "h H h ", "T R T "]}},
+}
+
+
+func _spawn(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	var d := DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design)
+	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
+	var s = arena.ships[id]
+	return s
+
+
+func _pair(a: String, b: String, gap := 60.0) -> Array:
+	await _clear()
+	# Far from the asteroid field.
+	var base := Vector3(0, 400, 0)
+	var s1 := _spawn(0, a, base, 0.0)
+	var s2 := _spawn(1, b, base + Vector3(0, 0, -gap), PI)
+	await _frames(3)
+	return [s1, s2]
+
+
+func _find(s: Node, type: String) -> int:
+	return s.types.find(type)
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		fails.append(what)
+	print("  %s %s" % ["ok  " if ok else "FAIL", what])
+
+
+func _p(weapon: String, owner: Node, seat := "gun1") -> Dictionary:
+	return {"weapon": weapon, "owner": owner.ship_id, "team": owner.team, "seat": seat}
+
+
+func _run() -> void:
+	# --- Ion on hull: part switched off, comes back.
+	var pr := await _pair("Ionizer", "Ranger")
+	var a = pr[0]
+	var b = pr[1]
+	var gun: int = _find(b, "cannon")
+	ShipSystems.on_hull_hit(arena, _p("ion", a), b, gun)
+	_check(not b.is_online(gun), "ion switches a hit part off")
+	await _frames(int(Defs.ION_TIME * 60) + 10)
+	_check(b.is_online(gun), "ion wears off after %d s" % Defs.ION_TIME)
+
+	# --- Ion on shield: layer stripped (by normal damage) and the arc stalls.
+	pr = await _pair("Ionizer", "Redoubt")
+	a = pr[0]
+	b = pr[1]
+	var arc := 0
+	b.damage_shield(Defs.WEAPONS.ion.damage * Defs.WEAPONS.ion.dmg_vs_shield, arc)
+	ShipSystems.on_shield_hit(arena, _p("ion", a), b, arc)
+	var after: float = b.shield_arc_hp[arc]
+	await _frames(60 * 3)
+	_check(b.shield_arc_hp[arc] <= after + 0.01, "ion stalls the arc's regen (%.0f -> %.0f)" % [after, b.shield_arc_hp[arc]])
+
+	# --- EMP on shield: generator off, arc empty.
+	ShipSystems.on_shield_hit(arena, _p("emp", a), b, arc)
+	await _frames(2)
+	_check(not b.is_online(b.shield_mods[arc]) and b.shield_arc_hp[arc] <= 0.0, "EMP on a shield switches its generator off")
+	# --- EMP on hull: neighbours off, banks drained.
+	var fuel: float = b.fuel
+	var r: int = _find(b, "reactor")
+	ShipSystems.on_hull_hit(arena, _p("emp", a), b, r)
+	var off := 0
+	for i in b.types.size():
+		if b.ion_t[i] > 0.0:
+			off += 1
+	_check(off >= 3 and b.fuel < fuel, "EMP on hull switches %d parts off and drains banks" % off)
+	# --- Stunner: stations lose control.
+	var h := -1
+	for i in b.types.size():
+		if b.types[i] in Defs.BRAINS:
+			h = i
+			break
+	ShipSystems.on_hull_hit(arena, _p("stunner", a), b, h)
+	_check(ShipSystems.stunned(b, "helm"), "stun EMP stuns the pilot")
+
+	# --- Halberd: sweeps several parts on an unshielded ship.
+	pr = await _pair("Halberdier", "Vanguard", 80.0)
+	a = pr[0]
+	b = pr[1]
+	var hp0: float = 0.0
+	for v in b.hp:
+		hp0 += v
+	var y: int = _find(a, "halberd")
+	var dir: Vector3 = (b.global_position - a.global_transform * a.cell_pos(y)).normalized()
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	var hit := 0
+	var hp1 := 0.0
+	for i in b.hp.size():
+		hp1 += b.hp[i]
+		if b.hp[i] < b.max_hp[i]:
+			hit += 1
+	_check(hit >= 2, "Halberd sweep hits %d parts (%.0f damage)" % [hit, hp0 - hp1])
+	# Two layers stop it.
+	pr = await _pair("Halberdier", "Redoubt", 80.0)
+	a = pr[0]
+	b = pr[1]
+	dir = (b.global_position - a.global_transform * a.cell_pos(y)).normalized()
+	hp0 = 0.0
+	for v in b.hp:
+		hp0 += v
+	ShipSystems._fire_halberd(a, y, dir, Defs.WEAPONS.halberd, arena)
+	hp1 = 0.0
+	for v in b.hp:
+		hp1 += v
+	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
+
+	# --- Beam array: burns, heats, chain blows.
+	pr = await _pair("Prism", "Vanguard", 70.0)
+	a = pr[0]
+	b = pr[1]
+	var ap: int = _find(a, "aperture")
+	_check(ShipSystems.array_power(a, ap) == Vector2i(2, 2), "Prism array has 2 emitters + 2 prisms (%s)" % ShipSystems.array_power(a, ap))
+	for k in b.shield_arc_hp.size():
+		b.shield_arc_hp[k] = 0.0
+		b._arc_delay[k] = 99.0
+	a.aim_gun1 = (b.global_position - a.global_transform * a.cell_pos(ap)).normalized()
+	a.target_id = b.ship_id
+	ShipSystems.fire_special(a, ap, a.aim_gun1, arena)
+	hp0 = 0.0
+	for v in b.hp:
+		hp0 += v
+	await _frames(60)
+	hp1 = 0.0
+	for v in b.hp:
+		hp1 += v
+	_check(a.array_on and hp0 - hp1 > 50.0 and a.array_heat > 0.0, "beam array burns: %.0f damage in 1 s, heat %.0f" % [hp0 - hp1, a.array_heat])
+	var em: int = _find(a, "emitter")
+	a._hurt(em, 999.0, arena)
+	var dead := 0
+	for i in a.types.size():
+		if Defs.MODULES[a.types[i]].has("array") and a.hp[i] <= 0.0:
+			dead += 1
+	_check(dead == 5 and not a.array_on, "losing an emitter blows the whole array (%d parts)" % dead)
+
+	# --- Tractor: pulls a ship closer.
+	pr = await _pair("Tug", "Ranger", 120.0)
+	a = pr[0]
+	b = pr[1]
+	var g: int = _find(a, "tractor")
+	b.inputs = {}
+	var d0: float = a.global_position.distance_to(b.global_position)
+	a.aim_gun1 = (b.global_position - a.global_position).normalized()
+	_check(ShipSystems.fire_special(a, g, a.aim_gun1, arena) and a.tractor_on == "ship:%d" % b.ship_id, "tractor grabs the ship it aims at")
+	await _frames(60 * 4)
+	var d1: float = a.global_position.distance_to(b.global_position)
+	_check(d1 < d0 - 10.0, "tractor pulls: %.0f m -> %.0f m" % [d0, d1])
+	# Push.
+	_occupy(a, "gun1")
+	a.inputs["gun1"] = {"aim": a.aim_gun1, "volley": 0, "tractor": 1.0}
+	await _frames(60 * 3)
+	var d2: float = a.global_position.distance_to(b.global_position)
+	_check(d2 > d1 + 5.0, "tractor pushes with Q: %.0f m -> %.0f m" % [d1, d2])
+
+	# --- Charges: the bomber's blast wrecks the parts it touches.
+	pr = await _pair("Bomber", "Vanguard", 0.0)
+	a = pr[0]
+	b = pr[1]
+	b.global_position = a.global_position + Vector3(0, 0, -(a.radius * 0.5 + b.radius * 0.5))
+	hp0 = 0.0
+	for v in b.hp:
+		hp0 += v
+	_occupy(a, "helm")
+	a.inputs["helm"] = {"detonate": 1}
+	await _frames(3)
+	hp1 = 0.0
+	for v in b.hp:
+		hp1 += v
+	_check(hp0 - hp1 > 200.0, "detonating charges hurts the ship alongside (%.0f)" % (hp0 - hp1))
+
+	# --- Ramming: a ram spike into a hull at 25 m/s.
+	pr = await _pair("Bomber", "Ranger", 40.0)
+	a = pr[0]
+	b = pr[1]
+	b.inputs = {}
+	a.inputs = {}
+	var a0: float = 0.0
+	for v in a.hp:
+		a0 += v
+	hp0 = 0.0
+	for v in b.hp:
+		hp0 += v
+	for k in 120:
+		a.velocity = (b.global_position - a.global_position).normalized() * 25.0
+		await _frames(1)
+		var hb := 0.0
+		for v in b.hp:
+			hb += v
+		if hb < hp0:
+			break
+	var a1: float = 0.0
+	for v in a.hp:
+		a1 += v
+	hp1 = 0.0
+	for v in b.hp:
+		hp1 += v
+	_check(hp0 - hp1 > 2.0 * (a0 - a1) and hp0 > hp1, "ram spike deals more than it takes (%.0f vs %.0f)" % [hp0 - hp1, a0 - a1])
+
+	# --- Fire and breach bombs.
+	pr = await _pair("Firestarter", "Vanguard")
+	a = pr[0]
+	b = pr[1]
+	var target: int = _find(b, "reactor")
+	ShipSystems.on_hull_hit(arena, _p("firebomb", a, "helm"), b, target)
+	_check(not b.fires.is_empty(), "fire bomb starts a fire")
+	ShipSystems.on_hull_hit(arena, _p("breachbomb", a, "helm"), b, target)
+	_check(not b.breaches.is_empty(), "breach bomb tears a breach")
+	_check(ShipSystems.shield_min_frac(Defs.WEAPONS.firebomb) > 1.0 == Defs.BOMBS_PIERCE_SHIELDS, "bomb shield rule follows the knob")
+
+	# --- Hacking: the declared part goes dark while pulsed; crew tear the probe off.
+	pr = await _pair("Hacker", "Redoubt")
+	a = pr[0]
+	b = pr[1]
+	var sh: int = _find(b, "shield")
+	a.target_id = b.ship_id
+	a.target_module = sh
+	ShipSystems.on_hull_hit(arena, _p("probe", a, "helm"), b, _find(b, "hull"))
+	_check(b.hacks.has(sh) and not b.is_online(sh), "hacking probe switches the declared part off")
+	var others_on := true
+	for i in b.types.size():
+		if b.types[i] == "shield" and i != sh and not b.is_online(i):
+			others_on = false
+	_check(others_on, "a basic probe takes one part, not the whole system")
+	await _frames(int(Defs.HACK_ON_TIME * 60) + 10)
+	_check(b.is_online(sh) and b.hacks.has(sh), "the hack switches off after %d s, probe stays" % Defs.HACK_ON_TIME)
+	_check(ShipSystems.hack_pulse(a, arena) and not b.is_online(sh), "the launcher pulses the probe on again")
+	ShipSystems.on_hull_hit(arena, _p("probe2", a, "helm"), b, _find(b, "reactor"))
+	var cl: Array = []
+	for k in b.hacks:
+		if b.hacks[k][5].size() > 1:
+			cl = b.hacks[k][5]
+	_check(cl.size() == 3, "probe II reaches 3 parts (%d)" % cl.size())
+	var tile: Vector3i = b.hacks[sh][0]
+	var local := Interior.tile_center(tile)
+	for k in int(Defs.HACK_TIME * 60) + 5:
+		ShipSystems.crew_work(b, local, 1.0 / 60.0)
+	_check(not b.hacks.has(sh), "crew holding R tear the probe off")
+
+	# --- Bomb ward stops one bomb, then recharges; repair drones fix.
+	pr = await _pair("Firestarter", "WardTest")
+	a = pr[0]
+	b = pr[1]
+	var hm: int = _find(b, "hull")
+	await _frames(30)   # parts start with a little random cooldown
+	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "bomb ward stops a fire bomb")
+	_check(ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "the second ward stops the next one")
+	_check(not ShipSystems.ward_blocks(arena, _p("firebomb", a, "helm"), b, hm), "a third bomb gets through while wards recharge")
+	_check(not ShipSystems.ward_blocks(arena, _p("cannon", a, "helm"), b, hm), "wards ignore normal shots")
+	b.fires = {b.cells[hm]: 1.0}
+	b.set_module_hp(_find(b, "reactor"), 50.0)
+	await _frames(60 * 8)
+	_check(b.fires.is_empty(), "repair drone puts out a fire")
+	await _frames(60 * 4)
+	_check(b.hp[_find(b, "reactor")] > 50.0, "repair drone mends parts")
+
+	# --- Jump drive: Space charges, the ship jumps.
+	pr = await _pair("Ionizer", "Ranger", 300.0)
+	a = pr[0]
+	var p0: Vector3 = a.global_position
+	_occupy(a, "helm")
+	a.inputs["helm"] = {"jump": 1}
+	await _frames(5)
+	_check(a.jump_charge > 0.0, "Space at the helm starts a jump charge")
+	await _frames(int(Defs.JUMP_CHARGE * 60) + 10)
+	_check(a.global_position.distance_to(p0) > Defs.JUMP_FAKE_DISTANCE * 0.8, "the ship jumps after %d s" % Defs.JUMP_CHARGE)
+	var big = _spawn(0, "Lighthouse", Vector3(0, 800, 0))
+	await _frames(2)
+	_check(ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")

@@ -89,8 +89,14 @@ func _draw() -> void:
 		var np = _project(v, ship.global_position - ship.global_basis.z * 400.0)
 		if np != null:
 			draw_arc(np, 16.0, 0, TAU, 28, Color(0.55, 0.8, 1.0, 0.8), 2.0)
-		_text(Vector2(mid.x, rect.position.y + 120), "FREE FLIGHT   right click: LOCK ON to the enemy nearest your aim", 18, Color(1, 1, 1, 0.85))
-		_text(Vector2(mid.x, rect.position.y + 144), "mouse steers   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
+		# Centre the hint in the free space right of the sensor globe.
+		var hx: float = mid.x
+		if controller._split_on() and controller._globe.visible:
+			hx = maxf(mid.x, (controller._globe.position.x + controller._globe.size.x + rect.end.x) / 2.0)
+		if not controller._split_on():
+			return  # chase view: the HUD lines already list these keys
+		_text(Vector2(hx, rect.position.y + 120), "FREE FLIGHT   right click: LOCK ON to the enemy nearest your aim", 18, Color(1, 1, 1, 0.85))
+		_text(Vector2(hx, rect.position.y + 144), "mouse steers   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
 
 
 ## A little top-down and side picture of your ship's pose toward the target

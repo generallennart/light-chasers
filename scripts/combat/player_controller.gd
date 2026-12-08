@@ -29,6 +29,9 @@ var _look_pitch := -0.2
 var _walk_ship := 0
 ## Volleys: each click adds one; the host fires every charged gun of your seat.
 var _volley := 0
+var _jump_presses := 0    # Space presses at the helm (jump drive / cruise)
+var _det_hold := 0.0      # seconds K held at the helm
+var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
 var _volley_label: Label
@@ -44,6 +47,7 @@ var _place_panels: Callable
 var _freed_once := false
 var _tgt_panel: Control
 var _globe: Control
+var _was_ready := false
 var _incoming: Label
 ## Pilot: free flight steers toward a heading (mouse aim point, A/D turn);
 ## lock-on holds a pose toward the target (mouse turns it) while the keys
@@ -230,7 +234,20 @@ func _build_window(layer: CanvasLayer) -> void:
 
 func _place_volley_label() -> void:
 	var vs := get_viewport().get_visible_rect().size
-	_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
+	if _split and _split_on():
+		# Battle/duel view: centred in the free part of your ship view, right
+		# of your ship map, wrapped so it never crosses into the cards.
+		var left_w: float = _split._rects[0].size.x
+		var x0: float = 16.0 + 345.0 * Clarity.panel_scale() / 1.15 + 10.0
+		var w: float = maxf(300.0, left_w - x0 - 10.0)
+		_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_volley_label.custom_minimum_size = Vector2(w, 0)
+		_volley_label.size = Vector2(w, 0)
+		_volley_label.position = Vector2(x0, vs.y - 20.0 - _volley_label.get_combined_minimum_size().y)
+	else:
+		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_volley_label.custom_minimum_size = Vector2(520, 0)
+		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
 
 
 ## Called by the arena when one of YOUR shots lands (or misses).
@@ -277,7 +294,7 @@ func _ping_crosshair() -> void:
 			best_t = t
 			hit_ship = s
 	var hit_rock := false
-	for rk in arena.rocks:
+	for rk in arena.rocks_near(from):
 		var t: float = _ray_sphere(from, dir, rk[0], rk[1])
 		if t > 0.0 and t < best_t:
 			best_t = t
@@ -433,6 +450,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pilot_toggle_lock()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and _my().get("seat", "") == "helm":
 		_face_raw = Vector3.ZERO
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _my().get("seat", "") == "helm":
+		_jump_presses += 1
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
 		_call("cycle_cp_mode")
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -519,18 +538,29 @@ func _process(delta: float) -> void:
 	# Sensor globe: top left in the split views; in the chase view next to
 	# your ship panel.
 	if _split_on():
-		_globe.position = Vector2(12, 12)
+		_globe.position = Vector2(12, 12 + Clarity.top_reserved)
 	else:
 		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
+	if _split_on() and _globe.visible:
+		Clarity.under_globe = _globe.position.y + _globe.size.y + 10.0
+		Clarity.under_globe_x = 20.0
+	else:
+		# Chase view: the globe sits at the bottom next to your ship map, so
+		# the status lines go just above the globe.
+		Clarity.under_globe = _globe.position.y - 80.0
+		Clarity.under_globe_x = _globe.position.x + 8.0
+		if _hud.position.y + _hud.size.y > Clarity.under_globe:
+			Clarity.under_globe_x = maxf(Clarity.under_globe_x, _hud.position.x + _hud.size.x + 24.0)
 	# Split view: the ship headers own the top of the screen, so the HUD text
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
-	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 24.0 - _hud.size.y) if _split_on() else Vector2(20, 16)
+	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 24.0 - _hud.size.y) if _split_on() else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
 	_update_volley_label()
+	_place_volley_label()
 	var me := _my()
 	var inside_ship = arena.ships.get(me.get("walk", 0))
 	_window.visible = inside_ship != null
@@ -580,6 +610,9 @@ func _update_volley_label() -> void:
 			strip.append("%s %s" % [{"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}.get(st, st), "READY" if c >= 1.0 else "%d%%" % roundi(c * 100)])
 		lines.append("   ".join(strip))
 		lines.append(_control_line(ship, seat))
+		var sys_line := _systems_line(ship, seat)
+		if sys_line != "":
+			lines.append(sys_line)
 		# Gunners see what the pilot is doing: their firing arcs depend on it.
 		if seat != "helm" and ship.helm_mode == "lock":
 			var lt = arena.ships.get(ship.target_id)
@@ -594,7 +627,11 @@ func _update_volley_label() -> void:
 		lines.append(vt)
 	_volley_label.text = "\n".join(lines)
 	_incoming.text = _fx.incoming_text()
-	_volley_label.modulate = Color("8ccbff") if lines and lines[0].begins_with("VOLLEY READY") else Color(1.0, 0.9, 0.5)
+	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
+	if ready and not _was_ready:
+		Clarity.sound("ui_volley_ready")
+	_was_ready = ready
+	_volley_label.modulate = Color("8ccbff") if ready else Color(1.0, 0.9, 0.5)
 
 
 func _physics_process(delta: float) -> void:
@@ -629,8 +666,24 @@ func _physics_process(delta: float) -> void:
 		input = {}
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
+		# Space: jump at a jump point, cruise elsewhere. K held: detonate charges.
+		input["jump"] = _jump_presses
+		input["cruise"] = Input.is_physical_key_pressed(KEY_SPACE)
+		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
+			var before := _det_hold
+			_det_hold += delta
+			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
+				_detonates += 1
+				_show_notice("CHARGES DETONATED")
+			elif _det_hold < Defs.DETONATE_HOLD:
+				_show_notice("Keep holding K to DETONATE the explosive charges (%d%%)" % roundi(_det_hold / Defs.DETONATE_HOLD * 100))
+		else:
+			_det_hold = 0.0
+		input["detonate"] = _detonates
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
+		# Tractor beam: pulls by default, Q held pushes.
+		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 	_auto_wait -= delta
 	if _autofire.get(seat, false) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
@@ -719,6 +772,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
 	var hz: String = Hazards.work_label(ship, _walk_pos) if friendly else ""
+	if hz == "" and friendly:
+		hz = ShipSystems.work_label(ship, _walk_pos)
 	if friendly:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if me.get("carry", 0) == 1:
@@ -944,6 +999,41 @@ func _pod_hint(ship: Node) -> String:
 
 
 ## CONTROL line: budget, the pilot's priority and what is switched off.
+## Jump drive, cruise, tractor, beam array, ion and hack state for a station.
+func _systems_line(ship: Node, seat: String) -> String:
+	var out := []
+	if seat == "helm":
+		if ship.jump_charge > 0.0:
+			out.append("JUMP CHARGING %d%%  (Space cancels)" % roundi(ship.jump_charge * 100))
+		elif ship.cruise:
+			out.append("CRUISE")
+		elif ship.jump_note != "":
+			out.append("SPACE: " + ship.jump_note)
+		if ship.count_alive("charge") > 0:
+			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
+	var has_tractor := false
+	var has_array := false
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and ship.hp[i] > 0.0:
+			has_tractor = has_tractor or ship.types[i] == "tractor"
+			has_array = has_array or ship.types[i] == "aperture"
+	if has_tractor:
+		out.append(("TRACTOR HOLDING %s  (Q push, click lets go)" % ship.tractor_on.to_upper()) if ship.tractor_on != "" else "TRACTOR: click to grab (300 m)")
+	if has_array:
+		var dps: float = 0.0
+		for i in ship.types.size():
+			if ship.seat_of[i] == seat and ship.types[i] == "aperture":
+				dps = maxf(dps, ShipSystems.array_dps(ship, i))
+		var st := "OVERHEATED: crew must vent it (R)" if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
+		out.append("BEAM ARRAY %d/s  heat %d%%  %s" % [roundi(dps), roundi(ship.array_heat), st])
+	if not ship.hacks.is_empty():
+		var names := []
+		for k in ship.hacks:
+			names.append("%s%s" % [ship.types[ship.hacks[k][3]].to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])
+		out.append("ENEMY PROBE ON: %s (crew: hold R on it)" % ", ".join(names))
+	return "   ".join(out)
+
+
 func _control_line(ship: Node, seat: String) -> String:
 	var mode: String = Defs.CP_MODES[clampi(ship.cp_mode, 0, Defs.CP_MODES.size() - 1)].name
 	var line := "CONTROL %d / %d   %s" % [ship.cp_used, ship.cp_supply(), mode]

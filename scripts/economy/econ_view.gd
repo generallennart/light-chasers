@@ -1,0 +1,251 @@
+extends Node
+## What every machine sees of the economy: mining beams, shrinking rocks,
+## wrecks, the storage HUD and the shipyard panel (Y). Fed by the host's
+## snapshots (Economy._snapshot) a few times a second.
+
+const ShipScript := preload("res://scripts/combat/combat_ship.gd")
+const EconHud := preload("res://scripts/economy/econ_hud.gd")
+
+var econ: Node                     # Economy
+var snap: Dictionary = {}
+var _beam_nodes: Array = []
+var _wreck_nodes: Dictionary = {}  # id -> Node3D
+var _rock_dull: StandardMaterial3D
+var _rock_mats: Dictionary = {}
+var _rocks_dressed := false
+var hud: Control
+var _layer: CanvasLayer
+var _headless := DisplayServer.get_name() == "headless"
+
+
+func _ready() -> void:
+	name = "View"
+	if _headless:
+		return
+	_layer = CanvasLayer.new()
+	_layer.layer = 5
+	add_child(_layer)
+	hud = EconHud.new()
+	hud.view = self
+	_layer.add_child(hud)
+	_rock_dull = StandardMaterial3D.new()
+	_rock_dull.albedo_color = Color("2c2a28")
+	_rock_dull.roughness = 1.0
+	for m in EconDefs.MATERIALS:
+		var mat := StandardMaterial3D.new()
+		var col: Color = EconDefs.MATERIALS[m].color
+		mat.albedo_color = Color("6d6258").lerp(col, 0.35)
+		mat.roughness = 0.95
+		_rock_mats[m] = mat
+	_dress_rocks.call_deferred()
+
+
+func arena() -> Node:
+	return econ.arena
+
+
+## Rocks get a material look: Ferrite rocks carry little square studs, ice
+## rocks small droplets and an amber tint. Shape is the cue, the muted tint
+## only backs it up. Rock nodes are unit rocks scaled by their radius.
+func _dress_rocks() -> void:
+	var nodes: Array = arena().get("rock_nodes") if "rock_nodes" in arena() else []
+	if nodes.size() != econ.rock_info.size():
+		return
+	_rocks_dressed = true
+	for i in nodes.size():
+		var rock: Node3D = nodes[i]
+		var m: String = econ.rock_info[i].material
+		if not EconDefs.MATERIALS.has(m):
+			continue
+		if m == "volatiles":
+			for c in rock.get_children():
+				if c is MeshInstance3D:
+					c.material_override = _rock_mats[m]
+		rock.set_meta("r0", rock.scale)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 77 + i
+		var stud_mat := StandardMaterial3D.new()
+		stud_mat.albedo_color = EconDefs.MATERIALS[m].color.lightened(0.2)
+		stud_mat.emission_enabled = true
+		stud_mat.emission = EconDefs.MATERIALS[m].color
+		stud_mat.emission_energy_multiplier = 0.3
+		var r: float = maxf(rock.scale.x, 0.1)
+		for k in 6:
+			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+			var stud := MeshInstance3D.new()
+			var size := clampf(r * 0.22, 0.8, 3.0) / r   # in the rock's unit space
+			if m == "ferrite":
+				var bm := BoxMesh.new()
+				bm.size = Vector3.ONE * size
+				stud.mesh = bm
+			else:
+				var sm := SphereMesh.new()
+				sm.radius = size * 0.5
+				sm.height = size * 1.4
+				stud.mesh = sm
+			stud.material_override = stud_mat
+			stud.position = dir * 0.9
+			stud.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
+			stud.name = "Stud%d" % k
+			stud.set_meta("stud", true)
+			rock.add_child(stud)
+
+
+## Snapshot from the host (Economy._snapshot).
+@rpc("authority", "call_local", "unreliable_ordered")
+func receive(data: Dictionary) -> void:
+	snap = data
+	if not multiplayer.is_server():
+		var amounts: PackedFloat32Array = data.get("rocks", PackedFloat32Array())
+		for i in mini(amounts.size(), econ.rock_info.size()):
+			econ.rock_info[i].amount = amounts[i]
+	_update_rocks()
+
+
+func _update_rocks() -> void:
+	if _headless or not _rocks_dressed:
+		return
+	var nodes: Array = arena().rock_nodes
+	for i in nodes.size():
+		var r: Dictionary = econ.rock_info[i]
+		var rock: Node3D = nodes[i]
+		if r.start <= 0.0:
+			continue
+		var frac: float = clampf(r.amount / r.start, 0.0, 1.0)
+		# Mined rocks shrink, and an empty one turns dull and loses its studs.
+		rock.scale = rock.get_meta("r0", Vector3.ONE) * lerpf(0.55, 1.0, pow(frac, 0.5))
+		if frac <= 0.001 and not rock.has_meta("dull"):
+			rock.set_meta("dull", true)
+			for c in rock.get_children():
+				if c.has_meta("stud"):
+					c.visible = false
+				elif c is MeshInstance3D:
+					c.material_override = _rock_dull
+
+
+func _process(_delta: float) -> void:
+	if _headless:
+		return
+	_draw_beams()
+	for id in _wreck_nodes:
+		_wreck_nodes[id].rotate_y(0.02 * _delta)
+
+
+# --- Mining beams ---------------------------------------------------------------
+
+func _draw_beams() -> void:
+	var list: Array = snap.get("beams", [])
+	while _beam_nodes.size() < list.size():
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.18
+		cm.bottom_radius = 0.18
+		cm.height = 1.0
+		cm.radial_segments = 6
+		mi.mesh = cm
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mi.material_override = mat
+		add_child(mi)
+		_beam_nodes.append(mi)
+	for k in _beam_nodes.size():
+		var mi: MeshInstance3D = _beam_nodes[k]
+		if k >= list.size():
+			mi.visible = false
+			continue
+		var b: Array = list[k]
+		var s = arena().ships.get(b[0])
+		if s == null or b[1] >= s.cells.size():
+			mi.visible = false
+			continue
+		var from: Vector3 = s.global_transform * s.cell_pos(b[1])
+		var to: Vector3
+		var col: Color
+		if b[2] == "rock":
+			if b[3] >= arena().rocks.size():
+				mi.visible = false
+				continue
+			to = arena().rocks[b[3]][0]
+			to = to + (from - to).normalized() * arena().rocks[b[3]][1] * 0.8
+			col = EconDefs.MATERIALS.get(econ.rock_info[b[3]].material, EconDefs.MATERIALS.ferrite).color
+		else:
+			if not _wreck_nodes.has(b[3]):
+				mi.visible = false
+				continue
+			to = _wreck_nodes[b[3]].global_position
+			col = Color("d8d4c8")
+		var len := from.distance_to(to)
+		if len < 0.5:
+			mi.visible = false
+			continue
+		mi.visible = true
+		# Steady, muted, a slow shimmer only: fast flashes mean danger.
+		var mat: StandardMaterial3D = mi.material_override
+		mat.albedo_color = Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k))
+		mi.global_position = (from + to) * 0.5
+		var up := (to - from).normalized()
+		var side := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
+		mi.global_basis = Basis(side, up, side.cross(up)).scaled(Vector3(1, len, 1))
+
+
+# --- Wrecks ----------------------------------------------------------------------
+
+@rpc("authority", "call_local", "reliable")
+func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basis) -> void:
+	if _headless:
+		return
+	var root := Node3D.new()
+	root.name = "Wreck%d" % id
+	add_child(root)
+	root.global_position = pos
+	root.global_basis = basis
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.11, 0.1, 0.1)
+	mat.emission_enabled = true
+	mat.emission = Color("d8d4c8")
+	mat.emission_energy_multiplier = 0.05
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id
+	if cells.is_empty():
+		# Spilled cargo: a few loose crates.
+		for k in 4:
+			cells.append(Vector3i(rng.randi_range(-1, 1), rng.randi_range(-1, 1), rng.randi_range(-1, 1)))
+	for c in cells:
+		if rng.randf() < 0.3:
+			continue  # Bits of the ship are simply gone.
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3.ONE * ShipScript.CELL * 0.75
+		mi.mesh = bm
+		mi.material_override = mat
+		mi.position = (Vector3(c) * 1.15 + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3))) * ShipScript.CELL
+		mi.rotation = Vector3(rng.randf() * 0.6, rng.randf() * 0.6, rng.randf() * 0.6)
+		root.add_child(mi)
+	var tag := Label3D.new()
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
+	tag.font_size = 48
+	tag.modulate = Color("d8d4c8", 0.8)
+	tag.name = "Tag"
+	tag.text = "WRECK"
+	root.add_child(tag)
+	_wreck_nodes[id] = root
+
+
+@rpc("authority", "call_local", "reliable")
+func wreck_removed(id: int) -> void:
+	if _wreck_nodes.has(id):
+		_wreck_nodes[id].queue_free()
+		_wreck_nodes.erase(id)
+
+
+func wreck_value(id: int) -> float:
+	var w = snap.get("wrecks", {}).get(id)
+	return w[2] if w else 0.0
+
+
+@rpc("authority", "call_local", "reliable")
+func notice(text: String) -> void:
+	if hud:
+		hud.notice(text)

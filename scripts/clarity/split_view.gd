@@ -37,6 +37,9 @@ var more := 0                        # relevant enemies without a card
 var hover_ship: Node = null
 var hover_tile := -1
 var hover_card := -1                 # card whose title bar is under the cursor
+## Right column when no ship is on a card (nothing sensed nearby): the
+## galaxy HUD draws the system map there, else a short note.
+var idle_rect := Rect2()
 var hit_tile := -1                   # what a shot from your ship would really hit
 var hit_shield := false              # ...or a shield arc that faces you first
 ## World point under the cursor that gunners aim at (with lead), or null.
@@ -96,7 +99,10 @@ func _layout(n_cards: int) -> void:
 		shown = 1
 	for i in range(1, VIEWS):
 		_rects[i] = Rect2()
-	if shown == 1:
+	idle_rect = Rect2()
+	if n_cards == 0:
+		idle_rect = Rect2(x, 0, w, vs.y)
+	elif shown == 1:
 		_rects[1] = Rect2(x, 0, w, vs.y)
 	else:
 		# Primary card big, the rest share the bottom.
@@ -144,6 +150,10 @@ func _pick_cards() -> void:
 		var s = arena.ships[id]
 		if not s.alive or s.team == mine.team:
 			continue
+		# Galaxy match: never a card for what your sensors don't see (a lock
+		# on a ship 40 km away in another system shows nothing useful).
+		if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
+			continue
 		var d: float = s.global_position.distance_to(mine.global_position)
 		var score := d
 		if s == locked:
@@ -161,6 +171,9 @@ func _pick_cards() -> void:
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team != mine.team and s.global_position.distance_to(mine.global_position) < bd:
+				# Galaxy match: only what your team's sensors see in this system.
+				if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
+					continue
 				bd = s.global_position.distance_to(mine.global_position)
 				best = s
 		if best:
@@ -234,7 +247,9 @@ func _place_cameras(delta: float, seat: String) -> void:
 		# Pilot camera (controls thread): level horizon, see player_controller.pilot_cam.
 		_cams[0].global_transform = controller.pilot_cam(mine, delta)
 		_cams[0].fov = 70.0
-		_cams[0].h_offset = 0.0
+		# Slide your ship right, clear of the ship map bottom left; far things
+		# (the aim point, the target) barely move.
+		_cams[0].h_offset = -r * 0.45 * controller._zoom
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
@@ -401,6 +416,13 @@ func _draw() -> void:
 		if _rects[c + 1].size.x > 0.0:
 			_card(c, font)
 	_shooters(font)
+	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
+		var c := idle_rect.get_center()
+		draw_rect(idle_rect, Color(0.02, 0.03, 0.06, 0.6))
+		for k in 3:
+			var t: String = ["NO CONTACTS", "No enemy in sensor range (%.1f km)." % (Globe.SENSOR_RANGE / 1000.0), "Enemies appear here as cards when they come close or shoot at you."][k]
+			var fs: int = [22, 15, 15][k]
+			_label(font, c + Vector2(-font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x / 2.0, -20.0 + k * 26.0), t, Color(1, 1, 1, 0.8 if k == 0 else 0.6), fs)
 	# Hovered tile, in every view that shows it, so a click on a card is
 	# visibly the same tile on the real ship in the big view.
 	if hover_ship and hover_tile >= 0:
@@ -549,14 +571,27 @@ func _brackets(font: Font) -> void:
 func _own_header(font: Font) -> void:
 	var hr := _rects[0]
 	var title: String = "YOUR SHIP  " + mine.display_name()
-	_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, 32), title, Color("38d0ff"), 22)
-	var line2 := "Hull %d%%   %s" % [roundi(mine.health_fraction() * 100), mine.parts_summary()]
-	_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 54), line2, Color(0.9, 0.9, 0.95), 14)
+	_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, 32), title, Clarity.glow(mine.team), 22)
+	# Parts list right-aligned, wrapped so it stays clear of the economy bar
+	# and globe on the left (big ships list many parts).
+	var max_w := hr.size.x - 470.0
+	var parts: PackedStringArray = ("Hull %d%%   %s" % [roundi(mine.health_fraction() * 100), mine.parts_summary()]).split("   ", false)
+	var rows: Array[String] = [""]
+	for part in parts:
+		var tryl: String = (rows[-1] + "   " + part) if rows[-1] != "" else part
+		if rows[-1] != "" and font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > max_w:
+			rows.append(part)
+		else:
+			rows[-1] = tryl
+	var ly := 54.0
+	for row in rows:
+		_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, ly), row, Color(0.9, 0.9, 0.95), 14)
+		ly += 17.0
 	if mine.shield_max > 0.0:
 		var w := 220.0
 		var bx := hr.end.x - 18.0 - w
-		draw_rect(Rect2(bx, 62, w, 7), Color(0.15, 0.15, 0.25))
-		draw_rect(Rect2(bx, 62, w * clampf(mine.shield_hp / mine.shield_max, 0.0, 1.0), 7), Color(0.6, 0.5, 1.0))
+		draw_rect(Rect2(bx, ly - 9.0, w, 7), Color(0.15, 0.15, 0.25))
+		draw_rect(Rect2(bx, ly - 9.0, w * clampf(mine.shield_hp / mine.shield_max, 0.0, 1.0), 7), Color(0.6, 0.5, 1.0))
 
 
 ## One target card's overlay: title bar (click to lock), stats, shield, the

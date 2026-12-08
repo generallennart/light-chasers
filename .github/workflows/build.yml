@@ -35,6 +35,18 @@ jobs:
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
+        run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
+
+      - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
+        run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+
+      - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
+        run: bash tools/econ_test.sh godot
+
+      - name: Greed test (farming-only team, Behemoth timing, informational)
+        run: bash tools/econ_test.sh godot greed || true
+
       - name: Balance sim (bots, 20 simulated minutes, informational)
         run: tools/balance_sim.sh godot 1200 || true
 

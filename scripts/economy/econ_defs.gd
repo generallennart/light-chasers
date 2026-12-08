@@ -1,0 +1,164 @@
+class_name EconDefs
+## Every economy number in one place (design bible, "Thin slice for code":
+## https://claude.ai/artifact/JRkh5V97NibJqsbQs6DuLR). Units: value (1 Ferrite
+## = 1), material units, seconds, metres. All are first guesses for playtests.
+
+## Materials. Shape is the cue players learn; colour is muted and never alone
+## (clarity thread checked these for deuteranopia and protanopia).
+const MATERIALS := {
+	"ferrite":   {"name": "Ferrite",   "value": 1, "icon": "square",  "color": Color("9aa0a6")},
+	"volatiles": {"name": "Volatiles", "value": 2, "icon": "droplet", "color": Color("7a5a30")},
+}
+## The thin slice mines only these two.
+const SLICE := ["ferrite", "volatiles"]
+
+## Recipes from the bible's parts catalogue. Materials outside the slice are
+## paid in slice materials of the same value until they can be mined
+## (see SUBSTITUTE), so every price already has its final value.
+const RECIPES := {
+	"hull":     {"ferrite": 4},
+	"armor":    {"ferrite": 10},
+	"helm":     {"ferrite": 30, "lumen": 10},
+	"bridge":   {"ferrite": 60, "lumen": 30},
+	"command":  {"ferrite": 150, "coil": 30, "focus": 5},
+	"reactor":  {"ferrite": 20, "lumen": 20},
+	"thruster": {"ferrite": 10, "volatiles": 5},
+	"shield":   {"ferrite": 20, "lumen": 20},
+	"laser":    {"ferrite": 15, "lumen": 15},
+	"cannon":   {"ferrite": 30, "lumen": 5},
+	"rocket":   {"ferrite": 20, "lumen": 5, "volatiles": 5},
+	"pd":       {"ferrite": 15, "lumen": 5},
+	"clone":    {"ferrite": 20, "biomass": 20},
+	"medbay":   {"ferrite": 20, "biomass": 15},
+	"pod":      {"ferrite": 30, "lumen": 5, "volatiles": 5},
+	"mining":   {"ferrite": 20, "lumen": 10},
+	"cargo":    {"ferrite": 15},
+	"refinery": {"ferrite": 60, "lumen": 20},
+	"dock":     {"ferrite": 60},
+	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
+}
+## Value-neutral stand-ins (Lumen 3 = 1 Ferrite + 1 Volatiles, and so on).
+const SUBSTITUTE := {
+	"lumen":   {"ferrite": 1, "volatiles": 1},
+	"biomass": {"volatiles": 1},
+	"exotics": {"ferrite": 4, "volatiles": 3},
+	"alloy":   {"ferrite": 3, "volatiles": 1},
+	"coil":    {"ferrite": 3, "volatiles": 1},
+	"charge":  {"ferrite": 1, "volatiles": 2},
+	"gel":     {"ferrite": 1, "volatiles": 3},
+	"focus":   {"ferrite": 6, "volatiles": 6},
+}
+## Built first when a print cannot be paid in full, so a ship with ghost
+## parts can always fly.
+const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster"]
+
+# --- Gathering ------------------------------------------------------------------
+## Value per second per mining laser on a good source (45 per minute).
+const MINING_VALUE_PER_S := 0.75
+const MINING_RANGE := 120.0
+## Raw takes 3x the space of refined. A cargo bay holds 180 refined units.
+const RAW_SPACE := 3.0
+const CARGO_PER_TILE := 180.0
+## Rocks: share that are ice (Volatiles), and units per m^2 of radius.
+const ICE_SHARE := 0.35
+const ROCK_UNITS_PER_R2 := 9.0
+## Abundance knob names -> multiplier on rock amounts.
+const ABUNDANCE := {"absent": 0.0, "scarce": 0.5, "normal": 1.0, "rich": 2.0}
+
+# --- Bases ----------------------------------------------------------------------
+const DOCK_RANGE := 100.0
+const UNLOAD_RATE := 40.0          # units per second moved from a docked ship
+## Refined units per second per refinery tile on a base. The bible's Outpost
+## does 2/s; with three tiles a team of four farmers is not throttled.
+const REFINE_PER_TILE := 2.0
+## A docked ship is repaired and its ghost parts filled at the printing rate.
+const DOCK_REPAIR_HP := 30.0       # HP per second per damaged part
+
+# --- Printing -------------------------------------------------------------------
+const PRINT_VALUE_PER_S := 20.0
+## No free fallback ships (G, 2026-12-07). Each player starts in a ship, and
+## the base holds spare ships equal to 51% of the team's players, rounded
+## (2 for 3 players, 2 for 4). A dead player respawns at base and takes a
+## spare, or joins a teammate. Dying early is cheap, dying a lot is not.
+const SPARE_SHARE := 0.51
+## Starting and spare ships alternate through this list.
+const START_SHIPS := ["Gleaner", "Wayfarer"]
+const START_BANK := 1500
+## Starting ships and spares come with fuel for this many jumps in their
+## tanks (no cargo needed); after that a jump burns refined Volatiles.
+const START_JUMPS := 2
+## How the starting bank splits by value: the rest is Volatiles.
+const START_FERRITE_SHARE := 0.6
+
+# --- Salvage --------------------------------------------------------------------
+const WRECK_LIFE := 1200.0
+const WRECK_FADE_TO := 0.5
+## Share of a wreck's full value (paid parts, cargo, loaded ammo) a salvager
+## gets back. G: your own wreck returns nearly everything; anyone else gets
+## a decreased but still good return (knob econ_salvage_enemy).
+const SALVAGE_OWN := 0.95
+const SALVAGE_ENEMY := 0.35
+
+# --- Ammo -----------------------------------------------------------------------
+## Cost per shot. Rockets are a placeholder in slice materials until Charge
+## and Lumen exist (bible: 2 Charge + 4 Volatiles + 2 Lumen = 24 value).
+const AMMO := {
+	"cannon": {"name": "shell",  "cost": {"ferrite": 3, "volatiles": 2}},
+	"rocket": {"name": "rocket", "cost": {"ferrite": 6, "volatiles": 9}},
+}
+const MAGAZINE := 3
+## Crew reload a launcher from the ship's own cargo this often.
+const RELOAD_TIME := 3.0
+
+
+# --- Helpers --------------------------------------------------------------------
+
+static func knob(key: String, fallback):
+	return Net.settings.get(key, fallback)
+
+
+## Slice materials needed for one part.
+static func part_cost(type: String) -> Dictionary:
+	var out := {}
+	var recipe: Dictionary = RECIPES.get(type, {"ferrite": 10})
+	for m in recipe:
+		var n: int = recipe[m]
+		if MATERIALS.has(m):
+			out[m] = out.get(m, 0) + n
+		else:
+			for s in SUBSTITUTE[m]:
+				out[s] = out.get(s, 0) + n * SUBSTITUTE[m][s]
+	return out
+
+
+static func value_of(cost: Dictionary) -> float:
+	var v := 0.0
+	for m in cost:
+		v += cost[m] * MATERIALS[m].value
+	return v
+
+
+static func add_to(into: Dictionary, cost: Dictionary, times := 1.0) -> void:
+	for m in cost:
+		into[m] = into.get(m, 0.0) + cost[m] * times
+
+
+## Whole design, including full magazines.
+static func design_cost(d: Dictionary) -> Dictionary:
+	var out := {}
+	for c in d.cells:
+		if c.size() > 7 and c[7]:
+			continue  # ghost: planned, not built
+		add_to(out, part_cost(c[0]))
+		if AMMO.has(c[0]):
+			add_to(out, AMMO[c[0]].cost, MAGAZINE)
+	return out
+
+
+static func design_value(d: Dictionary) -> float:
+	return value_of(design_cost(d))
+
+
+static func print_time(value: float) -> float:
+	return value / PRINT_VALUE_PER_S
+

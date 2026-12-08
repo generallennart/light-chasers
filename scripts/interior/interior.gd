@@ -273,7 +273,12 @@ static func module_label(type: String) -> String:
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
 		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
-		"hull": "", "armor": "ARMOUR"}.get(type, type.to_upper())
+		"hull": "", "armor": "ARMOUR",
+		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
+		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
+		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
+		"charge": "EXPLOSIVE CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L",
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "REPAIR DRONES"}.get(type, type.to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------
@@ -404,14 +409,23 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var type: String = ship.types[i]
 	if type in STRUCTURE:
 		return
-	var col: Color = Defs.MODULES[type].color
+	# Tinted toward the team's hull colour like outside, so a laser room in a
+	# blue ship never reads as a red-team object (labels name the machine).
+	var col: Color = Defs.MODULES[type].color.lerp(Clarity.hull(ship.team), 0.55)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.emission_enabled = true
 	mat.emission = col
 	mat.emission_energy_multiplier = 0.4
 	var root := _deck(ship.cells[i].y)
-	var node := _box(floor_center + Vector3(-0.3, 0.6, -0.3), Vector3(1.3, 1.2, 1.3), mat, root)
+	mat.vertex_color_use_as_albedo = true
+	# Same model as the part on the hull (Art), shrunk to a machine standing in
+	# the lower 40% of the room: the shield generator inside IS the one outside.
+	var part := Art.machine(type, ship.team, mat, Art.part_facing(ship, i))
+	var node: Node3D = part.root
+	node.scale *= ship.CELL
+	node.position = floor_center + Vector3(-0.3, (node.position.y + 0.5) * ship.CELL, -0.3)
+	root.add_child(node)
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat", "gun3": "GUNNER 3 seat", "gun4": "GUNNER 4 seat"}.get(seat, "") if seat != "" else "")
@@ -424,7 +438,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	label.modulate = col.lightened(0.4)
 	label.position = node.position + Vector3(0, 1.3, 0)
 	root.add_child(label)
-	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col}
+	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col, "part": part}
 
 
 func _process(_delta: float) -> void:
@@ -442,7 +456,7 @@ func _process(_delta: float) -> void:
 				broken = true
 		var n: Dictionary = _tile_nodes[t]
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
-		# Thin air tints the room (FTL): pink below half, red when deadly.
+		# Thin air tints the room blue below half, pulsing when deadly.
 		var a: float = ship.air.get(t, 100.0)
 		var thin := Color(0.15, 0.3, 1.0) * clampf((50.0 - a) / 50.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
 		n.floor.emission = Color(1.0, 0.1, 0.05) * flash * 0.6 + thin
@@ -461,6 +475,7 @@ func _process(_delta: float) -> void:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var mat: StandardMaterial3D = m.mat
+		Art.set_wrecked(m.part, frac <= 0.0)
 		if frac <= 0.0:
 			# Wrecked: black, with a fire-like flicker. Repair brings it back.
 			mat.albedo_color = Color(0.08, 0.07, 0.07)

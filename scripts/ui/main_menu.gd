@@ -18,6 +18,12 @@ var _enemy_ship: OptionButton
 var _duel_row: HBoxContainer
 var _swap: CheckBox
 var _fleet_info: Label
+var _mode: OptionButton
+var _galaxy_row: HBoxContainer
+var _teams: OptionButton
+var _pirates: OptionButton
+var _economy: OptionButton
+var _scenario_row: HBoxContainer
 
 
 func _ready() -> void:
@@ -107,6 +113,52 @@ func _build_ui() -> void:
 	bots_row.add_child(_bots)
 	box.add_child(bots_row)
 
+	# Mode: the real game (galaxy match) or a quick test fight.
+	if not Net.settings.has("mode"):
+		Net.settings.mode = "galaxy"
+	var mode_row := HBoxContainer.new()
+	var mode_label := Label.new()
+	mode_label.text = "Mode:"
+	mode_row.add_child(mode_label)
+	_mode = OptionButton.new()
+	_mode.add_item("Galaxy match: systems, bases, the Core")
+	_mode.add_item("Test fight: pick a scenario")
+	_mode.selected = 0 if Net.settings.mode == "galaxy" else 1
+	_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mode.item_selected.connect(func(i): Net.settings.mode = "galaxy" if i == 0 else "test"; _refresh_fleet())
+	mode_row.add_child(_mode)
+	box.add_child(mode_row)
+	_galaxy_row = HBoxContainer.new()
+	var tl := Label.new()
+	tl.text = "Teams:"
+	_galaxy_row.add_child(tl)
+	_teams = OptionButton.new()
+	for k in [2, 3, 4]:
+		_teams.add_item("%d" % k)
+	_teams.selected = clampi(int(Net.settings.get("teams", 2)) - 2, 0, 2)
+	_teams.item_selected.connect(func(i): Net.settings.teams = i + 2)
+	_galaxy_row.add_child(_teams)
+	var pl := Label.new()
+	pl.text = "  Pirates:"
+	_galaxy_row.add_child(pl)
+	_pirates = OptionButton.new()
+	for k in ["Off", "Normal", "Heavy"]:
+		_pirates.add_item(k)
+	_pirates.selected = clampi(int(Net.settings.get("pirates", 1)), 0, 2)
+	_pirates.item_selected.connect(func(i): Net.settings.pirates = i)
+	_galaxy_row.add_child(_pirates)
+	var el := Label.new()
+	el.text = "  Economy:"
+	_galaxy_row.add_child(el)
+	_economy = OptionButton.new()
+	for k in ["On", "Off"]:
+		_economy.add_item(k)
+	_economy.selected = 0 if bool(Net.settings.get("economy", true)) else 1
+	_economy.tooltip_text = "On: mine, refine, print ships, pay for ammo and jump fuel.\nOff: free rebuilds, like the test fights."
+	_economy.item_selected.connect(func(i): Net.settings.economy = i == 0)
+	_galaxy_row.add_child(_economy)
+	box.add_child(_galaxy_row)
+
 	# Scenario: which fleets fight (host only). See scripts/builder/scenarios.gd.
 	var sc_row := HBoxContainer.new()
 	var sc_label := Label.new()
@@ -120,6 +172,7 @@ func _build_ui() -> void:
 	_scenario.item_selected.connect(func(i): Net.settings.scenario = i; _refresh_fleet())
 	sc_row.add_child(_scenario)
 	box.add_child(sc_row)
+	_scenario_row = sc_row
 	_duel_row = HBoxContainer.new()
 	_my_ship = _ship_picker("my_ship")
 	_enemy_ship = _ship_picker("enemy_ship")
@@ -159,8 +212,15 @@ func _ship_picker(key: String) -> OptionButton:
 
 
 func _refresh_fleet() -> void:
-	_duel_row.visible = int(Net.settings.get("scenario", 0)) == Scenarios.DUEL
-	_fleet_info.text = Scenarios.describe(Net.settings)
+	var galaxy: bool = Net.settings.get("mode", "galaxy") == "galaxy"
+	_galaxy_row.visible = galaxy
+	_scenario_row.visible = not galaxy
+	_swap.visible = not galaxy
+	_duel_row.visible = not galaxy and int(Net.settings.get("scenario", 0)) == Scenarios.DUEL
+	if galaxy:
+		_fleet_info.text = "3-5 solar systems, one Outpost and Core per team. Steal a Core and hold it 5 minutes, or destroy every enemy ship and base. M opens the map."
+	else:
+		_fleet_info.text = Scenarios.describe(Net.settings)
 
 
 func _refresh_games(games: Array) -> void:
@@ -237,7 +297,27 @@ func _handle_command_line() -> void:
 	for a in args:
 		if a.begins_with("--name="):
 			_name_edit.text = a.trim_prefix("--name=")
+		elif a == "--galaxy":
+			Net.settings.mode = "galaxy"
+		elif a == "--test-mode":
+			Net.settings.mode = "test"
+		elif a.begins_with("--teams="):
+			Net.settings.teams = clampi(int(a.trim_prefix("--teams=")), 2, 4)
+		elif a.begins_with("--seed="):
+			Net.settings.galaxy_seed = int(a.trim_prefix("--seed="))
+		elif a.begins_with("--systems="):
+			Net.settings.systems = clampi(int(a.trim_prefix("--systems=")), 3, 5)
+		elif a == "--no-economy":
+			Net.settings.economy = false
+			_economy.selected = 1
+		elif a.begins_with("--pirates="):
+			Net.settings.pirates = clampi(int(a.trim_prefix("--pirates=")), 0, 2)
+		elif a.begins_with("--core-countdown="):
+			Net.settings.core_countdown = float(a.trim_prefix("--core-countdown="))
+		elif a.begins_with("--raid-minute="):
+			Net.settings.bot_raid_minute = float(a.trim_prefix("--raid-minute="))
 		elif a.begins_with("--scenario="):
+			Net.settings.mode = "test"
 			Net.settings.scenario = clampi(int(a.trim_prefix("--scenario=")), 0, Scenarios.LIST.size() - 1)
 			_scenario.selected = Net.settings.scenario
 			_refresh_fleet()
