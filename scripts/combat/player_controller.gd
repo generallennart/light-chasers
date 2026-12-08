@@ -984,7 +984,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 func _pod_hint(ship: Node) -> String:
 	var bay: int = ship.types.find("pod")
 	if bay >= 0 and not ship.is_online(bay):
-		return "BOARDING POD has no CONTROL: the pilot sets BOARDING priority (P), or bring more crew aboard"
+		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
 		return "BOARDING POD is empty: bring a power cell from the reactor (hold R) to load it"
 	var t = arena.ships.get(ship.target_id)
@@ -1036,7 +1036,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 
 func _control_line(ship: Node, seat: String) -> String:
 	var mode: String = Defs.CP_MODES[clampi(ship.cp_mode, 0, Defs.CP_MODES.size() - 1)].name
-	var line := "CONTROL %d / %d   %s" % [ship.cp_used, ship.cp_supply(), mode]
+	var line := "COMMAND POINTS %d / %d   %s" % [ship.cp_used, ship.cp_supply(), mode]
 	if seat == "helm":
 		line += " (P to change)"
 	elif not ship.helm_manned:
