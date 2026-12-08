@@ -170,6 +170,8 @@ func _run() -> void:
 			await fight(false)
 		"fight_nolock":
 			await fight(true)
+		"stance":
+			await stance()
 		"views":
 			await click(MOUSE_BUTTON_RIGHT)
 			key(KEY_D, true)
@@ -516,3 +518,34 @@ func survive(dodge: bool) -> void:
 			parts1 += 1 if h > 0.0 else 0
 	report("survive_dodge" if dodge else "survive", {"ship": name, "vs": t_name, "alive_s": died if died >= 0.0 else 60.0,
 		"damage": roundi(dealt), "parts_destroyed": parts0 - parts1, "volleys": volleys, "reversals": reversals})
+
+
+## Pilot stance autopilot: lock on, pick CLOSE, then FAR with orbit, then
+## BEST side. Checks the ship really goes to and holds each distance.
+func stance() -> void:
+	var s = ship()
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(0.5)
+	var t = target()
+	var out := {}
+	await tap(KEY_N)   # CLOSE
+	var want_close: float = ctl().stance_range_m(s)
+	await wait(14.0)
+	out["close_want"] = roundi(want_close)
+	out["close_got"] = roundi(s.global_position.distance_to(t.global_position))
+	await shot("stance_close")
+	await tap(KEY_N)
+	await tap(KEY_N)   # FAR
+	await tap(KEY_O)   # orbit
+	var want_far: float = ctl().stance_range_m(s)
+	var p0: Vector3 = (s.global_position - t.global_position).normalized()
+	await wait(14.0)
+	out["far_want"] = roundi(want_far)
+	out["far_got"] = roundi(s.global_position.distance_to(t.global_position))
+	out["orbit_deg"] = roundi(rad_to_deg(p0.angle_to((s.global_position - t.global_position).normalized())))
+	await shot("stance_far_orbit")
+	await tap(KEY_H)   # NOSE -> LEFT (presets start on NOSE; H steps on)
+	await wait(4.0)
+	out["side"] = ctl().stance_face_name()
+	await shot("stance_side")
+	report("stance", out)
