@@ -20,9 +20,22 @@ const CELL_M := 3.0
 const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4"]
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4"}
 const FACINGS := ["", "front", "right", "back", "left"]
-const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0)}
+const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0),
+	"up": Vector3(0, 1, 0), "down": Vector3(0, -1, 0)}
+## Weapons may also face up and down (weapons thread, S/M/L guns).
+const WEAPON_FACINGS := ["", "front", "right", "back", "left", "up", "down"]
 const WEAPONS := ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
 	"firebomb", "breachbomb", "probe", "probe2"]
+
+
+## A part a crew seat fires: listed above or any Defs entry with "weapon".
+static func is_weapon(t: String) -> bool:
+	return t in WEAPONS or Defs.MODULES.get(t, {}).has("weapon")
+
+
+## Out of the prototype: in LATER_PARTS or marked "hidden" in Defs.
+static func is_later(t: String) -> bool:
+	return t in LATER_PARTS or Defs.MODULES.get(t, {}).get("hidden", false)
 
 ## Value from the design bible (recipe in materials). Control costs live in
 ## Defs.MODULES ("cp"); the "cp" here is only the bible's reference number.
@@ -56,7 +69,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
-const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
+const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
 static var _saved: Dictionary = {}
 static var _loaded := false
@@ -65,9 +78,30 @@ static var _loaded := false
 # --- Lookup ---------------------------------------------------------------------
 
 ## All design names: presets first (in designs.gd order), then saved ones.
+## Parts kept in code but out of the prototype's part list and presets (G
+## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
+## shows them again.
+const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "tractor",
+	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "ward", "drones"]
+
+
+static func all_parts() -> bool:
+	return "--all-parts" in OS.get_cmdline_user_args()
+
+
+## True if a design uses only prototype parts.
+static func prototype_ok(d: Dictionary) -> bool:
+	if all_parts():
+		return true
+	for c in d.get("cells", []):
+		if is_later(c[0]):
+			return false
+	return true
+
+
 static func names() -> Array:
 	_load_saved()
-	var out: Array = Designs.ORDER.duplicate()
+	var out: Array = Designs.ORDER.filter(func(n): return prototype_ok(get_design(n)))
 	for n in _saved:
 		if not n in out:
 			out.append(n)
@@ -134,7 +168,7 @@ static func cells_from_layers(layers: Dictionary) -> Array:
 					continue
 				var seat := ""
 				var facing := ""
-				if part in WEAPONS:
+				if is_weapon(part):
 					seat = SEAT_CODES.get(code[1], "helm")
 				elif Defs.family(part) == "shield":
 					facing = FACING_CODES.get(code[1], "")
@@ -172,7 +206,7 @@ static func owners(cells: Array) -> Dictionary:
 static func seats_of(cells: Array) -> Array:
 	var used := {"helm": true}
 	for c in cells:
-		if c[0] in WEAPONS and c[4] != "":
+		if is_weapon(c[0]) and c[4] != "":
 			used[c[4]] = true
 	var out := []
 	for s in SEAT_ORDER:
@@ -303,7 +337,7 @@ static func stats(d: Dictionary) -> Dictionary:
 		value += int(b.get("value", 0))
 		cp_cost += int(Defs.MODULES[c[0]].get("cp", 0))
 		brain_cp = maxi(brain_cp, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
-		if c[0] in WEAPONS:
+		if is_weapon(c[0]):
 			guns[c[4]] = guns.get(c[4], []) + [c[0]]
 	var seats := seats_of(cells)
 	var tiles := owners(cells).size()
@@ -342,6 +376,30 @@ static func _extent(cells: Array) -> Vector3i:
 		lo = Vector3i(mini(lo.x, p.x), mini(lo.y, p.y), mini(lo.z, p.z))
 		hi = Vector3i(maxi(hi.x, p.x), maxi(hi.y, p.y), maxi(hi.z, p.z))
 	return hi - lo + Vector3i.ONE
+
+
+## Paint (G via vision 2026-12-08: shades and patterns INSIDE the fixed team
+## hue, so team colours stay readable). A design's "paint" is
+## {"shade": i, "pattern": j}; the tint only changes brightness and a little
+## saturation, never the hue.
+const PAINT_SHADES := [["Standard", 1.0, 1.0], ["Pale", 1.35, 0.8], ["Dark", 0.7, 1.0], ["Steel", 1.05, 0.45], ["Deep", 0.85, 1.3]]
+const PAINT_PATTERNS := ["Plain", "Stripes", "Two-tone"]
+
+
+## Colour of a part at cell p after the design's paint.
+static func paint_tint(base: Color, paint: Dictionary, p: Vector3i, type: String) -> Color:
+	var sh: Array = PAINT_SHADES[clampi(int(paint.get("shade", 0)), 0, PAINT_SHADES.size() - 1)]
+	var c := Color.from_hsv(base.h, clampf(base.s * float(sh[2]), 0.0, 1.0), clampf(base.v * float(sh[1]), 0.0, 1.0), base.a)
+	if not type in ["hull", "armor"]:
+		return c
+	match int(paint.get("pattern", 0)):
+		1:
+			if posmod(p.z, 4) < 2:
+				c = c.lightened(0.18)
+		2:
+			if p.y > 0 or absi(p.x) <= 1:
+				c = c.lightened(0.22)
+	return c
 
 
 ## Facing direction of a shield entry (builder facing, else outward from the
@@ -428,7 +486,7 @@ static func check(d: Dictionary) -> Dictionary:
 				warnings.append("%s at %d,%d,%d is on the outer hull: one volley there ends the ship." % [c[0].capitalize(), c[1], c[2], c[3]])
 	# Pilot guns shoot straight ahead: warn when a part sits in front.
 	for c in cells:
-		if c[0] in WEAPONS and c[4] == "helm":
+		if is_weapon(c[0]) and c[4] == "helm":
 			var p := Vector3i(c[1], c[2], c[3])
 			for k in range(1, 30):
 				if at.has(p + Vector3i(0, 0, -k)):
@@ -456,7 +514,7 @@ static func check(d: Dictionary) -> Dictionary:
 						blocked = true
 			if blocked:
 				errors.append("Big shield at %d,%d,%d must sit on the outer hull, nothing in front of its face (small shields work through hull)." % [p.x, p.y, p.z])
-		if c[0] in WEAPONS and c[4] != "helm":
+		if is_weapon(c[0]) and c[4] != "helm":
 			var free := 0
 			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
 				if not at.has(p + dv):
@@ -491,7 +549,7 @@ static func _load_saved() -> void:
 
 static func save(d: Dictionary) -> String:
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
-	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells}
+	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells, "paint": d.get("paint", {})}
 	var path := "%s/%s.json" % [SAVE_DIR, _file_name(d.name)]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -516,7 +574,7 @@ static func _file_name(design_name: String) -> String:
 
 ## A short text to paste into Discord: LC1: + base64 of the zipped JSON.
 static func to_code(d: Dictionary) -> String:
-	var raw := JSON.stringify({"name": d.name, "cells": d.cells}).to_utf8_buffer()
+	var raw := JSON.stringify({"name": d.name, "cells": d.cells, "paint": d.get("paint", {})}).to_utf8_buffer()
 	var packed := raw.compress(FileAccess.COMPRESSION_DEFLATE)
 	return "%s%d:%s" % [CODE_PREFIX, raw.size(), Marshalls.raw_to_base64(packed)]
 

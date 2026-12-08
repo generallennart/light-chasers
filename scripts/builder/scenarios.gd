@@ -20,11 +20,11 @@ const LIST := [
 	{"name": "Behemoth vs double the value: Beacon vs 2 Redoubts + 2 Ravagers", "teams": [["Redoubt", "Ravager", "Ravager", "Redoubt"], ["Beacon"]]},
 	{"name": "Juggernaut + counter shuttles vs Behemoth (about 1.2x its value)", "teams": [["Citadel", "Ravager", "Mallet", "Dart"], ["Beacon"]]},
 	{"name": "Fast vs fast: Glint + Dart vs Glint + Dart", "teams": [["Glint", "Dart"], ["Glint", "Dart"]]},
-	{"name": "Weapons lab: Ionizer + Halberdier + Prism + Tug vs Redoubt + Vanguard", "teams": [["Ionizer", "Halberdier", "Prism", "Tug"], ["Redoubt", "Vanguard"]]},
-	{"name": "Dirty tricks: Hacker + Firestarter + 2 Bombers vs Beacon", "teams": [["Hacker", "Firestarter", "Bomber", "Bomber"], ["Beacon"]]},
+	{"name": "[later parts] Weapons lab: Ionizer + Halberdier + Prism + Tug vs Redoubt + Vanguard", "teams": [["Ionizer", "Halberdier", "Prism", "Tug"], ["Redoubt", "Vanguard"]]},
+	{"name": "[later parts] Dirty tricks: Hacker + Firestarter + 2 Bombers vs Beacon", "teams": [["Hacker", "Firestarter", "Bomber", "Bomber"], ["Beacon"]]},
 	{"name": "Economy match: mine, print, salvage (thin slice)", "teams": [[], []], "economy": true},
 	{"name": "Bible-size Behemoth: Lighthouse (10,000) vs Beacon + Citadel + Ravager + Lancer", "teams": [["Beacon", "Citadel", "Ravager", "Lancer"], ["Lighthouse"]]},
-	{"name": "Behemoth vs dedicated counters: Lighthouse vs 2 Siege Barges + 2 Halberdiers + Ionizer", "teams": [["Siege Barge", "Siege Barge", "Halberdier", "Halberdier", "Ionizer"], ["Lighthouse"]]},
+	{"name": "Behemoth vs dedicated counters: Lighthouse vs 2 Siege Barges + Ravager + Lancer + Dart", "teams": [["Siege Barge", "Siege Barge", "Ravager", "Lancer", "Dart"], ["Lighthouse"]]},
 ]
 
 

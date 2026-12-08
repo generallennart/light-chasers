@@ -1,16 +1,42 @@
 extends Node3D
-## Primitive ship builder: place and remove parts on a 3D grid, one layer
-## at a time (layer 0 is the crew deck), save, share as a text code, and
-## test the ship straight away against any other design.
+## Ship builder, Cosmoteer style: a flat top-down grid per deck (3 m cells),
+## a live 3D preview of the real ship beside it, an automatic hull skin,
+## symmetry, paint and live checks; save, share as a text code, test at once.
+## Every edit is an op (apply_op), so several players can edit one design
+## together at a yard: the yard sends ops between peers.
 ##
-## Mouse: left = place, right click = remove, right drag = turn the view,
-## wheel = zoom. Keys: 1-0 parts, Q/E layer down/up, M mirror, Tab seat,
-## F shield facing, Ctrl+Z undo, T test, Esc menu.
+## Grid: left = place (drag paints), right = remove (drag erases), middle
+## drag or Space+drag = pan, wheel = zoom, Shift+wheel = deck.
+## 3D preview: drag = orbit, wheel = zoom.
+## Keys: 1-0 parts of the open category, [ ] category, R turn part, Q/E deck,
+## M mirror left/right, N mirror front/back, K auto skin, H show all decks,
+## G ghost brush, Tab seat, F shield facing, Ctrl+Z / Ctrl+Y undo / redo,
+## Home re-centre, T test, Esc menu.
 
 const MENU := "res://scenes/main_menu.tscn"
 const ARENA := "res://scenes/combat_arena.tscn"
-const PARTS := ["hull", "armor", "helm", "bridge", "command", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd", "clone", "medbay", "pod", "scanner", "deep_scanner", "mining", "cargo",
-	"ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "tractor", "firebomb", "breachbomb", "probe", "charge", "ram", "jump", "jump_l", "probe2", "ward", "drones", "reactor_l", "thruster_l", "shield_l"]
+const TEAM := 0
+
+## Every edit, as data: {"op": "place", "at": Vector3i, "e": [type, seat,
+## facing, rot, ghost]}, {"op": "remove", "at": Vector3i}, {"op":
+## "suppress", "at": Vector3i}, {"op": "paint", "paint": {...}}, {"op":
+## "name", "name": String}. "by" = the peer who made it.
+signal op_applied(op: Dictionary)
+
+## Catalogue: category -> parts. Parts in Defs that are in no list land in
+## "Other", so new parts from other workstreams show up on their own.
+const CATEGORIES := [
+	["Structure", ["hull", "armor"]],
+	["Command", ["helm", "bridge", "command"]],
+	["Power & drive", ["reactor", "reactor_l", "thruster", "thruster_l", "jump", "jump_l"]],
+	["Defence", ["shield", "shield_l", "pd", "ward"]],
+	["Weapons", ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "tractor"]],
+	["Beam array", ["emitter", "prism", "aperture"]],
+	["Boarding & tricks", ["pod", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
+	["Crew & sensors", ["clone", "medbay", "drones", "scanner", "deep_scanner"]],
+	["Industry", ["mining", "cargo", "refinery", "dock", "yard"]],
+]
+const HIDDEN_PARTS := ["vault"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
 	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay",
@@ -18,103 +44,155 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm
 	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
-	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L"}
+	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
 const PART_HELP := {
-	"hull": "Corridor tile: crew walk here. Cheap, 85 HP.",
-	"armor": "Solid wall, 120 HP. Crew can't walk through it.",
+	"hull": "Corridor cell: crew walk here. Cheap, 85 HP.",
+	"armor": "Solid wall, 120 HP. Crew can't walk through it. The auto skin lays it for you.",
 	"helm": "A brain: the pilot sits here, 10 Command Points. Lose every helm/bridge/command deck and the ship is out.",
 	"bridge": "Bigger brain (2x2): 24 Command Points, 300 HP. A bigger target too. Extra helms are backups that work once someone sits there.",
 	"command": "Behemoth brain (3x3): 50 Command Points, 600 HP. The biggest target on the ship: protect it.",
-	"reactor": "The heart: power for guns and shields. Lose every reactor and the ship is out; it explodes.",
-	"thruster": "9 thrust. More thrusters per tile = faster and turns better.",
-	"shield": "200 HP arc, 80 degrees each side of its facing. Regrows after 1.5 s without hits.",
+	"reactor": "The heart: makes power cells for guns and shields. Lose every reactor and the ship is out; it explodes.",
+	"reactor_l": "Big reactor (2x2): 640 HP, cheaper than four small ones. A bigger blast when it dies.",
+	"thruster": "9 thrust. More thrust per cell = faster and turns better. Needs 2 clear cells behind.",
+	"thruster_l": "Big thruster (2x2): 44 thrust, more than four small ones. Needs 2 clear cells behind.",
+	"shield": "200 HP arc, 80 degrees each side of its facing. Works through hull. Regrows after 1.5 s without hits.",
+	"shield_l": "Big shield (2x2): 700 HP arc that regrows fast. Must sit on the OUTER hull with nothing in front of its face.",
 	"laser": "3 x 30 damage volley every 5 s. Half damage on shields.",
 	"cannon": "120 damage every 8 s, splash. Strong against shields.",
 	"rocket": "180 damage homing rocket every 12 s. Point defence can shoot it.",
-	"pd": "Shoots down rockets and boarding pods nearby.",
+	"pd": "Shoots down rockets, bombs and boarding pods nearby.",
 	"clone": "Respawn point for dead crew.",
 	"medbay": "Heals crew standing in it.",
 	"pod": "Launches a boarding pod at a declared room.",
 	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
-	"mining": "Mining laser (2 cells long): mines asteroids and salvages wrecks once the economy lands.",
-	"cargo": "Cargo bay: holds mined and salvaged goods once the economy lands.",
-	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s. Stacks.",
-	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off the shield generator it reaches, or everything within 1.5 cells. No hull damage.",
+	"mining": "Mining laser (2 cells long): mines asteroids and salvages wrecks.",
+	"cargo": "Cargo bay: holds mined and salvaged goods. Raidable.",
+	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s.",
+	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off a shield generator or everything in 1.5 cells.",
 	"stunner": "EMP torpedo that also stuns the crew at stations in the blast for 3 s.",
 	"halberd": "Beam every 10 s: sweeps a 12 m line across the target, 60 per part. Gets through one shield layer at half damage.",
 	"emitter": "Beam array: makes the beam. Touch it to prisms and an aperture. 25 dmg/s per emitter.",
-	"prism": "Beam array: each prism adds +50% (no more prisms than emitters). Heat rises with emitters x prisms.",
-	"aperture": "Beam array: where the beam leaves. Click on, burns while powered; a heavy hit here blows the whole array.",
-	"tractor": "Grabs a ship or small rock within 300 m. Pulls; hold Q to push; click again to let go.",
+	"prism": "Beam array: each prism adds +50% (no more prisms than emitters).",
+	"aperture": "Beam array: where the beam leaves. A heavy hit here blows the whole array.",
+	"tractor": "Grabs a ship or small rock within 300 m. Pulls; hold Q to push.",
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
-	"probe": "Hacking probe: bounces off strong shields, sticks to the declared part. Click again to switch it on: the part goes off for 6 s. Crew tear it off with R.",
-	"charge": "Blows up (300 damage, 2 cells) when destroyed or when the pilot holds K. Bombers, ship splitting.",
+	"probe": "Hacking probe: sticks to the declared part; click again to switch it off for 6 s.",
+	"charge": "Blows up (300 damage, 2 cells) when destroyed or when the pilot holds K.",
 	"ram": "300 HP spike: rams deal 3x damage and take 0.2x.",
-	"jump": "Jump drive for ships up to 45 tiles. Pilot presses Space at a jump point.",
+	"jump": "Jump drive for ships up to 45 cells. Pilot presses Space at a jump point.",
 	"jump_l": "Jump drive for any ship size.",
 	"probe2": "Armoured hacking probe: reaches the 3 parts nearest where it sticks.",
-	"ward": "Stops one fire or breach bomb every 12 s. Useless if the enemy brings no bombs.",
-	"reactor_l": "Big reactor (2x2): 640 HP, costs less than four small ones. Counts as a reactor; a bigger blast when it dies.",
-	"thruster_l": "Big thruster (2x2): 44 thrust, more than four small ones. Needs 2 clear cells behind.",
-	"shield_l": "Big shield (2x2): 700 HP arc that regrows fast. Must sit on the OUTER hull with nothing in front of its face; small shields work through hull.",
-	"drones": "Repair drone (placeholder): puts out fires, seals breaches, mends parts while switched on.",
+	"ward": "Stops one fire or breach bomb every 12 s.",
+	"drones": "Repair drones: put out fires, seal breaches, mend parts while switched on.",
+	"refinery": "Refines raw cargo (bases and big farmers).",
+	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
+	"yard": "Prints ships.",
 }
-const BOUNDS := Vector3i(12, 4, 16)
+const MIN_BOUNDS := Vector3i(12, 4, 16)
+const MAX_BOUNDS := Vector3i(40, 8, 60)
 const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": Color("e69f00"), "gun3": Color("cc79a7"), "gun4": Color("ffffff")}
-const ARC_COLOR := Color(0.34, 0.71, 0.91, 0.16)
+const SEAT_DIGIT := {"helm": "P", "gun1": "1", "gun2": "2", "gun3": "3", "gun4": "4"}
+const ARC_COLOR := Color(0.34, 0.71, 0.91, 0.14)
+const OK_COLOR := Color(0.34, 0.71, 0.91)      # placement fits (sky blue)
+const BAD_COLOR := Color(0.9, 0.42, 0.0)       # blocked (vermillion)
+const ACCENT := Color("56b4e9")
+const WARN := Color("f0e442")
+const ERR := Color("ff9a6a")
+const PANEL_BG := Color(0.035, 0.05, 0.085, 0.9)
 
-## Anchor cell (lowest corner) -> [type, seat, facing, rot, ghost]. One
-## entry per part; bigger parts cover more cells (see _owner).
+## Editor state. cells: anchor -> [type, seat, facing, rot, ghost].
 var cells: Dictionary = {}
-## Every covered cell -> the anchor of the part covering it.
-var _owner: Dictionary = {}
+var _owner: Dictionary = {}          # covered cell -> anchor
+var _auto: Dictionary = {}           # anchors laid by the auto skin
+var _suppressed: Dictionary = {}     # cells the player cleared of auto skin
 var rot := 0
 var ghost_brush := false
 var design_name := "My ship"
 var note := ""
+var paint := {"shade": 0, "pattern": 0}
 var layer := 0
 var tool := "hull"
 var seat := "helm"
 var facing := ""
-var mirror := true
+var mirror := true          # left/right
+var mirror_fb := false      # front/back (both on = 4-way)
+var auto_skin := true
+var show_all := false
+var bounds := MIN_BOUNDS
 
 var _undo: Array = []
+var _redo: Array = []
 var _camera: Camera3D
 var _cam_yaw := 0.6
-var _cam_pitch := 0.75
+var _cam_pitch := 0.72
 var _cam_dist := 28.0
 var _cam_target := Vector3.ZERO
+var _cam_goal_target := Vector3.ZERO
+var _cam_goal_dist := 28.0
 var _ship_root: Node3D
+var _labels_root: Node3D
+var _nodes: Dictionary = {}          # anchor -> [signature, Node3D]
+var _mats: Dictionary = {}
 var _grid: MeshInstance3D
+var _deck_plane: MeshInstance3D
 var _arcs: MeshInstance3D
-var _ghost: MeshInstance3D
-var _ghost_mat: StandardMaterial3D
+var _preview_root: Node3D
+var _preview_sig := ""
+var _decal_l: Label3D
+var _decal_r: Label3D
 var _hover := Vector3i(0, 0, 0)
 var _hover_ok := false
 var _right_down := false
 var _right_moved := 0.0
+var _mid_down := false
 var _left_down := false
 var _last_painted := Vector3i(999, 999, 999)
 
 # UI
+var _ui: Control
+var _vp3d: SubViewport
+var _vp3d_box: SubViewportContainer
+var _ed: Control                     # the 2D grid editor
+var _ed_cs := 28.0                   # pixels per cell
+var _ed_pan := Vector2.ZERO          # grid centre offset, pixels
+var _ed_drag := 0                    # 0 none, 1 paint, 2 erase, 3 pan
+var _ed_last := Vector2.ZERO
+var _space := false
+var _deck_buttons: HBoxContainer
+var _orbit_down := false
+var _cat_tabs: HBoxContainer
+var _cat := 0
+var _part_grid: GridContainer
 var _part_buttons: Dictionary = {}
+var _icons: Dictionary = {}
 var _seat_buttons: Dictionary = {}
 var _facing_buttons: Dictionary = {}
 var _mirror_box: CheckBox
+var _mirror_fb_box: CheckBox
+var _auto_box: CheckBox
 var _ghost_box: CheckBox
+var _all_box: CheckBox
 var _layer_label: Label
 var _name_edit: LineEdit
+var _class_badge: Label
+var _class_bar: ProgressBar
+var _class_note: Label
 var _stats: RichTextLabel
+var _bars: Dictionary = {}
 var _cp_bar: ProgressBar
 var _cp_label: Label
 var _checks: RichTextLabel
 var _load_pick: OptionButton
 var _enemy_pick: OptionButton
 var _mode_pick: OptionButton
+var _shade_buttons: Array = []
+var _pattern_buttons: Array = []
 var _status: Label
-var _help: Label
+var _tool_card: RichTextLabel
+var _tool_icon: TextureRect
+var _icons_done := false
 
 
 func _ready() -> void:
@@ -127,6 +205,7 @@ func _ready() -> void:
 	if Net.settings.has("builder_design") and DesignLib.has(str(Net.settings.builder_design)):
 		start = str(Net.settings.builder_design)
 	_load(start)
+	_render_icons()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_screenshot(a.trim_prefix("--shot="))
@@ -134,145 +213,264 @@ func _ready() -> void:
 			_selftest()
 
 
+var _fitted := false
+
+
+func _process(delta: float) -> void:
+	if _ed:
+		if not _fitted and _ed.size.x > 10.0:
+			_fitted = true
+			_ed_fit()
+		_ed.queue_redraw()
+	# Smooth camera.
+	var k := 1.0 - exp(-delta * 12.0)
+	_cam_target = _cam_target.lerp(_cam_goal_target, k)
+	_cam_dist = lerpf(_cam_dist, _cam_goal_dist, k)
+	_apply_camera()
+
+
 # --- World ------------------------------------------------------------------------
 
 func _build_world() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("0b0f1a")
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.55, 0.6, 0.7)
-	e.ambient_light_energy = 0.7
-	env.environment = e
-	add_child(env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, 35, 0)
-	sun.light_energy = 1.1
-	add_child(sun)
+	# The 3D preview lives in its own viewport, shown beside the grid.
+	_vp3d_box = SubViewportContainer.new()
+	_vp3d_box.stretch = true
+	add_child(_vp3d_box)
+	_vp3d = SubViewport.new()
+	_vp3d.own_world_3d = true
+	_vp3d.msaa_3d = Viewport.MSAA_2X
+	_vp3d.size = Vector2i(380, 270)
+	_vp3d_box.add_child(_vp3d)
+	var w: Node = _vp3d
+	WorldArt.build(w, {"mood": "common", "seed": 11, "sun_dir": Vector3(-0.5, 0.75, 0.35)})
+	# A soft key light from the camera side so the hull reads in the hangar.
+	var fill := DirectionalLight3D.new()
+	fill.light_energy = 0.45
+	fill.light_color = Color(0.75, 0.82, 1.0)
+	fill.rotation_degrees = Vector3(-30, 150, 0)
+	w.add_child(fill)
 	_camera = Camera3D.new()
-	_camera.fov = 55
-	add_child(_camera)
+	_camera.fov = 50
+	w.add_child(_camera)
 	_camera.make_current()
 	_ship_root = Node3D.new()
-	add_child(_ship_root)
+	w.add_child(_ship_root)
+	_labels_root = Node3D.new()
+	w.add_child(_labels_root)
+	_deck_plane = MeshInstance3D.new()
+	w.add_child(_deck_plane)
 	_grid = MeshInstance3D.new()
-	add_child(_grid)
+	w.add_child(_grid)
 	_arcs = MeshInstance3D.new()
-	add_child(_arcs)
-	_ghost = MeshInstance3D.new()
-	var gm := BoxMesh.new()
-	gm.size = Vector3.ONE * 1.02
-	_ghost.mesh = gm
-	_ghost_mat = StandardMaterial3D.new()
-	_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ghost.material_override = _ghost_mat
-	add_child(_ghost)
-	var front := Label3D.new()
-	front.text = "FRONT"
-	front.font_size = 96
-	front.pixel_size = 0.01
-	front.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	front.position = Vector3(0, 0, -BOUNDS.z - 1.5)
-	front.modulate = Color(1, 1, 1, 0.6)
-	add_child(front)
-	_place_camera()
+	w.add_child(_arcs)
+	_preview_root = Node3D.new()
+	w.add_child(_preview_root)
+	for side in [-1, 1]:
+		var d := Label3D.new()
+		d.font_size = 72
+		d.pixel_size = 0.012
+		d.outline_size = 0
+		d.modulate = Color(1, 1, 1, 0.55)
+		d.double_sided = false
+		d.no_depth_test = false
+		d.rotation_degrees = Vector3(0, 90 * -side, 0)
+		w.add_child(d)
+		if side < 0:
+			_decal_l = d
+		else:
+			_decal_r = d
+	_place_camera(true)
 
 
-func _place_camera() -> void:
-	_cam_pitch = clampf(_cam_pitch, 0.08, 1.5)
-	_cam_dist = clampf(_cam_dist, 6.0, 90.0)
+func _place_camera(snap := false) -> void:
+	_cam_pitch = clampf(_cam_pitch, 0.08, 1.52)
+	_cam_goal_dist = clampf(_cam_goal_dist, 5.0, 220.0)
+	if snap:
+		_cam_target = _cam_goal_target
+		_cam_dist = _cam_goal_dist
+	_apply_camera()
+
+
+func _apply_camera() -> void:
+	if _camera == null:
+		return
 	var t := _cam_target + Vector3(0, layer, 0)
 	var off := Vector3(sin(_cam_yaw) * cos(_cam_pitch), sin(_cam_pitch), cos(_cam_yaw) * cos(_cam_pitch)) * _cam_dist
 	_camera.position = t + off
 	_camera.look_at(t, Vector3.UP)
 
 
+## Body material for a part, as the ship will look in the fight (team hull
+## colour mixed in, paint shade on top), dimmed on decks below the one you
+## edit, pale and see-through for ghost parts.
+func _mat(type: String, state: int, is_ghost: bool, p: Vector3i) -> Material:
+	var col := _part_color(type, p)
+	var key := "%s|%d|%s|%s" % [type, state, is_ghost, col.to_html()]
+	if _mats.has(key):
+		return _mats[key]
+	var m := Art.body_material(col)
+	if state == 2:
+		m.albedo_color = col.darkened(0.55)
+	if is_ghost:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(col.lightened(0.45), 0.28 if state == 0 else 0.1)
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mats[key] = m
+	return m
+
+
+## The colour the part has in the fight (CombatShip._paint), with paint.
+func _part_color(type: String, p: Vector3i) -> Color:
+	var base: Color = Clarity.hull(TEAM).lerp(Defs.MODULES[type].color, 0.08 if type in ["hull", "armor"] else 0.35)
+	return DesignLib.paint_tint(base, paint, p, type)
+
+
+## 0 = on the deck you edit (or all decks shown), 1 = above (hidden),
+## 2 = below (dimmed).
+func _deck_state(p: Vector3i, sz: Vector3i) -> int:
+	if show_all or (layer >= p.y and layer < p.y + sz.y):
+		return 0
+	return 1 if p.y > layer else 2
+
+
+## Shields and weapons can be turned with F.
+func _faces(t: String) -> bool:
+	return Defs.family(t) == "shield" or DesignLib.is_weapon(t)
+
+
+func _part_facing(p: Vector3i, e: Array) -> Vector3:
+	if Defs.family(e[0]) != "shield" and not (DesignLib.is_weapon(e[0]) and e[2] != ""):
+		return Vector3.ZERO
+	return DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
+
+
 func _rebuild() -> void:
-	for c in _ship_root.get_children():
-		c.queue_free()
-	_owner.clear()
-	for p in cells:
-		for c in DesignLib.covered([cells[p][0], p.x, p.y, p.z, "", "", cells[p][3]]):
-			_owner[c] = p
+	if _ship_root == null:
+		return
+	_rebuild_owner()
+	_fit_bounds()
+	# Parts: only rebuild what changed (big ships have hundreds of parts).
+	var keep := {}
 	for p in cells:
 		var e: Array = cells[p]
 		var sz := DesignLib.footprint(e[0], e[3])
-		var node := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		var on_layer: bool = layer >= p.y and layer < p.y + sz.y
-		bm.size = Vector3(sz) - Vector3.ONE * (0.06 if on_layer else 0.2)
-		node.mesh = bm
+		var state := _deck_state(p, sz)
+		var sig := "%s|%s|%s|%d|%s|%d|%d|%d" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern]
+		keep[p] = true
+		if _nodes.has(p) and _nodes[p][0] == sig:
+			continue
+		if _nodes.has(p):
+			_nodes[p][1].queue_free()
+		var node := Node3D.new()
 		node.position = _center(p, sz)
-		var mat := StandardMaterial3D.new()
-		var col: Color = Defs.MODULES[e[0]].color
-		mat.albedo_color = col
-		if e[0] in ["helm", "bridge", "command", "reactor"]:
-			mat.emission_enabled = true
-			mat.emission = col
-			mat.emission_energy_multiplier = 0.6
-		if not on_layer or e[4]:
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color.a = 0.22 if absi(p.y - layer) == 1 else 0.08
-			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		if e[4]:
-			# Ghost: a planned part, drawn as a pale see-through frame.
-			mat.albedo_color = Color(col.lightened(0.5), 0.3 if on_layer else 0.1)
-		node.material_override = mat
+		var part := Art.make_part(e[0], TEAM, _mat(e[0], state, e[4], p), _part_facing(p, e), Vector3i.ONE, false)
+		part.root.scale = Vector3(sz)
+		if part.glow and (state != 0 or e[4]):
+			part.glow.visible = state == 0
+		node.add_child(part.root)
+		node.visible = state != 1
 		_ship_root.add_child(node)
-		# Labels: who fires a gun, and where the heart and brain are.
+		_nodes[p] = [sig, node]
+	for p in _nodes.keys():
+		if not keep.has(p):
+			_nodes[p][1].queue_free()
+			_nodes.erase(p)
+	_draw_deck()
+	_draw_arcs()
+	_place_decals()
+	_refresh_info()
+	_refresh_decks()
+
+
+## Who fires each gun, and where the brain and heart are, on the deck you edit.
+func _rebuild_labels() -> void:
+	for c in _labels_root.get_children():
+		c.queue_free()
+	for p in cells:
+		var e: Array = cells[p]
+		var sz := DesignLib.footprint(e[0], e[3])
+		var on_layer: bool = layer >= p.y and layer < p.y + sz.y
+		var fam := Defs.family(e[0])
 		var text := ""
 		var tcol := Color.WHITE
-		if e[0] in DesignLib.WEAPONS:
-			text = {"helm": "P", "gun1": "1", "gun2": "2", "gun3": "3", "gun4": "4"}.get(e[1], "?")
+		if DesignLib.is_weapon(e[0]):
+			text = SEAT_DIGIT.get(e[1], "?")
 			tcol = SEAT_COLORS.get(e[1], Color.WHITE)
-		elif e[0] in Defs.BRAINS:
-			text = {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND"}[e[0]]
-		elif e[0] == "reactor":
+		elif fam in Defs.BRAINS:
+			text = {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND"}[fam]
+		elif fam == "reactor":
 			text = "REACTOR"
-		elif e[0] == "shield":
+		elif fam == "shield":
 			text = {"": "S", "front": "S^", "back": "Sv", "left": "<S", "right": "S>"}.get(e[2], "S")
 		if e[4] and on_layer:
-			text = "plan " + (text if text != "" else str(PART_NAMES.get(e[0], e[0])).to_lower())
-		if text != "" and (on_layer or e[0] in ["helm", "bridge", "command", "reactor"]):
-			var l := Label3D.new()
-			l.text = text
-			l.font_size = 64 if text.length() == 1 else 40
-			l.pixel_size = 0.01
-			l.outline_size = 12
-			l.modulate = tcol if on_layer else Color(tcol, 0.5)
-			l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			l.no_depth_test = on_layer
-			l.position = _center(p, sz) + Vector3(0, sz.y * 0.5 + 0.25, 0)
-			_ship_root.add_child(l)
-	_draw_grid()
-	_draw_arcs()
-	_refresh_info()
+			text = "plan " + (text if text != "" else _pname(e[0]).to_lower())
+		if text == "" or not (on_layer or (fam in ["helm", "bridge", "command", "reactor"] and p.y < layer)):
+			continue
+		var l := Label3D.new()
+		l.text = text
+		l.font_size = 64 if text.length() == 1 else 40
+		l.pixel_size = 0.01
+		l.outline_size = 14
+		l.modulate = tcol if on_layer else Color(tcol, 0.45)
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.no_depth_test = on_layer
+		l.position = _center(p, sz) + Vector3(0, sz.y * 0.5 + 0.3, 0)
+		_labels_root.add_child(l)
 
 
-func _draw_grid() -> void:
+## The deck you edit: a dark glass plate with a fine grid, only around the
+## ship, so the parts and the sky stay the picture.
+func _draw_deck() -> void:
+	var lo := Vector2i(-6, -8)
+	var hi := Vector2i(6, 8)
+	for p in _owner:
+		lo = Vector2i(mini(lo.x, p.x - 3), mini(lo.y, p.z - 3))
+		hi = Vector2i(maxi(hi.x, p.x + 3), maxi(hi.y, p.z + 3))
+	lo = Vector2i(maxi(lo.x, -bounds.x), maxi(lo.y, -bounds.z))
+	hi = Vector2i(mini(hi.x, bounds.x), mini(hi.y, bounds.z))
+	var y := layer - 0.5
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(hi.x - lo.x + 1, hi.y - lo.y + 1)
+	_deck_plane.mesh = pm
+	_deck_plane.position = Vector3((lo.x + hi.x) * 0.5, y - 0.01, (lo.y + hi.y) * 0.5)
+	var pmat := StandardMaterial3D.new()
+	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.albedo_color = Color(0.1, 0.16, 0.26, 0.35)
+	pmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_deck_plane.material_override = pmat
 	var im := ImmediateMesh.new()
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	im.surface_begin(Mesh.PRIMITIVE_LINES, mat)
-	var y := layer - 0.5
-	for x in range(-BOUNDS.x, BOUNDS.x + 2):
-		var c := Color(1, 1, 1, 0.22 if x == 0 or x == 1 else 0.08)
-		im.surface_set_color(c)
-		im.surface_add_vertex(Vector3(x - 0.5, y, -BOUNDS.z - 0.5))
-		im.surface_set_color(c)
-		im.surface_add_vertex(Vector3(x - 0.5, y, BOUNDS.z + 0.5))
-	for z in range(-BOUNDS.z, BOUNDS.z + 2):
-		var c := Color(1, 1, 1, 0.08)
-		im.surface_set_color(c)
-		im.surface_add_vertex(Vector3(-BOUNDS.x - 0.5, y, z - 0.5))
-		im.surface_set_color(c)
-		im.surface_add_vertex(Vector3(BOUNDS.x + 0.5, y, z - 0.5))
+	for x in range(lo.x, hi.x + 2):
+		var c := Color(0.55, 0.75, 1.0, 0.32 if x == 0 or x == 1 else 0.1)
+		_line(im, Vector3(x - 0.5, y, lo.y - 0.5), Vector3(x - 0.5, y, hi.y + 0.5), c)
+	for z in range(lo.y, hi.y + 2):
+		var c := Color(0.55, 0.75, 1.0, 0.1)
+		_line(im, Vector3(lo.x - 0.5, y, z - 0.5), Vector3(hi.x + 0.5, y, z - 0.5), c)
+	# Bow arrow: which way is front.
+	var bz := lo.y - 1.5
+	var ac := Color(0.95, 0.9, 0.5, 0.7)
+	_line(im, Vector3(0, y, bz + 1.2), Vector3(0, y, bz - 0.6), ac)
+	_line(im, Vector3(0, y, bz - 0.6), Vector3(-0.6, y, bz), ac)
+	_line(im, Vector3(0, y, bz - 0.6), Vector3(0.6, y, bz), ac)
+	# Mirror axes.
+	if mirror:
+		_line(im, Vector3(0, y + 0.01, lo.y - 0.5), Vector3(0, y + 0.01, hi.y + 0.5), Color(0.34, 0.71, 0.91, 0.5))
+	if mirror_fb:
+		_line(im, Vector3(lo.x - 0.5, y + 0.01, 0), Vector3(hi.x + 0.5, y + 0.01, 0), Color(0.34, 0.71, 0.91, 0.5))
 	im.surface_end()
 	_grid.mesh = im
+
+
+func _line(im: ImmediateMesh, a: Vector3, b: Vector3, c: Color) -> void:
+	im.surface_set_color(c)
+	im.surface_add_vertex(a)
+	im.surface_set_color(c)
+	im.surface_add_vertex(b)
 
 
 ## Every shield's arc as a flat fan around the ship: gaps are where flankers go.
@@ -283,37 +481,62 @@ func _draw_arcs() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo = true
-	mat.no_depth_test = false
 	var r := 3.0
 	for p in _owner:
 		r = maxf(r, Vector2(p.x, p.z).length() + 3.0)
 	var any := false
 	var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
 	for p in cells:
-		if cells[p][0] != "shield":
+		if Defs.family(cells[p][0]) != "shield":
 			continue
 		if not any:
 			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
 			any = true
-		var dir := _arc_dir(Vector3i(_center(p, DesignLib.footprint("shield", cells[p][3])).round()), cells[p][2])
+		var e: Array = cells[p]
+		var dir := DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
 		var a0 := atan2(dir.x, -dir.z)
+		var big: bool = e[0] != "shield"
+		var rr := r * (1.15 if big else 1.0)
 		var steps := 24
 		for k in steps:
 			var t0 := a0 - half + 2.0 * half * k / steps
 			var t1 := a0 - half + 2.0 * half * (k + 1) / steps
-			for v in [Vector3.ZERO, Vector3(sin(t0), 0, -cos(t0)) * r, Vector3(sin(t1), 0, -cos(t1)) * r]:
-				im.surface_set_color(ARC_COLOR)
-				im.surface_add_vertex(v + Vector3(0, layer - 0.48, 0))
+			for v in [Vector3.ZERO, Vector3(sin(t0), 0, -cos(t0)) * rr, Vector3(sin(t1), 0, -cos(t1)) * rr]:
+				im.surface_set_color(Color(ARC_COLOR, ARC_COLOR.a * (1.6 if big else 1.0)))
+				im.surface_add_vertex(v + Vector3(0, layer - 0.47, 0))
 	if any:
 		im.surface_end()
 	_arcs.mesh = im
 
 
-func _arc_dir(p: Vector3i, f: String) -> Vector3:
-	if DesignLib.FACING_DIRS.has(f):
-		return DesignLib.FACING_DIRS[f]
-	var c := Vector3(p.x, 0, p.z)
-	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
+## The ship's name on both flanks of the main deck, in the paint.
+func _place_decals() -> void:
+	var lo := Vector3i(1 << 20, 0, 1 << 20)
+	var hi := -lo
+	for p in _owner:
+		if p.y == 0:
+			lo = Vector3i(mini(lo.x, p.x), 0, mini(lo.z, p.z))
+			hi = Vector3i(maxi(hi.x, p.x), 0, maxi(hi.z, p.z))
+	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (layer == 0 or show_all)
+	for d in [_decal_l, _decal_r]:
+		d.visible = show
+		d.text = design_name.to_upper()
+	if not show:
+		return
+	var mid := (lo.z + hi.z) * 0.5
+	var len := float(hi.z - lo.z + 1)
+	var fs := clampi(int(len * 9.0), 28, 96)
+	_decal_l.font_size = fs
+	_decal_r.font_size = fs
+	_decal_l.position = Vector3(lo.x - 0.53, 0.0, mid)
+	_decal_r.position = Vector3(hi.x + 0.53, 0.0, mid)
+
+
+func _fit_bounds() -> void:
+	var b := MIN_BOUNDS
+	for p in _owner:
+		b = Vector3i(maxi(b.x, absi(p.x) + 6), maxi(b.y, absi(p.y) + 2), maxi(b.z, absi(p.z) + 6))
+	bounds = Vector3i(mini(b.x, MAX_BOUNDS.x), mini(b.y, MAX_BOUNDS.y), mini(b.z, MAX_BOUNDS.z))
 
 
 # --- Editing ----------------------------------------------------------------------
@@ -322,14 +545,41 @@ func _center(anchor: Vector3i, sz: Vector3i) -> Vector3:
 	return Vector3(anchor) + Vector3(sz - Vector3i.ONE) * 0.5
 
 
+func _state() -> Array:
+	return [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate()]
+
+
+func _restore(s: Array) -> void:
+	cells = s[0]
+	_auto = s[1]
+	_suppressed = s[2]
+	_rebuild_owner()
+	_rebuild()
+
+
 func _snapshot() -> void:
-	_undo.append(cells.duplicate(true))
-	if _undo.size() > 80:
+	_undo.append(_state())
+	_redo.clear()
+	if _undo.size() > 120:
 		_undo.pop_front()
 
 
+func _do_undo() -> void:
+	if _undo.is_empty():
+		return
+	_redo.append(_state())
+	_restore(_undo.pop_back())
+
+
+func _do_redo() -> void:
+	if _redo.is_empty():
+		return
+	_undo.append(_state())
+	_restore(_redo.pop_back())
+
+
 func _in_bounds(p: Vector3i) -> bool:
-	return absi(p.x) <= BOUNDS.x and absi(p.y) <= BOUNDS.y and absi(p.z) <= BOUNDS.z
+	return absi(p.x) <= MAX_BOUNDS.x and absi(p.y) <= MAX_BOUNDS.y and absi(p.z) <= MAX_BOUNDS.z
 
 
 ## Mirror image of a part's anchor (the part keeps its width).
@@ -337,8 +587,30 @@ func _mirror_of(p: Vector3i, sz := Vector3i.ONE) -> Vector3i:
 	return Vector3i(-p.x - (sz.x - 1), p.y, p.z)
 
 
-## True if a part of footprint sz fits at anchor p (cells free, or held by
-## the part at p itself, which gets replaced).
+func _mirror_fb_of(p: Vector3i, sz := Vector3i.ONE) -> Vector3i:
+	return Vector3i(p.x, p.y, -p.z - (sz.z - 1))
+
+
+## All anchors a placement at p makes under the symmetry settings, each with
+## its mirrored shield facing.
+func _sym(p: Vector3i, sz: Vector3i, f: String) -> Array:
+	var out := [[p, f]]
+	if mirror:
+		out.append([_mirror_of(p, sz), {"left": "right", "right": "left"}.get(f, f)])
+	if mirror_fb:
+		for k in out.duplicate():
+			out.append([_mirror_fb_of(k[0], sz), {"front": "back", "back": "front"}.get(k[1], k[1])])
+	var seen := {}
+	var uniq := []
+	for k in out:
+		if not seen.has(k[0]):
+			seen[k[0]] = true
+			uniq.append(k)
+	return uniq
+
+
+## True if a part of footprint sz fits at anchor p (cells free, held by the
+## auto skin, or held by the part at p itself, which gets replaced).
 func _fits(p: Vector3i, sz: Vector3i) -> bool:
 	for dx in sz.x:
 		for dy in sz.y:
@@ -346,25 +618,34 @@ func _fits(p: Vector3i, sz: Vector3i) -> bool:
 				var c := p + Vector3i(dx, dy, dz)
 				if not _in_bounds(c):
 					return false
-				if _owner.has(c) and _owner[c] != p:
+				if _owner.has(c) and _owner[c] != p and not _auto.has(_owner[c]):
 					return false
 	return true
+
+
+func _clear_auto_under(p: Vector3i, sz: Vector3i) -> void:
+	for dx in sz.x:
+		for dy in sz.y:
+			for dz in sz.z:
+				var c := p + Vector3i(dx, dy, dz)
+				if _owner.has(c) and _auto.has(_owner[c]):
+					cells.erase(_owner[c])
+					_auto.erase(_owner[c])
+	_rebuild_owner()
 
 
 func _place(p: Vector3i) -> void:
 	var sz := DesignLib.footprint(tool, rot)
 	if not _fits(p, sz):
-		_say("No room: a %s needs %d x %d x %d free cells there (R turns it)." % [PART_NAMES[tool], sz.x, sz.z, sz.y])
+		_say("No room: a %s needs %d x %d x %d free cells there (R turns it)." % [_pname(tool), sz.x, sz.z, sz.y])
 		return
-	var f := facing if tool == "shield" else ""
-	var s := seat if tool in DesignLib.WEAPONS else ""
-	cells[p] = [tool, s, f, rot, ghost_brush]
-	_rebuild_owner()
-	var m := _mirror_of(p, sz)
-	if mirror and m != p and _fits(m, sz):
-		var mf: String = {"left": "right", "right": "left"}.get(f, f)
-		cells[m] = [tool, s, mf, rot, ghost_brush]
-		_rebuild_owner()
+	var f := facing if _faces(tool) else ""
+	var s := seat if DesignLib.is_weapon(tool) else ""
+	for k in _sym(p, sz, f):
+		if k[0] != p and not _fits(k[0], sz):
+			continue
+		_do_op({"op": "place", "at": k[0], "e": [tool, s, k[1], rot, ghost_brush]})
+	_reskin()
 
 
 func _remove(p: Vector3i) -> void:
@@ -372,13 +653,52 @@ func _remove(p: Vector3i) -> void:
 		return
 	var a: Vector3i = _owner[p]
 	var sz := DesignLib.footprint(cells[a][0], cells[a][3])
-	cells.erase(a)
+	for k in _sym(a, sz, ""):
+		if not cells.has(k[0]):
+			continue
+		# Taking away auto skin keeps the cell clear (suppress).
+		_do_op({"op": "suppress" if _auto.has(k[0]) else "remove", "at": k[0]})
+	_reskin()
+
+
+## Apply one edit locally and tell listeners (a yard sends it to the other
+## editors of this design).
+func _do_op(op: Dictionary) -> void:
+	op["by"] = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
+	apply_op(op)
+	op_applied.emit(op)
+
+
+## Apply an edit, from this editor or from another player at the same yard.
+## Auto skin is not an op: every editor lays it the same way from the parts.
+func apply_op(op: Dictionary, remote := false) -> void:
+	var at: Vector3i = op.get("at", Vector3i.ZERO)
+	match str(op.op):
+		"place":
+			var e: Array = op.e
+			var sz := DesignLib.footprint(e[0], e[3])
+			_clear_auto_under(at, sz)
+			cells[at] = e.duplicate()
+			_auto.erase(at)
+			for c in DesignLib.covered([e[0], at.x, at.y, at.z, "", "", e[3]]):
+				_suppressed.erase(c)
+		"remove":
+			cells.erase(at)
+		"suppress":
+			_suppressed[at] = true
+			_auto.erase(at)
+			cells.erase(at)
+		"paint":
+			paint = op.paint.duplicate()
+			_mats.clear()
+		"name":
+			design_name = str(op.name)
+			if _name_edit and _name_edit.text != design_name:
+				_name_edit.text = design_name
 	_rebuild_owner()
-	if mirror:
-		var m := _mirror_of(a, sz)
-		if cells.has(m):
-			cells.erase(m)
-			_rebuild_owner()
+	if remote:
+		_reskin()
+		_rebuild()
 
 
 func _rebuild_owner() -> void:
@@ -388,12 +708,110 @@ func _rebuild_owner() -> void:
 			_owner[c] = p
 
 
+## Auto skin: lay armour around everything you build and fill enclosed gaps
+## with corridor, on every deck, leaving thruster exhaust, pilot gun lines,
+## big shield faces and turret sides open. Cells you clear stay clear;
+## anything you place on the skin replaces it.
+func _reskin() -> void:
+	for a in _auto.keys():
+		cells.erase(a)
+	_auto.clear()
+	_rebuild_owner()
+	if not auto_skin:
+		return
+	var keep_open := {}
+	var core := {}
+	for p in cells:
+		var e: Array = cells[p]
+		var fam := Defs.family(e[0])
+		for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
+			if e[0] != "armor":
+				core[c] = true
+			if fam == "thruster":
+				for k in range(1, 3):
+					keep_open[c + Vector3i(0, 0, k)] = true
+			if DesignLib.is_weapon(e[0]) and e[1] == "helm":
+				for k in range(1, 40):
+					keep_open[c + Vector3i(0, 0, -k)] = true
+			elif DesignLib.is_weapon(e[0]):
+				for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+					keep_open[c + dv] = true
+		if Defs.MODULES[e[0]].get("outside", false):
+			var out := Vector3i(DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]]).round())
+			for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
+				for k in range(1, 4):
+					keep_open[c + out * k] = true
+	var add := {}
+	# Armour ring around every built cell, deck by deck.
+	for c in core:
+		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			var q: Vector3i = c + dv
+			if not _owner.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
+				add[q] = "armor"
+	# Enclosed gaps on each deck become corridor.
+	var decks := {}
+	for c in core:
+		decks[c.y] = true
+	for y in decks:
+		var lo := Vector2i(1 << 20, 1 << 20)
+		var hi := -lo
+		for c in _owner:
+			if c.y == y:
+				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.z))
+				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.z))
+		for c in add:
+			if c.y == y:
+				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.z))
+				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.z))
+		lo -= Vector2i.ONE
+		hi += Vector2i.ONE
+		var outside := {}
+		var todo := [Vector2i(lo.x, lo.y)]
+		outside[todo[0]] = true
+		while not todo.is_empty():
+			var q: Vector2i = todo.pop_back()
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n: Vector2i = q + d
+				if n.x < lo.x or n.y < lo.y or n.x > hi.x or n.y > hi.y or outside.has(n):
+					continue
+				var c3 := Vector3i(n.x, y, n.y)
+				if _owner.has(c3) or add.has(c3):
+					continue
+				outside[n] = true
+				todo.append(n)
+		for x in range(lo.x + 1, hi.x):
+			for z in range(lo.y + 1, hi.y):
+				var c3 := Vector3i(x, y, z)
+				if not outside.has(Vector2i(x, z)) and not _owner.has(c3) and not add.has(c3) and not keep_open.has(c3) and not _suppressed.has(c3):
+					add[c3] = "hull"
+	for q in add:
+		cells[q] = [add[q], "", "", 0, false]
+		_auto[q] = true
+	_rebuild_owner()
+
+
+## On load: armour that hugs a built part counts as skin, so the auto skin
+## follows when you move things around.
+func _adopt_skin() -> void:
+	_auto.clear()
+	_suppressed.clear()
+	for p in cells:
+		if cells[p][0] != "armor":
+			continue
+		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			var o = _owner.get(p + dv)
+			if o != null and cells[o][0] != "armor":
+				_auto[p] = true
+				break
+
+
 func _paint_at(p: Vector3i, add: bool) -> void:
 	if p == _last_painted:
 		return
 	_last_painted = p
 	if add:
-		if cells.has(p) and cells[p][0] == tool and (cells[p][1] == (seat if tool in DesignLib.WEAPONS else "")) and cells[p][2] == (facing if tool == "shield" else "") and cells[p][3] == rot and cells[p][4] == ghost_brush:
+		var f := facing if _faces(tool) else ""
+		if cells.has(p) and cells[p][0] == tool and (cells[p][1] == (seat if DesignLib.is_weapon(tool) else "")) and cells[p][2] == f and cells[p][3] == rot and cells[p][4] == ghost_brush and not _auto.has(p):
 			return
 		_place(p)
 	else:
@@ -404,68 +822,66 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		if _right_down:
-			_right_moved += event.relative.length()
-			if _right_moved > 6.0:
-				_cam_yaw -= event.relative.x * 0.008
-				_cam_pitch += event.relative.y * 0.008
-				_place_camera()
-		_update_hover(event.position)
-		if _left_down and _hover_ok:
-			_paint_at(_hover, true)
-	elif event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			_cam_dist *= 0.9
-			_place_camera()
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			_cam_dist *= 1.1
-			_place_camera()
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			_left_down = event.pressed
-			_last_painted = Vector3i(999, 999, 999)
-			_update_hover(event.position)
-			if event.pressed and _hover_ok:
-				_snapshot()
-				_paint_at(_hover, true)
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if event.pressed:
-				_right_down = true
-				_right_moved = 0.0
-			else:
-				_right_down = false
-				_update_hover(event.position)
-				if _right_moved <= 6.0 and _hover_ok and _owner.has(_hover):
-					_snapshot()
-					_last_painted = Vector3i(999, 999, 999)
-					_paint_at(_hover, false)
-		elif event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
-			_cam_target = Vector3.ZERO
-			_place_camera()
-	elif event is InputEventKey and event.pressed and not event.echo:
-		_key(event)
+	if event is InputEventKey:
+		if event.keycode == KEY_SPACE:
+			_space = event.pressed
+		if event.pressed and not event.echo:
+			_key(event)
+
+
+## 3D preview: drag orbits, wheel zooms.
+func _preview_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			_orbit_down = event.pressed
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_cam_goal_dist *= 0.88
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_cam_goal_dist *= 1.13
+		_place_camera()
+	elif event is InputEventMouseMotion and _orbit_down:
+		_cam_yaw -= event.relative.x * 0.01
+		_cam_pitch += event.relative.y * 0.01
+		_place_camera()
 
 
 func _key(event: InputEventKey) -> void:
 	if _name_edit.has_focus():
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_ENTER:
+			_name_edit.release_focus()
 		return
 	var k := event.keycode
 	if event.ctrl_pressed and k == KEY_Z:
 		_do_undo()
-	elif (k >= KEY_1 and k <= KEY_9) or k in [KEY_0, KEY_MINUS, KEY_EQUAL, KEY_BACKSPACE]:
-		var keyed := PARTS.filter(func(p): return not p in ["bridge", "command"])
-		var idx: int = {KEY_0: 9, KEY_MINUS: 10, KEY_EQUAL: 11, KEY_BACKSPACE: 12}.get(k, k - KEY_1)
-		_set_tool(keyed[idx])
+	elif event.ctrl_pressed and k == KEY_Y:
+		_do_redo()
+	elif event.ctrl_pressed and k == KEY_S:
+		_save()
+	elif (k >= KEY_1 and k <= KEY_9) or k == KEY_0:
+		var parts: Array = _cat_parts(_cat)
+		var idx: int = 9 if k == KEY_0 else k - KEY_1
+		if idx < parts.size():
+			_set_tool(parts[idx])
+	elif k == KEY_BRACKETLEFT:
+		_set_category((_cat - 1 + _categories().size()) % _categories().size())
+	elif k == KEY_BRACKETRIGHT:
+		_set_category((_cat + 1) % _categories().size())
 	elif k == KEY_Q or k == KEY_PAGEDOWN:
 		_set_layer(layer - 1)
 	elif k == KEY_E or k == KEY_PAGEUP:
 		_set_layer(layer + 1)
 	elif k == KEY_M:
 		_mirror_box.button_pressed = not mirror
+	elif k == KEY_N:
+		_mirror_fb_box.button_pressed = not mirror_fb
+	elif k == KEY_K:
+		_auto_box.button_pressed = not auto_skin
+	elif k == KEY_H:
+		_all_box.button_pressed = not show_all
 	elif k == KEY_R:
 		rot = 1 - rot
 		var sz := DesignLib.footprint(tool, rot)
-		_say("Turned: %s is now %d wide, %d long." % [PART_NAMES[tool], sz.x, sz.z])
+		_say("Turned: %s is now %d wide, %d long." % [_pname(tool), sz.x, sz.z])
 		_update_hover(get_viewport().get_mouse_position())
 	elif k == KEY_G:
 		_ghost_box.button_pressed = not ghost_brush
@@ -473,227 +889,498 @@ func _key(event: InputEventKey) -> void:
 		var i := DesignLib.SEAT_ORDER.find(seat)
 		_set_seat(DesignLib.SEAT_ORDER[(i + (-1 if event.shift_pressed else 1) + 5) % 5])
 	elif k == KEY_F:
-		var i := DesignLib.FACINGS.find(facing)
-		_set_facing(DesignLib.FACINGS[(i + 1) % DesignLib.FACINGS.size()])
+		var fl: Array = DesignLib.WEAPON_FACINGS if DesignLib.is_weapon(tool) else DesignLib.FACINGS
+		_set_facing(fl[(fl.find(facing) + 1) % fl.size()])
 	elif k == KEY_T:
 		_test()
+	elif k == KEY_HOME:
+		_focus()
 	elif k == KEY_LEFT:
 		_cam_yaw += 0.15
-		_place_camera()
 	elif k == KEY_RIGHT:
 		_cam_yaw -= 0.15
-		_place_camera()
 	elif k == KEY_UP:
 		_cam_pitch += 0.1
-		_place_camera()
 	elif k == KEY_DOWN:
 		_cam_pitch -= 0.1
-		_place_camera()
 	elif k == KEY_ESCAPE:
 		get_tree().change_scene_to_file(MENU)
+	_place_camera()
 
 
-func _do_undo() -> void:
-	if _undo.is_empty():
-		return
-	cells = _undo.pop_back()
-	_rebuild_owner()
-	_rebuild()
+func _focus() -> void:
+	var r := 3.0
+	var c := Vector3.ZERO
+	for p in _owner:
+		r = maxf(r, Vector3(p).length())
+	_cam_goal_target = c
+	_cam_goal_dist = maxf(14.0, r * 2.6)
+	_ed_fit()
 
 
+## mouse is in the editor's own coordinates.
 func _update_hover(mouse: Vector2) -> void:
-	var from := _camera.project_ray_origin(mouse)
-	var dir := _camera.project_ray_normal(mouse)
 	_hover_ok = false
-	# Prefer the part under the cursor on this layer, then the layer plane.
-	var plane := Plane(Vector3.UP, layer)
-	var hit = plane.intersects_ray(from, dir)
-	if hit != null:
-		var p := Vector3i(roundi(hit.x), layer, roundi(hit.z))
+	if _ed and Rect2(Vector2.ZERO, _ed.size).has_point(mouse):
+		var g := (mouse - _ed_origin()) / _ed_cs
+		var p := Vector3i(roundi(g.x), layer, roundi(g.y))
 		if _in_bounds(p):
 			_hover = p
 			_hover_ok = true
-	_ghost.visible = _hover_ok
-	if _hover_ok:
-		var sz := DesignLib.footprint(tool, rot)
-		_ghost.position = _center(_hover, sz)
-		_ghost.scale = Vector3(sz)
-		var col: Color = Defs.MODULES[tool].color
-		var ok: bool = _fits(_hover, sz) or (_owner.get(_hover, Vector3i(999, 0, 0)) == _hover)
-		_ghost_mat.albedo_color = Color(col, 0.45) if ok and not _owner.has(_hover) else Color(1, 1, 1, 0.25)
+	_update_preview()
+
+
+## The part you are about to place, as its real model, at the cursor and at
+## every mirror position: blue where it fits, orange where it does not.
+func _update_preview() -> void:
+	_preview_root.visible = _hover_ok
+	if not _hover_ok:
+		return
+	var sz := DesignLib.footprint(tool, rot)
+	var f := facing if _faces(tool) else ""
+	var spots := _sym(_hover, sz, f)
+	var sig := "%s|%d|%d|%s" % [tool, rot, spots.size(), f]
+	if sig != _preview_sig:
+		_preview_sig = sig
+		for c in _preview_root.get_children():
+			c.queue_free()
+		for i in spots.size():
+			var n := Node3D.new()
+			var part := Art.make_part(tool, TEAM, StandardMaterial3D.new(), Vector3.ZERO, Vector3i.ONE, false)
+			part.root.scale = Vector3(sz) * 1.02
+			n.add_child(part.root)
+			var box := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(sz) + Vector3.ONE * 0.06
+			box.mesh = bm
+			n.add_child(box)
+			n.set_meta("part", part)
+			n.set_meta("box", box)
+			_preview_root.add_child(n)
+	var kids := _preview_root.get_children()
+	for i in mini(kids.size(), spots.size()):
+		var n: Node3D = kids[i]
+		var at: Vector3i = spots[i][0]
+		n.position = _center(at, sz)
+		var ok := _fits(at, sz)
+		var col := OK_COLOR if ok else BAD_COLOR
+		var part: Dictionary = n.get_meta("part")
+		var pm := StandardMaterial3D.new()
+		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pm.albedo_color = Color(col.lightened(0.2), 0.55 if i == 0 else 0.3)
+		part.body.material_override = pm
+		part.holder.basis = Art.facing_basis(_part_facing(at, [tool, "", spots[i][1], rot, false]))
+		var bm := StandardMaterial3D.new()
+		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bm.albedo_color = Color(col, 0.12)
+		bm.cull_mode = BaseMaterial3D.CULL_FRONT
+		n.get_meta("box").material_override = bm
 
 
 # --- UI ------------------------------------------------------------------------------
 
-func _build_ui() -> void:
-	var layer_ui := CanvasLayer.new()
-	add_child(layer_ui)
+func _categories() -> Array:
+	var out := CATEGORIES.duplicate(true)
+	var known := {}
+	for c in out:
+		for p in c[1]:
+			known[p] = true
+	var other := []
+	for t in Defs.MODULES:
+		if not known.has(t) and not t in HIDDEN_PARTS and not Defs.MODULES[t].get("hidden", false):
+			other.append(t)
+	if not other.is_empty():
+		out.append(["Other", other])
+	for c in out:
+		c[1] = c[1].filter(func(t): return Defs.MODULES.has(t) and (DesignLib.all_parts() or not DesignLib.is_later(t)))
+	return out.filter(func(c): return not c[1].is_empty())
 
-	var left := _panel(layer_ui, Vector2(10, 10), Vector2(310, 0))
+
+func _cat_parts(i: int) -> Array:
+	return _categories()[i][1]
+
+
+func _pname(t: String) -> String:
+	return PART_NAMES.get(t, t.capitalize())
+
+
+func _theme() -> Theme:
+	var th := Theme.new()
+	th.default_font_size = 15
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = PANEL_BG
+	panel.border_color = Color(0.34, 0.71, 0.91, 0.25)
+	panel.set_border_width_all(1)
+	panel.set_corner_radius_all(6)
+	panel.set_content_margin_all(10)
+	th.set_stylebox("panel", "PanelContainer", panel)
+	var b := StyleBoxFlat.new()
+	b.bg_color = Color(0.09, 0.12, 0.18, 0.95)
+	b.set_corner_radius_all(4)
+	b.set_content_margin_all(6)
+	var bh := b.duplicate()
+	bh.bg_color = Color(0.13, 0.18, 0.27, 0.98)
+	var bp := b.duplicate()
+	bp.bg_color = Color(0.12, 0.28, 0.42, 1.0)
+	bp.border_color = ACCENT
+	bp.set_border_width_all(2)
+	for kind in ["Button", "OptionButton"]:
+		th.set_stylebox("normal", kind, b)
+		th.set_stylebox("hover", kind, bh)
+		th.set_stylebox("pressed", kind, bp)
+		th.set_stylebox("hover_pressed", kind, bp)
+		th.set_stylebox("focus", kind, StyleBoxEmpty.new())
+	th.set_color("font_color", "Label", Color(0.86, 0.9, 0.96))
+	return th
+
+
+func _build_ui() -> void:
+	var cl := CanvasLayer.new()
+	add_child(cl)
+	_ui = Control.new()
+	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.theme = _theme()
+	cl.add_child(_ui)
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.03, 0.05)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(bg)
+
+	# Left: catalogue.
+	var left := _panel(Vector2(10, 10), Vector2(330, 0))
 	var lbox := VBoxContainer.new()
+	lbox.add_theme_constant_override("separation", 6)
 	left.add_child(lbox)
-	_title(lbox, "PARTS")
-	var key_names := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"]
-	var keys := []
-	var k_i := 0
-	for p in PARTS:
-		if p in ["bridge", "command"] or k_i >= key_names.size():
-			keys.append("")
-		else:
-			keys.append(key_names[k_i])
-			k_i += 1
-	var grid := GridContainer.new()
-	grid.columns = 2
-	lbox.add_child(grid)
-	for i in PARTS.size():
+	_title(lbox, "PARTS   [ ] category   1-0 pick")
+	_cat_tabs = HBoxContainer.new()
+	var flow := HFlowContainer.new()
+	flow.custom_minimum_size = Vector2(310, 0)
+	lbox.add_child(flow)
+	var cats := _categories()
+	for i in cats.size():
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(150, 0)
-		b.add_theme_font_size_override("font_size", 14)
-		b.text = ("%s  %s" % [keys[i], PART_NAMES[PARTS[i]]]) if keys[i] != "" else "     " + PART_NAMES[PARTS[i]]
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text = cats[i][0]
 		b.toggle_mode = true
-		b.add_theme_color_override("font_color", Defs.MODULES[PARTS[i]].color.lightened(0.3))
-		b.pressed.connect(_set_tool.bind(PARTS[i]))
-		b.tooltip_text = PART_HELP[PARTS[i]]
-		grid.add_child(b)
-		_part_buttons[PARTS[i]] = b
+		b.add_theme_font_size_override("font_size", 13)
+		b.pressed.connect(_set_category.bind(i))
+		flow.add_child(b)
+		_cat_tabs.set_meta("b%d" % i, b)
+	_part_grid = GridContainer.new()
+	_part_grid.columns = 3
+	_part_grid.add_theme_constant_override("h_separation", 6)
+	_part_grid.add_theme_constant_override("v_separation", 6)
+	lbox.add_child(_part_grid)
+	var card := HBoxContainer.new()
+	lbox.add_child(card)
+	_tool_icon = TextureRect.new()
+	_tool_icon.custom_minimum_size = Vector2(64, 64)
+	_tool_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_tool_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	card.add_child(_tool_icon)
+	_tool_card = RichTextLabel.new()
+	_tool_card.bbcode_enabled = true
+	_tool_card.fit_content = true
+	_tool_card.custom_minimum_size = Vector2(240, 0)
+	_tool_card.add_theme_font_size_override("normal_font_size", 13)
+	_tool_card.add_theme_font_size_override("bold_font_size", 15)
+	card.add_child(_tool_card)
+
 	_title(lbox, "WEAPON SEAT  (Tab)")
 	var srow := HBoxContainer.new()
 	lbox.add_child(srow)
 	for s in DesignLib.SEAT_ORDER:
 		var b := Button.new()
-		b.text = {"helm": "P", "gun1": "1", "gun2": "2", "gun3": "3", "gun4": "4"}[s]
+		b.text = SEAT_DIGIT[s]
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(38, 0)
+		b.custom_minimum_size = Vector2(44, 0)
 		b.add_theme_color_override("font_color", SEAT_COLORS[s])
 		b.add_theme_color_override("font_pressed_color", SEAT_COLORS[s])
 		b.tooltip_text = DesignLib.SEAT_NAMES[s] + (" (fires straight ahead)" if s == "helm" else " (aims freely)")
 		b.pressed.connect(_set_seat.bind(s))
 		srow.add_child(b)
 		_seat_buttons[s] = b
-	_title(lbox, "SHIELD FACING  (F)")
+	_title(lbox, "FACING: shields and guns  (F)")
 	var frow := HBoxContainer.new()
 	lbox.add_child(frow)
-	for f in DesignLib.FACINGS:
+	for f in DesignLib.WEAPON_FACINGS:
 		var b := Button.new()
-		b.text = {"": "Auto", "front": "^", "right": ">", "back": "v", "left": "<"}[f]
+		b.text = {"": "Auto", "front": "^", "right": ">", "back": "v", "left": "<", "up": "Up", "down": "Dn"}[f]
 		b.toggle_mode = true
-		b.tooltip_text = "Outward from the centre" if f == "" else "Faces " + f
+		b.custom_minimum_size = Vector2(38, 0)
+		b.tooltip_text = "Outward from the centre (pilot guns: forward)" if f == "" else "Faces " + f
 		b.pressed.connect(_set_facing.bind(f))
 		frow.add_child(b)
 		_facing_buttons[f] = b
-	_mirror_box = CheckBox.new()
-	_mirror_box.text = "Mirror left/right  (M)"
-	_mirror_box.button_pressed = mirror
-	_mirror_box.toggled.connect(func(on): mirror = on)
-	lbox.add_child(_mirror_box)
-	_ghost_box = CheckBox.new()
-	_ghost_box.text = "Plan as ghost parts  (G)"
-	_ghost_box.tooltip_text = "Ghost parts are part of the blueprint but not built yet: the crew builds them in the field with R."
-	_ghost_box.toggled.connect(func(on): ghost_brush = on)
-	lbox.add_child(_ghost_box)
-	var lrow := HBoxContainer.new()
-	lbox.add_child(lrow)
-	var down := Button.new()
-	down.text = "Q  down"
-	down.pressed.connect(func(): _set_layer(layer - 1))
-	lrow.add_child(down)
-	_layer_label = Label.new()
-	_layer_label.custom_minimum_size = Vector2(70, 0)
-	_layer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lrow.add_child(_layer_label)
-	var up := Button.new()
-	up.text = "E  up"
-	up.pressed.connect(func(): _set_layer(layer + 1))
-	lrow.add_child(up)
 
-	var right := _panel(layer_ui, Vector2.ZERO, Vector2(360, 0))
+	# Top: deck switcher and build toggles, over the grid.
+	var top := _panel(Vector2.ZERO, Vector2.ZERO)
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.offset_left = 350
+	top.offset_right = -400
+	top.offset_top = 10
+	top.offset_bottom = 58
+	var tbox := HBoxContainer.new()
+	tbox.add_theme_constant_override("separation", 6)
+	top.add_child(tbox)
+	var dl := Label.new()
+	dl.text = "DECK"
+	dl.add_theme_font_size_override("font_size", 12)
+	dl.modulate = Color(0.55, 0.75, 1.0, 0.8)
+	tbox.add_child(dl)
+	_deck_buttons = HBoxContainer.new()
+	tbox.add_child(_deck_buttons)
+	_layer_label = Label.new()
+	_layer_label.visible = false
+	tbox.add_child(_layer_label)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tbox.add_child(gap)
+	_mirror_box = _check(tbox, "Mirror L|R (M)", mirror, func(on): mirror = on; _rebuild())
+	_mirror_fb_box = _check(tbox, "F|B (N)", mirror_fb, func(on): mirror_fb = on; _rebuild())
+	_mirror_fb_box.tooltip_text = "Mirror front / back. With left / right on too: 4-way."
+	_auto_box = _check(tbox, "Auto skin (K)", auto_skin, func(on):
+		_snapshot()
+		auto_skin = on
+		if on:
+			_suppressed.clear()
+		_reskin()
+		_rebuild())
+	_auto_box.tooltip_text = "Lays armour around what you build and fills enclosed gaps with corridor. Clear a skin cell to keep it open; place a part on it to replace it."
+	_ghost_box = _check(tbox, "Ghost (G)", ghost_brush, func(on): ghost_brush = on)
+	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. The crew builds them in the field with R."
+	_all_box = _check(tbox, "3D: all decks (H)", show_all, func(on): show_all = on; _rebuild())
+	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
+
+	# Centre: the grid editor.
+	_ed = Control.new()
+	_ed.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ed.offset_left = 350
+	_ed.offset_right = -400
+	_ed.offset_top = 64
+	_ed.offset_bottom = -62
+	_ed.clip_contents = true
+	_ed.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ed.draw.connect(_draw_editor)
+	_ed.gui_input.connect(_editor_input)
+	_ed.mouse_exited.connect(func(): _hover_ok = false; _update_preview())
+	_ui.add_child(_ed)
+	_ui.move_child(_ed, 1)
+
+	# Right: ship sheet.
+	var right := _panel(Vector2.ZERO, Vector2(380, 0))
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	right.offset_left = -370
+	right.offset_left = -390
+	right.offset_bottom = -62
 	right.offset_right = -10
 	right.offset_top = 10
 	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var rbox := VBoxContainer.new()
+	rbox.add_theme_constant_override("separation", 5)
 	right.add_child(rbox)
+	_vp3d_box.reparent(rbox)
+	_vp3d_box.custom_minimum_size = Vector2(360, 250)
+	_vp3d_box.gui_input.connect(_preview_input)
+	_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H shows all decks."
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Ship name"
-	_name_edit.text_changed.connect(func(t): design_name = t; _refresh_info())
+	_name_edit.add_theme_font_size_override("font_size", 20)
+	_name_edit.text_changed.connect(func(t): _do_op({"op": "name", "name": t}); _place_decals(); _refresh_info())
 	rbox.add_child(_name_edit)
-	_stats = RichTextLabel.new()
-	_stats.fit_content = true
-	_stats.bbcode_enabled = true
-	_stats.custom_minimum_size = Vector2(340, 0)
-	rbox.add_child(_stats)
+	var crow := HBoxContainer.new()
+	rbox.add_child(crow)
+	_class_badge = Label.new()
+	_class_badge.add_theme_font_size_override("font_size", 22)
+	_class_badge.add_theme_color_override("font_color", WARN)
+	crow.add_child(_class_badge)
+	_class_bar = ProgressBar.new()
+	_class_bar.show_percentage = false
+	_class_bar.custom_minimum_size = Vector2(150, 12)
+	_class_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_class_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	crow.add_child(_class_bar)
+	_class_note = Label.new()
+	_class_note.add_theme_font_size_override("font_size", 12)
+	_class_note.modulate = Color(1, 1, 1, 0.65)
+	_class_note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_class_note.custom_minimum_size = Vector2(360, 0)
+	rbox.add_child(_class_note)
+	for b in [["speed", "Speed", ACCENT], ["turn", "Turn", ACCENT], ["shield", "Shields", Color("9a86ff")], ["hull", "Hull", Color("c8ccd4")], ["power", "Power", WARN]]:
+		_bars[b[0]] = _bar(rbox, b[1], b[2])
 	_cp_label = Label.new()
+	_cp_label.add_theme_font_size_override("font_size", 13)
 	rbox.add_child(_cp_label)
 	_cp_bar = ProgressBar.new()
 	_cp_bar.show_percentage = false
-	_cp_bar.custom_minimum_size = Vector2(0, 14)
+	_cp_bar.custom_minimum_size = Vector2(0, 12)
 	rbox.add_child(_cp_bar)
+	_stats = RichTextLabel.new()
+	_stats.fit_content = true
+	_stats.bbcode_enabled = true
+	_stats.custom_minimum_size = Vector2(360, 0)
+	_stats.add_theme_font_size_override("normal_font_size", 13)
+	rbox.add_child(_stats)
+	_title(rbox, "PAINT  (inside your team colour)")
+	var prow := HBoxContainer.new()
+	rbox.add_child(prow)
+	for i in DesignLib.PAINT_SHADES.size():
+		var b := Button.new()
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(30, 26)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = DesignLib.paint_tint(Clarity.hull(TEAM).lerp(Defs.MODULES.armor.color, 0.08), {"shade": i, "pattern": 0}, Vector3i.ZERO, "armor")
+		sb.set_corner_radius_all(4)
+		var sbp := sb.duplicate()
+		sbp.border_color = Color.WHITE
+		sbp.set_border_width_all(2)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sb)
+		b.add_theme_stylebox_override("pressed", sbp)
+		b.add_theme_stylebox_override("hover_pressed", sbp)
+		b.tooltip_text = DesignLib.PAINT_SHADES[i][0]
+		b.pressed.connect(_set_paint.bind("shade", i))
+		prow.add_child(b)
+		_shade_buttons.append(b)
+	var sep := Control.new()
+	sep.custom_minimum_size = Vector2(10, 0)
+	prow.add_child(sep)
+	for i in DesignLib.PAINT_PATTERNS.size():
+		var b := Button.new()
+		b.text = DesignLib.PAINT_PATTERNS[i]
+		b.toggle_mode = true
+		b.add_theme_font_size_override("font_size", 12)
+		b.pressed.connect(_set_paint.bind("pattern", i))
+		prow.add_child(b)
+		_pattern_buttons.append(b)
+	_title(rbox, "CHECKS")
 	_checks = RichTextLabel.new()
 	_checks.fit_content = true
 	_checks.bbcode_enabled = true
-	_checks.custom_minimum_size = Vector2(340, 0)
+	_checks.custom_minimum_size = Vector2(360, 0)
+	_checks.add_theme_font_size_override("normal_font_size", 13)
 	rbox.add_child(_checks)
 
-	var bottom := _panel(layer_ui, Vector2(0, 0), Vector2(0, 0))
+	# Bottom bar.
+	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom.offset_top = -96
-	var bbox := VBoxContainer.new()
+	bottom.offset_top = -52
+	bottom.offset_left = 10
+	bottom.offset_right = -10
+	bottom.offset_bottom = -6
+	var bbox := HBoxContainer.new()
+	bbox.add_theme_constant_override("separation", 6)
 	bottom.add_child(bbox)
-	var row := HBoxContainer.new()
-	bbox.add_child(row)
-	_button(row, "New", _new)
+	_button(bbox, "New", _new)
 	_load_pick = OptionButton.new()
-	_load_pick.custom_minimum_size = Vector2(150, 0)
+	_load_pick.custom_minimum_size = Vector2(170, 0)
 	_load_pick.item_selected.connect(func(i): _load(_load_pick.get_item_text(i)))
-	row.add_child(_load_pick)
-	_button(row, "Save", _save)
-	_button(row, "Copy code", _copy_code)
-	_button(row, "Paste code", _paste_code)
-	_button(row, "Delete saved", _delete)
-	var sep := Label.new()
-	sep.text = "   Test against:"
-	row.add_child(sep)
+	bbox.add_child(_load_pick)
+	_button(bbox, "Save", _save)
+	_button(bbox, "Copy code", _copy_code)
+	_button(bbox, "Paste code", _paste_code)
+	_button(bbox, "Delete", _delete)
+	_status = Label.new()
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.clip_text = true
+	_status.add_theme_font_size_override("font_size", 13)
+	_status.modulate = Color(1, 1, 1, 0.8)
+	bbox.add_child(_status)
+	var vs := Label.new()
+	vs.text = "vs"
+	bbox.add_child(vs)
 	_enemy_pick = OptionButton.new()
 	_enemy_pick.custom_minimum_size = Vector2(150, 0)
-	row.add_child(_enemy_pick)
+	bbox.add_child(_enemy_pick)
 	_mode_pick = OptionButton.new()
-	for m in ["enemy fights back", "enemy holds still", "enemy flies, never shoots"]:
+	for m in ["fights back", "holds still", "flies, never shoots"]:
 		_mode_pick.add_item(m)
-	row.add_child(_mode_pick)
-	_button(row, "TEST  (T)", _test)
-	_button(row, "Menu", func(): get_tree().change_scene_to_file(MENU))
-	_status = Label.new()
-	bbox.add_child(_status)
-	_help = Label.new()
-	_help.text = "Left click: place (drag)   Right click: remove   Right drag: view   Wheel: zoom   Q/E: deck   R: turn part   M: mirror   G: ghost   Ctrl+Z: undo   One cell = 3 m. Crew walk every non-armour cell; stacked cells get ladders."
-	_help.modulate = Color(1, 1, 1, 0.6)
-	bbox.add_child(_help)
+	bbox.add_child(_mode_pick)
+	var tb := Button.new()
+	tb.text = "  TEST FLIGHT  (T)  "
+	tb.add_theme_color_override("font_color", WARN)
+	tb.pressed.connect(_test)
+	bbox.add_child(tb)
+	_button(bbox, "Menu", func(): get_tree().change_scene_to_file(MENU))
 	_refresh_lists()
+	_no_focus(_ui)
+	_set_category(0)
 	_set_tool(tool)
 	_set_seat(seat)
 	_set_facing(facing)
 	_set_layer(0)
+	_set_paint("shade", 0)
 
 
-func _panel(parent: Node, pos: Vector2, min_size: Vector2) -> PanelContainer:
+## Buttons never take keyboard focus: keys belong to the editor.
+func _no_focus(n: Node) -> void:
+	if n is BaseButton:
+		n.focus_mode = Control.FOCUS_NONE
+	for c in n.get_children():
+		_no_focus(c)
+
+
+func _panel(pos: Vector2, min_size: Vector2) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.position = pos
 	p.custom_minimum_size = min_size
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.07, 0.12, 0.88)
-	sb.set_content_margin_all(8)
-	p.add_theme_stylebox_override("panel", sb)
-	parent.add_child(p)
+	_ui.add_child(p)
 	return p
 
 
 func _title(box: Node, text: String) -> void:
 	var l := Label.new()
 	l.text = text
-	l.modulate = Color(1, 1, 1, 0.6)
+	l.add_theme_font_size_override("font_size", 12)
+	l.modulate = Color(0.55, 0.75, 1.0, 0.8)
 	box.add_child(l)
+
+
+func _check(box: Node, text: String, on: bool, cb: Callable) -> CheckBox:
+	var c := CheckBox.new()
+	c.text = text
+	c.button_pressed = on
+	c.add_theme_font_size_override("font_size", 14)
+	c.toggled.connect(cb)
+	box.add_child(c)
+	return c
+
+
+func _bar(box: Node, title: String, col: Color) -> Array:
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var l := Label.new()
+	l.text = title
+	l.custom_minimum_size = Vector2(64, 0)
+	l.add_theme_font_size_override("font_size", 13)
+	row.add_child(l)
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(170, 10)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = col
+	fill.set_corner_radius_all(3)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(1, 1, 1, 0.08)
+	bg.set_corner_radius_all(3)
+	b.add_theme_stylebox_override("fill", fill)
+	b.add_theme_stylebox_override("background", bg)
+	row.add_child(b)
+	var v := Label.new()
+	v.add_theme_font_size_override("font_size", 13)
+	v.custom_minimum_size = Vector2(110, 0)
+	row.add_child(v)
+	return [b, v]
+
+
+func _set_bar(key: String, value: float, top: float, text: String) -> void:
+	var b: ProgressBar = _bars[key][0]
+	b.max_value = maxf(top, 0.001)
+	b.value = clampf(value, 0.0, top)
+	_bars[key][1].text = text
 
 
 func _button(row: Node, text: String, cb: Callable) -> void:
@@ -701,6 +1388,36 @@ func _button(row: Node, text: String, cb: Callable) -> void:
 	b.text = text
 	b.pressed.connect(cb)
 	row.add_child(b)
+
+
+func _set_category(i: int) -> void:
+	_cat = i
+	for k in _categories().size():
+		if _cat_tabs.has_meta("b%d" % k):
+			_cat_tabs.get_meta("b%d" % k).button_pressed = k == i
+	for c in _part_grid.get_children():
+		c.queue_free()
+	_part_buttons.clear()
+	var parts := _cat_parts(i)
+	for j in parts.size():
+		var t: String = parts[j]
+		var b := Button.new()
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(98, 84)
+		b.icon = _icons.get(t)
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.text = ("%s %s" % [str((j + 1) % 10) if j < 10 else "", _pname(t)]).strip_edges()
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 11)
+		b.add_theme_color_override("font_color", Defs.MODULES[t].color.lightened(0.35))
+		b.tooltip_text = "%s\n%s" % [_pname(t), PART_HELP.get(t, "")]
+		b.pressed.connect(_set_tool.bind(t))
+		b.focus_mode = Control.FOCUS_NONE
+		b.button_pressed = t == tool
+		_part_grid.add_child(b)
+		_part_buttons[t] = b
 
 
 func _refresh_lists() -> void:
@@ -719,14 +1436,31 @@ func _set_tool(t: String) -> void:
 	tool = t
 	for k in _part_buttons:
 		_part_buttons[k].button_pressed = k == t
-	_say(PART_NAMES[t] + ": " + PART_HELP[t])
+	var cats := _categories()
+	if not t in cats[_cat][1]:
+		for i in cats.size():
+			if t in cats[i][1]:
+				_set_category(i)
+				break
+	var def: Dictionary = Defs.MODULES[t]
+	var sz := DesignLib.footprint(t)
+	var b: Dictionary = DesignLib.BIBLE.get(t, {})
+	var facts := ["%d x %d%s" % [sz.x, sz.z, (" x %d" % sz.y) if sz.y > 1 else ""], "%d HP" % def.hp, "value %d" % b.get("value", 0)]
+	if def.get("cp", 0) > 0:
+		facts.append("%d CP" % def.cp)
+	if DesignLib.power_draw(t) > 0.0:
+		facts.append("power %.0f/min" % DesignLib.power_draw(t))
+	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s" % [_pname(t), "   ".join(facts), PART_HELP.get(t, "")]
+	_tool_icon.texture = _icons.get(t)
+	_preview_sig = ""
+	_say(_pname(t) + ": " + PART_HELP.get(t, ""))
 
 
 func _set_seat(s: String) -> void:
 	seat = s
 	for k in _seat_buttons:
 		_seat_buttons[k].button_pressed = k == s
-	if not tool in DesignLib.WEAPONS:
+	if not DesignLib.is_weapon(tool):
 		_set_tool("laser")
 	_say("New weapons go to: " + DesignLib.SEAT_NAMES[s])
 
@@ -735,16 +1469,28 @@ func _set_facing(f: String) -> void:
 	facing = f
 	for k in _facing_buttons:
 		_facing_buttons[k].button_pressed = k == f
+	_preview_sig = ""
 
 
 func _set_layer(l: int) -> void:
-	layer = clampi(l, -BOUNDS.y, BOUNDS.y)
-	_layer_label.text = "Deck %d%s" % [layer, " (main)" if layer == 0 else ""]
+	layer = clampi(l, -MAX_BOUNDS.y, MAX_BOUNDS.y)
+	_layer_label.text = "Deck %d%s" % [layer, "  (crew)" if layer == 0 else ""]
 	_place_camera()
-	if not cells.is_empty() or _ship_root.get_child_count() > 0:
+	_rebuild()
+
+
+func _set_paint(key: String, v: int) -> void:
+	if int(paint.get(key, -1)) != v:
+		var np := paint.duplicate()
+		np[key] = v
+		_do_op({"op": "paint", "paint": np})
+	for i in _shade_buttons.size():
+		_shade_buttons[i].button_pressed = paint.shade == i
+	for i in _pattern_buttons.size():
+		_pattern_buttons[i].button_pressed = paint.pattern == i
+	_mats.clear()
+	if not cells.is_empty():
 		_rebuild()
-	else:
-		_draw_grid()
 
 
 func _say(t: String) -> void:
@@ -759,55 +1505,422 @@ func _design() -> Dictionary:
 	for p in keys:
 		var e: Array = cells[p]
 		list.append([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
-	return DesignLib.normalize({"name": design_name.strip_edges(), "note": note, "cells": list})
+	return DesignLib.normalize({"name": design_name.strip_edges(), "note": note, "cells": list, "paint": paint.duplicate()})
 
 
 func _refresh_info() -> void:
+	if _stats == null:
+		return
 	var d := _design()
 	var st := DesignLib.stats(d)
 	var ck := DesignLib.check(d)
+	_class_badge.text = str(st["class"]).to_upper() + "  "
+	var next_at := 0.0
+	var prev_at := 0.0
+	for k in DesignLib.CLASSES:
+		if float(k[1]) > st.class_score:
+			next_at = float(k[1])
+		else:
+			prev_at = maxf(prev_at, float(k[1]))
+	_class_bar.min_value = prev_at
+	_class_bar.max_value = next_at if next_at > 0.0 else maxf(st.class_score, prev_at + 1.0)
+	_class_bar.value = st.class_score
+	_class_note.text = "Class score %d: power %d/min x %s + Command Points %d.  %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
+	_set_bar("speed", st.top_speed, 50.0, "%.0f m/s" % st.top_speed)
+	_set_bar("turn", st.turn_deg, 100.0, "%.0f deg/s" % st.turn_deg)
+	_set_bar("shield", st.shield, 3000.0, "%d HP, %d arcs" % [st.shield, st.count.get("shield", 0)])
+	_set_bar("hull", st.hp, 30000.0, "%d HP" % st.hp)
+	_set_bar("power", st.power_used, 600.0, "%d /min" % st.power_used)
 	var guns := []
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
-			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s])])
-	_stats.text = "[b]%s[/b]  %s, %d crew seats\n[color=#9aa6b8]%s[/color]\n%.0f m long, %.0f m wide, %d cells   value %d%s\nTop speed %.0f m/s   turn %.0f deg/s\nShields %d arcs (%d HP)   hull %d HP\n%s" % [
-		d.name, st["class"], st.seats.size(),
-		"class score %d = power %d/min x %s + Command Points %d%s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, ("   " + st.class_hint) if st.class_hint != "" else ""],
-		st.length_m, st.width_m, st.tiles, st.value,
-		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", st.top_speed, st.turn_deg,
-		st.count.get("shield", 0), st.shield, st.hp, "\n".join(guns) if guns else "No weapons"]
+			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s].map(func(g): return _pname(g).to_lower()))])
+	_stats.text = "%.0f m long, %.0f m wide, %d cells, %d crew seats\nValue [b]%d[/b]%s\n%s" % [
+		st.length_m, st.width_m, st.tiles, st.seats.size(), st.value,
+		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", "\n".join(guns) if guns else "No weapons"]
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
-	_cp_bar.modulate = Color("f0e442") if st.cp_cost <= st.cp_supply else Color("d55e00")
+	_cp_bar.modulate = WARN if st.cp_cost <= st.cp_supply else BAD_COLOR
 	var lines := []
 	for e in ck.errors:
-		lines.append("[color=#ff9a6a]X  %s[/color]" % e)
+		lines.append("[color=#%s]X  %s[/color]" % [ERR.to_html(false), e])
 	for w in ck.warnings:
 		if not w.begins_with("Command Points"):
-			lines.append("[color=#f0e442]!  %s[/color]" % w)
+			lines.append("[color=#%s]!  %s[/color]" % [WARN.to_html(false), w])
 	if lines.is_empty():
 		lines.append("[color=#8ccbff]Ready to fly.[/color]")
+	if lines.size() > 7:
+		lines = lines.slice(0, 7) + ["[color=#9aa6b8]... and %d more[/color]" % (lines.size() - 7)]
 	_checks.text = "\n".join(lines)
+
+
+# --- The grid editor (Cosmoteer style, top-down, front up) ---------------------------
+
+## Screen position (editor coordinates) of cell (0, 0).
+func _ed_origin() -> Vector2:
+	return _ed.size * 0.5 + _ed_pan
+
+
+## Global screen position of a cell's centre (for clicks in the self test).
+func _ed_screen(p: Vector3i) -> Vector2:
+	return _ed.global_position + _ed_origin() + Vector2(p.x, p.z) * _ed_cs
+
+
+## Zoom and pan so the whole ship fits the grid.
+func _ed_fit() -> void:
+	if _ed == null or _ed.size.x < 10.0:
+		return
+	var lo := Vector2(-4, -6)
+	var hi := Vector2(4, 6)
+	for p in _owner:
+		lo = Vector2(minf(lo.x, p.x - 2), minf(lo.y, p.z - 2))
+		hi = Vector2(maxf(hi.x, p.x + 2), maxf(hi.y, p.z + 2))
+	var span := hi - lo + Vector2.ONE
+	_ed_cs = clampf(minf(_ed.size.x / span.x, _ed.size.y / span.y), 6.0, 56.0)
+	_ed_pan = -(lo + hi) * 0.5 * _ed_cs
+
+
+## Deck buttons: every deck the ship uses, plus one free deck above and below.
+func _refresh_decks() -> void:
+	if _deck_buttons == null:
+		return
+	var lo := mini(layer, 0)
+	var hi := maxi(layer, 0)
+	for p in _owner:
+		lo = mini(lo, p.y)
+		hi = maxi(hi, p.y)
+	lo = maxi(lo - 1, -MAX_BOUNDS.y)
+	hi = mini(hi + 1, MAX_BOUNDS.y)
+	var want := []
+	for y in range(hi, lo - 1, -1):
+		want.append(y)
+	var have := _deck_buttons.get_children().map(func(b): return b.get_meta("deck"))
+	if have != want:
+		for c in _deck_buttons.get_children():
+			c.queue_free()
+			_deck_buttons.remove_child(c)
+		for y in want:
+			var b := Button.new()
+			b.set_meta("deck", y)
+			b.toggle_mode = true
+			b.focus_mode = Control.FOCUS_NONE
+			b.text = ("+%d" % y) if y > 0 else ("Crew 0" if y == 0 else str(y))
+			b.tooltip_text = "Deck %d%s" % [y, " (the crew deck)" if y == 0 else ""]
+			b.pressed.connect(_set_layer.bind(y))
+			_deck_buttons.add_child(b)
+	for b in _deck_buttons.get_children():
+		b.button_pressed = b.get_meta("deck") == layer
+		var used := false
+		for p in _owner:
+			if p.y == b.get_meta("deck"):
+				used = true
+				break
+		b.modulate = Color(1, 1, 1, 1.0 if used or b.get_meta("deck") == layer else 0.5)
+
+
+func _editor_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if _ed_drag == 3:
+			_ed_pan += event.relative
+		_update_hover(event.position)
+		if _hover_ok and _ed_drag == 1:
+			_paint_at(_hover, true)
+		elif _hover_ok and _ed_drag == 2 and _owner.has(_hover):
+			_paint_at(_hover, false)
+	elif event is InputEventMouseButton:
+		var b: int = event.button_index
+		if b in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
+			var up := b == MOUSE_BUTTON_WHEEL_UP
+			if event.shift_pressed:
+				_set_layer(layer + (1 if up else -1))
+			else:
+				# Zoom around the cursor.
+				var before: Vector2 = (event.position - _ed_origin()) / _ed_cs
+				_ed_cs = clampf(_ed_cs * (1.15 if up else 1.0 / 1.15), 6.0, 90.0)
+				_ed_pan = event.position - _ed.size * 0.5 - before * _ed_cs
+			_update_hover(event.position)
+			return
+		if not event.pressed:
+			_ed_drag = 0
+			_last_painted = Vector3i(999, 999, 999)
+			return
+		_update_hover(event.position)
+		if b == MOUSE_BUTTON_MIDDLE or (b == MOUSE_BUTTON_LEFT and _space):
+			_ed_drag = 3
+		elif b == MOUSE_BUTTON_LEFT and _hover_ok:
+			_ed_drag = 1
+			_snapshot()
+			_last_painted = Vector3i(999, 999, 999)
+			_paint_at(_hover, true)
+		elif b == MOUSE_BUTTON_RIGHT and _hover_ok:
+			_ed_drag = 2
+			_snapshot()
+			_last_painted = Vector3i(999, 999, 999)
+			if _owner.has(_hover):
+				_paint_at(_hover, false)
+
+
+const ED_BG := Color(0.035, 0.055, 0.09)
+const ED_LINE := Color(0.35, 0.55, 0.85, 0.09)
+const ED_LINE5 := Color(0.35, 0.55, 0.85, 0.2)
+
+
+func _cell_rect(p: Vector3i, sz := Vector3i.ONE) -> Rect2:
+	var o := _ed_origin()
+	return Rect2(o + (Vector2(p.x, p.z) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.x, sz.z) * _ed_cs)
+
+
+func _draw_editor() -> void:
+	var ed := _ed
+	var cs := _ed_cs
+	var o := _ed_origin()
+	ed.draw_rect(Rect2(Vector2.ZERO, ed.size), ED_BG)
+	# Blueprint grid: fine lines every cell, stronger every 5, axis brightest.
+	var x0 := int(floor((-o.x) / cs)) - 1
+	var x1 := int(ceil((ed.size.x - o.x) / cs)) + 1
+	var z0 := int(floor((-o.y) / cs)) - 1
+	var z1 := int(ceil((ed.size.y - o.y) / cs)) + 1
+	for x in range(x0, x1 + 1):
+		var sx := o.x + (x - 0.5) * cs
+		ed.draw_line(Vector2(sx, 0), Vector2(sx, ed.size.y), ED_LINE5 if posmod(x, 5) == 0 else ED_LINE, 1.0)
+	for z in range(z0, z1 + 1):
+		var sy := o.y + (z - 0.5) * cs
+		ed.draw_line(Vector2(0, sy), Vector2(ed.size.x, sy), ED_LINE5 if posmod(z, 5) == 0 else ED_LINE, 1.0)
+	if mirror:
+		ed.draw_line(Vector2(o.x, 0), Vector2(o.x, ed.size.y), Color(OK_COLOR, 0.35), 2.0)
+	if mirror_fb:
+		ed.draw_line(Vector2(0, o.y), Vector2(ed.size.x, o.y), Color(OK_COLOR, 0.35), 2.0)
+	var font := ThemeDB.fallback_font
+	ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.7))
+	ed.draw_colored_polygon(PackedVector2Array([Vector2(o.x, 28), Vector2(o.x - 7, 38), Vector2(o.x + 7, 38)]), Color(0.95, 0.9, 0.5, 0.7))
+
+	# Deck below: a faint silhouette, so decks line up.
+	for p in _owner:
+		if p.y == layer - 1:
+			ed.draw_rect(_cell_rect(p).grow(-1), Color(0.55, 0.7, 1.0, 0.07))
+		elif p.y == layer + 1:
+			ed.draw_rect(_cell_rect(p).grow(-2), Color(0.55, 0.7, 1.0, 0.12), false, 1.0)
+
+	# Shield and gun arcs on this deck.
+	var reach := 3.0
+	for p in _owner:
+		reach = maxf(reach, Vector2(p.x, p.z).length() + 3.0)
+	for a in cells:
+		var e: Array = cells[a]
+		var sz := DesignLib.footprint(e[0], e[3])
+		if not (layer >= a.y and layer < a.y + sz.y) or e[4]:
+			continue
+		if Defs.family(e[0]) == "shield":
+			var dir := DesignLib.arc_dir_of([e[0], a.x, a.y, a.z, e[1], e[2], e[3], e[4]])
+			_fan(o, Vector2(dir.x, dir.z), deg_to_rad(Defs.SHIELD_ARC_DEG), reach * cs * (1.15 if e[0] != "shield" else 1.0), Color(0.6, 0.5, 1.0, 0.07))
+
+	# Parts on this deck.
+	for a in cells:
+		var e: Array = cells[a]
+		var sz := DesignLib.footprint(e[0], e[3])
+		if not (layer >= a.y and layer < a.y + sz.y):
+			continue
+		_draw_part(a, e, sz, 1.0)
+
+	# Clear zones: thruster exhaust and pilot lines of fire, so you see what
+	# must stay open.
+	for a in cells:
+		var e: Array = cells[a]
+		var sz := DesignLib.footprint(e[0], e[3])
+		if a.y != layer:
+			continue
+		if Defs.family(e[0]) == "thruster":
+			for dx in sz.x:
+				var r := _cell_rect(a + Vector3i(dx, 0, sz.z), Vector3i(1, 1, 2))
+				var blocked := _owner.has(a + Vector3i(dx, 0, sz.z)) or _owner.has(a + Vector3i(dx, 0, sz.z + 1))
+				_hatch(r.grow(-2), Color(BAD_COLOR, 0.55) if blocked else Color(1.0, 0.6, 0.3, 0.18))
+		if DesignLib.is_weapon(e[0]) and e[1] == "helm" and e[2] in ["", "front"]:
+			var c := _cell_rect(a, sz).get_center()
+			var blocked := false
+			for k in range(1, 40):
+				if _owner.has(a + Vector3i(0, 0, -k)):
+					blocked = true
+					break
+			ed.draw_dashed_line(c - Vector2(0, sz.z * cs * 0.5), Vector2(c.x, 0), Color(BAD_COLOR, 0.8) if blocked else Color(WARN, 0.35), 2.0, 6.0)
+
+	# Hover: the part you are about to place (blue fits, orange blocked),
+	# with its mirror copies.
+	if _hover_ok:
+		var sz := DesignLib.footprint(tool, rot)
+		var f := facing if _faces(tool) else ""
+		for k in _sym(_hover, sz, f):
+			var ok := _fits(k[0], sz)
+			var r := _cell_rect(k[0], sz)
+			ed.draw_rect(r, Color(OK_COLOR if ok else BAD_COLOR, 0.22))
+			var ic: Texture2D = _icons.get(tool)
+			if ic:
+				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.75))
+			ed.draw_rect(r, OK_COLOR if ok else BAD_COLOR, false, 2.0)
+		if _owner.has(_hover):
+			ed.draw_rect(_cell_rect(_owner[_hover], DesignLib.footprint(cells[_owner[_hover]][0], cells[_owner[_hover]][3])), Color(1, 1, 1, 0.5), false, 1.0)
+	# Deck label.
+	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
+
+
+func _icon_rect(r: Rect2) -> Rect2:
+	var side := minf(r.size.x, r.size.y) * 0.92
+	return Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side))
+
+
+## One part in the grid. Hull = dark corridor floor, armour = bright hatched
+## plate (reads apart at a glance), systems = their model's icon on a tile in
+## the part colour, weapons tagged with the seat that fires them.
+func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
+	var ed := _ed
+	var r := _cell_rect(a, sz).grow(-1.0)
+	var t: String = e[0]
+	var col: Color = Defs.MODULES[t].color
+	var is_auto := _auto.has(a)
+	if e[4]:
+		# Ghost: planned, not built. Dashed outline and a faint icon.
+		_dashed_rect(r, Color(0.8, 0.85, 1.0, 0.7))
+		var ic: Texture2D = _icons.get(t)
+		if ic:
+			ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.3))
+		return
+	match t:
+		"hull":
+			ed.draw_rect(r, Color(0.13, 0.16, 0.22, alpha))
+			ed.draw_rect(r.grow(-_ed_cs * 0.18), Color(0.17, 0.21, 0.29, alpha))
+		"armor":
+			ed.draw_rect(r, Color(0.44, 0.49, 0.57, alpha) if not is_auto else Color(0.38, 0.43, 0.51, alpha))
+			_hatch(r, Color(0.2, 0.23, 0.29, 0.6 * alpha))
+			ed.draw_rect(r, Color(0.62, 0.68, 0.76, 0.6 * alpha), false, 1.0)
+		_:
+			ed.draw_rect(r, Color(col.darkened(0.62), alpha))
+			ed.draw_rect(r, Color(col.lightened(0.1), 0.85 * alpha), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.0)
+			var ic: Texture2D = _icons.get(t)
+			if ic:
+				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, alpha))
+			else:
+				ed.draw_string(ThemeDB.fallback_font, r.get_center() + Vector2(-_ed_cs * 0.25, _ed_cs * 0.2), _pname(t).left(1), HORIZONTAL_ALIGNMENT_LEFT, -1, int(_ed_cs * 0.6), col)
+	if DesignLib.is_weapon(t):
+		var sc: Color = SEAT_COLORS.get(e[1], Color.WHITE)
+		var tag := r.position + Vector2(_ed_cs * 0.2, _ed_cs * 0.2)
+		ed.draw_circle(tag, _ed_cs * 0.18, Color(0.02, 0.03, 0.05, 0.9))
+		if _ed_cs >= 14.0:
+			ed.draw_string(ThemeDB.fallback_font, tag + Vector2(-_ed_cs * 0.09, _ed_cs * 0.1), SEAT_DIGIT.get(e[1], "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, int(_ed_cs * 0.3), sc)
+		else:
+			ed.draw_circle(tag, _ed_cs * 0.12, sc)
+	if _faces(t) and (Defs.family(t) == "shield" or e[2] != ""):
+		var d: Vector3 = DesignLib.arc_dir_of([t, a.x, a.y, a.z, e[1], e[2], e[3], e[4]]) if Defs.family(t) == "shield" else DesignLib.FACING_DIRS.get(e[2], Vector3.FORWARD)
+		var c := r.get_center()
+		var v := Vector2(d.x, d.z)
+		if v.length() > 0.1:
+			var tip := c + v * minf(r.size.x, r.size.y) * 0.5
+			ed.draw_line(c, tip, Color(1, 1, 1, 0.8), 2.0)
+			ed.draw_circle(tip, 3.0, Color(1, 1, 1, 0.9))
+
+
+func _hatch(r: Rect2, c: Color) -> void:
+	var step := maxf(4.0, _ed_cs * 0.25)
+	var k := -r.size.y
+	while k < r.size.x:
+		var a := Vector2(r.position.x + maxf(k, 0.0), r.position.y + maxf(-k, 0.0))
+		var len := minf(r.size.x - maxf(k, 0.0), r.size.y - maxf(-k, 0.0))
+		if len > 0.0:
+			_ed.draw_line(a, a + Vector2(len, len), c, 1.0)
+		k += step
+
+
+func _dashed_rect(r: Rect2, c: Color) -> void:
+	var pts := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y), r.position]
+	for i in 4:
+		_ed.draw_dashed_line(pts[i], pts[i + 1], c, 1.5, 5.0)
+
+
+func _fan(o: Vector2, dir: Vector2, half: float, radius: float, c: Color) -> void:
+	if dir.length() < 0.01:
+		return
+	var a0 := dir.angle()
+	var pts := PackedVector2Array([o])
+	for k in 25:
+		var t := a0 - half + 2.0 * half * k / 24.0
+		pts.append(o + Vector2(cos(t), sin(t)) * radius)
+	_ed.draw_colored_polygon(pts, c)
+
+
+# --- Part icons ------------------------------------------------------------------------
+
+## Renders every part's model once into a small picture for the catalogue.
+func _render_icons() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(128, 128)
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.5, 0.55, 0.65)
+	we.environment = env
+	vp.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, 35, 0)
+	sun.light_energy = 1.2
+	vp.add_child(sun)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	vp.add_child(cam)
+	cam.position = Vector3(2.2, 2.0, 2.6)
+	cam.look_at(Vector3.ZERO)
+	cam.current = true
+	var holder := Node3D.new()
+	vp.add_child(holder)
+	for t in Defs.MODULES:
+		if t in HIDDEN_PARTS:
+			continue
+		for c in holder.get_children():
+			c.free()
+		var sz := DesignLib.footprint(t)
+		var col := Clarity.hull(TEAM).lerp(Defs.MODULES[t].color, 0.08 if t in ["hull", "armor"] else 0.35)
+		var part := Art.make_part(t, TEAM, Art.body_material(col), Vector3.ZERO, Vector3i.ONE, false)
+		part.root.scale = Vector3(sz)
+		holder.add_child(part.root)
+		cam.size = maxf(1.9, float(maxi(sz.x, maxi(sz.y, sz.z))) * 1.75)
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var img := vp.get_texture().get_image()
+		_icons[t] = ImageTexture.create_from_image(img)
+		if _part_buttons.has(t):
+			_part_buttons[t].icon = _icons[t]
+		if t == tool:
+			_tool_icon.texture = _icons[t]
+	vp.queue_free()
+	_icons_done = true
 
 
 # --- Files, codes, testing ---------------------------------------------------------------
 
-func _load(n: String) -> void:
-	var d := DesignLib.get_design(n)
+func _apply_design(d: Dictionary) -> void:
 	cells.clear()
 	for c in d.cells:
 		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5], c[6], c[7]]
 	_rebuild_owner()
+	_adopt_skin()
 	design_name = d.name
 	note = d.get("note", "")
+	var pt: Dictionary = d.get("paint", {})
+	paint = {"shade": int(pt.get("shade", 0)), "pattern": int(pt.get("pattern", 0))}
 	_name_edit.text = design_name
+	_set_paint("shade", paint.shade)
+
+
+func _load(n: String) -> void:
+	var d := DesignLib.get_design(n)
+	_apply_design(d)
 	_undo.clear()
-	var r := 3.0
-	for p in _owner:
-		r = maxf(r, Vector3(p).length())
-	_cam_dist = maxf(14.0, r * 2.8)
-	_place_camera()
+	_redo.clear()
+	_focus()
+	_place_camera(true)
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
 	_rebuild()
@@ -817,15 +1930,18 @@ func _load(n: String) -> void:
 func _new() -> void:
 	_snapshot()
 	cells.clear()
+	_auto.clear()
+	_suppressed.clear()
 	cells[Vector3i(0, 0, -1)] = ["helm", "", "", 0, false]
 	cells[Vector3i(0, 0, 0)] = ["reactor", "", "", 0, false]
 	cells[Vector3i(0, 0, 1)] = ["thruster", "", "", 0, false]
 	_rebuild_owner()
+	_reskin()
 	design_name = "My ship"
 	note = ""
 	_name_edit.text = design_name
 	_set_layer(0)
-	_say("New ship: a helm, a reactor and a thruster. Build around them.")
+	_say("New ship: a helm, a reactor and a thruster. Build around them; the skin follows.")
 
 
 func _save() -> bool:
@@ -868,12 +1984,7 @@ func _paste_code() -> void:
 		_say("The clipboard has no ship code (they start with LC1:).")
 		return
 	_snapshot()
-	cells.clear()
-	for c in d.cells:
-		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5], c[6], c[7]]
-	_rebuild_owner()
-	design_name = d.name
-	_name_edit.text = design_name
+	_apply_design(d)
 	_rebuild()
 	_say("Pasted %s. Save it to keep it." % d.name)
 
@@ -896,13 +2007,33 @@ func _test() -> void:
 
 
 func _screenshot(path: String) -> void:
+	var mouse := Vector2(800, 430)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--layer="):
 			_set_layer(int(a.trim_prefix("--layer=")))
 		elif a.begins_with("--tool="):
 			_set_tool(a.trim_prefix("--tool="))
-	_update_hover(Vector2(800, 430))
-	for i in 8:
+		elif a == "--all-decks":
+			_all_box.button_pressed = true
+		elif a.begins_with("--yaw="):
+			_cam_yaw = float(a.trim_prefix("--yaw="))
+		elif a.begins_with("--pitch="):
+			_cam_pitch = float(a.trim_prefix("--pitch="))
+		elif a.begins_with("--zoom="):
+			_cam_goal_dist *= float(a.trim_prefix("--zoom="))
+		elif a.begins_with("--mouse="):
+			var xy := a.trim_prefix("--mouse=").split(",")
+			mouse = Vector2(float(xy[0]), float(xy[1]))
+		elif a.begins_with("--paint="):
+			var sp := a.trim_prefix("--paint=").split(",")
+			_set_paint("shade", int(sp[0]))
+			if sp.size() > 1:
+				_set_paint("pattern", int(sp[1]))
+	_place_camera(true)
+	while not _icons_done:
+		await get_tree().process_frame
+	_update_hover(mouse - _ed.global_position)
+	for i in 10:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
@@ -913,11 +2044,14 @@ func _screenshot(path: String) -> void:
 ## saves, reloads and checks the result. Prints BUILDER TEST PASS/FAIL.
 func _selftest() -> void:
 	await get_tree().process_frame
+	await get_tree().process_frame
 	var fails := []
 	_new()
+	_place_camera(true)
+	await get_tree().process_frame
 	_set_tool("armor")
 	var target := Vector3i(3, 0, -1)
-	var screen := _camera.unproject_position(Vector3(target))
+	var screen := _ed_screen(target)
 	_click(screen, MOUSE_BUTTON_LEFT)
 	await get_tree().process_frame
 	if not cells.has(target) or cells[target][0] != "armor":
@@ -928,11 +2062,18 @@ func _selftest() -> void:
 	await get_tree().process_frame
 	if cells.has(target) or cells.has(Vector3i(-3, 0, -1)):
 		fails.append("right click did not remove both copies")
+	# Auto skin: armour hugs the helm, thruster exhaust stays open.
+	if not cells.has(Vector3i(1, 0, 0)) or cells[Vector3i(1, 0, 0)][0] != "armor":
+		fails.append("auto skin laid no armour beside the reactor")
+	if cells.has(Vector3i(0, 0, 2)):
+		fails.append("auto skin blocked the thruster exhaust")
 	_set_tool("laser")
 	_set_seat("gun3")
 	_set_layer(1)
+	_place_camera(true)
+	await get_tree().process_frame
 	var t2 := Vector3i(0, 1, 0)
-	_click(_camera.unproject_position(Vector3(t2)), MOUSE_BUTTON_LEFT)
+	_click(_ed_screen(t2), MOUSE_BUTTON_LEFT)
 	await get_tree().process_frame
 	if not cells.has(t2) or cells[t2][1] != "gun3":
 		fails.append("laser for gunner 3 not placed on layer 1")
@@ -940,11 +2081,23 @@ func _selftest() -> void:
 	_set_tool("shield")
 	_set_facing("left")
 	_snapshot()
-	cells[Vector3i(1, 0, 0)] = ["shield", "", "left", 0, false]
+	cells[Vector3i(5, 0, 5)] = ["shield", "", "left", 0, false]
 	_do_undo()
-	if cells.has(Vector3i(1, 0, 0)):
+	if cells.has(Vector3i(5, 0, 5)):
 		fails.append("undo did not remove the last change")
+	_do_redo()
+	if not cells.has(Vector3i(5, 0, 5)):
+		fails.append("redo did not bring the change back")
+	_do_undo()
+	# Front/back mirror: a part at z = -3 also lands at z = 3.
+	mirror_fb = true
+	_set_tool("pd")
+	_place(Vector3i(2, 0, -3))
+	if not (cells.has(Vector3i(2, 0, 3)) and cells.has(Vector3i(-2, 0, -3)) and cells.has(Vector3i(-2, 0, 3))):
+		fails.append("4-way mirror did not place all four point defences")
+	mirror_fb = false
 	design_name = "Selftest Probe"
+	_set_paint("shade", 2)
 	if not _save():
 		fails.append("save failed")
 	DesignLib._loaded = false
@@ -953,6 +2106,8 @@ func _selftest() -> void:
 		fails.append("reload has %d parts, editor %d" % [back.cells.size(), cells.size()])
 	if not "gun3" in back.seats:
 		fails.append("seats after reload: %s" % str(back.seats))
+	if int(back.get("paint", {}).get("shade", -1)) != 2:
+		fails.append("paint did not survive saving")
 	var code := DesignLib.from_code(DesignLib.to_code(back))
 	if code.cells.size() != back.cells.size():
 		fails.append("text code round trip lost parts")
@@ -962,21 +2117,39 @@ func _selftest() -> void:
 	_new()
 	mirror = false
 	_set_tool("bridge")
-	var bp := Vector3i(2, 0, -4)
-	_click(_camera.unproject_position(Vector3(bp)), MOUSE_BUTTON_LEFT)
+	var bp := Vector3i(2, 0, -5)
+	_click(_ed_screen(bp), MOUSE_BUTTON_LEFT)
 	await get_tree().process_frame
 	if not cells.has(bp) or _owner.get(bp + Vector3i(1, 0, 1), Vector3i.ZERO) != bp:
 		fails.append("bridge did not cover 2x2 cells from %s" % bp)
-	_click(_camera.unproject_position(Vector3(bp + Vector3i(1, 0, 1))), MOUSE_BUTTON_RIGHT)
+	_click(_ed_screen(bp + Vector3i(1, 0, 1)), MOUSE_BUTTON_RIGHT)
 	await get_tree().process_frame
 	if cells.has(bp):
 		fails.append("right click on a covered cell did not remove the bridge")
 	_set_tool("mining")
 	rot = 1
-	_place(Vector3i(-4, 0, 3))
-	if _owner.get(Vector3i(-3, 0, 3), Vector3i.ZERO) != Vector3i(-4, 0, 3):
+	_place(Vector3i(-5, 0, 4))
+	if _owner.get(Vector3i(-4, 0, 4), Vector3i.ZERO) != Vector3i(-5, 0, 4):
 		fails.append("turned mining laser does not run along x")
 	rot = 0
+	# Big shield must be outside: buried, the check says so.
+	_set_tool("shield_l")
+	_set_facing("front")
+	_place(Vector3i(0, 0, -6))
+	cells[Vector3i(0, 0, -8)] = ["armor", "", "", 0, false]
+	_rebuild_owner()
+	if not DesignLib.check(_design()).errors.any(func(e): return "Big shield" in e):
+		fails.append("a buried big shield was not flagged")
+	# Co-op: an edit from another player at the yard lands like our own.
+	var got := []
+	op_applied.connect(func(op): got.append(op))
+	apply_op({"op": "place", "at": Vector3i(-6, 0, 0), "e": ["cargo", "", "", 0, false], "by": 7}, true)
+	if not cells.has(Vector3i(-6, 0, 0)) or not got.is_empty():
+		fails.append("a remote op was not applied (or was echoed back)")
+	_set_tool("hull")
+	_place(Vector3i(6, 0, 0))
+	if got.is_empty() or got[0].op != "place":
+		fails.append("a local edit did not go out as an op")
 	# Runtime: a ghost part spawns unbuilt and does not count toward health.
 	var ship = load("res://scripts/combat/combat_ship.gd").new()
 	var dd := DesignLib.get_design("Frame M")
@@ -990,8 +2163,13 @@ func _selftest() -> void:
 	var bi: int = ship2.types.find("bridge")
 	if bi < 0 or ship2.cells_of(bi).size() != 4 or ship2.cell_owner.get(ship2.cells[bi] + Vector3i(1, 0, 1), -1) != bi:
 		fails.append("bridge in a live ship does not cover 4 cells")
+	var ship3 = load("res://scripts/combat/combat_ship.gd").new()
+	ship3.setup({"id": 97, "team": 0, "design": "Anvil", "design_data": DesignLib.get_design("Anvil"), "pos": Vector3.ZERO})
+	if ship3.count_alive("reactor") != 1 or absf(ship3.arc_max(0) - Defs.MODULES.shield_l.shield_hp) > 0.1:
+		fails.append("big parts in a live ship: reactors %d, arc %s" % [ship3.count_alive("reactor"), ship3.arc_max(0)])
 	ship.free()
 	ship2.free()
+	ship3.free()
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 	get_tree().quit(0 if fails.is_empty() else 1)
 

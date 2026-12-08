@@ -222,7 +222,7 @@ func _build_visuals() -> void:
 		var node := Node3D.new()
 		node.position = cell_pos(i)
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = def.color.lerp(team_color, 0.25)
+		mat.albedo_color = DesignLib.paint_tint(def.color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 		mat.vertex_color_use_as_albedo = true   # the model's panel shading
 		if Defs.family(types[i]) in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
 			mat.emission_enabled = true
@@ -382,7 +382,7 @@ func _paint(i: int) -> void:
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	m.next_pass = _outline
-	m.albedo_color = hull.lerp(base, 0.08 if is_system else 0.35).darkened(0.55 * (1.0 - frac))
+	m.albedo_color = DesignLib.paint_tint(hull.lerp(base, 0.08 if is_system else 0.35), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
 	m.emission = hull
 	m.emission_energy_multiplier = 0.35
