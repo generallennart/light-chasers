@@ -1928,6 +1928,8 @@ func _take_screenshots(prefix: String) -> void:
 			Globe.north_up = true
 		if a.begins_with("--panel="):
 			Clarity.panel_size = int(a.trim_prefix("--panel="))
+		if a == "--help" and controller:
+			controller._show_help = true
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seat="):
 			await get_tree().create_timer(1.0).timeout

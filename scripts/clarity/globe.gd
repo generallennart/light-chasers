@@ -28,7 +28,7 @@ const BEADS := 600
 
 static var big := false
 ## SIMPLE view starts without the globe (one view per job); F8 brings it.
-static var off_in_simple := true
+static var off_in_simple := false
 static var north_up := false
 
 var arena: Node

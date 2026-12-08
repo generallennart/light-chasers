@@ -132,16 +132,43 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 ## points now (a ring); one line of keys at the bottom, nothing else. The
 ## target itself is marked by the split view (bracket, line, edge arrow).
 func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
-	var hint := ""
+	var cx := rect.position.x + rect.size.x * 0.5
+	var y := rect.end.y - 30.0
 	if controller.pilot_locked():
-		hint = "A/D circle it    Q/E over / under    W/S closer / farther    R nose to it    right click: let go"
+		# Stance row: what the autopilot holds for you, each with its key.
+		var orbit: String = "OFF" if controller.stance_orbit == 0 else ("LEFT" if controller.stance_orbit < 0 else "RIGHT")
+		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["N", "DISTANCE  " + controller.stance_range_name().get_slice(" (", 0)],
+			["O", "ORBIT  " + orbit]], Color("f0e442"))
+		_keycaps(cx, y, [["A D", "circle"], ["Q E", "over / under"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8))
 	else:
 		var ap = _project(v, ship.global_position + controller.pilot_heading() * 400.0)
 		if ap != null:
 			draw_line(ap - Vector2(9, 0), ap + Vector2(9, 0), white, 2.0)
 			draw_line(ap - Vector2(0, 9), ap + Vector2(0, 9), white, 2.0)
-		hint = "mouse steers    W/S speed    A/D turn    Q/E up / down    right click: lock on"
+		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8))
 	var np = _project(v, ship.global_position - ship.global_basis.z * 400.0)
 	if np != null:
 		draw_arc(np, 16.0, 0, TAU, 28, Color(0.55, 0.8, 1.0, 0.8), 2.0)
-	_text(Vector2(rect.position.x + rect.size.x * 0.5, rect.end.y - 18.0), hint, 15, Color(1, 1, 1, 0.7))
+
+
+## A row of key caps with labels, centred on cx: [key, label] pairs.
+func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
+	var fs := 14
+	var parts := []
+	var total := 0.0
+	for it in items:
+		var kw: float = maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+		var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		parts.append([kw, lw])
+		total += kw + 6.0 + lw + 22.0
+	var x := cx - total / 2.0
+	for k in items.size():
+		var kw: float = parts[k][0]
+		var r := Rect2(x, y - 17.0, kw, 24.0)
+		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85))
+		draw_rect(r, Color(col, 0.9), false, 1.5)
+		draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(col, 0.5), 2.0)
+		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
+		_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
+		x += kw + 6.0 + parts[k][1] + 22.0

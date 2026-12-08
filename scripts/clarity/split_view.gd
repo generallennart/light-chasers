@@ -52,11 +52,30 @@ var _subs: Array[SubViewport] = []
 var _cams: Array[Camera3D] = []
 var _rects: Array[Rect2] = []
 var _bases: Array[Basis] = []
+## Card inspection (G 18:24: zoom on the enemy, move around it): per view
+## zoom, yaw/pitch offset from the side-on angle, and a focus point in the
+## ship's own coordinates. Reset when the card shows another ship.
+var _cz: Array[float] = []
+var _cyaw: Array[float] = []
+var _cpitch: Array[float] = []
+var _cfocus: Array[Vector3] = []
+var _cfocus_want: Array[Vector3] = []
+var _cship: Array[int] = []
+var _orbit_view := -1
+var _orbit_moved := 0.0
+const ZOOM_MAX := 6.0
 var _fly_xform := Transform3D.IDENTITY
 var _deck_xform := Transform3D.IDENTITY
 
 
 func _ready() -> void:
+	for i in 1 + MAX_CARDS:
+		_cz.append(1.0)
+		_cyaw.append(0.0)
+		_cpitch.append(0.0)
+		_cfocus.append(Vector3.ZERO)
+		_cfocus_want.append(Vector3.ZERO)
+		_cship.append(0)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for i in VIEWS:
@@ -90,7 +109,7 @@ func half_rect(i: int) -> Rect2:
 ## Screen rectangles: view 0 is your ship, views 1.. are the cards.
 func _layout(n_cards: int) -> void:
 	var vs := get_viewport().get_visible_rect().size
-	var battle := Clarity.view == Clarity.View.BATTLE
+	var battle := Clarity.eff() == Clarity.View.BATTLE
 	if Clarity.simple():
 		# SIMPLE: one full-screen view behind your ship; the target (if any)
 		# in one window top right.
@@ -99,8 +118,9 @@ func _layout(n_cards: int) -> void:
 			_rects[i] = Rect2()
 		idle_rect = Rect2()
 		if n_cards > 0:
-			var cw := floorf(vs.x * 0.34)
-			var ch := floorf(vs.y * 0.44)
+			var big := Clarity.view == Clarity.View.AUTO and Clarity.fighting
+			var cw := floorf(vs.x * (0.42 if big else 0.34))
+			var ch := floorf(vs.y * (0.54 if big else 0.44))
 			_rects[1] = Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
 		for i in VIEWS:
 			var on := _rects[i].size.x > 0.0 and visible
@@ -142,6 +162,9 @@ func _layout(n_cards: int) -> void:
 
 func _process(delta: float) -> void:
 	_apply_sight()
+	var me0: Dictionary = controller.my()
+	mine = arena.ships.get(me0.get("ship", 0), arena.ships.get(me0.get("walk", 0)))
+	_auto_state(me0.get("seat", ""))
 	# Only while seated: walking inside, the main camera is in the interior.
 	visible = Clarity.split() and controller.my().get("seat", "") != ""
 	if not visible:
@@ -149,13 +172,33 @@ func _process(delta: float) -> void:
 			s.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	var me: Dictionary = controller.my()
-	mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	_pick_cards()
 	target = cards[0] if not cards.is_empty() else null
 	_layout(cards.size())
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
+
+
+## AUTO view: a fight is on while an enemy is within weapon range or shots
+## come at you, and for FIGHT_HOLD seconds after. Gunners then get BATTLE.
+const FIGHT_HOLD := 8.0
+var _fight_until := 0.0
+
+func _auto_state(seat: String) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if mine != null:
+		if not controller._fx.shooters.is_empty():
+			_fight_until = now + FIGHT_HOLD
+		else:
+			for id in arena.ships:
+				var s = arena.ships[id]
+				if s.alive and s.team != mine.team and s.visible \
+						and s.global_position.distance_to(mine.global_position) - s.radius <= Defs.LOCK_MAX_RANGE:
+					_fight_until = now + FIGHT_HOLD
+					break
+	Clarity.fighting = now < _fight_until
+	Clarity.auto_battle = Clarity.fighting and seat != "" and seat != "helm"
 
 
 ## Sight radius (G): ships beyond it are simply not there for you. Planets,
@@ -215,7 +258,7 @@ func _pick_cards() -> void:
 		if best:
 			cards.append(best)
 		return
-	var cap := MAX_CARDS if Clarity.view == Clarity.View.BATTLE else 1
+	var cap := MAX_CARDS if Clarity.eff() == Clarity.View.BATTLE else 1
 	for k in scored.size():
 		if k < cap:
 			cards.append(arena.ships[scored[k][1]])
@@ -236,6 +279,60 @@ func _side_basis(i: int, line: Vector3, delta: float) -> Basis:
 	var k := clampf(1.0 - exp(-delta * 5.0), 0.0, 1.0)
 	_bases[i] = Basis(_bases[i].get_rotation_quaternion().slerp(want.get_rotation_quaternion(), k)).orthonormalized()
 	return _bases[i]
+
+
+func _reset_inspect(i: int) -> void:
+	_cz[i] = 1.0
+	_cyaw[i] = 0.0
+	_cpitch[i] = 0.0
+	_cfocus[i] = Vector3.ZERO
+	_cfocus_want[i] = Vector3.ZERO
+
+
+func inspected(i: int) -> bool:
+	return _cz[i] > 1.01 or absf(_cyaw[i]) > 0.01 or absf(_cpitch[i]) > 0.01
+
+
+## Wheel over a card (or Shift + wheel anywhere): zoom toward the part under
+## the cursor. Middle drag or Shift + right drag over a card: turn around the
+## ship. Middle click: back to the normal view.
+func _input(event: InputEvent) -> void:
+	if not visible or cards.is_empty():
+		return
+	var mp := get_viewport().get_mouse_position()
+	var over := _view_at(mp)
+	if over >= 1 and over - 1 >= cards.size():
+		over = -1
+	if event is InputEventMouseButton:
+		var wheel: bool = event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+		if wheel and event.pressed and (over >= 1 or event.shift_pressed):
+			var i: int = over if over >= 1 else 1
+			var zin: bool = event.button_index == MOUSE_BUTTON_WHEEL_UP
+			_cz[i] = clampf(_cz[i] * (1.18 if zin else 1.0 / 1.18), 1.0, ZOOM_MAX)
+			var s: Node = cards[i - 1]
+			if zin and over == i and hover_ship == s and hover_tile >= 0:
+				_cfocus_want[i] = s.cell_pos(hover_tile)
+			elif _cz[i] <= 1.01:
+				_cfocus_want[i] = Vector3.ZERO
+			get_viewport().set_input_as_handled()
+			return
+		var orbit_btn: bool = event.button_index == MOUSE_BUTTON_MIDDLE or (event.button_index == MOUSE_BUTTON_RIGHT and event.shift_pressed)
+		if orbit_btn and event.pressed and over >= 1:
+			_orbit_view = over
+			_orbit_moved = 0.0
+			get_viewport().set_input_as_handled()
+			return
+		if orbit_btn and not event.pressed and _orbit_view >= 1:
+			if _orbit_moved < 4.0 and event.button_index == MOUSE_BUTTON_MIDDLE:
+				_reset_inspect(_orbit_view)
+			_orbit_view = -1
+			get_viewport().set_input_as_handled()
+			return
+	elif event is InputEventMouseMotion and _orbit_view >= 1:
+		_orbit_moved += event.relative.length()
+		_cyaw[_orbit_view] -= event.relative.x * 0.008
+		_cpitch[_orbit_view] = clampf(_cpitch[_orbit_view] - event.relative.y * 0.006, -1.35, 1.35)
+		get_viewport().set_input_as_handled()
 
 
 ## Camera distance so a ship of radius r fits the view below its title bar.
@@ -265,11 +362,19 @@ func _place_cameras(delta: float, seat: String) -> void:
 			continue
 		var line: Vector3 = (s.global_position - mine.global_position).normalized()
 		var b := _side_basis(i, line, delta)
+		if _cship[i] != s.ship_id:
+			_reset_inspect(i)
+			_cship[i] = s.ship_id
+		# Your own turn and zoom on top of the side-on view.
+		b = b.rotated(Vector3.UP, _cyaw[i]).orthonormalized()
+		b = b.rotated(b.x.normalized(), _cpitch[i]).orthonormalized()
+		_cfocus[i] = _cfocus[i].lerp(_cfocus_want[i], clampf(delta * 6.0, 0.0, 1.0))
+		var centre: Vector3 = s.global_transform * _cfocus[i]
 		_cams[i].fov = FOV
-		_cams[i].global_transform = Transform3D(b, s.global_position + b.z * _fit_dist(i, s.radius))
+		_cams[i].global_transform = Transform3D(b, centre + b.z * _fit_dist(i, s.radius) / _cz[i])
 	# Your ship.
 	var r: float = mine.radius
-	if Clarity.view == Clarity.View.DUEL and seat != "helm":
+	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
 		var line0: Vector3 = (target.global_position - mine.global_position).normalized() if target else -mine.global_basis.z
 		var b0 := _side_basis(0, line0, delta)
 		_cams[0].fov = FOV
@@ -670,6 +775,8 @@ func _simple_marks(font: Font) -> void:
 		var se := _screen_or_edge(s.global_position, 40.0 if is_t else 28.0)
 		var p: Vector2 = se[0]
 		var firing: bool = shooters.has(id)
+		if _holders[1].visible and _rects[1].grow(16.0).has_point(p):
+			continue   # under the target window: it has its own picture
 		if se[1]:
 			var r := maxf(14.0 if not is_t else 26.0, _tile_px(0, s) * s.radius * 0.8)
 			var kk := r * 0.45
