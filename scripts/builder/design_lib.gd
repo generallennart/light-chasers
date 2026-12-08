@@ -31,6 +31,7 @@ const BIBLE := {
 	"helm": {"value": 60, "cp": 0}, "bridge": {"value": 150, "cp": 0}, "command": {"value": 390, "cp": 0},
 	"reactor": {"value": 80, "cp": 0},
 	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
+	"reactor_l": {"value": 240, "cp": 0}, "thruster_l": {"value": 60, "cp": 0}, "shield_l": {"value": 240, "cp": 5},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "clone": {"value": 60, "cp": 0}, "medbay": {"value": 50, "cp": 0},
 	"pod": {"value": 55, "cp": 2},
@@ -51,7 +52,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
 	"G": "tractor", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
-	"f": "refinery", "o": "dock", "y": "yard"}
+	"f": "refinery", "o": "dock", "y": "yard",
+	# Size variants (2x2): big reactor, big thruster, big shield.
+	"r": "reactor_l", "t": "thruster_l", "s": "shield_l"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
@@ -133,7 +136,7 @@ static func cells_from_layers(layers: Dictionary) -> Array:
 				var facing := ""
 				if part in WEAPONS:
 					seat = SEAT_CODES.get(code[1], "helm")
-				elif part == "shield":
+				elif Defs.family(part) == "shield":
 					facing = FACING_CODES.get(code[1], "")
 				out.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing,
 					1 if code[1] == "t" else 0, code[1] == "g"])
@@ -213,7 +216,7 @@ static func power_draw(type: String) -> float:
 	var def: Dictionary = Defs.MODULES.get(type, {})
 	if def.has("power"):
 		return float(def.power) * 60.0
-	if type == "shield":
+	if Defs.family(type) == "shield":
 		return float(def.regen) * Defs.FUEL_PER_SHIELD_HP * 60.0
 	if type == "emitter":
 		return Defs.ARRAY_FUEL_PER_EMITTER * 60.0
@@ -293,6 +296,9 @@ static func stats(d: Dictionary) -> Dictionary:
 		if c[7]:
 			ghosts += 1
 		count[c[0]] = count.get(c[0], 0) + 1
+		var fam := Defs.family(c[0])
+		if fam != c[0]:
+			count[fam] = count.get(fam, 0) + 1
 		var b: Dictionary = BIBLE.get(c[0], {})
 		value += int(b.get("value", 0))
 		cp_cost += int(Defs.MODULES[c[0]].get("cp", 0))
@@ -303,7 +309,14 @@ static func stats(d: Dictionary) -> Dictionary:
 	var tiles := owners(cells).size()
 	var mass := float(maxi(tiles, 1))
 	var thrusters: int = count.get("thruster", 0)
-	var accel := thrusters * float(Defs.MODULES.thruster.thrust) / mass * 6.0
+	var thrust := 0.0
+	var shield := 0.0
+	for c in cells:
+		if Defs.family(c[0]) == "thruster":
+			thrust += float(Defs.MODULES[c[0]].thrust)
+		elif Defs.family(c[0]) == "shield":
+			shield += float(Defs.MODULES[c[0]].shield_hp)
+	var accel := thrust / mass * 6.0
 	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
 	var hp := 0.0
 	for c in cells:
@@ -313,7 +326,7 @@ static func stats(d: Dictionary) -> Dictionary:
 		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats,
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
-		"shield": count.get("shield", 0) * float(Defs.MODULES.shield.shield_hp),
+		"shield": shield,
 		"hp": hp, "guns": guns, "class": class_of(cells), "cp_used": power_command(cells).y,
 		"power_used": power_command(cells).x, "class_score": class_score(power_command(cells)),
 		"class_hint": next_class_hint(power_command(cells)),
@@ -329,6 +342,18 @@ static func _extent(cells: Array) -> Vector3i:
 		lo = Vector3i(mini(lo.x, p.x), mini(lo.y, p.y), mini(lo.z, p.z))
 		hi = Vector3i(maxi(hi.x, p.x), maxi(hi.y, p.y), maxi(hi.z, p.z))
 	return hi - lo + Vector3i.ONE
+
+
+## Facing direction of a shield entry (builder facing, else outward from the
+## centre), snapped to the four sides.
+static func arc_dir_of(c: Array) -> Vector3:
+	if FACING_DIRS.has(c[5]):
+		return FACING_DIRS[c[5]]
+	var sz := footprint(c[0], c[6])
+	var cen := Vector3(c[1], 0, c[3]) + Vector3(sz.x - 1, 0, sz.z - 1) * 0.5
+	if cen.length() < 0.1:
+		return Vector3.FORWARD
+	return Vector3(signf(cen.x), 0, 0) if absf(cen.x) > absf(cen.z) else Vector3(0, 0, signf(cen.z))
 
 
 ## Rule checks (Cosmoteer's, on a 3D grid). Errors stop a ship from working;
@@ -348,19 +373,20 @@ static func check(d: Dictionary) -> Dictionary:
 		errors.append("%d cell(s) hold two parts at once." % overlaps)
 	var n := {}
 	for c in cells:
-		n[c[0]] = n.get(c[0], 0) + 1
+		n[Defs.family(c[0])] = n.get(Defs.family(c[0]), 0) + 1
 	if n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) == 0:
 		errors.append("No helm, bridge or command deck: nobody can fly it.")
 	if n.get("reactor", 0) == 0:
 		errors.append("No reactor: no power, and the ship counts as dead.")
 	for c in cells:
-		if c[7] and (c[0] in Defs.BRAINS or c[0] == "reactor"):
+		var cf := Defs.family(c[0])
+		if c[7] and (cf in Defs.BRAINS or cf == "reactor"):
 			var built := 0
 			for o in cells:
-				if not o[7] and ((c[0] == "reactor" and o[0] == "reactor") or (c[0] != "reactor" and o[0] in Defs.BRAINS)):
+				if not o[7] and ((cf == "reactor" and Defs.family(o[0]) == "reactor") or (cf != "reactor" and o[0] in Defs.BRAINS)):
 					built += 1
 			if built == 0:
-				errors.append("The only %s is a ghost: build at least one for real." % ("reactor" if c[0] == "reactor" else "helm"))
+				errors.append("The only %s is a ghost: build at least one for real." % ("reactor" if cf == "reactor" else "helm"))
 				break
 	if n.get("thruster", 0) == 0:
 		errors.append("No thrusters: it cannot move.")
@@ -392,7 +418,7 @@ static func check(d: Dictionary) -> Dictionary:
 			errors.append("%d part(s) not connected to the helm (they would break off)." % loose)
 	# The heart and the brain: warn when exposed on the outer hull.
 	for c in cells:
-		if c[0] in ["helm", "bridge", "command", "reactor"]:
+		if Defs.family(c[0]) in ["helm", "bridge", "command", "reactor"]:
 			var open := 0
 			for p in covered(c):
 				for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
@@ -412,8 +438,24 @@ static func check(d: Dictionary) -> Dictionary:
 	# way out of the hull.
 	for c in cells:
 		var p := Vector3i(c[1], c[2], c[3])
-		if c[0] == "thruster" and (at.has(p + Vector3i(0, 0, 1)) or at.has(p + Vector3i(0, 0, 2))):
-			warnings.append("Thruster at %d,%d,%d needs 2 clear cells behind it (exhaust)." % [p.x, p.y, p.z])
+		if Defs.family(c[0]) == "thruster":
+			var back := false
+			for q in covered(c):
+				if at.get(q + Vector3i(0, 0, 1), -1) not in [-1, at[q]] or at.has(q + Vector3i(0, 0, 2)) and at[q + Vector3i(0, 0, 2)] != at[q]:
+					back = true
+			if back:
+				warnings.append("Thruster at %d,%d,%d needs 2 clear cells behind it (exhaust)." % [p.x, p.y, p.z])
+		# Big shields project from the skin: no part outward of their facing.
+		if Defs.MODULES[c[0]].get("outside", false):
+			var out := Vector3i(arc_dir_of(c).round())
+			var blocked := false
+			for q in covered(c):
+				for k in range(1, 4):
+					var j: int = at.get(q + out * k, -1)
+					if j >= 0 and j != at[q]:
+						blocked = true
+			if blocked:
+				errors.append("Big shield at %d,%d,%d must sit on the outer hull, nothing in front of its face (small shields work through hull)." % [p.x, p.y, p.z])
 		if c[0] in WEAPONS and c[4] != "helm":
 			var free := 0
 			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:

@@ -24,6 +24,9 @@ const RECIPES := {
 	"reactor":  {"ferrite": 20, "lumen": 20},
 	"thruster": {"ferrite": 10, "volatiles": 5},
 	"shield":   {"ferrite": 20, "lumen": 20},
+	"reactor_l":  {"ferrite": 60, "lumen": 60},
+	"thruster_l": {"ferrite": 30, "volatiles": 15},
+	"shield_l":   {"ferrite": 60, "lumen": 60},
 	"laser":    {"ferrite": 15, "lumen": 15},
 	"cannon":   {"ferrite": 30, "lumen": 5},
 	"rocket":   {"ferrite": 20, "lumen": 5, "volatiles": 5},
@@ -50,7 +53,7 @@ const SUBSTITUTE := {
 }
 ## Built first when a print cannot be paid in full, so a ship with ghost
 ## parts can always fly.
-const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster"]
+const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l"]
 
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).

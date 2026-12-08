@@ -804,7 +804,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if hz != "":
 		lines.append(hz)
 	elif target >= 0:
-		var t: String = ship.types[target]
+		var t: String = Defs.family(ship.types[target])
 		var verb := "sabotage" if not friendly else ("take a power cell from the" if t == "reactor" and ship.hp[target] >= ship.max_hp[target] else "repair")
 		if friendly and me.get("carry", 0) == 1 and ship.hp[target] > 0.0 and (Defs.MODULES[t].has("weapon") or t == "shield"):
 			verb = "plug the cell into the"

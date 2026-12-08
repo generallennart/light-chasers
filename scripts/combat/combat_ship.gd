@@ -194,10 +194,10 @@ func setup(data: Dictionary) -> void:
 		cooldown.append(randf() * 0.3)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
-		if c[0] == "shield":
-			shield_max += Defs.MODULES.shield.shield_hp
+		if Defs.family(c[0]) == "shield":
+			shield_max += float(Defs.MODULES[c[0]].shield_hp)
 			shield_mods.append(types.size() - 1)
-			shield_arc_hp.append(Defs.MODULES.shield.shield_hp)
+			shield_arc_hp.append(float(Defs.MODULES[c[0]].shield_hp))
 			_arc_delay.append(0.0)
 		radius = maxf(radius, Vector3(c[1], c[2], c[3]).length() * CELL + 1.5 * CELL)
 	shield_hp = shield_max
@@ -224,7 +224,7 @@ func _build_visuals() -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = def.color.lerp(team_color, 0.25)
 		mat.vertex_color_use_as_albedo = true   # the model's panel shading
-		if types[i] in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
+		if Defs.family(types[i]) in ["helm", "bridge", "command", "reactor", "shield", "clone", "thruster"]:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
 		_mats.append(mat)
@@ -406,7 +406,7 @@ func parts_summary() -> String:
 		var total := 0
 		var ok := 0
 		for i in types.size():
-			if types[i] in groups[g]:
+			if types[i] in groups[g] or Defs.family(types[i]) in groups[g]:
 				total += 1
 				if hp[i] > 0.0:
 					ok += 1
@@ -519,9 +519,24 @@ func module_alive(i: int) -> bool:
 func count_alive(type: String) -> int:
 	var n := 0
 	for i in types.size():
-		if types[i] == type and hp[i] > 0.0:
+		if hp[i] > 0.0 and (types[i] == type or Defs.family(types[i]) == type):
 			n += 1
 	return n
+
+
+## True if the ship has any part of this family, alive or not.
+func has_family(type: String) -> bool:
+	for t in types:
+		if t == type or Defs.family(t) == type:
+			return true
+	return false
+
+
+## Full strength of shield arc a (its generator's size).
+func arc_max(a: int) -> float:
+	if a < 0 or a >= shield_mods.size():
+		return Defs.MODULES.shield.shield_hp
+	return float(Defs.MODULES[types[shield_mods[a]]].shield_hp)
 
 
 ## The reactor runs (life support, shields and guns need it).
@@ -587,12 +602,12 @@ func simulate(delta: float, arena: Node) -> void:
 	var can_steer := ShipSystems.brains_working(self) > 0
 	var thrust := 0.0
 	for i in types.size():
-		if types[i] == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i):
-			thrust += Defs.MODULES.thruster.thrust
+		if Defs.family(types[i]) == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i):
+			thrust += float(Defs.MODULES[types[i]].thrust)
 	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
 	var piloted := false
 	# Bases are ships without thrusters: anchored, they never move or turn.
-	if not "thruster" in types:
+	if not has_family("thruster"):
 		can_steer = false
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
@@ -616,18 +631,19 @@ func simulate(delta: float, arena: Node) -> void:
 	# Shields: each generator's arc regenerates on its own after a pause,
 	# only with the reactor running and shield power in the bank.
 	var shields_on := has_power() and shield_power > 0.0
-	var arc_max: float = Defs.MODULES.shield.shield_hp
 	shield_max = 0.0
 	var total := 0.0
 	for a in shield_mods.size():
+		var amax: float = arc_max(a)
+		var sdef: Dictionary = Defs.MODULES[types[shield_mods[a]]]
 		if hp[shield_mods[a]] <= 0.0 or not shields_on or not is_online(shield_mods[a]):
 			shield_arc_hp[a] = 0.0
 			continue
-		shield_max += arc_max
+		shield_max += amax
 		_arc_delay[a] -= delta
-		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < arc_max:
-			var regen: float = Defs.MODULES.shield.regen * delta
-			shield_arc_hp[a] = minf(arc_max, shield_arc_hp[a] + regen)
+		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < amax:
+			var regen: float = float(sdef.regen) * delta
+			shield_arc_hp[a] = minf(amax, shield_arc_hp[a] + regen)
 			shield_power = maxf(0.0, shield_power - regen * Defs.FUEL_PER_SHIELD_HP)
 		total += shield_arc_hp[a]
 	shield_hp = total
@@ -989,7 +1005,7 @@ func assign_control() -> void:
 			online[i] = 0
 			groups[cp_group(types[i])].append(i)
 	# Defence: shields before point defence. Guns keep layout order.
-	groups.defence.sort_custom(func(a, b): return (types[a] == "shield") and types[b] != "shield")
+	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
 	var order := []
 	var mode: Dictionary = Defs.CP_MODES[clampi(cp_mode, 0, Defs.CP_MODES.size() - 1)]
 	if mode.order[0] == "mix":
@@ -1094,7 +1110,7 @@ func damage_shield(amount: float, arc := -1) -> void:
 	if arc >= shield_arc_hp.size():
 		return
 	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
-	_arc_delay[arc] = maxf(_arc_delay[arc], Defs.MODULES.shield.regen_delay)
+	_arc_delay[arc] = maxf(_arc_delay[arc], float(Defs.MODULES[types[shield_mods[arc]]].regen_delay) if arc < shield_mods.size() else Defs.MODULES.shield.regen_delay)
 	last_hit = Time.get_ticks_msec() / 1000.0
 	shield_hp = 0.0
 	for v in shield_arc_hp:
@@ -1148,7 +1164,7 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
-		if types[i] == "reactor":
+		if Defs.family(types[i]) == "reactor":
 			_reactor_blast(i, arena)
 		ShipSystems.on_part_destroyed(self, i, arena)
 

@@ -288,8 +288,8 @@ func _bot_flies(s: Node) -> bool:
 static func base_speed(s: Node) -> float:
 	var thrust := 0.0
 	for i in s.types.size():
-		if s.types[i] == "thruster" and s.hp[i] > 0.0:
-			thrust += Defs.MODULES.thruster.thrust
+		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0:
+			thrust += float(Defs.MODULES[s.types[i]].thrust)
 	var accel := thrust / maxf(float(s.types.size()), 1.0) * 6.0
 	return accel / Defs.DAMPING
 

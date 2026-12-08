@@ -82,7 +82,7 @@ static func _volley(ship: Node, seat: String, want: bool) -> int:
 static func _pick_tile(target: Node) -> int:
 	var options := []
 	for i in target.types.size():
-		if target.hp[i] > 0.0 and target.types[i] in ["laser", "cannon", "rocket", "thruster", "shield", "helm", "bridge", "command"]:
+		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]:
 			options.append(i)
 	return options.pick_random() if options else -1
 

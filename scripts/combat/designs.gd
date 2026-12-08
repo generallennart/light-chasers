@@ -712,8 +712,23 @@ const OUTPOST := {
 	]},
 }
 
+const ANVIL := {
+	"name": "Anvil", "category": "Test", "size": "", "note": "Big-part test corvette: a big shield on the bow, a big reactor and two big thrusters. Bigger parts give more per cell and per value.",
+	"layers": {0: [
+		". . sf+ . . ",
+		". . + + . . ",
+		"# L1h h L1# ",
+		"# h H h h # ",
+		"# h r + h # ",
+		"# h + + h # ",
+		"# B h h M # ",
+		". t + t + . ",
+		". + + + + . ",
+	]},
+}
+
 const ORDER := ["Frame S", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Glint", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
-	"Ionizer", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost"]
+	"Ionizer", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
 const ALL := {"Frame S": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Glint": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
-	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Outpost": OUTPOST}
+	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Outpost": OUTPOST, "Anvil": ANVIL}

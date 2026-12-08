@@ -219,11 +219,11 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 		var score := INF
 		if friendly:
 			var is_gun: bool = Defs.MODULES[s.types[i]].has("weapon")
-			if carrying and frac > 0.0 and ((is_gun and s.fuel < 100.0) or (s.types[i] == "shield" and s.shield_power < 100.0) or (s.types[i] == "pod" and not s.pod_loaded)):
+			if carrying and frac > 0.0 and ((is_gun and s.fuel < 100.0) or (Defs.family(s.types[i]) == "shield" and s.shield_power < 100.0) or (s.types[i] == "pod" and not s.pod_loaded)):
 				score = -10.0 + d
 			elif frac < 1.0:
 				score = frac * 10.0 + d * 0.1
-			elif not carrying and s.types[i] == "reactor" and (s.fuel < 100.0 or s.shield_power < 100.0):
+			elif not carrying and Defs.family(s.types[i]) == "reactor" and (s.fuel < 100.0 or s.shield_power < 100.0):
 				score = 20.0 + d
 		elif s.hp[i] > 0.0:
 			score = d + (5.0 if s.types[i] in STRUCTURE else 0.0)
@@ -270,6 +270,8 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
 
 
 static func module_label(type: String) -> String:
+	if Defs.family(type) != type:
+		return "BIG " + module_label(Defs.family(type))
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
 		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",

@@ -92,7 +92,7 @@ func _draw() -> void:
 		for a in _ship.shield_mods.size():
 			var d: Vector3 = _ship.arc_dir(a)
 			var ang := atan2(d.z, d.x)
-			var frac: float = _ship.shield_arc_hp[a] / Defs.MODULES.shield.shield_hp if a < _ship.shield_arc_hp.size() else 0.0
+			var frac: float = _ship.shield_arc_hp[a] / _ship.arc_max(a) if a < _ship.shield_arc_hp.size() else 0.0
 			draw_arc(center, rad, ang - half, ang + half, 24, Color(0.3, 0.25, 0.5, 0.6), 2.0)
 			if frac > 0.01:
 				draw_arc(center, rad, ang - half, ang + half, 24, Color(0.6, 0.5, 1.0).lerp(Color.WHITE, flash2), 2.0 + 5.0 * frac)
@@ -178,6 +178,7 @@ func _cell_rect(c: Vector3i) -> Rect2:
 
 
 func _abbr(t: String) -> String:
+	t = Defs.family(t)
 	return {"hull": "", "armor": "A", "helm": "H", "reactor": "R", "thruster": "T", "shield": "S",
 		"laser": "L", "cannon": "C", "rocket": "M", "pd": "PD", "clone": "+", "medbay": "M+", "pod": "B"}.get(t, t.left(1))
 
