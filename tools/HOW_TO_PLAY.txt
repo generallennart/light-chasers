@@ -2,10 +2,14 @@ LIGHT CHASERS
 
 1. Unzip this folder anywhere.
 2. Double-click Play.bat (or LightChasers).
-3. Type your name and press PLAY.
+3. Type your name and press SKIRMISH (the big blue button).
 
-If someone on your network is already playing, you join them.
-Otherwise you start a game and the others join you.
+SKIRMISH: pick your ship and the enemy's, then fight right away in one system.
+GALAXY MATCH: the full game (systems, mining, bases, the Core).
+BUILDER: design and save your own ships.
+
+If someone on your network is already playing, either play button joins them
+(their game decides the mode). Otherwise you start a game and the others join you.
 
 Play-Test.bat starts an offline game: just you and bots, nothing hosted,
 no network needed.

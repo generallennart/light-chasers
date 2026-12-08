@@ -1,5 +1,5 @@
 extends Control
-## Main menu: one big Play button. It joins a game found on the LAN, or
+## Main menu: SKIRMISH (the one obvious button), GALAXY MATCH, BUILDER. Both play buttons join a game found on the LAN, or
 ## hosts a new one if none is running. Everything else is optional.
 
 const ARENA := "res://scenes/combat_arena.tscn"
@@ -18,8 +18,6 @@ var _enemy_ship: OptionButton
 var _duel_row: HBoxContainer
 var _swap: CheckBox
 var _fleet_info: Label
-var _mode: OptionButton
-var _galaxy_row: HBoxContainer
 var _teams: OptionButton
 var _pirates: OptionButton
 var _economy: OptionButton
@@ -42,43 +40,144 @@ func _build_ui() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.custom_minimum_size = Vector2(420, 0)
-	box.position = Vector2(-210, -300)
-	box.add_theme_constant_override("separation", 12)
-	add_child(box)
+	box.custom_minimum_size = Vector2(1000, 0)
+	box.add_theme_constant_override("separation", 14)
+	center.add_child(box)
 
 	var title := Label.new()
 	title.text = "LIGHT CHASERS"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 44)
+	title.add_theme_font_size_override("font_size", 52)
 	box.add_child(title)
 
+	var name_row := HBoxContainer.new()
+	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Your name"
 	_name_edit.text = Net.player_name
 	_name_edit.max_length = 24
-	box.add_child(_name_edit)
+	_name_edit.custom_minimum_size = Vector2(320, 0)
+	name_row.add_child(_name_edit)
+	box.add_child(name_row)
 
-	_play = Button.new()
-	_play.text = "PLAY"
-	_play.custom_minimum_size = Vector2(0, 72)
-	_play.add_theme_font_size_override("font_size", 32)
-	_play.pressed.connect(_on_play)
-	box.add_child(_play)
+	# Three big choices. SKIRMISH is the one obvious button (G: friends press
+	# one button and are playing): it joins a game on the network, or hosts one.
+	var cards := HBoxContainer.new()
+	cards.add_theme_constant_override("separation", 16)
+	box.add_child(cards)
+
+	var sk := _card(cards, Color("2f7dd1"), 1.4)
+	_play = _big_button(sk, "SKIRMISH", Color("2f7dd1"), 40)
+	_play.pressed.connect(_on_skirmish)
+	_card_text(sk, "Pick a ship and fight right away in one system. Joins a game on your network, or starts one.")
+	_duel_row = HBoxContainer.new()
+	_my_ship = _ship_picker("my_ship")
+	_enemy_ship = _ship_picker("enemy_ship")
+	var vs := Label.new()
+	vs.text = " vs "
+	_duel_row.add_child(_my_ship)
+	_duel_row.add_child(vs)
+	_duel_row.add_child(_enemy_ship)
+	sk.add_child(_duel_row)
+	var bots_row := HBoxContainer.new()
+	var bots_label := Label.new()
+	bots_label.text = "Bots:"
+	bots_row.add_child(bots_label)
+	_bots = OptionButton.new()
+	for m in Net.BOT_MODES:
+		_bots.add_item(m)
+	_bots.selected = Net.settings.bots
+	_bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bots.item_selected.connect(func(i): Net.settings.bots = i)
+	bots_row.add_child(_bots)
+	sk.add_child(bots_row)
+	var sc_row := HBoxContainer.new()
+	var sc_label := Label.new()
+	sc_label.text = "Fleets:"
+	sc_row.add_child(sc_label)
+	_scenario = OptionButton.new()
+	for n in Scenarios.names():
+		_scenario.add_item(n)
+	_scenario.selected = int(Net.settings.get("scenario", Scenarios.DUEL))
+	_scenario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scenario.fit_to_longest_item = false
+	_scenario.custom_minimum_size = Vector2(200, 0)
+	_scenario.item_selected.connect(func(i): Net.settings.scenario = i; _refresh_fleet())
+	sc_row.add_child(_scenario)
+	sk.add_child(sc_row)
+	_scenario_row = sc_row
+	_swap = CheckBox.new()
+	_swap.text = "Play the other side"
+	_swap.button_pressed = Net.settings.get("swap", false)
+	_swap.toggled.connect(func(on): Net.settings.swap = on; _refresh_fleet())
+	sk.add_child(_swap)
+	_fleet_info = Label.new()
+	_fleet_info.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_fleet_info.modulate = Color(1, 1, 1, 0.7)
+	sk.add_child(_fleet_info)
+
+	var gx := _card(cards, Color("e0a030"), 1.0)
+	var gx_btn := _big_button(gx, "GALAXY MATCH", Color("e0a030"), 28)
+	gx_btn.pressed.connect(_on_galaxy)
+	_card_text(gx, "The full game: 3-5 solar systems, mining, bases and the Core. Steal their Core and hold it, or destroy every enemy ship and base.")
+	var opts := GridContainer.new()
+	opts.columns = 2
+	gx.add_child(opts)
+	var tl := Label.new()
+	tl.text = "Teams:"
+	opts.add_child(tl)
+	_teams = OptionButton.new()
+	for k in [2, 3, 4]:
+		_teams.add_item("%d" % k)
+	_teams.selected = clampi(int(Net.settings.get("teams", 2)) - 2, 0, 2)
+	_teams.item_selected.connect(func(i): Net.settings.teams = i + 2)
+	opts.add_child(_teams)
+	var pl := Label.new()
+	pl.text = "Pirates:"
+	opts.add_child(pl)
+	_pirates = OptionButton.new()
+	for k in ["Off", "Normal", "Heavy"]:
+		_pirates.add_item(k)
+	_pirates.selected = clampi(int(Net.settings.get("pirates", 1)), 0, 2)
+	_pirates.item_selected.connect(func(i): Net.settings.pirates = i)
+	opts.add_child(_pirates)
+	var el := Label.new()
+	el.text = "Economy:"
+	opts.add_child(el)
+	_economy = OptionButton.new()
+	for k in ["On", "Off"]:
+		_economy.add_item(k)
+	_economy.selected = 0 if bool(Net.settings.get("economy", true)) else 1
+	_economy.tooltip_text = "On: mine, refine, print ships, pay for ammo and jump fuel.\nOff: free rebuilds, like a skirmish."
+	_economy.item_selected.connect(func(i): Net.settings.economy = i == 0)
+	opts.add_child(_economy)
+
+	var bd := _card(cards, Color("9aa4b8"), 1.0)
+	var builder := _big_button(bd, "BUILDER", Color("9aa4b8"), 28)
+	builder.pressed.connect(func(): get_tree().change_scene_to_file(BUILDER))
+	_card_text(bd, "Design ships cell by cell, load the presets, save your own and share them as a text code.")
 
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(_status)
 
+	# Network: games found on the LAN, join by address, host or play offline.
+	var net := _card(box, Color("3a4560"), 0.0)
 	var games_title := Label.new()
-	games_title.text = "Games on your network"
-	box.add_child(games_title)
+	games_title.text = "Games on your network (joining uses the host's mode)"
+	net.add_child(games_title)
 	_game_list = VBoxContainer.new()
-	box.add_child(_game_list)
-
+	net.add_child(_game_list)
 	var row := HBoxContainer.new()
 	_ip_edit = LineEdit.new()
 	_ip_edit.placeholder_text = "Join by address (optional)"
@@ -88,114 +187,81 @@ func _build_ui() -> void:
 	join_ip.text = "Join"
 	join_ip.pressed.connect(func(): _start_join(_ip_edit.text.strip_edges()))
 	row.add_child(join_ip)
-	box.add_child(row)
-
 	var host_btn := Button.new()
-	host_btn.text = "Host a new game"
-	host_btn.pressed.connect(_start_host)
-	box.add_child(host_btn)
-
+	host_btn.text = "Host new skirmish"
+	host_btn.pressed.connect(func(): _set_mode("test"); _start_host())
+	row.add_child(host_btn)
 	var practice := Button.new()
-	practice.text = "Play-test offline (just you and bots)"
-	practice.pressed.connect(_start_offline)
-	box.add_child(practice)
-
-	var bots_row := HBoxContainer.new()
-	var bots_label := Label.new()
-	bots_label.text = "Bots when you host:"
-	bots_row.add_child(bots_label)
-	_bots = OptionButton.new()
-	for m in Net.BOT_MODES:
-		_bots.add_item(m)
-	_bots.selected = Net.settings.bots
-	_bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bots.item_selected.connect(func(i): Net.settings.bots = i)
-	bots_row.add_child(_bots)
-	box.add_child(bots_row)
-
-	# Mode: the real game (galaxy match) or a quick test fight.
-	if not Net.settings.has("mode"):
-		Net.settings.mode = "galaxy"
-	var mode_row := HBoxContainer.new()
-	var mode_label := Label.new()
-	mode_label.text = "Mode:"
-	mode_row.add_child(mode_label)
-	_mode = OptionButton.new()
-	_mode.add_item("Galaxy match: systems, bases, the Core")
-	_mode.add_item("Test fight: pick a scenario")
-	_mode.selected = 0 if Net.settings.mode == "galaxy" else 1
-	_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mode.item_selected.connect(func(i): Net.settings.mode = "galaxy" if i == 0 else "test"; _refresh_fleet())
-	mode_row.add_child(_mode)
-	box.add_child(mode_row)
-	_galaxy_row = HBoxContainer.new()
-	var tl := Label.new()
-	tl.text = "Teams:"
-	_galaxy_row.add_child(tl)
-	_teams = OptionButton.new()
-	for k in [2, 3, 4]:
-		_teams.add_item("%d" % k)
-	_teams.selected = clampi(int(Net.settings.get("teams", 2)) - 2, 0, 2)
-	_teams.item_selected.connect(func(i): Net.settings.teams = i + 2)
-	_galaxy_row.add_child(_teams)
-	var pl := Label.new()
-	pl.text = "  Pirates:"
-	_galaxy_row.add_child(pl)
-	_pirates = OptionButton.new()
-	for k in ["Off", "Normal", "Heavy"]:
-		_pirates.add_item(k)
-	_pirates.selected = clampi(int(Net.settings.get("pirates", 1)), 0, 2)
-	_pirates.item_selected.connect(func(i): Net.settings.pirates = i)
-	_galaxy_row.add_child(_pirates)
-	var el := Label.new()
-	el.text = "  Economy:"
-	_galaxy_row.add_child(el)
-	_economy = OptionButton.new()
-	for k in ["On", "Off"]:
-		_economy.add_item(k)
-	_economy.selected = 0 if bool(Net.settings.get("economy", true)) else 1
-	_economy.tooltip_text = "On: mine, refine, print ships, pay for ammo and jump fuel.\nOff: free rebuilds, like the test fights."
-	_economy.item_selected.connect(func(i): Net.settings.economy = i == 0)
-	_galaxy_row.add_child(_economy)
-	box.add_child(_galaxy_row)
-
-	# Scenario: which fleets fight (host only). See scripts/builder/scenarios.gd.
-	var sc_row := HBoxContainer.new()
-	var sc_label := Label.new()
-	sc_label.text = "Scenario:"
-	sc_row.add_child(sc_label)
-	_scenario = OptionButton.new()
-	for n in Scenarios.names():
-		_scenario.add_item(n)
-	_scenario.selected = int(Net.settings.get("scenario", 0))
-	_scenario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scenario.item_selected.connect(func(i): Net.settings.scenario = i; _refresh_fleet())
-	sc_row.add_child(_scenario)
-	box.add_child(sc_row)
-	_scenario_row = sc_row
-	_duel_row = HBoxContainer.new()
-	_my_ship = _ship_picker("my_ship")
-	_enemy_ship = _ship_picker("enemy_ship")
-	var vs := Label.new()
-	vs.text = " vs "
-	_duel_row.add_child(_my_ship)
-	_duel_row.add_child(vs)
-	_duel_row.add_child(_enemy_ship)
-	box.add_child(_duel_row)
-	_swap = CheckBox.new()
-	_swap.text = "Play the other side"
-	_swap.button_pressed = Net.settings.get("swap", false)
-	_swap.toggled.connect(func(on): Net.settings.swap = on; _refresh_fleet())
-	box.add_child(_swap)
-	_fleet_info = Label.new()
-	_fleet_info.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_fleet_info.modulate = Color(1, 1, 1, 0.75)
-	box.add_child(_fleet_info)
-	var builder := Button.new()
-	builder.text = "Ship builder"
-	builder.pressed.connect(func(): get_tree().change_scene_to_file(BUILDER))
-	box.add_child(builder)
+	practice.text = "Offline skirmish"
+	practice.pressed.connect(func(): _set_mode("test"); _start_offline())
+	row.add_child(practice)
+	net.add_child(row)
 	_refresh_fleet()
+
+
+func _card(parent: Control, accent: Color, stretch: float) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("131a2b")
+	sb.border_color = accent
+	sb.set_border_width_all(2)
+	sb.border_width_top = 6
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(14)
+	panel.add_theme_stylebox_override("panel", sb)
+	if stretch > 0.0:
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.size_flags_stretch_ratio = stretch
+	parent.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panel.add_child(v)
+	return v
+
+
+func _big_button(parent: Control, text: String, accent: Color, font: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 84)
+	b.add_theme_font_size_override("font_size", font)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = accent.darkened(0.45 if st == "normal" else (0.2 if st == "hover" else 0.6))
+		if st == "focus":
+			sb.bg_color = Color(0, 0, 0, 0)
+			sb.border_color = Color.WHITE
+			sb.set_border_width_all(2)
+		sb.set_corner_radius_all(6)
+		b.add_theme_stylebox_override(st, sb)
+	parent.add_child(b)
+	return b
+
+
+func _card_text(parent: Control, t: String) -> void:
+	var l := Label.new()
+	l.text = t
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	l.custom_minimum_size = Vector2(200, 0)
+	l.modulate = Color(1, 1, 1, 0.8)
+	parent.add_child(l)
+
+
+## The buttons decide the mode; command-line runs keep their own defaults.
+## A skirmish with no fleets picked yet is a duel (your ship vs theirs).
+func _set_mode(m: String) -> void:
+	Net.settings.mode = m
+	if m == "test" and not Net.settings.has("scenario"):
+		Net.settings.scenario = Scenarios.DUEL
+
+
+func _on_skirmish() -> void:
+	_set_mode("test")
+	_on_play()
+
+
+func _on_galaxy() -> void:
+	_set_mode("galaxy")
+	_on_play()
 
 
 func _ship_picker(key: String) -> OptionButton:
@@ -212,15 +278,11 @@ func _ship_picker(key: String) -> OptionButton:
 
 
 func _refresh_fleet() -> void:
-	var galaxy: bool = Net.settings.get("mode", "galaxy") == "galaxy"
-	_galaxy_row.visible = galaxy
-	_scenario_row.visible = not galaxy
-	_swap.visible = not galaxy
-	_duel_row.visible = not galaxy and int(Net.settings.get("scenario", 0)) == Scenarios.DUEL
-	if galaxy:
-		_fleet_info.text = "3-5 solar systems, one Outpost and Core per team. Steal a Core and hold it 5 minutes, or destroy every enemy ship and base. M opens the map."
-	else:
-		_fleet_info.text = Scenarios.describe(Net.settings)
+	_duel_row.visible = int(Net.settings.get("scenario", Scenarios.DUEL)) == Scenarios.DUEL
+	var shown := Net.settings.duplicate()
+	if not shown.has("scenario"):
+		shown.scenario = Scenarios.DUEL
+	_fleet_info.text = Scenarios.describe(shown)
 
 
 func _refresh_games(games: Array) -> void:
@@ -228,7 +290,7 @@ func _refresh_games(games: Array) -> void:
 		c.queue_free()
 	if games.is_empty():
 		var none := Label.new()
-		none.text = "None yet. Press Play to start one."
+		none.text = "None yet. SKIRMISH or GALAXY MATCH starts one."
 		none.modulate = Color(1, 1, 1, 0.6)
 		_game_list.add_child(none)
 		return
