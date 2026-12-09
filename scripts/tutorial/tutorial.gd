@@ -164,7 +164,11 @@ func _begin() -> void:
 	await get_tree().create_timer(0.8).timeout
 	_t0 = Time.get_ticks_msec() / 1000.0
 	if _start_act > 0:
-		for k in range(1, _start_act + 1):
+		for k in _start_act:
+			if k > 0:
+				act = k
+				lessons[k].setup_host()
+				lessons[k].set_meta("set_up", true)
 			lessons[k].skip_to_here()
 	_next_act(_start_act)
 	if autoplay:
@@ -177,8 +181,9 @@ func _next_act(i: int) -> void:
 		_finish()
 		return
 	lesson = lessons[act]
-	if act > 0:
+	if act > 0 and not lesson.get_meta("set_up", false):
 		lesson.setup_host()
+	lesson.set_meta("set_up", true)
 	steps = lesson.steps()
 	step_i = -1
 	hud.set_chapter(act, ACTS[act].title, steps.size())

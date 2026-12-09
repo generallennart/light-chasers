@@ -219,20 +219,27 @@ func until(cond: Callable, limit: float) -> bool:
 func steer_to(p: Vector3, seconds: float) -> void:
 	var t0 := Time.get_ticks_msec()
 	while (Time.get_ticks_msec() - t0) / 1000.0 < seconds:
-		var s := my_ship()
-		if s == null:
+		if my_ship() == null:
 			return
-		var d: Vector3 = (p - s.global_position).normalized()
-		var want_yaw := atan2(-d.x, -d.z)
-		var want_pitch := asin(clampf(d.y, -1.0, 1.0))
-		var sens: float = ctl().AIM_SENS
-		var dx := wrapf(ctl()._head_yaw - want_yaw, -PI, PI) / sens
-		var dy: float = (ctl()._head_pitch - want_pitch) / sens
-		var e := InputEventMouseMotion.new()
-		e.relative = Vector2(clampf(dx, -40, 40), clampf(dy, -40, 40))
-		e.position = get_viewport().get_visible_rect().size / 2.0
-		Input.parse_input_event(e)
+		aim_step(p)
 		await get_tree().process_frame
+
+
+## One frame's worth of mouse toward a world point (for use inside until()).
+func aim_step(p: Variant) -> void:
+	var s := my_ship()
+	if s == null or p == null:
+		return
+	var d: Vector3 = ((p as Vector3) - s.global_position).normalized()
+	var want_yaw := atan2(-d.x, -d.z)
+	var want_pitch := asin(clampf(d.y, -1.0, 1.0))
+	var sens: float = ctl().AIM_SENS
+	var dx := wrapf(ctl()._head_yaw - want_yaw, -PI, PI) / sens
+	var dy: float = (ctl()._head_pitch - want_pitch) / sens
+	var e := InputEventMouseMotion.new()
+	e.relative = Vector2(clampf(dx, -40, 40), clampf(dy, -40, 40))
+	e.position = get_viewport().get_visible_rect().size / 2.0
+	Input.parse_input_event(e)
 
 
 ## Keep a family's batteries full (chapters before POWER teaches refuelling).

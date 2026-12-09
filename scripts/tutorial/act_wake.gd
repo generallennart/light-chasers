@@ -54,6 +54,25 @@ func setup_host() -> void:
 		arena.economy.mining_off[me.ship_id] = true
 
 
+## Test runs that start later: the ship as act 1 leaves it, you in the seat.
+func skip_to_here() -> void:
+	var me := my_ship()
+	if me == null:
+		return
+	var thr := _thruster()
+	if thr >= 0:
+		me.hp[thr] = me.max_hp[thr]
+		if arena.economy:
+			arena.economy.ship_pay(me.ship_id, EconDefs.part_cost(me.types[thr]))
+	_out_once = true
+	me.fires = {}
+	var cp := first_part(me, "helm")
+	me.store[cp] = me.store_max[cp]
+	Supply.pack(me)
+	arena._put_in_seat(1, me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+
+
 func _thruster() -> int:
 	var me := my_ship()
 	for i in parts(me, "thruster"):
