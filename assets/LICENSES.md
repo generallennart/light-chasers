@@ -31,3 +31,8 @@ godot --headless --path . --import
 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-driver opengl3 --path . --resolution 1600x900 \
   res://assets/scenes/art_gallery.tscn -- --out=/tmp/g.png --mode=parts|world|fx [--mood=nebula] [--design=Lighthouse]
 ```
+
+## 2026-12-09 additions (all original, made by scripts in this repo)
+- textures/fx/explosion_8x8.png, smoke_8x8.png, fire_8x8.png: raymarched noise volumes, assets/src/fx/make_flipbooks.py.
+- models/crew/crew.glb: assets/src/blender/make_crew.py.
+- models/parts/wedge, nose, thruster_s(_r), core_s, storage_l: assets/src/blender/make_parts.py.

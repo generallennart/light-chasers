@@ -583,7 +583,7 @@ def armour_prism(b, pts):
     bm = b["body"]
     s = 0.97
     outer = [(x * s, z * s) for x, z in pts]
-    prism(bm, outer, -0.47, 0.42, DARK, 0.5)
+    prism(bm, outer, -0.47, 0.42, DARK, 0.68)
     prism(bm, shrink(outer, 0.86), 0.42, 0.5, 0.8, SEAM)
     cx = sum(p[0] for p in outer) / 3
     cz = sum(p[1] for p in outer) / 3

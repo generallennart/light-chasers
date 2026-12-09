@@ -551,3 +551,62 @@ static func cell_of(ship: Node) -> float:
 	if sc:
 		return float(sc.get_script_constant_map().get("CELL", 3.0))
 	return 3.0
+
+
+# --- fire and smoke inside rooms (crew thread hooks these) -----------------------
+
+## Burning fire for a room tile: a few looping flame flipbooks standing
+## upright (they turn with the ship, stay upright on its deck). size = tile
+## width in metres. Returns the node; free it to put the fire out.
+static func room_fire(size := 3.0, intensity := 1.0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RoomFire"
+	var tex: Texture2D = load("res://assets/textures/fx/fire_8x8.png") if ResourceLoader.exists("res://assets/textures/fx/fire_8x8.png") else EXPLOSION_SHEET
+	if _flip_quad == null:
+		_flip_quad = QuadMesh.new()
+		_flip_quad.size = Vector2(2, 2)
+	var n := 2 + quality
+	for k in n:
+		var m := MeshInstance3D.new()
+		m.mesh = _flip_quad
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = FLIP
+		mat.set_shader_parameter("sheet", tex)
+		mat.set_shader_parameter("upright", true)
+		mat.set_shader_parameter("loop_speed", randf_range(0.55, 0.8))
+		mat.set_shader_parameter("loop_offset", randf())
+		mat.set_shader_parameter("brightness", 1.25 * intensity)
+		m.material_override = mat
+		var h := size * randf_range(0.28, 0.42) * intensity
+		m.scale = Vector3.ONE * h
+		m.position = Vector3(randf_range(-0.3, 0.3) * size, h * 0.9 - size * 0.5 + 0.05, randf_range(-0.3, 0.3) * size)
+		root.add_child(m)
+	return root
+
+
+## Smoke hanging under a room's ceiling (fire, or after a hit): a few slow
+## puffs; density 0..1. Returns the node; free it when the air clears.
+static func room_smoke(size := 3.0, density := 0.6) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RoomSmoke"
+	if _flip_quad == null:
+		_flip_quad = QuadMesh.new()
+		_flip_quad.size = Vector2(2, 2)
+	for k in 2 + quality:
+		var m := MeshInstance3D.new()
+		m.mesh = _flip_quad
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = FLIP
+		mat.set_shader_parameter("sheet", SmokeField.SHEET)
+		mat.set_shader_parameter("loop_speed", randf_range(0.04, 0.07))
+		mat.set_shader_parameter("loop_offset", randf())
+		mat.set_shader_parameter("spin", randf() * TAU)
+		mat.set_shader_parameter("opacity", 0.55 * density)
+		mat.set_shader_parameter("tint", Vector3.ONE * 0.6)
+		m.material_override = mat
+		m.scale = Vector3.ONE * size * randf_range(0.35, 0.5)
+		m.position = Vector3(randf_range(-0.3, 0.3) * size, size * 0.25, randf_range(-0.3, 0.3) * size)
+		root.add_child(m)
+	return root

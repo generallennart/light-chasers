@@ -159,6 +159,14 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		ms.metal = sk[1]
 	var root := Node3D.new()
 	root.name = type
+	# Machines sit in the ship's hull: plating on their outward sides and belly.
+	if skin_mask >= 0 and not type in ["hull", "armor"] and footprint == Vector3i.ONE \
+			and Defs.family(type) != "thruster" and not Defs.MODULES.get(type, {}).has("shape"):
+		var sk2 := HullSkin.skirt(skin_mask, skin_variant)
+		var sm := MeshInstance3D.new()
+		sm.mesh = sk2[1]
+		sm.material_override = metal_material(team)
+		root.add_child(sm)
 	var holder := Node3D.new()      # turns with the facing, never with aim
 	var nat := native(type)
 	var vertical := absf(facing.normalized().y) > 0.9
@@ -313,3 +321,56 @@ static func part_facing(ship: Node, i: int) -> Vector3:
 	var c := Vector3(ship.cells[i])
 	c.y = 0.0
 	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
+
+
+# --- crew avatar ----------------------------------------------------------------
+
+const CREW_PATH := "res://assets/models/crew/crew.glb"
+static var _crew_parts: Array = []      # [name, mesh, transform]
+static var _suit_mat: StandardMaterial3D
+
+
+## A crew member (1.8 m, origin at the body centre, faces -Z): work suit,
+## team-painted plates, glowing visor. Returns {root, arm_l, arm_r, leg_l,
+## leg_r}; call avatar_pose() every frame to walk.
+static func avatar(team: int) -> Dictionary:
+	if _crew_parts.is_empty() and ResourceLoader.exists(CREW_PATH):
+		var sc: Node = (load(CREW_PATH) as PackedScene).instantiate()
+		for n in sc.find_children("*", "MeshInstance3D", true, false):
+			_crew_parts.append([str(n.name), n.mesh, n.transform])
+		sc.free()
+	if _suit_mat == null:
+		_suit_mat = StandardMaterial3D.new()
+		_suit_mat.vertex_color_use_as_albedo = true
+		_suit_mat.albedo_color = Color(0.78, 0.77, 0.74)
+		_suit_mat.roughness = 0.8
+	var plates := body_material(Clarity.hull(team).lightened(0.1))
+	var root := Node3D.new()
+	root.name = "Crew"
+	var out := {"root": root}
+	for p in _crew_parts:
+		var mi := MeshInstance3D.new()
+		mi.name = p[0]
+		mi.mesh = p[1]
+		mi.transform = p[2]
+		match p[0]:
+			"torso": mi.material_override = plates
+			"visor": mi.material_override = glow_material(team)
+			_: mi.material_override = _suit_mat
+		root.add_child(mi)
+		out[p[0]] = mi
+	return out
+
+
+## Walk cycle: phase in radians (advance by speed * delta * 7), amount 0..1
+## (0 = standing). Arms and legs swing in opposition.
+static func avatar_pose(av: Dictionary, phase: float, amount: float) -> void:
+	var s := sin(phase) * 0.6 * amount
+	for k in [["leg_l", s], ["leg_r", -s], ["arm_l", -s * 0.8], ["arm_r", s * 0.8]]:
+		var n: Node3D = av.get(k[0])
+		if n:
+			n.rotation.x = k[1]
+	var r: Node3D = av.root
+	for c in r.get_children():
+		if c.name in ["torso", "torso_metal", "visor"]:
+			c.position.y = absf(sin(phase)) * 0.04 * amount

@@ -120,6 +120,58 @@ def render(kind):
     print("saved", kind)
 
 
+def fbm2(p, oct=4):
+    # Octaves at exact doubling so a shift of 48 lattice units loops.
+    v = np.zeros(p.shape[1], np.float32)
+    a, f = 0.5, 1.0
+    for _ in range(oct):
+        v += a * noise(p * f)
+        a *= 0.5
+        f *= 2.0
+    return v
+
+
+def render_fire():
+    """Looping flames for burning rooms (64 frames, seamless)."""
+    u, v = rays()
+    n = u.size
+    zs = np.linspace(-0.6, 0.6, 40).astype(np.float32)
+    dz = zs[1] - zs[0]
+    sheet = np.zeros((N * PX, N * PX, 4), np.float32)
+    for fi in range(N * N):
+        t = fi / (N * N)
+        T = np.ones(n, np.float32)
+        C = np.zeros((n, 3), np.float32)
+        for z in zs:
+            p = np.stack([u, v, np.full(n, z, np.float32)])
+            h = (p[1] + 1) / 2                      # 0 bottom .. 1 top
+            q = p * np.array([[6.0], [6.0], [6.0]], np.float32)
+            q[1] -= t * 48.0                         # rising, loops
+            d = fbm2(q, 4)
+            w = fbm2(q * 0.5 + 17.0, 2)              # slow sway
+            ph = 2 * np.pi * t
+            px = p[0] + (w - 0.5) * 0.7 * h + np.sin(h * 4.0 + ph) * 0.06 * h
+            width = 0.5 * (1 - h) ** 0.65 + 0.03
+            rr = np.sqrt(px ** 2 + p[2] ** 2) + (d - 0.5) * 1.0 * (0.25 + h)
+            base = np.clip(h / 0.12, 0, 1)            # soft bottom
+            dens = np.clip((width - rr) * 9.0, 0, None) * np.clip(d * 2.6 - 0.8, 0, 1.5) * (h < 0.97) * base
+            if not (dens > 1e-3).any():
+                continue
+            a = 1 - np.exp(-dens * dz * 8.0)
+            heat = np.clip((1 - h) * 1.05 + (d - 0.5) * 0.9 - rr * 0.8, 0, 0.92)
+            col = ramp_fire(heat) * (1.6 * heat[:, None] ** 0.9 + 0.15)
+            C += (T * a)[:, None] * col
+            T *= 1 - a * 0.85                       # flames are mostly light
+        rgba = np.concatenate([C, (1 - T)[:, None] * 0.6], 1).reshape(PX, PX, 4)
+        gy, gx = divmod(fi, N)
+        sheet[gy * PX:(gy + 1) * PX, gx * PX:(gx + 1) * PX] = rgba
+    sheet = np.clip(sheet, 0, 1)
+    Image.fromarray((sheet * 255 + 0.5).astype(np.uint8), "RGBA").save("assets/textures/fx/fire_8x8.png")
+    print("saved fire")
+
+
 if __name__ == "__main__":
-    render("explosion")
-    render("smoke")
+    import sys
+    kinds = sys.argv[1:] or ["explosion", "smoke", "fire"]
+    for k in kinds:
+        render_fire() if k == "fire" else render(k)

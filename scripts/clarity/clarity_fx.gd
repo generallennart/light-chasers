@@ -395,16 +395,18 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 ## A broken part throws chunks in the ship's colour.
 func _debris(pos: Vector3, ship: Node) -> void:
 	var p := CPUParticles3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE * 0.3 * Clarity.FX
+	# Torn plates of the ship's hull (art): team-tinted metal, a hint of heat.
+	var box: Mesh = ArtFx._shards()[randi() % 6].duplicate()
 	var mat := StandardMaterial3D.new()
-	var me: Dictionary = controller.my()
-	mat.albedo_color = Clarity.glow(ship.team).darkened(0.3)
+	mat.albedo_color = Clarity.hull(ship.team).lerp(Color(0.45, 0.44, 0.42), 0.5)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.5, 0.1)
-	mat.emission_energy_multiplier = 0.6
-	box.material = mat
+	mat.emission = Color(1.0, 0.45, 0.1)
+	mat.emission_energy_multiplier = 0.12
+	box.surface_set_material(0, mat)
 	p.mesh = box
+	p.scale_amount_min = 0.5 * Clarity.FX
+	p.scale_amount_max = 1.2 * Clarity.FX
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.amount = 18
@@ -415,8 +417,6 @@ func _debris(pos: Vector3, ship: Node) -> void:
 	p.initial_velocity_max = 9.0 * Clarity.FX
 	p.angular_velocity_min = -360.0
 	p.angular_velocity_max = 360.0
-	p.scale_amount_min = 0.6
-	p.scale_amount_max = 1.6
 	p.position = pos
 	arena.add_child(p)
 	p.emitting = true

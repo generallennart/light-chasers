@@ -11,11 +11,22 @@ uniform float brightness = 1.0;   // fire HDR multiplier (<= ~3, clarity)
 uniform float spin = 0.0;         // radians, so puffs don't all look alike
 uniform vec3 tint = vec3(1.0);
 uniform float soft = 0.0;         // extra fade (0..1) when a ship pushes through
+uniform float loop_speed = 0.0;   // > 0: plays on its own, looping (fire loops)
+uniform float loop_offset = 0.0;
+uniform bool upright = false;     // fire: turn only around Y, stay upright
 
 void vertex() {
 	// Billboard: keep the model's scale, face the camera.
 	float s = length(MODEL_MATRIX[0].xyz);
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	if (upright) {
+		vec3 up = normalize(MODEL_MATRIX[1].xyz);
+		vec3 to_cam = INV_VIEW_MATRIX[3].xyz - MODEL_MATRIX[3].xyz;
+		vec3 side = normalize(cross(up, to_cam));
+		vec3 fwd = cross(side, up);
+		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(side, 0), vec4(up, 0), vec4(fwd, 0), MODEL_MATRIX[3]);
+	} else {
+		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	}
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(s, 0, 0, 0), vec4(0, s, 0, 0), vec4(0, 0, s, 0), vec4(0, 0, 0, 1));
 }
 
@@ -29,12 +40,14 @@ void fragment() {
 	vec2 c = UV - 0.5;
 	float cs = cos(spin), sn = sin(spin);
 	vec2 uv = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs) + 0.5;
-	uv = clamp(uv, 0.002, 0.998);
-	float f = frame * 63.0;
+	// Soft frame edges: no hard cut at the border, no bleed from the next cell.
+	float edge = smoothstep(0.0, 0.1, uv.x) * smoothstep(1.0, 0.9, uv.x) * smoothstep(0.0, 0.08, uv.y) * smoothstep(1.0, 0.86, uv.y);
+	uv = clamp(uv, 0.01, 0.99);
+	float f = (loop_speed > 0.0 ? fract(TIME * loop_speed + loop_offset) : frame) * 63.0;
 	vec4 a = sample_frame(f, uv);
-	vec4 b = sample_frame(f + 1.0, uv);
+	vec4 b = sample_frame(loop_speed > 0.0 ? mod(f + 1.0, 64.0) : f + 1.0, uv);
 	vec4 px = mix(a, b, fract(f));
-	float k = opacity * (1.0 - soft);
+	float k = opacity * (1.0 - soft) * edge;
 	// HDR only where it burns (red well above blue); smoke stays matte.
 	float fire = clamp((px.r - px.b) * 3.0 / max(px.a, 0.05), 0.0, 1.0);
 	ALBEDO = px.rgb * tint * mix(0.8, brightness, fire) * k;
