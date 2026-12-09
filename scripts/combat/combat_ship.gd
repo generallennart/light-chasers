@@ -1227,7 +1227,7 @@ func offline_summary() -> String:
 			n[types[i]] = n.get(types[i], 0) + 1
 	var out := []
 	for t in n:
-		out.append("%d %s" % [n[t], t.to_upper()])
+		out.append(("%dx %s" % [n[t], Clarity.part_name(t)]) if n[t] > 1 else Clarity.part_name(t))
 	return ", ".join(out)
 
 
