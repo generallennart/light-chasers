@@ -13,14 +13,15 @@ class_name Designs
 ## Rows run front (top) to back; deck 0 is the main deck. Thrusters need two
 ## clear cells behind them (Cosmoteer).
 const FRAME_S := {
-	"name": "Frame S", "category": "Frame", "size": "S",
-	"note": "Efficient adaptable starter: two lasers, point defence, a clone bay.",
+	"name": "Sparrow", "category": "Frame", "size": "S",
+	"note": "G's sketch, the starter shuttle: cockpit with two pilot guns, small core, one storage, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: one good hit ends it.",
 	"layers": {
 		0: [
-			"lp. lp",
-			"h H h ",
-			"D R B ",
-			"T h T ",
+			". ^f. ",
+			"lpH lp",
+			"/f* /r",
+			"= Q = ",
+			". ^b. ",
 		],
 	},
 }
@@ -67,13 +68,14 @@ const FRAME_L := {
 
 const WAYFARER := {
 	"name": "Wayfarer", "category": "Allrounder", "size": "S",
-	"note": "The free starter shuttle: one laser, a clone bay, gets you anywhere.",
+	"note": "Free ferry shuttle: a clone bay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else.",
 	"layers": {
 		0: [
 			". Lp. ",
-			"h H h ",
-			"h R h ",
-			"T B T ",
+			"/fH /r",
+			"Q * B ",
+			"= Q = ",
+			". ^b. ",
 		],
 	},
 }
@@ -140,13 +142,14 @@ const VANGUARD := {
 
 const GLEANER := {
 	"name": "Gleaner", "category": "Farming", "size": "S",
-	"note": "Starter miner: two mining lasers and cargo, a point defence, no guns.",
+	"note": "Starter miner: one mining laser, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.",
 	"layers": {
 		0: [
-			"N . N ",
-			"+ H + ",
-			"Q R Q ",
-			"T D T ",
+			". N . ",
+			"/f+ /r",
+			"Q H Q ",
+			"= * = ",
+			". ^b. ",
 		],
 	},
 }
@@ -192,14 +195,29 @@ const RECLAIMER := {
 }
 
 const GLINT := {
-	"name": "Glint", "category": "Scouting", "size": "S",
-	"note": "Scout shuttle: fastest thing in space, a scanner, one laser, no shield.",
+	"name": "Mosquito", "category": "Scouting", "size": "S",
+	"note": "G's own shuttle, The Mosquito: the sketch plus thrusters above and below the storage and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.",
 	"layers": {
+		1: [
+			". . . ",
+			". lp. ",
+			". . . ",
+			". = . ",
+			". . . ",
+		],
 		0: [
-			". Lp. ",
-			"h H h ",
-			"Y R h ",
-			"T T T ",
+			". ^f. ",
+			"lpH lp",
+			"/f* /r",
+			"= Q = ",
+			". ^b. ",
+		],
+		-1: [
+			". . . ",
+			". lp. ",
+			". . . ",
+			". = . ",
+			". . . ",
 		],
 	},
 }
@@ -245,13 +263,14 @@ const WATCHTOWER := {
 
 const SHELL := {
 	"name": "Shell", "category": "Defensive", "size": "S",
-	"note": "Defensive shuttle: a front shield and armour, two lasers.",
+	"note": "Armoured shuttle: a front shield and armour around the cockpit, one laser. Job: soak hits and block. Weakness: slow, little damage.",
 	"layers": {
 		0: [
-			". Sf. ",
-			"LpH Lp",
-			"# R # ",
-			"T B T ",
+			"/fLp/r",
+			"# H # ",
+			"# * # ",
+			"= Sf= ",
+			". Q . ",
 		],
 	},
 }
@@ -323,19 +342,14 @@ const CITADEL := {
 
 const DART := {
 	"name": "Dart", "category": "Offensive", "size": "S",
-	"note": "Glass cannon shuttle: lasers, cannon and a rocket, no shield. Slightly over control: the pilot picks what runs.",
+	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage. Job: burst a weak spot. Weakness: dies to anything, runs dry fast.",
 	"layers": {
 		0: [
-			"lpCplp",
-			"h H h ",
-			"h R h ",
-			"T T T ",
-		],
-		1: [
-			". . . ",
-			". Kp. ",
-			". . . ",
-			". . . ",
+			". ^f. ",
+			"cpH up",
+			"/f* /r",
+			"= Q = ",
+			". ^b. ",
 		],
 	},
 }
@@ -390,14 +404,14 @@ const RAVAGER := {
 
 const NEEDLE := {
 	"name": "Needle", "category": "Boarding", "size": "S",
-	"note": "One-player boarding capsule: get close, launch the pod, fight inside.",
+	"note": "One-player boarding capsule: get close, launch the pod, fight inside. Job: deliver you. Weakness: a cheap laser, nothing else.",
 	"layers": {
 		0: [
-			". # . ",
-			"LpH Lp",
-			"h O h ",
-			"T R T ",
-			". T . ",
+			". lp. ",
+			"/fH /r",
+			"# O # ",
+			"= * = ",
+			". ^b. ",
 		],
 	},
 }
@@ -606,10 +620,10 @@ const MALLET := {
 
 ## Categories in menu order, each with its S, M, L design.
 const CATEGORIES := {
-	"Frame": ["Frame S", "Frame M", "Frame L"],
+	"Frame": ["Sparrow", "Frame M", "Frame L"],
 	"Allrounder": ["Wayfarer", "Ranger", "Vanguard"],
 	"Farming": ["Gleaner", "Prospector", "Reclaimer"],
-	"Scouting": ["Glint", "Pathfinder", "Watchtower"],
+	"Scouting": ["Mosquito", "Pathfinder", "Watchtower"],
 	"Defensive": ["Shell", "Redoubt", "Citadel"],
 	"Offensive": ["Dart", "Lancer", "Ravager"],
 	"Boarding": ["Needle", "Wasp", "Siege Barge"],
@@ -728,8 +742,8 @@ const ANVIL := {
 	]},
 }
 
-const ORDER := ["Frame S", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Glint", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
+const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
 	"Ionizer", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
-const ALL := {"Frame S": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Glint": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
+const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Outpost": OUTPOST, "Anvil": ANVIL}

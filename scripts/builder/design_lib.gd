@@ -46,6 +46,8 @@ const BIBLE := {
 	"reactor": {"value": 80, "cp": 0},
 	"thruster": {"value": 20, "cp": 0}, "shield": {"value": 80, "cp": 2},
 	"reactor_l": {"value": 240, "cp": 0}, "thruster_l": {"value": 60, "cp": 0}, "shield_l": {"value": 240, "cp": 5},
+	"core_s": {"value": 40, "cp": 0}, "thruster_s": {"value": 18, "cp": 0}, "wedge": {"value": 5, "cp": 0}, "nose": {"value": 5, "cp": 0},
+	"storage_l": {"value": 45, "cp": 0},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
 	"laser_lite": {"value": 34, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
@@ -72,6 +74,8 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"f": "refinery", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
+	# Shuttle parts: small core, small 2-direction thruster, wedge, nose, 2x2 storage.
+	"*": "core_s", "=": "thruster_s", "/": "wedge", "^": "nose", "%": "storage_l",
 	# Prototype weapon variants.
 	"l": "laser_lite", "w": "laser_m", "x": "laser_l", "c": "cannon_lite", "g": "cannon_m", "n": "cannon_l",
 	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l"}
@@ -233,9 +237,9 @@ static func seats_of(cells: Array) -> Array:
 const CLASSES := [
 	["Behemoth", 100],
 	["Juggernaut", 60],
-	["Frigate", 40],
-	["Corvette", 20],
-	["Shuttle", 4],
+	["Frigate", 30],
+	["Corvette", 11],
+	["Shuttle", 3],
 ]
 const CLASS_BELOW := "Drone"
 const CLASS_POWER_WEIGHT := 0.1   # per bank unit per minute
@@ -296,7 +300,7 @@ static func class_score(pc: Vector2i) -> float:
 
 static func class_of(cells: Array) -> String:
 	# Bases are ships without thrusters (economy: a dock makes it a base).
-	if cells.any(func(c): return c[0] == "dock") and not cells.any(func(c): return c[0] == "thruster"):
+	if cells.any(func(c): return c[0] == "dock") and not cells.any(func(c): return Defs.family(c[0]) == "thruster"):
 		return "Base"
 	return class_for(power_command(cells))
 
@@ -349,12 +353,18 @@ static func stats(d: Dictionary) -> Dictionary:
 	var seats := seats_of(cells)
 	var tiles := owners(cells).size()
 	var mass := float(maxi(tiles, 1))
-	var thrusters: int = count.get("thruster", 0)
+	# Rooms = what G counts as a ship's tiles: no armour, wedges or guns.
+	var rooms := 0
+	for c in cells:
+		if Defs.family(c[0]) != "armor" and not is_weapon(c[0]) and not (c.size() > 7 and c[7]):
+			rooms += covered(c).size()
+	var thrusters := 0.0
 	var thrust := 0.0
 	var shield := 0.0
 	for c in cells:
 		if Defs.family(c[0]) == "thruster":
 			thrust += float(Defs.MODULES[c[0]].thrust)
+			thrusters += Defs.turn_weight(c[0])
 		elif Defs.family(c[0]) == "shield":
 			shield += float(Defs.MODULES[c[0]].shield_hp)
 	var accel := thrust / mass * 6.0
@@ -363,7 +373,7 @@ static func stats(d: Dictionary) -> Dictionary:
 	for c in cells:
 		hp += float(Defs.MODULES[c[0]].hp)
 	return {
-		"tiles": tiles, "parts": cells.size(), "ghosts": ghosts, "length_m": _extent(cells).z * CELL_M,
+		"tiles": tiles, "rooms": rooms, "parts": cells.size(), "ghosts": ghosts, "length_m": _extent(cells).z * CELL_M,
 		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats,
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
@@ -421,6 +431,31 @@ static func arc_dir_of(c: Array) -> Vector3:
 	return Vector3(signf(cen.x), 0, 0) if absf(cen.x) > absf(cen.z) else Vector3(0, 0, signf(cen.z))
 
 
+## Facings the builder offers for a part type (F cycles them); [] = none.
+static func facings_for(t: String) -> Array:
+	if is_weapon(t):
+		return WEAPON_FACINGS
+	if Defs.family(t) == "shield":
+		return FACINGS
+	if Defs.MODULES.get(t, {}).get("side_nozzle", false):
+		return ["", "left", "right", "up", "down"]
+	if Defs.MODULES.get(t, {}).get("shape", "") != "":
+		return ["front", "right", "back", "left"]
+	return []
+
+
+## Mirror a facing across left|right (flip_x) or front|back. Wedges name a
+## cut-off corner (front = front-left, clockwise), so they map differently.
+static func mirror_facing(t: String, f: String, flip_x: bool) -> String:
+	if Defs.MODULES.get(t, {}).get("shape", "") == "wedge":
+		if flip_x:
+			return {"front": "right", "right": "front", "back": "left", "left": "back"}.get(f, f)
+		return {"front": "left", "left": "front", "right": "back", "back": "right"}.get(f, f)
+	if flip_x:
+		return {"left": "right", "right": "left"}.get(f, f)
+	return {"front": "back", "back": "front"}.get(f, f)
+
+
 ## Ship-local facing of a weapon entry, the same rule as Gunnery.gun_dir: the
 ## builder's facing, else forward for pilot guns and outward for gunner seats.
 static func gun_dir_of(c: Array) -> Vector3:
@@ -459,6 +494,40 @@ static func gun_blocked(cells: Array, at: Dictionary, i: int) -> bool:
 		if j != i and not (cells[j].size() > 7 and cells[j][7]):
 			return true
 	return false
+
+
+## Nozzle directions of a thruster entry: back for all, plus outward for the
+## small 2-direction one (its facing "left"/"right", else away from the centre).
+static func nozzles(c: Array) -> Array:
+	if Defs.family(c[0]) != "thruster":
+		return []
+	if not Defs.MODULES[c[0]].get("side_nozzle", false):
+		return [Vector3i(0, 0, 1)]
+	# Outward: the facing if set (left/right/up/down), else away from the
+	# centre sideways, else up or down (G: thrusters above and below).
+	var out: Vector3i = Vector3i(FACING_DIRS.get(c[5], Vector3.ZERO))
+	if out == Vector3i.ZERO:
+		var sz := footprint(c[0], c[6])
+		var sx := int(signf(c[1] + (sz.x - 1) * 0.5))
+		out = Vector3i(sx, 0, 0) if sx != 0 else Vector3i(0, int(signf(c[2])), 0)
+	return [Vector3i(0, 0, 1)] if out == Vector3i.ZERO else [Vector3i(0, 0, 1), out]
+
+
+## Cells a thruster's exhaust must keep clear: 2 behind a thruster, 1 per
+## nozzle for the small 2-direction one.
+static func exhaust_cells(c: Array) -> Array:
+	var out := []
+	var reach := 1 if Defs.MODULES.get(c[0], {}).get("side_nozzle", false) else 2
+	var own := {}
+	for q in covered(c):
+		own[q] = true
+	for d in nozzles(c):
+		for q in covered(c):
+			for k in range(1, reach + 1):
+				var p: Vector3i = q + d * k
+				if not own.has(p) and p not in out:
+					out.append(p)
+	return out
 
 
 ## Rule checks (Cosmoteer's, on a 3D grid). Errors stop a ship from working;
@@ -553,11 +622,14 @@ static func check(d: Dictionary) -> Dictionary:
 		var p := Vector3i(c[1], c[2], c[3])
 		if Defs.family(c[0]) == "thruster":
 			var back := false
-			for q in covered(c):
-				if at.get(q + Vector3i(0, 0, 1), -1) not in [-1, at[q]] or at.has(q + Vector3i(0, 0, 2)) and at[q + Vector3i(0, 0, 2)] != at[q]:
+			for q in exhaust_cells(c):
+				if at.has(q) and at[q] != at[Vector3i(c[1], c[2], c[3])]:
 					back = true
 			if back:
-				warnings.append("Thruster at %d,%d,%d needs 2 clear cells behind it (exhaust)." % [p.x, p.y, p.z])
+				if Defs.MODULES[c[0]].get("side_nozzle", false):
+					warnings.append("Small thruster at %d,%d,%d needs 1 clear cell behind it and 1 on its outer side (exhaust)." % [p.x, p.y, p.z])
+				else:
+					warnings.append("Thruster at %d,%d,%d needs 2 clear cells behind it (exhaust)." % [p.x, p.y, p.z])
 		# Big shields project from the skin: no part outward of their facing.
 		if Defs.MODULES[c[0]].get("outside", false):
 			var out := Vector3i(arc_dir_of(c).round())
@@ -576,7 +648,10 @@ static func check(d: Dictionary) -> Dictionary:
 					free += 1
 			if free == 0:
 				warnings.append("Gunner %s at %d,%d,%d is buried: it needs an open side to shoot." % [c[0], p.x, p.y, p.z])
-	if n.get("clone", 0) == 0 and cells.size() > 12:
+	var seats_n := seats_of(cells).size()
+	if seats_n > 1 and class_of(cells) == "Shuttle":
+		warnings.append("Shuttles are flown by one player: with %d seats this plays like a small Corvette." % seats_n)
+	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:

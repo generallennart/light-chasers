@@ -15,7 +15,7 @@ const RAID_WARNING := 60.0
 const ROAM_RESPAWN := 300.0
 const LEASH := 2200.0            # guards turn back this far from their nest
 const NEST_NAME := "Pirate Nest"
-const SHIPS := ["Dart", "Glint", "Mallet"]
+const SHIPS := ["Dart", "Mosquito", "Mallet"]
 
 var arena: Node
 var galaxy: Node
