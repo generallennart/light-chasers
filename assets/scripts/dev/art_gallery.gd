@@ -260,8 +260,8 @@ func _poses() -> void:
 	fm.albedo_color = Color(0.32, 0.33, 0.35)
 	floor.material_override = fm
 	root3d.add_child(floor)
-	var rows := [["", 0.0, "", ""], ["", 1.0, "", ""], ["carry", 0.6, "cell", "carry"],
-		["carry", 0.0, "core", "carry"], ["plug", 0.7, "cell", "hand_r"],
+	var rows := [["", 0.0, "", ""], ["", 1.0, "", ""], ["shoulder", 0.6, "cell", "shoulder"],
+		["shoulder", 0.0, "crate", "shoulder"], ["plug", 0.7, "cell", "hand_r"],
 		["repair", 0.0, "repair_tool", "hand_r"], ["extinguish", 0.0, "extinguisher", "carry"],
 		["sit", 0.0, "", ""]]
 	for i in rows.size():
@@ -307,6 +307,12 @@ func _poses() -> void:
 			for c in root3d.get_children():
 				if c is Node3D and c.name.contains("Crew"):
 					c.visible = false
+			return
+		"behind":
+			# the close crew camera: behind and above the carrying crew
+			cam.position = Vector3(-1.2, 2.2, -2.2)
+			cam.look_at(Vector3(-1.3, 0.0, 0.3))
+			cam.fov = 50
 			return
 		"close":
 			cam.position = Vector3(0.6, 0.6, 2.6)

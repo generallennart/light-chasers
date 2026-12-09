@@ -62,7 +62,7 @@ static func _outline(mi: MeshInstance3D, ink: Material, margin := 0.018) -> void
 
 
 ## Returns {root, upper, torso, torso_metal, visor, arm_l/r, fore_l/r, leg_l/r,
-## shin_l/r, hand_l, hand_r, carry}. hand_* and carry are Marker3D sockets:
+## shin_l/r, hand_l, hand_r, carry, shoulder}. hand_*, carry and shoulder are Marker3D sockets:
 ## add a prop as a child to hold it (Art.avatar_hold does that).
 static func avatar(team: int) -> Dictionary:
 	_load_crew()
@@ -123,6 +123,13 @@ static func avatar(team: int) -> Dictionary:
 	carry.position = Vector3(0, 0.28, -0.36)    # in front of the chest, under "upper"
 	upper.add_child(carry)
 	out["carry"] = carry
+	# Load on the right shoulder, beside the helmet: reads from behind and above
+	# (the close crew camera), like Cosmoteer crew carrying their load up high.
+	var sh := Marker3D.new()
+	sh.name = "shoulder"
+	sh.position = Vector3(0.27, 0.86, 0.04)
+	upper.add_child(sh)
+	out["shoulder"] = sh
 	return out
 
 
@@ -130,7 +137,8 @@ static func avatar(team: int) -> Dictionary:
 ## amount: walk 0..1 (legs swing), except mode "plug" where it is how far
 ## the arm has pushed the cell in (0..1) and the legs stand.
 ## modes: "" (walk/idle), "carry" (both hands on the carry socket), "plug",
-## "repair" (tool in hand_r, working at chest height), "extinguish", "sit".
+## "repair" (tool in hand_r, working at chest height), "extinguish", "sit",
+## "shoulder" (load on the right shoulder socket, right hand steadying it).
 static func avatar_pose(av: Dictionary, phase: float, amount: float, mode := "") -> void:
 	if not av.has("upper"):
 		return
@@ -155,6 +163,10 @@ static func avatar_pose(av: Dictionary, phase: float, amount: float, mode := "")
 		"carry":
 			arm_l = 0.5; arm_r = 0.5; fore_l = 1.1; fore_r = 1.1
 			z_l = 0.14; z_r = -0.14
+		"shoulder":
+			# right hand up steadying the load, left arm swings with the walk
+			arm_r = 2.75; fore_r = 1.25; z_r = -0.08
+			arm_l = -s * 0.8
 		"plug":
 			var k := clampf(amount, 0.0, 1.0)
 			up.rotation.x = -0.12 - 0.28 * k
@@ -190,7 +202,7 @@ static func _rx(av: Dictionary, k: String, v: float) -> void:
 
 ## Put a prop in a socket ("hand_r", "hand_l", "carry"); null clears it.
 static func avatar_hold(av: Dictionary, prop: Node3D, socket := "carry") -> void:
-	for k in ["hand_l", "hand_r", "carry"]:
+	for k in ["hand_l", "hand_r", "carry", "shoulder"]:
 		var m: Node3D = av.get(k)
 		if m == null:
 			continue
@@ -204,6 +216,8 @@ static func avatar_hold(av: Dictionary, prop: Node3D, socket := "carry") -> void
 		prop.get_parent().remove_child(prop)
 	m.add_child(prop)
 	prop.transform = Transform3D.IDENTITY
+	if socket == "shoulder":
+		prop.rotation.z = -0.25 if prop.get_meta("prop", "") in ["ammo_rocket", "ammo_shell", "cell"] else 0.0
 	if socket == "carry" and prop.get_meta("prop", "") == "extinguisher":
 		prop.position = Vector3(0.08, -0.22, 0.06)   # canister at the hip, nozzle forward
 	if socket.begins_with("hand") and prop.get_meta("prop", "") == "repair_tool":

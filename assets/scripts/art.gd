@@ -26,6 +26,12 @@ const GUNMETAL := Color(0.68, 0.67, 0.64)   # warm-neutral weathered steel (Cosm
 ## 1 = the bare metal is painted too. Vision keeper's start value 0.35 (hull
 ## paint question is with G); change it here or call set_coverage().
 static var coverage := 0.12
+## Ship look being compared (art audit, v1): 0 = team-coloured machines (v0.13),
+## 1 = Cosmoteer: neutral weathered machines, team paint on hull/armour/bands,
+## 2 = dark gunmetal machines, team paint on hull/armour/bands. --ship-style=N
+static var ship_style := 1
+static var _style_read := false
+const GRIME := preload("res://assets/textures/materials/metal_grime.png")
 static var _metal_mats: Dictionary = {}
 
 static var _cache: Dictionary = {}       # type -> {key: Mesh}
@@ -82,6 +88,7 @@ static func hull_paint(team: int) -> StandardMaterial3D:
 		if team >= 0:
 			c = c.lerp(Clarity.glow(team), 0.25)
 		var m := body_material(c)
+		weather(m)
 		_hull_paints[team] = m
 	return _hull_paints[team]
 
@@ -92,6 +99,7 @@ static func metal_material(team: int) -> StandardMaterial3D:
 		m.vertex_color_use_as_albedo = true
 		m.roughness = 0.55
 		m.metallic = 0.15
+		weather(m)
 		_metal_mats[team] = m
 		_tint_metal(team)
 	return _metal_mats[team]
@@ -156,6 +164,49 @@ static func glow_material(team: int) -> StandardMaterial3D:
 ## stretching only models that have no native version of that size.
 ## skin_mask >= 0 (HullSkin.mask_of) turns hull and armour into the
 ## continuous plated skin; skin_variant picks the panel pattern.
+static func style() -> int:
+	if not _style_read:
+		_style_read = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--ship-style="):
+				ship_style = int(a.substr(13))
+	return ship_style
+
+
+## Colour of a part's body (before damage darkening): hull/armour carry the
+## team paint; machines are neutral metal with a hint of their type colour.
+static func part_albedo(hull: Color, base: Color, structure: bool) -> Color:
+	match style():
+		1:
+			if structure:
+				return _worn(hull)
+			return Color(0.6, 0.6, 0.6).lerp(base, 0.14).lerp(hull, 0.08)
+		2:
+			if structure:
+				return _worn(hull)
+			return Color(0.3, 0.31, 0.33).lerp(base, 0.1).lerp(hull, 0.06)
+	return hull.lerp(base, 0.08 if structure else 0.18)
+
+
+## Team paint on worn metal: a touch less saturated and darker than the flag.
+static func _worn(c: Color) -> Color:
+	var g := c.get_luminance()
+	return c.lerp(Color(g, g, g), 0.18).darkened(0.08)
+
+
+## Weathered-metal detail (grime, scratches, plate seams) multiplied over a
+## material, mapped triplanar in model space: one tile per ship cell.
+static func weather(m: Material) -> void:
+	var b := m as BaseMaterial3D
+	if b == null or style() == 0 or b.albedo_texture != null:
+		return
+	b.albedo_texture = GRIME
+	b.uv1_triplanar = true
+	b.uv1_triplanar_sharpness = 4.0
+	b.uv1_scale = Vector3.ONE
+	b.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
 static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE, fx := true, skin_mask := -1, skin_variant := 0) -> Dictionary:
 	# Small two-way thrusters: the side nozzle points to the facing's side
 	# (left model, or its mirror image for the right); the back one stays back.
@@ -203,6 +254,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 	var body := MeshInstance3D.new()
 	body.mesh = ms.body
 	body.material_override = body_mat
+	weather(body_mat)
 	holder.add_child(body)
 	out.body = body
 	out["metal"] = null
@@ -352,12 +404,12 @@ static func avatar(team: int) -> Dictionary:
 	return CrewArt.avatar(team)
 
 
-## Walk / work cycle. mode "" | "carry" | "plug" | "repair" | "extinguish" | "sit".
+## Walk / work cycle. mode "" | "carry" | "shoulder" | "plug" | "repair" | "extinguish" | "sit".
 static func avatar_pose(av: Dictionary, phase: float, amount: float, mode := "") -> void:
 	CrewArt.avatar_pose(av, phase, amount, mode)
 
 
-## Hold a prop in "hand_r", "hand_l" or "carry" (null = empty hands).
+## Hold a prop in "hand_r", "hand_l", "carry" or "shoulder" (null = empty hands).
 static func avatar_hold(av: Dictionary, p: Node3D, socket := "carry") -> void:
 	CrewArt.avatar_hold(av, p, socket)
 
