@@ -153,6 +153,8 @@ func _draw() -> void:
 		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		draw_string(font, Vector2(size.x - 92, 38), "O2 %d%%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
 
+	if not show_target:
+		_draw_crew(font)
 	# The declared tile: thick pulsing gold frame, plus a label.
 	var me: Dictionary = controller.my()
 	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
@@ -164,6 +166,54 @@ func _draw() -> void:
 		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % _ship.types[mine.target_module].to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
 		draw_string(font, Vector2(10, _base.y - 8), "Tab frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+
+
+## Who mans what: a name badge on each station (initials; hollow when
+## nobody sits there; bright when it is you) and a roster line at the
+## bottom. A broken station's badge turns black with a white X.
+func _draw_crew(font: Font) -> void:
+	var me_seat: String = controller.my().get("seat", "") if controller.my().get("ship", 0) == _ship.ship_id else ""
+	var roster := []
+	for seat in _ship.seats():
+		var parts: Array = Clarity.station_parts(_ship, seat)
+		var who: String = Clarity.seat_player(arena, _ship.ship_id, seat)
+		var broken: bool = Clarity.station_broken(_ship, seat)
+		var label: String = DesignLib.SEAT_NAMES.get(seat, seat).replace("GUNNER", "GUN")
+		roster.append([label, who, broken, seat == me_seat])
+		if parts.is_empty():
+			continue
+		var r := _part_rect(parts[0])
+		var tag: String = "YOU" if seat == me_seat else (Clarity.initials(who) if who != "" else "")
+		var tw := maxf(16.0, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 6.0)
+		var br := Rect2(Vector2(r.end.x - tw * 0.5, r.position.y - 7.0), Vector2(tw, 13.0))
+		if broken:
+			draw_rect(br, Color.BLACK)
+			draw_line(br.position, br.end, Color.WHITE, 1.5)
+			draw_line(Vector2(br.position.x, br.end.y), Vector2(br.end.x, br.position.y), Color.WHITE, 1.5)
+			draw_rect(br, Color.WHITE, false, 1.0)
+		elif tag == "":
+			draw_rect(br, Color(0, 0, 0, 0.6))
+			draw_rect(br, Color(1, 1, 1, 0.5), false, 1.0)   # empty seat: hollow
+		else:
+			var mine: bool = seat == me_seat
+			draw_rect(br, Color("fffbe8") if mine else Color(0.05, 0.06, 0.09))
+			draw_rect(br, Color.WHITE, false, 1.0)
+			draw_string(font, br.position + Vector2(3, 10.5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if mine else Color.WHITE)
+	# Roster: "PILOT Anna   GUN 1 empty   GUN 2 BROKEN (Bo)".
+	var x := 10.0
+	var y := _base.y - 8.0
+	for e in roster:
+		var txt: String = "%s %s" % [e[0], ("YOU" if e[3] else (e[1] if e[1] != "" else "empty"))]
+		if e[2]:
+			txt = "%s BROKEN%s" % [e[0], (" (%s)" % ("YOU" if e[3] else e[1])) if (e[1] != "" or e[3]) else ""]
+		var col := Color(1, 1, 1, 0.85) if (e[1] != "" or e[3]) else Color(1, 1, 1, 0.45)
+		if e[2]:
+			col = Color("f0e442")
+		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		if x + w > _base.x - 6.0:
+			break
+		draw_string(font, Vector2(x, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+		x += w + 12.0
 
 
 ## A part's footprint on the map (big parts are one big tile).

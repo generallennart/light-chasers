@@ -56,7 +56,7 @@ func _entries(role: String) -> Array:
 				["RMB", "LOCK ON the enemy you point at", "lock"],
 				["T", "next enemy", "next"],
 				["LMB", "fire the pilot's guns (VOLLEY READY)", "fire"],
-				["C", "autofire on / off", "fire"],
+				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
 				["P", "Command Points: what stays on", "cp"],
 				["F", "stand up and walk inside", "walk"],
 			]]
@@ -83,7 +83,7 @@ func _entries(role: String) -> Array:
 			], [
 				["LMB", "fire a VOLLEY at that part", "fire"],
 				["RMB", "mark that part for the whole crew", "lock"],
-				["C", "autofire on / off", "fire"],
+				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
 				["F", "stand up: repair, carry power, board", "walk"],
 				["1-9", "change seat", "seat"],
 			]]

@@ -179,6 +179,10 @@ func _ready() -> void:
 	_help_overlay = preload("res://scripts/clarity/help_overlay.gd").new()
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
+	var sb := preload("res://scripts/clarity/supply_bars.gd").new()
+	sb.controller = self
+	sb.arena = arena
+	layer.add_child(sb)
 	var vb := preload("res://scripts/clarity/volley_bar.gd").new()
 	vb.controller = self
 	vb.arena = arena
@@ -547,10 +551,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		_fire_pistol()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
 		_volley += 1
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C and _my().get("seat", "") != "":
-		var seat: String = _my().seat
-		_autofire[seat] = not _autofire.get(seat, false)
-		_show_notice("Autofire %s: guns fire the moment the whole volley is charged" % ("ON" if _autofire[seat] else "OFF"))
 
 
 func _call(method: String, args: Array = []) -> void:
@@ -584,9 +584,38 @@ func _switch_seat(index: int) -> void:
 			arena.request_seat.rpc_id(1, list[index][0], list[index][1])
 
 
+## Station broken last frame, per seat of the ship you are on (for banners).
+var _broken_seen := {}
+var _broken_ship := 0
+
+
+## Who mans what, when it breaks: one loud line for the whole crew.
+func _station_alerts() -> void:
+	var on: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
+	var sh = arena.ships.get(on)
+	if sh == null or not sh.alive:
+		return
+	if _broken_ship != on:
+		_broken_ship = on
+		_broken_seen = {}
+		for st in sh.seats():
+			_broken_seen[st] = Clarity.station_broken(sh, st)
+		return
+	for st in sh.seats():
+		var b: bool = Clarity.station_broken(sh, st)
+		if b and not _broken_seen.get(st, false):
+			var who: String = Clarity.seat_player(arena, on, st)
+			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
+			var nm: String = DesignLib.SEAT_NAMES.get(st, st)
+			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up (F) and repair it (hold R)" % nm) if mine
+				else ("%s BROKEN%s" % [nm, (" - " + who + "'s station") if who != "" else ""]))
+		_broken_seen[st] = b
+
+
 func _process(delta: float) -> void:
 	if _headless:
 		return
+	_station_alerts()
 	var team: int = _my().get("team", -1)
 	if team >= 0:
 		for id in arena.ships:
@@ -687,8 +716,8 @@ func _update_volley_label() -> void:
 			lines.append("[%s] %d%%   some guns ready" % [bar, roundi(full * 100)])
 		else:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
-		if _autofire.get(seat, false):
-			lines[0] += "   AUTOFIRE"
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			lines[0] += "   HOLDING FIRE"
 		var simple := Clarity.compact()
 		# Crew-wide strip so the crew can call "fire together".
 		var strip := []
@@ -780,7 +809,10 @@ func _physics_process(delta: float) -> void:
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 	_auto_wait -= delta
-	if _autofire.get(seat, false) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+	# G: nothing shoots by itself. Holding the fire button while seated fires
+	# each volley the moment it is ready (_autofire is only the dev shot tool).
+	var holding := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if (holding or _autofire.get(seat, false)) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -923,7 +955,7 @@ func _controls_text() -> String:
 	return "\n".join([
 		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
 		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
-		"Click fires a VOLLEY (every charged gun)   C autofire   T lock / next enemy",
+		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
 		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
 		"Chase view: Tab frees the mouse, click a tile on the target panel to declare it",
 		"F  leave the seat (walk, repair, refuel at the reactor, board with G)",
