@@ -294,7 +294,7 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		var nxt: Vector3i = path[k]
 		if nxt.y != here.y:
 			key(KEY_W, false)
-			await tap(KEY_E if nxt.y > here.y else KEY_C)
+			await tap(Keybinds.key("ladder_up") if nxt.y > here.y else Keybinds.key("ladder_down"))
 			await wait(0.7)
 			key(KEY_W, true)
 			k += 1
