@@ -294,7 +294,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cell_sink_wants(i); until then the shared gun / shield banks.
 			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
 			if ok and wants:
-				return {"do": "plug", "module": i, "hold": false, "text": "G: plug the power cell into the %s" % module_label(t).get_slice("\n", 0)}
+				return {"do": "plug", "module": i, "hold": false, "text": "G: put the battery into the %s" % module_label(t).get_slice("\n", 0)}
 			continue
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
@@ -308,12 +308,12 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			return {"do": "take_ext", "module": i, "hold": false, "text": "G: take the FIRE EXTINGUISHER (R at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "text": "Hold G: take a POWER CELL from the reactor (then G at a gun, shield or pod bay)"}
+			return {"do": "take_cell", "module": i, "hold": true, "text": "Hold G: take a BATTERY from the reactor (then G at the system to refill)"}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": false, "text": "G: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
 	if carrying:
-		return {"do": "", "module": -1, "hold": false, "text": "CARRYING A POWER CELL: walk to a gun, shield gen or pod bay and press G"}
+		return {"do": "", "module": -1, "hold": false, "text": "CARRYING A BATTERY: walk to a gun, shield, cockpit, thruster or pod bay and press G"}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
