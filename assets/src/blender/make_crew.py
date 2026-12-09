@@ -53,6 +53,13 @@ def torso(s, p, g, v):
     for x in (-0.22, 0.22):
         cyl(s, 0.06, 0.06, 0.3, (x, 0.16, 0.24), "y", 10, DARKS, cap_shade=SEAM)
     box(g, (0.16, 0.025, 0.01), (0, 0.1, 0.335), 1.0)
+    # carry frame behind the pack (G: crew carry up to 4 loads): a shelf and
+    # two rails; Art "pile" socket sits on the shelf
+    box(s, (0.42, 0.035, 0.26), (0, -0.12, 0.47), DARKS, bevel=0.01)
+    for x in (-0.2, 0.2):
+        box(s, (0.035, 0.62, 0.035), (x, 0.18, 0.59), DARKS)
+        box(s, (0.035, 0.035, 0.26), (x, -0.12, 0.47), DARKS)
+        box(s, (0.035, 0.035, 0.26), (x, 0.47, 0.47), DARKS)
     # helmet: big round dome, wide visor, small lamp, neck ring
     torus(s, 0.13, 0.04, (0, 0.44, 0), "y", 14, 4, DARKS)                     # neck ring
     sphere(s, 0.23, (0, 0.66, 0.01), 3, SUIT)

@@ -278,7 +278,7 @@ func _poses() -> void:
 	var rows := [["", 0.0, "", ""], ["", 1.0, "", ""], ["shoulder", 0.6, "cell", "shoulder"],
 		["shoulder", 0.0, "crate", "shoulder"], ["plug", 0.7, "cell", "hand_r"],
 		["repair", 0.0, "repair_tool", "hand_r"], ["extinguish", 0.0, "extinguisher", "carry"],
-		["sit", 0.0, "", ""]]
+		["", 0.6, "pile4", "pile"]]
 	for i in rows.size():
 		var r: Array = rows[i]
 		var av := Art.avatar(i % 3)
@@ -286,6 +286,13 @@ func _poses() -> void:
 		av.root.position.x += (i - 3.5) * 1.3
 		av.root.rotation.y = PI * 0.82
 		Art.avatar_pose(av, 1.0, r[1], r[0])
+		if r[2] == "pile4":
+			# four batteries on the carry frame: 2 x 2, two layers
+			for k in 4:
+				var c := Art.prop("cell")
+				c.position = Vector3(-0.09 + 0.18 * (k % 2), 0.17 + 0.37 * (k / 2), 0.0)
+				(av.pile as Node3D).add_child(c)
+			continue
 		if r[2] != "":
 			var pr := Art.prop(r[2])
 			if r[2] == "cell":
@@ -325,8 +332,8 @@ func _poses() -> void:
 			return
 		"behind":
 			# the close crew camera: behind and above the carrying crew
-			cam.position = Vector3(-1.2, 2.2, -2.2)
-			cam.look_at(Vector3(-1.3, 0.0, 0.3))
+			cam.position = Vector3(3.6, 2.2, -2.2)
+			cam.look_at(Vector3(3.9, 0.0, 0.3))
 			cam.fov = 50
 			return
 		"close":

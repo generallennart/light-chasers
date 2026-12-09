@@ -821,6 +821,40 @@ FOOTPRINT.update({"laser_m": (1, 1, 2), "laser_l": (2, 1, 2), "cannon_m": (1, 1,
                   "rocket_m": (1, 1, 2), "rocket_l": (2, 1, 2), "pd_l": (1, 1, 2)})
 
 
+def _control_room(b, fx, fz):
+    """Control room (G 28: cameras, doors, drones, scanners in one room): a low
+    armoured block with a ring of camera eyes and a slim sensor mast; a window
+    band of monitor light on its front. Distinct from helm (canopy) and bridge."""
+    bm, g = b["body"], b["glow"]
+    fbase(bm, fx, fz, -0.02)
+    box(bm, (fx * 0.7, 0.16, fz * 0.7), (0, 0.06, 0), PANEL, bevel=0.04, inset=0.05)
+    box(g, (fx * 0.6, 0.05, 0.02), (0, 0.0, -fz * 0.47 + 0.0), 1.0)          # monitor window band
+    n = 4 if fx * fz == 1 else 6
+    r = 0.22 * min(fx, fz) + 0.08 * (fx - 1)
+    for k in range(n):   # camera eyes around a turntable
+        a = k * 2 * math.pi / n
+        x, z = math.cos(a) * r, math.sin(a) * r
+        cyl(bm, 0.05, 0.05, 0.06, (x, 0.17, z), "y", 8, DARK)
+        sphere(g, 0.035, (x, 0.21, z), 1, 1.0)
+    cyl(bm, r * 0.5, r * 0.55, 0.06, (0, 0.17, 0), "y", 12, METAL)
+    cyl(bm, 0.025, 0.02, 0.42, (0, 0.4, 0), "y", 6, METAL)                    # mast
+    for y in (0.34, 0.46):
+        box(bm, (0.18, 0.015, 0.015), (0, y, 0), METAL)
+    sphere(g, 0.03, (0, 0.62, 0), 1, 1.0)
+
+
+def p_control(b):
+    _control_room(b, 1, 1)
+
+
+def p_control_l(b):
+    _control_room(b, 2, 2)
+
+
+PARTS.update({"control": p_control, "control_l": p_control_l})
+FOOTPRINT.update({"control_l": (2, 1, 2)})
+
+
 # --- wrecks ------------------------------------------------------------------------
 
 def make_wreck(src, name, seed, fp=(1, 1, 1)):

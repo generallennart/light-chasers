@@ -16,7 +16,7 @@ const KEYS := ["body", "metal", "glow", "barrel", "barrel_metal", "barrel_glow",
 const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tractor": Vector3i(3, 1, 3),
 	"storage_l": Vector3i(2, 1, 2), "jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3),
 	"laser_m": Vector3i(1, 1, 2), "cannon_m": Vector3i(1, 1, 2), "rocket_m": Vector3i(1, 1, 2), "pd_l": Vector3i(1, 1, 2),
-	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2)}
+	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2), "control_l": Vector3i(2, 1, 2)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]

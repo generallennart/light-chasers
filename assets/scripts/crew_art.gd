@@ -130,6 +130,13 @@ static func avatar(team: int) -> Dictionary:
 	sh.position = Vector3(0.27, 0.86, 0.04)
 	upper.add_child(sh)
 	out["shoulder"] = sh
+	# Piles (up to 4 loads) ride on the carry frame behind the pack: the
+	# socket is the shelf's top centre, stack upward and back from it.
+	var pile := Marker3D.new()
+	pile.name = "pile"
+	pile.position = Vector3(0, 0.045, 0.47)   # abs y -0.105: two battery layers end below the helmet
+	upper.add_child(pile)
+	out["pile"] = pile
 	return out
 
 
@@ -202,7 +209,7 @@ static func _rx(av: Dictionary, k: String, v: float) -> void:
 
 ## Put a prop in a socket ("hand_r", "hand_l", "carry"); null clears it.
 static func avatar_hold(av: Dictionary, prop: Node3D, socket := "carry") -> void:
-	for k in ["hand_l", "hand_r", "carry", "shoulder"]:
+	for k in ["hand_l", "hand_r", "carry", "shoulder", "pile"]:
 		var m: Node3D = av.get(k)
 		if m == null:
 			continue
