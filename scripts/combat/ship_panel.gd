@@ -64,8 +64,14 @@ func _draw() -> void:
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
-	var line2: String = "Hull %d%%   Gun power %d%%   %s %s" % [roundi(_ship.health_fraction() * 100), roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"]
+	var o2_on: bool = not show_target and _ship.oxygen < 100.0
+	var line2: String = ("Hull %d%%   %s %d%%   %s %s" % [roundi(_ship.health_fraction() * 100), "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
+	if o2_on:
+		# O2 follows the line it belongs to, so it can never sit on top of it.
+		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
+		var ox := 10.0 + font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
+		draw_string(font, Vector2(ox, 38), "O2 %d%%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
 	var now := Time.get_ticks_msec() / 1000.0
 	if _ship.shield_max > 0.0:
 		# One pip per shield layer, FTL style.
@@ -153,9 +159,6 @@ func _draw() -> void:
 	for t in _ship.breaches:
 		var br := _cell_rect(Vector3i(t.x, 0, t.y))
 		draw_arc(br.get_center(), _cell * 0.35, 0, TAU, 12, Color(0.4, 0.8, 1.0), 2.5)
-	if not show_target and _ship.oxygen < 100.0:
-		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
-		draw_string(font, Vector2(size.x - 92, 38), "O2 %d%%" % roundi(_ship.oxygen), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, oc)
 
 	if not show_target:
 		_draw_crew(font)
