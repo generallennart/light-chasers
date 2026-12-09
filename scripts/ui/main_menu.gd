@@ -178,6 +178,31 @@ func _build_ui() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(_status)
 
+	# Practice: offline, just you. Replaces the old Play-Test / Play-Targets .bat files.
+	var pr := _card(box, Color("5fb3a8"), 0.0)
+	var pr_title := Label.new()
+	pr_title.text = "PRACTICE ALONE (offline, nothing hosted, uses the ships picked under Skirmish)"
+	pr.add_child(pr_title)
+	var pr_row := HBoxContainer.new()
+	pr_row.add_theme_constant_override("separation", 12)
+	pr.add_child(pr_row)
+	for opt in [
+			["VS BOTS", "Bots fly and shoot on both sides. A normal fight, just offline.", "test", 1],
+			["TARGET DUMMIES", "Enemy ships hold still and never shoot. Learn aiming and the guns.", "test", Net.BOTS_DUMMIES],
+			["MOVING DUMMIES", "Enemy ships fly around but never shoot. Practise leading your shots.", "test", Net.BOTS_MOVING_DUMMIES],
+			["GALAXY ALONE", "The full galaxy match offline with bots: explore, mine, try the Core.", "galaxy", 1]]:
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pr_row.add_child(col)
+		var b := Button.new()
+		b.text = opt[0]
+		b.custom_minimum_size = Vector2(0, 44)
+		var mode: String = opt[2]
+		var bots: int = opt[3]
+		b.pressed.connect(func(): _practice(mode, bots))
+		col.add_child(b)
+		_card_text(col, opt[1])
+
 	# Network: games found on the LAN, join by address, host or play offline.
 	var net := _card(box, Color("3a4560"), 0.0)
 	var games_title := Label.new()
@@ -198,10 +223,6 @@ func _build_ui() -> void:
 	host_btn.text = "Host new skirmish"
 	host_btn.pressed.connect(func(): _set_mode("test"); _start_host())
 	row.add_child(host_btn)
-	var practice := Button.new()
-	practice.text = "Offline skirmish"
-	practice.pressed.connect(func(): _set_mode("test"); _start_offline())
-	row.add_child(practice)
 	net.add_child(row)
 	_refresh_fleet()
 
@@ -276,6 +297,13 @@ func _set_mode(m: String) -> void:
 	Net.settings.mode = m
 	if m == "test" and not Net.settings.has("scenario"):
 		Net.settings.scenario = Scenarios.DUEL
+
+
+func _practice(mode: String, bots: int) -> void:
+	_set_mode(mode)
+	Net.settings.bots = bots
+	_bots.selected = bots
+	_start_offline()
 
 
 func _on_skirmish() -> void:

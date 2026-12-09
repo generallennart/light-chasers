@@ -1,8 +1,9 @@
 LIGHT CHASERS
 
 1. Unzip this folder anywhere.
-2. Double-click Play.bat (or LightChasers).
+2. Double-click Play.bat. The game opens on its start menu.
 3. Type your name and press SKIRMISH (the big blue button).
+   Every way to play is a button in that menu, each with a short explanation.
 
 NEW IN v0.12
 - Real weapons: lasers, cannons and missiles in cheap / S / M / L sizes, plus
@@ -23,11 +24,12 @@ BUILDER: design and save your own ships.
 If someone on your network is already playing, either play button joins them
 (their game decides the mode). Otherwise you start a game and the others join you.
 
-Play-Test.bat starts an offline game: just you and bots, nothing hosted,
-no network needed.
-Play-Targets.bat starts an offline game against TARGET DUMMIES: enemy ships
-that don't shoot back. Press B in game to switch between still dummies and
-dummies that fly around.
+PRACTICE ALONE (menu row, offline, no network needed):
+  VS BOTS         - a normal fight against bots
+  TARGET DUMMIES  - enemy ships hold still and never shoot
+  MOVING DUMMIES  - enemy ships fly around but never shoot
+  GALAXY ALONE    - the full galaxy match with bots
+Press B in game to switch between still and moving dummies.
 
 BOTS: the host picks one of five settings in the menu (or presses B in game):
   Off                    - only humans
