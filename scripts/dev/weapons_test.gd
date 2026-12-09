@@ -11,6 +11,8 @@ const W_DESIGNS := {
 	"TwinTest": {"name": "TwinTest", "layers": {0: ["h w1h ", "h + h ", "h H h ", "T R T "]}},
 	"Wall": {"name": "Wall", "layers": {0: ["h h h ", "h h h ", "h h h ", "h H h ", "T R T "]}},
 	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # ", "h h h ", "h h h ", "h H h ", "T R T "]}},
+	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h ", "h H h ", "T R T "]}},
+	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lp", "h H h ", "T R T "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h ", "h + h ", "h H h ", "T R T "]}},
 }
 
@@ -199,6 +201,80 @@ func _run() -> void:
 	var pd_cd: float = arena.point_defense(a, f)
 	arena._projectiles.clear()
 	_check(pd_cd > 0.0, "flak keeps firing while missiles are in range")
+
+	# --- Energy (Supply): a laser holds 3 volleys, then waits for a battery.
+	await _clear()
+	arena._projectiles.clear()
+	a = _spawn_w(0, "LaserTest", Vector3(0, 400, 0))
+	await _frames(3)
+	_occupy(a, "gun1")
+	_occupy(a, "helm")
+	g = _find(a, "laser")
+	_check(ShipSystems.shots_left(a, g) == Vector2i(3, 3) and ShipSystems.supply_kind(a, g) == "energy", "laser starts with 3 of 3 shots")
+	var id0: int = arena._next_proj_id
+	for k in 4:
+		a.cooldown[g] = 0.0
+		a.inputs["gun1"] = {"aim": -a.global_basis.z, "volley": 10 + k}
+		await _frames(30)
+	var fired: int = arena._next_proj_id - id0
+	_check(ShipSystems.shots_left(a, g).x == 0 and fired == 9, "3 volleys empty the battery, the 4th holds fire (%d bolts)" % fired)
+	var r: int = _find(a, "reactor")
+	a.reactor_store = 1.0
+	_check(a.cell_source_ready(r) and a.cell_source_take(r) and not a.cell_source_ready(r), "the reactor hands over one ready battery")
+	_check(a.cell_sink_wants(g), "an empty laser wants a battery")
+	a.cell_sink_add(g)
+	_check(ShipSystems.shots_left(a, g).x == 3, "one battery refills the laser completely")
+	await _frames(60)
+	_check(a.reactor_store > 0.05, "the reactor makes the next battery over time (%.2f)" % a.reactor_store)
+	# Thrusters burn battery and give no thrust when empty.
+	var th: int = _find(a, "thruster")
+	var full: float = a.store[th]
+	a.inputs["helm"] = {"move": Vector3(0, 0, -1), "turn": Vector3.ZERO}
+	await _frames(60)
+	_check(a.store[th] < full - 0.05, "thrusting drains the thrusters' batteries (%.2f -> %.2f)" % [full, a.store[th]])
+	for k in a.types.size():
+		if Defs.family(a.types[k]) == "thruster":
+			a.store[k] = 0.0
+	a.velocity = Vector3.ZERO
+	await _frames(30)
+	_check(a.velocity.length() < 0.01, "empty thrusters give no thrust")
+
+	# --- Pilot guns: forward only, fire from the cockpit battery.
+	await _clear()
+	arena._projectiles.clear()
+	a = _spawn_w(0, "PilotTest", Vector3(0, 400, 0))
+	await _frames(3)
+	_occupy(a, "helm")
+	var h: int = _find(a, "helm")
+	var pg: int = _find(a, "laser")
+	a.facing_of[pg] = "left"
+	_check(Gunnery.gun_dir(a, pg) == Vector3(0, 0, -1), "a pilot gun faces forward whatever its facing")
+	_check(ShipSystems.shots_left(a, pg) == ShipSystems.shots_left(a, h), "pilot gun shows the cockpit's battery")
+	var before: float = a.store[h]
+	var own_before: float = a.store[pg]
+	for k in a.types.size():
+		a.cooldown[k] = 0.0
+	a.inputs["helm"] = {"volley": 1}
+	await _frames(30)
+	_check(arena._projectiles.size() == 6 and absf(a.store[h] - (before - 2.0)) < 0.01 and a.store[pg] == own_before,
+		"a pilot volley fires both guns from the cockpit battery (1 segment each, %d bolts, %.1f -> %.1f)" % [arena._projectiles.size(), before, a.store[h]])
+
+	# --- Ammo: built-in magazine, loaded by hand.
+	pr = await _two("ArcTest", "Wall", 1)
+	a = pr[0]
+	g = _find(a, "cannon")
+	_check(ShipSystems.shots_left(a, g) == Vector2i(6, 6) and Supply.ammo_kind("cannon") == "shell", "cannon magazine holds 6 shells")
+	a.store[g] = 2.0
+	_check(a.ammo_room(g) == 4 and a.load_ammo(g, 10) == 4 and ShipSystems.shots_left(a, g).x == 6, "load_ammo takes only what fits")
+
+	# --- Fragile parts: a thruster pops and hurts its neighbours.
+	await _clear()
+	a = _spawn_w(0, "LaserTest", Vector3(0, 400, 0))
+	await _frames(3)
+	th = _find(a, "thruster")
+	var near_hp: float = _hp(a) - a.hp[th]
+	a._hurt(th, 9999.0, arena)
+	_check(_hp(a) < near_hp - 1.0, "a dying thruster pops and dents its neighbours")
 
 
 ## --arc-report: for every preset, how many guns can fire straight along their

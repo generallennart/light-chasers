@@ -55,19 +55,24 @@ const MODULES := {
 	# Armour soaks a flat amount off every hit (lasers barely scratch it) and
 	# costs a piercing shot ARMOR_PIERCE_COST of its pierce budget.
 	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 20.0},
-	"helm":    {"hp": 220.0,  "color": Color("4fc3f7"), "cp_supply": 10},
+	# Cockpit: squishy (G: "cockpits are squishy"); its battery feeds every
+	# gun the pilot fires (scripts/combat/supply.gd).
+	"helm":    {"hp": 140.0,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
-	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24, "size": Vector3i(2, 1, 2)},
-	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "size": Vector3i(3, 1, 3)},
-	"reactor": {"hp": 240.0,  "color": Color("ffd54f")},
-	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0},
-	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
+	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
+	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "battery": 10, "size": Vector3i(3, 1, 3)},
+	# Reactors make batteries (power_out per s, power_store held ready) that
+	# crew carry to systems; blast_* when it dies.
+	"reactor": {"hp": 240.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4},
+	# Thrusters burn their battery while thrusting (Supply.THRUST_DRAIN).
+	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0, "battery": 6, "pop_damage": 15.0},
+	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
 	# Size variants ("family" = the part they behave as; bigger is better per
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
-	"reactor_l":  {"hp": 640.0, "color": Color("ffd54f"), "family": "reactor", "size": Vector3i(2, 1, 2)},
-	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "size": Vector3i(2, 1, 2)},
+	"reactor_l":  {"hp": 640.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(2, 1, 2)},
+	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 2)},
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
@@ -83,7 +88,7 @@ const MODULES := {
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
-	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
+	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
 	# --- Prototype weapon families (Cosmoteer, translated; G 2026-12-08). Each
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
@@ -159,53 +164,55 @@ const MODULES := {
 ##   barrels synced shots side by side per burst shot (heavy laser).
 ##   spread  radians of random error (cheap parts).
 ##   look    projectile shape for the visuals: bolt, shell, missile, flak.
+##   battery energy weapons: volleys per full battery (scripts/combat/supply.gd)
+##   mag     cannons/missiles: rounds in the built-in magazine, 1 per volley
 ## Lasers run on power (gun bank "fuel"); cannons and missiles also need ammo.
 const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
 	"laser_lite": {"type": Dmg.LASER, "damage": 24.0, "burst": 2, "burst_gap": 0.14, "speed": 280.0,
 		"charge": 5.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
+		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
 	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 300.0,
 		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},
+		"battery": 3, "arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},
 	# Heavy laser blaster: two synced barrels (Cosmoteer).
 	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 330.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
+		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
 	# Lance: three heavy bolts that burn through a part each.
 	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 420.0,
 		"charge": 5.0, "range": 760.0, "fuel": 3.0, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"arc": 60.0, "pierce": 1, "look": "bolt", "size": [0.5, 10.0], "color": Color("ff5252")},
+		"battery": 3, "arc": 60.0, "pierce": 1, "look": "bolt", "size": [0.5, 10.0], "color": Color("ff5252")},
 	# CANNONS: slower shells that punch through parts, cost shells.
 	"cannon_lite": {"type": Dmg.BALLISTIC, "damage": 80.0, "burst": 1, "burst_gap": 0.0, "speed": 165.0,
 		"charge": 8.0, "range": 560.0, "fuel": 1.0, "dmg_vs_shield": 1.4, "splash": 1.0,
-		"arc": 57.0, "pierce": 0, "spread": 0.03, "look": "shell", "color": Color("fff3e0")},
+		"mag": 6, "arc": 57.0, "pierce": 0, "spread": 0.03, "look": "shell", "color": Color("fff3e0")},
 	"cannon": {"type": Dmg.BALLISTIC, "damage": 120.0, "burst": 1, "burst_gap": 0.0, "speed": 175.0,
 		"charge": 8.0, "range": 640.0, "fuel": 2.0, "dmg_vs_shield": 1.4, "splash": 1.5,
-		"arc": 57.0, "pierce": 1, "look": "shell", "color": Color("fff3e0")},
+		"mag": 6, "arc": 57.0, "pierce": 1, "look": "shell", "color": Color("fff3e0")},
 	# Large cannon (Cosmoteer 2400 dmg, 7 m penetration).
 	"cannon_m": {"type": Dmg.BALLISTIC, "damage": 300.0, "burst": 1, "burst_gap": 0.0, "speed": 160.0,
 		"charge": 8.0, "range": 720.0, "fuel": 2.0, "dmg_vs_shield": 1.4, "splash": 1.5,
-		"arc": 50.0, "pierce": 2, "look": "shell", "size": [0.45, 1.8], "color": Color("fff3e0")},
+		"mag": 4, "arc": 50.0, "pierce": 2, "look": "shell", "size": [0.45, 1.8], "color": Color("fff3e0")},
 	# Deck cannon (Cosmoteer 7500 dmg, 270 deg, 10 ammo a shell): sits on top.
 	"cannon_l": {"type": Dmg.BALLISTIC, "damage": 720.0, "burst": 1, "burst_gap": 0.0, "speed": 135.0,
 		"charge": 8.0, "range": 820.0, "fuel": 3.5, "dmg_vs_shield": 1.4, "splash": 2.5,
-		"arc": 135.0, "pierce": 3, "look": "shell", "size": [0.7, 2.4], "color": Color("fff3e0")},
+		"mag": 3, "arc": 135.0, "pierce": 3, "look": "shell", "size": [0.7, 2.4], "color": Color("fff3e0")},
 	# MISSILES: slow, homing, big blasts; point defence shoots them down.
 	"rocket_lite": {"type": Dmg.ROCKET, "damage": 110.0, "burst": 1, "burst_gap": 0.0, "speed": 90.0,
 		"charge": 11.0, "range": 700.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 2.0,
-		"hp": 6.0, "arc": 70.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
+		"hp": 6.0, "mag": 3, "arc": 70.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
 	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 75.0,
 		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.4, "hp": 10.0, "arc": 90.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
+		"homing": 1.4, "hp": 10.0, "mag": 2, "arc": 90.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
 	# Missile rack: a salvo of three that saturates point defence.
 	"rocket_m": {"type": Dmg.ROCKET, "damage": 100.0, "burst": 3, "burst_gap": 0.22, "speed": 85.0,
 		"charge": 8.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 2.0,
-		"homing": 1.8, "hp": 6.0, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
+		"homing": 1.8, "hp": 6.0, "mag": 2, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
 	# Heavy HE missile (Cosmoteer HE: 15000 dmg, 4 m blast): slow and tough.
 	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 55.0,
 		"charge": 11.0, "range": 1000.0, "fuel": 4.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.0, "hp": 36.0, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.5, 2.6], "color": Color("ffab40")},
+		"homing": 1.0, "hp": 36.0, "mag": 1, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.5, 2.6], "color": Color("ffab40")},
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
@@ -341,7 +348,12 @@ const POD_RANGE := 260.0
 const POD_SPEED := 60.0
 const POD_COOLDOWN := 25.0
 const POD_HP := 12.0             # point defence can shoot pods down
-const POD_COUNTDOWN := 3.0       # warning before a pod leaves (the target is told)
+## Steerable pods (G 2026-12-09): aimed and fired, steered a little in flight.
+const POD_FUEL_TIME := 8.0       # seconds of flight; then the boarder dies
+const POD_TURN := 25.0           # degrees per second the boarder can turn it
+const POD_HOMING_RANGE := 120.0  # an enemy hull this close ahead pulls the pod in
+const POD_HOMING_CONE := 30.0    # degrees either side of the nose
+const POD_HOMING := 0.5          # how strongly (0..1) the hull pulls the aim
 const PD_RANGE := 90.0
 const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 ## Losing the reactor kills the ship and blows up its surroundings.
