@@ -137,6 +137,17 @@ func walk_ship() -> Node:
 	return arena.ships.get(me().get("walk", 0))
 
 
+## Same spot as Interior._ladder_spot (offset from the tile's floor centre).
+func ladder_offset(s: Node, lower: Vector3i) -> Vector3:
+	var tile: float = Interior.TILE
+	var near := tile / 2.0 - 0.14
+	if s == null or not Interior.walkable(s, lower + Vector3i(1, 0, 0)):
+		return Vector3(near, 0, tile * 0.32)
+	if not Interior.walkable(s, lower + Vector3i(0, 0, 1)):
+		return Vector3(tile * 0.32, 0, near)
+	return Vector3(tile * 0.32, 0, tile * 0.32)
+
+
 func my_tile() -> Vector3i:
 	return Interior.tile_of(ctl()._walk_pos)
 
@@ -189,11 +200,26 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 			idx += 1
 			continue
 		if next.y != here.y:
+			# Step onto the ladder spot first: at the tile centre F/C may pick the seat.
+			var lower: Vector3i = here if next.y > here.y else next
+			var spot: Vector3 = Interior.tile_center(here) + ladder_offset(walk_ship(), lower)
+			var ts := now_s()
+			while now_s() - ts < 3.0:
+				var tv: Vector3 = spot - ctl()._walk_pos
+				tv.y = 0.0
+				if tv.length() < 0.15:
+					break
+				ctl()._walk_yaw = atan2(-tv.x, -tv.z)
+				await get_tree().physics_frame
+				await tick(tag)
 			key(KEY_W, false)
 			await tap(Keybinds.key("ladder_up") if next.y > here.y else Keybinds.key("ladder_down"))
 			await wait(0.3)
 			key(KEY_W, true)
 			if my_tile().y != next.y:
+				var lp: Vector3 = ctl()._walk_pos
+				qa("ladder_fail", {"here": str(here), "next": str(next), "pos": str(lp.snapped(Vector3.ONE * 0.01)), "spot": str(spot.snapped(Vector3.ONE * 0.01)),
+					"has_ladder": Interior.has_ladder(walk_ship(), here, next.y - here.y), "seat": me().get("seat", ""), "now": str(my_tile())})
 				issue("ladder keys did not change deck at %s" % str(here))
 				break
 			continue
@@ -314,10 +340,17 @@ func phase_crew(secs: float) -> void:
 			var hits0: int = s.hit_time.size() if is_instance_valid(s) and "hit_time" in s else 0
 			var t1 := now_s()
 			key(Keybinds.key("fix"), true)
+			var trace: Array = []
 			while now_s() - t1 < 12.0 and is_instance_valid(s) and (s.fires.has(spot) or s.breaches.has(spot)):
 				await get_tree().physics_frame
 				await tick("fix_hazard")
+				if is_instance_valid(s):
+					var ap: Array = arena.avatar_pos.get(multiplayer.get_unique_id(), [])
+					trace.append([snappedf(now_s() - t1, 0.01), Input.is_key_pressed(Keybinds.key("fix")),
+						str(Interior.tile_of(ap[1])) if ap.size() > 1 else "none",
+						snappedf(float(s.fires.get(spot, s.breaches.get(spot, 0.0))), 0.001)])
 			key(Keybinds.key("fix"), false)
+			qa("fix_trace", {"tile": str(spot), "ticks": trace.size(), "trace": trace})
 			if not is_instance_valid(s):
 				break
 			if s.fires.has(spot) or s.breaches.has(spot):
