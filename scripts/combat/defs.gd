@@ -111,6 +111,9 @@ const MODULES := {
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
+	# Rapid-fire laser (G Q19): a hail of weak bolts. Shreds missiles and bare
+	# parts, armour soaks most of each bolt.
+	"laser_rapid": {"hp": 50.0, "color": Color("ef9a9a"), "weapon": "laser_rapid", "family": "laser", "cp": 3},
 	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
@@ -214,6 +217,9 @@ const WEAPONS := {
 	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
 		"charge": 7.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
+	"laser_rapid": {"type": Dmg.LASER, "damage": 10.0, "burst": 10, "burst_gap": 0.05, "speed": 480.0,
+		"charge": 4.0, "range": 480.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"battery": 3, "arc": 95.0, "pierce": 0, "spread": 0.04, "look": "bolt", "size": [0.12, 3.0], "color": Color("ff5252")},
 	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 450.0,
 		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},

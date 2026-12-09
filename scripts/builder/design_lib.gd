@@ -24,7 +24,7 @@ const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "lef
 	"up": Vector3(0, 1, 0), "down": Vector3(0, -1, 0)}
 ## Weapons may also face up and down (weapons thread, S/M/L guns).
 const WEAPON_FACINGS := ["", "front", "right", "back", "left", "up", "down"]
-const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_m", "laser_l", "cannon_lite", "cannon_m",
+const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon_m",
 	"cannon_l", "rocket_lite", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
 	"firebomb", "breachbomb", "probe", "probe2"]
 
@@ -50,7 +50,7 @@ const BIBLE := {
 	"storage_l": {"value": 45, "cp": 0},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
-	"laser_lite": {"value": 45, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"laser_lite": {"value": 45, "cp": 2}, "laser_rapid": {"value": 75, "cp": 3}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
