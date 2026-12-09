@@ -4,8 +4,8 @@ extends Node3D
 ## Each 3 m cell gets a floor, the machinery and its floor icon, like inside
 ## a ship. --states shows one room OK, damaged, broken, on fire and breached.
 
-const TYPES := ["helm", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd",
-	"medbay", "clone", "pod", "o2", "scanner", "extinguisher", "hatch", "cargo"]
+const TYPES := ["helm", "bridge", "reactor", "thruster", "shield", "laser", "laser_m", "cannon_m", "rocket_m", "pd",
+	"medbay", "clone", "pod", "o2", "scanner", "deep_scanner", "extinguisher", "hatch", "cargo", "storage_l", "mining", "control", "control_l"]
 const T := ShipInterior.TILE
 
 
@@ -33,14 +33,15 @@ func _ready() -> void:
 	else:
 		for t in TYPES:
 			list.append([t, "ok"])
-	var cols := 4
+	var cols := 6
+	var G := T * 2.25
 	for k in list.size():
-		var pos := Vector3((k % cols) * T * 1.15, 0, (k / cols) * T * 1.15)
+		var pos := Vector3((k % cols) * G, 0, (k / cols) * G)
 		print("room ", list[k][0]); _room(list[k][0], list[k][1], pos)
 	var cam := Camera3D.new()
 	var rows := ceili(list.size() / float(cols))
-	var mid := Vector3((cols - 1) * T * 1.15 * 0.5, 0, (rows - 1) * T * 1.15 * 0.5)
-	cam.position = mid + Vector3(0, T * rows * 1.25, T * rows * 0.75)
+	var mid := Vector3((cols - 1) * G * 0.5, 0, (rows - 1) * G * 0.5)
+	cam.position = mid + Vector3(0, G * rows * 1.05, G * rows * 0.62)
 	add_child(cam)
 	cam.look_at(mid, Vector3.UP)
 	cam.fov = 50.0
@@ -58,9 +59,11 @@ func _ready() -> void:
 func _room(type: String, state: String, pos: Vector3) -> void:
 	var floor_m := StandardMaterial3D.new()
 	floor_m.albedo_color = Color("3a3f4a").lerp(RoomArt.accent(type), 0.16)
+	var size: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+	var span := Vector2(size.x, size.z) * T
 	var f := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(T, 0.2, T)
+	bm.size = Vector3(span.x, 0.2, span.y)
 	f.mesh = bm
 	f.material_override = floor_m
 	f.position = pos - Vector3(0, 0.1, 0)
@@ -70,12 +73,30 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 	for side in [Vector3(0, 0, -1), Vector3(-1, 0, 0)]:
 		var w := MeshInstance3D.new()
 		var wm := BoxMesh.new()
-		wm.size = Vector3(0.2, 1.5, T) if side.x != 0 else Vector3(T, 1.5, 0.2)
+		wm.size = Vector3(0.2, 1.5, span.y) if side.x != 0 else Vector3(span.x, 1.5, 0.2)
 		w.mesh = wm
 		w.material_override = wall
-		w.position = pos + side * T * 0.5 + Vector3(0, 0.75, 0)
+		w.position = pos + Vector3(side.x * span.x, 0, side.z * span.y) * 0.5 + Vector3(0, 0.75, 0)
 		add_child(w)
-	var m := RoomArt.machine(type, Vector2i(1, 1), RoomArt.metal(0), Clarity.hull(0))
+	var m: Dictionary
+	if RoomArt.PLAN_ART and Doorways.walkable_type(type):
+		var plan := FloorPlan.of_part(type, size, 0, "")
+		m = RoomArt.plan_machine(type, plan, size.x * 3, size.z * 3, RoomArt.metal(0), Clarity.hull(0))
+		# Debug: machine spots as dark squares, the station as a ring.
+		for sp: Vector2i in plan:
+			if plan[sp] == ".":
+				continue
+			var q := MeshInstance3D.new()
+			var qm := BoxMesh.new()
+			qm.size = Vector3(0.92, 0.02, 0.92) if plan[sp] == "x" else Vector3(0.5, 0.02, 0.5)
+			q.mesh = qm
+			var qmat := StandardMaterial3D.new()
+			qmat.albedo_color = Color(0.1, 0.1, 0.12) if plan[sp] == "x" else Color(0.9, 0.8, 0.2)
+			q.material_override = qmat
+			q.position = pos + Vector3((sp.x - (size.x * 3 - 1) * 0.5), 0.01, (sp.y - (size.z * 3 - 1) * 0.5))
+			add_child(q)
+	else:
+		m = RoomArt.machine(type, Vector2i(1, 1), RoomArt.metal(0), Clarity.hull(0))
 	(m.root as Node3D).position = pos
 	add_child(m.root)
 	var icon := RoomArt.floor_icon(type, 1.25)

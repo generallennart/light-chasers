@@ -36,6 +36,7 @@ const QUIET_SCALE := 0.62
 const QUIET_ALPHA := 0.5
 var _a := 1.0   # alpha multiplier for the bar being drawn
 
+const RIGHT_COLUMN := 350.0   # px kept clear on the right (OUTSIDE inset)
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d9a8")
 const WANT := Color("f0e442")
@@ -278,7 +279,10 @@ func _want_frame(r: Rect2, pulse: float) -> void:
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> void:
 	var p = _anchor(s, cam, i, 2.6)
 	var vs := get_viewport_rect().size
-	var inside := p != null and Rect2(Vector2.ZERO, vs).grow(-40.0).has_point(p)
+	# The right column (OUTSIDE inset, status lines) covers the screen edge
+	# there: arrows and their words stay left of it (QA r2).
+	var free := Rect2(Vector2(40, 40), Vector2(vs.x - 40.0 - RIGHT_COLUMN, vs.y - 80.0))
+	var inside := p != null and free.has_point(p)
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
@@ -294,6 +298,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		var c := vs / 2.0
 		var d := (sp - c).normalized()
 		var at := c + d * minf(vs.x, vs.y) * 0.42
+		at.x = minf(at.x, free.end.x - 60.0)
 		var o := d.orthogonal()
 		var tri := PackedVector2Array([at + d * 22.0, at + o * 12.0, at - o * 12.0])
 		draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))

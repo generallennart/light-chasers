@@ -150,6 +150,15 @@ const MODULES := {
 	# Outer hatch (G's sketch): opened with Q it vents its room to space,
 	# which starves a fire (FTL door venting). Crew never step outside.
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
+	# Control room (G answer 28: "merge camera, doors, drones and scanners all
+	# into this one room", good and cheap variants). Works only while a
+	# player MANS its seat ("control"; vision 2026-12-09). "controls" = what
+	# that seat runs: ship.control_manned(kind). "link_range" (cells) = how
+	# far linked guns / mining lasers may be (weapons thread). Builder owns
+	# letters, footprints and presets; numbers are PROVISIONAL knobs.
+	"control":   {"hp": 60.0,  "color": Color("4fc3f7"), "cp": 2, "controls": ["doors", "cameras"], "link_range": 4},
+	"control_l": {"hp": 180.0, "color": Color("29b6f6"), "family": "control", "cp": 4, "size": Vector3i(2, 1, 2),
+		"controls": ["doors", "cameras", "drones", "scanners", "guns", "mining"], "link_range": 10},
 	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Boarding (G Q27, scripts/combat/boarding.gd). Teleporter: beams one
@@ -357,7 +366,7 @@ const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a 
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DETONATE_HOLD := 1.0       # pilot holds K this long to detonate
-const RAM_MIN_SPEED := 4.0       # closing speed below this only bumps
+const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
 const RAM_SPIKE_TAKES := 0.2

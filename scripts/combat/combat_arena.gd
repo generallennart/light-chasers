@@ -312,6 +312,7 @@ func _make_ship(data: Dictionary) -> Node:
 	inside.name = "Interior"
 	inside.visible = false
 	ship.interior = inside
+	ship.arena_node = self
 	ship.add_child.call_deferred(inside)
 	ship.tree_exiting.connect(func(): ships.erase(ship.ship_id))
 	if multiplayer.is_server():
@@ -327,6 +328,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
+			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 	_sync_crew.rpc(crew)
 	if match_rules:
 		match_rules.on_ship_destroyed(ship)
@@ -755,20 +757,37 @@ func toggle_door(ship_id: int, k: Vector4i) -> void:
 	var s = ships.get(ship_id)
 	if c == null or s == null or s.team != c.team or not s.doors.has(k) or s.doors[k] == Interior.DOOR_BROKEN:
 		return
-	if c.walk != ship_id and c.ship != ship_id:
+	if not _may_work_door(_sender(), s, k):
 		return
 	_set_door(s, k, Interior.DOOR_OPEN if s.doors[k] == Interior.DOOR_CLOSED else Interior.DOOR_CLOSED)
 
 
-## L: anyone aboard (seated or walking) closes every door, or opens them all
-## if they are all closed already. Door control is the defenders' edge (FTL).
+## Door control is not from just anywhere (G answer 28): at the door itself
+## (walking, within reach), or from a manned control-room seat that runs
+## doors. k = null asks about the whole ship (lockdown): control seat only.
+func _may_work_door(peer: int, s: Node, k) -> bool:
+	var c: Dictionary = crew.get(peer, {})
+	if c.get("ship", 0) == s.ship_id and c.get("seat", "") == "control":
+		return s.control_manned("doors")
+	if k == null or c.get("walk", 0) != s.ship_id:
+		return false
+	if not avatar_pos.has(peer):
+		return false
+	var at: Vector3 = avatar_pos[peer][1]
+	var mid := Interior.door_mid(k)
+	return Interior.tile_of(at).y == (k as Vector4i).y and Vector2(mid.x - at.x, mid.z - at.z).length() <= Interior.REACH
+
+
+## Lockdown: closes every door, or opens them all if they are all closed
+## already. Door control is the defenders' edge (FTL), but only from a
+## manned control room (G answer 28).
 @rpc("any_peer", "reliable")
 func lockdown(ship_id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var c = crew.get(_sender())
 	var s = ships.get(ship_id)
-	if c == null or s == null or s.team != c.team or (c.walk != ship_id and c.ship != ship_id):
+	if c == null or s == null or s.team != c.team or not _may_work_door(_sender(), s, null):
 		return
 	var all_closed := true
 	for k in s.doors:
@@ -854,6 +873,14 @@ func sync_docks() -> void:
 		v.append([d.a, d.a_tile])
 		v.append([d.b, d.b_tile])
 	_sync_docks.rpc(v)
+
+
+## Teleport / docking-spike arrival shimmer on every peer.
+@rpc("authority", "call_local", "reliable")
+func beam_fx(pos: Vector3) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	ArtFx.beam_in(_fx_root, pos)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1217,10 +1244,15 @@ func _update_avatars() -> void:
 		elif show != "" and str(act.get("label", "")).begins_with("LOADING"):
 			pose = "carry"   # both hands in front while loading it in
 		elif show != "":
-			# Loads ride on the shoulder: they read from behind and above
-			# (close crew camera), Cosmoteer-style.
-			pose = "shoulder"
-			socket = "shoulder"
+			# Loads ride on the carry frame behind the backpack (art "pile"
+			# socket): they read from behind and above (close crew camera),
+			# the pile shows how many (G answer 9), the hands stay free.
+			# Until art's frame is merged: on the shoulder.
+			if (body.get_meta("av", {}) as Dictionary).has("pile"):
+				socket = "pile"
+			else:
+				pose = "shoulder"
+				socket = "shoulder"
 		elif fixing:
 			pose = "work"
 		if prop == null and show != "":
@@ -1579,6 +1611,7 @@ func _collide_rocks(s: Node) -> void:
 				var local_hit: Vector3 = s.global_transform.affine_inverse() * (rk[0] + n * rk[1])
 				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
 				if m >= 0:
+					s.set_meta("last_harm", "hit an asteroid at %d m/s" % roundi(into))
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
 					log_event("rock_impact", {"ship": s.display_name(), "team": s.team, "speed": snappedf(into, 0.1)})
@@ -1707,6 +1740,8 @@ func _step_projectiles(delta: float) -> void:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					var ray_cell: Vector3i = s.last_ray_cell
 					# Pierce: the shot goes on through parts, armour soaks.
+					var shooter = ships.get(p.owner)
+					s.set_meta("last_harm", "%s from %s" % [Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
@@ -2026,7 +2061,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 		IMPACT_SHOT:
-			_flash(pos, Color(1.0, 0.85, 0.5), (1.1 * big) * Clarity.FX, 0.3)
+			ArtFx.shot_pop(_fx_root, pos, big)
 			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
 			Sfx.play("hit_shield", pos)
 	var s = ships.get(target_ship)
@@ -2458,6 +2493,54 @@ func _run_crew_test() -> void:
 		use_item(own.ship_id, 1.0 / 60.0, false)
 	if own.store[gun] < 1.0 or crew[1].carry != 0:
 		fails.append("battery not delivered to the gun after holding G")
+	# Door control (G answer 28): at the door, or from a manned control room;
+	# never from the pilot seat or across the ship.
+	var dk = null
+	for k3 in own.doors:
+		if not Interior.is_hatch(k3) and own.doors[k3] != Interior.DOOR_BROKEN:
+			dk = k3
+			break
+	if dk != null:
+		var dmid := Interior.door_mid(dk)
+		var far_t := Interior.tile_of(dmid)
+		for t3 in Interior.tiles(own):
+			var tc := Interior.tile_center(t3)
+			if t3.y == dk.y and Interior.walkable(own, t3) and Vector2(tc.x - dmid.x, tc.z - dmid.z).length() > 6.0:
+				far_t = t3
+				break
+		var st0: int = own.doors[dk]
+		_put_on_foot(1, own.ship_id, Interior.tile_center(far_t))
+		toggle_door(own.ship_id, dk)
+		if own.doors[dk] != st0:
+			fails.append("a door was worked from across the ship")
+		_put_on_foot(1, own.ship_id, Vector3(dmid.x, Interior.tile_center(Interior.tile_of(dmid)).y, dmid.z))
+		toggle_door(own.ship_id, dk)
+		if own.doors[dk] == st0:
+			fails.append("Q at the door did not work it")
+		toggle_door(own.ship_id, dk)
+		_put_in_seat(1, own.ship_id, "helm")
+		toggle_door(own.ship_id, dk)
+		lockdown(own.ship_id)
+		if own.doors[dk] != st0:
+			fails.append("the pilot seat worked a door (only the control room may)")
+		var ci := -1
+		for i3 in own.types.size():
+			if own.types[i3] in ["o2", "scanner", "medbay"] and own.hp[i3] > 0.0:
+				ci = i3
+				break
+		if ci >= 0:
+			var was_t: String = own.types[ci]
+			own.types[ci] = "control"
+			_put_in_seat(1, own.ship_id, "control")
+			if not own.control_manned("doors"):
+				fails.append("a manned control room does not run doors")
+			toggle_door(own.ship_id, dk)
+			if own.doors[dk] == st0:
+				fails.append("the control room seat could not work a door")
+			lockdown(own.ship_id)
+			own.types[ci] = was_t
+		own.doors[dk] = st0
+		_put_on_foot(1, own.ship_id, Interior.tile_center(far_t))
 	# Medbay heals.
 	var mb: int = own.types.find("medbay")
 	var mc: Vector3i = own.cells[mb]
@@ -2736,6 +2819,16 @@ func _take_screenshots(prefix: String) -> void:
 							Supply.drain_energy(sh, 0.7)
 							Supply.pack(sh)
 							add_child(pt)
+							return
+						if arg.begins_with("--walk-probe="):
+							var wp: Node = preload("res://scripts/dev/walk_probe.gd").new()
+							var v := arg.trim_prefix("--walk-probe=").split(",")
+							wp.arena = self
+							wp.start = Vector3(float(v[0]), 0, float(v[1]))
+							wp.dir = Vector2(float(v[2]), float(v[3]))
+							if v.size() > 4:
+								wp.secs = float(v[4])
+							add_child(wp)
 							return
 						if arg == "--solids-check" and sh.interior:
 							# Dev: where a body standing on each room's centre is pushed.

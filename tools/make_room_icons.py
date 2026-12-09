@@ -98,6 +98,10 @@ def glyph(name):
         circ(d, .5, .5, .12, fill=None, outline=W, width=int(.035 * S))
         line(d, [(.5, .5), (.69, .34)], .045)
         circ(d, .6, .6, .035)
+    elif name == "control":       # monitor wall: four screens
+        for (x, y) in [(.27, .3), (.52, .3), (.27, .53), (.52, .53)]:
+            rect(d, x, y, x + .21, y + .17, r=.02)
+        rect(d, .44, .74, .56, .8)
     elif name == "extinguisher":  # bottle + spray
         rect(d, .38, .36, .56, .76, r=.04)
         rect(d, .43, .27, .51, .36)
@@ -173,7 +177,7 @@ def soft(name, noise=0.0, seed=1):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for g in ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
-              "o2", "scanner", "extinguisher", "hatch", "cargo", "jump", "gear", "wrench", "flame", "crack"]:
+              "o2", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear", "wrench", "flame", "crack"]:
         save(glyph(g), "icon_" + g)
     save(disc(), "disc")
     soft("soft_glow")

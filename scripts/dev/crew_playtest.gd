@@ -74,6 +74,11 @@ func _physics_process(delta: float) -> void:
 	_stats.walked_m += ctl._walk_pos.distance_to(_last_pos) if _last_pos != Vector3.ZERO else 0.0
 	if _job.is_empty() or _t - float(_job.start) > 60.0:
 		if not _job.is_empty():
+			var ua: Dictionary = Interior.use_action(s, ctl._walk_pos, me, arena.crew, multiplayer.get_unique_id())
+			_say("timeout at %s (tile %s) path left %s, USE here: %s %s, carry %s" % [ctl._walk_pos, Interior.tile_of(ctl._walk_pos), _path, ua.get("do", ""), ua.get("module", -1), me.get("carry", 0)])
+			if _job.has("module"):
+				var jm: int = _job.module
+				_say("  job module %d %s cells %s hp %.0f wants %s reach %.2f online %s" % [jm, s.types[jm], s.cells_of(jm), s.hp[jm], s.cell_sink_wants(jm) if s.has_method("cell_sink_wants") else "?", Interior._reach_dist(s, ctl._walk_pos, jm), s.is_online(jm)])
 			_end_job(false, "timed out")
 		_job = _next_job(s, me)
 		if _job.is_empty():
@@ -128,6 +133,11 @@ func _next_job(s: Node, me: Dictionary) -> Dictionary:
 
 
 func _stand_tile(s: Node, i: int) -> Vector3i:
+	# A walkable cell of the part itself first (its station room; a turned
+	# thruster has it in its second cell), else the nearest walkable tile.
+	for c: Vector3i in s.cells_of(i):
+		if Interior.walkable(s, c):
+			return c
 	return Interior.nearest_walkable(s, s.cells[i])
 
 
@@ -204,11 +214,13 @@ func _do_job(s: Node, me: Dictionary, ctl: Node, delta: float) -> void:
 	if _job.kind in ["battery", "plug", "repair", "extinguisher"]:
 		var mi: int = _job.module
 		var want_do: String = {"battery": "take_cell", "plug": "plug", "extinguisher": "take_ext"}.get(_job.kind, "")
+		# Only "at the job" when the key really acts on it here (else the
+		# bot held E at a gun someone else had already filled).
 		if _job.kind == "repair":
-			at_job = at_job or Interior.work_target(s, pos, true) == mi
+			at_job = Interior.work_target(s, pos, true) == mi
 		else:
 			var ua: Dictionary = Interior.use_action(s, pos, me, arena.crew, multiplayer.get_unique_id())
-			at_job = at_job or (ua.get("do", "") == want_do and ua.get("module", -1) == mi)
+			at_job = ua.get("do", "") == want_do and ua.get("module", -1) == mi
 	if at_job:
 		ctl.bot_move = Vector2.ZERO
 		var key: int = Keybinds.key("fix") if _job.kind in ["fire", "breach", "repair"] else Keybinds.key("use")
@@ -222,6 +234,20 @@ func _do_job(s: Node, me: Dictionary, ctl: Node, delta: float) -> void:
 	if not _path.is_empty() and Interior.tile_of(pos) == _path[0]:
 		_path.pop_front()
 	if _path.is_empty():
+		# Arrived but the job is not offered here: if the system no longer
+		# needs it (someone else served it), drop the job; else step to the
+		# part's centre.
+		if _job.kind == "plug" and _job.has("module") and s.has_method("cell_sink_wants") and not s.cell_sink_wants(_job.module):
+			_end_job(true, "no longer needed")
+			return
+		var tc := Interior.tile_center(_job.tile)
+		var dd := tc - pos
+		dd.y = 0.0
+		if dd.length() > 0.3:
+			ctl._walk_yaw = atan2(-dd.x, -dd.z)
+			ctl.bot_move = Vector2(0, -1)
+		else:
+			ctl.bot_move = Vector2.ZERO
 		return
 	var nxt: Vector3i = _path[0]
 	var here := Interior.tile_of(pos)

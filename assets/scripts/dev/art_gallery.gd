@@ -36,6 +36,7 @@ func _ready() -> void:
 		"crew": _crew()
 		"poses": _poses()
 		"station": _station()
+		"fx2": _fx2()
 		"tractor": _tractor()
 		"room": _room()
 		"cutaway": _cutaway()
@@ -249,6 +250,27 @@ func _crew() -> void:
 	cam.fov = 50
 
 
+func _fx2() -> void:
+	# beam-in (teleport) and shot pops, mid-effect; plus the new part models.
+	WorldArt.build(root3d, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.6, 0.6)})
+	var av := Art.avatar(0)
+	av.root.position = Vector3(-4, 0.9, 0)
+	root3d.add_child(av.root)
+	ArtFx.beam_in(root3d, Vector3(-4, 0, 0), 3.0, 1.2)
+	for k in 3:
+		ArtFx.shot_pop(root3d, Vector3(2 + k * 3, 3, -2), 0.6 + 0.4 * k)
+	var x := -10.0
+	for t in ["laser_rapid", "teleporter", "teleporter_l", "dock_spike"]:
+		var p := Art.make_part(t, 0, Art.body_material(Color(0.6, 0.6, 0.6)))
+		p.root.scale = Vector3.ONE * 3.0
+		p.root.position = Vector3(x, 1.5, 4)
+		root3d.add_child(p.root)
+		x += 4.0
+	cam.position = Vector3(0, 6, 12)
+	cam.look_at(Vector3(-1, 1.5, 0))
+	cam.fov = 50
+
+
 func _tractor() -> void:
 	# Collector part with three tractor beams pulling ore chunks in.
 	WorldArt.build(root3d, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.6, 0.6)})
@@ -301,7 +323,7 @@ func _poses() -> void:
 	var rows := [["", 0.0, "", ""], ["", 1.0, "", ""], ["shoulder", 0.6, "cell", "shoulder"],
 		["shoulder", 0.0, "crate", "shoulder"], ["plug", 0.7, "cell", "hand_r"],
 		["repair", 0.0, "repair_tool", "hand_r"], ["extinguish", 0.0, "extinguisher", "carry"],
-		["sit", 0.0, "", ""]]
+		["", 0.6, "pile4", "pile"]]
 	for i in rows.size():
 		var r: Array = rows[i]
 		var av := Art.avatar(i % 3)
@@ -309,6 +331,13 @@ func _poses() -> void:
 		av.root.position.x += (i - 3.5) * 1.3
 		av.root.rotation.y = PI * 0.82
 		Art.avatar_pose(av, 1.0, r[1], r[0])
+		if r[2] == "pile4":
+			# four batteries on the carry frame: 2 x 2, two layers
+			for k in 4:
+				var c := Art.prop("cell")
+				c.position = Vector3(-0.09 + 0.18 * (k % 2), 0.17 + 0.37 * (k / 2), 0.0)
+				(av.pile as Node3D).add_child(c)
+			continue
 		if r[2] != "":
 			var pr := Art.prop(r[2])
 			if r[2] == "cell":
@@ -348,8 +377,8 @@ func _poses() -> void:
 			return
 		"behind":
 			# the close crew camera: behind and above the carrying crew
-			cam.position = Vector3(-1.2, 2.2, -2.2)
-			cam.look_at(Vector3(-1.3, 0.0, 0.3))
+			cam.position = Vector3(3.6, 2.2, -2.2)
+			cam.look_at(Vector3(3.9, 0.0, 0.3))
 			cam.fov = 50
 			return
 		"close":

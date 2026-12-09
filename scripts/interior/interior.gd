@@ -797,16 +797,41 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 			mx = Vector3i(maxi(mx.x, c.x), 0, maxi(mx.z, c.z))
 	if mx.x >= mn.x:
 		foot = Vector2i(mx.x - mn.x + 1, mx.z - mn.z + 1)
-	var machine := RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+	var machine := {}
+	var plan := {}
+	var size: Vector3i = ship.sizes[i]
+	if RoomArt.PLAN_ART and Doorways.walkable_type(type):
+		# Machinery on the part's floor plan (FloorPlan "x" spots).
+		var base: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+		var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
+		var facing: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+		plan = FloorPlan.of_part(type, size, rot, facing)
+		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+	else:
+		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
 	node.position = floor_center
-	if foot == Vector2i(1, 1):
+	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
 	icon.root.position = floor_center + Vector3(-TILE * 0.18 * foot.x, 0, TILE * 0.22 * foot.y)
+	if not plan.is_empty():
+		# The icon lies on open floor nearest the room's middle, never under
+		# a machine or on the station spot.
+		var w := size.x * FloorPlan.SPOTS
+		var h := size.z * FloorPlan.SPOTS
+		var best := Vector2(INF, INF)
+		for sp: Vector2i in plan:
+			if plan[sp] == ".":
+				var o := Vector2((sp.x - (w - 1) * 0.5) * FloorPlan.SPOT, (sp.y - (h - 1) * 0.5) * FloorPlan.SPOT)
+				if o.length() < best.length() - 0.01 or (absf(o.length() - best.length()) < 0.01 and o.y > best.y):
+					best = o
+		if best.x < INF:
+			icon.root.position = floor_center + Vector3(best.x, 0, best.y)
+		icon.root.scale = Vector3.ONE * (0.8 if foot.x * foot.y == 1 else 0.6)
 	root.add_child(icon.root)
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
@@ -983,7 +1008,7 @@ func _update_near_labels() -> void:
 ## Machinery you cannot walk through (client side: you move yourself, the
 ## host trusts it). Pieces near a doorway or hatch stay walk-through so no
 ## machine can wall a door off. Knob: MACHINES_SOLID.
-const MACHINES_SOLID := true
+const MACHINES_SOLID := false   # FloorPlan "x" spots are the solid machinery now (layouts); mesh solids disagreed with them (QA r2: trapped in the Vanguard bridge)
 var _solids: Dictionary = {}   # Vector3i tile -> Array[Rect2] (interior x/z)
 
 

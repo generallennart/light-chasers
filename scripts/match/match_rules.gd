@@ -140,17 +140,47 @@ func _spawn_teams() -> void:
 		cores[t].base = base_id
 		cores[t].pos = op
 		var side := inward.cross(Vector3.UP).normalized()
+		var base_r: float = arena.ships[base_id].radius
+		var row := []
 		for k in per_team:
-			var pos := op + inward * 140.0 + side * (k - (per_team - 1) * 0.5) * 45.0
 			var d: String = STARTERS[k % STARTERS.size()]
-			arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), pos, yaw)
+			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw))
+		_lay_out(row, op, inward, side, base_r, 1.0)
 		var n_spare := spare_count(per_team)
+		var parked := []
 		for k in n_spare:
-			var pos := op - inward * 110.0 + side * (k - (n_spare - 1) * 0.5) * 45.0
 			var d: String = STARTERS[(k + 1) % STARTERS.size()]
-			var id: int = arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), pos, yaw)
+			var id: int = arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op - inward * 300.0, yaw)
 			spares[id] = true
+			parked.append(id)
+		_lay_out(parked, op, inward, side, base_r, -1.0)
 		arena.log_event("team_spawned", {"team": t, "system": galaxy.system(sys).name, "ships": per_team, "spares": n_spare})
+
+
+## Puts a row of freshly spawned ships beside the Outpost (dir 1 in front,
+## -1 behind) with SPAWN_GAP metres of clear space between hulls, so ships
+## never touch at spawn (QA round 2: a 4 m/s bump at 3 s killed a helm).
+const SPAWN_GAP := 40.0
+
+
+func _lay_out(ids: Array, op: Vector3, inward: Vector3, side: Vector3, base_r: float, dir: float) -> void:
+	if ids.is_empty():
+		return
+	var widest := 0.0
+	var total := 0.0
+	for id in ids:
+		var r: float = arena.ships[id].radius
+		widest = maxf(widest, r)
+		total += r * 2.0
+	total += SPAWN_GAP * (ids.size() - 1)
+	var centre_line: Vector3 = op + inward * dir * (base_r + widest + SPAWN_GAP * 1.5)
+	var x := -total * 0.5
+	for id in ids:
+		var s = arena.ships[id]
+		x += s.radius
+		s.global_position = centre_line + side * x
+		s.velocity = Vector3.ZERO
+		x += s.radius + SPAWN_GAP
 
 
 ## Starters must be able to jump (bible). Until the presets carry a jump
@@ -354,6 +384,16 @@ func on_ship_destroyed(s: Node) -> void:
 	spares.erase(s.ship_id)
 
 
+## A player who is dead or whose ship is gone (needs a spare or a crew seat).
+func _shipless(c: Dictionary) -> bool:
+	if float(c.get("dead", 0.0)) > 0.0:
+		return true
+	var sh = arena.ships.get(int(c.get("ship", 0)))
+	var wk = arena.ships.get(int(c.get("walk", 0)))
+	# Waking at the clone bay puts you on the Outpost: still shipless.
+	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
+
+
 ## Bot crews respawn too: when a team flown by bots has fewer ships out than
 ## it started with, a bot takes a spare from the base (like a player would).
 func _step_bot_spares() -> void:
@@ -365,19 +405,26 @@ func _step_bot_spares() -> void:
 			continue
 		var active := 0
 		var spare_id := 0
+		var n_spares := 0
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.team != t or not s.alive or is_base(s):
 				continue
 			if spares.has(id):
 				spare_id = id
+				n_spares += 1
 			else:
 				active += 1
 		var humans := 0
+		var shipless := 0
 		for p in arena.crew:
 			if arena.crew[p].team == t:
 				humans += 1
-		if spare_id != 0 and active < per and humans < per:
+				if _shipless(arena.crew[p]):
+					shipless += 1
+		# Spares are held for players first (QA round 2: a bot took the only
+		# spare while a player was dead).
+		if spare_id != 0 and active < per and humans < per and n_spares > shipless:
 			spares.erase(spare_id)
 			arena.log_event("spare_taken", {"team": t, "ship": arena.ships[spare_id].display_name()})
 
@@ -604,13 +651,22 @@ func _step_reveals() -> void:
 			reveal_pos.erase(t)
 
 
-# --- Home advantage: the base repairs friendly ships within 1 km --------------------
+# --- Home advantage: a docked-only repair service -------------------------------
+# A friendly ship parked against its Outpost (hulls within DOCK_GAP) gets ONE
+# damaged part mended at a time, slowly (lobby "home_repair" HP/s, default
+# OutpostDesign.REPAIR_RATE; 0 = off). Nothing is refilled: energy and ammo
+# stay crew work. Was: every part of every ship within 1 km at 10 HP/s plus
+# supply refill, which made defenders unkillable (loop soak, 2026-12-09;
+# G Q22 "nothing recharges by itself"). Provisional: asked the vision thread.
 
 func _step_repairs(delta: float) -> void:
 	_repair_clock -= delta
 	if _repair_clock > 0.0:
 		return
 	_repair_clock = 1.0
+	var rate := float(Net.settings.get("home_repair", OutpostDesign.REPAIR_RATE))
+	if rate <= 0.0:
+		return
 	for id in arena.ships:
 		var b = arena.ships[id]
 		if not b.alive or not is_base(b) or not b.has_power():
@@ -619,12 +675,20 @@ func _step_repairs(delta: float) -> void:
 			var s = arena.ships[id2]
 			if s == b or not s.alive or s.team != b.team or is_base(s):
 				continue
-			if s.global_position.distance_to(b.global_position) > OutpostDesign.REPAIR_RANGE:
+			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
+			# The most damaged part first (by share of its HP).
+			var worst := -1
+			var worst_f := 1.0
 			for i in s.hp.size():
-				if s.hp[i] < s.max_hp[i]:
-					s.heal_module(i, OutpostDesign.REPAIR_RATE)
-			Supply.fill_all(s, 0.1)
+				if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i]:
+					continue
+				var f: float = s.hp[i] / s.max_hp[i]
+				if f < worst_f:
+					worst_f = f
+					worst = i
+			if worst >= 0:
+				s.heal_module(worst, rate)
 
 
 # --- Elimination and the win --------------------------------------------------------
@@ -705,7 +769,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 		dest = galaxy.jump_point(here, path[0])
 		if s.global_position.distance_to(dest) < Galaxy.JUMP_RANGE * 0.8:
 			var h := {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": s.inputs.get("helm", {}).get("volley", 0)}
-			if "jump_charge" in s:
+			if "jump_charge" in s and ShipSystems.can_jump_size(s) == "":
 				# The real jump drive (systems.gd): a press starts the charge.
 				if s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
 					s.jump_target = path[0]
@@ -873,7 +937,8 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			turn.x = -0.5 if rel.y > 0.0 else 0.5
 			move.z = -0.3
 			break
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley}
+	# Long legs: cruise like a player holding Space (it drops near enemies).
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > 1500.0 and local.z < -0.9}
 
 
 # --- CI test: --galaxy-test ------------------------------------------------------

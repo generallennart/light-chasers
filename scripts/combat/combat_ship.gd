@@ -42,6 +42,9 @@ var shield_hp := 0.0
 var shield_max := 0.0
 var alive := true
 var aim_gun1 := Vector3.FORWARD
+var aim_control := Vector3.FORWARD   # control room aiming its linked guns (ControlLinks)
+## Host, this tick: the control room fires its linked guns (ControlLinks).
+var control_guns := false
 var aim_gun2 := Vector3.FORWARD
 var aim_gun3 := Vector3.FORWARD
 var aim_gun4 := Vector3.FORWARD
@@ -82,6 +85,8 @@ var online_bits: PackedByteArray = []:
 var cp_mode := 0
 ## Host: players and seat bots aboard (the arena sets it every tick). Synced.
 var crew_aboard := 0
+## The arena (set with the interior), for crew lookups like control_manned.
+var arena_node: Node
 ## Host: someone (player or bot) sits in the pilot seat. Synced.
 var helm_manned := false
 ## Host: seconds the pilot seat has been empty (systems hold for a while).
@@ -207,7 +212,7 @@ func setup(data: Dictionary) -> void:
 		var is_ghost: bool = c.size() > 7 and c[7]
 		ghost.append(1 if is_ghost else 0)
 		var zoned: bool = c[0] == "cargo" and str(c[4]).begins_with("z")
-		seat_of.append("" if zoned else c[4])
+		seat_of.append("control" if Defs.family(c[0]) == "control" else ("" if zoned else c[4]))
 		zone_of.append(c[4] if zoned else "")
 		facing_of.append(c[5] if c.size() > 5 else "")
 		var m: float = Defs.part_hp(c[0])
@@ -266,6 +271,35 @@ func display_name() -> String:
 
 func seats() -> Array:
 	return design.seats
+
+
+## Control room (G answer 28): is `kind` ("doors", "cameras", "drones",
+## "scanners", "guns", "mining") run from a MANNED, working, online control
+## seat right now? Host and clients (crew is synced).
+func control_manned(kind: String) -> bool:
+	var a = arena_node
+	if a == null or not ("crew" in a):
+		return false
+	var manned := false
+	for p in a.crew:
+		if a.crew[p].get("ship", 0) == ship_id and a.crew[p].get("seat", "") == "control":
+			manned = true
+	if not manned:
+		return false
+	for i in types.size():
+		if Defs.family(types[i]) == "control" and hp[i] > 0.0 and is_online(i) and kind in Defs.MODULES[types[i]].get("controls", []):
+			return true
+	return false
+
+
+## Link range in cells of the best working control part that runs `kind`
+## (0 = none). For the weapons thread's linked guns / mining lasers.
+func control_link_range(kind: String) -> int:
+	var best := 0
+	for i in types.size():
+		if Defs.family(types[i]) == "control" and hp[i] > 0.0 and kind in Defs.MODULES[types[i]].get("controls", []):
+			best = maxi(best, int(Defs.MODULES[types[i]].get("link_range", 0)))
+	return best
 
 
 # --- Visuals ------------------------------------------------------------------
@@ -481,7 +515,7 @@ func seat_charge(seat: String) -> float:
 	var best := 0.0
 	var any := false
 	for i in types.size():
-		if seat_of[i] == seat and hp[i] > 0.0 and is_online(i) and Defs.MODULES[types[i]].has("weapon"):
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon") and ControlLinks.gun_seat(self, i, control_guns) == seat and is_online(i):
 			any = true
 			best = maxf(best, charges[i] if i < charges.size() else 1.0)
 	return best if any else 0.0
@@ -492,7 +526,7 @@ func seat_full_charge(seat: String) -> float:
 	var low := 1.0
 	var any := false
 	for i in types.size():
-		if seat_of[i] == seat and hp[i] > 0.0 and is_online(i) and Defs.MODULES[types[i]].has("weapon"):
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon") and ControlLinks.gun_seat(self, i, control_guns) == seat and is_online(i):
 			any = true
 			low = minf(low, charges[i] if i < charges.size() else 1.0)
 	return low if any else 0.0
@@ -501,7 +535,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end"]:
 		cfg.add_property(NodePath("." + p))
@@ -559,6 +593,7 @@ func _aim_for(seat: String) -> Vector3:
 		"gun2": return aim_gun2
 		"gun3": return aim_gun3
 		"gun4": return aim_gun4
+		"control": return aim_control
 		"helm": return -global_basis.z
 	return Vector3.ZERO
 
@@ -793,7 +828,8 @@ func simulate(delta: float, arena: Node) -> void:
 	shield_hp = total
 
 	# Aim and weapons.
-	for g in ["gun1", "gun2", "gun3", "gun4"]:
+	control_guns = control_manned("guns")
+	for g in ["gun1", "gun2", "gun3", "gun4", "control"]:
 		var gi: Dictionary = inputs.get(g, {})
 		if gi.has("aim") and not ShipSystems.stunned(self, g):
 			set("aim_" + g, gi.aim)
@@ -825,7 +861,8 @@ func simulate(delta: float, arena: Node) -> void:
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
 			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
-		if array_on and array_mod == i and seat_of[i] in volley_seats:
+		var gseat := ControlLinks.gun_seat(self, i, control_guns) if def.has("weapon") else seat_of[i]
+		if array_on and array_mod == i and gseat in volley_seats:
 			array_on = false   # a click on a burning beam array switches it off
 			continue
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
@@ -833,9 +870,9 @@ func simulate(delta: float, arena: Node) -> void:
 		if def.has("point_defense"):
 			cooldown[i] = arena.point_defense(self, i)
 			continue
-		if not def.has("weapon") or not seat_of[i] in volley_seats:
+		if not def.has("weapon") or not gseat in volley_seats:
 			continue
-		var seat := seat_of[i]
+		var seat := gseat
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())

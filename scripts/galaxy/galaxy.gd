@@ -702,7 +702,9 @@ func begin_jump(ship: Node, to := -1) -> String:
 	var why := jump_allowed(ship)
 	if why != "":
 		return why
-	if "jump_charge" in ship:
+	# Every ship has the drive fields now; only one with a working drive part
+	# charges through it. Without one, this slower fallback charge applies.
+	if "jump_charge" in ship and ShipSystems.can_jump_size(ship) == "":
 		return "use the hyperdrive"
 	var t := JUMP_CHARGE if jump_fuel_ok(ship) else 60.0
 	jumping[ship.ship_id] = {"t": t, "to": to}

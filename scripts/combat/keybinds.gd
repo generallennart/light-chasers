@@ -5,19 +5,20 @@ class_name Keybinds
 ## Code asks Keybinds.key("use") instead of a hard keycode, and player text
 ## asks Keybinds.label("use") so hints always show the key the player set.
 ##
-## PROVISIONAL (not yet answered by G, vision thread is asking): which key
-## mans a station. Default G, kept as its own binding so it can be swapped.
+## G 2026-12-09 20:07 on the man-station key: "you can make it Q or F. I
+## think these are flexible anyways" -> Q (F is ladder up). Doors are worked
+## with USE at the door.
 
 const PATH := "user://keybinds.cfg"
 
 ## Order = order in the settings list.
 const ACTIONS := [
-	["use", "Use / pick up / plug in / put back", KEY_E],
+	["use", "Use / pick up / plug in / put back / open a door", KEY_E],
 	["fix", "Repair, fight fire, patch breach (hold)", KEY_R],
-	["man", "Man or leave the station you stand at", KEY_G],
+	["man", "Man or leave the station you stand at", KEY_Q],
 	["ladder_up", "Climb ladder up", KEY_F],
 	["ladder_down", "Climb ladder down", KEY_C],
-	["door", "Open / close the door or hatch you stand at", KEY_Q],
+	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 ]
 
 static var _map: Dictionary = {}
@@ -93,10 +94,11 @@ static func save() -> void:
 	cf.save(PATH)
 
 
-## Replace {use} {fix} {man} {ladder_up} {ladder_down} {door} in player text
-## with the bound key names.
+## Replace {use} {fix} {man} {ladder_up} {ladder_down} {lockdown} in player
+## text with the bound key names ({door} = the use key).
 static func fmt(t: String) -> String:
 	_ensure()
+	t = t.replace("{door}", "{use}")
 	for a in _map:
 		t = t.replace("{" + a + "}", label(a))
 	return t

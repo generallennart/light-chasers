@@ -136,18 +136,23 @@ func _storage_checks(f: Node) -> void:
 		if Defs.family(f.types[i]) == "cargo":
 			cells += f.cells_of(i).size()
 	var total := st.squares_total(f)
-	_check(total == cells * Items.SQUARES_PER_CELL and total >= 2, "storage: %d cargo cells give %d squares" % [cells, total])
+	var zs: Array = st.zones(f)
+	_check(total == cells * Items.SQUARES_PER_CELL and zs.size() >= 1, "storage: %d cargo cells form %d storage(s), %d squares" % [cells, zs.size(), total])
 	st.put(f, "ferrite", 2)
-	st.put(f, "shell", 2)
-	_check(st.squares_used(f) == 2, "storage: 2 Ferrite and 2 shells take 2 squares, not 1")
-	_check(is_equal_approx(st.room_for(f, "ferrite"), Items.per_square("ferrite") - 2 + (total - 2) * Items.per_square("ferrite")), "storage: Ferrite fills its own started square first")
+	_check(st.squares_used(f) == zs[0].squares, "storage: 2 Ferrite take a whole storage (one kind per storage)")
+	_check(is_equal_approx(st.room_for(f, "ferrite"), total * Items.per_square("ferrite") - 2), "storage: Ferrite can still fill every storage")
+	if zs.size() >= 2:
+		st.put(f, "shell", 2)
+		_check(st.squares_used(f) == zs[0].squares + zs[1].squares, "storage: shells open a second storage")
+	else:
+		_check(st.room_for(f, "shell") == 0.0, "storage: one storage holding Ferrite has no room for shells")
 	st.put(f, "ferrite", 1e6)
-	_check(st.room_for(f, "shell") == Items.per_square("shell") - 2 and st.room_for(f, "volatiles") == 0.0, "storage: a full hold has no square for a new kind, only room in the shells' own square")
+	_check(st.room_for(f, "volatiles") == 0.0, "storage: a full hold has no storage for a new kind")
 	var peer := 9001
 	arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": f.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	var bay := -1
 	for i in f.types.size():
-		if Defs.family(f.types[i]) == "cargo":
+		if Defs.family(f.types[i]) == "cargo" and "ferrite" in st.kinds_at(f, i):
 			bay = i
 	var before := st.count(f, "ferrite")
 	_check(st.pick_up(peer, f, bay) and arena.crew[peer].item.get("n", 0.0) == Items.per_hand(arena.crew[peer].item.get("kind", "")), "storage: a crew member picks up one hand load (%s)" % str(arena.crew[peer].item))
@@ -213,6 +218,9 @@ func _trade_test() -> void:
 		st.quests.clear()
 		var q := {"id": 999, "kind": "deliver", "item": want, "n": 20.0, "reward": 100.0, "until": econ.time + 300.0, "text": "test delivery"}
 		st.quests.append(q)
+		# One kind per storage room: empty the small test hold first.
+		for k in Storage.current.store(s.ship_id).keys():
+			Storage.current.take(s, k, 1e9)
 		Storage.current.put(s, want, 20)
 		m.auto_turn_in()
 		_check(st.quests.is_empty() and m.team_scrip(0) >= 100.0 and Storage.current.count(s, want) == 0.0, "docking with the goods completes a delivery contract (+100 Scrip)")

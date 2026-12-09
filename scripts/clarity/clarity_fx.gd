@@ -389,6 +389,12 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	mat.no_depth_test = true
 	mat.render_priority = 4
 	mat.albedo_color = Color(col, 0.95)
+	# Fade out near the lens: from the close crew camera a pin on your own
+	# hull was a giant ring across the screen (QA r2). Gone under 6 m,
+	# full from 18 m (pilot and gunner views sit further out).
+	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	mat.distance_fade_min_distance = 6.0
+	mat.distance_fade_max_distance = 18.0
 	ring.material_override = mat
 	ring.rotation_degrees.x = 90.0
 	root.add_child(ring)

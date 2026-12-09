@@ -111,7 +111,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 			s.store[i] -= 1.0
 		var to := _target_tile(t, s.target_module)
 		arena._put_on_foot(peer, t.ship_id, Interior.tile_center(to))
-		arena._explode.rpc(t.global_transform * Interior.tile_center(to), 0.6)
+		arena.beam_fx.rpc(t.global_transform * Interior.tile_center(to))
 		arena.log_event("teleported", {"peer": peer, "on": t.display_name()})
 		arena._warn_team(t.team, "ALARM", "BOARDERS beamed aboard!")
 		arena._sync_crew.rpc(arena.crew)
