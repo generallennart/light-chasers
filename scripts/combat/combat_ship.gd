@@ -482,11 +482,16 @@ func _process(delta: float) -> void:
 		var b: Node3D = _barrels[i]
 		if b == null:
 			continue
+		# A barrel tracks the seat's aim only inside its firing arc; out of arc
+		# it rests along its facing, so it never looks like it can shoot there.
 		var aim := _aim_for(seat_of[i])
+		var local := Gunnery.gun_dir(self, i)
 		if aim != Vector3.ZERO:
-			var local := (global_basis.inverse() * aim).normalized()
-			if local.length() > 0.1 and absf(local.dot(Vector3.UP)) < 0.98:
-				b.basis = Basis.looking_at(local, Vector3.UP)
+			var dir := Gunnery.fire_dir(self, i, aim.normalized())
+			if Gunnery.in_arc(self, i, dir):
+				local = (global_basis.inverse() * dir).normalized()
+		if local.length() > 0.1:
+			b.basis = Basis.looking_at(local, Vector3.UP if absf(local.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
 
 
 func _aim_for(seat: String) -> Vector3:

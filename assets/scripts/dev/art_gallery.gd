@@ -152,7 +152,29 @@ func _save(path: String) -> void:
 
 
 func _ship() -> void:
+	# One ship close up: --design=NAME (presets or user://designs), --yaw=DEG.
 	_env()
+	var design := "Ranger"
+	var yaw := 35.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--design="):
+			design = a.substr(9)
+		if a.begins_with("--yaw="):
+			yaw = float(a.substr(6))
+	var s := CombatShip.new()
+	s.setup({"id": 1, "team": 0, "design": design, "pos": Vector3.ZERO})
+	root3d.add_child(s)
+	s.set_view_team(0)
+	var mid := Vector3.ZERO
+	for i in s.cells.size():
+		mid += s.cell_pos(i) / s.cells.size()
+	var r := 8.0
+	for i in s.cells.size():
+		r = maxf(r, (s.cell_pos(i) - mid).length() + 3.0)
+	cam.position = mid + Vector3(sin(deg_to_rad(yaw)), 0.7, cos(deg_to_rad(yaw))) * r * 1.5
+	cam.look_at(mid)
+	cam.fov = 45
+	cam.far = 20000
 
 
 func _process(_delta: float) -> void:
