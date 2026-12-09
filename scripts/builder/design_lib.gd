@@ -55,7 +55,7 @@ const BIBLE := {
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
 	"o2": {"value": 35, "cp": 0}, "extinguisher": {"value": 8, "cp": 0}, "hatch": {"value": 12, "cp": 0},
-	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
+	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 40, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
 	"halberd": {"value": 130, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
 	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6},
@@ -81,7 +81,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"*": "core_s", "=": "thruster_s", "/": "wedge", "^": "nose", "%": "storage_l",
 	# Prototype weapon variants.
 	"l": "laser_lite", "w": "laser_m", "x": "laser_l", "c": "cannon_lite", "g": "cannon_m", "n": "cannon_l",
-	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l"}
+	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l",
+	# Mining loop: collector (tractor beams for drifting ore).
+	"&": "collector"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
@@ -256,7 +258,7 @@ const CLASS_CP_WEIGHT := 1.0
 ## Parts the bank code does not drain yet (economy runs them at fixed rates)
 ## use UNDRAINED_POWER, same units, so farmers can still be technical
 ## Behemoths. Remove an entry once that part really drains the banks.
-const UNDRAINED_POWER := {"mining": 20.0, "refinery": 30.0, "yard": 45.0}
+const UNDRAINED_POWER := {"mining": 20.0, "collector": 10.0, "refinery": 30.0, "yard": 45.0}
 
 
 ## Bank units per minute that one running part of this type drains.

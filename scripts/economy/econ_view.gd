@@ -109,7 +109,7 @@ func _update_rocks() -> void:
 	for i in nodes.size():
 		var r: Dictionary = econ.rock_info[i]
 		var rock: Node3D = nodes[i]
-		if r.start <= 0.0:
+		if r.start <= 0.0 or rock == null or rock.has_meta("chunked"):
 			continue
 		var frac: float = clampf(r.amount / r.start, 0.0, 1.0)
 		# Mined rocks shrink, and an empty one turns dull and loses its studs.
@@ -168,6 +168,8 @@ func _draw_beams() -> void:
 				continue
 			to = arena().rocks[b[3]][0]
 			to = to + (from - to).normalized() * arena().rocks[b[3]][1] * 0.8
+			if b.size() > 4:
+				to = b[4]   # the chunk being cut
 			col = EconDefs.MATERIALS.get(econ.rock_info[b[3]].material, EconDefs.MATERIALS.ferrite).color
 		else:
 			if not _wreck_nodes.has(b[3]):
