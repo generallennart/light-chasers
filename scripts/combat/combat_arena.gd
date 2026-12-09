@@ -53,6 +53,7 @@ var controller: Node
 
 
 func _ready() -> void:
+	Gunnery.arena = self
 	if multiplayer.is_server() or Net.settings_received:
 		_build_for_mode()
 	else:
@@ -112,6 +113,13 @@ func _ready() -> void:
 		var st: Node = load("res://scripts/dev/systems_test.gd").new()
 		st.arena = self
 		add_child(st)
+	if "--arc-report" in OS.get_cmdline_user_args():
+		load("res://scripts/dev/weapons_test.gd").arc_report(self)
+		get_tree().quit(0)
+	if "--weapons-test" in OS.get_cmdline_user_args():
+		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
+		wt.arena = self
+		add_child(wt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sim="):
 			get_tree().create_timer(float(a.trim_prefix("--sim=")), true, true).timeout.connect(func(): get_tree().quit(0))
@@ -212,7 +220,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a in ["--smoke-test", "--crew-test", "--systems-test", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1286,7 +1294,9 @@ func _step_projectiles(delta: float) -> void:
 			if hit:
 				break
 			var s = ships[sid]
-			if s.team == p.team or not s.alive:
+			# Full friendly fire (G): shots hit allies like enemies; only the
+			# ship that fired is safe (its guns cannot shoot through it).
+			if not s.alive or s.ship_id == p.owner or (s.team == p.team and not Gunnery.friendly_fire()):
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
@@ -1310,12 +1320,14 @@ func _step_projectiles(delta: float) -> void:
 					hit = true
 				elif m >= 0:
 					_first_hit[sid] = _first_hit.get(sid, _time)
-					var before: float = s.hp[m]
-					s.damage_module(m, w.damage, w.splash, self)
-					Hazards.on_hit(s, m, p.weapon, s.last_ray_cell)
+					var ray_cell: Vector3i = s.last_ray_cell
+					# Pierce: the shot goes on through parts, armour soaks.
+					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self)
+					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
-					_impact.rpc(s.global_transform * s.cell_pos(m), IMPACT_HULL, p.owner, p.team, p.seat, sid, m,
-						before - s.hp[m], s.hp[m] <= 0.0)
+					for h in hits:
+						_impact.rpc(s.global_transform * s.cell_pos(h[0]), IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
+							h[1], h[2])
 					_tell_shooters(p.owner, sid, 0)
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
@@ -1337,24 +1349,46 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	p.vel = p.vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
 
 
-## Point defence: shoots the nearest enemy rocket in range. Returns true if it fired.
-func point_defense(ship: Node, module: int) -> bool:
+## Point defence: shoots the nearest enemy missile, pod or probe in range.
+## Flak (pd_l) bursts there and hurts everything within pd_burst metres.
+## Returns the cooldown it needs, or 0.0 if it found nothing to shoot.
+func point_defense(ship: Node, module: int) -> float:
+	var d: Dictionary = Defs.MODULES[ship.types[module]]
+	var rng: float = d.get("pd_range", Defs.PD_RANGE)
+	var dmg: float = d.get("pd_damage", Defs.PD_DAMAGE)
+	var burst: float = d.get("pd_burst", 0.0)
 	var origin: Vector3 = ship.global_transform * ship.cell_pos(module)
+	var best := INF
+	var at := Vector3.ZERO
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
-		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and origin.distance_to(p.pos) < Defs.PD_RANGE:
-			p.hp -= 4.0
-			_tracer_fx.rpc(origin, p.pos)
-			if p.hp <= 0.0 and p.weapon != "rocket":
-				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
-			return true
+		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0:
+			var dd := origin.distance_to(p.pos)
+			if dd < rng and dd < best:
+				best = dd
+				at = p.pos
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
-		if pod.team != ship.team and origin.distance_to(pod.pos) < Defs.PD_RANGE:
-			pod.hp -= 4.0
-			_tracer_fx.rpc(origin, pod.pos)
-			return true
-	return false
+		if pod.team != ship.team:
+			var dd := origin.distance_to(pod.pos)
+			if dd < rng and dd < best:
+				best = dd
+				at = pod.pos
+	if best == INF:
+		return 0.0
+	var reach := maxf(burst, 0.5)
+	for id in _projectiles:
+		var p: Dictionary = _projectiles[id]
+		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0 and p.pos.distance_to(at) <= reach:
+			p.hp -= dmg
+			if p.hp <= 0.0:
+				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
+	for peer in _pods:
+		var pod: Dictionary = _pods[peer]
+		if pod.team != ship.team and pod.pos.distance_to(at) <= reach:
+			pod.hp -= dmg
+	_tracer_fx.rpc(origin, at)
+	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
 
 # --- Visual effects (all peers) ---------------------------------------------------
