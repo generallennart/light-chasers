@@ -34,6 +34,7 @@ func _ready() -> void:
 		"ship": _ship()
 		"shots": _shots()
 		"crew": _crew()
+		"poses": _poses()
 		"room": _room()
 		"cutaway": _cutaway()
 		"icons": _icons()
@@ -244,6 +245,78 @@ func _crew() -> void:
 	cam.position = Vector3(0, 0.6, 5.2)
 	cam.look_at(Vector3(0, 0, 0))
 	cam.fov = 50
+
+
+func _poses() -> void:
+	# Close-camera check: every work pose with its prop, plus rack and socket.
+	# --view=side|back|top
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
+	var floor := MeshInstance3D.new()
+	var fb := BoxMesh.new()
+	fb.size = Vector3(14, 0.1, 6)
+	floor.mesh = fb
+	floor.position.y = -0.95
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.32, 0.33, 0.35)
+	floor.material_override = fm
+	root3d.add_child(floor)
+	var rows := [["", 0.0, "", ""], ["", 1.0, "", ""], ["carry", 0.6, "cell", "carry"],
+		["carry", 0.0, "core", "carry"], ["plug", 0.7, "cell", "hand_r"],
+		["repair", 0.0, "repair_tool", "hand_r"], ["extinguish", 0.0, "extinguisher", "carry"],
+		["sit", 0.0, "", ""]]
+	for i in rows.size():
+		var r: Array = rows[i]
+		var av := Art.avatar(i % 3)
+		root3d.add_child(av.root)
+		av.root.position.x += (i - 3.5) * 1.3
+		av.root.rotation.y = PI * 0.82
+		Art.avatar_pose(av, 1.0, r[1], r[0])
+		if r[2] != "":
+			var pr := Art.prop(r[2])
+			if r[2] == "cell":
+				Art.prop_set_charge(pr, 0.6)
+			Art.avatar_hold(av, pr, r[3])
+	var rack := Art.cell_rack(4)
+	rack.position = Vector3(-2.0, -0.9, -2.0)
+	rack.rotation.y = PI
+	Art.rack_set(rack, [1.0, 0.45, -1.0, 0.1])
+	root3d.add_child(rack)
+	for k in 2:
+		var sock := Art.cell_socket(4)
+		sock.position = Vector3(-0.6 + k * 0.6, 0.2, -2.0)
+		Art.socket_set(sock, 3 if k == 0 else 0, 4, k == 1)
+		sock.rotation.y = PI
+		root3d.add_child(sock)
+	var n := 0
+	for nm in ["ammo_shell", "ammo_rocket", "crate", "extinguisher", "repair_tool", "cell"]:
+		var pr := Art.prop(nm)
+		pr.position = Vector3(3.0 + n * 0.55, -0.6, -1.6)
+		root3d.add_child(pr)
+		n += 1
+	var view := "side"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--view="):
+			view = a.substr(7)
+	match view:
+		"top":
+			cam.position = Vector3(0, 9, 3)
+		"fixtures":
+			cam.position = Vector3(-1.0, 1.3, 0.6)
+			cam.look_at(Vector3(-1.2, -0.1, -2.0))
+			cam.fov = 50
+			for c in root3d.get_children():
+				if c is Node3D and c.name.contains("Crew"):
+					c.visible = false
+			return
+		"close":
+			cam.position = Vector3(0.6, 0.6, 2.6)
+			cam.look_at(Vector3(0.0, 0.0, 0))
+			cam.fov = 40
+			return
+		_:
+			cam.position = Vector3(0, 1.4, 6.8)
+	cam.look_at(Vector3(0, -0.3, -0.6))
+	cam.fov = 55
 
 
 func _room() -> void:

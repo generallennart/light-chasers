@@ -339,69 +339,52 @@ static func part_facing(ship: Node, i: int) -> Vector3:
 	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
 
 
-# --- crew avatar ----------------------------------------------------------------
+# --- crew avatar and props (implementation in CrewArt) -------------------------
 
-const CREW_PATH := "res://assets/models/crew/crew.glb"
-static var _crew_parts: Array = []      # [name, mesh, transform]
 ## Crew are drawn a little larger than life so they read from the cutaway camera.
-const AVATAR_SCALE := 1.2
+const AVATAR_SCALE := CrewArt.AVATAR_SCALE
 
 
-## A crew member (1.8 m, origin at the body centre, faces -Z): work suit,
-## team-painted plates, glowing visor. Returns {root, arm_l, arm_r, leg_l,
-## leg_r}; call avatar_pose() every frame to walk.
+## A crew member (1.8 m, origin at the body centre, faces -Z): work suit with
+## team plates, wraparound visor, elbows and knees. Returns {root, upper,
+## torso, arm_l/r, fore_l/r, leg_l/r, shin_l/r, hand_l, hand_r, carry}.
 static func avatar(team: int) -> Dictionary:
-	if _crew_parts.is_empty() and ResourceLoader.exists(CREW_PATH):
-		var sc: Node = (load(CREW_PATH) as PackedScene).instantiate()
-		for n in sc.find_children("*", "MeshInstance3D", true, false):
-			_crew_parts.append([str(n.name), n.mesh, n.transform])
-		sc.free()
-	# Team suit: light fabric tinted toward the team colour, with a dark ink
-	# outline so a crew member reads against any floor (integration review).
-	var suit := StandardMaterial3D.new()
-	suit.vertex_color_use_as_albedo = true
-	suit.albedo_color = Color(0.82, 0.81, 0.78).lerp(Clarity.hull(team), 0.35)
-	suit.roughness = 0.8
-	var ink := StandardMaterial3D.new()
-	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ink.cull_mode = BaseMaterial3D.CULL_FRONT
-	ink.grow = true
-	ink.grow_amount = 0.025
-	ink.albedo_color = Clarity.hull(team).darkened(0.65)
-	suit.next_pass = ink
-	var plates := body_material(Clarity.hull(team).lightened(0.15))
-	plates.next_pass = ink
-	var root := Node3D.new()
-	root.name = "Crew"
-	root.scale = Vector3.ONE * AVATAR_SCALE
-	root.position.y = 0.9 * (AVATAR_SCALE - 1.0)   # feet stay on the floor
-	var out := {"root": root}
-	for p in _crew_parts:
-		var mi := MeshInstance3D.new()
-		mi.name = p[0]
-		mi.mesh = p[1]
-		mi.transform = p[2]
-		match p[0]:
-			"torso": mi.material_override = plates
-			"visor": mi.material_override = glow_material(team)
-			_: mi.material_override = suit
-		root.add_child(mi)
-		out[p[0]] = mi
-	return out
+	return CrewArt.avatar(team)
 
 
-## Walk cycle: phase in radians (advance by speed * delta * 7), amount 0..1
-## (0 = standing). Arms and legs swing in opposition.
-static func avatar_pose(av: Dictionary, phase: float, amount: float) -> void:
-	var s := sin(phase) * 0.6 * amount
-	for k in [["leg_l", s], ["leg_r", -s], ["arm_l", -s * 0.8], ["arm_r", s * 0.8]]:
-		var n: Node3D = av.get(k[0])
-		if n:
-			n.rotation.x = k[1]
-	var r: Node3D = av.root
-	for c in r.get_children():
-		if c.name in ["torso", "torso_metal", "visor"]:
-			c.position.y = absf(sin(phase)) * 0.04 * amount
+## Walk / work cycle. mode "" | "carry" | "plug" | "repair" | "extinguish" | "sit".
+static func avatar_pose(av: Dictionary, phase: float, amount: float, mode := "") -> void:
+	CrewArt.avatar_pose(av, phase, amount, mode)
+
+
+## Hold a prop in "hand_r", "hand_l" or "carry" (null = empty hands).
+static func avatar_hold(av: Dictionary, p: Node3D, socket := "carry") -> void:
+	CrewArt.avatar_hold(av, p, socket)
+
+
+## Props: cell, extinguisher, repair_tool, ammo_shell, ammo_rocket, core, crate.
+static func prop(name: String, tint := Color(0, 0, 0, 0)) -> Node3D:
+	return CrewArt.prop(name, tint)
+
+
+static func prop_set_charge(p: Node3D, charge: float) -> void:
+	CrewArt.prop_set_charge(p, charge)
+
+
+static func cell_rack(slots := 4) -> Node3D:
+	return CrewArt.cell_rack(slots)
+
+
+static func rack_set(rack: Node3D, states: Array) -> void:
+	CrewArt.rack_set(rack, states)
+
+
+static func cell_socket(segments := 4) -> Node3D:
+	return CrewArt.cell_socket(segments)
+
+
+static func socket_set(sock: Node3D, filled: int, max_segments: int, wants: bool) -> void:
+	CrewArt.socket_set(sock, filled, max_segments, wants)
 
 
 # --- Builder looks (thin wrappers; implementation in BuilderArt) ---
