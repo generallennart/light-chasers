@@ -860,6 +860,14 @@ func sync_docks() -> void:
 	_sync_docks.rpc(v)
 
 
+## Teleport / docking-spike arrival shimmer on every peer.
+@rpc("authority", "call_local", "reliable")
+func beam_fx(pos: Vector3) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	ArtFx.beam_in(_fx_root, pos)
+
+
 @rpc("authority", "call_local", "reliable")
 func _sync_docks(v: Array) -> void:
 	docks_view = v
@@ -2025,7 +2033,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 		IMPACT_SHOT:
-			_flash(pos, Color(1.0, 0.85, 0.5), (1.1 * big) * Clarity.FX, 0.3)
+			ArtFx.shot_pop(_fx_root, pos, big)
 			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
 			Sfx.play("hit_shield", pos)
 	var s = ships.get(target_ship)
