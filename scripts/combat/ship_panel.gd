@@ -62,7 +62,8 @@ func _draw() -> void:
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
-	var line2: String = "Hull %d%%   Gun power %d%%   Reactor %s" % [roundi(_ship.health_fraction() * 100), roundi(_ship.fuel), "OK" if _ship.has_power() else "DOWN"]
+	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
+	var line2: String = "Hull %d%%   Gun power %d%%   %s %s" % [roundi(_ship.health_fraction() * 100), roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"]
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 	var now := Time.get_ticks_msec() / 1000.0
 	if _ship.shield_max > 0.0:

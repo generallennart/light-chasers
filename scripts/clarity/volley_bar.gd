@@ -95,8 +95,11 @@ func _draw() -> void:
 			for x in range(0, int(r.size.x), 8):
 				draw_line(r.position + Vector2(x, r.size.y), r.position + Vector2(minf(x + r.size.y, r.size.x), 0), Color(0.5, 0.52, 0.58, 0.7), 1.0)
 		else:
-			draw_line(r.position + Vector2(r.size.x * 0.5 - 8, 6), r.position + Vector2(r.size.x * 0.5 + 8, r.size.y - 6), Color.WHITE, 2.0)
-			draw_line(r.position + Vector2(r.size.x * 0.5 + 8, 6), r.position + Vector2(r.size.x * 0.5 - 8, r.size.y - 6), Color.WHITE, 2.0)
+			# Destroyed: black box, small X at the right end (beside the name).
+			draw_rect(r, Color(0.02, 0.02, 0.03))
+			var xc := r.end - Vector2(14, r.size.y * 0.5)
+			draw_line(xc + Vector2(-6, -6), xc + Vector2(6, 6), Color.WHITE, 2.0)
+			draw_line(xc + Vector2(6, -6), xc + Vector2(-6, 6), Color.WHITE, 2.0)
 		if why.has(g) and alive:
 			# Can't bear on the target: a grey cap and the reason.
 			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), Color(0.62, 0.64, 0.7))
@@ -104,8 +107,9 @@ func _draw() -> void:
 			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.9))
-		var nm: String = ship.types[g].to_upper().replace("_", " ")
-		draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 13, Color(0.04, 0.05, 0.08) if on and c > 0.35 else Color(1, 1, 1, 0.75))
+		var nm: String = Clarity.part_name(ship.types[g]).to_upper() + ("" if alive else "  DESTROYED")
+		draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - (32.0 if not alive else 8.0), 13,
+			Color(0.04, 0.05, 0.08) if on and c > 0.35 else Color(1, 1, 1, 0.75 if alive else 0.5))
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)

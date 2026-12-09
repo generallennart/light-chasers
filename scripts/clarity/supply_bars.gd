@@ -107,6 +107,15 @@ static func row_low(parts: Array) -> int:
 	return worst
 
 
+## Where batteries come from on this ship: "CORE" on shuttles (core_s),
+## "REACTOR" otherwise.
+static func source_name(ship: Node) -> String:
+	for t in ship.types:
+		if Defs.family(t) == "reactor" and t.begins_with("core"):
+			return "CORE"
+	return "REACTOR"
+
+
 func _ship() -> Node:
 	var me: Dictionary = controller.my()
 	return arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
@@ -130,8 +139,12 @@ func _process(delta: float) -> void:
 		var vs := get_viewport_rect().size
 		position = Vector2(vs.x - W - 16.0, vs.y - h - 16.0)
 	else:
-		# Above the seat line ("Ship  PILOT  F leave seat") on the panel.
-		position = Vector2(p.position.x, p.position.y - h - 34.0)
+		# Above the seat line ("Ship  PILOT  F leave seat") over the panel.
+		var top: float = p.position.y - 34.0
+		var hud: Control = controller._hud
+		if hud and hud.visible and hud.text != "":
+			top = minf(top, hud.position.y - 6.0)
+		position = Vector2(p.position.x, top - h)
 	queue_redraw()
 
 
@@ -154,7 +167,7 @@ func _draw() -> void:
 	if any_low > 0:
 		# Where to get more: the reactor (and how many batteries wait there).
 		var ready = ship.get("reactor_store")
-		var txt := "%s %s: fetch a battery at the REACTOR" % [", ".join(low_names), "EMPTY" if any_low == 2 else "LOW"]
+		var txt := "%s %s: fetch a battery at the %s" % [", ".join(low_names), "EMPTY" if any_low == 2 else "LOW", source_name(ship)]
 		if ready != null:
 			txt += "  (%d ready)" % int(ready)
 		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
@@ -200,7 +213,7 @@ func _reactor_marker(ship: Node) -> void:
 					draw_line(k, k - Vector2(0, cy * 12.0), Color.BLACK, 6.0)
 					draw_line(k, k - Vector2(cx * 12.0, 0), col, 3.0)
 					draw_line(k, k - Vector2(0, cy * 12.0), col, 3.0)
-		var lbl := "BATTERIES HERE"
+		var lbl := "BATTERIES HERE (%s)" % source_name(ship)
 		var lw := _font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 		_text(sp + Vector2(-lw / 2.0, r + 22.0), lbl, 16, col, true)
 		return

@@ -654,6 +654,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var px := _tile_px(i, ship)
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	var small := px < 14.0
+	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
 	for m in ship.cells.size():
 		if ship.ghost[m]:
 			continue  # Planned, not built: no X, no ring (it was never there).
@@ -672,8 +673,9 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			# panels, which turn olive for deutan/protan eyes.
 			draw_polyline(dia, Color.BLACK, 5.0)
 			draw_polyline(dia, cc, 2.0)
-			if not small:
-				_label(font, p + Vector2(-d, -d - 4), "%s %d%%" % [ship.types[m].to_upper(), roundi(frac * 100)], cc, 12)
+			if not small and frac < 0.999:
+				# Only once it is hurt: a healthy helm/core needs no words.
+				_part_label(font, placed, p + Vector2(-d, -d - 4), "%s %d%%" % [Clarity.part_name(ship.types[m]).to_upper(), roundi(frac * 100)], cc, 12)
 			if frac >= 0.6:
 				continue
 		if frac <= 0.0:
@@ -683,10 +685,21 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), c, 3.0)
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor":
-				_label(font, p + Vector2(k + 3, 5), ship.types[m].to_upper(), c, 13)
+				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13)
 		else:
 			draw_arc(p, k * 0.8, 0, TAU, 14, Color.BLACK, 5.0)
 			draw_arc(p, k * 0.8, 0, TAU, 14, Color("f0e442") if frac >= 0.3 else Color.WHITE, 2.5)
+
+
+## A part label that is skipped when it would overlap one already drawn.
+func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var r := Rect2(at - Vector2(0, size), Vector2(w, size + 4))
+	for q in placed:
+		if q.intersects(r):
+			return
+	placed.append(r)
+	_label(font, at, text, col, size)
 
 
 ## Which way a ship points: an arrow from its middle past its nose.
