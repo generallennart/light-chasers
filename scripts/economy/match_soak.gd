@@ -63,6 +63,14 @@ func _report(t: float) -> void:
 				if rules != null and rules._bot_state.has(id):
 					var gk: String = "g_" + str(rules._bot_state[id].goal)
 					classes[gk] = classes.get(gk, 0) + 1
+				if OS.get_cmdline_user_args().has("--soak-debug") and rules != null and rules._bot_state.has(id) and rules._bot_state[id].goal == "raid":
+					var bs: Dictionary = rules._bot_state[id]
+					var g = arena.galaxy
+					var tg = arena.ships.get(s.target_id)
+					print("  [raid] T%d %s sys %d -> %d dist %d v %d jump_note '%s' target %s thr %d" % [team, s.design.get("name", "?"),
+						g.system_of(s.global_position), g.system_of(bs.dest), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
+						str(s.get("jump_note")), (tg.design.get("name", "?") + " " + str(int(tg.global_position.distance_to(s.global_position))) + "m") if tg else "-",
+						s.count_alive("thruster")])
 				if FarmBot.wants(s, econ):
 					var fs: String = s.get_meta("farm_state", "?")
 					farm[fs] = farm.get(fs, 0) + 1
