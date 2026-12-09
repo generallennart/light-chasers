@@ -667,7 +667,11 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		if critical and frac > 0.0:
 			var cc := Color(1.0, 0.85, 0.2) if Defs.family(ship.types[m]) == "reactor" else Color(0.5, 0.95, 1.0)
 			var d := k + 3.0
-			draw_polyline(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)]), cc, 2.0)
+			var dia := PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)])
+			# Black edge: the yellow reactor diamond must not melt into red
+			# panels, which turn olive for deutan/protan eyes.
+			draw_polyline(dia, Color.BLACK, 5.0)
+			draw_polyline(dia, cc, 2.0)
 			if not small:
 				_label(font, p + Vector2(-d, -d - 4), "%s %d%%" % [ship.types[m].to_upper(), roundi(frac * 100)], cc, 12)
 			if frac >= 0.6:
@@ -794,6 +798,9 @@ func _simple_marks(font: Font) -> void:
 			for cx in [-1, 1]:
 				for cy in [-1, 1]:
 					var corner: Vector2 = p + Vector2(cx * r, cy * r)
+					if is_t:
+						draw_line(corner, corner - Vector2(cx * kk, 0), Color.BLACK, w + 3.0)
+						draw_line(corner, corner - Vector2(0, cy * kk), Color.BLACK, w + 3.0)
 					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
 					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
 			if is_t:
