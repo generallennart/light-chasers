@@ -155,7 +155,7 @@ func _process(delta: float) -> void:
 			position = Clarity.supply_at
 			queue_redraw()
 			return
-		# Above the seat line ("Ship  PILOT  F leave seat") over the panel.
+		# Above the seat line (seat line: "Ship  PILOT  {man} leave seat") over the panel.
 		var top: float = p.position.y - 34.0
 		var hud: Control = controller._hud
 		if hud and hud.visible and hud.text != "":
