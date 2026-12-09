@@ -116,10 +116,13 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
 	_notice.add_theme_font_size_override("font_size", 26)
-	_notice.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_notice.position = Vector2(-300, 40)
-	_notice.custom_minimum_size = Vector2(600, 0)
+	# Full width and centred, so long notices never run off to one side.
+	_notice.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_notice.offset_top = 40
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.add_theme_color_override("font_outline_color", Color.BLACK)
+	_notice.add_theme_constant_override("outline_size", 6)
+	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_notice)
 	Net.settings_changed.connect(_show_notice)
 	_crew_overlay = preload("res://scripts/interior/crew_overlay.gd").new()
@@ -166,6 +169,10 @@ func _ready() -> void:
 	_pilot_hud.arena = arena
 	_pilot_hud.controller = self
 	layer.add_child(_pilot_hud)
+	var pod_hud := preload("res://scripts/clarity/pod_hud.gd").new()
+	pod_hud.arena = arena
+	pod_hud.controller = self
+	layer.add_child(pod_hud)
 	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
 		own.position = Vector2(16, vs.y - own.size.y - 16)
@@ -650,6 +657,8 @@ func _process(delta: float) -> void:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
+	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
+	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var team: int = _my().get("team", -1)
 	if team >= 0:
 		for id in arena.ships:
@@ -823,6 +832,14 @@ func _physics_process(delta: float) -> void:
 			else:
 				sh.set_cutaway(false)
 	if me.get("walk", 0) != 0 or me.get("seat", "") != "":
+		if _dead_since >= 0.0 and me.get("seat", "") != "" and arena.ships.has(me.get("ship", 0)):
+			# Respawned: say where you came back, so the new view makes sense.
+			_show_notice("BACK IN THE FIGHT: %s of %s" % [DesignLib.SEAT_NAMES.get(me.seat, me.seat).to_upper(), arena.ships[me.ship].display_name()])
+			Clarity.hint_t = 0.0   # key hints show again for the new seat
+		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
+			var rs = arena.ships[me.walk]
+			_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
+				else "RESPAWNED in the clone bay of %s") % rs.display_name())
 		_dead_since = -1.0
 		dead_watch = null
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
@@ -1125,6 +1142,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 				acts.append([ln.substr(0, c), ln.substr(c + 2)])
 			else:
 				acts.append(["", ln])
+		if friendly and ship.design.get("base", false) and arena.economy:
+			# Respawned at base (G: no free ship): the way back into the fight.
+			acts.append(["Y", "take a spare ship or join a teammate's crew"])
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}
@@ -1267,11 +1287,14 @@ func _update_dead_view(me: Dictionary) -> void:
 		if _pod_steer_t <= 0.0:
 			_pod_steer_t = 0.05
 			_call("steer_pod", [look])
-		_camera.global_position = pod.global_position - look * 12.0 + Vector3.UP * 2.0
-		_camera.look_at(pod.global_position + look * 40.0, Vector3.UP)
-		_hud.text = "IN A BOARDING POD: steer with the mouse\nYou land in the room you strike. Miss, hit a shield or get shot down and you die."
+		# Camera above and behind: the pod sits low on screen, the course and
+		# the target stay clear in the middle (pod_hud.gd draws the rest).
+		var up := look.cross(Vector3.UP).cross(look).normalized() if absf(look.y) < 0.95 else Vector3.FORWARD
+		_camera.global_position = pod.global_position - look * 16.0 + up * 4.5
+		_camera.look_at(_camera.global_position + look * 100.0, up)
+		_hud.text = "IN A BOARDING POD"
 		return
-	# Death view (G/vision Q19): first the ship that killed you, then your
+	# Death view (vision proposal Q19, NOT yet confirmed by G; Clarity.knob_watch_killer): first the ship that killed you, then your
 	# team's ships (Q/E to switch), with the respawn timer.
 	var now := Time.get_ticks_msec() / 1000.0
 	if _dead_since < 0.0:
@@ -1281,7 +1304,7 @@ func _update_dead_view(me: Dictionary) -> void:
 	var killer = arena.ships.get(_fx.last_shooter) if _fx else null
 	var watch: Node = null
 	var label := ""
-	if killer and killer.alive and now - _dead_since < DEATH_KILLER_S:
+	if Clarity.knob_watch_killer and killer and killer.alive and now - _dead_since < DEATH_KILLER_S:
 		watch = killer
 		label = "KILLED BY  %s" % killer.display_name()
 	else:

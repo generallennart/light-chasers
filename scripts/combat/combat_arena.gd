@@ -942,6 +942,10 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
 	mat.emission_energy_multiplier = 2.5
 	m.material_override = mat
 	m.position = pos
+	if peer == multiplayer.get_unique_id():
+		_fx_root.add_child(m)   # your own pod: no name tag over your course
+		_pod_nodes[peer] = m
+		return
 	var tag := Label3D.new()
 	tag.text = "BOARDING POD"
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -2287,7 +2291,18 @@ func _take_screenshots(prefix: String) -> void:
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
 					sc.types[sc.types.find("hull")] = "deep_scanner"
-				if "--shot-dead" in OS.get_cmdline_user_args():
+				if "--shot-pod" in OS.get_cmdline_user_args() and ships[crew[me].ship].types.has("pod"):
+					# Boarding pod view test: launch at the nearest enemy.
+					var ps = ships[crew[me].ship]
+					var foe = ships.get(_nearest_enemy(crew[me].team, ps.global_position))
+					var pb: int = ps.types.find("pod")
+					var aim: Vector3 = (foe.global_position - ps.global_position) if foe else -ps.global_basis.z
+					if controller:
+						var an := aim.normalized()
+						controller._aim_yaw = atan2(-an.x, -an.z)
+						controller._aim_pitch = asin(clampf(an.y, -1.0, 1.0))
+					_launch(me, crew[me], ps, pb, aim.normalized())
+				elif "--shot-dead" in OS.get_cmdline_user_args():
 					# Death view test: the nearest enemy "killed" us.
 					var foe := _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)
 					if controller and controller._fx:

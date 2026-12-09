@@ -8,6 +8,8 @@ run menu --menu-shot=$O/menu.png
 run pilot --offline --shot=$O/pilot --bots=3 --scenario=1
 run gunner --offline --shot=$O/gunner --bots=3 --scenario=0 --seat=gun1
 run walk --offline --shot=$O/walk --bots=3 --shot-inside
+run dead --offline --shot=$O/dead --bots=3 --shot-dead --burst=4 --shot-gap=3.5
+run pod --offline --shot=$O/pod --bots=3 --scenario=0 --shot-pod --burst=3 --shot-gap=1.5
 run help --offline --shot=$O/help --bots=3 --help
 run big --offline --shot=$O/big --bots=3 --scenario=2 --swap
 run galaxy --offline --galaxy-shot=$O/galaxy
