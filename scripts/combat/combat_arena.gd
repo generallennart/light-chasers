@@ -286,6 +286,7 @@ func _make_ship(data: Dictionary) -> Node:
 	inside.name = "Interior"
 	inside.visible = false
 	ship.interior = inside
+	ship.arena_node = self
 	ship.add_child.call_deferred(inside)
 	ship.tree_exiting.connect(func(): ships.erase(ship.ship_id))
 	if multiplayer.is_server():
@@ -729,20 +730,37 @@ func toggle_door(ship_id: int, k: Vector4i) -> void:
 	var s = ships.get(ship_id)
 	if c == null or s == null or s.team != c.team or not s.doors.has(k) or s.doors[k] == Interior.DOOR_BROKEN:
 		return
-	if c.walk != ship_id and c.ship != ship_id:
+	if not _may_work_door(_sender(), s, k):
 		return
 	_set_door(s, k, Interior.DOOR_OPEN if s.doors[k] == Interior.DOOR_CLOSED else Interior.DOOR_CLOSED)
 
 
-## L: anyone aboard (seated or walking) closes every door, or opens them all
-## if they are all closed already. Door control is the defenders' edge (FTL).
+## Door control is not from just anywhere (G answer 28): at the door itself
+## (walking, within reach), or from a manned control-room seat that runs
+## doors. k = null asks about the whole ship (lockdown): control seat only.
+func _may_work_door(peer: int, s: Node, k) -> bool:
+	var c: Dictionary = crew.get(peer, {})
+	if c.get("ship", 0) == s.ship_id and c.get("seat", "") == "control":
+		return s.control_manned("doors")
+	if k == null or c.get("walk", 0) != s.ship_id:
+		return false
+	if not avatar_pos.has(peer):
+		return false
+	var at: Vector3 = avatar_pos[peer][1]
+	var mid := Interior.door_mid(k)
+	return Interior.tile_of(at).y == (k as Vector4i).y and Vector2(mid.x - at.x, mid.z - at.z).length() <= Interior.REACH
+
+
+## Lockdown: closes every door, or opens them all if they are all closed
+## already. Door control is the defenders' edge (FTL), but only from a
+## manned control room (G answer 28).
 @rpc("any_peer", "reliable")
 func lockdown(ship_id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var c = crew.get(_sender())
 	var s = ships.get(ship_id)
-	if c == null or s == null or s.team != c.team or (c.walk != ship_id and c.ship != ship_id):
+	if c == null or s == null or s.team != c.team or not _may_work_door(_sender(), s, null):
 		return
 	var all_closed := true
 	for k in s.doors:
@@ -2156,6 +2174,54 @@ func _run_crew_test() -> void:
 		use_item(own.ship_id, 1.0 / 60.0, false)
 	if own.store[gun] < 1.0 or crew[1].carry != 0:
 		fails.append("battery not delivered to the gun after holding G")
+	# Door control (G answer 28): at the door, or from a manned control room;
+	# never from the pilot seat or across the ship.
+	var dk = null
+	for k3 in own.doors:
+		if not Interior.is_hatch(k3) and own.doors[k3] != Interior.DOOR_BROKEN:
+			dk = k3
+			break
+	if dk != null:
+		var dmid := Interior.door_mid(dk)
+		var far_t := Interior.tile_of(dmid)
+		for t3 in Interior.tiles(own):
+			var tc := Interior.tile_center(t3)
+			if t3.y == dk.y and Interior.walkable(own, t3) and Vector2(tc.x - dmid.x, tc.z - dmid.z).length() > 6.0:
+				far_t = t3
+				break
+		var st0: int = own.doors[dk]
+		_put_on_foot(1, own.ship_id, Interior.tile_center(far_t))
+		toggle_door(own.ship_id, dk)
+		if own.doors[dk] != st0:
+			fails.append("a door was worked from across the ship")
+		_put_on_foot(1, own.ship_id, Vector3(dmid.x, Interior.tile_center(Interior.tile_of(dmid)).y, dmid.z))
+		toggle_door(own.ship_id, dk)
+		if own.doors[dk] == st0:
+			fails.append("Q at the door did not work it")
+		toggle_door(own.ship_id, dk)
+		_put_in_seat(1, own.ship_id, "helm")
+		toggle_door(own.ship_id, dk)
+		lockdown(own.ship_id)
+		if own.doors[dk] != st0:
+			fails.append("the pilot seat worked a door (only the control room may)")
+		var ci := -1
+		for i3 in own.types.size():
+			if own.types[i3] in ["o2", "scanner", "medbay"] and own.hp[i3] > 0.0:
+				ci = i3
+				break
+		if ci >= 0:
+			var was_t: String = own.types[ci]
+			own.types[ci] = "control"
+			_put_in_seat(1, own.ship_id, "control")
+			if not own.control_manned("doors"):
+				fails.append("a manned control room does not run doors")
+			toggle_door(own.ship_id, dk)
+			if own.doors[dk] == st0:
+				fails.append("the control room seat could not work a door")
+			lockdown(own.ship_id)
+			own.types[ci] = was_t
+		own.doors[dk] = st0
+		_put_on_foot(1, own.ship_id, Interior.tile_center(far_t))
 	# Medbay heals.
 	var mb: int = own.types.find("medbay")
 	var mc: Vector3i = own.cells[mb]

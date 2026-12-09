@@ -17,8 +17,8 @@ const SAVE_DIR := "user://designs"
 const CODE_PREFIX := "LC1:"
 ## Metres per grid cell (CombatShip.CELL).
 const CELL_M := 3.0
-const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4"]
-const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4"}
+const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4", "control"]
+const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4", "control": "CONTROL ROOM"}
 const FACINGS := ["", "front", "right", "back", "left"]
 const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0),
 	"up": Vector3(0, 1, 0), "down": Vector3(0, -1, 0)}
@@ -238,6 +238,8 @@ static func seats_of(cells: Array) -> Array:
 	for c in cells:
 		if is_weapon(c[0]) and c[4] != "":
 			used[c[4]] = true
+		elif Defs.family(c[0]) == "control" and not (c.size() > 7 and c[7]):
+			used["control"] = true   # control room seat (G answer 28)
 	var out := []
 	for s in SEAT_ORDER:
 		if used.has(s):

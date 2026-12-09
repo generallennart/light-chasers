@@ -137,6 +137,15 @@ const MODULES := {
 	# Outer hatch (G's sketch): opened with Q it vents its room to space,
 	# which starves a fire (FTL door venting). Crew never step outside.
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
+	# Control room (G answer 28: "merge camera, doors, drones and scanners all
+	# into this one room", good and cheap variants). Works only while a
+	# player MANS its seat ("control"; vision 2026-12-09). "controls" = what
+	# that seat runs: ship.control_manned(kind). "link_range" (cells) = how
+	# far linked guns / mining lasers may be (weapons thread). Builder owns
+	# letters, footprints and presets; numbers are PROVISIONAL knobs.
+	"control":   {"hp": 60.0,  "color": Color("4fc3f7"), "cp": 2, "controls": ["doors", "cameras"], "link_range": 4},
+	"control_l": {"hp": 180.0, "color": Color("29b6f6"), "family": "control", "cp": 4, "size": Vector3i(2, 1, 2),
+		"controls": ["doors", "cameras", "drones", "scanners", "guns", "mining"], "link_range": 10},
 	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.

@@ -546,8 +546,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			var found: Array = Interior.nearest_door(ws, _walk_pos, 2.2)
 			if not found.is_empty():
 				_call("toggle_door", [ws.ship_id, found[0]])
-	# No lockdown key (G answer 28): doors are worked at the door, or later
-	# from a control room. arena.lockdown stays for that room.
+	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
+		# Doors from anywhere only from a manned control room (G answer 28).
+		_call("lockdown", [_my().get("ship", 0)])
 	elif (_is_key(event, "ladder_up") or _is_key(event, "ladder_down")) and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
@@ -1442,6 +1443,8 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if not ship.fires.is_empty() or not ship.breaches.is_empty() or ship.oxygen < 60.0:
 		lines.append("ALERT inside: %d fire(s), %d hull breach(es), oxygen %d%%  ({man} to stand up and fix)" % [ship.fires.size(), ship.breaches.size(), roundi(ship.oxygen)])
 	lines.append("{man}  leave the seat (walk, repair, inside the ship)")
+	if seat == "control":
+		lines.append(("CONTROL ROOM: {lockdown} lock down / open all doors" if ship.control_manned("doors") else "CONTROL ROOM is offline (broken or no Command Points)"))
 	if seat == "helm":
 		lines.append("Right click: lock on   click: volley")
 	elif Clarity.split():
@@ -1450,12 +1453,13 @@ func _hud_text(ship: Node, seat: String) -> String:
 	lines.append("")
 	if Clarity.compact() and _split_on():
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
-		return Keybinds.fmt("%s   %s   {man} leave seat   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)])
+		return Keybinds.fmt("%s   %s   {man} leave seat   F1 help%s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat),
+			("\n{lockdown} lock down / open all doors" if seat == "control" and ship.control_manned("doors") else "")])
 	if _split_on():
 		# Seat name, any alert from inside, and the help key; nothing else.
 		var short := [lines[0]]
 		for l in lines:
-			if l.begins_with("ALERT"):
+			if l.begins_with("ALERT") or l.begins_with("CONTROL ROOM"):
 				short.append(l)
 		short.append(lines[-2])
 		return Keybinds.fmt("\n".join(short))

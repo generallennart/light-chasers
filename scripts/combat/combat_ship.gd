@@ -80,6 +80,8 @@ var online_bits: PackedByteArray = []:
 var cp_mode := 0
 ## Host: players and seat bots aboard (the arena sets it every tick). Synced.
 var crew_aboard := 0
+## The arena (set with the interior), for crew lookups like control_manned.
+var arena_node: Node
 ## Host: someone (player or bot) sits in the pilot seat. Synced.
 var helm_manned := false
 ## Host: seconds the pilot seat has been empty (systems hold for a while).
@@ -204,7 +206,7 @@ func setup(data: Dictionary) -> void:
 			radius = maxf(radius, Vector3(p).length() * CELL + 1.5 * CELL)
 		var is_ghost: bool = c.size() > 7 and c[7]
 		ghost.append(1 if is_ghost else 0)
-		seat_of.append(c[4])
+		seat_of.append("control" if Defs.family(c[0]) == "control" else c[4])
 		facing_of.append(c[5] if c.size() > 5 else "")
 		var m: float = Defs.MODULES[c[0]].hp
 		hp.append(0.0 if is_ghost else m)
@@ -262,6 +264,35 @@ func display_name() -> String:
 
 func seats() -> Array:
 	return design.seats
+
+
+## Control room (G answer 28): is `kind` ("doors", "cameras", "drones",
+## "scanners", "guns", "mining") run from a MANNED, working, online control
+## seat right now? Host and clients (crew is synced).
+func control_manned(kind: String) -> bool:
+	var a = arena_node
+	if a == null or not ("crew" in a):
+		return false
+	var manned := false
+	for p in a.crew:
+		if a.crew[p].get("ship", 0) == ship_id and a.crew[p].get("seat", "") == "control":
+			manned = true
+	if not manned:
+		return false
+	for i in types.size():
+		if Defs.family(types[i]) == "control" and hp[i] > 0.0 and is_online(i) and kind in Defs.MODULES[types[i]].get("controls", []):
+			return true
+	return false
+
+
+## Link range in cells of the best working control part that runs `kind`
+## (0 = none). For the weapons thread's linked guns / mining lasers.
+func control_link_range(kind: String) -> int:
+	var best := 0
+	for i in types.size():
+		if Defs.family(types[i]) == "control" and hp[i] > 0.0 and kind in Defs.MODULES[types[i]].get("controls", []):
+			best = maxi(best, int(Defs.MODULES[types[i]].get("link_range", 0)))
+	return best
 
 
 # --- Visuals ------------------------------------------------------------------

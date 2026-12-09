@@ -24,7 +24,7 @@ const ICON_DIR := "res://assets/icons/rooms/"
 const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": "reactor", "thruster": "engine",
 	"shield": "shield", "laser": "laser", "cannon": "cannon", "rocket": "rocket", "pd": "pd", "medbay": "medbay",
 	"clone": "clone", "pod": "pod", "o2": "o2", "scanner": "scanner", "deep_scanner": "scanner", "extinguisher": "extinguisher",
-	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor"}
+	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control"}
 ## Cosmoteer-like room colours (floor accent + icon): warm reactor, orange
 ## drives, violet shields, steel-red guns, sky-blue air, pink medical.
 ## Picked from the Okabe-Ito set where it matters; icons carry the meaning.
@@ -188,6 +188,8 @@ static func machine(type: String, foot: Vector2i, metal: Material, team_col: Col
 			_cargo(b, span)
 		"jump":
 			_jump(b, span)
+		"control":
+			_control_room(b, span)
 		_:
 			_console(b, Vector3(0, 0, -span.y * 0.3), 0.0)
 			_box(b, Vector3(span.x * 0.25, 0.4, -span.y * 0.25), Vector3(0.7, 0.8, 0.7))
@@ -522,6 +524,24 @@ static func _o2(b: Dictionary, span: Vector2) -> void:
 	fan.name = "Fan"
 	_box(b, Vector3(0.6, 0.6, -0.82), Vector3(0.8, 0.05, 0.02), null)
 	_box(b, Vector3(0.6, 0.6, -0.82), Vector3(0.05, 0.8, 0.02), null)
+
+
+## Control room (G answer 28): one seat facing a wall of monitors (doors,
+## cameras, drones, scanners), side desks on the big one.
+static func _control_room(b: Dictionary, span: Vector2) -> void:
+	var back := -span.y * 0.5 + 0.35
+	var wall := _mat_flat(Color(0.1, 0.12, 0.15))
+	# Monitor wall flush with the back wall, kept below wall height.
+	var n := 3 if span.x > ShipInterior.TILE * 1.5 else 2
+	var w := minf(0.95, (span.x - 0.6) / n)
+	for k in n:
+		var x := (k - (n - 1) * 0.5) * (w + 0.06)
+		_box(b, Vector3(x, 1.0, back - 0.08), Vector3(w, 0.62, 0.08), wall)
+		_box(b, Vector3(x, 1.0, back - 0.035), Vector3(w - 0.1, 0.5, 0.02), _light(b, Color("56b4e9") if k % 2 == 0 else b.acc, 0.8))
+	_console(b, Vector3(0, 0, back + 0.45), 0.0, true)
+	if span.x > ShipInterior.TILE * 1.5:
+		_console(b, Vector3(-span.x * 0.32, 0, 0.0), PI * 0.5)
+		_console(b, Vector3(span.x * 0.32, 0, 0.0), -PI * 0.5)
 
 
 static func _scanner(b: Dictionary, span: Vector2) -> void:
