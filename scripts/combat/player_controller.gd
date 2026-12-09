@@ -529,7 +529,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
 		# Dead: switch which team ship the camera watches.
 		_watch_i += 1 if event.keycode == KEY_E else -1
-	elif _is_key(event, "man"):
+	elif _is_key(event, "man") and (_my().get("seat", "") != "" or _man_here()):
 		# MAN: sit at the station you stand at, or stand up from it. Seats are
 		# walked to (G): there is no seat swap by number.
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
@@ -1019,6 +1019,13 @@ var _use_first := false
 var bot_drive := false
 var bot_move := Vector2.ZERO
 var bot_keys: Dictionary = {}
+
+
+## Would the man key seat you here (a free station in reach)? Else the
+## same key can mean ladder up (both default to F).
+func _man_here() -> bool:
+	var ws = arena.ships.get(_my().get("walk", 0))
+	return ws != null and ws.team == _my().get("team", -1) and arena.nearest_free_seat(ws, _walk_pos) != ""
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
