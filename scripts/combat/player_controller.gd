@@ -658,6 +658,11 @@ func _process(delta: float) -> void:
 		# SIMPLE without the globe: status lines start at the top left.
 		Clarity.under_globe = 12.0 + Clarity.top_reserved
 		Clarity.under_globe_x = 20.0
+	elif _my().get("walk", 0) != 0:
+		# Walking inside: the room view owns the middle; status lines go to
+		# the top right, clear of the deck picture.
+		Clarity.under_globe = 44.0 + Clarity.top_reserved
+		Clarity.under_globe_x = get_viewport().get_visible_rect().size.x - 430.0
 	else:
 		# Chase view: the globe sits at the bottom next to your ship map, so
 		# the status lines go just above the globe.

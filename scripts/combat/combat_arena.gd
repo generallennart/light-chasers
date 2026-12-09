@@ -2019,6 +2019,8 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					if "--shot-low" in OS.get_cmdline_user_args():
+						sh.fuel = 8.0
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 	get_tree().quit(0)

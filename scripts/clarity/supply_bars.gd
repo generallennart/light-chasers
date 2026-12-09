@@ -88,16 +88,21 @@ static func rows_for(ship: Node) -> Array:
 	return out
 
 
+static var _force_low := "--shot-low" in OS.get_cmdline_user_args()
+
+
 static func row_low(parts: Array) -> int:
-	## 2 = empty somewhere, 1 = one block left somewhere, 0 = fine.
+	## 2 = empty somewhere, 1 = a fifth or less (at least one block) left, 0 = fine.
 	var worst := 0
 	for p in parts:
 		if p[0] < 0 or p[1] <= 0:
 			continue
 		if p[0] == 0:
 			worst = 2
-		elif p[0] <= 1 and p[1] > 1:
+		elif p[0] <= maxi(1, p[1] / 5) and p[1] > 1:
 			worst = maxi(worst, 1)
+	if _force_low and worst == 0:
+		worst = 1   # dev screenshots of the low state
 	return worst
 
 
@@ -119,8 +124,12 @@ func _process(delta: float) -> void:
 	var h := ROW_H * _rows.size() + 22.0 + (18.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
-	# Above the seat line ("Ship  PILOT  F leave seat") that sits on the panel.
-	position = Vector2(p.position.x, p.position.y - h - 34.0)
+	if controller.my().get("walk", 0) != 0:
+		# Walking: the OUTSIDE inset sits above the panel; go beside it.
+		position = Vector2(p.position.x + p.size.x + 8.0, p.position.y + p.size.y - h)
+	else:
+		# Above the seat line ("Ship  PILOT  F leave seat") on the panel.
+		position = Vector2(p.position.x, p.position.y - h - 34.0)
 	queue_redraw()
 
 
@@ -147,7 +156,52 @@ func _draw() -> void:
 		if ready != null:
 			txt += "  (%d ready)" % int(ready)
 		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
-		_text(Vector2(8, y + 12), txt, 12, Color(LOW, pulse))
+		_text(Vector2(8, y + 12), txt, 12, Color(LOW, pulse), true)
+		_reactor_marker(ship)
+
+
+## Something is low and you are walking aboard: brackets on the reactor in
+## the room view, with "BATTERIES HERE", or an edge arrow if it is off screen.
+func _reactor_marker(ship: Node) -> void:
+	if controller.my().get("walk", 0) != ship.ship_id:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	for i in ship.types.size():
+		if Defs.family(ship.types[i]) != "reactor" or ship.hp[i] <= 0.0:
+			continue
+		var wp: Vector3 = ship.global_transform * ship.cell_pos(i)
+		var vs := get_viewport_rect().size
+		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
+		if cam.is_position_behind(wp):
+			continue
+		var sp := cam.unproject_position(wp) - position
+		# Bracket the whole machine: one cell's width on screen sets the size.
+		var r := 34.0
+		var side = cam.global_basis.x * float(ship.CELL)
+		var sp2 := cam.unproject_position(wp + side) - position
+		var sz: Vector3i = ship.sizes[i]
+		r = clampf(sp.distance_to(sp2) * 0.6 * maxf(sz.x, sz.z), 26.0, 140.0)
+		var col := Color(LOW, pulse)
+		var on := Rect2(-position, vs).grow(-30.0).has_point(sp)
+		if not on:
+			var c := vs / 2.0 - position
+			var d := (sp - c).normalized()
+			sp = c + d * minf(vs.x, vs.y) * 0.42
+			draw_colored_polygon(PackedVector2Array([sp + d * 18.0, sp + d.orthogonal() * 10.0, sp - d.orthogonal() * 10.0]), col)
+		else:
+			for cx in [-1, 1]:
+				for cy in [-1, 1]:
+					var k := sp + Vector2(cx * r, cy * r)
+					draw_line(k, k - Vector2(cx * 12.0, 0), Color.BLACK, 6.0)
+					draw_line(k, k - Vector2(0, cy * 12.0), Color.BLACK, 6.0)
+					draw_line(k, k - Vector2(cx * 12.0, 0), col, 3.0)
+					draw_line(k, k - Vector2(0, cy * 12.0), col, 3.0)
+		var lbl := "BATTERIES HERE"
+		var lw := _font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		_text(sp + Vector2(-lw / 2.0, r + 22.0), lbl, 16, col, true)
+		return
 
 
 func _row(r: Rect2, row: Array, lv: int) -> void:
@@ -190,6 +244,7 @@ func _row(r: Rect2, row: Array, lv: int) -> void:
 		draw_rect(Rect2(x0 - 3, r.position.y, x - x0 + 2, r.size.y), Color(1, 1, 1, 0.4 + 0.6 * pulse), false, 1.5)
 
 
-func _text(pos: Vector2, s: String, sz: int, col: Color) -> void:
-	draw_string_outline(_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, W - pos.x - 4.0, sz, 4, Color(0, 0, 0, 0.9))
-	draw_string(_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, W - pos.x - 4.0, sz, col)
+func _text(pos: Vector2, s: String, sz: int, col: Color, free := false) -> void:
+	var w := W - pos.x - 4.0 if not free and pos.x >= 0.0 and pos.x < W - 40.0 and pos.y < size.y else -1.0
+	draw_string_outline(_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 4, Color(0, 0, 0, 0.9))
+	draw_string(_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
