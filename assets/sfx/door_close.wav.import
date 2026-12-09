@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://duaypasc2uqya"
-path="res://.godot/imported/cannon_fire.wav-26401459403f724b5f7f767d70dafdf8.sample"
+uid="uid://d2pn5duwl7tha"
+path="res://.godot/imported/door_close.wav-b96a1c0b131b60491ac9333fb8bc1e17.sample"
 
 [deps]
 
-source_file="res://assets/sfx/cannon_fire.wav"
-dest_files=["res://.godot/imported/cannon_fire.wav-26401459403f724b5f7f767d70dafdf8.sample"]
+source_file="res://assets/sfx/door_close.wav"
+dest_files=["res://.godot/imported/door_close.wav-b96a1c0b131b60491ac9333fb8bc1e17.sample"]
 
 [params]
 

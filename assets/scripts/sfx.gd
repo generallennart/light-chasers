@@ -1,5 +1,6 @@
 class_name Sfx
-## Sound effects (assets/sfx/*.wav, made by assets/src/sfx/make_sfx.py).
+## Sound effects (assets/sfx/*.wav): recorded library sounds (CC0 / CC BY, see
+## assets/LICENSES.md), layered and levelled by assets/src/sfx/build_sfx.py.
 ##
 ##   Sfx.play("cannon_fire", world_pos)       3D one-shot
 ##   Sfx.ui("ui_volley_ready")                flat (HUD) one-shot
@@ -21,6 +22,7 @@ const MIX := {
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
 	"fire_loop": [-10.0, 10.0], "breach_loop": [-10.0, 10.0], "repair_loop": [-12.0, 8.0],
+	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-10.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -28,7 +30,7 @@ static var enabled := true
 ## (0 = not at all, 1 = through a thick hull). Space is film-style audible.
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
-const INSIDE := ["door", "fire_loop", "breach_loop", "repair_loop"]
+const INSIDE := ["door", "door_close", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop"]
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
 static var _inside := false
@@ -71,20 +73,25 @@ static func set_inside(on: bool) -> void:
 	AudioServer.set_bus_volume_db(b, -7.0 * muffle if on else 0.0)
 
 
+## One take of a sound. Library sounds come in takes (name.wav, name~2.wav,
+## ...); each play picks one at random so repeats don't sound copied.
 static func stream(name: String) -> AudioStream:
-	if _streams.has(name):
-		return _streams[name]
-	var s: AudioStream = null
-	var path := DIR + name + ".wav"
-	if ResourceLoader.exists(path):
-		s = load(path)
-		if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space"):
-			s = s.duplicate()
-			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			s.loop_begin = 0
-			s.loop_end = int(s.get_length() * s.mix_rate)
-	_streams[name] = s
-	return s
+	if not _streams.has(name):
+		var takes: Array = []
+		for i in 8:
+			var path := DIR + name + (".wav" if i == 0 else "~%d.wav" % (i + 1))
+			if not ResourceLoader.exists(path):
+				break
+			var s: AudioStream = load(path)
+			if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space"):
+				s = s.duplicate()
+				s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				s.loop_begin = 0
+				s.loop_end = int(s.get_length() * s.mix_rate)
+			takes.append(s)
+		_streams[name] = takes
+	var list: Array = _streams[name]
+	return null if list.is_empty() else list[randi() % list.size()]
 
 
 static func _root() -> Node:

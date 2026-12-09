@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://ltjunqg4e2yu"
-path="res://.godot/imported/laser_fire.wav-dd99a8acaaae088eaf9544283d4670d3.sample"
+uid="uid://ba10uo3capv8w"
+path="res://.godot/imported/door~2.wav-cd3d53a4c59d4cf197b40b1d149fddf2.sample"
 
 [deps]
 
-source_file="res://assets/sfx/laser_fire.wav"
-dest_files=["res://.godot/imported/laser_fire.wav-dd99a8acaaae088eaf9544283d4670d3.sample"]
+source_file="res://assets/sfx/door~2.wav"
+dest_files=["res://.godot/imported/door~2.wav-cd3d53a4c59d4cf197b40b1d149fddf2.sample"]
 
 [params]
 

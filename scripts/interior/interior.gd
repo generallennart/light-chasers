@@ -1019,10 +1019,27 @@ func _hatch_mat() -> StandardMaterial3D:
 	return _hatch_m
 
 
+var _door_heard: Dictionary = {}     # door -> last state we played a sound for
+var _hum: AudioStreamPlayer3D = null
+
+
 func _update_doors() -> void:
+	# Ship sounds only while someone looks inside: doors (FTL whoosh-clunk)
+	# and the machine-room hum of the ship around you.
+	var heard := visible and is_visible_in_tree()
+	if heard and _hum == null:
+		_hum = Sfx.loop("interior_hum_loop", self)
+	elif not heard and _hum != null:
+		_hum.queue_free()
+		_hum = null
 	for k in _door_nodes:
 		var leaf: MeshInstance3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)
+		var was: int = _door_heard.get(k, state)
+		if was != state and heard and state != DOOR_BROKEN:
+			var snd := "hatch" if is_hatch(k) else ("door" if state == DOOR_OPEN else "door_close")
+			Sfx.play(snd, leaf.global_position, 0.0, 0.05)
+		_door_heard[k] = state
 		if not is_hatch(k):
 			leaf.material_override = _door_mats[state]
 		var h: float = {DOOR_CLOSED: 1.3, DOOR_OPEN: 0.05, DOOR_BROKEN: 0.35}[state]
