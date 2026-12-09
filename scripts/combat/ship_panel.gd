@@ -342,3 +342,12 @@ func _draw_shields(now: float) -> void:
 				if k % 2 == 0:
 					var a0 := ang - half + 2.0 * half * k / n
 					draw_arc(c, rad, a0, a0 + 2.0 * half / n, 3, Color(0.6, 0.5, 1.0, 0.45), 1.5)
+			var left: int = ceili(_ship.shield_reboot_left(a)) if _ship.has_method("shield_reboot_left") else 0
+			if left > 0:
+				# Reboot countdown at the middle of the rim, kept inside the map.
+				var mid := c + Vector2.from_angle(ang) * rad
+				mid = mid.clamp(Vector2(14, 56), _base - Vector2(14, 30))
+				var txt := "%ds" % left
+				draw_circle(mid, 10.0, Color(0.05, 0.04, 0.12, 0.9))
+				draw_arc(mid, 10.0, 0, TAU, 16, Color(0.6, 0.5, 1.0, 0.8), 1.0)
+				draw_string(ThemeDB.fallback_font, mid + Vector2(-9, 4), txt, HORIZONTAL_ALIGNMENT_CENTER, 18, 11, Color.WHITE)
