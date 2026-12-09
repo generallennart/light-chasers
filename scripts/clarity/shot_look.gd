@@ -88,6 +88,10 @@ static func _glow(col: Color, energy: float, alpha := 1.0) -> StandardMaterial3D
 		m.emission_enabled = true
 		m.emission = col
 		m.emission_energy_multiplier = energy
+		# Near-lens fade (gun POV: shots leaving your barrel never fill the screen).
+		m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		m.distance_fade_min_distance = 1.5
+		m.distance_fade_max_distance = 7.0
 		_mat_cache[key] = m
 	return _mat_cache[key]
 
@@ -152,9 +156,11 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# Cannon: a short heavy slug with a hot nose and a tracer glow tail.
 			var r: float = (sz[0] if sz else 0.3) * k
 			var h: float = (sz[1] if sz else 1.4) * k
-			root.mesh = _capsule(r, h, 8)
-			root.material_override = _glow(hot, 3.5)
-			_part(root, _cyl(r * 0.12, r * 0.85, h * 2.4, 6), _glow(col, 2.0, 0.45), h * 1.6)
+			# Glowing tracer around a small hot slug (no opaque white blob up close).
+			root.mesh = _spindle(r * 1.6, h * 1.8, 16)
+			root.material_override = _bolt_glow(hot, 1.3)
+			_part(root, _capsule(r * 0.45, h * 0.8, 8), _glow(hot, 3.0), 0.0)
+			_part(root, _spindle(r * 0.9, h * 3.2, 16), _bolt_glow(col, 0.9), h * 1.4)
 		"missile":
 			# Missile: a solid body (lit, so it reads as an object) with a
 			# glowing nose and band in the shooter's colour; ArtFx adds exhaust.

@@ -139,6 +139,9 @@ static func sparks(parent: Node, pos: Vector3, count: int, speed: float, life: f
 		_spark_mat.vertex_color_use_as_albedo = true
 		_spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_spark_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		_spark_mat.distance_fade_min_distance = 1.0
+		_spark_mat.distance_fade_max_distance = 5.0
 	var p := CPUParticles3D.new()
 	p.mesh = _spark_mesh
 	p.material_override = _spark_mat
@@ -391,15 +394,21 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	parent.add_child(snap)
 	snap.global_transform = xf
 	var parts: Array = []
-	var hull_mat := Art.body_material(Clarity.hull(ship.team))
-	hull_mat.emission_enabled = true
-	hull_mat.emission = Color(1.0, 0.4, 0.1)
-	hull_mat.emission_energy_multiplier = 0.0
+	# Same colours as the living ship (team paint on hull and armour, neutral
+	# machines), so the wreck doesn't flash into one flat team-coloured block.
+	var hc := Clarity.hull(ship.team)
+	var hull_mat := Art.body_material(Art.part_albedo(hc, hc, true))
+	var mach_mat := Art.body_material(Art.part_albedo(hc, Color(0.6, 0.6, 0.6), false))
+	for hm in [hull_mat, mach_mat]:
+		hm.emission_enabled = true
+		hm.emission = Color(1.0, 0.4, 0.1)
+		hm.emission_energy_multiplier = 0.0
 	for i in n:
 		var ms := Art.meshes(ship.types[i])
 		var m := MeshInstance3D.new()
 		m.mesh = ms.body if ship.hp[i] > 0.0 else (ms.wreck if ms.wreck else ms.body)
-		m.material_override = hull_mat if ship.hp[i] > 0.0 else char_material()
+		var structure := Defs.family(ship.types[i]) in ["hull", "armor"]
+		m.material_override = (hull_mat if structure else mach_mat) if ship.hp[i] > 0.0 else char_material()
 		m.position = ship.cell_pos(i)
 		m.scale = Vector3.ONE * cell
 		var holder_basis := Art.facing_basis(Art.part_facing(ship, i))
@@ -430,8 +439,9 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 		explosion(parent, where, cell * randf_range(0.6, 1.1) * (1.0 + stakes * 0.5), t)
 	# The hull cooks: it darkens and starts to glow from inside.
 	var cook := parent.create_tween()
-	cook.tween_property(hull_mat, "albedo_color", Clarity.hull(ship.team).darkened(0.85), chain_time)
-	cook.parallel().tween_property(hull_mat, "emission_energy_multiplier", 0.12, chain_time)
+	for hm in [hull_mat, mach_mat]:
+		cook.parallel().tween_property(hm, "albedo_color", (hm.albedo_color as Color).darkened(0.85), chain_time)
+		cook.parallel().tween_property(hm, "emission_energy_multiplier", 0.12, chain_time)
 	# Drift the snapshot along with the ship's last velocity.
 	var drift := parent.create_tween()
 	drift.tween_property(snap, "global_position", xf.origin + vel * (chain_time + 6.0), chain_time + 6.0)
@@ -506,7 +516,9 @@ static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3,
 static func muzzle(parent: Node, pos: Vector3, dir: Vector3, size := 1.0) -> void:
 	if _headless() or parent == null:
 		return
-	fireball(parent, pos + dir.normalized() * size * 0.6, size, 0.18, 1.0)
+	# Rendered flipbook flash (a lit sphere read as a faceted blob from the
+	# gun's own view): quick, a little ahead of the barrel.
+	flip(parent, pos + dir.normalized() * size * 0.7, size * 0.8, 0.16, 0.0, 2.4, dir.normalized() * size * 6.0)
 	if Clarity.damage_fx:
 		sparks(parent, pos, 6, 25.0 * size, 0.25, dir, 18.0, 0.6)
 
