@@ -310,7 +310,7 @@ func _update_trails() -> void:
 		if not any:
 			_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			any = true
-		var col: Color = m.material_override.albedo_color
+		var col: Color = m.get_meta("col") if m.has_meta("col") else m.material_override.albedo_color
 		var w: float = (0.35 if m.get_meta("weapon") == "laser" else 0.6) * Clarity.FX
 		# Enemy trails are DASHED (fixed in space): a shape cue on top of
 		# colour, so colour-blind players never rely on hue alone.

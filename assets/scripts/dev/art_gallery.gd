@@ -32,6 +32,7 @@ func _ready() -> void:
 		"world": _world()
 		"fx": _fx()
 		"ship": _ship()
+		"shots": _shots()
 
 
 func _env(bg := Color("0b0d14")) -> void:
@@ -184,3 +185,31 @@ func _process(_delta: float) -> void:
 		img.save_png(out)
 		print("saved ", out)
 		get_tree().quit()
+
+
+func _shots() -> void:
+	# Every weapon's projectile in flight, side by side; --view=side|chase.
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
+	var view := "side"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--view="):
+			view = a.substr(7)
+	var names := ["laser_lite", "laser", "laser_m", "laser_l", "cannon", "cannon_l", "rocket", "rocket_l"]
+	var cols := [Color("fffbe8"), Color("ff4a1c"), Color("38c0ff")]
+	for i in names.size():
+		for j in cols.size():
+			var m := ShotLook.make(names[i], cols[j], 1.0)
+			root3d.add_child(m)
+			m.position = Vector3((j - 1) * 45.0, (i - 3.5) * -9.0, 0) if view == "side" else Vector3((i - 3.5) * 9.0, (j - 1) * 8.0, -60.0 - i * 20.0)
+			var dir := Vector3.RIGHT if view == "side" else Vector3.FORWARD
+			m.look_at(m.position + dir, Vector3.UP if view == "side" else Vector3.UP)
+			m.rotate_object_local(Vector3.RIGHT, PI / 2)
+			if "rocket" in names[i]:
+				ArtFx.rocket_exhaust(m, 1.0)
+	if view == "side":
+		cam.position = Vector3(0, 0, 120)
+		cam.look_at(Vector3.ZERO)
+	else:
+		cam.position = Vector3(0, 6, 20)
+		cam.look_at(Vector3(0, 0, -100))
+	cam.far = 20000

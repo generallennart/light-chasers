@@ -36,6 +36,37 @@ static func _cyl(top: float, bottom: float, h: float, seg := 8) -> Mesh:
 	return _mesh_cache[key]
 
 
+## A bolt shape along Y: pointed nose (at -Y), full width for most of its
+## length, long soft taper to the tail; vertex alpha fades the tail.
+static func _spindle(r: float, h: float, seg := 8) -> Mesh:
+	var key := "s%.2f_%.2f_%d" % [r, h, seg]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	# (position along the bolt 0 = nose .. 1 = tail, radius factor, alpha)
+	var prof := [[0.0, 0.0, 1.0], [0.06, 0.85, 1.0], [0.14, 1.0, 1.0], [0.6, 0.9, 0.9], [1.0, 0.0, 0.0]]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in prof.size() - 1:
+		var a: Array = prof[p]
+		var b: Array = prof[p + 1]
+		var ya: float = -h * 0.5 + h * a[0]
+		var yb: float = -h * 0.5 + h * b[0]
+		for i in seg:
+			var t0 := TAU * i / seg
+			var t1 := TAU * (i + 1) / seg
+			var pts := [Vector3(cos(t0) * r * a[1], ya, sin(t0) * r * a[1]), Vector3(cos(t1) * r * a[1], ya, sin(t1) * r * a[1]),
+				Vector3(cos(t1) * r * b[1], yb, sin(t1) * r * b[1]), Vector3(cos(t0) * r * b[1], yb, sin(t0) * r * b[1])]
+			var ns := [Vector3(cos(t0), 0, sin(t0)), Vector3(cos(t1), 0, sin(t1)), Vector3(cos(t1), 0, sin(t1)), Vector3(cos(t0), 0, sin(t0))]
+			var al := [a[2], a[2], b[2], b[2]]
+			for idx in [0, 2, 1, 0, 3, 2]:
+				st.set_color(Color(1, 1, 1, al[idx]))
+				st.set_normal(ns[idx])
+				st.add_vertex(pts[idx])
+	var m := st.commit()
+	_mesh_cache[key] = m
+	return m
+
+
 static func _box(size: Vector3) -> Mesh:
 	var key := "b%.2f_%.2f_%.2f" % [size.x, size.y, size.z]
 	if not _mesh_cache.has(key):
@@ -57,6 +88,17 @@ static func _glow(col: Color, energy: float, alpha := 1.0) -> StandardMaterial3D
 		m.emission_enabled = true
 		m.emission = col
 		m.emission_energy_multiplier = energy
+		_mat_cache[key] = m
+	return _mat_cache[key]
+
+
+static func _bolt_glow(col: Color, energy: float) -> ShaderMaterial:
+	var key := "bolt_%s_%.1f" % [col.to_html(), energy]
+	if not _mat_cache.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://assets/shaders/bolt_glow.gdshader")
+		m.set_shader_parameter("color", col)
+		m.set_shader_parameter("energy", energy)
 		_mat_cache[key] = m
 	return _mat_cache[key]
 
@@ -94,12 +136,18 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 	var hot := col.lerp(Color.WHITE, 0.65)
 	match look:
 		"bolt":
-			# Laser: a thin white-hot core inside a coloured glow, long.
+			# Laser (Star Wars bolt): a long thin white-hot core inside a soft
+			# additive glow in the shooter's colour, pointed at both ends.
+			# Length follows the bolt's speed (~0.085 s of flight), so it
+			# streaks even seen from behind.
 			var r: float = (sz[0] if sz else 0.14) * k
-			var h: float = (sz[1] if sz else 6.0) * k
-			root.mesh = _capsule(r * 2.2, h * 1.08, 6)
-			root.material_override = _glow(col, 2.5, 0.55)
-			_part(root, _capsule(r * 0.8, h, 6), _glow(hot, 4.0), 0.0)
+			var spd: float = float(w.get("speed", 300.0))
+			var h: float = maxf((sz[1] if sz else 6.0) * k, spd * 0.085 * big)
+			root.mesh = _spindle(r * 3.4, h * 1.1)
+			root.material_override = _bolt_glow(col, 1.1)
+			_part(root, _spindle(r * 1.5, h * 1.04), _bolt_glow(col.lerp(Color.WHITE, 0.25), 1.4), 0.0)
+			# Solid core: visible from any angle, even straight down the bolt.
+			_part(root, _spindle(r * 0.5, h), _glow(col.lerp(Color.WHITE, 0.75), 2.6), 0.0)
 		"shell":
 			# Cannon: a short heavy slug with a hot nose and a tracer glow tail.
 			var r: float = (sz[0] if sz else 0.3) * k
@@ -134,6 +182,7 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			root.mesh = _capsule(r, h, 6)
 			root.material_override = _glow(col, 4.0)
 	root.set_meta("look", look)
+	root.set_meta("col", col)
 	return root
 
 

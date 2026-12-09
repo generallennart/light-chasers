@@ -549,7 +549,127 @@ def p_yard(b):
     cyl(g, 0.025, 0.025, 0.25, (0.1, 0.08, 0.05), "y", 6, 1.0)
 
 
+
+# --- small-shuttle parts (builder thread, G's 2026-12-09 sketch) ---------------
+
+def prism(bm, pts, y0, y1, top_shade, side_shade, bottom_shade=DARK):
+    """Vertical prism over a 2D outline (x, z), cell units."""
+    lo = [bm.verts.new((x, y0, z)) for x, z in pts]
+    hi = [bm.verts.new((x, y1, z)) for x, z in pts]
+    faces = []
+    ft = bm.faces.new(hi)
+    fb = bm.faces.new(list(reversed(lo)))
+    n = len(pts)
+    sides = []
+    for i in range(n):
+        j = (i + 1) % n
+        sides.append(bm.faces.new((lo[i], lo[j], hi[j], hi[i])))
+    bmesh.ops.recalc_face_normals(bm, faces=[ft, fb] + sides)
+    paint(bm, [ft], top_shade)
+    paint(bm, [fb], bottom_shade)
+    paint(bm, sides, side_shade)
+    return ft, fb, sides
+
+
+def shrink(pts, k):
+    cx = sum(p[0] for p in pts) / len(pts)
+    cz = sum(p[1] for p in pts) / len(pts)
+    return [(cx + (x - cx) * k, cz + (z - cz) * k) for x, z in pts]
+
+
+def armour_prism(b, pts):
+    # Matches the plated armour skin: dark gap body, a thick raised plate on
+    # top (painted), heavy dark plates on the slanted face, bolts.
+    bm = b["body"]
+    s = 0.97
+    outer = [(x * s, z * s) for x, z in pts]
+    prism(bm, outer, -0.47, 0.42, DARK, 0.5)
+    prism(bm, shrink(outer, 0.86), 0.42, 0.5, 0.8, SEAM)
+    cx = sum(p[0] for p in outer) / 3
+    cz = sum(p[1] for p in outer) / 3
+    for x, z in shrink(outer, 0.62):
+        box(bm, (0.04, 0.012, 0.04), (x, 0.505, z), 0.7)
+
+
+def p_wedge(b):
+    # front = the front-left corner is cut off (PartShapes.OUTLINES).
+    armour_prism(b, [(0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)])
+
+
+def p_nose(b):
+    armour_prism(b, [(0.0, -0.5), (0.5, 0.5), (-0.5, 0.5)])
+
+
+def small_nozzle(bm, g, center, axis, r=0.2, depth=0.26):
+    cx, cy, cz = center
+    d = {"z": (0, 0, 1), "-x": (-1, 0, 0), "x": (1, 0, 0)}[axis]
+    cyl(bm, r * 0.62, r, depth, center, axis, 10, METAL, cap1=False, cap2=False)
+    v = cyl(bm, r * 0.5, r * 0.86, depth * 0.96, center, axis, 10, BLACK, cap1=False, cap2=False)
+    bmesh.ops.reverse_faces(bm, faces=list({f for x in v for f in x.link_faces}))
+    ring(bm, r, r * 0.86, (cx + d[0] * depth / 2, cy + d[1] * depth / 2, cz + d[2] * depth / 2), d, 10, SEAM)
+    cyl(g, r * 0.5, r * 0.5, 0.02, (cx - d[0] * depth * 0.4, cy, cz - d[2] * depth * 0.4), axis, 10, 1.0)
+
+
+def p_thruster_s(b):
+    # Small two-way thruster: one nozzle back (+z), one out to the left (-x).
+    bm = b["body"]
+    box(bm, (0.62, 0.6, 0.62), (0.1, -0.12, -0.08), PANEL, bevel=0.04, inset=0.05)
+    box(bm, (0.5, 0.12, 0.5), (0.1, 0.24, -0.08), SEAM, bevel=0.02)
+    small_nozzle(bm, b["glow"], (0.1, -0.12, 0.36), "z")
+    small_nozzle(bm, b["glow"], (-0.34, -0.12, -0.08), "-x", 0.17, 0.22)
+    for z in (-0.3, 0.14):
+        box(bm, (0.66, 0.08, 0.06), (0.1, 0.06, z), DARK)
+
+
+def p_thruster_s_r(b):
+    # Mirror image: side nozzle on the right (+x), for facing "right".
+    p_thruster_s(b)
+    for k in ("body", "glow"):
+        bm = b[k]
+        for v in bm.verts:
+            v.co.x = -v.co.x
+        bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+
+
+def p_core_s(b):
+    # Small energy core: a bright crystal in a tight cage, hazard bands,
+    # vents. Reads "volatile": exposed glow, warning stripes.
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.86, 0.16, 0.86), (0, -0.4, 0), DARK, bevel=0.03)
+    box(bm, (0.6, 0.1, 0.6), (0, 0.33, 0), PANEL, bevel=0.03, inset=0.04)
+    for x in (-0.3, 0.3):
+        for z in (-0.3, 0.3):
+            box(bm, (0.1, 0.62, 0.1), (x, -0.02, z), METAL, bevel=0.015)
+    # hazard band: alternating light/dark blocks around the base
+    for i in range(8):
+        a = i / 8 * 6.2832
+        import math
+        x, z = math.cos(a) * 0.4, math.sin(a) * 0.4
+        box(bm, (0.12, 0.08, 0.12), (x, -0.28, z), 0.95 if i % 2 else BLACK, rot=None)
+    sphere(g, 0.2, (0, -0.02, 0), 1, 1.0, squash=(0.8, 1.3, 0.8))
+    for y in (-0.16, 0.12):
+        torus(bm, 0.24, 0.025, (0, y, 0), "y", 12, 4, SEAM)
+    for x in (-0.15, 0.15):
+        box(bm, (0.06, 0.08, 0.4), (x, 0.42, 0), BLACK)
+
+
+def p_storage_l(b):
+    # 2x2 cells, each split into 4 storage squares (16 bins): a shallow tray
+    # grid with raised rims, so you can count the squares from above.
+    bm = b["body"]
+    fbase(bm, 2, 2, -0.25, SEAM)
+    for i in range(4):
+        for j in range(4):
+            x = -0.75 + i * 0.5
+            z = -0.75 + j * 0.5
+            box(bm, (0.46, 0.12, 0.46), (x, -0.1, z), PANEL, bevel=0.02, inset=0.06, inset_depth=0.05)
+    for k in range(5):
+        c = -1.0 + k * 0.5
+        box(bm, (2.0, 0.08, 0.04), (0, -0.02, c * 0.97), METAL)
+        box(bm, (0.04, 0.08, 2.0), (c * 0.97, -0.02, 0), METAL)
+
 PARTS.update({
+    "wedge": p_wedge, "nose": p_nose, "thruster_s": p_thruster_s, "thruster_s_r": p_thruster_s_r, "core_s": p_core_s, "storage_l": p_storage_l,
     "vault": p_vault, "scanner": p_scanner, "deep_scanner": p_deep_scanner, "mining": p_mining,
     "cargo": p_cargo, "ion": p_ion, "emp": p_emp, "stunner": p_stunner, "halberd": p_halberd,
     "emitter": p_emitter, "prism": p_prism, "aperture": p_aperture, "tractor": p_tractor,
@@ -561,7 +681,7 @@ PARTS.update({
 # Native footprint of each model in cells (x, y up, z). The game scales by
 # CELL only when a part's footprint matches (turned parts are rotated); other
 # models are stretched to fit. Mining 1x1x2 and Halberd 1x1x3 run along Z.
-FOOTPRINT = {"mining": (1, 1, 2), "halberd": (1, 1, 3), "tractor": (3, 1, 3), "jump_l": (2, 2, 2),
+FOOTPRINT = {"storage_l": (2, 1, 2), "mining": (1, 1, 2), "halberd": (1, 1, 3), "tractor": (3, 1, 3), "jump_l": (2, 2, 2),
              "bridge": (2, 1, 2), "command": (3, 1, 3)}
 
 
