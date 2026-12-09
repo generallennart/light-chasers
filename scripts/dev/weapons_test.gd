@@ -294,6 +294,31 @@ func _run() -> void:
 	a._hurt(th, 9999.0, arena)
 	_check(_hp(a) < near_hp - 1.0, "a dying thruster pops and dents its neighbours")
 
+	# --- Shots meet in flight (G Q19).
+	await _clear()
+	arena._projectiles.clear()
+	var sa := _spawn_w(0, "LaserTest", Vector3(0, 400, 0))
+	var sb := _spawn_w(1, "LaserTest", Vector3(0, 400, -3000))
+	await _frames(2)
+	var meet := func(wa: String, wb: String) -> Array:
+		arena._projectiles.clear()
+		var ia: int = arena._next_proj_id
+		arena.fire(sa, wa, Vector3(80, 600, 0), Vector3(0, 0, -Clarity.speed(Defs.WEAPONS[wa])))
+		var ib: int = arena._next_proj_id
+		arena.fire(sb, wb, Vector3(80, 600, -90), Vector3(0, 0, Clarity.speed(Defs.WEAPONS[wb])))
+		await _frames(30)
+		return [arena._projectiles.has(ia), arena._projectiles.has(ib)]
+	var mr: Array = await meet.call("cannon", "laser")
+	_check(mr == [true, false], "a bullet destroys a laser bolt and flies on (%s)" % str(mr))
+	mr = await meet.call("laser", "emp")
+	_check(mr == [true, true], "lasers and EMP shots pass each other (%s)" % str(mr))
+	mr = await meet.call("cannon", "emp")
+	_check(mr == [true, false], "a bullet destroys an EMP shot (%s)" % str(mr))
+	mr = await meet.call("cannon_l", "rocket_lite")
+	_check(mr == [true, false], "a heavy shell pops a small missile and flies on (%s)" % str(mr))
+	mr = await meet.call("laser_lite", "rocket_l")
+	_check(mr == [false, false], "a bolt that pops a big missile is stopped by it (%s)" % str(mr))
+
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
 ## "thrusters being allowed to point into the ship" was a bare-minimum fail).

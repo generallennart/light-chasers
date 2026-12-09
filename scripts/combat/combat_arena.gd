@@ -1321,6 +1321,7 @@ func _physics_process(delta: float) -> void:
 		economy.step(delta)
 	if storage:
 		storage.step(delta)
+	_shot_interactions(delta)
 	_step_projectiles(delta)
 	_step_pods(delta)
 	_broadcast_avatars(delta)
@@ -1563,6 +1564,119 @@ func _step_projectiles(delta: float) -> void:
 			_end_proj_visual.rpc(id)
 
 
+## Shots meet in flight (G 2026-12-09 Q19). Weapon types mostly ignore each
+## other, with these exceptions: bullets destroy laser bolts; lasers and
+## bullets pop missiles and are stopped by them unless the missile is small
+## next to the shot; lasers and EMP pass each other; bullets and missiles
+## destroy EMP shots. Only shots of different teams meet.
+const SHOT_MEET_RADIUS := 1.2
+## A shot flies on through a missile it pops when the missile had less than
+## this share of the shot's damage in hit points ("depending on the missile size").
+const SHOT_PASS_SHARE := 0.25
+var sim_shots_met := 0
+
+
+static func shot_class(weapon: String) -> String:
+	if weapon in ["emp", "stunner"]:
+		return "emp"
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	if w.get("pod_like", false):
+		return ""
+	match int(w.type):
+		Defs.Dmg.BALLISTIC:
+			return "bullet"
+		Defs.Dmg.LASER:
+			return "laser"
+		Defs.Dmg.ROCKET:
+			return "missile" if w.has("hp") else ""
+	return ""
+
+
+## What happens when shot a meets shot b: [a dies, b dies, damage to a, damage to b].
+static func shot_meet(ca: String, cb: String) -> Array:
+	match [ca, cb]:
+		["bullet", "laser"]:
+			return [false, true]
+		["laser", "bullet"]:
+			return [true, false]
+		["bullet", "emp"], ["missile", "emp"]:
+			return [false, true]
+		["emp", "bullet"], ["emp", "missile"]:
+			return [true, false]
+		["bullet", "missile"], ["laser", "missile"]:
+			return ["hits", "hit"]
+		["missile", "bullet"], ["missile", "laser"]:
+			return ["hit", "hits"]
+	return []
+
+
+func _shot_interactions(delta: float) -> void:
+	if _projectiles.size() < 2:
+		return
+	var ids: Array = []
+	var cls := {}
+	for id in _projectiles:
+		var c := shot_class(_projectiles[id].weapon)
+		if c != "":
+			ids.append(id)
+			cls[id] = c
+	var dead := {}
+	for x in ids.size():
+		var ia = ids[x]
+		if dead.has(ia):
+			continue
+		var pa: Dictionary = _projectiles[ia]
+		for y in range(x + 1, ids.size()):
+			var ib = ids[y]
+			if dead.has(ib) or dead.has(ia):
+				continue
+			var pb: Dictionary = _projectiles[ib]
+			if pa.team == pb.team:
+				continue
+			var rule := shot_meet(cls[ia], cls[ib])
+			if rule.is_empty():
+				continue
+			# Closest approach during this tick (fast bolts must not tunnel).
+			var rp: Vector3 = pb.pos - pa.pos
+			var rv: Vector3 = pb.vel - pa.vel
+			if rp.length() > rv.length() * delta + SHOT_MEET_RADIUS * 3.0:
+				continue
+			var t := 0.0
+			if rv.length_squared() > 0.0001:
+				t = clampf(-rp.dot(rv) / rv.length_squared(), 0.0, delta)
+			var reach := SHOT_MEET_RADIUS * (2.0 if "missile" in [cls[ia], cls[ib]] else 1.0)
+			if (rp + rv * t).length() > reach:
+				continue
+			var at: Vector3 = pa.pos + pa.vel * t
+			var kill_a := false
+			var kill_b := false
+			if rule[0] is bool:
+				kill_a = rule[0]
+				kill_b = rule[1]
+			else:
+				# One is a missile: the other shot hurts it and is stopped
+				# unless the missile was small next to it.
+				var m: Dictionary = pa if rule[0] == "hit" else pb
+				var s: Dictionary = pb if rule[0] == "hit" else pa
+				var dmg: float = Defs.WEAPONS[s.weapon].damage
+				var stop: bool = m.hp >= dmg * SHOT_PASS_SHARE
+				m.hp -= dmg
+				var m_dies: bool = m.hp <= 0.0
+				kill_a = (m_dies if is_same(m, pa) else stop)
+				kill_b = (m_dies if is_same(m, pb) else stop)
+			if kill_a or kill_b:
+				sim_shots_met += 1
+				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false)
+				log_event("shots_met", {"a": pa.weapon, "b": pb.weapon})
+			if kill_a:
+				dead[ia] = true
+			if kill_b:
+				dead[ib] = true
+	for id in dead:
+		_projectiles.erase(id)
+		_end_proj_visual.rpc(id)
+
+
 func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if not w.has("homing") or not ships.has(p.target):
 		return
@@ -1666,6 +1780,7 @@ const IMPACT_HULL := 0
 const IMPACT_SHIELD := 1
 const IMPACT_ROCK := 2
 const IMPACT_MISS := 3
+const IMPACT_SHOT := 4   # two shots met in flight (G Q19)
 const REL_ME := 0
 const REL_CREW := 1
 const REL_ALLY := 2
@@ -1726,6 +1841,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
+		IMPACT_SHOT:
+			_flash(pos, Color(1.0, 0.85, 0.5), (1.1 * big) * Clarity.FX, 0.3)
+			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
+			Sfx.play("hit_shield", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
