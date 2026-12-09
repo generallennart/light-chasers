@@ -645,24 +645,7 @@ static func breach(size_m: float) -> Node3D:
 	crack.modulate = Color(0, 0, 0, 0.85)
 	crack.position.y = 0.02
 	root.add_child(crack)
-	var p := CPUParticles3D.new()
-	p.local_coords = true   # rides along with the ship
-	p.amount = 40
-	p.lifetime = 0.7
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = size_m * 0.5
-	p.gravity = Vector3.ZERO
-	p.radial_accel_min = -14.0
-	p.radial_accel_max = -9.0
-	p.scale_amount_min = 0.06
-	p.scale_amount_max = 0.14
-	p.mesh = _quad(_soft_mat("soft_glow", false), 1.0)
-	var g := Gradient.new()
-	g.set_color(0, Color(0.7, 0.88, 1.0, 0.0))
-	g.set_color(1, Color(0.85, 0.95, 1.0, 0.55))
-	p.color_ramp = g
-	p.position.y = 0.7
-	root.add_child(p)
+	# Escaping air is ArtFx.air_streaks (interior._make_breach): no glow emitter here, the hole stays dark.
 	return root
 
 
