@@ -78,9 +78,11 @@ static func _hull_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Ve
 	# gunmetal frame still reads at range.
 	var g := 0.02
 	if n.y > 0.5:
-		var painted := variant % 5 == 0 or variant % 5 == 3
+		# Team paint on (nearly) every top panel, so hull and machines read as
+		# one painted hull at range; a few bare plates break up the colour.
+		var painted := variant % 7 != 2
 		var st := paint if painted else metal
-		var sh := PANEL if painted else METAL_PANEL
+		var sh := PANEL * (0.92 + 0.08 * float(variant % 2)) if painted else METAL_PANEL
 		if variant % 3 == 0:
 			_rect(st, cin, u, v, n, -s, -g, -s, s, sh)
 			_rect(metal, cin, u, v, n, -g, g, -s, s, SEAM)
@@ -144,8 +146,8 @@ static func _armor_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: V
 ## The hull shell under a machine (Cosmoteer: every part sits in the ship's
 ## hull): metal plating on the outward sides up to `top` and on the belly,
 ## so a ship reads as one hull with machinery in it, not loose blocks.
-## Returns [painted (empty), metal].
-static func skirt(mask: int, variant: int, top := -0.2) -> Array:
+## Returns [painted (team band), metal].
+static func skirt(mask: int, variant: int, top := 0.14) -> Array:
 	var key := "skirt:%d:%d:%.2f" % [mask, variant, top]
 	if _cache.has(key):
 		return _cache[key]
@@ -162,8 +164,12 @@ static func skirt(mask: int, variant: int, top := -0.2) -> Array:
 		if absf(across.y) > 0.5:
 			across = n.cross(Vector3.UP).abs()
 		var c := n * 0.5
-		# plate (slightly recessed) with a seam lip on top
-		_rect(metal, c - n * 0.015, across, Vector3.UP, n, -0.5 + b, 0.5 - b, -0.5 + b, top - b, METAL_PANEL * (0.9 if (variant + k) % 2 else 0.8))
+		# plate (slightly recessed) with a seam lip on top; the upper part is
+		# the same team band hull sides carry, so the band runs round the ship
+		var band := -0.14
+		_rect(metal, c - n * 0.015, across, Vector3.UP, n, -0.5 + b, 0.5 - b, -0.5 + b, minf(band, top - b), METAL_PANEL * (0.9 if (variant + k) % 2 else 0.8))
+		if top - b > band:
+			_rect(paint, c - n * 0.015, across, Vector3.UP, n, -0.5 + b, 0.5 - b, band, top - b, PANEL)
 		_rect(metal, c, across, Vector3.UP, n, -0.5, 0.5, top - b, top, SEAM)
 		_rect(metal, c, across, Vector3.UP, n, -0.5, -0.5 + b, -0.5, top - b, SEAM)
 		_rect(metal, c, across, Vector3.UP, n, 0.5 - b, 0.5, -0.5, top - b, SEAM)

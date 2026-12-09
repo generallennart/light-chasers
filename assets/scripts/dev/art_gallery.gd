@@ -159,13 +159,19 @@ func _ship() -> void:
 	WorldArt.build(root3d, {"mood": "common", "seed": 7})
 	var design := "Ranger"
 	var yaw := 35.0
+	var team := 0
+	var dist := 0.0   # --dist=M: camera at M metres with a narrow lens (target window look)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--team="):
+			team = int(a.substr(7))
+		if a.begins_with("--dist="):
+			dist = float(a.substr(7))
 		if a.begins_with("--design="):
 			design = a.substr(9)
 		if a.begins_with("--yaw="):
 			yaw = float(a.substr(6))
 	var s := CombatShip.new()
-	s.setup({"id": 1, "team": 0, "design": design, "pos": Vector3.ZERO})
+	s.setup({"id": 1, "team": team, "design": design, "pos": Vector3.ZERO})
 	root3d.add_child(s)
 	s.set_view_team(0)
 	var mid := Vector3.ZERO
@@ -175,8 +181,11 @@ func _ship() -> void:
 	for i in s.cells.size():
 		r = maxf(r, (s.cell_pos(i) - mid).length() + 3.0)
 	cam.position = mid + Vector3(sin(deg_to_rad(yaw)), 0.7, cos(deg_to_rad(yaw))) * r * 1.5
-	cam.look_at(mid)
 	cam.fov = 45
+	if dist > 0.0:
+		cam.position = mid + Vector3(sin(deg_to_rad(yaw)), 0.5, cos(deg_to_rad(yaw))).normalized() * dist
+		cam.fov = rad_to_deg(2.0 * atan(r * 1.3 / dist))
+	cam.look_at(mid)
 	cam.far = 20000
 
 

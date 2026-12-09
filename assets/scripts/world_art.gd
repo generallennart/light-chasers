@@ -110,7 +110,7 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = mood.ambient
-	e.ambient_light_energy = 1.0
+	e.ambient_light_energy = 1.2
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.6
@@ -140,6 +140,21 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	rim.light_energy = 0.5   # shadow sides keep their panels at range (art review 2026-12-09)
 	parent.add_child(rim)
 	rim.look_at_from_position(Vector3.ZERO, sun_dir + Vector3(0, 0.3, 0), Vector3.UP)
+	# Two weak side fills across the star light: a ship's faces that look
+	# away from both star and rim are lit too, so from any view the hull
+	# reads as one shape instead of lit tops floating over black gaps.
+	var side := sun_dir.cross(Vector3.UP)
+	if side.length() < 0.1:
+		side = Vector3.RIGHT
+	side = side.normalized()
+	for sgn in [1.0, -1.0]:
+		var fill := DirectionalLight3D.new()
+		fill.name = "FillLight"
+		fill.light_color = Color(0.62, 0.64, 0.7)
+		fill.light_energy = 1.1
+		fill.light_specular = 0.0
+		parent.add_child(fill)
+		fill.look_at_from_position(Vector3.ZERO, -side * sgn + Vector3(0, -0.25, 0), Vector3.UP)
 	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}
 
 

@@ -74,6 +74,18 @@ static func native(type: String) -> Vector3i:
 
 ## Bare-metal material per team (shared): gunmetal, tinted toward the team
 ## colour by `coverage`.
+## The paint a hull cell of this team gets (team band on machine skirts).
+static var _hull_paints: Dictionary = {}
+static func hull_paint(team: int) -> StandardMaterial3D:
+	if not _hull_paints.has(team):
+		var c: Color = Defs.MODULES.hull.color
+		if team >= 0:
+			c = c.lerp(Clarity.glow(team), 0.25)
+		var m := body_material(c)
+		_hull_paints[team] = m
+	return _hull_paints[team]
+
+
 static func metal_material(team: int) -> StandardMaterial3D:
 	if not _metal_mats.has(team):
 		var m := StandardMaterial3D.new()
@@ -167,6 +179,10 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		sm.mesh = sk2[1]
 		sm.material_override = metal_material(team)
 		root.add_child(sm)
+		var sp := MeshInstance3D.new()
+		sp.mesh = sk2[0]
+		sp.material_override = hull_paint(team)
+		root.add_child(sp)
 	var holder := Node3D.new()      # turns with the facing, never with aim
 	var nat := native(type)
 	var vertical := absf(facing.normalized().y) > 0.9
