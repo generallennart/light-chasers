@@ -4,6 +4,18 @@ LIGHT CHASERS
 2. Double-click Play.bat (or LightChasers).
 3. Type your name and press SKIRMISH (the big blue button).
 
+NEW IN v0.12
+- Real weapons: lasers, cannons and missiles in cheap / S / M / L sizes, plus
+  point defence. Guns only fire inside their arc; your own parts block them.
+- FRIENDLY FIRE is on: you can hit allies. Aiming at an ally shows a warning.
+  The host can switch it off in the menu.
+- Aim lines in the target window show where each gun would hit (grey = can't bear).
+- Pilot stances while locked on: H = side to the enemy, N = hold distance,
+  O = orbit, R = nose back. U = free roll (loops). Gunners: wheel zooms the target window,
+  middle-drag looks around the enemy.
+- The view switches by itself (AUTO). F1 shows the controls for your seat.
+- New ship builder: deck grid, mirror, auto skin, paint, firing cones.
+
 SKIRMISH: pick your ship and the enemy's, then fight right away in one system.
 GALAXY MATCH: the full game (systems, mining, bases, the Core).
 BUILDER: design and save your own ships.
