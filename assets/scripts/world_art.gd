@@ -137,7 +137,7 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	var rim := DirectionalLight3D.new()
 	rim.name = "RimLight"
 	rim.light_color = Color(0.55, 0.6, 0.7)
-	rim.light_energy = 0.25
+	rim.light_energy = 0.5   # shadow sides keep their panels at range (art review 2026-12-09)
 	parent.add_child(rim)
 	rim.look_at_from_position(Vector3.ZERO, sun_dir + Vector3(0, 0.3, 0), Vector3.UP)
 	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}

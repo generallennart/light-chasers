@@ -769,7 +769,9 @@ def split_paint(bm):
         lay = target.loops.layers.float_color["Col"]
         kill = []
         for f in target.faces:
-            is_paint = f.loops[0][lay][3] > 1.5 or f.loops[0][lay][0] >= 0.72
+            # Team paint on upward faces only (plus forced paint): the sides
+            # show bare metal, so ships read as metal with team panels at range.
+            is_paint = f.loops[0][lay][3] > 1.5 or (f.loops[0][lay][0] >= 0.72 and f.normal.y > 0.45)
             if is_paint != keep_painted:
                 kill.append(f)
         bmesh.ops.delete(target, geom=kill, context="FACES")
