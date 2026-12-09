@@ -92,7 +92,7 @@ func _draw() -> void:
 			var cl := Geometry3D.get_closest_point_to_segment(s.global_position, pos, nxt)
 			if cl.distance_to(s.global_position) > s.shield_radius():
 				continue
-			if s.shield_arc_for(cl, Defs.POD_SHIELD_PASS) >= 0:
+			if not s.shield_blocks(pos, nxt, Defs.POD_SHIELD_PASS).is_empty():
 				outcome = "SHIELD"
 				detail = "%s's shield faces you. Steer for another side" % s.display_name()
 				hit_pos = cl

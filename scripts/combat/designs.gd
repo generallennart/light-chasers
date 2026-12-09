@@ -146,14 +146,14 @@ const RANGER := {
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
 	"note": "Allrounder frigate for three: bridge, a front shield, every weapon type. Job: the team's backbone. Weakness: flanks and stern are bare.",
-	"facings": {"-1,-1,1": "back", "-4,1,-4": "front", "3,1,-4": "front"},
+	"facings": {"-1,-1,1": "back", "-3,1,-4": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . g1+ + . . . . v2+ . . ",
-			". . + + + . . . . + + . . ",
-			". . + + + . . . . + + . . ",
+			". . . g1+ + . . . v2+ . . ",
+			". . . + + + . . . + + . . ",
+			". . . + + + . . . + + . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
@@ -496,8 +496,8 @@ const LANCER := {
 
 const RAVAGER := {
 	"name": "Ravager", "category": "Offensive", "size": "L",
-	"note": "Offensive frigate for three: guns everywhere, one light front shield. Job: kills frigates. Weakness: thin armour, no side shields.",
-	"facings": {"-2,1,-3": "front", "-5,1,0": "left", "2,1,-3": "front", "3,1,0": "right"},
+	"note": "Offensive frigate for three: guns everywhere, one light front shield. Job: kills frigates. Weakness: thin armour, no side shields, everything points forward.",
+	"facings": {"-2,1,-3": "front", "-5,1,0": "front", "2,1,-3": "front", "3,1,0": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
@@ -638,10 +638,10 @@ const BEACON := {
 			". . . . . . . . . . . . . . . . . ",
 			". . . . /fTbLp# Lp# LpTb/r. . . . ",
 			". . . # # + + h + h + + # # . . . ",
-			"# D Sf+ h h X + + + h h h Sf+ D # ",
-			"# h + + h h + + + + h h h + + h # ",
-			"~ h + + h h + + + + h @ + + + h # ",
-			"# h h h h h + + + + h + + h h h # ",
+			"# D h h Sf+ X + + + Sf+ h h h D # ",
+			"# h h h + + + + + + + + h h h h # ",
+			"~ h h h + + + + + + + + @ + h h # ",
+			"# h h h h h + + + + h h + + h h # ",
 			"Sl+ h h R + h h h h h R + h h Sr+ ",
 			"+ + h h + + h W + h h + + h h + + ",
 			"+ + h h h h h + + h h h h h h + + ",

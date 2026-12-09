@@ -200,11 +200,16 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 
 
 ## Damage per second to a crew member standing at local on ship s.
-static func crew_damage(s: Node, local: Vector3) -> float:
+## Fire hurts by how big it still is, and half as much while you fight it
+## (QA r4: one bare-handed fire killed the crew member about half the time;
+## FTL crews get singed, not killed, putting a fire out). Knob values.
+const FIRE_FIGHT_DAMAGE_MULT := 0.5
+
+static func crew_damage(s: Node, local: Vector3, fighting := false) -> float:
 	var dmg := 0.0
 	var t := Interior.tile_of(local)
 	if s.fires.has(t):
-		dmg += FIRE_CREW_DAMAGE
+		dmg += FIRE_CREW_DAMAGE * clampf(float(s.fires[t]), 0.25, 1.0) * (FIRE_FIGHT_DAMAGE_MULT if fighting else 1.0)
 	if s.air.get(t, 100.0) < O2_DANGER:
 		dmg += SUFFOCATE_DAMAGE
 	return dmg

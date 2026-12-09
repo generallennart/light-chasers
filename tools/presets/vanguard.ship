@@ -3,15 +3,15 @@ const: VANGUARD
 category: Allrounder
 size: L
 note: Allrounder frigate for three: bridge, a front shield, every weapon type. Job: the team's backbone. Weakness: flanks and stern are bare.
-facing -4,1,-4: front
+facing -3,1,-4: front
 facing 3,1,-4: front
 facing -1,-1,1: back
 deck 1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
-. . g1g1g1. . . . v2v2. . 
-. . g1g1g1. . . . v2v2. . 
-. . g1g1g1. . . . v2v2. . 
+. . . g1g1g1. . . v2v2. . 
+. . . g1g1g1. . . v2v2. . 
+. . . g1g1g1. . . v2v2. . 
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
