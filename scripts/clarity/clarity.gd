@@ -231,7 +231,7 @@ static func initials(name: String) -> String:
 static func part_name(type: String) -> String:
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Helm",
 		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
-		"laser_lite": "Cheap laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
+		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}
 	if special.has(type):
 		return special[type]

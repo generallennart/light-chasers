@@ -121,6 +121,9 @@ const MODULES := {
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
+	# Rapid-fire laser (G Q19): a hail of weak bolts. Shreds missiles and bare
+	# parts, armour soaks most of each bolt.
+	"laser_rapid": {"hp": 50.0, "color": Color("ef9a9a"), "weapon": "laser_rapid", "family": "laser", "cp": 3},
 	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
@@ -149,6 +152,17 @@ const MODULES := {
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
 	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
+	# Boarding (G Q27, scripts/combat/boarding.gd). Teleporter: beams one
+	# player into the targeted room when no shield covers the line of sight;
+	# the big one gets through one small shield. One battery segment per beam.
+	"teleporter":   {"hp": 120.0, "color": Color("80deea"), "cp": 3, "battery": 2,
+		"teleport": {"range": 350.0, "shield_pass": 0}},
+	"teleporter_l": {"hp": 220.0, "color": Color("4dd0e1"), "cp": 5, "battery": 3, "family": "teleporter",
+		"teleport": {"range": 500.0, "shield_pass": 1}},
+	# Docking spike: cheap forced docking, faces forward like a gun; pierces
+	# the struck part and opens a passage both ways for Boarding.SPIKE_OPEN s.
+	"dock_spike":   {"hp": 300.0, "color": Color("90a4ae"), "cp": 2,
+		"spike": {"range": 45.0, "damage": 150.0, "cooldown": 25.0}},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
 	# Scanners look inside the locked target (G: "possible to look inside other
@@ -224,6 +238,9 @@ const WEAPONS := {
 	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
 		"charge": 7.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
+	"laser_rapid": {"type": Dmg.LASER, "damage": 10.0, "burst": 10, "burst_gap": 0.05, "speed": 480.0,
+		"charge": 4.0, "range": 480.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"battery": 3, "arc": 95.0, "pierce": 0, "spread": 0.04, "look": "bolt", "size": [0.12, 3.0], "color": Color("ff5252")},
 	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 450.0,
 		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},

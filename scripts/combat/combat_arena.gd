@@ -51,6 +51,10 @@ var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
 ## Balance sims: shots stopped by shields and by rocks.
 var sim_shield_hits := 0
+## Docking spikes holding two ships together (Boarding, host); docks_view is
+## the synced [ship_id, tile] ends every peer sees.
+var docks: Array = []
+var docks_view: Array = []
 var sim_rock_hits := 0
 var sim_fired := {}
 var _smoke_max_crew := 0
@@ -825,6 +829,38 @@ var _pod_nodes: Dictionary = {}
 ## punches through the hull where it strikes (a breach) and drops you in that
 ## room. Point defence can shoot pods down. The defenders are warned. There
 ## is no way back: you fight on their turf until you die (FTL boarding).
+## Use on a teleporter, a docking spike or an open docking passage (Boarding).
+@rpc("any_peer", "reliable")
+func use_boarding() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	use_boarding_as(peer)
+
+
+func use_boarding_as(peer: int) -> void:
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	Boarding.use(self, peer, ships[c.walk], Interior.tile_of(avatar_pos[peer][1]))
+
+
+func sync_docks() -> void:
+	var v := []
+	for d in docks:
+		v.append([d.a, d.a_tile])
+		v.append([d.b, d.b_tile])
+	_sync_docks.rpc(v)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_docks(v: Array) -> void:
+	docks_view = v
+
+
 @rpc("any_peer", "reliable")
 func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if not multiplayer.is_server():
@@ -1424,11 +1460,13 @@ func _physics_process(delta: float) -> void:
 		s.pack_interior()
 		_collide_rocks(s)
 	ShipSystems.collide_ships(self)
+	Boarding.step(self, delta)
 	_hurt_crew_inside(delta)
 	if economy:
 		economy.step(delta)
 	if storage:
 		storage.step(delta)
+	_shot_interactions(delta)
 	_step_projectiles(delta)
 	_step_pods(delta)
 	_broadcast_avatars(delta)
@@ -1586,12 +1624,16 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	sim_fired[weapon] = sim_fired.get(weapon, 0) + 1
 	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos)
 	var target := 0
+	var module := -1
 	if w.has("homing"):
 		target = aim_ship
+		# Missiles home on the PART the shooter aimed at (G Q20).
+		if aim_ship == ship.target_id:
+			module = ship.target_module
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
-		"target": target, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
-	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat)
+		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
 
 
 func _nearest_enemy(team: int, pos: Vector3) -> int:
@@ -1677,19 +1719,154 @@ func _step_projectiles(delta: float) -> void:
 					hit = true
 			if hit:
 				break
-		if not hit and p.life <= 0.0 and p.near < 40.0:
+		if not hit and p.life <= 0.0 and w.has("homing"):
+			# Missiles that found nothing in time pop where they are (G Q20).
+			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+		elif not hit and p.life <= 0.0 and p.near < 40.0:
 			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
 			_projectiles.erase(id)
 			_end_proj_visual.rpc(id)
 
 
+## Shots meet in flight (G 2026-12-09 Q19). Weapon types mostly ignore each
+## other, with these exceptions: bullets destroy laser bolts; lasers and
+## bullets pop missiles and are stopped by them unless the missile is small
+## next to the shot; lasers and EMP pass each other; bullets and missiles
+## destroy EMP shots. Only shots of different teams meet.
+const SHOT_MEET_RADIUS := 1.2
+## A shot flies on through a missile it pops when the missile had less than
+## this share of the shot's damage in hit points ("depending on the missile size").
+const SHOT_PASS_SHARE := 0.25
+var sim_shots_met := 0
+
+
+static func shot_class(weapon: String) -> String:
+	if weapon in ["emp", "stunner"]:
+		return "emp"
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	if w.get("pod_like", false):
+		return ""
+	match int(w.type):
+		Defs.Dmg.BALLISTIC:
+			return "bullet"
+		Defs.Dmg.LASER:
+			return "laser"
+		Defs.Dmg.ROCKET:
+			return "missile" if w.has("hp") else ""
+	return ""
+
+
+## What happens when shot a meets shot b: [a dies, b dies, damage to a, damage to b].
+static func shot_meet(ca: String, cb: String) -> Array:
+	match [ca, cb]:
+		["bullet", "laser"]:
+			return [false, true]
+		["laser", "bullet"]:
+			return [true, false]
+		["bullet", "emp"], ["missile", "emp"]:
+			return [false, true]
+		["emp", "bullet"], ["emp", "missile"]:
+			return [true, false]
+		["bullet", "missile"], ["laser", "missile"]:
+			return ["hits", "hit"]
+		["missile", "bullet"], ["missile", "laser"]:
+			return ["hit", "hits"]
+	return []
+
+
+func _shot_interactions(delta: float) -> void:
+	if _projectiles.size() < 2:
+		return
+	var ids: Array = []
+	var cls := {}
+	for id in _projectiles:
+		var c := shot_class(_projectiles[id].weapon)
+		if c != "":
+			ids.append(id)
+			cls[id] = c
+	var dead := {}
+	for x in ids.size():
+		var ia = ids[x]
+		if dead.has(ia):
+			continue
+		var pa: Dictionary = _projectiles[ia]
+		for y in range(x + 1, ids.size()):
+			var ib = ids[y]
+			if dead.has(ib) or dead.has(ia):
+				continue
+			var pb: Dictionary = _projectiles[ib]
+			if pa.team == pb.team:
+				continue
+			var rule := shot_meet(cls[ia], cls[ib])
+			if rule.is_empty():
+				continue
+			# Closest approach during this tick (fast bolts must not tunnel).
+			var rp: Vector3 = pb.pos - pa.pos
+			var rv: Vector3 = pb.vel - pa.vel
+			if rp.length() > rv.length() * delta + SHOT_MEET_RADIUS * 3.0:
+				continue
+			var t := 0.0
+			if rv.length_squared() > 0.0001:
+				t = clampf(-rp.dot(rv) / rv.length_squared(), 0.0, delta)
+			var reach := SHOT_MEET_RADIUS * (2.0 if "missile" in [cls[ia], cls[ib]] else 1.0)
+			if (rp + rv * t).length() > reach:
+				continue
+			var at: Vector3 = pa.pos + pa.vel * t
+			var kill_a := false
+			var kill_b := false
+			if rule[0] is bool:
+				kill_a = rule[0]
+				kill_b = rule[1]
+			else:
+				# One is a missile: the other shot hurts it and is stopped
+				# unless the missile was small next to it.
+				var m: Dictionary = pa if rule[0] == "hit" else pb
+				var s: Dictionary = pb if rule[0] == "hit" else pa
+				var dmg: float = Defs.WEAPONS[s.weapon].damage
+				var stop: bool = m.hp >= dmg * SHOT_PASS_SHARE
+				m.hp -= dmg
+				var m_dies: bool = m.hp <= 0.0
+				kill_a = (m_dies if is_same(m, pa) else stop)
+				kill_b = (m_dies if is_same(m, pb) else stop)
+			if kill_a or kill_b:
+				sim_shots_met += 1
+				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false)
+				log_event("shots_met", {"a": pa.weapon, "b": pb.weapon})
+			if kill_a:
+				dead[ia] = true
+			if kill_b:
+				dead[ib] = true
+	for id in dead:
+		_projectiles.erase(id)
+		_end_proj_visual.rpc(id)
+
+
 func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if not w.has("homing") or not ships.has(p.target):
 		return
-	var t = ships[p.target]
-	var want: Vector3 = (t.global_position - p.pos).normalized() * Clarity.speed(w)
-	p.vel = p.vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
+	p.vel = steer_missile(ships[p.target], int(p.get("module", -1)), p.pos, p.vel, w, delta)
+
+
+## Cosmoteer-style missile flight (G Q20): constant speed, the nose turns
+## toward the aimed part at most "homing" radians per second, so a fast,
+## sharp-turning ship can dodge. Falls back to the ship's centre when the
+## part is gone. Host and every peer's visual use the same maths.
+static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float) -> Vector3:
+	var aim: Vector3 = t.global_position
+	if module >= 0 and module < t.hp.size() and t.hp[module] > 0.0:
+		aim = t.global_transform * t.cell_pos(module)
+	var speed: float = Clarity.speed(w)
+	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
+	var want: Vector3 = (aim - pos).normalized()
+	var ang := cur.angle_to(want)
+	if ang < 0.0001:
+		return want * speed
+	var step := minf(ang, float(w.homing) * delta)
+	var axis := cur.cross(want)
+	if axis.length_squared() < 0.000001:
+		axis = Vector3.UP
+	return cur.rotated(axis.normalized(), step) * speed
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
@@ -1737,7 +1914,7 @@ func point_defense(ship: Node, module: int) -> float:
 # --- Visual effects (all peers) ---------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String) -> void:
+func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -1751,6 +1928,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("vel", vel)
 	m.set_meta("weapon", weapon)
 	m.set_meta("target", target)
+	m.set_meta("module", module)
 	m.set_meta("owner", owner)
 	m.set_meta("rel", rel)
 	_fx_root.add_child(m)
@@ -1774,8 +1952,7 @@ func _step_projectile_visuals(delta: float) -> void:
 		var vel: Vector3 = m.get_meta("vel")
 		var w: Dictionary = Defs.WEAPONS[m.get_meta("weapon")]
 		if w.has("homing") and ships.has(m.get_meta("target")):
-			var want: Vector3 = (ships[m.get_meta("target")].global_position - m.position).normalized() * Clarity.speed(w)
-			vel = vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
+			vel = steer_missile(ships[m.get_meta("target")], int(m.get_meta("module", -1)), m.position, vel, w, delta)
 			m.set_meta("vel", vel)
 		m.position += vel * delta
 		if vel.length() > 0.1 and absf(vel.normalized().dot(Vector3.UP)) < 0.99:
@@ -1787,6 +1964,7 @@ const IMPACT_HULL := 0
 const IMPACT_SHIELD := 1
 const IMPACT_ROCK := 2
 const IMPACT_MISS := 3
+const IMPACT_SHOT := 4   # two shots met in flight (G Q19)
 const REL_ME := 0
 const REL_CREW := 1
 const REL_ALLY := 2
@@ -1847,6 +2025,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
+		IMPACT_SHOT:
+			_flash(pos, Color(1.0, 0.85, 0.5), (1.1 * big) * Clarity.FX, 0.3)
+			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
+			Sfx.play("hit_shield", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
