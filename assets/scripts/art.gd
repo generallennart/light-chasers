@@ -24,7 +24,7 @@ const GUNMETAL := Color(0.7, 0.72, 0.75)
 ## How much of a ship wears its team colour: 0 = only the painted panels,
 ## 1 = the bare metal is painted too. Vision keeper's start value 0.35 (hull
 ## paint question is with G); change it here or call set_coverage().
-static var coverage := 0.35
+static var coverage := 0.12
 static var _metal_mats: Dictionary = {}
 
 static var _cache: Dictionary = {}       # type -> {key: Mesh}

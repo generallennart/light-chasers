@@ -14,6 +14,7 @@ const DIRS := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3
 const PANEL := 1.0
 const SEAM := 0.5
 const DARK := 0.22
+const METAL_PANEL := 0.6
 const HOLE := 0.3   # dark metal: shows where a small neighbour (gun base) leaves the face open
 
 static var _cache: Dictionary = {}
@@ -72,14 +73,35 @@ static func _hull_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Ve
 		var a: Vector3 = side[0]
 		var t: Vector3 = side[1]
 		_quad_pts(metal, c + a * s - t * s, c + a * s + t * s, cin + a * s + t * s, cin + a * s - t * s, -a, DARK)
-	# Panel, split in two by a seam on some faces for variety.
-	if variant % 3 == 0:
-		var g := 0.02
-		_rect(paint, cin, u, v, n, -s, -g, -s, s, PANEL)
-		_rect(metal, cin, u, v, n, -g, g, -s, s, SEAM)
-		_rect(paint, cin, u, v, n, g, s, -s, s, PANEL * 0.94)
+	# Mostly bare metal plates; team paint on some top panels and as a band
+	# along the sides (Cosmoteer look: metal ship, bold team accents), so the
+	# gunmetal frame still reads at range.
+	var g := 0.02
+	if n.y > 0.5:
+		var painted := variant % 5 == 0 or variant % 5 == 3
+		var st := paint if painted else metal
+		var sh := PANEL if painted else METAL_PANEL
+		if variant % 3 == 0:
+			_rect(st, cin, u, v, n, -s, -g, -s, s, sh)
+			_rect(metal, cin, u, v, n, -g, g, -s, s, SEAM)
+			_rect(metal if painted else st, cin, u, v, n, g, s, -s, s, METAL_PANEL * 0.94)
+		else:
+			_rect(st, cin, u, v, n, -s, s, -s, s, sh * (0.97 if variant % 2 else 1.0))
+	elif n.y < -0.5:
+		_rect(metal, cin, u, v, n, -s, s, -s, s, METAL_PANEL * 0.85)
 	else:
-		_rect(paint, cin, u, v, n, -s, s, -s, s, PANEL * (0.97 if variant % 2 else 1.0))
+		# Side face: metal above and below a team band (v is vertical here or u).
+		var up := v if absf(v.y) > 0.5 else u
+		var across := u if up == v else v
+		var sgn := signf(up.y)
+		for band in [[-s, -0.14, metal, METAL_PANEL * 0.9], [-0.14, 0.14, paint, PANEL], [0.14, s, metal, METAL_PANEL]]:
+			var y0: float = band[0] * sgn
+			var y1: float = band[1] * sgn
+			var st2: SurfaceTool = band[2]
+			if up == v:
+				_rect(st2, cin, across, up, n, -s, s, minf(y0, y1), maxf(y0, y1), band[3])
+			else:
+				_rect(st2, cin, up, across, n, minf(y0, y1), maxf(y0, y1), -s, s, band[3])
 
 
 static func _armor_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Vector3, v: Vector3, open: Dictionary, variant: int) -> void:
@@ -102,7 +124,10 @@ static func _armor_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: V
 		var ch := 0.05
 		var t0 := [a0 + ch, a1 - ch, -0.42 + ch, 0.42 - ch]   # top rect (u0,u1,v0,v1)
 		var b0 := [a0, a1, -0.42, 0.42]                       # bottom rect
-		_rect(paint, c1, u, v, n, t0[0], t0[1], t0[2], t0[3], 0.8)
+		if n.y > 0.5:
+			_rect(paint, c1, u, v, n, t0[0], t0[1], t0[2], t0[3], 0.8)
+		else:   # sides and belly: heavy dark plate, no paint
+			_rect(metal, c1, u, v, n, t0[0], t0[1], t0[2], t0[3], 0.5)
 		# walls (chamfers)
 		var T := func(x: float, y: float) -> Vector3: return c1 + u * x + v * y
 		var B := func(x: float, y: float) -> Vector3: return c0 + u * x + v * y

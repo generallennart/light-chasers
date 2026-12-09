@@ -271,7 +271,7 @@ func _build_visuals() -> void:
 	_outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_outline.cull_mode = BaseMaterial3D.CULL_FRONT
 	_outline.grow = true
-	_outline.grow_amount = 0.07
+	_outline.grow_amount = 0.035
 	for m in _mats:
 		m.next_pass = _outline
 
@@ -320,7 +320,9 @@ func set_view_team(my_team: int) -> void:
 		return
 	_view_team = my_team
 	var glow := Clarity.glow(team)
-	_outline.albedo_color = glow
+	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
+	# read, and the bright glow no longer floods the whole silhouette at range.
+	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
 	_tag.modulate = glow
 	for i in _mats.size():
 		_paint(i)
@@ -382,10 +384,12 @@ func _paint(i: int) -> void:
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	m.next_pass = _outline
-	m.albedo_color = DesignLib.paint_tint(hull.lerp(base, 0.08 if is_system else 0.35), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
+	m.albedo_color = DesignLib.paint_tint(hull.lerp(base, 0.08 if is_system else 0.18), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
 	m.emission = hull
-	m.emission_energy_multiplier = 0.35
+	# Faint self-light only: real light and shadow shape the hull; team lights
+	# come from the glow meshes (art review 2026-12-09: emission flattened ships).
+	m.emission_energy_multiplier = 0.06
 
 
 func _flash_module(i: int) -> void:
