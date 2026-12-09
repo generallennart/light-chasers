@@ -358,9 +358,10 @@ func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
 
 
 func _bolt(c: Vector2, r: float, col: Color) -> void:
-	var pts := PackedVector2Array([c + Vector2(0.2, -1.0) * r, c + Vector2(-0.55, 0.15) * r, c + Vector2(-0.05, 0.15) * r,
-		c + Vector2(-0.25, 1.0) * r, c + Vector2(0.55, -0.2) * r, c + Vector2(0.05, -0.2) * r])
-	draw_colored_polygon(pts, col)
+	# Two triangles (the 6-point outline failed to triangulate at small
+	# sizes: "Invalid polygon data", QA r3).
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0.25, -1.0) * r, c + Vector2(-0.55, 0.2) * r, c + Vector2(0.1, 0.2) * r]), col)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-0.1, -0.2) * r, c + Vector2(0.55, -0.2) * r, c + Vector2(-0.25, 1.0) * r]), col)
 
 
 func _shell(c: Vector2, col: Color) -> void:
