@@ -1645,7 +1645,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		var names := []
 		for k in ship.hacks:
 			names.append("%s%s" % [ship.types[ship.hacks[k][3]].to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])
-		out.append("ENEMY PROBE ON: %s (crew: hold R on it)" % ", ".join(names))
+		out.append(Keybinds.fmt("ENEMY PROBE ON: %s (crew: hold {fix} on it)") % ", ".join(names))
 	return "   ".join(out)
 
 
