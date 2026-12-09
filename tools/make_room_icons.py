@@ -179,3 +179,50 @@ if __name__ == "__main__":
     soft("soft_glow")
     soft("smoke_puff", noise=1.0, seed=3)
     print("ok")
+
+
+def floor_plate(path, seed=7):
+    """Grey deck plating for room floors: 2x2 plates, seams, rivets, wear."""
+    random.seed(seed)
+    n = 256
+    img = Image.new("RGB", (n, n), (150, 152, 156))
+    d = ImageDraw.Draw(img)
+    for _ in range(2200):   # fine grain
+        x, y = random.randrange(n), random.randrange(n)
+        v = random.randint(-14, 14)
+        d.point((x, y), fill=(150 + v, 152 + v, 156 + v))
+    for k in (0, n // 2):
+        d.line([(k, 0), (k, n)], fill=(70, 72, 78), width=4)
+        d.line([(0, k), (n, k)], fill=(70, 72, 78), width=4)
+        d.line([(k + 3, 0), (k + 3, n)], fill=(185, 187, 192), width=1)
+        d.line([(0, k + 3), (n, k + 3)], fill=(185, 187, 192), width=1)
+    for px in (0, n // 2):
+        for py in (0, n // 2):
+            for rx, ry in ((14, 14), (n // 2 - 14, 14), (14, n // 2 - 14), (n // 2 - 14, n // 2 - 14)):
+                cx, cy = px + rx, py + ry
+                d.ellipse([cx - 4, cy - 4, cx + 4, cy + 4], fill=(110, 112, 118))
+                d.ellipse([cx - 2, cy - 3, cx + 2, cy + 1], fill=(190, 192, 196))
+    # diamond tread on one plate
+    for y in range(n // 2 + 12, n - 10, 14):
+        for x in range(n // 2 + 12, n - 10, 14):
+            d.line([(x, y), (x + 7, y + 5)], fill=(120, 122, 128), width=2)
+    img = img.filter(ImageFilter.GaussianBlur(0.6))
+    img.save(path)
+
+
+def corridor_plate(path):
+    n = 256
+    img = Image.new("RGB", (n, n), (95, 97, 102))
+    d = ImageDraw.Draw(img)
+    for y in range(0, n, 16):   # grating
+        d.line([(0, y), (n, y)], fill=(60, 62, 66), width=5)
+    for x in (0, n - 4):
+        d.rectangle([x, 0, x + 4, n], fill=(55, 57, 61))
+    img.save(path)
+
+
+if __name__ == "__main__":
+    tdir = os.path.join(os.path.dirname(__file__), "..", "assets", "textures", "interior")
+    os.makedirs(tdir, exist_ok=True)
+    floor_plate(os.path.join(tdir, "floor_plate.png"))
+    corridor_plate(os.path.join(tdir, "corridor_grate.png"))

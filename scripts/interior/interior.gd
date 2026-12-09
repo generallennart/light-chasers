@@ -43,6 +43,9 @@ var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _door_mats := {}
 var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
 var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck)
+## Text shows only for the room you stand in (FTL: icons carry the meaning,
+## words appear up close): [Label3D, [tiles it belongs to]].
+var _near_labels: Array = []
 
 
 # --- Layout (host and clients) ----------------------------------------------------
@@ -514,6 +517,7 @@ func _ladder(pos: Vector3, up: bool, root: Node3D) -> void:
 	label.outline_size = 6
 	label.position = pos + Vector3(0, 1.0 if up else 0.4, 0)
 	root.add_child(label)
+	_near_labels.append([label, [tile_of(pos + Vector3(0, BODY_Y, 0))]])
 
 
 func _box(pos: Vector3, size: Vector3, mat: Material, root: Node3D = null) -> MeshInstance3D:
@@ -547,6 +551,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var machine := RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
 	node.position = floor_center
+	if foot == Vector2i(1, 1):
+		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
 	root.add_child(node)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
@@ -558,12 +564,18 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	if type in Defs.BRAINS:
 		label.text = module_label(type).get_slice("\n", 0) + "\nPILOT station"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 26
+	label.font_size = 34
 	label.pixel_size = 0.006
-	label.outline_size = 8
+	label.outline_size = 10
 	label.modulate = col.lightened(0.45)
-	label.position = floor_center + Vector3(0, 1.75, -TILE * 0.2)
+	label.no_depth_test = true
+	label.render_priority = 2
+	label.position = floor_center + Vector3(0, 2.1, -TILE * 0.3 * foot.y)
 	root.add_child(label)
+	var own_tiles := []
+	for c: Vector3i in ship.cells_of(i):
+		own_tiles.append(c)
+	_near_labels.append([label, own_tiles])
 	var spark := RoomArt.sparks()
 	spark.position = floor_center + Vector3(0, 0, -TILE * 0.2)
 	spark.visible = false
@@ -573,7 +585,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var sitter: Node3D = null
 	if machine.has("seat") and (seat != "" or type in Defs.BRAINS):
 		sitter = RoomArt.crew_figure(ship.team)
-		sitter.position = floor_center + machine.seat[0] + Vector3(0, 0.58, 0)
+		sitter.position = node.transform * (machine.seat[0] as Vector3) + Vector3(0, 0.58 * node.scale.y, 0)
+		sitter.scale = node.scale
 		sitter.rotation.y = machine.seat[1]
 		RoomArt.crew_pose(sitter, "sit", 0.0, 0.0)
 		var tag := Label3D.new()
@@ -625,10 +638,15 @@ func _process(_delta: float) -> void:
 			light.light_color = Color(0.75, 0.85, 1.0)
 			light.light_energy = 0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8
 		else:
-			light.light_color = Color(1.0, 0.95, 0.85).lerp(Color(0.55, 0.7, 1.0), clampf((50.0 - a) / 50.0, 0.0, 1.0))
+			# Warm light, spilled with the room's system colour (Cosmoteer/FTL).
+			if not n.has("tint"):
+				var main: int = layout[t][0]
+				n["tint"] = Color(1.0, 0.93, 0.82) if is_structure(ship.types[main]) else Color(1.0, 0.93, 0.82).lerp(RoomArt.accent(ship.types[main]), 0.4)
+			light.light_color = (n.tint as Color).lerp(Color(0.55, 0.7, 1.0), clampf((50.0 - a) / 50.0, 0.0, 1.0))
 			light.light_energy = 0.9 + flash
 	_update_hazard_fx(now)
 	_update_doors()
+	_update_near_labels()
 	for i in _machines.size():
 		var m = _machines[i]
 		if m == null:
@@ -677,6 +695,32 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	fig.visible = who != "" and detail >= 2
 	(fig.get_node("Tag") as Label3D).text = who
 	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "BOT" else Clarity.glow(ship.team).lightened(0.5)
+
+
+## Where the local player stands on this ship (interior units), or null.
+func _viewer_local() -> Variant:
+	var arena := ship.get_parent()
+	var ctl = arena.get("controller") if arena else null
+	if ctl == null or not is_instance_valid(ctl):
+		return null
+	if ctl.my().get("walk", 0) != ship.ship_id:
+		return null
+	return ctl._walk_pos
+
+
+func _update_near_labels() -> void:
+	var at = _viewer_local()
+	var here := Vector3i(1 << 20, 0, 0)
+	if at != null:
+		here = tile_of(at)
+	_near_labels = _near_labels.filter(func(e): return is_instance_valid(e[0]))
+	for e in _near_labels:
+		var lab: Label3D = e[0]
+		var show := false
+		for t: Vector3i in e[1]:
+			if t == here:
+				show = true
+		lab.visible = show
 
 
 func _crew() -> Dictionary:
@@ -738,7 +782,7 @@ func _make_fire(t: Vector3i) -> Node3D:
 	light.omni_range = TILE * 1.8
 	light.position = Vector3(0, 1.2, 0)
 	root.add_child(light)
-	root.add_child(_badge("icon_flame", RoomArt.FIRE_COL, "FIRE"))
+	root.add_child(_badge("icon_flame", RoomArt.FIRE_COL, "FIRE", t))
 	_deck(t.y).add_child(root)
 	return root
 
@@ -748,7 +792,7 @@ func _make_breach(t: Vector3i) -> Node3D:
 	root.position = tile_center(t) - Vector3(0, BODY_Y, 0) + Vector3(TILE * 0.2, 0, TILE * 0.15)
 	root.add_child(RoomArt.breach(TILE))
 	root.add_child(ArtFx.air_streaks(TILE))
-	var b := _badge("icon_crack", RoomArt.BREACH_COL, "HULL BREACH")
+	var b := _badge("icon_crack", RoomArt.BREACH_COL, "HULL BREACH", t)
 	root.add_child(b)
 	_deck(t.y).add_child(root)
 	return root
@@ -756,7 +800,7 @@ func _make_breach(t: Vector3i) -> Node3D:
 
 ## A trouble badge floating over the room: the FTL-style icon + one word.
 ## Shape first (flame / crack), colour second.
-func _badge(icon: String, col: Color, word: String) -> Node3D:
+func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 	var n := Node3D.new()
 	n.position = Vector3(0, 2.3, 0)
 	var sp := Sprite3D.new()
@@ -778,8 +822,9 @@ func _badge(icon: String, col: Color, word: String) -> Node3D:
 	label.modulate = col
 	label.no_depth_test = true
 	label.render_priority = 3
-	label.position = Vector3(0, -0.6, 0)
+	label.position = Vector3(0, 0.62, 0)
 	n.add_child(label)
+	_near_labels.append([label, [t]])
 	return n
 
 
