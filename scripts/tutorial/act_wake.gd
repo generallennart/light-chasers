@@ -34,8 +34,17 @@ static func ship_design() -> Dictionary:
 			if at.has(c + o):
 				n += 1
 		return n
-	free.sort_custom(func(a, b): return a.z < b.z or (a.z == b.z and a.x > b.x))
-	var gun: Vector3i = free[0]
+	# The gun must sit next to a walk-in room (cargo, cockpit, core) so the
+	# crew can reach it to build it: front-most such cell, right side first.
+	var by_room := func(c: Vector3i) -> bool:
+		for o in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+			if at.has(c + o) and Defs.family(d.cells[at[c + o]][0]) in ["cargo", "helm", "reactor"]:
+				return true
+		return false
+	var near_room: Array = free.filter(func(c): return bool(by_room.call(c)))
+	var pool: Array = near_room if not near_room.is_empty() else free.duplicate()
+	pool.sort_custom(func(a, b): return a.z < b.z or (a.z == b.z and a.x > b.x))
+	var gun: Vector3i = pool[0]
 	free.erase(gun)
 	free.sort_custom(func(a, b): return int(hugs.call(a)) > int(hugs.call(b)) or (int(hugs.call(a)) == int(hugs.call(b)) and a.z > b.z))
 	var cab: Vector3i = free[0]

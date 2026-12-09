@@ -53,6 +53,21 @@ func _ahead(dist: float, angle := 0.0) -> Vector3:
 	return s.global_position + f * dist
 
 
+## Like _ahead, but turned until no rock is near the point.
+func _clear_spot(dist: float, angle: float) -> Vector3:
+	for k in 12:
+		var a := angle + (0.35 * ((k + 1) / 2) * (1 if k % 2 == 0 else -1) if k > 0 else 0.0)
+		var p := _ahead(dist, a)
+		var ok := true
+		for r in arena.rocks:
+			if (r[0] as Vector3).distance_to(p) < float(r[1]) + 90.0:
+				ok = false
+				break
+		if ok:
+			return p
+	return _ahead(dist, angle)
+
+
 func _face_me(from: Vector3) -> float:
 	var d: Vector3 = my_ship().global_position - from
 	return atan2(-d.x, -d.z)
@@ -116,12 +131,12 @@ func _health(role: String) -> float:
 
 
 func _spawn_scout() -> void:
-	var p := _ahead(520.0, 0.5)
+	var p := _clear_spot(520.0, 0.5)
 	_spawn_pirate("scout", SCOUT, p, _face_me(p))
 
 
 func _spawn_buoy() -> void:
-	var p := _ahead(320.0, -0.4)
+	var p := _clear_spot(320.0, -0.4)
 	_spawn_pirate("buoy", BUOY, p, _face_me(p))
 
 

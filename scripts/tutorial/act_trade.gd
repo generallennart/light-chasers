@@ -81,6 +81,7 @@ func skip_to_here() -> void:
 	var m = _merchants()
 	if m and s:
 		m.auto_turn_in()
+		Storage.current.take(s, ORE, 1e6)   # as if you sold the rest
 		Storage.current.put(s, NEED, maxf(0.0, needed(NEED) - have(NEED)))
 
 
