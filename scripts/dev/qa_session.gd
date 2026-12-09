@@ -362,6 +362,129 @@ func phase_crew(secs: float) -> void:
 	qa("phase", {"name": "crew", "secs": roundi(now_s() - t0)})
 
 
+## Steers in free flight like a hand on the mouse: pushes the aim toward a
+## world point, holds W. Returns the distance left.
+func steer_to(p: Vector3) -> float:
+	var s = ship()
+	if s == null:
+		return INF
+	# Mouse motion that turns the free-flight heading toward p (AIM_SENS
+	# radians per pixel), at most 60 px a frame like a quick hand.
+	var to: Vector3 = (p - s.global_position).normalized()
+	var want_yaw := atan2(-to.x, -to.z)
+	var want_pitch := asin(clampf(to.y, -1.0, 1.0))
+	var dyaw := wrapf(want_yaw - ctl()._head_yaw, -PI, PI)
+	var dpitch: float = want_pitch - ctl()._head_pitch
+	var e := InputEventMouseMotion.new()
+	e.relative = Vector2(-dyaw, -dpitch) / ctl().AIM_SENS
+	e.relative = e.relative.limit_length(60.0)
+	Input.parse_input_event(e)
+	return s.global_position.distance_to(p)
+
+
+## Galaxy: fly lane by lane toward the enemy home system, jumping with Space.
+func phase_travel(secs: float) -> void:
+	var gx = arena.galaxy
+	if gx == null or ship() == null:
+		return
+	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	if ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	var t0 := now_s()
+	var my_team: int = me().get("team", 0)
+	var goal := -1
+	for t in 4:
+		if t != my_team and gx.has_method("home_system"):
+			var h: int = gx.home_system(t)
+			if h >= 0 and h != gx.system_of(ship().global_position):
+				goal = h
+				break
+	var jumps := 0
+	key(KEY_W, true)
+	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
+		if not _enemies_near(1500.0).is_empty():
+			qa("contact", {"enemies": _enemies_near(1500.0).size(), "system": gx.system_of(ship().global_position)})
+			break
+		var here: int = gx.system_of(ship().global_position)
+		var r: Array = gx.route(here, goal) if goal >= 0 else []
+		if r.is_empty():
+			qa("travel", {"note": "at goal or no route", "here": here, "goal": goal})
+			break
+		var jp: Vector3 = gx.jump_point(here, r[0])
+		if _thrusters_empty(ship()):
+			stats["thrust_stalls"] = stats.get("thrust_stalls", 0) + 1
+			qa("thrust_stall", {"here": here, "dist": roundi(ship().global_position.distance_to(jp))})
+			await shot("thrust_stall")
+			key(KEY_W, false)
+			if _cruising:
+				_cruising = false
+				key(KEY_SPACE, false)
+			await phase_crew(40.0)
+			if not await go_sit("helm"):
+				break
+			key(KEY_W, true)
+			continue
+		var d := steer_to(jp)
+		# Hold Space to cruise while far from the jump point (a player reads
+		# "Fly to a jump point (X, 6.7 km)" and the F1 help says Space cruises).
+		var want_cruise := d > 1500.0
+		if want_cruise != _cruising:
+			_cruising = want_cruise
+			key(KEY_SPACE, want_cruise)
+		if now_s() - _last_travel_log > 10.0:
+			_last_travel_log = now_s()
+			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise")})
+		if gx.jump_allowed(ship()) == "":
+			if _cruising:
+				_cruising = false
+				key(KEY_SPACE, false)
+				await wait(0.3)
+			key(KEY_W, false)
+			await tap(KEY_SPACE)
+			var tj := now_s()
+			while now_s() - tj < 90.0 and gx.system_of(ship().global_position) == here and alive_on_ship():
+				await get_tree().physics_frame
+				await tick("jump_charge")
+			if gx.system_of(ship().global_position) != here:
+				jumps += 1
+				qa("jumped", {"from": here, "to": gx.system_of(ship().global_position), "charge_s": snappedf(now_s() - tj, 0.1)})
+				await shot("arrived")
+			else:
+				issue("Space at a jump point did not jump within 90 s (%s)" % gx.jump_allowed(ship()))
+				break
+			key(KEY_W, true)
+		await get_tree().physics_frame
+		await tick("travel")
+	key(KEY_W, false)
+	if _cruising:
+		_cruising = false
+		key(KEY_SPACE, false)
+	qa("phase", {"name": "travel", "secs": roundi(now_s() - t0), "jumps": jumps})
+
+
+func _thrusters_empty(s: Node) -> bool:
+	var any := false
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
+			any = true
+			if s.store[i] > 0.0:
+				return false
+	return any
+
+
+var _cruising := false
+var _last_travel_log := -99.0
+
+
+func _enemies_near(r: float) -> Array:
+	var out := []
+	for e in _enemies():
+		if ship() and e.global_position.distance_to(ship().global_position) < r:
+			out.append(e)
+	return out
+
+
 func phase_gunner(secs: float) -> void:
 	var s := walk_ship() if walk_ship() else ship()
 	if s == null:
@@ -414,6 +537,8 @@ func _run() -> void:
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
 		var e0 := _enemies().size()
+		if arena.galaxy != null and _enemies_near(1500.0).is_empty():
+			await phase_travel(minf(150.0, qa_secs - now_s()))
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs:
 			await phase_crew(minf(45.0, qa_secs - now_s()))
