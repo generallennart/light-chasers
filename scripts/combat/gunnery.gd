@@ -12,7 +12,7 @@ class_name Gunnery
 ##       own_block, rock, shield, in_arc, enemy}
 ##   bearing(ship, seat, aim) -> Vector2i  guns that can fire / guns of the seat
 
-const CELL := 3.0
+const CELL := Unit.CELL
 ## Facings a builder can give a weapon (shields use the four sides).
 const DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0),
 	"right": Vector3(1, 0, 0), "up": Vector3(0, 1, 0), "down": Vector3(0, -1, 0)}

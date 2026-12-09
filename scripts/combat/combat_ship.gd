@@ -7,7 +7,7 @@ extends Node3D
 
 signal destroyed(ship: Node)
 
-const CELL := 3.0   # metres per grid cell (G, 2026-12-07: 3 m cells, human-sized crew)
+const CELL := Unit.CELL   # metres per grid cell: see unit.gd (the only place the unit is set)
 
 var ship_id := 0
 var team := 0

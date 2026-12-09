@@ -2318,7 +2318,7 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 		if Interior.is_hatch(k):
 			continue
 		var dt: Array = Interior.door_tiles(k)
-		var side := Vector3(0, 0, 0.9) if dt[0].x != dt[1].x else Vector3(0.9, 0, 0)
+		var side := Vector3(0, 0, 0.3 * Interior.TILE) if dt[0].x != dt[1].x else Vector3(0.3 * Interior.TILE, 0, 0)
 		var start: Vector3 = Interior.tile_center(dt[0]) + side
 		if not Interior.can_stand(own, start):
 			continue

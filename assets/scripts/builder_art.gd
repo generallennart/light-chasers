@@ -10,7 +10,7 @@ class_name BuilderArt
 ##   BuilderArt.deck_material(state)     the material deck_look uses
 ##   BuilderArt.exhaust_cone(length_cells, blocked) -> Node3D (along +Z)
 
-const T := 3.0          # interior tile in metres (= ShipInterior.TILE)
+const T := Unit.CELL   # interior tile in metres (one unit: CombatShip.CELL)
 const LOW_WALL := 0.75  # walls cut at hip height, so you see into the room
 
 static var _wall_mat: StandardMaterial3D
