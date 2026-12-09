@@ -539,7 +539,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_E or event.keycode == KEY_C) and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
+			var before := _walk_pos
 			_walk_pos = Interior.climb(ws, _walk_pos, 1 if event.keycode == KEY_E else -1)
+			if _walk_pos != before and ws.interior:
+				Sfx.play("footstep_metal", ws.interior.global_transform * _walk_pos)
+				Sfx.play("footstep_metal", ws.interior.global_transform * before)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
 		if _my().get("seat", "") == "helm":
 			_pilot_next_target()
@@ -901,20 +905,26 @@ func _walk(ship: Node, delta: float) -> void:
 		if move.length() > 0.1:
 			_face_yaw = lerp_angle(_face_yaw, atan2(-move.x, -move.z), clampf(delta * 12.0, 0.0, 1.0))
 		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta, ship.team == _my().get("team", -1))
+		if ship.interior and ship.interior.has_method("push_out"):
+			var out: Vector3 = ship.interior.push_out(_walk_pos)
+			if Interior.can_stand(ship, out):
+				_walk_pos = out   # (never stuck: if out is off the deck, walk through)
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
 	if not Interior.can_stand(ship, _walk_pos):
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
+	var a: Dictionary = _crew_overlay.action if _crew_overlay else {}
+	var job := "" if a.is_empty() else "%s|%s|%.2f" % [a.get("kind", ""), a.get("label", ""), float(a.get("frac", 0.0))]
 	if multiplayer.is_server():
-		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw)
+		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw, job)
 	else:
-		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw)
-		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw]
+		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw, job)
+		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw, job]
 	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1), _my().get("carry", 0) == 1)
 	# Working (R) or using (G) turns you to face the machine.
 	if not _headless and (Input.is_key_pressed(Defs.KEY_FIX) or Input.is_key_pressed(Defs.KEY_USE)):
-		var job: int = target if Input.is_key_pressed(Defs.KEY_FIX) else _crew_overlay.keys.get("G", -1)
-		if job >= 0 and job < ship.cells.size():
-			var at := Interior.tile_center(ship.cells[job]) - _walk_pos
+		var job_part: int = target if Input.is_key_pressed(Defs.KEY_FIX) else _crew_overlay.keys.get("G", -1)
+		if job_part >= 0 and job_part < ship.cells.size():
+			var at := Interior.tile_center(ship.cells[job_part]) - _walk_pos
 			if Vector2(at.x, at.z).length() > 0.3:
 				_face_yaw = lerp_angle(_face_yaw, atan2(-at.x, -at.z), clampf(delta * 10.0, 0.0, 1.0))
 	if not _headless and Input.is_key_pressed(Defs.KEY_FIX):
@@ -944,7 +954,12 @@ func _walk(ship: Node, delta: float) -> void:
 	var cam: Dictionary = WALK_CAMS[_walk_cam]
 	var pitch := clampf(_look_pitch + float(cam.pitch), -1.45, -0.3)
 	var view := Basis.from_euler(Vector3(pitch, _walk_yaw, 0))
-	var focus := _walk_pos + Vector3(0, float(cam.height), 0) + Basis(Vector3.UP, _walk_yaw) * Vector3(float(cam.side), 0, 0)
+	# The focus glides (ladders, doors, teleports read as movement, not cuts).
+	var want_focus := _walk_pos + Vector3(0, float(cam.height), 0) + Basis(Vector3.UP, _walk_yaw) * Vector3(float(cam.side), 0, 0)
+	if _cam_focus.distance_to(want_focus) > 8.0:
+		_cam_focus = want_focus
+	_cam_focus = _cam_focus.lerp(want_focus, 1.0 - exp(-delta * 10.0))
+	var focus := _cam_focus
 	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
 	var shake := 0.0
 	var now := Time.get_ticks_msec() / 1000.0
@@ -961,7 +976,8 @@ var _use_first := false
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
 var _seat_sound := ""   # last seat, for the man_station sound
-var _face_yaw := 0.0    # where the body faces (walk direction / the job)
+var _face_yaw := 0.0
+var _cam_focus := Vector3.ZERO    # where the body faces (walk direction / the job)
 var _hold_key := ""
 var _hold_t := 0.0
 

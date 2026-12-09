@@ -211,6 +211,22 @@ static func machine(type: String, foot: Vector2i, metal: Material, team_col: Col
 	return b
 
 
+## Floor rectangles (x, z in the machine's own space) you cannot walk
+## through: every solid piece standing on the floor, waist high or more,
+## not thinner than 15 cm; chairs ("soft") excluded.
+static func solids(root: Node3D) -> Array:
+	var out := []
+	for c in root.get_children():
+		var m := c as MeshInstance3D
+		if m == null or m.mesh == null or m.get_meta("soft", false):
+			continue
+		var bb: AABB = m.transform * m.mesh.get_aabb()
+		if bb.size.y < 0.5 or bb.position.y > 0.45 or minf(bb.size.x, bb.size.z) < 0.15:
+			continue
+		out.append(Rect2(bb.position.x, bb.position.z, bb.size.x, bb.size.z))
+	return out
+
+
 static func _mat_light(col: Color, energy := 1.4) -> StandardMaterial3D:
 	# Kept low: with the GL Compatibility renderer bright emission clips to white
 	# and the colour (the room's identity) is lost.
@@ -287,9 +303,10 @@ static func _console(b: Dictionary, pos: Vector3, yaw: float, with_chair := fals
 		var c := pos + basis * Vector3(0, 0, 0.95)
 		if not b.has("seat"):
 			b["seat"] = [c, yaw]
-		_cyl(b, c + Vector3(0, 0.22, 0), 0.06, 0.44)
-		_box(b, c + Vector3(0, 0.48, 0), Vector3(0.55, 0.1, 0.5), _mat_flat(Color(0.18, 0.2, 0.24)))
-		_box(b, c + basis * Vector3(0, 0.82, 0.24), Vector3(0.55, 0.62, 0.08), _mat_flat(Color(0.18, 0.2, 0.24)), rot)
+		# Chairs are walk-through (you sit in them); see solids().
+		_cyl(b, c + Vector3(0, 0.22, 0), 0.06, 0.44).set_meta("soft", true)
+		_box(b, c + Vector3(0, 0.48, 0), Vector3(0.55, 0.1, 0.5), _mat_flat(Color(0.18, 0.2, 0.24))).set_meta("soft", true)
+		_box(b, c + basis * Vector3(0, 0.82, 0.24), Vector3(0.55, 0.62, 0.08), _mat_flat(Color(0.18, 0.2, 0.24)), rot).set_meta("soft", true)
 
 
 static func _pipe(b: Dictionary, a: Vector3, c: Vector3, r := 0.07, mat: Material = null) -> void:

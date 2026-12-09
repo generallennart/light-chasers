@@ -500,10 +500,22 @@ func request_sit() -> void:
 
 
 @rpc("any_peer", "unreliable_ordered")
-func avatar_state(ship_id: int, local: Vector3, yaw: float) -> void:
+func avatar_state(ship_id: int, local: Vector3, yaw: float, job := "") -> void:
 	var peer := _sender()
 	if crew.has(peer) and crew[peer].walk == ship_id:
-		avatar_pos[peer] = [ship_id, local, yaw]
+		avatar_pos[peer] = [ship_id, local, yaw, job]
+
+
+## The job a walking crew member is doing, as their client reports it:
+## {} or {"kind", "label", "frac"} (shown as their pose and a small bar).
+func avatar_job(peer: int) -> Dictionary:
+	var e = avatar_pos.get(peer)
+	if e == null or e.size() < 4 or str(e[3]) == "":
+		return {}
+	var parts: PackedStringArray = str(e[3]).split("|")
+	if parts.size() < 3:
+		return {}
+	return {"kind": parts[0], "label": parts[1], "frac": float(parts[2])}
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1067,7 +1079,9 @@ func _update_avatars() -> void:
 			Sfx.play("pickup" if held != "" else ("plug_in" if was == "cell" else "put_down"), a.global_position)
 		a.set_meta("was_held", held)
 		var local: bool = peer == multiplayer.get_unique_id()
-		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else {}
+		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else avatar_job(peer)
+		if not local and not act.is_empty():
+			fixing = act.get("kind", "") in ["repair", "fire", "breach"]
 		var plugging: bool = held == "cell" and str(act.get("label", "")).begins_with("CHARGING")
 		var show := held
 		if show == "" and fixing:
@@ -2337,6 +2351,12 @@ func _take_screenshots(prefix: String) -> void:
 								if Supply.kind(sh.types[k]) != "" and k < sh.store.size() and k % 2 == 0:
 									sh.store[k] = sh.store_max[k] * 0.3
 							Supply.pack(sh)
+						if arg == "--solids-check" and sh.interior:
+							# Dev: where a body standing on each room's centre is pushed.
+							for k in sh.types.size():
+								var tc := Interior.tile_center(sh.cells[k])
+								var po: Vector3 = sh.interior.push_out(tc)
+								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
 						if arg.begins_with("--yaw=") and controller:
