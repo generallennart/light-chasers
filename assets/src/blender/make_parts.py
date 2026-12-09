@@ -821,6 +821,194 @@ FOOTPRINT.update({"laser_m": (1, 1, 2), "laser_l": (2, 1, 2), "cannon_m": (1, 1,
                   "rocket_m": (1, 1, 2), "rocket_l": (2, 1, 2), "pd_l": (1, 1, 2)})
 
 
+# --- multi-cell rooms (builder-3d sizes, 2026-12-09): one model spans the footprint ----
+# fx x fz cells, centred on the origin; facing parts point -Z (shield) / +Z (nozzle).
+from mathutils import Matrix  # noqa: E402
+
+
+def _reactor_n(b, n):
+    """n x n reactor room: a heavy cage around a tall glowing core, coolant
+    rings, conduits running out to the corners, a hazard-ringed deck."""
+    bm, g = b["body"], b["glow"]
+    w = n - 0.06
+    box(bm, (w, 0.16, w), (0, -0.39, 0), PANEL, bevel=0.04, inset=0.08)
+    box(bm, (w * 0.86, 0.12, w * 0.86), (0, 0.41, 0), PANEL, bevel=0.04, inset=0.08)
+    r = 0.24 * n
+    c = 0.5 * n - 0.2
+    for x in (-c, c):
+        for z in (-c, c):
+            box(bm, (0.2, 0.7, 0.2), (x, 0, z), SEAM, bevel=0.03)
+            # conduit from the post to the core
+            box(bm, (abs(x) - r, 0.08, 0.1), (x / 2 + (r / 2 if x < 0 else -r / 2), -0.22, z * 0.0 + (0.12 if z > 0 else -0.12)), DARK)
+    cyl(g, r * 0.75, r * 0.75, 0.72, (0, 0.02, 0), "y", 16, 1.0)
+    for y in (-0.2, 0.02, 0.24):
+        torus(bm, r, 0.05 + 0.01 * n, (0, y, 0), "y", 18, 4, METAL)
+    for k in range(8):   # vertical cooling fins around the core
+        a = k * math.pi / 4
+        box(bm, (0.05, 0.6, 0.18), (math.cos(a) * (r + 0.12), 0.02, math.sin(a) * (r + 0.12)), SEAM,
+            rot=Matrix.Rotation(-a, 3, "Y"))
+    cyl(bm, r * 0.5, r * 0.5, 0.06, (0, 0.48, 0), "y", 12, DARK)
+    sphere(g, r * 0.25, (0, 0.5, 0), 1, 1.0)
+    # hazard ring (dark/light segments) on the deck around the core
+    for k in range(12):
+        a = k * math.pi / 6
+        box(bm, (0.16 * n, 0.02, 0.08), (math.cos(a) * (r + 0.3), -0.3, math.sin(a) * (r + 0.3)),
+            0.9 if k % 2 else BLACK, rot=Matrix.Rotation(-a + math.pi / 2, 3, "Y"))
+
+
+def p_reactor2(b):
+    _reactor_n(b, 2)
+
+
+def p_reactor3(b):
+    _reactor_n(b, 3)
+
+
+def _thruster_long(b, fx, fz):
+    """Engine room fx x fz: a long housing with ribs, fuel lines, and one big
+    bell (or two for fx 2) at the +Z end."""
+    bm, g = b["body"], b["glow"]
+    L = fz - 0.06
+    box(bm, (fx - 0.06, 0.9, L - 0.25), (0, 0, -0.12), PANEL, bevel=0.05, inset=0.07)
+    for k in range(int(fz * 2)):
+        z = -fz / 2 + 0.35 + k * 0.5
+        if z > fz / 2 - 0.4:
+            break
+        box(bm, (fx - 0.02, 0.96, 0.08), (0, 0, z), SEAM)
+    xs = [0.0] if fx == 1 else [-0.48, 0.48]
+    rb = 0.42 if fx == 1 else 0.46
+    for x in xs:
+        z0 = fz / 2 - 0.3
+        cyl(bm, rb * 0.55, rb, 0.55, (x, 0, z0 + 0.22), "z", 14, METAL, cap1=False, cap2=False)
+        v = cyl(bm, rb * 0.48, rb * 0.9, 0.54, (x, 0, z0 + 0.23), "z", 14, BLACK, cap1=False, cap2=False)
+        bmesh.ops.reverse_faces(bm, faces=list({f for vv in v for f in vv.link_faces}))
+        ring(bm, rb, rb * 0.9, (x, 0, z0 + 0.5), (0, 0, 1), 14, SEAM)
+        cyl(g, rb * 0.48, rb * 0.48, 0.02, (x, 0, z0 - 0.04), "z", 14, 1.0)
+        # gimbal ring and actuators
+        torus(bm, rb * 0.62, 0.04, (x, 0, z0 - 0.02), "z", 14, 4, DARK)
+        for sx in (-1, 1):
+            box(bm, (0.06, 0.06, 0.4), (x + sx * rb * 0.7, 0.0, z0 - 0.1), METAL)
+    # fuel lines along the top
+    for x in ((-0.25, 0.25) if fx == 1 else (-0.7, -0.25, 0.25, 0.7)):
+        cyl(bm, 0.05, 0.05, L - 0.6, (x, 0.47, -0.25), "z", 6, DARK)
+    box(g, (0.1, 0.03, L * 0.5), (0, 0.46, -0.3), 1.0)
+
+
+def p_thruster12(b):
+    _thruster_long(b, 1, 2)
+
+
+def p_thruster22(b):
+    _thruster_long(b, 2, 2)
+
+
+def _shield_room(b, fx, fz):
+    """Shield generator room: projector dome over a ring of capacitor banks,
+    emitter dish on the covered side (-Z)."""
+    bm, g = b["body"], b["glow"]
+    fbase(bm, fx, fz, -0.12)
+    r = 0.36 * min(fx, fz) + 0.08 * (fz - 1)
+    zc = 0.1 * fz
+    sphere(bm, r, (0, -0.12, zc), 2, DARK, squash=(1, 0.85, 1), hemi=True)
+    torus(g, r * 1.02, 0.03, (0, -0.08, zc), "y", 20, 4, 1.0)
+    torus(g, r * 0.66, 0.025, (0, -0.12 + r * 0.55, zc), "y", 18, 4, 1.0)
+    sphere(g, 0.08, (0, -0.12 + r * 0.85, zc), 1, 1.0)
+    for k in range(6):   # capacitor cans around the dome
+        a = k * math.pi / 3 + 0.3
+        rr = r + 0.14
+        cyl(bm, 0.07, 0.07, 0.32, (math.cos(a) * rr * fx * 0.9, -0.08, zc + math.sin(a) * rr), "y", 8, METAL, cap_shade=SEAM)
+    # emitter dish at the front end
+    zf = -fz / 2 + 0.12
+    cyl(bm, 0.32 * fx, 0.24 * fx, 0.16, (0, -0.15, zf), "z", 14, METAL, cap1=False)
+    box(g, (0.4 * fx, 0.05, 0.05), (0, -0.15, zf - 0.08), 1.0)
+    box(bm, (0.14, 0.14, fz * 0.5), (0, -0.25, zf + fz * 0.25), SEAM)   # feed to the dish
+
+
+def p_shield12(b):
+    _shield_room(b, 1, 2)
+
+
+def p_shield22(b):
+    _shield_room(b, 2, 2)
+
+
+def p_clone12(b):
+    # Clone bay: two glowing vats in a row on a service deck, a control desk between.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 1, 2, -0.3)
+    for z in (-0.5, 0.5):
+        torus(bm, 0.3, 0.05, (0, 0.38, z), "y", 12, 4, PANEL)
+        cyl(bm, 0.34, 0.34, 0.08, (0, -0.24, z), "y", 12, METAL)
+        for i in range(3):
+            a = i * 2 * math.pi / 3 + 0.5
+            box(bm, (0.1, 0.62, 0.1), (math.cos(a) * 0.32, 0.07, z + math.sin(a) * 0.32), SEAM)
+        cyl(g, 0.24, 0.24, 0.56, (0, 0.06, z), "y", 12, 0.8)
+        sphere(bm, 0.09, (0, 0.08, z), 1, DARK, squash=(0.8, 1.7, 0.8))
+    box(bm, (0.5, 0.14, 0.12), (0, -0.16, 0), DARK)
+
+
+def p_medbay22(b):
+    # Medbay: two recovery capsules side by side, a scanner arch over each, a med console.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 2, 2, -0.16)
+    for x in (-0.5, 0.5):
+        cyl(bm, 0.28, 0.28, 1.3, (x, 0.06, 0.1), "z", 6, PANEL)
+        box(g, (0.14, 0.05, 1.0), (x, 0.34, 0.1), 1.0)
+        for z in (-0.35, 0.1, 0.55):
+            torus(bm, 0.29, 0.025, (x, 0.06, z), "z", 6, 3, SEAM)
+        # arch
+        box(bm, (0.08, 0.6, 0.1), (x - 0.36, 0.15, -0.2), METAL)
+        box(bm, (0.08, 0.6, 0.1), (x + 0.36, 0.15, -0.2), METAL)
+        box(bm, (0.8, 0.08, 0.1), (x, 0.45, -0.2), METAL)
+        box(g, (0.6, 0.03, 0.04), (x, 0.41, -0.2), 1.0)
+    box(bm, (0.9, 0.36, 0.22), (0, -0.1, -0.82), DARK, bevel=0.03)
+    box(g, (0.6, 0.12, 0.02), (0, 0.0, -0.94), 1.0)
+    # medical cross plate (neutral light tile with a dark cross)
+    box(bm, (0.4, 0.02, 0.4), (0, -0.29, 0.75), 0.95)
+    box(bm, (0.3, 0.03, 0.08), (0, -0.28, 0.75), BLACK)
+    box(bm, (0.08, 0.03, 0.3), (0, -0.28, 0.75), BLACK)
+
+
+def p_pod12(b):
+    # Boarding pod bay: a launch rail along Z with the capsule lying on it, nose -Z.
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.18, 1.94), (0, -0.38, 0), PANEL, bevel=0.03, inset=0.05)
+    for x in (-0.38, 0.38):
+        box(bm, (0.1, 0.12, 1.8), (x, -0.24, 0), SEAM)
+        for z in (-0.8, 0.0, 0.8):
+            box(bm, (0.1, 0.7, 0.1), (x, 0.05, z), SEAM)
+    box(bm, (0.86, 0.06, 0.1), (0, 0.4, -0.8), SEAM)
+    box(bm, (0.86, 0.06, 0.1), (0, 0.4, 0.8), SEAM)
+    cyl(bm, 0.22, 0.22, 0.9, (0, -0.02, 0.15), "z", 8, DARK)
+    cyl(bm, 0.0, 0.22, 0.4, (0, -0.02, -0.5), "z", 8, METAL)
+    cyl(bm, 0.24, 0.18, 0.12, (0, -0.02, 0.66), "z", 8, METAL)
+    torus(g, 0.23, 0.02, (0, -0.02, 0.2), "z", 8, 3, 1.0)
+    for z in (-0.6, -0.2, 0.2, 0.6):
+        box(g, (0.05, 0.03, 0.05), (0.38, -0.16, z), 1.0)
+
+
+def p_deep_scanner12(b):
+    # Deep scanner array: a big dish on a mast at one end, sensor masts at the other.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 1, 2, -0.2)
+    cyl(bm, 0.06, 0.05, 0.5, (0, 0.0, -0.45), "y", 8, METAL)
+    cyl(bm, 0.42, 0.08, 0.16, (0, 0.32, -0.45), "y", 16, PANEL, cap1=False)
+    sphere(g, 0.06, (0, 0.42, -0.45), 1, 1.0)
+    torus(bm, 0.42, 0.02, (0, 0.4, -0.45), "y", 16, 3, SEAM)
+    for i, (x, z, h) in enumerate(((-0.25, 0.25, 0.5), (0.25, 0.4, 0.42), (0.0, 0.7, 0.62))):
+        cyl(bm, 0.04, 0.03, h, (x, -0.2 + h / 2, z), "y", 6, METAL)
+        sphere(g, 0.065, (x, -0.2 + h, z), 1, 1.0)
+        torus(bm, 0.09, 0.015, (x, -0.2 + h * 0.6, z), "y", 8, 3, SEAM)
+
+
+PARTS.update({"reactor": p_reactor2, "reactor_l": p_reactor3, "thruster": p_thruster12, "thruster_l": p_thruster22,
+              "shield": p_shield12, "shield_l": p_shield22, "clone": p_clone12, "medbay": p_medbay22,
+              "pod": p_pod12, "deep_scanner": p_deep_scanner12})
+FOOTPRINT.update({"reactor": (2, 1, 2), "reactor_l": (3, 1, 3), "thruster": (1, 1, 2), "thruster_l": (2, 1, 2),
+                  "shield": (1, 1, 2), "shield_l": (2, 1, 2), "clone": (1, 1, 2), "medbay": (2, 1, 2),
+                  "pod": (1, 1, 2), "deep_scanner": (1, 1, 2)})
+
+
 # --- wrecks ------------------------------------------------------------------------
 
 def make_wreck(src, name, seed, fp=(1, 1, 1)):
