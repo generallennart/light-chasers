@@ -15,11 +15,13 @@ var _t0 := 0.0
 var _fails: Array = []
 var _notes: Array = []
 var _ids: Dictionary = {}
-var _greed := {"afford": -1.0, "order": -1.0, "launch": -1.0, "prospectors": [], "next": 0.0}
+var _greed := {"small": -1.0, "afford": -1.0, "order": -1.0, "launch": -1.0, "prospectors": [], "next": 0.0}
 const LIMIT_TEST := 900.0
 const LIMIT_GREED := 3600.0
 const FARMERS := 4
 const BIBLE_BEHEMOTH := 10000.0
+## The smallest ship worth the name (G: size and system power, not a fixed ship).
+const SMALL_BEHEMOTH := 6000.0
 
 
 func _ready() -> void:
@@ -296,14 +298,23 @@ func _greed_test() -> void:
 		for b in econ.team_bases(0):
 			econ.hold(b.ship_id).ref = {}
 		var income: float = econ.start_bank() + _st("mined")
-		var need: float = BIBLE_BEHEMOTH + EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
+		var farmers: float = EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
+		# G (2026-12-08): no fixed target. "Behemoth" is a size/system-power
+		# threshold; an undisturbed greed team can field a small one around
+		# minute 20, a big one realistically around minute 35.
+		if _greed.small < 0.0 and income >= SMALL_BEHEMOTH + farmers:
+			_greed.small = t
+			var sl := maxf(t / 60.0, _greed.order / 60.0 + EconDefs.print_time(SMALL_BEHEMOTH) / 60.0)
+			print("[econ] greed: a small Behemoth (%d value) launches about minute %.1f (G: ~20 when undisturbed)" % [SMALL_BEHEMOTH, sl])
+			_check(sl > 15.0 and sl < 28.0, "greed timing: small Behemoth launches in minute 15-28 (%.1f)" % sl)
+		var need: float = BIBLE_BEHEMOTH + farmers
 		if _greed.afford < 0.0 and income >= need:
 			_greed.afford = t
 			# Printing runs part by part alongside income, so it launches when the
 			# last part is paid, or 8 minutes after ordering if that is later.
 			var launch := maxf(t / 60.0, _greed.order / 60.0 + EconDefs.print_time(BIBLE_BEHEMOTH) / 60.0)
-			print("[econ] greed: a 10,000-value Behemoth ordered at minute %.1f is fully paid and launches about minute %.1f (bible: ~30). Income %.0f value/min from 4 Prospectors" % [_greed.order / 60.0, launch, _st("mined") / maxf(t / 60.0, 1.0)])
-			_check(launch > 20.0 and launch < 45.0, "greed timing: bible-size Behemoth launches in minute 20-45 (%.1f)" % launch)
+			print("[econ] greed: a 10,000-value Behemoth ordered at minute %.1f is fully paid and launches about minute %.1f (G: ~35 realistic). Income %.0f value/min from 4 Prospectors" % [_greed.order / 60.0, launch, _st("mined") / maxf(t / 60.0, 1.0)])
+			_check(launch > 28.0 and launch < 45.0, "greed timing: 10,000 Behemoth launches in minute 28-45 (%.1f)" % launch)
 			_finish()
 
 
