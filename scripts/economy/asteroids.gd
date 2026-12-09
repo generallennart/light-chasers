@@ -51,8 +51,19 @@ static func ore_share(r: float) -> float:
 
 
 ## Chunk edge for a rock of radius r.
-static func chunk_size(r: float) -> float:
-	return EconDefs.CHUNK if r <= EconDefs.CHUNK * 6.0 else r / 6.0
+## Chunk edge for a rock of radius r holding `amount` ore: sized so one ore
+## chunk holds about EconDefs.ORE_PER_CHUNK (one storage square), so cutting
+## shows progress every few seconds and every pickup fits a hold. Capped at
+## about MAX_CHUNKS per rock; barren rock keeps the plain 6 m lattice.
+const MAX_CHUNKS := 900.0
+static func chunk_size(r: float, amount: float = 0.0) -> float:
+	var vol := 4.19 * r * r * r
+	if amount <= 0.0:
+		return maxf(EconDefs.CHUNK, r / 6.0)
+	var total := maxf(1.0, amount / EconDefs.ORE_PER_CHUNK / ore_share(r))
+	var c := pow(vol / total, 1.0 / 3.0)
+	c = maxf(c, pow(vol / MAX_CHUNKS, 1.0 / 3.0))
+	return clampf(c, 1.5, maxf(1.5, r))
 
 
 func minable(i: int) -> bool:
@@ -70,7 +81,7 @@ func model(i: int) -> Dictionary:
 		return models[i]
 	var info: Dictionary = econ.rock_info[i]
 	var r0: float = arena.rocks[i][1]
-	var c := chunk_size(r0)
+	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) if minable(i) else 0.0)
 	var rng := RandomNumberGenerator.new()
 	var centre: Vector3 = arena.rocks[i][0]
 	rng.seed = hash(Vector3i(roundi(centre.x), roundi(centre.y), roundi(centre.z))) + i * 7919
@@ -224,7 +235,16 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				var push: Vector3 = out * 2.5
 				if by != null:
 					push += (by.global_position - at).normalized() * 1.5
-				econ.drift.spawn(Items.ore(info.material), n, at, push)
+				# Big rocks hold more per chunk: it breaks into several
+				# pickups of at most two squares each.
+				var left := n
+				var k := 0
+				while left > 0.01:
+					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
+					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
+					econ.drift.spawn(Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter)
+					left -= part
+					k += 1
 				econ.on_rock_mined(by, info.material, n)
 	_shrink(i)
 	_show_break(i, j)
@@ -276,7 +296,7 @@ func _state(cut_list: Dictionary) -> void:
 static func chunk_mesh() -> Mesh:
 	if _chunk_mesh:
 		return _chunk_mesh
-	_chunk_mesh = _lump(1, 0.62)
+	_chunk_mesh = _lump(1, 0.7)
 	return _chunk_mesh
 
 
@@ -310,6 +330,7 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 				b = c
 				c = tmp
 			for v in [a, b, c]:
+				st.set_color(Color(0.82, 0.82, 0.82))
 				st.add_vertex(v)
 	st.generate_normals()
 	return st.commit()
@@ -322,51 +343,79 @@ static func ore_mesh(material: String) -> Mesh:
 		return _ore_meshes[material]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.append_from(chunk_mesh(), 0, Transform3D.IDENTITY)
+	# Vertex colour = shade: the lump stays rock-dark, the studs take the
+	# material's full colour and glow (see _mat).
+	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, Color(0.42, 0.42, 0.42))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
 	var stud: Mesh
 	match material:
 		"volatiles":
 			var sm := SphereMesh.new()
-			sm.radius = 0.12
-			sm.height = 0.3
+			sm.radius = 0.16
+			sm.height = 0.36
 			sm.radial_segments = 6
 			sm.rings = 3
 			stud = sm
 		"lumen":
 			var pm := PrismMesh.new()
-			pm.size = Vector3(0.22, 0.3, 0.22)
+			pm.size = Vector3(0.26, 0.36, 0.26)
 			stud = pm
 		_:
 			var bm := BoxMesh.new()
-			bm.size = Vector3.ONE * 0.22
+			bm.size = Vector3.ONE * 0.26
 			stud = bm
-	for k in 7:
+	for k in 9:
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.6)
-		st.append_from(stud, 0, tr)
+		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.56)
+		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
 	var mesh := st.commit()
 	_ore_meshes[material] = mesh
 	return mesh
 
 
-func _mat(material: String, ore: bool) -> Material:
-	var key := material + ("_ore" if ore else "")
+static func _append_shaded(st: SurfaceTool, mesh: Mesh, tr: Transform3D, shade: Color) -> void:
+	var arr: Array = mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx = arr[Mesh.ARRAY_INDEX]
+	var order: Array = []
+	if idx != null and (idx as PackedInt32Array).size() > 0:
+		order = Array(idx)
+	else:
+		order = range(verts.size())
+	for v in order:
+		st.set_color(shade)
+		st.add_vertex(tr * verts[v])
+
+
+## The rock's own paint (World art tint), so chunks match the lump they
+## replace. Falls back to a neutral grey.
+func _rock_tint(i: int) -> Color:
+	var node = arena.rock_nodes[i] if i < arena.rock_nodes.size() else null
+	if node != null and is_instance_valid(node):
+		for c in node.get_children():
+			if c is MeshInstance3D and c.material_override is StandardMaterial3D:
+				return (c.material_override as StandardMaterial3D).albedo_color
+	return Color(0.43, 0.41, 0.38)
+
+
+func _mat(material: String, ore: bool, tint: Color) -> Material:
+	var key := "%s_%s_%s" % [material, ore, tint.to_html()]
 	if _mats.has(key):
 		return _mats[key]
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
-	m.roughness = 0.9
+	m.roughness = 1.0
 	if ore:
+		# Lump vertices are shaded 0.42 (rock-dark), studs 1.0: bright ore.
 		var col: Color = EconDefs.MATERIALS.get(material, EconDefs.MATERIALS.ferrite).color
-		m.albedo_color = Color(0.36, 0.35, 0.34).lerp(col, 0.55)
+		m.albedo_color = tint.lerp(col, 0.75).lightened(0.35)
 		m.emission_enabled = true
 		m.emission = col
-		m.emission_energy_multiplier = 0.25
+		m.emission_energy_multiplier = 0.18
 	else:
-		m.albedo_color = Color(0.33, 0.32, 0.31)
+		m.albedo_color = tint
 	_mats[key] = m
 	return m
 
@@ -395,7 +444,7 @@ func _ensure_view(i: int) -> void:
 			var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3.ONE * m.c * rng.randf_range(1.05, 1.25))
 			mm.set_instance_transform(q, Transform3D(b if m.alive[j] == 1 else b.scaled(Vector3.ZERO), m.pts[j]))
 		mmi.multimesh = mm
-		mmi.material_override = _mat(info.material, ore)
+		mmi.material_override = _mat(info.material, ore, _rock_tint(i))
 		mmi.position = arena.rocks[i][0]
 		mmi.set_meta("idx", idx)
 		add_child(mmi)

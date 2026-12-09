@@ -98,6 +98,9 @@ const ABUNDANCE := {"absent": 0.0, "scarce": 0.5, "normal": 1.0, "rich": 2.0}
 # https://claude.ai/artifact/DTz48HamP6TQDZtjCFaf9t) -----------------------------
 ## Chunk edge in metres; rocks bigger than 6 chunks across use bigger chunks.
 const CHUNK := 6.0
+## Ore one chunk holds: small enough that a laser breaks one loose every
+## ~12 s (toughness ORE_TOUGH_PER_VALUE per value), so cutting reads.
+const ORE_PER_CHUNK := 4.0
 ## Toughness a mining laser cuts per second, and what chunks take: a rock
 ## chunk 40 (5 s), an ore chunk 8 per point of value it holds (about one
 ## value per second per laser on pure ore; rock in the way brings it to the
