@@ -402,3 +402,25 @@ static func avatar_pose(av: Dictionary, phase: float, amount: float) -> void:
 	for c in r.get_children():
 		if c.name in ["torso", "torso_metal", "visor"]:
 			c.position.y = absf(sin(phase)) * 0.04 * amount
+
+
+# --- Builder looks (thin wrappers; implementation in BuilderArt) ---
+## Part cut open from above: floor, low walls, machinery, room icon. Unit cells.
+static func cutaway(type: String, team: int, facing := Vector3.ZERO, footprint := Vector3i.ONE) -> Node3D:
+	return BuilderArt.cutaway(type, team, facing, footprint)
+
+## Deck look: 0 = active (own materials), 1 = ghost (above/below), 2 = dim.
+static func deck_material(state: int) -> Material:
+	return BuilderArt.deck_material(state)
+
+static func deck_look(node: Node, state: int) -> void:
+	BuilderArt.deck_look(node, state)
+
+## Thruster exhaust cone along +Z; blocked = cold blue with an X.
+static func exhaust_cone(length_cells: float, blocked := false) -> Node3D:
+	return BuilderArt.exhaust_cone(length_cells, blocked)
+
+## 128 px top-down icon for a part type (null if missing).
+static func part_icon(type: String) -> Texture2D:
+	var p := "res://assets/textures/builder_icons/%s.png" % type
+	return load(p) if ResourceLoader.exists(p) else null

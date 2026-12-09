@@ -35,6 +35,8 @@ func _ready() -> void:
 		"shots": _shots()
 		"crew": _crew()
 		"room": _room()
+		"cutaway": _cutaway()
+		"icons": _icons()
 
 
 func _env(bg := Color("0b0d14")) -> void:
@@ -191,6 +193,9 @@ func _ship() -> void:
 
 func _process(_delta: float) -> void:
 	frames += 1
+	if mode == "icons":
+		_icon_step()
+		return
 	if frames == shot_at and mode != "fx":
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(out)
@@ -267,3 +272,72 @@ func _room() -> void:
 	cam.position = Vector3(0, 1.2, 7.5)
 	cam.look_at(Vector3(0, -0.2, 0))
 	cam.fov = 55
+
+
+func _cutaway() -> void:
+	# Every part as the builder shows it with the roof off: --only=a,b
+	_env()
+	var types: Array = []
+	for t in Defs.MODULES.keys():
+		if not Defs.MODULES[t].get("hidden", false):
+			types.append(t)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			types = Array(a.substr(7).split(","))
+	var cols := 8
+	for i in types.size():
+		var sz: Vector3i = Defs.MODULES[types[i]].get("size", Vector3i.ONE)
+		var n := BuilderArt.cutaway(types[i], 0, Vector3.FORWARD, sz)
+		n.position = Vector3((i % cols - (cols - 1) / 2.0) * 3.4, 0, (i / cols) * 3.4)
+		root3d.add_child(n)
+		var lab := Label3D.new()
+		lab.text = types[i]
+		lab.font_size = 40
+		lab.pixel_size = 0.004
+		lab.rotation.x = -PI / 2.0
+		lab.position = n.position + Vector3(0, -0.45, 1.15)
+		root3d.add_child(lab)
+	var rows := int(ceil(types.size() / float(cols)))
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(cols * 3.4 * 0.6, rows * 3.4 + 2.0)
+	cam.position = Vector3(0, 30, (rows - 1) * 3.4 / 2.0 + 6.0)
+	cam.look_at(Vector3(0, 0, (rows - 1) * 3.4 / 2.0))
+
+
+# Top-down 128 px icon per part type (transparent) for the builder's 2D grid:
+# --mode=icons --out=DIR
+var _icon_types: Array = []
+var _icon_i := -1
+var _icon_node: Node3D
+
+
+func _icons() -> void:
+	_env()
+	get_viewport().transparent_bg = true
+	get_window().size = Vector2i(256, 256)
+	for t in Defs.MODULES.keys():
+		_icon_types.append(t)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.position = Vector3(0, 20, 0.001)
+	cam.look_at(Vector3.ZERO)
+
+
+func _icon_step() -> void:
+	if frames % 4 != 0:
+		return
+	if _icon_i >= 0 and _icon_node:
+		var img := get_viewport().get_texture().get_image()
+		img.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+		DirAccess.make_dir_recursive_absolute(out)
+		img.save_png(out.path_join(_icon_types[_icon_i] + ".png"))
+		_icon_node.queue_free()
+	_icon_i += 1
+	if _icon_i >= _icon_types.size():
+		print("saved icons ", _icon_types.size(), " to ", out)
+		get_tree().quit()
+		return
+	var t: String = _icon_types[_icon_i]
+	var sz: Vector3i = Defs.MODULES[t].get("size", Vector3i.ONE)
+	_icon_node = BuilderArt.cutaway(t, 0, Vector3.FORWARD, sz)
+	root3d.add_child(_icon_node)
+	cam.size = float(maxi(sz.x, sz.z)) * 1.02
