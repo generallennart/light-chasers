@@ -310,6 +310,8 @@ func phase_crew(secs: float) -> void:
 		if not s.fires.is_empty() or not s.breaches.is_empty():
 			var spot: Vector3i = (s.fires.keys() + s.breaches.keys())[0]
 			await walk_to(spot, 15.0, "to_fire")
+			var f0: float = float(s.fires.get(spot, s.breaches.get(spot, 0.0))) if is_instance_valid(s) else 0.0
+			var hits0: int = s.hit_time.size() if is_instance_valid(s) and "hit_time" in s else 0
 			var t1 := now_s()
 			key(Keybinds.key("fix"), true)
 			while now_s() - t1 < 12.0 and is_instance_valid(s) and (s.fires.has(spot) or s.breaches.has(spot)):
@@ -319,6 +321,9 @@ func phase_crew(secs: float) -> void:
 			if not is_instance_valid(s):
 				break
 			if s.fires.has(spot) or s.breaches.has(spot):
+				qa("hazard_not_cleared", {"tile": str(spot), "me": str(my_tile()), "before": snappedf(f0, 0.01),
+					"after": snappedf(float(s.fires.get(spot, s.breaches.get(spot, 0.0))), 0.01), "fires": s.fires.size(),
+					"hits_during": (s.hit_time.size() - hits0) if "hit_time" in s else -1, "hull": snappedf(s.health_fraction(), 0.01)})
 				issue("holding R for 12 s at a fire/breach did not clear it")
 			else:
 				stats.fires_out += 1
