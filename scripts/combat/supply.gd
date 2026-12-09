@@ -319,7 +319,10 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 
 static func _bot_haul(s: Node, delta: float) -> void:
 	var t: float = s.get_meta("bot_haul_t", 0.0) + delta * maxf(1.0, float(s.seats().size()))
-	if t < BOT_HAUL_TIME:
+	# A ship may set its own crew speed (meta "haul_time"): an Outpost's NPC
+	# staff are slower than a bot standing in for a player (G: NPC crew are
+	# "leagues worse than a player").
+	if t < float(s.get_meta("haul_time", BOT_HAUL_TIME)):
 		s.set_meta("bot_haul_t", t)
 		return
 	s.set_meta("bot_haul_t", 0.0)
