@@ -224,6 +224,20 @@ func _row(r: Rect2, row: Array, lv: int) -> void:
 	var avail := r.end.x - x0 - 4.0 * (parts.size() - 1)
 	var bw := clampf(avail / maxf(total, 1.0) - 2.0, 3.0, 16.0)
 	var x := x0
+	if avail / maxf(total, 1.0) - 2.0 < 4.0:
+		# Too many blocks to draw one per shot (big ships): one small gauge
+		# per part, filled by how many shots it has left.
+		var gw := clampf((r.end.x - x0) / parts.size() - 2.0, 2.0, 16.0)
+		for p in parts:
+			var b := Rect2(x, r.position.y + 2, gw, r.size.y - 4)
+			draw_rect(b, Color(0.12, 0.14, 0.2))
+			if p[0] < 0:
+				draw_line(b.position, b.end, Color(1, 1, 1, 0.8), 1.0)
+			else:
+				var f := clampf(float(p[0]) / maxf(p[1], 1), 0.0, 1.0)
+				draw_rect(Rect2(b.position.x, b.end.y - b.size.y * f, b.size.x, b.size.y * f), col)
+			x += gw + 2.0
+		parts = []
 	for p in parts:
 		var left: int = p[0]
 		var mx: int = maxi(p[1], 1)
