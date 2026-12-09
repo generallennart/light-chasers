@@ -32,8 +32,8 @@ deck 1:
 . . . . T T T T T T T T T . . . . 
 . . . . T T T T T T T T T . . . . 
 deck 0:
-. . . . . # # Lp# Lp# # . . . . . 
-. . . # # # # h h h # # # # . . . 
+. . . . Tb# # Lp# Lp# # Tb. . . . 
+. . . # Tbh h h h h h h Tb# . . . 
 . . # # # # # h h h # # # # # . . 
 . # # # # h h h h h h h # # # # . 
 # # # # h h h h h h h h h # # # # 
@@ -57,8 +57,8 @@ D h h h h r r r m h r r r h h h D
 # # h Q Q R R h h h h R R Q Q # # 
 # # h h h h h h R R h h h h h # # 
 # # h h h h h h R R h h h h h # # 
-. T T T T T T T T T T T T T T T . 
-. T T T T T T T T T T T T T T T . 
+TrT T T T T T T T T T T T T T T Tl
+TrT T T T T T T T T T T T T T T Tl
 deck -1:
 . . . . . . . . . . . . . . . . . 
 . . . . . . . . . . . . . . . . . 

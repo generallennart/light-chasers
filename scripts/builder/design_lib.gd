@@ -200,11 +200,54 @@ static func cells_from_layers(layers: Dictionary) -> Array:
 				var facing := ""
 				if is_weapon(part):
 					seat = SEAT_CODES.get(code[1], "helm")
+				elif part == "cargo" and code[1] >= "a" and code[1] <= "z" and not code[1] in ["t", "g"]:
+					seat = "z" + code[1]            # storage zone (G Q6): cells of one zone are one room
 				elif not facings_for(part).is_empty():
 					facing = FACING_CODES.get(code[1], "")   # shields, thrusters, wedges
 				out.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing,
 					1 if code[1] == "t" else 0, code[1] == "g"])
 	return out
+
+
+## Storage zones (G 2026-12-09 Q6): cargo cells chosen together become one
+## walk-in storage that holds one kind of thing. A cargo cell's seat field
+## holds its zone id ("z" + letter); cells without one join the zone of the
+## cargo they touch on the same deck. Returns [[entry indices], ...].
+static func storage_zones(cells: Array) -> Array:
+	var idx := {}
+	for i in cells.size():
+		if cells[i][0] == "cargo":
+			idx[Vector3i(cells[i][1], cells[i][2], cells[i][3])] = i
+	var seen := {}
+	var out := []
+	for p in idx:
+		if seen.has(p):
+			continue
+		var zone: String = cells[idx[p]][4]
+		var group := []
+		var todo := [p]
+		seen[p] = true
+		while not todo.is_empty():
+			var q: Vector3i = todo.pop_back()
+			group.append(idx[q])
+			for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var n: Vector3i = q + dv
+				if idx.has(n) and not seen.has(n) and cells[idx[n]][4] == zone:
+					seen[n] = true
+					todo.append(n)
+		out.append(group)
+	return out
+
+
+## Does a storage zone hold a 2x2 block somewhere (G: minimum 2x2x1)?
+static func zone_ok(cells: Array, group: Array) -> bool:
+	var at := {}
+	for i in group:
+		at[Vector3i(cells[i][1], cells[i][2], cells[i][3])] = true
+	for q in at:
+		if at.has(q + Vector3i(1, 0, 0)) and at.has(q + Vector3i(0, 0, 1)) and at.has(q + Vector3i(1, 0, 1)):
+			return true
+	return false
 
 
 ## Footprint of a part (cells along x, y, z), turned by rot.
@@ -626,6 +669,43 @@ static func check(d: Dictionary) -> Dictionary:
 			warnings.append("No thrusters: this is a base (it has a dock), it stays where it is.")
 		else:
 			errors.append("No thrusters: it cannot move.")
+	elif d.get("category", "") != "Base":
+		# Cosmoteer: the ship moves only the ways its thrusters push.
+		var dirs := {}
+		for c in cells:
+			if Defs.family(c[0]) != "thruster" or c[7]:
+				continue
+			dirs[thruster_push(c)] = true
+			for nz in nozzles(c):
+				dirs[-nz] = true
+		if not dirs.has(Vector3i(0, 0, 1)):
+			warnings.append("Nothing pushes backwards: it brakes and backs off slowly. Add a thruster facing back, nozzle forward.")
+		if not (dirs.has(Vector3i(1, 0, 0)) and dirs.has(Vector3i(-1, 0, 0))):
+			warnings.append("Nothing pushes %s: it strafes slowly that way. Add a thruster on the other flank." % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")))
+	for g in storage_zones(cells):
+		if not zone_ok(cells, g):
+			var c0: Array = cells[g[0]]
+			warnings.append("Storage at %d,%d,%d is %d cell(s): a storage room needs at least 2 x 2 cells." % [c0[1], c0[2], c0[3], g.size()])
+	# Armour must sit on the ship, not hang off it by one face.
+	var occ := {}
+	for i in cells.size():
+		if not cells[i][7]:
+			for q in covered(cells[i]):
+				occ[q] = i
+	for i in cells.size():
+		var c: Array = cells[i]
+		if Defs.family(c[0]) != "armor" or c[7]:
+			continue
+		var p := Vector3i(c[1], c[2], c[3])
+		var touch := 0
+		var holds := false
+		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+			if occ.has(p + dv):
+				touch += 1
+				if Defs.family(cells[occ[p + dv]][0]) != "armor":
+					holds = true
+		if touch == 0 or (c[0] == "armor" and not holds and touch <= 1):
+			warnings.append("Armour at %d,%d,%d barely touches the ship: it should cover something." % [p.x, p.y, p.z])
 	var deck := 0
 	for c in cells:
 		if c[2] == 0 and c[0] != "armor":
@@ -701,11 +781,25 @@ static func check(d: Dictionary) -> Dictionary:
 					free += 1
 			if free == 0:
 				warnings.append("Gunner %s at %d,%d,%d is buried: it needs an open side to shoot." % [c[0], p.x, p.y, p.z])
-	var seats_n := seats_of(cells).size()
-	if seats_n > 1 and class_of(cells) == "Shuttle":
-		warnings.append("Shuttles are flown by one player: with %d seats this plays like a small Corvette." % seats_n)
+	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
+	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
+	# the only way crew get on and off (boarders can't use them).
+	var hatches := 0
+	for c in cells:
+		if c[0] != "hatch":
+			continue
+		hatches += 1
+		var hp := Vector3i(c[1], c[2], c[3])
+		var outside := false
+		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+			if not at.has(hp + dv):
+				outside = true
+		if not outside:
+			warnings.append("Outer hatch at %d,%d,%d is buried: put it on the outside of the hull." % [hp.x, hp.y, hp.z])
+	if hatches == 0 and not cells.is_empty() and n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) + n.get("core_s", 0) > 0:
+		warnings.append("No outer hatch: crew can't get on or off the ship. The first hatch is free.")
 	# Doors (Cosmoteer): every room crew must reach needs a way in. Rooms
 	# boxed in by armour on all sides can never get a door: say that too.
 	if overlaps == 0 and not cells.is_empty():

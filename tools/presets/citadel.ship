@@ -23,16 +23,16 @@ deck 1:
 . . . . . . . . . . 
 deck 0:
 . . . /f# # /r. . . 
-. . /f# # # # /r. . 
-. /f# h W W h # /r. 
+. Tb/f# # # # /rTb. 
+. Tb# h W W h # Tb. 
 # D h h W W h h D # 
 # h B i SfSfi M M # 
 Slh B h R R h M M Sr
 Slh m h R R h h h Sr
 # h O h Q Q h R R # 
 # h O h SbSbh R R # 
-# T T h h h h T T # 
-. T T . . . . T T . 
+TrT T h h h h T T Tl
+TrT T . . . . T T Tl
 deck -1:
 . . . . . . . . . . 
 . . . . . . . . . . 

@@ -48,7 +48,14 @@ static func fleets(settings: Dictionary) -> Array:
 	if economy(settings):
 		return [[], []]
 	if i == DUEL:
-		teams = [[str(settings.get("my_ship", "Ranger"))], [str(settings.get("enemy_ship", "Ranger"))]]
+		# Test lab may ask for several of each (enemy count 0 = no enemy ships).
+		var mine: Array = []
+		var theirs: Array = []
+		for k in clampi(int(settings.get("lab_my_count", 1)), 1, 4):
+			mine.append(str(settings.get("my_ship", "Ranger")))
+		for k in clampi(int(settings.get("lab_enemy_count", 1)), 0, 4):
+			theirs.append(str(settings.get("enemy_ship", "Ranger")))
+		teams = [mine, theirs]
 	for t in teams:
 		for k in t.size():
 			if not DesignLib.has(t[k]):
