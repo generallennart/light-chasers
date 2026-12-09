@@ -17,8 +17,7 @@ const FARMERS_RICH := 3          # with lots of rocks and no threat: more farmer
 const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L]
 const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Boarding"]
 const LAUNCH_AFTER := 75.0       # seconds a stalled print waits before launching with ghosts
-const FLEET_CAP_BASE := 3        # warships at minute 0 ...
-const FLEET_CAP_PER_10MIN := 1   # ... plus one per 10 minutes
+const MIN_WARSHIPS := 2         # below this, buy a smaller ship rather than bank
 
 
 static func step(econ: Node, delta: float) -> void:
@@ -74,20 +73,21 @@ static func _think(econ: Node, t: int) -> void:
 	for wt in WAR_TIERS:
 		if minute >= wt[0]:
 			tier = wt[1]
-	var cap: int = FLEET_CAP_BASE + int(minute / 10.0) * FLEET_CAP_PER_10MIN
-	if war >= cap:
-		# Fleet is full: one more farmer when rich, else bank for bigger ships.
-		if farmers < FARMERS_RICH:
-			_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), true)
-		return
+	# Bank for the tier's ship; only a team with almost no warships settles
+	# for a smaller one. A rich team with a full fleet adds a farmer.
 	var cat: String = WAR_CATEGORIES[(war + t) % WAR_CATEGORIES.size()]
 	var list: Array = Designs.CATEGORIES.get(cat, [])
 	if list.is_empty():
 		return
-	# The tier's ship if it is fully affordable, else the next size down.
-	for k in range(mini(tier, list.size() - 1), -1, -1):
-		if _try(econ, t, list[k], true):
-			return
+	var top: int = mini(tier, list.size() - 1)
+	if _try(econ, t, list[top], true):
+		return
+	if war < MIN_WARSHIPS:
+		for k in range(top - 1, -1, -1):
+			if _try(econ, t, list[k], true):
+				return
+	elif farmers < FARMERS_RICH and war >= MIN_WARSHIPS + 2:
+		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), true)
 
 
 ## Farming: the biggest farmer the team can pay in full, else the smallest

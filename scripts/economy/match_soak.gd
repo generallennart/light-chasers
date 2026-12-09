@@ -46,16 +46,29 @@ func _report(t: float) -> void:
 		var store := EconDefs.value_of(econ.team_refined(team)) + EconDefs.value_of(econ.team_raw(team))
 		var classes := {}
 		var value := 0.0
+		var farm := {}
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team == team and not econ.is_base(s):
 				var c: String = DesignLib.class_of(s.design.cells)
 				classes[c] = classes.get(c, 0) + 1
 				value += EconDefs.design_value(s.design)
+				if FarmBot.wants(s, econ):
+					var fs: String = s.get_meta("farm_state", "?")
+					farm[fs] = farm.get(fs, 0) + 1
+					farm["cargo"] = farm.get("cargo", 0) + int(econ.used(s.ship_id))
+					var rk: int = s.get_meta("farm_rock", -1)
+					if OS.get_cmdline_user_args().has("--soak-debug"):
+						var ri: Dictionary = econ.rock_info[rk] if rk >= 0 and rk < econ.rock_info.size() else {}
+						print("  [farm] ", s.design_name if "design_name" in s else "?", " rock ", rk, " ", ri, " full=", s.has_meta("hold_full"),
+							" cap=", econ.capacity(s), " used=", econ.used(s.ship_id), " power=", s.has_power(), " in=", s.inputs.get("helm", {}), " fwd=", -s.global_basis.z, " to=", (arena.rocks[rk][0]-s.global_position).normalized() if rk >= 0 else Vector3.ZERO, " vel=", s.velocity, " thr=", Array(s.types).filter(func(x): return Defs.family(x) == "thruster").size(), " mult=", ShipSystems.speed_mult(s, arena), " store=", econ.store().store(s.ship_id) if econ.store().has_method("store") else "")
+					if rk >= 0 and rk < arena.rocks.size():
+						farm["d"] = farm.get("d", []) + [int(s.global_position.distance_to(arena.rocks[rk][0]) - arena.rocks[rk][1])]
+						farm["v"] = farm.get("v", []) + [int(s.velocity.length())]
 		var st: Dictionary = econ.stats[team] if team < econ.stats.size() else {}
 		var core := ""
 		if rules and rules.cores.has(team):
 			core = str(rules.cores[team].state)
-		parts.append("T%d store %d fleet %d %s mined %d printed %d lost %d core %s" % [team, int(store), int(value),
-			JSON.stringify(classes), int(st.get("mined", 0.0)), int(st.get("printed", 0.0)), int(st.get("lost", 0.0)), core])
+		parts.append("T%d store %d fleet %d %s farm %s mined %d printed %d lost %d core %s" % [team, int(store), int(value),
+			JSON.stringify(classes), JSON.stringify(farm), int(st.get("mined", 0.0)), int(st.get("printed", 0.0)), int(st.get("lost", 0.0)), core])
 	print("[soak] min %d | %s" % [int(t / 60.0), " | ".join(parts)])
