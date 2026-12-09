@@ -106,6 +106,7 @@ func _process(delta: float) -> void:
 	shots = keep
 	if cam_path.is_valid():
 		cam_path.call(t)
+		cam.global_position += ArtFx.shake_offset(cam.global_position, delta)
 	if t >= length:
 		get_tree().quit()
 
