@@ -36,6 +36,9 @@ const RECIPES := {
 	# better per value, G's rule; scripts/dev/weapons_test.gd checks it).
 	"laser_lite": {"ferrite": 12, "lumen": 11},
 	"laser_rapid": {"ferrite": 30, "lumen": 15},
+	"teleporter": {"ferrite": 60, "lumen": 30},
+	"teleporter_l": {"ferrite": 110, "lumen": 70},
+	"dock_spike": {"ferrite": 75, "lumen": 5},
 	"laser_m":  {"ferrite": 42, "lumen": 32},
 	"laser_l":  {"ferrite": 90, "lumen": 80},
 	"cannon_lite": {"ferrite": 20, "lumen": 4},

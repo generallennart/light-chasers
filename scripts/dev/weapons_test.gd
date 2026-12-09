@@ -336,6 +336,57 @@ func _run() -> void:
 	var side: Vector3 = arena.steer_missile(sb, part, sb.global_position + Vector3(0, 0, 100), Vector3(Clarity.speed(wr), 0, 0), wr, 0.1)
 	_check(Vector3.RIGHT.angle_to(side.normalized()) <= float(wr.homing) * 0.1 + 0.001, "a missile turns at most its homing rate (dodgeable)")
 
+	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
+	await _clear()
+	var bd := DesignLib.normalize(W_DESIGNS["Wall"])
+	var front := []
+	for c in bd.cells:
+		if c[0] == "hull" and c[3] == 0:
+			front.append(c)
+	front[0][0] = "teleporter"
+	front[1][0] = "dock_spike"
+	front[1][5] = "front"
+	var bid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": bid, "team": 0, "design": "BoardTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	var bs = arena.ships[bid]
+	var bt := _spawn(1, "Wall", Vector3(0, 400, -30), 0.0)
+	await _frames(3)
+	bs.target_id = bt.ship_id
+	var tp: int = bs.types.find("teleporter")
+	var spk: int = bs.types.find("dock_spike")
+	var peer := 990
+	var put_at := func(s: Node, tile: Vector3i) -> void:
+		arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+		arena.avatar_pos[peer] = [s.ship_id, Interior.tile_center(tile), 0.0]
+	put_at.call(bs, bs.cells[tp])
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bt.ship_id, "the teleporter beams you aboard the locked enemy")
+	_check(bs.store[tp] <= bs.store_max[tp] - 1.0, "a beam costs a battery segment")
+	# A shield facing us blocks the beam; the big teleporter passes one small shield.
+	var sh := _spawn(1, "Shell", Vector3(0, 400, -60), PI)
+	await _frames(3)
+	bs.target_id = sh.ship_id
+	_check(Boarding.teleport_block(bs, tp, sh).begins_with("A shield"), "a shield in the line of sight blocks the teleporter")
+	bs.types[tp] = "teleporter_l"
+	_check(Boarding.teleport_block(bs, tp, sh) == "", "the big teleporter gets through one small shield")
+	bs.types[tp] = "teleporter"
+	sh.queue_free()
+	arena.ships.erase(sh.ship_id)
+	# Docking spike: pierces, locks the ships, passage both ways, then parts.
+	bs.target_id = bt.ship_id
+	var bt_hp: float = _hp(bt)
+	put_at.call(bs, bs.cells[spk])
+	arena.use_boarding_as(peer)
+	_check(arena.docks.size() == 1 and _hp(bt) < bt_hp, "the docking spike pierces the enemy and docks")
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bt.ship_id, "you cross the docking passage")
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bs.ship_id, "and back the other way")
+	await get_tree().create_timer(Boarding.SPIKE_OPEN + 0.6).timeout
+	_check(arena.docks.is_empty(), "the spike tears loose after %d s" % int(Boarding.SPIKE_OPEN))
+	arena.crew.erase(peer)
+
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
 ## "thrusters being allowed to point into the ship" was a bare-minimum fail).

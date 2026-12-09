@@ -537,6 +537,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_aim_yaw = atan2(-aim.x, -aim.z)
 			_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
 			_call("launch_pod", [aim])
+		elif _on_boarding_spot():
+			_call("use_boarding")
 		else:
 			_use_first = true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
@@ -1105,6 +1107,19 @@ func _in_reach(t: Vector3i) -> bool:
 
 
 ## Standing in a working, loaded pod bay of your own ship (USE launches).
+## Standing on your teleporter or docking spike, or at either end of an open
+## docking passage (Boarding).
+func _on_boarding_spot() -> bool:
+	var ws = arena.ships.get(_my().get("walk", 0))
+	if ws == null or _my().get("carry", 0) == 1:
+		return false
+	var tile := Interior.tile_of(_walk_pos)
+	for e in arena.docks_view:
+		if e[0] == ws.ship_id and Vector3i(e[1]) == tile:
+			return true
+	return ws.team == _my().get("team", -1) and Boarding.part_at(ws, tile) >= 0
+
+
 func _on_pod_bay() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws == null or ws.team != _my().get("team", -1):

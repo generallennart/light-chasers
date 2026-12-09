@@ -152,6 +152,17 @@ const MODULES := {
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
 	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
+	# Boarding (G Q27, scripts/combat/boarding.gd). Teleporter: beams one
+	# player into the targeted room when no shield covers the line of sight;
+	# the big one gets through one small shield. One battery segment per beam.
+	"teleporter":   {"hp": 120.0, "color": Color("80deea"), "cp": 3, "battery": 2,
+		"teleport": {"range": 350.0, "shield_pass": 0}},
+	"teleporter_l": {"hp": 220.0, "color": Color("4dd0e1"), "cp": 5, "battery": 3, "family": "teleporter",
+		"teleport": {"range": 500.0, "shield_pass": 1}},
+	# Docking spike: cheap forced docking, faces forward like a gun; pierces
+	# the struck part and opens a passage both ways for Boarding.SPIKE_OPEN s.
+	"dock_spike":   {"hp": 300.0, "color": Color("90a4ae"), "cp": 2,
+		"spike": {"range": 45.0, "damage": 150.0, "cooldown": 25.0}},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
 	# Scanners look inside the locked target (G: "possible to look inside other

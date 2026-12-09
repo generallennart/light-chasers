@@ -51,6 +51,10 @@ var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
 ## Balance sims: shots stopped by shields and by rocks.
 var sim_shield_hits := 0
+## Docking spikes holding two ships together (Boarding, host); docks_view is
+## the synced [ship_id, tile] ends every peer sees.
+var docks: Array = []
+var docks_view: Array = []
 var sim_rock_hits := 0
 var sim_fired := {}
 var _smoke_max_crew := 0
@@ -805,6 +809,38 @@ var _pod_nodes: Dictionary = {}
 ## punches through the hull where it strikes (a breach) and drops you in that
 ## room. Point defence can shoot pods down. The defenders are warned. There
 ## is no way back: you fight on their turf until you die (FTL boarding).
+## Use on a teleporter, a docking spike or an open docking passage (Boarding).
+@rpc("any_peer", "reliable")
+func use_boarding() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	use_boarding_as(peer)
+
+
+func use_boarding_as(peer: int) -> void:
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	Boarding.use(self, peer, ships[c.walk], Interior.tile_of(avatar_pos[peer][1]))
+
+
+func sync_docks() -> void:
+	var v := []
+	for d in docks:
+		v.append([d.a, d.a_tile])
+		v.append([d.b, d.b_tile])
+	_sync_docks.rpc(v)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_docks(v: Array) -> void:
+	docks_view = v
+
+
 @rpc("any_peer", "reliable")
 func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if not multiplayer.is_server():
@@ -1391,6 +1427,7 @@ func _physics_process(delta: float) -> void:
 		s.pack_interior()
 		_collide_rocks(s)
 	ShipSystems.collide_ships(self)
+	Boarding.step(self, delta)
 	_hurt_crew_inside(delta)
 	if economy:
 		economy.step(delta)
