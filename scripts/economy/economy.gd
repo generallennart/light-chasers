@@ -28,6 +28,9 @@ var parked: Dictionary = {}      # ship_id -> true: spare ship waiting at base, 
 var spares_made: Array = [0, 0]  # spare ships each team got so far
 var players_seen: Array = [0, 0] # players each team had
 var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
+var team_bots_on := true          # off in the scripted econ/greed/trade tests
+var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
+var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
@@ -63,7 +66,13 @@ func _ready() -> void:
 		print("[econ] economy on (%s match)" % ("galaxy" if arena.get("galaxy") != null else "test"))
 		_spawn_bases.call_deferred()
 	for a in OS.get_cmdline_user_args():
-		if a == "--econ-test" or a == "--greed-test":
+		if a.begins_with("--match-soak") and multiplayer.is_server():
+			var soak: Node = load("res://scripts/economy/match_soak.gd").new()
+			soak.econ = self
+			soak.arena = arena
+			soak.limit_min = float(a.trim_prefix("--match-soak=")) if "=" in a else 60.0
+			add_child(soak)
+		if a == "--econ-test" or a == "--greed-test" or a == "--trade-test":
 			var script = load("res://scripts/economy/econ_test.gd")
 			if script == null or not script.can_instantiate():
 				push_error("econ test script failed to load")
@@ -72,7 +81,8 @@ func _ready() -> void:
 			var t: Node = script.new()
 			t.econ = self
 			t.arena = arena
-			t.mode = "econ" if a == "--econ-test" else "greed"
+			t.mode = {"--econ-test": "econ", "--greed-test": "greed", "--trade-test": "trade"}[a]
+			team_bots_on = false
 			add_child(t)
 
 
@@ -749,7 +759,8 @@ func _finish(j: Dictionary) -> void:
 	if j.free and not j.get("seat", false):
 		pass  # Spares wait at base for whoever needs one.
 	elif c == null:
-		parked[id] = true
+		if not j.get("bot", false):
+			parked[id] = true   # nobody to fly it yet (a team bot's ships are flown by seat bots)
 	elif c.get("seat", "") != "helm" and not arena.seat_taken(id, "helm"):
 		arena._put_in_seat(j.peer, id, "helm")
 		c.dead = 0.0
@@ -768,6 +779,10 @@ func _crowded(at: Vector3, r: float) -> bool:
 
 ## Stand-in Outposts, only for teams the galaxy code gave no base.
 func _spawn_bases() -> void:
+	var g = arena.get("galaxy")
+	if g != null and g.built:
+		merchants = Merchants.new(self)
+		merchants.setup(g, hash(g.system(0).name))
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
 		players_seen.append(0)
@@ -944,6 +959,39 @@ func take_fuel(s: Node, n: float) -> bool:
 ## Pirate loot is its wreck (normal salvage). Scrip bounties come with Scrip.
 func on_pirate_killed(s: Node) -> void:
 	_count(1 - s.team if s.team < 2 else 0, "pirates", 1)
+	if merchants:
+		merchants.on_pirate_killed(s)
+
+
+func _tell_team(team: int, text: String) -> void:
+	for peer in arena.crew:
+		if arena.crew[peer].team == team:
+			_tell(peer, text)
+
+
+# --- Trade (merchants.gd) -------------------------------------------------------------
+
+## Buy (buy = true) or sell n of an item at the merchant your ship is docked at.
+@rpc("any_peer", "call_local", "reliable")
+func request_trade(kind: String, n: float, buy: bool) -> void:
+	if not multiplayer.is_server() or merchants == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
+	if s == null or not s.alive or s.team != c.team or merchants.docked(s) < 0:
+		_tell(peer, "Dock at a merchant station to trade")
+		return
+	if buy:
+		var got: float = merchants.buy(s, kind, n)
+		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+	else:
+		var pay: float = merchants.sell(s, kind, n)
+		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 func _tell(peer: int, text: String) -> void:
@@ -953,11 +1001,31 @@ func _tell(peer: int, text: String) -> void:
 
 # --- Host tick and sync ------------------------------------------------------------
 
+## Passive base income: the first base with a working dock earns a trickle.
+func _step_income(delta: float) -> void:
+	var per_s: float = float(EconDefs.knob("econ_base_income", EconDefs.BASE_INCOME_PER_MIN)) / 60.0 * delta
+	if per_s <= 0.0:
+		return
+	var f: float = per_s * EconDefs.START_FERRITE_SHARE
+	var v: float = per_s * (1.0 - EconDefs.START_FERRITE_SHARE) / EconDefs.MATERIALS.volatiles.value
+	for t in players_seen.size():
+		for b in team_bases(t):
+			if b.count_alive("dock") > 0:
+				var got := store().put(b, "ferrite", f) + store().put(b, "volatiles", v) * EconDefs.MATERIALS.volatiles.value
+				_count(t, "income", got)
+				break
+
+
 func step(delta: float) -> void:
 	time += delta
 	_step_mining(delta)
 	_step_bases(delta)
 	_step_prints(delta)
+	_step_income(delta)
+	if team_bots_on:
+		TeamBot.step(self, delta)
+	if merchants:
+		merchants.step(delta, time)
 	for id in parked.keys():
 		if not arena.ships.has(id) or arena.seat_taken(id, "helm"):
 			parked.erase(id)
@@ -966,6 +1034,8 @@ func step(delta: float) -> void:
 		_spill_clock = 0.0
 		_step_wrecks()
 		_clear_paid()
+		if merchants:
+			merchants.auto_turn_in()
 	_sync_clock += delta
 	if _sync_clock >= 0.25:
 		_sync_clock = 0.0
@@ -993,4 +1063,5 @@ func _snapshot() -> Dictionary:
 		var w: Dictionary = wrecks[id]
 		wl[id] = [w.pos, w.radius, EconDefs.value_of(w.pool)]
 	return {"t": time, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
-		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id))}
+		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
+		"merchants": merchants.snapshot() if merchants else {}}

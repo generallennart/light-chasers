@@ -38,7 +38,9 @@ func _physics_process(_delta: float) -> void:
 	for id in econ.parked.keys():
 		if arena.ships.has(id) and arena.ships[id].team == 0 and _phase < 10:
 			econ.parked.erase(id)
-	if mode == "econ":
+	if mode == "trade":
+		_trade_test()
+	elif mode == "econ":
 		_econ_test()
 	else:
 		_greed_test()
@@ -107,6 +109,63 @@ func _storage_checks(f: Node) -> void:
 	_check(not st.can_put_down(peer, f, bay) and not st.put_down(peer, f, bay), "storage: an extinguisher never goes into storage")
 	arena.crew.erase(peer)
 	st.stores.erase(f.ship_id)
+
+
+# --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------
+
+func _trade_test() -> void:
+	var t: float = econ.time
+	if t < 2.0:
+		return
+	var m: Merchants = econ.merchants
+	if _phase == 0:
+		_check(m != null and not m.stations.is_empty(), "galaxy has merchant stations (%d)" % (m.stations.size() if m else 0))
+		if m == null or m.stations.is_empty():
+			_finish()
+			return
+		var st: Dictionary = m.stations[0]
+		var s = null
+		for id in arena.ships:
+			var sh = arena.ships[id]
+			if sh.alive and sh.team == 0 and not econ.is_base(sh) and Storage.current.squares_total(sh) >= 4:
+				s = sh
+				break
+		if s == null:
+			_ids.ship = arena.spawn_design(0, "Gleaner", st.pos + Vector3(60, 0, 0), 0.0)
+			s = arena.ships[_ids.ship]
+		_ids.ship = s.ship_id
+		s.global_position = st.pos + Vector3(60, 0, 0)
+		s.velocity = Vector3.ZERO
+		econ.clear_materials(s)
+		Storage.current.put(s, "ferrite", 40)
+		_check(m.docked(s) == 0, "a ship 60 m from the station is docked there")
+		var want: String = st.want
+		var price := m.sell_price(0, "ferrite")
+		var pay := m.sell(s, "ferrite", 40)
+		_check(pay > 0.0 and absf(pay - 40.0 * price) < 0.5 and Storage.current.count(s, "ferrite") == 0.0, "selling 40 Ferrite pays %d Scrip and empties the square" % int(pay))
+		_check(m.sell_price(0, "ferrite") < price, "selling lowers the station's price (%.2f -> %.2f)" % [price, m.sell_price(0, "ferrite")])
+		var other: String = st.cheap
+		var bought := m.buy(s, other, 10)
+		_check(bought > 0.0 and Storage.current.count(s, other) == bought, "buying %s puts %d into the ship's storage" % [other, int(bought)])
+		var vw: float = EconDefs.MATERIALS[want].value
+		var vo: float = EconDefs.MATERIALS[other].value
+		_check(m.buy_price(0, want) / vw > m.buy_price(0, other) / vo and m.sell_price(0, want) / vw > m.sell_price(0, other) / vo, "the station pays and charges more (per value) for the material it wants")
+		var before := m.team_scrip(0)
+		m.add_scrip(0, -before)
+		_check(m.buy(s, other, 10) == 0.0, "no Scrip, no purchase")
+		# Contracts: force a delivery contract and fill it.
+		st.quests.clear()
+		var q := {"id": 999, "kind": "deliver", "item": want, "n": 20.0, "reward": 100.0, "until": econ.time + 300.0, "text": "test delivery"}
+		st.quests.append(q)
+		Storage.current.put(s, want, 20)
+		m.auto_turn_in()
+		_check(st.quests.is_empty() and m.team_scrip(0) >= 100.0 and Storage.current.count(s, want) == 0.0, "docking with the goods completes a delivery contract (+100 Scrip)")
+		_phase = 1
+		_t0 = t
+	elif _phase == 1:
+		if t - _t0 > Merchants.QUEST_GAP + 5.0:
+			_check(not m.stations[0].quests.is_empty(), "stations post new contracts over time")
+			_finish()
 
 
 # --- Loop test --------------------------------------------------------------------

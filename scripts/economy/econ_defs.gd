@@ -115,6 +115,11 @@ const START_BANK := 1500
 ## Starting ships and spares come with fuel for this many jumps in their
 ## tanks (no cargo needed); after that a jump burns refined Volatiles.
 const START_JUMPS := 2
+## Passive income (G via vision, 2026-12-09): every base slowly earns a
+## print, so a wiped team is rarely out for good. Value per minute per team
+## while it has a working base; paid as Ferrite + Volatiles in START_FERRITE_SHARE.
+## 75/min = a Sparrow (~280) in under 4 minutes, a Prospector in ~10.
+const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
 const START_FERRITE_SHARE := 0.6
 

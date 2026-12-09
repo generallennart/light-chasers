@@ -1,0 +1,382 @@
+extends Control
+## The shipyard (Y at your base): pick a ship by category, see it from above
+## with its parts, what it is for and what it costs, and print it. Also takes
+## a parked spare or a free crew seat, and shows the print queue.
+##
+## Drawn by hand (one Control, hit rects), so it reads like a game screen,
+## not a settings list. Colourblind rule: state is always text + shape, never
+## colour alone. Materials show their shapes (square Ferrite, droplet Volatiles).
+
+var hud: Control                      # econ_hud.gd (fonts, icons, econ access)
+var category := "Farming"
+var selected := ""
+var _hits: Array = []                 # [Rect2, Callable]
+var _scroll := 0
+var _font: Font
+
+const W := 1040.0
+const H := 640.0
+const CARD := Vector2(278, 150)
+const BG := Color(0.035, 0.045, 0.07, 0.96)
+const LINE := Color("5e7b8c")
+const TEXT := Color("e8e4da")
+const DIM := Color("a09c92")
+const ACCENT := Color("9fd8ff")
+const WARN := Color("ffb000")
+const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs"]
+const ROLE := {
+	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
+	"Allrounder": "A bit of everything: guns, shields, some cargo.",
+	"Offensive": "Hits hard, breaks parts. Thin armour.",
+	"Defensive": "Shields and armour. Holds a line, guards farmers.",
+	"Scouting": "Fast, long sensors. Finds Cores and enemy farmers.",
+	"Boarding": "Delivers crew into enemy ships.",
+	"Frame": "Bare frames to fill in later at a dock.",
+	"Your designs": "Ships you saved in the builder.",
+}
+
+
+func _ready() -> void:
+	_font = ThemeDB.fallback_font
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	size = Vector2(W, H)
+
+
+func open() -> void:
+	visible = true
+	position = ((get_viewport_rect().size - size) * 0.5).floor()
+	if selected == "":
+		var l := _designs(category)
+		selected = l[0] if not l.is_empty() else ""
+
+
+func _process(_delta: float) -> void:
+	if visible:
+		queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_scroll += 1
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_scroll = maxi(0, _scroll - 1)
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			for h in _hits:
+				if h[0].has_point(event.position):
+					h[1].call()
+					break
+		accept_event()
+
+
+func econ() -> Node:
+	return hud.econ()
+
+
+func _me() -> Dictionary:
+	return econ().arena.crew.get(multiplayer.get_unique_id(), {})
+
+
+func _designs(cat: String) -> Array:
+	if cat == "Your designs":
+		return DesignLib.names().filter(func(n): return not DesignLib.is_preset(n) and n != "Outpost")
+	var out := []
+	for n in Designs.CATEGORIES.get(cat, []):
+		if DesignLib.names().has(n):
+			out.append(n)
+	return out
+
+
+# --- Drawing ----------------------------------------------------------------------
+
+func _draw() -> void:
+	_hits.clear()
+	var me := _me()
+	if me.is_empty():
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), BG)
+	draw_rect(Rect2(Vector2.ZERO, size), LINE, false, 2.0)
+	# Header: title + team store.
+	_t(Vector2(18, 30), "SHIPYARD", TEXT, 22)
+	_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
+	_t(Vector2(W - 120, 30), "Y closes", DIM, 13)
+	var have: Dictionary = econ().team_refined(me.team)
+	var hx := 18.0
+	_icon(Vector2(hx + 7, 52), "ferrite", 13)
+	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
+	_icon(Vector2(hx + 7, 52), "volatiles", 13)
+	_t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15)
+	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
+	_draw_categories(Rect2(12, 80, 160, 380))
+	_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
+	_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
+	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
+	_draw_take(Rect2(12, 478, 400, 150), me)
+	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+
+
+func _draw_categories(r: Rect2) -> void:
+	var y := r.position.y
+	for cat in CATEGORY_ORDER:
+		if _designs(cat).is_empty():
+			continue
+		var row := Rect2(r.position.x, y, r.size.x, 34)
+		var on: bool = cat == category
+		draw_rect(row, Color(0.18, 0.26, 0.34, 0.9) if on else Color(1, 1, 1, 0.04))
+		if on:
+			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
+		_t(row.position + Vector2(12, 22), cat, TEXT if on else DIM, 15)
+		var c: String = cat
+		_hits.append([row, func():
+			category = c
+			_scroll = 0
+			var l := _designs(c)
+			selected = l[0] if not l.is_empty() else ""])
+		y += 38
+	_t(Vector2(r.position.x, r.end.y - 6), "", DIM, 12)
+
+
+func _draw_cards(r: Rect2, team: int) -> void:
+	var list := _designs(category)
+	_t(r.position + Vector2(0, 14), ROLE.get(category, ""), DIM, 13)
+	var per_row := 2
+	var start := mini(_scroll * per_row, maxi(0, list.size() - 1))
+	for k in range(start, list.size()):
+		var idx := k - start
+		var col := idx % per_row
+		var row := idx / per_row
+		var at := r.position + Vector2(col * (CARD.x + 8), 26 + row * (CARD.y + 8))
+		if at.y + CARD.y > r.end.y + 4:
+			break
+		_card(Rect2(at, CARD), list[k], team)
+
+
+func _card(r: Rect2, n: String, team: int) -> void:
+	var on: bool = n == selected
+	draw_rect(r, Color(0.08, 0.11, 0.16, 0.95))
+	draw_rect(r, ACCENT if on else Color(LINE, 0.7), false, 3.0 if on else 1.0)
+	var d := DesignLib.get_design(n)
+	_silhouette(Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
+	var q: Dictionary = econ().quote(team, n)
+	var cls: String = DesignLib.class_of(d.cells)
+	_t(r.position + Vector2(112, 24), n, TEXT, 16)
+	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
+	var st: Dictionary = DesignLib.stats(d)
+	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
+	_t(r.position + Vector2(112, 80), "%d value · %ds" % [int(q.value), int(q.time)], DIM, 12)
+	# Affordability: a bar of how much of the ship storage pays now.
+	var frac := _paid_share(team, q)
+	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
+	draw_rect(bar, Color(1, 1, 1, 0.08))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
+	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
+	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
+	var nn := n
+	_hits.append([r, func(): selected = nn])
+
+
+func _draw_detail(r: Rect2, team: int) -> void:
+	draw_rect(r, Color(0.06, 0.08, 0.12, 0.95))
+	if selected == "" or not DesignLib.has(selected):
+		_t(r.position + Vector2(12, 24), "Pick a ship", DIM, 14)
+		return
+	var d := DesignLib.get_design(selected)
+	var st: Dictionary = DesignLib.stats(d)
+	var q: Dictionary = econ().quote(team, selected)
+	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
+	_t(r.position + Vector2(12, 46), "%s · %s" % [DesignLib.class_of(d.cells), _crew_text(st.seats.size())], ACCENT, 13)
+	_silhouette(Rect2(r.position + Vector2(55, 56), Vector2(160, 130)), d)
+	var y := r.position.y + 206
+	var lines := [
+		"Value %d  ·  prints in %ds" % [int(q.value), int(q.time)],
+		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
+		"Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)],
+	]
+	for l in lines:
+		_t(Vector2(r.position.x + 12, y), l, DIM, 13)
+		y += 18
+	var cost: Dictionary = q.cost
+	var have: Dictionary = econ().team_refined(team)
+	var cx := r.position.x + 12
+	for m in ["ferrite", "volatiles"]:
+		_icon(Vector2(cx + 7, y + 2), m, 12)
+		var short: bool = have.get(m, 0.0) + 0.5 < cost.get(m, 0.0)
+		cx += 18 + _t(Vector2(cx + 18, y + 7), "%d" % int(cost.get(m, 0.0)), WARN if short else TEXT, 14) + 14
+	y += 22
+	var note: String = d.get("note", "")
+	y = _wrap(Vector2(r.position.x + 12, y + 8), note, r.size.x - 24, DIM, 12)
+	# Print button.
+	var b := Rect2(r.position.x + 12, r.end.y - 48, r.size.x - 24, 38)
+	var can: bool = q.ok
+	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
+	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
+	var label := "PRINT" if q.full else ("PRINT (core now, rest as paid)" if q.ok else "NOT ENOUGH FOR THE FLYING CORE")
+	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	_t(b.position + Vector2((b.size.x - tw) * 0.5, 25), label, TEXT if can else DIM, 15)
+	if can:
+		var nn := selected
+		_hits.append([b, func(): econ().request_print.rpc_id(1, nn)])
+
+
+func _draw_take(r: Rect2, me: Dictionary) -> void:
+	_t(r.position + Vector2(0, 14), "TAKE A SHIP", DIM, 13)
+	var arena: Node = econ().arena
+	var ids: Array = arena.ships.keys()
+	ids.sort()
+	var y := r.position.y + 24
+	var any := false
+	for id in ids:
+		var s = arena.ships[id]
+		if not s.alive or s.team != me.team or econ().is_base(s) or me.get("ship", 0) == id:
+			continue
+		var free_seat := ""
+		for seat in s.seats():
+			if not arena.seat_taken(id, seat):
+				free_seat = seat
+				break
+		if free_seat == "":
+			continue
+		if y + 28 > r.end.y:
+			break
+		var parked: bool = id in hud.view.snap.get("parked", [])
+		var b := Rect2(r.position.x, y, r.size.x, 26)
+		draw_rect(b, Color(1, 1, 1, 0.05))
+		draw_rect(b, Color(LINE, 0.6), false, 1.0)
+		var txt: String = ("Take the parked spare %s (pilot)" % s.design.name) if parked else ("Join %s as %s" % [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)])
+		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
+		var seat_to := free_seat
+		var sid: int = id
+		_hits.append([b, func(): arena.request_seat.rpc_id(1, sid, seat_to)])
+		y += 30
+		any = true
+	if not any:
+		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
+
+
+func _draw_queue(r: Rect2, team: int) -> void:
+	_t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
+	var jobs: Array = hud.view.snap.get("jobs", [])
+	var y := r.position.y + 24
+	var any := false
+	for k in jobs.size():
+		var j: Array = jobs[k]
+		if j[0] != team or j[3]:
+			continue
+		if y + 34 > r.end.y:
+			break
+		any = true
+		var done := 1.0 - float(j[4]) / maxf(float(j[5]), 0.01)
+		var row := Rect2(r.position.x, y, r.size.x, 30)
+		draw_rect(row, Color(1, 1, 1, 0.04))
+		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
+		var txt: String
+		if not j[6]:
+			txt = "%s  ·  waiting for materials" % j[1]
+		else:
+			txt = "%s  ·  %d%%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
+		var idx := k
+		var bw := 150.0
+		var b := Rect2(row.end.x - bw - 4, row.position.y + 3, bw, row.size.y - 6)
+		if not j[6]:
+			_button(b, "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
+		elif j[9] and not j[8]:
+			_button(b, "Launch now", func(): econ().launch_print.rpc_id(1, idx))
+		y += 34
+	if not any:
+		_t(Vector2(r.position.x, y + 16), "Nothing printing. Pick a ship and press PRINT.", DIM, 13)
+
+
+func _button(b: Rect2, label: String, f: Callable) -> void:
+	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95))
+	draw_rect(b, ACCENT, false, 1.0)
+	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, TEXT, 13)
+	_hits.push_front([b, f])
+
+
+## Material icon (same shapes as the storage HUD: square Ferrite, droplet Volatiles).
+func _icon(at: Vector2, m: String, sz: float) -> void:
+	var col: Color = EconDefs.MATERIALS[m].color.lightened(0.25)
+	match EconDefs.MATERIALS[m].icon:
+		"square":
+			draw_rect(Rect2(at - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), col)
+		"droplet":
+			var r := sz * 0.42
+			var c := at + Vector2(0, sz * 0.15)
+			draw_circle(c, r, col)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.92, -r * 0.35), c + Vector2(r * 0.92, -r * 0.35), at + Vector2(0, -sz * 0.6)]), col)
+
+
+# --- Helpers ------------------------------------------------------------------------
+
+## Top-down view of a design: every cell coloured by its part (topmost deck
+## wins), weapons marked with a dot, the nose at the top.
+func _silhouette(r: Rect2, d: Dictionary) -> void:
+	var top := {}
+	var mn := Vector2i(1 << 20, 1 << 20)
+	var mx := Vector2i(-(1 << 20), -(1 << 20))
+	for e in d.cells:
+		for p in DesignLib.covered(e):
+			var key := Vector2i(p.x, p.z)
+			if not top.has(key) or p.y >= top[key][1]:
+				top[key] = [e[0], p.y, e.size() > 7 and e[7]]
+			mn = Vector2i(mini(mn.x, key.x), mini(mn.y, key.y))
+			mx = Vector2i(maxi(mx.x, key.x), maxi(mx.y, key.y))
+	if top.is_empty():
+		return
+	var cells := Vector2(mx - mn + Vector2i.ONE)
+	var px := floorf(minf(r.size.x / cells.x, r.size.y / cells.y))
+	px = clampf(px, 3.0, 16.0)
+	var origin := r.position + (r.size - cells * px) * 0.5
+	for key in top:
+		var t: String = top[key][0]
+		var at := origin + Vector2(key - mn) * px
+		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1))
+		var col: Color = Defs.MODULES.get(t, {}).get("color", Color.GRAY)
+		if top[key][2]:
+			draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
+			continue
+		draw_rect(cell, col.darkened(0.15))
+		if Defs.MODULES.get(t, {}).has("weapon"):
+			draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
+
+
+func _paid_share(team: int, q: Dictionary) -> float:
+	var have: Dictionary = econ().team_refined(team)
+	var need := 0.0
+	var got := 0.0
+	for m in q.cost:
+		var v: float = EconDefs.MATERIALS[m].value
+		need += q.cost[m] * v
+		got += minf(have.get(m, 0.0), q.cost[m]) * v
+	return clampf(got / maxf(need, 1.0), 0.0, 1.0)
+
+
+func _crew_text(seats: int) -> String:
+	if seats <= 1:
+		return "1 pilot"
+	return "1 pilot + %d gunner%s" % [seats - 1, "" if seats == 2 else "s"]
+
+
+func _t(at: Vector2, s: String, col: Color, sz: int) -> float:
+	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+
+func _wrap(at: Vector2, s: String, width: float, col: Color, sz: int) -> float:
+	var words := s.split(" ")
+	var line := ""
+	var y := at.y
+	for w in words:
+		var tryl := (line + " " + w).strip_edges()
+		if _font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > width and line != "":
+			_t(Vector2(at.x, y), line, col, sz)
+			y += sz + 4
+			line = w
+		else:
+			line = tryl
+	if line != "":
+		_t(Vector2(at.x, y), line, col, sz)
+		y += sz + 4
+	return y
