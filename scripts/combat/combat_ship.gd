@@ -210,7 +210,7 @@ func setup(data: Dictionary) -> void:
 		seat_of.append("" if zoned else c[4])
 		zone_of.append(c[4] if zoned else "")
 		facing_of.append(c[5] if c.size() > 5 else "")
-		var m: float = Defs.MODULES[c[0]].hp
+		var m: float = Defs.part_hp(c[0])
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)

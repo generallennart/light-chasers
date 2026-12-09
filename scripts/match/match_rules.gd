@@ -877,6 +877,7 @@ func run_galaxy_test() -> void:
 		return fail.call("core not dropped after vault broke (%s)" % cores[1].state)
 	# 3) Touch it: carried, and slowed.
 	ship.global_position = cores[1].pos + Vector3(0, 0, ship.radius + 5.0)
+	ship.velocity = Vector3.ZERO  # no leftover cruise speed ramming the base
 	# Count physics ticks, not wall-clock time: a busy machine runs fewer
 	# ticks in 0.5 s, and the pickup is checked on the tick.
 	for k in 60:

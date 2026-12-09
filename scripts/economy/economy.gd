@@ -476,7 +476,7 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 		var cost := EconDefs.part_cost(s.types[i])
 		if not team_can_pay(s.team, cost):
 			return
-		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.PRINT_VALUE_PER_S * delta
+		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.print_rate() * delta
 		if _dock_work[s.ship_id] >= EconDefs.value_of(cost):
 			_dock_work[s.ship_id] = 0.0
 			team_pay(s.team, cost)
@@ -723,7 +723,7 @@ func _step_prints(delta: float) -> void:
 		if busy.has(j.team):
 			continue
 		busy[j.team] = true
-		j.work = minf(j.work + EconDefs.PRINT_VALUE_PER_S * delta, EconDefs.PRINT_VALUE_PER_S * 2.0 + _next_value(j))
+		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		while j.next < j.order.size():
 			var c: Dictionary = j.costs[j.next]
 			var v := EconDefs.value_of(c)

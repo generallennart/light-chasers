@@ -50,7 +50,7 @@ const BIBLE := {
 	"storage_l": {"value": 45, "cp": 0},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
-	"laser_lite": {"value": 34, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"laser_lite": {"value": 45, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
@@ -433,7 +433,7 @@ static func stats(d: Dictionary) -> Dictionary:
 	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
 	var hp := 0.0
 	for c in cells:
-		hp += float(Defs.MODULES[c[0]].hp)
+		hp += Defs.part_hp(c[0])
 	# Doors and deck hatches are built and paid like parts (Doorways).
 	var dh := Doorways.count(Doorways.of_design(d))
 	value += (dh.x + dh.y) * int(EconDefs.value_of(EconDefs.part_cost("door")))
@@ -784,6 +784,22 @@ static func check(d: Dictionary) -> Dictionary:
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
+	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
+	# the only way crew get on and off (boarders can't use them).
+	var hatches := 0
+	for c in cells:
+		if c[0] != "hatch":
+			continue
+		hatches += 1
+		var hp := Vector3i(c[1], c[2], c[3])
+		var outside := false
+		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+			if not at.has(hp + dv):
+				outside = true
+		if not outside:
+			warnings.append("Outer hatch at %d,%d,%d is buried: put it on the outside of the hull." % [hp.x, hp.y, hp.z])
+	if hatches == 0 and not cells.is_empty() and n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) + n.get("core_s", 0) > 0:
+		warnings.append("No outer hatch: crew can't get on or off the ship. The first hatch is free.")
 	# Doors (Cosmoteer): every room crew must reach needs a way in. Rooms
 	# boxed in by armour on all sides can never get a door: say that too.
 	if overlaps == 0 and not cells.is_empty():

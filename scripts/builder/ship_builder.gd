@@ -191,6 +191,8 @@ var _vp3d: SubViewport
 var _vp3d_box: SubViewportContainer
 var _ed: Control                     # the 2D grid editor
 var _ed_cs := 28.0                   # pixels per cell
+## Interior view (BuilderInterior): floor plans, routes, walk times.
+var interior_view := true
 var _ed_pan := Vector2.ZERO          # grid centre offset, pixels
 var _ed_drag := 0                    # 0 none, 1 paint, 2 erase, 3 pan
 var _ed_last := Vector2.ZERO
@@ -273,6 +275,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_screenshot(a.trim_prefix("--shot="))
+		elif a == "--interior":
+			interior_view = true
 		elif a == "--builder-selftest":
 			_selftest()
 
@@ -1044,7 +1048,7 @@ func _reskin() -> void:
 func _layout() -> Dictionary:
 	if _lay.is_empty():
 		var list := _entries()
-		_lay = {"list": list, "at": DesignLib.owners(list), "types": list.map(func(e): return str(e[0])), "spots": Doorways.every_spot(list)}
+		_lay = {"list": list, "at": DesignLib.owners(list), "types": list.map(func(e): return str(e[0])), "spots": Doorways.every_spot(list), "plan": FloorPlan.build(list)}
 	return _lay
 
 
@@ -1062,7 +1066,7 @@ func _entries() -> Array:
 func _redoor() -> void:
 	var lay := _layout()
 	for k in doors.keys():
-		if not Doorways.can_hold(lay.at, lay.types, k):
+		if not Doorways.can_hold(lay.at, lay.types, k, lay.plan):
 			doors.erase(k)
 	if not auto_doors:
 		return
@@ -1500,6 +1504,7 @@ func _key(event: InputEventKey) -> void:
 		_b3_box.button_pressed = not build3d
 	elif k == KEY_I:
 		show_inside = not show_inside
+		interior_view = show_inside
 		_say("Inside view on: the deck you edit is cut open." if show_inside else "Inside view off: closed hull.")
 		_rebuild()
 		_place_decals()
@@ -1565,7 +1570,7 @@ func _door_spot(p: Vector3i, frac: Vector2):
 			n = p + Vector3i(0, 0, 1 if frac.y > 0 else -1)
 	var k := Doorways.key(p, n)
 	var lay := _layout()
-	if Doorways.can_hold(lay.at, lay.types, k):
+	if Doorways.can_hold(lay.at, lay.types, k, lay.plan):
 		return k
 	return null
 
@@ -1593,7 +1598,7 @@ func _toggle_door(on: bool) -> void:
 	var lay := _layout()
 	var changed := false
 	for k in _door_sym(_hover_door):
-		if Doorways.can_hold(lay.at, lay.types, k) and doors.has(k) != on:
+		if Doorways.can_hold(lay.at, lay.types, k, lay.plan) and doors.has(k) != on:
 			_do_op({"op": "door", "k": k, "on": on})
 			changed = true
 	if changed:
@@ -2583,7 +2588,10 @@ func _draw_editor() -> void:
 			continue
 		_draw_part(a, e, sz, 1.0)
 
-	_draw_doors()
+	if interior_view:
+		BuilderInterior.draw(_ed, _layout().list, layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors)
+	else:
+		_draw_doors()
 	_draw_storage_rooms()
 
 	# Clear zones: thruster exhaust and pilot lines of fire, so you see what
@@ -2793,11 +2801,11 @@ func _draw_doors() -> void:
 	var at: Dictionary = lay.at
 	var types: Array = lay.types
 	for p: Vector3i in at:
-		if p.y != layer or not Doorways.walkable_type(types[at[p]]):
+		if p.y != layer or not Doorways.open_cell(at, types, p, lay.plan):
 			continue
 		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
 			var n: Vector3i = p + d
-			if not at.has(n) or Doorways.free_pass(at, types, p, n) or not Doorways.walkable_type(types[at[n]]):
+			if not Doorways.open_cell(at, types, n, lay.plan) or Doorways.free_pass(at, types, p, n, lay.plan):
 				continue
 			var k := Doorways.key(p, n)
 			if doors.has(k):
