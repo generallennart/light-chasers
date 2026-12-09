@@ -82,6 +82,7 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 	if RoomArt.PLAN_ART and Doorways.walkable_type(type):
 		var plan := FloorPlan.of_part(type, size, 0, "")
 		m = RoomArt.plan_machine(type, plan, size.x * 3, size.z * 3, RoomArt.metal(0), Clarity.hull(0))
+		(m.root as Node3D).scale = Vector3(FloorPlan.SPOT, 1.0, FloorPlan.SPOT)
 		# Debug: machine spots as dark squares, the station as a ring.
 		for sp: Vector2i in plan:
 			if plan[sp] == ".":
@@ -93,7 +94,8 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 			var qmat := StandardMaterial3D.new()
 			qmat.albedo_color = Color(0.1, 0.1, 0.12) if plan[sp] == "x" else Color(0.9, 0.8, 0.2)
 			q.material_override = qmat
-			q.position = pos + Vector3((sp.x - (size.x * 3 - 1) * 0.5), 0.01, (sp.y - (size.z * 3 - 1) * 0.5))
+			q.position = pos + Vector3((sp.x - (size.x * 3 - 1) * 0.5), 0.01, (sp.y - (size.z * 3 - 1) * 0.5)) * FloorPlan.SPOT
+			q.scale = Vector3(FloorPlan.SPOT, 1, FloorPlan.SPOT)
 			add_child(q)
 	else:
 		m = RoomArt.machine(type, Vector2i(1, 1), RoomArt.metal(0), Clarity.hull(0))

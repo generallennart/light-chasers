@@ -6,7 +6,7 @@ class_name CrewArt
 
 const CREW_PATH := "res://assets/models/crew/crew.glb"
 const PROP_DIR := "res://assets/models/props/"
-const AVATAR_SCALE := 1.2
+const AVATAR_SCALE := 1.0   # human-sized (1.8 m) in 2 m cells; was 1.2 at 3 m
 const ENERGY := Color("8ccbff")       # same as the supply bars
 const WANT := Color("f0b030")         # amber "needs one" (never red/green)
 const PULSE_SHADER := preload("res://assets/shaders/pulse_glow.gdshader")

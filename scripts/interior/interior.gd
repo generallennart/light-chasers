@@ -836,6 +836,11 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	node.position = floor_center
 	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
+	elif not plan.is_empty():
+		# Plan art is designed on 1 m spots; squeeze it across the floor to
+		# the real spot size (2 m cells: 0.67 m), keep heights human-sized.
+		var k := FloorPlan.SPOT / RoomArt.SPOT
+		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0

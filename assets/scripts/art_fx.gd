@@ -21,6 +21,9 @@ const EXPLOSION_SHEET := preload("res://assets/textures/fx/explosion_8x8.png")
 static var quality := 1
 static var _flip_quad: QuadMesh
 const MAX_FIREBALLS := 140
+## Effect sizes were tuned on 3 m cells; everything sized in metres by the
+## arena (blasts, muzzles, hull sparks) follows the grid unit.
+const U := Unit.CELL / 3.0
 const MAX_LIGHTS := 4
 static var _live_fireballs := 0
 static var _live_lights := 0
@@ -284,6 +287,7 @@ static func char_material(team := -1) -> StandardMaterial3D:
 static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO) -> void:
 	if _headless() or parent == null:
 		return
+	radius *= U
 	var heavy := Clarity.damage_fx
 	var q := float(quality + 1) / 2.0     # 0.5, 1, 1.5
 	var life := clampf(0.9 + sqrt(radius) * 0.35, 1.0, 4.0)
@@ -492,7 +496,7 @@ static func weapon_class(type: String) -> Array:
 static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3, dir: Vector3, big := 1.0) -> void:
 	var wc := weapon_class(type)
 	var fam: String = wc[0]
-	var size: float = wc[1]
+	var size: float = wc[1] * U
 	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9}[fam])
 	if fam == "missile" and proj:
 		rocket_exhaust(proj, big * size)
@@ -512,7 +516,7 @@ static func muzzle(parent: Node, pos: Vector3, dir: Vector3, size := 1.0) -> voi
 static func hull_sparks(parent: Node, pos: Vector3, normal := Vector3.ZERO, big := false) -> void:
 	if _headless() or parent == null or not Clarity.damage_fx:
 		return
-	sparks(parent, pos, 18 if big else 10, 30.0 if big else 20.0, 0.35, normal, 70.0, 1.2 if big else 0.8)
+	sparks(parent, pos, 18 if big else 10, (30.0 if big else 20.0) * U, 0.35, normal, 70.0, (1.2 if big else 0.8) * U)
 
 
 ## Exhaust on a rocket's visual node. In the projectile node's space +Y points
@@ -586,8 +590,8 @@ static func plume(team: int, throttle := 0.5) -> MeshInstance3D:
 static func cell_of(ship: Node) -> float:
 	var sc = ship.get_script()
 	if sc:
-		return float(sc.get_script_constant_map().get("CELL", 3.0))
-	return 3.0
+		return float(sc.get_script_constant_map().get("CELL", Unit.CELL))
+	return Unit.CELL
 
 
 # --- fire and smoke inside rooms (crew thread hooks these) -----------------------

@@ -1068,7 +1068,9 @@ var _hold_t := 0.0
 ## dist = metres behind the focus, pitch = added to the mouse tilt (rad),
 ## height = focus above the body centre, side = shoulder offset, fov.
 const WALK_CAMS := {
-	"close": {"dist": 4.2, "pitch": -0.62, "height": 0.55, "side": 0.45, "fov": 60.0},
+	# 2 m cells (rescale): a bit higher and steeper so walls of the narrower
+	# rooms do not fill the view; still over the shoulder (G answer 3).
+	"close": {"dist": 4.6, "pitch": -0.8, "height": 0.6, "side": 0.35, "fov": 60.0},
 	"raised": {"dist": 6.0, "pitch": -0.95, "height": 0.3, "side": 0.0, "fov": 58.0},
 	"room": {"dist": 8.5, "pitch": -0.75, "height": 0.6, "side": 0.0, "fov": 75.0},
 }
@@ -1396,7 +1398,8 @@ func _update_view(ship: Node, seat: String) -> void:
 		var up: Vector3 = ship.global_basis.y
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
-		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * _zoom + up * (2.4 if Clarity.gun_pov else 1.6)
+		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (2.4 if Clarity.gun_pov else 1.6) * u
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)

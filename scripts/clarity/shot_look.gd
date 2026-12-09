@@ -130,7 +130,7 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 	var w: Dictionary = Defs.WEAPONS.get(weapon, {})
 	var look: String = w.get("look", _guess(weapon))
 	var sz: Array = w.get("size", [])
-	var k := big * Clarity.FX * 0.7
+	var k := big * Clarity.FX * 0.7 * sqrt(Unit.CELL / 3.0)   # thinner with smaller cells, kept readable
 	var root := MeshInstance3D.new()
 	root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var hot := col.lerp(Color.WHITE, 0.65)
