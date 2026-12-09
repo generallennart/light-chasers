@@ -5,17 +5,25 @@ LIGHT CHASERS
 3. Type your name and press SKIRMISH (the big blue button).
    Every way to play is a button in that menu, each with a short explanation.
 
-NEW IN v0.12
-- Real weapons: lasers, cannons and missiles in cheap / S / M / L sizes, plus
-  point defence. Guns only fire inside their arc; your own parts block them.
-- FRIENDLY FIRE is on: you can hit allies. Aiming at an ally shows a warning.
-  The host can switch it off in the menu.
-- Aim lines in the target window show where each gun would hit (grey = can't bear).
-- Pilot stances while locked on: H = side to the enemy, N = hold distance,
-  O = orbit, R = nose back. U = free roll (loops). Gunners: wheel zooms the target window,
-  middle-drag looks around the enemy.
-- The view switches by itself (AUTO). F1 shows the controls for your seat.
-- New ship builder: deck grid, mirror, auto skin, paint, firing cones.
+NEW IN v0.13
+- Life inside, like FTL: F = man or leave the station you stand at (walk there,
+  no seat swapping), G = use (pick up / drop a battery, ammo, the Core, an
+  extinguisher), hold R = repair. E / C = ladder up / down.
+- Rooms show their machinery. Broken system, fire, hull breach and low air each
+  look different. Air (O2) like FTL: breaches and open hatches vent rooms, the
+  O2 generator refills them.
+- Energy and ammo like Cosmoteer: lasers, shields, the cockpit and thrusters run
+  on batteries (bottom-right SUPPLY bars, one block per shot). Carry a battery
+  from the reactor or core (G) to refill a system. Cannons and missiles have
+  built-in magazines that refill from storage.
+- Pilot guns only fire straight ahead: the nose is your one aim ring.
+- Preferred position: while locked on, hold N and move the mouse around the
+  enemy (wheel = distance). If you leave the helm, the autopilot holds that
+  spot. Nothing ever shoots by itself.
+- Boarding pod: at the pod bay press G to fire it where you look, then steer it
+  with the mouse. A miss means death.
+- Small shuttles are one-player ships (try the Mosquito). Bigger ships want crews.
+- New lasers, explosions and smoke you can fly through.
 
 SKIRMISH: pick your ship and the enemy's, then fight right away in one system.
 GALAXY MATCH: the full game (systems, mining, bases, the Core).
