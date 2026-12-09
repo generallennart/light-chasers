@@ -577,6 +577,19 @@ func cell_pos(i: int) -> Vector3:
 
 
 ## Every cell module i covers.
+## Gap between two parts in cells: the distance between their nearest cells
+## (0 = the same part). Blasts and EMP use it, so a big room's neighbours
+## count as neighbours wherever they touch it.
+func cell_gap(i: int, j: int) -> float:
+	if sizes[i] == Vector3i.ONE and sizes[j] == Vector3i.ONE:
+		return Vector3(cells[i] - cells[j]).length()
+	var best := INF
+	for a in cells_of(i):
+		for b in cells_of(j):
+			best = minf(best, Vector3(a - b).length())
+	return best
+
+
 func cells_of(i: int) -> Array:
 	var out := []
 	var sz := sizes[i]
@@ -690,7 +703,8 @@ func simulate(delta: float, arena: Node) -> void:
 	for d in DesignLib.FACING_DIRS.values():
 		var di := Vector3i(d)
 		_acc_dir[di] = maxf(by_dir.get(di, 0.0), fwd * Defs.RCS_FLOOR) * scale
-	accel = fwd * scale if fwd > 0.0 else accel * Defs.RCS_FLOOR
+	if Defs.DIRECTIONAL_THRUST:
+		accel = fwd * scale if fwd > 0.0 else accel * Defs.RCS_FLOOR
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
@@ -878,7 +892,7 @@ func thrust_by_dir() -> Dictionary:
 ## Change velocity toward v_goal as fast as the thrusters allow along each
 ## ship axis (Cosmoteer: slow to brake or strafe without thrusters that way).
 func _thrust_toward(v_goal: Vector3, delta: float, accel: float) -> void:
-	if _acc_dir.is_empty():
+	if _acc_dir.is_empty() or not Defs.DIRECTIONAL_THRUST:
 		velocity = velocity.move_toward(v_goal, accel * delta)
 		return
 	var local := global_basis.inverse() * (v_goal - velocity)
@@ -1468,10 +1482,9 @@ func _reactor_blast(i: int, arena: Node) -> void:
 
 ## Damage around part i, falling off with distance (cells).
 func _blast(i: int, radius_cells: float, damage: float, arena: Node) -> void:
-	var center := cell_pos(i) / CELL
 	for j in cells.size():
 		if j != i and hp[j] > 0.0:
-			var d := (cell_pos(j) / CELL).distance_to(center)
+			var d := cell_gap(i, j)
 			if d <= radius_cells:
 				_hurt(j, damage * (1.0 - d / (radius_cells + 0.5)), arena)
 

@@ -1,0 +1,13 @@
+name: Bomber
+const: BOMBER
+category: Test
+size: 
+note: Suicide bomber: ram spikes and three explosive charges. Ram the target, hold K to blow it all up.
+deck 0:
+V V V 
+! ! ! 
+h H h 
+h R R 
+h R R 
+T T T 
+T T T 

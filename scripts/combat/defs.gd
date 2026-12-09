@@ -51,6 +51,9 @@ const SQUARES_PER_CELL := 4
 ## Directions with no thruster still get this share of forward acceleration
 ## (manoeuvring jets), so a ship can always brake and sidestep a little.
 const RCS_FLOOR := 0.3
+## KNOB (provisional, G has not answered Q9 yet): true = each thruster pushes
+## the way it faces (Cosmoteer); false = all thrust is shared by every axis.
+const DIRECTIONAL_THRUST := true
 
 ## Storage squares a part holds (0 if it is not storage).
 static func squares(t: String) -> int:
@@ -62,6 +65,9 @@ static func turn_weight(t: String) -> float:
 	return float(MODULES.get(t, {}).get("turn_weight", 1.0))
 
 
+## Room footprints (G 2026-12-09, Cosmoteer-style multi-cell rooms, agreed
+## with the doors thread): reactor 2x2, reactor_l 3x3, thruster/shield/clone/
+## pod/deep scanner 1x2, medbay 2x2; HP scaled with the room.
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	# Armour soaks a flat amount off every hit (lasers barely scratch it) and
@@ -76,14 +82,14 @@ const MODULES := {
 	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "battery": 10, "size": Vector3i(3, 1, 3)},
 	# Reactors make batteries (power_out per s, power_store held ready) that
 	# crew carry to systems; blast_* when it dies.
-	"reactor": {"hp": 240.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4},
+	"reactor": {"hp": 480.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4, "size": Vector3i(2, 1, 2)},
 	# Thrusters burn their battery while thrusting (Supply.THRUST_DRAIN).
-	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0, "battery": 6, "pop_damage": 15.0},
-	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
+	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
+	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Size variants ("family" = the part they behave as; bigger is better per
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
-	"reactor_l":  {"hp": 640.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(2, 1, 2)},
+	"reactor_l":  {"hp": 1200.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(3, 1, 3)},
 	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 2)},
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
@@ -120,7 +126,7 @@ const MODULES := {
 	# Flak: longer reach, hurts every missile, pod and probe near its burst.
 	"pd_l":    {"hp": 120.0, "color": Color("4db6ac"), "point_defense": true, "family": "pd", "cp": 3, "size": Vector3i(1, 1, 2),
 		"pd_range": 160.0, "pd_damage": 6.0, "pd_cooldown": 0.25, "pd_burst": 12.0},
-	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
+	"clone":   {"hp": 110.0,  "color": Color("cc79a7"), "size": Vector3i(1, 1, 2)},
 	# Life inside (FTL): the O2 generator refills every room's air while it
 	# works and the reactor runs; damage slows it, broken = no refill. Ships
 	# without one only get a weak sealed-cockpit refill from the helm.
@@ -131,15 +137,15 @@ const MODULES := {
 	# Outer hatch (G's sketch): opened with Q it vents its room to space,
 	# which starves a fire (FTL door venting). Crew never step outside.
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
-	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
-	"pod":     {"hp": 70.0,  "color": Color("4db6ac"), "cp": 2},
+	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
+	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
 	# Scanners look inside the locked target (G: "possible to look inside other
 	# ships with some upgrades or modules"). Tier 1: rooms and systems, so you
 	# find the reactor and helm. Tier 2 adds crew, fires, breaches, boarders.
 	"scanner": {"hp": 50.0,  "color": Color("009e73"), "cp": 2, "scan_tier": 1},
-	"deep_scanner": {"hp": 60.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2},
+	"deep_scanner": {"hp": 100.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2, "size": Vector3i(1, 1, 2)},
 	# Industry (design bible). No function in combat yet: the economy work
 	# gives them one. They are here so farming designs can be built now.
 	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(1, 1, 2)},

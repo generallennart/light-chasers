@@ -1,0 +1,31 @@
+name: Reclaimer
+const: RECLAIMER
+category: Farming
+size: L
+note: Salvage barge for three: two mining lasers, lots of cargo, side shields and turrets. Job: farms while it can defend itself. Weakness: a big soft target.
+facing -1,1,-2: front
+facing 2,1,-2: front
+facing -1,1,1: left
+facing 2,1,1: right
+deck 1:
+. . . . . . . . 
+. . . . . . . . 
+. . g1. . g1. . 
+. . g1. . g1. . 
+. . . . . . . . 
+. . w2. . w2. . 
+. . w2. . w2. . 
+. . . . . . . . 
+. . . . . . . . 
+. . . . . . . . 
+deck 0:
+. N . /f/r. N . 
+. N h W W h N . 
+D h h W W h h D 
+SlQ Q i m Q Q Sr
+SlQ Q R R Q Q Sr
+h Q Q R R Q Q h 
+h h B M M h O h 
+h h B M M h O h 
+T T h h h h T T 
+T T . . . . T T 

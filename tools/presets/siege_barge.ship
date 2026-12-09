@@ -1,0 +1,35 @@
+name: Siege Barge
+const: SIEGE_BARGE
+category: Boarding
+size: L
+note: Boarding carrier for three: six pod bays, two clone bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: weak guns.
+facing -1,1,-4: front
+facing 2,1,-4: front
+facing -2,1,-2: left
+facing 3,1,-2: right
+facing -1,1,2: left
+facing 2,1,2: right
+deck 1:
+. . . . . . . . 
+. . lp. . lp. . 
+. . . . . . . . 
+. C1. . . . C1. 
+. . . . . . . . 
+. . . . . . . . 
+. . . . . . . . 
+. . L2. . L2. . 
+. . . . . . . . 
+. . . . . . . . 
+. . . . . . . . 
+deck 0:
+. # # ^f^f# # . 
+# D h W W h D # 
+O h h W W h h O 
+O M M h i M M O 
+O M M m h M M O 
+O h B R R B h O 
+SlO B R R B O Sr
+SlO h Q h h O Sr
+h h h h h h h h 
+T T h h h h T T 
+T T . . . . T T 

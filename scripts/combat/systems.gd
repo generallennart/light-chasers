@@ -236,7 +236,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 		"emp":
 			var c := _c(s, m)
 			for j in s.cells.size():
-				if _c(s, j).distance_to(c) <= Defs.EMP_RADIUS:
+				if s.cell_gap(m, j) <= Defs.EMP_RADIUS:
 					ion(s, j, Defs.EMP_TIME)
 			_emp_drain(s)
 			if w.get("stun", false):

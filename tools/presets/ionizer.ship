@@ -1,0 +1,12 @@
+name: Ionizer
+const: IONIZER
+category: Test
+size: 
+note: Shield breaker shuttle: two ion pulsers and an EMP for one pilot. Strips shields, does little damage itself.
+deck 0:
+IpEpIp
+h H h 
+J R R 
+h R R 
+T h T 
+T . T 

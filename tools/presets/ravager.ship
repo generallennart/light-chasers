@@ -1,0 +1,29 @@
+name: Ravager
+const: RAVAGER
+category: Offensive
+size: L
+note: Offensive frigate for three: guns everywhere, one light front shield. Job: kills frigates. Weakness: thin armour, no side shields.
+facing -1,1,-2: front
+facing 2,1,-2: front
+facing -1,1,0: left
+facing 2,1,0: right
+deck 1:
+. . . . . . . . 
+. . . . . . . . 
+. . L1. . L1. . 
+. . . . . . . . 
+. . g2. . g2. . 
+. . g2. . g2. . 
+. . . . . . . . 
+. . . . . . . . 
+. . . . . . . . 
+deck 0:
+. . /flp^f/r. . 
+. Kph W W h Kp. 
+h h h W W SfSfh 
+D m B R R M M D 
+h h B R R M M h 
+h h O Q h i h h 
+# h O h h h h # 
+T T h h h h T T 
+T T . . . . T T 
