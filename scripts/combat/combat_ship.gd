@@ -1414,6 +1414,22 @@ func shield_radius() -> float:
 	return r
 
 
+## World point where a segment first reaches a live part's outer face, or
+## null. Sets last_ray_cell like raycast_module.
+func hull_entry(from: Vector3, to: Vector3):
+	var m := raycast_module(from, to)
+	if m < 0:
+		return null
+	var inv := global_transform.affine_inverse()
+	var a: Vector3 = inv * from
+	var b: Vector3 = inv * to
+	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
+	var hit = box.intersects_segment(a, b)
+	if hit == null:
+		hit = box.get_center() if box.has_point(a) == false else a
+	return global_transform * hit
+
+
 ## Finds the alive module cell hit by a segment (world space), or -1.
 func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()

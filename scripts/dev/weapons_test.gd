@@ -343,6 +343,16 @@ func _run() -> void:
 	_check(mvel.normalized().dot((part_at - mpos).normalized()) > 0.99, "a missile steers at the part it was aimed at")
 	var side: Vector3 = arena.steer_missile(sb, part, sb.global_position + Vector3(0, 0, 100), Vector3(Clarity.speed(wr), 0, 0), wr, 0.1)
 	_check(Vector3.RIGHT.angle_to(side.normalized()) <= float(wr.homing) * 0.1 + 0.001, "a missile turns at most its homing rate (dodgeable)")
+	# Cosmoteer flight: slow kick out of the launcher, coast, then the motor lights.
+	var kv := Vector3(0, 0, -Clarity.speed(wr) * float(wr.launch))
+	var coast: Vector3 = arena.missile_step(sb, part, Vector3.ZERO, kv, wr, 0.05, 0.05)
+	_check(coast == kv, "a fresh missile coasts straight before its motor lights")
+	var mv := kv
+	var age := 0.0
+	for k in 180:
+		age += 1.0 / 60.0
+		mv = arena.missile_step(sb, part, Vector3(0, 400, 200), mv, wr, 1.0 / 60.0, age)
+	_check(absf(mv.length() - Clarity.speed(wr)) < 0.5, "then it accelerates to top speed")
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
 	await _clear()
