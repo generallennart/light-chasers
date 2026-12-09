@@ -429,12 +429,20 @@ func phase_crew(secs: float) -> void:
 
 ## Steers in free flight like a hand on the mouse: pushes the aim toward a
 ## world point, holds W. Returns the distance left.
+var _steer_frame := -1
+
+
 func steer_to(p: Vector3) -> float:
 	var s = ship()
 	if s == null:
 		return INF
 	# Mouse motion that turns the free-flight heading toward p (AIM_SENS
 	# radians per pixel), at most 60 px a frame like a quick hand.
+	# Input is flushed once per drawn frame but this runs every physics tick
+	# (up to 20 per frame): send at most one motion per frame or they add up.
+	if Engine.get_process_frames() == _steer_frame:
+		return s.global_position.distance_to(p)
+	_steer_frame = Engine.get_process_frames()
 	var to: Vector3 = (p - s.global_position).normalized()
 	var want_yaw := atan2(-to.x, -to.z)
 	var want_pitch := asin(clampf(to.y, -1.0, 1.0))
@@ -499,7 +507,11 @@ func phase_travel(secs: float) -> void:
 			key(KEY_SPACE, want_cruise)
 		if now_s() - _last_travel_log > 10.0:
 			_last_travel_log = now_s()
-			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise"), "thr_empty": _thrusters_empty(ship())})
+			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise"), "thr_empty": _thrusters_empty(ship()),
+				"vel_off_deg": roundi(rad_to_deg(ship().velocity.angle_to(jp - ship().global_position))) if ship().velocity.length() > 1.0 else -1,
+				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
+				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
+				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "mouse": Input.mouse_mode})
 		if gx.jump_allowed(ship()) == "":
 			if _cruising:
 				_cruising = false
