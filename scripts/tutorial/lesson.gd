@@ -168,6 +168,8 @@ func hold(k: Key, seconds: float) -> void:
 
 
 func button(b: MouseButton, down: bool) -> void:
+	if down and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # as a player's click into the game would
 	var e := InputEventMouseButton.new()
 	e.button_index = b
 	e.pressed = down
