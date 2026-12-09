@@ -203,6 +203,10 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 			# Step onto the ladder spot first: at the tile centre F/C may pick the seat.
 			var lower: Vector3i = here if next.y > here.y else next
 			var spot: Vector3 = Interior.tile_center(here) + ladder_offset(walk_ship(), lower)
+			# Many physics ticks run per drawn frame here, so a W release lands
+			# late and the body overshoots the spot: tick once per frame on the way in.
+			var steps_was := Engine.max_physics_steps_per_frame
+			Engine.max_physics_steps_per_frame = 1
 			var ts := now_s()
 			while now_s() - ts < 3.0:
 				var tv: Vector3 = spot - ctl()._walk_pos
@@ -213,9 +217,11 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 				await get_tree().physics_frame
 				await tick(tag)
 			key(KEY_W, false)
+			await frames(2)
 			var spot_d: float = Vector2(spot.x - ctl()._walk_pos.x, spot.z - ctl()._walk_pos.z).length()
 			await tap(Keybinds.key("ladder_up") if next.y > here.y else Keybinds.key("ladder_down"))
 			await wait(0.3)
+			Engine.max_physics_steps_per_frame = steps_was
 			key(KEY_W, true)
 			if my_tile().y != next.y:
 				var lp: Vector3 = ctl()._walk_pos
@@ -430,7 +436,7 @@ func phase_crew(secs: float) -> void:
 			stats.cells_delivered += 1
 		else:
 			var act2: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
-			qa("plug_fail", {"sink": s.types[sink], "at": str(my_tile()), "sink_tile": str(tile_of_module(s, sink)), "offer": act2.get("text", ""), "do": act2.get("do", ""), "sink_i": sink, "store": snappedf(float(s.store[sink]), 0.01), "store_max": snappedf(float(s.store_max[sink]), 0.01), "wants": s.cell_sink_wants(sink), "carry": me().get("carry", 0), "on_pod_bay": ctl()._on_pod_bay()})
+			qa("plug_fail", {"sink": s.types[sink], "at": str(my_tile()), "sink_tile": str(tile_of_module(s, sink)), "offer": act2.get("text", ""), "do": act2.get("do", ""), "sink_i": sink, "store": snappedf(float(s.store[sink]), 0.01), "store_max": snappedf(float(s.store_max[sink]), 0.01), "wants": s.cell_sink_wants(sink), "hp": snappedf(float(s.hp[sink]), 0.1), "carry": me().get("carry", 0), "on_pod_bay": ctl()._on_pod_bay()})
 			if ctl()._on_pod_bay():
 				issue("G with a battery while standing IN the pod bay launches the (empty) pod instead of loading it: nothing happens, no message")
 	qa("phase", {"name": "crew", "secs": roundi(now_s() - t0)})
