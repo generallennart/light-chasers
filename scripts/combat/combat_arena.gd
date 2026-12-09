@@ -1017,6 +1017,23 @@ func _update_avatars() -> void:
 		spd = lerpf(spd, step * 0.4 / maxf(get_process_delta_time(), 0.001), 0.2)
 		a.set_meta("spd", spd)
 		var fixing: bool = peer == multiplayer.get_unique_id() and Input.is_key_pressed(Defs.KEY_FIX)
+		if fixing:
+			# Only when there is really something to fix where we stand.
+			var tl := Interior.tile_of(target)
+			fixing = s.fires.has(tl) or s.breaches.has(tl) or Interior.work_target(s, target, s.team == c.team) >= 0
+		# Footsteps: one take per ~0.75 m walked; the repair tool loops while R works.
+		var walked: float = a.get_meta("walked", 0.0) + step
+		if walked > 0.75:
+			walked = 0.0
+			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
+		a.set_meta("walked", walked if step < 2.0 else 0.0)
+		var tool: AudioStreamPlayer3D = a.get_node_or_null("RepairLoop")
+		if fixing and tool == null:
+			tool = Sfx.loop("repair_loop", a)
+			if tool:
+				tool.name = "RepairLoop"
+		elif not fixing and tool != null:
+			tool.queue_free()
 		RoomArt.crew_pose(a.get_node("Body"), "work" if fixing else ("walk" if spd > 0.3 else "idle"), spd, Time.get_ticks_msec() / 1000.0)
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		a.get_node("Cell").visible = c.get("carry", 0) == 1
