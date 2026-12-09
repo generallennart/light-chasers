@@ -651,13 +651,22 @@ func _step_reveals() -> void:
 			reveal_pos.erase(t)
 
 
-# --- Home advantage: the base repairs friendly ships within 1 km --------------------
+# --- Home advantage: a docked-only repair service -------------------------------
+# A friendly ship parked against its Outpost (hulls within DOCK_GAP) gets ONE
+# damaged part mended at a time, slowly (lobby "home_repair" HP/s, default
+# OutpostDesign.REPAIR_RATE; 0 = off). Nothing is refilled: energy and ammo
+# stay crew work. Was: every part of every ship within 1 km at 10 HP/s plus
+# supply refill, which made defenders unkillable (loop soak, 2026-12-09;
+# G Q22 "nothing recharges by itself"). Provisional: asked the vision thread.
 
 func _step_repairs(delta: float) -> void:
 	_repair_clock -= delta
 	if _repair_clock > 0.0:
 		return
 	_repair_clock = 1.0
+	var rate := float(Net.settings.get("home_repair", OutpostDesign.REPAIR_RATE))
+	if rate <= 0.0:
+		return
 	for id in arena.ships:
 		var b = arena.ships[id]
 		if not b.alive or not is_base(b) or not b.has_power():
@@ -666,12 +675,20 @@ func _step_repairs(delta: float) -> void:
 			var s = arena.ships[id2]
 			if s == b or not s.alive or s.team != b.team or is_base(s):
 				continue
-			if s.global_position.distance_to(b.global_position) > OutpostDesign.REPAIR_RANGE:
+			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
+			# The most damaged part first (by share of its HP).
+			var worst := -1
+			var worst_f := 1.0
 			for i in s.hp.size():
-				if s.hp[i] < s.max_hp[i]:
-					s.heal_module(i, OutpostDesign.REPAIR_RATE)
-			Supply.fill_all(s, 0.1)
+				if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i]:
+					continue
+				var f: float = s.hp[i] / s.max_hp[i]
+				if f < worst_f:
+					worst_f = f
+					worst = i
+			if worst >= 0:
+				s.heal_module(worst, rate)
 
 
 # --- Elimination and the win --------------------------------------------------------
