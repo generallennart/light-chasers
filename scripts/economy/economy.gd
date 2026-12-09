@@ -942,7 +942,7 @@ func on_ship_destroyed(s: Node) -> void:
 	parked.erase(s.ship_id)
 
 
-func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null) -> int:
+func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true) -> int:
 	var id := _next_wreck
 	_next_wreck += 1
 	wrecks[id] = {"pos": pos, "radius": radius, "team": team, "pool": pool, "born": time, "value0": EconDefs.value_of(pool)}
@@ -954,7 +954,8 @@ func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: N
 			if not from.ghost[i] == 1:
 				cells.append(from.cells[i])
 	arena.log_event("wreck", {"value": snappedf(EconDefs.value_of(pool), 1.0)})
-	view.wreck_added.rpc(id, pos, radius, cells, basis)
+	if draw:
+		view.wreck_added.rpc(id, pos, radius, cells, basis)
 	return id
 
 

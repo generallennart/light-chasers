@@ -35,6 +35,11 @@ func _spawn_w(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
 	return arena.ships[id]
 
 
+## Width in x of a design cell's part.
+func edge_w(c: Array) -> int:
+	return Defs.MODULES[c[0]].get("size", Vector3i.ONE).x
+
+
 ## Shooter at the origin facing -Z, the other ship gap metres ahead.
 func _two(a: String, b: String, b_team: int, gap := 60.0) -> Array:
 	await _clear()
@@ -418,6 +423,29 @@ func _run() -> void:
 	await get_tree().create_timer(Boarding.SPIKE_OPEN + 0.6).timeout
 	_check(arena.docks.is_empty(), "the spike tears loose after %d s" % int(Boarding.SPIKE_OPEN))
 	arena.crew.erase(peer)
+
+	# --- Breaking apart (Cosmoteer): a section cut off from the bridge drifts away.
+	await _clear()
+	var brk := DesignLib.normalize(W_DESIGNS["Wall"])
+	var edge: Array = brk.cells[0]
+	for c in brk.cells:
+		if c[1] > edge[1]:
+			edge = c
+	var ex: int = edge[1] + edge_w(edge)
+	brk.cells.append(["hull", ex, edge[2], edge[3], "", "", 0])
+	brk.cells.append(["hull", ex + 1, edge[2], edge[3], "", "", 0])
+	brk.cells.append(["laser", ex + 2, edge[2], edge[3], "gun1", "front", 0])
+	var kid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": kid, "team": 0, "design": "BreakTest", "design_data": brk, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	var ks = arena.ships[kid]
+	await _frames(3)
+	var neck: int = ks.cell_owner.get(Vector3i(ex, edge[2], edge[3]), -1)
+	var tail_gun: int = ks.cell_owner.get(Vector3i(ex + 2, edge[2], edge[3]), -1)
+	_check(neck >= 0 and tail_gun >= 0 and ks.part_groups().size() == 1, "the test ship starts in one piece")
+	ks.damage_module(neck, 99999.0, 0.0, arena)
+	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
+	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Control room (G answer 8): links unmanned guns and mining lasers.
 	await _clear()
