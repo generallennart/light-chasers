@@ -813,9 +813,15 @@ func _bot_decide(s: Node) -> Dictionary:
 	var here_sys: int = galaxy.system_of(s.global_position)
 	var prey = null
 	var prey_d := HUNT_RANGE
+	# A team ready to raid goes for the enemy home, not for every pirate it
+	# senses; NPC haulers are never prey for team bots.
+	var raid_mode: bool = clock >= float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0 \
+			and _armed(s) and _raid_ready(t, st_prev(s))
 	for id in galaxy.contacts.get(t, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
+			continue
+		if e.team == Haulers.TRADER_TEAM or (raid_mode and e.team >= 4):
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
 		if e.team >= 4:
