@@ -39,6 +39,14 @@ func _build_ui() -> void:
 	bg.color = Color("0b0f1a")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	# Live 3D backdrop (art): a fleet drifting past a planet; a dark veil keeps
+	# the panels readable.
+	add_child(MenuBackdrop.new())
+	var veil := ColorRect.new()
+	veil.color = Color(0.03, 0.04, 0.07, 0.35)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(veil)
 
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)

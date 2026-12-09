@@ -435,7 +435,7 @@ func _paint(i: int) -> void:
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	m.next_pass = _outline
-	m.albedo_color = DesignLib.paint_tint(hull.lerp(base, 0.08 if is_system else 0.18), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
+	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
 	m.emission = hull
 	# Faint self-light only: real light and shadow shape the hull; team lights
