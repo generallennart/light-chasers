@@ -798,7 +798,7 @@ func _hurt_crew_inside(delta: float) -> void:
 		var c = crew[peer]
 		if c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 			continue
-		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1])
+		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
 		var med := _medbay_at(ships[c.walk], avatar_pos[peer][1])
 		if med and ships[c.walk].team == c.team and c.hp < Defs.CREW_HP:
 			c.hp = minf(Defs.CREW_HP, c.hp + Defs.MEDBAY_HEAL * delta)
@@ -2779,6 +2779,10 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
+					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
+						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
+						crew[me].hp = 60.0
 					for arg in OS.get_cmdline_user_args():
 						# --shot-broken=TYPE breaks the first part of that family (FTL state test).
 						if arg.begins_with("--shot-broken="):
