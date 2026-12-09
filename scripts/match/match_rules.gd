@@ -838,6 +838,7 @@ func run_galaxy_test() -> void:
 		return fail.call("core not dropped after vault broke (%s)" % cores[1].state)
 	# 3) Touch it: carried, and slowed.
 	ship.global_position = cores[1].pos + Vector3(0, 0, ship.radius + 5.0)
+	ship.velocity = Vector3.ZERO  # no leftover cruise speed ramming the base
 	await get_tree().create_timer(0.5).timeout
 	if cores[1].state != "carried" or cores[1].carrier != ship.ship_id:
 		return fail.call("core not picked up (%s)" % cores[1].state)

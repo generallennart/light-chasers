@@ -91,12 +91,17 @@ func _matchup(a: Array, b: Array) -> void:
 						tot2 += s.hp[i]
 						mx2 += s.max_hp[i]
 			hp_left.append(roundi(100.0 * tot2 / maxf(1.0, mx2)))
+		var why := []
+		for t in 2:
+			for s in sides[t]:
+				if is_instance_valid(s) and not s.alive:
+					why.append("%s:%s" % ["AB"[t], "hull" if s.health_fraction() < 0.35 else ("brain" if s.count_brains() == 0 else "reactor")])
 		var gap := -1.0
 		if is_instance_valid(sides[0][0]) and is_instance_valid(sides[1][0]):
 			gap = sides[0][0].global_position.distance_to(sides[1][0].global_position)
 		print("DUEL %s vs %s  #%d  winner %s  %.0f s  winner hull %d%%  shots %d hull hits %d shield %d rock %d  hull A %d%% B %d%%  gap %d m" % ["+".join(a), "+".join(b), k + 1,
 			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0,
-			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)])
+			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)], "  died ", ",".join(why))
 		if OS.get_cmdline_user_args().has("--duel-verbose"):
 			print("  fired ", arena.sim_fired)
 			for t in 2:

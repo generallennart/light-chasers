@@ -206,7 +206,7 @@ func setup(data: Dictionary) -> void:
 		ghost.append(1 if is_ghost else 0)
 		seat_of.append(c[4])
 		facing_of.append(c[5] if c.size() > 5 else "")
-		var m: float = Defs.MODULES[c[0]].hp
+		var m: float = Defs.part_hp(c[0])
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)

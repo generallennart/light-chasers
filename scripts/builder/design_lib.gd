@@ -388,7 +388,7 @@ static func stats(d: Dictionary) -> Dictionary:
 	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
 	var hp := 0.0
 	for c in cells:
-		hp += float(Defs.MODULES[c[0]].hp)
+		hp += Defs.part_hp(c[0])
 	# Doors and deck hatches are built and paid like parts (Doorways).
 	var dh := Doorways.count(Doorways.of_design(d))
 	value += (dh.x + dh.y) * int(EconDefs.value_of(EconDefs.part_cost("door")))

@@ -37,7 +37,7 @@ const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 ## one system completely.
 const REACTOR_STORE := 4.0
 ## Thrusters burn this many segments per second at full thrust.
-const THRUST_DRAIN := 0.2
+const THRUST_DRAIN := 0.12
 ## Pilot guns fire from the cockpit's battery: segments per pilot VOLLEY,
 ## shared by all the pilot's guns (4 nose guns cost the same as 1), so a
 ## 6-segment cockpit gives a solo pilot 6 volleys between refuels.
@@ -214,7 +214,9 @@ static func use(s: Node, i: int) -> void:
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every
 ## working thruster's battery.
 static func thrust_drain(s: Node, usage: float, delta: float) -> void:
-	if usage <= 0.0:
+	# Cruising between jump points (Space held) coasts on the drive and burns
+	# nothing: travel must not be a chore (QA 2026-12-09). Fights still drain.
+	if usage <= 0.0 or s.get("cruise"):
 		return
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
