@@ -96,6 +96,7 @@ func _ready() -> void:
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
+			_lab_place.call_deferred()
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
@@ -1278,6 +1279,79 @@ func ping_world_pos(p: Dictionary) -> Variant:
 
 # --- Host loop ------------------------------------------------------------------
 
+# --- Test lab (menu): where you start, and drills on your own ship ------------------
+
+## Test lab "Start as": pilot (the default seat), a gun seat, or on foot inside.
+func _lab_place() -> void:
+	var want: String = str(Net.settings.get("lab_seat", ""))
+	if want == "" or want == "helm" or not crew.has(1):
+		return
+	await get_tree().create_timer(0.5).timeout
+	var sid: int = crew[1].get("ship", 0)
+	if not ships.has(sid):
+		return
+	var s = ships[sid]
+	if want == "foot":
+		_put_on_foot(1, sid, Interior.tile_center(Interior.nearest_walkable(s, s.cells[maxi(0, s.types.find("helm"))])))
+		_sync_crew.rpc(crew)
+		return
+	for seat in s.seats():
+		if seat.begins_with("gun") and not seat_taken(sid, seat):
+			_put_in_seat(1, sid, seat)
+			_sync_crew.rpc(crew)
+			return
+
+
+var _lab_drill_t := 8.0
+
+## Test lab drills: keep giving the host's ship fires, breaches or broken
+## systems to fix. A new one starts 12 s after the last is handled.
+func _step_lab_drill(delta: float) -> void:
+	var drill: String = str(Net.settings.get("lab_drill", ""))
+	if drill == "" or not crew.has(1):
+		return
+	var sid: int = crew[1].get("ship", 0) if crew[1].get("ship", 0) != 0 else crew[1].get("walk", 0)
+	var s = ships.get(sid)
+	if s == null or not s.alive:
+		return
+	var busy: bool = not s.fires.is_empty() or not s.breaches.is_empty()
+	for i in s.types.size():
+		if not s.ghost[i] and s.hp[i] <= 0.0 and not Interior.is_structure(s.types[i]):
+			busy = true
+	if busy:
+		_lab_drill_t = 12.0
+		return
+	_lab_drill_t -= delta
+	if _lab_drill_t > 0.0:
+		return
+	_lab_drill_t = 12.0
+	var kinds: Array = ["fire", "breach", "broken"] if drill == "all" else [drill]
+	for kind in kinds:
+		var parts: Array = []
+		for i in s.types.size():
+			var hull: bool = Interior.is_structure(s.types[i])
+			if s.ghost[i] or s.hp[i] <= 0.0 or s.types[i] in ["helm", "reactor", "reactor_l"]:
+				continue
+			if (kind == "breach") == hull:
+				parts.append(i)
+		if parts.is_empty():
+			continue
+		var i: int = parts.pick_random()
+		var t: Vector3i = Interior.nearest_walkable(s, s.cells[i])
+		match kind:
+			"fire":
+				var f: Dictionary = s.fires.duplicate()
+				f[t] = 1.0
+				s.fires = f
+			"breach":
+				var b: Dictionary = s.breaches.duplicate()
+				b[t] = 0.0
+				s.breaches = b
+			"broken":
+				s.set_module_hp(i, 0.0)
+	log_event("lab_drill", {"kind": drill})
+
+
 func _physics_process(delta: float) -> void:
 	_step_projectile_visuals(delta)
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
@@ -1286,6 +1360,7 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_time += delta
+	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
 		if not _has_human(id):

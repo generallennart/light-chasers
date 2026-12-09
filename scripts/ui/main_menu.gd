@@ -218,23 +218,31 @@ func _build_ui() -> void:
 		_card_text(col, opt[1])
 	# Free setup: pick each part of the situation, then START TEST.
 	var lab_title := Label.new()
-	lab_title.text = "Or set it up yourself:"
+	lab_title.text = "Or set up any test yourself:"
 	pr.add_child(lab_title)
-	var lab := HBoxContainer.new()
-	lab.add_theme_constant_override("separation", 10)
-	pr.add_child(lab)
-	_lab_where = _lab_pick(lab, "Where", LAB_WHERE)
-	_lab_enemies = _lab_pick(lab, "Enemies", LAB_ENEMIES)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 10)
+	pr.add_child(grid)
+	_lab_where = _lab_pick(grid, "Where", LAB_WHERE)
+	_lab_enemies = _lab_pick(grid, "Enemies", LAB_ENEMIES)
+	_lab_my = _lab_ships(grid, "Your ships", "my_ship", 1, 4)
+	_lab_en = _lab_ships(grid, "Enemy ships", "enemy_ship", 0, 4)
+	_lab_seat = _lab_pick(grid, "Start as", LAB_SEATS.map(func(x): return x[0]))
+	_lab_drill = _lab_pick(grid, "Drill", LAB_DRILLS.map(func(x): return x[0]))
+	var go_row := HBoxContainer.new()
+	go_row.add_theme_constant_override("separation", 12)
+	pr.add_child(go_row)
 	_lab_rich = CheckBox.new()
-	_lab_rich.text = "Unlimited money"
-	_lab_rich.tooltip_text = "Galaxy only: your team starts with a huge bank, so you can print and build anything right away."
-	lab.add_child(_lab_rich)
+	_lab_rich.text = "Unlimited money, instant building (galaxy)"
+	_lab_rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	go_row.add_child(_lab_rich)
 	var go := Button.new()
 	go.text = "START TEST"
-	go.custom_minimum_size = Vector2(150, 40)
+	go.custom_minimum_size = Vector2(170, 40)
 	go.pressed.connect(_start_lab)
-	lab.add_child(go)
-	_card_text(pr, "Free building: the BUILDER card. Every ship can be built there with no cost; save it and pick it under Skirmish to test it here.")
+	go_row.add_child(go)
+	_card_text(pr, "Enemy ships 0 = nobody else out there. Drills keep giving your own ship fires, hull breaches or broken parts to fix. Free building: the BUILDER card; save a ship and it shows up in these lists.")
 
 	# Network: games found on the LAN, join by address, host or play offline.
 	var net := _card(box, Color("3a4560"), 0.0)
@@ -328,16 +336,22 @@ func _card_text(parent: Control, t: String) -> void:
 ## A skirmish with no fleets picked yet is a duel (your ship vs theirs).
 func _set_mode(m: String) -> void:
 	Net.settings.mode = m
-	Net.settings.no_enemies = false   # test lab extras never leak into a normal game
-	Net.settings.erase("econ_bank")
+	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill"]:
+		Net.settings.erase(k)   # test lab extras never leak into a normal game
 	if m == "test" and not Net.settings.has("scenario"):
 		Net.settings.scenario = Scenarios.DUEL
 
 
-const LAB_WHERE := ["One system (Skirmish ships)", "Galaxy (Outposts, mining, Core)"]
-const LAB_ENEMIES := ["Fight back", "Fly around, never shoot", "Hold still, never shoot", "No enemy ships"]
+const LAB_WHERE := ["One system", "Galaxy (Outposts, mining, Core)"]
+const LAB_ENEMIES := ["Fight back", "Fly around, never shoot", "Hold still, never shoot"]
+const LAB_SEATS := [["Pilot", "helm"], ["Gunner", "gun"], ["On foot inside", "foot"]]
+const LAB_DRILLS := [["None", ""], ["Fires", "fire"], ["Hull breaches", "breach"], ["Broken parts", "broken"], ["All at once", "all"]]
 var _lab_where: OptionButton
 var _lab_enemies: OptionButton
+var _lab_seat: OptionButton
+var _lab_drill: OptionButton
+var _lab_my: Array   # [OptionButton, SpinBox]
+var _lab_en: Array
 var _lab_rich: CheckBox
 
 
@@ -349,23 +363,58 @@ func _lab_pick(parent: Control, label: String, items: Array) -> OptionButton:
 	for it in items:
 		o.add_item(it)
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.fit_to_longest_item = false
+	o.custom_minimum_size = Vector2(150, 0)
 	parent.add_child(o)
 	return o
 
 
-## Test lab START: one place to combine map, enemy behaviour and money.
+func _lab_ships(parent: Control, label: String, key: String, lo: int, hi: int) -> Array:
+	var l := Label.new()
+	l.text = label + ":"
+	parent.add_child(l)
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var o := OptionButton.new()
+	var names := DesignLib.names()
+	for n in names:
+		o.add_item(n)
+	o.selected = maxi(0, names.find(str(Net.settings.get(key, "Ranger"))))
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.fit_to_longest_item = false
+	o.custom_minimum_size = Vector2(110, 0)
+	row.add_child(o)
+	var x := Label.new()
+	x.text = " x "
+	row.add_child(x)
+	var n := SpinBox.new()
+	n.min_value = lo
+	n.max_value = hi
+	n.value = 1
+	row.add_child(n)
+	parent.add_child(row)
+	return [o, n]
+
+
+## Test lab START: one place to combine map, ships, enemy behaviour, seat, drills and money.
 func _start_lab() -> void:
 	var galaxy := _lab_where.selected == 1
 	_set_mode("galaxy" if galaxy else "test")
-	var e := _lab_enemies.selected
-	Net.settings.bots = [1, Net.BOTS_MOVING_DUMMIES, Net.BOTS_DUMMIES, Net.BOTS_DUMMIES][e]
-	Net.settings.no_enemies = e == 3 and not galaxy
-	if galaxy and e == 3:
+	var names := DesignLib.names()
+	Net.settings.scenario = Scenarios.DUEL
+	Net.settings.swap = false
+	Net.settings.my_ship = names[_lab_my[0].selected]
+	Net.settings.enemy_ship = names[_lab_en[0].selected]
+	Net.settings.lab_my_count = int(_lab_my[1].value)
+	Net.settings.lab_enemy_count = int(_lab_en[1].value)
+	Net.settings.bots = [1, Net.BOTS_MOVING_DUMMIES, Net.BOTS_DUMMIES][_lab_enemies.selected]
+	if galaxy and int(_lab_en[1].value) == 0:
 		Net.settings.bots = 0   # galaxy: the enemy team keeps its base but nobody flies it
+	Net.settings.lab_seat = LAB_SEATS[_lab_seat.selected][1]
+	Net.settings.lab_drill = LAB_DRILLS[_lab_drill.selected][1]
 	if _lab_rich.button_pressed and galaxy:
 		Net.settings.econ_bank = 1000000
-	else:
-		Net.settings.erase("econ_bank")
+		Net.settings.econ_print_mult = 50.0
 	_bots.selected = clampi(Net.settings.bots, 0, _bots.item_count - 1)
 	_start_offline()
 
@@ -519,7 +568,10 @@ func _handle_command_line() -> void:
 		elif a == "--swap":
 			Net.settings.swap = true
 		elif a == "--no-enemies":
-			Net.settings.no_enemies = true
+			Net.settings.lab_enemy_count = 0
+		elif a.begins_with("--lab-") and "=" in a:   # --lab-seat=foot, --lab-drill=all, --lab-my-count=2 ...
+			var kv := a.trim_prefix("--").split("=")
+			Net.settings[kv[0].replace("-", "_")] = int(kv[1]) if kv[1].is_valid_int() else kv[1]
 		elif a.begins_with("--menu-shot="):
 			_menu_shot(a.trim_prefix("--menu-shot="))
 			return

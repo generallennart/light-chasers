@@ -223,5 +223,10 @@ static func design_value(d: Dictionary) -> float:
 
 
 static func print_time(value: float) -> float:
-	return value / PRINT_VALUE_PER_S
+	return value / print_rate()
+
+
+## Print/repair speed in value per second; the test lab's instant build multiplies it.
+static func print_rate() -> float:
+	return PRINT_VALUE_PER_S * float(knob("econ_print_mult", 1.0))
 
