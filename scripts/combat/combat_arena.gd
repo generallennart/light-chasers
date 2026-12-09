@@ -118,6 +118,9 @@ func _ready() -> void:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-bench=") and match_rules:
+			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	if "--systems-test" in OS.get_cmdline_user_args():
@@ -233,7 +236,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=")):
+	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:

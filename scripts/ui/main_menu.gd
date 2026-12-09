@@ -569,6 +569,12 @@ func _handle_command_line() -> void:
 			Net.settings.mode = "test"
 		elif a.begins_with("--teams="):
 			Net.settings.teams = clampi(int(a.trim_prefix("--teams=")), 2, 4)
+		elif a.begins_with("--base-haul="):
+			Net.settings.base_staff_haul = float(a.trim_prefix("--base-haul="))
+		elif a == "--outpost-soft-vault":
+			Net.settings.outpost_vault_armor = false
+		elif a.begins_with("--outpost-shields="):
+			Net.settings.outpost_shields = int(a.trim_prefix("--outpost-shields="))
 		elif a.begins_with("--pirates-wander="):
 			Net.settings.pirates_wander_minutes = float(a.trim_prefix("--pirates-wander="))
 		elif a.begins_with("--seed="):

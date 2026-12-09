@@ -137,6 +137,7 @@ func _spawn_teams() -> void:
 		var inward := (centre - op).normalized()
 		var yaw := atan2(-inward.x, -inward.z)
 		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, OutpostDesign.design(), op, yaw)
+		arena.ships[base_id].set_meta("haul_time", float(Net.settings.get("base_staff_haul", OutpostDesign.STAFF_HAUL_TIME)))
 		cores[t].base = base_id
 		cores[t].pos = op
 		var side := inward.cross(Vector3.UP).normalized()
@@ -939,6 +940,85 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			break
 	# Long legs: cruise like a player holding Space (it drops near enemies).
 	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > 1500.0 and local.z < -0.9}
+
+
+# --- Benchmark: --vault-bench=DESIGN:N[,DESIGN:N] -------------------------------
+# N raiders (team 1, bot-flown) against team 0's Outpost with nobody else in
+# the galaxy: how long until the vault breaks, and what it costs. Run with
+# --offline --spectate --no-economy --pirates=0. Prints one VAULT BENCH line.
+
+func run_vault_bench(spec: String) -> void:
+	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	var b0 := home_base(0)
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		if s.alive and not is_base(s):
+			s.alive = false
+			s.destroyed.emit(s)
+	await get_tree().create_timer(2.5).timeout
+	var op: Vector3 = b0.global_position
+	var centre: Vector3 = galaxy.system(galaxy.system_of(op)).offset
+	var out_dir: Vector3 = (centre - op).normalized()
+	var side: Vector3 = out_dir.cross(Vector3.UP).normalized()
+	var ids := []
+	var value := 0.0
+	for part in spec.split(","):
+		var bits := part.split(":")
+		var n := int(bits[1]) if bits.size() > 1 else 1
+		for k in n:
+			var pos: Vector3 = op + out_dir * 2500.0 + side * (ids.size() * 80.0)
+			var d: Dictionary = with_jump_drive(DesignLib.get_design(bits[0]))
+			ids.append(arena.spawn_ship_at(1, bits[0], d, pos, atan2(out_dir.x, out_dir.z)))
+			value += EconDefs.design_value(d)
+	await get_tree().physics_frame
+	for id in ids:
+		_bot_state[id] = {"goal": "raid", "dest": op, "base": b0.ship_id, "at": 1e9}
+	var t0 := clock
+	var vi := vault_index(b0)
+	var vault_at := -1.0
+	var base_at := -1.0
+	var first_loss := -1.0
+	while clock - t0 < 600.0:
+		await get_tree().create_timer(0.5).timeout
+		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
+			vault_at = clock - t0
+		if base_at < 0.0 and (not is_instance_valid(b0) or not b0.alive):
+			base_at = clock - t0
+		var alive := 0
+		for id in ids:
+			var r = arena.ships.get(id)
+			if r and r.alive:
+				alive += 1
+		if first_loss < 0.0 and alive < ids.size():
+			first_loss = clock - t0
+		if alive == 0 or vault_at >= 0.0:
+			break
+	var left := 0
+	var hull := 0.0
+	for id in ids:
+		var r = arena.ships.get(id)
+		if r and r.alive:
+			left += 1
+			hull += r.health_fraction()
+	var bh: float = b0.health_fraction() if is_instance_valid(b0) else 0.0
+	var lost := 0.0
+	var total := 0.0
+	if is_instance_valid(b0):
+		for i in b0.hp.size():
+			total += b0.max_hp[i]
+			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
+	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	print("VAULT BENCH damage to base hull %d of %d HP (%.1f HP/s over %.0f s)" % [int(lost), int(total), lost / maxf(1.0, secs), secs])
+	print("VAULT BENCH %s (value %d): vault %s, base %s, raiders left %d/%d (avg hull %d%%), first loss %s, base hull %d%%, vault %d%%" % [
+		spec, int(value), ("%.0f s" % vault_at) if vault_at >= 0.0 else "HELD",
+		("dead at %.0f s" % base_at) if base_at >= 0.0 else "alive",
+		left, ids.size(), int(hull / maxf(1, left) * 100.0),
+		("%.0f s" % first_loss) if first_loss >= 0.0 else "-", int(bh * 100.0),
+		int((b0.hp[vi] / b0.max_hp[vi]) * 100.0) if is_instance_valid(b0) else 0])
+	get_tree().quit(0)
 
 
 # --- CI test: --galaxy-test ------------------------------------------------------
