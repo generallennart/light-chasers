@@ -14,13 +14,14 @@ const KEYS := ["body", "metal", "glow", "barrel", "barrel_metal", "barrel_glow",
 ## Footprint (cells x, y, z) each model was built for; others are 1x1x1.
 ## Keep in step with FOOTPRINT in assets/src/blender/make_parts.py.
 const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tractor": Vector3i(3, 1, 3),
-	"jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3),
+	"storage_l": Vector3i(2, 1, 2), "jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3),
 	"laser_m": Vector3i(1, 1, 2), "cannon_m": Vector3i(1, 1, 2), "rocket_m": Vector3i(1, 1, 2), "pd_l": Vector3i(1, 1, 2),
 	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
+const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
 ## Weathered bare metal for frames, machinery and trim.
-const GUNMETAL := Color(0.7, 0.72, 0.75)
+const GUNMETAL := Color(0.68, 0.67, 0.64)   # warm-neutral weathered steel (Cosmoteer-like)
 ## How much of a ship wears its team colour: 0 = only the painted panels,
 ## 1 = the bare metal is painted too. Vision keeper's start value 0.35 (hull
 ## paint question is with G); change it here or call set_coverage().
@@ -144,7 +145,13 @@ static func glow_material(team: int) -> StandardMaterial3D:
 ## skin_mask >= 0 (HullSkin.mask_of) turns hull and armour into the
 ## continuous plated skin; skin_variant picks the panel pattern.
 static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE, fx := true, skin_mask := -1, skin_variant := 0) -> Dictionary:
-	var ms := meshes(type)
+	# Small two-way thrusters: the side nozzle points to the facing's side
+	# (left model, or its mirror image for the right); the back one stays back.
+	var side_r := -1
+	if Defs.MODULES.get(type, {}).get("side_nozzle", false):
+		side_r = 1 if facing.x > 0.5 else 0
+		facing = Vector3.ZERO
+	var ms := meshes(type + "_r" if side_r == 1 else type)
 	if skin_mask >= 0 and type in ["hull", "armor"]:
 		var sk := HullSkin.meshes(type, skin_mask, skin_variant)
 		ms = ms.duplicate()
@@ -152,6 +159,14 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		ms.metal = sk[1]
 	var root := Node3D.new()
 	root.name = type
+	# Machines sit in the ship's hull: plating on their outward sides and belly.
+	if skin_mask >= 0 and not type in ["hull", "armor"] and footprint == Vector3i.ONE \
+			and Defs.family(type) != "thruster" and not Defs.MODULES.get(type, {}).has("shape"):
+		var sk2 := HullSkin.skirt(skin_mask, skin_variant)
+		var sm := MeshInstance3D.new()
+		sm.mesh = sk2[1]
+		sm.material_override = metal_material(team)
+		root.add_child(sm)
 	var holder := Node3D.new()      # turns with the facing, never with aim
 	var nat := native(type)
 	var vertical := absf(facing.normalized().y) > 0.9
@@ -203,6 +218,11 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 			bg.mesh = ms.barrel_glow
 			bg.material_override = glow_material(team)
 			barrel.add_child(bg)
+		# Turrets drawn a size up so the weapon reads at combat range
+		# (250-450 m); the aim code turns `barrel`, so scale its children.
+		if Defs.family(type) in GUN_FAMILIES:
+			for ch in barrel.get_children():
+				ch.scale = Vector3.ONE * GUN_SCALE
 		barrel.basis = facing_basis(facing)
 		root.add_child(barrel)
 		out.barrel = barrel
@@ -210,6 +230,16 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		var plume := ThrusterPlume.new()
 		plume.team = team
 		plume.position = Vector3(0, 0, 0.47)
+		if side_r >= 0:   # small two-way thruster: back nozzle + side nozzle
+			plume.position = Vector3(-0.1 if side_r == 1 else 0.1, -0.12, 0.5)
+			plume.scale = Vector3.ONE * 0.55
+			var side := ThrusterPlume.new()
+			side.team = team
+			side.scale = Vector3.ONE * 0.45
+			side.position = Vector3(0.47 if side_r == 1 else -0.47, -0.12, -0.08)
+			side.rotation.y = PI / 2.0 if side_r == 1 else -PI / 2.0
+			holder.add_child(side)
+			out["plume_side"] = side
 		holder.add_child(plume)
 		out["plume"] = plume
 	if ms.wreck:
@@ -274,6 +304,8 @@ static func machine(type: String, team: int, body_mat: Material = null, facing :
 static func part_facing(ship: Node, i: int) -> Vector3:
 	var fam := Defs.family(ship.types[i])
 	var f: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+	if Defs.MODULES.get(ship.types[i], {}).get("side_nozzle", false):
+		return DesignLib.FACING_DIRS.get(f, Vector3.LEFT)
 	if PartShapes.shape_of(ship.types[i]) != "":
 		return DesignLib.FACING_DIRS.get(f, Vector3.FORWARD)
 	if fam != "shield":
@@ -289,3 +321,56 @@ static func part_facing(ship: Node, i: int) -> Vector3:
 	var c := Vector3(ship.cells[i])
 	c.y = 0.0
 	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
+
+
+# --- crew avatar ----------------------------------------------------------------
+
+const CREW_PATH := "res://assets/models/crew/crew.glb"
+static var _crew_parts: Array = []      # [name, mesh, transform]
+static var _suit_mat: StandardMaterial3D
+
+
+## A crew member (1.8 m, origin at the body centre, faces -Z): work suit,
+## team-painted plates, glowing visor. Returns {root, arm_l, arm_r, leg_l,
+## leg_r}; call avatar_pose() every frame to walk.
+static func avatar(team: int) -> Dictionary:
+	if _crew_parts.is_empty() and ResourceLoader.exists(CREW_PATH):
+		var sc: Node = (load(CREW_PATH) as PackedScene).instantiate()
+		for n in sc.find_children("*", "MeshInstance3D", true, false):
+			_crew_parts.append([str(n.name), n.mesh, n.transform])
+		sc.free()
+	if _suit_mat == null:
+		_suit_mat = StandardMaterial3D.new()
+		_suit_mat.vertex_color_use_as_albedo = true
+		_suit_mat.albedo_color = Color(0.78, 0.77, 0.74)
+		_suit_mat.roughness = 0.8
+	var plates := body_material(Clarity.hull(team).lightened(0.1))
+	var root := Node3D.new()
+	root.name = "Crew"
+	var out := {"root": root}
+	for p in _crew_parts:
+		var mi := MeshInstance3D.new()
+		mi.name = p[0]
+		mi.mesh = p[1]
+		mi.transform = p[2]
+		match p[0]:
+			"torso": mi.material_override = plates
+			"visor": mi.material_override = glow_material(team)
+			_: mi.material_override = _suit_mat
+		root.add_child(mi)
+		out[p[0]] = mi
+	return out
+
+
+## Walk cycle: phase in radians (advance by speed * delta * 7), amount 0..1
+## (0 = standing). Arms and legs swing in opposition.
+static func avatar_pose(av: Dictionary, phase: float, amount: float) -> void:
+	var s := sin(phase) * 0.6 * amount
+	for k in [["leg_l", s], ["leg_r", -s], ["arm_l", -s * 0.8], ["arm_r", s * 0.8]]:
+		var n: Node3D = av.get(k[0])
+		if n:
+			n.rotation.x = k[1]
+	var r: Node3D = av.root
+	for c in r.get_children():
+		if c.name in ["torso", "torso_metal", "visor"]:
+			c.position.y = absf(sin(phase)) * 0.04 * amount

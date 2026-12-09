@@ -141,6 +141,42 @@ static func _armor_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: V
 				_rect(metal, c1 + n * 0.004, u, v, n, bx - 0.018, bx + 0.018, by - 0.018, by + 0.018, 0.7)
 
 
+## The hull shell under a machine (Cosmoteer: every part sits in the ship's
+## hull): metal plating on the outward sides up to `top` and on the belly,
+## so a ship reads as one hull with machinery in it, not loose blocks.
+## Returns [painted (empty), metal].
+static func skirt(mask: int, variant: int, top := -0.2) -> Array:
+	var key := "skirt:%d:%d:%.2f" % [mask, variant, top]
+	if _cache.has(key):
+		return _cache[key]
+	var paint := SurfaceTool.new()
+	var metal := SurfaceTool.new()
+	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	metal.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var b := 0.05
+	for k in [0, 1, 4, 5]:
+		if mask & (1 << k):
+			continue
+		var n := Vector3(DIRS[k])
+		var across := Vector3(DIRS[(k + 2) % 6]).abs()
+		if absf(across.y) > 0.5:
+			across = n.cross(Vector3.UP).abs()
+		var c := n * 0.5
+		# plate (slightly recessed) with a seam lip on top
+		_rect(metal, c - n * 0.015, across, Vector3.UP, n, -0.5 + b, 0.5 - b, -0.5 + b, top - b, METAL_PANEL * (0.9 if (variant + k) % 2 else 0.8))
+		_rect(metal, c, across, Vector3.UP, n, -0.5, 0.5, top - b, top, SEAM)
+		_rect(metal, c, across, Vector3.UP, n, -0.5, -0.5 + b, -0.5, top - b, SEAM)
+		_rect(metal, c, across, Vector3.UP, n, 0.5 - b, 0.5, -0.5, top - b, SEAM)
+		_rect(metal, c, across, Vector3.UP, n, -0.5 + b, 0.5 - b, -0.5, -0.5 + b, SEAM)
+		# top edge cap, so the plate has thickness
+		_rect(metal, Vector3(0, top, 0) + n * 0.47, across, n, Vector3.UP, -0.5, 0.5, -0.03, 0.03, DARK)
+	if not (mask & (1 << 3)):
+		_rect(metal, Vector3(0, -0.5, 0), Vector3.RIGHT, Vector3.BACK, Vector3.DOWN, -0.5, 0.5, -0.5, 0.5, METAL_PANEL * 0.75)
+	var out := [paint.commit(), metal.commit()]
+	_cache[key] = out
+	return out
+
+
 # --- geometry helpers (flat normals, colour = grey shading mask) ----------------
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3, shade: float) -> void:

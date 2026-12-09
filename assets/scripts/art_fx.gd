@@ -14,6 +14,12 @@ const PLUME := preload("res://assets/shaders/plume.gdshader")
 
 ## Budgets for laptop GPUs (G's floor: runs LoL on low). Past these, smoke
 ## and small puffs are skipped first; big blasts always show.
+const FLIP := preload("res://assets/shaders/flipbook.gdshader")
+const EXPLOSION_SHEET := preload("res://assets/textures/fx/explosion_8x8.png")
+## Visual quality: 0 low (old laptops), 1 medium (default), 2 high. Scales
+## puff counts and the smoke budget.
+static var quality := 1
+static var _flip_quad: QuadMesh
 const MAX_FIREBALLS := 140
 const MAX_LIGHTS := 4
 static var _live_fireballs := 0
@@ -164,9 +170,7 @@ static func chunks(parent: Node, pos: Vector3, count: int, speed: float, size: f
 	for i in count:
 		var m := MeshInstance3D.new()
 		if meshes.is_empty():
-			var b := BoxMesh.new()
-			b.size = Vector3(randf_range(0.4, 1.0), randf_range(0.2, 0.6), randf_range(0.4, 1.0))
-			m.mesh = b
+			m.mesh = _shards()[i % 6]
 		else:
 			m.mesh = meshes[i % meshes.size()]
 		m.material_override = char_material()
@@ -186,6 +190,43 @@ static func chunks(parent: Node, pos: Vector3, count: int, speed: float, size: f
 		tw.tween_callback(m.queue_free)
 
 
+static var _shard_meshes: Array = []
+
+
+## Six torn metal shards (bent plates with jagged outlines), cached.
+static func _shards() -> Array:
+	if not _shard_meshes.is_empty():
+		return _shard_meshes
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 71
+	for k in 6:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var n := rng.randi_range(5, 7)
+		var top: Array = []
+		var bot: Array = []
+		var th := rng.randf_range(0.08, 0.22)
+		for i in n:
+			var a := TAU * i / n + rng.randf_range(-0.3, 0.3)
+			var r := rng.randf_range(0.3, 0.6)
+			var p := Vector3(cos(a) * r, rng.randf_range(-0.12, 0.12), sin(a) * r * rng.randf_range(0.5, 1.0))
+			top.append(p + Vector3(0, th, 0))
+			bot.append(p)
+		var shade := [Color(0.9, 0.9, 0.9), Color(0.55, 0.55, 0.55), Color(0.3, 0.3, 0.3)]
+		for i in range(1, n - 1):
+			for tri in [[top[0], top[i], top[i + 1], 0], [bot[0], bot[i + 1], bot[i], 2]]:
+				st.set_color(shade[tri[3]])
+				st.add_vertex(tri[0]); st.add_vertex(tri[1]); st.add_vertex(tri[2])
+		for i in n:
+			var j := (i + 1) % n
+			st.set_color(shade[1])
+			for v in [top[i], bot[i], bot[j], top[i], bot[j], top[j]]:
+				st.add_vertex(v)
+		st.generate_normals()
+		_shard_meshes.append(st.commit())
+	return _shard_meshes
+
+
 ## Charred metal with a faint ember glow (debris, wreck chunks).
 static func char_material(team := -1) -> StandardMaterial3D:
 	if not _char_mats.has(team):
@@ -193,35 +234,77 @@ static func char_material(team := -1) -> StandardMaterial3D:
 		m.vertex_color_use_as_albedo = true
 		m.albedo_color = Color(0.17, 0.15, 0.14) if team < 0 else Clarity.hull(team).darkened(0.7)
 		m.roughness = 1.0
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.emission_enabled = true
 		m.emission = Color(1.0, 0.4, 0.1)
-		m.emission_energy_multiplier = 0.25
+		m.emission_energy_multiplier = 0.05   # a hint of heat, not glowing confetti
 		_char_mats[team] = m
 	return _char_mats[team]
 
 
 ## A blast of the given radius (metres). Small ones are a pop of fire and
 ## sparks; big ones add smoke, chunks, a light pulse and a shockwave.
-static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0) -> void:
+static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO) -> void:
 	if _headless() or parent == null:
 		return
 	var heavy := Clarity.damage_fx
-	var life := clampf(0.55 + sqrt(radius) * 0.28, 0.6, 3.2)
-	# A cluster of puffs reads as fire; one big sphere reads as a ball.
-	var puffs := int(clampf(2.0 + radius / 2.5, 2, 10))
-	fireball(parent, pos, radius * 0.6, life * 0.7, 1.0, delay)
-	for k in puffs:
-		fireball(parent, pos + _jitter(radius * 0.45), radius * randf_range(0.4, 0.7), life * randf_range(0.75, 1.05), 1.0, delay + randf() * 0.12 * life)
+	var q := float(quality + 1) / 2.0     # 0.5, 1, 1.5
+	var life := clampf(0.9 + sqrt(radius) * 0.35, 1.0, 4.0)
+	# Fire: a few rendered fireballs (volumetric flipbooks), one big at the
+	# heart and smaller ones thrown out, each turned differently.
+	flip(parent, pos, radius * 1.15, life, delay, 2.2)
+	var n := int(clampf((1.0 + radius / 3.0) * q, 1, 9))
+	for k in n:
+		var dir := _jitter(1.0).normalized()
+		flip(parent, pos + dir * radius * randf_range(0.25, 0.6), radius * randf_range(0.55, 0.85),
+			life * randf_range(0.7, 1.0), delay + randf() * 0.15 * life, 1.8, dir * radius * 0.6 + drift)
 	if heavy:
-		sparks_delayed(parent, pos, int(clampf(radius * 6.0, 8, 90)), radius * 9.0 + 10.0, life * 0.8, delay)
-		if radius > 2.5:
-			for k in maxi(puffs / 2, 1):   # smoke, thin and short
-				fireball(parent, pos + _jitter(radius * 0.5), radius * randf_range(0.5, 0.85), life * 1.6, 0.0, delay + life * 0.3, _jitter(radius * 0.15), 0.55)
-			chunks_delayed(parent, pos, int(clampf(radius, 3, 16)), radius * 3.0 + 6.0, clampf(radius * 0.12, 0.3, 2.0), life * 2.0, delay)
+		sparks_delayed(parent, pos, int(clampf(radius * 6.0 * q, 8, 90)), radius * 9.0 + 10.0, life * 0.6, delay)
+		if radius > 1.5:
+			chunks_delayed(parent, pos, int(clampf(radius * q, 2, 16)), radius * 3.0 + 6.0, clampf(radius * 0.12, 0.3, 2.0), life * 2.0, delay)
+		# Smoke that stays: drifts, grows, and parts when a ship flies through.
+		var field := SmokeField.of(parent)
+		var sm := int(clampf((1.0 + radius / 2.0) * q, 1, 10))
+		for k in sm:
+			var dir := _jitter(1.0).normalized()
+			field.add(pos + dir * radius * 0.4, radius * randf_range(1.2, 1.9), randf_range(7.0, 12.0) * (0.6 + 0.4 * q),
+				dir * randf_range(1.0, 3.0) + drift * 0.3, randf_range(0.55, 0.8), randf_range(0.2, 0.6), delay + life * randf_range(0.25, 0.5))
 	if radius > 3.0:
-		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.6, delay)
-	if radius > 6.0:
-		shockwave(parent, pos, radius * 4.0, life * 1.1, Vector3(randf_range(-0.3, 0.3), 1, randf_range(-0.3, 0.3)), delay)
+		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay)
+
+
+## One rendered fireball: a camera-facing flipbook that plays once over
+## `life` seconds; radius in metres. brightness = fire HDR (<= ~3, clarity).
+static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, brightness := 2.0, vel := Vector3.ZERO) -> void:
+	if _live_fireballs >= MAX_FIREBALLS * 2:
+		return
+	_live_fireballs += 1
+	if _flip_quad == null:
+		_flip_quad = QuadMesh.new()
+		_flip_quad.size = Vector2(2, 2)
+	var m := MeshInstance3D.new()
+	m.tree_exited.connect(func(): _live_fireballs -= 1)
+	m.mesh = _flip_quad
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = FLIP
+	mat.set_shader_parameter("sheet", EXPLOSION_SHEET)
+	mat.set_shader_parameter("spin", randf() * TAU)
+	mat.set_shader_parameter("brightness", brightness)
+	mat.set_shader_parameter("frame", 0.0)
+	m.material_override = mat
+	m.position = pos
+	m.scale = Vector3.ONE * radius
+	m.visible = delay <= 0.0
+	parent.add_child(m)
+	var tw := parent.create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+		tw.tween_callback(func(): m.visible = true)
+	tw.tween_method(func(a: float): mat.set_shader_parameter("frame", a), 0.0, 1.0, life)
+	tw.parallel().tween_property(m, "position", pos + vel * life * 0.5, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.parallel().tween_property(m, "scale", Vector3.ONE * radius * 1.25, life)
+	tw.tween_callback(m.queue_free)
 
 
 static func sparks_delayed(parent: Node, pos: Vector3, count: int, speed: float, life: float, delay: float) -> void:
@@ -315,10 +398,8 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	var heart := xf.origin + vel * chain_time
 	var big := radius * (0.6 + 0.3 * stakes)
 	explosion(parent, heart, big, chain_time)
-	fireball(parent, heart, big * 0.9, 0.5 + 0.2 * stakes, 1.0, chain_time + 0.02)   # the white-hot flash
-	shockwave(parent, heart, radius * (3.0 + 3.0 * stakes), 1.0 + 0.6 * stakes, xf.basis.y, chain_time, 2.0)
+	flip(parent, heart, big * 1.4, 0.9 + 0.5 * stakes, chain_time + 0.02, 3.0)   # the white-hot heart
 	if stakes > 0.6:
-		shockwave(parent, heart, radius * (6.0 + 6.0 * stakes), 1.6 + 0.8 * stakes, xf.basis.y.lerp(xf.basis.x, 0.35), chain_time + 0.15, 1.2)
 		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
 	parent.get_tree().create_timer(chain_time).timeout.connect(func():
@@ -470,3 +551,62 @@ static func cell_of(ship: Node) -> float:
 	if sc:
 		return float(sc.get_script_constant_map().get("CELL", 3.0))
 	return 3.0
+
+
+# --- fire and smoke inside rooms (crew thread hooks these) -----------------------
+
+## Burning fire for a room tile: a few looping flame flipbooks standing
+## upright (they turn with the ship, stay upright on its deck). size = tile
+## width in metres. Returns the node; free it to put the fire out.
+static func room_fire(size := 3.0, intensity := 1.0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RoomFire"
+	var tex: Texture2D = load("res://assets/textures/fx/fire_8x8.png") if ResourceLoader.exists("res://assets/textures/fx/fire_8x8.png") else EXPLOSION_SHEET
+	if _flip_quad == null:
+		_flip_quad = QuadMesh.new()
+		_flip_quad.size = Vector2(2, 2)
+	var n := 2 + quality
+	for k in n:
+		var m := MeshInstance3D.new()
+		m.mesh = _flip_quad
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = FLIP
+		mat.set_shader_parameter("sheet", tex)
+		mat.set_shader_parameter("upright", true)
+		mat.set_shader_parameter("loop_speed", randf_range(0.55, 0.8))
+		mat.set_shader_parameter("loop_offset", randf())
+		mat.set_shader_parameter("brightness", 1.25 * intensity)
+		m.material_override = mat
+		var h := size * randf_range(0.28, 0.42) * intensity
+		m.scale = Vector3.ONE * h
+		m.position = Vector3(randf_range(-0.3, 0.3) * size, h * 0.9 - size * 0.5 + 0.05, randf_range(-0.3, 0.3) * size)
+		root.add_child(m)
+	return root
+
+
+## Smoke hanging under a room's ceiling (fire, or after a hit): a few slow
+## puffs; density 0..1. Returns the node; free it when the air clears.
+static func room_smoke(size := 3.0, density := 0.6) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RoomSmoke"
+	if _flip_quad == null:
+		_flip_quad = QuadMesh.new()
+		_flip_quad.size = Vector2(2, 2)
+	for k in 2 + quality:
+		var m := MeshInstance3D.new()
+		m.mesh = _flip_quad
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = FLIP
+		mat.set_shader_parameter("sheet", SmokeField.SHEET)
+		mat.set_shader_parameter("loop_speed", randf_range(0.04, 0.07))
+		mat.set_shader_parameter("loop_offset", randf())
+		mat.set_shader_parameter("spin", randf() * TAU)
+		mat.set_shader_parameter("opacity", 0.55 * density)
+		mat.set_shader_parameter("tint", Vector3.ONE * 0.6)
+		m.material_override = mat
+		m.scale = Vector3.ONE * size * randf_range(0.35, 0.5)
+		m.position = Vector3(randf_range(-0.3, 0.3) * size, size * 0.25, randf_range(-0.3, 0.3) * size)
+		root.add_child(m)
+	return root

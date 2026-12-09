@@ -32,6 +32,9 @@ func _ready() -> void:
 		"world": _world()
 		"fx": _fx()
 		"ship": _ship()
+		"shots": _shots()
+		"crew": _crew()
+		"room": _room()
 
 
 func _env(bg := Color("0b0d14")) -> void:
@@ -153,7 +156,7 @@ func _save(path: String) -> void:
 
 func _ship() -> void:
 	# One ship close up: --design=NAME (presets or user://designs), --yaw=DEG.
-	_env()
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
 	var design := "Ranger"
 	var yaw := 35.0
 	for a in OS.get_cmdline_user_args():
@@ -184,3 +187,74 @@ func _process(_delta: float) -> void:
 		img.save_png(out)
 		print("saved ", out)
 		get_tree().quit()
+
+
+func _shots() -> void:
+	# Every weapon's projectile in flight, side by side; --view=side|chase.
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
+	var view := "side"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--view="):
+			view = a.substr(7)
+	var names := ["laser_lite", "laser", "laser_m", "laser_l", "cannon", "cannon_l", "rocket", "rocket_l"]
+	var cols := [Color("fffbe8"), Color("ff4a1c"), Color("38c0ff")]
+	for i in names.size():
+		for j in cols.size():
+			var m := ShotLook.make(names[i], cols[j], 1.0)
+			root3d.add_child(m)
+			m.position = Vector3((j - 1) * 45.0, (i - 3.5) * -9.0, 0) if view == "side" else Vector3((i - 3.5) * 9.0, (j - 1) * 8.0, -60.0 - i * 20.0)
+			var dir := Vector3.RIGHT if view == "side" else Vector3.FORWARD
+			m.look_at(m.position + dir, Vector3.UP if view == "side" else Vector3.UP)
+			m.rotate_object_local(Vector3.RIGHT, PI / 2)
+			if "rocket" in names[i]:
+				ArtFx.rocket_exhaust(m, 1.0)
+	if view == "side":
+		cam.position = Vector3(0, 0, 120)
+		cam.look_at(Vector3.ZERO)
+	else:
+		cam.position = Vector3(0, 6, 20)
+		cam.look_at(Vector3(0, 0, -100))
+	cam.far = 20000
+
+
+func _crew() -> void:
+	# Crew avatars of all four teams, standing and mid-stride.
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
+	for t in 4:
+		for k in 2:
+			var av := Art.avatar(t)
+			root3d.add_child(av.root)
+			av.root.position = Vector3((t * 2 + k - 3.5) * 0.9, 0, 0)
+			av.root.rotation.y = PI + (0.5 if k else -0.3)
+			Art.avatar_pose(av, 1.2, float(k))
+	cam.position = Vector3(0, 0.6, 5.2)
+	cam.look_at(Vector3(0, 0, 0))
+	cam.fov = 50
+
+
+func _room() -> void:
+	# A burning room tile with smoke and a crew member, for the interior look.
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
+	var floor := MeshInstance3D.new()
+	var fb := BoxMesh.new()
+	fb.size = Vector3(9, 0.2, 9)
+	floor.mesh = fb
+	floor.position.y = -1.6
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.35, 0.35, 0.33)
+	floor.material_override = fm
+	root3d.add_child(floor)
+	for x in [-3.0, 0.0, 3.0]:
+		var f := ArtFx.room_fire(3.0, 1.0 if x != 3.0 else 0.6)
+		f.position = Vector3(x, 0, -1.0)
+		root3d.add_child(f)
+	var sm := ArtFx.room_smoke(3.0, 0.8)
+	sm.position = Vector3(0, 0, -1.0)
+	root3d.add_child(sm)
+	var av := Art.avatar(0)
+	root3d.add_child(av.root)
+	av.root.position = Vector3(1.4, -0.6, 1.0)
+	av.root.rotation.y = PI * 0.8
+	cam.position = Vector3(0, 1.2, 7.5)
+	cam.look_at(Vector3(0, -0.2, 0))
+	cam.fov = 55
