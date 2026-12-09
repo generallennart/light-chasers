@@ -741,7 +741,7 @@ var _pod_nodes: Dictionary = {}
 ## room. Point defence can shoot pods down. The defenders are warned. There
 ## is no way back: you fight on their turf until you die (FTL boarding).
 @rpc("any_peer", "reliable")
-func launch_pod() -> void:
+func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _sender()
@@ -758,25 +758,26 @@ func launch_pod() -> void:
 	if bay >= 0 and not home.is_online(bay):
 		_tile_notice_to(peer, "POD", "No Command Points for the pod bay: the pilot must free CP (P) or more crew come aboard")
 		return
-	if bay < 0 or not home.pod_loaded or _pod_countdown.has(peer):
+	if bay < 0 or not home.pod_loaded:
 		return
-	var target = ships.get(home.target_id)
-	if target == null or not target.alive or target.team == c.team \
-			or target.global_position.distance_to(home.global_position) > Defs.POD_RANGE:
-		target = ships.get(_nearest_enemy(c.team, home.global_position))
-	if target == null or target.global_position.distance_to(home.global_position) > Defs.POD_RANGE:
-		return
-	# Countdown: the target's crew is warned and can get ready (FTL).
-	_pod_countdown[peer] = {"at": _time + Defs.POD_COUNTDOWN, "home": home.ship_id, "bay": bay, "target": target.ship_id}
-	_warn_team(target.team, "ALARM", "BOARDING POD LAUNCHING at your %s in %d s!" % [target.design.name, roundi(Defs.POD_COUNTDOWN)])
-	var note := "Launching in %d s: stay in the pod bay" % roundi(Defs.POD_COUNTDOWN)
-	if peer == multiplayer.get_unique_id():
-		_tile_notice("POD", note)
-	else:
-		_tile_notice.rpc_id(peer, "POD", note)
+	# Aimed and fired (G 2026-12-09): the pod leaves along the boarder's aim
+	# (or at the locked target if no aim came with the click).
+	if aim.length() < 0.1:
+		var t = ships.get(home.target_id)
+		aim = (t.global_position - home.global_position) if t else -home.global_basis.z
+	_launch(peer, c, home, bay, aim.normalized())
 
 
-var _pod_countdown: Dictionary = {}   # peer -> {"at", "home", "bay", "target"}
+## The boarder steers the flying pod toward where they look (world dir).
+@rpc("any_peer", "unreliable_ordered")
+func steer_pod(dir: Vector3) -> void:
+	if not multiplayer.is_server():
+		return
+	var p = _pods.get(_sender())
+	if p != null and dir.length() > 0.1:
+		p.want = dir.normalized()
+
+
 
 
 func _warn_team(team: int, who: String, text: String) -> void:
@@ -788,76 +789,105 @@ func _warn_team(team: int, who: String, text: String) -> void:
 				_tile_notice.rpc_id(q, who, text)
 
 
-func _step_pod_countdowns() -> void:
-	for peer in _pod_countdown.keys():
-		var p: Dictionary = _pod_countdown[peer]
-		if _time < p.at:
-			continue
-		_pod_countdown.erase(peer)
-		var c = crew.get(peer)
-		var home = ships.get(p.home)
-		var target = ships.get(p.target)
-		# Still in a working, loaded bay with a live target?
-		if c == null or home == null or target == null or not target.alive or c.walk != p.home \
-				or not avatar_pos.has(peer) or home.hp[p.bay] <= 0.0 or not home.pod_loaded:
-			continue
-		var on_bay := false
-		for i in Interior.tiles(home).get(Interior.tile_of(avatar_pos[peer][1]), []):
-			if i == p.bay:
-				on_bay = true
-		if not on_bay:
-			continue
-		_launch(peer, c, home, p.bay, target)
-
-
-func _launch(peer: int, c: Dictionary, home: Node, bay: int, target: Node) -> void:
+func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> void:
 	home.pod_loaded = false
 	home.set_meta("pod_ready_at", _time + Defs.POD_COOLDOWN)
-	var start: Vector3 = home.global_transform * home.cell_pos(bay)
-	# The pod flies at the declared tile, so boarders choose their way in.
-	var aim := -1
-	if home.target_id == target.ship_id and home.target_module >= 0 and home.target_module < target.cells.size():
-		aim = home.target_module
-	_pods[peer] = {"pos": start, "target": target.ship_id, "hp": Defs.POD_HP, "team": c.team, "aim": aim}
+	var start: Vector3 = home.global_transform * home.cell_pos(bay) + dir * home.radius
+	_pods[peer] = {"pos": start, "vel": dir * Defs.POD_SPEED + home.velocity, "want": dir, "hp": Defs.POD_HP,
+		"team": c.team, "home": home.ship_id, "life": Defs.POD_FUEL_TIME}
 	c.walk = 0
 	c.ship = 0
 	c.seat = ""
-	c["pod"] = target.ship_id
+	c["pod"] = home.ship_id
 	avatar_pos.erase(peer)
-	log_event("pod_launched", {"peer": peer, "to": target.display_name()})
+	log_event("pod_launched", {"peer": peer, "from": home.display_name()})
+	# Everyone near sees it coming: the enemy crews get the alarm.
+	for id in ships:
+		var s = ships[id]
+		if s.team != c.team and s.alive and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
+			_warn_team(s.team, "ALARM", "BOARDING POD incoming!")
+			break
 	_sync_crew.rpc(crew)
 	_pod_visual.rpc(peer, start, c.team, true)
 
 
+## Steerable pods (G): they fly where they were fired, the boarder turns them
+## a little (POD_TURN) and they home on an enemy hull close ahead. Hitting a
+## hull lands them in the room struck; a strong shield, a rock, point
+## defence or running out of fuel kills the boarder.
 func _step_pods(delta: float) -> void:
 	for peer in _pods.keys():
 		var p: Dictionary = _pods[peer]
-		var t = ships.get(p.target)
 		var c = crew.get(peer)
-		if c == null or t == null or not t.alive or p.hp <= 0.0:
-			# Shot down, or the target is gone: the boarder dies.
-			_pods.erase(peer)
-			_pod_visual.rpc(peer, p.pos, p.team, false)
-			_explode.rpc(p.pos, 1.5)
-			if c:
-				c.erase("pod")
-				_kill(peer)
-				_sync_crew.rpc(crew)
+		p.life -= delta
+		if c == null or p.hp <= 0.0 or p.life <= 0.0:
+			_pod_dies(peer, p, "shot_down" if p.hp <= 0.0 else "missed")
 			continue
-		var goal: Vector3 = t.global_position
-		if p.aim >= 0:
-			goal = t.global_transform * t.cell_pos(p.aim)
-		var to: Vector3 = goal - p.pos
-		if t.global_position.distance_to(p.pos) <= t.shield_radius() and t.shield_arc_for(p.pos, Defs.POD_SHIELD_PASS) >= 0:
-			# A healthy shield faces the pod: it bounces off and breaks up.
-			p.hp = 0.0
-			log_event("pod_bounced", {"peer": peer, "on": t.display_name()})
+		var speed: float = p.vel.length()
+		var heading: Vector3 = p.vel / maxf(speed, 0.01)
+		var want: Vector3 = p.want
+		# Homing: the nearest enemy hull inside a cone ahead pulls the nose.
+		var best := INF
+		for id in ships:
+			var s = ships[id]
+			if s.team == p.team or not s.alive:
+				continue
+			var to: Vector3 = s.global_position - p.pos
+			var d := to.length()
+			if d < Defs.POD_HOMING_RANGE and d < best and heading.angle_to(to) < deg_to_rad(Defs.POD_HOMING_CONE):
+				best = d
+				want = want.slerp(to.normalized(), Defs.POD_HOMING).normalized()
+		var ang := heading.angle_to(want)
+		if ang > 0.001:
+			var step := minf(1.0, deg_to_rad(Defs.POD_TURN) * delta / ang)
+			heading = heading.slerp(want, step).normalized()
+		p.vel = heading * Defs.POD_SPEED
+		var from: Vector3 = p.pos
+		var to_pos: Vector3 = from + p.vel * delta
+		p.pos = to_pos
+		var done := false
+		for rk in rocks_near(from):
+			if Geometry3D.get_closest_point_to_segment(rk[0], from, to_pos).distance_to(rk[0]) <= rk[1]:
+				_pod_dies(peer, p, "rock")
+				done = true
+				break
+		if done:
 			continue
-		if t.global_position.distance_to(p.pos) <= t.radius:
-			_land_pod(peer, p, t)
-			continue
-		p.pos += to.normalized() * minf(Defs.POD_SPEED * delta, to.length())
-		_pod_pos.rpc(peer, p.pos)
+		for id in ships:
+			var t = ships[id]
+			if t.team == p.team or not t.alive or id == p.home:
+				continue
+			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
+			if closest.distance_to(t.global_position) > t.shield_radius():
+				continue
+			if t.shield_arc_for(closest, Defs.POD_SHIELD_PASS) >= 0:
+				# A healthy shield faces the pod: it breaks up, the boarder dies.
+				log_event("pod_bounced", {"peer": peer, "on": t.display_name()})
+				_impact.rpc(closest, IMPACT_SHIELD, 0, p.team, "", t.ship_id, -1, 0.0, false)
+				_pod_dies(peer, p, "shield")
+				done = true
+				break
+			var m: int = t.raycast_module(from, to_pos + p.vel.normalized() * 2.0)
+			if m >= 0:
+				p["struck"] = m
+				p["cell"] = t.last_ray_cell
+				_land_pod(peer, p, t)
+				done = true
+				break
+		if not done:
+			_pod_pos.rpc(peer, p.pos)
+
+
+func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
+	_pods.erase(peer)
+	_pod_visual.rpc(peer, p.pos, p.team, false)
+	_explode.rpc(p.pos, 1.5)
+	log_event("pod_lost", {"peer": peer, "why": why})
+	var c = crew.get(peer)
+	if c:
+		c.erase("pod")
+		_kill(peer)
+		_sync_crew.rpc(crew)
 
 
 func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
@@ -865,9 +895,9 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	_pod_visual.rpc(peer, p.pos, p.team, false)
 	var dir_local: Vector3 = t.global_basis.inverse() * (p.pos - t.global_position)
 	var tile := Interior.edge_tile(t, dir_local)
-	if p.aim >= 0:
-		var ac: Vector3i = t.cells[p.aim]
-		tile = Interior.nearest_walkable(t, Vector3i(ac))
+	if p.has("cell"):
+		# It lands in the room it struck.
+		tile = Interior.nearest_walkable(t, Vector3i(p.cell))
 	var b: Dictionary = t.breaches.duplicate()
 	b[tile] = 0.0
 	t.breaches = b
@@ -1149,13 +1179,19 @@ func _physics_process(delta: float) -> void:
 	for id in ships:
 		var s = ships[id]
 		if not _has_human(id):
-			s.fuel = minf(100.0, s.fuel + Defs.BOT_REFUEL_RATE * delta)
-			s.shield_power = minf(100.0, s.shield_power + Defs.BOT_REFUEL_RATE * delta)
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
+				if seat == "helm" and not s.autopilot.is_empty() and s.lock_ok(self):
+					s.inputs[seat] = s.autopilot   # holds the pilot's preferred spot
+				else:
+					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.crew_aboard = _crew_aboard(s)
+		var sat := PackedStringArray()
+		for seat in s.seats():
+			if seat_taken(id, seat):
+				sat.append(seat)
+		s.manned_seats = sat
 		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
 		if match_rules:
 			match_rules.before_simulate(s, delta)
@@ -1165,6 +1201,8 @@ func _physics_process(delta: float) -> void:
 			match_rules.after_simulate(s, delta)
 		Hazards.step(s, delta, self)
 		ShipSystems.step(s, delta, self)
+		Supply.step(s, delta, self)
+		Supply.pack(s)
 		s.pack_interior()
 		_collide_rocks(s)
 	ShipSystems.collide_ships(self)
@@ -1174,7 +1212,6 @@ func _physics_process(delta: float) -> void:
 	if storage:
 		storage.step(delta)
 	_step_projectiles(delta)
-	_step_pod_countdowns()
 	_step_pods(delta)
 	_broadcast_avatars(delta)
 	_step_respawns(delta)
@@ -1898,8 +1935,10 @@ func _run_crew_test() -> void:
 	own.doors.erase(hk)
 	own.air = {}
 	own.oxygen = 100.0
-	# USE (G) hauls: hold at the reactor to take a cell, tap at a gun.
-	own.fuel = 20.0
+	# USE (G) hauls a battery from the reactor to an energy gun (Supply).
+	own.reactor_store = Supply.REACTOR_STORE
+	Supply.drain_energy(own, 1.0)
+	Supply.pack(own)
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(rc)))
 	var ua: Dictionary = Interior.use_action(own, avatar_pos[1][1], crew[1], crew, 1)
 	if ua.get("do", "") != "take_cell":
@@ -1914,17 +1953,18 @@ func _run_crew_test() -> void:
 		fails.append("no power cell taken at the reactor")
 	var gun := -1
 	for i in own.types.size():
-		if Defs.MODULES[own.types[i]].has("weapon") and own.cells[i].y == 0:
+		if Supply.kind(own.types[i]) == "energy" and Defs.MODULES[own.types[i]].has("weapon") and own.cells[i].y == 0:
 			gun = i
 			break
+	own.store[gun] = 0.0
 	var gc: Vector3i = own.cells[gun]
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Interior.nearest_walkable(own, Vector3i(gc))))
 	var ga: Dictionary = Interior.use_action(own, avatar_pos[1][1], crew[1], crew, 1)
 	if ga.get("do", "") != "plug" or not Defs.MODULES[own.types[ga.module]].has("weapon"):
 		fails.append("carrying a cell, USE does not plug it into the gun: %s" % ga)
 	use_item(own.ship_id, 1.0 / 60.0, true)
-	if own.fuel <= 20.0 or crew[1].carry != 0:
-		fails.append("cell not delivered to the gun bank")
+	if own.store[gun] < 1.0 or crew[1].carry != 0:
+		fails.append("battery not delivered to the gun")
 	# Medbay heals.
 	var mb: int = own.types.find("medbay")
 	var mc: Vector3i = own.cells[mb]
@@ -2023,21 +2063,31 @@ func _run_crew_test() -> void:
 	var pb: int = own.types.find("pod")
 	var pc: Vector3i = own.cells[pb]
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
-	launch_pod()
-	if _pod_countdown.has(1):
+	var pod_aim: Vector3 = enemy.global_position - own.global_transform * own.cell_pos(pb)
+	own.pod_loaded = false
+	launch_pod(pod_aim)
+	if _pods.has(1):
 		fails.append("pod launched without a power cell")
-	_pod_countdown.clear()
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
 	own.pod_loaded = true
 	own.set_meta("pod_ready_at", 0.0)
-	launch_pod()
-	_time += Defs.POD_COUNTDOWN + 0.1
-	_step_pod_countdowns()
+	launch_pod(pod_aim)
 	if not _pods.has(1):
 		fails.append("pod did not launch")
 	for i in 60 * 5:
 		_step_pods(1.0 / 60.0)
-	if crew[1].walk == enemy.ship_id or _pods.has(1):
-		fails.append("pod got through a healthy shield")
+	if crew[1].walk == enemy.ship_id or _pods.has(1) or crew[1].get("dead", 0.0) <= 0.0:
+		fails.append("pod got through a healthy shield (or the boarder survived it)")
+	# A pod fired into empty space runs out of fuel: the boarder dies.
+	crew[1].dead = 0.0
+	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
+	own.pod_loaded = true
+	own.set_meta("pod_ready_at", 0.0)
+	launch_pod(Vector3.UP)
+	for i in 60 * int(Defs.POD_FUEL_TIME + 1.0):
+		_step_pods(1.0 / 60.0)
+	if _pods.has(1) or crew[1].get("dead", 0.0) <= 0.0:
+		fails.append("a pod that misses does not kill its boarder")
 	# Drop the enemy's shield arcs: the next pod gets through.
 	crew[1].dead = 0.0
 	for a in enemy.shield_arc_hp.size():
@@ -2045,9 +2095,7 @@ func _run_crew_test() -> void:
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
 	own.pod_loaded = true
 	own.set_meta("pod_ready_at", 0.0)
-	launch_pod()
-	_time += Defs.POD_COUNTDOWN + 0.1
-	_step_pod_countdowns()
+	launch_pod(pod_aim)
 	for i in 60 * 5:
 		_step_pods(1.0 / 60.0)
 	if crew[1].walk != enemy.ship_id:
@@ -2147,6 +2195,8 @@ func _take_screenshots(prefix: String) -> void:
 						if arg.begins_with("--air=") :
 							for t in Interior.tiles(sh):
 								sh.air[t] = float(arg.trim_prefix("--air="))
+					if "--shot-low" in OS.get_cmdline_user_args():
+						sh.fuel = 8.0
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 	get_tree().quit(0)

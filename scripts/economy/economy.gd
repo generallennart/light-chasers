@@ -11,7 +11,7 @@ extends Node
 ## Hooks into the combat code (all no-ops when the economy is off):
 ##   arena.economy            this node, or null
 ##   on_ship_destroyed(ship)  wreck instead of the free 20 s rebuild
-##   pay_shot(ship, module)   cannons and rockets need ammo
+##   Guns' ammo lives in Supply (weapons); docks refill it, paid per round
 ##   allow_rebuild(ship, i)   rebuilding a destroyed or ghost part costs its recipe
 ##   on_mined(ship, kind, index, value)   the mining laser (or any later tool)
 
@@ -22,7 +22,6 @@ static var current: Economy = null
 
 var arena: Node
 var rock_info: Array = []        # parallel to arena.rocks: {material, amount, start, kind}
-var mags: Dictionary = {}        # ship_id -> {module: shells}
 var wrecks: Dictionary = {}      # id -> {pos, radius, team, pool: {m: units}, born, value0}
 var prints: Array = []           # jobs, see request_print
 var parked: Dictionary = {}      # ship_id -> true: spare ship waiting at base, no bot flies it
@@ -35,7 +34,6 @@ var beams: Array = []            # [ship_id, module, kind, index] mining right n
 var stats: Array = [{}, {}]      # per team counters for tests and the log
 var time := 0.0
 
-var _reload: Dictionary = {}     # [ship_id, module] -> seconds of reloading done
 var _rebuild_paid: Dictionary = {} # Vector2i(ship_id, module) -> true
 var _dock_work: Dictionary = {}  # ship_id -> value of rebuild work done
 var _next_wreck := 1
@@ -58,9 +56,6 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	_init_rocks()
 	store().on_spill = _on_spill
-	for kind in ["shell", "rocket"]:
-		store().register_sink(kind, func(s, i, n):
-			return _load_magazine(s, i, n) if _ammo_kind(s.types[i]) == kind else 0.0)
 	view = EconView.new()
 	view.econ = self
 	add_child(view)
@@ -480,100 +475,33 @@ func _clear_paid() -> void:
 
 
 # --- Ammo ----------------------------------------------------------------------------
+# Guns hold their own rounds (weapons branch, Supply): they fire only from
+# that built-in store, crew carry shells and rockets into it (Storage sinks),
+# and docks fill it, paid per round.
 
-func magazine(s: Node, i: int) -> int:
-	var m: Dictionary = mags.get(s.ship_id, {})
-	return m.get(i, EconDefs.MAGAZINE)
-
-
-## Called before a gun fires. Energy weapons are free; ballistic ones spend a
-## round from their magazine.
-func pay_shot(s: Node, i: int) -> bool:
-	if not EconDefs.AMMO.has(s.types[i]):
-		return true
-	if not mags.has(s.ship_id):
-		mags[s.ship_id] = {}
-	var n: int = mags[s.ship_id].get(i, EconDefs.MAGAZINE)
-	if n <= 0:
-		return false
-	mags[s.ship_id][i] = n - 1
-	_count(s.team, "ammo_spent", EconDefs.value_of(EconDefs.AMMO[s.types[i]].cost))
-	return true
-
-
-func _step_reload(delta: float) -> void:
-	for id in mags:
-		var s = arena.ships.get(id)
-		if s == null or not s.alive:
-			continue
-		for i in mags[id]:
-			if mags[id][i] >= EconDefs.MAGAZINE or s.hp[i] <= 0.0:
-				continue
-			var key := Vector2i(id, i)
-			_reload[key] = _reload.get(key, 0.0) + delta
-			if _reload[key] < EconDefs.RELOAD_TIME:
-				continue
-			var cost: Dictionary = EconDefs.AMMO[s.types[i]].cost
-			# A round from storage first (shells / rockets), else made from
-			# refined cargo (stand-in until crew-hauled ammo is the only way).
-			if store().take(s, _ammo_kind(s.types[i]), 1) >= 1.0 or ship_pay(id, cost):
-				mags[id][i] += 1
-				_reload[key] = 0.0
-			else:
-				_reload[key] = EconDefs.RELOAD_TIME
-
-
-## The item a gun fires: "shell", "rocket" or "".
-static func _ammo_kind(t: String) -> String:
-	var f: String = Defs.family(t)
-	return "shell" if f == "cannon" else ("rocket" if f == "rocket" else "")
-
-
-## Crew carrying rounds into a gun (stand-in magazines; the weapons branch
-## registers its own sink for guns with built-in ammo storage).
-func _load_magazine(s: Node, i: int, n: float) -> float:
-	if s.has_method("load_ammo") or not EconDefs.AMMO.has(s.types[i]):
-		return 0.0
-	if not mags.has(s.ship_id):
-		mags[s.ship_id] = {}
-	var have: int = mags[s.ship_id].get(i, EconDefs.MAGAZINE)
-	var add := mini(int(n), EconDefs.MAGAZINE - have)
-	if add <= 0:
-		return 0.0
-	mags[s.ship_id][i] = have + add
-	return float(add)
+## Rounds a gun type holds when full.
+static func full_rounds(t: String) -> float:
+	return Supply.capacity(t) if Supply.kind(t) == "ammo" else 0.0
 
 
 func _rearm_at_dock(s: Node) -> void:
-	if s.has_method("load_ammo"):
-		# Guns with built-in ammo storage (weapons branch): paid per round.
-		for i in s.types.size():
-			if not EconDefs.AMMO.has(s.types[i]) or s.hp[i] <= 0.0:
-				continue
-			var cost: Dictionary = EconDefs.AMMO[s.types[i]].cost
-			while s.ammo_room(i) > 0 and team_can_pay(s.team, cost):
-				if s.load_ammo(i, 1) < 1:
-					break
-				team_pay(s.team, cost)
-		return
-	var m: Dictionary = mags.get(s.ship_id, {})
-	for i in m:
-		while m[i] < EconDefs.MAGAZINE and s.hp[i] > 0.0:
-			var cost: Dictionary = EconDefs.AMMO[s.types[i]].cost
-			if not team_can_pay(s.team, cost):
-				return
+	# Guns with built-in ammo storage (weapons branch): paid per round.
+	for i in s.types.size():
+		if not EconDefs.AMMO.has(s.types[i]) or s.hp[i] <= 0.0:
+			continue
+		var cost: Dictionary = EconDefs.AMMO[s.types[i]].cost
+		while s.ammo_room(i) > 0 and team_can_pay(s.team, cost):
+			if s.load_ammo(i, 1) < 1:
+				break
 			team_pay(s.team, cost)
-			m[i] += 1
 
 
 func ammo_summary(s: Node) -> Vector2i:
-	var have := 0
-	var most := 0
+	var out := Vector2i.ZERO
 	for i in s.types.size():
-		if EconDefs.AMMO.has(s.types[i]) and s.hp[i] > 0.0:
-			have += magazine(s, i)
-			most += EconDefs.MAGAZINE
-	return Vector2i(have, most)
+		if Supply.kind(s.types[i]) == "ammo" and s.hp[i] > 0.0:
+			out += Supply.shots_left(s, i)
+	return out
 
 
 # --- Printing ------------------------------------------------------------------------
@@ -615,7 +543,7 @@ func _plan(team: int, d: Dictionary) -> Dictionary:
 		var t: String = d.cells[i][0]
 		var c := EconDefs.part_cost(t)
 		if EconDefs.AMMO.has(t):
-			EconDefs.add_to(c, EconDefs.AMMO[t].cost, EconDefs.MAGAZINE)
+			EconDefs.add_to(c, EconDefs.AMMO[t].cost, full_rounds(t))
 		if can_pay(have, c):
 			for m in c:
 				have[m] -= c[m]
@@ -679,7 +607,7 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 func _part_cost_full(t: String) -> Dictionary:
 	var c := EconDefs.part_cost(t)
 	if EconDefs.AMMO.has(t):
-		EconDefs.add_to(c, EconDefs.AMMO[t].cost, EconDefs.MAGAZINE)
+		EconDefs.add_to(c, EconDefs.AMMO[t].cost, full_rounds(t))
 	return c
 
 
@@ -921,10 +849,9 @@ func on_ship_destroyed(s: Node) -> void:
 			continue
 		EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
 		if EconDefs.AMMO.has(s.types[i]):
-			EconDefs.add_to(pool, EconDefs.AMMO[s.types[i]].cost, magazine(s, i))
+			EconDefs.add_to(pool, EconDefs.AMMO[s.types[i]].cost, Supply.shots_left(s, i).x)
 	_count(s.team, "lost", EconDefs.design_value(s.design))
 	add_wreck(s.global_position, s.radius, pool, s.team, s)
-	mags.erase(s.ship_id)
 	mining_off.erase(s.ship_id)
 	parked.erase(s.ship_id)
 
@@ -1006,7 +933,6 @@ func step(delta: float) -> void:
 	time += delta
 	_step_mining(delta)
 	_step_bases(delta)
-	_step_reload(delta)
 	_step_prints(delta)
 	for id in parked.keys():
 		if not arena.ships.has(id) or arena.seat_taken(id, "helm"):

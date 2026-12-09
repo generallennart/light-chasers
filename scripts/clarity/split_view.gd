@@ -624,7 +624,7 @@ func _draw() -> void:
 				draw_line(np + Vector2(-16, 0), np + Vector2(-6, 0), Color(0.75, 0.95, 1.0, 0.9), 2.0)
 				draw_line(np + Vector2(16, 0), np + Vector2(6, 0), Color(0.75, 0.95, 1.0, 0.9), 2.0)
 	# Aim point, in the view you point in and in the big view.
-	if aim_point != null:
+	if aim_point != null and controller.my().get("seat", "") != "helm":
 		for i in [0, _aim_view]:
 			var ap = _project(i, aim_point)
 			if ap != null and _rects[i].has_point(ap):

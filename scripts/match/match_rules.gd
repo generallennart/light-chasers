@@ -622,8 +622,7 @@ func _step_repairs(delta: float) -> void:
 			for i in s.hp.size():
 				if s.hp[i] < s.max_hp[i]:
 					s.heal_module(i, OutpostDesign.REPAIR_RATE)
-			s.fuel = minf(100.0, s.fuel + 10.0)
-			s.shield_power = minf(100.0, s.shield_power + 10.0)
+			Supply.fill_all(s, 0.1)
 
 
 # --- Elimination and the win --------------------------------------------------------

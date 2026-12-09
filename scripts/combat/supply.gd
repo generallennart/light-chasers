@@ -1,0 +1,388 @@
+class_name Supply
+## Cosmoteer energy and ammo (G 2026-12-09), host logic + synced read API.
+##
+## Every powered system (lasers, shields) has its own BATTERY counted in
+## segments: a laser that shoots 3 times holds 3 segments, one empties per
+## volley. Cannons and missile launchers have a built-in MAGAZINE that holds
+## only their own rounds (shells or rockets) and fires from it by itself.
+##
+## Refilling:
+##  - crew carry a battery from the reactor (fills one battery) or rounds from
+##    storage (economy's carry API: load_ammo / "battery" sink);
+##  - OUR ADDITION (vision-approved knobs, slower than a runner): a reactor
+##    trickles into systems touching it, or touching a cockpit that touches it
+##    (G's solo shuttle); a storage square with matching rounds trickles into a
+##    gun touching it;
+##  - ships with no human aboard are resupplied by their bot crew.
+##
+## Read API (any peer, every frame): shots_left(ship, i) -> Vector2i(left, max),
+## kind(type) -> "energy" / "ammo" / "", ammo_kind(type) -> "shell" / "rocket" / "".
+
+## OFF by default (G 2026-12-09: even the solo pilot stands up and carries
+## energy; "fly, fight, get up and refuel"). Knobs: segments per second a
+## reactor trickles into a touching system, rounds per second a touching
+## storage square trickles into a gun.
+const FEED_SEG_PER_S := 0.0
+const STORE_FEED_PER_S := 0.0
+## Ships with no storage at all reload one round in this many seconds (0 = off),
+## so old designs still fight until presets carry storage.
+const SELF_RELOAD_TIME := 20.0
+## Bot crews (no human aboard) refill everything at this many segments/rounds per s.
+const BOT_RESUPPLY_PER_S := 0.35
+## Reactors and cores make BATTERIES (Defs "power_out" per second) and hold
+## "power_store" of them ready; crew carry one at a time; one battery fills
+## one system completely.
+const REACTOR_STORE := 4.0
+## Thrusters burn this many segments per second at full thrust.
+const THRUST_DRAIN := 0.2
+## Pilot guns fire from the cockpit's battery: segments per pilot volley.
+const PILOT_VOLLEY_COST := 1.0
+## Byte encoding for sync: value * SCALE.
+const SCALE := 20.0
+
+
+static func kind(type: String) -> String:
+	var def: Dictionary = Defs.MODULES.get(type, {})
+	if def.has("battery") and not def.has("power_out"):
+		return "energy"
+	var w: Dictionary = Defs.WEAPONS.get(def.get("weapon", ""), {})
+	if w.has("battery"):
+		return "energy"
+	if w.has("mag"):
+		return "ammo"
+	return ""
+
+
+static func ammo_kind(type: String) -> String:
+	var f := Defs.family(type)
+	if f == "cannon" and kind(type) == "ammo":
+		return "shell"
+	if f == "rocket" and kind(type) == "ammo":
+		return "rocket"
+	return ""
+
+
+## Capacity of part type: segments or rounds (0 = no store).
+static func capacity(type: String) -> float:
+	var def: Dictionary = Defs.MODULES.get(type, {})
+	if def.has("battery"):
+		return float(def.battery)
+	var w: Dictionary = Defs.WEAPONS.get(def.get("weapon", ""), {})
+	return float(w.get("battery", w.get("mag", 0)))
+
+
+static func shots_left(s: Node, i: int) -> Vector2i:
+	var src := source_of(s, i)
+	if src != i:
+		return shots_left(s, src) if src >= 0 else Vector2i.ZERO
+	var cap := capacity(s.types[i])
+	if cap <= 0.0 or i >= s.store.size():
+		return Vector2i.ZERO
+	return Vector2i(floori(s.store[i] + 0.001), roundi(cap))
+
+
+## The part whose store a volley of part i spends: pilot energy guns fire
+## from the cockpit (G: "the cockpit also fuels the guns"); everything else
+## from its own store. -1 if the pilot gun has no working cockpit.
+static func source_of(s: Node, i: int) -> int:
+	if i < s.seat_of.size() and s.seat_of[i] == "helm" and kind(s.types[i]) == "energy" and Defs.MODULES[s.types[i]].has("weapon"):
+		return cockpit_of(s)
+	return i
+
+
+## The working command part with a battery the pilot sits at (best first).
+static func cockpit_of(s: Node) -> int:
+	for b in ["command", "bridge", "helm"]:
+		for i in s.types.size():
+			if s.types[i] == b and s.hp[i] > 0.0 and s.store_max.size() > i and s.store_max[i] > 0.0:
+				return i
+	return -1
+
+
+## Fraction full (0..1), for bars that show partial segments.
+static func fill(s: Node, i: int) -> float:
+	var cap := capacity(s.types[i])
+	if cap <= 0.0 or i >= s.store.size():
+		return 1.0
+	return clampf(s.store[i] / cap, 0.0, 1.0)
+
+
+# --- Host -----------------------------------------------------------------------
+
+## Called once from CombatShip.setup: full stores, feed links.
+static func init(s: Node) -> void:
+	s.store.resize(s.types.size())
+	s.store_max.resize(s.types.size())
+	for i in s.types.size():
+		s.store_max[i] = capacity(s.types[i])
+		s.store[i] = s.store_max[i]
+	s.reactor_store = 0.0
+	for i in s.types.size():
+		s.reactor_store += float(Defs.MODULES[s.types[i]].get("power_store", 0.0))
+	_link(s)
+	pack(s)
+
+
+## Which reactor feeds each system (touching it, or touching a command part
+## that touches it), and which storage squares touch each gun.
+static func _link(s: Node) -> void:
+	s.feed_of.resize(s.types.size())
+	s.feed_of.fill(-1)
+	s.store_touch = {}
+	var reactors := []
+	var brains := []
+	var storages := []
+	for i in s.types.size():
+		var f := Defs.family(s.types[i])
+		if f == "reactor":
+			reactors.append(i)
+		elif s.types[i] in Defs.BRAINS:
+			brains.append(i)
+		elif f == "cargo":
+			storages.append(i)
+	var powered_brains := {}
+	for b in brains:
+		for r in reactors:
+			if touching(s, b, r):
+				powered_brains[b] = r
+				break
+	for i in s.types.size():
+		if s.store_max.size() <= i or s.store_max[i] <= 0.0:
+			continue
+		if kind(s.types[i]) == "energy":
+			for r in reactors:
+				if touching(s, i, r):
+					s.feed_of[i] = r
+					break
+			if s.feed_of[i] < 0:
+				for b in powered_brains:
+					if touching(s, i, b):
+						s.feed_of[i] = powered_brains[b]
+						break
+		else:
+			var near := []
+			for c in storages:
+				if touching(s, i, c):
+					near.append(c)
+			if not near.is_empty():
+				s.store_touch[i] = near
+
+
+## True if parts a and b share a face.
+static func touching(s: Node, a: int, b: int) -> bool:
+	var mine := {}
+	for c in s.cells_of(a):
+		mine[c] = true
+	for c in s.cells_of(b):
+		for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+			if mine.has(c + d):
+				return true
+	return false
+
+
+static func can_fire(s: Node, i: int) -> bool:
+	var src := source_of(s, i)
+	if src < 0:
+		return false
+	return s.store_max[src] <= 0.0 or s.store[src] >= 0.999
+
+
+## Spends one volley's energy segment or round.
+static func use(s: Node, i: int) -> void:
+	var src := source_of(s, i)
+	if src >= 0 and s.store_max[src] > 0.0:
+		s.store[src] = maxf(0.0, s.store[src] - (PILOT_VOLLEY_COST if src != i else 1.0))
+
+
+## Thrusters: how much of full thrust is used this tick (0..1) drains every
+## working thruster's battery.
+static func thrust_drain(s: Node, usage: float, delta: float) -> void:
+	if usage <= 0.0:
+		return
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
+			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta)
+
+
+## A thruster with an empty battery gives no thrust.
+static func has_charge(s: Node, i: int) -> bool:
+	return i >= s.store_max.size() or s.store_max[i] <= 0.0 or s.store[i] > 0.0
+
+
+## Shields: regeneration spends battery. Returns the HP it may regenerate.
+static func shield_draw(s: Node, i: int, want_hp: float) -> float:
+	if s.store_max[i] <= 0.0:
+		return want_hp
+	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0)
+	var can: float = s.store[i] * per
+	var got := minf(want_hp, can)
+	s.store[i] = maxf(0.0, s.store[i] - got / per)
+	return got
+
+
+static func step(s: Node, delta: float, arena: Node) -> void:
+	register(storage())
+	if not s.alive:
+		return
+	var bot: bool = not arena._has_human(s.ship_id)
+	# Reactors produce.
+	var make := 0.0
+	var hold := 0.0
+	for i in s.types.size():
+		var d: Dictionary = Defs.MODULES[s.types[i]]
+		if s.hp[i] > 0.0 and d.has("power_out"):
+			make += float(d.power_out)
+			hold += float(d.get("power_store", REACTOR_STORE))
+	s.reactor_store = minf(hold, s.reactor_store + make * delta)
+	var has_storage := false
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0:
+			has_storage = true
+			break
+	for i in s.types.size():
+		var cap: float = s.store_max[i]
+		if cap <= 0.0 or s.hp[i] <= 0.0 or s.store[i] >= cap:
+			continue
+		if bot:
+			s.store[i] = minf(cap, s.store[i] + BOT_RESUPPLY_PER_S * delta)
+			continue
+		if kind(s.types[i]) == "energy":
+			var r: int = s.feed_of[i]
+			if FEED_SEG_PER_S > 0.0 and r >= 0 and s.hp[r] > 0.0 and s.reactor_store > 0.0:
+				var add := minf(FEED_SEG_PER_S * delta, cap - s.store[i])
+				add = minf(add, s.reactor_store * cap)
+				s.store[i] += add
+				s.reactor_store -= add / cap
+		else:
+			var near: Array = s.store_touch.get(i, [])
+			var fed := false
+			for c in near:
+				if STORE_FEED_PER_S > 0.0 and s.hp[c] > 0.0 and _storage_has(s, c, ammo_kind(s.types[i]), arena):
+					s.feed_t[i] = s.feed_t.get(i, 0.0) + delta * STORE_FEED_PER_S
+					if s.feed_t[i] >= 1.0:
+						s.feed_t[i] = 0.0
+						if _storage_take(s, c, ammo_kind(s.types[i]), i, arena):
+							s.store[i] = minf(cap, s.store[i] + 1.0)
+					fed = true
+					break
+			if not fed and not has_storage and SELF_RELOAD_TIME > 0.0:
+				s.store[i] = minf(cap, s.store[i] + delta / SELF_RELOAD_TIME)
+
+
+## The ship's storage (economy thread's Storage.current: one kind per square,
+## always present). Until that branch lands, storage holds endless rounds.
+static func storage() -> Object:
+	if not ResourceLoader.exists("res://scripts/economy/storage.gd"):
+		return null
+	return load("res://scripts/economy/storage.gd").get("current")
+
+
+static func _storage_has(s: Node, c: int, k: String, arena: Node) -> bool:
+	var st := storage()
+	return st == null or st.count(s, k) > 0
+
+
+static func _storage_take(s: Node, c: int, k: String, gun: int, arena: Node) -> bool:
+	var st := storage()
+	return st == null or st.take(s, k, 1) > 0
+
+
+## Hooks the carry layer up once (sinks for rounds and batteries, the
+## reactor as the source of batteries). Safe to call every frame.
+static var _registered: Object = null
+
+static func register(st: Object) -> void:
+	if st == null or _registered == st:
+		return
+	_registered = st
+	st.register_sink("shell", func(ship, module, n): return load_ammo(ship, module, n) if ammo_kind(ship.types[module]) == "shell" else 0)
+	st.register_sink("rocket", func(ship, module, n): return load_ammo(ship, module, n) if ammo_kind(ship.types[module]) == "rocket" else 0)
+	st.register_sink("battery", func(ship, module, n): return load_battery(ship, module) if n > 0 else 0)
+	st.register_source("battery", func(ship, module, n): return take_battery(ship, module) if n > 0 else 0,
+		func(ship, module): return battery_ready(ship, module))
+
+
+## Carried ammo arrives at gun i: how many rounds it still takes.
+static func ammo_room(s: Node, i: int) -> int:
+	if kind(s.types[i]) != "ammo" or s.hp[i] <= 0.0:
+		return 0
+	return maxi(0, floori(s.store_max[i] - s.store[i] + 0.001))
+
+
+static func load_ammo(s: Node, i: int, n: int) -> int:
+	var k := mini(n, ammo_room(s, i))
+	s.store[i] += k
+	return k
+
+
+## System i would take a carried battery.
+static func wants_battery(s: Node, i: int) -> bool:
+	return kind(s.types[i]) == "energy" and s.hp[i] > 0.0 and i < s.store.size() and s.store[i] < s.store_max[i] - 0.05
+
+
+## A carried battery arrives at system i: fills it (returns 1 if it took it).
+static func load_battery(s: Node, i: int) -> int:
+	if not wants_battery(s, i):
+		return 0
+	s.store[i] = s.store_max[i]
+	return 1
+
+
+static func battery_ready(s: Node, reactor: int) -> bool:
+	return s.hp[reactor] > 0.0 and Defs.MODULES[s.types[reactor]].has("power_out") and s.reactor_store >= 1.0
+
+
+## Crew take a battery at a working reactor or core (1 if one was ready).
+static func take_battery(s: Node, reactor: int) -> int:
+	if not battery_ready(s, reactor):
+		return 0
+	s.reactor_store -= 1.0
+	return 1
+
+
+## Everything full (docks, match rules, cheats).
+static func fill_all(s: Node, frac := 1.0, which := "") -> void:
+	for i in s.types.size():
+		if s.store_max[i] > 0.0 and (which == "" or kind(s.types[i]) == which):
+			s.store[i] = minf(s.store_max[i], s.store[i] + s.store_max[i] * frac)
+
+
+## Drain every battery by a share (EMP); family "shield" = only shields.
+static func drain_energy(s: Node, frac: float, family := "") -> void:
+	for i in s.types.size():
+		if s.store_max[i] > 0.0 and kind(s.types[i]) == "energy" and (family == "" or Defs.family(s.types[i]) == family):
+			s.store[i] = maxf(0.0, s.store[i] - s.store_max[i] * frac)
+	pack(s)
+
+
+## Host: sync bytes plus the old summary numbers the HUD reads (fuel %,
+## shield power %).
+static func pack(s: Node) -> void:
+	var b := PackedByteArray()
+	b.resize(s.types.size() + 1)
+	b[s.types.size()] = clampi(roundi(s.reactor_store * SCALE), 0, 255)
+	var gun := Vector2.ZERO
+	var sh := Vector2.ZERO
+	for i in s.types.size():
+		b[i] = clampi(roundi(s.store[i] * SCALE), 0, 255)
+		if s.store_max[i] <= 0.0:
+			continue
+		if Defs.family(s.types[i]) == "shield":
+			sh += Vector2(s.store[i], s.store_max[i])
+		elif kind(s.types[i]) == "energy":
+			gun += Vector2(s.store[i], s.store_max[i])
+	s.fuel = 100.0 * gun.x / gun.y if gun.y > 0.0 else 100.0
+	s.shield_power = 100.0 * sh.x / sh.y if sh.y > 0.0 else 100.0
+	if b != s.store_bytes:
+		s.store_bytes = b
+
+
+static func unpack(s: Node) -> void:
+	var n: int = s.store_bytes.size() - 1
+	if n < 0:
+		return
+	if s.store.size() != n:
+		s.store.resize(n)
+	for i in n:
+		s.store[i] = s.store_bytes[i] / SCALE
+	s.reactor_store = s.store_bytes[n] / SCALE
