@@ -12,7 +12,7 @@ extends "res://scripts/tutorial/lesson.gd"
 const ORE := "ferrite_ore"
 const ORE_NEEDED := 30.0
 const REWARD := 90.0
-const NEAR := 120.0         # metres from the rock's surface that count as "there"
+const NEAR := 80.0         # metres from the rock's surface that count as "there"
 const STOP_SPEED := 5.0
 const DRY := 0.08           # the thruster's battery when the act empties it
 
@@ -23,6 +23,13 @@ var _quest_id := -1
 
 func setup_host() -> void:
 	_rock = _field_rock()
+	# Act 1's damage is behind you: the hull is patched before the job.
+	var s := my_ship()
+	if s:
+		s.fires = {}
+		for i in s.types.size():
+			if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
+				s.set_module_hp.rpc(i, s.max_hp[i])
 	_post_contract()
 
 
@@ -123,6 +130,9 @@ func _thruster_fed() -> bool:
 func before_simulate(s: Node) -> void:
 	if s != my_ship() or tut.free_play or tut.act < 1:
 		return
+	# Act 1's fire is out for good: no stray re-ignition while you learn to fly.
+	if tut.act < 4 and not s.fires.is_empty():
+		s.fires = {}
 	# Safety floor while you learn: nothing of yours runs dry by surprise
 	# (the one thruster this act empties on purpose stays empty).
 	for i in s.types.size():
@@ -170,10 +180,10 @@ func steps() -> Array:
 			"hint": "The nose follows the mouse. W pushes you forward, S backward, Q and E up and down.",
 			"solve": _solve_fly, "limit": 30.0},
 		{"id": "stop", "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
-			"check": func(): return _speed() < STOP_SPEED and _rock_gap() < 150.0,
+			"check": func(): return _speed() < STOP_SPEED and _rock_gap() < 115.0,
 			"progress": func(): return clampf(1.0 - (_speed() - STOP_SPEED) / 60.0, 0.0, 1.0),
 			"marker": rock_pos, "label": "FERRITE ROCK",
-			"hint": "Stop within 150 m of the rock: that's how far the mining laser and the collector reach.",
+			"hint": "Stop within about 100 m of the rock: the mining laser reaches 150 m.",
 			"solve": _solve_stop, "limit": 30.0},
 		{"id": "laser", "text": "Point your nose at the rock and switch the **mining laser** on: {N}.",
 			"check": _cutting,
@@ -219,16 +229,21 @@ func _solve_laser() -> void:
 	await steer_to(rock_pos(), 2.0)
 
 
+
 func _solve_fly() -> void:
 	var p = rock_pos()
 	await steer_to(p, 1.5)
 	key(KEY_W, true)
-	await until(func(): aim_step(rock_pos()); return _rock_gap() < NEAR + 60.0, 80.0)
+	await until(func(): aim_step(rock_pos()); return _rock_gap() < NEAR + 5.0, 90.0)
 	key(KEY_W, false)
-	await until(func(): return _rock_gap() < NEAR, 15.0)
 
 
 func _solve_stop() -> void:
 	key(KEY_S, true)
-	await until(func(): return _speed() < STOP_SPEED * 0.6, 20.0)
+	await until(func(): return _speed() < STOP_SPEED * 0.6 or _rock_gap() > 110.0, 20.0)
 	key(KEY_S, false)
+	if _rock_gap() > 110.0:
+		key(KEY_W, true)
+		await until(func(): aim_step(rock_pos()); return _rock_gap() < 90.0, 20.0)
+		key(KEY_W, false)
+		await until(func(): return _speed() < STOP_SPEED * 0.6, 20.0)
