@@ -838,7 +838,12 @@ func run_galaxy_test() -> void:
 		return fail.call("core not dropped after vault broke (%s)" % cores[1].state)
 	# 3) Touch it: carried, and slowed.
 	ship.global_position = cores[1].pos + Vector3(0, 0, ship.radius + 5.0)
-	await get_tree().create_timer(0.5).timeout
+	# Count physics ticks, not wall-clock time: a busy machine runs fewer
+	# ticks in 0.5 s, and the pickup is checked on the tick.
+	for k in 60:
+		await get_tree().physics_frame
+		if cores[1].state == "carried":
+			break
 	if cores[1].state != "carried" or cores[1].carrier != ship.ship_id:
 		return fail.call("core not picked up (%s)" % cores[1].state)
 	ship.velocity = Vector3(200, 0, 0)
