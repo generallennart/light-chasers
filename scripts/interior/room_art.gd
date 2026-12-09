@@ -303,14 +303,14 @@ static func _reactor(b: Dictionary, span: Vector2) -> void:
 	var k := clampf(minf(span.x, span.y) / ShipInterior.TILE, 1.0, 1.6)
 	var c := Vector3(0, 0, -0.3)
 	_cyl(b, c + Vector3(0, 0.1, 0), 0.7 * k, 0.2, null, Vector3.ZERO, 0.6 * k, 8)
-	_cyl(b, c + Vector3(0, 0.68, 0), 0.26 * k, 0.9, _light(b, b.acc, 2.6), Vector3.ZERO, -1.0, 16)
+	_cyl(b, c + Vector3(0, 0.75, 0), 0.34 * k, 1.1, _light(b, b.acc, 3.0), Vector3.ZERO, -1.0, 16)
+	_sphere(b, c + Vector3(0, 1.32, 0), 0.22 * k, _light(b, b.acc.lightened(0.3), 3.2))
 	for y in [0.26, 0.68, 1.1]:
-		_cyl(b, c + Vector3(0, y, 0), 0.36 * k, 0.06, null, Vector3.ZERO, -1.0, 16)
+		_cyl(b, c + Vector3(0, y, 0), 0.42 * k, 0.06, null, Vector3.ZERO, -1.0, 16)
 	for a in 4:
 		var d := Vector3(cos(a * PI / 2.0 + PI / 4.0), 0, sin(a * PI / 2.0 + PI / 4.0))
 		_box(b, c + d * 0.36 * k + Vector3(0, 0.68, 0), Vector3(0.06, 0.9, 0.06))
 		_pipe(b, c + d * 0.55 * k + Vector3(0, 0.2, 0), c + d * 1.05 * k + Vector3(0, 0.02, 0), 0.07)
-	_cyl(b, c + Vector3(0, 1.16, 0), 0.42 * k, 0.08, null, Vector3.ZERO, 0.3 * k, 8)
 	_console(b, Vector3(span.x * 0.32, 0, span.y * 0.22), -PI * 0.5)
 
 
@@ -329,7 +329,7 @@ static func _engine(b: Dictionary, span: Vector2) -> void:
 			_cyl(b, c + Vector3(0, 0, z), 0.39, 0.07, null, Vector3(PI / 2.0, 0, 0), -1.0, 14)
 		for z in [-0.22, 0.22]:
 			_box(b, c + Vector3(0, 0.33, z), Vector3(0.3, 0.03, 0.16), vent)
-		_cyl(b, c + Vector3(0, 0, 0.62), 0.25, 0.06, null, Vector3(PI / 2.0, 0, 0), -1.0, 14)
+		_cyl(b, c + Vector3(0, 0, 0.62), 0.25, 0.06, _light(b, b.acc, 1.6), Vector3(PI / 2.0, 0, 0), -1.0, 14)
 		_pipe(b, c + Vector3(0, 0.15, -0.6), c + Vector3(0, 0.15, -0.98), 0.11)
 	_box(b, Vector3(0, 1.05, -1.3), Vector3(span.x * 0.8, 0.12, 0.2))
 	_console(b, Vector3(span.x * 0.3, 0, span.y * 0.28), -PI * 0.5)
@@ -340,7 +340,21 @@ static func _shield(b: Dictionary, span: Vector2) -> void:
 	var c := Vector3(0, 0, -0.3)
 	_cyl(b, c + Vector3(0, 0.15, 0), 0.6 * k, 0.3, null, Vector3.ZERO, 0.45 * k)
 	_cyl(b, c + Vector3(0, 0.4, 0), 0.12, 0.3)
-	_sphere(b, c + Vector3(0, 0.85, 0), 0.32 * k, _light(b, b.acc, 2.0))
+	_sphere(b, c + Vector3(0, 0.85, 0), 0.32 * k, _light(b, b.acc, 2.4))
+	# Glass dome over the emitter: the shield room's silhouette.
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(b.acc.r, b.acc.g, b.acc.b, 0.22)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.emission_enabled = true
+	glass.emission = b.acc
+	glass.emission_energy_multiplier = 0.25
+	var dome := SphereMesh.new()
+	dome.radius = 0.62 * k
+	dome.height = 0.62 * k
+	dome.is_hemisphere = true
+	dome.radial_segments = 20
+	dome.rings = 6
+	_mesh(b, dome, c + Vector3(0, 0.3, 0), glass)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.48 * k
 	ring.outer_radius = 0.56 * k
