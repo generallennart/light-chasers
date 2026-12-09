@@ -32,6 +32,7 @@ var ship: Node
 var _tile_nodes: Dictionary = {}     # Vector3i -> {"floor": mat, "light": OmniLight3D, "root": Node3D}
 var _machines: Array = []            # per module: {"mat", "node", "label"} or null
 var _wall_mat: StandardMaterial3D
+var _trim_mat: StandardMaterial3D
 var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _door_mats := {}
@@ -252,15 +253,6 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 	return best
 
 
-## The match's carry layer (economy thread, scripts/economy/storage.gd:
-## storage squares, gun magazines) or null where it isn't built in.
-static func storage() -> Object:
-	const PATH := "res://scripts/economy/storage.gd"
-	if not ResourceLoader.exists(PATH):
-		return null
-	return load(PATH).get("current")
-
-
 ## Is extinguisher cabinet `module` on ship s empty (someone carries its one)?
 static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 	for p in crew:
@@ -282,7 +274,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var carrying: bool = c.get("carry", 0) == 1
 	var item: Dictionary = c.get("item", {})
 	var holding: String = item.get("kind", "")
-	var econ = storage()
+	var econ: Storage = Storage.current
 	var order := []
 	for i in s.cells.size():
 		if in_reach(s, local, i):
@@ -304,18 +296,21 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				return {"do": "put_ext", "module": i, "hold": false, "text": "G: put the extinguisher back"}
 			continue
 		if holding != "":
-			if econ and econ.has_method("can_put_down") and econ.can_put_down(peer, s, i):
-				return {"do": "econ_put", "module": i, "hold": false, "text": "G: put it down here"}
+			if econ and econ.can_put_down(peer, s, i):
+				return {"do": "econ_put", "module": i, "hold": false, "text": "G: put the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			continue
 		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i):
 			return {"do": "take_ext", "module": i, "hold": false, "text": "G: take the FIRE EXTINGUISHER (R at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
 			return {"do": "take_cell", "module": i, "hold": true, "text": "Hold G: take a POWER CELL from the reactor (then G at a gun, shield or pod bay)"}
-		if econ and econ.has_method("can_pick_up") and econ.can_pick_up(s, i):
-			return {"do": "econ_take", "module": i, "hold": false, "text": "G: pick up from the %s" % module_label(t).get_slice("\n", 0)}
+		var kind: String = econ.can_pick_up(s, i) if econ else ""
+		if kind != "":
+			return {"do": "econ_take", "module": i, "hold": false, "text": "G: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
 	if carrying:
 		return {"do": "", "module": -1, "hold": false, "text": "CARRYING A POWER CELL: walk to a gun, shield gen or pod bay and press G"}
+	if holding != "" and holding != "extinguisher" and econ:
+		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
 
 
@@ -376,9 +371,16 @@ func _ready() -> void:
 	scale = Vector3.ONE * (ship.CELL / TILE)
 	if DisplayServer.get_name() == "headless":
 		return
-	var hull_col: Color = Clarity.hull(ship.team).darkened(0.45)
+	# Walls: dark gunmetal (Cosmoteer/FTL interiors), team colour only on the
+	# thin trim along their tops.
 	_wall_mat = StandardMaterial3D.new()
-	_wall_mat.albedo_color = hull_col.lightened(0.15)
+	_wall_mat.albedo_color = Color(0.24, 0.26, 0.3)
+	_wall_mat.roughness = 0.7
+	_trim_mat = StandardMaterial3D.new()
+	_trim_mat.albedo_color = Clarity.hull(ship.team)
+	_trim_mat.emission_enabled = true
+	_trim_mat.emission = Clarity.hull(ship.team)
+	_trim_mat.emission_energy_multiplier = 0.35
 	var armor_mat := StandardMaterial3D.new()
 	armor_mat.albedo_color = Color("2c3038")
 	var layout := tiles(ship)
@@ -420,6 +422,7 @@ func _ready() -> void:
 				var off := Vector3(d.x, 0, d.z) * (TILE / 2.0)
 				var size := Vector3(0.2, WALL_H, TILE) if d.x != 0 else Vector3(TILE, WALL_H, 0.2)
 				_box(c + off + Vector3(0, WALL_H / 2.0, 0), size, _wall_mat, root)
+				_box(c + off + Vector3(0, WALL_H + 0.02, 0), Vector3(size.x + 0.02, 0.05, size.z + 0.02), _trim_mat, root)
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
 			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), true, root)
@@ -537,7 +540,26 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	spark.position = floor_center + Vector3(0, 0, -TILE * 0.2)
 	spark.visible = false
 	root.add_child(spark)
-	_machines[i] = {"node": node, "label": label, "col": col, "machine": machine, "icon": icon, "sparks": spark}
+	# Who mans what (G): a seated crew figure at the station's chair, with
+	# the player's name (or BOT), shown while the seat is taken.
+	var sitter: Node3D = null
+	if machine.has("seat") and (seat != "" or type in Defs.BRAINS):
+		sitter = RoomArt.crew_figure(Clarity.glow(ship.team))
+		sitter.position = floor_center + machine.seat[0] + Vector3(0, 0.58, 0)
+		sitter.rotation.y = machine.seat[1]
+		RoomArt.crew_pose(sitter, "sit", 0.0, 0.0)
+		var tag := Label3D.new()
+		tag.name = "Tag"
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.font_size = 26
+		tag.pixel_size = 0.006
+		tag.outline_size = 8
+		tag.position = Vector3(0, 1.05, 0)
+		sitter.add_child(tag)
+		sitter.visible = false
+		root.add_child(sitter)
+	_machines[i] = {"node": node, "label": label, "col": col, "machine": machine, "icon": icon, "sparks": spark, "sitter": sitter,
+		"seat": "helm" if type in Defs.BRAINS else seat}
 
 
 func _process(_delta: float) -> void:
@@ -583,7 +605,9 @@ func _process(_delta: float) -> void:
 		if sp.visible:
 			var burst := fmod(now * 1.3 + i * 0.53, 1.0) < 0.12
 			(sp.get_node("Spark") as CPUParticles3D).emitting = burst or frac > 0.0
-			(sp.get_node("Flash") as OmniLight3D).light_energy = 2.0 if burst else 0.0
+			(sp.get_node("Flash") as OmniLight3D).light_energy = 0.9 if burst else 0.0
+		if m.sitter:
+			_update_sitter(m, i)
 		if ship.types[i] == "extinguisher":
 			var bottle: Node3D = (m.machine.root as Node3D).get_node_or_null("Bottle")
 			if bottle:
@@ -593,6 +617,27 @@ func _process(_delta: float) -> void:
 		if frac > 0.0 and not online:
 			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
+
+
+## Seated figure: the player in that seat (name), else a seat bot (BOT)
+## where bots man empty seats; hidden when nobody mans it.
+func _update_sitter(m: Dictionary, i: int) -> void:
+	var arena := ship.get_parent()
+	var fig: Node3D = m.sitter
+	var who := ""
+	var crew := _crew()
+	for p in crew:
+		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
+			who = str(Net.players.get(p, "Crew"))
+	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
+		if arena._bots_allowed(ship.team) and (m.seat != "helm" or ship.has_family("thruster")):
+			who = "BOT"
+	# The pilot seat shows only at the main helm (the one seat_tile points to).
+	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
+		who = ""
+	fig.visible = who != "" and detail >= 2
+	(fig.get_node("Tag") as Label3D).text = who
+	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "BOT" else Clarity.glow(ship.team).lightened(0.5)
 
 
 func _crew() -> Dictionary:
@@ -699,16 +744,24 @@ func _badge(icon: String, col: Color, word: String) -> Node3D:
 func _build_doors() -> void:
 	for state in [DOOR_OPEN, DOOR_CLOSED, DOOR_BROKEN]:
 		var m := StandardMaterial3D.new()
-		m.albedo_color = {DOOR_CLOSED: Color("ffb300"), DOOR_OPEN: Color("ffb300"), DOOR_BROKEN: Color("5a1a10")}[state]
+		m.albedo_color = {DOOR_CLOSED: Color("9c6f1c"), DOOR_OPEN: Color("9c6f1c"), DOOR_BROKEN: Color("3a2a22")}[state]
 		m.emission_enabled = true
 		m.emission = m.albedo_color
-		m.emission_energy_multiplier = 0.5 if state != DOOR_BROKEN else 0.1
+		m.emission_energy_multiplier = 0.18 if state != DOOR_BROKEN else 0.0
+		m.roughness = 0.6
 		_door_mats[state] = m
 	var opening := 1.3
 	for k: Vector4i in door_edges(ship):
 		var mid := door_mid(k)
 		var root := _deck(k.y)
 		var along_x := k.w == 1     # tiles stacked in z: the doorway runs along x
+		if is_hatch(k):
+			# Outer hatch: a heavy airlock door set into the hull wall, striped.
+			along_x = hatch_dir(k).z != 0
+			var hl := _box(mid + Vector3(0, 0.65, 0), Vector3(opening, 1.3, 0.2) if along_x else Vector3(0.2, 1.3, opening), _hatch_mat(), root)
+			hl.set_meta("floor", mid.y)
+			_door_nodes[k] = hl
+			continue
 		var stub := (TILE - opening) / 2.0
 		for side in [-1, 1]:
 			var off: float = (opening / 2.0 + stub / 2.0) * side
@@ -719,11 +772,23 @@ func _build_doors() -> void:
 		_door_nodes[k] = leaf
 
 
+var _hatch_m: StandardMaterial3D
+func _hatch_mat() -> StandardMaterial3D:
+	if _hatch_m == null:
+		_hatch_m = StandardMaterial3D.new()
+		_hatch_m.albedo_color = Color(0.55, 0.58, 0.62)
+		_hatch_m.emission_enabled = true
+		_hatch_m.emission = Color("e69f00")
+		_hatch_m.emission_energy_multiplier = 0.25
+	return _hatch_m
+
+
 func _update_doors() -> void:
 	for k in _door_nodes:
 		var leaf: MeshInstance3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)
-		leaf.material_override = _door_mats[state]
+		if not is_hatch(k):
+			leaf.material_override = _door_mats[state]
 		var h: float = {DOOR_CLOSED: 1.3, DOOR_OPEN: 0.05, DOOR_BROKEN: 0.35}[state]
 		leaf.scale.y = lerpf(leaf.scale.y, h / 1.3, 0.25)
 		leaf.position.y = float(leaf.get_meta("floor", 0.0)) + leaf.scale.y * 0.65

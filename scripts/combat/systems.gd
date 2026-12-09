@@ -160,7 +160,7 @@ static func _step_repair_drones(s: Node, delta: float, arena: Node) -> void:
 	var rate := delta * n
 	if not s.fires.is_empty():
 		var t = s.fires.keys()[0]
-		Hazards._set_fire(s, t, s.fires[t] - rate / Hazards.EXTINGUISH_TIME * Defs.DRONE_WORK_MULT)
+		Hazards._set_fire(s, t, s.fires[t] - rate / Hazards.EXTINGUISH_TIME_TOOL * Defs.DRONE_WORK_MULT)
 		return
 	if not s.breaches.is_empty():
 		var b: Dictionary = s.breaches.duplicate()

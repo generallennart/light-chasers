@@ -567,7 +567,7 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	if not a.hold and not first:
 		return   # taps act once per press
 	var m: int = a.module
-	var econ = Interior.storage()
+	var econ: Storage = storage
 	match a.do:
 		"plug":
 			var t: String = Defs.family(s.types[m])
@@ -981,7 +981,13 @@ func _update_avatars() -> void:
 				a.get_parent().remove_child(a)
 			inside.add_child(a)
 		var target: Vector3 = avatar_pos[peer][1]
+		var step: float = Vector2(target.x - a.position.x, target.z - a.position.z).length()
 		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
+		var spd: float = a.get_meta("spd", 0.0)
+		spd = lerpf(spd, step * 0.4 / maxf(get_process_delta_time(), 0.001), 0.2)
+		a.set_meta("spd", spd)
+		var fixing: bool = peer == multiplayer.get_unique_id() and Input.is_key_pressed(Defs.KEY_FIX)
+		RoomArt.crew_pose(a.get_node("Body"), "work" if fixing else ("walk" if spd > 0.3 else "idle"), spd, Time.get_ticks_msec() / 1000.0)
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		a.get_node("Cell").visible = c.get("carry", 0) == 1
 		a.get_node("Ext").visible = c.get("item", {}).get("kind", "") == "extinguisher"
@@ -991,16 +997,8 @@ func _update_avatars() -> void:
 
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
-	var body := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.3
-	cap.height = 1.7
-	body.mesh = cap
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Clarity.glow(team).lightened(0.3)
-	mat.emission_enabled = true
-	mat.emission = mat.albedo_color * 0.3
-	body.material_override = mat
+	var body := RoomArt.crew_figure(Clarity.glow(team))
+	body.name = "Body"
 	a.add_child(body)
 	var cell := MeshInstance3D.new()
 	cell.name = "Cell"

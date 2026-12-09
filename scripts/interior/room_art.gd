@@ -47,7 +47,7 @@ static var _metal: Dictionary = {}
 static func metal(team: int) -> StandardMaterial3D:
 	if not _metal.has(team):
 		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.4, 0.43, 0.48)
+		m.albedo_color = Color(0.31, 0.33, 0.37)
 		m.roughness = 0.55
 		m.metallic = 0.25
 		_metal[team] = m
@@ -195,12 +195,17 @@ static func machine(type: String, foot: Vector2i, metal: Material, team_col: Col
 
 
 static func _mat_light(col: Color, energy := 1.4) -> StandardMaterial3D:
+	# Kept low: with the GL Compatibility renderer bright emission clips to white
+	# and the colour (the room's identity) is lost.
+	energy *= 0.55
 	var m := StandardMaterial3D.new()
+	col = col.darkened(0.15)
 	m.albedo_color = col
 	m.emission_enabled = true
 	m.emission = col
 	m.emission_energy_multiplier = energy
 	m.set_meta("energy", energy)
+	m.set_meta("col", col)
 	return m
 
 
@@ -258,11 +263,13 @@ static func _console(b: Dictionary, pos: Vector3, yaw: float, with_chair := fals
 	var rot := Vector3(0, yaw, 0)
 	var basis := Basis(Vector3.UP, yaw)
 	_box(b, pos + basis * Vector3(0, 0.45, 0), Vector3(1.1, 0.9, 0.5), null, rot)
-	_box(b, pos + basis * Vector3(0, 0.98, 0.06), Vector3(1.0, 0.06, 0.55), null, Vector3(-0.45, yaw, 0))
-	_box(b, pos + basis * Vector3(0, 1.0, 0.07), Vector3(0.82, 0.02, 0.42), _light(b, Color("8fd3ff"), 1.6), Vector3(-0.45, yaw, 0))
+	_box(b, pos + basis * Vector3(0, 0.98, 0.06), Vector3(1.0, 0.06, 0.55), null, Vector3(0.45, yaw, 0))
+	_box(b, pos + basis * Vector3(0, 1.0, 0.07), Vector3(0.82, 0.02, 0.42), _light(b, Color("2f86b8"), 0.7), Vector3(0.45, yaw, 0))
 	_box(b, pos + basis * Vector3(0, 0.6, 0.26), Vector3(0.9, 0.06, 0.02), _light(b, b.team, 1.0), rot)
 	if with_chair:
 		var c := pos + basis * Vector3(0, 0, 0.95)
+		if not b.has("seat"):
+			b["seat"] = [c, yaw]
 		_cyl(b, c + Vector3(0, 0.22, 0), 0.06, 0.44)
 		_box(b, c + Vector3(0, 0.48, 0), Vector3(0.55, 0.1, 0.5), _mat_flat(Color(0.18, 0.2, 0.24)))
 		_box(b, c + basis * Vector3(0, 0.82, 0.24), Vector3(0.55, 0.62, 0.08), _mat_flat(Color(0.18, 0.2, 0.24)), rot)
@@ -278,12 +285,15 @@ static func _pipe(b: Dictionary, a: Vector3, c: Vector3, r := 0.07, mat: Materia
 
 
 static func _helm(b: Dictionary, span: Vector2) -> void:
-	# The pilot's console faces the bow (-z), with a chair behind it.
-	_console(b, Vector3(0, 0, -span.y * 0.5 + 0.55), PI, true)
+	# The pilot's wrap-around console against the bow wall (-z); the pilot
+	# sits in front of it, facing the bow.
+	_console(b, Vector3(0, 0, -span.y * 0.5 + 0.5), 0.0, true)
+	_console(b, Vector3(-0.95, 0, -span.y * 0.5 + 0.75), 0.5)
+	_console(b, Vector3(0.95, 0, -span.y * 0.5 + 0.75), -0.5)
 	if span.x > ShipInterior.TILE * 1.5:
 		# Bridge / command deck: side stations.
-		_console(b, Vector3(-span.x * 0.3, 0, -span.y * 0.15), PI * 0.75)
-		_console(b, Vector3(span.x * 0.3, 0, -span.y * 0.15), -PI * 0.75)
+		_console(b, Vector3(-span.x * 0.32, 0, -span.y * 0.1), PI * 0.5)
+		_console(b, Vector3(span.x * 0.32, 0, -span.y * 0.1), -PI * 0.5)
 		_box(b, Vector3(0, 0.35, span.y * 0.1), Vector3(1.4, 0.7, 0.9))   # holo table
 		_box(b, Vector3(0, 0.72, span.y * 0.1), Vector3(1.2, 0.04, 0.7), _light(b, Color("56b4e9"), 0.9))
 
@@ -305,19 +315,23 @@ static func _reactor(b: Dictionary, span: Vector2) -> void:
 
 
 static func _engine(b: Dictionary, span: Vector2) -> void:
-	# FTL engine room: two drive blocks (turbines with ribs) fed by pipes, a
-	# control panel. The nozzle itself is outside, on the hull.
+	# FTL engine room: a drive block (turbine housings with ribs and glowing
+	# vents on top) fed by fuel lines into the back wall, where the nozzle
+	# sits OUTSIDE on the hull, and a control panel.
 	var n := maxi(1, roundi(span.x / ShipInterior.TILE)) * 2
+	var vent := _light(b, b.acc, 2.0)
 	for k in n:
-		var x := (float(k) + 0.5) / n * span.x - span.x * 0.5
-		var c := Vector3(x, 0.55, -0.35)
-		_box(b, Vector3(x, 0.12, -0.35), Vector3(0.62, 0.24, 1.5))
-		_cyl(b, c, 0.32, 1.3, null, Vector3(PI / 2.0, 0, 0), -1.0, 14)
-		for z in [-0.75, -0.35, 0.05]:
-			_cyl(b, Vector3(x, 0.55, z - 0.35 + 0.35), 0.37, 0.08, null, Vector3(PI / 2.0, 0, 0), -1.0, 14)
-		_cyl(b, c + Vector3(0, 0, 0.66), 0.22, 0.04, _light(b, b.acc, 2.0), Vector3(PI / 2.0, 0, 0))
-		# Fuel line from the drive block into the back wall (to the nozzle outside).
-		_pipe(b, c + Vector3(0, 0.25, -0.5), c + Vector3(0, 0.25, -1.15), 0.09)
+		var x := (float(k) + 0.5) / n * span.x * 0.8 - span.x * 0.4
+		var c := Vector3(x, 0.5, -0.55)
+		_box(b, Vector3(x, 0.1, -0.55), Vector3(0.7, 0.2, 1.4))
+		_cyl(b, c, 0.34, 1.2, null, Vector3(PI / 2.0, 0, 0), -1.0, 14)
+		for z in [-0.45, 0.0, 0.45]:
+			_cyl(b, c + Vector3(0, 0, z), 0.39, 0.07, null, Vector3(PI / 2.0, 0, 0), -1.0, 14)
+		for z in [-0.22, 0.22]:
+			_box(b, c + Vector3(0, 0.33, z), Vector3(0.3, 0.03, 0.16), vent)
+		_cyl(b, c + Vector3(0, 0, 0.62), 0.25, 0.06, null, Vector3(PI / 2.0, 0, 0), -1.0, 14)
+		_pipe(b, c + Vector3(0, 0.15, -0.6), c + Vector3(0, 0.15, -0.98), 0.11)
+	_box(b, Vector3(0, 1.05, -1.3), Vector3(span.x * 0.8, 0.12, 0.2))
 	_console(b, Vector3(span.x * 0.3, 0, span.y * 0.28), -PI * 0.5)
 
 
@@ -339,11 +353,15 @@ static func _shield(b: Dictionary, span: Vector2) -> void:
 
 static func _laser_room(b: Dictionary, span: Vector2) -> void:
 	# Capacitor bank (glowing tubes) and the gunner's station.
+	var glow := _light(b, b.acc, 2.2)
 	for k in 3:
 		var x := -0.75 + k * 0.5
-		_cyl(b, Vector3(x, 0.55, -0.95), 0.15, 1.1, null)
-		_cyl(b, Vector3(x, 0.55, -0.95), 0.1, 0.9, _light(b, b.acc, 1.8))
-	_box(b, Vector3(-0.25, 0.06, -0.95), Vector3(1.6, 0.12, 0.45))
+		_cyl(b, Vector3(x, 0.6, -0.95), 0.12, 0.8, glow)
+		for y in [0.18, 1.02]:
+			_cyl(b, Vector3(x, y, -0.95), 0.17, 0.16)
+		_cyl(b, Vector3(x, 0.6, -0.95), 0.16, 0.05)
+	_box(b, Vector3(-0.25, 0.05, -0.95), Vector3(1.6, 0.1, 0.5))
+	_pipe(b, Vector3(-0.75, 1.1, -0.95), Vector3(0.25, 1.1, -0.95), 0.05)
 	_console(b, Vector3(0.6, 0, 0.1), PI, true)
 
 
@@ -482,6 +500,8 @@ static func _jump(b: Dictionary, span: Vector2) -> void:
 static func set_working(m: Dictionary, frac: float, online: bool, now: float) -> void:
 	for mat: StandardMaterial3D in m.lights:
 		var e: float = mat.get_meta("energy", 1.4)
+		var c: Color = mat.get_meta("col", Color.WHITE)
+		mat.albedo_color = c if frac > 0.0 else c.darkened(0.8)
 		if frac <= 0.0:
 			mat.emission_energy_multiplier = 0.0
 		elif not online:
@@ -526,8 +546,9 @@ static func sparks() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Sparks"
 	var p := CPUParticles3D.new()
+	p.local_coords = true   # rides along with the ship
 	p.name = "Spark"
-	p.amount = 26
+	p.amount = 16
 	p.lifetime = 0.45
 	p.explosiveness = 0.85
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -537,8 +558,8 @@ static func sparks() -> Node3D:
 	p.gravity = Vector3(0, -9.0, 0)
 	p.initial_velocity_min = 2.0
 	p.initial_velocity_max = 4.0
-	p.scale_amount_min = 0.05
-	p.scale_amount_max = 0.1
+	p.scale_amount_min = 0.03
+	p.scale_amount_max = 0.06
 	p.mesh = _quad(_soft_mat("soft_glow", true), 1.0)
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
@@ -547,6 +568,7 @@ static func sparks() -> Node3D:
 	p.position.y = 0.9
 	root.add_child(p)
 	var w := CPUParticles3D.new()
+	w.local_coords = true   # rides along with the ship
 	w.amount = 10
 	w.lifetime = 2.2
 	w.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -560,7 +582,7 @@ static func sparks() -> Node3D:
 	w.scale_amount_max = 0.9
 	w.mesh = _quad(_soft_mat("smoke_puff", false), 1.0)
 	var wg := Gradient.new()
-	wg.set_color(0, Color(0.6, 0.62, 0.66, 0.35))
+	wg.set_color(0, Color(0.45, 0.47, 0.5, 0.18))
 	wg.set_color(1, Color(0.5, 0.52, 0.56, 0.0))
 	w.color_ramp = wg
 	w.position.y = 0.8
@@ -568,7 +590,7 @@ static func sparks() -> Node3D:
 	var light := OmniLight3D.new()
 	light.name = "Flash"
 	light.light_color = Color(0.7, 0.85, 1.0)
-	light.omni_range = 2.5
+	light.omni_range = 1.8
 	light.light_energy = 0.0
 	light.position.y = 1.0
 	root.add_child(light)
@@ -579,6 +601,7 @@ static func sparks() -> Node3D:
 static func fire(size_m: float) -> Node3D:
 	var root := Node3D.new()
 	var f := CPUParticles3D.new()
+	f.local_coords = true   # rides along with the ship
 	f.name = "Flames"
 	f.amount = 46
 	f.lifetime = 0.8
@@ -603,6 +626,7 @@ static func fire(size_m: float) -> Node3D:
 	f.color_ramp = g
 	root.add_child(f)
 	var s := CPUParticles3D.new()
+	s.local_coords = true   # rides along with the ship
 	s.name = "Smoke"
 	s.amount = 18
 	s.lifetime = 2.6
@@ -660,6 +684,7 @@ static func breach(size_m: float) -> Node3D:
 	crack.position.y = 0.02
 	root.add_child(crack)
 	var p := CPUParticles3D.new()
+	p.local_coords = true   # rides along with the ship
 	p.amount = 40
 	p.lifetime = 0.7
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -677,3 +702,85 @@ static func breach(size_m: float) -> Node3D:
 	p.position.y = 0.7
 	root.add_child(p)
 	return root
+
+
+# --- Crew figures ----------------------------------------------------------------------
+
+## A little crew member in a team-coloured suit (1.8 m): legs, torso, arms,
+## helmet with a lit visor and a backpack. Origin = body centre (0.9 m up),
+## as the walking code stores it. Animate with crew_pose().
+static func crew_figure(team_col: Color) -> Node3D:
+	var root := Node3D.new()
+	var suit := _mat_flat(team_col.lightened(0.15), 0.7)
+	var dark := _mat_flat(Color(0.12, 0.13, 0.16), 0.6)
+	var visor := _mat_light(team_col.lightened(0.5), 1.2)
+	var b := {"root": root, "lights": [], "metal": dark}
+	var y0 := -0.9
+	for side in [-1, 1]:
+		var hip := Node3D.new()
+		hip.name = "Leg%d" % side
+		hip.position = Vector3(0.11 * side, y0 + 0.85, 0)
+		root.add_child(hip)
+		var leg := MeshInstance3D.new()
+		var lm := BoxMesh.new()
+		lm.size = Vector3(0.17, 0.82, 0.2)
+		leg.mesh = lm
+		leg.material_override = suit
+		leg.position = Vector3(0, -0.41, 0)
+		hip.add_child(leg)
+		var boot := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.18, 0.12, 0.28)
+		boot.mesh = bm
+		boot.material_override = dark
+		boot.position = Vector3(0, -0.8, -0.04)
+		hip.add_child(boot)
+		var sh := Node3D.new()
+		sh.name = "Arm%d" % side
+		sh.position = Vector3(0.29 * side, y0 + 1.42, 0)
+		root.add_child(sh)
+		var arm := MeshInstance3D.new()
+		var am := BoxMesh.new()
+		am.size = Vector3(0.12, 0.6, 0.14)
+		arm.mesh = am
+		arm.material_override = suit
+		arm.position = Vector3(0, -0.28, 0)
+		sh.add_child(arm)
+		var glove := MeshInstance3D.new()
+		var gm := BoxMesh.new()
+		gm.size = Vector3(0.13, 0.12, 0.15)
+		glove.mesh = gm
+		glove.material_override = dark
+		glove.position = Vector3(0, -0.62, 0)
+		sh.add_child(glove)
+	var torso := _box(b, Vector3(0, y0 + 1.15, 0), Vector3(0.46, 0.62, 0.28), suit)
+	torso.name = "Torso"
+	_box(b, Vector3(0, y0 + 1.2, 0.2), Vector3(0.34, 0.44, 0.14), dark)      # backpack
+	_box(b, Vector3(0, y0 + 0.86, 0), Vector3(0.44, 0.1, 0.27), dark)        # belt
+	_sphere(b, Vector3(0, y0 + 1.6, 0), 0.16, suit)                          # helmet
+	_box(b, Vector3(0, y0 + 1.61, -0.12), Vector3(0.24, 0.1, 0.1), visor)    # visor (faces -z)
+	_box(b, Vector3(0, y0 + 1.3, -0.15), Vector3(0.2, 0.06, 0.02), visor)    # chest light
+	return root
+
+
+## Pose a crew figure: "walk" swings arms and legs with the stride (speed in
+## m/s, t = time), "sit" bends the legs forward at a console, "work" swings
+## the arms as when fixing something.
+static func crew_pose(fig: Node3D, pose: String, speed: float, t: float) -> void:
+	var swing := 0.0
+	if pose == "walk":
+		swing = sin(t * 9.0) * clampf(speed / 4.0, 0.0, 1.0) * 0.7
+	for side in [-1, 1]:
+		var leg: Node3D = fig.get_node_or_null("Leg%d" % side)
+		var arm: Node3D = fig.get_node_or_null("Arm%d" % side)
+		if leg == null:
+			continue
+		if pose == "sit":
+			leg.rotation.x = PI / 2.0
+			arm.rotation.x = PI / 3.0
+		elif pose == "work":
+			leg.rotation.x = 0.0
+			arm.rotation.x = 1.2 + sin(t * 10.0 + side) * 0.35
+		else:
+			leg.rotation.x = swing * side
+			arm.rotation.x = -swing * side * 0.8

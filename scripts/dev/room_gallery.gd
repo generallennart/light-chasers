@@ -1,0 +1,120 @@
+extends Node3D
+## Dev picture of every room's machinery and the FTL states, for reviews:
+##   godot --path . res://scripts/dev/room_gallery.tscn -- --out=/tmp/rooms.png [--states]
+## Each 3 m cell gets a floor, the machinery and its floor icon, like inside
+## a ship. --states shows one room OK, damaged, broken, on fire and breached.
+
+const TYPES := ["helm", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd",
+	"medbay", "clone", "pod", "o2", "scanner", "extinguisher", "hatch", "cargo"]
+const T := ShipInterior.TILE
+
+
+func _ready() -> void:
+	var states := "--states" in OS.get_cmdline_user_args()
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.05, 0.06, 0.09)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.35, 0.38, 0.45)
+	env.environment = e
+	add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-1.0, 0.6, 0)
+	sun.light_energy = 0.5
+	add_child(sun)
+	var list := []
+	if states:
+		for s in ["ok", "damaged", "broken", "fire", "breach"]:
+			list.append(["reactor", s])
+		for s in ["ok", "broken"]:
+			list.append(["thruster", s])
+		list.append(["o2", "breach"])
+	else:
+		for t in TYPES:
+			list.append([t, "ok"])
+	var cols := 4
+	for k in list.size():
+		var pos := Vector3((k % cols) * T * 1.15, 0, (k / cols) * T * 1.15)
+		print("room ", list[k][0]); _room(list[k][0], list[k][1], pos)
+	var cam := Camera3D.new()
+	var rows := ceili(list.size() / float(cols))
+	var mid := Vector3((cols - 1) * T * 1.15 * 0.5, 0, (rows - 1) * T * 1.15 * 0.5)
+	cam.position = mid + Vector3(0, T * rows * 1.25, T * rows * 0.75)
+	add_child(cam)
+	cam.look_at(mid, Vector3.UP)
+	cam.fov = 50.0
+	for i in 40:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var out := "/tmp/rooms.png"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			out = a.trim_prefix("--out=")
+	get_viewport().get_texture().get_image().save_png(out)
+	get_tree().quit(0)
+
+
+func _room(type: String, state: String, pos: Vector3) -> void:
+	var floor_m := StandardMaterial3D.new()
+	floor_m.albedo_color = Color("3a3f4a").lerp(RoomArt.accent(type), 0.16)
+	var f := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(T, 0.2, T)
+	f.mesh = bm
+	f.material_override = floor_m
+	f.position = pos - Vector3(0, 0.1, 0)
+	add_child(f)
+	var wall := StandardMaterial3D.new()
+	wall.albedo_color = Color(0.22, 0.24, 0.28)
+	for side in [Vector3(0, 0, -1), Vector3(-1, 0, 0)]:
+		var w := MeshInstance3D.new()
+		var wm := BoxMesh.new()
+		wm.size = Vector3(0.2, 1.5, T) if side.x != 0 else Vector3(T, 1.5, 0.2)
+		w.mesh = wm
+		w.material_override = wall
+		w.position = pos + side * T * 0.5 + Vector3(0, 0.75, 0)
+		add_child(w)
+	var m := RoomArt.machine(type, Vector2i(1, 1), RoomArt.metal(0), Clarity.hull(0))
+	(m.root as Node3D).position = pos
+	add_child(m.root)
+	var icon := RoomArt.floor_icon(type, 1.25)
+	icon.root.position = pos + Vector3(-T * 0.18, 0, T * 0.22)
+	add_child(icon.root)
+	var light := OmniLight3D.new()
+	light.position = pos + Vector3(0, 1.2, 0)
+	light.omni_range = T * 1.6
+	light.light_energy = 0.9
+	light.light_color = Color(1.0, 0.95, 0.85)
+	add_child(light)
+	var frac: float = {"ok": 1.0, "damaged": 0.4, "broken": 0.0}.get(state, 1.0)
+	RoomArt.set_working(m, frac, true, 0.0)
+	RoomArt.set_icon_state(m_icon_state(icon), state, 0.0)
+	if state == "broken":
+		var sp := RoomArt.sparks()
+		sp.position = pos + Vector3(0, 0, -T * 0.2)
+		add_child(sp)
+		(sp.get_node("Flash") as OmniLight3D).light_energy = 2.0
+		light.light_color = Color(0.75, 0.85, 1.0)
+	if state == "fire":
+		var fx := RoomArt.fire(T)
+		fx.position = pos
+		add_child(fx)
+	if state == "breach":
+		var bx := RoomArt.breach(T)
+		bx.position = pos + Vector3(T * 0.2, 0, T * 0.15)
+		add_child(bx)
+		floor_m.emission_enabled = true
+		floor_m.emission = Color(0.15, 0.3, 1.0) * 0.5
+	var lab := Label3D.new()
+	lab.text = type.to_upper() + ("" if state == "ok" else "  " + state.to_upper())
+	lab.font_size = 40
+	lab.pixel_size = 0.006
+	lab.outline_size = 8
+	lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lab.position = pos + Vector3(0, 1.9, -T * 0.2)
+	add_child(lab)
+
+
+func m_icon_state(icon: Dictionary) -> Dictionary:
+	return icon

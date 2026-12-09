@@ -26,6 +26,7 @@ const FIRE_CREW_DAMAGE := 8.0      # crew HP per second standing in fire
 const FIRE_SPREAD_TIME := 8.0      # seconds between spread attempts
 const FIRE_SPREAD_CHANCE := 0.4
 const EXTINGUISH_TIME := 7.5       # seconds of bare-handed R to put a full fire out (2.5 s with an extinguisher)
+const EXTINGUISH_TIME_TOOL := 2.5  # with a tool (extinguisher in hand, repair drones)
 const PATCH_TIME := 4.0            # seconds of R to seal a breach
 const O2_BREACH_DRAIN := 18.0     # percent per second in the breached room
 const O2_FIRE_USE := 3.0           # fire burns the room's air
@@ -167,7 +168,7 @@ static func work(s: Node, local: Vector3, delta: float, extinguisher := false) -
 			near.append(t + d)
 	for n in near:
 		if s.fires.has(n):
-			_set_fire(s, n, s.fires[n] - delta / EXTINGUISH_TIME * (Defs.EXTINGUISHER_MULT if extinguisher else 1.0))
+			_set_fire(s, n, s.fires[n] - delta / (EXTINGUISH_TIME_TOOL if extinguisher else EXTINGUISH_TIME))
 			return true
 	for n in near:
 		if s.breaches.has(n) and s.breaches[n] < 1.0:
@@ -214,7 +215,7 @@ static func crew_damage(s: Node, local: Vector3) -> float:
 static func bot_crew(s: Node, delta: float) -> void:
 	if not s.fires.is_empty() and randf() < delta * 2.0:
 		var t: Vector3i = s.fires.keys().pick_random()
-		_set_fire(s, t, s.fires[t] - 0.5 * delta / EXTINGUISH_TIME * Defs.EXTINGUISHER_MULT * 3.0)
+		_set_fire(s, t, s.fires[t] - 0.5 * delta / EXTINGUISH_TIME_TOOL * 3.0)
 	if not s.breaches.is_empty() and randf() < delta * 2.0:
 		var b: Dictionary = s.breaches.duplicate()
 		var t: Vector3i = b.keys().pick_random()
