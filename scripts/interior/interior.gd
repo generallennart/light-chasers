@@ -982,7 +982,7 @@ func _update_near_labels() -> void:
 ## Machinery you cannot walk through (client side: you move yourself, the
 ## host trusts it). Pieces near a doorway or hatch stay walk-through so no
 ## machine can wall a door off. Knob: MACHINES_SOLID.
-const MACHINES_SOLID := true
+const MACHINES_SOLID := false   # FloorPlan "x" spots are the solid machinery now (layouts); mesh solids disagreed with them (QA r2: trapped in the Vanguard bridge)
 var _solids: Dictionary = {}   # Vector3i tile -> Array[Rect2] (interior x/z)
 
 
