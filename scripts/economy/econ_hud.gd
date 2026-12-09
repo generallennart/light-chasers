@@ -179,6 +179,23 @@ func _draw() -> void:
 	var is_docked: bool = docked != null and econ().docked_base(docked) != null
 	if is_docked:
 		rows = 4
+	# Calm flight: one compact line (G's "focus on play"). The full block
+	# shows at a yard, with cargo aboard, with the shipyard panel or map
+	# open, or while Alt is held (clarity HUD pass, v1).
+	var cargo := 0.0
+	if not mine_e.is_empty():
+		cargo = float(mine_e[0]) + float(mine_e[1]) + float(mine_e[2]) + float(mine_e[3])
+	var mr = econ().arena.get("match_rules")
+	var gh = mr.get("_hud") if mr != null else null
+	var map_open: bool = gh != null and gh.get("map_mode") != null and int(gh.map_mode) != 0
+	var full: bool = is_docked or _panel.visible or cargo >= 1.0 or map_open or Input.is_key_pressed(KEY_ALT)
+	if not full:
+		draw_rect(Rect2(x - 12, 4, 250, 26), Color(0.03, 0.04, 0.07, 0.6))
+		Clarity.top_reserved = 30.0
+		var xe := _row(x, y, "TEAM", ref, raw)
+		_text(Vector2(xe + 8, y), "Alt: details", DIM, 12)
+		_draw_jobs_and_notices(snap, team)
+		return
 	draw_rect(Rect2(x - 12, 4, 430, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	_row(x, y, "TEAM STORE", ref, raw)
@@ -207,6 +224,10 @@ func _draw() -> void:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
 			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing", DIM, 13)
+	_draw_jobs_and_notices(snap, team)
+
+
+func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
 	for j in snap.jobs:

@@ -48,6 +48,9 @@ const CP_MODES := [
 ## Storage squares per 3 m cell (vision 2026-12-09: a small part is 2x2
 ## squares). Knob in case G meant one square per cell.
 const SQUARES_PER_CELL := 4
+## Directions with no thruster still get this share of forward acceleration
+## (manoeuvring jets), so a ship can always brake and sidestep a little.
+const RCS_FLOOR := 0.3
 
 ## Storage squares a part holds (0 if it is not storage).
 static func squares(t: String) -> int:

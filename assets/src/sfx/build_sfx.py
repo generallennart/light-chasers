@@ -167,3 +167,21 @@ out("repair_loop", [[L(OC + "TOOLPowr_PowerTool_OS_04.ogg", start=3.0, dur=3.0, 
 out("interior_hum_loop", [[L(OC + "AMBInd_RoomToneMachineRoom_LOOP_01.ogg", start=5.0, dur=12.0, fin=0.5, fout=0.5)]], loop=True)
 out("thruster_loop", [[L(K + "thruster_fire_001.ogg", start=1.3, dur=3.4, fin=0.2, fout=0.2), L(K + "space_engine_low_000.ogg", start=0.5, dur=3.4, gain=-6, fin=0.2, fout=0.2)]], loop=True)
 out("ambient_space", [[L(K + "space_engine_low_003.ogg", dur=5.0, gain=-3, lp=600, fin=0.5, fout=0.5), L(LOOPS + "ambient_01.ogg", dur=5.0, gain=-6, fin=0.5, fout=0.5)]], loop=True)
+
+# ---- crew hands, supply and builder (v1) -----------------------------------------------------
+# FTL/Cosmoteer: tactile, short and dry; a mechanical click on every action, an electric
+# rise where energy moves. Layers stay quiet so they sit under combat.
+out("pickup", [[L(OC + "CLOTHMvmt_MovementWithGear_OS_0%d.ogg" % i, dur=0.45, fout=0.2), L(OC + "MECHSwtch_SwitchSmallOn_OS_0%d.ogg" % (1 + i % 2), at=0.08, gain=-6)] for i in (1, 2, 3)])
+out("put_down", [[L(OC + "METLImpt_MetalObjDrop_OS_0%d.ogg" % i, dur=0.5, pitch=0.85, lp=5000, fout=0.2)] for i in (1, 2, 3)])
+out("plug_in", [[L(OC + "MECHLock_DoorLockKey_OS_0%d.ogg" % i, dur=0.6, fout=0.2), L(OC + "UIMisc_Powerup_OS_02.ogg", at=0.18, dur=0.9, gain=-7, fout=0.4)] for i in (1, 2)])
+out("charge_loop", [[L(OC + "MACHMisc_MachineHum_LOOP_02.ogg", start=6.0, dur=4.0, pitch=1.35, hp=180, gain=0, fin=0.3, fout=0.3),
+                     L(EL + "powerdown.wav", rev=True, dur=1.0, gain=-24, hp=900, at=1.5, fout=0.4)]], loop=True)
+out("cell_ready", [[L(OC + "UIAlert_Notification_OS_03.ogg", fout=0.2), L(OC + "MECHSwtch_SwitchSmallOff_OS_01.ogg", gain=-8)]])
+out("power_off", [[L(OC + "MACHFan_FanOff_OS_01.ogg", start=0.0, dur=1.6, gain=0, fout=0.8), L(EL + "powerdown.wav", gain=-4, fout=0.5)]])
+out("man_station", [[L(OC + "MECHSwtch_SwitchSmallOn_OS_0%d.ogg" % i, fout=0.05), L(OC + "MOTRSrvo_Servo_OS_01.ogg", start=0.2, dur=0.45, gain=-10, fout=0.2)] for i in (1, 2)])
+out("extinguish_loop", [[L(LOOPS + "noise_01.ogg", start=2.0, dur=3.0, hp=1800, lp=9000, fin=0.2, fout=0.2), L(OC + "MACHInd_Hydraulic_OS_01.ogg", start=1.0, dur=3.0, gain=-14, hp=400, fin=0.2, fout=0.2)]], loop=True)
+out("build_place", [[L(OC + "METLImpt_MetalHitSurface_OS_0%d.ogg" % i, dur=0.35, pitch=1.15, fout=0.15), L(OC + "MECHLock_DoorLockKey_OS_03.ogg", dur=0.3, gain=-8, fout=0.1)] for i in (1, 2, 3, 4)])
+out("build_remove", [[L(OC + "WHSH_WhooshSmall_OS_0%d.ogg" % i, dur=0.35, gain=-4, fout=0.15), L(OC + "MECHSwtch_SwitchSmallOff_OS_02.ogg", gain=-4)] for i in (1, 2, 3)])
+out("build_invalid", [[L(OC + "UIAlert_ScifiTraditionalError_OS_01.ogg", dur=0.7, fout=0.3)]])
+out("ui_hover", [[L(OC + "UIClick_ScifiTraditionalOpen_OS_01.ogg", dur=0.12, pitch=1.2, gain=-10, fout=0.05)]])
+out("ui_back", [[L(OC + "UIClick_ScifiTraditionalBack_OS_01.ogg", fout=0.05)]])

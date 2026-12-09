@@ -35,5 +35,18 @@
  "thruster_loop": -13.0,
  "ui_click": -19.6,
  "ui_lock": -13.3,
- "ui_volley_ready": -14.0
+ "ui_volley_ready": -14.0,
+ "pickup": -22.0,
+ "put_down": -21.0,
+ "plug_in": -18.0,
+ "charge_loop": -26.0,
+ "cell_ready": -19.0,
+ "power_off": -16.0,
+ "man_station": -21.0,
+ "extinguish_loop": -22.0,
+ "build_place": -19.0,
+ "build_remove": -21.0,
+ "build_invalid": -20.0,
+ "ui_hover": -26.0,
+ "ui_back": -20.0
 }

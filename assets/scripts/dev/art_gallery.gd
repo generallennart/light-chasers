@@ -34,7 +34,11 @@ func _ready() -> void:
 		"ship": _ship()
 		"shots": _shots()
 		"crew": _crew()
+		"poses": _poses()
+		"station": _station()
 		"room": _room()
+		"cutaway": _cutaway()
+		"icons": _icons()
 
 
 func _env(bg := Color("0b0d14")) -> void:
@@ -191,6 +195,9 @@ func _ship() -> void:
 
 func _process(_delta: float) -> void:
 	frames += 1
+	if mode == "icons":
+		_icon_step()
+		return
 	if frames == shot_at and mode != "fx":
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(out)
@@ -241,6 +248,98 @@ func _crew() -> void:
 	cam.fov = 50
 
 
+func _station() -> void:
+	WorldArt.build(root3d, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.6, 0.6)})
+	var st := StationArt.merchant()
+	root3d.add_child(st)
+	var d := 150.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dist="):
+			d = float(a.substr(7))
+	cam.position = Vector3(0.5, 0.35, 1.0).normalized() * d
+	cam.look_at(Vector3.ZERO)
+	cam.fov = 50
+	cam.far = 20000
+
+
+func _poses() -> void:
+	# Close-camera check: every work pose with its prop, plus rack and socket.
+	# --view=side|back|top
+	WorldArt.build(root3d, {"mood": "common", "seed": 7})
+	var floor := MeshInstance3D.new()
+	var fb := BoxMesh.new()
+	fb.size = Vector3(14, 0.1, 6)
+	floor.mesh = fb
+	floor.position.y = -0.95
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.32, 0.33, 0.35)
+	floor.material_override = fm
+	root3d.add_child(floor)
+	var rows := [["", 0.0, "", ""], ["", 1.0, "", ""], ["shoulder", 0.6, "cell", "shoulder"],
+		["shoulder", 0.0, "crate", "shoulder"], ["plug", 0.7, "cell", "hand_r"],
+		["repair", 0.0, "repair_tool", "hand_r"], ["extinguish", 0.0, "extinguisher", "carry"],
+		["sit", 0.0, "", ""]]
+	for i in rows.size():
+		var r: Array = rows[i]
+		var av := Art.avatar(i % 3)
+		root3d.add_child(av.root)
+		av.root.position.x += (i - 3.5) * 1.3
+		av.root.rotation.y = PI * 0.82
+		Art.avatar_pose(av, 1.0, r[1], r[0])
+		if r[2] != "":
+			var pr := Art.prop(r[2])
+			if r[2] == "cell":
+				Art.prop_set_charge(pr, 0.6)
+			Art.avatar_hold(av, pr, r[3])
+	var rack := Art.cell_rack(4)
+	rack.position = Vector3(-2.0, -0.9, -2.0)
+	rack.rotation.y = PI
+	Art.rack_set(rack, [1.0, 0.45, -1.0, 0.1])
+	root3d.add_child(rack)
+	for k in 2:
+		var sock := Art.cell_socket(4)
+		sock.position = Vector3(-0.6 + k * 0.6, 0.2, -2.0)
+		Art.socket_set(sock, 3 if k == 0 else 0, 4, k == 1)
+		sock.rotation.y = PI
+		root3d.add_child(sock)
+	var n := 0
+	for nm in ["ammo_shell", "ammo_rocket", "crate", "extinguisher", "repair_tool", "cell"]:
+		var pr := Art.prop(nm)
+		pr.position = Vector3(3.0 + n * 0.55, -0.6, -1.6)
+		root3d.add_child(pr)
+		n += 1
+	var view := "side"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--view="):
+			view = a.substr(7)
+	match view:
+		"top":
+			cam.position = Vector3(0, 9, 3)
+		"fixtures":
+			cam.position = Vector3(-1.0, 1.3, 0.6)
+			cam.look_at(Vector3(-1.2, -0.1, -2.0))
+			cam.fov = 50
+			for c in root3d.get_children():
+				if c is Node3D and c.name.contains("Crew"):
+					c.visible = false
+			return
+		"behind":
+			# the close crew camera: behind and above the carrying crew
+			cam.position = Vector3(-1.2, 2.2, -2.2)
+			cam.look_at(Vector3(-1.3, 0.0, 0.3))
+			cam.fov = 50
+			return
+		"close":
+			cam.position = Vector3(0.6, 0.6, 2.6)
+			cam.look_at(Vector3(0.0, 0.0, 0))
+			cam.fov = 40
+			return
+		_:
+			cam.position = Vector3(0, 1.4, 6.8)
+	cam.look_at(Vector3(0, -0.3, -0.6))
+	cam.fov = 55
+
+
 func _room() -> void:
 	# A burning room tile with smoke and a crew member, for the interior look.
 	WorldArt.build(root3d, {"mood": "common", "seed": 7})
@@ -267,3 +366,72 @@ func _room() -> void:
 	cam.position = Vector3(0, 1.2, 7.5)
 	cam.look_at(Vector3(0, -0.2, 0))
 	cam.fov = 55
+
+
+func _cutaway() -> void:
+	# Every part as the builder shows it with the roof off: --only=a,b
+	_env()
+	var types: Array = []
+	for t in Defs.MODULES.keys():
+		if not Defs.MODULES[t].get("hidden", false):
+			types.append(t)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			types = Array(a.substr(7).split(","))
+	var cols := 8
+	for i in types.size():
+		var sz: Vector3i = Defs.MODULES[types[i]].get("size", Vector3i.ONE)
+		var n := BuilderArt.cutaway(types[i], 0, Vector3.FORWARD, sz)
+		n.position = Vector3((i % cols - (cols - 1) / 2.0) * 3.4, 0, (i / cols) * 3.4)
+		root3d.add_child(n)
+		var lab := Label3D.new()
+		lab.text = types[i]
+		lab.font_size = 40
+		lab.pixel_size = 0.004
+		lab.rotation.x = -PI / 2.0
+		lab.position = n.position + Vector3(0, -0.45, 1.15)
+		root3d.add_child(lab)
+	var rows := int(ceil(types.size() / float(cols)))
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(cols * 3.4 * 0.6, rows * 3.4 + 2.0)
+	cam.position = Vector3(0, 30, (rows - 1) * 3.4 / 2.0 + 6.0)
+	cam.look_at(Vector3(0, 0, (rows - 1) * 3.4 / 2.0))
+
+
+# Top-down 128 px icon per part type (transparent) for the builder's 2D grid:
+# --mode=icons --out=DIR
+var _icon_types: Array = []
+var _icon_i := -1
+var _icon_node: Node3D
+
+
+func _icons() -> void:
+	_env()
+	get_viewport().transparent_bg = true
+	get_window().size = Vector2i(256, 256)
+	for t in Defs.MODULES.keys():
+		_icon_types.append(t)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.position = Vector3(0, 20, 0.001)
+	cam.look_at(Vector3.ZERO)
+
+
+func _icon_step() -> void:
+	if frames % 4 != 0:
+		return
+	if _icon_i >= 0 and _icon_node:
+		var img := get_viewport().get_texture().get_image()
+		img.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+		DirAccess.make_dir_recursive_absolute(out)
+		img.save_png(out.path_join(_icon_types[_icon_i] + ".png"))
+		_icon_node.queue_free()
+	_icon_i += 1
+	if _icon_i >= _icon_types.size():
+		print("saved icons ", _icon_types.size(), " to ", out)
+		get_tree().quit()
+		return
+	var t: String = _icon_types[_icon_i]
+	var sz: Vector3i = Defs.MODULES[t].get("size", Vector3i.ONE)
+	_icon_node = BuilderArt.cutaway(t, 0, Vector3.FORWARD, sz)
+	root3d.add_child(_icon_node)
+	cam.size = float(maxi(sz.x, sz.z)) * 1.02
