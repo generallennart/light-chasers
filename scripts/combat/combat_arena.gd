@@ -537,7 +537,12 @@ func request_sit() -> void:
 func nearest_free_seat(s: Node, local: Vector3) -> String:
 	var best := ""
 	var best_d := Interior.REACH
+	var deck := Interior.tile_of(local).y
 	for seat in s.seats():
+		# Only stations on your own deck (QA r4: at a ladder F seated you at
+		# the gun on the deck above).
+		if Interior.seat_tile(s, seat).y != deck:
+			continue
 		var center := Interior.tile_center(Interior.seat_tile(s, seat))
 		var d := Vector2(center.x - local.x, center.z - local.z).length()
 		if d <= best_d and not seat_taken(s.ship_id, seat):
@@ -2690,6 +2695,25 @@ func _run_crew_test() -> void:
 					any_door = true
 			if not any_door:
 				fails.append("sabotage did nothing")
+	# Every preset: ladders climb both ways; F at a ladder foot never seats you
+	# on another deck (QA r4, Ranger).
+	for dn in DesignLib.names():
+		var lid: int = _next_ship_id
+		_next_ship_id += 1
+		_spawner.spawn({"id": lid, "team": 0, "design": dn, "design_data": DesignLib.get_design(dn), "slot": 0, "pos": Vector3(0, 1200, 0), "yaw": 0.0})
+		var ls = ships.get(lid)
+		if ls == null:
+			continue
+		for p in Interior.ladder_audit(ls):
+			fails.append("%s %s" % [dn, p])
+		for t in Interior.tiles(ls):
+			if Interior.has_ladder(ls, t, 1):
+				var foot: Vector3 = Interior.tile_center(t) + (Interior.ladder_spot_of(ls, t)[0] as Vector3)
+				var st := nearest_free_seat(ls, foot)
+				if st != "" and Interior.seat_tile(ls, st).y != t.y:
+					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
+		ships.erase(lid)
+		ls.queue_free()
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
