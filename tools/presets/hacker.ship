@@ -1,0 +1,12 @@
+name: Hacker
+const: HACKER
+category: Test
+size: 
+note: Hacking shuttle: a probe switches off the declared system until the enemy crew tears it off; lasers to finish.
+deck 0:
+LpPpLp
+h H h 
+J R R 
+h R R 
+T h T 
+T . T 

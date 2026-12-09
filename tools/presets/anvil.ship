@@ -1,0 +1,25 @@
+name: Anvil
+const: ANVIL
+category: Test
+size: M
+note: Big-part test ship: big reactor, big shield, big thrusters.
+deck 1:
+. . . . . 
+. . . . . 
+L1. . . L1
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+deck 0:
+. Lp^fLp. 
+/fh H h /r
+h r r r h 
+h r r r h 
+h r r r h 
+slslh B h 
+slslm B h 
+t t h t t 
+t t . t t 

@@ -154,8 +154,14 @@ static func normalize(d: Dictionary) -> Dictionary:
 			for c in out.cells:
 				if c[1] == int(xyz[0]) and c[2] == int(xyz[1]) and c[3] == int(xyz[2]):
 					c[5] = str(out.facings[k])
+		for k in out.get("rots", {}):
+			var xyz2: PackedStringArray = str(k).split(",")
+			for c in out.cells:
+				if c[1] == int(xyz2[0]) and c[2] == int(xyz2[1]) and c[3] == int(xyz2[2]):
+					c[6] = int(out.rots[k])
 	out.erase("layers")
 	out.erase("facings")
+	out.erase("rots")
 	var cells: Array = []
 	for c in out.get("cells", []):
 		var e: Array = [str(c[0]), int(c[1]), int(c[2]), int(c[3]), str(c[4]) if c.size() > 4 else "",
@@ -192,8 +198,8 @@ static func cells_from_layers(layers: Dictionary) -> Array:
 				var facing := ""
 				if is_weapon(part):
 					seat = SEAT_CODES.get(code[1], "helm")
-				elif Defs.family(part) == "shield":
-					facing = FACING_CODES.get(code[1], "")
+				elif not facings_for(part).is_empty():
+					facing = FACING_CODES.get(code[1], "")   # shields, thrusters, wedges
 				out.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing,
 					1 if code[1] == "t" else 0, code[1] == "g"])
 	return out

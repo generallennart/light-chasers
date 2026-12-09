@@ -1,0 +1,22 @@
+name: Wasp
+const: WASP
+category: Boarding
+size: M
+note: Boarding corvette: two pods, pilot lasers, a gunner's laser on top. Job: put two boarders on an enemy. Weakness: weak once the pods are gone.
+facing 1,1,0: front
+deck 1:
+. . . . . 
+. . . . . 
+. . . . . 
+. . . L1. 
+. . . . . 
+. . . . . 
+. . . . . 
+deck 0:
+Lp. ^f. Lp
+h h H h h 
+O h m h O 
+O R R h O 
+h R R B h 
+T Q h B T 
+T . . . T 

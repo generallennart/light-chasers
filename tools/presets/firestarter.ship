@@ -1,0 +1,12 @@
+name: Firestarter
+const: FIRESTARTER
+category: Test
+size: 
+note: FTL bomber shuttle: fire bombs and a breach bomb. Slow shots that point defence can stop.
+deck 0:
+FpbpFp
+h H h 
+J R R 
+h R R 
+T h T 
+T . T 

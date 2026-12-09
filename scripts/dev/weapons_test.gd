@@ -6,14 +6,14 @@ extends "res://scripts/dev/systems_test.gd"
 
 const W_DESIGNS := {
 	# A cannon on the nose (gun1), outward = forward.
-	"ArcTest": {"name": "ArcTest", "layers": {0: ["h C1h ", "h H h ", "T R T "]}},
+	"ArcTest": {"name": "ArcTest", "layers": {0: ["h C1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	# Heavy laser blaster (1x2) on the nose.
-	"TwinTest": {"name": "TwinTest", "layers": {0: ["h w1h ", "h + h ", "h H h ", "T R T "]}},
-	"Wall": {"name": "Wall", "layers": {0: ["h h h ", "h h h ", "h h h ", "h H h ", "T R T "]}},
-	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # ", "h h h ", "h h h ", "h H h ", "T R T "]}},
-	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h ", "h H h ", "T R T "]}},
-	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lp", "h H h ", "T R T "]}},
-	"Flak": {"name": "Flak", "layers": {0: ["h a h ", "h + h ", "h H h ", "T R T "]}},
+	"TwinTest": {"name": "TwinTest", "layers": {0: ["h w1h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"Wall": {"name": "Wall", "layers": {0: ["h h h h ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # # ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lph ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
 

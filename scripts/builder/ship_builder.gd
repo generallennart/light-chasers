@@ -2405,8 +2405,9 @@ func _new() -> void:
 	doors.clear()
 	_door_off.clear()
 	cells[Vector3i(0, 0, -1)] = ["helm", "", "", 0, false]
-	cells[Vector3i(0, 0, 0)] = ["reactor", "", "", 0, false]
-	cells[Vector3i(0, 0, 1)] = ["thruster", "", "", 0, false]
+	# Reactor 2x2 (x -1..0, z 0..1), thruster 1x2 behind it (z 2..3).
+	cells[Vector3i(-1, 0, 0)] = ["reactor", "", "", 0, false]
+	cells[Vector3i(0, 0, 2)] = ["thruster", "", "", 0, false]
 	_rebuild_owner()
 	_reskin()
 	design_name = "My ship"
@@ -2548,7 +2549,7 @@ func _selftest() -> void:
 	# Auto skin: armour hugs the helm, thruster exhaust stays open.
 	if not cells.has(Vector3i(1, 0, 0)) or cells[Vector3i(1, 0, 0)][0] != "armor":
 		fails.append("auto skin laid no armour beside the reactor")
-	if cells.has(Vector3i(0, 0, 2)):
+	if cells.has(Vector3i(0, 0, 4)):
 		fails.append("auto skin blocked the thruster exhaust")
 	_set_tool("laser")
 	_set_seat("gun3")

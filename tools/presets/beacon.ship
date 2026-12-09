@@ -1,0 +1,58 @@
+name: Beacon
+const: BEACON
+category: Behemoth
+size: S
+note: Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow.
+facing -2,1,-1: front
+facing 4,1,-1: front
+facing -2,1,2: left
+facing 4,1,2: right
+facing -2,-1,-1: left
+facing 4,-1,-1: right
+facing -2,-1,2: back
+facing 4,-1,2: back
+deck 1:
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . Lp. Lp. Lp. . . 
+. . . . . . . . . . . . 
+. . . g1. . . . . g1. . 
+. . . g1. # # # . g1. . 
+. . . . . # D # . . . . 
+. . . v2. # # # . v2. . 
+. . . v2. . . . . v2. . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+deck 0:
+. . . . /f^f^f/r. . . . 
+. . . /f# # # # /r. . . 
+. . /f# h X X X h # /r. 
+# D Sfh h X X X h SfD # 
+# h Sfh B X X X h Sfh # 
+# h h h B h R R h M M # 
+Slh O h h h R R h M M Sr
+Slh O h Q Q h h h h h Sr
+# h h W W h R R h B h # 
+# m h W W h R R h B O # 
+# D h M M h R R h i O # 
+# h h M M h R R h h h # 
+# T T h T T T T h T T # 
+. T T . T T T T . T T . 
+deck -1:
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . w3. . . . . w3. . 
+. . . w3. # # # . w3. . 
+. . . . . # D # . . . . 
+. . . C4. # # # . C4. . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
+. . . . . . . . . . . . 
