@@ -295,25 +295,72 @@ func _run() -> void:
 	_check(_hp(a) < near_hp - 1.0, "a dying thruster pops and dents its neighbours")
 
 
-## --arc-report: for every preset, how many guns can fire straight along their
-## facing (blocked ones face into their own hull). Info for the builder.
+## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
+## "thrusters being allowed to point into the ship" was a bare-minimum fail).
+## Per preset: each gun's arc cone sampled for own-part blocking (centre line
+## must be clear, at least ARC_MIN_CLEAR of the cone open), pilot guns clear
+## ahead, thruster exhaust clear, DesignLib.check errors. Prints one line per
+## preset and AUDIT PASS/FAIL; quits 1 on failure.
+const ARC_MIN_CLEAR := 0.5
+
 static func arc_report(arena_node: Node) -> void:
 	var base := Vector3(0, 900, 0)
+	var bad_total := 0
+	var hard_words := ["faces into its own hull", "exhaust", "buried", "blocked by a part in front"]
 	for name in DesignLib.names():
 		var d: Dictionary = DesignLib.get_design(name)
+		var problems := []
+		var chk: Dictionary = DesignLib.check(d)
+		for e in chk.errors:
+			problems.append("ERROR " + e)
+		for w in chk.warnings:
+			for hw in hard_words:
+				if hw in w:
+					problems.append(w)
+					break
 		var id: int = arena_node._next_ship_id
 		arena_node._next_ship_id += 1
 		arena_node._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": d, "slot": 0, "pos": base, "yaw": 0.0})
 		var s = arena_node.ships[id]
 		var n := 0
-		var bad := []
+		var cover_sum := 0.0
 		for i in s.types.size():
-			if not Defs.MODULES[s.types[i]].has("weapon"):
+			if not Defs.MODULES[s.types[i]].has("weapon") or s.hp[i] <= 0.0:
 				continue
 			n += 1
-			var dir: Vector3 = s.global_basis * Gunnery.gun_dir(s, i)
-			if Gunnery.blocker(s, i, dir) >= 0:
-				bad.append("%s@%s" % [s.types[i], str(s.cells[i])])
-		print("ARC %-14s guns %2d blocked %2d %s" % [name, n, bad.size(), ", ".join(bad)])
+			var cov := arc_clear(s, i)
+			cover_sum += cov.y
+			if cov.x > 0.5:
+				problems.append("%s@%s centre line blocked by own part" % [s.types[i], str(s.cells[i])])
+			elif cov.y < ARC_MIN_CLEAR:
+				problems.append("%s@%s only %d%% of its arc is clear" % [s.types[i], str(s.cells[i]), roundi(cov.y * 100.0)])
+		print("AUDIT %-14s guns %2d  mean arc clear %3d%%  %s" % [name, n, roundi(100.0 * cover_sum / maxf(1.0, n)),
+			"OK" if problems.is_empty() else "FAIL: " + "; ".join(problems)])
+		bad_total += 0 if problems.is_empty() else 1
 		arena_node.ships.erase(id)
 		s.queue_free()
+	print("AUDIT %s (%d presets failing)" % ["PASS" if bad_total == 0 else "FAIL", bad_total])
+	arena_node.set_meta("audit_failed", bad_total > 0)
+
+
+## Gun i: x = 1 if its centre line is blocked, y = share of its cone (sampled)
+## that no own part blocks.
+static func arc_clear(s: Node, i: int) -> Vector2:
+	var f: Vector3 = Gunnery.gun_dir(s, i)
+	var arc := deg_to_rad(minf(Gunnery.arc_deg(s.types[i]), 179.0))
+	var side := f.cross(Vector3.UP if absf(f.y) < 0.9 else Vector3.RIGHT).normalized()
+	var up := side.cross(f).normalized()
+	var total := 0
+	var clear := 0
+	var centre := 1.0 if Gunnery.blocker(s, i, s.global_basis * f) >= 0 else 0.0
+	for ring in [0.33, 0.66, 1.0]:
+		for k in 12:
+			var a := TAU * k / 12.0
+			var off := (side * cos(a) + up * sin(a) * Defs.ARC_VERTICAL) * tan(arc * ring) if arc * ring < 1.5 else (side * cos(a) + up * sin(a)) * 10.0
+			var dir: Vector3 = (f + off).normalized()
+			if not Gunnery.in_arc(s, i, s.global_basis * dir):
+				continue
+			total += 1
+			if Gunnery.blocker(s, i, s.global_basis * dir) < 0:
+				clear += 1
+	return Vector2(centre, float(clear) / maxf(1.0, float(total)))

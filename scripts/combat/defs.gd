@@ -63,10 +63,10 @@ const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	# Armour soaks a flat amount off every hit (lasers barely scratch it) and
 	# costs a piercing shot ARMOR_PIERCE_COST of its pierce budget.
-	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 20.0},
+	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 12.0},
 	# Cockpit: squishy (G: "cockpits are squishy"); its battery feeds every
 	# gun the pilot fires (scripts/combat/supply.gd).
-	"helm":    {"hp": 140.0,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
+	"helm":    {"hp": 100.0,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
 	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
@@ -85,7 +85,7 @@ const MODULES := {
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
-	"core_s":     {"hp": 90.0, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
+	"core_s":     {"hp": 60.0, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
 		"blast_radius": 1.5, "blast_damage": 90.0},
 	"thruster_s": {"hp": 35.0, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
 		"battery": 4, "pop_damage": 15.0},
@@ -93,8 +93,8 @@ const MODULES := {
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
-	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "wedge"},
-	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "nose"},
+	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
+	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
 	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
@@ -188,7 +188,7 @@ const MODULES := {
 ## Lasers run on power (gun bank "fuel"); cannons and missiles also need ammo.
 const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
-	"laser_lite": {"type": Dmg.LASER, "damage": 24.0, "burst": 2, "burst_gap": 0.14, "speed": 280.0,
+	"laser_lite": {"type": Dmg.LASER, "damage": 32.0, "burst": 2, "burst_gap": 0.14, "speed": 280.0,
 		"charge": 5.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
 	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 300.0,
@@ -392,7 +392,7 @@ const PD_DAMAGE := 4.0
 ## Piercing: armour uses up this many of a shot's pierce; a shot never deals
 ## less than this share of its damage to a part, however thick the armour.
 const ARMOR_PIERCE_COST := 2
-const MIN_DAMAGE_SHARE := 0.15
+const MIN_DAMAGE_SHARE := 0.35
 ## Each further part a piercing shot crosses takes this share of the last.
 const PIERCE_FALLOFF := 0.7
 ## Gun arcs are generous up and down (ships fight roughly level): the vertical

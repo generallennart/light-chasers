@@ -34,7 +34,7 @@ const RECIPES := {
 	# Prototype weapon variants: cheap ~0.6x the S part's value and a bit worse
 	# per value; M ~2.3x value for 2.5x damage, L ~5.5x for 6x (bigger is
 	# better per value, G's rule; scripts/dev/weapons_test.gd checks it).
-	"laser_lite": {"ferrite": 10, "lumen": 8},
+	"laser_lite": {"ferrite": 12, "lumen": 11},
 	"laser_m":  {"ferrite": 42, "lumen": 32},
 	"laser_l":  {"ferrite": 90, "lumen": 80},
 	"cannon_lite": {"ferrite": 20, "lumen": 4},

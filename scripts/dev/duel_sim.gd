@@ -1,0 +1,97 @@
+extends "res://scripts/dev/systems_test.gd"
+## Class-vs-class balance harness (weapons thread). Bot crews fly and fight;
+## each matchup runs N times from mirrored starts.
+##   -- --offline --spectate --duel-sim="Sparrow:Sparrow;Ranger+Ranger:Vanguard"
+##      [--duel-n=4] [--duel-time=240] [--duel-gap=450]
+## Prints one DUEL line per fight and a SUMMARY per matchup: wins each side,
+## median time to the first kill, hull left on the winner.
+
+var _matchups: Array = []
+var _n := 4
+var _limit := 240.0
+var _gap := 450.0
+
+
+func _ready() -> void:
+	Net.settings.bots = 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--duel-sim="):
+			for m in a.trim_prefix("--duel-sim=").split(";", false):
+				var sides := m.split(":")
+				_matchups.append([Array(sides[0].split("+")), Array(sides[1].split("+"))])
+		elif a.begins_with("--duel-n="):
+			_n = int(a.trim_prefix("--duel-n="))
+		elif a.begins_with("--duel-time="):
+			_limit = float(a.trim_prefix("--duel-time="))
+		elif a.begins_with("--duel-gap="):
+			_gap = float(a.trim_prefix("--duel-gap="))
+	await _frames(3)
+	for m in _matchups:
+		await _matchup(m[0], m[1])
+	print("DUEL SIM DONE")
+	get_tree().quit(0)
+
+
+func _matchup(a: Array, b: Array) -> void:
+	var wins := [0, 0, 0]
+	var times := []
+	var hull := []
+	for k in _n:
+		await _clear()
+		arena._projectiles.clear()
+		var flip := k % 2 == 1
+		var sides := [[], []]
+		var base := Vector3(0, 400, 0)
+		for t in 2:
+			var names: Array = a if t == 0 else b
+			for j in names.size():
+				var z := (_gap * 0.5) * (1.0 if (t == 0) != flip else -1.0)
+				var pos := base + Vector3((j - (names.size() - 1) * 0.5) * 70.0, 0, z)
+				var yaw := 0.0 if z > 0.0 else PI
+				sides[t].append(_spawn(t, names[j], pos, yaw))
+		await _frames(2)
+		var t0: float = arena._time
+		var shots0: int = arena._next_proj_id
+		var hits0: int = arena._smoke_hits
+		var winner := 2
+		while arena._time - t0 < _limit:
+			await _frames(30)
+			var alive := [0, 0]
+			for t in 2:
+				for s in sides[t]:
+					if is_instance_valid(s) and s.alive:
+						alive[t] += 1
+			if alive[0] == 0 or alive[1] == 0:
+				winner = 0 if alive[0] > 0 else (1 if alive[1] > 0 else 2)
+				break
+		var secs: float = arena._time - t0
+		var left := 0.0
+		if winner < 2:
+			var tot := 0.0
+			var mx := 0.0
+			for s in sides[winner]:
+				if is_instance_valid(s):
+					for i in s.hp.size():
+						tot += s.hp[i]
+						mx += s.max_hp[i]
+			left = tot / maxf(1.0, mx)
+			times.append(secs)
+			hull.append(left)
+		wins[winner] += 1
+		var hp_left := []
+		for t in 2:
+			var tot2 := 0.0
+			var mx2 := 0.0
+			for s in sides[t]:
+				if is_instance_valid(s):
+					for i in s.hp.size():
+						tot2 += s.hp[i]
+						mx2 += s.max_hp[i]
+			hp_left.append(roundi(100.0 * tot2 / maxf(1.0, mx2)))
+		print("DUEL %s vs %s  #%d  winner %s  %.0f s  winner hull %d%%  shots %d hull hits %d  hull A %d%% B %d%%" % ["+".join(a), "+".join(b), k + 1,
+			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0, hp_left[0], hp_left[1]])
+	times.sort()
+	hull.sort()
+	print("SUMMARY %-22s vs %-22s  A %d  B %d  draw %d  median kill %s s  winner hull %s%%" % ["+".join(a), "+".join(b),
+		wins[0], wins[1], wins[2], str(roundi(times[times.size() / 2])) if times else "-",
+		str(roundi(hull[hull.size() / 2] * 100.0)) if hull else "-"])
