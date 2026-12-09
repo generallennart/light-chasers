@@ -298,7 +298,8 @@ static func register(st: Object) -> void:
 	st.register_sink("shell", func(ship, module, n): return load_ammo(ship, module, n) if ammo_kind(ship.types[module]) == "shell" else 0)
 	st.register_sink("rocket", func(ship, module, n): return load_ammo(ship, module, n) if ammo_kind(ship.types[module]) == "rocket" else 0)
 	st.register_sink("battery", func(ship, module, n): return load_battery(ship, module) if n > 0 else 0)
-	st.register_source("battery", func(ship, module, n): return take_battery(ship, module) if n > 0 else 0)
+	st.register_source("battery", func(ship, module, n): return take_battery(ship, module) if n > 0 else 0,
+		func(ship, module): return battery_ready(ship, module))
 
 
 ## Carried ammo arrives at gun i: how many rounds it still takes.
