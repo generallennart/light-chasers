@@ -3301,8 +3301,8 @@ func _selftest() -> void:
 	# Big shield must be outside: buried, the check says so.
 	_set_tool("shield_l")
 	_set_facing("front")
-	_place(Vector3i(0, 0, -6))
-	cells[Vector3i(1, 0, -7)] = ["armor", "", "", 0, false]   # right in front of its face
+	_place(Vector3i(14, 0, -20))   # clear water: the 3 x 6 shield needs room
+	cells[Vector3i(15, 0, -21)] = ["armor", "", "", 0, false]   # right in front of its face
 	_rebuild_owner()
 	if not DesignLib.check(_design()).errors.any(func(e): return "Big shield" in e):
 		fails.append("a buried big shield was not flagged")
