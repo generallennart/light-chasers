@@ -6,6 +6,7 @@ class_name FarmBot
 
 const HOVER := 28.0       # metres from the rock's surface
 const FULL := 0.95
+const TRIP := 1200.0      # metres a farmer flies happily for a rock
 
 
 ## Whether this ship should farm instead of fight.
@@ -48,7 +49,7 @@ static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictiona
 ## Nearest rock or wreck with material, sticky so the bot does not dither.
 static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var cur: int = ship.get_meta("farm_rock", -1)
-	if cur >= 0 and cur < econ.rock_info.size() and econ.rock_info[cur].amount > 0.5:
+	if cur >= 0 and cur < econ.rock_info.size() and econ.rock_info[cur].amount > 0.5 and econ.asteroids.minable(cur):
 		return [arena.rocks[cur][0], arena.rocks[cur][1]]
 	for w in econ.wreck_list():
 		if w.pos.distance_to(ship.global_position) < 400.0:
@@ -60,6 +61,17 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var fv: float = stock.get("ferrite", 0.0)
 	var vv: float = stock.get("volatiles", 0.0) * EconDefs.MATERIALS.volatiles.value
 	var want := "volatiles" if vv < (fv + vv) * 0.35 else ("ferrite" if vv > (fv + vv) * 0.5 else "")
+	# Ore the base can't take is a wasted trip: a farmer full of it waits at
+	# the dock forever. Room per material at the team's bases (squares
+	# kept free for the refinery count against ore).
+	var room := {}
+	for m in EconDefs.MATERIALS:
+		room[m] = 0.0
+		for b in econ.team_bases(ship.team):
+			var free: int = econ.store().squares_total(b) - econ.store().squares_used(b) - econ.UNLOAD_RESERVE
+			var have: float = econ.store().count(b, Items.ore(m))
+			var partial: float = Items.squares_for(Items.ore(m), have) * Items.per_square(Items.ore(m)) - have
+			room[m] += partial + maxf(0, free) * Items.per_square(Items.ore(m))
 	var best := -1
 	var best_d := INF
 	var g = arena.get("galaxy")
@@ -67,7 +79,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var hold_value: float = econ.capacity(ship) * 15.0 * 2.0   # squares x ore per square x ~value
 	for k in econ.rock_info.size():
 		var r: Dictionary = econ.rock_info[k]
-		if r.amount <= 0.5 or r.get("kind", "rock") == "gas":
+		if r.amount <= 0.5 or r.get("kind", "rock") == "gas" or not econ.asteroids.minable(k):
 			continue
 		if here >= 0 and int(r.get("system", here)) != here:
 			continue   # galaxy: farm the system the ship is in (no blind jumps)
@@ -79,7 +91,12 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 				taken = true
 		var d: float = arena.rocks[k][0].distance_to(ship.global_position) * (3.0 if taken else 1.0)
 		if want != "" and r.material != want:
-			d *= 10.0
+			d *= 4.0   # prefer what the team needs, but not across the system
+		if room.get(r.material, 0.0) < 1.0:
+			d *= 50.0  # the base is full of it
+		# Long trips waste the hold's time: past TRIP metres the cost climbs.
+		if d > TRIP:
+			d = TRIP + (d - TRIP) * 3.0
 		# A pebble is not worth the trip: weigh by how much of a hold it fills.
 		var fill: float = r.amount * float(EconDefs.MATERIALS.get(r.material, {"value": 1.0}).value) / maxf(60.0, hold_value)
 		d /= clampf(fill, 0.08, 1.0)

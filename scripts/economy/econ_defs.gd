@@ -111,7 +111,7 @@ const ORE_PER_CHUNK := 4.0
 ## bible's 45 value per minute).
 const CUT_RATE := 8.0
 const ROCK_TOUGH := 40.0
-const ORE_TOUGH_PER_VALUE := 8.0
+const ORE_TOUGH_PER_VALUE := 9.5
 ## Collector tractor beams (4 per collector part) and how fast they pull.
 const COLLECT_RANGE := 150.0
 const PULL_SPEED := 20.0
