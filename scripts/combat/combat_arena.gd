@@ -378,6 +378,8 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
 	crew[peer].carry = 0
+	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
+		crew[peer]["item"] = {}   # it goes back into its cabinet
 
 
 func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
@@ -395,6 +397,8 @@ func _kill(peer: int) -> void:
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
 	crew[peer].carry = 0
+	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
+		crew[peer]["item"] = {}   # it goes back into its cabinet
 	crew[peer].erase("pod")
 	avatar_pos.erase(peer)
 
@@ -502,7 +506,8 @@ func _place_avatar(peer: int, ship_id: int, local: Vector3) -> void:
 		controller.teleport(local)
 
 
-## Repair, refuel or sabotage the nearest module, for one physics tick.
+## R (fix): repair, fight fire, seal a breach, mend a door; on an enemy
+## ship sabotage. One physics tick of holding R. Hauling is USE (use_item).
 @rpc("any_peer", "unreliable")
 func work(ship_id: int, module: int, delta: float) -> void:
 	if not multiplayer.is_server():
@@ -518,18 +523,76 @@ func work(ship_id: int, module: int, delta: float) -> void:
 		return
 	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
 		return
-	if s.team == c.team and Hazards.work(s, local, delta):
+	if s.team == c.team and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
 	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
 		return
 	if s.team == c.team:
-		if _haul(peer, c, s, module, delta):
-			return
 		s.heal_module(module, Defs.REPAIR_RATE * delta)
 	else:
-		if match_rules and match_rules.boarder_work(peer, s, module, delta):
-			return   # taking the Core out of an enemy vault
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta, 0.0, self)
+
+
+## USE (G), one physics tick while held (first tick = the press): pick up,
+## put down, plug in (Interior.use_action decides what). Boarders take a
+## Core out of a vault the same way.
+@rpc("any_peer", "unreliable")
+func use_item(ship_id: int, delta: float, first: bool) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	var s = ships.get(ship_id)
+	if c == null or s == null or c.walk != ship_id or not avatar_pos.has(peer):
+		return
+	var local: Vector3 = avatar_pos[peer][1]
+	delta = minf(delta, 0.1)
+	if match_rules:
+		for i in s.cells.size():
+			if s.types[i] == "vault" and Interior.in_reach(s, local, i) and match_rules.boarder_work(peer, s, i, delta):
+				return
+	if s.team != c.team:
+		return
+	var a: Dictionary = Interior.use_action(s, local, c, crew, peer)
+	if a.is_empty() or a.module < 0:
+		_pickup.erase(peer)
+		return
+	if not a.hold and not first:
+		return   # taps act once per press
+	var m: int = a.module
+	var econ = Interior.storage()
+	match a.do:
+		"plug":
+			var t: String = Defs.family(s.types[m])
+			if s.has_method("cell_sink_add"):
+				s.cell_sink_add(m)
+			elif Defs.MODULES[t].has("weapon"):
+				s.fuel = minf(100.0, s.fuel + Defs.CELL_POWER)
+			elif t == "shield":
+				s.shield_power = minf(100.0, s.shield_power + Defs.CELL_POWER)
+			elif t == "pod":
+				s.pod_loaded = true
+			c.carry = 0
+			log_event("cell_delivered", {"peer": peer, "to": t})
+		"take_cell":
+			_pickup[peer] = _pickup.get(peer, 0.0) + delta
+			if _pickup[peer] < Defs.CELL_PICKUP_TIME:
+				return
+			_pickup[peer] = 0.0
+			if s.has_method("cell_source_take") and not s.cell_source_take(m):
+				return
+			c.carry = 1
+		"take_ext":
+			c["item"] = {"kind": "extinguisher", "n": 1, "ship": s.ship_id, "from": m}
+		"put_ext":
+			c["item"] = {}
+		"econ_take":
+			if not (econ and econ.pick_up(peer, s, m)):
+				return
+		"econ_put":
+			if not (econ and econ.put_down(peer, s, m)):
+				return
+	_sync_crew.rpc(crew)
 
 
 @rpc("any_peer", "reliable")
@@ -616,44 +679,15 @@ func lockdown(ship_id: int) -> void:
 		return
 	var all_closed := true
 	for k in s.doors:
-		if s.doors[k] == Interior.DOOR_OPEN:
+		if s.doors[k] == Interior.DOOR_OPEN and not Interior.is_hatch(k):
 			all_closed = false
 	var d: Dictionary = s.doors.duplicate()
 	for k in d:
 		if d[k] != Interior.DOOR_BROKEN:
-			d[k] = Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED
+			# Outer hatches only ever get shut by a lockdown, never opened.
+			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED)
 	s.doors = d
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
-
-
-## Power cells, Cosmoteer style: hold R at a working reactor to take a cell,
-## then hold R at a gun (gun bank) or a shield generator (shield bank) to
-## plug it in. Returns true if this R press went to hauling.
-func _haul(peer: int, c: Dictionary, s: Node, module: int, delta: float) -> bool:
-	var t: String = Defs.family(s.types[module])
-	var carrying: bool = c.get("carry", 0) == 1
-	if not carrying and t == "reactor" and s.hp[module] > 0.0:
-		_pickup[peer] = _pickup.get(peer, 0.0) + delta
-		if _pickup[peer] >= Defs.CELL_PICKUP_TIME:
-			_pickup[peer] = 0.0
-			c.carry = 1
-			_sync_crew.rpc(crew)
-		return true
-	if carrying and s.hp[module] > 0.0:
-		if Defs.MODULES[t].has("weapon") and s.fuel < 100.0:
-			s.fuel = minf(100.0, s.fuel + Defs.CELL_POWER)
-		elif t == "shield" and s.shield_power < 100.0:
-			s.shield_power = minf(100.0, s.shield_power + Defs.CELL_POWER)
-		elif t == "pod" and not s.pod_loaded:
-			s.pod_loaded = true
-		else:
-			return false
-		c.carry = 0
-		log_event("cell_delivered", {"peer": peer, "to": t})
-		_sync_crew.rpc(crew)
-		return true
-	return false
-
 
 
 ## Fire and thin air hurt crew inside (host).
@@ -943,6 +977,7 @@ func _update_avatars() -> void:
 		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		a.get_node("Cell").visible = c.get("carry", 0) == 1
+		a.get_node("Ext").visible = c.get("item", {}).get("kind", "") == "extinguisher"
 		# Basic scanners show rooms, not people.
 		a.visible = inside.detail >= 2
 
@@ -974,6 +1009,31 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	cell.position = Vector3(0, 0.1, -0.4)
 	cell.visible = false
 	a.add_child(cell)
+	# Fire extinguisher in hand: a red-orange bottle with a black nozzle.
+	var ext := MeshInstance3D.new()
+	ext.name = "Ext"
+	var em := CylinderMesh.new()
+	em.top_radius = 0.11
+	em.bottom_radius = 0.13
+	em.height = 0.55
+	ext.mesh = em
+	var xm := StandardMaterial3D.new()
+	xm.albedo_color = Color("e69f00")
+	xm.emission_enabled = true
+	xm.emission = Color("e69f00") * 0.4
+	ext.material_override = xm
+	ext.position = Vector3(0.32, 0.0, -0.3)
+	ext.visible = false
+	var noz := MeshInstance3D.new()
+	var nm := BoxMesh.new()
+	nm.size = Vector3(0.06, 0.06, 0.3)
+	noz.mesh = nm
+	noz.position = Vector3(0, 0.25, -0.12)
+	var nmat := StandardMaterial3D.new()
+	nmat.albedo_color = Color(0.05, 0.05, 0.05)
+	noz.material_override = nmat
+	ext.add_child(noz)
+	a.add_child(ext)
 	var tag := Label3D.new()
 	tag.text = str(Net.players.get(peer, "Crew"))
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1785,10 +1845,18 @@ func _run_crew_test() -> void:
 	var ht := Vector3i(hc)
 	own.fires = {ht: 1.0}
 	own.breaches = {ht: 0.0}
+	# Bare hands are slow (FTL); an extinguisher in hand is 3x faster.
+	for i in 60 * 3:
+		work(own.ship_id, hull, 1.0 / 60.0)
+	if not own.fires.has(ht):
+		fails.append("bare hands put a full fire out as fast as an extinguisher")
+	own.fires = {ht: 1.0}
+	crew[1]["item"] = {"kind": "extinguisher", "n": 1, "ship": own.ship_id, "from": -1}
 	for i in 60 * 3:
 		work(own.ship_id, hull, 1.0 / 60.0)
 	if own.fires.has(ht):
-		fails.append("fire not put out")
+		fails.append("fire not put out with an extinguisher")
+	crew[1]["item"] = {}
 	for i in 60 * 5:
 		work(own.ship_id, hull, 1.0 / 60.0)
 	if own.breaches.has(ht):
@@ -1799,13 +1867,42 @@ func _run_crew_test() -> void:
 	if own.oxygen >= o2:
 		fails.append("breach does not vent oxygen")
 	own.breaches = {}
-	# Haul a power cell from the reactor to a gun.
+	# Air (FTL O2): an O2 generator refills much faster than the cockpit alone,
+	# a broken one makes none, an open outer hatch vents its room.
+	var cockpit_only: float = Hazards.o2_refill(own)
+	if cockpit_only <= 0.0 or (own.types.find("o2") < 0 and cockpit_only != Defs.HELM_O2_REFILL):
+		fails.append("no cockpit air without an O2 generator")
+	if hull >= 0:
+		own.types[hull] = "o2"
+		if Hazards.o2_refill(own) <= cockpit_only:
+			fails.append("O2 generator makes no more air than the cockpit")
+		var o2hp: float = own.hp[hull]
+		own.hp[hull] = 0.0
+		if Hazards.o2_refill(own) != 0.0:
+			fails.append("broken O2 generator still makes air")
+		own.hp[hull] = o2hp
+		own.types[hull] = "hull"
+	var hk := Vector4i(ht.x, ht.y, ht.z, 2)
+	own.doors[hk] = Interior.DOOR_OPEN
+	own.air[ht] = 100.0
+	Hazards.step(own, 1.0, self)
+	if own.air.get(ht, 100.0) > 90.0:
+		fails.append("open outer hatch does not vent its room")
+	own.doors.erase(hk)
+	own.air = {}
+	own.oxygen = 100.0
+	# USE (G) hauls: hold at the reactor to take a cell, tap at a gun.
 	own.fuel = 20.0
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(rc)))
-	if Interior.work_target(own, avatar_pos[1][1], true) != m:
-		fails.append("work target at the reactor is not the reactor")
+	var ua: Dictionary = Interior.use_action(own, avatar_pos[1][1], crew[1], crew, 1)
+	if ua.get("do", "") != "take_cell":
+		fails.append("USE at the reactor does not take a cell: %s" % ua)
 	for i in 70:
 		work(own.ship_id, m, 1.0 / 60.0)
+	if crew[1].get("carry", 0) == 1:
+		fails.append("R (fix) took a cell: hauling must be USE only")
+	for i in 70:
+		use_item(own.ship_id, 1.0 / 60.0, i == 0)
 	if crew[1].get("carry", 0) != 1:
 		fails.append("no power cell taken at the reactor")
 	var gun := -1
@@ -1815,11 +1912,10 @@ func _run_crew_test() -> void:
 			break
 	var gc: Vector3i = own.cells[gun]
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Interior.nearest_walkable(own, Vector3i(gc))))
-	var gt: int = Interior.work_target(own, avatar_pos[1][1], true, true)
-	if gt < 0 or not Defs.MODULES[own.types[gt]].has("weapon"):
-		fails.append("carrying a cell, the work target is not a gun")
-	else:
-		work(own.ship_id, gt, 1.0 / 60.0)
+	var ga: Dictionary = Interior.use_action(own, avatar_pos[1][1], crew[1], crew, 1)
+	if ga.get("do", "") != "plug" or not Defs.MODULES[own.types[ga.module]].has("weapon"):
+		fails.append("carrying a cell, USE does not plug it into the gun: %s" % ga)
+	use_item(own.ship_id, 1.0 / 60.0, true)
 	if own.fuel <= 20.0 or crew[1].carry != 0:
 		fails.append("cell not delivered to the gun bank")
 	# Medbay heals.
@@ -1830,6 +1926,25 @@ func _run_crew_test() -> void:
 	_hurt_crew_inside(1.0)
 	if crew[1].hp <= 40.0:
 		fails.append("medbay did not heal")
+	# Seats are walked to (G): F only mans the station you stand at.
+	var far := Interior.tile_center(Interior.seat_tile(own, "helm"))
+	var gseat := ""
+	for st in own.seats():
+		if st != "helm" and far.distance_to(Interior.tile_center(Interior.seat_tile(own, st))) > Interior.REACH * 1.5:
+			gseat = st
+	if gseat != "":
+		_put_on_foot(1, own.ship_id, far)
+		for p in crew.keys():
+			if p != 1 and crew[p].ship == own.ship_id and crew[p].seat == gseat:
+				crew[p].seat = ""
+		request_sit()
+		if crew[1].seat == gseat:
+			fails.append("took a far-away seat without walking there")
+		_put_on_foot(1, own.ship_id, Interior.tile_center(Interior.seat_tile(own, gseat)))
+		request_sit()
+		if crew[1].seat != gseat:
+			fails.append("F at a station did not man it")
+		request_stand()
 	# Doors: closed doors stop enemies but not crew; boarders can break them.
 	var edges: Array = Interior.door_edges(own)
 	if edges.is_empty():
@@ -2011,6 +2126,20 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					for arg in OS.get_cmdline_user_args():
+						# --shot-broken=TYPE breaks the first part of that family (FTL state test).
+						if arg.begins_with("--shot-broken="):
+							for k in sh.types.size():
+								if Defs.family(sh.types[k]) == arg.trim_prefix("--shot-broken="):
+									sh.set_module_hp(k, 0.0)
+									break
+						if arg.begins_with("--zoom=") and controller:
+							controller._zoom = float(arg.trim_prefix("--zoom="))
+						if arg.begins_with("--yaw=") and controller:
+							controller._walk_yaw = float(arg.trim_prefix("--yaw="))
+						if arg.begins_with("--air=") :
+							for t in Interior.tiles(sh):
+								sh.air[t] = float(arg.trim_prefix("--air="))
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 	get_tree().quit(0)

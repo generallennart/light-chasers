@@ -40,7 +40,8 @@ BOTS: the host picks one of five settings in the menu (or presses B in game):
 Every player sees the setting on screen and is told when it changes.
 
 Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
-Bots fill every seat nobody sits in. Press a number key to switch seats.
+Bots fill every seat nobody sits in. To change seats, stand up (F), walk
+to the other station and press F there.
 
 THE BATTLE VIEW (new, default while you sit in a seat):
          LEFT: your ship, big. Pilots see it from behind; gunners from
@@ -130,18 +131,30 @@ YOUR SHOTS ARE WHITE-HOT and bigger, your crewmates' a pale team colour,
 INSIDE:  F leaves your seat and you stand INSIDE the ship. The inside IS the
          ship: every block outside is a room in exactly the same place
          (3 m per block), and every height level is a deck. Ladders connect
-         stacked rooms: E climbs up, C climbs down. Every part is a
-         room: corridors have yellow stripes, machines are labelled. WASD
-         walk, mouse turns you and tilts the view. Stand next to a machine
-         and hold R: put out FIRE first, then seal HULL BREACHES, then repair
-         broken parts. POWER CELLS: hold R at the yellow reactor to take a
-         cell, carry it to a gun or a shield generator and hold R to plug
-         it in. Guns need gun power, shields need shield power.
-         F at a console takes that seat. The OUTSIDE window shows your
-         ship in the fight.
-         Heavy hits start fires (they spread and burn parts and crew) and
-         tear breaches (they vent oxygen; without air everyone inside
-         chokes). The panels show fires (orange) and breaches (blue rings).
+         stacked rooms: E climbs up, C climbs down. Like FTL, each room
+         shows its system's MACHINERY (engine block, gun loader, shield
+         emitter...) and a big ICON on the floor. WASD walk, mouse looks.
+         THREE KEYS, one per kind of job:
+           F       MAN the station you stand at (or stand up from it)
+           G       USE: pick up / plug in / put back. Hold G at the reactor
+                   to take a POWER CELL, G at a gun, shield or pod bay plugs
+                   it in. G at a red cabinet takes a FIRE EXTINGUISHER.
+           R hold  FIX whatever is wrong here: fire first, then a breach,
+                   then the broken part (and broken doors).
+         THREE KINDS OF TROUBLE (as in FTL), each with its own look:
+           BROKEN  (wrench icon, blue-white sparks): the part does nothing
+                   until someone holds R at it. Nothing else happens.
+           FIRE    (flame icon, orange flames, black smoke): burns the part,
+                   the crew in the room and the room's AIR; spreads through
+                   open doors. Bare hands are slow, an extinguisher 3x faster.
+                   Starve it: no air, no fire.
+           BREACH  (crack icon, a hole with air rushing out): the room's air
+                   drains fast. Hold R to seal it.
+         AIR (O2): the O2 GENERATOR makes air for every room while it works
+         and the reactor runs. Ships without one only get a little air from
+         the cockpit. Rooms turn blue as air runs out; below 20 % the crew
+         chokes. Closed doors keep air in. An OUTER HATCH (Q) vents its room
+         to space: a quick way to kill a fire, deadly for anyone inside.
 COMMAND POINTS (CP, as in Cosmoteer): the helm gives 10 CP while
          someone sits in the pilot seat (none when the seat is empty), every
          player aboard (or bot in a seat) gives 4 more. Guns, shields,
@@ -170,7 +183,7 @@ SHIELDS: each shield generator guards one SIDE of the ship (the side it
          sits on). Hit a side whose shield is down to reach the hull. The
          shield pips in the panels show the total.
 BOARDING: you can't just jump over. You need a BOARDING POD bay (B) and:
-         1. carry a power cell from the reactor into the pod bay (hold R),
+         1. carry a power cell from the reactor into the pod bay (G),
          2. lock a target within 260 m and declare the room you want to hit,
          3. stand in the bay and press G. The target is warned, after 3 s
             the pod flies. Point defence can shoot it down, and a healthy

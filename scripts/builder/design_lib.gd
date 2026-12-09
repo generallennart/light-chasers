@@ -52,6 +52,7 @@ const BIBLE := {
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
+	"o2": {"value": 35, "cp": 0}, "extinguisher": {"value": 8, "cp": 0}, "hatch": {"value": 12, "cp": 0},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
 	"halberd": {"value": 130, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
@@ -72,6 +73,8 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"f": "refinery", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
+	# Life inside (crew thread): O2 generator, extinguisher cabinet, outer hatch.
+	"m": "o2", "i": "extinguisher", "~": "hatch",
 	# Prototype weapon variants.
 	"l": "laser_lite", "w": "laser_m", "x": "laser_l", "c": "cannon_lite", "g": "cannon_m", "n": "cannon_l",
 	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l"}

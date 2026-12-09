@@ -124,7 +124,19 @@ static func door_key(a: Vector3i, b: Vector3i) -> Vector4i:
 
 static func door_tiles(k: Vector4i) -> Array:
 	var a := Vector3i(k.x, k.y, k.z)
+	if is_hatch(k):
+		return [a, a]
 	return [a, a + (Vector3i(1, 0, 0) if k.w == 0 else Vector3i(0, 0, 1))]
+
+
+## Outer hatches (part "hatch") live in the same door table: key w = 2 + the
+## FLAT index of the outer wall they sit in. Open (or broken) = the room vents.
+static func is_hatch(k: Vector4i) -> bool:
+	return k.w >= 2
+
+
+static func hatch_dir(k: Vector4i) -> Vector3i:
+	return FLAT[clampi(k.w - 2, 0, 3)]
 
 
 static func is_room(s: Node, t: Vector3i) -> bool:
@@ -145,6 +157,16 @@ static func door_edges(s: Node) -> Array:
 			# No doors inside one big part (a bridge is one room).
 			if walkable(s, n) and (is_room(s, t) or is_room(s, n)) and s.cell_owner.get(t, -1) != s.cell_owner.get(n, -2):
 				out.append(door_key(t, n))
+	# Outer hatches: in the first outer wall of the hatch cell (or its floor).
+	for i in s.types.size():
+		if s.types[i] == "hatch":
+			var c: Vector3i = s.cells[i]
+			var side := 0
+			for n in FLAT.size():
+				if not walkable(s, c + FLAT[n]):
+					side = n
+					break
+			out.append(Vector4i(c.x, c.y, c.z, 2 + side))
 	s.set_meta("door_edges", out)
 	return out
 
@@ -182,6 +204,9 @@ static func nearest_door(s: Node, local: Vector3, reach := 2.0) -> Array:
 
 ## Floor point in the middle of a doorway.
 static func door_mid(k: Vector4i) -> Vector3:
+	if is_hatch(k):
+		var d := Vector3(hatch_dir(k)) * (TILE * 0.45)
+		return Vector3(k.x * TILE + d.x, floor_y(k.y), k.z * TILE + d.z)
 	var t: Array = door_tiles(k)
 	var a: Vector3i = t[0]
 	var b: Vector3i = t[1]
@@ -204,11 +229,10 @@ static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
 	return best
 
 
-## What R works on from here. Friendly ship: carrying a power cell, the
-## nearest gun or shield generator whose bank has room; else the most damaged
-## part in reach; else the reactor (to take a cell) if a bank is not full.
-## Enemy ship: the nearest working part, systems before hull.
-static func work_target(s: Node, local: Vector3, friendly: bool, carrying := false) -> int:
+## What R (fix) works on from here. Friendly ship: the most damaged part in
+## reach. Enemy ship: the nearest working part, systems before hull
+## (sabotage). Picking up and plugging in is USE (use_action), not R.
+static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := false) -> int:
 	var best := -1
 	var best_score := INF
 	for i in s.cells.size():
@@ -218,19 +242,81 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 		var d := _reach_dist(s, local, i)
 		var score := INF
 		if friendly:
-			var is_gun: bool = Defs.MODULES[s.types[i]].has("weapon")
-			if carrying and frac > 0.0 and ((is_gun and s.fuel < 100.0) or (Defs.family(s.types[i]) == "shield" and s.shield_power < 100.0) or (s.types[i] == "pod" and not s.pod_loaded)):
-				score = -10.0 + d
-			elif frac < 1.0:
+			if frac < 1.0:
 				score = frac * 10.0 + d * 0.1
-			elif not carrying and Defs.family(s.types[i]) == "reactor" and (s.fuel < 100.0 or s.shield_power < 100.0):
-				score = 20.0 + d
 		elif s.hp[i] > 0.0:
 			score = d + (5.0 if s.types[i] in STRUCTURE else 0.0)
 		if score < best_score:
 			best_score = score
 			best = i
 	return best
+
+
+## The match's carry layer (economy thread, scripts/economy/storage.gd:
+## storage squares, gun magazines) or null where it isn't built in.
+static func storage() -> Object:
+	const PATH := "res://scripts/economy/storage.gd"
+	if not ResourceLoader.exists(PATH):
+		return null
+	return load(PATH).get("current")
+
+
+## Is extinguisher cabinet `module` on ship s empty (someone carries its one)?
+static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
+	for p in crew:
+		var it: Dictionary = crew[p].get("item", {})
+		if it.get("kind", "") == "extinguisher" and it.get("ship", 0) == s.ship_id and it.get("from", -1) == module:
+			return true
+	return false
+
+
+## What USE (G) does here, for host and HUD alike: {"do", "module", "text",
+## "hold"} or {} when nothing in reach takes or gives anything. c = the crew
+## member's entry (carry, item). Hands hold one thing at a time.
+##   plug      carrying a power cell: into a gun / shield gen / pod bay that wants it
+##   take_cell empty hands at a working reactor whose banks are not full (hold)
+##   take_ext  empty hands at a stocked extinguisher cabinet
+##   put_ext   carrying an extinguisher: back into its (or any empty) cabinet
+##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
+static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
+	var carrying: bool = c.get("carry", 0) == 1
+	var item: Dictionary = c.get("item", {})
+	var holding: String = item.get("kind", "")
+	var econ = storage()
+	var order := []
+	for i in s.cells.size():
+		if in_reach(s, local, i):
+			order.append([_reach_dist(s, local, i), i])
+	order.sort()
+	for e in order:
+		var i: int = e[1]
+		var t: String = Defs.family(s.types[i])
+		var ok: bool = s.hp[i] > 0.0
+		if carrying:
+			# Energy sinks: per-system batteries (weapons thread) answer
+			# cell_sink_wants(i); until then the shared gun / shield banks.
+			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
+			if ok and wants:
+				return {"do": "plug", "module": i, "hold": false, "text": "G: plug the power cell into the %s" % module_label(t).get_slice("\n", 0)}
+			continue
+		if holding == "extinguisher":
+			if t == "extinguisher" and cabinet_empty(crew, s, i):
+				return {"do": "put_ext", "module": i, "hold": false, "text": "G: put the extinguisher back"}
+			continue
+		if holding != "":
+			if econ and econ.has_method("can_put_down") and econ.can_put_down(peer, s, i):
+				return {"do": "econ_put", "module": i, "hold": false, "text": "G: put it down here"}
+			continue
+		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i):
+			return {"do": "take_ext", "module": i, "hold": false, "text": "G: take the FIRE EXTINGUISHER (R at a fire is 3x faster with it)"}
+		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
+		if t == "reactor" and ok and source_ok:
+			return {"do": "take_cell", "module": i, "hold": true, "text": "Hold G: take a POWER CELL from the reactor (then G at a gun, shield or pod bay)"}
+		if econ and econ.has_method("can_pick_up") and econ.can_pick_up(s, i):
+			return {"do": "econ_take", "module": i, "hold": false, "text": "G: pick up from the %s" % module_label(t).get_slice("\n", 0)}
+	if carrying:
+		return {"do": "", "module": -1, "hold": false, "text": "CARRYING A POWER CELL: walk to a gun, shield gen or pod bay and press G"}
+	return {}
 
 
 ## The tile where a seat's console stands: the module itself.
@@ -307,7 +393,10 @@ func _ready() -> void:
 		var floor_mat := StandardMaterial3D.new()
 		var main: int = layout[t][0]
 		var room: bool = not ship.types[main] in STRUCTURE
-		floor_mat.albedo_color = Color("3a3f4a") if room else Color("272b33")
+		# Cosmoteer-like: every system's room floor carries a hint of its
+		# colour; corridors stay dark with a yellow guide stripe.
+		floor_mat.albedo_color = Color("3a3f4a").lerp(RoomArt.accent(ship.types[main]), 0.16) if room else Color("272b33")
+		floor_mat.roughness = 0.8
 		floor_mat.emission_enabled = true
 		floor_mat.emission = Color.BLACK
 		_box(c - Vector3(0, 0.1, 0), Vector3(TILE, 0.2, TILE), floor_mat, root)
@@ -411,36 +500,44 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var type: String = ship.types[i]
 	if type in STRUCTURE:
 		return
-	# Tinted toward the team's hull colour like outside, so a laser room in a
-	# blue ship never reads as a red-team object (labels name the machine).
-	var col: Color = Defs.MODULES[type].color.lerp(Clarity.hull(ship.team), 0.55)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 0.4
+	var col: Color = RoomArt.accent(type)
 	var root := _deck(ship.cells[i].y)
-	mat.vertex_color_use_as_albedo = true
-	# Same model as the part on the hull (Art), shrunk to a machine standing in
-	# the lower 40% of the room: the shield generator inside IS the one outside.
-	var part := Art.machine(type, ship.team, mat, Art.part_facing(ship, i))
-	var node: Node3D = part.root
-	node.scale *= ship.CELL
-	node.position = floor_center + Vector3(-0.3, (node.position.y + 0.5) * ship.CELL, -0.3)
+	# FTL-style: the room holds the system's MACHINERY (not the part as seen
+	# from outside) and a floor icon that shows the system and its state.
+	var foot := Vector2i(1, 1)
+	var mn := Vector3i(1 << 20, 0, 1 << 20)
+	var mx := -mn
+	for c: Vector3i in ship.cells_of(i):
+		if c.y == ship.cells[i].y:
+			mn = Vector3i(mini(mn.x, c.x), 0, mini(mn.z, c.z))
+			mx = Vector3i(maxi(mx.x, c.x), 0, maxi(mx.z, c.z))
+	if mx.x >= mn.x:
+		foot = Vector2i(mx.x - mn.x + 1, mx.z - mn.z + 1)
+	var machine := RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+	var node: Node3D = machine.root
+	node.position = floor_center
 	root.add_child(node)
+	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
+	var icon := RoomArt.floor_icon(type, icon_size)
+	icon.root.position = floor_center + Vector3(-TILE * 0.18 * foot.x, 0, TILE * 0.22 * foot.y)
+	root.add_child(icon.root)
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
-	label.text = module_label(type) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 seat", "gun2": "GUNNER 2 seat", "gun3": "GUNNER 3 seat", "gun4": "GUNNER 4 seat"}.get(seat, "") if seat != "" else "")
+	label.text = module_label(type).get_slice("\n", 0) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 station", "gun2": "GUNNER 2 station", "gun3": "GUNNER 3 station", "gun4": "GUNNER 4 station"}.get(seat, "") if seat != "" else "")
 	if type in Defs.BRAINS:
-		label.text = module_label(type).get_slice("\n", 0) + "\npilot seat"
+		label.text = module_label(type).get_slice("\n", 0) + "\nPILOT station"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 32
+	label.font_size = 26
 	label.pixel_size = 0.006
 	label.outline_size = 8
-	label.modulate = col.lightened(0.4)
-	label.position = node.position + Vector3(0, 1.3, 0)
+	label.modulate = col.lightened(0.45)
+	label.position = floor_center + Vector3(0, 1.75, -TILE * 0.2)
 	root.add_child(label)
-	_machines[i] = {"mat": mat, "node": node, "label": label, "col": col, "part": part}
+	var spark := RoomArt.sparks()
+	spark.position = floor_center + Vector3(0, 0, -TILE * 0.2)
+	spark.visible = false
+	root.add_child(spark)
+	_machines[i] = {"node": node, "label": label, "col": col, "machine": machine, "icon": icon, "sparks": spark}
 
 
 func _process(_delta: float) -> void:
@@ -448,7 +545,8 @@ func _process(_delta: float) -> void:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)
-	# Rooms flash red and their light turns to alarm when the part is hit.
+	# Room lights: a fresh hit flashes; a BROKEN system's room flickers cold
+	# white (never orange: orange means fire); thin air tints the room blue.
 	for t in _tile_nodes:
 		var fresh := 99.0
 		var broken := false
@@ -458,16 +556,15 @@ func _process(_delta: float) -> void:
 				broken = true
 		var n: Dictionary = _tile_nodes[t]
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
-		# Thin air tints the room blue below half, pulsing when deadly.
 		var a: float = ship.air.get(t, 100.0)
-		var thin := Color(0.15, 0.3, 1.0) * clampf((50.0 - a) / 50.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
-		n.floor.emission = Color(1.0, 0.1, 0.05) * flash * 0.6 + thin
+		var thin := Color(0.15, 0.3, 1.0) * clampf((60.0 - a) / 60.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
+		n.floor.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + thin
 		var light: OmniLight3D = n.light
 		if broken:
-			light.light_color = Color(1.0, 0.25, 0.1)
-			light.light_energy = 0.6 + 0.5 * absf(sin(now * 5.0))
+			light.light_color = Color(0.75, 0.85, 1.0)
+			light.light_energy = 0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8
 		else:
-			light.light_color = Color(1.0, 0.95, 0.85).lerp(Color(1.0, 0.2, 0.1), flash)
+			light.light_color = Color(1.0, 0.95, 0.85).lerp(Color(0.55, 0.7, 1.0), clampf((50.0 - a) / 50.0, 0.0, 1.0))
 			light.light_energy = 0.9 + flash
 	_update_hazard_fx(now)
 	_update_doors()
@@ -476,24 +573,31 @@ func _process(_delta: float) -> void:
 		if m == null:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
-		var mat: StandardMaterial3D = m.mat
-		Art.set_wrecked(m.part, frac <= 0.0)
-		if frac <= 0.0:
-			# Wrecked: black, with a fire-like flicker. Repair brings it back.
-			mat.albedo_color = Color(0.08, 0.07, 0.07)
-			mat.emission = Color(1.0, 0.35, 0.05)
-			mat.emission_energy_multiplier = 0.4 + 0.6 * absf(sin(now * 9.0 + i))
-			m.label.modulate = Color(1.0, 0.35, 0.2)
-		else:
-			mat.albedo_color = m.col.darkened(0.6 * (1.0 - frac))
-			mat.emission = m.col
-			var spark := 0.0
-			if frac < 0.5 and fmod(now * 3.0 + i * 0.37, 1.0) < 0.12:
-				spark = 2.0
-			mat.emission_energy_multiplier = 0.4 + spark
-			m.label.modulate = m.col.lightened(0.4)
+		var online: bool = ship.is_online(i) if ship.has_method("is_online") else true
+		RoomArt.set_working(m.machine, frac, online, now)
+		# The three FTL states stay apart: broken = wrench + sparks.
+		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
+		RoomArt.set_icon_state(m.icon, state, now)
+		var sp: Node3D = m.sparks
+		sp.visible = frac <= 0.0 or (frac < 0.5 and fmod(now * 0.7 + i * 0.37, 1.0) < 0.25)
+		if sp.visible:
+			var burst := fmod(now * 1.3 + i * 0.53, 1.0) < 0.12
+			(sp.get_node("Spark") as CPUParticles3D).emitting = burst or frac > 0.0
+			(sp.get_node("Flash") as OmniLight3D).light_energy = 2.0 if burst else 0.0
+		if ship.types[i] == "extinguisher":
+			var bottle: Node3D = (m.machine.root as Node3D).get_node_or_null("Bottle")
+			if bottle:
+				bottle.visible = not cabinet_empty(_crew(), ship, i)
+		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
 		var status := "BROKEN - hold R to repair" if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		if frac > 0.0 and not online:
+			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
+
+
+func _crew() -> Dictionary:
+	var arena := ship.get_parent()
+	return arena.crew if arena and "crew" in arena else {}
 
 
 func _set_status(label: Label3D, status: String) -> void:
@@ -528,112 +632,63 @@ func _update_hazard_fx(now: float) -> void:
 			_breach_fx[t] = _make_breach(t)
 			Sfx.loop("breach_loop", _breach_fx[t])
 			_breach_fx[t].visible = detail >= 2
-		var lab: Label3D = _breach_fx[t].get_node("Label")
-		lab.text = "HULL BREACH\nhold R to seal  %d%%" % roundi(ship.breaches[t] * 100)
+		for c in _breach_fx[t].get_children():
+			if c.has_node("Label"):
+				(c.get_node("Label") as Label3D).text = "HULL BREACH  R %d%%" % roundi(ship.breaches[t] * 100)
 
 
 func _make_fire(t: Vector3i) -> Node3D:
 	var root := Node3D.new()
 	root.position = tile_center(t) - Vector3(0, BODY_Y, 0)
-	var p := CPUParticles3D.new()
-	p.amount = 40
-	p.lifetime = 0.9
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(TILE * 0.4, 0.1, TILE * 0.4)
-	p.direction = Vector3.UP
-	p.spread = 15.0
-	p.gravity = Vector3(0, 2.5, 0)
-	p.initial_velocity_min = 0.5
-	p.initial_velocity_max = 1.5
-	p.scale_amount_min = 0.25
-	p.scale_amount_max = 0.6
-	var q := SphereMesh.new()
-	q.radius = 0.5
-	q.height = 1.0
-	q.radial_segments = 6
-	q.rings = 3
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	q.material = mat
-	p.mesh = q
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.85, 0.3, 0.9))
-	grad.set_color(1, Color(0.8, 0.15, 0.05, 0.0))
-	p.color_ramp = grad
-	root.add_child(p)
+	root.add_child(RoomArt.fire(TILE))
 	var light := OmniLight3D.new()
 	light.name = "Light"
-	light.light_color = Color(1.0, 0.45, 0.1)
+	light.light_color = Color(1.0, 0.5, 0.15)
 	light.omni_range = TILE * 1.8
 	light.position = Vector3(0, 1.2, 0)
 	root.add_child(light)
-	var label := Label3D.new()
-	label.text = "FIRE"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 40
-	label.pixel_size = 0.007
-	label.outline_size = 10
-	label.modulate = Color(1.0, 0.55, 0.1)
-	label.position = Vector3(0, 2.4, 0)
-	root.add_child(label)
+	root.add_child(_badge("icon_flame", RoomArt.FIRE_COL, "FIRE"))
 	_deck(t.y).add_child(root)
 	return root
 
 
 func _make_breach(t: Vector3i) -> Node3D:
 	var root := Node3D.new()
-	root.position = tile_center(t) - Vector3(0, BODY_Y, 0)
-	var hole := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.8
-	cm.bottom_radius = 0.8
-	cm.height = 0.06
-	hole.mesh = cm
-	var hm := StandardMaterial3D.new()
-	hm.albedo_color = Color(0.0, 0.0, 0.02)
-	hm.emission_enabled = true
-	hm.emission = Color(0.2, 0.5, 1.0)
-	hm.emission_energy_multiplier = 0.3
-	hole.material_override = hm
-	hole.position.y = 0.03
-	root.add_child(hole)
-	# Air rushing into the hole.
-	var p := CPUParticles3D.new()
-	p.amount = 30
-	p.lifetime = 0.7
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = TILE * 0.5
-	p.gravity = Vector3.ZERO
-	p.radial_accel_min = -12.0
-	p.radial_accel_max = -8.0
-	p.scale_amount_min = 0.05
-	p.scale_amount_max = 0.12
-	var q := SphereMesh.new()
-	q.radius = 0.5
-	q.height = 1.0
-	q.radial_segments = 4
-	q.rings = 2
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.75, 0.9, 1.0, 0.7)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	q.material = mat
-	p.mesh = q
-	p.position.y = 0.8
-	root.add_child(p)
-	var label := Label3D.new()
-	label.name = "Label"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 36
-	label.pixel_size = 0.006
-	label.outline_size = 10
-	label.modulate = Color(0.6, 0.85, 1.0)
-	label.position = Vector3(0, 2.2, 0)
-	root.add_child(label)
+	root.position = tile_center(t) - Vector3(0, BODY_Y, 0) + Vector3(TILE * 0.2, 0, TILE * 0.15)
+	root.add_child(RoomArt.breach(TILE))
+	var b := _badge("icon_crack", RoomArt.BREACH_COL, "HULL BREACH")
+	root.add_child(b)
 	_deck(t.y).add_child(root)
 	return root
+
+
+## A trouble badge floating over the room: the FTL-style icon + one word.
+## Shape first (flame / crack), colour second.
+func _badge(icon: String, col: Color, word: String) -> Node3D:
+	var n := Node3D.new()
+	n.position = Vector3(0, 2.3, 0)
+	var sp := Sprite3D.new()
+	sp.texture = RoomArt.tex(icon)
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.pixel_size = 0.75 / 128.0
+	sp.modulate = col
+	sp.no_depth_test = true
+	sp.render_priority = 3
+	sp.shaded = false
+	n.add_child(sp)
+	var label := Label3D.new()
+	label.name = "Label"
+	label.text = word
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 30
+	label.pixel_size = 0.006
+	label.outline_size = 10
+	label.modulate = col
+	label.no_depth_test = true
+	label.render_priority = 3
+	label.position = Vector3(0, -0.6, 0)
+	n.add_child(label)
+	return n
 
 
 # --- Doors ------------------------------------------------------------------------------

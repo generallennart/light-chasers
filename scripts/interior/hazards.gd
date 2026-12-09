@@ -6,6 +6,10 @@ class_name Hazards
 ## neighbouring rooms. Hits on bare hull can tear a BREACH, which vents the
 ## ship's OXYGEN; with too little air everybody inside chokes. Crew fix all of
 ## it by holding R in the room: fire first, then the breach, then repairs.
+## FTL's three states stay apart: a BROKEN part (sparks, wrench) does nothing
+## to air or crew; a FIRE burns parts, crew and air and spreads; a BREACH
+## vents the room's air. Air is made by the O2 generator (o2_refill) and
+## lost through breaches and open outer hatches (open_hatches).
 ##
 ## State lives on the ship (host-simulated, synced to clients):
 ##   fires:    {Vector3i tile: strength 0..1}
@@ -21,12 +25,12 @@ const FIRE_DAMAGE := 3.0           # module HP per second per burning room
 const FIRE_CREW_DAMAGE := 8.0      # crew HP per second standing in fire
 const FIRE_SPREAD_TIME := 8.0      # seconds between spread attempts
 const FIRE_SPREAD_CHANCE := 0.4
-const EXTINGUISH_TIME := 2.5       # seconds of R to put a full fire out
+const EXTINGUISH_TIME := 7.5       # seconds of bare-handed R to put a full fire out (2.5 s with an extinguisher)
 const PATCH_TIME := 4.0            # seconds of R to seal a breach
 const O2_BREACH_DRAIN := 18.0     # percent per second in the breached room
 const O2_FIRE_USE := 3.0           # fire burns the room's air
 const O2_FLOW := 1.2               # how fast air evens out through open doorways
-const O2_REFILL := 1.5             # percent per second with power, no breach
+const O2_VENT_DRAIN := 25.0       # percent per second in a room with an open outer hatch
 const O2_DANGER := 20.0
 const SUFFOCATE_DAMAGE := 6.4      # crew HP per second below the danger line
 
@@ -86,10 +90,11 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 ## Oxygen per room: life support (needs the reactor) refills every room,
 ## breaches vent theirs, and air flows between rooms through open doorways.
 static func _step_air(s: Node, delta: float) -> void:
-	var powered: bool = s.has_power()
-	# Calm ship (power on, no fires or breaches, air full): nothing to do.
-	# Saves a lot on big ships and bases.
-	if powered and s.fires.is_empty() and s.breaches.is_empty() and s.oxygen >= 99.99:
+	var refill := o2_refill(s)
+	var vents := open_hatches(s)
+	# Calm ship (air made, no fires, breaches or open hatches, air full):
+	# nothing to do. Saves a lot on big ships and bases.
+	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and s.oxygen >= 99.99:
 		return
 	var air: Dictionary = s.air.duplicate()
 	var layout: Dictionary = Interior.tiles(s)
@@ -97,10 +102,11 @@ static func _step_air(s: Node, delta: float) -> void:
 		if not Interior.walkable(s, t):
 			continue
 		var v: float = air.get(t, 100.0)
-		if powered:
-			v += O2_REFILL * delta
+		v += refill * delta
 		if s.breaches.has(t) and s.breaches[t] < 1.0:
 			v -= O2_BREACH_DRAIN * delta
+		if vents.has(t):
+			v -= O2_VENT_DRAIN * delta
 		if s.fires.has(t):
 			v -= O2_FIRE_USE * delta
 		air[t] = clampf(v, 0.0, 100.0)
@@ -120,9 +126,39 @@ static func _step_air(s: Node, delta: float) -> void:
 	s.oxygen = total / maxf(1.0, air.size())
 
 
+## Air made per second in every room (FTL O2 system): each working O2
+## generator adds its rate times its health while the reactor runs. Without
+## one, a working helm keeps a sealed cockpit's worth of air going (G's
+## 5-tile shuttle has no O2 room).
+static func o2_refill(s: Node) -> float:
+	if not s.has_power():
+		return 0.0
+	var rate := 0.0
+	var has_gen := false
+	for i in s.types.size():
+		if s.types[i] == "o2":
+			has_gen = true
+			if s.hp[i] > 0.0 and (not s.has_method("is_online") or s.is_online(i)):
+				rate += float(Defs.MODULES.o2.o2_refill) * (0.35 + 0.65 * s.hp[i] / s.max_hp[i])
+	if not has_gen:
+		for i in s.types.size():
+			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0:
+				return Defs.HELM_O2_REFILL
+	return rate
+
+
+## Tiles whose outer hatch stands open (or was broken open): they vent.
+static func open_hatches(s: Node) -> Dictionary:
+	var out := {}
+	for k in s.doors:
+		if Interior.is_hatch(k) and s.doors[k] != Interior.DOOR_CLOSED:
+			out[Vector3i(k.x, k.y, k.z)] = true
+	return out
+
+
 ## Crew working in a room (host). Returns true if the R press went to a
 ## hazard (so it should not also repair this tick).
-static func work(s: Node, local: Vector3, delta: float) -> bool:
+static func work(s: Node, local: Vector3, delta: float, extinguisher := false) -> bool:
 	var t := Interior.tile_of(local)
 	var near := [t]
 	for d in Interior.FLAT:
@@ -131,7 +167,7 @@ static func work(s: Node, local: Vector3, delta: float) -> bool:
 			near.append(t + d)
 	for n in near:
 		if s.fires.has(n):
-			_set_fire(s, n, s.fires[n] - delta / EXTINGUISH_TIME)
+			_set_fire(s, n, s.fires[n] - delta / EXTINGUISH_TIME * (Defs.EXTINGUISHER_MULT if extinguisher else 1.0))
 			return true
 	for n in near:
 		if s.breaches.has(n) and s.breaches[n] < 1.0:
@@ -145,14 +181,14 @@ static func work(s: Node, local: Vector3, delta: float) -> bool:
 
 
 ## What R would do here, for the HUD ("" if no hazard in reach).
-static func work_label(s: Node, local: Vector3) -> String:
+static func work_label(s: Node, local: Vector3, extinguisher := false) -> String:
 	var t := Interior.tile_of(local)
 	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.fires.has(t + d):
-			return "Hold R: PUT OUT THE FIRE (%d%%)" % roundi(s.fires[t + d] * 100)
+			return "Hold R: PUT OUT THE FIRE (%d%%)%s" % [roundi(s.fires[t + d] * 100), "" if extinguisher else "   bare hands are slow: an extinguisher (G) is 3x faster"]
 	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
@@ -178,7 +214,7 @@ static func crew_damage(s: Node, local: Vector3) -> float:
 static func bot_crew(s: Node, delta: float) -> void:
 	if not s.fires.is_empty() and randf() < delta * 2.0:
 		var t: Vector3i = s.fires.keys().pick_random()
-		_set_fire(s, t, s.fires[t] - 0.5 * delta / EXTINGUISH_TIME * 3.0)
+		_set_fire(s, t, s.fires[t] - 0.5 * delta / EXTINGUISH_TIME * Defs.EXTINGUISHER_MULT * 3.0)
 	if not s.breaches.is_empty() and randf() < delta * 2.0:
 		var b: Dictionary = s.breaches.duplicate()
 		var t: Vector3i = b.keys().pick_random()

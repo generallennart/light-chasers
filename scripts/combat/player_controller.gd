@@ -465,14 +465,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_aim_yaw -= event.relative.x * AIM_SENS
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
-	elif event is InputEventKey and event.pressed and event.keycode >= KEY_1 and event.keycode <= KEY_9:
-		_switch_seat(event.keycode - KEY_1)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
 		Net.set_setting("bots", (int(Net.settings.bots) + 1) % Net.BOT_MODES.size())
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == Defs.KEY_MAN:
+		# MAN: sit at the station you stand at, or stand up from it. Seats are
+		# walked to (G): there is no seat swap by number.
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
-		_call("launch_pod")
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == Defs.KEY_USE:
+		if _my().get("walk", 0) != 0 and _on_pod_bay():
+			_call("launch_pod")
+		else:
+			_use_first = true
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
@@ -797,11 +800,17 @@ func _walk(ship: Node, delta: float) -> void:
 		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _walk_yaw)
 		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _walk_yaw]
 	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1), _my().get("carry", 0) == 1)
-	if not _headless and Input.is_physical_key_pressed(KEY_R):
+	if not _headless and Input.is_key_pressed(Defs.KEY_FIX):
 		if multiplayer.is_server():
 			arena.work(ship.ship_id, target, delta)
 		else:
 			arena.work.rpc_id(1, ship.ship_id, target, delta)
+	if not _headless and (Input.is_key_pressed(Defs.KEY_USE) or _use_first):
+		if multiplayer.is_server():
+			arena.use_item(ship.ship_id, delta, _use_first)
+		else:
+			arena.use_item.rpc_id(1, ship.ship_id, delta, _use_first)
+	_use_first = false
 	if _headless:
 		return
 	# Over-the-shoulder camera inside the ship. It stays below the wall tops
@@ -825,6 +834,20 @@ func _walk(ship: Node, delta: float) -> void:
 	var fwd: Vector3 = inside.global_basis.orthonormalized() * (view * Vector3.FORWARD)
 	_camera.look_at(_camera.global_position + fwd, inside.global_basis.y.normalized())
 	_hud.text = _walk_hud(ship, target)
+
+
+var _use_first := false
+
+
+## Standing in a working, loaded pod bay of your own ship (USE launches).
+func _on_pod_bay() -> bool:
+	var ws = arena.ships.get(_my().get("walk", 0))
+	if ws == null or ws.team != _my().get("team", -1):
+		return false
+	for i in Interior.tiles(ws).get(Interior.tile_of(_walk_pos), []):
+		if ws.types[i] == "pod" and ws.hp[i] > 0.0:
+			return true
+	return false
 
 
 func _fire_pistol() -> void:
@@ -860,28 +883,30 @@ func _walk_hud(ship: Node, target: int) -> String:
 		roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
-	var hz: String = Hazards.work_label(ship, _walk_pos) if friendly else ""
+	# One key per kind of job (G): F man, G use, hold R fix.
+	var ext: bool = me.get("item", {}).get("kind", "") == "extinguisher"
+	var hz: String = Hazards.work_label(ship, _walk_pos, ext) if friendly else ""
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
-	if me.get("carry", 0) == 1:
-		lines.append("CARRYING A POWER CELL: plug it into a GUN or SHIELD GEN (hold R next to it)")
-	if hz != "":
-		lines.append(hz)
-	elif target >= 0:
-		var t: String = Defs.family(ship.types[target])
-		var verb := "sabotage" if not friendly else ("take a power cell from the" if t == "reactor" and ship.hp[target] >= ship.max_hp[target] else "repair")
-		if friendly and me.get("carry", 0) == 1 and ship.hp[target] > 0.0 and (Defs.MODULES[t].has("weapon") or t == "shield"):
-			verb = "plug the cell into the"
-		lines.append("Hold R: %s %s (%d / %d)" % [verb, t, roundi(ship.hp[target]), roundi(ship.max_hp[target])])
 	if friendly:
 		for st in ship.seats():
 			var sc := Interior.tile_center(Interior.seat_tile(ship, st))
 			if Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length() <= Interior.REACH and not arena.seat_taken(ship.ship_id, st):
-				lines.append("Press F: take the %s seat" % DesignLib.SEAT_NAMES.get(st, st))
+				lines.append("F: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 				break
-	if not brief: lines.append("WASD walk  Mouse look  F sit at the console you stand at  Click pistol  T lock nearest enemy  Wheel zoom")
+	if ext:
+		lines.append("HOLDING A FIRE EXTINGUISHER: hold R at a fire (3x faster).  G at an empty cabinet puts it back")
+	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
+	if not use.is_empty():
+		lines.append(use.text)
+	if hz != "":
+		lines.append(hz)
+	elif target >= 0:
+		var t: String = Defs.family(ship.types[target])
+		lines.append("Hold R: %s the %s (%d / %d)" % ["sabotage" if not friendly else "REPAIR", Interior.module_label(t).get_slice("\n", 0), roundi(ship.hp[target]), roundi(ship.max_hp[target])])
+	if not brief: lines.append("WASD walk  Mouse look  F man a station  G use / pick up  Hold R fix  E/C ladder up/down  Q door  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false
 		for i in Interior.tiles(ship).get(Interior.tile_of(_walk_pos), []):
@@ -890,7 +915,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if on_pod:
 			lines.append(_pod_hint(ship))
 		elif not brief:
-			lines.append("To board an enemy: carry a power cell to the BOARDING POD room, then press G there")
+			lines.append("To board an enemy: carry a power cell (G) to the BOARDING POD room, G there launches")
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2)
 		if brief:
 			if not door.is_empty():
@@ -914,8 +939,8 @@ func _controls_text() -> String:
 		"Click fires a VOLLEY (every charged gun)   C autofire   T lock / next enemy",
 		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
 		"Chase view: Tab frees the mouse, click a tile on the target panel to declare it",
-		"F  leave the seat (walk, repair, refuel at the reactor, board with G)",
-		"V or middle mouse ping   Wheel zoom   1-9 switch seat",
+		"F  leave the seat: walk inside, G use / carry power, hold R fix, F at another station mans it",
+		"V or middle mouse ping   Wheel zoom",
 	])
 
 
@@ -1095,7 +1120,7 @@ func _pod_hint(ship: Node) -> String:
 	if bay >= 0 and not ship.is_online(bay):
 		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
-		return "BOARDING POD is empty: bring a power cell from the reactor (hold R) to load it"
+		return "BOARDING POD is empty: bring a power cell from the reactor (G) to load it"
 	var t = arena.ships.get(ship.target_id)
 	if t == null or not t.alive:
 		return "BOARDING POD loaded: lock a target (T), then press G"

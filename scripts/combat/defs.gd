@@ -77,6 +77,16 @@ const MODULES := {
 	"pd_l":    {"hp": 120.0, "color": Color("4db6ac"), "point_defense": true, "family": "pd", "cp": 3, "size": Vector3i(1, 1, 2),
 		"pd_range": 160.0, "pd_damage": 6.0, "pd_cooldown": 0.25, "pd_burst": 12.0},
 	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
+	# Life inside (FTL): the O2 generator refills every room's air while it
+	# works and the reactor runs; damage slows it, broken = no refill. Ships
+	# without one only get a weak sealed-cockpit refill from the helm.
+	"o2":      {"hp": 60.0,  "color": Color("56b4e9"), "o2_refill": 2.5},
+	# Wall cabinet with a fire extinguisher (G: picked up with USE). Carried,
+	# it fights fire EXTINGUISHER_MULT times faster than bare hands.
+	"extinguisher": {"hp": 30.0, "color": Color("e69f00")},
+	# Outer hatch (G's sketch): opened with Q it vents its room to space,
+	# which starves a fire (FTL door venting). Crew never step outside.
+	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
 	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
 	"pod":     {"hp": 70.0,  "color": Color("4db6ac"), "cp": 2},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
@@ -281,7 +291,16 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
-const CELL_PICKUP_TIME := 1.0    # seconds of R at the reactor to take a power cell
+const CELL_PICKUP_TIME := 1.0    # seconds of USE (G) at the reactor to take a power cell
+## Crew keys (G 2026-12-09): one key per kind of job. F mans or leaves the
+## station you stand at (seats are walked to, never swapped by number);
+## USE picks up, drops and plugs in things; hold R fixes whatever is wrong
+## in front of you (repair, fire, breach, broken door); E/C are ladders.
+const KEY_MAN := KEY_F
+const KEY_USE := KEY_G
+const KEY_FIX := KEY_R
+const EXTINGUISHER_MULT := 3.0   # fire fought this much faster with an extinguisher in hand
+const HELM_O2_REFILL := 0.6      # % per second: sealed-cockpit life support without an O2 generator
 const CELL_POWER := 30.0         # one cell adds this to the gun or shield bank
 const BOT_REFUEL_RATE := 1.5     # ships with no human crew refuel on their own
 

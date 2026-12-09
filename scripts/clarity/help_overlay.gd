@@ -85,19 +85,20 @@ func _entries(role: String) -> Array:
 				["LMB", "fire a VOLLEY at that part", "fire"],
 				["RMB", "mark that part for the whole crew", "lock"],
 				["C", "autofire on / off", "fire"],
-				["F", "stand up: repair, carry power, board", "walk"],
-				["1-9", "change seat", "seat"],
+				["F", "stand up: walk to another station, repair, carry power", "walk"],
 			]]
 		"walk":
 			return [[
 				["W A S D", "walk", "walk"],
 				["MOUSE", "look around", "mouse"],
-				["F", "sit at the console you stand at", "seat"],
+				["F", "MAN the station you stand at", "seat"],
+				["E / C", "ladder up / hatch down", "walk"],
 			], [
-				["R hold", "repair, put out fire, seal breach, carry power", "repair"],
+				["G", "USE: take / plug in a power cell, take an extinguisher", "pod"],
+				["R hold", "FIX: fire, then breach, then broken part", "repair"],
 				["Q", "open / close the door", "door"],
 				["L", "lock down all doors", "door"],
-				["G", "launch the boarding pod (pod room)", "pod"],
+				["G", "in the pod room: launch the boarding pod", "pod"],
 				["LMB", "pistol", "fire"],
 			]]
 		"board":
@@ -106,6 +107,7 @@ func _entries(role: String) -> Array:
 				["MOUSE", "look around", "mouse"],
 			], [
 				["R hold", "sabotage the part / break the door", "repair"],
+				["G", "take their Core out of the vault", "pod"],
 				["LMB", "shoot their crew", "fire"],
 			]]
 	return [[], []]
