@@ -187,6 +187,7 @@ func _ready() -> void:
 	sb.controller = self
 	sb.arena = arena
 	layer.add_child(sb)
+	supply_bars = sb
 	var vb := preload("res://scripts/clarity/volley_bar.gd").new()
 	vb.controller = self
 	vb.arena = arena
@@ -596,6 +597,7 @@ func _switch_seat(index: int) -> void:
 			arena.request_seat.rpc_id(1, list[index][0], list[index][1])
 
 
+var supply_bars: Control
 ## Walking in a compact view: what walk_hud.gd draws (status + actions).
 var walk_info := {}
 
@@ -689,7 +691,7 @@ func _process(delta: float) -> void:
 	# Split view: the ship headers own the top of the screen, so the HUD text
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
-	_hud.position = Vector2(20, vs.y - 290.0 * Clarity.panel_scale() - 24.0 - _hud.size.y) if _split_on() else Vector2(20, 16 + Clarity.top_reserved)
+	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if _split_on() else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
@@ -1170,11 +1172,8 @@ func _hud_text(ship: Node, seat: String) -> String:
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
 	if Clarity.compact() and _split_on():
-		var one := ["%s   %s   F leave seat   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)]]
-		for l in lines:
-			if l.begins_with("ALERT"):
-				one.append(l)
-		return "\n".join(one)
+		# One line; trouble aboard shows as icon chips (walk_hud.gd).
+		return "%s   %s   F leave seat   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)]
 	if _split_on():
 		# Seat name, any alert from inside, and the help key; nothing else.
 		var short := [lines[0]]

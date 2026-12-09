@@ -26,6 +26,7 @@ const COL := {
 	"air": Color("7fd0ff"),
 }
 var _tex := {}
+var _seated := false
 
 
 func _ready() -> void:
@@ -40,7 +41,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	var info: Dictionary = controller.walk_info
-	visible = controller.my().get("walk", 0) != 0 and not info.is_empty() and Clarity.compact()
+	var me: Dictionary = controller.my()
+	_seated = me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.compact()
+	visible = _seated or (me.get("walk", 0) != 0 and not info.is_empty() and Clarity.compact())
 	if visible:
 		queue_redraw()
 
@@ -50,6 +53,9 @@ static func plural(n: int, one: String, many: String) -> String:
 
 
 func _draw() -> void:
+	if _seated:
+		_draw_seated()
+		return
 	var info: Dictionary = controller.walk_info
 	var ship = arena.ships.get(info.get("ship", 0))
 	if ship == null:
@@ -68,6 +74,36 @@ func _draw() -> void:
 	var air: float = ship.oxygen / 100.0
 	_bar(Vector2(x + 190.0, y), "AIR", air, Color("7fd0ff"), ship.oxygen < Hazards.O2_DANGER)
 	y += 26.0
+	var cx := x
+	for c in _chips(ship):
+		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	# --- Actions, bottom centre -------------------------------------------------
+	var acts: Array = info.get("acts", [])
+	var by := vs.y - 22.0
+	for k in range(acts.size() - 1, -1, -1):
+		var a: Array = acts[k]
+		_action(vs.x * 0.5, by, a[0], a[1], k == 0)
+		by -= 32.0
+
+
+## Seated (compact views): only the trouble chips, stacked above the supply
+## strip on the left, with what to do about it.
+func _draw_seated() -> void:
+	var ship = arena.ships.get(controller.my().get("ship", 0))
+	if ship == null:
+		return
+	var chips := _chips(ship)
+	if chips.is_empty():
+		return
+	var sb: Control = controller.supply_bars
+	var y: float = (sb.position.y if sb and sb.visible else controller.own_panel.position.y - 60.0) - 32.0
+	var x := 16.0
+	for c in chips:
+		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
+	_text(Vector2(x + 4.0, y + 18.0), "F: stand up and fix", 13, Color(1, 1, 1, 0.8))
+
+
+func _chips(ship: Node) -> Array:
 	# Trouble chips: icon + words, one per kind.
 	var chips := []
 	if not ship.fires.is_empty():
@@ -82,16 +118,7 @@ func _draw() -> void:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
 	if ship.oxygen < Hazards.O2_DANGER:
 		chips.append(["air", "LOW AIR"])
-	var cx := x
-	for c in chips:
-		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
-	# --- Actions, bottom centre -------------------------------------------------
-	var acts: Array = info.get("acts", [])
-	var by := vs.y - 22.0
-	for k in range(acts.size() - 1, -1, -1):
-		var a: Array = acts[k]
-		_action(vs.x * 0.5, by, a[0], a[1], k == 0)
-		by -= 32.0
+	return chips
 
 
 func _bar(p: Vector2, label: String, f: float, col: Color, low: bool) -> void:
