@@ -387,6 +387,33 @@ func _run() -> void:
 	_check(arena.docks.is_empty(), "the spike tears loose after %d s" % int(Boarding.SPIKE_OPEN))
 	arena.crew.erase(peer)
 
+	# --- Control room (G answer 8): links unmanned guns and mining lasers.
+	await _clear()
+	var ctl_d := DesignLib.normalize(W_DESIGNS["Wall"])
+	ctl_d.cells.append(["control_l", 0, 1, 0, "control", "", 0])
+	ctl_d.cells.append(["laser", -2, 1, -2, "gun1", "front", 0])
+	ctl_d.cells.append(["mining", -2, 1, 1, "", "", 0])
+	var cid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": cid, "team": 0, "design": "ControlTest", "design_data": ctl_d, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	var cs = arena.ships[cid]
+	await _frames(3)
+	var lz: int = cs.types.find("laser")
+	var mz: int = cs.types.find("mining")
+	arena.crew[991] = {"team": 0, "ship": cid, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	await _frames(2)
+	_check(not ControlLinks.mining_manned(cs, mz, arena), "a mining laser with nobody at it is not manned")
+	arena.crew[991].seat = "control"
+	await _frames(2)
+	_check(cs.control_guns and ControlLinks.gun_seat(cs, lz, true) == "control", "the control room takes over an unmanned linked gun")
+	_check(ControlLinks.mining_manned(cs, mz, arena), "the control room mans a linked mining laser")
+	arena._projectiles.clear()
+	cs.cooldown[lz] = 0.0
+	cs.inputs["control"] = {"aim": -cs.global_basis.z, "volley": 1}
+	await _frames(6)
+	_check(not arena._projectiles.is_empty(), "the control seat's volley fires the linked gun")
+	arena.crew.erase(991)
+
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
 ## "thrusters being allowed to point into the ship" was a bare-minimum fail).

@@ -321,6 +321,10 @@ func _step_mining(delta: float) -> void:
 		for i in s.types.size():
 			if s.types[i] != "mining" or s.hp[i] <= 0.0 or not s.is_online(i):
 				continue
+			# Mining lasers must be manned (G answer 8): a linked control
+			# room, a pilot close by, or a bot crew (ControlLinks).
+			if not ControlLinks.mining_manned(s, i, arena):
+				continue
 			var from: Vector3 = s.global_transform * s.cell_pos(i)
 			var t := _mine_target(from, s)
 			if t.is_empty():
