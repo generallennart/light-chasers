@@ -163,6 +163,11 @@ func _process(delta: float) -> void:
 		var vs := get_viewport_rect().size
 		position = Vector2(vs.x - W - 16.0, vs.y - h - 16.0)
 	else:
+		if Clarity.supply_at.x >= 0.0:
+			# Small screen: the controller moved it right of the globe.
+			position = Clarity.supply_at
+			queue_redraw()
+			return
 		# Above the seat line ("Ship  PILOT  F leave seat") over the panel.
 		var top: float = p.position.y - 34.0
 		var hud: Control = controller._hud
