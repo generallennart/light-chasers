@@ -142,6 +142,17 @@ var facing := ""
 var mirror := true          # left/right
 var mirror_fb := false      # front/back (both on = 4-way)
 var auto_skin := true
+## Doors (Cosmoteer, G 2026-12-09): built and paid edge parts, see Doorways.
+## doors = every door and deck hatch in the design; _door_off = spots you
+## cleared by hand, so auto doors never put one back there.
+var doors: Dictionary = {}
+var _door_off: Dictionary = {}
+var auto_doors := true
+var door_mode := false
+var _hover_door = null               # Vector4i under the cursor in door mode
+var _door_box: CheckBox
+var _lay: Dictionary = {}            # cached door layout, cleared when cells change
+var _auto_door_box: CheckBox
 var show_all := false
 var bounds := MIN_BOUNDS
 
@@ -637,13 +648,15 @@ func _center(anchor: Vector3i, sz: Vector3i) -> Vector3:
 
 
 func _state() -> Array:
-	return [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate()]
+	return [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), doors.duplicate(), _door_off.duplicate()]
 
 
 func _restore(s: Array) -> void:
 	cells = s[0]
 	_auto = s[1]
 	_suppressed = s[2]
+	doors = s[3]
+	_door_off = s[4]
 	_rebuild_owner()
 	_rebuild()
 
@@ -822,6 +835,14 @@ func apply_op(op: Dictionary, remote := false) -> void:
 				_suppressed.erase(c)
 		"remove":
 			cells.erase(at)
+		"door":
+			var k: Vector4i = op.k
+			if op.on:
+				doors[k] = true
+				_door_off.erase(k)
+			else:
+				doors.erase(k)
+				_door_off[k] = true
 		"suppress":
 			_suppressed[at] = true
 			_auto.erase(at)
@@ -834,12 +855,15 @@ func apply_op(op: Dictionary, remote := false) -> void:
 			if _name_edit and _name_edit.text != design_name:
 				_name_edit.text = design_name
 	_rebuild_owner()
+	if str(op.op) == "door":
+		_redoor()
 	if remote:
 		_reskin()
 		_rebuild()
 
 
 func _rebuild_owner() -> void:
+	_lay = {}
 	_owner.clear()
 	for p in cells:
 		for c in DesignLib.covered([cells[p][0], p.x, p.y, p.z, "", "", cells[p][3]]):
@@ -851,6 +875,41 @@ func _rebuild_owner() -> void:
 ## big shield faces and turret sides open. Cells you clear stay clear;
 ## anything you place on the skin replaces it.
 func _reskin() -> void:
+	_reskin_cells()
+	_redoor()
+
+
+## {list, at, types, spots} for door work, cached until the cells change.
+func _layout() -> Dictionary:
+	if _lay.is_empty():
+		var list := _entries()
+		_lay = {"list": list, "at": DesignLib.owners(list), "types": list.map(func(e): return str(e[0])), "spots": Doorways.every_spot(list)}
+	return _lay
+
+
+## Entries in design order for Doorways (same as _design() but cheap).
+func _entries() -> Array:
+	var list := []
+	for p in cells:
+		var e: Array = cells[p]
+		list.append([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
+	return list
+
+
+## Drop doors whose spot no longer exists (a part moved) and, with auto
+## doors on, add the fewest doors that let crew reach every room.
+func _redoor() -> void:
+	var lay := _layout()
+	for k in doors.keys():
+		if not Doorways.can_hold(lay.at, lay.types, k):
+			doors.erase(k)
+	if not auto_doors:
+		return
+	for k in Doorways.complete(lay.list, doors.keys(), _door_off.keys()):
+		doors[k] = true
+
+
+func _reskin_cells() -> void:
 	for a in _auto.keys():
 		cells.erase(a)
 	_auto.clear()
@@ -1023,6 +1082,10 @@ func _key(event: InputEventKey) -> void:
 		_update_hover(get_viewport().get_mouse_position())
 	elif k == KEY_G:
 		_ghost_box.button_pressed = not ghost_brush
+	elif k == KEY_D:
+		_door_box.button_pressed = not door_mode
+	elif k == KEY_O:
+		_auto_door_box.button_pressed = not auto_doors
 	elif k == KEY_TAB:
 		var i := DesignLib.SEAT_ORDER.find(seat)
 		_set_seat(DesignLib.SEAT_ORDER[(i + (-1 if event.shift_pressed else 1) + 5) % 5])
@@ -1068,7 +1131,54 @@ func _update_hover(mouse: Vector2) -> void:
 		if _in_bounds(p):
 			_hover = p
 			_hover_ok = true
+			_hover_door = _door_spot(p, g - Vector2(p.x, p.z)) if door_mode else null
 	_update_preview()
+
+
+## Door mode: the edge nearest the cursor (or the cell middle = deck hatch
+## up), if a door can stand there.
+func _door_spot(p: Vector3i, frac: Vector2):
+	var n := p + Vector3i(0, 1, 0)
+	if absf(frac.x) > 0.22 or absf(frac.y) > 0.22:
+		if absf(frac.x) >= absf(frac.y):
+			n = p + Vector3i(1 if frac.x > 0 else -1, 0, 0)
+		else:
+			n = p + Vector3i(0, 0, 1 if frac.y > 0 else -1)
+	var k := Doorways.key(p, n)
+	var lay := _layout()
+	if Doorways.can_hold(lay.at, lay.types, k):
+		return k
+	return null
+
+
+## A door and its mirror copies.
+func _door_sym(k: Vector4i) -> Array:
+	var ab := Doorways.cells_of(k)
+	var out := [k]
+	if mirror:
+		out.append(Doorways.key(_mirror_of(ab[0]), _mirror_of(ab[1])))
+	if mirror_fb:
+		for q in out.duplicate():
+			var qa := Doorways.cells_of(q)
+			out.append(Doorways.key(_mirror_fb_of(qa[0]), _mirror_fb_of(qa[1])))
+	var uniq := []
+	for q in out:
+		if not uniq.has(q):
+			uniq.append(q)
+	return uniq
+
+
+func _toggle_door(on: bool) -> void:
+	if _hover_door == null:
+		return
+	var lay := _layout()
+	var changed := false
+	for k in _door_sym(_hover_door):
+		if Doorways.can_hold(lay.at, lay.types, k) and doors.has(k) != on:
+			_do_op({"op": "door", "k": k, "on": on})
+			changed = true
+	if changed:
+		_rebuild()
 
 
 ## The part you are about to place, as its real model, at the cursor and at
@@ -1273,6 +1383,22 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_facing.bind(f))
 		frow.add_child(b)
 		_facing_buttons[f] = b
+	_title(lbox, "DOORS: built and paid, 4 Ferrite + 1 Lumen each")
+	var drow := HBoxContainer.new()
+	lbox.add_child(drow)
+	_door_box = _check(drow, "Doors (D)", door_mode, func(on):
+		door_mode = on
+		_hover_door = null
+		_say("Doors: click the edge between two rooms for a door, the middle of a room for a deck hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen." if on else "Back to placing parts."))
+	_door_box.tooltip_text = "Doors are built and paid, as in Cosmoteer: crew, air and fire pass between parts only through a door. Corridor cells join each other freely."
+	_auto_door_box = _check(drow, "Auto doors (O)", auto_doors, func(on):
+		_snapshot()
+		auto_doors = on
+		if on:
+			_door_off.clear()
+		_redoor()
+		_rebuild())
+	_auto_door_box.tooltip_text = "Adds the fewest doors that let crew walk from the helm to every room as you build. Doors you remove stay removed."
 
 	# Top: deck switcher and build toggles, over the grid.
 	var top := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -1297,7 +1423,8 @@ func _build_ui() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tbox.add_child(gap)
-	_mirror_box = _check(tbox, "Mirror L|R (M)", mirror, func(on): mirror = on; _rebuild())
+	_mirror_box = _check(tbox, "L|R (M)", mirror, func(on): mirror = on; _rebuild())
+	_mirror_box.tooltip_text = "Mirror left / right: everything you place gets a copy on the other side."
 	_mirror_fb_box = _check(tbox, "F|B (N)", mirror_fb, func(on): mirror_fb = on; _rebuild())
 	_mirror_fb_box.tooltip_text = "Mirror front / back. With left / right on too: 4-way."
 	_auto_box = _check(tbox, "Auto skin (K)", auto_skin, func(on):
@@ -1310,7 +1437,7 @@ func _build_ui() -> void:
 	_auto_box.tooltip_text = "Lays armour around what you build and fills enclosed gaps with corridor. Clear a skin cell to keep it open; place a part on it to replace it."
 	_ghost_box = _check(tbox, "Ghost (G)", ghost_brush, func(on): ghost_brush = on)
 	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. The crew builds them in the field with R."
-	_all_box = _check(tbox, "3D: all decks (H)", show_all, func(on): show_all = on; _rebuild())
+	_all_box = _check(tbox, "All decks (H)", show_all, func(on): show_all = on; _rebuild())
 	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
 
 	# Centre: the grid editor.
@@ -1666,7 +1793,10 @@ func _design() -> Dictionary:
 	for p in keys:
 		var e: Array = cells[p]
 		list.append([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
-	return DesignLib.normalize({"name": design_name.strip_edges(), "note": note, "cells": list, "paint": paint.duplicate()})
+	var dk: Array = doors.keys()
+	dk.sort()
+	return DesignLib.normalize({"name": design_name.strip_edges(), "note": note, "cells": list, "paint": paint.duplicate(),
+		"doors": Doorways.to_list(dk)})
 
 
 func _refresh_info() -> void:
@@ -1696,8 +1826,8 @@ func _refresh_info() -> void:
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
 			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s].map(func(g): return _pname(g).to_lower()))])
-	_stats.text = "%.0f m long, %.0f m wide, %d cells, %d crew seats\nValue [b]%d[/b]%s\n%s" % [
-		st.length_m, st.width_m, st.tiles, st.seats.size(), st.value,
+	_stats.text = "%.0f m long, %.0f m wide, %d cells, %d crew seats\nValue [b]%d[/b]   %d doors, %d deck hatches%s\n%s" % [
+		st.length_m, st.width_m, st.tiles, st.seats.size(), st.value, st.doors, st.hatches,
 		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", "\n".join(guns) if guns else "No weapons"]
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
@@ -1785,7 +1915,9 @@ func _editor_input(event: InputEvent) -> void:
 		if _ed_drag == 3:
 			_ed_pan += event.relative
 		_update_hover(event.position)
-		if _hover_ok and _ed_drag == 1 and not event.shift_pressed:
+		if door_mode:
+			pass
+		elif _hover_ok and _ed_drag == 1 and not event.shift_pressed:
 			_paint_at(_hover, true)
 		elif _hover_ok and _ed_drag == 2 and _owner.has(_hover):
 			_paint_at(_hover, false)
@@ -1816,6 +1948,10 @@ func _editor_input(event: InputEvent) -> void:
 		elif event.shift_pressed and _hover_ok and b in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			_ed_drag = 4 if b == MOUSE_BUTTON_LEFT else 5
 			_rect_from = _hover
+		elif door_mode and b in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			if _hover_door != null:
+				_snapshot()
+				_toggle_door(b == MOUSE_BUTTON_LEFT)
 		elif b == MOUSE_BUTTON_LEFT and _hover_ok:
 			_ed_drag = 1
 			_snapshot()
@@ -1897,6 +2033,8 @@ func _draw_editor() -> void:
 			continue
 		_draw_part(a, e, sz, 1.0)
 
+	_draw_doors()
+
 	# Clear zones: thruster exhaust and pilot lines of fire, so you see what
 	# must stay open.
 	for a in cells:
@@ -1918,8 +2056,12 @@ func _draw_editor() -> void:
 			ed.draw_dashed_line(c - Vector2(0, sz.z * cs * 0.5), Vector2(c.x, 0), Color(BAD_COLOR, 0.8) if blocked else Color(WARN, 0.35), 2.0, 6.0)
 
 	# Hover: the part you are about to place (blue fits, orange blocked),
-	# with its mirror copies.
-	if _hover_ok:
+	# with its mirror copies. In door mode: the door spot instead.
+	if door_mode:
+		if _hover_door != null:
+			for k in _door_sym(_hover_door):
+				_draw_door_mark(k, Color(OK_COLOR, 0.9) if not doors.has(k) else Color(BAD_COLOR, 0.9), true)
+	elif _hover_ok:
 		var sz := DesignLib.footprint(tool, rot)
 		var f := facing if _faces(tool) else ""
 		var gun_reach := 3.0
@@ -1955,10 +2097,83 @@ func _draw_editor() -> void:
 			txt += "  (auto skin)"
 		ed.draw_string(font, Vector2(10, 22), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
 	# Key legend.
-	var legend := "LMB place   RMB remove   Shift+drag fill / clear   MMB or Space+drag pan   Wheel zoom   R turn   F facing   Ctrl+arrows move ship   Ctrl+Z/Y undo/redo"
+	var legend := ("DOORS: LMB door on an edge, or deck hatch in a room's middle   RMB remove   D back to parts" if door_mode else "LMB place   RMB remove   D doors   Shift+drag fill / clear   MMB or Space+drag pan   Wheel zoom   R turn   F facing   Ctrl+arrows move ship   Ctrl+Z/Y undo")
 	ed.draw_string(font, Vector2(10, ed.size.y - 30), legend, HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
+
+
+## Walls between parts with no door (dark lines), doors (amber leaf in a
+## gap) and deck hatches (ladder square) on this deck, as Cosmoteer shows them.
+const DOOR_COLOR := Color("e69f00")
+const WALL_LINE := Color(0.02, 0.03, 0.05, 0.95)
+
+
+func _draw_doors() -> void:
+	var lay := _layout()
+	var at: Dictionary = lay.at
+	var types: Array = lay.types
+	for p: Vector3i in at:
+		if p.y != layer or not Doorways.walkable_type(types[at[p]]):
+			continue
+		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+			var n: Vector3i = p + d
+			if not at.has(n) or Doorways.free_pass(at, types, p, n) or not Doorways.walkable_type(types[at[n]]):
+				continue
+			var k := Doorways.key(p, n)
+			if doors.has(k):
+				_draw_door_mark(k, DOOR_COLOR, false)
+			else:
+				var r := _cell_rect(p)
+				var a := r.position + (Vector2(r.size.x, 0) if d.x == 1 else Vector2(0, r.size.y))
+				var b := r.end
+				_ed.draw_line(a, b, WALL_LINE, maxf(2.0, _ed_cs * 0.1))
+	for k: Vector4i in doors:
+		if Doorways.is_deck_hatch(k) and (k.y == layer or k.y == layer - 1):
+			_draw_door_mark(k, DOOR_COLOR, false)
+	if door_mode:
+		for k in lay.spots:
+			if k.y == layer and not Doorways.is_deck_hatch(k) and not doors.has(k):
+				var ab := Doorways.cells_of(k)
+				var c := (_cell_rect(ab[0]).get_center() + _cell_rect(ab[1]).get_center()) * 0.5
+				_ed.draw_circle(c, maxf(2.0, _ed_cs * 0.07), Color(DOOR_COLOR, 0.45))
+
+
+func _draw_door_mark(k: Vector4i, c: Color, hover: bool) -> void:
+	var cs := _ed_cs
+	if Doorways.is_deck_hatch(k):
+		# Ladder square in the cell's corner: up from this deck, or down.
+		var cell := Vector3i(k.x, k.y, k.z)
+		var r := _cell_rect(cell)
+		var side := cs * 0.36
+		var box := Rect2(r.position + Vector2(r.size.x - side - cs * 0.06, cs * 0.06), Vector2(side, side))
+		_ed.draw_rect(box, Color(c, 0.25 if not hover else 0.4))
+		_ed.draw_rect(box, c, false, 1.5)
+		for i in 3:
+			var y := box.position.y + side * (0.25 + 0.25 * i)
+			_ed.draw_line(Vector2(box.position.x + 2, y), Vector2(box.end.x - 2, y), c, 1.0)
+		var up := k.y == layer
+		var mid := box.get_center()
+		var tip := Vector2(0, -side * 0.75 if up else side * 0.75)
+		_ed.draw_line(mid, mid + tip, c, 2.0)
+		return
+	var ab := Doorways.cells_of(k)
+	var ra := _cell_rect(ab[0])
+	var along_z := k.w == 0          # door between x neighbours: the wall runs along z
+	var mid := (ra.get_center() + _cell_rect(ab[1]).get_center()) * 0.5
+	var half := cs * 0.5
+	var open := cs * 0.22
+	var thick := maxf(2.0, cs * 0.1)
+	if along_z:
+		_ed.draw_line(mid + Vector2(0, -half), mid + Vector2(0, -open), WALL_LINE, thick)
+		_ed.draw_line(mid + Vector2(0, open), mid + Vector2(0, half), WALL_LINE, thick)
+		_ed.draw_rect(Rect2(mid - Vector2(thick * 0.9, open), Vector2(thick * 1.8, open * 2.0)), c)
+	else:
+		_ed.draw_line(mid + Vector2(-half, 0), mid + Vector2(-open, 0), WALL_LINE, thick)
+		_ed.draw_line(mid + Vector2(open, 0), mid + Vector2(half, 0), WALL_LINE, thick)
+		_ed.draw_rect(Rect2(mid - Vector2(open, thick * 0.9), Vector2(open * 2.0, thick * 1.8)), c)
+	if hover:
+		_ed.draw_circle(mid, cs * 0.3, Color(c, 0.25))
 
 
 func _icon_rect(r: Rect2) -> Rect2:
@@ -2120,6 +2335,10 @@ func _apply_design(d: Dictionary) -> void:
 		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5], c[6], c[7]]
 	_rebuild_owner()
 	_adopt_skin()
+	doors.clear()
+	_door_off.clear()
+	for k in Doorways.of_design(d):
+		doors[k] = true
 	design_name = d.name
 	note = d.get("note", "")
 	var pt: Dictionary = d.get("paint", {})
@@ -2146,6 +2365,8 @@ func _new() -> void:
 	cells.clear()
 	_auto.clear()
 	_suppressed.clear()
+	doors.clear()
+	_door_off.clear()
 	cells[Vector3i(0, 0, -1)] = ["helm", "", "", 0, false]
 	cells[Vector3i(0, 0, 0)] = ["reactor", "", "", 0, false]
 	cells[Vector3i(0, 0, 1)] = ["thruster", "", "", 0, false]
@@ -2424,7 +2645,50 @@ func _selftest() -> void:
 	ship.free()
 	ship2.free()
 	ship3.free()
+	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+
+
+## Doors (Doorways): auto doors join a new ship's rooms, the door tool
+## removes and builds them with real clicks, and they survive save, code and
+## a live ship.
+func _selftest_doors(fails: Array) -> void:
+	_new()
+	_set_layer(0)
+	_place_camera(true)
+	await get_tree().process_frame
+	var k := Doorways.key(Vector3i(0, 0, -1), Vector3i(0, 0, 0))
+	if not doors.has(k):
+		fails.append("auto doors did not join the helm and the reactor")
+	_door_box.button_pressed = true
+	var edge := (_ed_screen(Vector3i(0, 0, -1)) + _ed_screen(Vector3i(0, 0, 0))) * 0.5
+	_click(edge, MOUSE_BUTTON_RIGHT)
+	await get_tree().process_frame
+	if doors.has(k):
+		fails.append("right click in door mode did not remove the door (hover %s)" % [_hover_door])
+	var warned := false
+	for w in DesignLib.check(_design()).warnings:
+		warned = warned or "can't be reached" in w
+	if not warned:
+		fails.append("no warning for a room nobody can reach")
+	_click(edge, MOUSE_BUTTON_LEFT)
+	await get_tree().process_frame
+	if not doors.has(k):
+		fails.append("left click in door mode did not build the door")
+	_door_box.button_pressed = false
+	var d := _design()
+	if not d.doors.has([k.x, k.y, k.z, k.w]):
+		fails.append("design does not list its doors")
+	var back := DesignLib.from_code(DesignLib.to_code(d))
+	if not Doorways.of_design(back).has(k):
+		fails.append("doors lost in the share code")
+	if DesignLib.stats(d).doors < 1:
+		fails.append("stats do not count doors")
+	var live = load("res://scripts/combat/combat_ship.gd").new()
+	live.setup({"id": 96, "team": 0, "design": d.name, "design_data": d, "pos": Vector3.ZERO})
+	if not live.door_set.has(k):
+		fails.append("a live ship did not get the design's doors")
+	live.free()
 	get_tree().quit(0 if fails.is_empty() else 1)
 
 

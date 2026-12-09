@@ -150,6 +150,13 @@ static func _start(at: Dictionary, types: Array, cells: Array) -> Vector3i:
 ## (Dijkstra over rooms; a door costs 1, a deck hatch HATCH_WEIGHT; ties go
 ## to the lowest key, so every machine computes the same doors).
 static func auto(cells: Array) -> Array:
+	return complete(cells, [], [])
+
+
+## The doors a design keeps plus the fewest new ones that make every room
+## reachable from the helm (builder "auto doors": your own doors stay, a new
+## part gets one door on the shortest walk if it can't be reached yet).
+static func complete(cells: Array, keep: Array, banned := []) -> Array:
 	var lay := _layout(cells)
 	var at: Dictionary = lay[0]
 	var types: Array = lay[1]
@@ -157,6 +164,10 @@ static func auto(cells: Array) -> Array:
 	if room.is_empty():
 		return []
 	# Room graph: room -> [[weight, key, other room], ...]
+	var kept := {}
+	for k in keep:
+		if can_hold(at, types, k):
+			kept[k] = true
 	var links := {}
 	var keys := {}
 	for c: Vector3i in room:
@@ -165,10 +176,12 @@ static func auto(cells: Array) -> Array:
 			if not room.has(n) or room[n] == room[c]:
 				continue
 			var k := key(c, n)
-			if keys.has(k):
+			if keys.has(k) or banned.has(k):
 				continue
 			keys[k] = true
 			var w := HATCH_WEIGHT if d.y != 0 else 1.0
+			if kept.has(k):
+				w = 0.0
 			for pair in [[room[c], room[n]], [room[n], room[c]]]:
 				if not links.has(pair[0]):
 					links[pair[0]] = []
@@ -191,13 +204,14 @@ static func auto(cells: Array) -> Array:
 		if best < 0:
 			break
 		done[best] = true
-		if via.has(best):
+		if via.has(best) and not kept.has(via[best]):
 			out.append(via[best])
 		for l in links.get(best, []):
 			var nd: float = best_d + l[0]
 			if not done.has(l[2]) and (not dist.has(l[2]) or nd < dist[l[2]] or (nd == dist[l[2]] and l[1] < via[l[2]])):
 				dist[l[2]] = nd
 				via[l[2]] = l[1]
+	out.append_array(kept.keys())
 	out.sort()
 	return out
 

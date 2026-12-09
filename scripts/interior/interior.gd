@@ -120,10 +120,11 @@ static func _reach_into(s: Node, c: Vector3i, t: Vector3i, local: Vector3) -> bo
 
 ## Same-deck neighbours: open passage, or a built door the body lines up with.
 static func _through(s: Node, a: Vector3i, b: Vector3i, local: Vector3) -> bool:
-	if Doorways.free_pass(s.cell_owner, s.types, a, b):
-		return true
-	if not s.door_set.has(Doorways.key(a, b)):
+	var k := Doorways.key(a, b)
+	if not links(s).has(k):
 		return false
+	if not s.door_set.has(k):
+		return true   # open passage: same part or corridor to corridor
 	return absf(_along_door(a, b, local)) <= DOOR_PASS
 
 
@@ -137,9 +138,28 @@ static func _along_door(a: Vector3i, b: Vector3i, local: Vector3) -> float:
 ## Neighbouring tiles joined: free passage or a built door / deck hatch
 ## (open, closed or broken: closed doors only stop enemies, see door_blocks).
 static func connected(s: Node, a: Vector3i, b: Vector3i) -> bool:
-	if Doorways.free_pass(s.cell_owner, s.types, a, b):
-		return true
-	return s.door_set.has(Doorways.key(a, b)) and walkable(s, a) and walkable(s, b)
+	return links(s).has(Doorways.key(a, b))
+
+
+## Every joined pair of neighbouring tiles as a Doorways key (cached: the
+## grid and the built doors never change during a match; air and fire ask
+## this every tick).
+static func links(s: Node) -> Dictionary:
+	if s.has_meta("interior_links"):
+		return s.get_meta("interior_links")
+	var out := {}
+	for t: Vector3i in tiles(s):
+		if not walkable(s, t):
+			continue
+		for d in Doorways.STEPS:
+			var n: Vector3i = t + d
+			if not walkable(s, n):
+				continue
+			var k := Doorways.key(t, n)
+			if Doorways.free_pass(s.cell_owner, s.types, t, n) or s.door_set.has(k):
+				out[k] = true
+	s.set_meta("interior_links", out)
+	return out
 
 
 ## Air and fire pass between neighbouring tiles a and b: joined and not
