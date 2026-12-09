@@ -319,6 +319,22 @@ func _run() -> void:
 	mr = await meet.call("laser_lite", "rocket_l")
 	_check(mr == [false, false], "a bolt that pops a big missile is stopped by it (%s)" % str(mr))
 
+	# --- Missiles (G Q20): home on the aimed part, limited turn rate.
+	var wr: Dictionary = Defs.WEAPONS.rocket
+	var part := 0
+	for i in sb.types.size():
+		if sb.global_transform * sb.cell_pos(i) != sb.global_position:
+			part = i
+	var part_at: Vector3 = sb.global_transform * sb.cell_pos(part)
+	var mpos: Vector3 = sb.global_position + Vector3(0, 0, 200)
+	var mvel: Vector3 = Vector3(0, 0, -Clarity.speed(wr))
+	for k in 60:
+		mvel = arena.steer_missile(sb, part, mpos, mvel, wr, 1.0 / 60.0)
+		mpos += mvel * (1.0 / 60.0)
+	_check(mvel.normalized().dot((part_at - mpos).normalized()) > 0.99, "a missile steers at the part it was aimed at")
+	var side: Vector3 = arena.steer_missile(sb, part, sb.global_position + Vector3(0, 0, 100), Vector3(Clarity.speed(wr), 0, 0), wr, 0.1)
+	_check(Vector3.RIGHT.angle_to(side.normalized()) <= float(wr.homing) * 0.1 + 0.001, "a missile turns at most its homing rate (dodgeable)")
+
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
 ## "thrusters being allowed to point into the ship" was a bare-minimum fail).

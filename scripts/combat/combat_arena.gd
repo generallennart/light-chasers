@@ -1466,12 +1466,16 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	sim_fired[weapon] = sim_fired.get(weapon, 0) + 1
 	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos)
 	var target := 0
+	var module := -1
 	if w.has("homing"):
 		target = aim_ship
+		# Missiles home on the PART the shooter aimed at (G Q20).
+		if aim_ship == ship.target_id:
+			module = ship.target_module
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
-		"target": target, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
-	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat)
+		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
 
 
 func _nearest_enemy(team: int, pos: Vector3) -> int:
@@ -1557,7 +1561,10 @@ func _step_projectiles(delta: float) -> void:
 					hit = true
 			if hit:
 				break
-		if not hit and p.life <= 0.0 and p.near < 40.0:
+		if not hit and p.life <= 0.0 and w.has("homing"):
+			# Missiles that found nothing in time pop where they are (G Q20).
+			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+		elif not hit and p.life <= 0.0 and p.near < 40.0:
 			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
 			_projectiles.erase(id)
@@ -1680,9 +1687,28 @@ func _shot_interactions(delta: float) -> void:
 func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if not w.has("homing") or not ships.has(p.target):
 		return
-	var t = ships[p.target]
-	var want: Vector3 = (t.global_position - p.pos).normalized() * Clarity.speed(w)
-	p.vel = p.vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
+	p.vel = steer_missile(ships[p.target], int(p.get("module", -1)), p.pos, p.vel, w, delta)
+
+
+## Cosmoteer-style missile flight (G Q20): constant speed, the nose turns
+## toward the aimed part at most "homing" radians per second, so a fast,
+## sharp-turning ship can dodge. Falls back to the ship's centre when the
+## part is gone. Host and every peer's visual use the same maths.
+static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float) -> Vector3:
+	var aim: Vector3 = t.global_position
+	if module >= 0 and module < t.hp.size() and t.hp[module] > 0.0:
+		aim = t.global_transform * t.cell_pos(module)
+	var speed: float = Clarity.speed(w)
+	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
+	var want: Vector3 = (aim - pos).normalized()
+	var ang := cur.angle_to(want)
+	if ang < 0.0001:
+		return want * speed
+	var step := minf(ang, float(w.homing) * delta)
+	var axis := cur.cross(want)
+	if axis.length_squared() < 0.000001:
+		axis = Vector3.UP
+	return cur.rotated(axis.normalized(), step) * speed
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
@@ -1730,7 +1756,7 @@ func point_defense(ship: Node, module: int) -> float:
 # --- Visual effects (all peers) ---------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String) -> void:
+func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -1744,6 +1770,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("vel", vel)
 	m.set_meta("weapon", weapon)
 	m.set_meta("target", target)
+	m.set_meta("module", module)
 	m.set_meta("owner", owner)
 	m.set_meta("rel", rel)
 	_fx_root.add_child(m)
@@ -1767,8 +1794,7 @@ func _step_projectile_visuals(delta: float) -> void:
 		var vel: Vector3 = m.get_meta("vel")
 		var w: Dictionary = Defs.WEAPONS[m.get_meta("weapon")]
 		if w.has("homing") and ships.has(m.get_meta("target")):
-			var want: Vector3 = (ships[m.get_meta("target")].global_position - m.position).normalized() * Clarity.speed(w)
-			vel = vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
+			vel = steer_missile(ships[m.get_meta("target")], int(m.get_meta("module", -1)), m.position, vel, w, delta)
 			m.set_meta("vel", vel)
 		m.position += vel * delta
 		if vel.length() > 0.1 and absf(vel.normalized().dot(Vector3.UP)) < 0.99:
