@@ -622,7 +622,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if ShipSystems.stunned(self, "helm"):
 		helm = {}
 	var mass := float(total_cells)
-	var thrusters := count_alive("thruster")
+	var thrusters := turn_thrusters()
 	var can_steer := ShipSystems.brains_working(self) > 0
 	var thrust := 0.0
 	for i in types.size():
@@ -777,7 +777,16 @@ var _free_roll := 0.0
 
 
 ## Turn rate and acceleration limits of this ship right now.
-func turn_limits(thrusters: int, mass: float) -> Vector2:
+## Live thrusters weighted for turning (small 2-direction ones count 1.5).
+func turn_thrusters() -> float:
+	var n := 0.0
+	for i in types.size():
+		if hp[i] > 0.0 and Defs.family(types[i]) == "thruster":
+			n += Defs.turn_weight(types[i])
+	return n
+
+
+func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
@@ -828,7 +837,7 @@ func _rock_avoid(arena: Node, top: float, v_want: Vector3) -> Vector3:
 
 
 ## Returns true when it handled both turning and movement (no plain damping).
-func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: float, arena: Node) -> bool:
+func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass: float, arena: Node) -> bool:
 	var lim := turn_limits(thrusters, mass)
 	var move: Vector3 = helm.get("move", Vector3.ZERO)
 	var want: Basis

@@ -26,26 +26,27 @@ signal op_applied(op: Dictionary)
 ## Catalogue: category -> parts. Parts in Defs that are in no list land in
 ## "Other", so new parts from other workstreams show up on their own.
 const CATEGORIES := [
-	["Structure", ["hull", "armor"]],
+	["Structure", ["hull", "armor", "wedge", "nose"]],
 	["Command", ["helm", "bridge", "command"]],
-	["Power & drive", ["reactor", "reactor_l", "thruster", "thruster_l", "jump", "jump_l"]],
+	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "jump", "jump_l"]],
 	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
 	["Weapons", ["laser_lite", "laser", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "tractor"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
 	["Crew & sensors", ["clone", "medbay", "drones", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "cargo", "refinery", "dock", "yard"]],
+	["Industry", ["mining", "cargo", "storage_l", "refinery", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay",
+	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
+	"core_s": "Small core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
 	"laser_lite": "Cheap laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
@@ -58,6 +59,11 @@ const PART_HELP := {
 	"reactor": "The heart: makes power cells for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"reactor_l": "Big reactor (2x2): 640 HP, cheaper than four small ones. A bigger blast when it dies.",
 	"thruster": "9 thrust. More thrust per cell = faster and turns better. Needs 2 clear cells behind.",
+	"core_s": "Small energy core: half a reactor, cheap. Wants to explode when hit. Crew carry its batteries to the cockpit and thrusters.",
+	"thruster_s": "Small 2-way thruster: nozzles back and outward (F: left/right/up/down), counts 1.5 for turning. Needs 1 clear cell per nozzle. Pops when it dies.",
+	"wedge": "Armour wedge: a triangular half-cell for corners (F turns it). Soaks a hit like armour.",
+	"nose": "Armour nose: a pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",
+	"storage_l": "Storage block (2x2): 16 squares, each holds one kind of thing. Line several up for a hold.",
 	"thruster_l": "Big thruster (2x2): 44 thrust, more than four small ones. Needs 2 clear cells behind.",
 	"shield": "200 HP arc, 80 degrees each side of its facing. Works through hull. Regrows after 1.5 s without hits.",
 	"shield_l": "Big shield (2x2): 700 HP arc that regrows fast. Must sit on the OUTER hull with nothing in front of its face.",
@@ -81,7 +87,7 @@ const PART_HELP := {
 	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
 	"mining": "Mining laser (2 cells long): mines asteroids and salvages wrecks.",
-	"cargo": "Cargo bay: holds mined and salvaged goods. Raidable.",
+	"cargo": "Storage (1 cell): 4 squares, each holds one kind of thing (goods, shells, batteries). Raidable.",
 	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s.",
 	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off a shield generator or everything in 1.5 cells.",
 	"stunner": "EMP torpedo that also stuns the crew at stations in the blast for 3 s.",
@@ -350,7 +356,7 @@ func _deck_state(p: Vector3i, sz: Vector3i) -> int:
 
 ## Shields and weapons can be turned with F.
 func _faces(t: String) -> bool:
-	return Defs.family(t) == "shield" or DesignLib.is_weapon(t)
+	return not DesignLib.facings_for(t).is_empty()
 
 
 func _entry(a: Vector3i, e: Array) -> Array:
@@ -390,6 +396,8 @@ func _gun_fan(a: Vector3i, e: Array, radius: float, c: Color) -> void:
 
 
 func _part_facing(p: Vector3i, e: Array) -> Vector3:
+	if PartShapes.shape_of(e[0]) != "":
+		return DesignLib.FACING_DIRS.get(e[2], Vector3.FORWARD)
 	if Defs.family(e[0]) != "shield" and not (DesignLib.is_weapon(e[0]) and e[2] != ""):
 		return Vector3.ZERO
 	return DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
@@ -676,10 +684,10 @@ func _mirror_fb_of(p: Vector3i, sz := Vector3i.ONE) -> Vector3i:
 func _sym(p: Vector3i, sz: Vector3i, f: String) -> Array:
 	var out := [[p, f]]
 	if mirror:
-		out.append([_mirror_of(p, sz), {"left": "right", "right": "left"}.get(f, f)])
+		out.append([_mirror_of(p, sz), DesignLib.mirror_facing(tool, f, true)])
 	if mirror_fb:
 		for k in out.duplicate():
-			out.append([_mirror_fb_of(k[0], sz), {"front": "back", "back": "front"}.get(k[1], k[1])])
+			out.append([_mirror_fb_of(k[0], sz), DesignLib.mirror_facing(tool, k[1], false)])
 	var seen := {}
 	var uniq := []
 	for k in out:
@@ -854,15 +862,15 @@ func _reskin() -> void:
 		for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
 			if e[0] != "armor":
 				core[c] = true
-			if fam == "thruster":
-				for k in range(1, 3):
-					keep_open[c + Vector3i(0, 0, k)] = true
 			if DesignLib.is_weapon(e[0]) and e[1] == "helm":
 				for k in range(1, 40):
 					keep_open[c + Vector3i(0, 0, -k)] = true
 			elif DesignLib.is_weapon(e[0]):
 				for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
 					keep_open[c + dv] = true
+		if fam == "thruster":
+			for q in DesignLib.exhaust_cells([e[0], p.x, p.y, p.z, e[1], e[2], e[3]]):
+				keep_open[q] = true
 		if Defs.MODULES[e[0]].get("outside", false):
 			var out := Vector3i(DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]]).round())
 			for c in DesignLib.covered([e[0], p.x, p.y, p.z, "", "", e[3]]):
@@ -1016,8 +1024,9 @@ func _key(event: InputEventKey) -> void:
 		var i := DesignLib.SEAT_ORDER.find(seat)
 		_set_seat(DesignLib.SEAT_ORDER[(i + (-1 if event.shift_pressed else 1) + 5) % 5])
 	elif k == KEY_F:
-		var fl: Array = DesignLib.WEAPON_FACINGS if DesignLib.is_weapon(tool) else DesignLib.FACINGS
-		_set_facing(fl[(fl.find(facing) + 1) % fl.size()])
+		var fl: Array = DesignLib.facings_for(tool)
+		if not fl.is_empty():
+			_set_facing(fl[(fl.find(facing) + 1) % fl.size()])
 	elif k == KEY_T:
 		_test()
 	elif k == KEY_HOME:
@@ -1588,6 +1597,9 @@ func _set_tool(t: String) -> void:
 			if t in cats[i][1]:
 				_set_category(i)
 				break
+	var fl := DesignLib.facings_for(t)
+	if not fl.is_empty() and not facing in fl:
+		_set_facing(fl[0])
 	var def: Dictionary = Defs.MODULES[t]
 	var sz := DesignLib.footprint(t)
 	var b: Dictionary = DesignLib.BIBLE.get(t, {})
@@ -1890,10 +1902,9 @@ func _draw_editor() -> void:
 		if a.y != layer:
 			continue
 		if Defs.family(e[0]) == "thruster":
-			for dx in sz.x:
-				var r := _cell_rect(a + Vector3i(dx, 0, sz.z), Vector3i(1, 1, 2))
-				var blocked := _owner.has(a + Vector3i(dx, 0, sz.z)) or _owner.has(a + Vector3i(dx, 0, sz.z + 1))
-				_hatch(r.grow(-2), Color(BAD_COLOR, 0.55) if blocked else Color(1.0, 0.6, 0.3, 0.18))
+			for q in DesignLib.exhaust_cells(_entry(a, e)):
+				var blocked: bool = _owner.has(q) and _owner[q] != a
+				_hatch(_cell_rect(q).grow(-2), Color(BAD_COLOR, 0.55) if blocked else Color(1.0, 0.6, 0.3, 0.18))
 		if DesignLib.is_weapon(e[0]) and e[1] == "helm" and e[2] in ["", "front"]:
 			var c := _cell_rect(a, sz).get_center()
 			var blocked := false
@@ -1972,6 +1983,13 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 		"hull":
 			ed.draw_rect(r, Color(0.13, 0.16, 0.22, alpha))
 			ed.draw_rect(r.grow(-_ed_cs * 0.18), Color(0.17, 0.21, 0.29, alpha))
+		"wedge", "nose":
+			var pts := PackedVector2Array()
+			for q in PartShapes.outline(PartShapes.shape_of(t), e[2]):
+				pts.append(r.get_center() + q * r.size.x)
+			ed.draw_colored_polygon(pts, Color(0.44, 0.49, 0.57, alpha))
+			pts.append(pts[0])
+			ed.draw_polyline(pts, Color(0.62, 0.68, 0.76, 0.8 * alpha), 1.5)
 		"armor":
 			ed.draw_rect(r, Color(0.44, 0.49, 0.57, alpha) if not is_auto else Color(0.38, 0.43, 0.51, alpha))
 			_hatch(r, Color(0.2, 0.23, 0.29, 0.6 * alpha))
@@ -2333,6 +2351,21 @@ func _selftest() -> void:
 	_rebuild_owner()
 	if not DesignLib.check(_design()).errors.any(func(e): return "Big shield" in e):
 		fails.append("a buried big shield was not flagged")
+	# G's shuttles (2026-12-09): the 5-cell Sparrow and the 10-cell Mosquito
+	# are Shuttles, the 2-player Ranger is the class above.
+	for nm in ["Sparrow", "Mosquito"]:
+		if DesignLib.class_of(DesignLib.get_design(nm).cells) != "Shuttle":
+			fails.append("%s is not a Shuttle" % nm)
+	if DesignLib.class_of(DesignLib.get_design("Ranger").cells) != "Corvette":
+		fails.append("Ranger is not a Corvette")
+	if DesignLib.stats(DesignLib.get_design("Sparrow")).rooms != 5:
+		fails.append("Sparrow does not have G's 5 rooms")
+	# Wedges mirror by corner; a small thruster blows back and outward.
+	if DesignLib.mirror_facing("wedge", "front", true) != "right" or DesignLib.mirror_facing("wedge", "front", false) != "left":
+		fails.append("wedge mirroring is wrong")
+	var tn := DesignLib.nozzles(["thruster_s", -1, 0, 3, "", "", 0])
+	if not (Vector3i(0, 0, 1) in tn and Vector3i(-1, 0, 0) in tn):
+		fails.append("small thruster nozzles are not back + left: %s" % [tn])
 	# A gun facing into its own hull is flagged in the grid and by the check;
 	# turned to open space it is fine.
 	mirror = false

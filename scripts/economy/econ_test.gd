@@ -236,7 +236,9 @@ func _econ_test() -> void:
 			_check(econ.spares_made[0] == 2, "3 players -> %d spare ships at base (51%%, rounded)" % econ.spares_made[0])
 			_ids.spares = econ.parked.keys()
 			var s = arena.ships[arena.crew[77].ship]
-			s.damage_module(s.types.find("reactor"), 10000.0, 0.0, arena)
+			for k in s.types.size():
+				if Defs.family(s.types[k]) == "reactor":
+					s.damage_module(k, 10000.0, 0.0, arena)
 			_t0 = t
 			_phase = 11
 		11:
