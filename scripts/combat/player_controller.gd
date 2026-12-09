@@ -92,6 +92,9 @@ func teleport(local: Vector3) -> void:
 
 
 func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--walk-cam=") and WALK_CAMS.has(a.trim_prefix("--walk-cam=")):
+			_walk_cam = a.trim_prefix("--walk-cam=")
 	if _headless:
 		return
 	_camera = Camera3D.new()
@@ -119,6 +122,10 @@ func _ready() -> void:
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	layer.add_child(_notice)
 	Net.settings_changed.connect(_show_notice)
+	_crew_overlay = preload("res://scripts/interior/crew_overlay.gd").new()
+	_crew_overlay.arena = arena
+	_crew_overlay.controller = self
+	layer.add_child(_crew_overlay)
 	_markers = preload("res://scripts/combat/markers.gd").new()
 	_markers.arena = arena
 	_markers.controller = self
@@ -634,6 +641,11 @@ func _process(delta: float) -> void:
 	if _headless:
 		return
 	_station_alerts()
+	var seat_snd: String = _my().get("seat", "")
+	if seat_snd != _seat_sound and _camera:
+		if _my().get("walk", 0) != 0 or _seat_sound != "":
+			Sfx.play("man_station", _camera.global_position)
+		_seat_sound = seat_snd
 	var team: int = _my().get("team", -1)
 	if team >= 0:
 		for id in arena.ships:
@@ -644,6 +656,8 @@ func _process(delta: float) -> void:
 			if arena.ships[id]._tag:
 				arena.ships[id]._tag.visible = id != _my().get("ship", 0) and not Clarity.compact()
 	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() and _my().get("seat", "") not in ["helm", ""] else 75.0
+	if _my().get("walk", 0) != 0 and _my().get("seat", "") == "":
+		want = float(WALK_CAMS[_walk_cam].fov)
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
 	# The split view draws the world itself; the main camera then only clears.
@@ -854,16 +868,27 @@ func _walk(ship: Node, delta: float) -> void:
 	if not _headless:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
+		# The body turns toward where it walks (the camera stays on the mouse),
+		# so strafing does not slide a figure sideways; idle keeps its facing.
+		if move.length() > 0.1:
+			_face_yaw = lerp_angle(_face_yaw, atan2(-move.x, -move.z), clampf(delta * 12.0, 0.0, 1.0))
 		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta, ship.team == _my().get("team", -1))
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
 	if not Interior.can_stand(ship, _walk_pos):
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	if multiplayer.is_server():
-		arena.avatar_state(ship.ship_id, _walk_pos, _walk_yaw)
+		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw)
 	else:
-		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _walk_yaw)
-		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _walk_yaw]
+		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw)
+		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw]
 	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1), _my().get("carry", 0) == 1)
+	# Working (R) or using (G) turns you to face the machine.
+	if not _headless and (Input.is_key_pressed(Defs.KEY_FIX) or Input.is_key_pressed(Defs.KEY_USE)):
+		var job: int = target if Input.is_key_pressed(Defs.KEY_FIX) else _crew_overlay.keys.get("G", -1)
+		if job >= 0 and job < ship.cells.size():
+			var at := Interior.tile_center(ship.cells[job]) - _walk_pos
+			if Vector2(at.x, at.z).length() > 0.3:
+				_face_yaw = lerp_angle(_face_yaw, atan2(-at.x, -at.z), clampf(delta * 10.0, 0.0, 1.0))
 	if not _headless and Input.is_key_pressed(Defs.KEY_FIX):
 		if multiplayer.is_server():
 			arena.work(ship.ship_id, target, delta)
@@ -874,6 +899,9 @@ func _walk(ship: Node, delta: float) -> void:
 			arena.use_item(ship.ship_id, delta, _use_first)
 		else:
 			arena.use_item.rpc_id(1, ship.ship_id, delta, _use_first)
+	if not _headless:
+		_crew_overlay.action = _crew_action(ship, target, delta)
+		_crew_overlay.keys = _key_targets(ship, target)
 	_use_first = false
 	if _headless:
 		return
@@ -885,10 +913,11 @@ func _walk(ship: Node, delta: float) -> void:
 	# Raised three-quarter view: interiors have no ceiling, so you look down
 	# into the rooms like a doll's house (Cosmoteer/FTL readability), while
 	# the mouse still turns you and tilts the view.
-	var look := Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0))
-	var pitch := clampf(_look_pitch - 0.75, -1.4, -0.3)
+	var cam: Dictionary = WALK_CAMS[_walk_cam]
+	var pitch := clampf(_look_pitch + float(cam.pitch), -1.45, -0.3)
 	var view := Basis.from_euler(Vector3(pitch, _walk_yaw, 0))
-	var cam_local := _walk_pos + Vector3(0, 0.6, 0) + view * Vector3(0, 0, 8.5 * _zoom)
+	var focus := _walk_pos + Vector3(0, float(cam.height), 0) + Basis(Vector3.UP, _walk_yaw) * Vector3(float(cam.side), 0, 0)
+	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
 	var shake := 0.0
 	var now := Time.get_ticks_msec() / 1000.0
 	for t in ship.hit_time:
@@ -901,6 +930,87 @@ func _walk(ship: Node, delta: float) -> void:
 
 
 var _use_first := false
+var _crew_overlay: Control
+var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
+var _seat_sound := ""   # last seat, for the man_station sound
+var _face_yaw := 0.0    # where the body faces (walk direction / the job)
+var _hold_key := ""
+var _hold_t := 0.0
+
+## Walking camera framings (v1 crew camera study; --walk-cam=NAME picks one).
+## dist = metres behind the focus, pitch = added to the mouse tilt (rad),
+## height = focus above the body centre, side = shoulder offset, fov.
+const WALK_CAMS := {
+	"close": {"dist": 4.2, "pitch": -0.62, "height": 0.55, "side": 0.45, "fov": 60.0},
+	"raised": {"dist": 6.0, "pitch": -0.95, "height": 0.3, "side": 0.0, "fov": 58.0},
+	"room": {"dist": 8.5, "pitch": -0.75, "height": 0.6, "side": 0.0, "fov": 75.0},
+}
+var _walk_cam := "close"
+
+
+## What the bar over your head shows: the hold in progress (take, plug in,
+## load: client-side mirror of the host's timer) or the job R is doing
+## (fire, breach, repair, sabotage). {} when nothing is held.
+func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
+	var me := _my()
+	var friendly: bool = ship.team == me.get("team", -1)
+	if Input.is_key_pressed(Defs.KEY_USE) and friendly:
+		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
+		var need: float = use.get("time", 0.0)
+		if need > 0.0:
+			var key := "%s:%d" % [use.do, use.module]
+			if key != _hold_key or _use_first:
+				_hold_key = key
+				_hold_t = 0.0
+			_hold_t += delta
+			var what: String = Interior.module_label(Defs.family(ship.types[use.module])).get_slice("\n", 0).to_upper()
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what}.get(use.do, "USING")
+			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
+			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
+	_hold_key = ""
+	_hold_t = 0.0
+	if not Input.is_key_pressed(Defs.KEY_FIX):
+		return _dev_action
+	if friendly:
+		var t := Interior.tile_of(_walk_pos)
+		for d in [Vector3i.ZERO] + Interior.FLAT:
+			if ship.fires.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
+				return {"frac": 1.0 - float(ship.fires[t + d]), "label": "PUTTING OUT THE FIRE", "kind": "fire"}
+		for d in [Vector3i.ZERO] + Interior.FLAT:
+			if ship.breaches.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
+				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach"}
+	if target >= 0:
+		var name: String = Interior.module_label(Defs.family(ship.types[target])).get_slice("\n", 0).to_upper()
+		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
+		return {"frac": f if friendly else 1.0 - f, "label": ("REPAIRING THE " if friendly else "SABOTAGING THE ") + name, "kind": "repair"}
+	return {}
+
+
+## What F, G and R would act on where you stand (module index per key).
+func _key_targets(ship: Node, target: int) -> Dictionary:
+	var out := {}
+	var me := _my()
+	var friendly: bool = ship.team == me.get("team", -1)
+	if friendly:
+		for st in ship.seats():
+			var sc := Interior.tile_center(Interior.seat_tile(ship, st))
+			if Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length() <= Interior.REACH and not arena.seat_taken(ship.ship_id, st):
+				var tl := Interior.seat_tile(ship, st)
+				var mods: Array = Interior.tiles(ship).get(tl, [])
+				if not mods.is_empty():
+					out["F"] = mods[0]
+				break
+		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
+		if use.get("module", -1) >= 0:
+			out["G"] = use.module
+	if target >= 0:
+		out["R"] = target
+	return out
+
+
+func _in_reach(t: Vector3i) -> bool:
+	var c := Interior.tile_center(t)
+	return Vector2(c.x - _walk_pos.x, c.z - _walk_pos.z).length() <= Interior.REACH
 
 
 ## Standing in a working, loaded pod bay of your own ship (USE launches).
