@@ -17,7 +17,7 @@ static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictiona
 	if seat != "helm" or not ship.alive:
 		return {}
 	var cap: float = econ.capacity(ship)
-	var full: bool = cap <= 0.0 or econ.used(ship.ship_id) >= cap * FULL
+	var full: bool = cap <= 0.0 or econ.used(ship.ship_id) >= cap * FULL or ship.has_meta("hold_full")
 	var dest := Vector3.INF
 	var stop := 0.0
 	var state: String = ship.get_meta("farm_state", "mine")
