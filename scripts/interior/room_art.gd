@@ -184,7 +184,7 @@ static func machine(type: String, foot: Vector2i, metal: Material, team_col: Col
 			_extinguisher(b, span)
 		"hatch":
 			_hatch(b, span)
-		"cargo", "refinery", "dock", "yard", "mining":
+		"cargo", "refinery", "dock", "yard", "mining", "collector":
 			_cargo(b, span)
 		"jump":
 			_jump(b, span)

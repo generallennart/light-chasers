@@ -51,6 +51,7 @@ const RECIPES := {
 	"hatch":    {"ferrite": 10},
 	"pod":      {"ferrite": 30, "lumen": 5, "volatiles": 5},
 	"mining":   {"ferrite": 20, "lumen": 10},
+	"collector": {"ferrite": 15, "lumen": 10},
 	"cargo":    {"ferrite": 15},
 	"storage_l": {"ferrite": 45},
 	# Shuttle parts (builder, G's sketch): bigger is better per value.
@@ -83,7 +84,7 @@ const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).
 const MINING_VALUE_PER_S := 0.75
-const MINING_RANGE := 120.0
+const MINING_RANGE := 150.0
 ## Raw takes 3x the space of refined. A cargo bay holds 180 refined units.
 const RAW_SPACE := 3.0
 const CARGO_PER_TILE := 180.0
@@ -92,6 +93,29 @@ const ICE_SHARE := 0.35
 const ROCK_UNITS_PER_R2 := 9.0
 ## Abundance knob names -> multiplier on rock amounts.
 const ABUNDANCE := {"absent": 0.0, "scarce": 0.5, "normal": 1.0, "rich": 2.0}
+
+# --- Asteroids and pickups (Cosmoteer in 3D, design doc
+# https://claude.ai/artifact/DTz48HamP6TQDZtjCFaf9t) -----------------------------
+## Chunk edge in metres; rocks bigger than 6 chunks across use bigger chunks.
+const CHUNK := 6.0
+## Ore one chunk holds: small enough that a laser breaks one loose every
+## ~12 s (toughness ORE_TOUGH_PER_VALUE per value), so cutting reads.
+const ORE_PER_CHUNK := 4.0
+## Toughness a mining laser cuts per second, and what chunks take: a rock
+## chunk 40 (5 s), an ore chunk 8 per point of value it holds (about one
+## value per second per laser on pure ore; rock in the way brings it to the
+## bible's 45 value per minute).
+const CUT_RATE := 8.0
+const ROCK_TOUGH := 40.0
+const ORE_TOUGH_PER_VALUE := 8.0
+## Collector tractor beams (4 per collector part) and how fast they pull.
+const COLLECT_RANGE := 150.0
+const PULL_SPEED := 20.0
+## A ship with no collector scoops pickups its hull touches below this
+## relative speed (a slow fallback, vision thread 2026-12-09).
+const SCOOP_SPEED := 15.0
+## Unclaimed pickups vanish after this many seconds.
+const PICKUP_LIFE := 300.0
 
 # --- Bases ----------------------------------------------------------------------
 const DOCK_RANGE := 100.0

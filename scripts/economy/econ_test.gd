@@ -38,10 +38,60 @@ func _physics_process(_delta: float) -> void:
 	for id in econ.parked.keys():
 		if arena.ships.has(id) and arena.ships[id].team == 0 and _phase < 10:
 			econ.parked.erase(id)
+	_mining_shots()
 	if mode == "econ":
 		_econ_test()
 	else:
 		_greed_test()
+
+
+## --mining-shot=PATH (with a window, not --headless): screenshots of the
+## Gleaner cutting a rock and its collector pulling the loose chunks in.
+var _shots_done := 0
+func _mining_shots() -> void:
+	var path := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mining-shot="):
+			path = a.trim_prefix("--mining-shot=")
+	if path == "" or _shots_done >= 4 or not _ids.has("farmer") or not arena.ships.has(_ids.farmer):
+		return
+	# Shoot only while the farmer's laser is cutting a rock, 12 s apart.
+	var cut = null
+	for bm in econ.beams:
+		if bm[0] == _ids.farmer and bm.size() > 4 and bm[2] == "rock":
+			cut = bm[4]
+	if cut == null or econ.time < _ids.get("next_shot", 0.0):
+		return
+	_ids.next_shot = econ.time + 20.0
+	_shots_done += 1
+	var f = arena.ships[_ids.farmer]
+	var look: Vector3 = cut
+	# Close on the cut, the ship behind it, off to one side.
+	var mid: Vector3 = look.lerp(f.global_position, 0.3)
+	var dist: float = 45.0 if _shots_done % 2 == 1 else 75.0
+	# Borrow the player camera (the controller moves it every frame).
+	var ctl = arena.controller
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	if ctl:
+		ctl.set_process(false)
+		ctl.set_physics_process(false)
+	print("[econ] shot camera %s" % cam.get_path())
+	var back: Vector3 = (f.global_position - look).normalized()
+	var side: Vector3 = back.cross(Vector3.UP).normalized()
+	cam.global_position = mid + (back * 0.25 + side + Vector3.UP * 0.45).normalized() * dist
+	cam.look_at(mid)
+	var file := "%s_%d.png" % [path, _shots_done]
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(file)
+	var rk: int = f.get_meta("farm_rock", -1)
+	var mdl: Dictionary = econ.asteroids.model(rk) if rk >= 0 else {}
+	print("[econ] mining shot %s (cut %.0f m from the ship; rock %d r %.0f chunks %d/%d ore left %d; %d pickups adrift; view %s)" % [file, look.distance_to(f.global_position), rk, arena.rocks[rk][1] if rk >= 0 else 0.0, mdl.get("left", 0), mdl.get("pts", []).size(), mdl.get("ore_left", 0), econ.drift.items.size(), str(econ.asteroids._views.has(rk))])
+	if ctl:
+		ctl.set_process(true)
+		ctl.set_physics_process(true)
 
 
 func _check(ok: bool, what: String) -> void:
@@ -388,7 +438,7 @@ func _park(s: Node) -> void:
 		if econ.used(s.ship_id) <= 0.5 and econ.docked_base(s) != null:
 			break
 	if is_instance_valid(s):
-		econ.cargo.erase(s.ship_id)
+		econ.store().stores.erase(s.ship_id)
 		s.queue_free()
 
 
