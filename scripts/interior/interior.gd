@@ -428,19 +428,28 @@ func _ready() -> void:
 		fl.position = c
 		root.add_child(fl)
 		# Corridor guide strip so corridors read as corridors.
+		var stripe_mi: MeshInstance3D = null
 		if not room:
 			var stripe := StandardMaterial3D.new()
 			stripe.albedo_color = Color(0.9, 0.75, 0.2)
 			stripe.emission_enabled = true
 			stripe.emission = Color(0.9, 0.75, 0.2) * 0.5
-			_box(c + Vector3(0, 0.005, 0), Vector3(0.08, 0.02, TILE * 0.9), stripe, root)
+			stripe_mi = _box(c + Vector3(0, 0.005, 0), Vector3(0.08, 0.02, TILE * 0.9), stripe, root)
 		var light := OmniLight3D.new()
 		light.position = c + Vector3(0, WALL_H - 0.2, 0)
 		light.omni_range = TILE * 1.7
 		light.light_energy = 1.0
 		light.light_color = Color(1.0, 0.86, 0.68)   # warm work light
 		root.add_child(light)
-		_tile_nodes[t] = {"floor": floor_mat, "light": light}
+		_tile_nodes[t] = {"floor": floor_mat, "light": light, "floor_mi": fl, "stripe": stripe_mi}
+		# Calm pool of the room's system colour on the deck (FTL room tint),
+		# there even when nothing happens; corridors stay neutral.
+		if room:
+			var pool := MeshInstance3D.new()
+			pool.mesh = _pool_mesh()
+			pool.material_override = _pool_mat(RoomArt.accent(ship.types[main]))
+			pool.position = c + Vector3(0, 0.012, 0)
+			root.add_child(pool)
 		# Walls on edges that face no walkable tile.
 		for d: Vector3i in FLAT:
 			if not walkable(ship, t + d):
@@ -755,14 +764,67 @@ func _update_hazard_fx(now: float) -> void:
 		if not ship.breaches.has(t):
 			_breach_fx[t].queue_free()
 			_breach_fx.erase(t)
+			_sync_breach_floor(t)
 	for t in ship.breaches:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
 			Sfx.loop("breach_loop", _breach_fx[t])
 			_breach_fx[t].visible = detail >= 2
+			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
 				(c.get_node("Label") as Label3D).text = "HULL BREACH  R %d%%" % roundi(ship.breaches[t] * 100)
+
+
+## A breached tile shows the holed floor in place of its plain one.
+func _sync_breach_floor(t: Vector3i) -> void:
+	if not _tile_nodes.has(t) or not _tile_nodes[t].has("floor_mi"):
+		return
+	var fx: Node3D = _breach_fx.get(t)
+	var holed := fx != null and is_instance_valid(fx) and fx.visible and not fx.is_queued_for_deletion()
+	(_tile_nodes[t].floor_mi as Node3D).visible = not holed
+	if _tile_nodes[t].get("stripe") != null:
+		(_tile_nodes[t].stripe as Node3D).visible = not holed
+
+
+static var _pool_m: Mesh
+static func _pool_mesh() -> Mesh:
+	if _pool_m == null:
+		var q := QuadMesh.new()
+		q.size = Vector2(TILE * 1.1, TILE * 1.1)
+		q.orientation = PlaneMesh.FACE_Y
+		_pool_m = q
+	return _pool_m
+
+
+static var _pool_mats: Dictionary = {}
+static var _pool_tex: Texture2D
+static func _pool_mat(col: Color) -> Material:
+	var key := col.to_html()
+	if _pool_mats.has(key):
+		return _pool_mats[key]
+	if _pool_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.add_point(0.55, Color(1, 1, 1, 0.55))
+		g.set_color(1, Color(1, 1, 1, 0))
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		gt.width = 64
+		gt.height = 64
+		_pool_tex = gt
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = _pool_tex
+	m.albedo_color = Color(col.r, col.g, col.b, 0.16)
+	m.disable_receive_shadows = true
+	_pool_mats[key] = m
+	return m
 
 
 func _make_fire(t: Vector3i) -> Node3D:
@@ -789,9 +851,22 @@ func _make_fire(t: Vector3i) -> Node3D:
 
 func _make_breach(t: Vector3i) -> Node3D:
 	var root := Node3D.new()
-	root.position = tile_center(t) - Vector3(0, BODY_Y, 0) + Vector3(TILE * 0.2, 0, TILE * 0.15)
-	root.add_child(RoomArt.breach(TILE))
+	root.position = tile_center(t) - Vector3(0, BODY_Y, 0) + Vector3(TILE * 0.08, 0, TILE * 0.05)
+	# Torn hole in the deck (art): this tile's floor swaps for a holed one
+	# with a shaft into black space; air streaks pull into it.
+	var hole := Vector2(TILE * 0.08, TILE * 0.05)
+	var seed := absi(t.x * 31 + t.z * 17 + t.y * 7)
+	var holed := MeshInstance3D.new()
+	holed.name = "HoledFloor"
+	holed.mesh = InteriorSkin.floor_holed(TILE, hole, 0.66, seed)
+	holed.material_override = (_tile_nodes[t].floor as Material) if _tile_nodes.has(t) else null
+	holed.position = Vector3(-hole.x, 0, -hole.y)
+	root.add_child(holed)
+	var void_mi := InteriorSkin.breach_void(0.66, seed)
+	void_mi.position.y = -0.37
+	root.add_child(void_mi)
 	root.add_child(ArtFx.air_streaks(TILE))
+	root.visibility_changed.connect(_sync_breach_floor.bind(t))
 	var b := _badge("icon_crack", RoomArt.BREACH_COL, "HULL BREACH", t)
 	root.add_child(b)
 	_deck(t.y).add_child(root)

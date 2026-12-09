@@ -122,3 +122,123 @@ static func door_leaf(opening: float, h: float) -> Mesh:
 		_cube(st, Vector3(s * opening / 4.0, 0, 0), Vector3(opening / 2.0 - 0.03, h, 0.1), 0.8, 0.7)
 		_cube(st, Vector3(s * opening / 4.0, h * 0.22, 0), Vector3(opening / 2.0 - 0.25, 0.1, 0.12), 0.15, 0.15)
 	return _done(key, st)
+
+
+# --- Hull breach -------------------------------------------------------------------------
+
+## Jagged hole radius at angle index k of n (same numbers for every piece
+## of one breach, so floor, shaft and shards line up).
+static func _breach_r(k: int, n: int, r: float, seed: int) -> float:
+	# Low-frequency torn outline, small jitter, and three cracks that run out.
+	var a := TAU * (k % n) / n
+	var sd := float(seed % 97)
+	var w := 0.82 + 0.13 * sin(2.0 * a + sd) + 0.09 * sin(3.0 * a + sd * 1.7) + 0.05 * sin(7.0 * a + sd * 0.3)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7919 + (k % n) * 104729
+	w += rng.randf_range(-0.05, 0.05)
+	for c in 3:
+		var ck := (seed * 13 + c * n / 3 + c * 5) % n
+		var dk := mini(absi(k % n - ck), n - absi(k % n - ck))
+		if dk == 0:
+			w += 0.38
+		elif dk == 1:
+			w += 0.12
+	return r * w
+
+
+## A deck tile with a torn hole: steel plating scorched dark toward the
+## hole, the plate edge (0.35 m deep shaft walls fading to black) and
+## shards of floor bent down into the hole. hole = centre in tile space
+## (x, z), top at y = 0, so it replaces floor_plates for that tile.
+static func floor_holed(tile: float, hole: Vector2, r: float, seed: int) -> Mesh:
+	var key := "holed:%.1f:%.2f:%.2f:%.2f:%d" % [tile, hole.x, hole.y, r, seed]
+	if _cache.has(key):
+		return _cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 72
+	var h := tile / 2.0
+	var depth := 0.38
+	var inner: Array[Vector3] = []
+	var outer: Array[Vector3] = []
+	for k in n:
+		var a := TAU * k / n
+		var d := Vector2(cos(a), sin(a))
+		# ray from the hole centre to the tile's edge square
+		var tx := ((h if d.x > 0 else -h) - hole.x) / d.x if absf(d.x) > 1e-4 else INF
+		var tz := ((h if d.y > 0 else -h) - hole.y) / d.y if absf(d.y) > 1e-4 else INF
+		var o := hole + d * minf(tx, tz)
+		var ri := _breach_r(k, n, r, seed)
+		var i := hole + d * ri
+		inner.append(Vector3(i.x, 0.0, i.y))
+		outer.append(Vector3(o.x, 0.0, o.y))
+	for k in n:
+		var k2 := (k + 1) % n
+		# plating: scorched toward the hole (vertex shade), mid ring for the gradient
+		var m1 := inner[k].lerp(outer[k], 0.35)
+		var m2 := inner[k2].lerp(outer[k2], 0.35)
+		_tri_c(st, inner[k], m1, m2, Vector3.UP, [0.16, 0.5, 0.5])
+		_tri_c(st, inner[k], m2, inner[k2], Vector3.UP, [0.16, 0.5, 0.16])
+		_tri_c(st, m1, outer[k], outer[k2], Vector3.UP, [0.5, 0.78, 0.78])
+		_tri_c(st, m1, outer[k2], m2, Vector3.UP, [0.5, 0.78, 0.5])
+		# torn edge: shaft wall down into the dark
+		var b1 := inner[k] + Vector3(0, -depth, 0)
+		var b2 := inner[k2] + Vector3(0, -depth, 0)
+		var wn := -(Vector3(inner[k].x + inner[k2].x, 0, inner[k].z + inner[k2].z) / 2.0 - Vector3(hole.x, 0, hole.y)).normalized()
+		_tri_c(st, inner[k], inner[k2], b2, wn, [0.42, 0.42, 0.0])
+		_tri_c(st, inner[k], b2, b1, wn, [0.42, 0.0, 0.0])
+	# shards of deck plate bent down into the hole
+	for k in range(seed % 4, n, 9):
+		var k2 := (k + 4) % n
+		var c := Vector3(hole.x, 0, hole.y)
+		var tip := inner[(k + 2) % n].lerp(c, 0.45) + Vector3(0, -0.28, 0)
+		var a := inner[k] + Vector3(0, -0.01, 0)
+		var b := inner[k2] + Vector3(0, -0.01, 0)
+		var nn := (b - a).cross(tip - a).normalized()
+		if nn.y < 0:
+			nn = -nn
+		_tri_c(st, a, tip, b, nn, [0.55, 0.2, 0.55])
+		_tri_c(st, a, b, tip, -nn, [0.1, 0.1, 0.05])
+	return _done(key, st)
+
+
+static func _tri_c(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3, shades: Array) -> void:
+	# winding: make the triangle face n
+	var pts := [a, b, c]
+	var sh := shades.duplicate()
+	if (b - a).cross(c - a).dot(n) > 0.0:
+		pts = [a, c, b]
+		sh = [shades[0], shades[2], shades[1]]
+	for i in 3:
+		var s: float = sh[i]
+		st.set_color(Color(s, s, s))
+		st.set_normal(n)
+		st.add_vertex(pts[i])
+
+
+## What you see through a hull breach: black space with a few stars, a
+## disc under the hole (y = -depth). Unshaded, its own material.
+static func breach_void(r: float, seed: int) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 24
+	var rr := r * 1.5
+	for k in n:
+		var a1 := TAU * k / n
+		var a2 := TAU * (k + 1) / n
+		_tri_c(st, Vector3.ZERO, Vector3(cos(a1), 0, sin(a1)) * rr, Vector3(cos(a2), 0, sin(a2)) * rr, Vector3.UP, [0.0, 0.0, 0.0])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	for i in 14:
+		var p := Vector3(rng.randf_range(-1, 1), 0.002, rng.randf_range(-1, 1)) * r * 0.9
+		var s := rng.randf_range(0.012, 0.03)
+		var b := rng.randf_range(0.5, 1.0)
+		_tri_c(st, p + Vector3(-s, 0, s), p + Vector3(s, 0, s), p + Vector3(0, 0, -s), Vector3.UP, [b, b, b])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(0.85, 0.9, 1.0)
+	mi.material_override = m
+	return mi

@@ -617,17 +617,28 @@ static func room_smoke(size := 3.0, density := 0.6) -> Node3D:
 static func air_streaks(size := 3.0) -> Node3D:
 	var p := CPUParticles3D.new()
 	p.name = "AirStreaks"
-	var q := QuadMesh.new()
-	q.size = Vector2(0.03, 0.45)
+	# Two crossed strips along Y (aligned to the particle's flight), so a
+	# streak reads from above as well as from the side.
+	var q := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ax in [Vector3.RIGHT, Vector3.BACK]:
+		var hw: Vector3 = ax * 0.02
+		for v in [-hw + Vector3(0, -0.22, 0), hw + Vector3(0, -0.22, 0), hw + Vector3(0, 0.22, 0),
+				-hw + Vector3(0, -0.22, 0), hw + Vector3(0, 0.22, 0), -hw + Vector3(0, 0.22, 0)]:
+			st.set_color(Color.WHITE)
+			st.add_vertex(v)
+	st.commit(q)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.albedo_color = Color(0.75, 0.85, 1.0, 0.35)
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	q.material = m
+	m.vertex_color_use_as_albedo = true
+	q.surface_set_material(0, m)
 	p.mesh = q
+	p.local_coords = true   # rides along with the ship
 	p.amount = 14 + 8 * quality
 	p.lifetime = 0.7
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
