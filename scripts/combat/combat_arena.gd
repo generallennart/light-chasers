@@ -49,6 +49,10 @@ var _time := 0.0
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
+## Balance sims: shots stopped by shields and by rocks.
+var sim_shield_hits := 0
+var sim_rock_hits := 0
+var sim_fired := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
 var controller: Node
@@ -92,6 +96,7 @@ func _ready() -> void:
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
+			_lab_place.call_deferred()
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
@@ -115,9 +120,14 @@ func _ready() -> void:
 		var st: Node = load("res://scripts/dev/systems_test.gd").new()
 		st.arena = self
 		add_child(st)
-	if "--arc-report" in OS.get_cmdline_user_args():
+	if "--arc-report" in OS.get_cmdline_user_args() or "--design-audit" in OS.get_cmdline_user_args():
 		load("res://scripts/dev/weapons_test.gd").arc_report(self)
-		get_tree().quit(0)
+		get_tree().quit(1 if get_meta("audit_failed", false) else 0)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--duel-sim="):
+			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
+			ds.arena = self
+			add_child(ds)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -225,7 +235,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1302,6 +1312,79 @@ func ping_world_pos(p: Dictionary) -> Variant:
 
 # --- Host loop ------------------------------------------------------------------
 
+# --- Test lab (menu): where you start, and drills on your own ship ------------------
+
+## Test lab "Start as": pilot (the default seat), a gun seat, or on foot inside.
+func _lab_place() -> void:
+	var want: String = str(Net.settings.get("lab_seat", ""))
+	if want == "" or want == "helm" or not crew.has(1):
+		return
+	await get_tree().create_timer(0.5).timeout
+	var sid: int = crew[1].get("ship", 0)
+	if not ships.has(sid):
+		return
+	var s = ships[sid]
+	if want == "foot":
+		_put_on_foot(1, sid, Interior.tile_center(Interior.nearest_walkable(s, s.cells[maxi(0, s.types.find("helm"))])))
+		_sync_crew.rpc(crew)
+		return
+	for seat in s.seats():
+		if seat.begins_with("gun") and not seat_taken(sid, seat):
+			_put_in_seat(1, sid, seat)
+			_sync_crew.rpc(crew)
+			return
+
+
+var _lab_drill_t := 8.0
+
+## Test lab drills: keep giving the host's ship fires, breaches or broken
+## systems to fix. A new one starts 12 s after the last is handled.
+func _step_lab_drill(delta: float) -> void:
+	var drill: String = str(Net.settings.get("lab_drill", ""))
+	if drill == "" or not crew.has(1):
+		return
+	var sid: int = crew[1].get("ship", 0) if crew[1].get("ship", 0) != 0 else crew[1].get("walk", 0)
+	var s = ships.get(sid)
+	if s == null or not s.alive:
+		return
+	var busy: bool = not s.fires.is_empty() or not s.breaches.is_empty()
+	for i in s.types.size():
+		if not s.ghost[i] and s.hp[i] <= 0.0 and not Interior.is_structure(s.types[i]):
+			busy = true
+	if busy:
+		_lab_drill_t = 12.0
+		return
+	_lab_drill_t -= delta
+	if _lab_drill_t > 0.0:
+		return
+	_lab_drill_t = 12.0
+	var kinds: Array = ["fire", "breach", "broken"] if drill == "all" else [drill]
+	for kind in kinds:
+		var parts: Array = []
+		for i in s.types.size():
+			var hull: bool = Interior.is_structure(s.types[i])
+			if s.ghost[i] or s.hp[i] <= 0.0 or s.types[i] in ["helm", "reactor", "reactor_l"]:
+				continue
+			if (kind == "breach") == hull:
+				parts.append(i)
+		if parts.is_empty():
+			continue
+		var i: int = parts.pick_random()
+		var t: Vector3i = Interior.nearest_walkable(s, s.cells[i])
+		match kind:
+			"fire":
+				var f: Dictionary = s.fires.duplicate()
+				f[t] = 1.0
+				s.fires = f
+			"breach":
+				var b: Dictionary = s.breaches.duplicate()
+				b[t] = 0.0
+				s.breaches = b
+			"broken":
+				s.set_module_hp(i, 0.0)
+	log_event("lab_drill", {"kind": drill})
+
+
 func _physics_process(delta: float) -> void:
 	_step_projectile_visuals(delta)
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
@@ -1310,23 +1393,24 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_time += delta
+	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
 		if not _has_human(id):
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				if seat == "helm" and not s.autopilot.is_empty() and s.lock_ok(self):
-					s.inputs[seat] = s.autopilot   # holds the pilot's preferred spot
+				if seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
+					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				else:
-					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
+					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
 		for seat in s.seats():
 			if seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
-		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
 		if match_rules:
 			match_rules.before_simulate(s, delta)
 		s.assign_control()
@@ -1365,7 +1449,7 @@ func _crew_aboard(s: Node) -> int:
 		var c: Dictionary = crew[p]
 		if c.team == s.team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id):
 			n += 1
-	if _bots_allowed(s.team) or _dummy_crew(s.team):
+	if _bots_allowed(s.team, s) or _dummy_crew(s.team):
 		for seat in s.seats():
 			if not seat_taken(s.ship_id, seat):
 				n += 1
@@ -1404,10 +1488,22 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 		_tile_notice.rpc_id(peer, title, note)
 
 
-func _bots_allowed(team: int) -> bool:
+func _team_has_humans(team: int) -> bool:
+	for p in crew:
+		if crew[p].team == team:
+			return true
+	return false
+
+
+func _bots_allowed(team: int, ship: Node = null) -> bool:
 	var mode: int = Net.settings.get("bots", 1)
 	if team >= 4:
 		return true   # pirates and other NPCs always fly themselves
+	# Galaxy matches: whole bot teams only when the lobby asks for them
+	# ("Bot teams", off by default; G 2026-12-09 Q39). Their bases still
+	# have staff on the guns.
+	if match_rules and not bool(Net.settings.get("galaxy_bots", false)) and not _team_has_humans(team):
+		return ship != null and match_rules.is_base(ship)
 	if mode == 0:
 		return false
 	if mode == 1:
@@ -1486,6 +1582,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var id := _next_proj_id
 	_next_proj_id += 1
+	sim_fired[weapon] = sim_fired.get(weapon, 0) + 1
 	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos)
 	var target := 0
 	if w.has("homing"):
@@ -1531,6 +1628,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+				sim_rock_hits += 1
 				hit = true
 				break
 		for sid in ships:
@@ -1554,6 +1652,7 @@ func _step_projectiles(delta: float) -> void:
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0)
 				ShipSystems.on_shield_hit(self, p, s, arc)
+				sim_shield_hits += 1
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
@@ -2031,12 +2130,14 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 			pos = Interior.move(own, pos, dir.normalized() * 0.1, true)
 			through = through or Interior.tile_of(pos) == dt[1]
 		if not through:
-			fails.append("crew could not get through a door from beside it")
+			fails.append("crew could not get through a door from beside it (%s -> %s, start %s end %s, types %s)" % [str(dt[0]), str(dt[1]), str(start), str(pos), str(Interior.tiles(own).get(dt[0], []).map(func(i): return own.types[i])) + str(Interior.tiles(own).get(dt[1], []).map(func(i): return own.types[i]))])
 		break
 	if not hatchless.is_empty():
 		var c := Interior.tile_center(hatchless[0])
 		if Interior.climb(own, c, 1) != c:
 			fails.append("climbed between decks with no deck hatch")
+	for problem in FloorPlan.audit():
+		fails.append("floor plan " + problem)
 	for design_name in Designs.ORDER:
 		var d := DesignLib.get_design(design_name)
 		var lost: Array = Doorways.unreachable(d.cells, Doorways.of_design(d))
@@ -2400,6 +2501,8 @@ func _take_screenshots(prefix: String) -> void:
 		if a == "--help" and controller:
 			controller._show_help = true
 	for a in OS.get_cmdline_user_args():
+		if a == "--gun-pov":
+			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view
 		if a.begins_with("--seat="):
 			await get_tree().create_timer(1.0).timeout
 			var me := multiplayer.get_unique_id()
@@ -2422,6 +2525,13 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
+		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
+			# Killcam test: die after the fight has been running a while.
+			var me1 := multiplayer.get_unique_id()
+			if crew.has(me1) and ships.has(crew[me1].ship):
+				if controller and controller._fx:
+					controller._fx.last_shooter = _nearest_enemy(crew[me1].team, ships[crew[me1].ship].global_position)
+				_kill(me1)
 		if i == 0:
 			var me := multiplayer.get_unique_id()
 			if crew.has(me) and ships.has(crew[me].ship):

@@ -81,7 +81,7 @@ static func tile_center(t: Vector3i) -> Vector3:
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
-	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor"
+	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor" and FloorPlan.cell_open(FloorPlan.of_ship(s), t)
 
 
 ## A body fits here: its tile is walkable, and wherever it reaches into a
@@ -92,6 +92,11 @@ static func can_stand(s: Node, local: Vector3) -> bool:
 	var c := tile_of(local)
 	if not walkable(s, c):
 		return false
+	# Machines inside parts (FloorPlan spots) are solid.
+	var plan := FloorPlan.of_ship(s)
+	for d in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		if not FloorPlan.open(plan, FloorPlan.spot_of(local + Vector3(d.x, 0, d.y) * SPOT_R, c.y)):
+			return false
 	for d in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		var t := tile_of(local + Vector3(d.x, 0, d.y) * BODY_R)
 		if t != c and not _reach_into(s, c, t, local):
@@ -102,6 +107,9 @@ static func can_stand(s: Node, local: Vector3) -> bool:
 ## Half the width of a doorway a body's centre must be within to lean or
 ## step through it (the visible opening is 1.3 m).
 const DOOR_PASS := 0.42
+## How far a body reaches into machine spots (FloorPlan, 1 m lanes): a bit
+## less than BODY_R so a 1 m lane between machines is easy to walk.
+const SPOT_R := 0.22
 
 
 ## Can a body standing in tile c (centre at local) overlap neighbour t?
@@ -156,7 +164,7 @@ static func links(s: Node) -> Dictionary:
 			if not walkable(s, n):
 				continue
 			var k := Doorways.key(t, n)
-			if Doorways.free_pass(s.cell_owner, s.types, t, n) or s.door_set.has(k):
+			if Doorways.free_pass(s.cell_owner, s.types, t, n, FloorPlan.of_ship(s)) or s.door_set.has(k):
 				out[k] = true
 	s.set_meta("interior_links", out)
 	return out
@@ -166,6 +174,18 @@ static func links(s: Node) -> Dictionary:
 ## held by a closed door.
 static func edge_open(s: Node, a: Vector3i, b: Vector3i) -> bool:
 	return connected(s, a, b) and not door_blocks(s, a, b)
+
+
+## Dedicated corridors (hull cells) walk faster than rooms full of machines
+## (G 2026-12-09, as in Cosmoteer).
+const CORRIDOR_SPEED := 1.5
+
+
+static func walk_speed(s: Node, local: Vector3) -> float:
+	var col: Array = tiles(s).get(tile_of(local), [])
+	if not col.is_empty() and Defs.family(s.types[col[0]]) == "hull":
+		return Defs.WALK_SPEED * CORRIDOR_SPEED
+	return Defs.WALK_SPEED
 
 
 ## Slide a step along walls: try the full move, then each axis alone.
@@ -181,7 +201,27 @@ static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vec
 	var funnel := _funnel(s, from, step)
 	if funnel != from and can_stand(s, funnel) and (friendly or not door_blocks(s, tile_of(from), tile_of(funnel))):
 		return funnel
+	# Snagged on a machine corner: slide sideways toward the middle of the
+	# 1 m lane you are walking along.
+	var lane := _lane(from, step)
+	if lane != from and can_stand(s, lane) and (friendly or not door_blocks(s, tile_of(from), tile_of(lane))):
+		return lane
 	return from
+
+
+static func _lane(from: Vector3, step: Vector3) -> Vector3:
+	var len := step.length()
+	if len < 0.0001:
+		return from
+	if absf(step.x) >= absf(step.z):
+		var off := from.z - roundf(from.z / FloorPlan.SPOT) * FloorPlan.SPOT
+		if absf(off) < 0.02:
+			return from
+		return from + Vector3(0, 0, -signf(off) * minf(len, absf(off)))
+	var offx := from.x - roundf(from.x / FloorPlan.SPOT) * FloorPlan.SPOT
+	if absf(offx) < 0.02:
+		return from
+	return from + Vector3(-signf(offx) * minf(len, absf(offx)), 0, 0)
 
 
 ## Walking into the wall beside a doorway: slide along the wall toward the
@@ -195,7 +235,7 @@ static func _funnel(s: Node, from: Vector3, step: Vector3) -> Vector3:
 		if Vector3(d.x, 0, d.z).dot(step / len) < 0.5:
 			continue
 		var n := c + d
-		if not walkable(s, n) or Doorways.free_pass(s.cell_owner, s.types, c, n) or not s.door_set.has(Doorways.key(c, n)):
+		if not walkable(s, n) or Doorways.free_pass(s.cell_owner, s.types, c, n, FloorPlan.of_ship(s)) or not s.door_set.has(Doorways.key(c, n)):
 			continue
 		var off := _along_door(c, n, from)
 		if absf(off) <= DOOR_PASS:
@@ -903,7 +943,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team) and (m.seat != "helm" or ship.has_family("thruster")):
+		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")):
 			who = "BOT"
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:

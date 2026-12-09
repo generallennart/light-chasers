@@ -44,8 +44,8 @@ func _draw() -> void:
 
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship or not s.visible:
-			continue
+		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
+			continue   # (the ally you watch after death is the view itself)
 		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
@@ -88,7 +88,7 @@ func _draw() -> void:
 				var tp := cam.unproject_position(aim_point)
 				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
 				draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
-				draw_string(font, tp + Vector2(pr + 4, 4), tgt.types[my_ship.target_module].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+				draw_string(font, tp + Vector2(pr + 4, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 		var seat: String = me.get("seat", "")
 		var speed := _seat_speed(my_ship, seat)
 		if speed > 0.0:

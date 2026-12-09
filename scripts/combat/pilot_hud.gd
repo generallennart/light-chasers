@@ -86,8 +86,9 @@ func _draw() -> void:
 		if not controller._split_on():
 			pose_at = Vector2(mid.x + 330, mid.y + 60)
 		_draw_pose(pose_at, face)
-		_draw_spot(ship, v)
-		_text(Vector2(tx, rect.position.y + 172), "hold N + mouse: your SPOT around it (%s)   A/D Q/E W/S fly by hand" % controller.spot_name(), 15, Color(1, 1, 1, 0.8))
+		if Defs.PREFERRED_SPOT:
+			_draw_spot(ship, v)
+		_text(Vector2(tx, rect.position.y + 172), "Holding this distance. A/D Q/E fly around it, W/S closer / farther", 15, Color(1, 1, 1, 0.8))
 		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
 	else:
 		# Where you steer: a dot (the split view's nose ring is the one reticle).
@@ -135,13 +136,12 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
 	if controller.pilot_locked():
-		_draw_spot(ship, v)
-		# What the autopilot holds for you, each with its key.
-		if controller.spot_edit:
-			_keycaps(cx, y - 34.0, [["MOUSE", "move your spot around it"], ["WHEEL", "nearer / farther"], ["release N", "hold it"]], Color("f0e442"))
-		else:
-			_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["hold N", "SPOT  " + controller.spot_name()]], Color("f0e442"))
-		_keycaps(cx, y, [["A D  Q E  W S", "fly by hand"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		if Defs.PREFERRED_SPOT:
+			_draw_spot(ship, v)
+		# Locked on: the ship holds the current distance until you fly.
+		var hr: float = ship.hold_range if ship.hold_range > 0.0 else 0.0
+		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["", "HOLDING %d m" % roundi(hr)]], Color("f0e442"))
+		_keycaps(cx, y, [["A D  Q E", "fly around it"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
@@ -220,7 +220,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 	var parts := []
 	var total := 0.0
 	for it in items:
-		var kw: float = maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+		var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
 		var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
@@ -228,9 +228,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 	for k in items.size():
 		var kw: float = parts[k][0]
 		var r := Rect2(x, y - 17.0, kw, 24.0)
-		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
-		draw_rect(r, Color(col, 0.9 * fa), false, 1.5)
-		draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(col, 0.5 * fa), 2.0)
+		if kw > 0.0:   # an empty key = a plain status word, no cap
+			draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
+			draw_rect(r, Color(col, 0.9 * fa), false, 1.5)
+			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(col, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
 		if fa >= 0.99:

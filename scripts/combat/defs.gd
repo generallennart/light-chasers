@@ -31,6 +31,11 @@ const SPOT_FROM_HEADING := true
 ## Autopilot (helm empty) flies at this fraction of a player's top speed.
 ## G: it only ever flies, never shoots, and a player should beat it.
 const AUTOPILOT_SPEED := 0.6
+## Pilot away on autopilot: thrusters burn this much more energy (G).
+const AUTOPILOT_ENERGY := 1.15
+## Preferred spot around the enemy (hold N). G 2026-12-09: autopilot only
+## holds current distance or movement, so the spot editor is off.
+const PREFERRED_SPOT := false
 ## An offline gun bleeds its charge at this fraction of its charge time per
 ## second instead of losing it at once.
 const CP_OFFLINE_DRAIN := 0.5
@@ -49,8 +54,13 @@ const CP_MODES := [
 ## squares). Knob in case G meant one square per cell.
 const SQUARES_PER_CELL := 4
 ## Directions with no thruster still get this share of forward acceleration
-## (manoeuvring jets), so a ship can always brake and sidestep a little.
-const RCS_FLOOR := 0.3
+## (manoeuvring jets). G 2026-12-09 Q15: a ship moves only the ways its
+## thrusters push, so this is 0 now and missing directions only DRIFT.
+const RCS_FLOOR := 0.0
+## G Q15: with no thruster pushing a way, the ship still creeps that way,
+## about an hour across a system (12 km): drift accel and top drift speed.
+const DRIFT_ACCEL := 0.6
+const DRIFT_SPEED := 3.5
 ## KNOB (provisional, G has not answered Q9 yet): true = each thruster pushes
 ## the way it faces (Cosmoteer); false = all thrust is shared by every axis.
 const DIRECTIONAL_THRUST := true
@@ -72,13 +82,13 @@ const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	# Armour soaks a flat amount off every hit (lasers barely scratch it) and
 	# costs a piercing shot ARMOR_PIERCE_COST of its pierce budget.
-	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 20.0},
+	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 12.0},
 	# Cockpit: squishy (G: "cockpits are squishy"); its battery feeds every
 	# gun the pilot fires (scripts/combat/supply.gd).
-	"helm":    {"hp": 140.0,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
+	"helm":    {"hp": 80.0, "fragile": true,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
-	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
+	"bridge":  {"hp": 450.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
 	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "battery": 10, "size": Vector3i(3, 1, 3)},
 	# Reactors make batteries (power_out per s, power_store held ready) that
 	# crew carry to systems; blast_* when it dies.
@@ -94,16 +104,16 @@ const MODULES := {
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
-	"core_s":     {"hp": 90.0, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
+	"core_s":     {"hp": 30.0, "fragile": true, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
 		"blast_radius": 1.5, "blast_damage": 90.0},
-	"thruster_s": {"hp": 35.0, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
+	"thruster_s": {"hp": 28.0, "fragile": true, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
 		"battery": 4, "pop_damage": 15.0},
 	# Armour wedges: triangular half-cells (hits treat them as a full cell).
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
-	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "wedge"},
-	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "nose"},
+	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
+	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
 	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
@@ -111,7 +121,7 @@ const MODULES := {
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
-	"laser_lite": {"hp": 32.0, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
+	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
 	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
@@ -207,20 +217,31 @@ const MODULES := {
 ##   battery energy weapons: volleys per full battery (scripts/combat/supply.gd)
 ##   mag     cannons/missiles: rounds in the built-in magazine, 1 per volley
 ## Lasers run on power (gun bank "fuel"); cannons and missiles also need ammo.
+## PACE KNOB (provisional: fight length is not G's call yet, question is with
+## the vision thread). Every part's hit points are multiplied by this, except
+## "fragile" shuttle parts that G wants to pop on nearly any hit.
+const HULL_HP_SCALE := 2.0
+
+
+static func part_hp(t: String) -> float:
+	var m: Dictionary = MODULES[t]
+	return float(m.hp) * (1.0 if m.get("fragile", false) else HULL_HP_SCALE)
+
+
 const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
-	"laser_lite": {"type": Dmg.LASER, "damage": 24.0, "burst": 2, "burst_gap": 0.14, "speed": 280.0,
-		"charge": 5.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
+	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
+		"charge": 7.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
-	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 300.0,
+	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 450.0,
 		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},
 	# Heavy laser blaster: two synced barrels (Cosmoteer).
-	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 330.0,
+	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
 	# Lance: three heavy bolts that burn through a part each.
-	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 420.0,
+	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,
 		"charge": 5.0, "range": 760.0, "fuel": 3.0, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 60.0, "pierce": 1, "look": "bolt", "size": [0.5, 10.0], "color": Color("ff5252")},
 	# CANNONS: slower shells that punch through parts, cost shells.
@@ -415,7 +436,7 @@ const PD_DAMAGE := 4.0
 ## Piercing: armour uses up this many of a shot's pierce; a shot never deals
 ## less than this share of its damage to a part, however thick the armour.
 const ARMOR_PIERCE_COST := 2
-const MIN_DAMAGE_SHARE := 0.15
+const MIN_DAMAGE_SHARE := 0.35
 ## Each further part a piercing shot crosses takes this share of the last.
 const PIERCE_FALLOFF := 0.7
 ## Gun arcs are generous up and down (ships fight roughly level): the vertical

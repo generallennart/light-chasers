@@ -26,15 +26,18 @@ const FEED_SEG_PER_S := 0.0
 const STORE_FEED_PER_S := 0.0
 ## Ships with no storage at all reload one round in this many seconds (0 = off),
 ## so old designs still fight until presets carry storage.
-const SELF_RELOAD_TIME := 20.0
-## Bot crews (no human aboard) refill everything at this many segments/rounds per s.
-const BOT_RESUPPLY_PER_S := 0.35
+const SELF_RELOAD_TIME := 0.0  # G 2026-12-09 Q22: nothing recharges or reloads by itself
+## Bot crews (no human aboard) haul like players would: one delivery (a
+## battery from the reactor, or one hand load of rounds) every BOT_HAUL_TIME
+## seconds per seat, to whatever is emptiest. Same limits as a human crew.
+const BOT_HAUL_TIME := 9.0
+const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 ## Reactors and cores make BATTERIES (Defs "power_out" per second) and hold
 ## "power_store" of them ready; crew carry one at a time; one battery fills
 ## one system completely.
 const REACTOR_STORE := 4.0
 ## Thrusters burn this many segments per second at full thrust.
-const THRUST_DRAIN := 0.2
+const THRUST_DRAIN := 0.12
 ## Pilot guns fire from the cockpit's battery: segments per pilot VOLLEY,
 ## shared by all the pilot's guns (4 nose guns cost the same as 1), so a
 ## 6-segment cockpit gives a solo pilot 6 volleys between refuels.
@@ -211,7 +214,9 @@ static func use(s: Node, i: int) -> void:
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every
 ## working thruster's battery.
 static func thrust_drain(s: Node, usage: float, delta: float) -> void:
-	if usage <= 0.0:
+	# Cruising between jump points (Space held) coasts on the drive and burns
+	# nothing: travel must not be a chore (QA 2026-12-09). Fights still drain.
+	if usage <= 0.0 or s.get("cruise"):
 		return
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
@@ -248,6 +253,8 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			make += float(d.power_out)
 			hold += float(d.get("power_store", REACTOR_STORE))
 	s.reactor_store = minf(hold, s.reactor_store + make * delta)
+	if bot:
+		_bot_haul(s, delta)
 	var has_storage := false
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0:
@@ -258,7 +265,6 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		if cap <= 0.0 or s.hp[i] <= 0.0 or s.store[i] >= cap:
 			continue
 		if bot:
-			s.store[i] = minf(cap, s.store[i] + BOT_RESUPPLY_PER_S * delta)
 			continue
 		if kind(s.types[i]) == "energy":
 			var r: int = s.feed_of[i]
@@ -281,6 +287,32 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 					break
 			if not fed and not has_storage and SELF_RELOAD_TIME > 0.0:
 				s.store[i] = minf(cap, s.store[i] + delta / SELF_RELOAD_TIME)
+
+
+static func _bot_haul(s: Node, delta: float) -> void:
+	var t: float = s.get_meta("bot_haul_t", 0.0) + delta * maxf(1.0, float(s.seats().size()))
+	if t < BOT_HAUL_TIME:
+		s.set_meta("bot_haul_t", t)
+		return
+	s.set_meta("bot_haul_t", 0.0)
+	var best := -1
+	var best_f := 0.999
+	for i in s.types.size():
+		if s.store_max[i] <= 0.0 or s.hp[i] <= 0.0:
+			continue
+		var f: float = s.store[i] / s.store_max[i]
+		if kind(s.types[i]) == "energy" and s.reactor_store < 1.0:
+			continue
+		if f < best_f:
+			best_f = f
+			best = i
+	if best < 0:
+		return
+	if kind(s.types[best]) == "energy":
+		s.reactor_store -= 1.0
+		s.store[best] = s.store_max[best]
+	else:
+		s.store[best] = minf(s.store_max[best], s.store[best] + HAND_ROUNDS.get(ammo_kind(s.types[best]), 1))
 
 
 ## The ship's storage (economy thread's Storage.current: one kind per square,
