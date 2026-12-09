@@ -38,6 +38,11 @@ static func arc_deg(type: String) -> float:
 ## Ship-local facing of gun i: the builder's facing, else forward for pilot
 ## guns and outward from the centre (snapped to a side) for gunner seats.
 static func gun_dir(s: Node, i: int) -> Vector3:
+	# Guns the pilot fires point only forward along the cockpit (G, vision
+	# 2026-12-09): most weapons need a gunner. "pilot_aims" parts are the
+	# exception for later.
+	if i < s.seat_of.size() and s.seat_of[i] == "helm" and not Defs.MODULES[s.types[i]].get("pilot_aims", false):
+		return DIRS.front
 	var f: String = s.facing_of[i] if i < s.facing_of.size() else ""
 	if DIRS.has(f):
 		return DIRS[f]
@@ -120,9 +125,9 @@ static func bearing(s: Node, seat: String, aim := Vector3.ZERO) -> Vector2i:
 	return Vector2i(ok, n)
 
 
-## The direction gun i actually fires for a seat's aim: pilot guns facing
-## forward fire straight ahead; a pilot gun facing elsewhere shoots at the
-## locked target (Cosmoteer's "fire at target").
+## The direction gun i actually fires for a seat's aim: pilot guns fire
+## straight ahead; a "pilot_aims" gun facing elsewhere shoots at the locked
+## target (Cosmoteer's "fire at target").
 static func fire_dir(s: Node, i: int, aim: Vector3) -> Vector3:
 	if s.seat_of[i] != "helm":
 		return aim

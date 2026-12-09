@@ -32,7 +32,7 @@ const DELIVER_RANGE := 300.0
 const CORE_COUNTDOWN := 300.0
 const REVEAL_EVERY := 60.0
 const REVEAL_FOR := 10.0
-const STARTERS := ["Dart", "Glint", "Needle", "Mallet"]
+const STARTERS := ["Dart", "Mosquito", "Needle", "Mallet"]
 const SPARE_SHARE := 0.51         # spare ships at base per starting player (G)
 const CORE_ESCAPE_BOOST := 0.15   # owner carrier fleeing enemies: +15% speed
 const CORE_GRAB_TIME := 5.0       # seconds of R at a vault for a boarder to take the Core
@@ -622,8 +622,7 @@ func _step_repairs(delta: float) -> void:
 			for i in s.hp.size():
 				if s.hp[i] < s.max_hp[i]:
 					s.heal_module(i, OutpostDesign.REPAIR_RATE)
-			s.fuel = minf(100.0, s.fuel + 10.0)
-			s.shield_power = minf(100.0, s.shield_power + 10.0)
+			Supply.fill_all(s, 0.1)
 
 
 # --- Elimination and the win --------------------------------------------------------

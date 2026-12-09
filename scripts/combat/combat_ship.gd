@@ -52,6 +52,20 @@ var fuel := 100.0
 ## Power cells in the shield bank (Cosmoteer logistics): crew carry cells
 ## from the reactor to the guns (fuel) and to the shield generators (this).
 var shield_power := 100.0
+## Cosmoteer energy and ammo (scripts/combat/supply.gd): per part, segments
+## of battery or rounds in the built-in magazine. Host owns store; clients
+## read it from store_bytes.
+var store: PackedFloat32Array = []
+var store_max: PackedFloat32Array = []
+var store_bytes: PackedByteArray = []:
+	set(v):
+		store_bytes = v
+		if is_inside_tree() and not multiplayer.is_server():
+			Supply.unpack(self)
+var reactor_store := 0.0
+var feed_of: PackedInt32Array = []
+var store_touch: Dictionary = {}
+var feed_t: Dictionary = {}
 ## CONTROL: 1 per module while it is online (host decides, synced as bits).
 var online: PackedByteArray = []
 var online_bits: PackedByteArray = []:
@@ -201,8 +215,39 @@ func setup(data: Dictionary) -> void:
 			_arc_delay.append(0.0)
 		radius = maxf(radius, Vector3(c[1], c[2], c[3]).length() * CELL + 1.5 * CELL)
 	shield_hp = shield_max
+	Supply.init(self)
 	_build_visuals()
 	_build_sync()
+
+
+## Economy's carry layer: how many rounds gun i still takes, and loading them.
+func ammo_room(i: int) -> int:
+	return Supply.ammo_room(self, i)
+
+
+func load_ammo(i: int, n: int) -> int:
+	return Supply.load_ammo(self, i, n)
+
+
+## Crew thread's carry hooks (hold G): batteries from a reactor or core to
+## any energy system (lasers, shields, cockpit, thrusters) or a pod bay.
+func cell_sink_wants(i: int) -> bool:
+	return Supply.wants_battery(self, i) or (types[i] == "pod" and hp[i] > 0.0 and not pod_loaded)
+
+
+func cell_sink_add(i: int) -> void:
+	if types[i] == "pod" and not pod_loaded and not Supply.wants_battery(self, i):
+		pod_loaded = true
+	else:
+		Supply.load_battery(self, i)
+
+
+func cell_source_ready(i: int) -> bool:
+	return Supply.battery_ready(self, i)
+
+
+func cell_source_take(i: int) -> bool:
+	return Supply.take_battery(self, i) > 0
 
 
 func display_name() -> String:
@@ -446,7 +491,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end"]:
 		cfg.add_property(NodePath("." + p))
@@ -622,14 +667,16 @@ func simulate(delta: float, arena: Node) -> void:
 	if ShipSystems.stunned(self, "helm"):
 		helm = {}
 	var mass := float(total_cells)
-	var thrusters := count_alive("thruster")
+	var thrusters := turn_thrusters()
 	var can_steer := ShipSystems.brains_working(self) > 0
 	var thrust := 0.0
 	for i in types.size():
-		if Defs.family(types[i]) == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i):
+		if Defs.family(types[i]) == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
 			thrust += float(Defs.MODULES[types[i]].thrust)
 	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
 	var piloted := false
+	var v_before := velocity
+	var w_before := ang_velocity
 	# Bases are ships without thrusters: anchored, they never move or turn.
 	if not has_family("thruster"):
 		can_steer = false
@@ -649,6 +696,10 @@ func simulate(delta: float, arena: Node) -> void:
 		var turn: Vector3 = helm.get("turn", Vector3.ZERO)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
+	# Thrusters burn battery in proportion to how hard the helm pushed them.
+	if accel > 0.0 and delta > 0.0:
+		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0), delta)
 	if not piloted:
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
@@ -660,7 +711,7 @@ func simulate(delta: float, arena: Node) -> void:
 
 	# Shields: each generator's arc regenerates on its own after a pause,
 	# only with the reactor running and shield power in the bank.
-	var shields_on := has_power() and shield_power > 0.0
+	var shields_on := has_power()
 	shield_max = 0.0
 	var total := 0.0
 	for a in shield_mods.size():
@@ -672,9 +723,9 @@ func simulate(delta: float, arena: Node) -> void:
 		shield_max += amax
 		_arc_delay[a] -= delta
 		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < amax:
-			var regen: float = float(sdef.regen) * delta
+			# Regeneration spends the generator's own battery (Supply).
+			var regen: float = Supply.shield_draw(self, shield_mods[a], minf(float(sdef.regen) * delta, amax - shield_arc_hp[a]))
 			shield_arc_hp[a] = minf(amax, shield_arc_hp[a] + regen)
-			shield_power = maxf(0.0, shield_power - regen * Defs.FUEL_PER_SHIELD_HP)
 		total += shield_arc_hp[a]
 	shield_hp = total
 
@@ -683,7 +734,7 @@ func simulate(delta: float, arena: Node) -> void:
 		var gi: Dictionary = inputs.get(g, {})
 		if gi.has("aim") and not ShipSystems.stunned(self, g):
 			set("aim_" + g, gi.aim)
-	if not has_power() or fuel <= 0.0:
+	if not has_power():
 		return
 	var spread := Defs.HELM_SPREAD_PER_MODULE * mass
 	# Seats that clicked since last tick fire every charged weapon they own.
@@ -736,16 +787,17 @@ func simulate(delta: float, arena: Node) -> void:
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
 			continue
+		# Empty battery or magazine: the gun keeps its charge until refilled.
+		if not Supply.can_fire(self, i):
+			continue
 		if w.has("kind"):
 			# Beams, beam arrays and tractors act at once, no projectile.
 			if ShipSystems.fire_special(self, i, dir, arena):
 				cooldown[i] = w.charge
-				fuel = maxf(0.0, fuel - w.fuel)
+				Supply.use(self, i)
 			continue
-		if Economy.current and not Economy.current.pay_shot(self, i):
-			continue  # Out of ammo: the gun keeps its charge until reloaded.
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
-		fuel = maxf(0.0, fuel - w.fuel)
+		Supply.use(self, i)
 		for b in int(w.burst):
 			_queued.append([b * w.burst_gap, i, dir])
 	# Fire queued burst shots.
@@ -783,7 +835,16 @@ var _free_roll := 0.0
 
 
 ## Turn rate and acceleration limits of this ship right now.
-func turn_limits(thrusters: int, mass: float) -> Vector2:
+## Live thrusters weighted for turning (small 2-direction ones count 1.5).
+func turn_thrusters() -> float:
+	var n := 0.0
+	for i in types.size():
+		if hp[i] > 0.0 and Defs.family(types[i]) == "thruster":
+			n += Defs.turn_weight(types[i])
+	return n
+
+
+func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
@@ -885,7 +946,7 @@ var manned_seats := PackedStringArray()
 
 
 ## Returns true when it handled both turning and movement (no plain damping).
-func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: int, mass: float, arena: Node) -> bool:
+func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass: float, arena: Node) -> bool:
 	var lim := turn_limits(thrusters, mass)
 	var move: Vector3 = helm.get("move", Vector3.ZERO)
 	var want: Basis
@@ -1337,18 +1398,27 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
 		if Defs.family(types[i]) == "reactor":
 			_reactor_blast(i, arena)
+		elif Defs.MODULES[types[i]].has("pop_damage"):
+			# Small parts that pop (G: thrusters "mildly prone to popping").
+			_blast(i, 1.1, Defs.MODULES[types[i]].pop_damage, arena)
 		ShipSystems.on_part_destroyed(self, i, arena)
 
 
 ## A dying reactor explodes and wrecks what is around it.
 func _reactor_blast(i: int, arena: Node) -> void:
 	arena.reactor_exploded(self, i)
+	var d0: Dictionary = Defs.MODULES[types[i]]
+	_blast(i, d0.get("blast_radius", Defs.REACTOR_BLAST_RADIUS), d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE), arena)
+
+
+## Damage around part i, falling off with distance (cells).
+func _blast(i: int, radius_cells: float, damage: float, arena: Node) -> void:
 	var center := cell_pos(i) / CELL
 	for j in cells.size():
 		if j != i and hp[j] > 0.0:
 			var d := (cell_pos(j) / CELL).distance_to(center)
-			if d <= Defs.REACTOR_BLAST_RADIUS:
-				_hurt(j, Defs.REACTOR_BLAST_DAMAGE * (1.0 - d / (Defs.REACTOR_BLAST_RADIUS + 0.5)), arena)
+			if d <= radius_cells:
+				_hurt(j, damage * (1.0 - d / (radius_cells + 0.5)), arena)
 
 
 func _check_destroyed(arena: Node) -> void:

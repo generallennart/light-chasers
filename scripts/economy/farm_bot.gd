@@ -10,14 +10,14 @@ const FULL := 0.95
 
 ## Whether this ship should farm instead of fight.
 static func wants(ship: Node, econ: Node) -> bool:
-	return "mining" in ship.types and "cargo" in ship.types and not econ.is_base(ship)
+	return "mining" in ship.types and ship.has_family("cargo") and not econ.is_base(ship)
 
 
 static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictionary:
 	if seat != "helm" or not ship.alive:
 		return {}
 	var cap: float = econ.capacity(ship)
-	var full: bool = cap <= 0.0 or econ.used(ship.ship_id) >= cap * FULL
+	var full: bool = cap <= 0.0 or econ.used(ship.ship_id) >= cap * FULL or ship.has_meta("hold_full")
 	var dest := Vector3.INF
 	var stop := 0.0
 	var state: String = ship.get_meta("farm_state", "mine")
