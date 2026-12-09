@@ -482,7 +482,7 @@ func _update_hover(me: Dictionary) -> void:
 		var fdir: Vector3 = (point - mine.global_position).normalized()
 		var from: Vector3 = point - fdir * (hover_ship.radius * 2.0 + 3.0)
 		hit_tile = hover_ship.raycast_module(from, point + fdir * 0.4 * hover_ship.CELL)
-		hit_shield = hover_ship.shield_arc_for(mine.global_position, 0.05) >= 0
+		hit_shield = hover_ship.shield_arc_for(mine.global_position, 0.05, point) >= 0   # physical caps: test the real line
 	else:
 		# Free fire: at the depth of the card's ship, or of the primary target.
 		var center: Vector3 = mine.global_position - mine.global_basis.z * 150.0
