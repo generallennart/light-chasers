@@ -163,11 +163,11 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 			continue
 		if next.y != here.y:
 			key(KEY_W, false)
-			await tap(KEY_E if next.y > here.y else KEY_C)
+			await tap(Keybinds.key("ladder_up") if next.y > here.y else Keybinds.key("ladder_down"))
 			await wait(0.3)
 			key(KEY_W, true)
 			if my_tile().y != next.y:
-				issue("ladder E/C did not change deck at %s" % str(here))
+				issue("ladder keys did not change deck at %s" % str(here))
 				break
 			continue
 		var to: Vector3 = Interior.tile_center(next) - ctl()._walk_pos
@@ -249,14 +249,14 @@ func go_sit(seat: String) -> bool:
 	if c.get("seat", "") == seat:
 		return true
 	if c.get("seat", "") != "":
-		await tap(KEY_F)
+		await tap(Keybinds.key("man"))
 		await wait(0.6)
 	var s := walk_ship()
 	if s == null:
 		return false
 	var tile: Vector3i = Interior.seat_tile(s, seat)
 	await walk_to(tile, 25.0, "to_" + seat)
-	await tap(KEY_F)
+	await tap(Keybinds.key("man"))
 	await wait(0.6)
 	if me().get("seat", "") != seat:
 		stats.seat_fail += 1
@@ -270,7 +270,7 @@ func go_sit(seat: String) -> bool:
 ## Crew jobs: take a battery to whatever wants one, put out fires, repair.
 func phase_crew(secs: float) -> void:
 	if me().get("seat", "") != "":
-		await tap(KEY_F)
+		await tap(Keybinds.key("man"))
 		await wait(0.8)
 	if walk_ship() == null:
 		issue("F at a seat did not put me on foot")
@@ -284,11 +284,11 @@ func phase_crew(secs: float) -> void:
 			var spot: Vector3i = (s.fires.keys() + s.breaches.keys())[0]
 			await walk_to(spot, 15.0, "to_fire")
 			var t1 := now_s()
-			key(Defs.KEY_FIX, true)
+			key(Keybinds.key("fix"), true)
 			while now_s() - t1 < 12.0 and (s.fires.has(spot) or s.breaches.has(spot)):
 				await get_tree().physics_frame
 				await tick("fix_hazard")
-			key(Defs.KEY_FIX, false)
+			key(Keybinds.key("fix"), false)
 			if s.fires.has(spot) or s.breaches.has(spot):
 				issue("holding R for 12 s at a fire/breach did not clear it")
 			else:
@@ -299,11 +299,11 @@ func phase_crew(secs: float) -> void:
 		if broken >= 0:
 			await walk_to(tile_of_module(s, broken), 15.0, "to_repair")
 			var t2 := now_s()
-			key(Defs.KEY_FIX, true)
+			key(Keybinds.key("fix"), true)
 			while now_s() - t2 < 8.0 and s.hp[broken] < s.max_hp[broken] * 0.95:
 				await get_tree().physics_frame
 				await tick("repair")
-			key(Defs.KEY_FIX, false)
+			key(Keybinds.key("fix"), false)
 			stats.repairs += 1
 			continue
 		# 3 a battery run.
@@ -321,12 +321,12 @@ func phase_crew(secs: float) -> void:
 			qa("no_battery_source", {"ship": s.display_name()})
 			await wait(1.0)
 			continue
-		if me().get("carry", 0) == 1:
+		if me().get("carry", 0) > 0:
 			issue("still carrying a battery after pressing G at the system that wanted it")
 			await walk_to(tile_of_module(s, sink), 15.0, "carry")
-			await tap(Defs.KEY_USE)
+			await tap(Keybinds.key("use"))
 			await wait(0.4)
-			if me().get("carry", 0) == 1:
+			if me().get("carry", 0) > 0:
 				break
 			continue
 		await walk_to(tile_of_module(s, src), 15.0, "to_reactor")
@@ -334,11 +334,11 @@ func phase_crew(secs: float) -> void:
 		var act: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
 		if act.get("do", "") != "take_cell":
 			issue("at the reactor tile, G does not offer to take a battery (offers '%s')" % act.get("do", "nothing"))
-		key(Defs.KEY_USE, true)
+		key(Keybinds.key("use"), true)
 		while now_s() - t3 < 6.0 and me().get("carry", 0) == 0:
 			await get_tree().physics_frame
 			await tick("take_battery")
-		key(Defs.KEY_USE, false)
+		key(Keybinds.key("use"), false)
 		if me().get("carry", 0) == 0:
 			issue("holding G 6 s at the reactor gave no battery")
 			continue
@@ -350,7 +350,7 @@ func phase_crew(secs: float) -> void:
 			issue("took a battery but nothing wants it any more")
 			continue
 		await walk_to(tile_of_module(s, sink), 15.0, "carry")
-		await tap(Defs.KEY_USE)
+		await tap(Keybinds.key("use"))
 		await wait(0.4)
 		if me().get("carry", 0) == 0:
 			stats.cells_delivered += 1

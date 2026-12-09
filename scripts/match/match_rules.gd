@@ -283,7 +283,7 @@ func _bot_flies(s: Node) -> bool:
 		return false   # pirates.gd flies them
 	if arena.economy and FarmBot.wants(s, arena.economy):
 		return false   # farmers fly their own trips (farm_bot.gd)
-	return arena._bots_allowed(s.team) and not arena._has_human(s.ship_id)
+	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 
 ## Top speed from thrust and mass (same model as CombatShip.simulate).
@@ -740,7 +740,28 @@ func _bot_decide(s: Node) -> Dictionary:
 	for ot in cores:
 		if ot != t and cores[ot].state == "dropped" and not out.has(ot):
 			return {"goal": "fetch", "dest": cores[ot].pos}
+	# Enemy ships our team senses close by in this system: go for them.
+	var here_sys: int = galaxy.system_of(s.global_position)
+	var prey = null
+	var prey_d := HUNT_RANGE
+	for id in galaxy.contacts.get(t, []):
+		var e = arena.ships.get(id)
+		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
+			continue
+		var d: float = e.global_position.distance_to(s.global_position)
+		if e.team >= 4:
+			d *= 1.5   # pirates matter less than the other team
+		if d < prey_d:
+			prey_d = d
+			prey = e
+	if prey and _armed(s):
+		return {"goal": "hunt", "dest": prey.global_position}
 	var raid_at := float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0
+	# One scout per team looks at the systems it has not seen yet.
+	if clock < raid_at and _is_scout(s):
+		var goal := _scout_dest(s)
+		if not goal.is_empty():
+			return goal
 	# Raid together: armed ships go once the team has a group of them
 	# (one ship at a time only feeds the enemy's base guns).
 	if clock >= raid_at and _armed(s) and _raid_ready(t, st_prev(s)):
@@ -766,6 +787,7 @@ func _bot_decide(s: Node) -> Dictionary:
 	return {"goal": "idle", "dest": s.global_position}
 
 
+const HUNT_RANGE := 3000.0
 const RAID_VALUE := 3500.0
 
 
@@ -775,6 +797,36 @@ static func _armed(s: Node) -> bool:
 		if f == "laser" or f == "cannon" or f == "rocket":
 			return true
 	return false
+
+
+## The team's scout: its lowest-id armed ship that is not a spare.
+func _is_scout(s: Node) -> bool:
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == s.team and o.alive and not is_base(o) and not spares.has(id) and _armed(o) and id < s.ship_id \
+				and not (arena.economy and FarmBot.wants(o, arena.economy)):
+			return false
+	return _armed(s) and not spares.has(s.ship_id)
+
+
+func _scout_dest(s: Node) -> Dictionary:
+	var here: int = galaxy.system_of(s.global_position)
+	var best := -1
+	var best_hops := 99
+	for sy in galaxy.data.systems:
+		if galaxy.is_known(s.team, sy.id):
+			continue
+		var hops: int = galaxy.route(here, sy.id).size()
+		if hops > 0 and hops < best_hops:
+			best_hops = hops
+			best = sy.id
+	if best < 0:
+		# All seen: watch the middle of a neutral system next to an enemy home.
+		for sy in galaxy.data.systems:
+			if sy.homes.is_empty():
+				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id))}
+		return {}
+	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id))}
 
 
 ## Value of the team's armed, non-farming ships (economy value when on).

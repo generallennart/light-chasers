@@ -76,6 +76,7 @@ func _draw() -> void:
 		# F1 help draws its own pictures there; status lines would collide.
 		_draw_compass(vs)
 		_draw_status(vs)
+		_draw_goals(vs)
 	# Nothing on the target cards: the system map fills that column, so the
 	# idle screen still says where to go next (clarity layout pass).
 	var split = arena.controller._split if arena.controller else null
@@ -85,6 +86,87 @@ func _draw() -> void:
 		_draw_system_map(vs, galaxy.view_system)
 	elif map_mode == 2:
 		_draw_galaxy_map(vs)
+
+
+# --- Goals: what to do next (objectives.gd) ----------------------------------------
+
+var _goals: Array = []
+var _goal_clock := 0.0
+var _last_main := ""
+var _banner_until := 0.0
+
+
+func _draw_goals(vs: Vector2) -> void:
+	if not Net.settings.get("objectives", true):
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now >= _goal_clock:
+		_goal_clock = now + 0.5
+		_goals = Objectives.compute(arena, galaxy, rules, _my_team(), _my_ship())
+		var main_text: String = _goals[0].text if not _goals.is_empty() else ""
+		if main_text.get_slice(":", 0) != _last_main.get_slice(":", 0):
+			_banner_until = now + 4.0 if main_text != "" else 0.0
+		_last_main = main_text
+	if _goals.is_empty():
+		return
+	# The words are already in the status lines (Core states + NEXT, clarity
+	# hud-g1); this adds only a short banner when the cue changes and the
+	# marker in space.
+	var g0: Dictionary = _goals[0]
+	# New main goal: a short banner in the middle.
+	if now < _banner_until and map_mode == 0:
+		_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text, 22, g0.col)
+	# Waypoint in space for the main goal.
+	if g0.pos != null and map_mode == 0:
+		_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
+
+
+## A diamond on the spot, or an arrow at the screen edge pointing to it.
+func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color) -> void:
+	# The world is drawn by the split view's own camera when it is on; the
+	# root viewport camera then sits unused at the origin.
+	var split: Control = arena.controller._split if arena.controller and arena.controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var view: Rect2 = split.half_rect(0) if split else Rect2(Vector2.ZERO, vs)
+	var s := _my_ship()
+	var from: Vector3 = s.global_position if s else cam.global_position
+	var dist := from.distance_to(pos)
+	var text := "%s  %s" % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var margin := 40.0
+	# Keep clear of the left HUD column (globe, goals, ship card) and the
+	# key strip at the bottom.
+	var left := maxf(view.position.x + margin, 400.0 if vs.x > 1000.0 else margin)
+	var top := maxf(view.position.y + margin, Clarity.top_reserved + margin)
+	var area := Rect2(left, top, view.end.x - margin - left, view.end.y - margin - 70.0 - top)
+	if area.size.x < 50.0 or area.size.y < 50.0:
+		return
+	if not cam.is_position_behind(pos):
+		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
+		if area.has_point(p):
+			var d := 9.0
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
+			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
+			_text_c(p + Vector2(0, 30), text, 13, col)
+			return
+	# Off screen: arrow on the edge, toward the goal (camera-local direction,
+	# so it also works for points behind you).
+	var local: Vector3 = cam.global_transform.affine_inverse() * pos
+	var dir := Vector2(local.x, -local.y)
+	if dir.length() < 0.001:
+		dir = Vector2(0, 1)
+	dir = dir.normalized()
+	var c := area.get_center()
+	var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
+	var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
+	var e := c + dir * minf(tx, ty)
+	var side := dir.orthogonal()
+	var tri := PackedVector2Array([e + dir * 14.0, e - dir * 8.0 + side * 10.0, e - dir * 8.0 - side * 10.0])
+	draw_colored_polygon(tri, col)
+	tri.append(tri[0])
+	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
+	_text_c(e - dir * 40.0 + Vector2(0, 5), text, 13, col)
 
 
 # --- Compass and status --------------------------------------------------------

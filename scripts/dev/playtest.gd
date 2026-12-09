@@ -195,7 +195,7 @@ func _run() -> void:
 			await wait(2.0)
 			await shot("gunner_view%d" % Clarity.view)
 		"inside":
-			await tap(KEY_F)
+			await tap(Keybinds.key("man"))
 			await wait(1.5)
 			await shot("stood_up")
 			key(KEY_W, true)
@@ -204,7 +204,7 @@ func _run() -> void:
 			await mouse(Vector2(400, 0), 0.6)
 			await wait(0.5)
 			await shot("walked")
-			await tap(KEY_F)
+			await tap(Keybinds.key("man"))
 			await wait(1.0)
 			report("inside", {"walk": me().get("walk", 0), "seat": me().get("seat", "")})
 			await shot("seat_again")
@@ -539,7 +539,7 @@ func stance() -> void:
 	await wait(6.0)
 	out["seated_drift_m"] = roundi(absf(s.global_position.distance_to(t.global_position) - d0))
 	await shot("hold_seated")
-	await tap(KEY_F)   # stand up: the autopilot flies on
+	await tap(Keybinds.key("man"))   # stand up: the autopilot flies on
 	var d1: float = s.global_position.distance_to(t.global_position)
 	await wait(15.0)
 	out["autopilot_on"] = not s.autopilot.is_empty()
