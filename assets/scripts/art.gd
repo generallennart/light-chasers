@@ -17,6 +17,7 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tra
 	"jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3),
 	"laser_m": Vector3i(1, 1, 2), "cannon_m": Vector3i(1, 1, 2), "rocket_m": Vector3i(1, 1, 2), "pd_l": Vector3i(1, 1, 2),
 	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2)}
+const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
 ## Weathered bare metal for frames, machinery and trim.
 const GUNMETAL := Color(0.7, 0.72, 0.75)
@@ -149,12 +150,18 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 	root.name = type
 	var holder := Node3D.new()      # turns with the facing, never with aim
 	var nat := native(type)
-	var b := facing_basis(facing)
-	if footprint != nat:
-		if Vector3i(footprint.z, footprint.y, footprint.x) == nat:
+	var vertical := absf(facing.normalized().y) > 0.9
+	# Guns facing up sit flat with the barrel raised; facing down hang upside down.
+	var b := Basis.IDENTITY if vertical else facing_basis(facing)
+	if vertical and facing.y < 0.0:
+		b = Basis(Vector3.BACK, PI)
+	var turned := (b * Vector3(nat)).abs().round()
+	var fp := Vector3(footprint)
+	if not turned.is_equal_approx(fp):
+		if Vector3(turned.z, turned.y, turned.x).is_equal_approx(fp):
 			b = b * Basis(Vector3.UP, PI / 2.0)
 		else:
-			b = b.scaled(Vector3(footprint) / Vector3(nat))
+			b = Basis.from_scale(fp / turned) * b   # stretch along the ship's axes
 	holder.basis = b
 	root.add_child(holder)
 	var out := {"root": root, "body": null, "glow": null, "barrel": null, "wreck": null, "holder": holder}
@@ -265,9 +272,12 @@ static func part_facing(ship: Node, i: int) -> Vector3:
 	var f: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 	if fam != "shield":
 		# Guns turn their base toward the side they cover; unset = forward.
-		if (fam in GUN_FAMILIES or fam in DesignLib.WEAPONS) and DesignLib.FACING_DIRS.has(f):
-			return DesignLib.FACING_DIRS[f]
-		return Vector3.ZERO
+		if not (fam in GUN_FAMILIES or fam in DesignLib.WEAPONS):
+			return Vector3.ZERO
+		if ResourceLoader.exists(GUNNERY):     # weapons thread's rule ("" = outward)
+			var d: Vector3 = load(GUNNERY).gun_dir(ship, i)
+			return Vector3.ZERO if d.is_equal_approx(Vector3.FORWARD) else d
+		return DesignLib.FACING_DIRS.get(f, Vector3.ZERO)
 	if DesignLib.FACING_DIRS.has(f):
 		return DesignLib.FACING_DIRS[f]
 	var c := Vector3(ship.cells[i])
