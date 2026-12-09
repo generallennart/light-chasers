@@ -521,6 +521,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_aim_yaw -= event.relative.x * AIM_SENS
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Z and _my().get("seat", "") not in ["", "helm"]:
+		Clarity.gun_pov = not Clarity.gun_pov
+		_show_notice("GUN VIEW: over the gun, aim with the mouse" if Clarity.gun_pov else "TARGET WINDOW: aim in the big window")
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
 		Net.set_setting("bots", (int(Net.settings.bots) + 1) % Net.BOT_MODES.size())
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == Defs.KEY_MAN:
@@ -673,6 +676,7 @@ func _process(delta: float) -> void:
 		return
 	_station_alerts()
 	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
+	Clarity.at_gun = _my().get("seat", "") not in ["", "helm"]
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
 		_kc_record(delta)
 	var seat_snd: String = _my().get("seat", "")
@@ -708,8 +712,9 @@ func _process(delta: float) -> void:
 	_markers.visible = not _split_on() and _kc_at < 0.0   # no live marks over the replay
 	_target_view.visible = not _split_on() and not Clarity.simple()
 	# The target cards replace the target panel in the split views.
-	_tgt_panel.modulate.a = 0.0 if _split_on() else 1.0
-	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if _split_on() else Control.MOUSE_FILTER_STOP
+	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
+	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
+	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
 	_cross.visible = not _split_on()
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
@@ -722,11 +727,11 @@ func _process(delta: float) -> void:
 	_place_panels.call()
 	# Sensor globe: top left in the split views; in the chase view next to
 	# your ship panel.
-	if _split_on():
+	if _split_on() or (Clarity.gun_pov and Clarity.at_gun):
 		_globe.position = Vector2(12, 12 + Clarity.top_reserved)
 	else:
 		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
-	if _split_on() and _globe.visible:
+	if (_split_on() or (Clarity.gun_pov and Clarity.at_gun)) and _globe.visible:
 		Clarity.under_globe = _globe.position.y + _globe.size.y + 10.0
 		Clarity.under_globe_x = 20.0
 	elif _split_on():
@@ -752,8 +757,9 @@ func _process(delta: float) -> void:
 	# Split view: the ship headers own the top of the screen, so the HUD text
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
-	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if _split_on() else Vector2(20, 16 + Clarity.top_reserved)
-	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
+	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
+	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
+	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
 	_fit_left_column()
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
@@ -1229,7 +1235,7 @@ var _last_ug := 0.0   # where the status lines started last frame
 
 func _fit_left_column() -> void:
 	Clarity.supply_at = Vector2(-1, -1)
-	if not _split_on() or not _globe.visible or supply_bars == null:
+	if not (_split_on() or (Clarity.gun_pov and Clarity.at_gun)) or not _globe.visible or supply_bars == null:
 		_last_ug = Clarity.under_globe
 		return
 	if arena.galaxy != null:
@@ -1339,7 +1345,9 @@ func _update_view(ship: Node, seat: String) -> void:
 		var turret := _turret_pos(ship, seat)
 		var dir := _aim_dir(ship)
 		var up: Vector3 = ship.global_basis.y
-		var pos := turret - dir * 6.0 * _zoom + up * 1.6
+		# From just over the gun (G Q30): your eye sits behind and above the
+		# barrel, so the crosshair is where it shoots.
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * _zoom + up * (2.4 if Clarity.gun_pov else 1.6)
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
@@ -1536,9 +1544,9 @@ func _hud_text(ship: Node, seat: String) -> String:
 		lines.append("Point at an enemy tile: click fires, right click declares it")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
-	if Clarity.compact() and _split_on():
+	if Clarity.compact() and (_split_on() or Clarity.gun_pov):
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
-		return "%s   %s   F leave seat   Tab info   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)]
+		return "%s   %s   F leave seat   %sTab info   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   ")]
 	if _split_on():
 		# Seat name, any alert from inside, and the help key; nothing else.
 		var short := [lines[0]]

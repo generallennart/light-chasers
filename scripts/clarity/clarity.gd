@@ -132,7 +132,16 @@ static func speed(w: Dictionary) -> float:
 
 
 ## The layout in use: AUTO resolves to SIMPLE or BATTLE.
+## Gunner view (G 2026-12-09, Q30 prototype): Z at a gun swaps the big
+## target window for a view from just over the gun, looking where it points.
+static var gun_pov := false
+## Set by the controller: you sit at a gun (any seat but the helm).
+static var at_gun := false
+
+
 static func eff() -> View:
+	if gun_pov and at_gun:
+		return View.CHASE
 	if view == View.AUTO:
 		return View.BATTLE if auto_battle else View.SIMPLE
 	return view

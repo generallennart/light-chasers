@@ -2313,6 +2313,8 @@ func _take_screenshots(prefix: String) -> void:
 		if a == "--help" and controller:
 			controller._show_help = true
 	for a in OS.get_cmdline_user_args():
+		if a == "--gun-pov":
+			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view
 		if a.begins_with("--seat="):
 			await get_tree().create_timer(1.0).timeout
 			var me := multiplayer.get_unique_id()
