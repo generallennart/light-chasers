@@ -14,7 +14,7 @@ const DIRS := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3
 const PANEL := 1.0
 const SEAM := 0.5
 const DARK := 0.22
-const HOLE := 0.08
+const HOLE := 0.3   # dark metal: shows where a small neighbour (gun base) leaves the face open
 
 static var _cache: Dictionary = {}
 
