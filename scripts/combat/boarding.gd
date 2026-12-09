@@ -39,16 +39,13 @@ static func part_at(s: Node, tile: Vector3i) -> int:
 	return -1
 
 
-## Shield arcs of t that cover the direction toward a world point.
-static func covering_arcs(t: Node, world: Vector3) -> Array:
+## Shield surfaces of t that the straight line from a world point to the
+## target spot crosses (physical shields, like Cosmoteer).
+static func covering_arcs(t: Node, world: Vector3, to = null) -> Array:
 	var out := []
-	var local: Vector3 = t.global_transform.affine_inverse() * world
-	local.y *= 0.3
-	var dir := local.normalized()
-	var c := cos(deg_to_rad(Defs.SHIELD_ARC_DEG))
-	for a in t.shield_mods.size():
-		if t.shield_arc_hp[a] > 1.0 and t.arc_dir(a).dot(dir) >= c:
-			out.append(a)
+	for b in t.shield_blocks(world, t.global_position if to == null else to):
+		if not out.has(b.arc):
+			out.append(b.arc)
 	return out
 
 
@@ -64,7 +61,11 @@ static func teleport_block(s: Node, i: int, t: Node) -> String:
 		return "No Command Points for the teleporter"
 	if s.store_max[i] > 0.0 and s.store[i] < 1.0:
 		return "Teleporter battery empty: bring a battery"
-	var arcs := covering_arcs(t, origin)
+	var aim = null
+	var tm: int = s.target_module
+	if tm >= 0 and tm < t.hp.size():
+		aim = t.global_transform * t.cell_pos(tm)
+	var arcs := covering_arcs(t, origin, aim)
 	var big := false
 	for a in arcs:
 		if t.types[t.shield_mods[a]] == "shield_l":

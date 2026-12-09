@@ -379,6 +379,18 @@ func _run() -> void:
 	bs.types[tp] = "teleporter_l"
 	_check(Boarding.teleport_block(bs, tp, sh) == "", "the big teleporter gets through one small shield")
 	bs.types[tp] = "teleporter"
+	# Physical shields (Cosmoteer): only the generator's own curved surface stops shots.
+	var sg: Vector3 = sh.global_transform * sh.cell_pos(sh.shield_mods[0])
+	var sgd: Vector3 = (sh.global_basis * sh.arc_dir(0)).normalized()
+	var sreach: float = sh.shield_reach(0)
+	_check(not sh.shield_blocks(sg + sgd * (sreach + 30.0), sg).is_empty(), "a shot into the shield surface is stopped")
+	_check(sh.shield_blocks(sg - sgd * (sreach + 30.0), sg).is_empty(), "a shot from behind the generator passes its shield")
+	var side_dir: Vector3 = sgd.cross(Vector3.UP).normalized()
+	var past: Vector3 = sg + side_dir * (sreach + 4.0)
+	_check(sh.shield_blocks(past + sgd * 80.0, past - sgd * 80.0).is_empty(), "a shot passing beside the shield surface is not stopped")
+	sh.damage_shield(sh.shield_arc_hp[0] + 1.0, 0)
+	_check(sh.shield_arc_hp[0] <= 0.0 and sh._arc_delay[0] >= Defs.SHIELD_REBOOT_TIME - 0.1, "a broken shield stays down for its reboot time")
+	_check(sh.shield_blocks(sg + sgd * (sreach + 30.0), sg).is_empty(), "a broken shield stops nothing")
 	sh.queue_free()
 	arena.ships.erase(sh.ship_id)
 	# Docking spike: pierces, locks the ships, passage both ways, then parts.
