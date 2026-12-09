@@ -472,11 +472,17 @@ static func _pod(b: Dictionary, span: Vector2) -> void:
 
 
 static func _o2(b: Dictionary, span: Vector2) -> void:
-	# Two air tanks, a big fan and pipes into the floor.
+	# Two squat air tanks on a base against the back wall (painted, banded,
+	# valve on top, so they read as tanks, not loose rollers) and a big fan.
+	var paint := _mat_flat(Color(0.24, 0.36, 0.46), 0.8)
+	var band := _mat_flat(Color(0.75, 0.77, 0.8), 0.8)
+	_box(b, Vector3(-0.5, 0.06, -1.05), Vector3(1.05, 0.12, 0.6))
 	for x in [-0.75, -0.25]:
-		_cyl(b, Vector3(x, 0.6, -1.0), 0.22, 1.2, _mat_flat(Color(0.75, 0.82, 0.88)))
-		_cyl(b, Vector3(x, 1.22, -1.0), 0.1, 0.08)
-		_pipe(b, Vector3(x, 1.22, -1.0), Vector3(x + 0.3, 1.0, -0.45), 0.05)
+		_cyl(b, Vector3(x, 0.55, -1.05), 0.24, 0.86, paint, Vector3.ZERO, -1.0, 16)
+		_cyl(b, Vector3(x, 0.99, -1.05), 0.24, 0.04, paint, Vector3.ZERO, 0.17, 16)   # domed shoulder
+		_cyl(b, Vector3(x, 0.75, -1.05), 0.245, 0.08, band, Vector3.ZERO, -1.0, 16)
+		_cyl(b, Vector3(x, 1.06, -1.05), 0.06, 0.1)                                     # valve
+	_pipe(b, Vector3(-0.25, 1.1, -1.05), Vector3(0.15, 1.1, -1.05), 0.04)
 	_box(b, Vector3(0.6, 0.55, -1.05), Vector3(1.0, 1.1, 0.35))
 	var fan := _cyl(b, Vector3(0.6, 0.6, -0.86), 0.38, 0.06, _light(b, b.acc, 1.2), Vector3(PI / 2.0, 0, 0), -1.0, 6)
 	fan.name = "Fan"

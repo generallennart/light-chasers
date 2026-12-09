@@ -465,9 +465,11 @@ func _ready() -> void:
 				_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
-			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), true, root)
+			var sp := _ladder_spot(t)
+			_ladder(c + sp[0], true, root, sp[1])
 		if has_ladder(ship, t, -1):
-			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), false, root)
+			var sp := _ladder_spot(t - Vector3i(0, 1, 0))
+			_ladder(c + sp[0], false, root, sp[1])
 		for i in layout[t]:
 			# One machine per part, in the middle of its footprint.
 			if t == ship.cells[i]:
@@ -506,27 +508,72 @@ func set_detail(tier: int) -> void:
 		_breach_fx[t].visible = tier >= 2
 
 
-func _ladder(pos: Vector3, up: bool, root: Node3D) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.85, 0.85, 0.9) if up else Color(0.1, 0.1, 0.12)
-	mat.emission_enabled = true
-	mat.emission = Color(0.6, 0.8, 1.0) * (0.4 if up else 0.15)
+## Where a ladder stands in tile `lower` (the lower of the two stacked
+## tiles, so the hatch above lines up): flush against the right (+x) or front
+## (+z) wall, clear of machinery (back), console (right-middle) and floor
+## icon (front-left). Returns [offset from the tile's floor centre, rails along x].
+func _ladder_spot(lower: Vector3i) -> Array:
+	var near := TILE / 2.0 - 0.14
+	if not walkable(ship, lower + Vector3i(1, 0, 0)):
+		return [Vector3(near, 0, TILE * 0.32), false]
+	if not walkable(ship, lower + Vector3i(0, 0, 1)):
+		return [Vector3(TILE * 0.32, 0, near), true]
+	return [Vector3(TILE * 0.32, 0, TILE * 0.32), true]
+
+
+func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
+	# Up: a steel ladder no taller than the walls (a full-deck ladder pokes out
+	# of the cutaway and, near the screen edge, reads as a plank lying on the
+	# floor), topped by a hatch collar. Down: a floor hatch with a dark well
+	# and the top rungs showing.
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.55, 0.57, 0.6)
+	steel.metallic = 0.5
+	steel.roughness = 0.4
+	var amber := StandardMaterial3D.new()
+	amber.albedo_color = Color("e69f00")
+	amber.emission_enabled = true
+	amber.emission = Color("e69f00") * 0.35
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.03, 0.03, 0.04)
+	var h := WALL_H - 0.05
+	var holder := Node3D.new()
+	holder.position = pos
+	if not along_x:
+		holder.rotation.y = PI / 2.0
+	root.add_child(holder)
+	var label_pos := pos
+	pos = Vector3.ZERO
+	root = holder
 	if up:
-		for side in [-0.3, 0.3]:
-			_box(pos + Vector3(side, TILE / 2.0, 0), Vector3(0.06, TILE, 0.06), mat, root)
-		for k in 6:
-			_box(pos + Vector3(0, 0.3 + k * 0.45, 0), Vector3(0.6, 0.05, 0.05), mat, root)
+		# Dark backing plate on the wall: the ladder reads as mounted.
+		_box(pos + Vector3(0, h / 2.0, 0.1), Vector3(0.74, h, 0.03), dark, root)
+		for side in [-0.28, 0.28]:
+			_box(pos + Vector3(side, h / 2.0, 0), Vector3(0.06, h, 0.08), steel, root)
+		for k in 4:
+			_box(pos + Vector3(0, 0.3 + k * 0.33, 0), Vector3(0.56, 0.05, 0.06), steel, root)
+		# Amber rail caps and a foot plate on the floor: from the high
+		# camera the ladder spot reads as a marked floor patch, not a plank.
+		for side in [-0.28, 0.28]:
+			_box(pos + Vector3(side, h + 0.03, 0), Vector3(0.09, 0.06, 0.11), amber, root)
+		_box(pos + Vector3(0, 0.012, -0.25), Vector3(0.8, 0.02, 0.5), RoomArt._stripe_mat(), root)
 	else:
-		_box(pos + Vector3(0, 0.02, 0), Vector3(0.8, 0.04, 0.8), mat, root)
+		_box(pos + Vector3(0, 0.012, -0.3), Vector3(0.72, 0.02, 0.72), dark, root)
+		for e in [[Vector3(0, 0, -0.4), Vector3(0.88, 0.05, 0.08)], [Vector3(0, 0, 0.4), Vector3(0.88, 0.05, 0.08)],
+				[Vector3(-0.4, 0, 0), Vector3(0.08, 0.05, 0.88)], [Vector3(0.4, 0, 0), Vector3(0.08, 0.05, 0.88)]]:
+			_box(pos + Vector3(0, 0.025, -0.3) + e[0], e[1], amber, root)
+		for side in [-0.28, 0.28]:
+			_box(pos + Vector3(side, 0.03, -0.05), Vector3(0.05, 0.02, 0.05), steel, root)
+		_box(pos + Vector3(0, 0.03, -0.05), Vector3(0.56, 0.02, 0.05), steel, root)
 	var label := Label3D.new()
 	label.text = "LADDER UP (E)" if up else "HATCH DOWN (C)"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 24
 	label.pixel_size = 0.006
 	label.outline_size = 6
-	label.position = pos + Vector3(0, 1.0 if up else 0.4, 0)
-	root.add_child(label)
-	_near_labels.append([label, [tile_of(pos + Vector3(0, BODY_Y, 0))]])
+	label.position = label_pos + Vector3(0, 1.0 if up else 0.4, 0)
+	holder.get_parent().add_child(label)
+	_near_labels.append([label, [tile_of(label_pos + Vector3(0, BODY_Y, 0))]])
 
 
 func _box(pos: Vector3, size: Vector3, mat: Material, root: Node3D = null) -> MeshInstance3D:
