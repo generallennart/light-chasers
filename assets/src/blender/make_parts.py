@@ -854,6 +854,76 @@ def p_control_l(b):
 PARTS.update({"control": p_control, "control_l": p_control_l})
 FOOTPRINT.update({"control_l": (2, 1, 2)})
 
+from mathutils import Matrix  # noqa: E402
+
+
+def p_laser_rapid(b):
+    # Rapid laser: a rotary cluster of six thin emitters in a drum, cooling fins.
+    gun_base(b, 0.3)
+    bm, g = b["barrel"], b["barrel_glow"]
+    box(bm, (0.36, 0.22, 0.32), (0, 0.11, 0.08), PANEL, bevel=0.04, inset=0.03)
+    cyl(bm, 0.13, 0.13, 0.12, (0, 0.12, -0.13), "z", 12, METAL)
+    for k in range(6):
+        a = k * math.pi / 3
+        x, y = math.cos(a) * 0.075, 0.12 + math.sin(a) * 0.075
+        cyl(bm, 0.022, 0.022, 0.42, (x, y, -0.38), "z", 6, METAL)
+        cyl(g, 0.016, 0.016, 0.02, (x, y, -0.6), "z", 6, 1.0)
+    torus(bm, 0.11, 0.02, (0, 0.12, -0.5), "z", 12, 3, DARK)
+    for x in (-0.2, 0.2):
+        for z in (0.0, 0.08, 0.16):
+            box(bm, (0.04, 0.16, 0.03), (x, 0.11, z), SEAM)
+
+
+def _teleporter(b, fx, fz):
+    # Teleporter: a raised round pad with a glowing ring and four emitter
+    # pylons leaning in over it (beam-in focus above the pad).
+    bm, g = b["body"], b["glow"]
+    fbase(bm, fx, fz, -0.25)
+    r = 0.36 * min(fx, fz)
+    cyl(bm, r + 0.04, r + 0.06, 0.08, (0, -0.21, 0), "y", 20, METAL)
+    cyl(bm, r, r, 0.03, (0, -0.16, 0), "y", 20, DARK)
+    torus(g, r * 0.85, 0.022, (0, -0.14, 0), "y", 24, 3, 1.0)
+    torus(g, r * 0.5, 0.015, (0, -0.14, 0), "y", 18, 3, 1.0)
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        x, z = math.cos(a) * (r + 0.06), math.sin(a) * (r + 0.06)
+        box(bm, (0.08, 0.6, 0.08), (x * 0.93, 0.1, z * 0.93), SEAM,
+            rot=Matrix.Rotation(-0.25, 3, Vector((math.sin(a), 0, -math.cos(a)))))
+        sphere(g, 0.04, (x * 0.8, 0.4, z * 0.8), 1, 1.0)
+
+
+def p_teleporter(b):
+    _teleporter(b, 1, 1)
+
+
+def p_teleporter_l(b):
+    # 1x1 like the small one (Defs size), but a second focusing ring on top.
+    _teleporter(b, 1, 1)
+    torus(b["body"], 0.3, 0.03, (0, 0.42, 0), "y", 20, 4, METAL)
+    torus(b["glow"], 0.3, 0.012, (0, 0.46, 0), "y", 20, 3, 1.0)
+
+
+def p_dock_spike(b):
+    # Docking spike: a heavy harpoon in a long launch tube on a fixed mount,
+    # barbed head out front, coiled tether drum behind. Faces -Z like a gun.
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.15)
+    box(bm, (0.5, 0.3, 0.8), (0, -0.02, 0.0), PANEL, bevel=0.05, inset=0.04)
+    tube(bm, 0.14, 0.11, 0.9, (0, 0.13, -0.1), "z", 10, METAL)
+    cyl(bm, 0.05, 0.05, 0.5, (0, 0.13, -0.35), "z", 8, DARK)
+    cyl(bm, 0.11, 0.0, 0.22, (0, 0.13, -0.66), "z", 8, METAL)            # harpoon head
+    for k in range(3):
+        a = k * 2 * math.pi / 3
+        box(bm, (0.03, 0.12, 0.08), (math.cos(a) * 0.09, 0.13 + math.sin(a) * 0.09, -0.52), DARK)
+    cyl(bm, 0.16, 0.16, 0.3, (0, 0.1, 0.36), "x", 12, SEAM)              # tether drum
+    for x in (-0.12, 0.0, 0.12):
+        torus(bm, 0.165, 0.012, (x, 0.1, 0.36), "x", 12, 3, DARK)
+    box(g, (0.04, 0.03, 0.5), (0.2, 0.12, -0.05), 1.0)
+
+
+PARTS.update({"laser_rapid": p_laser_rapid, "teleporter": p_teleporter, "teleporter_l": p_teleporter_l,
+              "dock_spike": p_dock_spike})
+
 
 # --- wrecks ------------------------------------------------------------------------
 

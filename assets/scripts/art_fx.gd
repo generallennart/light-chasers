@@ -696,3 +696,67 @@ static func air_streaks(size := 3.0) -> Node3D:
 	fade.set_color(1, Color(1, 1, 1, 0))
 	p.color_ramp = fade
 	return p
+
+
+# --- shot meets shot, beam-in --------------------------------------------------
+## Two shots met in flight, or a spent missile popped: a small warm burst, a
+## short starburst of sparks and a tiny light. size 1 = a medium shot.
+static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
+	if _headless() or parent == null:
+		return
+	fireball(parent, pos, 1.6 * size, 0.22, 1.2)
+	sparks(parent, pos, 14, 28.0 * size, 0.3, Vector3.ZERO, 180.0, 0.7 * size)
+	light_pulse(parent, pos, 25.0 * size, 1.2, 0.25)
+
+
+const BEAM_IN_SHADER := preload("res://assets/shaders/beam_in.gdshader")
+
+## Teleport / boarding arrival (or departure): a column of pale cyan light
+## that rises and thins, with sparkles, over `life` seconds. Never a combat colour.
+static func beam_in(parent: Node, pos: Vector3, height := 3.0, life := 1.2) -> void:
+	if _headless() or parent == null:
+		return
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = 0.55
+	c.bottom_radius = 0.7
+	c.height = height
+	c.cap_top = false
+	c.cap_bottom = false
+	c.radial_segments = 16
+	mi.mesh = c
+	var m := ShaderMaterial.new()
+	m.shader = BEAM_IN_SHADER
+	m.set_shader_parameter("progress", 0.0)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos + Vector3(0, height * 0.5, 0)
+	parent.add_child(mi)
+	var tw := parent.create_tween()
+	tw.tween_method(func(v: float): m.set_shader_parameter("progress", v), 0.0, 1.0, life)
+	tw.tween_callback(mi.queue_free)
+	var p := CPUParticles3D.new()
+	p.mesh = _ball()
+	p.scale_amount_min = 0.05
+	p.scale_amount_max = 0.1
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	pm.albedo_color = Color(0.7, 0.95, 1.0)
+	p.material_override = pm
+	p.one_shot = true
+	p.amount = 40
+	p.lifetime = life
+	p.explosiveness = 0.3
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE_SURFACE
+	p.emission_sphere_radius = 0.6
+	p.direction = Vector3.UP
+	p.spread = 15.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = height * 0.6
+	p.initial_velocity_max = height * 1.2
+	p.position = pos
+	parent.add_child(p)
+	p.emitting = true
+	parent.get_tree().create_timer(life + 0.3).timeout.connect(p.queue_free)
+	light_pulse(parent, pos + Vector3(0, height * 0.5, 0), height * 3.0, 1.0, life)
