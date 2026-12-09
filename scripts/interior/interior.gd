@@ -218,12 +218,12 @@ static func work_target(s: Node, local: Vector3, friendly: bool, carrying := fal
 		var d := _reach_dist(s, local, i)
 		var score := INF
 		if friendly:
-			var is_gun: bool = Defs.MODULES[s.types[i]].has("weapon")
-			if carrying and frac > 0.0 and ((is_gun and s.fuel < 100.0) or (Defs.family(s.types[i]) == "shield" and s.shield_power < 100.0) or (s.types[i] == "pod" and not s.pod_loaded)):
+			var needs: bool = Supply.kind(s.types[i]) == "energy" and i < s.store.size() and s.store[i] < s.store_max[i] - 0.05
+			if carrying and frac > 0.0 and (needs or (s.types[i] == "pod" and not s.pod_loaded)):
 				score = -10.0 + d
 			elif frac < 1.0:
 				score = frac * 10.0 + d * 0.1
-			elif not carrying and Defs.family(s.types[i]) == "reactor" and (s.fuel < 100.0 or s.shield_power < 100.0):
+			elif not carrying and Defs.family(s.types[i]) == "reactor" and (s.fuel < 99.0 or s.shield_power < 99.0):
 				score = 20.0 + d
 		elif s.hp[i] > 0.0:
 			score = d + (5.0 if s.types[i] in STRUCTURE else 0.0)

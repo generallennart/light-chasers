@@ -787,4 +787,4 @@ func _step_hazards(delta: float) -> void:
 				if absf(cross) < 40.0 and beam.dot(flat) > 0.0:
 					if s.shield_hp > 0.0:
 						s.damage_shield(9999.0)
-					s.shield_power = 0.0
+					Supply.drain_energy(s, 1.0, "shield")

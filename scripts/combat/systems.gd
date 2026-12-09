@@ -41,6 +41,16 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 	return Gunnery.predict_hit(s, i, dir)
 
 
+## Energy segments or rounds left in part i, and its capacity (any peer).
+static func shots_left(s: Node, i: int) -> Vector2i:
+	return Supply.shots_left(s, i)
+
+
+## "energy", "ammo" or "" for part i (for the bar's icon).
+static func supply_kind(s: Node, i: int) -> String:
+	return Supply.kind(s.types[i])
+
+
 # --- State helpers (ship side) ---------------------------------------------------
 
 ## Centre of part i in cell units (multi-cell parts count from their middle).
@@ -257,8 +267,7 @@ static func _room_of(s: Node, m: int) -> Vector3i:
 
 
 static func _emp_drain(s: Node) -> void:
-	s.shield_power = maxf(0.0, s.shield_power - Defs.EMP_DRAIN)
-	s.fuel = maxf(0.0, s.fuel - Defs.EMP_DRAIN)
+	Supply.drain_energy(s, Defs.EMP_DRAIN / 100.0)
 
 
 ## Stunner: every station within the blast loses its crew's control briefly.

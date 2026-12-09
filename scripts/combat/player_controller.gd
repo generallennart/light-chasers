@@ -472,7 +472,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
-		_call("launch_pod")
+		# Fire the pod where you look; you then steer it with the mouse.
+		var aim := -_camera.global_basis.z if _camera else Vector3.ZERO
+		_aim_yaw = atan2(-aim.x, -aim.z)
+		_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
+		_call("launch_pod", [aim])
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
@@ -1019,18 +1023,24 @@ func _turret_pos(ship: Node, seat: String) -> Vector3:
 	return ship.global_position
 
 
+var _pod_steer_t := 0.0
+
+
 func _update_dead_view(me: Dictionary) -> void:
 	if _headless:
 		return
 	var pod: Node3D = arena.pod_node(multiplayer.get_unique_id())
 	if pod and me.has("pod"):
-		# Riding a boarding pod: chase camera behind it.
-		var tgt = arena.ships.get(me.pod)
-		var aim: Vector3 = tgt.global_position if tgt else pod.global_position + Vector3.FORWARD
-		var back := (pod.global_position - aim).normalized()
-		_camera.global_position = pod.global_position + back * 12.0 + Vector3.UP * 3.0
-		_camera.look_at(aim, Vector3.UP)
-		_hud.text = "IN A BOARDING POD  %d m to go\nPoint defence can shoot you down. You land in the room you strike." % roundi(pod.global_position.distance_to(aim))
+		# Riding a boarding pod: look where you want it to go; it turns that
+		# way a little and homes on an enemy hull close ahead.
+		var look := Basis.from_euler(Vector3(_aim_pitch, _aim_yaw, 0.0)) * Vector3.FORWARD
+		_pod_steer_t -= get_process_delta_time()
+		if _pod_steer_t <= 0.0:
+			_pod_steer_t = 0.05
+			_call("steer_pod", [look])
+		_camera.global_position = pod.global_position - look * 12.0 + Vector3.UP * 2.0
+		_camera.look_at(pod.global_position + look * 40.0, Vector3.UP)
+		_hud.text = "IN A BOARDING POD: steer with the mouse\nYou land in the room you strike. Miss, hit a shield or get shot down and you die."
 		return
 	var t := Time.get_ticks_msec() / 6000.0
 	_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
@@ -1098,13 +1108,13 @@ func _pod_hint(ship: Node) -> String:
 		return "BOARDING POD is empty: bring a power cell from the reactor (hold R) to load it"
 	var t = arena.ships.get(ship.target_id)
 	if t == null or not t.alive:
-		return "BOARDING POD loaded: lock a target (T), then press G"
+		return "BOARDING POD loaded: look at an enemy and press G to fire it, then steer"
 	var d: float = ship.global_position.distance_to(t.global_position)
 	if d > Defs.POD_RANGE:
 		return "BOARDING POD loaded: target too far (%d / %d m)" % [roundi(d), roundi(Defs.POD_RANGE)]
 	if t.shield_arc_for(ship.global_position, Defs.POD_SHIELD_PASS) >= 0:
-		return "G: LAUNCH POD - WARNING: their shield faces you and will bounce it. Break that shield first!"
-	return "G: LAUNCH BOARDING POD at %s (%d m) - their shield on this side is down" % [t.display_name(), roundi(d)]
+		return "G: FIRE POD - WARNING: their shield faces you, a pod into it kills you. Break that shield first!"
+	return "G: FIRE BOARDING POD (aim at %s, %d m) - their shield on this side is down" % [t.display_name(), roundi(d)]
 
 
 ## CONTROL line: budget, the pilot's priority and what is switched off.
