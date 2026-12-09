@@ -81,7 +81,7 @@ static func tile_center(t: Vector3i) -> Vector3:
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
-	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor"
+	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor" and FloorPlan.cell_open(FloorPlan.of_ship(s), t)
 
 
 ## A body fits here: its tile is walkable, and wherever it reaches into a
@@ -92,6 +92,11 @@ static func can_stand(s: Node, local: Vector3) -> bool:
 	var c := tile_of(local)
 	if not walkable(s, c):
 		return false
+	# Machines inside parts (FloorPlan spots) are solid.
+	var plan := FloorPlan.of_ship(s)
+	for d in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		if not FloorPlan.open(plan, FloorPlan.spot_of(local + Vector3(d.x, 0, d.y) * SPOT_R, c.y)):
+			return false
 	for d in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		var t := tile_of(local + Vector3(d.x, 0, d.y) * BODY_R)
 		if t != c and not _reach_into(s, c, t, local):
@@ -102,6 +107,9 @@ static func can_stand(s: Node, local: Vector3) -> bool:
 ## Half the width of a doorway a body's centre must be within to lean or
 ## step through it (the visible opening is 1.3 m).
 const DOOR_PASS := 0.42
+## How far a body reaches into machine spots (FloorPlan, 1 m lanes): a bit
+## less than BODY_R so a 1 m lane between machines is easy to walk.
+const SPOT_R := 0.22
 
 
 ## Can a body standing in tile c (centre at local) overlap neighbour t?
@@ -156,7 +164,7 @@ static func links(s: Node) -> Dictionary:
 			if not walkable(s, n):
 				continue
 			var k := Doorways.key(t, n)
-			if Doorways.free_pass(s.cell_owner, s.types, t, n) or s.door_set.has(k):
+			if Doorways.free_pass(s.cell_owner, s.types, t, n, FloorPlan.of_ship(s)) or s.door_set.has(k):
 				out[k] = true
 	s.set_meta("interior_links", out)
 	return out
@@ -166,6 +174,18 @@ static func links(s: Node) -> Dictionary:
 ## held by a closed door.
 static func edge_open(s: Node, a: Vector3i, b: Vector3i) -> bool:
 	return connected(s, a, b) and not door_blocks(s, a, b)
+
+
+## Dedicated corridors (hull cells) walk faster than rooms full of machines
+## (G 2026-12-09, as in Cosmoteer).
+const CORRIDOR_SPEED := 1.5
+
+
+static func walk_speed(s: Node, local: Vector3) -> float:
+	var col: Array = tiles(s).get(tile_of(local), [])
+	if not col.is_empty() and Defs.family(s.types[col[0]]) == "hull":
+		return Defs.WALK_SPEED * CORRIDOR_SPEED
+	return Defs.WALK_SPEED
 
 
 ## Slide a step along walls: try the full move, then each axis alone.
@@ -181,7 +201,27 @@ static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vec
 	var funnel := _funnel(s, from, step)
 	if funnel != from and can_stand(s, funnel) and (friendly or not door_blocks(s, tile_of(from), tile_of(funnel))):
 		return funnel
+	# Snagged on a machine corner: slide sideways toward the middle of the
+	# 1 m lane you are walking along.
+	var lane := _lane(from, step)
+	if lane != from and can_stand(s, lane) and (friendly or not door_blocks(s, tile_of(from), tile_of(lane))):
+		return lane
 	return from
+
+
+static func _lane(from: Vector3, step: Vector3) -> Vector3:
+	var len := step.length()
+	if len < 0.0001:
+		return from
+	if absf(step.x) >= absf(step.z):
+		var off := from.z - roundf(from.z / FloorPlan.SPOT) * FloorPlan.SPOT
+		if absf(off) < 0.02:
+			return from
+		return from + Vector3(0, 0, -signf(off) * minf(len, absf(off)))
+	var offx := from.x - roundf(from.x / FloorPlan.SPOT) * FloorPlan.SPOT
+	if absf(offx) < 0.02:
+		return from
+	return from + Vector3(-signf(offx) * minf(len, absf(offx)), 0, 0)
 
 
 ## Walking into the wall beside a doorway: slide along the wall toward the
@@ -195,7 +235,7 @@ static func _funnel(s: Node, from: Vector3, step: Vector3) -> Vector3:
 		if Vector3(d.x, 0, d.z).dot(step / len) < 0.5:
 			continue
 		var n := c + d
-		if not walkable(s, n) or Doorways.free_pass(s.cell_owner, s.types, c, n) or not s.door_set.has(Doorways.key(c, n)):
+		if not walkable(s, n) or Doorways.free_pass(s.cell_owner, s.types, c, n, FloorPlan.of_ship(s)) or not s.door_set.has(Doorways.key(c, n)):
 			continue
 		var off := _along_door(c, n, from)
 		if absf(off) <= DOOR_PASS:
@@ -355,7 +395,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 		var d := _reach_dist(s, local, i)
 		var score := INF
 		if friendly:
-			if frac < 1.0:
+			if frac < 0.995:   # (85 / 85 after rounding is not a job)
 				score = frac * 10.0 + d * 0.1
 		elif s.hp[i] > 0.0:
 			score = d + (5.0 if is_structure(s.types[i]) else 0.0)
@@ -383,7 +423,8 @@ static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 ##   put_ext   carrying an extinguisher: back into its (or any empty) cabinet
 ##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
 static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
-	var carrying: bool = c.get("carry", 0) == 1
+	var carrying: bool = c.get("carry", 0) > 0
+	var arms_full: bool = c.get("carry", 0) >= Defs.CARRY_LOADS
 	var item: Dictionary = c.get("item", {})
 	var holding: String = item.get("kind", "")
 	var econ: Storage = Storage.current
@@ -401,29 +442,51 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cell_sink_wants(i); until then the shared gun / shield banks.
 			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
 			if ok and wants:
-				return {"do": "plug", "module": i, "hold": false, "text": "G: put the battery into the %s" % module_label(t).get_slice("\n", 0)}
+				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
+			# Arms not full: more batteries from the reactor (G answer 9).
+			if not arms_full and t == "reactor" and ok and (s.cell_source_ready(i) if s.has_method("cell_source_ready") else true):
+				return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Defs.CARRY_LOADS]}
 			continue
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
-				return {"do": "put_ext", "module": i, "hold": false, "text": "G: put the extinguisher back"}
+				return {"do": "put_ext", "module": i, "hold": false, "text": "{use}: put the extinguisher back"}
+			# Taking a battery or goods stows the extinguisher back in its
+			# cabinet (playtest: holding it used to block every other job).
+		elif holding != "":
+			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
+				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
+			# More of the same kind fits in the arms (G answer 9).
+			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
+				return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
 			continue
-		if holding != "":
-			if econ and econ.can_put_down(peer, s, i):
-				return {"do": "econ_put", "module": i, "hold": false, "text": "G: put the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
-			continue
-		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i):
-			return {"do": "take_ext", "module": i, "hold": false, "text": "G: take the FIRE EXTINGUISHER (R at a fire is 3x faster with it)"}
+		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "":
+			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "text": "Hold G: take a BATTERY from the reactor (then G at the system to refill)"}
+			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
-			return {"do": "econ_take", "module": i, "hold": false, "text": "G: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
 	if carrying:
-		return {"do": "", "module": -1, "hold": false, "text": "CARRYING A BATTERY: walk to a gun, shield, cockpit, thruster or pod bay and press G"}
+		var n: int = c.get("carry", 0)
+		return {"do": "", "module": -1, "hold": false, "text": ("CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY") + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
+
+
+## Would part i take carried goods of this kind? (Storage's sinks are per
+## kind, not per part: without this every console offered to "load the
+## shells".) Rounds only into a gun of that ammo with room, batteries only
+## into a system that wants one; storage takes anything.
+static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
+	if fam == "cargo":
+		return true
+	if kind in ["shell", "rocket"]:
+		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
+	if kind == "battery":
+		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
+	return true
 
 
 ## The tile where a seat's console stands: the module itself.
@@ -460,6 +523,12 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
 				best_v = v
 				best = k
 	return best
+
+
+## A part's name in a sentence ("REPAIR the HULL PLATING"): never empty.
+static func part_name(type: String) -> String:
+	var n := module_label(type).get_slice("\n", 0)
+	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.to_upper())
 
 
 static func module_label(type: String) -> String:
@@ -689,7 +758,7 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 			_box(pos + Vector3(side, 0.03, -0.05), Vector3(0.05, 0.02, 0.05), steel, root)
 		_box(pos + Vector3(0, 0.03, -0.05), Vector3(0.56, 0.02, 0.05), steel, root)
 	var label := Label3D.new()
-	label.text = "LADDER UP (E)" if up else "HATCH DOWN (C)"
+	label.text = Keybinds.fmt("LADDER UP ({ladder_up})" if up else "HATCH DOWN ({ladder_down})")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 24
 	label.pixel_size = 0.006
@@ -733,6 +802,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	if foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
 	root.add_child(node)
+	_add_solids(node, ship.cells[i].y)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
 	icon.root.position = floor_center + Vector3(-TILE * 0.18 * foot.x, 0, TILE * 0.22 * foot.y)
@@ -824,6 +894,7 @@ func _process(_delta: float) -> void:
 			light.light_color = (n.tint as Color).lerp(Color(0.55, 0.7, 1.0), clampf((50.0 - a) / 50.0, 0.0, 1.0))
 			light.light_energy = 0.9 + flash
 	_update_hazard_fx(now)
+	_fade_badges()
 	_update_doors()
 	_update_near_labels()
 	for i in _machines.size():
@@ -833,6 +904,11 @@ func _process(_delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = ship.is_online(i) if ship.has_method("is_online") else true
 		RoomArt.set_working(m.machine, frac, online, now)
+		var was_on: bool = m.get("on", true)
+		var on_now: bool = online and frac > 0.0
+		if was_on and not on_now and detail >= 2:
+			Sfx.play("power_off", (m.machine.root as Node3D).global_position)
+		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
 		RoomArt.set_icon_state(m.icon, state, now)
@@ -844,12 +920,13 @@ func _process(_delta: float) -> void:
 			(sp.get_node("Flash") as OmniLight3D).light_energy = 0.35 if burst else 0.0
 		if m.sitter:
 			_update_sitter(m, i)
+		_update_energy_art(m.machine, i, now)
 		if ship.types[i] == "extinguisher":
 			var bottle: Node3D = (m.machine.root as Node3D).get_node_or_null("Bottle")
 			if bottle:
 				bottle.visible = not cabinet_empty(_crew(), ship, i)
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
-		var status := "BROKEN - hold R to repair" if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := Keybinds.fmt("BROKEN - hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac > 0.0 and not online:
 			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
@@ -866,7 +943,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team) and (m.seat != "helm" or ship.has_family("thruster")):
+		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")):
 			who = "BOT"
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
@@ -900,6 +977,95 @@ func _update_near_labels() -> void:
 			if t == here:
 				show = true
 		lab.visible = show
+
+
+## Machinery you cannot walk through (client side: you move yourself, the
+## host trusts it). Pieces near a doorway or hatch stay walk-through so no
+## machine can wall a door off. Knob: MACHINES_SOLID.
+const MACHINES_SOLID := true
+var _solids: Dictionary = {}   # Vector3i tile -> Array[Rect2] (interior x/z)
+
+
+func _add_solids(node: Node3D, deck: int) -> void:
+	if not MACHINES_SOLID:
+		return
+	# Each doorway keeps a clear approach on both sides: 1.3 m wide (+ body),
+	# 0.75 m deep. A machine piece inside it stays walk-through.
+	var lanes: Array[Rect2] = []
+	for k: Vector4i in door_edges(ship):
+		if k.y != deck:
+			continue
+		var mid := door_mid(k)
+		var nrm := Vector3(hatch_dir(k)) if is_hatch(k) else (tile_center(door_tiles(k)[1]) - tile_center(door_tiles(k)[0])).normalized()
+		var half := Vector2(0.75, 0.65 + BODY_R) if absf(nrm.x) > 0.5 else Vector2(0.65 + BODY_R, 0.75)
+		lanes.append(Rect2(Vector2(mid.x, mid.z) - half, half * 2.0))
+	for r: Rect2 in RoomArt.solids(node):
+		var sc := node.scale.x
+		var rr := Rect2(Vector2(node.position.x, node.position.z) + r.position * sc, r.size * sc)
+		var near_door := false
+		for lane in lanes:
+			if lane.intersects(rr):
+				near_door = true
+		if near_door:
+			continue
+		for x in range(floori((rr.position.x) / TILE + 0.5), floori(rr.end.x / TILE + 0.5) + 1):
+			for z in range(floori((rr.position.y) / TILE + 0.5), floori(rr.end.y / TILE + 0.5) + 1):
+				var t := Vector3i(x, deck, z)
+				if not _solids.has(t):
+					_solids[t] = []
+				_solids[t].append(rr)
+
+
+## Pushes a body at local out of machinery (radius BODY_R).
+func push_out(local: Vector3) -> Vector3:
+	var list: Array = _solids.get(tile_of(local), [])
+	var p := Vector2(local.x, local.z)
+	for _pass in 2:
+		for r: Rect2 in list:
+			var g := r.grow(BODY_R)
+			if not g.has_point(p):
+				continue
+			var opts := [Vector2(g.position.x - 0.001, p.y), Vector2(g.end.x + 0.001, p.y), Vector2(p.x, g.position.y - 0.001), Vector2(p.x, g.end.y + 0.001)]
+			var best: Vector2 = opts[0]
+			for o: Vector2 in opts:
+				if o.distance_to(p) < best.distance_to(p):
+					best = o
+			p = best
+	return Vector3(p.x, local.y, p.y)
+
+
+## Reactor racks: one slot per battery it can hold (ready / charging / empty);
+## system sockets: lit segments = shots in its battery, amber pulse when the
+## viewer carries a battery it would take. Only crew of this ship see the
+## "wants" pulse; sounds: cell_ready when a battery finishes charging.
+func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
+	if mach.has("rack"):
+		var n := int(Supply.REACTOR_STORE)
+		var have: float = ship.reactor_store if ship.hp[i] > 0.0 else 0.0
+		var states := []
+		for k in n:
+			states.append(1.0 if have >= k + 1 else (clampf(have - k, 0.0, 0.99) if have > k else -1.0))
+		Art.rack_set(mach.rack, states)
+		var full := int(have)
+		if full > int(mach.get("last_full", full)):
+			Sfx.play("cell_ready", (mach.rack as Node3D).global_position)
+		mach["last_full"] = full
+		# A soft charging hum while a battery is being made.
+		var charging: bool = ship.hp[i] > 0.0 and have < n - 0.01 and detail >= 2
+		var hum: Node = mach.get("hum", null)
+		if charging and (hum == null or not is_instance_valid(hum)):
+			mach["hum"] = Sfx.loop("charge_loop", mach.rack, -6.0)
+		elif not charging and hum != null and is_instance_valid(hum):
+			hum.queue_free()
+			mach["hum"] = null
+	elif mach.has("socket") and i < ship.store.size():
+		var me: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
+		var wants := false
+		if me.get("carry", 0) > 0 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team:
+			wants = ship.cell_sink_wants(i) if ship.has_method("cell_sink_wants") else false
+		var seg: int = mach.segments
+		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_loaded else 0)
+		Art.socket_set(mach.socket, filled if ship.hp[i] > 0.0 else 0, seg, wants)
 
 
 func _crew() -> Dictionary:
@@ -943,7 +1109,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = "HULL BREACH  R %d%%" % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH  {fix} %d%%") % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.
@@ -1045,6 +1211,27 @@ func _make_breach(t: Vector3i) -> Node3D:
 
 ## A trouble badge floating over the room: the FTL-style icon + one word.
 ## Shape first (flame / crack), colour second.
+## Trouble badges fade out near the camera (close crew camera: a flame ring
+## right in front of the lens covered a quarter of the screen; the walk HUD
+## chips already say "1 FIRE").
+var _badges: Array = []
+
+
+func _fade_badges() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return
+	for k in range(_badges.size() - 1, -1, -1):
+		var sp = _badges[k]
+		if not is_instance_valid(sp):
+			_badges.remove_at(k)
+			continue
+		var d: float = (sp as Sprite3D).global_position.distance_to(cam.global_position)
+		var a := clampf((d - 2.5) / 3.0, 0.12, 1.0)
+		var col: Color = sp.get_meta("col")
+		(sp as Sprite3D).modulate = Color(col, a)
+
+
 func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 	var n := Node3D.new()
 	n.position = Vector3(0, 2.3, 0)
@@ -1056,7 +1243,9 @@ func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 	sp.no_depth_test = true
 	sp.render_priority = 3
 	sp.shaded = false
+	sp.set_meta("col", col)
 	n.add_child(sp)
+	_badges.append(sp)
 	var label := Label3D.new()
 	label.name = "Label"
 	label.text = word

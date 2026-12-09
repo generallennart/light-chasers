@@ -760,3 +760,55 @@ static func beam_in(parent: Node, pos: Vector3, height := 3.0, life := 1.2) -> v
 	p.emitting = true
 	parent.get_tree().create_timer(life + 0.3).timeout.connect(p.queue_free)
 	light_pulse(parent, pos + Vector3(0, height * 0.5, 0), height * 3.0, 1.0, life)
+
+
+# --- tractor / collector beams ---------------------------------------------------
+const TRACTOR_SHADER := preload("res://assets/shaders/tractor.gdshader")
+static var _tractor_mesh: CylinderMesh
+
+
+## A pale tractor ribbon (collector pulling a pickup). Place it with
+## ArtFx.tractor_set(beam, from, to) every frame; free it when done.
+static func tractor_beam(width := 0.9) -> Node3D:
+	if _tractor_mesh == null:
+		_tractor_mesh = CylinderMesh.new()
+		_tractor_mesh.top_radius = 0.5
+		_tractor_mesh.bottom_radius = 0.5
+		_tractor_mesh.height = 1.0
+		_tractor_mesh.radial_segments = 10
+		_tractor_mesh.rings = 1
+		_tractor_mesh.cap_top = false
+		_tractor_mesh.cap_bottom = false
+	var root := Node3D.new()
+	root.name = "TractorBeam"
+	var mi := MeshInstance3D.new()
+	mi.mesh = _tractor_mesh
+	mi.rotation.x = PI / 2.0        # cylinder top (UV 0) at the origin = the ship end
+	mi.position.z = -0.5
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ShaderMaterial.new()
+	m.shader = TRACTOR_SHADER
+	mi.material_override = m
+	root.add_child(mi)
+	root.set_meta("mi", mi)
+	root.set_meta("mat", m)
+	root.set_meta("width", width)
+	return root
+
+
+## Stretch a beam from `from` (the collector) to `to` (the pickup), world space.
+static func tractor_set(beam: Node3D, from: Vector3, to: Vector3) -> void:
+	var d := to - from
+	var l := d.length()
+	if l < 0.05:
+		beam.visible = false
+		return
+	beam.visible = true
+	beam.global_position = from
+	var up := Vector3.UP if absf(d.normalized().y) < 0.95 else Vector3.RIGHT
+	beam.look_at(to, up)
+	var w: float = beam.get_meta("width")
+	var mi: Node3D = beam.get_meta("mi")
+	mi.scale = Vector3(w, l, w)   # mesh Y = beam length (rotated)
+	mi.position.z = -l * 0.5
+	(beam.get_meta("mat") as ShaderMaterial).set_shader_parameter("length_m", l)

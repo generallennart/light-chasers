@@ -1,0 +1,23 @@
+name: Redoubt
+const: REDOUBT
+category: Defensive
+size: M
+note: Defensive corvette for a pilot and a gunner: shields front, sides and back, armour, a cannon turret. Job: hold a point. Weakness: slow, modest damage.
+deck 1:
+. . . . . 
+. . C1. . 
+. . Sf. . 
+. . Sf. . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+deck 0:
+Tblp^flpTb
+Tbh H h Tb
+Slh h h Sr
+Slh R R Sr
+TrB R R Tl
+TrB m Q Tl
+T h Sbh T 
+T . Sb. T 

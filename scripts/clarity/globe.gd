@@ -259,7 +259,11 @@ func diameter() -> float:
 		# Never cover your HUD and ship panel underneath.
 		var h := get_viewport().get_visible_rect().size.y
 		d = minf(d, h - 290.0 * Clarity.panel_scale() - 130.0)
-	return maxf(d, 220.0)
+	if not big and is_inside_tree():
+		# Laptop screens (1280x720, 1366x768): the globe shrinks with the
+		# screen height so the left column still fits.
+		d = minf(d, get_viewport().get_visible_rect().size.y * 0.34)
+	return maxf(d, 200.0)
 
 
 ## Ships our sensors see. For now everything within SENSOR_RANGE; later
@@ -305,6 +309,7 @@ func _process(_delta: float) -> void:
 	_box.position = Vector2.ZERO
 	_box.size = Vector2(d, d)
 	_caption.position = Vector2(6, d)
+	_caption.visible = Clarity.informed   # focused HUD: key hints on Tab
 	_caption.text = "SENSORS %d m   F8 %s   F9 %s" % [int(RANGE), "smaller" if big else "bigger", "heading-up" if north_up else "north-up"]
 	_update_scene()
 

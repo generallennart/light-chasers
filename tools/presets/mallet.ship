@@ -1,0 +1,12 @@
+name: Mallet
+const: MALLET
+category: Test
+size: S
+note: Test ship: two pilot cannons and a rocket.
+deck 0:
+TbCpKpCpTb
+Tbh H h Tb
+TrR R Q Tl
+TrR R m Tl
+T h h h T 
+T . . . T 

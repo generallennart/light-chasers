@@ -34,7 +34,11 @@ const RECIPES := {
 	# Prototype weapon variants: cheap ~0.6x the S part's value and a bit worse
 	# per value; M ~2.3x value for 2.5x damage, L ~5.5x for 6x (bigger is
 	# better per value, G's rule; scripts/dev/weapons_test.gd checks it).
-	"laser_lite": {"ferrite": 10, "lumen": 8},
+	"laser_lite": {"ferrite": 12, "lumen": 11},
+	"laser_rapid": {"ferrite": 30, "lumen": 15},
+	"teleporter": {"ferrite": 60, "lumen": 30},
+	"teleporter_l": {"ferrite": 110, "lumen": 70},
+	"dock_spike": {"ferrite": 75, "lumen": 5},
 	"laser_m":  {"ferrite": 42, "lumen": 32},
 	"laser_l":  {"ferrite": 90, "lumen": 80},
 	"cannon_lite": {"ferrite": 20, "lumen": 4},
@@ -51,6 +55,7 @@ const RECIPES := {
 	"hatch":    {"ferrite": 10},
 	"pod":      {"ferrite": 30, "lumen": 5, "volatiles": 5},
 	"mining":   {"ferrite": 20, "lumen": 10},
+	"collector": {"ferrite": 15, "lumen": 10},
 	"cargo":    {"ferrite": 15},
 	"storage_l": {"ferrite": 45},
 	# Shuttle parts (builder, G's sketch): bigger is better per value.
@@ -83,7 +88,7 @@ const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).
 const MINING_VALUE_PER_S := 0.75
-const MINING_RANGE := 120.0
+const MINING_RANGE := 150.0
 ## Raw takes 3x the space of refined. A cargo bay holds 180 refined units.
 const RAW_SPACE := 3.0
 const CARGO_PER_TILE := 180.0
@@ -92,6 +97,29 @@ const ICE_SHARE := 0.35
 const ROCK_UNITS_PER_R2 := 9.0
 ## Abundance knob names -> multiplier on rock amounts.
 const ABUNDANCE := {"absent": 0.0, "scarce": 0.5, "normal": 1.0, "rich": 2.0}
+
+# --- Asteroids and pickups (Cosmoteer in 3D, design doc
+# https://claude.ai/artifact/DTz48HamP6TQDZtjCFaf9t) -----------------------------
+## Chunk edge in metres; rocks bigger than 6 chunks across use bigger chunks.
+const CHUNK := 6.0
+## Ore one chunk holds: small enough that a laser breaks one loose every
+## ~12 s (toughness ORE_TOUGH_PER_VALUE per value), so cutting reads.
+const ORE_PER_CHUNK := 4.0
+## Toughness a mining laser cuts per second, and what chunks take: a rock
+## chunk 40 (5 s), an ore chunk 8 per point of value it holds (about one
+## value per second per laser on pure ore; rock in the way brings it to the
+## bible's 45 value per minute).
+const CUT_RATE := 8.0
+const ROCK_TOUGH := 40.0
+const ORE_TOUGH_PER_VALUE := 8.0
+## Collector tractor beams (4 per collector part) and how fast they pull.
+const COLLECT_RANGE := 150.0
+const PULL_SPEED := 20.0
+## A ship with no collector scoops pickups its hull touches below this
+## relative speed (a slow fallback, vision thread 2026-12-09).
+const SCOOP_SPEED := 15.0
+## Unclaimed pickups vanish after this many seconds.
+const PICKUP_LIFE := 300.0
 
 # --- Bases ----------------------------------------------------------------------
 const DOCK_RANGE := 100.0
@@ -115,6 +143,11 @@ const START_BANK := 1500
 ## Starting ships and spares come with fuel for this many jumps in their
 ## tanks (no cargo needed); after that a jump burns refined Volatiles.
 const START_JUMPS := 2
+## Passive income (G via vision, 2026-12-09): every base slowly earns a
+## print, so a wiped team is rarely out for good. Value per minute per team
+## while it has a working base; paid as Ferrite + Volatiles in START_FERRITE_SHARE.
+## 75/min = a Sparrow (~280) in under 4 minutes, a Prospector in ~10.
+const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
 const START_FERRITE_SHARE := 0.6
 
@@ -179,9 +212,13 @@ static func add_to(into: Dictionary, cost: Dictionary, times := 1.0) -> void:
 ## Whole design, including guns' full built-in ammo stores.
 static func design_cost(d: Dictionary) -> Dictionary:
 	var out := {}
+	var free_hatch := true
 	for c in d.cells:
 		if c.size() > 7 and c[7]:
 			continue  # ghost: planned, not built
+		if c[0] == "hatch" and free_hatch:
+			free_hatch = false   # G: the first outer hatch per ship is free
+			continue
 		add_to(out, part_cost(c[0]))
 		if AMMO.has(c[0]):
 			add_to(out, AMMO[c[0]].cost, Supply.capacity(c[0]) if Supply.kind(c[0]) == "ammo" else 0.0)
@@ -194,5 +231,10 @@ static func design_value(d: Dictionary) -> float:
 
 
 static func print_time(value: float) -> float:
-	return value / PRINT_VALUE_PER_S
+	return value / print_rate()
+
+
+## Print/repair speed in value per second; the test lab's instant build multiplies it.
+static func print_rate() -> float:
+	return PRINT_VALUE_PER_S * float(knob("econ_print_mult", 1.0))
 

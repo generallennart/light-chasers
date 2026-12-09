@@ -14,7 +14,9 @@ var _font: Font
 var _pulse_t := 0.0
 var _was_ready := false
 
-const W := 460.0
+const W_MAX := 460.0
+## Width this frame: shrinks to fit your ship's pane on small screens.
+var W := 460.0
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}
 const FILL := Color("8ccbff")
 const READY := Color("fffbe8")
@@ -37,13 +39,15 @@ func _process(delta: float) -> void:
 	_pulse_t += delta
 	var vs := get_viewport_rect().size
 	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
-	size = Vector2(W, 96.0)
+	W = W_MAX
 	var cx := vs.x / 2.0
 	var sv = controller._split
 	if Clarity.eff() != Clarity.View.SIMPLE and sv and sv.visible:
 		# BATTLE layout: centre in your ship's view, right of your ship map.
 		var x0: float = 16.0 + 345.0 * Clarity.panel_scale() / 1.15 + 10.0
 		cx = (x0 + sv._rects[0].end.x) / 2.0
+		W = clampf(sv._rects[0].end.x - x0 - 24.0, 300.0, W_MAX)
+	size = Vector2(W, 96.0)
 	position = Vector2(cx - W / 2.0, vs.y - lift - size.y)
 	queue_redraw()
 
@@ -107,8 +111,18 @@ func _draw() -> void:
 			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.9))
-		var nm: String = Clarity.part_name(ship.types[g]).to_upper() + ("" if alive else "  DESTROYED")
-		draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - (32.0 if not alive else 8.0), 13,
+		# Name fitted to the room left by the X / NO ARC marks: long form,
+		# then the plain name, then the family ("LASER"), never cut mid-word.
+		var room := r.size.x - 12.0 - (28.0 if not alive else 0.0)
+		if why.has(g) and alive:
+			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+		var full_nm: String = Clarity.part_name(ship.types[g]).to_upper()
+		var nm: String = full_nm
+		for cand in [full_nm + ("" if alive else "  DESTROYED"), full_nm, Defs.family(ship.types[g]).to_upper()]:
+			nm = cand
+			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
+				break
+		draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13,
 			Color(0.04, 0.05, 0.08) if on and c > 0.35 else Color(1, 1, 1, 0.75 if alive else 0.5))
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
@@ -119,6 +133,10 @@ func _draw() -> void:
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		head += "    HOLDING FIRE"
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	if hw > W + 20.0:
+		# Narrow pane: short words, same facts.
+		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace(" GUNS CAN HIT IT", " CAN HIT").replace("HOLDING FIRE", "FIRING").replace("    ", "   ")
+		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
 	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
 	# Crew strip: everyone's charge, so you can fire together.
@@ -152,12 +170,15 @@ func _draw() -> void:
 	# One small line: last volley, or what's wrong.
 	var note: String = controller._fx.volley_text()
 	if Clarity.station_broken(ship, seat):
-		note = "YOUR STATION IS BROKEN: F stand up, walk to it, hold R to repair (or man another seat)"
+		note = Keybinds.fmt("YOUR STATION IS BROKEN: {man} stand up, walk to it, hold {fix} to repair (or man another seat)")
 	elif note == "" and ship.offline_summary() != "":
 		note = "OFF, not enough Command Points: " + ship.offline_summary() + ("   (P: what stays on)" if seat == "helm" else "")
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "PILOT SEAT EMPTY: systems switch off soon"
 	if note != "":
-		var nw := minf(_font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, W + 200.0)
-		draw_string_outline(_font, Vector2((W - nw) / 2.0, 90), note, HORIZONTAL_ALIGNMENT_LEFT, W + 200.0, 13, 5, Color(0, 0, 0, 0.9))
-		draw_string(_font, Vector2((W - nw) / 2.0, 90), note, HORIZONTAL_ALIGNMENT_LEFT, W + 200.0, 13, Color(1.0, 0.93, 0.6))
+		var room: float = W if W < W_MAX else W + 200.0
+		var nw := minf(_font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, room)
+		var nx := (W - nw) / 2.0
+		# Wraps to a second line instead of running into the next pane.
+		draw_multiline_string_outline(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
+		draw_multiline_string(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, Color(1.0, 0.93, 0.6))

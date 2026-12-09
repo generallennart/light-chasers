@@ -1,0 +1,194 @@
+class_name Boarding
+## Boarding beyond pods (G 2026-12-09, Q27):
+## - TELEPORTER: stand on it and press use. You are beamed into the room your
+##   ship has targeted on the locked enemy, if no shield lies in the line of
+##   sight. The big teleporter gets through one small shield, but not a big
+##   shield or two shields. Each beam costs one segment of the part's battery.
+## - DOCKING SPIKE: a forward-facing harpoon. Pointed at a close enemy, use
+##   fires it: it pierces the struck part (damage), and for SPIKE_OPEN
+##   seconds the ships are locked together with a passage between the spike
+##   and the struck room. Crew of either side standing at either end cross
+##   with use. Then it tears loose and the ships part.
+## Host logic only; the arena calls use() and step().
+
+const Interior := preload("res://scripts/interior/interior.gd")
+
+## Seconds a docking spike holds the passage open (G: "around 3 s").
+const SPIKE_OPEN := 3.0
+## Gap the spike keeps between the hulls while docked (m).
+const SPIKE_GAP := 2.0
+## A spike only fires when the enemy is within its cone (degrees).
+const SPIKE_CONE := 25.0
+## Push apart when the spike tears loose (m/s).
+const SPIKE_PART_SPEED := 4.0
+
+
+static func is_teleporter(type: String) -> bool:
+	return Defs.MODULES.get(type, {}).has("teleport")
+
+
+static func is_spike(type: String) -> bool:
+	return Defs.MODULES.get(type, {}).has("spike")
+
+
+## The boarding part (teleporter or spike) under a tile of ship s, or -1.
+static func part_at(s: Node, tile: Vector3i) -> int:
+	for i in Interior.tiles(s).get(tile, []):
+		if s.hp[i] > 0.0 and (is_teleporter(s.types[i]) or is_spike(s.types[i])):
+			return i
+	return -1
+
+
+## Shield arcs of t that cover the direction toward a world point.
+static func covering_arcs(t: Node, world: Vector3) -> Array:
+	var out := []
+	var local: Vector3 = t.global_transform.affine_inverse() * world
+	local.y *= 0.3
+	var dir := local.normalized()
+	var c := cos(deg_to_rad(Defs.SHIELD_ARC_DEG))
+	for a in t.shield_mods.size():
+		if t.shield_arc_hp[a] > 1.0 and t.arc_dir(a).dot(dir) >= c:
+			out.append(a)
+	return out
+
+
+## "" if part i on ship s may beam into t now, else why not.
+static func teleport_block(s: Node, i: int, t: Node) -> String:
+	var tp: Dictionary = Defs.MODULES[s.types[i]].teleport
+	if t == null or not t.alive or t.team == s.team:
+		return "No enemy locked: the pilot must lock a target"
+	var origin: Vector3 = s.global_transform * s.cell_pos(i)
+	if origin.distance_to(t.global_position) > float(tp.range):
+		return "Out of range (%d m max)" % int(tp.range)
+	if not s.is_online(i):
+		return "No Command Points for the teleporter"
+	if s.store_max[i] > 0.0 and s.store[i] < 1.0:
+		return "Teleporter battery empty: bring a battery"
+	var arcs := covering_arcs(t, origin)
+	var big := false
+	for a in arcs:
+		if t.types[t.shield_mods[a]] == "shield_l":
+			big = true
+	var passes: int = int(tp.get("shield_pass", 0))
+	if arcs.size() > passes or (big and passes > 0):
+		return "A shield blocks the beam: get round it or break it"
+	return ""
+
+
+static func _target_tile(t: Node, module: int) -> Vector3i:
+	var m := module
+	if m < 0 or m >= t.hp.size() or t.hp[m] <= 0.0:
+		var alive := []
+		for k in t.hp.size():
+			if t.hp[k] > 0.0:
+				alive.append(k)
+		m = alive.pick_random() if alive else 0
+	return Interior.nearest_walkable(t, t.cells_of(m)[0])
+
+
+## Use pressed by peer standing on a tile of ship s (host).
+static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
+	# Crossing an open docking passage, from either end.
+	for d in arena.docks:
+		for side in [["a", "a_tile", "b", "b_tile"], ["b", "b_tile", "a", "a_tile"]]:
+			if d[side[0]] == s.ship_id and Vector3i(d[side[1]]) == tile and arena.ships.has(d[side[2]]):
+				var other: Node = arena.ships[d[side[2]]]
+				arena._put_on_foot(peer, other.ship_id, Interior.tile_center(Vector3i(d[side[3]])))
+				if other.team != s.team:
+					arena._warn_team(other.team, "ALARM", "BOARDERS coming through the docking spike!")
+				arena._sync_crew.rpc(arena.crew)
+				return
+	var i := part_at(s, tile)
+	if i < 0 or s.team != arena.crew[peer].team:
+		return
+	var t = arena.ships.get(s.target_id)
+	if is_teleporter(s.types[i]):
+		var why := teleport_block(s, i, t)
+		if why != "":
+			arena._tile_notice_to(peer, "TELEPORTER", why)
+			return
+		if s.store_max[i] > 0.0:
+			s.store[i] -= 1.0
+		var to := _target_tile(t, s.target_module)
+		arena._put_on_foot(peer, t.ship_id, Interior.tile_center(to))
+		arena._explode.rpc(t.global_transform * Interior.tile_center(to), 0.6)
+		arena.log_event("teleported", {"peer": peer, "on": t.display_name()})
+		arena._warn_team(t.team, "ALARM", "BOARDERS beamed aboard!")
+		arena._sync_crew.rpc(arena.crew)
+	elif is_spike(s.types[i]):
+		_fire_spike(arena, peer, s, i, t)
+
+
+static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
+	var sp: Dictionary = Defs.MODULES[s.types[i]].spike
+	if arena._time < s.get_meta("spike_ready_at", 0.0):
+		arena._tile_notice_to(peer, "DOCKING SPIKE", "Reloading the spike")
+		return
+	if t == null or not t.alive or t.team == s.team:
+		arena._tile_notice_to(peer, "DOCKING SPIKE", "No enemy locked: the pilot must lock a target")
+		return
+	for d in arena.docks:
+		if d.a == s.ship_id or d.b == s.ship_id:
+			return
+	var origin: Vector3 = s.global_transform * s.cell_pos(i)
+	var fwd: Vector3 = s.global_basis * Gunnery.gun_dir(s, i)
+	var to_t: Vector3 = t.global_position - origin
+	if to_t.length() > float(sp.range) + t.radius:
+		arena._tile_notice_to(peer, "DOCKING SPIKE", "Too far: get within %d m of the hull" % int(sp.range))
+		return
+	if rad_to_deg(fwd.angle_to(to_t)) > SPIKE_CONE:
+		arena._tile_notice_to(peer, "DOCKING SPIKE", "Point the spike at the enemy")
+		return
+	if not s.is_online(i):
+		arena._tile_notice_to(peer, "DOCKING SPIKE", "No Command Points for the spike")
+		return
+	var m: int = t.raycast_module(origin, origin + to_t.normalized() * (to_t.length() + t.radius))
+	if m < 0:
+		arena._tile_notice_to(peer, "DOCKING SPIKE", "Missed the hull")
+		return
+	s.set_meta("spike_ready_at", arena._time + float(sp.cooldown))
+	var cell: Vector3i = t.last_ray_cell
+	t.damage_module(m, float(sp.damage), 0.0, arena)
+	if not t.alive:
+		return
+	var b_tile: Vector3i = Interior.nearest_walkable(t, cell)
+	var a_tile: Vector3i = Interior.tile_of(s.cell_pos(i))
+	var bre: Dictionary = t.breaches.duplicate()
+	bre[b_tile] = 0.0
+	t.breaches = bre
+	# Lock: t holds its place in s's frame, pulled in to a short gap.
+	var rel: Vector3 = t.global_position - s.global_position
+	var hit_world: Vector3 = t.global_transform * t.cell_pos(m)
+	var pull: float = maxf(0.0, origin.distance_to(hit_world) - SPIKE_GAP)
+	rel -= to_t.normalized() * pull
+	arena.docks.append({"a": s.ship_id, "b": t.ship_id, "a_tile": a_tile, "b_tile": b_tile,
+		"until": arena._time + SPIKE_OPEN, "rel": s.global_basis.inverse() * rel,
+		"rot": s.global_basis.inverse() * t.global_basis})
+	arena._explode.rpc(hit_world, 0.9)
+	arena.log_event("spike_docked", {"ship": s.display_name(), "on": t.display_name()})
+	arena._warn_team(t.team, "ALARM", "DOCKING SPIKE: boarders can cross for %d s!" % int(SPIKE_OPEN))
+	arena._warn_team(s.team, "SPIKE", "Docked! Cross at the spike for %d s" % int(SPIKE_OPEN))
+	arena.sync_docks()
+
+
+## Host, every tick: keep docked ships locked, part them when time is up.
+static func step(arena: Node, _delta: float) -> void:
+	if arena.docks.is_empty():
+		return
+	var keep := []
+	for d in arena.docks:
+		var a = arena.ships.get(d.a)
+		var b = arena.ships.get(d.b)
+		if a == null or b == null or not a.alive or not b.alive:
+			continue
+		if arena._time >= d.until:
+			var away: Vector3 = (b.global_position - a.global_position).normalized()
+			b.velocity = a.velocity + away * SPIKE_PART_SPEED
+			continue
+		b.global_basis = a.global_basis * d.rot
+		b.global_position = a.global_position + a.global_basis * Vector3(d.rel)
+		b.velocity = a.velocity
+		keep.append(d)
+	if keep.size() != arena.docks.size():
+		arena.docks = keep
+		arena.sync_docks()

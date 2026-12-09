@@ -44,8 +44,8 @@ func _draw() -> void:
 
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship or not s.visible:
-			continue
+		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
+			continue   # (the ally you watch after death is the view itself)
 		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
@@ -54,7 +54,7 @@ func _draw() -> void:
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
 			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
-		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font)
+		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team)
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
 	if my_ship:
@@ -88,7 +88,7 @@ func _draw() -> void:
 				var tp := cam.unproject_position(aim_point)
 				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
 				draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
-				draw_string(font, tp + Vector2(pr + 4, 4), tgt.types[my_ship.target_module].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+				draw_string(font, tp + Vector2(pr + 4, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 		var seat: String = me.get("seat", "")
 		var speed := _seat_speed(my_ship, seat)
 		if speed > 0.0:
@@ -120,7 +120,10 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
-func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false) -> void:
+## friendly: rounded corners + hollow edge arrow; hostile: square corners +
+## solid arrow. Shape, not only colour, tells them apart (pirate teal and
+## friendly blue both read pale grey with deutan/protan vision).
+func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false, friendly := false) -> void:
 	var rect := Rect2(Vector2.ZERO, size).grow(-24)
 	var behind := cam.is_position_behind(world)
 	var p := cam.unproject_position(world)
@@ -135,7 +138,12 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var t := minf(absf((rect.size.x / 2.0) / dir.x) if dir.x != 0.0 else INF, absf((rect.size.y / 2.0) / dir.y) if dir.y != 0.0 else INF)
 		var e := center + dir * t
 		var side := dir.orthogonal() * 7.0
-		draw_colored_polygon(PackedVector2Array([e + dir * 10.0, e + side, e - side]), col)
+		var tri := PackedVector2Array([e + dir * 10.0, e + side, e - side])
+		if friendly:
+			tri.append(tri[0])
+			draw_polyline(tri, col, 2.0)
+		else:
+			draw_colored_polygon(tri, col)
 		# Label kept fully on screen and stacked so edge labels never overlap.
 		var txt := label.get_slice("  ", 0)
 		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
@@ -157,6 +165,14 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		return
 	if diamond:
 		draw_polyline(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)]), col, 2.0)
+	elif friendly and not locked:
+		# Rounded corners, same footprint as the square brackets.
+		var k := r * 0.4
+		for cx in [-1, 1]:
+			for cy in [-1, 1]:
+				var cc := p + Vector2(cx * (r - k), cy * (r - k))
+				var a := Vector2(cx, cy).angle()
+				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, col, 2.0)
 	else:
 		var k := r * 0.4
 		for cx in [-1, 1]:

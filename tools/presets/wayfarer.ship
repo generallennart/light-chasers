@@ -1,0 +1,12 @@
+name: Wayfarer
+const: WAYFARER
+category: Allrounder
+size: S
+note: Free ferry shuttle: a clone bay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else.
+deck 0:
+. Lp. 
+/fH /r
+Q * Q 
+= B = 
+. B . 
+. ^b. 

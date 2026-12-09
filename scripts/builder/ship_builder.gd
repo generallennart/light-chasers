@@ -30,24 +30,24 @@ const CATEGORIES := [
 	["Command", ["helm", "bridge", "command"]],
 	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "jump", "jump_l"]],
 	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
-	["Weapons", ["laser_lite", "laser", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
+	["Weapons", ["laser_lite", "laser", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "tractor"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
-	["Boarding & tricks", ["pod", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
+	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
 	["Crew & sensors", ["clone", "medbay", "o2", "extinguisher", "hatch", "drones", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "cargo", "storage_l", "refinery", "dock", "yard"]],
+	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Storage",
+	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Small core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
-	"laser_lite": "Cheap laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
 const PART_HELP := {
@@ -68,6 +68,7 @@ const PART_HELP := {
 	"shield": "200 HP arc, 80 degrees each side of its facing. Works through hull. Regrows after 1.5 s without hits.",
 	"shield_l": "Big shield (2x2): 700 HP arc that regrows fast. Must sit on the OUTER hull with nothing in front of its face.",
 	"laser_lite": "Cheap and a bit wild. Half damage on shields, armour shrugs it off.",
+	"laser_rapid": "A hail of weak bolts. Shreds missiles and bare parts; armour soaks most of each bolt.",
 	"laser": "Fast, accurate bolts. Half damage on shields, armour shrugs them off.",
 	"laser_m": "Two synced barrels: more damage per cell and per value than two lasers.",
 	"laser_l": "Lance: heavy bolts that burn through a part each. Narrow cone.",
@@ -84,12 +85,16 @@ const PART_HELP := {
 	"clone": "Respawn point for dead crew.",
 	"medbay": "Heals crew standing in it.",
 	"o2": "Makes air for every room while it works. Without one only the cockpit makes a little air, so breaches and fire choke the crew.",
-	"extinguisher": "Cabinet with a fire extinguisher: take it with G, then hold R at a fire to put it out 3x faster.",
-	"hatch": "Outer hatch: Q opens it and the room's air vents to space. Starves a fire, chokes anyone inside.",
+	"extinguisher": "Cabinet with a fire extinguisher: take it with {use}, then hold {fix} at a fire to put it out 3x faster.",
+	"hatch": "Outer hatch: {door} opens it and the room's air vents to space. Starves a fire, chokes anyone inside.",
 	"pod": "Launches a boarding pod at a declared room.",
+	"teleporter": "Stand on it, press use: beams you into the targeted room if no shield covers the line of sight. Needs a battery.",
+	"teleporter_l": "Like the teleporter, longer range, and it gets through one small shield (not a big one or two).",
+	"dock_spike": "Points forward. Close to an enemy, use fires it: it pierces the hull and opens a passage both ways for 3 s.",
 	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
-	"mining": "Mining laser (2 cells long): mines asteroids and salvages wrecks.",
+	"mining": "Mining laser (2 cells long): cuts asteroid chunks loose and salvages wrecks.",
+	"collector": "Collector: tractor beams pull drifting ore and salvage into storage (150 m, 4 beams).",
 	"cargo": "Storage (1 cell): 4 squares, each holds one kind of thing (goods, shells, batteries). Raidable.",
 	"ion": "2 ion bolts every 7 s. Each strips a shield layer and stalls the arc 5 s, or switches a part off 5 s.",
 	"emp": "Slow EMP torpedo every 16 s (point defence can stop it). Switches off a shield generator or everything in 1.5 cells.",
@@ -190,6 +195,8 @@ var _vp3d: SubViewport
 var _vp3d_box: SubViewportContainer
 var _ed: Control                     # the 2D grid editor
 var _ed_cs := 28.0                   # pixels per cell
+## Interior view (BuilderInterior): floor plans, routes, walk times.
+var interior_view := true
 var _ed_pan := Vector2.ZERO          # grid centre offset, pixels
 var _ed_drag := 0                    # 0 none, 1 paint, 2 erase, 3 pan
 var _ed_last := Vector2.ZERO
@@ -228,6 +235,34 @@ var _status: Label
 var _tool_card: RichTextLabel
 var _tool_icon: TextureRect
 var _icons_done := false
+## 3D-aware building (v1 workstream 1). Prototype A: the side view strip
+## (decks stacked, front left) under the grid; click a deck to edit it.
+## Prototype B: "Build in 3D" (B) swaps the grid for a big 3D view and you
+## place on the deck slice with the mouse. Both stay; A is the default.
+var _side: Control
+var _right_box: VBoxContainer
+var build3d := false
+## Inside view (I): parts on the deck you edit are shown cut open in 3D
+## (floor, low walls, machinery), so you build rooms, not boxes.
+var show_inside := true
+## Sheets (G Q4): 0 = top-down per deck, 1 = front/back slice (looking from
+## the bow, one row of cells across the ship), 2 = left/right slice (looking
+## from the right flank, front to the left). E / Q step the slice.
+var view_axis := 0
+## 3D attach mode (G Q4, X in 3D build): click any face of the ship and the
+## part goes on the cell next to it, on any deck, like snapping bricks.
+var attach3d := false
+var _attach_box: CheckBox
+var _hover_hit = null                # occupied cell the attach ray hit
+var slice_z := 0
+var slice_x := 0
+var _view_buttons: Array = []
+const VIEW_NAMES := ["Top", "Front", "Side"]
+var _b3_box: CheckBox
+var _p_down := Vector2.ZERO
+var _p_btn := 0
+var _p_moved := 0.0
+const SIDE_ROW := 20.0
 
 
 func _ready() -> void:
@@ -244,6 +279,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_screenshot(a.trim_prefix("--shot="))
+		elif a == "--interior":
+			interior_view = true
 		elif a == "--builder-selftest":
 			_selftest()
 
@@ -257,6 +294,8 @@ func _process(delta: float) -> void:
 			_fitted = true
 			_ed_fit()
 		_ed.queue_redraw()
+	if _side:
+		_side.queue_redraw()
 	# Smooth camera.
 	var k := 1.0 - exp(-delta * 12.0)
 	_cam_target = _cam_target.lerp(_cam_goal_target, k)
@@ -345,7 +384,7 @@ func _mat(type: String, state: int, is_ghost: bool, p: Vector3i) -> Material:
 		return _mats[key]
 	var m := Art.body_material(col)
 	if state == 2:
-		m.albedo_color = col.darkened(0.55)
+		m.albedo_color = col.darkened(0.72)
 	if is_ghost:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.albedo_color = Color(col.lightened(0.45), 0.28 if state == 0 else 0.1)
@@ -363,7 +402,17 @@ func _part_color(type: String, p: Vector3i) -> Color:
 ## 0 = on the deck you edit (or all decks shown), 1 = above (hidden),
 ## 2 = below (dimmed).
 func _deck_state(p: Vector3i, sz: Vector3i) -> int:
-	if show_all or (layer >= p.y and layer < p.y + sz.y):
+	if show_all or (attach3d and build3d):
+		return 0
+	if view_axis == 1:
+		if slice_z >= p.z and slice_z < p.z + sz.z:
+			return 0
+		return 1 if p.z + sz.z - 1 < slice_z else 2
+	if view_axis == 2:
+		if slice_x >= p.x and slice_x < p.x + sz.x:
+			return 0
+		return 1 if p.x > slice_x else 2
+	if layer >= p.y and layer < p.y + sz.y:
 		return 0
 	return 1 if p.y > layer else 2
 
@@ -437,7 +486,11 @@ func _rebuild() -> void:
 		var e: Array = cells[p]
 		var sz := DesignLib.footprint(e[0], e[3])
 		var state := _deck_state(p, sz)
-		var sig := "%s|%s|%s|%d|%s|%d|%d|%d" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern]
+		var inside: bool = show_inside and state == 0 and not show_all and not e[4] and view_axis == 0 and not (attach3d and build3d)
+		var cone := ""
+		if Defs.family(e[0]) == "thruster" and state == 0 and not e[4]:
+			cone = str(_exhaust_blocked_any(p, e))
+		var sig := "%s|%s|%s|%d|%s|%d|%d|%d|%s|%s" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern, inside, cone]
 		keep[p] = true
 		if _nodes.has(p) and _nodes[p][0] == sig:
 			continue
@@ -445,11 +498,18 @@ func _rebuild() -> void:
 			_nodes[p][1].queue_free()
 		var node := Node3D.new()
 		node.position = _center(p, sz)
-		var part := Art.make_part(e[0], TEAM, _mat(e[0], state, e[4], p), _part_facing(p, e), Vector3i.ONE, false)
-		part.root.scale = Vector3(sz)
-		if part.glow and (state != 0 or e[4]):
-			part.glow.visible = state == 0
-		node.add_child(part.root)
+		if inside:
+			node.add_child(Art.cutaway(e[0], TEAM, _part_facing(p, e), sz))
+		else:
+			var part := Art.make_part(e[0], TEAM, _mat(e[0], state, e[4], p), _part_facing(p, e), Vector3i.ONE, false)
+			part.root.scale = Vector3(sz)
+			if part.glow and (state != 0 or e[4]):
+				part.glow.visible = state == 0
+			node.add_child(part.root)
+		if cone != "":
+			_add_exhaust(node, p, e, sz, cone == "true")
+		if state == 2 and not e[4]:
+			Art.deck_look(node, 2)
 		node.visible = state != 1
 		_ship_root.add_child(node)
 		_nodes[p] = [sig, node]
@@ -518,7 +578,7 @@ func _draw_deck() -> void:
 	var pmat := StandardMaterial3D.new()
 	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pmat.albedo_color = Color(0.1, 0.16, 0.26, 0.35)
+	pmat.albedo_color = Color(0.1, 0.22, 0.4, 0.5) if build3d else Color(0.1, 0.16, 0.26, 0.35)
 	pmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_deck_plane.material_override = pmat
 	var im := ImmediateMesh.new()
@@ -528,10 +588,10 @@ func _draw_deck() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	im.surface_begin(Mesh.PRIMITIVE_LINES, mat)
 	for x in range(lo.x, hi.x + 2):
-		var c := Color(0.55, 0.75, 1.0, 0.32 if x == 0 or x == 1 else 0.1)
+		var c := Color(0.55, 0.75, 1.0, 0.32 if x == 0 or x == 1 else (0.22 if build3d else 0.1))
 		_line(im, Vector3(x - 0.5, y, lo.y - 0.5), Vector3(x - 0.5, y, hi.y + 0.5), c)
 	for z in range(lo.y, hi.y + 2):
-		var c := Color(0.55, 0.75, 1.0, 0.1)
+		var c := Color(0.55, 0.75, 1.0, 0.22 if build3d else 0.1)
 		_line(im, Vector3(lo.x - 0.5, y, z - 0.5), Vector3(hi.x + 0.5, y, z - 0.5), c)
 	# Bow arrow: which way is front.
 	var bz := lo.y - 1.5
@@ -568,8 +628,10 @@ func _draw_arcs() -> void:
 		r = maxf(r, Vector2(p.x, p.z).length() + 3.0)
 	var any := false
 	var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
+	var show_shields := Defs.family(tool) == "shield"
+	var show_guns := DesignLib.is_weapon(tool)
 	for p in cells:
-		if Defs.family(cells[p][0]) != "shield":
+		if Defs.family(cells[p][0]) != "shield" or not show_shields:
 			continue
 		if not any:
 			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
@@ -603,6 +665,8 @@ func _draw_arcs() -> void:
 			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
 			guns = true
 		var bad := _gun_blocked(p)
+		if not bad and not show_guns:
+			continue
 		var col := Color(BAD_COLOR, 0.22) if bad else Color(WARN, 0.09)
 		var sz := DesignLib.footprint(e[0], e[3])
 		var cen := Vector3(p) + Vector3(sz.x - 1, 0, sz.z - 1) * 0.5 + Vector3(0, 0.55, 0)
@@ -625,10 +689,9 @@ func _place_decals() -> void:
 	var lo := Vector3i(1 << 20, 0, 1 << 20)
 	var hi := -lo
 	for p in _owner:
-		if p.y == 0:
-			lo = Vector3i(mini(lo.x, p.x), 0, mini(lo.z, p.z))
-			hi = Vector3i(maxi(hi.x, p.x), 0, maxi(hi.z, p.z))
-	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (layer == 0 or show_all)
+		lo = Vector3i(mini(lo.x, p.x), 0, mini(lo.z, p.z))
+		hi = Vector3i(maxi(hi.x, p.x), 0, maxi(hi.z, p.z))
+	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (show_all or (layer == 0 and not show_inside))
 	for d in [_decal_l, _decal_r]:
 		d.visible = show
 		d.text = design_name.to_upper()
@@ -775,13 +838,18 @@ func _place(p: Vector3i) -> void:
 	var sz := DesignLib.footprint(tool, rot)
 	if not _fits(p, sz):
 		_say("No room: a %s needs %d x %d x %d free cells there (R turns it)." % [_pname(tool), sz.x, sz.z, sz.y])
+		_sfx("build_invalid")
 		return
 	var f := facing if _faces(tool) else ""
 	var why := _exhaust_conflict(p, tool, f, rot)
 	if why != "":
 		_say(why)
+		_sfx("build_invalid")
 		return
+	_sfx("build_place")
 	var s := seat if DesignLib.is_weapon(tool) else ""
+	if tool == "cargo":
+		s = _zone_for(p)
 	for k in _sym(p, sz, f):
 		if k[0] != p and (not _fits(k[0], sz) or _exhaust_conflict(k[0], tool, k[1], rot) != ""):
 			continue
@@ -794,12 +862,68 @@ func _remove(p: Vector3i) -> void:
 		return
 	var a: Vector3i = _owner[p]
 	var sz := DesignLib.footprint(cells[a][0], cells[a][3])
+	_sfx("build_remove")
 	for k in _sym(a, sz, ""):
 		if not cells.has(k[0]):
 			continue
 		# Taking away auto skin keeps the cell clear (suppress).
 		_do_op({"op": "suppress" if _auto.has(k[0]) else "remove", "at": k[0]})
 	_reskin()
+
+
+## Does anything of the ship sit in this thruster's exhaust?
+func _exhaust_blocked_any(a: Vector3i, e: Array) -> bool:
+	for q in DesignLib.exhaust_cells(_entry(a, e)):
+		if _owner.has(q) and _owner[q] != a:
+			return true
+	return false
+
+
+## Exhaust cones in the 3D view: warm when clear, striped cold when blocked.
+func _add_exhaust(node: Node3D, a: Vector3i, e: Array, sz: Vector3i, blocked: bool) -> void:
+	for d in DesignLib.nozzles(_entry(a, e)):
+		var dv := Vector3(d)
+		var cone := Art.exhaust_cone(1.8, blocked)
+		var half := absf(dv.x) * sz.x + absf(dv.y) * sz.y + absf(dv.z) * sz.z
+		cone.position = dv * half * 0.5
+		var up := Vector3.UP if absf(dv.y) < 0.9 else Vector3.FORWARD
+		cone.basis = Basis.looking_at(-dv, up)
+		node.add_child(cone)
+
+
+## Build sounds, at most one every 60 ms so a drag does not machine-gun.
+var _sfx_t := 0
+func _sfx(name: String) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _sfx_t < 60:
+		return
+	_sfx_t = now
+	Sfx.ui(name)
+
+
+## Storage zone for a cargo cell placed at p: the zone of touching cargo on
+## this deck (so painting grows one room), else a new one. _rect_zone wins
+## during a Shift+drag fill, so a dragged rectangle is one room.
+var _rect_zone := ""
+func _zone_for(p: Vector3i) -> String:
+	if _rect_zone != "":
+		return _rect_zone
+	for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+		var n: Vector3i = p + dv
+		if cells.has(n) and cells[n][0] == "cargo" and str(cells[n][1]).begins_with("z"):
+			return cells[n][1]
+	return _new_zone()
+
+
+func _new_zone() -> String:
+	var used := {}
+	for a in cells:
+		if cells[a][0] == "cargo":
+			used[cells[a][1]] = true
+	for c in "abcdefghijklmnopqrsuvwxyz":
+		if not used.has("z" + c):
+			return "z" + c
+	return "za"
 
 
 ## Shift+drag: fill (or clear) a rectangle on this deck, part by part.
@@ -810,6 +934,13 @@ func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 	var keep_mirror := [mirror, mirror_fb]
 	mirror = false
 	mirror_fb = false
+	if add and tool == "cargo" and (hi.x - lo.x < 1 or hi.z - lo.z < 1):
+		_say("A storage room needs at least 2 x 2 cells: drag a bigger rectangle.")
+		_sfx("build_invalid")
+		mirror = keep_mirror[0]
+		mirror_fb = keep_mirror[1]
+		return
+	_rect_zone = _new_zone() if add and tool == "cargo" else ""
 	if add:
 		var z := lo.z
 		while z + sz.z - 1 <= hi.z:
@@ -817,7 +948,7 @@ func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 			while x + sz.x - 1 <= hi.x:
 				if _fits(Vector3i(x, layer, z), sz):
 					var f := facing if _faces(tool) else ""
-					_do_op({"op": "place", "at": Vector3i(x, layer, z), "e": [tool, seat if DesignLib.is_weapon(tool) else "", f, rot, ghost_brush]})
+					_do_op({"op": "place", "at": Vector3i(x, layer, z), "e": [tool, _rect_zone if tool == "cargo" else (seat if DesignLib.is_weapon(tool) else ""), f, rot, ghost_brush]})
 				x += sz.x
 			z += sz.z
 	else:
@@ -827,6 +958,7 @@ func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 				if _owner.has(c) and cells.has(_owner[c]):
 					var at: Vector3i = _owner[c]
 					_do_op({"op": "suppress" if _auto.has(at) else "remove", "at": at})
+	_rect_zone = ""
 	mirror = keep_mirror[0]
 	mirror_fb = keep_mirror[1]
 	_reskin()
@@ -920,7 +1052,7 @@ func _reskin() -> void:
 func _layout() -> Dictionary:
 	if _lay.is_empty():
 		var list := _entries()
-		_lay = {"list": list, "at": DesignLib.owners(list), "types": list.map(func(e): return str(e[0])), "spots": Doorways.every_spot(list)}
+		_lay = {"list": list, "at": DesignLib.owners(list), "types": list.map(func(e): return str(e[0])), "spots": Doorways.every_spot(list), "plan": FloorPlan.build(list)}
 	return _lay
 
 
@@ -938,7 +1070,7 @@ func _entries() -> Array:
 func _redoor() -> void:
 	var lay := _layout()
 	for k in doors.keys():
-		if not Doorways.can_hold(lay.at, lay.types, k):
+		if not Doorways.can_hold(lay.at, lay.types, k, lay.plan):
 			doors.erase(k)
 	if not auto_doors:
 		return
@@ -1065,6 +1197,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 3D preview: drag orbits, wheel zooms.
 func _preview_input(event: InputEvent) -> void:
+	if build3d:
+		_build3d_input(event)
+		return
 	if event is InputEventMouseButton:
 		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			_orbit_down = event.pressed
@@ -1077,6 +1212,250 @@ func _preview_input(event: InputEvent) -> void:
 		_cam_yaw -= event.relative.x * 0.01
 		_cam_pitch += event.relative.y * 0.01
 		_place_camera()
+
+
+# --- Prototype B: build in 3D on the deck slice --------------------------------------
+
+func _set_build3d(on: bool) -> void:
+	build3d = on
+	if on:
+		_vp3d_box.reparent(_ui)
+		_ui.move_child(_vp3d_box, 1)
+		_vp3d_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_vp3d_box.offset_left = _ed.offset_left
+		_vp3d_box.offset_right = _ed.offset_right
+		_vp3d_box.offset_top = _ed.offset_top
+		_vp3d_box.offset_bottom = _ed.offset_bottom
+		_vp3d_box.custom_minimum_size = Vector2.ZERO
+		_vp3d_box.tooltip_text = ""
+		_ed.visible = false
+		_say("Build in 3D: click on the glowing deck to place, right-click to remove, drag to turn the view, E / Q change deck. B goes back to the grid.")
+	else:
+		_vp3d_box.reparent(_right_box)
+		_right_box.move_child(_vp3d_box, 0)
+		_vp3d_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_vp3d_box.custom_minimum_size = Vector2(360, 250)
+		_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H shows all decks."
+		_ed.visible = true
+		_say("Back to the deck grid.")
+	_hover_ok = false
+	_rebuild()
+	_update_preview()
+
+
+## The cell under the mouse on the deck you edit: the ray from the camera
+## meets the deck slice at the middle of its cells' height.
+func _hover_3d(pos: Vector2) -> void:
+	_hover_ok = false
+	_hover_hit = null
+	var o := _camera.project_ray_origin(pos)
+	var d := _camera.project_ray_normal(pos)
+	if attach3d:
+		var hit := _ray_cells(o, d)
+		if not hit.is_empty():
+			_hover_hit = hit[0]
+			var p: Vector3i = hit[0] + hit[1]
+			if _in_bounds(p):
+				_hover = p
+				_hover_ok = true
+				_update_preview()
+				return
+	if absf(d.y) > 0.0001:
+		var t := (float(layer) - o.y) / d.y
+		if t > 0.0:
+			var h := o + d * t
+			var p := Vector3i(roundi(h.x), layer, roundi(h.z))
+			if _in_bounds(p):
+				_hover = p
+				_hover_ok = true
+	_update_preview()
+
+
+## Walk a ray through the cell grid (cells centred on integers) and return
+## [first occupied cell, normal of the face it came in through], or [].
+func _ray_cells(o: Vector3, d: Vector3) -> Array:
+	var q := o + Vector3.ONE * 0.5
+	var c := Vector3i(floori(q.x), floori(q.y), floori(q.z))
+	var step := Vector3i(signi(int(signf(d.x))), signi(int(signf(d.y))), signi(int(signf(d.z))))
+	var t_max := Vector3.ZERO
+	var t_delta := Vector3.ZERO
+	for k in 3:
+		if absf(d[k]) < 1e-6:
+			t_max[k] = INF
+			t_delta[k] = INF
+		else:
+			var edge := float(c[k] + (1 if step[k] > 0 else 0))
+			t_max[k] = (edge - q[k]) / d[k]
+			t_delta[k] = absf(1.0 / d[k])
+	var normal := Vector3i.ZERO
+	for i in 600:
+		if _owner.has(c) and i > 0:
+			return [c, normal]
+		var k := 0
+		if t_max.y < t_max[k]:
+			k = 1
+		if t_max.z < t_max[k]:
+			k = 2
+		c[k] += step[k]
+		t_max[k] += t_delta[k]
+		normal = Vector3i.ZERO
+		normal[k] = -step[k]
+	return []
+
+
+func _build3d_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var b: int = event.button_index
+		if event.pressed and b == MOUSE_BUTTON_WHEEL_UP:
+			if event.shift_pressed:
+				_set_layer(layer + 1)
+			else:
+				_cam_goal_dist *= 0.88
+		elif event.pressed and b == MOUSE_BUTTON_WHEEL_DOWN:
+			if event.shift_pressed:
+				_set_layer(layer - 1)
+			else:
+				_cam_goal_dist *= 1.13
+		elif b in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+			if event.pressed:
+				_p_down = event.position
+				_p_btn = b
+				_p_moved = 0.0
+			elif b == _p_btn:
+				# A click (no drag) builds; a drag only turned the view.
+				if _p_moved < 6.0 and b != MOUSE_BUTTON_MIDDLE:
+					_hover_3d(event.position)
+					if _hover_ok:
+						_snapshot()
+						_last_painted = Vector3i(999, 999, 999)
+						if b == MOUSE_BUTTON_LEFT:
+							_paint_at(_hover, true)
+						elif attach3d and _hover_hit != null:
+							_paint_at(_hover_hit, false)
+						elif _owner.has(_hover):
+							_paint_at(_hover, false)
+				_p_btn = 0
+		_place_camera()
+	elif event is InputEventMouseMotion:
+		if _p_btn != 0:
+			_p_moved += event.relative.length()
+			if _p_moved >= 6.0:
+				_cam_yaw -= event.relative.x * 0.01
+				_cam_pitch += event.relative.y * 0.01
+				_place_camera()
+		_hover_3d(event.position)
+
+
+# --- Prototype A: side view strip ---------------------------------------------------
+
+## Decks shown in the side view: every used deck, one spare above and below,
+## and the deck you edit.
+func _deck_span() -> Vector2i:
+	var lo := mini(layer, 0)
+	var hi := maxi(layer, 0)
+	for p in _owner:
+		lo = mini(lo, p.y)
+		hi = maxi(hi, p.y)
+	return Vector2i(maxi(lo - 1, -MAX_BOUNDS.y), mini(hi + 1, MAX_BOUNDS.y))
+
+
+func _side_geom() -> Dictionary:
+	var span := _deck_span()
+	var z0 := -4
+	var z1 := 4
+	for p in _owner:
+		z0 = mini(z0, p.z)
+		z1 = maxi(z1, p.z)
+	var rows := span.y - span.x + 1
+	var left := 64.0
+	var right := 34.0
+	var cw := clampf((_side.size.x - left - right) / float(z1 - z0 + 1), 3.0, 16.0)
+	return {"lo": span.x, "hi": span.y, "z0": z0, "z1": z1, "cw": cw, "left": left, "top": 22.0, "rows": rows}
+
+
+func _draw_side() -> void:
+	var sd := _side
+	var g := _side_geom()
+	var h: float = g.top + g.rows * SIDE_ROW + 8.0
+	if absf(sd.size.y - h) > 0.5:
+		sd.offset_top = sd.offset_bottom - h
+	var font := ThemeDB.fallback_font
+	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.03, 0.045, 0.075, 0.94))
+	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.35, 0.55, 0.85, 0.35), false, 1.0)
+	sd.draw_string(font, Vector2(8, 15), "SIDE VIEW", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.75, 1.0, 0.8))
+	sd.draw_string(font, Vector2(g.left, 15), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.5, 0.7))
+	# What each (deck, column) holds, seen from the side: the most important part wins.
+	var col_of := {}
+	for p in _owner:
+		var a: Vector3i = _owner[p]
+		var t: String = cells[a][0]
+		var k := Vector2i(p.y, p.z)
+		var rank := 0 if t == "hull" else (1 if Defs.family(t) == "armor" else 2)
+		if not col_of.has(k) or col_of[k][0] < rank:
+			col_of[k] = [rank, t, cells[a][4]]
+	for y in range(g.hi, g.lo - 1, -1):
+		var ry: float = g.top + (g.hi - y) * SIDE_ROW
+		var row := Rect2(4, ry, sd.size.x - 8, SIDE_ROW - 2)
+		var on := y == layer
+		if on:
+			sd.draw_rect(row, Color(OK_COLOR, 0.16))
+			sd.draw_rect(row, Color(OK_COLOR, 0.8), false, 1.5)
+		sd.draw_string(font, Vector2(10, ry + 14), ("+%d" % y) if y > 0 else ("0 crew" if y == 0 else str(y)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.95 if on else 0.55))
+		for z in range(g.z0, g.z1 + 1):
+			var k := Vector2i(y, z)
+			if not col_of.has(k):
+				continue
+			var r := Rect2(g.left + (z - g.z0) * g.cw, ry + 2, g.cw - 1, SIDE_ROW - 6)
+			var t: String = col_of[k][1]
+			var c: Color
+			match col_of[k][0]:
+				0: c = Color(0.2, 0.25, 0.33)
+				1: c = Color(0.44, 0.49, 0.57)
+				_: c = Defs.MODULES[t].color.darkened(0.15)
+			if col_of[k][2]:
+				sd.draw_rect(r, Color(c, 0.6), false, 1.0)
+			else:
+				sd.draw_rect(r, Color(c, 1.0 if on else 0.55))
+	# The column under the cursor, so the side view and the grid line up.
+	if _hover_ok and _hover.z >= g.z0 and _hover.z <= g.z1:
+		var x: float = g.left + (_hover.z - g.z0 + 0.5) * g.cw
+		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * SIDE_ROW), Color(1, 1, 1, 0.6), 1.0)
+	# Up / down buttons at the right.
+	var bx := sd.size.x - 26.0
+	for i in 2:
+		var r := Rect2(bx, g.top + i * 22.0, 20, 18)
+		sd.draw_rect(r, Color(0.12, 0.17, 0.26))
+		var c2 := r.get_center()
+		var dir := -1.0 if i == 0 else 1.0
+		sd.draw_colored_polygon(PackedVector2Array([c2 + Vector2(0, 6 * dir), c2 + Vector2(-6, -4 * dir), c2 + Vector2(6, -4 * dir)]), Color(1, 1, 1, 0.85))
+	sd.draw_string(font, Vector2(bx - 2, g.top + 54), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.5))
+
+
+func _side_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed):
+		return
+	var b: int = event.button_index
+	if b == MOUSE_BUTTON_WHEEL_UP:
+		_set_layer(layer + 1)
+		return
+	if b == MOUSE_BUTTON_WHEEL_DOWN:
+		_set_layer(layer - 1)
+		return
+	if b != MOUSE_BUTTON_LEFT:
+		return
+	var g := _side_geom()
+	var pos: Vector2 = event.position
+	var bx := _side.size.x - 26.0
+	if pos.x >= bx:
+		if pos.y >= g.top and pos.y < g.top + 20.0:
+			_set_layer(layer + 1)
+		elif pos.y >= g.top + 22.0 and pos.y < g.top + 42.0:
+			_set_layer(layer - 1)
+		return
+	var row := int(floor((pos.y - g.top) / SIDE_ROW))
+	if row >= 0 and row < g.rows:
+		_set_layer(g.hi - row)
+		_say("Editing deck %d%s." % [layer, " (the crew deck)" if layer == 0 else ""])
 
 
 func _key(event: InputEventKey) -> void:
@@ -1101,9 +1480,13 @@ func _key(event: InputEventKey) -> void:
 	elif k == KEY_BRACKETRIGHT:
 		_set_category((_cat + 1) % _categories().size())
 	elif k == KEY_Q or k == KEY_PAGEDOWN:
-		_set_layer(layer - 1)
+		_step_slice(-1)
 	elif k == KEY_E or k == KEY_PAGEUP:
-		_set_layer(layer + 1)
+		_step_slice(1)
+	elif k == KEY_V:
+		_set_view((view_axis + 1) % 3)
+	elif k == KEY_X:
+		_attach_box.button_pressed = not attach3d
 	elif k == KEY_M:
 		_mirror_box.button_pressed = not mirror
 	elif k == KEY_N:
@@ -1121,6 +1504,14 @@ func _key(event: InputEventKey) -> void:
 		_ghost_box.button_pressed = not ghost_brush
 	elif k == KEY_D:
 		_door_box.button_pressed = not door_mode
+	elif k == KEY_B:
+		_b3_box.button_pressed = not build3d
+	elif k == KEY_I:
+		show_inside = not show_inside
+		interior_view = show_inside
+		_say("Inside view on: the deck you edit is cut open." if show_inside else "Inside view off: closed hull.")
+		_rebuild()
+		_place_decals()
 	elif k == KEY_O:
 		_auto_door_box.button_pressed = not auto_doors
 	elif k == KEY_TAB:
@@ -1164,11 +1555,11 @@ func _update_hover(mouse: Vector2) -> void:
 	_hover_ok = false
 	if _ed and Rect2(Vector2.ZERO, _ed.size).has_point(mouse):
 		var g := (mouse - _ed_origin()) / _ed_cs
-		var p := Vector3i(roundi(g.x), layer, roundi(g.y))
+		var p := _view_cell(g)
 		if _in_bounds(p):
 			_hover = p
 			_hover_ok = true
-			_hover_door = _door_spot(p, g - Vector2(p.x, p.z)) if door_mode else null
+			_hover_door = _door_spot(p, g - Vector2(p.x, p.z)) if door_mode and view_axis == 0 else null
 	_update_preview()
 
 
@@ -1183,7 +1574,7 @@ func _door_spot(p: Vector3i, frac: Vector2):
 			n = p + Vector3i(0, 0, 1 if frac.y > 0 else -1)
 	var k := Doorways.key(p, n)
 	var lay := _layout()
-	if Doorways.can_hold(lay.at, lay.types, k):
+	if Doorways.can_hold(lay.at, lay.types, k, lay.plan):
 		return k
 	return null
 
@@ -1211,7 +1602,7 @@ func _toggle_door(on: bool) -> void:
 	var lay := _layout()
 	var changed := false
 	for k in _door_sym(_hover_door):
-		if Doorways.can_hold(lay.at, lay.types, k) and doors.has(k) != on:
+		if Doorways.can_hold(lay.at, lay.types, k, lay.plan) and doors.has(k) != on:
 			_do_op({"op": "door", "k": k, "on": on})
 			changed = true
 	if changed:
@@ -1262,7 +1653,7 @@ func _update_preview() -> void:
 		var bm := StandardMaterial3D.new()
 		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		bm.albedo_color = Color(col, 0.12)
+		bm.albedo_color = Color(col, 0.32 if build3d else 0.12)
 		bm.cull_mode = BaseMaterial3D.CULL_FRONT
 		n.get_meta("box").material_override = bm
 
@@ -1447,6 +1838,16 @@ func _build_ui() -> void:
 	var tbox := HBoxContainer.new()
 	tbox.add_theme_constant_override("separation", 6)
 	top.add_child(tbox)
+	for i in 3:
+		var vb := Button.new()
+		vb.text = VIEW_NAMES[i]
+		vb.toggle_mode = true
+		vb.button_pressed = i == 0
+		vb.focus_mode = Control.FOCUS_NONE
+		vb.tooltip_text = ["Top-down sheet, one deck at a time", "Front/back sheet: one row across the ship, decks stacked", "Left/right sheet: one column along the ship, decks stacked"][i] + "  (V cycles)"
+		vb.pressed.connect(_set_view.bind(i))
+		tbox.add_child(vb)
+		_view_buttons.append(vb)
 	var dl := Label.new()
 	dl.text = "DECK"
 	dl.add_theme_font_size_override("font_size", 12)
@@ -1464,7 +1865,7 @@ func _build_ui() -> void:
 	_mirror_box.tooltip_text = "Mirror left / right: everything you place gets a copy on the other side."
 	_mirror_fb_box = _check(tbox, "F|B (N)", mirror_fb, func(on): mirror_fb = on; _rebuild())
 	_mirror_fb_box.tooltip_text = "Mirror front / back. With left / right on too: 4-way."
-	_auto_box = _check(tbox, "Auto skin (K)", auto_skin, func(on):
+	_auto_box = _check(tbox, "Skin (K)", auto_skin, func(on):
 		_snapshot()
 		auto_skin = on
 		if on:
@@ -1474,8 +1875,23 @@ func _build_ui() -> void:
 	_auto_box.tooltip_text = "Lays armour around what you build and fills enclosed gaps with corridor. Clear a skin cell to keep it open; place a part on it to replace it."
 	_ghost_box = _check(tbox, "Ghost (G)", ghost_brush, func(on): ghost_brush = on)
 	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. The crew builds them in the field with R."
-	_all_box = _check(tbox, "All decks (H)", show_all, func(on): show_all = on; _rebuild())
+	_b3_box = _check(tbox, "3D build (B)", build3d, _set_build3d)
+	_b3_box.tooltip_text = "Swap the grid for a big 3D view and build on the deck slice with the mouse. Decks above are cut away, the deck below is dimmed."
+	_attach_box = _check(tbox, "Attach (X)", attach3d, func(on):
+		attach3d = on
+		if on and not build3d:
+			_b3_box.button_pressed = true
+		_rebuild()
+		_say("Attach: in 3D, click any face of the ship to build on the cell next to it, any deck. Right-click removes the part you point at." if on else "Attach off: 3D build places on the deck slice."))
+	_attach_box.tooltip_text = "3D attach mode: parts snap onto the face you click, like bricks. Works on every deck at once."
+	_all_box = _check(tbox, "All (H)", show_all, func(on): show_all = on; _rebuild())
 	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
+	# The top bar holds a lot: smaller type keeps it on one line on 1600 px.
+	tbox.add_theme_constant_override("separation", 3)
+	for c in tbox.get_children():
+		if c is Button or c is Label:
+			c.add_theme_font_size_override("font_size", 13)
+	_deck_buttons.add_theme_constant_override("separation", 2)
 
 	# Centre: the grid editor.
 	_ed = Control.new()
@@ -1491,6 +1907,18 @@ func _build_ui() -> void:
 	_ed.mouse_exited.connect(func(): _hover_ok = false; _update_preview())
 	_ui.add_child(_ed)
 	_ui.move_child(_ed, 1)
+	# Side view strip (prototype A), over the bottom left of the grid.
+	_side = Control.new()
+	_side.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_side.offset_left = 360
+	_side.offset_right = 360 + 340
+	_side.offset_bottom = -110
+	_side.offset_top = -110 - 120
+	_side.mouse_filter = Control.MOUSE_FILTER_STOP
+	_side.tooltip_text = "Side view: every deck from the side, front to the left. Click a deck to edit it; wheel or E / Q steps up and down."
+	_side.draw.connect(_draw_side)
+	_side.gui_input.connect(_side_input)
+	_ui.add_child(_side)
 
 	# Right: ship sheet.
 	var right := _panel(Vector2.ZERO, Vector2(380, 0))
@@ -1503,6 +1931,7 @@ func _build_ui() -> void:
 	var rbox := VBoxContainer.new()
 	rbox.add_theme_constant_override("separation", 5)
 	right.add_child(rbox)
+	_right_box = rbox
 	_vp3d_box.reparent(rbox)
 	_vp3d_box.custom_minimum_size = Vector2(360, 250)
 	_vp3d_box.gui_input.connect(_preview_input)
@@ -1607,6 +2036,7 @@ func _build_ui() -> void:
 	_status = Label.new()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.clip_text = true
+	_status.custom_minimum_size = Vector2(120, 0)
 	_status.add_theme_font_size_override("font_size", 13)
 	_status.modulate = Color(1, 1, 1, 0.8)
 	bbox.add_child(_status)
@@ -1734,7 +2164,7 @@ func _set_category(i: int) -> void:
 		b.clip_text = true
 		b.add_theme_font_size_override("font_size", 11)
 		b.add_theme_color_override("font_color", Defs.MODULES[t].color.lightened(0.35))
-		b.tooltip_text = "%s\n%s" % [_pname(t), PART_HELP.get(t, "")]
+		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 		b.pressed.connect(_set_tool.bind(t))
 		b.focus_mode = Control.FOCUS_NONE
 		b.button_pressed = t == tool
@@ -1775,10 +2205,12 @@ func _set_tool(t: String) -> void:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
 		facts.append("power %.0f/min" % DesignLib.power_draw(t))
-	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), PART_HELP.get(t, "")]
+	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
-	_say(_pname(t) + ": " + PART_HELP.get(t, ""))
+	if _arcs:
+		_draw_arcs()
+	_say(_pname(t) + ": " + Keybinds.fmt(PART_HELP.get(t, "")))
 
 
 func _set_seat(s: String) -> void:
@@ -1802,6 +2234,8 @@ func _set_layer(l: int) -> void:
 	_layer_label.text = "Deck %d%s" % [layer, "  (crew)" if layer == 0 else ""]
 	_place_camera()
 	_rebuild()
+	if _side:
+		_side.queue_redraw()
 
 
 func _set_paint(key: String, v: int) -> void:
@@ -1892,18 +2326,88 @@ func _ed_origin() -> Vector2:
 
 ## Global screen position of a cell's centre (for clicks in the self test).
 func _ed_screen(p: Vector3i) -> Vector2:
-	return _ed.global_position + _ed_origin() + Vector2(p.x, p.z) * _ed_cs
+	return _ed.global_position + _ed_origin() + _view_xy(p) * _ed_cs
+
+
+## A cell's place on the sheet you look at (grid units).
+func _view_xy(p: Vector3i) -> Vector2:
+	match view_axis:
+		1: return Vector2(p.x, -p.y)
+		2: return Vector2(p.z, -p.y)
+	return Vector2(p.x, p.z)
+
+
+## The cell under a sheet point on the current slice.
+func _view_cell(g: Vector2) -> Vector3i:
+	match view_axis:
+		1: return Vector3i(roundi(g.x), -roundi(g.y), slice_z)
+		2: return Vector3i(slice_x, -roundi(g.y), roundi(g.x))
+	return Vector3i(roundi(g.x), layer, roundi(g.y))
+
+
+## Screen rect of a footprint on the current sheet.
+func _view_rect(a: Vector3i, sz: Vector3i) -> Rect2:
+	var o := _ed_origin()
+	match view_axis:
+		1: return Rect2(o + (Vector2(a.x, -(a.y + sz.y - 1)) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.x, sz.y) * _ed_cs)
+		2: return Rect2(o + (Vector2(a.z, -(a.y + sz.y - 1)) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.z, sz.y) * _ed_cs)
+	return _cell_rect(a, sz)
+
+
+## Does a footprint cut the slice you edit?
+func _in_slice(a: Vector3i, sz: Vector3i, off := 0) -> bool:
+	match view_axis:
+		1: return slice_z + off >= a.z and slice_z + off < a.z + sz.z
+		2: return slice_x + off >= a.x and slice_x + off < a.x + sz.x
+	return layer + off >= a.y and layer + off < a.y + sz.y
+
+
+func _step_slice(d: int) -> void:
+	match view_axis:
+		1:
+			slice_z = clampi(slice_z - d, -MAX_BOUNDS.z, MAX_BOUNDS.z)
+			_say("Front sheet: row %d (%s)." % [slice_z, "toward the bow" if d > 0 else "toward the stern"])
+			_rebuild()
+		2:
+			slice_x = clampi(slice_x + d, -MAX_BOUNDS.x, MAX_BOUNDS.x)
+			_say("Side sheet: column %d (%s)." % [slice_x, "toward the right" if d > 0 else "toward the left"])
+			_rebuild()
+		_:
+			_set_layer(layer + d)
+
+
+func _set_view(v: int) -> void:
+	view_axis = v
+	for i in _view_buttons.size():
+		_view_buttons[i].button_pressed = i == v
+	match v:
+		1:
+			_cam_yaw = PI
+			_cam_pitch = 0.3
+			_say("Front sheet: you look at the ship from the bow, one row of cells across it. Up is up. E / Q move the row forward / back.")
+		2:
+			_cam_yaw = PI * 0.5
+			_cam_pitch = 0.3
+			_say("Side sheet: you look at the right flank, front to the left. E / Q move the column right / left.")
+		_:
+			_cam_yaw = 0.6
+			_cam_pitch = 0.72
+			_say("Top sheet: one deck seen from above. E / Q change deck.")
+	_place_camera()
+	_ed_fit()
+	_rebuild()
 
 
 ## Zoom and pan so the whole ship fits the grid.
 func _ed_fit() -> void:
 	if _ed == null or _ed.size.x < 10.0:
 		return
-	var lo := Vector2(-4, -6)
-	var hi := Vector2(4, 6)
+	var lo := Vector2(-4, -6) if view_axis == 0 else Vector2(-4, -3)
+	var hi := Vector2(4, 6) if view_axis == 0 else Vector2(4, 3)
 	for p in _owner:
-		lo = Vector2(minf(lo.x, p.x - 2), minf(lo.y, p.z - 2))
-		hi = Vector2(maxf(hi.x, p.x + 2), maxf(hi.y, p.z + 2))
+		var v := _view_xy(p)
+		lo = Vector2(minf(lo.x, v.x - 2), minf(lo.y, v.y - 2))
+		hi = Vector2(maxf(hi.x, v.x + 2), maxf(hi.y, v.y + 2))
 	var span := hi - lo + Vector2.ONE
 	_ed_cs = clampf(minf(_ed.size.x / span.x, _ed.size.y / span.y), 6.0, 56.0)
 	_ed_pan = -(lo + hi) * 0.5 * _ed_cs
@@ -1933,7 +2437,8 @@ func _refresh_decks() -> void:
 			b.set_meta("deck", y)
 			b.toggle_mode = true
 			b.focus_mode = Control.FOCUS_NONE
-			b.text = ("+%d" % y) if y > 0 else ("Crew 0" if y == 0 else str(y))
+			b.text = ("+%d" % y) if y > 0 else ("0" if y == 0 else str(y))
+			b.add_theme_font_size_override("font_size", 13)
 			b.tooltip_text = "Deck %d%s" % [y, " (the crew deck)" if y == 0 else ""]
 			b.pressed.connect(_set_layer.bind(y))
 			_deck_buttons.add_child(b)
@@ -2013,6 +2518,9 @@ func _cell_rect(p: Vector3i, sz := Vector3i.ONE) -> Rect2:
 
 
 func _draw_editor() -> void:
+	if view_axis != 0:
+		_draw_sheet()
+		return
 	var ed := _ed
 	var cs := _ed_cs
 	var o := _ed_origin()
@@ -2036,12 +2544,26 @@ func _draw_editor() -> void:
 	ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.7))
 	ed.draw_colored_polygon(PackedVector2Array([Vector2(o.x, 28), Vector2(o.x - 7, 38), Vector2(o.x + 7, 38)]), Color(0.95, 0.9, 0.5, 0.7))
 
-	# Deck below: a faint silhouette, so decks line up.
+	# Ghosts of the neighbour decks, so decks line up: the deck BELOW is a
+	# shaded floor plan with dim icons, the deck ABOVE a dashed outline.
+	var below_col := Color(0.55, 0.7, 1.0, 0.16)
+	var above_col := Color(0.95, 0.85, 0.45, 0.5)
+	for a in cells:
+		var e: Array = cells[a]
+		var sz := DesignLib.footprint(e[0], e[3])
+		if a.y + sz.y - 1 == layer - 1:
+			var r := _cell_rect(a, sz).grow(-1)
+			ed.draw_rect(r, below_col)
+			var ic: Texture2D = _icons.get(e[0])
+			if ic and not e[0] in ["hull", "armor"] and _ed_cs >= 14.0:
+				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.16))
 	for p in _owner:
-		if p.y == layer - 1:
-			ed.draw_rect(_cell_rect(p).grow(-1), Color(0.55, 0.7, 1.0, 0.07))
-		elif p.y == layer + 1:
-			ed.draw_rect(_cell_rect(p).grow(-2), Color(0.55, 0.7, 1.0, 0.12), false, 1.0)
+		if p.y == layer + 1:
+			var r := _cell_rect(p).grow(-3)
+			for side in [[r.position, r.position + Vector2(r.size.x, 0), Vector3i(0, 0, -1)], [r.position + Vector2(0, r.size.y), r.end, Vector3i(0, 0, 1)],
+					[r.position, r.position + Vector2(0, r.size.y), Vector3i(-1, 0, 0)], [r.position + Vector2(r.size.x, 0), r.end, Vector3i(1, 0, 0)]]:
+				if not _owner.has(p + side[2]):
+					ed.draw_dashed_line(side[0], side[1], above_col, 1.5, 4.0)
 
 	# Shield and gun arcs on this deck.
 	var reach := 3.0
@@ -2070,7 +2592,11 @@ func _draw_editor() -> void:
 			continue
 		_draw_part(a, e, sz, 1.0)
 
-	_draw_doors()
+	if interior_view:
+		BuilderInterior.draw(_ed, _layout().list, layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors)
+	else:
+		_draw_doors()
+	_draw_storage_rooms()
 
 	# Clear zones: thruster exhaust and pilot lines of fire, so you see what
 	# must stay open.
@@ -2083,6 +2609,23 @@ func _draw_editor() -> void:
 			for q in DesignLib.exhaust_cells(_entry(a, e)):
 				var blocked: bool = _owner.has(q) and _owner[q] != a
 				_hatch(_cell_rect(q).grow(-2), Color(BAD_COLOR, 0.55) if blocked else Color(1.0, 0.6, 0.3, 0.18))
+			# Which way it pushes the ship: a bold arrow over the part.
+			var push: Vector3 = Vector3(DesignLib.thruster_push(_entry(a, e)))
+			var pr := _cell_rect(a, sz)
+			var pv := Vector2(push.x, push.z)
+			if pv.length() > 0.1 and _ed_cs >= 10.0:
+				var c := pr.get_center()
+				var hl := minf(pr.size.x, pr.size.y) * 0.34
+				var tip := c + pv * hl
+				var side := Vector2(-pv.y, pv.x) * hl * 0.45
+				ed.draw_line(c - pv * hl, tip, Color(1, 1, 1, 0.85), 2.5)
+				ed.draw_colored_polygon(PackedVector2Array([tip + pv * 4.0, tip - pv * hl * 0.5 + side, tip - pv * hl * 0.5 - side]), Color(1, 1, 1, 0.85))
+			elif _ed_cs >= 10.0:
+				var c := pr.get_center()
+				if push.y > 0.0:
+					ed.draw_arc(c, minf(pr.size.x, pr.size.y) * 0.22, 0, TAU, 16, Color(1, 1, 1, 0.85), 2.0)
+				else:
+					ed.draw_circle(c, 3.5, Color(1, 1, 1, 0.85))
 		if DesignLib.is_weapon(e[0]) and e[1] == "helm" and e[2] in ["", "front"]:
 			var c := _cell_rect(a, sz).get_center()
 			var blocked := false
@@ -2134,10 +2677,121 @@ func _draw_editor() -> void:
 			txt += "  (auto skin)"
 		ed.draw_string(font, Vector2(10, 22), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
 	# Key legend.
-	var legend := ("DOORS: LMB door on an edge, or deck hatch in a room's middle   RMB remove   D back to parts" if door_mode else "LMB place   RMB remove   D doors   Shift+drag fill / clear   MMB or Space+drag pan   Wheel zoom   R turn   F facing   Ctrl+arrows move ship   Ctrl+Z/Y undo")
+	var legend := ("DOORS: LMB door on an edge, or deck hatch in a room's middle   RMB remove   D back to parts" if door_mode else "LMB place   RMB remove   E / Q deck up / down   B build in 3D   I inside   D doors   Shift+drag fill   MMB pan   Wheel zoom   R turn   F facing   Ctrl+Z/Y undo")
 	ed.draw_string(font, Vector2(10, ed.size.y - 30), legend, HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
+	# Neighbour decks key, top right: what the ghosts are.
+	var kx := ed.size.x - 250.0
+	ed.draw_rect(Rect2(kx, 12, 14, 10), below_col)
+	ed.draw_string(font, Vector2(kx + 20, 22), "deck %d below (Q)" % (layer - 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.7, 0.8, 1.0, 0.75))
+	ed.draw_dashed_line(Vector2(kx + 120, 17), Vector2(kx + 134, 17), above_col, 1.5, 3.0)
+	ed.draw_string(font, Vector2(kx + 140, 22), "deck %d above (E)" % (layer + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.95, 0.85, 0.45, 0.85))
+
+
+## Front and side sheets: the ship cut along one row or column of cells,
+## parts drawn as their cross-section, the next slice behind as a ghost.
+func _draw_sheet() -> void:
+	var ed := _ed
+	var cs := _ed_cs
+	var o := _ed_origin()
+	ed.draw_rect(Rect2(Vector2.ZERO, ed.size), ED_BG)
+	var x0 := int(floor((-o.x) / cs)) - 1
+	var x1 := int(ceil((ed.size.x - o.x) / cs)) + 1
+	var y0 := int(floor((-o.y) / cs)) - 1
+	var y1 := int(ceil((ed.size.y - o.y) / cs)) + 1
+	for x in range(x0, x1 + 1):
+		var sx := o.x + (x - 0.5) * cs
+		ed.draw_line(Vector2(sx, 0), Vector2(sx, ed.size.y), ED_LINE5 if posmod(x, 5) == 0 else ED_LINE, 1.0)
+	for y in range(y0, y1 + 1):
+		var sy := o.y + (y - 0.5) * cs
+		ed.draw_line(Vector2(0, sy), Vector2(ed.size.x, sy), ED_LINE, 1.0)
+	var font := ThemeDB.fallback_font
+	# Deck bands: each row of the sheet is a deck; the crew deck is marked.
+	for y in range(-MAX_BOUNDS.y, MAX_BOUNDS.y + 1):
+		var sy := o.y + (-y) * cs
+		if sy < -cs or sy > ed.size.y + cs:
+			continue
+		ed.draw_string(font, Vector2(6, sy + 5), ("deck +%d" % y) if y > 0 else ("crew deck 0" if y == 0 else "deck %d" % y), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.75, 1.0, 0.7 if y == 0 else 0.4))
+	if view_axis == 1 and mirror:
+		ed.draw_line(Vector2(o.x, 0), Vector2(o.x, ed.size.y), Color(OK_COLOR, 0.35), 2.0)
+	var title := "FRONT SHEET  row %d  (across the ship, left is left; E / Q move the row)" % slice_z if view_axis == 1 else "SIDE SHEET  column %d  (right flank, front to the LEFT; E / Q move the column)" % slice_x
+	ed.draw_string(font, Vector2(10, 22), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5, 0.85))
+	ed.draw_string(font, Vector2(ed.size.x - 60, 40), "UP", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.6))
+	if view_axis == 2:
+		ed.draw_string(font, Vector2(10, 40), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.95, 0.9, 0.5, 0.7))
+	# Ghost of the next slice behind (dim), so the sheet lines up.
+	for a in cells:
+		var e: Array = cells[a]
+		var sz := DesignLib.footprint(e[0], e[3])
+		if _in_slice(a, sz):
+			continue
+		if _in_slice(a, sz, 1 if view_axis == 1 else -1):
+			ed.draw_rect(_view_rect(a, sz).grow(-1), Color(0.55, 0.7, 1.0, 0.12))
+	# Parts cut by the slice.
+	for a in cells:
+		var e: Array = cells[a]
+		var sz := DesignLib.footprint(e[0], e[3])
+		if not _in_slice(a, sz):
+			continue
+		var r := _view_rect(a, sz).grow(-1.0)
+		var t: String = e[0]
+		var col: Color = Defs.MODULES[t].color
+		if e[4]:
+			_dashed_rect(r, Color(0.8, 0.85, 1.0, 0.7))
+		elif t == "hull":
+			ed.draw_rect(r, Color(0.13, 0.16, 0.22))
+		elif Defs.family(t) == "armor":
+			ed.draw_rect(r, Color(0.44, 0.49, 0.57))
+			_hatch(r, Color(0.2, 0.23, 0.29, 0.6))
+		else:
+			ed.draw_rect(r, col.darkened(0.62))
+			ed.draw_rect(r, Color(col.lightened(0.1), 0.85), false, 2.0)
+			var ic: Texture2D = _icons.get(t)
+			if ic:
+				ed.draw_texture_rect(ic, _icon_rect(r), false)
+	# Hover: the part you are about to place.
+	if _hover_ok:
+		var sz := DesignLib.footprint(tool, rot)
+		var f := facing if _faces(tool) else ""
+		for k in _sym(_hover, sz, f):
+			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot) == ""
+			var r := _view_rect(k[0], sz)
+			ed.draw_rect(r, Color(OK_COLOR if ok else BAD_COLOR, 0.22))
+			ed.draw_rect(r, OK_COLOR if ok else BAD_COLOR, false, 2.0)
+		if _owner.has(_hover):
+			ed.draw_string(font, Vector2(10, 58), _pname(cells[_owner[_hover]][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
+	ed.draw_string(font, Vector2(10, ed.size.y - 12), "LMB place   RMB remove   E / Q move the slice   V next sheet (Top / Front / Side)   Wheel zoom   R turn   F facing", HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
+
+
+## Storage rooms: one outline around each zone's cells, its size and what
+## it can hold; vermillion when it is under the 2 x 2 minimum.
+func _draw_storage_rooms() -> void:
+	var ents := []
+	var keys := []
+	for a in cells:
+		if cells[a][0] == "cargo" and a.y == layer:
+			ents.append(["cargo", a.x, a.y, a.z, cells[a][1], "", 0, false])
+			keys.append(a)
+	if ents.is_empty():
+		return
+	var font := ThemeDB.fallback_font
+	for g in DesignLib.storage_zones(ents):
+		var ok := DesignLib.zone_ok(ents, g)
+		var col := Color(0.9, 0.85, 0.6, 0.9) if ok else Color(BAD_COLOR, 0.95)
+		var mine := {}
+		for j in g:
+			mine[keys[j]] = true
+		var top_left := Vector2(INF, INF)
+		for q in mine:
+			var r := _cell_rect(q)
+			top_left = Vector2(minf(top_left.x, r.position.x), minf(top_left.y, r.position.y))
+			for side in [[Vector3i(0, 0, -1), r.position, r.position + Vector2(r.size.x, 0)], [Vector3i(0, 0, 1), r.position + Vector2(0, r.size.y), r.end],
+					[Vector3i(-1, 0, 0), r.position, r.position + Vector2(0, r.size.y)], [Vector3i(1, 0, 0), r.position + Vector2(r.size.x, 0), r.end]]:
+				if not mine.has(q + side[0]):
+					_ed.draw_line(side[1], side[2], col, 2.5)
+		if _ed_cs >= 12.0:
+			_ed.draw_string(font, top_left + Vector2(4, 13), ("storage %d cells" % g.size()) if ok else "storage: needs 2 x 2", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
 
 
 ## Walls between parts with no door (dark lines), doors (amber leaf in a
@@ -2151,11 +2805,11 @@ func _draw_doors() -> void:
 	var at: Dictionary = lay.at
 	var types: Array = lay.types
 	for p: Vector3i in at:
-		if p.y != layer or not Doorways.walkable_type(types[at[p]]):
+		if p.y != layer or not Doorways.open_cell(at, types, p, lay.plan):
 			continue
 		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
 			var n: Vector3i = p + d
-			if not at.has(n) or Doorways.free_pass(at, types, p, n) or not Doorways.walkable_type(types[at[n]]):
+			if not Doorways.open_cell(at, types, n, lay.plan) or Doorways.free_pass(at, types, p, n, lay.plan):
 				continue
 			var k := Doorways.key(p, n)
 			if doors.has(k):
@@ -2405,8 +3059,9 @@ func _new() -> void:
 	doors.clear()
 	_door_off.clear()
 	cells[Vector3i(0, 0, -1)] = ["helm", "", "", 0, false]
-	cells[Vector3i(0, 0, 0)] = ["reactor", "", "", 0, false]
-	cells[Vector3i(0, 0, 1)] = ["thruster", "", "", 0, false]
+	# Reactor 2x2 (x -1..0, z 0..1), thruster 1x2 behind it (z 2..3).
+	cells[Vector3i(-1, 0, 0)] = ["reactor", "", "", 0, false]
+	cells[Vector3i(0, 0, 2)] = ["thruster", "", "", 0, false]
 	_rebuild_owner()
 	_reskin()
 	design_name = "My ship"
@@ -2491,6 +3146,12 @@ func _screenshot(path: String) -> void:
 			_cam_yaw = float(a.trim_prefix("--yaw="))
 		elif a.begins_with("--pitch="):
 			_cam_pitch = float(a.trim_prefix("--pitch="))
+		elif a == "--build3d":
+			_b3_box.button_pressed = true
+		elif a == "--attach":
+			_attach_box.button_pressed = true
+		elif a.begins_with("--view="):
+			_set_view(int(a.trim_prefix("--view=")))
 		elif a.begins_with("--zoom="):
 			_cam_goal_dist *= float(a.trim_prefix("--zoom="))
 		elif a.begins_with("--mouse="):
@@ -2504,7 +3165,12 @@ func _screenshot(path: String) -> void:
 	_place_camera(true)
 	while not _icons_done:
 		await get_tree().process_frame
-	_update_hover(mouse - _ed.global_position)
+	if build3d:
+		for i in 3:
+			await get_tree().process_frame
+		_hover_3d(mouse - _vp3d_box.global_position)
+	else:
+		_update_hover(mouse - _ed.global_position)
 	var big := "--preview-only" in OS.get_cmdline_user_args()
 	if big:
 		# Only the 3D preview, large (preset audits and art review).
@@ -2548,7 +3214,7 @@ func _selftest() -> void:
 	# Auto skin: armour hugs the helm, thruster exhaust stays open.
 	if not cells.has(Vector3i(1, 0, 0)) or cells[Vector3i(1, 0, 0)][0] != "armor":
 		fails.append("auto skin laid no armour beside the reactor")
-	if cells.has(Vector3i(0, 0, 2)):
+	if cells.has(Vector3i(0, 0, 4)):
 		fails.append("auto skin blocked the thruster exhaust")
 	_set_tool("laser")
 	_set_seat("gun3")
@@ -2693,8 +3359,98 @@ func _selftest() -> void:
 	ship.free()
 	ship2.free()
 	ship3.free()
+	await _selftest_decks(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+
+
+## 3D building: the side view switches decks with a real click, and the
+## 3D build mode places a part on the deck slice where the mouse points.
+func _selftest_decks(fails: Array) -> void:
+	_new()
+	_set_layer(0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var g := _side_geom()
+	var row_y: float = g.top + (g.hi - 1) * SIDE_ROW + SIDE_ROW * 0.5
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.position = Vector2(120, g.top + (g.hi - 1) * SIDE_ROW + SIDE_ROW * 0.5) if g.hi >= 1 else Vector2(120, row_y)
+	_side_input(ev)
+	if layer != 1:
+		fails.append("side view click did not switch to deck 1 (now %d)" % layer)
+	_set_layer(0)
+	_b3_box.button_pressed = true
+	_set_tool("hull")
+	_cam_yaw = 0.0
+	_cam_pitch = 1.4
+	_place_camera(true)
+	for i in 4:
+		await get_tree().process_frame
+	var target := Vector3i(3, 0, 0)
+	var at := _camera.unproject_position(Vector3(target))
+	for pressed in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = pressed
+		e.position = at
+		_build3d_input(e)
+	if not cells.has(target) or cells[target][0] != "hull":
+		fails.append("3D build click did not place hull at %s (hover %s)" % [target, _hover])
+	# Attach: click the top face of the helm, the part lands on deck +1.
+	_attach_box.button_pressed = true
+	_set_tool("armor")
+	_cam_yaw = 0.3
+	_cam_pitch = 1.2
+	_place_camera(true)
+	for i in 3:
+		await get_tree().process_frame
+	var top := _camera.unproject_position(Vector3(0, 0.5, -1))
+	for pressed in [true, false]:
+		var e2 := InputEventMouseButton.new()
+		e2.button_index = MOUSE_BUTTON_LEFT
+		e2.pressed = pressed
+		e2.position = top
+		_build3d_input(e2)
+	if not cells.has(Vector3i(0, 1, -1)):
+		fails.append("3D attach did not put a part on top of the helm (hover %s hit %s)" % [_hover, _hover_hit])
+	_attach_box.button_pressed = false
+	_b3_box.button_pressed = false
+	await get_tree().process_frame
+	# Storage: a dragged 2 x 3 rectangle is one storage room; a lone cell warns.
+	_set_layer(0)
+	_set_tool("cargo")
+	_snapshot()
+	_fill_rect(Vector3i(4, 0, 0), Vector3i(5, 0, 2), true)
+	var zs := DesignLib.storage_zones(_design().cells)
+	var big := zs.filter(func(g): return g.size() == 6)
+	if big.size() != 1 or not DesignLib.zone_ok(_design().cells, big[0]):
+		fails.append("dragged storage is not one 6-cell room: %s" % [zs.map(func(g): return g.size())])
+	_paint_at(Vector3i(-6, 0, 3), true)
+	var small := false
+	for w in DesignLib.check(_design()).warnings:
+		small = small or "storage room needs" in w
+	if not small:
+		fails.append("no warning for a storage under 2 x 2")
+	# Front sheet: a click on deck +1 above the reactor row places there.
+	_set_view(1)
+	await get_tree().process_frame
+	var up := Vector3i(2, 1, 0)
+	var sp := _ed_screen(up)
+	_click(sp, MOUSE_BUTTON_LEFT)
+	await get_tree().process_frame
+	if not cells.has(up):
+		fails.append("front sheet click did not place at %s (hover %s)" % [up, _hover])
+	_set_view(2)
+	await get_tree().process_frame
+	var side := Vector3i(0, -1, 3)
+	_click(_ed_screen(side), MOUSE_BUTTON_LEFT)
+	await get_tree().process_frame
+	if not cells.has(side):
+		fails.append("side sheet click did not place at %s (hover %s)" % [side, _hover])
+	_set_view(0)
+	await get_tree().process_frame
 
 
 ## Doors (Doorways): auto doors join a new ship's rooms, the door tool

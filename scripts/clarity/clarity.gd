@@ -77,7 +77,17 @@ const HINT_SHOW := 75.0
 const HINT_FADE := 20.0
 
 
+## HUD knobs. G answered 2026-12-09: focused HUD with Tab for extra info
+## (Clarity.informed), store on Tab, killcam then ally views.
+## Key hint rows fade out once learned (false = always shown).
+static var knob_hints_fade := true
+## Killcam replay after death (G Q32). Off = straight to ally views.
+static var knob_killcam := true
+
+
 static func hint_alpha() -> float:
+	if not knob_hints_fade:
+		return 1.0
 	return clampf(1.0 - (hint_t - HINT_SHOW) / HINT_FADE, 0.0, 1.0)
 static var under_globe := 352.0
 static var under_globe_next := 352.0
@@ -98,6 +108,14 @@ static var view := View.AUTO
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
 static var fighting := false
+## True while you walk inside a ship (set by the player controller).
+static var walking := false
+## G 2026-12-09: focused HUD by default; while Tab is held the extra info
+## (store, cargo, fuel, system, clock, sensor keys) shows small in corners.
+static var informed := false
+## Set by the controller when the left HUD column overflows (small screens):
+## the supply strip goes here instead (x < 0 = its normal place).
+static var supply_at := Vector2(-1, -1)
 static var auto_battle := false
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true
@@ -114,7 +132,16 @@ static func speed(w: Dictionary) -> float:
 
 
 ## The layout in use: AUTO resolves to SIMPLE or BATTLE.
+## Gunner view (G 2026-12-09, Q30 prototype): Z at a gun swaps the big
+## target window for a view from just over the gun, looking where it points.
+static var gun_pov := false
+## Set by the controller: you sit at a gun (any seat but the helm).
+static var at_gun := false
+
+
 static func eff() -> View:
+	if gun_pov and at_gun:
+		return View.CHASE
 	if view == View.AUTO:
 		return View.BATTLE if auto_battle else View.SIMPLE
 	return view
@@ -134,7 +161,12 @@ static func compact() -> bool:
 
 
 static func panel_scale() -> float:
-	return [0.8, 1.15, 1.5][panel_size]
+	# Laptop screens: panels shrink with the window height (900 px = 1.0).
+	var h := 900.0
+	var ml := Engine.get_main_loop()
+	if ml is SceneTree and (ml as SceneTree).root:
+		h = (ml as SceneTree).root.get_visible_rect().size.y
+	return [0.8, 1.15, 1.5][panel_size] * clampf(h / 900.0, 0.8, 1.0)
 
 
 static func describe() -> String:
@@ -199,7 +231,7 @@ static func initials(name: String) -> String:
 static func part_name(type: String) -> String:
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Helm",
 		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
-		"laser_lite": "Cheap laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
+		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}
 	if special.has(type):
 		return special[type]

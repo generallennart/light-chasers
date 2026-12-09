@@ -62,10 +62,15 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var want := "volatiles" if vv < (fv + vv) * 0.35 else ("ferrite" if vv > (fv + vv) * 0.5 else "")
 	var best := -1
 	var best_d := INF
+	var g = arena.get("galaxy")
+	var here: int = g.system_of(ship.global_position) if g != null and g.built else -1
+	var hold_value: float = econ.capacity(ship) * 15.0 * 2.0   # squares x ore per square x ~value
 	for k in econ.rock_info.size():
 		var r: Dictionary = econ.rock_info[k]
 		if r.amount <= 0.5 or r.get("kind", "rock") == "gas":
 			continue
+		if here >= 0 and int(r.get("system", here)) != here:
+			continue   # galaxy: farm the system the ship is in (no blind jumps)
 		# Prefer rocks no other farmer of the team is on.
 		var taken := false
 		for id in arena.ships:
@@ -74,7 +79,10 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 				taken = true
 		var d: float = arena.rocks[k][0].distance_to(ship.global_position) * (3.0 if taken else 1.0)
 		if want != "" and r.material != want:
-			d *= 4.0
+			d *= 10.0
+		# A pebble is not worth the trip: weigh by how much of a hold it fills.
+		var fill: float = r.amount * float(EconDefs.MATERIALS.get(r.material, {"value": 1.0}).value) / maxf(60.0, hold_value)
+		d /= clampf(fill, 0.08, 1.0)
 		if d < best_d:
 			best_d = d
 			best = k
@@ -117,6 +125,6 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			side = side.normalized()
 			move.x = side.x
 			move.y = side.y
-			move.z = minf(move.z, 0.0) * 0.3
+			move.z = minf(move.z, 0.0) * 0.7
 			break
 	return {"move": move, "turn": turn}

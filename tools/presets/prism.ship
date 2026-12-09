@@ -1,0 +1,14 @@
+name: Prism
+const: PRISM
+category: Test
+size: 
+note: Beam array corvette: 2 emitters + 2 prisms feed one aperture (100 dmg/s while it burns). Fragile: a heavy hit on the aperture blows the array.
+deck 0:
+# A1# 
+# q # 
+e q e 
+h H h 
+R R B 
+R R B 
+T J T 
+T . T 

@@ -51,11 +51,21 @@ static func corridor_type(t: String) -> bool:
 	return Defs.family(t) == "hull"
 
 
+## A cell crew can stand in: a walkable part whose floor plan leaves the
+## cell's centre open (a nozzle or barrel cell is all machine).
+static func open_cell(at: Dictionary, types: Array, c: Vector3i, plan := {}) -> bool:
+	var i: int = at.get(c, -1)
+	return i >= 0 and walkable_type(types[i]) and (plan.is_empty() or FloorPlan.cell_open(plan, c))
+
+
 ## at: cell -> part index, types: part types. Neighbouring cells a, b.
-static func free_pass(at: Dictionary, types: Array, a: Vector3i, b: Vector3i) -> bool:
+## plan: FloorPlan spots; machines in the way close an edge.
+static func free_pass(at: Dictionary, types: Array, a: Vector3i, b: Vector3i, plan := {}) -> bool:
 	var ia: int = at.get(a, -1)
 	var ib: int = at.get(b, -1)
-	if ia < 0 or ib < 0 or not walkable_type(types[ia]) or not walkable_type(types[ib]):
+	if not open_cell(at, types, a, plan) or not open_cell(at, types, b, plan):
+		return false
+	if not plan.is_empty() and not FloorPlan.edge_open(plan, a, b):
 		return false
 	if ia == ib:
 		return true
@@ -64,20 +74,22 @@ static func free_pass(at: Dictionary, types: Array, a: Vector3i, b: Vector3i) ->
 
 ## True where a door (or deck hatch) could stand: two walkable cells that
 ## do not join by themselves.
-static func can_hold(at: Dictionary, types: Array, k: Vector4i) -> bool:
+## The door stands on the middle of the shared wall: both sides of it must
+## be open floor in the parts' floor plans.
+static func can_hold(at: Dictionary, types: Array, k: Vector4i, plan := {}) -> bool:
 	var ab := cells_of(k)
-	var ia: int = at.get(ab[0], -1)
-	var ib: int = at.get(ab[1], -1)
-	if ia < 0 or ib < 0 or not walkable_type(types[ia]) or not walkable_type(types[ib]):
+	if not open_cell(at, types, ab[0], plan) or not open_cell(at, types, ab[1], plan):
 		return false
-	return not free_pass(at, types, ab[0], ab[1])
+	if not plan.is_empty() and not FloorPlan.edge_open(plan, ab[0], ab[1]):
+		return false
+	return not free_pass(at, types, ab[0], ab[1], plan)
 
 
 static func _layout(cells: Array) -> Array:
 	var types := []
 	for c in cells:
 		types.append(str(c[0]))
-	return [DesignLib.owners(cells), types]
+	return [DesignLib.owners(cells), types, FloorPlan.build(cells)]
 
 
 ## The doors of a design as keys: its own list (only those that still fit),
@@ -91,7 +103,7 @@ static func of_design(d: Dictionary) -> Array:
 	for e in d.doors:
 		if e is Array and e.size() >= 4:
 			var k := Vector4i(int(e[0]), int(e[1]), int(e[2]), int(e[3]))
-			if can_hold(lay[0], lay[1], k) and not out.has(k):
+			if can_hold(lay[0], lay[1], k, lay[2]) and not out.has(k):
 				out.append(k)
 	out.sort()
 	return out
@@ -105,13 +117,13 @@ static func to_list(keys: Array) -> Array:
 
 
 ## Rooms: walkable cells joined by free passage get one room id.
-static func _rooms(at: Dictionary, types: Array) -> Dictionary:
+static func _rooms(at: Dictionary, types: Array, plan := {}) -> Dictionary:
 	var room := {}
 	var cells: Array = at.keys()
 	cells.sort()
 	var next := 0
 	for c: Vector3i in cells:
-		if room.has(c) or not walkable_type(types[at[c]]):
+		if room.has(c) or not open_cell(at, types, c, plan):
 			continue
 		var todo := [c]
 		room[c] = next
@@ -119,7 +131,7 @@ static func _rooms(at: Dictionary, types: Array) -> Dictionary:
 			var t: Vector3i = todo.pop_back()
 			for d in SIX:
 				var n: Vector3i = t + d
-				if not room.has(n) and free_pass(at, types, t, n):
+				if not room.has(n) and free_pass(at, types, t, n, plan):
 					room[n] = next
 					todo.append(n)
 		next += 1
@@ -128,7 +140,7 @@ static func _rooms(at: Dictionary, types: Array) -> Dictionary:
 
 ## The cell crew start from: the best command part (helm, bridge ...),
 ## else the first walkable cell.
-static func _start(at: Dictionary, types: Array, cells: Array) -> Vector3i:
+static func _start(at: Dictionary, types: Array, cells: Array, plan := {}) -> Vector3i:
 	var best := -1
 	var best_cp := 0
 	for i in cells.size():
@@ -137,11 +149,13 @@ static func _start(at: Dictionary, types: Array, cells: Array) -> Vector3i:
 			best_cp = cp
 			best = i
 	if best >= 0:
-		return Vector3i(cells[best][1], cells[best][2], cells[best][3])
+		for p in DesignLib.covered(cells[best]):
+			if open_cell(at, types, p, plan):
+				return p
 	var keys: Array = at.keys()
 	keys.sort()
 	for c: Vector3i in keys:
-		if walkable_type(types[at[c]]):
+		if open_cell(at, types, c, plan):
 			return c
 	return Vector3i.ZERO
 
@@ -160,13 +174,14 @@ static func complete(cells: Array, keep: Array, banned := []) -> Array:
 	var lay := _layout(cells)
 	var at: Dictionary = lay[0]
 	var types: Array = lay[1]
-	var room := _rooms(at, types)
+	var plan: Dictionary = lay[2]
+	var room := _rooms(at, types, plan)
 	if room.is_empty():
 		return []
 	# Room graph: room -> [[weight, key, other room], ...]
 	var kept := {}
 	for k in keep:
-		if can_hold(at, types, k):
+		if can_hold(at, types, k, plan):
 			kept[k] = true
 	var links := {}
 	var keys := {}
@@ -176,7 +191,7 @@ static func complete(cells: Array, keep: Array, banned := []) -> Array:
 			if not room.has(n) or room[n] == room[c]:
 				continue
 			var k := key(c, n)
-			if keys.has(k) or banned.has(k):
+			if keys.has(k) or banned.has(k) or not can_hold(at, types, k, plan):
 				continue
 			keys[k] = true
 			var w := HATCH_WEIGHT if d.y != 0 else 1.0
@@ -188,7 +203,7 @@ static func complete(cells: Array, keep: Array, banned := []) -> Array:
 				links[pair[0]].append([w, k, pair[1]])
 	for r in links:
 		links[r].sort()
-	var start: Vector3i = _start(at, types, cells)
+	var start: Vector3i = _start(at, types, cells, plan)
 	var root: int = room.get(start, room.values().min())
 	var dist := {root: 0.0}
 	var done := {}
@@ -223,7 +238,7 @@ static func every_spot(cells: Array) -> Array:
 	for c: Vector3i in lay[0]:
 		for d in STEPS:
 			var k := key(c, c + d)
-			if can_hold(lay[0], lay[1], k):
+			if can_hold(lay[0], lay[1], k, lay[2]):
 				out[k] = true
 	var keys: Array = out.keys()
 	keys.sort()
@@ -236,12 +251,13 @@ static func unreachable(cells: Array, doors: Array) -> Array:
 	var lay := _layout(cells)
 	var at: Dictionary = lay[0]
 	var types: Array = lay[1]
+	var plan: Dictionary = lay[2]
 	if at.is_empty():
 		return []
 	var built := {}
 	for k in doors:
 		built[k] = true
-	var start := _start(at, types, cells)
+	var start := _start(at, types, cells, plan)
 	var seen := {start: true}
 	var todo := [start]
 	while not todo.is_empty():
@@ -250,7 +266,7 @@ static func unreachable(cells: Array, doors: Array) -> Array:
 			var n: Vector3i = t + d
 			if seen.has(n) or not at.has(n):
 				continue
-			if free_pass(at, types, t, n) or (built.has(key(t, n)) and can_hold(at, types, key(t, n))):
+			if free_pass(at, types, t, n, plan) or (built.has(key(t, n)) and can_hold(at, types, key(t, n), plan)):
 				seen[n] = true
 				todo.append(n)
 	var out := []
@@ -258,11 +274,13 @@ static func unreachable(cells: Array, doors: Array) -> Array:
 		if not walkable_type(types[i]):
 			continue
 		var ok := false
+		var any_open := false
 		for p in DesignLib.covered(cells[i]):
+			any_open = any_open or open_cell(at, types, p, plan)
 			if seen.has(p):
 				ok = true
 				break
-		if not ok:
+		if not ok and any_open:
 			out.append(i)
 	return out
 

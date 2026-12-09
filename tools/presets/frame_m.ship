@@ -1,0 +1,23 @@
+name: Frame M
+const: FRAME_M
+category: Frame
+size: M
+note: Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a clone bay. Job: learn crewing together. Weakness: no specialty, average at everything.
+deck 1:
+. . . . . . . 
+. . . . . . . 
+. . . C1. . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+deck 0:
+. TbLp^fLpTb. 
+. Tbh H h Tb. 
+/fh m R R h /r
+Slh Q R R h Sr
+Slh B i h h Sr
+# h B h h h # 
+TrT h h h T Tl
+TrT . . . T Tl

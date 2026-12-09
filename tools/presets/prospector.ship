@@ -1,0 +1,21 @@
+name: Prospector
+const: PROSPECTOR
+category: Farming
+size: M
+note: Solo miner: two mining lasers, a collector, four cargo bays, one laser to argue with.
+deck 1:
+. . . . . 
+. . Lp. . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+deck 0:
+N Tb^fTbN 
+N TbH TbN 
+Q h m h Q 
+TrR R h Tl
+TrR R h Tl
+T h h h T 
+T . & . T 

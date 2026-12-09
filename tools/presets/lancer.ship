@@ -1,0 +1,13 @@
+name: Lancer
+const: LANCER
+category: Offensive
+size: M
+note: Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Weakness: rockets run dry, thin sides.
+deck 0:
+Tblp^flpTb
+Tbh H h Tb
+K1h m h K1
+TrR R SfTl
+TrR R SfTl
+T Q h B T 
+T D . B T 

@@ -28,6 +28,9 @@ var parked: Dictionary = {}      # ship_id -> true: spare ship waiting at base, 
 var spares_made: Array = [0, 0]  # spare ships each team got so far
 var players_seen: Array = [0, 0] # players each team had
 var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
+var team_bots_on := true          # off in the scripted econ/greed/trade tests
+var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
+var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
@@ -40,6 +43,8 @@ var _next_wreck := 1
 var _sync_clock := 0.0
 var _spill_clock := 0.0
 var view: Node                   # EconView (visuals and HUD), not on headless servers
+var asteroids: Asteroids         # chunked rocks (Cosmoteer mining)
+var drift: Drift                 # ore and crates floating in space
 
 
 func _init(the_arena: Node) -> void:
@@ -55,6 +60,10 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_init_rocks()
+	asteroids = Asteroids.new(self)
+	add_child(asteroids)
+	drift = Drift.new(self)
+	add_child(drift)
 	store().on_spill = _on_spill
 	view = EconView.new()
 	view.econ = self
@@ -63,7 +72,13 @@ func _ready() -> void:
 		print("[econ] economy on (%s match)" % ("galaxy" if arena.get("galaxy") != null else "test"))
 		_spawn_bases.call_deferred()
 	for a in OS.get_cmdline_user_args():
-		if a == "--econ-test" or a == "--greed-test":
+		if a.begins_with("--match-soak") and multiplayer.is_server():
+			var soak: Node = load("res://scripts/economy/match_soak.gd").new()
+			soak.econ = self
+			soak.arena = arena
+			soak.limit_min = float(a.trim_prefix("--match-soak=")) if "=" in a else 60.0
+			add_child(soak)
+		if a == "--econ-test" or a == "--greed-test" or a == "--trade-test":
 			var script = load("res://scripts/economy/econ_test.gd")
 			if script == null or not script.can_instantiate():
 				push_error("econ test script failed to load")
@@ -72,7 +87,8 @@ func _ready() -> void:
 			var t: Node = script.new()
 			t.econ = self
 			t.arena = arena
-			t.mode = "econ" if a == "--econ-test" else "greed"
+			t.mode = {"--econ-test": "econ", "--greed-test": "greed", "--trade-test": "trade"}[a]
+			team_bots_on = false
 			add_child(t)
 
 
@@ -201,7 +217,7 @@ func team_raw(team: int) -> Dictionary:
 	var out := {}
 	for b in team_bases(team):
 		for m in EconDefs.MATERIALS:
-			out[m] = out.get(m, 0.0) + store().count(b, Items.ore(m))
+			out[m] = out.get(m, 0.0) + store().count(b, Items.ore(m)) + b.get_meta("refine_buf", {}).get(m, 0.0)
 	return out
 
 
@@ -249,23 +265,23 @@ func _count(team: int, key: String, amount: float) -> void:
 
 # --- Mining and salvage --------------------------------------------------------------
 
-## A tool took `value` from a rock or wreck this tick. Returns false when the
+## A chunk of ore broke free of a rock (Asteroids): it floats as a pickup.
+func on_rock_mined(by: Node, material: String, units: float) -> void:
+	if by != null:
+		_count(by.team, "mined", units * EconDefs.MATERIALS.get(material, {"value": 1}).value)
+
+
+## A collector or the hull took a pickup aboard.
+func on_collected(s: Node, kind: String, n: float) -> void:
+	s.remove_meta("hold_full")
+	var m := Items.material(kind)
+	if m != "" and EconDefs.MATERIALS.has(m):
+		_count(s.team, "collected", n * EconDefs.MATERIALS[m].value)
+
+
+## A tool took `value` from a wreck this tick. Returns false when the
 ## ship's cargo had no room (the beam may stop).
 func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
-	if kind == "rock":
-		if index < 0 or index >= rock_info.size():
-			return false
-		var r: Dictionary = rock_info[index]
-		var m: String = r.material
-		var units: float = minf(value / EconDefs.MATERIALS[m].value, r.amount)
-		units = store().put(ship, Items.ore(m), units)
-		if units <= 0.0:
-			ship.set_meta("hold_full", true)   # no square left for this ore
-			return false
-		ship.remove_meta("hold_full")
-		r.amount -= units
-		_count(ship.team, "mined", units * EconDefs.MATERIALS[m].value)
-		return true
 	if kind == "wreck":
 		var w = wrecks.get(index)
 		if w == null:
@@ -309,7 +325,13 @@ func _step_mining(delta: float) -> void:
 			var t := _mine_target(from, s)
 			if t.is_empty():
 				continue
-			if on_mined(s, t[0], t[1], rate):
+			if t[0] == "rock":
+				# Cosmoteer: the laser breaks chunks; ore floats free and a
+				# collector (or the hull) brings it aboard.
+				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta)
+				if at != null:
+					beams.append([id, i, "rock", t[1], at])
+			elif on_mined(s, t[0], t[1], rate):
 				beams.append([id, i, t[0], t[1]])
 
 
@@ -319,7 +341,7 @@ func _step_mining(delta: float) -> void:
 func _mine_target(from: Vector3, s: Node) -> Array:
 	var fwd: Vector3 = -s.global_basis.z
 	var pick: int = s.get_meta("farm_rock", -1)
-	if pick >= 0 and pick < rock_info.size() and rock_info[pick].amount > 0.01 \
+	if pick >= 0 and pick < rock_info.size() and rock_info[pick].amount > 0.01 and asteroids.minable(pick) \
 			and from.distance_to(arena.rocks[pick][0]) - arena.rocks[pick][1] < EconDefs.MINING_RANGE:
 		return ["rock", pick]
 	var best := []
@@ -333,7 +355,7 @@ func _mine_target(from: Vector3, s: Node) -> Array:
 				best = ["wreck", id]
 	for k in rock_info.size():
 		var r: Dictionary = rock_info[k]
-		if r.amount <= 0.01 or r.get("kind", "rock") != "rock":
+		if r.amount <= 0.01 or not asteroids.minable(k):
 			continue
 		var d: float = from.distance_to(arena.rocks[k][0]) - arena.rocks[k][1]
 		if d < EconDefs.MINING_RANGE:
@@ -387,6 +409,10 @@ func _step_bases(delta: float) -> void:
 		_dock_repair(s, b, delta)
 
 
+## Squares a refining base keeps free for refined output when ships unload ore.
+const UNLOAD_RESERVE := 2
+
+
 ## Materials (ore and refined) move to the base; ammo and batteries stay.
 func _unload(s: Node, b: Node, delta: float) -> void:
 	var budget := EconDefs.UNLOAD_RATE * delta
@@ -395,7 +421,16 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var m := Items.material(k)
 		if m == "" or not st.has(k) or budget <= 0.0:
 			continue
-		var n: float = store().put(b, k, minf(st[k], budget))
+		var give: float = minf(st[k], budget)
+		if Items.is_ore(k) and b.count_alive("refinery") > 0:
+			# Keep a few squares free for the refinery's output, or a base
+			# packed with ore stalls: no square left for what it refines.
+			var free: int = store().squares_total(b) - store().squares_used(b)
+			if free <= UNLOAD_RESERVE:
+				var have: float = store().count(b, k)
+				var partial: float = Items.squares_for(k, have) * Items.per_square(k) - have
+				give = minf(give, partial)
+		var n: float = store().put(b, k, give) if give > 0.0 else 0.0
 		if n <= 0.0:
 			continue
 		store().take(s, k, n)
@@ -406,19 +441,27 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 
 
 func _refine(b: Node, delta: float) -> void:
-	var rate: float = b.count_alive("refinery") * EconDefs.REFINE_PER_TILE * delta
+	var tiles: int = b.count_alive("refinery")
+	var rate: float = tiles * EconDefs.REFINE_PER_TILE * delta
+	# Each refinery holds one square of ore inside it (Cosmoteer factories
+	# hold their input). Pulling a whole square out frees a storage square,
+	# so a base stuffed with ore can always make room for refined output.
+	var buf: Dictionary = b.get_meta("refine_buf", {})
+	var cap: float = tiles * Items.per_square(Items.ore("ferrite"))
 	for m in EconDefs.MATERIALS:
-		var n: float = minf(rate, store().count(b, Items.ore(m)))
-		if n <= 0.0:
-			continue
-		# Ore leaves its square first, so a full store can still refine.
-		store().take(b, Items.ore(m), n)
-		var put: float = store().put(b, m, n)
-		if put < n:
-			store().put(b, Items.ore(m), n - put)
-			n = put
-		rate -= n
-		_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
+		var have: float = buf.get(m, 0.0)
+		var pull: float = minf(cap - have, store().count(b, Items.ore(m)))
+		if pull > 0.0 and (have <= 0.0 or pull >= 1.0):
+			store().take(b, Items.ore(m), pull)
+			have += pull
+		var n: float = minf(rate, have)
+		if n > 0.0:
+			n = store().put(b, m, n)
+			have -= n
+			rate -= n
+			_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
+		buf[m] = have
+	b.set_meta("refine_buf", buf)
 
 
 ## Docked ships get destroyed and ghost parts rebuilt from the base's storage
@@ -433,7 +476,7 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 		var cost := EconDefs.part_cost(s.types[i])
 		if not team_can_pay(s.team, cost):
 			return
-		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.PRINT_VALUE_PER_S * delta
+		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.print_rate() * delta
 		if _dock_work[s.ship_id] >= EconDefs.value_of(cost):
 			_dock_work[s.ship_id] = 0.0
 			team_pay(s.team, cost)
@@ -680,7 +723,7 @@ func _step_prints(delta: float) -> void:
 		if busy.has(j.team):
 			continue
 		busy[j.team] = true
-		j.work = minf(j.work + EconDefs.PRINT_VALUE_PER_S * delta, EconDefs.PRINT_VALUE_PER_S * 2.0 + _next_value(j))
+		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		while j.next < j.order.size():
 			var c: Dictionary = j.costs[j.next]
 			var v := EconDefs.value_of(c)
@@ -749,7 +792,8 @@ func _finish(j: Dictionary) -> void:
 	if j.free and not j.get("seat", false):
 		pass  # Spares wait at base for whoever needs one.
 	elif c == null:
-		parked[id] = true
+		if not j.get("bot", false):
+			parked[id] = true   # nobody to fly it yet (a team bot's ships are flown by seat bots)
 	elif c.get("seat", "") != "helm" and not arena.seat_taken(id, "helm"):
 		arena._put_in_seat(j.peer, id, "helm")
 		c.dead = 0.0
@@ -768,6 +812,10 @@ func _crowded(at: Vector3, r: float) -> bool:
 
 ## Stand-in Outposts, only for teams the galaxy code gave no base.
 func _spawn_bases() -> void:
+	var g = arena.get("galaxy")
+	if g != null and g.built:
+		merchants = Merchants.new(self)
+		merchants.setup(g, hash(g.system(0).name))
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
 		players_seen.append(0)
@@ -802,6 +850,9 @@ func _fill_bank(b: Node) -> void:
 ## A player joins: their starting ship is ready at once, and the base gets
 ## spare ships up to 51% of the team's players. Returns true when seated.
 func on_join(peer: int) -> bool:
+	if peer != 1 and multiplayer.has_multiplayer_peer() and peer in multiplayer.get_peers():
+		asteroids.send_state(peer)
+		drift.send_state(peer)
 	var c = arena.crew.get(peer)
 	if c == null:
 		return false
@@ -944,6 +995,39 @@ func take_fuel(s: Node, n: float) -> bool:
 ## Pirate loot is its wreck (normal salvage). Scrip bounties come with Scrip.
 func on_pirate_killed(s: Node) -> void:
 	_count(1 - s.team if s.team < 2 else 0, "pirates", 1)
+	if merchants:
+		merchants.on_pirate_killed(s)
+
+
+func _tell_team(team: int, text: String) -> void:
+	for peer in arena.crew:
+		if arena.crew[peer].team == team:
+			_tell(peer, text)
+
+
+# --- Trade (merchants.gd) -------------------------------------------------------------
+
+## Buy (buy = true) or sell n of an item at the merchant your ship is docked at.
+@rpc("any_peer", "call_local", "reliable")
+func request_trade(kind: String, n: float, buy: bool) -> void:
+	if not multiplayer.is_server() or merchants == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null:
+		return
+	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
+	if s == null or not s.alive or s.team != c.team or merchants.docked(s) < 0:
+		_tell(peer, "Dock at a merchant station to trade")
+		return
+	if buy:
+		var got: float = merchants.buy(s, kind, n)
+		_tell(peer, ("Bought %d %s" % [int(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+	else:
+		var pay: float = merchants.sell(s, kind, n)
+		_tell(peer, ("Sold for %d Scrip" % int(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
 func _tell(peer: int, text: String) -> void:
@@ -953,11 +1037,32 @@ func _tell(peer: int, text: String) -> void:
 
 # --- Host tick and sync ------------------------------------------------------------
 
+## Passive base income: the first base with a working dock earns a trickle.
+func _step_income(delta: float) -> void:
+	var per_s: float = float(EconDefs.knob("econ_base_income", EconDefs.BASE_INCOME_PER_MIN)) / 60.0 * delta
+	if per_s <= 0.0:
+		return
+	var f: float = per_s * EconDefs.START_FERRITE_SHARE
+	var v: float = per_s * (1.0 - EconDefs.START_FERRITE_SHARE) / EconDefs.MATERIALS.volatiles.value
+	for t in players_seen.size():
+		for b in team_bases(t):
+			if b.count_alive("dock") > 0:
+				var got := store().put(b, "ferrite", f) + store().put(b, "volatiles", v) * EconDefs.MATERIALS.volatiles.value
+				_count(t, "income", got)
+				break
+
+
 func step(delta: float) -> void:
 	time += delta
 	_step_mining(delta)
+	drift.step(delta)
 	_step_bases(delta)
 	_step_prints(delta)
+	_step_income(delta)
+	if team_bots_on:
+		TeamBot.step(self, delta)
+	if merchants:
+		merchants.step(delta, time)
 	for id in parked.keys():
 		if not arena.ships.has(id) or arena.seat_taken(id, "helm"):
 			parked.erase(id)
@@ -966,6 +1071,8 @@ func step(delta: float) -> void:
 		_spill_clock = 0.0
 		_step_wrecks()
 		_clear_paid()
+		if merchants:
+			merchants.auto_turn_in()
 	_sync_clock += delta
 	if _sync_clock >= 0.25:
 		_sync_clock = 0.0
@@ -993,4 +1100,5 @@ func _snapshot() -> Dictionary:
 		var w: Dictionary = wrecks[id]
 		wl[id] = [w.pos, w.radius, EconDefs.value_of(w.pool)]
 	return {"t": time, "ships": ships, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
-		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id))}
+		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
+		"merchants": merchants.snapshot() if merchants else {}}

@@ -50,6 +50,9 @@ static func _is_cargo(ship: Node, i: int) -> bool:
 # --- Contents ---------------------------------------------------------------------
 
 func store(ship_id: int) -> Dictionary:
+	# Clients read the host's snapshot (HUDs, shipyard quotes); never write it.
+	if not multiplayer.is_server():
+		return seen.get(ship_id, {})
 	if not stores.has(ship_id):
 		stores[ship_id] = {}
 	return stores[ship_id]
@@ -170,10 +173,25 @@ func register_source(kind: String, f: Callable, ready := Callable()) -> void:
 		source_ready[kind].append(ready)
 
 
-## Hands hold one thing: a legacy power cell (carry == 1) or an item.
+## Hands hold one kind of thing: batteries (carry = count) or an item.
 func _hands_free(peer: int) -> bool:
 	var c = arena.crew.get(peer) if arena else null
 	return c != null and c.get("carry", 0) == 0 and c.get("item", {}).is_empty()
+
+
+## Room left in the arms for more of `kind` (Defs.CARRY_LOADS hand loads of
+## one kind; crew thread). 0 when holding something else.
+func _arm_room(peer: int, kind: String) -> float:
+	var c = arena.crew.get(peer) if arena else null
+	if c == null or c.get("carry", 0) > 0:
+		return 0.0
+	var it: Dictionary = c.get("item", {})
+	var cap := Items.per_hand(kind) * Defs.CARRY_LOADS
+	if it.is_empty():
+		return cap
+	if it.get("kind", "") != kind:
+		return 0.0
+	return maxf(0.0, cap - float(it.get("n", 0.0)))
 
 
 func item_of(peer: int) -> Dictionary:
@@ -187,6 +205,12 @@ func _set_item(peer: int, item: Dictionary) -> void:
 	arena.crew[peer]["item"] = item
 	if arena.has_method("_sync_crew"):
 		arena._sync_crew.rpc(arena.crew)
+
+
+## Can this crew member take `kind` here (arms not full of it / of
+## something else)?
+func can_take_more(peer: int, kind: String) -> bool:
+	return kind != "" and _arm_room(peer, kind) >= minf(1.0, Items.per_hand(kind)) - 0.0001
 
 
 ## What a crew member could take from this part (kind, or "").
@@ -204,27 +228,34 @@ func can_pick_up(ship: Node, module: int) -> String:
 
 
 ## Takes one hand load from a storage square or a source. Host only.
+## One hand load per call, added to what is already in the arms (same kind,
+## up to Defs.CARRY_LOADS loads).
 func pick_up(peer: int, ship: Node, module: int) -> bool:
-	if not _hands_free(peer):
+	if module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
 		return false
-	if not item_of(peer).is_empty() or module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
-		return false
+	var have: float = float(item_of(peer).get("n", 0.0))
 	if _is_cargo(ship, module):
 		var ks := kinds_at(ship, module)
 		if ks.is_empty():
 			return false
 		var kind: String = ks[0]
-		var got := take(ship, kind, Items.per_hand(kind))
+		var want := minf(Items.per_hand(kind), _arm_room(peer, kind))
+		if want <= 0.0:
+			return false
+		var got := take(ship, kind, want)
 		if got <= 0.0:
 			return false
-		_set_item(peer, {"kind": kind, "n": got})
+		_set_item(peer, {"kind": kind, "n": have + got})
 		return true
 	for kind in sources:
+		var want := minf(Items.per_hand(kind), _arm_room(peer, kind))
+		if want <= 0.0:
+			continue
 		for f in sources[kind]:
-			var given = f.call(ship, module, Items.per_hand(kind))
+			var given = f.call(ship, module, want)
 			if given is float or given is int:
 				if float(given) > 0.0:
-					_set_item(peer, {"kind": kind, "n": float(given)})
+					_set_item(peer, {"kind": kind, "n": have + float(given)})
 					return true
 	return false
 

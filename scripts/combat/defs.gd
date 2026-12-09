@@ -31,6 +31,11 @@ const SPOT_FROM_HEADING := true
 ## Autopilot (helm empty) flies at this fraction of a player's top speed.
 ## G: it only ever flies, never shoots, and a player should beat it.
 const AUTOPILOT_SPEED := 0.6
+## Pilot away on autopilot: thrusters burn this much more energy (G).
+const AUTOPILOT_ENERGY := 1.15
+## Preferred spot around the enemy (hold N). G 2026-12-09: autopilot only
+## holds current distance or movement, so the spot editor is off.
+const PREFERRED_SPOT := false
 ## An offline gun bleeds its charge at this fraction of its charge time per
 ## second instead of losing it at once.
 const CP_OFFLINE_DRAIN := 0.5
@@ -49,8 +54,16 @@ const CP_MODES := [
 ## squares). Knob in case G meant one square per cell.
 const SQUARES_PER_CELL := 4
 ## Directions with no thruster still get this share of forward acceleration
-## (manoeuvring jets), so a ship can always brake and sidestep a little.
-const RCS_FLOOR := 0.3
+## (manoeuvring jets). G 2026-12-09 Q15: a ship moves only the ways its
+## thrusters push, so this is 0 now and missing directions only DRIFT.
+const RCS_FLOOR := 0.0
+## G Q15: with no thruster pushing a way, the ship still creeps that way,
+## about an hour across a system (12 km): drift accel and top drift speed.
+const DRIFT_ACCEL := 0.6
+const DRIFT_SPEED := 3.5
+## KNOB (provisional, G has not answered Q9 yet): true = each thruster pushes
+## the way it faces (Cosmoteer); false = all thrust is shared by every axis.
+const DIRECTIONAL_THRUST := true
 
 ## Storage squares a part holds (0 if it is not storage).
 static func squares(t: String) -> int:
@@ -62,42 +75,45 @@ static func turn_weight(t: String) -> float:
 	return float(MODULES.get(t, {}).get("turn_weight", 1.0))
 
 
+## Room footprints (G 2026-12-09, Cosmoteer-style multi-cell rooms, agreed
+## with the doors thread): reactor 2x2, reactor_l 3x3, thruster/shield/clone/
+## pod/deep scanner 1x2, medbay 2x2; HP scaled with the room.
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	# Armour soaks a flat amount off every hit (lasers barely scratch it) and
 	# costs a piercing shot ARMOR_PIERCE_COST of its pierce budget.
-	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 20.0},
+	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 12.0},
 	# Cockpit: squishy (G: "cockpits are squishy"); its battery feeds every
 	# gun the pilot fires (scripts/combat/supply.gd).
-	"helm":    {"hp": 140.0,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
+	"helm":    {"hp": 80.0, "fragile": true,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
-	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
+	"bridge":  {"hp": 450.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
 	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "battery": 10, "size": Vector3i(3, 1, 3)},
 	# Reactors make batteries (power_out per s, power_store held ready) that
 	# crew carry to systems; blast_* when it dies.
-	"reactor": {"hp": 240.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4},
+	"reactor": {"hp": 480.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4, "size": Vector3i(2, 1, 2)},
 	# Thrusters burn their battery while thrusting (Supply.THRUST_DRAIN).
-	"thruster":{"hp": 50.0,  "color": Color("ff8a65"), "thrust": 9.0, "battery": 6, "pop_damage": 15.0},
-	"shield":  {"hp": 60.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2},
+	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
+	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Size variants ("family" = the part they behave as; bigger is better per
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
-	"reactor_l":  {"hp": 640.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(2, 1, 2)},
+	"reactor_l":  {"hp": 1200.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(3, 1, 3)},
 	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 2)},
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
-	"core_s":     {"hp": 90.0, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
+	"core_s":     {"hp": 30.0, "fragile": true, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
 		"blast_radius": 1.5, "blast_damage": 90.0},
-	"thruster_s": {"hp": 35.0, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
+	"thruster_s": {"hp": 28.0, "fragile": true, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
 		"battery": 4, "pop_damage": 15.0},
 	# Armour wedges: triangular half-cells (hits treat them as a full cell).
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
-	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "wedge"},
-	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "nose"},
+	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
+	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
 	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
@@ -105,7 +121,10 @@ const MODULES := {
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
-	"laser_lite": {"hp": 32.0, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
+	# Rapid-fire laser (G Q19): a hail of weak bolts. Shreds missiles and bare
+	# parts, armour soaks most of each bolt.
+	"laser_rapid": {"hp": 50.0, "color": Color("ef9a9a"), "weapon": "laser_rapid", "family": "laser", "cp": 3},
+	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
 	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
@@ -120,7 +139,7 @@ const MODULES := {
 	# Flak: longer reach, hurts every missile, pod and probe near its burst.
 	"pd_l":    {"hp": 120.0, "color": Color("4db6ac"), "point_defense": true, "family": "pd", "cp": 3, "size": Vector3i(1, 1, 2),
 		"pd_range": 160.0, "pd_damage": 6.0, "pd_cooldown": 0.25, "pd_burst": 12.0},
-	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
+	"clone":   {"hp": 110.0,  "color": Color("cc79a7"), "size": Vector3i(1, 1, 2)},
 	# Life inside (FTL): the O2 generator refills every room's air while it
 	# works and the reactor runs; damage slows it, broken = no refill. Ships
 	# without one only get a weak sealed-cockpit refill from the helm.
@@ -131,18 +150,32 @@ const MODULES := {
 	# Outer hatch (G's sketch): opened with Q it vents its room to space,
 	# which starves a fire (FTL door venting). Crew never step outside.
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
-	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
-	"pod":     {"hp": 70.0,  "color": Color("4db6ac"), "cp": 2},
+	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
+	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
+	# Boarding (G Q27, scripts/combat/boarding.gd). Teleporter: beams one
+	# player into the targeted room when no shield covers the line of sight;
+	# the big one gets through one small shield. One battery segment per beam.
+	"teleporter":   {"hp": 120.0, "color": Color("80deea"), "cp": 3, "battery": 2,
+		"teleport": {"range": 350.0, "shield_pass": 0}},
+	"teleporter_l": {"hp": 220.0, "color": Color("4dd0e1"), "cp": 5, "battery": 3, "family": "teleporter",
+		"teleport": {"range": 500.0, "shield_pass": 1}},
+	# Docking spike: cheap forced docking, faces forward like a gun; pierces
+	# the struck part and opens a passage both ways for Boarding.SPIKE_OPEN s.
+	"dock_spike":   {"hp": 300.0, "color": Color("90a4ae"), "cp": 2,
+		"spike": {"range": 45.0, "damage": 150.0, "cooldown": 25.0}},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
 	# Scanners look inside the locked target (G: "possible to look inside other
 	# ships with some upgrades or modules"). Tier 1: rooms and systems, so you
 	# find the reactor and helm. Tier 2 adds crew, fires, breaches, boarders.
 	"scanner": {"hp": 50.0,  "color": Color("009e73"), "cp": 2, "scan_tier": 1},
-	"deep_scanner": {"hp": 60.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2},
+	"deep_scanner": {"hp": 100.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2, "size": Vector3i(1, 1, 2)},
 	# Industry (design bible). No function in combat yet: the economy work
 	# gives them one. They are here so farming designs can be built now.
 	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(1, 1, 2)},
+	# Collector (Cosmoteer): tractor beams pull drifting ore and salvage into
+	# storage. EconDefs.COLLECT_BEAMS beams per part, range COLLECT_RANGE.
+	"collector": {"hp": 45.0, "color": Color("7fb3a6"), "cp": 1},
 	# Storage (Cosmoteer): a cell is SQUARES_PER_CELL squares, each square
 	# holds one kind of thing. 1-cell storage = 4 squares, 2x2 block = 16.
 	"cargo":   {"hp": 60.0,  "color": Color("8d6e63"), "squares": 4},
@@ -189,20 +222,34 @@ const MODULES := {
 ##   battery energy weapons: volleys per full battery (scripts/combat/supply.gd)
 ##   mag     cannons/missiles: rounds in the built-in magazine, 1 per volley
 ## Lasers run on power (gun bank "fuel"); cannons and missiles also need ammo.
+## PACE KNOB (provisional: fight length is not G's call yet, question is with
+## the vision thread). Every part's hit points are multiplied by this, except
+## "fragile" shuttle parts that G wants to pop on nearly any hit.
+const HULL_HP_SCALE := 2.0
+
+
+static func part_hp(t: String) -> float:
+	var m: Dictionary = MODULES[t]
+	return float(m.hp) * (1.0 if m.get("fragile", false) else HULL_HP_SCALE)
+
+
 const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
-	"laser_lite": {"type": Dmg.LASER, "damage": 24.0, "burst": 2, "burst_gap": 0.14, "speed": 280.0,
-		"charge": 5.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
+	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
+		"charge": 7.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
-	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 300.0,
+	"laser_rapid": {"type": Dmg.LASER, "damage": 10.0, "burst": 10, "burst_gap": 0.05, "speed": 480.0,
+		"charge": 4.0, "range": 480.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"battery": 3, "arc": 95.0, "pierce": 0, "spread": 0.04, "look": "bolt", "size": [0.12, 3.0], "color": Color("ff5252")},
+	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 450.0,
 		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},
 	# Heavy laser blaster: two synced barrels (Cosmoteer).
-	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 330.0,
+	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
 	# Lance: three heavy bolts that burn through a part each.
-	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 420.0,
+	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,
 		"charge": 5.0, "range": 760.0, "fuel": 3.0, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 60.0, "pierce": 1, "look": "bolt", "size": [0.5, 10.0], "color": Color("ff5252")},
 	# CANNONS: slower shells that punch through parts, cost shells.
@@ -340,14 +387,16 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
-const CELL_PICKUP_TIME := 1.0    # seconds of USE (G) at the reactor to take a power cell
-## Crew keys (G 2026-12-09): one key per kind of job. F mans or leaves the
-## station you stand at (seats are walked to, never swapped by number);
-## USE picks up, drops and plugs in things; hold R fixes whatever is wrong
-## in front of you (repair, fire, breach, broken door); E/C are ladders.
-const KEY_MAN := KEY_F
-const KEY_USE := KEY_G
-const KEY_FIX := KEY_R
+const CELL_PICKUP_TIME := 1.0    # seconds of USE at the reactor to take a power cell
+const CELL_PLUG_TIME := 1.0      # seconds of USE to push a battery into a system (G answer 23: "maybe 1 s and 1 s")
+const ITEM_TAKE_TIME := 0.35     # seconds of USE to take goods or rounds from storage
+## Carrying lots at once (G answer 9: "way more than one person in
+## Cosmoteer"). PROVISIONAL knob, no number from G: batteries in arms, and
+## hand loads of goods/rounds (Items.per_hand each) of ONE kind.
+const CARRY_LOADS := 4
+const ITEM_LOAD_TIME := 0.5      # seconds of USE to load carried goods/rounds into a gun or storage
+## Crew keys live in Keybinds (rebindable, G answer 25: E use, R repair,
+## F/C ladders, left click combat; the man-station key is still open).
 const EXTINGUISHER_MULT := 3.0   # fire fought this much faster with an extinguisher in hand
 const HELM_O2_REFILL := 0.6      # % per second: sealed-cockpit life support without an O2 generator
 const CELL_POWER := 30.0         # one cell adds this to the gun or shield bank
@@ -395,7 +444,7 @@ const PD_DAMAGE := 4.0
 ## Piercing: armour uses up this many of a shot's pierce; a shot never deals
 ## less than this share of its damage to a part, however thick the armour.
 const ARMOR_PIERCE_COST := 2
-const MIN_DAMAGE_SHARE := 0.15
+const MIN_DAMAGE_SHARE := 0.35
 ## Each further part a piercing shot crosses takes this share of the last.
 const PIERCE_FALLOFF := 0.7
 ## Gun arcs are generous up and down (ships fight roughly level): the vertical

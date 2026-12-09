@@ -58,7 +58,7 @@ func _entries(role: String) -> Array:
 				["LMB", "fire the pilot's guns (VOLLEY READY)", "fire"],
 				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
 				["P", "Command Points: what stays on", "cp"],
-				["F", "stand up and walk inside", "walk"],
+				[Keybinds.label("man"), "stand up and walk inside", "walk"],
 			]]
 		"pilot_lock":
 			return [[
@@ -84,20 +84,19 @@ func _entries(role: String) -> Array:
 				["LMB", "fire a VOLLEY at that part", "fire"],
 				["RMB", "mark that part for the whole crew", "lock"],
 				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
-				["F", "stand up: walk to another station, repair, carry power", "walk"],
+				[Keybinds.label("man"), "stand up: walk to another station, repair, carry power", "walk"],
 			]]
 		"walk":
 			return [[
 				["W A S D", "walk", "walk"],
 				["MOUSE", "look around", "mouse"],
-				["F", "MAN the station you stand at", "seat"],
-				["E / C", "ladder up / hatch down", "walk"],
+				[Keybinds.label("man"), "MAN the station you stand at", "seat"],
+				[Keybinds.fmt("{ladder_up} / {ladder_down}"), "ladder up / hatch down", "walk"],
 			], [
-				["G", "USE: take / plug in a power cell, take an extinguisher", "pod"],
-				["R hold", "FIX: fire, then breach, then broken part", "repair"],
-				["Q", "open / close the door", "door"],
-				["L", "lock down all doors", "door"],
-				["G", "in the pod room: launch the boarding pod", "pod"],
+				[Keybinds.label("use"), "USE: take / plug in a power cell, take an extinguisher", "pod"],
+				[Keybinds.label("fix") + " hold", "FIX: fire, then breach, then broken part", "repair"],
+				[Keybinds.label("door"), "open / close the door", "door"],
+				[Keybinds.label("use"), "in the pod room: launch the boarding pod", "pod"],
 				["LMB", "pistol", "fire"],
 			]]
 		"board":
@@ -105,8 +104,8 @@ func _entries(role: String) -> Array:
 				["W A S D", "walk", "walk"],
 				["MOUSE", "look around", "mouse"],
 			], [
-				["R hold", "sabotage the part / break the door", "repair"],
-				["G", "take their Core out of the vault", "pod"],
+				[Keybinds.label("fix") + " hold", "sabotage the part / break the door", "repair"],
+				[Keybinds.label("use"), "take their Core out of the vault", "pod"],
 				["LMB", "shoot their crew", "fire"],
 			]]
 	return [[], []]
@@ -224,7 +223,11 @@ func _pictogram(kind: String, c: Vector2) -> void:
 				draw_line(c + Vector2(cos(a), sin(a)) * 4.0, c + Vector2(cos(a), sin(a)) * 12.0, Color("fffbe8"), 2.0)
 		"cp":
 			for k in 3:
-				draw_rect(Rect2(c + Vector2(-12 + k * 9, -6), Vector2(7, 12)), col if k < 2 else Color(0.4, 0.42, 0.48), k == 2, 1.5)
+				var cr := Rect2(c + Vector2(-12 + k * 9, -6), Vector2(7, 12))
+				if k < 2:
+					draw_rect(cr, col, false, 1.5)
+				else:
+					draw_rect(cr, Color(0.4, 0.42, 0.48))
 		"walk", "seat":
 			draw_circle(c + Vector2(0, -8), 4.0, col)
 			draw_line(c + Vector2(0, -4), c + Vector2(0, 6), col, 2.0)

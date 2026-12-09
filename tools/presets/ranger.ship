@@ -1,0 +1,22 @@
+name: Ranger
+const: RANGER
+category: Allrounder
+size: M
+note: Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top. Job: the first real crew ship. Weakness: no shield.
+facing -1,1,0: front
+deck 1:
+. . . . . 
+. . . . . 
+. . . . . 
+. C1. . . 
+. . . . . 
+. . . . . 
+. . . . . 
+deck 0:
+LpTb^fTbLp
+h TbH Tbh 
+TrQ h m Tl
+TrR R B Tl
+h R R B h 
+T h i h T 
+T . . . T 

@@ -49,6 +49,14 @@ var _time := 0.0
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
+## Balance sims: shots stopped by shields and by rocks.
+var sim_shield_hits := 0
+## Docking spikes holding two ships together (Boarding, host); docks_view is
+## the synced [ship_id, tile] ends every peer sees.
+var docks: Array = []
+var docks_view: Array = []
+var sim_rock_hits := 0
+var sim_fired := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
 var controller: Node
@@ -92,6 +100,7 @@ func _ready() -> void:
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
+			_lab_place.call_deferred()
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
@@ -101,7 +110,7 @@ func _ready() -> void:
 			_take_screenshots(a.trim_prefix("--shot="))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/playtest.gd").new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/playtest.gd").new()
 			pt.arena = self
 			add_child(pt)
 	for a in OS.get_cmdline_user_args():
@@ -115,9 +124,14 @@ func _ready() -> void:
 		var st: Node = load("res://scripts/dev/systems_test.gd").new()
 		st.arena = self
 		add_child(st)
-	if "--arc-report" in OS.get_cmdline_user_args():
+	if "--arc-report" in OS.get_cmdline_user_args() or "--design-audit" in OS.get_cmdline_user_args():
 		load("res://scripts/dev/weapons_test.gd").arc_report(self)
-		get_tree().quit(0)
+		get_tree().quit(1 if get_meta("audit_failed", false) else 0)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--duel-sim="):
+			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
+			ds.arena = self
+			add_child(ds)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -225,7 +239,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -359,8 +373,14 @@ func _seat_anywhere(peer: int) -> bool:
 				var bc: Vector3i = b.cells[b.types.find("clone")]
 				_put_on_foot(peer, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, Vector3i(bc))))
 				return true
+	# Your own ship (same fleet slot) first, so a respawn never swaps your class silently.
+	var order := _sorted_ship_ids()
+	var home: int = crew[peer].get("home", -1)
+	if home >= 0:
+		var mine := order.filter(func(i): return ships[i].team == team and ships[i].get_meta("slot", 0) == home)
+		order = mine + order.filter(func(i): return not i in mine)
 	for seat_rank in DesignLib.SEAT_ORDER:
-		for id in _sorted_ship_ids():
+		for id in order:
 			var s = ships[id]
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank) \
 					and not s.design.get("base", false) \
@@ -377,7 +397,20 @@ func _seat_anywhere(peer: int) -> bool:
 	return false
 
 
+## Seconds until the dead player's own ship (same team and fleet slot) is rebuilt; 0 if none is queued.
+func _home_rebuild_wait(peer: int) -> float:
+	var home: int = crew[peer].get("home", -1)
+	if home < 0 or economy:
+		return 0.0
+	for r in _rebuild_queue:
+		if r.team == crew[peer].team and r.slot == home:
+			return maxf(0.5, r.at - _time + 0.2)
+	return 0.0
+
+
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
+	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
+		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
 	crew[peer].ship = ship_id
 	crew[peer].seat = seat
 	crew[peer].walk = 0
@@ -490,20 +523,44 @@ func request_sit() -> void:
 	var s = ships[c.walk]
 	if s.team != c.team:
 		return
-	var local: Vector3 = avatar_pos[peer][1]
+	var seat := nearest_free_seat(s, avatar_pos[peer][1])
+	if seat != "":
+		_put_in_seat(peer, s.ship_id, seat)
+		_sync_crew.rpc(crew)
+
+
+## The free station nearest to where you stand, within reach ("" = none).
+## F always takes the one you stand closest to (QA: next to gunner 1 it used
+## to seat you as pilot).
+func nearest_free_seat(s: Node, local: Vector3) -> String:
+	var best := ""
+	var best_d := Interior.REACH
 	for seat in s.seats():
 		var center := Interior.tile_center(Interior.seat_tile(s, seat))
-		if Vector2(center.x - local.x, center.z - local.z).length() <= Interior.REACH and not seat_taken(s.ship_id, seat):
-			_put_in_seat(peer, s.ship_id, seat)
-			_sync_crew.rpc(crew)
-			return
+		var d := Vector2(center.x - local.x, center.z - local.z).length()
+		if d <= best_d and not seat_taken(s.ship_id, seat):
+			best_d = d
+			best = seat
+	return best
 
 
 @rpc("any_peer", "unreliable_ordered")
-func avatar_state(ship_id: int, local: Vector3, yaw: float) -> void:
+func avatar_state(ship_id: int, local: Vector3, yaw: float, job := "") -> void:
 	var peer := _sender()
 	if crew.has(peer) and crew[peer].walk == ship_id:
-		avatar_pos[peer] = [ship_id, local, yaw]
+		avatar_pos[peer] = [ship_id, local, yaw, job]
+
+
+## The job a walking crew member is doing, as their client reports it:
+## {} or {"kind", "label", "frac"} (shown as their pose and a small bar).
+func avatar_job(peer: int) -> Dictionary:
+	var e = avatar_pos.get(peer)
+	if e == null or e.size() < 4 or str(e[3]) == "":
+		return {}
+	var parts: PackedStringArray = str(e[3]).split("|")
+	if parts.size() < 3:
+		return {}
+	return {"kind": parts[0], "label": parts[1], "frac": float(parts[2])}
 
 
 @rpc("authority", "call_local", "reliable")
@@ -526,11 +583,13 @@ func work(ship_id: int, module: int, delta: float) -> void:
 		return
 	var local: Vector3 = avatar_pos[peer][1]
 	delta = minf(delta, 0.1)
+	# Fire, then breach, then a broken door, then the part (G's FIX order).
+	# Hazards first: a breach in a room with no machine in reach still seals.
+	if s.team == c.team and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
+		return
 	if _work_door(c, s, local, delta):
 		return
 	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
-		return
-	if s.team == c.team and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
 	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
 		return
@@ -564,7 +623,20 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	if a.is_empty() or a.module < 0:
 		_pickup.erase(peer)
 		return
-	if not a.hold and not first:
+	# Holds (take, plug, load) fill a bar; the action happens when it is full.
+	var need: float = a.get("time", 0.0)
+	if need > 0.0:
+		var key := "%s:%d" % [a.do, a.module]
+		if _pickup_key.get(peer, "") != key or first:
+			_pickup_key[peer] = key
+			_pickup[peer] = 0.0
+		_pickup[peer] = _pickup.get(peer, 0.0) + delta
+		if _pickup[peer] < need:
+			return
+		# Done. Taking and plugging repeat while held (carry lots, G answer
+		# 9); a tap-like action needs the key released first.
+		_pickup[peer] = 0.0 if a.do in ["take_cell", "plug", "econ_take"] else -INF
+	elif not first:
 		return   # taps act once per press
 	var m: int = a.module
 	var econ: Storage = storage
@@ -579,21 +651,23 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 				s.shield_power = minf(100.0, s.shield_power + Defs.CELL_POWER)
 			elif t == "pod":
 				s.pod_loaded = true
-			c.carry = 0
+			c.carry = maxi(0, int(c.get("carry", 0)) - 1)
 			log_event("cell_delivered", {"peer": peer, "to": t})
 		"take_cell":
-			_pickup[peer] = _pickup.get(peer, 0.0) + delta
-			if _pickup[peer] < Defs.CELL_PICKUP_TIME:
+			if c.get("item", {}).get("kind", "") == "extinguisher":
+				c["item"] = {}   # stowed back in its cabinet
+			if int(c.get("carry", 0)) >= Defs.CARRY_LOADS:
 				return
-			_pickup[peer] = 0.0
 			if s.has_method("cell_source_take") and not s.cell_source_take(m):
 				return
-			c.carry = 1
+			c.carry = int(c.get("carry", 0)) + 1
 		"take_ext":
 			c["item"] = {"kind": "extinguisher", "n": 1, "ship": s.ship_id, "from": m}
 		"put_ext":
 			c["item"] = {}
 		"econ_take":
+			if c.get("item", {}).get("kind", "") == "extinguisher":
+				c["item"] = {}   # stowed back in its cabinet
 			if not (econ and econ.pick_up(peer, s, m)):
 				return
 		"econ_put":
@@ -695,6 +769,7 @@ func lockdown(ship_id: int) -> void:
 			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED)
 	s.doors = d
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
+var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 
 
 ## Fire and thin air hurt crew inside (host).
@@ -740,6 +815,38 @@ var _pod_nodes: Dictionary = {}
 ## punches through the hull where it strikes (a breach) and drops you in that
 ## room. Point defence can shoot pods down. The defenders are warned. There
 ## is no way back: you fight on their turf until you die (FTL boarding).
+## Use on a teleporter, a docking spike or an open docking passage (Boarding).
+@rpc("any_peer", "reliable")
+func use_boarding() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	use_boarding_as(peer)
+
+
+func use_boarding_as(peer: int) -> void:
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	Boarding.use(self, peer, ships[c.walk], Interior.tile_of(avatar_pos[peer][1]))
+
+
+func sync_docks() -> void:
+	var v := []
+	for d in docks:
+		v.append([d.a, d.a_tile])
+		v.append([d.b, d.b_tile])
+	_sync_docks.rpc(v)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_docks(v: Array) -> void:
+	docks_view = v
+
+
 @rpc("any_peer", "reliable")
 func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if not multiplayer.is_server():
@@ -934,6 +1041,10 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
 	mat.emission_energy_multiplier = 2.5
 	m.material_override = mat
 	m.position = pos
+	if peer == multiplayer.get_unique_id():
+		_fx_root.add_child(m)   # your own pod: no name tag over your course
+		_pod_nodes[peer] = m
+		return
 	var tag := Label3D.new()
 	tag.text = "BOARDING POD"
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1016,7 +1127,7 @@ func _update_avatars() -> void:
 		var spd: float = a.get_meta("spd", 0.0)
 		spd = lerpf(spd, step * 0.4 / maxf(get_process_delta_time(), 0.001), 0.2)
 		a.set_meta("spd", spd)
-		var fixing: bool = peer == multiplayer.get_unique_id() and Input.is_key_pressed(Defs.KEY_FIX)
+		var fixing: bool = peer == multiplayer.get_unique_id() and controller != null and controller.key_down(Keybinds.key("fix"))
 		if fixing:
 			# Only when there is really something to fix where we stand.
 			var tl := Interior.tile_of(target)
@@ -1027,17 +1138,89 @@ func _update_avatars() -> void:
 			walked = 0.0
 			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
-		var tool: AudioStreamPlayer3D = a.get_node_or_null("RepairLoop")
-		if fixing and tool == null:
-			tool = Sfx.loop("repair_loop", a)
-			if tool:
-				tool.name = "RepairLoop"
-		elif not fixing and tool != null:
+		# Hands-on sounds: hiss at a fire, power tool on parts and breaches.
+		var loop_name := ""
+		if fixing:
+			var tf := Interior.tile_of(target)
+			var at_fire: bool = s.fires.has(tf)
+			for d in Interior.FLAT:
+				at_fire = at_fire or s.fires.has(tf + d)
+			loop_name = "extinguish_loop" if at_fire else "repair_loop"
+		var tool: AudioStreamPlayer3D = a.get_node_or_null("WorkLoop")
+		if tool != null and (loop_name == "" or str(tool.get_meta("name", "")) != loop_name):
+			tool.name = "WorkLoopOld"
 			tool.queue_free()
-		RoomArt.crew_pose(a.get_node("Body"), "work" if fixing else ("walk" if spd > 0.3 else "idle"), spd, Time.get_ticks_msec() / 1000.0)
+			tool = null
+		if loop_name != "" and tool == null:
+			tool = Sfx.loop(loop_name, a)
+			if tool:
+				tool.name = "WorkLoop"
+				tool.set_meta("name", loop_name)
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
-		a.get_node("Cell").visible = c.get("carry", 0) == 1
-		a.get_node("Ext").visible = c.get("item", {}).get("kind", "") == "extinguisher"
+		# What you carry is in your hands (v1): props rebuilt when the kind
+		# changes; R with empty hands brings out the repair tool; plugging a
+		# battery in pushes it forward as the bar fills.
+		var held := CrewProps.held_kind(c)
+		var held_n := CrewProps.held_count(c)
+		var was: String = str(a.get_meta("was_held", held))
+		var was_n: int = int(a.get_meta("was_n", held_n))
+		if was != held:
+			Sfx.play("pickup" if held != "" else ("plug_in" if was == "cell" else "put_down"), a.global_position)
+		elif held_n != was_n:
+			Sfx.play("pickup" if held_n > was_n else ("plug_in" if held == "cell" else "put_down"), a.global_position)
+		a.set_meta("was_held", held)
+		a.set_meta("was_n", held_n)
+		var local: bool = peer == multiplayer.get_unique_id()
+		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else avatar_job(peer)
+		if not local and not act.is_empty():
+			fixing = act.get("kind", "") in ["repair", "fire", "breach"]
+		var plugging: bool = held == "cell" and str(act.get("label", "")).begins_with("CHARGING")
+		var show := held
+		if show == "" and fixing:
+			show = "repair_tool"
+		var prop: Node3D = a.get_meta("prop") if a.has_meta("prop") and is_instance_valid(a.get_meta("prop")) else null
+		# The pile in your arms shows how many loads you carry; the one
+		# being plugged in goes forward alone in the hand.
+		var pile: int = 1 if (plugging or show == "repair_tool") else maxi(1, held_n)
+		var prop_key := "%s#%d" % [show, pile]
+		if prop != null and str(prop.get_meta("kind", "")) != prop_key:
+			prop = null
+		var body: Node3D = a.get_node("Body")
+		var now := Time.get_ticks_msec() / 1000.0
+		var pose := "walk" if spd > 0.3 else "idle"
+		var socket := "carry"
+		var amount := -1.0
+		if show == "repair_tool":
+			pose = "work"
+			socket = "hand_r"
+		elif show == "extinguisher":
+			pose = "extinguish" if fixing else pose
+			socket = "carry" if fixing else "hand_r"
+		elif plugging:
+			pose = "plug"
+			socket = "hand_r"
+			amount = clampf(float(act.get("frac", 0.0)), 0.0, 1.0)
+		elif show != "" and str(act.get("label", "")).begins_with("LOADING"):
+			pose = "carry"   # both hands in front while loading it in
+		elif show != "":
+			# Loads ride on the shoulder: they read from behind and above
+			# (close crew camera), Cosmoteer-style.
+			pose = "shoulder"
+			socket = "shoulder"
+		elif fixing:
+			pose = "work"
+		if prop == null and show != "":
+			prop = CrewProps.make_stack(show, pile)
+			prop.set_meta("kind", prop_key)
+			a.set_meta("prop", prop)
+		elif show == "":
+			a.set_meta("prop", null)
+		var held_node: Variant = a.get_meta("held_node") if a.has_meta("held_node") else null
+		if str(a.get_meta("socket", "")) != socket or held_node != prop:
+			RoomArt.crew_hold(body, prop, socket)
+			a.set_meta("socket", socket)
+			a.set_meta("held_node", prop)
+		RoomArt.crew_pose(body, pose, spd, now, amount)
 		# Basic scanners show rooms, not people.
 		a.visible = inside.detail >= 2
 
@@ -1047,50 +1230,12 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	var body := RoomArt.crew_figure(team)
 	body.name = "Body"
 	a.add_child(body)
-	var cell := MeshInstance3D.new()
-	cell.name = "Cell"
-	var cb := BoxMesh.new()
-	cb.size = Vector3(0.35, 0.5, 0.35)
-	cell.mesh = cb
-	var cm := StandardMaterial3D.new()
-	cm.albedo_color = Color("ffd54f")
-	cm.emission_enabled = true
-	cm.emission = Color("ffd54f")
-	cm.emission_energy_multiplier = 2.0
-	cell.material_override = cm
-	cell.position = Vector3(0, 0.1, -0.4)
-	cell.visible = false
-	a.add_child(cell)
-	# Fire extinguisher in hand: a red-orange bottle with a black nozzle.
-	var ext := MeshInstance3D.new()
-	ext.name = "Ext"
-	var em := CylinderMesh.new()
-	em.top_radius = 0.11
-	em.bottom_radius = 0.13
-	em.height = 0.55
-	ext.mesh = em
-	var xm := StandardMaterial3D.new()
-	xm.albedo_color = Color("e69f00")
-	xm.emission_enabled = true
-	xm.emission = Color("e69f00") * 0.4
-	ext.material_override = xm
-	ext.position = Vector3(0.32, 0.0, -0.3)
-	ext.visible = false
-	var noz := MeshInstance3D.new()
-	var nm := BoxMesh.new()
-	nm.size = Vector3(0.06, 0.06, 0.3)
-	noz.mesh = nm
-	noz.position = Vector3(0, 0.25, -0.12)
-	var nmat := StandardMaterial3D.new()
-	nmat.albedo_color = Color(0.05, 0.05, 0.05)
-	noz.material_override = nmat
-	ext.add_child(noz)
-	a.add_child(ext)
 	var tag := Label3D.new()
 	tag.text = str(Net.players.get(peer, "Crew"))
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = 1.3
 	tag.font_size = 32
+	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
 	a.add_child(tag)
 	return a
 
@@ -1185,6 +1330,79 @@ func ping_world_pos(p: Dictionary) -> Variant:
 
 # --- Host loop ------------------------------------------------------------------
 
+# --- Test lab (menu): where you start, and drills on your own ship ------------------
+
+## Test lab "Start as": pilot (the default seat), a gun seat, or on foot inside.
+func _lab_place() -> void:
+	var want: String = str(Net.settings.get("lab_seat", ""))
+	if want == "" or want == "helm" or not crew.has(1):
+		return
+	await get_tree().create_timer(0.5).timeout
+	var sid: int = crew[1].get("ship", 0)
+	if not ships.has(sid):
+		return
+	var s = ships[sid]
+	if want == "foot":
+		_put_on_foot(1, sid, Interior.tile_center(Interior.nearest_walkable(s, s.cells[maxi(0, s.types.find("helm"))])))
+		_sync_crew.rpc(crew)
+		return
+	for seat in s.seats():
+		if seat.begins_with("gun") and not seat_taken(sid, seat):
+			_put_in_seat(1, sid, seat)
+			_sync_crew.rpc(crew)
+			return
+
+
+var _lab_drill_t := 8.0
+
+## Test lab drills: keep giving the host's ship fires, breaches or broken
+## systems to fix. A new one starts 12 s after the last is handled.
+func _step_lab_drill(delta: float) -> void:
+	var drill: String = str(Net.settings.get("lab_drill", ""))
+	if drill == "" or not crew.has(1):
+		return
+	var sid: int = crew[1].get("ship", 0) if crew[1].get("ship", 0) != 0 else crew[1].get("walk", 0)
+	var s = ships.get(sid)
+	if s == null or not s.alive:
+		return
+	var busy: bool = not s.fires.is_empty() or not s.breaches.is_empty()
+	for i in s.types.size():
+		if not s.ghost[i] and s.hp[i] <= 0.0 and not Interior.is_structure(s.types[i]):
+			busy = true
+	if busy:
+		_lab_drill_t = 12.0
+		return
+	_lab_drill_t -= delta
+	if _lab_drill_t > 0.0:
+		return
+	_lab_drill_t = 12.0
+	var kinds: Array = ["fire", "breach", "broken"] if drill == "all" else [drill]
+	for kind in kinds:
+		var parts: Array = []
+		for i in s.types.size():
+			var hull: bool = Interior.is_structure(s.types[i])
+			if s.ghost[i] or s.hp[i] <= 0.0 or s.types[i] in ["helm", "reactor", "reactor_l"]:
+				continue
+			if (kind == "breach") == hull:
+				parts.append(i)
+		if parts.is_empty():
+			continue
+		var i: int = parts.pick_random()
+		var t: Vector3i = Interior.nearest_walkable(s, s.cells[i])
+		match kind:
+			"fire":
+				var f: Dictionary = s.fires.duplicate()
+				f[t] = 1.0
+				s.fires = f
+			"breach":
+				var b: Dictionary = s.breaches.duplicate()
+				b[t] = 0.0
+				s.breaches = b
+			"broken":
+				s.set_module_hp(i, 0.0)
+	log_event("lab_drill", {"kind": drill})
+
+
 func _physics_process(delta: float) -> void:
 	_step_projectile_visuals(delta)
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
@@ -1193,23 +1411,24 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_time += delta
+	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
 		if not _has_human(id):
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				if seat == "helm" and not s.autopilot.is_empty() and s.lock_ok(self):
-					s.inputs[seat] = s.autopilot   # holds the pilot's preferred spot
+				if seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
+					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				else:
-					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
+					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
 		for seat in s.seats():
 			if seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
-		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
 		if match_rules:
 			match_rules.before_simulate(s, delta)
 		s.assign_control()
@@ -1223,11 +1442,13 @@ func _physics_process(delta: float) -> void:
 		s.pack_interior()
 		_collide_rocks(s)
 	ShipSystems.collide_ships(self)
+	Boarding.step(self, delta)
 	_hurt_crew_inside(delta)
 	if economy:
 		economy.step(delta)
 	if storage:
 		storage.step(delta)
+	_shot_interactions(delta)
 	_step_projectiles(delta)
 	_step_pods(delta)
 	_broadcast_avatars(delta)
@@ -1248,7 +1469,7 @@ func _crew_aboard(s: Node) -> int:
 		var c: Dictionary = crew[p]
 		if c.team == s.team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id):
 			n += 1
-	if _bots_allowed(s.team) or _dummy_crew(s.team):
+	if _bots_allowed(s.team, s) or _dummy_crew(s.team):
 		for seat in s.seats():
 			if not seat_taken(s.ship_id, seat):
 				n += 1
@@ -1287,10 +1508,22 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 		_tile_notice.rpc_id(peer, title, note)
 
 
-func _bots_allowed(team: int) -> bool:
+func _team_has_humans(team: int) -> bool:
+	for p in crew:
+		if crew[p].team == team:
+			return true
+	return false
+
+
+func _bots_allowed(team: int, ship: Node = null) -> bool:
 	var mode: int = Net.settings.get("bots", 1)
 	if team >= 4:
 		return true   # pirates and other NPCs always fly themselves
+	# Galaxy matches: whole bot teams only when the lobby asks for them
+	# ("Bot teams", off by default; G 2026-12-09 Q39). Their bases still
+	# have staff on the guns.
+	if match_rules and not bool(Net.settings.get("galaxy_bots", false)) and not _team_has_humans(team):
+		return ship != null and match_rules.is_base(ship)
 	if mode == 0:
 		return false
 	if mode == 1:
@@ -1346,6 +1579,11 @@ func _step_respawns(delta: float) -> void:
 			crew[peer].dead -= delta
 			if crew[peer].dead <= 0.0:
 				crew[peer].dead = 0.0
+				var wait := _home_rebuild_wait(peer)
+				if wait > 0.0:
+					crew[peer].dead = wait   # your own ship is being rebuilt: respawn in it, not in a random other class
+					changed = true
+					continue
 				if not _seat_anywhere(peer):
 					crew[peer].dead = 1.0  # No free seat yet: try again shortly.
 				changed = true
@@ -1364,14 +1602,19 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var id := _next_proj_id
 	_next_proj_id += 1
+	sim_fired[weapon] = sim_fired.get(weapon, 0) + 1
 	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos)
 	var target := 0
+	var module := -1
 	if w.has("homing"):
 		target = aim_ship
+		# Missiles home on the PART the shooter aimed at (G Q20).
+		if aim_ship == ship.target_id:
+			module = ship.target_module
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
-		"target": target, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
-	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat)
+		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
 
 
 func _nearest_enemy(team: int, pos: Vector3) -> int:
@@ -1409,6 +1652,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+				sim_rock_hits += 1
 				hit = true
 				break
 		for sid in ships:
@@ -1432,6 +1676,7 @@ func _step_projectiles(delta: float) -> void:
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0)
 				ShipSystems.on_shield_hit(self, p, s, arc)
+				sim_shield_hits += 1
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
@@ -1455,19 +1700,154 @@ func _step_projectiles(delta: float) -> void:
 					hit = true
 			if hit:
 				break
-		if not hit and p.life <= 0.0 and p.near < 40.0:
+		if not hit and p.life <= 0.0 and w.has("homing"):
+			# Missiles that found nothing in time pop where they are (G Q20).
+			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+		elif not hit and p.life <= 0.0 and p.near < 40.0:
 			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
 			_projectiles.erase(id)
 			_end_proj_visual.rpc(id)
 
 
+## Shots meet in flight (G 2026-12-09 Q19). Weapon types mostly ignore each
+## other, with these exceptions: bullets destroy laser bolts; lasers and
+## bullets pop missiles and are stopped by them unless the missile is small
+## next to the shot; lasers and EMP pass each other; bullets and missiles
+## destroy EMP shots. Only shots of different teams meet.
+const SHOT_MEET_RADIUS := 1.2
+## A shot flies on through a missile it pops when the missile had less than
+## this share of the shot's damage in hit points ("depending on the missile size").
+const SHOT_PASS_SHARE := 0.25
+var sim_shots_met := 0
+
+
+static func shot_class(weapon: String) -> String:
+	if weapon in ["emp", "stunner"]:
+		return "emp"
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	if w.get("pod_like", false):
+		return ""
+	match int(w.type):
+		Defs.Dmg.BALLISTIC:
+			return "bullet"
+		Defs.Dmg.LASER:
+			return "laser"
+		Defs.Dmg.ROCKET:
+			return "missile" if w.has("hp") else ""
+	return ""
+
+
+## What happens when shot a meets shot b: [a dies, b dies, damage to a, damage to b].
+static func shot_meet(ca: String, cb: String) -> Array:
+	match [ca, cb]:
+		["bullet", "laser"]:
+			return [false, true]
+		["laser", "bullet"]:
+			return [true, false]
+		["bullet", "emp"], ["missile", "emp"]:
+			return [false, true]
+		["emp", "bullet"], ["emp", "missile"]:
+			return [true, false]
+		["bullet", "missile"], ["laser", "missile"]:
+			return ["hits", "hit"]
+		["missile", "bullet"], ["missile", "laser"]:
+			return ["hit", "hits"]
+	return []
+
+
+func _shot_interactions(delta: float) -> void:
+	if _projectiles.size() < 2:
+		return
+	var ids: Array = []
+	var cls := {}
+	for id in _projectiles:
+		var c := shot_class(_projectiles[id].weapon)
+		if c != "":
+			ids.append(id)
+			cls[id] = c
+	var dead := {}
+	for x in ids.size():
+		var ia = ids[x]
+		if dead.has(ia):
+			continue
+		var pa: Dictionary = _projectiles[ia]
+		for y in range(x + 1, ids.size()):
+			var ib = ids[y]
+			if dead.has(ib) or dead.has(ia):
+				continue
+			var pb: Dictionary = _projectiles[ib]
+			if pa.team == pb.team:
+				continue
+			var rule := shot_meet(cls[ia], cls[ib])
+			if rule.is_empty():
+				continue
+			# Closest approach during this tick (fast bolts must not tunnel).
+			var rp: Vector3 = pb.pos - pa.pos
+			var rv: Vector3 = pb.vel - pa.vel
+			if rp.length() > rv.length() * delta + SHOT_MEET_RADIUS * 3.0:
+				continue
+			var t := 0.0
+			if rv.length_squared() > 0.0001:
+				t = clampf(-rp.dot(rv) / rv.length_squared(), 0.0, delta)
+			var reach := SHOT_MEET_RADIUS * (2.0 if "missile" in [cls[ia], cls[ib]] else 1.0)
+			if (rp + rv * t).length() > reach:
+				continue
+			var at: Vector3 = pa.pos + pa.vel * t
+			var kill_a := false
+			var kill_b := false
+			if rule[0] is bool:
+				kill_a = rule[0]
+				kill_b = rule[1]
+			else:
+				# One is a missile: the other shot hurts it and is stopped
+				# unless the missile was small next to it.
+				var m: Dictionary = pa if rule[0] == "hit" else pb
+				var s: Dictionary = pb if rule[0] == "hit" else pa
+				var dmg: float = Defs.WEAPONS[s.weapon].damage
+				var stop: bool = m.hp >= dmg * SHOT_PASS_SHARE
+				m.hp -= dmg
+				var m_dies: bool = m.hp <= 0.0
+				kill_a = (m_dies if is_same(m, pa) else stop)
+				kill_b = (m_dies if is_same(m, pb) else stop)
+			if kill_a or kill_b:
+				sim_shots_met += 1
+				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false)
+				log_event("shots_met", {"a": pa.weapon, "b": pb.weapon})
+			if kill_a:
+				dead[ia] = true
+			if kill_b:
+				dead[ib] = true
+	for id in dead:
+		_projectiles.erase(id)
+		_end_proj_visual.rpc(id)
+
+
 func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if not w.has("homing") or not ships.has(p.target):
 		return
-	var t = ships[p.target]
-	var want: Vector3 = (t.global_position - p.pos).normalized() * Clarity.speed(w)
-	p.vel = p.vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
+	p.vel = steer_missile(ships[p.target], int(p.get("module", -1)), p.pos, p.vel, w, delta)
+
+
+## Cosmoteer-style missile flight (G Q20): constant speed, the nose turns
+## toward the aimed part at most "homing" radians per second, so a fast,
+## sharp-turning ship can dodge. Falls back to the ship's centre when the
+## part is gone. Host and every peer's visual use the same maths.
+static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float) -> Vector3:
+	var aim: Vector3 = t.global_position
+	if module >= 0 and module < t.hp.size() and t.hp[module] > 0.0:
+		aim = t.global_transform * t.cell_pos(module)
+	var speed: float = Clarity.speed(w)
+	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
+	var want: Vector3 = (aim - pos).normalized()
+	var ang := cur.angle_to(want)
+	if ang < 0.0001:
+		return want * speed
+	var step := minf(ang, float(w.homing) * delta)
+	var axis := cur.cross(want)
+	if axis.length_squared() < 0.000001:
+		axis = Vector3.UP
+	return cur.rotated(axis.normalized(), step) * speed
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
@@ -1515,7 +1895,7 @@ func point_defense(ship: Node, module: int) -> float:
 # --- Visual effects (all peers) ---------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String) -> void:
+func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -1529,6 +1909,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("vel", vel)
 	m.set_meta("weapon", weapon)
 	m.set_meta("target", target)
+	m.set_meta("module", module)
 	m.set_meta("owner", owner)
 	m.set_meta("rel", rel)
 	_fx_root.add_child(m)
@@ -1552,8 +1933,7 @@ func _step_projectile_visuals(delta: float) -> void:
 		var vel: Vector3 = m.get_meta("vel")
 		var w: Dictionary = Defs.WEAPONS[m.get_meta("weapon")]
 		if w.has("homing") and ships.has(m.get_meta("target")):
-			var want: Vector3 = (ships[m.get_meta("target")].global_position - m.position).normalized() * Clarity.speed(w)
-			vel = vel.lerp(want, clampf(w.homing * delta, 0.0, 1.0))
+			vel = steer_missile(ships[m.get_meta("target")], int(m.get_meta("module", -1)), m.position, vel, w, delta)
 			m.set_meta("vel", vel)
 		m.position += vel * delta
 		if vel.length() > 0.1 and absf(vel.normalized().dot(Vector3.UP)) < 0.99:
@@ -1565,6 +1945,7 @@ const IMPACT_HULL := 0
 const IMPACT_SHIELD := 1
 const IMPACT_ROCK := 2
 const IMPACT_MISS := 3
+const IMPACT_SHOT := 4   # two shots met in flight (G Q19)
 const REL_ME := 0
 const REL_CREW := 1
 const REL_ALLY := 2
@@ -1625,6 +2006,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
+		IMPACT_SHOT:
+			_flash(pos, Color(1.0, 0.85, 0.5), (1.1 * big) * Clarity.FX, 0.3)
+			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
+			Sfx.play("hit_shield", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -1909,12 +2294,14 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 			pos = Interior.move(own, pos, dir.normalized() * 0.1, true)
 			through = through or Interior.tile_of(pos) == dt[1]
 		if not through:
-			fails.append("crew could not get through a door from beside it")
+			fails.append("crew could not get through a door from beside it (%s -> %s, start %s end %s, types %s)" % [str(dt[0]), str(dt[1]), str(start), str(pos), str(Interior.tiles(own).get(dt[0], []).map(func(i): return own.types[i])) + str(Interior.tiles(own).get(dt[1], []).map(func(i): return own.types[i]))])
 		break
 	if not hatchless.is_empty():
 		var c := Interior.tile_center(hatchless[0])
 		if Interior.climb(own, c, 1) != c:
 			fails.append("climbed between decks with no deck hatch")
+	for problem in FloorPlan.audit():
+		fails.append("floor plan " + problem)
 	for design_name in Designs.ORDER:
 		var d := DesignLib.get_design(design_name)
 		var lost: Array = Doorways.unreachable(d.cells, Doorways.of_design(d))
@@ -2028,6 +2415,12 @@ func _run_crew_test() -> void:
 		use_item(own.ship_id, 1.0 / 60.0, i == 0)
 	if crew[1].get("carry", 0) != 1:
 		fails.append("no power cell taken at the reactor")
+	# Carry lots (G answer 9): keep holding to take more, up to CARRY_LOADS.
+	for i in ceili(Defs.CELL_PICKUP_TIME * 60.0) * (Defs.CARRY_LOADS + 1) + 10:
+		use_item(own.ship_id, 1.0 / 60.0, false)
+	if int(crew[1].get("carry", 0)) != mini(Defs.CARRY_LOADS, int(Supply.REACTOR_STORE)):
+		fails.append("holding USE at the reactor took %d batteries, wanted %d" % [int(crew[1].get("carry", 0)), mini(Defs.CARRY_LOADS, int(Supply.REACTOR_STORE))])
+	crew[1].carry = 1
 	var gun := -1
 	for i in own.types.size():
 		if Supply.kind(own.types[i]) == "energy" and Defs.MODULES[own.types[i]].has("weapon") and own.cells[i].y == 0:
@@ -2040,8 +2433,12 @@ func _run_crew_test() -> void:
 	if ga.get("do", "") != "plug" or not Defs.MODULES[own.types[ga.module]].has("weapon"):
 		fails.append("carrying a cell, USE does not plug it into the gun: %s" % ga)
 	use_item(own.ship_id, 1.0 / 60.0, true)
+	if crew[1].carry != 1:
+		fails.append("a tap plugged the battery in: plugging is a hold with a bar (vision Q14)")
+	for i in ceili(Defs.CELL_PLUG_TIME * 60.0) + 2:
+		use_item(own.ship_id, 1.0 / 60.0, false)
 	if own.store[gun] < 1.0 or crew[1].carry != 0:
-		fails.append("battery not delivered to the gun")
+		fails.append("battery not delivered to the gun after holding G")
 	# Medbay heals.
 	var mb: int = own.types.find("medbay")
 	var mc: Vector3i = own.cells[mb]
@@ -2220,6 +2617,8 @@ func _take_screenshots(prefix: String) -> void:
 		if a == "--help" and controller:
 			controller._show_help = true
 	for a in OS.get_cmdline_user_args():
+		if a == "--gun-pov":
+			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view
 		if a.begins_with("--seat="):
 			await get_tree().create_timer(1.0).timeout
 			var me := multiplayer.get_unique_id()
@@ -2242,6 +2641,13 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
+		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
+			# Killcam test: die after the fight has been running a while.
+			var me1 := multiplayer.get_unique_id()
+			if crew.has(me1) and ships.has(crew[me1].ship):
+				if controller and controller._fx:
+					controller._fx.last_shooter = _nearest_enemy(crew[me1].team, ships[crew[me1].ship].global_position)
+				_kill(me1)
 		if i == 0:
 			var me := multiplayer.get_unique_id()
 			if crew.has(me) and ships.has(crew[me].ship):
@@ -2253,7 +2659,18 @@ func _take_screenshots(prefix: String) -> void:
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
 					sc.types[sc.types.find("hull")] = "deep_scanner"
-				if "--shot-dead" in OS.get_cmdline_user_args():
+				if "--shot-pod" in OS.get_cmdline_user_args() and ships[crew[me].ship].types.has("pod"):
+					# Boarding pod view test: launch at the nearest enemy.
+					var ps = ships[crew[me].ship]
+					var foe = ships.get(_nearest_enemy(crew[me].team, ps.global_position))
+					var pb: int = ps.types.find("pod")
+					var aim: Vector3 = (foe.global_position - ps.global_position) if foe else -ps.global_basis.z
+					if controller:
+						var an := aim.normalized()
+						controller._aim_yaw = atan2(-an.x, -an.z)
+						controller._aim_pitch = asin(clampf(an.y, -1.0, 1.0))
+					_launch(me, crew[me], ps, pb, aim.normalized())
+				elif "--shot-dead" in OS.get_cmdline_user_args():
 					# Death view test: the nearest enemy "killed" us.
 					var foe := _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)
 					if controller and controller._fx:
@@ -2274,6 +2691,41 @@ func _take_screenshots(prefix: String) -> void:
 									break
 						if arg.begins_with("--zoom=") and controller:
 							controller._zoom = float(arg.trim_prefix("--zoom="))
+						# --shot-carry=KIND puts a battery ("cell") or goods in your hands;
+						# --shot-bar=F shows the hold bar at F (crew v1 review shots).
+						if arg.begins_with("--shot-carry="):
+							# KIND:N carries N loads (G answer 9), e.g. cell:4.
+							var kind := arg.trim_prefix("--shot-carry=").get_slice(":", 0)
+							var cnt := maxi(1, int(arg.get_slice(":", 1))) if arg.contains(":") else 1
+							var mine = crew.get(multiplayer.get_unique_id())
+							if mine != null:
+								if kind == "cell":
+									mine.carry = cnt
+								else:
+									mine["item"] = {"kind": kind, "n": Items.per_hand(kind) * cnt, "ship": sh.ship_id, "from": -1}
+							for k in sh.types.size():
+								if Supply.kind(sh.types[k]) != "" and k < sh.store.size() and k % 2 == 0:
+									sh.store[k] = sh.store_max[k] * 0.3
+							Supply.pack(sh)
+						if arg.begins_with("--crew-playtest="):
+							var pt: Node = preload("res://scripts/dev/crew_playtest.gd").new()
+							pt.arena = self
+							pt.seconds = float(arg.trim_prefix("--crew-playtest="))
+							for a2 in OS.get_cmdline_user_args():
+								if a2.begins_with("--crew-playtest-out="):
+									pt.out_dir = a2.trim_prefix("--crew-playtest-out=")
+							Supply.drain_energy(sh, 0.7)
+							Supply.pack(sh)
+							add_child(pt)
+							return
+						if arg == "--solids-check" and sh.interior:
+							# Dev: where a body standing on each room's centre is pushed.
+							for k in sh.types.size():
+								var tc := Interior.tile_center(sh.cells[k])
+								var po: Vector3 = sh.interior.push_out(tc)
+								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
+						if arg.begins_with("--shot-bar=") and controller:
+							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
 						if arg.begins_with("--yaw=") and controller:
 							controller._walk_yaw = float(arg.trim_prefix("--yaw="))
 						if arg.begins_with("--air=") :

@@ -6,14 +6,14 @@ extends "res://scripts/dev/systems_test.gd"
 
 const W_DESIGNS := {
 	# A cannon on the nose (gun1), outward = forward.
-	"ArcTest": {"name": "ArcTest", "layers": {0: ["h C1h ", "h H h ", "T R T "]}},
+	"ArcTest": {"name": "ArcTest", "layers": {0: ["h C1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	# Heavy laser blaster (1x2) on the nose.
-	"TwinTest": {"name": "TwinTest", "layers": {0: ["h w1h ", "h + h ", "h H h ", "T R T "]}},
-	"Wall": {"name": "Wall", "layers": {0: ["h h h ", "h h h ", "h h h ", "h H h ", "T R T "]}},
-	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # ", "h h h ", "h h h ", "h H h ", "T R T "]}},
-	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h ", "h H h ", "T R T "]}},
-	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lp", "h H h ", "T R T "]}},
-	"Flak": {"name": "Flak", "layers": {0: ["h a h ", "h + h ", "h H h ", "T R T "]}},
+	"TwinTest": {"name": "TwinTest", "layers": {0: ["h w1h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"Wall": {"name": "Wall", "layers": {0: ["h h h h ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # # ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lph ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
 
@@ -108,6 +108,9 @@ func _run() -> void:
 	var fwd: Vector3 = -a.global_basis.z
 	_check(Gunnery.gun_dir(a, g) == Vector3(0, 0, -1), "a nose gun faces forward")
 	_check(Gunnery.can_bear(a, g, fwd) == "", "nose cannon bears forward")
+	# Enemy ahead: prediction names it (before the shots below can break it).
+	var ph0: Dictionary = Gunnery.predict_hit(a, g, fwd)
+	_check(ph0.enemy and ph0.ship_id == b.ship_id and ph0.module >= 0 and ph0.in_arc, "aim prediction finds the enemy part ahead (%s)" % str(ph0))
 	_check(Gunnery.can_bear(a, g, a.global_basis.x) == "arc", "cannon (57 deg) cannot fire sideways")
 	_check(Gunnery.can_bear(a, g, (fwd + a.global_basis.x * 0.5).normalized()) == "", "cannon fires 27 deg off its nose")
 	a.facing_of[g] = "back"
@@ -125,9 +128,6 @@ func _run() -> void:
 	_check(arena._projectiles.size() == 1, "in arc the same click fires (%d shots)" % arena._projectiles.size())
 	await _frames(20)
 	_check(a.bearing.get("gun1", [0, 0]) == [1, 1], "ship.bearing says 1/1 guns in arc (%s)" % str(a.bearing.get("gun1")))
-	# Enemy ahead: prediction names it.
-	ph = Gunnery.predict_hit(a, g, fwd)
-	_check(ph.enemy and ph.ship_id == b.ship_id and ph.module >= 0 and ph.in_arc, "aim prediction finds the enemy part ahead")
 
 	# --- Pierce and armour soak.
 	pr = await _two("ArcTest", "Wall", 1)
@@ -237,7 +237,8 @@ func _run() -> void:
 			a.store[k] = 0.0
 	a.velocity = Vector3.ZERO
 	await _frames(30)
-	_check(a.velocity.length() < 0.01, "empty thrusters give no thrust")
+	# G Q15: with no working thruster a ship only drifts (Defs.DRIFT_ACCEL).
+	_check(a.velocity.length() <= Defs.DRIFT_ACCEL * 0.5 + 0.05, "empty thrusters give no thrust, only the slow drift (%.2f m/s)" % a.velocity.length())
 
 	# --- Pilot guns: forward only, fire from the cockpit battery.
 	await _clear()
@@ -294,26 +295,165 @@ func _run() -> void:
 	a._hurt(th, 9999.0, arena)
 	_check(_hp(a) < near_hp - 1.0, "a dying thruster pops and dents its neighbours")
 
+	# --- Shots meet in flight (G Q19).
+	await _clear()
+	arena._projectiles.clear()
+	var sa := _spawn_w(0, "LaserTest", Vector3(0, 400, 0))
+	var sb := _spawn_w(1, "LaserTest", Vector3(0, 400, -3000))
+	await _frames(2)
+	var meet := func(wa: String, wb: String) -> Array:
+		arena._projectiles.clear()
+		var ia: int = arena._next_proj_id
+		arena.fire(sa, wa, Vector3(80, 600, 0), Vector3(0, 0, -Clarity.speed(Defs.WEAPONS[wa])))
+		var ib: int = arena._next_proj_id
+		arena.fire(sb, wb, Vector3(80, 600, -90), Vector3(0, 0, Clarity.speed(Defs.WEAPONS[wb])))
+		await _frames(30)
+		return [arena._projectiles.has(ia), arena._projectiles.has(ib)]
+	var mr: Array = await meet.call("cannon", "laser")
+	_check(mr == [true, false], "a bullet destroys a laser bolt and flies on (%s)" % str(mr))
+	mr = await meet.call("laser", "emp")
+	_check(mr == [true, true], "lasers and EMP shots pass each other (%s)" % str(mr))
+	mr = await meet.call("cannon", "emp")
+	_check(mr == [true, false], "a bullet destroys an EMP shot (%s)" % str(mr))
+	mr = await meet.call("cannon_l", "rocket_lite")
+	_check(mr == [true, false], "a heavy shell pops a small missile and flies on (%s)" % str(mr))
+	mr = await meet.call("laser_lite", "rocket_l")
+	_check(mr == [false, false], "a bolt that pops a big missile is stopped by it (%s)" % str(mr))
 
-## --arc-report: for every preset, how many guns can fire straight along their
-## facing (blocked ones face into their own hull). Info for the builder.
+	# --- Missiles (G Q20): home on the aimed part, limited turn rate.
+	var wr: Dictionary = Defs.WEAPONS.rocket
+	var part := 0
+	for i in sb.types.size():
+		if sb.global_transform * sb.cell_pos(i) != sb.global_position:
+			part = i
+	var part_at: Vector3 = sb.global_transform * sb.cell_pos(part)
+	var mpos: Vector3 = sb.global_position + Vector3(0, 0, 200)
+	var mvel: Vector3 = Vector3(0, 0, -Clarity.speed(wr))
+	for k in 60:
+		mvel = arena.steer_missile(sb, part, mpos, mvel, wr, 1.0 / 60.0)
+		mpos += mvel * (1.0 / 60.0)
+	_check(mvel.normalized().dot((part_at - mpos).normalized()) > 0.99, "a missile steers at the part it was aimed at")
+	var side: Vector3 = arena.steer_missile(sb, part, sb.global_position + Vector3(0, 0, 100), Vector3(Clarity.speed(wr), 0, 0), wr, 0.1)
+	_check(Vector3.RIGHT.angle_to(side.normalized()) <= float(wr.homing) * 0.1 + 0.001, "a missile turns at most its homing rate (dodgeable)")
+
+	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
+	await _clear()
+	var bd := DesignLib.normalize(W_DESIGNS["Wall"])
+	var front := []
+	for c in bd.cells:
+		if c[0] == "hull" and c[3] == 0:
+			front.append(c)
+	front[0][0] = "teleporter"
+	front[1][0] = "dock_spike"
+	front[1][5] = "front"
+	var bid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": bid, "team": 0, "design": "BoardTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	var bs = arena.ships[bid]
+	var bt := _spawn(1, "Wall", Vector3(0, 400, -30), 0.0)
+	await _frames(3)
+	bs.target_id = bt.ship_id
+	var tp: int = bs.types.find("teleporter")
+	var spk: int = bs.types.find("dock_spike")
+	var peer := 990
+	var put_at := func(s: Node, tile: Vector3i) -> void:
+		arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+		arena.avatar_pos[peer] = [s.ship_id, Interior.tile_center(tile), 0.0]
+	put_at.call(bs, bs.cells[tp])
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bt.ship_id, "the teleporter beams you aboard the locked enemy")
+	_check(bs.store[tp] <= bs.store_max[tp] - 1.0, "a beam costs a battery segment")
+	# A shield facing us blocks the beam; the big teleporter passes one small shield.
+	var sh := _spawn(1, "Shell", Vector3(0, 400, -60), PI)
+	await _frames(3)
+	bs.target_id = sh.ship_id
+	_check(Boarding.teleport_block(bs, tp, sh).begins_with("A shield"), "a shield in the line of sight blocks the teleporter")
+	bs.types[tp] = "teleporter_l"
+	_check(Boarding.teleport_block(bs, tp, sh) == "", "the big teleporter gets through one small shield")
+	bs.types[tp] = "teleporter"
+	sh.queue_free()
+	arena.ships.erase(sh.ship_id)
+	# Docking spike: pierces, locks the ships, passage both ways, then parts.
+	bs.target_id = bt.ship_id
+	var bt_hp: float = _hp(bt)
+	put_at.call(bs, bs.cells[spk])
+	arena.use_boarding_as(peer)
+	_check(arena.docks.size() == 1 and _hp(bt) < bt_hp, "the docking spike pierces the enemy and docks")
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bt.ship_id, "you cross the docking passage")
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bs.ship_id, "and back the other way")
+	await get_tree().create_timer(Boarding.SPIKE_OPEN + 0.6).timeout
+	_check(arena.docks.is_empty(), "the spike tears loose after %d s" % int(Boarding.SPIKE_OPEN))
+	arena.crew.erase(peer)
+
+
+## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
+## "thrusters being allowed to point into the ship" was a bare-minimum fail).
+## Per preset: each gun's arc cone sampled for own-part blocking (centre line
+## must be clear, at least ARC_MIN_CLEAR of the cone open), pilot guns clear
+## ahead, thruster exhaust clear, DesignLib.check errors. Prints one line per
+## preset and AUDIT PASS/FAIL; quits 1 on failure.
+const ARC_MIN_CLEAR := 0.5
+
 static func arc_report(arena_node: Node) -> void:
 	var base := Vector3(0, 900, 0)
+	var bad_total := 0
+	var hard_words := ["faces into its own hull", "exhaust", "buried", "blocked by a part in front"]
 	for name in DesignLib.names():
 		var d: Dictionary = DesignLib.get_design(name)
+		var problems := []
+		var chk: Dictionary = DesignLib.check(d)
+		for e in chk.errors:
+			problems.append("ERROR " + e)
+		for w in chk.warnings:
+			for hw in hard_words:
+				if hw in w:
+					problems.append(w)
+					break
 		var id: int = arena_node._next_ship_id
 		arena_node._next_ship_id += 1
 		arena_node._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": d, "slot": 0, "pos": base, "yaw": 0.0})
 		var s = arena_node.ships[id]
 		var n := 0
-		var bad := []
+		var cover_sum := 0.0
 		for i in s.types.size():
-			if not Defs.MODULES[s.types[i]].has("weapon"):
+			if not Defs.MODULES[s.types[i]].has("weapon") or s.hp[i] <= 0.0:
 				continue
 			n += 1
-			var dir: Vector3 = s.global_basis * Gunnery.gun_dir(s, i)
-			if Gunnery.blocker(s, i, dir) >= 0:
-				bad.append("%s@%s" % [s.types[i], str(s.cells[i])])
-		print("ARC %-14s guns %2d blocked %2d %s" % [name, n, bad.size(), ", ".join(bad)])
+			var cov := arc_clear(s, i)
+			cover_sum += cov.y
+			if cov.x > 0.5:
+				problems.append("%s@%s centre line blocked by own part" % [s.types[i], str(s.cells[i])])
+			elif cov.y < ARC_MIN_CLEAR:
+				problems.append("%s@%s only %d%% of its arc is clear" % [s.types[i], str(s.cells[i]), roundi(cov.y * 100.0)])
+		print("AUDIT %-14s guns %2d  mean arc clear %3d%%  %s" % [name, n, roundi(100.0 * cover_sum / maxf(1.0, n)),
+			"OK" if problems.is_empty() else "FAIL: " + "; ".join(problems)])
+		bad_total += 0 if problems.is_empty() else 1
 		arena_node.ships.erase(id)
 		s.queue_free()
+	print("AUDIT %s (%d presets failing)" % ["PASS" if bad_total == 0 else "FAIL", bad_total])
+	arena_node.set_meta("audit_failed", bad_total > 0)
+
+
+## Gun i: x = 1 if its centre line is blocked, y = share of its cone (sampled)
+## that no own part blocks.
+static func arc_clear(s: Node, i: int) -> Vector2:
+	var f: Vector3 = Gunnery.gun_dir(s, i)
+	var arc := deg_to_rad(minf(Gunnery.arc_deg(s.types[i]), 179.0))
+	var side := f.cross(Vector3.UP if absf(f.y) < 0.9 else Vector3.RIGHT).normalized()
+	var up := side.cross(f).normalized()
+	var total := 0
+	var clear := 0
+	var centre := 1.0 if Gunnery.blocker(s, i, s.global_basis * f) >= 0 else 0.0
+	for ring in [0.33, 0.66, 1.0]:
+		for k in 12:
+			var a := TAU * k / 12.0
+			var off := (side * cos(a) + up * sin(a) * Defs.ARC_VERTICAL) * tan(arc * ring) if arc * ring < 1.5 else (side * cos(a) + up * sin(a)) * 10.0
+			var dir: Vector3 = (f + off).normalized()
+			if not Gunnery.in_arc(s, i, s.global_basis * dir):
+				continue
+			total += 1
+			if Gunnery.blocker(s, i, s.global_basis * dir) < 0:
+				clear += 1
+	return Vector2(centre, float(clear) / maxf(1.0, float(total)))

@@ -9,10 +9,10 @@ class_name Items
 ## in the economy's value scale (Ferrite = 1).
 
 const KINDS := {
-	"ferrite_ore":   {"name": "Ferrite ore",   "per_square": 15, "per_hand": 15, "shape": "square",  "color": Color("6f747a"), "value": 1.0, "material": "ferrite"},
-	"volatiles_ore": {"name": "Volatiles ice", "per_square": 15, "per_hand": 15, "shape": "droplet", "color": Color("5a4224"), "value": 2.0, "material": "volatiles"},
-	"ferrite":       {"name": "Ferrite",       "per_square": 45, "per_hand": 15, "shape": "square",  "color": Color("9aa0a6"), "value": 1.0, "material": "ferrite"},
-	"volatiles":     {"name": "Volatiles",     "per_square": 45, "per_hand": 15, "shape": "droplet", "color": Color("7a5a30"), "value": 2.0, "material": "volatiles"},
+	"ferrite_ore":   {"name": "Ferrite ore",   "per_square": 10, "per_hand": 10, "shape": "square",  "color": Color("6f747a"), "value": 1.0, "material": "ferrite"},
+	"volatiles_ore": {"name": "Volatiles ice", "per_square": 10, "per_hand": 10, "shape": "droplet", "color": Color("5a4224"), "value": 2.0, "material": "volatiles"},
+	"ferrite":       {"name": "Ferrite",       "per_square": 40, "per_hand": 20, "shape": "square",  "color": Color("9aa0a6"), "value": 1.0, "material": "ferrite"},
+	"volatiles":     {"name": "Volatiles",     "per_square": 40, "per_hand": 20, "shape": "droplet", "color": Color("7a5a30"), "value": 2.0, "material": "volatiles"},
 	"shell":         {"name": "shells",        "per_square": 5,  "per_hand": 5,  "shape": "bullet",  "color": Color("d6b25e"), "value": 7.0},
 	"rocket":        {"name": "rockets",       "per_square": 2,  "per_hand": 1,  "shape": "rocket",  "color": Color("e0e0e0"), "value": 15.0},
 	"battery":       {"name": "battery",       "per_square": 2,  "per_hand": 1,  "shape": "battery", "color": Color("56b4e9"), "value": 0.0},

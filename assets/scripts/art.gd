@@ -16,7 +16,11 @@ const KEYS := ["body", "metal", "glow", "barrel", "barrel_metal", "barrel_glow",
 const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tractor": Vector3i(3, 1, 3),
 	"storage_l": Vector3i(2, 1, 2), "jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3),
 	"laser_m": Vector3i(1, 1, 2), "cannon_m": Vector3i(1, 1, 2), "rocket_m": Vector3i(1, 1, 2), "pd_l": Vector3i(1, 1, 2),
-	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2), "control_l": Vector3i(2, 1, 2)}
+	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2), "control_l": Vector3i(2, 1, 2),
+	# multi-cell rooms (builder-3d sizes): one model spans the whole footprint
+	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
+	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "clone": Vector3i(1, 1, 2), "medbay": Vector3i(2, 1, 2),
+	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
@@ -302,6 +306,14 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		var plume := ThrusterPlume.new()
 		plume.team = team
 		plume.position = Vector3(0, 0, 0.47)
+		if nat.z >= 2:   # engine room: the bell sits at the +Z end of the footprint
+			plume.position = Vector3(0 if nat.x < 2 else -0.48, 0, nat.z * 0.5 + 0.2)
+			if nat.x >= 2:
+				var p2 := ThrusterPlume.new()
+				p2.team = team
+				p2.position = Vector3(0.48, 0, nat.z * 0.5 + 0.2)
+				holder.add_child(p2)
+				out["plume2"] = p2
 		if side_r >= 0:   # small two-way thruster: back nozzle + side nozzle
 			plume.position = Vector3(-0.1 if side_r == 1 else 0.1, -0.12, 0.5)
 			plume.scale = Vector3.ONE * 0.55

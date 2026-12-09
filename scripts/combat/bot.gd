@@ -36,17 +36,34 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	if seat == "helm":
-		var local: Vector3 = (ship.global_basis.inverse() * to).normalized()
-		var turn := Vector3(clampf(local.y * 3.0, -1, 1), clampf(-local.x * 3.0, -1, 1), 0.0)
-		if local.z > 0.0:  # Target behind: swing round.
-			turn.y = 1.0 if local.x <= 0.0 else -1.0
+		# Point the nose where the target will be, so forward pilot guns lead
+		# their shot like a decent human pilot would.
+		var pw: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
+		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
+		# Turn the side with the most firepower to the target (broadside
+		# frigates show their gun deck, pilot-gun ships their nose), like the
+		# preferred-spot autopilot a human sets.
+		var side := _best_side(ship)
+		var face: Vector3 = Basis(Vector3.UP, atan2(-side.x, -side.z)).inverse() * local
+		var turn := Vector3(clampf(face.y * 3.0, -1, 1), clampf(-face.x * 3.0, -1, 1), 0.0)
+		if face.z > 0.0:  # Target behind that side: swing round.
+			turn.y = 1.0 if face.x <= 0.0 else -1.0
 		var move := Vector3.ZERO
+		var flat := Vector3(local.x, 0.0, local.z).normalized()
 		if dist > 140.0:
-			move.z = -1.0
+			move = flat
 		elif dist < 60.0:
-			move.z = 0.6
-		# Strafe in a slow weave so fights are not static.
-		move.x = sin(Time.get_ticks_msec() / 1400.0 + ship.ship_id) * 0.6
+			move = -flat * 0.6
+		# Strafe in a slow weave so fights are not static; when a shield arc
+		# faces us, circle round to its open side instead (what a human does).
+		var round_dir := Vector3(-flat.z, 0.0, flat.x)
+		if target.has_method("shield_arc_for") and target.shield_arc_for(ship.global_position, 0.2) >= 0:
+			if not ship.has_meta("bot_orbit"):
+				ship.set_meta("bot_orbit", 1.0 if ship.ship_id % 2 == 0 else -1.0)
+			move = move * 0.5 + round_dir * float(ship.get_meta("bot_orbit"))
+		else:
+			move += round_dir * sin(Time.get_ticks_msec() / 1400.0 + ship.ship_id) * 0.6
 		# Steer around asteroids ahead.
 		for rk in arena.rocks_near(ship.global_position):
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
@@ -93,6 +110,34 @@ static func _volley(ship: Node, seat: String, want: bool) -> int:
 		n += 1
 		ship.set_meta(key, n)
 	return n
+
+
+## Ship-local direction (front, back, left or right) that most of the
+## ship's gun damage points along; pilot guns count for the front.
+static func _best_side(ship: Node) -> Vector3:
+	var key := "bot_side"
+	if ship.has_meta(key) and Engine.get_physics_frames() - int(ship.get_meta(key + "_f", 0)) < 120:
+		return ship.get_meta(key)
+	var score := {}
+	for i in ship.types.size():
+		var md: Dictionary = Defs.MODULES[ship.types[i]]
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
+			continue
+		var w: Dictionary = Defs.WEAPONS[md.weapon]
+		var f: Vector3 = Gunnery.gun_dir(ship, i)
+		if absf(f.y) > 0.5:
+			continue  # Up/down guns bear on anything level enough anyway.
+		var k := Vector3(roundf(f.x), 0.0, roundf(f.z))
+		score[k] = score.get(k, 0.0) + float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+	var best := Vector3(0, 0, -1)
+	var best_v: float = score.get(best, 0.0) * 1.15  # Ties: keep the nose.
+	for k in score:
+		if score[k] > best_v:
+			best_v = score[k]
+			best = k
+	ship.set_meta(key, best)
+	ship.set_meta(key + "_f", Engine.get_physics_frames())
+	return best
 
 
 static func _pick_tile(target: Node) -> int:

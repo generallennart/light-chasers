@@ -1,0 +1,13 @@
+name: Pathfinder
+const: PATHFINDER
+category: Scouting
+size: M
+note: Scout corvette: a scanner, two lasers and four thrusters. Job: find and track the enemy. Weakness: light hull.
+deck 0:
+TbLp^fLpTb
+Tbh H h Tb
+TrY R R Tl
+Trh R R Tl
+. h m h . 
+T T h T T 
+T T . T T 

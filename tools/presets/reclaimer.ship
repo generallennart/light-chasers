@@ -1,0 +1,31 @@
+name: Reclaimer
+const: RECLAIMER
+category: Farming
+size: L
+note: Salvage barge for three: mining lasers, two collectors, lots of cargo, shields and turrets.
+facing -1,1,-2: front
+facing 2,1,-2: front
+facing -1,1,1: left
+facing 2,1,1: right
+deck 1:
+. . . . . . . . 
+. . . . . . . . 
+. . g1. . g1. . 
+. . g1. . g1. . 
+. . . . . . . . 
+. . w2. . w2. . 
+. . w2. . w2. . 
+. . . . . . . . 
+. . . . . . . . 
+. . . . . . . . 
+deck 0:
+. N . /f/r. N . 
+TbN h W W h N Tb
+Tbh h W W h h Tb
+SlQ Q i m Q Q Sr
+SlQ Q R R Q Q Sr
+h Q Q R R Q Q h 
+h h B M M h O h 
+h h B M M h O h 
+TrT h h h h T Tl
+TrT & . . & T Tl
