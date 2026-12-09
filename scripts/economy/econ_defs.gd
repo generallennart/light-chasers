@@ -52,6 +52,12 @@ const RECIPES := {
 	"pod":      {"ferrite": 30, "lumen": 5, "volatiles": 5},
 	"mining":   {"ferrite": 20, "lumen": 10},
 	"cargo":    {"ferrite": 15},
+	"storage_l": {"ferrite": 45},
+	# Shuttle parts (builder, G's sketch): bigger is better per value.
+	"core_s":   {"ferrite": 25, "lumen": 5},
+	"thruster_s": {"ferrite": 12, "volatiles": 3},
+	"wedge":    {"ferrite": 5},
+	"nose":     {"ferrite": 5},
 	"refinery": {"ferrite": 60, "lumen": 20},
 	"dock":     {"ferrite": 60},
 	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
@@ -69,7 +75,7 @@ const SUBSTITUTE := {
 }
 ## Built first when a print cannot be paid in full, so a ship with ghost
 ## parts can always fly.
-const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l"]
+const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s"]
 
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).

@@ -40,6 +40,10 @@ static func meshes(type: String) -> Dictionary:
 	for k in KEYS:
 		out[k] = null
 	var path := PART_DIR + type + ".glb"
+	if not ResourceLoader.exists(path) and PartShapes.shape_of(type) != "":
+		out.body = PartShapes.prism(PartShapes.shape_of(type))   # wedge / nose
+		_cache[type] = out
+		return out
 	if not ResourceLoader.exists(path):
 		path = PART_DIR + Defs.family(type) + ".glb"   # size variants borrow their family's model
 	if ResourceLoader.exists(path):
@@ -270,6 +274,8 @@ static func machine(type: String, team: int, body_mat: Material = null, facing :
 static func part_facing(ship: Node, i: int) -> Vector3:
 	var fam := Defs.family(ship.types[i])
 	var f: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+	if PartShapes.shape_of(ship.types[i]) != "":
+		return DesignLib.FACING_DIRS.get(f, Vector3.FORWARD)
 	if fam != "shield":
 		# Guns turn their base toward the side they cover; unset = forward.
 		if not (fam in GUN_FAMILIES or fam in DesignLib.WEAPONS):
