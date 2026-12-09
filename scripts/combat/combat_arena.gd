@@ -368,8 +368,14 @@ func _seat_anywhere(peer: int) -> bool:
 				var bc: Vector3i = b.cells[b.types.find("clone")]
 				_put_on_foot(peer, b.ship_id, Interior.tile_center(Interior.nearest_walkable(b, Vector3i(bc))))
 				return true
+	# Your own ship (same fleet slot) first, so a respawn never swaps your class silently.
+	var order := _sorted_ship_ids()
+	var home: int = crew[peer].get("home", -1)
+	if home >= 0:
+		var mine := order.filter(func(i): return ships[i].team == team and ships[i].get_meta("slot", 0) == home)
+		order = mine + order.filter(func(i): return not i in mine)
 	for seat_rank in DesignLib.SEAT_ORDER:
-		for id in _sorted_ship_ids():
+		for id in order:
 			var s = ships[id]
 			if s.team == team and s.alive and seat_rank in s.seats() and not seat_taken(id, seat_rank) \
 					and not s.design.get("base", false) \
@@ -386,7 +392,20 @@ func _seat_anywhere(peer: int) -> bool:
 	return false
 
 
+## Seconds until the dead player's own ship (same team and fleet slot) is rebuilt; 0 if none is queued.
+func _home_rebuild_wait(peer: int) -> float:
+	var home: int = crew[peer].get("home", -1)
+	if home < 0 or economy:
+		return 0.0
+	for r in _rebuild_queue:
+		if r.team == crew[peer].team and r.slot == home:
+			return maxf(0.5, r.at - _time + 0.2)
+	return 0.0
+
+
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
+	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
+		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
 	crew[peer].ship = ship_id
 	crew[peer].seat = seat
 	crew[peer].walk = 0
@@ -1389,6 +1408,11 @@ func _step_respawns(delta: float) -> void:
 			crew[peer].dead -= delta
 			if crew[peer].dead <= 0.0:
 				crew[peer].dead = 0.0
+				var wait := _home_rebuild_wait(peer)
+				if wait > 0.0:
+					crew[peer].dead = wait   # your own ship is being rebuilt: respawn in it, not in a random other class
+					changed = true
+					continue
 				if not _seat_anywhere(peer):
 					crew[peer].dead = 1.0  # No free seat yet: try again shortly.
 				changed = true

@@ -1332,7 +1332,8 @@ func _update_dead_view(me: Dictionary) -> void:
 		var t := now / 6.0
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
 		_camera.look_at(Vector3.ZERO, Vector3.UP)
-	_hud.text = ("YOUR SHIP WAS DESTROYED   respawn in %d s" % ceili(wait) if wait > 0.0 else "Waiting for a free seat...") + ("\n" + label if label != "" else "")
+	var how := "respawn in the base in %d s" if arena.economy else "rebuilding your ship, back aboard in %d s"
+	_hud.text = (("YOUR SHIP WAS DESTROYED   " + how) % ceili(wait) if wait > 0.0 else "Waiting for a free seat...") + ("\n" + label if label != "" else "")
 
 
 func _hud_text(ship: Node, seat: String) -> String:
