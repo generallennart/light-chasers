@@ -680,6 +680,17 @@ func simulate(delta: float, arena: Node) -> void:
 		if Defs.family(types[i]) == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
 			thrust += float(Defs.MODULES[types[i]].thrust)
 	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
+	# Cosmoteer: each thruster pushes one way. Forward acceleration comes from
+	# the thrusters pushing forward; other directions from theirs, never less
+	# than Defs.RCS_FLOOR of forward (manoeuvring jets).
+	var by_dir := thrust_by_dir()
+	var fwd: float = by_dir.get(Vector3i(0, 0, -1), 0.0)
+	var scale := 6.0 * ShipSystems.speed_mult(self, arena) / mass
+	_acc_dir.clear()
+	for d in DesignLib.FACING_DIRS.values():
+		var di := Vector3i(d)
+		_acc_dir[di] = maxf(by_dir.get(di, 0.0), fwd * Defs.RCS_FLOOR) * scale
+	accel = fwd * scale if fwd > 0.0 else accel * Defs.RCS_FLOOR
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
@@ -841,6 +852,44 @@ var _free_roll := 0.0
 
 
 ## Turn rate and acceleration limits of this ship right now.
+## Ship-local acceleration per push direction (filled each tick).
+var _acc_dir: Dictionary = {}
+
+
+## Live thrust per push direction (ship-local Vector3i): a thruster pushes
+## the way its facing names (default forward); a small 2-way thruster also
+## pushes half its thrust inward, away from its side nozzle.
+func thrust_by_dir() -> Dictionary:
+	var out := {}
+	for i in types.size():
+		if hp[i] <= 0.0 or Defs.family(types[i]) != "thruster" or ShipSystems.disabled(self, i) \
+				or not Supply.has_charge(self, i):
+			continue
+		var t: float = float(Defs.MODULES[types[i]].thrust)
+		var e := [types[i], cells[i].x, cells[i].y, cells[i].z, "", facing_of[i] if i < facing_of.size() else "", 0]
+		var push := DesignLib.thruster_push(e)
+		out[push] = out.get(push, 0.0) + t
+		for n in DesignLib.nozzles(e):
+			if n != -push:
+				out[-n] = out.get(-n, 0.0) + t * 0.5
+	return out
+
+
+## Change velocity toward v_goal as fast as the thrusters allow along each
+## ship axis (Cosmoteer: slow to brake or strafe without thrusters that way).
+func _thrust_toward(v_goal: Vector3, delta: float, accel: float) -> void:
+	if _acc_dir.is_empty():
+		velocity = velocity.move_toward(v_goal, accel * delta)
+		return
+	var local := global_basis.inverse() * (v_goal - velocity)
+	var lim := Vector3(
+		_acc_dir.get(Vector3i(1, 0, 0) if local.x > 0.0 else Vector3i(-1, 0, 0), accel),
+		_acc_dir.get(Vector3i(0, 1, 0) if local.y > 0.0 else Vector3i(0, -1, 0), accel),
+		_acc_dir.get(Vector3i(0, 0, 1) if local.z > 0.0 else Vector3i(0, 0, -1), accel)) * delta
+	local = Vector3(clampf(local.x, -lim.x, lim.x), clampf(local.y, -lim.y, lim.y), clampf(local.z, -lim.z, lim.z))
+	velocity += global_basis * local
+
+
 ## Live thrusters weighted for turning (small 2-direction ones count 1.5).
 func turn_thrusters() -> float:
 	var n := 0.0
@@ -1003,14 +1052,14 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			var sp := minf(top, minf(sqrt(2.0 * accel * d) * 0.8, d * 1.5))
 			var v_goal: Vector3 = t.velocity + (off / maxf(d, 0.001)) * sp
 			v_goal = _rock_avoid(arena, top, v_goal)
-			velocity = velocity.move_toward(v_goal, accel * delta)
+			_thrust_toward(v_goal, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 			side = Vector3.ZERO
 		if manual:
 			var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
 			v_want = _rock_avoid(arena, top, v_want)
-			velocity = velocity.move_toward(v_want, accel * delta)
+			_thrust_toward(v_want, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	else:
@@ -1028,7 +1077,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			# Free roll (pilot pressed U): any attitude, loops allowed.
 			want = Basis(helm.acro as Quaternion)
 		var thrust_dir := want * Vector3(move.x, move.y, move.z)
-		velocity += thrust_dir.limit_length(1.0) * accel * delta
+		_thrust_toward(velocity + thrust_dir.limit_length(1.0) * 1000.0, delta, accel)
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.

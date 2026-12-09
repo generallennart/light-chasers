@@ -12,6 +12,7 @@ var arena: Node
 var controller: Node
 var _hit_until := 0.0
 var _hit_kind := 0
+var _edge_used: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -33,6 +34,7 @@ func _draw() -> void:
 	if cam == null or arena == null or size.x < 100.0 or size.y < 100.0:
 		return
 	var font := ThemeDB.fallback_font
+	_edge_used.clear()
 	var me: Dictionary = controller.my()
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
@@ -134,7 +136,24 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var e := center + dir * t
 		var side := dir.orthogonal() * 7.0
 		draw_colored_polygon(PackedVector2Array([e + dir * 10.0, e + side, e - side]), col)
-		draw_string(font, e - dir * 18.0 - Vector2(30, 0), label.get_slice("  ", 0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		# Label kept fully on screen and stacked so edge labels never overlap.
+		var txt := label.get_slice("  ", 0)
+		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var lp := e - dir * 18.0 - Vector2(w * 0.5, 0)
+		lp.x = clampf(lp.x, 22.0, size.x - w - 22.0)  # clear of the arrow
+		lp.y = clampf(lp.y, 16.0, size.y - 6.0)
+		var box := Rect2(lp - Vector2(0, 12), Vector2(w, 15))
+		for _i in 8:
+			var hit := false
+			for u in _edge_used:
+				if u.intersects(box):
+					hit = true
+					break
+			if not hit:
+				break
+			box.position.y += 15.0 if lp.y < size.y * 0.8 else -15.0
+		_edge_used.append(box)
+		draw_string(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		return
 	if diamond:
 		draw_polyline(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)]), col, 2.0)

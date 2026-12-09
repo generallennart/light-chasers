@@ -43,13 +43,17 @@ func _build_ui() -> void:
 	# the panels readable.
 	add_child(MenuBackdrop.new())
 	var veil := ColorRect.new()
-	veil.color = Color(0.03, 0.04, 0.07, 0.35)
+	veil.color = Color(0.03, 0.04, 0.07, 0.55)
 	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.anchor_right = 0.64
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(veil)
 
+	# Panels live in the left ~62% so the fleet backdrop shows on the right.
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.anchor_right = 0.62
+	scroll.offset_left = 24
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	var center := CenterContainer.new()
@@ -57,7 +61,7 @@ func _build_ui() -> void:
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(center)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(1000, 0)
+	box.custom_minimum_size = Vector2(920, 0)
 	box.add_theme_constant_override("separation", 14)
 	center.add_child(box)
 
@@ -134,8 +138,8 @@ func _build_ui() -> void:
 	_fleet_info.modulate = Color(1, 1, 1, 0.7)
 	sk.add_child(_fleet_info)
 
-	var gx := _card(cards, Color("e0a030"), 1.0)
-	var gx_btn := _big_button(gx, "GALAXY MATCH", Color("e0a030"), 28)
+	var gx := _card(cards, Color("e0a030"), 1.2)
+	var gx_btn := _big_button(gx, "GALAXY MATCH", Color("e0a030"), 26)
 	gx_btn.pressed.connect(_on_galaxy)
 	_card_text(gx, "The full game: 3-5 solar systems, mining, bases and the Core. Steal their Core and hold it, or destroy every enemy ship and base.")
 	var opts := GridContainer.new()
@@ -176,7 +180,7 @@ func _build_ui() -> void:
 	ff.text = "On"
 	opts.add_child(ff)
 
-	var bd := _card(cards, Color("9aa4b8"), 1.0)
+	var bd := _card(cards, Color("9aa4b8"), 0.8)
 	var builder := _big_button(bd, "BUILDER", Color("9aa4b8"), 28)
 	builder.pressed.connect(func(): get_tree().change_scene_to_file(BUILDER))
 	_card_text(bd, "Design ships cell by cell, load the presets, save your own and share them as a text code.")

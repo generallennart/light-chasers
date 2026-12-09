@@ -211,8 +211,12 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 	# Small two-way thrusters: the side nozzle points to the facing's side
 	# (left model, or its mirror image for the right); the back one stays back.
 	var side_r := -1
+	var nozzle_roll := 0.0
 	if Defs.MODULES.get(type, {}).get("side_nozzle", false):
 		side_r = 1 if facing.x > 0.5 else 0
+		# Up / down nozzles: the left model rolled about the ship's length.
+		if absf(facing.y) > 0.5:
+			nozzle_roll = -PI / 2.0 if facing.y > 0.0 else PI / 2.0
 		facing = Vector3.ZERO
 	var ms := meshes(type + "_r" if side_r == 1 else type)
 	if skin_mask >= 0 and type in ["hull", "armor"]:
@@ -248,7 +252,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 			b = b * Basis(Vector3.UP, PI / 2.0)
 		else:
 			b = Basis.from_scale(fp / turned) * b   # stretch along the ship's axes
-	holder.basis = b
+	holder.basis = b * Basis(Vector3.BACK, nozzle_roll) if nozzle_roll != 0.0 else b
 	root.add_child(holder)
 	var out := {"root": root, "body": null, "glow": null, "barrel": null, "wreck": null, "holder": holder}
 	var body := MeshInstance3D.new()
@@ -373,7 +377,18 @@ static func part_facing(ship: Node, i: int) -> Vector3:
 	var fam := Defs.family(ship.types[i])
 	var f: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 	if Defs.MODULES.get(ship.types[i], {}).get("side_nozzle", false):
-		return DesignLib.FACING_DIRS.get(f, Vector3.LEFT)
+		# The side nozzle points where DesignLib.nozzles says (auto = outward),
+		# never into the ship.
+		var e := [ship.types[i], ship.cells[i].x, ship.cells[i].y, ship.cells[i].z, "", f, 0]
+		for n in DesignLib.nozzles(e):
+			if n != Vector3i(0, 0, 1):
+				return Vector3(n)
+		return Vector3.LEFT
+	if fam == "thruster":
+		# Cosmoteer: thrusters push the way they face; the model's nozzle (+z)
+		# ends up opposite the push.
+		var push := Vector3(DesignLib.thruster_push([ship.types[i], 0, 0, 0, "", f, 0]))
+		return Vector3.ZERO if push.is_equal_approx(Vector3.FORWARD) else push
 	if PartShapes.shape_of(ship.types[i]) != "":
 		return DesignLib.FACING_DIRS.get(f, Vector3.FORWARD)
 	if fam != "shield":

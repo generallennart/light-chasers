@@ -2253,7 +2253,13 @@ func _take_screenshots(prefix: String) -> void:
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
 					sc.types[sc.types.find("hull")] = "deep_scanner"
-				if "--shot-inside" in OS.get_cmdline_user_args():
+				if "--shot-dead" in OS.get_cmdline_user_args():
+					# Death view test: the nearest enemy "killed" us.
+					var foe := _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)
+					if controller and controller._fx:
+						controller._fx.last_shooter = foe
+					_kill(me)
+				elif "--shot-inside" in OS.get_cmdline_user_args():
 					var sh = ships[crew[me].ship]
 					request_stand()
 					var st := Interior.seat_tile(sh, "helm")

@@ -206,6 +206,8 @@ func _auto_state(seat: String) -> void:
 func _apply_sight() -> void:
 	var me: Dictionary = controller.my()
 	var own = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	if own == null and is_instance_valid(controller.dead_watch):
+		own = controller.dead_watch   # dead: see what the watched ship sees
 	for id in arena.ships:
 		var s = arena.ships[id]
 		var on := Clarity.in_sight(own, s)
@@ -869,26 +871,94 @@ func _own_header(font: Font) -> void:
 	var hr := _rects[0]
 	var title: String = "YOUR SHIP  " + mine.display_name()
 	_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, 32), title, Clarity.glow(mine.team), 22)
-	# Parts list right-aligned, wrapped so it stays clear of the economy bar
-	# and globe on the left (big ships list many parts).
-	var max_w := hr.size.x - 470.0
-	var parts: PackedStringArray = ("Hull %d%%   %s" % [roundi(mine.health_fraction() * 100), mine.parts_summary()]).split("   ", false)
-	var rows: Array[String] = [""]
-	for part in parts:
-		var tryl: String = (rows[-1] + "   " + part) if rows[-1] != "" else part
-		if rows[-1] != "" and font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > max_w:
-			rows.append(part)
-		else:
-			rows[-1] = tryl
-	var ly := 54.0
-	for row in rows:
-		_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, ly), row, Color(0.9, 0.9, 0.95), 14)
-		ly += 17.0
+	# Parts as icons with counts (what you still have), right-aligned.
+	var iw := _parts_icons_width(mine)
+	_parts_icons(Vector2(hr.end.x - 18.0 - iw, 42.0), mine, font)
+	var ly := 76.0
 	if mine.shield_max > 0.0:
 		var w := 220.0
 		var bx := hr.end.x - 18.0 - w
 		draw_rect(Rect2(bx, ly - 9.0, w, 7), Color(0.15, 0.15, 0.25))
 		draw_rect(Rect2(bx, ly - 9.0, w * clampf(mine.shield_hp / mine.shield_max, 0.0, 1.0), 7), Color(0.6, 0.5, 1.0))
+
+
+const PART_ICONS := [
+	["HULL", ""], ["Helm", "icon_helm"], ["Reactor", "icon_reactor"], ["Thrusters", "icon_engine"], ["Guns", "icon_laser"],
+	["Shield", "icon_shield"], ["PD", "icon_pd"], ["Jump", "icon_jump"], ["Clone bay", "icon_clone"]]
+var _icon_tex := {}
+
+
+func _icon(name: String) -> Texture2D:
+	if not _icon_tex.has(name):
+		var p := "res://assets/icons/rooms/%s.png" % name
+		_icon_tex[name] = load(p) if ResourceLoader.exists(p) else null
+	return _icon_tex[name]
+
+
+## [label, icon, ok, total] for each part group the ship has (+ hull %).
+func _part_groups(ship: Node) -> Array:
+	var counts := {}
+	for part in ship.parts_summary().split("  ", false):
+		var sp: PackedStringArray = String(part).rsplit(" ", true, 1)
+		if sp.size() == 2 and "/" in sp[1]:
+			counts[sp[0]] = [int(sp[1].get_slice("/", 0)), int(sp[1].get_slice("/", 1))]
+	var out := []
+	for e in PART_ICONS:
+		if e[0] == "HULL":
+			out.append(["HULL", "", roundi(ship.health_fraction() * 100), 100])
+		elif counts.has(e[0]):
+			out.append([e[0], e[1], counts[e[0]][0], counts[e[0]][1]])
+	return out
+
+
+func _chip_w(g: Array) -> float:
+	if g[0] == "HULL":
+		return 74.0
+	return 30.0 if g[3] <= 1 else 62.0
+
+
+func _parts_icons_width(ship: Node) -> float:
+	var w := 0.0
+	for g in _part_groups(ship):
+		w += _chip_w(g) + 4.0
+	return w
+
+
+## FTL-style part row: an icon per system ("have/total" when it has several);
+## a lost one is dimmed with a white X, all lost = black chip with a big X.
+## Hull is a small bar. Shape + words, never colour alone.
+func _parts_icons(at: Vector2, ship: Node, font: Font) -> void:
+	var x := at.x
+	for g in _part_groups(ship):
+		var r := Rect2(x, at.y, _chip_w(g), 24.0)
+		draw_rect(r, Color(0.02, 0.03, 0.06, 0.8))
+		if g[0] == "HULL":
+			var f: float = g[2] / 100.0
+			var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - f) * 2.0, 0, 1))
+			if f < 0.5:
+				col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - f) * 2.0, 0, 1))
+			draw_rect(Rect2(r.position + Vector2(4, 16), Vector2((r.size.x - 8) * f, 5)), col)
+			_label(font, r.position + Vector2(4, 13), "HULL %d%%" % g[2], Color(1, 1, 1, 0.9), 11)
+		else:
+			var ok: int = g[2]
+			var total: int = g[3]
+			var tex := _icon(g[1])
+			var tint := Color(1, 1, 1, 0.95) if ok == total else (Color("f0e442") if ok > 0 else Color(1, 1, 1, 0.4))
+			if ok == 0:
+				draw_rect(r, Color(0, 0, 0, 0.92))
+			if tex:
+				draw_texture_rect(tex, Rect2(r.position + Vector2(4, 2), Vector2(20, 20)), false, tint)
+			if total > 1:
+				_label(font, r.position + Vector2(28, 17), "%d/%d" % [ok, total], tint, 13)
+			if ok < total:
+				var xc := r.position + Vector2(14, 12)
+				var k := 7.0 if ok == 0 else 4.0
+				draw_line(xc + Vector2(-k, -k), xc + Vector2(k, k), Color.BLACK, 4.0)
+				draw_line(xc + Vector2(k, -k), xc + Vector2(-k, k), Color.BLACK, 4.0)
+				draw_line(xc + Vector2(-k, -k), xc + Vector2(k, k), Color.WHITE, 2.0)
+				draw_line(xc + Vector2(k, -k), xc + Vector2(-k, k), Color.WHITE, 2.0)
+		draw_rect(r, Color(1, 1, 1, 0.25), false, 1.0)
+		x += r.size.x + 4.0
 
 
 ## One target card's overlay: title bar (click to lock), stats, shield, the
@@ -909,8 +979,8 @@ func _card(c: int, font: Font) -> void:
 	if not locked:
 		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
 	var dist: float = mine.global_position.distance_to(s.global_position)
-	var line2 := "%d m   Hull %d%%   %s" % [roundi(dist), roundi(s.health_fraction() * 100), s.parts_summary()]
-	_label(font, hr.position + Vector2(14, 44), line2, Color(0.9, 0.9, 0.95), 13)
+	_label(font, hr.position + Vector2(14, 44), "%d m" % roundi(dist), Color(0.9, 0.9, 0.95), 13)
+	_parts_icons(hr.position + Vector2(70, 28), s, font)
 	if s.shield_max > 0.0:
 		var w := 160.0
 		var bx := hr.position.x + 14.0

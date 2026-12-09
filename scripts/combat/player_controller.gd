@@ -508,6 +508,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_call("launch_pod", [aim])
 		else:
 			_use_first = true
+	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
+		# Dead: switch which team ship the camera watches.
+		_watch_i += 1 if event.keycode == KEY_E else -1
+		_dead_since = minf(_dead_since, Time.get_ticks_msec() / 1000.0 - DEATH_KILLER_S)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
@@ -676,6 +680,10 @@ func _process(delta: float) -> void:
 		# SIMPLE without the globe: status lines start at the top left.
 		Clarity.under_globe = 12.0 + Clarity.top_reserved
 		Clarity.under_globe_x = 20.0
+	elif _dead_since >= 0.0:
+		# Dead: status lines sit right under the death text, top left.
+		Clarity.under_globe = _hud.position.y + _hud.get_minimum_size().y + 22.0
+		Clarity.under_globe_x = 20.0
 	elif _my().get("walk", 0) != 0:
 		# Walking inside: the room view owns the middle; status lines go to
 		# the top right, clear of the deck picture.
@@ -800,6 +808,9 @@ func _physics_process(delta: float) -> void:
 				sh.interior.set_detail(scanned[1])
 			else:
 				sh.set_cutaway(false)
+	if me.get("walk", 0) != 0 or me.get("seat", "") != "":
+		_dead_since = -1.0
+		dead_watch = null
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -1036,6 +1047,7 @@ func _clarity_key(k: int) -> void:
 	match k:
 		KEY_F1:
 			_show_help = not _show_help
+			Clarity.hint_t = 0.0   # F1: the key hints come back
 			return
 		KEY_F2:
 			Clarity.view = (Clarity.view + 1) % Clarity.VIEW_NAMES.size() as Clarity.View
@@ -1125,6 +1137,12 @@ func _turret_pos(ship: Node, seat: String) -> Vector3:
 
 
 var _pod_steer_t := 0.0
+## Death view: when it started (-1 = alive), which team ship you watch.
+var _dead_since := -1.0
+## The ship the death camera follows (sight radius is measured from it).
+var dead_watch: Node = null
+var _watch_i := 0
+const DEATH_KILLER_S := 6.0
 
 
 func _update_dead_view(me: Dictionary) -> void:
@@ -1143,11 +1161,45 @@ func _update_dead_view(me: Dictionary) -> void:
 		_camera.look_at(pod.global_position + look * 40.0, Vector3.UP)
 		_hud.text = "IN A BOARDING POD: steer with the mouse\nYou land in the room you strike. Miss, hit a shield or get shot down and you die."
 		return
-	var t := Time.get_ticks_msec() / 6000.0
-	_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
-	_camera.look_at(Vector3.ZERO, Vector3.UP)
+	# Death view (G/vision Q19): first the ship that killed you, then your
+	# team's ships (Q/E to switch), with the respawn timer.
+	var now := Time.get_ticks_msec() / 1000.0
+	if _dead_since < 0.0:
+		_dead_since = now
+		_watch_i = 0
 	var wait: float = me.get("dead", 0.0)
-	_hud.text = "Your ship was destroyed. Respawning in %d s..." % ceili(wait) if wait > 0.0 else "Waiting for a free seat..."
+	var killer = arena.ships.get(_fx.last_shooter) if _fx else null
+	var watch: Node = null
+	var label := ""
+	if killer and killer.alive and now - _dead_since < DEATH_KILLER_S:
+		watch = killer
+		label = "KILLED BY  %s" % killer.display_name()
+	else:
+		var team_ships := []
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == me.get("team", -1):
+				team_ships.append(s)
+		# Crewed team ships first, bases last: the fight is where people are.
+		team_ships.sort_custom(func(a, b):
+			var ba := int(a.design.get("base", false))
+			var bb := int(b.design.get("base", false))
+			return ba < bb or (ba == bb and a.ship_id < b.ship_id))
+		if not team_ships.is_empty():
+			watch = team_ships[posmod(_watch_i, team_ships.size())]
+			label = "WATCHING  %s   (Q / E: other ship)" % watch.display_name()
+	dead_watch = watch
+	if watch:
+		var orbit := now * 0.25
+		var r: float = watch.radius * 5.0 + 30.0
+		var c: Vector3 = watch.global_position
+		_camera.global_position = c + Vector3(cos(orbit) * r, r * 0.45, sin(orbit) * r)
+		_camera.look_at(c, Vector3.UP)
+	else:
+		var t := now / 6.0
+		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
+		_camera.look_at(Vector3.ZERO, Vector3.UP)
+	_hud.text = ("YOUR SHIP WAS DESTROYED   respawn in %d s" % ceili(wait) if wait > 0.0 else "Waiting for a free seat...") + ("\n" + label if label != "" else "")
 
 
 func _hud_text(ship: Node, seat: String) -> String:
