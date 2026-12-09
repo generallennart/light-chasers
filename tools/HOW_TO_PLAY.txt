@@ -32,11 +32,14 @@ BUILDER: design and save your own ships.
 If someone on your network is already playing, either play button joins them
 (their game decides the mode). Otherwise you start a game and the others join you.
 
-PRACTICE ALONE (menu row, offline, no network needed):
+TEST LAB (menu row, offline, no network needed):
   VS BOTS         - a normal fight against bots
   TARGET DUMMIES  - enemy ships hold still and never shoot
   MOVING DUMMIES  - enemy ships fly around but never shoot
   GALAXY ALONE    - the full galaxy match with bots
+Or set it up yourself: pick Where (one system or the galaxy), Enemies (fight back /
+fly around / hold still / no enemy ships) and Unlimited money (galaxy), then START TEST.
+Free building: use the BUILDER card, save your ship, pick it under Skirmish, test it here.
 Press B in game to switch between still and moving dummies.
 
 BOTS: the host picks one of five settings in the menu (or presses B in game):
