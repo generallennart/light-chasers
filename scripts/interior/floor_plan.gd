@@ -15,7 +15,7 @@ class_name FloorPlan
 ## -z, x to the right) and turned with the part (rot, thruster facing).
 
 const SPOTS := 3              # spots per cell edge
-const SPOT := 1.0             # metres per spot (Interior.TILE / SPOTS)
+const SPOT := Unit.CELL / SPOTS   # metres per spot (2 m cell: 0.67 m)
 const FLOOR := "."
 const STATION := "s"
 const MACHINE := "x"

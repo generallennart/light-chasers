@@ -3,33 +3,35 @@ const: SIEGE_BARGE
 category: Boarding
 size: L
 note: Boarding carrier for three: six pod bays, two clone bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: weak guns.
-facing -1,1,-4: front
-facing 2,1,-4: front
-facing -2,1,-2: left
-facing 3,1,-2: right
-facing -1,1,2: left
-facing 2,1,2: right
+facing -5,1,-2: left
+facing 4,1,-2: right
+facing -3,1,3: left
+facing 3,1,3: right
 deck 1:
-. . . . . . . . 
-. . lp. . lp. . 
-. . . . . . . . 
-. C1. . . . C1. 
-. . . . . . . . 
-. . . . . . . . 
-. . . . . . . . 
-. . L2. . L2. . 
-. . . . . . . . 
-. . . . . . . . 
-. . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . lp. lp. . . . . 
+. . . . . . . . . . . . . 
+. C1C1. . . . . . . C1C1. 
+. C1C1. . . . . . . C1C1. 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . L2. . . . . L2. . . 
+. . . L2. . . . . L2. . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
 deck 0:
-Tb# # ^f^f# # Tb
-TbD h W W h D Tb
-O h @ W W h h O 
-O M M h i M M O 
-O M M m h M M O 
-O h B R R B h O 
-SlO B R R B O Sr
-SlO h Q h h O Sr
-h h h h h h h h 
-TrT T h h T T Tl
-TrT T . . T T Tl
+. . Tb# # /f^f/r# # Tb. . 
+. ~ TbD h h # h h D Tb# . 
+O h h @ @ W W W h h h h O 
+O h h @ @ W W W h h h h O 
+O h M M h h i h h M M h O 
+O h M M h m h h h M M h O 
+O h B h R R h h B h h h O 
+O h B h R R h h B h h h O 
+SlSlh h h h QaQah h h SrSr
+SlSlh h h h QaQah h h SrSr
+SlSlh h h h h h h h h SrSr
+TrT T h h h h h h h T T Tl
+TrT T . . . . . . . T T Tl

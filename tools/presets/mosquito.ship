@@ -4,20 +4,17 @@ category: Scouting
 size: S
 note: G's own shuttle, The Mosquito: the sketch plus thrusters above and below the storage and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.
 deck 1:
-. . . 
-. lp. 
-. . . 
-. = . 
-. . . 
+. . . . 
+. lp. . 
+. . . . 
+. = . . 
 deck 0:
-. ^f. 
-lpH lp
-/f* /r
-= Q = 
-. ^b. 
+. ^f^f. 
+lpH * lp
+~ QaQa# 
+= QaQa= 
 deck -1:
-. . . 
-. lp. 
-. . . 
-. = . 
-. . . 
+. . . . 
+. lp. . 
+. . . . 
+. = . . 

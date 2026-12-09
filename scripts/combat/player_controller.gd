@@ -1028,9 +1028,27 @@ var bot_keys: Dictionary = {}
 
 ## Would the man key seat you here (a free station in reach)? Else the
 ## same key can mean ladder up (both default to F).
+## When a ladder up is here too (QA r4: F could never climb next to a
+## station), the closer of the two wins: the ladder spot or the seat's tile.
 func _man_here() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
-	return ws != null and ws.team == _my().get("team", -1) and arena.nearest_free_seat(ws, _walk_pos) != ""
+	if ws == null or ws.team != _my().get("team", -1):
+		return false
+	var st: String = arena.nearest_free_seat(ws, _walk_pos)
+	if st == "":
+		return false
+	if Interior.climb(ws, _walk_pos, 1) == _walk_pos:
+		return true   # no ladder up here
+	var here := Interior.tile_of(_walk_pos)
+	var sc := Interior.tile_center(Interior.seat_tile(ws, st))
+	var d_seat := Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length()
+	var d_ladder := INF
+	if ws.interior and ws.interior.has_method("_ladder_spot"):
+		var lp: Vector3 = Interior.tile_center(here) + (ws.interior._ladder_spot(here)[0] as Vector3)
+		d_ladder = Vector2(lp.x - _walk_pos.x, lp.z - _walk_pos.z).length()
+	else:
+		d_ladder = 0.0 if Interior.seat_tile(ws, st) != here else INF
+	return d_seat < d_ladder
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
@@ -1068,7 +1086,9 @@ var _hold_t := 0.0
 ## dist = metres behind the focus, pitch = added to the mouse tilt (rad),
 ## height = focus above the body centre, side = shoulder offset, fov.
 const WALK_CAMS := {
-	"close": {"dist": 4.2, "pitch": -0.62, "height": 0.55, "side": 0.45, "fov": 60.0},
+	# 2 m cells (rescale): a bit higher and steeper so walls of the narrower
+	# rooms do not fill the view; still over the shoulder (G answer 3).
+	"close": {"dist": 4.6, "pitch": -0.8, "height": 0.6, "side": 0.35, "fov": 60.0},
 	"raised": {"dist": 6.0, "pitch": -0.95, "height": 0.3, "side": 0.0, "fov": 58.0},
 	"room": {"dist": 8.5, "pitch": -0.75, "height": 0.6, "side": 0.0, "fov": 75.0},
 }
@@ -1396,7 +1416,8 @@ func _update_view(ship: Node, seat: String) -> void:
 		var up: Vector3 = ship.global_basis.y
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
-		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * _zoom + up * (2.4 if Clarity.gun_pov else 1.6)
+		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (2.4 if Clarity.gun_pov else 1.6) * u
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)

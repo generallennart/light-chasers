@@ -15,8 +15,8 @@ class_name DesignLib
 
 const SAVE_DIR := "user://designs"
 const CODE_PREFIX := "LC1:"
-## Metres per grid cell (CombatShip.CELL).
-const CELL_M := 3.0
+## Metres per grid cell (Unit.CELL).
+const CELL_M := Unit.CELL
 const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4", "control"]
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4", "control": "CONTROL ROOM"}
 const FACINGS := ["", "front", "right", "back", "left"]
@@ -639,6 +639,96 @@ static func exhaust_blocked(c: Array, at: Dictionary, own_key) -> bool:
 
 ## Rule checks (Cosmoteer's, on a 3D grid). Errors stop a ship from working;
 ## warnings are advice.
+## Flat sides a part can be hit from: a straight line out to space that
+## crosses no armour or shield and at most EXPOSE_DEPTH other cells.
+const EXPOSE_DEPTH := 3
+const FLAT_DIRS := [Vector3i(0, 0, -1), Vector3i(0, 0, 1), Vector3i(-1, 0, 0), Vector3i(1, 0, 0)]
+
+
+static func exposed_dirs(c: Array, at: Dictionary, cells: Array) -> Array:
+	var out := []
+	for dv: Vector3i in FLAT_DIRS:
+		for p in covered(c):
+			var depth := 0
+			var ok := true
+			var q: Vector3i = p + dv
+			var guard := 0
+			while at.has(q) and guard < 80:
+				guard += 1
+				var j: int = at[q]
+				if cells[j] == c:
+					q += dv
+					continue
+				var fam := Defs.family(cells[j][0])
+				if fam in ["armor", "shield"]:
+					ok = false
+					break
+				depth += 1
+				if depth > EXPOSE_DEPTH:
+					ok = false
+					break
+				q += dv
+			if ok:
+				out.append(dv)
+				break
+	return out
+
+
+## The facing name of a shield arc that alone guards every gun, the brain
+## and the reactor from every flat side they can be hit from; "" if none.
+## An arc guards side dv when the two point the same way (arcs are 80 deg,
+## sides 90 deg apart).
+static func brick_arc(cells: Array, at: Dictionary) -> String:
+	var arcs := {}
+	for c in cells:
+		if Defs.family(c[0]) == "shield" and not (c.size() > 7 and c[7]):
+			var f: String = str(c[5])
+			if FACING_DIRS.has(f):
+				arcs[f] = true
+	if arcs.is_empty():
+		return ""
+	var need := []
+	var has_gun := false
+	for c in cells:
+		if c.size() > 7 and c[7]:
+			continue
+		var fam := Defs.family(c[0])
+		if is_weapon(c[0]):
+			has_gun = true
+			need.append(c)
+		elif fam in ["helm", "bridge", "command", "reactor"]:
+			need.append(c)
+	if not has_gun:
+		return ""
+	var exposed := []
+	for c in need:
+		exposed.append(exposed_dirs(c, at, cells))
+	for f in arcs:
+		var fd: Vector3 = FACING_DIRS[f]
+		if absf(fd.y) > 0.5:
+			continue
+		var all := true
+		for ex in exposed:
+			for dv: Vector3i in ex:
+				if Vector3(dv).dot(fd) < 0.9:
+					all = false
+					break
+			if not all:
+				break
+		if all:
+			return f
+	# Shields all round: every side a gun or system shows is guarded.
+	for ex in exposed:
+		for dv: Vector3i in ex:
+			var guarded := false
+			for f in arcs:
+				if Vector3(dv).dot(FACING_DIRS[f]) >= 0.9:
+					guarded = true
+			if not guarded:
+				return ""
+	return "all-round"
+
+
 static func check(d: Dictionary) -> Dictionary:
 	var cells: Array = d.cells
 	var errors := []
@@ -752,6 +842,15 @@ static func check(d: Dictionary) -> Dictionary:
 						open += 1
 			if open > 0:
 				warnings.append("%s at %d,%d,%d is on the outer hull: one volley there ends the ship." % [c[0].capitalize(), c[1], c[2], c[3]])
+	# Bricks (vision + weapons sims): one shield arc that guards every gun,
+	# the brain and the reactor leaves no weak side to flank, so fights
+	# stall. A hint, not a block: presets should teach better.
+	var brick := brick_arc(cells, at)
+	if brick != "":
+		if brick == "all-round":
+			warnings.append("Shields guard every side a gun, the cockpit or the reactor shows: enemies have no weak side to go for. Leave a flank or the stern open.")
+		else:
+			warnings.append("One %s shield guards every gun, the cockpit and the reactor: enemies have no weak side to go for. Leave a flank, the stern or a system where it can be reached." % brick)
 	# Pilot guns shoot straight ahead: warn when a part sits in front.
 	for c in cells:
 		if is_weapon(c[0]) and c[4] == "helm":

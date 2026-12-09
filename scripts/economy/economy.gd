@@ -664,7 +664,12 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 		order.insert(core, -1 - n)
 	core += doors
 	var costs := []
+	var free_hatch := true   # G: the first outer hatch per ship is free (as in EconDefs.design_cost)
 	for i in order:
+		if i >= 0 and d.cells[i][0] == "hatch" and free_hatch:
+			free_hatch = false
+			costs.append({})
+			continue
 		costs.append(EconDefs.part_cost("door") if i < 0 else _part_cost_full(d.cells[i][0]))
 	var total := EconDefs.design_value(d)
 	prints.append({"team": team, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,

@@ -16,14 +16,14 @@ extends Node3D
 ##
 ## Tiles are Vector3i(x, deck, z) = the module cell itself.
 
-const TILE := 3.0
+const TILE := Unit.CELL
 ## Walls are cut down to waist-chest height (doll-house cutaway, like The
 ## Sims or FTL seen from above) so the raised camera sees into every room.
 const WALL_H := 1.5
 const BODY_Y := 0.9
 const BODY_R := 0.35
 ## How far a crew member reaches from where they stand (to a tile centre).
-const REACH := 2.4
+const REACH := TILE * 0.8   # was 2.4 at 3 m cells: never quite the next tile centre
 const STRUCTURE := ["hull", "armor"]
 const FLAT := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
 const UPDOWN := [Vector3i(0, 1, 0), Vector3i(0, -1, 0)]
@@ -106,10 +106,10 @@ static func can_stand(s: Node, local: Vector3) -> bool:
 
 ## Half the width of a doorway a body's centre must be within to lean or
 ## step through it (the visible opening is 1.3 m).
-const DOOR_PASS := 0.42
+const DOOR_PASS := 0.42 * FloorPlan.SPOT   # 0.42 at 1 m spots
 ## How far a body reaches into machine spots (FloorPlan, 1 m lanes): a bit
 ## less than BODY_R so a 1 m lane between machines is easy to walk.
-const SPOT_R := 0.22
+const SPOT_R := 0.22 * FloorPlan.SPOT   # scales with the spot (0.22 at 1 m spots)
 
 
 ## Can a body standing in tile c (centre at local) overlap neighbour t?
@@ -837,6 +837,11 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	node.position = floor_center
 	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
+	elif not plan.is_empty():
+		# Plan art is designed on 1 m spots; squeeze it across the floor to
+		# the real spot size (2 m cells: 0.67 m), keep heights human-sized.
+		var k := FloorPlan.SPOT / RoomArt.SPOT
+		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
