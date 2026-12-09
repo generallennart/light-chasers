@@ -260,7 +260,7 @@ var _b3_box: CheckBox
 var _p_down := Vector2.ZERO
 var _p_btn := 0
 var _p_moved := 0.0
-const SIDE_ROW := 20.0
+const SIDE_ROW := 28.0
 
 
 func _ready() -> void:
@@ -473,6 +473,13 @@ func _part_facing(p: Vector3i, e: Array) -> Vector3:
 	return DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
 
 
+## Lower-deck parts: their own colours, a touch darker, no shadows.
+func _dim(node: Node) -> void:
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.transparency = 0.15
+
+
 func _rebuild() -> void:
 	if _ship_root == null:
 		return
@@ -484,7 +491,7 @@ func _rebuild() -> void:
 		var e: Array = cells[p]
 		var sz := DesignLib.footprint(e[0], e[3])
 		var state := _deck_state(p, sz)
-		var inside: bool = show_inside and state == 0 and not show_all and not e[4] and view_axis == 0 and not (attach3d and build3d)
+		var inside: bool = show_inside and state != 1 and not show_all and not e[4] and view_axis == 0 and not (attach3d and build3d)
 		var cone := ""
 		if Defs.family(e[0]) == "thruster" and state == 0 and not e[4]:
 			cone = str(_exhaust_blocked_any(p, e))
@@ -506,8 +513,10 @@ func _rebuild() -> void:
 			node.add_child(part.root)
 		if cone != "":
 			_add_exhaust(node, p, e, sz, cone == "true")
-		if state == 2 and not e[4]:
-			Art.deck_look(node, 2)
+		# Lower decks keep their real look (QA: grey boxes were unreadable); the
+		# translucent plane of the edited deck sits above them and dims them a little.
+		if state == 2 and not e[4] and not inside:
+			_dim(node)
 		node.visible = state != 1
 		_ship_root.add_child(node)
 		_nodes[p] = [sig, node]
@@ -1365,10 +1374,10 @@ func _side_geom() -> Dictionary:
 		z0 = mini(z0, p.z)
 		z1 = maxi(z1, p.z)
 	var rows := span.y - span.x + 1
-	var left := 64.0
-	var right := 34.0
-	var cw := clampf((_side.size.x - left - right) / float(z1 - z0 + 1), 3.0, 16.0)
-	return {"lo": span.x, "hi": span.y, "z0": z0, "z1": z1, "cw": cw, "left": left, "top": 22.0, "rows": rows}
+	var left := 82.0
+	var right := 44.0
+	var cw := clampf((_side.size.x - left - right) / float(z1 - z0 + 1), 4.0, 22.0)
+	return {"lo": span.x, "hi": span.y, "z0": z0, "z1": z1, "cw": cw, "left": left, "top": 30.0, "rows": rows}
 
 
 func _draw_side() -> void:
@@ -1378,10 +1387,10 @@ func _draw_side() -> void:
 	if absf(sd.size.y - h) > 0.5:
 		sd.offset_top = sd.offset_bottom - h
 	var font := ThemeDB.fallback_font
-	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.03, 0.045, 0.075, 0.94))
-	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.35, 0.55, 0.85, 0.35), false, 1.0)
-	sd.draw_string(font, Vector2(8, 15), "SIDE VIEW", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.75, 1.0, 0.8))
-	sd.draw_string(font, Vector2(g.left, 15), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.5, 0.7))
+	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.02, 0.03, 0.05, 0.97))
+	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.45, 0.65, 1.0, 0.8), false, 2.0)
+	sd.draw_string(font, Vector2(10, 21), "SIDE VIEW  (click a deck)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
+	sd.draw_string(font, Vector2(250, 21), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5, 0.95))
 	# What each (deck, column) holds, seen from the side: the most important part wins.
 	var col_of := {}
 	for p in _owner:
@@ -1396,9 +1405,9 @@ func _draw_side() -> void:
 		var row := Rect2(4, ry, sd.size.x - 8, SIDE_ROW - 2)
 		var on := y == layer
 		if on:
-			sd.draw_rect(row, Color(OK_COLOR, 0.16))
-			sd.draw_rect(row, Color(OK_COLOR, 0.8), false, 1.5)
-		sd.draw_string(font, Vector2(10, ry + 14), ("+%d" % y) if y > 0 else ("0 crew" if y == 0 else str(y)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.95 if on else 0.55))
+			sd.draw_rect(row, Color(OK_COLOR, 0.22))
+			sd.draw_rect(row, Color(OK_COLOR, 1.0), false, 2.5)
+		sd.draw_string(font, Vector2(10, ry + 19), ("+%d" % y) if y > 0 else ("0 crew" if y == 0 else str(y)), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 1.0 if on else 0.75))
 		for z in range(g.z0, g.z1 + 1):
 			var k := Vector2i(y, z)
 			if not col_of.has(k):
@@ -1407,26 +1416,26 @@ func _draw_side() -> void:
 			var t: String = col_of[k][1]
 			var c: Color
 			match col_of[k][0]:
-				0: c = Color(0.2, 0.25, 0.33)
-				1: c = Color(0.44, 0.49, 0.57)
-				_: c = Defs.MODULES[t].color.darkened(0.15)
+				0: c = Color(0.32, 0.38, 0.48)
+				1: c = Color(0.58, 0.63, 0.7)
+				_: c = Defs.MODULES[t].color
 			if col_of[k][2]:
 				sd.draw_rect(r, Color(c, 0.6), false, 1.0)
 			else:
-				sd.draw_rect(r, Color(c, 1.0 if on else 0.55))
+				sd.draw_rect(r, Color(c, 1.0 if on else 0.75))
 	# The column under the cursor, so the side view and the grid line up.
 	if _hover_ok and _hover.z >= g.z0 and _hover.z <= g.z1:
 		var x: float = g.left + (_hover.z - g.z0 + 0.5) * g.cw
-		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * SIDE_ROW), Color(1, 1, 1, 0.6), 1.0)
+		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * SIDE_ROW), Color(1, 1, 1, 0.8), 1.5)
 	# Up / down buttons at the right.
-	var bx := sd.size.x - 26.0
+	var bx := sd.size.x - 34.0
 	for i in 2:
-		var r := Rect2(bx, g.top + i * 22.0, 20, 18)
+		var r := Rect2(bx, g.top + i * 30.0, 28, 26)
 		sd.draw_rect(r, Color(0.12, 0.17, 0.26))
 		var c2 := r.get_center()
 		var dir := -1.0 if i == 0 else 1.0
-		sd.draw_colored_polygon(PackedVector2Array([c2 + Vector2(0, 6 * dir), c2 + Vector2(-6, -4 * dir), c2 + Vector2(6, -4 * dir)]), Color(1, 1, 1, 0.85))
-	sd.draw_string(font, Vector2(bx - 2, g.top + 54), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.5))
+		sd.draw_colored_polygon(PackedVector2Array([c2 + Vector2(0, 8 * dir), c2 + Vector2(-8, -5 * dir), c2 + Vector2(8, -5 * dir)]), Color(1, 1, 1, 0.85))
+	sd.draw_string(font, Vector2(bx, g.top + 76), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
 
 
 func _side_input(event: InputEvent) -> void:
@@ -1443,11 +1452,11 @@ func _side_input(event: InputEvent) -> void:
 		return
 	var g := _side_geom()
 	var pos: Vector2 = event.position
-	var bx := _side.size.x - 26.0
+	var bx := _side.size.x - 34.0
 	if pos.x >= bx:
-		if pos.y >= g.top and pos.y < g.top + 20.0:
+		if pos.y >= g.top and pos.y < g.top + 28.0:
 			_set_layer(layer + 1)
-		elif pos.y >= g.top + 22.0 and pos.y < g.top + 42.0:
+		elif pos.y >= g.top + 30.0 and pos.y < g.top + 58.0:
 			_set_layer(layer - 1)
 		return
 	var row := int(floor((pos.y - g.top) / SIDE_ROW))
@@ -1910,10 +1919,10 @@ func _build_ui() -> void:
 	# Side view strip (prototype A), over the bottom left of the grid.
 	_side = Control.new()
 	_side.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_side.offset_left = 360
-	_side.offset_right = 360 + 340
-	_side.offset_bottom = -110
-	_side.offset_top = -110 - 120
+	_side.offset_left = 362
+	_side.offset_right = 362 + 600
+	_side.offset_bottom = -104
+	_side.offset_top = -104 - 160
 	_side.mouse_filter = Control.MOUSE_FILTER_STOP
 	_side.tooltip_text = "Side view: every deck from the side, front to the left. Click a deck to edit it; wheel or E / Q steps up and down."
 	_side.draw.connect(_draw_side)
@@ -2682,11 +2691,15 @@ func _draw_editor() -> void:
 	# Deck label.
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are.
-	var kx := ed.size.x - 250.0
-	ed.draw_rect(Rect2(kx, 12, 14, 10), below_col)
-	ed.draw_string(font, Vector2(kx + 20, 22), "deck %d below (Q)" % (layer - 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.7, 0.8, 1.0, 0.75))
-	ed.draw_dashed_line(Vector2(kx + 120, 17), Vector2(kx + 134, 17), above_col, 1.5, 3.0)
-	ed.draw_string(font, Vector2(kx + 140, 22), "deck %d above (E)" % (layer + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.95, 0.85, 0.45, 0.85))
+	var kx := ed.size.x - 230.0
+	ed.draw_rect(Rect2(kx - 10, 8, 222, 66), Color(0.02, 0.03, 0.05, 0.85))
+	ed.draw_rect(Rect2(kx - 10, 8, 222, 66), Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
+	ed.draw_rect(Rect2(kx, 18, 22, 16), Color(below_col, 0.5))
+	ed.draw_rect(Rect2(kx, 18, 22, 16), Color(0.7, 0.8, 1.0), false, 1.0)
+	ed.draw_string(font, Vector2(kx + 32, 32), "deck %d below  (Q)" % (layer - 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.75, 0.85, 1.0, 1.0))
+	ed.draw_dashed_line(Vector2(kx, 54), Vector2(kx + 22, 54), above_col, 2.5, 4.0)
+	ed.draw_dashed_line(Vector2(kx, 48), Vector2(kx + 22, 48), above_col, 2.5, 4.0)
+	ed.draw_string(font, Vector2(kx + 32, 58), "deck %d above  (E)" % (layer + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.9, 0.5, 1.0))
 
 
 ## Front and side sheets: the ship cut along one row or column of cells,
