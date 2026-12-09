@@ -1,0 +1,436 @@
+extends "res://scripts/dev/playtest.gd"
+## QA session: a long, mixed play session driven by real input, the way one
+## person plays a whole round. It loops pilot fights, crew jobs on foot
+## (walk to the reactor, take a battery, plug it in, put out fires, repair)
+## and gunner turns until --qa-secs run out, and logs what a player meets.
+## Run: godot --path . -- --offline --bots=0 --playtest=qa --qa-secs=600 --shots=/tmp/qa/s
+## Prints "[qa] {...}" lines (samples, events, issues) and "QA DONE {...}".
+
+const Interior := preload("res://scripts/interior/interior.gd")
+
+var qa_secs := 600.0
+var shot_every := 20.0
+var _t0 := 0
+var _last_shot := -999.0
+var _last_sample := -999.0
+var stats := {"phases": {}, "deaths": 0, "kills": 0, "walk_stuck": 0, "unreachable": 0, "cells_delivered": 0,
+	"cells_taken": 0, "fires_out": 0, "repairs": 0, "no_battery_source": 0, "no_sink": 0, "fps_min": 999, "fps_sum": 0, "fps_n": 0,
+	"seat_fail": 0, "issues": []}
+
+
+func _ready() -> void:
+	super._ready()
+	# Software GL in xvfb draws ~4 fps; let physics catch up so game time
+	# keeps pace with wall time (the default 8 steps a frame halves it).
+	Engine.max_physics_steps_per_frame = 20
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-secs="):
+			qa_secs = float(a.trim_prefix("--qa-secs="))
+		if a.begins_with("--qa-shot-every="):
+			shot_every = float(a.trim_prefix("--qa-shot-every="))
+
+
+var _phys_frames := 0
+
+
+func _physics_process(_d: float) -> void:
+	_phys_frames += 1
+
+
+## Seconds of game time (physics ticks); xvfb runs slower than real time.
+func game_s() -> float:
+	return _phys_frames / float(Engine.physics_ticks_per_second)
+
+
+func now_s() -> float:
+	return (Time.get_ticks_msec() - _t0) / 1000.0
+
+
+func qa(kind: String, data: Dictionary) -> void:
+	data["t"] = snappedf(now_s(), 0.1)
+	data["game_t"] = snappedf(game_s(), 0.1)
+	data["kind"] = kind
+	print("[qa] ", JSON.stringify(data))
+
+
+func issue(text: String) -> void:
+	if not text in stats.issues:
+		stats.issues.append(text)
+		qa("issue", {"text": text})
+
+
+## Called often: periodic screenshots and samples.
+func tick(tag: String) -> void:
+	var t := now_s()
+	if t - _last_sample >= 2.0:
+		_last_sample = t
+		var fps := Engine.get_frames_per_second()
+		stats.fps_min = mini(stats.fps_min, fps)
+		stats.fps_sum += fps
+		stats.fps_n += 1
+		var s = ship()
+		var c := me()
+		qa("sample", {"phase": tag, "fps": fps, "seat": c.get("seat", ""), "walk": c.get("walk", 0), "carry": c.get("carry", 0),
+			"hp": snappedf(s.health_fraction(), 0.01) if s else -1.0, "enemies": _enemies().size(), "fires": s.fires.size() if s else 0,
+			"breaches": s.breaches.size() if s else 0, "o2": roundi(s.oxygen) if s else 0})
+	if t - _last_shot >= shot_every:
+		_last_shot = t
+		await shot(tag)
+
+
+func _enemies() -> Array:
+	var out := []
+	var my_team: int = me().get("team", -1)
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if is_instance_valid(s) and s.alive and s.team != my_team:
+			out.append(s)
+	return out
+
+
+func alive_on_ship() -> bool:
+	var c := me()
+	return c.get("dead", 0.0) <= 0.0 and (c.get("ship", 0) != 0 or c.get("walk", 0) != 0)
+
+
+## Waits (sampling) until we have a ship again after a death.
+func wait_respawn(limit: float) -> bool:
+	var t := now_s()
+	while now_s() - t < limit:
+		if alive_on_ship() and ship() != null:
+			return true
+		await tick("respawn")
+		await wait(0.25)
+	return false
+
+
+# --- Navigation on foot (a person walking with W and the mouse) -------------------
+
+func walk_ship() -> Node:
+	return arena.ships.get(me().get("walk", 0))
+
+
+func my_tile() -> Vector3i:
+	return Interior.tile_of(ctl()._walk_pos)
+
+
+## Shortest tile path through joined tiles (doors, hatches, ladders).
+func path_to(s: Node, from: Vector3i, to: Vector3i) -> Array:
+	var links: Dictionary = Interior.links(s)
+	var prev := {from: from}
+	var queue := [from]
+	while not queue.is_empty():
+		var t: Vector3i = queue.pop_front()
+		if t == to:
+			break
+		for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+			var n: Vector3i = t + d
+			if prev.has(n) or not links.has(Doorways.key(t, n)):
+				continue
+			prev[n] = t
+			queue.append(n)
+	if not prev.has(to):
+		return []
+	var out := [to]
+	while out[0] != from:
+		out.push_front(prev[out[0]])
+	return out
+
+
+## Walks to a tile like a player: face the next tile, hold W, E/C on ladders.
+## Returns false when stuck or unreachable.
+func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
+	var s := walk_ship()
+	if s == null:
+		return false
+	var p := path_to(s, my_tile(), goal)
+	if p.is_empty():
+		stats.unreachable += 1
+		qa("unreachable", {"from": str(my_tile()), "to": str(goal), "ship": s.display_name()})
+		return false
+	var t0 := now_s()
+	var idx := 1
+	var last_pos: Vector3 = ctl()._walk_pos
+	var still := 0.0
+	key(KEY_W, true)
+	while idx < p.size():
+		if walk_ship() == null or now_s() - t0 > limit:
+			break
+		var next: Vector3i = p[idx]
+		var here := my_tile()
+		if here == next:
+			idx += 1
+			continue
+		if next.y != here.y:
+			key(KEY_W, false)
+			await tap(KEY_E if next.y > here.y else KEY_C)
+			await wait(0.3)
+			key(KEY_W, true)
+			if my_tile().y != next.y:
+				issue("ladder E/C did not change deck at %s" % str(here))
+				break
+			continue
+		var to: Vector3 = Interior.tile_center(next) - ctl()._walk_pos
+		to.y = 0.0
+		if to.length() > 0.05:
+			ctl()._walk_yaw = atan2(-to.x, -to.z)
+		await get_tree().physics_frame
+		await tick(tag)
+		var moved: float = ctl()._walk_pos.distance_to(last_pos)
+		last_pos = ctl()._walk_pos
+		still = still + get_physics_process_delta_time() if moved < 0.01 else 0.0
+		if still > 2.0:
+			stats.walk_stuck += 1
+			qa("walk_stuck", {"at": str(my_tile()), "next": str(next), "pos": str(ctl()._walk_pos.snappedf(0.1)), "ship": s.display_name()})
+			break
+	key(KEY_W, false)
+	# Settle onto the tile centre so reach checks work.
+	var c: Vector3 = Interior.tile_center(goal) - ctl()._walk_pos
+	c.y = 0
+	if c.length() > 0.4 and my_tile() == goal:
+		ctl()._walk_yaw = atan2(-c.x, -c.z)
+		key(KEY_W, true)
+		await wait(minf(c.length() / Defs.WALK_SPEED, 0.6))
+		key(KEY_W, false)
+	return my_tile() == goal
+
+
+func tile_of_module(s: Node, i: int) -> Vector3i:
+	var t: Vector3i = s.cells[i]
+	return t if Interior.walkable(s, t) else Interior.nearest_walkable(s, t)
+
+
+func nearest_module(s: Node, cond: Callable) -> int:
+	var best := -1
+	var best_d := INF
+	for i in s.cells.size():
+		if cond.call(i):
+			var d := Vector3(tile_of_module(s, i) - my_tile()).length()
+			if d < best_d:
+				best_d = d
+				best = i
+	return best
+
+
+# --- Phases -----------------------------------------------------------------------
+
+func phase_pilot(secs: float) -> void:
+	if me().get("seat", "") != "helm":
+		if not await go_sit("helm"):
+			return
+	var t0 := now_s()
+	var locked := false
+	var volleys := 0
+	key(KEY_D, true)
+	while now_s() - t0 < secs and alive_on_ship():
+		var s = ship()
+		if s == null:
+			break
+		if not ctl().pilot_locked() and not _enemies().is_empty():
+			await click(MOUSE_BUTTON_RIGHT)
+			locked = ctl().pilot_locked()
+			await wait(0.3)
+		if s.seat_full_charge("helm") >= 1.0 and target() != null and nose_error() < 15.0:
+			await click(MOUSE_BUTTON_LEFT)
+			volleys += 1
+		# A person wiggles W/S and Q/E now and then.
+		if int(now_s()) % 9 == 0:
+			key(KEY_Q, true)
+			await wait(0.4)
+			key(KEY_Q, false)
+		await get_tree().physics_frame
+		await tick("pilot")
+	key(KEY_D, false)
+	qa("phase", {"name": "pilot", "secs": roundi(now_s() - t0), "locked": locked, "volleys": volleys})
+
+
+func go_sit(seat: String) -> bool:
+	var c := me()
+	if c.get("seat", "") == seat:
+		return true
+	if c.get("seat", "") != "":
+		await tap(KEY_F)
+		await wait(0.6)
+	var s := walk_ship()
+	if s == null:
+		return false
+	var tile: Vector3i = Interior.seat_tile(s, seat)
+	await walk_to(tile, 25.0, "to_" + seat)
+	await tap(KEY_F)
+	await wait(0.6)
+	if me().get("seat", "") != seat:
+		stats.seat_fail += 1
+		var sc: Vector3 = Interior.tile_center(tile)
+		qa("seat_fail", {"seat": seat, "at": str(my_tile()), "seat_tile": str(tile), "taken": arena.seat_taken(s.ship_id, seat),
+			"dist": snappedf(Vector2(sc.x - ctl()._walk_pos.x, sc.z - ctl()._walk_pos.z).length(), 0.01), "now_seat": me().get("seat", ""), "walk": me().get("walk", 0)})
+		return false
+	return true
+
+
+## Crew jobs: take a battery to whatever wants one, put out fires, repair.
+func phase_crew(secs: float) -> void:
+	if me().get("seat", "") != "":
+		await tap(KEY_F)
+		await wait(0.8)
+	if walk_ship() == null:
+		issue("F at a seat did not put me on foot")
+		return
+	var t0 := now_s()
+	await shot("crew_stood")
+	while now_s() - t0 < secs and alive_on_ship() and walk_ship() != null:
+		var s := walk_ship()
+		# 1 fires and breaches first.
+		if not s.fires.is_empty() or not s.breaches.is_empty():
+			var spot: Vector3i = (s.fires.keys() + s.breaches.keys())[0]
+			await walk_to(spot, 15.0, "to_fire")
+			var t1 := now_s()
+			key(Defs.KEY_FIX, true)
+			while now_s() - t1 < 12.0 and (s.fires.has(spot) or s.breaches.has(spot)):
+				await get_tree().physics_frame
+				await tick("fix_hazard")
+			key(Defs.KEY_FIX, false)
+			if s.fires.has(spot) or s.breaches.has(spot):
+				issue("holding R for 12 s at a fire/breach did not clear it")
+			else:
+				stats.fires_out += 1
+			continue
+		# 2 broken parts.
+		var broken := nearest_module(s, func(i): return s.hp[i] < s.max_hp[i] * 0.6 and Interior.walkable(s, s.cells[i]))
+		if broken >= 0:
+			await walk_to(tile_of_module(s, broken), 15.0, "to_repair")
+			var t2 := now_s()
+			key(Defs.KEY_FIX, true)
+			while now_s() - t2 < 8.0 and s.hp[broken] < s.max_hp[broken] * 0.95:
+				await get_tree().physics_frame
+				await tick("repair")
+			key(Defs.KEY_FIX, false)
+			stats.repairs += 1
+			continue
+		# 3 a battery run.
+		var sink := nearest_module(s, func(i): return s.cell_sink_wants(i))
+		if sink < 0:
+			stats.no_sink += 1
+			await wait(1.0)
+			await tick("crew_idle")
+			if now_s() - t0 > 8.0:
+				break
+			continue
+		var src := nearest_module(s, func(i): return s.cell_source_ready(i))
+		if src < 0:
+			stats.no_battery_source += 1
+			qa("no_battery_source", {"ship": s.display_name()})
+			await wait(1.0)
+			continue
+		if me().get("carry", 0) == 1:
+			issue("still carrying a battery after pressing G at the system that wanted it")
+			await walk_to(tile_of_module(s, sink), 15.0, "carry")
+			await tap(Defs.KEY_USE)
+			await wait(0.4)
+			if me().get("carry", 0) == 1:
+				break
+			continue
+		await walk_to(tile_of_module(s, src), 15.0, "to_reactor")
+		var t3 := now_s()
+		var act: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+		if act.get("do", "") != "take_cell":
+			issue("at the reactor tile, G does not offer to take a battery (offers '%s')" % act.get("do", "nothing"))
+		key(Defs.KEY_USE, true)
+		while now_s() - t3 < 6.0 and me().get("carry", 0) == 0:
+			await get_tree().physics_frame
+			await tick("take_battery")
+		key(Defs.KEY_USE, false)
+		if me().get("carry", 0) == 0:
+			issue("holding G 6 s at the reactor gave no battery")
+			continue
+		stats.cells_taken += 1
+		qa("battery", {"take_s": snappedf(now_s() - t3, 0.1)})
+		await shot("carry_battery")
+		sink = nearest_module(s, func(i): return s.cell_sink_wants(i))
+		if sink < 0:
+			issue("took a battery but nothing wants it any more")
+			continue
+		await walk_to(tile_of_module(s, sink), 15.0, "carry")
+		await tap(Defs.KEY_USE)
+		await wait(0.4)
+		if me().get("carry", 0) == 0:
+			stats.cells_delivered += 1
+		else:
+			var act2: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+			qa("plug_fail", {"sink": s.types[sink], "at": str(my_tile()), "sink_tile": str(tile_of_module(s, sink)), "offer": act2.get("text", ""), "on_pod_bay": ctl()._on_pod_bay()})
+			if ctl()._on_pod_bay():
+				issue("G with a battery while standing IN the pod bay launches the (empty) pod instead of loading it: nothing happens, no message")
+	qa("phase", {"name": "crew", "secs": roundi(now_s() - t0)})
+
+
+func phase_gunner(secs: float) -> void:
+	var s := walk_ship() if walk_ship() else ship()
+	if s == null:
+		return
+	var gun_seat := ""
+	for st in s.seats():
+		if st != "helm" and not arena.seat_taken(s.ship_id, st):
+			gun_seat = st
+			break
+	if gun_seat == "":
+		qa("phase", {"name": "gunner", "skipped": "no free gunner seat"})
+		return
+	if not await go_sit(gun_seat):
+		return
+	var t0 := now_s()
+	var volleys := 0
+	while now_s() - t0 < secs and alive_on_ship():
+		if target() == null and not _enemies().is_empty():
+			await tap(KEY_T)
+		if ship() and ship().seat_full_charge(gun_seat) >= 1.0:
+			await click(MOUSE_BUTTON_LEFT)
+			volleys += 1
+		await get_tree().physics_frame
+		await tick("gunner")
+	qa("phase", {"name": "gunner", "seat": gun_seat, "secs": roundi(now_s() - t0), "volleys": volleys})
+
+
+func _run() -> void:
+	await wait(2.0)
+	_t0 = Time.get_ticks_msec()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await wait(0.5)
+	if ship() == null:
+		print("QA FAIL: no ship")
+		get_tree().quit(1)
+		return
+	var start_ship: String = ship().display_name()
+	qa("start", {"ship": start_ship, "seat": me().get("seat", ""), "secs": qa_secs})
+	var my_kills_before := 0
+	var round_n := 0
+	while now_s() < qa_secs:
+		round_n += 1
+		if not alive_on_ship() or ship() == null and walk_ship() == null:
+			stats.deaths += 1
+			qa("dead", {"round": round_n})
+			await shot("dead")
+			if not await wait_respawn(40.0):
+				issue("no respawn within 40 s")
+				break
+			qa("respawned", {"ship": ship().display_name() if ship() else ""})
+			continue
+		var e0 := _enemies().size()
+		await phase_pilot(minf(50.0, qa_secs - now_s()))
+		if alive_on_ship() and now_s() < qa_secs:
+			await phase_crew(minf(45.0, qa_secs - now_s()))
+		if alive_on_ship() and now_s() < qa_secs:
+			await phase_gunner(minf(25.0, qa_secs - now_s()))
+		var killed := e0 - _enemies().size()
+		if killed > 0:
+			stats.kills += killed
+			qa("kills", {"n": killed})
+		if _enemies().is_empty():
+			qa("no_enemies", {"round": round_n})
+			await shot("won")
+			break
+	stats["fps_avg"] = snappedf(float(stats.fps_sum) / maxf(stats.fps_n, 1), 0.1)
+	stats.erase("fps_sum")
+	stats["secs"] = roundi(now_s())
+	stats["game_secs"] = roundi(game_s())
+	stats["rounds"] = round_n
+	print("QA DONE ", JSON.stringify(stats))
+	get_tree().quit(0)
