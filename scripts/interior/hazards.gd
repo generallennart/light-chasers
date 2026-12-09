@@ -95,8 +95,14 @@ static func _step_air(s: Node, delta: float) -> void:
 	var vents := open_hatches(s)
 	# Calm ship (air made, no fires, breaches or open hatches, air full):
 	# nothing to do. Saves a lot on big ships and bases.
-	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and s.oxygen >= 99.99:
+	var holes := Interior.severed_tiles(s)
+	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and holes.is_empty() and s.oxygen >= 99.99:
 		return
+	# Rooms open onto a destroyed pathway vent like a breach.
+	for h: Vector3i in holes:
+		for d in Doorways.STEPS:
+			if Interior.walkable(s, h + d) and Interior.links(s).has(Doorways.key(h, h + d)):
+				vents[h + d] = true
 	var air: Dictionary = s.air.duplicate()
 	var layout: Dictionary = Interior.tiles(s)
 	for t in layout:

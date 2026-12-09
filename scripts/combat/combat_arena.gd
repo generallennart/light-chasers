@@ -2698,6 +2698,48 @@ func _run_crew_test() -> void:
 					any_door = true
 			if not any_door:
 				fails.append("sabotage did nothing")
+	# Pathways are targets (G): a destroyed corridor cell is not walkable, cuts
+	# the way through, vents the rooms beside it, and is rebuilt from its edge.
+	crew[1].dead = 0.0
+	var hull_i := -1
+	for i in own.types.size():
+		if Defs.family(own.types[i]) == "hull" and own.hp[i] > 0.0:
+			for d in Doorways.STEPS:
+				if d.y == 0 and Interior.walkable(own, own.cells[i] + d) and Interior.connected(own, own.cells[i], own.cells[i] + d):
+					hull_i = i
+			if hull_i >= 0:
+				break
+	if hull_i < 0:
+		fails.append("no corridor cell to test severing on")
+	else:
+		var hc2: Vector3i = own.cells[hull_i]
+		var nb := hc2
+		for d in Doorways.STEPS:
+			if d.y == 0 and Interior.walkable(own, hc2 + d) and Interior.connected(own, hc2, hc2 + d):
+				nb = hc2 + d
+				break
+		own.set_module_hp(hull_i, 0.0)
+		if Interior.walkable(own, hc2) or Interior.connected(own, hc2, nb):
+			fails.append("a destroyed corridor cell is still walkable")
+		if Interior.reachable(own, nb).has(hc2):
+			fails.append("reachable() walks through a destroyed corridor")
+		own.fires = {}
+		own.breaches = {}
+		own.air[nb] = 100.0
+		Hazards.step(own, 1.0, self)
+		if own.air.get(nb, 100.0) >= 99.0:
+			fails.append("a room next to a destroyed corridor does not vent")
+		# Rebuild it from the neighbouring tile, standing at the edge.
+		var edge: Vector3 = Interior.tile_center(nb) + Vector3(hc2 - nb) * (Interior.TILE * 0.5 - 0.35)
+		_put_on_foot(1, own.ship_id, Interior.tile_center(nb))
+		avatar_pos[1] = [own.ship_id, edge, 0.0, ""]
+		var tgt: int = Interior.work_target(own, edge, true)
+		if tgt != hull_i:
+			fails.append("R at the edge of a destroyed corridor does not pick it (got %d, can_stand %s)" % [tgt, Interior.can_stand(own, edge)])
+		for k2 in 60 * 30:
+			work(own.ship_id, hull_i, 1.0 / 60.0)
+		if not Interior.walkable(own, hc2):
+			fails.append("a rebuilt corridor cell is not walkable again (hp %.0f)" % own.hp[hull_i])
 	# Every preset: ladders climb both ways; F at a ladder foot never seats you
 	# on another deck (QA r4, Ranger).
 	for dn in DesignLib.names():
@@ -2806,6 +2848,11 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					# --shot-sever: every corridor cell destroyed (cut-off view).
+					if "--shot-sever" in OS.get_cmdline_user_args():
+						for k3 in sh.types.size():
+							if Defs.family(sh.types[k3]) == "hull":
+								sh.set_module_hp(k3, 0.0)
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
