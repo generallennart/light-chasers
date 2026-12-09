@@ -105,11 +105,13 @@ func _cutting() -> bool:
 
 ## The thruster the act empties (the one fixed in act 1).
 func thruster() -> int:
-	var s := my_ship()
-	for i in parts(s, "thruster"):
-		if s.cells[i].x < 0:
-			return i
-	return first_part(s, "thruster")
+	# The left-most thruster (the one the raid broke).
+	var me := my_ship()
+	var best := -1
+	for i in parts(me, "thruster"):
+		if best < 0 or me.cells[i].x < me.cells[best].x:
+			best = i
+	return best
 
 
 func _thruster_fed() -> bool:

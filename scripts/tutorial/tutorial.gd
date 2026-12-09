@@ -313,6 +313,9 @@ func _autoplay() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var fails := []
 	while not free_play:
+		if step_i < 0 or step_i >= steps.size():
+			await get_tree().process_frame
+			continue
 		var a := act
 		var i := step_i
 		var st := step()

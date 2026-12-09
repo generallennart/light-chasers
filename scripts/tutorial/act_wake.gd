@@ -5,13 +5,9 @@ extends "res://scripts/tutorial/lesson.gd"
 ## the core to the empty cockpit, then man the cockpit.
 
 ## Your ship: the starter miner (Gleaner) plus a wall cabinet with a fire
-## extinguisher and a PLANNED laser (ghost) that act 4 builds.
-const EXTRA_CELLS := [
-	["extinguisher", 1, 0, 2, "", "", 0, false],
-	["laser_lite", 1, 0, -2, "helm", "", 0, true],
-]
-
-var _start_pos: Variant = null
+## extinguisher (at the back) and a PLANNED laser (ghost, at the front) that
+## act 4 builds. Both go on free cells next to the hull, found from the
+## preset, so redrawn presets (grid rescale) keep working.
 var _walked := 0.0
 var _last_local: Variant = null
 
@@ -19,8 +15,32 @@ var _last_local: Variant = null
 static func ship_design() -> Dictionary:
 	var d: Dictionary = DesignLib.get_design("Gleaner").duplicate(true)
 	d.name = "Gleaner"
-	for c in EXTRA_CELLS:
-		d.cells.append(c.duplicate())
+	var at := DesignLib.owners(d.cells)
+	var free := []
+	for p in at:
+		var c: Vector3i = p
+		if c.y != 0:
+			continue
+		for n in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+			if not at.has(c + n) and not free.has(c + n):
+				free.append(c + n)
+	if free.is_empty():
+		return DesignLib.normalize(d)
+	# Front-most free cell for the gun (right side first); for the cabinet the
+	# free notch the hull wraps most (so crew can reach it), back-most first.
+	var hugs := func(c: Vector3i) -> int:
+		var n := 0
+		for o in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+			if at.has(c + o):
+				n += 1
+		return n
+	free.sort_custom(func(a, b): return a.z < b.z or (a.z == b.z and a.x > b.x))
+	var gun: Vector3i = free[0]
+	free.erase(gun)
+	free.sort_custom(func(a, b): return int(hugs.call(a)) > int(hugs.call(b)) or (int(hugs.call(a)) == int(hugs.call(b)) and a.z > b.z))
+	var cab: Vector3i = free[0]
+	d.cells.append(["extinguisher", cab.x, cab.y, cab.z, "", "", 0, false])
+	d.cells.append(["laser_lite", gun.x, gun.y, gun.z, "helm", "", 0, true])
 	return DesignLib.normalize(d)
 
 
@@ -74,19 +94,28 @@ func skip_to_here() -> void:
 
 
 func _thruster() -> int:
+	# The left-most thruster (the one the raid broke).
 	var me := my_ship()
+	var best := -1
 	for i in parts(me, "thruster"):
-		if me.cells[i].x < 0:
-			return i
-	return first_part(me, "thruster")
+		if best < 0 or me.cells[i].x < me.cells[best].x:
+			best = i
+	return best
+
+
+## The cargo room that burns: the left-most cargo part.
+func _cargo_part() -> int:
+	var me := my_ship()
+	var best := -1
+	for i in me.types.size():
+		if Defs.family(me.types[i]) == "cargo" and (best < 0 or me.cells[i].x < me.cells[best].x):
+			best = i
+	return best
 
 
 func _cargo_tile() -> Vector3i:
-	var me := my_ship()
-	for i in me.types.size():
-		if me.types[i] == "cargo" and me.cells[i].x < 0:
-			return Vector3i(me.cells[i])
-	return Vector3i.ZERO
+	var i := _cargo_part()
+	return Interior.nearest_walkable(my_ship(), Vector3i(my_ship().cells[i])) if i >= 0 else Vector3i.ZERO
 
 
 func _cabinet() -> int:
@@ -167,7 +196,7 @@ func steps() -> Array:
 			"check": _fire_out,
 			"marker": func(): return my_ship().to_global(Interior.tile_center(_cargo_tile())) if not _fire_out() else null, "label": "FIRE",
 			"hint": "Fire eats the room's air and burns whoever stands in it. Closed doors keep it from spreading.",
-			"solve": func(): await walk_to(my_ship(), my_ship().types.find("cargo")); key(Keybinds.key("fix"), true); await until(_fire_out, 20.0); key(Keybinds.key("fix"), false),
+			"solve": func(): await walk_to(my_ship(), _cargo_part()); key(Keybinds.key("fix"), true); await until(_fire_out, 20.0); key(Keybinds.key("fix"), false),
 			"limit": 30.0},
 		{"id": "battery", "text": "The cockpit's battery is flat. Hold {USE} at the **core** to take a fresh one.",
 			"check": _carry,
