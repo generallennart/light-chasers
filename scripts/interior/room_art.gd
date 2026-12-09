@@ -393,16 +393,40 @@ static func _cannon_room(b: Dictionary, span: Vector2) -> void:
 
 
 static func _missile_room(b: Dictionary, span: Vector2) -> void:
-	# Missile rack: rockets lying in cradles, a loading arm.
-	var body := _mat_flat(Color(0.82, 0.84, 0.86), 0.5)
+	# Missile magazine (FTL launcher bay): an upright rack against the back
+	# wall, three rockets standing in it with lit warheads, hazard-striped
+	# base. Nothing lies flat on the floor (flat white rockets read as a ladder).
+	var body := _mat_flat(Color(0.86, 0.87, 0.88), 0.5)
+	var dark := _mat_flat(Color(0.16, 0.17, 0.19), 0.7)
 	var tip := _light(b, b.acc, 0.9)
+	var cx := -0.45
+	_box(b, Vector3(cx, 0.72, -1.22), Vector3(1.6, 1.44, 0.1), dark)            # back plate
+	for x in [cx - 0.78, cx + 0.78]:
+		_box(b, Vector3(x, 0.72, -1.0), Vector3(0.1, 1.44, 0.5))                # side posts
+	_box(b, Vector3(cx, 1.47, -1.0), Vector3(1.66, 0.08, 0.52))                 # top beam
+	_box(b, Vector3(cx, 0.08, -1.0), Vector3(1.66, 0.16, 0.56), _stripe_mat())  # base
 	for k in 3:
-		var y := 0.3 + k * 0.32
-		_box(b, Vector3(-0.2, y - 0.13, -1.0), Vector3(1.8, 0.05, 0.5))
-		_cyl(b, Vector3(-0.2, y, -1.0), 0.1, 1.3, body, Vector3(0, 0, PI / 2.0))
-		_cyl(b, Vector3(0.6, y, -1.0), 0.1, 0.3, tip, Vector3(0, 0, -PI / 2.0), 0.0)
-	_pipe(b, Vector3(-1.0, 0.0, -0.5), Vector3(-0.6, 1.1, -0.8), 0.06)
-	_console(b, Vector3(0.6, 0, 0.35), PI, true)
+		var x := cx - 0.5 + k * 0.5
+		_cyl(b, Vector3(x, 0.62, -1.0), 0.15, 0.92, body)                       # rocket body
+		_cyl(b, Vector3(x, 1.2, -1.0), 0.15, 0.26, tip, Vector3.ZERO, 0.0)      # warhead cone
+		_box(b, Vector3(x, 0.26, -1.0), Vector3(0.4, 0.18, 0.05), dark)         # fins
+		_box(b, Vector3(x, 0.26, -1.0), Vector3(0.05, 0.18, 0.4), dark)
+	_console(b, Vector3(0.8, 0, 0.5), PI, true)
+
+
+## Yellow/black hazard stripes (one shared texture).
+static var _stripe_m: StandardMaterial3D
+static func _stripe_mat() -> StandardMaterial3D:
+	if _stripe_m == null:
+		var img := Image.create(32, 32, false, Image.FORMAT_RGB8)
+		for y in 32:
+			for x in 32:
+				img.set_pixel(x, y, Color(0.95, 0.72, 0.1) if int((x + y) / 8.0) % 2 == 0 else Color(0.08, 0.08, 0.08))
+		_stripe_m = StandardMaterial3D.new()
+		_stripe_m.albedo_texture = ImageTexture.create_from_image(img)
+		_stripe_m.uv1_scale = Vector3(6, 1, 1)
+		_stripe_m.roughness = 0.7
+	return _stripe_m
 
 
 static func _pd_room(b: Dictionary, span: Vector2) -> void:
@@ -469,12 +493,21 @@ static func _scanner(b: Dictionary, span: Vector2) -> void:
 
 
 static func _extinguisher(b: Dictionary, span: Vector2) -> void:
-	# Wall cabinet with one extinguisher (hidden while someone carries it).
-	_box(b, Vector3(0, 0.75, -1.3), Vector3(0.7, 1.1, 0.3))
-	_box(b, Vector3(0, 0.75, -1.14), Vector3(0.6, 1.0, 0.02), _mat_flat(Color(0.1, 0.1, 0.12)))
-	var bottle := _cyl(b, Vector3(0, 0.6, -1.12), 0.13, 0.55, _light(b, Color("e69f00"), 0.5))
+	# Upright wall cabinet flush with the back wall: steel frame, dark recess,
+	# one painted bottle on a bracket (hidden while someone carries it), a
+	# small amber lamp on top. Nothing emissive and big, so from the high
+	# camera it reads as a cabinet, not a glowing slab.
+	var frame := _mat_flat(Color(0.5, 0.52, 0.55), 0.4)
+	var recess := _mat_flat(Color(0.07, 0.07, 0.08))
+	var paint := _mat_flat(Color("c8511f"), 0.35)
+	_box(b, Vector3(0, 0.8, -1.36), Vector3(0.72, 1.2, 0.18), frame)
+	_box(b, Vector3(0, 0.78, -1.265), Vector3(0.56, 1.0, 0.02), recess)
+	_box(b, Vector3(0, 0.22, -1.2), Vector3(0.72, 0.06, 0.32), frame)            # sill
+	var bottle := _cyl(b, Vector3(0, 0.66, -1.15), 0.12, 0.62, paint)
 	bottle.name = "Bottle"
-	_box(b, Vector3(0, 1.36, -1.14), Vector3(0.6, 0.06, 0.03), _light(b, Color("e69f00"), 1.2))
+	_cyl(b, Vector3(0, 1.03, -1.15), 0.05, 0.12, frame)                          # valve
+	_box(b, Vector3(0.08, 1.08, -1.1), Vector3(0.16, 0.04, 0.04), recess)        # handle
+	_box(b, Vector3(0, 1.43, -1.3), Vector3(0.2, 0.08, 0.08), _light(b, Color("e69f00"), 1.0))
 
 
 static func _hatch(b: Dictionary, _span: Vector2) -> void:
