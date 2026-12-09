@@ -96,12 +96,39 @@ func alive_on_ship() -> bool:
 ## Waits (sampling) until we have a ship again after a death.
 func wait_respawn(limit: float) -> bool:
 	var t := now_s()
+	var tried_y := false
 	while now_s() - t < limit:
-		if alive_on_ship() and ship() != null:
+		if me().get("ship", 0) != 0 and ship() != null:
 			return true
+		# Galaxy: back at base on foot. A player reads "Y: take a spare ship
+		# or join a teammate's crew", opens the shipyard and clicks a ship.
+		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null:
+			tried_y = true
+			await tap(KEY_Y)
+			await wait(1.0)
+			await shot("shipyard")
+			var picked := _click_button_starting(["Take spare", "Join "])
+			qa("shipyard", {"picked": picked})
+			if picked == "":
+				issue("after death in galaxy: the shipyard (Y) offers no spare ship and no crew to join")
+			await wait(1.0)
+			await tap(KEY_Y)
 		await tick("respawn")
 		await wait(0.25)
 	return false
+
+
+func _click_button_starting(prefixes: Array) -> String:
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Button and n.is_visible_in_tree() and not n.disabled:
+			for p in prefixes:
+				if str(n.text).begins_with(p):
+					n.emit_signal("pressed")
+					return n.text
+		stack.append_array(n.get_children())
+	return ""
 
 
 # --- Navigation on foot (a person walking with W and the mouse) -------------------
@@ -538,7 +565,7 @@ func _run() -> void:
 	var round_n := 0
 	while now_s() < qa_secs:
 		round_n += 1
-		if not alive_on_ship() or ship() == null and walk_ship() == null:
+		if not alive_on_ship() or ship() == null and (walk_ship() == null or walk_ship().design.get("base", false)):
 			stats.deaths += 1
 			qa("dead", {"round": round_n})
 			await shot("dead")
