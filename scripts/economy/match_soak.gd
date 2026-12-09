@@ -87,6 +87,9 @@ func _report(t: float) -> void:
 		var core := ""
 		if rules and rules.cores.has(team):
 			core = str(rules.cores[team].state)
+		if rules != null and rules.has_method("_armed_value"):
+			classes["armed"] = int(rules._armed_value(team))
+			classes["spares"] = rules.spares.keys().filter(func(k): return arena.ships.has(k) and arena.ships[k].team == team).size()
 		var note: String = econ.get_meta("team_bot_note", {}).get(team, "")
 		if note != "":
 			classes["bot"] = note
