@@ -84,20 +84,104 @@ static func walkable(s: Node, t: Vector3i) -> bool:
 	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor"
 
 
+## A body fits here: its tile is walkable, and wherever it reaches into a
+## neighbouring tile there is a way through (same part, corridor to
+## corridor, or a built door it stands in front of). Walls between parts
+## are real (Doorways).
 static func can_stand(s: Node, local: Vector3) -> bool:
+	var c := tile_of(local)
+	if not walkable(s, c):
+		return false
 	for d in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-		if not walkable(s, tile_of(local + Vector3(d.x, 0, d.y) * BODY_R)):
+		var t := tile_of(local + Vector3(d.x, 0, d.y) * BODY_R)
+		if t != c and not _reach_into(s, c, t, local):
 			return false
 	return true
 
 
+## Half the width of a doorway a body's centre must be within to lean or
+## step through it (the visible opening is 1.3 m).
+const DOOR_PASS := 0.42
+
+
+## Can a body standing in tile c (centre at local) overlap neighbour t?
+static func _reach_into(s: Node, c: Vector3i, t: Vector3i, local: Vector3) -> bool:
+	if not walkable(s, t):
+		return false
+	var dx := t.x - c.x
+	var dz := t.z - c.z
+	if absi(dx) + absi(dz) == 1:
+		return _through(s, c, t, local)
+	var cx := c + Vector3i(dx, 0, 0)
+	var cz := c + Vector3i(0, 0, dz)
+	return (walkable(s, cx) and _through(s, c, cx, local) and connected(s, cx, t)) \
+		or (walkable(s, cz) and _through(s, c, cz, local) and connected(s, cz, t))
+
+
+## Same-deck neighbours: open passage, or a built door the body lines up with.
+static func _through(s: Node, a: Vector3i, b: Vector3i, local: Vector3) -> bool:
+	if Doorways.free_pass(s.cell_owner, s.types, a, b):
+		return true
+	if not s.door_set.has(Doorways.key(a, b)):
+		return false
+	return absf(_along_door(a, b, local)) <= DOOR_PASS
+
+
+## Offset of a body from the middle of the doorway between a and b, along it.
+static func _along_door(a: Vector3i, b: Vector3i, local: Vector3) -> float:
+	if a.x != b.x:
+		return local.z - a.z * TILE
+	return local.x - a.x * TILE
+
+
+## Neighbouring tiles joined: free passage or a built door / deck hatch
+## (open, closed or broken: closed doors only stop enemies, see door_blocks).
+static func connected(s: Node, a: Vector3i, b: Vector3i) -> bool:
+	if Doorways.free_pass(s.cell_owner, s.types, a, b):
+		return true
+	return s.door_set.has(Doorways.key(a, b)) and walkable(s, a) and walkable(s, b)
+
+
+## Air and fire pass between neighbouring tiles a and b: joined and not
+## held by a closed door.
+static func edge_open(s: Node, a: Vector3i, b: Vector3i) -> bool:
+	return connected(s, a, b) and not door_blocks(s, a, b)
+
+
 ## Slide a step along walls: try the full move, then each axis alone.
-## Closed doors stop enemies (friendly crew open them as they pass).
+## Closed doors stop enemies (friendly crew open them as they pass). A body
+## pushing at a wall next to a doorway is steered into the doorway.
 static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vector3:
 	step.y = 0.0
 	for to in [from + step, from + Vector3(step.x, 0, 0), from + Vector3(0, 0, step.z)]:
+		if to.distance_squared_to(from) < 0.000001:
+			continue
 		if can_stand(s, to) and (friendly or not door_blocks(s, tile_of(from), tile_of(to))):
 			return to
+	var funnel := _funnel(s, from, step)
+	if funnel != from and can_stand(s, funnel) and (friendly or not door_blocks(s, tile_of(from), tile_of(funnel))):
+		return funnel
+	return from
+
+
+## Walking into the wall beside a doorway: slide along the wall toward the
+## doorway's middle so doors are easy to hit with WASD.
+static func _funnel(s: Node, from: Vector3, step: Vector3) -> Vector3:
+	var c := tile_of(from)
+	var len := step.length()
+	if len < 0.0001:
+		return from
+	for d: Vector3i in FLAT:
+		if Vector3(d.x, 0, d.z).dot(step / len) < 0.5:
+			continue
+		var n := c + d
+		if not walkable(s, n) or Doorways.free_pass(s.cell_owner, s.types, c, n) or not s.door_set.has(Doorways.key(c, n)):
+			continue
+		var off := _along_door(c, n, from)
+		if absf(off) <= DOOR_PASS:
+			continue
+		var move_by := -signf(off) * minf(len, absf(off) - DOOR_PASS * 0.5)
+		return from + (Vector3(0, 0, move_by) if d.x != 0 else Vector3(move_by, 0, 0))
 	return from
 
 
@@ -106,7 +190,7 @@ static func move(s: Node, from: Vector3, step: Vector3, friendly := true) -> Vec
 static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 	var t := tile_of(from)
 	var n := t + Vector3i(0, dir, 0)
-	if not walkable(s, n):
+	if not walkable(s, n) or not connected(s, t, n):
 		return from
 	var to := tile_center(n)
 	to.x = from.x
@@ -114,8 +198,9 @@ static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 	return to if can_stand(s, to) else tile_center(n)
 
 
+## A ladder: a built deck hatch (or one tall part) joins t and the tile above/below.
 static func has_ladder(s: Node, t: Vector3i, dir: int) -> bool:
-	return walkable(s, t) and walkable(s, t + Vector3i(0, dir, 0))
+	return walkable(s, t) and connected(s, t, t + Vector3i(0, dir, 0))
 
 
 # --- Doors (FTL): between a room and its neighbours on the same deck -------------
@@ -153,19 +238,18 @@ static func is_room(s: Node, t: Vector3i) -> bool:
 	return not col.is_empty() and not is_structure(s.types[col[0]])
 
 
-## Every doorway of the ship: walkable neighbours where at least one is a room.
+## Every doorway of the ship: its built doors, then its outer hatches.
 static func door_edges(s: Node) -> Array:
 	if s.has_meta("door_edges"):
 		return s.get_meta("door_edges")
 	var out := []
-	for t in tiles(s):
-		if not walkable(s, t):
-			continue
-		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
-			var n: Vector3i = t + d
-			# No doors inside one big part (a bridge is one room).
-			if walkable(s, n) and (is_room(s, t) or is_room(s, n)) and s.cell_owner.get(t, -1) != s.cell_owner.get(n, -2):
-				out.append(door_key(t, n))
+	# Built doors only (Doorways): a wall between parts has no door until one
+	# is built. Deck hatches are ladders, not part of the door table.
+	var built: Array = s.door_set.keys()
+	built.sort()
+	for k: Vector4i in built:
+		if not Doorways.is_deck_hatch(k):
+			out.append(k)
 	# Outer hatches: in the first outer wall of the hatch cell (or its floor).
 	for i in s.types.size():
 		if s.types[i] == "hatch":
@@ -450,19 +534,24 @@ func _ready() -> void:
 			pool.material_override = _pool_mat(RoomArt.accent(ship.types[main]))
 			pool.position = c + Vector3(0, 0.012, 0)
 			root.add_child(pool)
-		# Walls on edges that face no walkable tile.
+		# Walls on edges that face no walkable tile, and partition walls
+		# between parts with no door (Doorways), drawn once from the -x/-z side.
 		for d: Vector3i in FLAT:
-			if not walkable(ship, t + d):
-				var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.06)
-				var wl := MeshInstance3D.new()
-				wl.mesh = InteriorSkin.wall(TILE, WALL_H)
-				wl.material_override = _wall_mat
-				wl.position = c + off
-				if d.x != 0:
-					wl.rotation.y = PI / 2.0
-				root.add_child(wl)
-				var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
-				_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
+			if walkable(ship, t + d) and (d.x < 0 or d.z < 0 or connected(ship, t, t + d)):
+				continue
+			if walkable(ship, t + d):
+				_partition(c, d, root)
+				continue
+			var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.06)
+			var wl := MeshInstance3D.new()
+			wl.mesh = InteriorSkin.wall(TILE, WALL_H)
+			wl.material_override = _wall_mat
+			wl.position = c + off
+			if d.x != 0:
+				wl.rotation.y = PI / 2.0
+			root.add_child(wl)
+			var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
+			_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
 			var sp := _ladder_spot(t)
@@ -476,6 +565,20 @@ func _ready() -> void:
 				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
 				_build_machine(i, Vector3(mid.x, c.y, mid.z))
 	_build_doors()
+
+
+## A full wall on the edge between two parts that have no door between them.
+func _partition(c: Vector3, d: Vector3i, root: Node3D) -> void:
+	var off := Vector3(d.x, 0, d.z) * (TILE / 2.0)
+	var wl := MeshInstance3D.new()
+	wl.mesh = InteriorSkin.wall(TILE, WALL_H)
+	wl.material_override = _wall_mat
+	wl.position = c + off
+	if d.x != 0:
+		wl.rotation.y = PI / 2.0
+	root.add_child(wl)
+	var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
+	_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
 
 
 ## All geometry of one deck hangs under one node, so viewers can cut away

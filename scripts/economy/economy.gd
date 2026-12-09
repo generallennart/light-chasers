@@ -536,10 +536,26 @@ func _plan(team: int, d: Dictionary) -> Dictionary:
 			order.push_front(i)
 		else:
 			order.append(i)
+	# Doors right after the critical parts: crew must be able to walk.
+	var crit := 0
+	for i in order:
+		if d.cells[i][0] in EconDefs.CRITICAL:
+			crit += 1
+	for n in Doorways.of_design(d).size():
+		order.insert(crit, -1 - n)
 	var ghosts := []
 	var pay := {}
 	var ok := true
 	for i in order:
+		if i < 0:
+			var dc := EconDefs.part_cost("door")
+			if can_pay(have, dc):
+				for m in dc:
+					have[m] -= dc[m]
+				EconDefs.add_to(pay, dc)
+			else:
+				ok = false
+			continue
 		var t: String = d.cells[i][0]
 		var c := EconDefs.part_cost(t)
 		if EconDefs.AMMO.has(t):
@@ -594,9 +610,15 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 			core += 1
 		else:
 			order.append(i)
+	# Doors are printed with the critical parts (negative entries), so a
+	# ship that launches early can always be walked.
+	var doors: int = Doorways.of_design(d).size()
+	for n in doors:
+		order.insert(core, -1 - n)
+	core += doors
 	var costs := []
 	for i in order:
-		costs.append(_part_cost_full(d.cells[i][0]))
+		costs.append(EconDefs.part_cost("door") if i < 0 else _part_cost_full(d.cells[i][0]))
 	var total := EconDefs.design_value(d)
 	prints.append({"team": team, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
@@ -705,6 +727,8 @@ func _finish(j: Dictionary) -> void:
 	# builds them later.
 	var data := DesignLib.get_design(j.design)
 	for g in j.get("ghosts", []):
+		if g < 0:
+			continue  # doors are always printed before launch
 		var e: Array = data.cells[g]
 		while e.size() < 8:
 			e.append(0 if e.size() == 6 else false)

@@ -106,6 +106,10 @@ var air: Dictionary = {}
 var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
+## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
+## where a wall between two parts has a way through. From the design, or
+## auto doors when the design lists none.
+var door_set: Dictionary = {}
 var fire_clock := 0.0
 var shield_hit_time := -10.0
 ## Directional shields: one entry per shield generator (module index), with
@@ -215,6 +219,8 @@ func setup(data: Dictionary) -> void:
 			_arc_delay.append(0.0)
 		radius = maxf(radius, Vector3(c[1], c[2], c[3]).length() * CELL + 1.5 * CELL)
 	shield_hp = shield_max
+	for k in Doorways.of_design(design):
+		door_set[k] = true
 	Supply.init(self)
 	_build_visuals()
 	_build_sync()
