@@ -934,7 +934,7 @@ func _walk(ship: Node, delta: float) -> void:
 		# so strafing does not slide a figure sideways; idle keeps its facing.
 		if move.length() > 0.1:
 			_face_yaw = lerp_angle(_face_yaw, atan2(-move.x, -move.z), clampf(delta * 12.0, 0.0, 1.0))
-		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta, ship.team == _my().get("team", -1))
+		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Interior.walk_speed(ship, _walk_pos) * delta, ship.team == _my().get("team", -1))
 		if ship.interior and ship.interior.has_method("push_out"):
 			var out: Vector3 = ship.interior.push_out(_walk_pos)
 			if Interior.can_stand(ship, out):
