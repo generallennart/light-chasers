@@ -739,12 +739,18 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
 	if helm.has("pilot") and not helm.has("auto"):
-		# Remember the locked spot: the autopilot flies it while the helm is empty.
-		if helm.get("lock", false) and helm.has("spot") and lock_ok(arena):
-			autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": helm.get("face", Vector3.ZERO), "spot": helm.spot}
+		# Autopilot (G 2026-12-09): cockpit only, two behaviours. Locked on:
+		# hold the current distance (and the pilot's pose). Otherwise: hold
+		# the current movement. Nothing else; it never shoots.
+		if helm.get("lock", false) and lock_ok(arena):
+			autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": helm.get("face", Vector3.ZERO), "move": Vector3.ZERO}
 		else:
-			autopilot = {}
-	if can_steer and helm.has("pilot"):
+			autopilot = {"auto": 1, "hold_vel": velocity}
+	if can_steer and helm.has("hold_vel"):
+		_thrust_toward(helm.hold_vel, delta, accel)
+		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
+		piloted = true
+	elif can_steer and helm.has("pilot"):
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
 		var move: Vector3 = helm.get("move", Vector3.ZERO)
@@ -755,7 +761,8 @@ func simulate(delta: float, arena: Node) -> void:
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0), delta)
+		# Pilot away on autopilot: "demands slightly more energy" (G).
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0), delta)
 	if not piloted:
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
@@ -1071,6 +1078,8 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		if hold_range <= 0.0:
 			hold_range = dist
 		var top: float = Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING
+		if helm.has("auto"):
+			top *= Defs.AUTOPILOT_SPEED   # a worse pilot than any player (G)
 		var radial := 0.0
 		var closing: float = (velocity - t.velocity).dot((t.global_position - global_position).normalized())
 		var spot: Vector3 = helm.get("spot", Vector3.ZERO)
@@ -1096,10 +1105,6 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 				maxf(spot.z, min_range) if absf(dyaw) < 0.8 else maxf(maxf(spot.z, cur.z), min_range))
 			var goal := spot_point(t, step)
 			hold_range = maxf(spot.z, min_range)
-			if helm.has("auto"):
-				# Autopilot: a worse pilot than any player (G: "you would still
-				# want a player to fly"): slower, no dodging.
-				top *= Defs.AUTOPILOT_SPEED
 			var off := goal - global_position
 			var d := off.length()
 			var sp := minf(top, minf(sqrt(2.0 * accel * d) * 0.8, d * 1.5))

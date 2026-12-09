@@ -129,8 +129,8 @@ func _draw_compass(vs: Vector2) -> void:
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
-	if Clarity.simple() and Globe.off_in_simple:
-		return   # SIMPLE: no compass numbers, the view itself shows the way
+	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
+		return   # focused HUD: heading numbers only on Tab
 	_text_l(Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
 
 
@@ -142,15 +142,17 @@ func _draw_status(vs: Vector2) -> void:
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
 		int(galaxy.survey_data.get(team, 0))]
 	var y0: float = Clarity.under_globe
-	_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
-	var y := y0 + 42.0
+	var y := y0
+	if Clarity.informed:
+		_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
+		y = y0 + 42.0
 	for t in rules.cores:
 		var c: Dictionary = rules.cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
 		var txt := ""
 		match str(c.state):
 			"home":
-				if int(t) == team:
+				if int(t) == team and Clarity.informed:
 					txt = "Your Core is safe in its vault"
 			"dropped":
 				txt = "%s CORE is loose in %s" % [tn, galaxy.system(galaxy.system_of(c.pos)).name]
@@ -168,8 +170,7 @@ func _draw_status(vs: Vector2) -> void:
 		if txt != "":
 			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
 			y += 18
-	# NEXT: the one thing to do now, from the match rules (QA: a new player
-	# alone in a galaxy had no goal on screen for 7 minutes).
+	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
 	if nxt != "":
 		# Wrapped to the screen edge (walking puts this column top right).
@@ -497,20 +498,14 @@ func show_end() -> void:
 
 
 func _next_step(team: int) -> String:
-	for t in rules.cores:
-		var c: Dictionary = rules.cores[t]
-		if int(t) != team and str(c.state) == "carried":
-			var cs = arena.ships.get(c.carrier)
-			if cs and cs.team == team:
-				return "bring the %s CORE within 300 m of your base" % Clarity.TEAM_NAMES[int(t) % 4]
-		if int(t) == team and str(c.state) in ["dropped", "carried", "captured", "on_foot"]:
-			return "get your Core back before it breaks"
-		if int(t) != team and str(c.state) == "dropped":
-			return "touch the loose %s CORE with your ship to take it" % Clarity.TEAM_NAMES[int(t) % 4]
-	var mine = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
-	if mine:
-		for id in arena.ships:
-			var s = arena.ships[id]
-			if s.alive and s.team != team and s.team != rules.PIRATE_TEAM and Clarity.in_sight(mine, s):
-				return "fight %s, or slip past to their base" % s.display_name()
-	return "find the enemy base (M: map, jump to other systems) and break its vault to steal their Core"
+	# G 2026-12-09 (Q37): no goal panel or step line in matches, "only when
+	# the Core is gone". So: one line, only while your own Core is away.
+	var c = rules.cores.get(team, rules.cores.get(str(team), null))
+	if c == null:
+		return ""
+	if str(c.state) in ["dropped", "carried", "captured", "on_foot"]:
+		var cd: float = float(c.get("countdown", 0.0))
+		if c.get("holder", -1) >= 0 and cd > 0.0:
+			return "your Core was taken: get it back within %d:%02d" % [int(cd) / 60, int(cd) % 60]
+		return "your Core is out of its vault: get it back"
+	return ""

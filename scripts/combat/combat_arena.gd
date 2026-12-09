@@ -1367,8 +1367,8 @@ func _physics_process(delta: float) -> void:
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				if seat == "helm" and not s.autopilot.is_empty() and s.lock_ok(self):
-					s.inputs[seat] = s.autopilot   # holds the pilot's preferred spot
+				if seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
+					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				else:
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.crew_aboard = _crew_aboard(s)
@@ -2402,6 +2402,8 @@ func _take_screenshots(prefix: String) -> void:
 		if a == "--help" and controller:
 			controller._show_help = true
 	for a in OS.get_cmdline_user_args():
+		if a == "--gun-pov":
+			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view
 		if a.begins_with("--seat="):
 			await get_tree().create_timer(1.0).timeout
 			var me := multiplayer.get_unique_id()
@@ -2424,6 +2426,13 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
+		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
+			# Killcam test: die after the fight has been running a while.
+			var me1 := multiplayer.get_unique_id()
+			if crew.has(me1) and ships.has(crew[me1].ship):
+				if controller and controller._fx:
+					controller._fx.last_shooter = _nearest_enemy(crew[me1].team, ships[crew[me1].ship].global_position)
+				_kill(me1)
 		if i == 0:
 			var me := multiplayer.get_unique_id()
 			if crew.has(me) and ships.has(crew[me].ship):

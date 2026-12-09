@@ -31,6 +31,11 @@ const SPOT_FROM_HEADING := true
 ## Autopilot (helm empty) flies at this fraction of a player's top speed.
 ## G: it only ever flies, never shoots, and a player should beat it.
 const AUTOPILOT_SPEED := 0.6
+## Pilot away on autopilot: thrusters burn this much more energy (G).
+const AUTOPILOT_ENERGY := 1.15
+## Preferred spot around the enemy (hold N). G 2026-12-09: autopilot only
+## holds current distance or movement, so the spot editor is off.
+const PREFERRED_SPOT := false
 ## An offline gun bleeds its charge at this fraction of its charge time per
 ## second instead of losing it at once.
 const CP_OFFLINE_DRAIN := 0.5

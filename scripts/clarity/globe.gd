@@ -309,6 +309,7 @@ func _process(_delta: float) -> void:
 	_box.position = Vector2.ZERO
 	_box.size = Vector2(d, d)
 	_caption.position = Vector2(6, d)
+	_caption.visible = Clarity.informed   # focused HUD: key hints on Tab
 	_caption.text = "SENSORS %d m   F8 %s   F9 %s" % [int(RANGE), "smaller" if big else "bigger", "heading-up" if north_up else "north-up"]
 	_update_scene()
 
