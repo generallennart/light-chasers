@@ -31,6 +31,8 @@ var total_cells := 0
 var last_ray_cell := Vector3i.ZERO
 ## Shield facing per module ("" = outward from the centre, see DesignLib).
 var facing_of: PackedStringArray = []
+## Storage zone id per module ("" = none); see storage_zones().
+var zone_of: PackedStringArray = []
 var hp: PackedFloat32Array = []
 var max_hp: PackedFloat32Array = []
 var cooldown: PackedFloat32Array = []
@@ -40,6 +42,9 @@ var shield_hp := 0.0
 var shield_max := 0.0
 var alive := true
 var aim_gun1 := Vector3.FORWARD
+var aim_control := Vector3.FORWARD   # control room aiming its linked guns (ControlLinks)
+## Host, this tick: the control room fires its linked guns (ControlLinks).
+var control_guns := false
 var aim_gun2 := Vector3.FORWARD
 var aim_gun3 := Vector3.FORWARD
 var aim_gun4 := Vector3.FORWARD
@@ -80,6 +85,8 @@ var online_bits: PackedByteArray = []:
 var cp_mode := 0
 ## Host: players and seat bots aboard (the arena sets it every tick). Synced.
 var crew_aboard := 0
+## The arena (set with the interior), for crew lookups like control_manned.
+var arena_node: Node
 ## Host: someone (player or bot) sits in the pilot seat. Synced.
 var helm_manned := false
 ## Host: seconds the pilot seat has been empty (systems hold for a while).
@@ -204,7 +211,9 @@ func setup(data: Dictionary) -> void:
 			radius = maxf(radius, Vector3(p).length() * CELL + 1.5 * CELL)
 		var is_ghost: bool = c.size() > 7 and c[7]
 		ghost.append(1 if is_ghost else 0)
-		seat_of.append(c[4])
+		var zoned: bool = c[0] == "cargo" and str(c[4]).begins_with("z")
+		seat_of.append("control" if Defs.family(c[0]) == "control" else ("" if zoned else c[4]))
+		zone_of.append(c[4] if zoned else "")
 		facing_of.append(c[5] if c.size() > 5 else "")
 		var m: float = Defs.part_hp(c[0])
 		hp.append(0.0 if is_ghost else m)
@@ -262,6 +271,35 @@ func display_name() -> String:
 
 func seats() -> Array:
 	return design.seats
+
+
+## Control room (G answer 28): is `kind` ("doors", "cameras", "drones",
+## "scanners", "guns", "mining") run from a MANNED, working, online control
+## seat right now? Host and clients (crew is synced).
+func control_manned(kind: String) -> bool:
+	var a = arena_node
+	if a == null or not ("crew" in a):
+		return false
+	var manned := false
+	for p in a.crew:
+		if a.crew[p].get("ship", 0) == ship_id and a.crew[p].get("seat", "") == "control":
+			manned = true
+	if not manned:
+		return false
+	for i in types.size():
+		if Defs.family(types[i]) == "control" and hp[i] > 0.0 and is_online(i) and kind in Defs.MODULES[types[i]].get("controls", []):
+			return true
+	return false
+
+
+## Link range in cells of the best working control part that runs `kind`
+## (0 = none). For the weapons thread's linked guns / mining lasers.
+func control_link_range(kind: String) -> int:
+	var best := 0
+	for i in types.size():
+		if Defs.family(types[i]) == "control" and hp[i] > 0.0 and kind in Defs.MODULES[types[i]].get("controls", []):
+			best = maxi(best, int(Defs.MODULES[types[i]].get("link_range", 0)))
+	return best
 
 
 # --- Visuals ------------------------------------------------------------------
@@ -477,7 +515,7 @@ func seat_charge(seat: String) -> float:
 	var best := 0.0
 	var any := false
 	for i in types.size():
-		if seat_of[i] == seat and hp[i] > 0.0 and is_online(i) and Defs.MODULES[types[i]].has("weapon"):
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon") and ControlLinks.gun_seat(self, i, control_guns) == seat and is_online(i):
 			any = true
 			best = maxf(best, charges[i] if i < charges.size() else 1.0)
 	return best if any else 0.0
@@ -488,7 +526,7 @@ func seat_full_charge(seat: String) -> float:
 	var low := 1.0
 	var any := false
 	for i in types.size():
-		if seat_of[i] == seat and hp[i] > 0.0 and is_online(i) and Defs.MODULES[types[i]].has("weapon"):
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("weapon") and ControlLinks.gun_seat(self, i, control_guns) == seat and is_online(i):
 			any = true
 			low = minf(low, charges[i] if i < charges.size() else 1.0)
 	return low if any else 0.0
@@ -497,7 +535,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end"]:
 		cfg.add_property(NodePath("." + p))
@@ -555,6 +593,7 @@ func _aim_for(seat: String) -> Vector3:
 		"gun2": return aim_gun2
 		"gun3": return aim_gun3
 		"gun4": return aim_gun4
+		"control": return aim_control
 		"helm": return -global_basis.z
 	return Vector3.ZERO
 
@@ -588,6 +627,27 @@ func cell_gap(i: int, j: int) -> float:
 		for b in cells_of(j):
 			best = minf(best, Vector3(a - b).length())
 	return best
+
+
+## Storage rooms (G Q6): [{"id": zone, "cells": [module indices]}], each a
+## group of touching cargo cells with one zone id (economy: one kind each).
+func storage_zones() -> Array:
+	var ents := []
+	var mods := []
+	for i in types.size():
+		if types[i] == "cargo":
+			ents.append(["cargo", cells[i].x, cells[i].y, cells[i].z, zone_of[i] if i < zone_of.size() else "", "", 0, false])
+			mods.append(i)
+	var out := []
+	var k := 0
+	for g in DesignLib.storage_zones(ents):
+		var ids := []
+		for j in g:
+			ids.append(mods[j])
+		var zid: String = ents[g[0]][4]
+		out.append({"id": "%s%d" % [zid if zid != "" else "auto", k], "cells": ids})
+		k += 1
+	return out
 
 
 func cells_of(i: int) -> Array:
@@ -704,7 +764,7 @@ func simulate(delta: float, arena: Node) -> void:
 		var di := Vector3i(d)
 		_acc_dir[di] = maxf(by_dir.get(di, 0.0), fwd * Defs.RCS_FLOOR) * scale
 	if Defs.DIRECTIONAL_THRUST:
-		accel = fwd * scale if fwd > 0.0 else accel * Defs.RCS_FLOOR
+		accel = fwd * scale if fwd > 0.0 else Defs.DRIFT_ACCEL
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
@@ -714,12 +774,18 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
 	if helm.has("pilot") and not helm.has("auto"):
-		# Remember the locked spot: the autopilot flies it while the helm is empty.
-		if helm.get("lock", false) and helm.has("spot") and lock_ok(arena):
-			autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": helm.get("face", Vector3.ZERO), "spot": helm.spot}
+		# Autopilot (G 2026-12-09): cockpit only, two behaviours. Locked on:
+		# hold the current distance (and the pilot's pose). Otherwise: hold
+		# the current movement. Nothing else; it never shoots.
+		if helm.get("lock", false) and lock_ok(arena):
+			autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": helm.get("face", Vector3.ZERO), "move": Vector3.ZERO}
 		else:
-			autopilot = {}
-	if can_steer and helm.has("pilot"):
+			autopilot = {"auto": 1, "hold_vel": velocity}
+	if can_steer and helm.has("hold_vel"):
+		_thrust_toward(helm.hold_vel, delta, accel)
+		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
+		piloted = true
+	elif can_steer and helm.has("pilot"):
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
 		var move: Vector3 = helm.get("move", Vector3.ZERO)
@@ -730,7 +796,8 @@ func simulate(delta: float, arena: Node) -> void:
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0), delta)
+		# Pilot away on autopilot: "demands slightly more energy" (G).
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0), delta)
 	if not piloted:
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
@@ -761,7 +828,8 @@ func simulate(delta: float, arena: Node) -> void:
 	shield_hp = total
 
 	# Aim and weapons.
-	for g in ["gun1", "gun2", "gun3", "gun4"]:
+	control_guns = control_manned("guns")
+	for g in ["gun1", "gun2", "gun3", "gun4", "control"]:
 		var gi: Dictionary = inputs.get(g, {})
 		if gi.has("aim") and not ShipSystems.stunned(self, g):
 			set("aim_" + g, gi.aim)
@@ -793,7 +861,8 @@ func simulate(delta: float, arena: Node) -> void:
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
 			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
-		if array_on and array_mod == i and seat_of[i] in volley_seats:
+		var gseat := ControlLinks.gun_seat(self, i, control_guns) if def.has("weapon") else seat_of[i]
+		if array_on and array_mod == i and gseat in volley_seats:
 			array_on = false   # a click on a burning beam array switches it off
 			continue
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
@@ -801,9 +870,9 @@ func simulate(delta: float, arena: Node) -> void:
 		if def.has("point_defense"):
 			cooldown[i] = arena.point_defense(self, i)
 			continue
-		if not def.has("weapon") or not seat_of[i] in volley_seats:
+		if not def.has("weapon") or not gseat in volley_seats:
 			continue
-		var seat := seat_of[i]
+		var seat := gseat
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
@@ -896,11 +965,25 @@ func _thrust_toward(v_goal: Vector3, delta: float, accel: float) -> void:
 		velocity = velocity.move_toward(v_goal, accel * delta)
 		return
 	var local := global_basis.inverse() * (v_goal - velocity)
-	var lim := Vector3(
-		_acc_dir.get(Vector3i(1, 0, 0) if local.x > 0.0 else Vector3i(-1, 0, 0), accel),
-		_acc_dir.get(Vector3i(0, 1, 0) if local.y > 0.0 else Vector3i(0, -1, 0), accel),
-		_acc_dir.get(Vector3i(0, 0, 1) if local.z > 0.0 else Vector3i(0, 0, -1), accel)) * delta
-	local = Vector3(clampf(local.x, -lim.x, lim.x), clampf(local.y, -lim.y, lim.y), clampf(local.z, -lim.z, lim.z))
+	var v_loc := global_basis.inverse() * velocity
+	for k in 3:
+		if absf(local[k]) < 1e-5:
+			continue
+		var di := Vector3i.ZERO
+		di[k] = 1 if local[k] > 0.0 else -1
+		var a: float = _acc_dir.get(di, accel)
+		var dv: float = clampf(local[k], -a * delta, a * delta)
+		if a <= 0.0001:
+			# No thruster pushes this way (G Q15): only a slow drift, and only
+			# up to Defs.DRIFT_SPEED that way (slowing down is always allowed
+			# here, since that is the opposite direction's job... or drift).
+			dv = clampf(local[k], -Defs.DRIFT_ACCEL * delta, Defs.DRIFT_ACCEL * delta)
+			var along := v_loc[k] * float(di[k])
+			if along >= Defs.DRIFT_SPEED:
+				dv = 0.0
+			else:
+				dv = signf(dv) * minf(absf(dv), Defs.DRIFT_SPEED - along)
+		local[k] = dv
 	velocity += global_basis * local
 
 
@@ -1032,6 +1115,8 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		if hold_range <= 0.0:
 			hold_range = dist
 		var top: float = Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING
+		if helm.has("auto"):
+			top *= Defs.AUTOPILOT_SPEED   # a worse pilot than any player (G)
 		var radial := 0.0
 		var closing: float = (velocity - t.velocity).dot((t.global_position - global_position).normalized())
 		var spot: Vector3 = helm.get("spot", Vector3.ZERO)
@@ -1057,10 +1142,6 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 				maxf(spot.z, min_range) if absf(dyaw) < 0.8 else maxf(maxf(spot.z, cur.z), min_range))
 			var goal := spot_point(t, step)
 			hold_range = maxf(spot.z, min_range)
-			if helm.has("auto"):
-				# Autopilot: a worse pilot than any player (G: "you would still
-				# want a player to fly"): slower, no dodging.
-				top *= Defs.AUTOPILOT_SPEED
 			var off := goal - global_position
 			var d := off.length()
 			var sp := minf(top, minf(sqrt(2.0 * accel * d) * 0.8, d * 1.5))

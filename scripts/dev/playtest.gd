@@ -195,7 +195,7 @@ func _run() -> void:
 			await wait(2.0)
 			await shot("gunner_view%d" % Clarity.view)
 		"inside":
-			await tap(KEY_F)
+			await tap(Keybinds.key("man"))
 			await wait(1.5)
 			await shot("stood_up")
 			key(KEY_W, true)
@@ -204,7 +204,7 @@ func _run() -> void:
 			await mouse(Vector2(400, 0), 0.6)
 			await wait(0.5)
 			await shot("walked")
-			await tap(KEY_F)
+			await tap(Keybinds.key("man"))
 			await wait(1.0)
 			report("inside", {"walk": me().get("walk", 0), "seat": me().get("seat", "")})
 			await shot("seat_again")
@@ -525,42 +525,27 @@ func survive(dodge: bool) -> void:
 		"damage": roundi(dealt), "parts_destroyed": parts0 - parts1, "volleys": volleys, "reversals": reversals})
 
 
-## Preferred spot (Cosmoteer): lock on and keep the default spot; then hold
-## N, swing the spot around the enemy with the mouse, wheel it closer,
-## release; the ship must fly there. Then the pilot stands up: the
-## autopilot must keep holding the spot.
+## Autopilot (G 2026-12-09): locked on, the ship holds the current
+## distance; the pilot stands up and the autopilot keeps holding it. Then,
+## not locked on, it keeps the current movement.
 func stance() -> void:
 	var s = ship()
 	await click(MOUSE_BUTTON_RIGHT)
 	await wait(0.5)
 	var t = target()
 	var out := {}
-	await wait(10.0)
-	var sp: Vector3 = ctl().spot
-	out["default_spot"] = ctl().spot_name()
-	out["default_err_m"] = roundi(s.global_position.distance_to(CombatShip.spot_point(t, sp)))
-	await shot("spot_default")
-	key(KEY_N, true)
-	await frames(3)
-	for k in 30:
-		var e := InputEventMouseMotion.new()
-		e.relative = Vector2(10, -2)
-		Input.parse_input_event(e)
-		await frames(1)
-	for k in 3:
-		await click(MOUSE_BUTTON_WHEEL_UP)
-	await shot("spot_editing")
-	key(KEY_N, false)
-	await frames(3)
-	sp = ctl().spot
-	out["new_spot"] = ctl().spot_name()
-	await wait(34.0)   # a Frigate tops out near 15 m/s: ~500 m around
-	out["new_err_m"] = roundi(s.global_position.distance_to(CombatShip.spot_point(t, sp)))
-	await shot("spot_held")
-	await tap(KEY_F)   # stand up: the autopilot flies on
+	await wait(6.0)
+	var d0: float = s.global_position.distance_to(t.global_position)
+	await wait(6.0)
+	out["seated_drift_m"] = roundi(absf(s.global_position.distance_to(t.global_position) - d0))
+	await shot("hold_seated")
+	await tap(Keybinds.key("man"))   # stand up: the autopilot flies on
+	var d1: float = s.global_position.distance_to(t.global_position)
 	await wait(15.0)
-	out["autopilot_err_m"] = roundi(s.global_position.distance_to(CombatShip.spot_point(t, sp))) if is_instance_valid(t) else -1
 	out["autopilot_on"] = not s.autopilot.is_empty()
+	out["autopilot_mode"] = "distance" if s.autopilot.has("lock") else ("movement" if s.autopilot.has("hold_vel") else "none")
+	out["autopilot_err_m"] = roundi(absf(s.global_position.distance_to(t.global_position) - d1)) if is_instance_valid(t) else -1
+	await shot("hold_autopilot")
 	report("stance", out)
 
 

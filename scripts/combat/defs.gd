@@ -31,6 +31,11 @@ const SPOT_FROM_HEADING := true
 ## Autopilot (helm empty) flies at this fraction of a player's top speed.
 ## G: it only ever flies, never shoots, and a player should beat it.
 const AUTOPILOT_SPEED := 0.6
+## Pilot away on autopilot: thrusters burn this much more energy (G).
+const AUTOPILOT_ENERGY := 1.15
+## Preferred spot around the enemy (hold N). G 2026-12-09: autopilot only
+## holds current distance or movement, so the spot editor is off.
+const PREFERRED_SPOT := false
 ## An offline gun bleeds its charge at this fraction of its charge time per
 ## second instead of losing it at once.
 const CP_OFFLINE_DRAIN := 0.5
@@ -49,8 +54,13 @@ const CP_MODES := [
 ## squares). Knob in case G meant one square per cell.
 const SQUARES_PER_CELL := 4
 ## Directions with no thruster still get this share of forward acceleration
-## (manoeuvring jets), so a ship can always brake and sidestep a little.
-const RCS_FLOOR := 0.3
+## (manoeuvring jets). G 2026-12-09 Q15: a ship moves only the ways its
+## thrusters push, so this is 0 now and missing directions only DRIFT.
+const RCS_FLOOR := 0.0
+## G Q15: with no thruster pushing a way, the ship still creeps that way,
+## about an hour across a system (12 km): drift accel and top drift speed.
+const DRIFT_ACCEL := 0.6
+const DRIFT_SPEED := 3.5
 ## KNOB (provisional, G has not answered Q9 yet): true = each thruster pushes
 ## the way it faces (Cosmoteer); false = all thrust is shared by every axis.
 const DIRECTIONAL_THRUST := true
@@ -111,6 +121,9 @@ const MODULES := {
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
+	# Rapid-fire laser (G Q19): a hail of weak bolts. Shreds missiles and bare
+	# parts, armour soaks most of each bolt.
+	"laser_rapid": {"hp": 50.0, "color": Color("ef9a9a"), "weapon": "laser_rapid", "family": "laser", "cp": 3},
 	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
@@ -137,8 +150,28 @@ const MODULES := {
 	# Outer hatch (G's sketch): opened with Q it vents its room to space,
 	# which starves a fire (FTL door venting). Crew never step outside.
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
+	# Control room (G answer 28: "merge camera, doors, drones and scanners all
+	# into this one room", good and cheap variants). Works only while a
+	# player MANS its seat ("control"; vision 2026-12-09). "controls" = what
+	# that seat runs: ship.control_manned(kind). "link_range" (cells) = how
+	# far linked guns / mining lasers may be (weapons thread). Builder owns
+	# letters, footprints and presets; numbers are PROVISIONAL knobs.
+	"control":   {"hp": 60.0,  "color": Color("4fc3f7"), "cp": 2, "controls": ["doors", "cameras"], "link_range": 4},
+	"control_l": {"hp": 180.0, "color": Color("29b6f6"), "family": "control", "cp": 4, "size": Vector3i(2, 1, 2),
+		"controls": ["doors", "cameras", "drones", "scanners", "guns", "mining"], "link_range": 10},
 	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
+	# Boarding (G Q27, scripts/combat/boarding.gd). Teleporter: beams one
+	# player into the targeted room when no shield covers the line of sight;
+	# the big one gets through one small shield. One battery segment per beam.
+	"teleporter":   {"hp": 120.0, "color": Color("80deea"), "cp": 3, "battery": 2,
+		"teleport": {"range": 350.0, "shield_pass": 0}},
+	"teleporter_l": {"hp": 220.0, "color": Color("4dd0e1"), "cp": 5, "battery": 3, "family": "teleporter",
+		"teleport": {"range": 500.0, "shield_pass": 1}},
+	# Docking spike: cheap forced docking, faces forward like a gun; pierces
+	# the struck part and opens a passage both ways for Boarding.SPIKE_OPEN s.
+	"dock_spike":   {"hp": 300.0, "color": Color("90a4ae"), "cp": 2,
+		"spike": {"range": 45.0, "damage": 150.0, "cooldown": 25.0}},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
 	# Scanners look inside the locked target (G: "possible to look inside other
@@ -214,6 +247,9 @@ const WEAPONS := {
 	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
 		"charge": 7.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 2, "arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
+	"laser_rapid": {"type": Dmg.LASER, "damage": 10.0, "burst": 10, "burst_gap": 0.05, "speed": 480.0,
+		"charge": 4.0, "range": 480.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"battery": 3, "arc": 95.0, "pierce": 0, "spread": 0.04, "look": "bolt", "size": [0.12, 3.0], "color": Color("ff5252")},
 	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 450.0,
 		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},
@@ -330,7 +366,7 @@ const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a 
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DETONATE_HOLD := 1.0       # pilot holds K this long to detonate
-const RAM_MIN_SPEED := 4.0       # closing speed below this only bumps
+const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
 const RAM_SPIKE_TAKES := 0.2
@@ -360,17 +396,16 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
-const CELL_PICKUP_TIME := 1.0    # seconds of USE (G) at the reactor to take a power cell
-const CELL_PLUG_TIME := 0.6      # seconds of USE to push a battery into a system (vision Q14: a hold with a bar)
+const CELL_PICKUP_TIME := 1.0    # seconds of USE at the reactor to take a power cell
+const CELL_PLUG_TIME := 1.0      # seconds of USE to push a battery into a system (G answer 23: "maybe 1 s and 1 s")
 const ITEM_TAKE_TIME := 0.35     # seconds of USE to take goods or rounds from storage
+## Carrying lots at once (G answer 9: "way more than one person in
+## Cosmoteer"). PROVISIONAL knob, no number from G: batteries in arms, and
+## hand loads of goods/rounds (Items.per_hand each) of ONE kind.
+const CARRY_LOADS := 4
 const ITEM_LOAD_TIME := 0.5      # seconds of USE to load carried goods/rounds into a gun or storage
-## Crew keys (G 2026-12-09): one key per kind of job. F mans or leaves the
-## station you stand at (seats are walked to, never swapped by number);
-## USE picks up, drops and plugs in things; hold R fixes whatever is wrong
-## in front of you (repair, fire, breach, broken door); E/C are ladders.
-const KEY_MAN := KEY_F
-const KEY_USE := KEY_G
-const KEY_FIX := KEY_R
+## Crew keys live in Keybinds (rebindable, G answer 25: E use, R repair,
+## F/C ladders, left click combat; the man-station key is still open).
 const EXTINGUISHER_MULT := 3.0   # fire fought this much faster with an extinguisher in hand
 const HELM_O2_REFILL := 0.6      # % per second: sealed-cockpit life support without an O2 generator
 const CELL_POWER := 30.0         # one cell adds this to the gun or shield bank

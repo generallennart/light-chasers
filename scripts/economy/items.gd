@@ -2,6 +2,9 @@ class_name Items
 ## Everything that sits in storage or in a crew member's hands (G, 2026-12-09,
 ## Cosmoteer rules): each storage square holds ONE kind of item, up to
 ## per_square of it; a crew member carries per_hand of one kind at a time.
+## G (2026-12-09, Q9): players carry "way more than one person in Cosmoteer":
+## holding USE stacks up to Defs.CARRY_LOADS hand loads (crew thread), so
+## per_hand stays one Cosmoteer-sized load.
 ## A 3 m cargo cell holds 2x2 = 4 squares (G: "most small things are a
 ## 2x2"); per_square follows G's example scale (5 bullets, ~10 iron).
 ##

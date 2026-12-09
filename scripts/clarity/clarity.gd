@@ -77,15 +77,12 @@ const HINT_SHOW := 75.0
 const HINT_FADE := 20.0
 
 
-## PROVISIONAL KNOBS (G 2026-12-09: "don't assume my answers before I gave
-## them"). These follow the vision thread's proposed answers to Q16/Q18/Q19,
-## which G has NOT confirmed yet. Flip them to get the other behaviour.
-## Q16: key hint rows fade out once learned (false = always shown).
+## HUD knobs. G answered 2026-12-09: focused HUD with Tab for extra info
+## (Clarity.informed), store on Tab, killcam then ally views.
+## Key hint rows fade out once learned (false = always shown).
 static var knob_hints_fade := true
-## Q18: store/cargo collapse to one line in calm flight (false = always full).
-static var knob_compact_store := true
-## Q19: after death, watch your killer first (false = straight to your team).
-static var knob_watch_killer := true
+## Killcam replay after death (G Q32). Off = straight to ally views.
+static var knob_killcam := true
 
 
 static func hint_alpha() -> float:
@@ -113,6 +110,9 @@ static var view := View.AUTO
 static var fighting := false
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## G 2026-12-09: focused HUD by default; while Tab is held the extra info
+## (store, cargo, fuel, system, clock, sensor keys) shows small in corners.
+static var informed := false
 ## Set by the controller when the left HUD column overflows (small screens):
 ## the supply strip goes here instead (x < 0 = its normal place).
 static var supply_at := Vector2(-1, -1)
@@ -132,7 +132,16 @@ static func speed(w: Dictionary) -> float:
 
 
 ## The layout in use: AUTO resolves to SIMPLE or BATTLE.
+## Gunner view (G 2026-12-09, Q30 prototype): Z at a gun swaps the big
+## target window for a view from just over the gun, looking where it points.
+static var gun_pov := false
+## Set by the controller: you sit at a gun (any seat but the helm).
+static var at_gun := false
+
+
 static func eff() -> View:
+	if gun_pov and at_gun:
+		return View.CHASE
 	if view == View.AUTO:
 		return View.BATTLE if auto_battle else View.SIMPLE
 	return view
@@ -222,7 +231,7 @@ static func initials(name: String) -> String:
 static func part_name(type: String) -> String:
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Helm",
 		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
-		"laser_lite": "Cheap laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
+		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}
 	if special.has(type):
 		return special[type]

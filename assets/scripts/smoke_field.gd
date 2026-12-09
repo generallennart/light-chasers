@@ -11,6 +11,7 @@ const SHEET := preload("res://assets/textures/fx/smoke_8x8.png")
 const SHADER := preload("res://assets/shaders/flipbook.gdshader")
 const MAX_PUFFS := [60, 140, 240]    # by ArtFx.quality (low, medium, high)
 
+const INSIDE_DIM := 0.3              # puff opacity while you walk inside a ship
 var puffs: Array = []                # Dictionary per puff
 static var _quad: QuadMesh
 
@@ -57,6 +58,11 @@ func _process(delta: float) -> void:
 		return
 	var ships := _ships()
 	var keep: Array = []
+	# Walking inside a ship the camera sits close over the cut-away decks:
+	# battle smoke hanging there would hide the rooms (QA r2), so it thins
+	# right down and fades out further from the lens.
+	var inside := Clarity.walking
+	var dim := INSIDE_DIM if inside else 1.0
 	for p in puffs:
 		p.age += delta
 		var m: MeshInstance3D = p.node
@@ -94,7 +100,8 @@ func _process(delta: float) -> void:
 		var mat: ShaderMaterial = p.mat
 		var fade := minf(1.0, t * 8.0) * (1.0 - smoothstep(0.6, 1.0, t))
 		mat.set_shader_parameter("frame", clampf(p.frame0 + t * 0.7, 0.0, 1.0))
-		mat.set_shader_parameter("opacity", p.op * fade)
+		mat.set_shader_parameter("opacity", p.op * fade * dim)
+		mat.set_shader_parameter("near_to", 16.0 if inside else 6.0)
 		mat.set_shader_parameter("soft", p.soft)
 		mat.set_shader_parameter("spin", p.rot)
 		keep.append(p)

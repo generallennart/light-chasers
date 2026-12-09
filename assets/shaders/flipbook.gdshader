@@ -14,6 +14,10 @@ uniform float soft = 0.0;         // extra fade (0..1) when a ship pushes throug
 uniform float loop_speed = 0.0;   // > 0: plays on its own, looping (fire loops)
 uniform float loop_offset = 0.0;
 uniform bool upright = false;     // fire: turn only around Y, stay upright
+// Near-camera fade (QA r2: puffs right at the close crew camera read as big
+// white orbs): invisible closer than near_from metres, full at near_to.
+uniform float near_from = 1.5;
+uniform float near_to = 6.0;
 
 void vertex() {
 	// Billboard: keep the model's scale, face the camera.
@@ -47,7 +51,7 @@ void fragment() {
 	vec4 a = sample_frame(f, uv);
 	vec4 b = sample_frame(loop_speed > 0.0 ? mod(f + 1.0, 64.0) : f + 1.0, uv);
 	vec4 px = mix(a, b, fract(f));
-	float k = opacity * (1.0 - soft) * edge;
+	float k = opacity * (1.0 - soft) * edge * smoothstep(near_from, near_to, -VERTEX.z);
 	// HDR only where it burns (red well above blue); smoke stays matte.
 	float fire = clamp((px.r - px.b) * 3.0 / max(px.a, 0.05), 0.0, 1.0);
 	ALBEDO = px.rgb * tint * mix(0.8, brightness, fire) * k;

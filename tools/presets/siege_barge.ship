@@ -22,14 +22,14 @@ deck 1:
 . . . . . . . . 
 . . . . . . . . 
 deck 0:
-. # # ^f^f# # . 
-# D h W W h D # 
-O h h W W h h O 
+Tb# # ^f^f# # Tb
+TbD h W W h D Tb
+O h @ W W h h O 
 O M M h i M M O 
 O M M m h M M O 
 O h B R R B h O 
 SlO B R R B O Sr
 SlO h Q h h O Sr
 h h h h h h h h 
-T T h h h h T T 
-T T . . . . T T 
+TrT T h h T T Tl
+TrT T . . T T Tl

@@ -423,7 +423,8 @@ static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 ##   put_ext   carrying an extinguisher: back into its (or any empty) cabinet
 ##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
 static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
-	var carrying: bool = c.get("carry", 0) == 1
+	var carrying: bool = c.get("carry", 0) > 0
+	var arms_full: bool = c.get("carry", 0) >= Defs.CARRY_LOADS
 	var item: Dictionary = c.get("item", {})
 	var holding: String = item.get("kind", "")
 	var econ: Storage = Storage.current
@@ -441,27 +442,34 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cell_sink_wants(i); until then the shared gun / shield banks.
 			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
 			if ok and wants:
-				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold G: plug the battery into the %s" % module_label(t).get_slice("\n", 0)}
+				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
+			# Arms not full: more batteries from the reactor (G answer 9).
+			if not arms_full and t == "reactor" and ok and (s.cell_source_ready(i) if s.has_method("cell_source_ready") else true):
+				return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Defs.CARRY_LOADS]}
 			continue
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
-				return {"do": "put_ext", "module": i, "hold": false, "text": "G: put the extinguisher back"}
+				return {"do": "put_ext", "module": i, "hold": false, "text": "{use}: put the extinguisher back"}
 			# Taking a battery or goods stows the extinguisher back in its
 			# cabinet (playtest: holding it used to block every other job).
 		elif holding != "":
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
-				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold G: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
+				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
+			# More of the same kind fits in the arms (G answer 9).
+			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
+				return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
 			continue
 		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "":
-			return {"do": "take_ext", "module": i, "hold": false, "text": "G: take the FIRE EXTINGUISHER (R at a fire is 3x faster with it)"}
+			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold G: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
+			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
-			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold G: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
 	if carrying:
-		return {"do": "", "module": -1, "hold": false, "text": "CARRYING A BATTERY: walk to a gun, shield, cockpit, thruster or pod bay and press G"}
+		var n: int = c.get("carry", 0)
+		return {"do": "", "module": -1, "hold": false, "text": ("CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY") + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
@@ -750,7 +758,7 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 			_box(pos + Vector3(side, 0.03, -0.05), Vector3(0.05, 0.02, 0.05), steel, root)
 		_box(pos + Vector3(0, 0.03, -0.05), Vector3(0.56, 0.02, 0.05), steel, root)
 	var label := Label3D.new()
-	label.text = "LADDER UP (E)" if up else "HATCH DOWN (C)"
+	label.text = Keybinds.fmt("LADDER UP ({ladder_up})" if up else "HATCH DOWN ({ladder_down})")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 24
 	label.pixel_size = 0.006
@@ -788,16 +796,41 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 			mx = Vector3i(maxi(mx.x, c.x), 0, maxi(mx.z, c.z))
 	if mx.x >= mn.x:
 		foot = Vector2i(mx.x - mn.x + 1, mx.z - mn.z + 1)
-	var machine := RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+	var machine := {}
+	var plan := {}
+	var size: Vector3i = ship.sizes[i]
+	if RoomArt.PLAN_ART and Doorways.walkable_type(type):
+		# Machinery on the part's floor plan (FloorPlan "x" spots).
+		var base: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+		var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
+		var facing: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+		plan = FloorPlan.of_part(type, size, rot, facing)
+		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+	else:
+		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
 	node.position = floor_center
-	if foot == Vector2i(1, 1):
+	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
 	icon.root.position = floor_center + Vector3(-TILE * 0.18 * foot.x, 0, TILE * 0.22 * foot.y)
+	if not plan.is_empty():
+		# The icon lies on open floor nearest the room's middle, never under
+		# a machine or on the station spot.
+		var w := size.x * FloorPlan.SPOTS
+		var h := size.z * FloorPlan.SPOTS
+		var best := Vector2(INF, INF)
+		for sp: Vector2i in plan:
+			if plan[sp] == ".":
+				var o := Vector2((sp.x - (w - 1) * 0.5) * FloorPlan.SPOT, (sp.y - (h - 1) * 0.5) * FloorPlan.SPOT)
+				if o.length() < best.length() - 0.01 or (absf(o.length() - best.length()) < 0.01 and o.y > best.y):
+					best = o
+		if best.x < INF:
+			icon.root.position = floor_center + Vector3(best.x, 0, best.y)
+		icon.root.scale = Vector3.ONE * (0.8 if foot.x * foot.y == 1 else 0.6)
 	root.add_child(icon.root)
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
@@ -918,7 +951,7 @@ func _process(_delta: float) -> void:
 			if bottle:
 				bottle.visible = not cabinet_empty(_crew(), ship, i)
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
-		var status := "BROKEN - hold R to repair" if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := Keybinds.fmt("BROKEN - hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac > 0.0 and not online:
 			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
@@ -935,7 +968,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team) and (m.seat != "helm" or ship.has_family("thruster")):
+		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")):
 			who = "BOT"
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
@@ -974,7 +1007,7 @@ func _update_near_labels() -> void:
 ## Machinery you cannot walk through (client side: you move yourself, the
 ## host trusts it). Pieces near a doorway or hatch stay walk-through so no
 ## machine can wall a door off. Knob: MACHINES_SOLID.
-const MACHINES_SOLID := true
+const MACHINES_SOLID := false   # FloorPlan "x" spots are the solid machinery now (layouts); mesh solids disagreed with them (QA r2: trapped in the Vanguard bridge)
 var _solids: Dictionary = {}   # Vector3i tile -> Array[Rect2] (interior x/z)
 
 
@@ -1053,7 +1086,7 @@ func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
 	elif mach.has("socket") and i < ship.store.size():
 		var me: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
 		var wants := false
-		if me.get("carry", 0) == 1 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team:
+		if me.get("carry", 0) > 0 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team:
 			wants = ship.cell_sink_wants(i) if ship.has_method("cell_sink_wants") else false
 		var seg: int = mach.segments
 		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_loaded else 0)
@@ -1101,7 +1134,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = "HULL BREACH  R %d%%" % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH  {fix} %d%%") % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.

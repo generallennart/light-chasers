@@ -39,71 +39,67 @@ PIVOTS = {
 
 
 def torso(s, p, g, v):
-    # body: chest tapering to the waist
-    box(s, (0.46, 0.3, 0.27), (0, 0.28, 0), SUIT, bevel=0.07)
-    box(s, (0.38, 0.22, 0.24), (0, 0.06, 0), SUIT, bevel=0.06)
-    box(s, (0.4, 0.14, 0.26), (0, -0.1, 0), DARKS, bevel=0.04)               # belt
-    box(s, (0.08, 0.06, 0.03), (0, -0.1, -0.13), 0.8, bevel=0.01)            # buckle
-    for x in (-0.15, 0.15):
-        box(s, (0.09, 0.1, 0.07), (x, -0.12, -0.12), DARKS * 1.2, bevel=0.015)  # pouches
-    box(s, (0.38, 0.16, 0.25), (0, -0.2, 0), SEAM, bevel=0.05)               # hips
-    # harness straps over the chest plate
-    for x in (-0.12, 0.12):
-        box(s, (0.05, 0.36, 0.02), (x, 0.24, -0.15), DARKS, bevel=0.008)
-    # chest plate with a seam line and collar ring
-    box(p, (0.34, 0.2, 0.06), (0, 0.32, -0.13), PLATE, bevel=0.025)
-    box(p, (0.28, 0.08, 0.05), (0, 0.17, -0.12), PLATE * 0.9, bevel=0.02)
-    torus(s, 0.12, 0.035, (0, 0.47, 0), "y", 12, 4, DARKS)                   # collar
-    # backpack: frame, two tanks, a vent strip
-    box(s, (0.34, 0.42, 0.14), (0, 0.22, 0.2), DARKS, bevel=0.04)
-    box(p, (0.3, 0.12, 0.03), (0, 0.38, 0.28), PLATE, bevel=0.012)
-    for x in (-0.1, 0.1):
-        cyl(s, 0.055, 0.055, 0.34, (x, 0.2, 0.3), "y", 8, 0.78, cap_shade=SEAM)
-    box(g, (0.18, 0.025, 0.01), (0, 0.05, 0.275), 1.0)                       # status strip
-    # helmet: shell, team stripe, rim around a wraparound visor, side lamp
-    sphere(s, 0.165, (0, 0.65, 0.01), 2, SUIT, squash=(1.0, 1.06, 1.05))
-    box(p, (0.06, 0.05, 0.33), (0, 0.8, 0.02), PLATE, bevel=0.015)
-    torus(s, 0.13, 0.025, (0, 0.635, -0.09), "z", 14, 4, DARKS)              # visor rim
-    sphere(v, 0.125, (0, 0.635, -0.105), 2, 1.0, squash=(1.08, 0.62, 0.52))  # visor glass
-    box(g, (0.12, 0.012, 0.01), (0, 0.585, -0.168), 1.0)                     # visor HUD line
-    box(s, (0.04, 0.06, 0.08), (0.17, 0.66, -0.02), DARKS, bevel=0.01)       # lamp housing
-    box(g, (0.02, 0.035, 0.02), (0.17, 0.66, -0.065), 1.0)
-    cyl(s, 0.008, 0.008, 0.14, (-0.13, 0.82, 0.08), "y", 4, DARKS)           # antenna
-    box(g, (0.05, 0.03, 0.015), (0.11, 0.34, -0.17), 1.0)                    # chest lamp
+    # Astroneer-like spaceman (G 2026-12-09): round, chunky, friendly. A big
+    # round helmet with one wide dark visor, a soft barrel torso, a boxy pack.
+    sphere(s, 0.24, (0, 0.2, 0), 2, SUIT, squash=(1.0, 1.05, 0.82))          # torso
+    sphere(s, 0.2, (0, -0.1, 0), 2, SEAM, squash=(1.0, 0.6, 0.85))           # hips
+    torus(s, 0.19, 0.035, (0, -0.04, 0), "y", 16, 4, DARKS)                   # belt
+    box(p, (0.3, 0.16, 0.06), (0, 0.24, -0.18), PLATE, bevel=0.03)            # chest plate
+    box(g, (0.07, 0.04, 0.02), (-0.08, 0.24, -0.215), 1.0)                    # chest lights
+    box(g, (0.04, 0.04, 0.02), (0.05, 0.24, -0.215), 1.0)
+    # backpack: rounded box with two side tanks and a status strip
+    box(s, (0.38, 0.42, 0.2), (0, 0.2, 0.23), SUIT, bevel=0.08)
+    box(p, (0.3, 0.1, 0.03), (0, 0.36, 0.34), PLATE, bevel=0.012)
+    for x in (-0.22, 0.22):
+        cyl(s, 0.06, 0.06, 0.3, (x, 0.16, 0.24), "y", 10, DARKS, cap_shade=SEAM)
+    box(g, (0.16, 0.025, 0.01), (0, 0.1, 0.335), 1.0)
+    # carry frame behind the pack (G: crew carry up to 4 loads): a shelf and
+    # two rails; Art "pile" socket sits on the shelf
+    box(s, (0.42, 0.035, 0.26), (0, -0.12, 0.47), DARKS, bevel=0.01)
+    for x in (-0.2, 0.2):
+        box(s, (0.035, 0.62, 0.035), (x, 0.18, 0.59), DARKS)
+        box(s, (0.035, 0.035, 0.26), (x, -0.12, 0.47), DARKS)
+        box(s, (0.035, 0.035, 0.26), (x, 0.47, 0.47), DARKS)
+    # helmet: big round dome, wide visor, small lamp, neck ring
+    torus(s, 0.13, 0.04, (0, 0.44, 0), "y", 14, 4, DARKS)                     # neck ring
+    sphere(s, 0.23, (0, 0.66, 0.01), 3, SUIT)
+    sphere(v, 0.2, (0, 0.655, -0.08), 3, 1.0, squash=(1.0, 0.8, 0.85))       # visor glass
+    torus(s, 0.175, 0.024, (0, 0.655, -0.16), "z", 20, 4, DARKS)              # visor rim
+    box(p, (0.05, 0.05, 0.3), (0, 0.885, 0.03), PLATE, bevel=0.02)            # helmet stripe
+    box(s, (0.05, 0.07, 0.08), (0.22, 0.7, -0.03), DARKS, bevel=0.015)        # lamp housing
+    box(g, (0.025, 0.04, 0.02), (0.225, 0.7, -0.075), 1.0)
+    box(g, (0.14, 0.012, 0.01), (0, 0.555, -0.245), 1.0)                      # visor HUD line
 
 
 def arm(s, p, g, side):
     sx = -1 if side == "l" else 1
-    box(s, (0.11, 0.3, 0.11), (0, -0.15, 0), SUIT, bevel=0.035)
-    box(p, (0.17, 0.09, 0.2), (0.02 * sx, 0.0, 0), PLATE, bevel=0.035)       # shoulder pad
-    box(s, (0.13, 0.04, 0.13), (0, -0.07, 0), DARKS, bevel=0.01)             # pad strap
+    sphere(s, 0.09, (0, -0.02, 0), 1, SUIT)                                   # shoulder ball
+    cyl(s, 0.065, 0.06, 0.26, (0, -0.15, 0), "y", 10, SUIT)
+    box(p, (0.14, 0.07, 0.16), (0.02 * sx, 0.04, 0), PLATE, bevel=0.035)     # shoulder pad
 
 
 def fore(s, p, g, side):
     sx = -1 if side == "l" else 1
-    sphere(s, 0.06, (0, 0, 0), 1, SEAM)                                      # elbow
-    box(s, (0.1, 0.24, 0.1), (0, -0.13, 0), SUIT, bevel=0.03)
-    box(s, (0.125, 0.07, 0.125), (0, -0.24, 0), DARKS, bevel=0.02)           # cuff
-    box(p, (0.03, 0.1, 0.07), (0.06 * sx, -0.14, -0.01), PLATE, bevel=0.01)  # wrist pad
-    box(g, (0.012, 0.03, 0.03), (0.075 * sx, -0.14, -0.01), 1.0)             # wrist light
-    box(s, (0.1, 0.09, 0.12), (0, -0.31, -0.01), DARKS, bevel=0.025)         # glove
-    box(s, (0.09, 0.05, 0.05), (0, -0.37, -0.04), DARKS, bevel=0.015)        # fingers
-    box(s, (0.03, 0.05, 0.04), (-0.05 * sx, -0.31, -0.06), DARKS, bevel=0.01)  # thumb
+    sphere(s, 0.065, (0, 0, 0), 1, SEAM)                                      # elbow
+    cyl(s, 0.06, 0.065, 0.22, (0, -0.12, 0), "y", 10, SUIT)
+    cyl(s, 0.075, 0.075, 0.06, (0, -0.24, 0), "y", 10, DARKS)                 # cuff
+    box(g, (0.012, 0.03, 0.03), (0.07 * sx, -0.14, -0.01), 1.0)               # wrist light
+    sphere(s, 0.065, (0, -0.31, -0.01), 1, DARKS, squash=(0.9, 1.0, 1.1))     # glove (mitt)
+    sphere(s, 0.03, (-0.05 * sx, -0.29, -0.05), 1, DARKS)                     # thumb
 
 
 def leg(s, p, g, side):
-    box(s, (0.14, 0.34, 0.15), (0, -0.17, 0), SUIT, bevel=0.04)
-    box(s, (0.08, 0.1, 0.05), (0.06 if side == "r" else -0.06, -0.15, -0.06), DARKS, bevel=0.012)  # thigh pocket
-    box(p, (0.12, 0.1, 0.05), (0, -0.33, -0.08), PLATE, bevel=0.02)          # knee pad
+    sphere(s, 0.085, (0, -0.02, 0), 1, SEAM)                                  # hip ball
+    cyl(s, 0.08, 0.075, 0.32, (0, -0.17, 0), "y", 10, SUIT)
+    box(p, (0.12, 0.1, 0.05), (0, -0.33, -0.07), PLATE, bevel=0.025)          # knee pad
 
 
 def shin(s, p, g, side):
-    sphere(s, 0.07, (0, 0, 0), 1, SEAM)                                      # knee
-    box(s, (0.12, 0.26, 0.13), (0, -0.14, 0), SUIT, bevel=0.035)
-    box(s, (0.16, 0.12, 0.19), (0, -0.25, -0.01), DARKS, bevel=0.025)        # boot top
-    box(s, (0.17, 0.08, 0.27), (0, -0.31, -0.04), DARKS, bevel=0.025)        # boot
-    box(s, (0.18, 0.03, 0.28), (0, -0.345, -0.04), BLACK, bevel=0.01)        # sole
-    box(p, (0.12, 0.03, 0.06), (0, -0.28, -0.15), PLATE, bevel=0.01)         # toe cap
+    sphere(s, 0.075, (0, 0, 0), 1, SEAM)                                      # knee
+    cyl(s, 0.07, 0.08, 0.22, (0, -0.12, 0), "y", 10, SUIT)
+    box(s, (0.17, 0.12, 0.26), (0, -0.29, -0.04), DARKS, bevel=0.05)          # chunky boot
+    box(s, (0.18, 0.03, 0.27), (0, -0.345, -0.04), BLACK, bevel=0.01)         # sole
+    box(p, (0.12, 0.04, 0.06), (0, -0.25, -0.16), PLATE, bevel=0.015)         # toe cap
 
 
 def build():

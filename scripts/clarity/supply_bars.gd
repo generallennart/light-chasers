@@ -136,25 +136,12 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_rows = rows_for(ship)
-	# Minimal HUD (G: "focus on play"): out of a fight, rows that are full
-	# fold into one "FULL" line; any row that has been used stays open.
+	# G 2026-12-09: energy bars always visible (no folding), kept small.
 	_full = []
-	if not Clarity.fighting and _rows.size() > 3:
-		var keep := []
-		for r in _rows:
-			if _is_full(r[2]):
-				_full.append(r[0])
-			else:
-				keep.append(r)
-		_rows = keep
 	var low := false
 	for r in _rows:
 		low = low or row_low(r[2]) > 0
-	if Clarity.walking and not low and ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):
-		# Walking: the crew overlay shows each system's bar in the room
-		# itself; the strip only comes back when something runs low.
-		visible = false
-		return
+	# G 2026-12-09: energy bars always visible, but not obstructive.
 	var h := ROW_H * (_rows.size() + (1 if not _full.is_empty() else 0)) + 22.0 + (36.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
@@ -168,7 +155,7 @@ func _process(delta: float) -> void:
 			position = Clarity.supply_at
 			queue_redraw()
 			return
-		# Above the seat line ("Ship  PILOT  F leave seat") over the panel.
+		# Above the seat line (seat line: "Ship  PILOT  {man} leave seat") over the panel.
 		var top: float = p.position.y - 34.0
 		var hud: Control = controller._hud
 		if hud and hud.visible and hud.text != "":

@@ -17,14 +17,14 @@ const SAVE_DIR := "user://designs"
 const CODE_PREFIX := "LC1:"
 ## Metres per grid cell (CombatShip.CELL).
 const CELL_M := 3.0
-const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4"]
-const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4"}
+const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4", "control"]
+const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4", "control": "CONTROL ROOM"}
 const FACINGS := ["", "front", "right", "back", "left"]
 const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0), "right": Vector3(1, 0, 0),
 	"up": Vector3(0, 1, 0), "down": Vector3(0, -1, 0)}
 ## Weapons may also face up and down (weapons thread, S/M/L guns).
 const WEAPON_FACINGS := ["", "front", "right", "back", "left", "up", "down"]
-const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_m", "laser_l", "cannon_lite", "cannon_m",
+const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon_m",
 	"cannon_l", "rocket_lite", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
 	"firebomb", "breachbomb", "probe", "probe2"]
 
@@ -50,12 +50,13 @@ const BIBLE := {
 	"storage_l": {"value": 45, "cp": 0},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
-	"laser_lite": {"value": 45, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"laser_lite": {"value": 45, "cp": 2}, "laser_rapid": {"value": 75, "cp": 3},
+	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
 	"o2": {"value": 35, "cp": 0}, "extinguisher": {"value": 8, "cp": 0}, "hatch": {"value": 12, "cp": 0},
-	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 40, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "deep_scanner": {"value": 90, "cp": 4},
+	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 40, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "control": {"value": 60, "cp": 2}, "control_l": {"value": 160, "cp": 4}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
 	"halberd": {"value": 130, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
 	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6},
@@ -69,6 +70,8 @@ const BIBLE := {
 const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "command", "R": "reactor", "T": "thruster",
 	"S": "shield", "L": "laser", "C": "cannon", "K": "rocket", "D": "pd", "B": "clone",
 	"M": "medbay", "O": "pod", "N": "mining", "Q": "cargo", "Y": "scanner", "Z": "deep_scanner",
+	# Control rooms (crew thread, G answer 28): doors, cameras; big one also drones, scanners, linked guns, mining.
+	"@": "control", "$": "control_l",
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
 	"G": "tractor", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
@@ -200,11 +203,54 @@ static func cells_from_layers(layers: Dictionary) -> Array:
 				var facing := ""
 				if is_weapon(part):
 					seat = SEAT_CODES.get(code[1], "helm")
+				elif part == "cargo" and code[1] >= "a" and code[1] <= "z" and not code[1] in ["t", "g"]:
+					seat = "z" + code[1]            # storage zone (G Q6): cells of one zone are one room
 				elif not facings_for(part).is_empty():
 					facing = FACING_CODES.get(code[1], "")   # shields, thrusters, wedges
 				out.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing,
 					1 if code[1] == "t" else 0, code[1] == "g"])
 	return out
+
+
+## Storage zones (G 2026-12-09 Q6): cargo cells chosen together become one
+## walk-in storage that holds one kind of thing. A cargo cell's seat field
+## holds its zone id ("z" + letter); cells without one join the zone of the
+## cargo they touch on the same deck. Returns [[entry indices], ...].
+static func storage_zones(cells: Array) -> Array:
+	var idx := {}
+	for i in cells.size():
+		if cells[i][0] == "cargo":
+			idx[Vector3i(cells[i][1], cells[i][2], cells[i][3])] = i
+	var seen := {}
+	var out := []
+	for p in idx:
+		if seen.has(p):
+			continue
+		var zone: String = cells[idx[p]][4]
+		var group := []
+		var todo := [p]
+		seen[p] = true
+		while not todo.is_empty():
+			var q: Vector3i = todo.pop_back()
+			group.append(idx[q])
+			for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var n: Vector3i = q + dv
+				if idx.has(n) and not seen.has(n) and cells[idx[n]][4] == zone:
+					seen[n] = true
+					todo.append(n)
+		out.append(group)
+	return out
+
+
+## Does a storage zone hold a 2x2 block somewhere (G: minimum 2x2x1)?
+static func zone_ok(cells: Array, group: Array) -> bool:
+	var at := {}
+	for i in group:
+		at[Vector3i(cells[i][1], cells[i][2], cells[i][3])] = true
+	for q in at:
+		if at.has(q + Vector3i(1, 0, 0)) and at.has(q + Vector3i(0, 0, 1)) and at.has(q + Vector3i(1, 0, 1)):
+			return true
+	return false
 
 
 ## Footprint of a part (cells along x, y, z), turned by rot.
@@ -238,6 +284,8 @@ static func seats_of(cells: Array) -> Array:
 	for c in cells:
 		if is_weapon(c[0]) and c[4] != "":
 			used[c[4]] = true
+		elif Defs.family(c[0]) == "control" and not (c.size() > 7 and c[7]):
+			used["control"] = true   # control room seat (G answer 28)
 	var out := []
 	for s in SEAT_ORDER:
 		if used.has(s):
@@ -626,6 +674,43 @@ static func check(d: Dictionary) -> Dictionary:
 			warnings.append("No thrusters: this is a base (it has a dock), it stays where it is.")
 		else:
 			errors.append("No thrusters: it cannot move.")
+	elif d.get("category", "") != "Base":
+		# Cosmoteer: the ship moves only the ways its thrusters push.
+		var dirs := {}
+		for c in cells:
+			if Defs.family(c[0]) != "thruster" or c[7]:
+				continue
+			dirs[thruster_push(c)] = true
+			for nz in nozzles(c):
+				dirs[-nz] = true
+		if not dirs.has(Vector3i(0, 0, 1)):
+			warnings.append("Nothing pushes backwards: it brakes and backs off slowly. Add a thruster facing back, nozzle forward.")
+		if not (dirs.has(Vector3i(1, 0, 0)) and dirs.has(Vector3i(-1, 0, 0))):
+			warnings.append("Nothing pushes %s: it strafes slowly that way. Add a thruster on the other flank." % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")))
+	for g in storage_zones(cells):
+		if not zone_ok(cells, g):
+			var c0: Array = cells[g[0]]
+			warnings.append("Storage at %d,%d,%d is %d cell(s): a storage room needs at least 2 x 2 cells." % [c0[1], c0[2], c0[3], g.size()])
+	# Armour must sit on the ship, not hang off it by one face.
+	var occ := {}
+	for i in cells.size():
+		if not cells[i][7]:
+			for q in covered(cells[i]):
+				occ[q] = i
+	for i in cells.size():
+		var c: Array = cells[i]
+		if Defs.family(c[0]) != "armor" or c[7]:
+			continue
+		var p := Vector3i(c[1], c[2], c[3])
+		var touch := 0
+		var holds := false
+		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+			if occ.has(p + dv):
+				touch += 1
+				if Defs.family(cells[occ[p + dv]][0]) != "armor":
+					holds = true
+		if touch == 0 or (c[0] == "armor" and not holds and touch <= 1):
+			warnings.append("Armour at %d,%d,%d barely touches the ship: it should cover something." % [p.x, p.y, p.z])
 	var deck := 0
 	for c in cells:
 		if c[2] == 0 and c[0] != "armor":
@@ -701,9 +786,7 @@ static func check(d: Dictionary) -> Dictionary:
 					free += 1
 			if free == 0:
 				warnings.append("Gunner %s at %d,%d,%d is buried: it needs an open side to shoot." % [c[0], p.x, p.y, p.z])
-	var seats_n := seats_of(cells).size()
-	if seats_n > 1 and class_of(cells) == "Shuttle":
-		warnings.append("Shuttles are flown by one player: with %d seats this plays like a small Corvette." % seats_n)
+	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;

@@ -140,17 +140,47 @@ func _spawn_teams() -> void:
 		cores[t].base = base_id
 		cores[t].pos = op
 		var side := inward.cross(Vector3.UP).normalized()
+		var base_r: float = arena.ships[base_id].radius
+		var row := []
 		for k in per_team:
-			var pos := op + inward * 140.0 + side * (k - (per_team - 1) * 0.5) * 45.0
 			var d: String = STARTERS[k % STARTERS.size()]
-			arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), pos, yaw)
+			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw))
+		_lay_out(row, op, inward, side, base_r, 1.0)
 		var n_spare := spare_count(per_team)
+		var parked := []
 		for k in n_spare:
-			var pos := op - inward * 110.0 + side * (k - (n_spare - 1) * 0.5) * 45.0
 			var d: String = STARTERS[(k + 1) % STARTERS.size()]
-			var id: int = arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), pos, yaw)
+			var id: int = arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op - inward * 300.0, yaw)
 			spares[id] = true
+			parked.append(id)
+		_lay_out(parked, op, inward, side, base_r, -1.0)
 		arena.log_event("team_spawned", {"team": t, "system": galaxy.system(sys).name, "ships": per_team, "spares": n_spare})
+
+
+## Puts a row of freshly spawned ships beside the Outpost (dir 1 in front,
+## -1 behind) with SPAWN_GAP metres of clear space between hulls, so ships
+## never touch at spawn (QA round 2: a 4 m/s bump at 3 s killed a helm).
+const SPAWN_GAP := 40.0
+
+
+func _lay_out(ids: Array, op: Vector3, inward: Vector3, side: Vector3, base_r: float, dir: float) -> void:
+	if ids.is_empty():
+		return
+	var widest := 0.0
+	var total := 0.0
+	for id in ids:
+		var r: float = arena.ships[id].radius
+		widest = maxf(widest, r)
+		total += r * 2.0
+	total += SPAWN_GAP * (ids.size() - 1)
+	var centre_line: Vector3 = op + inward * dir * (base_r + widest + SPAWN_GAP * 1.5)
+	var x := -total * 0.5
+	for id in ids:
+		var s = arena.ships[id]
+		x += s.radius
+		s.global_position = centre_line + side * x
+		s.velocity = Vector3.ZERO
+		x += s.radius + SPAWN_GAP
 
 
 ## Starters must be able to jump (bible). Until the presets carry a jump
@@ -283,7 +313,7 @@ func _bot_flies(s: Node) -> bool:
 		return false   # pirates.gd flies them
 	if arena.economy and FarmBot.wants(s, arena.economy):
 		return false   # farmers fly their own trips (farm_bot.gd)
-	return arena._bots_allowed(s.team) and not arena._has_human(s.ship_id)
+	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 
 ## Top speed from thrust and mass (same model as CombatShip.simulate).
@@ -354,6 +384,16 @@ func on_ship_destroyed(s: Node) -> void:
 	spares.erase(s.ship_id)
 
 
+## A player who is dead or whose ship is gone (needs a spare or a crew seat).
+func _shipless(c: Dictionary) -> bool:
+	if float(c.get("dead", 0.0)) > 0.0:
+		return true
+	var sh = arena.ships.get(int(c.get("ship", 0)))
+	var wk = arena.ships.get(int(c.get("walk", 0)))
+	# Waking at the clone bay puts you on the Outpost: still shipless.
+	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
+
+
 ## Bot crews respawn too: when a team flown by bots has fewer ships out than
 ## it started with, a bot takes a spare from the base (like a player would).
 func _step_bot_spares() -> void:
@@ -365,19 +405,26 @@ func _step_bot_spares() -> void:
 			continue
 		var active := 0
 		var spare_id := 0
+		var n_spares := 0
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.team != t or not s.alive or is_base(s):
 				continue
 			if spares.has(id):
 				spare_id = id
+				n_spares += 1
 			else:
 				active += 1
 		var humans := 0
+		var shipless := 0
 		for p in arena.crew:
 			if arena.crew[p].team == t:
 				humans += 1
-		if spare_id != 0 and active < per and humans < per:
+				if _shipless(arena.crew[p]):
+					shipless += 1
+		# Spares are held for players first (QA round 2: a bot took the only
+		# spare while a player was dead).
+		if spare_id != 0 and active < per and humans < per and n_spares > shipless:
 			spares.erase(spare_id)
 			arena.log_event("spare_taken", {"team": t, "ship": arena.ships[spare_id].display_name()})
 
@@ -705,7 +752,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 		dest = galaxy.jump_point(here, path[0])
 		if s.global_position.distance_to(dest) < Galaxy.JUMP_RANGE * 0.8:
 			var h := {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": s.inputs.get("helm", {}).get("volley", 0)}
-			if "jump_charge" in s:
+			if "jump_charge" in s and ShipSystems.can_jump_size(s) == "":
 				# The real jump drive (systems.gd): a press starts the charge.
 				if s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
 					s.jump_target = path[0]
@@ -740,7 +787,28 @@ func _bot_decide(s: Node) -> Dictionary:
 	for ot in cores:
 		if ot != t and cores[ot].state == "dropped" and not out.has(ot):
 			return {"goal": "fetch", "dest": cores[ot].pos}
+	# Enemy ships our team senses close by in this system: go for them.
+	var here_sys: int = galaxy.system_of(s.global_position)
+	var prey = null
+	var prey_d := HUNT_RANGE
+	for id in galaxy.contacts.get(t, []):
+		var e = arena.ships.get(id)
+		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
+			continue
+		var d: float = e.global_position.distance_to(s.global_position)
+		if e.team >= 4:
+			d *= 1.5   # pirates matter less than the other team
+		if d < prey_d:
+			prey_d = d
+			prey = e
+	if prey and _armed(s):
+		return {"goal": "hunt", "dest": prey.global_position}
 	var raid_at := float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0
+	# One scout per team looks at the systems it has not seen yet.
+	if clock < raid_at and _is_scout(s):
+		var goal := _scout_dest(s)
+		if not goal.is_empty():
+			return goal
 	# Raid together: armed ships go once the team has a group of them
 	# (one ship at a time only feeds the enemy's base guns).
 	if clock >= raid_at and _armed(s) and _raid_ready(t, st_prev(s)):
@@ -766,6 +834,7 @@ func _bot_decide(s: Node) -> Dictionary:
 	return {"goal": "idle", "dest": s.global_position}
 
 
+const HUNT_RANGE := 3000.0
 const RAID_VALUE := 3500.0
 
 
@@ -775,6 +844,36 @@ static func _armed(s: Node) -> bool:
 		if f == "laser" or f == "cannon" or f == "rocket":
 			return true
 	return false
+
+
+## The team's scout: its lowest-id armed ship that is not a spare.
+func _is_scout(s: Node) -> bool:
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == s.team and o.alive and not is_base(o) and not spares.has(id) and _armed(o) and id < s.ship_id \
+				and not (arena.economy and FarmBot.wants(o, arena.economy)):
+			return false
+	return _armed(s) and not spares.has(s.ship_id)
+
+
+func _scout_dest(s: Node) -> Dictionary:
+	var here: int = galaxy.system_of(s.global_position)
+	var best := -1
+	var best_hops := 99
+	for sy in galaxy.data.systems:
+		if galaxy.is_known(s.team, sy.id):
+			continue
+		var hops: int = galaxy.route(here, sy.id).size()
+		if hops > 0 and hops < best_hops:
+			best_hops = hops
+			best = sy.id
+	if best < 0:
+		# All seen: watch the middle of a neutral system next to an enemy home.
+		for sy in galaxy.data.systems:
+			if sy.homes.is_empty():
+				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id))}
+		return {}
+	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id))}
 
 
 ## Value of the team's armed, non-farming ships (economy value when on).
@@ -821,7 +920,8 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			turn.x = -0.5 if rel.y > 0.0 else 0.5
 			move.z = -0.3
 			break
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley}
+	# Long legs: cruise like a player holding Space (it drops near enemies).
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > 1500.0 and local.z < -0.9}
 
 
 # --- CI test: --galaxy-test ------------------------------------------------------

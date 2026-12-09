@@ -4,10 +4,10 @@ category: Offensive
 size: M
 note: Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Weakness: rockets run dry, thin sides.
 deck 0:
-. lp^flp. 
-D h H h D 
+Tblp^flpTb
+Tbh H h Tb
 K1h m h K1
-h R R Sfh 
-h R R Sfh 
+TrR R SfTl
+TrR R SfTl
 T Q h B T 
-T . . B T 
+T D . B T 

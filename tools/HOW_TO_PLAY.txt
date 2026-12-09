@@ -17,9 +17,10 @@ NEW IN v0.13
   from the reactor or core (G) to refill a system. Cannons and missiles have
   built-in magazines that refill from storage.
 - Pilot guns only fire straight ahead: the nose is your one aim ring.
-- Preferred position: while locked on, hold N and move the mouse around the
-  enemy (wheel = distance). If you leave the helm, the autopilot holds that
-  spot. Nothing ever shoots by itself.
+- Locked on, the ship holds its current distance: A/D Q/E fly around the
+  enemy, W/S closer or farther. If you leave the helm, the autopilot keeps
+  holding that distance (or, not locked on, keeps your current movement) and
+  burns a little more energy. Nothing ever shoots by itself.
 - Boarding pod: at the pod bay press G to fire it where you look, then steer it
   with the mouse. A miss means death.
 - Small shuttles are one-player ships (try the Mosquito). Bigger ships want crews.
@@ -212,7 +213,7 @@ EVERYONE: T locks the enemy in your crosshair for your whole crew: it shows
          Your team is BLUE with a cyan glow, the enemy is RED with an
          orange glow, on every screen.
          V or middle mouse pings what you point at for your team.
-         DECLARE A TARGET TILE: Tab frees the mouse, click a module in the
+         DECLARE A TARGET TILE: Alt frees the mouse, click a module in the
          target panel (right side). Anyone aboard can do it. The tile pulses
          gold on the ship, in the panel and in the target window, and every
          gun of your ship aims at it. Click it again to clear. The small gold

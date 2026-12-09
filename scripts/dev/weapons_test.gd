@@ -237,7 +237,8 @@ func _run() -> void:
 			a.store[k] = 0.0
 	a.velocity = Vector3.ZERO
 	await _frames(30)
-	_check(a.velocity.length() < 0.01, "empty thrusters give no thrust")
+	# G Q15: with no working thruster a ship only drifts (Defs.DRIFT_ACCEL).
+	_check(a.velocity.length() <= Defs.DRIFT_ACCEL * 0.5 + 0.05, "empty thrusters give no thrust, only the slow drift (%.2f m/s)" % a.velocity.length())
 
 	# --- Pilot guns: forward only, fire from the cockpit battery.
 	await _clear()
@@ -293,6 +294,138 @@ func _run() -> void:
 	var near_hp: float = _hp(a) - a.hp[th]
 	a._hurt(th, 9999.0, arena)
 	_check(_hp(a) < near_hp - 1.0, "a dying thruster pops and dents its neighbours")
+
+	# --- Shots meet in flight (G Q19).
+	await _clear()
+	arena._projectiles.clear()
+	var sa := _spawn_w(0, "LaserTest", Vector3(0, 400, 0))
+	var sb := _spawn_w(1, "LaserTest", Vector3(0, 400, -3000))
+	await _frames(2)
+	var meet := func(wa: String, wb: String) -> Array:
+		arena._projectiles.clear()
+		var ia: int = arena._next_proj_id
+		arena.fire(sa, wa, Vector3(80, 600, 0), Vector3(0, 0, -Clarity.speed(Defs.WEAPONS[wa])))
+		var ib: int = arena._next_proj_id
+		arena.fire(sb, wb, Vector3(80, 600, -90), Vector3(0, 0, Clarity.speed(Defs.WEAPONS[wb])))
+		await _frames(30)
+		return [arena._projectiles.has(ia), arena._projectiles.has(ib)]
+	var mr: Array = await meet.call("cannon", "laser")
+	_check(mr == [true, false], "a bullet destroys a laser bolt and flies on (%s)" % str(mr))
+	mr = await meet.call("laser", "emp")
+	_check(mr == [true, true], "lasers and EMP shots pass each other (%s)" % str(mr))
+	mr = await meet.call("cannon", "emp")
+	_check(mr == [true, false], "a bullet destroys an EMP shot (%s)" % str(mr))
+	mr = await meet.call("cannon_l", "rocket_lite")
+	_check(mr == [true, false], "a heavy shell pops a small missile and flies on (%s)" % str(mr))
+	mr = await meet.call("laser_lite", "rocket_l")
+	_check(mr == [false, false], "a bolt that pops a big missile is stopped by it (%s)" % str(mr))
+
+	# --- Missiles (G Q20): home on the aimed part, limited turn rate.
+	var wr: Dictionary = Defs.WEAPONS.rocket
+	var part := 0
+	for i in sb.types.size():
+		if sb.global_transform * sb.cell_pos(i) != sb.global_position:
+			part = i
+	var part_at: Vector3 = sb.global_transform * sb.cell_pos(part)
+	var mpos: Vector3 = sb.global_position + Vector3(0, 0, 200)
+	var mvel: Vector3 = Vector3(0, 0, -Clarity.speed(wr))
+	for k in 60:
+		mvel = arena.steer_missile(sb, part, mpos, mvel, wr, 1.0 / 60.0)
+		mpos += mvel * (1.0 / 60.0)
+	_check(mvel.normalized().dot((part_at - mpos).normalized()) > 0.99, "a missile steers at the part it was aimed at")
+	var side: Vector3 = arena.steer_missile(sb, part, sb.global_position + Vector3(0, 0, 100), Vector3(Clarity.speed(wr), 0, 0), wr, 0.1)
+	_check(Vector3.RIGHT.angle_to(side.normalized()) <= float(wr.homing) * 0.1 + 0.001, "a missile turns at most its homing rate (dodgeable)")
+
+	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
+	await _clear()
+	var bd := DesignLib.normalize(W_DESIGNS["Wall"])
+	var front := []
+	for c in bd.cells:
+		if c[0] == "hull" and c[3] == 0:
+			front.append(c)
+	front[0][0] = "teleporter"
+	front[1][0] = "dock_spike"
+	front[1][5] = "front"
+	var bid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": bid, "team": 0, "design": "BoardTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	var bs = arena.ships[bid]
+	var bt := _spawn(1, "Wall", Vector3(0, 400, -30), 0.0)
+	await _frames(3)
+	bs.target_id = bt.ship_id
+	var tp: int = bs.types.find("teleporter")
+	var spk: int = bs.types.find("dock_spike")
+	var peer := 990
+	var put_at := func(s: Node, tile: Vector3i) -> void:
+		arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+		arena.avatar_pos[peer] = [s.ship_id, Interior.tile_center(tile), 0.0]
+	put_at.call(bs, bs.cells[tp])
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bt.ship_id, "the teleporter beams you aboard the locked enemy")
+	_check(bs.store[tp] <= bs.store_max[tp] - 1.0, "a beam costs a battery segment")
+	# A shield facing us blocks the beam; the big teleporter passes one small shield.
+	var sh := _spawn(1, "Shell", Vector3(0, 400, -60), PI)
+	await _frames(3)
+	bs.target_id = sh.ship_id
+	_check(Boarding.teleport_block(bs, tp, sh).begins_with("A shield"), "a shield in the line of sight blocks the teleporter")
+	bs.types[tp] = "teleporter_l"
+	_check(Boarding.teleport_block(bs, tp, sh) == "", "the big teleporter gets through one small shield")
+	bs.types[tp] = "teleporter"
+	sh.queue_free()
+	arena.ships.erase(sh.ship_id)
+	# Docking spike: pierces, locks the ships, passage both ways, then parts.
+	bs.target_id = bt.ship_id
+	var bt_hp: float = _hp(bt)
+	put_at.call(bs, bs.cells[spk])
+	arena.use_boarding_as(peer)
+	_check(arena.docks.size() == 1 and _hp(bt) < bt_hp, "the docking spike pierces the enemy and docks")
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bt.ship_id, "you cross the docking passage")
+	arena.use_boarding_as(peer)
+	_check(arena.crew[peer].walk == bs.ship_id, "and back the other way")
+	await get_tree().create_timer(Boarding.SPIKE_OPEN + 0.6).timeout
+	_check(arena.docks.is_empty(), "the spike tears loose after %d s" % int(Boarding.SPIKE_OPEN))
+	arena.crew.erase(peer)
+
+	# --- Control room (G answer 8): links unmanned guns and mining lasers.
+	await _clear()
+	var ctl_d := DesignLib.normalize(W_DESIGNS["Wall"])
+	ctl_d.cells.append(["control_l", 0, 1, 0, "control", "", 0])
+	ctl_d.cells.append(["laser", -2, 1, -2, "gun1", "front", 0])
+	ctl_d.cells.append(["mining", -2, 1, 1, "", "", 0])
+	var cid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": cid, "team": 0, "design": "ControlTest", "design_data": ctl_d, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	var cs = arena.ships[cid]
+	await _frames(3)
+	var lz: int = cs.types.find("laser")
+	var mz: int = cs.types.find("mining")
+	arena.crew[991] = {"team": 0, "ship": cid, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	await _frames(2)
+	_check(not ControlLinks.mining_manned(cs, mz, arena), "a mining laser with nobody at it is not manned")
+	arena.crew[991].seat = "control"
+	await _frames(2)
+	_check(cs.control_guns and ControlLinks.gun_seat(cs, lz, true) == "control", "the control room takes over an unmanned linked gun")
+	_check(ControlLinks.mining_manned(cs, mz, arena), "the control room mans a linked mining laser")
+	arena._projectiles.clear()
+	cs.cooldown[lz] = 0.0
+	cs.inputs["control"] = {"aim": -cs.global_basis.z, "volley": 1}
+	await _frames(6)
+	_check(not arena._projectiles.is_empty(), "the control seat's volley fires the linked gun")
+	arena.crew.erase(991)
+
+	# --- Cruise steers round asteroids (QA 2026-12-09).
+	if arena.rocks.size() > 0:
+		var rk = arena.rocks[0]
+		var cz = _spawn_w(0, "LaserTest", rk[0] + Vector3(rk[1] + 150.0, 0, 0))
+		await _frames(2)
+		var min_gap := INF
+		cz.velocity = Vector3(-60, 0, 0)
+		for k in 240:
+			ShipSystems._cruise_avoid(cz, arena)
+			cz.global_position += cz.velocity / 60.0
+			min_gap = minf(min_gap, cz.global_position.distance_to(rk[0]) - rk[1])
+		_check(min_gap > 0.0, "cruising steers round an asteroid in its path (closest %.0f m)" % min_gap)
 
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:

@@ -117,7 +117,9 @@ static func bearing(s: Node, seat: String, aim := Vector3.ZERO) -> Vector2i:
 	var n := 0
 	var ok := 0
 	for i in s.types.size():
-		if s.seat_of[i] != seat or s.hp[i] <= 0.0 or not Defs.MODULES[s.types[i]].has("weapon"):
+		if s.hp[i] <= 0.0 or not Defs.MODULES[s.types[i]].has("weapon"):
+			continue
+		if ControlLinks.gun_seat(s, i, s.get("control_guns") == true) != seat:
 			continue
 		n += 1
 		if aim != Vector3.ZERO and can_bear(s, i, fire_dir(s, i, aim)) == "":

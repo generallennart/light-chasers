@@ -1,8 +1,12 @@
 class_name Storage
 extends Node
-## What every ship holds, by Cosmoteer rules (G, 2026-12-09): each storage
-## square holds one kind of item (Items.KINDS), up to per_square of it. Crew
-## carry one hand load of one kind (crew[peer].item = {kind, n}).
+## What every ship holds (G, 2026-12-09, Q6): cargo cells that touch form one
+## STORAGE (a walk-in room); each storage holds ONE kind of item. A storage of
+## N cells holds N x SQUARES_PER_CELL x per_square of its kind (a "square" is
+## now only a unit of volume). A kind may fill several storages. Crew carry one
+## hand load of one kind (crew[peer].item = {kind, n}).
+## Zones: connected groups of working cargo cells, until the builder's zone
+## ids land (then cargo cells with the same zone id form one storage).
 ##
 ## Always there, economy or not (skirmish ships start stocked with ammo).
 ## The economy (economy.gd) adds prices, mining, docks and refining on top.
@@ -65,18 +69,109 @@ func count(ship: Node, kind: String) -> float:
 ## Storage squares of the ship's working cargo bays.
 func squares_total(ship: Node) -> int:
 	var n := 0
-	for i in ship.types.size():
-		if _is_cargo(ship, i) and ship.hp[i] > 0.0:
-			n += ship.cells_of(i).size() * Items.SQUARES_PER_CELL
+	for z in zones(ship):
+		n += z.squares
 	return n
 
 
+## Squares of the storages in use (a started storage counts whole: it holds
+## nothing else).
 func squares_used(ship: Node) -> int:
+	var lay := _layout(ship, store(ship.ship_id))
 	var n := 0
-	var st := store(ship.ship_id)
-	for k in st:
-		n += Items.squares_for(k, st[k])
+	for k in lay.taken:
+		for zi in lay.taken[k]:
+			n += lay.zones[zi].squares
 	return n
+
+
+var _zone_cache: Dictionary = {}   # ship_id -> [frame, zones]
+
+## The ship's storages: [{cells: [Vector3i], modules: [int], squares: int}],
+## biggest first. Cargo cells that share a face join one storage.
+func zones(ship: Node) -> Array:
+	var frame := Engine.get_physics_frames()
+	var c = _zone_cache.get(ship.ship_id)
+	if c != null and c[0] == frame:
+		return c[1]
+	var out := []
+	if ship.has_method("storage_zones"):
+		# The builder's rooms (zone ids on cargo cells); other cargo-family
+		# parts (big holds) are a room each.
+		var listed := {}
+		for z in ship.storage_zones():
+			if z.cells.is_empty() or ship.zone_of.size() <= z.cells[0] or str(ship.zone_of[z.cells[0]]) == "":
+				continue   # unzoned cargo: grouped per deck below
+			var cells := []
+			var mods := []
+			for i in z.cells:
+				listed[i] = true
+				if ship.hp[i] > 0.0:
+					mods.append(i)
+					cells.append_array(ship.cells_of(i))
+			if not mods.is_empty():
+				out.append({"cells": cells, "modules": mods, "squares": cells.size() * Items.SQUARES_PER_CELL})
+		_group_unzoned(ship, listed, out)
+		out.sort_custom(func(a, b): return a.squares > b.squares)
+		_zone_cache[ship.ship_id] = [frame, out]
+		return out
+	_group_unzoned(ship, {}, out)
+	out.sort_custom(func(a, b): return a.squares > b.squares)
+	_zone_cache[ship.ship_id] = [frame, out]
+	return out
+
+
+## Cargo cells without a room id: cells touching on the same deck form one
+## room (a deck above is another room, as the builder paints them).
+func _group_unzoned(ship: Node, skip: Dictionary, out: Array) -> void:
+	var owner := {}
+	for i in ship.types.size():
+		if _is_cargo(ship, i) and ship.hp[i] > 0.0 and not skip.has(i):
+			for cell in ship.cells_of(i):
+				owner[cell] = i
+	var seen_c := {}
+	for start in owner:
+		if seen_c.has(start):
+			continue
+		var cells := []
+		var mods := []
+		var todo := [start]
+		seen_c[start] = true
+		while not todo.is_empty():
+			var cur: Vector3i = todo.pop_back()
+			cells.append(cur)
+			if not owner[cur] in mods:
+				mods.append(owner[cur])
+			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var nb: Vector3i = cur + d
+				if owner.has(nb) and not seen_c.has(nb):
+					seen_c[nb] = true
+					todo.append(nb)
+		out.append({"cells": cells, "modules": mods, "squares": cells.size() * Items.SQUARES_PER_CELL})
+
+
+## Which storages each kind fills: kinds in Items.ORDER take free storages,
+## biggest first, until they fit. {zones, taken: {kind: [zone]}, free: [zone],
+## short: {kind: n that fits nowhere}}.
+func _layout(ship: Node, st: Dictionary) -> Dictionary:
+	var zs := zones(ship)
+	var free := range(zs.size())
+	var taken := {}
+	var short := {}
+	for kind in Items.ORDER:
+		var n: float = st.get(kind, 0.0)
+		if n <= 0.0001:
+			continue
+		var need: int = Items.squares_for(kind, n)
+		var got := 0
+		taken[kind] = []
+		while got < need and not free.is_empty():
+			var zi: int = free.pop_front()
+			taken[kind].append(zi)
+			got += zs[zi].squares
+		if got < need:
+			short[kind] = n - got * Items.per_square(kind)
+	return {"zones": zs, "taken": taken, "free": free, "short": short}
 
 
 ## How much is held, in squares (fractional: 1.5 = one and a half squares).
@@ -88,15 +183,18 @@ func fill(ship: Node) -> float:
 	return f
 
 
-## How many more of a kind fit: the free part of its last started square
-## plus every empty square.
+## How many more of a kind fit: the rest of the storages it already fills
+## plus every empty storage.
 func room_for(ship: Node, kind: String) -> float:
-	var have := count(ship, kind)
+	var lay := _layout(ship, store(ship.ship_id))
 	var cap := Items.per_square(kind)
-	var started := Items.squares_for(kind, have)
-	var partial: float = started * cap - have
-	var free := squares_total(ship) - squares_used(ship)
-	return maxf(0.0, partial + maxi(0, free) * cap)
+	var have := count(ship, kind)
+	var sq := 0
+	for zi in lay.taken.get(kind, []):
+		sq += lay.zones[zi].squares
+	for zi in lay.free:
+		sq += lay.zones[zi].squares
+	return maxf(0.0, sq * cap - have)
 
 
 ## Adds up to n; returns how many went in.
@@ -124,25 +222,32 @@ func take(ship: Node, kind: String, n: float) -> float:
 
 
 ## Square by square, for HUDs and visuals: [{module, cell, kind, n, cap}].
-## Kinds fill squares in Items.ORDER, cargo cells in ship order.
+## Each storage shows its one kind, filled cell by cell.
 func squares(ship: Node, contents := {}) -> Array:
 	var st: Dictionary = contents if not contents.is_empty() else store(ship.ship_id)
+	var lay := _layout(ship, st)
 	var slots := []
-	for i in ship.types.size():
-		if _is_cargo(ship, i) and ship.hp[i] > 0.0:
-			for c in ship.cells_of(i):
-				for k in Items.SQUARES_PER_CELL:
-					slots.append({"module": i, "cell": c, "kind": "", "n": 0.0, "cap": 0.0})
-	var at := 0
-	for kind in Items.ORDER:
-		var left: float = st.get(kind, 0.0)
-		while left > 0.0001 and at < slots.size():
-			var cap := Items.per_square(kind)
-			slots[at].kind = kind
-			slots[at].n = minf(left, cap)
-			slots[at].cap = cap
-			left -= slots[at].n
-			at += 1
+	var kind_of := {}
+	for k in lay.taken:
+		for zi in lay.taken[k]:
+			kind_of[zi] = k
+	var left := {}
+	for k in st:
+		left[k] = float(st[k])
+	for zi in lay.zones.size():
+		var z: Dictionary = lay.zones[zi]
+		var kind: String = kind_of.get(zi, "")
+		for c in z.cells:
+			var mod: int = ship.cell_owner.get(c, z.modules[0]) if "cell_owner" in ship else z.modules[0]
+			for k in Items.SQUARES_PER_CELL:
+				var slot := {"module": mod, "cell": c, "kind": "", "n": 0.0, "cap": 0.0, "zone": zi}
+				if kind != "" and left.get(kind, 0.0) > 0.0001:
+					var cap := Items.per_square(kind)
+					slot.kind = kind
+					slot.n = minf(left[kind], cap)
+					slot.cap = cap
+					left[kind] -= slot.n
+				slots.append(slot)
 	return slots
 
 
@@ -173,10 +278,25 @@ func register_source(kind: String, f: Callable, ready := Callable()) -> void:
 		source_ready[kind].append(ready)
 
 
-## Hands hold one thing: a legacy power cell (carry == 1) or an item.
+## Hands hold one kind of thing: batteries (carry = count) or an item.
 func _hands_free(peer: int) -> bool:
 	var c = arena.crew.get(peer) if arena else null
 	return c != null and c.get("carry", 0) == 0 and c.get("item", {}).is_empty()
+
+
+## Room left in the arms for more of `kind` (Defs.CARRY_LOADS hand loads of
+## one kind; crew thread). 0 when holding something else.
+func _arm_room(peer: int, kind: String) -> float:
+	var c = arena.crew.get(peer) if arena else null
+	if c == null or c.get("carry", 0) > 0:
+		return 0.0
+	var it: Dictionary = c.get("item", {})
+	var cap := Items.per_hand(kind) * Defs.CARRY_LOADS
+	if it.is_empty():
+		return cap
+	if it.get("kind", "") != kind:
+		return 0.0
+	return maxf(0.0, cap - float(it.get("n", 0.0)))
 
 
 func item_of(peer: int) -> Dictionary:
@@ -190,6 +310,12 @@ func _set_item(peer: int, item: Dictionary) -> void:
 	arena.crew[peer]["item"] = item
 	if arena.has_method("_sync_crew"):
 		arena._sync_crew.rpc(arena.crew)
+
+
+## Can this crew member take `kind` here (arms not full of it / of
+## something else)?
+func can_take_more(peer: int, kind: String) -> bool:
+	return kind != "" and _arm_room(peer, kind) >= minf(1.0, Items.per_hand(kind)) - 0.0001
 
 
 ## What a crew member could take from this part (kind, or "").
@@ -207,27 +333,34 @@ func can_pick_up(ship: Node, module: int) -> String:
 
 
 ## Takes one hand load from a storage square or a source. Host only.
+## One hand load per call, added to what is already in the arms (same kind,
+## up to Defs.CARRY_LOADS loads).
 func pick_up(peer: int, ship: Node, module: int) -> bool:
-	if not _hands_free(peer):
+	if module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
 		return false
-	if not item_of(peer).is_empty() or module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
-		return false
+	var have: float = float(item_of(peer).get("n", 0.0))
 	if _is_cargo(ship, module):
 		var ks := kinds_at(ship, module)
 		if ks.is_empty():
 			return false
 		var kind: String = ks[0]
-		var got := take(ship, kind, Items.per_hand(kind))
+		var want := minf(Items.per_hand(kind), _arm_room(peer, kind))
+		if want <= 0.0:
+			return false
+		var got := take(ship, kind, want)
 		if got <= 0.0:
 			return false
-		_set_item(peer, {"kind": kind, "n": got})
+		_set_item(peer, {"kind": kind, "n": have + got})
 		return true
 	for kind in sources:
+		var want := minf(Items.per_hand(kind), _arm_room(peer, kind))
+		if want <= 0.0:
+			continue
 		for f in sources[kind]:
-			var given = f.call(ship, module, Items.per_hand(kind))
+			var given = f.call(ship, module, want)
 			if given is float or given is int:
 				if float(given) > 0.0:
-					_set_item(peer, {"kind": kind, "n": float(given)})
+					_set_item(peer, {"kind": kind, "n": have + float(given)})
 					return true
 	return false
 
@@ -320,22 +453,15 @@ func step(delta: float) -> void:
 
 ## A cargo bay was lost: what no longer fits leaves the ship.
 func _spill_over(s: Node) -> void:
-	var over := squares_used(s) - squares_total(s)
-	if over <= 0:
-		return
 	var st := store(s.ship_id)
+	var short: Dictionary = _layout(s, st).short
+	if short.is_empty():
+		return
 	var lost := {}
-	# Lose the most recently filled kinds first (reverse ORDER).
-	var order: Array = Items.ORDER.duplicate()
-	order.reverse()
-	for kind in order:
-		while over > 0 and st.get(kind, 0.0) > 0.0:
-			var have: float = st[kind]
-			var cap := Items.per_square(kind)
-			var last: float = have - (Items.squares_for(kind, have) - 1) * cap
-			var got := take(s, kind, last)
-			lost[kind] = lost.get(kind, 0.0) + got
-			over -= 1
+	for kind in short:
+		var got := take(s, kind, short[kind])
+		if got > 0.0:
+			lost[kind] = got
 	if on_spill.is_valid() and not lost.is_empty():
 		on_spill.call(s, lost)
 

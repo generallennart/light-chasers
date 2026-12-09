@@ -4,9 +4,9 @@ category: Test
 size: S
 note: Test ship: two pilot cannons and a rocket.
 deck 0:
-. CpKpCp. 
-/fh H h /r
-h R R Q h 
-h R R m h 
+TbCpKpCpTb
+Tbh H h Tb
+TrR R Q Tl
+TrR R m Tl
 T h h h T 
 T . . . T 

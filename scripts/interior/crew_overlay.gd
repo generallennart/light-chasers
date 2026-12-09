@@ -22,14 +22,21 @@ var controller: Node
 ## Set by the controller every frame: {} or {"frac", "label", "kind"}.
 var action: Dictionary = {}
 ## Set by the controller: what each key would act on here, as
-## {"G": module, "R": module, "F": module} (missing = nothing).
+## {"use": module, "fix": module, "man": module} (Keybinds actions) (missing = nothing).
 var keys: Dictionary = {}
 
 ## PROVISIONAL knob (G has not answered Q15): "always" = every system shows
 ## its segment bar; "relevant" = only when low, damaged, or it wants what
 ## you carry.
 const SHOW_BARS := "always"
+## G answer 24: bars always visible "but don't make it obstructive". A bar
+## that needs nothing from you (full enough, not damaged, not wanting what
+## you carry) is drawn small and faint; it grows back the moment it matters.
+const QUIET_SCALE := 0.62
+const QUIET_ALPHA := 0.5
+var _a := 1.0   # alpha multiplier for the bar being drawn
 
+const RIGHT_COLUMN := 350.0   # px kept clear on the right (OUTSIDE inset)
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d9a8")
 const WANT := Color("f0e442")
@@ -79,7 +86,7 @@ func _anchor(s: Node, cam: Camera3D, i: int, up: float):
 
 
 func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
-	var carrying: bool = me.get("carry", 0) == 1
+	var carrying: bool = me.get("carry", 0) > 0
 	var holding: String = me.get("item", {}).get("kind", "")
 	var here: Vector3 = controller._walk_pos
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
@@ -133,8 +140,17 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			y += 30.0
 		var relevant: bool = wants.has(i) or dmg < 1.0 or (has_store and s.store[i] < s.store_max[i] * 0.5)
 		if has_store and (SHOW_BARS == "always" or relevant):
-			_segments(Vector2(p.x, y), s, i, k, wants.has(i), pulse)
-			y += 18.0
+			if relevant:
+				_segments(Vector2(p.x, y), s, i, k, wants.has(i), pulse)
+				y += 18.0
+			else:
+				var c := Vector2(p.x, y)
+				draw_set_transform(c * (1.0 - QUIET_SCALE), 0.0, Vector2(QUIET_SCALE, QUIET_SCALE))
+				_a = QUIET_ALPHA
+				_segments(c, s, i, k, false, pulse)
+				_a = 1.0
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				y += 12.0
 		elif wants.has(i):
 			_want_frame(Rect2(p.x - 22.0, y - 8.0, 44.0, 16.0), pulse)
 			_bolt(Vector2(p.x, y), 7.0, WANT)
@@ -150,7 +166,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 ## "what happens if I press it", without reading the HUD).
 func _key_brackets(s: Node, cam: Camera3D) -> void:
 	var done := {}
-	for k in ["F", "G", "R"]:
+	for k in ["man", "use", "fix"]:
 		var i: int = keys.get(k, -1)
 		if i < 0 or i >= s.types.size():
 			continue
@@ -179,7 +195,7 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 		var box := Rect2(cap, Vector2(22, 22))
 		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
 		draw_rect(box, col, false, 2.0)
-		_label(cap + Vector2(11, 16), k, 15, Color.WHITE)
+		_label(cap + Vector2(11, 16), Keybinds.label(k), 15, Color.WHITE)
 
 
 ## The reactor's rack: one battery pip per ready battery; the next one fills.
@@ -206,7 +222,7 @@ func _rack(c: Vector2, s: Node, i: int, call_out: bool, pulse: float) -> void:
 	if s.hp[i] <= 0.0:
 		_cross(Vector2(c.x, c.y), 12.0)
 	if call_out:
-		_label(Vector2(c.x, box.position.y - 6.0), "TAKE A BATTERY (hold G)", 15, Color(WANT, 0.7 + 0.3 * pulse))
+		_label(Vector2(c.x, box.position.y - 6.0), Keybinds.fmt("TAKE A BATTERY (hold {use})"), 15, Color(WANT, 0.7 + 0.3 * pulse))
 
 
 ## A system's battery (bolt) or magazine (shell): one segment per shot.
@@ -219,9 +235,10 @@ func _segments(c: Vector2, s: Node, i: int, k: String, want: bool, pulse: float)
 	var x0 := c.x - w / 2.0 + 8.0
 	var col := ENERGY if k == "energy" else AMMO
 	var box := Rect2(x0 - 18.0, c.y - 8.0, w + 22.0, 16.0)
-	draw_rect(box, DIM)
+	draw_rect(box, Color(DIM, DIM.a * _a))
 	if want:
 		_want_frame(box, pulse)
+	col.a *= _a
 	if k == "energy":
 		_bolt(Vector2(x0 - 9.0, c.y), 6.0, col)
 	else:
@@ -230,7 +247,7 @@ func _segments(c: Vector2, s: Node, i: int, k: String, want: bool, pulse: float)
 	for j in mx:
 		var r := Rect2(x0 + j * (sw + gap), c.y - 5.0, sw, 10.0)
 		var f := clampf(have - j, 0.0, 1.0)
-		draw_rect(r, Color(0.16, 0.18, 0.22))
+		draw_rect(r, Color(0.16, 0.18, 0.22, _a))
 		if f > 0.0 and not broken:
 			draw_rect(Rect2(r.position, Vector2(sw * f, 10.0)), col)
 	if broken:
@@ -262,7 +279,10 @@ func _want_frame(r: Rect2, pulse: float) -> void:
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> void:
 	var p = _anchor(s, cam, i, 2.6)
 	var vs := get_viewport_rect().size
-	var inside := p != null and Rect2(Vector2.ZERO, vs).grow(-40.0).has_point(p)
+	# The right column (OUTSIDE inset, status lines) covers the screen edge
+	# there: arrows and their words stay left of it (QA r2).
+	var free := Rect2(Vector2(40, 40), Vector2(vs.x - 40.0 - RIGHT_COLUMN, vs.y - 80.0))
+	var inside := p != null and free.has_point(p)
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
@@ -278,6 +298,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		var c := vs / 2.0
 		var d := (sp - c).normalized()
 		var at := c + d * minf(vs.x, vs.y) * 0.42
+		at.x = minf(at.x, free.end.x - 60.0)
 		var o := d.orthogonal()
 		var tri := PackedVector2Array([at + d * 22.0, at + o * 12.0, at - o * 12.0])
 		draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
