@@ -821,6 +821,26 @@ FOOTPRINT.update({"laser_m": (1, 1, 2), "laser_l": (2, 1, 2), "cannon_m": (1, 1,
                   "rocket_m": (1, 1, 2), "rocket_l": (2, 1, 2), "pd_l": (1, 1, 2)})
 
 
+def p_collector(b):
+    # Collector: four tractor emitters (one per beam) on a ring around a short
+    # mast, with a wide glowing pull-ring: reads as "pull", not as a gun.
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.18)
+    cyl(bm, 0.12, 0.09, 0.36, (0, -0.0, 0), "y", 10, METAL)
+    torus(bm, 0.32, 0.05, (0, 0.2, 0), "y", 20, 4, PANEL)
+    torus(g, 0.32, 0.018, (0, 0.255, 0), "y", 20, 3, 1.0)
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        x, z = math.cos(a) * 0.32, math.sin(a) * 0.32
+        cyl(bm, 0.07, 0.1, 0.12, (x, 0.3, z), "y", 8, SEAM)
+        cyl(bm, 0.1, 0.06, 0.05, (x, 0.385, z), "y", 8, DARK, cap2=False)
+        sphere(g, 0.045, (x, 0.38, z), 1, 1.0)
+    sphere(g, 0.07, (0, 0.24, 0), 1, 1.0)
+
+
+PARTS.update({"collector": p_collector})
+
+
 # --- wrecks ------------------------------------------------------------------------
 
 def make_wreck(src, name, seed, fp=(1, 1, 1)):

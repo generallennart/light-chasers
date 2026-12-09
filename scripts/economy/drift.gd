@@ -23,6 +23,7 @@ var items: Dictionary = {}
 var _next := 1
 var _nodes: Dictionary = {}          # id -> Node3D (clients)
 var _beams: MeshInstance3D
+var _tractors := {}   # pickup id -> ArtFx.tractor_beam
 var _beam_mat: StandardMaterial3D
 var _headless := false
 var _mats: Dictionary = {}
@@ -248,9 +249,7 @@ func _process(delta: float) -> void:
 		_client_step(delta)
 	if _headless:
 		return
-	var im: ImmediateMesh = _beams.mesh
-	im.clear_surfaces()
-	var any := false
+	var live := {}
 	for id in _nodes:
 		var it: Dictionary = items.get(id, {})
 		if it.is_empty():
@@ -260,17 +259,18 @@ func _process(delta: float) -> void:
 		mi.rotation += mi.get_meta("spin") * delta
 		var s = arena.ships.get(it.by) if it.by != 0 else null
 		if s != null and s.alive:
-			if not any:
-				im.surface_begin(Mesh.PRIMITIVE_LINES)
-				any = true
-			# Tractor beam: pale, calm (never a combat colour), fading out.
-			var from: Vector3 = _collector_point(s, mi.position)
-			im.surface_set_color(Color(0.75, 0.9, 1.0, 0.55))
-			im.surface_add_vertex(from)
-			im.surface_set_color(Color(0.75, 0.9, 1.0, 0.12))
-			im.surface_add_vertex(mi.position)
-	if any:
-		im.surface_end()
+			# Tractor beam (art): a pale ribbon with bands drifting toward the ship.
+			var b: Node3D = _tractors.get(id)
+			if b == null:
+				b = ArtFx.tractor_beam()
+				add_child(b)
+				_tractors[id] = b
+			ArtFx.tractor_set(b, _collector_point(s, mi.position), mi.position)
+			live[id] = true
+	for id in _tractors.keys():
+		if not live.has(id):
+			(_tractors[id] as Node).queue_free()
+			_tractors.erase(id)
 
 
 func _collector_point(s: Node, toward: Vector3) -> Vector3:
