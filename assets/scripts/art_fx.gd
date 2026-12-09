@@ -614,6 +614,8 @@ static func room_fire(size := 3.0, intensity := 1.0) -> Node3D:
 		mat.set_shader_parameter("loop_speed", randf_range(0.55, 0.8))
 		mat.set_shader_parameter("loop_offset", randf())
 		mat.set_shader_parameter("brightness", 1.25 * intensity)
+		mat.set_shader_parameter("near_from", 0.3)   # fire stays readable up close
+		mat.set_shader_parameter("near_to", 1.5)
 		m.material_override = mat
 		var h := size * randf_range(0.28, 0.42) * intensity
 		m.scale = Vector3.ONE * h
