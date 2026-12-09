@@ -71,6 +71,7 @@ func _draw() -> void:
 	if s.team == me.get("team", -1):
 		_systems(s, cam, me)
 	_action_bar(s, cam)
+	_danger(s, cam, me)
 	_others(s, cam, me)
 
 
@@ -327,6 +328,32 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_label(Vector2(p.x, r.position.y - 7.0), "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE)
+
+
+## Standing in fire or thin air: your health over your head, pulsing, so
+## the danger is seen before it kills (QA r4: bare-hand firefighting deaths).
+func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
+	var here: Vector3 = controller._walk_pos
+	var t := Interior.tile_of(here)
+	var fire: bool = s.fires.has(t)
+	var thin: bool = s.air.get(t, 100.0) < Hazards.O2_DANGER
+	var hp: float = float(me.get("hp", Defs.CREW_HP)) / Defs.CREW_HP
+	if not fire and not thin and hp >= 0.999:
+		return
+	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
+	if cam.is_position_behind(w):
+		return
+	var p := cam.unproject_position(w) + Vector2(0, -34.0 if not action.is_empty() else 0.0)
+	var pulse := 0.55 + 0.45 * sin(_t * 8.0)
+	var col: Color = Color("ff9a1f") if fire else (Color("7fd0ff") if thin else Color("fffbe8"))
+	var bw := 110.0
+	var r := Rect2(p.x - bw / 2.0, p.y - 4.0, bw, 8.0)
+	draw_rect(r.grow(2.0), DIM)
+	draw_rect(Rect2(r.position, Vector2(bw * clampf(hp, 0.0, 1.0), r.size.y)), Color("8ccbff").lerp(Color("d55e00"), 1.0 - hp))
+	draw_rect(r.grow(2.0), Color(col, 0.5 + 0.5 * pulse) if (fire or thin) else EDGE, false, 2.0)
+	if fire or thin:
+		var word := "BURNING" if fire else "NO AIR"
+		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col)
 
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
