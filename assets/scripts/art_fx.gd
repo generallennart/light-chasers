@@ -191,6 +191,43 @@ static func chunks(parent: Node, pos: Vector3, count: int, speed: float, size: f
 
 
 static var _shard_meshes: Array = []
+static var _debris_meshes: Dictionary = {}
+
+
+## Hit debris for one team: the six shards as dark weathered metal with the
+## team colour only on the torn edges (vertex colours, white material), so
+## a bit of a ship reads as metal, never as a flat coloured UI shape.
+static func debris_shards(team: int) -> Array:
+	if _debris_meshes.has(team):
+		return _debris_meshes[team]
+	var edge: Color = Clarity.hull(team).darkened(0.15) if team >= 0 else Color(0.35, 0.33, 0.3)
+	var out := []
+	for src: ArrayMesh in _shards():
+		var arr := src.surface_get_arrays(0)
+		var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		for i in cols.size():
+			var c: Color = cols[i]
+			if absf(c.r - 0.55) < 0.05:      # side walls = the torn edge
+				cols[i] = edge
+			elif c.r > 0.8:                   # top face: worn plating
+				cols[i] = Color(0.36, 0.35, 0.33)
+			else:                             # underside
+				cols[i] = Color(0.16, 0.15, 0.14)
+		arr[Mesh.ARRAY_COLOR] = cols
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = 0.65
+		mat.metallic = 0.45
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.45, 0.1)
+		mat.emission_energy_multiplier = 0.06   # a hint of heat
+		m.surface_set_material(0, mat)
+		out.append(m)
+	_debris_meshes[team] = out
+	return out
 
 
 ## Six torn metal shards (bent plates with jagged outlines), cached.

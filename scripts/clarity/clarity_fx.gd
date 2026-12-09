@@ -460,32 +460,33 @@ func _shield_ripple(s: Node, pos: Vector3, broke: bool) -> void:
 ## A broken part throws chunks in the ship's colour.
 func _debris(pos: Vector3, ship: Node) -> void:
 	var p := CPUParticles3D.new()
-	# Torn plates of the ship's hull (art): team-tinted metal, a hint of heat.
-	var box: Mesh = ArtFx._shards()[randi() % 6].duplicate()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Clarity.hull(ship.team).lerp(Color(0.45, 0.44, 0.42), 0.5)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.45, 0.1)
-	mat.emission_energy_multiplier = 0.12
-	box.surface_set_material(0, mat)
-	p.mesh = box
-	p.scale_amount_min = 0.5 * Clarity.FX
-	p.scale_amount_max = 1.2 * Clarity.FX
+	# Small torn bits of the hull (art): dark metal, team colour only on the
+	# edges; they tumble, slow down and shrink away within ~2 s.
+	p.mesh = ArtFx.debris_shards(ship.team if ship else -1)[randi() % 6]
+	p.scale_amount_min = 0.22 * Clarity.FX
+	p.scale_amount_max = 0.5 * Clarity.FX
+	var shrink := Curve.new()
+	shrink.add_point(Vector2(0.0, 1.0))
+	shrink.add_point(Vector2(0.6, 0.85))
+	shrink.add_point(Vector2(1.0, 0.0))
+	p.scale_amount_curve = shrink
 	p.one_shot = true
 	p.explosiveness = 1.0
-	p.amount = 18
-	p.lifetime = 1.6
+	p.amount = 12
+	p.lifetime = 2.0
 	p.spread = 180.0
 	p.gravity = Vector3.ZERO
+	p.damping_min = 2.0 * Clarity.FX
+	p.damping_max = 4.0 * Clarity.FX
 	p.initial_velocity_min = 3.0 * Clarity.FX
-	p.initial_velocity_max = 9.0 * Clarity.FX
-	p.angular_velocity_min = -360.0
-	p.angular_velocity_max = 360.0
+	p.initial_velocity_max = 8.0 * Clarity.FX
+	p.angular_velocity_min = -420.0
+	p.angular_velocity_max = 420.0
+	p.particle_flag_rotate_y = true
 	p.position = pos
 	arena.add_child(p)
 	p.emitting = true
-	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
+	get_tree().create_timer(2.4).timeout.connect(p.queue_free)
 
 
 # --- Volley summary ----------------------------------------------------------------------
