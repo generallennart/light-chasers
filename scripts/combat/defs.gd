@@ -22,6 +22,15 @@ const CP_PER_PLAYER := 4
 ## the helm's control is gone until someone sits down again.
 const CP_HOLD_WHEN_HELM_EMPTY := true
 const CP_HOLD_SECONDS := 12.0
+## Solo pilot away (vision, pending G): the autopilot keeps flying the
+## preferred spot, and the one station the player physically mans stays
+## online past the hold; everything else drops.
+const SOLO_STATION_STAYS_ON := true
+## Preferred spot measured from the enemy's heading (true) or from north.
+const SPOT_FROM_HEADING := true
+## Autopilot (helm empty) flies at this fraction of a player's top speed.
+## G: it only ever flies, never shoots, and a player should beat it.
+const AUTOPILOT_SPEED := 0.6
 ## An offline gun bleeds its charge at this fraction of its charge time per
 ## second instead of losing it at once.
 const CP_OFFLINE_DRAIN := 0.5

@@ -56,21 +56,20 @@ func _entries(role: String) -> Array:
 				["RMB", "LOCK ON the enemy you point at", "lock"],
 				["T", "next enemy", "next"],
 				["LMB", "fire the pilot's guns (VOLLEY READY)", "fire"],
-				["C", "autofire on / off", "fire"],
+				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
 				["P", "Command Points: what stays on", "cp"],
 				["F", "stand up and walk inside", "walk"],
 			]]
 		"pilot_lock":
 			return [[
-				["A D", "circle the target", "orbit"],
+				["A D", "circle it by hand", "orbit"],
 				["Q E", "go over / under it", "climb"],
 				["W S", "closer / farther", "range"],
 				["MOUSE", "turn your ship freely", "mouse"],
 				[sx, "roll", "roll"],
 			], [
 				["H", "which SIDE faces it (best, nose, sides, top, belly)", "side"],
-				["N", "DISTANCE to hold: close, mid, far", "range"],
-				["O", "ORBIT: keep circling it", "orbit"],
+				["hold N", "SPOT: mouse moves where you hold around it, wheel = range", "range"],
 				["R", "nose back at it", "side"],
 				["LMB", "fire the pilot's guns", "fire"],
 				["RMB", "let go of the lock", "lock"],
@@ -84,7 +83,7 @@ func _entries(role: String) -> Array:
 			], [
 				["LMB", "fire a VOLLEY at that part", "fire"],
 				["RMB", "mark that part for the whole crew", "lock"],
-				["C", "autofire on / off", "fire"],
+				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
 				["F", "stand up: repair, carry power, board", "walk"],
 				["1-9", "change seat", "seat"],
 			]]

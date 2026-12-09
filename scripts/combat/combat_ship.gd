@@ -682,6 +682,12 @@ func simulate(delta: float, arena: Node) -> void:
 		can_steer = false
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
+	if helm.has("pilot") and not helm.has("auto"):
+		# Remember the locked spot: the autopilot flies it while the helm is empty.
+		if helm.get("lock", false) and helm.has("spot") and lock_ok(arena):
+			autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": helm.get("face", Vector3.ZERO), "spot": helm.spot}
+		else:
+			autopilot = {}
 	if can_steer and helm.has("pilot"):
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
@@ -888,6 +894,57 @@ func _rock_avoid(arena: Node, top: float, v_want: Vector3) -> Vector3:
 	return v_want + push.limit_length(top)
 
 
+## PREFERRED POSITION (Cosmoteer, G 2026-12-09): the pilot picks a spot
+## around the locked enemy, spot = (yaw, elevation, distance). Yaw is
+## measured from the enemy's heading (Defs.SPOT_FROM_HEADING, "sit behind
+## its engines" stays behind as it turns) or from the system's north;
+## elevation from the system plane. The helm flies there and holds it,
+## also while a solo pilot is away manning something else (autopilot).
+static func spot_frame(t: Node) -> Vector3:
+	var f := Vector3.FORWARD
+	if Defs.SPOT_FROM_HEADING:
+		var tb: Basis = t.global_basis
+		f = -tb.z
+		f.y = 0.0
+		if f.length() < 0.05:
+			f = -tb.y
+			f.y = 0.0
+		if f.length() < 0.05:
+			f = Vector3.FORWARD
+	return f.normalized()
+
+
+static func spot_dir(t: Node, spot: Vector3) -> Vector3:
+	var h := Basis(Vector3.UP, spot.x) * spot_frame(t)
+	return (h * cos(spot.y) + Vector3.UP * sin(spot.y)).normalized()
+
+
+static func spot_point(t: Node, spot: Vector3) -> Vector3:
+	var o: Vector3 = t.global_position
+	return o + spot_dir(t, spot) * spot.z
+
+
+## The spot that describes where `pos` is now, seen from the target.
+static func spot_of(t: Node, pos: Vector3) -> Vector3:
+	var d: Vector3 = pos - t.global_position
+	var dist: float = d.length()
+	if dist < 0.01:
+		return Vector3(0.0, 0.0, 100.0)
+	var n: Vector3 = d / dist
+	var flat := Vector3(n.x, 0.0, n.z)
+	var yaw := 0.0
+	if flat.length() > 0.01:
+		var f := spot_frame(t)
+		yaw = atan2(f.cross(flat.normalized()).y, f.dot(flat.normalized()))
+	return Vector3(yaw, asin(clampf(n.y, -1.0, 1.0)), dist)
+
+
+## What the helm flies when nobody sits there: the last locked pose and spot.
+var autopilot := {}
+## Host: seats players sit in right now.
+var manned_seats := PackedStringArray()
+
+
 ## Returns true when it handled both turning and movement (no plain damping).
 func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass: float, arena: Node) -> bool:
 	var lim := turn_limits(thrusters, mass)
@@ -905,35 +962,51 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		var min_range: float = radius + t.radius + 12.0
 		if hold_range <= 0.0:
 			hold_range = dist
-		var top := Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING
+		var top: float = Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING
 		var radial := 0.0
 		var closing: float = (velocity - t.velocity).dot((t.global_position - global_position).normalized())
-		var preset: float = helm.get("range", 0.0)
+		var spot: Vector3 = helm.get("spot", Vector3.ZERO)
+		var side := Vector3(move.x, move.y, 0.0).limit_length(1.0) * top
+		var manual: bool = move.length() > 0.1 or spot.z <= 0.0
 		if absf(move.z) > 0.1:
 			# W closes in, S backs off; when let go, the ship stops where its
-			# speed carries it and holds that range (no bounce back).
+			# speed carries it (the pilot's spot is re-recorded there).
 			radial = move.z * top
 			var stop := closing * absf(closing) / (2.0 * maxf(accel, 0.1))
 			hold_range = clampf(dist - stop, min_range, Defs.LOCK_MAX_RANGE)
-		else:
-			if preset > 0.0:
-				# Stance range (pilot picked CLOSE / MID / FAR): go there and hold.
-				hold_range = clampf(preset, min_range, Defs.LOCK_MAX_RANGE)
+		elif manual:
 			hold_range = maxf(hold_range, min_range)
 			var err := hold_range - dist
 			radial = signf(err) * minf(top, minf(sqrt(2.0 * accel * absf(err)) * 0.8, absf(err) * 2.0))
-		var side := Vector3(move.x, move.y, 0.0).limit_length(1.0) * top
-		var orbit: float = helm.get("orbit", 0.0)
-		if absf(move.x) < 0.1 and orbit != 0.0:
-			# Orbit stance: keep circling at the held range, harder to hit.
-			side.x = signf(orbit) * top * 0.55
-		# A/D circle the target, Q/E go over or under it; the target's own
-		# motion is matched so the orbit stays around it.
-		var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
-		v_want = _rock_avoid(arena, top, v_want)
-		velocity = velocity.move_toward(v_want, accel * delta)
-		if accel < 0.01:
-			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+		if not manual:
+			# Fly to the preferred spot and hold it (matching the enemy's motion).
+			# Go AROUND the enemy, not through it: aim at a point at most
+			# ~30 deg further along the sphere toward the spot.
+			var cur := spot_of(t, global_position)
+			var dyaw := wrapf(spot.x - cur.x, -PI, PI)
+			var step := Vector3(cur.x + clampf(dyaw, -0.5, 0.5), cur.y + clampf(spot.y - cur.y, -0.4, 0.4),
+				maxf(spot.z, min_range) if absf(dyaw) < 0.8 else maxf(maxf(spot.z, cur.z), min_range))
+			var goal := spot_point(t, step)
+			hold_range = maxf(spot.z, min_range)
+			if helm.has("auto"):
+				# Autopilot: a worse pilot than any player (G: "you would still
+				# want a player to fly"): slower, no dodging.
+				top *= Defs.AUTOPILOT_SPEED
+			var off := goal - global_position
+			var d := off.length()
+			var sp := minf(top, minf(sqrt(2.0 * accel * d) * 0.8, d * 1.5))
+			var v_goal: Vector3 = t.velocity + (off / maxf(d, 0.001)) * sp
+			v_goal = _rock_avoid(arena, top, v_goal)
+			velocity = velocity.move_toward(v_goal, accel * delta)
+			if accel < 0.01:
+				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+			side = Vector3.ZERO
+		if manual:
+			var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
+			v_want = _rock_avoid(arena, top, v_want)
+			velocity = velocity.move_toward(v_want, accel * delta)
+			if accel < 0.01:
+				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	else:
 		hold_range = 0.0
 		var h: Vector3 = helm.get("heading", -global_basis.z)
@@ -1125,6 +1198,11 @@ func assign_control() -> void:
 		if used + c <= budget:
 			used += c
 			online[i] = 1
+	if not helm_manned and Defs.SOLO_STATION_STAYS_ON:
+		# The station a player physically mans keeps working (vision knob).
+		for i in types.size():
+			if hp[i] > 0.0 and seat_of[i] in manned_seats:
+				online[i] = 1
 	cp_used = used
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)

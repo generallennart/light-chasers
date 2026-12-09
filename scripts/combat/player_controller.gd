@@ -68,8 +68,13 @@ const FACE_SENS := 0.003
 ## (-1 = your own mouse pose, 0 = BEST side, 1.. = CombatShip.STANCE_FACES
 ## index + 1), which range to hold (0 = where you are) and orbit direction.
 var stance_face := 1
-var stance_range := 0
-var stance_orbit := 0
+## Preferred spot around the locked enemy (CombatShip.spot_of): yaw from its
+## heading, elevation, distance. z = 0: not set yet (picked on lock).
+var spot := Vector3.ZERO
+## Holding N: the mouse moves the spot around the enemy, the wheel sets range.
+var spot_edit := false
+var _spot_dirty := false
+var _spot_for := 0
 var _best_face := 0
 var _best_t := 0.0
 var _manual_px := 0.0
@@ -174,6 +179,10 @@ func _ready() -> void:
 	_help_overlay = preload("res://scripts/clarity/help_overlay.gd").new()
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
+	var sb := preload("res://scripts/clarity/supply_bars.gd").new()
+	sb.controller = self
+	sb.arena = arena
+	layer.add_child(sb)
 	var vb := preload("res://scripts/clarity/volley_bar.gd").new()
 	vb.controller = self
 	vb.arena = arena
@@ -417,7 +426,17 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F9:
+	if event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":
+		var was := spot_edit
+		spot_edit = event.pressed and pilot_locked()
+		if was and not spot_edit:
+			_show_notice("Holding this spot: %s" % spot_name())
+	elif spot_edit and event is InputEventMouseButton and event.pressed \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var sh = arena.ships.get(_my().get("ship", 0))
+		var k := 0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.9
+		spot.z = clampf(spot.z * k, _spot_min(sh), Defs.LOCK_MAX_RANGE)
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_F1 and event.keycode <= KEY_F9:
 		_clarity_key(event.keycode)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
 			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and _globe.click(event.position):
@@ -448,7 +467,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_walk_yaw -= event.relative.x * AIM_SENS
 			_look_pitch = clampf(_look_pitch - event.relative.y * AIM_SENS, -1.2, 1.0)
 		elif seat == "helm":
-			if pilot_locked():
+			if pilot_locked() and spot_edit:
+				spot.x = wrapf(spot.x - event.relative.x * 0.006, -PI, PI)
+				spot.y = clampf(spot.y - event.relative.y * 0.005, -1.2, 1.2)
+			elif pilot_locked():
 				if stance_face >= 0:
 					_manual_px += event.relative.length()
 					if _manual_px < 40.0:
@@ -507,9 +529,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		stance_face = (maxi(stance_face, 0) + 1) % (CombatShip.STANCE_FACES.size() + 1)
 		_manual_px = 0.0
 		_show_notice("Facing the target with: " + stance_face_name())
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and _my().get("seat", "") == "helm":
-		stance_range = (stance_range + 1) % RANGE_NAMES.size()
-		_show_notice("Distance: " + stance_range_name())
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U and _my().get("seat", "") == "helm":
 		var sh = arena.ships.get(_my().get("ship", 0))
 		acro = not acro
@@ -518,9 +537,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not acro:
 				_set_heading_from(sh)
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_O and _my().get("seat", "") == "helm":
-		stance_orbit = 0 if stance_orbit != 0 else 1
-		_show_notice("Orbit: " + ("on (A/D picks the direction)" if stance_orbit != 0 else "off"))
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _my().get("seat", "") == "helm":
 		_jump_presses += 1
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
@@ -539,10 +555,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		_fire_pistol()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
 		_volley += 1
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C and _my().get("seat", "") != "":
-		var seat: String = _my().seat
-		_autofire[seat] = not _autofire.get(seat, false)
-		_show_notice("Autofire %s: guns fire the moment the whole volley is charged" % ("ON" if _autofire[seat] else "OFF"))
 
 
 func _call(method: String, args: Array = []) -> void:
@@ -576,9 +588,38 @@ func _switch_seat(index: int) -> void:
 			arena.request_seat.rpc_id(1, list[index][0], list[index][1])
 
 
+## Station broken last frame, per seat of the ship you are on (for banners).
+var _broken_seen := {}
+var _broken_ship := 0
+
+
+## Who mans what, when it breaks: one loud line for the whole crew.
+func _station_alerts() -> void:
+	var on: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
+	var sh = arena.ships.get(on)
+	if sh == null or not sh.alive:
+		return
+	if _broken_ship != on:
+		_broken_ship = on
+		_broken_seen = {}
+		for st in sh.seats():
+			_broken_seen[st] = Clarity.station_broken(sh, st)
+		return
+	for st in sh.seats():
+		var b: bool = Clarity.station_broken(sh, st)
+		if b and not _broken_seen.get(st, false):
+			var who: String = Clarity.seat_player(arena, on, st)
+			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
+			var nm: String = DesignLib.SEAT_NAMES.get(st, st)
+			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up (F) and repair it (hold R)" % nm) if mine
+				else ("%s BROKEN%s" % [nm, (" - " + who + "'s station") if who != "" else ""]))
+		_broken_seen[st] = b
+
+
 func _process(delta: float) -> void:
 	if _headless:
 		return
+	_station_alerts()
 	var team: int = _my().get("team", -1)
 	if team >= 0:
 		for id in arena.ships:
@@ -621,6 +662,11 @@ func _process(delta: float) -> void:
 		# SIMPLE without the globe: status lines start at the top left.
 		Clarity.under_globe = 12.0 + Clarity.top_reserved
 		Clarity.under_globe_x = 20.0
+	elif _my().get("walk", 0) != 0:
+		# Walking inside: the room view owns the middle; status lines go to
+		# the top right, clear of the deck picture.
+		Clarity.under_globe = 44.0 + Clarity.top_reserved
+		Clarity.under_globe_x = get_viewport().get_visible_rect().size.x - 430.0
 	else:
 		# Chase view: the globe sits at the bottom next to your ship map, so
 		# the status lines go just above the globe.
@@ -679,8 +725,8 @@ func _update_volley_label() -> void:
 			lines.append("[%s] %d%%   some guns ready" % [bar, roundi(full * 100)])
 		else:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
-		if _autofire.get(seat, false):
-			lines[0] += "   AUTOFIRE"
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			lines[0] += "   HOLDING FIRE"
 		var simple := Clarity.compact()
 		# Crew-wide strip so the crew can call "fire together".
 		var strip := []
@@ -772,7 +818,10 @@ func _physics_process(delta: float) -> void:
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 	_auto_wait -= delta
-	if _autofire.get(seat, false) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+	# G: nothing shoots by itself. Holding the fire button while seated fires
+	# each volley the moment it is ready (_autofire is only the dev shot tool).
+	var holding := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if (holding or _autofire.get(seat, false)) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -915,7 +964,7 @@ func _controls_text() -> String:
 	return "\n".join([
 		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
 		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
-		"Click fires a VOLLEY (every charged gun)   C autofire   T lock / next enemy",
+		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
 		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
 		"Chase view: Tab frees the mouse, click a tile on the target panel to declare it",
 		"F  leave the seat (walk, repair, refuel at the reactor, board with G)",
@@ -1243,12 +1292,20 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 			var k := _stance_index(ship)
 			var pose: Vector3 = CombatShip.STANCE_FACES[k][2]
 			_face_raw = Vector3(pose.x, pose.y, _face_raw.z)
-		if absf(fwd) > 0.1:
-			stance_range = 0   # W/S take over the distance
-		if stance_orbit != 0 and absf(side) > 0.1:
-			stance_orbit = int(signf(side))
-		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": Vector3(side, updown, fwd), "volley": _volley,
-			"range": stance_range_m(ship), "orbit": float(stance_orbit)}
+		var t = arena.ships.get(ship.target_id)
+		var mv := Vector3(side, updown, fwd)
+		if t and (spot.z <= 0.0 or _spot_for != t.ship_id):
+			spot = default_spot(ship, t)
+			_spot_for = t.ship_id
+		if spot_edit:
+			mv = Vector3.ZERO
+		elif mv.length() > 0.1:
+			_spot_dirty = true   # A/D/Q/E/W/S fly by hand; the spot follows
+		elif _spot_dirty and t:
+			_spot_dirty = false
+			spot = CombatShip.spot_of(t, ship.global_position)
+		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": mv, "volley": _volley,
+			"spot": spot if not _spot_dirty else Vector3.ZERO}
 	var lim: Vector2 = ship.turn_limits(ship.turn_thrusters(), float(ship.types.size()))
 	if acro:
 		# Free roll: A/D yaw and Z/X roll about the ship's own axes.
@@ -1284,20 +1341,34 @@ func stance_face_name() -> String:
 	return CombatShip.STANCE_FACES[stance_face - 1][0]
 
 
-func stance_range_m(ship: Node) -> float:
-	var reach: float = ship.weapon_reach()
-	match stance_range:
-		1: return maxf(reach * 0.35, ship.radius * 2.0 + 60.0)
-		2: return reach * 0.65
-		3: return reach * 0.92
-	return 0.0
+## Spot picked when locking on: where you are now, pulled in to 75% of your
+## gun reach (a newcomer never needs N).
+func default_spot(ship: Node, t: Node) -> Vector3:
+	var sp := CombatShip.spot_of(t, ship.global_position)
+	sp.y = clampf(sp.y, -0.5, 0.5)
+	sp.z = clampf(sp.z, _spot_min(ship), maxf(ship.weapon_reach() * 0.75, _spot_min(ship)))
+	return sp
 
 
-func stance_range_name() -> String:
-	var ship = arena.ships.get(_my().get("ship", 0))
-	if stance_range == 0 or ship == null:
-		return "HOLD (stay where you are, W/S to change)"
-	return "%s %d m" % [RANGE_NAMES[stance_range], roundi(stance_range_m(ship))]
+func _spot_min(ship) -> float:
+	var t = arena.ships.get(ship.target_id) if ship else null
+	return (ship.radius + (t.radius if t else 0.0) + 12.0) if ship else 30.0
+
+
+## "BEHIND IT 320 m, above": the spot in words, from the enemy's view.
+func spot_name() -> String:
+	var yaw := absf(rad_to_deg(spot.x))
+	var where := "AHEAD OF IT" if yaw < 30.0 else ("BEHIND IT" if yaw > 150.0 else ("ITS LEFT" if spot.x > 0.0 else "ITS RIGHT"))
+	if yaw >= 30.0 and yaw <= 60.0:
+		where = "AHEAD, " + ("LEFT" if spot.x > 0.0 else "RIGHT")
+	elif yaw >= 120.0 and yaw <= 150.0:
+		where = "BEHIND, " + ("LEFT" if spot.x > 0.0 else "RIGHT")
+	var el := ""
+	if spot.y > 0.35:
+		el = ", above"
+	elif spot.y < -0.35:
+		el = ", below"
+	return "%s %d m%s" % [where, roundi(spot.z), el]
 
 
 func _pilot_toggle_lock() -> void:
@@ -1317,6 +1388,7 @@ func _pilot_toggle_lock() -> void:
 		ship.target_id = pick  # show it at once; the host confirms
 	_lock_on = true
 	_face_raw = Vector3.ZERO
+	spot = Vector3.ZERO
 
 
 func _pilot_next_target() -> void:

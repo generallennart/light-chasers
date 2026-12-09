@@ -1,0 +1,264 @@
+extends Control
+## Ship-wide SUPPLY bars (G 2026-12-09): every system that runs on carried
+## energy or ammo shows one block per shot it has left. "If a laser can shoot
+## 3x before needing new energy it has a bar with 2 lines and one block
+## depletes each shot." Everyone aboard sees them, also while manning a
+## station; nobody on another ship does.
+##
+## Rows: COCKPIT (its battery feeds the pilot guns), each gun seat, SHIELDS,
+## THRUSTERS. A row that runs low says so and points at the reactor, where
+## the batteries are (G: "unclear how to get power from the core or when
+## you need it"). Energy rows have a lightning mark, ammo rows a shell mark,
+## so the kind never depends on colour.
+##
+## Data: ShipSystems.shots_left(ship, i) -> Vector2i(left, max) and
+## ShipSystems.supply_kind(ship, i) -> "energy" / "ammo" / "" (weapons
+## thread). Before that API exists, the old shared gun and shield banks show
+## as two 10-block rows.
+
+var controller: Node
+var arena: Node
+var _font: Font
+var _rows: Array = []
+var _t := 0.0
+
+const W := 300.0
+const ROW_H := 20.0
+const ENERGY := Color("8ccbff")
+const AMMO := Color("e8d9a8")
+const LOW := Color("f0e442")
+
+static var _api := -1
+static var _systems: Script
+
+
+func _ready() -> void:
+	_font = ThemeDB.fallback_font
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+static func has_api() -> bool:
+	if _api < 0:
+		_systems = load("res://scripts/combat/systems.gd")
+		_api = 0
+		for m in _systems.get_script_method_list():
+			if m.name == "shots_left":
+				_api = 1
+	return _api == 1
+
+
+## [label, kind, [[left, max], ...]] per row, for the ship you are aboard.
+static func rows_for(ship: Node) -> Array:
+	var out := []
+	if not has_api():
+		out.append(["GUN POWER", "energy", [[ceili(ship.fuel / 10.0), 10]]])
+		if ship.has_family("shield"):
+			out.append(["SHIELD POWER", "energy", [[ceili(ship.shield_power / 10.0), 10]]])
+		return out
+	var groups := {}
+	var order := []
+	for i in ship.types.size():
+		if ship.ghost[i]:
+			continue
+		var kind: String = _systems.call("supply_kind", ship, i)
+		if kind == "":
+			continue
+		var t: String = ship.types[i]
+		var label := Defs.family(t).to_upper()
+		if t in Defs.BRAINS:
+			label = "COCKPIT"
+		elif Defs.MODULES[t].has("weapon"):
+			if ship.seat_of[i] == "helm":
+				continue   # pilot guns fire from the cockpit's battery
+			label = str(DesignLib.SEAT_NAMES.get(ship.seat_of[i], "GUNS")).replace("GUNNER", "GUN")
+		elif Defs.family(t) == "thruster":
+			label = "THRUSTERS"
+		elif Defs.family(t) == "shield":
+			label = "SHIELDS"
+		var key := label + "/" + kind
+		if not groups.has(key):
+			groups[key] = [label, kind, []]
+			order.append(key)
+		var v: Vector2i = _systems.call("shots_left", ship, i)
+		if ship.hp[i] <= 0.0:
+			v.x = -1   # destroyed: drawn crossed out
+		groups[key][2].append([v.x, v.y])
+	for k in order:
+		out.append(groups[k])
+	return out
+
+
+static var _force_low := "--shot-low" in OS.get_cmdline_user_args()
+
+
+static func row_low(parts: Array) -> int:
+	## 2 = empty somewhere, 1 = a fifth or less (at least one block) left, 0 = fine.
+	var worst := 0
+	for p in parts:
+		if p[0] < 0 or p[1] <= 0:
+			continue
+		if p[0] == 0:
+			worst = 2
+		elif p[0] <= maxi(1, p[1] / 5) and p[1] > 1:
+			worst = maxi(worst, 1)
+	if _force_low and worst == 0:
+		worst = 1   # dev screenshots of the low state
+	return worst
+
+
+func _ship() -> Node:
+	var me: Dictionary = controller.my()
+	return arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	var ship := _ship()
+	visible = ship != null and ship.alive and controller.own_panel != null and controller.own_panel.visible
+	if not visible:
+		return
+	_rows = rows_for(ship)
+	var low := false
+	for r in _rows:
+		low = low or row_low(r[2]) > 0
+	var h := ROW_H * _rows.size() + 22.0 + (18.0 if low else 0.0)
+	size = Vector2(W, h)
+	var p: Control = controller.own_panel
+	if controller.my().get("walk", 0) != 0:
+		# Walking: the OUTSIDE inset sits above the panel; go beside it.
+		position = Vector2(p.position.x + p.size.x + 8.0, p.position.y + p.size.y - h)
+	else:
+		# Above the seat line ("Ship  PILOT  F leave seat") on the panel.
+		position = Vector2(p.position.x, p.position.y - h - 34.0)
+	queue_redraw()
+
+
+func _draw() -> void:
+	var ship := _ship()
+	if ship == null:
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.78))
+	_text(Vector2(8, 15), "SUPPLY  (one block = one shot)", 12, Color(1, 1, 1, 0.7))
+	var y := 22.0
+	var any_low := 0
+	var low_names := []
+	for r in _rows:
+		var lv := row_low(r[2])
+		any_low = maxi(any_low, lv)
+		if lv > 0:
+			low_names.append(r[0])
+		_row(Rect2(8, y, W - 16, ROW_H - 4), r, lv)
+		y += ROW_H
+	if any_low > 0:
+		# Where to get more: the reactor (and how many batteries wait there).
+		var ready = ship.get("reactor_store")
+		var txt := "%s %s: fetch a battery at the REACTOR" % [", ".join(low_names), "EMPTY" if any_low == 2 else "LOW"]
+		if ready != null:
+			txt += "  (%d ready)" % int(ready)
+		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
+		_text(Vector2(8, y + 12), txt, 12, Color(LOW, pulse), true)
+		_reactor_marker(ship)
+
+
+## Something is low and you are walking aboard: brackets on the reactor in
+## the room view, with "BATTERIES HERE", or an edge arrow if it is off screen.
+func _reactor_marker(ship: Node) -> void:
+	if controller.my().get("walk", 0) != ship.ship_id:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	for i in ship.types.size():
+		if Defs.family(ship.types[i]) != "reactor" or ship.hp[i] <= 0.0:
+			continue
+		var wp: Vector3 = ship.global_transform * ship.cell_pos(i)
+		var vs := get_viewport_rect().size
+		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
+		if cam.is_position_behind(wp):
+			continue
+		var sp := cam.unproject_position(wp) - position
+		# Bracket the whole machine: one cell's width on screen sets the size.
+		var r := 34.0
+		var side = cam.global_basis.x * float(ship.CELL)
+		var sp2 := cam.unproject_position(wp + side) - position
+		var sz: Vector3i = ship.sizes[i]
+		r = clampf(sp.distance_to(sp2) * 0.6 * maxf(sz.x, sz.z), 26.0, 140.0)
+		var col := Color(LOW, pulse)
+		var on := Rect2(-position, vs).grow(-30.0).has_point(sp)
+		if not on:
+			var c := vs / 2.0 - position
+			var d := (sp - c).normalized()
+			sp = c + d * minf(vs.x, vs.y) * 0.42
+			draw_colored_polygon(PackedVector2Array([sp + d * 18.0, sp + d.orthogonal() * 10.0, sp - d.orthogonal() * 10.0]), col)
+		else:
+			for cx in [-1, 1]:
+				for cy in [-1, 1]:
+					var k := sp + Vector2(cx * r, cy * r)
+					draw_line(k, k - Vector2(cx * 12.0, 0), Color.BLACK, 6.0)
+					draw_line(k, k - Vector2(0, cy * 12.0), Color.BLACK, 6.0)
+					draw_line(k, k - Vector2(cx * 12.0, 0), col, 3.0)
+					draw_line(k, k - Vector2(0, cy * 12.0), col, 3.0)
+		var lbl := "BATTERIES HERE"
+		var lw := _font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		_text(sp + Vector2(-lw / 2.0, r + 22.0), lbl, 16, col, true)
+		return
+
+
+func _row(r: Rect2, row: Array, lv: int) -> void:
+	var kind: String = row[1]
+	var col := ENERGY if kind == "energy" else AMMO
+	# Kind mark: a lightning zigzag (energy) or a shell (ammo).
+	var m := r.position + Vector2(6, r.size.y / 2.0)
+	if kind == "energy":
+		draw_polyline(PackedVector2Array([m + Vector2(2, -7), m + Vector2(-3, 0), m + Vector2(3, 0), m + Vector2(-2, 7)]), col, 2.0)
+	else:
+		draw_rect(Rect2(m + Vector2(-3, -3), Vector2(6, 9)), col)
+		draw_colored_polygon(PackedVector2Array([m + Vector2(-3, -3), m + Vector2(3, -3), m + Vector2(0, -8)]), col)
+	_text(r.position + Vector2(16, 12), row[0], 12, LOW if lv > 0 else Color(1, 1, 1, 0.85))
+	# Blocks: each part's shots side by side, a gap between parts.
+	var parts: Array = row[2]
+	var total := 0
+	for p in parts:
+		total += maxi(p[1], 1)
+	var x0 := r.position.x + maxf(96.0, 24.0 + _font.get_string_size(row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	var avail := r.end.x - x0 - 4.0 * (parts.size() - 1)
+	var bw := clampf(avail / maxf(total, 1.0) - 2.0, 3.0, 16.0)
+	var x := x0
+	if avail / maxf(total, 1.0) - 2.0 < 4.0:
+		# Too many blocks to draw one per shot (big ships): one small gauge
+		# per part, filled by how many shots it has left.
+		var gw := clampf((r.end.x - x0) / parts.size() - 2.0, 2.0, 16.0)
+		for p in parts:
+			var b := Rect2(x, r.position.y + 2, gw, r.size.y - 4)
+			draw_rect(b, Color(0.12, 0.14, 0.2))
+			if p[0] < 0:
+				draw_line(b.position, b.end, Color(1, 1, 1, 0.8), 1.0)
+			else:
+				var f := clampf(float(p[0]) / maxf(p[1], 1), 0.0, 1.0)
+				draw_rect(Rect2(b.position.x, b.end.y - b.size.y * f, b.size.x, b.size.y * f), col)
+			x += gw + 2.0
+		parts = []
+	for p in parts:
+		var left: int = p[0]
+		var mx: int = maxi(p[1], 1)
+		for k in mx:
+			var b := Rect2(x, r.position.y + 2, bw, r.size.y - 4)
+			if left < 0:
+				draw_rect(b, Color(0.1, 0.1, 0.1))
+				draw_line(b.position, b.end, Color(1, 1, 1, 0.8), 1.0)
+			elif k < left:
+				draw_rect(b, col)
+			else:
+				draw_rect(b, Color(0.12, 0.14, 0.2))
+				draw_rect(b, Color(col, 0.35), false, 1.0)
+			x += bw + 2.0
+		x += 4.0
+	if lv > 0:
+		var pulse := 0.5 + 0.5 * sin(_t * 6.0)
+		draw_rect(Rect2(x0 - 3, r.position.y, x - x0 + 2, r.size.y), Color(1, 1, 1, 0.4 + 0.6 * pulse), false, 1.5)
+
+
+func _text(pos: Vector2, s: String, sz: int, col: Color, free := false) -> void:
+	var w := W - pos.x - 4.0 if not free and pos.x >= 0.0 and pos.x < W - 40.0 and pos.y < size.y else -1.0
+	draw_string_outline(_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 4, Color(0, 0, 0, 0.9))
+	draw_string(_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)

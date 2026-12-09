@@ -1,4 +1,5 @@
 extends Control
+const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 ## The pilot's cues, drawn over the pilot's view:
 ## free flight: the aim cross (where you steer) and a ring where the nose
 ## points now; locked: brackets on the target, the face you show it, the
@@ -84,14 +85,12 @@ func _draw() -> void:
 		if not controller._split_on():
 			pose_at = Vector2(mid.x + 330, mid.y + 60)
 		_draw_pose(pose_at, face)
-		_text(Vector2(tx, rect.position.y + 172), "A/D circle it   Q/E over / under   W/S closer / farther", 15, Color(1, 1, 1, 0.8))
+		_draw_spot(ship, v)
+		_text(Vector2(tx, rect.position.y + 172), "hold N + mouse: your SPOT around it (%s)   A/D Q/E W/S fly by hand" % controller.spot_name(), 15, Color(1, 1, 1, 0.8))
 		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
 	else:
-		# Where you steer (middle) and where the nose points now.
-		draw_arc(mid, 7.0, 0, TAU, 20, white, 2.0)
-		var np = _project(v, ship.global_position - ship.global_basis.z * 400.0)
-		if np != null:
-			draw_arc(np, 16.0, 0, TAU, 28, Color(0.55, 0.8, 1.0, 0.8), 2.0)
+		# Where you steer: a dot (the split view's nose ring is the one reticle).
+		draw_circle(mid, 3.0, Color(white, 0.8))
 		# Centre the hint in the free space right of the sensor globe.
 		var hx: float = mid.x
 		if controller._split_on() and controller._globe.visible:
@@ -135,22 +134,80 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
 	if controller.pilot_locked():
-		# Stance row: what the autopilot holds for you, each with its key.
-		var orbit: String = "OFF" if controller.stance_orbit == 0 else ("LEFT" if controller.stance_orbit < 0 else "RIGHT")
-		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["N", "DISTANCE  " + controller.stance_range_name().get_slice(" (", 0)],
-			["O", "ORBIT  " + orbit]], Color("f0e442"))
-		_keycaps(cx, y, [["A D", "circle"], ["Q E", "over / under"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8))
+		_draw_spot(ship, v)
+		# What the autopilot holds for you, each with its key.
+		if controller.spot_edit:
+			_keycaps(cx, y - 34.0, [["MOUSE", "move your spot around it"], ["WHEEL", "nearer / farther"], ["release N", "hold it"]], Color("f0e442"))
+		else:
+			_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["hold N", "SPOT  " + controller.spot_name()]], Color("f0e442"))
+		_keycaps(cx, y, [["A D  Q E  W S", "fly by hand"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8))
 	else:
+		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
+		# where the guns fire. Where the mouse steers is only a dot with a thin
+		# line pulling the ring toward it.
 		var ap = _project(v, ship.global_position + controller.pilot_heading() * 400.0)
+		var np0 = _project(v, ship.global_position - ship.global_basis.z * 400.0)
 		if ap != null:
-			draw_line(ap - Vector2(9, 0), ap + Vector2(9, 0), white, 2.0)
-			draw_line(ap - Vector2(0, 9), ap + Vector2(0, 9), white, 2.0)
+			draw_circle(ap, 3.0, Color(white, 0.8))
+			if np0 != null and ap.distance_to(np0) > 24.0:
+				var d: Vector2 = (ap - np0).normalized()
+				draw_line(np0 + d * 18.0, ap - d * 5.0, Color(white, 0.35), 1.5)
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
 		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8))
-	var np = _project(v, ship.global_position - ship.global_basis.z * 400.0)
-	if np != null:
-		draw_arc(np, 16.0, 0, TAU, 28, Color(0.55, 0.8, 1.0, 0.8), 2.0)
+
+
+## Preferred spot around the target: a small pin where you will hold, and
+## while N is held the ring and arc of the spot sphere, the enemy's nose and
+## the spot in words.
+func _draw_spot(ship: Node, v: Array) -> void:
+	var t = arena.ships.get(ship.target_id)
+	var sp: Vector3 = controller.spot
+	if t == null or sp.z <= 0.0:
+		return
+	var yel := Color("f0e442")
+	var pin = _project(v, CombatShip.spot_point(t, sp))
+	var edit: bool = controller.spot_edit
+	if edit:
+		var ring := PackedVector2Array()
+		var arc := PackedVector2Array()
+		for k in 49:
+			var a := TAU * k / 48.0
+			var p = _project(v, CombatShip.spot_point(t, Vector3(a, 0.0, sp.z)))
+			if p == null:
+				if ring.size() > 1:
+					_poly(ring, Color(yel, 0.45))
+				ring = PackedVector2Array()
+			else:
+				ring.append(p)
+			var q = _project(v, CombatShip.spot_point(t, Vector3(sp.x, -1.4 + 2.8 * k / 48.0, sp.z)))
+			if q != null:
+				arc.append(q)
+		_poly(ring, Color(yel, 0.45))
+		_poly(arc, Color(yel, 0.25))
+		# Its nose: where "ahead of it" is.
+		var tp = _project(v, t.global_position)
+		var fp = _project(v, CombatShip.spot_point(t, Vector3(0.0, 0.0, sp.z)))
+		if tp != null and fp != null:
+			draw_line(tp, fp, Color(1, 1, 1, 0.35), 1.5)
+			_text(fp + Vector2(0, -8), "ITS NOSE", 12, Color(1, 1, 1, 0.7))
+		if tp != null and pin != null:
+			draw_line(tp, pin, Color(yel, 0.8), 2.0)
+	if pin != null:
+		# A pin, not a ring: the pilot has exactly one circle (the nose).
+		var s := 9.0 if edit else 6.0
+		var tri := PackedVector2Array([pin + Vector2(-s, -s * 1.6), pin + Vector2(s, -s * 1.6), pin])
+		draw_colored_polygon(tri, Color.BLACK)
+		tri = PackedVector2Array([pin + Vector2(-s + 2.0, -s * 1.6 + 1.5), pin + Vector2(s - 2.0, -s * 1.6 + 1.5), pin + Vector2(0, -2.0)])
+		draw_colored_polygon(tri, Color(yel, 1.0 if edit else 0.75))
+		if edit:
+			_text(pin + Vector2(0, -s * 1.6 - 8.0), controller.spot_name(), 16, yel)
+
+
+func _poly(pts: PackedVector2Array, col: Color) -> void:
+	if pts.size() > 1:
+		draw_polyline(pts, Color(0, 0, 0, col.a * 0.8), 4.0)
+		draw_polyline(pts, col, 2.0)
 
 
 ## A row of key caps with labels, centred on cx: [key, label] pairs.

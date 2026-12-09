@@ -112,8 +112,8 @@ func _draw() -> void:
 	var head := "VOLLEY READY - CLICK TO FIRE" if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	if not why.is_empty():
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
-	if controller._autofire.get(seat, false):
-		head += "    AUTOFIRE"
+	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		head += "    HOLDING FIRE"
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
 	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
@@ -129,12 +129,27 @@ func _draw() -> void:
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 else FILL.darkened(0.4))
 			if st == seat:
 				draw_rect(r.grow(1.5), Color(1, 1, 1, 0.6), false, 1.0)
-			var lab: String = SEAT_NAMES.get(st, st) + ("  READY" if cc >= 1.0 else "")
+			var who: String = "YOU" if st == seat else Clarity.seat_player(arena, ship.ship_id, st)
+			var broke: bool = Clarity.station_broken(ship, st)
+			var short: bool = cw < 120.0
+			var nm: String = SEAT_NAMES.get(st, st)
+			if short:
+				nm = nm.replace("PILOT", "P").replace("GUN ", "G")
+				who = "YOU" if who == "YOU" else Clarity.initials(who)
+			var lab: String = nm + " " + (who if who != "" else ("-" if short else "empty")) + ("  READY" if cc >= 1.0 and not broke and not short else "")
+			if broke:
+				# Broken station: black bar with a white X, says so in words.
+				draw_rect(r, Color.BLACK)
+				draw_line(r.position, r.end, Color.WHITE, 1.5)
+				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 1.5)
+				lab = nm + (" X" if short else " BROKEN") + (("  " + who) if who != "" and not short else "")
 			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
 	var note: String = controller._fx.volley_text()
-	if note == "" and ship.offline_summary() != "":
+	if Clarity.station_broken(ship, seat):
+		note = "YOUR STATION IS BROKEN: F stand up, walk to it, hold R to repair (or man another seat)"
+	elif note == "" and ship.offline_summary() != "":
 		note = "OFF, not enough Command Points: " + ship.offline_summary() + ("   (P: what stays on)" if seat == "helm" else "")
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "PILOT SEAT EMPTY: systems switch off soon"

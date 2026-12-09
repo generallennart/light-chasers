@@ -140,3 +140,45 @@ static func describe() -> String:
 
 static func _on(b: bool) -> String:
 	return "ON" if b else "OFF"
+
+
+# --- Who mans what (G 2026-12-09: "unclear who mans what and when it broke") --
+
+## The parts that make up a seat's station: the helm's brains, a gunner's guns.
+static func station_parts(ship: Node, seat: String) -> Array:
+	var out := []
+	for i in ship.types.size():
+		if seat == "helm":
+			if ship.types[i] in Defs.BRAINS:
+				out.append(i)
+		elif ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
+			out.append(i)
+	return out
+
+
+## A station is broken when every part of it is destroyed.
+static func station_broken(ship: Node, seat: String) -> bool:
+	var parts := station_parts(ship, seat)
+	if parts.is_empty():
+		return false
+	for i in parts:
+		if ship.hp[i] > 0.0:
+			return false
+	return true
+
+
+## Who sits at a seat ("" = nobody): the player's name; bots count as "bot".
+static func seat_player(arena: Node, ship_id: int, seat: String) -> String:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.get("ship", 0) == ship_id and c.get("seat", "") == seat:
+			return str(Net.players.get(p, "Crew"))
+	return ""
+
+
+## Badge text for a name: up to two letters ("Anna" -> "AN", "Bo Li" -> "BL").
+static func initials(name: String) -> String:
+	var words := name.strip_edges().split(" ", false)
+	if words.size() >= 2:
+		return (words[0].left(1) + words[1].left(1)).to_upper()
+	return name.left(2).to_upper()
