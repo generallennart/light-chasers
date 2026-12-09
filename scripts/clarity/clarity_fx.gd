@@ -447,8 +447,30 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool) ->
 func volley_text() -> String:
 	if _batch.is_empty() or Time.get_ticks_msec() / 1000.0 - _batch.last > 3.5:
 		return ""
-	var notes: Array = _batch.notes
-	return "LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "  ".join(notes.slice(maxi(0, notes.size() - 5)))]
+	# Merge repeats: damage per part summed, events counted ("ROCK x3").
+	var dmg := {}
+	var events := {}
+	var order := []
+	for n in _batch.notes:
+		var t: String = n
+		if t.begins_with("-") and " " in t:
+			var part := t.substr(t.find(" ") + 1)
+			if not dmg.has(part) and not events.has(part):
+				order.append(part)
+			dmg[part] = dmg.get(part, 0) + int(t.substr(1, t.find(" ") - 1))
+		else:
+			if not events.has(t) and not dmg.has(t):
+				order.append(t)
+			events[t] = events.get(t, 0) + 1
+	var out := []
+	for k in order:
+		if events.has(k):
+			out.append(k if events[k] == 1 else "%s x%d" % [k, events[k]])
+		elif dmg.has(k):
+			out.append("-%d %s" % [dmg[k], k])
+	# Big news first.
+	out.sort_custom(func(a, b): return ("DESTROYED" in a or "DOWN" in a) and not ("DESTROYED" in b or "DOWN" in b))
+	return "LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]
 
 
 # --- Incoming volley warning --------------------------------------------------------------

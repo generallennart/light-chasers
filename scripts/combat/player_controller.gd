@@ -579,9 +579,11 @@ func _process(delta: float) -> void:
 	if team >= 0:
 		for id in arena.ships:
 			arena.ships[id].set_view_team(team)
-			# Your own ship's name tag would sit right on your aim point.
+			# Your own ship's name tag would sit right on your aim point; the
+			# compact views name ships in the marker and target window, where a
+			# 3D tag is only an unreadable speck.
 			if arena.ships[id]._tag:
-				arena.ships[id]._tag.visible = id != _my().get("ship", 0)
+				arena.ships[id]._tag.visible = id != _my().get("ship", 0) and not Clarity.compact()
 	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() and _my().get("seat", "") not in ["helm", ""] else 75.0
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov

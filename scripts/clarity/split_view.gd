@@ -1040,7 +1040,11 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	var dist: float = mine.global_position.distance_to(s.global_position)
 	var label := "YOU  %d m" % roundi(dist)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	var lp := back - dir * 14.0 - Vector2(lw / 2.0, -5.0)
+	# Beside the arrow, never on it: on the inner side, just above.
+	var lp := tip - dir * 30.0 + Vector2(0.0, -14.0) - Vector2(lw / 2.0, 0.0)
+	if absf(dir.x) > 0.5:
+		lp.x = (tip.x + 22.0) if dir.x < 0.0 else (tip.x - 22.0 - lw)
+		lp.y = tip.y - 14.0
 	lp.x = clampf(lp.x, area.position.x, area.end.x - lw)
 	lp.y = clampf(lp.y, area.position.y + 12.0, area.end.y)
 	_label(font, lp, label, col, 15)

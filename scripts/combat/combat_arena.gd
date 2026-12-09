@@ -1527,9 +1527,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		text = ""
 	# Compact views (SIMPLE / AUTO): only big events float in the world; the
 	# small numbers go to the volley readout (clarity: fewer words on ships).
-	var big_event: bool = broke or kind == IMPACT_MISS or kind == IMPACT_ROCK
+	# Compact views (SIMPLE / AUTO): no words float in the world at all; the
+	# volley bar's line says what each volley did (merged: "MISS x3").
 	if text != "" and (mine or on_us) and not (kind == IMPACT_MISS and rel != REL_ME) \
-			and (big_event or not Clarity.compact()):
+			and not Clarity.compact():
 		var tcol := col
 		if on_us and broke:
 			tcol = Color(1.0, 0.25, 0.1)
@@ -1710,6 +1711,11 @@ func _build_world() -> void:
 		var pos := Vector3(rng.randf_range(-320, 320), rng.randf_range(-50, 50), rng.randf_range(-260, 260))
 		if pos.distance_to(TEAM_SPAWNS[0]) < 70 or pos.distance_to(TEAM_SPAWNS[1]) < 70:
 			continue
+		# A clear lane between the two spawns: a skirmish opens on a clean
+		# shot. Rocks there move out to the flanks (same seed, same field).
+		var lane := 120.0
+		if absf(pos.x) < lane + r:
+			pos.x = signf(pos.x if pos.x != 0.0 else 1.0) * (lane + r + absf(pos.x) * 0.7)
 		rocks.append([pos, r])
 	rock_nodes = WorldArt.populate_rocks(self, rocks, _world_mood, 7)
 
