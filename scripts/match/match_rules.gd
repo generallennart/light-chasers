@@ -852,7 +852,7 @@ func _bot_decide(s: Node) -> Dictionary:
 
 
 const HUNT_RANGE := 3000.0
-const RAID_VALUE := 3500.0
+const RAID_VALUE := 2200.0
 
 
 static func _armed(s: Node) -> bool:

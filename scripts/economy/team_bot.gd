@@ -12,7 +12,7 @@ class_name TeamBot
 ## are not touched. Combat and raids stay with Bot / match_rules.
 
 const THINK_EVERY := 5.0
-const FARMERS := 2
+const FARMERS := 3
 const FARMERS_RICH := 3          # with lots of rocks and no threat: more farmers
 const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L]
 const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Boarding"]
