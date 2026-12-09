@@ -39,11 +39,18 @@ func _physics_process(_delta: float) -> void:
 
 
 func _report(t: float) -> void:
+	if t < 61.0 and OS.get_cmdline_user_args().has("--soak-debug"):
+		var c := {}
+		for r in econ.rock_info:
+			var key := "%s/%s/%s" % [r.get("system", -1), r.material, r.get("kind", "rock")]
+			c[key] = c.get(key, 0) + int(r.amount)
+		print("  [rocks] ", c)
 	var rules = arena.get("match_rules")
 	var parts := []
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	for team in teams:
-		var store := EconDefs.value_of(econ.team_refined(team)) + EconDefs.value_of(econ.team_raw(team))
+		var ref: Dictionary = econ.team_refined(team)
+		var store := EconDefs.value_of(ref) + EconDefs.value_of(econ.team_raw(team))
 		var classes := {}
 		var value := 0.0
 		var farm := {}
@@ -53,6 +60,9 @@ func _report(t: float) -> void:
 				var c: String = DesignLib.class_of(s.design.cells)
 				classes[c] = classes.get(c, 0) + 1
 				value += EconDefs.design_value(s.design)
+				if rules != null and rules._bot_state.has(id):
+					var gk: String = "g_" + str(rules._bot_state[id].goal)
+					classes[gk] = classes.get(gk, 0) + 1
 				if FarmBot.wants(s, econ):
 					var fs: String = s.get_meta("farm_state", "?")
 					farm[fs] = farm.get(fs, 0) + 1
@@ -69,6 +79,9 @@ func _report(t: float) -> void:
 		var core := ""
 		if rules and rules.cores.has(team):
 			core = str(rules.cores[team].state)
-		parts.append("T%d store %d fleet %d %s farm %s mined %d printed %d lost %d core %s" % [team, int(store), int(value),
+		var note: String = econ.get_meta("team_bot_note", {}).get(team, "")
+		if note != "":
+			classes["bot"] = note
+		parts.append("T%d store %d (F%d V%d) fleet %d %s farm %s mined %d printed %d lost %d core %s" % [team, int(store), int(ref.get("ferrite", 0.0)), int(ref.get("volatiles", 0.0)), int(value),
 			JSON.stringify(classes), JSON.stringify(farm), int(st.get("mined", 0.0)), int(st.get("printed", 0.0)), int(st.get("lost", 0.0)), core])
 	print("[soak] min %d | %s" % [int(t / 60.0), " | ".join(parts)])

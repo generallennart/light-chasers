@@ -154,6 +154,38 @@ func buy(ship: Node, kind: String, n: float) -> float:
 	return got
 
 
+## Bot teams only (TeamBot): a hauler run to the Exchange in the base's own
+## system, abstracted. Sells `n` of one kind from the base store and buys
+## another with the Scrip, losing BOT_HAUL_LOSS on the way (the trip a
+## human team would fly). Returns units bought.
+const BOT_HAUL_LOSS := 0.15
+
+func bot_trade(base: Node, sell_kind: String, n: float, buy_kind: String) -> float:
+	var g = econ.arena.get("galaxy")
+	if g == null:
+		return 0.0
+	var here: int = g.system_of(base.global_position)
+	var k := -1
+	for i in stations.size():
+		if int(stations[i].sys) == here:
+			k = i
+	if k < 0:
+		return 0.0
+	var got: float = econ.store().take(base, sell_kind, n)
+	if got <= 0.0:
+		return 0.0
+	var pay := got * sell_price(k, sell_kind) * (1.0 - BOT_HAUL_LOSS)
+	_move_demand(k, sell_kind, -got)
+	econ._count(base.team, "sold", pay)
+	var price := buy_price(k, buy_kind)
+	var can: float = minf(floorf(pay / price), econ.store().room_for(base, buy_kind))
+	var bought: float = econ.store().put(base, buy_kind, can) if can > 0.0 else 0.0
+	add_scrip(base.team, pay - bought * price)
+	_move_demand(k, buy_kind, bought)
+	econ._count(base.team, "bought", bought * price)
+	return bought
+
+
 func _move_demand(k: int, kind: String, units: float) -> void:
 	var d: float = stations[k].demand.get(kind, 1.0)
 	d += units * _base_value(kind) * DEMAND_PER_VALUE

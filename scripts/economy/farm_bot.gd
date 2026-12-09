@@ -79,7 +79,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 				taken = true
 		var d: float = arena.rocks[k][0].distance_to(ship.global_position) * (3.0 if taken else 1.0)
 		if want != "" and r.material != want:
-			d *= 4.0
+			d *= 10.0
 		# A pebble is not worth the trip: weigh by how much of a hold it fills.
 		var fill: float = r.amount * float(EconDefs.MATERIALS.get(r.material, {"value": 1.0}).value) / maxf(60.0, hold_value)
 		d /= clampf(fill, 0.08, 1.0)

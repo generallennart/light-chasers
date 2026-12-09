@@ -44,8 +44,15 @@ static func _is_bot_team(arena: Node, t: int) -> bool:
 	return true
 
 
+static func _note(econ: Node, t: int, text: String) -> void:
+	var n: Dictionary = econ.get_meta("team_bot_note", {})
+	n[t] = text
+	econ.set_meta("team_bot_note", n)
+
+
 static func _think(econ: Node, t: int) -> void:
 	if econ.yard_of(t) == null:
+		_note(econ, t, "no yard")
 		return
 	# One paid print at a time; a stalled one launches with ghosts.
 	for j in econ.prints:
@@ -54,6 +61,7 @@ static func _think(econ: Node, t: int) -> void:
 		if j.started and j.next >= j.get("core", 0) and not j.get("launch", false):
 			if econ.time - float(j.get("bot_since", econ.time)) > LAUNCH_AFTER:
 				econ.launch_now(t, j.design)
+		_note(econ, t, "printing " + str(j.design))
 		return
 	var farmers := 0
 	var war := 0
@@ -80,14 +88,49 @@ static func _think(econ: Node, t: int) -> void:
 	if list.is_empty():
 		return
 	var top: int = mini(tier, list.size() - 1)
+	_note(econ, t, "saving for " + str(list[top]) + " (" + str(int(econ.quote(t, list[top]).value)) + ")")
 	if _try(econ, t, list[top], true):
 		return
+	_balance_stock(econ, t, list[top])
 	if war < MIN_WARSHIPS:
 		for k in range(top - 1, -1, -1):
 			if _try(econ, t, list[k], true):
 				return
 	elif farmers < FARMERS_RICH and war >= MIN_WARSHIPS + 2:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), true)
+
+
+## Home systems are mostly Ferrite; recipes want about a third Volatiles by
+## value. A bot team short of Volatiles trades surplus Ferrite at its home
+## Exchange (merchants.bot_trade), like a human team hauling it there.
+const TRADE_EVERY := 30.0
+
+static func _balance_stock(econ: Node, t: int, design: String) -> void:
+	if econ.merchants == null:
+		return
+	var last: Dictionary = econ.get_meta("team_bot_trade", {})
+	if econ.time - float(last.get(t, -99.0)) < TRADE_EVERY:
+		return
+	var need: Dictionary = econ.quote(t, design).cost
+	var have: Dictionary = econ.team_refined(t)
+	var short_v: float = need.get("volatiles", 0.0) - have.get("volatiles", 0.0)
+	var spare_f: float = have.get("ferrite", 0.0) - need.get("ferrite", 0.0)
+	if short_v <= 0.0 or spare_f < 60.0:
+		return
+	var base = null
+	for b in econ.team_bases(t):
+		if econ.store().count(b, "ferrite") > 60.0:
+			base = b
+			break
+	if base == null:
+		return
+	last[t] = econ.time
+	econ.set_meta("team_bot_trade", last)
+	# About 3 Ferrite buy one Volatile after the haul; sell what covers the gap.
+	var n: float = minf(spare_f, short_v * 3.2)
+	var got: float = econ.merchants.bot_trade(base, "ferrite", n, "volatiles")
+	if got > 0.0:
+		_note(econ, t, "traded %d Ferrite for %d Volatiles" % [int(n), int(got)])
 
 
 ## Farming: the biggest farmer the team can pay in full, else the smallest
