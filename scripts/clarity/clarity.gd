@@ -77,7 +77,20 @@ const HINT_SHOW := 75.0
 const HINT_FADE := 20.0
 
 
+## PROVISIONAL KNOBS (G 2026-12-09: "don't assume my answers before I gave
+## them"). These follow the vision thread's proposed answers to Q16/Q18/Q19,
+## which G has NOT confirmed yet. Flip them to get the other behaviour.
+## Q16: key hint rows fade out once learned (false = always shown).
+static var knob_hints_fade := true
+## Q18: store/cargo collapse to one line in calm flight (false = always full).
+static var knob_compact_store := true
+## Q19: after death, watch your killer first (false = straight to your team).
+static var knob_watch_killer := true
+
+
 static func hint_alpha() -> float:
+	if not knob_hints_fade:
+		return 1.0
 	return clampf(1.0 - (hint_t - HINT_SHOW) / HINT_FADE, 0.0, 1.0)
 static var under_globe := 352.0
 static var under_globe_next := 352.0
