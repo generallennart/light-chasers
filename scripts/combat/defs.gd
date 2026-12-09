@@ -140,6 +140,9 @@ const MODULES := {
 	# Industry (design bible). No function in combat yet: the economy work
 	# gives them one. They are here so farming designs can be built now.
 	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(1, 1, 2)},
+	# Collector (Cosmoteer): tractor beams pull drifting ore and salvage into
+	# storage. EconDefs.COLLECT_BEAMS beams per part, range COLLECT_RANGE.
+	"collector": {"hp": 45.0, "color": Color("7fb3a6"), "cp": 1},
 	# Storage (Cosmoteer): a cell is SQUARES_PER_CELL squares, each square
 	# holds one kind of thing. 1-cell storage = 4 squares, 2x2 block = 16.
 	"cargo":   {"hp": 60.0,  "color": Color("8d6e63"), "squares": 4},

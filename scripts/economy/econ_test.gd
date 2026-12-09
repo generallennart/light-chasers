@@ -38,12 +38,47 @@ func _physics_process(_delta: float) -> void:
 	for id in econ.parked.keys():
 		if arena.ships.has(id) and arena.ships[id].team == 0 and _phase < 10:
 			econ.parked.erase(id)
+	_mining_shots()
 	if mode == "trade":
 		_trade_test()
 	elif mode == "econ":
 		_econ_test()
 	else:
 		_greed_test()
+
+
+## --mining-shot=PATH (with a window, not --headless): screenshots of the
+## Gleaner cutting a rock and its collector pulling the loose chunks in.
+var _shots_done := 0
+func _mining_shots() -> void:
+	var path := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mining-shot="):
+			path = a.trim_prefix("--mining-shot=")
+	if path == "" or _shots_done >= 4 or not _ids.has("farmer") or not arena.ships.has(_ids.farmer):
+		return
+	var at: float = [25.0, 45.0, 70.0, 95.0][_shots_done]
+	if econ.time < at:
+		return
+	_shots_done += 1
+	var f = arena.ships[_ids.farmer]
+	var rk: int = f.get_meta("farm_rock", -1)
+	var look: Vector3 = arena.rocks[rk][0] if rk >= 0 else f.global_position
+	var mid: Vector3 = (look + f.global_position) * 0.5
+	var cam := Camera3D.new()
+	arena.add_child(cam)
+	var dist: float = maxf(60.0, look.distance_to(f.global_position) * 1.3)
+	var dirs := [Vector3(0.6, 0.5, 1.0), Vector3(-0.8, 0.35, 0.6), Vector3(0.2, 0.9, 0.4), Vector3(1.0, 0.2, -0.5)]
+	cam.global_position = mid + dirs[_shots_done - 1].normalized() * dist
+	cam.look_at(mid)
+	cam.far = 20000.0
+	cam.make_current()
+	var file := "%s_%d.png" % [path, _shots_done]
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(file)
+	print("[econ] mining shot %s" % file)
+	cam.queue_free()
 
 
 func _check(ok: bool, what: String) -> void:
@@ -447,7 +482,7 @@ func _park(s: Node) -> void:
 		if econ.used(s.ship_id) <= 0.5 and econ.docked_base(s) != null:
 			break
 	if is_instance_valid(s):
-		econ.cargo.erase(s.ship_id)
+		econ.store().stores.erase(s.ship_id)
 		s.queue_free()
 
 

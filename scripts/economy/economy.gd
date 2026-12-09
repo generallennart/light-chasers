@@ -43,6 +43,8 @@ var _next_wreck := 1
 var _sync_clock := 0.0
 var _spill_clock := 0.0
 var view: Node                   # EconView (visuals and HUD), not on headless servers
+var asteroids: Asteroids         # chunked rocks (Cosmoteer mining)
+var drift: Drift                 # ore and crates floating in space
 
 
 func _init(the_arena: Node) -> void:
@@ -58,6 +60,10 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_init_rocks()
+	asteroids = Asteroids.new(self)
+	add_child(asteroids)
+	drift = Drift.new(self)
+	add_child(drift)
 	store().on_spill = _on_spill
 	view = EconView.new()
 	view.econ = self
@@ -211,7 +217,7 @@ func team_raw(team: int) -> Dictionary:
 	var out := {}
 	for b in team_bases(team):
 		for m in EconDefs.MATERIALS:
-			out[m] = out.get(m, 0.0) + store().count(b, Items.ore(m))
+			out[m] = out.get(m, 0.0) + store().count(b, Items.ore(m)) + b.get_meta("refine_buf", {}).get(m, 0.0)
 	return out
 
 
@@ -259,23 +265,23 @@ func _count(team: int, key: String, amount: float) -> void:
 
 # --- Mining and salvage --------------------------------------------------------------
 
-## A tool took `value` from a rock or wreck this tick. Returns false when the
+## A chunk of ore broke free of a rock (Asteroids): it floats as a pickup.
+func on_rock_mined(by: Node, material: String, units: float) -> void:
+	if by != null:
+		_count(by.team, "mined", units * EconDefs.MATERIALS.get(material, {"value": 1}).value)
+
+
+## A collector or the hull took a pickup aboard.
+func on_collected(s: Node, kind: String, n: float) -> void:
+	s.remove_meta("hold_full")
+	var m := Items.material(kind)
+	if m != "" and EconDefs.MATERIALS.has(m):
+		_count(s.team, "collected", n * EconDefs.MATERIALS[m].value)
+
+
+## A tool took `value` from a wreck this tick. Returns false when the
 ## ship's cargo had no room (the beam may stop).
 func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
-	if kind == "rock":
-		if index < 0 or index >= rock_info.size():
-			return false
-		var r: Dictionary = rock_info[index]
-		var m: String = r.material
-		var units: float = minf(value / EconDefs.MATERIALS[m].value, r.amount)
-		units = store().put(ship, Items.ore(m), units)
-		if units <= 0.0:
-			ship.set_meta("hold_full", true)   # no square left for this ore
-			return false
-		ship.remove_meta("hold_full")
-		r.amount -= units
-		_count(ship.team, "mined", units * EconDefs.MATERIALS[m].value)
-		return true
 	if kind == "wreck":
 		var w = wrecks.get(index)
 		if w == null:
@@ -319,7 +325,13 @@ func _step_mining(delta: float) -> void:
 			var t := _mine_target(from, s)
 			if t.is_empty():
 				continue
-			if on_mined(s, t[0], t[1], rate):
+			if t[0] == "rock":
+				# Cosmoteer: the laser breaks chunks; ore floats free and a
+				# collector (or the hull) brings it aboard.
+				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta)
+				if at != null:
+					beams.append([id, i, "rock", t[1], at])
+			elif on_mined(s, t[0], t[1], rate):
 				beams.append([id, i, t[0], t[1]])
 
 
@@ -329,7 +341,7 @@ func _step_mining(delta: float) -> void:
 func _mine_target(from: Vector3, s: Node) -> Array:
 	var fwd: Vector3 = -s.global_basis.z
 	var pick: int = s.get_meta("farm_rock", -1)
-	if pick >= 0 and pick < rock_info.size() and rock_info[pick].amount > 0.01 \
+	if pick >= 0 and pick < rock_info.size() and rock_info[pick].amount > 0.01 and asteroids.minable(pick) \
 			and from.distance_to(arena.rocks[pick][0]) - arena.rocks[pick][1] < EconDefs.MINING_RANGE:
 		return ["rock", pick]
 	var best := []
@@ -343,7 +355,7 @@ func _mine_target(from: Vector3, s: Node) -> Array:
 				best = ["wreck", id]
 	for k in rock_info.size():
 		var r: Dictionary = rock_info[k]
-		if r.amount <= 0.01 or r.get("kind", "rock") != "rock":
+		if r.amount <= 0.01 or not asteroids.minable(k):
 			continue
 		var d: float = from.distance_to(arena.rocks[k][0]) - arena.rocks[k][1]
 		if d < EconDefs.MINING_RANGE:
@@ -397,6 +409,10 @@ func _step_bases(delta: float) -> void:
 		_dock_repair(s, b, delta)
 
 
+## Squares a refining base keeps free for refined output when ships unload ore.
+const UNLOAD_RESERVE := 2
+
+
 ## Materials (ore and refined) move to the base; ammo and batteries stay.
 func _unload(s: Node, b: Node, delta: float) -> void:
 	var budget := EconDefs.UNLOAD_RATE * delta
@@ -405,7 +421,16 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var m := Items.material(k)
 		if m == "" or not st.has(k) or budget <= 0.0:
 			continue
-		var n: float = store().put(b, k, minf(st[k], budget))
+		var give: float = minf(st[k], budget)
+		if Items.is_ore(k) and b.count_alive("refinery") > 0:
+			# Keep a few squares free for the refinery's output, or a base
+			# packed with ore stalls: no square left for what it refines.
+			var free: int = store().squares_total(b) - store().squares_used(b)
+			if free <= UNLOAD_RESERVE:
+				var have: float = store().count(b, k)
+				var partial: float = Items.squares_for(k, have) * Items.per_square(k) - have
+				give = minf(give, partial)
+		var n: float = store().put(b, k, give) if give > 0.0 else 0.0
 		if n <= 0.0:
 			continue
 		store().take(s, k, n)
@@ -416,19 +441,27 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 
 
 func _refine(b: Node, delta: float) -> void:
-	var rate: float = b.count_alive("refinery") * EconDefs.REFINE_PER_TILE * delta
+	var tiles: int = b.count_alive("refinery")
+	var rate: float = tiles * EconDefs.REFINE_PER_TILE * delta
+	# Each refinery holds one square of ore inside it (Cosmoteer factories
+	# hold their input). Pulling a whole square out frees a storage square,
+	# so a base stuffed with ore can always make room for refined output.
+	var buf: Dictionary = b.get_meta("refine_buf", {})
+	var cap: float = tiles * Items.per_square(Items.ore("ferrite"))
 	for m in EconDefs.MATERIALS:
-		var n: float = minf(rate, store().count(b, Items.ore(m)))
-		if n <= 0.0:
-			continue
-		# Ore leaves its square first, so a full store can still refine.
-		store().take(b, Items.ore(m), n)
-		var put: float = store().put(b, m, n)
-		if put < n:
-			store().put(b, Items.ore(m), n - put)
-			n = put
-		rate -= n
-		_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
+		var have: float = buf.get(m, 0.0)
+		var pull: float = minf(cap - have, store().count(b, Items.ore(m)))
+		if pull > 0.0 and (have <= 0.0 or pull >= 1.0):
+			store().take(b, Items.ore(m), pull)
+			have += pull
+		var n: float = minf(rate, have)
+		if n > 0.0:
+			n = store().put(b, m, n)
+			have -= n
+			rate -= n
+			_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
+		buf[m] = have
+	b.set_meta("refine_buf", buf)
 
 
 ## Docked ships get destroyed and ghost parts rebuilt from the base's storage
@@ -817,6 +850,9 @@ func _fill_bank(b: Node) -> void:
 ## A player joins: their starting ship is ready at once, and the base gets
 ## spare ships up to 51% of the team's players. Returns true when seated.
 func on_join(peer: int) -> bool:
+	if peer != 1 and multiplayer.has_multiplayer_peer() and peer in multiplayer.get_peers():
+		asteroids.send_state(peer)
+		drift.send_state(peer)
 	var c = arena.crew.get(peer)
 	if c == null:
 		return false
@@ -1019,6 +1055,7 @@ func _step_income(delta: float) -> void:
 func step(delta: float) -> void:
 	time += delta
 	_step_mining(delta)
+	drift.step(delta)
 	_step_bases(delta)
 	_step_prints(delta)
 	_step_income(delta)

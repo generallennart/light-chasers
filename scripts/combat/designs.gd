@@ -52,7 +52,7 @@ const FRAME_L := {
 			"h B m R i M h ",
 			"C2Slh Q h SrC2",
 			"h h O h h h h ",
-			". T T . T T . ",
+			"& T T . T T & ",
 		],
 		1: [
 			". . . . . . . ",
@@ -142,21 +142,21 @@ const VANGUARD := {
 
 const GLEANER := {
 	"name": "Gleaner", "category": "Farming", "size": "S",
-	"note": "Starter miner: one mining laser, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.",
+	"note": "Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.",
 	"layers": {
 		0: [
 			". N . ",
 			"/f+ /r",
 			"Q H Q ",
 			"= * = ",
-			". ^b. ",
+			"& ^b. ",
 		],
 	},
 }
 
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Solo miner: two mining lasers, four cargo bays, one laser to argue with.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays, one laser to argue with.",
 	"layers": {
 		0: [
 			". N LpN . ",
@@ -164,14 +164,14 @@ const PROSPECTOR := {
 			"D Q m Q D ",
 			"Q h R h Q ",
 			"T Q B Q T ",
-			". T . T . ",
+			". T & T . ",
 		],
 	},
 }
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge for three: mining lasers, lots of cargo, shields and turrets.",
+	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields and turrets.",
 	"layers": {
 		0: [
 			". N . # . N . ",
