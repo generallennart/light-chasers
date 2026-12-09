@@ -173,10 +173,10 @@ const VANGUARD := {
 
 const GLEANER := {
 	"name": "Gleaner", "category": "Farming", "size": "S",
-	"note": "Starter miner: one mining laser, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.",
+	"note": "Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.",
 	"layers": {
 		0: [
-			". N . ",
+			"& N . ",
 			"/f+ /r",
 			"Q H Q ",
 			"= * = ",
@@ -187,7 +187,7 @@ const GLEANER := {
 
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Mining corvette: two mining lasers, four storage squares, a laser on the roof. Job: farm fast and haul home. Weakness: one gun.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays, one laser to argue with.",
 	"layers": {
 		1: [
 			". . . . . ",
@@ -205,14 +205,14 @@ const PROSPECTOR := {
 			"Q R + h Q ",
 			"h + + h h ",
 			"T h h h T ",
-			"+ . . . + ",
+			"+ . & . + ",
 		],
 	},
 }
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge for three: two mining lasers, lots of cargo, side shields and turrets. Job: farms while it can defend itself. Weakness: a big soft target.",
+	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields and turrets.",
 	"facings": {"-1,1,-2": "front", "-1,1,1": "left", "2,1,-2": "front", "2,1,1": "right"},
 	"layers": {
 		1: [
@@ -237,7 +237,7 @@ const RECLAIMER := {
 			"h h B M + h O h ",
 			"h h + + + h + h ",
 			"T T h h h h T T ",
-			"+ + . . . . + + ",
+			"+ + & . . & + + ",
 		],
 	},
 }

@@ -518,20 +518,44 @@ func request_sit() -> void:
 	var s = ships[c.walk]
 	if s.team != c.team:
 		return
-	var local: Vector3 = avatar_pos[peer][1]
+	var seat := nearest_free_seat(s, avatar_pos[peer][1])
+	if seat != "":
+		_put_in_seat(peer, s.ship_id, seat)
+		_sync_crew.rpc(crew)
+
+
+## The free station nearest to where you stand, within reach ("" = none).
+## F always takes the one you stand closest to (QA: next to gunner 1 it used
+## to seat you as pilot).
+func nearest_free_seat(s: Node, local: Vector3) -> String:
+	var best := ""
+	var best_d := Interior.REACH
 	for seat in s.seats():
 		var center := Interior.tile_center(Interior.seat_tile(s, seat))
-		if Vector2(center.x - local.x, center.z - local.z).length() <= Interior.REACH and not seat_taken(s.ship_id, seat):
-			_put_in_seat(peer, s.ship_id, seat)
-			_sync_crew.rpc(crew)
-			return
+		var d := Vector2(center.x - local.x, center.z - local.z).length()
+		if d <= best_d and not seat_taken(s.ship_id, seat):
+			best_d = d
+			best = seat
+	return best
 
 
 @rpc("any_peer", "unreliable_ordered")
-func avatar_state(ship_id: int, local: Vector3, yaw: float) -> void:
+func avatar_state(ship_id: int, local: Vector3, yaw: float, job := "") -> void:
 	var peer := _sender()
 	if crew.has(peer) and crew[peer].walk == ship_id:
-		avatar_pos[peer] = [ship_id, local, yaw]
+		avatar_pos[peer] = [ship_id, local, yaw, job]
+
+
+## The job a walking crew member is doing, as their client reports it:
+## {} or {"kind", "label", "frac"} (shown as their pose and a small bar).
+func avatar_job(peer: int) -> Dictionary:
+	var e = avatar_pos.get(peer)
+	if e == null or e.size() < 4 or str(e[3]) == "":
+		return {}
+	var parts: PackedStringArray = str(e[3]).split("|")
+	if parts.size() < 3:
+		return {}
+	return {"kind": parts[0], "label": parts[1], "frac": float(parts[2])}
 
 
 @rpc("authority", "call_local", "reliable")
@@ -621,6 +645,8 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 			c.carry = 0
 			log_event("cell_delivered", {"peer": peer, "to": t})
 		"take_cell":
+			if c.get("item", {}).get("kind", "") == "extinguisher":
+				c["item"] = {}   # stowed back in its cabinet
 			if s.has_method("cell_source_take") and not s.cell_source_take(m):
 				return
 			c.carry = 1
@@ -629,6 +655,8 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 		"put_ext":
 			c["item"] = {}
 		"econ_take":
+			if c.get("item", {}).get("kind", "") == "extinguisher":
+				c["item"] = {}   # stowed back in its cabinet
 			if not (econ and econ.pick_up(peer, s, m)):
 				return
 		"econ_put":
@@ -1056,7 +1084,7 @@ func _update_avatars() -> void:
 		var spd: float = a.get_meta("spd", 0.0)
 		spd = lerpf(spd, step * 0.4 / maxf(get_process_delta_time(), 0.001), 0.2)
 		a.set_meta("spd", spd)
-		var fixing: bool = peer == multiplayer.get_unique_id() and Input.is_key_pressed(Defs.KEY_FIX)
+		var fixing: bool = peer == multiplayer.get_unique_id() and controller != null and controller.key_down(Defs.KEY_FIX)
 		if fixing:
 			# Only when there is really something to fix where we stand.
 			var tl := Interior.tile_of(target)
@@ -1095,12 +1123,14 @@ func _update_avatars() -> void:
 			Sfx.play("pickup" if held != "" else ("plug_in" if was == "cell" else "put_down"), a.global_position)
 		a.set_meta("was_held", held)
 		var local: bool = peer == multiplayer.get_unique_id()
-		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else {}
+		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else avatar_job(peer)
+		if not local and not act.is_empty():
+			fixing = act.get("kind", "") in ["repair", "fire", "breach"]
 		var plugging: bool = held == "cell" and str(act.get("label", "")).begins_with("CHARGING")
 		var show := held
 		if show == "" and fixing:
 			show = "repair_tool"
-		var prop: Node3D = a.get_meta("prop", null)
+		var prop: Node3D = a.get_meta("prop") if a.has_meta("prop") and is_instance_valid(a.get_meta("prop")) else null
 		if prop != null and str(prop.get_meta("kind", "")) != show:
 			prop = null
 		var body: Node3D = a.get_node("Body")
@@ -1133,7 +1163,8 @@ func _update_avatars() -> void:
 			a.set_meta("prop", prop)
 		elif show == "":
 			a.set_meta("prop", null)
-		if str(a.get_meta("socket", "")) != socket or a.get_meta("held_node", null) != prop:
+		var held_node: Variant = a.get_meta("held_node") if a.has_meta("held_node") else null
+		if str(a.get_meta("socket", "")) != socket or held_node != prop:
 			RoomArt.crew_hold(body, prop, socket)
 			a.set_meta("socket", socket)
 			a.set_meta("held_node", prop)
@@ -2373,6 +2404,23 @@ func _take_screenshots(prefix: String) -> void:
 								if Supply.kind(sh.types[k]) != "" and k < sh.store.size() and k % 2 == 0:
 									sh.store[k] = sh.store_max[k] * 0.3
 							Supply.pack(sh)
+						if arg.begins_with("--crew-playtest="):
+							var pt: Node = preload("res://scripts/dev/crew_playtest.gd").new()
+							pt.arena = self
+							pt.seconds = float(arg.trim_prefix("--crew-playtest="))
+							for a2 in OS.get_cmdline_user_args():
+								if a2.begins_with("--crew-playtest-out="):
+									pt.out_dir = a2.trim_prefix("--crew-playtest-out=")
+							Supply.drain_energy(sh, 0.7)
+							Supply.pack(sh)
+							add_child(pt)
+							return
+						if arg == "--solids-check" and sh.interior:
+							# Dev: where a body standing on each room's centre is pushed.
+							for k in sh.types.size():
+								var tc := Interior.tile_center(sh.cells[k])
+								var po: Vector3 = sh.interior.push_out(tc)
+								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
 						if arg.begins_with("--yaw=") and controller:

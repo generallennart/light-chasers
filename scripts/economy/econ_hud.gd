@@ -8,6 +8,7 @@ var _notices: Array = []           # [text, until]
 var _panel: PanelContainer
 var _list: VBoxContainer
 var _panel_clock := 0.0
+var _yard: Control                 # shipyard_panel.gd
 
 const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
@@ -19,10 +20,17 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
 	_build_panel()
+	_yard = load("res://scripts/economy/shipyard_panel.gd").new()
+	_yard.hud = self
+	_yard.visible = false
+	# Its own layer, above every other HUD, so nothing shows through it.
+	var layer := CanvasLayer.new()
+	layer.layer = 60
+	add_child(layer)
+	layer.add_child(_yard)
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
-			_panel.visible = true
-			_refresh_panel())
+			_yard.open())
 
 
 func econ() -> Node:
@@ -39,10 +47,18 @@ func notice(text: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Y:
-			_panel.visible = not _panel.visible
-			if _panel.visible:
-				_refresh_panel()
+		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible)):
+			var open: bool = not (_panel.visible or _yard.visible) and event.keycode == KEY_Y
+			_panel.visible = false
+			_yard.visible = false
+			if open:
+				var me := _me()
+				var s = econ().arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+				if not _docked_station(s).is_empty():
+					_panel.visible = true   # trade at a merchant
+					_refresh_panel()
+				else:
+					_yard.open()
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			else:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -61,6 +77,70 @@ func _process(delta: float) -> void:
 			_refresh_panel()
 
 
+## Trade at a merchant: what your ship holds, what the station pays and
+## charges, and its contracts. Bought goods land in your ship's storage.
+func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
+	var scrip: float = float(view.snap.get("merchants", {}).get("scrip", {}).get(me.team, 0.0))
+	var head := Label.new()
+	head.text = "%s  (Y closes)\nYour team has %d Scrip. Sold goods leave your ship; bought goods go into its storage, so fly them home." % [st[0], int(scrip)]
+	_list.add_child(head)
+	var tip := Label.new()
+	tip.text = "Pays more for %s, sells %s cheap." % [Items.label(st[2]), Items.label(st[3])]
+	tip.add_theme_color_override("font_color", DIM)
+	_list.add_child(tip)
+	var held: Dictionary = Storage.current.view(s.ship_id) if Storage.current else {}
+	var prices: Dictionary = st[4]
+	for kind in Merchants.GOODS:
+		var row := HBoxContainer.new()
+		var have: float = held.get(kind, 0.0)
+		var l := Label.new()
+		var bp: float = prices[kind][0]
+		var sp: float = prices[kind][1]
+		l.text = "%s  ·  you have %d  ·  sells at %s  ·  buys at %.2f" % [Items.label(kind), int(have), ("%.2f" % bp) if bp > 0.0 else "-", sp]
+		l.custom_minimum_size = Vector2(390, 0)
+		row.add_child(l)
+		var step: float = Items.per_hand(kind) * 2.0
+		if have >= 1.0:
+			var sb := Button.new()
+			sb.text = "Sell all"
+			var k1: String = kind
+			sb.pressed.connect(func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh())
+			row.add_child(sb)
+		if bp > 0.0:
+			var bb := Button.new()
+			bb.text = "Buy %d" % int(step)
+			var k2: String = kind
+			bb.disabled = scrip < bp
+			bb.pressed.connect(func(): econ().request_trade.rpc_id(1, k2, step, true); _later_refresh())
+			row.add_child(bb)
+		_list.add_child(row)
+	var qt := Label.new()
+	qt.text = "\nCONTRACTS  (first team to finish gets the Scrip)"
+	qt.add_theme_color_override("font_color", DIM)
+	_list.add_child(qt)
+	var now: float = view.snap.get("t", 0.0)
+	for q in st[5]:
+		var ql := Label.new()
+		var left := maxf(0.0, float(q[4]) - now)
+		var prog := ""
+		if q[1] == "bounty":
+			prog = "  ·  your team: %d" % int(q[5].get(me.team, 0))
+		ql.text = "%s  ·  %d Scrip  ·  %d:%02d left%s%s" % [q[2], int(q[3]), int(left) / 60, int(left) % 60, prog,
+			"  ·  dock here with the goods" if q[1] == "deliver" else ""]
+		_list.add_child(ql)
+	if st[5].is_empty():
+		var nq := Label.new()
+		nq.text = "No open contracts right now."
+		nq.add_theme_color_override("font_color", DIM)
+		_list.add_child(nq)
+
+
+func _later_refresh() -> void:
+	get_tree().create_timer(0.35).timeout.connect(func():
+		if _panel.visible:
+			_refresh_panel())
+
+
 # --- Drawing ----------------------------------------------------------------------
 
 func _icon(at: Vector2, m: String, size: float, raw := false) -> void:
@@ -76,6 +156,13 @@ func _icon(at: Vector2, m: String, size: float, raw := false) -> void:
 	if raw:
 		# Raw crates have a jagged edge: a dark notch marks them.
 		draw_line(at + Vector2(-size * 0.5, size * 0.5), at + Vector2(size * 0.5, -size * 0.5), Color(0, 0, 0, 0.7), 2.0)
+
+
+## Scrip: a ringed coin (shape, not colour, tells it apart).
+func _scrip_icon(at: Vector2, size: float) -> void:
+	var col := Color("d8d4c8")
+	draw_arc(at, size * 0.5, 0.0, TAU, 20, col, 2.0)
+	draw_circle(at, size * 0.18, col)
 
 
 ## Any item's icon: shape first, colour second (colourblind rule).
@@ -115,6 +202,105 @@ func _squares(at: Vector2, sid: int) -> void:
 			_kind_icon(p + Vector2(size, size) * 0.5, sq[k].kind, size - 3)
 	if sq.size() > 16:
 		_text(at + Vector2(per_row * (size + 2) + 2, size), "+%d" % (sq.size() - 16), DIM, 11)
+
+
+# --- Where to go and what to do next ------------------------------------------------
+
+## The macro loop, one step at a time: a NEXT line at the top centre and a
+## marker on your home Outpost (on screen, or an arrow at the screen edge).
+func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_docked: bool) -> void:
+	var arena: Node = econ().arena
+	var team: int = me.get("team", 0)
+	var s = arena.ships.get(sid)
+	var home = null
+	for b in econ().team_bases(team):
+		home = b
+		break
+	var step := ""
+	var to_home := false
+	var station := _docked_station(s)
+	if me.get("ship", 0) == 0 and me.get("walk", 0) != 0 and s and econ().is_base(s):
+		step = "Y: take a spare ship or join a teammate's crew"
+	elif s and me.get("seat", "") == "helm" and not econ().is_base(s):
+		var full: bool = not e.is_empty() and e[4] > 0 and e.size() > 10 and e[10] >= e[4]
+		var farmer: bool = "mining" in s.types and s.has_family("cargo")
+		if not station.is_empty():
+			step = "DOCKED AT %s: Y to trade and take contracts" % station[0]
+		elif is_docked:
+			step = "DOCKED: cargo unloads, guns rearm, parts are rebuilt.  Y: print ships"
+		elif farmer and full:
+			step = "HOLD FULL: fly home and dock at your Outpost"
+			to_home = true
+		elif farmer:
+			step = "MINE: point the nose at an asteroid within %d m (N: miners on/off)" % int(EconDefs.MINING_RANGE)
+		elif not e.is_empty() and e[6] > 0 and e[5] == 0:
+			step = "OUT OF AMMO: dock at your Outpost to rearm"
+			to_home = true
+		else:
+			step = "Guard your farmers, or raid: find the enemy Outpost (M: map) and break its vault"
+	var vs := get_viewport_rect().size
+	if step != "":
+		var w := _font.get_string_size(step, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var at := Vector2(vs.x * 0.5 - w * 0.5, 70)
+		draw_rect(Rect2(at.x - 10, at.y - 18, w + 20, 26), Color(0.03, 0.04, 0.07, 0.6))
+		_text(at, step, WARN if to_home else TEXT, 16)
+	# Merchant stations in the system you are in.
+	var g = arena.get("galaxy")
+	if s and g != null:
+		var here: int = g.system_of(s.global_position)
+		for st in snap.get("merchants", {}).get("stations", []):
+			if int(st[6]) == here and st != station:
+				_marker(st[1], "MERCHANT · buys %s" % Items.label(st[2]), s.global_position.distance_to(st[1]), Color("d8d4c8"))
+	if home and s and s != home and is_instance_valid(home):
+		_marker(home.global_position + Vector3(0, home.radius + 8.0, 0), "HOME OUTPOST · dock",
+			s.global_position.distance_to(home.global_position), Clarity.glow(team), to_home)
+
+
+## The merchant station a ship is docked at (snapshot entry), or [].
+func _docked_station(s) -> Array:
+	if s == null:
+		return []
+	for st in view.snap.get("merchants", {}).get("stations", []):
+		if s.global_position.distance_to(st[1]) <= Merchants.DOCK_RANGE:
+			return st
+	return []
+
+
+## A world marker: diamond + label + distance on screen; an arrow on a ring
+## around the crosshair when it is behind you or off screen.
+func _marker(world: Vector3, label: String, dist: float, col: Color, strong := false) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var vs := get_viewport_rect().size
+	var margin := 40.0
+	var behind := cam.is_position_behind(world)
+	var p := cam.unproject_position(world)
+	var txt := "%s  %s" % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var a := 1.0 if strong else 0.8
+	if not behind and Rect2(Vector2(margin, margin), vs - Vector2(margin, margin) * 2.0).has_point(p):
+		var r := 9.0
+		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0)]), Color(col, 0.35 * a))
+		draw_polyline(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)]), Color(col, a), 2.0)
+		_text(p + Vector2(14, 5), txt, Color(col, a), 14)
+		return
+	# Off screen: an arrow on a ring around the crosshair pointing the way
+	# (a ring, not the screen edge, so it never lands on HUD panels).
+	var c := vs * 0.5
+	var d := p - c
+	if behind:
+		d = -d
+	if d.length() < 1.0:
+		d = Vector2(0, 1)
+	d = d.normalized()
+	var ring := vs.y * 0.30
+	var e := c + d * ring
+	var n := Vector2(-d.y, d.x)
+	draw_colored_polygon(PackedVector2Array([e + d * 14.0, e - d * 6.0 + n * 10.0, e - d * 6.0 - n * 10.0]), Color(col, a))
+	var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	# Label on the inner side of the arrow, clear of it.
+	var tp := e - d * (22.0 + tw * 0.5 * absf(d.x) + 8.0 * absf(d.y)) + Vector2(-tw * 0.5, 5)
+	_text(tp, txt, Color(col, a), 13)
 
 
 func _text(at: Vector2, s: String, col := TEXT, size := 16) -> float:
@@ -200,7 +386,12 @@ func _draw() -> void:
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	_row(x, y, "TEAM STORE", ref, raw)
 	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
-	_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
+	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
+	if econ().arena.get("galaxy") != null:
+		_scrip_icon(Vector2(x + 342, y - 5), 12)
+		_text(Vector2(x + 352, y), "%d" % int(scrip), TEXT, 14)
+	else:
+		_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
 	# My ship's cargo, magazines and miners.
 	if not mine_e.is_empty():
 		var e: Array = mine_e
@@ -224,6 +415,7 @@ func _draw() -> void:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
 			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing", DIM, 13)
+	_draw_guidance(snap, me, sid, mine_e, is_docked)
 	_draw_jobs_and_notices(snap, team)
 
 
@@ -280,6 +472,11 @@ func _refresh_panel() -> void:
 		c.queue_free()
 	var me := _me()
 	if me.is_empty():
+		return
+	var my_ship = econ().arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	var station := _docked_station(my_ship)
+	if not station.is_empty():
+		_merchant_panel(me, my_ship, station)
 		return
 	var head := Label.new()
 	head.text = "SHIPYARD  (Y closes)\nParts are paid from team storage as the frame grows. Lost ships are not refunded."

@@ -354,14 +354,21 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 	# buildings themselves are spawned by the match).
 	if s.get("merchant", false) and s.has("station"):
 		var st := Label3D.new()
-		st.text = "MERCHANT STATION"
+		st.text = "%s EXCHANGE" % str(s.name).to_upper()
 		st.fixed_size = true
 		st.pixel_size = 0.0010
 		st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		st.modulate = Color("d8d4c8")
 		st.position = s.station + Vector3(0, 120, 0)
 		root.add_child(st)
-		var hub := _sphere(60.0, Color("8a8478"), 0.3)
+		# The art thread's Exchange model (branch art) when it is in the build;
+		# the plain disc stands in until then.
+		const STATION_ART := "res://assets/scripts/station_art.gd"
+		var hub: Node3D = null
+		if ResourceLoader.exists(STATION_ART):
+			hub = load(STATION_ART).merchant("EXCHANGE")
+		if hub == null:
+			hub = _sphere(60.0, Color("8a8478"), 0.3)
 		hub.position = s.station
 		root.add_child(hub)
 	# Orientation: a faint plane grid (rings every km, spokes N E S W) and

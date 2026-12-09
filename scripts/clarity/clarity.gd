@@ -113,6 +113,9 @@ static var view := View.AUTO
 static var fighting := false
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## Set by the controller when the left HUD column overflows (small screens):
+## the supply strip goes here instead (x < 0 = its normal place).
+static var supply_at := Vector2(-1, -1)
 static var auto_battle := false
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true
@@ -149,7 +152,12 @@ static func compact() -> bool:
 
 
 static func panel_scale() -> float:
-	return [0.8, 1.15, 1.5][panel_size]
+	# Laptop screens: panels shrink with the window height (900 px = 1.0).
+	var h := 900.0
+	var ml := Engine.get_main_loop()
+	if ml is SceneTree and (ml as SceneTree).root:
+		h = (ml as SceneTree).root.get_visible_rect().size.y
+	return [0.8, 1.15, 1.5][panel_size] * clampf(h / 900.0, 0.8, 1.0)
 
 
 static func describe() -> String:

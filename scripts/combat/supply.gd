@@ -26,7 +26,7 @@ const FEED_SEG_PER_S := 0.0
 const STORE_FEED_PER_S := 0.0
 ## Ships with no storage at all reload one round in this many seconds (0 = off),
 ## so old designs still fight until presets carry storage.
-const SELF_RELOAD_TIME := 20.0
+const SELF_RELOAD_TIME := 0.0  # G 2026-12-09 Q22: nothing recharges or reloads by itself
 ## Bot crews (no human aboard) haul like players would: one delivery (a
 ## battery from the reactor, or one hand load of rounds) every BOT_HAUL_TIME
 ## seconds per seat, to whatever is emptiest. Same limits as a human crew.

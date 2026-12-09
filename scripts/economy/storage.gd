@@ -50,6 +50,9 @@ static func _is_cargo(ship: Node, i: int) -> bool:
 # --- Contents ---------------------------------------------------------------------
 
 func store(ship_id: int) -> Dictionary:
+	# Clients read the host's snapshot (HUDs, shipyard quotes); never write it.
+	if not multiplayer.is_server():
+		return seen.get(ship_id, {})
 	if not stores.has(ship_id):
 		stores[ship_id] = {}
 	return stores[ship_id]

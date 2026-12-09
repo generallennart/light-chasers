@@ -38,10 +38,62 @@ func _physics_process(_delta: float) -> void:
 	for id in econ.parked.keys():
 		if arena.ships.has(id) and arena.ships[id].team == 0 and _phase < 10:
 			econ.parked.erase(id)
-	if mode == "econ":
+	_mining_shots()
+	if mode == "trade":
+		_trade_test()
+	elif mode == "econ":
 		_econ_test()
 	else:
 		_greed_test()
+
+
+## --mining-shot=PATH (with a window, not --headless): screenshots of the
+## Gleaner cutting a rock and its collector pulling the loose chunks in.
+var _shots_done := 0
+func _mining_shots() -> void:
+	var path := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mining-shot="):
+			path = a.trim_prefix("--mining-shot=")
+	if path == "" or _shots_done >= 4 or not _ids.has("farmer") or not arena.ships.has(_ids.farmer):
+		return
+	# Shoot only while the farmer's laser is cutting a rock, 12 s apart.
+	var cut = null
+	for bm in econ.beams:
+		if bm[0] == _ids.farmer and bm.size() > 4 and bm[2] == "rock":
+			cut = bm[4]
+	if cut == null or econ.time < _ids.get("next_shot", 0.0):
+		return
+	_ids.next_shot = econ.time + 20.0
+	_shots_done += 1
+	var f = arena.ships[_ids.farmer]
+	var look: Vector3 = cut
+	# Close on the cut, the ship behind it, off to one side.
+	var mid: Vector3 = look.lerp(f.global_position, 0.3)
+	var dist: float = 45.0 if _shots_done % 2 == 1 else 75.0
+	# Borrow the player camera (the controller moves it every frame).
+	var ctl = arena.controller
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	if ctl:
+		ctl.set_process(false)
+		ctl.set_physics_process(false)
+	print("[econ] shot camera %s" % cam.get_path())
+	var back: Vector3 = (f.global_position - look).normalized()
+	var side: Vector3 = back.cross(Vector3.UP).normalized()
+	cam.global_position = mid + (back * 0.25 + side + Vector3.UP * 0.45).normalized() * dist
+	cam.look_at(mid)
+	var file := "%s_%d.png" % [path, _shots_done]
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(file)
+	var rk: int = f.get_meta("farm_rock", -1)
+	var mdl: Dictionary = econ.asteroids.model(rk) if rk >= 0 else {}
+	print("[econ] mining shot %s (cut %.0f m from the ship; rock %d r %.0f chunks %d/%d ore left %d; %d pickups adrift; view %s)" % [file, look.distance_to(f.global_position), rk, arena.rocks[rk][1] if rk >= 0 else 0.0, mdl.get("left", 0), mdl.get("pts", []).size(), mdl.get("ore_left", 0), econ.drift.items.size(), str(econ.asteroids._views.has(rk))])
+	if ctl:
+		ctl.set_process(true)
+		ctl.set_physics_process(true)
 
 
 func _check(ok: bool, what: String) -> void:
@@ -107,6 +159,63 @@ func _storage_checks(f: Node) -> void:
 	_check(not st.can_put_down(peer, f, bay) and not st.put_down(peer, f, bay), "storage: an extinguisher never goes into storage")
 	arena.crew.erase(peer)
 	st.stores.erase(f.ship_id)
+
+
+# --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------
+
+func _trade_test() -> void:
+	var t: float = econ.time
+	if t < 2.0:
+		return
+	var m: Merchants = econ.merchants
+	if _phase == 0:
+		_check(m != null and not m.stations.is_empty(), "galaxy has merchant stations (%d)" % (m.stations.size() if m else 0))
+		if m == null or m.stations.is_empty():
+			_finish()
+			return
+		var st: Dictionary = m.stations[0]
+		var s = null
+		for id in arena.ships:
+			var sh = arena.ships[id]
+			if sh.alive and sh.team == 0 and not econ.is_base(sh) and Storage.current.squares_total(sh) >= 4:
+				s = sh
+				break
+		if s == null:
+			_ids.ship = arena.spawn_design(0, "Gleaner", st.pos + Vector3(60, 0, 0), 0.0)
+			s = arena.ships[_ids.ship]
+		_ids.ship = s.ship_id
+		s.global_position = st.pos + Vector3(60, 0, 0)
+		s.velocity = Vector3.ZERO
+		econ.clear_materials(s)
+		Storage.current.put(s, "ferrite", 40)
+		_check(m.docked(s) == 0, "a ship 60 m from the station is docked there")
+		var want: String = st.want
+		var price := m.sell_price(0, "ferrite")
+		var pay := m.sell(s, "ferrite", 40)
+		_check(pay > 0.0 and absf(pay - 40.0 * price) < 0.5 and Storage.current.count(s, "ferrite") == 0.0, "selling 40 Ferrite pays %d Scrip and empties the square" % int(pay))
+		_check(m.sell_price(0, "ferrite") < price, "selling lowers the station's price (%.2f -> %.2f)" % [price, m.sell_price(0, "ferrite")])
+		var other: String = st.cheap
+		var bought := m.buy(s, other, 10)
+		_check(bought > 0.0 and Storage.current.count(s, other) == bought, "buying %s puts %d into the ship's storage" % [other, int(bought)])
+		var vw: float = EconDefs.MATERIALS[want].value
+		var vo: float = EconDefs.MATERIALS[other].value
+		_check(m.buy_price(0, want) / vw > m.buy_price(0, other) / vo and m.sell_price(0, want) / vw > m.sell_price(0, other) / vo, "the station pays and charges more (per value) for the material it wants")
+		var before := m.team_scrip(0)
+		m.add_scrip(0, -before)
+		_check(m.buy(s, other, 10) == 0.0, "no Scrip, no purchase")
+		# Contracts: force a delivery contract and fill it.
+		st.quests.clear()
+		var q := {"id": 999, "kind": "deliver", "item": want, "n": 20.0, "reward": 100.0, "until": econ.time + 300.0, "text": "test delivery"}
+		st.quests.append(q)
+		Storage.current.put(s, want, 20)
+		m.auto_turn_in()
+		_check(st.quests.is_empty() and m.team_scrip(0) >= 100.0 and Storage.current.count(s, want) == 0.0, "docking with the goods completes a delivery contract (+100 Scrip)")
+		_phase = 1
+		_t0 = t
+	elif _phase == 1:
+		if t - _t0 > Merchants.QUEST_GAP + 5.0:
+			_check(not m.stations[0].quests.is_empty(), "stations post new contracts over time")
+			_finish()
 
 
 # --- Loop test --------------------------------------------------------------------
@@ -388,7 +497,7 @@ func _park(s: Node) -> void:
 		if econ.used(s.ship_id) <= 0.5 and econ.docked_base(s) != null:
 			break
 	if is_instance_valid(s):
-		econ.cargo.erase(s.ship_id)
+		econ.store().stores.erase(s.ship_id)
 		s.queue_free()
 
 
