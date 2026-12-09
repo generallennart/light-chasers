@@ -191,10 +191,11 @@ func _build_ui() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(_status)
 
-	# Practice: offline, just you. Replaces the old Play-Test / Play-Targets .bat files.
+	# Test lab (G: "testing modes where you can setup anything from free
+	# building to nonfighting enemies"): quick tests plus a free setup row.
 	var pr := _card(box, Color("5fb3a8"), 0.0)
 	var pr_title := Label.new()
-	pr_title.text = "PRACTICE ALONE (offline, nothing hosted, uses the ships picked under Skirmish)"
+	pr_title.text = "TEST LAB  (offline, just you; ships come from the Skirmish card)"
 	pr.add_child(pr_title)
 	var pr_row := HBoxContainer.new()
 	pr_row.add_theme_constant_override("separation", 12)
@@ -215,6 +216,25 @@ func _build_ui() -> void:
 		b.pressed.connect(func(): _practice(mode, bots))
 		col.add_child(b)
 		_card_text(col, opt[1])
+	# Free setup: pick each part of the situation, then START TEST.
+	var lab_title := Label.new()
+	lab_title.text = "Or set it up yourself:"
+	pr.add_child(lab_title)
+	var lab := HBoxContainer.new()
+	lab.add_theme_constant_override("separation", 10)
+	pr.add_child(lab)
+	_lab_where = _lab_pick(lab, "Where", LAB_WHERE)
+	_lab_enemies = _lab_pick(lab, "Enemies", LAB_ENEMIES)
+	_lab_rich = CheckBox.new()
+	_lab_rich.text = "Unlimited money"
+	_lab_rich.tooltip_text = "Galaxy only: your team starts with a huge bank, so you can print and build anything right away."
+	lab.add_child(_lab_rich)
+	var go := Button.new()
+	go.text = "START TEST"
+	go.custom_minimum_size = Vector2(150, 40)
+	go.pressed.connect(_start_lab)
+	lab.add_child(go)
+	_card_text(pr, "Free building: the BUILDER card. Every ship can be built there with no cost; save it and pick it under Skirmish to test it here.")
 
 	# Network: games found on the LAN, join by address, host or play offline.
 	var net := _card(box, Color("3a4560"), 0.0)
@@ -308,8 +328,46 @@ func _card_text(parent: Control, t: String) -> void:
 ## A skirmish with no fleets picked yet is a duel (your ship vs theirs).
 func _set_mode(m: String) -> void:
 	Net.settings.mode = m
+	Net.settings.no_enemies = false   # test lab extras never leak into a normal game
+	Net.settings.erase("econ_bank")
 	if m == "test" and not Net.settings.has("scenario"):
 		Net.settings.scenario = Scenarios.DUEL
+
+
+const LAB_WHERE := ["One system (Skirmish ships)", "Galaxy (Outposts, mining, Core)"]
+const LAB_ENEMIES := ["Fight back", "Fly around, never shoot", "Hold still, never shoot", "No enemy ships"]
+var _lab_where: OptionButton
+var _lab_enemies: OptionButton
+var _lab_rich: CheckBox
+
+
+func _lab_pick(parent: Control, label: String, items: Array) -> OptionButton:
+	var l := Label.new()
+	l.text = label + ":"
+	parent.add_child(l)
+	var o := OptionButton.new()
+	for it in items:
+		o.add_item(it)
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(o)
+	return o
+
+
+## Test lab START: one place to combine map, enemy behaviour and money.
+func _start_lab() -> void:
+	var galaxy := _lab_where.selected == 1
+	_set_mode("galaxy" if galaxy else "test")
+	var e := _lab_enemies.selected
+	Net.settings.bots = [1, Net.BOTS_MOVING_DUMMIES, Net.BOTS_DUMMIES, Net.BOTS_DUMMIES][e]
+	Net.settings.no_enemies = e == 3 and not galaxy
+	if galaxy and e == 3:
+		Net.settings.bots = 0   # galaxy: the enemy team keeps its base but nobody flies it
+	if _lab_rich.button_pressed and galaxy:
+		Net.settings.econ_bank = 1000000
+	else:
+		Net.settings.erase("econ_bank")
+	_bots.selected = clampi(Net.settings.bots, 0, _bots.item_count - 1)
+	_start_offline()
 
 
 func _practice(mode: String, bots: int) -> void:
@@ -460,6 +518,8 @@ func _handle_command_line() -> void:
 			Net.settings.enemy_ship = a.trim_prefix("--enemy-ship=")
 		elif a == "--swap":
 			Net.settings.swap = true
+		elif a == "--no-enemies":
+			Net.settings.no_enemies = true
 		elif a.begins_with("--menu-shot="):
 			_menu_shot(a.trim_prefix("--menu-shot="))
 			return

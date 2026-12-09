@@ -55,6 +55,8 @@ static func fleets(settings: Dictionary) -> Array:
 				t[k] = "Ranger"
 	if settings.get("swap", false):
 		teams.reverse()
+	if settings.get("no_enemies", false):
+		teams[1] = []   # Test lab: fly, build and fight dummies-free, nobody shoots back
 	return teams
 
 
