@@ -35,7 +35,9 @@ const BOT_RESUPPLY_PER_S := 0.35
 const REACTOR_STORE := 4.0
 ## Thrusters burn this many segments per second at full thrust.
 const THRUST_DRAIN := 0.2
-## Pilot guns fire from the cockpit's battery: segments per pilot volley.
+## Pilot guns fire from the cockpit's battery: segments per pilot VOLLEY,
+## shared by all the pilot's guns (4 nose guns cost the same as 1), so a
+## 6-segment cockpit gives a solo pilot 6 volleys between refuels.
 const PILOT_VOLLEY_COST := 1.0
 ## Byte encoding for sync: value * SCALE.
 const SCALE := 20.0
@@ -184,14 +186,26 @@ static func can_fire(s: Node, i: int) -> bool:
 	var src := source_of(s, i)
 	if src < 0:
 		return false
-	return s.store_max[src] <= 0.0 or s.store[src] >= 0.999
+	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) - 0.001
+
+
+## Segments or rounds one volley of part i spends.
+static func cost(s: Node, i: int) -> float:
+	var src := source_of(s, i)
+	if src == i or src < 0:
+		return 1.0
+	var n := 0
+	for k in s.types.size():
+		if source_of(s, k) == src and k != src and s.hp[k] > 0.0:
+			n += 1
+	return PILOT_VOLLEY_COST / maxf(1.0, float(n))
 
 
 ## Spends one volley's energy segment or round.
 static func use(s: Node, i: int) -> void:
 	var src := source_of(s, i)
 	if src >= 0 and s.store_max[src] > 0.0:
-		s.store[src] = maxf(0.0, s.store[src] - (PILOT_VOLLEY_COST if src != i else 1.0))
+		s.store[src] = maxf(0.0, s.store[src] - cost(s, i))
 
 
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every

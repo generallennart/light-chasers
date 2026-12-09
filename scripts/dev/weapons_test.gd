@@ -256,8 +256,26 @@ func _run() -> void:
 		a.cooldown[k] = 0.0
 	a.inputs["helm"] = {"volley": 1}
 	await _frames(30)
-	_check(arena._projectiles.size() == 6 and absf(a.store[h] - (before - 2.0)) < 0.01 and a.store[pg] == own_before,
-		"a pilot volley fires both guns from the cockpit battery (1 segment each, %d bolts, %.1f -> %.1f)" % [arena._projectiles.size(), before, a.store[h]])
+	_check(arena._projectiles.size() == 6 and absf(a.store[h] - (before - 1.0)) < 0.01 and a.store[pg] == own_before,
+		"a pilot volley fires both guns for 1 cockpit segment (%d bolts, %.1f -> %.1f)" % [arena._projectiles.size(), before, a.store[h]])
+
+	# --- Solo shuttles: volleys per cockpit battery (target 4-6, G's rhythm).
+	for sname in ["Sparrow", "Mosquito"]:
+		await _clear()
+		arena._projectiles.clear()
+		a = _spawn(0, sname, Vector3(0, 400, 0))
+		await _frames(3)
+		_occupy(a, "helm")
+		var n := 0
+		for k in 12:
+			for q in a.types.size():
+				a.cooldown[q] = 0.0
+			var id1: int = arena._next_proj_id
+			a.inputs["helm"] = {"volley": 100 + k}
+			await _frames(25)
+			if arena._next_proj_id > id1:
+				n += 1
+		_check(n >= 4 and n <= 6, "%s: %d pilot volleys per cockpit battery (want 4-6)" % [sname, n])
 
 	# --- Ammo: built-in magazine, loaded by hand.
 	pr = await _two("ArcTest", "Wall", 1)
