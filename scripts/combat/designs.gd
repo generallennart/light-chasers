@@ -838,18 +838,19 @@ const HACKER := {
 ## Order shown in menus: by category, then the Behemoth and test ships.
 ## Stand-in home base for economy matches until the galaxy thread's Outpost
 ## lands: a ship without thrusters. Q cargo, f refinery, o dock, y shipyard.
+## Cargo is split into six storage rooms (Qa..Qf): one kind per room (G Q6).
 const OUTPOST := {
 	"name": "Outpost", "category": "Base", "size": "L",
 	"note": "Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, clone bays.",
 	"layers": {
 		0: [
-			". Q Q Q Q Q Q . ",
-			"Q f o h y o f Q ",
-			"Q h B W + B h Q ",
-			"Q f + + + + m Q ",
-			"Q h h R + M + Q ",
-			"Q h h + + + + Q ",
-			"Q Q Q Q Q Q Q Q ",
+			". QaQaQaQaQaQa. ",
+			"Qbf o h y o f Qc",
+			"Qbh B W + B h Qc",
+			"Qbf + + + + m Qc",
+			"Qeh h R + M + Qf",
+			"Qeh h + + + + Qf",
+			"QdQdQdQdQdQdQdQd",
 		],
 	},
 }
