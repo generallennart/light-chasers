@@ -36,6 +36,20 @@ const CP_MODES := [
 	{"name": "BOARDING", "order": ["pod", "defence", "guns"]},
 ]
 
+## Storage squares per 3 m cell (vision 2026-12-09: a small part is 2x2
+## squares). Knob in case G meant one square per cell.
+const SQUARES_PER_CELL := 4
+
+## Storage squares a part holds (0 if it is not storage).
+static func squares(t: String) -> int:
+	return int(MODULES.get(t, {}).get("squares", 0))
+
+
+## How much a thruster counts toward turning (small 2-direction ones 1.5).
+static func turn_weight(t: String) -> float:
+	return float(MODULES.get(t, {}).get("turn_weight", 1.0))
+
+
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
 	# Armour soaks a flat amount off every hit (lasers barely scratch it) and
@@ -59,6 +73,19 @@ const MODULES := {
 	# Defs.family(type), so new variants need no code changes.
 	"reactor_l":  {"hp": 640.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(2, 1, 2)},
 	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 2)},
+	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
+	# a small battery. Small 2-direction thruster: nozzles back and outward
+	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
+	"core_s":     {"hp": 90.0, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
+		"blast_radius": 1.5, "blast_damage": 90.0},
+	"thruster_s": {"hp": 35.0, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
+		"battery": 4, "pop_damage": 15.0},
+	# Armour wedges: triangular half-cells (hits treat them as a full cell).
+	# "wedge" = right triangle, its facing names the cut-off corner (front =
+	# front-left, right = front-right, back = back-right, left = back-left);
+	# "nose" = a point toward its facing.
+	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "wedge"},
+	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 20.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
 	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
@@ -94,7 +121,10 @@ const MODULES := {
 	# Industry (design bible). No function in combat yet: the economy work
 	# gives them one. They are here so farming designs can be built now.
 	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(1, 1, 2)},
-	"cargo":   {"hp": 60.0,  "color": Color("8d6e63")},
+	# Storage (Cosmoteer): a cell is SQUARES_PER_CELL squares, each square
+	# holds one kind of thing. 1-cell storage = 4 squares, 2x2 block = 16.
+	"cargo":   {"hp": 60.0,  "color": Color("8d6e63"), "squares": 4},
+	"storage_l": {"hp": 200.0, "color": Color("8d6e63"), "family": "cargo", "squares": 16, "size": Vector3i(2, 1, 2)},
 	# --- Workstream D: weapons and ship systems (see scripts/combat/systems.gd).
 	# "size" is the bible footprint in cells (x, y up, z), as for the bridge.
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},

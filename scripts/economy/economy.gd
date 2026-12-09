@@ -22,7 +22,6 @@ static var current: Economy = null
 
 var arena: Node
 var rock_info: Array = []        # parallel to arena.rocks: {material, amount, start, kind}
-var cargo: Dictionary = {}       # ship_id -> {"raw": {m: units}, "ref": {m: units}}
 var mags: Dictionary = {}        # ship_id -> {module: shells}
 var wrecks: Dictionary = {}      # id -> {pos, radius, team, pool: {m: units}, born, value0}
 var prints: Array = []           # jobs, see request_print
@@ -58,6 +57,10 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_init_rocks()
+	store().on_spill = _on_spill
+	for kind in ["shell", "rocket"]:
+		store().register_sink(kind, func(s, i, n):
+			return _load_magazine(s, i, n) if _ammo_kind(s.types[i]) == kind else 0.0)
 	view = EconView.new()
 	view.econ = self
 	add_child(view)
@@ -122,32 +125,53 @@ func rock_amounts() -> PackedFloat32Array:
 
 # --- Cargo ------------------------------------------------------------------------------
 
+## Cargo lives in Storage (storage.gd, Cosmoteer squares: one kind each).
+func store() -> Storage:
+	return Storage.current
+
+
+## Ore and refined material a ship holds: {"raw": {m: n}, "ref": {m: n}}.
+## A read-only view; change contents through store().put / take.
 func hold(ship_id: int) -> Dictionary:
-	if not cargo.has(ship_id):
-		cargo[ship_id] = {"raw": {}, "ref": {}}
-	return cargo[ship_id]
+	var out := {"raw": {}, "ref": {}}
+	var st: Dictionary = store().store(ship_id)
+	for k in st:
+		var m := Items.material(k)
+		if m != "":
+			out["raw" if Items.is_ore(k) else "ref"][m] = st[k]
+	return out
 
 
+## Storage squares of working cargo bays.
 func capacity(ship: Node) -> float:
-	return ship.count_alive("cargo") * EconDefs.CARGO_PER_TILE
+	return store().squares_total(ship)
 
 
+## Squares in use, fractional (1.5 = one and a half squares).
 func used(ship_id: int) -> float:
-	var h: Dictionary = hold(ship_id)
-	var u := 0.0
-	for m in h.raw:
-		u += h.raw[m] * EconDefs.RAW_SPACE
-	for m in h.ref:
-		u += h.ref[m]
-	return u
-
-
-func free_space(ship: Node) -> float:
-	return maxf(0.0, capacity(ship) - used(ship.ship_id))
+	var s = arena.ships.get(ship_id)
+	return store().fill(s) if s else 0.0
 
 
 func refined(ship_id: int, m: String) -> float:
-	return hold(ship_id).ref.get(m, 0.0)
+	return float(store().store(ship_id).get(m, 0.0))
+
+
+## Sets a ship's or base's materials outright (tests): refined and ore.
+func set_materials(ship: Node, ref: Dictionary, raw := {}) -> void:
+	clear_materials(ship)
+	for m in ref:
+		store().put(ship, m, ref[m])
+	for m in raw:
+		store().put(ship, Items.ore(m), raw[m])
+
+
+## Empties a ship's or base's materials (tests).
+func clear_materials(ship: Node) -> void:
+	var st: Dictionary = store().store(ship.ship_id)
+	for k in st.keys():
+		if Items.material(k) != "":
+			st.erase(k)
 
 
 func is_base(ship: Node) -> bool:
@@ -173,14 +197,16 @@ func _sorted_ids() -> Array:
 func team_refined(team: int) -> Dictionary:
 	var out := {}
 	for b in team_bases(team):
-		EconDefs.add_to(out, hold(b.ship_id).ref)
+		for m in EconDefs.MATERIALS:
+			out[m] = out.get(m, 0.0) + store().count(b, m)
 	return out
 
 
 func team_raw(team: int) -> Dictionary:
 	var out := {}
 	for b in team_bases(team):
-		EconDefs.add_to(out, hold(b.ship_id).raw)
+		for m in EconDefs.MATERIALS:
+			out[m] = out.get(m, 0.0) + store().count(b, Items.ore(m))
 	return out
 
 
@@ -199,20 +225,17 @@ func team_can_pay(team: int, cost: Dictionary) -> bool:
 func team_pay(team: int, cost: Dictionary) -> void:
 	var left := cost.duplicate()
 	for b in team_bases(team):
-		var h: Dictionary = hold(b.ship_id)
 		for m in left:
-			var take: float = minf(left[m], h.ref.get(m, 0.0))
-			h.ref[m] = h.ref.get(m, 0.0) - take
-			left[m] -= take
+			left[m] -= store().take(b, m, left[m])
 	_count(team, "spent", EconDefs.value_of(cost))
 
 
 func ship_pay(ship_id: int, cost: Dictionary) -> bool:
-	var h: Dictionary = hold(ship_id)
-	if not can_pay(h.ref, cost):
+	var s = arena.ships.get(ship_id)
+	if s == null or not can_pay(hold(ship_id).ref, cost):
 		return false
 	for m in cost:
-		h.ref[m] -= cost[m]
+		store().take(s, m, cost[m])
 	return true
 
 
@@ -220,12 +243,7 @@ func ship_pay(ship_id: int, cost: Dictionary) -> bool:
 func team_store(team: int, m: String, units: float) -> float:
 	var left := units
 	for b in team_bases(team):
-		var room := free_space(b)
-		var put := minf(room, left)
-		if put > 0.0:
-			var h: Dictionary = hold(b.ship_id)
-			h.ref[m] = h.ref.get(m, 0.0) + put
-			left -= put
+		left -= store().put(b, m, left)
 	return units - left
 
 
@@ -245,12 +263,12 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		var r: Dictionary = rock_info[index]
 		var m: String = r.material
 		var units: float = minf(value / EconDefs.MATERIALS[m].value, r.amount)
-		units = minf(units, free_space(ship) / EconDefs.RAW_SPACE)
+		units = store().put(ship, Items.ore(m), units)
 		if units <= 0.0:
+			ship.set_meta("hold_full", true)   # no square left for this ore
 			return false
+		ship.remove_meta("hold_full")
 		r.amount -= units
-		var h: Dictionary = hold(ship.ship_id)
-		h.raw[m] = h.raw.get(m, 0.0) + units
 		_count(ship.team, "mined", units * EconDefs.MATERIALS[m].value)
 		return true
 	if kind == "wreck":
@@ -263,15 +281,11 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		var fade := lerpf(1.0, EconDefs.WRECK_FADE_TO, clampf((time - w.born) / EconDefs.WRECK_LIFE, 0.0, 1.0))
 		fade *= salvage_rate(ship.team, w.team)
 		var share := minf(1.0, value / total)
-		var room := free_space(ship)
 		var got := false
 		for m in w.pool:
 			var take: float = w.pool[m] * share
-			var keep: float = minf(take * fade, room)
+			var keep: float = store().put(ship, m, take * fade)
 			if keep > 0.0:
-				var h: Dictionary = hold(ship.ship_id)
-				h.ref[m] = h.ref.get(m, 0.0) + keep
-				room -= keep
 				got = true
 				_count(ship.team, "salvaged", keep * EconDefs.MATERIALS[m].value)
 			w.pool[m] -= take if keep > 0.0 else 0.0
@@ -378,32 +392,36 @@ func _step_bases(delta: float) -> void:
 		_dock_repair(s, b, delta)
 
 
+## Materials (ore and refined) move to the base; ammo and batteries stay.
 func _unload(s: Node, b: Node, delta: float) -> void:
-	var h: Dictionary = hold(s.ship_id)
-	var bh: Dictionary = hold(b.ship_id)
 	var budget := EconDefs.UNLOAD_RATE * delta
-	for layer in ["ref", "raw"]:
-		var space := 1.0 if layer == "ref" else EconDefs.RAW_SPACE
-		for m in h[layer]:
-			var n: float = minf(minf(h[layer][m], budget), free_space(b) / space)
-			if n <= 0.0:
-				continue
-			h[layer][m] -= n
-			bh[layer][m] = bh[layer].get(m, 0.0) + n
-			budget -= n
-			if layer == "raw":
-				_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+	var st: Dictionary = store().store(s.ship_id)
+	for k in Items.ORDER:
+		var m := Items.material(k)
+		if m == "" or not st.has(k) or budget <= 0.0:
+			continue
+		var n: float = store().put(b, k, minf(st[k], budget))
+		if n <= 0.0:
+			continue
+		store().take(s, k, n)
+		s.remove_meta("hold_full")
+		budget -= n
+		if Items.is_ore(k):
+			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
 
 
 func _refine(b: Node, delta: float) -> void:
 	var rate: float = b.count_alive("refinery") * EconDefs.REFINE_PER_TILE * delta
-	var h: Dictionary = hold(b.ship_id)
-	for m in h.raw:
-		var n: float = minf(rate, h.raw[m])
+	for m in EconDefs.MATERIALS:
+		var n: float = minf(rate, store().count(b, Items.ore(m)))
 		if n <= 0.0:
 			continue
-		h.raw[m] -= n
-		h.ref[m] = h.ref.get(m, 0.0) + n
+		# Ore leaves its square first, so a full store can still refine.
+		store().take(b, Items.ore(m), n)
+		var put: float = store().put(b, m, n)
+		if put < n:
+			store().put(b, Items.ore(m), n - put)
+			n = put
 		rate -= n
 		_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
 
@@ -496,14 +514,48 @@ func _step_reload(delta: float) -> void:
 			if _reload[key] < EconDefs.RELOAD_TIME:
 				continue
 			var cost: Dictionary = EconDefs.AMMO[s.types[i]].cost
-			if ship_pay(id, cost):
+			# A round from storage first (shells / rockets), else made from
+			# refined cargo (stand-in until crew-hauled ammo is the only way).
+			if store().take(s, _ammo_kind(s.types[i]), 1) >= 1.0 or ship_pay(id, cost):
 				mags[id][i] += 1
 				_reload[key] = 0.0
 			else:
 				_reload[key] = EconDefs.RELOAD_TIME
 
 
+## The item a gun fires: "shell", "rocket" or "".
+static func _ammo_kind(t: String) -> String:
+	var f: String = Defs.family(t)
+	return "shell" if f == "cannon" else ("rocket" if f == "rocket" else "")
+
+
+## Crew carrying rounds into a gun (stand-in magazines; the weapons branch
+## registers its own sink for guns with built-in ammo storage).
+func _load_magazine(s: Node, i: int, n: float) -> float:
+	if s.has_method("load_ammo") or not EconDefs.AMMO.has(s.types[i]):
+		return 0.0
+	if not mags.has(s.ship_id):
+		mags[s.ship_id] = {}
+	var have: int = mags[s.ship_id].get(i, EconDefs.MAGAZINE)
+	var add := mini(int(n), EconDefs.MAGAZINE - have)
+	if add <= 0:
+		return 0.0
+	mags[s.ship_id][i] = have + add
+	return float(add)
+
+
 func _rearm_at_dock(s: Node) -> void:
+	if s.has_method("load_ammo"):
+		# Guns with built-in ammo storage (weapons branch): paid per round.
+		for i in s.types.size():
+			if not EconDefs.AMMO.has(s.types[i]) or s.hp[i] <= 0.0:
+				continue
+			var cost: Dictionary = EconDefs.AMMO[s.types[i]].cost
+			while s.ammo_room(i) > 0 and team_can_pay(s.team, cost):
+				if s.load_ammo(i, 1) < 1:
+					break
+				team_pay(s.team, cost)
+		return
 	var m: Dictionary = mags.get(s.ship_id, {})
 	for i in m:
 		while m[i] < EconDefs.MAGAZINE and s.hp[i] > 0.0:
@@ -790,7 +842,9 @@ func _spawn_bases() -> void:
 func _fill_bank(b: Node) -> void:
 	var bank := start_bank()
 	var f := bank * EconDefs.START_FERRITE_SHARE
-	hold(b.ship_id).ref = {"ferrite": f, "volatiles": (bank - f) / EconDefs.MATERIALS.volatiles.value}
+	clear_materials(b)
+	store().put(b, "ferrite", f)
+	store().put(b, "volatiles", (bank - f) / EconDefs.MATERIALS.volatiles.value)
 
 
 ## A player joins: their starting ship is ready at once, and the base gets
@@ -861,10 +915,7 @@ func add_spares(team: int, target: int) -> void:
 ## Everything paid for goes into the wreck: parts, cargo, loaded ammo. What a
 ## salvager gets back depends on whose wreck it is (salvage_rate).
 func on_ship_destroyed(s: Node) -> void:
-	var pool := {}
-	var h: Dictionary = hold(s.ship_id)
-	for layer in ["raw", "ref"]:
-		EconDefs.add_to(pool, h[layer])
+	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
 		if s.ghost[i] == 1:
 			continue
@@ -873,7 +924,6 @@ func on_ship_destroyed(s: Node) -> void:
 			EconDefs.add_to(pool, EconDefs.AMMO[s.types[i]].cost, magazine(s, i))
 	_count(s.team, "lost", EconDefs.design_value(s.design))
 	add_wreck(s.global_position, s.radius, pool, s.team, s)
-	cargo.erase(s.ship_id)
 	mags.erase(s.ship_id)
 	mining_off.erase(s.ship_id)
 	parked.erase(s.ship_id)
@@ -903,26 +953,25 @@ func _step_wrecks() -> void:
 			view.wreck_removed.rpc(id)
 
 
-## Cargo over capacity (a bay was shot) spills as crates: 60% recoverable.
-func _step_spills() -> void:
-	for id in cargo.keys():
-		var s = arena.ships.get(id)
-		if s == null or not s.alive:
-			continue
-		var over := used(id) - capacity(s)
-		if over <= 0.5:
-			continue
-		var h: Dictionary = hold(id)
-		var pool := {}
-		for layer in ["raw", "ref"]:
-			var space := EconDefs.RAW_SPACE if layer == "raw" else 1.0
-			for m in h[layer]:
-				if over <= 0.0:
-					break
-				var n: float = minf(h[layer][m], over / space)
-				h[layer][m] -= n
-				over -= n * space
-				pool[m] = pool.get(m, 0.0) + n
+## Materials in a store, ammo counted at its material price: {m: units}.
+func _materials_of(st: Dictionary) -> Dictionary:
+	var pool := {}
+	for k in st:
+		var m := Items.material(k)
+		if m != "":
+			pool[m] = pool.get(m, 0.0) + st[k]
+		elif k == "shell" and EconDefs.AMMO.has("cannon"):
+			EconDefs.add_to(pool, EconDefs.AMMO.cannon.cost, st[k])
+		elif k == "rocket" and EconDefs.AMMO.has("rocket"):
+			EconDefs.add_to(pool, EconDefs.AMMO.rocket.cost, st[k])
+	return pool
+
+
+## A cargo bay was shot and its squares' contents no longer fit (Storage):
+## they spill as a small wreck to salvage.
+func _on_spill(s: Node, lost: Dictionary) -> void:
+	var pool := _materials_of(lost)
+	if EconDefs.value_of(pool) > 0.5:
 		add_wreck(s.global_position + Vector3(0, -s.radius, 0), 3.0, pool, s.team)
 
 
@@ -965,7 +1014,6 @@ func step(delta: float) -> void:
 	_spill_clock += delta
 	if _spill_clock > 1.0:
 		_spill_clock = 0.0
-		_step_spills()
 		_step_wrecks()
 		_clear_paid()
 	_sync_clock += delta
@@ -981,10 +1029,11 @@ func _snapshot() -> Dictionary:
 		var s = arena.ships[id]
 		if not s.alive:
 			continue
-		var h: Dictionary = hold(id)
+		var st: Dictionary = store().store(id)
 		var a := ammo_summary(s)
-		ships[id] = [h.raw.get("ferrite", 0.0), h.raw.get("volatiles", 0.0), h.ref.get("ferrite", 0.0),
-			h.ref.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0)]
+		ships[id] = [st.get("ferrite_ore", 0.0), st.get("volatiles_ore", 0.0), st.get("ferrite", 0.0),
+			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
+			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0)]
 	var jobs := []
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,

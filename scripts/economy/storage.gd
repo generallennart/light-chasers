@@ -1,0 +1,345 @@
+class_name Storage
+extends Node
+## What every ship holds, by Cosmoteer rules (G, 2026-12-09): each storage
+## square holds one kind of item (Items.KINDS), up to per_square of it. Crew
+## carry one hand load of one kind (crew[peer].item = {kind, n}).
+##
+## Always there, economy or not (skirmish ships start stocked with ammo).
+## The economy (economy.gd) adds prices, mining, docks and refining on top.
+## Host-authoritative; clients get a snapshot twice a second for HUDs.
+##
+## Other systems plug in through sinks and sources, per item kind:
+##   register_sink(kind, f)   f(ship, module, n) -> accepted   (gun ammo, batteries ...)
+##   register_source(kind, f) f(ship, module, n) -> given      (a reactor's batteries ...)
+##                            n = 0 is a dry run: return what it could give, take nothing.
+
+static var current: Storage
+
+var arena: Node
+## ship_id -> {kind: n}
+var stores: Dictionary = {}
+## kind -> [Callable]
+var sinks: Dictionary = {}
+var sources: Dictionary = {}
+## Called with (ship, {kind: n}) when cargo bays are lost and items no longer fit.
+var on_spill: Callable
+## Client copy: ship_id -> {kind: n}
+var seen: Dictionary = {}
+
+var _stocked: Dictionary = {}
+var _sync := 0.0
+
+
+func _init(the_arena: Node = null) -> void:
+	arena = the_arena
+	name = "Storage"
+	current = self
+
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+
+
+## Cargo-family parts (cargo, storage_l ...) are storage.
+static func _is_cargo(ship: Node, i: int) -> bool:
+	return Defs.family(ship.types[i]) == "cargo"
+
+
+# --- Contents ---------------------------------------------------------------------
+
+func store(ship_id: int) -> Dictionary:
+	if not stores.has(ship_id):
+		stores[ship_id] = {}
+	return stores[ship_id]
+
+
+func count(ship: Node, kind: String) -> float:
+	return float(store(ship.ship_id).get(kind, 0.0))
+
+
+## Storage squares of the ship's working cargo bays.
+func squares_total(ship: Node) -> int:
+	var n := 0
+	for i in ship.types.size():
+		if _is_cargo(ship, i) and ship.hp[i] > 0.0:
+			n += ship.cells_of(i).size() * Items.SQUARES_PER_CELL
+	return n
+
+
+func squares_used(ship: Node) -> int:
+	var n := 0
+	var st := store(ship.ship_id)
+	for k in st:
+		n += Items.squares_for(k, st[k])
+	return n
+
+
+## How much is held, in squares (fractional: 1.5 = one and a half squares).
+func fill(ship: Node) -> float:
+	var f := 0.0
+	var st := store(ship.ship_id)
+	for k in st:
+		f += st[k] / Items.per_square(k)
+	return f
+
+
+## How many more of a kind fit: the free part of its last started square
+## plus every empty square.
+func room_for(ship: Node, kind: String) -> float:
+	var have := count(ship, kind)
+	var cap := Items.per_square(kind)
+	var started := Items.squares_for(kind, have)
+	var partial: float = started * cap - have
+	var free := squares_total(ship) - squares_used(ship)
+	return maxf(0.0, partial + maxi(0, free) * cap)
+
+
+## Adds up to n; returns how many went in.
+func put(ship: Node, kind: String, n: float) -> float:
+	if not Items.KINDS.has(kind):
+		return 0.0   # not a storable item (an extinguisher goes back to its cabinet)
+	var got := minf(n, room_for(ship, kind))
+	if got <= 0.0:
+		return 0.0
+	var st := store(ship.ship_id)
+	st[kind] = st.get(kind, 0.0) + got
+	return got
+
+
+## Removes up to n; returns how many came out.
+func take(ship: Node, kind: String, n: float) -> float:
+	var st := store(ship.ship_id)
+	var got: float = minf(n, st.get(kind, 0.0))
+	if got <= 0.0:
+		return 0.0
+	st[kind] -= got
+	if st[kind] <= 0.0001:
+		st.erase(kind)
+	return got
+
+
+## Square by square, for HUDs and visuals: [{module, cell, kind, n, cap}].
+## Kinds fill squares in Items.ORDER, cargo cells in ship order.
+func squares(ship: Node, contents := {}) -> Array:
+	var st: Dictionary = contents if not contents.is_empty() else store(ship.ship_id)
+	var slots := []
+	for i in ship.types.size():
+		if _is_cargo(ship, i) and ship.hp[i] > 0.0:
+			for c in ship.cells_of(i):
+				for k in Items.SQUARES_PER_CELL:
+					slots.append({"module": i, "cell": c, "kind": "", "n": 0.0, "cap": 0.0})
+	var at := 0
+	for kind in Items.ORDER:
+		var left: float = st.get(kind, 0.0)
+		while left > 0.0001 and at < slots.size():
+			var cap := Items.per_square(kind)
+			slots[at].kind = kind
+			slots[at].n = minf(left, cap)
+			slots[at].cap = cap
+			left -= slots[at].n
+			at += 1
+	return slots
+
+
+## The kinds in a cargo part's squares (first one first).
+func kinds_at(ship: Node, module: int) -> Array:
+	var out := []
+	for sq in squares(ship):
+		if sq.module == module and sq.kind != "" and not sq.kind in out:
+			out.append(sq.kind)
+	return out
+
+
+# --- Hands --------------------------------------------------------------------------
+
+func register_sink(kind: String, f: Callable) -> void:
+	if not sinks.has(kind):
+		sinks[kind] = []
+	sinks[kind].append(f)
+
+
+func register_source(kind: String, f: Callable) -> void:
+	if not sources.has(kind):
+		sources[kind] = []
+	sources[kind].append(f)
+
+
+## Hands hold one thing: a legacy power cell (carry == 1) or an item.
+func _hands_free(peer: int) -> bool:
+	var c = arena.crew.get(peer) if arena else null
+	return c != null and c.get("carry", 0) == 0 and c.get("item", {}).is_empty()
+
+
+func item_of(peer: int) -> Dictionary:
+	var c = arena.crew.get(peer) if arena else null
+	if c == null:
+		return {}
+	return c.get("item", {})
+
+
+func _set_item(peer: int, item: Dictionary) -> void:
+	arena.crew[peer]["item"] = item
+	if arena.has_method("_sync_crew"):
+		arena._sync_crew.rpc(arena.crew)
+
+
+## What a crew member could take from this part (kind, or "").
+func can_pick_up(ship: Node, module: int) -> String:
+	if module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
+		return ""
+	if _is_cargo(ship, module):
+		var ks := kinds_at(ship, module)
+		return ks[0] if not ks.is_empty() else ""
+	for kind in sources:
+		for f in sources[kind]:
+			# n = 0 is a dry run: how many could this part give now?
+			if float(f.call(ship, module, 0)) > 0.0:
+				return kind
+	return ""
+
+
+## Takes one hand load from a storage square or a source. Host only.
+func pick_up(peer: int, ship: Node, module: int) -> bool:
+	if not _hands_free(peer):
+		return false
+	if not item_of(peer).is_empty() or module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
+		return false
+	if _is_cargo(ship, module):
+		var ks := kinds_at(ship, module)
+		if ks.is_empty():
+			return false
+		var kind: String = ks[0]
+		var got := take(ship, kind, Items.per_hand(kind))
+		if got <= 0.0:
+			return false
+		_set_item(peer, {"kind": kind, "n": got})
+		return true
+	for kind in sources:
+		for f in sources[kind]:
+			var given = f.call(ship, module, Items.per_hand(kind))
+			if given is float or given is int:
+				if float(given) > 0.0:
+					_set_item(peer, {"kind": kind, "n": float(given)})
+					return true
+	return false
+
+
+## Whether the load in hand has somewhere to go at this part.
+func can_put_down(peer: int, ship: Node, module: int) -> bool:
+	var it := item_of(peer)
+	if it.is_empty() or not Items.KINDS.has(it.kind) or module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
+		return false
+	if _is_cargo(ship, module):
+		return room_for(ship, it.kind) > 0.0
+	return sinks.has(it.kind)
+
+
+## Puts the load into a storage square (empty or same kind) or a sink. What
+## does not fit stays in hand. Host only.
+func put_down(peer: int, ship: Node, module: int) -> bool:
+	var it := item_of(peer)
+	if it.is_empty() or not Items.KINDS.has(it.kind) or module < 0 or module >= ship.types.size() or ship.hp[module] <= 0.0:
+		return false
+	var moved := 0.0
+	if _is_cargo(ship, module):
+		moved = put(ship, it.kind, it.n)
+	else:
+		for f in sinks.get(it.kind, []):
+			moved = float(f.call(ship, module, it.n))
+			if moved > 0.0:
+				break
+	if moved <= 0.0:
+		return false
+	var left: float = it.n - moved
+	_set_item(peer, {} if left <= 0.0001 else {"kind": it.kind, "n": left})
+	return true
+
+
+## Hands are emptied when a crew member dies; the load is lost.
+func drop_hands(peer: int) -> void:
+	if arena and arena.crew.has(peer) and Items.KINDS.has(item_of(peer).get("kind", "")):
+		arena.crew[peer]["item"] = {}
+
+
+func item_label(peer: int) -> String:
+	var it := item_of(peer)
+	if it.is_empty() or not Items.KINDS.has(it.kind):
+		return ""
+	var n := roundi(it.n)
+	return "CARRYING %d %s: put it in a storage square or the part that uses it" % [n, Items.label(it.kind)]
+
+
+# --- Skirmish stock ---------------------------------------------------------------
+
+## Without the economy ships start with ammo in storage: one square of shells
+## per cannon-family gun and of rockets per rocket-family gun, as room allows.
+func stock_default(ship: Node) -> void:
+	_stocked[ship.ship_id] = true
+	var want := {}
+	for t in ship.types:
+		var f: String = Defs.family(t)
+		if f == "cannon":
+			want["shell"] = want.get("shell", 0) + 1
+		elif f == "rocket":
+			want["rocket"] = want.get("rocket", 0) + 1
+	for kind in want:
+		put(ship, kind, want[kind] * Items.per_square(kind))
+
+
+# --- Ticking ------------------------------------------------------------------------
+
+func step(delta: float) -> void:
+	for id in stores.keys():
+		if not arena.ships.has(id):
+			stores.erase(id)
+			_stocked.erase(id)
+	var econ_on: bool = arena.get("economy") != null
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive:
+			continue
+		if not econ_on and not _stocked.has(id):
+			stock_default(s)
+		_spill_over(s)
+	_sync += delta
+	if _sync >= 0.5:
+		_sync = 0.0
+		if multiplayer.get_peers().size() > 0:
+			receive.rpc(stores)
+		else:
+			seen = stores
+
+
+## A cargo bay was lost: what no longer fits leaves the ship.
+func _spill_over(s: Node) -> void:
+	var over := squares_used(s) - squares_total(s)
+	if over <= 0:
+		return
+	var st := store(s.ship_id)
+	var lost := {}
+	# Lose the most recently filled kinds first (reverse ORDER).
+	var order: Array = Items.ORDER.duplicate()
+	order.reverse()
+	for kind in order:
+		while over > 0 and st.get(kind, 0.0) > 0.0:
+			var have: float = st[kind]
+			var cap := Items.per_square(kind)
+			var last: float = have - (Items.squares_for(kind, have) - 1) * cap
+			var got := take(s, kind, last)
+			lost[kind] = lost.get(kind, 0.0) + got
+			over -= 1
+	if on_spill.is_valid() and not lost.is_empty():
+		on_spill.call(s, lost)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func receive(data: Dictionary) -> void:
+	seen = data
+
+
+## What a ship holds as this machine knows it (host: live, client: snapshot).
+func view(ship_id: int) -> Dictionary:
+	if multiplayer.is_server():
+		return stores.get(ship_id, {})
+	return seen.get(ship_id, {})

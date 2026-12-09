@@ -78,6 +78,45 @@ func _icon(at: Vector2, m: String, size: float, raw := false) -> void:
 		draw_line(at + Vector2(-size * 0.5, size * 0.5), at + Vector2(size * 0.5, -size * 0.5), Color(0, 0, 0, 0.7), 2.0)
 
 
+## Any item's icon: shape first, colour second (colourblind rule).
+func _kind_icon(at: Vector2, kind: String, size: float) -> void:
+	var m := Items.material(kind)
+	if m != "":
+		_icon(at, m, size, Items.is_ore(kind))
+		return
+	var col: Color = Items.KINDS.get(kind, {}).get("color", Color.WHITE)
+	var h := size * 0.5
+	match Items.KINDS.get(kind, {}).get("shape", ""):
+		"bullet":
+			draw_rect(Rect2(at + Vector2(-h * 0.45, -h * 0.4), Vector2(h * 0.9, h * 1.4)), col)
+			draw_circle(at + Vector2(0, -h * 0.4), h * 0.45, col)
+		"rocket":
+			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.5, h), at + Vector2(-h * 0.5, h)]), col)
+		"battery":
+			draw_rect(Rect2(at + Vector2(-h * 0.5, -h * 0.7), Vector2(h, h * 1.6)), col, false, 1.5)
+			draw_rect(Rect2(at + Vector2(-h * 0.5, 0), Vector2(h, h * 0.9)), col)
+		_:
+			draw_circle(at, h * 0.7, col)
+
+
+## My ship's storage squares, one box each: what kind sits in it, how full.
+func _squares(at: Vector2, sid: int) -> void:
+	var s = econ().arena.ships.get(sid)
+	var st: Storage = Storage.current
+	if s == null or st == null:
+		return
+	var sq: Array = st.squares(s, st.view(sid))
+	var size := 11.0
+	var per_row := 8
+	for k in mini(sq.size(), 16):
+		var p := at + Vector2((k % per_row) * (size + 2), (k / per_row) * (size + 2))
+		draw_rect(Rect2(p, Vector2(size, size)), Color(1, 1, 1, 0.25), false, 1.0)
+		if sq[k].kind != "":
+			_kind_icon(p + Vector2(size, size) * 0.5, sq[k].kind, size - 3)
+	if sq.size() > 16:
+		_text(at + Vector2(per_row * (size + 2) + 2, size), "+%d" % (sq.size() - 16), DIM, 11)
+
+
 func _text(at: Vector2, s: String, col := TEXT, size := 16) -> float:
 	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
@@ -116,6 +155,7 @@ func _draw() -> void:
 	var ref := {}
 	var raw := {}
 	var cap := 0.0
+	var sq_used := 0
 	for id in ships:
 		var s = econ().arena.ships.get(id)
 		if s and s.team == team and econ().is_base(s):
@@ -123,6 +163,7 @@ func _draw() -> void:
 			EconDefs.add_to(ref, {"ferrite": e[2], "volatiles": e[3]})
 			EconDefs.add_to(raw, {"ferrite": e[0], "volatiles": e[1]})
 			cap += e[4]
+			sq_used += e[10] if e.size() > 10 else 0
 	# Top left, above the sensor globe, at most 430 px wide so it never
 	# reaches your ship's title on the right (clarity layout pass).
 	var y := 20.0
@@ -141,25 +182,23 @@ func _draw() -> void:
 	draw_rect(Rect2(x - 12, 4, 430, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	_row(x, y, "TEAM STORE", ref, raw)
-	var used := 0.0
-	for m in ref:
-		used += ref[m]
-	for m in raw:
-		used += raw[m] * EconDefs.RAW_SPACE
-	_text(Vector2(x + 250, y), "%d/%d" % [int(used), int(cap)], DIM, 13)
+	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
 	_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
 	# My ship's cargo, magazines and miners.
 	if not mine_e.is_empty():
 		var e: Array = mine_e
 		y += 19
 		_row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
-		var su: float = e[2] + e[3] + (e[0] + e[1]) * EconDefs.RAW_SPACE
 		if e[4] > 0:
-			_text(Vector2(x + 250, y), "%d/%d" % [int(su), int(e[4])], WARN if su >= e[4] - 1 else DIM, 13)
+			var su: int = e[10] if e.size() > 10 else 0
+			_text(Vector2(x + 250, y), "%d/%d sq" % [su, int(e[4])], WARN if su >= e[4] else DIM, 13)
+			_squares(Vector2(x + 335, y - 11), sid)
 		y += 19
 		var xs := x
 		if e[6] > 0:
 			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 14
+		if e.size() > 12 and (e[11] > 0.0 or e[12] > 0.0):
+			xs += _text(Vector2(xs, y), "STORED %d shells %d rockets" % [int(e[11]), int(e[12])], DIM, 13) + 14
 		var s = econ().arena.ships.get(sid)
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			# Jump fuel: free jumps left in the tanks, then refined Volatiles.

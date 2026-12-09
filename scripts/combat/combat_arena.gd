@@ -29,6 +29,8 @@ var galaxy: Node
 var match_rules: Node
 ## The economy (scripts/economy/economy.gd) when switched on, else null.
 var economy: Node = null
+## Ship storage and items in hand (scripts/economy/storage.gd), every match.
+var storage: Node = null
 ## Team pings: [{team, pos (world) or ship+local, label, until}]
 var pings: Array = []
 ## peer_id -> {"team", "ship" (seated ship or 0), "seat", "walk" (ship walked on or 0), "hp", "dead"}
@@ -199,6 +201,9 @@ func _build_for_mode() -> void:
 	# Galaxy matches run it unless the host switched it off (lobby
 	# "Economy: Off", --no-economy); the galaxy's own Outposts are the bases.
 	# Test fights run it only in the "Economy match" scenario or --economy.
+	# Storage (Cosmoteer squares, crew carrying items) exists in every match.
+	storage = Storage.new(self)
+	add_child(storage)
 	if (galaxy != null and bool(Net.settings.get("economy", true))) or (galaxy == null and Scenarios.economy(Net.settings)):
 		economy = Economy.new(self)
 		add_child(economy)
@@ -325,7 +330,7 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
-	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	if not (economy and economy.on_join(peer)):
 		_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "team": team})
@@ -389,6 +394,8 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 
 
 func _kill(peer: int) -> void:
+	if storage:
+		storage.drop_hands(peer)   # what they carried is lost
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].ship = 0
 	crew[peer].seat = ""
@@ -1138,6 +1145,8 @@ func _physics_process(delta: float) -> void:
 	_hurt_crew_inside(delta)
 	if economy:
 		economy.step(delta)
+	if storage:
+		storage.step(delta)
 	_step_projectiles(delta)
 	_step_pods(delta)
 	_broadcast_avatars(delta)

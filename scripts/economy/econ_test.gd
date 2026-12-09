@@ -75,6 +75,40 @@ func _rock_near(team: int) -> Vector3:
 	return best
 
 
+## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
+## carry one hand load. Runs on a fresh ship, then empties it again.
+func _storage_checks(f: Node) -> void:
+	var st: Storage = Storage.current
+	var cells := 0
+	for i in f.types.size():
+		if Defs.family(f.types[i]) == "cargo":
+			cells += f.cells_of(i).size()
+	var total := st.squares_total(f)
+	_check(total == cells * Items.SQUARES_PER_CELL and total >= 2, "storage: %d cargo cells give %d squares" % [cells, total])
+	st.put(f, "ferrite", 2)
+	st.put(f, "shell", 2)
+	_check(st.squares_used(f) == 2, "storage: 2 Ferrite and 2 shells take 2 squares, not 1")
+	_check(is_equal_approx(st.room_for(f, "ferrite"), Items.per_square("ferrite") - 2 + (total - 2) * Items.per_square("ferrite")), "storage: Ferrite fills its own started square first")
+	st.put(f, "ferrite", 1e6)
+	_check(st.room_for(f, "shell") == Items.per_square("shell") - 2 and st.room_for(f, "volatiles") == 0.0, "storage: a full hold has no square for a new kind, only room in the shells' own square")
+	var peer := 9001
+	arena.crew[peer] = {"team": 0, "ship": 0, "seat": "", "walk": f.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var bay := -1
+	for i in f.types.size():
+		if Defs.family(f.types[i]) == "cargo":
+			bay = i
+	var before := st.count(f, "ferrite")
+	_check(st.pick_up(peer, f, bay) and arena.crew[peer].item.get("n", 0.0) == Items.per_hand(arena.crew[peer].item.get("kind", "")), "storage: a crew member picks up one hand load (%s)" % str(arena.crew[peer].item))
+	_check(not st.pick_up(peer, f, bay), "storage: hands hold one load at a time")
+	var kind: String = arena.crew[peer].item.kind
+	_check(st.put_down(peer, f, bay) and arena.crew[peer].item.is_empty() and is_equal_approx(st.count(f, kind) + (0.0 if kind != "ferrite" else 0.0), st.count(f, kind)), "storage: the load goes back into a square of its kind")
+	_check(is_equal_approx(st.count(f, "ferrite"), before), "storage: nothing lost on the round trip")
+	arena.crew[peer].item = {"kind": "extinguisher", "n": 1}
+	_check(not st.can_put_down(peer, f, bay) and not st.put_down(peer, f, bay), "storage: an extinguisher never goes into storage")
+	arena.crew.erase(peer)
+	st.stores.erase(f.ship_id)
+
+
 # --- Loop test --------------------------------------------------------------------
 
 func _econ_test() -> void:
@@ -89,11 +123,12 @@ func _econ_test() -> void:
 			_check(econ.yard_of(0) != null, "team 0 has an Outpost with a shipyard")
 			_check(absf(EconDefs.value_of(bank) - econ.start_bank()) < 1.0, "starting bank %d is in the Outpost's cargo bays" % int(econ.start_bank()))
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
+			_storage_checks(arena.ships[_ids.farmer])
 			_phase = 1
 		1:
 			var f = arena.ships.get(_ids.farmer)
-			if f and econ.used(f.ship_id) >= econ.capacity(f) * 0.9:
-				_check(true, "the Gleaner mines until its hold is full (%.0fs, %d units of space)" % [t, int(econ.capacity(f))])
+			if f and (econ.used(f.ship_id) >= econ.capacity(f) * 0.9 or f.has_meta("hold_full")):
+				_check(true, "the Gleaner mines until its hold is full (%.0fs, %d storage squares)" % [t, int(econ.capacity(f))])
 				_ids.unloaded0 = _st("unloaded")
 				_phase = 2
 		2:
@@ -118,9 +153,7 @@ func _econ_test() -> void:
 				_check(absf(spent - _ids.print_value) < 1.0, "the price came out of team storage (about %d)" % int(spent))
 				_ids.prospector = pid
 				# Empty most of the storage, then order a Vanguard: ghost parts.
-				var h: Dictionary = econ.hold(econ.yard_of(0).ship_id)
-				h.ref = {"ferrite": 260.0, "volatiles": 90.0}
-				h.raw = {}
+				econ.set_materials(econ.yard_of(0), {"ferrite": 260.0, "volatiles": 90.0})
 				var q: Dictionary = econ.quote(0, "Vanguard")
 				_check(q.ok and q.ghosts > 0, "a short bank can pay a Vanguard's flying core but not %d parts" % q.ghosts)
 				econ.order_print(0, "Vanguard")
@@ -148,8 +181,7 @@ func _econ_test() -> void:
 				_check(shots == EconDefs.MAGAZINE, "a cannon fires %d shells from its magazine, then stops" % shots)
 				_ids.cannon = ci
 				_ids.ghosts0 = g
-				var h: Dictionary = econ.hold(econ.yard_of(0).ship_id)
-				h.ref = {"ferrite": 1500.0, "volatiles": 600.0}
+				econ.set_materials(econ.yard_of(0), {"ferrite": 1500.0, "volatiles": 600.0})
 				_t0 = t
 				_phase = 6
 		6:
@@ -186,8 +218,7 @@ func _econ_test() -> void:
 				var w: Dictionary = econ.wreck_list()[0]
 				var p = arena.ships.get(_ids.prospector)
 				if p:
-					econ.hold(p.ship_id).raw = {}
-					econ.hold(p.ship_id).ref = {}
+					econ.clear_materials(p)
 					p.position = w.pos + Vector3(0, 0, w.radius + 30.0)
 					p.velocity = Vector3.ZERO
 				_phase = 9
@@ -205,7 +236,9 @@ func _econ_test() -> void:
 			_check(econ.spares_made[0] == 2, "3 players -> %d spare ships at base (51%%, rounded)" % econ.spares_made[0])
 			_ids.spares = econ.parked.keys()
 			var s = arena.ships[arena.crew[77].ship]
-			s.damage_module(s.types.find("reactor"), 10000.0, 0.0, arena)
+			for k in s.types.size():
+				if Defs.family(s.types[k]) == "reactor":
+					s.damage_module(k, 10000.0, 0.0, arena)
 			_t0 = t
 			_phase = 11
 		11:
@@ -311,7 +344,7 @@ func _greed_test() -> void:
 	if _greed.launch >= 0.0:
 		# Stand-in for the big print absorbing refined stock as it arrives.
 		for b in econ.team_bases(0):
-			econ.hold(b.ship_id).ref = {}
+			econ.set_materials(b, {}, econ.hold(b.ship_id).raw)
 		var income: float = econ.start_bank() + _st("mined")
 		var farmers: float = EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
 		var need: float = BIBLE_BEHEMOTH + farmers

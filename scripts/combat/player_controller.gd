@@ -1249,7 +1249,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 			stance_orbit = int(signf(side))
 		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": Vector3(side, updown, fwd), "volley": _volley,
 			"range": stance_range_m(ship), "orbit": float(stance_orbit)}
-	var lim: Vector2 = ship.turn_limits(ship.count_alive("thruster"), float(ship.types.size()))
+	var lim: Vector2 = ship.turn_limits(ship.turn_thrusters(), float(ship.types.size()))
 	if acro:
 		# Free roll: A/D yaw and Z/X roll about the ship's own axes.
 		var rate := minf(lim.x, 1.2) * delta
