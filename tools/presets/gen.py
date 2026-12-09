@@ -124,6 +124,8 @@ def emit(meta, layers, rots, facings):
 def main():
     src = open(DESIGNS).read()
     files = sorted(glob.glob(os.path.join(ROOT, "tools/presets/*.ship")))
+    if len(sys.argv) > 1:   # only these presets: gen.py sparrow ranger
+        files = [f for f in files if os.path.basename(f)[:-5] in sys.argv[1:]]
     for f in files:
         meta, decks, extra_f = parse(f)
         layers, rots, facings = convert(meta, decks, extra_f)

@@ -4,11 +4,13 @@ category: Test
 size: 
 note: Tractor corvette: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).
 deck 0:
-G1G1G1
-G1G1G1
-G1G1G1
-h H h 
-R R B 
-R R B 
-T J T 
-T . T 
+G1G1G1G1G1
+G1G1G1G1G1
+G1G1G1G1G1
+G1G1G1G1G1
+G1G1G1G1G1
+# h H h # 
+# R R B # 
+~ R R B # 
+T h J h T 
+T . . . T 

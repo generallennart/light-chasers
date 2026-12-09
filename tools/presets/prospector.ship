@@ -4,18 +4,22 @@ category: Farming
 size: M
 note: Solo miner: two mining lasers, a collector, four cargo bays, one laser to argue with.
 deck 1:
-. . . . . 
-. . Lp. . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
+. . . . . . . . . 
+. . . . Lp. . . . 
+. . . . Lp. . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
 deck 0:
-N Tb^fTbN 
-N TbH TbN 
-Q h m h Q 
-TrR R h Tl
-TrR R h Tl
-T h h h T 
-T . & . T 
+N N Tb# ^f# TbN N 
+N N Tbh H h TbN N 
+N N h h h h h N N 
+~ h h m h i h h # 
+TrR R h h h QaQaTl
+TrR R h h h QaQaTl
+# h QbQbh h h h # 
+T h QbQbh & h h T 
+T . . . . . . . T 

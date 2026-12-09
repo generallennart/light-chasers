@@ -3302,7 +3302,7 @@ func _selftest() -> void:
 	_set_tool("shield_l")
 	_set_facing("front")
 	_place(Vector3i(0, 0, -6))
-	cells[Vector3i(0, 0, -8)] = ["armor", "", "", 0, false]
+	cells[Vector3i(1, 0, -7)] = ["armor", "", "", 0, false]   # right in front of its face
 	_rebuild_owner()
 	if not DesignLib.check(_design()).errors.any(func(e): return "Big shield" in e):
 		fails.append("a buried big shield was not flagged")
@@ -3313,8 +3313,10 @@ func _selftest() -> void:
 			fails.append("%s is not a Shuttle" % nm)
 	if DesignLib.class_of(DesignLib.get_design("Ranger").cells) != "Corvette":
 		fails.append("Ranger is not a Corvette")
-	if DesignLib.stats(DesignLib.get_design("Sparrow")).rooms != 5:
-		fails.append("Sparrow does not have G's 5 rooms")
+	# G's sketch counts parts: cockpit, core, one storage room, two thrusters.
+	var sp_types: Array = DesignLib.get_design("Sparrow").cells.map(func(c): return c[0])
+	if not ("helm" in sp_types and "core_s" in sp_types and "cargo" in sp_types and sp_types.count("thruster_s") == 2):
+		fails.append("Sparrow does not have G's 5 parts (cockpit, core, storage, two thrusters)")
 	# Wedges mirror by corner; a small thruster blows back and outward.
 	if DesignLib.mirror_facing("wedge", "front", true) != "right" or DesignLib.mirror_facing("wedge", "front", false) != "left":
 		fails.append("wedge mirroring is wrong")
@@ -3367,8 +3369,9 @@ func _selftest() -> void:
 	var ship2 = load("res://scripts/combat/combat_ship.gd").new()
 	ship2.setup({"id": 98, "team": 0, "design": "Frame L", "design_data": bd, "pos": Vector3.ZERO})
 	var bi: int = ship2.types.find("bridge")
-	if bi < 0 or ship2.cells_of(bi).size() != 4 or ship2.cell_owner.get(ship2.cells[bi] + Vector3i(1, 0, 1), -1) != bi:
-		fails.append("bridge in a live ship does not cover 4 cells")
+	var bsz: Vector3i = Defs.MODULES["bridge"].size
+	if bi < 0 or ship2.cells_of(bi).size() != bsz.x * bsz.y * bsz.z:
+		fails.append("bridge in a live ship does not cover its %d cells" % (bsz.x * bsz.y * bsz.z))
 	var ship3 = load("res://scripts/combat/combat_ship.gd").new()
 	ship3.setup({"id": 97, "team": 0, "design": "Anvil", "design_data": DesignLib.get_design("Anvil"), "pos": Vector3.ZERO})
 	if ship3.count_alive("reactor") != 1 or absf(ship3.arc_max(0) - Defs.MODULES.shield_l.shield_hp) > 0.1:

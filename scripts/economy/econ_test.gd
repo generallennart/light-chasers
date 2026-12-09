@@ -273,7 +273,7 @@ func _econ_test() -> void:
 			if pid > 0:
 				var spent: float = _st("spent") - _ids.before
 				_check(t - _t0 >= EconDefs.print_time(_ids.print_value) - 0.5, "printing took %.0fs (1 s per 20 value)" % (t - _t0))
-				_check(absf(spent - _ids.print_value) < 1.0, "the price came out of team storage (about %d)" % int(spent))
+				_check(absf(spent - _ids.print_value) < 1.0, "the price came out of team storage (about %d, quote %d)" % [int(spent), int(_ids.print_value)])
 				_ids.prospector = pid
 				# Empty most of the storage, then order a Vanguard: ghost parts
 				# (the bank covers helm, reactor, thrusters and the doors).

@@ -4,8 +4,9 @@ category: Farming
 size: S
 note: Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.
 deck 0:
-& N . 
-/fN /r
-Q H Q 
-= * = 
-. ^b. 
+& N N . 
+/fN N /r
+~ N N # 
+# H * # 
+= QaQa= 
+. QaQa. 
