@@ -70,7 +70,8 @@ static func rows_for(ship: Node) -> Array:
 		elif Defs.MODULES[t].has("weapon"):
 			if ship.seat_of[i] == "helm":
 				continue   # pilot guns fire from the cockpit's battery
-			label = str(DesignLib.SEAT_NAMES.get(ship.seat_of[i], "GUNS")).replace("GUNNER", "GUN")
+			# One row per seat AND weapon kind: "GUN 2 CANNON", "GUN 2 LASER".
+			label = str(DesignLib.SEAT_NAMES.get(ship.seat_of[i], "GUNS")).replace("GUNNER", "GUN") + " " + Defs.family(t).to_upper()
 		elif Defs.family(t) == "thruster":
 			label = "THRUSTERS"
 		elif Defs.family(t) == "shield":
@@ -125,8 +126,9 @@ func _process(delta: float) -> void:
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
 	if controller.my().get("walk", 0) != 0:
-		# Walking: the OUTSIDE inset sits above the panel; go beside it.
-		position = Vector2(p.position.x + p.size.x + 8.0, p.position.y + p.size.y - h)
+		# Walking: the room view owns the middle; bottom-right corner.
+		var vs := get_viewport_rect().size
+		position = Vector2(vs.x - W - 16.0, vs.y - h - 16.0)
 	else:
 		# Above the seat line ("Ship  PILOT  F leave seat") on the panel.
 		position = Vector2(p.position.x, p.position.y - h - 34.0)
