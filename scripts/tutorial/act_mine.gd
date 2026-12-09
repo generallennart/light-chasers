@@ -132,6 +132,9 @@ func before_simulate(s: Node) -> void:
 func _go_dry() -> void:
 	var s := my_ship()
 	_dry = true
+	# Job done: the laser goes off (the collector would keep filling the hold).
+	if s and arena.economy:
+		arena.economy.mining_off[s.ship_id] = true
 	if s and thruster() >= 0:
 		s.store[thruster()] = s.store_max[thruster()] * DRY
 		Supply.pack(s)

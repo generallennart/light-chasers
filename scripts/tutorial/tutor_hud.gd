@@ -390,7 +390,13 @@ func _process(delta: float) -> void:
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)
-	var w := clampf(right - left, 440.0, CARD_W)
+	# A step that opens a big panel (trade) gives its rect: the card sits beside it.
+	if tut and tut.step().has("dodge"):
+		var d = (tut.step().dodge as Callable).call()
+		if d is Rect2 and (d as Rect2).size.x > 0.0:
+			left = maxf(left, (d as Rect2).end.x + 12.0)
+			right = vp.x - 12.0
+	var w := clampf(right - left, 360.0, CARD_W)
 	_card.size = Vector2(w, 0)
 	_card.position = Vector2(clampf((left + right - w) * 0.5, 8.0, vp.x - w - 8.0), 14)
 	_why.reset_size()

@@ -293,6 +293,8 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 	if l0 == null:
 		return
 	var path := tile_path(s, Interior.tile_of(l0), goal_tile)
+	if path.is_empty():
+		print("[tutorial] (no tile path from %s to %s)" % [str(Interior.tile_of(l0)), str(goal_tile)])
 	var k := 1
 	key(KEY_W, true)
 	while k < path.size() and (Time.get_ticks_msec() - t0) / 1000.0 < limit:
@@ -319,6 +321,6 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 	key(KEY_W, false)
 	var l2 = my_local()
 	if l2 == null or Interior.tile_of(l2) != goal_tile:
-		print("[tutorial] (autoplay could not walk to the %s, stepped there)" % s.types[i])
+		print("[tutorial] (autoplay could not walk to the %s, stepped there: at %s, goal %s, path %s)" % [s.types[i], str(Interior.tile_of(l2)) if l2 != null else "?", str(goal_tile), str(path)])
 		ctl().teleport(Interior.tile_center(goal_tile))
 		await wait(0.4)

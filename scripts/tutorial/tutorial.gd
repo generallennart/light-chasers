@@ -43,6 +43,7 @@ var free_play := false
 ## Shared by the acts: role -> ship id ("me" = the player's ship).
 var ids := {}
 var _start_act := 0
+var _stop_act := 99   # test runs: --tutorial-stop=N ends after act N-1
 var _t_step := 0.0
 var _done_t := -1.0
 var _card_ok := false
@@ -83,6 +84,8 @@ func configure(settings: Dictionary) -> void:
 			autoplay = true
 		elif a.begins_with("--tutorial-shots="):
 			shots = a.trim_prefix("--tutorial-shots=")
+		elif a.begins_with("--tutorial-stop="):
+			_stop_act = int(a.trim_prefix("--tutorial-stop="))
 		elif a.begins_with("--tutorial-act="):
 			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, ACTS.size() - 1)
 	settings.mode = "galaxy"
@@ -187,7 +190,7 @@ func _begin() -> void:
 
 func _next_act(i: int) -> void:
 	act = i
-	if act >= ACTS.size():
+	if act >= ACTS.size() or act >= _stop_act:
 		_finish()
 		return
 	lesson = lessons[act]

@@ -4,6 +4,7 @@ extends "res://scripts/tutorial/lesson.gd"
 ## laser on your hull needs Volatiles, which this Exchange sells cheap.
 
 const NEED := "volatiles"
+const ORE := "ferrite_ore"
 
 var _scrip0 := 0.0
 
@@ -92,12 +93,22 @@ func steps() -> Array:
 			"marker": _station_pos, "label": "EXCHANGE",
 			"hint": "Get within 250 m of the station. Merchants buy and sell; contracts pay extra.",
 			"solve": _solve_fly, "limit": 90.0},
-		{"id": "trade", "text": "Contract paid! Your planned **laser** needs %d Volatiles. Press {Y} to trade and buy some." % int(needed(NEED)),
+		{"id": "open", "text": "Contract paid: %d Scrip for your team! Press {Y} to trade." % int(tut.lessons[1].REWARD),
+			"check": _panel_open, "dodge": _panel_rect,
+			"solve": func(): await tap(KEY_Y)},
+		{"id": "sell", "text": "Each storage room holds one kind of goods. Make room: **Sell all** your leftover Ferrite ore.",
+			"check": func(): return have(ORE) < 0.5,
+			"dodge": _panel_rect,
+			"hint": "Press Sell all on the Ferrite ore row.",
+			"solve": func(): _press(Items.label(ORE), "Sell"); await wait(1.0)},
+		{"id": "trade", "text": "Your planned **laser** needs %d Volatiles. **Buy** them on the Volatiles row." % int(needed(NEED)),
+			"dodge": _panel_rect,
 			"check": func(): return have(NEED) >= needed(NEED),
 			"progress": func(): return have(NEED) / maxf(needed(NEED), 1.0),
 			"hint": "In the trade panel, press Buy on the Volatiles row. Scrip belongs to your whole team.",
 			"solve": _solve_buy},
 		{"id": "close", "text": "Press {Y} again to close the panel.",
+			"dodge": _panel_rect,
 			"check": func(): return not _panel_open(),
 			"min_time": 0.0,
 			"solve": func(): await tap(KEY_Y)},
@@ -116,10 +127,29 @@ func _solve_buy() -> void:
 	if not _panel_open():
 		await tap(KEY_Y)
 	await wait(1.0)
-	for n in econ_hud().find_children("*", "Button", true, false):
+	_press(Items.label(NEED), "Buy")
+	await wait(1.0)
+
+
+## The trade panel's button on the row of `row_label` whose text begins with `what`.
+func _press(row_label: String, what: String) -> void:
+	var h := econ_hud()
+	if h == null:
+		return
+	for n in h.find_children("*", "Button", true, false):
 		var b := n as Button
 		var row := b.get_parent()
-		if b.text.begins_with("Buy") and row and row.get_child_count() > 0 and (row.get_child(0) as Label).text.begins_with(Items.label(NEED)):
+		if b.text.begins_with(what) and row and row.get_child_count() > 0 and row.get_child(0) is Label \
+				and (row.get_child(0) as Label).text.begins_with(row_label + "  "):
 			b.pressed.emit()
-			break
-	await wait(1.0)
+			return
+
+
+## While trading, the panel moves to the left so the card fits beside it.
+func _panel_rect() -> Variant:
+	var h := econ_hud()
+	if h == null or not h._panel.visible:
+		return null
+	var vp := get_viewport().get_visible_rect().size
+	h._panel.position = Vector2(12.0, clampf((vp.y - h._panel.size.y) * 0.5, 12.0, 120.0))
+	return Rect2(h._panel.position, h._panel.size)
