@@ -137,7 +137,11 @@ func _econ_test() -> void:
 				_check(g > 0 and v.alive and v.count_brains() > 0 and v.count_alive("reactor") > 0, "the Vanguard launched with %d ghost parts and a working helm and reactor" % g)
 				_ids.vanguard = vid
 				# Ammo: a cannon has a 3-shot magazine, then needs shells.
-				var ci: int = v.types.find("cannon")
+				var ci := -1
+				for k in v.types.size():
+					if Defs.family(v.types[k]) == "cannon":
+						ci = k
+						break
 				var shots := 0
 				while econ.pay_shot(v, ci) and shots < 10:
 					shots += 1

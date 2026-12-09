@@ -454,7 +454,10 @@ static func check(d: Dictionary) -> Dictionary:
 				errors.append("The only %s is a ghost: build at least one for real." % ("reactor" if cf == "reactor" else "helm"))
 				break
 	if n.get("thruster", 0) == 0:
-		errors.append("No thrusters: it cannot move.")
+		if n.get("dock", 0) > 0:
+			warnings.append("No thrusters: this is a base (it has a dock), it stays where it is.")
+		else:
+			errors.append("No thrusters: it cannot move.")
 	var deck := 0
 	for c in cells:
 		if c[2] == 0 and c[0] != "armor":
