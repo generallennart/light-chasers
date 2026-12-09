@@ -374,12 +374,11 @@ func _draw() -> void:
 	var mr = econ().arena.get("match_rules")
 	var gh = mr.get("_hud") if mr != null else null
 	var map_open: bool = gh != null and gh.get("map_mode") != null and int(gh.map_mode) != 0
-	var full: bool = is_docked or _panel.visible or cargo >= 1.0 or map_open or Input.is_key_pressed(KEY_ALT) or not Clarity.knob_compact_store
+	# G 2026-12-09: store, cargo and fuel show on Tab, unobtrusive (and in
+	# the places where they matter: at a yard, the shipyard panel, the map).
+	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed
 	if not full:
-		draw_rect(Rect2(x - 12, 4, 250, 26), Color(0.03, 0.04, 0.07, 0.6))
-		Clarity.top_reserved = 30.0
-		var xe := _row(x, y, "TEAM", ref, raw)
-		_text(Vector2(xe + 8, y), "Alt: details", DIM, 12)
+		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
 	draw_rect(Rect2(x - 12, 4, 430, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
