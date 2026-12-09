@@ -95,6 +95,10 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var best := -1
 	var best_d := INF
 	var wants := {}
+	# Destroyed pathways (G: corridors are targets): what can I still walk to?
+	var reach := {}
+	if not Interior.severed_tiles(s).is_empty():
+		reach = Interior.reachable(s, Interior.tile_of(here))
 	for i in s.types.size():
 		var k := Supply.kind(s.types[i])
 		if k == "" or i >= s.store_max.size() or s.store_max[i] <= 0.0:
@@ -106,6 +110,8 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = s.ammo_room(i) > 0 if s.has_method("ammo_room") else false
 		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * 0.5:
 			low_any = true
+		if want and not _can_reach(s, i, reach):
+			want = false
 		if want:
 			wants[i] = true
 			var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
@@ -128,7 +134,8 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		var k := Supply.kind(t)
 		var is_src: bool = Defs.MODULES.get(t, {}).has("power_out")
 		var has_store: bool = k != "" and i < s.store_max.size() and s.store_max[i] > 0.0
-		if not is_src and not has_store and dmg >= 1.0 and not wants.has(i):
+		var cut: bool = not reach.is_empty() and not _can_reach(s, i, reach) and (is_src or has_store or Defs.MODULES.get(t, {}).has("weapon") or t in Defs.BRAINS or fam == "control")
+		if not is_src and not has_store and dmg >= 1.0 and not wants.has(i) and not cut:
 			continue
 		if Interior.is_structure(t):
 			continue
@@ -136,6 +143,9 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		if p == null:
 			continue
 		var y: float = p.y
+		if cut:
+			# Behind a destroyed corridor: no battery or ammo reaches it on foot.
+			_label(Vector2(p.x, y - 14.0), "CUT OFF", 14, Color("8ccbff"))
 		if is_src:
 			_rack(Vector2(p.x, y), s, i, (not carrying and low_any and holding == ""), pulse)
 			y += 30.0
@@ -161,6 +171,19 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
 	_key_brackets(s, cam)
+
+
+func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
+	if reach.is_empty():
+		return true
+	for c: Vector3i in s.cells_of(i):
+		if reach.has(c):
+			return true
+		# Machines you work from the next tile (a nozzle cell is all machine).
+		for d in Doorways.STEPS:
+			if reach.has(c + d) and d.y == 0 and Interior.in_reach(s, Interior.tile_center(c + d), i):
+				return true
+	return false
 
 
 ## Brackets on the machine each key would act on, with its key cap (FTL's
