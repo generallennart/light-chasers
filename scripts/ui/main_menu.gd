@@ -80,6 +80,14 @@ func _build_ui() -> void:
 	_name_edit.max_length = 24
 	_name_edit.custom_minimum_size = Vector2(320, 0)
 	name_row.add_child(_name_edit)
+	# Settings: rebindable crew keys (G answer 25).
+	var keys_btn := Button.new()
+	keys_btn.text = "CONTROLS"
+	keys_btn.pressed.connect(func():
+		var kp := KeybindPanel.new()
+		add_child(kp)
+		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
+	name_row.add_child(keys_btn)
 	box.add_child(name_row)
 
 	# Three big choices. SKIRMISH is the one obvious button (G: friends press
