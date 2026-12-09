@@ -152,8 +152,9 @@ func _econ_test() -> void:
 				_check(t - _t0 >= EconDefs.print_time(_ids.print_value) - 0.5, "printing took %.0fs (1 s per 20 value)" % (t - _t0))
 				_check(absf(spent - _ids.print_value) < 1.0, "the price came out of team storage (about %d)" % int(spent))
 				_ids.prospector = pid
-				# Empty most of the storage, then order a Vanguard: ghost parts.
-				econ.set_materials(econ.yard_of(0), {"ferrite": 260.0, "volatiles": 90.0})
+				# Empty most of the storage, then order a Vanguard: ghost parts
+				# (the bank covers helm, reactor, thrusters and the doors).
+				econ.set_materials(econ.yard_of(0), {"ferrite": 340.0, "volatiles": 110.0})
 				var q: Dictionary = econ.quote(0, "Vanguard")
 				_check(q.ok and q.ghosts > 0, "a short bank can pay a Vanguard's flying core but not %d parts" % q.ghosts)
 				econ.order_print(0, "Vanguard")

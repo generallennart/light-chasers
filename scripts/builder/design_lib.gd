@@ -375,7 +375,11 @@ static func stats(d: Dictionary) -> Dictionary:
 	var hp := 0.0
 	for c in cells:
 		hp += float(Defs.MODULES[c[0]].hp)
+	# Doors and deck hatches are built and paid like parts (Doorways).
+	var dh := Doorways.count(Doorways.of_design(d))
+	value += (dh.x + dh.y) * int(EconDefs.value_of(EconDefs.part_cost("door")))
 	return {
+		"doors": dh.x, "hatches": dh.y,
 		"tiles": tiles, "rooms": rooms, "parts": cells.size(), "ghosts": ghosts, "length_m": _extent(cells).z * CELL_M,
 		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats,
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
@@ -656,6 +660,22 @@ static func check(d: Dictionary) -> Dictionary:
 		warnings.append("Shuttles are flown by one player: with %d seats this plays like a small Corvette." % seats_n)
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
+	# Doors (Cosmoteer): every room crew must reach needs a way in. Rooms
+	# boxed in by armour on all sides can never get a door: say that too.
+	if overlaps == 0 and not cells.is_empty():
+		var lost: Array = Doorways.unreachable(cells, Doorways.of_design(d))
+		var sealed: Array = Doorways.unreachable(cells, Doorways.every_spot(cells))
+		var shown := 0
+		for i in lost:
+			if shown >= 3:
+				warnings.append("... and %d more rooms nobody can reach." % (lost.size() - shown))
+				break
+			var p := Vector3i(cells[i][1], cells[i][2], cells[i][3])
+			if i in sealed:
+				warnings.append("%s at %d,%d,%d is boxed in: no door can reach it." % [str(cells[i][0]).capitalize(), p.x, p.y, p.z])
+			else:
+				warnings.append("%s at %d,%d,%d can't be reached: build a door to it." % [str(cells[i][0]).capitalize(), p.x, p.y, p.z])
+			shown += 1
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
 		warnings.append("Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a helm (10)." % [s.cp_cost, s.cp_supply])
@@ -683,6 +703,8 @@ static func _load_saved() -> void:
 static func save(d: Dictionary) -> String:
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
 	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells, "paint": d.get("paint", {})}
+	if d.has("doors"):
+		clean["doors"] = d.doors
 	var path := "%s/%s.json" % [SAVE_DIR, _file_name(d.name)]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -707,7 +729,10 @@ static func _file_name(design_name: String) -> String:
 
 ## A short text to paste into Discord: LC1: + base64 of the zipped JSON.
 static func to_code(d: Dictionary) -> String:
-	var raw := JSON.stringify({"name": d.name, "cells": d.cells, "paint": d.get("paint", {})}).to_utf8_buffer()
+	var out := {"name": d.name, "cells": d.cells, "paint": d.get("paint", {})}
+	if d.has("doors"):
+		out["doors"] = d.doors
+	var raw := JSON.stringify(out).to_utf8_buffer()
 	var packed := raw.compress(FileAccess.COMPRESSION_DEFLATE)
 	return "%s%d:%s" % [CODE_PREFIX, raw.size(), Marshalls.raw_to_base64(packed)]
 

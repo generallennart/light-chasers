@@ -1877,6 +1877,64 @@ func _run_smoke_test() -> void:
 
 
 ## CI check for crew on foot: repair, refuel, hook boarding and sabotage.
+## Built doors (Doorways, G 2026-12-09): walls between parts stop crew, air
+## and fire; a door lets them through; a deck hatch is the only ladder; auto
+## doors reach every room of every preset.
+func _crew_test_walls(own: Node, fails: Array) -> void:
+	var wall := []
+	var hatchless := []
+	for t: Vector3i in Interior.tiles(own):
+		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 1, 0)]:
+			var n: Vector3i = t + d
+			if Interior.walkable(own, t) and Interior.walkable(own, n) and not Interior.connected(own, t, n):
+				if d.y == 0 and wall.is_empty():
+					wall = [t, n]
+				elif d.y != 0 and hatchless.is_empty():
+					hatchless = [t, n]
+	if wall.is_empty():
+		fails.append("no wall between parts to test (preset has a door everywhere?)")
+	else:
+		var a := Interior.tile_center(wall[0])
+		var pos := a
+		for i in 60:
+			pos = Interior.move(own, pos, (Interior.tile_center(wall[1]) - a).normalized() * 0.1, true)
+		if Interior.tile_of(pos) != wall[0]:
+			fails.append("crew walked through a wall with no door")
+		if Interior.edge_open(own, wall[0], wall[1]):
+			fails.append("air and fire pass a wall with no door")
+	# A door: crew pass even when they start off to the side of it.
+	var edges: Array = Interior.door_edges(own)
+	for k: Vector4i in edges:
+		if Interior.is_hatch(k):
+			continue
+		var dt: Array = Interior.door_tiles(k)
+		var side := Vector3(0, 0, 0.9) if dt[0].x != dt[1].x else Vector3(0.9, 0, 0)
+		var start: Vector3 = Interior.tile_center(dt[0]) + side
+		if not Interior.can_stand(own, start):
+			continue
+		var pos := start
+		var dir: Vector3 = Interior.tile_center(dt[1]) - Interior.tile_center(dt[0])
+		var through := false
+		for i in 50:
+			pos = Interior.move(own, pos, dir.normalized() * 0.1, true)
+			through = through or Interior.tile_of(pos) == dt[1]
+		if not through:
+			fails.append("crew could not get through a door from beside it")
+		break
+	if not hatchless.is_empty():
+		var c := Interior.tile_center(hatchless[0])
+		if Interior.climb(own, c, 1) != c:
+			fails.append("climbed between decks with no deck hatch")
+	for design_name in Designs.ORDER:
+		var d := DesignLib.get_design(design_name)
+		var lost: Array = Doorways.unreachable(d.cells, Doorways.of_design(d))
+		var sealed: Array = Doorways.unreachable(d.cells, Doorways.every_spot(d.cells))
+		for i in sealed:
+			lost.erase(i)   # boxed in by armour: no door could ever reach it
+		if not lost.is_empty():
+			fails.append("%s: auto doors leave %s unreachable" % [design_name, d.cells[lost[0]][0]])
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
@@ -2050,6 +2108,7 @@ func _run_crew_test() -> void:
 			break
 	if not climbed:
 		fails.append("no ladder between decks worked")
+	_crew_test_walls(own, fails)
 	# Control points: over budget, the pilot's priority decides what runs.
 	own.crew_aboard = 1
 	own.helm_manned = true

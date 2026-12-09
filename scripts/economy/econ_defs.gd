@@ -58,6 +58,9 @@ const RECIPES := {
 	"thruster_s": {"ferrite": 12, "volatiles": 3},
 	"wedge":    {"ferrite": 5},
 	"nose":     {"ferrite": 5},
+	# Doors and deck hatches are built and paid like parts (G, 2026-12-09,
+	# Cosmoteer): Doorways.COST, one entry per door in the design.
+	"door":     {"ferrite": 4, "lumen": 1},
 	"refinery": {"ferrite": 60, "lumen": 20},
 	"dock":     {"ferrite": 60},
 	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
@@ -182,6 +185,7 @@ static func design_cost(d: Dictionary) -> Dictionary:
 		add_to(out, part_cost(c[0]))
 		if AMMO.has(c[0]):
 			add_to(out, AMMO[c[0]].cost, Supply.capacity(c[0]) if Supply.kind(c[0]) == "ammo" else 0.0)
+	add_to(out, part_cost("door"), Doorways.of_design(d).size())
 	return out
 
 

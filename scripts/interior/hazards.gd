@@ -77,8 +77,8 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			for t in s.fires.keys():
 				if randf() < FIRE_SPREAD_CHANCE:
 					var n: Vector3i = t + (Interior.FLAT + Interior.UPDOWN).pick_random()
-					# Closed doors hold fire back (FTL).
-					if Interior.walkable(s, n) and not s.fires.has(n) and not Interior.door_blocks(s, t, n):
+					# Walls and closed doors hold fire back (FTL); open doorways let it creep.
+					if not s.fires.has(n) and Interior.edge_open(s, t, n):
 						_set_fire(s, n, 0.6)
 		# Fire eats the room's air and dies without it.
 		var f: Dictionary = s.fires
@@ -116,7 +116,7 @@ static func _step_air(s: Node, delta: float) -> void:
 			continue
 		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 1, 0)]:
 			var n: Vector3i = t + d
-			if air.has(n) and not Interior.door_blocks(s, t, n):
+			if air.has(n) and Interior.edge_open(s, t, n):
 				var flow: float = (air[t] - air[n]) * clampf(O2_FLOW * delta, 0.0, 0.5)
 				air[t] -= flow
 				air[n] += flow
