@@ -96,12 +96,39 @@ func alive_on_ship() -> bool:
 ## Waits (sampling) until we have a ship again after a death.
 func wait_respawn(limit: float) -> bool:
 	var t := now_s()
+	var tried_y := false
 	while now_s() - t < limit:
-		if alive_on_ship() and ship() != null:
+		if me().get("ship", 0) != 0 and ship() != null:
 			return true
+		# Galaxy: back at base on foot. A player reads "Y: take a spare ship
+		# or join a teammate's crew", opens the shipyard and clicks a ship.
+		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null:
+			tried_y = true
+			await tap(KEY_Y)
+			await wait(1.0)
+			await shot("shipyard")
+			var picked := _click_button_starting(["Take spare", "Join "])
+			qa("shipyard", {"picked": picked})
+			if picked == "":
+				issue("after death in galaxy: the shipyard (Y) offers no spare ship and no crew to join")
+			await wait(1.0)
+			await tap(KEY_Y)
 		await tick("respawn")
 		await wait(0.25)
 	return false
+
+
+func _click_button_starting(prefixes: Array) -> String:
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Button and n.is_visible_in_tree() and not n.disabled:
+			for p in prefixes:
+				if str(n.text).begins_with(p):
+					n.emit_signal("pressed")
+					return n.text
+		stack.append_array(n.get_children())
+	return ""
 
 
 # --- Navigation on foot (a person walking with W and the mouse) -------------------
@@ -285,10 +312,12 @@ func phase_crew(secs: float) -> void:
 			await walk_to(spot, 15.0, "to_fire")
 			var t1 := now_s()
 			key(Keybinds.key("fix"), true)
-			while now_s() - t1 < 12.0 and (s.fires.has(spot) or s.breaches.has(spot)):
+			while now_s() - t1 < 12.0 and is_instance_valid(s) and (s.fires.has(spot) or s.breaches.has(spot)):
 				await get_tree().physics_frame
 				await tick("fix_hazard")
 			key(Keybinds.key("fix"), false)
+			if not is_instance_valid(s):
+				break
 			if s.fires.has(spot) or s.breaches.has(spot):
 				issue("holding R for 12 s at a fire/breach did not clear it")
 			else:
@@ -300,7 +329,7 @@ func phase_crew(secs: float) -> void:
 			await walk_to(tile_of_module(s, broken), 15.0, "to_repair")
 			var t2 := now_s()
 			key(Keybinds.key("fix"), true)
-			while now_s() - t2 < 8.0 and s.hp[broken] < s.max_hp[broken] * 0.95:
+			while now_s() - t2 < 8.0 and is_instance_valid(s) and s.alive and s.hp[broken] < s.max_hp[broken] * 0.95:
 				await get_tree().physics_frame
 				await tick("repair")
 			key(Keybinds.key("fix"), false)
@@ -324,8 +353,7 @@ func phase_crew(secs: float) -> void:
 		if me().get("carry", 0) > 0:
 			issue("still carrying a battery after pressing G at the system that wanted it")
 			await walk_to(tile_of_module(s, sink), 15.0, "carry")
-			await tap(Keybinds.key("use"))
-			await wait(0.4)
+			await plug()
 			if me().get("carry", 0) > 0:
 				break
 			continue
@@ -350,8 +378,7 @@ func phase_crew(secs: float) -> void:
 			issue("took a battery but nothing wants it any more")
 			continue
 		await walk_to(tile_of_module(s, sink), 15.0, "carry")
-		await tap(Keybinds.key("use"))
-		await wait(0.4)
+		await plug()
 		if me().get("carry", 0) == 0:
 			stats.cells_delivered += 1
 		else:
@@ -360,6 +387,140 @@ func phase_crew(secs: float) -> void:
 			if ctl()._on_pod_bay():
 				issue("G with a battery while standing IN the pod bay launches the (empty) pod instead of loading it: nothing happens, no message")
 	qa("phase", {"name": "crew", "secs": roundi(now_s() - t0)})
+
+
+## Steers in free flight like a hand on the mouse: pushes the aim toward a
+## world point, holds W. Returns the distance left.
+func steer_to(p: Vector3) -> float:
+	var s = ship()
+	if s == null:
+		return INF
+	# Mouse motion that turns the free-flight heading toward p (AIM_SENS
+	# radians per pixel), at most 60 px a frame like a quick hand.
+	var to: Vector3 = (p - s.global_position).normalized()
+	var want_yaw := atan2(-to.x, -to.z)
+	var want_pitch := asin(clampf(to.y, -1.0, 1.0))
+	var dyaw := wrapf(want_yaw - ctl()._head_yaw, -PI, PI)
+	var dpitch: float = want_pitch - ctl()._head_pitch
+	var e := InputEventMouseMotion.new()
+	e.relative = Vector2(-dyaw, -dpitch) / ctl().AIM_SENS
+	e.relative = e.relative.limit_length(60.0)
+	Input.parse_input_event(e)
+	return s.global_position.distance_to(p)
+
+
+## Galaxy: fly lane by lane toward the enemy home system, jumping with Space.
+func phase_travel(secs: float) -> void:
+	var gx = arena.galaxy
+	if gx == null or ship() == null:
+		return
+	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	if ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	var t0 := now_s()
+	var my_team: int = me().get("team", 0)
+	var goal := -1
+	for t in 4:
+		if t != my_team and gx.has_method("home_system"):
+			var h: int = gx.home_system(t)
+			if h >= 0 and h != gx.system_of(ship().global_position):
+				goal = h
+				break
+	var jumps := 0
+	key(KEY_W, true)
+	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
+		if not _enemies_near(1500.0).is_empty():
+			qa("contact", {"enemies": _enemies_near(1500.0).size(), "system": gx.system_of(ship().global_position)})
+			break
+		var here: int = gx.system_of(ship().global_position)
+		var r: Array = gx.route(here, goal) if goal >= 0 else []
+		if r.is_empty():
+			qa("travel", {"note": "at goal or no route", "here": here, "goal": goal})
+			break
+		var jp: Vector3 = gx.jump_point(here, r[0])
+		if _thrusters_empty(ship()):
+			stats["thrust_stalls"] = stats.get("thrust_stalls", 0) + 1
+			qa("thrust_stall", {"here": here, "dist": roundi(ship().global_position.distance_to(jp))})
+			await shot("thrust_stall")
+			key(KEY_W, false)
+			if _cruising:
+				_cruising = false
+				key(KEY_SPACE, false)
+			await phase_crew(40.0)
+			if not await go_sit("helm"):
+				break
+			key(KEY_W, true)
+			continue
+		var d := steer_to(jp)
+		# Hold Space to cruise while far from the jump point (a player reads
+		# "Fly to a jump point (X, 6.7 km)" and the F1 help says Space cruises).
+		var want_cruise := d > 1500.0
+		if want_cruise != _cruising:
+			_cruising = want_cruise
+			key(KEY_SPACE, want_cruise)
+		if now_s() - _last_travel_log > 10.0:
+			_last_travel_log = now_s()
+			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise")})
+		if gx.jump_allowed(ship()) == "":
+			if _cruising:
+				_cruising = false
+				key(KEY_SPACE, false)
+				await wait(0.3)
+			key(KEY_W, false)
+			await tap(KEY_SPACE)
+			var tj := now_s()
+			while now_s() - tj < 90.0 and gx.system_of(ship().global_position) == here and alive_on_ship():
+				await get_tree().physics_frame
+				await tick("jump_charge")
+			if gx.system_of(ship().global_position) != here:
+				jumps += 1
+				qa("jumped", {"from": here, "to": gx.system_of(ship().global_position), "charge_s": snappedf(now_s() - tj, 0.1)})
+				await shot("arrived")
+			else:
+				issue("Space at a jump point did not jump within 90 s (%s)" % gx.jump_allowed(ship()))
+				break
+			key(KEY_W, true)
+		await get_tree().physics_frame
+		await tick("travel")
+	key(KEY_W, false)
+	if _cruising:
+		_cruising = false
+		key(KEY_SPACE, false)
+	qa("phase", {"name": "travel", "secs": roundi(now_s() - t0), "jumps": jumps})
+
+
+func _thrusters_empty(s: Node) -> bool:
+	var any := false
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
+			any = true
+			if s.store[i] > 0.0:
+				return false
+	return any
+
+
+var _cruising := false
+var _last_travel_log := -99.0
+
+
+func _enemies_near(r: float) -> Array:
+	var out := []
+	for e in _enemies():
+		if ship() and e.global_position.distance_to(ship().global_position) < r:
+			out.append(e)
+	return out
+
+## Plugs the carried battery: hold G up to 4 s (the plug may be a hold).
+func plug() -> void:
+	var t0 := now_s()
+	key(Keybinds.key("use"), true)
+	while now_s() - t0 < 4.0 and me().get("carry", 0) > 0:
+		await get_tree().physics_frame
+		await tick("plug")
+	key(Keybinds.key("use"), false)
+	qa("plug", {"s": snappedf(now_s() - t0, 0.1), "ok": me().get("carry", 0) == 0})
+	await wait(0.2)
 
 
 func phase_gunner(secs: float) -> void:
@@ -404,7 +565,7 @@ func _run() -> void:
 	var round_n := 0
 	while now_s() < qa_secs:
 		round_n += 1
-		if not alive_on_ship() or ship() == null and walk_ship() == null:
+		if not alive_on_ship() or ship() == null and (walk_ship() == null or walk_ship().design.get("base", false)):
 			stats.deaths += 1
 			qa("dead", {"round": round_n})
 			await shot("dead")
@@ -414,6 +575,8 @@ func _run() -> void:
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
 		var e0 := _enemies().size()
+		if arena.galaxy != null and _enemies_near(1500.0).is_empty():
+			await phase_travel(minf(150.0, qa_secs - now_s()))
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs:
 			await phase_crew(minf(45.0, qa_secs - now_s()))

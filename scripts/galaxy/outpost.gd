@@ -9,8 +9,8 @@ class_name Outpost
 ## where a part type does not exist yet it is built as hull, so the shape and
 ## the inside stay the same either way.
 
-const REPAIR_RANGE := 1000.0     # metres
-const REPAIR_RATE := 10.0        # HP per second per damaged part
+const DOCK_GAP := 60.0          # metres of open space between hulls that counts as docked
+const REPAIR_RATE := 10.0        # HP per second, one part at a time (lobby "home_repair", 0 = off)
 const NAME := "Outpost"
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
@@ -75,7 +75,7 @@ static func design() -> Dictionary:
 					facing = FACINGS.get(code[1], "")
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
-	return {"name": NAME, "note": "Home base: holds the Core, repairs friendly ships within 1 km, shoots a bit.", "cells": cells, "base": true}
+	return {"name": NAME, "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per
