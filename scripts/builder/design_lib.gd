@@ -421,6 +421,46 @@ static func arc_dir_of(c: Array) -> Vector3:
 	return Vector3(signf(cen.x), 0, 0) if absf(cen.x) > absf(cen.z) else Vector3(0, 0, signf(cen.z))
 
 
+## Ship-local facing of a weapon entry, the same rule as Gunnery.gun_dir: the
+## builder's facing, else forward for pilot guns and outward for gunner seats.
+static func gun_dir_of(c: Array) -> Vector3:
+	if FACING_DIRS.has(c[5]):
+		return FACING_DIRS[c[5]]
+	if c[4] == "helm":
+		return Vector3.FORWARD
+	return arc_dir_of([c[0], c[1], c[2], c[3], c[4], "", c[6]])
+
+
+## Half-angle of a weapon's firing cone in degrees (180 = all round).
+static func gun_arc_deg(t: String) -> float:
+	var w: String = Defs.MODULES.get(t, {}).get("weapon", "")
+	return float(Defs.WEAPONS.get(w, {}).get("arc", 180.0))
+
+
+## True if a straight shot along the weapon's facing runs into one of the
+## ship's own parts (Cosmoteer: guns never fire through you). at maps every
+## covered cell to its entry index; ghosts do not block.
+static func gun_blocked(cells: Array, at: Dictionary, i: int) -> bool:
+	var c: Array = cells[i]
+	var own := {}
+	for p in covered(c):
+		own[p] = true
+	var sz := footprint(c[0], c[6])
+	var from := Vector3(c[1], c[2], c[3]) + Vector3(sz.x - 1, 0, sz.z - 1) * 0.5
+	var d := gun_dir_of(c)
+	var t := 0.4
+	while t < 80.0:
+		var p := from + d * t
+		t += 0.4
+		var q := Vector3i(roundi(p.x), roundi(p.y), roundi(p.z))
+		if own.has(q) or not at.has(q):
+			continue
+		var j: int = at[q]
+		if j != i and not (cells[j].size() > 7 and cells[j][7]):
+			return true
+	return false
+
+
 ## Rule checks (Cosmoteer's, on a 3D grid). Errors stop a ship from working;
 ## warnings are advice.
 static func check(d: Dictionary) -> Dictionary:
@@ -454,7 +494,10 @@ static func check(d: Dictionary) -> Dictionary:
 				errors.append("The only %s is a ghost: build at least one for real." % ("reactor" if cf == "reactor" else "helm"))
 				break
 	if n.get("thruster", 0) == 0:
-		errors.append("No thrusters: it cannot move.")
+		if n.get("dock", 0) > 0:
+			warnings.append("No thrusters: this is a base (it has a dock), it stays where it is.")
+		else:
+			errors.append("No thrusters: it cannot move.")
 	var deck := 0
 	for c in cells:
 		if c[2] == 0 and c[0] != "armor":
@@ -481,6 +524,11 @@ static func check(d: Dictionary) -> Dictionary:
 		var loose := cells.size() - seen.size()
 		if loose > 0:
 			errors.append("%d part(s) not connected to the helm (they would break off)." % loose)
+	# Guns that face into their own hull cannot fire straight ahead.
+	for i in cells.size():
+		var c: Array = cells[i]
+		if is_weapon(c[0]) and gun_arc_deg(c[0]) < 180.0 and not (c.size() > 7 and c[7]) and gun_blocked(cells, at, i):
+			warnings.append("%s at %d,%d,%d faces into its own hull: turn it (F) or move it to the edge." % [c[0].capitalize(), c[1], c[2], c[3]])
 	# The heart and the brain: warn when exposed on the outer hull.
 	for c in cells:
 		if Defs.family(c[0]) in ["helm", "bridge", "command", "reactor"]:

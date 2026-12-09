@@ -29,8 +29,9 @@ const CATEGORIES := [
 	["Structure", ["hull", "armor"]],
 	["Command", ["helm", "bridge", "command"]],
 	["Power & drive", ["reactor", "reactor_l", "thruster", "thruster_l", "jump", "jump_l"]],
-	["Defence", ["shield", "shield_l", "pd", "ward"]],
-	["Weapons", ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "tractor"]],
+	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
+	["Weapons", ["laser_lite", "laser", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
+		"rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "tractor"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "firebomb", "breachbomb", "probe", "probe2", "charge", "ram"]],
 	["Crew & sensors", ["clone", "medbay", "drones", "scanner", "deep_scanner"]],
@@ -38,13 +39,16 @@ const CATEGORIES := [
 ]
 const HIDDEN_PARTS := ["vault"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
-	"thruster": "Thruster", "shield": "Shield", "laser": "Laser", "cannon": "Cannon", "rocket": "Rockets",
+	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
 	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "cargo": "Cargo bay",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
-	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
+	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
+	"laser_lite": "Cheap laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
+	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
+	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
 const PART_HELP := {
 	"hull": "Corridor cell: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it. The auto skin lays it for you.",
@@ -57,9 +61,19 @@ const PART_HELP := {
 	"thruster_l": "Big thruster (2x2): 44 thrust, more than four small ones. Needs 2 clear cells behind.",
 	"shield": "200 HP arc, 80 degrees each side of its facing. Works through hull. Regrows after 1.5 s without hits.",
 	"shield_l": "Big shield (2x2): 700 HP arc that regrows fast. Must sit on the OUTER hull with nothing in front of its face.",
-	"laser": "3 x 30 damage volley every 5 s. Half damage on shields.",
-	"cannon": "120 damage every 8 s, splash. Strong against shields.",
-	"rocket": "180 damage homing rocket every 12 s. Point defence can shoot it.",
+	"laser_lite": "Cheap and a bit wild. Half damage on shields, armour shrugs it off.",
+	"laser": "Fast, accurate bolts. Half damage on shields, armour shrugs them off.",
+	"laser_m": "Two synced barrels: more damage per cell and per value than two lasers.",
+	"laser_l": "Lance: heavy bolts that burn through a part each. Narrow cone.",
+	"cannon_lite": "Cheap, a bit wild, no pierce. Strong against shields. Uses shells.",
+	"cannon": "Shells punch through a part and splash. Strong against shields. Uses shells.",
+	"cannon_m": "Big shells that punch through two parts. Uses shells.",
+	"cannon_l": "Deck cannon: top deck turret, huge cone, punches through three parts. Uses shells.",
+	"rocket_lite": "Cheap unguided rocket. Point defence can shoot it.",
+	"rocket": "Homing rocket with a big blast. Point defence can shoot it.",
+	"rocket_m": "A salvo of three homing missiles: swamps point defence.",
+	"rocket_l": "One slow, tough, huge missile. Hard to shoot down, wrecks a whole area.",
+	"pd_l": "Flak (2 cells): longer reach, every burst hurts all missiles, pods and probes near it.",
 	"pd": "Shoots down rockets, bombs and boarding pods nearby.",
 	"clone": "Respawn point for dead crew.",
 	"medbay": "Heals crew standing in it.",
@@ -339,6 +353,42 @@ func _faces(t: String) -> bool:
 	return Defs.family(t) == "shield" or DesignLib.is_weapon(t)
 
 
+func _entry(a: Vector3i, e: Array) -> Array:
+	return [e[0], a.x, a.y, a.z, e[1], e[2], e[3], e[4]]
+
+
+## True if the weapon anchored at a would fire straight into one of our own
+## parts (the same test the game uses; ghosts do not block).
+func _gun_blocked(a: Vector3i) -> bool:
+	var e: Array = cells[a]
+	if DesignLib.gun_arc_deg(e[0]) >= 180.0:
+		return false
+	var sz := DesignLib.footprint(e[0], e[3])
+	var from := Vector3(a) + Vector3(sz.x - 1, 0, sz.z - 1) * 0.5
+	var d := DesignLib.gun_dir_of(_entry(a, e))
+	var t := 0.4
+	while t < 80.0:
+		var p := from + d * t
+		t += 0.4
+		var q := Vector3i(roundi(p.x), roundi(p.y), roundi(p.z))
+		if not _owner.has(q) or _owner[q] == a:
+			continue
+		if not cells[_owner[q]][4]:
+			return true
+	return false
+
+
+## Weapon firing cone in the grid: centred on the gun, its half-angle from
+## Defs.WEAPONS "arc". Up/down guns and all-round ones (PD) draw none.
+func _gun_fan(a: Vector3i, e: Array, radius: float, c: Color) -> void:
+	var arc := DesignLib.gun_arc_deg(e[0])
+	var d := DesignLib.gun_dir_of(_entry(a, e))
+	if arc >= 180.0 or absf(d.y) > 0.5:
+		return
+	var sz := DesignLib.footprint(e[0], e[3])
+	_fan(_cell_rect(a, sz).get_center(), Vector2(d.x, d.z), deg_to_rad(arc), radius, c)
+
+
 func _part_facing(p: Vector3i, e: Array) -> Vector3:
 	if Defs.family(e[0]) != "shield" and not (DesignLib.is_weapon(e[0]) and e[2] != ""):
 		return Vector3.ZERO
@@ -506,6 +556,35 @@ func _draw_arcs() -> void:
 				im.surface_set_color(Color(ARC_COLOR, ARC_COLOR.a * (1.6 if big else 1.0)))
 				im.surface_add_vertex(v + Vector3(0, layer - 0.47, 0))
 	if any:
+		im.surface_end()
+	# Weapon cones, centred on each gun just above its deck: yellow can fire,
+	# vermillion faces into its own hull.
+	var guns := false
+	for p in cells:
+		var e: Array = cells[p]
+		if not DesignLib.is_weapon(e[0]) or e[4]:
+			continue
+		var arc := DesignLib.gun_arc_deg(e[0])
+		var gd := DesignLib.gun_dir_of(_entry(p, e))
+		if arc >= 180.0 or absf(gd.y) > 0.5:
+			continue
+		if not guns:
+			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+			guns = true
+		var bad := _gun_blocked(p)
+		var col := Color(BAD_COLOR, 0.22) if bad else Color(WARN, 0.09)
+		var sz := DesignLib.footprint(e[0], e[3])
+		var cen := Vector3(p) + Vector3(sz.x - 1, 0, sz.z - 1) * 0.5 + Vector3(0, 0.55, 0)
+		var a0 := atan2(gd.x, -gd.z)
+		var hw := deg_to_rad(arc)
+		var rr := r * (0.4 if bad else 0.75)
+		for k in 16:
+			var t0 := a0 - hw + 2.0 * hw * k / 16
+			var t1 := a0 - hw + 2.0 * hw * (k + 1) / 16
+			for v in [Vector3.ZERO, Vector3(sin(t0), 0, -cos(t0)) * rr, Vector3(sin(t1), 0, -cos(t1)) * rr]:
+				im.surface_set_color(col)
+				im.surface_add_vertex(cen + v)
+	if guns:
 		im.surface_end()
 	_arcs.mesh = im
 
@@ -1052,6 +1131,23 @@ func _cat_parts(i: int) -> Array:
 	return _categories()[i][1]
 
 
+## One line of firing numbers, read from Defs.WEAPONS so it never goes stale.
+func _weapon_facts(t: String) -> String:
+	var wn: String = Defs.MODULES.get(t, {}).get("weapon", "")
+	if not Defs.WEAPONS.has(wn) or Defs.WEAPONS[wn].get("kind", "") != "":
+		return ""
+	var w: Dictionary = Defs.WEAPONS[wn]
+	var shots := int(w.get("burst", 1)) * int(w.get("barrels", 1))
+	var dmg := "%d x %d" % [shots, int(w.damage)] if shots > 1 else "%d" % int(w.damage)
+	var arc := float(w.get("arc", 180.0))
+	var cone := "all round" if arc >= 180.0 else "cone %d deg" % int(arc * 2.0)
+	var pierce := int(w.get("pierce", 0))
+	var txt := "%s damage every %s s, %s, %d m" % [dmg, str(w.charge), cone, int(w.range)]
+	if pierce > 0:
+		txt += ", pierces %d" % pierce
+	return "[color=#f0e442]%s[/color]\n" % txt
+
+
 func _pname(t: String) -> String:
 	return PART_NAMES.get(t, t.capitalize())
 
@@ -1500,7 +1596,7 @@ func _set_tool(t: String) -> void:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
 		facts.append("power %.0f/min" % DesignLib.power_draw(t))
-	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s" % [_pname(t), "   ".join(facts), PART_HELP.get(t, "")]
+	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), PART_HELP.get(t, "")]
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
 	_say(_pname(t) + ": " + PART_HELP.get(t, ""))
@@ -1771,6 +1867,12 @@ func _draw_editor() -> void:
 		if Defs.family(e[0]) == "shield":
 			var dir := DesignLib.arc_dir_of([e[0], a.x, a.y, a.z, e[1], e[2], e[3], e[4]])
 			_fan(o, Vector2(dir.x, dir.z), deg_to_rad(Defs.SHIELD_ARC_DEG), reach * cs * (1.15 if e[0] != "shield" else 1.0), Color(0.6, 0.5, 1.0, 0.07))
+		elif DesignLib.is_weapon(e[0]):
+			var hot: bool = _hover_ok and _owner.get(_hover, Vector3i(9999, 0, 0)) == a
+			if _gun_blocked(a):
+				_gun_fan(a, e, reach * cs * 0.5, Color(BAD_COLOR, 0.16 if hot else 0.08))
+			else:
+				_gun_fan(a, e, reach * cs * 0.75, Color(WARN, 0.2 if hot else 0.04))
 
 	# Parts on this deck.
 	for a in cells:
@@ -1806,9 +1908,14 @@ func _draw_editor() -> void:
 	if _hover_ok:
 		var sz := DesignLib.footprint(tool, rot)
 		var f := facing if _faces(tool) else ""
+		var gun_reach := 3.0
+		for p in _owner:
+			gun_reach = maxf(gun_reach, Vector2(p.x, p.z).length() + 3.0)
 		for k in _sym(_hover, sz, f):
 			var ok := _fits(k[0], sz)
 			var r := _cell_rect(k[0], sz)
+			if DesignLib.is_weapon(tool):
+				_gun_fan(k[0], [tool, seat, k[1], rot, false], gun_reach * cs * 0.75, Color(WARN, 0.1))
 			ed.draw_rect(r, Color(OK_COLOR if ok else BAD_COLOR, 0.22))
 			var ic: Texture2D = _icons.get(tool)
 			if ic:
@@ -1885,14 +1992,23 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 			ed.draw_string(ThemeDB.fallback_font, tag + Vector2(-_ed_cs * 0.09, _ed_cs * 0.1), SEAT_DIGIT.get(e[1], "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, int(_ed_cs * 0.3), sc)
 		else:
 			ed.draw_circle(tag, _ed_cs * 0.12, sc)
-	if _faces(t) and (Defs.family(t) == "shield" or e[2] != ""):
-		var d: Vector3 = DesignLib.arc_dir_of([t, a.x, a.y, a.z, e[1], e[2], e[3], e[4]]) if Defs.family(t) == "shield" else DesignLib.FACING_DIRS.get(e[2], Vector3.FORWARD)
+	if _faces(t) and (Defs.family(t) == "shield" or DesignLib.is_weapon(t)):
+		var shield := Defs.family(t) == "shield"
+		var d: Vector3 = DesignLib.arc_dir_of(_entry(a, e)) if shield else DesignLib.gun_dir_of(_entry(a, e))
+		var bad: bool = not shield and not e[4] and cells.has(a) and _gun_blocked(a)
+		var acol := Color(BAD_COLOR, 0.95) if bad else Color(1, 1, 1, 0.8 if (shield or e[2] != "") else 0.45)
 		var c := r.get_center()
 		var v := Vector2(d.x, d.z)
 		if v.length() > 0.1:
 			var tip := c + v * minf(r.size.x, r.size.y) * 0.5
-			ed.draw_line(c, tip, Color(1, 1, 1, 0.8), 2.0)
-			ed.draw_circle(tip, 3.0, Color(1, 1, 1, 0.9))
+			ed.draw_line(c, tip, acol, 3.0 if bad else 2.0)
+			ed.draw_circle(tip, 4.0 if bad else 3.0, acol)
+		elif not shield:
+			# Up or down: a ring (up) or a dot (down) in the middle of the part.
+			if d.y > 0.0:
+				ed.draw_arc(c, minf(r.size.x, r.size.y) * 0.22, 0, TAU, 16, acol, 2.0)
+			else:
+				ed.draw_circle(c, 3.0, acol)
 
 
 func _hatch(r: Rect2, c: Color) -> void:
@@ -2217,8 +2333,22 @@ func _selftest() -> void:
 	_rebuild_owner()
 	if not DesignLib.check(_design()).errors.any(func(e): return "Big shield" in e):
 		fails.append("a buried big shield was not flagged")
-	# Shift+drag fills a rectangle; Ctrl+arrow moves the whole ship.
+	# A gun facing into its own hull is flagged in the grid and by the check;
+	# turned to open space it is fine.
 	mirror = false
+	cells[Vector3i(9, 0, 0)] = ["laser", "gun1", "left", 0, false]
+	cells[Vector3i(8, 0, 0)] = ["hull", "", "", 0, false]
+	_rebuild_owner()
+	if not _gun_blocked(Vector3i(9, 0, 0)) or not DesignLib.check(_design()).warnings.any(func(w): return "faces into its own hull" in w):
+		fails.append("a gun facing into its own hull was not flagged")
+	cells[Vector3i(9, 0, 0)][2] = "right"
+	_rebuild_owner()
+	if _gun_blocked(Vector3i(9, 0, 0)):
+		fails.append("a gun facing open space was flagged")
+	cells.erase(Vector3i(9, 0, 0))
+	cells.erase(Vector3i(8, 0, 0))
+	_rebuild_owner()
+	# Shift+drag fills a rectangle; Ctrl+arrow moves the whole ship.
 	_set_tool("cargo")
 	_fill_rect(Vector3i(-8, 0, 6), Vector3i(-7, 0, 7), true)
 	if not (cells.has(Vector3i(-8, 0, 6)) and cells.has(Vector3i(-7, 0, 7))):
