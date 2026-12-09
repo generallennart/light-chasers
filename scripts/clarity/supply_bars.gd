@@ -119,7 +119,8 @@ func _process(delta: float) -> void:
 	var h := ROW_H * _rows.size() + 22.0 + (18.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
-	position = Vector2(p.position.x, p.position.y - h - 6.0)
+	# Above the seat line ("Ship  PILOT  F leave seat") that sits on the panel.
+	position = Vector2(p.position.x, p.position.y - h - 34.0)
 	queue_redraw()
 
 
@@ -165,7 +166,7 @@ func _row(r: Rect2, row: Array, lv: int) -> void:
 	var total := 0
 	for p in parts:
 		total += maxi(p[1], 1)
-	var x0 := r.position.x + 96.0
+	var x0 := r.position.x + maxf(96.0, 24.0 + _font.get_string_size(row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 	var avail := r.end.x - x0 - 4.0 * (parts.size() - 1)
 	var bw := clampf(avail / maxf(total, 1.0) - 2.0, 3.0, 16.0)
 	var x := x0

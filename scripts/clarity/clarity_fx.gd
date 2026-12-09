@@ -220,7 +220,11 @@ func _update_arcs() -> void:
 			var mi: MeshInstance3D = list[a][0]
 			var mat: StandardMaterial3D = list[a][1]
 			mi.visible = s.alive and frac > 0.01
-			mat.albedo_color = Color(0.55, 0.5, 1.0, 0.03 + 0.11 * frac).lerp(Color(1, 1, 1, 0.6), flash * 0.7)
+			# Only a faint whole-arc lift on a hit; the hit itself is a local
+			# hex ripple (_shield_ripple), not a ballooning sphere.
+			# Calm: a faint veil (many arcs together must not read as one big
+			# purple balloon); strength shows on the panels and on each hit.
+			mat.albedo_color = Color(0.55, 0.5, 1.0, 0.012 + 0.035 * frac).lerp(Color(0.8, 0.78, 1.0, 0.12), flash * 0.5)
 
 
 func _make_arc(s: Node, a: int) -> Array:
@@ -358,6 +362,8 @@ func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, 
 		_add_to_volley(kind, s, module, dmg, broke)
 	if not Clarity.trails:
 		return
+	if kind == arena.IMPACT_SHIELD and s:
+		_shield_ripple(s, pos, broke)
 	if kind == arena.IMPACT_HULL and s and module >= 0:
 		_pin(s, s.cell_pos(module), col, broke)
 	if broke and kind == arena.IMPACT_HULL and s:
@@ -390,6 +396,65 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	tw.tween_interval(PIN_TIME * 0.6)
 	tw.tween_property(mat, "albedo_color:a", 0.0, PIN_TIME * 0.4)
 	tw.tween_callback(root.queue_free)
+
+
+const RIPPLE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform float t = 0.0;
+uniform vec4 col : source_color = vec4(0.62, 0.55, 1.0, 1.0);
+// Distance to the nearest hex-cell edge (pointy hexes, unit cell).
+float hex_edge(vec2 p) {
+	vec2 r = vec2(1.0, 1.732);
+	vec2 h = r * 0.5;
+	vec2 a = mod(p, r) - h;
+	vec2 b = mod(p - h, r) - h;
+	vec2 g = dot(a, a) < dot(b, b) ? a : b;
+	g = abs(g);
+	return 0.5 - max(dot(g, normalize(vec2(1.0, 1.732))), g.x);
+}
+void fragment() {
+	vec2 uv = UV * 2.0 - 1.0;
+	float d = length(uv);
+	float front = t * 0.95;
+	float ring = smoothstep(0.22, 0.0, abs(d - front));
+	float hex = 1.0 - smoothstep(0.0, 0.07, hex_edge(uv * 5.0));
+	float fade = (1.0 - t) * (1.0 - smoothstep(0.85, 1.0, d));
+	float core = smoothstep(0.35, 0.0, d) * (1.0 - t) * 0.6;
+	ALBEDO = col.rgb;
+	ALPHA = clamp((ring * (0.35 + 0.65 * hex) + core) * fade, 0.0, 1.0);
+}
+"""
+static var _ripple_shader: Shader
+
+
+## Shield hit: a short hex ripple on the shield surface at the hit point
+## (<= 0.4 s), so you see WHERE the arc took it without a big sphere.
+func _shield_ripple(s: Node, pos: Vector3, broke: bool) -> void:
+	if _ripple_shader == null:
+		_ripple_shader = Shader.new()
+		_ripple_shader.code = RIPPLE_SHADER
+	var q := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	var size: float = (9.0 if broke else 6.0) * Clarity.FX
+	qm.size = Vector2(size, size)
+	q.mesh = qm
+	var mat := ShaderMaterial.new()
+	mat.shader = _ripple_shader
+	if broke:
+		mat.set_shader_parameter("col", Color(0.85, 0.8, 1.0))
+	q.material_override = mat
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.add_child(q)
+	var n: Vector3 = (pos - s.global_position)
+	if n.length() < 0.01:
+		n = Vector3.UP
+	n = n.normalized()
+	q.global_position = pos
+	q.global_basis = Basis.looking_at(n, Vector3.UP if absf(n.y) < 0.95 else Vector3.RIGHT)
+	var tw := q.create_tween()
+	tw.tween_method(func(v: float): mat.set_shader_parameter("t", v), 0.0, 1.0, 0.6 if broke else 0.4)
+	tw.tween_callback(q.queue_free)
 
 
 ## A broken part throws chunks in the ship's colour.
