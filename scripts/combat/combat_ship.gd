@@ -124,6 +124,9 @@ var shield_hit_time := -10.0
 var shield_mods: PackedInt32Array = []
 var shield_arc_hp: PackedFloat32Array = []
 var _arc_delay: PackedFloat32Array = []
+## Whole seconds left until each broken shield reboots (0 = up or not
+## rebooting), synced; read with shield_reboot_left(a).
+var reboot_bytes: PackedByteArray = []
 ## Interior state packed for the network (a dictionary each was too big).
 var air_bytes: PackedByteArray = []:
 	set(v):
@@ -535,7 +538,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end"]:
 		cfg.add_property(NodePath("." + p))
@@ -820,6 +823,11 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		shield_max += amax
 		_arc_delay[a] -= delta
+		var rb: int = clampi(ceili(_arc_delay[a]), 0, 255) if shield_arc_hp[a] <= 0.0 else 0
+		if reboot_bytes.size() != shield_mods.size():
+			reboot_bytes.resize(shield_mods.size())
+		if reboot_bytes[a] != rb:
+			reboot_bytes[a] = rb
 		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < amax:
 			# Regeneration spends the generator's own battery (Supply).
 			var regen: float = Supply.shield_draw(self, shield_mods[a], minf(float(sdef.regen) * delta, amax - shield_arc_hp[a]))
@@ -1521,6 +1529,12 @@ func arc_dir(a: int) -> Vector3:
 ## Shields are physical (Cosmoteer): generator a projects a spherical cap of
 ## radius shield_reach(a) around its own centre, shield_half(a) degrees either
 ## side of arc_dir(a). Parts outside the cap are bare.
+## Seconds until broken shield arc a comes back (whole seconds, synced);
+## 0 when it is up or simply recharging.
+func shield_reboot_left(a: int) -> float:
+	return float(reboot_bytes[a]) if a < reboot_bytes.size() else 0.0
+
+
 func shield_reach(a: int) -> float:
 	return float(Defs.MODULES[types[shield_mods[a]]].get("reach", 6.0)) * CELL
 

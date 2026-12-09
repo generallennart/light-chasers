@@ -390,6 +390,8 @@ func _run() -> void:
 	_check(sh.shield_blocks(past + sgd * 80.0, past - sgd * 80.0).is_empty(), "a shot passing beside the shield surface is not stopped")
 	sh.damage_shield(sh.shield_arc_hp[0] + 1.0, 0)
 	_check(sh.shield_arc_hp[0] <= 0.0 and sh._arc_delay[0] >= Defs.SHIELD_REBOOT_TIME - 0.1, "a broken shield stays down for its reboot time")
+	await _frames(2)
+	_check(sh.shield_reboot_left(0) >= Defs.SHIELD_REBOOT_TIME - 1.0, "the reboot countdown is readable for the HUD")
 	_check(sh.shield_blocks(sg + sgd * (sreach + 30.0), sg).is_empty(), "a broken shield stops nothing")
 	sh.queue_free()
 	arena.ships.erase(sh.ship_id)

@@ -128,7 +128,12 @@ static func _best_side(ship: Node) -> Vector3:
 		if absf(f.y) > 0.5:
 			continue  # Up/down guns bear on anything level enough anyway.
 		var k := Vector3(roundf(f.x), 0.0, roundf(f.z))
-		score[k] = score.get(k, 0.0) + float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+		var v: float = float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+		# Broadside rhythm (Cosmoteer bots): a side whose guns are loaded and
+		# charged counts double, so the ship turns to fire it, then swings back.
+		if ship.cooldown[i] <= 1.0 and ShipSystems.shots_left(ship, i).x > 0:
+			v *= 2.0
+		score[k] = score.get(k, 0.0) + v
 	var best := Vector3(0, 0, -1)
 	var best_v: float = score.get(best, 0.0) * 1.15  # Ties: keep the nose.
 	for k in score:
