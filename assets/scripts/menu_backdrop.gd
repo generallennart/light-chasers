@@ -6,14 +6,14 @@ extends SubViewportContainer
 ##   add_child(MenuBackdrop.new())   (full rect, behind the menu panels)
 
 const ShipScript := preload("res://scripts/combat/combat_ship.gd")
-const FLEET := [["Vanguard", 0, Vector3(0, 0, 0)], ["Ranger", 0, Vector3(-26, 4, 20)],
-	["Lancer", 0, Vector3(24, -5, 16)]]
+const FLEET := [["Vanguard", 0, Vector3(0, 0, 0)], ["Ranger", 0, Vector3(-12, 5, 24)],
+	["Lancer", 0, Vector3(4, -7, 24)]]
 const MOOD := "common"
 const SEED := 11
 
 ## Where on screen the fleet sits, in -1..1 of the half screen (x right, y up),
 ## so the menu can keep its panels clear of it. (0.5, 0) = right half.
-@export var focus := Vector2(0.5, -0.1)
+@export var focus := Vector2(0.7, -0.1)
 
 var _cam: Camera3D
 var _t := 0.0
@@ -44,6 +44,9 @@ func _ready() -> void:
 		s.set_physics_process(false)
 		for l in s.find_children("*", "Label3D", true, false):
 			l.visible = false   # no name plates in the backdrop
+		var sh = s.get("_shield_mesh")
+		if sh is Node3D:
+			sh.visible = false   # no shield bubbles either
 	_cam = Camera3D.new()
 	_cam.fov = 42
 	_cam.far = 20000

@@ -35,6 +35,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = Art.ui_theme()   # visible check boxes (art)
 	var bg := ColorRect.new()
 	bg.color = Color("0b0f1a")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
