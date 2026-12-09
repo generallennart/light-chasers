@@ -1,0 +1,431 @@
+class_name CrewArt
+## Crew avatar v2 (elbows, knees, hand sockets, work poses), hand props and
+## supply fixtures (cell rack, cell socket). Called through the Art wrappers.
+## Models: assets/models/crew/crew.glb (make_crew.py), assets/models/props/
+## (make_props.py). Metres, -Z = forward.
+
+const CREW_PATH := "res://assets/models/crew/crew.glb"
+const PROP_DIR := "res://assets/models/props/"
+const AVATAR_SCALE := 1.2
+const ENERGY := Color("8ccbff")       # same as the supply bars
+const WANT := Color("f0b030")         # amber "needs one" (never red/green)
+const PULSE_SHADER := preload("res://assets/shaders/pulse_glow.gdshader")
+
+# Absolute pivots from make_crew.py (Godot axes, body centre = origin).
+const PIVOTS := {
+	"torso": Vector3.ZERO,
+	"arm_l": Vector3(-0.29, 0.42, 0), "arm_r": Vector3(0.29, 0.42, 0),
+	"fore_l": Vector3(-0.29, 0.13, 0), "fore_r": Vector3(0.29, 0.13, 0),
+	"leg_l": Vector3(-0.1, -0.2, 0), "leg_r": Vector3(0.1, -0.2, 0),
+	"shin_l": Vector3(-0.1, -0.55, 0), "shin_r": Vector3(0.1, -0.55, 0),
+}
+const PARENT := {"torso": "upper", "arm_l": "upper", "arm_r": "upper",
+	"fore_l": "arm_l", "fore_r": "arm_r", "leg_l": "root", "leg_r": "root",
+	"shin_l": "leg_l", "shin_r": "leg_r"}
+const UPPER_PIVOT := Vector3(0, -0.15, 0)   # waist: leaning bends here
+
+static var _crew: Dictionary = {}     # name -> mesh
+static var _props: Dictionary = {}    # prop -> {suffix: mesh}
+
+
+static func _load_crew() -> void:
+	if not _crew.is_empty() or not ResourceLoader.exists(CREW_PATH):
+		return
+	var sc: Node = (load(CREW_PATH) as PackedScene).instantiate()
+	for n in sc.find_children("*", "MeshInstance3D", true, false):
+		_crew[str(n.name)] = n.mesh
+	sc.free()
+
+
+static var _outlines: Dictionary = {}   # mesh -> outline mesh
+
+
+## Dark ink shell: an outline mesh with merged normals (Mesh.create_outline),
+## so flat-shaded boxes get one closed line instead of broken shards.
+static func _ink(team: int) -> StandardMaterial3D:
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.cull_mode = BaseMaterial3D.CULL_BACK   # create_outline flips winding
+	ink.albedo_color = Clarity.hull(team).darkened(0.7)
+	return ink
+
+
+static func _outline(mi: MeshInstance3D, ink: Material, margin := 0.018) -> void:
+	if not _outlines.has(mi.mesh):
+		_outlines[mi.mesh] = mi.mesh.create_outline(margin)
+	var o := MeshInstance3D.new()
+	o.name = "ink"
+	o.mesh = _outlines[mi.mesh]
+	o.material_override = ink
+	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(o)
+
+
+## Returns {root, upper, torso, torso_metal, visor, arm_l/r, fore_l/r, leg_l/r,
+## shin_l/r, hand_l, hand_r, carry, shoulder}. hand_*, carry and shoulder are Marker3D sockets:
+## add a prop as a child to hold it (Art.avatar_hold does that).
+static func avatar(team: int) -> Dictionary:
+	_load_crew()
+	var ink := _ink(team)
+	var suit := StandardMaterial3D.new()
+	suit.vertex_color_use_as_albedo = true
+	suit.albedo_color = Color(0.6, 0.6, 0.6).lerp(Clarity.hull(team), 0.18)
+	suit.roughness = 0.8
+	var plates := Art.body_material(Clarity.hull(team))
+	var glow := Art.glow_material(team)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.05, 0.07, 0.1)
+	glass.metallic = 0.7
+	glass.roughness = 0.12
+	glass.rim_enabled = true
+	glass.rim = 0.6
+	glass.emission_enabled = true
+	glass.emission = Clarity.glow(team) * 0.25
+	var root := Node3D.new()
+	root.name = "Crew"
+	root.scale = Vector3.ONE * AVATAR_SCALE
+	root.position.y = 0.9 * (AVATAR_SCALE - 1.0)
+	var upper := Node3D.new()
+	upper.name = "upper"
+	upper.position = UPPER_PIVOT
+	root.add_child(upper)
+	var out := {"root": root, "upper": upper}
+	var abs_of := {"root": Vector3.ZERO, "upper": UPPER_PIVOT}
+	for part in ["torso", "arm_l", "arm_r", "fore_l", "fore_r", "leg_l", "leg_r", "shin_l", "shin_r"]:
+		var node := Node3D.new()
+		node.name = part
+		var par: String = PARENT[part]
+		node.position = PIVOTS[part] - abs_of[par]
+		abs_of[part] = PIVOTS[part]
+		(out[par] as Node3D).add_child(node)
+		out[part] = node
+		for suf in ["", "__p", "__g", "__v"]:
+			if not _crew.has(part + suf):
+				continue
+			var mi := MeshInstance3D.new()
+			mi.name = part + suf
+			mi.mesh = _crew[part + suf]
+			mi.material_override = {"": suit, "__p": plates, "__g": glow, "__v": glass}[suf]
+			node.add_child(mi)
+			if suf in ["", "__p"]:
+				_outline(mi, ink)
+	# Old names (avatar v1 callers bob these): torso = plates, visor = glow.
+	out["torso_metal"] = out.torso
+	out["visor"] = out.torso
+	for side in ["l", "r"]:
+		var h := Marker3D.new()
+		h.name = "hand_" + side
+		h.position = Vector3(0, -0.33, -0.04)
+		(out["fore_" + side] as Node3D).add_child(h)
+		out["hand_" + side] = h
+	var carry := Marker3D.new()
+	carry.name = "carry"
+	carry.position = Vector3(0, 0.28, -0.36)    # in front of the chest, under "upper"
+	upper.add_child(carry)
+	out["carry"] = carry
+	# Load on the right shoulder, beside the helmet: reads from behind and above
+	# (the close crew camera), like Cosmoteer crew carrying their load up high.
+	var sh := Marker3D.new()
+	sh.name = "shoulder"
+	sh.position = Vector3(0.27, 0.86, 0.04)
+	upper.add_child(sh)
+	out["shoulder"] = sh
+	return out
+
+
+## phase: radians, advance by speed * delta * 7 (also drives work motions).
+## amount: walk 0..1 (legs swing), except mode "plug" where it is how far
+## the arm has pushed the cell in (0..1) and the legs stand.
+## modes: "" (walk/idle), "carry" (both hands on the carry socket), "plug",
+## "repair" (tool in hand_r, working at chest height), "extinguish", "sit",
+## "shoulder" (load on the right shoulder socket, right hand steadying it).
+static func avatar_pose(av: Dictionary, phase: float, amount: float, mode := "") -> void:
+	if not av.has("upper"):
+		return
+	var walk := 0.0 if mode in ["plug", "sit"] else clampf(amount, 0.0, 1.0)
+	var s := sin(phase) * 0.6 * walk
+	var c := cos(phase)
+	_rx(av, "leg_l", s)
+	_rx(av, "leg_r", -s)
+	_rx(av, "shin_l", -0.85 * walk * maxf(0.0, c) - 0.05)
+	_rx(av, "shin_r", -0.85 * walk * maxf(0.0, -c) - 0.05)
+	var up: Node3D = av.upper
+	up.position = UPPER_PIVOT + Vector3(0, absf(sin(phase)) * 0.035 * walk, 0)
+	up.rotation = Vector3(-0.05 * walk, 0, 0)
+	# arms: default swing
+	var arm_l := -s * 0.8
+	var arm_r := s * 0.8
+	var fore_l := 0.25 + 0.2 * walk
+	var fore_r := fore_l
+	var z_l := 0.0
+	var z_r := 0.0
+	match mode:
+		"carry":
+			arm_l = 0.5; arm_r = 0.5; fore_l = 1.1; fore_r = 1.1
+			z_l = 0.14; z_r = -0.14
+		"shoulder":
+			# right hand up steadying the load, left arm swings with the walk
+			arm_r = 2.75; fore_r = 1.25; z_r = -0.08
+			arm_l = -s * 0.8
+		"plug":
+			var k := clampf(amount, 0.0, 1.0)
+			up.rotation.x = -0.12 - 0.28 * k
+			arm_r = 0.9 + 0.55 * k; fore_r = 0.75 * (1.0 - k) + 0.05
+			arm_l = 0.6; fore_l = 1.0; z_l = 0.14; z_r = -0.08
+		"repair":
+			up.rotation.x = -0.14
+			arm_r = 1.05 + sin(phase * 1.6) * 0.12; fore_r = 0.55
+			arm_l = 0.7 + sin(phase * 1.6 + 1.2) * 0.06; fore_l = 1.0; z_l = 0.1; z_r = -0.06
+		"extinguish":
+			up.rotation.x = -0.08
+			up.rotation.y = sin(phase * 0.5) * 0.3
+			arm_r = 0.95; fore_r = 0.45; arm_l = 0.35; fore_l = 1.25; z_l = 0.18; z_r = -0.05
+		"sit":
+			_rx(av, "leg_l", PI / 2.0)
+			_rx(av, "leg_r", PI / 2.0)
+			_rx(av, "shin_l", -PI / 2.0)
+			_rx(av, "shin_r", -PI / 2.0)
+			arm_l = 0.8; arm_r = 0.8; fore_l = 0.7; fore_r = 0.7
+	_rx(av, "arm_l", arm_l)
+	_rx(av, "arm_r", arm_r)
+	_rx(av, "fore_l", fore_l)
+	_rx(av, "fore_r", fore_r)
+	(av.arm_l as Node3D).rotation.z = z_l
+	(av.arm_r as Node3D).rotation.z = z_r
+
+
+static func _rx(av: Dictionary, k: String, v: float) -> void:
+	var n: Node3D = av.get(k)
+	if n:
+		n.rotation.x = v
+
+
+## Put a prop in a socket ("hand_r", "hand_l", "carry"); null clears it.
+static func avatar_hold(av: Dictionary, prop: Node3D, socket := "carry") -> void:
+	for k in ["hand_l", "hand_r", "carry", "shoulder"]:
+		var m: Node3D = av.get(k)
+		if m == null:
+			continue
+		for ch in m.get_children():
+			if ch != prop:
+				ch.queue_free()
+	if prop == null:
+		return
+	var m: Node3D = av.get(socket, av.get("carry"))
+	if prop.get_parent():
+		prop.get_parent().remove_child(prop)
+	m.add_child(prop)
+	prop.transform = Transform3D.IDENTITY
+	if socket == "shoulder":
+		prop.rotation.z = -0.25 if prop.get_meta("prop", "") in ["ammo_rocket", "ammo_shell", "cell"] else 0.0
+	if socket == "carry" and prop.get_meta("prop", "") == "extinguisher":
+		prop.position = Vector3(0.08, -0.22, 0.06)   # canister at the hip, nozzle forward
+	if socket.begins_with("hand") and prop.get_meta("prop", "") == "repair_tool":
+		prop.rotation.x = -PI / 2.0    # barrel along the forearm, out of the fist
+
+
+# --- props ------------------------------------------------------------------------
+
+const ACCENT := {
+	"cell": Color(0.36, 0.5, 0.66), "extinguisher": Color(0.82, 0.2, 0.1),
+	"repair_tool": Color(0.95, 0.68, 0.16), "ammo_shell": Color(0.8, 0.62, 0.3),
+	"ammo_rocket": Color(0.9, 0.58, 0.2), "core": Color(0.95, 0.85, 0.55),
+	"crate": Color(0.55, 0.5, 0.4), "cell_rack": Color(0.36, 0.5, 0.66),
+	"cell_socket": Color(0.36, 0.5, 0.66),
+}
+const GLOW := {
+	"repair_tool": Color(1.0, 0.75, 0.4), "ammo_shell": Color("e8d9a8"),
+	"ammo_rocket": Color("e8d9a8"), "core": Color(1.0, 0.9, 0.6), "extinguisher": Color(1, 1, 1),
+}
+const CELL_FILL_BOTTOM := -0.095
+
+
+static func _prop_meshes(name: String) -> Dictionary:
+	if _props.has(name):
+		return _props[name]
+	var d := {}
+	var p := PROP_DIR + name + ".glb"
+	if ResourceLoader.exists(p):
+		var sc: Node = (load(p) as PackedScene).instantiate()
+		for n in sc.find_children("*", "MeshInstance3D", true, false):
+			var nm := str(n.name)
+			d[nm.substr(name.length())] = n.mesh
+		sc.free()
+	_props[name] = d
+	return d
+
+
+static func glow_mat(col: Color, level := 1.6, pulse := 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = PULSE_SHADER
+	m.set_shader_parameter("color", col)
+	m.set_shader_parameter("level", level)
+	m.set_shader_parameter("pulse", pulse)
+	return m
+
+
+## name: cell, extinguisher, repair_tool, ammo_shell, ammo_rocket, core, crate.
+## tint replaces the accent colour (crates by cargo kind).
+static func prop(name: String, tint := Color(0, 0, 0, 0)) -> Node3D:
+	var d := _prop_meshes(name)
+	var root := Node3D.new()
+	root.name = name
+	root.set_meta("prop", name)
+	var body := Art.body_material(Color(0.62, 0.64, 0.68))
+	body.metallic = 0.45
+	body.roughness = 0.5
+	var acc := Art.body_material(tint if tint.a > 0.0 else ACCENT.get(name, Color.GRAY))
+	for suf in d:
+		var mi := MeshInstance3D.new()
+		mi.name = name + suf
+		mi.mesh = d[suf]
+		match suf:
+			"": mi.material_override = body
+			"__p": mi.material_override = acc
+			"__g": mi.material_override = glow_mat(GLOW.get(name, ENERGY), 1.8)
+			"__fill":
+				mi.position.y = CELL_FILL_BOTTOM   # glb fill spans 0..0.19 above its origin
+				mi.material_override = glow_mat(ENERGY, 1.8)
+				root.set_meta("fill", mi)
+		root.add_child(mi)
+	if name == "cell":
+		prop_set_charge(root, 1.0)
+	return root
+
+
+## Charge 0..1: the window fills and brightens (empty = dark slit).
+static func prop_set_charge(p: Node3D, charge: float) -> void:
+	var f: MeshInstance3D = p.get_meta("fill", null)
+	if f == null:
+		return
+	var v := clampf(charge, 0.0, 1.0)
+	f.visible = v > 0.01
+	f.scale.y = maxf(v, 0.02)
+	var m: ShaderMaterial = f.material_override
+	m.set_shader_parameter("level", 0.9 + 1.2 * v)
+	m.set_shader_parameter("color", ENERGY.lerp(Color(0.92, 0.97, 1.0), 0.6 * v) if v >= 0.999 else ENERGY)
+
+
+# --- cell rack --------------------------------------------------------------------
+
+const RACK_X := [-0.3, -0.1, 0.1, 0.3]
+
+
+## 4-slot charging rack (0.9 x 0.4 m, 1.2 m tall), origin on the floor, front -Z.
+## Lamps on the top cap and the front say each slot's state from above too.
+static func cell_rack(slots := 4) -> Node3D:
+	var d := _prop_meshes("cell_rack")
+	var root := Node3D.new()
+	root.name = "CellRack"
+	var body := Art.body_material(Color(0.5, 0.53, 0.58))
+	body.metallic = 0.4
+	for suf in d:
+		var mi := MeshInstance3D.new()
+		mi.mesh = d[suf]
+		mi.material_override = body if suf == "" else Art.body_material(ACCENT.cell_rack)
+		root.add_child(mi)
+	var cells := []
+	var lamps := []
+	for i in mini(slots, 4):
+		var c := prop("cell")
+		c.position = Vector3(RACK_X[i], 0.29, -0.01)
+		root.add_child(c)
+		cells.append(c)
+		var lamp := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.15, 0.02, 0.3)
+		lamp.mesh = bm
+		lamp.position = Vector3(RACK_X[i], 1.21, 0)
+		lamp.material_override = glow_mat(ENERGY, 0.2)
+		root.add_child(lamp)
+		var front := MeshInstance3D.new()
+		var fm := BoxMesh.new()
+		fm.size = Vector3(0.12, 0.05, 0.02)
+		front.mesh = fm
+		front.position = Vector3(RACK_X[i], 0.42, -0.205)
+		front.material_override = lamp.material_override
+		root.add_child(front)
+		lamps.append(lamp)
+	root.set_meta("cells", cells)
+	root.set_meta("lamps", lamps)
+	rack_set(root, [])
+	return root
+
+
+## states[i]: < 0 or missing = empty slot, 0..1 = charging, 1 = ready.
+static func rack_set(rack: Node3D, states: Array) -> void:
+	var cells: Array = rack.get_meta("cells", [])
+	var lamps: Array = rack.get_meta("lamps", [])
+	for i in cells.size():
+		var s: float = states[i] if i < states.size() else -1.0
+		var c: Node3D = cells[i]
+		c.visible = s >= 0.0
+		if s >= 0.0:
+			prop_set_charge(c, s)
+		var m: ShaderMaterial = (lamps[i] as MeshInstance3D).material_override
+		if s < 0.0:
+			m.set_shader_parameter("color", ENERGY)
+			m.set_shader_parameter("level", 0.15)
+			m.set_shader_parameter("pulse", 0.0)
+		elif s < 0.999:
+			m.set_shader_parameter("color", ENERGY)
+			m.set_shader_parameter("level", 1.0 + s)
+			m.set_shader_parameter("pulse", 1.0)
+		else:
+			m.set_shader_parameter("color", Color(0.9, 0.97, 1.0))
+			m.set_shader_parameter("level", 2.2)
+			m.set_shader_parameter("pulse", 0.0)
+
+
+# --- cell socket ------------------------------------------------------------------
+
+## Wall/console socket, 0.35 m wide, origin on the mounting face, faces -Z.
+## Segment lamps show stored shots; an amber ring pulses when it wants a cell.
+static func cell_socket(segments := 4) -> Node3D:
+	var d := _prop_meshes("cell_socket")
+	var root := Node3D.new()
+	root.name = "CellSocket"
+	var body := Art.body_material(Color(0.42, 0.45, 0.5))
+	for suf in d:
+		var mi := MeshInstance3D.new()
+		mi.mesh = d[suf]
+		mi.material_override = body if suf == "" else Art.body_material(ACCENT.cell_socket)
+		root.add_child(mi)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.1
+	tm.outer_radius = 0.125
+	tm.rings = 16
+	tm.ring_segments = 6
+	ring.mesh = tm
+	ring.rotation.x = PI / 2.0
+	ring.position = Vector3(0, -0.04, -0.09)
+	ring.material_override = glow_mat(WANT, 2.0, 1.0)
+	root.add_child(ring)
+	root.set_meta("ring", ring)
+	root.set_meta("segs", [])
+	socket_set(root, 0, segments, false)
+	return root
+
+
+static func socket_set(sock: Node3D, filled: int, max_segments: int, wants: bool) -> void:
+	var segs: Array = sock.get_meta("segs", [])
+	if segs.size() != max_segments:
+		for s in segs:
+			(s as Node).queue_free()
+		segs = []
+		var w := 0.28 / maxf(1.0, max_segments)
+		for i in max_segments:
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(w * 0.8, 0.05, 0.02)
+			mi.mesh = bm
+			mi.position = Vector3(-0.14 + w * (i + 0.5), 0.12, -0.065)
+			mi.material_override = glow_mat(ENERGY, 0.2)
+			sock.add_child(mi)
+			segs.append(mi)
+		sock.set_meta("segs", segs)
+	for i in segs.size():
+		var m: ShaderMaterial = (segs[i] as MeshInstance3D).material_override
+		m.set_shader_parameter("level", 1.9 if i < filled else 0.18)
+	(sock.get_meta("ring") as Node3D).visible = wants

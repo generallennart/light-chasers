@@ -23,6 +23,10 @@ const MIX := {
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
 	"fire_loop": [-10.0, 10.0], "breach_loop": [-10.0, 10.0], "repair_loop": [-12.0, 8.0],
 	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-10.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
+	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
+	"cell_ready": [-8.0, 8.0], "power_off": [-4.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
+	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
+	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -30,7 +34,8 @@ static var enabled := true
 ## (0 = not at all, 1 = through a thick hull). Space is film-style audible.
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
-const INSIDE := ["door", "door_close", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop"]
+const INSIDE := ["door", "door_close", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
+	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop"]
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
 static var _inside := false
