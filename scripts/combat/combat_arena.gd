@@ -1913,6 +1913,11 @@ func _run_crew_test() -> void:
 	own.breaches = {}
 	# Air (FTL O2): an O2 generator refills much faster than the cockpit alone,
 	# a broken one makes none, an open outer hatch vents its room.
+	var own_o2 := {}
+	for k in own.types.size():
+		if own.types[k] == "o2":
+			own_o2[k] = true
+			own.types[k] = "hull"   # measure the cockpit alone
 	var cockpit_only: float = Hazards.o2_refill(own)
 	if cockpit_only <= 0.0 or (own.types.find("o2") < 0 and cockpit_only != Defs.HELM_O2_REFILL):
 		fails.append("no cockpit air without an O2 generator")
@@ -1920,12 +1925,19 @@ func _run_crew_test() -> void:
 		own.types[hull] = "o2"
 		if Hazards.o2_refill(own) <= cockpit_only:
 			fails.append("O2 generator makes no more air than the cockpit")
-		var o2hp: float = own.hp[hull]
-		own.hp[hull] = 0.0
+		# Break every O2 generator (presets carry their own since builder-o2).
+		var saved_hp := {}
+		for k in own.types.size():
+			if own.types[k] == "o2":
+				saved_hp[k] = own.hp[k]
+				own.hp[k] = 0.0
 		if Hazards.o2_refill(own) != 0.0:
 			fails.append("broken O2 generator still makes air")
-		own.hp[hull] = o2hp
+		for k in saved_hp:
+			own.hp[k] = saved_hp[k]
 		own.types[hull] = "hull"
+	for k in own_o2:
+		own.types[k] = "o2"
 	var hk := Vector4i(ht.x, ht.y, ht.z, 2)
 	own.doors[hk] = Interior.DOOR_OPEN
 	own.air[ht] = 100.0
