@@ -526,6 +526,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_notice("GUN VIEW: over the gun, aim with the mouse" if Clarity.gun_pov else "TARGET WINDOW: aim in the big window")
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
 		Net.set_setting("bots", (int(Net.settings.bots) + 1) % Net.BOT_MODES.size())
+	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
+		# Dead: switch which team ship the camera watches.
+		_watch_i += 1 if event.keycode == KEY_E else -1
 	elif _is_key(event, "man"):
 		# MAN: sit at the station you stand at, or stand up from it. Seats are
 		# walked to (G): there is no seat swap by number.
@@ -539,19 +542,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_call("launch_pod", [aim])
 		elif _on_boarding_spot():
 			_call("use_boarding")
+		elif _my().get("walk", 0) != 0 and _use_hits_door():
+			# Nothing to use here but a door in reach: USE works the door
+			# (G 20:07: Q mans stations now).
+			var ws = arena.ships.get(_my().walk)
+			_call("toggle_door", [ws.ship_id, Interior.nearest_door(ws, _walk_pos, 2.2)[0]])
 		else:
 			_use_first = true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
 		_kc_skip = true   # skip the killcam
-	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
-		# Dead: switch which team ship the camera watches.
-		_watch_i += 1 if event.keycode == KEY_E else -1
-	elif _is_key(event, "door") and _my().get("walk", 0) != 0:
-		var ws = arena.ships.get(_my().walk)
-		if ws:
-			var found: Array = Interior.nearest_door(ws, _walk_pos, 2.2)
-			if not found.is_empty():
-				_call("toggle_door", [ws.ship_id, found[0]])
 	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
 		# Doors from anywhere only from a manned control room (G answer 28).
 		_call("lockdown", [_my().get("ship", 0)])
@@ -1022,6 +1021,18 @@ var bot_move := Vector2.ZERO
 var bot_keys: Dictionary = {}
 
 
+## USE at a door: when nothing else in reach takes USE and a door of your
+## own ship is close, the press opens or closes that door.
+func _use_hits_door() -> bool:
+	var ws = arena.ships.get(_my().get("walk", 0))
+	if ws == null or ws.team != _my().get("team", -1):
+		return false
+	if Interior.nearest_door(ws, _walk_pos, 2.2).is_empty():
+		return false
+	var ua: Dictionary = Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id())
+	return ua.get("module", -1) < 0
+
+
 func key_down(k: int) -> bool:
 	return bool(bot_keys.get(k, false)) or Input.is_physical_key_pressed(k as Key)
 
@@ -1192,7 +1203,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	elif target >= 0:
 		var t: String = Defs.family(ship.types[target])
 		lines.append("Hold {fix}: %s the %s (%d%%)" % ["sabotage" if not friendly else "REPAIR", Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
-	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  {door} door  Click pistol  Wheel zoom")
+	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false
 		for i in Interior.tiles(ship).get(Interior.tile_of(_walk_pos), []):
@@ -1202,7 +1213,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2)
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 else []
 		if brief:
 			if not door.is_empty():
 				lines.append("{door}: %s this door" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))

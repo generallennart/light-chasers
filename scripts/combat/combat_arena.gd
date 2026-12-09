@@ -1229,10 +1229,15 @@ func _update_avatars() -> void:
 		elif show != "" and str(act.get("label", "")).begins_with("LOADING"):
 			pose = "carry"   # both hands in front while loading it in
 		elif show != "":
-			# Loads ride on the shoulder: they read from behind and above
-			# (close crew camera), Cosmoteer-style.
-			pose = "shoulder"
-			socket = "shoulder"
+			# Loads ride on the carry frame behind the backpack (art "pile"
+			# socket): they read from behind and above (close crew camera),
+			# the pile shows how many (G answer 9), the hands stay free.
+			# Until art's frame is merged: on the shoulder.
+			if (body.get_meta("av", {}) as Dictionary).has("pile"):
+				socket = "pile"
+			else:
+				pose = "shoulder"
+				socket = "shoulder"
 		elif fixing:
 			pose = "work"
 		if prop == null and show != "":
@@ -2791,6 +2796,16 @@ func _take_screenshots(prefix: String) -> void:
 							Supply.drain_energy(sh, 0.7)
 							Supply.pack(sh)
 							add_child(pt)
+							return
+						if arg.begins_with("--walk-probe="):
+							var wp: Node = preload("res://scripts/dev/walk_probe.gd").new()
+							var v := arg.trim_prefix("--walk-probe=").split(",")
+							wp.arena = self
+							wp.start = Vector3(float(v[0]), 0, float(v[1]))
+							wp.dir = Vector2(float(v[2]), float(v[3]))
+							if v.size() > 4:
+								wp.secs = float(v[4])
+							add_child(wp)
 							return
 						if arg == "--solids-check" and sh.interior:
 							# Dev: where a body standing on each room's centre is pushed.
