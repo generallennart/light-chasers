@@ -646,6 +646,7 @@ func _process(delta: float) -> void:
 		return
 	_station_alerts()
 	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
+	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var team: int = _my().get("team", -1)
 	if team >= 0:
 		for id in arena.ships:

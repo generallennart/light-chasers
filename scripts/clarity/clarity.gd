@@ -111,6 +111,8 @@ static var view := View.AUTO
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
 static var fighting := false
+## True while you walk inside a ship (set by the player controller).
+static var walking := false
 static var auto_battle := false
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true

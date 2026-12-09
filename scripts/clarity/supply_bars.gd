@@ -150,6 +150,11 @@ func _process(delta: float) -> void:
 	var low := false
 	for r in _rows:
 		low = low or row_low(r[2]) > 0
+	if Clarity.walking and not low and ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):
+		# Walking: the crew overlay shows each system's bar in the room
+		# itself; the strip only comes back when something runs low.
+		visible = false
+		return
 	var h := ROW_H * (_rows.size() + (1 if not _full.is_empty() else 0)) + 22.0 + (36.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
