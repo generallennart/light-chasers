@@ -281,6 +281,8 @@ func _fleeing(s: Node) -> bool:
 func _bot_flies(s: Node) -> bool:
 	if s.team == PIRATE_TEAM:
 		return false   # pirates.gd flies them
+	if arena.economy and FarmBot.wants(s, arena.economy):
+		return false   # farmers fly their own trips (farm_bot.gd)
 	return arena._bots_allowed(s.team) and not arena._has_human(s.ship_id)
 
 
@@ -739,7 +741,9 @@ func _bot_decide(s: Node) -> Dictionary:
 		if ot != t and cores[ot].state == "dropped" and not out.has(ot):
 			return {"goal": "fetch", "dest": cores[ot].pos}
 	var raid_at := float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0
-	if clock >= raid_at and s.types.has("laser") or clock >= raid_at and s.types.has("cannon"):
+	# Raid together: armed ships go once the team has a group of them
+	# (one ship at a time only feeds the enemy's base guns).
+	if clock >= raid_at and _armed(s) and _raid_ready(t, st_prev(s)):
 		var best = null
 		var best_hops := 99
 		var here: int = galaxy.system_of(s.global_position)
@@ -760,6 +764,41 @@ func _bot_decide(s: Node) -> Dictionary:
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
 		return {"goal": "guard", "dest": home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0}
 	return {"goal": "idle", "dest": s.global_position}
+
+
+const RAID_VALUE := 3500.0
+
+
+static func _armed(s: Node) -> bool:
+	for ty in s.types:
+		var f: String = Defs.family(ty)
+		if f == "laser" or f == "cannon" or f == "rocket":
+			return true
+	return false
+
+
+## Value of the team's armed, non-farming ships (economy value when on).
+func _armed_value(t: int) -> float:
+	var v := 0.0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) \
+				and not (arena.economy and FarmBot.wants(o, arena.economy)):
+			v += EconDefs.design_value(o.design) if arena.economy else 500.0
+	return v
+
+
+func st_prev(s: Node) -> String:
+	return str(_bot_state.get(s.ship_id, {}).get("goal", ""))
+
+
+## A team raids with a fleet, not one ship at a time: it sets out once its
+## armed ships are worth RAID_VALUE (a knob, "bot_raid_value") and keeps
+## going until the fleet has lost about half of that.
+func _raid_ready(t: int, prev: String) -> bool:
+	var need := float(Net.settings.get("bot_raid_value", RAID_VALUE))
+	var have := _armed_value(t)
+	return have >= (need * 0.5 if prev == "raid" else need)
 
 
 ## Helm input toward a point, like Bot.think's helm but to a place.
