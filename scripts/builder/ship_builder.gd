@@ -65,8 +65,8 @@ const PART_HELP := {
 	"nose": "Armour nose: a pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",
 	"storage_l": "Storage block (2x2): 16 squares, each holds one kind of thing. Line several up for a hold.",
 	"thruster_l": "Big thruster (2x2): 44 thrust, more than four small ones. Needs 2 clear cells behind.",
-	"shield": "200 HP arc, 80 degrees each side of its facing. Works through hull. Regrows after 1.5 s without hits.",
-	"shield_l": "Big shield (2x2): 700 HP arc that regrows fast. Must sit on the OUTER hull with nothing in front of its face.",
+	"shield": "200 HP bubble 6 cells out, 45 degrees each side of its facing: only what sits behind the bubble is covered. Works through hull. Breaks under focus and stays down 8 s.",
+	"shield_l": "Big shield: 700 HP bubble 11.5 cells out, 80 degrees each side of its facing. Must sit on the OUTER hull with nothing in front of its face.",
 	"laser_lite": "Cheap and a bit wild. Half damage on shields, armour shrugs it off.",
 	"laser_rapid": "A hail of weak bolts. Shreds missiles and bare parts; armour soaks most of each bolt.",
 	"laser": "Fast, accurate bolts. Half damage on shields, armour shrugs them off.",
@@ -179,6 +179,8 @@ var _mats: Dictionary = {}
 var _grid: MeshInstance3D
 var _deck_plane: MeshInstance3D
 var _arcs: MeshInstance3D
+var _caps_root: Node3D   # shield bubbles (Cosmoteer caps) of the placed generators
+const CAP_COLOR := Color(0.62, 0.5, 1.0, 0.16)
 var _preview_root: Node3D
 var _preview_sig := ""
 var _decal_l: Label3D
@@ -344,6 +346,8 @@ func _build_world() -> void:
 	w.add_child(_grid)
 	_arcs = MeshInstance3D.new()
 	w.add_child(_arcs)
+	_caps_root = Node3D.new()
+	w.add_child(_caps_root)
 	_preview_root = Node3D.new()
 	w.add_child(_preview_root)
 	for side in [-1, 1]:
@@ -631,7 +635,59 @@ func _line(im: ImmediateMesh, a: Vector3, b: Vector3, c: Color) -> void:
 	im.surface_add_vertex(b)
 
 
-## Every shield's arc as a flat fan around the ship: gaps are where flankers go.
+## A shield bubble as a 3D cap: the curved surface "reach" cells from the
+## generator's centre, "half" degrees either side of its facing.
+func _cap_node(cap: Dictionary, strength: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = cap.centre
+	var dir: Vector3 = cap.dir
+	if dir.length() > 0.1:
+		root.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.9 else Vector3.FORWARD)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r: float = cap.reach
+	var half := deg_to_rad(float(cap.half))
+	var rings := 10
+	var segs := 32
+	var pt := func(a: float, b: float) -> Vector3:
+		return Vector3(sin(a) * cos(b), sin(a) * sin(b), -cos(a)) * r
+	for i in rings:
+		var a0 := half * i / rings
+		var a1 := half * (i + 1) / rings
+		for k in segs:
+			var b0 := TAU * k / segs
+			var b1 := TAU * (k + 1) / segs
+			for v in [pt.call(a0, b0), pt.call(a1, b0), pt.call(a1, b1), pt.call(a0, b0), pt.call(a1, b1), pt.call(a0, b1)]:
+				st.add_vertex(v)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = Color(CAP_COLOR, CAP_COLOR.a * strength)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	# Rim: where the bubble ends; past it the hull is bare.
+	var rim := ImmediateMesh.new()
+	rim.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
+	for k in segs + 1:
+		rim.surface_set_color(Color(0.8, 0.7, 1.0, 0.8))
+		rim.surface_add_vertex(pt.call(half, TAU * k / segs))
+	rim.surface_end()
+	var rm := MeshInstance3D.new()
+	rm.mesh = rim
+	var lm := StandardMaterial3D.new()
+	lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lm.vertex_color_use_as_albedo = true
+	lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.material_override = lm
+	root.add_child(rm)
+	return root
+
+
+## Shield bubbles and gun cones in the 3D view.
 func _draw_arcs() -> void:
 	var im := ImmediateMesh.new()
 	var mat := StandardMaterial3D.new()
@@ -643,29 +699,18 @@ func _draw_arcs() -> void:
 	for p in _owner:
 		r = maxf(r, Vector2(p.x, p.z).length() + 3.0)
 	var any := false
-	var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
 	var show_shields := Defs.family(tool) == "shield"
 	var show_guns := DesignLib.is_weapon(tool)
-	for p in cells:
-		if Defs.family(cells[p][0]) != "shield" or not show_shields:
-			continue
-		if not any:
-			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
-			any = true
-		var e: Array = cells[p]
-		var dir := DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
-		var a0 := atan2(dir.x, -dir.z)
-		var big: bool = e[0] != "shield"
-		var rr := r * (1.15 if big else 1.0)
-		var steps := 24
-		for k in steps:
-			var t0 := a0 - half + 2.0 * half * k / steps
-			var t1 := a0 - half + 2.0 * half * (k + 1) / steps
-			for v in [Vector3.ZERO, Vector3(sin(t0), 0, -cos(t0)) * rr, Vector3(sin(t1), 0, -cos(t1)) * rr]:
-				im.surface_set_color(Color(ARC_COLOR, ARC_COLOR.a * (1.6 if big else 1.0)))
-				im.surface_add_vertex(v + Vector3(0, layer - 0.47, 0))
-	if any:
-		im.surface_end()
+	# Shield bubbles: each generator's real cap (weapons' physical shields),
+	# shown while a shield is the tool, like Cosmoteer.
+	for k in _caps_root.get_children():
+		k.queue_free()
+	if show_shields:
+		for p in cells:
+			var e: Array = cells[p]
+			if Defs.family(e[0]) != "shield" or e[4]:
+				continue
+			_caps_root.add_child(_cap_node(DesignLib.shield_cap([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]]), 1.0))
 	# Weapon cones, centred on each gun just above its deck: yellow can fire,
 	# vermillion faces into its own hull.
 	var guns := false
@@ -1671,6 +1716,15 @@ func _update_preview() -> void:
 		bm.albedo_color = Color(col, 0.32 if build3d else 0.12)
 		bm.cull_mode = BaseMaterial3D.CULL_FRONT
 		n.get_meta("box").material_override = bm
+		if n.has_meta("cap"):
+			n.get_meta("cap").queue_free()
+			n.remove_meta("cap")
+		if Defs.family(tool) == "shield":
+			var cap := DesignLib.shield_cap([tool, at.x, at.y, at.z, "", spots[i][1], rot, false])
+			cap.centre = Vector3.ZERO
+			var cn := _cap_node(cap, 1.6 if ok else 0.6)
+			n.add_child(cn)
+			n.set_meta("cap", cn)
 
 
 # --- UI ------------------------------------------------------------------------------
@@ -2661,8 +2715,7 @@ func _draw_editor() -> void:
 		if not (layer >= a.y and layer < a.y + sz.y) or e[4]:
 			continue
 		if Defs.family(e[0]) == "shield":
-			var dir := DesignLib.arc_dir_of([e[0], a.x, a.y, a.z, e[1], e[2], e[3], e[4]])
-			_fan(o, Vector2(dir.x, dir.z), deg_to_rad(Defs.SHIELD_ARC_DEG), reach * cs * (1.15 if e[0] != "shield" else 1.0), Color(0.6, 0.5, 1.0, 0.07))
+			_cap_2d(DesignLib.shield_cap([e[0], a.x, a.y, a.z, e[1], e[2], e[3], e[4]]), cs, Defs.family(tool) == "shield")
 		elif DesignLib.is_weapon(e[0]):
 			var hot: bool = _hover_ok and _owner.get(_hover, Vector3i(9999, 0, 0)) == a
 			if _gun_blocked(a):
@@ -2738,6 +2791,8 @@ func _draw_editor() -> void:
 			var r := _cell_rect(k[0], sz)
 			if DesignLib.is_weapon(tool):
 				_gun_fan(k[0], [tool, seat, k[1], rot, false], gun_reach * cs * 0.75, Color(WARN, 0.1))
+			elif Defs.family(tool) == "shield":
+				_cap_2d(DesignLib.shield_cap([tool, k[0].x, k[0].y, k[0].z, "", k[1], rot, false]), cs, true)
 			ed.draw_rect(r, Color(OK_COLOR if ok else BAD_COLOR, 0.22))
 			var ic: Texture2D = _icons.get(tool)
 			if ic:
@@ -3043,6 +3098,24 @@ func _dashed_rect(r: Rect2, c: Color) -> void:
 	var pts := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y), r.position]
 	for i in 4:
 		_ed.draw_dashed_line(pts[i], pts[i + 1], c, 1.5, 5.0)
+
+
+## A shield bubble seen from above: the covered wedge and its curved edge.
+func _cap_2d(cap: Dictionary, cs: float, strong: bool) -> void:
+	var d: Vector3 = cap.dir
+	if absf(d.y) > 0.5:
+		return
+	var c3: Vector3 = cap.centre
+	var o := _ed_origin() + Vector2(c3.x, c3.z) * cs
+	var r: float = float(cap.reach) * cs
+	var half := deg_to_rad(float(cap.half))
+	_fan(o, Vector2(d.x, d.z), half, r, Color(0.62, 0.5, 1.0, 0.13 if strong else 0.05))
+	var a0 := Vector2(d.x, d.z).angle()
+	var pts := PackedVector2Array()
+	for k in 33:
+		var t := a0 - half + 2.0 * half * k / 32.0
+		pts.append(o + Vector2(cos(t), sin(t)) * r)
+	_ed.draw_polyline(pts, Color(0.8, 0.7, 1.0, 0.9 if strong else 0.35), 3.0 if strong else 1.5)
 
 
 func _fan(o: Vector2, dir: Vector2, half: float, radius: float, c: Color) -> void:

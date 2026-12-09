@@ -32,10 +32,10 @@ deck 0:
 . . . . . . . . . . . . . . . . . 
 . . . . /fTbLp# Lp# LpTb/r. . . . 
 . . . # # TbLph Lph LpTb# # . . . 
-# D SfSfh h X X X X h h h SfSfD # 
-# h SfSfh h X X X X h h h SfSfh # 
-~ h SfSfh h X X X X h @ @ SfSfh # 
-# h h h h h X X X X h @ @ h h h # 
+# D h h SfSfX X X X SfSfh h h D # 
+# h h h SfSfX X X X SfSfh h h h # 
+~ h h h SfSfX X X X SfSf@ @ h h # 
+# h h h h h X X X X h h @ @ h h # 
 SlSlh h R R h h h h h R R h h SrSr
 SlSlh h R R h W W h h R R h h SrSr
 SlSlh h h h h W W h h h h h h SrSr
