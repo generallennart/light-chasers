@@ -17,7 +17,8 @@ const FARMERS_RICH := 3          # with lots of rocks and no threat: more farmer
 const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L]
 const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Boarding"]
 const LAUNCH_AFTER := 75.0       # seconds a stalled print waits before launching with ghosts
-const MIN_WARSHIPS := 2         # below this, buy a smaller ship rather than bank
+const MIN_WARSHIPS := 2
+const SAVE_PATIENCE := 180.0    # seconds saving for one ship before buying smaller         # below this, buy a smaller ship rather than bank
 
 
 static func step(econ: Node, delta: float) -> void:
@@ -92,7 +93,14 @@ static func _think(econ: Node, t: int) -> void:
 	if _try(econ, t, list[top], true):
 		return
 	_balance_stock(econ, t, list[top])
-	if war < MIN_WARSHIPS:
+	# Saving too long (the material mix is wrong or income is thin): settle
+	# for the next size down rather than sit on the bank.
+	var since: Dictionary = econ.get_meta("team_bot_saving", {})
+	if str(since.get(t, [""])[0]) != list[top]:
+		since[t] = [list[top], econ.time]
+		econ.set_meta("team_bot_saving", since)
+	var stalled: bool = econ.time - float(since[t][1]) > SAVE_PATIENCE
+	if war < MIN_WARSHIPS or stalled:
 		for k in range(top - 1, -1, -1):
 			if _try(econ, t, list[k], true):
 				return
