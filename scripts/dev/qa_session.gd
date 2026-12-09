@@ -213,13 +213,14 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 				await get_tree().physics_frame
 				await tick(tag)
 			key(KEY_W, false)
+			var spot_d: float = Vector2(spot.x - ctl()._walk_pos.x, spot.z - ctl()._walk_pos.z).length()
 			await tap(Keybinds.key("ladder_up") if next.y > here.y else Keybinds.key("ladder_down"))
 			await wait(0.3)
 			key(KEY_W, true)
 			if my_tile().y != next.y:
 				var lp: Vector3 = ctl()._walk_pos
-				qa("ladder_fail", {"here": str(here), "next": str(next), "pos": str(lp.snapped(Vector3.ONE * 0.01)), "spot": str(spot.snapped(Vector3.ONE * 0.01)),
-					"has_ladder": Interior.has_ladder(walk_ship(), here, next.y - here.y), "seat": me().get("seat", ""), "now": str(my_tile())})
+				qa("ladder_fail", {"spot_dist_before": snappedf(spot_d, 0.01), "here": str(here), "next": str(next), "pos": str(lp.snapped(Vector3.ONE * 0.01)), "spot": str(spot.snapped(Vector3.ONE * 0.01)),
+					"has_ladder": Interior.has_ladder(walk_ship(), here, next.y - here.y) if walk_ship() != null else false, "seat": me().get("seat", ""), "now": str(my_tile())})
 				issue("ladder keys did not change deck at %s" % str(here))
 				break
 			continue
@@ -336,6 +337,10 @@ func phase_crew(secs: float) -> void:
 		if not s.fires.is_empty() or not s.breaches.is_empty():
 			var spot: Vector3i = (s.fires.keys() + s.breaches.keys())[0]
 			await walk_to(spot, 15.0, "to_fire")
+			if is_instance_valid(s) and walk_ship() != null and my_tile() != spot:
+				qa("hazard_unreached", {"tile": str(spot), "me": str(my_tile())})
+				await wait(2.0)
+				continue
 			var f0: float = float(s.fires.get(spot, s.breaches.get(spot, 0.0))) if is_instance_valid(s) else 0.0
 			var hits0: int = s.hit_time.size() if is_instance_valid(s) and "hit_time" in s else 0
 			var t1 := now_s()
