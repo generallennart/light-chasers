@@ -76,7 +76,17 @@ func _report(t: float) -> void:
 					farm[fs] = farm.get(fs, 0) + 1
 					farm["cargo"] = farm.get("cargo", 0) + int(econ.used(s.ship_id))
 					var rk: int = s.get_meta("farm_rock", -1)
-					if OS.get_cmdline_user_args().has("--soak-debug"):
+					if OS.get_cmdline_user_args().has("--soak-debug") and t > 1800.0:
+						var g2 = arena.galaxy
+						var here: int = g2.system_of(s.global_position) if g2 != null and g2.built else -1
+						var census := {}
+						for k in econ.rock_info.size():
+							var r2: Dictionary = econ.rock_info[k]
+							if int(r2.get("system", -1)) == here:
+								var key2: String = "%s%s" % [r2.material, "" if econ.asteroids.minable(k) else "(no)"]
+								census[key2] = census.get(key2, 0.0) + float(r2.amount)
+						print("  [farm2] T%d sys %d state %s rock %d used %d census %s" % [team, here, s.get_meta("farm_state", "?"), rk, int(econ.used(s.ship_id)), str(census)])
+					if OS.get_cmdline_user_args().has("--soak-debug") and t < 61.0:
 						var ri: Dictionary = econ.rock_info[rk] if rk >= 0 and rk < econ.rock_info.size() else {}
 						print("  [farm] ", s.design_name if "design_name" in s else "?", " rock ", rk, " ", ri, " full=", s.has_meta("hold_full"),
 							" cap=", econ.capacity(s), " used=", econ.used(s.ship_id), " power=", s.has_power(), " in=", s.inputs.get("helm", {}), " fwd=", -s.global_basis.z, " to=", (arena.rocks[rk][0]-s.global_position).normalized() if rk >= 0 else Vector3.ZERO, " vel=", s.velocity, " thr=", Array(s.types).filter(func(x): return Defs.family(x) == "thruster").size(), " mult=", ShipSystems.speed_mult(s, arena), " store=", econ.store().store(s.ship_id) if econ.store().has_method("store") else "")
@@ -95,4 +105,10 @@ func _report(t: float) -> void:
 			classes["bot"] = note
 		parts.append("T%d store %d (F%d V%d) fleet %d %s farm %s mined %d printed %d lost %d core %s" % [team, int(store), int(ref.get("ferrite", 0.0)), int(ref.get("volatiles", 0.0)), int(value),
 			JSON.stringify(classes), JSON.stringify(farm), int(st.get("mined", 0.0)), int(st.get("printed", 0.0)), int(st.get("lost", 0.0)), core])
-	print("[soak] min %d | %s" % [int(t / 60.0), " | ".join(parts)])
+	var npc := {}
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team >= 4:
+			npc[str(o.team)] = npc.get(str(o.team), 0) + 1
+	var trips: int = econ.haulers.trips.size() if econ.haulers else 0
+	print("[soak] min %d | %s | npc %s trips %d" % [int(t / 60.0), " | ".join(parts), JSON.stringify(npc), trips])

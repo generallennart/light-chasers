@@ -1028,9 +1028,27 @@ var bot_keys: Dictionary = {}
 
 ## Would the man key seat you here (a free station in reach)? Else the
 ## same key can mean ladder up (both default to F).
+## When a ladder up is here too (QA r4: F could never climb next to a
+## station), the closer of the two wins: the ladder spot or the seat's tile.
 func _man_here() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
-	return ws != null and ws.team == _my().get("team", -1) and arena.nearest_free_seat(ws, _walk_pos) != ""
+	if ws == null or ws.team != _my().get("team", -1):
+		return false
+	var st: String = arena.nearest_free_seat(ws, _walk_pos)
+	if st == "":
+		return false
+	if Interior.climb(ws, _walk_pos, 1) == _walk_pos:
+		return true   # no ladder up here
+	var here := Interior.tile_of(_walk_pos)
+	var sc := Interior.tile_center(Interior.seat_tile(ws, st))
+	var d_seat := Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length()
+	var d_ladder := INF
+	if ws.interior and ws.interior.has_method("_ladder_spot"):
+		var lp: Vector3 = Interior.tile_center(here) + (ws.interior._ladder_spot(here)[0] as Vector3)
+		d_ladder = Vector2(lp.x - _walk_pos.x, lp.z - _walk_pos.z).length()
+	else:
+		d_ladder = 0.0 if Interior.seat_tile(ws, st) != here else INF
+	return d_seat < d_ladder
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your

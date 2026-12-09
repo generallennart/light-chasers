@@ -2,7 +2,7 @@ name: Citadel
 const: CITADEL
 category: Defensive
 size: L
-note: Fortress for three: two reactors, four shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns.
+note: Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns, and the stern has no shield.
 facing -5,1,-1: front
 facing 3,1,-1: front
 facing -2,1,3: left
@@ -33,9 +33,9 @@ SlSlh R R h SfSfh R R SrSr
 SlSlh h h h h h h h h SrSr
 # h B m h M M h O h i h # 
 # h B h h M M h O h h h # 
-# h h QaQah SbSbh QbQbh # 
-# h h QaQah SbSbh QbQbh # 
-TrT T h h h SbSbh h T T Tl
+# h h QaQah h h h QbQbh # 
+# h h QaQah m h h QbQbh # 
+TrT T h h h h h h h T T Tl
 TrT T . . . . . . . T T Tl
 deck -1:
 . . . . . . . . . . . . . 

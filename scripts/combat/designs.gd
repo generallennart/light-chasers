@@ -377,15 +377,15 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "M",
-	"note": "Defensive corvette for a pilot and a gunner: shields front, sides and back, armour, a cannon turret. Job: hold a point. Weakness: slow, modest damage.",
+	"note": "Defensive corvette for a pilot and a gunner: shields front and sides, armour, a cannon turret. Job: hold a point. Weakness: slow, modest damage, and an open stern.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
-			". . . C1+ . . . . ",
-			". . . + + . . . . ",
-			". . . Sf+ . . . . ",
-			". . . + + . . . . ",
-			". . . + + . . . . ",
+			". . . C1+ Sf+ . . ",
+			". . . + + + + . . ",
+			". . . . . + + . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
@@ -399,9 +399,9 @@ const REDOUBT := {
 			"Sl+ h R + h m Sr+ ",
 			"+ + h + + h i + + ",
 			"+ + h h h h h + + ",
-			"TrB QaQah Sb+ h Tl",
-			"+ + QaQah + + h + ",
-			". T h h h + + T . ",
+			"TrB QaQah h h h Tl",
+			"+ + QaQah h h h + ",
+			". T h h h h h T . ",
 			". + . . . . . + . ",
 		],
 	},
@@ -409,7 +409,7 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress for three: two reactors, four shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns.",
+	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns, and the stern has no shield.",
 	"facings": {"-2,1,3": "left", "-5,1,-1": "front", "2,1,3": "right", "3,1,-1": "front"},
 	"layers": {
 		1: [
@@ -439,9 +439,9 @@ const CITADEL := {
 			"+ + h h h h h h h h h + + ",
 			"# h B m h M + h O h i h # ",
 			"# h + h h + + h + h h h # ",
-			"# h h QaQah Sb+ h QbQbh # ",
-			"# h h QaQah + + h QbQbh # ",
-			"TrT T h h h + + h h T T Tl",
+			"# h h QaQah h h h QbQbh # ",
+			"# h h QaQah m h h QbQbh # ",
+			"TrT T h h h h h h h T T Tl",
 			"+ + + . . . . . . . + + + ",
 		],
 		-1: [
@@ -742,10 +742,10 @@ const LIGHTHOUSE := {
 			". # h h h h h h h W + h h h h h h h h # . ",
 			". # h h h h h h h + + h h m h h h h h # . ",
 			". # h h h h h h h + + h h h h h h h h # . ",
-			". # h h h R + h h h h h h h R + h h h # . ",
-			"Trh h h h + + h h h h h h h + + h h h h Tl",
-			"+ h h h h h h h h h h h h h h h h h h h + ",
-			". # h h h h h h h h i h h h h h h h h # . ",
+			". # h h h h h h h h h h h h h h h h h # . ",
+			"Trh h h h h h h h h h h h h h h h h h h Tl",
+			"+ h h h h R + h h h h h h h R + h h h h + ",
+			". # h h h + + h h h i h h h + + h h h # . ",
 			". # h h h h h h h h h h h h h h h h h # . ",
 			". . T T T T T T T T T T T T T T T T T . . ",
 			". . + + + + + + + + + + + + + + + + + . . ",
