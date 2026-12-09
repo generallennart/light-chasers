@@ -771,3 +771,304 @@ static func crew_hold(fig: Node3D, prop: Node3D, socket := "carry") -> void:
 	var av: Dictionary = fig.get_meta("av", {})
 	if not av.is_empty():
 		Art.avatar_hold(av, prop, socket)
+
+
+# --- Machinery on the floor plan (layouts) -----------------------------------
+## G (v1): "paths unclear... builder must show internals". FloorPlan splits
+## every cell into 1 m spots: "x" machine (solid), "." floor, "s" the station
+## where crew stand to work the part. PLAN_ART draws machinery ONLY on "x"
+## spots, consoles face the "s" spot from the next machine spot, and seats
+## stand on it, so what you see is exactly what blocks you and what the
+## builder shows. Knob: false = the older free-placed rooms.
+const PLAN_ART := true
+const SPOT := 1.0
+
+## plan = FloorPlan.of_part(...) ({Vector2i(i, k): char}), w x h spots, in
+## the room's own space centred on the footprint (no extra scale).
+static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
+	var b := {"root": Node3D.new(), "lights": [], "metal": metal, "team": team_col, "acc": accent(type)}
+	b.root.name = "Machinery"
+	var f := Defs.family(type)
+	var at := func(sp: Vector2i) -> Vector3:
+		return Vector3((sp.x - (w - 1) * 0.5) * SPOT, 0.0, (sp.y - (h - 1) * 0.5) * SPOT)
+	var is_x := func(sp: Vector2i) -> bool:
+		return plan.get(sp, ".") == "x"
+	# Clusters of machine spots (4-neighbour).
+	var seen := {}
+	var clusters := []
+	for sp: Vector2i in plan:
+		if not is_x.call(sp) or seen.has(sp):
+			continue
+		var cl := []
+		var todo := [sp]
+		seen[sp] = true
+		while not todo.is_empty():
+			var c: Vector2i = todo.pop_back()
+			cl.append(c)
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n: Vector2i = c + d
+				if is_x.call(n) and not seen.has(n):
+					seen[n] = true
+					todo.append(n)
+		clusters.append(cl)
+	var stations := []
+	for sp: Vector2i in plan:
+		if plan[sp] == "s":
+			stations.append(sp)
+	stations.sort()
+	if f in ["extinguisher", "hatch"]:
+		# Wall-mounted parts: no machine spots, the cabinet / hatch sits in
+		# the wall itself.
+		if f == "extinguisher":
+			_extinguisher(b, Vector2(w, h) * SPOT)
+		else:
+			_hatch(b, Vector2(w, h) * SPOT)
+		return b
+	# Station consoles: on the machine spot next to the station (front
+	# first), facing the crew member who stands on it. Seat parts get a chair
+	# on the station spot itself.
+	var seat_part: bool = f in ["helm", "bridge", "command", "control"] or DesignLib.is_weapon(type)
+	var used := {}
+	var socket_spot := Vector2i(-1, -1)
+	for s: Vector2i in stations:
+		var dir := Vector2i.ZERO
+		for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+			if is_x.call(s + d) and not used.has(s + d):
+				dir = d
+				break
+		var sp3: Vector3 = at.call(s)
+		if dir != Vector2i.ZERO:
+			used[s + dir] = true
+			if socket_spot.x < 0:
+				socket_spot = s + dir
+			var d3 := Vector3(dir.x, 0, dir.y)
+			# Console yaw: its +z (the side the crew faces) points at the station.
+			var yaw := atan2(-d3.x, -d3.z)
+			_console(b, sp3 + d3 * 0.62, yaw, seat_part and b.get("seat", null) == null)
+			if seat_part and b.has("seat"):
+				b.seat = [sp3 + d3 * 0.12, yaw]
+		else:
+			# No machine beside it: a slim terminal post at the spot's edge.
+			_box(b, sp3 + Vector3(0, 0.55, -0.42), Vector3(0.5, 1.1, 0.1))
+			_box(b, sp3 + Vector3(0, 1.0, -0.36), Vector3(0.42, 0.28, 0.02), _light(b, Color("2f86b8"), 0.7))
+			if seat_part and not b.has("seat"):
+				b["seat"] = [sp3, 0.0]
+	# Hero machine on the biggest cluster (3+ spots), small units elsewhere.
+	var hero := -1
+	for k in clusters.size():
+		var cl2: Array = clusters[k]
+		if cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
+			hero = k
+	var rack_spot := Vector2i(-1, -1)
+	var power: bool = Defs.MODULES.get(type, {}).has("power_out")
+	for k in clusters.size():
+		var cl3: Array = clusters[k]
+		var i0 := 1 << 20
+		var k0 := 1 << 20
+		var i1 := -i0
+		var k1 := -k0
+		for c: Vector2i in cl3:
+			i0 = mini(i0, c.x)
+			k0 = mini(k0, c.y)
+			i1 = maxi(i1, c.x)
+			k1 = maxi(k1, c.y)
+		if k == hero:
+			var sub := Node3D.new()
+			sub.position = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
+			b.root.add_child(sub)
+			var b2 := b.duplicate()
+			b2.root = sub
+			b2.erase("seat")
+			_hero(b2, f, type, Vector2((i1 - i0 + 1) * SPOT, (k1 - k0 + 1) * SPOT), cl3, Vector2i(i0, k0), at)
+			continue
+		for c: Vector2i in cl3:
+			if used.has(c):
+				continue
+			if power and rack_spot.x < 0:
+				rack_spot = c
+				continue
+			if socket_spot.x < 0 and (Supply.kind(type) == "energy" or f == "pod"):
+				socket_spot = c
+			_unit(b, f, type, at.call(c), _face_open(plan, c, at))
+	# Energy you can see: the reactor's battery rack on a machine spot,
+	# the system's socket on the console beside its station.
+	if power:
+		var rack := Art.cell_rack(int(Supply.REACTOR_STORE))
+		var rp: Vector3 = at.call(rack_spot) if rack_spot.x >= 0 else at.call(stations[0] if not stations.is_empty() else Vector2i(1, 1)) + Vector3(0, 0, -0.45)
+		rack.position = rp
+		rack.rotation.y = _face_open(plan, rack_spot, at) if rack_spot.x >= 0 else 0.0
+		b.root.add_child(rack)
+		b["rack"] = rack
+	elif Supply.kind(type) == "energy" or f == "pod":
+		var seg: int = maxi(1, roundi(Supply.capacity(type))) if Supply.kind(type) == "energy" else 1
+		var sock := Art.cell_socket(seg)
+		var spt: Vector2i = socket_spot if socket_spot.x >= 0 else (stations[0] if not stations.is_empty() else Vector2i(w / 2, h / 2))
+		sock.position = at.call(spt) + Vector3(0, 1.15, 0)
+		sock.rotation.y = _face_open(plan, spt, at) + PI
+		b.root.add_child(sock)
+		b["socket"] = sock
+		b["segments"] = seg
+	return b
+
+
+## Yaw that turns a unit on spot c to face its nearest open neighbour (its
+## front = +z toward the walkway).
+static func _face_open(plan: Dictionary, c: Vector2i, _at: Callable) -> float:
+	for d in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)]:
+		if plan.has(c + d) and plan[c + d] != "x":
+			return atan2(float(d.x), float(d.y))
+	return 0.0
+
+
+## The big machine of a part, filling its main machine cluster (span in m,
+## centred on b.root).
+static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Array, origin: Vector2i, at: Callable) -> void:
+	match f:
+		"reactor", "vault", "core_s":
+			_hero_reactor(b, span)
+		"thruster":
+			_hero_engine(b, span)
+		"shield":
+			_hero_block(b, span, Color("7e57c2"), true)
+		"laser", "ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "probe", "probe2", "cannon", "rocket", "pd", "firebomb", "breachbomb":
+			_hero_gun(b, span, f)
+		"mining":
+			_hero_gun(b, span, f)
+		"cargo":
+			_hero_crates(b, span)
+		"helm", "bridge", "command", "control":
+			_hero_monitors(b, span)
+		"medbay":
+			for c: Vector2i in cl:
+				_unit(b, f, type, at.call(c) - b.root.position, 0.0)
+		_:
+			_hero_block(b, span, b.acc, false)
+
+
+static func _hero_reactor(b: Dictionary, span: Vector2) -> void:
+	var k := clampf(minf(span.x, span.y) / 2.0, 0.6, 1.6)
+	_cyl(b, Vector3(0, 0.1, 0), 0.75 * k, 0.2, null, Vector3.ZERO, 0.65 * k, 8)
+	_cyl(b, Vector3(0, 0.72, 0), 0.36 * k, 1.05, _light(b, b.acc, 3.0), Vector3.ZERO, -1.0, 16)
+	_sphere(b, Vector3(0, 1.3, 0), 0.22 * k, _light(b, b.acc.lightened(0.3), 3.2))
+	for y in [0.26, 0.68, 1.1]:
+		_cyl(b, Vector3(0, y, 0), 0.46 * k, 0.06, null, Vector3.ZERO, -1.0, 16)
+	for a in 4:
+		var d := Vector3(cos(a * PI / 2.0 + PI / 4.0), 0, sin(a * PI / 2.0 + PI / 4.0)) * 0.62 * k
+		_box(b, d + Vector3(0, 0.7, 0), Vector3(0.1, 1.4, 0.1))
+
+
+static func _hero_engine(b: Dictionary, span: Vector2) -> void:
+	# The engine block: a ribbed housing across the nozzle cells with the
+	# combustion chamber glowing through a slot (the bell is outside).
+	_box(b, Vector3(0, 0.6, 0), Vector3(span.x - 0.1, 1.2, span.y - 0.1))
+	var ribs := maxi(2, int(span.y / 0.6))
+	for r in ribs:
+		var z := -span.y * 0.5 + (r + 0.5) * span.y / ribs
+		_box(b, Vector3(0, 1.22, z), Vector3(span.x - 0.02, 0.06, 0.12))
+	_box(b, Vector3(0, 0.75, -span.y * 0.5 + 0.02), Vector3(span.x * 0.6, 0.25, 0.04), _light(b, b.acc, 2.2))
+	_cyl(b, Vector3(-span.x * 0.3, 0.2, -span.y * 0.5 - 0.1), 0.08, 0.4)
+	_cyl(b, Vector3(span.x * 0.3, 0.2, -span.y * 0.5 - 0.1), 0.08, 0.4)
+
+
+static func _hero_gun(b: Dictionary, span: Vector2, f: String) -> void:
+	# Breech block + loading tray: the gun's back end comes through the hull.
+	_box(b, Vector3(0, 0.45, 0), Vector3(span.x - 0.15, 0.9, span.y - 0.15))
+	_box(b, Vector3(0, 0.95, 0), Vector3(span.x * 0.55, 0.3, span.y - 0.3), null)
+	_box(b, Vector3(0, 0.75, span.y * 0.5 - 0.06), Vector3(span.x * 0.5, 0.12, 0.04), _light(b, b.acc, 1.6))
+	if f in ["rocket", "firebomb", "breachbomb"]:
+		for x in [-0.25, 0.0, 0.25]:
+			_cyl(b, Vector3(x * span.x, 1.25, 0), 0.08, 0.35, _stripe_mat())
+	elif f == "cannon":
+		_cyl(b, Vector3(0, 1.15, 0), 0.22, span.y - 0.4, null, Vector3(PI / 2.0, 0, 0))
+	else:
+		_cyl(b, Vector3(0, 1.15, 0), 0.12, span.y - 0.4, _light(b, b.acc, 1.4), Vector3(PI / 2.0, 0, 0))
+
+
+static func _hero_crates(b: Dictionary, span: Vector2) -> void:
+	var crate := _mat_flat(Color(0.42, 0.36, 0.3), 0.85)
+	var nx := maxi(1, int(span.x / SPOT))
+	var nz := maxi(1, int(span.y / SPOT))
+	for i in nx:
+		for j in nz:
+			var o := Vector3((i + 0.5) * SPOT - span.x * 0.5, 0, (j + 0.5) * SPOT - span.y * 0.5)
+			_box(b, o + Vector3(0, 0.35, 0), Vector3(0.8, 0.7, 0.8), crate, Vector3(0, 0.15 * ((i + j) % 3 - 1), 0))
+			if (i + j) % 2 == 0:
+				_box(b, o + Vector3(0, 0.95, 0), Vector3(0.6, 0.5, 0.6), crate, Vector3(0, -0.2, 0))
+
+
+## A desk of screens across the cluster (bridges, control rooms).
+static func _hero_monitors(b: Dictionary, span: Vector2) -> void:
+	_box(b, Vector3(0, 0.45, 0), Vector3(span.x - 0.15, 0.9, span.y - 0.15))
+	var n := maxi(1, int(span.x / SPOT))
+	for k in n:
+		var x := (k + 0.5) * span.x / n - span.x * 0.5
+		_box(b, Vector3(x, 1.12, 0), Vector3(span.x / n - 0.12, 0.44, 0.06), _mat_flat(Color(0.1, 0.12, 0.15)))
+		_box(b, Vector3(x, 1.12, 0.035), Vector3(span.x / n - 0.22, 0.34, 0.02), _light(b, Color("56b4e9") if k % 2 == 0 else b.acc, 0.7))
+
+
+static func _hero_block(b: Dictionary, span: Vector2, col: Color, orb: bool) -> void:
+	_box(b, Vector3(0, 0.5, 0), Vector3(span.x - 0.15, 1.0, span.y - 0.15))
+	_box(b, Vector3(0, 1.02, 0), Vector3(span.x - 0.4, 0.04, span.y - 0.4), _light(b, col, 1.2))
+	if orb:
+		_sphere(b, Vector3(0, 1.3, 0), 0.22, _light(b, col, 1.2))
+
+
+## One machine spot (1 m) in the part's style; yaw turns its front to the
+## walkway.
+static func _unit(b: Dictionary, f: String, type: String, p: Vector3, yaw: float) -> void:
+	var rot := Vector3(0, yaw, 0)
+	var basis := Basis(Vector3.UP, yaw)
+	match f:
+		"reactor", "vault", "core_s":
+			# Capacitor column.
+			_cyl(b, p + Vector3(0, 0.6, 0), 0.26, 1.2, null, Vector3.ZERO, -1.0, 10)
+			_cyl(b, p + Vector3(0, 0.6, 0), 0.28, 0.12, _light(b, b.acc, 2.0), Vector3.ZERO, -1.0, 10)
+		"thruster":
+			# Fuel tank, banded.
+			_cyl(b, p + Vector3(0, 0.55, 0), 0.3, 1.0, _mat_flat(Color(0.5, 0.36, 0.2), 0.7), Vector3.ZERO, -1.0, 12)
+			_cyl(b, p + Vector3(0, 0.75, 0), 0.31, 0.07, _stripe_mat(), Vector3.ZERO, -1.0, 12)
+		"shield":
+			# Emitter pylon.
+			_cyl(b, p + Vector3(0, 0.6, 0), 0.12, 1.2)
+			_sphere(b, p + Vector3(0, 1.25, 0), 0.13, _light(b, b.acc, 1.1))
+			_cyl(b, p + Vector3(0, 0.08, 0), 0.32, 0.16, null, Vector3.ZERO, 0.24, 8)
+		"medbay":
+			# Bed, head against the machine side.
+			var sheet := _mat_flat(Color(0.9, 0.92, 0.95), 0.8)
+			_box(b, p + Vector3(0, 0.3, 0), Vector3(0.8, 0.6, 0.9), null, rot)
+			_box(b, p + Vector3(0, 0.64, 0), Vector3(0.72, 0.08, 0.84), sheet, rot)
+			_box(b, p + basis * Vector3(0, 1.0, -0.42), Vector3(0.5, 0.3, 0.05), _light(b, b.acc, 1.4), rot)
+		"cargo":
+			var crate := _mat_flat(Color(0.42, 0.36, 0.3), 0.85)
+			_box(b, p + Vector3(0, 0.35, 0), Vector3(0.8, 0.7, 0.8), crate, Vector3(0, 0.2, 0))
+			_box(b, p + Vector3(0, 0.95, 0), Vector3(0.55, 0.5, 0.55), crate, Vector3(0, -0.15, 0))
+		"o2":
+			var paint := _mat_flat(Color(0.24, 0.36, 0.46), 0.8)
+			_cyl(b, p + Vector3(0, 0.5, 0), 0.3, 0.9, paint, Vector3.ZERO, -1.0, 16)
+			_cyl(b, p + Vector3(0, 0.97, 0), 0.3, 0.05, paint, Vector3.ZERO, 0.2, 16)
+			_cyl(b, p + Vector3(0, 0.7, 0), 0.305, 0.08, _mat_flat(Color(0.75, 0.77, 0.8), 0.8), Vector3.ZERO, -1.0, 16)
+		"scanner", "deep_scanner":
+			_cyl(b, p + Vector3(0, 0.45, 0), 0.1, 0.9)
+			_cyl(b, p + Vector3(0, 1.0, 0), 0.42, 0.14, null, Vector3(0.5, yaw, 0), 0.12)
+			_sphere(b, p + Vector3(0, 1.05, 0), 0.07, _light(b, b.acc, 2.0))
+		"clone":
+			_cyl(b, p + Vector3(0, 0.1, 0), 0.4, 0.2)
+			_cyl(b, p + Vector3(0, 0.7, 0), 0.32, 1.0, _light(b, b.acc, 0.6))
+		"helm", "bridge", "command", "control":
+			_box(b, p + Vector3(0, 0.5, 0), Vector3(0.85, 1.0, 0.85), null, rot)
+			_box(b, p + basis * Vector3(0, 0.95, 0.3), Vector3(0.7, 0.4, 0.04), _light(b, Color("56b4e9"), 0.8), rot)
+		"pod":
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.3
+			ring.outer_radius = 0.42
+			_mesh(b, ring, p + Vector3(0, 0.06, 0), b.metal)
+			_cyl(b, p + Vector3(0, 0.45, 0), 0.25, 0.8, _mat_flat(Color(0.75, 0.78, 0.8)), Vector3.ZERO, 0.08)
+		_:
+			if DesignLib.is_weapon(type) or f == "mining":
+				# Ammo locker with a hazard stripe.
+				_box(b, p + Vector3(0, 0.55, 0), Vector3(0.8, 1.1, 0.8), null, rot)
+				_box(b, p + basis * Vector3(0, 0.8, 0.41), Vector3(0.7, 0.08, 0.02), _stripe_mat(), rot)
+			else:
+				# Equipment cabinet with a status strip.
+				_box(b, p + Vector3(0, 0.55, 0), Vector3(0.8, 1.1, 0.8), null, rot)
+				_box(b, p + basis * Vector3(0, 0.95, 0.41), Vector3(0.6, 0.06, 0.02), _light(b, b.acc, 1.2), rot)
