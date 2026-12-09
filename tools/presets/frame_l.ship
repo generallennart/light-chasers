@@ -3,29 +3,35 @@ const: FRAME_L
 category: Frame
 size: L
 note: Adaptable crew frigate for three: bridge, side shields, cannon turrets on top and broadside cannons. Job: holds a line. Weakness: slow to turn.
-facing -1,1,-2: front
-facing 2,1,-2: front
-facing -3,0,1: left
-facing 4,0,1: right
+facing -4,1,-3: front
+facing 2,1,-3: front
+facing -6,0,1: left
+facing 5,0,1: right
 deck 1:
-. . . . . . . . 
-. . . . . . . . 
-. . g1. . g1. . 
-. . g1. . g1. . 
-. . . . . . . . 
-. . . . . . . . 
-. . . . . . . . 
-. . . . . . . . 
-. . . . . . . . 
-. . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . g1g1g1. . . g1g1g1. . 
+. . g1g1g1. . . g1g1g1. . 
+. . g1g1g1. . . g1g1g1. . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
 deck 0:
-. . /f^f^f/r. . 
-TbLph W W h LpTb
-Tbh h W W h h Tb
-Slh M M h @ h Sr
-Slh M M R R h Sr
-C2h B h R R h C2
-h h B m i O h h 
-D h Q Q h O h D 
-TrT T h h T T Tl
-TrT T . . T T Tl
+. . . . TbLp^fLpTb. . . . 
+. . . . TbLp# LpTb. . . . 
+. . # h h W W W h h # . . 
+. ~ h h h W W W h h h # . 
+SlSlh R R h h h @ @ h SrSr
+SlSlh R R h m h @ @ h SrSr
+SlSlh h h h i h h h h SrSr
+C2C2h M M h h h B O h C2C2
+C2C2h M M h h h B O h C2C2
+D h h QaQah h h QbQbh h D 
+# h h QaQah h h QbQbh h # 
+TrT T h h h h h h h T T Tl
+TrT T . . . . . . . T T Tl

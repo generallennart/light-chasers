@@ -3,20 +3,25 @@ const: RANGER
 category: Allrounder
 size: M
 note: Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top. Job: the first real crew ship. Weakness: no shield.
-facing -1,1,0: front
+// 2 m cells, Cosmoteer footprints: lasers 1x2, cannon 2x2, reactor 2x2, control room 2x2, storage room 2x2 (cannon shells).
+facing 0,1,-1: front
 deck 1:
-. . . . . 
-. . . . . 
-. . . . . 
-. C1. . . 
-. . . . . 
-. . . . . 
-. . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . C1C1. . 
+. . . C1C1. . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
 deck 0:
-LpTb^fTbLp
-h TbH Tbh 
-TrQ h m Tl
-TrR R B Tl
-h R R B h 
-T h i h T 
-T . . . T 
+. . Lp^fLp. . 
+. TbLpH LpTb. 
+. Tbh h h Tb. 
+TrR R h @ @ Tl
+TrR R h @ @ Tl
+~ h h h h h # 
+# QaQah m i # 
+T QaQah QbQbT 
+T . . . QbQbT 

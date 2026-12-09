@@ -52,7 +52,7 @@ const CP_MODES := [
 
 ## Storage squares per 3 m cell (vision 2026-12-09: a small part is 2x2
 ## squares). Knob in case G meant one square per cell.
-const SQUARES_PER_CELL := 4
+const SQUARES_PER_CELL := 2
 ## Directions with no thruster still get this share of forward acceleration
 ## (manoeuvring jets). G 2026-12-09 Q15: a ship moves only the ways its
 ## thrusters push, so this is 0 now and missing directions only DRIFT.
@@ -85,22 +85,22 @@ const MODULES := {
 	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 12.0},
 	# Cockpit: squishy (G: "cockpits are squishy"); its battery feeds every
 	# gun the pilot fires (scripts/combat/supply.gd).
-	"helm":    {"hp": 80.0, "fragile": true,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
+	"helm":    {"size": Vector3i(1, 1, 1), "hp": 80.0, "fragile": true,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
-	"bridge":  {"hp": 450.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
-	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "battery": 10, "size": Vector3i(3, 1, 3)},
+	"bridge":  {"hp": 450.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 3)},
+	"command": {"hp": 600.0,  "color": Color("b3e5fc"), "cp_supply": 50, "battery": 10, "size": Vector3i(4, 1, 4)},
 	# Reactors make batteries (power_out per s, power_store held ready) that
 	# crew carry to systems; blast_* when it dies.
 	"reactor": {"hp": 480.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4, "size": Vector3i(2, 1, 2)},
 	# Thrusters burn their battery while thrusting (Supply.THRUST_DRAIN).
 	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
-	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(1, 1, 2)},
+	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(2, 1, 3)},
 	# Size variants ("family" = the part they behave as; bigger is better per
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
 	"reactor_l":  {"hp": 1200.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(3, 1, 3)},
-	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 2)},
+	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 3)},
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
@@ -116,25 +116,25 @@ const MODULES := {
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
-	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
+	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(3, 1, 6), "outside": true},
 	# --- Prototype weapon families (Cosmoteer, translated; G 2026-12-08). Each
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
-	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
+	"laser":   {"size": Vector3i(1, 1, 2), "hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
 	# Rapid-fire laser (G Q19): a hail of weak bolts. Shreds missiles and bare
 	# parts, armour soaks most of each bolt.
-	"laser_rapid": {"hp": 50.0, "color": Color("ef9a9a"), "weapon": "laser_rapid", "family": "laser", "cp": 3},
+	"laser_rapid": {"size": Vector3i(1, 1, 2), "hp": 50.0, "color": Color("ef9a9a"), "weapon": "laser_rapid", "family": "laser", "cp": 3},
 	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
-	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
-	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
-	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
-	"cannon_lite": {"hp": 50.0, "color": Color("a0a0a0"), "weapon": "cannon_lite", "family": "cannon", "cp": 3},
-	"cannon_m": {"hp": 170.0, "color": Color("cfcfcf"), "weapon": "cannon_m", "family": "cannon", "cp": 6, "size": Vector3i(1, 1, 2)},
-	"cannon_l": {"hp": 450.0, "color": Color("e0e0e0"), "weapon": "cannon_l", "family": "cannon", "cp": 10, "size": Vector3i(2, 1, 2)},
-	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket", "cp": 5},
-	"rocket_lite": {"hp": 38.0, "color": Color("ffb74d"), "weapon": "rocket_lite", "family": "rocket", "cp": 3},
-	"rocket_m": {"hp": 130.0, "color": Color("fb8c00"), "weapon": "rocket_m", "family": "rocket", "cp": 6, "size": Vector3i(1, 1, 2)},
-	"rocket_l": {"hp": 380.0, "color": Color("ef6c00"), "weapon": "rocket_l", "family": "rocket", "cp": 10, "size": Vector3i(2, 1, 2)},
+	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 3)},
+	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 4)},
+	"cannon":  {"size": Vector3i(2, 1, 2), "hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
+	"cannon_lite": {"size": Vector3i(1, 1, 2), "hp": 50.0, "color": Color("a0a0a0"), "weapon": "cannon_lite", "family": "cannon", "cp": 3},
+	"cannon_m": {"hp": 170.0, "color": Color("cfcfcf"), "weapon": "cannon_m", "family": "cannon", "cp": 6, "size": Vector3i(3, 1, 3)},
+	"cannon_l": {"hp": 450.0, "color": Color("e0e0e0"), "weapon": "cannon_l", "family": "cannon", "cp": 10, "size": Vector3i(4, 1, 4)},
+	"rocket":  {"size": Vector3i(2, 1, 2), "hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket", "cp": 5},
+	"rocket_lite": {"size": Vector3i(1, 1, 2), "hp": 38.0, "color": Color("ffb74d"), "weapon": "rocket_lite", "family": "rocket", "cp": 3},
+	"rocket_m": {"hp": 130.0, "color": Color("fb8c00"), "weapon": "rocket_m", "family": "rocket", "cp": 6, "size": Vector3i(2, 1, 3)},
+	"rocket_l": {"hp": 380.0, "color": Color("ef6c00"), "weapon": "rocket_l", "family": "rocket", "cp": 10, "size": Vector3i(3, 1, 4)},
 	"pd":      {"hp": 40.0,  "color": Color("80cbc4"), "point_defense": true, "cp": 1},
 	# Flak: longer reach, hurts every missile, pod and probe near its burst.
 	"pd_l":    {"hp": 120.0, "color": Color("4db6ac"), "point_defense": true, "family": "pd", "cp": 3, "size": Vector3i(1, 1, 2),
@@ -156,8 +156,8 @@ const MODULES := {
 	# that seat runs: ship.control_manned(kind). "link_range" (cells) = how
 	# far linked guns / mining lasers may be (weapons thread). Builder owns
 	# letters, footprints and presets; numbers are PROVISIONAL knobs.
-	"control":   {"hp": 60.0,  "color": Color("4fc3f7"), "cp": 2, "controls": ["doors", "cameras"], "link_range": 4},
-	"control_l": {"hp": 180.0, "color": Color("29b6f6"), "family": "control", "cp": 4, "size": Vector3i(2, 1, 2),
+	"control":   {"size": Vector3i(2, 1, 2), "hp": 60.0,  "color": Color("4fc3f7"), "cp": 2, "controls": ["doors", "cameras"], "link_range": 4},
+	"control_l": {"hp": 180.0, "color": Color("29b6f6"), "family": "control", "cp": 4, "size": Vector3i(3, 1, 3),
 		"controls": ["doors", "cameras", "drones", "scanners", "guns", "mining"], "link_range": 10},
 	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
@@ -178,10 +178,10 @@ const MODULES := {
 	# ships with some upgrades or modules"). Tier 1: rooms and systems, so you
 	# find the reactor and helm. Tier 2 adds crew, fires, breaches, boarders.
 	"scanner": {"hp": 50.0,  "color": Color("009e73"), "cp": 2, "scan_tier": 1},
-	"deep_scanner": {"hp": 100.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2, "size": Vector3i(1, 1, 2)},
+	"deep_scanner": {"hp": 100.0, "color": Color("00c08b"), "cp": 4, "scan_tier": 2, "size": Vector3i(3, 1, 3)},
 	# Industry (design bible). No function in combat yet: the economy work
 	# gives them one. They are here so farming designs can be built now.
-	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(1, 1, 2)},
+	"mining":  {"hp": 50.0,  "color": Color("9aa0a6"), "cp": 1, "size": Vector3i(2, 1, 3)},
 	# Collector (Cosmoteer): tractor beams pull drifting ore and salvage into
 	# storage. EconDefs.COLLECT_BEAMS beams per part, range COLLECT_RANGE.
 	"collector": {"hp": 45.0, "color": Color("7fb3a6"), "cp": 1},
@@ -198,7 +198,7 @@ const MODULES := {
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
-	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(3, 1, 3), "hidden": true},
+	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(5, 1, 5), "hidden": true},
 	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
 	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},

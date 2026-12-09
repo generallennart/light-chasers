@@ -3,56 +3,62 @@ const: BEACON
 category: Behemoth
 size: S
 note: Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow.
-facing -2,1,-1: front
-facing 4,1,-1: front
-facing -2,1,2: left
-facing 4,1,2: right
-facing -2,-1,-1: left
-facing 4,-1,-1: right
-facing -2,-1,2: back
-facing 4,-1,2: back
+facing -6,1,-4: front
+facing 4,1,-4: front
+facing -6,1,1: left
+facing 5,1,1: right
+facing -6,-1,-3: left
+facing 5,-1,-3: right
+facing -6,-1,2: back
+facing 5,-1,2: back
 deck 1:
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . Lp. Lp. Lp. . . 
-. . . . . . . . . . . . 
-. . . g1. . . . . g1. . 
-. . . g1. # # # . g1. . 
-. . . . . # D # . . . . 
-. . . v2. # # # . v2. . 
-. . . v2. . . . . v2. . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . g1g1g1. . . . . . . g1g1g1. . 
+. . g1g1g1. . . . . . . g1g1g1. . 
+. . g1g1g1. . . . . . . g1g1g1. . 
+. . . . . . . # # # . . . . . . . 
+. . . . . . . # D # . . . . . . . 
+. . v2v2. . . # # # . . . v2v2. . 
+. . v2v2. . . . . . . . . v2v2. . 
+. . v2v2. . . . . . . . . v2v2. . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
 deck 0:
-. . . . /f^f^f/r. . . . 
-. . Tb/f# # # # /rTb. . 
-. . Tb# h X X X h Tb/r. 
-# D Sfh h X X X h SfD # 
-# h Sf@ B X X X h Sfh # 
-# h h h B h R R h M M # 
-Slh O h h h R R h M M Sr
-Slh O h Q Q h h h h h Sr
-# h h W W h R R h B h # 
-# m h W W h R R h B O # 
-# D h M M h R R h i O # 
-# h h M M h R R h h h # 
-TrT T h T T T T h T T Tl
-TrT T . T T T T . T T Tl
+. . . . . . . . . . . . . . . . . 
+. . . . /fTbLp# Lp# LpTb/r. . . . 
+. . . # # TbLph Lph LpTb# # . . . 
+# D SfSfh h X X X X h h h SfSfD # 
+# h SfSfh h X X X X h h h SfSfh # 
+~ h SfSfh h X X X X h @ @ SfSfh # 
+# h h h h h X X X X h @ @ h h h # 
+SlSlh h R R h h h h h R R h h SrSr
+SlSlh h R R h W W h h R R h h SrSr
+SlSlh h h h h W W h h h h h h SrSr
+# h O h h h h W W h R R h B h h # 
+# h O h M M h h h h R R h B h m # 
+# h h h M M h QaQah h h h h h i # 
+# D h h h h h QaQah h h h h h D # 
+TrT T h T T h h h h h T T h T T Tl
+TrT T . T T . . . . . T T . T T Tl
 deck -1:
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . w3. . . . . w3. . 
-. . . w3. # # # . w3. . 
-. . . . . # D # . . . . 
-. . . C4. # # # . C4. . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
-. . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . w3w3. . . . . . . . . w3w3. . 
+. . w3w3. . . . . . . . . w3w3. . 
+. . w3w3. . . # # # . . . w3w3. . 
+. . . . . . . # D # . . . . . . . 
+. . . . . . . # # # . . . . . . . 
+. . C4C4. . . . . . . . . C4C4. . 
+. . C4C4. . . . . . . . . C4C4. . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 
+. . . . . . . . . . . . . . . . . 

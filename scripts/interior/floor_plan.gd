@@ -15,7 +15,7 @@ class_name FloorPlan
 ## -z, x to the right) and turned with the part (rot, thruster facing).
 
 const SPOTS := 3              # spots per cell edge
-const SPOT := 1.0             # metres per spot (Interior.TILE / SPOTS)
+const SPOT := Unit.CELL / SPOTS   # metres per spot (2 m cell: 0.67 m)
 const FLOOR := "."
 const STATION := "s"
 const MACHINE := "x"
@@ -30,6 +30,9 @@ const PLANS := {
 	"helm": ["x.x", ".s.", "..."],
 	"bridge": ["x.xx.x", ".s..s.", "......", "......", "......", "......"],
 	"command": ["x.xx.xx.x", ".s..s..s.", ".........", ".........", ".........", ".........", ".........", ".........", "........."],
+	# Control rooms: a monitor wall in front, the operator right behind it.
+	"control": ["xxx", ".s.", "..."],
+	"control_l": ["xxxxxx", ".s..s.", "......", "......", "......", "......"],
 	"core_s": ["x.x", ".s.", "x.x"],
 	"reactor": ["x....x", "......", "..xx..", "..xx..", ".s..s.", "x....x"],
 	"reactor_l": ["x.......x", ".........", ".........", "...xxx...", "...xxx...", "...xxx...", ".........", ".s..s..s.", "x.......x"],

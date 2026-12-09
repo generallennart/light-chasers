@@ -91,10 +91,18 @@ func _update_damage() -> void:
 				if is_instance_valid(n):
 					n.queue_free()
 			_damage.erase(id)
+	# Walking inside a ship, its interior shows damage FTL-style (sparks, fire,
+	# smoke in the rooms). The outside smoke/fire puffs at its cells would sit
+	# between the close crew camera and the rooms as big soft orbs (QA r2/r3),
+	# so they hide on the ship you walk in.
+	var inside: Node = _my_ship() if Clarity.walking else null
 	for id in arena.ships:
 		var s = arena.ships[id]
 		var d: Dictionary = _damage.get(id, {})
 		_damage[id] = d
+		for e in d.values():
+			if is_instance_valid(e[1]):
+				e[1].visible = s != inside
 		for m in s.cells.size():
 			var frac: float = s.hp[m] / s.max_hp[m]
 			var state := 0
@@ -116,6 +124,7 @@ func _update_damage() -> void:
 			if state > 0:
 				var p := _emitter(state)
 				p.position = s.cell_pos(m)
+				p.visible = s != inside
 				s.add_child(p)
 				d[m] = [state, p]
 
@@ -131,6 +140,10 @@ func _emitter(state: int) -> CPUParticles3D:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_texture = _soft_dot()
+	# Fade at the lens (killcam / gun POV close to a burning hull).
+	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	mat.distance_fade_min_distance = 2.0
+	mat.distance_fade_max_distance = 8.0
 	quad.material = mat
 	p.mesh = quad
 	p.local_coords = false

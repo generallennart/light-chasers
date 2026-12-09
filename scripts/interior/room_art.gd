@@ -1020,9 +1020,13 @@ static func _unit(b: Dictionary, f: String, type: String, p: Vector3, yaw: float
 	var basis := Basis(Vector3.UP, yaw)
 	match f:
 		"reactor", "vault", "core_s":
-			# Capacitor column.
-			_cyl(b, p + Vector3(0, 0.6, 0), 0.26, 1.2, null, Vector3.ZERO, -1.0, 10)
-			_cyl(b, p + Vector3(0, 0.6, 0), 0.28, 0.12, _light(b, b.acc, 2.0), Vector3.ZERO, -1.0, 10)
+			# Capacitor column: light painted steel (QA r3: dark ones read as
+			# black blobs from the close camera), lit cap and ring.
+			var cap_m := _mat_flat(Color(0.62, 0.64, 0.68), 0.45)
+			_cyl(b, p + Vector3(0, 0.08, 0), 0.32, 0.16, null, Vector3.ZERO, 0.28, 10)
+			_cyl(b, p + Vector3(0, 0.6, 0), 0.24, 1.0, cap_m, Vector3.ZERO, -1.0, 12)
+			_cyl(b, p + Vector3(0, 0.62, 0), 0.25, 0.1, _light(b, b.acc, 1.6), Vector3.ZERO, -1.0, 12)
+			_cyl(b, p + Vector3(0, 1.13, 0), 0.2, 0.06, _light(b, b.acc, 1.2), Vector3.ZERO, -1.0, 12)
 		"thruster":
 			# Fuel tank, banded.
 			_cyl(b, p + Vector3(0, 0.55, 0), 0.3, 1.0, _mat_flat(Color(0.5, 0.36, 0.2), 0.7), Vector3.ZERO, -1.0, 12)

@@ -25,8 +25,10 @@ const KINDS := {
 ## Order squares are filled and listed in (stable for visuals and syncing).
 const ORDER := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket", "battery", "core"]
 
-## Storage squares per 3 m cargo cell (builder's Defs.SQUARES_PER_CELL).
-const SQUARES_PER_CELL := 4
+## Storage squares per 2 m cargo cell (builder's Defs.SQUARES_PER_CELL). Was 4 per 3 m
+## cell; at the 2 m unit (4/9 the floor area) a cell holds 2, about the same
+## volume per metre.
+const SQUARES_PER_CELL := 2
 
 
 static func per_square(kind: String) -> float:

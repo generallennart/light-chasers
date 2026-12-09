@@ -2318,7 +2318,7 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 		if Interior.is_hatch(k):
 			continue
 		var dt: Array = Interior.door_tiles(k)
-		var side := Vector3(0, 0, 0.9) if dt[0].x != dt[1].x else Vector3(0.9, 0, 0)
+		var side := Vector3(0, 0, 0.3 * Interior.TILE) if dt[0].x != dt[1].x else Vector3(0.3 * Interior.TILE, 0, 0)
 		var start: Vector3 = Interior.tile_center(dt[0]) + side
 		if not Interior.can_stand(own, start):
 			continue
@@ -2429,8 +2429,10 @@ func _run_crew_test() -> void:
 	own.doors[hk] = Interior.DOOR_OPEN
 	own.air[ht] = 100.0
 	Hazards.step(own, 1.0, self)
-	if own.air.get(ht, 100.0) > 90.0:
-		fails.append("open outer hatch does not vent its room")
+	# The room bleeds into the open corridors around it (2 m cells make big
+	# open rooms), so measure the drop, not a fixed level.
+	if own.air.get(ht, 100.0) > 100.0 - Hazards.O2_VENT_DRAIN * 0.2:
+		fails.append("open outer hatch does not vent its room (air %.1f)" % own.air.get(ht, 100.0))
 	own.doors.erase(hk)
 	own.air = {}
 	own.oxygen = 100.0

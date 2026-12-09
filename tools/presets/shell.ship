@@ -4,9 +4,11 @@ category: Defensive
 size: S
 note: Armoured shuttle: a front shield and armour around the cockpit, one laser. Job: soak hits and block. Weakness: slow, little damage.
 deck 0:
-/fLp/r
-# H # 
-# * # 
-= Sf= 
-. Sf. 
-. Q . 
+/fLp# /r
+# LpH # 
+~ * h # 
+= SfSf= 
+. SfSf. 
+. SfSf. 
+. QaQa. 
+. QaQa. 

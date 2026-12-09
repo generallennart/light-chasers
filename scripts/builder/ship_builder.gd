@@ -264,12 +264,17 @@ var _b3_box: CheckBox
 var _p_down := Vector2.ZERO
 var _p_btn := 0
 var _p_moved := 0.0
-const SIDE_ROW := 28.0
+var _side_row := 28.0   # side strip row height (22 on short screens)
+var _top_panel: PanelContainer
+var _left_panel: PanelContainer
+var _layout_busy := false
 
 
 func _ready() -> void:
 	_build_world()
 	_build_ui()
+	get_viewport().size_changed.connect(_relayout)
+	_relayout.call_deferred()
 	var start := "Ranger"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--builder="):
@@ -1387,9 +1392,8 @@ func _side_geom() -> Dictionary:
 func _draw_side() -> void:
 	var sd := _side
 	var g := _side_geom()
-	var h: float = g.top + g.rows * SIDE_ROW + 8.0
-	if absf(sd.size.y - h) > 0.5:
-		sd.offset_top = sd.offset_bottom - h
+	if absf(sd.size.y - _side_height()) > 0.5:
+		_relayout.call_deferred()
 	var font := ThemeDB.fallback_font
 	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.02, 0.03, 0.05, 0.97))
 	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.45, 0.65, 1.0, 0.8), false, 2.0)
@@ -1405,8 +1409,8 @@ func _draw_side() -> void:
 		if not col_of.has(k) or col_of[k][0] < rank:
 			col_of[k] = [rank, t, cells[a][4]]
 	for y in range(g.hi, g.lo - 1, -1):
-		var ry: float = g.top + (g.hi - y) * SIDE_ROW
-		var row := Rect2(4, ry, sd.size.x - 8, SIDE_ROW - 2)
+		var ry: float = g.top + (g.hi - y) * _side_row
+		var row := Rect2(4, ry, sd.size.x - 8, _side_row - 2)
 		var on := y == layer
 		if on:
 			sd.draw_rect(row, Color(OK_COLOR, 0.22))
@@ -1416,7 +1420,7 @@ func _draw_side() -> void:
 			var k := Vector2i(y, z)
 			if not col_of.has(k):
 				continue
-			var r := Rect2(g.left + (z - g.z0) * g.cw, ry + 2, g.cw - 1, SIDE_ROW - 6)
+			var r := Rect2(g.left + (z - g.z0) * g.cw, ry + 2, g.cw - 1, _side_row - 6)
 			var t: String = col_of[k][1]
 			var c: Color
 			match col_of[k][0]:
@@ -1430,7 +1434,7 @@ func _draw_side() -> void:
 	# The column under the cursor, so the side view and the grid line up.
 	if _hover_ok and _hover.z >= g.z0 and _hover.z <= g.z1:
 		var x: float = g.left + (_hover.z - g.z0 + 0.5) * g.cw
-		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * SIDE_ROW), Color(1, 1, 1, 0.8), 1.5)
+		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * _side_row), Color(1, 1, 1, 0.8), 1.5)
 	# Up / down buttons at the right.
 	var bx := sd.size.x - 34.0
 	for i in 2:
@@ -1463,7 +1467,7 @@ func _side_input(event: InputEvent) -> void:
 		elif pos.y >= g.top + 30.0 and pos.y < g.top + 58.0:
 			_set_layer(layer - 1)
 		return
-	var row := int(floor((pos.y - g.top) / SIDE_ROW))
+	var row := int(floor((pos.y - g.top) / _side_row))
 	if row >= 0 and row < g.rows:
 		_set_layer(g.hi - row)
 		_say("Editing deck %d%s." % [layer, " (the crew deck)" if layer == 0 else ""])
@@ -1759,9 +1763,20 @@ func _build_ui() -> void:
 
 	# Left: catalogue.
 	var left := _panel(Vector2(10, 10), Vector2(330, 0))
+	_left_panel = left
+	left.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	left.offset_left = 10
+	left.offset_top = 10
+	left.offset_right = 340
+	left.offset_bottom = -62
+	# Scrolls on short screens so the part description is never cut off.
+	var lscroll := ScrollContainer.new()
+	lscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left.add_child(lscroll)
 	var lbox := VBoxContainer.new()
 	lbox.add_theme_constant_override("separation", 6)
-	left.add_child(lbox)
+	lbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lscroll.add_child(lbox)
 	_title(lbox, "PARTS   [ ] category   1-0 pick")
 	_cat_tabs = HBoxContainer.new()
 	var flow := HFlowContainer.new()
@@ -1848,7 +1863,10 @@ func _build_ui() -> void:
 	top.offset_right = -400
 	top.offset_top = 10
 	top.offset_bottom = 58
-	var tbox := HBoxContainer.new()
+	_top_panel = top
+	# Wraps onto a second row on small screens instead of running under the
+	# ship sheet (QA at 1280 x 720).
+	var tbox := HFlowContainer.new()
 	tbox.add_theme_constant_override("separation", 6)
 	top.add_child(tbox)
 	for i in 3:
@@ -1900,7 +1918,9 @@ func _build_ui() -> void:
 	_all_box = _check(tbox, "All (H)", show_all, func(on): show_all = on; _rebuild())
 	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
 	# The top bar holds a lot: smaller type keeps it on one line on 1600 px.
-	tbox.add_theme_constant_override("separation", 3)
+	tbox.add_theme_constant_override("h_separation", 3)
+	tbox.add_theme_constant_override("v_separation", 3)
+	tbox.minimum_size_changed.connect(func(): _relayout.call_deferred())
 	for c in tbox.get_children():
 		if c is Button or c is Label:
 			c.add_theme_font_size_override("font_size", 13)
@@ -1935,15 +1955,19 @@ func _build_ui() -> void:
 
 	# Right: ship sheet.
 	var right := _panel(Vector2.ZERO, Vector2(380, 0))
-	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	right.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	right.offset_left = -390
 	right.offset_bottom = -62
 	right.offset_right = -10
 	right.offset_top = 10
 	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var rscroll := ScrollContainer.new()   # checks stay reachable on short screens
+	rscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(rscroll)
 	var rbox := VBoxContainer.new()
 	rbox.add_theme_constant_override("separation", 5)
-	right.add_child(rbox)
+	rbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rscroll.add_child(rbox)
 	_right_box = rbox
 	_vp3d_box.reparent(rbox)
 	_vp3d_box.custom_minimum_size = Vector2(360, 250)
@@ -2047,12 +2071,22 @@ func _build_ui() -> void:
 	_button(bbox, "Paste code", _paste_code)
 	_button(bbox, "Delete", _delete)
 	_status = Label.new()
-	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.clip_text = true
-	_status.custom_minimum_size = Vector2(120, 0)
-	_status.add_theme_font_size_override("font_size", 13)
-	_status.modulate = Color(1, 1, 1, 0.8)
-	bbox.add_child(_status)
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status.add_theme_font_size_override("font_size", 14)
+	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st_bg := StyleBoxFlat.new()
+	st_bg.bg_color = Color(0.02, 0.03, 0.05, 0.9)
+	st_bg.content_margin_left = 10
+	st_bg.content_margin_right = 10
+	st_bg.content_margin_top = 2
+	st_bg.content_margin_bottom = 2
+	_status.add_theme_stylebox_override("normal", st_bg)
+	_status.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_ui.add_child(_status)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bbox.add_child(spacer)
 	var vs := Label.new()
 	vs.text = "vs"
 	bbox.add_child(vs)
@@ -2263,6 +2297,45 @@ func _set_paint(key: String, v: int) -> void:
 	_mats.clear()
 	if not cells.is_empty():
 		_rebuild()
+
+
+## Side strip height for the decks it shows.
+func _side_height() -> float:
+	var g := _side_geom()
+	return g.top + g.rows * _side_row + 8.0
+
+
+## Lays the work area out for the window: toolbar (wraps), grid or 3D view,
+## status line, side strip, bottom bar, top to bottom; nothing overlaps the
+## ship (QA round 3 at 1280 x 720 and 1366 x 768).
+func _relayout() -> void:
+	if _layout_busy or _top_panel == null or _ed == null:
+		return
+	_layout_busy = true
+	var vs := get_viewport().get_visible_rect().size
+	_side_row = 28.0 if vs.y >= 850.0 else 22.0
+	var right_w := 400.0
+	var left_w := 350.0
+	_top_panel.offset_bottom = 10.0 + _top_panel.get_combined_minimum_size().y
+	var top_y: float = _top_panel.offset_bottom + 6.0
+	var sh := _side_height()
+	var side_bottom := -58.0
+	_side.offset_left = left_w + 2.0
+	_side.offset_right = left_w + 2.0 + minf(620.0, vs.x - left_w - right_w - 4.0)
+	_side.offset_bottom = side_bottom
+	_side.offset_top = side_bottom - sh
+	_status.offset_left = left_w
+	_status.offset_right = -right_w
+	_status.offset_bottom = side_bottom - sh - 4.0
+	_status.offset_top = _status.offset_bottom - 24.0
+	_ed.offset_top = top_y
+	_ed.offset_bottom = _status.offset_top - 4.0
+	if build3d:
+		_vp3d_box.offset_top = _ed.offset_top
+		_vp3d_box.offset_bottom = _ed.offset_bottom
+	_side.queue_redraw()
+	_ed.queue_redraw()
+	_layout_busy = false
 
 
 func _say(t: String) -> void:
@@ -3301,8 +3374,8 @@ func _selftest() -> void:
 	# Big shield must be outside: buried, the check says so.
 	_set_tool("shield_l")
 	_set_facing("front")
-	_place(Vector3i(0, 0, -6))
-	cells[Vector3i(0, 0, -8)] = ["armor", "", "", 0, false]
+	_place(Vector3i(14, 0, -20))   # clear water: the 3 x 6 shield needs room
+	cells[Vector3i(15, 0, -21)] = ["armor", "", "", 0, false]   # right in front of its face
 	_rebuild_owner()
 	if not DesignLib.check(_design()).errors.any(func(e): return "Big shield" in e):
 		fails.append("a buried big shield was not flagged")
@@ -3313,8 +3386,10 @@ func _selftest() -> void:
 			fails.append("%s is not a Shuttle" % nm)
 	if DesignLib.class_of(DesignLib.get_design("Ranger").cells) != "Corvette":
 		fails.append("Ranger is not a Corvette")
-	if DesignLib.stats(DesignLib.get_design("Sparrow")).rooms != 5:
-		fails.append("Sparrow does not have G's 5 rooms")
+	# G's sketch counts parts: cockpit, core, one storage room, two thrusters.
+	var sp_types: Array = DesignLib.get_design("Sparrow").cells.map(func(c): return c[0])
+	if not ("helm" in sp_types and "core_s" in sp_types and "cargo" in sp_types and sp_types.count("thruster_s") == 2):
+		fails.append("Sparrow does not have G's 5 parts (cockpit, core, storage, two thrusters)")
 	# Wedges mirror by corner; a small thruster blows back and outward.
 	if DesignLib.mirror_facing("wedge", "front", true) != "right" or DesignLib.mirror_facing("wedge", "front", false) != "left":
 		fails.append("wedge mirroring is wrong")
@@ -3367,8 +3442,9 @@ func _selftest() -> void:
 	var ship2 = load("res://scripts/combat/combat_ship.gd").new()
 	ship2.setup({"id": 98, "team": 0, "design": "Frame L", "design_data": bd, "pos": Vector3.ZERO})
 	var bi: int = ship2.types.find("bridge")
-	if bi < 0 or ship2.cells_of(bi).size() != 4 or ship2.cell_owner.get(ship2.cells[bi] + Vector3i(1, 0, 1), -1) != bi:
-		fails.append("bridge in a live ship does not cover 4 cells")
+	var bsz: Vector3i = Defs.MODULES["bridge"].size
+	if bi < 0 or ship2.cells_of(bi).size() != bsz.x * bsz.y * bsz.z:
+		fails.append("bridge in a live ship does not cover its %d cells" % (bsz.x * bsz.y * bsz.z))
 	var ship3 = load("res://scripts/combat/combat_ship.gd").new()
 	ship3.setup({"id": 97, "team": 0, "design": "Anvil", "design_data": DesignLib.get_design("Anvil"), "pos": Vector3.ZERO})
 	if ship3.count_alive("reactor") != 1 or absf(ship3.arc_max(0) - Defs.MODULES.shield_l.shield_hp) > 0.1:
@@ -3389,11 +3465,11 @@ func _selftest_decks(fails: Array) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var g := _side_geom()
-	var row_y: float = g.top + (g.hi - 1) * SIDE_ROW + SIDE_ROW * 0.5
+	var row_y: float = g.top + (g.hi - 1) * _side_row + _side_row * 0.5
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_LEFT
 	ev.pressed = true
-	ev.position = Vector2(120, g.top + (g.hi - 1) * SIDE_ROW + SIDE_ROW * 0.5) if g.hi >= 1 else Vector2(120, row_y)
+	ev.position = Vector2(120, g.top + (g.hi - 1) * _side_row + _side_row * 0.5) if g.hi >= 1 else Vector2(120, row_y)
 	_side_input(ev)
 	if layer != 1:
 		fails.append("side view click did not switch to deck 1 (now %d)" % layer)

@@ -15,8 +15,8 @@ class_name DesignLib
 
 const SAVE_DIR := "user://designs"
 const CODE_PREFIX := "LC1:"
-## Metres per grid cell (CombatShip.CELL).
-const CELL_M := 3.0
+## Metres per grid cell (Unit.CELL).
+const CELL_M := Unit.CELL
 const SEAT_ORDER := ["helm", "gun1", "gun2", "gun3", "gun4", "control"]
 const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUNNER 1", "gun2": "GUNNER 2", "gun3": "GUNNER 3", "gun4": "GUNNER 4", "control": "CONTROL ROOM"}
 const FACINGS := ["", "front", "right", "back", "left"]

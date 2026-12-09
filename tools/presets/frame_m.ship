@@ -3,21 +3,28 @@ const: FRAME_M
 category: Frame
 size: M
 note: Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a clone bay. Job: learn crewing together. Weakness: no specialty, average at everything.
+facing -1,1,-1: front
 deck 1:
-. . . . . . . 
-. . . . . . . 
-. . . C1. . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . C1C1. . . . 
+. . . C1C1. . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
 deck 0:
-. TbLp^fLpTb. 
-. Tbh H h Tb. 
-/fh m R R h /r
-Slh Q R R h Sr
-Slh B i h h Sr
-# h B h h h # 
-TrT h h h T Tl
-TrT . . . T Tl
+. . TbLp^fLpTb. . 
+. . TbLpH LpTb. . 
+. ~ h h h h h # . 
+SlSlh R R h m SrSr
+SlSlh R R h i SrSr
+SlSlh @ @ h B SrSr
+# h h @ @ h B h # 
+TrQaQah h QbQbh Tl
+TrQaQah h QbQbh Tl
+. T h h h h h T . 
+. T . . . . . T . 

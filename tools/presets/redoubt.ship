@@ -3,21 +3,26 @@ const: REDOUBT
 category: Defensive
 size: M
 note: Defensive corvette for a pilot and a gunner: shields front, sides and back, armour, a cannon turret. Job: hold a point. Weakness: slow, modest damage.
+facing -1,1,-4: front
 deck 1:
-. . . . . 
-. . C1. . 
-. . Sf. . 
-. . Sf. . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
+. . . C1C1. . . . 
+. . . C1C1. . . . 
+. . . SfSf. . . . 
+. . . SfSf. . . . 
+. . . SfSf. . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
 deck 0:
-Tblp^flpTb
-Tbh H h Tb
-Slh h h Sr
-Slh R R Sr
-TrB R R Tl
-TrB m Q Tl
-T h Sbh T 
-T . Sb. T 
+. . TbLp^fLpTb. . 
+. . TbLpH LpTb. . 
+~ # h h h h h # # 
+SlSlh R R h m SrSr
+SlSlh R R h i SrSr
+SlSlh h h h h SrSr
+TrB QaQah SbSbh Tl
+TrB QaQah SbSbh Tl
+. T h h h SbSbT . 
+. T . . . . . T . 

@@ -231,7 +231,15 @@ func _run() -> void:
 	var full: float = a.store[th]
 	a.inputs["helm"] = {"move": Vector3(0, 0, -1), "turn": Vector3.ZERO}
 	await _frames(60)
-	_check(a.store[th] < full - 0.05, "thrusting drains the thrusters' batteries (%.2f -> %.2f)" % [full, a.store[th]])
+	_check(a.store[th] < full - 0.005 and a.store[th] > full - 0.05, "travel thrusting (no enemy within %d m) only sips the batteries (%.2f -> %.2f)" % [int(Supply.TRAVEL_RANGE), full, a.store[th]])
+	var foe := _spawn_w(1, "Wall", a.global_position + Vector3(300, 0, 0))
+	await _frames(2)
+	a.set_meta("enemy_near_t", -100000)
+	full = a.store[th]
+	await _frames(60)
+	_check(a.store[th] < full - 0.05, "in a fight thrusting drains the thrusters' batteries (%.2f -> %.2f)" % [full, a.store[th]])
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
 	for k in a.types.size():
 		if Defs.family(a.types[k]) == "thruster":
 			a.store[k] = 0.0
