@@ -316,6 +316,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
+			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 	_sync_crew.rpc(crew)
 	if match_rules:
 		match_rules.on_ship_destroyed(ship)
@@ -1586,6 +1587,7 @@ func _collide_rocks(s: Node) -> void:
 				var local_hit: Vector3 = s.global_transform.affine_inverse() * (rk[0] + n * rk[1])
 				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
 				if m >= 0:
+					s.set_meta("last_harm", "hit an asteroid at %d m/s" % roundi(into))
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
 					log_event("rock_impact", {"ship": s.display_name(), "team": s.team, "speed": snappedf(into, 0.1)})
@@ -1714,6 +1716,8 @@ func _step_projectiles(delta: float) -> void:
 					_first_hit[sid] = _first_hit.get(sid, _time)
 					var ray_cell: Vector3i = s.last_ray_cell
 					# Pierce: the shot goes on through parts, armour soaks.
+					var shooter = ships.get(p.owner)
+					s.set_meta("last_harm", "%s from %s" % [Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)

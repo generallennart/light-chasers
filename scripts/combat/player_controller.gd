@@ -1438,7 +1438,8 @@ func _update_dead_view(me: Dictionary) -> void:
 	var label := ""
 	if _kc_play(now):
 		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
-		label = "KILLCAM%s   (click: skip)" % (("   killed by " + killer.display_name()) if killer else "")
+		var cause: String = str(me.get("cause", ""))
+		label = "KILLCAM%s   (click: skip)" % (("   killed by " + killer.display_name()) if killer else (("   " + cause) if cause != "" else ""))
 	var team_ships := []
 	for id in arena.ships:
 		var s = arena.ships[id]

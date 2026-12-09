@@ -414,6 +414,19 @@ func _run() -> void:
 	_check(not arena._projectiles.is_empty(), "the control seat's volley fires the linked gun")
 	arena.crew.erase(991)
 
+	# --- Cruise steers round asteroids (QA 2026-12-09).
+	if arena.rocks.size() > 0:
+		var rk = arena.rocks[0]
+		var cz = _spawn_w(0, "LaserTest", rk[0] + Vector3(rk[1] + 150.0, 0, 0))
+		await _frames(2)
+		var min_gap := INF
+		cz.velocity = Vector3(-60, 0, 0)
+		for k in 240:
+			ShipSystems._cruise_avoid(cz, arena)
+			cz.global_position += cz.velocity / 60.0
+			min_gap = minf(min_gap, cz.global_position.distance_to(rk[0]) - rk[1])
+		_check(min_gap > 0.0, "cruising steers round an asteroid in its path (closest %.0f m)" % min_gap)
+
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
 ## "thrusters being allowed to point into the ship" was a bare-minimum fail).
