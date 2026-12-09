@@ -177,15 +177,21 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 		if enter < 0.0 or enter >= best:
 			continue
 		var p := muzzle + dir * enter
-		var arc: int = t.shield_arc_for(p, ShipSystems.shield_min_frac(w))
-		var m := -1
-		var at := enter
-		if arc < 0:
-			var far: float = enter + 2.0 * t.shield_radius()
-			m = t.raycast_module(p, muzzle + dir * minf(far, rng))
-			if m < 0:
-				continue
+		var far: float = enter + 2.0 * t.shield_radius()
+		var m: int = t.raycast_module(p, muzzle + dir * minf(far, rng))
+		var at := INF
+		if m >= 0:
 			at = muzzle.distance_to(t.global_transform * t.cell_pos(m))
+		# Physical shields: only a surface the line really crosses stops it.
+		var arc := -1
+		var sb: Array = t.shield_blocks(muzzle, muzzle + dir * minf(far, rng), ShipSystems.shield_min_frac(w))
+		if not sb.is_empty() and muzzle.distance_to(sb[0].point) < at:
+			arc = sb[0].arc
+			p = sb[0].point
+			at = muzzle.distance_to(p)
+			m = -1
+		if m < 0 and arc < 0:
+			continue
 		if at >= best:
 			continue
 		best = at

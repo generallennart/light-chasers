@@ -994,7 +994,11 @@ func _step_pods(delta: float) -> void:
 			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
 			if closest.distance_to(t.global_position) > t.shield_radius():
 				continue
-			if t.shield_arc_for(closest, Defs.POD_SHIELD_PASS) >= 0:
+			# Same 2 m look-ahead as the hull check below, so a shield in front
+			# of the hull always meets the pod first.
+			var psb: Array = t.shield_blocks(from, to_pos + p.vel.normalized() * 2.0, Defs.POD_SHIELD_PASS)
+			if not psb.is_empty():
+				closest = psb[0].point
 				# A healthy shield faces the pod: it breaks up, the boarder dies.
 				log_event("pod_bounced", {"peer": peer, "on": t.display_name()})
 				_impact.rpc(closest, IMPACT_SHIELD, 0, p.team, "", t.ship_id, -1, 0.0, false)
@@ -1698,7 +1702,10 @@ func _step_projectiles(delta: float) -> void:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
-			var arc: int = s.shield_arc_for(closest, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else -1
+			var sb: Array = s.shield_blocks(from, to, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else []
+			var arc: int = sb[0].arc if not sb.is_empty() else -1
+			if not sb.is_empty():
+				closest = sb[0].point
 			if arc >= 0 and w.get("pod_like", false):
 				# Probes bounce off strong arcs like pods.
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false)
@@ -2619,6 +2626,11 @@ func _run_crew_test() -> void:
 	for a in enemy.shield_arc_hp.size():
 		enemy.shield_arc_hp[a] = Defs.MODULES.shield.shield_hp
 	enemy.global_position = own.global_position + Vector3(0, 0, -60)
+	# Physical shields: turn the enemy so its first generator faces the pod bay.
+	if not enemy.shield_mods.is_empty():
+		var ad: Vector3 = enemy.global_basis * enemy.arc_dir(0)
+		ad.y = 0.0
+		enemy.rotate_y(ad.signed_angle_to(Vector3(0, 0, 1), Vector3.UP))
 	own.target_id = enemy.ship_id
 	var pb: int = own.types.find("pod")
 	var pc: Vector3i = own.cells[pb]
