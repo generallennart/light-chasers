@@ -62,15 +62,14 @@ func _entries(role: String) -> Array:
 			]]
 		"pilot_lock":
 			return [[
-				["A D", "circle the target", "orbit"],
+				["A D", "circle it by hand", "orbit"],
 				["Q E", "go over / under it", "climb"],
 				["W S", "closer / farther", "range"],
 				["MOUSE", "turn your ship freely", "mouse"],
 				[sx, "roll", "roll"],
 			], [
 				["H", "which SIDE faces it (best, nose, sides, top, belly)", "side"],
-				["N", "DISTANCE to hold: close, mid, far", "range"],
-				["O", "ORBIT: keep circling it", "orbit"],
+				["hold N", "SPOT: mouse moves where you hold around it, wheel = range", "range"],
 				["R", "nose back at it", "side"],
 				["LMB", "fire the pilot's guns", "fire"],
 				["RMB", "let go of the lock", "lock"],

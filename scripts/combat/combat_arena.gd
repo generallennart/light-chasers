@@ -1089,8 +1089,16 @@ func _physics_process(delta: float) -> void:
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
+				if seat == "helm" and not s.autopilot.is_empty() and s.lock_ok(self):
+					s.inputs[seat] = s.autopilot   # holds the pilot's preferred spot
+				else:
+					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
 		s.crew_aboard = _crew_aboard(s)
+		var sat := PackedStringArray()
+		for seat in s.seats():
+			if seat_taken(id, seat):
+				sat.append(seat)
+		s.manned_seats = sat
 		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
 		if match_rules:
 			match_rules.before_simulate(s, delta)
