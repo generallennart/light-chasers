@@ -370,17 +370,16 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
-const CELL_PICKUP_TIME := 1.0    # seconds of USE (G) at the reactor to take a power cell
-const CELL_PLUG_TIME := 0.6      # seconds of USE to push a battery into a system (vision Q14: a hold with a bar)
+const CELL_PICKUP_TIME := 1.0    # seconds of USE at the reactor to take a power cell
+const CELL_PLUG_TIME := 1.0      # seconds of USE to push a battery into a system (G answer 23: "maybe 1 s and 1 s")
 const ITEM_TAKE_TIME := 0.35     # seconds of USE to take goods or rounds from storage
+## Carrying lots at once (G answer 9: "way more than one person in
+## Cosmoteer"). PROVISIONAL knob, no number from G: batteries in arms, and
+## hand loads of goods/rounds (Items.per_hand each) of ONE kind.
+const CARRY_LOADS := 4
 const ITEM_LOAD_TIME := 0.5      # seconds of USE to load carried goods/rounds into a gun or storage
-## Crew keys (G 2026-12-09): one key per kind of job. F mans or leaves the
-## station you stand at (seats are walked to, never swapped by number);
-## USE picks up, drops and plugs in things; hold R fixes whatever is wrong
-## in front of you (repair, fire, breach, broken door); E/C are ladders.
-const KEY_MAN := KEY_F
-const KEY_USE := KEY_G
-const KEY_FIX := KEY_R
+## Crew keys live in Keybinds (rebindable, G answer 25: E use, R repair,
+## F/C ladders, left click combat; the man-station key is still open).
 const EXTINGUISHER_MULT := 3.0   # fire fought this much faster with an extinguisher in hand
 const HELM_O2_REFILL := 0.6      # % per second: sealed-cockpit life support without an O2 generator
 const CELL_POWER := 30.0         # one cell adds this to the gun or shield bank

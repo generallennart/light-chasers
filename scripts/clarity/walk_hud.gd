@@ -100,7 +100,7 @@ func _draw_seated() -> void:
 	var x := 16.0
 	for c in chips:
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
-	_text(Vector2(x + 4.0, y + 18.0), "F: stand up and fix", 13, Color(1, 1, 1, 0.8))
+	_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
 
 
 func _chips(ship: Node) -> Array:

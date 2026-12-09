@@ -579,11 +579,13 @@ func work(ship_id: int, module: int, delta: float) -> void:
 		return
 	var local: Vector3 = avatar_pos[peer][1]
 	delta = minf(delta, 0.1)
+	# Fire, then breach, then a broken door, then the part (G's FIX order).
+	# Hazards first: a breach in a room with no machine in reach still seals.
+	if s.team == c.team and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
+		return
 	if _work_door(c, s, local, delta):
 		return
 	if module < 0 or module >= s.cells.size() or not Interior.in_reach(s, local, module):
-		return
-	if s.team == c.team and Hazards.work(s, local, delta, c.get("item", {}).get("kind", "") == "extinguisher"):
 		return
 	if s.team == c.team and ShipSystems.crew_work(s, local, delta):
 		return
@@ -627,7 +629,9 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 		_pickup[peer] = _pickup.get(peer, 0.0) + delta
 		if _pickup[peer] < need:
 			return
-		_pickup[peer] = -INF   # done: release G before the next one starts
+		# Done. Taking and plugging repeat while held (carry lots, G answer
+		# 9); a tap-like action needs the key released first.
+		_pickup[peer] = 0.0 if a.do in ["take_cell", "plug", "econ_take"] else -INF
 	elif not first:
 		return   # taps act once per press
 	var m: int = a.module
@@ -643,14 +647,16 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 				s.shield_power = minf(100.0, s.shield_power + Defs.CELL_POWER)
 			elif t == "pod":
 				s.pod_loaded = true
-			c.carry = 0
+			c.carry = maxi(0, int(c.get("carry", 0)) - 1)
 			log_event("cell_delivered", {"peer": peer, "to": t})
 		"take_cell":
 			if c.get("item", {}).get("kind", "") == "extinguisher":
 				c["item"] = {}   # stowed back in its cabinet
+			if int(c.get("carry", 0)) >= Defs.CARRY_LOADS:
+				return
 			if s.has_method("cell_source_take") and not s.cell_source_take(m):
 				return
-			c.carry = 1
+			c.carry = int(c.get("carry", 0)) + 1
 		"take_ext":
 			c["item"] = {"kind": "extinguisher", "n": 1, "ship": s.ship_id, "from": m}
 		"put_ext":
@@ -1085,7 +1091,7 @@ func _update_avatars() -> void:
 		var spd: float = a.get_meta("spd", 0.0)
 		spd = lerpf(spd, step * 0.4 / maxf(get_process_delta_time(), 0.001), 0.2)
 		a.set_meta("spd", spd)
-		var fixing: bool = peer == multiplayer.get_unique_id() and controller != null and controller.key_down(Defs.KEY_FIX)
+		var fixing: bool = peer == multiplayer.get_unique_id() and controller != null and controller.key_down(Keybinds.key("fix"))
 		if fixing:
 			# Only when there is really something to fix where we stand.
 			var tl := Interior.tile_of(target)
@@ -1119,10 +1125,15 @@ func _update_avatars() -> void:
 		# changes; R with empty hands brings out the repair tool; plugging a
 		# battery in pushes it forward as the bar fills.
 		var held := CrewProps.held_kind(c)
+		var held_n := CrewProps.held_count(c)
 		var was: String = str(a.get_meta("was_held", held))
+		var was_n: int = int(a.get_meta("was_n", held_n))
 		if was != held:
 			Sfx.play("pickup" if held != "" else ("plug_in" if was == "cell" else "put_down"), a.global_position)
+		elif held_n != was_n:
+			Sfx.play("pickup" if held_n > was_n else ("plug_in" if held == "cell" else "put_down"), a.global_position)
 		a.set_meta("was_held", held)
+		a.set_meta("was_n", held_n)
 		var local: bool = peer == multiplayer.get_unique_id()
 		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else avatar_job(peer)
 		if not local and not act.is_empty():
@@ -1132,7 +1143,11 @@ func _update_avatars() -> void:
 		if show == "" and fixing:
 			show = "repair_tool"
 		var prop: Node3D = a.get_meta("prop") if a.has_meta("prop") and is_instance_valid(a.get_meta("prop")) else null
-		if prop != null and str(prop.get_meta("kind", "")) != show:
+		# The pile in your arms shows how many loads you carry; the one
+		# being plugged in goes forward alone in the hand.
+		var pile: int = 1 if (plugging or show == "repair_tool") else maxi(1, held_n)
+		var prop_key := "%s#%d" % [show, pile]
+		if prop != null and str(prop.get_meta("kind", "")) != prop_key:
 			prop = null
 		var body: Node3D = a.get_node("Body")
 		var now := Time.get_ticks_msec() / 1000.0
@@ -1159,8 +1174,8 @@ func _update_avatars() -> void:
 		elif fixing:
 			pose = "work"
 		if prop == null and show != "":
-			prop = CrewProps.make(show)
-			prop.set_meta("kind", show)
+			prop = CrewProps.make_stack(show, pile)
+			prop.set_meta("kind", prop_key)
 			a.set_meta("prop", prop)
 		elif show == "":
 			a.set_meta("prop", null)
@@ -2206,6 +2221,12 @@ func _run_crew_test() -> void:
 		use_item(own.ship_id, 1.0 / 60.0, i == 0)
 	if crew[1].get("carry", 0) != 1:
 		fails.append("no power cell taken at the reactor")
+	# Carry lots (G answer 9): keep holding to take more, up to CARRY_LOADS.
+	for i in ceili(Defs.CELL_PICKUP_TIME * 60.0) * (Defs.CARRY_LOADS + 1) + 10:
+		use_item(own.ship_id, 1.0 / 60.0, false)
+	if int(crew[1].get("carry", 0)) != mini(Defs.CARRY_LOADS, int(Supply.REACTOR_STORE)):
+		fails.append("holding USE at the reactor took %d batteries, wanted %d" % [int(crew[1].get("carry", 0)), mini(Defs.CARRY_LOADS, int(Supply.REACTOR_STORE))])
+	crew[1].carry = 1
 	var gun := -1
 	for i in own.types.size():
 		if Supply.kind(own.types[i]) == "energy" and Defs.MODULES[own.types[i]].has("weapon") and own.cells[i].y == 0:
@@ -2479,13 +2500,15 @@ func _take_screenshots(prefix: String) -> void:
 						# --shot-carry=KIND puts a battery ("cell") or goods in your hands;
 						# --shot-bar=F shows the hold bar at F (crew v1 review shots).
 						if arg.begins_with("--shot-carry="):
-							var kind := arg.trim_prefix("--shot-carry=")
+							# KIND:N carries N loads (G answer 9), e.g. cell:4.
+							var kind := arg.trim_prefix("--shot-carry=").get_slice(":", 0)
+							var cnt := maxi(1, int(arg.get_slice(":", 1))) if arg.contains(":") else 1
 							var mine = crew.get(multiplayer.get_unique_id())
 							if mine != null:
 								if kind == "cell":
-									mine.carry = 1
+									mine.carry = cnt
 								else:
-									mine["item"] = {"kind": kind, "n": 5, "ship": sh.ship_id, "from": -1}
+									mine["item"] = {"kind": kind, "n": Items.per_hand(kind) * cnt, "ship": sh.ship_id, "from": -1}
 							for k in sh.types.size():
 								if Supply.kind(sh.types[k]) != "" and k < sh.store.size() and k % 2 == 0:
 									sh.store[k] = sh.store_max[k] * 0.3
