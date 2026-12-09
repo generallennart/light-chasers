@@ -58,6 +58,19 @@ func _draw() -> void:
 		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon"):
 			guns.append(i)
 	var full: float = ship.seat_full_charge(seat)
+	# Which guns can actually fire at the target right now (weapons thread:
+	# firing arcs, own parts in the way).
+	var t = arena.ships.get(ship.target_id)
+	var why := {}
+	if t != null and t.alive:
+		for g in guns:
+			var m: Vector3 = ship.global_transform * ship.cell_pos(g)
+			var d: Vector3 = (t.global_position - m).normalized()
+			if seat == "helm":
+				d = Gunnery.fire_dir(ship, g, d)
+			var r: String = Gunnery.can_bear(ship, g, d)
+			if r != "":
+				why[g] = r
 	var ready := full >= 1.0 and not guns.is_empty()
 	if ready and not _was_ready:
 		_pulse_t = 0.0
@@ -84,12 +97,21 @@ func _draw() -> void:
 		else:
 			draw_line(r.position + Vector2(r.size.x * 0.5 - 8, 6), r.position + Vector2(r.size.x * 0.5 + 8, r.size.y - 6), Color.WHITE, 2.0)
 			draw_line(r.position + Vector2(r.size.x * 0.5 + 8, 6), r.position + Vector2(r.size.x * 0.5 - 8, r.size.y - 6), Color.WHITE, 2.0)
-		var nm: String = ship.types[g].to_upper()
+		if why.has(g) and alive:
+			# Can't bear on the target: a grey cap and the reason.
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), Color(0.62, 0.64, 0.7))
+			var rs: String = "NO ARC" if why[g] == "arc" else "BLOCKED"
+			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+			draw_string(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.9))
+		var nm: String = ship.types[g].to_upper().replace("_", " ")
 		draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 13, Color(0.04, 0.05, 0.08) if on and c > 0.35 else Color(1, 1, 1, 0.75))
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
 	var head := "VOLLEY READY - CLICK TO FIRE" if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	if not why.is_empty():
+		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false):
 		head += "    AUTOFIRE"
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x

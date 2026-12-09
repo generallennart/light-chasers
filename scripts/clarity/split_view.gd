@@ -935,19 +935,14 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 		n += 1
 		var m: Vector3 = mine.global_transform * mine.cell_pos(g)
 		var dir := (want - m).normalized()
-		var reach := m.distance_to(want) * 1.25
-		var hit_at: Vector3 = want
-		var hit_ship: Node = null
-		var best := reach
-		for id in arena.ships:
-			var o = arena.ships[id]
-			if o == mine or not o.alive or not o.visible:
-				continue
-			var r := ray_tile(o, m, dir)
-			if not r.is_empty() and r[1] < best:
-				best = r[1]
-				hit_ship = o
-				hit_at = m + dir * r[1]
+		if seat == "helm":
+			dir = Gunnery.fire_dir(mine, g, dir)   # pilot guns fire along their mount
+		# The weapons thread's prediction: arc, own parts in the way, shields,
+		# rocks, allies; the straight line at the gun's full range.
+		var ph: Dictionary = ShipSystems.predict_hit(mine, g, dir)
+		var hit_at: Vector3 = ph.point
+		var hit_ship: Node = arena.ships.get(int(ph.ship_id)) if int(ph.ship_id) != 0 and not ph.own_block else null
+		var bears: bool = ph.in_arc and not ph.own_block
 		var a = _project(i, m)
 		if a == null:
 			# Your gun is behind the card camera: start the line where it
@@ -964,11 +959,15 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 		var seg := _clip(a, b, area)
 		if seg.is_empty():
 			continue
-		var friendly: bool = hit_ship != null and hit_ship.team == mine.team
+		var friendly: bool = bool(ph.ally) and bears
 		if friendly:
 			ally_hit = hit_ship
 		var col := Color(1, 1, 1, 0.95) if friendly else Color(Color("fffbe8"), 0.55)
-		if friendly:
+		if not bears:
+			# Can't fire that way (outside its arc, or your own hull in the way).
+			col = Color(0.6, 0.62, 0.68, 0.5)
+			_dash_line(seg[0], seg[1], col, 1.0)
+		elif friendly:
 			_dash_line(seg[0], seg[1], col, 3.0)
 		else:
 			draw_line(seg[0], seg[1], col, 1.5)
