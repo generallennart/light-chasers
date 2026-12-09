@@ -285,10 +285,12 @@ func phase_crew(secs: float) -> void:
 			await walk_to(spot, 15.0, "to_fire")
 			var t1 := now_s()
 			key(Defs.KEY_FIX, true)
-			while now_s() - t1 < 12.0 and (s.fires.has(spot) or s.breaches.has(spot)):
+			while now_s() - t1 < 12.0 and is_instance_valid(s) and (s.fires.has(spot) or s.breaches.has(spot)):
 				await get_tree().physics_frame
 				await tick("fix_hazard")
 			key(Defs.KEY_FIX, false)
+			if not is_instance_valid(s):
+				break
 			if s.fires.has(spot) or s.breaches.has(spot):
 				issue("holding R for 12 s at a fire/breach did not clear it")
 			else:
@@ -300,7 +302,7 @@ func phase_crew(secs: float) -> void:
 			await walk_to(tile_of_module(s, broken), 15.0, "to_repair")
 			var t2 := now_s()
 			key(Defs.KEY_FIX, true)
-			while now_s() - t2 < 8.0 and s.hp[broken] < s.max_hp[broken] * 0.95:
+			while now_s() - t2 < 8.0 and is_instance_valid(s) and s.alive and s.hp[broken] < s.max_hp[broken] * 0.95:
 				await get_tree().physics_frame
 				await tick("repair")
 			key(Defs.KEY_FIX, false)
@@ -324,8 +326,7 @@ func phase_crew(secs: float) -> void:
 		if me().get("carry", 0) == 1:
 			issue("still carrying a battery after pressing G at the system that wanted it")
 			await walk_to(tile_of_module(s, sink), 15.0, "carry")
-			await tap(Defs.KEY_USE)
-			await wait(0.4)
+			await plug()
 			if me().get("carry", 0) == 1:
 				break
 			continue
@@ -350,8 +351,7 @@ func phase_crew(secs: float) -> void:
 			issue("took a battery but nothing wants it any more")
 			continue
 		await walk_to(tile_of_module(s, sink), 15.0, "carry")
-		await tap(Defs.KEY_USE)
-		await wait(0.4)
+		await plug()
 		if me().get("carry", 0) == 0:
 			stats.cells_delivered += 1
 		else:
@@ -483,6 +483,17 @@ func _enemies_near(r: float) -> Array:
 		if ship() and e.global_position.distance_to(ship().global_position) < r:
 			out.append(e)
 	return out
+
+## Plugs the carried battery: hold G up to 4 s (the plug may be a hold).
+func plug() -> void:
+	var t0 := now_s()
+	key(Defs.KEY_USE, true)
+	while now_s() - t0 < 4.0 and me().get("carry", 0) == 1:
+		await get_tree().physics_frame
+		await tick("plug")
+	key(Defs.KEY_USE, false)
+	qa("plug", {"s": snappedf(now_s() - t0, 0.1), "ok": me().get("carry", 0) == 0})
+	await wait(0.2)
 
 
 func phase_gunner(secs: float) -> void:
