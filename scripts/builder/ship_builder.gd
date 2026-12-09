@@ -235,6 +235,9 @@ var _icons_done := false
 var _side: Control
 var _right_box: VBoxContainer
 var build3d := false
+## Inside view (I): parts on the deck you edit are shown cut open in 3D
+## (floor, low walls, machinery), so you build rooms, not boxes.
+var show_inside := true
 var _b3_box: CheckBox
 var _p_down := Vector2.ZERO
 var _p_btn := 0
@@ -451,7 +454,11 @@ func _rebuild() -> void:
 		var e: Array = cells[p]
 		var sz := DesignLib.footprint(e[0], e[3])
 		var state := _deck_state(p, sz)
-		var sig := "%s|%s|%s|%d|%s|%d|%d|%d" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern]
+		var inside: bool = show_inside and state == 0 and not show_all and not e[4]
+		var cone := ""
+		if Defs.family(e[0]) == "thruster" and state == 0 and not e[4]:
+			cone = str(_exhaust_blocked_any(p, e))
+		var sig := "%s|%s|%s|%d|%s|%d|%d|%d|%s|%s" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern, inside, cone]
 		keep[p] = true
 		if _nodes.has(p) and _nodes[p][0] == sig:
 			continue
@@ -459,11 +466,18 @@ func _rebuild() -> void:
 			_nodes[p][1].queue_free()
 		var node := Node3D.new()
 		node.position = _center(p, sz)
-		var part := Art.make_part(e[0], TEAM, _mat(e[0], state, e[4], p), _part_facing(p, e), Vector3i.ONE, false)
-		part.root.scale = Vector3(sz)
-		if part.glow and (state != 0 or e[4]):
-			part.glow.visible = state == 0
-		node.add_child(part.root)
+		if inside:
+			node.add_child(Art.cutaway(e[0], TEAM, _part_facing(p, e), sz))
+		else:
+			var part := Art.make_part(e[0], TEAM, _mat(e[0], state, e[4], p), _part_facing(p, e), Vector3i.ONE, false)
+			part.root.scale = Vector3(sz)
+			if part.glow and (state != 0 or e[4]):
+				part.glow.visible = state == 0
+			node.add_child(part.root)
+		if cone != "":
+			_add_exhaust(node, p, e, sz, cone == "true")
+		if state == 2 and not e[4]:
+			Art.deck_look(node, 2)
 		node.visible = state != 1
 		_ship_root.add_child(node)
 		_nodes[p] = [sig, node]
@@ -645,7 +659,7 @@ func _place_decals() -> void:
 	for p in _owner:
 		lo = Vector3i(mini(lo.x, p.x), 0, mini(lo.z, p.z))
 		hi = Vector3i(maxi(hi.x, p.x), 0, maxi(hi.z, p.z))
-	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (layer == 0 or show_all)
+	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (show_all or (layer == 0 and not show_inside))
 	for d in [_decal_l, _decal_r]:
 		d.visible = show
 		d.text = design_name.to_upper()
@@ -792,12 +806,15 @@ func _place(p: Vector3i) -> void:
 	var sz := DesignLib.footprint(tool, rot)
 	if not _fits(p, sz):
 		_say("No room: a %s needs %d x %d x %d free cells there (R turns it)." % [_pname(tool), sz.x, sz.z, sz.y])
+		_sfx("build_invalid")
 		return
 	var f := facing if _faces(tool) else ""
 	var why := _exhaust_conflict(p, tool, f, rot)
 	if why != "":
 		_say(why)
+		_sfx("build_invalid")
 		return
+	_sfx("build_place")
 	var s := seat if DesignLib.is_weapon(tool) else ""
 	for k in _sym(p, sz, f):
 		if k[0] != p and (not _fits(k[0], sz) or _exhaust_conflict(k[0], tool, k[1], rot) != ""):
@@ -811,12 +828,43 @@ func _remove(p: Vector3i) -> void:
 		return
 	var a: Vector3i = _owner[p]
 	var sz := DesignLib.footprint(cells[a][0], cells[a][3])
+	_sfx("build_remove")
 	for k in _sym(a, sz, ""):
 		if not cells.has(k[0]):
 			continue
 		# Taking away auto skin keeps the cell clear (suppress).
 		_do_op({"op": "suppress" if _auto.has(k[0]) else "remove", "at": k[0]})
 	_reskin()
+
+
+## Does anything of the ship sit in this thruster's exhaust?
+func _exhaust_blocked_any(a: Vector3i, e: Array) -> bool:
+	for q in DesignLib.exhaust_cells(_entry(a, e)):
+		if _owner.has(q) and _owner[q] != a:
+			return true
+	return false
+
+
+## Exhaust cones in the 3D view: warm when clear, striped cold when blocked.
+func _add_exhaust(node: Node3D, a: Vector3i, e: Array, sz: Vector3i, blocked: bool) -> void:
+	for d in DesignLib.nozzles(_entry(a, e)):
+		var dv := Vector3(d)
+		var cone := Art.exhaust_cone(1.8, blocked)
+		var half := absf(dv.x) * sz.x + absf(dv.y) * sz.y + absf(dv.z) * sz.z
+		cone.position = dv * half * 0.5
+		var up := Vector3.UP if absf(dv.y) < 0.9 else Vector3.FORWARD
+		cone.basis = Basis.looking_at(-dv, up)
+		node.add_child(cone)
+
+
+## Build sounds, at most one every 60 ms so a drag does not machine-gun.
+var _sfx_t := 0
+func _sfx(name: String) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _sfx_t < 60:
+		return
+	_sfx_t = now
+	Sfx.ui(name)
 
 
 ## Shift+drag: fill (or clear) a rectangle on this deck, part by part.
@@ -1342,6 +1390,11 @@ func _key(event: InputEventKey) -> void:
 		_door_box.button_pressed = not door_mode
 	elif k == KEY_B:
 		_b3_box.button_pressed = not build3d
+	elif k == KEY_I:
+		show_inside = not show_inside
+		_say("Inside view on: the deck you edit is cut open." if show_inside else "Inside view off: closed hull.")
+		_rebuild()
+		_place_decals()
 	elif k == KEY_O:
 		_auto_door_box.button_pressed = not auto_doors
 	elif k == KEY_TAB:
@@ -2406,7 +2459,7 @@ func _draw_editor() -> void:
 			txt += "  (auto skin)"
 		ed.draw_string(font, Vector2(10, 22), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
 	# Key legend.
-	var legend := ("DOORS: LMB door on an edge, or deck hatch in a room's middle   RMB remove   D back to parts" if door_mode else "LMB place   RMB remove   E / Q deck up / down   B build in 3D   D doors   Shift+drag fill   MMB pan   Wheel zoom   R turn   F facing   Ctrl+Z/Y undo")
+	var legend := ("DOORS: LMB door on an edge, or deck hatch in a room's middle   RMB remove   D back to parts" if door_mode else "LMB place   RMB remove   E / Q deck up / down   B build in 3D   I inside   D doors   Shift+drag fill   MMB pan   Wheel zoom   R turn   F facing   Ctrl+Z/Y undo")
 	ed.draw_string(font, Vector2(10, ed.size.y - 30), legend, HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
