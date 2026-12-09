@@ -52,7 +52,7 @@ const CP_MODES := [
 
 ## Storage squares per 3 m cell (vision 2026-12-09: a small part is 2x2
 ## squares). Knob in case G meant one square per cell.
-const SQUARES_PER_CELL := 4
+const SQUARES_PER_CELL := 2
 ## Directions with no thruster still get this share of forward acceleration
 ## (manoeuvring jets). G 2026-12-09 Q15: a ship moves only the ways its
 ## thrusters push, so this is 0 now and missing directions only DRIFT.
