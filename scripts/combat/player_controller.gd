@@ -253,10 +253,10 @@ func _build_window(layer: CanvasLayer) -> void:
 	box.add_child(title)
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
-	holder.custom_minimum_size = Vector2(448, 252)
+	holder.custom_minimum_size = Vector2(320, 180)
 	box.add_child(holder)
 	var sub := SubViewport.new()
-	sub.size = Vector2i(448, 252)
+	sub.size = Vector2i(320, 180)
 	sub.world_3d = get_viewport().world_3d
 	holder.add_child(sub)
 	_window_cam = Camera3D.new()
@@ -268,8 +268,9 @@ func _build_window(layer: CanvasLayer) -> void:
 	layer.add_child(_window)
 	var place := func():
 		var vs := get_viewport().get_visible_rect().size
-		# Left side, above your ship panel, clear of the middle of the view.
-		_window.position = Vector2(16, vs.y - 290.0 * Clarity.panel_scale() - 16.0 - 290.0)
+		# Top right, under the status lines: the left side keeps only your
+		# ship panel, the room view keeps the middle.
+		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, 172.0 + Clarity.top_reserved)
 	place.call()
 	get_viewport().size_changed.connect(place)
 
