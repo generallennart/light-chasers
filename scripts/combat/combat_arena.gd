@@ -1236,14 +1236,14 @@ func _physics_process(delta: float) -> void:
 				if seat == "helm" and not s.autopilot.is_empty() and s.lock_ok(self):
 					s.inputs[seat] = s.autopilot   # holds the pilot's preferred spot
 				else:
-					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team) else {}
+					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
 		for seat in s.seats():
 			if seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
-		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team) or _dummy_crew(s.team)) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
 		if match_rules:
 			match_rules.before_simulate(s, delta)
 		s.assign_control()
@@ -1282,7 +1282,7 @@ func _crew_aboard(s: Node) -> int:
 		var c: Dictionary = crew[p]
 		if c.team == s.team and c.get("dead", 0.0) <= 0.0 and (c.ship == s.ship_id or c.walk == s.ship_id):
 			n += 1
-	if _bots_allowed(s.team) or _dummy_crew(s.team):
+	if _bots_allowed(s.team, s) or _dummy_crew(s.team):
 		for seat in s.seats():
 			if not seat_taken(s.ship_id, seat):
 				n += 1
@@ -1321,10 +1321,22 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 		_tile_notice.rpc_id(peer, title, note)
 
 
-func _bots_allowed(team: int) -> bool:
+func _team_has_humans(team: int) -> bool:
+	for p in crew:
+		if crew[p].team == team:
+			return true
+	return false
+
+
+func _bots_allowed(team: int, ship: Node = null) -> bool:
 	var mode: int = Net.settings.get("bots", 1)
 	if team >= 4:
 		return true   # pirates and other NPCs always fly themselves
+	# Galaxy matches: whole bot teams only when the lobby asks for them
+	# ("Bot teams", off by default; G 2026-12-09 Q39). Their bases still
+	# have staff on the guns.
+	if match_rules and not bool(Net.settings.get("galaxy_bots", false)) and not _team_has_humans(team):
+		return ship != null and match_rules.is_base(ship)
 	if mode == 0:
 		return false
 	if mode == 1:

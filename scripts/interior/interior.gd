@@ -886,7 +886,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team) and (m.seat != "helm" or ship.has_family("thruster")):
+		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")):
 			who = "BOT"
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:

@@ -164,6 +164,16 @@ func _build_ui() -> void:
 	_pirates.selected = clampi(int(Net.settings.get("pirates", 1)), 0, 2)
 	_pirates.item_selected.connect(func(i): Net.settings.pirates = i)
 	opts.add_child(_pirates)
+	var bl := Label.new()
+	bl.text = "Bot teams:"
+	opts.add_child(bl)
+	var bt := OptionButton.new()
+	for k in ["Off", "On"]:
+		bt.add_item(k)
+	bt.selected = 1 if bool(Net.settings.get("galaxy_bots", false)) else 0
+	bt.tooltip_text = "On: teams with no players are flown by bots.\nOff: only players fly; empty teams just keep their base."
+	bt.item_selected.connect(func(i): Net.settings.galaxy_bots = i == 1)
+	opts.add_child(bt)
 	var el := Label.new()
 	el.text = "Economy:"
 	opts.add_child(el)
@@ -314,6 +324,8 @@ func _set_mode(m: String) -> void:
 
 func _practice(mode: String, bots: int) -> void:
 	_set_mode(mode)
+	# Galaxy alone is the explicit "play against bots" choice.
+	Net.settings.galaxy_bots = mode == "galaxy"
 	Net.settings.bots = bots
 	_bots.selected = bots
 	_start_offline()
@@ -421,8 +433,16 @@ func _set_buttons(enabled: bool) -> void:
 ## Supports: --name=X  --bots=0|1|2|3|4  --play  --offline  --host  --join=IP  (after "--" on the command line)
 func _handle_command_line() -> void:
 	var args := OS.get_cmdline_user_args()
+	# Offline from the command line = galaxy alone: bot teams on, unless
+	# --no-bot-teams. Hosting keeps the lobby default (off); --bot-teams on.
+	if "--offline" in args:
+		Net.settings.galaxy_bots = true
 	for a in args:
-		if a.begins_with("--name="):
+		if a == "--bot-teams":
+			Net.settings.galaxy_bots = true
+		elif a == "--no-bot-teams":
+			Net.settings.galaxy_bots = false
+		elif a.begins_with("--name="):
 			_name_edit.text = a.trim_prefix("--name=")
 		elif a == "--galaxy":
 			Net.settings.mode = "galaxy"
@@ -434,6 +454,8 @@ func _handle_command_line() -> void:
 			Net.settings.mode = "test"
 		elif a.begins_with("--teams="):
 			Net.settings.teams = clampi(int(a.trim_prefix("--teams=")), 2, 4)
+		elif a.begins_with("--pirates-wander="):
+			Net.settings.pirates_wander_minutes = float(a.trim_prefix("--pirates-wander="))
 		elif a.begins_with("--seed="):
 			Net.settings.galaxy_seed = int(a.trim_prefix("--seed="))
 		elif a.begins_with("--systems="):

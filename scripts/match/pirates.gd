@@ -1,17 +1,25 @@
 extends Node
 ## Pirates: NPC raiders, one of the main income sources (G). Design bible,
 ## "Gathering": pirates roam neutral systems in small groups and live in
-## nests (0-2 per neutral system, a stash and guards). Raids hit a random
-## team's ships every 8-12 minutes, always with a tell: a jump flash and a
-## warning 60 s before, at the lane they arrive from. They hit home systems
-## too (G); the starting bases will usually fend them off.
+## nests (0-2 per neutral system, a stash and guards).
+##
+## No raid timers (G 2026-12-09, Q38: "make it random. truly random. A
+## dynamic world where NPCs do stuff and this sometimes happens"). Each
+## roaming group goes about its own business: now and then, at a random
+## moment (mean lobby "pirates_wander_minutes", 6; heavy x0.6), it picks a
+## new place anywhere in the galaxy (home systems too, unless lobby
+## "pirates_in_homes" is off: G says they attack at will) and travels
+## there through the jump lanes. Whoever it meets on the way it attacks;
+## nobody is singled out. Entering a home system shows a jump flash and
+## tells that team, as news, not as a countdown.
 ##
 ## Pirates are team PIRATE_TEAM, flown by the normal bots for fighting; this
 ## node moves them between fights. Lobby "pirates": 0 off, 1 normal, 2 heavy.
 
 const MatchRules := preload("res://scripts/match/match_rules.gd")
 const PIRATE_TEAM := 8
-const RAID_WARNING := 60.0
+const CHASE_RANGE := 2500.0     # a roaming group goes after ships it meets this close
+const GATE_REACH := 150.0
 const ROAM_RESPAWN := 300.0
 const LEASH := 2200.0            # guards turn back this far from their nest
 const NEST_NAME := "Pirate Nest"
@@ -19,9 +27,9 @@ const SHIPS := ["Dart", "Mosquito", "Mallet"]
 
 var arena: Node
 var galaxy: Node
-var _info: Dictionary = {}       # ship_id -> {"mode", "home", "dest", "group", "target_team"}
-var _next_raid := 0.0
-var _pending: Array = []         # [{at, system, from, team}]
+var _info: Dictionary = {}       # ship_id -> {"mode", "home", "dest", "system", "group"}
+var _groups: Dictionary = {}     # group id -> {"next": clock, "sys": goal system, "goal": world pos}
+var _next_group := 1
 var _roam_respawn: Array = []    # [{at, system}]
 var _started := false
 var _roam_clock := 0.0
@@ -38,14 +46,6 @@ func step(delta: float) -> void:
 	if not _started:
 		_started = true
 		_spawn_world()
-		_next_raid = _raid_gap()
-	if clock >= _next_raid:
-		_next_raid = clock + _raid_gap()
-		_plan_raid()
-	for p in _pending.duplicate():
-		if clock >= p.at:
-			_pending.erase(p)
-			_launch_raid(p)
 	for r in _roam_respawn.duplicate():
 		if clock >= r.at:
 			_roam_respawn.erase(r)
@@ -62,13 +62,13 @@ func _rng() -> RandomNumberGenerator:
 	return r
 
 
-func _raid_gap() -> float:
-	var lo := 8.0 * 60.0
-	var hi := 12.0 * 60.0
+## Time until a group's next change of plan: exponential, so it can be
+## seconds or half an hour (truly random, no beat to learn).
+func _wander_gap() -> float:
+	var mean := float(Net.settings.get("pirates_wander_minutes", 6.0)) * 60.0
 	if level() >= 2:
-		lo *= 0.6
-		hi *= 0.6
-	return randf_range(lo, hi)
+		mean *= 0.6
+	return -log(maxf(randf(), 1e-4)) * mean
 
 
 # --- Nests and roaming groups -----------------------------------------------------
@@ -124,77 +124,104 @@ func _spawn(sys: int, pos: Vector3, mode: String) -> int:
 func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
 	if n < 0:
 		n = randi_range(2, 3) + (1 if level() >= 2 else 0)
+	var gid := _next_group
+	_next_group += 1
+	_groups[gid] = {"next": arena.match_rules.clock + _wander_gap(), "sys": sys, "goal": pos}
 	var ids := []
 	for k in n:
-		ids.append(_spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode))
+		var id := _spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode)
+		_info[id].group = gid
+		ids.append(id)
 	return ids
 
 
 func _pick_roam_dests() -> void:
+	var clock: float = arena.match_rules.clock
+	var alive := {}
+	for id in _info:
+		var i: Dictionary = _info[id]
+		if i.mode != "roam" or arena.ships.get(id) == null:
+			continue
+		alive[i.get("group", 0)] = true
+	for gid in _groups.keys():
+		if not alive.has(gid):
+			_groups.erase(gid)
+			continue
+		var g: Dictionary = _groups[gid]
+		if clock >= g.next:
+			g.next = clock + _wander_gap()
+			_new_plan(g)
 	for id in _info:
 		var i: Dictionary = _info[id]
 		if i.mode != "roam":
 			continue
 		var s = arena.ships.get(id)
-		if s == null:
+		var g: Dictionary = _groups.get(i.get("group", 0), {})
+		if s == null or g.is_empty():
 			continue
-		if s.global_position.distance_to(i.dest) < 200.0 or randf() < 0.05:
-			var sys: int = galaxy.system_of(s.global_position)
-			# Roam towards a pocket now and then: that is where farmers are.
-			var pockets: Array = galaxy.system(sys).pockets
-			var local: Vector3 = pockets[randi() % pockets.size()].pos if not pockets.is_empty() else GalaxyGen._disc_point(_rng(), 1000.0, 5000.0)
-			i.dest = galaxy.to_world(sys, local)
+		var here: int = galaxy.system_of(s.global_position)
+		if here != g.sys:
+			# On the way: the jump point toward the next system of the route.
+			var path: Array = galaxy.route(here, g.sys)
+			i.dest = galaxy.jump_point(here, path[0]) if not path.is_empty() else s.global_position
+			i.hop = path[0] if not path.is_empty() else -1
+		else:
+			i.hop = -1
+			if s.global_position.distance_to(i.dest) < 200.0 or galaxy.system_of(i.dest) != here or randf() < 0.05:
+				# Drift around the goal: a pocket nearby is where farmers are.
+				i.dest = g.goal + Vector3(randf_range(-400, 400), randf_range(-60, 60), randf_range(-400, 400))
 
 
-# --- Raids --------------------------------------------------------------------------
-
-func _plan_raid() -> void:
-	var rules: Node = arena.match_rules
-	var teams := []
-	for t in rules.teams:
-		if not rules.out.has(t):
-			teams.append(t)
-	teams.shuffle()
+## A new place to go: any system (homes too unless "pirates_in_homes" is
+## off), at a pocket, a jump point, open space, or near an Outpost.
+func _new_plan(g: Dictionary) -> void:
 	var homes_ok: bool = Net.settings.get("pirates_in_homes", true)
-	for t in teams:
-		var spots := []
-		for id in arena.ships:
-			var s = arena.ships[id]
-			if s.team != t or not s.alive or MatchRules.is_base(s):
-				continue
-			var sys: int = galaxy.system_of(s.global_position)
-			if not homes_ok and not galaxy.system(sys).homes.is_empty():
-				continue
-			spots.append(sys)
-		if spots.is_empty():
-			continue
-		var sys: int = spots[randi() % spots.size()]
-		var links: Array = galaxy.system(sys).links
-		var from: int = links[randi() % links.size()]
-		var p := {"at": rules.clock + RAID_WARNING, "system": sys, "from": from, "team": t}
-		_pending.append(p)
-		var gate: Vector3 = galaxy.jump_point(sys, from)
-		arena.log_event("pirate_raid_warning", {"team": t, "system": galaxy.system(sys).name})
-		rules._announce_all("PIRATES", "Pirate raid on %s in 60 s: arriving at %s from %s" % [
-			Clarity.TEAM_NAMES[t % 4], galaxy.system(sys).name, galaxy.system(from).name])
-		_tell.rpc(gate)
+	var systems := []
+	for sy in galaxy.data.systems:
+		if homes_ok or sy.homes.is_empty():
+			systems.append(sy)
+	if systems.is_empty():
 		return
-	_next_raid = arena.match_rules.clock + 120.0   # nobody out in the open: look again soon
+	var sy: Dictionary = systems[randi() % systems.size()]
+	var local: Vector3
+	var roll := randf()
+	if roll < 0.45 and not sy.pockets.is_empty():
+		local = sy.pockets[randi() % sy.pockets.size()].pos
+	elif roll < 0.65 and not sy.links.is_empty():
+		local = sy.jumps[sy.links[randi() % sy.links.size()]] * 0.85
+	elif roll < 0.85 and not sy.homes.is_empty():
+		var t: int = sy.homes[randi() % sy.homes.size()]
+		local = galaxy.local_of(galaxy.outpost_pos(t)) + GalaxyGen._disc_point(_rng(), 900.0, 2500.0)
+	else:
+		local = GalaxyGen._disc_point(_rng(), 1000.0, 5000.0)
+	g.sys = sy.id
+	g.goal = galaxy.to_world(sy.id, local)
 
 
-@rpc("authority", "call_local", "unreliable")
-func _tell(pos: Vector3) -> void:
-	arena._flash(pos, Clarity.NPC_GLOW, 80.0, 2.0)
+## A roaming pirate at its jump point: through the lane, like anyone else.
+func _hop(s: Node, i: Dictionary) -> void:
+	var from: int = galaxy.system_of(s.global_position)
+	var to: int = i.get("hop", -1)
+	if to < 0:
+		return
+	galaxy.on_jump(s, to)
+	i.system = to
+	i.hop = -1
+	var sy: Dictionary = galaxy.system(to)
+	if sy.homes.is_empty():
+		return
+	# News for the teams living there (once per group and arrival).
+	var key := "%d:%d" % [i.get("group", 0), to]
+	if _told.has(key) and arena.match_rules.clock - float(_told[key]) < 120.0:
+		return
+	_told[key] = arena.match_rules.clock
+	for peer in arena.crew:
+		if arena.crew[peer].team in sy.homes:
+			arena._tile_notice_to(peer, "PIRATES", "Pirate ships jumped into %s from %s" % [sy.name, galaxy.system(from).name])
+	arena.log_event("pirates_entered", {"system": sy.name, "group": i.get("group", 0)})
 
 
-func _launch_raid(p: Dictionary) -> void:
-	var gate: Vector3 = galaxy.jump_point(p.system, p.from)
-	var inward: Vector3 = (galaxy.system(p.system).offset - gate).normalized()
-	var ids := _spawn_group(p.system, "raid", gate + inward * 200.0, randi_range(2, 4) + (1 if level() >= 2 else 0))
-	for id in ids:
-		_info[id].target_team = p.team
-	_tell.rpc(gate)
-	arena.log_event("pirate_raid", {"team": p.team, "system": galaxy.system(p.system).name, "ships": ids.size()})
+var _told: Dictionary = {}
 
 
 func on_destroyed(s: Node) -> void:
@@ -232,18 +259,22 @@ func navigate(s: Node) -> void:
 	if i.mode == "guard":
 		var a: float = float(s.ship_id) + arena.match_rules.clock * 0.05
 		dest = i.home + Vector3(cos(a), 0.05, sin(a)) * 260.0
-	elif i.mode == "raid":
+	elif i.mode == "roam":
+		# Whoever is close gets chased (any team, farmers too); nobody is
+		# hunted across the map.
 		var best = null
-		var best_d := INF
+		var best_d := CHASE_RANGE
 		for id in arena.ships:
 			var e = arena.ships[id]
-			if e.team == i.get("target_team", -1) and e.alive and galaxy.system_of(e.global_position) == galaxy.system_of(s.global_position):
-				var d: float = e.global_position.distance_to(s.global_position)
-				if d < best_d:
-					best_d = d
-					best = e
+			if e.team == PIRATE_TEAM or not e.alive or MatchRules.is_base(e):
+				continue
+			var d: float = e.global_position.distance_to(s.global_position)
+			if d < best_d:
+				best_d = d
+				best = e
 		if best:
 			dest = best.global_position
-		else:
-			i.mode = "roam"
+		elif i.get("hop", -1) >= 0 and s.global_position.distance_to(i.dest) < GATE_REACH:
+			_hop(s, i)
+			return
 	arena.match_rules._steer(s, dest, 60.0)
