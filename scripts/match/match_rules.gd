@@ -705,7 +705,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 		dest = galaxy.jump_point(here, path[0])
 		if s.global_position.distance_to(dest) < Galaxy.JUMP_RANGE * 0.8:
 			var h := {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": s.inputs.get("helm", {}).get("volley", 0)}
-			if "jump_charge" in s:
+			if "jump_charge" in s and ShipSystems.can_jump_size(s) == "":
 				# The real jump drive (systems.gd): a press starts the charge.
 				if s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
 					s.jump_target = path[0]
@@ -873,7 +873,8 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			turn.x = -0.5 if rel.y > 0.0 else 0.5
 			move.z = -0.3
 			break
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley}
+	# Long legs: cruise like a player holding Space (it drops near enemies).
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > 1500.0 and local.z < -0.9}
 
 
 # --- CI test: --galaxy-test ------------------------------------------------------

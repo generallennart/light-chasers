@@ -584,6 +584,8 @@ func _handle_command_line() -> void:
 			Net.settings.core_countdown = float(a.trim_prefix("--core-countdown="))
 		elif a.begins_with("--raid-minute="):
 			Net.settings.bot_raid_minute = float(a.trim_prefix("--raid-minute="))
+		elif a.begins_with("--raid-value="):
+			Net.settings.bot_raid_value = float(a.trim_prefix("--raid-value="))
 		elif a.begins_with("--scenario="):
 			Net.settings.mode = "test"
 			Net.settings.scenario = clampi(int(a.trim_prefix("--scenario=")), 0, Scenarios.LIST.size() - 1)

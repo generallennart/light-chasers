@@ -74,7 +74,34 @@ static func design() -> Dictionary:
 				elif part == "shield":
 					facing = FACINGS.get(code[1], "")
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
+	_zone_cargo(cells)
 	return {"name": NAME, "note": "Home base: holds the Core, repairs friendly ships within 1 km, shoots a bit.", "cells": cells, "base": true}
+
+
+## Each cargo group on a deck is its own storage room (G Q6: one kind per
+## storage), so the base can hold ore, refined goods and ammo side by side.
+## Zone ids go in the seat field ("z" + letter), as the builder writes them.
+static func _zone_cargo(cells: Array) -> void:
+	var at := {}
+	for k in cells.size():
+		if cells[k][0] == "cargo":
+			at[Vector3i(cells[k][1], cells[k][2], cells[k][3])] = k
+	var letter := 0
+	var done := {}
+	for p in at:
+		if done.has(p):
+			continue
+		var zid := "z" + String.chr(97 + letter % 26) + ("" if letter < 26 else str(letter / 26))
+		letter += 1
+		var todo := [p]
+		done[p] = true
+		while not todo.is_empty():
+			var c: Vector3i = todo.pop_back()
+			cells[at[c]][4] = zid
+			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				if at.has(c + d) and not done.has(c + d):
+					done[c + d] = true
+					todo.append(c + d)
 
 
 static func is_base(ship: Node) -> bool:
