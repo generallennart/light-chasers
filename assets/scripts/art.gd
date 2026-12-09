@@ -474,3 +474,21 @@ static func exhaust_cone(length_cells: float, blocked := false) -> Node3D:
 static func part_icon(type: String) -> Texture2D:
 	var p := "res://assets/textures/builder_icons/%s.png" % type
 	return load(p) if ResourceLoader.exists(p) else null
+
+
+# --- UI ---------------------------------------------------------------------------
+static var _ui_theme: Theme
+
+## Shared look for menus: clearly visible check boxes on dark panels (an
+## unchecked box is a bright outline, a checked one a filled energy-blue box).
+static func ui_theme() -> Theme:
+	if _ui_theme == null:
+		_ui_theme = Theme.new()
+		var off: Texture2D = load("res://assets/textures/ui/check_off.png")
+		var on: Texture2D = load("res://assets/textures/ui/check_on.png")
+		for cls in ["CheckBox", "CheckButton"]:
+			_ui_theme.set_icon("unchecked", cls, off)
+			_ui_theme.set_icon("checked", cls, on)
+			_ui_theme.set_icon("unchecked_disabled", cls, off)
+			_ui_theme.set_icon("checked_disabled", cls, on)
+	return _ui_theme
