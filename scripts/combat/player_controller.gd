@@ -179,6 +179,10 @@ func _ready() -> void:
 	_help_overlay = preload("res://scripts/clarity/help_overlay.gd").new()
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
+	var wh := preload("res://scripts/clarity/walk_hud.gd").new()
+	wh.controller = self
+	wh.arena = arena
+	layer.add_child(wh)
 	var sb := preload("res://scripts/clarity/supply_bars.gd").new()
 	sb.controller = self
 	sb.arena = arena
@@ -591,6 +595,10 @@ func _switch_seat(index: int) -> void:
 			arena.request_seat.rpc_id(1, list[index][0], list[index][1])
 
 
+## Walking in a compact view: what walk_hud.gd draws (status + actions).
+var walk_info := {}
+
+
 ## Station broken last frame, per seat of the ship you are on (for banners).
 var _broken_seen := {}
 var _broken_ship := 0
@@ -980,6 +988,22 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
 			lines.append("Hold R: BREAK THIS DOOR")
 		lines.append("You are boarding: sabotage (hold R), shoot crew (click). There is no way back.")
+	if brief:
+		# Compact views: the walk HUD draws status chips and key caps at the
+		# screen edges (clarity/walk_hud.gd); the text block stays empty.
+		var acts := []
+		for k in range(1, lines.size()):
+			var ln: String = lines[k]
+			if ln.begins_with("ALERT:"):
+				continue
+			var c := ln.find(": ")
+			if c > 0 and c <= 8:
+				acts.append([ln.substr(0, c), ln.substr(c + 2)])
+			else:
+				acts.append(["", ln])
+		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
+		return ""
+	walk_info = {}
 	return "\n".join(lines)
 
 

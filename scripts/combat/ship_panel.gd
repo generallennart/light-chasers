@@ -29,7 +29,9 @@ func _process(_delta: float) -> void:
 	var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	_ship = null
 	if show_target:
-		if mine and arena.ships.has(mine.target_id):
+		# Walking inside: the room view needs the space; the target panel
+		# comes back when you sit down.
+		if mine and arena.ships.has(mine.target_id) and me.get("walk", 0) == 0:
 			_ship = arena.ships[mine.target_id]
 	else:
 		_ship = mine

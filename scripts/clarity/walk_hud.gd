@@ -1,0 +1,144 @@
+extends Control
+## Walking inside a ship (compact views): the room view owns the middle, so
+## the HUD sits at the edges (G 2026-12-09: release quality, interiors).
+##  - top left: where you are, your health and the room's air as bars, then
+##    one chip per kind of trouble aboard, FTL-style icons with words
+##    (fire, breach, broken systems, low air), never colour alone;
+##  - bottom centre: what you can do right here as key caps (F man, G use,
+##    hold R repair, Q door ...). The crew thread writes those action texts
+##    (player_controller._walk_hud); this only lays them out.
+
+var controller: Node
+var arena: Node
+var _font: Font
+var _t := 0.0
+
+const ICONS := {
+	"fire": "res://assets/icons/rooms/icon_flame.png",
+	"breach": "res://assets/icons/rooms/icon_crack.png",
+	"broken": "res://assets/icons/rooms/icon_wrench.png",
+	"air": "res://assets/icons/rooms/icon_o2.png",
+}
+const COL := {
+	"fire": Color("ff9a1f"),
+	"breach": Color("7fd0ff"),
+	"broken": Color(1, 1, 1),
+	"air": Color("7fd0ff"),
+}
+var _tex := {}
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = ThemeDB.fallback_font
+	for k in ICONS:
+		if ResourceLoader.exists(ICONS[k]):
+			_tex[k] = load(ICONS[k])
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	var info: Dictionary = controller.walk_info
+	visible = controller.my().get("walk", 0) != 0 and not info.is_empty() and Clarity.compact()
+	if visible:
+		queue_redraw()
+
+
+static func plural(n: int, one: String, many: String) -> String:
+	return "%d %s" % [n, one if n == 1 else many]
+
+
+func _draw() -> void:
+	var info: Dictionary = controller.walk_info
+	var ship = arena.ships.get(info.get("ship", 0))
+	if ship == null:
+		return
+	var vs := get_viewport_rect().size
+	# --- Status, top left -------------------------------------------------------
+	var x := 18.0
+	var y := 14.0 + Clarity.top_reserved
+	var title: String = ("INSIDE  your " if info.friendly else "BOARDING  enemy ") + ship.display_name()
+	_text(Vector2(x, y + 16.0), title, 18, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
+	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))
+	y += 26.0
+	var hp: float = info.get("hp", 100.0)
+	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
+	var air: float = ship.oxygen / 100.0
+	_bar(Vector2(x + 190.0, y), "AIR", air, Color("7fd0ff"), ship.oxygen < Hazards.O2_DANGER)
+	y += 26.0
+	# Trouble chips: icon + words, one per kind.
+	var chips := []
+	if not ship.fires.is_empty():
+		chips.append(["fire", plural(ship.fires.size(), "FIRE", "FIRES")])
+	if not ship.breaches.is_empty():
+		chips.append(["breach", plural(ship.breaches.size(), "BREACH", "BREACHES")])
+	var broken := 0
+	for i in ship.types.size():
+		if ship.hp[i] <= 0.0 and not ship.ghost[i] and not ship.types[i] in ["hull", "armor"] and Defs.family(ship.types[i]) != "armor":
+			broken += 1
+	if broken > 0:
+		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
+	if ship.oxygen < Hazards.O2_DANGER:
+		chips.append(["air", "LOW AIR"])
+	var cx := x
+	for c in chips:
+		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	# --- Actions, bottom centre -------------------------------------------------
+	var acts: Array = info.get("acts", [])
+	var by := vs.y - 22.0
+	for k in range(acts.size() - 1, -1, -1):
+		var a: Array = acts[k]
+		_action(vs.x * 0.5, by, a[0], a[1], k == 0)
+		by -= 32.0
+
+
+func _bar(p: Vector2, label: String, f: float, col: Color, low: bool) -> void:
+	_text(p + Vector2(0, 13), label, 12, Color(1, 1, 1, 0.75))
+	var r := Rect2(p + Vector2(58, 3), Vector2(110, 12))
+	draw_rect(r, Color(0.05, 0.06, 0.09, 0.85))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(f, 0.0, 1.0), r.size.y)), Color("f0e442") if low else col)
+	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
+	draw_rect(r, Color(1, 1, 1, (0.4 + 0.6 * pulse) if low else 0.5), false, 1.5 if low else 1.0)
+
+
+## A dark chip with the trouble's icon and words; returns its width.
+func _chip(p: Vector2, kind: String, words: String) -> float:
+	var fs := 14
+	var w := 30.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
+	var r := Rect2(p, Vector2(w, 26.0))
+	var col: Color = COL[kind]
+	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
+	draw_rect(r, Color(0.03, 0.04, 0.07, 0.88))
+	draw_rect(r, Color(col, pulse), false, 1.5)
+	if _tex.has(kind):
+		draw_texture_rect(_tex[kind], Rect2(p + Vector2(5, 3), Vector2(20, 20)), false, col)
+	_text(p + Vector2(30, 18), words, fs, Color(1, 1, 1, 0.95))
+	return w
+
+
+## One action: [key] what it does, centred; the first one is brightest.
+func _action(cx: float, y: float, key: String, what: String, first: bool) -> void:
+	var fs := 15
+	var kw := 0.0
+	if key != "":
+		kw = maxf(26.0, _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+	var lw := _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var x := cx - (kw + 8.0 + lw) / 2.0
+	var bg := Rect2(x - 8.0, y - 20.0, kw + 8.0 + lw + 16.0, 28.0)
+	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.7))
+	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
+	if key != "":
+		var r := Rect2(x, y - 17.0, kw, 22.0)
+		draw_rect(r, Color(0.05, 0.07, 0.12, 0.95))
+		draw_rect(r, col, false, 1.5)
+		draw_string(_font, Vector2(x + (kw - _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y - 1.0), key,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
+		x += kw + 8.0
+	_text(Vector2(x, y), what, fs, col)
+
+
+func _text(p: Vector2, s: String, sz: int, col: Color) -> void:
+	draw_string_outline(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, Color(0, 0, 0, 0.9))
+	draw_string(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)

@@ -182,3 +182,16 @@ static func initials(name: String) -> String:
 	if words.size() >= 2:
 		return (words[0].left(1) + words[1].left(1)).to_upper()
 	return name.left(2).to_upper()
+
+
+## Player-facing part name: "laser_m" -> "Laser M", "pd" -> "Point defence".
+static func part_name(type: String) -> String:
+	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Helm",
+		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay"}
+	if special.has(type):
+		return special[type]
+	var words := type.split("_", false)
+	var out := []
+	for w in words:
+		out.append(w.to_upper() if w.length() <= 1 else w.capitalize())
+	return " ".join(out)
