@@ -454,6 +454,8 @@ func _handle_command_line() -> void:
 			_refresh_fleet()
 		elif a.begins_with("--my-ship="):
 			Net.settings.my_ship = a.trim_prefix("--my-ship=")
+			if not Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--scenario=")):
+				Net.settings.scenario = Scenarios.DUEL   # picking ships only means something in a duel
 		elif a.begins_with("--enemy-ship="):
 			Net.settings.enemy_ship = a.trim_prefix("--enemy-ship=")
 		elif a == "--swap":

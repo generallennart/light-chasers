@@ -188,7 +188,7 @@ func _draw() -> void:
 	var mr = econ().arena.get("match_rules")
 	var gh = mr.get("_hud") if mr != null else null
 	var map_open: bool = gh != null and gh.get("map_mode") != null and int(gh.map_mode) != 0
-	var full: bool = is_docked or _panel.visible or cargo >= 1.0 or map_open or Input.is_key_pressed(KEY_ALT)
+	var full: bool = is_docked or _panel.visible or cargo >= 1.0 or map_open or Input.is_key_pressed(KEY_ALT) or not Clarity.knob_compact_store
 	if not full:
 		draw_rect(Rect2(x - 12, 4, 250, 26), Color(0.03, 0.04, 0.07, 0.6))
 		Clarity.top_reserved = 30.0

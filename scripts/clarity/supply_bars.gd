@@ -150,7 +150,12 @@ func _process(delta: float) -> void:
 	var low := false
 	for r in _rows:
 		low = low or row_low(r[2]) > 0
-	var h := ROW_H * (_rows.size() + (1 if not _full.is_empty() else 0)) + 22.0 + (18.0 if low else 0.0)
+	if Clarity.walking and not low and ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):
+		# Walking: the crew overlay shows each system's bar in the room
+		# itself; the strip only comes back when something runs low.
+		visible = false
+		return
+	var h := ROW_H * (_rows.size() + (1 if not _full.is_empty() else 0)) + 22.0 + (36.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
 	if controller.my().get("walk", 0) != 0:
@@ -193,12 +198,22 @@ func _draw() -> void:
 	if any_low > 0:
 		# Where to get more: the reactor (and how many batteries wait there).
 		var ready = ship.get("reactor_store")
-		var txt := "%s %s: fetch a battery at the %s" % [", ".join(low_names), "EMPTY" if any_low == 2 else "LOW", source_name(ship)]
+		# Two short lines that always fit the panel: what is low, then where.
+		var shown := []
+		for n in low_names:
+			var ln := String(n).to_lower()
+			shown.append(ln.left(1).to_upper() + ln.substr(1))
+		var what := ", ".join(shown.slice(0, 2)) + ("  +%d more" % (shown.size() - 2) if shown.size() > 2 else "")
+		var where := "Fetch a battery at the %s" % source_name(ship)
 		if ready != null:
-			txt += "  (%d ready)" % int(ready)
+			where += "  (%d ready)" % int(ready)
 		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
-		_text(Vector2(8, y + 12), txt, 12, Color(LOW, pulse), true)
-		_reactor_marker(ship)
+		_text(Vector2(8, y + 12), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 12, Color(LOW, pulse))
+		_text(Vector2(8, y + 30), where, 12, Color(LOW, pulse))
+		# The crew overlay (crew thread) marks the battery rack in the room
+		# itself; this older screen bracket only stays as a fallback.
+		if not ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):
+			_reactor_marker(ship)
 
 
 ## Something is low and you are walking aboard: brackets on the reactor in

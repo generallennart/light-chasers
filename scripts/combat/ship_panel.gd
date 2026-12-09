@@ -38,7 +38,7 @@ func _process(_delta: float) -> void:
 	visible = _ship != null
 	# SIMPLE view: the panel is only as tall as the ship map needs.
 	var want := Vector2(300, 290)
-	if _ship != null and Clarity.simple():
+	if _ship != null and (Clarity.simple() or (Clarity.walking and not show_target)):
 		var z0: int = _ship.cells[0].z
 		var z1: int = z0
 		for c in _ship.cell_owner:
