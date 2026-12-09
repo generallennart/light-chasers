@@ -461,7 +461,7 @@ func phase_travel(secs: float) -> void:
 			key(KEY_SPACE, want_cruise)
 		if now_s() - _last_travel_log > 10.0:
 			_last_travel_log = now_s()
-			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise")})
+			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise"), "thr_empty": _thrusters_empty(ship())})
 		if gx.jump_allowed(ship()) == "":
 			if _cruising:
 				_cruising = false
