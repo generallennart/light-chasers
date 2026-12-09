@@ -1068,7 +1068,9 @@ var _hold_t := 0.0
 ## dist = metres behind the focus, pitch = added to the mouse tilt (rad),
 ## height = focus above the body centre, side = shoulder offset, fov.
 const WALK_CAMS := {
-	"close": {"dist": 4.2, "pitch": -0.62, "height": 0.55, "side": 0.45, "fov": 60.0},
+	# 2 m cells (rescale): a bit higher and steeper so walls of the narrower
+	# rooms do not fill the view; still over the shoulder (G answer 3).
+	"close": {"dist": 4.6, "pitch": -0.8, "height": 0.6, "side": 0.35, "fov": 60.0},
 	"raised": {"dist": 6.0, "pitch": -0.95, "height": 0.3, "side": 0.0, "fov": 58.0},
 	"room": {"dist": 8.5, "pitch": -0.75, "height": 0.6, "side": 0.0, "fov": 75.0},
 }
