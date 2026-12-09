@@ -2,9 +2,9 @@ name: Gleaner
 const: GLEANER
 category: Farming
 size: S
-note: Starter miner: one mining laser, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.
+note: Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.
 deck 0:
-. N . 
+& N . 
 /fN /r
 Q H Q 
 = * = 
