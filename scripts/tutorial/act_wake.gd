@@ -50,7 +50,7 @@ func setup_host() -> void:
 	# Spare Ferrite in the hold pays for rebuilding what the raid destroyed;
 	# the miners stay off until the job (act 2).
 	if arena.economy:
-		arena.economy.set_materials(me, {"ferrite": 30.0, "volatiles": 6.0})
+		arena.economy.set_materials(me, {"ferrite": 40.0, "volatiles": 3.0})
 		arena.economy.mining_off[me.ship_id] = true
 
 

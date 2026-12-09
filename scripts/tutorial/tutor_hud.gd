@@ -370,13 +370,18 @@ func _cap(k: String) -> PanelContainer:
 
 func _process(delta: float) -> void:
 	_time += delta
+	# On foot in a lesson, the OUTSIDE window is clutter (and would cover
+	# the marker); a step that needs it says "outside": true.
+	var ctl = tut.arena.controller if tut and tut.arena else null
+	if ctl and ctl.get("_window") and is_instance_valid(ctl._window):
+		var hide: bool = not tut.free_play and not tut.step().get("outside", false)
+		ctl._window.modulate.a = 0.0 if hide else 1.0
 	_done_flash = maxf(0.0, _done_flash - delta * 1.2)
 	var vp := get_viewport_rect().size
 	# The card sits in the free band at the top: right of the sensor globe,
 	# left of the target window (when one is open top right).
 	var left := 330.0
 	var right := vp.x - 12.0
-	var ctl = tut.arena.controller if tut and tut.arena else null
 	if ctl and ctl._split_on():
 		right = minf(right, ctl._split.half_rect(0).end.x - 12.0)
 		var r1: Rect2 = ctl._split.half_rect(1)
@@ -429,11 +434,14 @@ func _draw_bar() -> void:
 ## half while seated, the plain camera on foot).
 func _main_view() -> Array:
 	var ctl = tut.arena.controller if tut and tut.arena else null
-	if ctl and ctl._split_on():
+	var vp := get_viewport_rect().size
+	var on_foot: bool = ctl != null and int(ctl._my().get("walk", 0)) != 0 and str(ctl._my().get("seat", "")) == ""
+	if ctl and on_foot:
+		return [ctl._camera, Rect2(Vector2.ZERO, vp), Vector2.ONE]
+	if ctl and ctl._split_on() and ctl._split.half_rect(0).size.x > 0.0:
 		var r: Rect2 = ctl._split.half_rect(0)
 		var sub: SubViewport = ctl._split._subs[0]
 		return [ctl._split._cams[0], r, r.size / Vector2(sub.size)]
-	var vp := get_viewport_rect().size
 	return [get_viewport().get_camera_3d(), Rect2(Vector2.ZERO, vp), Vector2.ONE]
 
 

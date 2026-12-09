@@ -205,12 +205,14 @@ func wait(s: float) -> void:
 	await get_tree().create_timer(s).timeout
 
 
+## Waits (game time, so slow test machines don't time out) until cond is true.
 func until(cond: Callable, limit: float) -> bool:
-	var t0 := Time.get_ticks_msec()
-	while (Time.get_ticks_msec() - t0) / 1000.0 < limit:
+	var t := 0.0
+	while t < limit:
 		if cond.call():
 			return true
 		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
 	return false
 
 

@@ -114,6 +114,16 @@ func shape_galaxy(g: Dictionary) -> void:
 		var out := Vector3(op.x, 0, op.z).normalized()
 		var side := out.cross(Vector3.UP).normalized()
 		ship_local = op - out * 1300.0
+		# The field goes on the side away from the jump points, so their
+		# labels never sit on top of the rock you fly to.
+		var worst := func(sd: Vector3) -> float:
+			var d0: Vector3 = (-sd * 480.0 - out * 120.0).normalized()
+			var m := PI
+			for to in s.get("jumps", {}):
+				m = minf(m, d0.angle_to(((s.jumps[to] as Vector3) - ship_local).normalized()))
+			return m
+		if float(worst.call(-side)) > float(worst.call(side)):
+			side = -side
 		field_local = ship_local - side * 480.0 - out * 120.0
 		station_local = ship_local + side * 700.0 - out * 600.0
 		s["merchant"] = true

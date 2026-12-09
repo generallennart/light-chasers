@@ -533,7 +533,8 @@ static func part_name(type: String) -> String:
 
 static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
-		return "BIG " + module_label(Defs.family(type))
+		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
+		return Clarity.part_name(type).to_upper()
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
 		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",

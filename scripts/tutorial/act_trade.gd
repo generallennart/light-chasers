@@ -1,2 +1,125 @@
 extends "res://scripts/tutorial/lesson.gd"
-## Act stub (being written).
+## Act 3, THE EXCHANGE. Fly the ore to the merchant station: docking there
+## hands in the contract (Scrip for the team). Then trade (Y): the planned
+## laser on your hull needs Volatiles, which this Exchange sells cheap.
+
+const NEED := "volatiles"
+
+var _scrip0 := 0.0
+
+
+func _merchants() -> Variant:
+	return arena.economy.merchants if arena.economy else null
+
+
+func _station_pos() -> Variant:
+	var mine = tut.lessons[1]
+	var st: Dictionary = mine.station()
+	return st.get("pos") if not st.is_empty() else null
+
+
+func _docked() -> bool:
+	var s := my_ship()
+	var m = _merchants()
+	return s != null and m != null and m.docked(s) >= 0
+
+
+func _contract_done() -> bool:
+	var mine = tut.lessons[1]
+	var st: Dictionary = mine.station()
+	for q in st.get("quests", []):
+		if int(q.id) == int(tut.ids.get("quest", -1)):
+			return false
+	return true
+
+
+## What the planned laser still needs of a material, beyond what the hold has.
+func laser() -> int:
+	var s := my_ship()
+	if s == null:
+		return -1
+	for i in s.types.size():
+		if s.ghost[i] and Defs.MODULES[s.types[i]].has("weapon"):
+			return i
+	for i in s.types.size():
+		if s.types[i] == "laser_lite":
+			return i
+	return -1
+
+
+func needed(m: String) -> float:
+	var i := laser()
+	return float(EconDefs.part_cost(my_ship().types[i]).get(m, 0)) if i >= 0 else 0.0
+
+
+func have(m: String) -> float:
+	var s := my_ship()
+	return Storage.current.count(s, m) if s and Storage.current else 0.0
+
+
+func econ_hud() -> Control:
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		var sc = n.get_script()
+		if sc and str(sc.resource_path).ends_with("econ_hud.gd"):
+			return n
+	return null
+
+
+func _panel_open() -> bool:
+	var h := econ_hud()
+	return h != null and h._panel.visible
+
+
+func skip_to_here() -> void:
+	var s := my_ship()
+	var p = _station_pos()
+	if s and p != null:
+		s.global_position = (p as Vector3) + ((s.global_position - (p as Vector3)).normalized()) * 150.0
+		s.velocity = Vector3.ZERO
+	await get_tree().create_timer(0.5).timeout
+	var m = _merchants()
+	if m and s:
+		m.auto_turn_in()
+		Storage.current.put(s, NEED, maxf(0.0, needed(NEED) - have(NEED)))
+
+
+func steps() -> Array:
+	return [
+		{"id": "fly", "text": "Fly the ore to the **Exchange**. Docking there hands in the contract.",
+			"enter": func(): _scrip0 = _merchants().team_scrip(0) if _merchants() else 0.0,
+			"check": func(): return _docked() and _contract_done(),
+			"progress": func(): var s := my_ship(); var p = _station_pos(); return 0.0 if s == null or p == null else clampf(1.0 - (s.global_position.distance_to(p) - 200.0) / 900.0, 0.0, 1.0),
+			"marker": _station_pos, "label": "EXCHANGE",
+			"hint": "Get within 250 m of the station. Merchants buy and sell; contracts pay extra.",
+			"solve": _solve_fly, "limit": 90.0},
+		{"id": "trade", "text": "Contract paid! Your planned **laser** needs %d Volatiles. Press {Y} to trade and buy some." % int(needed(NEED)),
+			"check": func(): return have(NEED) >= needed(NEED),
+			"progress": func(): return have(NEED) / maxf(needed(NEED), 1.0),
+			"hint": "In the trade panel, press Buy on the Volatiles row. Scrip belongs to your whole team.",
+			"solve": _solve_buy},
+		{"id": "close", "text": "Press {Y} again to close the panel.",
+			"check": func(): return not _panel_open(),
+			"min_time": 0.0,
+			"solve": func(): await tap(KEY_Y)},
+	]
+
+
+func _solve_fly() -> void:
+	await steer_to(_station_pos(), 1.5)
+	key(KEY_W, true)
+	await until(func(): aim_step(_station_pos()); var s := my_ship(); return s.global_position.distance_to(_station_pos()) < 290.0, 90.0)
+	key(KEY_W, false)
+	await until(_docked, 15.0)
+
+
+func _solve_buy() -> void:
+	if not _panel_open():
+		await tap(KEY_Y)
+	await wait(1.0)
+	for n in econ_hud().find_children("*", "Button", true, false):
+		var b := n as Button
+		var row := b.get_parent()
+		if b.text.begins_with("Buy") and row and row.get_child_count() > 0 and (row.get_child(0) as Label).text.begins_with(Items.label(NEED)):
+			b.pressed.emit()
+			break
+	await wait(1.0)
