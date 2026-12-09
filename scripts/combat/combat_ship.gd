@@ -729,7 +729,7 @@ func simulate(delta: float, arena: Node) -> void:
 		var di := Vector3i(d)
 		_acc_dir[di] = maxf(by_dir.get(di, 0.0), fwd * Defs.RCS_FLOOR) * scale
 	if Defs.DIRECTIONAL_THRUST:
-		accel = fwd * scale if fwd > 0.0 else accel * Defs.RCS_FLOOR
+		accel = fwd * scale if fwd > 0.0 else Defs.DRIFT_ACCEL
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
@@ -921,11 +921,25 @@ func _thrust_toward(v_goal: Vector3, delta: float, accel: float) -> void:
 		velocity = velocity.move_toward(v_goal, accel * delta)
 		return
 	var local := global_basis.inverse() * (v_goal - velocity)
-	var lim := Vector3(
-		_acc_dir.get(Vector3i(1, 0, 0) if local.x > 0.0 else Vector3i(-1, 0, 0), accel),
-		_acc_dir.get(Vector3i(0, 1, 0) if local.y > 0.0 else Vector3i(0, -1, 0), accel),
-		_acc_dir.get(Vector3i(0, 0, 1) if local.z > 0.0 else Vector3i(0, 0, -1), accel)) * delta
-	local = Vector3(clampf(local.x, -lim.x, lim.x), clampf(local.y, -lim.y, lim.y), clampf(local.z, -lim.z, lim.z))
+	var v_loc := global_basis.inverse() * velocity
+	for k in 3:
+		if absf(local[k]) < 1e-5:
+			continue
+		var di := Vector3i.ZERO
+		di[k] = 1 if local[k] > 0.0 else -1
+		var a: float = _acc_dir.get(di, accel)
+		var dv: float = clampf(local[k], -a * delta, a * delta)
+		if a <= 0.0001:
+			# No thruster pushes this way (G Q15): only a slow drift, and only
+			# up to Defs.DRIFT_SPEED that way (slowing down is always allowed
+			# here, since that is the opposite direction's job... or drift).
+			dv = clampf(local[k], -Defs.DRIFT_ACCEL * delta, Defs.DRIFT_ACCEL * delta)
+			var along := v_loc[k] * float(di[k])
+			if along >= Defs.DRIFT_SPEED:
+				dv = 0.0
+			else:
+				dv = signf(dv) * minf(absf(dv), Defs.DRIFT_SPEED - along)
+		local[k] = dv
 	velocity += global_basis * local
 
 

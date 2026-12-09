@@ -237,7 +237,8 @@ func _run() -> void:
 			a.store[k] = 0.0
 	a.velocity = Vector3.ZERO
 	await _frames(30)
-	_check(a.velocity.length() < 0.01, "empty thrusters give no thrust")
+	# G Q15: with no working thruster a ship only drifts (Defs.DRIFT_ACCEL).
+	_check(a.velocity.length() <= Defs.DRIFT_ACCEL * 0.5 + 0.05, "empty thrusters give no thrust, only the slow drift (%.2f m/s)" % a.velocity.length())
 
 	# --- Pilot guns: forward only, fire from the cockpit battery.
 	await _clear()

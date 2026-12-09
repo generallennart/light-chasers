@@ -49,8 +49,13 @@ const CP_MODES := [
 ## squares). Knob in case G meant one square per cell.
 const SQUARES_PER_CELL := 4
 ## Directions with no thruster still get this share of forward acceleration
-## (manoeuvring jets), so a ship can always brake and sidestep a little.
-const RCS_FLOOR := 0.3
+## (manoeuvring jets). G 2026-12-09 Q15: a ship moves only the ways its
+## thrusters push, so this is 0 now and missing directions only DRIFT.
+const RCS_FLOOR := 0.0
+## G Q15: with no thruster pushing a way, the ship still creeps that way,
+## about an hour across a system (12 km): drift accel and top drift speed.
+const DRIFT_ACCEL := 0.6
+const DRIFT_SPEED := 3.5
 ## KNOB (provisional, G has not answered Q9 yet): true = each thruster pushes
 ## the way it faces (Cosmoteer); false = all thrust is shared by every axis.
 const DIRECTIONAL_THRUST := true
