@@ -355,7 +355,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 		var d := _reach_dist(s, local, i)
 		var score := INF
 		if friendly:
-			if frac < 1.0:
+			if frac < 0.995:   # (85 / 85 after rounding is not a job)
 				score = frac * 10.0 + d * 0.1
 		elif s.hp[i] > 0.0:
 			score = d + (5.0 if is_structure(s.types[i]) else 0.0)
@@ -406,12 +406,13 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
 				return {"do": "put_ext", "module": i, "hold": false, "text": "G: put the extinguisher back"}
-			continue
-		if holding != "":
+			# Taking a battery or goods stows the extinguisher back in its
+			# cabinet (playtest: holding it used to block every other job).
+		elif holding != "":
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
 				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold G: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			continue
-		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i):
+		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "":
 			return {"do": "take_ext", "module": i, "hold": false, "text": "G: take the FIRE EXTINGUISHER (R at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
@@ -474,6 +475,12 @@ static func edge_tile(s: Node, dir_local: Vector3) -> Vector3i:
 				best_v = v
 				best = k
 	return best
+
+
+## A part's name in a sentence ("REPAIR the HULL PLATING"): never empty.
+static func part_name(type: String) -> String:
+	var n := module_label(type).get_slice("\n", 0)
+	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.to_upper())
 
 
 static func module_label(type: String) -> String:
@@ -839,6 +846,7 @@ func _process(_delta: float) -> void:
 			light.light_color = (n.tint as Color).lerp(Color(0.55, 0.7, 1.0), clampf((50.0 - a) / 50.0, 0.0, 1.0))
 			light.light_energy = 0.9 + flash
 	_update_hazard_fx(now)
+	_fade_badges()
 	_update_doors()
 	_update_near_labels()
 	for i in _machines.size():
@@ -1155,6 +1163,27 @@ func _make_breach(t: Vector3i) -> Node3D:
 
 ## A trouble badge floating over the room: the FTL-style icon + one word.
 ## Shape first (flame / crack), colour second.
+## Trouble badges fade out near the camera (close crew camera: a flame ring
+## right in front of the lens covered a quarter of the screen; the walk HUD
+## chips already say "1 FIRE").
+var _badges: Array = []
+
+
+func _fade_badges() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return
+	for k in range(_badges.size() - 1, -1, -1):
+		var sp = _badges[k]
+		if not is_instance_valid(sp):
+			_badges.remove_at(k)
+			continue
+		var d: float = (sp as Sprite3D).global_position.distance_to(cam.global_position)
+		var a := clampf((d - 2.5) / 3.0, 0.12, 1.0)
+		var col: Color = sp.get_meta("col")
+		(sp as Sprite3D).modulate = Color(col, a)
+
+
 func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 	var n := Node3D.new()
 	n.position = Vector3(0, 2.3, 0)
@@ -1166,7 +1195,9 @@ func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 	sp.no_depth_test = true
 	sp.render_priority = 3
 	sp.shaded = false
+	sp.set_meta("col", col)
 	n.add_child(sp)
+	_badges.append(sp)
 	var label := Label3D.new()
 	label.name = "Label"
 	label.text = word
