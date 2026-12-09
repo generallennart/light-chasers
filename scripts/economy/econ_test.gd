@@ -176,9 +176,10 @@ func _econ_test() -> void:
 						ci = k
 						break
 				var shots := 0
-				while econ.pay_shot(v, ci) and shots < 10:
+				while Supply.can_fire(v, ci) and shots < 10:
+					Supply.use(v, ci)
 					shots += 1
-				_check(shots == EconDefs.MAGAZINE, "a cannon fires %d shells from its magazine, then stops" % shots)
+				_check(shots == roundi(Supply.capacity(v.types[ci])), "a cannon fires %d shells from its built-in magazine, then stops" % shots)
 				_ids.cannon = ci
 				_ids.ghosts0 = g
 				econ.set_materials(econ.yard_of(0), {"ferrite": 1500.0, "volatiles": 600.0})
@@ -198,7 +199,7 @@ func _econ_test() -> void:
 			for i in v.types.size():
 				if v.ghost[i] == 1:
 					g += 1
-			if econ.magazine(v, _ids.cannon) >= EconDefs.MAGAZINE and g < _ids.ghosts0 and t - _t0 > 10.0:
+			if Supply.shots_left(v, _ids.cannon).x >= roundi(Supply.capacity(v.types[_ids.cannon])) and g < _ids.ghosts0 and t - _t0 > 10.0:
 				_check(true, "docked: magazine refilled from team storage, ghosts %d -> %d" % [_ids.ghosts0, g])
 				_phase = 7
 		7:
