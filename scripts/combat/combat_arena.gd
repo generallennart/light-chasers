@@ -1403,19 +1403,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var rel := relation(owner, team, seat)
 	var col: Color = shot_color(rel, team)
 	var big := 1.6 if rel == REL_ME else 1.0
-	var m := MeshInstance3D.new()
-	var mesh := CapsuleMesh.new()
-	var look: Array = Defs.WEAPONS[weapon].get("size", [])
-	mesh.radius = (look[0] if look else (0.14 if weapon == "laser" else (0.3 if weapon == "cannon" else 0.24))) * big * Clarity.FX * 0.7
-	mesh.height = (look[1] if look else (6.0 if weapon == "laser" else (1.4 if weapon == "cannon" else 1.8))) * big * Clarity.FX * 0.7
-	m.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 4.0
-	m.material_override = mat
+	var m := ShotLook.make(weapon, col, big)
 	m.position = pos
 	m.set_meta("vel", vel)
 	m.set_meta("weapon", weapon)

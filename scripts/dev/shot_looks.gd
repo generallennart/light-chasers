@@ -1,0 +1,37 @@
+extends Node
+## Dev aid: renders every projectile look side by side for a close look.
+## godot --path . res://scripts/dev/shot_looks.tscn -- --out=/tmp/x.png
+func _ready() -> void:
+	var root := Node3D.new()
+	add_child(root)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color("0a0d14")
+	env.environment.glow_enabled = true
+	root.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.8, 0.6, 0)
+	root.add_child(sun)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 0, 95)
+	cam.fov = 50
+	root.add_child(cam)
+	var cols := [Color("fffbe8"), Clarity.glow(0).lightened(0.55), Clarity.glow(0), Clarity.glow(1)]
+	var weapons := ["laser_lite", "laser_l", "cannon_m", "cannon_l", "rocket_m", "rocket_l"]
+	for r in cols.size():
+		for c in weapons.size():
+			var m := ShotLook.make(weapons[c], cols[r], 1.0)
+			m.position = Vector3(-80 + c * 28, 27 - r * 18, 0)
+			m.rotation.z = PI / 2   # flying left -> right, nose (-Y) to the right
+			root.add_child(m)
+			if "rocket" in weapons[c]:
+				ArtFx.rocket_exhaust(m, 1.0)
+	for k in 8:
+		await get_tree().process_frame
+	var out := "/tmp/looks.png"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			out = a.trim_prefix("--out=")
+	get_viewport().get_texture().get_image().save_png(out)
+	get_tree().quit()
