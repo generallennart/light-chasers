@@ -415,7 +415,10 @@ func _draw() -> void:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
 			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing", DIM, 13)
-	_draw_guidance(snap, me, sid, mine_e, is_docked)
+	# G (2026-12-09, Q37): no step line in matches ("this game should play too
+	# dynamically for that"); only the tutorial scenario guides.
+	if bool(Net.settings.get("tutorial", false)):
+		_draw_guidance(snap, me, sid, mine_e, is_docked)
 	_draw_jobs_and_notices(snap, team)
 
 
