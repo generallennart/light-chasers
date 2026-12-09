@@ -136,8 +136,21 @@ func _spawn_scout() -> void:
 
 
 func _spawn_buoy() -> void:
-	var p := _clear_spot(320.0, -0.4)
-	_spawn_pirate("buoy", BUOY, p, _face_me(p))
+	var p := _clear_spot(240.0, -0.4)
+	var b := _spawn_pirate("buoy", BUOY, p, _face_me(p))
+	# It can't break before you've flown round it (stray hits, splash).
+	if b:
+		b.set_meta("tutorial_safe", true)
+
+
+func _arm_buoy() -> void:
+	var b := ship_of("buoy")
+	if b:
+		b.remove_meta("tutorial_safe")
+		for fam in ["helm", "reactor"]:
+			for i in parts(b, fam):
+				b.set_module_hp.rpc(i, maxf(b.hp[i], b.max_hp[i] * 0.4))
+	_aim_at_part("buoy", "helm")
 
 
 func skip_to_here() -> void:
@@ -175,7 +188,7 @@ func steps() -> Array:
 			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("buoy") > 115.0, 45.0); key(KEY_D, false),
 			"limit": 55.0},
 		{"id": "kill", "text": "Now hold {LMB} and break it from behind.",
-			"enter": func(): _aim_at_part("buoy", "helm"),
+			"enter": _arm_buoy,
 			"check": func(): return _dead("buoy"),
 			"progress": func(): return clampf((1.0 - _health("buoy")) / 0.5, 0.0, 1.0) if not _dead("buoy") else 1.0,
 			"marker": func(): return _part_mark("buoy"), "label": "COCKPIT",

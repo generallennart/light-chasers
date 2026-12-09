@@ -209,6 +209,11 @@ func safe() -> bool:
 
 
 func seat_input(s: Node, seat: String) -> bool:
+	# While you learn, the other team's ships wait at home (they start playing
+	# with free play); pirates (team 8) are the lesson's own.
+	if not free_play and s.team != 0 and s.team < 8 and not s.design.get("base", false):
+		s.inputs[seat] = {}
+		return true
 	for l in lessons:
 		if l.seat_input(s, seat):
 			return true

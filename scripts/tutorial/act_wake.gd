@@ -41,7 +41,15 @@ static func ship_design() -> Dictionary:
 			if at.has(c + o) and Defs.family(d.cells[at[c + o]][0]) in ["cargo", "helm", "reactor"]:
 				return true
 		return false
-	var near_room: Array = free.filter(func(c): return bool(by_room.call(c)))
+	# ...and nothing of the ship in front of its muzzle (pilot guns fire forward).
+	var clear := func(c: Vector3i) -> bool:
+		for p in at:
+			if p.y == c.y and p.x == c.x and p.z < c.z:
+				return false
+		return true
+	var near_room: Array = free.filter(func(c): return bool(by_room.call(c)) and bool(clear.call(c)))
+	if near_room.is_empty():
+		near_room = free.filter(func(c): return bool(clear.call(c)))
 	var pool: Array = near_room if not near_room.is_empty() else free.duplicate()
 	pool.sort_custom(func(a, b): return a.z < b.z or (a.z == b.z and a.x > b.x))
 	var gun: Vector3i = pool[0]
@@ -49,7 +57,19 @@ static func ship_design() -> Dictionary:
 	free.sort_custom(func(a, b): return int(hugs.call(a)) > int(hugs.call(b)) or (int(hugs.call(a)) == int(hugs.call(b)) and a.z > b.z))
 	var cab: Vector3i = free[0]
 	d.cells.append(["extinguisher", cab.x, cab.y, cab.z, "", "", 0, false])
-	d.cells.append(["laser_lite", gun.x, gun.y, gun.z, "helm", "", 0, true])
+	# Better still: a front armour wedge with a clear line ahead becomes the
+	# planned gun (it is part of the hull, so a room or corridor touches it).
+	var wedges := []
+	for k in d.cells.size():
+		var e: Array = d.cells[k]
+		if str(e[0]) in ["wedge", "nose"] and int(e[2]) == 0 and bool(clear.call(Vector3i(e[1], e[2], e[3]))):
+			wedges.append(k)
+	wedges.sort_custom(func(a, b): return d.cells[a][1] > d.cells[b][1] or (d.cells[a][1] == d.cells[b][1] and d.cells[a][3] < d.cells[b][3]))
+	if not wedges.is_empty():
+		var w: Array = d.cells[wedges[0]]
+		d.cells[wedges[0]] = ["laser_lite", w[1], w[2], w[3], "helm", "", 0, true]
+	else:
+		d.cells.append(["laser_lite", gun.x, gun.y, gun.z, "helm", "", 0, true])
 	return DesignLib.normalize(d)
 
 
