@@ -285,7 +285,11 @@ func _build_window(layer: CanvasLayer) -> void:
 		var vs := get_viewport().get_visible_rect().size
 		# Top right, under the status lines: the left side keeps only your
 		# ship panel, the room view keeps the middle.
-		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, 172.0 + Clarity.top_reserved)
+		# Below the top-right status lines (they can wrap to more lines).
+		var wy: float = 172.0 + Clarity.top_reserved
+		if Clarity.under_globe_x > vs.x * 0.5:
+			wy = maxf(wy, Clarity.under_globe_next + 10.0)
+		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, wy)
 	place.call()
 	get_viewport().size_changed.connect(place)
 
@@ -311,6 +315,14 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(w, 0)
 		_volley_label.size = Vector2(w, 0)
 		_volley_label.position = Vector2(x0, vs.y - 20.0 - _volley_label.get_combined_minimum_size().y)
+		if _volley_bar and _volley_bar.visible:
+			# Above the volley bar, never on top of its lines.
+			_volley_label.custom_minimum_size = Vector2(_volley_bar.size.x, 0)
+			_volley_label.size = Vector2(_volley_bar.size.x, 0)
+			_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_volley_label.position = Vector2(_volley_bar.position.x, _volley_bar.position.y - 26.0 - _volley_label.get_combined_minimum_size().y)
+		else:
+			_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	else:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
@@ -428,6 +440,8 @@ func _lock_target() -> void:
 
 ## Every settings change is announced to every player.
 func _show_notice(text: String) -> void:
+	if _notice == null:
+		return
 	_notice.text = text
 	_notice.modulate.a = 1.0
 	var tw := create_tween()
@@ -446,7 +460,7 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
-	if event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":
+	if Defs.PREFERRED_SPOT and event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":
 		var was := spot_edit
 		spot_edit = event.pressed and pilot_locked()
 		if was and not spot_edit:
@@ -507,6 +521,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_aim_yaw -= event.relative.x * AIM_SENS
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Z and _my().get("seat", "") not in ["", "helm"]:
+		Clarity.gun_pov = not Clarity.gun_pov
+		_show_notice("GUN VIEW: over the gun, aim with the mouse" if Clarity.gun_pov else "TARGET WINDOW: aim in the big window")
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
 		Net.set_setting("bots", (int(Net.settings.bots) + 1) % Net.BOT_MODES.size())
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == Defs.KEY_MAN:
@@ -514,7 +531,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# walked to (G): there is no seat swap by number.
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == Defs.KEY_USE:
-		if _my().get("walk", 0) != 0 and _on_pod_bay():
+		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) != 1 and arena.ships[_my().walk].pod_loaded:
 			# Fire the pod where you look; you then steer it with the mouse.
 			var aim := -_camera.global_basis.z if _camera else Vector3.ZERO
 			_aim_yaw = atan2(-aim.x, -aim.z)
@@ -522,10 +539,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_call("launch_pod", [aim])
 		else:
 			_use_first = true
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
+		_kc_skip = true   # skip the killcam
 	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
 		# Dead: switch which team ship the camera watches.
 		_watch_i += 1 if event.keycode == KEY_E else -1
-		_dead_since = minf(_dead_since, Time.get_ticks_msec() / 1000.0 - DEATH_KILLER_S)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
@@ -539,7 +557,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_E or event.keycode == KEY_C) and _my().get("walk", 0) != 0:
 		var ws = arena.ships.get(_my().walk)
 		if ws:
+			var before := _walk_pos
 			_walk_pos = Interior.climb(ws, _walk_pos, 1 if event.keycode == KEY_E else -1)
+			if _walk_pos != before and ws.interior:
+				Sfx.play("footstep_metal", ws.interior.global_transform * _walk_pos)
+				Sfx.play("footstep_metal", ws.interior.global_transform * before)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
 		if _my().get("seat", "") == "helm":
 			_pilot_next_target()
@@ -576,7 +598,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE):
 		if _my().get("walk", 0) == 0:
 			_ping_crosshair()
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ALT:
+		# Free / capture the mouse (Tab is now "show info", G 2026-12-09).
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("walk", 0) != 0:
 		_fire_pistol()
@@ -652,12 +675,23 @@ func _process(delta: float) -> void:
 	if _headless:
 		return
 	_station_alerts()
+	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
+	Clarity.at_gun = _my().get("seat", "") not in ["", "helm"]
+	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
+		_kc_record(delta)
 	var seat_snd: String = _my().get("seat", "")
 	if seat_snd != _seat_sound and _camera:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
 	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
+	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
+	# Kept between the left status block and the right column; long notices
+	# wrap instead of running under them.
+	var nm: float = 440.0
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.offset_left = nm
+	_notice.offset_right = -nm
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var team: int = _my().get("team", -1)
 	if team >= 0:
@@ -675,11 +709,12 @@ func _process(delta: float) -> void:
 	_camera.fov = _fov
 	# The split view draws the world itself; the main camera then only clears.
 	_camera.cull_mask = 0 if _split_on() else (0xFFFFF & ~Clarity.LAYER_OUTSIDE)
-	_markers.visible = not _split_on()
+	_markers.visible = not _split_on() and _kc_at < 0.0   # no live marks over the replay
 	_target_view.visible = not _split_on() and not Clarity.simple()
 	# The target cards replace the target panel in the split views.
-	_tgt_panel.modulate.a = 0.0 if _split_on() else 1.0
-	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if _split_on() else Control.MOUSE_FILTER_STOP
+	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
+	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
+	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
 	_cross.visible = not _split_on()
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
@@ -692,11 +727,11 @@ func _process(delta: float) -> void:
 	_place_panels.call()
 	# Sensor globe: top left in the split views; in the chase view next to
 	# your ship panel.
-	if _split_on():
+	if _split_on() or (Clarity.gun_pov and Clarity.at_gun):
 		_globe.position = Vector2(12, 12 + Clarity.top_reserved)
 	else:
 		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
-	if _split_on() and _globe.visible:
+	if (_split_on() or (Clarity.gun_pov and Clarity.at_gun)) and _globe.visible:
 		Clarity.under_globe = _globe.position.y + _globe.size.y + 10.0
 		Clarity.under_globe_x = 20.0
 	elif _split_on():
@@ -722,8 +757,10 @@ func _process(delta: float) -> void:
 	# Split view: the ship headers own the top of the screen, so the HUD text
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
-	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if _split_on() else Vector2(20, 16 + Clarity.top_reserved)
-	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
+	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
+	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
+	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
+	_fit_left_column()
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
@@ -732,6 +769,12 @@ func _process(delta: float) -> void:
 	var me := _my()
 	var inside_ship = arena.ships.get(me.get("walk", 0))
 	_window.visible = inside_ship != null
+	if inside_ship:
+		var wvs := get_viewport().get_visible_rect().size
+		var wy: float = 172.0 + Clarity.top_reserved
+		if Clarity.under_globe_x > wvs.x * 0.5:
+			wy = maxf(wy, Clarity.under_globe_next + 10.0)   # below wrapped status lines
+		_window.position = Vector2(wvs.x - 320.0 - 8.0 - 16.0, wy)
 	if inside_ship:
 		var r: float = inside_ship.radius
 		_window_cam.global_transform = inside_ship.global_transform.translated_local(Vector3(0, r * 0.8, r * 3.0))
@@ -893,36 +936,44 @@ func _walk(ship: Node, delta: float) -> void:
 		var known = arena.avatar_pos.get(multiplayer.get_unique_id())
 		if known != null and known[0] == ship.ship_id:
 			_walk_pos = known[1]
-	if not _headless:
+	if not _headless or bot_drive:
 		var input := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
+		if bot_drive:
+			input = bot_move
 		var move := Basis(Vector3.UP, _walk_yaw) * Vector3(input.x, 0, input.y)
 		# The body turns toward where it walks (the camera stays on the mouse),
 		# so strafing does not slide a figure sideways; idle keeps its facing.
 		if move.length() > 0.1:
 			_face_yaw = lerp_angle(_face_yaw, atan2(-move.x, -move.z), clampf(delta * 12.0, 0.0, 1.0))
-		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Defs.WALK_SPEED * delta, ship.team == _my().get("team", -1))
+		_walk_pos = Interior.move(ship, _walk_pos, move.limit_length(1.0) * Interior.walk_speed(ship, _walk_pos) * delta, ship.team == _my().get("team", -1))
+		if ship.interior and ship.interior.has_method("push_out"):
+			var out: Vector3 = ship.interior.push_out(_walk_pos)
+			if Interior.can_stand(ship, out):
+				_walk_pos = out   # (never stuck: if out is off the deck, walk through)
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
 	if not Interior.can_stand(ship, _walk_pos):
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
+	var a: Dictionary = _crew_overlay.action if _crew_overlay else {}
+	var job := "" if a.is_empty() else "%s|%s|%.2f" % [a.get("kind", ""), a.get("label", ""), float(a.get("frac", 0.0))]
 	if multiplayer.is_server():
-		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw)
+		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw, job)
 	else:
-		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw)
-		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw]
+		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw, job)
+		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw, job]
 	var target: int = Interior.work_target(ship, _walk_pos, ship.team == _my().get("team", -1), _my().get("carry", 0) == 1)
 	# Working (R) or using (G) turns you to face the machine.
-	if not _headless and (Input.is_key_pressed(Defs.KEY_FIX) or Input.is_key_pressed(Defs.KEY_USE)):
-		var job: int = target if Input.is_key_pressed(Defs.KEY_FIX) else _crew_overlay.keys.get("G", -1)
-		if job >= 0 and job < ship.cells.size():
-			var at := Interior.tile_center(ship.cells[job]) - _walk_pos
+	if (not _headless or bot_drive) and (key_down(Defs.KEY_FIX) or key_down(Defs.KEY_USE)):
+		var job_part: int = target if key_down(Defs.KEY_FIX) else (_crew_overlay.keys.get("G", -1) if _crew_overlay else -1)
+		if job_part >= 0 and job_part < ship.cells.size():
+			var at := Interior.tile_center(ship.cells[job_part]) - _walk_pos
 			if Vector2(at.x, at.z).length() > 0.3:
 				_face_yaw = lerp_angle(_face_yaw, atan2(-at.x, -at.z), clampf(delta * 10.0, 0.0, 1.0))
-	if not _headless and Input.is_key_pressed(Defs.KEY_FIX):
+	if (not _headless or bot_drive) and key_down(Defs.KEY_FIX):
 		if multiplayer.is_server():
 			arena.work(ship.ship_id, target, delta)
 		else:
 			arena.work.rpc_id(1, ship.ship_id, target, delta)
-	if not _headless and (Input.is_key_pressed(Defs.KEY_USE) or _use_first):
+	if (not _headless or bot_drive) and (key_down(Defs.KEY_USE) or _use_first):
 		if multiplayer.is_server():
 			arena.use_item(ship.ship_id, delta, _use_first)
 		else:
@@ -944,7 +995,12 @@ func _walk(ship: Node, delta: float) -> void:
 	var cam: Dictionary = WALK_CAMS[_walk_cam]
 	var pitch := clampf(_look_pitch + float(cam.pitch), -1.45, -0.3)
 	var view := Basis.from_euler(Vector3(pitch, _walk_yaw, 0))
-	var focus := _walk_pos + Vector3(0, float(cam.height), 0) + Basis(Vector3.UP, _walk_yaw) * Vector3(float(cam.side), 0, 0)
+	# The focus glides (ladders, doors, teleports read as movement, not cuts).
+	var want_focus := _walk_pos + Vector3(0, float(cam.height), 0) + Basis(Vector3.UP, _walk_yaw) * Vector3(float(cam.side), 0, 0)
+	if _cam_focus.distance_to(want_focus) > 8.0:
+		_cam_focus = want_focus
+	_cam_focus = _cam_focus.lerp(want_focus, 1.0 - exp(-delta * 10.0))
+	var focus := _cam_focus
 	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
 	var shake := 0.0
 	var now := Time.get_ticks_msec() / 1000.0
@@ -958,10 +1014,20 @@ func _walk(ship: Node, delta: float) -> void:
 
 
 var _use_first := false
+## Scripted play (crew playtest): when bot_drive is on, bot_move replaces WASD
+## (x right, y back, camera-relative) and bot_keys holds keys down.
+var bot_drive := false
+var bot_move := Vector2.ZERO
+var bot_keys: Dictionary = {}
+
+
+func key_down(k: int) -> bool:
+	return bool(bot_keys.get(k, false)) or Input.is_key_pressed(k)
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
 var _seat_sound := ""   # last seat, for the man_station sound
-var _face_yaw := 0.0    # where the body faces (walk direction / the job)
+var _face_yaw := 0.0
+var _cam_focus := Vector3.ZERO    # where the body faces (walk direction / the job)
 var _hold_key := ""
 var _hold_t := 0.0
 
@@ -982,7 +1048,7 @@ var _walk_cam := "close"
 func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	var me := _my()
 	var friendly: bool = ship.team == me.get("team", -1)
-	if Input.is_key_pressed(Defs.KEY_USE) and friendly:
+	if key_down(Defs.KEY_USE) and friendly:
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
 		var need: float = use.get("time", 0.0)
 		if need > 0.0:
@@ -991,13 +1057,13 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_key = key
 				_hold_t = 0.0
 			_hold_t += delta
-			var what: String = Interior.module_label(Defs.family(ship.types[use.module])).get_slice("\n", 0).to_upper()
+			var what: String = Interior.part_name(ship.types[use.module])
 			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	_hold_key = ""
 	_hold_t = 0.0
-	if not Input.is_key_pressed(Defs.KEY_FIX):
+	if not key_down(Defs.KEY_FIX):
 		return _dev_action
 	if friendly:
 		var t := Interior.tile_of(_walk_pos)
@@ -1008,7 +1074,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			if ship.breaches.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
 				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach"}
 	if target >= 0:
-		var name: String = Interior.module_label(Defs.family(ship.types[target])).get_slice("\n", 0).to_upper()
+		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
 		return {"frac": f if friendly else 1.0 - f, "label": ("REPAIRING THE " if friendly else "SABOTAGING THE ") + name, "kind": "repair"}
 	return {}
@@ -1020,14 +1086,11 @@ func _key_targets(ship: Node, target: int) -> Dictionary:
 	var me := _my()
 	var friendly: bool = ship.team == me.get("team", -1)
 	if friendly:
-		for st in ship.seats():
-			var sc := Interior.tile_center(Interior.seat_tile(ship, st))
-			if Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length() <= Interior.REACH and not arena.seat_taken(ship.ship_id, st):
-				var tl := Interior.seat_tile(ship, st)
-				var mods: Array = Interior.tiles(ship).get(tl, [])
-				if not mods.is_empty():
-					out["F"] = mods[0]
-				break
+		var st: String = arena.nearest_free_seat(ship, _walk_pos)
+		if st != "":
+			var mods: Array = Interior.tiles(ship).get(Interior.seat_tile(ship, st), [])
+			if not mods.is_empty():
+				out["F"] = mods[0]
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
 		if use.get("module", -1) >= 0:
 			out["G"] = use.module
@@ -1093,11 +1156,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if friendly:
-		for st in ship.seats():
-			var sc := Interior.tile_center(Interior.seat_tile(ship, st))
-			if Vector2(sc.x - _walk_pos.x, sc.z - _walk_pos.z).length() <= Interior.REACH and not arena.seat_taken(ship.ship_id, st):
-				lines.append("F: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
-				break
+		var st: String = arena.nearest_free_seat(ship, _walk_pos)
+		if st != "":
+			lines.append("F: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
 		lines.append("HOLDING A FIRE EXTINGUISHER: hold R at a fire (3x faster).  G at an empty cabinet puts it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
@@ -1107,7 +1168,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append(hz)
 	elif target >= 0:
 		var t: String = Defs.family(ship.types[target])
-		lines.append("Hold R: %s the %s (%d / %d)" % ["sabotage" if not friendly else "REPAIR", Interior.module_label(t).get_slice("\n", 0), roundi(ship.hp[target]), roundi(ship.max_hp[target])])
+		lines.append("Hold R: %s the %s (%d%%)" % ["sabotage" if not friendly else "REPAIR", Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
 	if not brief: lines.append("WASD walk  Mouse look  F man a station  G use / pick up  Hold R fix  E/C ladder up/down  Q door  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false
@@ -1159,10 +1220,42 @@ func _controls_text() -> String:
 		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
 		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
 		"Gunner in the split view: point at an enemy tile, click fires there, right click declares it for the crew",
-		"Chase view: Tab frees the mouse, click a tile on the target panel to declare it",
+		"Chase view: Alt frees the mouse, click a tile on the target panel to declare it",
 		"F  leave the seat: walk inside, G use / carry power, hold R fix, F at another station mans it",
 		"V or middle mouse ping   Wheel zoom",
 	])
+
+
+## Small screens: if globe + status lines + supply strip do not fit above
+## the seat line, the status lines and the supply strip move to a second
+## column right of the globe (below the ship header).
+var _status_h := 0.0
+var _shot_info := "--shot-info" in OS.get_cmdline_user_args()
+var _last_ug := 0.0   # where the status lines started last frame
+
+func _fit_left_column() -> void:
+	Clarity.supply_at = Vector2(-1, -1)
+	if not (_split_on() or (Clarity.gun_pov and Clarity.at_gun)) or not _globe.visible or supply_bars == null:
+		_last_ug = Clarity.under_globe
+		return
+	if arena.galaxy != null:
+		_status_h = maxf(0.0, Clarity.under_globe_next - _last_ug)
+	else:
+		_status_h = 0.0
+	var sup_h: float = supply_bars.size.y + 8.0 if supply_bars.visible else 0.0
+	var limit: float = _hud.position.y - 6.0
+	if Clarity.under_globe + _status_h + sup_h <= limit:
+		_last_ug = Clarity.under_globe
+		return
+	var x2: float = _globe.position.x + _globe.size.x + 12.0
+	var y2: float = maxf(86.0, _globe.position.y)
+	if supply_bars.visible:
+		Clarity.supply_at = Vector2(x2, y2)
+		y2 += supply_bars.size.y + 10.0
+	if Clarity.under_globe + _status_h > limit:
+		Clarity.under_globe = y2 + 14.0
+		Clarity.under_globe_x = x2 + 8.0
+	_last_ug = Clarity.under_globe
 
 
 func _split_on() -> bool:
@@ -1252,7 +1345,9 @@ func _update_view(ship: Node, seat: String) -> void:
 		var turret := _turret_pos(ship, seat)
 		var dir := _aim_dir(ship)
 		var up: Vector3 = ship.global_basis.y
-		var pos := turret - dir * 6.0 * _zoom + up * 1.6
+		# From just over the gun (G Q30): your eye sits behind and above the
+		# barrel, so the crosshair is where it shoots.
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * _zoom + up * (2.4 if Clarity.gun_pov else 1.6)
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
@@ -1269,10 +1364,20 @@ func _turret_pos(ship: Node, seat: String) -> Vector3:
 var _pod_steer_t := 0.0
 ## Death view: when it started (-1 = alive), which team ship you watch.
 var _dead_since := -1.0
+## Killcam (G Q32): the last 3 s of the screen, recorded small while you are
+## in a fight, played back when you die. Clarity.knob_killcam turns it off.
+const KC_SECONDS := 3.0
+const KC_FPS := 8.0
+const KC_WIDTH := 640
+var _kc_frames: Array[Image] = []
+var _kc_clock := 0.0
+var _kc_at := -1.0          # playback start time (-1 = not playing)
+var _kc_rect: TextureRect
+var _kc_tex: ImageTexture
+var _kc_skip := false
 ## The ship the death camera follows (sight radius is measured from it).
 var dead_watch: Node = null
 var _watch_i := 0
-const DEATH_KILLER_S := 6.0
 
 
 func _update_dead_view(me: Dictionary) -> void:
@@ -1294,45 +1399,128 @@ func _update_dead_view(me: Dictionary) -> void:
 		_camera.look_at(_camera.global_position + look * 100.0, up)
 		_hud.text = "IN A BOARDING POD"
 		return
-	# Death view (vision proposal Q19, NOT yet confirmed by G; Clarity.knob_watch_killer): first the ship that killed you, then your
-	# team's ships (Q/E to switch), with the respawn timer.
+	# Death (G 2026-12-09, Q32): a killcam replays the last 3 s of how you
+	# died; when it ends or you click, you watch allies from their point of
+	# view and Q/E jump between them.
 	var now := Time.get_ticks_msec() / 1000.0
 	if _dead_since < 0.0:
 		_dead_since = now
 		_watch_i = 0
+		_kc_start(now)
 	var wait: float = me.get("dead", 0.0)
-	var killer = arena.ships.get(_fx.last_shooter) if _fx else null
 	var watch: Node = null
 	var label := ""
-	if Clarity.knob_watch_killer and killer and killer.alive and now - _dead_since < DEATH_KILLER_S:
-		watch = killer
-		label = "KILLED BY  %s" % killer.display_name()
-	else:
-		var team_ships := []
-		for id in arena.ships:
-			var s = arena.ships[id]
-			if s.alive and s.team == me.get("team", -1):
-				team_ships.append(s)
-		# Crewed team ships first, bases last: the fight is where people are.
-		team_ships.sort_custom(func(a, b):
-			var ba := int(a.design.get("base", false))
-			var bb := int(b.design.get("base", false))
-			return ba < bb or (ba == bb and a.ship_id < b.ship_id))
-		if not team_ships.is_empty():
-			watch = team_ships[posmod(_watch_i, team_ships.size())]
-			label = "WATCHING  %s   (Q / E: other ship)" % watch.display_name()
+	if _kc_play(now):
+		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
+		label = "KILLCAM%s   (click: skip)" % (("   killed by " + killer.display_name()) if killer else "")
+	var team_ships := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team == me.get("team", -1):
+			team_ships.append(s)
+	# Crewed team ships first, bases last: the fight is where people are.
+	team_ships.sort_custom(func(a, b):
+		var ba := int(a.design.get("base", false))
+		var bb := int(b.design.get("base", false))
+		return ba < bb or (ba == bb and a.ship_id < b.ship_id))
+	if not team_ships.is_empty():
+		watch = team_ships[posmod(_watch_i, team_ships.size())]
+		if label == "":
+			label = "WATCHING  %s   (Q / E: other ally)" % watch.display_name()
 	dead_watch = watch
 	if watch:
-		var orbit := now * 0.25
-		var r: float = watch.radius * 5.0 + 30.0
-		var c: Vector3 = watch.global_position
-		_camera.global_position = c + Vector3(cos(orbit) * r, r * 0.45, sin(orbit) * r)
-		_camera.look_at(c, Vector3.UP)
+		# The ally's point of view: behind and above their ship, looking the
+		# way it points (their pilot's view).
+		var r: float = watch.radius
+		var fwd: Vector3 = -watch.global_basis.z
+		var up: Vector3 = watch.global_basis.y
+		var want: Vector3 = watch.global_position - fwd * (r * 2.6 + 10.0) + up * (r * 0.9 + 3.0)
+		_camera.global_position = _camera.global_position.lerp(want, clampf(get_process_delta_time() * 6.0, 0.0, 1.0)) \
+			if _camera.global_position.distance_to(want) < r * 6.0 + 60.0 else want
+		_camera.look_at(watch.global_position + fwd * (r * 6.0 + 60.0), up)
 	else:
 		var t := now / 6.0
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
 		_camera.look_at(Vector3.ZERO, Vector3.UP)
-	_hud.text = ("YOUR SHIP WAS DESTROYED   respawn in %d s" % ceili(wait) if wait > 0.0 else "Waiting for a free seat...") + ("\n" + label if label != "" else "")
+	var how := "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+	_hud.text = ("YOUR SHIP WAS DESTROYED\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
+
+
+## Record one small frame of what you see (alive, in a fight).
+func _kc_record(delta: float) -> void:
+	if not Clarity.knob_killcam or _headless:
+		return
+	_kc_clock += delta
+	if _kc_clock < 1.0 / KC_FPS:
+		return
+	_kc_clock = 0.0
+	if not Clarity.fighting:
+		_kc_frames.clear()   # only fights are worth replaying
+		return
+	var img := get_viewport().get_texture().get_image()
+	if img == null or img.get_width() < 2:
+		return
+	img.resize(KC_WIDTH, maxi(1, int(KC_WIDTH * img.get_height() / float(img.get_width()))), Image.INTERPOLATE_BILINEAR)
+	_kc_frames.append(img)
+	while _kc_frames.size() > int(KC_SECONDS * KC_FPS):
+		_kc_frames.pop_front()
+
+
+func _kc_start(now: float) -> void:
+	_kc_skip = false
+	_kc_at = now if not _kc_frames.is_empty() else -1.0
+
+
+## Shows the replay frame for now; false once it is over (or skipped).
+func _kc_play(now: float) -> bool:
+	if _kc_at < 0.0:
+		_kc_hide()
+		return false
+	var k := int((now - _kc_at) * KC_FPS)
+	if _kc_skip or k >= _kc_frames.size():
+		_kc_at = -1.0
+		_kc_frames.clear()
+		_kc_hide()
+		return false
+	if _kc_rect == null:
+		_kc_rect = TextureRect.new()
+		_kc_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_kc_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_kc_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_kc_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_kc_rect.modulate = Color(0.85, 0.85, 0.9)
+		_hud.get_parent().add_child(_kc_rect)
+		_hud.get_parent().move_child(_kc_rect, 0)
+		# Reads as a replay: a red-free warm frame (CVD safe) and a tag.
+		var tag := Label.new()
+		tag.text = "REPLAY"
+		tag.add_theme_font_size_override("font_size", 28)
+		tag.add_theme_color_override("font_color", Color("f0e442"))
+		tag.add_theme_color_override("font_outline_color", Color.BLACK)
+		tag.add_theme_constant_override("outline_size", 8)
+		tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		tag.offset_left = -170
+		tag.offset_top = 20
+		_kc_rect.add_child(tag)
+		var frame := ReferenceRect.new()
+		frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		frame.border_color = Color("f0e442")
+		frame.border_width = 4.0
+		frame.editor_only = false
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_kc_rect.add_child(frame)
+	if _kc_tex == null:
+		_kc_tex = ImageTexture.create_from_image(_kc_frames[k])
+	else:
+		_kc_tex.set_image(_kc_frames[k])
+	_kc_rect.texture = _kc_tex
+	_kc_rect.visible = true
+	return true
+
+
+func _kc_hide() -> void:
+	if _kc_rect:
+		_kc_rect.visible = false
 
 
 func _hud_text(ship: Node, seat: String) -> String:
@@ -1356,9 +1544,9 @@ func _hud_text(ship: Node, seat: String) -> String:
 		lines.append("Point at an enemy tile: click fires, right click declares it")
 	lines.append("F1 controls and clarity options   F2 view: %s" % Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0))
 	lines.append("")
-	if Clarity.compact() and _split_on():
+	if Clarity.compact() and (_split_on() or Clarity.gun_pov):
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
-		return "%s   %s   F leave seat   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat)]
+		return "%s   %s   F leave seat   %sTab info   F1 help" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   ")]
 	if _split_on():
 		# Seat name, any alert from inside, and the help key; nothing else.
 		var short := [lines[0]]
@@ -1539,7 +1727,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 			_spot_dirty = false
 			spot = CombatShip.spot_of(t, ship.global_position)
 		return {"pilot": 1, "lock": true, "face": pilot_face(), "move": mv, "volley": _volley,
-			"spot": spot if not _spot_dirty else Vector3.ZERO}
+			"spot": spot if (Defs.PREFERRED_SPOT and not _spot_dirty) else Vector3.ZERO}
 	var lim: Vector2 = ship.turn_limits(ship.turn_thrusters(), float(ship.types.size()))
 	if acro:
 		# Free roll: A/D yaw and Z/X roll about the ship's own axes.

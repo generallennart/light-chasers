@@ -109,26 +109,10 @@ func _draw_goals(vs: Vector2) -> void:
 		_last_main = main_text
 	if _goals.is_empty():
 		return
-	# The list: main goal big, two side goals small (left column).
-	var y: float = Clarity.under_globe_next + 6.0
+	# The words are already in the status lines (Core states + NEXT, clarity
+	# hud-g1); this adds only a short banner when the cue changes and the
+	# marker in space.
 	var g0: Dictionary = _goals[0]
-	# Wrapped to the left column so it never runs under a map or card.
-	for line in _wrap(g0.text, 15, 360.0):
-		_text_l(Vector2(Clarity.under_globe_x, y + 14), line, 15, g0.col)
-		y += 19
-	y += 3
-	var shown := 0
-	for k in range(1, _goals.size()):
-		if shown >= 2:
-			break
-		if _goals[k].kind == g0.kind and _goals[k].text == g0.text:
-			continue
-		for line in _wrap("also: " + _goals[k].text, 12, 352.0):
-			_text_l(Vector2(Clarity.under_globe_x + 8, y + 12), line, 12, Color(_goals[k].col, 0.85))
-			y += 15
-		y += 2
-		shown += 1
-	Clarity.under_globe_next = y + 6.0
 	# New main goal: a short banner in the middle.
 	if now < _banner_until and map_mode == 0:
 		_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text, 22, g0.col)
@@ -227,8 +211,8 @@ func _draw_compass(vs: Vector2) -> void:
 	if s:
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		height = "   %s plane %d m" % ["above" if local.y >= 0 else "below", absi(roundi(local.y))]
-	if Clarity.simple() and Globe.off_in_simple:
-		return   # SIMPLE: no compass numbers, the view itself shows the way
+	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
+		return   # focused HUD: heading numbers only on Tab
 	_text_l(Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0), "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height], 13, Color(0.75, 0.85, 1.0, 0.9))
 
 
@@ -240,15 +224,17 @@ func _draw_status(vs: Vector2) -> void:
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
 		int(galaxy.survey_data.get(team, 0))]
 	var y0: float = Clarity.under_globe
-	_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
-	var y := y0 + 42.0
+	var y := y0
+	if Clarity.informed:
+		_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
+		y = y0 + 42.0
 	for t in rules.cores:
 		var c: Dictionary = rules.cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
 		var txt := ""
 		match str(c.state):
 			"home":
-				if int(t) == team:
+				if int(t) == team and Clarity.informed:
 					txt = "Your Core is safe in its vault"
 			"dropped":
 				txt = "%s CORE is loose in %s" % [tn, galaxy.system(galaxy.system_of(c.pos)).name]
@@ -266,6 +252,22 @@ func _draw_status(vs: Vector2) -> void:
 		if txt != "":
 			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
 			y += 18
+	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
+	var nxt := _next_step(team)
+	if nxt != "":
+		# Wrapped to the screen edge (walking puts this column top right).
+		var room: float = get_viewport_rect().size.x - Clarity.under_globe_x - 14.0
+		var line_t := ""
+		for w in ("NEXT: " + nxt).split(" "):
+			var trial: String = (line_t + " " + w).strip_edges()
+			if line_t != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
+				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+				y += 18
+				line_t = w
+			else:
+				line_t = trial
+		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+		y += 18
 	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
 		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
@@ -289,21 +291,6 @@ func _draw_status(vs: Vector2) -> void:
 
 func _cx(vs: Vector2) -> float:
 	return vs.x * 0.30
-
-
-func _wrap(t: String, size: int, width: float) -> Array:
-	var out: Array = []
-	var line := ""
-	for w in t.split(" ", false):
-		var tryl := w if line == "" else line + " " + w
-		if line != "" and _font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
-			out.append(line)
-			line = "   " + w
-		else:
-			line = tryl
-	if line != "":
-		out.append(line)
-	return out
 
 
 func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
@@ -590,3 +577,17 @@ func show_end() -> void:
 	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
 	_end.custom_minimum_size = Vector2(600, 0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _next_step(team: int) -> String:
+	# G 2026-12-09 (Q37): no goal panel or step line in matches, "only when
+	# the Core is gone". So: one line, only while your own Core is away.
+	var c = rules.cores.get(team, rules.cores.get(str(team), null))
+	if c == null:
+		return ""
+	if str(c.state) in ["dropped", "carried", "captured", "on_foot"]:
+		var cd: float = float(c.get("countdown", 0.0))
+		if c.get("holder", -1) >= 0 and cd > 0.0:
+			return "your Core was taken: get it back within %d:%02d" % [int(cd) / 60, int(cd) % 60]
+		return "your Core is out of its vault: get it back"
+	return ""

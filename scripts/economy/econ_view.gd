@@ -109,7 +109,7 @@ func _update_rocks() -> void:
 	for i in nodes.size():
 		var r: Dictionary = econ.rock_info[i]
 		var rock: Node3D = nodes[i]
-		if r.start <= 0.0:
+		if r.start <= 0.0 or rock == null or rock.has_meta("chunked"):
 			continue
 		var frac: float = clampf(r.amount / r.start, 0.0, 1.0)
 		# Mined rocks shrink, and an empty one turns dull and loses its studs.
@@ -138,8 +138,8 @@ func _draw_beams() -> void:
 	while _beam_nodes.size() < list.size():
 		var mi := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
-		cm.top_radius = 0.18
-		cm.bottom_radius = 0.18
+		cm.top_radius = 0.3
+		cm.bottom_radius = 0.3
 		cm.height = 1.0
 		cm.radial_segments = 6
 		mi.mesh = cm
@@ -147,46 +147,86 @@ func _draw_beams() -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mi.material_override = mat
+		# Sparks and grit where the beam bites (world space, so they hang
+		# in place as the rock turns).
+		var fx := CPUParticles3D.new()
+		fx.local_coords = false
+		fx.amount = 18
+		fx.lifetime = 0.45
+		fx.spread = 60.0
+		fx.direction = Vector3.UP
+		fx.initial_velocity_min = 4.0
+		fx.initial_velocity_max = 9.0
+		fx.gravity = Vector3.ZERO
+		fx.damping_min = 2.0
+		fx.damping_max = 4.0
+		fx.scale_amount_min = 0.5
+		fx.scale_amount_max = 1.2
+		var pm := SphereMesh.new()
+		pm.radius = 0.09
+		pm.height = 0.18
+		pm.radial_segments = 4
+		pm.rings = 2
+		var pmat := StandardMaterial3D.new()
+		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pmat.vertex_color_use_as_albedo = true
+		pm.material = pmat
+		fx.mesh = pm
+		add_child(fx)
+		mi.set_meta("fx", fx)
 		add_child(mi)
 		_beam_nodes.append(mi)
 	for k in _beam_nodes.size():
 		var mi: MeshInstance3D = _beam_nodes[k]
-		if k >= list.size():
+		_beam_one(k, mi, list)
+		var spark: CPUParticles3D = mi.get_meta("fx")
+		if spark.emitting != mi.visible:
+			spark.emitting = mi.visible
+
+
+func _beam_one(k: int, mi: MeshInstance3D, list: Array) -> void:
+	var fx: CPUParticles3D = mi.get_meta("fx")
+	if k >= list.size():
+		mi.visible = false
+		return
+	var b: Array = list[k]
+	var s = arena().ships.get(b[0])
+	if s == null or b[1] >= s.cells.size():
+		mi.visible = false
+		return
+	var from: Vector3 = s.global_transform * s.cell_pos(b[1])
+	var to: Vector3
+	var col: Color
+	if b[2] == "rock":
+		if b[3] >= arena().rocks.size():
 			mi.visible = false
-			continue
-		var b: Array = list[k]
-		var s = arena().ships.get(b[0])
-		if s == null or b[1] >= s.cells.size():
+			return
+		to = arena().rocks[b[3]][0]
+		to = to + (from - to).normalized() * arena().rocks[b[3]][1] * 0.8
+		if b.size() > 4:
+			to = b[4]   # the chunk being cut
+		col = EconDefs.MATERIALS.get(econ.rock_info[b[3]].material, EconDefs.MATERIALS.ferrite).color
+	else:
+		if not _wreck_nodes.has(b[3]):
 			mi.visible = false
-			continue
-		var from: Vector3 = s.global_transform * s.cell_pos(b[1])
-		var to: Vector3
-		var col: Color
-		if b[2] == "rock":
-			if b[3] >= arena().rocks.size():
-				mi.visible = false
-				continue
-			to = arena().rocks[b[3]][0]
-			to = to + (from - to).normalized() * arena().rocks[b[3]][1] * 0.8
-			col = EconDefs.MATERIALS.get(econ.rock_info[b[3]].material, EconDefs.MATERIALS.ferrite).color
-		else:
-			if not _wreck_nodes.has(b[3]):
-				mi.visible = false
-				continue
-			to = _wreck_nodes[b[3]].global_position
-			col = Color("d8d4c8")
-		var len := from.distance_to(to)
-		if len < 0.5:
-			mi.visible = false
-			continue
-		mi.visible = true
-		# Steady, muted, a slow shimmer only: fast flashes mean danger.
-		var mat: StandardMaterial3D = mi.material_override
-		mat.albedo_color = Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k))
-		mi.global_position = (from + to) * 0.5
-		var up := (to - from).normalized()
-		var side := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
-		mi.global_basis = Basis(side, up, side.cross(up)).scaled(Vector3(1, len, 1))
+			return
+		to = _wreck_nodes[b[3]].global_position
+		col = Color("d8d4c8")
+	var len := from.distance_to(to)
+	if len < 0.5:
+		mi.visible = false
+		return
+	mi.visible = true
+	# Steady, muted, a slow shimmer only: fast flashes mean danger.
+	var mat: StandardMaterial3D = mi.material_override
+	mat.albedo_color = Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k))
+	mi.global_position = (from + to) * 0.5
+	var up := (to - from).normalized()
+	var side := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
+	mi.global_basis = Basis(side, up * len, side.cross(up))
+	fx.global_position = to
+	fx.direction = (from - to).normalized()
+	fx.color = col.lightened(0.7)
 
 
 # --- Wrecks ----------------------------------------------------------------------

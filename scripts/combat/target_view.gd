@@ -81,7 +81,7 @@ func _process(delta: float) -> void:
 	_title.text = "TARGET: %s   %d m" % [t.display_name(), roundi(dist)]
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
-		tile = "   Declared tile: %s" % t.types[mine.target_module].to_upper()
+		tile = "   Declared tile: %s" % Clarity.part_name(t.types[mine.target_module]).to_upper()
 	_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [
 		roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
 		"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]

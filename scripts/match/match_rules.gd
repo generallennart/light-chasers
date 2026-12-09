@@ -281,6 +281,8 @@ func _fleeing(s: Node) -> bool:
 func _bot_flies(s: Node) -> bool:
 	if s.team == PIRATE_TEAM:
 		return false   # pirates.gd flies them
+	if arena.economy and FarmBot.wants(s, arena.economy):
+		return false   # farmers fly their own trips (farm_bot.gd)
 	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 
@@ -760,7 +762,9 @@ func _bot_decide(s: Node) -> Dictionary:
 		var goal := _scout_dest(s)
 		if not goal.is_empty():
 			return goal
-	if clock >= raid_at and _armed(s):
+	# Raid together: armed ships go once the team has a group of them
+	# (one ship at a time only feeds the enemy's base guns).
+	if clock >= raid_at and _armed(s) and _raid_ready(t, st_prev(s)):
 		var best = null
 		var best_hops := 99
 		var here: int = galaxy.system_of(s.global_position)
@@ -784,11 +788,13 @@ func _bot_decide(s: Node) -> Dictionary:
 
 
 const HUNT_RANGE := 3000.0
+const RAID_VALUE := 3500.0
 
 
-func _armed(s: Node) -> bool:
+static func _armed(s: Node) -> bool:
 	for ty in s.types:
-		if Defs.MODULES[ty].has("weapon"):
+		var f: String = Defs.family(ty)
+		if f == "laser" or f == "cannon" or f == "rocket":
 			return true
 	return false
 
@@ -797,7 +803,8 @@ func _armed(s: Node) -> bool:
 func _is_scout(s: Node) -> bool:
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.team == s.team and o.alive and not is_base(o) and not spares.has(id) and _armed(o) and id < s.ship_id:
+		if o.team == s.team and o.alive and not is_base(o) and not spares.has(id) and _armed(o) and id < s.ship_id \
+				and not (arena.economy and FarmBot.wants(o, arena.economy)):
 			return false
 	return _armed(s) and not spares.has(s.ship_id)
 
@@ -820,6 +827,30 @@ func _scout_dest(s: Node) -> Dictionary:
 				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id))}
 		return {}
 	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id))}
+
+
+## Value of the team's armed, non-farming ships (economy value when on).
+func _armed_value(t: int) -> float:
+	var v := 0.0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) \
+				and not (arena.economy and FarmBot.wants(o, arena.economy)):
+			v += EconDefs.design_value(o.design) if arena.economy else 500.0
+	return v
+
+
+func st_prev(s: Node) -> String:
+	return str(_bot_state.get(s.ship_id, {}).get("goal", ""))
+
+
+## A team raids with a fleet, not one ship at a time: it sets out once its
+## armed ships are worth RAID_VALUE (a knob, "bot_raid_value") and keeps
+## going until the fleet has lost about half of that.
+func _raid_ready(t: int, prev: String) -> bool:
+	var need := float(Net.settings.get("bot_raid_value", RAID_VALUE))
+	var have := _armed_value(t)
+	return have >= (need * 0.5 if prev == "raid" else need)
 
 
 ## Helm input toward a point, like Bot.think's helm but to a place.
@@ -898,7 +929,13 @@ func run_galaxy_test() -> void:
 		return fail.call("core not dropped after vault broke (%s)" % cores[1].state)
 	# 3) Touch it: carried, and slowed.
 	ship.global_position = cores[1].pos + Vector3(0, 0, ship.radius + 5.0)
-	await get_tree().create_timer(0.5).timeout
+	ship.velocity = Vector3.ZERO  # no leftover cruise speed ramming the base
+	# Count physics ticks, not wall-clock time: a busy machine runs fewer
+	# ticks in 0.5 s, and the pickup is checked on the tick.
+	for k in 60:
+		await get_tree().physics_frame
+		if cores[1].state == "carried":
+			break
 	if cores[1].state != "carried" or cores[1].carrier != ship.ship_id:
 		return fail.call("core not picked up (%s)" % cores[1].state)
 	ship.velocity = Vector3(200, 0, 0)

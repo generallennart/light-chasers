@@ -2,7 +2,7 @@ name: Prospector
 const: PROSPECTOR
 category: Farming
 size: M
-note: Mining corvette: two mining lasers, four storage squares, a laser on the roof. Job: farm fast and haul home. Weakness: one gun.
+note: Solo miner: two mining lasers, a collector, four cargo bays, one laser to argue with.
 deck 1:
 . . . . . 
 . . Lp. . 
@@ -12,10 +12,10 @@ deck 1:
 . . . . . 
 . . . . . 
 deck 0:
-N . ^f. N 
-N /fH /rN 
+N Tb^fTbN 
+N TbH TbN 
 Q h m h Q 
-Q R R h Q 
-h R R h h 
+TrR R h Tl
+TrR R h Tl
 T h h h T 
-T . . . T 
+T . & . T 

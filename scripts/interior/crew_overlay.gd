@@ -64,6 +64,7 @@ func _draw() -> void:
 	if s.team == me.get("team", -1):
 		_systems(s, cam, me)
 	_action_bar(s, cam)
+	_others(s, cam, me)
 
 
 ## Screen point of part i's machine, `up` metres above its floor; null if behind.
@@ -305,6 +306,34 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_label(Vector2(p.x, r.position.y - 7.0), "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE)
+
+
+## Teammates at work: a small bar over their heads (FTL shows who is doing
+## what); enemies boarding you show theirs too, so sabotage is noticed.
+func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
+	var mine := multiplayer.get_unique_id()
+	for peer in arena.avatar_pos:
+		if peer == mine:
+			continue
+		var e = arena.avatar_pos[peer]
+		if e[0] != s.ship_id:
+			continue
+		var job: Dictionary = arena.avatar_job(peer)
+		if job.is_empty():
+			continue
+		var w: Vector3 = s.interior.global_transform * ((e[1] as Vector3) + Vector3(0, 1.25, 0))
+		if cam.is_position_behind(w):
+			continue
+		var p := cam.unproject_position(w)
+		var f := clampf(float(job.frac), 0.0, 1.0)
+		var foe: bool = arena.crew.get(peer, {}).get("team", -1) != me.get("team", -1)
+		var col: Color = WANT if foe else {"energy": ENERGY, "ammo": AMMO, "fire": Color("ff9a1f"), "breach": Color("7fd0ff")}.get(job.kind, Color("fffbe8"))
+		var r := Rect2(p.x - 40.0, p.y - 4.0, 80.0, 7.0)
+		draw_rect(r.grow(2.0), DIM)
+		draw_rect(Rect2(r.position, Vector2(80.0 * f, 7.0)), col)
+		draw_rect(r.grow(2.0), EDGE, false, 1.0)
+		if foe:
+			_label(Vector2(p.x, r.position.y - 6.0), str(job.label), 13, WANT)
 
 
 func _bolt(c: Vector2, r: float, col: Color) -> void:
