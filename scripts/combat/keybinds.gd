@@ -6,8 +6,9 @@ class_name Keybinds
 ## asks Keybinds.label("use") so hints always show the key the player set.
 ##
 ## G 2026-12-09 20:07 on the man-station key: "you can make it Q or F. I
-## think these are flexible anyways" -> Q (F is ladder up). Doors are worked
-## with USE at the door.
+## think these are flexible anyways". Q clashed with the pilot's climb key
+## (QA r3), so F: at a free station F mans it, elsewhere F is ladder up.
+## Doors are worked with USE at the door.
 
 const PATH := "user://keybinds.cfg"
 
@@ -15,7 +16,7 @@ const PATH := "user://keybinds.cfg"
 const ACTIONS := [
 	["use", "Use / pick up / plug in / put back / open a door", KEY_E],
 	["fix", "Repair, fight fire, patch breach (hold)", KEY_R],
-	["man", "Man or leave the station you stand at", KEY_Q],
+	["man", "Man or leave the station you stand at", KEY_F],
 	["ladder_up", "Climb ladder up", KEY_F],
 	["ladder_down", "Climb ladder down", KEY_C],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
