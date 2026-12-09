@@ -93,18 +93,28 @@ static func _walkable_raw(s: Node, t: Vector3i) -> bool:
 ## (hold R from the edge) or they go round. PROVISIONAL knob: which families
 ## vanish when destroyed (rooms stay FTL-style broken and walkable).
 const SEVER_FAMILIES := ["hull"]
+## PROVISIONAL (weapons' reading, with G via vision): every destroyed part is
+## a hole, not only corridors. Unbuilt (ghost) parts, e.g. slots left by a
+## section that broke off, are always holes.
+const SEVER_ALL_DESTROYED := false
+
+
+static func part_severed(s: Node, i: int) -> bool:
+	if i < s.ghost.size() and s.ghost[i] != 0:
+		return true
+	return s.hp[i] <= 0.0 and (SEVER_ALL_DESTROYED or Defs.family(s.types[i]) in SEVER_FAMILIES)
 
 
 static func severed(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
-	return not col.is_empty() and s.hp[col[0]] <= 0.0 and Defs.family(s.types[col[0]]) in SEVER_FAMILIES
+	return not col.is_empty() and part_severed(s, col[0])
 
 
 ## Destroyed pathway tiles right now.
 static func severed_tiles(s: Node) -> Array:
 	var out := []
 	for i in s.types.size():
-		if s.hp[i] <= 0.0 and Defs.family(s.types[i]) in SEVER_FAMILIES:
+		if part_severed(s, i):
 			out.append_array(s.cells_of(i))
 	return out
 
