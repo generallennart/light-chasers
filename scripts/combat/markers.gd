@@ -44,8 +44,8 @@ func _draw() -> void:
 
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship or not s.visible:
-			continue
+		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
+			continue   # (the ally you watch after death is the view itself)
 		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
