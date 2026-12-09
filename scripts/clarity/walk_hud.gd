@@ -43,7 +43,7 @@ func _process(delta: float) -> void:
 	var info: Dictionary = controller.walk_info
 	var me: Dictionary = controller.my()
 	_seated = me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.compact()
-	visible = _seated or (me.get("walk", 0) != 0 and not info.is_empty() and Clarity.compact())
+	visible = (_seated or (me.get("walk", 0) != 0 and not info.is_empty() and Clarity.compact())) and not Clarity.map_open
 	if visible:
 		queue_redraw()
 

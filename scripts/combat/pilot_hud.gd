@@ -17,8 +17,9 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	visible = controller.my().get("seat", "") == "helm"
+	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open
 	if visible:
+		Clarity.hint_t += _delta
 		queue_redraw()
 
 
@@ -140,7 +141,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 			_keycaps(cx, y - 34.0, [["MOUSE", "move your spot around it"], ["WHEEL", "nearer / farther"], ["release N", "hold it"]], Color("f0e442"))
 		else:
 			_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["hold N", "SPOT  " + controller.spot_name()]], Color("f0e442"))
-		_keycaps(cx, y, [["A D  Q E  W S", "fly by hand"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8))
+		_keycaps(cx, y, [["A D  Q E  W S", "fly by hand"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
@@ -154,7 +155,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 				draw_line(np0 + d * 18.0, ap - d * 5.0, Color(white, 0.35), 1.5)
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8))
+		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
@@ -212,6 +213,9 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 
 ## A row of key caps with labels, centred on cx: [key, label] pairs.
 func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
+	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
+	if fa <= 0.01:
+		return   # learned: the hint row has faded out (F1 brings it back)
 	var fs := 14
 	var parts := []
 	var total := 0.0
@@ -224,10 +228,13 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 	for k in items.size():
 		var kw: float = parts[k][0]
 		var r := Rect2(x, y - 17.0, kw, 24.0)
-		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85))
-		draw_rect(r, Color(col, 0.9), false, 1.5)
-		draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(col, 0.5), 2.0)
+		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
+		draw_rect(r, Color(col, 0.9 * fa), false, 1.5)
+		draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(col, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
-		_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
+		if fa >= 0.99:
+			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
+		else:
+			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0

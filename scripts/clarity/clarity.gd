@@ -68,6 +68,17 @@ static func sound(name: String) -> void:
 ## under_globe = first free y under the globe; under_globe_next = after the
 ## galaxy status lines (economy print jobs go there).
 static var top_reserved := 0.0
+## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
+static var map_open := false
+## Seconds the basic key hints have been on screen (G/vision: minimal HUD,
+## hints fade once learned). F1 brings them back (reset to 0).
+static var hint_t := 0.0
+const HINT_SHOW := 75.0
+const HINT_FADE := 20.0
+
+
+static func hint_alpha() -> float:
+	return clampf(1.0 - (hint_t - HINT_SHOW) / HINT_FADE, 0.0, 1.0)
 static var under_globe := 352.0
 static var under_globe_next := 352.0
 static var under_globe_x := 20.0

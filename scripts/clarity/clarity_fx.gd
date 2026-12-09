@@ -28,6 +28,8 @@ var _batch: Dictionary = {}      # my current volley: {start, last, hits, misses
 var incoming: Array = []         # [[eta, weapon]]
 ## Enemy ships with shots on the way to you right now: ship_id -> true.
 var shooters: Dictionary = {}
+## The enemy ship that last fired a shot heading for your ship (death view).
+var last_shooter := 0
 
 
 func _ready() -> void:
@@ -567,6 +569,7 @@ func _update_incoming() -> void:
 			continue
 		incoming.append([t, m.get_meta("weapon")])
 		shooters[m.get_meta("owner", 0)] = true
+		last_shooter = int(m.get_meta("owner", 0))
 		if not started:
 			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 			started = true

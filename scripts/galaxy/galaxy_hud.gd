@@ -70,8 +70,12 @@ func _draw() -> void:
 	if not galaxy.built:
 		return
 	var vs := get_viewport_rect().size
-	_draw_compass(vs)
-	_draw_status(vs)
+	Clarity.map_open = map_mode != 0
+	var helping: bool = arena.controller != null and arena.controller.get("_show_help") == true
+	if not helping:
+		# F1 help draws its own pictures there; status lines would collide.
+		_draw_compass(vs)
+		_draw_status(vs)
 	# Nothing on the target cards: the system map fills that column, so the
 	# idle screen still says where to go next (clarity layout pass).
 	var split = arena.controller._split if arena.controller else null
