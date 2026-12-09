@@ -1396,7 +1396,8 @@ func _update_view(ship: Node, seat: String) -> void:
 		var up: Vector3 = ship.global_basis.y
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
-		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * _zoom + up * (2.4 if Clarity.gun_pov else 1.6)
+		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (2.4 if Clarity.gun_pov else 1.6) * u
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
