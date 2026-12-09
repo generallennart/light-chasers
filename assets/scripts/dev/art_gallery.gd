@@ -36,6 +36,7 @@ func _ready() -> void:
 		"crew": _crew()
 		"poses": _poses()
 		"station": _station()
+		"tractor": _tractor()
 		"room": _room()
 		"cutaway": _cutaway()
 		"icons": _icons()
@@ -246,6 +247,28 @@ func _crew() -> void:
 	cam.position = Vector3(0, 0.6, 5.2)
 	cam.look_at(Vector3(0, 0, 0))
 	cam.fov = 50
+
+
+func _tractor() -> void:
+	# Collector part with three tractor beams pulling ore chunks in.
+	WorldArt.build(root3d, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.6, 0.6)})
+	var p := Art.make_part("collector", 0, Art.body_material(Color(0.6, 0.6, 0.6)))
+	p.root.scale = Vector3.ONE * 3.0
+	root3d.add_child(p.root)
+	for to in [Vector3(-14, 6, -20), Vector3(10, 3, -26), Vector3(2, 10, -12)]:
+		var rock := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.2
+		sm.height = 2.4
+		rock.mesh = sm
+		rock.position = to
+		root3d.add_child(rock)
+		var b := ArtFx.tractor_beam()
+		root3d.add_child(b)
+		ArtFx.tractor_set(b, Vector3(0, 1.2, 0), to)
+	cam.position = Vector3(16, 12, 14)
+	cam.look_at(Vector3(0, 3, -10))
+	cam.fov = 55
 
 
 func _station() -> void:
