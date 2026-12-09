@@ -311,3 +311,11 @@ switches it off; in test fights only in the scenario "Economy match"):
     nearly everything; enemy wrecks about a third.
   Top left: team storage and your ship's cargo (square = Ferrite,
   droplet = Volatiles).
+
+CREDITS
+Sounds built from recorded library sounds: Kenney (CC0), OpenGameArt CC0 packs,
+and "Oculus Audio Pack 01" by Oculus VR, LLC
+(https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/),
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Sounds trimmed, layered and pitched. Full list: CREDITS.txt next to this file.
+Engine: Godot (MIT licence, godotengine.org).
