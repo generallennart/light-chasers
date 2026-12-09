@@ -597,58 +597,6 @@ static func sparks() -> Node3D:
 	return root
 
 
-## FIRE: soft additive flames rising off the floor and black smoke above.
-static func fire(size_m: float) -> Node3D:
-	var root := Node3D.new()
-	var f := CPUParticles3D.new()
-	f.local_coords = true   # rides along with the ship
-	f.name = "Flames"
-	f.amount = 46
-	f.lifetime = 0.8
-	f.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	f.emission_box_extents = Vector3(size_m * 0.4, 0.05, size_m * 0.4)
-	f.direction = Vector3.UP
-	f.spread = 12.0
-	f.gravity = Vector3(0, 3.0, 0)
-	f.initial_velocity_min = 0.4
-	f.initial_velocity_max = 1.2
-	f.scale_amount_min = 0.5
-	f.scale_amount_max = 1.0
-	var curve := Curve.new()
-	curve.add_point(Vector2(0, 0.6))
-	curve.add_point(Vector2(0.3, 1.0))
-	curve.add_point(Vector2(1, 0.2))
-	f.scale_amount_curve = curve
-	f.mesh = _quad(_soft_mat("soft_glow", true), 1.0)
-	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
-	g.colors = PackedColorArray([Color(1.0, 0.95, 0.6, 1.0), Color(1.0, 0.55, 0.1, 0.9), Color(0.7, 0.12, 0.02, 0.0)])
-	f.color_ramp = g
-	root.add_child(f)
-	var s := CPUParticles3D.new()
-	s.local_coords = true   # rides along with the ship
-	s.name = "Smoke"
-	s.amount = 18
-	s.lifetime = 2.6
-	s.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	s.emission_box_extents = Vector3(size_m * 0.3, 0.1, size_m * 0.3)
-	s.direction = Vector3.UP
-	s.spread = 20.0
-	s.gravity = Vector3(0, 0.8, 0)
-	s.initial_velocity_min = 0.4
-	s.initial_velocity_max = 0.8
-	s.scale_amount_min = 0.9
-	s.scale_amount_max = 1.6
-	s.mesh = _quad(_soft_mat("smoke_puff", false), 1.0)
-	var sg := Gradient.new()
-	sg.set_color(0, Color(0.08, 0.07, 0.07, 0.75))
-	sg.set_color(1, Color(0.15, 0.14, 0.14, 0.0))
-	s.color_ramp = sg
-	s.position.y = 1.0
-	root.add_child(s)
-	return root
-
-
 ## BREACH: a torn black hole in the floor with jagged lips and air streaming
 ## into it, plus a crack decal.
 static func breach(size_m: float) -> Node3D:
@@ -706,81 +654,31 @@ static func breach(size_m: float) -> Node3D:
 
 # --- Crew figures ----------------------------------------------------------------------
 
-## A little crew member in a team-coloured suit (1.8 m): legs, torso, arms,
-## helmet with a lit visor and a backpack. Origin = body centre (0.9 m up),
-## as the walking code stores it. Animate with crew_pose().
-static func crew_figure(team_col: Color) -> Node3D:
-	var root := Node3D.new()
-	var suit := _mat_flat(team_col.lightened(0.15), 0.7)
-	var dark := _mat_flat(Color(0.12, 0.13, 0.16), 0.6)
-	var visor := _mat_light(team_col.lightened(0.5), 1.2)
-	var b := {"root": root, "lights": [], "metal": dark}
-	var y0 := -0.9
-	for side in [-1, 1]:
-		var hip := Node3D.new()
-		hip.name = "Leg%d" % side
-		hip.position = Vector3(0.11 * side, y0 + 0.85, 0)
-		root.add_child(hip)
-		var leg := MeshInstance3D.new()
-		var lm := BoxMesh.new()
-		lm.size = Vector3(0.17, 0.82, 0.2)
-		leg.mesh = lm
-		leg.material_override = suit
-		leg.position = Vector3(0, -0.41, 0)
-		hip.add_child(leg)
-		var boot := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.18, 0.12, 0.28)
-		boot.mesh = bm
-		boot.material_override = dark
-		boot.position = Vector3(0, -0.8, -0.04)
-		hip.add_child(boot)
-		var sh := Node3D.new()
-		sh.name = "Arm%d" % side
-		sh.position = Vector3(0.29 * side, y0 + 1.42, 0)
-		root.add_child(sh)
-		var arm := MeshInstance3D.new()
-		var am := BoxMesh.new()
-		am.size = Vector3(0.12, 0.6, 0.14)
-		arm.mesh = am
-		arm.material_override = suit
-		arm.position = Vector3(0, -0.28, 0)
-		sh.add_child(arm)
-		var glove := MeshInstance3D.new()
-		var gm := BoxMesh.new()
-		gm.size = Vector3(0.13, 0.12, 0.15)
-		glove.mesh = gm
-		glove.material_override = dark
-		glove.position = Vector3(0, -0.62, 0)
-		sh.add_child(glove)
-	var torso := _box(b, Vector3(0, y0 + 1.15, 0), Vector3(0.46, 0.62, 0.28), suit)
-	torso.name = "Torso"
-	_box(b, Vector3(0, y0 + 1.2, 0.2), Vector3(0.34, 0.44, 0.14), dark)      # backpack
-	_box(b, Vector3(0, y0 + 0.86, 0), Vector3(0.44, 0.1, 0.27), dark)        # belt
-	_sphere(b, Vector3(0, y0 + 1.6, 0), 0.16, suit)                          # helmet
-	_box(b, Vector3(0, y0 + 1.61, -0.12), Vector3(0.24, 0.1, 0.1), visor)    # visor (faces -z)
-	_box(b, Vector3(0, y0 + 1.3, -0.15), Vector3(0.2, 0.06, 0.02), visor)    # chest light
+## A crew member: the art thread's spacer (Art.avatar, 1.8 m, faces -Z,
+## origin at the body centre as the walking code stores it).
+static func crew_figure(team: int) -> Node3D:
+	var av: Dictionary = Art.avatar(team)
+	var root: Node3D = av.root
+	root.set_meta("av", av)
 	return root
 
 
 ## Pose a crew figure: "walk" swings arms and legs with the stride (speed in
 ## m/s, t = time), "sit" bends the legs forward at a console, "work" swings
-## the arms as when fixing something.
+## the arms as when fixing something, "idle" stands.
 static func crew_pose(fig: Node3D, pose: String, speed: float, t: float) -> void:
-	var swing := 0.0
-	if pose == "walk":
-		swing = sin(t * 9.0) * clampf(speed / 4.0, 0.0, 1.0) * 0.7
-	for side in [-1, 1]:
-		var leg: Node3D = fig.get_node_or_null("Leg%d" % side)
-		var arm: Node3D = fig.get_node_or_null("Arm%d" % side)
-		if leg == null:
-			continue
-		if pose == "sit":
-			leg.rotation.x = PI / 2.0
-			arm.rotation.x = PI / 3.0
-		elif pose == "work":
-			leg.rotation.x = 0.0
-			arm.rotation.x = 1.2 + sin(t * 10.0 + side) * 0.35
-		else:
-			leg.rotation.x = swing * side
-			arm.rotation.x = -swing * side * 0.8
+	var av: Dictionary = fig.get_meta("av", {})
+	if av.is_empty():
+		return
+	Art.avatar_pose(av, t * 9.0, clampf(speed / 4.0, 0.0, 1.0) if pose == "walk" else 0.0)
+	if pose == "sit":
+		for k in ["leg_l", "leg_r"]:
+			if av.get(k):
+				(av[k] as Node3D).rotation.x = PI / 2.0
+		for k in ["arm_l", "arm_r"]:
+			if av.get(k):
+				(av[k] as Node3D).rotation.x = PI / 3.0
+	elif pose == "work":
+		for k in ["arm_l", "arm_r"]:
+			if av.get(k):
+				(av[k] as Node3D).rotation.x = 1.2 + sin(t * 10.0 + (0.0 if k == "arm_l" else 1.0)) * 0.35

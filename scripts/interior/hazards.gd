@@ -42,7 +42,7 @@ static func on_hit(s: Node, module: int, weapon: String, cell := Vector3i(1 << 2
 	var t: Vector3i = c
 	if not Interior.walkable(s, t):
 		t = Interior.nearest_walkable(s, t)
-	var is_hull: bool = s.types[module] in Interior.STRUCTURE
+	var is_hull: bool = Interior.is_structure(s.types[module])
 	if not is_hull and randf() < FIRE_CHANCE.get(weapon, 0.0):
 		_set_fire(s, t, 1.0)
 	if is_hull and randf() < BREACH_CHANCE.get(weapon, 0.0) and not s.breaches.has(t):

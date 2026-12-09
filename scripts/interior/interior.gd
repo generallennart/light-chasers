@@ -28,6 +28,11 @@ const STRUCTURE := ["hull", "armor"]
 const FLAT := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
 const UPDOWN := [Vector3i(0, 1, 0), Vector3i(0, -1, 0)]
 
+
+## Hull, armour and armour-shaped parts (wedge, nose): no machine, no room.
+static func is_structure(type: String) -> bool:
+	return Defs.family(type) in STRUCTURE
+
 var ship: Node
 var _tile_nodes: Dictionary = {}     # Vector3i -> {"floor": mat, "light": OmniLight3D, "root": Node3D}
 var _machines: Array = []            # per module: {"mat", "node", "label"} or null
@@ -73,7 +78,7 @@ static func tile_center(t: Vector3i) -> Vector3:
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
-	return not col.is_empty() and s.types[col[0]] != "armor"
+	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor"
 
 
 static func can_stand(s: Node, local: Vector3) -> bool:
@@ -142,7 +147,7 @@ static func hatch_dir(k: Vector4i) -> Vector3i:
 
 static func is_room(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
-	return not col.is_empty() and not s.types[col[0]] in STRUCTURE
+	return not col.is_empty() and not is_structure(s.types[col[0]])
 
 
 ## Every doorway of the ship: walkable neighbours where at least one is a room.
@@ -246,7 +251,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 			if frac < 1.0:
 				score = frac * 10.0 + d * 0.1
 		elif s.hp[i] > 0.0:
-			score = d + (5.0 if s.types[i] in STRUCTURE else 0.0)
+			score = d + (5.0 if is_structure(s.types[i]) else 0.0)
 		if score < best_score:
 			best_score = score
 			best = i
@@ -394,7 +399,7 @@ func _ready() -> void:
 			continue
 		var floor_mat := StandardMaterial3D.new()
 		var main: int = layout[t][0]
-		var room: bool = not ship.types[main] in STRUCTURE
+		var room: bool = not is_structure(ship.types[main])
 		# Cosmoteer-like: every system's room floor carries a hint of its
 		# colour; corridors stay dark with a yellow guide stripe.
 		floor_mat.albedo_color = Color("3a3f4a").lerp(RoomArt.accent(ship.types[main]), 0.16) if room else Color("272b33")
@@ -501,7 +506,7 @@ func _box(pos: Vector3, size: Vector3, mat: Material, root: Node3D = null) -> Me
 
 func _build_machine(i: int, floor_center: Vector3) -> void:
 	var type: String = ship.types[i]
-	if type in STRUCTURE:
+	if is_structure(type):
 		return
 	var col: Color = RoomArt.accent(type)
 	var root := _deck(ship.cells[i].y)
@@ -544,7 +549,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	# the player's name (or BOT), shown while the seat is taken.
 	var sitter: Node3D = null
 	if machine.has("seat") and (seat != "" or type in Defs.BRAINS):
-		sitter = RoomArt.crew_figure(Clarity.glow(ship.team))
+		sitter = RoomArt.crew_figure(ship.team)
 		sitter.position = floor_center + machine.seat[0] + Vector3(0, 0.58, 0)
 		sitter.rotation.y = machine.seat[1]
 		RoomArt.crew_pose(sitter, "sit", 0.0, 0.0)
@@ -574,13 +579,24 @@ func _process(_delta: float) -> void:
 		var broken := false
 		for i in layout[t]:
 			fresh = minf(fresh, now - ship.hit_time[i])
-			if ship.hp[i] <= 0.0 and not ship.types[i] in STRUCTURE:
+			if ship.hp[i] <= 0.0 and not is_structure(ship.types[i]):
 				broken = true
 		var n: Dictionary = _tile_nodes[t]
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
 		var a: float = ship.air.get(t, 100.0)
 		var thin := Color(0.15, 0.3, 1.0) * clampf((60.0 - a) / 60.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
 		n.floor.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + thin
+		# Low air (FTL): a blinking O2 badge on the floor below 25 %.
+		var low: bool = a < 25.0 and detail >= 2
+		if low and not n.has("o2"):
+			var o2 := RoomArt._flat_sprite(RoomArt.tex("icon_o2"), 0.9)
+			o2.position = tile_center(t) - Vector3(0, BODY_Y - 0.05, 0) + Vector3(TILE * 0.28, 0, -TILE * 0.28)
+			_deck(t.y).add_child(o2)
+			n["o2"] = o2
+		if n.has("o2"):
+			var o2s: Sprite3D = n.o2
+			o2s.visible = low
+			o2s.modulate = Color(RoomArt.BREACH_COL, 0.5 + 0.5 * absf(sin(now * 5.0)))
 		var light: OmniLight3D = n.light
 		if broken:
 			light.light_color = Color(0.75, 0.85, 1.0)
@@ -685,7 +701,14 @@ func _update_hazard_fx(now: float) -> void:
 func _make_fire(t: Vector3i) -> Node3D:
 	var root := Node3D.new()
 	root.position = tile_center(t) - Vector3(0, BODY_Y, 0)
-	root.add_child(RoomArt.fire(TILE))
+	# The art thread's looping volumetric flames, plus smoke under the ceiling
+	# (both expect the middle of the cell, not the floor).
+	var flames := ArtFx.room_fire(TILE, 1.0)
+	flames.position.y = TILE / 2.0
+	root.add_child(flames)
+	var smoke := ArtFx.room_smoke(TILE, 0.6)
+	smoke.position.y = TILE / 2.0
+	root.add_child(smoke)
 	var light := OmniLight3D.new()
 	light.name = "Light"
 	light.light_color = Color(1.0, 0.5, 0.15)

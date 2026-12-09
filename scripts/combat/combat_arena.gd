@@ -997,7 +997,7 @@ func _update_avatars() -> void:
 
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
-	var body := RoomArt.crew_figure(Clarity.glow(team))
+	var body := RoomArt.crew_figure(team)
 	body.name = "Body"
 	a.add_child(body)
 	var cell := MeshInstance3D.new()
@@ -1970,7 +1970,7 @@ func _run_crew_test() -> void:
 	# One ship model: every module cell is a tile in the same place; stacked
 	# rooms connect by ladders.
 	for i in own.cells.size():
-		if own.types[i] != "armor" and Interior.tile_of(Interior.tile_center(own.cells[i])) != own.cells[i]:
+		if Defs.family(own.types[i]) != "armor" and Interior.tile_of(Interior.tile_center(own.cells[i])) != own.cells[i]:
 			fails.append("interior tile does not match module cell %s" % own.cells[i])
 			break
 	var climbed := false

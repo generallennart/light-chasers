@@ -97,15 +97,24 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 		(sp.get_node("Flash") as OmniLight3D).light_energy = 2.0
 		light.light_color = Color(0.75, 0.85, 1.0)
 	if state == "fire":
-		var fx := RoomArt.fire(T)
+		var fx := ArtFx.room_fire(T, 1.0)
 		fx.position = pos
 		add_child(fx)
+		var sm := ArtFx.room_smoke(T, 0.6)
+		sm.position = pos
+		add_child(sm)
 	if state == "breach":
 		var bx := RoomArt.breach(T)
 		bx.position = pos + Vector3(T * 0.2, 0, T * 0.15)
 		add_child(bx)
 		floor_m.emission_enabled = true
 		floor_m.emission = Color(0.15, 0.3, 1.0) * 0.5
+	if m.has("seat") and state == "ok":
+		var fig := RoomArt.crew_figure(0)
+		fig.position = pos + m.seat[0] + Vector3(0, 0.58, 0)
+		fig.rotation.y = m.seat[1]
+		add_child(fig)
+		RoomArt.crew_pose(fig, "sit", 0.0, 0.0)
 	var lab := Label3D.new()
 	lab.text = type.to_upper() + ("" if state == "ok" else "  " + state.to_upper())
 	lab.font_size = 40
