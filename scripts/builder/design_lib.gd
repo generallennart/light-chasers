@@ -626,6 +626,39 @@ static func check(d: Dictionary) -> Dictionary:
 			warnings.append("No thrusters: this is a base (it has a dock), it stays where it is.")
 		else:
 			errors.append("No thrusters: it cannot move.")
+	elif d.get("category", "") != "Base":
+		# Cosmoteer: the ship moves only the ways its thrusters push.
+		var dirs := {}
+		for c in cells:
+			if Defs.family(c[0]) != "thruster" or c[7]:
+				continue
+			dirs[thruster_push(c)] = true
+			for nz in nozzles(c):
+				dirs[-nz] = true
+		if not dirs.has(Vector3i(0, 0, 1)):
+			warnings.append("Nothing pushes backwards: it brakes and backs off slowly. Add a thruster facing back, nozzle forward.")
+		if not (dirs.has(Vector3i(1, 0, 0)) and dirs.has(Vector3i(-1, 0, 0))):
+			warnings.append("Nothing pushes %s: it strafes slowly that way. Add a thruster on the other flank." % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")))
+	# Armour must sit on the ship, not hang off it by one face.
+	var occ := {}
+	for i in cells.size():
+		if not cells[i][7]:
+			for q in covered(cells[i]):
+				occ[q] = i
+	for i in cells.size():
+		var c: Array = cells[i]
+		if Defs.family(c[0]) != "armor" or c[7]:
+			continue
+		var p := Vector3i(c[1], c[2], c[3])
+		var touch := 0
+		var holds := false
+		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+			if occ.has(p + dv):
+				touch += 1
+				if Defs.family(cells[occ[p + dv]][0]) != "armor":
+					holds = true
+		if touch == 0 or (c[0] == "armor" and not holds and touch <= 1):
+			warnings.append("Armour at %d,%d,%d barely touches the ship: it should cover something." % [p.x, p.y, p.z])
 	var deck := 0
 	for c in cells:
 		if c[2] == 0 and c[0] != "armor":
@@ -701,9 +734,7 @@ static func check(d: Dictionary) -> Dictionary:
 					free += 1
 			if free == 0:
 				warnings.append("Gunner %s at %d,%d,%d is buried: it needs an open side to shoot." % [c[0], p.x, p.y, p.z])
-	var seats_n := seats_of(cells).size()
-	if seats_n > 1 and class_of(cells) == "Shuttle":
-		warnings.append("Shuttles are flown by one player: with %d seats this plays like a small Corvette." % seats_n)
+	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
 	# Doors (Cosmoteer): every room crew must reach needs a way in. Rooms
