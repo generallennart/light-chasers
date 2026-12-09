@@ -50,7 +50,7 @@ const BIBLE := {
 	"storage_l": {"value": 45, "cp": 0},
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
-	"laser_lite": {"value": 34, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"laser_lite": {"value": 45, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
@@ -390,7 +390,7 @@ static func stats(d: Dictionary) -> Dictionary:
 	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
 	var hp := 0.0
 	for c in cells:
-		hp += float(Defs.MODULES[c[0]].hp)
+		hp += Defs.part_hp(c[0])
 	# Doors and deck hatches are built and paid like parts (Doorways).
 	var dh := Doorways.count(Doorways.of_design(d))
 	value += (dh.x + dh.y) * int(EconDefs.value_of(EconDefs.part_cost("door")))

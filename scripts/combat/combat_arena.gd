@@ -49,6 +49,10 @@ var _time := 0.0
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
+## Balance sims: shots stopped by shields and by rocks.
+var sim_shield_hits := 0
+var sim_rock_hits := 0
+var sim_fired := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
 var controller: Node
@@ -115,9 +119,14 @@ func _ready() -> void:
 		var st: Node = load("res://scripts/dev/systems_test.gd").new()
 		st.arena = self
 		add_child(st)
-	if "--arc-report" in OS.get_cmdline_user_args():
+	if "--arc-report" in OS.get_cmdline_user_args() or "--design-audit" in OS.get_cmdline_user_args():
 		load("res://scripts/dev/weapons_test.gd").arc_report(self)
-		get_tree().quit(0)
+		get_tree().quit(1 if get_meta("audit_failed", false) else 0)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--duel-sim="):
+			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
+			ds.arena = self
+			add_child(ds)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -225,7 +234,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1453,6 +1462,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var id := _next_proj_id
 	_next_proj_id += 1
+	sim_fired[weapon] = sim_fired.get(weapon, 0) + 1
 	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos)
 	var target := 0
 	if w.has("homing"):
@@ -1498,6 +1508,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+				sim_rock_hits += 1
 				hit = true
 				break
 		for sid in ships:
@@ -1521,6 +1532,7 @@ func _step_projectiles(delta: float) -> void:
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0)
 				ShipSystems.on_shield_hit(self, p, s, arc)
+				sim_shield_hits += 1
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
