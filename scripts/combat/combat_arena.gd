@@ -1810,18 +1810,8 @@ func _build_world() -> void:
 	_world_mood = mood
 	WorldArt.build(self, {"mood": mood, "seed": 7})
 
-	var grid := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(3000, 3000)
-	grid.mesh = plane
-	var gm := StandardMaterial3D.new()
-	gm.albedo_color = Color(0.3, 0.5, 1.0, 0.06)
-	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	gm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	grid.material_override = gm
-	grid.position.y = -30
-	add_child(grid)
+	# (The old 3 km translucent floor plane at y -30 is gone: it cut the sky
+	# with a hard horizon line. Orientation comes from the globe and the sky.)
 
 	# Asteroids: same seed on every machine, so everyone has the same field.
 	# They block shots and hurt ships that fly into them.
