@@ -2085,12 +2085,14 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 			pos = Interior.move(own, pos, dir.normalized() * 0.1, true)
 			through = through or Interior.tile_of(pos) == dt[1]
 		if not through:
-			fails.append("crew could not get through a door from beside it")
+			fails.append("crew could not get through a door from beside it (%s -> %s, start %s end %s, types %s)" % [str(dt[0]), str(dt[1]), str(start), str(pos), str(Interior.tiles(own).get(dt[0], []).map(func(i): return own.types[i])) + str(Interior.tiles(own).get(dt[1], []).map(func(i): return own.types[i]))])
 		break
 	if not hatchless.is_empty():
 		var c := Interior.tile_center(hatchless[0])
 		if Interior.climb(own, c, 1) != c:
 			fails.append("climbed between decks with no deck hatch")
+	for problem in FloorPlan.audit():
+		fails.append("floor plan " + problem)
 	for design_name in Designs.ORDER:
 		var d := DesignLib.get_design(design_name)
 		var lost: Array = Doorways.unreachable(d.cells, Doorways.of_design(d))

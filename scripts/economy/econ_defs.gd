@@ -208,9 +208,13 @@ static func add_to(into: Dictionary, cost: Dictionary, times := 1.0) -> void:
 ## Whole design, including guns' full built-in ammo stores.
 static func design_cost(d: Dictionary) -> Dictionary:
 	var out := {}
+	var free_hatch := true
 	for c in d.cells:
 		if c.size() > 7 and c[7]:
 			continue  # ghost: planned, not built
+		if c[0] == "hatch" and free_hatch:
+			free_hatch = false   # G: the first outer hatch per ship is free
+			continue
 		add_to(out, part_cost(c[0]))
 		if AMMO.has(c[0]):
 			add_to(out, AMMO[c[0]].cost, Supply.capacity(c[0]) if Supply.kind(c[0]) == "ammo" else 0.0)

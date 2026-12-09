@@ -706,6 +706,22 @@ static func check(d: Dictionary) -> Dictionary:
 		warnings.append("Shuttles are flown by one player: with %d seats this plays like a small Corvette." % seats_n)
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
 		warnings.append("No clone bay: crew who die cannot respawn aboard.")
+	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
+	# the only way crew get on and off (boarders can't use them).
+	var hatches := 0
+	for c in cells:
+		if c[0] != "hatch":
+			continue
+		hatches += 1
+		var hp := Vector3i(c[1], c[2], c[3])
+		var outside := false
+		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+			if not at.has(hp + dv):
+				outside = true
+		if not outside:
+			warnings.append("Outer hatch at %d,%d,%d is buried: put it on the outside of the hull." % [hp.x, hp.y, hp.z])
+	if hatches == 0 and not cells.is_empty() and n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) + n.get("core_s", 0) > 0:
+		warnings.append("No outer hatch: crew can't get on or off the ship. The first hatch is free.")
 	# Doors (Cosmoteer): every room crew must reach needs a way in. Rooms
 	# boxed in by armour on all sides can never get a door: say that too.
 	if overlaps == 0 and not cells.is_empty():
