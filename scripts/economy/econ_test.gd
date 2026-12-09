@@ -290,6 +290,17 @@ func _greed_test() -> void:
 		econ.order_print(0, "Lighthouse")
 		print("[econ] greed: four Prospectors farming; Lighthouse ordered at minute %.1f (paid part by part as income arrives)" % (t / 60.0))
 		return
+	# G (2026-12-08): no fixed target. "Behemoth" is a size/system-power
+	# threshold; an undisturbed greed team can field a small one around
+	# minute 20, a big one realistically around minute 35. The small one is
+	# judged on the team's income (bank + mined), whatever it spends it on.
+	var income0: float = econ.start_bank() + _st("mined")
+	var farmers0: float = EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
+	if _greed.small < 0.0 and income0 >= SMALL_BEHEMOTH + farmers0:
+		_greed.small = t
+		var sl := maxf(t / 60.0, _greed.order / 60.0 + EconDefs.print_time(SMALL_BEHEMOTH) / 60.0)
+		print("[econ] greed: a small Behemoth (%d value) could launch about minute %.1f (G: ~20 when undisturbed)" % [SMALL_BEHEMOTH, sl])
+		_check(sl > 15.0 and sl < 28.0, "greed timing: small Behemoth launches in minute 15-28 (%.1f)" % sl)
 	if _greed.launch < 0.0 and _find("Lighthouse") > 0:
 		_greed.launch = t
 		print("[econ] greed: Prospectors printed at minutes %s" % str(_greed.prospectors))
@@ -303,14 +314,6 @@ func _greed_test() -> void:
 			econ.hold(b.ship_id).ref = {}
 		var income: float = econ.start_bank() + _st("mined")
 		var farmers: float = EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
-		# G (2026-12-08): no fixed target. "Behemoth" is a size/system-power
-		# threshold; an undisturbed greed team can field a small one around
-		# minute 20, a big one realistically around minute 35.
-		if _greed.small < 0.0 and income >= SMALL_BEHEMOTH + farmers:
-			_greed.small = t
-			var sl := maxf(t / 60.0, _greed.order / 60.0 + EconDefs.print_time(SMALL_BEHEMOTH) / 60.0)
-			print("[econ] greed: a small Behemoth (%d value) launches about minute %.1f (G: ~20 when undisturbed)" % [SMALL_BEHEMOTH, sl])
-			_check(sl > 15.0 and sl < 28.0, "greed timing: small Behemoth launches in minute 15-28 (%.1f)" % sl)
 		var need: float = BIBLE_BEHEMOTH + farmers
 		if _greed.afford < 0.0 and income >= need:
 			_greed.afford = t
