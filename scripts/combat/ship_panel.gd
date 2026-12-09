@@ -4,6 +4,7 @@ extends Control
 ## With the mouse freed (Tab), click a module on the target panel to declare
 ## it as the crew's target tile (FTL / Cosmoteer style).
 
+const Interior := preload("res://scripts/interior/interior.gd")
 const CELL_PX := 22.0
 ## Actual tile size: CELL_PX, smaller for big ships so the map always fits.
 var _cell := CELL_PX
@@ -166,9 +167,11 @@ func _draw() -> void:
 		var r := _part_rect(mine.target_module).grow(3.0 + 2.0 * pulse)
 		draw_rect(r, Color(1.0, 0.85, 0.1, 0.35 + 0.3 * pulse))
 		draw_rect(r, Color(1.0, 0.85, 0.1), false, 3.5)
-		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % _ship.types[mine.target_module].to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
+		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % Clarity.part_name(_ship.types[mine.target_module]).to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
-		draw_string(font, Vector2(10, _base.y - 8), "Tab frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+	elif _door_control():
+		_draw_doors(font)
 
 
 ## Who mans what: a name badge on each station (initials; hollow when
@@ -237,6 +240,13 @@ func _abbr(t: String) -> String:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if not show_target and _ship != null and _door_control():
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			var k = _door_at(event.position / _scale)
+			if k != null:
+				controller._call("toggle_door", [_ship.ship_id, k])
+				accept_event()
+		return
 	if not show_target or _ship == null:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -252,3 +262,67 @@ func _gui_input(event: InputEvent) -> void:
 			# Clicking the declared tile again clears it.
 			controller.declare_tile(_ship.ship_id, -1 if mine and mine.target_module == best else best)
 			accept_event()
+
+
+## Control room (G answer 28): seated there with the room's door control
+## online, every door and hatch on this map is clickable. Everywhere else
+## doors stay hands-on. The host checks the rule again (arena.toggle_door).
+func _door_control() -> bool:
+	var me: Dictionary = controller.my()
+	if "--shot-doors" in OS.get_cmdline_user_args() and me.get("ship", 0) == _ship.ship_id:
+		return true   # screenshot check of the door map from any seat
+	if me.get("seat", "") != "control" or me.get("ship", 0) != _ship.ship_id:
+		return false
+	return _ship.has_method("control_manned") and _ship.control_manned("doors")
+
+
+## A door's point on the map (Interior keys are in tiles, centred on ints).
+func _door_px(k: Vector4i) -> Vector2:
+	var m: Vector3 = Interior.door_mid(k) / Interior.TILE
+	return _origin + Vector2(m.x + 0.5, m.z + 0.5) * _cell
+
+
+func _door_at(pos: Vector2):
+	var best = null
+	var bd := _cell * 0.45
+	for k: Vector4i in Interior.door_edges(_ship):
+		var d := _door_px(k).distance_to(pos)
+		if d < bd:
+			bd = d
+			best = k
+	return best
+
+
+## Shapes, not colour alone (deutan/protan): closed = solid bar or filled
+## ring, open = gap between two stubs or hollow ring, broken = X.
+func _draw_doors(font: Font) -> void:
+	var hover = _door_at(get_local_mouse_position() / _scale)
+	var on := Color("fffbe8")
+	var dim := Color(0.02, 0.03, 0.06)
+	for k: Vector4i in Interior.door_edges(_ship):
+		var p := _door_px(k)
+		var st: int = _ship.doors.get(k, Interior.DOOR_OPEN)
+		var h: float = _cell * (0.3 if k.y == 0 else 0.22)
+		if k == hover:
+			draw_circle(p, h + 4.0, Color(1.0, 0.85, 0.1, 0.45))
+		if Interior.is_hatch(k):
+			draw_circle(p, h * 0.75, dim)
+			if st == Interior.DOOR_CLOSED:
+				draw_circle(p, h * 0.6, on)
+			else:
+				draw_arc(p, h * 0.6, 0, TAU, 14, on, 2.0)
+		else:
+			var t: Array = Interior.door_tiles(k)
+			var along := Vector2(t[1].x - t[0].x, t[1].z - t[0].z)
+			var wall := Vector2(-along.y, along.x).normalized() * h
+			draw_line(p - wall, p + wall, dim, 6.0)
+			if st == Interior.DOOR_CLOSED:
+				draw_line(p - wall, p + wall, on, 3.5)
+			elif st == Interior.DOOR_OPEN:
+				draw_line(p - wall, p - wall * 0.45, on, 3.0)
+				draw_line(p + wall * 0.45, p + wall, on, 3.0)
+		if st == Interior.DOOR_BROKEN:
+			var q := h * 0.55
+			draw_line(p + Vector2(-q, -q), p + Vector2(q, q), Color("d55e00"), 2.5)
+			draw_line(p + Vector2(-q, q), p + Vector2(q, -q), Color("d55e00"), 2.5)
+	draw_string(font, Vector2(10, _base.y - 24), "CONTROL ROOM: Alt frees the mouse, click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))

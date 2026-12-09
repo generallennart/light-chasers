@@ -416,7 +416,7 @@ static func fire_special(s: Node, i: int, dir: Vector3, arena: Node) -> bool:
 			return true
 		"array":
 			if s.array_locked:
-				_label_to_crew(arena, s, "BEAM ARRAY OVERHEATED: vent it (R at an array part)")
+				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: vent it ({fix} at an array part)"))
 				return false
 			s.array_on = not s.array_on
 			s.array_mod = i
@@ -571,7 +571,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	if s.array_heat >= 100.0:
 		s.array_locked = true
 		s.array_on = false
-		_label_to_crew(arena, s, "BEAM ARRAY OVERHEATED: hold R at an array part to vent")
+		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
 	var end: Vector3 = muzzle + dir * w.range
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	for rk in arena.rocks:

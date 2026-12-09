@@ -84,8 +84,8 @@ const PART_HELP := {
 	"clone": "Respawn point for dead crew.",
 	"medbay": "Heals crew standing in it.",
 	"o2": "Makes air for every room while it works. Without one only the cockpit makes a little air, so breaches and fire choke the crew.",
-	"extinguisher": "Cabinet with a fire extinguisher: take it with G, then hold R at a fire to put it out 3x faster.",
-	"hatch": "Outer hatch: Q opens it and the room's air vents to space. Starves a fire, chokes anyone inside.",
+	"extinguisher": "Cabinet with a fire extinguisher: take it with {use}, then hold {fix} at a fire to put it out 3x faster.",
+	"hatch": "Outer hatch: {door} opens it and the room's air vents to space. Starves a fire, chokes anyone inside.",
 	"pod": "Launches a boarding pod at a declared room.",
 	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
@@ -2160,7 +2160,7 @@ func _set_category(i: int) -> void:
 		b.clip_text = true
 		b.add_theme_font_size_override("font_size", 11)
 		b.add_theme_color_override("font_color", Defs.MODULES[t].color.lightened(0.35))
-		b.tooltip_text = "%s\n%s" % [_pname(t), PART_HELP.get(t, "")]
+		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 		b.pressed.connect(_set_tool.bind(t))
 		b.focus_mode = Control.FOCUS_NONE
 		b.button_pressed = t == tool
@@ -2201,12 +2201,12 @@ func _set_tool(t: String) -> void:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
 		facts.append("power %.0f/min" % DesignLib.power_draw(t))
-	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), PART_HELP.get(t, "")]
+	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
 	if _arcs:
 		_draw_arcs()
-	_say(_pname(t) + ": " + PART_HELP.get(t, ""))
+	_say(_pname(t) + ": " + Keybinds.fmt(PART_HELP.get(t, "")))
 
 
 func _set_seat(s: String) -> void:
