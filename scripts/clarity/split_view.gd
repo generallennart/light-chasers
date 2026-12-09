@@ -1179,7 +1179,9 @@ func _lane(c: int, r: Rect2) -> void:
 			continue
 		var vel: Vector3 = m.get_meta("vel")
 		var dy := -3.0 if vel.dot(line) > 0.0 else 3.0
-		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.0, m.material_override.albedo_color)
+		# Shots may use a shader material (no albedo): colour by relation.
+		var col: Color = Clarity.glow(s.team) if int(m.get_meta("rel", -1)) == arena.REL_ENEMY else Color("fffbe8")
+		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.0, col)
 
 
 ## Enemy ships without a card that have shots on the way to you.

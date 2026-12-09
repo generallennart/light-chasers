@@ -259,7 +259,11 @@ func diameter() -> float:
 		# Never cover your HUD and ship panel underneath.
 		var h := get_viewport().get_visible_rect().size.y
 		d = minf(d, h - 290.0 * Clarity.panel_scale() - 130.0)
-	return maxf(d, 220.0)
+	if not big and is_inside_tree():
+		# Laptop screens (1280x720, 1366x768): the globe shrinks with the
+		# screen height so the left column still fits.
+		d = minf(d, get_viewport().get_visible_rect().size.y * 0.34)
+	return maxf(d, 200.0)
 
 
 ## Ships our sensors see. For now everything within SENSOR_RANGE; later

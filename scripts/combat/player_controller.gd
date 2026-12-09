@@ -285,7 +285,11 @@ func _build_window(layer: CanvasLayer) -> void:
 		var vs := get_viewport().get_visible_rect().size
 		# Top right, under the status lines: the left side keeps only your
 		# ship panel, the room view keeps the middle.
-		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, 172.0 + Clarity.top_reserved)
+		# Below the top-right status lines (they can wrap to more lines).
+		var wy: float = 172.0 + Clarity.top_reserved
+		if Clarity.under_globe_x > vs.x * 0.5:
+			wy = maxf(wy, Clarity.under_globe_next + 10.0)
+		_window.position = Vector2(vs.x - 320.0 - 8.0 - 16.0, wy)
 	place.call()
 	get_viewport().size_changed.connect(place)
 
@@ -311,6 +315,14 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(w, 0)
 		_volley_label.size = Vector2(w, 0)
 		_volley_label.position = Vector2(x0, vs.y - 20.0 - _volley_label.get_combined_minimum_size().y)
+		if _volley_bar and _volley_bar.visible:
+			# Above the volley bar, never on top of its lines.
+			_volley_label.custom_minimum_size = Vector2(_volley_bar.size.x, 0)
+			_volley_label.size = Vector2(_volley_bar.size.x, 0)
+			_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_volley_label.position = Vector2(_volley_bar.position.x, _volley_bar.position.y - 26.0 - _volley_label.get_combined_minimum_size().y)
+		else:
+			_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	else:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
@@ -658,6 +670,13 @@ func _process(delta: float) -> void:
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
 	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
+	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
+	# Kept between the left status block and the right column; long notices
+	# wrap instead of running under them.
+	var nm: float = 440.0
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.offset_left = nm
+	_notice.offset_right = -nm
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var team: int = _my().get("team", -1)
 	if team >= 0:
@@ -724,6 +743,7 @@ func _process(delta: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if _split_on() else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if _split_on() else 18)
+	_fit_left_column()
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
@@ -732,6 +752,12 @@ func _process(delta: float) -> void:
 	var me := _my()
 	var inside_ship = arena.ships.get(me.get("walk", 0))
 	_window.visible = inside_ship != null
+	if inside_ship:
+		var wvs := get_viewport().get_visible_rect().size
+		var wy: float = 172.0 + Clarity.top_reserved
+		if Clarity.under_globe_x > wvs.x * 0.5:
+			wy = maxf(wy, Clarity.under_globe_next + 10.0)   # below wrapped status lines
+		_window.position = Vector2(wvs.x - 320.0 - 8.0 - 16.0, wy)
 	if inside_ship:
 		var r: float = inside_ship.radius
 		_window_cam.global_transform = inside_ship.global_transform.translated_local(Vector3(0, r * 0.8, r * 3.0))
@@ -1165,6 +1191,37 @@ func _controls_text() -> String:
 	])
 
 
+## Small screens: if globe + status lines + supply strip do not fit above
+## the seat line, the status lines and the supply strip move to a second
+## column right of the globe (below the ship header).
+var _status_h := 0.0
+var _last_ug := 0.0   # where the status lines started last frame
+
+func _fit_left_column() -> void:
+	Clarity.supply_at = Vector2(-1, -1)
+	if not _split_on() or not _globe.visible or supply_bars == null:
+		_last_ug = Clarity.under_globe
+		return
+	if arena.galaxy != null:
+		_status_h = maxf(0.0, Clarity.under_globe_next - _last_ug)
+	else:
+		_status_h = 0.0
+	var sup_h: float = supply_bars.size.y + 8.0 if supply_bars.visible else 0.0
+	var limit: float = _hud.position.y - 6.0
+	if Clarity.under_globe + _status_h + sup_h <= limit:
+		_last_ug = Clarity.under_globe
+		return
+	var x2: float = _globe.position.x + _globe.size.x + 12.0
+	var y2: float = maxf(86.0, _globe.position.y)
+	if supply_bars.visible:
+		Clarity.supply_at = Vector2(x2, y2)
+		y2 += supply_bars.size.y + 10.0
+	if Clarity.under_globe + _status_h > limit:
+		Clarity.under_globe = y2 + 14.0
+		Clarity.under_globe_x = x2 + 8.0
+	_last_ug = Clarity.under_globe
+
+
 func _split_on() -> bool:
 	return _split != null and _split.visible
 
@@ -1332,8 +1389,8 @@ func _update_dead_view(me: Dictionary) -> void:
 		var t := now / 6.0
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
 		_camera.look_at(Vector3.ZERO, Vector3.UP)
-	var how := "respawn in the base in %d s" if arena.economy else "rebuilding your ship, back aboard in %d s"
-	_hud.text = (("YOUR SHIP WAS DESTROYED   " + how) % ceili(wait) if wait > 0.0 else "Waiting for a free seat...") + ("\n" + label if label != "" else "")
+	var how := "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+	_hud.text = ("YOUR SHIP WAS DESTROYED\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
 
 
 func _hud_text(ship: Node, seat: String) -> String:

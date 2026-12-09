@@ -168,6 +168,23 @@ func _draw_status(vs: Vector2) -> void:
 		if txt != "":
 			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
 			y += 18
+	# NEXT: the one thing to do now, from the match rules (QA: a new player
+	# alone in a galaxy had no goal on screen for 7 minutes).
+	var nxt := _next_step(team)
+	if nxt != "":
+		# Wrapped to the screen edge (walking puts this column top right).
+		var room: float = get_viewport_rect().size.x - Clarity.under_globe_x - 14.0
+		var line_t := ""
+		for w in ("NEXT: " + nxt).split(" "):
+			var trial: String = (line_t + " " + w).strip_edges()
+			if line_t != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
+				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+				y += 18
+				line_t = w
+			else:
+				line_t = trial
+		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+		y += 18
 	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
 		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
@@ -477,3 +494,23 @@ func show_end() -> void:
 	_end.position = get_viewport_rect().size * 0.5 - Vector2(300, 160)
 	_end.custom_minimum_size = Vector2(600, 0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _next_step(team: int) -> String:
+	for t in rules.cores:
+		var c: Dictionary = rules.cores[t]
+		if int(t) != team and str(c.state) == "carried":
+			var cs = arena.ships.get(c.carrier)
+			if cs and cs.team == team:
+				return "bring the %s CORE within 300 m of your base" % Clarity.TEAM_NAMES[int(t) % 4]
+		if int(t) == team and str(c.state) in ["dropped", "carried", "captured", "on_foot"]:
+			return "get your Core back before it breaks"
+		if int(t) != team and str(c.state) == "dropped":
+			return "touch the loose %s CORE with your ship to take it" % Clarity.TEAM_NAMES[int(t) % 4]
+	var mine = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	if mine:
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team != team and s.team != rules.PIRATE_TEAM and Clarity.in_sight(mine, s):
+				return "fight %s, or slip past to their base" % s.display_name()
+	return "find the enemy base (M: map, jump to other systems) and break its vault to steal their Core"

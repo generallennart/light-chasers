@@ -224,7 +224,11 @@ func _pictogram(kind: String, c: Vector2) -> void:
 				draw_line(c + Vector2(cos(a), sin(a)) * 4.0, c + Vector2(cos(a), sin(a)) * 12.0, Color("fffbe8"), 2.0)
 		"cp":
 			for k in 3:
-				draw_rect(Rect2(c + Vector2(-12 + k * 9, -6), Vector2(7, 12)), col if k < 2 else Color(0.4, 0.42, 0.48), k == 2, 1.5)
+				var cr := Rect2(c + Vector2(-12 + k * 9, -6), Vector2(7, 12))
+				if k < 2:
+					draw_rect(cr, col, false, 1.5)
+				else:
+					draw_rect(cr, Color(0.4, 0.42, 0.48))
 		"walk", "seat":
 			draw_circle(c + Vector2(0, -8), 4.0, col)
 			draw_line(c + Vector2(0, -4), c + Vector2(0, 6), col, 2.0)
