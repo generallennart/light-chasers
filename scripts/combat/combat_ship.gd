@@ -31,6 +31,8 @@ var total_cells := 0
 var last_ray_cell := Vector3i.ZERO
 ## Shield facing per module ("" = outward from the centre, see DesignLib).
 var facing_of: PackedStringArray = []
+## Storage zone id per module ("" = none); see storage_zones().
+var zone_of: PackedStringArray = []
 var hp: PackedFloat32Array = []
 var max_hp: PackedFloat32Array = []
 var cooldown: PackedFloat32Array = []
@@ -204,7 +206,9 @@ func setup(data: Dictionary) -> void:
 			radius = maxf(radius, Vector3(p).length() * CELL + 1.5 * CELL)
 		var is_ghost: bool = c.size() > 7 and c[7]
 		ghost.append(1 if is_ghost else 0)
-		seat_of.append(c[4])
+		var zoned: bool = c[0] == "cargo" and str(c[4]).begins_with("z")
+		seat_of.append("" if zoned else c[4])
+		zone_of.append(c[4] if zoned else "")
 		facing_of.append(c[5] if c.size() > 5 else "")
 		var m: float = Defs.MODULES[c[0]].hp
 		hp.append(0.0 if is_ghost else m)
@@ -588,6 +592,27 @@ func cell_gap(i: int, j: int) -> float:
 		for b in cells_of(j):
 			best = minf(best, Vector3(a - b).length())
 	return best
+
+
+## Storage rooms (G Q6): [{"id": zone, "cells": [module indices]}], each a
+## group of touching cargo cells with one zone id (economy: one kind each).
+func storage_zones() -> Array:
+	var ents := []
+	var mods := []
+	for i in types.size():
+		if types[i] == "cargo":
+			ents.append(["cargo", cells[i].x, cells[i].y, cells[i].z, zone_of[i] if i < zone_of.size() else "", "", 0, false])
+			mods.append(i)
+	var out := []
+	var k := 0
+	for g in DesignLib.storage_zones(ents):
+		var ids := []
+		for j in g:
+			ids.append(mods[j])
+		var zid: String = ents[g[0]][4]
+		out.append({"id": "%s%d" % [zid if zid != "" else "auto", k], "cells": ids})
+		k += 1
+	return out
 
 
 func cells_of(i: int) -> Array:

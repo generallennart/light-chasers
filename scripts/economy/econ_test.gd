@@ -263,7 +263,7 @@ func _econ_test() -> void:
 				_ids.prospector = pid
 				# Empty most of the storage, then order a Vanguard: ghost parts
 				# (the bank covers helm, reactor, thrusters and the doors).
-				econ.set_materials(econ.yard_of(0), {"ferrite": 340.0, "volatiles": 110.0})
+				econ.set_materials(econ.yard_of(0), {"ferrite": 520.0, "volatiles": 170.0})   # Vanguard core now has 8 thrusters
 				var q: Dictionary = econ.quote(0, "Vanguard")
 				_check(q.ok and q.ghosts > 0, "a short bank can pay a Vanguard's flying core but not %d parts" % q.ghosts)
 				econ.order_print(0, "Vanguard")

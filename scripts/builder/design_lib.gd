@@ -200,11 +200,54 @@ static func cells_from_layers(layers: Dictionary) -> Array:
 				var facing := ""
 				if is_weapon(part):
 					seat = SEAT_CODES.get(code[1], "helm")
+				elif part == "cargo" and code[1] >= "a" and code[1] <= "z" and not code[1] in ["t", "g"]:
+					seat = "z" + code[1]            # storage zone (G Q6): cells of one zone are one room
 				elif not facings_for(part).is_empty():
 					facing = FACING_CODES.get(code[1], "")   # shields, thrusters, wedges
 				out.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing,
 					1 if code[1] == "t" else 0, code[1] == "g"])
 	return out
+
+
+## Storage zones (G 2026-12-09 Q6): cargo cells chosen together become one
+## walk-in storage that holds one kind of thing. A cargo cell's seat field
+## holds its zone id ("z" + letter); cells without one join the zone of the
+## cargo they touch on the same deck. Returns [[entry indices], ...].
+static func storage_zones(cells: Array) -> Array:
+	var idx := {}
+	for i in cells.size():
+		if cells[i][0] == "cargo":
+			idx[Vector3i(cells[i][1], cells[i][2], cells[i][3])] = i
+	var seen := {}
+	var out := []
+	for p in idx:
+		if seen.has(p):
+			continue
+		var zone: String = cells[idx[p]][4]
+		var group := []
+		var todo := [p]
+		seen[p] = true
+		while not todo.is_empty():
+			var q: Vector3i = todo.pop_back()
+			group.append(idx[q])
+			for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var n: Vector3i = q + dv
+				if idx.has(n) and not seen.has(n) and cells[idx[n]][4] == zone:
+					seen[n] = true
+					todo.append(n)
+		out.append(group)
+	return out
+
+
+## Does a storage zone hold a 2x2 block somewhere (G: minimum 2x2x1)?
+static func zone_ok(cells: Array, group: Array) -> bool:
+	var at := {}
+	for i in group:
+		at[Vector3i(cells[i][1], cells[i][2], cells[i][3])] = true
+	for q in at:
+		if at.has(q + Vector3i(1, 0, 0)) and at.has(q + Vector3i(0, 0, 1)) and at.has(q + Vector3i(1, 0, 1)):
+			return true
+	return false
 
 
 ## Footprint of a part (cells along x, y, z), turned by rot.
@@ -639,6 +682,10 @@ static func check(d: Dictionary) -> Dictionary:
 			warnings.append("Nothing pushes backwards: it brakes and backs off slowly. Add a thruster facing back, nozzle forward.")
 		if not (dirs.has(Vector3i(1, 0, 0)) and dirs.has(Vector3i(-1, 0, 0))):
 			warnings.append("Nothing pushes %s: it strafes slowly that way. Add a thruster on the other flank." % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")))
+	for g in storage_zones(cells):
+		if not zone_ok(cells, g):
+			var c0: Array = cells[g[0]]
+			warnings.append("Storage at %d,%d,%d is %d cell(s): a storage room needs at least 2 x 2 cells." % [c0[1], c0[2], c0[3], g.size()])
 	# Armour must sit on the ship, not hang off it by one face.
 	var occ := {}
 	for i in cells.size():

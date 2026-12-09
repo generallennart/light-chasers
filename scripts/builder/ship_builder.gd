@@ -840,6 +840,8 @@ func _place(p: Vector3i) -> void:
 		return
 	_sfx("build_place")
 	var s := seat if DesignLib.is_weapon(tool) else ""
+	if tool == "cargo":
+		s = _zone_for(p)
 	for k in _sym(p, sz, f):
 		if k[0] != p and (not _fits(k[0], sz) or _exhaust_conflict(k[0], tool, k[1], rot) != ""):
 			continue
@@ -891,6 +893,31 @@ func _sfx(name: String) -> void:
 	Sfx.ui(name)
 
 
+## Storage zone for a cargo cell placed at p: the zone of touching cargo on
+## this deck (so painting grows one room), else a new one. _rect_zone wins
+## during a Shift+drag fill, so a dragged rectangle is one room.
+var _rect_zone := ""
+func _zone_for(p: Vector3i) -> String:
+	if _rect_zone != "":
+		return _rect_zone
+	for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+		var n: Vector3i = p + dv
+		if cells.has(n) and cells[n][0] == "cargo" and str(cells[n][1]).begins_with("z"):
+			return cells[n][1]
+	return _new_zone()
+
+
+func _new_zone() -> String:
+	var used := {}
+	for a in cells:
+		if cells[a][0] == "cargo":
+			used[cells[a][1]] = true
+	for c in "abcdefghijklmnopqrsuvwxyz":
+		if not used.has("z" + c):
+			return "z" + c
+	return "za"
+
+
 ## Shift+drag: fill (or clear) a rectangle on this deck, part by part.
 func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 	var lo := Vector3i(mini(a.x, b.x), layer, mini(a.z, b.z))
@@ -899,6 +926,13 @@ func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 	var keep_mirror := [mirror, mirror_fb]
 	mirror = false
 	mirror_fb = false
+	if add and tool == "cargo" and (hi.x - lo.x < 1 or hi.z - lo.z < 1):
+		_say("A storage room needs at least 2 x 2 cells: drag a bigger rectangle.")
+		_sfx("build_invalid")
+		mirror = keep_mirror[0]
+		mirror_fb = keep_mirror[1]
+		return
+	_rect_zone = _new_zone() if add and tool == "cargo" else ""
 	if add:
 		var z := lo.z
 		while z + sz.z - 1 <= hi.z:
@@ -906,7 +940,7 @@ func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 			while x + sz.x - 1 <= hi.x:
 				if _fits(Vector3i(x, layer, z), sz):
 					var f := facing if _faces(tool) else ""
-					_do_op({"op": "place", "at": Vector3i(x, layer, z), "e": [tool, seat if DesignLib.is_weapon(tool) else "", f, rot, ghost_brush]})
+					_do_op({"op": "place", "at": Vector3i(x, layer, z), "e": [tool, _rect_zone if tool == "cargo" else (seat if DesignLib.is_weapon(tool) else ""), f, rot, ghost_brush]})
 				x += sz.x
 			z += sz.z
 	else:
@@ -916,6 +950,7 @@ func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 				if _owner.has(c) and cells.has(_owner[c]):
 					var at: Vector3i = _owner[c]
 					_do_op({"op": "suppress" if _auto.has(at) else "remove", "at": at})
+	_rect_zone = ""
 	mirror = keep_mirror[0]
 	mirror_fb = keep_mirror[1]
 	_reskin()
@@ -2549,6 +2584,7 @@ func _draw_editor() -> void:
 		_draw_part(a, e, sz, 1.0)
 
 	_draw_doors()
+	_draw_storage_rooms()
 
 	# Clear zones: thruster exhaust and pilot lines of fire, so you see what
 	# must stay open.
@@ -2714,6 +2750,36 @@ func _draw_sheet() -> void:
 		if _owner.has(_hover):
 			ed.draw_string(font, Vector2(10, 58), _pname(cells[_owner[_hover]][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "LMB place   RMB remove   E / Q move the slice   V next sheet (Top / Front / Side)   Wheel zoom   R turn   F facing", HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
+
+
+## Storage rooms: one outline around each zone's cells, its size and what
+## it can hold; vermillion when it is under the 2 x 2 minimum.
+func _draw_storage_rooms() -> void:
+	var ents := []
+	var keys := []
+	for a in cells:
+		if cells[a][0] == "cargo" and a.y == layer:
+			ents.append(["cargo", a.x, a.y, a.z, cells[a][1], "", 0, false])
+			keys.append(a)
+	if ents.is_empty():
+		return
+	var font := ThemeDB.fallback_font
+	for g in DesignLib.storage_zones(ents):
+		var ok := DesignLib.zone_ok(ents, g)
+		var col := Color(0.9, 0.85, 0.6, 0.9) if ok else Color(BAD_COLOR, 0.95)
+		var mine := {}
+		for j in g:
+			mine[keys[j]] = true
+		var top_left := Vector2(INF, INF)
+		for q in mine:
+			var r := _cell_rect(q)
+			top_left = Vector2(minf(top_left.x, r.position.x), minf(top_left.y, r.position.y))
+			for side in [[Vector3i(0, 0, -1), r.position, r.position + Vector2(r.size.x, 0)], [Vector3i(0, 0, 1), r.position + Vector2(0, r.size.y), r.end],
+					[Vector3i(-1, 0, 0), r.position, r.position + Vector2(0, r.size.y)], [Vector3i(1, 0, 0), r.position + Vector2(r.size.x, 0), r.end]]:
+				if not mine.has(q + side[0]):
+					_ed.draw_line(side[1], side[2], col, 2.5)
+		if _ed_cs >= 12.0:
+			_ed.draw_string(font, top_left + Vector2(4, 13), ("storage %d cells" % g.size()) if ok else "storage: needs 2 x 2", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
 
 
 ## Walls between parts with no door (dark lines), doors (amber leaf in a
@@ -3340,6 +3406,21 @@ func _selftest_decks(fails: Array) -> void:
 	_attach_box.button_pressed = false
 	_b3_box.button_pressed = false
 	await get_tree().process_frame
+	# Storage: a dragged 2 x 3 rectangle is one storage room; a lone cell warns.
+	_set_layer(0)
+	_set_tool("cargo")
+	_snapshot()
+	_fill_rect(Vector3i(4, 0, 0), Vector3i(5, 0, 2), true)
+	var zs := DesignLib.storage_zones(_design().cells)
+	var big := zs.filter(func(g): return g.size() == 6)
+	if big.size() != 1 or not DesignLib.zone_ok(_design().cells, big[0]):
+		fails.append("dragged storage is not one 6-cell room: %s" % [zs.map(func(g): return g.size())])
+	_paint_at(Vector3i(-6, 0, 3), true)
+	var small := false
+	for w in DesignLib.check(_design()).warnings:
+		small = small or "storage room needs" in w
+	if not small:
+		fails.append("no warning for a storage under 2 x 2")
 	# Front sheet: a click on deck +1 above the reactor row places there.
 	_set_view(1)
 	await get_tree().process_frame
