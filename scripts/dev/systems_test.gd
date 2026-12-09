@@ -43,7 +43,7 @@ func _clear() -> void:
 
 
 const TEST_DESIGNS := {
-	"WardTest": {"name": "WardTest", "layers": {0: ["k d k ", "h H h ", "T R T "]}},
+	"WardTest": {"name": "WardTest", "layers": {0: ["k d k h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
 

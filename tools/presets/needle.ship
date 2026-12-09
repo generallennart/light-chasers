@@ -1,0 +1,12 @@
+name: Needle
+const: NEEDLE
+category: Boarding
+size: S
+note: One-player boarding capsule: get close, launch the pod, fight inside. Job: deliver you. Weakness: a cheap laser, nothing else.
+deck 0:
+. lp. 
+/fH /r
+# O # 
+= O = 
+. * . 
+. ^b. 
