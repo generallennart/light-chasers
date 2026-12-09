@@ -108,6 +108,9 @@ func _run() -> void:
 	var fwd: Vector3 = -a.global_basis.z
 	_check(Gunnery.gun_dir(a, g) == Vector3(0, 0, -1), "a nose gun faces forward")
 	_check(Gunnery.can_bear(a, g, fwd) == "", "nose cannon bears forward")
+	# Enemy ahead: prediction names it (before the shots below can break it).
+	var ph0: Dictionary = Gunnery.predict_hit(a, g, fwd)
+	_check(ph0.enemy and ph0.ship_id == b.ship_id and ph0.module >= 0 and ph0.in_arc, "aim prediction finds the enemy part ahead (%s)" % str(ph0))
 	_check(Gunnery.can_bear(a, g, a.global_basis.x) == "arc", "cannon (57 deg) cannot fire sideways")
 	_check(Gunnery.can_bear(a, g, (fwd + a.global_basis.x * 0.5).normalized()) == "", "cannon fires 27 deg off its nose")
 	a.facing_of[g] = "back"
@@ -125,9 +128,6 @@ func _run() -> void:
 	_check(arena._projectiles.size() == 1, "in arc the same click fires (%d shots)" % arena._projectiles.size())
 	await _frames(20)
 	_check(a.bearing.get("gun1", [0, 0]) == [1, 1], "ship.bearing says 1/1 guns in arc (%s)" % str(a.bearing.get("gun1")))
-	# Enemy ahead: prediction names it.
-	ph = Gunnery.predict_hit(a, g, fwd)
-	_check(ph.enemy and ph.ship_id == b.ship_id and ph.module >= 0 and ph.in_arc, "aim prediction finds the enemy part ahead")
 
 	# --- Pierce and armour soak.
 	pr = await _two("ArcTest", "Wall", 1)
