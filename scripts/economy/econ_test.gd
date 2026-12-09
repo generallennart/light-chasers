@@ -151,7 +151,13 @@ func _storage_checks(f: Node) -> void:
 			bay = i
 	var before := st.count(f, "ferrite")
 	_check(st.pick_up(peer, f, bay) and arena.crew[peer].item.get("n", 0.0) == Items.per_hand(arena.crew[peer].item.get("kind", "")), "storage: a crew member picks up one hand load (%s)" % str(arena.crew[peer].item))
-	_check(not st.pick_up(peer, f, bay), "storage: hands hold one load at a time")
+	# Carry lots (G answer 9): more loads of the same kind up to
+	# Defs.CARRY_LOADS, then the arms are full.
+	for k in Defs.CARRY_LOADS - 1:
+		st.pick_up(peer, f, bay)
+	var k0: String = arena.crew[peer].item.get("kind", "")
+	_check(is_equal_approx(float(arena.crew[peer].item.get("n", 0.0)), Items.per_hand(k0) * Defs.CARRY_LOADS), "storage: arms take %d hand loads (%s)" % [Defs.CARRY_LOADS, str(arena.crew[peer].item)])
+	_check(not st.pick_up(peer, f, bay), "storage: full arms take no more")
 	var kind: String = arena.crew[peer].item.kind
 	_check(st.put_down(peer, f, bay) and arena.crew[peer].item.is_empty() and is_equal_approx(st.count(f, kind) + (0.0 if kind != "ferrite" else 0.0), st.count(f, kind)), "storage: the load goes back into a square of its kind")
 	_check(is_equal_approx(st.count(f, "ferrite"), before), "storage: nothing lost on the round trip")

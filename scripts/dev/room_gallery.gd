@@ -5,7 +5,7 @@ extends Node3D
 ## a ship. --states shows one room OK, damaged, broken, on fire and breached.
 
 const TYPES := ["helm", "reactor", "thruster", "shield", "laser", "cannon", "rocket", "pd",
-	"medbay", "clone", "pod", "o2", "scanner", "extinguisher", "hatch", "cargo"]
+	"medbay", "clone", "pod", "o2", "scanner", "extinguisher", "hatch", "cargo", "control", "control_l"]
 const T := ShipInterior.TILE
 
 

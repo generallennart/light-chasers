@@ -142,6 +142,15 @@ const MODULES := {
 	# Outer hatch (G's sketch): opened with Q it vents its room to space,
 	# which starves a fire (FTL door venting). Crew never step outside.
 	"hatch":   {"hp": 70.0,  "color": Color("7b8a99")},
+	# Control room (G answer 28: "merge camera, doors, drones and scanners all
+	# into this one room", good and cheap variants). Works only while a
+	# player MANS its seat ("control"; vision 2026-12-09). "controls" = what
+	# that seat runs: ship.control_manned(kind). "link_range" (cells) = how
+	# far linked guns / mining lasers may be (weapons thread). Builder owns
+	# letters, footprints and presets; numbers are PROVISIONAL knobs.
+	"control":   {"hp": 60.0,  "color": Color("4fc3f7"), "cp": 2, "controls": ["doors", "cameras"], "link_range": 4},
+	"control_l": {"hp": 180.0, "color": Color("29b6f6"), "family": "control", "cp": 4, "size": Vector3i(2, 1, 2),
+		"controls": ["doors", "cameras", "drones", "scanners", "guns", "mining"], "link_range": 10},
 	"medbay":  {"hp": 200.0,  "color": Color("f48fb1"), "size": Vector3i(2, 1, 2)},
 	"pod":     {"hp": 120.0,  "color": Color("4db6ac"), "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
@@ -365,17 +374,16 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
-const CELL_PICKUP_TIME := 1.0    # seconds of USE (G) at the reactor to take a power cell
-const CELL_PLUG_TIME := 0.6      # seconds of USE to push a battery into a system (vision Q14: a hold with a bar)
+const CELL_PICKUP_TIME := 1.0    # seconds of USE at the reactor to take a power cell
+const CELL_PLUG_TIME := 1.0      # seconds of USE to push a battery into a system (G answer 23: "maybe 1 s and 1 s")
 const ITEM_TAKE_TIME := 0.35     # seconds of USE to take goods or rounds from storage
+## Carrying lots at once (G answer 9: "way more than one person in
+## Cosmoteer"). PROVISIONAL knob, no number from G: batteries in arms, and
+## hand loads of goods/rounds (Items.per_hand each) of ONE kind.
+const CARRY_LOADS := 4
 const ITEM_LOAD_TIME := 0.5      # seconds of USE to load carried goods/rounds into a gun or storage
-## Crew keys (G 2026-12-09): one key per kind of job. F mans or leaves the
-## station you stand at (seats are walked to, never swapped by number);
-## USE picks up, drops and plugs in things; hold R fixes whatever is wrong
-## in front of you (repair, fire, breach, broken door); E/C are ladders.
-const KEY_MAN := KEY_F
-const KEY_USE := KEY_G
-const KEY_FIX := KEY_R
+## Crew keys live in Keybinds (rebindable, G answer 25: E use, R repair,
+## F/C ladders, left click combat; the man-station key is still open).
 const EXTINGUISHER_MULT := 3.0   # fire fought this much faster with an extinguisher in hand
 const HELM_O2_REFILL := 0.6      # % per second: sealed-cockpit life support without an O2 generator
 const CELL_POWER := 30.0         # one cell adds this to the gun or shield bank

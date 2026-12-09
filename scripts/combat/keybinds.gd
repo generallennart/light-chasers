@@ -1,0 +1,103 @@
+class_name Keybinds
+## Rebindable keys (G 2026-12-09, answer 25): "make it adjustable in
+## settings. E use/pick up, R repair, F/C for ladders, left click for combat."
+## One table, action -> physical keycode, saved to user://keybinds.cfg.
+## Code asks Keybinds.key("use") instead of a hard keycode, and player text
+## asks Keybinds.label("use") so hints always show the key the player set.
+##
+## PROVISIONAL (not yet answered by G, vision thread is asking): which key
+## mans a station. Default G, kept as its own binding so it can be swapped.
+
+const PATH := "user://keybinds.cfg"
+
+## Order = order in the settings list.
+const ACTIONS := [
+	["use", "Use / pick up / plug in / put back", KEY_E],
+	["fix", "Repair, fight fire, patch breach (hold)", KEY_R],
+	["man", "Man or leave the station you stand at", KEY_G],
+	["ladder_up", "Climb ladder up", KEY_F],
+	["ladder_down", "Climb ladder down", KEY_C],
+	["door", "Open / close the door or hatch you stand at", KEY_Q],
+	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
+]
+
+static var _map: Dictionary = {}
+static var _loaded := false
+
+
+static func _ensure() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	for a in ACTIONS:
+		_map[a[0]] = int(a[2])
+	var cf := ConfigFile.new()
+	if cf.load(PATH) == OK:
+		for a in ACTIONS:
+			var k: int = int(cf.get_value("keys", a[0], a[2]))
+			if k > 0:
+				_map[a[0]] = k
+
+
+## Physical keycode of an action.
+static func key(action: String) -> Key:
+	_ensure()
+	return int(_map.get(action, 0)) as Key
+
+
+## What to print on a key cap for an action ("E", "R", ...), in the
+## player's keyboard layout.
+static func label(action: String) -> String:
+	return key_name(key(action))
+
+
+static func key_name(k: int) -> String:
+	if k <= 0:
+		return "?"
+	var shown := DisplayServer.keyboard_get_keycode_from_physical(k) if DisplayServer.get_name() != "headless" else k
+	var s := OS.get_keycode_string(shown)
+	return s if s != "" else OS.get_keycode_string(k)
+
+
+## Which action a pressed physical key is, or "" when none.
+static func action_of(k: int) -> String:
+	_ensure()
+	for a in _map:
+		if int(_map[a]) == k:
+			return a
+	return ""
+
+
+## Rebind and save. A key already used by another crew action is swapped
+## onto that action, so two actions never share a key.
+static func rebind(action: String, k: int) -> void:
+	_ensure()
+	var old: int = int(_map.get(action, 0))
+	for a in _map:
+		if a != action and int(_map[a]) == k:
+			_map[a] = old
+	_map[action] = k
+	save()
+
+
+static func reset() -> void:
+	_loaded = true
+	for a in ACTIONS:
+		_map[a[0]] = int(a[2])
+	save()
+
+
+static func save() -> void:
+	var cf := ConfigFile.new()
+	for a in _map:
+		cf.set_value("keys", a, int(_map[a]))
+	cf.save(PATH)
+
+
+## Replace {use} {fix} {man} {ladder_up} {ladder_down} {door} in player text
+## with the bound key names.
+static func fmt(t: String) -> String:
+	_ensure()
+	for a in _map:
+		t = t.replace("{" + a + "}", label(a))
+	return t

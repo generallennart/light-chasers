@@ -27,7 +27,7 @@ signal op_applied(op: Dictionary)
 ## "Other", so new parts from other workstreams show up on their own.
 const CATEGORIES := [
 	["Structure", ["hull", "armor", "wedge", "nose"]],
-	["Command", ["helm", "bridge", "command"]],
+	["Command", ["helm", "bridge", "command", "control", "control_l"]],
 	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "jump", "jump_l"]],
 	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
 	["Weapons", ["laser_lite", "laser", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
@@ -40,7 +40,7 @@ const CATEGORIES := [
 const HIDDEN_PARTS := ["vault"]
 const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
-	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
+	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
@@ -88,6 +88,8 @@ const PART_HELP := {
 	"hatch": "Outer hatch: Q opens it and the room's air vents to space. Starves a fire, chokes anyone inside.",
 	"pod": "Launches a boarding pod at a declared room.",
 	"scanner": "Looks inside the locked enemy (700 m): rooms and systems.",
+	"control": "A crew seat for the ship's doors and cameras: open, close and lock down doors from here (only while someone mans it). Cheap.",
+	"control_l": "Big control room: doors, cameras, drones and scanners, and it links nearby guns and mining lasers so one player works them all. Only while manned.",
 	"deep_scanner": "Like the scanner, plus enemy crew, fires and breaches.",
 	"mining": "Mining laser (2 cells long): cuts asteroid chunks loose and salvages wrecks.",
 	"collector": "Collector: tractor beams pull drifting ore and salvage into storage (150 m, 4 beams).",
@@ -116,8 +118,8 @@ const PART_HELP := {
 }
 const MIN_BOUNDS := Vector3i(12, 4, 16)
 const MAX_BOUNDS := Vector3i(40, 8, 60)
-const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": Color("e69f00"), "gun3": Color("cc79a7"), "gun4": Color("ffffff")}
-const SEAT_DIGIT := {"helm": "P", "gun1": "1", "gun2": "2", "gun3": "3", "gun4": "4"}
+const SEAT_COLORS := {"helm": Color("f0e442"), "gun1": Color("56b4e9"), "gun2": Color("e69f00"), "gun3": Color("cc79a7"), "gun4": Color("ffffff"), "control": Color("4fc3f7")}
+const SEAT_DIGIT := {"helm": "P", "gun1": "1", "gun2": "2", "gun3": "3", "gun4": "4", "control": "C"}
 const ARC_COLOR := Color(0.34, 0.71, 0.91, 0.14)
 const OK_COLOR := Color(0.34, 0.71, 0.91)      # placement fits (sky blue)
 const BAD_COLOR := Color(0.9, 0.42, 0.0)       # blocked (vermillion)
@@ -1785,6 +1787,8 @@ func _build_ui() -> void:
 	var srow := HBoxContainer.new()
 	lbox.add_child(srow)
 	for s in DesignLib.SEAT_ORDER:
+		if s == "control":
+			continue   # the control room's seat comes with the room, not with guns
 		var b := Button.new()
 		b.text = SEAT_DIGIT[s]
 		b.toggle_mode = true

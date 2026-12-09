@@ -112,7 +112,7 @@ func _next_job(s: Node, me: Dictionary) -> Dictionary:
 		return best
 	for t: Vector3i in s.breaches:
 		return {"kind": "breach", "tile": t}
-	if me.get("carry", 0) == 1:
+	if me.get("carry", 0) > 0:
 		for i in s.types.size():
 			if s.cell_sink_wants(i):
 				return {"kind": "plug", "tile": _stand_tile(s, i), "module": i}
@@ -175,7 +175,7 @@ func _do_job(s: Node, me: Dictionary, ctl: Node, delta: float) -> void:
 				_end_job(true, "repaired %s" % s.types[_job.module])
 				return
 		"battery":
-			if me.get("carry", 0) == 1:
+			if me.get("carry", 0) > 0:
 				_stats.batteries += 1
 				_end_job(true, "took a battery")
 				return
@@ -211,9 +211,9 @@ func _do_job(s: Node, me: Dictionary, ctl: Node, delta: float) -> void:
 			at_job = at_job or (ua.get("do", "") == want_do and ua.get("module", -1) == mi)
 	if at_job:
 		ctl.bot_move = Vector2.ZERO
-		var key: int = Defs.KEY_FIX if _job.kind in ["fire", "breach", "repair"] else Defs.KEY_USE
+		var key: int = Keybinds.key("fix") if _job.kind in ["fire", "breach", "repair"] else Keybinds.key("use")
 		if not ctl.bot_keys.get(key, false):
-			ctl._use_first = key == Defs.KEY_USE
+			ctl._use_first = key == Keybinds.key("use")
 			_shot("%s_start" % _job.kind)
 		ctl.bot_keys = {key: true}
 		return
