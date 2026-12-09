@@ -410,6 +410,15 @@ func _gun_fan(a: Vector3i, e: Array, radius: float, c: Color) -> void:
 
 
 func _part_facing(p: Vector3i, e: Array) -> Vector3:
+	if Defs.family(e[0]) == "thruster":
+		var full := [e[0], p.x, p.y, p.z, "", e[2], e[3]]
+		if Defs.MODULES[e[0]].get("side_nozzle", false):
+			for n in DesignLib.nozzles(full):
+				if n != Vector3i(0, 0, 1):
+					return Vector3(n)
+			return Vector3.LEFT
+		var push := Vector3(DesignLib.thruster_push(full))
+		return Vector3.ZERO if push.is_equal_approx(Vector3.FORWARD) else push
 	if PartShapes.shape_of(e[0]) != "":
 		return DesignLib.FACING_DIRS.get(e[2], Vector3.FORWARD)
 	if Defs.family(e[0]) != "shield" and not (DesignLib.is_weapon(e[0]) and e[2] != ""):
@@ -738,15 +747,43 @@ func _clear_auto_under(p: Vector3i, sz: Vector3i) -> void:
 	_rebuild_owner()
 
 
+## Why a part may not go at p (thruster exhaust rule), or "" if it may.
+## G: thrusters never point into the ship, and nothing sits in an exhaust.
+func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
+	var mine := {}
+	for q in DesignLib.covered([t, p.x, p.y, p.z, "", f, r]):
+		mine[q] = true
+	if Defs.family(t) == "thruster":
+		var solid := {}
+		for q in _owner:
+			if not _auto.has(_owner[q]):
+				solid[q] = true
+		for q in DesignLib.exhaust_ray([t, p.x, p.y, p.z, "", f, r]):
+			if solid.has(q) and not mine.has(q):
+				return "Its exhaust would blow into the ship: point it out to space (F turns small thrusters)."
+	for a in cells:
+		var e: Array = cells[a]
+		if Defs.family(e[0]) != "thruster" or mine.has(a):
+			continue
+		for q in DesignLib.exhaust_ray(_entry(a, e)):
+			if mine.has(q):
+				return "That spot is in a thruster's exhaust (hatched): keep it clear."
+	return ""
+
+
 func _place(p: Vector3i) -> void:
 	var sz := DesignLib.footprint(tool, rot)
 	if not _fits(p, sz):
 		_say("No room: a %s needs %d x %d x %d free cells there (R turns it)." % [_pname(tool), sz.x, sz.z, sz.y])
 		return
 	var f := facing if _faces(tool) else ""
+	var why := _exhaust_conflict(p, tool, f, rot)
+	if why != "":
+		_say(why)
+		return
 	var s := seat if DesignLib.is_weapon(tool) else ""
 	for k in _sym(p, sz, f):
-		if k[0] != p and not _fits(k[0], sz):
+		if k[0] != p and (not _fits(k[0], sz) or _exhaust_conflict(k[0], tool, k[1], rot) != ""):
 			continue
 		_do_op({"op": "place", "at": k[0], "e": [tool, s, k[1], rot, ghost_brush]})
 	_reskin()
@@ -931,7 +968,7 @@ func _reskin_cells() -> void:
 				for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
 					keep_open[c + dv] = true
 		if fam == "thruster":
-			for q in DesignLib.exhaust_cells([e[0], p.x, p.y, p.z, e[1], e[2], e[3]]):
+			for q in DesignLib.exhaust_ray([e[0], p.x, p.y, p.z, e[1], e[2], e[3]], 12):
 				keep_open[q] = true
 		if Defs.MODULES[e[0]].get("outside", false):
 			var out := Vector3i(DesignLib.arc_dir_of([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]]).round())
@@ -2068,7 +2105,7 @@ func _draw_editor() -> void:
 		for p in _owner:
 			gun_reach = maxf(gun_reach, Vector2(p.x, p.z).length() + 3.0)
 		for k in _sym(_hover, sz, f):
-			var ok := _fits(k[0], sz)
+			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot) == ""
 			var r := _cell_rect(k[0], sz)
 			if DesignLib.is_weapon(tool):
 				_gun_fan(k[0], [tool, seat, k[1], rot, false], gun_reach * cs * 0.75, Color(WARN, 0.1))
@@ -2468,10 +2505,21 @@ func _screenshot(path: String) -> void:
 	while not _icons_done:
 		await get_tree().process_frame
 	_update_hover(mouse - _ed.global_position)
+	var big := "--preview-only" in OS.get_cmdline_user_args()
+	if big:
+		# Only the 3D preview, large (preset audits and art review).
+		_vp3d_box.stretch = false
+		_vp3d.size = Vector2i(1400, 900)
+		_place_camera(true)
+		for i in 5:
+			await get_tree().process_frame
 	for i in 10:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png(path)
+	if big:
+		_vp3d.get_texture().get_image().save_png(path)
+	else:
+		get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit(0)
 
 

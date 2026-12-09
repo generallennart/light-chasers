@@ -147,7 +147,15 @@ static func normalize(d: Dictionary) -> Dictionary:
 	var out := d.duplicate(true)
 	if not out.has("cells") and out.has("layers"):
 		out.cells = cells_from_layers(out.layers)
+		# Text layouts hold a seat OR a facing per cell; "facings" sets the
+		# facing of seated guns: {"x,y,z": "front"} (anchor cell).
+		for k in out.get("facings", {}):
+			var xyz: PackedStringArray = str(k).split(",")
+			for c in out.cells:
+				if c[1] == int(xyz[0]) and c[2] == int(xyz[1]) and c[3] == int(xyz[2]):
+					c[5] = str(out.facings[k])
 	out.erase("layers")
+	out.erase("facings")
 	var cells: Array = []
 	for c in out.get("cells", []):
 		var e: Array = [str(c[0]), int(c[1]), int(c[2]), int(c[3]), str(c[4]) if c.size() > 4 else "",
@@ -446,6 +454,8 @@ static func facings_for(t: String) -> Array:
 		return FACINGS
 	if Defs.MODULES.get(t, {}).get("side_nozzle", false):
 		return ["", "left", "right", "up", "down"]
+	if Defs.family(t) == "thruster":
+		return ["", "back", "left", "right", "up", "down"]   # the way it pushes
 	if Defs.MODULES.get(t, {}).get("shape", "") != "":
 		return ["front", "right", "back", "left"]
 	return []
@@ -509,7 +519,7 @@ static func nozzles(c: Array) -> Array:
 	if Defs.family(c[0]) != "thruster":
 		return []
 	if not Defs.MODULES[c[0]].get("side_nozzle", false):
-		return [Vector3i(0, 0, 1)]
+		return [-thruster_push(c)]
 	# Outward: the facing if set (left/right/up/down), else away from the
 	# centre sideways, else up or down (G: thrusters above and below).
 	var out: Vector3i = Vector3i(FACING_DIRS.get(c[5], Vector3.ZERO))
@@ -518,6 +528,14 @@ static func nozzles(c: Array) -> Array:
 		var sx := int(signf(c[1] + (sz.x - 1) * 0.5))
 		out = Vector3i(sx, 0, 0) if sx != 0 else Vector3i(0, int(signf(c[2])), 0)
 	return [Vector3i(0, 0, 1)] if out == Vector3i.ZERO else [Vector3i(0, 0, 1), out]
+
+
+## The way a thruster pushes the ship (ship-local): its facing (G: any side,
+## Cosmoteer), default forward. Small 2-way thrusters always push forward.
+static func thruster_push(c: Array) -> Vector3i:
+	if Defs.MODULES.get(c[0], {}).get("side_nozzle", false):
+		return Vector3i(0, 0, -1)
+	return Vector3i(FACING_DIRS.get(c[5], Vector3.FORWARD))
 
 
 ## Cells a thruster's exhaust must keep clear: 2 behind a thruster, 1 per
@@ -535,6 +553,32 @@ static func exhaust_cells(c: Array) -> Array:
 				if not own.has(p) and p not in out:
 					out.append(p)
 	return out
+
+
+## Every cell a thruster's exhaust flies through, out to reach cells (G:
+## thrusters may never point into the ship, so none of these may hold a part).
+static func exhaust_ray(c: Array, reach := 40) -> Array:
+	var out := []
+	var own := {}
+	for q in covered(c):
+		own[q] = true
+	for d in nozzles(c):
+		for q in covered(c):
+			for k in range(1, reach + 1):
+				var p: Vector3i = q + d * k
+				if not own.has(p) and p not in out:
+					out.append(p)
+	return out
+
+
+## True if a thruster entry's exhaust hits one of the ship's own parts.
+## at maps covered cells to anything; own_key is what at holds for this
+## thruster's own cells (so they are skipped). Ghosts count: they get built.
+static func exhaust_blocked(c: Array, at: Dictionary, own_key) -> bool:
+	for p in exhaust_ray(c):
+		if at.has(p) and at[p] != own_key:
+			return true
+	return false
 
 
 ## Rule checks (Cosmoteer's, on a 3D grid). Errors stop a ship from working;
@@ -628,15 +672,9 @@ static func check(d: Dictionary) -> Dictionary:
 	for c in cells:
 		var p := Vector3i(c[1], c[2], c[3])
 		if Defs.family(c[0]) == "thruster":
-			var back := false
-			for q in exhaust_cells(c):
-				if at.has(q) and at[q] != at[Vector3i(c[1], c[2], c[3])]:
-					back = true
-			if back:
-				if Defs.MODULES[c[0]].get("side_nozzle", false):
-					warnings.append("Small thruster at %d,%d,%d needs 1 clear cell behind it and 1 on its outer side (exhaust)." % [p.x, p.y, p.z])
-				else:
-					warnings.append("Thruster at %d,%d,%d needs 2 clear cells behind it (exhaust)." % [p.x, p.y, p.z])
+			if exhaust_blocked(c, at, at[Vector3i(c[1], c[2], c[3])]):
+				errors.append("%s at %d,%d,%d points its exhaust into the ship: every nozzle needs a clear line out to space." % [
+					"Small thruster" if Defs.MODULES[c[0]].get("side_nozzle", false) else "Thruster", p.x, p.y, p.z])
 		# Big shields project from the skin: no part outward of their facing.
 		if Defs.MODULES[c[0]].get("outside", false):
 			var out := Vector3i(arc_dir_of(c).round())
