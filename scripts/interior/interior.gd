@@ -379,55 +379,78 @@ func _ready() -> void:
 	# Walls: dark gunmetal (Cosmoteer/FTL interiors), team colour only on the
 	# thin trim along their tops.
 	_wall_mat = StandardMaterial3D.new()
-	_wall_mat.albedo_color = Color(0.24, 0.26, 0.3)
-	_wall_mat.roughness = 0.7
+	_wall_mat.vertex_color_use_as_albedo = true
+	_wall_mat.albedo_color = Color(0.36, 0.37, 0.4)
+	_wall_mat.roughness = 0.65
+	_wall_mat.metallic = 0.2
 	_trim_mat = StandardMaterial3D.new()
 	_trim_mat.albedo_color = Clarity.hull(ship.team)
 	_trim_mat.emission_enabled = true
 	_trim_mat.emission = Clarity.hull(ship.team)
-	_trim_mat.emission_energy_multiplier = 0.35
+	_trim_mat.emission_energy_multiplier = 0.6
 	var armor_mat := StandardMaterial3D.new()
-	armor_mat.albedo_color = Color("2c3038")
+	armor_mat.vertex_color_use_as_albedo = true
+	armor_mat.albedo_color = Color(0.3, 0.31, 0.34)
+	armor_mat.roughness = 0.75
 	var layout := tiles(ship)
 	_machines.resize(ship.types.size())
 	for t: Vector3i in layout:
 		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
 		var root := _deck(t.y)
 		if not walkable(ship, t):
-			# Armour: a solid block filling the cell up to wall height.
-			_box(c + Vector3(0, WALL_H / 2.0, 0), Vector3(TILE, WALL_H, TILE), armor_mat, root)
+			# Armour: heavy plated block up to wall height (same plating as outside).
+			var sk := HullSkin.meshes("armor", 0, absi(t.x * 7 + t.z * 3))
+			for mesh in sk:
+				var am := MeshInstance3D.new()
+				am.mesh = mesh
+				am.material_override = armor_mat
+				am.scale = Vector3(TILE, WALL_H, TILE)
+				am.position = c + Vector3(0, WALL_H / 2.0, 0)
+				root.add_child(am)
 			continue
 		var floor_mat := StandardMaterial3D.new()
 		var main: int = layout[t][0]
 		var room: bool = not is_structure(ship.types[main])
-		# Cosmoteer-like: every system's room floor carries a hint of its
-		# colour; corridors stay dark with a yellow guide stripe.
-		floor_mat.albedo_color = Color("3a3f4a").lerp(RoomArt.accent(ship.types[main]), 0.16) if room else Color("272b33")
-		floor_mat.roughness = 0.8
+		# Steel deck plating; every system's room floor carries a hint of its
+		# colour (Cosmoteer); corridors are dark grating with a guide strip.
+		floor_mat.vertex_color_use_as_albedo = true
+		floor_mat.albedo_color = Color(0.36, 0.35, 0.33).lerp(RoomArt.accent(ship.types[main]), 0.14) if room else Color(0.38, 0.39, 0.41)
+		floor_mat.roughness = 0.6
+		floor_mat.metallic = 0.3
 		floor_mat.emission_enabled = true
 		floor_mat.emission = Color.BLACK
-		_box(c - Vector3(0, 0.1, 0), Vector3(TILE, 0.2, TILE), floor_mat, root)
-		# Corridor stripe so corridors read as corridors.
+		var fl := MeshInstance3D.new()
+		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if room else InteriorSkin.floor_grate(TILE)
+		fl.material_override = floor_mat
+		fl.position = c
+		root.add_child(fl)
+		# Corridor guide strip so corridors read as corridors.
 		if not room:
 			var stripe := StandardMaterial3D.new()
 			stripe.albedo_color = Color(0.9, 0.75, 0.2)
 			stripe.emission_enabled = true
-			stripe.emission = Color(0.9, 0.75, 0.2) * 0.3
-			_box(c + Vector3(0, 0.01, 0), Vector3(0.12, 0.02, TILE * 0.9), stripe, root)
+			stripe.emission = Color(0.9, 0.75, 0.2) * 0.5
+			_box(c + Vector3(0, 0.005, 0), Vector3(0.08, 0.02, TILE * 0.9), stripe, root)
 		var light := OmniLight3D.new()
-		light.position = c + Vector3(0, WALL_H - 0.3, 0)
-		light.omni_range = TILE * 1.6
-		light.light_energy = 0.9
-		light.light_color = Color(1.0, 0.95, 0.85)
+		light.position = c + Vector3(0, WALL_H - 0.2, 0)
+		light.omni_range = TILE * 1.7
+		light.light_energy = 1.0
+		light.light_color = Color(1.0, 0.86, 0.68)   # warm work light
 		root.add_child(light)
 		_tile_nodes[t] = {"floor": floor_mat, "light": light}
 		# Walls on edges that face no walkable tile.
 		for d: Vector3i in FLAT:
 			if not walkable(ship, t + d):
-				var off := Vector3(d.x, 0, d.z) * (TILE / 2.0)
-				var size := Vector3(0.2, WALL_H, TILE) if d.x != 0 else Vector3(TILE, WALL_H, 0.2)
-				_box(c + off + Vector3(0, WALL_H / 2.0, 0), size, _wall_mat, root)
-				_box(c + off + Vector3(0, WALL_H + 0.02, 0), Vector3(size.x + 0.02, 0.05, size.z + 0.02), _trim_mat, root)
+				var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.06)
+				var wl := MeshInstance3D.new()
+				wl.mesh = InteriorSkin.wall(TILE, WALL_H)
+				wl.material_override = _wall_mat
+				wl.position = c + off
+				if d.x != 0:
+					wl.rotation.y = PI / 2.0
+				root.add_child(wl)
+				var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
+				_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
 			_ladder(c + Vector3(TILE * 0.32, 0, TILE * 0.32), true, root)
@@ -724,6 +747,7 @@ func _make_breach(t: Vector3i) -> Node3D:
 	var root := Node3D.new()
 	root.position = tile_center(t) - Vector3(0, BODY_Y, 0) + Vector3(TILE * 0.2, 0, TILE * 0.15)
 	root.add_child(RoomArt.breach(TILE))
+	root.add_child(ArtFx.air_streaks(TILE))
 	var b := _badge("icon_crack", RoomArt.BREACH_COL, "HULL BREACH")
 	root.add_child(b)
 	_deck(t.y).add_child(root)
@@ -766,12 +790,16 @@ func _badge(icon: String, col: Color, word: String) -> Node3D:
 ## dark red stumps.
 func _build_doors() -> void:
 	for state in [DOOR_OPEN, DOOR_CLOSED, DOOR_BROKEN]:
+		# Steel sliding doors (FTL): closed = two halves with a warm amber
+		# edge glow, open = slid away into the floor, broken = scorched stump.
 		var m := StandardMaterial3D.new()
-		m.albedo_color = {DOOR_CLOSED: Color("9c6f1c"), DOOR_OPEN: Color("9c6f1c"), DOOR_BROKEN: Color("3a2a22")}[state]
-		m.emission_enabled = true
-		m.emission = m.albedo_color
-		m.emission_energy_multiplier = 0.18 if state != DOOR_BROKEN else 0.0
-		m.roughness = 0.6
+		m.vertex_color_use_as_albedo = true
+		m.albedo_color = {DOOR_CLOSED: Color(0.62, 0.6, 0.55), DOOR_OPEN: Color(0.62, 0.6, 0.55), DOOR_BROKEN: Color(0.2, 0.16, 0.14)}[state]
+		m.emission_enabled = state != DOOR_BROKEN
+		m.emission = Color("e69f00")
+		m.emission_energy_multiplier = 0.12
+		m.roughness = 0.5
+		m.metallic = 0.3
 		_door_mats[state] = m
 	var opening := 1.3
 	for k: Vector4i in door_edges(ship):
@@ -788,9 +816,27 @@ func _build_doors() -> void:
 		var stub := (TILE - opening) / 2.0
 		for side in [-1, 1]:
 			var off: float = (opening / 2.0 + stub / 2.0) * side
-			var pos := mid + (Vector3(off, 0, 0) if along_x else Vector3(0, 0, off)) + Vector3(0, WALL_H / 2.0, 0)
-			_box(pos, Vector3(stub, WALL_H, 0.2) if along_x else Vector3(0.2, WALL_H, stub), _wall_mat, root)
-		var leaf := _box(mid + Vector3(0, 0.65, 0), Vector3(opening, 1.3, 0.15) if along_x else Vector3(0.15, 1.3, opening), _door_mats[DOOR_CLOSED], root)
+			var wl := MeshInstance3D.new()
+			wl.mesh = InteriorSkin.wall(stub, WALL_H)
+			wl.material_override = _wall_mat
+			wl.position = mid + (Vector3(off, 0, 0) if along_x else Vector3(0, 0, off))
+			if not along_x:
+				wl.rotation.y = PI / 2.0
+			root.add_child(wl)
+		var fr := MeshInstance3D.new()
+		fr.mesh = InteriorSkin.door_frame(opening, WALL_H)
+		fr.material_override = _wall_mat
+		fr.position = mid
+		if not along_x:
+			fr.rotation.y = PI / 2.0
+		root.add_child(fr)
+		var leaf := MeshInstance3D.new()
+		leaf.mesh = InteriorSkin.door_leaf(opening, 1.3)
+		leaf.material_override = _door_mats[DOOR_CLOSED]
+		leaf.position = mid + Vector3(0, 0.65, 0)
+		if not along_x:
+			leaf.rotation.y = PI / 2.0
+		root.add_child(leaf)
 		leaf.set_meta("floor", mid.y)
 		_door_nodes[k] = leaf
 

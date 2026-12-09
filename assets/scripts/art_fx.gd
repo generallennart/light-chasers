@@ -610,3 +610,41 @@ static func room_smoke(size := 3.0, density := 0.6) -> Node3D:
 		m.position = Vector3(randf_range(-0.3, 0.3) * size, size * 0.25, randf_range(-0.3, 0.3) * size)
 		root.add_child(m)
 	return root
+
+
+## Air rushing out through a hull breach: thin pale streaks sliding along
+## the floor into the hole (at the node's origin) and vanishing in it.
+static func air_streaks(size := 3.0) -> Node3D:
+	var p := CPUParticles3D.new()
+	p.name = "AirStreaks"
+	var q := QuadMesh.new()
+	q.size = Vector2(0.03, 0.45)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_color = Color(0.75, 0.85, 1.0, 0.35)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material = m
+	p.mesh = q
+	p.amount = 14 + 8 * quality
+	p.lifetime = 0.7
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	p.emission_ring_axis = Vector3.UP
+	p.emission_ring_radius = size * 0.45
+	p.emission_ring_inner_radius = size * 0.25
+	p.emission_ring_height = 0.1
+	p.gravity = Vector3.ZERO
+	p.radial_accel_min = -9.0
+	p.radial_accel_max = -6.0
+	p.particle_flag_align_y = true
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.3
+	p.position.y = 0.25
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.add_point(0.3, Color(1, 1, 1, 1))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	p.color_ramp = fade
+	return p

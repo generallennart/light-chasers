@@ -327,7 +327,8 @@ static func part_facing(ship: Node, i: int) -> Vector3:
 
 const CREW_PATH := "res://assets/models/crew/crew.glb"
 static var _crew_parts: Array = []      # [name, mesh, transform]
-static var _suit_mat: StandardMaterial3D
+## Crew are drawn a little larger than life so they read from the cutaway camera.
+const AVATAR_SCALE := 1.2
 
 
 ## A crew member (1.8 m, origin at the body centre, faces -Z): work suit,
@@ -339,14 +340,25 @@ static func avatar(team: int) -> Dictionary:
 		for n in sc.find_children("*", "MeshInstance3D", true, false):
 			_crew_parts.append([str(n.name), n.mesh, n.transform])
 		sc.free()
-	if _suit_mat == null:
-		_suit_mat = StandardMaterial3D.new()
-		_suit_mat.vertex_color_use_as_albedo = true
-		_suit_mat.albedo_color = Color(0.78, 0.77, 0.74)
-		_suit_mat.roughness = 0.8
-	var plates := body_material(Clarity.hull(team).lightened(0.1))
+	# Team suit: light fabric tinted toward the team colour, with a dark ink
+	# outline so a crew member reads against any floor (integration review).
+	var suit := StandardMaterial3D.new()
+	suit.vertex_color_use_as_albedo = true
+	suit.albedo_color = Color(0.82, 0.81, 0.78).lerp(Clarity.hull(team), 0.35)
+	suit.roughness = 0.8
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.cull_mode = BaseMaterial3D.CULL_FRONT
+	ink.grow = true
+	ink.grow_amount = 0.025
+	ink.albedo_color = Clarity.hull(team).darkened(0.65)
+	suit.next_pass = ink
+	var plates := body_material(Clarity.hull(team).lightened(0.15))
+	plates.next_pass = ink
 	var root := Node3D.new()
 	root.name = "Crew"
+	root.scale = Vector3.ONE * AVATAR_SCALE
+	root.position.y = 0.9 * (AVATAR_SCALE - 1.0)   # feet stay on the floor
 	var out := {"root": root}
 	for p in _crew_parts:
 		var mi := MeshInstance3D.new()
@@ -356,7 +368,7 @@ static func avatar(team: int) -> Dictionary:
 		match p[0]:
 			"torso": mi.material_override = plates
 			"visor": mi.material_override = glow_material(team)
-			_: mi.material_override = _suit_mat
+			_: mi.material_override = suit
 		root.add_child(mi)
 		out[p[0]] = mi
 	return out
