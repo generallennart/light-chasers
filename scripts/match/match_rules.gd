@@ -267,6 +267,10 @@ func before_simulate(s: Node, delta: float) -> void:
 	if s.team == PIRATE_TEAM:
 		arena.get_node("Pirates").navigate(s)
 		return
+	if s.team == Haulers.TRADER_TEAM:
+		if arena.economy and arena.economy.haulers:
+			arena.economy.haulers.navigate(s)
+		return
 	if spares.has(s.ship_id):
 		if arena._has_human(s.ship_id):
 			spares.erase(s.ship_id)   # taken: from now on a normal ship

@@ -105,4 +105,10 @@ func _report(t: float) -> void:
 			classes["bot"] = note
 		parts.append("T%d store %d (F%d V%d) fleet %d %s farm %s mined %d printed %d lost %d core %s" % [team, int(store), int(ref.get("ferrite", 0.0)), int(ref.get("volatiles", 0.0)), int(value),
 			JSON.stringify(classes), JSON.stringify(farm), int(st.get("mined", 0.0)), int(st.get("printed", 0.0)), int(st.get("lost", 0.0)), core])
-	print("[soak] min %d | %s" % [int(t / 60.0), " | ".join(parts)])
+	var npc := {}
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team >= 4:
+			npc[str(o.team)] = npc.get(str(o.team), 0) + 1
+	var trips: int = econ.haulers.trips.size() if econ.haulers else 0
+	print("[soak] min %d | %s | npc %s trips %d" % [int(t / 60.0), " | ".join(parts), JSON.stringify(npc), trips])
