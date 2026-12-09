@@ -639,7 +639,7 @@ func _process(_delta: float) -> void:
 		if sp.visible:
 			var burst := fmod(now * 1.3 + i * 0.53, 1.0) < 0.12
 			(sp.get_node("Spark") as CPUParticles3D).emitting = burst or frac > 0.0
-			(sp.get_node("Flash") as OmniLight3D).light_energy = 0.9 if burst else 0.0
+			(sp.get_node("Flash") as OmniLight3D).light_energy = 0.35 if burst else 0.0
 		if m.sitter:
 			_update_sitter(m, i)
 		if ship.types[i] == "extinguisher":
