@@ -180,7 +180,7 @@ static func part_albedo(hull: Color, base: Color, structure: bool) -> Color:
 		1:
 			if structure:
 				return _worn(hull)
-			return Color(0.6, 0.6, 0.6).lerp(base, 0.14).lerp(hull, 0.08)
+			return Color(0.6, 0.6, 0.6).lerp(base, 0.07).lerp(hull, 0.08)
 		2:
 			if structure:
 				return _worn(hull)
@@ -191,7 +191,7 @@ static func part_albedo(hull: Color, base: Color, structure: bool) -> Color:
 ## Team paint on worn metal: a touch less saturated and darker than the flag.
 static func _worn(c: Color) -> Color:
 	var g := c.get_luminance()
-	return c.lerp(Color(g, g, g), 0.18).darkened(0.08)
+	return c.lerp(Color(g, g, g), 0.25).darkened(0.12)
 
 
 ## Weathered-metal detail (grime, scratches, plate seams) multiplied over a
