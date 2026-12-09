@@ -53,6 +53,9 @@ func _matchup(a: Array, b: Array) -> void:
 		var t0: float = arena._time
 		var shots0: int = arena._next_proj_id
 		var hits0: int = arena._smoke_hits
+		var sh0: int = arena.sim_shield_hits
+		var rk0: int = arena.sim_rock_hits
+		arena.sim_fired.clear()
 		var winner := 2
 		while arena._time - t0 < _limit:
 			await _frames(30)
@@ -88,8 +91,27 @@ func _matchup(a: Array, b: Array) -> void:
 						tot2 += s.hp[i]
 						mx2 += s.max_hp[i]
 			hp_left.append(roundi(100.0 * tot2 / maxf(1.0, mx2)))
-		print("DUEL %s vs %s  #%d  winner %s  %.0f s  winner hull %d%%  shots %d hull hits %d  hull A %d%% B %d%%" % ["+".join(a), "+".join(b), k + 1,
-			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0, hp_left[0], hp_left[1]])
+		var gap := -1.0
+		if is_instance_valid(sides[0][0]) and is_instance_valid(sides[1][0]):
+			gap = sides[0][0].global_position.distance_to(sides[1][0].global_position)
+		print("DUEL %s vs %s  #%d  winner %s  %.0f s  winner hull %d%%  shots %d hull hits %d shield %d rock %d  hull A %d%% B %d%%  gap %d m" % ["+".join(a), "+".join(b), k + 1,
+			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0,
+			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)])
+		if OS.get_cmdline_user_args().has("--duel-verbose"):
+			print("  fired ", arena.sim_fired)
+			for t in 2:
+				for s in sides[t]:
+					if is_instance_valid(s):
+						print("  side %d %s shield arcs %s reactor_store %.1f" % [t, s.display_name(), str(s.shield_arc_hp), s.reactor_store])
+						for i in s.types.size():
+							if s.store_max[i] > 0.0:
+								var en = sides[1 - t][0]
+								var bear := ""
+								if Defs.MODULES[s.types[i]].has("weapon") and is_instance_valid(en):
+									var aim: Vector3 = (en.global_position - s.global_transform * s.cell_pos(i)).normalized()
+									bear = Gunnery.can_bear(s, i, Gunnery.fire_dir(s, i, aim))
+									bear += " ff=" + str(Gunnery.predict_hit(s, i, Gunnery.fire_dir(s, i, aim)).get("ally", false)) + " facing " + str(s.facing_of[i])
+								print("    %s seat %s online %s store %.1f/%.1f hp %.0f %s" % [s.types[i], s.seat_of[i], s.is_online(i), s.store[i], s.store_max[i], s.hp[i], bear])
 	times.sort()
 	hull.sort()
 	print("SUMMARY %-22s vs %-22s  A %d  B %d  draw %d  median kill %s s  winner hull %s%%" % ["+".join(a), "+".join(b),

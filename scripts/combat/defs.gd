@@ -66,7 +66,7 @@ const MODULES := {
 	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 12.0},
 	# Cockpit: squishy (G: "cockpits are squishy"); its battery feeds every
 	# gun the pilot fires (scripts/combat/supply.gd).
-	"helm":    {"hp": 100.0,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
+	"helm":    {"hp": 60.0,  "color": Color("4fc3f7"), "cp_supply": 10, "battery": 6},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
 	"bridge":  {"hp": 300.0,  "color": Color("81d4fa"), "cp_supply": 24, "battery": 8, "size": Vector3i(2, 1, 2)},
@@ -85,9 +85,9 @@ const MODULES := {
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
-	"core_s":     {"hp": 60.0, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
+	"core_s":     {"hp": 30.0, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
 		"blast_radius": 1.5, "blast_damage": 90.0},
-	"thruster_s": {"hp": 35.0, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
+	"thruster_s": {"hp": 28.0, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
 		"battery": 4, "pop_damage": 15.0},
 	# Armour wedges: triangular half-cells (hits treat them as a full cell).
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
@@ -102,7 +102,7 @@ const MODULES := {
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
-	"laser_lite": {"hp": 32.0, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
+	"laser_lite": {"hp": 25.0, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
 	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
