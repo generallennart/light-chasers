@@ -48,6 +48,9 @@ const CP_MODES := [
 ## Storage squares per 3 m cell (vision 2026-12-09: a small part is 2x2
 ## squares). Knob in case G meant one square per cell.
 const SQUARES_PER_CELL := 4
+## Directions with no thruster still get this share of forward acceleration
+## (manoeuvring jets), so a ship can always brake and sidestep a little.
+const RCS_FLOOR := 0.3
 
 ## Storage squares a part holds (0 if it is not storage).
 static func squares(t: String) -> int:
@@ -338,6 +341,9 @@ const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what 
 
 const FUEL_PER_SHIELD_HP := 0.02
 const CELL_PICKUP_TIME := 1.0    # seconds of USE (G) at the reactor to take a power cell
+const CELL_PLUG_TIME := 0.6      # seconds of USE to push a battery into a system (vision Q14: a hold with a bar)
+const ITEM_TAKE_TIME := 0.35     # seconds of USE to take goods or rounds from storage
+const ITEM_LOAD_TIME := 0.5      # seconds of USE to load carried goods/rounds into a gun or storage
 ## Crew keys (G 2026-12-09): one key per kind of job. F mans or leaves the
 ## station you stand at (seats are walked to, never swapped by number);
 ## USE picks up, drops and plugs in things; hold R fixes whatever is wrong

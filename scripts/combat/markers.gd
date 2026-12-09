@@ -12,6 +12,7 @@ var arena: Node
 var controller: Node
 var _hit_until := 0.0
 var _hit_kind := 0
+var _edge_used: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -33,6 +34,7 @@ func _draw() -> void:
 	if cam == null or arena == null or size.x < 100.0 or size.y < 100.0:
 		return
 	var font := ThemeDB.fallback_font
+	_edge_used.clear()
 	var me: Dictionary = controller.my()
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
@@ -52,7 +54,7 @@ func _draw() -> void:
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
 			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
-		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font)
+		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team)
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
 	if my_ship:
@@ -118,7 +120,10 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
-func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false) -> void:
+## friendly: rounded corners + hollow edge arrow; hostile: square corners +
+## solid arrow. Shape, not only colour, tells them apart (pirate teal and
+## friendly blue both read pale grey with deutan/protan vision).
+func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false, friendly := false) -> void:
 	var rect := Rect2(Vector2.ZERO, size).grow(-24)
 	var behind := cam.is_position_behind(world)
 	var p := cam.unproject_position(world)
@@ -133,11 +138,41 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var t := minf(absf((rect.size.x / 2.0) / dir.x) if dir.x != 0.0 else INF, absf((rect.size.y / 2.0) / dir.y) if dir.y != 0.0 else INF)
 		var e := center + dir * t
 		var side := dir.orthogonal() * 7.0
-		draw_colored_polygon(PackedVector2Array([e + dir * 10.0, e + side, e - side]), col)
-		draw_string(font, e - dir * 18.0 - Vector2(30, 0), label.get_slice("  ", 0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		var tri := PackedVector2Array([e + dir * 10.0, e + side, e - side])
+		if friendly:
+			tri.append(tri[0])
+			draw_polyline(tri, col, 2.0)
+		else:
+			draw_colored_polygon(tri, col)
+		# Label kept fully on screen and stacked so edge labels never overlap.
+		var txt := label.get_slice("  ", 0)
+		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var lp := e - dir * 18.0 - Vector2(w * 0.5, 0)
+		lp.x = clampf(lp.x, 22.0, size.x - w - 22.0)  # clear of the arrow
+		lp.y = clampf(lp.y, 16.0, size.y - 6.0)
+		var box := Rect2(lp - Vector2(0, 12), Vector2(w, 15))
+		for _i in 8:
+			var hit := false
+			for u in _edge_used:
+				if u.intersects(box):
+					hit = true
+					break
+			if not hit:
+				break
+			box.position.y += 15.0 if lp.y < size.y * 0.8 else -15.0
+		_edge_used.append(box)
+		draw_string(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		return
 	if diamond:
 		draw_polyline(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)]), col, 2.0)
+	elif friendly and not locked:
+		# Rounded corners, same footprint as the square brackets.
+		var k := r * 0.4
+		for cx in [-1, 1]:
+			for cy in [-1, 1]:
+				var cc := p + Vector2(cx * (r - k), cy * (r - k))
+				var a := Vector2(cx, cy).angle()
+				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, col, 2.0)
 	else:
 		var k := r * 0.4
 		for cx in [-1, 1]:

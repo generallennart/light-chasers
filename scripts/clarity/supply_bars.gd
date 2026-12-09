@@ -20,6 +20,7 @@ var controller: Node
 var arena: Node
 var _font: Font
 var _rows: Array = []
+var _full: Array = []
 var _t := 0.0
 
 const W := 300.0
@@ -92,6 +93,13 @@ static func rows_for(ship: Node) -> Array:
 static var _force_low := "--shot-low" in OS.get_cmdline_user_args()
 
 
+static func _is_full(parts: Array) -> bool:
+	for p in parts:
+		if p[0] >= 0 and p[0] < p[1]:
+			return false
+	return true
+
+
 static func row_low(parts: Array) -> int:
 	## 2 = empty somewhere, 1 = a fifth or less (at least one block) left, 0 = fine.
 	var worst := 0
@@ -124,14 +132,30 @@ func _ship() -> Node:
 func _process(delta: float) -> void:
 	_t += delta
 	var ship := _ship()
-	visible = ship != null and ship.alive and controller.own_panel != null and controller.own_panel.visible
+	visible = ship != null and ship.alive and controller.own_panel != null and controller.own_panel.visible and not Clarity.map_open
 	if not visible:
 		return
 	_rows = rows_for(ship)
+	# Minimal HUD (G: "focus on play"): out of a fight, rows that are full
+	# fold into one "FULL" line; any row that has been used stays open.
+	_full = []
+	if not Clarity.fighting and _rows.size() > 3:
+		var keep := []
+		for r in _rows:
+			if _is_full(r[2]):
+				_full.append(r[0])
+			else:
+				keep.append(r)
+		_rows = keep
 	var low := false
 	for r in _rows:
 		low = low or row_low(r[2]) > 0
-	var h := ROW_H * _rows.size() + 22.0 + (18.0 if low else 0.0)
+	if Clarity.walking and not low and ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):
+		# Walking: the crew overlay shows each system's bar in the room
+		# itself; the strip only comes back when something runs low.
+		visible = false
+		return
+	var h := ROW_H * (_rows.size() + (1 if not _full.is_empty() else 0)) + 22.0 + (36.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
 	if controller.my().get("walk", 0) != 0:
@@ -164,15 +188,32 @@ func _draw() -> void:
 			low_names.append(r[0])
 		_row(Rect2(8, y, W - 16, ROW_H - 4), r, lv)
 		y += ROW_H
+	if not _full.is_empty():
+		var names := []
+		for n in _full:
+			var low_n := String(n).to_lower()
+			names.append(low_n.left(1).to_upper() + low_n.substr(1))
+		_text(Vector2(24, y + 12), "FULL: " + ", ".join(names), 12, Color(1, 1, 1, 0.55))
+		y += ROW_H
 	if any_low > 0:
 		# Where to get more: the reactor (and how many batteries wait there).
 		var ready = ship.get("reactor_store")
-		var txt := "%s %s: fetch a battery at the %s" % [", ".join(low_names), "EMPTY" if any_low == 2 else "LOW", source_name(ship)]
+		# Two short lines that always fit the panel: what is low, then where.
+		var shown := []
+		for n in low_names:
+			var ln := String(n).to_lower()
+			shown.append(ln.left(1).to_upper() + ln.substr(1))
+		var what := ", ".join(shown.slice(0, 2)) + ("  +%d more" % (shown.size() - 2) if shown.size() > 2 else "")
+		var where := "Fetch a battery at the %s" % source_name(ship)
 		if ready != null:
-			txt += "  (%d ready)" % int(ready)
+			where += "  (%d ready)" % int(ready)
 		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
-		_text(Vector2(8, y + 12), txt, 12, Color(LOW, pulse), true)
-		_reactor_marker(ship)
+		_text(Vector2(8, y + 12), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 12, Color(LOW, pulse))
+		_text(Vector2(8, y + 30), where, 12, Color(LOW, pulse))
+		# The crew overlay (crew thread) marks the battery rack in the room
+		# itself; this older screen bracket only stays as a fallback.
+		if not ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):
+			_reactor_marker(ship)
 
 
 ## Something is low and you are walking aboard: brackets on the reactor in

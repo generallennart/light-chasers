@@ -68,6 +68,30 @@ static func sound(name: String) -> void:
 ## under_globe = first free y under the globe; under_globe_next = after the
 ## galaxy status lines (economy print jobs go there).
 static var top_reserved := 0.0
+## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
+static var map_open := false
+## Seconds the basic key hints have been on screen (G/vision: minimal HUD,
+## hints fade once learned). F1 brings them back (reset to 0).
+static var hint_t := 0.0
+const HINT_SHOW := 75.0
+const HINT_FADE := 20.0
+
+
+## PROVISIONAL KNOBS (G 2026-12-09: "don't assume my answers before I gave
+## them"). These follow the vision thread's proposed answers to Q16/Q18/Q19,
+## which G has NOT confirmed yet. Flip them to get the other behaviour.
+## Q16: key hint rows fade out once learned (false = always shown).
+static var knob_hints_fade := true
+## Q18: store/cargo collapse to one line in calm flight (false = always full).
+static var knob_compact_store := true
+## Q19: after death, watch your killer first (false = straight to your team).
+static var knob_watch_killer := true
+
+
+static func hint_alpha() -> float:
+	if not knob_hints_fade:
+		return 1.0
+	return clampf(1.0 - (hint_t - HINT_SHOW) / HINT_FADE, 0.0, 1.0)
 static var under_globe := 352.0
 static var under_globe_next := 352.0
 static var under_globe_x := 20.0
@@ -87,6 +111,8 @@ static var view := View.AUTO
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
 static var fighting := false
+## True while you walk inside a ship (set by the player controller).
+static var walking := false
 static var auto_battle := false
 ## Damaged parts smoke, badly damaged parts burn, broken parts glow black.
 static var damage_fx := true

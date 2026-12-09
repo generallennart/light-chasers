@@ -78,17 +78,7 @@ static func _hull_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Ve
 	# gunmetal frame still reads at range.
 	var g := 0.02
 	if n.y > 0.5:
-		# Team paint on (nearly) every top panel, so hull and machines read as
-		# one painted hull at range; a few bare plates break up the colour.
-		var painted := variant % 7 != 2
-		var st := paint if painted else metal
-		var sh := PANEL * (0.92 + 0.08 * float(variant % 2)) if painted else METAL_PANEL
-		if variant % 3 == 0:
-			_rect(st, cin, u, v, n, -s, -g, -s, s, sh)
-			_rect(metal, cin, u, v, n, -g, g, -s, s, SEAM)
-			_rect(metal if painted else st, cin, u, v, n, g, s, -s, s, METAL_PANEL * 0.94)
-		else:
-			_rect(st, cin, u, v, n, -s, s, -s, s, sh * (0.97 if variant % 2 else 1.0))
+		_hull_top(paint, metal, cin, n, u, v, s, variant)
 	elif n.y < -0.5:
 		_rect(metal, cin, u, v, n, -s, s, -s, s, METAL_PANEL * 0.85)
 	else:
@@ -104,6 +94,44 @@ static func _hull_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Ve
 				_rect(st2, cin, across, up, n, -s, s, minf(y0, y1), maxf(y0, y1), band[3])
 			else:
 				_rect(st2, cin, up, across, n, minf(y0, y1), maxf(y0, y1), -s, s, band[3])
+
+
+## Top of a hull cell: four plates (1.5 m) with seams. Team paint on a
+## pattern of them (stripes, diagonals, L-shapes, full), so a hull reads as
+## painted at range but never as one flat colour up close; some bare plates
+## carry a vent grille or a hatch ring.
+const TOP_PATTERNS := [[1, 1, 0, 0], [1, 0, 0, 1], [1, 1, 1, 0], [0, 1, 1, 1], [1, 1, 1, 1], [1, 0, 1, 1], [1, 1, 0, 1]]
+
+static func _hull_top(paint: SurfaceTool, metal: SurfaceTool, c: Vector3, n: Vector3, u: Vector3, v: Vector3, s: float, variant: int) -> void:
+	var g := 0.018
+	_rect(metal, c - n * 0.004, u, v, n, -s, s, -s, s, DARK)   # seam floor under the plates
+	var pat: Array = TOP_PATTERNS[posmod(variant * 5 + 3, TOP_PATTERNS.size())]
+	var q := [[-s, -g, -s, -g], [g, s, -s, -g], [-s, -g, g, s], [g, s, g, s]]
+	var greeble := -1
+	for k in 4:
+		var r: Array = q[k]
+		var painted: bool = pat[k] == 1
+		var sh := (PANEL if painted else METAL_PANEL) * (0.9 + 0.1 * float((variant + k * 3) % 3) / 2.0)
+		_rect(paint if painted else metal, c, u, v, n, r[0], r[1], r[2], r[3], sh)
+		if not painted and greeble < 0:
+			greeble = k
+	if greeble < 0 or variant % 3 == 2:
+		return
+	var r: Array = q[greeble]
+	var cu := (float(r[0]) + float(r[1])) * 0.5
+	var cv := (float(r[2]) + float(r[3])) * 0.5
+	var lift := n * 0.006
+	if variant % 3 == 0:
+		# vent grille: dark slot with five slats
+		_rect(metal, c + lift, u, v, n, cu - 0.14, cu + 0.14, cv - 0.12, cv + 0.12, DARK)
+		for j in 5:
+			var y := cv - 0.1 + 0.05 * j
+			_rect(metal, c + lift * 2.0, u, v, n, cu - 0.13, cu + 0.13, y - 0.008, y + 0.008, SEAM * 1.2)
+	else:
+		# maintenance hatch: ring with a dark seam and a handle
+		_ring(metal, c + lift + u * cu + v * cv, u, v, n, 0.15, 0.125, DARK)
+		_ring(metal, c + lift * 2.0 + u * cu + v * cv, u, v, n, 0.12, 0.0, METAL_PANEL * 1.1)
+		_rect(metal, c + lift * 3.0, u, v, n, cu - 0.05, cu + 0.05, cv - 0.012, cv + 0.012, DARK)
 
 
 static func _armor_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Vector3, v: Vector3, open: Dictionary, variant: int) -> void:

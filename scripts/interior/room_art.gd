@@ -191,6 +191,23 @@ static func machine(type: String, foot: Vector2i, metal: Material, team_col: Col
 		_:
 			_console(b, Vector3(0, 0, -span.y * 0.3), 0.0)
 			_box(b, Vector3(span.x * 0.25, 0.4, -span.y * 0.25), Vector3(0.7, 0.8, 0.7))
+	# Energy you can see (v1): reactors and cores keep their ready batteries in
+	# a rack by the left wall; every system that runs on a battery has a socket
+	# on its back wall showing its segments (and pulsing when it wants yours).
+	if Defs.MODULES.get(type, {}).has("power_out"):
+		var rack := Art.cell_rack(int(Supply.REACTOR_STORE))
+		rack.position = Vector3(-span.x * 0.5 + 0.28, 0, minf(0.2, span.y * 0.5 - 0.9))
+		rack.rotation.y = -PI / 2.0
+		b.root.add_child(rack)
+		b["rack"] = rack
+	elif Supply.kind(type) == "energy" or f == "pod":
+		var seg: int = maxi(1, roundi(Supply.capacity(type))) if Supply.kind(type) == "energy" else 1
+		var sock := Art.cell_socket(seg)
+		sock.position = Vector3(span.x * 0.5 - 0.45, 1.05, -span.y * 0.5 + (0.2 if foot == Vector2i(1, 1) else 0.08))
+		sock.rotation.y = PI
+		b.root.add_child(sock)
+		b["socket"] = sock
+		b["segments"] = seg
 	return b
 
 
@@ -699,22 +716,21 @@ static func crew_figure(team: int) -> Node3D:
 	return root
 
 
-## Pose a crew figure: "walk" swings arms and legs with the stride (speed in
-## m/s, t = time), "sit" bends the legs forward at a console, "work" swings
-## the arms as when fixing something, "idle" stands.
-static func crew_pose(fig: Node3D, pose: String, speed: float, t: float) -> void:
+## Pose a crew figure with art's modes: pose "walk"/"idle" (speed in m/s),
+## "sit", "work" (repair), "carry", "plug" (amount = push depth 0..1) or
+## "extinguish". t = time in seconds.
+static func crew_pose(fig: Node3D, pose: String, speed: float, t: float, amount := -1.0) -> void:
 	var av: Dictionary = fig.get_meta("av", {})
 	if av.is_empty():
 		return
-	Art.avatar_pose(av, t * 9.0, clampf(speed / 4.0, 0.0, 1.0) if pose == "walk" else 0.0)
-	if pose == "sit":
-		for k in ["leg_l", "leg_r"]:
-			if av.get(k):
-				(av[k] as Node3D).rotation.x = PI / 2.0
-		for k in ["arm_l", "arm_r"]:
-			if av.get(k):
-				(av[k] as Node3D).rotation.x = PI / 3.0
-	elif pose == "work":
-		for k in ["arm_l", "arm_r"]:
-			if av.get(k):
-				(av[k] as Node3D).rotation.x = 1.2 + sin(t * 10.0 + (0.0 if k == "arm_l" else 1.0)) * 0.35
+	var walk := clampf(speed / 4.0, 0.0, 1.0)
+	var mode: String = {"walk": "", "idle": "", "work": "repair"}.get(pose, pose)
+	Art.avatar_pose(av, t * 9.0, amount if amount >= 0.0 else (walk if mode in ["", "carry"] else 0.0), mode)
+
+
+## Puts prop (or null) in the figure's hands: socket "carry" (both hands,
+## chest), "hand_r" or "hand_l".
+static func crew_hold(fig: Node3D, prop: Node3D, socket := "carry") -> void:
+	var av: Dictionary = fig.get_meta("av", {})
+	if not av.is_empty():
+		Art.avatar_hold(av, prop, socket)

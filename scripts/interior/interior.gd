@@ -401,29 +401,43 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cell_sink_wants(i); until then the shared gun / shield banks.
 			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
 			if ok and wants:
-				return {"do": "plug", "module": i, "hold": false, "text": "G: put the battery into the %s" % module_label(t).get_slice("\n", 0)}
+				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold G: plug the battery into the %s" % module_label(t).get_slice("\n", 0)}
 			continue
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
 				return {"do": "put_ext", "module": i, "hold": false, "text": "G: put the extinguisher back"}
 			continue
 		if holding != "":
-			if econ and econ.can_put_down(peer, s, i):
-				return {"do": "econ_put", "module": i, "hold": false, "text": "G: put the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
+			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
+				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold G: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			continue
 		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i):
 			return {"do": "take_ext", "module": i, "hold": false, "text": "G: take the FIRE EXTINGUISHER (R at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "text": "Hold G: take a BATTERY from the reactor (then G at the system to refill)"}
+			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold G: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
-			return {"do": "econ_take", "module": i, "hold": false, "text": "G: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold G: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
 	if carrying:
 		return {"do": "", "module": -1, "hold": false, "text": "CARRYING A BATTERY: walk to a gun, shield, cockpit, thruster or pod bay and press G"}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
+
+
+## Would part i take carried goods of this kind? (Storage's sinks are per
+## kind, not per part: without this every console offered to "load the
+## shells".) Rounds only into a gun of that ammo with room, batteries only
+## into a system that wants one; storage takes anything.
+static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
+	if fam == "cargo":
+		return true
+	if kind in ["shell", "rocket"]:
+		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
+	if kind == "battery":
+		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
+	return true
 
 
 ## The tile where a seat's console stands: the module itself.
@@ -833,6 +847,11 @@ func _process(_delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = ship.is_online(i) if ship.has_method("is_online") else true
 		RoomArt.set_working(m.machine, frac, online, now)
+		var was_on: bool = m.get("on", true)
+		var on_now: bool = online and frac > 0.0
+		if was_on and not on_now and detail >= 2:
+			Sfx.play("power_off", (m.machine.root as Node3D).global_position)
+		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
 		RoomArt.set_icon_state(m.icon, state, now)
@@ -844,6 +863,7 @@ func _process(_delta: float) -> void:
 			(sp.get_node("Flash") as OmniLight3D).light_energy = 0.35 if burst else 0.0
 		if m.sitter:
 			_update_sitter(m, i)
+		_update_energy_art(m.machine, i, now)
 		if ship.types[i] == "extinguisher":
 			var bottle: Node3D = (m.machine.root as Node3D).get_node_or_null("Bottle")
 			if bottle:
@@ -900,6 +920,40 @@ func _update_near_labels() -> void:
 			if t == here:
 				show = true
 		lab.visible = show
+
+
+## Reactor racks: one slot per battery it can hold (ready / charging / empty);
+## system sockets: lit segments = shots in its battery, amber pulse when the
+## viewer carries a battery it would take. Only crew of this ship see the
+## "wants" pulse; sounds: cell_ready when a battery finishes charging.
+func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
+	if mach.has("rack"):
+		var n := int(Supply.REACTOR_STORE)
+		var have: float = ship.reactor_store if ship.hp[i] > 0.0 else 0.0
+		var states := []
+		for k in n:
+			states.append(1.0 if have >= k + 1 else (clampf(have - k, 0.0, 0.99) if have > k else -1.0))
+		Art.rack_set(mach.rack, states)
+		var full := int(have)
+		if full > int(mach.get("last_full", full)):
+			Sfx.play("cell_ready", (mach.rack as Node3D).global_position)
+		mach["last_full"] = full
+		# A soft charging hum while a battery is being made.
+		var charging: bool = ship.hp[i] > 0.0 and have < n - 0.01 and detail >= 2
+		var hum: Node = mach.get("hum", null)
+		if charging and (hum == null or not is_instance_valid(hum)):
+			mach["hum"] = Sfx.loop("charge_loop", mach.rack, -6.0)
+		elif not charging and hum != null and is_instance_valid(hum):
+			hum.queue_free()
+			mach["hum"] = null
+	elif mach.has("socket") and i < ship.store.size():
+		var me: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
+		var wants := false
+		if me.get("carry", 0) == 1 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team:
+			wants = ship.cell_sink_wants(i) if ship.has_method("cell_sink_wants") else false
+		var seg: int = mach.segments
+		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_loaded else 0)
+		Art.socket_set(mach.socket, filled if ship.hp[i] > 0.0 else 0, seg, wants)
 
 
 func _crew() -> Dictionary:

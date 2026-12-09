@@ -573,7 +573,18 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	if a.is_empty() or a.module < 0:
 		_pickup.erase(peer)
 		return
-	if not a.hold and not first:
+	# Holds (take, plug, load) fill a bar; the action happens when it is full.
+	var need: float = a.get("time", 0.0)
+	if need > 0.0:
+		var key := "%s:%d" % [a.do, a.module]
+		if _pickup_key.get(peer, "") != key or first:
+			_pickup_key[peer] = key
+			_pickup[peer] = 0.0
+		_pickup[peer] = _pickup.get(peer, 0.0) + delta
+		if _pickup[peer] < need:
+			return
+		_pickup[peer] = -INF   # done: release G before the next one starts
+	elif not first:
 		return   # taps act once per press
 	var m: int = a.module
 	var econ: Storage = storage
@@ -591,10 +602,6 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 			c.carry = 0
 			log_event("cell_delivered", {"peer": peer, "to": t})
 		"take_cell":
-			_pickup[peer] = _pickup.get(peer, 0.0) + delta
-			if _pickup[peer] < Defs.CELL_PICKUP_TIME:
-				return
-			_pickup[peer] = 0.0
 			if s.has_method("cell_source_take") and not s.cell_source_take(m):
 				return
 			c.carry = 1
@@ -704,6 +711,7 @@ func lockdown(ship_id: int) -> void:
 			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED)
 	s.doors = d
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
+var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 
 
 ## Fire and thin air hurt crew inside (host).
@@ -943,6 +951,10 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
 	mat.emission_energy_multiplier = 2.5
 	m.material_override = mat
 	m.position = pos
+	if peer == multiplayer.get_unique_id():
+		_fx_root.add_child(m)   # your own pod: no name tag over your course
+		_pod_nodes[peer] = m
+		return
 	var tag := Label3D.new()
 	tag.text = "BOARDING POD"
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1036,17 +1048,77 @@ func _update_avatars() -> void:
 			walked = 0.0
 			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
-		var tool: AudioStreamPlayer3D = a.get_node_or_null("RepairLoop")
-		if fixing and tool == null:
-			tool = Sfx.loop("repair_loop", a)
-			if tool:
-				tool.name = "RepairLoop"
-		elif not fixing and tool != null:
+		# Hands-on sounds: hiss at a fire, power tool on parts and breaches.
+		var loop_name := ""
+		if fixing:
+			var tf := Interior.tile_of(target)
+			var at_fire: bool = s.fires.has(tf)
+			for d in Interior.FLAT:
+				at_fire = at_fire or s.fires.has(tf + d)
+			loop_name = "extinguish_loop" if at_fire else "repair_loop"
+		var tool: AudioStreamPlayer3D = a.get_node_or_null("WorkLoop")
+		if tool != null and (loop_name == "" or str(tool.get_meta("name", "")) != loop_name):
+			tool.name = "WorkLoopOld"
 			tool.queue_free()
-		RoomArt.crew_pose(a.get_node("Body"), "work" if fixing else ("walk" if spd > 0.3 else "idle"), spd, Time.get_ticks_msec() / 1000.0)
+			tool = null
+		if loop_name != "" and tool == null:
+			tool = Sfx.loop(loop_name, a)
+			if tool:
+				tool.name = "WorkLoop"
+				tool.set_meta("name", loop_name)
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
-		a.get_node("Cell").visible = c.get("carry", 0) == 1
-		a.get_node("Ext").visible = c.get("item", {}).get("kind", "") == "extinguisher"
+		# What you carry is in your hands (v1): props rebuilt when the kind
+		# changes; R with empty hands brings out the repair tool; plugging a
+		# battery in pushes it forward as the bar fills.
+		var held := CrewProps.held_kind(c)
+		var was: String = str(a.get_meta("was_held", held))
+		if was != held:
+			Sfx.play("pickup" if held != "" else ("plug_in" if was == "cell" else "put_down"), a.global_position)
+		a.set_meta("was_held", held)
+		var local: bool = peer == multiplayer.get_unique_id()
+		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else {}
+		var plugging: bool = held == "cell" and str(act.get("label", "")).begins_with("CHARGING")
+		var show := held
+		if show == "" and fixing:
+			show = "repair_tool"
+		var prop: Node3D = a.get_meta("prop", null)
+		if prop != null and str(prop.get_meta("kind", "")) != show:
+			prop = null
+		var body: Node3D = a.get_node("Body")
+		var now := Time.get_ticks_msec() / 1000.0
+		var pose := "walk" if spd > 0.3 else "idle"
+		var socket := "carry"
+		var amount := -1.0
+		if show == "repair_tool":
+			pose = "work"
+			socket = "hand_r"
+		elif show == "extinguisher":
+			pose = "extinguish" if fixing else pose
+			socket = "carry" if fixing else "hand_r"
+		elif plugging:
+			pose = "plug"
+			socket = "hand_r"
+			amount = clampf(float(act.get("frac", 0.0)), 0.0, 1.0)
+		elif show != "" and str(act.get("label", "")).begins_with("LOADING"):
+			pose = "carry"   # both hands in front while loading it in
+		elif show != "":
+			# Loads ride on the shoulder: they read from behind and above
+			# (close crew camera), Cosmoteer-style.
+			pose = "shoulder"
+			socket = "shoulder"
+		elif fixing:
+			pose = "work"
+		if prop == null and show != "":
+			prop = CrewProps.make(show)
+			prop.set_meta("kind", show)
+			a.set_meta("prop", prop)
+		elif show == "":
+			a.set_meta("prop", null)
+		if str(a.get_meta("socket", "")) != socket or a.get_meta("held_node", null) != prop:
+			RoomArt.crew_hold(body, prop, socket)
+			a.set_meta("socket", socket)
+			a.set_meta("held_node", prop)
+		RoomArt.crew_pose(body, pose, spd, now, amount)
 		# Basic scanners show rooms, not people.
 		a.visible = inside.detail >= 2
 
@@ -1056,50 +1128,12 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	var body := RoomArt.crew_figure(team)
 	body.name = "Body"
 	a.add_child(body)
-	var cell := MeshInstance3D.new()
-	cell.name = "Cell"
-	var cb := BoxMesh.new()
-	cb.size = Vector3(0.35, 0.5, 0.35)
-	cell.mesh = cb
-	var cm := StandardMaterial3D.new()
-	cm.albedo_color = Color("ffd54f")
-	cm.emission_enabled = true
-	cm.emission = Color("ffd54f")
-	cm.emission_energy_multiplier = 2.0
-	cell.material_override = cm
-	cell.position = Vector3(0, 0.1, -0.4)
-	cell.visible = false
-	a.add_child(cell)
-	# Fire extinguisher in hand: a red-orange bottle with a black nozzle.
-	var ext := MeshInstance3D.new()
-	ext.name = "Ext"
-	var em := CylinderMesh.new()
-	em.top_radius = 0.11
-	em.bottom_radius = 0.13
-	em.height = 0.55
-	ext.mesh = em
-	var xm := StandardMaterial3D.new()
-	xm.albedo_color = Color("e69f00")
-	xm.emission_enabled = true
-	xm.emission = Color("e69f00") * 0.4
-	ext.material_override = xm
-	ext.position = Vector3(0.32, 0.0, -0.3)
-	ext.visible = false
-	var noz := MeshInstance3D.new()
-	var nm := BoxMesh.new()
-	nm.size = Vector3(0.06, 0.06, 0.3)
-	noz.mesh = nm
-	noz.position = Vector3(0, 0.25, -0.12)
-	var nmat := StandardMaterial3D.new()
-	nmat.albedo_color = Color(0.05, 0.05, 0.05)
-	noz.material_override = nmat
-	ext.add_child(noz)
-	a.add_child(ext)
 	var tag := Label3D.new()
 	tag.text = str(Net.players.get(peer, "Crew"))
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = 1.3
 	tag.font_size = 32
+	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
 	a.add_child(tag)
 	return a
 
@@ -1822,18 +1856,8 @@ func _build_world() -> void:
 	_world_mood = mood
 	WorldArt.build(self, {"mood": mood, "seed": 7})
 
-	var grid := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(3000, 3000)
-	grid.mesh = plane
-	var gm := StandardMaterial3D.new()
-	gm.albedo_color = Color(0.3, 0.5, 1.0, 0.06)
-	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	gm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	grid.material_override = gm
-	grid.position.y = -30
-	add_child(grid)
+	# (The old 3 km translucent floor plane at y -30 is gone: it cut the sky
+	# with a hard horizon line. Orientation comes from the globe and the sky.)
 
 	# Asteroids: same seed on every machine, so everyone has the same field.
 	# They block shots and hurt ships that fly into them.
@@ -2062,8 +2086,12 @@ func _run_crew_test() -> void:
 	if ga.get("do", "") != "plug" or not Defs.MODULES[own.types[ga.module]].has("weapon"):
 		fails.append("carrying a cell, USE does not plug it into the gun: %s" % ga)
 	use_item(own.ship_id, 1.0 / 60.0, true)
+	if crew[1].carry != 1:
+		fails.append("a tap plugged the battery in: plugging is a hold with a bar (vision Q14)")
+	for i in ceili(Defs.CELL_PLUG_TIME * 60.0) + 2:
+		use_item(own.ship_id, 1.0 / 60.0, false)
 	if own.store[gun] < 1.0 or crew[1].carry != 0:
-		fails.append("battery not delivered to the gun")
+		fails.append("battery not delivered to the gun after holding G")
 	# Medbay heals.
 	var mb: int = own.types.find("medbay")
 	var mc: Vector3i = own.cells[mb]
@@ -2275,7 +2303,24 @@ func _take_screenshots(prefix: String) -> void:
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
 					sc.types[sc.types.find("hull")] = "deep_scanner"
-				if "--shot-inside" in OS.get_cmdline_user_args():
+				if "--shot-pod" in OS.get_cmdline_user_args() and ships[crew[me].ship].types.has("pod"):
+					# Boarding pod view test: launch at the nearest enemy.
+					var ps = ships[crew[me].ship]
+					var foe = ships.get(_nearest_enemy(crew[me].team, ps.global_position))
+					var pb: int = ps.types.find("pod")
+					var aim: Vector3 = (foe.global_position - ps.global_position) if foe else -ps.global_basis.z
+					if controller:
+						var an := aim.normalized()
+						controller._aim_yaw = atan2(-an.x, -an.z)
+						controller._aim_pitch = asin(clampf(an.y, -1.0, 1.0))
+					_launch(me, crew[me], ps, pb, aim.normalized())
+				elif "--shot-dead" in OS.get_cmdline_user_args():
+					# Death view test: the nearest enemy "killed" us.
+					var foe := _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)
+					if controller and controller._fx:
+						controller._fx.last_shooter = foe
+					_kill(me)
+				elif "--shot-inside" in OS.get_cmdline_user_args():
 					var sh = ships[crew[me].ship]
 					request_stand()
 					var st := Interior.seat_tile(sh, "helm")
@@ -2290,6 +2335,22 @@ func _take_screenshots(prefix: String) -> void:
 									break
 						if arg.begins_with("--zoom=") and controller:
 							controller._zoom = float(arg.trim_prefix("--zoom="))
+						# --shot-carry=KIND puts a battery ("cell") or goods in your hands;
+						# --shot-bar=F shows the hold bar at F (crew v1 review shots).
+						if arg.begins_with("--shot-carry="):
+							var kind := arg.trim_prefix("--shot-carry=")
+							var mine = crew.get(multiplayer.get_unique_id())
+							if mine != null:
+								if kind == "cell":
+									mine.carry = 1
+								else:
+									mine["item"] = {"kind": kind, "n": 5, "ship": sh.ship_id, "from": -1}
+							for k in sh.types.size():
+								if Supply.kind(sh.types[k]) != "" and k < sh.store.size() and k % 2 == 0:
+									sh.store[k] = sh.store_max[k] * 0.3
+							Supply.pack(sh)
+						if arg.begins_with("--shot-bar=") and controller:
+							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
 						if arg.begins_with("--yaw=") and controller:
 							controller._walk_yaw = float(arg.trim_prefix("--yaw="))
 						if arg.begins_with("--air=") :
