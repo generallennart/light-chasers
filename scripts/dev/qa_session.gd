@@ -394,7 +394,11 @@ func phase_crew(secs: float) -> void:
 			await wait(1.0)
 			continue
 		if me().get("carry", 0) > 0:
-			issue("still carrying a battery after pressing G at the system that wanted it")
+			var a0: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+			qa("carry_left", {"at": str(my_tile()), "carry": me().get("carry", 0), "offer": a0.get("text", ""), "do": a0.get("do", ""),
+				"sink": s.types[sink] if sink >= 0 else "", "store": snappedf(float(s.store[sink]), 0.01) if sink >= 0 else -1.0,
+				"store_max": snappedf(float(s.store_max[sink]), 0.01) if sink >= 0 else -1.0})
+			issue("still carrying a battery after pressing use at the system that wanted it")
 			await walk_to(tile_of_module(s, sink), 15.0, "carry")
 			await plug()
 			if me().get("carry", 0) > 0:
@@ -426,7 +430,7 @@ func phase_crew(secs: float) -> void:
 			stats.cells_delivered += 1
 		else:
 			var act2: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
-			qa("plug_fail", {"sink": s.types[sink], "at": str(my_tile()), "sink_tile": str(tile_of_module(s, sink)), "offer": act2.get("text", ""), "on_pod_bay": ctl()._on_pod_bay()})
+			qa("plug_fail", {"sink": s.types[sink], "at": str(my_tile()), "sink_tile": str(tile_of_module(s, sink)), "offer": act2.get("text", ""), "do": act2.get("do", ""), "sink_i": sink, "store": snappedf(float(s.store[sink]), 0.01), "store_max": snappedf(float(s.store_max[sink]), 0.01), "wants": s.cell_sink_wants(sink), "carry": me().get("carry", 0), "on_pod_bay": ctl()._on_pod_bay()})
 			if ctl()._on_pod_bay():
 				issue("G with a battery while standing IN the pod bay launches the (empty) pod instead of loading it: nothing happens, no message")
 	qa("phase", {"name": "crew", "secs": roundi(now_s() - t0)})
