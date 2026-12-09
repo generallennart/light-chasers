@@ -254,6 +254,8 @@ func _draw_status(vs: Vector2) -> void:
 			y += 18
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
+	if arena.get("tutorial") and not arena.tutorial.free_play:
+		nxt = ""   # Flight School says what to do; the match's NEXT line waits
 	if nxt != "":
 		# Wrapped to the screen edge (walking puts this column top right).
 		var room: float = get_viewport_rect().size.x - Clarity.under_globe_x - 14.0

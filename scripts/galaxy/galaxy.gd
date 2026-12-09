@@ -57,6 +57,8 @@ var _sync_clock := 0.0
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
 	data = Gen.generate(seed_value, settings, players)
+	if arena and arena.get("tutorial"):
+		arena.tutorial.shape_galaxy(data)   # Flight School: an Exchange next to home
 	data["settings"] = settings.duplicate()
 	data["players"] = players
 	_init_team_state()

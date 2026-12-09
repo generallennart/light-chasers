@@ -1,0 +1,331 @@
+extends Node
+## Flight School (G 2026-12-09: "a small scenario where you start somewhere,
+## have to build or fix a ship, do some quest, trade and mock fight ... a 5-10
+## minute minigame-like tutorial that then branches over into free play").
+##
+## One offline galaxy match. The director runs the acts in order in the same
+## world; each act is a list of steps. A step says one thing, shows its key,
+## points at the thing and notices by itself when you did it. After the last
+## act the markers fade and the match simply goes on (free play), or you leave.
+## Start: menu FLIGHT SCHOOL, or `-- --offline --tutorial=0`.
+## Test: add `--tutorial-autoplay [--tutorial-shots=/tmp/t] [--tutorial-act=N]`:
+## plays every step with real input, prints the time per step and quits 0/1.
+
+const Hud := preload("res://scripts/tutorial/tutor_hud.gd")
+const SAVE := "user://tutorial.cfg"
+const SEED := 4242
+
+## The acts, in story order.
+const ACTS := [
+	{"id": "wake", "title": "DAMAGE CONTROL", "script": "res://scripts/tutorial/act_wake.gd"},
+	{"id": "mine", "title": "THE JOB", "script": "res://scripts/tutorial/act_mine.gd"},
+	{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"},
+	{"id": "build", "title": "A GUN", "script": "res://scripts/tutorial/act_build.gd"},
+	{"id": "fight", "title": "PIRATES", "script": "res://scripts/tutorial/act_fight.gd"},
+]
+## Kept for the menu card (one entry: the scenario).
+const CHAPTERS := [{"id": "school", "title": "FLIGHT SCHOOL", "script": "res://scripts/tutorial/tutorial.gd",
+	"blurb": "Fix your ship, do a job, trade, build a gun, beat a pirate. Then keep playing."}]
+
+const STUCK_HINT := 12.0     # seconds before the hint grows
+const DONE_PAUSE := 0.9      # the green tick stays this long
+
+var arena: Node
+var act := -1
+var lesson: Node
+var lessons: Array = []
+var steps: Array = []
+var step_i := -1
+var hud: Control
+var autoplay := false
+var shots := ""
+var free_play := false
+## Shared by the acts: role -> ship id ("me" = the player's ship).
+var ids := {}
+var _start_act := 0
+var _t_step := 0.0
+var _done_t := -1.0
+var _card_ok := false
+var _entered := false
+var _log: Array = []
+var _t0 := 0.0
+
+
+static func available(i: int) -> bool:
+	return i == 0
+
+
+static func done_chapters() -> Array:
+	var cf := ConfigFile.new()
+	if cf.load(SAVE) != OK:
+		return []
+	return cf.get_value("progress", "done", [])
+
+
+static func mark_done(id: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(SAVE)
+	var d: Array = cf.get_value("progress", "done", [])
+	if not id in d:
+		d.append(id)
+	cf.set_value("progress", "done", d)
+	cf.save(SAVE)
+
+
+static func next_chapter() -> int:
+	return 0
+
+
+## Before the world is built: an offline galaxy match shaped for the lesson.
+func configure(settings: Dictionary) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a == "--tutorial-autoplay":
+			autoplay = true
+		elif a.begins_with("--tutorial-shots="):
+			shots = a.trim_prefix("--tutorial-shots=")
+		elif a.begins_with("--tutorial-act="):
+			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, ACTS.size() - 1)
+	settings.mode = "galaxy"
+	settings.teams = 2
+	settings.systems = 3
+	settings.galaxy_seed = SEED
+	settings.economy = true
+	settings.pirates = 1
+	settings.bots = 1               # the other team plays (far away) once you're free
+	settings.friendly_fire = true
+	settings.bot_raid_minute = 25.0  # no raid on a newcomer's first minutes
+
+
+## The home system is shaped for the story: you start 1.3 km out from your
+## Outpost (beyond its repair range), a small Ferrite field 500 m away, an
+## Exchange (merchant station) about a kilometre further. System-local metres.
+var home_sys := 0
+var ship_local := Vector3.ZERO
+var field_local := Vector3.ZERO
+var station_local := Vector3.ZERO
+
+
+func shape_galaxy(g: Dictionary) -> void:
+	for s in g.systems:
+		if not 0 in s.homes:
+			continue
+		home_sys = int(s.id)
+		var op: Vector3 = s.outposts.get(0, Vector3.ZERO)
+		var out := Vector3(op.x, 0, op.z).normalized()
+		var side := out.cross(Vector3.UP).normalized()
+		ship_local = op - out * 1300.0
+		field_local = ship_local - side * 480.0 - out * 120.0
+		station_local = ship_local + side * 700.0 - out * 600.0
+		s["merchant"] = true
+		s["station"] = station_local
+		var c := field_local
+		s.rocks.append([c, 14.0, "ferrite", 900.0, "medium", -1])
+		s.rocks.append([c + Vector3(40, 8, 25), 5.0, "ferrite", 260.0, "small", -1])
+		s.rocks.append([c + Vector3(-30, -6, 40), 4.0, "ferrite", 220.0, "small", -1])
+		# Nothing else in the way of the story's places.
+		var n_story: int = s.rocks.size() - 3
+		for k in n_story:
+			var r: Array = s.rocks[k]
+			if r[4] == "large":
+				continue
+			for p in [op, ship_local, station_local, field_local]:
+				if (r[0] as Vector3).distance_to(p) < 260.0 + float(r[1]):
+					r[0] = p + ((r[0] as Vector3) - p).normalized() * (260.0 + float(r[1]))
+
+
+func world(local: Vector3) -> Vector3:
+	return arena.galaxy.to_world(home_sys, local)
+
+
+## After the match spawned its fleets: the acts set up their ships.
+func setup_host() -> void:
+	for a in ACTS:
+		var l: Node = load(a.script).new()
+		l.name = "Act_" + a.id
+		l.arena = arena
+		l.tut = self
+		add_child(l)
+		lessons.append(l)
+	lessons[0].setup_host()   # the player's ship exists before the player is seated
+
+
+func _ready() -> void:
+	hud = Hud.new()
+	hud.tut = self
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	layer.add_child(hud)
+	_begin.call_deferred()
+
+
+func _begin() -> void:
+	# Let the arena seat the player and build its HUD first.
+	await get_tree().create_timer(0.8).timeout
+	_t0 = Time.get_ticks_msec() / 1000.0
+	if _start_act > 0:
+		for k in range(1, _start_act + 1):
+			lessons[k].skip_to_here()
+	_next_act(_start_act)
+	if autoplay:
+		_autoplay()
+
+
+func _next_act(i: int) -> void:
+	act = i
+	if act >= ACTS.size():
+		_finish()
+		return
+	lesson = lessons[act]
+	if act > 0:
+		lesson.setup_host()
+	steps = lesson.steps()
+	step_i = -1
+	hud.set_chapter(act, ACTS[act].title, steps.size())
+	_next()
+
+
+## Safe = nothing of yours dies (always, until free play).
+func safe() -> bool:
+	return not free_play
+
+
+func seat_input(s: Node, seat: String) -> bool:
+	for l in lessons:
+		if l.seat_input(s, seat):
+			return true
+	return false
+
+
+func before_simulate(s: Node) -> void:
+	for l in lessons:
+		l.before_simulate(s)
+
+
+func step() -> Dictionary:
+	return steps[step_i] if step_i >= 0 and step_i < steps.size() else {}
+
+
+func _next() -> void:
+	step_i += 1
+	_t_step = 0.0
+	_done_t = -1.0
+	_card_ok = false
+	_entered = false
+	if step_i >= steps.size():
+		_next_act(act + 1)
+		return
+	var st := step()
+	if st.has("enter"):
+		(st.enter as Callable).call()
+	_entered = true
+	hud.show_step(step_i, st)
+
+
+func card_continue() -> void:
+	if step().get("card", false):
+		_card_ok = true
+
+
+func skip_step() -> void:
+	if not free_play and step_i < steps.size() and _done_t < 0.0:
+		_log.append({"act": act, "step": step_i, "skipped": true})
+		if step().has("skip"):
+			(step().skip as Callable).call()
+		_done_t = 0.0
+		hud.step_done()
+
+
+func restart_chapter() -> void:
+	Net.settings.tutorial = 0
+	get_tree().reload_current_scene()
+
+
+func goto_chapter(_i: int) -> void:
+	restart_chapter()
+
+
+func to_menu() -> void:
+	Net.settings.erase("tutorial")
+	Net.leave()
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+func keep_playing() -> void:
+	hud.hide_all()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _process(delta: float) -> void:
+	for l in lessons:
+		l.tick(delta)
+	if free_play or act < 0 or step_i < 0 or step_i >= steps.size() or not _entered:
+		return
+	var st := step()
+	_t_step += delta
+	if _done_t >= 0.0:
+		_done_t += delta
+		if _done_t >= DONE_PAUSE:
+			_next()
+		return
+	var p := -1.0
+	if st.has("progress"):
+		p = clampf(float((st.progress as Callable).call()), 0.0, 1.0)
+	var ok: bool = _card_ok if st.get("card", false) else bool((st.check as Callable).call())
+	var where = (st.marker as Callable).call() if st.has("marker") else null
+	hud.update_step(p, where, _t_step >= STUCK_HINT)
+	if ok and _t_step >= float(st.get("min_time", 0.4)):
+		_log.append({"act": act, "step": step_i, "id": st.get("id", ""), "seconds": snappedf(_t_step, 0.1)})
+		_done_t = 0.0
+		hud.step_done()
+		Clarity.sound("ui_volley_ready")
+
+
+func _finish() -> void:
+	free_play = true
+	mark_done("school")
+	var total := Time.get_ticks_msec() / 1000.0 - _t0
+	hud.show_free_play()
+	print("[tutorial] done in %.0f s: %s" % [total, JSON.stringify(_log)])
+
+
+# --- Autoplay: the tutorial plays itself with real input (test) ----------------------
+
+func _autoplay() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var fails := []
+	while not free_play:
+		var a := act
+		var i := step_i
+		var st := step()
+		await get_tree().create_timer(0.5).timeout
+		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
+		if st.get("card", false):
+			card_continue()
+		elif st.has("solve"):
+			await (st.solve as Callable).call()
+		var limit := float(st.get("limit", 40.0))
+		var t := 0.0
+		while act == a and step_i == i and t < limit and not free_play:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		if act == a and step_i == i and not free_play:
+			fails.append("%s/%s" % [ACTS[a].id, st.get("id", "?")])
+			print("[tutorial] FAIL %s %s" % [ACTS[a].id, st.get("id", "?")])
+			await _shot("%d_%02d_FAIL" % [a, i])
+			skip_step()
+			await get_tree().create_timer(DONE_PAUSE + 0.3).timeout
+		else:
+			print("[tutorial] ok %s %s (%.1f s after solve)" % [ACTS[a].id, st.get("id", "?"), t])
+	await get_tree().create_timer(1.0).timeout
+	await _shot("9_free_play")
+	print("[tutorial] AUTOPLAY %s in %.0f s: %s" % ["PASS" if fails.is_empty() else "FAIL",
+		Time.get_ticks_msec() / 1000.0 - _t0, ", ".join(fails)])
+	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+func _shot(tag: String) -> void:
+	if shots == "" or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s_%s.png" % [shots, tag])

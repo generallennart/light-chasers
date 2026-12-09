@@ -1,0 +1,315 @@
+extends Node
+## Base for one Flight School chapter (scripts/tutorial/ch_*.gd).
+## A chapter spawns its ships (setup_host), then hands the director a list of
+## steps. A step is a Dictionary:
+##   text      one short line; {W}, {LMB}, {F} ... become key caps
+##   check     Callable -> bool: the game noticed you did it
+##   progress  Callable -> float 0..1 (optional): ring on the card
+##   marker    Callable -> Variant: a world point (Vector3) to point at, or null
+##   label     text under the marker ("DUMMY", "REACTOR")
+##   enter     Callable run once when the step starts (set the scene up)
+##   hint      second sentence shown when the player seems stuck
+##   card      true: a "why" card, the player presses Continue (Enter)
+##   solve     Callable (coroutine): how the autoplay test does the step,
+##             with real key and mouse events where it can
+##   limit     seconds the autoplay may need (default 40)
+
+const Interior := preload("res://scripts/interior/interior.gd")
+const CombatShip := preload("res://scripts/combat/combat_ship.gd")
+
+var arena: Node
+var tut: Node
+## The player's ship and the scenario's other ships, by role (shared by all acts).
+var ids: Dictionary:
+	get:
+		return tut.ids
+
+
+func title() -> String:
+	return ""
+
+
+func setup_host() -> void:
+	pass
+
+
+func steps() -> Array:
+	return []
+
+
+## Test runs that start at a later act (--tutorial-act=N) call this on every
+## act before N, so the world looks as if you had played it.
+func skip_to_here() -> void:
+	pass
+
+
+## Override to drive a seat nobody sits in. Return true when handled.
+func seat_input(_s: Node, _seat: String) -> bool:
+	return false
+
+
+func before_simulate(_s: Node) -> void:
+	pass
+
+
+func tick(_delta: float) -> void:
+	pass
+
+
+# --- Spawning ------------------------------------------------------------------
+
+## design: a preset name, or a design Dictionary (scripts/tutorial/drones.gd).
+func spawn(role: String, team: int, design: Variant, pos: Vector3, yaw: float, safe := true) -> Node:
+	var data: Dictionary = DesignLib.normalize(design) if design is Dictionary else {}
+	var id: int = arena.spawn_design(team, str(data.get("name", design)) if design is Dictionary else str(design), pos, yaw, 0, data)
+	ids[role] = id
+	var s = arena.ships.get(id)
+	if s and safe:
+		s.set_meta("tutorial_safe", true)
+	return s
+
+
+func ship_of(role: String) -> Node:
+	var s = arena.ships.get(ids.get(role, -1))
+	return s if s != null and is_instance_valid(s) else null
+
+
+# --- The player ------------------------------------------------------------------
+
+func ctl() -> Node:
+	return arena.controller
+
+
+func me() -> Dictionary:
+	return arena.crew.get(multiplayer.get_unique_id(), {})
+
+
+func my_ship() -> Node:
+	return ship_of("me")
+
+
+func seated(seat := "") -> bool:
+	var m := me()
+	return int(m.get("ship", 0)) != 0 and (seat == "" or m.get("seat", "") == seat)
+
+
+func walking() -> bool:
+	return int(me().get("walk", 0)) != 0
+
+
+## Where the player stands (ship-local), or null.
+func my_local() -> Variant:
+	var a = arena.avatar_pos.get(multiplayer.get_unique_id())
+	return a[1] if a != null else null
+
+
+func my_tile() -> Variant:
+	var l = my_local()
+	return Interior.tile_of(l) if l != null else null
+
+
+## World point of part i of ship s (its centre).
+func part_world(s: Node, i: int) -> Variant:
+	if s == null or i < 0:
+		return null
+	return s.to_global(s.cell_pos(i))
+
+
+func first_part(s: Node, family: String) -> int:
+	if s == null:
+		return -1
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == family:
+			return i
+	return -1
+
+
+func parts(s: Node, family: String) -> Array:
+	var out := []
+	if s == null:
+		return out
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == family:
+			out.append(i)
+	return out
+
+
+## Is the player standing in the room of part i (or next to it)?
+func near_part(s: Node, i: int, reach := 1.6) -> bool:
+	var l = my_local()
+	if l == null or s == null or i < 0 or int(me().get("walk", 0)) != s.ship_id:
+		return false
+	for c in s.cells_of(i):
+		if (Interior.tile_center(c) as Vector3).distance_to(l) <= reach * CombatShip.CELL:
+			return true
+	return false
+
+
+# --- Autoplay input (as a person makes it; same as scripts/dev/playtest.gd) --------
+
+func key(k: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func tap(k: Key) -> void:
+	key(k, true)
+	await frames(3)
+	key(k, false)
+
+
+func hold(k: Key, seconds: float) -> void:
+	key(k, true)
+	await wait(seconds)
+	key(k, false)
+
+
+func button(b: MouseButton, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = b
+	e.pressed = down
+	e.position = get_viewport().get_visible_rect().size / 2.0
+	Input.parse_input_event(e)
+
+
+func click(b: MouseButton) -> void:
+	button(b, true)
+	await frames(3)
+	button(b, false)
+
+
+func mouse(total: Vector2, seconds: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	var sent := Vector2.ZERO
+	while true:
+		var k := clampf((Time.get_ticks_msec() - t0) / 1000.0 / seconds, 0.0, 1.0)
+		var e := InputEventMouseMotion.new()
+		e.relative = total * k - sent
+		sent = total * k
+		e.position = get_viewport().get_visible_rect().size / 2.0
+		Input.parse_input_event(e)
+		if k >= 1.0:
+			break
+		await get_tree().process_frame
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func wait(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+
+
+func until(cond: Callable, limit: float) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while (Time.get_ticks_msec() - t0) / 1000.0 < limit:
+		if cond.call():
+			return true
+		await get_tree().physics_frame
+	return false
+
+
+## Free flight: steer the nose toward a world point with the mouse, like a hand
+## would (mouse deltas toward the wanted heading, capped per frame).
+func steer_to(p: Vector3, seconds: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	while (Time.get_ticks_msec() - t0) / 1000.0 < seconds:
+		var s := my_ship()
+		if s == null:
+			return
+		var d: Vector3 = (p - s.global_position).normalized()
+		var want_yaw := atan2(-d.x, -d.z)
+		var want_pitch := asin(clampf(d.y, -1.0, 1.0))
+		var sens: float = ctl().AIM_SENS
+		var dx := wrapf(ctl()._head_yaw - want_yaw, -PI, PI) / sens
+		var dy: float = (ctl()._head_pitch - want_pitch) / sens
+		var e := InputEventMouseMotion.new()
+		e.relative = Vector2(clampf(dx, -40, 40), clampf(dy, -40, 40))
+		e.position = get_viewport().get_visible_rect().size / 2.0
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+
+
+## Keep a family's batteries full (chapters before POWER teaches refuelling).
+func top_up(s: Node, family: String) -> void:
+	if s == null:
+		return
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == family and s.store_max[i] > 0.0:
+			s.store[i] = s.store_max[i]
+
+
+## Tile path through the ship (doors and open passages, same deck; a ladder
+## step is a change of y), breadth first. [] if there is none.
+func tile_path(s: Node, from: Vector3i, to: Vector3i) -> Array:
+	var prev := {from: from}
+	var q: Array = [from]
+	while not q.is_empty():
+		var t: Vector3i = q.pop_front()
+		if t == to:
+			break
+		var ns: Array = []
+		for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+			if Interior.connected(s, t, t + d):
+				ns.append(t + d)
+		for dy in [1, -1]:
+			if Interior.has_ladder(s, t, dy):
+				ns.append(t + Vector3i(0, dy, 0))
+		for n in ns:
+			if not prev.has(n):
+				prev[n] = t
+				q.append(n)
+	if not prev.has(to):
+		return []
+	var path: Array = [to]
+	while path[0] != from:
+		path.push_front(prev[path[0]])
+	return path
+
+
+## Walk to part i of the ship you stand in, like a player: hold W and turn
+## toward the next tile of the path (through doors; E/C on ladders). If it
+## gets stuck it steps there and says so in the log.
+func walk_to(s: Node, i: int, limit := 14.0) -> void:
+	var t0 := Time.get_ticks_msec()
+	var goal_tile: Vector3i = Vector3i(s.cells[i])
+	if not Interior.walkable(s, goal_tile):
+		goal_tile = Interior.nearest_walkable(s, goal_tile)
+	var l0 = my_local()
+	if l0 == null:
+		return
+	var path := tile_path(s, Interior.tile_of(l0), goal_tile)
+	var k := 1
+	key(KEY_W, true)
+	while k < path.size() and (Time.get_ticks_msec() - t0) / 1000.0 < limit:
+		var l = my_local()
+		if l == null:
+			break
+		var here: Vector3i = Interior.tile_of(l)
+		var nxt: Vector3i = path[k]
+		if nxt.y != here.y:
+			key(KEY_W, false)
+			await tap(KEY_E if nxt.y > here.y else KEY_C)
+			await wait(0.7)
+			key(KEY_W, true)
+			k += 1
+			continue
+		var target: Vector3 = Interior.tile_center(nxt)
+		var d: Vector3 = target - (l as Vector3)
+		d.y = 0.0
+		if here == nxt and (k < path.size() - 1 or d.length() < 0.6):
+			k += 1
+			continue
+		ctl()._walk_yaw = atan2(-d.x, -d.z)
+		await get_tree().physics_frame
+	key(KEY_W, false)
+	var l2 = my_local()
+	if l2 == null or Interior.tile_of(l2) != goal_tile:
+		print("[tutorial] (autoplay could not walk to the %s, stepped there)" % s.types[i])
+		ctl().teleport(Interior.tile_center(goal_tile))
+		await wait(0.4)

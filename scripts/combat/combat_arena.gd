@@ -56,10 +56,19 @@ var sim_fired := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
 var controller: Node
+## The tutorial director (scripts/tutorial/tutorial.gd) when Net.settings.tutorial >= 0, else null.
+var tutorial: Node = null
 
 
 func _ready() -> void:
 	Gunnery.arena = self
+	if multiplayer.is_server() and int(Net.settings.get("tutorial", -1)) >= 0:
+		# Flight School: one scripted scenario in a real (offline) galaxy match
+		# that carries on as free play (scripts/tutorial/tutorial.gd).
+		tutorial = load("res://scripts/tutorial/tutorial.gd").new()
+		tutorial.name = "Tutorial"
+		tutorial.arena = self
+		tutorial.configure(Net.settings)
 	if multiplayer.is_server() or Net.settings_received:
 		_build_for_mode()
 	else:
@@ -88,6 +97,9 @@ func _ready() -> void:
 		_open_log()
 		if match_rules:
 			match_rules.setup_host()
+			if tutorial:
+				add_child(tutorial)
+				tutorial.setup_host()   # its own ship, before the player is seated
 		else:
 			fleets = Scenarios.fleets(Net.settings)
 			for t in 2:
@@ -316,7 +328,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		match_rules.on_ship_destroyed(ship)
 	if economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
-	elif not match_rules:
+	elif not match_rules and not tutorial:
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
@@ -782,6 +794,8 @@ func _hurt_crew_inside(delta: float) -> void:
 			changed = true
 		if dmg > 0.0:
 			c.hp -= dmg * delta
+			if tutorial and tutorial.safe():
+				c.hp = maxf(c.hp, Defs.CREW_HP * 0.25)   # Flight School: you can't die before the exam
 			changed = true
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "hazard", "target": peer})
@@ -1382,7 +1396,9 @@ func _physics_process(delta: float) -> void:
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				if seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
+				if tutorial and tutorial.seat_input(s, seat):
+					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				else:
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
@@ -1393,6 +1409,8 @@ func _physics_process(delta: float) -> void:
 				sat.append(seat)
 		s.manned_seats = sat
 		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
+		if tutorial:
+			tutorial.before_simulate(s)
 		if match_rules:
 			match_rules.before_simulate(s, delta)
 		s.assign_control()
@@ -1418,7 +1436,8 @@ func _physics_process(delta: float) -> void:
 	if galaxy:
 		galaxy.step(delta)
 		match_rules.step(delta)
-		get_node("Pirates").step(delta)
+		if not (tutorial and not tutorial.free_play):
+			get_node("Pirates").step(delta)   # pirates wait until Flight School is over
 
 
 ## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players

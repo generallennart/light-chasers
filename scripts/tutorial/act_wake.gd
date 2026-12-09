@@ -1,0 +1,167 @@
+extends "res://scripts/tutorial/lesson.gd"
+## Act 1, DAMAGE CONTROL. Pirates hit your small miner at the Outpost. You
+## stand inside it: walk, fix the broken thruster (hold FIX), take the
+## extinguisher and put out the fire in the cargo room, carry a battery from
+## the core to the empty cockpit, then man the cockpit.
+
+## Your ship: the starter miner (Gleaner) plus a wall cabinet with a fire
+## extinguisher and a PLANNED laser (ghost) that act 4 builds.
+const EXTRA_CELLS := [
+	["extinguisher", 1, 0, 2, "", "", 0, false],
+	["laser_lite", 1, 0, -2, "helm", "", 0, true],
+]
+
+var _start_pos: Variant = null
+var _walked := 0.0
+var _last_local: Variant = null
+
+
+static func ship_design() -> Dictionary:
+	var d: Dictionary = DesignLib.get_design("Gleaner").duplicate(true)
+	d.name = "Gleaner"
+	for c in EXTRA_CELLS:
+		d.cells.append(c.duplicate())
+	return DesignLib.normalize(d)
+
+
+func setup_host() -> void:
+	# Your team's starters make way for your own ship (spares stay at the base).
+	var rules = arena.match_rules
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		if s.team == 0 and not s.design.get("base", false) and not rules.spares.has(id):
+			arena.ships.erase(id)
+			s.queue_free()
+	# 1.3 km out from the Outpost (beyond its repair range): the raid caught
+	# you on the way home. Nose toward the Ferrite field.
+	var pos: Vector3 = tut.world(tut.ship_local)
+	var to: Vector3 = tut.world(tut.field_local) - pos
+	var me := spawn("me", 0, ship_design(), pos, atan2(-to.x, -to.z))
+	if me == null:
+		return
+	# The raid: a broken thruster, a fire in the cargo room, a flat cockpit battery.
+	var thr := _thruster()
+	if thr >= 0:
+		me.hp[thr] = 0.0
+	me.fires = {_cargo_tile(): 1.0}
+	var cp := first_part(me, "helm")
+	me.store[cp] = 0.0
+	Supply.pack(me)
+	# Spare Ferrite in the hold pays for rebuilding what the raid destroyed;
+	# the miners stay off until the job (act 2).
+	if arena.economy:
+		arena.economy.set_materials(me, {"ferrite": 30.0, "volatiles": 6.0})
+		arena.economy.mining_off[me.ship_id] = true
+
+
+func _thruster() -> int:
+	var me := my_ship()
+	for i in parts(me, "thruster"):
+		if me.cells[i].x < 0:
+			return i
+	return first_part(me, "thruster")
+
+
+func _cargo_tile() -> Vector3i:
+	var me := my_ship()
+	for i in me.types.size():
+		if me.types[i] == "cargo" and me.cells[i].x < 0:
+			return Vector3i(me.cells[i])
+	return Vector3i.ZERO
+
+
+func _cabinet() -> int:
+	return first_part(my_ship(), "extinguisher")
+
+
+func tick(_delta: float) -> void:
+	# The fire keeps burning until you deal with it (it would starve on its own).
+	var me := my_ship()
+	if me and tut.act == 0 and tut.step_i <= 4 and tut.step_i >= 0 and me.fires.is_empty() and not _out_once:
+		me.fires = {_cargo_tile(): 0.8}
+	var l = my_local()
+	if l != null and _last_local != null:
+		_walked += (l as Vector3).distance_to(_last_local)
+	_last_local = l
+
+
+func _put_aboard() -> void:
+	var me := my_ship()
+	if me == null:
+		return
+	var start: Vector3i = Interior.nearest_walkable(me, Vector3i(-_cargo_tile().x, 0, _cargo_tile().z))
+	arena._put_on_foot(1, me.ship_id, Interior.tile_center(start))
+	ctl().teleport(Interior.tile_center(start))
+	arena._sync_crew.rpc(arena.crew)
+
+
+var _out_once := false
+
+
+func _fire_out() -> bool:
+	var me := my_ship()
+	var out: bool = me != null and me.fires.is_empty() and _holding_ext_or_done()
+	if out:
+		_out_once = true
+	return out
+
+
+func _holding_ext_or_done() -> bool:
+	return tut.step_i >= 4
+
+
+func _carry() -> bool:
+	return int(me().get("carry", 0)) == 1
+
+
+func _holding_ext() -> bool:
+	return str(me().get("item", {}).get("kind", "")) == "extinguisher"
+
+
+func _cockpit_fed() -> bool:
+	var s := my_ship()
+	var cp := first_part(s, "helm")
+	return s != null and cp >= 0 and s.store[cp] > 0.0
+
+
+func steps() -> Array:
+	var s := my_ship()
+	return [
+		{"id": "intro", "card": true, "title": "DAMAGE CONTROL",
+			"enter": _put_aboard,
+			"text": "Pirates jumped your little mining ship on its way home to the Outpost. You're standing inside it. Get it flying again."},
+		{"id": "walk", "text": "Walk with {W} {A} {S} {D}, look around with the {MOUSE}.",
+			"check": func(): return _walked > 3.0, "progress": func(): return _walked / 3.0,
+			"solve": func(): await hold(KEY_A, 1.2); await hold(KEY_D, 1.2); await hold(KEY_S, 1.2)},
+		{"id": "fix", "text": "This **thruster** is broken. Stand at it and hold {FIX}.",
+			"check": func(): return my_ship().hp[_thruster()] >= my_ship().max_hp[_thruster()] * 0.99,
+			"progress": func(): return my_ship().hp[_thruster()] / my_ship().max_hp[_thruster()],
+			"marker": func(): return part_world(my_ship(), _thruster()), "label": "BROKEN THRUSTER",
+			"hint": "Walk into the room with the wrench sign and keep R held. A destroyed part is rebuilt from the Ferrite in your hold.",
+			"solve": func(): await walk_to(my_ship(), _thruster()); await hold(Defs.KEY_FIX, 12.0), "limit": 30.0},
+		{"id": "ext", "text": "Fire in the cargo room! Take the **extinguisher** from the red cabinet: {USE}.",
+			"check": _holding_ext,
+			"marker": func(): return part_world(my_ship(), _cabinet()), "label": "EXTINGUISHER",
+			"hint": "Bare hands work too, but three times slower.",
+			"solve": func(): await walk_to(my_ship(), _cabinet()); await tap(Defs.KEY_USE)},
+		{"id": "fire", "text": "Stand in the burning room and hold {FIX} until the fire is out.",
+			"check": _fire_out,
+			"marker": func(): return my_ship().to_global(Interior.tile_center(_cargo_tile())) if not _fire_out() else null, "label": "FIRE",
+			"hint": "Fire eats the room's air and burns whoever stands in it. Closed doors keep it from spreading.",
+			"solve": func(): await walk_to(my_ship(), my_ship().types.find("cargo")); key(Defs.KEY_FIX, true); await until(_fire_out, 20.0); key(Defs.KEY_FIX, false),
+			"limit": 30.0},
+		{"id": "battery", "text": "The cockpit's battery is flat. Hold {USE} at the **core** to take a fresh one.",
+			"check": _carry,
+			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "reactor")), "label": "CORE: BATTERIES",
+			"hint": "The core makes a new battery every few seconds. The bar on your screen shows the pick-up.",
+			"solve": func(): await walk_to(my_ship(), first_part(my_ship(), "reactor")); await hold(Defs.KEY_USE, 2.5)},
+		{"id": "plug", "text": "Carry it to the **cockpit** and hold {USE} to plug it in.",
+			"check": _cockpit_fed,
+			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "helm")), "label": "COCKPIT",
+			"hint": "Everything that uses power has its own battery bar (bottom right). Nothing refills by itself.",
+			"solve": func(): await walk_to(my_ship(), first_part(my_ship(), "helm")); await hold(Defs.KEY_USE, 2.5)},
+		{"id": "sit", "text": "Take the pilot's seat: {MAN}.",
+			"check": func(): return seated("helm"),
+			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "helm")), "label": "PILOT SEAT",
+			"solve": func(): await tap(Defs.KEY_MAN)},
+	] if s else []
