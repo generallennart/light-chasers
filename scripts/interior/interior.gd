@@ -567,8 +567,15 @@ func _ready() -> void:
 	_trim_mat.emission_energy_multiplier = 0.6
 	var armor_mat := StandardMaterial3D.new()
 	armor_mat.vertex_color_use_as_albedo = true
-	armor_mat.albedo_color = Color(0.3, 0.31, 0.34)
-	armor_mat.roughness = 0.75
+	armor_mat.albedo_color = Color(0.46, 0.47, 0.5)   # lit steel: solid plating, not a void (QA r3)
+	armor_mat.roughness = 0.7
+	armor_mat.metallic = 0.2
+	var armor_top := StandardMaterial3D.new()
+	armor_top.albedo_color = Color(0.56, 0.57, 0.6)
+	armor_top.roughness = 0.6
+	armor_top.emission_enabled = true
+	armor_top.emission = Color(0.56, 0.57, 0.6)
+	armor_top.emission_energy_multiplier = 0.12   # reads from the close camera even in a dark corner
 	var layout := tiles(ship)
 	_machines.resize(ship.types.size())
 	for t: Vector3i in layout:
@@ -584,6 +591,23 @@ func _ready() -> void:
 				am.scale = Vector3(TILE, WALL_H, TILE)
 				am.position = c + Vector3(0, WALL_H / 2.0, 0)
 				root.add_child(am)
+			# Top: a raised cap plate with team trim on two edges (like the
+			# outside armour), so the block reads as plating from above.
+			var cap := MeshInstance3D.new()
+			var cb := BoxMesh.new()
+			cb.size = Vector3(TILE * 0.86, 0.06, TILE * 0.86)
+			cap.mesh = cb
+			cap.material_override = armor_top
+			cap.position = c + Vector3(0, WALL_H + 0.03, 0)
+			root.add_child(cap)
+			for sx in [-1.0, 1.0]:
+				var tr := MeshInstance3D.new()
+				var tb := BoxMesh.new()
+				tb.size = Vector3(0.12, 0.07, TILE * 0.86)
+				tr.mesh = tb
+				tr.material_override = _trim_mat
+				tr.position = c + Vector3(sx * TILE * 0.36, WALL_H + 0.04, 0)
+				root.add_child(tr)
 			continue
 		var floor_mat := StandardMaterial3D.new()
 		var main: int = layout[t][0]

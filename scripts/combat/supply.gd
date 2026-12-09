@@ -218,9 +218,37 @@ static func thrust_drain(s: Node, usage: float, delta: float) -> void:
 	# nothing: travel must not be a chore (QA 2026-12-09). Fights still drain.
 	if usage <= 0.0 or s.get("cruise"):
 		return
+	# Out of a fight (no enemy ship within TRAVEL_RANGE) thrusters sip:
+	# travelling must not be a chore (QA 2026-12-09); dodging in a fight is
+	# what empties them.
+	if not _enemy_near(s):
+		usage *= TRAVEL_DRAIN_SHARE
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
 			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta)
+
+
+const TRAVEL_RANGE := 1500.0
+const TRAVEL_DRAIN_SHARE := 0.1
+
+
+static func _enemy_near(s: Node) -> bool:
+	var now := Time.get_ticks_msec()
+	if now - int(s.get_meta("enemy_near_t", -100000)) < 500:
+		return s.get_meta("enemy_near", true)
+	var near := false
+	var a = s.get("arena_node")
+	if a != null and "ships" in a:
+		for id in a.ships:
+			var o = a.ships[id]
+			if o.alive and o.team != s.team and o.global_position.distance_to(s.global_position) < TRAVEL_RANGE:
+				near = true
+				break
+	else:
+		near = true
+	s.set_meta("enemy_near", near)
+	s.set_meta("enemy_near_t", now)
+	return near
 
 
 ## A thruster with an empty battery gives no thrust.

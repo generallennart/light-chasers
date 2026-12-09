@@ -304,7 +304,12 @@ func _place_volley_label() -> void:
 		var lift := 100.0 if (pilot_locked() or acro) else (64.0 if _my().get("seat", "") == "helm" else 20.0)
 		if _volley_bar and _volley_bar.visible:
 			lift += 104.0
-		_volley_label.position = Vector2(vs.x / 2.0 - 320.0, vs.y - lift - _volley_label.get_combined_minimum_size().y)
+		var bottom := vs.y - lift
+		if _volley_bar and _volley_bar.visible:
+			# The bar draws its head word ("VOLLEY READY") just above its own
+			# rect: stay clear of it (QA r3: SPACE note sat on that line).
+			bottom = minf(bottom, _volley_bar.global_position.y - 24.0)
+		_volley_label.position = Vector2(vs.x / 2.0 - 320.0, bottom - _volley_label.get_combined_minimum_size().y)
 	elif _split and _split_on():
 		# Battle/duel view: centred in the free part of your ship view, right
 		# of your ship map, wrapped so it never crosses into the cards.
@@ -529,7 +534,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
 		# Dead: switch which team ship the camera watches.
 		_watch_i += 1 if event.keycode == KEY_E else -1
-	elif _is_key(event, "man"):
+	elif _is_key(event, "man") and (_my().get("seat", "") != "" or _man_here()):
 		# MAN: sit at the station you stand at, or stand up from it. Seats are
 		# walked to (G): there is no seat swap by number.
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
@@ -1021,6 +1026,13 @@ var bot_move := Vector2.ZERO
 var bot_keys: Dictionary = {}
 
 
+## Would the man key seat you here (a free station in reach)? Else the
+## same key can mean ladder up (both default to F).
+func _man_here() -> bool:
+	var ws = arena.ships.get(_my().get("walk", 0))
+	return ws != null and ws.team == _my().get("team", -1) and arena.nearest_free_seat(ws, _walk_pos) != ""
+
+
 ## USE at a door: when nothing else in reach takes USE and a door of your
 ## own ship is close, the press opens or closes that door.
 func _use_hits_door() -> bool:
@@ -1412,6 +1424,9 @@ var _kc_at := -1.0          # playback start time (-1 = not playing)
 var _kc_rect: TextureRect
 var _kc_tex: ImageTexture
 var _kc_skip := false
+var _kc_vp: SubViewport
+var _kc_cam: Camera3D
+var _kc_armed := false   # a frame was asked for and can be read back
 ## The ship the death camera follows (sight radius is measured from it).
 var dead_watch: Node = null
 var _watch_i := 0
@@ -1494,12 +1509,38 @@ func _kc_record(delta: float) -> void:
 	_kc_clock = 0.0
 	if not Clarity.fighting:
 		_kc_frames.clear()   # only fights are worth replaying
+		_kc_armed = false
 		return
-	var img := get_viewport().get_texture().get_image()
-	if img == null or img.get_width() < 2:
+	# A small 3D-only view of the same world: the replay must not carry the
+	# HUD of the moment baked into it (QA r3). Rendered once per tick, read
+	# back on the next one.
+	# What the player looks at: the split view's own-ship pane when it is up,
+	# otherwise the main camera.
+	var cam: Camera3D = _split._cams[0] if (_split and _split_on() and not _split._cams.is_empty()) else get_viewport().get_camera_3d()
+	if cam == null:
 		return
-	img.resize(KC_WIDTH, maxi(1, int(KC_WIDTH * img.get_height() / float(img.get_width()))), Image.INTERPOLATE_BILINEAR)
-	_kc_frames.append(img)
+	if _kc_vp == null:
+		_kc_vp = SubViewport.new()
+		_kc_vp.world_3d = get_viewport().world_3d
+		_kc_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_kc_cam = Camera3D.new()
+		_kc_vp.add_child(_kc_cam)
+		add_child(_kc_vp)
+	elif _kc_armed:   # asked for last tick, rendered since
+		var img := _kc_vp.get_texture().get_image()
+		if img != null and img.get_width() >= 2:
+			_kc_frames.append(img)
+	var vs := get_viewport().get_visible_rect().size
+	_kc_vp.size = Vector2i(KC_WIDTH, maxi(1, int(KC_WIDTH * vs.y / maxf(vs.x, 1.0))))
+	_kc_cam.global_transform = cam.global_transform
+	_kc_cam.fov = cam.fov
+	_kc_cam.near = cam.near
+	_kc_cam.far = cam.far
+	_kc_cam.cull_mask = cam.cull_mask
+	_kc_cam.current = true
+	_kc_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_kc_vp.render_target_update_mode = SubViewport.UPDATE_ONCE   # re-arm every tick
+	_kc_armed = true
 	while _kc_frames.size() > int(KC_SECONDS * KC_FPS):
 		_kc_frames.pop_front()
 
