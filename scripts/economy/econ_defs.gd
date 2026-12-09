@@ -136,9 +136,6 @@ const AMMO := {
 	"rocket_m": {"name": "missile salvo", "cost": {"ferrite": 15, "volatiles": 22}},
 	"rocket_l": {"name": "HE missile", "cost": {"ferrite": 36, "volatiles": 54}},
 }
-const MAGAZINE := 3
-## Crew reload a launcher from the ship's own cargo this often.
-const RELOAD_TIME := 3.0
 
 
 # --- Helpers --------------------------------------------------------------------
@@ -173,7 +170,7 @@ static func add_to(into: Dictionary, cost: Dictionary, times := 1.0) -> void:
 		into[m] = into.get(m, 0.0) + cost[m] * times
 
 
-## Whole design, including full magazines.
+## Whole design, including guns' full built-in ammo stores.
 static func design_cost(d: Dictionary) -> Dictionary:
 	var out := {}
 	for c in d.cells:
@@ -181,7 +178,7 @@ static func design_cost(d: Dictionary) -> Dictionary:
 			continue  # ghost: planned, not built
 		add_to(out, part_cost(c[0]))
 		if AMMO.has(c[0]):
-			add_to(out, AMMO[c[0]].cost, MAGAZINE)
+			add_to(out, AMMO[c[0]].cost, Supply.capacity(c[0]) if Supply.kind(c[0]) == "ammo" else 0.0)
 	return out
 
 

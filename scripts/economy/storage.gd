@@ -11,7 +11,7 @@ extends Node
 ## Other systems plug in through sinks and sources, per item kind:
 ##   register_sink(kind, f)   f(ship, module, n) -> accepted   (gun ammo, batteries ...)
 ##   register_source(kind, f) f(ship, module, n) -> given      (a reactor's batteries ...)
-##                            n = 0 is a dry run: return what it could give, take nothing.
+##   register_source(kind, f, ready)  ready(ship, module) -> bool: can it give one now?
 
 static var current: Storage
 
@@ -21,6 +21,7 @@ var stores: Dictionary = {}
 ## kind -> [Callable]
 var sinks: Dictionary = {}
 var sources: Dictionary = {}
+var source_ready: Dictionary = {}   # kind -> [Callable(ship, module) -> bool]
 ## Called with (ship, {kind: n}) when cargo bays are lost and items no longer fit.
 var on_spill: Callable
 ## Client copy: ship_id -> {kind: n}
@@ -159,10 +160,14 @@ func register_sink(kind: String, f: Callable) -> void:
 	sinks[kind].append(f)
 
 
-func register_source(kind: String, f: Callable) -> void:
+func register_source(kind: String, f: Callable, ready := Callable()) -> void:
 	if not sources.has(kind):
 		sources[kind] = []
 	sources[kind].append(f)
+	if ready.is_valid():
+		if not source_ready.has(kind):
+			source_ready[kind] = []
+		source_ready[kind].append(ready)
 
 
 ## Hands hold one thing: a legacy power cell (carry == 1) or an item.
@@ -191,10 +196,9 @@ func can_pick_up(ship: Node, module: int) -> String:
 	if _is_cargo(ship, module):
 		var ks := kinds_at(ship, module)
 		return ks[0] if not ks.is_empty() else ""
-	for kind in sources:
-		for f in sources[kind]:
-			# n = 0 is a dry run: how many could this part give now?
-			if float(f.call(ship, module, 0)) > 0.0:
+	for kind in source_ready:
+		for f in source_ready[kind]:
+			if bool(f.call(ship, module)):
 				return kind
 	return ""
 
