@@ -852,6 +852,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var to_b: float = base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if b_ram else 1.0)
 	var to_a: float = base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if a_ram else 1.0)
 	var at := (pa + pb2) * 0.5
+	b.set_meta("last_harm", "rammed by " + a.display_name())
+	a.set_meta("last_harm", "rammed " + b.display_name())
 	b.damage_module(ib, to_b, 1.5, arena)
 	a.damage_module(ia, to_a, 1.5, arena)
 	arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
@@ -861,6 +863,38 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 
 
 # --- Jump drive -----------------------------------------------------------------------------
+
+## Cruising steers round asteroids on its own (QA 2026-12-09: a cruise into
+## a rock killed a shuttle from full hull with no warning). It looks
+## CRUISE_LOOKAHEAD seconds ahead along the velocity and pushes sideways.
+const CRUISE_LOOKAHEAD := 3.0
+const CRUISE_DODGE_ACCEL := 40.0
+
+
+static func _cruise_avoid(s: Node, arena: Node) -> void:
+	var spd: float = s.velocity.length()
+	if spd < 5.0 or not arena.has_method("rocks_near"):
+		return
+	var dir: Vector3 = s.velocity / spd
+	var reach: float = spd * CRUISE_LOOKAHEAD
+	var dt: float = s.get_physics_process_delta_time()
+	for rk in arena.rocks_near(s.global_position):
+		var rel: Vector3 = rk[0] - s.global_position
+		var ahead: float = rel.dot(dir)
+		if ahead <= 0.0 or ahead > reach + rk[1]:
+			continue
+		var side: Vector3 = rel - dir * ahead
+		var clear: float = rk[1] + s.radius + 6.0
+		if side.length() >= clear:
+			continue
+		var away: Vector3 = -side.normalized() if side.length() > 0.1 else dir.cross(Vector3.UP).normalized()
+		s.velocity += away * CRUISE_DODGE_ACCEL * dt
+		# Too close to swing round: shed speed too.
+		if ahead < spd * 1.0 + rk[1]:
+			s.velocity -= dir * CRUISE_DODGE_ACCEL * dt
+		s.jump_note = "Steering round an asteroid"
+		return
+
 
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
@@ -899,6 +933,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 			else:
 				s.jump_note = why
 	s.cruise = held and s.jump_charge <= 0.0
+	if s.cruise:
+		_cruise_avoid(s, arena)
 	if s.jump_charge <= 0.0:
 		return
 	var size_ok := can_jump_size(s)
