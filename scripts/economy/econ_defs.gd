@@ -31,6 +31,19 @@ const RECIPES := {
 	"cannon":   {"ferrite": 30, "lumen": 5},
 	"rocket":   {"ferrite": 20, "lumen": 5, "volatiles": 5},
 	"pd":       {"ferrite": 15, "lumen": 5},
+	# Prototype weapon variants: cheap ~0.6x the S part's value and a bit worse
+	# per value; M ~2.3x value for 2.5x damage, L ~5.5x for 6x (bigger is
+	# better per value, G's rule; scripts/dev/weapons_test.gd checks it).
+	"laser_lite": {"ferrite": 10, "lumen": 8},
+	"laser_m":  {"ferrite": 42, "lumen": 32},
+	"laser_l":  {"ferrite": 90, "lumen": 80},
+	"cannon_lite": {"ferrite": 20, "lumen": 4},
+	"cannon_m": {"ferrite": 74, "lumen": 10},
+	"cannon_l": {"ferrite": 182, "lumen": 22},
+	"rocket_lite": {"ferrite": 14, "lumen": 4, "volatiles": 3},
+	"rocket_m": {"ferrite": 50, "lumen": 12, "volatiles": 9},
+	"rocket_l": {"ferrite": 110, "lumen": 30, "volatiles": 24},
+	"pd_l":     {"ferrite": 40, "lumen": 15},
 	"clone":    {"ferrite": 20, "biomass": 20},
 	"medbay":   {"ferrite": 20, "biomass": 15},
 	"pod":      {"ferrite": 30, "lumen": 5, "volatiles": 5},
@@ -105,9 +118,17 @@ const SALVAGE_ENEMY := 0.35
 # --- Ammo -----------------------------------------------------------------------
 ## Cost per shot. Rockets are a placeholder in slice materials until Charge
 ## and Lumen exist (bible: 2 Charge + 4 Volatiles + 2 Lumen = 24 value).
+## Per volley. Bigger guns burn more (Cosmoteer: a deck cannon shell is 10
+## ammo); Defs.WEAPONS "ammo_mult" is the multiple of the S round.
 const AMMO := {
-	"cannon": {"name": "shell",  "cost": {"ferrite": 3, "volatiles": 2}},
-	"rocket": {"name": "rocket", "cost": {"ferrite": 6, "volatiles": 9}},
+	"cannon_lite": {"name": "shell",  "cost": {"ferrite": 2, "volatiles": 2}},
+	"cannon":   {"name": "shell",  "cost": {"ferrite": 3, "volatiles": 2}},
+	"cannon_m": {"name": "heavy shell", "cost": {"ferrite": 8, "volatiles": 5}},
+	"cannon_l": {"name": "deck shell", "cost": {"ferrite": 18, "volatiles": 12}},
+	"rocket_lite": {"name": "rocket", "cost": {"ferrite": 5, "volatiles": 7}},
+	"rocket":   {"name": "rocket", "cost": {"ferrite": 6, "volatiles": 9}},
+	"rocket_m": {"name": "missile salvo", "cost": {"ferrite": 15, "volatiles": 22}},
+	"rocket_l": {"name": "HE missile", "cost": {"ferrite": 36, "volatiles": 54}},
 }
 const MAGAZINE := 3
 ## Crew reload a launcher from the ship's own cargo this often.

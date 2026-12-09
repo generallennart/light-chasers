@@ -120,6 +120,7 @@ func _build_ui() -> void:
 	_swap.button_pressed = Net.settings.get("swap", false)
 	_swap.toggled.connect(func(on): Net.settings.swap = on; _refresh_fleet())
 	sk.add_child(_swap)
+	sk.add_child(_ff_box())
 	_fleet_info = Label.new()
 	_fleet_info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_fleet_info.modulate = Color(1, 1, 1, 0.7)
@@ -160,6 +161,12 @@ func _build_ui() -> void:
 	_economy.tooltip_text = "On: mine, refine, print ships, pay for ammo and jump fuel.\nOff: free rebuilds, like a skirmish."
 	_economy.item_selected.connect(func(i): Net.settings.economy = i == 0)
 	opts.add_child(_economy)
+	var fl := Label.new()
+	fl.text = "Friendly fire:"
+	opts.add_child(fl)
+	var ff := _ff_box()
+	ff.text = "On"
+	opts.add_child(ff)
 
 	var bd := _card(cards, Color("9aa4b8"), 1.0)
 	var builder := _big_button(bd, "BUILDER", Color("9aa4b8"), 28)
@@ -197,6 +204,23 @@ func _build_ui() -> void:
 	row.add_child(practice)
 	net.add_child(row)
 	_refresh_fleet()
+
+
+## Full friendly fire (G): your shots hit allies as easily as enemies. One
+## setting for every mode; both cards show the same box.
+var _ff_boxes: Array[CheckBox] = []
+
+func _ff_box() -> CheckBox:
+	var b := CheckBox.new()
+	b.text = "Friendly fire"
+	b.tooltip_text = "On: your shots hit allied ships too (aim lines warn you).\nOff: shots pass through allies."
+	b.button_pressed = bool(Net.settings.get("friendly_fire", true))
+	b.toggled.connect(func(on):
+		Net.settings.friendly_fire = on
+		for o in _ff_boxes:
+			o.set_pressed_no_signal(on))
+	_ff_boxes.append(b)
+	return b
 
 
 func _card(parent: Control, accent: Color, stretch: float) -> VBoxContainer:
@@ -361,6 +385,10 @@ func _handle_command_line() -> void:
 			_name_edit.text = a.trim_prefix("--name=")
 		elif a == "--galaxy":
 			Net.settings.mode = "galaxy"
+		elif a == "--no-ff":
+			Net.settings.friendly_fire = false
+			for o in _ff_boxes:
+				o.set_pressed_no_signal(false)
 		elif a == "--test-mode":
 			Net.settings.mode = "test"
 		elif a.begins_with("--teams="):

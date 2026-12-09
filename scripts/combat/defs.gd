@@ -38,7 +38,9 @@ const CP_MODES := [
 
 const MODULES := {
 	"hull":    {"hp": 85.0,  "color": Color("5a6273")},
-	"armor":   {"hp": 120.0, "color": Color("3b4250")},
+	# Armour soaks a flat amount off every hit (lasers barely scratch it) and
+	# costs a piercing shot ARMOR_PIERCE_COST of its pierce budget.
+	"armor":   {"hp": 120.0, "color": Color("3b4250"), "soak": 20.0},
 	"helm":    {"hp": 220.0,  "color": Color("4fc3f7"), "cp_supply": 10},
 	# Bigger command parts (bible: bridge, command deck). One tile for now;
 	# sturdier and they give a full crew enough control for big ships.
@@ -55,10 +57,25 @@ const MODULES := {
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
 	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(2, 1, 2), "outside": true},
+	# --- Prototype weapon families (Cosmoteer, translated; G 2026-12-08). Each
+	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
+	# are better per cell and per value. Numbers per shot are in WEAPONS.
 	"laser":   {"hp": 45.0,  "color": Color("ef5350"), "weapon": "laser", "cp": 3},
+	"laser_lite": {"hp": 32.0, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
+	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(1, 1, 2)},
+	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 2)},
 	"cannon":  {"hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
+	"cannon_lite": {"hp": 50.0, "color": Color("a0a0a0"), "weapon": "cannon_lite", "family": "cannon", "cp": 3},
+	"cannon_m": {"hp": 170.0, "color": Color("cfcfcf"), "weapon": "cannon_m", "family": "cannon", "cp": 6, "size": Vector3i(1, 1, 2)},
+	"cannon_l": {"hp": 450.0, "color": Color("e0e0e0"), "weapon": "cannon_l", "family": "cannon", "cp": 10, "size": Vector3i(2, 1, 2)},
 	"rocket":  {"hp": 50.0,  "color": Color("ffa726"), "weapon": "rocket", "cp": 5},
+	"rocket_lite": {"hp": 38.0, "color": Color("ffb74d"), "weapon": "rocket_lite", "family": "rocket", "cp": 3},
+	"rocket_m": {"hp": 130.0, "color": Color("fb8c00"), "weapon": "rocket_m", "family": "rocket", "cp": 6, "size": Vector3i(1, 1, 2)},
+	"rocket_l": {"hp": 380.0, "color": Color("ef6c00"), "weapon": "rocket_l", "family": "rocket", "cp": 10, "size": Vector3i(2, 1, 2)},
 	"pd":      {"hp": 40.0,  "color": Color("80cbc4"), "point_defense": true, "cp": 1},
+	# Flak: longer reach, hurts every missile, pod and probe near its burst.
+	"pd_l":    {"hp": 120.0, "color": Color("4db6ac"), "point_defense": true, "family": "pd", "cp": 3, "size": Vector3i(1, 1, 2),
+		"pd_range": 160.0, "pd_damage": 6.0, "pd_cooldown": 0.25, "pd_burst": 12.0},
 	"clone":   {"hp": 60.0,  "color": Color("cc79a7")},
 	"medbay":  {"hp": 60.0,  "color": Color("f48fb1")},
 	"pod":     {"hp": 70.0,  "color": Color("4db6ac"), "cp": 2},
@@ -75,22 +92,22 @@ const MODULES := {
 	"cargo":   {"hp": 60.0,  "color": Color("8d6e63")},
 	# --- Workstream D: weapons and ship systems (see scripts/combat/systems.gd).
 	# "size" is the bible footprint in cells (x, y up, z), as for the bridge.
-	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4},
-	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4},
-	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4},
-	"halberd": {"hp": 120.0, "color": Color("fff176"), "weapon": "halberd", "cp": 6, "size": Vector3i(1, 1, 3)},
-	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
-	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
-	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0},
-	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(3, 1, 3)},
-	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3},
-	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3},
-	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3},
-	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4},
-	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
-	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "repair_drone": true, "cp": 2},
-	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
-	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
+	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
+	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
+	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
+	"halberd": {"hp": 120.0, "color": Color("fff176"), "weapon": "halberd", "cp": 6, "size": Vector3i(1, 1, 3), "hidden": true},
+	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
+	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
+	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
+	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(3, 1, 3), "hidden": true},
+	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
+	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
+	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
+	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
+	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2, "hidden": true},
+	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "repair_drone": true, "cp": 2, "hidden": true},
+	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
+	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},
 	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 45, "cp": 0},
 	"jump_l":  {"hp": 200.0, "color": Color("9575cd"), "jump": 100000, "cp": 0, "size": Vector3i(2, 2, 2)},
 	# Base parts (scripts/economy/). A ship with a dock and no thrusters is a
@@ -103,16 +120,62 @@ const MODULES := {
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and
 ## Cosmoteer pacing: few shots, each one matters). charge = seconds to
 ## recharge; burst = shots per volley; damage is per shot.
+## Prototype families (Cosmoteer translated, G 2026-12-08). Extra keys:
+##   arc     half-angle of the firing cone in degrees around the gun's facing
+##           (Cosmoteer: blasters 190-200 deg, cannons 115, deck cannon 270);
+##           out of arc or blocked by your own parts = the gun holds its fire.
+##   pierce  parts a shot goes on through after the first (armour costs
+##           ARMOR_PIERCE_COST); every part crossed takes damage minus its soak.
+##   barrels synced shots side by side per burst shot (heavy laser).
+##   spread  radians of random error (cheap parts).
+##   look    projectile shape for the visuals: bolt, shell, missile, flak.
+## Lasers run on power (gun bank "fuel"); cannons and missiles also need ammo.
 const WEAPONS := {
+	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
+	"laser_lite": {"type": Dmg.LASER, "damage": 24.0, "burst": 2, "burst_gap": 0.14, "speed": 280.0,
+		"charge": 5.0, "range": 480.0, "fuel": 0.5, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"arc": 95.0, "pierce": 0, "spread": 0.02, "look": "bolt", "color": Color("ff5252")},
 	"laser":  {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.12, "speed": 300.0,
 		"charge": 5.0, "range": 560.0, "fuel": 0.8, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"color": Color("ff5252")},
+		"arc": 95.0, "pierce": 0, "look": "bolt", "color": Color("ff5252")},
+	# Heavy laser blaster: two synced barrels (Cosmoteer).
+	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 330.0,
+		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
+	# Lance: three heavy bolts that burn through a part each.
+	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 420.0,
+		"charge": 5.0, "range": 760.0, "fuel": 3.0, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"arc": 60.0, "pierce": 1, "look": "bolt", "size": [0.5, 10.0], "color": Color("ff5252")},
+	# CANNONS: slower shells that punch through parts, cost shells.
+	"cannon_lite": {"type": Dmg.BALLISTIC, "damage": 80.0, "burst": 1, "burst_gap": 0.0, "speed": 165.0,
+		"charge": 8.0, "range": 560.0, "fuel": 1.0, "dmg_vs_shield": 1.4, "splash": 1.0,
+		"arc": 57.0, "pierce": 0, "spread": 0.03, "look": "shell", "color": Color("fff3e0")},
 	"cannon": {"type": Dmg.BALLISTIC, "damage": 120.0, "burst": 1, "burst_gap": 0.0, "speed": 175.0,
 		"charge": 8.0, "range": 640.0, "fuel": 2.0, "dmg_vs_shield": 1.4, "splash": 1.5,
-		"color": Color("fff3e0")},
+		"arc": 57.0, "pierce": 1, "look": "shell", "color": Color("fff3e0")},
+	# Large cannon (Cosmoteer 2400 dmg, 7 m penetration).
+	"cannon_m": {"type": Dmg.BALLISTIC, "damage": 300.0, "burst": 1, "burst_gap": 0.0, "speed": 160.0,
+		"charge": 8.0, "range": 720.0, "fuel": 2.0, "dmg_vs_shield": 1.4, "splash": 1.5,
+		"arc": 50.0, "pierce": 2, "look": "shell", "size": [0.45, 1.8], "color": Color("fff3e0")},
+	# Deck cannon (Cosmoteer 7500 dmg, 270 deg, 10 ammo a shell): sits on top.
+	"cannon_l": {"type": Dmg.BALLISTIC, "damage": 720.0, "burst": 1, "burst_gap": 0.0, "speed": 135.0,
+		"charge": 8.0, "range": 820.0, "fuel": 3.5, "dmg_vs_shield": 1.4, "splash": 2.5,
+		"arc": 135.0, "pierce": 3, "look": "shell", "size": [0.7, 2.4], "color": Color("fff3e0")},
+	# MISSILES: slow, homing, big blasts; point defence shoots them down.
+	"rocket_lite": {"type": Dmg.ROCKET, "damage": 110.0, "burst": 1, "burst_gap": 0.0, "speed": 90.0,
+		"charge": 11.0, "range": 700.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 2.0,
+		"hp": 6.0, "arc": 70.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
 	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 75.0,
 		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.4, "hp": 10.0, "color": Color("ffab40")},
+		"homing": 1.4, "hp": 10.0, "arc": 90.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
+	# Missile rack: a salvo of three that saturates point defence.
+	"rocket_m": {"type": Dmg.ROCKET, "damage": 100.0, "burst": 3, "burst_gap": 0.22, "speed": 85.0,
+		"charge": 8.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 2.0,
+		"homing": 1.8, "hp": 6.0, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
+	# Heavy HE missile (Cosmoteer HE: 15000 dmg, 4 m blast): slow and tough.
+	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 55.0,
+		"charge": 11.0, "range": 1000.0, "fuel": 4.0, "dmg_vs_shield": 1.0, "splash": 3.0,
+		"homing": 1.0, "hp": 36.0, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.5, 2.6], "color": Color("ffab40")},
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
@@ -255,6 +318,16 @@ const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 const REACTOR_BLAST_RADIUS := 2.5
 const REACTOR_BLAST_DAMAGE := 150.0
 const PD_COOLDOWN := 0.35
+const PD_DAMAGE := 4.0
+## Piercing: armour uses up this many of a shot's pierce; a shot never deals
+## less than this share of its damage to a part, however thick the armour.
+const ARMOR_PIERCE_COST := 2
+const MIN_DAMAGE_SHARE := 0.15
+## Each further part a piercing shot crosses takes this share of the last.
+const PIERCE_FALLOFF := 0.7
+## Gun arcs are generous up and down (ships fight roughly level): the vertical
+## offset counts this much when checking the cone.
+const ARC_VERTICAL := 0.5
 
 ## Ship flight. Mass comes from module count.
 const BASE_TURN := 1.6

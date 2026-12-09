@@ -1,0 +1,257 @@
+class_name Gunnery
+## Near-final gunnery (Cosmoteer translated, G 2026-12-08): firing arcs that
+## your own parts block, piercing shots with flat armour soak, full friendly
+## fire and the aim prediction the views draw. Host and clients run the same
+## maths, so a gunner's HUD shows exactly what the host will do.
+##
+## Public (also reachable as ShipSystems.gun_dir / can_bear / predict_hit):
+##   gun_dir(ship, i) -> Vector3        ship-local facing of gun i
+##   arc_deg(type) -> float             half-angle of its cone
+##   can_bear(ship, i, dir) -> String   "" fires, "arc" out of arc, "blocked"
+##   predict_hit(ship, i, dir) -> Dictionary  {point, ship_id, module, ally,
+##       own_block, rock, shield, in_arc, enemy}
+##   bearing(ship, seat, aim) -> Vector2i  guns that can fire / guns of the seat
+
+const CELL := 3.0
+## Facings a builder can give a weapon (shields use the four sides).
+const DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "left": Vector3(-1, 0, 0),
+	"right": Vector3(1, 0, 0), "up": Vector3(0, 1, 0), "down": Vector3(0, -1, 0)}
+
+## The arena, set by CombatArena._ready (views call predict_hit without one).
+static var arena: Node = null
+
+
+static func friendly_fire() -> bool:
+	return bool(Net.settings.get("friendly_fire", true))
+
+
+static func weapon_of(s: Node, i: int) -> Dictionary:
+	var def: Dictionary = Defs.MODULES.get(s.types[i], {})
+	return Defs.WEAPONS.get(def.get("weapon", ""), {})
+
+
+static func arc_deg(type: String) -> float:
+	var def: Dictionary = Defs.MODULES.get(type, {})
+	return float(Defs.WEAPONS.get(def.get("weapon", ""), {}).get("arc", 180.0))
+
+
+## Ship-local facing of gun i: the builder's facing, else forward for pilot
+## guns and outward from the centre (snapped to a side) for gunner seats.
+static func gun_dir(s: Node, i: int) -> Vector3:
+	var f: String = s.facing_of[i] if i < s.facing_of.size() else ""
+	if DIRS.has(f):
+		return DIRS[f]
+	if i < s.seat_of.size() and s.seat_of[i] == "helm":
+		return DIRS.front
+	var c: Vector3 = s.cell_pos(i) / CELL
+	c.y = 0.0
+	if c.length() < 0.1:
+		return DIRS.front
+	return Vector3(signf(c.x), 0, 0) if absf(c.x) > absf(c.z) else Vector3(0, 0, signf(c.z))
+
+
+## True if a world direction lies inside gun i's cone (generous up and down).
+static func in_arc(s: Node, i: int, dir: Vector3) -> bool:
+	var arc := arc_deg(s.types[i])
+	if arc >= 180.0:
+		return true
+	var f := gun_dir(s, i)
+	var local: Vector3 = s.global_basis.inverse() * dir
+	if absf(f.y) < 0.5:
+		local.y *= Defs.ARC_VERTICAL
+	if local.length() < 0.0001:
+		return false
+	return f.angle_to(local.normalized()) <= deg_to_rad(arc) + 0.0001
+
+
+## First own part (alive, not a ghost, not the gun itself) a shot from gun i
+## along a world direction would run into, or -1.
+static func blocker(s: Node, i: int, dir: Vector3) -> int:
+	var own := {}
+	for c in s.cells_of(i):
+		own[c] = true
+	var from: Vector3 = s.cell_pos(i) / CELL
+	var d: Vector3 = (s.global_basis.inverse() * dir).normalized()
+	var reach: float = s.radius / CELL + 2.0
+	var t := 0.4
+	var last := Vector3i(9999, 9999, 9999)
+	while t < reach:
+		var p := from + d * t
+		t += 0.4
+		var c := Vector3i(roundi(p.x), roundi(p.y), roundi(p.z))
+		if c == last or own.has(c):
+			continue
+		last = c
+		var idx: int = s.cell_owner.get(c, -1)
+		if idx >= 0 and idx != i and s.hp[idx] > 0.0:
+			return idx
+	return -1
+
+
+## "" = gun i can fire along dir; "arc" = outside its cone; "blocked" = one of
+## our own parts is in the way (Cosmoteer: guns never shoot through you).
+static func can_bear(s: Node, i: int, dir: Vector3) -> String:
+	if dir.length() < 0.0001:
+		return "arc"
+	if not in_arc(s, i, dir):
+		return "arc"
+	if blocker(s, i, dir) >= 0:
+		return "blocked"
+	return ""
+
+
+## Direction a seat's guns are pointed this instant (world).
+static func seat_aim(s: Node, seat: String) -> Vector3:
+	return s._aim_for(seat)
+
+
+## Guns of a seat that could fire at its aim now, and the seat's guns in all.
+static func bearing(s: Node, seat: String, aim := Vector3.ZERO) -> Vector2i:
+	if aim == Vector3.ZERO:
+		aim = seat_aim(s, seat)
+	var n := 0
+	var ok := 0
+	for i in s.types.size():
+		if s.seat_of[i] != seat or s.hp[i] <= 0.0 or not Defs.MODULES[s.types[i]].has("weapon"):
+			continue
+		n += 1
+		if aim != Vector3.ZERO and can_bear(s, i, fire_dir(s, i, aim)) == "":
+			ok += 1
+	return Vector2i(ok, n)
+
+
+## The direction gun i actually fires for a seat's aim: pilot guns facing
+## forward fire straight ahead; a pilot gun facing elsewhere shoots at the
+## locked target (Cosmoteer's "fire at target").
+static func fire_dir(s: Node, i: int, aim: Vector3) -> Vector3:
+	if s.seat_of[i] != "helm":
+		return aim
+	if gun_dir(s, i) == DIRS.front:
+		return -s.global_basis.z
+	var a := arena
+	var t = a.ships.get(s.target_id) if a else null
+	if t != null and t.alive:
+		var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
+		return (t.global_position - muzzle).normalized()
+	return s.global_basis * gun_dir(s, i)
+
+
+## Where a shot from gun i along dir would land if nothing moved: the aim
+## line and the ally warning. Straight line, the gun's full range.
+static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
+	var w := weapon_of(s, i)
+	var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
+	var rng: float = w.get("range", 600.0)
+	dir = dir.normalized()
+	var out := {"point": muzzle + dir * rng, "ship_id": 0, "module": -1, "ally": false, "enemy": false,
+		"own_block": false, "rock": false, "shield": false, "in_arc": in_arc(s, i, dir)}
+	var b := blocker(s, i, dir)
+	if b >= 0:
+		out.own_block = true
+		out.point = s.global_transform * s.cell_pos(b)
+		out.ship_id = s.ship_id
+		out.module = b
+		return out
+	var best := rng
+	var a := arena
+	if a == null:
+		return out
+	for rk in a.rocks:
+		var hit := _ray_sphere(muzzle, dir, rk[0], rk[1])
+		if hit >= 0.0 and hit < best:
+			best = hit
+			out.rock = true
+			out.point = muzzle + dir * hit
+	for sid in a.ships:
+		var t = a.ships[sid]
+		if t == s or not t.alive:
+			continue
+		var enter := _ray_sphere(muzzle, dir, t.global_position, t.shield_radius())
+		if enter < 0.0 or enter >= best:
+			continue
+		var p := muzzle + dir * enter
+		var arc: int = t.shield_arc_for(p, ShipSystems.shield_min_frac(w))
+		var m := -1
+		var at := enter
+		if arc < 0:
+			var far: float = enter + 2.0 * t.shield_radius()
+			m = t.raycast_module(p, muzzle + dir * minf(far, rng))
+			if m < 0:
+				continue
+			at = muzzle.distance_to(t.global_transform * t.cell_pos(m))
+		if at >= best:
+			continue
+		best = at
+		out.rock = false
+		out.ship_id = sid
+		out.module = m
+		out.shield = arc >= 0
+		out.ally = t.team == s.team
+		out.enemy = t.team != s.team
+		out.point = p if arc >= 0 else t.global_transform * t.cell_pos(m)
+	return out
+
+
+## Distance along a ray to a sphere (or 0 if inside), -1 on a miss.
+static func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
+	var oc := o - c
+	var b := oc.dot(d)
+	var cc := oc.length_squared() - r * r
+	if cc <= 0.0:
+		return 0.0
+	var disc := b * b - cc
+	if disc < 0.0 or b > 0.0:
+		return -1.0
+	return -b - sqrt(disc)
+
+
+## A shot reaches a ship's hull: hit the first part, then pierce on through
+## the line, each part taking the hit less its armour soak. Returns
+## [[module, damage dealt, destroyed], ...] in order.
+static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: Dictionary, a: Node) -> Array:
+	var hits := []
+	var budget: int = int(w.get("pierce", 0))
+	var dmg: float = w.damage
+	var m := first
+	var seen := {}
+	var local_dir: Vector3 = (s.global_basis.inverse() * vel_dir).normalized()
+	var p: Vector3 = s.cell_pos(first) / CELL
+	while m >= 0:
+		seen[m] = true
+		var soak: float = Defs.MODULES[s.types[m]].get("soak", 0.0)
+		var deal := maxf(dmg - soak, dmg * Defs.MIN_DAMAGE_SHARE)
+		var before: float = s.hp[m]
+		s._hurt(m, deal, a)
+		hits.append([m, before - s.hp[m], s.hp[m] <= 0.0])
+		budget -= Defs.ARMOR_PIERCE_COST if soak > 0.0 else 1
+		if budget < 0:
+			break
+		dmg *= Defs.PIERCE_FALLOFF
+		# Next part along the line.
+		var nxt := -1
+		var t := 0.4
+		while t < s.radius / CELL + 2.0:
+			var q := p + local_dir * t
+			t += 0.4
+			var c := Vector3i(roundi(q.x), roundi(q.y), roundi(q.z))
+			var idx: int = s.cell_owner.get(c, -1)
+			if idx >= 0 and not seen.has(idx) and s.hp[idx] > 0.0:
+				nxt = idx
+				p = q
+				break
+		m = nxt
+	# Splash where the shot stops (soaked by armour too).
+	var last: int = hits[-1][0] if hits else first
+	var splash: float = w.get("splash", 0.0)
+	if splash > 0.0:
+		var center: Vector3 = s.cell_pos(last) / CELL
+		for j in s.cells.size():
+			if seen.has(j) or s.hp[j] <= 0.0:
+				continue
+			var d: float = (s.cell_pos(j) / CELL).distance_to(center)
+			if d <= splash:
+				var raw: float = w.damage * 0.5 * (1.0 - d / (splash + 0.01))
+				var soak2: float = Defs.MODULES[s.types[j]].get("soak", 0.0)
+				s._hurt(j, maxf(raw - soak2, raw * Defs.MIN_DAMAGE_SHARE), a)
+	s._check_destroyed(a)
+	return hits
