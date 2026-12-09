@@ -38,6 +38,9 @@ jobs:
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
 
+      - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
+        run: timeout 150 godot --headless --path . -- --offline --spectate --weapons-test
+
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
 
