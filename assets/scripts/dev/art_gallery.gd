@@ -35,6 +35,7 @@ func _ready() -> void:
 		"shots": _shots()
 		"crew": _crew()
 		"poses": _poses()
+		"station": _station()
 		"room": _room()
 		"cutaway": _cutaway()
 		"icons": _icons()
@@ -245,6 +246,20 @@ func _crew() -> void:
 	cam.position = Vector3(0, 0.6, 5.2)
 	cam.look_at(Vector3(0, 0, 0))
 	cam.fov = 50
+
+
+func _station() -> void:
+	WorldArt.build(root3d, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.6, 0.6)})
+	var st := StationArt.merchant()
+	root3d.add_child(st)
+	var d := 150.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dist="):
+			d = float(a.substr(7))
+	cam.position = Vector3(0.5, 0.35, 1.0).normalized() * d
+	cam.look_at(Vector3.ZERO)
+	cam.fov = 50
+	cam.far = 20000
 
 
 func _poses() -> void:
