@@ -28,6 +28,13 @@ var planet_at := Vector3.ZERO
 var min_r := 0.0
 var plunge := false        # --plunge: fall straight into the hole (InfallView inside)
 var infall: InfallView = null
+var hero := 0              # --hero=1|2: a slow showcase shot of a big ship in front of the hole
+var design := "Ranger"     # --design=Vanguard
+var still_at := -1.0       # --still=0.5 --out=/tmp/x.png: save one frame at that time fraction, quit
+var still_out := ""
+var hero_d := 0.0
+var hero_axis := Vector3.BACK  # camera side of the hole (horizontal)
+var hero_yaw := 0.0       # --hero-yaw=0.6: turn the ship for a three-quarter view
 
 
 func _ready() -> void:
@@ -42,6 +49,14 @@ func _ready() -> void:
 			close = float(a.substr(8))
 		elif a == "--plunge":
 			plunge = true
+		elif a.begins_with("--hero="):
+			hero = int(a.substr(7))
+		elif a.begins_with("--design="):
+			design = a.substr(9)
+		elif a.begins_with("--still="):
+			still_at = float(a.substr(8))
+		elif a.begins_with("--out="):
+			still_out = a.substr(6)
 	ArtFx.quality = 2
 	s = _system(type)
 	var t0: Dictionary = ST.T[type]
@@ -78,7 +93,7 @@ func _ready() -> void:
 	cam.far = 400000.0
 	add_child(cam)
 	cam.make_current()
-	ship = _ship("Ranger")
+	ship = _ship(design)
 	_plan()
 
 
@@ -221,9 +236,93 @@ func _plunge(u: float) -> void:
 		infall.fixed_u = (u - 0.45) / 0.55
 
 
+## --hero: the camera sits a little above the disc plane, well out, so the
+## whole lensed ring fills the frame; a big ship glides across close to the
+## camera toward the hole. 1 = wide side pass, 2 = from behind, over the disc.
+func _hero(u: float) -> void:
+	var st := Gen.star_of(s)
+	var D := float(st.heat) * 2.2 * hero_d
+	var e := u
+	var size := 60.0
+	if ship.has_method("radius"):
+		size = ship.radius()
+	elif "radius" in ship:
+		size = float(ship.radius)
+	var pos: Vector3
+	var cp: Vector3
+	var look_at := Vector3.ZERO
+	if hero == 1:
+		var view := (hero_axis * cos(deg_to_rad(11.0)) + Vector3.UP * sin(deg_to_rad(11.0))).normalized()
+		var cam_f := -view
+		var right := cam_f.cross(Vector3.UP).normalized()
+		cp = view * D + right * D * 0.03 * (e - 0.5)
+		var up := right.cross(cam_f).normalized()
+		# Starts close at the lower right, three-quarter view, and glides
+		# off toward the hole, shrinking against the ring.
+		var fwd := (cam_f + right * -0.28 + up * 0.04).normalized()
+		pos = cp + cam_f * size * 2.7 + right * size * 1.0 - up * size * 0.5 + fwd * size * e * 3.2
+		ship.position = pos
+		ship.look_at(pos + fwd, Vector3.UP)
+		ship.rotate_y(hero_yaw)
+		look_at = cp + cam_f * D
+	else:
+		var a := 0.9 - e * 0.25
+		var h := deg_to_rad(6.0)
+		var dir := Vector3(sin(a), sin(h), cos(a)).normalized()
+		pos = dir * D * (1.0 - e * 0.25)
+		var fwd2 := (-dir + Vector3(cos(a), 0.0, -sin(a)) * 0.15).normalized()
+		ship.position = pos
+		ship.look_at(pos + fwd2, Vector3.UP)
+		cp = pos - fwd2 * size * 5.0 + Vector3.UP * size * 1.4
+		look_at = Vector3.ZERO.lerp(pos, 0.15)
+	cam.position = cp
+	cam.look_at(look_at, Vector3.UP)
+
+
 func _process(delta: float) -> void:
 	t += delta
 	var u := clampf(t / secs, 0.0, 1.0)
+	if hero > 0:
+		if hero_d == 0.0:
+			hero_d = 1.0
+			# The disc lights the hull: warm key from the hole, cool sky fill.
+			var key := DirectionalLight3D.new()
+			key.light_color = Color(1.0, 0.82, 0.6)
+			key.light_energy = 1.3
+			add_child(key)
+			key.look_at_from_position(Vector3.ZERO, Vector3(0.3, 0.6, 1.0), Vector3.UP)
+			var fill := DirectionalLight3D.new()
+			fill.light_color = Color(0.55, 0.65, 1.0)
+			fill.light_energy = 0.45
+			add_child(fill)
+			fill.look_at_from_position(Vector3.ZERO, Vector3(-0.6, -0.2, -0.5), Vector3.UP)
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--hero-d="):
+					hero_d = float(a.substr(9))
+				elif a.begins_with("--hero-yaw="):
+					hero_yaw = float(a.substr(11))
+			# Look along the sky's galaxy band, so the bright band and its dust
+			# lanes run behind the hole for the lens to bend.
+			for env in find_children("*", "WorldEnvironment", true, false):
+				var sm := (env as WorldEnvironment).environment.sky.sky_material as ShaderMaterial
+				if sm:
+					var bd: Vector3 = sm.get_shader_parameter("band_dir")
+					var f := bd.normalized().cross(Vector3.UP)
+					if f.length() > 0.05:
+						hero_axis = f.normalized()
+		if still_at >= 0.0:
+			u = still_at
+		_hero(u)
+		for c in comps:
+			var fp := Gen.feature_pos(c[1], 1200.0 + t)
+			c[0].position = fp
+			PhenomenaArt.update_companion(c[0], c[1], fp, 1200.0 + t, float(Gen.star_of(s).heat), cn)
+		if still_at >= 0.0 and t > 2.5:
+			get_viewport().get_texture().get_image().save_png(still_out)
+			get_tree().quit()
+		if t >= secs:
+			get_tree().quit()
+		return
 	if plunge:
 		_plunge(u)
 		if cn.get_node_or_null("Jet0"):

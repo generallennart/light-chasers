@@ -128,6 +128,15 @@ vec3 outflow(vec3 p, float r, float dt) {
 	return col * (dens * fall * 1.1 + burst * 1.3 * (0.4 + 0.6 * t)) * dt * brightness * 0.3;
 }
 
+
+// Compatibility's screen copy reads back with its darkest tones crushed
+// (measured: about 0.03 lost near black, none above ~0.15), which painted a
+// dark halo round every hole. Lift the darks back so the lensed sky matches
+// the sky round it.
+vec3 lift(vec3 c) {
+	return c + 0.03 * (1.0 - smoothstep(0.0, 0.16, c));
+}
+
 // Disc emission at point q (in rs, disc plane), seen along direction d.
 vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float r = length(q);
@@ -139,7 +148,9 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	vec3 ay = cross(n, ax);
 	float ang = atan(dot(q, ay), dot(q, ax));
 	// Inner parts orbit faster (Kepler): streaks wind up into spirals.
-	float rot = ang + TIME * spin * pow(disc_in / r, 1.5) * 3.0;
+	// Matter moves the way the hole spins (+ about n, as the Doppler side,
+	// frame dragging and the companion's stream do): pattern angle grows.
+	float rot = ang - TIME * spin * pow(disc_in / r, 1.5) * 3.0;
 	float a1 = rot / 6.2831853;
 	// A white hole runs backwards: matter pours OUT along unwinding arms.
 	float rr = white ? r - TIME * 0.9 : r;
@@ -164,6 +175,9 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float lum = brightness * t * (0.35 + streak) * dop * dop * edge_in;
 	float a = clamp((0.35 + 0.65 * streak) * edge_in * edge_out * (0.55 + 0.45 * t) * arm, 0.0, 0.95);
 	lum *= 0.4 + 0.6 * arm;
+	// Cool outer gas is thin and faint: it glows a little but hides little,
+	// or the whole outer disc reads as a dark halo over the sky.
+	a *= mix(0.12, 1.0, smoothstep(0.08, 0.55, t));
 	if (kill_line > 0.0) {
 		float kl = 1.0 - smoothstep(0.0, 0.06, abs(r - kill_line));
 		col = mix(col, vec3(1.0), kl * 0.6);
@@ -257,14 +271,14 @@ void fragment() {
 		vec2 off = max(max(-suv, suv - 1.0), vec2(0.0));
 		float inside = clip.w > 0.0 ? 1.0 - smoothstep(0.0, 0.08, max(off.x, off.y)) : 0.0;
 		suv = clamp(suv, vec2(0.001), vec2(0.999));
-		vec3 own = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
+		vec3 own = lift(textureLod(screen_tex, SCREEN_UV, 0.0).rgb);
 		// Only what lies BEHIND the hole is lensed: a ship or star in front
 		// of it is seen straight, and never used as a lensed source.
 		if (lin_depth(SCREEN_UV, INV_PROJECTION_MATRIX) < hole_depth) {
 			fade = 0.0;
 		}
 		bool ok = lin_depth(suv, INV_PROJECTION_MATRIX) >= hole_depth;
-		vec3 bent = ok ? mix(own, textureLod(screen_tex, suv, 0.0).rgb, inside) : own;
+		vec3 bent = ok ? mix(own, lift(textureLod(screen_tex, suv, 0.0).rgb), inside) : own;
 		bg = swallowed ? vec3(0.0) : bent;
 	}
 	vec3 disc_col = alpha > 0.001 ? acc / alpha : vec3(0.0);
