@@ -887,6 +887,8 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 	var nj := nearest_jump(ship.global_position)
 	if nj[0] < 0:
 		return "No jump lanes here"
+	if phenomena != null and phenomena.jumps_eaten(system(nj[0])):
+		return "The jump point to %s is gone: its black hole swallowed it" % system(nj[0]).name
 	if nj[1] > JUMP_RANGE and system(system_of(ship.global_position)).has("tangle"):
 		var bs := tangle_beacons(ship.global_position)
 		if not bs.is_empty():
