@@ -531,6 +531,8 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	var r := float(st.r)
 	var body := MeshInstance3D.new()
 	body.mesh = _fine_sphere()
+	if ty == "strange":
+		return _strange_star(n, body, st, col, seed, sys, star_index)
 	var m := ShaderMaterial.new()
 	m.shader = STAR_SURFACE
 	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
@@ -574,6 +576,105 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		var hb := glow(r, float(st.heat) * 1.15, col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
+		n.add_child(hb)
+	return n
+
+
+## Glittering grains of strange matter filling radius r: they wink as they
+## tumble, drift and swirl slowly round the swarm's centre.
+static func strangelet_swarm(r: float, seed := 0) -> Node3D:
+	var p := CPUParticles3D.new()
+	p.name = "Strangelets"
+	p.amount = 650
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.randomness = 1.0
+	p.local_coords = true
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = r * 0.85
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 180.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = r * 0.004
+	p.initial_velocity_max = r * 0.012
+	p.tangential_accel_min = r * 0.002
+	p.tangential_accel_max = r * 0.006
+	p.scale_amount_min = r * 0.01
+	p.scale_amount_max = r * 0.03
+	p.seed = seed
+	p.use_fixed_seed = true
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	p.mesh = q
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.disable_fog = true
+	m.no_depth_test = false
+	m.albedo_texture = _spark_tex()
+	p.material_override = m
+	# Wink: dark -> sharp flash -> dark, a few times in a life.
+	var gr := Gradient.new()
+	gr.offsets = PackedFloat32Array([0.0, 0.2, 0.26, 0.32, 0.6, 0.66, 0.72, 1.0])
+	gr.colors = PackedColorArray([Color(0, 0, 0), Color(0.25, 0.2, 0.35), Color(1.0, 0.92, 1.0), Color(0.2, 0.16, 0.3),
+		Color(0.25, 0.2, 0.35), Color(0.85, 0.95, 1.0), Color(0.2, 0.18, 0.3), Color(0, 0, 0)])
+	p.color_ramp = gr
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3.ONE * -r * 1.2, Vector3.ONE * r * 2.4)
+	return p
+
+
+static var _spark: ImageTexture
+## A four-point glint (a hard core with thin spikes), white on black.
+static func _spark_tex() -> ImageTexture:
+	if _spark:
+		return _spark
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var u := (x + 0.5) / n * 2.0 - 1.0
+			var v := (y + 0.5) / n * 2.0 - 1.0
+			var d := sqrt(u * u + v * v)
+			var core := exp(-d * d / 0.012)
+			var spikes := exp(-absf(u) * 40.0) * exp(-absf(v) * 3.0) + exp(-absf(v) * 40.0) * exp(-absf(u) * 3.0)
+			var a := clampf(core + spikes * 0.6, 0.0, 1.0) * clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(a, a, a, a))
+	_spark = ImageTexture.create_from_image(img)
+	return _spark
+
+
+const STRANGE_SURFACE := preload("res://assets/shaders/strange_surface.gdshader")
+
+
+## A strange quark star: a blazing crystal, not a ball of gas (no corona
+## rays, no boiling, a hard limb); a tight cold-white glow; the space round
+## it bends like round any star.
+static func _strange_star(n: Node3D, body: MeshInstance3D, st: Dictionary, col: Color, seed: int, sys: Dictionary, star_index: int) -> Node3D:
+	var r := float(st.r)
+	var m := ShaderMaterial.new()
+	m.shader = STRANGE_SURFACE
+	m.set_shader_parameter("tint", Vector3(0.92, 0.88, 1.0))
+	m.set_shader_parameter("seed", float(seed % 37))
+	body.material_override = m
+	body.scale = Vector3.ONE * r
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(body)
+	n.add_child(lens_warp(r, r * 3.2, r * 0.4))
+	if not sys.is_empty():
+		var act := StarActivity.make_for(sys, star_index, Color(0.85, 0.75, 1.0))
+		act.scale = Vector3.ONE * r
+		n.add_child(act)
+	var g := glow(r, maxf(float(st.kill), r) * 1.4, Color(0.9, 0.88, 1.0), 0.22)
+	(g.material_override as ShaderMaterial).set_shader_parameter("rays", 0.0)
+	n.add_child(g)
+	if float(st.heat) > float(st.kill):
+		var hb := glow(r, float(st.heat) * 1.15, Color(0.8, 0.75, 1.0), 0.12)
+		hb.name = "HeatHaze"
+		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.0)
 		n.add_child(hb)
 	return n
 
@@ -828,7 +929,10 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				n.add_child(hulk)
 			n.add_child(label("DERELICTS" + (" · drones?" if f.get("drones", false) else ""), Vector3(0, f.radius * 0.6 + 60.0, 0), Color(0.8, 0.78, 0.72)))
 		"strangelet":
-			n.add_child(volume(f.radius, Color(0.85, 0.55, 0.8), 0.45, {"cells": 9.0, "speed": 0.05, "seed": seed}))
+			# Not a gas cloud (G: "way too normal"): a swarm of glittering
+			# grains of strange matter, winking as they turn, over a thin haze.
+			n.add_child(volume(f.radius, Color(0.75, 0.6, 0.85), 0.14, {"cells": 9.0, "speed": 0.05, "seed": seed}))
+			n.add_child(strangelet_swarm(float(f.radius), int(seed * 100.0)))
 			n.add_child(label("STRANGELETS", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
