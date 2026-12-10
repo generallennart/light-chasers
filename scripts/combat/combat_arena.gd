@@ -73,6 +73,15 @@ func _ready() -> void:
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
+	if DisplayServer.get_name() != "headless":
+		var shake_late: Node = load("res://scripts/combat/camera_shake.gd").new()
+		shake_late.process_priority = 1000
+		var shake_early: Node = load("res://scripts/combat/camera_shake.gd").new()
+		shake_early.late = false
+		shake_early.partner = shake_late
+		shake_early.process_priority = -1000
+		add_child(shake_late)
+		add_child(shake_early)
 	_fx_root = Node3D.new()
 	_fx_root.name = "Fx"
 	add_child(_fx_root)
@@ -1681,8 +1690,14 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 		# Missiles home on the PART the shooter aimed at (G Q20).
 		if aim_ship == ship.target_id:
 			module = ship.target_module
+	var life: float = w.range / Clarity.speed(w)
+	if w.has("launch"):
+		# Missiles leave the launcher slowly and light their motor after a beat.
+		vel = vel.normalized() * Clarity.speed(w) * float(w.launch)
+		var ramp: float = Clarity.speed(w) * (1.0 - float(w.launch)) / maxf(1.0, float(w.get("accel", 1.0)))
+		life += float(w.get("ignite", 0.0)) * (1.0 - float(w.launch)) + ramp * 0.5
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
-		"owner": ship.ship_id, "seat": seat, "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
+		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
 
@@ -1700,7 +1715,25 @@ func _nearest_enemy(team: int, pos: Vector3) -> int:
 	return best
 
 
+## Salvage chunks still drifting after breaking off (host): keeps
+## economy.wrecks[id].pos on the chunk, the same maths as WreckChunk.
+var drifting_wrecks: Array = []
+
+
+func _step_drifting_wrecks(delta: float) -> void:
+	if drifting_wrecks.is_empty() or Economy.current == null:
+		return
+	for d in drifting_wrecks.duplicate():
+		d.t += delta
+		var w = Economy.current.wrecks.get(d.id)
+		if w == null or d.t > 30.0:
+			drifting_wrecks.erase(d)
+			continue
+		w.pos = WreckChunk.drift_pos(d.p0, d.vel, d.t)
+
+
 func _step_projectiles(delta: float) -> void:
+	_step_drifting_wrecks(delta)
 	for id in _projectiles.keys():
 		var p: Dictionary = _projectiles[id]
 		var w: Dictionary = Defs.WEAPONS[p.weapon]
@@ -1766,8 +1799,12 @@ func _step_projectiles(delta: float) -> void:
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
+					var entry = s.hull_entry(from, to + p.vel.normalized() * s.CELL)
 					for h in hits:
-						_impact.rpc(s.global_transform * s.cell_pos(h[0]), IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
+						var at: Vector3 = s.global_transform * s.cell_pos(h[0])
+						if h == hits[0] and entry != null:
+							at = entry   # the flash sits on the hull surface, where the shot struck
+						_impact.rpc(at, IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
 							h[1], h[2])
 					_tell_shooters(p.owner, sid, 0)
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
@@ -1899,9 +1936,25 @@ func _shot_interactions(delta: float) -> void:
 
 
 func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
-	if not w.has("homing") or not ships.has(p.target):
+	if not w.has("accel") and not w.has("homing"):
 		return
-	p.vel = steer_missile(ships[p.target], int(p.get("module", -1)), p.pos, p.vel, w, delta)
+	p["age"] = float(p.get("age", 0.0)) + delta
+	p.vel = missile_step(ships.get(p.target), int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age)
+
+
+## One step of Cosmoteer-style missile flight, the same on host and peers:
+## the launcher kicks the missile out slowly ("launch" share of top speed),
+## it coasts straight for "ignite" seconds, then the motor lights, it
+## accelerates ("accel" m/s2) to top speed and curves onto the aimed part.
+static func missile_step(t, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float, age: float) -> Vector3:
+	if age < float(w.get("ignite", 0.0)):
+		return vel
+	var v := vel
+	if w.has("homing") and t != null and is_instance_valid(t) and t.alive:
+		v = steer_missile(t, module, pos, vel, w, delta)
+	var top: float = Clarity.speed(w)
+	var spd := minf(top, v.length() + float(w.get("accel", 0.0)) * Net.settings.get("shot_speed", 1.0) * delta)
+	return v.normalized() * spd
 
 
 ## Cosmoteer-style missile flight (G Q20): constant speed, the nose turns
@@ -1912,7 +1965,8 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	var aim: Vector3 = t.global_position
 	if module >= 0 and module < t.hp.size() and t.hp[module] > 0.0:
 		aim = t.global_transform * t.cell_pos(module)
-	var speed: float = Clarity.speed(w)
+	# Keeps the missile's current speed (missile_step accelerates it).
+	var speed: float = vel.length() if vel.length() > 0.1 else Clarity.speed(w)
 	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
 	var want: Vector3 = (aim - pos).normalized()
 	var ang := cur.angle_to(want)
@@ -1981,6 +2035,8 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var big := 1.6 if rel == REL_ME else 1.0
 	var m := ShotLook.make(weapon, col, big)
 	m.position = pos
+	m.set_meta("lp", pos)
+	m.set_meta("team", team)
 	m.set_meta("vel", vel)
 	m.set_meta("weapon", weapon)
 	m.set_meta("target", target)
@@ -1997,23 +2053,98 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 @rpc("authority", "call_local", "reliable")
 func _end_proj_visual(id: int) -> void:
 	var m = _proj_nodes.get(id)
-	if m:
-		m.queue_free()
-		_proj_nodes.erase(id)
+	if m == null:
+		return
+	# A shot that ends on a ship: put its nose on the surface and let the
+	# tail run in (one or two frames), instead of vanishing short of it or
+	# being drawn through it.
+	if not m.get_meta("stopped", false):
+		var lp: Vector3 = m.get_meta("lp", m.position)
+		var vel: Vector3 = m.get_meta("vel")
+		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")])
+		if stop != null:
+			m.set_meta("lp", stop)
+			m.set_meta("stopped", true)
+	if m.get_meta("stopped", false):
+		m.set_meta("ended", true)
+		return
+	m.queue_free()
+	_proj_nodes.erase(id)
 
 
+## Shot visuals fly on every peer with the same maths as the host. The
+## mesh trails BEHIND the shot's true position (its nose is the shot), and
+## the moment the shot reaches a hull or shield surface the nose stops there
+## and the tail catches up, so nothing is ever drawn passing through a ship
+## (G 2026-12-09: "the shots fly a bit through the enemy").
 func _step_projectile_visuals(delta: float) -> void:
+	var done: Array = []
 	for id in _proj_nodes:
 		var m: MeshInstance3D = _proj_nodes[id]
 		var vel: Vector3 = m.get_meta("vel")
 		var w: Dictionary = Defs.WEAPONS[m.get_meta("weapon")]
-		if w.has("homing") and ships.has(m.get_meta("target")):
-			vel = steer_missile(ships[m.get_meta("target")], int(m.get_meta("module", -1)), m.position, vel, w, delta)
-			m.set_meta("vel", vel)
-		m.position += vel * delta
-		if vel.length() > 0.1 and absf(vel.normalized().dot(Vector3.UP)) < 0.99:
-			m.look_at(m.position + vel, Vector3.UP)
-			m.rotate_object_local(Vector3.RIGHT, PI / 2)
+		var lp: Vector3 = m.get_meta("lp", m.position)
+		if not m.has_meta("tip0"):
+			m.set_meta("tip0", m.get_aabb().size.y * 0.5)
+		var tip0: float = m.get_meta("tip0")
+		var tip: float = m.get_meta("tip", tip0)
+		if m.get_meta("stopped", false):
+			tip = maxf(0.0, tip - maxf(vel.length(), 60.0) * delta)
+			m.visible = tip > 0.05
+			if not m.visible and m.get_meta("ended", false):
+				done.append(id)
+				continue
+		else:
+			if w.has("homing") or w.has("accel"):
+				var age: float = float(m.get_meta("age", 0.0)) + delta
+				m.set_meta("age", age)
+				vel = missile_step(ships.get(m.get_meta("target")), int(m.get_meta("module", -1)), lp, vel, w, delta, age)
+				m.set_meta("vel", vel)
+			var nxt: Vector3 = lp + vel * delta
+			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w)
+			if stop != null:
+				nxt = stop
+				m.set_meta("stopped", true)
+			lp = nxt
+			m.set_meta("lp", lp)
+		m.set_meta("tip", tip)
+		if vel.length() > 0.1:
+			var dir: Vector3 = vel.normalized()
+			m.position = lp - dir * tip
+			if absf(dir.dot(Vector3.UP)) < 0.99:
+				m.look_at(m.position + vel, Vector3.UP)
+				m.rotate_object_local(Vector3.RIGHT, PI / 2)
+			if tip0 > 0.01:
+				m.scale = Vector3(1.0, maxf(0.02, tip / tip0), 1.0)
+	for id in done:
+		_proj_nodes[id].queue_free()
+		_proj_nodes.erase(id)
+
+
+## Where a shot moving from a to b first meets a shield surface or a hull
+## part (null if it meets nothing). Display only: the host decides hits.
+func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary):
+	var best = null
+	var best_d := INF
+	for sid in ships:
+		var s = ships[sid]
+		if not s.alive or s.ship_id == owner or (s.team == team and not Gunnery.friendly_fire()):
+			continue
+		var c := Geometry3D.get_closest_point_to_segment(s.global_position, a, b)
+		var d := c.distance_to(s.global_position)
+		if d > s.shield_radius():
+			continue
+		var sb: Array = s.shield_blocks(a, b, ShipSystems.shield_min_frac(w))
+		if not sb.is_empty() and a.distance_to(sb[0].point) < best_d:
+			best = sb[0].point
+			best_d = a.distance_to(best)
+			continue
+		if d <= s.radius:
+			var e = s.hull_entry(a, b)
+			if e != null and a.distance_to(e) < best_d:
+				best = e
+				best_d = a.distance_to(e)
+	return best
 
 
 const IMPACT_HULL := 0
