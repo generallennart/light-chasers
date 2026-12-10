@@ -928,7 +928,10 @@ func eva_steer(dir: Vector3) -> void:
 func eva_enter() -> void:
 	if not multiplayer.is_server():
 		return
-	var peer := _sender()
+	eva_enter_as(_sender())
+
+
+func eva_enter_as(peer: int) -> void:
 	var e = evas.get(peer)
 	if e == null:
 		return
@@ -936,6 +939,18 @@ func eva_enter() -> void:
 	if ways.is_empty():
 		return
 	var w: Dictionary = ways[0]
+	if w.ship.team != e.team and w.hatch and not e.has("forcing"):
+		# G 2026-12-10: boarding by an enemy hatch takes a long, visible
+		# forced entry; you cannot fight back meanwhile. Defenders are told
+		# when it STARTS. Finishes in Eva.step, then comes back here.
+		var secs: float = Eva.FORCE_TIME * float(Eva.FORCE_RACE_MULT.get(str(crew[peer].get("race", "")), 1.0))
+		e["forcing"] = {"ship": w.ship.ship_id, "key": w.key, "t": 0.0, "need": secs}
+		var room := Interior.module_label(Defs.family(w.ship.types[Interior.tiles(w.ship)[w.tile][0]])).get_slice("\n", 0)
+		_warn_team(w.ship.team, "BOARDER", "Enemy is FORCING A HATCH into the %s (%d s)! Shoot them outside" % [room, ceili(secs)])
+		log_event("hatch_forcing", {"peer": peer, "ship": w.ship.display_name()})
+		return
+	if e.has("forcing") and float(e.forcing.t) < float(e.forcing.need):
+		return   # still working the hatch
 	evas.erase(peer)
 	crew[peer].erase("eva")
 	_put_on_foot(peer, w.ship.ship_id, Interior.tile_center(w.tile))
@@ -1000,7 +1015,8 @@ func _broadcast_evas(delta: float) -> void:
 	_eva_clock = 0.0
 	var view := {}
 	for peer in evas:
-		view[peer] = [evas[peer].pos, evas[peer].team, evas[peer].air]
+		var fz = evas[peer].get("forcing")
+		view[peer] = [evas[peer].pos, evas[peer].team, evas[peer].air, -1.0 if fz == null else float(fz.t) / float(fz.need)]
 	_eva_sync.rpc(view)
 
 
@@ -1029,6 +1045,29 @@ func _update_eva_nodes() -> void:
 		a.position = a.position.lerp(to, 0.5) if d.length() < 6.0 else to
 		if Vector2(d.x, d.z).length() > 0.05:
 			a.rotation.y = lerp_angle(a.rotation.y, atan2(-d.x, -d.z), 0.2)
+		# Forcing an enemy hatch: working pose and a big bar everyone sees.
+		var force: float = float(v[3]) if v.size() > 3 else -1.0
+		var body: Node3D = a.get_node_or_null("Body")
+		if body:
+			RoomArt.crew_pose(body, "work" if force >= 0.0 else "idle", 0.0, Time.get_ticks_msec() / 1000.0)
+		var tag: Label3D = a.get_node_or_null("ForceTag")
+		if force >= 0.0:
+			if tag == null:
+				tag = Label3D.new()
+				tag.name = "ForceTag"
+				tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				tag.no_depth_test = true
+				tag.font_size = 40
+				tag.pixel_size = 0.01
+				tag.outline_size = 10
+				tag.modulate = Color("f0e442")
+				tag.position = Vector3(0, 2.6, 0)
+				a.add_child(tag)
+			var n := 10
+			var filled := roundi(force * n)
+			tag.text = "FORCING HATCH\n" + "#".repeat(filled) + "-".repeat(n - filled)
+		elif tag:
+			tag.queue_free()
 
 
 func eva_node(peer: int) -> Node3D:
@@ -2171,6 +2210,16 @@ func point_defense(ship: Node, module: int) -> float:
 			if dd < rng and dd < best:
 				best = dd
 				at = pod.pos
+	# Enemy crew outside (forcing a hatch, or just floating close): one hit kills.
+	var suit := -1
+	for peer in evas:
+		var ev: Dictionary = evas[peer]
+		if ev.team != ship.team:
+			var dd := origin.distance_to(ev.pos)
+			if dd < rng and dd < best:
+				best = dd
+				at = ev.pos
+				suit = peer
 	if best == INF:
 		return 0.0
 	var reach := maxf(burst, 0.5)
@@ -2184,6 +2233,9 @@ func point_defense(ship: Node, module: int) -> float:
 		var pod: Dictionary = _pods[peer]
 		if pod.team != ship.team and pod.pos.distance_to(at) <= reach:
 			pod.hp -= dmg
+	if suit >= 0:
+		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
+		eva_dies(suit)
 	_tracer_fx.rpc(origin, at)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
@@ -3117,6 +3169,10 @@ func _run_crew_test() -> void:
 			enemy.doors[ek] = Interior.DOOR_CLOSED
 			eva_start(1, Eva.hatch_outside(enemy, ek), enemy.velocity)
 			eva_enter()
+			if crew[1].walk == enemy.ship_id:
+				fails.append("an enemy hatch lets you in at once (G: long forced entry)")
+			for k8 in 60 * int(Eva.FORCE_TIME + 1.0):
+				Eva.step(self, 1.0 / 60.0)
 			if crew[1].walk != enemy.ship_id:
 				fails.append("could not get into an enemy ship by its hatch")
 			elif enemy.doors[ek] != Interior.DOOR_OPEN:
@@ -3268,6 +3324,17 @@ func _take_screenshots(prefix: String) -> void:
 										controller.teleport(at6)
 										avatar_pos[me] = [sh.ship_id, at6, 0.0, ""]
 									break
+					# --shot-force: start forcing the nearest enemy ship's hatch.
+					if "--shot-force" in OS.get_cmdline_user_args():
+						for id9 in ships:
+							var en9 = ships[id9]
+							if en9.team != sh.team and en9.alive:
+								for k9 in en9.doors:
+									if Interior.is_hatch(k9):
+										eva_start(me, Eva.hatch_outside(en9, k9), en9.velocity)
+										eva_enter_as(me)
+										break
+								break
 					# --shot-eva: float outside the first hatch (going-outside shots).
 					if "--shot-eva" in OS.get_cmdline_user_args():
 						for k5 in sh.doors:
