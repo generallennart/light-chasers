@@ -109,7 +109,7 @@ func _process(delta: float) -> void:
 	var mute := 1.0
 	if Time.get_ticks_msec() / 1000.0 - float(_infall[1]) < 0.5:
 		var u: float = _infall[0]
-		mute = (1.0 - 0.7 * smoothstep(0.0, 0.5, u)) * (1.0 - smoothstep(0.9, 0.99, u))
+		mute = (1.0 - 0.9 * smoothstep(0.0, 0.3, u)) * (1.0 - smoothstep(0.88, 0.92, u))
 	var now_ms := Time.get_ticks_msec()
 	var duck_to := 0.0
 	if now_ms - Sfx.combat_ms < 2000:
@@ -156,7 +156,9 @@ func _measure(L: Vector3) -> Dictionary:
 			continue
 		var d: float = L.distance_to(h.pos)
 		var reach: float = float(h.M) * Phenomena.LENS_REACH * 2.5
-		take.call("sp_white_loop" if h.white else "sp_hole_loop", near(d, float(h.horizon) * 1.5, reach), h.pos, clampf(pow(300.0 / maxf(float(h.M), 20.0), 0.12), 0.8, 1.15))
+		# close in, the hole thins out: the quiet is the menace (vision r3)
+		var thin := 1.0 if h.white else lerpf(1.0, 0.3, smoothstep(float(h.horizon) * 5.0, float(h.horizon) * 1.6, d))
+		take.call("sp_white_loop" if h.white else "sp_hole_loop", near(d, float(h.horizon) * 1.5, reach) * thin, h.pos, clampf(pow(300.0 / maxf(float(h.M), 20.0), 0.12), 0.8, 1.15))
 	# Jets: the roaring cocoon round each beam.
 	if "jets" in fx:
 		var holes: Array = ph.holes_cached(sys)
@@ -349,10 +351,10 @@ static func infall(view: Node, u: float) -> void:
 				p.play()
 			ps.append(p)
 		view.set_meta("sp_players", ps)
-	var end := 1.0 - smoothstep(0.9, 0.99, u)   # silence at the end
+	var end := 1.0 - smoothstep(0.88, 0.92, u)   # a cut to silence at the end
 	var pr: AudioStreamPlayer = ps[0]
 	var wh: AudioStreamPlayer = ps[1]
-	pr.volume_db = linear_to_db(maxf(lerpf(0.25, 1.0, u) * end, 0.001)) - 2.0
-	wh.volume_db = linear_to_db(maxf(smoothstep(0.1, 0.8, u) * end, 0.001)) - 6.0
+	pr.volume_db = linear_to_db(maxf(lerpf(0.06, 1.0, pow(u, 1.4)) * end, 0.001)) - 2.0   # approach quiet, pressure builds
+	wh.volume_db = linear_to_db(maxf(smoothstep(0.25, 0.86, u) * end, 0.001)) - 4.0   # the stretch peaks right before the cut
 	wh.pitch_scale = lerpf(0.8, 1.9, u)
 	pr.pitch_scale = lerpf(1.0, 0.75, u)

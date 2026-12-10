@@ -389,23 +389,35 @@ out("sp_star_loop", [[L(S("Lava Lava Gets Close"), start=17.0, dur=12.0, hp=300,
         L(S("Lava Lava Gets Close"), start=60.0, dur=12.0, hp=700, sat=8, gain=-5, **BED), L(S("Lava Lava Short Windy Crackles"), start=1.0, dur=12.0, hp=900, sat=8, gain=-6, **BED)]
     # the surface boils: fire swells rise and fall inside the loop
     + [L(S("FIREWhsh_Whoosh Fire Deep Growl"), at=a, dur=3.0, pitch=p, hp=250, gain=g, fin=0.4, fout=1.2) for a, p, g in ((1.0, 0.8, -7), (5.5, 0.7, -9), (8.8, 0.9, -8))]], loop=True, tilt=(0.7, 0.9))
-out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0, hp=35, **BED), L(S("strong_hurricane blast 3"), start=10.0, dur=14.0, pitch=0.6, hp=350, gain=-3, **BED),
+out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0, hp=35, gain=-5, **BED), L(S("strong_hurricane blast 3"), start=10.0, dur=14.0, pitch=0.6, hp=350, gain=-11, **BED),
         L(S("SOS 085"), start=2.0, dur=14.0, pitch=0.5, hp=200, gain=-12, **BED)]
     # the disc swirls past: slow airy passes, a deep growl once a loop (G 16:31: beds were a flat wash)
-    + [L(S("Shudder,Very Slow,Aftershock"), at=a, dur=4.2, pitch=0.55, hp=180, gain=g, fin=0.6, fout=1.6) for a, g in ((0.4, -1), (5.0, -3), (9.3, -2))]
+    + [L(S("Shudder,Very Slow,Aftershock"), at=a, dur=4.2, pitch=0.55, hp=180, gain=g, fin=0.6, fout=1.6) for a, g in ((0.4, 0), (5.0, -1), (9.3, 0))]
     + [L(S("FIREWhsh_Whoosh Fire Deep Growl"), at=6.8, dur=4.0, pitch=0.6, hp=120, gain=-5, fin=0.3, fout=1.5)]], loop=True, tilt=(0.3, 0.7))
 out("sp_white_loop", [[L(S("166000 - Steam Blasts"), start=0.0, dur=6.9, hp=700, **BED), L(S("166000 - Steam Blasts"), start=0.3, at=5.5, dur=6.5, pitch=0.8, hp=700, gain=-2, **BED), L(S("Rumbling, glitch"), start=8.0, dur=12.0, pitch=1.25, hp=600, gain=-8, **BED),
         L(S("Steam Blast,Tube or Pipe"), start=0.5, dur=3.0, at=4.0, hp=1200, gain=-10, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.7))
-out("sp_jet_loop", [[L(S("Designed Fire - Winds - Binaural"), start=0.0, dur=12.0, hp=250, **BED), L(S("strong_hurricane blast 3"), start=55.0, dur=12.0, hp=300, gain=-2, **BED),
-        L(S("Steamengine FREERUN"), start=55.0, dur=12.0, pitch=0.55, lp=900, gain=-8, **BED)]], loop=True, tilt=(0.5, 0.8))
+# the jet: a thin plasma hiss with knots shooting outward every 1.4 s (countable, unlike fire)
+out("sp_jet_loop", [[L(S("strong_hurricane blast 3"), start=55.0, dur=14.0, hp=1500, gain=-12, **BED)]
+    + [L(S("WHSH_Pure SciFi-Whoosh Fast 03") if k % 2 == 0 else S("Power Whoosh Large 05"), at=k * 1.4, dur=1.2, pitch=0.85 if k % 3 else 0.75, hp=350, gain=-1 if k % 2 == 0 else -4, fout=0.5)
+       for k in range(10)]], loop=True, tilt=(0.5, 0.8))
 out("sp_nebula_loop", [[L(S("Wind,Int,Howl,Forceful,Tonal"), start=0.2, dur=8.6, pitch=0.8, lp=3000, **BED), L(S("strong_hurricane blast 3"), start=20.0, dur=10.7, lp=1500, hp=150, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.5))
-out("sp_storm_loop", [[L(S("Electrical Interference Crackle Drone 03"), start=5.0, dur=12.0, hp=300, **BED), L(S("Thunder_Rumble_Deep_Fienup_003"), start=15.0, dur=12.0, hp=60, gain=-4, **BED),
-        L(S("Electrical Interference High Frequency Crackle 04"), start=10.0, dur=12.0, gain=-14, **BED)]], loop=True, tilt=(0.4, 0.6))
-out("sp_strange_loop", [[L(S("SINGING_BOWL_Strike_Sustain_D_02"), start=15.0, dur=12.0, pitch=1.5, hp=350, gain=-3, **BED), L(S("Electrical Interference Crackle Drone 03"), start=30.0, dur=12.0, hp=1200, gain=-2, **BED),
-        L(S("Ice,Block,Crack,Distant"), start=0.4, at=3.0, dur=2.0, hp=500, gain=0), L(S("Ice,Block,Crack,Distant"), start=0.4, at=8.5, dur=2.0, pitch=1.3, hp=500, gain=-2), L(S("shatter_ice_001"), at=6.0, dur=1.0, hp=800, gain=-6)]], loop=True, tilt=(0.5, 0.6))
-out("sp_tangle_loop", [[L(F("w", 397620), start=4.0, dur=14.0, hp=200, **BED), L(F("w", 335891), start=30.0, dur=14.0, hp=300, gain=-6, **BED),
-        L(S("Whale Call Low (echo) 9"), start=0.3, at=5.0, dur=4.0, pitch=0.8, lp=1500, gain=-9, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.6))
-out("sp_pulsar_loop", [[L(S("Steamengine FREERUN"), start=20.0, dur=10.0, pitch=0.6, lp=1500, hp=300, **BED), L(S("Electrical Interference Drone 03"), start=0.5, dur=6.6, hp=300, lp=3000, gain=-9, **BED)]], loop=True, tilt=(0.5, 0.7))
+# Round 3 (vision: wash -> discrete events with space between them)
+out("sp_storm_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=15.0, dur=14.0, hp=60, gain=-16, **BED),
+        L(S("Electric_Arc_Reverberant_Shock_Long_05"), at=0.5, dur=2.5, gain=0, fout=1.0, snap=True),
+        L(F("e", 415962), start=2.0, at=3.8, dur=1.4, gain=-3, fout=0.5, snap=True),
+        L(S("thunder_mountainous_big_crack_02"), at=4.2, dur=3.0, pitch=1.2, hp=400, gain=-7, fout=1.5, snap=True),
+        L(S("Electric,Arc,Buzz,Resonant,Fizzle"), at=8.2, dur=1.8, gain=-4, fin=0.02, fout=0.6),
+        L(F("e", 512471), at=11.0, gain=-2, snap=True), L(F("e", 210878), at=11.35, dur=0.3, gain=-5, hp=800, fout=0.1, snap=True)]], loop=True, tilt=(0.4, 0.6))
+out("sp_strange_loop", [[L(S("SINGING_BOWL_Strike_Sustain_D_02"), start=15.0, dur=14.0, pitch=1.5, hp=350, gain=-14, **BED),
+        L(S("Ice,Block,Crack,Distant"), start=0.4, at=1.2, dur=1.6, hp=500, gain=0, snap=True), L(S("Ice,Block,Crack,Distant"), start=0.4, at=1.75, dur=1.2, pitch=1.4, hp=500, gain=-4, snap=True),
+        L(S("SINGING_BOWL_Strike_Sustain_D_02"), at=4.4, dur=1.6, pitch=2.0, hp=600, gain=-5, fout=1.0, snap=True),
+        L(S("Ice,Block,Crack,Distant"), start=0.4, at=7.3, dur=2.0, pitch=0.8, hp=400, gain=-1, snap=True),
+        L(S("SINGING_BOWL_Strike_Sustain_D_02"), at=10.9, dur=1.4, pitch=2.6, hp=800, gain=-8, fout=0.9, snap=True),
+        L(S("shatter_ice_001"), at=12.2, dur=0.8, hp=800, gain=-6, snap=True)]], loop=True, tilt=(0.5, 0.6))
+out("sp_tangle_loop", [[L(F("w", 397620), start=4.0, dur=14.0, hp=200, env=[(0, 1), (3, 1), (4, 0.2), (7.5, 0.2), (8.5, 1), (11, 1), (12, 0.35), (13.5, 1), (14, 1)], **BED),
+        L(F("w", 335891), start=30.0, dur=14.0, hp=300, gain=-8, **BED),
+        L(S("Whale Call Low (echo) 9"), start=0.3, at=4.3, dur=4.0, pitch=0.8, lp=1500, gain=-3, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.6))
+out("sp_pulsar_loop", [[L(S("Electrical Interference Drone 03"), start=0.5, dur=6.6, hp=300, lp=3000, gain=0, **BED), L(S("Magic_Ambience_Electricity01"), start=2.0, dur=6.6, hp=400, gain=-8, **BED)]], loop=True, tilt=(0.5, 0.7))
 out("sp_field_loop", [[L(S("rock tumble down debris long 06"), start=0.1, dur=5.0, hp=250, **BED), L(S("rock tumble down debris long 06"), start=0.5, at=4.6, dur=5.0, pitch=0.85, hp=250, gain=-2, **BED),
         L(S("Thunder_Rumble_Mid_Fienup_024"), start=0.0, dur=9.5, hp=60, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.7))
 # events
