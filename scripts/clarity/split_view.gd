@@ -926,14 +926,33 @@ func _parts_icons_width(ship: Node) -> float:
 	return w
 
 
+const CHIP_FLASH_S := 1.6
+var _chip_seen := {}   # "ship:group" -> last count seen
+var _chip_lost := {}   # "ship:group" -> time a part of it was lost
+
+
 ## FTL-style part row: an icon per system ("have/total" when it has several);
 ## a lost one is dimmed with a white X, all lost = black chip with a big X.
 ## Hull is a small bar. Shape + words, never colour alone.
 func _parts_icons(at: Vector2, ship: Node, font: Font) -> void:
 	var x := at.x
+	var now := Time.get_ticks_msec() / 1000.0
 	for g in _part_groups(ship):
 		var r := Rect2(x, at.y, _chip_w(g), 24.0)
 		draw_rect(r, Color(0.02, 0.03, 0.06, 0.8))
+		# Just lost one: the chip flashes and pulses for a moment, so a loss
+		# is seen when it happens (G clip 03: "damage is badly shown").
+		var key: String = "%d:%s" % [ship.ship_id, g[0]]
+		if g[0] != "HULL":
+			var prev: int = _chip_seen.get(key, g[2])
+			if g[2] < prev:
+				_chip_lost[key] = now
+			_chip_seen[key] = g[2]
+		var age: float = now - _chip_lost.get(key, -10.0)
+		if age < CHIP_FLASH_S:
+			var k := 1.0 - age / CHIP_FLASH_S
+			draw_rect(r.grow(3.0 + 3.0 * k), Color(1, 1, 1, 0.55 * k))
+			draw_rect(r.grow(2.0), Color("f0e442"), false, 2.0 + 2.0 * k * (0.5 + 0.5 * sin(age * 18.0)))
 		if g[0] == "HULL":
 			var f: float = g[2] / 100.0
 			var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - f) * 2.0, 0, 1))

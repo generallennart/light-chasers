@@ -110,8 +110,10 @@ static var view := View.AUTO
 static var fighting := false
 ## Who-is-winning bar at the top centre in fights (strength_bar.gd).
 ## PROVISIONAL (clarity's answer to G's clip 03 note), a knob until G rules.
-static var knob_strength_bar := true
+static var knob_strength_bar := false   # vision 2026-12-10: off until G answers
 static var strength_h := 0.0   # height it takes, so notices sit below it
+## Marker health bars always, or only on Tab (vision default: Tab only).
+static var knob_health_always := false
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
 ## G 2026-12-09: focused HUD by default; while Tab is held the extra info
@@ -250,8 +252,8 @@ static func part_name(type: String) -> String:
 ## the clarity health ramp, a black edge, and 4 notches so "half gone" can be
 ## read without colour.
 static func health_bar(ci: CanvasItem, c: Vector2, w: float, f: float) -> void:
-	if f < 0.0:
-		return
+	if f < 0.0 or not (informed or knob_health_always):
+		return   # focused HUD: marker health bars only while Tab is held
 	w = minf(w, 120.0)
 	var r := Rect2(c - Vector2(w * 0.5, 0), Vector2(w, 5))
 	ci.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.8))
