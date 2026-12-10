@@ -739,6 +739,8 @@ func set_module_hp(i: int, value: float) -> void:
 		ruin_shown[i] = 0
 	if value > 0.0 and ghost[i]:
 		ghost[i] = 0  # The crew built it.
+		if i < lost.size():
+			lost[i] = 0
 	if hurt:
 		hit_time[i] = Time.get_ticks_msec() / 1000.0
 	if i < _mats.size():
@@ -1649,6 +1651,26 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 #    it is rebuilt only with materials.
 
 var ruin: PackedFloat32Array = []   # host: damage taken while broken
+## Every peer: 1 = destroyed in this match (a hole where a part was, shown
+## as an empty outline), as opposed to a blueprint part never built. Cleared
+## when the crew rebuilds it.
+var lost: PackedByteArray = []
+
+
+## Stage 2: the part is destroyed or broke off: a hole, nobody walks there.
+func part_gone(i: int) -> bool:
+	return ghost[i] == 1 and i < lost.size() and lost[i] == 1
+
+
+## 0..1: how close a broken part is to being destroyed (same as ruin_frac).
+func part_doom(i: int) -> float:
+	return ruin_frac(i)
+
+
+func _mark_lost(i: int) -> void:
+	if lost.size() != types.size():
+		lost.resize(types.size())
+	lost[i] = 1
 var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction (art: cracks/smoke)
 
 
@@ -1694,6 +1716,7 @@ func _destroy_part(i: int) -> void:
 	_shed_shard(i)
 	ghost[i] = 1
 	hp[i] = 0.0
+	_mark_lost(i)
 	if ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
 	if i < _mats.size():
@@ -1838,6 +1861,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 	for j in g:
 		ghost[j] = 1
 		hp[j] = 0.0
+		_mark_lost(j)
 		if j < _mats.size():
 			_paint(j)
 

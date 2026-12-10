@@ -73,6 +73,15 @@ func _ready() -> void:
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
+	if DisplayServer.get_name() != "headless":
+		var shake_late: Node = load("res://scripts/combat/camera_shake.gd").new()
+		shake_late.process_priority = 1000
+		var shake_early: Node = load("res://scripts/combat/camera_shake.gd").new()
+		shake_early.late = false
+		shake_early.partner = shake_late
+		shake_early.process_priority = -1000
+		add_child(shake_late)
+		add_child(shake_early)
 	_fx_root = Node3D.new()
 	_fx_root.name = "Fx"
 	add_child(_fx_root)
