@@ -41,7 +41,8 @@ void vertex() {
 	t = normalize(centre(s + 0.002) - centre(max(s - 0.002, 0.0)) + t * 1e-3);
 	vec3 n = normalize(cross(t, abs(dot(t, upv)) < 0.95 ? upv : side));
 	vec3 b = cross(t, n);
-	float w = sheath ? radius * (2.2 + 6.0 * s) : radius * (0.6 + 0.4 * smoothstep(0.0, 0.03, s));
+	// Both tubes grow out of a point at the hole (no cut-off tube end).
+	float w = sheath ? radius * (2.2 + 6.0 * s) * smoothstep(0.0, 0.05, s) : radius * (0.25 + 0.75 * smoothstep(0.0, 0.03, s));
 	vec3 d = n * cos(th) + b * sin(th);
 	VERTEX = c + d * w;
 	NORMAL = d;
@@ -80,7 +81,7 @@ void fragment() {
 	float lum;
 	vec3 col;
 	if (sheath) {
-		lum = pow(face, 2.2) * 0.3 * (0.6 + 0.8 * k) * fall * ends;
+		lum = pow(face, 2.2) * 0.3 * (0.6 + 0.8 * k) * fall * ends * smoothstep(0.0, 0.06, s);
 		col = mix(tint, vec3(0.55, 0.45, 1.0), s);
 	} else {
 		lum = pow(face, 1.8) * (0.35 + 0.9 * k) * fall * ends * 0.75;

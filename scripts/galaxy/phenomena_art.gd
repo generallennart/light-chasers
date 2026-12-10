@@ -453,6 +453,74 @@ static func glow(r: float, reach: float, col: Color, strength := 0.7) -> MeshIns
 	return g
 
 
+const DYSON := preload("res://assets/shaders/dyson_panel.gdshader")
+static var _beam_mat: StandardMaterial3D
+
+
+## One plate of a dead Dyson swarm: a huge collector sheet facing the star
+## (its normal is local +X, the galaxy yaws it so +X points outward) on a
+## lattice of truss beams behind, torn and scorched.
+static func dyson_plate(size: float, seed: int) -> Node3D:
+	var root := Node3D.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var w := size
+	var h := size * 0.8
+	# Slightly bowed toward the star: three panels at small angles.
+	for k in 3:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(w / 3.0 * 1.02, h)
+		mi.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = DYSON
+		m.set_shader_parameter("seed", float(seed % 97) + k * 13.0)
+		m.set_shader_parameter("cells", 9.0)
+		m.set_shader_parameter("tear", 0.5 if k != 1 else 0.25)
+		mi.material_override = m
+		var a := (k - 1) * 0.18
+		mi.rotation = Vector3(0, PI * 0.5 + a, 0)   # quad faces +Z; turn to face +X
+		mi.position = Vector3(absf(k - 1) * w * 0.03, 0, (k - 1) * w / 3.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	# Truss behind the sheet: ribs and spars, some snapped off short.
+	if _beam_mat == null:
+		_beam_mat = StandardMaterial3D.new()
+		_beam_mat.albedo_color = Color(0.3, 0.29, 0.27)
+		_beam_mat.metallic = 0.8
+		_beam_mat.roughness = 0.6
+	var depth := size * 0.12
+	for k in 7:
+		var z := lerpf(-w * 0.45, w * 0.45, k / 6.0)
+		var len := h * rng.randf_range(0.55, 1.0)
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(size * 0.018, len, size * 0.018)
+		b.mesh = bm
+		b.material_override = _beam_mat
+		b.position = Vector3(depth, rng.randf_range(-0.1, 0.1) * h, z)
+		root.add_child(b)
+	for k in 4:
+		var y := lerpf(-h * 0.4, h * 0.4, k / 3.0)
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(size * 0.015, size * 0.015, w * rng.randf_range(0.6, 0.95))
+		b.mesh = bm
+		b.material_override = _beam_mat
+		b.position = Vector3(depth * 0.6, y, rng.randf_range(-0.1, 0.1) * w)
+		root.add_child(b)
+	# Struts tying the lattice to the sheet.
+	for k in 6:
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(depth * 1.1, size * 0.01, size * 0.01)
+		b.mesh = bm
+		b.material_override = _beam_mat
+		b.position = Vector3(depth * 0.5, rng.randf_range(-0.35, 0.35) * h, rng.randf_range(-0.4, 0.4) * w)
+		root.add_child(b)
+	return root
+
+
 static var _hulk_mat: StandardMaterial3D
 
 
@@ -595,7 +663,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:
-				var plate := derelict_hulk(Vector3(pl.size, pl.size * 0.3, pl.size * 0.8), int(pl.size * 13.0) + int(pl.yaw * 100.0), true)
+				var plate := dyson_plate(float(pl.size), int(pl.size * 13.0) + int(pl.yaw * 100.0))
 				plate.position = pl.pos - f.pos
 				plate.rotation.y = -float(pl.yaw)
 				n.add_child(plate)

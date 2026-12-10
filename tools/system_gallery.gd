@@ -120,6 +120,11 @@ func _build(ty: String, d: float) -> void:
 				var cp := Gen.feature_pos(f, comp_clock)
 				target = cp * 0.4
 				reach = cp.length()
+	elif look == "plate":
+		for f in s.features:
+			if f.kind == "dyson_plates":
+				target = f.plates[0].pos
+				reach = float(f.plates[0].size)
 	elif look != "":
 		for f in s.features:
 			if f.kind == look:
