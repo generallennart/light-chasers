@@ -1681,7 +1681,25 @@ func _nearest_enemy(team: int, pos: Vector3) -> int:
 	return best
 
 
+## Salvage chunks still drifting after breaking off (host): keeps
+## economy.wrecks[id].pos on the chunk, the same maths as WreckChunk.
+var drifting_wrecks: Array = []
+
+
+func _step_drifting_wrecks(delta: float) -> void:
+	if drifting_wrecks.is_empty() or Economy.current == null:
+		return
+	for d in drifting_wrecks.duplicate():
+		d.t += delta
+		var w = Economy.current.wrecks.get(d.id)
+		if w == null or d.t > 30.0:
+			drifting_wrecks.erase(d)
+			continue
+		w.pos = WreckChunk.drift_pos(d.p0, d.vel, d.t)
+
+
 func _step_projectiles(delta: float) -> void:
+	_step_drifting_wrecks(delta)
 	for id in _projectiles.keys():
 		var p: Dictionary = _projectiles[id]
 		var w: Dictionary = Defs.WEAPONS[p.weapon]
