@@ -889,6 +889,9 @@ func cruise_mult(ship: Node) -> float:
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k)
 	if phenomena and k > 0.0:
 		m *= phenomena.string_boost(ship)
+	# Space is SCALE times bigger than ships (Space): cruising crosses it in
+	# the same time as before.
+	m *= Space.of(str(system(system_of(ship.global_position)).type))
 	return m * env
 
 

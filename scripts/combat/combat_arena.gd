@@ -156,6 +156,11 @@ func _ready() -> void:
 			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
 		if a.begins_with("--storm-bench=") and match_rules:
 			match_rules.run_storm_bench(a.trim_prefix("--storm-bench="))
+		if a.begins_with("--scale-shots=") and match_rules:
+			var ss: Node = load("res://scripts/dev/scale_shots.gd").new()
+			ss.arena = self
+			ss.prefix = a.trim_prefix("--scale-shots=")
+			add_child(ss)
 		if a.begins_with("--variety-bench") and match_rules:
 			var vb: Node = load("res://scripts/dev/variety_bench.gd").new()
 			vb.arena = self

@@ -1330,7 +1330,7 @@ func take_galaxy_shots(prefix: String) -> void:
 				for cm in cams:
 					if cm:
 						cm.global_transform = xf
-						cm.far = 120000.0)
+						cm.far = 120000.0 * Space.SCALE)
 			break
 		await get_tree().create_timer(4.0).timeout
 	for mode in [0, 1, 2]:

@@ -1,0 +1,87 @@
+extends Node
+## Space-scale look check (vision 2026-12-10): three stills per run so the
+## Space.SCALE candidates can be compared side by side.
+##   xvfb-run ... godot --rendering-driver opengl3 --path . --resolution 1280x720 -- \
+##     --offline --spectate --no-bot-teams --pirates=0 --seed=4 --system-types=,common \
+##     --space-scale=10 --scale-shots=/tmp/scale/s10
+## Writes PREFIX_gate.png (arrival at a gate, looking in), PREFIX_beside.png
+## (a Corvette beside the star) and PREFIX_duel.png (two ships fighting with
+## the star behind).
+
+var arena: Node
+var prefix := "/tmp/scale"
+var _cam: Camera3D
+
+
+func _ready() -> void:
+	_run()
+
+
+func _spawn(design: String, pos: Vector3, team := 1) -> Node:
+	var id: int = arena.spawn_ship_at(team, design, DesignLib.get_design(design), pos, 0.0)
+	for k in 40:
+		await get_tree().physics_frame
+		if arena.ships.has(id):
+			break
+	return arena.ships.get(id)
+
+
+func _hold(s: Node, at: Vector3, look: Vector3) -> void:
+	if s == null or not is_instance_valid(s):
+		return
+	s.global_position = at
+	s.velocity = Vector3.ZERO
+	s.look_at(look, Vector3.UP)
+
+
+func _shot(name: String, from: Vector3, at: Vector3, keep: Array) -> void:
+	for k in 30:
+		for e in keep:
+			_hold(e[0], e[1], e[2])
+		_cam.global_position = from
+		_cam.look_at(at, Vector3.UP)
+		await get_tree().process_frame
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("%s_%s.png" % [prefix, name])
+	print("SCALE SHOT %s_%s.png" % [prefix, name])
+
+
+func _run() -> void:
+	for k in 60:
+		await get_tree().process_frame
+	var galaxy = arena.galaxy
+	var sy: Dictionary = {}
+	for s in galaxy.data.systems:
+		if s.homes.is_empty() and s.type != "tangle":
+			sy = s
+			break
+	if sy.is_empty():
+		sy = galaxy.data.systems[0]
+	var st: Dictionary = galaxy.phenomena.stars(sy)[0][1] if not galaxy.phenomena.stars(sy).is_empty() else {"r": 1000.0, "kill": 1200.0, "heat": 2400.0}
+	var c: Vector3 = sy.offset
+	print("SCALE SHOTS scale %.1f system %s (%s) r %d m, kill %d m, heat %d m, radius %d km" % [Space.SCALE, sy.name, sy.type, int(st.r), int(st.kill), int(st.heat), int(sy.radius / 1000.0)])
+	_cam = Camera3D.new()
+	_cam.far = 100000.0 * Space.SCALE
+	_cam.near = 0.5
+	_cam.fov = 70.0
+	arena.add_child(_cam)
+	_cam.current = true
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = false
+	# 1. Arriving at a gate: ship 850 m in from the jump point, looking in.
+	var to: int = sy.links[0]
+	var jp: Vector3 = galaxy.jump_point(sy.id, to)
+	var inward: Vector3 = (c - jp).normalized()
+	var p1: Vector3 = jp + inward * 850.0
+	var a := await _spawn("Lancer", p1)
+	await _shot("gate", p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
+	# 2. A Corvette beside the star: just outside the heat band.
+	var side := Vector3(1, 0, 0.3).normalized()
+	var p2: Vector3 = c + side * (float(st.heat) + 600.0)
+	await _shot("beside", p2 + side * 90.0 + Vector3(0, 25, 0) + side.cross(Vector3.UP) * 40.0, c, [[a, p2, p2 + side.cross(Vector3.UP) * 100.0]])
+	# 3. A duel with the star behind: two ships 400 m apart, camera behind one.
+	var p3: Vector3 = c + side * (float(st.heat) * 1.8 + 2000.0)
+	var b := await _spawn("Lancer", p3 - side * 400.0, 2)
+	await _shot("duel", p3 + side * 110.0 + Vector3(0, 30, 0), c, [[a, p3, c], [b, p3 - side * 400.0, p3]])
+	get_tree().quit(0)

@@ -27,7 +27,7 @@ func _init() -> void:
 		for s in g.systems:
 			if not s.homes.is_empty() and not settings.has("system_types") and not ST.home_ok(s.type):
 				print("FAIL seed %d home in %s (level %d)" % [seed, s.type, ST.hostility(s.type)]); fails += 1
-			if s.radius < 5000.0 or s.radius > 80000.0:
+			if s.radius < 5000.0 or s.radius > 80000.0 * Space.SCALE:
 				print("FAIL seed %d %s radius %d" % [seed, s.type, s.radius]); fails += 1
 			if not s.homes.is_empty():
 				homes[s.type] = int(homes.get(s.type, 0)) + 1

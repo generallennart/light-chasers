@@ -515,7 +515,7 @@ func thrust_mult(ship: Node) -> float:
 	var t: Dictionary = ST.T[s.type]
 	if "cold" in t.effects:
 		m *= COLD_THRUST
-	if "dilation" in t.effects and local.length() < DILATION_RANGE:
+	if "dilation" in t.effects and local.length() < DILATION_RANGE * Space.of(str(s.type)):
 		m *= DILATION
 	for f in s.features:
 		if f.kind == "dust" and local.distance_to(f.pos) < f.radius:
@@ -528,7 +528,7 @@ func thrust_mult(ship: Node) -> float:
 ## player's walking, camera or input).
 func time_scale(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
-	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < DILATION_RANGE:
+	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < DILATION_RANGE * Space.of(str(s.type)):
 		return DILATION
 	return 1.0
 
@@ -604,30 +604,32 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				"white_hole": "was torn apart by the white hole"}.get(st.kind, "was destroyed"), "lost_in_star")
 			return
 	if "pull" in fx and d > 1.0:
-		var pull := BLACKHOLE_PULL * (1000.0 / maxf(d, 400.0)) ** 2
+		var sk := Space.of(str(s.type))
+		var pull := BLACKHOLE_PULL * (1000.0 * sk / maxf(d, 400.0 * sk)) ** 2
 		if Gen.star_of(s).binary > 0.0 and not merged(s):
 			# Two holes: each pulls from where it is now (safe paths move).
 			for sp in stars(s):
 				var to: Vector3 = sp[0] - ship.global_position
-				var dh := maxf(to.length(), 400.0)
-				ship.velocity += to.normalized() * BLACKHOLE_PULL * 0.6 * (1000.0 / dh) ** 2 * delta
+				var dh := maxf(to.length(), 400.0 * sk)
+				ship.velocity += to.normalized() * BLACKHOLE_PULL * 0.6 * (1000.0 * sk / dh) ** 2 * delta
 		else:
 			var hp0: Vector3 = stars(s)[0][0] - s.offset if not stars(s).is_empty() else Vector3.ZERO
 			var to_h: Vector3 = hp0 - local
-			ship.velocity += to_h.normalized() * BLACKHOLE_PULL * (1000.0 / maxf(to_h.length(), 400.0)) ** 2 * delta
+			ship.velocity += to_h.normalized() * BLACKHOLE_PULL * (1000.0 * sk / maxf(to_h.length(), 400.0 * sk)) ** 2 * delta
 	if "lone" in fx and d > 1.0:
 		# G: whoever ends up here is caught: the pull beats any engine.
 		ship.velocity -= local.normalized() * LONE_PULL * delta
 	if "deep_pull" in fx and d > 1.0:
 		# Nothing left to orbit: the pull reaches every corner of the system.
-		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 / maxf(d, 500.0)) ** 1.5
+		var dsk := Space.of(str(s.type))
+		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 * dsk / maxf(d, 500.0 * dsk)) ** 1.5
 		ship.velocity -= local.normalized() * deep * delta
 	if "boson" in fx and not _anchored(ship):
 		# A boson star has no surface: fly through it; inside, the pull
 		# weakens toward the middle (only the mass inside you pulls).
 		_pull(ship, s.offset, BOSON_R, BOSON_G, delta)
 	if "push" in t.effects and d > 1.0:
-		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 / d, 0.2, 2.0) * delta
+		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 * Space.of(str(s.type)) / d, 0.2, 2.0) * delta
 	if "wind" in t.effects and d > 1.0:
 		ship.velocity += local.normalized() * WIND_ACCEL * clampf((14000.0 - d) / 10000.0, 0.15, 1.0) * delta
 	# Gravity (G: every star, world and moon pulls). Parked spares at a base
@@ -788,7 +790,7 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			if ship.shield_arc_hp[a] > 0.0:
 				ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + BOSON_POWER * dt)
 		ship.set_meta("boson_power", float(ship.get_meta("boson_power", 0.0)) + dt)
-	if "radiation" in t.effects and local.length() < RADIATION_RANGE:
+	if "radiation" in t.effects and local.length() < RADIATION_RANGE * Space.of(str(s.type)):
 		_drain_shields(ship, RADIATION_SHIELD * dt)
 	if "hot_radiation" in t.effects:
 		_drain_shields(ship, HOT_RADIATION * dt)
