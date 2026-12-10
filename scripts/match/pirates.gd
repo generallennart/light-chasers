@@ -49,6 +49,8 @@ func step(delta: float) -> void:
 	for r in _roam_respawn.duplicate():
 		if clock >= r.at:
 			_roam_respawn.erase(r)
+			if galaxy.no_entry(r.system):
+				continue
 			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.25, GalaxyGen.RADIUS * 0.83)))
 	_roam_clock -= delta
 	if _roam_clock <= 0.0:
@@ -101,7 +103,7 @@ static func nest_design() -> Dictionary:
 
 func _spawn_world() -> void:
 	for s in galaxy.data.systems:
-		if not s.homes.is_empty():
+		if not s.homes.is_empty() or galaxy.no_entry(s.id):
 			continue
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
@@ -180,7 +182,12 @@ func _pick_roam_dests() -> void:
 func _new_plan(g: Dictionary) -> void:
 	var homes_ok: bool = Net.settings.get("pirates_in_homes", true)
 	var systems := []
+	var here: int = g.get("sys", -1)
 	for sy in galaxy.data.systems:
+		if galaxy.no_entry(sy.id):
+			continue
+		if here >= 0 and sy.id != here and galaxy.route(here, sy.id).is_empty():
+			continue
 		if homes_ok or sy.homes.is_empty():
 			systems.append(sy)
 	if systems.is_empty():

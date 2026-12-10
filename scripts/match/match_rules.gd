@@ -898,7 +898,7 @@ func _scout_dest(s: Node) -> Dictionary:
 	if best < 0:
 		# All seen: watch the middle of a neutral system next to an enemy home.
 		for sy in galaxy.data.systems:
-			if sy.homes.is_empty():
+			if sy.homes.is_empty() and not galaxy.no_entry(sy.id):
 				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id))}
 		return {}
 	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id))}
