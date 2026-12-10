@@ -526,7 +526,7 @@ func phase_travel(secs: float) -> void:
 				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
 				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
 				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "mouse": Input.mouse_mode})
-		if gx.jump_allowed(ship()) == "":
+		if gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
 				key(KEY_SPACE, false)
@@ -542,6 +542,8 @@ func phase_travel(secs: float) -> void:
 				qa("jumped", {"from": here, "to": gx.system_of(ship().global_position), "charge_s": snappedf(now_s() - tj, 0.1)})
 				await shot("arrived")
 			else:
+				qa("jump_stuck", {"here": here, "dist": roundi(ship().global_position.distance_to(jp)), "allowed": gx.jump_allowed(ship()),
+					"charge": ship().jump_charge, "note": ship().jump_note, "speed": roundi(ship().velocity.length())})
 				issue("Space at a jump point did not jump within 90 s (%s)" % gx.jump_allowed(ship()))
 				break
 			key(KEY_W, true)
