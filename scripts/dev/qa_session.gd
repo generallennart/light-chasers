@@ -154,7 +154,6 @@ func my_tile() -> Vector3i:
 
 ## Shortest tile path through joined tiles (doors, hatches, ladders).
 func path_to(s: Node, from: Vector3i, to: Vector3i) -> Array:
-	var links: Dictionary = Interior.links(s)
 	var prev := {from: from}
 	var queue := [from]
 	while not queue.is_empty():
@@ -163,7 +162,7 @@ func path_to(s: Node, from: Vector3i, to: Vector3i) -> Array:
 			break
 		for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
 			var n: Vector3i = t + d
-			if prev.has(n) or not links.has(Doorways.key(t, n)):
+			if prev.has(n) or not Interior.connected(s, t, n):
 				continue
 			prev[n] = t
 			queue.append(n)
