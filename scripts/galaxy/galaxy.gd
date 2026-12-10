@@ -809,7 +809,7 @@ func _update_contacts() -> void:
 			continue
 		var r := sensor_range(s)
 		for e in list:
-			if e.team == s.team or not e.alive or e.ship_id in out[s.team]:
+			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team]:
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
 			if system(system_of(s.global_position)).has("tangle") and system_of(e.global_position) == system_of(s.global_position):

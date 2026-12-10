@@ -12,6 +12,9 @@ extends RefCounted
 ## Contracts (quests): each station offers up to MAX_QUESTS at a time.
 ##   deliver: bring N of its wanted material, first team to dock with it wins
 ##   bounty:  destroy N pirate ships in its system
+##   survey:  keep a ship in another system for SURVEY_TIME seconds (twice as
+##            long without a working scanner) (vision 2026-12-10: scouting's main reward is
+##            what you learn; this Scrip is a small bonus on top)
 ## Scrip is the one abstract currency (bible); it lives per team.
 ##
 ## Host-authoritative. Clients see stations, prices and contracts in the
@@ -31,6 +34,10 @@ const QUEST_LIFE := 480.0          # seconds a contract stays open
 const QUEST_GAP := 90.0            # seconds before a new contract replaces a done one
 const BOUNTY_PER_PIRATE := 120.0
 const BOUNTY_RANGE := 1500.0       # nearest team ship this close gets the credit
+const SURVEY_SHARE := 0.25         # share of new contracts that are surveys
+const SURVEY_TIME := 20.0          # seconds a scanner ship must stay in the system
+const SURVEY_NO_SCANNER := 0.5     # progress rate for a ship without a scanner
+const SURVEY_REWARD := 90.0        # Scrip (small on purpose: a bonus, not a job)
 
 ## What stations trade, and in what step (one button press).
 const GOODS := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket", "heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]
@@ -215,12 +222,66 @@ func _new_quest(k: int, now: float) -> Dictionary:
 		var reward := roundf(n * _base_value(st.want) * 2.2)
 		return {"id": id, "kind": "deliver", "item": st.want, "n": n, "reward": reward, "until": now + QUEST_LIFE,
 			"text": "Deliver %d %s here" % [int(n), Items.label(st.want)]}
+	var roll := _rng.randf()
+	var target := _survey_target(st.sys)
+	if roll < SURVEY_SHARE / 0.4 and target >= 0:
+		return {"id": id, "kind": "survey", "sys": target, "n": SURVEY_TIME, "done": {}, "reward": SURVEY_REWARD, "until": now + QUEST_LIFE,
+			"text": "Survey %s: keep a ship there for %d s (%d s without a scanner)" % [econ.arena.galaxy.system(target).name, int(SURVEY_TIME), int(SURVEY_TIME / SURVEY_NO_SCANNER)]}
 	var count := _rng.randi_range(2, 3)
 	return {"id": id, "kind": "bounty", "n": float(count), "done": {}, "reward": BOUNTY_PER_PIRATE * count, "until": now + QUEST_LIFE,
 		"text": "Destroy %d pirate ships in %s" % [count, econ.arena.galaxy.system(st.sys).name]}
 
 
+## A system other than the station's own that a ship can come back from.
+func _survey_target(own: int) -> int:
+	var g = econ.arena.galaxy
+	if g == null or g.system_count() < 2:
+		return -1
+	var options := []
+	for i in g.system_count():
+		if i != own and not g.is_lone_hole(i):
+			options.append(i)
+	return options[_rng.randi_range(0, options.size() - 1)] if not options.is_empty() else -1
+
+
+static func _has_scanner(s: Node) -> bool:
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and int(Defs.MODULES.get(s.types[i], {}).get("scan_tier", 0)) > 0:
+			return true
+	return false
+
+
+## Survey progress: each team counts once per tick, whatever it sends.
+func _step_surveys(delta: float) -> void:
+	var g = econ.arena.galaxy
+	if g == null:
+		return
+	var there := {}   # sys -> {team: best progress rate}
+	for id in econ.arena.ships:
+		var s = econ.arena.ships[id]
+		if s.alive and s.team < 8 and not econ.is_base(s):
+			var sys: int = g.system_of(s.global_position)
+			if not there.has(sys):
+				there[sys] = {}
+			var rate: float = 1.0 if _has_scanner(s) else SURVEY_NO_SCANNER
+			there[sys][s.team] = maxf(there[sys].get(s.team, 0.0), rate)
+	for st in stations:
+		for q in st.quests.duplicate():
+			if q.kind != "survey" or not there.has(q.sys):
+				continue
+			for t in there[q.sys]:
+				q.done[t] = q.done.get(t, 0.0) + delta * there[q.sys][t]
+				if q.done[t] >= q.n:
+					add_scrip(t, q.reward)
+					econ._count(t, "contracts", 1)
+					st.quests.erase(q)
+					st.next_quest = econ.time + QUEST_GAP
+					econ._tell_team(t, "CONTRACT DONE: %s  +%d Scrip" % [q.text.get_slice(":", 0), int(q.reward)])
+					break
+
+
 func step(delta: float, now: float) -> void:
+	_step_surveys(delta)
 	for k in stations.size():
 		var st: Dictionary = stations[k]
 		for g in st.demand:

@@ -169,6 +169,8 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		var prog := ""
 		if q[1] == "bounty":
 			prog = "   ·   your team: %d" % int(q[5].get(me.team, 0))
+		elif q[1] == "survey":
+			prog = "   ·   your team: %d / %d s" % [int(q[5].get(me.team, 0.0)), int(Merchants.SURVEY_TIME)]
 		_list.add_child(_wrap_label("%s   ·   %d Scrip   ·   %d:%02d left%s%s" % [q[2], int(q[3]), int(left) / 60, int(left) % 60, prog,
 			"   ·   dock here with the goods to turn in" if q[1] == "deliver" else ""]))
 	var next_q: float = float(st[7]) if st.size() > 7 else -1.0

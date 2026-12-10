@@ -163,6 +163,7 @@ const WRECK_FADE_TO := 0.5
 ## a decreased but still good return (knob econ_salvage_enemy).
 const SALVAGE_OWN := 0.95
 const SALVAGE_ENEMY := 0.35
+const SALVAGE_DERELICT := 0.6   # galaxy finds: nobody's wreck (vision 2026-12-10)
 
 # --- Ammo -----------------------------------------------------------------------
 ## Cost per shot. Rockets are a placeholder in slice materials until Charge

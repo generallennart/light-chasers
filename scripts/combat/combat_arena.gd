@@ -153,6 +153,8 @@ func _ready() -> void:
 		match_rules.run_galaxy_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--hangar-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_hangar_test()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-bench=") and match_rules:
 			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
@@ -369,7 +371,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--ejump-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -691,9 +693,12 @@ func request_sit() -> void:
 	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 		return
 	var s = ships[c.walk]
+	var seat := nearest_free_seat(s, avatar_pos[peer][1])
+	# An abandoned ship (galaxy find) is yours once you sit in its cockpit.
+	if economy and economy.finds and economy.finds.is_find(s) and seat == "helm":
+		economy.finds.claim(s, c.team)
 	if s.team != c.team:
 		return
-	var seat := nearest_free_seat(s, avatar_pos[peer][1])
 	if seat != "":
 		_put_in_seat(peer, s.ship_id, seat)
 		_sync_crew.rpc(crew)
