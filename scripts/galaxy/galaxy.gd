@@ -392,22 +392,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 	_centre_nodes[s.id] = centre
 	var R: float = Gen.radius_of(s)
 	if s.type == "pulsar":
-		var beam := Node3D.new()
-		var bm := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(R, 30, 30)
-		bm.mesh = box
-		bm.position.x = R * 0.5 + 100
-		bm.material_override = _glow_mat(Color("e8f0ff"), 1.5, 0.35)
-		beam.add_child(bm)
-		var warn := MeshInstance3D.new()
-		var wb := BoxMesh.new()
-		wb.size = Vector3(R, 8, 8)
-		warn.mesh = wb
-		warn.position.x = R * 0.5 + 100
-		warn.rotation.y = -TAU * PULSAR_WARN / PULSAR_PERIOD
-		warn.material_override = _glow_mat(Color("e8f0ff"), 0.4, 0.15)
-		beam.add_child(warn)
+		var beam := PhenomenaArt.pulsar_beams(R, TAU * PULSAR_WARN / PULSAR_PERIOD)
 		root.add_child(beam)
 		_pulsar_nodes[s.id] = beam
 	# Worlds: real surfaces (art), the gameplay kind picks the look.
@@ -615,7 +600,7 @@ func _apply_mood(sys: int) -> void:
 	var s := system(sys)
 	var t: Dictionary = Gen.TYPES[s.type]
 	if DisplayServer.get_name() != "headless":
-		WorldArt.set_mood(arena if arena else get_parent(), str(t.get("mood", s.type)), data.seed * 31 + sys)
+		WorldArt.set_mood(arena if arena else get_parent(), str(t.get("mood", s.type)), data.seed * 31 + sys, Vector3.ZERO, s.type)
 	_sun.light_color = t.star
 	_sun.light_energy = float(t.get("light", 1.1))
 	for r in _roots.size():
