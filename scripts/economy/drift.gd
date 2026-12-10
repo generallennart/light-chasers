@@ -224,6 +224,31 @@ func _make_node(id: int) -> void:
 	var it: Dictionary = items[id]
 	var m := Items.material(it.kind)
 	var mi := MeshInstance3D.new()
+	if Items.is_rare(it.kind):
+		# Rare matter: a sealed containment canister glowing in its own
+		# colour (caches, strange finds), never mistaken for scrap or ore.
+		if not _mats.has("rare_" + it.kind):
+			var rm := StandardMaterial3D.new()
+			var rc: Color = Items.KINDS[it.kind].color
+			rm.albedo_color = Color(0.25, 0.26, 0.3).lerp(rc, 0.35)
+			rm.metallic = 0.7
+			rm.roughness = 0.35
+			rm.emission_enabled = true
+			rm.emission = rc
+			rm.emission_energy_multiplier = 1.4
+			_mats["rare_" + it.kind] = rm
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.45
+		cap.height = 1.6
+		mi.mesh = cap
+		mi.material_override = _mats["rare_" + it.kind]
+		mi.scale = Vector3.ONE * 1.4
+		mi.position = it.pos
+		mi.rotation = Vector3(randf() * TAU, randf() * TAU, 0)
+		mi.set_meta("spin", Vector3(randf_range(-0.6, 0.6), randf_range(-0.6, 0.6), randf_range(-0.6, 0.6)))
+		add_child(mi)
+		_nodes[id] = mi
+		return
 	var scrap := not Items.is_ore(it.kind)
 	mi.mesh = _scrap_mesh() if scrap else (Asteroids.ore_mesh(m) if m != "" else Asteroids.chunk_mesh())
 	if scrap and not _mats.has("scrap_" + m):

@@ -314,6 +314,10 @@ func before_simulate(s: Node, delta: float) -> void:
 	if s.team == PIRATE_TEAM:
 		arena.get_node("Pirates").navigate(s)
 		return
+	if s.team == Finds.TEAM:
+		for seat in s.seats():
+			s.inputs[seat] = {}   # abandoned: drifts until someone claims it
+		return
 	if s.team == Haulers.TRADER_TEAM:
 		if arena.economy and arena.economy.haulers:
 			arena.economy.haulers.navigate(s)
@@ -869,7 +873,7 @@ func _bot_decide(s: Node) -> Dictionary:
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
 			continue
-		if e.team == Haulers.TRADER_TEAM or (raid_mode and e.team >= 4):
+		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
 		if e.team >= 4:

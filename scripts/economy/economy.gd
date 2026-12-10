@@ -32,6 +32,7 @@ var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
+var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
@@ -642,6 +643,8 @@ func request_print(design_name: String) -> void:
 
 
 func salvage_rate(salvager_team: int, wreck_team: int) -> float:
+	if wreck_team < 0:
+		return float(EconDefs.knob("econ_salvage_derelict", EconDefs.SALVAGE_DERELICT))
 	if salvager_team == wreck_team:
 		return float(EconDefs.knob("econ_salvage_own", EconDefs.SALVAGE_OWN))
 	return float(EconDefs.knob("econ_salvage_enemy", EconDefs.SALVAGE_ENEMY))
@@ -841,6 +844,7 @@ func _spawn_bases() -> void:
 		merchants = Merchants.new(self)
 		merchants.setup(g, hash(g.system(0).name))
 		haulers = Haulers.new(self, merchants)
+		finds = Finds.new(self)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
 		players_seen.append(0)
@@ -1011,12 +1015,31 @@ func on_ship_destroyed(s: Node) -> void:
 	parked.erase(s.ship_id)
 
 
-func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true) -> int:
+## Galaxy: put a rare find into the world (see finds.gd). find = {kind:
+## derelict|cache|half_ship, pos, tier 1..3, seed}. Host only.
+func spawn_find(find: Dictionary) -> int:
+	if finds == null:
+		finds = Finds.new(self)
+	return finds.spawn_find(find)
+
+
+## A ship changes hands (a claimed abandoned ship). Everyone repaints it.
+@rpc("authority", "call_local", "reliable")
+func _ship_team(ship_id: int, team: int) -> void:
+	var s = arena.ships.get(ship_id)
+	if s == null:
+		return
+	s.team = team
+	s._view_team = -999   # next set_view_team repaints it in its new colours
+
+
+## Team-less wreck (team < 0): derelicts from galaxy finds.
+func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY) -> int:
 	var id := _next_wreck
 	_next_wreck += 1
 	wrecks[id] = {"pos": pos, "radius": radius, "team": team, "pool": pool, "born": time, "value0": EconDefs.value_of(pool)}
-	var cells := []
-	var basis := Basis.IDENTITY
+	var cells := cells_override.duplicate()
+	var basis := basis_override
 	if from:
 		basis = from.global_basis
 		for i in from.cells.size():

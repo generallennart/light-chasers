@@ -1432,7 +1432,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
 		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
 			lines.append("Hold {fix}: BREAK THIS DOOR")
-		lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click). There is no way back.")
+		if ship.team == Finds.TEAM:
+			# Galaxy find: say on the spot what to do with it (vision: a lone
+			# newcomer must manage the whole chain).
+			lines.append("ABANDONED SHIP: nobody owns it. {man} in its cockpit to claim it for your team")
+			lines.append("Then fly it home and finish the see-through (unbuilt) parts at your Outpost's dock")
+		else:
+			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click). There is no way back.")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))
 	if brief:

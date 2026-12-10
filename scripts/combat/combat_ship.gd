@@ -281,6 +281,8 @@ func cell_source_take(i: int) -> bool:
 
 
 func display_name() -> String:
+	if team == Finds.TEAM:
+		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	return "%s %s" % [design["class"], design.name]
 
 

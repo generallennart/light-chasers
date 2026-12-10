@@ -651,9 +651,12 @@ func request_sit() -> void:
 	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 		return
 	var s = ships[c.walk]
+	var seat := nearest_free_seat(s, avatar_pos[peer][1])
+	# An abandoned ship (galaxy find) is yours once you sit in its cockpit.
+	if economy and economy.finds and economy.finds.is_find(s) and seat == "helm":
+		economy.finds.claim(s, c.team)
 	if s.team != c.team:
 		return
-	var seat := nearest_free_seat(s, avatar_pos[peer][1])
 	if seat != "":
 		_put_in_seat(peer, s.ship_id, seat)
 		_sync_crew.rpc(crew)
