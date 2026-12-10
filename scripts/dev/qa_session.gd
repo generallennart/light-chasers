@@ -26,6 +26,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--qa-secs="):
 			qa_secs = float(a.trim_prefix("--qa-secs="))
+		if a == "--qa-travel-only":
+			travel_only = true
 		if a.begins_with("--qa-shot-every="):
 			shot_every = float(a.trim_prefix("--qa-shot-every="))
 
@@ -42,12 +44,18 @@ func game_s() -> float:
 	return _phys_frames / float(Engine.physics_ticks_per_second)
 
 
+## All waits and limits run on game time, so a slow xvfb frame rate
+## doesn't shorten in-game timers (jump charge, repairs, phases).
 func now_s() -> float:
+	return game_s()
+
+
+func wall_s() -> float:
 	return (Time.get_ticks_msec() - _t0) / 1000.0
 
 
 func qa(kind: String, data: Dictionary) -> void:
-	data["t"] = snappedf(now_s(), 0.1)
+	data["t"] = snappedf(wall_s(), 0.1)
 	data["game_t"] = snappedf(game_s(), 0.1)
 	data["kind"] = kind
 	print("[qa] ", JSON.stringify(data))
@@ -102,12 +110,23 @@ func wait_respawn(limit: float) -> bool:
 			return true
 		# Galaxy: back at base on foot. A player reads "Y: take a spare ship
 		# or join a teammate's crew", opens the shipyard and clicks a ship.
-		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null:
+		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null and me().get("walk", 0) != 0:
 			tried_y = true
 			await tap(KEY_Y)
 			await wait(1.0)
 			await shot("shipyard")
-			var picked := _click_button_starting(["Take spare", "Join "])
+			# The ship list fills in a moment after the panel opens: look for a while.
+			var picked := ""
+			for i in 6:
+				picked = _click_button_starting(["Take the parked spare", "Take spare", "Join "])
+				if picked != "":
+					break
+				picked = await _click_yard_take_row()
+				if picked != "":
+					break
+				await wait(0.5)
+			if picked == "":
+				qa("shipyard_buttons", {"seen": _button_texts()})
 			qa("shipyard", {"picked": picked})
 			if picked == "":
 				issue("after death in galaxy: the shipyard (Y) offers no spare ship and no crew to join")
@@ -116,6 +135,49 @@ func wait_respawn(limit: float) -> bool:
 		await tick("respawn")
 		await wait(0.25)
 	return false
+
+
+## The shipyard panel draws its "TAKE A SHIP" rows itself (26 px high rects in
+## _hits): click the bottom one like a player would (parked spare is listed last).
+func _click_yard_take_row() -> String:
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Control and n.is_visible_in_tree() and "_hits" in n and str(n.get_script().resource_path).ends_with("shipyard_panel.gd"):
+			var best: Rect2 = Rect2()
+			for h in n._hits:
+				var rc: Rect2 = h[0]
+				if is_equal_approx(rc.size.y, 26.0) and rc.position.y > best.position.y:
+					best = rc
+			if best.size.y == 0.0:
+				return ""
+			var at: Vector2 = n.get_global_transform_with_canvas() * best.get_center()
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			Input.warp_mouse(at)
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.position = at
+			e.global_position = at
+			e.pressed = true
+			Input.parse_input_event(e)
+			await frames(2)
+			var u := e.duplicate()
+			u.pressed = false
+			Input.parse_input_event(u)
+			return "yard row at %s" % str(at.round())
+		stack.append_array(n.get_children())
+	return ""
+
+
+func _button_texts() -> Array:
+	var out := []
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Button and n.is_visible_in_tree():
+			out.append(str(n.text).left(40) + (" (off)" if n.disabled else ""))
+		stack.append_array(n.get_children())
+	return out
 
 
 func _click_button_starting(prefixes: Array) -> String:
@@ -256,7 +318,25 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 
 func tile_of_module(s: Node, i: int) -> Vector3i:
 	var t: Vector3i = s.cells[i]
-	return t if Interior.walkable(s, t) else Interior.nearest_walkable(s, t)
+	if Interior.walkable(s, t):
+		return t
+	# Reach is same-deck only: pick the nearest walkable tile on the module's
+	# own deck from which the game says the module is in reach.
+	var best := Vector3i(999, 999, 999)
+	var best_d := INF
+	for k in Interior.tiles(s):
+		if k.y != t.y or not Interior.walkable(s, k):
+			continue
+		var spot := Interior.open_spot(s, k, Interior.tile_center(k))
+		if not Interior.in_reach(s, spot, i):
+			continue
+		var d := Vector3(k - t).length()
+		if d < best_d:
+			best_d = d
+			best = k
+	if best_d < INF:
+		return best
+	return Interior.nearest_walkable(s, t)
 
 
 func nearest_module(s: Node, cond: Callable) -> int:
@@ -289,6 +369,13 @@ func phase_pilot(secs: float) -> void:
 			await click(MOUSE_BUTTON_RIGHT)
 			locked = ctl().pilot_locked()
 			await wait(0.3)
+		# Close in to ~200 m while orbiting (D held) to get round its front shield.
+		var tg = target()
+		if ctl().pilot_locked() and tg != null:
+			var far: bool = s.global_position.distance_to(tg.global_position) > 220.0
+			if far != _closing:
+				_closing = far
+				key(KEY_W, far)
 		if s.seat_full_charge("helm") >= 1.0 and target() != null and nose_error() < 15.0:
 			await click(MOUSE_BUTTON_LEFT)
 			volleys += 1
@@ -300,6 +387,9 @@ func phase_pilot(secs: float) -> void:
 		await get_tree().physics_frame
 		await tick("pilot")
 	key(KEY_D, false)
+	if _closing:
+		_closing = false
+		key(KEY_W, false)
 	qa("phase", {"name": "pilot", "secs": roundi(now_s() - t0), "locked": locked, "volleys": volleys})
 
 
@@ -444,6 +534,9 @@ func phase_crew(secs: float) -> void:
 ## Steers in free flight like a hand on the mouse: pushes the aim toward a
 ## world point, holds W. Returns the distance left.
 var _steer_frame := -1
+var _closing := false
+var travel_only := false   # --qa-travel-only: just fly the route (navigation checks)
+var _last_hollow := -1
 
 
 func steer_to(p: Vector3) -> float:
@@ -490,7 +583,7 @@ func phase_travel(secs: float) -> void:
 	var jumps := 0
 	key(KEY_W, true)
 	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
-		if not _enemies_near(1500.0).is_empty():
+		if not travel_only and not _enemies_near(1500.0).is_empty():
 			qa("contact", {"enemies": _enemies_near(1500.0).size(), "system": gx.system_of(ship().global_position)})
 			break
 		var here: int = gx.system_of(ship().global_position)
@@ -499,6 +592,20 @@ func phase_travel(secs: float) -> void:
 			qa("travel", {"note": "at goal or no route", "here": here, "goal": goal})
 			break
 		var jp: Vector3 = gx.jump_point(here, r[0])
+		# Tangled space: follow the beacon for our next system (a throat or the gate).
+		var at_gate := true
+		if gx.has_method("tangle_beacons"):
+			for b in gx.tangle_beacons(ship().global_position):
+				if int(b[1]) == int(r[0]):
+					jp = b[0]
+					at_gate = bool(b[2])
+					break
+			var hol: int = gx.hollow_at(here, ship().global_position - gx.system(here).offset) if gx.system(here).has("tangle") else -1
+			if hol != _last_hollow:
+				if hol >= 0 or _last_hollow >= 0:
+					qa("tangle_hollow", {"system": here, "hollow": hol, "to_gate": at_gate, "dist": roundi(ship().global_position.distance_to(jp))})
+					stats["tangle_hops"] = stats.get("tangle_hops", 0) + 1
+				_last_hollow = hol
 		if _thrusters_empty(ship()):
 			stats["thrust_stalls"] = stats.get("thrust_stalls", 0) + 1
 			qa("thrust_stall", {"here": here, "dist": roundi(ship().global_position.distance_to(jp))})
@@ -526,7 +633,7 @@ func phase_travel(secs: float) -> void:
 				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
 				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
 				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "mouse": Input.mouse_mode})
-		if gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
+		if at_gate and gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
 				key(KEY_SPACE, false)
@@ -589,6 +696,68 @@ func plug() -> void:
 	await wait(0.2)
 
 
+## EVA: walk to one of our hatches, E to go out, drift a little, E to come back.
+func phase_eva() -> void:
+	var s := walk_ship()
+	if s == null:
+		return
+	var hatch = null
+	for k in s.doors:
+		if Interior.is_hatch(k) and Interior.walkable(s, Vector3i(k.x, k.y, k.z)):
+			hatch = k
+			break
+	if hatch == null:
+		qa("eva", {"note": "no hatch on " + s.display_name()})
+		return
+	var ht := Vector3i(hatch.x, hatch.y, hatch.z)
+	if not await walk_to(ht, 25.0, "to_hatch"):
+		qa("eva_fail", {"why": "could not walk to hatch", "hatch": str(ht), "at": str(my_tile())})
+		return
+	var t0 := now_s()
+	await shot("eva_hatch")
+	await tap(Keybinds.key("use"))
+	await wait(0.5)
+	if not me().get("eva", false):
+		var ap: Array = arena.avatar_pos.get(multiplayer.get_unique_id(), [])
+		qa("eva_fail", {"why": "E on our hatch did not take me outside", "hatch": str(ht), "at": str(my_tile()),
+			"hatch_here": str(Eva.hatch_here(s, ap[1])) if ap.size() > 1 else "no pos"})
+		issue("E on our own hatch did not take me outside")
+		return
+	stats["eva_out"] = stats.get("eva_out", 0) + 1
+	# Drift out and back like a careful newcomer.
+	key(KEY_W, true)
+	await wait(1.5)
+	key(KEY_W, false)
+	await shot("eva_outside")
+	# Weak suit thrusters: brake and come back (S twice as long, then W again).
+	key(KEY_S, true)
+	await wait(3.0)
+	key(KEY_S, false)
+	key(KEY_W, true)
+	await wait(1.5)
+	key(KEY_W, false)
+	await wait(0.5)
+	var e0: Dictionary = arena.evas.get(multiplayer.get_unique_id(), {})
+	qa("eva_back", {"dist_hatch": snappedf((e0.get("pos", Vector3.ZERO) - Eva.hatch_outside(s, hatch)).length(), 0.1) if is_instance_valid(s) else -1.0,
+		"vel": snappedf((e0.get("vel", Vector3.ZERO) - (s.velocity if is_instance_valid(s) else Vector3.ZERO)).length(), 0.1)})
+	var tin := now_s()
+	while me().get("eva", false) and now_s() - tin < 15.0 and me().get("ship", 0) == 0:
+		await tap(Keybinds.key("use"))
+		await wait(1.0)
+	if me().get("eva", false):
+		var e: Dictionary = arena.evas.get(multiplayer.get_unique_id(), {})
+		qa("eva_fail", {"why": "E near our hatch did not take me back in", "air": snappedf(float(e.get("air", -1.0)), 0.1),
+			"dist_hatch": snappedf((e.get("pos", Vector3.ZERO) - Eva.hatch_outside(s, hatch)).length(), 0.1) if is_instance_valid(s) else -1.0})
+		issue("could not get back in from outside within 15 s")
+		# Keep trying while air lasts so the run goes on.
+		while me().get("eva", false) and now_s() - tin < 80.0:
+			await tap(Keybinds.key("use"))
+			await wait(1.0)
+	else:
+		stats["eva_in"] = stats.get("eva_in", 0) + 1
+	qa("phase", {"name": "eva", "secs": roundi(now_s() - t0), "back_in": not me().get("eva", false)})
+
+
 func phase_gunner(secs: float) -> void:
 	var s := walk_ship() if walk_ship() else ship()
 	if s == null:
@@ -641,11 +810,16 @@ func _run() -> void:
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
 		var e0 := _enemies().size()
+		if travel_only and arena.galaxy != null:
+			await phase_travel(qa_secs - now_s())
+			continue
 		if arena.galaxy != null and _enemies_near(1500.0).is_empty():
 			await phase_travel(minf(150.0, qa_secs - now_s()))
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs:
 			await phase_crew(minf(45.0, qa_secs - now_s()))
+		if alive_on_ship() and now_s() < qa_secs and walk_ship() != null:
+			await phase_eva()
 		if alive_on_ship() and now_s() < qa_secs:
 			await phase_gunner(minf(25.0, qa_secs - now_s()))
 		var killed := e0 - _enemies().size()
