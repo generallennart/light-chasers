@@ -550,6 +550,24 @@ func _run() -> void:
 		_check("white_horizon", _ok(s) and out > float(h.horizon), "Lancer at the white hole's horizon: thrown back to %d m (horizon %d), hull %d%%" % [int(out), int(h.horizon), _hp(s)])
 		_gone(s)
 
+	# Devourer (G 19:03): the hole grows with its meals, then eats the jump points.
+	if _want("devour_growth") and sy.has("devour_at"):
+		var keep: float = sy.devour_at
+		var now: float = ph.clock()
+		var g0: float = ph.hole_growth(sy)
+		sy.devour_at = now - ph.DEVOUR_SWALLOW * 0.5
+		var g_mid: float = ph.hole_growth(sy)
+		var mid_eaten: bool = ph.jumps_eaten(sy)
+		sy.devour_at = now - ph.DEVOUR_SWALLOW - 1.0
+		var g_end: float = ph.hole_growth(sy)
+		var eaten: bool = ph.jumps_eaten(sy)
+		var s := await _spawn("Lancer", galaxy.jump_point(galaxy.system(sy.links[0]).id, sys) if not sy.links.is_empty() else sy.offset, false)
+		var why: String = galaxy.jump_allowed(s) if _ok(s) else "dead"
+		sy.devour_at = keep
+		_gone(s)
+		_check("devour_growth", g0 >= 1.0 and g_mid > 2.0 and not mid_eaten and eaten and why.find("swallowed") >= 0,
+			"%d planets; horizon x%.2f now, x%.2f halfway after the last meal (jumps open %s), x%.2f at the end: jump points eaten %s; next door: '%s'" % [sy.planets.size(), g0, g_mid, not mid_eaten, g_end, eaten, why])
+
 	# Prominences (G 15:17): touching a drawn loop burns; open space beside it does not.
 	if _want("prominence") and Gen.star_of(sy).kind == "star":
 		var pst0: Dictionary = ph.stars(sy)[0][1]

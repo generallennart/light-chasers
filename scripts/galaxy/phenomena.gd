@@ -88,6 +88,7 @@ const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
 const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
 const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
 const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
+const DEVOUR_SWALLOW := 600.0      # s after the last meal until the horizon reaches the jump points (G 19:03)
 const LONE_PULL := 40.0            # a lone black hole: m/s^2 everywhere, more than any engine (G: no way out)
 const GW_WARN := 30.0              # merging holes: the chirp warning
 const GW_PARTS := 14               # parts hit at the merger, at the centre (fewer far out)
@@ -156,7 +157,7 @@ func setup() -> void:
 	for s in galaxy.data.systems:
 		var list: Array = []
 		var st := Gen.star_of(s)
-		if st.kind == "star" or st.kind == "white_hole":
+		if st.kind == "star":   # white holes: the horizon throws you back (_step_holes), no surface
 			if st.binary > 0.0:
 				for k in 2:
 					list.append([s.offset, st.r, "body", "star", s.id, {"binary": k}])
@@ -289,6 +290,12 @@ func stars(s: Dictionary) -> Array:
 		st = st.duplicate()
 		st.kill *= k
 		st.heat *= k
+	if st.kind == "hole" and s.has("devour_at"):
+		var g := hole_growth(s)
+		if g != 1.0:
+			st = st.duplicate()
+			for k in ["r", "kill", "heat"]:
+				st[k] = float(st[k]) * g
 	if st.kind != "none":
 		if st.binary > 0.0 and merged(s):
 			var big := st.duplicate()
@@ -313,6 +320,33 @@ func stars(s: Dictionary) -> Array:
 ## system is a lone black hole.
 func devoured(s: Dictionary) -> bool:
 	return s.has("devour_at") and clock() >= float(s.devour_at)
+
+
+## Devourer (G 19:03): the hole grows with every meal (x2 once everything
+## is eaten), then keeps growing until its horizon swallows the jump points.
+## Size factor on the type's base radii.
+func hole_growth(s: Dictionary) -> float:
+	if not s.has("devour_at"):
+		return 1.0
+	var now := clock()
+	var base: float = float(Gen.star_of(s).kill)
+	if now < float(s.devour_at):
+		return 1.0 + (1.0 - meal_left(s))
+	var reach := jump_reach(s) * 1.05 / maxf(base, 1.0)
+	return lerpf(2.0, maxf(reach, 2.0), clampf((now - float(s.devour_at)) / DEVOUR_SWALLOW, 0.0, 1.0))
+
+
+## Distance from the centre to the nearest jump point of a system.
+func jump_reach(s: Dictionary) -> float:
+	var best := INF
+	for to in s.jumps:
+		best = minf(best, (s.jumps[to] as Vector3).length())
+	return best if best < INF else Gen.radius_of(s) * 0.9
+
+
+## The devourer's horizon has passed its jump points: no way in or out.
+func jumps_eaten(s: Dictionary) -> bool:
+	return s.has("devour_at") and clock() > float(s.devour_at) and float(Gen.star_of(s).kill) * hole_growth(s) >= jump_reach(s)
 
 
 ## Merging black holes: true once the two became one.
@@ -1347,6 +1381,11 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 			_eaten["%d:f%d" % [s.id, fi]] = true
 			_torn_apart(s, s.offset + Gen.feature_pos(f, now - 0.1), float(f.radius), "Star torn apart by the black hole (tidal disruption)")
 			_flare(s, 1.5)
+	if jumps_eaten(s) and not _eaten.has("%d:jumps" % s.id):
+		_eaten["%d:jumps" % s.id] = true
+		arena.log_event("jumps_eaten", {"system": s.name})
+		for peer in arena.crew:
+			arena._tile_notice_to(peer, s.name.to_upper(), "The black hole grew past %s's jump points and swallowed them: nothing jumps in or out any more" % s.name)
 	if devoured(s) and not _eaten.has("%d:all" % s.id):
 		_eaten["%d:all" % s.id] = true
 		arena.log_event("devoured", {"system": s.name})
