@@ -657,6 +657,16 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	var a: Dictionary = Interior.use_action(s, local, c, crew, peer)
 	if a.is_empty() or a.module < 0:
 		_pickup.erase(peer)
+		if first and c.get("carry", 0) > 0:
+			# Diagnostic (QA r4/r5: a battery stayed in hand by a thruster that
+			# wanted it): where we stood and how far each wanting sink was.
+			var near := []
+			for i in s.types.size():
+				if s.has_method("cell_sink_wants") and s.cell_sink_wants(i):
+					var rd := Interior._reach_dist(s, local, i)
+					if rd < 4.0:
+						near.append("%s#%d %.2f %s" % [s.types[i], i, rd, str(s.cells_of(i))])
+			log_event("plug_none", {"local": "%.2f,%.2f,%.2f" % [local.x, local.y, local.z], "tile": str(Interior.tile_of(local)), "near": near})
 		return
 	# Holds (take, plug, load) fill a bar; the action happens when it is full.
 	var need: float = a.get("time", 0.0)
