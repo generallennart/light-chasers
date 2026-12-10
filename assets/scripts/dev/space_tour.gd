@@ -331,6 +331,8 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 		return
 	# Slow down for the close pass (time eased toward the end).
+	if still_at >= 0.0:
+		u = still_at
 	var e := u
 	var pos := _route(e)
 	var ahead := _route(minf(e + 0.004, 1.0))
@@ -351,5 +353,8 @@ func _process(delta: float) -> void:
 		var fp := Gen.feature_pos(c[1], 1200.0 + t)
 		c[0].position = fp
 		PhenomenaArt.update_companion(c[0], c[1], fp, 1200.0 + t, float(Gen.star_of(s).heat), cn)
+	if still_at >= 0.0 and t > 2.5:
+		get_viewport().get_texture().get_image().save_png(still_out)
+		get_tree().quit()
 	if t >= secs:
 		get_tree().quit()
