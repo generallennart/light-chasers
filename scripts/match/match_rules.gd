@@ -1149,6 +1149,10 @@ func run_galaxy_test() -> void:
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.system_of(ship.global_position)
 	var to: int = galaxy.system(here).links[0]
+	for l in galaxy.system(here).links:
+		if not galaxy.no_entry(l):
+			to = l
+			break
 	ship.global_position = galaxy.jump_point(here, to) + Vector3(50, 0, 0)
 	ship.velocity = Vector3.ZERO
 	var why: String = galaxy.jump_allowed(ship)
