@@ -195,13 +195,9 @@ func nearest_jump(pos: Vector3) -> Array:
 func _build() -> void:
 	built = true
 	print("[galaxy] built %d systems, seed %d, %d teams" % [data.systems.size(), data.seed, data.teams])
-	_env = Environment.new()
-	_env.background_mode = Environment.BG_COLOR
-	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.glow_enabled = true
-	var we := WorldEnvironment.new()
-	we.environment = _env
-	add_child(we)
+	# Sky, ambient and fill lights come from the art (WorldArt.set_mood per
+	# system type, see _apply_mood); the star light stays here because it
+	# follows the real star body.
 	_sun = DirectionalLight3D.new()
 	_sun.light_energy = 1.1
 	add_child(_sun)
@@ -332,7 +328,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 	# Jump points: a ring facing outward with the destination's name.
 	for to in s.links:
 		var jp: Vector3 = s.jumps[to]
-		var gate := _ring(70.0, 5.0, Color("9fd8ff"), 1.4)
+		var gate := WorldArt.jump_gate(70.0)
 		gate.position = jp
 		gate.look_at_from_position(jp, jp * 2.0, Vector3.UP)
 		gate.rotate_object_local(Vector3.RIGHT, PI * 0.5)
@@ -485,13 +481,8 @@ func _apply_mood(sys: int) -> void:
 	view_system = sys
 	var s := system(sys)
 	var t: Dictionary = Gen.TYPES[s.type]
-	_env.background_color = t.sky
-	_env.ambient_light_color = t.ambient
-	_env.ambient_light_energy = 1.0
-	_env.fog_enabled = s.type == "nebula"
-	if _env.fog_enabled:
-		_env.fog_light_color = Color("3a2a16")
-		_env.fog_density = 0.006
+	if DisplayServer.get_name() != "headless":
+		WorldArt.set_mood(arena if arena else get_parent(), s.type, data.seed * 31 + sys)
 	_sun.light_color = t.star if t.star_size > 0.0 else Color("c08a40")
 	_sun.light_energy = 0.35 if s.type == "dwarf" else (0.6 if s.type == "nebula" else 1.1)
 	for r in _roots.size():
