@@ -2,8 +2,27 @@ LIGHT CHASERS
 
 1. Unzip this folder anywhere.
 2. Double-click Play.bat. The game opens on its start menu.
-3. Type your name and press SKIRMISH (the big blue button).
+3. Type your name. New here? Press FLIGHT SCHOOL first: a short guided
+   scenario (walk, repair, fight fires, power, fly, trade, jump, fight).
    Every way to play is a button in that menu, each with a short explanation.
+
+NEW IN v0.14
+- FLIGHT SCHOOL: the playable tutorial, in five short acts.
+- A varied galaxy: 35 kinds of system with danger levels 1-5 (stars, giants,
+  black holes, white holes, pulsars, nebulae, jets, wormholes and more). A system
+  stays unnamed until someone scouts it. Hazards really hurt; the cruise
+  autopilot (hold SPACE) steers round them.
+- TANGLED SPACE: an anomalous system where space is not straight. Hollows wrap
+  at their edges and throats link them no matter where they seem to point.
+  Follow the gold-glowing throat and the BEACON / JUMP GATE markers to get out.
+  Radar lies there. Test lab: Where = "Galaxy, start in Tangled space".
+- Black holes bend shots (and your aim line), swallow them at the horizon, and
+  a ship that falls in has seconds left. Neutron stars lens shots too.
+- Going outside (EVA) through a hatch, with a YOUR HATCH pointer back.
+- Hull damage shows as soot and wear that spreads as parts weaken; badly hit
+  parts break off. New sounds for weapons, impacts and space phenomena.
+- Every preset that travels carries its own jump drive. The shipyard warns
+  about ships with NO GUNS or NO JUMP DRIVE.
 
 NEW IN v0.13
 - Life inside, like FTL: F = man or leave the station you stand at (walk there,
