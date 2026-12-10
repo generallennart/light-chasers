@@ -101,8 +101,8 @@ const SEVER_ALL_DESTROYED := false
 
 
 static func part_severed(s: Node, i: int) -> bool:
-	if i < s.ghost.size() and s.ghost[i] != 0:
-		return true
+	# A PLANNED (never built) ghost slot is sealed floor you build from; only
+	# parts destroyed in the match (part_gone: ghost + lost) are holes.
 	# G 2026-12-10 answer 1: two stages for every part. Broken (hp 0) stays
 	# walkable FTL-style; DESTROYED (weapons' ship.part_gone, stage 2) breaks
 	# off and leaves a hole. Until that hook exists, the old knob rules.
@@ -453,12 +453,25 @@ static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
 	var deck := tile_of(local).y
 	var best := INF
+	var plan := FloorPlan.of_ship(s)
 	for c: Vector3i in s.cells_of(module):
 		if c.y != deck:
 			continue
 		var center := tile_center(c)
-		best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		if FloorPlan.cell_open(plan, c):
+			best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		else:
+			# An all-machine cell (thruster nozzle, gun barrel) is worked from
+			# the next tile: reach its edge (QA r4: a Ranger thruster took no
+			# battery from right beside it).
+			var dx := maxf(0.0, absf(local.x - center.x) - TILE * 0.5)
+			var dz := maxf(0.0, absf(local.z - center.z) - TILE * 0.5)
+			best = minf(best, Vector2(dx, dz).length() + (REACH - EDGE_REACH))
 	return best
+
+
+## How far from a solid machine cell's edge you can still work it.
+const EDGE_REACH := 1.1
 
 
 ## What R (fix) works on from here. Friendly ship: the most damaged part in
@@ -1093,10 +1106,49 @@ func _process(_delta: float) -> void:
 			if bottle:
 				bottle.visible = not cabinet_empty(_crew(), ship, i)
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
+		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
+		_update_doom(m, i, doom, now)
 		var status := Keybinds.fmt("BROKEN - hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		if frac <= 0.0 and doom > 0.0:
+			status = Keybinds.fmt("BREAKING UP - hold {fix} before it goes")
 		if frac > 0.0 and not online:
 			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
+
+
+## A broken part close to being destroyed (weapons' part_doom 0..1, G
+## 2026-12-10: "red or smoking or cracked tiles" show it is not long for this
+## world): thick dark smoke that grows with each step, and a red glow pulsing
+## faster as it nears the end (red, not orange: orange means fire).
+func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
+	var fx: Node3D = m.get("doom_fx")
+	var step := roundi(doom * 4.0)
+	if step <= 0 or detail < 2:
+		if fx:
+			fx.visible = false
+		return
+	if fx == null or int(m.get("doom_step", 0)) != step:
+		if fx:
+			fx.queue_free()
+		fx = Node3D.new()
+		var mr: Node3D = m.machine.root
+		fx.position = mr.position
+		var smoke := ArtFx.room_smoke(TILE, 0.5 + 0.25 * step)
+		smoke.position.y = TILE * 0.45
+		fx.add_child(smoke)
+		var glow := OmniLight3D.new()
+		glow.name = "Glow"
+		glow.light_color = Color(1.0, 0.12, 0.06)
+		glow.omni_range = TILE * 1.8
+		glow.omni_attenuation = 0.7
+		glow.position = Vector3(0, 0.9, 0)
+		fx.add_child(glow)
+		mr.get_parent().add_child(fx)
+		m["doom_fx"] = fx
+		m["doom_step"] = step
+	fx.visible = true
+	var rate := 1.0 + 2.0 * step
+	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)

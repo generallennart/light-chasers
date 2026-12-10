@@ -502,7 +502,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var seat: String = _my().get("seat", "")
-		if _my().get("walk", 0) != 0:
+		if _my().get("walk", 0) != 0 or _my().get("eva", false):
 			_walk_yaw -= event.relative.x * AIM_SENS
 			_look_pitch = clampf(_look_pitch - event.relative.y * AIM_SENS, -1.2, 1.0)
 		elif seat == "helm":
@@ -538,6 +538,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		# MAN: sit at the station you stand at, or stand up from it. Seats are
 		# walked to (G): there is no seat swap by number.
 		_call("request_stand" if _my().get("seat", "") != "" else "request_sit")
+	elif _is_key(event, "use") and _my().get("eva", false):
+		# Outside: in through the nearest hatch or hole, else gather scrap (held).
+		if not _eva_entry().is_empty():
+			_call("eva_enter")
+		else:
+			_eva_scrap_t = 0.0
+	elif _is_key(event, "use") and _my().get("walk", 0) != 0 and _on_own_hatch():
+		# Through the airlock, outside (G: hatches are how you leave the ship).
+		_call("eva_exit")
 	elif _is_key(event, "use"):
 		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_loaded:
 			# Fire the pod where you look; you then steer it with the mouse.
@@ -680,6 +689,7 @@ func _process(delta: float) -> void:
 	if _headless:
 		return
 	_station_alerts()
+	_publish_hud_blocks()
 	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
 	Clarity.at_gun = _my().get("seat", "") not in ["", "helm"]
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
@@ -689,7 +699,7 @@ func _process(delta: float) -> void:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
-	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
+	_notice.offset_top = maxf(maxf(40.0, Clarity.top_reserved + 16.0), Clarity.card_rect().end.y + 10.0)   # clear of the store bar
 	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
 	# Kept between the left status block and the right column; long notices
 	# wrap instead of running under them.
@@ -893,6 +903,9 @@ func _physics_process(delta: float) -> void:
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
+	if me.get("eva", false):
+		_update_eva(me, delta)
+		return
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null or me.get("seat", "") == "":
 		_update_dead_view(me)
@@ -1051,6 +1064,81 @@ func _man_here() -> bool:
 	else:
 		d_ladder = 0.0 if Interior.seat_tile(ws, st) != here else INF
 	return d_seat < d_ladder
+
+
+# --- Outside (Eva) -----------------------------------------------------------------
+
+var _eva_steer_t := 0.0
+var _eva_scrap_t := 99.0
+
+
+func _on_own_hatch() -> bool:
+	var ws = arena.ships.get(_my().get("walk", 0))
+	return ws != null and ws.team == _my().get("team", -1) and Eva.hatch_here(ws, _walk_pos) != null
+
+
+func _eva_pos() -> Variant:
+	var v = arena._eva_view.get(multiplayer.get_unique_id())
+	return null if v == null else v[0]
+
+
+func _eva_entry() -> Dictionary:
+	var p = _eva_pos()
+	if p == null:
+		return {}
+	var ways: Array = Eva.entries(arena, _my().get("team", -1), p, Eva.ENTER_DIST)
+	return {} if ways.is_empty() else ways[0]
+
+
+## Floating outside: WASD flies where the camera looks, F/C up and down; the
+## suit is slow, its air is short, and any shot close by is death.
+func _update_eva(me: Dictionary, delta: float) -> void:
+	var p = _eva_pos()
+	var look := Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
+	var want := Vector3.ZERO
+	if not _headless or bot_drive:
+		var mv := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
+		if bot_drive:
+			mv = bot_move
+		want = look * Vector3(mv.x, 0, mv.y)
+		if key_down(Keybinds.key("ladder_up")):
+			want.y += 1.0
+		if key_down(Keybinds.key("ladder_down")):
+			want.y -= 1.0
+	_eva_steer_t -= delta
+	if _eva_steer_t <= 0.0:
+		_eva_steer_t = 0.05
+		_call("eva_steer", [want.limit_length(1.0)])
+	# Hold E by a wreck: one armful per second.
+	if key_down(Keybinds.key("use")) and _eva_entry().is_empty():
+		_eva_scrap_t += delta
+		if _eva_scrap_t >= Eva.SCRAP_TIME:
+			_eva_scrap_t = 0.0
+			_call("eva_take_scrap")
+	else:
+		_eva_scrap_t = Eva.SCRAP_TIME   # first armful comes at once
+	if _headless or p == null or _camera == null:
+		return
+	var at: Vector3 = p
+	var back := look * Vector3(0, 0, 1)
+	_camera.global_position = at + back * 6.5 + Vector3.UP * 1.6
+	_camera.look_at(at + Vector3.UP * 0.6, Vector3.UP)
+	var ev: Array = arena._eva_view[multiplayer.get_unique_id()]
+	var air: float = float(ev[2])
+	var lines := ["OUTSIDE   suit air %d s%s" % [ceili(air), "   (any shot close by kills)" if air > 20.0 else "   GET BACK IN!"]]
+	var way := _eva_entry()
+	var force: float = float(ev[3]) if ev.size() > 3 else -1.0
+	if force >= 0.0:
+		lines.append("FORCING THE HATCH %d%%   you cannot fight back, they have been warned" % roundi(force * 100.0))
+	elif not way.is_empty():
+		var foe: bool = way.ship.team != me.get("team", -1)
+		lines.append(Keybinds.fmt("{use}: %s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME) if foe and way.hatch else ("climb in, a horrible idea" if foe else "go in"), "hatch" if way.hatch else "hole", way.ship.display_name()]))
+	elif not Eva.wreck_near(at).is_empty():
+		var held: Dictionary = me.get("item", {})
+		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
+	else:
+		lines.append(Keybinds.fmt("WASD fly   {ladder_up}/{ladder_down} up/down   fly to a hatch or a wreck"))
+	_hud.text = "\n".join(lines)
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
@@ -1236,7 +1324,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append(hz)
 	elif target >= 0:
 		var t: String = Defs.family(ship.types[target])
-		lines.append("Hold {fix}: %s the %s (%d%%)" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
+		var doom: float = ship.part_doom(target) if ship.has_method("part_doom") else 0.0
+		lines.append("Hold {fix}: %s the %s (%d%%)%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0)),
+			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false
@@ -1320,6 +1410,9 @@ func _fit_left_column() -> void:
 		return
 	var x2: float = _globe.position.x + _globe.size.x + 12.0
 	var y2: float = maxf(86.0, _globe.position.y)
+	var card := Clarity.card_rect()
+	if card.size.x > 0.0 and card.position.x < x2 + 320.0 and card.end.x > x2:
+		y2 = maxf(y2, card.end.y + 8.0)   # never under the tutorial card
 	if supply_bars.visible:
 		Clarity.supply_at = Vector2(x2, y2)
 		y2 += supply_bars.size.y + 10.0
@@ -2017,3 +2110,15 @@ func scanned_target() -> Array:
 	if t.global_position.distance_to(mine.global_position) > Defs.SCAN_RANGE:
 		return []
 	return [t.ship_id, tier]
+
+
+## Screen rects of the HUD panels, for labels that must not hide under them.
+func _publish_hud_blocks() -> void:
+	var out: Array[Rect2] = []
+	for c in [own_panel, supply_bars, _volley_bar, _tgt_panel]:
+		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
+			out.append(c.get_global_rect())
+	var card := Clarity.card_rect()
+	if card.size.x > 0.0:
+		out.append(card)
+	Clarity.hud_blocks = out

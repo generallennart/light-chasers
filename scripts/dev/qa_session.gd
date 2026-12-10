@@ -137,13 +137,23 @@ func walk_ship() -> Node:
 	return arena.ships.get(me().get("walk", 0))
 
 
+## Same spot as Interior._ladder_spot (offset from the tile's floor centre).
+func ladder_offset(s: Node, lower: Vector3i) -> Vector3:
+	var tile: float = Interior.TILE
+	var near := tile / 2.0 - 0.14
+	if s == null or not Interior.walkable(s, lower + Vector3i(1, 0, 0)):
+		return Vector3(near, 0, tile * 0.32)
+	if not Interior.walkable(s, lower + Vector3i(0, 0, 1)):
+		return Vector3(tile * 0.32, 0, near)
+	return Vector3(tile * 0.32, 0, tile * 0.32)
+
+
 func my_tile() -> Vector3i:
 	return Interior.tile_of(ctl()._walk_pos)
 
 
 ## Shortest tile path through joined tiles (doors, hatches, ladders).
 func path_to(s: Node, from: Vector3i, to: Vector3i) -> Array:
-	var links: Dictionary = Interior.links(s)
 	var prev := {from: from}
 	var queue := [from]
 	while not queue.is_empty():
@@ -152,7 +162,7 @@ func path_to(s: Node, from: Vector3i, to: Vector3i) -> Array:
 			break
 		for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
 			var n: Vector3i = t + d
-			if prev.has(n) or not links.has(Doorways.key(t, n)):
+			if prev.has(n) or not Interior.connected(s, t, n):
 				continue
 			prev[n] = t
 			queue.append(n)
@@ -189,11 +199,33 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 			idx += 1
 			continue
 		if next.y != here.y:
+			# Step onto the ladder spot first: at the tile centre F/C may pick the seat.
+			var lower: Vector3i = here if next.y > here.y else next
+			var spot: Vector3 = Interior.tile_center(here) + ladder_offset(walk_ship(), lower)
+			# Many physics ticks run per drawn frame here, so a W release lands
+			# late and the body overshoots the spot: tick once per frame on the way in.
+			var steps_was := Engine.max_physics_steps_per_frame
+			Engine.max_physics_steps_per_frame = 1
+			var ts := now_s()
+			while now_s() - ts < 3.0:
+				var tv: Vector3 = spot - ctl()._walk_pos
+				tv.y = 0.0
+				if tv.length() < 0.15:
+					break
+				ctl()._walk_yaw = atan2(-tv.x, -tv.z)
+				await get_tree().physics_frame
+				await tick(tag)
 			key(KEY_W, false)
+			await frames(2)
+			var spot_d: float = Vector2(spot.x - ctl()._walk_pos.x, spot.z - ctl()._walk_pos.z).length()
 			await tap(Keybinds.key("ladder_up") if next.y > here.y else Keybinds.key("ladder_down"))
 			await wait(0.3)
+			Engine.max_physics_steps_per_frame = steps_was
 			key(KEY_W, true)
 			if my_tile().y != next.y:
+				var lp: Vector3 = ctl()._walk_pos
+				qa("ladder_fail", {"spot_dist_before": snappedf(spot_d, 0.01), "here": str(here), "next": str(next), "pos": str(lp.snapped(Vector3.ONE * 0.01)), "spot": str(spot.snapped(Vector3.ONE * 0.01)),
+					"has_ladder": Interior.has_ladder(walk_ship(), here, next.y - here.y) if walk_ship() != null else false, "seat": me().get("seat", ""), "now": str(my_tile())})
 				issue("ladder keys did not change deck at %s" % str(here))
 				break
 			continue
@@ -310,15 +342,31 @@ func phase_crew(secs: float) -> void:
 		if not s.fires.is_empty() or not s.breaches.is_empty():
 			var spot: Vector3i = (s.fires.keys() + s.breaches.keys())[0]
 			await walk_to(spot, 15.0, "to_fire")
+			if is_instance_valid(s) and walk_ship() != null and my_tile() != spot:
+				qa("hazard_unreached", {"tile": str(spot), "me": str(my_tile())})
+				await wait(2.0)
+				continue
+			var f0: float = float(s.fires.get(spot, s.breaches.get(spot, 0.0))) if is_instance_valid(s) else 0.0
+			var hits0: int = s.hit_time.size() if is_instance_valid(s) and "hit_time" in s else 0
 			var t1 := now_s()
 			key(Keybinds.key("fix"), true)
+			var trace: Array = []
 			while now_s() - t1 < 12.0 and is_instance_valid(s) and (s.fires.has(spot) or s.breaches.has(spot)):
 				await get_tree().physics_frame
 				await tick("fix_hazard")
+				if is_instance_valid(s):
+					var ap: Array = arena.avatar_pos.get(multiplayer.get_unique_id(), [])
+					trace.append([snappedf(now_s() - t1, 0.01), Input.is_key_pressed(Keybinds.key("fix")),
+						str(Interior.tile_of(ap[1])) if ap.size() > 1 else "none",
+						snappedf(float(s.fires.get(spot, s.breaches.get(spot, 0.0))), 0.001)])
 			key(Keybinds.key("fix"), false)
+			qa("fix_trace", {"tile": str(spot), "ticks": trace.size(), "trace": trace})
 			if not is_instance_valid(s):
 				break
 			if s.fires.has(spot) or s.breaches.has(spot):
+				qa("hazard_not_cleared", {"tile": str(spot), "me": str(my_tile()), "before": snappedf(f0, 0.01),
+					"after": snappedf(float(s.fires.get(spot, s.breaches.get(spot, 0.0))), 0.01), "fires": s.fires.size(),
+					"hits_during": (s.hit_time.size() - hits0) if "hit_time" in s else -1, "hull": snappedf(s.health_fraction(), 0.01)})
 				issue("holding R for 12 s at a fire/breach did not clear it")
 			else:
 				stats.fires_out += 1
@@ -351,7 +399,11 @@ func phase_crew(secs: float) -> void:
 			await wait(1.0)
 			continue
 		if me().get("carry", 0) > 0:
-			issue("still carrying a battery after pressing G at the system that wanted it")
+			var a0: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+			qa("carry_left", {"at": str(my_tile()), "carry": me().get("carry", 0), "offer": a0.get("text", ""), "do": a0.get("do", ""),
+				"sink": s.types[sink] if sink >= 0 else "", "store": snappedf(float(s.store[sink]), 0.01) if sink >= 0 else -1.0,
+				"store_max": snappedf(float(s.store_max[sink]), 0.01) if sink >= 0 else -1.0})
+			issue("still carrying a battery after pressing use at the system that wanted it")
 			await walk_to(tile_of_module(s, sink), 15.0, "carry")
 			await plug()
 			if me().get("carry", 0) > 0:
@@ -383,7 +435,7 @@ func phase_crew(secs: float) -> void:
 			stats.cells_delivered += 1
 		else:
 			var act2: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
-			qa("plug_fail", {"sink": s.types[sink], "at": str(my_tile()), "sink_tile": str(tile_of_module(s, sink)), "offer": act2.get("text", ""), "on_pod_bay": ctl()._on_pod_bay()})
+			qa("plug_fail", {"sink": s.types[sink], "at": str(my_tile()), "sink_tile": str(tile_of_module(s, sink)), "offer": act2.get("text", ""), "do": act2.get("do", ""), "sink_i": sink, "store": snappedf(float(s.store[sink]), 0.01), "store_max": snappedf(float(s.store_max[sink]), 0.01), "wants": s.cell_sink_wants(sink), "hp": snappedf(float(s.hp[sink]), 0.1), "carry": me().get("carry", 0), "on_pod_bay": ctl()._on_pod_bay()})
 			if ctl()._on_pod_bay():
 				issue("G with a battery while standing IN the pod bay launches the (empty) pod instead of loading it: nothing happens, no message")
 	qa("phase", {"name": "crew", "secs": roundi(now_s() - t0)})
@@ -391,12 +443,20 @@ func phase_crew(secs: float) -> void:
 
 ## Steers in free flight like a hand on the mouse: pushes the aim toward a
 ## world point, holds W. Returns the distance left.
+var _steer_frame := -1
+
+
 func steer_to(p: Vector3) -> float:
 	var s = ship()
 	if s == null:
 		return INF
 	# Mouse motion that turns the free-flight heading toward p (AIM_SENS
 	# radians per pixel), at most 60 px a frame like a quick hand.
+	# Input is flushed once per drawn frame but this runs every physics tick
+	# (up to 20 per frame): send at most one motion per frame or they add up.
+	if Engine.get_process_frames() == _steer_frame:
+		return s.global_position.distance_to(p)
+	_steer_frame = Engine.get_process_frames()
 	var to: Vector3 = (p - s.global_position).normalized()
 	var want_yaw := atan2(-to.x, -to.z)
 	var want_pitch := asin(clampf(to.y, -1.0, 1.0))
@@ -461,8 +521,12 @@ func phase_travel(secs: float) -> void:
 			key(KEY_SPACE, want_cruise)
 		if now_s() - _last_travel_log > 10.0:
 			_last_travel_log = now_s()
-			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise")})
-		if gx.jump_allowed(ship()) == "":
+			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise"), "thr_empty": _thrusters_empty(ship()),
+				"vel_off_deg": roundi(rad_to_deg(ship().velocity.angle_to(jp - ship().global_position))) if ship().velocity.length() > 1.0 else -1,
+				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
+				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
+				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "mouse": Input.mouse_mode})
+		if gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
 				key(KEY_SPACE, false)
@@ -478,6 +542,8 @@ func phase_travel(secs: float) -> void:
 				qa("jumped", {"from": here, "to": gx.system_of(ship().global_position), "charge_s": snappedf(now_s() - tj, 0.1)})
 				await shot("arrived")
 			else:
+				qa("jump_stuck", {"here": here, "dist": roundi(ship().global_position.distance_to(jp)), "allowed": gx.jump_allowed(ship()),
+					"charge": ship().jump_charge, "note": ship().jump_note, "speed": roundi(ship().velocity.length())})
 				issue("Space at a jump point did not jump within 90 s (%s)" % gx.jump_allowed(ship()))
 				break
 			key(KEY_W, true)

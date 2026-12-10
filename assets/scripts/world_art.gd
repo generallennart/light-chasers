@@ -10,6 +10,7 @@ class_name WorldArt
 ##   WorldArt.rock(radius, seed)                            -> Node3D asteroid
 
 const SKY_SHADER := preload("res://assets/shaders/space_sky.gdshader")
+const VORTEX := preload("res://assets/shaders/jump_vortex.gdshader")
 const ROCK_DIR := "res://assets/models/rocks/"
 const ROCK_VARIANTS := 8
 ## Lumen crystal colour (clarity-checked resource palette).
@@ -79,8 +80,10 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	mat.shader = SKY_SHADER
 	mat.set_shader_parameter("sun_dir", sun_dir)
 	mat.set_shader_parameter("sun_color", mood.sun)
-	mat.set_shader_parameter("sun_size", mood.sun_size)
-	mat.set_shader_parameter("sun_glow", 1.0 if mood.sun_size > 0.0 else 0.0)
+	# Galaxy systems have a real star body in the world: no painted sun.
+	var sky_sun: bool = opts.get("sky_sun", true)
+	mat.set_shader_parameter("sun_size", mood.sun_size if sky_sun else 0.0)
+	mat.set_shader_parameter("sun_glow", 1.0 if mood.sun_size > 0.0 and sky_sun else 0.0)
 	mat.set_shader_parameter("band_dir", Vector3(rng.randf_range(-0.5, 0.5), 1.0, rng.randf_range(-0.5, 0.5)).normalized())
 	mat.set_shader_parameter("band_color", mood.band)
 	mat.set_shader_parameter("band_strength", mood.band_k)
@@ -89,7 +92,7 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	mat.set_shader_parameter("neb_strength", mood.neb_k)
 	mat.set_shader_parameter("seed", float(rng.randi() % 1000))
 	mat.set_shader_parameter("accretion", mood.get("accretion", 0.0))
-	var n_planets: int = mood.planets
+	var n_planets: int = opts.get("planets", mood.planets)   # galaxy: real planet bodies instead
 	for i in 3:
 		var pl := Vector4.ZERO
 		if i < n_planets:
@@ -126,13 +129,23 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	env.environment = e
 	parent.add_child(env)
 
-	var sun := DirectionalLight3D.new()
+	var sun: DirectionalLight3D = null
+	if not opts.get("star_light", true):
+		_fills(parent, sun_dir)
+		return {"environment": env, "sun": null, "mood": mood, "mood_name": mood_name}
+	sun = DirectionalLight3D.new()
 	sun.name = "StarLight"
 	sun.light_color = mood.light
 	sun.light_energy = mood.energy
 	sun.shadow_enabled = false
 	parent.add_child(sun)
 	sun.look_at_from_position(Vector3.ZERO, -sun_dir, Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.BACK)
+	_fills(parent, sun_dir)
+	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}
+
+
+## Rim + two side fills (lighting that keeps hulls readable from any side).
+static func _fills(parent: Node, sun_dir: Vector3) -> void:
 	# Soft rim light from the far side so the dark side of hulls keeps its shape.
 	var rim := DirectionalLight3D.new()
 	rim.name = "RimLight"
@@ -155,7 +168,88 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 		fill.light_specular = 0.0
 		parent.add_child(fill)
 		fill.look_at_from_position(Vector3.ZERO, -side * sgn + Vector3(0, -0.25, 0), Vector3.UP)
-	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}
+
+
+## Galaxy: swap the sky and fills for another system type (the old ones are
+## freed). Names are galaxy types; a few map onto the art moods.
+static func set_mood(parent: Node, galaxy_type: String, seed: int, light_dir := Vector3.ZERO) -> void:
+	for n in parent.get_children():
+		if n.name == "SpaceEnvironment" or n.name.begins_with("StarLight") or n.name.begins_with("RimLight") or n.name.begins_with("FillLight"):
+			parent.remove_child(n)
+			n.queue_free()
+	var mood: String = {"dwarf": "white_dwarf", "blackhole": "black_hole"}.get(galaxy_type, galaxy_type)
+	var opts := {"mood": mood, "seed": seed, "sky_sun": false, "star_light": false, "planets": 0}
+	if light_dir != Vector3.ZERO:
+		opts["sun_dir"] = light_dir
+	build(parent, opts)
+
+
+## A jump point (galaxy): a heavy segmented ring of weathered metal on eight
+## beacon pylons, cool running lights, and a slow swirling lane inside it.
+## Local Y is the gate's axis (the disc lies in XZ), radius in metres.
+static func jump_gate(radius := 70.0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "JumpGate"
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.32, 0.33, 0.35)
+	metal.metallic = 0.55
+	metal.roughness = 0.55
+	var lit := StandardMaterial3D.new()
+	lit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lit.albedo_color = Color("9fd8ff")
+	lit.emission_enabled = true
+	lit.emission = Color("9fd8ff")
+	lit.emission_energy_multiplier = 2.2
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - 3.6
+	tm.outer_radius = radius + 3.6
+	tm.rings = 96
+	tm.ring_segments = 10
+	ring.mesh = tm
+	ring.material_override = metal
+	root.add_child(ring)
+	# Inner light band: a thin glowing torus on the inner face.
+	var band := MeshInstance3D.new()
+	var bm := TorusMesh.new()
+	bm.inner_radius = radius - 4.1
+	bm.outer_radius = radius - 3.2
+	bm.rings = 96
+	bm.ring_segments = 6
+	band.mesh = bm
+	band.material_override = lit
+	root.add_child(band)
+	# Pylons with running lights.
+	var pyl := BoxMesh.new()
+	pyl.size = Vector3(14.0, 18.0, 10.0)
+	var strip := BoxMesh.new()
+	strip.size = Vector3(1.6, 18.4, 10.4)
+	for k in 8:
+		var a := TAU * k / 8.0
+		var holder := Node3D.new()
+		holder.position = Vector3(cos(a), 0, sin(a)) * radius
+		holder.rotation.y = -a
+		var b := MeshInstance3D.new()
+		b.mesh = pyl
+		b.material_override = metal
+		holder.add_child(b)
+		var st := MeshInstance3D.new()
+		st.mesh = strip
+		st.material_override = lit
+		st.position.x = 5.5
+		holder.add_child(st)
+		root.add_child(holder)
+	var disc := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * (radius - 2.0) * 2.0
+	q.orientation = PlaneMesh.FACE_Y
+	disc.mesh = q
+	var vm := ShaderMaterial.new()
+	vm.shader = VORTEX
+	disc.material_override = vm
+	disc.name = "Lane"
+	root.add_child(disc)
+	return root
 
 
 static func _load_rocks() -> void:

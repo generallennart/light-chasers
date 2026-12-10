@@ -36,5 +36,5 @@ void fragment() {
 	ALBEDO = col * (1.0 + 1.6 * burn * burn);
 	float a = (1.0 - smoothstep(0.55, 1.0, age)) * mix(1.0, 0.15, fres * fres);
 	a *= smoothstep(0.0, 0.25, vn + 0.2 - age * 0.25);
-	ALPHA = clamp(a * opacity, 0.0, 1.0);
+	ALPHA = clamp(a * opacity, 0.0, 1.0) * smoothstep(1.0, 5.0, -VERTEX.z);   // near-lens fade (gun POV, killcam)
 }

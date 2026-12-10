@@ -105,6 +105,8 @@ const CHUNK := 6.0
 ## Ore one chunk holds: small enough that a laser breaks one loose every
 ## ~12 s (toughness ORE_TOUGH_PER_VALUE per value), so cutting reads.
 const ORE_PER_CHUNK := 4.0
+## Refined material one salvage pickup holds (cut loose from a wreck).
+const SALVAGE_PICKUP := 8.0
 ## Toughness a mining laser cuts per second, and what chunks take: a rock
 ## chunk 40 (5 s), an ore chunk 8 per point of value it holds (about one
 ## value per second per laser on pure ore; rock in the way brings it to the

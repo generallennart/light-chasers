@@ -291,5 +291,5 @@ func snapshot() -> Dictionary:
 		var qs := []
 		for q in st.quests:
 			qs.append([q.id, q.kind, q.text, q.reward, q.until, q.get("done", {})])
-		out.append([st.name, st.pos, st.want, st.cheap, prices, qs, st.sys])
+		out.append([st.name, st.pos, st.want, st.cheap, prices, qs, st.sys, st.next_quest if st.quests.size() < MAX_QUESTS else -1.0])
 	return {"stations": out, "scrip": scrip.duplicate()}

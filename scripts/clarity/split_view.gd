@@ -663,7 +663,20 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
 	for m in ship.cells.size():
 		if ship.ghost[m]:
-			continue  # Planned, not built: no X, no ring (it was never there).
+			if ship.has_method("part_gone") and ship.part_gone(m):
+				# DESTROYED (broken off): an empty dashed square where it was;
+				# a BROKEN part (still there) keeps the white X below.
+				var hp_ = _project(i, ship.global_transform * ship.cell_pos(m))
+				if hp_ != null and _rects[i].has_point(hp_):
+					var q := k * 0.75
+					var rr := Rect2(hp_ - Vector2(q, q), Vector2(q, q) * 2.0)
+					draw_rect(rr, Color(0, 0, 0, 0.55))
+					for e in 4:
+						var c0: Vector2 = [rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)][e]
+						var c1: Vector2 = [Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y), rr.position][e]
+						draw_line(c0, c0.lerp(c1, 0.35), Color("ffb070"), 2.0)
+						draw_line(c1, c1.lerp(c0, 0.35), Color("ffb070"), 2.0)
+			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] == "helm"
 		# Only parts about to break (G: "red or smoking or cracked tiles"):
@@ -704,6 +717,8 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var r := Rect2(at - Vector2(0, size), Vector2(w, size + 4))
+	if Clarity.under_hud(r):
+		return   # would hide under the ship map or another panel
 	for q in placed:
 		if q.intersects(r):
 			return

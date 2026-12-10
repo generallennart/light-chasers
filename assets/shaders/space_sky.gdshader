@@ -136,12 +136,12 @@ void sky() {
 
 	// the star
 	float a = acos(clamp(dot(d, sdir), -1.0, 1.0));
-	if (accretion > 0.0) {
+	if (accretion > 0.0 && sun_size > 0.0) {
 		float ring = exp(-pow((a - sun_size * 1.6) / (sun_size * 0.35), 2.0));
 		col = mix(col, vec3(0.0), smoothstep(sun_size * 1.05, sun_size * 0.95, a));
 		col += sun_color * ring * 3.0 * accretion;
 		col += sun_color * exp(-a / (sun_size * 6.0)) * 0.2 * accretion;
-	} else {
+	} else if (sun_size > 0.0) {   // smoothstep(0, 0, a) is undefined: no sun, no term
 		col += sun_color * smoothstep(sun_size, sun_size * 0.7, a) * 8.0;
 		col += sun_color * exp(-a / (sun_size * 3.0)) * 0.6 * sun_glow;
 		col += sun_color * exp(-a / 0.35) * 0.08 * sun_glow;

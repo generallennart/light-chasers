@@ -860,6 +860,24 @@ func _fits(p: Vector3i, sz: Vector3i) -> bool:
 	return true
 
 
+## True when a part at p would touch the ship (or the ship is empty).
+## A placement that floats free is drawn yellow and labelled "not attached",
+## so the cursor ghost never reads as a part of the ship.
+func _touches_ship(p: Vector3i, sz: Vector3i) -> bool:
+	if _owner.is_empty():
+		return true
+	for dx in range(-1, sz.x + 1):
+		for dy in range(-1, sz.y + 1):
+			for dz in range(-1, sz.z + 1):
+				var inside_x := dx >= 0 and dx < sz.x
+				var inside_y := dy >= 0 and dy < sz.y
+				var inside_z := dz >= 0 and dz < sz.z
+				var outs := int(not inside_x) + int(not inside_y) + int(not inside_z)
+				if outs == 1 and _owner.has(p + Vector3i(dx, dy, dz)):
+					return true
+	return false
+
+
 func _clear_auto_under(p: Vector3i, sz: Vector3i) -> void:
 	for dx in sz.x:
 		for dy in sz.y:
@@ -1702,7 +1720,7 @@ func _update_preview() -> void:
 		var at: Vector3i = spots[i][0]
 		n.position = _center(at, sz)
 		var ok := _fits(at, sz)
-		var col := OK_COLOR if ok else BAD_COLOR
+		var col := (OK_COLOR if _touches_ship(at, sz) else WARN) if ok else BAD_COLOR
 		var part: Dictionary = n.get_meta("part")
 		var pm := StandardMaterial3D.new()
 		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -2065,7 +2083,7 @@ func _build_ui() -> void:
 	_stats.custom_minimum_size = Vector2(360, 0)
 	_stats.add_theme_font_size_override("normal_font_size", 13)
 	rbox.add_child(_stats)
-	_title(rbox, "PAINT  (inside your team colour)")
+	var paint_title := _title(rbox, "PAINT  (inside your team colour)")
 	var prow := HBoxContainer.new()
 	rbox.add_child(prow)
 	for i in DesignLib.PAINT_SHADES.size():
@@ -2097,13 +2115,20 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_paint.bind("pattern", i))
 		prow.add_child(b)
 		_pattern_buttons.append(b)
-	_title(rbox, "CHECKS")
+	# CHECKS sit above PAINT: they matter more and must show without
+	# scrolling on a 1366x768 laptop (QA round 4).
+	var checks_title := _title(rbox, "CHECKS")
 	_checks = RichTextLabel.new()
 	_checks.fit_content = true
 	_checks.bbcode_enabled = true
-	_checks.custom_minimum_size = Vector2(360, 0)
+	_checks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_checks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_checks.custom_minimum_size = Vector2(300, 0)
 	_checks.add_theme_font_size_override("normal_font_size", 13)
 	rbox.add_child(_checks)
+	var at_paint := paint_title.get_index()
+	rbox.move_child(checks_title, at_paint)
+	rbox.move_child(_checks, at_paint + 1)
 
 	# Bottom bar.
 	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -2125,7 +2150,9 @@ func _build_ui() -> void:
 	_button(bbox, "Paste code", _paste_code)
 	_button(bbox, "Delete", _delete)
 	_status = Label.new()
-	_status.clip_text = true
+	_status.clip_text = false
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.max_lines_visible = 2
 	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status.add_theme_font_size_override("font_size", 14)
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2183,12 +2210,13 @@ func _panel(pos: Vector2, min_size: Vector2) -> PanelContainer:
 	return p
 
 
-func _title(box: Node, text: String) -> void:
+func _title(box: Node, text: String) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", 12)
 	l.modulate = Color(0.55, 0.75, 1.0, 0.8)
 	box.add_child(l)
+	return l
 
 
 func _check(box: Node, text: String, on: bool, cb: Callable) -> CheckBox:
@@ -2381,7 +2409,10 @@ func _relayout() -> void:
 	_status.offset_left = left_w
 	_status.offset_right = -right_w
 	_status.offset_bottom = side_bottom - sh - 4.0
-	_status.offset_top = _status.offset_bottom - 24.0
+	# Two lines when the message would not fit on one (narrow screens).
+	var sw := vs.x - left_w - right_w - 20.0
+	var tw := ThemeDB.fallback_font.get_string_size(_status.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	_status.offset_top = _status.offset_bottom - (42.0 if tw > sw else 24.0)
 	_ed.offset_top = top_y
 	_ed.offset_bottom = _status.offset_top - 4.0
 	if build3d:
@@ -2395,6 +2426,7 @@ func _relayout() -> void:
 func _say(t: String) -> void:
 	if _status:
 		_status.text = t
+		_relayout()
 
 
 func _design() -> Dictionary:
@@ -2788,16 +2820,27 @@ func _draw_editor() -> void:
 			gun_reach = maxf(gun_reach, Vector2(p.x, p.z).length() + 3.0)
 		for k in _sym(_hover, sz, f):
 			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot) == ""
+			var loose := ok and not _touches_ship(k[0], sz)
 			var r := _cell_rect(k[0], sz)
 			if DesignLib.is_weapon(tool):
 				_gun_fan(k[0], [tool, seat, k[1], rot, false], gun_reach * cs * 0.75, Color(WARN, 0.1))
 			elif Defs.family(tool) == "shield":
 				_cap_2d(DesignLib.shield_cap([tool, k[0].x, k[0].y, k[0].z, "", k[1], rot, false]), cs, true)
-			ed.draw_rect(r, Color(OK_COLOR if ok else BAD_COLOR, 0.22))
+			var hc: Color = (WARN if loose else OK_COLOR) if ok else BAD_COLOR
+			ed.draw_rect(r, Color(hc, 0.14 if loose else 0.22))
 			var ic: Texture2D = _icons.get(tool)
 			if ic:
-				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.75))
-			ed.draw_rect(r, OK_COLOR if ok else BAD_COLOR, false, 2.0)
+				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.45 if loose else 0.75))
+			if loose:
+				# Dashed outline: a free-floating cursor, not a part of the ship.
+				var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
+				for ci in 4:
+					ed.draw_dashed_line(cn[ci], cn[(ci + 1) % 4], hc, 2.0, 5.0)
+				var fnt := ThemeDB.fallback_font
+				ed.draw_string_outline(fnt, r.position + Vector2(0, -4), "not attached", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.85))
+				ed.draw_string(fnt, r.position + Vector2(0, -4), "not attached", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hc)
+			else:
+				ed.draw_rect(r, hc, false, 2.0)
 		if _owner.has(_hover):
 			ed.draw_rect(_cell_rect(_owner[_hover], DesignLib.footprint(cells[_owner[_hover]][0], cells[_owner[_hover]][3])), Color(1, 1, 1, 0.5), false, 1.0)
 	if _rect_from != null and _hover_ok:
@@ -2819,7 +2862,16 @@ func _draw_editor() -> void:
 		ed.draw_string(font, Vector2(10, 22), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
 	# Key legend.
 	var legend := ("DOORS: LMB door on an edge, or deck hatch in a room's middle   RMB remove   D back to parts" if door_mode else "LMB place   RMB remove   E / Q deck up / down   B build in 3D   I inside   D doors   Shift+drag fill   MMB pan   Wheel zoom   R turn   F facing   Ctrl+Z/Y undo")
-	ed.draw_string(font, Vector2(10, ed.size.y - 30), legend, HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
+	# Wrapped at the key groups so narrow screens never cut a word.
+	var lines := [""]
+	for part in legend.split("   "):
+		var cand: String = part if lines[-1] == "" else lines[-1] + "   " + part
+		if lines[-1] != "" and font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > ed.size.x - 20:
+			lines.append(part)
+		else:
+			lines[-1] = cand
+	for li in lines.size():
+		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are.
@@ -3298,6 +3350,7 @@ func _test() -> void:
 
 func _screenshot(path: String) -> void:
 	var mouse := Vector2(800, 430)
+	var has_mouse := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--layer="):
 			_set_layer(int(a.trim_prefix("--layer=")))
@@ -3320,6 +3373,7 @@ func _screenshot(path: String) -> void:
 		elif a.begins_with("--mouse="):
 			var xy := a.trim_prefix("--mouse=").split(",")
 			mouse = Vector2(float(xy[0]), float(xy[1]))
+			has_mouse = true
 		elif a.begins_with("--paint="):
 			var sp := a.trim_prefix("--paint=").split(",")
 			_set_paint("shade", int(sp[0]))
@@ -3328,11 +3382,13 @@ func _screenshot(path: String) -> void:
 	_place_camera(true)
 	while not _icons_done:
 		await get_tree().process_frame
-	if build3d:
+	# Only show a cursor ghost when the shot asks for one (--mouse=): a
+	# default ghost beside the hull read as a detached part (QA round 4).
+	if has_mouse and build3d:
 		for i in 3:
 			await get_tree().process_frame
 		_hover_3d(mouse - _vp3d_box.global_position)
-	else:
+	elif has_mouse:
 		_update_hover(mouse - _ed.global_position)
 	var big := "--preview-only" in OS.get_cmdline_user_args()
 	if big:
@@ -3462,7 +3518,7 @@ func _selftest() -> void:
 	# G's sketch counts parts: cockpit, core, one storage room, two thrusters.
 	var sp_types: Array = DesignLib.get_design("Sparrow").cells.map(func(c): return c[0])
 	if not ("helm" in sp_types and "core_s" in sp_types and "cargo" in sp_types and sp_types.count("thruster_s") == 2):
-		fails.append("Sparrow does not have G's 5 parts (cockpit, core, storage, two thrusters)")
+		fails.append("Sparrow does not have its 5 parts (cockpit, core, storage, two thrusters)")
 	# Wedges mirror by corner; a small thruster blows back and outward.
 	if DesignLib.mirror_facing("wedge", "front", true) != "right" or DesignLib.mirror_facing("wedge", "front", false) != "left":
 		fails.append("wedge mirroring is wrong")
