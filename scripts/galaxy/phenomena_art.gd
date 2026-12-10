@@ -24,6 +24,20 @@ static func _sphere_mesh() -> SphereMesh:
 	return _sm
 
 
+static var _fs: SphereMesh
+
+
+## A smooth sphere for big bodies seen up close (no facets on the limb).
+static func _fine_sphere() -> SphereMesh:
+	if _fs == null:
+		_fs = SphereMesh.new()
+		_fs.radius = 1.0
+		_fs.height = 2.0
+		_fs.radial_segments = 128
+		_fs.rings = 64
+	return _fs
+
+
 static func volume(r: float, tint: Color, density: float, opts := {}) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _sphere_mesh()
@@ -64,11 +78,11 @@ static func centre(s: Dictionary) -> Node3D:
 		"star":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k))
+					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, int(s.id) * 7 + k)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
-				root.add_child(_star_body(st, col))
+				root.add_child(_star_body(st, col, s.type, int(s.id) * 7))
 		"gas":
 			var pl := WorldArt.planet(st.r, int(s.id) * 977 + 13, Vector3.UP, 0)
 			root.add_child(pl)
@@ -83,18 +97,31 @@ static func centre(s: Dictionary) -> Node3D:
 				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id)))
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
 			if "jets" in t.effects:
+				# Relativistic jets out of the disc's poles (set_jets aims them
+				# and the disc every frame from the precession).
 				for k in 2:
-					# Relativistic jet: a narrow cone of light with knots racing
-					# out (the galaxy aims and sizes the Jet nodes).
-					var jet := Node3D.new()
-					jet.name = "Jet%d" % k
-					var bm := beam(1.0, 1.0, Color(0.75, 0.85, 1.0), 1.1, 1.4, 0.15)
-					bm.position.y = 0.0
-					jet.add_child(bm)
-					root.add_child(jet)
+					for sh in [false, true]:
+						var jet := MeshInstance3D.new()
+						jet.name = "Jet%d%s" % [k, "s" if sh else ""]
+						jet.mesh = _jet_mesh()
+						var jm := ShaderMaterial.new()
+						jm.shader = JET
+						jm.set_shader_parameter("sgn", 1.0 if k == 0 else -1.0)
+						jm.set_shader_parameter("sheath", sh)
+						jm.set_shader_parameter("radius", Phenomena.JET_RADIUS)
+						jm.set_shader_parameter("seed", float(k * 7 + int(s.id) % 11))
+						jm.set_shader_parameter("hole_rs", float(st.r))
+						jm.render_priority = 1   # after the hole, so its shadow shows through
+						jet.material_override = jm
+						jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						root.add_child(jet)
+				set_jets(root, s, 0.0, Gen.radius_of(s))
 		"white_hole":
 			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true))
-			root.add_child(glow(float(st.r), float(st.kill) * 2.2, Color(0.85, 0.92, 1.0), 0.8))
+			var wg := glow(float(st.r) * 0.3, float(st.kill) * 2.2, Color(0.85, 0.92, 1.0), 0.45)
+			(wg.material_override as ShaderMaterial).set_shader_parameter("rays", 0.35)
+			root.add_child(wg)
+			root.add_child(ejecta(float(st.kill), float(st.heat), int(s.id)))
 	if s.type == "boson":
 		var bs := MeshInstance3D.new()
 		bs.name = "BosonStar"
@@ -168,6 +195,120 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 
 
 const LIGHT_BEAM := preload("res://assets/shaders/light_beam.gdshader")
+const JET := preload("res://assets/shaders/jet.gdshader")
+const TIDAL := preload("res://assets/shaders/tidal_stream.gdshader")
+
+
+## A companion star feeding (or being eaten by) the centre: aim its gas
+## stream round into the partner's disc and, for a doomed one, stretch the
+## star toward the hole as the tides take it apart. fp = its position from
+## the centre; disc_r = the partner's disc edge.
+static func update_companion(n: Node3D, f: Dictionary, fp: Vector3, now: float, disc_r: float) -> void:
+	if fp.length() < 1.0:
+		return
+	var e1 := fp.normalized()   # hole -> star
+	var e2 := Vector3(-e1.z, 0.0, e1.x) * (1.0 if float(f.get("w", 1.0)) >= 0.0 else -1.0)
+	var stream := n.get_node_or_null("Stream") as MeshInstance3D
+	if stream and stream.visible:
+		var m := stream.material_override as ShaderMaterial
+		m.set_shader_parameter("hole", -fp)
+		m.set_shader_parameter("e2", e2)
+		# Doomed stars swing far round; a feeding one drops into the outer disc.
+		var doomed: bool = f.get("doomed", false)
+		m.set_shader_parameter("r_end", maxf(disc_r * (0.85 if doomed else 0.55), float(f.radius)))
+		m.set_shader_parameter("sweep", 3.6 if doomed else 1.7)
+	if f.get("doomed", false) and n.get_child_count() > 0:
+		# Tidal stretch: the star pulls into an egg pointing at the hole.
+		var doom := clampf(now / maxf(float(f.get("t_end", 1.0)), 1.0), 0.0, 1.0)
+		var k := 0.1 + 0.3 * doom
+		var body := n.get_child(0) as Node3D
+		var rot := Basis(Quaternion(Vector3.RIGHT, -e1))
+		body.basis = rot * Basis.from_scale(Vector3(1.0 + k, 1.0 - k * 0.3, 1.0 - k * 0.3)) * rot.inverse()
+## How far (radians) the far end of a microquasar jet lags behind its
+## source: the jet is a corkscrew on the precession cone, as SS 433 is.
+const JET_LAG := 0.9
+static var _jm: ArrayMesh
+
+
+static func _jet_mesh() -> ArrayMesh:
+	if _jm == null:
+		_jm = StarActivity.tube_mesh().duplicate()
+		_jm.custom_aabb = AABB(Vector3(-60000, -60000, -60000), Vector3(120000, 120000, 120000))
+	return _jm
+
+
+## The precession frame of a microquasar (same as Phenomena.jet_dirs).
+static func _jet_frame() -> Array:
+	var axis := Vector3(1, 0.2, 0).normalized()
+	var side := axis.cross(Vector3.UP).normalized()
+	var up := side.cross(axis).normalized()
+	return [axis, side, up]
+
+
+## Where jet k (0/1) points at distance x from the hole (x/R in 0..1 lags):
+## the deadly core follows this corkscrew, not a straight line.
+static func jet_dir_at(s: Dictionary, clock: float, frac: float, k := 0) -> Vector3:
+	var f := _jet_frame()
+	var a := TAU * clock / Phenomena.JET_PERIOD + float(s.id) - JET_LAG * frac
+	var d: Vector3 = (f[0] * cos(Phenomena.JET_CONE) + (f[1] * cos(a) + f[2] * sin(a)) * sin(Phenomena.JET_CONE)).normalized()
+	return d if k == 0 else -d
+
+
+## Aim a microquasar's jets and tilt its disc square to them (call each frame).
+static func set_jets(cn: Node3D, s: Dictionary, clock: float, R: float) -> void:
+	var f := _jet_frame()
+	var ph := TAU * clock / Phenomena.JET_PERIOD + float(s.id)
+	for k in 2:
+		for suf in ["", "s"]:
+			var jet := cn.get_node_or_null("Jet%d%s" % [k, suf]) as MeshInstance3D
+			if jet == null:
+				continue
+			var m := jet.material_override as ShaderMaterial
+			m.set_shader_parameter("axis", f[0])
+			m.set_shader_parameter("side", f[1])
+			m.set_shader_parameter("upv", f[2])
+			m.set_shader_parameter("cone", Phenomena.JET_CONE)
+			m.set_shader_parameter("phase", ph)
+			m.set_shader_parameter("lag", JET_LAG)
+			m.set_shader_parameter("len", R)
+	# The inner disc sits square to the jets and wobbles with them.
+	var bh := cn.get_node_or_null("BlackHole")
+	if bh and bh.get_child_count() > 0:
+		var q := bh.get_child(0) as MeshInstance3D
+		var d := jet_dir_at(s, clock, 0.0)
+		var sc := q.basis.get_scale().x
+		q.basis = Basis(Quaternion(Vector3.UP, d)).scaled(Vector3.ONE * sc)
+
+
+## A white hole's spray: thin streamers of matter shot straight out in
+## every direction, pulses racing along them (nothing ever falls in).
+static func ejecta(kill: float, heat: float, seed := 0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Ejecta"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 31 + 5
+	for i in 22:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+		var side := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+		var mi := MeshInstance3D.new()
+		mi.mesh = _jet_mesh()
+		var m := ShaderMaterial.new()
+		m.shader = JET
+		m.set_shader_parameter("axis", d)
+		m.set_shader_parameter("side", side)
+		m.set_shader_parameter("upv", d.cross(side))
+		m.set_shader_parameter("cone", 0.0)
+		m.set_shader_parameter("lag", 0.0)
+		m.set_shader_parameter("len", rng.randf_range(0.8, 2.2) * heat)
+		m.set_shader_parameter("radius", rng.randf_range(10.0, 26.0))
+		m.set_shader_parameter("strength", rng.randf_range(0.5, 1.1))
+		var c := Color(0.75, 0.8, 1.0).lerp(Color(0.8, 0.6, 1.0), rng.randf())
+		m.set_shader_parameter("tint", Vector3(c.r, c.g, c.b))
+		m.set_shader_parameter("seed", rng.randf() * 50.0)
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	return root
 
 
 ## A cone of light along local +Y from the origin (pulsar beams, jets).
@@ -201,19 +342,36 @@ static func beam(length: float, width: float, col: Color, strength := 1.0, flow 
 ## faint leading sheet warn_angle ahead.
 static func pulsar_beams(length: float, warn_angle: float) -> Node3D:
 	var root := Node3D.new()
-	var arm := Node3D.new()
-	arm.rotation.z = -PI * 0.5   # cone +Y -> +X
-	arm.position.x = 100.0
-	arm.scale.x = 5.0
-	arm.add_child(beam(length, 40.0, Color("e8f0ff"), 0.55, 0.5, 0.6, true))
-	root.add_child(arm)
+	# The deadly strip: bright core = the hit strip, plus a faint halo.
+	for k in [[1.0, 0.0, 0.85], [2.6, 0.8, 0.12]]:
+		root.add_child(_pulsar_tube(length, k[0], k[1], k[2], Color("e8f0ff")))
+	# The faint leading glow that warns before the beam arrives.
 	var warn := Node3D.new()
-	warn.rotation = Vector3(0, -warn_angle, -PI * 0.5)
-	warn.position = Vector3(100.0, 0, 0).rotated(Vector3.UP, -warn_angle)
-	warn.scale.x = 5.0
-	warn.add_child(beam(length, 40.0, Color("e8f0ff"), 0.12, 0.3, 0.6, true))
+	warn.rotation.y = -warn_angle
+	warn.add_child(_pulsar_tube(length, 1.6, 0.5, 0.07, Color("cfe0ff")))
 	root.add_child(warn)
 	return root
+
+
+const PULSAR_BEAM := preload("res://assets/shaders/pulsar_beam.gdshader")
+
+
+static func _pulsar_tube(length: float, grow: float, spread: float, strength: float, col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _jet_mesh()
+	var m := ShaderMaterial.new()
+	m.shader = PULSAR_BEAM
+	m.set_shader_parameter("len", length)
+	m.set_shader_parameter("w", 40.0)
+	m.set_shader_parameter("h", 200.0)
+	m.set_shader_parameter("grow", grow)
+	m.set_shader_parameter("spread", spread)
+	m.set_shader_parameter("strength", strength)
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("seed", randf() * 30.0)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 const STAR_SURFACE := preload("res://assets/shaders/star_surface.gdshader")
@@ -223,11 +381,15 @@ static var _glow_quad: QuadMesh
 
 ## A blazing star (art): boiling surface, soft glow with streamers (no rim),
 ## and a faint shimmering heat band whose edge can still be judged.
-static func _star_body(st: Dictionary, col: Color) -> Node3D:
+## Giants: a few huge boiling convection cells and big slow loops.
+const GIANTS := ["red_giant", "carbon_star", "lbv", "cepheid", "blue_giant", "wolf_rayet"]
+
+
+static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3D:
 	var n := Node3D.new()
 	var r := float(st.r)
 	var body := MeshInstance3D.new()
-	body.mesh = _sphere_mesh()
+	body.mesh = _fine_sphere()
 	var m := ShaderMaterial.new()
 	m.shader = STAR_SURFACE
 	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
@@ -236,14 +398,37 @@ static func _star_body(st: Dictionary, col: Color) -> Node3D:
 	m.set_shader_parameter("spots", 0.25 + 0.6 * warmth)
 	m.set_shader_parameter("brightness", 1.2 + 0.3 * (1.0 - warmth))
 	m.set_shader_parameter("seed", fmod(r * 0.013, 17.0))
+	var giant := ty in GIANTS
+	var cool := warmth > 0.45
+	if giant:
+		m.set_shader_parameter("cell_scale", 11.0 if cool else 22.0)
+		m.set_shader_parameter("churn", 1.6)
+		m.set_shader_parameter("boil", 1.6 if cool else 1.2)
+		if cool:
+			# Keep a cool giant's deep colour: less HDR, less wash to white.
+			m.set_shader_parameter("brightness", 1.0)
+			m.set_shader_parameter("tint", Vector3(col.r, col.g * 0.78, col.b * 0.6))
+	m.set_shader_parameter("flares", 0.7 if cool else 0.45)
 	body.material_override = m
 	body.scale = Vector3.ONE * r
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(body)
+	# Weather: prominence loops that hang, drain and erupt (deep red plasma,
+	# hotter stars a paler orange).
+	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else col.lerp(Color(1.0, 0.55, 0.4), 0.35)
+	var act := StarActivity.make(14 if giant else 9, plasma, 1.5 if giant else 1.0, seed)
+	act.scale = Vector3.ONE * r
+	n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
 	n.add_child(glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7))
 	if float(st.heat) > float(st.kill):
-		n.add_child(volume(float(st.heat), col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.05, {"speed": 0.03, "noise_scale": 4.0}))   # a haze that thickens inward, no rim
+		# The heat band: a faint camera-facing warmth out to its edge. Never a
+		# sphere mesh: seen from outside its silhouette reads as a big flat
+		# disc (QA r6).
+		var hb := glow(r, float(st.heat) * 1.15, col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
+		hb.name = "HeatHaze"
+		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
+		n.add_child(hb)
 	return n
 
 
@@ -422,24 +607,19 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			var wide: bool = f.get("wide", false)
 			var col := Color("ffe0a0") if wide else Color("ffb070")
 			n.add_child(_star_body({"r": f.radius, "kill": f.kill, "heat": f.heat}, col))
+			# Gas torn off its near side, swinging round into the partner's
+			# disc (update_companion aims it each frame).
 			var stream := MeshInstance3D.new()
 			stream.name = "Stream"
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.35
-			cm.bottom_radius = 1.0
-			cm.height = 1.0
-			cm.radial_segments = 16
-			cm.rings = 1
-			stream.mesh = cm
-			# Gas torn off the star, glowing as it falls toward its partner.
+			stream.mesh = _jet_mesh()
 			var sm := ShaderMaterial.new()
-			sm.shader = LIGHT_BEAM
-			var sc := col.lerp(Color(1.0, 0.85, 0.7), 0.4)
-			sm.set_shader_parameter("tint", Vector3(sc.r, sc.g, sc.b))
-			sm.set_shader_parameter("strength", 0.7)
-			sm.set_shader_parameter("flow", 0.25)
-			sm.set_shader_parameter("knots", 1.4)
+			sm.shader = TIDAL
+			sm.set_shader_parameter("r_star", float(f.radius))
+			var wc := col.lerp(Color(1.0, 0.45, 0.2), 0.5)
+			sm.set_shader_parameter("warm", Vector3(wc.r, wc.g, wc.b))
+			sm.set_shader_parameter("seed", fmod(seed, 37.0))
 			stream.material_override = sm
+			stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			stream.visible = not wide
 			n.add_child(stream)
 			var txt := "COMPANION STAR · being eaten" if f.get("doomed", false) else "COMPANION STAR · feeding its partner"

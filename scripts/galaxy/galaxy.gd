@@ -627,14 +627,9 @@ func _process(delta: float) -> void:
 		if f.kind == "companion":
 			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
 			m[0].visible = not gone
-			var stream = m[0].get_node_or_null("Stream")
-			if stream and stream.visible and fp.length() > 1.0:
-				# Gas stream from the companion's near side to the centre.
-				var to_c: Vector3 = -fp
-				var len: float = maxf(to_c.length() - float(f.radius), 10.0)
-				var w: float = float(f.radius) * 0.35
-				stream.basis = Basis(Quaternion(Vector3.UP, to_c.normalized())).scaled(Vector3(w, len, w))
-				stream.position = to_c.normalized() * (float(f.radius) + len * 0.5)
+			if m[0].visible:
+				var cst := Gen.star_of(system(m[1]))
+				PhenomenaArt.update_companion(m[0], f, fp, now, float(cst.heat))
 	for m in _planet_nodes:
 		var p: Array = system(m[1]).planets[m[2]]
 		m[0].position = Gen.planet_pos(p, now)
@@ -645,13 +640,7 @@ func _process(delta: float) -> void:
 		if phenomena and "pulsating" in SystemTypes.T[cs.type].effects:
 			cn.scale = Vector3.ONE * phenomena.pulse_scale(cs)
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
-			var jd: Array = phenomena.jet_dirs(cs)
-			for k in 2:
-				var jet = cn.get_node_or_null("Jet%d" % k)
-				if jet:
-					var w: float = phenomena.JET_RADIUS
-					jet.basis = Basis(Quaternion(Vector3.UP, jd[k])).scaled(Vector3(w, Gen.radius_of(cs), w))
-					jet.position = (jd[k] as Vector3) * Gen.radius_of(cs) * 0.5
+			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
 	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
 		var bp: Array = Gen.binary_pos(vs, now)
