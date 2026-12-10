@@ -494,8 +494,25 @@ func _draw_marker() -> void:
 		var top := _card.position.y + _card.size.y + 70.0
 		inner = Rect2(inner.position.x, maxf(inner.position.y, top), inner.size.x, inner.end.y - maxf(inner.position.y, top))
 	var on_screen := not behind and inner.size.y > 0.0 and inner.has_point(s)
+	# A thing hidden behind a HUD window (the target window, top right) gets
+	# its ring just outside that window, with a pointer towards it.
+	var hidden_at := Vector2.INF
+	if on_screen:
+		for w in _hud_windows():
+			var wr := (w as Rect2).grow(8.0)
+			if wr.has_point(s):
+				hidden_at = s
+				var left := Vector2(wr.position.x - 44.0, s.y)
+				var below := Vector2(s.x, wr.end.y + 44.0)
+				s = left if s.x - wr.position.x < wr.end.y - s.y else below
+				s = Vector2(clampf(s.x, inner.position.x, inner.end.x), clampf(s.y, inner.position.y, inner.end.y))
+				break
 	if on_screen:
 		var r := 26.0 + 6.0 * pulse
+		if hidden_at != Vector2.INF:
+			var dv := (hidden_at - s).normalized()
+			var b := s + dv * (r + 6.0)
+			_marker.draw_colored_polygon(PackedVector2Array([b + dv * 16.0, b + dv.orthogonal() * 9.0, b - dv.orthogonal() * 9.0]), C_LOOK)
 		if _ring_marker:
 			_marker.draw_arc(s, r + 2.0, 0, TAU, 40, Color(0, 0, 0, 0.6), 6.0, true)
 			_marker.draw_arc(s, r, 0, TAU, 40, C_LOOK, 3.5, true)
@@ -545,3 +562,13 @@ func _draw_marker() -> void:
 		var lp := at - dir * 40.0 - Vector2(tw * 0.5, -6)
 		_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 6, Color(0, 0, 0, 0.85))
 		_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, C_LOOK)
+
+
+## Clarity's on-screen windows (target window etc.), when that build has them
+## (Clarity.card_windows, hud-qa6). Read by name so older builds still run.
+var _clarity_script: Script = null
+func _hud_windows() -> Array:
+	if _clarity_script == null:
+		_clarity_script = load("res://scripts/clarity/clarity.gd")
+	var w = _clarity_script.get("card_windows") if _clarity_script else null
+	return w if w is Array else []
