@@ -344,11 +344,11 @@ func _run() -> void:
 				break
 	# Microquasar jets kill what they sweep across.
 	if _want("jets") and "jets" in t.effects:
-		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy)[0] * 3000.0)
+		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy, 3000.0 / Gen.radius_of(sy))[0] * 3000.0)
 		for k in 60:
 			if not _ok(s):
 				break
-			s.global_position = sy.offset + ph.jet_dirs(sy)[0] * 3000.0
+			s.global_position = sy.offset + ph.jet_dirs(sy, 3000.0 / Gen.radius_of(sy))[0] * 3000.0
 			await get_tree().physics_frame
 		_check("jets", not _ok(s), "Lancer held in a jet 3 km out for 3 s: %s" % ("destroyed" if not _ok(s) else "alive %d%%" % _hp(s)))
 		_gone(s)
@@ -433,6 +433,91 @@ func _run() -> void:
 		fake.devour_at = -1.0
 		_check("devour", sy.has("devour_at") and is_equal_approx(float(sy.devour_at), ends.max()) and not ph.devoured(sy) and ph.devoured(fake) and "deep_pull" in ph.effects(fake) and galaxy.type_name(sys, -1).find("Feeding") < 0,
 			"devoured at %d s (last meal %d s); now devoured %s; afterwards deep pull %s" % [int(sy.get("devour_at", -1)), int(ends.max()), ph.devoured(sy), "deep_pull" in ph.effects(fake)])
+	# Tangled space: hollows wrap, throats lead where they always lead, and
+	# a bot that follows the lit throats reaches the far jump gate.
+	if sy.has("tangle"):
+		var tg: Dictionary = sy.tangle
+		var hs: Array = tg.hollows
+		var hub := -1
+		for i in hs.size():
+			if int(hs[i].gate) < 0:
+				hub = i
+				break
+		if _want("tangle_wrap"):
+			var h: Dictionary = hs[hub]
+			var out := Vector3(0.3, 0.1, 1).normalized()
+			var s := await _spawn("Dart", sy.offset + h.pos + out * (float(h.r) - 120.0))
+			_hold[s.ship_id] = out * 40.0
+			var before: Vector3 = s.global_position - sy.offset
+			await _wait(6.0)
+			var after: Vector3 = s.global_position - sy.offset if _ok(s) else before
+			var hh: int = galaxy.hollow_at(sys, after)
+			_check("tangle_wrap", hh == hub and (after - h.pos).dot(out) < 0.0, "Dart flew out of hollow %d's edge: now in hollow %d, on the %s side" % [hub, hh, "far" if (after - h.pos).dot(out) < 0.0 else "SAME"])
+			_gone(s)
+		if _want("tangle_throat"):
+			var ok := true
+			var lines := []
+			for ti in tg.throats.size():
+				var th: Dictionary = tg.throats[ti]
+				if th.get("seed", false) == false and ti > 3:
+					continue
+				var h: Dictionary = hs[int(th.h)]
+				var into: Vector3 = (th.pos - h.pos).normalized()
+				var s := await _spawn("Dart", sy.offset + th.pos - into * (float(th.r) + 80.0))
+				_hold[s.ship_id] = into * 40.0
+				await _wait(4.0)
+				var hh: int = galaxy.hollow_at(sys, s.global_position - sy.offset) if _ok(s) else -9
+				var want_h: int = tg.throats[int(th.to)].h
+				lines.append("%d->%d%s" % [int(th.h), hh, " (seed)" if th.get("seed", false) else ""])
+				if hh != want_h:
+					ok = false
+				_gone(s)
+			_check("tangle_throat", ok, "throats lead to their partner's hollow: %s" % ", ".join(lines))
+		if _want("tangle_route"):
+			var gates: Array = sy.links
+			var a: int = gates[0]
+			var b: int = gates[1] if gates.size() > 1 else gates[0]
+			var start: Vector3 = galaxy.jump_point(sys, a)
+			var inward: Vector3 = (sy.offset - start).normalized()
+			var s := await _spawn("Lancer", start + inward * 350.0, false)
+			_hold.erase(s.ship_id)
+			_shields_up(s)
+			var goal: Vector3 = galaxy.jump_point(sys, b)
+			s.set_meta("steer_to", goal)
+			var hp0 := _hp(s)
+			var t0: float = arena.match_rules.clock
+			var hops := 0
+			var last_h: int = galaxy.hollow_at(sys, s.global_position - sy.offset)
+			while _ok(s) and arena.match_rules.clock - t0 < 300.0 and s.global_position.distance_to(goal) > 500.0:
+				await get_tree().physics_frame
+				var hh: int = galaxy.hollow_at(sys, s.global_position - sy.offset)
+				if hh >= 0 and hh != last_h:
+					hops += 1
+					last_h = hh
+				if OS.has_environment("BENCH_DEBUG") and Engine.get_physics_frames() % 100 == 0:
+					var nv: Vector3 = galaxy.nav_local(s.global_position, goal)
+					print("  t %d h %d pos %s nav %s d %d v %d" % [int(arena.match_rules.clock - t0), hh, str((s.global_position - sy.offset).round()), str((nv - sy.offset).round()), int(s.global_position.distance_to(nv)), int(s.velocity.length())])
+			var took: float = arena.match_rules.clock - t0
+			var arrived: bool = _ok(s) and s.global_position.distance_to(goal) <= 500.0
+			_check("tangle_route", arrived, "bot Lancer from gate %s to gate %s by the lit throats: %s in %d s, %d hollows, hull %d -> %d" % [galaxy.system(a).name, galaxy.system(b).name, "arrived" if arrived else "LOST", int(took), hops, hp0, _hp(s)])
+			_gone(s)
+		if _want("tangle_vine"):
+			var h: Dictionary = hs[hub]
+			var vn: Array = h.vines[0] if not h.vines.is_empty() else []
+			if vn.is_empty():
+				_check("tangle_vine", false, "hub hollow has no vines")
+			else:
+				var mid: Vector3 = sy.offset + h.pos + (vn[0] as Vector3).lerp(vn[1], 0.5)
+				var side: Vector3 = ((vn[1] as Vector3) - (vn[0] as Vector3)).cross(Vector3.UP).normalized()
+				var s := await _spawn("Dart", mid + side * (float(vn[2]) + 150.0))
+				s.global_position = mid + side * (float(vn[2]) + s.radius + 30.0)
+				_hold.erase(s.ship_id)
+				s.velocity = -side * 25.0
+				var hp0 := _hp(s)
+				await _wait(5.0)
+				var blocked: bool = not _ok(s) or (s.global_position - mid).dot(side) > 0.0
+				_check("tangle_vine", blocked and _hp(s) < hp0, "Dart driven into a thorn vine at 25 m/s: %s, hull %d -> %d" % ["stopped" if blocked else "PASSED THROUGH", hp0, _hp(s)])
+				_gone(s)
 	# Lone hole (G): caught for good, and no jump opens inside.
 	if _want("lone") and galaxy.is_lone_hole(sys):
 		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, Gen.radius_of(sy) * 0.8), false)

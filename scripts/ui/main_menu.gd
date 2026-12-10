@@ -389,13 +389,13 @@ func _card_text(parent: Control, t: String) -> void:
 func _set_mode(m: String) -> void:
 	Net.settings.erase("tutorial")
 	Net.settings.mode = m
-	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill"]:
+	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill", "lab_start"]:
 		Net.settings.erase(k)   # test lab extras never leak into a normal game
 	if m == "test" and not Net.settings.has("scenario"):
 		Net.settings.scenario = Scenarios.DUEL
 
 
-const LAB_WHERE := ["One system", "Galaxy (Outposts, mining, Core)"]
+const LAB_WHERE := ["One system", "Galaxy (Outposts, mining, Core)", "Galaxy, start in Tangled space (folded hollows)"]
 const LAB_ENEMIES := ["Fight back", "Fly around, never shoot", "Hold still, never shoot"]
 const LAB_SEATS := [["Pilot", "helm"], ["Gunner", "gun"], ["On foot inside", "foot"]]
 const LAB_DRILLS := [["None", ""], ["Fires", "fire"], ["Hull breaches", "breach"], ["Broken parts", "broken"], ["All at once", "all"]]
@@ -451,8 +451,10 @@ func _lab_ships(parent: Control, label: String, key: String, lo: int, hi: int) -
 
 ## Test lab START: one place to combine map, ships, enemy behaviour, seat, drills and money.
 func _start_lab() -> void:
-	var galaxy := _lab_where.selected == 1
+	var galaxy := _lab_where.selected >= 1
 	_set_mode("galaxy" if galaxy else "test")
+	if _lab_where.selected == 2:
+		Net.settings.lab_start = "tangle"
 	var names := DesignLib.names()
 	Net.settings.scenario = Scenarios.DUEL
 	Net.settings.swap = false
