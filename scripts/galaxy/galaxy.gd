@@ -872,6 +872,10 @@ func jump_allowed(ship: Node) -> String:
 	var nj := nearest_jump(ship.global_position)
 	if nj[0] < 0:
 		return "No jump lanes here"
+	if nj[1] > JUMP_RANGE and system(system_of(ship.global_position)).has("tangle"):
+		var bs := tangle_beacons(ship.global_position)
+		if not bs.is_empty():
+			return "Tangled space: follow the gold BEACON (%s) through the throats to a jump gate" % " / ".join(bs.map(func(b): return system(b[1]).name))
 	if nj[1] > JUMP_RANGE:
 		return "Fly to a jump point (%s, %.1f km)" % [system(nj[0]).name, nj[1] / 1000.0]
 	return ""
@@ -1079,6 +1083,7 @@ func _step_hazards(delta: float) -> void:
 		phenomena.step(delta)
 	var now: float = arena.match_rules.clock if arena.match_rules else arena._time
 	_wormhole_news(now)
+	_wrap_evas()
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or s.design.get("base", false):
@@ -1126,7 +1131,9 @@ func _step_wormhole(s: Node, sys: int, local: Vector3, now: float) -> void:
 		var out_dir: Vector3 = s.velocity.normalized() if s.velocity.length() > 1.0 else Vector3.FORWARD
 		var old: Vector3 = s.global_position
 		var arrive: Vector3 = to_world(to, exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
+		var old_xf: Transform3D = s.global_transform
 		s.global_position = arrive
+		_carry_along(s, old_xf)
 		arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
 		_jump_flash.rpc(old, arrive)
 		if arena.get("match_rules") and to != sys:
@@ -1268,7 +1275,9 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		if rel.length() > float(hl.r):
 			var back: Vector3 = hl.pos - rel.normalized() * (float(hl.r) - s.radius - 40.0)
 			var old: Vector3 = s.global_position
+			var old_xf: Transform3D = s.global_transform
 			s.global_position = to_world(sys, back)
+			_carry_along(s, old_xf)
 			_tangle_flash.rpc(old, s.global_position, false)
 			_tangle_tell(s, "wrap", "FOLDED SPACE", "Space folds here: you left the hollow on one side and came back in on the other. Follow the gold-lit throats to get out.")
 		h = last
@@ -1290,9 +1299,11 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 			fly = -s.global_basis.z
 		var turn := Quaternion(fly, out_dir) if fly.dot(out_dir) > -0.999 else Quaternion(Vector3.UP, PI)
 		var old: Vector3 = s.global_position
+		var old_xf: Transform3D = s.global_transform
 		s.global_position = to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0))
 		s.global_basis = Basis(turn) * s.global_basis
 		s.velocity = turn * s.velocity
+		_carry_along(s, old_xf)
 		s.set_meta(key, int(ex.h))
 		_tangle_cd[s.ship_id] = now + 3.0
 		_tangle_flash.rpc(old, s.global_position, true)
@@ -1425,4 +1436,43 @@ func _declutter_labels() -> void:
 			it[1].set_meta("declutter_hidden", true)
 		else:
 			kept.append(r)
+
+## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
+## wormhole brings its crew on EVA along (same place and drift relative to
+## the hull), or they were left 20+ km behind with no way back.
+const CARRY_RANGE := 600.0
+func _carry_along(s: Node, old_xf: Transform3D) -> void:
+	var evas = arena.get("evas")
+	if evas == null:
+		return
+	var new_xf: Transform3D = s.global_transform
+	var rel_xf: Transform3D = new_xf * old_xf.affine_inverse()
+	for peer in evas:
+		var ev: Dictionary = evas[peer]
+		var p: Vector3 = ev.get("pos", Vector3.ZERO)
+		if p.distance_to(old_xf.origin) > CARRY_RANGE + s.radius:
+			continue
+		ev.pos = rel_xf * p
+		if ev.has("vel"):
+			ev.vel = rel_xf.basis * (ev.vel as Vector3)
+
+## Suits obey the hollows too: a drifting crewman leaves one edge and comes
+## back in at the opposite one (never lost in the void between hollows).
+func _wrap_evas() -> void:
+	var evas = arena.get("evas")
+	if evas == null:
+		return
+	for peer in evas:
+		var ev: Dictionary = evas[peer]
+		var p: Vector3 = ev.get("pos", Vector3.ZERO)
+		var sys := system_of(p)
+		var st := system(sys)
+		if not st.has("tangle"):
+			continue
+		var local: Vector3 = p - st.offset
+		if hollow_at(sys, local) >= 0:
+			continue
+		var h: Dictionary = st.tangle.hollows[nearest_hollow(sys, local)]
+		var rel: Vector3 = local - h.pos
+		ev.pos = to_world(sys, h.pos - rel.normalized() * (float(h.r) - 20.0))
 
