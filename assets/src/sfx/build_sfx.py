@@ -234,9 +234,9 @@ out("inside_rumble", [[L(S(b), dur=2.0, lp=900, fout=0.9, snap=True), L(S("dry h
 # State alerts (vision: short, low, once per change, each its own sound; never a looping siren).
 # Real aircraft warnings: fire-detection bell, landing-gear horn, stall-warning clacker.
 # v4 (G: "badeeeedbah" annoying; vision): one short stroke each, lower and softer; low_energy = one dull thunk + a brief dimming hum.
-out("alert_fire", [[L(S("Fire Detection Alarm"), start=0.12, dur=0.55, pitch=0.8, fin=0.005, fout=0.2, lp=3500), L(S("metal_hit_004"), dur=0.15, gain=0, hp=2500, fout=0.08, snap=True), L(S("bullet_impact_metal_heavy_08"), dur=0.1, gain=-6, hp=3000, fout=0.05, snap=True)]])   # + the bell's strike
+out("alert_fire", [[L(S("Plate_Impact_Hard_02"), dur=0.14, gain=0, hp=900, fout=0.06, snap=True), L(S("Fireworks_Multi_Close_01-04-Crackle"), start=1.80, at=0.04, dur=0.5, gain=-5, hp=1500, fin=0.02, fout=0.25)]], tilt=(0.5, 0.5))   # v4.1: a dry clack + a crackle of fire (vision: the bell read as a beep)
 out("alert_breach", [[L(S("Landing Gear Warning"), start=0.22, dur=0.5, pitch=0.7, fin=0.005, fout=0.18, lp=3000), L(S("Steam Blast,Tube or Pipe"), start=1.5, dur=0.55, gain=-2, hp=1500, fin=0.02, fout=0.3)]], tilt=(0.5, 0.6))   # + air rushing out
-out("alert_reactor", [[L(S("Mechanical Stall Warning Short 01"), start=0.0, dur=0.55, pitch=0.85, fout=0.2, lp=3500)]])
+out("alert_reactor", [[L(S("heavy_metal_impact_steel_barrel_01"), dur=0.3, lp=2500, fout=0.15, snap=True), L(S("Mechanical Stall Warning Short 01"), start=0.22, at=0.02, dur=0.45, pitch=0.85, gain=-3, fin=0.003, fout=0.2, lp=3500, env=[(0, 1.0), (0.45, 0.35)])]])   # v4.1: hit first, then the clacker
 out("low_energy", [[L(S("Impact 038"), dur=0.45, lp=1400, fout=0.25, snap=True), L(S("Weapon Power Down 04"), start=0.4, dur=0.6, pitch=0.8, gain=-9, hp=250, lp=1600, fin=0.03, fout=0.35)]], tilt=(0.6, 0.6))
 out("incoming_warning", [[L(S("cockpit_alarm_006"), dur=0.9, fout=0.2)]])
 out("ui_click", [[L(OC + "UIClick_ScifiTraditionalConfirm_OS_01.ogg", fout=0.05)]])
