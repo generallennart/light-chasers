@@ -131,7 +131,7 @@ func _ready() -> void:
 			_take_screenshots(a.trim_prefix("--shot="))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/playtest.gd").new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else "res://scripts/dev/playtest.gd")).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())

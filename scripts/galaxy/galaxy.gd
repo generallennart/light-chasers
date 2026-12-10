@@ -64,6 +64,7 @@ var _pulsar_nodes: Dictionary = {}   # system -> Node3D (rotates)
 var _sync_clock := 0.0
 var phenomena: Phenomena
 var _moving_nodes: Array = []        # [node, system, feature]
+var _gate_nodes: Array = []          # [gate, label, local pos, system, eaten since (-1)]
 var _planet_nodes: Array = []        # [node, system, planet]: worlds a black hole is eating
 var _centre_nodes: Dictionary = {}   # system -> Centre node (binary stars move)
 var _worm_nodes: Array = []          # [mouth node a, mouth node b] per wormhole
@@ -278,6 +279,7 @@ func _build() -> void:
 	var headless := DisplayServer.get_name() == "headless"
 	phenomena = Phenomena.new(self)
 	StarActivity.clock_fn = phenomena.clock   # art: sun loops drawn on the synced clock (they burn)
+	HoleWatch.growth_fn = phenomena.hole_growth   # art: devourer holes drawn at their grown size
 	add_child(phenomena)
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
@@ -453,6 +455,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		lbl.modulate = Color("9fd8ff")
 		lbl.position = jp + Vector3(0, 110, 0)
 		root.add_child(lbl)
+		if s.has("devour_at"):
+			_gate_nodes.append([gate, lbl, jp, s.id, -1.0])
 	# Pirate nests and merchant stations get a marker label (the ships and
 	# buildings themselves are spawned by the match).
 	if s.get("merchant", false) and s.has("station"):
@@ -619,6 +623,29 @@ func _apply_mood(sys: int) -> void:
 
 # --- Client view -----------------------------------------------------------------
 
+## Devourer: once the horizon passes the jump points the gates are pulled
+## in and stretched toward the hole over a few seconds, then gone (art 20:07).
+func _swallow_gates() -> void:
+	if phenomena == null:
+		return
+	var t := Time.get_ticks_msec() / 1000.0
+	for g in _gate_nodes:
+		var gate: Node3D = g[0]
+		if not is_instance_valid(gate) or not gate.visible:
+			continue
+		if float(g[4]) < 0.0:
+			if not phenomena.jumps_eaten(system(int(g[3]))):
+				continue
+			g[4] = t
+			(g[1] as Node3D).visible = false
+		var k := clampf((t - float(g[4])) / 4.0, 0.0, 1.0)
+		var e := k * k
+		gate.position = (g[2] as Vector3) * (1.0 - 0.7 * e)
+		gate.scale = Vector3(1.0 - 0.9 * e, 1.0 + 5.0 * e, 1.0 - 0.9 * e)
+		if k >= 1.0:
+			gate.visible = false
+
+
 func _process(delta: float) -> void:
 	if not built:
 		return
@@ -627,6 +654,7 @@ func _process(delta: float) -> void:
 		_apply_mood(sys)
 	_tangle_view()
 	_declutter_labels()
+	_swallow_gates()
 	# The star lights the scene from where it really is.
 	var cam := get_viewport().get_camera_3d()
 	if cam and cam.global_position.y > -20000.0:
@@ -985,7 +1013,13 @@ func _step_jumps(delta: float) -> void:
 ## Arrival: at the jump point of the target system that leads back, a little
 ## inside, facing the system's centre. Takes the fuel.
 func on_jump(ship: Node, to := -1) -> void:
+	# Nothing jumps out of a horizon, a lone hole or a swallowed system, even a
+	# jump that was already charging (art 20:05).
+	if ship.has_meta("infall"):
+		return
 	var from := system_of(ship.global_position)
+	if is_lone_hole(from) or (phenomena != null and phenomena.jumps_eaten(system(from))):
+		return
 	var nj := nearest_jump(ship.global_position)
 	if to < 0 or not to in system(from).links:
 		to = nj[0]

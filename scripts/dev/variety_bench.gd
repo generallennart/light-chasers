@@ -544,6 +544,24 @@ func _run() -> void:
 		var fell: bool = _ok(s) and s.has_meta("infall")
 		_check("dead_fall", fell and took < 20.0, "dead Lancer at 1.28 horizons: %s after %.1f s, inward up to %d m/s, round up to %d m/s, nose %d deg off radially-out" % ["fell in" if fell else "DID NOT fall in", took, int(top_in), int(top_t), int(nose)])
 		_gone(s)
+	if _want("climb_out") and not hole0.is_empty() and not hole0.white:
+		# Outside the horizon a strong enough burn still gets you out.
+		var h: Dictionary = hole0
+		var hr: float = float(h.horizon)
+		var lines := []
+		for ds in ["Dart", "Ranger", "Lancer"]:
+			for k in [1.15, 1.3, 1.5]:
+				var s := await _spawn(ds, h.pos + Vector3(hr * k, 0, 0), false)
+				_hold.erase(s.ship_id)
+				_shields_up(s)
+				s.set_meta("steer_to", h.pos + Vector3(hr * 20.0, 0, 0))
+				var t0: float = arena.match_rules.clock
+				while _ok(s) and not s.has_meta("infall") and arena.match_rules.clock - t0 < 20.0:
+					await get_tree().physics_frame
+				var r1: float = (s.global_position - h.pos).length() / hr if _ok(s) else 0.0
+				lines.append("%s@%.2f->%s" % [ds, k, "IN" if (not _ok(s) or s.has_meta("infall")) else "%.2f" % r1])
+				_gone(s)
+		print("VARIETY BENCH climb_out: " + ", ".join(lines))
 	if _want("inside_shot") and not hole0.is_empty() and not hole0.white:
 		# Fired outward from inside the horizon: flies on, bends inward, never
 		# leaves, ends at the singularity.
