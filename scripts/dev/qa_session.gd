@@ -26,6 +26,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--qa-secs="):
 			qa_secs = float(a.trim_prefix("--qa-secs="))
+		if a == "--qa-travel-only":
+			travel_only = true
 		if a.begins_with("--qa-shot-every="):
 			shot_every = float(a.trim_prefix("--qa-shot-every="))
 
@@ -515,6 +517,7 @@ func phase_crew(secs: float) -> void:
 ## world point, holds W. Returns the distance left.
 var _steer_frame := -1
 var _closing := false
+var travel_only := false   # --qa-travel-only: just fly the route (navigation checks)
 var _last_hollow := -1
 
 
@@ -562,7 +565,7 @@ func phase_travel(secs: float) -> void:
 	var jumps := 0
 	key(KEY_W, true)
 	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
-		if not _enemies_near(1500.0).is_empty():
+		if not travel_only and not _enemies_near(1500.0).is_empty():
 			qa("contact", {"enemies": _enemies_near(1500.0).size(), "system": gx.system_of(ship().global_position)})
 			break
 		var here: int = gx.system_of(ship().global_position)
@@ -789,6 +792,9 @@ func _run() -> void:
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
 		var e0 := _enemies().size()
+		if travel_only and arena.galaxy != null:
+			await phase_travel(qa_secs - now_s())
+			continue
 		if arena.galaxy != null and _enemies_near(1500.0).is_empty():
 			await phase_travel(minf(150.0, qa_secs - now_s()))
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
