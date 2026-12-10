@@ -36,6 +36,12 @@ var _roam_clock := 0.0
 
 
 func level() -> int:
+	# Test lab (QA r7): "no enemies" or never-shooting enemies means no
+	# pirates either.
+	if int(Net.settings.get("lab_enemy_count", -1)) == 0:
+		return 0
+	if int(Net.settings.get("bots", 1)) in [Net.BOTS_MOVING_DUMMIES, Net.BOTS_DUMMIES]:
+		return 0
 	return int(Net.settings.get("pirates", 1))
 
 
