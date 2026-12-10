@@ -52,6 +52,8 @@ var _tgt_panel: Control
 var _globe: Control
 var _was_ready := false
 var _incoming: Label
+var _notice_plate: StyleBoxFlat
+var _notice_none: StyleBoxEmpty
 ## Pilot: free flight steers toward a heading (mouse aim point, A/D turn);
 ## lock-on holds a pose toward the target (mouse turns it) while the keys
 ## move you around the target.
@@ -115,6 +117,11 @@ func _ready() -> void:
 	layer.add_child(_cross)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
+	_notice_plate = StyleBoxFlat.new()
+	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
+	_notice_plate.set_content_margin_all(6.0)
+	_notice_plate.set_corner_radius_all(4)
+	_notice_none = StyleBoxEmpty.new()
 	_notice.add_theme_font_size_override("font_size", 26)
 	# Full width and centred, so long notices never run off to one side.
 	_notice.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -332,6 +339,14 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
+	if _split and _split_on():
+		# Never onto the ship-name / keys row above your ship map (art r10:
+		# a two-line horizon note ran over it): lift above that row.
+		if _hud and _hud.visible and _hud.text != "":
+			var hr := Rect2(_hud.position, _hud.size)
+			var vr := Rect2(_volley_label.position, _volley_label.get_combined_minimum_size().max(_volley_label.size))
+			if hr.intersects(vr):
+				_volley_label.position.y = hr.position.y - 4.0 - vr.size.y
 
 
 ## Called by the arena when one of YOUR shots lands (or misses).
@@ -709,13 +724,34 @@ func _process(delta: float) -> void:
 	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
 	if nc.size.x > 0.0 and nc.position.y < 150.0:
 		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
-	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
-	# Kept between the left status block and the right column; long notices
-	# wrap instead of running under them.
-	var nm: float = 440.0
+	var nvs := get_viewport().get_visible_rect().size
+	var nfs := 26 if nvs.y >= 800.0 else 20
+	# Kept in the free span between the panels in its band (supply strip,
+	# globe, target cards); long notices wrap there. A span too narrow to read
+	# (960 px wide, split view: it was one word wide, art r10) gets a
+	# readable width and a dark plate, smaller type, over the panels' edges.
+	var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
+	var lo := 16.0
+	var hi := nvs.x - 16.0
+	for b: Rect2 in Clarity.hud_blocks + Clarity.card_windows:
+		if b.intersects(band) and b.size.x < nvs.x * 0.6:
+			if b.get_center().x < nvs.x * 0.5:
+				lo = maxf(lo, b.end.x + 10.0)
+			else:
+				hi = minf(hi, b.position.x - 10.0)
+	var need := minf(560.0, nvs.x - 40.0)
+	var plate := false
+	if hi - lo < need:
+		var mid := clampf((lo + hi) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
+		lo = mid - need * 0.5
+		hi = mid + need * 0.5
+		nfs = 17
+		plate = true
+	_notice.add_theme_font_size_override("font_size", nfs)
+	_notice.add_theme_stylebox_override("normal", _notice_plate if plate else _notice_none)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_notice.offset_left = nm
-	_notice.offset_right = -nm
+	_notice.offset_left = lo
+	_notice.offset_right = hi - nvs.x
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var team: int = _my().get("team", -1)
 	if team >= 0:
@@ -1867,7 +1903,9 @@ func _systems_line(ship: Node, seat: String) -> String:
 		elif ship.cruise:
 			out.append("CRUISE" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
 		elif ship.jump_note != "":
-			out.append("SPACE: " + ship.jump_note)
+			# "SPACE:" only where the note is about the jump key, not a
+			# danger like the event horizon (art r10).
+			out.append(ship.jump_note if ship.jump_note.begins_with("PAST THE") else "SPACE: " + ship.jump_note)
 		if ship.count_alive("charge") > 0:
 			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
 	var has_tractor := false
