@@ -872,22 +872,44 @@ static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
 
 ## Ladder audit (crew test): from the foot of every ladder, up must land on
 ## the deck above and down from there must come back; returns problems.
-## Every part that takes a battery can be reached from a spot a body can
-## stand on, connected to the rest of the ship (QA r4-r7: a battery stayed
-## in hand beside a thruster). Returns one line per unreachable part.
-static func sink_audit(s: Node) -> Array:
+## Standing spots (7x7 per walkable tile) of the given tiles, or of all tiles.
+static func stand_spots(s: Node, only: Dictionary = {}) -> Array:
 	var out := []
-	var stand := []
-	var main: Dictionary = reachable(s, seat_tile(s, "helm"))
 	for t in tiles(s):
-		if not walkable(s, t) or not main.has(t):
+		if not walkable(s, t) or (not only.is_empty() and not only.has(t)):
 			continue
 		var c := tile_center(t)
 		for ix in 7:
 			for iz in 7:
 				var p := c + Vector3((ix / 6.0 - 0.5) * TILE * 0.9, 0, (iz / 6.0 - 0.5) * TILE * 0.9)
 				if tile_of(p) == t and can_stand(s, p):
-					stand.append(p)
+					out.append(p)
+	return out
+
+
+## The one check for "where do I stand to work part i": the standing spot
+## nearest `near` from which in_reach (the same test use_action and work
+## use) holds. null if none. Tools, audits and hints use this, so they
+## cannot drift from play (QA r9: a tile's open_spot reached a thruster but
+## the spot the avatar stood on in that tile did not).
+static func reach_spot(s: Node, i: int, near: Vector3) -> Variant:
+	var best: Variant = null
+	var best_d := INF
+	for p: Vector3 in stand_spots(s):
+		if in_reach(s, p, i):
+			var d := p.distance_to(near)
+			if d < best_d:
+				best_d = d
+				best = p
+	return best
+
+
+## Every part that takes a battery can be reached from a spot a body can
+## stand on, connected to the rest of the ship (QA r4-r7: a battery stayed
+## in hand beside a thruster). Returns one line per unreachable part.
+static func sink_audit(s: Node) -> Array:
+	var out := []
+	var stand: Array = stand_spots(s, reachable(s, seat_tile(s, "helm")))
 	for i in s.types.size():
 		if Supply.kind(s.types[i]) != "energy" or Defs.family(s.types[i]) == "reactor":
 			continue
