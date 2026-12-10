@@ -477,6 +477,13 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if dir == Vector2.ZERO:
 			dir = Vector2(0, -1)
 		var side := dir.orthogonal()
+		# Tangled space folds the radar: an enemy shows 0-8 times (its hollow's echo).
+		var echoes = null if mine else galaxy.contact_echoes(s.global_position, s)
+		if echoes != null:
+			for w in echoes:
+				var q: Vector2 = to_map.call(galaxy.local_of(w))
+				draw_colored_polygon(PackedVector2Array([q + dir * 7.0, q - dir * 4.0 + side * 4.0, q - dir * 4.0 - side * 4.0]), col)
+			continue
 		var pts := PackedVector2Array([p + dir * 7.0, p - dir * 4.0 + side * 4.0, p - dir * 4.0 - side * 4.0])
 		draw_colored_polygon(pts, col)
 		if s == me:

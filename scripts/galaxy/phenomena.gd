@@ -1454,6 +1454,16 @@ func holes(s: Dictionary) -> Array:
 	for f in s.features:
 		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
 			out.append(_hole(s.offset + Gen.feature_pos(f, clock()), float(f.kill), PBH_SPIN, Vector3.UP, false))
+	# Neutron stars are nearly as compact (R ~ 2.5-3 Schwarzschild radii):
+	# they bend light and shots too, without a horizon (the star is solid).
+	if ST.family_of(s.type) == "neutron_star":
+		var st := Gen.star_of(s)
+		var ns := _hole(s.offset, float(st.r), 0.1, Vector3.UP, false)
+		ns.M = float(st.r) / 1.2
+		ns.ph_pro = 3.0 * ns.M * 0.95
+		ns.ph_retro = 3.0 * ns.M * 1.05
+		ns["solid"] = true
+		out.append(ns)
 	return out
 
 
@@ -1542,6 +1552,8 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 		_infall(ship, delta)
 		return true
 	for h in holes(s):
+		if h.get("solid", false):
+			continue   # neutron stars: lensing only; the corona handles the rest
 		var rv: Vector3 = ship.global_position - h.pos
 		var r := rv.length()
 		if r < 1.0:
@@ -1551,7 +1563,13 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 			ship.velocity += (h.axis as Vector3).cross(rv / r) * ERGO_DRAG * float(h.chi) * pow(2.0 * m / r, 3.0) * delta
 		if r < float(h.horizon) + ship.radius * 0.5:
 			if h.white:
-				ship.velocity = rv / r * WHITE_BLAST
+				# Violent and irregular (vision): a lopsided kick, a tumble,
+				# never a clean bounce; matter streams out unevenly.
+				var out_dir: Vector3 = (rv / r + Vector3(randf_range(-0.5, 0.5), randf_range(-0.5, 0.5), randf_range(-0.5, 0.5))).normalized()
+				if out_dir.dot(rv / r) < 0.3:
+					out_dir = (rv / r).lerp(out_dir, 0.5).normalized()
+				ship.velocity = out_dir * WHITE_BLAST * randf_range(0.7, 1.6)
+				ship.ang_velocity += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 1.2
 				ship.global_position = h.pos + rv / r * (float(h.horizon) + ship.radius + 20.0)
 				ship.set_meta("last_harm", "was thrown back by the white hole's horizon")
 				_hit_facing(ship, h.pos, 3, WHITE_BURN)

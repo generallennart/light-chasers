@@ -781,6 +781,9 @@ func _update_contacts() -> void:
 			if e.team == s.team or not e.alive or e.ship_id in out[s.team]:
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
+			if system(system_of(s.global_position)).has("tangle") and system_of(e.global_position) == system_of(s.global_position):
+				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)
+				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
 			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position)):
 				out[s.team].append(e.ship_id)
@@ -1291,6 +1294,11 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 			_tangle_tell(s, "wrap", "FOLDED SPACE", "Space folds here: you left the hollow on one side and came back in on the other. Follow the gold-lit throats to get out.")
 		h = last
 	s.set_meta(key, h)
+	# Curved rooms: the same burn covers less (hyperbolic) or more
+	# (spherical) of the room the farther out you are.
+	var cf := tangle_scale(hs[h], local)
+	if cf != 1.0:
+		s.global_position += s.velocity * get_physics_process_delta_time() * (cf - 1.0)
 	if now < float(_tangle_cd.get(s.ship_id, -1.0)):
 		return
 	var ths: Array = st.tangle.throats
@@ -1317,7 +1325,9 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		_tangle_cd[s.ship_id] = now + 3.0
 		_tangle_flash.rpc(old, s.global_position, true)
 		arena.log_event("throat", {"ship": s.display_name(), "team": s.team, "from": int(th.h), "to": int(ex.h)})
-		if eh.get("heart", false):
+		if th.get("exit_only", false):
+			_tangle_tell(s, "stairs", "NO WAY BACK", "This mouth only lets you in: fly into it and you come straight back out of it. Find another throat.")
+		elif eh.get("heart", false):
 			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich exotic rock here.")
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
@@ -1586,3 +1596,35 @@ func cruise_danger_at(p: Vector3, zones: Array, margin := 0.0) -> Array:
 				if along > 0.0 and off.length() < phenomena.JET_RADIUS * 3.0 + margin:
 					return ["a relativistic jet", off.normalized() if off.length() > 0.1 else jd.cross(Vector3.UP).normalized()]
 	return []
+
+## Speed factor in a curved hollow at a local point (1 = flat).
+static func tangle_scale(h: Dictionary, local: Vector3) -> float:
+	var rho: float = clampf(local.distance_to(h.pos) / float(h.r), 0.0, 1.0)
+	match str(h.get("curve", "flat")):
+		"hyperbolic":
+			return 1.0 - 0.6 * rho * rho
+		"spherical":
+			return 1.0 + 0.6 * rho * rho
+	return 1.0
+
+
+## Where a ship shows on sensors seen from `viewer` (world positions), or
+## null for normal space. In tangled space every ship in the system is
+## sensed, but each as its hollow's echo count of copies (0 = not at all),
+## turned about the hollow's echo axis; one of them is the real one.
+func contact_echoes(viewer: Vector3, target: Node):
+	var sys := system_of(viewer)
+	var st := system(sys)
+	if not st.has("tangle") or system_of(target.global_position) != sys:
+		return null
+	var local: Vector3 = target.global_position - st.offset
+	var hi := hollow_at(sys, local)
+	if hi < 0:
+		return null
+	var h: Dictionary = st.tangle.hollows[hi]
+	var n: int = int(h.get("echo", 1))
+	var out: Array = []
+	for j in n:
+		out.append(st.offset + h.pos + (local - h.pos).rotated(h.echo_axis, TAU * j / maxf(n, 1)))
+	return out
+

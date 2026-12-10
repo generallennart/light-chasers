@@ -494,23 +494,32 @@ func _run() -> void:
 				best = r2[1]
 				bb = b / m
 		_check("rim_shot", best > 90.0, "strongest rim bend %.0f deg at b=%.2fM (>90 deg: you can hit what hides behind the hole)" % [best, bb])
-	if _want("infall") and not hl.is_empty() and not hl[0].white:
-		var h: Dictionary = hl[0]
+	var hole0: Dictionary = {}
+	for hx in hl:
+		if not hx.get("solid", false):
+			hole0 = hx
+			break
+	if _want("infall") and not hole0.is_empty() and not hole0.white:
+		var h: Dictionary = hole0
 		var times: Array = []
 		for burn in [0.0, 1.0]:
 			var s := await _spawn("Dart", h.pos + Vector3(0, 0, float(h.horizon) * 0.95), false)
 			_hold.erase(s.ship_id)
 			var t0: float = arena.match_rules.clock
 			var inside := false
+			if burn == 0.0:
+				s.set_meta("coast", true)
 			if burn > 0.0:
 				_shields_up(s)
 				s.set_meta("steer_to", h.pos + Vector3(0, 0, 50000.0))   # burn for the way out
 			while _ok(s) and arena.match_rules.clock - t0 < 60.0:
 				inside = inside or s.has_meta("infall")
 				await get_tree().physics_frame
+			if OS.has_environment("BENCH_DEBUG"):
+				print("  infall debug burn %s: %s" % [burn, str(s.get_meta("last_harm", "?")) if is_instance_valid(s) else "freed"])
 			times.append([inside, arena.match_rules.clock - t0, _ok(s)])
 			_gone(s)
-		_check("infall", times[0][0] and not times[0][2] and float(times[1][1]) < float(times[0][1]) * 0.6, "past the horizon, free fall lasted %.1f s; burning at full thrust %.1f s" % [times[0][1], times[1][1]])
+		_check("infall", times[0][0] and not times[0][2] and float(times[1][1]) < float(times[0][1]) * 0.6, "past the horizon, free fall lasted %.1f s; burning at full thrust %.1f s (inside %s/%s)" % [times[0][1], times[1][1], times[0][0], times[1][0]])
 	if _want("white_horizon") and not hl.is_empty() and hl[0].white:
 		var h: Dictionary = hl[0]
 		var s := await _spawn("Lancer", h.pos + Vector3(0, 0, float(h.horizon) * 0.9), false)
@@ -624,6 +633,67 @@ func _run() -> void:
 			var arrived: bool = _ok(s) and s.global_position.distance_to(goal) <= 500.0
 			_check("tangle_route", arrived, "bot Lancer from gate %s to gate %s by the lit throats: %s in %d s, hollows %s, hull %d -> %d" % [galaxy.system(a).name, galaxy.system(b).name, "arrived" if arrived else "LOST", int(took), str(seen), hp0, _hp(s)])
 			_gone(s)
+		if _want("tangle_funky"):
+			# Funnels: sibling mouths, each down its own tunnel into the same
+			# hollow at a different spot. Exit-only mouths: the endless stairs.
+			var ths2: Array = tg.throats
+			var lines2 := []
+			var ok2 := true
+			var exits := {}
+			for ti in ths2.size():
+				var th: Dictionary = ths2[ti]
+				if not (th.get("funnel", false) or th.get("exit_only", false)):
+					continue
+				var h: Dictionary = hs[int(th.h)]
+				var into: Vector3 = (th.pos - h.pos).normalized()
+				var s := await _spawn("Dart", sy.offset + th.pos - into * (float(th.r) + 80.0))
+				_hold[s.ship_id] = into * 40.0
+				await _wait(4.0)
+				var at: Vector3 = s.global_position - sy.offset if _ok(s) else Vector3.INF
+				var hh: int = galaxy.hollow_at(sys, at) if _ok(s) else -9
+				var ex: Dictionary = ths2[int(th.to)]
+				var near_exit: bool = at.distance_to(ex.pos) < 400.0
+				if th.get("exit_only", false):
+					lines2.append("stairs %d: back in %d next to the same mouth %s" % [ti, hh, near_exit])
+					ok2 = ok2 and hh == int(th.h) and near_exit
+				else:
+					lines2.append("funnel %d: %d->%d at exit %d %s" % [ti, int(th.h), hh, int(th.to), near_exit])
+					ok2 = ok2 and hh == int(ex.h) and near_exit
+					exits[int(th.to)] = true
+				_gone(s)
+			_check("tangle_funky", ok2 and not lines2.is_empty(), "; ".join(lines2) if not lines2.is_empty() else "no funnel in this tangle")
+			# Curved rooms: the same push covers less ground near a hyperbolic
+			# rim, more near a spherical one.
+			var curves := []
+			var ok3 := true
+			for want in ["hyperbolic", "spherical"]:
+				for hi in hs.size():
+					if str(hs[hi].get("curve", "flat")) != want:
+						continue
+					var h: Dictionary = hs[hi]
+					var p0: Vector3 = sy.offset + h.pos + Vector3(1, 0, 0) * float(h.r) * 0.7
+					var s := await _spawn("Dart", p0)
+					_hold[s.ship_id] = Vector3(0, 0, 30.0)
+					var a0: Vector3 = s.global_position
+					await _wait(3.0)
+					var ratio: float = (s.global_position - a0).length() / 90.0 if _ok(s) else 0.0
+					curves.append("%s x%.2f" % [want, ratio])
+					ok3 = ok3 and (ratio < 0.85 if want == "hyperbolic" else ratio > 1.15)
+					_gone(s)
+					break
+			_check("tangle_curve", ok3 and not curves.is_empty(), "30 m/s for 3 s at 70%% of the radius: %s" % ", ".join(curves))
+			# Radar echoes: a ship shows its hollow's echo count of times.
+			var echo_lines := []
+			var ok4 := true
+			var probe := await _spawn("Dart", sy.offset + hs[hub].pos)
+			for hi in hs.size():
+				probe.global_position = sy.offset + hs[hi].pos + Vector3(0, 0, 50)
+				var e = galaxy.contact_echoes(sy.offset + hs[hub].pos, probe)
+				var n: int = -1 if e == null else (e as Array).size()
+				echo_lines.append("%d:%d" % [hi, n])
+				ok4 = ok4 and n == int(hs[hi].echo)
+			_check("tangle_echo", ok4, "copies on radar per hollow %s" % ", ".join(echo_lines))
+			_gone(probe)
 		if _want("tangle_vine"):
 			var h: Dictionary = hs[hub]
 			var vn: Array = h.vines[0] if not h.vines.is_empty() else []
@@ -727,6 +797,7 @@ func _run() -> void:
 			if f.kind == "companion":
 				away = -Gen.feature_pos(f, arena.match_rules.clock).normalized()
 		var s := await _spawn("Lancer", sy.offset + away * (maxf(st.heat, 2000.0) + 2500.0), false)
+		s.set_meta("coast", true)
 		var d0: float = (s.global_position - sy.offset).length()
 		await _wait(10.0)
 		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else -1.0

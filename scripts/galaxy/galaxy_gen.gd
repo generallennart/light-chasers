@@ -1345,6 +1345,21 @@ static func _fill_tangle(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		var tb := _tangle_throat(hollows, throats, rng, e[1], rng.randf_range(90.0, 160.0))
 		throats[ta]["to"] = tb
 		throats[tb]["to"] = ta
+	# Funnels (G 13:15): several angled entrances in one hollow all lead into
+	# the same room, each down its own tunnel to its own exit, so a group
+	# arrives spread out. Exits only let you in: fly back into one and you
+	# come straight out of it again (the endless stairs).
+	var plain: Array = edges.filter(func(e): return e[0] != e[1])
+	_shuffle(rng, plain)
+	for k in mini(rng.randi_range(1, 2), plain.size()):
+		var e: Array = plain[k]
+		for sib in 2:
+			var ta := _tangle_throat(hollows, throats, rng, e[0], rng.randf_range(70.0, 110.0))
+			var tb := _tangle_throat(hollows, throats, rng, e[1], rng.randf_range(70.0, 110.0))
+			throats[ta]["to"] = tb
+			throats[ta]["funnel"] = true
+			throats[tb]["to"] = tb
+			throats[tb]["exit_only"] = true
 	var seed_from: int = inner[rng.randi_range(1, inner.size() - 1)] if inner.size() > 1 else hub
 	var sa := _tangle_throat(hollows, throats, rng, seed_from, TANGLE_SEED_R)
 	var sb := _tangle_throat(hollows, throats, rng, heart, rng.randf_range(120.0, 160.0))
@@ -1385,6 +1400,17 @@ static func _fill_tangle(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 				vines.append([a, b, vr])
 		h["vines"] = vines
 		h["tint_seed"] = rng.randi() % 1000
+		# Curved rooms (G 13:15): hyperbolic ones hold more space than their
+		# size (you crawl toward the edge), spherical ones less (you race to
+		# it and come back in from the far side). The hidden heart is
+		# hyperbolic: a huge room behind a tiny door.
+		var roll := rng.randf()
+		h["curve"] = "flat" if h.gate >= 0 else ("hyperbolic" if h.heart or roll < 0.35 else ("spherical" if roll < 0.7 else "flat"))
+		# Echoes: sensors here see every ship in the system, each as 0-8
+		# copies turned about an axis through its hollow (G: "the same one
+		# 0-8x on the radar"). Gate hollows stay honest.
+		h["echo"] = 1 if h.gate >= 0 else [0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 8][rng.randi_range(0, 10)]
+		h["echo_axis"] = _rand_dir(rng)
 	# Rocks: a few pockets per hollow, rich exotic geodes and lumen in the heart.
 	s["pockets"] = []
 	s["rocks"] = []
