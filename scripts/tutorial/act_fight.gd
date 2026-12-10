@@ -240,5 +240,15 @@ func _lock_solve(role: String) -> void:
 		if _locked_on(role):
 			return
 		var to2 = _mark(role)
+		var dd := ship_of(role)
+		var hov := get_viewport().gui_get_hovered_control()
+		var c0 := get_viewport().get_visible_rect().size / 2.0
+		for n in get_tree().root.find_children("*", "Control", true, false):
+			var cc := n as Control
+			if cc.is_visible_in_tree() and cc.mouse_filter != Control.MOUSE_FILTER_IGNORE and cc.get_global_rect().has_point(c0):
+				print("[tutorial] (lock debug: control at centre: %s %s filter %d)" % [cc.get_path(), cc.get_class(), cc.mouse_filter])
+		print("[tutorial] (lock debug: hovered %s %s, mouse mode %d, focus %s)" % [hov, hov.get_path() if hov else "", Input.mouse_mode, get_viewport().gui_get_focus_owner()])
+		print("[tutorial] (lock debug: pick %s, %s id %s team %s alive %s visible %s in tree %s, my team %s seat %s)" % [ctl()._pilot_pick(s), role,
+			dd.ship_id if dd else -1, dd.team if dd else -1, dd.alive if dd else false, dd.visible if dd else false, dd.is_visible_in_tree() if dd else false, s.team, ctl()._my().get("seat", "")])
 		print("[tutorial] lock try %d on %s failed: locked=%s target=%s angle=%s" % [attempt, role, ctl().pilot_locked(), s.target_id,
 			(-s.global_basis.z).angle_to((to2 as Vector3) - s.global_position) if to2 != null else -1.0])
