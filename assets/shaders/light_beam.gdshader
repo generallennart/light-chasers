@@ -25,7 +25,7 @@ void fragment() {
 	float face = abs(dot(NORMAL, VIEW));
 	float core = sheet ? pow(1.0 - across * across, 1.6) * (0.4 + 0.6 * face) : pow(face, 2.2);
 	float k = n1(along * 18.0 - TIME * flow * 18.0) * 0.6 + n1(along * 47.0 - TIME * flow * 40.0) * 0.4;
-	float fade = (1.0 - smoothstep(0.35, 1.0, along)) * smoothstep(0.0, 0.03, along);
+	float fade = (1.0 - smoothstep(0.35, 1.0, along)) * smoothstep(0.0, 0.1, along);
 	float lum = core * fade * (1.0 + knots * (k - 0.5) * 1.4) * strength;
 	ALBEDO = tint * lum;
 }

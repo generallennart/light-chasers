@@ -12,6 +12,7 @@ var dists: Array = [2.4, 0.9]
 var seed_v := 3
 var wait := 1.2
 var only_centre := false
+var look := ""   # feature kind to frame instead of the centre
 var sroot: Node3D
 var cam: Camera3D
 var queue: Array = []   # [type, dist]
@@ -29,6 +30,8 @@ func _init() -> void:
 			dists = Array(a.trim_prefix("--dist=").split(",")).map(func(x): return float(x))
 		elif a.begins_with("--seed="):
 			seed_v = int(a.trim_prefix("--seed="))
+		elif a.begins_with("--look="):
+			look = a.trim_prefix("--look=")
 		elif a == "--only-centre":
 			only_centre = true
 		elif a.begins_with("--wait="):
@@ -87,9 +90,16 @@ func _build(ty: String, d: float) -> void:
 	cam.near = 1.0
 	cam.fov = 70.0
 	sroot.add_child(cam)
-	var eye := Vector3(0.62, 0.22, 0.75).normalized() * reach * absf(d)
+	var target := Vector3.ZERO
+	if look != "":
+		for f in s.features:
+			if f.kind == look:
+				target = Gen.feature_pos(f, 0.0)
+				reach = float(f.get("radius", 500.0))
+				break
+	var eye := target + Vector3(0.62, 0.22, 0.75).normalized() * reach * absf(d)
 	cam.position = eye
-	cam.look_at(Vector3.ZERO, Vector3.UP)
+	cam.look_at(target, Vector3.UP)
 	if d < 0.0:
 		cam.rotate_y(PI * 0.8)   # sky view: look out, away from the centre
 	cam.make_current()

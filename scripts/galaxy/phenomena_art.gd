@@ -95,11 +95,40 @@ static func centre(s: Dictionary) -> Node3D:
 		"white_hole":
 			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true))
 			root.add_child(glow(float(st.r), float(st.kill) * 2.2, Color(0.85, 0.92, 1.0), 0.8))
+	if s.type == "boson":
+		var bs := MeshInstance3D.new()
+		bs.name = "BosonStar"
+		bs.mesh = _sphere_mesh()
+		var bm := ShaderMaterial.new()
+		bm.shader = BOSON
+		bm.set_shader_parameter("seed", float(int(s.id) % 17))
+		bs.material_override = bm
+		bs.scale = Vector3.ONE * Phenomena.BOSON_R
+		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(bs)
+	if s.type == "colliding_wind":
+		var sp := MeshInstance3D.new()
+		sp.name = "DustSpiral"
+		var pq := QuadMesh.new()
+		pq.size = Vector2(2, 2)
+		pq.orientation = PlaneMesh.FACE_Y
+		sp.mesh = pq
+		var dm := ShaderMaterial.new()
+		dm.shader = DUST_SPIRAL
+		dm.set_shader_parameter("seed", float(int(s.id) % 23))
+		sp.material_override = dm
+		var big := maxf(float(st.binary), float(st.heat)) * 6.0
+		sp.scale = Vector3.ONE * big
+		sp.extra_cull_margin = big
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(sp)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
 		root.add_child(label("HEAT BAND · harvestable", Vector3(0, st.heat * 0.6, 0), Color(1.0, 0.75, 0.45)))
 	return root
 
 
+const BOSON := preload("res://assets/shaders/boson_star.gdshader")
+const DUST_SPIRAL := preload("res://assets/shaders/dust_spiral.gdshader")
 const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 
 
@@ -245,7 +274,7 @@ static var _hulk_mat: StandardMaterial3D
 ## A dead ship (derelict fields): a long shell of real hull and armour parts
 ## at a big scale, torn open (missing cells), with a few machines showing
 ## through. size in metres. MultiMesh per part mesh: cheap.
-static func derelict_hulk(size: Vector3, seed: int) -> Node3D:
+static func derelict_hulk(size: Vector3, seed: int, plate := false) -> Node3D:
 	var root := Node3D.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -255,7 +284,7 @@ static func derelict_hulk(size: Vector3, seed: int) -> Node3D:
 		_hulk_mat.metallic = 0.45
 		_hulk_mat.roughness = 0.75
 		Art.weather(_hulk_mat)
-	var cell := 6.0
+	var cell := maxf(6.0, maxf(size.x, size.z) / 18.0)   # never more than ~18 cells long
 	var dims := Vector3i(maxi(2, int(size.x / cell)), maxi(1, int(size.y / cell)), maxi(3, int(size.z / cell)))
 	var buckets := {}   # mesh -> [Transform3D]
 	var machines := ["reactor", "thruster", "cannon", "laser", "shield", "storage"]
@@ -265,14 +294,14 @@ static func derelict_hulk(size: Vector3, seed: int) -> Node3D:
 			for z in dims.z:
 				var u := Vector3((x + 0.5) / dims.x - 0.5, (y + 0.5) / dims.y - 0.5, (z + 0.5) / dims.z - 0.5)
 				# Tapered hull: narrower toward bow and stern.
-				var taper := 1.0 - 0.6 * pow(absf(u.z) * 2.0, 3.0)
+				var taper := 1.0 if plate else 1.0 - 0.6 * pow(absf(u.z) * 2.0, 3.0)
 				if absf(u.x) * 2.0 > taper + 0.05 or absf(u.y) * 2.0 > taper + 0.15:
 					continue
 				# Torn: a ragged hole round the break point, and loose gaps.
 				var hole := Vector2(u.x - tear.x, u.z - tear.z).length() < 0.18 + rng.randf() * 0.12
 				if hole or rng.randf() < 0.12:
 					continue
-				var shell := x == 0 or x == dims.x - 1 or y == dims.y - 1 or rng.randf() < 0.35
+				var shell := plate or x == 0 or x == dims.x - 1 or y == dims.y - 1 or rng.randf() < 0.35
 				var type: String = ("armor" if rng.randf() < 0.3 else "hull") if shell else machines[rng.randi() % machines.size()]
 				var ms := Art.meshes(type)
 				var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * cell), (Vector3(x, y, z) - Vector3(dims) * 0.5 + Vector3.ONE * 0.5) * cell)
@@ -379,13 +408,9 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(volume(f.radius, Color(0.85, 0.55, 0.8), 0.45, {"cells": 9.0, "speed": 0.05, "seed": seed}))
 			n.add_child(label("STRANGELETS", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
 		"dyson_plates":
-			var mat := WorldArt.rock_material(Color(0.42, 0.4, 0.37))
+			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:
-				var plate := MeshInstance3D.new()
-				var bm := BoxMesh.new()
-				bm.size = Vector3(pl.size, pl.size * 0.3, pl.size * 0.8)
-				plate.mesh = bm
-				plate.material_override = mat
+				var plate := derelict_hulk(Vector3(pl.size, pl.size * 0.3, pl.size * 0.8), int(pl.size * 13.0) + int(pl.yaw * 100.0), true)
 				plate.position = pl.pos - f.pos
 				plate.rotation.y = -float(pl.yaw)
 				n.add_child(plate)
@@ -406,12 +431,14 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			cm.radial_segments = 16
 			cm.rings = 1
 			stream.mesh = cm
+			# Gas torn off the star, glowing as it falls toward its partner.
 			var sm := ShaderMaterial.new()
-			sm.shader = CLOUD
-			sm.set_shader_parameter("tint", col.lerp(Color(1.0, 0.85, 0.7), 0.4))
-			sm.set_shader_parameter("density", 0.4)
-			sm.set_shader_parameter("noise_scale", 5.0)
-			sm.set_shader_parameter("speed", 0.4)
+			sm.shader = LIGHT_BEAM
+			var sc := col.lerp(Color(1.0, 0.85, 0.7), 0.4)
+			sm.set_shader_parameter("tint", Vector3(sc.r, sc.g, sc.b))
+			sm.set_shader_parameter("strength", 0.7)
+			sm.set_shader_parameter("flow", 0.25)
+			sm.set_shader_parameter("knots", 1.4)
 			stream.material_override = sm
 			stream.visible = not wide
 			n.add_child(stream)
