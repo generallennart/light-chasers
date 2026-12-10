@@ -344,11 +344,11 @@ func _run() -> void:
 				break
 	# Microquasar jets kill what they sweep across.
 	if _want("jets") and "jets" in t.effects:
-		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy)[0] * 3000.0)
+		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy, 3000.0 / Gen.radius_of(sy))[0] * 3000.0)
 		for k in 60:
 			if not _ok(s):
 				break
-			s.global_position = sy.offset + ph.jet_dirs(sy)[0] * 3000.0
+			s.global_position = sy.offset + ph.jet_dirs(sy, 3000.0 / Gen.radius_of(sy))[0] * 3000.0
 			await get_tree().physics_frame
 		_check("jets", not _ok(s), "Lancer held in a jet 3 km out for 3 s: %s" % ("destroyed" if not _ok(s) else "alive %d%%" % _hp(s)))
 		_gone(s)

@@ -394,14 +394,11 @@ func pulse_scale(s: Dictionary) -> float:
 	return 1.0
 
 
-## Microquasar jets: unit directions of the two jets now.
-func jet_dirs(s: Dictionary) -> Array:
-	var a := TAU * clock() / JET_PERIOD + float(s.id)
-	var axis := Vector3(1, 0.2, 0).normalized()     # precession axis, near the plane
-	var side := axis.cross(Vector3.UP).normalized()
-	var up := side.cross(axis).normalized()
-	var d := (axis * cos(JET_CONE) + (side * cos(a) + up * sin(a)) * sin(JET_CONE)).normalized()
-	return [d, -d]
+## Microquasar jets: unit directions of the two jets at a share `frac` of
+## the system radius out. The matter lags the precession (art: corkscrew,
+## PhenomenaArt.JET_LAG), so the deadly core bends the same way.
+func jet_dirs(s: Dictionary, frac := 0.0) -> Array:
+	return [PhenomenaArt.jet_dir_at(s, clock(), frac, 0), PhenomenaArt.jet_dir_at(s, clock(), frac, 1)]
 
 
 ## Pulse cruise may not climb here (mass shadow: near a star, planet,
@@ -577,7 +574,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				continue
 			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0), delta)
 	if "jets" in fx and d > 1.0:
-		for jd in jet_dirs(s):
+		for jd in jet_dirs(s, d / Gen.radius_of(s)):
 			var along: float = local.dot(jd)
 			if along > 0.0 and (local - jd * along).length() < JET_RADIUS + ship.radius:
 				_destroy(ship, "was vaporised by a relativistic jet", "jet_hit")

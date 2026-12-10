@@ -623,6 +623,7 @@ func _process(delta: float) -> void:
 	if sys != view_system:
 		_apply_mood(sys)
 	_tangle_view()
+	_declutter_labels()
 	# The star lights the scene from where it really is.
 	var cam := get_viewport().get_camera_3d()
 	if cam and cam.global_position.y > -20000.0:
@@ -644,14 +645,9 @@ func _process(delta: float) -> void:
 		if f.kind == "companion":
 			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
 			m[0].visible = not gone
-			var stream = m[0].get_node_or_null("Stream")
-			if stream and stream.visible and fp.length() > 1.0:
-				# Gas stream from the companion's near side to the centre.
-				var to_c: Vector3 = -fp
-				var len: float = maxf(to_c.length() - float(f.radius), 10.0)
-				var w: float = float(f.radius) * 0.35
-				stream.basis = Basis(Quaternion(Vector3.UP, to_c.normalized())).scaled(Vector3(w, len, w))
-				stream.position = to_c.normalized() * (float(f.radius) + len * 0.5)
+			if m[0].visible:
+				var cst := Gen.star_of(system(m[1]))
+				PhenomenaArt.update_companion(m[0], f, fp, now, float(cst.heat))
 	for m in _planet_nodes:
 		var p: Array = system(m[1]).planets[m[2]]
 		m[0].position = Gen.planet_pos(p, now)
@@ -662,13 +658,7 @@ func _process(delta: float) -> void:
 		if phenomena and "pulsating" in SystemTypes.T[cs.type].effects:
 			cn.scale = Vector3.ONE * phenomena.pulse_scale(cs)
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
-			var jd: Array = phenomena.jet_dirs(cs)
-			for k in 2:
-				var jet = cn.get_node_or_null("Jet%d" % k)
-				if jet:
-					var w: float = phenomena.JET_RADIUS
-					jet.basis = Basis(Quaternion(Vector3.UP, jd[k])).scaled(Vector3(w, Gen.radius_of(cs), w))
-					jet.position = (jd[k] as Vector3) * Gen.radius_of(cs) * 0.5
+			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
 	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
 		var bp: Array = Gen.binary_pos(vs, now)
@@ -1385,4 +1375,54 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 		var to_c: Vector3 = (h.pos - th.pos).normalized()
 		# Local +Z at the hollow centre.
 		mouth.look_at_from_position(th.pos, th.pos - to_c, Vector3.UP if absf(to_c.y) < 0.95 else Vector3.RIGHT)
+
+## QA r6: world labels (heat band, nebulae, Exchange...) stacked on each
+## other and on HUD text. Each frame: nearer labels win; a label whose
+## screen box hits a kept one or a HUD block (Clarity) hides until clear.
+var _label_cache: Dictionary = {}   # system -> [Label3D]
+func _declutter_labels() -> void:
+	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
+		return
+	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	if not _label_cache.has(view_system):
+		var found: Array = []
+		var stack: Array = [_roots[view_system]]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			if n is Label3D:
+				found.append(n)
+			stack.append_array(n.get_children())
+		_label_cache[view_system] = found
+	var vs := get_viewport().get_visible_rect().size
+	var k := vs.y / 900.0
+	var items: Array = []
+	for l in _label_cache[view_system]:
+		if not is_instance_valid(l):
+			continue
+		if l.has_meta("declutter_hidden"):
+			l.visible = true
+			l.remove_meta("declutter_hidden")
+		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
+			continue
+		var p: Vector2 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
+		var w: float = l.text.length() * 9.5 * k + 8.0
+		var h := 20.0 * k
+		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))])
+	items.sort_custom(func(a, b): return a[0] < b[0])
+	var kept: Array[Rect2] = []
+	for it in items:
+		var r: Rect2 = it[2]
+		var clash: bool = Clarity.under_hud(r)
+		for o in kept:
+			if o.intersects(r):
+				clash = true
+				break
+		if clash:
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+		else:
+			kept.append(r)
 

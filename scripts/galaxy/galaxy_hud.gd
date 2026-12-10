@@ -296,6 +296,8 @@ func _draw_status(vs: Vector2) -> void:
 				hint = "Jump point to %s: %.1f km" % [galaxy.system(nj[0]).name, nj[1] / 1000.0]
 		if hint != "":
 			_text_c(Vector2(vs.x * 0.5, vs.y - 150), hint, 18, Color("9fd8ff"))
+			var hw := _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+			Clarity.add_block(Rect2(vs.x * 0.5 - hw * 0.5, vs.y - 170, hw, 26))
 
 
 func _cx(vs: Vector2) -> float:
@@ -367,9 +369,12 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		draw_string(_font, centre + Vector2(st0.heat * scale + 4, -4), "heat" if st0.kind != "hole" else "disc", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(t.star, 0.8))
 	# Jets sweep: draw them where they point now.
 	if ph and "jets" in t.effects:
-		for jd in ph.jet_dirs(sys):
-			var e: Vector2 = to_map.call(jd * R)
-			draw_line(centre, e, Color(0.85, 0.9, 1.0, 0.7), 2.0)
+		for k in 2:
+			var pts := PackedVector2Array([centre])
+			for n in range(1, 11):
+				var fr := n / 10.0
+				pts.append(to_map.call(ph.jet_dirs(sys, fr)[k] * R * fr))
+			draw_polyline(pts, Color(0.85, 0.9, 1.0, 0.7), 2.0)
 	if true:   # worlds and phenomena are visible from the start (G); pockets need scouting
 		for p in sys.planets:
 			if p.size() >= 5 and Gen.planet_consumed(p, now):
