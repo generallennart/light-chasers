@@ -28,6 +28,7 @@ const HARVEST_MULT := 10.0         # units per second per collector = rate x thi
 # Planets
 const CRASH_SAFE := 3.0            # m/s into a solid world that only scrapes
 const CRASH_DAMAGE := 10.0         # HP per m/s per part on the contact side
+const VINE_DAMAGE := 0.3           # thorn vines (tangled space) are wood, not worlds
 const GAS_DRAG := 0.8              # per second at full depth
 const GAS_CRUSH := 120.0           # HP/s per outer part at full depth
 const ATMO := 1.06                 # atmosphere shell (x radius): drag, no pulse
@@ -102,6 +103,7 @@ var galaxy: Node
 var arena: Node
 var _t: Dictionary = {}            # ship_id -> tick timer
 var _harvest_t: Dictionary = {}
+var _vines_by_sys: Dictionary = {}   # tangled space: system -> per hollow [vine spheres]
 var _storm_t: Dictionary = {}
 var bench_no_wind := false        # variety bench: test clouds without the system wind
 var _strange: Dictionary = {}      # ship_id -> {module: last hp}
@@ -151,6 +153,21 @@ func setup() -> void:
 				list.append([s.offset + f.pos, f.radius, "body", "rogue", s.id, {"feature": fi}])
 			elif f.kind == "companion":
 				list.append([s.offset + f.pos, f.radius, "body", "star", s.id, {"feature": fi, "companion": true}])
+		if s.has("tangle"):
+			# Thorn vines: chains of spheres along each capsule, per hollow
+			# (bodies_near only looks at the hollow a point is in).
+			var per: Array = []
+			for h in s.tangle.hollows:
+				var vb: Array = []
+				for vn in h.vines:
+					var a: Vector3 = vn[0]
+					var b: Vector3 = vn[1]
+					var vr: float = vn[2]
+					var n := maxi(2, ceili(a.distance_to(b) / (vr * 1.3)))
+					for k in n + 1:
+						vb.append([s.offset + h.pos + a.lerp(b, float(k) / n), vr, "body", "vine", s.id, {}])
+				per.append(vb)
+			_vines_by_sys[s.id] = per
 		_body_by_sys[s.id] = list
 		bodies_world.append_array(list)
 	for i in arena.rock_info.size():
@@ -166,6 +183,13 @@ func clock() -> float:
 func bodies_near(pos: Vector3) -> Array:
 	var out: Array = []
 	var sys: int = galaxy.system_of(pos)
+	if _vines_by_sys.has(sys):
+		var sd: Dictionary = galaxy.system(sys)
+		var h: int = galaxy.hollow_at(sys, pos - sd.offset)
+		if h >= 0:
+			for b in _vines_by_sys[sys][h]:
+				if pos.distance_to(b[0]) < b[1] + 700.0:
+					out.append(b)
 	for b in _body_by_sys.get(sys, []):
 		if b[3] == "antimatter" and _antimatter_dead.has("%d:%d" % [sys, b[5].feature]):
 			continue
@@ -384,6 +408,8 @@ func jet_dirs(s: Dictionary) -> Array:
 ## pocket, dust or a nebula's heart), as in No Man's Sky.
 func mass_shadow(pos: Vector3) -> bool:
 	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
+	if s.has("tangle"):
+		return true   # folded space: no pulse cruise (hollows are a few km)
 	var local: Vector3 = pos - s.offset
 	if local.length() < Gen.star_reach(s) * 1.25 + 600.0:
 		return true
@@ -463,6 +489,8 @@ func nebula_at(pos: Vector3) -> String:
 
 ## Can a ship at `from` see one at `to`? (dark/emission nebula cover).
 func sight_limit(to: Vector3) -> float:
+	if galaxy.system(galaxy.system_of(to)).has("tangle"):
+		return EMISSION_SIGHT   # the hollows' fog
 	match nebula_at(to):
 		"nebula_dark":
 			return DARK_SIGHT
@@ -1040,9 +1068,9 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 	var contact: Vector3 = ship.global_position - n * ship.radius
 	# Share of the hull that takes it grows with speed: a 10 m/s bump breaks
 	# the nose, 35 m/s wrecks the ship.
-	var per := (into - CRASH_SAFE) * CRASH_DAMAGE
+	var per := (into - CRASH_SAFE) * CRASH_DAMAGE * (VINE_DAMAGE if b[3] == "vine" else 1.0)
 	var count := clampi(int(ship.types.size() * clampf(into / 60.0, 0.08, 0.65)), 2, 120)
-	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet"}.get(b[3], b[3]), roundi(into)])
+	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet", "vine": "thorn vine"}.get(b[3], b[3]), roundi(into)])
 	arena.log_event("world_crash", {"ship": ship.display_name(), "team": ship.team, "speed": snappedf(into, 0.1), "parts": count})
 	_hit_facing(ship, contact, count, per)
 	_fx.rpc(2, contact, n)

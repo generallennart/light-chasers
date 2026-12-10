@@ -77,6 +77,8 @@ func _draw() -> void:
 		_draw_compass(vs)
 		_draw_status(vs)
 		_draw_goals(vs)
+		if map_mode == 0:
+			_draw_tangle_beacons(vs)
 	# Nothing on the target cards: the system map fills that column, so the
 	# idle screen still says where to go next (clarity layout pass).
 	var split = arena.controller._split if arena.controller else null
@@ -122,7 +124,7 @@ func _draw_goals(vs: Vector2) -> void:
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
-func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color) -> void:
+func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0) -> void:
 	# The world is drawn by the split view's own camera when it is on; the
 	# root viewport camera then sits unused at the origin.
 	var split: Control = arena.controller._split if arena.controller and arena.controller._split_on() else null
@@ -148,7 +150,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color) -> void:
 			var d := 9.0
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_text_c(p + Vector2(0, 30), text, 13, col)
+			_text_c(p + Vector2(0, 30 + nudge), text, 13, col)
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -166,7 +168,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color) -> void:
 	draw_colored_polygon(tri, col)
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
-	_text_c(e - dir * 40.0 + Vector2(0, 5), text, 13, col)
+	_text_c(e - dir * 40.0 + Vector2(0, 5 + nudge), text, 13, col)
 
 
 # --- Compass and status --------------------------------------------------------
@@ -395,6 +397,13 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				var hh := sqrt(maxf(0.0, rr * rr - o.x * o.x)) * 0.8
 				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
 			draw_string(_font, c + Vector2(rr + 4, 4), "meteor field", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
+		if sys.has("tangle"):
+			# Hollows only: where throats lead cannot be drawn on a flat map.
+			for h in sys.tangle.hollows:
+				var hc: Vector2 = to_map.call(h.pos)
+				draw_circle(hc, float(h.r) * scale, Color(Galaxy.tangle_tint(h), 0.35))
+				draw_arc(hc, float(h.r) * scale, 0, TAU, 32, Color(0.85, 0.8, 0.6, 0.5), 1.0)
+			_text_c(centre + Vector2(0, size * 0.5 - 6), "Tangled space: the hollows do not touch. Follow the gold beacons.", 13, Color("f0c060"))
 		_draw_pockets(sys, to_map)
 		for n in sys.get("nests", []):
 			_icon(to_map.call(n), "star", 7.0, Clarity.NPC_GLOW)
@@ -817,3 +826,23 @@ func _next_step(team: int) -> String:
 			return "your Core was taken: get it back within %d:%02d" % [int(cd) / 60, int(cd) % 60]
 		return "your Core is out of its vault: get it back"
 	return ""
+
+## Tangled space: the gold-lit way out. One marker per throat (or gate) on
+## the shortest way to each linked system, named by where it leads.
+func _draw_tangle_beacons(vs: Vector2) -> void:
+	var s := _my_ship()
+	if s == null:
+		return
+	var merged := {}
+	for b in galaxy.tangle_beacons(s.global_position):
+		var k := "%d,%d,%d" % [roundi(b[0].x), roundi(b[0].y), roundi(b[0].z)]
+		var nm: String = galaxy.system(b[1]).name
+		if merged.has(k):
+			merged[k][1] += " / " + nm
+		else:
+			merged[k] = [b[0], ("JUMP GATE > " if b[2] else "BEACON > ") + nm]
+	var row := 0.0
+	for k in merged:
+		_waypoint(vs, merged[k][0], merged[k][1], Color("f0c060"), row)
+		row -= 18.0   # arrows behind you share a screen edge: stack the names
+
