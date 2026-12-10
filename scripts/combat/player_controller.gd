@@ -2145,3 +2145,11 @@ func _publish_hud_blocks() -> void:
 	if card.size.x > 0.0:
 		out.append(card)
 	Clarity.hud_blocks = out
+	# The split view's target windows, apart: marks drawn in the main view
+	# (tutorial ring) keep out of them; their own part labels still draw.
+	var cards: Array[Rect2] = []
+	if _split_on():
+		for k in range(1, _split._rects.size()):
+			if _split._rects[k].size.x > 0.0 and _split._holders[k].visible:
+				cards.append(_split._rects[k])
+	Clarity.card_windows = cards
