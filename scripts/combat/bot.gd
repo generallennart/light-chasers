@@ -4,6 +4,10 @@ class_name BotBrain
 
 const AIM_ERROR := 0.035
 const ENGAGE_RANGE := 480.0
+## Where bots like to fight (vision 2026-12-10, provisional knob): a few
+## ship lengths, so ships read as ships in the main view, not dots.
+const PREFER_MIN := 110.0
+const PREFER_MAX := 190.0
 ## Galaxy matches: bots only notice enemies this close (a test arena has no
 ## limit). Their strategy (scripts/match) moves them between fights.
 const NOTICE_RANGE := 1500.0
@@ -51,9 +55,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			turn.y = 1.0 if face.x <= 0.0 else -1.0
 		var move := Vector3.ZERO
 		var flat := Vector3(local.x, 0.0, local.z).normalized()
-		if dist > 140.0 * Unit.CELL / 3.0:   # hold distances scale with the grid (rescale-2m)
+		if dist > PREFER_MAX:
 			move = flat
-		elif dist < 60.0 * Unit.CELL / 3.0:
+		elif dist < PREFER_MIN:
 			move = -flat * 0.6
 		# Strafe in a slow weave so fights are not static; when a shield arc
 		# faces us, circle round to its open side instead (what a human does).

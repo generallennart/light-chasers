@@ -53,6 +53,7 @@ var _globe: Control
 var _was_ready := false
 var _incoming: Label
 var _notice_plate: StyleBoxFlat
+var _range: Node
 var _notice_none: StyleBoxEmpty
 ## Pilot: free flight steers toward a heading (mouse aim point, A/D turn);
 ## lock-on holds a pose toward the target (mouse turns it) while the keys
@@ -146,6 +147,10 @@ func _ready() -> void:
 	_split.controller = self
 	layer.add_child(_split)
 	layer.move_child(_split, 0)
+	var rh := preload("res://scripts/clarity/range_hud.gd").new()
+	rh.arena = arena
+	rh.controller = self
+	layer.add_child(rh)
 	_globe = preload("res://scripts/clarity/globe.gd").new()
 	_globe.arena = arena
 	_globe.controller = self
@@ -154,6 +159,10 @@ func _ready() -> void:
 	_fx.arena = arena
 	_fx.controller = self
 	add_child(_fx)
+	_range = preload("res://scripts/clarity/range_fx.gd").new()
+	_range.arena = arena
+	_range.controller = self
+	add_child(_range)
 	var own := preload("res://scripts/combat/ship_panel.gd").new()
 	own.arena = arena
 	own.controller = self
@@ -763,6 +772,8 @@ func _process(delta: float) -> void:
 			if arena.ships[id]._tag:
 				arena.ships[id]._tag.visible = id != _my().get("ship", 0) and not Clarity.compact()
 	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() and _my().get("seat", "") not in ["helm", ""] else 75.0
+	if _my().get("seat", "") == "helm" and not _split_on():
+		want = pilot_fov(75.0)
 	if _my().get("walk", 0) != 0 and _my().get("seat", "") == "":
 		want = float(WALK_CAMS[_walk_cam].fov)
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
@@ -2163,16 +2174,32 @@ func _pilot_pick(ship: Node) -> int:
 ## free flight AND when locked on (the target is then shown by its marker,
 ## the edge arrow and the target window, not by swinging the camera).
 ## The old views keep the old cameras.
+## Lock-on telephoto (0..1): locked on a near enemy, the pilot camera
+## narrows its field of view and backs off to match, so your ship keeps its
+## size and the enemy a few hundred metres off reads ~1.5x bigger.
+var _tele := 0.0
+const TELE_FOV := 0.68   # FOV multiplier at full telephoto (knob)
+
+
+func pilot_fov(base: float) -> float:
+	return lerpf(base, base * TELE_FOV, smoothstep(0.0, 1.0, _tele))
+
+
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var t = arena.ships.get(ship.target_id)
+	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
+		and t.global_position.distance_to(ship.global_position) < 700.0 \
+		and (-_pilot_xform.basis.z).angle_to(t.global_position - _pilot_xform.origin) < deg_to_rad(18.0)
+	_tele = move_toward(_tele, 1.0 if tele_on else 0.0, delta * 1.4)
+	var zm: float = _zoom * tan(deg_to_rad(35.0)) / tan(deg_to_rad(pilot_fov(70.0) * 0.5))
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
 		var bq: Basis = (ship.global_basis as Basis).orthonormalized() * Basis(Vector3.RIGHT, -0.16)
 		var ka := clampf(delta * 6.0, 0.0, 1.0)
 		_pilot_xform.basis = _pilot_xform.basis.slerp(bq, ka).orthonormalized()
-		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * _zoom)
+		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
 	if Clarity.simple() or not Clarity.split():
 		var fwd: Vector3 = -ship.global_basis.z
@@ -2184,21 +2211,21 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 		# and diving show without the horizon swinging.
 		var pitch := asin(clampf(fwd.y, -1.0, 1.0)) * 0.5
 		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, pitch - 0.16)
-		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.55, r * 3.0) * _zoom))
+		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.55, r * 3.0) * zm))
 		var kb := clampf(delta * 5.0, 0.0, 1.0)
 		_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), want.origin)
 		# Position always exactly behind (no lag sideways), only the turn eases.
-		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * _zoom)
+		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
 	if pilot_locked() and t:
 		var b: Basis = ship.los_basis(ship.global_position, t.global_position, Vector3.UP)
-		var pos: Vector3 = ship.global_position + b * (Vector3(0, r * 1.1, r * 3.2) * _zoom)
+		var pos: Vector3 = ship.global_position + b * (Vector3(0, r * 1.1, r * 3.2) * zm)
 		var look: Vector3 = ship.global_position.lerp(t.global_position, 0.6)
 		want = Transform3D(Basis.looking_at(look - pos, b.y), pos)
 	else:
 		var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
 		b = b * Basis(Vector3.RIGHT, -0.12)
-		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.7, r * 2.9) * _zoom))
+		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
 	var k := clampf(delta * 8.0, 0.0, 1.0)
 	_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, k).orthonormalized(), _pilot_xform.origin.lerp(want.origin, clampf(delta * 14.0, 0.0, 1.0)))
 	if _pilot_xform.origin.distance_to(want.origin) > r * 8.0:

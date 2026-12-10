@@ -45,6 +45,39 @@ const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-che
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
+## Render layer only the main view draws (target cards leave it out): shot
+## tracer ribbons, which the cards don't need since bolts streak there.
+const LAYER_FAR := 1 << 11
+## Hit confirm / got-hit cues on/off (provisional knob).
+static var knob_range_fx := true
+## Seconds left on the hit confirm (your volley landed) and on the "you were
+## hit" cue; markers / pilot camera read them.
+static var hit_confirm := 0.0
+static var hit_confirm_broke := false
+static var got_hit := 0.0
+static var got_hit_dir := Vector3.ZERO
+## Screen rects of this frame's combat marks (target bracket + its label,
+## enemy marks). World labels (phenomena, fields) give way to them: in a
+## fight "TARGET Ranger" must never sit under "COMPANION STAR" (G r10 clip).
+static var _marks: Array[Rect2] = []
+static var _marks_frame := -10
+
+
+static func add_mark(r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _marks_frame:
+		_marks.clear()
+		_marks_frame = f
+	_marks.append(r)
+
+
+static func under_marks(r: Rect2) -> bool:
+	if Engine.get_process_frames() - _marks_frame > 1:
+		return false
+	for b in _marks:
+		if b.intersects(r):
+			return true
+	return false
 ## Size of shots and hit effects in metres per "unit": ships grew 3x with
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0

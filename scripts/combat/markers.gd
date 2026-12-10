@@ -191,6 +191,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
 	if not Clarity.under_hud(Rect2(p + Vector2(-r, -r - 19), Vector2(lw, 16))):
 		draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	if health >= 0.0:

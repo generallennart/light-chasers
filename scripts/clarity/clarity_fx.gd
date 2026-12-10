@@ -6,7 +6,7 @@ extends Node
 ## - a team-coloured glow light around every ship
 ## - one summary line per volley you fired ("VOLLEY 3/4 HIT ...")
 
-const TRAIL_TIME := 0.45
+const TRAIL_TIME := 0.2   # short tails (art r11: long planks looked cheap)
 const PIN_TIME := 4.0
 const FRIEND := Color("38d0ff")
 const ENEMY := Color("ff4a1c")
@@ -35,6 +35,7 @@ var last_shooter := 0
 func _ready() -> void:
 	_trail_mesh = ImmediateMesh.new()
 	_trail_inst = _mesh_node(_trail_mesh, false)
+	_trail_inst.layers = Clarity.LAYER_FAR   # main view only: card bolts streak on their own
 	_warn_mesh = ImmediateMesh.new()
 	_warn_inst = _mesh_node(_warn_mesh, true)
 
@@ -319,6 +320,11 @@ func _update_trails() -> void:
 			_hist.erase(id)
 			_hist_n.erase(id)
 	var keep := int(TRAIL_TIME * 60.0)
+	# Main view: a trail keeps ~1.6 px half-width however far it is.
+	var cam: Camera3D = controller._range.main_cam() if controller and controller.get("_range") else get_viewport().get_camera_3d()
+	var px_m := 0.0
+	if cam:
+		px_m = 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	var any := false
 	for id in live:
 		var m: MeshInstance3D = live[id]
@@ -336,7 +342,11 @@ func _update_trails() -> void:
 			_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			any = true
 		var col: Color = m.get_meta("col") if m.has_meta("col") else m.material_override.albedo_color
-		var w: float = (0.35 if m.get_meta("weapon") == "laser" else 0.6) * Clarity.FX
+		var w: float = (0.1 if m.get_meta("weapon") == "laser" else 0.16) * Clarity.FX
+		# Your own shots: dimmer (the bolt itself is bright and near).
+		var amax: float = 0.4 if int(m.get_meta("rel", 0)) == 0 else 0.75
+		if cam:
+			w = maxf(w, px_m * cam.global_position.distance_to(m.global_position) * 1.6)
 		# Enemy trails are DASHED (fixed in space): a shape cue on top of
 		# colour, so colour-blind players never rely on hue alone.
 		var dashed: bool = int(m.get_meta("rel", 0)) == 3
@@ -357,12 +367,15 @@ func _update_trails() -> void:
 				side = side.normalized()
 				var fa := float(k) / h.size()
 				var fb := float(k + 1) / h.size()
-				var ca := Color(col, fa * 0.8)
-				var cb := Color(col, fb * 0.8)
+				# Soft across the width: bright centre line, clear edges.
+				var ca := Color(col, fa * amax)
+				var cb := Color(col, fb * amax)
+				var ea := Color(col, 0.0)
 				var wa := side * w * fa
 				var wb := side * w * fb
-				_tri(a - wa, ca, a + wa, ca, b + wb, cb)
-				_tri(a - wa, ca, b + wb, cb, b - wb, cb)
+				for sg in [-1.0, 1.0]:
+					_tri(a, ca, a + wa * sg, ea, b + wb * sg, ea)
+					_tri(a, ca, b + wb * sg, ea, b, cb)
 	if any:
 		_trail_mesh.surface_end()
 

@@ -1500,7 +1500,7 @@ func _declutter_labels() -> void:
 	var kept: Array[Rect2] = []
 	for it in items:
 		var r: Rect2 = it[2]
-		var clash: bool = Clarity.under_hud(r)
+		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
 		for o in kept:
 			if o.intersects(r):
 				clash = true
