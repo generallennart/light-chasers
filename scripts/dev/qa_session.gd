@@ -295,6 +295,13 @@ func phase_pilot(secs: float) -> void:
 			await click(MOUSE_BUTTON_RIGHT)
 			locked = ctl().pilot_locked()
 			await wait(0.3)
+		# Close in to ~200 m while orbiting (D held) to get round its front shield.
+		var tg = target()
+		if ctl().pilot_locked() and tg != null:
+			var far: bool = s.global_position.distance_to(tg.global_position) > 220.0
+			if far != _closing:
+				_closing = far
+				key(KEY_W, far)
 		if s.seat_full_charge("helm") >= 1.0 and target() != null and nose_error() < 15.0:
 			await click(MOUSE_BUTTON_LEFT)
 			volleys += 1
@@ -306,6 +313,9 @@ func phase_pilot(secs: float) -> void:
 		await get_tree().physics_frame
 		await tick("pilot")
 	key(KEY_D, false)
+	if _closing:
+		_closing = false
+		key(KEY_W, false)
 	qa("phase", {"name": "pilot", "secs": roundi(now_s() - t0), "locked": locked, "volleys": volleys})
 
 
@@ -450,6 +460,7 @@ func phase_crew(secs: float) -> void:
 ## Steers in free flight like a hand on the mouse: pushes the aim toward a
 ## world point, holds W. Returns the distance left.
 var _steer_frame := -1
+var _closing := false
 
 
 func steer_to(p: Vector3) -> float:
