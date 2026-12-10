@@ -9,8 +9,13 @@ uniform float body = 0.3;       // star radius as a fraction of the quad radius
 uniform float strength = 1.0;
 uniform float rays = 1.0;       // streamer contrast
 uniform float seed = 0.0;
+// Metres: closer than this the glow fades away (0 = never). A far beacon's
+// halo must not white out the screen once you are at the light.
+uniform float near_fade = 0.0;
+varying float cam_d;
 
 void vertex() {
+	cam_d = distance(INV_VIEW_MATRIX[3].xyz, MODEL_MATRIX[3].xyz);
 	float s = length(MODEL_MATRIX[0].xyz);
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(s, 0, 0, 0), vec4(0, s, 0, 0), vec4(0, 0, s, 0), vec4(0, 0, 0, 1));
@@ -50,5 +55,6 @@ void fragment() {
 	st = st * 0.55 + lick * 0.6;
 	glow *= 1.0 + rays * (st - 0.5) * 1.2 * smoothstep(0.0, 0.25, x);
 	glow *= 1.0 - smoothstep(0.75, 1.0, r);
+	if (near_fade > 0.0) glow *= smoothstep(near_fade * 0.35, near_fade, cam_d);
 	ALBEDO = tint * glow * strength;
 }

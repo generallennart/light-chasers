@@ -1323,11 +1323,16 @@ static func anomaly_portal(radius: float, seed := 0, beacon := false, kind := ""
 			root.add_child(echo)
 	# Beacon throats (shortest way to a jump gate) burn warm gold.
 	var lc := Color(1.0, 0.85, 0.55) if beacon else Color(0.92, 0.96, 1.0)
-	root.add_child(glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9))
+	# Both lights fade as you close in, so the mouth and its tunnel show
+	# instead of a white-out (the halo is for steering from far away).
+	var core := glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9)
+	(core.material_override as ShaderMaterial).set_shader_parameter("near_fade", radius * 3.5)
+	root.add_child(core)
 	# A wide soft halo that carries through kilometres of fog: the throats
 	# are the lights you steer by.
 	var halo := glow(radius * 0.2, radius * (9.0 if beacon else 6.0), lc, 0.5 if beacon else 0.3)
 	(halo.material_override as ShaderMaterial).set_shader_parameter("rays", 1.6)
+	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", radius * 8.0)
 	root.add_child(halo)
 	var disc := MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -1365,7 +1370,7 @@ static func anomaly_beacon(height := 1500.0) -> Node3D:
 ## Thick fog for while the camera is inside an anomaly pocket (call with
 ## density 0 to clear). Lights (glows, portals, beacons) ignore fog, so they
 ## shine through the murk the way Dark Bramble's do.
-static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
+static func anomaly_fog(parent: Node, tint: Color, density := 0.0007) -> void:
 	for n in parent.get_children():
 		if n is WorldEnvironment:
 			var e: Environment = n.environment
@@ -1373,7 +1378,7 @@ static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
 			e.fog_light_color = tint.darkened(0.55)
 			e.fog_light_energy = 0.8
 			e.fog_density = density
-			e.fog_sky_affect = 1.0
+			e.fog_sky_affect = 0.75   # the strange sky still shows through: never one flat fill
 			# The fog takes the murky sky's colours with depth, so it is never
 			# one flat fill.
 			e.fog_aerial_perspective = 0.0
@@ -1524,7 +1529,8 @@ static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6
 static func anomaly_wrap_flash(host: Node, from_world: Vector3, to_world: Vector3, through_throat := true) -> void:
 	if host == null or not host.is_inside_tree():
 		return
-	var cam := host.get_viewport().get_camera_3d()
+	var mv := main_view(host)
+	var cam: Camera3D = mv.cam if not mv.is_empty() else host.get_viewport().get_camera_3d()
 	var col := Color(1.0, 0.9, 0.65) if through_throat else Color(0.8, 0.9, 1.0)
 	var near := cam != null and (cam.global_position.distance_to(from_world) < 700.0 or cam.global_position.distance_to(to_world) < 700.0)
 	if near:
@@ -1539,11 +1545,23 @@ static func anomaly_wrap_flash(host: Node, from_world: Vector3, to_world: Vector
 		rect.material = m
 		layer.add_child(rect)
 		host.add_child(layer)
+		# Over the game's picture only (the HUD stays readable on top).
+		place_over_view(rect, layer)
+		var step := func(v: float) -> void:
+			if is_instance_valid(rect):
+				place_over_view(rect, layer)
+			m.set_shader_parameter("t", v)
+		var done := func() -> void:
+			if is_instance_valid(rect):
+				rect.queue_free()
+			layer.queue_free()
 		var tw := layer.create_tween()
-		tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, 0.8)
-		tw.tween_callback(layer.queue_free)
+		tw.tween_method(step, 0.0, 1.0, 0.8)
+		tw.tween_callback(done)
 	for p in [from_world, to_world]:
 		var g := glow(30.0, 600.0, col, 1.4)
+		# Seen from far away; the screen flash covers the ship's own end.
+		(g.material_override as ShaderMaterial).set_shader_parameter("near_fade", 900.0)
 		host.add_child(g)
 		g.global_position = p
 		var tw2 := g.create_tween()
