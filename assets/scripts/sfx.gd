@@ -14,7 +14,7 @@ const MAX_VOICES := 6
 ## Per sound: base volume (dB) and how far it carries (unit size, metres).
 const MIX := {
 	"laser_fire": [-6.0, 60.0], "cannon_fire": [-2.0, 90.0], "rocket_launch": [-4.0, 80.0],
-	"laser_fire_s": [-8.0, 45.0], "laser_fire_m": [-6.0, 60.0], "laser_fire_l": [-3.0, 110.0],
+	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
 	"pd_fire": [-10.0, 40.0], "pod_launch": [-4.0, 60.0], "hit_hull": [-5.0, 70.0],
