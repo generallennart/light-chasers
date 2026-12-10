@@ -1330,6 +1330,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if ext:
 		lines.append("HOLDING A FIRE EXTINGUISHER: hold {fix} at a fire (3x faster).  {use} at an empty cabinet puts it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
+	# Flight School: a step may hush prompts that would contradict its card.
+	if not use.is_empty() and arena.tutorial and str(use.get("do", "")) in arena.tutorial.step().get("quiet", []):
+		use = {}
 	if not use.is_empty():
 		lines.append(use.text)
 	if hz != "":
