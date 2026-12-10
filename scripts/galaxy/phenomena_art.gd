@@ -492,7 +492,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(body)
 	# Space bends a little round a star (stars behind it slide off its limb).
-	n.add_child(lens_warp(r, r * 3.2, r * 0.55))
+	n.add_child(lens_warp(r, r * 3.2, r * 0.4))   # slight: shots there fly straight (vision rule)
 	# Weather: prominence loops that hang, drain and erupt (deep red plasma,
 	# hotter stars a paler orange).
 	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else col.lerp(Color(1.0, 0.55, 0.4), 0.35)
@@ -910,6 +910,19 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			arena._flash(a, Color(1.0, 0.75, 0.4, 0.6), b.x, 1.0)
 		8:  # a ship crossing a horizon (b.x = ship id, b.y = hole radius)
 			frozen_infaller(arena, int(b.x), a)
+		9:  # a ship past the horizon (a = hole, b = ship id, seconds, horizon):
+			# its own crew sees the fall from inside (InfallView).
+			var me: Dictionary = arena.crew.get(arena.multiplayer.get_unique_id(), {})
+			var mine: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
+			var sh = arena.ships.get(int(b.x))
+			if mine == int(b.x) and sh != null and is_instance_valid(sh):
+				var chi := 0.7
+				var axis := Vector3.UP
+				for h in ph.holes_cached(ph.galaxy.system_of(a)) if ph.has_method("holes_cached") else []:
+					if (h.pos as Vector3).distance_to(a) < 1.0:
+						chi = float(h.chi)
+						axis = h.axis
+				InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
 
 
 ## Easter egg (G): seen from outside, a ship falling into a black hole never

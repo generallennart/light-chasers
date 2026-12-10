@@ -192,9 +192,12 @@ void fragment() {
 	float side = dot(p, n);
 	float travelled = 0.0;
 	bool swallowed = false;
+	// Camera past the horizon: draw space straight (no bending, nothing
+	// swallowed); the InfallView overlay does the inside-the-hole optics.
+	bool cam_inside = length(cam - v_centre) / rs < horizon * 1.02;
 	for (int i = 0; i < 170; i++) {
 		float r = length(p);
-		if (r < horizon) {
+		if (r < horizon && !cam_inside) {
 			if (white) {
 				// The horizon itself shows only a faint, flickering deep-blue
 				// sheen; the brightness is the matter pouring out above it,
@@ -220,7 +223,7 @@ void fragment() {
 		float hh = dot(L, L);
 		vec3 acc_g = -3.0 * m_eff * hh * p / pow(r, 5.0);
 		acc_g += cross(n, p / r) * chi / (r * r * r);
-		acc_g *= step(r, lens_reach);
+		acc_g *= step(r, lens_reach) * (cam_inside ? 0.0 : 1.0);
 		if (white) {
 			acc += (1.0 - alpha) * outflow(p, r, dt);
 		}

@@ -26,6 +26,8 @@ var path: Array = []    # ship positions (Catmull-Rom)
 var looks: Array = []   # [t0, t1, target or null (look round)]
 var planet_at := Vector3.ZERO
 var min_r := 0.0
+var plunge := false        # --plunge: fall straight into the hole (InfallView inside)
+var infall: InfallView = null
 
 
 func _ready() -> void:
@@ -38,6 +40,8 @@ func _ready() -> void:
 			seed_v = int(a.substr(7))
 		elif a.begins_with("--close="):
 			close = float(a.substr(8))
+		elif a == "--plunge":
+			plunge = true
 	ArtFx.quality = 2
 	s = _system(type)
 	var t0: Dictionary = ST.T[type]
@@ -181,9 +185,46 @@ func _look_dir(u: float, pos: Vector3, fwd: Vector3) -> Vector3:
 	return dirs[-1]
 
 
+## --plunge: from 5 horizons out, fall in (speeding up), cross the horizon at
+## 45% of the time, then the inside view until the singularity.
+func _plunge(u: float) -> void:
+	var kill := float(Gen.star_of(s).kill)
+	var d0 := Vector3(0.62, 0.16, 0.77).normalized()
+	var r: float
+	if u < 0.45:
+		r = lerpf(kill * 5.0, kill, pow(u / 0.45, 1.6))
+	else:
+		r = kill * (1.0 - (u - 0.45) / 0.55)
+	# Dragged round by the spin as it falls.
+	var d := d0.rotated(Vector3.UP, u * 1.2)
+	var pos := d * maxf(r, 1.0)
+	ship.position = pos
+	ship.look_at(Vector3.ZERO if pos.length() > 1.0 else pos + Vector3.FORWARD, Vector3.UP)
+	var span := 34.0
+	var look := (-d).normalized()
+	# Inside: turn the camera from the fall toward the side and back, so the
+	# shrinking sky patch behind and the waist band come into view.
+	if u > 0.25:
+		var turn := smoothstep(0.25, 0.5, u) * 1.1 + smoothstep(0.55, 0.75, u) * 0.9 - smoothstep(0.85, 0.97, u) * 0.9
+		look = look.rotated(Vector3.UP.cross(look).normalized(), 0.0).rotated(Vector3.UP, turn * 0.9).normalized()
+	cam.position = pos - look * span * 2.2 + Vector3.UP * span * 0.55
+	cam.look_at(pos + look * span * 6.0, Vector3.UP)
+	if u >= 0.45:
+		if infall == null:
+			infall = InfallView.start(self, ship, Vector3.ZERO, kill, secs * 0.55, float(Phenomena.HOLE_SPIN.get(type, 0.6)), Vector3.UP)
+		infall.fixed_u = (u - 0.45) / 0.55
+
+
 func _process(delta: float) -> void:
 	t += delta
 	var u := clampf(t / secs, 0.0, 1.0)
+	if plunge:
+		_plunge(u)
+		if cn.get_node_or_null("Jet0"):
+			PhenomenaArt.set_jets(cn, s, 30.0 + t, Gen.radius_of(s))
+		if t >= secs:
+			get_tree().quit()
+		return
 	# Slow down for the close pass (time eased toward the end).
 	var e := u
 	var pos := _route(e)
