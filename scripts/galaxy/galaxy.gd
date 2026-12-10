@@ -1476,3 +1476,82 @@ func _wrap_evas() -> void:
 		var rel: Vector3 = local - h.pos
 		ev.pos = to_world(sys, h.pos - rel.normalized() * (float(h.r) - 20.0))
 
+# --- Hazard query (QA r8: cruise flew straight into stars and gas giants) -----------
+
+## Volumes that kill or crush in system `sys` right now: [[world centre,
+## radius, what]]. Stars (corona or heat band, whichever is wider), gas
+## balls, solid worlds and their air, gas giants' crushing depth, black
+## holes' horizons (with margin for their pull), rogue planets, antimatter.
+func hazard_volumes(sys: int) -> Array:
+	var s := system(sys)
+	var out: Array = []
+	if phenomena:
+		for sp in phenomena.stars(s):
+			var st: Dictionary = sp[1]
+			var r: float = maxf(float(st.kill), float(st.heat))
+			if st.kind == "gas":
+				r = float(st.r) * 1.25
+			elif st.kind == "hole":
+				r = maxf(r, float(st.kill) * 1.5)
+			if r > 0.0:
+				out.append([sp[0], r, "the %s" % ("black hole" if st.kind == "hole" else "star")])
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
+	for p in s.planets:
+		if p.size() >= 5 and Gen.planet_consumed(p, now):
+			continue
+		var gas: bool = p[3] in ["gas", "ice_giant"]
+		out.append([s.offset + Gen.planet_pos(p, now), float(p[1]) * (1.25 if gas else 1.1), "a gas giant" if gas else "a world"])
+	for f in s.features:
+		match str(f.kind):
+			"wandering_bh", "primordial_bh":
+				out.append([s.offset + Gen.feature_pos(f, now), float(f.kill) * 2.0, "a black hole"])
+			"rogue_planet":
+				out.append([s.offset + Gen.feature_pos(f, now), float(f.radius) * 1.1, "a rogue planet"])
+			"antimatter":
+				out.append([s.offset + f.pos, float(f.radius) + 100.0, "antimatter"])
+	return out
+
+
+## The first hazard volume (plus margin) the straight segment a -> b
+## crosses: {} when clear, else {"centre", "radius", "what", "t" (0..1 along
+## the segment where it gets closest)}. Points already inside a volume
+## report it too.
+func segment_hazard(a: Vector3, b: Vector3, margin := 300.0) -> Dictionary:
+	var best := {}
+	var best_t := INF
+	var ab := b - a
+	var len2 := maxf(ab.length_squared(), 0.001)
+	for h in hazard_volumes(system_of(a)):
+		var c: Vector3 = h[0]
+		var r: float = float(h[1]) + margin
+		var t := clampf((c - a).dot(ab) / len2, 0.0, 1.0)
+		if (a + ab * t).distance_to(c) < r and t < best_t:
+			best_t = t
+			best = {"centre": c, "radius": r, "what": h[2], "t": t}
+	return best
+
+
+## Where to steer on the way from a to b so the leg stays outside every
+## hazard: b itself when the line is clear, else a waypoint beside the first
+## hazard on the side the line already passes (margin metres clear).
+## Tangled space: nav_local already handles routing there.
+func safe_detour(a: Vector3, b: Vector3, margin := 400.0) -> Vector3:
+	var h := segment_hazard(a, b, margin)
+	if h.is_empty():
+		return b
+	var c: Vector3 = h.centre
+	var r: float = h.radius
+	var ab: Vector3 = b - a
+	var closest: Vector3 = a + ab * float(h.t)
+	var side: Vector3 = closest - c
+	side -= ab.normalized() * side.dot(ab.normalized())
+	if side.length() < 1.0:
+		side = ab.cross(Vector3.UP)
+		if side.length() < 1.0:
+			side = ab.cross(Vector3.RIGHT)
+	var way: Vector3 = c + side.normalized() * r * 1.15
+	# Already inside it: head straight out first.
+	if a.distance_to(c) < r:
+		way = c + (a - c).normalized() * r * 1.15
+	return way
+
