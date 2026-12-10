@@ -984,6 +984,12 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 		if nav != dest:
 			dest = nav
 			stop = 0.0   # a throat: fly straight into it
+		else:
+			# Round stars, giants and holes, never through them (QA r8).
+			var way: Vector3 = galaxy.safe_detour(s.global_position, dest)
+			if way != dest:
+				dest = way
+				stop = 0.0
 		if galaxy.system(galaxy.system_of(s.global_position)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
 	var to: Vector3 = dest - s.global_position

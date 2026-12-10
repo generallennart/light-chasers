@@ -1865,7 +1865,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.jump_charge > 0.0:
 			out.append("JUMP CHARGING %d%%%s  (Space cancels)" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else ""])
 		elif ship.cruise:
-			out.append("CRUISE")
+			out.append("CRUISE" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
 		elif ship.jump_note != "":
 			out.append("SPACE: " + ship.jump_note)
 		if ship.count_alive("charge") > 0:

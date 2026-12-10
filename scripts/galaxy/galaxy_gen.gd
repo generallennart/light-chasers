@@ -1417,7 +1417,7 @@ static func _fill_tangle(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	s["tangle"] = {"hollows": hollows, "throats": throats, "next": next}
 
 
-const Gen_ARRIVE := 350.0          # Galaxy.JUMP_ARRIVE_IN
+const Gen_ARRIVE := 850.0          # Galaxy.JUMP_ARRIVE_IN
 
 
 static func _has_edge(edges: Array, a: int, b: int) -> bool:
