@@ -119,6 +119,9 @@ func wait_respawn(limit: float) -> bool:
 				picked = _click_button_starting(["Take the parked spare", "Take spare", "Join "])
 				if picked != "":
 					break
+				picked = await _click_yard_take_row()
+				if picked != "":
+					break
 				await wait(0.5)
 			if picked == "":
 				qa("shipyard_buttons", {"seen": _button_texts()})
@@ -130,6 +133,38 @@ func wait_respawn(limit: float) -> bool:
 		await tick("respawn")
 		await wait(0.25)
 	return false
+
+
+## The shipyard panel draws its "TAKE A SHIP" rows itself (26 px high rects in
+## _hits): click the bottom one like a player would (parked spare is listed last).
+func _click_yard_take_row() -> String:
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Control and n.is_visible_in_tree() and "_hits" in n and str(n.get_script().resource_path).ends_with("shipyard_panel.gd"):
+			var best: Rect2 = Rect2()
+			for h in n._hits:
+				var rc: Rect2 = h[0]
+				if is_equal_approx(rc.size.y, 26.0) and rc.position.y > best.position.y:
+					best = rc
+			if best.size.y == 0.0:
+				return ""
+			var at: Vector2 = n.get_global_transform_with_canvas() * best.get_center()
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			Input.warp_mouse(at)
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.position = at
+			e.global_position = at
+			e.pressed = true
+			Input.parse_input_event(e)
+			await frames(2)
+			var u := e.duplicate()
+			u.pressed = false
+			Input.parse_input_event(u)
+			return "yard row at %s" % str(at.round())
+		stack.append_array(n.get_children())
+	return ""
 
 
 func _button_texts() -> Array:
