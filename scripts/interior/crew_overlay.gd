@@ -180,7 +180,7 @@ func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
 		if reach.has(c):
 			return true
 		# Machines you work from the next tile (a nozzle cell is all machine).
-		for d in Doorways.STEPS:
+		for d: Vector3i in Interior.NEIGHBOURS:
 			if reach.has(c + d) and d.y == 0 and Interior.in_reach(s, Interior.tile_center(c + d), i):
 				return true
 	return false
