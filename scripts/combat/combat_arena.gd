@@ -250,8 +250,21 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	var gap := 40.0 * CombatShip.CELL
 	for other in fleets[team]:
 		gap = maxf(gap, (DesignLib.get_design(other).cells.size() * 0.35 + 30.0) * CombatShip.CELL)
-	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
+	var base: Vector3 = TEAM_SPAWNS[team]
+	var sg := start_gap()
+	if sg > 0.0:
+		base = base.normalized() * sg * 0.5
+	var pos: Vector3 = base + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+
+
+## Dev/look checks: --start-gap=M starts the two fleets M metres apart
+## (default 440 m, TEAM_SPAWNS). 0 = default.
+static func start_gap() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--start-gap="):
+			return maxf(0.0, float(a.trim_prefix("--start-gap=")))
+	return 0.0
 
 
 ## Host: puts a ship of a design into the world. Returns its id. data = the

@@ -447,7 +447,10 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
-const GUN_SPREAD := 0.006
+## OFF (0.0) since 2026-12-10 22:30: 0.006 made the Flight School buoy
+## kill fail every autoplay run (shots missed a nearly still target).
+## Re-enable only with the tutorial act 4 autoplay passing.
+const GUN_SPREAD := 0.0
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
