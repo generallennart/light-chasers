@@ -14,7 +14,7 @@ class_name Designs
 ## clear cells behind them (Cosmoteer).
 const FRAME_S := {
 	"name": "Sparrow", "category": "Frame", "size": "S",
-	"note": "G's sketch, the starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: one good hit ends it.",
+	"note": "The starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: one good hit ends it.",
 	"layers": {
 		0: [
 			". ^f^f. ",
@@ -282,7 +282,7 @@ const RECLAIMER := {
 
 const GLINT := {
 	"name": "Mosquito", "category": "Scouting", "size": "S",
-	"note": "G's own shuttle, The Mosquito: the sketch plus thrusters above and below the storage and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.",
+	"note": "The Mosquito, a scout shuttle: the Sparrow plus thrusters above and below the storage and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.",
 	"layers": {
 		1: [
 			". . . . ",

@@ -2,7 +2,7 @@ name: Sparrow
 const: FRAME_S
 category: Frame
 size: S
-note: G's sketch, the starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: one good hit ends it.
+note: The starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: one good hit ends it.
 // 2 m cells. 4 x 4: cockpit and core up front, the storage room behind, thrusters on the flanks.
 deck 0:
 . ^f^f. 
