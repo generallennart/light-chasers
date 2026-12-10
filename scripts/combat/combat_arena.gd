@@ -940,6 +940,14 @@ func eva_enter() -> void:
 	crew[peer].erase("eva")
 	_put_on_foot(peer, w.ship.ship_id, Interior.tile_center(w.tile))
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
+	if w.ship.team != e.team:
+		# An enemy came in by hand: the hatch is left open (the room vents
+		# until someone shuts it) and the defenders are told where.
+		if w.hatch and w.ship.doors.get(w.key, Interior.DOOR_CLOSED) == Interior.DOOR_CLOSED:
+			_set_door(w.ship, w.key, Interior.DOOR_OPEN)
+		var room := Interior.module_label(Defs.family(w.ship.types[Interior.tiles(w.ship)[w.tile][0]])).get_slice("\n", 0)
+		_warn_team(w.ship.team, "BOARDER", "Enemy came in through %s into the %s!" % ["a HATCH" if w.hatch else "a HOLE", room])
+		log_event("boarded_by_hand", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	_sync_crew.rpc(crew)
 
 
@@ -3099,6 +3107,21 @@ func _run_crew_test() -> void:
 				eva_enter()
 				if crew[1].get("eva", false):
 					fails.append("could not get back in through the hatch")
+		# An enemy hatch lets you in too (G: "any hatch"), and is left open.
+		var ek = null
+		for k7 in enemy.doors:
+			if Interior.is_hatch(k7):
+				ek = k7
+				break
+		if ek != null:
+			enemy.doors[ek] = Interior.DOOR_CLOSED
+			eva_start(1, Eva.hatch_outside(enemy, ek), enemy.velocity)
+			eva_enter()
+			if crew[1].walk != enemy.ship_id:
+				fails.append("could not get into an enemy ship by its hatch")
+			elif enemy.doors[ek] != Interior.DOOR_OPEN:
+				fails.append("an enemy coming in by hatch leaves it shut")
+			enemy.doors[ek] = Interior.DOOR_CLOSED
 		own.ghost[hull_i] = 0
 		own.set_module_hp(hull_i, own.max_hp[hull_i])
 		crew[1].dead = 0.0
