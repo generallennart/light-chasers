@@ -543,10 +543,35 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 	if at.x + w > vs.x - 10.0:
 		at.x = vs.x - w - 10.0
 	var lines: Array = []    # [text, size, colour]
-	var gc := _level_col(int(inf.level))
+	var ph0 = galaxy.get("phenomena")
+	var lvl: int = 5 if galaxy.is_lone_hole(sys_id) or (ph0 and ph0.seed_progress(galaxy.system(sys_id)) >= 1.0) else int(inf.level)
+	var gc := _level_col(lvl)
 	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
-	lines.append(["HOSTILITY %d · %s   %s" % [int(inf.level), SystemTypes.LEVEL_WORD[clampi(int(inf.level), 0, 5)], inf.tldr], 14, gc])
-	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: +%d%% starting money" % int(float(inf.home_boost) * 100.0)) if float(inf.home_boost) > 0.0 else ""], 11, Color(0.7, 0.75, 0.85)])
+	lines.append(["HOSTILITY %d · %s   %s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], inf.tldr if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
+	var sysd: Dictionary = galaxy.system(sys_id)
+	var help: Array = []
+	if float(inf.home_boost) > 0.0:
+		help.append("+%d%% starting money" % int(float(inf.home_boost) * 100.0))
+	if int(sysd.get("home_spares", 0)) > 0:
+		help.append("+%d spare ship" % int(sysd.home_spares))
+	if sysd.get("home_scout", false):
+		help.append("neighbours scouted")
+	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 11, Color(0.7, 0.75, 0.85)])
+	var ph = galaxy.get("phenomena")
+	if ph and sysd.has("devour_at"):
+		if ph.devoured(sysd):
+			lines.append(["EATEN: now a lone black hole. No ship gets out.", 13, _level_col(5)])
+		elif galaxy.is_known(_my_team(), sys_id):
+			var left: float = ph.meal_left(sysd)
+			var bar := "#".repeat(int(round(left * 20.0))) + "-".repeat(20 - int(round(left * 20.0)))
+			lines.append(["Left to eat: %d%%  [%s]" % [int(left * 100.0), bar], 13, _level_col(4)])
+		else:
+			lines.append(["Left to eat: scout it to know", 12, _level_col(4)])
+	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [_my_team(), sys_id]):
+		var sp: float = ph.seed_progress(sysd)
+		lines.append(["Turning to STRANGE MATTER: %d%%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+	if galaxy.is_lone_hole(sys_id):
+		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
 	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 12, Color(0.85, 0.88, 0.95)])
 	if not inf.uncommon.is_empty() or not inf.rare.is_empty():
 		lines.append(["   uncommon %s · rare %s" % [_mat_names(inf.uncommon), _mat_names(inf.rare)], 12, Color(0.75, 0.8, 0.9)])

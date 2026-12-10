@@ -25,7 +25,6 @@ const ST := preload("res://scripts/galaxy/system_types.gd")
 const SPACING := 50000.0          # metres between system centres in the world
 const RADIUS := 20000.0           # reference disc radius, metres (each system has s.radius)
 const GAP := 12000.0              # metres of empty space between two systems' discs
-const HOME_BOOST := {1: 0.0, 2: 0.15, 3: 0.30}   # starting-money boost by home hostility (doc, provisional)
 const JUMP_RADIUS := 18000.0      # jump gates sit this far out
 const PLANE_BAND := 400.0         # "near the plane"
 const NEAR_PLANE_SHARE := 0.6     # share of content inside the band
@@ -121,7 +120,12 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		s["radius"] = ST.radius_m(s.type) * rng.randf_range(0.8, 1.2)
 		s["level"] = ST.hostility(s.type)
 		if not s.homes.is_empty():
-			s["home_boost"] = HOME_BOOST.get(int(s.level), 0.0)
+			# Start help by home type (SystemTypes.HOME_HELP; lobby scale).
+			var help: Array = ST.home_help(s.type)
+			var k := float(settings.get("home_boost", 1.0))
+			s["home_boost"] = float(help[0]) * k
+			s["home_spares"] = int(round(float(help[1]) * k))
+			s["home_scout"] = bool(help[2]) and k > 0.0
 		x += s.radius
 		s.offset = Vector3(x, 0, 0)
 		x += s.radius + GAP
@@ -225,9 +229,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 ## Meteor fields: [{pos (local), radius, rate (meteors per minute per ship)}].
 ## Clear of the star, the Outposts, jump points and stations. Lobby
 ## "meteor_fields" (true) turns them off.
-const STORM_COUNT := {"shattered": [3, 4], "rich": [1, 2], "common": [1, 2], "nebula": [0, 1], "derelict": [1, 2],
-	"binary": [1, 2], "flare": [1, 2], "white_hole": [2, 3], "supernova": [2, 3], "red_giant": [1, 1],
-	"magnetar": [1, 2], "dyson": [1, 1], "verdant": [0, 1], "brown_dwarf": [1, 1], "blue_giant": [1, 1]}
+const STORM_COUNT := {"shattered": [3, 4], "rich": [1, 2], "common": [1, 2], "nebula": [0, 1],
+	"binary": [1, 2], "flare": [1, 2], "white_hole": [2, 3], "red_giant": [1, 1], "protoplanetary": [1, 2],
+	"magnetar": [1, 2], "brown_dwarf": [1, 1], "blue_giant": [1, 1], "merging_bh": [1, 2]}
 const STORM_RATE := 24.0          # meteors per minute per ship inside a field
 const STORM_RADIUS := [650.0, 1100.0]
 
@@ -603,20 +607,30 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	var feats: Dictionary = t.features.duplicate()
 	if not home and rng.randf() < float(settings.get("extra_features", 0.65)):
 		var extra := _pick_weighted(rng, ST.EXTRA_POOL)
+		if extra == "dyson_plates" and star_of(s).kind != "star":
+			extra = "derelict"   # a swarm needs a sun to collect
 		var cur: Array = feats.get(extra, [0, 0])
 		feats[extra] = [cur[0] + 1, cur[1] + 1]
 	for kind in feats:
 		var cnt := rng.randi_range(feats[kind][0], feats[kind][1])
 		for k in cnt:
 			_add_feature(s, rng, kind, settings, reach)
-	# Retrograde worlds: slow backward orbits, visible during the match.
-	if "retrograde" in t.effects:
+	# Retrograde worlds (G: something that happens in any system, not a
+	# type): rarely, the worlds were captured and orbit backwards.
+	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
+		s["retrograde"] = true
 		for p in s.planets:
 			var pos: Vector3 = p[0]
 			p.append({"r0": Vector2(pos.x, pos.z).length(), "a0": atan2(pos.z, pos.x), "w": -TAU / rng.randf_range(500.0, 900.0),
 				"y": pos.y, "t_end": 1.0e9, "r_end": Vector2(pos.x, pos.z).length()})
 	# Black holes eat (G): a companion star and the worlds spiral in over
 	# the match and are torn apart (tidal disruption).
+	if "inspiral" in t.effects:
+		# Two holes spiral in (a ~ (t_c - t)^(1/4)) and merge this match;
+		# the new hole is kicked by the blast (recoil) and drifts.
+		s["merge_at"] = rng.randf_range(900.0, 1800.0)
+		var ka := rng.randf_range(0, TAU)
+		s["kick"] = Vector3(cos(ka), 0, sin(ka)) * rng.randf_range(6.0, 12.0)
 	if s.type == "devourer":
 		_add_feature(s, rng, "companion", settings, reach)
 		s.features[-1]["doomed"] = true
@@ -908,6 +922,21 @@ static func planet_consumed(p: Array, t: float) -> bool:
 const BINARY_PERIOD := 1500.0
 static func binary_pos(s: Dictionary, t: float) -> Array:
 	var st := star_of(s)
+	if s.has("merge_at"):
+		# Inspiral: separation shrinks as (1 - t/t_c)^(1/4); the orbit speeds
+		# up (Kepler: period ~ a^1.5). After the merger: one kicked hole.
+		var tc: float = float(s.merge_at)
+		if t >= tc:
+			var p: Vector3 = (s.kick as Vector3) * (t - tc)
+			var R := radius_of(s) * 0.85
+			if p.length() > R:
+				p = p.normalized() * R   # it settles at the rim of the map
+			return [p, p]
+		var f := pow(1.0 - t / tc, 0.25)
+		# phase = integral of omega: omega ~ f^-1.5 = (1 - t/tc)^(-3/8)
+		var ph := TAU * tc / BINARY_PERIOD * 1.6 * (1.0 - pow(1.0 - t / tc, 0.625)) + float(s.get("id", 0))
+		var dd: Vector3 = Vector3(cos(ph), 0, sin(ph)) * float(st.binary) * maxf(f, 0.05)
+		return [dd, -dd]
 	var a := TAU * t / BINARY_PERIOD + float(s.get("id", 0))
 	var d: Vector3 = Vector3(cos(a), 0, sin(a)) * float(st.binary)
 	return [d, -d]
@@ -1150,6 +1179,8 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 			if o.kind == f.kind:
 				cnt += 1
 		feats.append([fd.name + (" x%d" % cnt if cnt > 1 else ""), fd.line])
+	if s.get("retrograde", false):
+		feats.append([ST.EFFECTS.retrograde.name, ST.EFFECTS.retrograde.line])
 	if not s.get("storms", []).is_empty():
 		feats.append(["Meteor field x%d" % s.storms.size() if s.storms.size() > 1 else "Meteor field", ST.FEATURES.meteor_field.line])
 	for w in g.get("wormholes", []):

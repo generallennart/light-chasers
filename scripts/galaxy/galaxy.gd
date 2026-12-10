@@ -111,6 +111,9 @@ func _init_team_state() -> void:
 		for s in data.systems:
 			if t in s.homes:
 				k[s.id] = 1   # you know your own home
+				if s.get("home_scout", false):
+					for n in s.links:
+						k[n] = 1   # rough home help: the neighbours come scouted
 		known[t] = k
 		surveyed[t] = sv
 		survey_data[t] = 0
@@ -173,8 +176,7 @@ func type_known(team: int, sys: int) -> bool:
 
 
 func type_name(sys: int, for_team: int) -> String:
-	if for_team >= 0 and not type_known(for_team, sys):
-		return "unknown"
+	# Everyone sees a devourer become a lone black hole (G).
 	if phenomena and phenomena.devoured(system(sys)):
 		return Gen.TYPES.lone_bh.name + " (was: %s)" % Gen.TYPES[system(sys).type].name
 	return Gen.TYPES[system(sys).type].name
@@ -850,12 +852,21 @@ func pulse_frac(ship: Node) -> float:
 func jump_allowed(ship: Node) -> String:
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
+	if is_lone_hole(system_of(ship.global_position)):
+		return "Nothing escapes this black hole's pull: no jump can open here"
 	var nj := nearest_jump(ship.global_position)
 	if nj[0] < 0:
 		return "No jump lanes here"
 	if nj[1] > JUMP_RANGE:
 		return "Fly to a jump point (%s, %.1f km)" % [system(nj[0]).name, nj[1] / 1000.0]
 	return ""
+
+
+## A lone black hole (rolled only by forcing it, or a devourer that has
+## eaten everything): no way out once inside (G).
+func is_lone_hole(sys: int) -> bool:
+	var s := system(sys)
+	return s.type == "lone_bh" or (phenomena != null and phenomena.devoured(s))
 
 
 ## Jump fuel (bible): Volatiles = tiles / 10 from cargo. The economy pays it
@@ -878,8 +889,40 @@ func begin_jump(ship: Node, to := -1) -> String:
 	if "jump_charge" in ship and ShipSystems.can_jump_size(ship) == "":
 		return "use the hyperdrive"
 	var t := JUMP_CHARGE if jump_fuel_ok(ship) else 60.0
-	jumping[ship.ship_id] = {"t": t, "to": to}
+	var target: int = to if to >= 0 else nearest_jump(ship.global_position)[0]
+	if target >= 0 and is_lone_hole(target) and not _has_humans(ship):
+		return "Bots never jump into a lone black hole"
+	jumping[ship.ship_id] = {"t": t, "to": to, "total": t, "warned": 0}
 	return ""
+
+
+func _has_humans(ship: Node) -> bool:
+	for peer in arena.crew:
+		var c = arena.crew[peer]
+		if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
+			return true
+	return false
+
+
+## G: jumping into a lone black hole is certain death; say so, several times.
+func _lone_hole_warnings(ship: Node, j: Dictionary) -> void:
+	var target: int = int(j.to) if int(j.to) >= 0 else nearest_jump(ship.global_position)[0]
+	if target < 0 or not is_lone_hole(target):
+		return
+	var left: float = j.t
+	var steps := [[0.99, "This jump leads into a LONE BLACK HOLE. Nothing that goes in comes out. Press Space to cancel"],
+		[0.5, "LONE BLACK HOLE ahead: its pull is stronger than any engine and no jump opens inside. Cancel now"],
+		[0.0, "Last warning: %d s to a jump with no way back" % 3]]
+	for k in steps.size():
+		if int(j.warned) > k:
+			continue
+		if left <= float(j.get("total", left)) * steps[k][0] or (k == 2 and left <= 3.0):
+			j.warned = k + 1
+			for peer in arena.crew:
+				var c = arena.crew[peer]
+				if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
+					arena._tile_notice_to(peer, "NO RETURN", steps[k][1])
+			break
 
 
 func cancel_jump(ship: Node) -> void:
@@ -896,6 +939,7 @@ func _step_jumps(delta: float) -> void:
 			jumping.erase(id)
 			continue
 		jumping[id].t -= delta
+		_lone_hole_warnings(s, jumping[id])
 		if jumping[id].t <= 0.0:
 			var to: int = jumping[id].to
 			jumping.erase(id)

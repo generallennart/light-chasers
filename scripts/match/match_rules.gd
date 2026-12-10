@@ -147,7 +147,7 @@ func _spawn_teams() -> void:
 			var d: String = STARTERS[k % STARTERS.size()]
 			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw))
 		_lay_out(row, op, inward, side, base_r, 1.0)
-		var n_spare := spare_count(per_team)
+		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0))   # rough home help
 		var parked := []
 		for k in n_spare:
 			var d: String = STARTERS[(k + 1) % STARTERS.size()]

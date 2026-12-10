@@ -202,6 +202,7 @@ func _run() -> void:
 		_gone(s)
 
 	if _want("heat") and st.kind in ["star", "hole"] and st.heat > st.kill and st.binary == 0.0:
+		ph.bench_no_wind = true   # the strangelet wind would confound "outside the band"
 		var mid: float = st.kill + (st.heat - st.kill) * 0.5
 		var y := 0.0
 		var a := await _spawn("Dart", sy.offset + Vector3(mid, y, 0))
@@ -218,8 +219,12 @@ func _run() -> void:
 		_gone(far)
 
 	if _want("harvest") and not st.harvest.is_empty() and st.kind in ["star", "gas"] and st.binary == 0.0 and arena.economy:
-		var spot: float = st.kill + (st.heat - st.kill) * 0.45 if st.kind == "star" else st.r * 0.99
+		var stp: Dictionary = ph.stars(sy)[0][1] if not ph.stars(sy).is_empty() else st
+		# Cepheids breathe: aim for the band at its widest, from the outside.
+		var kmax: float = float(st.kill) * (1.0 + (ph.PULSE_SWING if "pulsating" in ST.T[sy.type].effects else 0.0))
+		var spot: float = maxf(stp.kill, kmax) + (st.heat - maxf(stp.kill, kmax)) * 0.45 if st.kind == "star" else st.r * 0.99
 		var g := await _spawn("Prospector", sy.offset + Vector3(0, 0, spot))
+		_shields_up(g)   # crewed: collectors need their systems online
 		var before: float = arena.economy.used(g.ship_id) if g else 0.0
 		await _wait(20.0)
 		if _ok(g):
@@ -288,6 +293,7 @@ func _run() -> void:
 		_gone(deep)
 
 	if _want("pulse") and open_local != Vector3.ZERO:
+		ph.bench_no_wind = true
 		var s := await _spawn("Lancer", sy.offset + open_local, false)
 		_hold.erase(s.ship_id)
 		s.cruise = true
@@ -425,7 +431,73 @@ func _run() -> void:
 		fake.devour_at = -1.0
 		_check("devour", sy.has("devour_at") and is_equal_approx(float(sy.devour_at), ends.max()) and not ph.devoured(sy) and ph.devoured(fake) and "deep_pull" in ph.effects(fake) and galaxy.type_name(sys, -1).find("Feeding") < 0,
 			"devoured at %d s (last meal %d s); now devoured %s; afterwards deep pull %s" % [int(sy.get("devour_at", -1)), int(ends.max()), ph.devoured(sy), "deep_pull" in ph.effects(fake)])
-	if _want("binary") and st.binary > 0.0 and st.kind == "hole":
+	# Lone hole (G): caught for good, and no jump opens inside.
+	if _want("lone") and galaxy.is_lone_hole(sys):
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, Gen.radius_of(sy) * 0.8), false)
+		_hold.erase(s.ship_id)
+		var why: String = galaxy.jump_allowed(s) if _ok(s) else "dead"
+		var d0: float = (s.global_position - sy.offset).length()
+		await _wait(5.0)
+		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else 0.0
+		_check("lone_hole", why.find("escapes") >= 0 and d0 - d1 > 150.0, "Lancer at the rim: jump says '%s'; pulled %d m in 5 s" % [why, int(d0 - d1)])
+		_gone(s)
+	# Boson star: power inside; the bosenova hurts what is inside.
+	if _want("boson") and "boson" in t.effects:
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, 800.0))
+		_shields_up(s)
+		if _ok(s):
+			s.damage_shield(150.0, 0)
+		var a0: float = s.shield_arc_hp[0] if _ok(s) else 0.0
+		await _wait(4.0)
+		var a1: float = s.shield_arc_hp[0] if _ok(s) else 0.0
+		_check("boson_power", a1 > a0 + 30.0, "Lancer inside with its shield up, 4 s: arc %d -> %d HP" % [a0, a1])
+		var far := await _spawn("Lancer", sy.offset + Vector3(0, 0, 6000.0))
+		var h0 := _hp(s)
+		var hf := _hp(far)
+		ph._events["%d:bosenova" % sy.id] = {"next": arena.match_rules.clock + 1.0, "warned": true}
+		await _wait(3.0)
+		_check("bosenova", _hp(s) < h0 and _hp(far) == hf, "bosenova: ship inside %d%% -> %d%%, ship 6 km out %d%% -> %d%%" % [h0, _hp(s), hf, _hp(far)])
+		_gone(s)
+		_gone(far)
+	# Merging holes: they close in, merge (GW burst), and the new hole drifts.
+	if _want("merge") and sy.has("merge_at"):
+		var tc: float = float(sy.merge_at)
+		var sep0: float = (Gen.binary_pos(sy, 0.0)[0] - Gen.binary_pos(sy, 0.0)[1]).length()
+		var sep9: float = (Gen.binary_pos(sy, tc * 0.95)[0] - Gen.binary_pos(sy, tc * 0.95)[1]).length()
+		var near := await _spawn("Lancer", sy.offset + Vector3(0, 0, 5000.0))
+		var far := await _spawn("Lancer", sy.offset + Vector3(0, 0, Gen.radius_of(sy) * 0.9))
+		_shields_up(near)
+		var hn := _hp(near)
+		var hf := _hp(far)
+		sy.merge_at = arena.match_rules.clock + 1.0
+		await _wait(3.0)
+		var one: bool = ph.stars(sy).size() == 1
+		var p1: Vector3 = Gen.binary_pos(sy, arena.match_rules.clock + 60.0)[0]
+		_check("merger", sep9 < sep0 * 0.6 and one and _hp(near) < hn and _hp(near) <= _hp(far) and p1.length() > 100.0,
+			"separation %d -> %d m at 95%%; merged: one hole %s; near ship %d%% -> %d%%, far %d%% -> %d%%; hole 60 s later %d m from centre" % [sep0, sep9, one, hn, _hp(near), hf, _hp(far), int(p1.length())])
+		_gone(near)
+		_gone(far)
+	# Strange seed: about 7 minutes; hidden until an ally sees it or the star turns.
+	if _want("seed") and int(galaxy.data.teams) > 0:
+		var other := -1
+		for o in galaxy.data.systems:
+			if o.id != sys and not galaxy.is_lone_hole(o.id):
+				other = o.id
+				break
+		var os: Dictionary = galaxy.system(other)
+		ph.seed_system(other, -1)
+		await _wait(1.0)
+		var dur: float = float(ph.seeds[other].dur)
+		var hidden: bool = ph.seed_seen.is_empty()
+		ph.seeds[other].at = arena.match_rules.clock - dur * 0.65
+		await _wait(1.0)
+		var all_seen := true
+		for tm in range(int(galaxy.data.teams)):
+			all_seen = all_seen and ph.seed_seen.has("%d:%d" % [tm, other])
+		_check("strange_seed", dur > 240.0 and dur < 700.0 and hidden and all_seen and "strangelets" in ph.effects(os),
+			"seed in %s (%d km): %.1f min; hidden at first %s; at 65%% every team told %s, strangelet wind %s" % [os.name, int(Gen.radius_of(os) / 500.0), dur / 60.0, hidden, all_seen, "strangelets" in ph.effects(os)])
+		ph.seeds.erase(other)
+	if _want("binary") and st.binary > 0.0 and st.kind == "hole" and not ph.merged(sy):
 		var hs: Array = ph.stars(sy)
 		_check("binary_holes", hs.size() == 2 and (hs[0][0] as Vector3).distance_to(hs[1][0]) > 500.0, "%d holes, %d m apart" % [hs.size(), int((hs[0][0] as Vector3).distance_to(hs[-1][0]))])
 	if _want("wide") and sy.type == "wide_binary":
@@ -439,7 +511,12 @@ func _run() -> void:
 			"second sun %d m out, still after 20 min: %s; Dart 15 s in its heat band: %s" % [int(p0.length()), p0.distance_to(Gen.feature_pos(cf, 1200.0)) < 1.0, "%d%%" % _hp(s) if _ok(s) else "destroyed"])
 		_gone(s)
 	if _want("wind") and ("wind" in t.effects or "push" in t.effects or "pull" in t.effects):
-		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, maxf(st.heat, 2000.0) + 2500.0), false)
+		# Away from any companion star (its own pull would confound this).
+		var away := Vector3(0, 0, 1)
+		for f in sy.features:
+			if f.kind == "companion":
+				away = -Gen.feature_pos(f, arena.match_rules.clock).normalized()
+		var s := await _spawn("Lancer", sy.offset + away * (maxf(st.heat, 2000.0) + 2500.0), false)
 		var d0: float = (s.global_position - sy.offset).length()
 		await _wait(10.0)
 		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else -1.0

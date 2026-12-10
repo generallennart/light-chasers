@@ -41,7 +41,7 @@ const T := {
 	# --- Gentle --------------------------------------------------------------
 	"common": {"name": "Yellow star", "group": "gentle", "real": "a G-type main-sequence star like the Sun", "weight": 26, "home": true, "mood": "common",
 		"tldr": "Steady, safe mining",
-		"desc": "A calm yellow sun. Its corona kills at once and its heat band burns, but the rest of the system is quiet: steady fields, a few worlds, normal traffic.",
+		"desc": "A calm yellow sun. Its corona kills at once and its heat band burns, but the rest of the system is quiet: steady fields, a few worlds, normal traffic. Some have an Earth-like ocean world with life: Biomass reefs drift around it.",
 		"star": Color("fff4e0"), "light": 1.1,
 		"body": {"r": 900.0, "kill": 1.15, "heat": 2.5, "dps": 60.0, "harvest": {"volatiles_ore": 0.5}, "kind": "star"},
 		"pockets": [22, 32], "mats": {"ferrite": 6, "volatiles": 3, "biomass": 1},
@@ -59,16 +59,6 @@ const T := {
 		"planets": [2, 3], "pkinds": {"rock": 3, "lava": 1, "gas": 2},
 		"features": {"dust": [1, 2]},
 		"effects": [], "traders": 0.6, "haulers": 2, "pirates": 1.2},
-	"verdant": {"name": "Earth-like system", "group": "gentle", "real": "a Sun-like star with an ocean world in its habitable zone", "weight": 12, "home": true, "mood": "verdant",
-		"tldr": "A world with life: Biomass",
-		"desc": "A soft white star with an ocean world. Biomass reefs drift in its orbit, and dense spore clouds hide small ships from sensors. Busy trade lanes.",
-		"star": Color("eef0d8"), "light": 1.0,
-		"body": {"r": 800.0, "kill": 1.15, "heat": 2.4, "dps": 55.0, "harvest": {"volatiles_ore": 0.4}, "kind": "star"},
-		"pockets": [18, 26], "mats": {"biomass": 6, "ferrite": 2, "volatiles": 1},
-		"rocks": {"plain": 2, "carbon": 3, "ice": 2},
-		"planets": [2, 4], "pkinds": {"ocean": 3, "rock": 1, "gas": 1},
-		"features": {"nebula_dark": [1, 2], "comet": [0, 1]},
-		"effects": [], "traders": 0.9, "haulers": 3, "pirates": 0.4},
 	"brown_dwarf": {"name": "Brown dwarf", "group": "gentle", "real": "a failed star too light to fuse hydrogen (e.g. Luhman 16)", "weight": 9, "home": true, "mood": "derelict",
 		"tldr": "Failed star: dive for gas",
 		"desc": "A star that never lit. No corona to fear: its centre is a huge gas ball you can dive into. Drag grows with depth, then the crush tears the hull. Skim its upper layers with collectors for Volatiles. Dim light.",
@@ -130,27 +120,6 @@ const T := {
 		"planets": [1, 2], "pkinds": {"ice": 2, "rock": 1},
 		"features": {"derelict": [2, 4], "dark_knot": [0, 1]},
 		"effects": ["dark"], "sensor": 0.5, "traders": 0.0, "haulers": 0, "pirates": 1.8},
-	"derelict": {"name": "Ruins of an unknown builder", "group": "odd", "real": "game premise: dead stations and wrecks of a civilisation whose name is lost", "weight": 4, "home": false, "mood": "derelict", "rare": true,
-		"tldr": "Old wrecks, sleeping drones",
-		"desc": "A battlefield nobody cleaned up. Wreck clusters hold salvage; some still have dormant drones that wake when you start cutting.",
-		"star": Color("c0603c"), "light": 0.75,
-		"body": {"r": 800.0, "kill": 1.15, "heat": 2.2, "dps": 40.0, "harvest": {"volatiles_ore": 0.4}, "kind": "star"},
-		"pockets": [16, 24], "mats": {"ferrite": 4, "exotics": 1, "volatiles": 1},
-		"rocks": {"plain": 3, "iron": 3},
-		"planets": [1, 2], "pkinds": {"rock": 2, "lava": 1},
-		"features": {"derelict": [4, 6]},
-		"effects": [], "traders": 0.2, "haulers": 1, "pirates": 1.2},
-	"dyson": {"name": "Dyson swarm remnant", "group": "odd", "real": "a hypothetical megastructure (Freeman Dyson's swarm of collectors) left broken", "weight": 4, "home": false, "mood": "rich", "rare": true,
-		"tldr": "Broken shell around a sun",
-		"desc": "Someone once wrapped this star in a shell. Huge plates still circle it: they block flight and shots, hide fights, and hold rich salvage. Some plates carry old defence turrets that fire at anything close.",
-		"star": Color("ffd890"), "light": 0.9,
-		"body": {"r": 900.0, "kill": 1.15, "heat": 2.4, "dps": 60.0, "harvest": {"volatiles_ore": 0.5}, "kind": "star"},
-		"pockets": [14, 20], "mats": {"ferrite": 5, "lumen": 3, "exotics": 1},
-		"rocks": {"plain": 1, "iron": 4, "veined": 2},
-		"planets": [0, 2], "pkinds": {"rock": 1, "gas": 1},
-		"features": {"dyson_plates": [1, 1]},
-		"effects": [], "traders": 0.3, "haulers": 1, "pirates": 0.5},
-
 	# --- Hostile ------------------------------------------------------------
 	"blue_giant": {"name": "Blue giant", "group": "hostile", "real": "a hot O/B-type giant (e.g. Rigel)", "weight": 6, "home": false, "mood": "pulsar",
 		"tldr": "Scorching, deadly, richest sun",
@@ -195,8 +164,8 @@ const T := {
 		"desc": "A neutron star with a monstrous magnetic field. At random moments (about 10 s warning) a starquake shakes the system: every ship gets parts switched off for a few seconds, weapons and shields first. Iron rocks are dragged slowly toward the star.",
 		"star": Color("e0d0ff"), "light": 0.9,
 		"body": {"r": 60.0, "kill": 8.0, "heat": 22.0, "dps": 80.0, "harvest": {"ferrite_ore": 0.7}, "kind": "star", "g": 120.0},
-		"pockets": [16, 22], "mats": {"ferrite": 6, "exotics": 1},
-		"rocks": {"plain": 1, "iron": 5, "veined": 2},
+		"pockets": [16, 22], "mats": {"ferrite": 6, "exotics": 1, "heavy_metals": 1},
+		"rocks": {"plain": 1, "iron": 5, "veined": 2, "heavy": 1},
 		"planets": [0, 1], "pkinds": {"rock": 1},
 		"features": {"ion_storm": [1, 2]}, "effects": ["quakes"], "traders": 0.0, "haulers": 0, "pirates": 0.4},
 	"blackhole": {"name": "Feeding black hole", "group": "hostile", "real": "a stellar-mass black hole with an accretion disc (e.g. Cygnus X-1)", "weight": 4, "home": false, "mood": "black_hole", "rare": true,
@@ -226,16 +195,6 @@ const T := {
 		"rocks": {"strange": 1},
 		"planets": [1, 3], "pkinds": {"strange_planet": 1},
 		"features": {"strangelet": [3, 5]}, "effects": ["strangelets", "strange_bursts"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
-	"supernova": {"name": "Supernova remnant", "group": "hostile", "real": "the expanding shell of an exploded star around its neutron star (e.g. Cassiopeia A)", "weight": 3, "home": false, "mood": "nebula", "rare": true,
-		"tldr": "Shock shell, radiation, debris",
-		"desc": "A star that exploded not long ago. Its shock shell still rolls outward through the system: crossing it tears at the hull. Radiation pockets hurt crew in rooms no shield covers. The fresh debris is rich.",
-		"star": Color("a0e0ff"), "light": 1.0,
-		"body": {"r": 60.0, "kill": 5.0, "heat": 15.0, "dps": 70.0, "harvest": {"volatiles_ore": 0.4}, "kind": "star", "g": 120.0},
-		"pockets": [20, 30], "mats": {"lumen": 4, "exotics": 1, "ferrite": 4},
-		"rocks": {"plain": 1, "crystal": 3, "iron": 3, "geode": 1},
-		"planets": [0, 1], "pkinds": {"lava": 1},
-		"features": {"radiation": [2, 3], "nebula_emission": [1, 2], "ion_storm": [0, 1]},
-		"effects": ["shell"], "traders": 0.1, "haulers": 1, "pirates": 0.6},
 	"shattered": {"name": "Shattered belt", "group": "odd", "real": "a dense asteroid belt from a destroyed planet (like the theorised Phaeton)", "weight": 9, "home": false, "mood": "shattered",
 		"tldr": "Dense belt, tight lanes",
 		"desc": "A smashed world left a dense belt around an orange star. Ferrite three times over, but the belt's tight lanes and meteor storms punish careless flying.",
@@ -318,16 +277,6 @@ const T := {
 		"rocks": {"plain": 2, "geode": 3, "heavy": 1},
 		"planets": [0, 1], "pkinds": {"rock": 1},
 		"features": {"companion": [1, 1]}, "effects": ["pull", "dilation", "jets"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
-	"kilonova": {"name": "Kilonova remnant", "group": "extreme", "weight": 3, "home": false, "mood": "nebula", "rare": true,
-		"real": "the debris of two neutron stars that merged, where gold and platinum are forged (e.g. GW170817)",
-		"tldr": "Gold forge: lethal radiation",
-		"desc": "Two neutron stars collided here not long ago. The debris is where the universe makes its gold and platinum (r-process): Heavy metals that sell for a fortune, and chunks of neutron-star crust (Neutronium), absurdly dense. The radiation is lethal: shields drain everywhere, crew in uncovered rooms suffer, and the shock shell still rolls outward.",
-		"star": Color("ffd0a0"), "light": 1.1,
-		"body": {"r": 70.0, "kill": 6.0, "heat": 22.0, "dps": 120.0, "harvest": {"ferrite_ore": 0.8}, "kind": "star", "g": 140.0},
-		"pockets": [16, 24], "mats": {"heavy_metals": 4, "neutronium": 1, "ferrite": 3},
-		"rocks": {"plain": 2, "heavy": 4, "neutronium": 1, "iron": 2},
-		"planets": [0, 0], "pkinds": {"rock": 1},
-		"features": {"radiation": [3, 4], "ion_storm": [1, 2]}, "effects": ["hot_radiation", "shell"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
 	"red_dwarf": {"name": "Red dwarf", "group": "gentle", "real": "an M-type star, the most common kind in the galaxy (e.g. Barnard's Star)", "weight": 1, "home": true, "mood": "derelict",
 		"tldr": "Small cool sun, small system",
 		"desc": "A small, cool red sun. Its corona is tiny and its system compact, so everything is close: fields, worlds and the jump points.",
@@ -355,24 +304,15 @@ const T := {
 		"rocks": {"plain": 2, "iron": 3, "carbon": 1},
 		"planets": [2, 3], "pkinds": {"rock": 3, "gas": 1, "ice": 1},
 		"features": {"companion": [1, 1]}, "effects": [], "traders": 0.6, "haulers": 2, "pirates": 0.6},
-	"retrograde": {"name": "Retrograde system", "group": "odd", "real": "worlds orbiting against their star's spin, thrown there by old encounters (e.g. WASP-17b)", "weight": 1, "home": true, "mood": "common",
-		"tldr": "Worlds orbit the wrong way",
-		"desc": "Something long ago threw this system's worlds onto backward orbits. They move visibly during the match, against the flow of everything else: worlds are moving obstacles, and crashing into one is a disaster.",
-		"star": Color("fff0d8"), "light": 1.05,
-		"body": {"r": 850.0, "kill": 1.15, "heat": 2.4, "dps": 60.0, "harvest": {"volatiles_ore": 0.5}, "kind": "star"},
-		"pockets": [18, 26], "mats": {"ferrite": 5, "volatiles": 3},
-		"rocks": {"plain": 2, "iron": 3, "carbon": 1},
-		"planets": [2, 4], "pkinds": {"rock": 3, "gas": 2, "ice": 1},
-		"features": {}, "effects": ["retrograde"], "traders": 0.5, "haulers": 1, "pirates": 0.6},
 	"boson": {"name": "Boson-star system", "group": "odd", "real": "hypothetical: a transparent star made of a dark-matter-like field (a boson star)", "weight": 1, "home": false, "mood": "derelict",
-		"tldr": "Worlds orbit an invisible star",
-		"desc": "Hypothetical: the centre is a boson star, a clump of a dark-matter-like field. It gives no light and has no surface: you can fly straight into it, and its pull grows weaker toward its middle. Worlds orbit it in the dark; only bent starlight shows where it is.",
+		"tldr": "Fly into an invisible star for power",
+		"desc": "Hypothetical: the centre is a boson star, a clump of an axion-like dark-matter field. It gives no light and has no surface: you can fly straight into it, and its pull grows weaker toward its middle. Inside, a raised shield turns the field into power (axions become photons in a strong magnetic field): shields and batteries fill for free. But the star sits near its critical mass: now and then it collapses and explodes outward (a bosenova), with a short warning, and anything inside is torn apart.",
 		"star": Color("9aa8c8"), "light": 0.35,
 		"body": {"r": 0.0, "kill": 0.0, "heat": 0.0, "dps": 0.0, "harvest": {}, "kind": "none"},
 		"pockets": [14, 20], "mats": {"ferrite": 4, "exotics": 1, "volatiles": 2},
 		"rocks": {"plain": 2, "iron": 2, "geode": 1},
 		"planets": [2, 3], "pkinds": {"rock": 2, "ice": 2, "moon": 1},
-		"features": {"dark_knot": [0, 1]}, "effects": ["boson"], "traders": 0.2, "haulers": 1, "pirates": 0.7, "sensor": 0.8},
+		"features": {"dark_knot": [0, 1]}, "effects": ["boson", "bosenova"], "traders": 0.2, "haulers": 1, "pirates": 0.7, "sensor": 0.8},
 	"tzo": {"name": "Thorne-Zytkow object", "group": "hostile", "real": "hypothetical: a red supergiant with a neutron star at its core (candidate HV 11417)", "weight": 1, "home": true, "mood": "shattered",
 		"tldr": "Supergiant with a neutron star inside",
 		"desc": "A red supergiant so large its system spans over 100 km, with a neutron star hidden in its core. The core makes elements no normal star does: some rocks here hold rare heavy metals. The heat band is wide; the corona kills as any star's does.",
@@ -401,14 +341,32 @@ const T := {
 		"planets": [1, 3], "pkinds": {"rock": 2, "moon": 2, "gas": 1},
 		"features": {}, "effects": ["pull", "dilation"], "traders": 0.0, "haulers": 0, "pirates": 0.5},
 	"binary_bh": {"name": "Binary black hole", "group": "hostile", "real": "two black holes orbiting each other, like the pairs LIGO saw merge (GW150914)", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
-		"tldr": "Two holes, planets around both",
-		"desc": "Two black holes circle each other at the centre. Their pull shifts as they turn, so safe paths move. Worlds orbit far out around both. Each hole has its own point of no return.",
+		"tldr": "Two holes: flares, slingshots",
+		"desc": "Two black holes circle each other at the centre, wrapped in one shared gas disc (a circumbinary disc). Gas falls from it onto each hole in turn, so the pair flares on a beat: warned flares you can hide from behind a world. Their pull moves as they turn: a fast pass close to one hole flings you out at speed (a gravity assist), a slow one pulls you in. Worlds orbit far out around both.",
 		"star": Color("ffc890"), "light": 0.7,
 		"body": {"r": 140.0, "kill": 3.9, "heat": 10.0, "dps": 90.0, "harvest": {"volatiles_ore": 0.5}, "kind": "hole", "binary": 1400.0},
 		"pockets": [12, 18], "mats": {"exotics": 2, "ferrite": 3},
 		"rocks": {"plain": 2, "iron": 2, "geode": 2},
 		"planets": [1, 2], "pkinds": {"rock": 1, "gas": 1},
-		"features": {}, "effects": ["pull", "dilation"], "traders": 0.0, "haulers": 0, "pirates": 0.4},
+		"features": {}, "effects": ["pull", "dilation", "flares"], "traders": 0.0, "haulers": 0, "pirates": 0.4},
+	"merging_bh": {"name": "Merging black holes", "group": "extreme", "real": "two black holes spiralling together, as LIGO heard in GW150914", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
+		"tldr": "Two holes merge this match",
+		"desc": "Two black holes are spiralling into each other and will merge during this match. As they close in they circle faster and faster (the chirp). The merger sends out a burst of gravitational waves that stretches and squeezes everything in the system, wrecking hulls (shields do not help; distance does). The new hole is kicked by the blast (recoil) and drifts across the system, eating what is in its path.",
+		"star": Color("ffc890"), "light": 0.6,
+		"body": {"r": 140.0, "kill": 3.9, "heat": 10.0, "dps": 90.0, "harvest": {"volatiles_ore": 0.5}, "kind": "hole", "binary": 1800.0},
+		"pockets": [12, 18], "mats": {"exotics": 3, "ferrite": 2},
+		"rocks": {"plain": 2, "iron": 2, "geode": 2},
+		"planets": [0, 1], "pkinds": {"rock": 1, "gas": 1},
+		"features": {}, "effects": ["pull", "dilation", "inspiral"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
+	"colliding_wind": {"name": "Colliding-wind binary", "group": "extreme", "real": "two Wolf-Rayet stars whose winds collide into a spiral of dust (e.g. WR 104, Apep)", "weight": 1, "home": false, "mood": "nebula", "rare": true,
+		"tldr": "Two star winds: lethal everywhere",
+		"desc": "Two of the most violent stars there are orbit each other, and where their winds collide they forge a pinwheel of hot dust. Hard radiation fills the whole system and drains shields everywhere; when they are down it burns the crew. The wind blows every ship outward. Rich in dust-forged Lumen and Exotics for whoever can stand it. Real astronomers watch WR 104 because one day it may fire a gamma-ray burst.",
+		"star": Color("cdb8ff"), "light": 1.5,
+		"body": {"r": 800.0, "kill": 1.2, "heat": 3.2, "dps": 130.0, "harvest": {"volatiles_ore": 1.0}, "kind": "star", "binary": 2400.0},
+		"pockets": [14, 20], "mats": {"lumen": 3, "exotics": 2, "volatiles": 3},
+		"rocks": {"carbon": 3, "crystal": 2, "geode": 2},
+		"planets": [0, 0], "pkinds": {"gas": 1},
+		"features": {"nebula_ion": [1, 2], "dust": [1, 2]}, "effects": ["wind", "hot_radiation"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
 	"lone_bh": {"name": "Lone black hole", "group": "extreme", "real": "an isolated black hole with nothing left around it (e.g. OGLE-2011-BLG-0462)", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
 		"tldr": "Nothing left but the hole",
 		"desc": "A black hole that has eaten everything around it. Its pull reaches across the whole system and there is nothing to shelter behind or hold on to. Ships that come here rarely leave.",
@@ -432,24 +390,43 @@ const T := {
 ## type, and a system radius per type (bigger stars = bigger systems).
 ## type -> [level, rarity, radius_km]
 const META := {
-	"common": [1, "common", 20], "red_dwarf": [1, "common", 12], "rich": [1, "common", 20],
-	"verdant": [1, "uncommon", 20], "quiet_nebula": [1, "uncommon", 16],
-	"binary": [2, "common", 24], "wide_binary": [2, "uncommon", 28], "red_giant": [2, "common", 34],
-	"brown_dwarf": [2, "common", 16], "dwarf": [2, "uncommon", 14], "shattered": [2, "uncommon", 20],
-	"cepheid": [2, "uncommon", 30], "carbon_star": [2, "uncommon", 32], "protoplanetary": [2, "uncommon", 22],
-	"retrograde": [2, "rare", 20], "rogue": [2, "uncommon", 18], "boson": [2, "very_rare", 18], "dyson": [2, "rare", 22],
+	"common": [1, "common", 20], "rich": [1, "common", 20], "red_dwarf": [1, "common", 12],
+	"quiet_nebula": [1, "uncommon", 16], "binary": [1, "common", 24], "red_giant": [1, "common", 34],
+	"brown_dwarf": [2, "common", 16], "wide_binary": [2, "uncommon", 28], "dwarf": [2, "uncommon", 14],
+	"shattered": [2, "uncommon", 20], "cepheid": [2, "uncommon", 30], "carbon_star": [2, "uncommon", 32],
+	"protoplanetary": [2, "uncommon", 22], "rogue": [2, "uncommon", 18],
 	"flare": [3, "common", 14], "wolf_rayet": [3, "uncommon", 24], "nebula": [3, "uncommon", 22],
-	"planetary_nebula": [3, "uncommon", 22], "blue_giant": [3, "uncommon", 34], "derelict": [3, "rare", 20],
-	"tzo": [3, "very_rare", 55],
-	"pulsar": [4, "uncommon", 18], "black_widow": [4, "rare", 18], "magnetar": [4, "uncommon", 18],
-	"blackhole": [4, "uncommon", 20], "devourer": [4, "rare", 20], "binary_bh": [4, "very_rare", 22],
-	"microquasar": [4, "rare", 22], "white_hole": [4, "legendary", 18], "supernova": [4, "uncommon", 26],
-	"cataclysmic": [4, "uncommon", 18], "lbv": [4, "rare", 45], "kilonova": [4, "rare", 24],
-	"strange": [5, "very_rare", 14], "lone_bh": [5, "rare", 16],
+	"planetary_nebula": [3, "uncommon", 22], "blue_giant": [3, "uncommon", 34], "tzo": [3, "very_rare", 55],
+	"boson": [3, "very_rare", 18], "cataclysmic": [3, "uncommon", 18],
+	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [4, "uncommon", 20],
+	"white_hole": [4, "legendary", 18], "lbv": [4, "rare", 45], "microquasar": [4, "rare", 22],
+	"black_widow": [4, "rare", 18], "devourer": [4, "rare", 20], "binary_bh": [4, "very_rare", 22],
+	"strange": [5, "very_rare", 14], "merging_bh": [5, "very_rare", 22], "colliding_wind": [5, "rare", 30],
+	"lone_bh": [5, "never", 16],
 }
-const RARITY_WEIGHT := {"common": 10.0, "uncommon": 5.0, "rare": 2.0, "very_rare": 0.7, "legendary": 0.25}
-const RARITY_WORD := {"common": "Common", "uncommon": "Uncommon", "rare": "Rare", "very_rare": "Very rare", "legendary": "Legendary"}
+const RARITY_WEIGHT := {"common": 10.0, "uncommon": 5.0, "rare": 2.0, "very_rare": 0.7, "legendary": 0.25, "never": 0.0}
+const RARITY_WORD := {"common": "Common", "uncommon": "Uncommon", "rare": "Rare", "very_rare": "Very rare", "legendary": "Legendary", "never": "Only made in a match"}
 const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "PLAYABLE", "VERY DANGEROUS", "LETHAL"]
+
+
+## Start help for teams whose home is a rougher system (G, 2026-12-10):
+## [extra starting money share, extra spare ships, neighbours scouted].
+## Money alone does not fix every home: a dark or empty home gets spares
+## or scouting too. Lobby knob "home_boost" scales all of it.
+const HOME_HELP := {
+	"common": [0.0, 0, false], "rich": [0.0, 0, false], "red_dwarf": [0.1, 0, false],
+	"quiet_nebula": [0.35, 0, true], "binary": [0.05, 0, false], "red_giant": [0.1, 0, false],
+	"brown_dwarf": [0.3, 0, false], "wide_binary": [0.15, 0, false], "dwarf": [0.35, 1, false],
+	"shattered": [0.25, 1, false], "cepheid": [0.3, 0, false], "carbon_star": [0.3, 0, true],
+	"protoplanetary": [0.2, 1, false], "rogue": [0.45, 0, true],
+	"flare": [0.5, 1, false], "wolf_rayet": [0.5, 1, false], "nebula": [0.45, 0, true],
+	"planetary_nebula": [0.55, 1, false], "blue_giant": [0.6, 1, false], "tzo": [0.6, 1, true],
+	"boson": [0.5, 0, true], "cataclysmic": [0.65, 1, false],
+}
+
+
+static func home_help(type: String) -> Array:
+	return HOME_HELP.get(type, [0.0, 0, false])
 
 
 static func hostility(type: String) -> int:
@@ -471,7 +448,7 @@ static func radius_m(type: String) -> float:
 
 ## May a team start here? Levels 1-3, not the rarest kinds, not the ruins.
 static func home_ok(type: String) -> bool:
-	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and type != "derelict"
+	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"]
 
 
 const ROCK_KINDS := {
@@ -494,6 +471,7 @@ const ROCK_KINDS := {
 const RARE_MATTER := {
 	"heavy_metals": {"name": "Heavy metals", "line": "r-process gold and platinum: sells for a fortune."},
 	"neutronium": {"name": "Neutronium", "line": "Neutron-star crust: absurdly dense armour, rare parts."},
+	"axion_condensate": {"name": "Axion condensate", "line": "Boson-star field caught in a shield: rare parts, sells high."},
 	"strange_matter": {"name": "Strange matter", "line": "Quark matter: rare parts, huge prices. Needs a shield up to carry: unshielded it eats the hold."},
 }
 ## Material -> rock kinds that can hold it (pocket picks one).
@@ -567,16 +545,17 @@ const EFFECTS := {
 	"lbv":       {"name": "Giant eruptions", "line": "Random eruptions (30 s warning): a heat wall and flying rock through the whole system."},
 	"jets":      {"name": "Relativistic jets", "line": "Two jets sweep slowly around the poles: touching one is instant death."},
 	"hot_radiation": {"name": "Lethal radiation", "line": "Shields drain everywhere in the system; crew in rooms without shield cover take damage."},
-	"retrograde": {"name": "Retrograde worlds", "line": "Worlds orbit backwards during the match: moving obstacles."},
+	"retrograde": {"name": "Retrograde worlds", "line": "Worlds orbit backwards during the match (captured long ago): moving obstacles."},
 	"boson": {"name": "Boson star", "line": "An invisible, transparent mass at the centre: you can fly into it; its pull weakens toward the middle."},
+	"bosenova": {"name": "Bosenova", "line": "Now and then the boson star collapses and blasts outward (warned): be outside it."},
+	"inspiral": {"name": "Inspiral", "line": "The two holes merge this match: a warned gravitational-wave burst wrecks hulls system-wide, then the new hole drifts."},
 	"deep_pull": {"name": "Deep pull", "line": "The pull reaches across the whole system and grows fast near the hole."},
 	"gravity": {"name": "Gravity", "line": "Every star, world and moon pulls; idle ships drift in."},
 }
 
 ## Roll pool for one extra surprise feature in neutral systems (overload).
-const EXTRA_POOL := {"ion_storm": 6, "dust": 3, "comet": 3, "antimatter": 3, "dark_knot": 2, "radiation": 2, "nebula_dark": 2, "nebula_ion": 2, "cosmic_string": 1}
+const EXTRA_POOL := {"dyson_plates": 1, "derelict": 2, "ion_storm": 6, "dust": 3, "comet": 3, "antimatter": 3, "dark_knot": 2, "radiation": 2, "nebula_dark": 2, "nebula_ion": 2, "cosmic_string": 1}
 
-const HOME_KINDS := ["common", "rich", "verdant", "brown_dwarf", "red_giant"]
 
 ## Words for the tooltip.
 static func level(v: float, words: Array) -> String:

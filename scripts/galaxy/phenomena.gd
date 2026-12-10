@@ -87,6 +87,14 @@ const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
 const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
 const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
 const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
+const LONE_PULL := 40.0            # a lone black hole: m/s^2 everywhere, more than any engine (G: no way out)
+const GW_WARN := 30.0              # merging holes: the chirp warning
+const GW_PARTS := 14               # parts hit at the merger, at the centre (fewer far out)
+const GW_DAMAGE := 160.0
+const BOSENOVA_GAP := [220.0, 480.0]
+const BOSENOVA_WARN := 20.0
+const SEED_MINUTES := 7.0          # strange seed: minutes to convert a 20 km system (scales with size)
+const BOSON_POWER := 20.0          # shield HP/s per arc refilled inside a boson star
 const BOSON_R := 3000.0            # boson star: radius of its (invisible) mass
 const BOSON_G := 3.0               # m/s^2 at that radius, linear inside
 
@@ -230,7 +238,12 @@ func stars(s: Dictionary) -> Array:
 		st.kill *= k
 		st.heat *= k
 	if st.kind != "none":
-		if st.binary > 0.0:
+		if st.binary > 0.0 and merged(s):
+			var big := st.duplicate()
+			for k in ["r", "kill", "heat"]:
+				big[k] = float(st[k]) * 1.6   # the merged hole is heavier (less than 2x: mass radiated away)
+			out = [[s.offset + Gen.binary_pos(s, now)[0], big]]
+		elif st.binary > 0.0:
 			var bp: Array = Gen.binary_pos(s, now)
 			out = [[s.offset + bp[0], st], [s.offset + bp[1], st]]
 		else:
@@ -250,11 +263,101 @@ func devoured(s: Dictionary) -> bool:
 	return s.has("devour_at") and clock() >= float(s.devour_at)
 
 
-## The type's effects now (a devoured system gains the deep pull).
+## Merging black holes: true once the two became one.
+func merged(s: Dictionary) -> bool:
+	return s.has("merge_at") and clock() >= float(s.merge_at)
+
+
+## Devourer: share of its meal still left (1 at the start, 0 = lone hole).
+func meal_left(s: Dictionary) -> float:
+	if not s.has("devour_at"):
+		return 1.0
+	var now := clock()
+	var total := 0.0
+	var left := 0.0
+	for f in s.features:
+		if f.kind == "companion":
+			var m := pow(float(f.radius), 3.0)
+			total += m
+			if now < float(f.t_end):
+				left += m * (1.0 - 0.5 * clampf(now / float(f.t_end), 0.0, 1.0))
+	for p in s.planets:
+		if p.size() >= 5:
+			var m := pow(float(p[1]), 3.0)
+			total += m
+			if not Gen.planet_consumed(p, now):
+				left += m * (1.0 - 0.5 * clampf(now / float(p[4].t_end), 0.0, 1.0))
+	return left / maxf(total, 1.0) if total > 0.0 else 0.0
+
+
+## Strange seed (rare tech, G): converts a whole system into strange matter
+## in about 7 minutes (bigger systems take longer). 0..1, or -1 if none.
+func seed_progress(s: Dictionary) -> float:
+	var sd: Dictionary = seeds.get(s.id, {})
+	if sd.is_empty():
+		return -1.0
+	return clampf((clock() - float(sd.at)) / float(sd.dur), 0.0, 1.0)
+
+
+## Host: a strange seed went off in a system (the item's weapon calls this).
+func seed_system(sys: int, team := -1) -> void:
+	if not multiplayer.is_server() or seeds.has(sys):
+		return
+	var s: Dictionary = galaxy.system(sys)
+	var dur := SEED_MINUTES * 60.0 * clampf(Gen.radius_of(s) / 20000.0, 0.7, 1.5)
+	_sync_seed.rpc(sys, clock(), dur, team)
+	arena.log_event("strange_seed", {"system": s.name, "team": team, "minutes": dur / 60.0})
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_seed(sys: int, at: float, dur: float, team: int) -> void:
+	seeds[sys] = {"at": at, "dur": dur, "team": team}
+	if team >= 0:
+		seed_seen["%d:%d" % [team, sys]] = true
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_seed_seen(key: String) -> void:
+	seed_seen[key] = true
+
+
+## Host: who has noticed a converting system: everyone once its star has
+## turned (60%), else a team once one of its ships is there.
+func _step_seeds() -> void:
+	for sys in seeds:
+		var s: Dictionary = galaxy.system(sys)
+		var p := seed_progress(s)
+		var teams: Array = []
+		if p >= 0.6:
+			teams = range(int(galaxy.data.teams))
+		else:
+			for ship in _ships_in(s):
+				if ship.team >= 0 and not ship.team in teams:
+					teams.append(ship.team)
+		for t in teams:
+			var key := "%d:%d" % [t, sys]
+			if seed_seen.has(key):
+				continue
+			_sync_seed_seen.rpc(key)
+			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d%%)" if p >= 0.6 else "Our ships see %s turning into strange matter (%d%%)") % [s.name, int(p * 100.0)]
+			for peer in arena.crew:
+				if arena.crew[peer].team == t:
+					arena._tile_notice_to(peer, "STRANGE MATTER", text)
+
+
+## The type's effects now (a devoured system gains the deep pull; a seeded
+## one gains the strangelet wind once its star has turned, bursts at the end).
 func effects(s: Dictionary) -> Array:
 	var e: Array = ST.T[s.type].effects
 	if devoured(s):
-		e = e + ["deep_pull"]
+		e = e + ["deep_pull", "lone"]
+	elif s.type == "lone_bh":
+		e = e + ["lone"]
+	var sp := seed_progress(s)
+	if sp >= 0.6 and not "strangelets" in e:
+		e = e + ["strangelets"]
+	if sp >= 1.0 and not "strange_bursts" in e:
+		e = e + ["strange_bursts"]
 	return e
 
 
@@ -370,6 +473,7 @@ func sight_limit(to: Vector3) -> float:
 
 func step(delta: float) -> void:
 	var now := clock()
+	_step_seeds()
 	for s in galaxy.data.systems:
 		_step_events(s, now)
 	for id in arena.ships:
@@ -406,14 +510,19 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			return
 	if "pull" in fx and d > 1.0:
 		var pull := BLACKHOLE_PULL * (1000.0 / maxf(d, 400.0)) ** 2
-		if Gen.star_of(s).binary > 0.0:
+		if Gen.star_of(s).binary > 0.0 and not merged(s):
 			# Two holes: each pulls from where it is now (safe paths move).
 			for sp in stars(s):
 				var to: Vector3 = sp[0] - ship.global_position
 				var dh := maxf(to.length(), 400.0)
 				ship.velocity += to.normalized() * BLACKHOLE_PULL * 0.6 * (1000.0 / dh) ** 2 * delta
 		else:
-			ship.velocity -= local.normalized() * pull * delta
+			var hp0: Vector3 = stars(s)[0][0] - s.offset if not stars(s).is_empty() else Vector3.ZERO
+			var to_h: Vector3 = hp0 - local
+			ship.velocity += to_h.normalized() * BLACKHOLE_PULL * (1000.0 / maxf(to_h.length(), 400.0)) ** 2 * delta
+	if "lone" in fx and d > 1.0:
+		# G: whoever ends up here is caught: the pull beats any engine.
+		ship.velocity -= local.normalized() * LONE_PULL * delta
 	if "deep_pull" in fx and d > 1.0:
 		# Nothing left to orbit: the pull reaches every corner of the system.
 		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 / maxf(d, 500.0)) ** 1.5
@@ -543,6 +652,12 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 				harvest = gl[2]
 	for f in s.features:
 		_feature_tick(ship, s, local, f, dt)
+	if "boson" in t.effects and local.length() < BOSON_R and ship.shield_hp > 0.0:
+		# Inside the boson star a raised shield turns the field into power.
+		for a in ship.shield_arc_hp.size():
+			if ship.shield_arc_hp[a] > 0.0:
+				ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + BOSON_POWER * dt)
+		ship.set_meta("boson_power", float(ship.get_meta("boson_power", 0.0)) + dt)
 	if "radiation" in t.effects and local.length() < RADIATION_RANGE:
 		_drain_shields(ship, RADIATION_SHIELD * dt)
 	if "hot_radiation" in t.effects:
@@ -556,8 +671,9 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			ship.set_meta("last_harm", "was torn by the shock shell")
 			_hit_random(ship, 3, 70.0)
 			_notice(ship, "SHOCK SHELL", "The supernova's shock front tore through the hull")
-	if "strangelets" in t.effects and not bench_no_wind:
-		_strangelets(ship, s.offset, STRANGE_WIND, dt)
+	if "strangelets" in effects(s) and not bench_no_wind:
+		var sp := seed_progress(s)
+		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt)
 	if harvest_frac > 0.1 and not harvest.is_empty():
 		_harvest(ship, harvest, harvest_frac)
 	_contain(ship, dt)
@@ -970,10 +1086,22 @@ func _step_events(s: Dictionary, now: float) -> void:
 		_event(s, "erupt", now, ERUPT_GAP, ERUPT_WARN, "ERUPTION", "The white hole erupts in %d s: rocks incoming, free material after")
 	if "novae" in t.effects:
 		_event(s, "nova", now, NOVA_GAP, NOVA_WARN, "NOVA", "Nova in %d s: get behind a planet")
-	if "strange_bursts" in t.effects:
+	if "strange_bursts" in effects(s):
 		_event(s, "sburst", now, STRANGE_BURST_GAP, STRANGE_BURST_WARN, "STRANGELET BURST", "Strangelet burst in %d s: face the star with a strong shield or hide behind a planet")
 	if "lbv" in t.effects:
 		_event(s, "lbv", now, LBV_GAP, LBV_WARN, "GIANT ERUPTION", "The hypergiant erupts in %d s: hide behind a planet or leave")
+	if "bosenova" in t.effects:
+		_event(s, "bosenova", now, BOSENOVA_GAP, BOSENOVA_WARN, "BOSENOVA", "The boson star collapses in %d s: get out of it")
+	if s.has("merge_at"):
+		var key := "%d:merge" % s.id
+		if not _events.has(key) and now >= float(s.merge_at) - GW_WARN:
+			_events[key] = {"warned": true}
+			for peer in arena.crew:
+				arena._tile_notice_to(peer, s.name.to_upper(), "The black holes in %s merge in %d s: a gravitational-wave burst will wreck hulls there" % [s.name, int(GW_WARN)])
+			_alert.rpc(s.id, "merge", GW_WARN)
+		if _events.has(key) and not _events[key].has("done") and now >= float(s.merge_at):
+			_events[key]["done"] = true
+			_merger(s)
 	_step_consumption(s, now)
 	for f in s.features:
 		if f.kind == "gas_flash":
@@ -1001,6 +1129,8 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 				_quake(s)
 			"erupt":
 				_erupt(s)
+			"bosenova":
+				_bosenova(s)
 			"gasflash":
 				_gas_flash(s)
 			"nova":
@@ -1109,6 +1239,8 @@ func _erupt(s: Dictionary) -> void:
 ## Black holes eating worlds and stars: when one is torn apart, a flash, a
 ## debris storm and free matter for whoever is close (host).
 var _eaten: Dictionary = {}
+var seeds: Dictionary = {}         # sys -> {at, dur, team}: strange seeds converting a system (synced)
+var seed_seen: Dictionary = {}     # "team:sys" -> true: that team knows (an ally saw it, or the star turned)
 
 func _step_consumption(s: Dictionary, now: float) -> void:
 	for i in s.planets.size():
@@ -1127,6 +1259,36 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 		arena.log_event("devoured", {"system": s.name})
 		for peer in arena.crew:
 			arena._tile_notice_to(peer, s.name.to_upper(), "Nothing is left but the black hole: %s is now a lone black hole. Its pull reaches the whole system" % s.name)
+
+
+## Bosenova: the boson star collapses and blasts outward; inside = torn apart.
+func _bosenova(s: Dictionary) -> void:
+	_fx.rpc(3, s.offset, Vector3(BOSON_R, 0, 0))
+	for ship in _ships_in(s):
+		var to: Vector3 = ship.global_position - s.offset
+		var d := to.length()
+		if d < BOSON_R * 1.1:
+			ship.set_meta("last_harm", "was torn apart by a bosenova")
+			var k := clampf(1.0 - d / (BOSON_R * 1.1), 0.25, 1.0)
+			_hit_random(ship, int(4 + 10 * k), 220.0 * k)
+			ship.velocity += to.normalized() * 50.0 * k
+			arena.log_event("bosenova_hit", {"ship": ship.display_name(), "team": ship.team})
+
+
+## Merging black holes: the gravitational-wave burst stretches and squeezes
+## every hull in the system (shields do not stop it; distance does).
+func _merger(s: Dictionary) -> void:
+	arena.log_event("bh_merger", {"system": s.name})
+	_fx.rpc(4, s.offset, Vector3(s.id, 2.0, 0))
+	for peer in arena.crew:
+		arena._tile_notice_to(peer, s.name.to_upper(), "The black holes merged: one heavier hole now drifts across %s" % s.name)
+	var R := Gen.radius_of(s)
+	for ship in _ships_in(s):
+		var d: float = (ship.global_position - s.offset).length()
+		var k := clampf(1.0 - d / R, 0.1, 1.0)
+		ship.set_meta("last_harm", "was torn by gravitational waves")
+		_hit_random(ship, maxi(1, int(GW_PARTS * k)), GW_DAMAGE * k)
+		arena.log_event("gw_hit", {"ship": ship.display_name(), "team": ship.team, "k": k})
 
 
 func _torn_apart(s: Dictionary, at: Vector3, r: float, text: String) -> void:
