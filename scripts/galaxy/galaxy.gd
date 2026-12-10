@@ -227,22 +227,19 @@ func _build() -> void:
 
 
 func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
-	var mats := {}
 	for r in s.rocks:
 		var world: Vector3 = s.offset + r[0]
 		arena.rocks.append([world, r[1]])
 		arena.rock_info.append({"system": s.id, "material": r[2], "amount": r[3], "max_amount": r[3],
 			"size": r[4], "pocket": r[5], "kind": "rock"})
-		var node: MeshInstance3D = null
+		var node: Node3D = null
 		if not headless:
-			node = MeshInstance3D.new()
-			node.mesh = _rock_mesh()
-			node.scale = Vector3.ONE * r[1]
+			# Sculpted rock models (art), each one different: variant, turn and
+			# tint come from its position; Lumen/exotics carry crystals.
+			var rs := int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
+			var tint: Color = Color("6f6860").lerp(MAT_TINT.get(r[2], Color("6d6258")), 0.3)
+			node = WorldArt.rock(r[1], rs, tint, r[2] in ["lumen", "exotics"])
 			node.position = s.offset + r[0]
-			node.rotation = Vector3(fmod(r[0].x, TAU), fmod(r[0].z, TAU), 0)
-			if not mats.has(r[2]):
-				mats[r[2]] = _rock_material(r[2])
-			node.material_override = mats[r[2]]
 			root.add_child(node)
 		arena.rock_nodes.append(node)
 	# Planets block flight and shots like huge rocks, but hold nothing.
@@ -312,12 +309,11 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		beam.add_child(warn)
 		root.add_child(beam)
 		_pulsar_nodes[s.id] = beam
-	# Planets: big matte spheres with a soft rim.
+	# Planets
 	for p in s.planets:
-		var prng := RandomNumberGenerator.new()
-		prng.seed = p[2]
-		var col := Color.from_hsv(prng.randf(), prng.randf_range(0.1, 0.3), prng.randf_range(0.25, 0.45))
-		var pl := _sphere(p[1], col, 0.0)
+		# Real worlds (art): gas giants, rocky, ice, lava; air and rings.
+		var to_star: Vector3 = -(p[0] as Vector3).normalized() if (p[0] as Vector3).length() > 1.0 else Vector3.UP
+		var pl := WorldArt.planet(p[1], p[2], to_star)
 		pl.position = p[0]
 		root.add_child(pl)
 	# Gas clouds: soft amber volumes (Volatiles).

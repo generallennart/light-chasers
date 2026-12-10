@@ -11,6 +11,9 @@ class_name WorldArt
 
 const SKY_SHADER := preload("res://assets/shaders/space_sky.gdshader")
 const VORTEX := preload("res://assets/shaders/jump_vortex.gdshader")
+const PLANET := preload("res://assets/shaders/planet.gdshader")
+const PLANET_ATMO := preload("res://assets/shaders/planet_atmo.gdshader")
+const PLANET_RING := preload("res://assets/shaders/planet_ring.gdshader")
 const ROCK_DIR := "res://assets/models/rocks/"
 const ROCK_VARIANTS := 8
 ## Lumen crystal colour (clarity-checked resource palette).
@@ -348,3 +351,69 @@ static func populate_rocks(parent: Node, rocks: Array, mood_name := "common", se
 		parent.add_child(r)
 		out.append(r)
 	return out
+
+
+
+## A planet you can fly past (galaxy): procedural surface by kind (gas
+## giant, rocky, ice, lava), an atmosphere limb, and rings on some gas
+## giants. radius in metres; light_dir = towards the star (world).
+static func planet(radius: float, seed: int, light_dir := Vector3.UP) -> Node3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var root := Node3D.new()
+	root.name = "Planet"
+	var kinds := [0, 0, 1, 1, 2, 3]
+	var kind: int = kinds[rng.randi() % kinds.size()]
+	var palettes := {
+		0: [[Color("c9a77a"), Color("7a5a3c"), Color("b0623a")], [Color("b8c4cc"), Color("6c7f8f"), Color("3f5a78")], [Color("d8c9a0"), Color("9a8152"), Color("6e4a2e")]],
+		1: [[Color("8a7a5c"), Color("5c5444"), Color("2a4a66")], [Color("7a6650"), Color("4f4438"), Color("3a5a4a")], [Color("9a6a48"), Color("5a3e2c"), Color("2e3e52")]],
+		2: [[Color("d8e2ea"), Color("9fb2c2"), Color("5a7a98")]],
+		3: [[Color("5a4a40"), Color("2a201c"), Color("ff6a20")]],
+	}
+	var pal: Array = palettes[kind][rng.randi() % palettes[kind].size()]
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 96
+	sm.rings = 48
+	var body := MeshInstance3D.new()
+	body.mesh = sm
+	var mat := ShaderMaterial.new()
+	mat.shader = PLANET
+	mat.set_shader_parameter("kind", kind)
+	mat.set_shader_parameter("col_a", pal[0])
+	mat.set_shader_parameter("col_b", pal[1])
+	mat.set_shader_parameter("col_c", pal[2])
+	mat.set_shader_parameter("seed", rng.randf() * 50.0)
+	mat.set_shader_parameter("spin", rng.randf_range(0.002, 0.01))
+	mat.set_shader_parameter("light_dir", light_dir.normalized())
+	body.material_override = mat
+	body.scale = Vector3.ONE * radius
+	root.add_child(body)
+	if kind != 3 or rng.randf() < 0.5:
+		var atmo := MeshInstance3D.new()
+		atmo.mesh = sm
+		var am := ShaderMaterial.new()
+		am.shader = PLANET_ATMO
+		var tint: Color = {0: Color(0.9, 0.75, 0.55), 1: Color(0.45, 0.65, 1.0), 2: Color(0.6, 0.8, 1.0), 3: Color(1.0, 0.45, 0.2)}[kind]
+		am.set_shader_parameter("tint", tint)
+		am.set_shader_parameter("light_dir", light_dir.normalized())
+		atmo.material_override = am
+		atmo.scale = Vector3.ONE * radius * 1.035
+		root.add_child(atmo)
+	if kind == 0 and rng.randf() < 0.55:
+		var ring := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(2.0, 2.0)
+		q.orientation = PlaneMesh.FACE_Y
+		ring.mesh = q
+		var rm := ShaderMaterial.new()
+		rm.shader = PLANET_RING
+		rm.set_shader_parameter("col", (pal[0] as Color).lerp(Color(0.8, 0.78, 0.72), 0.4))
+		rm.set_shader_parameter("seed", rng.randf() * 40.0)
+		ring.material_override = rm
+		ring.scale = Vector3.ONE * radius * rng.randf_range(2.0, 2.6)
+		ring.rotation = Vector3(rng.randf_range(-0.45, 0.45), 0, rng.randf_range(-0.45, 0.45))
+		root.add_child(ring)
+	root.rotation.z = rng.randf_range(-0.35, 0.35)
+	return root
