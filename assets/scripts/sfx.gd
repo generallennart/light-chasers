@@ -133,7 +133,7 @@ static func stream(name: String) -> AudioStream:
 			if not ResourceLoader.exists(path):
 				break
 			var s: AudioStream = load(path)
-			if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space"):
+			if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space" or name.begins_with("sp_infall")):
 				s = s.duplicate()
 				s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 				s.loop_begin = 0
