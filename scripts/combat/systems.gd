@@ -467,9 +467,11 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var blocked := false
 	var mult := 1.0
 	if t and (t.team != s.team or Gunnery.friendly_fire()):
-		var entry: Vector3 = t.global_position - dir * t.shield_radius()
-		var arc: int = t.shield_arc_for(entry)
+		var entry: Vector3 = aim_point
+		var hsb: Array = t.shield_blocks(muzzle, aim_point + dir * t.radius)
+		var arc: int = hsb[0].arc if not hsb.is_empty() else -1
 		if arc >= 0:
+			entry = hsb[0].point
 			var layers: int = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
 			t.damage_shield(Defs.SHIELD_LAYER, arc)
 			arena._impact.rpc(entry, arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
@@ -583,8 +585,10 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 		var t = hit[0]
 		end = hit[1]
 		if t.team != s.team or Gunnery.friendly_fire():
-			var arc: int = t.shield_arc_for(hit[1])
-			if arc >= 0:
+			var bsb: Array = t.shield_blocks(muzzle, hit[1] + dir * (t.radius * 2.0 + 2.0))
+			var arc: int = bsb[0].arc if not bsb.is_empty() else -1
+			if arc >= 0 and t.raycast_module(hit[1], bsb[0].point) < 0:
+				end = bsb[0].point
 				t.damage_shield(dps * w.dmg_vs_shield * delta, arc)
 			else:
 				var m: int = t.raycast_module(hit[1], hit[1] + dir * (t.radius * 2.0 + 2.0))

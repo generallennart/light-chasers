@@ -124,6 +124,9 @@ var shield_hit_time := -10.0
 var shield_mods: PackedInt32Array = []
 var shield_arc_hp: PackedFloat32Array = []
 var _arc_delay: PackedFloat32Array = []
+## Whole seconds left until each broken shield reboots (0 = up or not
+## rebooting), synced; read with shield_reboot_left(a).
+var reboot_bytes: PackedByteArray = []
 ## Interior state packed for the network (a dictionary each was too big).
 var air_bytes: PackedByteArray = []:
 	set(v):
@@ -444,7 +447,7 @@ func _paint(i: int) -> void:
 		m.emission = Color(1.0, 0.3, 0.05)
 		m.emission_energy_multiplier = 0.15
 		m.next_pass = null
-		node.scale = Vector3.ONE * 0.72
+		node.scale = Vector3.ONE * 0.5   # a charred stub: the part itself flew off (_shed_shard)
 		Art.set_wrecked(_parts[i], true)
 		return
 	if ShipSystems.disabled(self, i):
@@ -535,7 +538,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end"]:
 		cfg.add_property(NodePath("." + p))
@@ -726,6 +729,8 @@ func health_fraction() -> float:
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
+	if value <= 0.0 and hp[i] > 0.0 and not ghost[i]:
+		_shed_shard(i)
 	hp[i] = value
 	if value > 0.0 and ghost[i]:
 		ghost[i] = 0  # The crew built it.
@@ -820,6 +825,11 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		shield_max += amax
 		_arc_delay[a] -= delta
+		var rb: int = clampi(ceili(_arc_delay[a]), 0, 255) if shield_arc_hp[a] <= 0.0 else 0
+		if reboot_bytes.size() != shield_mods.size():
+			reboot_bytes.resize(shield_mods.size())
+		if reboot_bytes[a] != rb:
+			reboot_bytes[a] = rb
 		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < amax:
 			# Regeneration spends the generator's own battery (Supply).
 			var regen: float = Supply.shield_draw(self, shield_mods[a], minf(float(sdef.regen) * delta, amax - shield_arc_hp[a]))
@@ -1400,7 +1410,26 @@ func _unpack_doors() -> void:
 
 
 func shield_radius() -> float:
-	return radius + CELL
+	var r := radius + CELL
+	for a in shield_mods.size():
+		r = maxf(r, cell_pos(shield_mods[a]).length() + shield_reach(a))
+	return r
+
+
+## World point where a segment first reaches a live part's outer face, or
+## null. Sets last_ray_cell like raycast_module.
+func hull_entry(from: Vector3, to: Vector3):
+	var m := raycast_module(from, to)
+	if m < 0:
+		return null
+	var inv := global_transform.affine_inverse()
+	var a: Vector3 = inv * from
+	var b: Vector3 = inv * to
+	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
+	var hit = box.intersects_segment(a, b)
+	if hit == null:
+		hit = box.get_center() if box.has_point(a) == false else a
+	return global_transform * hit
 
 
 ## Finds the alive module cell hit by a segment (world space), or -1.
@@ -1436,8 +1465,13 @@ func damage_shield(amount: float, arc := -1) -> void:
 		arc = 0
 	if arc >= shield_arc_hp.size():
 		return
+	var was: float = shield_arc_hp[arc]
 	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
 	_arc_delay[arc] = maxf(_arc_delay[arc], float(Defs.MODULES[types[shield_mods[arc]]].regen_delay) if arc < shield_mods.size() else Defs.MODULES.shield.regen_delay)
+	# Cosmoteer: a shield broken under focused fire collapses and stays down
+	# while it reboots, then regrows from nothing (vision 2026-12-09).
+	if was > 0.0 and shield_arc_hp[arc] <= 0.0:
+		_arc_delay[arc] = maxf(_arc_delay[arc], Defs.SHIELD_REBOOT_TIME)
 	last_hit = Time.get_ticks_msec() / 1000.0
 	shield_hp = 0.0
 	for v in shield_arc_hp:
@@ -1510,24 +1544,66 @@ func arc_dir(a: int) -> Vector3:
 	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
 
 
-## The shield arc that covers a point (world space), or -1. With min_frac,
-## only arcs at least that strong count (pods slip through weak ones).
-func shield_arc_for(world: Vector3, min_frac := 0.0) -> int:
+## Shields are physical (Cosmoteer): generator a projects a spherical cap of
+## radius shield_reach(a) around its own centre, shield_half(a) degrees either
+## side of arc_dir(a). Parts outside the cap are bare.
+## Seconds until broken shield arc a comes back (whole seconds, synced);
+## 0 when it is up or simply recharging.
+func shield_reboot_left(a: int) -> float:
+	return float(reboot_bytes[a]) if a < reboot_bytes.size() else 0.0
+
+
+func shield_reach(a: int) -> float:
+	return float(Defs.MODULES[types[shield_mods[a]]].get("reach", 6.0)) * CELL
+
+
+func shield_half(a: int) -> float:
+	return float(Defs.MODULES[types[shield_mods[a]]].get("arc_half", 45.0))
+
+
+## Every shield surface a segment (world) crosses from outside, nearest
+## first: [{arc, point, t}]. min_frac: only arcs at least that strong.
+func shield_blocks(from: Vector3, to: Vector3, min_frac := 0.0) -> Array:
+	var out := []
 	if not alive:
-		return -1
-	var local := global_transform.affine_inverse() * world
-	local.y *= 0.3   # cones are generous up and down
-	var dir := local.normalized()
-	var best := -1
-	var best_dot := cos(deg_to_rad(Defs.SHIELD_ARC_DEG))
+		return out
+	var inv := global_transform.affine_inverse()
+	var a0: Vector3 = inv * from
+	var a1: Vector3 = inv * to
+	var seg := a1 - a0
+	var slen := seg.length()
+	if slen < 0.0001:
+		return out
+	var dv := seg / slen
 	for a in shield_mods.size():
-		if shield_arc_hp[a] <= 1.0 or shield_arc_hp[a] < min_frac * Defs.MODULES.shield.shield_hp:
+		if hp[shield_mods[a]] <= 0.0 or shield_arc_hp[a] <= 1.0 or shield_arc_hp[a] < min_frac * arc_max(a):
 			continue
-		var d := arc_dir(a).dot(dir)
-		if d >= best_dot:
-			best_dot = d
-			best = a
-	return best
+		var c: Vector3 = cell_pos(shield_mods[a])
+		var r := shield_reach(a)
+		var oc := a0 - c
+		if oc.length() <= r:
+			continue   # starts inside the bubble: shields stop shots from outside only
+		var bq := oc.dot(dv)
+		var disc := bq * bq - (oc.length_squared() - r * r)
+		if disc < 0.0:
+			continue
+		var t := -bq - sqrt(disc)
+		if t < 0.0 or t > slen:
+			continue
+		var pt := a0 + dv * t
+		if rad_to_deg(arc_dir(a).angle_to((pt - c).normalized())) > shield_half(a):
+			continue
+		out.append({"arc": a, "point": global_transform * pt, "t": t})
+	out.sort_custom(func(x, y): return x.t < y.t)
+	return out
+
+
+## The first shield a straight line from a world point to this ship's centre
+## (or to "to") would run into, or -1. Callers ask "does a shield stand
+## between me and them?".
+func shield_arc_for(world: Vector3, min_frac := 0.0, to = null) -> int:
+	var b := shield_blocks(world, global_position if to == null else to, min_frac)
+	return b[0].arc if not b.is_empty() else -1
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -1552,6 +1628,171 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 			# Small parts that pop (G: thrusters "mildly prone to popping").
 			_blast(i, 1.1, Defs.MODULES[types[i]].pop_damage, arena)
 		ShipSystems.on_part_destroyed(self, i, arena)
+		break_off_loose(arena, i)
+
+
+# --- Breaking apart (Cosmoteer) --------------------------------------------------
+
+## Speed (m/s) a broken-off section drifts away from its ship at, plus spin.
+const BREAK_DRIFT := 3.0
+const BREAK_SPIN := 0.5
+
+
+## True when part j is built and working (it holds the ship together).
+func _holds(j: int) -> bool:
+	return j >= 0 and hp[j] > 0.0 and not ghost[j]
+
+
+## Live parts touching part i (sharing a cell face).
+func touching(i: int) -> Array:
+	var out := []
+	for p in cells_of(i):
+		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+			var j: int = cell_owner.get(p + dv, -1)
+			if j != i and _holds(j) and not out.has(j):
+				out.append(j)
+	return out
+
+
+## Groups of live parts joined face to face: [[part indices], ...].
+func part_groups() -> Array:
+	var seen := {}
+	var groups := []
+	for i in types.size():
+		if not _holds(i) or seen.has(i):
+			continue
+		var g := [i]
+		seen[i] = true
+		var k := 0
+		while k < g.size():
+			for j in touching(g[k]):
+				if not seen.has(j):
+					seen[j] = true
+					g.append(j)
+			k += 1
+		groups.append(g)
+	return groups
+
+
+## Host, after a part is destroyed: as in Cosmoteer, every section no longer
+## joined through live parts to the main body (the biggest group with a
+## working helm, bridge or command deck) breaks away and drifts off as a
+## wreck that can be salvaged. Its slots stay on the ship as blueprint
+## (ghost) parts the crew can rebuild. Shooting out the parts that hold a
+## ship together is a real tactic (G 2026-12-09).
+func break_off_loose(arena: Node, lost := -1) -> void:
+	if not alive or not multiplayer.is_server():
+		return
+	# Only groups the lost part used to join can have come loose now (a
+	# design half-printed with blueprint gaps is left alone).
+	var near := {}
+	if lost >= 0:
+		for p in cells_of(lost):
+			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+				var j: int = cell_owner.get(p + dv, -1)
+				if j != lost and _holds(j):
+					near[j] = true
+	var groups := part_groups()
+	if groups.size() < 2:
+		return
+	var main := -1
+	for gi in groups.size():
+		var brain := false
+		for j in groups[gi]:
+			if Defs.family(types[j]) in Defs.BRAINS:
+				brain = true
+				break
+		if brain and (main < 0 or groups[gi].size() > groups[main].size()):
+			main = gi
+	if main < 0:
+		return   # no brain left: the ship is going anyway
+	for gi in groups.size():
+		if gi == main:
+			continue
+		var g: Array = groups[gi]
+		if lost >= 0:
+			var touched := false
+			for j in g:
+				if near.has(j):
+					touched = true
+					break
+			if not touched:
+				continue
+		var centre := Vector3.ZERO
+		for j in g:
+			centre += cell_pos(j)
+		centre /= float(g.size())
+		var out_dir: Vector3 = (global_basis * centre).normalized() if centre.length() > 0.1 else Vector3.UP
+		var vel: Vector3 = velocity + out_dir * BREAK_DRIFT * randf_range(0.7, 1.3)
+		var spin: Vector3 = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * BREAK_SPIN * randf_range(0.4, 1.0)
+		var wid := -1
+		var world_c: Vector3 = global_transform * centre
+		if Economy.current:
+			var pool := {}
+			for j in g:
+				EconDefs.add_to(pool, EconDefs.part_cost(types[j]))
+			var ext := 0.0
+			for j in g:
+				ext = maxf(ext, cell_pos(j).distance_to(centre))
+			wid = Economy.current.add_wreck(WreckChunk.rest_point(world_c, vel), ext + CELL, pool, team, null, false)
+		arena.log_event("broke_off", {"ship": display_name(), "parts": g.size()})
+		_break_away.rpc(PackedInt32Array(g), wid, vel, spin)
+
+
+## Every peer: the parts of group g leave the ship as one drifting chunk
+## (their own models), and their slots become blueprint parts.
+@rpc("authority", "call_local", "reliable")
+func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> void:
+	if _meshes.size() == types.size() and arena_node and DisplayServer.get_name() != "headless":
+		var centre := Vector3.ZERO
+		for j in g:
+			centre += cell_pos(j)
+		centre /= float(g.size())
+		var chunk := WreckChunk.new()
+		chunk.name = "Chunk"
+		arena_node._fx_root.add_child(chunk)
+		chunk.global_transform = global_transform * Transform3D(Basis.IDENTITY, centre)
+		for j in g:
+			var piece: Node3D = _meshes[j].duplicate()
+			piece.position = cell_pos(j) - centre
+			chunk.add_child(piece)
+		chunk.vel = vel
+		chunk.spin = spin
+		chunk.start()
+		if wid >= 0 and Economy.current and Economy.current.view:
+			Economy.current.view._wreck_nodes[wid] = chunk
+		elif wid >= 0:
+			pass
+		else:
+			chunk.life = 90.0
+			chunk.fade_time = 6.0
+	for j in g:
+		ghost[j] = 1
+		hp[j] = 0.0
+		if j < _mats.size():
+			_paint(j)
+
+
+## Every peer, when part i is destroyed: its model flies off the hull as a
+## tumbling, burnt shard (the slot keeps a charred stub to repair), so the
+## ship visibly comes apart during the fight instead of all at the end.
+func _shed_shard(i: int) -> void:
+	if i >= _meshes.size() or arena_node == null or DisplayServer.get_name() == "headless":
+		return
+	var shard := WreckChunk.new()
+	arena_node._fx_root.add_child(shard)
+	shard.global_transform = _meshes[i].global_transform
+	var piece: Node3D = _meshes[i].duplicate()
+	piece.transform = Transform3D.IDENTITY
+	piece.scale = Vector3.ONE * 0.8
+	shard.add_child(piece)
+	var out_dir: Vector3 = (global_basis * cell_pos(i)).normalized() if cell_pos(i).length() > 0.1 else global_basis.y
+	shard.vel = velocity + (out_dir + Vector3(randf_range(-0.4, 0.4), randf_range(-0.2, 0.6), randf_range(-0.4, 0.4))).normalized() * randf_range(5.0, 9.0)
+	shard.spin = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(1.5, 3.5)
+	shard.drag = 0.25
+	shard.life = 7.0
+	shard.fade_time = 2.0
+	shard.start()
 
 
 ## A dying reactor explodes and wrecks what is around it.

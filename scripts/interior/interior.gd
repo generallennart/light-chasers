@@ -255,7 +255,22 @@ static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 	var to := tile_center(n)
 	to.x = from.x
 	to.z = from.z
-	return to if can_stand(s, to) else tile_center(n)
+	if can_stand(s, to):
+		return to
+	# A machine stands right above/below the ladder: step off at the nearest
+	# open spot of that tile (QA r4: the climb failed or put you in a wall).
+	var best := from
+	var best_d := INF
+	var c := tile_center(n)
+	var steps := 7
+	for ix in steps:
+		for iz in steps:
+			var p := c + Vector3((ix / float(steps - 1) - 0.5) * TILE * 0.9, 0, (iz / float(steps - 1) - 0.5) * TILE * 0.9)
+			var d := Vector2(p.x - from.x, p.z - from.z).length()
+			if d < best_d and tile_of(p) == n and can_stand(s, p):
+				best_d = d
+				best = p
+	return best
 
 
 ## A ladder: a built deck hatch (or one tall part) joins t and the tile above/below.
@@ -429,6 +444,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var holding: String = item.get("kind", "")
 	var econ: Storage = Storage.current
 	var order := []
+	var broken_sink := -1
 	for i in s.cells.size():
 		if in_reach(s, local, i):
 			order.append([_reach_dist(s, local, i), i])
@@ -441,6 +457,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# Energy sinks: per-system batteries (weapons thread) answer
 			# cell_sink_wants(i); until then the shared gun / shield banks.
 			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
+			if not ok and wants and broken_sink < 0:
+				broken_sink = i
 			if ok and wants:
 				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
 			# Arms not full: more batteries from the reactor (G answer 9).
@@ -467,6 +485,10 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+	if carrying and broken_sink >= 0:
+		# QA r4: a broken part takes no battery; say why instead of the
+		# generic "walk to ..." line.
+		return {"do": "", "module": -1, "broken": broken_sink, "hold": false, "text": "The %s is BROKEN: hold {fix} to repair it, then plug the battery in" % module_label(Defs.family(s.types[broken_sink])).get_slice("\n", 0)}
 	if carrying:
 		var n: int = c.get("carry", 0)
 		return {"do": "", "module": -1, "hold": false, "text": ("CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY") + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
@@ -729,12 +751,38 @@ func set_detail(tier: int) -> void:
 ## (+z) wall, clear of machinery (back), console (right-middle) and floor
 ## icon (front-left). Returns [offset from the tile's floor centre, rails along x].
 func _ladder_spot(lower: Vector3i) -> Array:
+	return ladder_spot_of(ship, lower)
+
+
+## Where the ladder of tile `lower` stands (offset from the tile centre) and
+## whether it runs along x.
+static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
 	var near := TILE / 2.0 - 0.14
-	if not walkable(ship, lower + Vector3i(1, 0, 0)):
+	if not walkable(s, lower + Vector3i(1, 0, 0)):
 		return [Vector3(near, 0, TILE * 0.32), false]
-	if not walkable(ship, lower + Vector3i(0, 0, 1)):
+	if not walkable(s, lower + Vector3i(0, 0, 1)):
 		return [Vector3(TILE * 0.32, 0, near), true]
 	return [Vector3(TILE * 0.32, 0, TILE * 0.32), true]
+
+
+## Ladder audit (crew test): from the foot of every ladder, up must land on
+## the deck above and down from there must come back; returns problems.
+static func ladder_audit(s: Node) -> Array:
+	var out := []
+	for t in tiles(s):
+		if not has_ladder(s, t, 1):
+			continue
+		var foot: Vector3 = tile_center(t) + (ladder_spot_of(s, t)[0] as Vector3)
+		if not can_stand(s, foot):
+			foot = tile_center(t)
+		var up := climb(s, foot, 1)
+		if tile_of(up).y != t.y + 1:
+			out.append("ladder %s: up does not climb" % str(t))
+			continue
+		var down := climb(s, up, -1)
+		if tile_of(down).y != t.y:
+			out.append("ladder %s: down from above does not come back" % str(t))
+	return out
 
 
 func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:

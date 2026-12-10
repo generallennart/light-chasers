@@ -12,6 +12,12 @@ class_name Outpost
 const DOCK_GAP := 60.0          # metres of open space between hulls that counts as docked
 const REPAIR_RATE := 10.0        # HP per second, one part at a time (lobby "home_repair", 0 = off)
 const NAME := "Outpost"
+## Seconds per battery or hand load the base's NPC staff haul (per seat,
+## like Supply.BOT_HAUL_TIME 9 s for a bot playing a player's part). Lobby
+## "base_staff_haul". Tuned with --vault-bench (2026-12-09).
+const STAFF_HAUL_TIME := 9.0
+const SHIELDS := 2   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
+const VAULT_ARMOR := true
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
@@ -65,6 +71,11 @@ static func design() -> Dictionary:
 				var part: String = CODES.get(code[0], "")
 				if part == "":
 					continue
+				# Lobby "outpost_vault_armor" off: inner armour (around the
+				# vault and command) is plain hull. Outer skin stays armour.
+				if part == "armor" and not bool(Net.settings.get("outpost_vault_armor", VAULT_ARMOR)) \
+						and r > 0 and r < depth - 1 and col > 0 and col < width - 1:
+					part = "hull"
 				if not Defs.MODULES.has(part):
 					part = "hull"   # economy part not on this branch yet
 				var seat := ""
@@ -73,6 +84,11 @@ static func design() -> Dictionary:
 					seat = SEATS.get(code[1], "gun1")
 				elif part == "shield":
 					facing = FACINGS.get(code[1], "")
+					# Lobby "outpost_shields": 4 (all sides), 2 (front and
+					# back only), 0 (none). Tuned with --vault-bench.
+					var n_sh := int(Net.settings.get("outpost_shields", SHIELDS))
+					if n_sh < 4 and facing in ["left", "right"] or n_sh < 2:
+						part = "hull"
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
 	return {"name": NAME, "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}

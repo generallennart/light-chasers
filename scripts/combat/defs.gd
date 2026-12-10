@@ -95,7 +95,8 @@ const MODULES := {
 	"reactor": {"hp": 480.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4, "size": Vector3i(2, 1, 2)},
 	# Thrusters burn their battery while thrusting (Supply.THRUST_DRAIN).
 	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
-	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(2, 1, 3)},
+	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(2, 1, 3),
+		"reach": 6.0, "arc_half": 45.0},
 	# Size variants ("family" = the part they behave as; bigger is better per
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
@@ -116,7 +117,8 @@ const MODULES := {
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
 	# work through hull, big ones project from the skin.
-	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(3, 1, 6), "outside": true},
+	"shield_l":   {"hp": 200.0, "color": Color("7e57c2"), "family": "shield", "battery": 4, "seg_hp": 350.0, "shield_hp": 700.0, "regen": 120.0, "regen_delay": 2.0, "cp": 5, "size": Vector3i(3, 1, 6), "outside": true,
+		"reach": 11.5, "arc_half": 80.0},
 	# --- Prototype weapon families (Cosmoteer, translated; G 2026-12-08). Each
 	# family has a cheap-and-worse 1x1, the standard S, and bigger M/L parts that
 	# are better per cell and per value. Numbers per shot are in WEAPONS.
@@ -277,20 +279,20 @@ const WEAPONS := {
 		"charge": 8.0, "range": 820.0, "fuel": 3.5, "dmg_vs_shield": 1.4, "splash": 2.5,
 		"mag": 3, "arc": 135.0, "pierce": 3, "look": "shell", "size": [0.7, 2.4], "color": Color("fff3e0")},
 	# MISSILES: slow, homing, big blasts; point defence shoots them down.
-	"rocket_lite": {"type": Dmg.ROCKET, "damage": 110.0, "burst": 1, "burst_gap": 0.0, "speed": 90.0,
+	"rocket_lite": {"type": Dmg.ROCKET, "damage": 110.0, "burst": 1, "burst_gap": 0.0, "speed": 120.0,
 		"charge": 11.0, "range": 700.0, "fuel": 1.5, "dmg_vs_shield": 1.0, "splash": 2.0,
-		"hp": 6.0, "mag": 3, "arc": 70.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
-	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 75.0,
+		"hp": 6.0, "mag": 3, "arc": 70.0, "pierce": 0, "launch": 0.3, "ignite": 0.18, "accel": 150.0, "look": "missile", "color": Color("ffab40")},
+	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 110.0,
 		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.4, "hp": 10.0, "mag": 2, "arc": 90.0, "pierce": 0, "look": "missile", "color": Color("ffab40")},
+		"homing": 1.4, "hp": 10.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.25, "ignite": 0.28, "accel": 110.0, "look": "missile", "color": Color("ffab40")},
 	# Missile rack: a salvo of three that saturates point defence.
-	"rocket_m": {"type": Dmg.ROCKET, "damage": 100.0, "burst": 3, "burst_gap": 0.22, "speed": 85.0,
+	"rocket_m": {"type": Dmg.ROCKET, "damage": 100.0, "burst": 3, "burst_gap": 0.22, "speed": 120.0,
 		"charge": 8.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 2.0,
-		"homing": 1.8, "hp": 6.0, "mag": 2, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
+		"homing": 1.8, "hp": 6.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.3, "ignite": 0.22, "accel": 130.0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
 	# Heavy HE missile (Cosmoteer HE: 15000 dmg, 4 m blast): slow and tough.
-	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 55.0,
+	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 80.0,
 		"charge": 11.0, "range": 1000.0, "fuel": 4.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.0, "hp": 36.0, "mag": 1, "arc": 90.0, "pierce": 0, "look": "missile", "size": [0.5, 2.6], "color": Color("ffab40")},
+		"homing": 1.0, "hp": 36.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.2, "ignite": 0.4, "accel": 60.0, "look": "missile", "size": [0.5, 2.6], "color": Color("ffab40")},
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
@@ -381,7 +383,14 @@ const JUMP_FAKE_DISTANCE := 2000.0   # stand-in hop when no galaxy is loaded
 const SHIELD_LAYER := 100.0
 ## Directional shields (Cosmoteer): each generator covers a cone facing out
 ## from the ship's centre through the generator. Half-angle in degrees.
+## Shields are physical (Cosmoteer, vision 2026-12-09): each generator
+## projects a curved surface "reach" cells from itself, "arc_half" degrees
+## either side of its facing (small 90 deg at 6, large 160 deg at 11.5, as
+## in Cosmoteer). Only shots that cross that surface are stopped.
 const SHIELD_ARC_DEG := 80.0
+## A collapsed shield arc stays down this long before it regrows (Cosmoteer
+## collapse; knob, vision 2026-12-09).
+const SHIELD_REBOOT_TIME := 8.0
 ## Pods slip through an arc below this fraction of its strength.
 const POD_SHIELD_PASS := 0.5
 

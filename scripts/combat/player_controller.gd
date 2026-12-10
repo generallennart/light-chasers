@@ -1687,8 +1687,8 @@ func _pod_hint(ship: Node) -> String:
 	if d > Defs.POD_RANGE:
 		return "BOARDING POD loaded: target too far (%d / %d m)" % [roundi(d), roundi(Defs.POD_RANGE)]
 	if t.shield_arc_for(ship.global_position, Defs.POD_SHIELD_PASS) >= 0:
-		return "{use}: FIRE POD - WARNING: their shield faces you, a pod into it kills you. Break that shield first!"
-	return "{use}: FIRE BOARDING POD (aim at %s, %d m) - their shield on this side is down" % [t.display_name(), roundi(d)]
+		return "{use}: FIRE POD - WARNING: a shield covers them from here, a pod into it kills you. Break it or fly round it!"
+	return "{use}: FIRE BOARDING POD (aim at %s, %d m) - no shield in the way from here" % [t.display_name(), roundi(d)]
 
 
 ## CONTROL line: budget, the pilot's priority and what is switched off.
