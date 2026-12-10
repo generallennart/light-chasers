@@ -366,6 +366,9 @@ func nearest_module(s: Node, cond: Callable) -> int:
 
 # --- Phases -----------------------------------------------------------------------
 
+var _last_pilot_locked := true
+
+
 func phase_pilot(secs: float) -> void:
 	if me().get("seat", "") != "helm":
 		if not await go_sit("helm"):
@@ -403,7 +406,14 @@ func phase_pilot(secs: float) -> void:
 	if _closing:
 		_closing = false
 		key(KEY_W, false)
-	qa("phase", {"name": "pilot", "secs": roundi(now_s() - t0), "locked": locked, "volleys": volleys})
+	var info := {"name": "pilot", "secs": roundi(now_s() - t0), "locked": locked, "volleys": volleys}
+	if not locked and ship() != null:
+		var near := []
+		for e in _enemies_near(1500.0):
+			near.append([e.display_name(), roundi(e.global_position.distance_to(ship().global_position)), e.visible, e.team, e.is_visible_in_tree()])
+		info["near_unlocked"] = near
+	_last_pilot_locked = locked
+	qa("phase", info)
 
 
 func go_sit(seat: String) -> bool:
@@ -599,7 +609,7 @@ func phase_travel(secs: float) -> void:
 	var jumps := 0
 	key(KEY_W, true)
 	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
-		if not travel_only and not _enemies_near(1500.0).is_empty():
+		if not travel_only and _last_pilot_locked and not _enemies_near(1500.0).is_empty():
 			qa("contact", {"enemies": _enemies_near(1500.0).size(), "system": gx.system_of(ship().global_position)})
 			break
 		var here: int = gx.system_of(ship().global_position)
@@ -662,6 +672,7 @@ func phase_travel(secs: float) -> void:
 				await tick("jump_charge")
 			if gx.system_of(ship().global_position) != here:
 				jumps += 1
+				_last_pilot_locked = true
 				qa("jumped", {"from": here, "to": gx.system_of(ship().global_position), "charge_s": snappedf(now_s() - tj, 0.1)})
 				await shot("arrived")
 			else:
@@ -831,7 +842,9 @@ func _run() -> void:
 		if travel_only and arena.galaxy != null:
 			await phase_travel(qa_secs - now_s())
 			continue
-		if arena.galaxy != null and _enemies_near(1500.0).is_empty():
+		# Travel on when nothing is near, or when what is "near" could not be
+		# locked last time (hidden by the sight radius, a structure, ...).
+		if arena.galaxy != null and (_enemies_near(1500.0).is_empty() or not _last_pilot_locked):
 			await phase_travel(minf(150.0, qa_secs - now_s()))
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs:
