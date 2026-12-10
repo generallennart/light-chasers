@@ -214,6 +214,11 @@ func _trade_test() -> void:
 		var before := m.team_scrip(0)
 		m.add_scrip(0, -before)
 		_check(m.buy(s, other, 10) == 0.0, "no Scrip, no purchase")
+		Storage.current.take(s, other, 9999.0)   # one kind per room: empty it first
+		Storage.current.put(s, "strange_matter", 1)
+		var rp := m.sell_price(0, "strange_matter")
+		var rpay := m.sell(s, "strange_matter", 1)
+		_check(m.buy_price(0, "strange_matter") == 0.0 and rpay > 100.0 and absf(rpay - rp) < 0.5, "rare matter sells high (%d Scrip for 1 strange matter) and is never for sale" % int(rpay))
 		# Contracts: force a delivery contract and fill it.
 		st.quests.clear()
 		var q := {"id": 999, "kind": "deliver", "item": want, "n": 20.0, "reward": 100.0, "until": econ.time + 300.0, "text": "test delivery"}
