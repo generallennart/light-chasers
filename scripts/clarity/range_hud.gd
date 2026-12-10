@@ -86,3 +86,68 @@ func _draw() -> void:
 				var pts := PackedVector2Array([tip - d2 * 12.0 + n * 16.0, tip, tip - d2 * 12.0 - n * 16.0])
 				draw_polyline(pts, Color(0, 0, 0, 0.85 * k), 7.0)
 				draw_polyline(pts, Color(col, col.a * (1.0 - j * 0.25)), 4.0)
+	_draw_jumps(mine)
+
+
+## Jump charge cue (G 21:37: FTL-style disengage that is "easily stopped").
+## The ship itself shows the spin-up (art); this only supports it: a ring
+## filling round each jump drive part, and one line under the ship saying
+## what happens and the one thing to do about it. A hit on the drive loses
+## the jump, so for enemies the line says so. Seconds left come from how
+## fast the synced 0..1 charge moves, so clients need no extra data.
+var _jump_seen := {}   # ship id -> [charge, time] of the last sample
+var _jump_rate := {}   # ship id -> charge per second
+
+
+func _draw_jumps(mine: Node) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var f := ThemeDB.fallback_font
+	for id in arena.ships:
+		var s = arena.ships[id]
+		var c: float = float(s.get("jump_charge")) if s.get("jump_charge") != null else 0.0
+		if not s.alive or c <= 0.0 or not s.visible:
+			_jump_seen.erase(id)
+			_jump_rate.erase(id)
+			continue
+		if mine and s != mine and s.global_position.distance_to(mine.global_position) - s.radius > Clarity.SIGHT_RADIUS:
+			continue
+		var last = _jump_seen.get(id)
+		if last == null or c < float(last[0]):
+			_jump_seen[id] = [c, now]
+		elif now - float(last[1]) > 0.5:
+			_jump_rate[id] = (c - float(last[0])) / (now - float(last[1]))
+			_jump_seen[id] = [c, now]
+		var enemy: bool = mine != null and s.team != mine.team
+		var col := Color("f0e442") if enemy else Clarity.glow(s.team)
+		# Rings round the drive parts: the part to shoot.
+		for i in s.types.size():
+			if s.ghost[i] or s.hp[i] <= 0.0 or float(Defs.MODULES.get(s.types[i], {}).get("jump", 0)) <= 0.0:
+				continue
+			var p = _screen(s.global_transform * s.cell_pos(i))
+			if p == null:
+				continue
+			var r := 13.0 + 2.0 * sin(now * 6.0)
+			draw_arc(p, r, 0.0, TAU, 32, Color(0, 0, 0, 0.7), 5.0)
+			draw_arc(p, r, 0.0, TAU, 32, Color(col, 0.3), 2.0)
+			draw_arc(p, r, -PI / 2.0, -PI / 2.0 + TAU * c, 32, col, 2.5)
+		if s == mine:
+			continue   # your own crew gets the team warning and the HUD line
+		var sp = _screen(s.global_position)
+		if sp == null:
+			continue
+		var rate: float = _jump_rate.get(id, 0.0)
+		var left := "" if rate <= 0.001 else "  %d s" % ceili((1.0 - c) / rate)
+		var out: bool = str(s.get("jump_note")).begins_with("EMERGENCY")
+		var text := ("JUMPING OUT" if out else "JUMPING") + left
+		if enemy:
+			text += "   HIT THE JUMP DRIVE"
+		var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var cam: Camera3D = controller._range.main_cam() if controller._range else null
+		var dist: float = cam.global_position.distance_to(s.global_position) if cam else 300.0
+		var at: Vector2 = sp + Vector2(-w / 2.0, 30.0 + clampf(900.0 * s.radius / maxf(dist, 1.0), 10.0, 200.0))
+		var box := Rect2(at + Vector2(-6, -15), Vector2(w + 12, 21))
+		if Clarity.under_hud(box):
+			continue
+		Clarity.add_mark(box)
+		draw_rect(box, Color(0, 0, 0, 0.6))
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)

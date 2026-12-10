@@ -212,7 +212,11 @@ static func speed(w: Dictionary) -> float:
 ## The layout in use: AUTO resolves to SIMPLE or BATTLE.
 ## Gunner view (G 2026-12-09, Q30 prototype): Z at a gun swaps the big
 ## target window for a view from just over the gun, looking where it points.
-static var gun_pov := false
+## G 2026-12-10 asked for exactly this as a free-aim mode ("see from the pov
+## of the gun and just aim freely and shoot"); it is the default at a gun
+## (provisional, our call: a newcomer moves the mouse and the gun turns),
+## Z still swaps to the window. gun_sight.gd draws its crosshair and cone.
+static var gun_pov := true
 ## Set by the controller: you sit at a gun (any seat but the helm).
 static var at_gun := false
 

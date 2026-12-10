@@ -151,6 +151,10 @@ func _ready() -> void:
 	rh.arena = arena
 	rh.controller = self
 	layer.add_child(rh)
+	var gs := preload("res://scripts/clarity/gun_sight.gd").new()
+	gs.arena = arena
+	gs.controller = self
+	layer.add_child(gs)
 	_globe = preload("res://scripts/clarity/globe.gd").new()
 	_globe.arena = arena
 	_globe.controller = self
@@ -552,7 +556,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Z and _my().get("seat", "") not in ["", "helm"]:
 		Clarity.gun_pov = not Clarity.gun_pov
-		_show_notice("GUN VIEW: over the gun, aim with the mouse" if Clarity.gun_pov else "TARGET WINDOW: aim in the big window")
+		_show_notice("GUN VIEW: move the mouse to aim, click to fire   (Z: target window)" if Clarity.gun_pov else "TARGET WINDOW: point at the enemy, click to fire   (Z: gun view)")
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
 		Net.set_setting("bots", (int(Net.settings.bots) + 1) % Net.BOT_MODES.size())
 	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
@@ -2015,7 +2019,11 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	if _lock_on and not ship.lock_ok(arena):
 		_lock_on = false
 		_set_heading_from(ship)
-		_show_notice("Lock lost: back to free flight (right click locks again)")
+		var gone = arena.ships.get(ship.target_id)
+		if gone == null or not gone.alive:
+			_show_notice("TARGET DESTROYED   (right click: lock the next one)")
+		else:
+			_show_notice("Lock lost: back to free flight (right click locks again)")
 	var side := Input.get_axis("move_left", "move_right")
 	var updown := Input.get_axis("move_down", "move_up")
 	var fwd := Input.get_axis("move_forward", "move_back")
@@ -2191,9 +2199,8 @@ func pilot_fov(base: float) -> float:
 	return lerpf(base, _lock_fov, smoothstep(0.0, 1.0, _tele))
 
 
-func _lock_frame(ship: Node, t: Node, delta: float) -> void:
+func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	var own: Vector3 = ship.global_position
-	var en: Vector3 = t.global_position
 	var to := en - own
 	var d := maxf(to.length(), 1.0)
 	var dir := to / d
@@ -2212,9 +2219,9 @@ func _lock_frame(ship: Node, t: Node, delta: float) -> void:
 	var inv := cb.inverse()
 	var de := pos.distance_to(en)
 	# Lens for the enemy at LOCK_FRAC of the width (as a vertical tangent) ...
-	var tv := float(t.radius) / (LOCK_FRAC * de) / aspect
+	var tv := en_r / (LOCK_FRAC * de) / aspect
 	# ... but both ships whole on screen, with a margin.
-	for e in [[own, r], [en, float(t.radius)]]:
+	for e in [[own, r], [en, en_r]]:
 		var q: Vector3 = inv * ((e[0] as Vector3) - pos)
 		var z: float = maxf(-q.z, 1.0)
 		tv = maxf(tv, (absf(q.y) + float(e[1])) / z / 0.86)
@@ -2232,12 +2239,34 @@ func _lock_frame(ship: Node, t: Node, delta: float) -> void:
 
 
 ## The pilot camera: chase view, blended into the lock framing while locked.
+## When the locked ship dies the framing stays on its wreck for KILL_HOLD s,
+## so the kill is the picture (G's ship-death clip standard), not a snap
+## back to a speck in the distance.
+const KILL_HOLD := 3.5
+var _kill_hold := 0.0
+var _kill_at := Vector3.ZERO
+var _kill_r := 10.0
+var _framed_id := 0
+
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var t = arena.ships.get(ship.target_id)
 	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
 		and t.global_position.distance_to(ship.global_position) < LOCK_RANGE
 	if tele_on:
-		_lock_frame(ship, t, delta)
+		_framed_id = t.ship_id
+		_kill_at = t.global_position
+		_kill_r = float(t.radius)
+		_kill_hold = 0.0
+		_lock_frame(ship, _kill_at, _kill_r, delta)
+	elif _framed_id != 0:
+		var was = arena.ships.get(_framed_id)
+		if (was == null or not was.alive) and _tele > 0.0:
+			_kill_hold = KILL_HOLD   # it died while framed: hold on the wreck
+		_framed_id = 0
+	if _kill_hold > 0.0 and not tele_on:
+		_kill_hold -= delta
+		tele_on = _kill_hold > 0.0
+		_lock_frame(ship, _kill_at, _kill_r, delta)
 	_tele = move_toward(_tele, 1.0 if tele_on else 0.0, delta * 1.6)
 	var base := _chase_cam(ship, delta)
 	if _tele <= 0.0:

@@ -212,6 +212,8 @@ func _add_fps_label() -> void:
 ## that Graphics: Low exists, so friends on laptops find it.
 func _watch_frame_rate() -> void:
 	var test := "--slow-hint-test" in OS.get_cmdline_user_args()   # screenshots
+	if Engine.get_write_movie_path() != "" and not test:
+		return   # recordings run slow on purpose; the hint would sit in every clip
 	var slow := [99 if test else 0]
 	var t := Timer.new()
 	t.wait_time = 5.0
@@ -3607,6 +3609,8 @@ func _take_screenshots(prefix: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--gun-pov":
 			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view
+		if a == "--gun-window":
+			Clarity.gun_pov = false  # ... and of the big target window
 		if a.begins_with("--seat="):
 			await get_tree().create_timer(1.0).timeout
 			var me := multiplayer.get_unique_id()

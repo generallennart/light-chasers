@@ -388,6 +388,10 @@ func fight(nolock: bool) -> void:
 		if (Time.get_ticks_msec() - t0) > 20000 and (Time.get_ticks_msec() - t0) < 20100:
 			await shot("fight")
 	key(KEY_D, false)
+	# A kill ends the fight but not the clip: 5 s more show the ship die.
+	if not is_instance_valid(t) or not t.alive:
+		for k in 5 * Engine.physics_ticks_per_second:
+			await get_tree().physics_frame
 	report("fight_nolock" if nolock else "fight", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead",
 		"damage": roundi(dealt), "killed": not is_instance_valid(t) or not t.alive, "volleys": volleys,
 		"target_on_screen": snappedf(float(seen) / maxf(frames_n, 1), 0.01), "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})

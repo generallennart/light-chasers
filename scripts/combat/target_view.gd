@@ -82,6 +82,10 @@ func _process(delta: float) -> void:
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
 		tile = "   Declared tile: %s" % Clarity.part_name(t.types[mine.target_module]).to_upper()
-	_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [
-		roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
-		"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
+	# Numbers only on Tab (G: no winning bar; damage reads from the tiles).
+	if Clarity.informed:
+		_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [
+			roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
+			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
+	else:
+		_stats.text = tile.strip_edges()
