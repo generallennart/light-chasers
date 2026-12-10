@@ -105,13 +105,16 @@ func alive_on_ship() -> bool:
 func wait_respawn(limit: float) -> bool:
 	var t := now_s()
 	var tried_y := false
+	var last_y := -999.0
+	var printed := false
 	while now_s() - t < limit:
 		if me().get("ship", 0) != 0 and ship() != null:
 			return true
 		# Galaxy: back at base on foot. A player reads "Y: take a spare ship
 		# or join a teammate's crew", opens the shipyard and clicks a ship.
-		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null and me().get("walk", 0) != 0:
+		if (not tried_y or (printed and now_s() - last_y > 15.0)) and now_s() - t > 12.0 and arena.galaxy != null and me().get("walk", 0) != 0:
 			tried_y = true
+			last_y = now_s()
 			await tap(KEY_Y)
 			await wait(1.0)
 			await shot("shipyard")
@@ -125,11 +128,15 @@ func wait_respawn(limit: float) -> bool:
 				if picked != "":
 					break
 				await wait(0.5)
-			if picked == "":
+			if picked == "" and not printed:
 				qa("shipyard_buttons", {"seen": _button_texts()})
-			qa("shipyard", {"picked": picked})
-			if picked == "":
-				issue("after death in galaxy: the shipyard (Y) offers no spare ship and no crew to join")
+				# No spare and no seat: a player prints the selected design.
+				var pr := await _click_yard_rect(38.0)
+				printed = pr != ""
+				qa("shipyard_print", {"clicked": pr})
+				if not printed:
+					issue("after death in galaxy: the shipyard (Y) offers no spare, no seat and no PRINT")
+			qa("shipyard", {"picked": picked, "printed": printed})
 			await wait(1.0)
 			await tap(KEY_Y)
 		await tick("respawn")
@@ -140,6 +147,12 @@ func wait_respawn(limit: float) -> bool:
 ## The shipyard panel draws its "TAKE A SHIP" rows itself (26 px high rects in
 ## _hits): click the bottom one like a player would (parked spare is listed last).
 func _click_yard_take_row() -> String:
+	return await _click_yard_rect(26.0)
+
+
+## Clicks the lowest drawn shipyard rect of a given height (26 = TAKE row,
+## 38 = PRINT button) with a real mouse click.
+func _click_yard_rect(h_px: float) -> String:
 	var stack: Array = [get_tree().root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -147,7 +160,7 @@ func _click_yard_take_row() -> String:
 			var best: Rect2 = Rect2()
 			for h in n._hits:
 				var rc: Rect2 = h[0]
-				if is_equal_approx(rc.size.y, 26.0) and rc.position.y > best.position.y:
+				if is_equal_approx(rc.size.y, h_px) and rc.position.y > best.position.y:
 					best = rc
 			if best.size.y == 0.0:
 				return ""
@@ -441,7 +454,7 @@ func phase_crew(secs: float) -> void:
 			var t1 := now_s()
 			key(Keybinds.key("fix"), true)
 			var trace: Array = []
-			while now_s() - t1 < 12.0 and is_instance_valid(s) and (s.fires.has(spot) or s.breaches.has(spot)):
+			while now_s() - t1 < 12.0 and is_instance_valid(s) and alive_on_ship() and (s.fires.has(spot) or s.breaches.has(spot)):
 				await get_tree().physics_frame
 				await tick("fix_hazard")
 				if is_instance_valid(s):
@@ -452,6 +465,9 @@ func phase_crew(secs: float) -> void:
 			key(Keybinds.key("fix"), false)
 			qa("fix_trace", {"tile": str(spot), "ticks": trace.size(), "trace": trace})
 			if not is_instance_valid(s):
+				break
+			if not alive_on_ship():
+				qa("died_fixing", {"tile": str(spot), "before": snappedf(f0, 0.01), "fires": s.fires.size(), "o2": me().get("o2", -1)})
 				break
 			if s.fires.has(spot) or s.breaches.has(spot):
 				qa("hazard_not_cleared", {"tile": str(spot), "me": str(my_tile()), "before": snappedf(f0, 0.01),
@@ -680,7 +696,8 @@ var _last_travel_log := -99.0
 func _enemies_near(r: float) -> Array:
 	var out := []
 	for e in _enemies():
-		if ship() and e.global_position.distance_to(ship().global_position) < r:
+		# Only ships the player can see (and lock): hidden ones are beyond sight.
+		if ship() and e.visible and e.global_position.distance_to(ship().global_position) < r:
 			out.append(e)
 	return out
 
@@ -804,8 +821,9 @@ func _run() -> void:
 			stats.deaths += 1
 			qa("dead", {"round": round_n})
 			await shot("dead")
-			if not await wait_respawn(40.0):
-				issue("no respawn within 40 s")
+			var lim := 150.0 if arena.galaxy != null else 40.0
+			if not await wait_respawn(lim):
+				issue("no respawn within %d s" % int(lim))
 				break
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
