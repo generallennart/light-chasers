@@ -45,6 +45,9 @@ func _ship(design: String, team: int, pos: Vector3, yaw: float) -> Node3D:
 	var tag = s.get("_tag")
 	if tag:
 		tag.visible = false
+	var bubble = s.get("_shield_mesh")   # placeholder bubble: shield looks are not done
+	if bubble:
+		bubble.visible = false
 	s.set_process(false)   # a prop: no HUD tag, no game logic
 	return s
 
