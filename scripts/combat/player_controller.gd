@@ -699,7 +699,13 @@ func _process(delta: float) -> void:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
-	_notice.offset_top = maxf(maxf(40.0, Clarity.top_reserved + 16.0), Clarity.card_rect().end.y + 10.0)   # clear of the store bar
+	# Clear of the store bar, and of a card in the top band. A card that was
+	# dropped lower (tutorial) does not pull notices down onto the
+	# crosshair (QA r6).
+	var nc := Clarity.card_rect()
+	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
+	if nc.size.x > 0.0 and nc.position.y < 150.0:
+		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
 	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
 	# Kept between the left status block and the right column; long notices
 	# wrap instead of running under them.
@@ -775,6 +781,17 @@ func _process(delta: float) -> void:
 	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
+	# The tutorial card in the top band: the status text wraps short of it
+	# instead of running under it ("F1 help" was hidden, QA r6).
+	var hc := Clarity.card_rect()
+	if hc.size.x > 0.0 and hc.position.y < _hud.position.y + 40.0 and hc.end.y > _hud.position.y and hc.position.x > _hud.position.x + 120.0:
+		_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_hud.custom_minimum_size.x = hc.position.x - _hud.position.x - 14.0
+		_hud.size.x = _hud.custom_minimum_size.x
+	elif _hud.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		_hud.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_hud.custom_minimum_size.x = 0.0
+		_hud.size = Vector2.ZERO
 	_fit_left_column()
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
