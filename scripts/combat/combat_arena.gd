@@ -332,6 +332,11 @@ func cruise_mult(ship: Node) -> float:
 	return galaxy.cruise_mult(ship) if galaxy else 1.0
 
 
+## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
+func keep_out(pos: Vector3) -> Array:
+	return galaxy.hazard_volumes(galaxy.system_of(pos)) if galaxy else []
+
+
 ## Space itself slows thrust (cold systems, dust, near a black hole).
 func env_thrust_mult(ship: Node) -> float:
 	return galaxy.phenomena.thrust_mult(ship) if galaxy and galaxy.phenomena else 1.0
