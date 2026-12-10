@@ -2485,6 +2485,8 @@ func _step_projectile_visuals(delta: float) -> void:
 				m.set_meta("vel", vel)
 				if adv[2]:
 					m.visible = false
+				elif adv.size() > 3 and adv[3]:
+					m.visible = galaxy.phenomena.shot_visible(nxt)
 			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w)
 			if stop != null:
 				nxt = stop

@@ -107,6 +107,10 @@ const HOLE_SPIN := {"blackhole": 0.7, "microquasar": 0.95, "devourer": 0.6, "lon
 	"binary_bh": 0.3, "merging_bh": 0.3, "white_hole": 0.5}
 const MERGED_SPIN := 0.69
 const PBH_SPIN := 0.2
+const PROM_DPS := 70.0             # HP/s touching a prominence tube (shields first)
+const PROM_ERUPT_DPS := 160.0      # inside an erupting rope
+const PROM_PUSH := 60.0            # m/s^2 an eruption throws you outward along the rope's rise
+const PROM_GIANTS := ["red_giant", "carbon_star", "lbv", "cepheid", "blue_giant", "wolf_rayet"]
 const LENS_REACH := 14.0           # bend shots within this many M of a hole
 const INFALL_TIME := 24.0          # s of proper time horizon -> singularity, falling freely (game-scaled pi*M)
 const INFALL_THRUST_COST := 2.5    # burning at full thrust uses proper time this much faster (Lewis & Kwan 2007)
@@ -693,10 +697,16 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			continue   # the accretion disc lies in the plane
 		var frac := clampf(1.0 - (dd - st.kill) / maxf(st.heat - st.kill, 1.0), 0.0, 1.0)
 		var dps: float = st.dps * (0.05 + 1.6 * frac * frac)
-		_heat(ship, sp[0], dps * dt, frac)
+		if st.kind == "hole":
+			# QA r9x: the disc has its own warning and its own death.
+			_tell_ship_once(ship, "disc", "ACCRETION DISC", "Superheated plasma: it gets hotter toward the hole. Climb out of the disc plane or turn back.")
+			_heat(ship, sp[0], dps * dt, frac, "was torn apart in a black hole's accretion disc")
+		else:
+			_heat(ship, sp[0], dps * dt, frac)
 		if frac > harvest_frac:
 			harvest_frac = frac
 			harvest = st.harvest
+	_touch_prominences(ship, s, dt)
 	# Gas: crush and skim.
 	var st0 := Gen.star_of(s)
 	var gas_list: Array = []
@@ -814,14 +824,14 @@ func _destroy(ship: Node, why: String, event: String) -> void:
 
 ## Heat from a point: shields facing it soak first, then the parts that face
 ## it burn, and their rooms may catch fire.
-func _heat(ship: Node, from: Vector3, amount: float, frac: float) -> void:
+func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned up near a star") -> void:
 	var to_ship: Vector3 = ship.global_position - from
 	var face_point: Vector3 = ship.global_position - to_ship.normalized() * ship.radius
 	var arc: int = ship.shield_arc_for(face_point, 0.0) if ship.has_method("shield_arc_for") else -1
 	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
 		ship.damage_shield(amount, arc)
 		return
-	ship.set_meta("last_harm", "burned up near a star")
+	ship.set_meta("last_harm", why)
 	var hit := _hit_facing(ship, from, HEAT_PARTS, amount / HEAT_PARTS)
 	for i in hit:
 		if randf() < HEAT_FIRE_CHANCE * frac and not Interior.is_structure(ship.types[i]):
@@ -1517,16 +1527,31 @@ func advance_shot(pos: Vector3, vel: Vector3, delta: float) -> Array:
 	var dt := delta / steps
 	var p := pos
 	var v := vel
+	var inside := false
 	for k in steps:
 		var a := Vector3.ZERO
 		for h in hs:
 			var rv: Vector3 = p - h.pos
 			var r := rv.length()
-			if r < float(h.horizon):
+			if r < float(h.horizon) and not h.get("solid", false):
 				if h.white:
 					v = rv.normalized() * speed   # re-emitted outward
 					continue
-				return [p, v, true]
+				# Inside (G 15:17: the beam must look right in there): a shot
+				# flies on, but every direction now points to the centre, so
+				# whatever the aim it curves inward; it ends at the singularity.
+				if r < float(h.horizon) * 0.1:
+					return [p, v, true, true]
+				inside = true
+				var outward: Vector3 = rv / r
+				var vr := minf(v.dot(outward), 0.0)   # no way outward, ever
+				vr = lerpf(vr, -speed, minf(1.0, dt * 1.5 * float(h.horizon) / maxf(r, 1.0)))
+				var tang := v - outward * v.dot(outward)
+				var tl := sqrt(maxf(speed * speed - vr * vr, 0.0))
+				v = outward * vr + (tang.normalized() * tl if tang.length() > 0.001 else Vector3.ZERO)
+				if v.length() < 0.001:
+					v = -outward * speed
+				continue
 			if r > float(h.M) * LENS_REACH:
 				continue
 			var hv: Vector3 = rv.cross(v)
@@ -1541,7 +1566,19 @@ func advance_shot(pos: Vector3, vel: Vector3, delta: float) -> Array:
 			a += (h.axis as Vector3).cross(rv / r) * 2.0 * j / (r * r * r) * speed * speed * 0.5
 		v = (v + a * dt).normalized() * speed
 		p += v * dt
-	return [p, v, false]
+	return [p, v, false, inside]
+
+
+## Can the local camera see a shot at `pos`? Not if it is past a black
+## hole's horizon and the camera is outside that horizon (nothing gets out).
+func shot_visible(pos: Vector3) -> bool:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	for h in holes_cached(galaxy.system_of(pos)):
+		if h.white or h.get("solid", false):
+			continue
+		if pos.distance_to(h.pos) < float(h.horizon):
+			return cam != null and cam.global_position.distance_to(h.pos) < float(h.horizon) * 1.05
+	return true
 
 
 ## Host, every frame, for a ship near a hole: frame dragging in the
@@ -1589,6 +1626,8 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 func _start_infall(ship: Node, h: Dictionary) -> void:
 	var into: float = maxf(0.0, -ship.velocity.dot((ship.global_position - h.pos).normalized()))
 	var total: float = INFALL_TIME / (1.0 + into / INFALL_SPEED_REF)
+	if "jump_charge" in ship:
+		ship.jump_charge = 0.0   # nothing opens in here
 	ship.set_meta("infall", {"c": h.pos, "left": total, "total": total, "horizon": h.horizon, "axis": h.axis, "chi": h.chi, "told": 0})
 	_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, h.horizon, 0))   # outside: the frozen image
 	_fx.rpc(9, h.pos, Vector3(ship.ship_id, total, h.horizon))             # inside: the fall
@@ -1608,6 +1647,9 @@ func _infall(ship: Node, delta: float) -> void:
 	var r: float = float(f.horizon) * clampf(float(f.left) / float(f.total), 0.0, 1.0)
 	ship.global_position = f.c + dir * r
 	ship.velocity = -dir * float(f.horizon) / float(f.total)
+	if "jump_note" in ship:
+		# QA r9x: the HUD line under the ship shows the fall, not the old jump hint.
+		ship.jump_note = "PAST THE HORIZON: %d s to the singularity. No way out; burning only shortens it." % maxi(0, ceili(f.left))
 	var mark := int(f.left / 5.0)
 	if mark != int(f.told) and f.left > 0.0:
 		f.told = mark
@@ -1624,3 +1666,154 @@ func _tell_ship(ship: Node, title: String, text: String) -> void:
 		if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
 			arena._tile_notice_to(peer, title, text)
 
+
+
+# --- Prominences (G 2026-12-10 15:17: sun surfaces must really hurt) -------
+# Shared, deterministic data: art's StarActivity draws exactly this list, so
+# what burns is what you see. Everything is in star radii around the star
+# centre; footpoints are unit vectors in world axes. Same seed + synced clock
+# on every peer gives the same loops.
+
+## The loops on star `index` of stars(s) right now:
+## [{a, b, height, width, writhe, flow, seed, fate (0 sink, 1 erupt, 2 torn
+## spiral), t0, dur, p (0..1 progress), tint_mix (0..0.3 toward pale)}].
+static func prominences(s: Dictionary, now: float, index := 0) -> Array:
+	var st := Gen.star_of(s)
+	if st.kind != "star":
+		return []
+	var giant: bool = s.type in PROM_GIANTS
+	var big := 1.5 if giant else 1.0
+	var count := 14 if giant else 9
+	var base: int = hash([int(s.id), str(s.type), index, int(s.offset.x)])
+	var out: Array = []
+	var rng := RandomNumberGenerator.new()
+	for k in count:
+		rng.seed = hash([base, k])
+		var dur := rng.randf_range(8.0, 22.0) * sqrt(big)
+		var off := rng.randf() * dur
+		var n := floori((now + off) / dur)
+		rng.seed = hash([base, k, n])
+		var a := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.6), rng.randf_range(-1, 1)).normalized()
+		var axis := a.cross(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))).normalized()
+		var b := a.rotated(axis, rng.randf_range(0.12, 0.38) * big)
+		var lp := {"a": a, "b": b, "height": rng.randf_range(0.1, 0.32) * big,
+			"width": rng.randf_range(0.025, 0.05) * sqrt(big), "writhe": rng.randf_range(0.5, 2.0),
+			"seed": rng.randf() * 40.0, "flow": rng.randf_range(0.6, 1.6) * (1.0 if rng.randf() < 0.5 else -1.0),
+			"tint_mix": rng.randf() * 0.3, "fate": 0, "dur": dur, "t0": n * dur - off}
+		if rng.randf() < 0.45:
+			lp.fate = 1 if rng.randf() < 0.6 else 2
+		lp["p"] = clampf((now - float(lp.t0)) / dur, 0.0, 1.0)
+		out.append(lp)
+	return out
+
+
+## Shader inputs for a loop at its progress: {form, sink, erupt, rain, life}.
+static func prominence_state(lp: Dictionary) -> Dictionary:
+	var p: float = lp.p
+	var form := smoothstep(0.0, 0.25, p)
+	var e := 0.0
+	var sink := 0.0
+	var rain := 0.3 + 1.2 * smoothstep(0.35, 0.85, p)
+	var life := smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.88, 1.0, p))
+	if int(lp.fate) == 0:
+		sink = smoothstep(0.7, 1.0, p)
+	else:
+		form = smoothstep(0.0, 0.2, p)
+		e = smoothstep(0.45, 1.0, p)
+		rain = 0.3 + 1.6 * smoothstep(0.5, 0.75, p) * (1.0 - smoothstep(0.85, 1.0, p))
+		life = smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.78, 1.0, p))
+	return {"form": form, "sink": sink, "erupt": e, "rain": rain, "life": life}
+
+
+## Centre line of the tube at s (0..1), star radii (prominence.gdshader curve()).
+static func prominence_point(lp: Dictionary, ps: Dictionary, sv: float, time: float) -> Vector3:
+	var a: Vector3 = lp.a
+	var b: Vector3 = lp.b
+	var mid := (a + b).normalized()
+	var fo: float = ps.form
+	var A := mid.lerp(a, 0.3 + 0.7 * fo).normalized()
+	var B := mid.lerp(b, 0.3 + 0.7 * fo).normalized()
+	var base := A.lerp(B, sv).normalized()
+	var arch := sin(PI * sv)
+	var e: float = ps.erupt
+	var chord := (B - A + Vector3(1e-4, 1e-4, 1e-4)).normalized()
+	var up := mid
+	var side := chord.cross(up).normalized()
+	var mode := maxi(int(lp.fate), 1)
+	var h: float = float(lp.height) * fo * (1.0 - 0.9 * float(ps.sink))
+	if mode == 1:
+		h *= 1.0 + e * e * 10.0
+	var pt := base * (1.0 + h * pow(maxf(arch, 0.0), 0.75))
+	var kink := e if mode == 1 else 0.0
+	var ph := sv * TAU * (float(lp.writhe) + 1.5 * kink) + time * (0.4 + 0.9 * kink) + float(lp.seed)
+	pt += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * h * (0.08 + 0.22 * kink)
+	if mode == 2:
+		var tail := smoothstep(0.35, 1.0, sv) * e
+		var fling := tail * tail * (1.0 + 7.0 * e)
+		var sw := fling * 1.4 + time * 0.05
+		var r := up * (1.0 + fling * 2.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.9
+		pt = pt.lerp(r * pt.length(), clampf(tail * 1.3, 0.0, 1.0))
+	return pt
+
+
+## Core tube radius at s, star radii (shader vertex(), halo off).
+static func prominence_width(lp: Dictionary, ps: Dictionary, sv: float) -> float:
+	var arch := sin(PI * sv)
+	var e: float = ps.erupt
+	var swell := 3.5 * e * e * arch if maxi(int(lp.fate), 1) == 1 else 2.5 * e * smoothstep(0.4, 1.0, sv)
+	return float(lp.width) * (0.55 + 0.45 * arch + swell) * (0.4 + 0.6 * float(ps.form))
+
+
+## Host, per ship tick: a ship inside a loop's tube burns (more inside an
+## erupting rope, which also throws it outward along the rope's rise).
+func _touch_prominences(ship: Node, s: Dictionary, dt: float) -> void:
+	var now := clock()
+	var list := stars(s)
+	for si in list.size():
+		var st: Dictionary = list[si][1]
+		if st.kind != "star":
+			continue
+		var c: Vector3 = list[si][0]
+		var rr: float = float(st.r)
+		var rel: Vector3 = (ship.global_position - c) / rr
+		if rel.length() > 4.0:
+			continue
+		var pad: float = ship.radius / rr
+		for lp in prominences(s, now, si):
+			var ps := prominence_state(lp)
+			if float(ps.life) < 0.2:
+				continue
+			# Cheap reject: the loop sits near the mid footpoint direction.
+			var mid: Vector3 = ((lp.a as Vector3) + (lp.b as Vector3)).normalized()
+			if rel.normalized().dot(mid) < 0.6:
+				continue
+			var prev := prominence_point(lp, ps, 0.0, now)
+			var touch := false
+			for k in range(1, 17):
+				var sv := k / 16.0
+				var q := prominence_point(lp, ps, sv, now)
+				var w := prominence_width(lp, ps, sv - 1.0 / 32.0)
+				var seg := q - prev
+				var t := clampf((rel - prev).dot(seg) / maxf(seg.length_squared(), 1e-9), 0.0, 1.0)
+				if rel.distance_to(prev + seg * t) < w + pad * 0.5:
+					touch = true
+					break
+				prev = q
+			if not touch:
+				continue
+			var e: float = ps.erupt
+			_heat(ship, c, lerpf(PROM_DPS, PROM_ERUPT_DPS, e) * dt, 1.0)
+			ship.set_meta("last_harm", "was caught in a solar prominence")
+			if e > 0.05:
+				ship.velocity += mid * PROM_PUSH * e * dt * 4.0
+			_tell_ship_once(ship, "prom", "SOLAR PROMINENCE", "You are inside a plasma loop: get out of the tube.")
+			break
+
+
+func _tell_ship_once(ship: Node, key: String, title: String, text: String) -> void:
+	var k := "told_" + key
+	var now := clock()
+	if now - float(ship.get_meta(k, -100.0)) < 20.0:
+		return
+	ship.set_meta(k, now)
+	_tell_ship(ship, title, text)

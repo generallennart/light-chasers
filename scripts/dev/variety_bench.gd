@@ -520,6 +520,26 @@ func _run() -> void:
 			times.append([inside, arena.match_rules.clock - t0, _ok(s)])
 			_gone(s)
 		_check("infall", times[0][0] and not times[0][2] and float(times[1][1]) < float(times[0][1]) * 0.6, "past the horizon, free fall lasted %.1f s; burning at full thrust %.1f s (inside %s/%s)" % [times[0][1], times[1][1], times[0][0], times[1][0]])
+	if _want("inside_shot") and not hole0.is_empty() and not hole0.white:
+		# Fired outward from inside the horizon: flies on, bends inward, never
+		# leaves, ends at the singularity.
+		var h: Dictionary = hole0
+		var hr: float = float(h.horizon)
+		var p: Vector3 = h.pos + Vector3(0, 0, hr * 0.8)
+		var v := Vector3(0, 0, 900.0)
+		var max_r := 0.0
+		var ended := false
+		var flew := 0.0
+		for k in 2000:
+			var adv: Array = ph.advance_shot(p, v, 0.02)
+			flew += p.distance_to(adv[0])
+			p = adv[0]
+			v = adv[1]
+			max_r = maxf(max_r, p.distance_to(h.pos))
+			if adv[2]:
+				ended = true
+				break
+		_check("inside_shot", ended and max_r < hr and flew > hr * 0.2, "shot fired straight out from 0.8 horizon: flew %d m, furthest %.2f horizon, ended at the centre %s" % [int(flew), max_r / hr, ended])
 	if _want("white_horizon") and not hl.is_empty() and hl[0].white:
 		var h: Dictionary = hl[0]
 		var s := await _spawn("Lancer", h.pos + Vector3(0, 0, float(h.horizon) * 0.9), false)
@@ -528,6 +548,59 @@ func _run() -> void:
 		var out: float = (s.global_position - h.pos).length() if _ok(s) else 0.0
 		_check("white_horizon", _ok(s) and out > float(h.horizon), "Lancer at the white hole's horizon: thrown back to %d m (horizon %d), hull %d%%" % [int(out), int(h.horizon), _hp(s)])
 		_gone(s)
+
+	# Prominences (G 15:17): touching a drawn loop burns; open space beside it does not.
+	if _want("prominence") and Gen.star_of(sy).kind == "star":
+		var pst0: Dictionary = ph.stars(sy)[0][1]
+		var c: Vector3 = ph.stars(sy)[0][0]
+		var now: float = ph.clock()
+		var pick: Dictionary = {}
+		for lp in Phenomena.prominences(sy, now):
+			var ps: Dictionary = Phenomena.prominence_state(lp)
+			var top0: float = Phenomena.prominence_point(lp, ps, 0.5, now).length() * float(pst0.r)
+			if float(ps.life) > 0.9 and float(lp.p) + 6.0 / float(lp.dur) < 0.8 and int(lp.fate) == 0 and top0 > float(pst0.kill) + 60.0:
+				pick = lp
+				break
+		if pick.is_empty():
+			print("VARIETY BENCH prominence: no steady loop above the corona right now (skipped)")
+		else:
+			var s := await _spawn("Lancer", c + Vector3(0, 0, float(pst0.heat) * 3.0))
+			var s2 := await _spawn("Lancer", c + Vector3(0, 0, -float(pst0.heat) * 3.0))
+			for x in [s, s2]:
+				_shields_up(x)
+			var tot := func(x) -> float:
+				if not is_instance_valid(x) or not _ok(x):
+					return 0.0
+				var t0: float = x.shield_hp
+				for v in x.hp:
+					t0 += v
+				return t0
+			var a0: float = tot.call(s)
+			var b0: float = tot.call(s2)
+			for k in 60:
+				var pnow: float = ph.clock()
+				var cur: Dictionary = {}
+				for lp in Phenomena.prominences(sy, pnow):
+					if lp.seed == pick.seed:
+						cur = lp
+				if cur.is_empty():
+					break
+				var pst: Dictionary = Phenomena.prominence_state(cur)
+				var top: Vector3 = Phenomena.prominence_point(cur, pst, 0.5, pnow)
+				var mid: Vector3 = ((cur.a as Vector3) + (cur.b as Vector3)).normalized()
+				if _ok(s):
+					_hold[s.ship_id] = Vector3.ZERO
+					s.global_position = c + top * float(pst0.r)
+				if _ok(s2):
+					_hold[s2.ship_id] = Vector3.ZERO
+					# Same height above the surface, on the far side of the star.
+					s2.global_position = c - mid * top.length() * float(pst0.r)
+				await get_tree().physics_frame
+			var lost: float = a0 - tot.call(s)
+			var lost2: float = b0 - tot.call(s2)
+			_check("prominence", lost > lost2 + 100.0, "Lancer held at a loop's top 3 s lost %d HP (shields + parts); one at the same height on the far side lost %d" % [int(lost), int(lost2)])
+			_gone(s)
+			_gone(s2)
 
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.
