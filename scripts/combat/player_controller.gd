@@ -789,11 +789,16 @@ func _process(delta: float) -> void:
 	_camera.cull_mask = 0 if _split_on() else (0xFFFFF & ~Clarity.LAYER_OUTSIDE)
 	_markers.visible = not _split_on() and _kc_at < 0.0   # no live marks over the replay
 	_target_view.visible = not _split_on() and not Clarity.simple()
+	if Clarity.gun_pov and Clarity.at_gun:
+		# Gun view: no empty "No target" window (gun_sight says what to do).
+		var me_s = arena.ships.get(_my().get("ship", 0))
+		var tg = arena.ships.get(me_s.target_id) if me_s else null
+		_target_view.visible = _target_view.visible and tg != null and tg.alive
 	# The target cards replace the target panel in the split views.
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
-	_cross.visible = not _split_on()
+	_cross.visible = not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.

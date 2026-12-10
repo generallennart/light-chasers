@@ -57,11 +57,19 @@ func _draw() -> void:
 		return
 	var dir: Vector3 = controller._aim_dir(ship)
 	var from: Vector3 = controller._turret_pos(ship, seat)
+	var font := ThemeDB.fallback_font
 	var reach := FAR
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	var font := ThemeDB.fallback_font
+	else:
+		# No lock: nothing stops you shooting, but a lock gives the lead ring.
+		var hint := "T: lock the nearest enemy (shows where to lead)"
+		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var hp: Vector2 = Vector2(size.x / 2.0 - hw / 2.0, size.y * 0.16)
+		if not Clarity.under_hud(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20))):
+			draw_rect(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20)), Color(0, 0, 0, 0.5))
+			draw_string(font, hp, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(SIGHT, 0.85))
 
 	# Cone edge of the first working gun (a seat's guns share a facing).
 	var g: int = guns[0]
@@ -113,7 +121,7 @@ func _draw() -> void:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
 			# Until you have fired once (or 10 s): what to do here.
-			_label(font, p, "MOUSE: aim    CLICK: fire", SIGHT)
+			_label(font, p, "MOUSE: aim    CLICK: fire    HOLD RIGHT: zoom", SIGHT)
 
 
 ## Which way the ship must turn so gun g faces dir (vision r3: the pilot is

@@ -87,6 +87,7 @@ func _draw() -> void:
 				draw_polyline(pts, Color(0, 0, 0, 0.85 * k), 7.0)
 				draw_polyline(pts, Color(col, col.a * (1.0 - j * 0.25)), 4.0)
 	_draw_jumps(mine)
+	_draw_hooks(mine)
 
 
 ## Jump charge cue (G 21:37: FTL-style disengage that is "easily stopped").
@@ -151,3 +152,37 @@ func _draw_jumps(mine: Node) -> void:
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.6))
 		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+
+
+## Hook bites (weapons, branch hooks): the tile the harpoon holds is the one
+## that frees the held ship when it breaks, so it gets a barbed mark on every
+## screen that sees it (shape: a square with four inward barbs, black edge).
+func _draw_hooks(mine: Node) -> void:
+	var f := ThemeDB.fallback_font
+	for id in arena.ships:
+		var s = arena.ships[id]
+		var hk := str(s.get("hook_on"))
+		if not s.alive or not hk.begins_with("ship:"):
+			continue
+		var o = arena.ships.get(int(hk.get_slice(":", 1)))
+		var k := int(hk.get_slice(":", 2))
+		if o == null or not o.alive or k < 0 or k >= o.cells.size() or not o.visible:
+			continue
+		var p = _screen(o.global_transform * o.cell_pos(k))
+		if p == null:
+			continue
+		var ours: bool = mine != null and o == mine
+		var col := Color("f0e442") if ours or (mine and o.team != mine.team) else Clarity.glow(o.team)
+		var r := 9.0
+		for w in [[Color(0, 0, 0, 0.8), 5.0], [col, 2.5]]:
+			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), w[0], false, w[1])
+			for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+				draw_line(p + d * (r + 6.0), p + d * (r - 2.0), w[0], w[1])
+		var text := "HOOK BITES HERE: BREAK THIS PART OR PULL AWAY" if ours else "HOOKED"
+		var at: Vector2 = p + Vector2(r + 10.0, 5.0)
+		var box := Rect2(at + Vector2(-4, -14), Vector2(f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8, 19))
+		if Clarity.under_hud(box) or Clarity.under_marks(box):
+			continue
+		Clarity.add_mark(box)
+		draw_rect(box, Color(0, 0, 0, 0.55))
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
