@@ -1074,9 +1074,52 @@ static func anomaly_pocket(radius: float, seed: int, tint := Color(0.35, 0.45, 0
 
 ## A passage mouth: glowing white fog you can see through the murk, with a
 ## slow swirl inside. Faces local +Z (and -Z): readable from both sides.
-static func anomaly_portal(radius: float, seed := 0, beacon := false) -> Node3D:
+static func anomaly_portal(radius: float, seed := 0, beacon := false, kind := "") -> Node3D:
 	var root := Node3D.new()
 	root.name = "AnomalyPortal"
+	# Behind the mouth (local -Z, into the wall) a twisting tunnel shows it
+	# leads somewhere. kind "stairs" (exit_only: you come straight back out,
+	# G's endless stairs): the mouth repeats, smaller and turned, down a
+	# tunnel that never ends. kind "funnel": one of a pair of sibling mouths.
+	var tunnel_len := radius * (14.0 if kind == "stairs" else 6.0)
+	var tm := CylinderMesh.new()
+	tm.top_radius = radius * 0.95
+	tm.bottom_radius = radius * (0.08 if kind == "stairs" else 0.45)
+	tm.height = tunnel_len
+	tm.cap_top = false
+	tm.cap_bottom = false
+	tm.radial_segments = 32
+	tm.rings = 12
+	var tube := MeshInstance3D.new()
+	tube.mesh = tm
+	tube.rotation.x = -PI / 2.0   # cylinder axis Y -> local -Z
+	tube.position = Vector3(0, 0, -tunnel_len * 0.5)
+	var tmat := ShaderMaterial.new()
+	tmat.shader = TUNNEL
+	tmat.set_shader_parameter("seed", float(seed % 37))
+	tmat.set_shader_parameter("twist", 3.5 if kind == "stairs" else (1.2 if kind == "funnel" else 2.0))
+	tmat.set_shader_parameter("strength", 0.55)
+	tube.material_override = tmat
+	tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(tube)
+	if kind == "stairs":
+		for k in range(1, 6):
+			var f := pow(0.62, k)
+			var echo := MeshInstance3D.new()
+			var eq := QuadMesh.new()
+			eq.size = Vector2(2, 2)
+			echo.mesh = eq
+			var em := ShaderMaterial.new()
+			em.shader = VORTEX
+			em.set_shader_parameter("col_a", Vector3(0.75, 0.85, 1.0) * 0.7)
+			em.set_shader_parameter("col_b", Vector3(1.0, 1.0, 1.0))
+			em.set_shader_parameter("intensity", 0.55 * (1.0 - 0.13 * k))
+			echo.material_override = em
+			echo.scale = Vector3.ONE * radius * f
+			echo.position = Vector3(0, 0, -tunnel_len * (1.0 - f) * 0.9)
+			echo.rotation.z = 0.5 * k
+			echo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(echo)
 	# Beacon throats (shortest way to a jump gate) burn warm gold.
 	var lc := Color(1.0, 0.85, 0.55) if beacon else Color(0.92, 0.96, 1.0)
 	root.add_child(glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9))
@@ -1137,6 +1180,49 @@ static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
 
 
 const WRAP_FLASH := preload("res://assets/shaders/wrap_flash.gdshader")
+const TANGLE_WARP := preload("res://assets/shaders/tangle_warp.gdshader")
+const TUNNEL := preload("res://assets/shaders/tunnel.gdshader")
+
+
+## Tangled space: the curved-hollow look for the camera's hollow (call each
+## frame; curve "flat" | "hyperbolic" | "spherical", rho = distance from the
+## hollow centre / its radius). Eases in and out; frees itself when flat.
+static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6, 0.8, 0.7)) -> void:
+	var layer := host.get_node_or_null("TangleLens") as CanvasLayer
+	var want := {"hyperbolic": 1, "spherical": 2}.get(curve, 0) as int
+	if layer == null:
+		if want == 0:
+			return
+		layer = CanvasLayer.new()
+		layer.name = "TangleLens"
+		layer.layer = 0
+		var rect := ColorRect.new()
+		rect.name = "R"
+		rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = TANGLE_WARP
+		rect.material = m
+		layer.add_child(rect)
+		layer.set_meta("amount", 0.0)
+		host.add_child(layer)
+	var m := (layer.get_node("R") as ColorRect).material as ShaderMaterial
+	var amt: float = layer.get_meta("amount", 0.0)
+	var dt := host.get_process_delta_time()
+	if want == 0:
+		amt = maxf(amt - dt / 1.2, 0.0)
+	else:
+		amt = minf(amt + dt / 1.2, 1.0)
+		m.set_shader_parameter("curve", want)
+	layer.set_meta("amount", amt)
+	if want == 0 and amt <= 0.0:
+		layer.queue_free()
+		return
+	var vp := host.get_viewport().get_visible_rect().size
+	m.set_shader_parameter("rho", clampf(rho, 0.0, 1.0))
+	m.set_shader_parameter("amount", amt)
+	m.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
+	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 
 
 ## Passing through a throat (or a fold): space snaps. If the camera is at
