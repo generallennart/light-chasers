@@ -35,8 +35,24 @@ static func attach(host: Node, s: Dictionary, clock: Callable) -> Node:
 	return g
 
 
+var _combat := "--combat" in OS.get_cmdline_user_args()
+var _next_shot := 40.0
+
+
 func _process(_d: float) -> void:
 	arena._time = float(_clock.call())
+	# --combat: a short exchange from tour second 10 to 18 and an alert at 20,
+	# to hear the space beds dip under the fight.
+	var cam := get_viewport().get_camera_3d()
+	if _combat and cam and arena._time >= _next_shot and arena._time < 51.0:
+		var at := cam.global_position + cam.global_transform.basis * Vector3(randf_range(-30, 30), -10, -60)
+		if arena._time < 48.0:
+			Sfx.weapon("laser_m", at)
+			Sfx.hit(at + Vector3(5, 0, -20), 0.4)
+			_next_shot += 1.1
+		else:
+			Sfx.alert("alert_breach")
+			_next_shot = 99.0
 
 
 func system(_i: int) -> Dictionary:
