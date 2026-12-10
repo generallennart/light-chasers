@@ -58,7 +58,9 @@ func _draw() -> void:
 		# Short labels for everyone, full numbers for the locked target.
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
-			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
+			label = "TARGET %s  %dm" % [s.design.name, roundi(dist)]
+			if Clarity.informed:   # health numbers only on Tab (G)
+				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
@@ -191,6 +193,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
 	if not Clarity.under_hud(Rect2(p + Vector2(-r, -r - 19), Vector2(lw, 16))):
 		draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	if health >= 0.0:

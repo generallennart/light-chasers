@@ -214,6 +214,8 @@ func _add_fps_label() -> void:
 ## that Graphics: Low exists, so friends on laptops find it.
 func _watch_frame_rate() -> void:
 	var test := "--slow-hint-test" in OS.get_cmdline_user_args()   # screenshots
+	if Engine.get_write_movie_path() != "" and not test:
+		return   # recordings run slow on purpose; the hint would sit in every clip
 	var slow := [99 if test else 0]
 	var t := Timer.new()
 	t.wait_time = 5.0
@@ -253,6 +255,10 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	for other in fleets[team]:
 		gap = maxf(gap, (DesignLib.get_design(other).cells.size() * 0.35 + 30.0) * CombatShip.CELL)
 	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
+	# Fights open a few ship lengths apart (vision 2026-12-10, knob
+	# "duel_half_gap", m from the centre): ships read as ships, not dots.
+	var half: float = maxf(float(Net.settings.get("duel_half_gap", 60.0)), gap * 0.6)
+	pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
 
 
@@ -2515,6 +2521,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("module", module)
 	m.set_meta("owner", owner)
 	m.set_meta("rel", rel)
+	m.set_meta("col", col)
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 	# Art: muzzle flash, rocket exhaust and the weapon's sound.
@@ -2750,6 +2757,16 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
 		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke)
+	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
+	if controller and kind != IMPACT_MISS:
+		if rel == REL_ME or rel == REL_CREW:
+			Clarity.hit_confirm = 0.32
+			Clarity.hit_confirm_broke = broke
+		var mine_s = ships.get(controller.my().get("ship", 0))
+		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY:
+			Clarity.got_hit = 0.45 if not broke else 0.7
+			Clarity.got_hit_dir = (pos - mine_s.global_position).normalized()
+			ArtFx.shake(mine_s.global_position, 0.55 if broke else 0.3, 12.0)
 
 
 var _float_stack := {}
@@ -3645,6 +3662,8 @@ func _take_screenshots(prefix: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--gun-pov":
 			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view
+		if a == "--gun-window":
+			Clarity.gun_pov = false  # ... and of the big target window
 		if a.begins_with("--seat="):
 			await get_tree().create_timer(1.0).timeout
 			var me := multiplayer.get_unique_id()

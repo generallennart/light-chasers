@@ -1,0 +1,153 @@
+extends Control
+## Screen cues that go with RangeFx: a hit confirm on your target when your
+## ship's shots land (FTL/Cosmoteer give a clear "it hit" beat), and an edge
+## cue on the side your own ship was hit from. Shapes carry the meaning, so
+## they read for deutan/protan viewers too (ticks = you hit, chevrons = you
+## were hit); colour only adds to it.
+
+var arena: Node
+var controller: Node
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _screen(world: Vector3) -> Variant:
+	if controller._split_on() and controller._split:
+		return controller._split._project(0, world)
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_behind(world):
+		return null
+	return cam.unproject_position(world)
+
+
+func _draw() -> void:
+	if arena == null or controller == null or not Clarity.knob_range_fx:
+		return
+	var mine = arena.ships.get(controller.my().get("ship", 0))
+	if mine == null:
+		return
+	# --- You hit it: four ticks spring out round the target ---------------------
+	if Clarity.hit_confirm > 0.0:
+		var t = arena.ships.get(mine.target_id)
+		if t and t.alive:
+			var p = _screen(t.global_position)
+			if p != null:
+				var k: float = Clarity.hit_confirm / 0.32
+				var big := Clarity.hit_confirm_broke
+				var r: float = (20.0 if not big else 26.0) + (1.0 - k) * 14.0
+				var ln: float = 9.0 if not big else 13.0
+				var col := Color(1, 1, 1, k) if not big else Color(Color("f0e442"), k)
+				for a in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:
+					var d := Vector2.from_angle(a)
+					draw_line(p + d * r, p + d * (r + ln), Color(0, 0, 0, 0.8 * k), 5.0 if big else 4.0)
+					draw_line(p + d * r, p + d * (r + ln), col, 3.0 if big else 2.0)
+	# --- You missed: an open ring where the shot passed, "MISS" beside it ------
+	for ms in Clarity.misses:
+		var ts = arena.ships.get(ms[0])
+		if ts == null or not ts.alive:
+			continue
+		var mp = _screen(ts.global_transform * (ms[1] as Vector3))
+		if mp == null:
+			continue
+		var ka: float = clampf(float(ms[2]) / 0.5, 0.0, 1.0)
+		draw_arc(mp, 7.0, 0.0, TAU, 20, Color(0, 0, 0, 0.8 * ka), 4.0)
+		draw_arc(mp, 7.0, 0.0, TAU, 20, Color(1, 1, 1, 0.9 * ka), 2.0)
+		var f := ThemeDB.fallback_font
+		draw_string_outline(f, mp + Vector2(11, 5), "MISS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * ka))
+		draw_string(f, mp + Vector2(11, 5), "MISS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.9 * ka))
+	# --- You were hit: chevrons on the screen edge facing the hit ----------------
+	if Clarity.got_hit > 0.0:
+		var cam: Camera3D = controller._range.main_cam() if controller._range else null
+		if cam:
+			var dv: Vector3 = cam.global_basis.inverse() * Clarity.got_hit_dir
+			var d2 := Vector2(dv.x, -dv.y)
+			if d2.length() < 0.15:
+				d2 = Vector2(0, 1) if dv.z < 0.0 else Vector2(0, -1)   # straight ahead/behind: top / bottom
+			d2 = d2.normalized()
+			var area := Rect2(Vector2.ZERO, size)
+			if controller._split_on() and controller._split:
+				area = controller._split._rects[0]
+			var c := area.get_center()
+			var half := area.size * 0.5 - Vector2(34, 34)
+			var s := minf(half.x / maxf(absf(d2.x), 0.001), half.y / maxf(absf(d2.y), 0.001))
+			var at := c + d2 * s
+			var k: float = clampf(Clarity.got_hit / 0.45, 0.0, 1.0)
+			var col := Color(Color("ff9a1f"), 0.95 * k)
+			var n := d2.orthogonal()
+			for j in 3:
+				var tip := at + d2 * (j * 9.0 - 6.0)
+				var pts := PackedVector2Array([tip - d2 * 12.0 + n * 16.0, tip, tip - d2 * 12.0 - n * 16.0])
+				draw_polyline(pts, Color(0, 0, 0, 0.85 * k), 7.0)
+				draw_polyline(pts, Color(col, col.a * (1.0 - j * 0.25)), 4.0)
+	_draw_jumps(mine)
+
+
+## Jump charge cue (G 21:37: FTL-style disengage that is "easily stopped").
+## The ship itself shows the spin-up (art); this only supports it: a ring
+## filling round each jump drive part, and one line under the ship saying
+## what happens and the one thing to do about it. A hit on the drive loses
+## the jump, so for enemies the line says so. Seconds left come from how
+## fast the synced 0..1 charge moves, so clients need no extra data.
+var _jump_seen := {}   # ship id -> [charge, time] of the last sample
+var _jump_rate := {}   # ship id -> charge per second
+
+
+func _draw_jumps(mine: Node) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var f := ThemeDB.fallback_font
+	for id in arena.ships:
+		var s = arena.ships[id]
+		var c: float = float(s.get("jump_charge")) if s.get("jump_charge") != null else 0.0
+		if not s.alive or c <= 0.0 or not s.visible:
+			_jump_seen.erase(id)
+			_jump_rate.erase(id)
+			continue
+		if mine and s != mine and s.global_position.distance_to(mine.global_position) - s.radius > Clarity.SIGHT_RADIUS:
+			continue
+		var last = _jump_seen.get(id)
+		if last == null or c < float(last[0]):
+			_jump_seen[id] = [c, now]
+		elif now - float(last[1]) > 0.5:
+			_jump_rate[id] = (c - float(last[0])) / (now - float(last[1]))
+			_jump_seen[id] = [c, now]
+		var enemy: bool = mine != null and s.team != mine.team
+		var col := Color("f0e442") if enemy else Clarity.glow(s.team)
+		# Rings round the drive parts: the part to shoot.
+		for i in s.types.size():
+			if s.ghost[i] or s.hp[i] <= 0.0 or float(Defs.MODULES.get(s.types[i], {}).get("jump", 0)) <= 0.0:
+				continue
+			var p = _screen(s.global_transform * s.cell_pos(i))
+			if p == null:
+				continue
+			var r := 13.0 + 2.0 * sin(now * 6.0)
+			draw_arc(p, r, 0.0, TAU, 32, Color(0, 0, 0, 0.7), 5.0)
+			draw_arc(p, r, 0.0, TAU, 32, Color(col, 0.3), 2.0)
+			draw_arc(p, r, -PI / 2.0, -PI / 2.0 + TAU * c, 32, col, 2.5)
+		if s == mine:
+			continue   # your own crew gets the team warning and the HUD line
+		var sp = _screen(s.global_position)
+		if sp == null:
+			continue
+		var rate: float = _jump_rate.get(id, 0.0)
+		var left := "" if rate <= 0.001 else "  %d s" % ceili((1.0 - c) / rate)
+		var out: bool = str(s.get("jump_note")).begins_with("EMERGENCY")
+		var text := ("JUMPING OUT" if out else "JUMPING") + left
+		if enemy:
+			text += "   HIT THE JUMP DRIVE"
+		var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var cam: Camera3D = controller._range.main_cam() if controller._range else null
+		var dist: float = cam.global_position.distance_to(s.global_position) if cam else 300.0
+		var at: Vector2 = sp + Vector2(-w / 2.0, 30.0 + clampf(900.0 * s.radius / maxf(dist, 1.0), 10.0, 200.0))
+		var box := Rect2(at + Vector2(-6, -15), Vector2(w + 12, 21))
+		if Clarity.under_hud(box):
+			continue
+		Clarity.add_mark(box)
+		draw_rect(box, Color(0, 0, 0, 0.6))
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)

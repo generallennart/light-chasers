@@ -66,7 +66,8 @@ func _draw() -> void:
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
 	var o2_on: bool = not show_target and _ship.oxygen < 100.0
-	var line2: String = ("Hull %d%%   %s %d%%   %s %s" % [roundi(_ship.health_fraction() * 100), "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
+	# Hull % only on Tab (G: no winning bar; read damage from the tiles).
+	var line2: String = ("%s%s %d%%   %s %s" % [("Hull %d%%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 	if o2_on:
 		# O2 follows the line it belongs to, so it can never sit on top of it.

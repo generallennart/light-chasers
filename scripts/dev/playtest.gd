@@ -354,9 +354,17 @@ func fight(nolock: bool) -> void:
 	var seen := 0
 	var frames_n := 0
 	var t0 := Time.get_ticks_msec()
+	# Game seconds (--pt-secs=N, default 40): with --fixed-fps and
+	# --write-movie the clip then really holds N seconds of fight.
+	var secs := 40.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pt-secs="):
+			secs = float(a.trim_prefix("--pt-secs="))
+	var game_t := 0.0
 	key(KEY_D, true)
-	while (Time.get_ticks_msec() - t0) < 40000:
+	while game_t < secs:
 		await get_tree().physics_frame
+		game_t += 1.0 / Engine.physics_ticks_per_second
 		if not is_instance_valid(t) or not t.alive:
 			break
 		frames_n += 1
@@ -380,6 +388,10 @@ func fight(nolock: bool) -> void:
 		if (Time.get_ticks_msec() - t0) > 20000 and (Time.get_ticks_msec() - t0) < 20100:
 			await shot("fight")
 	key(KEY_D, false)
+	# A kill ends the fight but not the clip: 5 s more show the ship die.
+	if not is_instance_valid(t) or not t.alive:
+		for k in 5 * Engine.physics_ticks_per_second:
+			await get_tree().physics_frame
 	report("fight_nolock" if nolock else "fight", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead",
 		"damage": roundi(dealt), "killed": not is_instance_valid(t) or not t.alive, "volleys": volleys,
 		"target_on_screen": snappedf(float(seen) / maxf(frames_n, 1), 0.01), "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})

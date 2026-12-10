@@ -94,6 +94,8 @@ func _ready() -> void:
 		cam.far = 100000   # galaxy scale: stars and worlds 20-40 km away must draw
 		# Opened ships (scanned targets) show their inside, not their hull.
 		cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
+		if not _holders.is_empty():   # target cards: true size, no range cues
+			cam.cull_mask &= ~Clarity.LAYER_FAR
 		sub.add_child(cam)
 		cam.current = true
 		_holders.append(holder)
@@ -422,10 +424,10 @@ func _place_cameras(delta: float, seat: String) -> void:
 		# below the middle and clear of the panels.
 		# Pilot camera (controls thread): level horizon, see player_controller.pilot_cam.
 		_cams[0].global_transform = controller.pilot_cam(mine, delta)
-		_cams[0].fov = 70.0
+		_cams[0].fov = controller.pilot_fov(70.0)
 		# Slide your ship right, clear of the ship map bottom left; far things
 		# (the aim point, the target) barely move.
-		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom
+		_cams[0].h_offset = 0.0 if Clarity.simple() or controller._tele > 0.0 else -r * 0.45 * controller._zoom
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
@@ -895,9 +897,11 @@ func _simple_marks(font: Font) -> void:
 				if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
 					lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
 				_label(font, lp, tt, TARGET_COL, 20)
+				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 			elif s.team != mine.team:
 				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14)
 			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
+			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 				_label(font, p + Vector2(r + 6, 6), "FIRING AT YOU", Color(1, 1, 1, 0.5 + 0.5 * pulse), 15)
@@ -923,9 +927,10 @@ func _simple_card(font: Font) -> void:
 	var locked: bool = mine.target_id == s.ship_id
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.0, 0.0, 0.0, 0.6))
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
-	var title := "%s%s   %d m   hull %d%%" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), roundi(s.health_fraction() * 100)]
+	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
+	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), 18)
-	if not locked:
+	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
 	if s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
