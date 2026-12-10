@@ -473,6 +473,21 @@ func _run() -> void:
 					ok = false
 				_gone(s)
 			_check("tangle_throat", ok, "throats lead to their partner's hollow: %s" % ", ".join(lines))
+			# A suit outside the hull comes along through a throat (QA r7).
+			var hs0: Dictionary = hs[int(tg.throats[0].h)]
+			var th0: Dictionary = tg.throats[0]
+			var into0: Vector3 = (th0.pos - hs0.pos).normalized()
+			var sc := await _spawn("Dart", sy.offset + th0.pos - into0 * (float(th0.r) + 80.0))
+			var saved = arena.evas
+			var suit_rel := Vector3(0, 25, 30)
+			arena.evas = {999: {"pos": sc.global_transform * suit_rel, "vel": Vector3.ZERO}}
+			var old_xf: Transform3D = sc.global_transform
+			sc.global_position += Vector3(0, 5000, 0)
+			galaxy._carry_along(sc, old_xf)
+			var moved: Vector3 = arena.evas[999].pos
+			arena.evas = saved
+			_check("tangle_suit", (sc.global_transform.affine_inverse() * moved).distance_to(suit_rel) < 0.5, "a crewman on EVA 40 m off the hull moves with the ship (offset kept)")
+			_gone(sc)
 		if _want("tangle_route"):
 			var gates: Array = sy.links
 			var a: int = gates[0]
@@ -488,18 +503,20 @@ func _run() -> void:
 			var t0: float = arena.match_rules.clock
 			var hops := 0
 			var last_h: int = galaxy.hollow_at(sys, s.global_position - sy.offset)
+			var seen: Array = [last_h]
 			while _ok(s) and arena.match_rules.clock - t0 < 300.0 and s.global_position.distance_to(goal) > 500.0:
 				await get_tree().physics_frame
 				var hh: int = galaxy.hollow_at(sys, s.global_position - sy.offset)
 				if hh >= 0 and hh != last_h:
 					hops += 1
 					last_h = hh
+					seen.append(hh)
 				if OS.has_environment("BENCH_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 					var nv: Vector3 = galaxy.nav_local(s.global_position, goal)
 					print("  t %d h %d pos %s nav %s d %d v %d" % [int(arena.match_rules.clock - t0), hh, str((s.global_position - sy.offset).round()), str((nv - sy.offset).round()), int(s.global_position.distance_to(nv)), int(s.velocity.length())])
 			var took: float = arena.match_rules.clock - t0
 			var arrived: bool = _ok(s) and s.global_position.distance_to(goal) <= 500.0
-			_check("tangle_route", arrived, "bot Lancer from gate %s to gate %s by the lit throats: %s in %d s, %d hollows, hull %d -> %d" % [galaxy.system(a).name, galaxy.system(b).name, "arrived" if arrived else "LOST", int(took), hops, hp0, _hp(s)])
+			_check("tangle_route", arrived, "bot Lancer from gate %s to gate %s by the lit throats: %s in %d s, hollows %s, hull %d -> %d" % [galaxy.system(a).name, galaxy.system(b).name, "arrived" if arrived else "LOST", int(took), str(seen), hp0, _hp(s)])
 			_gone(s)
 		if _want("tangle_vine"):
 			var h: Dictionary = hs[hub]
