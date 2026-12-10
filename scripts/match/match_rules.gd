@@ -1472,6 +1472,12 @@ func take_galaxy_shots(prefix: String) -> void:
 						cm.far = 120000.0)
 			break
 		await get_tree().create_timer(4.0).timeout
+	if "--shot-drain-home" in OS.get_cmdline_user_args():
+		# Home fields mined down (map check: "% left" and the richer-field hint).
+		var hs: int = galaxy.home_system(0)
+		for info in arena.rock_info:
+			if info.system == hs and info.kind == "rock":
+				info.amount = float(info.max_amount) * 0.2
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode
