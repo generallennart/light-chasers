@@ -43,8 +43,10 @@ func step(_delta: float, now: float) -> void:
 	var arena: Node = econ.arena
 	for id in trips.keys():
 		var s = arena.ships.get(id)
-		if s != null and not s.alive:
-			trips.erase(id)   # shot down: its station launches a new one later
+		# Shot down (or already removed): its station launches a new one
+		# later. A ship that is still spawning gets a few seconds' grace.
+		if (s != null and not s.alive) or (s == null and now - float(trips[id].get("born", now)) > 5.0):
+			trips.erase(id)
 	for k in merchants.stations.size():
 		var alive := 0
 		for id in trips:
@@ -61,6 +63,7 @@ func _launch(k: int) -> void:
 	var pos: Vector3 = st.pos + Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)).normalized() * 140.0
 	var id: int = econ.arena.spawn_ship_at(TRADER_TEAM, DESIGN, {}, pos, randf() * TAU)
 	trips[id] = _plan(k)
+	trips[id]["born"] = econ.time
 
 
 ## A new trip from station k: to another Exchange (carrying k's cheap
@@ -134,6 +137,7 @@ func _arrive(s: Node, t: Dictionary) -> void:
 		# Unload and set out again from here (haulers never vanish; they
 		# keep the lanes busy until someone shoots them).
 		trips[s.ship_id] = _plan(at)
+		trips[s.ship_id]["born"] = econ.time
 		return
 	# At a rock field: load for a while, then head home.
 	t.wait += 1.0 / float(Engine.physics_ticks_per_second)

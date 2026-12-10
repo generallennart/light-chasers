@@ -68,6 +68,25 @@ static func sound(name: String) -> void:
 ## under_globe = first free y under the globe; under_globe_next = after the
 ## galaxy status lines (economy print jobs go there).
 static var top_reserved := 0.0
+## A card that owns part of the top band (the tutorial card). Its owner sets
+## top_card and top_card_frame every frame; the HUD keeps clear of it.
+static var top_card := Rect2()
+static var top_card_frame := -10
+## HUD panels on screen this frame (ship map, supply, volley bar, cards):
+## floating labels (markers, part labels) never draw under them.
+static var hud_blocks: Array[Rect2] = []
+
+
+static func card_rect() -> Rect2:
+	return top_card if Engine.get_process_frames() - top_card_frame <= 2 else Rect2()
+
+
+## True if a label at r would sit under a HUD panel.
+static func under_hud(r: Rect2) -> bool:
+	for b in hud_blocks:
+		if b.intersects(r):
+			return true
+	return false
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
 static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,

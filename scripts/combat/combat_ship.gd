@@ -331,7 +331,7 @@ func _build_visuals() -> void:
 		# 0 of the node is the hull look that set_cutaway() hides.
 		var c: Vector3i = cells[i]
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
-			HullSkin.mask_of(self, i), absi(c.x * 7 + c.y * 13 + c.z * 3))
+			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
 		node.add_child(part.root)
 		_parts.append(part)
@@ -444,6 +444,7 @@ func _paint(i: int) -> void:
 		m.emission_enabled = false
 		m.next_pass = null
 		node.scale = Vector3.ONE
+		Art.set_damage(node, 1.0)
 		if _barrels[i]:
 			_barrels[i].visible = false
 		return
@@ -454,7 +455,11 @@ func _paint(i: int) -> void:
 		m.emission = Color(1.0, 0.3, 0.05)
 		m.emission_energy_multiplier = 0.15
 		m.next_pass = null
-		node.scale = Vector3.ONE * 0.72
+		# Broken (FTL): still there, dark; it sags and cracks as it nears
+		# destruction (ruin_frac), so you can read it won't last: the crack
+		# overlay glows hotter with each step toward breaking off.
+		node.scale = Vector3.ONE * (0.8 - 0.12 * ruin_frac(i))
+		Art.set_damage(node, 0.0, ruin_frac(i))
 		Art.set_wrecked(_parts[i], true)
 		return
 	if ShipSystems.disabled(self, i):
@@ -482,6 +487,7 @@ func _paint(i: int) -> void:
 		return
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
+	Art.set_damage(node, frac)
 	m.next_pass = _outline
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
@@ -715,9 +721,12 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 
 func heal_module(i: int, amount: float) -> void:
 	# Economy: rebuilding a destroyed or ghost part costs its recipe once.
-	if hp[i] <= 0.0 and Economy.current and not Economy.current.allow_rebuild(self, i):
+	# Broken parts are fixed by hand for free; destroyed ones need materials.
+	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i):
 		return
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
+	if hp[i] <= 0.0 and ruin.size() == types.size():
+		ruin[i] = 0.0
 	if hp[i] < max_hp[i]:
 		set_module_hp.rpc(i, minf(max_hp[i], hp[i] + rate))
 
@@ -737,8 +746,12 @@ func health_fraction() -> float:
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
 	hp[i] = value
+	if value > 0.0 and ruin_shown.size() == types.size():
+		ruin_shown[i] = 0
 	if value > 0.0 and ghost[i]:
 		ghost[i] = 0  # The crew built it.
+		if i < lost.size():
+			lost[i] = 0
 	if hurt:
 		hit_time[i] = Time.get_ticks_msec() / 1000.0
 	if i < _mats.size():
@@ -1421,6 +1434,22 @@ func shield_radius() -> float:
 	return r
 
 
+## World point where a segment first reaches a live part's outer face, or
+## null. Sets last_ray_cell like raycast_module.
+func hull_entry(from: Vector3, to: Vector3):
+	var m := raycast_module(from, to)
+	if m < 0:
+		return null
+	var inv := global_transform.affine_inverse()
+	var a: Vector3 = inv * from
+	var b: Vector3 = inv * to
+	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
+	var hit = box.intersects_segment(a, b)
+	if hit == null:
+		hit = box.get_center() if box.has_point(a) == false else a
+	return global_transform * hit
+
+
 ## Finds the alive module cell hit by a segment (world space), or -1.
 func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()
@@ -1431,7 +1460,7 @@ func raycast_module(from: Vector3, to: Vector3) -> int:
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))
 		var idx: int = cell_owner.get(c, -1)
-		if idx >= 0 and hp[idx] > 0.0:
+		if idx >= 0 and not ghost[idx]:
 			last_ray_cell = c
 			return idx
 	return -1
@@ -1442,7 +1471,7 @@ func damage_module(i: int, amount: float, splash: float, arena: Node) -> void:
 	if splash > 0.0:
 		var center := cell_pos(i) / CELL
 		for j in cells.size():
-			if j != i and hp[j] > 0.0:
+			if j != i and not ghost[j]:
 				var d := (cell_pos(j) / CELL).distance_to(center)
 				if d <= splash:
 					_hurt(j, amount * 0.5 * (1.0 - d / (splash + 0.01)), arena)
@@ -1601,7 +1630,10 @@ func _shield_hit() -> void:
 
 
 func _hurt(i: int, amount: float, arena: Node) -> void:
+	if ghost[i]:
+		return
 	if hp[i] <= 0.0:
+		_ruin(i, amount, arena)
 		return
 	last_hit = Time.get_ticks_msec() / 1000.0
 	ShipSystems.on_part_hit(self, i, amount, arena)
@@ -1617,6 +1649,255 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 			# Small parts that pop (G: thrusters "mildly prone to popping").
 			_blast(i, 1.1, Defs.MODULES[types[i]].pop_damage, arena)
 		ShipSystems.on_part_destroyed(self, i, arena)
+		break_off_loose(arena, i)
+
+
+# --- Breaking apart (Cosmoteer) --------------------------------------------------
+# Two stages per part (G 2026-12-10, "yes" to vision's proposal):
+#  1 BROKEN (hp 0, FTL): offline, still there, walkable, holds the ship
+#    together, repaired by hand for free.
+#  2 DESTROYED (more damage on a broken part, Defs.RUIN_SHARE of its max HP):
+#    it flies off, its slot is a hole to space (a ghost/blueprint part the
+#    crew can't walk through), sections it held drift away as salvage, and
+#    it is rebuilt only with materials.
+
+var ruin: PackedFloat32Array = []   # host: damage taken while broken
+## Every peer: 1 = destroyed in this match (a hole where a part was, shown
+## as an empty outline), as opposed to a blueprint part never built. Cleared
+## when the crew rebuilds it.
+var lost: PackedByteArray = []
+
+
+## Stage 2: the part is destroyed or broke off: a hole, nobody walks there.
+func part_gone(i: int) -> bool:
+	return ghost[i] == 1 and i < lost.size() and lost[i] == 1
+
+
+## 0..1: how close a broken part is to being destroyed (same as ruin_frac).
+func part_doom(i: int) -> float:
+	return ruin_frac(i)
+
+
+func _mark_lost(i: int) -> void:
+	if lost.size() != types.size():
+		lost.resize(types.size())
+	lost[i] = 1
+var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction (art: cracks/smoke)
+
+
+## Damage that lands on a broken part wears it toward destruction.
+func _ruin(i: int, amount: float, arena: Node) -> void:
+	if ruin.size() != types.size():
+		ruin.resize(types.size())
+	ruin[i] += amount
+	var need: float = max_hp[i] * Defs.RUIN_SHARE
+	if ruin[i] >= need:
+		ruin[i] = 0.0
+		arena.log_event("part_lost", {"ship": display_name(), "team": team, "module": types[i]})
+		_destroy_part.rpc(i)
+		break_off_loose(arena, i)
+		_check_destroyed(arena)
+		return
+	var q := clampi(int(4.0 * ruin[i] / need), 0, 3)
+	if ruin_shown.size() != types.size() or ruin_shown[i] != q:
+		_set_ruin.rpc(i, q)
+
+
+## 0..1: how close broken part i is to being destroyed (for looks).
+func ruin_frac(i: int) -> float:
+	if i >= ruin_shown.size() or ghost[i] or hp[i] > 0.0:
+		return 0.0
+	return float(ruin_shown[i]) / 4.0
+
+
+@rpc("authority", "call_local", "reliable")
+func _set_ruin(i: int, q: int) -> void:
+	if ruin_shown.size() != types.size():
+		ruin_shown.resize(types.size())
+	ruin_shown[i] = q
+	if i < _mats.size():
+		_paint(i)
+
+
+## Every peer: part i is destroyed, it flies off and leaves a hole.
+@rpc("authority", "call_local", "reliable")
+func _destroy_part(i: int) -> void:
+	if ghost[i]:
+		return
+	_shed_shard(i)
+	ghost[i] = 1
+	hp[i] = 0.0
+	_mark_lost(i)
+	if ruin_shown.size() == types.size():
+		ruin_shown[i] = 0
+	if i < _mats.size():
+		_paint(i)
+
+## Speed (m/s) a broken-off section drifts away from its ship at, plus spin.
+const BREAK_DRIFT := 3.0
+const BREAK_SPIN := 0.5
+
+
+## True when part j is there (built; working or broken): it holds the ship
+## together. Only destroyed parts (holes) don't.
+func _holds(j: int) -> bool:
+	return j >= 0 and not ghost[j]
+
+
+## Live parts touching part i (sharing a cell face).
+func touching(i: int) -> Array:
+	var out := []
+	for p in cells_of(i):
+		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+			var j: int = cell_owner.get(p + dv, -1)
+			if j != i and _holds(j) and not out.has(j):
+				out.append(j)
+	return out
+
+
+## Groups of live parts joined face to face: [[part indices], ...].
+func part_groups() -> Array:
+	var seen := {}
+	var groups := []
+	for i in types.size():
+		if not _holds(i) or seen.has(i):
+			continue
+		var g := [i]
+		seen[i] = true
+		var k := 0
+		while k < g.size():
+			for j in touching(g[k]):
+				if not seen.has(j):
+					seen[j] = true
+					g.append(j)
+			k += 1
+		groups.append(g)
+	return groups
+
+
+## Host, after a part is destroyed: as in Cosmoteer, every section no longer
+## joined through live parts to the main body (the biggest group with a
+## working helm, bridge or command deck) breaks away and drifts off as a
+## wreck that can be salvaged. Its slots stay on the ship as blueprint
+## (ghost) parts the crew can rebuild. Shooting out the parts that hold a
+## ship together is a real tactic (G 2026-12-09).
+func break_off_loose(arena: Node, lost := -1) -> void:
+	if not alive or not multiplayer.is_server():
+		return
+	# Only groups the lost part used to join can have come loose now (a
+	# design half-printed with blueprint gaps is left alone).
+	var near := {}
+	if lost >= 0:
+		for p in cells_of(lost):
+			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+				var j: int = cell_owner.get(p + dv, -1)
+				if j != lost and _holds(j):
+					near[j] = true
+	var groups := part_groups()
+	if groups.size() < 2:
+		return
+	var main := -1
+	for gi in groups.size():
+		var brain := false
+		for j in groups[gi]:
+			if Defs.family(types[j]) in Defs.BRAINS:
+				brain = true
+				break
+		if brain and (main < 0 or groups[gi].size() > groups[main].size()):
+			main = gi
+	if main < 0:
+		return   # no brain left: the ship is going anyway
+	for gi in groups.size():
+		if gi == main:
+			continue
+		var g: Array = groups[gi]
+		if lost >= 0:
+			var touched := false
+			for j in g:
+				if near.has(j):
+					touched = true
+					break
+			if not touched:
+				continue
+		var centre := Vector3.ZERO
+		for j in g:
+			centre += cell_pos(j)
+		centre /= float(g.size())
+		var out_dir: Vector3 = (global_basis * centre).normalized() if centre.length() > 0.1 else Vector3.UP
+		var vel: Vector3 = velocity + out_dir * BREAK_DRIFT * randf_range(0.7, 1.3)
+		var spin: Vector3 = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * BREAK_SPIN * randf_range(0.4, 1.0)
+		var wid := -1
+		var world_c: Vector3 = global_transform * centre
+		if Economy.current:
+			var pool := {}
+			for j in g:
+				EconDefs.add_to(pool, EconDefs.part_cost(types[j]))
+			var ext := 0.0
+			for j in g:
+				ext = maxf(ext, cell_pos(j).distance_to(centre))
+			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false)
+			arena.drifting_wrecks.append({"id": wid, "p0": world_c, "vel": vel, "t": 0.0})
+		arena.log_event("broke_off", {"ship": display_name(), "parts": g.size()})
+		_break_away.rpc(PackedInt32Array(g), wid, vel, spin)
+
+
+## Every peer: the parts of group g leave the ship as one drifting chunk
+## (their own models), and their slots become blueprint parts.
+@rpc("authority", "call_local", "reliable")
+func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> void:
+	if _meshes.size() == types.size() and arena_node and DisplayServer.get_name() != "headless":
+		var centre := Vector3.ZERO
+		for j in g:
+			centre += cell_pos(j)
+		centre /= float(g.size())
+		var chunk := WreckChunk.new()
+		chunk.name = "Chunk"
+		arena_node._fx_root.add_child(chunk)
+		chunk.global_transform = global_transform * Transform3D(Basis.IDENTITY, centre)
+		for j in g:
+			var piece: Node3D = _meshes[j].duplicate()
+			piece.position = cell_pos(j) - centre
+			chunk.add_child(piece)
+		chunk.vel = vel
+		chunk.spin = spin
+		chunk.start()
+		ArtFx.burn_piece(chunk, CELL * 1.5, true)
+		if wid >= 0 and Economy.current and Economy.current.view:
+			Economy.current.view._wreck_nodes[wid] = chunk
+		elif wid >= 0:
+			pass
+		else:
+			chunk.life = 90.0
+			chunk.fade_time = 6.0
+	for j in g:
+		ghost[j] = 1
+		hp[j] = 0.0
+		_mark_lost(j)
+		if j < _mats.size():
+			_paint(j)
+
+
+## Every peer, when part i is destroyed: its model flies off the hull as a
+## tumbling, burnt shard (the slot keeps a charred stub to repair), so the
+## ship visibly comes apart during the fight instead of all at the end.
+func _shed_shard(i: int) -> void:
+	if i >= _meshes.size() or arena_node == null or DisplayServer.get_name() == "headless":
+		return
+	var shard := WreckChunk.new()
+	arena_node._fx_root.add_child(shard)
+	shard.global_transform = _meshes[i].global_transform
+	var piece: Node3D = _meshes[i].duplicate()
+	piece.transform = Transform3D.IDENTITY
+	piece.scale = Vector3.ONE * 0.8
+	shard.add_child(piece)
+	var out_dir: Vector3 = (global_basis * cell_pos(i)).normalized() if cell_pos(i).length() > 0.1 else global_basis.y
+	shard.vel = velocity + (out_dir + Vector3(randf_range(-0.4, 0.4), randf_range(-0.2, 0.6), randf_range(-0.4, 0.4))).normalized() * randf_range(5.0, 9.0)
+	shard.spin = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(1.5, 3.5)
+	shard.drag = 0.25
+	shard.life = 7.0
+	shard.fade_time = 2.0
+	shard.start()
+	ArtFx.burn_piece(shard, CELL, false)
 
 
 ## A dying reactor explodes and wrecks what is around it.
@@ -1629,7 +1910,7 @@ func _reactor_blast(i: int, arena: Node) -> void:
 ## Damage around part i, falling off with distance (cells).
 func _blast(i: int, radius_cells: float, damage: float, arena: Node) -> void:
 	for j in cells.size():
-		if j != i and hp[j] > 0.0:
+		if j != i and not ghost[j]:
 			var d := cell_gap(i, j)
 			if d <= radius_cells:
 				_hurt(j, damage * (1.0 - d / (radius_cells + 0.5)), arena)

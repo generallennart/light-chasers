@@ -30,6 +30,30 @@ static func mask_of(ship: Node, i: int) -> int:
 	return m
 
 
+## Ship-coherent paint (v1 look pass): instead of every cell carrying its own
+## random pattern (a ship read as a mat of blue tiles), the ship decides where
+## team colour goes: full paint along the outer rim and the spine, a stripe
+## every few rows, bare weathered metal with vents and hatches elsewhere.
+## Encoded into the skin variant: level * 1000 + per-cell hash.
+static func paint_variant(ship: Node, i: int) -> int:
+	var c: Vector3i = ship.cells[i]
+	var h := absi(c.x * 7 + c.y * 13 + c.z * 3) % 25 * 4 + posmod(c.x, 2) * 2 + posmod(c.z, 2)
+	var mask := mask_of(ship, i)
+	var lo := 1 << 30
+	var hi := -(1 << 30)
+	for cc: Vector3i in ship.cells:
+		lo = mini(lo, cc.x)
+		hi = maxi(hi, cc.x)
+	var mid2 := lo + hi          # twice the centre column (exact for odd and even widths)
+	var level := 0
+	var rim := not (mask & 1 and mask & 2 and mask & 16 and mask & 32)
+	if rim or absi(2 * c.x - mid2) <= 1:
+		level = 2
+	elif posmod(c.z, 4) == 0:
+		level = 1
+	return level * 1000 + h
+
+
 ## [painted mesh, metal mesh] for a hull or armour cell.
 static func meshes(type: String, mask: int, variant: int) -> Array:
 	var key := "%s:%d:%d" % [type, mask, variant]
@@ -66,6 +90,10 @@ static func _hull_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Ve
 	var d := 0.025    # seam depth
 	var s := 0.5 - b
 	var c := n * 0.5
+	if n.y > 0.5:
+		# Top: big plates run across cells (no per-cell seam ring).
+		_hull_top(paint, metal, c - n * 0.004, n, u, v, 0.5, variant)
+		return
 	# Seam ring (flush), recess walls, panel.
 	_ring(metal, c, u, v, n, 0.5, s, SEAM)
 	var cin := c - n * d
@@ -103,32 +131,66 @@ static func _hull_face(paint: SurfaceTool, metal: SurfaceTool, n: Vector3, u: Ve
 const TOP_PATTERNS := [[1, 1, 0, 0], [1, 0, 0, 1], [1, 1, 1, 0], [0, 1, 1, 1], [1, 1, 1, 1], [1, 0, 1, 1], [1, 1, 0, 1]]
 
 static func _hull_top(paint: SurfaceTool, metal: SurfaceTool, c: Vector3, n: Vector3, u: Vector3, v: Vector3, s: float, variant: int) -> void:
-	var g := 0.018
-	_rect(metal, c - n * 0.004, u, v, n, -s, s, -s, s, DARK)   # seam floor under the plates
-	var pat: Array = TOP_PATTERNS[posmod(variant * 5 + 3, TOP_PATTERNS.size())]
-	var q := [[-s, -g, -s, -g], [g, s, -s, -g], [-s, -g, g, s], [g, s, g, s]]
-	var greeble := -1
-	for k in 4:
-		var r: Array = q[k]
-		var painted: bool = pat[k] == 1
-		var sh := (PANEL if painted else METAL_PANEL) * (0.9 + 0.1 * float((variant + k * 3) % 3) / 2.0)
-		_rect(paint if painted else metal, c, u, v, n, r[0], r[1], r[2], r[3], sh)
-		if not painted and greeble < 0:
-			greeble = k
-	if greeble < 0 or variant % 3 == 2:
-		return
-	var r: Array = q[greeble]
-	var cu := (float(r[0]) + float(r[1])) * 0.5
-	var cv := (float(r[2]) + float(r[3])) * 0.5
+	# Big plates (v1 look pass): every 2x2 cells form one plate, seams only on
+	# its outer edges, so the hull reads as continuous plating, not tiles.
+	# u runs along z, v along x for the top face. Paint level from the ship.
+	var g := 0.035
+	var level := variant / 1000
+	var h := variant % 1000
+	var pz := h % 2           # cell parity along z (u)
+	var px := (h / 2) % 2     # along x (v)
+	var hash := h / 4
+	var dep := 0.035
+	_rect(metal, c - n * dep, u, v, n, -s, s, -s, s, DARK)   # seam floor
+	var u0 := -s + (g if pz == 0 else 0.0)
+	var u1 := s - (g if pz == 1 else 0.0)
+	var v0 := -s + (g if px == 0 else 0.0)
+	var v1 := s - (g if px == 1 else 0.0)
+	# Chamfered plate edges on the big plate's outer sides: they catch the
+	# light (top-lit edge bright, far edge dark), so plating has relief.
+	var P := func(a: float, b: float, down: float) -> Vector3: return c + u * a + v * b - n * down
+	var ch := 0.022
+	var edge_mat := paint if level == 2 else metal
+	var esh := (PANEL if level == 2 else METAL_PANEL)
+	if pz == 0:
+		_quad_pts(edge_mat, P.call(u0 - ch, v1, dep), P.call(u0 - ch, v0, dep), P.call(u0, v0, 0.0), P.call(u0, v1, 0.0), (-u + n).normalized(), esh * 0.62)
+	else:
+		_quad_pts(edge_mat, P.call(u1 + ch, v0, dep), P.call(u1 + ch, v1, dep), P.call(u1, v1, 0.0), P.call(u1, v0, 0.0), (u + n).normalized(), esh * 0.8)
+	if px == 0:
+		_quad_pts(edge_mat, P.call(u0, v0 - ch, dep), P.call(u1, v0 - ch, dep), P.call(u1, v0, 0.0), P.call(u0, v0, 0.0), (-v + n).normalized(), esh * 0.7)
+	else:
+		_quad_pts(edge_mat, P.call(u1, v1 + ch, dep), P.call(u0, v1 + ch, dep), P.call(u0, v1, 0.0), P.call(u1, v1, 0.0), (v + n).normalized(), esh * 0.9)
+	var shade := 0.92 + 0.08 * float(hash % 3) / 2.0
+	if level == 2:
+		_rect(paint, c, u, v, n, u0, u1, v0, v1, PANEL * shade)
+	elif level == 1:
+		# Half-painted: a band across the plate, bare metal beside it.
+		var mid := 0.0
+		_rect(paint, c, u, v, n, u0, mid - g * 0.5, v0, v1, PANEL * shade)
+		_rect(metal, c, u, v, n, mid + g * 0.5, u1, v0, v1, METAL_PANEL * shade)
+	else:
+		_rect(metal, c, u, v, n, u0, u1, v0, v1, METAL_PANEL * shade)
+	# Rivet rows along the plate's outer edges (tiny raised squares).
 	var lift := n * 0.006
-	if variant % 3 == 0:
-		# vent grille: dark slot with five slats
+	var sh_r := (PANEL if level == 2 else METAL_PANEL) * 0.75
+	var mat_r := paint if level == 2 else metal
+	for k in 3:
+		var t := -0.3 + 0.3 * k
+		if pz == 0:
+			_rect(mat_r, c + lift, u, v, n, u0 + 0.03, u0 + 0.06, t - 0.015, t + 0.015, sh_r)
+		else:
+			_rect(mat_r, c + lift, u, v, n, u1 - 0.06, u1 - 0.03, t - 0.015, t + 0.015, sh_r)
+	if level != 0 or hash % 3 == 2:
+		return
+	# Bare plates carry a vent grille or a maintenance hatch at the plate join.
+	var cu := s * 0.45 * (1.0 if pz == 0 else -1.0)
+	var cv := s * 0.45 * (1.0 if px == 0 else -1.0)
+	if hash % 3 == 0:
 		_rect(metal, c + lift, u, v, n, cu - 0.14, cu + 0.14, cv - 0.12, cv + 0.12, DARK)
 		for j in 5:
 			var y := cv - 0.1 + 0.05 * j
 			_rect(metal, c + lift * 2.0, u, v, n, cu - 0.13, cu + 0.13, y - 0.008, y + 0.008, SEAM * 1.2)
 	else:
-		# maintenance hatch: ring with a dark seam and a handle
 		_ring(metal, c + lift + u * cu + v * cv, u, v, n, 0.15, 0.125, DARK)
 		_ring(metal, c + lift * 2.0 + u * cu + v * cv, u, v, n, 0.12, 0.0, METAL_PANEL * 1.1)
 		_rect(metal, c + lift * 3.0, u, v, n, cu - 0.05, cu + 0.05, cv - 0.012, cv + 0.012, DARK)
