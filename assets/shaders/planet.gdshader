@@ -1,0 +1,89 @@
+shader_type spatial;
+// Planet surface (G 2026-12-10: "planets just being balls is utterly
+// unacceptable"). Procedural from the object-space normal: gas giants get
+// turbulent latitude bands and a storm, rocky worlds continents, craters
+// and seas, ice worlds cracked sheets, lava worlds glowing fissures on the
+// night side. Lit by the scene (the star light gives the terminator).
+// Lit by hand from light_dir (towards the star): the scene fill lights
+// that keep hulls readable would light a planet all round and kill the
+// day/night terminator that makes it read as a world.
+render_mode cull_back, unshaded;
+
+uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava
+uniform vec3 col_a : source_color = vec3(0.6, 0.5, 0.4);
+uniform vec3 col_b : source_color = vec3(0.3, 0.25, 0.2);
+uniform vec3 col_c : source_color = vec3(0.15, 0.2, 0.3);
+uniform float seed = 0.0;
+uniform float spin = 0.01;
+uniform vec3 light_dir = vec3(0.0, 0.0, 1.0);
+
+varying vec3 on;
+varying vec3 wn;
+
+float h(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float n3(vec3 p) {
+	vec3 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h(i), h(i + vec3(1, 0, 0)), f.x), mix(h(i + vec3(0, 1, 0)), h(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(h(i + vec3(0, 0, 1)), h(i + vec3(1, 0, 1)), f.x), mix(h(i + vec3(0, 1, 1)), h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * n3(p); p = p * 2.02 + 7.3; a *= 0.5; } return s; }
+
+void vertex() { on = normalize(VERTEX); wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
+
+void fragment() {
+	float t = TIME * spin;
+	vec3 p = on;
+	// slow rotation about Y
+	float cs = cos(t), sn = sin(t);
+	p = vec3(p.x * cs - p.z * sn, p.y, p.x * sn + p.z * cs);
+	vec3 sp = p * 2.2 + seed;
+	vec3 alb;
+	vec3 emit = vec3(0.0);
+	float rough = 0.9;
+	if (kind == 0) {
+		float warp = fbm(sp * 1.5) * 2.4 + fbm(sp * 5.0) * 0.5;
+		float lat = p.y * 7.0 + warp;
+		float bands = 0.5 + 0.5 * sin(lat * 3.1) * 0.7 + 0.3 * sin(lat * 7.3 + 1.0);
+		alb = mix(col_b, col_a, clamp(bands, 0.0, 1.0));
+		alb = mix(alb, col_c, smoothstep(0.6, 0.9, fbm(sp * 4.0 + vec3(0, lat, 0))) * 0.35);
+		// a great storm
+		vec3 sc = normalize(vec3(0.7, -0.25, 0.65));
+		float sd = length(p - sc);
+		float storm = smoothstep(0.22, 0.0, sd + (fbm(sp * 6.0) - 0.5) * 0.08);
+		alb = mix(alb, col_c * 1.3 + vec3(0.12, 0.05, 0.0), storm * 0.8);
+		rough = 0.7;
+	} else if (kind == 1) {
+		float land = fbm(sp * 1.3);
+		float sea = smoothstep(0.47, 0.5, land);
+		float detail = fbm(sp * 7.0);
+		vec3 ground = mix(col_b, col_a, detail);
+		ground = mix(ground, vec3(0.75, 0.72, 0.68), smoothstep(0.62, 0.7, land) * 0.6);   // highlands
+		alb = mix(col_c * 0.6, ground, sea);
+		// craters on land
+		float cr = smoothstep(0.08, 0.0, abs(n3(sp * 9.0) - 0.5)) * sea * 0.25;
+		alb *= 1.0 - cr;
+		// polar caps
+		alb = mix(alb, vec3(0.85, 0.88, 0.9), smoothstep(0.78, 0.86, abs(p.y) + (detail - 0.5) * 0.1));
+		rough = mix(0.35, 0.95, sea);
+	} else if (kind == 2) {
+		float f = fbm(sp * 2.5);
+		float cracks = smoothstep(0.03, 0.0, abs(n3(sp * 6.0) - 0.5)) * 0.6;
+		alb = mix(col_a, col_b, f) * (1.0 - cracks * 0.5);
+		alb = mix(alb, col_c, cracks);
+		rough = 0.5;
+	} else {
+		float f = fbm(sp * 2.0);
+		float fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5) - 0.5));
+		alb = mix(col_b * 0.5, col_a * 0.6, f);
+		emit = vec3(1.0, 0.35, 0.08) * fis * 1.4;
+	}
+	vec3 L = normalize(light_dir);
+	float ndl = dot(normalize(wn), L);
+	float day = smoothstep(-0.12, 0.35, ndl);
+	// a sharp-ish glint on oceans / ice
+	vec3 V = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	float spec = pow(max(dot(reflect(-L, normalize(wn)), V), 0.0), 24.0) * (1.0 - rough) * day;
+	vec3 night_glow = emit * (1.0 - day * 0.7);
+	ALBEDO = alb * (0.02 + 1.05 * day) + vec3(spec * 0.5) + night_glow;
+}

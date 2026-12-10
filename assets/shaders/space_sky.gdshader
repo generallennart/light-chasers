@@ -23,6 +23,15 @@ uniform vec4 planet2 = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec3 planet0_col : source_color = vec3(0.5, 0.45, 0.38);
 uniform vec3 planet1_col : source_color = vec3(0.4, 0.42, 0.45);
 uniform vec3 planet2_col : source_color = vec3(0.45, 0.4, 0.3);
+// distant galaxies (G 2026-12-10): xyz = direction, w = angular radius;
+// galN_shape: x = tilt (0 face-on .. 0.9 edge-on), y = spin angle, z = arm
+// count (0 = elliptical), w = brightness.
+uniform vec4 gal0 = vec4(0.0);
+uniform vec4 gal1 = vec4(0.0);
+uniform vec4 gal2 = vec4(0.0);
+uniform vec4 gal0_shape = vec4(0.4, 0.0, 2.0, 1.0);
+uniform vec4 gal1_shape = vec4(0.4, 0.0, 2.0, 1.0);
+uniform vec4 gal2_shape = vec4(0.4, 0.0, 2.0, 1.0);
 uniform float planet_ring = 0.0;               // planet0 gets a ring when > 0
 uniform float accretion = 0.0;                 // black hole: sun becomes black disc + bright ring
 
@@ -96,6 +105,36 @@ vec3 planet(vec3 d, vec4 pl, vec3 col, float idx, vec3 sdir, inout float cover) 
 	return outc;
 }
 
+vec3 galaxy(vec3 d, vec4 g, vec4 sh, float idx) {
+	if (g.w <= 0.0) return vec3(0.0);
+	vec3 c = normalize(g.xyz);
+	float cd = dot(d, c);
+	if (cd < cos(g.w * 1.3)) return vec3(0.0);
+	vec3 t1 = normalize(cross(c, vec3(0.0, 1.0, 0.0) + vec3(0.001)));
+	vec3 t2 = cross(c, t1);
+	vec2 uv = vec2(dot(d, t1), dot(d, t2)) / sin(g.w);
+	float ca = cos(sh.y), sa = sin(sh.y);
+	uv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+	uv.y /= max(1.0 - sh.x, 0.12);          // tilt squashes the disc
+	float r = length(uv);
+	if (r > 1.25) return vec3(0.0);
+	float core = exp(-r * r * 22.0);
+	float disc = exp(-r * 3.2);
+	float arms = 1.0;
+	if (sh.z > 0.5) {
+		float a = atan(uv.y, uv.x);
+		float sp = sin(a * sh.z - log(r + 0.03) * 5.5 + idx * 2.0);
+		arms = 0.25 + 0.75 * smoothstep(-0.2, 0.9, sp);
+		arms *= 0.75 + 0.5 * fbm(vec3(uv * 6.0, idx * 9.0));
+	}
+	// dust lane on tilted spirals
+	float lane = 1.0 - 0.6 * sh.x * exp(-pow(uv.y * max(1.0 - sh.x, 0.12) * 14.0, 2.0)) * step(0.5, sh.z) * smoothstep(0.05, 0.25, r);
+	vec3 warm = vec3(1.0, 0.86, 0.66);
+	vec3 cool = vec3(0.62, 0.72, 1.0);
+	vec3 outc = warm * core * 1.6 + mix(warm, cool, smoothstep(0.1, 0.7, r)) * disc * arms * 0.55;
+	return outc * lane * sh.w * 0.5 * smoothstep(1.25, 0.9, r);
+}
+
 void sky() {
 	vec3 d = EYEDIR;
 	vec3 sdir = normalize(sun_dir);
@@ -109,11 +148,19 @@ void sky() {
 	float neb = smoothstep(0.45, 0.85, n1 + 0.25 * n2);
 	col += mix(neb_color_b, neb_color_a, n2) * neb * neb_strength * 0.35;
 
+	// dark dust lanes through the band: depth instead of a flat smear
+	float dust = smoothstep(0.55, 0.8, fbm(d * 7.0 + seed * 1.3)) * band;
+	col *= 1.0 - 0.55 * dust;
+	// distant galaxies
+	col += galaxy(d, gal0, gal0_shape, 0.0) + galaxy(d, gal1, gal1_shape, 1.0) + galaxy(d, gal2, gal2_shape, 2.0);
+	// a few dense star clusters
+	float cl = smoothstep(0.78, 0.95, fbm(d * 3.0 - seed * 0.3)) * 0.8;
+
 	// stars, denser in the band
-	float s = stars(d, 120.0, 0.18 + 0.25 * band) + stars(d, 260.0, 0.12 + 0.2 * band) * 0.7;
+	float s = stars(d, 120.0, 0.18 + 0.25 * band + cl * 0.4) + stars(d, 260.0, 0.12 + 0.2 * band + cl * 0.5) * 0.7 + stars(d, 520.0, 0.08 + 0.3 * band + cl) * 0.45;
 	float s3 = stars(d, 45.0, 0.05);
 	vec3 tint = mix(vec3(1.0, 0.92, 0.8), vec3(0.85, 0.9, 1.0), hash13(floor(d * 120.0 + seed)));
-	col += tint * (s + s3 * 1.6) * (1.0 - neb * 0.5);
+	col += tint * (s * 1.3 + s3 * 1.6) * (1.0 - neb * 0.5);
 
 	// planets in front of stars
 	float cover = 0.0;
