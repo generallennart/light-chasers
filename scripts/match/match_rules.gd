@@ -609,6 +609,15 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	c.state = "dropped"
 	c.carrier = 0
 	c.base = 0
+	# A Core never burns or sinks (vision D5, provisional): one lost in a star,
+	# a giant or a hole is thrown clear to the edge of that hazard.
+	if galaxy and galaxy.has_method("hazard_volumes"):
+		for h in galaxy.hazard_volumes(galaxy.system_of(pos)):
+			var rel: Vector3 = pos - h[0]
+			if rel.length() < float(h[1]) + 50.0:
+				pos = h[0] + (rel.normalized() if rel.length() > 1.0 else Vector3.RIGHT) * (float(h[1]) + 150.0)
+				why += ", thrown clear of %s" % h[2]
+				break
 	c.pos = pos
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
 	_announce_all("CORE", "%s Core is loose: %s" % [Clarity.TEAM_NAMES[t % 4], why])
@@ -1271,6 +1280,16 @@ func run_ejump_test() -> void:
 	if ship.jump_charge > 0.0:
 		return fail.call("a docking spike did not stop the charge")
 	print("ejump: lost to a docking spike (%s)" % ship.jump_note)
+	# 5) Sun denial never burns a Core (vision D5): dropped in a star, it is thrown clear.
+	for sy in galaxy.data.systems:
+		var vols: Array = galaxy.hazard_volumes(sy.id)
+		if vols.is_empty():
+			continue
+		_drop_core(1, vols[0][0] + Vector3(5, 0, 0), "test")
+		if cores[1].pos.distance_to(vols[0][0]) < float(vols[0][1]):
+			return fail.call("Core left inside %s" % vols[0][2])
+		print("ejump: Core dropped in %s lands %d m out (edge %d m)" % [vols[0][2], roundi(cores[1].pos.distance_to(vols[0][0])), roundi(float(vols[0][1]))])
+		break
 	print("EJUMP TEST PASSED")
 	get_tree().quit(0)
 
