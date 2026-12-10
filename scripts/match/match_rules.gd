@@ -1165,6 +1165,116 @@ func run_storm_bench(spec: String) -> void:
 	get_tree().quit(0)
 
 
+# --- Test: --ejump-test (emergency jump / disengage) ------------------------------
+
+func run_ejump_test() -> void:
+	var fail := func(why: String):
+		print("EJUMP TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var ship = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == 0 and not is_base(o) and not spares.has(id) and ShipSystems.can_jump_size(o) == "":
+			ship = o
+			break
+	if ship == null:
+		return fail.call("no team ship with a jump drive")
+	var press := func():
+		var n: int = int(ship.get_meta("ejump_seen", 0))
+		ShipSystems._step_emergency_press(ship, {"ejump": n}, arena)
+		ShipSystems._step_emergency_press(ship, {"ejump": n + 1}, arena)
+	var open_spot := func(sys: int) -> Vector3:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		for k in 400:
+			var p: Vector3 = galaxy.to_world(sys, GalaxyGen._disc_point(rng, 1500.0, GalaxyGen.radius_of(galaxy.system(sys)) * 0.8))
+			if galaxy.gravity_well(p) == "" and galaxy.nearest_jump(p)[1] > Galaxy.JUMP_RANGE * 2.0:
+				var clear := true
+				for rk in arena.rocks_near(p):
+					if p.distance_to(rk[0]) < rk[1] + 150.0:
+						clear = false
+				if clear:
+					return p
+		return Vector3.INF
+	# How much of each system blocks an emergency jump (vision: escape must
+	# stay possible in practice).
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 11
+	for sy in galaxy.data.systems:
+		var blocked := 0
+		for k in 300:
+			if galaxy.gravity_well(galaxy.to_world(sy.id, GalaxyGen._disc_point(rng2, 0.0, GalaxyGen.radius_of(sy)))) != "":
+				blocked += 1
+		print("ejump: %s (%s) %d%% blocked by gravity wells" % [sy.name, sy.type, roundi(blocked / 3.0)])
+	var here: int = galaxy.system_of(ship.global_position)
+	# 1) Refused deep in a gravity well (if this system has a star).
+	if GalaxyGen.star_reach(galaxy.system(here)) > 0.0:
+		ship.global_position = galaxy.to_world(here, Vector3(GalaxyGen.star_reach(galaxy.system(here)) + 300.0, 0, 0))
+		if galaxy.gravity_well(ship.global_position) == "":
+			return fail.call("no gravity well next to the star")
+		press.call()
+		if ship.jump_charge > 0.0:
+			return fail.call("emergency jump started inside a gravity well")
+		print("ejump: refused near the star (%s)" % ship.jump_note)
+	# 2) Open space: charges for EMERGENCY_CHARGE and arrives in the faced lane.
+	var spot: Vector3 = open_spot.call(here)
+	if spot == Vector3.INF:
+		return fail.call("no open spot in %s" % galaxy.system(here).name)
+	ship.global_position = spot
+	ship.velocity = Vector3.ZERO
+	var to: int = galaxy.system(here).links[0]
+	ship.look_at(galaxy.jump_point(here, to), Vector3.UP)
+	press.call()
+	if ship.jump_charge <= 0.0:
+		return fail.call("emergency jump did not start: %s" % ship.jump_note)
+	if ship.jump_target != galaxy.emergency_target(ship):
+		return fail.call("target is not the faced lane")
+	to = ship.jump_target
+	var t0: float = arena._time
+	while galaxy.system_of(ship.global_position) != to and arena._time - t0 < Defs.EMERGENCY_CHARGE + 15.0:
+		ship.global_position = spot   # hold still (bots may steer it)
+		await get_tree().physics_frame
+	if galaxy.system_of(ship.global_position) != to:
+		return fail.call("did not arrive in %s (%s)" % [galaxy.system(to).name, ship.jump_note])
+	var took: float = arena._time - t0
+	if took < Defs.EMERGENCY_CHARGE * 0.9:
+		return fail.call("too quick: %.1f s" % took)
+	print("ejump: arrived in %s after %.1f s" % [galaxy.system(to).name, took])
+	# 3) A hit on the drive loses it.
+	here = to
+	spot = open_spot.call(here)
+	ship.global_position = spot
+	press.call()
+	for k in 20:
+		await get_tree().physics_frame
+	var di := -1
+	for i in ship.types.size():
+		if int(Defs.MODULES[ship.types[i]].get("jump", 0)) > 0 and ship.hp[i] > 2.0:
+			di = i
+	if di < 0:
+		return fail.call("no jump drive part")
+	ship.damage_module(di, 1.0, 0.0, arena)
+	for k in 3:
+		await get_tree().physics_frame
+	if ship.jump_charge > 0.0:
+		return fail.call("drive hit did not stop the charge")
+	print("ejump: lost to a drive hit (%s)" % ship.jump_note)
+	# 4) A docking spike holds it.
+	press.call()
+	if ship.jump_charge <= 0.0:
+		return fail.call("could not restart: %s" % ship.jump_note)
+	arena.docks.append({"a": ship.ship_id, "b": -5})
+	for k in 3:
+		await get_tree().physics_frame
+	arena.docks.pop_back()
+	if ship.jump_charge > 0.0:
+		return fail.call("a docking spike did not stop the charge")
+	print("ejump: lost to a docking spike (%s)" % ship.jump_note)
+	print("EJUMP TEST PASSED")
+	get_tree().quit(0)
+
+
 # --- CI test: --galaxy-test ------------------------------------------------------
 # Runs a scripted match headless: jump a ship, break a vault, steal the Core,
 # deliver it, let the countdown run out, and check the win. Exits 0 or 1.
