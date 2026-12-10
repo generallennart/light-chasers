@@ -156,6 +156,9 @@ func _spawn_teams() -> void:
 			spares[id] = true
 			parked.append(id)
 		_lay_out(parked, op, inward, side, base_r, -1.0)
+		if Net.settings.get("spares_in_hangar", true):
+			for id in parked:
+				_stow(arena.ships[id], base_id)
 		arena.log_event("team_spawned", {"team": t, "system": galaxy.system(sys).name, "ships": per_team, "spares": n_spare})
 
 
@@ -209,6 +212,70 @@ func _lay_out(ids: Array, op: Vector3, inward: Vector3, side: Vector3, base_r: f
 		s.global_position = centre_line + side * x
 		s.velocity = Vector3.ZERO
 		x += s.radius + SPAWN_GAP
+
+
+## Spares wait INSIDE their Outpost's hangar (the shipyard), out of reach:
+## G's "out only with no ships, spares or hangar" (vision 2026-12-10: camping
+## a wiped team's home must not stretch its rebuild cheaply). Stowed ships
+## are hidden, untargetable and off the sensors, parked under the Outpost.
+## A player (or bot) taking one launches it on the side away from the nearest
+## enemy with full shields. Breaking every yard part of the Outpost spills
+## the spares out, exposed. Knobs: spares_in_hangar, spare_launch_away.
+const HANGAR_PARTS := ["yard"]
+const STOW_DEPTH := 4000.0   # metres under the Outpost while stowed
+
+
+func _stow(s: Node, base_id: int) -> void:
+	s.stowed = true
+	s.set_meta("hangar_of", base_id)
+	s.set_meta("park_pos", s.global_position)
+	var b = arena.ships.get(base_id)
+	s.global_position = (b.global_position if b else s.global_position) + Vector3(0, -STOW_DEPTH, 0)
+	s.velocity = Vector3.ZERO
+
+
+func _hangar_ok(s: Node) -> bool:
+	var b = arena.ships.get(int(s.get_meta("hangar_of", -1)))
+	if b == null or not b.alive:
+		return false
+	for i in b.types.size():
+		if b.types[i] in HANGAR_PARTS and b.hp[i] > 0.0:
+			return true
+	return false
+
+
+## Out of the hangar: beside the Outpost, on the side away from the nearest
+## enemy (spare_launch_away), shields full. exposed = the hangar broke.
+func _launch(s: Node, exposed := false) -> void:
+	var b = arena.ships.get(int(s.get_meta("hangar_of", -1)))
+	var pos: Vector3 = s.get_meta("park_pos", s.global_position + Vector3(0, STOW_DEPTH, 0))
+	if b and b.alive and Net.settings.get("spare_launch_away", true):
+		var threat = null
+		var best := 6000.0
+		for id in arena.ships:
+			var e = arena.ships[id]
+			if e.alive and e.team != s.team and not e.stowed and not is_base(e):
+				var d: float = e.global_position.distance_to(b.global_position)
+				if d < best:
+					best = d
+					threat = e
+		if threat:
+			var away: Vector3 = b.global_position - threat.global_position
+			away.y = 0.0
+			away = away.normalized() if away.length() > 1.0 else Vector3.FORWARD
+			pos = b.global_position + away * (b.radius + s.radius + SPAWN_GAP * 1.5)
+	s.stowed = false
+	var out_dir: Vector3 = (pos - b.global_position).normalized() if b else Vector3.FORWARD
+	s.global_position = galaxy._clear_arrival(pos, out_dir, out_dir.cross(Vector3.UP).normalized(), s.radius) if galaxy else pos
+	s.velocity = Vector3.ZERO
+	if b:
+		s.look_at(s.global_position + (s.global_position - b.global_position).normalized() + Vector3(0, 0.001, 0), Vector3.UP)
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = s.arc_max(a)
+	s.remove_meta("hangar_of")
+	arena.log_event("spare_launched", {"ship": s.display_name(), "team": s.team, "exposed": exposed})
+	if exposed:
+		arena._warn_team(s.team, "HANGAR LOST", "%s spilled out of the broken hangar" % s.display_name())
 
 
 ## Starters must be able to jump (bible). Until the presets carry a jump
@@ -318,9 +385,13 @@ func before_simulate(s: Node, delta: float) -> void:
 		if arena.economy and arena.economy.haulers:
 			arena.economy.haulers.navigate(s)
 		return
+	if s.stowed and not _hangar_ok(s):
+		_launch(s, true)   # the hangar is broken: spares spill out, exposed
 	if spares.has(s.ship_id):
 		if arena._has_human(s.ship_id):
 			spares.erase(s.ship_id)   # taken: from now on a normal ship
+			if s.stowed:
+				_launch(s)
 		else:
 			for seat in s.seats():
 				s.inputs[seat] = {}
@@ -477,6 +548,8 @@ func _step_bot_spares() -> void:
 		# spare while a player was dead).
 		if spare_id != 0 and active < per and humans < per and n_spares > shipless:
 			spares.erase(spare_id)
+			if arena.ships[spare_id].stowed:
+				_launch(arena.ships[spare_id])
 			arena.log_event("spare_taken", {"team": t, "ship": arena.ships[spare_id].display_name()})
 
 
@@ -1171,6 +1244,70 @@ func run_storm_bench(spec: String) -> void:
 	for k in ids.size():
 		var s = arena.ships.get(ids[k])
 		print("STORM BENCH %s: %s, hull %d%%" % [names[k], "alive" if s and s.alive else "DESTROYED", int((s.health_fraction() if s else 0.0) * 100.0)])
+	get_tree().quit(0)
+
+
+# --- Test: --hangar-test (spares in the Outpost's hangar, anti-camping) ----------
+
+func run_hangar_test() -> void:
+	var fail := func(why: String):
+		print("HANGAR TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var b0 := home_base(0)
+	var mine := []
+	for id in spares:
+		if arena.ships[id].team == 0:
+			mine.append(id)
+	if mine.is_empty():
+		return fail.call("no team-0 spare")
+	for id in mine:
+		var sp = arena.ships[id]
+		if not sp.stowed:
+			return fail.call("spare not stowed at start")
+		if sp.global_position.distance_to(b0.global_position) < STOW_DEPTH * 0.9:
+			return fail.call("stowed spare is not out of reach")
+	# An enemy camps the home, 900 m off the Outpost's side.
+	var camper = null
+	for id in arena.ships:
+		var e = arena.ships[id]
+		if e.team == 1 and not is_base(e) and not spares.has(id):
+			camper = e
+			break
+	var side := Vector3(1, 0, 0)
+	camper.global_position = b0.global_position + side * 900.0
+	await get_tree().create_timer(1.5).timeout
+	for id in mine:
+		if id in galaxy.contacts.get(1, []):
+			return fail.call("camper's sensors see a stowed spare")
+	if Bot._target(camper, arena) != null and Bot._target(camper, arena).stowed:
+		return fail.call("camper's guns target a stowed spare")
+	# Taking a spare launches it on the far side, shields full.
+	var a = arena.ships[mine[0]]
+	spares.erase(a.ship_id)
+	_launch(a)
+	if a.stowed:
+		return fail.call("taken spare still stowed")
+	var to_spare: Vector3 = a.global_position - b0.global_position
+	if to_spare.normalized().dot(side) > -0.5:
+		return fail.call("launched toward the camper (dot %.2f)" % to_spare.normalized().dot(side))
+	if a.global_position.distance_to(b0.global_position) > b0.radius + a.radius + 400.0:
+		return fail.call("launched too far from the Outpost")
+	print("hangar: spare launched %d m from the Outpost, away from the camper" % roundi(to_spare.length()))
+	# Breaking every yard part spills the rest out, exposed.
+	_stow(a, b0.ship_id)
+	spares[a.ship_id] = true
+	mine = [a.ship_id, a.ship_id]
+	for i in b0.types.size():
+		if b0.types[i] in HANGAR_PARTS:
+			b0.damage_module(i, 100000.0, 0.0, arena)
+	for k in 10:
+		await get_tree().physics_frame
+	var bsp = arena.ships[mine[1]]
+	if bsp.stowed:
+		return fail.call("spare stayed stowed after the hangar broke")
+	print("hangar: broken hangar spilled %s out" % bsp.display_name())
+	print("HANGAR TEST PASSED")
 	get_tree().quit(0)
 
 

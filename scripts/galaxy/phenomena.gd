@@ -569,8 +569,8 @@ func step(delta: float) -> void:
 		_step_events(s, now)
 	for id in arena.ships:
 		var ship = arena.ships[id]
-		if not ship.alive or ship.design.get("base", false):
-			continue
+		if not ship.alive or ship.design.get("base", false) or ship.stowed:
+			continue   # stowed = a spare in its Outpost's hangar (galaxy)
 		var sys: int = galaxy.system_of(ship.global_position)
 		var s: Dictionary = galaxy.system(sys)
 		var local: Vector3 = ship.global_position - s.offset

@@ -282,7 +282,7 @@ func navigate(s: Node) -> void:
 		var best_d := CHASE_RANGE
 		for id in arena.ships:
 			var e = arena.ships[id]
-			if e.team == PIRATE_TEAM or not e.alive or MatchRules.is_base(e):
+			if e.team == PIRATE_TEAM or not e.alive or e.stowed or MatchRules.is_base(e):
 				continue
 			var d: float = e.global_position.distance_to(s.global_position)
 			if d < best_d:

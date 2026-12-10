@@ -18,6 +18,8 @@ const SIGHT_RADIUS := 1100.0
 
 ## True if a ship is close enough to your ship to be seen (sight radius).
 static func in_sight(mine: Node, s: Node) -> bool:
+	if s.get("stowed") == true:
+		return false   # a spare in its Outpost's hangar (galaxy): not out in space
 	if mine == null or s == mine:
 		return true
 	# Measured to the hull's edge, so a huge ship shows up when its bow does.
