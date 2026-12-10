@@ -432,5 +432,8 @@ func _cross(c: Vector2, r: float) -> void:
 func _label(c: Vector2, txt: String, sz: int, col: Color) -> void:
 	var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 	var at := Vector2(c.x - w / 2.0, c.y)
+	# Room prompts give way to HUD panels and the top card (hud-tut7).
+	if Clarity.under_hud(Rect2(at - Vector2(0, sz), Vector2(w, sz + 4))):
+		return
 	draw_string_outline(_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, Color.BLACK)
 	draw_string(_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
