@@ -19,6 +19,19 @@ void vertex() {
 float h(float x) { return fract(sin(x * 91.17 + seed) * 43758.5453); }
 float n1(float x) { float i = floor(x); float f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h(i), h(i + 1.0), f); }
 
+// Periodic in x (period `per` cells): no seam where atan wraps.
+float n1p(float x, float per) { float i = floor(x); float f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h(mod(i, per)), h(mod(i + 1.0, per)), f); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + seed) * 43758.5453); }
+float n2(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+}
+float n2p(vec2 p, float per) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float x0 = mod(i.x, per); float x1 = mod(i.x + 1.0, per);
+	return mix(mix(h2(vec2(x0, i.y)), h2(vec2(x1, i.y)), f.x), mix(h2(vec2(x0, i.y + 1.0)), h2(vec2(x1, i.y + 1.0)), f.x), f.y);
+}
+
 void fragment() {
 	vec2 c = UV * 2.0 - 1.0;
 	float r = length(c);
@@ -26,7 +39,15 @@ void fragment() {
 	float ang = atan(c.y, c.x);
 	float x = max(r - body, 0.0) / max(1.0 - body, 0.01);   // 0 at the surface, 1 at the edge
 	float glow = exp(-x * 5.0) * 0.9 + exp(-x * 14.0) * 0.8;
-	float st = n1(ang * 7.0 + TIME * 0.02) * 0.6 + n1(ang * 19.0 - TIME * 0.035) * 0.4;
+	float u = ang / 6.2831853 + 0.5;
+	float st = n1p(u * 44.0 + TIME * 0.02, 44.0) * 0.6 + n1p(u * 119.0 - TIME * 0.035, 119.0) * 0.4;
+	// Tongues of corona licking outward: long angular streaks whose
+	// brightness drifts away from the star (stretched 2D noise, no bands).
+	// Two offset lattices averaged so no cell grid shows up close.
+	vec2 q1 = vec2(u * 150.0, x * 2.5 - TIME * 0.12);
+	vec2 q2 = vec2(u * 358.0, x * 5.0 - TIME * 0.2 + 9.0);
+	float lick = (n2p(q1, 150.0) + n2p(q1 + vec2(75.0, 0.5), 150.0)) * 0.3 + (n2p(q2, 358.0) + n2p(q2 + vec2(179.0, 0.5), 358.0)) * 0.2;
+	st = st * 0.55 + lick * 0.6;
 	glow *= 1.0 + rays * (st - 0.5) * 1.2 * smoothstep(0.0, 0.25, x);
 	glow *= 1.0 - smoothstep(0.75, 1.0, r);
 	ALBEDO = tint * glow * strength;

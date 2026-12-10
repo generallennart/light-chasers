@@ -990,6 +990,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.jump_note = note
 	if s.jump_charge >= 1.0:
 		s.jump_charge = 0.0
+		s.jump_note = ""   # QA r6: "0 s left" stayed after the jump
 		s.remove_meta("lone_warn")
 		var from: Vector3 = s.global_position
 		arena.sys_fx.rpc(Fx.JUMP_OUT, [from, s.radius])

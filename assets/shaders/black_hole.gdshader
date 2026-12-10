@@ -49,6 +49,9 @@ float vnp(vec2 p, float per) {
 	return mix(mix(h21(vec2(x0, i.y)), h21(vec2(x1, i.y)), f.x), mix(h21(vec2(x0, i.y + 1.0)), h21(vec2(x1, i.y + 1.0)), f.x), f.y);
 }
 
+// Two half-offset lattices averaged: hides the noise's cell grid close up.
+float vns(vec2 p, float per) { return 0.5 * (vnp(p, per) + vnp(p + vec2(0.5, 0.5), per)); }
+
 // Disc emission at point q (in rs, disc plane), seen along direction d.
 vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float r = length(q);
@@ -62,7 +65,15 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	// Inner parts orbit faster (Kepler): streaks wind up into spirals.
 	float rot = ang + TIME * spin * pow(disc_in / r, 1.5) * 3.0;
 	float a1 = rot / 6.2831853;
-	float streak = vnp(vec2(a1 * 28.0, r * 1.7 + seed), 28.0) * 0.55 + vnp(vec2(a1 * 70.0, r * 4.5 - seed), 70.0) * 0.3 + vnp(vec2(a1 * 9.0, r * 0.6), 9.0) * 0.35;
+	// A white hole runs backwards: matter pours OUT along unwinding arms.
+	float rr = white ? r - TIME * 0.9 : r;
+	float fine = white ? 0.5 : vns(vec2(a1 * 70.0, rr * 4.5 - seed), 70.0);
+	float streak = vns(vec2(a1 * 28.0, rr * 1.7 + seed), 28.0) * 0.55 + fine * 0.3 + vns(vec2(a1 * 9.0, rr * 0.6), 9.0) * 0.35;
+	float arm = 1.0;
+	if (white) {
+		arm = smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(3.0 * ang + 3.2 * log(r) - TIME * 0.5 + seed));
+		arm = mix(arm, 1.0, 0.15 * smoothstep(disc_in * 2.0, disc_in, r));
+	}
 	float t = pow(disc_in / r, 0.9);
 	vec3 col = mix(warm, hot, smoothstep(0.25, 0.9, t));
 	// Doppler beaming: the side swinging toward you burns brighter.
@@ -71,7 +82,8 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float edge_in = smoothstep(disc_in, disc_in * 1.12, r);
 	float edge_out = 1.0 - smoothstep(disc_out * 0.55, disc_out, r);
 	float lum = brightness * t * (0.35 + streak) * dop * dop * edge_in;
-	float a = clamp((0.35 + 0.65 * streak) * edge_in * edge_out * (0.55 + 0.45 * t), 0.0, 0.95);
+	float a = clamp((0.35 + 0.65 * streak) * edge_in * edge_out * (0.55 + 0.45 * t) * arm, 0.0, 0.95);
+	lum *= 0.4 + 0.6 * arm;
 	if (kill_line > 0.0) {
 		float kl = 1.0 - smoothstep(0.0, 0.06, abs(r - kill_line));
 		col = mix(col, vec3(1.0), kl * 0.6);
@@ -99,9 +111,15 @@ void fragment() {
 		float r = length(p);
 		if (r < 1.0) {
 			if (white) {
-				// The throat: churning blue-white light pouring out.
-				float sw = vnp(vec2(atan(p.z, p.x) / 6.2831853 * 24.0 + TIME * 0.2, p.y * 3.0 + seed), 24.0);
-				acc += (1.0 - alpha) * mix(warm, hot, sw) * brightness * (0.45 + 0.35 * sw);
+				// The throat: a needle of light, not a ball. Rays aimed
+				// straight at it blaze; grazing ones barely glow, so stars
+				// show through round it, broken by flickering spokes.
+				float b = sqrt(h2);
+				float spoke = vnp(vec2(atan(dot(p, cross(n, d)), dot(p, n)) / 6.2831853 * 32.0 + TIME * 0.3, TIME * 0.7), 32.0);
+				float core = exp(-b * 2.2) * 1.8 + exp(-b * 0.9) * 0.3 * spoke;
+				acc += (1.0 - alpha) * mix(warm, hot, clamp(core, 0.0, 1.0)) * brightness * core;
+				alpha += (1.0 - alpha) * clamp(core, 0.0, 1.0);
+				break;
 			}
 			alpha = 1.0;   // swallowed: the shadow
 			break;
