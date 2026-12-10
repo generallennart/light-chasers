@@ -390,6 +390,9 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if fire or thin:
 		var word := "BURNING" if fire else "NO AIR"
 		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col, 5)
+	else:
+		# Hurt but safe: still say what the bar is (G: reads without being told).
+		_label(Vector2(p.x, r.position.y - 6.0), "health %d%%" % roundi(hp * 100.0), 13, Color(col, 0.8), 5)
 
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
