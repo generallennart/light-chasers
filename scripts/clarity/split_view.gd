@@ -427,7 +427,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cams[0].fov = controller.pilot_fov(70.0)
 		# Slide your ship right, clear of the ship map bottom left; far things
 		# (the aim point, the target) barely move.
-		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom
+		_cams[0].h_offset = 0.0 if Clarity.simple() or controller._tele > 0.0 else -r * 0.45 * controller._zoom
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
@@ -927,9 +927,10 @@ func _simple_card(font: Font) -> void:
 	var locked: bool = mine.target_id == s.ship_id
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.0, 0.0, 0.0, 0.6))
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
-	var title := "%s%s   %d m   hull %d%%" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), roundi(s.health_fraction() * 100)]
+	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
+	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), 18)
-	if not locked:
+	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
 	if s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)

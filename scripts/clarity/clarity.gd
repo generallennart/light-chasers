@@ -56,6 +56,8 @@ static var hit_confirm := 0.0
 static var hit_confirm_broke := false
 static var got_hit := 0.0
 static var got_hit_dir := Vector3.ZERO
+## Your ship's misses: [ship_id, local point of the closest pass, seconds left].
+static var misses: Array = []
 ## Screen rects of this frame's combat marks (target bracket + its label,
 ## enemy marks). World labels (phenomena, fields) give way to them: in a
 ## fight "TARGET Ranger" must never sit under "COMPANION STAR" (G r10 clip).
@@ -147,8 +149,8 @@ static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,
 ## hints fade once learned). F1 brings them back (reset to 0).
 static var hint_t := 0.0
-const HINT_SHOW := 75.0
-const HINT_FADE := 20.0
+const HINT_SHOW := 12.0   # s of actually flying (keys held) before the rows fade
+const HINT_FADE := 4.0
 
 
 ## HUD knobs. G answered 2026-12-09: focused HUD with Tab for extra info

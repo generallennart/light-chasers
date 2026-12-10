@@ -315,6 +315,7 @@ func _update_trails() -> void:
 		_hist_n.clear()
 		return
 	var live: Dictionary = arena._proj_nodes
+	_track_misses(live)
 	for id in _hist.keys():
 		if not live.has(id):
 			_hist.erase(id)
@@ -378,6 +379,40 @@ func _update_trails() -> void:
 					_tri(a, ca, b + wb * sg, ea, b, cb)
 	if any:
 		_trail_mesh.surface_end()
+
+
+## Misses must read as clearly as hits (G's rule 1, vision r11): for your
+## ship's shots, remember the closest pass by the target; a shot that went
+## past (it got farther again before it ended) leaves a MISS mark there.
+var _close := {}
+
+
+func _track_misses(live: Dictionary) -> void:
+	for id in _close.keys():
+		if live.has(id):
+			continue
+		var c: Array = _close[id]
+		_close.erase(id)
+		var ts = arena.ships.get(c[0])
+		if ts and ts.alive and float(c[3]) > float(c[1]) + 3.0 and float(c[1]) < ts.radius * 3.0:
+			Clarity.misses.append([c[0], c[2], 1.3])
+	for id in live:
+		var m: MeshInstance3D = live[id]
+		if int(m.get_meta("rel", 3)) > 1 or m.get_meta("stopped", false):
+			if _close.has(id) and m.get_meta("stopped", false):
+				_close.erase(id)   # it struck something: not a miss
+			continue
+		var ts = arena.ships.get(int(m.get_meta("target", 0)))
+		if ts == null:
+			continue
+		var p: Vector3 = m.get_meta("lp", m.position)
+		var d: float = p.distance_to(ts.global_position)
+		var c: Array = _close.get(id, [ts.ship_id, INF, Vector3.ZERO, 0.0])
+		if d < float(c[1]):
+			c[1] = d
+			c[2] = ts.global_transform.affine_inverse() * p
+		c[3] = d
+		_close[id] = c
 
 
 func _tri(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -> void:

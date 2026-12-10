@@ -2174,26 +2174,84 @@ func _pilot_pick(ship: Node) -> int:
 ## free flight AND when locked on (the target is then shown by its marker,
 ## the edge arrow and the target window, not by swinging the camera).
 ## The old views keep the old cameras.
-## Lock-on telephoto (0..1): locked on a near enemy, the pilot camera
-## narrows its field of view and backs off to match, so your ship keeps its
-## size and the enemy a few hundred metres off reads ~1.5x bigger.
+## Lock-on framing (0..1): locked on a near enemy, the pilot camera moves
+## back along the line through your ship to the enemy, rises so your ship
+## sits low, and narrows its lens until the enemy takes LOCK_FRAC of the
+## screen width (vision r11: see which tile your shot hit in the MAIN view),
+## always keeping both ships whole in frame. Provisional knobs.
 var _tele := 0.0
-const TELE_FOV := 0.68   # FOV multiplier at full telephoto (knob)
+var _lock_xf := Transform3D()
+var _lock_fov := 70.0
+const LOCK_FRAC := 0.2     # enemy width / screen width wanted
+const LOCK_BACK := 1.3     # camera distance behind your ship, x the enemy distance
+const LOCK_RANGE := 700.0  # m: farther targets keep the normal chase view
 
 
 func pilot_fov(base: float) -> float:
-	return lerpf(base, base * TELE_FOV, smoothstep(0.0, 1.0, _tele))
+	return lerpf(base, _lock_fov, smoothstep(0.0, 1.0, _tele))
 
 
+func _lock_frame(ship: Node, t: Node, delta: float) -> void:
+	var own: Vector3 = ship.global_position
+	var en: Vector3 = t.global_position
+	var to := en - own
+	var d := maxf(to.length(), 1.0)
+	var dir := to / d
+	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else (ship.global_basis.y as Vector3)
+	var side := dir.cross(up).normalized()
+	var r: float = ship.radius
+	var c := clampf(LOCK_BACK * d, r * 4.0, 520.0)
+	# Side by side on the wide screen: your ship lower right (clear of the
+	# ship map), the enemy upper left (clear of the target card).
+	var pos := own - dir * c + up * ((c + d) * 0.035 + r * 0.6) - side * ((c + d) * 0.11)
+	var look := own.lerp(en, 0.55)
+	var fwd := (look - pos).normalized()
+	var vs := get_viewport().get_visible_rect().size
+	var aspect := vs.x / maxf(vs.y, 1.0)
+	var cb := Basis.looking_at(fwd, up)
+	var inv := cb.inverse()
+	var de := pos.distance_to(en)
+	# Lens for the enemy at LOCK_FRAC of the width (as a vertical tangent) ...
+	var tv := float(t.radius) / (LOCK_FRAC * de) / aspect
+	# ... but both ships whole on screen, with a margin.
+	for e in [[own, r], [en, float(t.radius)]]:
+		var q: Vector3 = inv * ((e[0] as Vector3) - pos)
+		var z: float = maxf(-q.z, 1.0)
+		tv = maxf(tv, (absf(q.y) + float(e[1])) / z / 0.86)
+		tv = maxf(tv, (absf(q.x) + float(e[1])) / z / 0.86 / aspect)
+	var v := 2.0 * atan(tv)
+	var want_fov := clampf(rad_to_deg(v), 14.0, 72.0)
+	var want := Transform3D(cb, pos)
+	var k := clampf(delta * 5.0, 0.0, 1.0)
+	if _tele <= 0.0:
+		_lock_xf = want
+		_lock_fov = want_fov
+	else:
+		_lock_xf = Transform3D(_lock_xf.basis.slerp(want.basis, k).orthonormalized(), _lock_xf.origin.lerp(want.origin, k))
+		_lock_fov = lerpf(_lock_fov, want_fov, k)
+
+
+## The pilot camera: chase view, blended into the lock framing while locked.
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
+	var t = arena.ships.get(ship.target_id)
+	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
+		and t.global_position.distance_to(ship.global_position) < LOCK_RANGE
+	if tele_on:
+		_lock_frame(ship, t, delta)
+	_tele = move_toward(_tele, 1.0 if tele_on else 0.0, delta * 1.6)
+	var base := _chase_cam(ship, delta)
+	if _tele <= 0.0:
+		return base
+	return base.interpolate_with(_lock_xf, smoothstep(0.0, 1.0, _tele))
+
+
+func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var t = arena.ships.get(ship.target_id)
-	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
-		and t.global_position.distance_to(ship.global_position) < 700.0 \
-		and (-_pilot_xform.basis.z).angle_to(t.global_position - _pilot_xform.origin) < deg_to_rad(18.0)
-	_tele = move_toward(_tele, 1.0 if tele_on else 0.0, delta * 1.4)
-	var zm: float = _zoom * tan(deg_to_rad(35.0)) / tan(deg_to_rad(pilot_fov(70.0) * 0.5))
+	var zm: float = _zoom
+
+
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
 		var bq: Basis = (ship.global_basis as Basis).orthonormalized() * Basis(Vector3.RIGHT, -0.16)

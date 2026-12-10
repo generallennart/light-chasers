@@ -354,9 +354,17 @@ func fight(nolock: bool) -> void:
 	var seen := 0
 	var frames_n := 0
 	var t0 := Time.get_ticks_msec()
+	# Game seconds (--pt-secs=N, default 40): with --fixed-fps and
+	# --write-movie the clip then really holds N seconds of fight.
+	var secs := 40.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pt-secs="):
+			secs = float(a.trim_prefix("--pt-secs="))
+	var game_t := 0.0
 	key(KEY_D, true)
-	while (Time.get_ticks_msec() - t0) < 40000:
+	while game_t < secs:
 		await get_tree().physics_frame
+		game_t += 1.0 / Engine.physics_ticks_per_second
 		if not is_instance_valid(t) or not t.alive:
 			break
 		frames_n += 1

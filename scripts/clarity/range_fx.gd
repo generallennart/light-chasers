@@ -16,3 +16,6 @@ func main_cam() -> Camera3D:
 func _process(delta: float) -> void:
 	Clarity.hit_confirm = maxf(0.0, Clarity.hit_confirm - delta)
 	Clarity.got_hit = maxf(0.0, Clarity.got_hit - delta)
+	for m in Clarity.misses:
+		m[2] = float(m[2]) - delta
+	Clarity.misses = Clarity.misses.filter(func(m): return float(m[2]) > 0.0)

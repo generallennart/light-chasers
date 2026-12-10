@@ -48,6 +48,20 @@ func _draw() -> void:
 					var d := Vector2.from_angle(a)
 					draw_line(p + d * r, p + d * (r + ln), Color(0, 0, 0, 0.8 * k), 5.0 if big else 4.0)
 					draw_line(p + d * r, p + d * (r + ln), col, 3.0 if big else 2.0)
+	# --- You missed: an open ring where the shot passed, "MISS" beside it ------
+	for ms in Clarity.misses:
+		var ts = arena.ships.get(ms[0])
+		if ts == null or not ts.alive:
+			continue
+		var mp = _screen(ts.global_transform * (ms[1] as Vector3))
+		if mp == null:
+			continue
+		var ka: float = clampf(float(ms[2]) / 0.5, 0.0, 1.0)
+		draw_arc(mp, 7.0, 0.0, TAU, 20, Color(0, 0, 0, 0.8 * ka), 4.0)
+		draw_arc(mp, 7.0, 0.0, TAU, 20, Color(1, 1, 1, 0.9 * ka), 2.0)
+		var f := ThemeDB.fallback_font
+		draw_string_outline(f, mp + Vector2(11, 5), "MISS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * ka))
+		draw_string(f, mp + Vector2(11, 5), "MISS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.9 * ka))
 	# --- You were hit: chevrons on the screen edge facing the hit ----------------
 	if Clarity.got_hit > 0.0:
 		var cam: Camera3D = controller._range.main_cam() if controller._range else null
