@@ -1759,6 +1759,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		chunk.vel = vel
 		chunk.spin = spin
 		chunk.start()
+		ArtFx.burn_piece(chunk, CELL * 1.5, true)
 		if wid >= 0 and Economy.current and Economy.current.view:
 			Economy.current.view._wreck_nodes[wid] = chunk
 		elif wid >= 0:
@@ -1793,6 +1794,7 @@ func _shed_shard(i: int) -> void:
 	shard.life = 7.0
 	shard.fade_time = 2.0
 	shard.start()
+	ArtFx.burn_piece(shard, CELL, false)
 
 
 ## A dying reactor explodes and wrecks what is around it.

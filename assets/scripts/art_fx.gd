@@ -518,7 +518,7 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	var big := radius * (0.6 + 0.3 * stakes)
 	explosion(parent, heart, big, chain_time)
 	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes, chain_time + 0.02, 3.0)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
-	blast_wave(parent, heart, big * 3.2, 0.9 + 0.4 * stakes, chain_time, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
+	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain_time, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
 	if stakes > 0.6:
 		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
@@ -578,6 +578,73 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	return chain_time + 2.0 + stakes
 
 
+## Something that broke off a ship burns (weapons' WreckChunk): a flying
+## shard (salvage = false) turns to hot char that cools, sheds embers and
+## trails smoke for a few seconds; a drifting salvage section keeps its own
+## look, scorched darker, with a short smoke trail from the torn side.
+## Cheap: shared materials per call, puffs go through the SmokeField budget.
+static func burn_piece(root: Node3D, size := 2.0, salvage := false) -> void:
+	if _headless() or root == null or not root.is_inside_tree():
+		return
+	var hot: StandardMaterial3D = null
+	var mats := []
+	if salvage:
+		var mul := StandardMaterial3D.new()
+		mul.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mul.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		mul.albedo_color = Color(0.62, 0.6, 0.58)
+		mats.append(mul)
+	else:
+		hot = char_material().duplicate() as StandardMaterial3D
+		hot.vertex_color_use_as_albedo = false
+		hot.albedo_color = Color(0.08, 0.072, 0.066)
+		hot.emission = Color(1.0, 0.33, 0.07)
+		hot.emission_energy_multiplier = 0.35
+		root.create_tween().tween_property(hot, "emission_energy_multiplier", 0.03, 3.0).set_ease(Tween.EASE_OUT)
+	for n in root.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if salvage:
+			g.material_overlay = mats[0]
+		else:
+			g.material_override = hot
+	if Clarity.damage_fx and not salvage:
+		sparks(root.get_parent(), root.global_position, 10, 14.0 * U, 0.5, Vector3.ZERO, 180.0, 0.7)
+		var em := CPUParticles3D.new()
+		em.local_coords = false
+		em.amount = 10
+		em.lifetime = 0.7
+		em.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		em.emission_sphere_radius = size * 0.35
+		em.gravity = Vector3.ZERO
+		em.initial_velocity_min = 0.3
+		em.initial_velocity_max = 1.2
+		em.direction = Vector3.UP
+		em.spread = 180.0
+		var q := BoxMesh.new()
+		q.size = Vector3.ONE * 0.06 * size
+		var emat := StandardMaterial3D.new()
+		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		emat.albedo_color = Color(1.0, 0.55, 0.2)
+		q.material = emat
+		em.mesh = q
+		em.scale_amount_min = 0.5
+		em.scale_amount_max = 1.0
+		root.add_child(em)
+		root.create_tween().tween_property(em, "emitting", false, 0.0).set_delay(2.5)
+	# Smoke trail: a puff every 0.18 s, thinning out.
+	var field := SmokeField.of(root.get_parent())
+	if field == null:
+		return
+	var puffs := 8 if salvage else 14
+	var tw := root.create_tween()
+	for k in puffs:
+		var w := 1.0 - float(k) / puffs
+		tw.tween_callback(func():
+			if is_instance_valid(root) and is_instance_valid(field):
+				field.add(root.global_position + _jitter(size * 0.2), size * (0.5 + 0.4 * w), 2.2 + 1.5 * w, Vector3.ZERO, 0.55 * w, 0.75)
+		).set_delay(0.18)
+
+
 ## Size class and family of a weapon type name (see Sfx.weapon).
 static func weapon_class(type: String) -> Array:
 	var size := 1.0
@@ -602,7 +669,8 @@ static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3,
 	var size: float = wc[1] * U
 	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9}[fam])
 	if fam == "missile" and proj:
-		rocket_exhaust(proj, big * size)
+		var ign := float(Defs.WEAPONS.get(type, {}).get("ignite", 0.0))
+		rocket_exhaust(proj, big * size, ign)
 
 
 ## Muzzle flash at a gun: brief, warm, pointing along the shot.
@@ -626,9 +694,34 @@ static func hull_sparks(parent: Node, pos: Vector3, normal := Vector3.ZERO, big 
 
 ## Exhaust on a rocket's visual node. In the projectile node's space +Y points
 ## backwards (see CombatArena._step_projectile_visuals).
-static func rocket_exhaust(node: Node3D, scale := 1.0) -> void:
+static func rocket_exhaust(node: Node3D, scale := 1.0, ignite := 0.0) -> void:
 	if _headless():
 		return
+	if ignite > 0.0:
+		# Cosmoteer flight (weapons): kicked out cold, coasts, then the motor
+		# lights with a flare and the flame grows in.
+		var holder := Node3D.new()
+		holder.name = "Exhaust"
+		holder.visible = false
+		node.add_child(holder)
+		node.create_tween().tween_callback(func():
+			if not is_instance_valid(holder) or not holder.is_inside_tree():
+				return
+			holder.visible = true
+			holder.scale = Vector3.ONE * 0.3
+			holder.create_tween().tween_property(holder, "scale", Vector3.ONE, 0.12)
+			var tail: Vector3 = holder.global_basis.y.normalized()
+			flip(node.get_parent(), holder.global_position + tail * scale * 1.2, scale * 1.1, 0.18, 0.0, 2.6)
+			for c in holder.get_children():
+				if c is CPUParticles3D:
+					(c as CPUParticles3D).emitting = true
+		).set_delay(ignite)
+		_exhaust_parts(holder, scale, false)
+		return
+	_exhaust_parts(node, scale, true)
+
+
+static func _exhaust_parts(node: Node3D, scale: float, lit: bool) -> void:
 	var p := plume(-1, 1.0)
 	p.scale = Vector3(0.5, 3.0, 0.5) * scale
 	p.position = Vector3(0, 1.0 + 1.5 * scale, 0)
@@ -666,6 +759,7 @@ static func rocket_exhaust(node: Node3D, scale := 1.0) -> void:
 		sc.add_point(Vector2(1, 1.6))
 		s.scale_amount_curve = sc
 		s.position = Vector3(0, 1.0 + 0.5 * scale, 0)
+		s.emitting = lit
 		node.add_child(s)
 
 

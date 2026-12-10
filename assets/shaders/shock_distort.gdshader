@@ -13,9 +13,10 @@ uniform vec3 edge_col = vec3(1.0, 0.8, 0.55);
 
 void fragment() {
 	float f = 1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float rim = smoothstep(0.55, 0.97, f) * (1.0 - smoothstep(0.97, 1.0, f));
 	float life = (1.0 - progress) * (1.0 - progress) * smoothstep(0.0, 0.05, progress);
-	// Faint fill so the bubble reads as a pressure front, rim does the rest.
-	float fill = 0.04 * (1.0 - f);
-	ALBEDO = edge_col * (rim * rim * 1.1 + fill) * life * strength;
+	// No visible rim: any edge on a sphere reads as a drawn circle (G: "just
+	// circles"). A soft expanding flash of heat, brightest in the middle,
+	// sells the push; the camera shake does the rest.
+	float core = (1.0 - f) * (1.0 - f);
+	ALBEDO = edge_col * core * 0.22 * life * strength;
 }
