@@ -91,5 +91,6 @@
  "sp_infall_pressure": -14,
  "sp_infall_whine": -18,
  "sp_warn_rise": -14,
- "sp_pulsar_tick": -12
+ "sp_pulsar_tick": -12,
+ "sp_jet_knot": -16
 }
