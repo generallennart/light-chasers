@@ -1699,7 +1699,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 	var out := []
 	if seat == "helm":
 		if ship.jump_charge > 0.0:
-			out.append("JUMP CHARGING %d%%  (Space cancels)" % roundi(ship.jump_charge * 100))
+			out.append("JUMP CHARGING %d%%%s  (Space cancels)" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else ""])
 		elif ship.cruise:
 			out.append("CRUISE")
 		elif ship.jump_note != "":
