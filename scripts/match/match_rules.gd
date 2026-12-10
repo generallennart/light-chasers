@@ -304,6 +304,9 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.velocity = Vector3.ZERO
 		s.ang_velocity = Vector3.ZERO
 		return
+	if s.has_meta("coast"):
+		s.inputs["helm"] = {}   # benches: hands off the stick (free fall)
+		return
 	if s.has_meta("steer_to"):
 		# Benches and tests: fly there like a bot (tangled space included).
 		_steer(s, s.get_meta("steer_to"), 50.0)

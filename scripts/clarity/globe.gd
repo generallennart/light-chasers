@@ -47,6 +47,7 @@ var _caption: Label
 var _contacts := {}           # ship_id -> {node, body, ring, label, stem, pad, mat}
 var _cones: Array = []
 var _oct: ArrayMesh
+var _ghosts: Array = []       # extra radar copies of enemies in Tangled space
 var _ball: SphereMesh
 
 
@@ -272,9 +273,16 @@ func sensed() -> Array:
 	var out := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.alive and s != _mine and Clarity.in_sight(_mine, s):
+		if s.alive and s != _mine and (Clarity.in_sight(_mine, s) or _tangle_seen(s)):
 			out.append(s)
 	return out
+
+
+## Tangled space: sensors pick up every ship in the same tangle (G: easy
+## to spot, but shown 0-8 times).
+func _tangle_seen(s: Node) -> bool:
+	var gal = arena.get("galaxy")
+	return gal != null and gal.contact_echoes(_mine.global_position, s) != null
 
 
 ## Globe frame: yaw from your heading (or north), plane always level.
@@ -334,10 +342,30 @@ func _update_scene() -> void:
 	var mm := _beads.multimesh
 	var nb := 0
 	_hits.clear()
+	var gal = arena.get("galaxy")
+	var ng := 0
 	for s in contacts:
+		# Tangled space folds the sensors: the same enemy shows 0-8 times.
+		var echoes = null
+		if gal != null and s.team != my_team:
+			echoes = gal.contact_echoes(_mine.global_position, s)
+		if echoes != null and (echoes as Array).is_empty():
+			continue
 		seen[s.ship_id] = true
 		var c: Dictionary = _contact(s)
 		var rel: Vector3 = s.global_position - _mine.global_position
+		if echoes != null:
+			rel = (echoes[0] as Vector3) - _mine.global_position
+			for k in range(1, echoes.size()):
+				var gh := _ghost(ng)
+				ng += 1
+				gh.visible = true
+				gh.position = _place((echoes[k] as Vector3) - _mine.global_position)
+				gh.scale = Vector3.ONE * (0.06 + clampf(s.radius, 3.0, 40.0) * 0.002)
+				gh.rotation.y = t * 1.2
+				var gm: StandardMaterial3D = gh.material_override
+				gm.albedo_color = Clarity.glow(s.team)
+				gm.emission = Clarity.glow(s.team)
 		var p := _place(rel)
 		var rim := rel.length() > RANGE
 		pos_of[s.ship_id] = p
@@ -412,6 +440,8 @@ func _update_scene() -> void:
 				k2 += 1
 		lab2.offset = Vector2(26, 10 - 46 * k2)
 		placed.append(h[0])
+	for k in range(ng, _ghosts.size()):
+		(_ghosts[k] as Node3D).visible = false
 	# Hide contacts that are gone.
 	for id in _contacts.keys():
 		if not seen.has(id):
@@ -475,6 +505,16 @@ func _cone(i: int) -> MeshInstance3D:
 		_root.add_child(m)
 		_cones.append(m)
 	return _cones[i]
+
+
+func _ghost(i: int) -> MeshInstance3D:
+	while _ghosts.size() <= i:
+		var g := MeshInstance3D.new()
+		g.mesh = _oct
+		g.material_override = _mat(Color.WHITE, 0.9)
+		_root.add_child(g)
+		_ghosts.append(g)
+	return _ghosts[i]
 
 
 func _contact(s: Node) -> Dictionary:
