@@ -195,7 +195,7 @@ func steps() -> Array:
 			"progress": func(): return ore() / ORE_NEEDED,
 			"marker": rock_pos, "label": "KEEP THE NOSE ON IT",
 			"hint": "Keep the nose on the rock. The ore count is in the storage bar at the top of the screen.",
-			"solve": func(): await until(func(): aim_step(rock_pos()); return ore() >= ORE_NEEDED, 150.0),
+			"solve": _solve_collect,
 			"skip": func(): Storage.current.put(my_ship(), ORE, ORE_NEEDED - ore()),
 			"limit": 160.0},
 		{"id": "dry", "text": "A thruster is almost **out of power**. Stand up with {MAN}: the autopilot keeps the ship where it is.",
@@ -247,3 +247,21 @@ func _solve_stop() -> void:
 		await until(func(): aim_step(rock_pos()); return _rock_gap() < 90.0, 20.0)
 		key(KEY_W, false)
 		await until(func(): return _speed() < STOP_SPEED * 0.6, 20.0)
+
+
+func _solve_collect() -> void:
+	await until(func(): aim_step(rock_pos()); return ore() >= ORE_NEEDED, 20.0)
+	if ore() < 1.0:
+		var s := my_ship()
+		var m: int = s.types.find("mining")
+		var ec = arena.economy
+		print("[tutorial] (collect: no ore after 20 s; mining hp %s online %s power %s off %s manned %s seats %s)" % [
+			s.hp[m] if m >= 0 else -1.0, s.is_online(m) if m >= 0 else false, s.has_power(),
+			ec.mining_off.has(s.ship_id) if ec else "?", ControlLinks.mining_manned(s, m, arena) if m >= 0 else false, s.manned_seats])
+		var low := []
+		for i in s.types.size():
+			if s.hp[i] < s.max_hp[i] * 0.99:
+				low.append("%s %d/%d" % [s.types[i], int(s.hp[i]), int(s.max_hp[i])])
+		print("[tutorial] (collect: hold %s, beams %s, rock %d, farm_rock %s, damaged %s, fires %s)" % [
+			Storage.current.view(s.ship_id) if Storage.current else {}, ec.beams if ec else [], _rock, s.get_meta("farm_rock", -1), low, s.fires])
+	await until(func(): aim_step(rock_pos()); return ore() >= ORE_NEEDED, 130.0)

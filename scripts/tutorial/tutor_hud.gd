@@ -210,7 +210,7 @@ func show_step(i: int, st: Dictionary) -> void:
 	_done_flash = 0.0
 	_label = str(st.get("label", ""))
 	_ring_marker = str(st.get("marker_style", "ring")) == "ring"
-	_hint_text = str(st.get("hint", ""))
+	_hint_text = _plain(str(st.get("hint", "")))
 	_hint.visible = false
 	_hint.text = _hint_text
 	_count.text = "%d / %d" % [i + 1, _steps]

@@ -5,7 +5,7 @@ extends "res://scripts/tutorial/lesson.gd"
 ## the core to the empty cockpit, then man the cockpit.
 
 ## Your ship: the starter miner (Gleaner) plus a wall cabinet with a fire
-## extinguisher (at the back) and a laser (wrecked by the raid) that
+## extinguisher (at the back) and a PLANNED laser (ghost, sealed floor) that
 ## act 4 builds. Both go on free cells next to the hull, found from the
 ## preset, so redrawn presets (grid rescale) keep working.
 var _walked := 0.0
@@ -41,7 +41,7 @@ static func ship_design(pick := 0) -> Dictionary:
 	free.sort_custom(func(a, b): return int(hugs.call(a)) > int(hugs.call(b)) or (int(hugs.call(a)) == int(hugs.call(b)) and a.z > b.z))
 	var cab: Vector3i = free[0]
 	var g: Vector3i = gun.cell
-	var entry := ["laser_lite", g.x, g.y, g.z, "helm", "", 0, false]
+	var entry := ["laser_lite", g.x, g.y, g.z, "helm", "", 0, true]
 	if int(gun.replace) >= 0:
 		d.cells[int(gun.replace)] = entry
 	else:
@@ -111,12 +111,8 @@ func setup_host() -> void:
 	var thr := _thruster()
 	if thr >= 0:
 		me.hp[thr] = 0.0
-	# The raid also wrecked the laser (act 4 rebuilds it with bought goods). A
-	# wrecked part stays walkable; a planned (ghost) one would be a hole that
-	# vents the room next to it.
-	var gun: int = me.types.find("laser_lite")
-	if gun >= 0:
-		me.hp[gun] = 0.0
+	# The laser is only PLANNED (a ghost part: sealed, walkable floor since
+	# crew2 2cd7d5c). Act 4 builds it from the hold, so no "broken" nag before.
 	me.fires = {_cargo_tile(): 1.0}
 	var cp := first_part(me, "helm")
 	me.store[cp] = 0.0
@@ -124,7 +120,7 @@ func setup_host() -> void:
 	# Spare Ferrite in the hold pays for rebuilding what the raid destroyed;
 	# the miners stay off until the job (act 2).
 	if arena.economy:
-		arena.economy.set_materials(me, {"ferrite": 40.0, "volatiles": 3.0})
+		arena.economy.set_materials(me, {"ferrite": 40.0})
 		arena.economy.mining_off[me.ship_id] = true
 
 
