@@ -453,12 +453,25 @@ static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
 	var deck := tile_of(local).y
 	var best := INF
+	var plan := FloorPlan.of_ship(s)
 	for c: Vector3i in s.cells_of(module):
 		if c.y != deck:
 			continue
 		var center := tile_center(c)
-		best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		if FloorPlan.cell_open(plan, c):
+			best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		else:
+			# An all-machine cell (thruster nozzle, gun barrel) is worked from
+			# the next tile: reach its edge (QA r4: a Ranger thruster took no
+			# battery from right beside it).
+			var dx := maxf(0.0, absf(local.x - center.x) - TILE * 0.5)
+			var dz := maxf(0.0, absf(local.z - center.z) - TILE * 0.5)
+			best = minf(best, Vector2(dx, dz).length() + (REACH - EDGE_REACH))
 	return best
+
+
+## How far from a solid machine cell's edge you can still work it.
+const EDGE_REACH := 1.1
 
 
 ## What R (fix) works on from here. Friendly ship: the most damaged part in
