@@ -1132,21 +1132,22 @@ func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
 		fx = Node3D.new()
 		var mr: Node3D = m.machine.root
 		fx.position = mr.position
-		var smoke := ArtFx.room_smoke(TILE, 0.35 + 0.2 * step)
+		var smoke := ArtFx.room_smoke(TILE, 0.5 + 0.25 * step)
 		smoke.position.y = TILE * 0.45
 		fx.add_child(smoke)
 		var glow := OmniLight3D.new()
 		glow.name = "Glow"
 		glow.light_color = Color(1.0, 0.12, 0.06)
-		glow.omni_range = TILE * 1.2
-		glow.position = Vector3(0, 0.6, 0)
+		glow.omni_range = TILE * 1.8
+		glow.omni_attenuation = 0.7
+		glow.position = Vector3(0, 0.9, 0)
 		fx.add_child(glow)
 		mr.get_parent().add_child(fx)
 		m["doom_fx"] = fx
 		m["doom_step"] = step
 	fx.visible = true
 	var rate := 1.0 + 2.0 * step
-	(fx.get_node("Glow") as OmniLight3D).light_energy = (0.4 + 0.6 * step / 4.0) * (0.5 + 0.5 * sin(now * rate * TAU + i))
+	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)

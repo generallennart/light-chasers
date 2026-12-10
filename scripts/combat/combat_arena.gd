@@ -3211,6 +3211,27 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					# --shot-doom=FAMILY: break that part and wear it 3/4 of the way to
+					# destruction (G: parts about to go must look it).
+					for a6 in OS.get_cmdline_user_args():
+						if a6.begins_with("--shot-doom="):
+							for k6 in sh.types.size():
+								if Defs.family(sh.types[k6]) == a6.trim_prefix("--shot-doom="):
+									sh.set_module_hp(k6, 0.0)
+									if sh.ruin_shown.size() != sh.types.size():
+										sh.ruin_shown.resize(sh.types.size())
+									sh.ruin_shown[k6] = 3
+									# Stand beside it so the shot shows it.
+									if controller:
+										var near6: Vector3i = sh.cells_of(k6)[0]
+										for d6 in Interior.FLAT:
+											if Interior.walkable(sh, near6 + d6):
+												near6 = near6 + d6
+												break
+										var at6 := Interior.tile_center(near6)
+										controller.teleport(at6)
+										avatar_pos[me] = [sh.ship_id, at6, 0.0, ""]
+									break
 					# --shot-eva: float outside the first hatch (going-outside shots).
 					if "--shot-eva" in OS.get_cmdline_user_args():
 						for k5 in sh.doors:
