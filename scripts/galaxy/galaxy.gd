@@ -985,7 +985,13 @@ func _step_jumps(delta: float) -> void:
 ## Arrival: at the jump point of the target system that leads back, a little
 ## inside, facing the system's centre. Takes the fuel.
 func on_jump(ship: Node, to := -1) -> void:
+	# Nothing jumps out of a horizon, a lone hole or a swallowed system, even a
+	# jump that was already charging (art 20:05).
+	if ship.has_meta("infall"):
+		return
 	var from := system_of(ship.global_position)
+	if is_lone_hole(from) or (phenomena != null and phenomena.jumps_eaten(system(from))):
+		return
 	var nj := nearest_jump(ship.global_position)
 	if to < 0 or not to in system(from).links:
 		to = nj[0]
