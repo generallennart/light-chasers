@@ -210,7 +210,8 @@ func _run() -> void:
 		var a := await _spawn("Dart", sy.offset + Vector3(mid, y, 0))
 		var b := await _spawn("Lancer", sy.offset + Vector3(-mid, y, 0))
 		var swing: float = 1.0 + (ph.PULSE_SWING if "pulsating" in ST.T[sy.type].effects else 0.0)
-		var far := await _spawn("Dart", sy.offset + Vector3(0, y, -(st.heat * swing + 400.0)))
+		# Holes: "outside" means above the disc (the outer disc warms too).
+		var far := await _spawn("Dart", sy.offset + Vector3(0, y + (600.0 if st.kind == "hole" else 0.0), -(st.heat * swing + 400.0)))
 		await _wait(30.0)
 		var ha := _hp(a)
 		var hb := _hp(b)
