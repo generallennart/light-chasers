@@ -25,7 +25,7 @@ const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
 ## Weathered bare metal for frames, machinery and trim.
-const GUNMETAL := Color(0.68, 0.67, 0.64)   # warm-neutral weathered steel (Cosmoteer-like)
+const GUNMETAL := Color(0.52, 0.51, 0.49)   # warm-neutral weathered steel (Cosmoteer-like)
 ## How much of a ship wears its team colour: 0 = only the painted panels,
 ## 1 = the bare metal is painted too. Vision keeper's start value 0.35 (hull
 ## paint question is with G); change it here or call set_coverage().
@@ -184,7 +184,7 @@ static func part_albedo(hull: Color, base: Color, structure: bool) -> Color:
 		1:
 			if structure:
 				return _worn(hull)
-			return Color(0.6, 0.6, 0.6).lerp(base, 0.07).lerp(hull, 0.08)
+			return Color(0.47, 0.47, 0.47).lerp(base, 0.07).lerp(hull, 0.08)
 		2:
 			if structure:
 				return _worn(hull)

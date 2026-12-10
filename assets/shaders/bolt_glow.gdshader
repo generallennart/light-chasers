@@ -7,17 +7,30 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 uniform vec4 color : source_color = vec4(1.0, 0.3, 0.2, 1.0);
 uniform float energy = 1.5;
 uniform float falloff = 1.6;
+// Far away a true-size bolt is under a pixel: widen it to at least min_px
+// pixels across (radius = the mesh's own radius in metres; 0 = off).
+uniform float radius = 0.0;
+uniform float min_px = 0.0;
+varying float thin;
 
 // Width is sized to read at 300 m; up close (gun POV) that is a wall of
 // light, so the glow narrows toward its core within ~25 m of the lens.
 void vertex() {
 	vec4 vv = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	float k = clamp(-vv.z / 25.0, 0.22, 1.0);
+	float k = clamp(-vv.z / 40.0, 0.22, 1.0);
+	thin = 1.0;
+	if (radius > 0.0 && min_px > 0.0) {
+		float px = 2.0 * max(-vv.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+		float w = max(1.0, min_px * 0.5 * px / radius);
+		k *= w;
+		thin = 1.0 / w;   // the widened bolt is dimmer, the same light spread wider
+	}
 	VERTEX.xz *= k;
 }
 
 void fragment() {
 	float f = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	// Fades at the lens (gun POV: a bolt leaving your own barrel is a streak, not a wall of light).
-	ALBEDO = color.rgb * energy * pow(f, falloff) * COLOR.a * smoothstep(1.5, 9.0, -VERTEX.z);
+	// Fades within ~30 m of the lens (a bolt passing right by the target
+	// window's camera filled it with a white plank) (gun POV: a bolt leaving your own barrel is a streak, not a wall of light).
+	ALBEDO = color.rgb * energy * pow(f, falloff) * COLOR.a * smoothstep(3.0, 32.0, -VERTEX.z) * mix(1.0, thin, 0.6);
 }
