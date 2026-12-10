@@ -129,6 +129,73 @@ static func shockwave(parent: Node, pos: Vector3, radius: float, life: float, no
 	tw.tween_callback(m.queue_free)
 
 
+const SHOCK_DISTORT := preload("res://assets/shaders/shock_distort.gdshader")
+static var _shock_sphere: SphereMesh
+
+
+## Blast wave: a sphere expanding to `radius` that bends the view behind its
+## rim (heat refraction) with a faint hot edge, plus camera shake for anyone
+## near (G 2026-12-10: ship deaths lacked oomph).
+static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, shake_amount := 1.0) -> void:
+	if _headless() or parent == null:
+		return
+	if _shock_sphere == null:
+		_shock_sphere = SphereMesh.new()
+		_shock_sphere.radius = 1.0
+		_shock_sphere.height = 2.0
+		_shock_sphere.radial_segments = 48
+		_shock_sphere.rings = 24
+	var m := MeshInstance3D.new()
+	m.mesh = _shock_sphere
+	var mat := ShaderMaterial.new()
+	mat.shader = SHOCK_DISTORT
+	mat.render_priority = 3
+	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.position = pos
+	m.scale = Vector3.ONE * radius * 0.08
+	m.visible = delay <= 0.0
+	parent.add_child(m)
+	var tw := parent.create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+		tw.tween_callback(func():
+			m.visible = true
+			shake(pos, shake_amount, radius))
+	else:
+		shake(pos, shake_amount, radius)
+	tw.tween_property(m, "scale", Vector3.ONE * radius, life).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_method(func(a: float): mat.set_shader_parameter("progress", a), 0.0, 1.0, life)
+	tw.tween_callback(m.queue_free)
+
+
+# --- camera shake -------------------------------------------------------------
+## Blasts add "trauma" with a position; any camera asks shake_offset(cam_pos,
+## delta) each frame and adds the result to its transform. Falls off with
+## distance (reach ~ 4x the blast radius), decays in about a second.
+static var _trauma := 0.0
+static var _trauma_pos := Vector3.ZERO
+static var _trauma_reach := 50.0
+static var _shake_t := 0.0
+
+
+static func shake(pos: Vector3, amount: float, radius := 10.0) -> void:
+	_trauma = clampf(maxf(_trauma, amount), 0.0, 1.5)
+	_trauma_pos = pos
+	_trauma_reach = maxf(radius * 4.0, 20.0)
+
+
+static func shake_offset(cam_pos: Vector3, delta: float) -> Vector3:
+	if _trauma <= 0.001:
+		return Vector3.ZERO
+	_shake_t += delta
+	var fall := clampf(1.0 - cam_pos.distance_to(_trauma_pos) / (_trauma_reach * 3.0), 0.0, 1.0)
+	var k := _trauma * _trauma * fall
+	_trauma = maxf(0.0, _trauma - delta * 1.2)
+	var t := _shake_t * 23.0
+	return Vector3(sin(t * 1.0) + sin(t * 2.3) * 0.5, sin(t * 1.7 + 1.0) + sin(t * 3.1) * 0.4, sin(t * 1.3 + 2.0)) * k * 0.35
+
+
 ## A burst of hot sparks flying out from pos.
 static func sparks(parent: Node, pos: Vector3, count: int, speed: float, life: float, dir := Vector3.ZERO, spread_deg := 180.0, size := 1.0) -> void:
 	if _spark_mesh == null:
@@ -139,6 +206,9 @@ static func sparks(parent: Node, pos: Vector3, count: int, speed: float, life: f
 		_spark_mat.vertex_color_use_as_albedo = true
 		_spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_spark_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		_spark_mat.distance_fade_min_distance = 1.0
+		_spark_mat.distance_fade_max_distance = 5.0
 	var p := CPUParticles3D.new()
 	p.mesh = _spark_mesh
 	p.material_override = _spark_mat
@@ -391,19 +461,26 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	parent.add_child(snap)
 	snap.global_transform = xf
 	var parts: Array = []
-	var hull_mat := Art.body_material(Clarity.hull(ship.team))
-	hull_mat.emission_enabled = true
-	hull_mat.emission = Color(1.0, 0.4, 0.1)
-	hull_mat.emission_energy_multiplier = 0.0
+	# Same colours as the living ship (team paint on hull and armour, neutral
+	# machines), so the wreck doesn't flash into one flat team-coloured block.
+	var hc := Clarity.hull(ship.team)
+	var hull_mat := Art.body_material(Art.part_albedo(hc, hc, true))
+	var mach_mat := Art.body_material(Art.part_albedo(hc, Color(0.6, 0.6, 0.6), false))
+	for hm in [hull_mat, mach_mat]:
+		hm.emission_enabled = true
+		hm.emission = Color(1.0, 0.4, 0.1)
+		hm.emission_energy_multiplier = 0.0
 	for i in n:
 		var ms := Art.meshes(ship.types[i])
 		var m := MeshInstance3D.new()
 		m.mesh = ms.body if ship.hp[i] > 0.0 else (ms.wreck if ms.wreck else ms.body)
-		m.material_override = hull_mat if ship.hp[i] > 0.0 else char_material()
+		var structure := Defs.family(ship.types[i]) in ["hull", "armor"]
+		m.material_override = (hull_mat if structure else mach_mat) if ship.hp[i] > 0.0 else char_material()
 		m.position = ship.cell_pos(i)
 		m.scale = Vector3.ONE * cell
 		var holder_basis := Art.facing_basis(Art.part_facing(ship, i))
 		m.basis = holder_basis.scaled(Vector3.ONE * cell)
+		m.set_meta("wreck", ms.wreck)
 		snap.add_child(m)
 		parts.append(m)
 		if ship.hp[i] > 0.0 and ms.metal:
@@ -430,8 +507,9 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 		explosion(parent, where, cell * randf_range(0.6, 1.1) * (1.0 + stakes * 0.5), t)
 	# The hull cooks: it darkens and starts to glow from inside.
 	var cook := parent.create_tween()
-	cook.tween_property(hull_mat, "albedo_color", Clarity.hull(ship.team).darkened(0.85), chain_time)
-	cook.parallel().tween_property(hull_mat, "emission_energy_multiplier", 0.12, chain_time)
+	for hm in [hull_mat, mach_mat]:
+		cook.parallel().tween_property(hm, "albedo_color", (hm.albedo_color as Color).darkened(0.85), chain_time)
+		cook.parallel().tween_property(hm, "emission_energy_multiplier", 0.12, chain_time)
 	# Drift the snapshot along with the ship's last velocity.
 	var drift := parent.create_tween()
 	drift.tween_property(snap, "global_position", xf.origin + vel * (chain_time + 6.0), chain_time + 6.0)
@@ -439,23 +517,46 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	var heart := xf.origin + vel * chain_time
 	var big := radius * (0.6 + 0.3 * stakes)
 	explosion(parent, heart, big, chain_time)
-	flip(parent, heart, big * 1.4, 0.9 + 0.5 * stakes, chain_time + 0.02, 3.0)   # the white-hot heart
+	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes, chain_time + 0.02, 3.0)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
+	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain_time, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
 	if stakes > 0.6:
 		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
 	parent.get_tree().create_timer(chain_time).timeout.connect(func():
 		if not is_instance_valid(snap):
 			return
-		# Budget: at most 60 pieces fly; the rest vanish in the blast.
+		# Budget: at most 40 pieces fly, torn and burning (wreck mesh, hot
+		# char that cools); the rest vanish in the blast. Clean intact boxes
+		# tumbling away read as toys, not a ship torn apart.
 		parts.shuffle()
+		var hot := char_material().duplicate() as StandardMaterial3D
+		hot.vertex_color_use_as_albedo = false
+		hot.albedo_color = Color(0.07, 0.065, 0.06)
+		hot.emission = Color(1.0, 0.35, 0.08)
+		hot.emission_energy_multiplier = 0.22
+		parent.create_tween().tween_property(hot, "emission_energy_multiplier", 0.03, 1.6).set_ease(Tween.EASE_OUT)
+		var cam := parent.get_viewport().get_camera_3d() if parent.is_inside_tree() else null
 		for j in parts.size():
 			var m: MeshInstance3D = parts[j]
-			if j >= 60:
+			if j >= 40:
 				m.queue_free()
 				continue
+			var wk = m.get_meta("wreck") if m.has_meta("wreck") else null
+			if wk:
+				m.mesh = wk
+			m.material_override = hot
+			for c in m.get_children():
+				c.queue_free()
 			var wp: Vector3 = snap.global_transform * m.position
 			var out := (wp - snap.global_position)
 			var v := out.normalized() * randf_range(4.0, 12.0 + radius * 0.6) + vel + _jitter(3.0)
+			if cam:
+				# Never fling a chunk into the lens: drop the part of its
+				# flight that heads at the camera.
+				var to_cam := (cam.global_position - wp).normalized()
+				var toward := (v - vel).dot(to_cam)
+				if toward > 0.0:
+					v -= to_cam * toward * 1.6
 			var spin := _jitter(2.5)
 			var b0: Basis = snap.global_basis * m.basis
 			var life := randf_range(3.5, 7.0) + stakes * 2.0
@@ -471,8 +572,77 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 					m.global_basis = m.global_basis.orthonormalized().scaled(Vector3.ONE * cell * s)
 			, 1.0, 0.0, life * 0.35).set_delay(life * 0.65)
 			tw.tween_callback(m.queue_free)
+		if Clarity.damage_fx:
+			chunks(parent, heart, int(24 + 30 * stakes), 14.0 + radius * 0.8, cell * 0.35, 3.5, _shards())
 		snap.queue_free())
 	return chain_time + 2.0 + stakes
+
+
+## Something that broke off a ship burns (weapons' WreckChunk): a flying
+## shard (salvage = false) turns to hot char that cools, sheds embers and
+## trails smoke for a few seconds; a drifting salvage section keeps its own
+## look, scorched darker, with a short smoke trail from the torn side.
+## Cheap: shared materials per call, puffs go through the SmokeField budget.
+static func burn_piece(root: Node3D, size := 2.0, salvage := false) -> void:
+	if _headless() or root == null or not root.is_inside_tree():
+		return
+	var hot: StandardMaterial3D = null
+	var mats := []
+	if salvage:
+		var mul := StandardMaterial3D.new()
+		mul.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mul.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		mul.albedo_color = Color(0.62, 0.6, 0.58)
+		mats.append(mul)
+	else:
+		hot = char_material().duplicate() as StandardMaterial3D
+		hot.vertex_color_use_as_albedo = false
+		hot.albedo_color = Color(0.08, 0.072, 0.066)
+		hot.emission = Color(1.0, 0.33, 0.07)
+		hot.emission_energy_multiplier = 0.35
+		root.create_tween().tween_property(hot, "emission_energy_multiplier", 0.03, 3.0).set_ease(Tween.EASE_OUT)
+	for n in root.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if salvage:
+			g.material_overlay = mats[0]
+		else:
+			g.material_override = hot
+	if Clarity.damage_fx and not salvage:
+		sparks(root.get_parent(), root.global_position, 10, 14.0 * U, 0.5, Vector3.ZERO, 180.0, 0.7)
+		var em := CPUParticles3D.new()
+		em.local_coords = false
+		em.amount = 10
+		em.lifetime = 0.7
+		em.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		em.emission_sphere_radius = size * 0.35
+		em.gravity = Vector3.ZERO
+		em.initial_velocity_min = 0.3
+		em.initial_velocity_max = 1.2
+		em.direction = Vector3.UP
+		em.spread = 180.0
+		var q := BoxMesh.new()
+		q.size = Vector3.ONE * 0.06 * size
+		var emat := StandardMaterial3D.new()
+		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		emat.albedo_color = Color(1.0, 0.55, 0.2)
+		q.material = emat
+		em.mesh = q
+		em.scale_amount_min = 0.5
+		em.scale_amount_max = 1.0
+		root.add_child(em)
+		root.create_tween().tween_property(em, "emitting", false, 0.0).set_delay(2.5)
+	# Smoke trail: a puff every 0.18 s, thinning out.
+	var field := SmokeField.of(root.get_parent())
+	if field == null:
+		return
+	var puffs := 8 if salvage else 14
+	var tw := root.create_tween()
+	for k in puffs:
+		var w := 1.0 - float(k) / puffs
+		tw.tween_callback(func():
+			if is_instance_valid(root) and is_instance_valid(field):
+				field.add(root.global_position + _jitter(size * 0.2), size * (0.5 + 0.4 * w), 2.2 + 1.5 * w, Vector3.ZERO, 0.55 * w, 0.75)
+		).set_delay(0.18)
 
 
 ## Size class and family of a weapon type name (see Sfx.weapon).
@@ -499,14 +669,17 @@ static func weapon_fired(parent: Node, proj: Node3D, type: String, pos: Vector3,
 	var size: float = wc[1] * U
 	muzzle(parent, pos, dir, size * {"laser": 0.55, "cannon": 1.4, "missile": 0.9}[fam])
 	if fam == "missile" and proj:
-		rocket_exhaust(proj, big * size)
+		var ign := float(Defs.WEAPONS.get(type, {}).get("ignite", 0.0))
+		rocket_exhaust(proj, big * size, ign)
 
 
 ## Muzzle flash at a gun: brief, warm, pointing along the shot.
 static func muzzle(parent: Node, pos: Vector3, dir: Vector3, size := 1.0) -> void:
 	if _headless() or parent == null:
 		return
-	fireball(parent, pos + dir.normalized() * size * 0.6, size, 0.18, 1.0)
+	# Rendered flipbook flash (a lit sphere read as a faceted blob from the
+	# gun's own view): quick, a little ahead of the barrel.
+	flip(parent, pos + dir.normalized() * size * 0.7, size * 0.8, 0.16, 0.0, 2.4, dir.normalized() * size * 6.0)
 	if Clarity.damage_fx:
 		sparks(parent, pos, 6, 25.0 * size, 0.25, dir, 18.0, 0.6)
 
@@ -521,9 +694,34 @@ static func hull_sparks(parent: Node, pos: Vector3, normal := Vector3.ZERO, big 
 
 ## Exhaust on a rocket's visual node. In the projectile node's space +Y points
 ## backwards (see CombatArena._step_projectile_visuals).
-static func rocket_exhaust(node: Node3D, scale := 1.0) -> void:
+static func rocket_exhaust(node: Node3D, scale := 1.0, ignite := 0.0) -> void:
 	if _headless():
 		return
+	if ignite > 0.0:
+		# Cosmoteer flight (weapons): kicked out cold, coasts, then the motor
+		# lights with a flare and the flame grows in.
+		var holder := Node3D.new()
+		holder.name = "Exhaust"
+		holder.visible = false
+		node.add_child(holder)
+		node.create_tween().tween_callback(func():
+			if not is_instance_valid(holder) or not holder.is_inside_tree():
+				return
+			holder.visible = true
+			holder.scale = Vector3.ONE * 0.3
+			holder.create_tween().tween_property(holder, "scale", Vector3.ONE, 0.12)
+			var tail: Vector3 = holder.global_basis.y.normalized()
+			flip(node.get_parent(), holder.global_position + tail * scale * 1.2, scale * 1.1, 0.18, 0.0, 2.6)
+			for c in holder.get_children():
+				if c is CPUParticles3D:
+					(c as CPUParticles3D).emitting = true
+		).set_delay(ignite)
+		_exhaust_parts(holder, scale, false)
+		return
+	_exhaust_parts(node, scale, true)
+
+
+static func _exhaust_parts(node: Node3D, scale: float, lit: bool) -> void:
 	var p := plume(-1, 1.0)
 	p.scale = Vector3(0.5, 3.0, 0.5) * scale
 	p.position = Vector3(0, 1.0 + 1.5 * scale, 0)
@@ -561,6 +759,7 @@ static func rocket_exhaust(node: Node3D, scale := 1.0) -> void:
 		sc.add_point(Vector2(1, 1.6))
 		s.scale_amount_curve = sc
 		s.position = Vector3(0, 1.0 + 0.5 * scale, 0)
+		s.emitting = lit
 		node.add_child(s)
 
 

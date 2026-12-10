@@ -88,6 +88,10 @@ static func _glow(col: Color, energy: float, alpha := 1.0) -> StandardMaterial3D
 		m.emission_enabled = true
 		m.emission = col
 		m.emission_energy_multiplier = energy
+		# Near-lens fade (gun POV: shots leaving your barrel never fill the screen).
+		m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		m.distance_fade_min_distance = 1.5
+		m.distance_fade_max_distance = 7.0
 		_mat_cache[key] = m
 	return _mat_cache[key]
 
@@ -99,6 +103,35 @@ static func _bolt_glow(col: Color, energy: float) -> ShaderMaterial:
 		m.shader = preload("res://assets/shaders/bolt_glow.gdshader")
 		m.set_shader_parameter("color", col)
 		m.set_shader_parameter("energy", energy)
+		_mat_cache[key] = m
+	return _mat_cache[key]
+
+
+static func _ball(r: float) -> Mesh:
+	var key := "ball_%.3f" % r
+	if not _mesh_cache.has(key):
+		var m := SphereMesh.new()
+		m.radius = r
+		m.height = r * 2.0
+		m.radial_segments = 16
+		m.rings = 8
+		_mesh_cache[key] = m
+	return _mesh_cache[key]
+
+
+## Cannonball iron: dark, lit, with a faint ember glow in the shooter's colour.
+static func _iron(col: Color) -> StandardMaterial3D:
+	var key := "iron_" + col.to_html()
+	if not _mat_cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.16, 0.16, 0.17)
+		m.roughness = 0.45
+		m.metallic = 0.7
+		m.emission_enabled = true
+		m.emission = col.lerp(Color(1.0, 0.5, 0.2), 0.4)
+		m.emission_energy_multiplier = 0.2
+		m.rim_enabled = true
+		m.rim = 0.3
 		_mat_cache[key] = m
 	return _mat_cache[key]
 
@@ -142,27 +175,33 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# streaks even seen from behind.
 			var r: float = (sz[0] if sz else 0.14) * k
 			var spd: float = float(w.get("speed", 300.0))
-			var h: float = maxf((sz[1] if sz else 6.0) * k, spd * 0.085 * big)
-			root.mesh = _spindle(r * 3.4, h * 1.1)
-			root.material_override = _bolt_glow(col, 1.1)
-			_part(root, _spindle(r * 1.5, h * 1.04), _bolt_glow(col.lerp(Color.WHITE, 0.25), 1.4), 0.0)
-			# Solid core: visible from any angle, even straight down the bolt.
-			_part(root, _spindle(r * 0.5, h), _glow(col.lerp(Color.WHITE, 0.75), 2.6), 0.0)
+			# Star Wars blaster bolt (G 2026-12-10): a short, fat, blazing
+			# white core with rounded ends inside a saturated glow, not a long
+			# thin needle.
+			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.7, spd * 0.05 * big)
+			root.mesh = _capsule(r * 2.6, h * 1.1, 12)
+			root.material_override = _bolt_glow(col, 1.6)
+			_part(root, _capsule(r * 1.4, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
+			# Solid white-hot core: visible from any angle, even straight down the bolt.
+			_part(root, _capsule(r * 0.7, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
 		"shell":
-			# Cannon: a short heavy slug with a hot nose and a tracer glow tail.
-			var r: float = (sz[0] if sz else 0.3) * k
-			var h: float = (sz[1] if sz else 1.4) * k
-			root.mesh = _capsule(r, h, 8)
-			root.material_override = _glow(hot, 3.5)
-			_part(root, _cyl(r * 0.12, r * 0.85, h * 2.4, 6), _glow(col, 2.0, 0.45), h * 1.6)
+			# Cannon (G 2026-12-10: "bullets should look like bullets, like huge
+			# cannonballs"): a dark iron ball, heat-glowing at the front, with a
+			# short smoky tracer in the shooter's colour behind it.
+			var r: float = (sz[0] if sz else 0.3) * k * 2.2
+			root.mesh = _ball(r)
+			root.material_override = _iron(col)
+			_part(root, _ball(r * 1.25), _glow(hot, 1.2, 0.12), -r * 0.2)
+			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8), r * 3.6)
 		"missile":
 			# Missile: a solid body (lit, so it reads as an object) with a
 			# glowing nose and band in the shooter's colour; ArtFx adds exhaust.
-			var r: float = (sz[0] if sz else 0.24) * k * 1.5
-			var h: float = (sz[1] if sz else 1.8) * k * 1.5
+			# Smaller than before (G 2026-12-10: rockets read too big).
+			var r: float = (sz[0] if sz else 0.24) * k * 0.95
+			var h: float = (sz[1] if sz else 1.8) * k * 0.95
 			root.mesh = _cyl(r, r, h, 8)
 			# Soft halo so a missile still reads at range (PD needs to see it).
-			_part(root, _capsule(r * 2.6, h * 1.5, 6), _glow(col, 1.5, 0.28), 0.0)
+			_part(root, _capsule(r * 2.0, h * 1.3, 6), _glow(col, 1.4, 0.22), 0.0)
 			root.material_override = _body(col)
 			_part(root, _cyl(0.0, r, r * 2.2, 8), _glow(hot, 3.0), -h * 0.5 - r * 1.1)
 			_part(root, _cyl(r * 1.08, r * 1.08, h * 0.16, 8), _glow(col, 2.5), h * 0.18)

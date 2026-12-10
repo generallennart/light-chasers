@@ -324,7 +324,7 @@ func _build_visuals() -> void:
 		# 0 of the node is the hull look that set_cutaway() hides.
 		var c: Vector3i = cells[i]
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
-			HullSkin.mask_of(self, i), absi(c.x * 7 + c.y * 13 + c.z * 3))
+			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
 		node.add_child(part.root)
 		_parts.append(part)
@@ -1827,6 +1827,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		chunk.vel = vel
 		chunk.spin = spin
 		chunk.start()
+		ArtFx.burn_piece(chunk, CELL * 1.5, true)
 		if wid >= 0 and Economy.current and Economy.current.view:
 			Economy.current.view._wreck_nodes[wid] = chunk
 		elif wid >= 0:
@@ -1861,6 +1862,7 @@ func _shed_shard(i: int) -> void:
 	shard.life = 7.0
 	shard.fade_time = 2.0
 	shard.start()
+	ArtFx.burn_piece(shard, CELL, false)
 
 
 ## A dying reactor explodes and wrecks what is around it.
