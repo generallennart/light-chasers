@@ -822,7 +822,9 @@ func simulate(delta: float, arena: Node) -> void:
 		# Pilot away on autopilot: "demands slightly more energy" (G).
 		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0), delta)
 	if not piloted:
-		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+		# Near a black hole nothing slows a falling ship (galaxy sets "free_fall").
+		if not has_meta("free_fall"):
+			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
 	position += velocity * delta
 	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)

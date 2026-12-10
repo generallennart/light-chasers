@@ -521,6 +521,29 @@ func _run() -> void:
 			times.append([inside, arena.match_rules.clock - t0, _ok(s)])
 			_gone(s)
 		_check("infall", times[0][0] and not times[0][2] and float(times[1][1]) < float(times[0][1]) * 0.6, "past the horizon, free fall lasted %.1f s; burning at full thrust %.1f s (inside %s/%s)" % [times[0][1], times[1][1], times[0][0], times[1][0]])
+	if _want("dead_fall") and not hole0.is_empty() and not hole0.white:
+		# Engines dead at ~1.3 horizons: no arcade drag, frame dragging only
+		# carries it round, so it spirals in; tides turn its nose outward.
+		var h: Dictionary = hole0
+		var hr: float = float(h.horizon)
+		var s := await _spawn("Lancer", h.pos + Vector3(hr * 1.28, 0, 0), false)
+		_hold.erase(s.ship_id)
+		s.set_meta("coast", true)
+		var t0: float = arena.match_rules.clock
+		var top_in := 0.0
+		var top_t := 0.0
+		var nose := 0.0
+		while _ok(s) and not s.has_meta("infall") and arena.match_rules.clock - t0 < 40.0:
+			var rv: Vector3 = s.global_position - h.pos
+			top_in = maxf(top_in, -s.velocity.dot(rv.normalized()))
+			var tt: Vector3 = (h.axis as Vector3).cross(rv.normalized())
+			top_t = maxf(top_t, absf(s.velocity.dot(tt.normalized())) if tt.length() > 0.01 else 0.0)
+			nose = rad_to_deg((-s.global_basis.z).angle_to(rv.normalized()))
+			await get_tree().physics_frame
+		var took: float = arena.match_rules.clock - t0
+		var fell: bool = _ok(s) and s.has_meta("infall")
+		_check("dead_fall", fell and took < 20.0, "dead Lancer at 1.28 horizons: %s after %.1f s, inward up to %d m/s, round up to %d m/s, nose %d deg off radially-out" % ["fell in" if fell else "DID NOT fall in", took, int(top_in), int(top_t), int(nose)])
+		_gone(s)
 	if _want("inside_shot") and not hole0.is_empty() and not hole0.white:
 		# Fired outward from inside the horizon: flies on, bends inward, never
 		# leaves, ends at the singularity.
