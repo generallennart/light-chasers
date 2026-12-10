@@ -18,6 +18,8 @@ uniform float brightness = 2.2;    // HDR at the inner edge (clarity <= ~3)
 uniform float spin = 0.25;         // disc swirl speed
 uniform float seed = 0.0;
 uniform float kill_line = 0.0;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
+uniform float lens = 1.0;          // 1 = bend the background (real lensing)
 uniform bool white = false;        // white hole: the horizon blazes instead of swallowing     // > 0: faint line at this radius (rs)
 
 varying vec3 v_centre;
@@ -107,6 +109,7 @@ void fragment() {
 	float h2 = dot(cross(p, d), cross(p, d));
 	float side = dot(p, n);
 	float travelled = 0.0;
+	bool swallowed = false;
 	for (int i = 0; i < 140; i++) {
 		float r = length(p);
 		if (r < 1.0) {
@@ -122,6 +125,7 @@ void fragment() {
 				break;
 			}
 			alpha = 1.0;   // swallowed: the shadow
+			swallowed = true;
 			break;
 		}
 		if (travelled > back + reach * 1.6 || alpha > 0.97) {
@@ -143,6 +147,27 @@ void fragment() {
 		p = np;
 		travelled += dt;
 	}
-	ALBEDO = alpha > 0.001 ? acc / alpha : vec3(0.0);
-	ALPHA = clamp(alpha, 0.0, 1.0);
+	// Gravitational lensing: what lies behind (stars, ships, worlds) is seen
+	// along the bent ray. Rays swallowed by the hole stay dark.
+	vec3 bg = vec3(0.0);
+	float fade = 1.0 - smoothstep(0.55, 0.98, length(UV * 2.0 - 1.0));
+	if (lens > 0.0) {
+		vec4 clip = PROJECTION_MATRIX * VIEW_MATRIX * vec4(cam + d * 1000.0 * rs, 1.0);
+		vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
+		bool ok = clip.w > 0.0 && suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0;
+		// A ray bent right round (photon ring) points off screen: use the
+		// pixel's own background, darkened, so the ring stays a ring of sky.
+		vec3 own = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
+		vec3 bent = ok ? textureLod(screen_tex, suv, 0.0).rgb : own * 0.6;
+		bg = swallowed ? vec3(0.0) : bent;
+	}
+	vec3 disc_col = alpha > 0.001 ? acc / alpha : vec3(0.0);
+	if (lens > 0.0) {
+		float a = clamp(alpha, 0.0, 1.0);
+		ALBEDO = mix(bg, disc_col, a);
+		ALPHA = max(a, fade * lens);
+	} else {
+		ALBEDO = disc_col;
+		ALPHA = clamp(alpha, 0.0, 1.0);
+	}
 }

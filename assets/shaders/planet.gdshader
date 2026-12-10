@@ -42,7 +42,13 @@ void fragment() {
 	vec3 emit = vec3(0.0);
 	float rough = 0.9;
 	if (kind == 0) {
-		float warp = fbm(sp * 1.5) * 2.4 + fbm(sp * 5.0) * 0.5;
+		// Bands slide past each other (each latitude turns at its own rate)
+		// and the turbulence between them churns as it goes.
+		float zone = sin(on.y * 9.0 + seed);
+		float da = TIME * (0.012 + 0.01 * zone);
+		vec3 q = vec3(p.x * cos(da) - p.z * sin(da), p.y, p.x * sin(da) + p.z * cos(da));
+		sp = q * 2.2 + seed;
+		float warp = fbm(sp * 1.5 + vec3(0.0, 0.0, TIME * 0.015)) * 2.4 + fbm(sp * 5.0 - vec3(TIME * 0.04, 0.0, 0.0)) * 0.5;
 		float lat = p.y * 7.0 + warp;
 		float bands = 0.5 + 0.5 * sin(lat * 3.1) * 0.7 + 0.3 * sin(lat * 7.3 + 1.0);
 		alb = mix(col_b, col_a, clamp(bands, 0.0, 1.0));
@@ -50,7 +56,11 @@ void fragment() {
 		// a great storm
 		vec3 sc = normalize(vec3(0.7, -0.25, 0.65));
 		float sd = length(p - sc);
-		float storm = smoothstep(0.22, 0.0, sd + (fbm(sp * 6.0) - 0.5) * 0.08);
+		// The storm turns on itself.
+		vec3 sl = p - sc;
+		float sa = TIME * 0.25 * smoothstep(0.25, 0.0, sd);
+		vec3 sw = sc + vec3(sl.x * cos(sa) - sl.z * sin(sa), sl.y, sl.x * sin(sa) + sl.z * cos(sa));
+		float storm = smoothstep(0.22, 0.0, sd + (fbm(sw * 13.2 + seed) - 0.5) * 0.08);
 		alb = mix(alb, col_c * 1.3 + vec3(0.12, 0.05, 0.0), storm * 0.8);
 		rough = 0.7;
 	} else if (kind == 1) {
@@ -66,6 +76,16 @@ void fragment() {
 		// polar caps
 		alb = mix(alb, vec3(0.85, 0.88, 0.9), smoothstep(0.78, 0.86, abs(p.y) + (detail - 0.5) * 0.1));
 		rough = mix(0.35, 0.95, sea);
+		// Weather: cloud bands drift faster than the ground turns and
+		// keep changing shape.
+		float ca = TIME * 0.02;
+		vec3 cq = vec3(p.x * cos(ca) - p.z * sin(ca), p.y, p.x * sin(ca) + p.z * cos(ca));
+		float cl = fbm(cq * 3.0 + vec3(0.0, TIME * 0.01, seed) + fbm(cq * 6.0 + TIME * 0.03) * 0.8);
+		float cloud = smoothstep(0.52, 0.72, cl);
+		alb = mix(alb, vec3(0.88, 0.9, 0.92), cloud * 0.85);
+		rough = mix(rough, 0.95, cloud);
+		// Open water shimmers.
+		alb *= 1.0 + (1.0 - sea) * (n3(sp * 40.0 + TIME * 0.4) - 0.5) * 0.12;
 	} else if (kind == 2) {
 		float f = fbm(sp * 2.5);
 		float cracks = smoothstep(0.03, 0.0, abs(n3(sp * 6.0) - 0.5)) * 0.6;
@@ -76,7 +96,10 @@ void fragment() {
 		float f = fbm(sp * 2.0);
 		float fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5) - 0.5));
 		alb = mix(col_b * 0.5, col_a * 0.6, f);
-		emit = vec3(1.0, 0.35, 0.08) * fis * 1.4;
+		// Lava fissures pulse and crawl.
+		float pulse = 0.75 + 0.25 * sin(TIME * 1.3 + fbm(sp * 5.0) * 12.0);
+		fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5 + vec3(TIME * 0.01)) - 0.5));
+		emit = vec3(1.0, 0.35, 0.08) * fis * 1.4 * pulse;
 	}
 	vec3 L = normalize(light_dir);
 	float ndl = dot(normalize(wn), L);

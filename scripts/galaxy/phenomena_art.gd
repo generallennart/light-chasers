@@ -169,7 +169,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	q.size = Vector2(2, 2)
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
-	var reach := heat / r * 1.8
+	var reach := maxf(heat / r * 1.8, 36.0)   # wide enough for the lens to fade out gently
 	var m := ShaderMaterial.new()
 	m.shader = BLACK_HOLE
 	m.set_shader_parameter("rs", r)
@@ -413,6 +413,8 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 	body.scale = Vector3.ONE * r
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(body)
+	# Space bends a little round a star (stars behind it slide off its limb).
+	n.add_child(lens_warp(r, r * 3.2, r * 0.55))
 	# Weather: prominence loops that hang, drain and erupt (deep red plasma,
 	# hotter stars a paler orange).
 	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else col.lerp(Color(1.0, 0.55, 0.4), 0.35)
@@ -430,6 +432,30 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
 		n.add_child(hb)
 	return n
+
+
+const LENS := preload("res://assets/shaders/lens_warp.gdshader")
+
+
+## Space bending round a massive body of radius r: background stars and
+## anything behind slide outward near its edge (weak lensing, art).
+static func lens_warp(r: float, reach: float, einstein: float) -> MeshInstance3D:
+	if _glow_quad == null:
+		_glow_quad = QuadMesh.new()
+		_glow_quad.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.name = "LensWarp"
+	mi.mesh = _glow_quad
+	var m := ShaderMaterial.new()
+	m.shader = LENS
+	m.set_shader_parameter("einstein", einstein / reach)
+	m.set_shader_parameter("body", r / reach)
+	m.render_priority = -1   # under the glows, which draw on top unbent
+	mi.material_override = m
+	mi.scale = Vector3.ONE * reach
+	mi.extra_cull_margin = reach
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## Soft light round a body of radius r, reaching `reach` (camera-facing, no rim).
