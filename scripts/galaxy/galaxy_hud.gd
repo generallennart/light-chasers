@@ -252,8 +252,15 @@ func _draw_status(vs: Vector2) -> void:
 		if txt != "":
 			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
 			y += 18
+	# Inside a meteor field: say so, and what protects you.
+	var ms := _my_ship()
+	if ms and not galaxy.storm_at(ms.global_position).is_empty():
+		_text_l(Vector2(Clarity.under_globe_x, y), "METEOR FIELD: rocks hit you constantly. Shields and point defence take them.", 14, Color("f0c080"))
+		y += 18
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
+	if arena.get("tutorial") and not arena.tutorial.free_play:
+		nxt = ""   # Flight School says what to do; the match's NEXT line waits
 	if nxt != "":
 		# Wrapped to the screen edge (walking puts this column top right).
 		var room: float = get_viewport_rect().size.x - Clarity.under_globe_x - 14.0
@@ -338,6 +345,20 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			draw_circle(to_map.call(p[0]), maxf(3.0, p[1] * scale), Color(0.45, 0.45, 0.5, 0.6))
 		for g in sys.gas:
 			draw_circle(to_map.call(g[0]), maxf(4.0, g[1] * scale), Color(0.48, 0.35, 0.19, 0.25))
+		# Meteor fields: dashed ring + hatching, so they read as "danger" in
+		# shape, not only in colour.
+		for f in sys.get("storms", []):
+			var c: Vector2 = to_map.call(f.pos)
+			var rr: float = maxf(6.0, f.radius * scale)
+			var mc := Color("e0b080")
+			for k in 24:
+				if k % 2 == 0:
+					draw_arc(c, rr, TAU * k / 24.0, TAU * (k + 1) / 24.0, 3, mc, 1.5)
+			for k in range(-2, 3):
+				var o := Vector2(k * rr * 0.35, 0)
+				var hh := sqrt(maxf(0.0, rr * rr - o.x * o.x)) * 0.8
+				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
+			draw_string(_font, c + Vector2(rr + 4, 4), "meteor field", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
 		_draw_pockets(sys, to_map)
 		for n in sys.get("nests", []):
 			_icon(to_map.call(n), "star", 7.0, Clarity.NPC_GLOW)

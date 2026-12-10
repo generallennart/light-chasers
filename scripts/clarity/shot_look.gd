@@ -175,21 +175,30 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# Star Wars blaster bolt (G 2026-12-10): a short, fat, blazing
 			# white core with rounded ends inside a saturated glow, not a long
 			# thin needle.
-			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.7, spd * 0.05 * big)
+			# G 2026-12-10 (pack 3): "they may need to be thinner or smaller"
+			# so they read as stopping at the hull: ~0.03 s of flight.
+			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.55, spd * 0.03 * big)
 			# The outer glow is the relation colour pushed to saturation (own
 			# warm white -> gold), so even your own bolts burn coloured
 			# around the white core like a blaster bolt.
 			var halo := Color.from_hsv(col.h, maxf(col.s, 0.55), col.v)
-			root.mesh = _capsule(r * 2.0, h * 1.1, 12)
+			# Slimmer since G's pack-3 note ("maybe thinner or smaller").
+			root.mesh = _capsule(r * 1.5, h * 1.1, 12)
 			root.material_override = _bolt_glow(halo, 1.6)
-			_part(root, _capsule(r * 1.4, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
+			_part(root, _capsule(r * 1.05, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
 			# Solid white-hot core: visible from any angle, even straight down the bolt.
-			_part(root, _capsule(r * 0.7, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
+			_part(root, _capsule(r * 0.55, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
+		"meteor":
+			# Meteor-field rock: art's sculpted stone (WorldArt.meteor_rock),
+			# never a team colour. No glowing trail: up close an additive
+			# streak swamped the screen (2026-12-10 screenshot).
+			var r: float = 2.2 + randf() * 1.6
+			root.add_child(WorldArt.meteor_rock(r, randi()))
 		"shell":
 			# Cannon (G 2026-12-10: "bullets should look like bullets, like huge
 			# cannonballs"): a dark iron ball, heat-glowing at the front, with a
 			# short smoky tracer in the shooter's colour behind it.
-			var r: float = (sz[0] if sz else 0.3) * k * 2.2
+			var r: float = (sz[0] if sz else 0.3) * k * 1.5   # G: shots "a bit massive"
 			root.mesh = _ball(r)
 			root.material_override = _iron(col)
 			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8), r * 3.6)

@@ -2,7 +2,7 @@ shader_type spatial;
 // Inside a jump gate: a slow, deep swirl of light being pulled into the
 // lane, with streaks of stars racing to the centre. Additive and soft at
 // the rim so it never reads as a flat disc. Compatibility-safe.
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform vec3 col_a = vec3(0.45, 0.75, 1.0);
 uniform vec3 col_b = vec3(0.9, 0.95, 1.0);

@@ -60,10 +60,19 @@ var sim_fired := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
 var controller: Node
+## The tutorial director (scripts/tutorial/tutorial.gd) when Net.settings.tutorial >= 0, else null.
+var tutorial: Node = null
 
 
 func _ready() -> void:
 	Gunnery.arena = self
+	if multiplayer.is_server() and int(Net.settings.get("tutorial", -1)) >= 0:
+		# Flight School: one scripted scenario in a real (offline) galaxy match
+		# that carries on as free play (scripts/tutorial/tutorial.gd).
+		tutorial = load("res://scripts/tutorial/tutorial.gd").new()
+		tutorial.name = "Tutorial"
+		tutorial.arena = self
+		tutorial.configure(Net.settings)
 	if multiplayer.is_server() or Net.settings_received:
 		_build_for_mode()
 	else:
@@ -101,6 +110,9 @@ func _ready() -> void:
 		_open_log()
 		if match_rules:
 			match_rules.setup_host()
+			if tutorial:
+				add_child(tutorial)
+				tutorial.setup_host()   # its own ship, before the player is seated
 		else:
 			fleets = Scenarios.fleets(Net.settings)
 			for t in 2:
@@ -130,6 +142,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-bench=") and match_rules:
 			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
+		if a.begins_with("--storm-bench=") and match_rules:
+			match_rules.run_storm_bench(a.trim_prefix("--storm-bench="))
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	if "--systems-test" in OS.get_cmdline_user_args():
@@ -245,7 +259,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=")):
+	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -334,7 +348,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		match_rules.on_ship_destroyed(ship)
 	if economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
-	elif not match_rules:
+	elif not match_rules and not tutorial:
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
@@ -854,6 +868,8 @@ func _hurt_crew_inside(delta: float) -> void:
 			changed = true
 		if dmg > 0.0:
 			c.hp -= dmg * delta
+			if tutorial and tutorial.safe():
+				c.hp = maxf(c.hp, Defs.CREW_HP * 0.25)   # Flight School: you can't die before the exam
 			changed = true
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "hazard", "target": peer})
@@ -1695,6 +1711,7 @@ func _physics_process(delta: float) -> void:
 	_step_projectile_visuals(delta)
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
+	_ship_alerts()
 	_update_avatars()
 	_update_eva_nodes()
 	if not multiplayer.is_server():
@@ -1707,7 +1724,9 @@ func _physics_process(delta: float) -> void:
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				if seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
+				if tutorial and tutorial.seat_input(s, seat):
+					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				else:
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
@@ -1718,6 +1737,8 @@ func _physics_process(delta: float) -> void:
 				sat.append(seat)
 		s.manned_seats = sat
 		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
+		if tutorial:
+			tutorial.before_simulate(s)
 		if match_rules:
 			match_rules.before_simulate(s, delta)
 		s.assign_control()
@@ -1747,7 +1768,8 @@ func _physics_process(delta: float) -> void:
 	if galaxy:
 		galaxy.step(delta)
 		match_rules.step(delta)
-		get_node("Pirates").step(delta)
+		if not (tutorial and not tutorial.free_play):
+			get_node("Pirates").step(delta)   # pirates wait until Flight School is over
 
 
 ## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players
@@ -1913,6 +1935,18 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
+
+
+## A shot that belongs to nobody (team -1): meteor-field rocks. Hits any
+## ship, any team's point defence may shoot it.
+func fire_hazard(weapon: String, pos: Vector3, vel: Vector3, aim_ship := 0) -> void:
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	var id := _next_proj_id
+	_next_proj_id += 1
+	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": -1,
+		"owner": 0, "seat": "", "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
+		"target": 0, "module": -1, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, 0, 0, -1, "", -1)
 
 
 func _nearest_enemy(team: int, pos: Vector3) -> int:
@@ -2272,6 +2306,8 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 	# Art: muzzle flash, rocket exhaust and the weapon's sound.
+	if team < 0:
+		return   # meteors and other hazards: no gun, no muzzle, no shot sound
 	ArtFx.weapon_fired(_fx_root, m, weapon, pos, vel.normalized(), big)
 	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0)
 
@@ -2424,7 +2460,21 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			ArtFx.hull_sparks(_fx_root, pos, Vector3.ZERO, broke)
-			Sfx.play("part_destroyed" if broke else "hit_hull", pos)
+			# Every hit marks the hull: soot darkens the plates around it, and
+			# heavy shots (cannonballs) knock chips of plating off.
+			var hs = ships.get(target_ship)
+			if hs and is_instance_valid(hs):
+				HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
+			if dmg >= 80.0 and Clarity.damage_fx:
+				ArtFx.chunks(_fx_root, pos, 4 + int(minf(dmg / 60.0, 6.0)), 9.0, 0.35 * Unit.CELL * 0.5, 2.5, ArtFx._shards())
+			# Sound by what the shot did: its part family's break sound, or a
+			# hit as loud as the share of the part it took (glance .. big chunk).
+			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
+			if broke:
+				Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
+			else:
+				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
+				Sfx.hit(pos, dmg / maxf(mx, 1.0))
 		IMPACT_SHIELD:
 			Sfx.play("shield_down" if broke else "hit_shield", pos)
 	match kind:
@@ -2441,7 +2491,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_SHOT:
 			ArtFx.shot_pop(_fx_root, pos, big)
 			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
-			Sfx.play("hit_shield", pos)
+			Sfx.play("shot_intercept", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -2459,7 +2509,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
 	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
 	if on_us and kind == IMPACT_HULL and s.ship_id == crew.get(multiplayer.get_unique_id(), {}).get("ship", -1):
-		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: one sound nothing else uses
+		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: a felt hull thud nothing else uses
+		Sfx.inside_rumble(0.0)
 	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
 	if kind == IMPACT_SHIELD and not broke and Clarity.split():
 		text = ""
@@ -2548,6 +2599,7 @@ func _explode(pos: Vector3, size: float) -> void:
 		return
 	ArtFx.explosion(_fx_root, pos, size)
 	Sfx.boom(pos, size)
+	_rumble_near(pos, size)
 
 
 ## A ship died: the show scales with its size (ArtFx.ship_death).
@@ -2557,10 +2609,12 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		return
 	var s = ships.get(ship_id)
 	if s and is_instance_valid(s):
-		var t := ArtFx.ship_death(_fx_root, s)
-		Sfx.play("explosion_huge" if s.types.size() >= 60 else ("explosion_large" if s.types.size() >= 12 else "explosion_small"), pos)
-		if s.types.size() < 60:
-			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
+		# ArtFx.ship_death plays its own sound on the frames of its fx
+		# (Sfx.ship_death: pops per part family, crumble, the BAM at the
+		# breakup, the energy wave), so picture and sound stay in sync.
+		ArtFx.ship_death(_fx_root, s)
+		_rumble_near(pos, maxf(size, 12.0) * 0.5)
+		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
 		_explode(pos, size)
 
@@ -2568,6 +2622,51 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 @rpc("authority", "call_local", "unreliable")
 func _reactor_sfx(pos: Vector3) -> void:
 	Sfx.play("reactor_blast", pos, 0.0, 0.02)
+	_rumble_near(pos, 20.0)
+
+
+## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
+## rate-limits): a reactor below 30 % hp, and low energy (the reactor is
+## gone, or systems newly dropped offline for lack of power).
+var _alert_state := {"reactor": false, "offline": 0, "ship": -1}
+
+func _ship_alerts() -> void:
+	if DisplayServer.get_name() == "headless" or Engine.get_physics_frames() % 10 != 0:
+		return
+	var sid: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)
+	var me = ships.get(sid)
+	if me == null or not is_instance_valid(me):
+		return
+	var crit := false
+	var offline := 0
+	for i in me.types.size():
+		if me.hp[i] <= 0.0:
+			continue
+		if Defs.family(me.types[i]) == "reactor" and i < me.max_hp.size() and me.hp[i] < 0.3 * me.max_hp[i]:
+			crit = true
+		if not me.is_online(i):
+			offline += 1
+	if sid != _alert_state.ship:
+		_alert_state = {"reactor": crit, "offline": offline, "ship": sid}   # new ship: no alerts for old news
+		return
+	if crit and not _alert_state.reactor:
+		Sfx.alert("alert_reactor")
+	if offline > _alert_state.offline:
+		Sfx.alert("low_energy")
+	_alert_state.reactor = crit
+	_alert_state.offline = offline
+
+
+## Sound: a blast near your own ship comes through the hull while you walk
+## inside it (Sfx.inside_rumble; does nothing when you are not inside).
+func _rumble_near(pos: Vector3, size: float) -> void:
+	var me = ships.get(crew.get(multiplayer.get_unique_id(), {}).get("ship", -1))
+	if me == null or not is_instance_valid(me):
+		return
+	var d: float = me.global_position.distance_to(pos)
+	var reach := 40.0 + size * 8.0
+	if d < reach:
+		Sfx.inside_rumble(-14.0 * d / reach + clampf((size - 8.0) * 0.3, -4.0, 4.0))
 
 
 @rpc("authority", "call_local", "unreliable")

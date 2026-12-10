@@ -947,9 +947,18 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.jump_note = "Jump lost: " + size_ok
 		return
 	var need: float = s.get_meta("jump_need", Defs.JUMP_CHARGE)
-	if s.last_hit > Time.get_ticks_msec() / 1000.0 - 5.0:
-		need = maxf(need, Defs.JUMP_CHARGE_UNDER_FIRE)
+	# While charging, jump_note says why it is slow (QA r4: a 60 s no-fuel
+	# charge looked like a stall at 49%).
+	var why_slow := ""
+	if need > Defs.JUMP_CHARGE:
+		why_slow = "NO JUMP FUEL (refined Volatiles): slow charge"
+	if s.last_hit > Time.get_ticks_msec() / 1000.0 - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
+		need = Defs.JUMP_CHARGE_UNDER_FIRE
+		why_slow = "UNDER FIRE: slow charge"
 	s.jump_charge += delta / need
+	var note := "" if why_slow == "" else "%s, %d s left" % [why_slow, ceili((1.0 - s.jump_charge) * need)]
+	if s.jump_note != note:
+		s.jump_note = note
 	if s.jump_charge >= 1.0:
 		s.jump_charge = 0.0
 		var from: Vector3 = s.global_position

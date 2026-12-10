@@ -637,7 +637,8 @@ static func part_name(type: String) -> String:
 
 static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
-		return "BIG " + module_label(Defs.family(type))
+		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
+		return Clarity.part_name(type).to_upper()
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
 		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
@@ -1313,6 +1314,7 @@ func _update_hazard_fx(now: float) -> void:
 		if not _fire_fx.has(t):
 			_fire_fx[t] = _make_fire(t)
 			Sfx.loop("fire_loop", _fire_fx[t])
+			Sfx.alert("alert_fire")
 			_fire_fx[t].visible = detail >= 2
 		var f: Node3D = _fire_fx[t]
 		var k: float = ship.fires[t]
@@ -1341,6 +1343,7 @@ func _update_hazard_fx(now: float) -> void:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
 			Sfx.loop("breach_loop", _breach_fx[t])
+			Sfx.alert("alert_breach")
 			_breach_fx[t].visible = detail >= 2
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():

@@ -49,7 +49,7 @@ func step(delta: float) -> void:
 	for r in _roam_respawn.duplicate():
 		if clock >= r.at:
 			_roam_respawn.erase(r)
-			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), 1500.0, 5000.0)))
+			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.25, GalaxyGen.RADIUS * 0.83)))
 	_roam_clock -= delta
 	if _roam_clock <= 0.0:
 		_roam_clock = 6.0
@@ -111,7 +111,10 @@ func _spawn_world() -> void:
 			for k in guards:
 				var g := _spawn(s.id, pos + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), "guard")
 				_info[g].home = pos
-		_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), 1500.0, 5000.0)))
+		# pirate_odds (set per system type by GalaxyGen): 0 = no roamers start here,
+		# 1 = one group, 2+ = that many groups.
+		for k in int(round(float(s.get("pirate_odds", 1.0)))):
+			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.25, GalaxyGen.RADIUS * 0.83)))
 
 
 func _spawn(sys: int, pos: Vector3, mode: String) -> int:
@@ -182,7 +185,7 @@ func _new_plan(g: Dictionary) -> void:
 			systems.append(sy)
 	if systems.is_empty():
 		return
-	var sy: Dictionary = systems[randi() % systems.size()]
+	var sy: Dictionary = _weighted_system(systems)
 	var local: Vector3
 	var roll := randf()
 	if roll < 0.45 and not sy.pockets.is_empty():
@@ -193,7 +196,7 @@ func _new_plan(g: Dictionary) -> void:
 		var t: int = sy.homes[randi() % sy.homes.size()]
 		local = galaxy.local_of(galaxy.outpost_pos(t)) + GalaxyGen._disc_point(_rng(), 900.0, 2500.0)
 	else:
-		local = GalaxyGen._disc_point(_rng(), 1000.0, 5000.0)
+		local = GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.17, GalaxyGen.RADIUS * 0.83)
 	g.sys = sy.id
 	g.goal = galaxy.to_world(sy.id, local)
 
@@ -278,3 +281,19 @@ func navigate(s: Node) -> void:
 			_hop(s, i)
 			return
 	arena.match_rules._steer(s, dest, 60.0)
+
+
+# Systems weighted by their pirate_odds (default 1): pirates favour lawless
+# systems and avoid ones whose odds are 0.
+func _weighted_system(systems: Array) -> Dictionary:
+	var total := 0.0
+	for sy in systems:
+		total += maxf(0.0, float(sy.get("pirate_odds", 1.0)))
+	if total <= 0.0:
+		return systems[randi() % systems.size()]
+	var pick := randf() * total
+	for sy in systems:
+		pick -= maxf(0.0, float(sy.get("pirate_odds", 1.0)))
+		if pick <= 0.0:
+			return sy
+	return systems[systems.size() - 1]

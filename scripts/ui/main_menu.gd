@@ -90,6 +90,8 @@ func _build_ui() -> void:
 	name_row.add_child(keys_btn)
 	box.add_child(name_row)
 
+	_tutorial_card(box)
+
 	# Three big choices. SKIRMISH is the one obvious button (G: friends press
 	# one button and are playing): it joins a game on the network, or hosts one.
 	var cards := HBoxContainer.new()
@@ -286,6 +288,38 @@ func _build_ui() -> void:
 	_refresh_fleet()
 
 
+## FLIGHT SCHOOL (scripts/tutorial): offline, one chapter at a time. On first
+## launch the card glows and its button is the first thing focused.
+func _tutorial_card(box: Container) -> void:
+	var Tut = load("res://scripts/tutorial/tutorial.gd")
+	var done: Array = Tut.done_chapters()
+	var fresh := done.is_empty()
+	var tc := _card(box, Color("f0e442") if fresh else Color("8ccbff"), 0.0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	tc.add_child(row)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(left)
+	var t := Label.new()
+	t.text = "FLIGHT SCHOOL" + ("   ·   new here? start with this" if fresh else "   ·   done, play it again any time")
+	t.add_theme_font_size_override("font_size", 22)
+	left.add_child(t)
+	_card_text(left, "A short story, alone and offline (5-10 minutes): fix your damaged ship, do a mining job, trade at the Exchange, build a gun and beat a pirate. Then the match simply carries on.")
+	var go := _big_button(row, "START" if fresh else "PLAY AGAIN", Color("f0e442") if fresh else Color("8ccbff"), 30)
+	go.custom_minimum_size = Vector2(240, 84)
+	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	go.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
+	if fresh:
+		go.grab_focus.call_deferred()
+
+
+func _start_tutorial(chapter: int) -> void:
+	_set_mode("test")
+	Net.settings.tutorial = chapter
+	_start_offline()
+
+
 ## Full friendly fire (G): your shots hit allies as easily as enemies. One
 ## setting for every mode; both cards show the same box.
 var _ff_boxes: Array[CheckBox] = []
@@ -353,6 +387,7 @@ func _card_text(parent: Control, t: String) -> void:
 ## The buttons decide the mode; command-line runs keep their own defaults.
 ## A skirmish with no fleets picked yet is a duel (your ship vs theirs).
 func _set_mode(m: String) -> void:
+	Net.settings.erase("tutorial")
 	Net.settings.mode = m
 	for k in ["no_enemies", "econ_bank", "econ_print_mult", "lab_my_count", "lab_enemy_count", "lab_seat", "lab_drill"]:
 		Net.settings.erase(k)   # test lab extras never leak into a normal game
@@ -618,6 +653,9 @@ func _handle_command_line() -> void:
 		elif a == "--designs-report":
 			_designs_report()
 			return
+		elif a.begins_with("--tutorial="):
+			Net.settings.mode = "test"
+			Net.settings.tutorial = int(a.trim_prefix("--tutorial="))
 		elif a.begins_with("--bots="):
 			Net.settings.bots = clampi(int(a.trim_prefix("--bots=")), 0, Net.BOT_MODES.size() - 1)
 			_bots.selected = Net.settings.bots

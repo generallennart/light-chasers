@@ -1,18 +1,26 @@
 shader_type spatial;
-// Escalating part damage (G 2026-12-10: read who is winning from "red or
+// Hull damage: hit soot (per ship) + escalating part damage (G 2026-12-10: read who is winning from "red or
 // smoking or cracked tiles"). Overlay on a damaged part: 3D Voronoi crack
 // lines in the part's own space, so they wrap over every face. Shape first
 // (dark cracks, deutan/protan safe), heat second: at high damage the crack
 // cores glow and pulse (brightness, not hue). Premultiplied: dark lines
 // over the hull plus additive glow in one pass. Compatibility-safe.
-render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_back, shadows_disabled;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
-uniform float amount = 0.4;      // 0..1 how far the cracking has spread
-uniform float heat = 0.0;        // 0..1 glow in the cracks
+// Per part (instance uniforms, set by Art.set_damage):
+instance uniform float amount = 0.0;   // 0..1 how far the cracking has spread
+instance uniform float heat = 0.0;     // 0..1 glow in the cracks
+// Per ship (HullDamage): recent hits in world space (xyz, radius) and how
+// hot each still is. Every hit leaves soot that darkens the plates around
+// it (G 2026-12-10: "darken or redden the tiles around where they hit";
+// G is colourblind, so darkness carries it, the ember red is extra).
+uniform vec4 hits[12];
+uniform float hit_heat[12];
 uniform float density = 2.2;     // cells per part unit
 uniform vec3 hot_col = vec3(1.0, 0.42, 0.1);
 
 varying vec3 lp;
+varying vec3 wp;
 varying vec3 seed;
 
 vec3 h3(vec3 p) {
@@ -22,6 +30,7 @@ vec3 h3(vec3 p) {
 
 void vertex() {
 	lp = VERTEX;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	seed = floor(NODE_POSITION_WORLD * 0.37);
 }
 
@@ -68,6 +77,20 @@ void fragment() {
 	// Heat: glowing crack cores plus an ember blush at the impact spot, so
 	// "about to go" still reads when the lines are too small to see.
 	vec3 glow = hot_col * heat * pulse * (core * 1.6 + soot * 0.35);
-	ALPHA = clamp(max(line * 0.9, soot * (0.45 + 0.35 * amount)), 0.0, 0.95);
+	// Hit soot: ragged dark blotches round every hit, ember-hot while fresh.
+	float hs = 0.0;
+	float ember = 0.0;
+	for (int k = 0; k < 12; k++) {
+		vec4 hk = hits[k];
+		if (hk.w <= 0.0) continue;
+		float dd = length(wp - hk.xyz) / hk.w;
+		float rag = (vn(wp * 1.7 + float(k) * 3.1) - 0.5) * 0.55;
+		float f = 1.0 - smoothstep(0.35, 1.0, dd + rag);
+		hs = max(hs, f);
+		ember = max(ember, (1.0 - smoothstep(0.0, 0.4, dd + rag)) * hit_heat[k]);
+	}
+	float has = step(0.001, amount);
+	glow += hot_col * ember * 0.7;
+	ALPHA = clamp(max(max(line * 0.9 * has, soot * has * (0.55 + 0.3 * amount)), hs * 0.85), 0.0, 0.92);
 	ALBEDO = glow;
 }

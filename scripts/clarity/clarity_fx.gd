@@ -322,6 +322,8 @@ func _update_trails() -> void:
 	var any := false
 	for id in live:
 		var m: MeshInstance3D = live[id]
+		if int(m.get_meta("team", 0)) < 0:
+			continue   # meteors (nobody's shots): no tracer ribbon
 		var h: PackedVector3Array = _hist.get(id, PackedVector3Array())
 		h.append(m.position)
 		_hist_n[id] = int(_hist_n.get(id, 0)) + 1

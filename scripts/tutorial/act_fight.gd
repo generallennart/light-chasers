@@ -1,0 +1,244 @@
+extends "res://scripts/tutorial/lesson.gd"
+## Act 5, PIRATES. A pirate scout comes for your cargo: lock on (RMB), your
+## new laser fires straight ahead (hold LMB), break its cockpit. Then the
+## pirate buoy that called it: a shield on its front, so you fly round to its
+## bare side (A/D while locked on) and break it. After that the match is
+## simply yours (free play).
+##
+## Real pirates (team 8, flown by the normal bots), only weakened: their
+## cockpits and cores are soft, and while you learn nothing of yours drops
+## below a third (a mock fight you can't lose, vision 2026-12-09).
+
+const PIRATE := 8
+const SCOUT := {
+	"name": "Pirate scout", "category": "Pirates", "size": "S",
+	"note": "Flight School: a lone pirate with two cheap lasers and no armour.",
+	"layers": {0: [
+		"lp. lp",
+		"h H h ",
+		"= * = ",
+	]},
+}
+## Stationary (no thrusters, so it never turns): one shield guards its front.
+const BUOY := {
+	"name": "Pirate buoy", "category": "Pirates", "size": "S",
+	"note": "Flight School: a pirate signal buoy, shield on its front, no guns.",
+	"layers": {0: [
+		". Sf. ",
+		"h H h ",
+		"h * h ",
+	]},
+}
+const FLOOR := 0.35
+
+var _volley0 := 0
+
+
+func _spawn_pirate(role: String, design: Dictionary, pos: Vector3, yaw: float) -> Node:
+	var s := spawn(role, PIRATE, design, pos, yaw, false)
+	if s:
+		s.set_meta("tutorial_pirate", true)
+		for fam in ["helm", "reactor"]:
+			for i in parts(s, fam):
+				s.hp[i] = s.hp[i] * 0.4
+	return s
+
+
+## A point `dist` ahead of your ship (level with it), turned by `angle`.
+func _ahead(dist: float, angle := 0.0) -> Vector3:
+	var s := my_ship()
+	var f: Vector3 = -s.global_basis.z
+	f.y = 0.0
+	f = f.normalized().rotated(Vector3.UP, angle)
+	return s.global_position + f * dist
+
+
+## Like _ahead, but turned until no rock is near the point.
+func _clear_spot(dist: float, angle: float) -> Vector3:
+	for k in 12:
+		var a := angle + (0.35 * ((k + 1) / 2) * (1 if k % 2 == 0 else -1) if k > 0 else 0.0)
+		var p := _ahead(dist, a)
+		var ok := true
+		for r in arena.rocks:
+			if (r[0] as Vector3).distance_to(p) < float(r[1]) + 90.0:
+				ok = false
+				break
+		if ok:
+			return p
+	return _ahead(dist, angle)
+
+
+func _face_me(from: Vector3) -> float:
+	var d: Vector3 = my_ship().global_position - from
+	return atan2(-d.x, -d.z)
+
+
+func before_simulate(s: Node) -> void:
+	if s != my_ship() or tut.free_play or tut.act != 4:
+		return
+	# Mock fight: nothing of yours drops below a third while you learn.
+	for i in s.types.size():
+		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * FLOOR:
+			s.set_module_hp.rpc(i, s.max_hp[i] * FLOOR)
+
+
+func _locked_on(role: String) -> bool:
+	var s := my_ship()
+	var d := ship_of(role)
+	return s != null and d != null and ctl().pilot_locked() and s.target_id == d.ship_id
+
+
+func _dead(role: String) -> bool:
+	var d = arena.ships.get(ids.get(role, -1))
+	return d == null or not is_instance_valid(d) or not d.alive
+
+
+func _mark(role: String) -> Variant:
+	var d := ship_of(role)
+	return d.global_position if d and d.alive else null
+
+
+func _off_nose(role: String) -> float:
+	var s := my_ship()
+	var d := ship_of(role)
+	if s == null or d == null:
+		return 0.0
+	return rad_to_deg((-d.global_basis.z).angle_to(s.global_position - d.global_position))
+
+
+## Your ship's declared target tile: shots that point close to it are
+## steered onto it (the game's own aim help).
+func _aim_at_part(role: String, family: String) -> void:
+	var d := ship_of(role)
+	var s := my_ship()
+	var i := first_part(d, family)
+	if d and s and i >= 0:
+		s.target_id = d.ship_id
+		s.target_module = i
+
+
+func _part_mark(role: String) -> Variant:
+	var d := ship_of(role)
+	var s := my_ship()
+	if d == null or not d.alive or s == null or s.target_module < 0 or s.target_id != d.ship_id:
+		return _mark(role)
+	return part_world(d, s.target_module)
+
+
+func _health(role: String) -> float:
+	var d := ship_of(role)
+	return d.health_fraction() if d else 0.0
+
+
+func _spawn_scout() -> void:
+	var p := _clear_spot(520.0, 0.5)
+	_spawn_pirate("scout", SCOUT, p, _face_me(p))
+
+
+func _spawn_buoy() -> void:
+	var p := _clear_spot(240.0, -0.4)
+	var b := _spawn_pirate("buoy", BUOY, p, _face_me(p))
+	# It can't break before you've flown round it (stray hits, splash).
+	if b:
+		b.set_meta("tutorial_safe", true)
+
+
+func _arm_buoy() -> void:
+	var b := ship_of("buoy")
+	if b:
+		b.remove_meta("tutorial_safe")
+		for fam in ["helm", "reactor"]:
+			for i in parts(b, fam):
+				b.set_module_hp.rpc(i, maxf(b.hp[i], b.max_hp[i] * 0.4))
+	_aim_at_part("buoy", "helm")
+
+
+func skip_to_here() -> void:
+	pass
+
+
+func steps() -> Array:
+	return [
+		{"id": "pirates", "card": true, "title": "PIRATES",
+			"enter": _spawn_scout,
+			"text": "A pirate scout is coming for your cargo. Your new laser is your only gun. Pirates attack anyone, anywhere: that's why ships carry guns."},
+		{"id": "lock", "text": "{RMB} locks on to the **pirate**. Your ship then keeps its nose on it.",
+			"check": func(): return _locked_on("scout"),
+			"marker": func(): return _mark("scout"), "label": "PIRATE",
+			"hint": "Point roughly at it with the mouse and right-click.",
+			"solve": func(): await _lock_solve("scout")},
+		{"id": "fire", "text": "Hold {LMB}: your laser fires straight ahead each time it's charged. Break its **cockpit**.",
+			"enter": func(): _aim_at_part("scout", "helm"); _volley0 = ctl()._volley,
+			"check": func(): return _dead("scout"),
+			"progress": func(): return clampf((1.0 - _health("scout")) / 0.5, 0.0, 1.0) if not _dead("scout") else 1.0,
+			"marker": func(): return _part_mark("scout"), "label": "COCKPIT",
+			"hint": "Keep the button held and the pirate in front of you. A ship is out when its cockpit or core breaks.",
+			"solve": func(): await _hold_fire_until(func(): return _dead("scout"), 120.0),
+			"limit": 130.0},
+		{"id": "buoy", "text": "It came from a pirate **buoy**. Lock on to it: {RMB}.",
+			"enter": _spawn_buoy,
+			"check": func(): return _locked_on("buoy"),
+			"marker": func(): return _mark("buoy"), "label": "PIRATE BUOY",
+			"solve": func(): await wait(0.8); await _lock_solve("buoy")},
+		{"id": "circle", "text": "Its **shield** faces you: shots bounce off. Hold {A} or {D} to fly round to its bare side.",
+			"check": func(): return _off_nose("buoy") > 115.0,
+			"progress": func(): return _off_nose("buoy") / 115.0,
+			"marker": func(): return _mark("buoy"),
+			"hint": "Locked on, A and D fly you around the target. The coloured shell shows where its shield is.",
+			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("buoy") > 115.0, 45.0); key(KEY_D, false),
+			"limit": 55.0},
+		{"id": "kill", "text": "Now hold {LMB} and break it from behind.",
+			"enter": _arm_buoy,
+			"check": func(): return _dead("buoy"),
+			"progress": func(): return clampf((1.0 - _health("buoy")) / 0.5, 0.0, 1.0) if not _dead("buoy") else 1.0,
+			"marker": func(): return _part_mark("buoy"), "label": "COCKPIT",
+			"hint": "If your shots splash on the shield, fly further round with A or D.",
+			"solve": _solve_kill,
+			"limit": 100.0},
+	]
+
+
+## Autoplay: hold the fire button like a player. If the window doesn't have
+## the mouse (some test displays never grant capture), fall back to the
+## controller's own hold-fire flag so the test still measures the fight.
+func _hold_fire_until(cond: Callable, limit: float) -> void:
+	button(MOUSE_BUTTON_LEFT, true)
+	var v0: int = ctl()._volley
+	await until(func(): return cond.call() or ctl()._volley > v0, 4.0)
+	if not cond.call() and ctl()._volley == v0 and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		print("[tutorial] (autoplay: no mouse capture on this display, holding fire through the controller)")
+		ctl()._autofire["helm"] = true
+	await until(cond, limit)
+	ctl()._autofire.erase("helm")
+	button(MOUSE_BUTTON_LEFT, false)
+
+
+func _solve_kill() -> void:
+	await _hold_fire_until(func(): return _dead("buoy"), 90.0)
+
+
+## Autoplay: turn until the target sits under the crosshair, right-click,
+## and try again if the lock caught something else (traders fly here too).
+func _lock_solve(role: String) -> void:
+	for attempt in 4:
+		if ctl().pilot_locked() and not _locked_on(role):
+			await click(MOUSE_BUTTON_RIGHT)   # let go of the wrong ship
+			await wait(0.3)
+		var s := my_ship()
+		await until(func():
+			aim_step(_mark(role))
+			var to = _mark(role)
+			return to == null or ctl().pilot_heading().angle_to((to as Vector3) - s.global_position) < 0.06, 14.0)
+		await click(MOUSE_BUTTON_RIGHT)
+		await wait(0.5)
+		if not ctl().pilot_locked() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			# The game spends a click on taking the mouse back when it isn't
+			# captured; some test displays never grant capture.
+			print("[tutorial] (autoplay: no mouse capture on this display, locking through the controller)")
+			ctl()._pilot_toggle_lock()
+			await wait(0.5)
+		if _locked_on(role):
+			return
+		var to2 = _mark(role)
+		print("[tutorial] lock try %d on %s failed: locked=%s target=%s angle=%s" % [attempt, role, ctl().pilot_locked(), s.target_id,
+			(-s.global_basis.z).angle_to((to2 as Vector3) - s.global_position) if to2 != null else -1.0])
