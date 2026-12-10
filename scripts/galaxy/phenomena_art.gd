@@ -681,7 +681,7 @@ static func anomaly_vine(points: PackedVector3Array, r0: float, r1: float, seed 
 
 ## One pocket of the anomaly: a fog-walled space of its own tint with giant
 ## thorny vines curling through it. Fly inside it (radius in metres).
-static func anomaly_pocket(radius: float, seed: int, tint := Color(0.35, 0.45, 0.4)) -> Node3D:
+static func anomaly_pocket(radius: float, seed: int, tint := Color(0.35, 0.45, 0.4), vines := []) -> Node3D:
 	var root := Node3D.new()
 	root.name = "AnomalyPocket"
 	var rng := RandomNumberGenerator.new()
@@ -689,7 +689,13 @@ static func anomaly_pocket(radius: float, seed: int, tint := Color(0.35, 0.45, 0
 	# The fog wall: thick at the edge seen from inside, a soft glow outside.
 	root.add_child(volume(radius, tint, 0.85, {"edge": 1.4, "noise_scale": 3.0, "speed": 0.01, "seed": float(seed % 50)}))
 	root.add_child(volume(radius * 0.7, tint.darkened(0.3), 0.25, {"noise_scale": 2.0, "speed": 0.02, "seed": float(seed % 31)}))
-	# Vines: grow from the wall, arc through the space, back into the wall.
+	# Vines given by the galaxy ([a, b, r], local to the pocket): drawn on
+	# exactly those segments (they are its crash capsules).
+	if not vines.is_empty():
+		for vn in vines:
+			root.add_child(anomaly_vine(PackedVector3Array([vn[0], vn[1]]), float(vn[2]), float(vn[2]) * 0.8, rng.randi()))
+		return root
+	# Otherwise: grow from the wall, arc through the space, back into the wall.
 	var n := 5 + rng.randi() % 4
 	for v in n:
 		var a := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * radius * 1.05
@@ -703,23 +709,26 @@ static func anomaly_pocket(radius: float, seed: int, tint := Color(0.35, 0.45, 0
 
 ## A passage mouth: glowing white fog you can see through the murk, with a
 ## slow swirl inside. Faces local +Z (and -Z): readable from both sides.
-static func anomaly_portal(radius: float, seed := 0) -> Node3D:
+static func anomaly_portal(radius: float, seed := 0, beacon := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "AnomalyPortal"
-	root.add_child(glow(radius * 0.4, radius * 2.2, Color(0.92, 0.96, 1.0), 0.9))
+	# Beacon throats (shortest way to a jump gate) burn warm gold.
+	var lc := Color(1.0, 0.85, 0.55) if beacon else Color(0.92, 0.96, 1.0)
+	root.add_child(glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9))
 	var disc := MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
 	disc.mesh = q
 	var m := ShaderMaterial.new()
 	m.shader = VORTEX
-	m.set_shader_parameter("col_a", Vector3(0.75, 0.82, 0.85))
+	m.set_shader_parameter("col_a", Vector3(lc.r, lc.g, lc.b) * 0.8)
 	m.set_shader_parameter("col_b", Vector3(1.0, 1.0, 1.0))
 	m.set_shader_parameter("intensity", 0.7)
 	disc.material_override = m
 	disc.scale = Vector3.ONE * radius
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(disc)
+	root.set_meta("beacon", beacon)
 	return root
 
 
