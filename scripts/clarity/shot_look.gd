@@ -175,12 +175,14 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# Star Wars blaster bolt (G 2026-12-10): a short, fat, blazing
 			# white core with rounded ends inside a saturated glow, not a long
 			# thin needle.
-			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.7, spd * 0.05 * big)
+			# G 2026-12-10 (pack 3): "they may need to be thinner or smaller"
+			# so they read as stopping at the hull: ~0.03 s of flight.
+			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.55, spd * 0.03 * big)
 			# The outer glow is the relation colour pushed to saturation (own
 			# warm white -> gold), so even your own bolts burn coloured
 			# around the white core like a blaster bolt.
 			var halo := Color.from_hsv(col.h, maxf(col.s, 0.55), col.v)
-			root.mesh = _capsule(r * 2.0, h * 1.1, 12)
+			root.mesh = _capsule(r * 1.5, h * 1.1, 12)
 			root.material_override = _bolt_glow(halo, 1.6)
 			_part(root, _capsule(r * 1.4, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
 			# Solid white-hot core: visible from any angle, even straight down the bolt.
