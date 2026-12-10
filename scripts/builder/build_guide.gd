@@ -332,6 +332,8 @@ func run_autoplay() -> void:
 		if a.begins_with("--builder-guide-shots="):
 			shots = a.trim_prefix("--builder-guide-shots=")
 			DirAccess.make_dir_recursive_absolute(shots)
+	while not b._icons_done:
+		await get_tree().process_frame   # part thumbnails ready before step 1
 	for i in steps.size():
 		if shots != "":
 			for f in 4:
