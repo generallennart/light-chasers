@@ -1,6 +1,6 @@
 shader_type spatial;
 // Expanding flat ring for big blasts. Put on a QuadMesh; age 0..1.
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 uniform float age = 0.0;
 uniform vec3 tint : source_color = vec3(1.0, 0.75, 0.45);
 uniform float strength = 1.5;
