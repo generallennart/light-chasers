@@ -25,6 +25,10 @@ const ENEMY_HOLE_ENTRY := true   # G 2026-12-10: yes ("a horrible idea, although
 ## PROVISIONAL, asked of G: may you enter an ENEMY ship by its hatch?
 ## "never" / "open_or_broken" / "any".
 const ENEMY_HATCH_ENTRY := "any"   # G 2026-12-10 card: "Yes, any hatch"
+## Forcing an ENEMY hatch (G: "quite the animation and time ... a bad idea";
+## one race later does it faster: FORCE_RACE_MULT by race name).
+const FORCE_TIME := 10.0
+const FORCE_RACE_MULT := {}
 const BLOWN_OUT_SPEED := 4.0  # m/s outward when a cell under you is destroyed  # ships within this carry you along (speed is relative to them)
 
 
@@ -109,6 +113,23 @@ static func step(arena: Node, delta: float) -> void:
 		if c == null or not c.get("eva", false) or c.get("dead", 0.0) > 0.0:
 			arena.evas.erase(peer)
 			continue
+		# Forcing a hatch: stuck to it, helpless, until it gives.
+		if e.has("forcing"):
+			var fsh = arena.ships.get(e.forcing.ship)
+			if fsh == null or not fsh.alive or not fsh.doors.has(e.forcing.key):
+				e.erase("forcing")
+			else:
+				e.pos = hatch_outside(fsh, e.forcing.key)
+				e.vel = fsh.velocity
+				e.forcing.t = float(e.forcing.t) + delta
+				e.air = maxf(0.0, float(e.air) - delta)
+				if float(e.forcing.t) >= float(e.forcing.need):
+					arena.eva_enter_as(peer)
+					continue
+				if _shot_near(arena, e.pos, delta):
+					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
+					arena.eva_dies(peer)
+				continue
 		var fs: Node = frame_ship(arena, e.pos)
 		var base: Vector3 = fs.velocity if fs != null else Vector3.ZERO
 		var target: Vector3 = base + (e.want as Vector3).limit_length(1.0) * SPEED
@@ -128,10 +149,15 @@ static func step(arena: Node, delta: float) -> void:
 				arena.eva_dies(peer)
 				continue
 		# Any shot passing close kills (G: outside, one hit is death).
-		for id in arena._projectiles:
-			var p: Dictionary = arena._projectiles[id]
-			var prev: Vector3 = (p.pos as Vector3) - (p.vel as Vector3) * delta
-			if Geometry3D.get_closest_point_to_segment(e.pos, prev, p.pos).distance_to(e.pos) <= HIT_RADIUS:
-				arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
-				arena.eva_dies(peer)
-				break
+		if _shot_near(arena, e.pos, delta):
+			arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
+			arena.eva_dies(peer)
+
+
+static func _shot_near(arena: Node, at: Vector3, delta: float) -> bool:
+	for id in arena._projectiles:
+		var p: Dictionary = arena._projectiles[id]
+		var prev: Vector3 = (p.pos as Vector3) - (p.vel as Vector3) * delta
+		if Geometry3D.get_closest_point_to_segment(at, prev, p.pos).distance_to(at) <= HIT_RADIUS:
+			return true
+	return false

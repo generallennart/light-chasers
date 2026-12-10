@@ -1122,11 +1122,16 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var back := look * Vector3(0, 0, 1)
 	_camera.global_position = at + back * 6.5 + Vector3.UP * 1.6
 	_camera.look_at(at + Vector3.UP * 0.6, Vector3.UP)
-	var air: float = float(arena._eva_view[multiplayer.get_unique_id()][2])
+	var ev: Array = arena._eva_view[multiplayer.get_unique_id()]
+	var air: float = float(ev[2])
 	var lines := ["OUTSIDE   suit air %d s%s" % [ceili(air), "   (any shot close by kills)" if air > 20.0 else "   GET BACK IN!"]]
 	var way := _eva_entry()
-	if not way.is_empty():
-		lines.append(Keybinds.fmt("{use}: go in (%s of %s)" % ["hatch" if way.hatch else "hole", way.ship.display_name()]))
+	var force: float = float(ev[3]) if ev.size() > 3 else -1.0
+	if force >= 0.0:
+		lines.append("FORCING THE HATCH %d%%   you cannot fight back, they have been warned" % roundi(force * 100.0))
+	elif not way.is_empty():
+		var foe: bool = way.ship.team != me.get("team", -1)
+		lines.append(Keybinds.fmt("{use}: %s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME) if foe and way.hatch else ("climb in, a horrible idea" if foe else "go in"), "hatch" if way.hatch else "hole", way.ship.display_name()]))
 	elif not Eva.wreck_near(at).is_empty():
 		var held: Dictionary = me.get("item", {})
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
