@@ -84,27 +84,17 @@ static func centre(s: Dictionary) -> Node3D:
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
 			if "jets" in t.effects:
 				for k in 2:
-					var jet := MeshInstance3D.new()
+					# Relativistic jet: a narrow cone of light with knots racing
+					# out (the galaxy aims and sizes the Jet nodes).
+					var jet := Node3D.new()
 					jet.name = "Jet%d" % k
-					var jm := CylinderMesh.new()
-					jm.top_radius = 1.0
-					jm.bottom_radius = 0.4
-					jm.height = 1.0
-					jm.radial_segments = 12
-					jm.rings = 1
-					jet.mesh = jm
-					var jmat := ShaderMaterial.new()
-					jmat.shader = CLOUD
-					jmat.set_shader_parameter("tint", Color(0.8, 0.88, 1.0))
-					jmat.set_shader_parameter("density", 0.9)
-					jmat.set_shader_parameter("noise_scale", 3.0)
-					jmat.set_shader_parameter("speed", 1.2)
-					jet.material_override = jmat
+					var bm := beam(1.0, 1.0, Color(0.75, 0.85, 1.0), 1.1, 1.4, 0.15)
+					bm.position.y = 0.0
+					jet.add_child(bm)
 					root.add_child(jet)
 		"white_hole":
-			var core := _star_body({"r": st.r, "kill": st.kill, "heat": st.heat}, Color(0.95, 0.97, 1.0))
-			root.add_child(core)
-			root.add_child(volume(st.kill * 3.0, Color(0.85, 0.9, 1.0), 0.3, {"rings": 3.0, "speed": -0.08}))
+			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true))
+			root.add_child(glow(float(st.r), float(st.kill) * 2.2, Color(0.85, 0.92, 1.0), 0.8))
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
 		root.add_child(label("HEAT BAND · harvestable", Vector3(0, st.heat * 0.6, 0), Color(1.0, 0.75, 0.45)))
 	return root
@@ -116,7 +106,7 @@ const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 ## A black hole with a lensed, swirling accretion disc (black_hole.gdshader):
 ## r = horizon, kill = point of no return (disc inner edge), heat = disc edge.
 ## Local XZ is the disc plane.
-static func black_hole(r: float, kill: float, heat: float, seed := 0) -> Node3D:
+static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false) -> Node3D:
 	var n := Node3D.new()
 	n.name = "BlackHole"
 	var q := QuadMesh.new()
@@ -132,6 +122,12 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0) -> Node3D:
 	m.set_shader_parameter("reach", reach)
 	m.set_shader_parameter("kill_line", kill / r)
 	m.set_shader_parameter("seed", float(seed % 97))
+	if white:
+		# White hole: matter streams OUT, blue-white, spinning the other way.
+		m.set_shader_parameter("white", true)
+		m.set_shader_parameter("hot", Vector3(0.9, 0.95, 1.0))
+		m.set_shader_parameter("warm", Vector3(0.45, 0.6, 1.0))
+		m.set_shader_parameter("spin", -0.35)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.scale = Vector3.ONE * reach * r
@@ -140,6 +136,55 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0) -> Node3D:
 	mi.extra_cull_margin = reach * r
 	n.add_child(mi)
 	return n
+
+
+const LIGHT_BEAM := preload("res://assets/shaders/light_beam.gdshader")
+
+
+## A cone of light along local +Y from the origin (pulsar beams, jets).
+static func beam(length: float, width: float, col: Color, strength := 1.0, flow := 0.6, taper := 0.08, sheet := false) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = width
+	cm.bottom_radius = width * taper
+	cm.height = length
+	cm.radial_segments = 24
+	cm.rings = 8
+	cm.cap_top = false
+	cm.cap_bottom = false
+	mi.mesh = cm
+	var m := ShaderMaterial.new()
+	m.shader = LIGHT_BEAM
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("strength", strength)
+	m.set_shader_parameter("flow", flow)
+	m.set_shader_parameter("sheet", sheet)
+	m.set_shader_parameter("seed", randf() * 50.0)
+	mi.material_override = m
+	mi.position = Vector3(0, length * 0.5, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = length
+	return mi
+
+
+## The pulsar's sweeping beam along +X (the galaxy spins the node): the
+## deadly strip (80 m wide, 400 m tall, matching Galaxy's hit test) and a
+## faint leading sheet warn_angle ahead.
+static func pulsar_beams(length: float, warn_angle: float) -> Node3D:
+	var root := Node3D.new()
+	var arm := Node3D.new()
+	arm.rotation.z = -PI * 0.5   # cone +Y -> +X
+	arm.position.x = 100.0
+	arm.scale.x = 5.0
+	arm.add_child(beam(length, 40.0, Color("e8f0ff"), 0.55, 0.5, 0.6, true))
+	root.add_child(arm)
+	var warn := Node3D.new()
+	warn.rotation = Vector3(0, -warn_angle, -PI * 0.5)
+	warn.position = Vector3(100.0, 0, 0).rotated(Vector3.UP, -warn_angle)
+	warn.scale.x = 5.0
+	warn.add_child(beam(length, 40.0, Color("e8f0ff"), 0.12, 0.3, 0.6, true))
+	root.add_child(warn)
+	return root
 
 
 const STAR_SURFACE := preload("res://assets/shaders/star_surface.gdshader")
@@ -167,7 +212,14 @@ static func _star_body(st: Dictionary, col: Color) -> Node3D:
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(body)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
-	var reach := maxf(float(st.kill), r) * 2.6
+	n.add_child(glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7))
+	if float(st.heat) > float(st.kill):
+		n.add_child(volume(float(st.heat), col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.06, {"edge": 2.0, "speed": 0.03, "noise_scale": 4.0}))
+	return n
+
+
+## Soft light round a body of radius r, reaching `reach` (camera-facing, no rim).
+static func glow(r: float, reach: float, col: Color, strength := 0.7) -> MeshInstance3D:
 	if _glow_quad == null:
 		_glow_quad = QuadMesh.new()
 		_glow_quad.size = Vector2(2, 2)
@@ -178,16 +230,71 @@ static func _star_body(st: Dictionary, col: Color) -> Node3D:
 	gm.shader = STAR_GLOW
 	gm.set_shader_parameter("tint", Vector3(col.r, col.g, col.b).lerp(Vector3.ONE, 0.2))
 	gm.set_shader_parameter("body", r / reach)
-	gm.set_shader_parameter("strength", 0.7)
+	gm.set_shader_parameter("strength", strength)
 	gm.set_shader_parameter("seed", fmod(r, 31.0))
 	g.material_override = gm
 	g.scale = Vector3.ONE * reach
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.extra_cull_margin = reach
-	n.add_child(g)
-	if float(st.heat) > float(st.kill):
-		n.add_child(volume(float(st.heat), col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.06, {"edge": 2.0, "speed": 0.03, "noise_scale": 4.0}))
-	return n
+	return g
+
+
+static var _hulk_mat: StandardMaterial3D
+
+
+## A dead ship (derelict fields): a long shell of real hull and armour parts
+## at a big scale, torn open (missing cells), with a few machines showing
+## through. size in metres. MultiMesh per part mesh: cheap.
+static func derelict_hulk(size: Vector3, seed: int) -> Node3D:
+	var root := Node3D.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	if _hulk_mat == null:
+		_hulk_mat = StandardMaterial3D.new()
+		_hulk_mat.albedo_color = Color(0.3, 0.29, 0.28)
+		_hulk_mat.metallic = 0.45
+		_hulk_mat.roughness = 0.75
+		Art.weather(_hulk_mat)
+	var cell := 6.0
+	var dims := Vector3i(maxi(2, int(size.x / cell)), maxi(1, int(size.y / cell)), maxi(3, int(size.z / cell)))
+	var buckets := {}   # mesh -> [Transform3D]
+	var machines := ["reactor", "thruster", "cannon", "laser", "shield", "storage"]
+	var tear := Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.4, 0.4))   # where it broke
+	for x in dims.x:
+		for y in dims.y:
+			for z in dims.z:
+				var u := Vector3((x + 0.5) / dims.x - 0.5, (y + 0.5) / dims.y - 0.5, (z + 0.5) / dims.z - 0.5)
+				# Tapered hull: narrower toward bow and stern.
+				var taper := 1.0 - 0.6 * pow(absf(u.z) * 2.0, 3.0)
+				if absf(u.x) * 2.0 > taper + 0.05 or absf(u.y) * 2.0 > taper + 0.15:
+					continue
+				# Torn: a ragged hole round the break point, and loose gaps.
+				var hole := Vector2(u.x - tear.x, u.z - tear.z).length() < 0.18 + rng.randf() * 0.12
+				if hole or rng.randf() < 0.12:
+					continue
+				var shell := x == 0 or x == dims.x - 1 or y == dims.y - 1 or rng.randf() < 0.35
+				var type: String = ("armor" if rng.randf() < 0.3 else "hull") if shell else machines[rng.randi() % machines.size()]
+				var ms := Art.meshes(type)
+				var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * cell), (Vector3(x, y, z) - Vector3(dims) * 0.5 + Vector3.ONE * 0.5) * cell)
+				for key in ["body", "metal"]:
+					var mesh: Mesh = ms.get(key)
+					if mesh:
+						if not buckets.has(mesh):
+							buckets[mesh] = []
+						buckets[mesh].append(xf)
+	for mesh in buckets:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		var list: Array = buckets[mesh]
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = _hulk_mat
+		root.add_child(mi)
+	return root
 
 
 ## A feature's look (nebulae, storms, comets...). Moving ones are moved by
@@ -262,11 +369,8 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			var rng := RandomNumberGenerator.new()
 			rng.seed = int(seed * 100.0)
 			for k in int(f.wrecks):
-				var hulk := MeshInstance3D.new()
-				var bm := BoxMesh.new()
-				bm.size = Vector3(rng.randf_range(20, 60), rng.randf_range(8, 20), rng.randf_range(40, 140))
-				hulk.mesh = bm
-				hulk.material_override = WorldArt.rock_material(Color(0.32, 0.3, 0.29))
+				var size := Vector3(rng.randf_range(20, 60), rng.randf_range(8, 20), rng.randf_range(40, 140))
+				var hulk := derelict_hulk(size, rng.randi())
 				hulk.position = Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * f.radius * 0.8
 				hulk.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))
 				n.add_child(hulk)

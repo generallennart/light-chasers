@@ -13,6 +13,10 @@ uniform float band_strength = 0.35;
 uniform vec3 neb_color_a : source_color = vec3(0.35, 0.26, 0.16);
 uniform vec3 neb_color_b : source_color = vec3(0.18, 0.18, 0.2);
 uniform float neb_strength = 0.35;
+uniform vec3 neb_color_c : source_color = vec3(0.0);   // bright accent (emission filaments)
+uniform float neb_warp = 0.0;    // 0 = old soft wisps; 1 = warped clouds with filaments and dark knots
+uniform vec3 neb_dir = vec3(0.0, 0.0, -1.0);           // where the big cloud sits
+uniform float neb_spread = 0.0;  // 0 = everywhere; >0 = concentrated round neb_dir
 uniform float star_density = 1.0;
 uniform float seed = 7.0;
 uniform vec3 base_color : source_color = vec3(0.004, 0.005, 0.01);
@@ -146,7 +150,22 @@ void sky() {
 	float n2 = fbm(d * 5.0 - seed * 0.7);
 	col += band_color * band * band_strength * (0.4 + 0.9 * n1);
 	float neb = smoothstep(0.45, 0.85, n1 + 0.25 * n2);
-	col += mix(neb_color_b, neb_color_a, n2) * neb * neb_strength * 0.35;
+	col += mix(neb_color_b, neb_color_a, n2) * neb * neb_strength * 0.35 * (1.0 - 0.75 * neb_warp);
+	if (neb_warp > 0.0) {
+		// Big painted nebula: domain-warped clouds, a bright rim of filaments
+		// where gas is lit, dark dust knots in front (Cosmoteer-like backdrops).
+		vec3 q = d * 1.6 + seed * 0.37;
+		vec3 w = vec3(fbm(q), fbm(q + 5.2), fbm(q + 9.7));
+		float c = fbm(q + neb_warp * 1.6 * w);
+		float focus = neb_spread > 0.0 ? pow(clamp(dot(d, normalize(neb_dir)) * 0.5 + 0.5, 0.0, 1.0), neb_spread) : 1.0;
+		float cloud = smoothstep(0.38, 0.8, c) * focus;
+		float fil = pow(clamp(1.0 - abs(c - 0.56) * 5.0, 0.0, 1.0), 2.0) * focus * smoothstep(0.45, 0.75, fbm(d * 3.1 - w * 1.5 + seed));
+		float knot = smoothstep(0.6, 0.85, fbm(d * 6.0 + w * 2.0 - seed)) * cloud;
+		vec3 ncol = mix(neb_color_b, neb_color_a, smoothstep(0.3, 0.75, w.x));
+		col += ncol * cloud * neb_strength * 0.55;
+		col += neb_color_c * fil * neb_strength * 0.25;
+		col *= 1.0 - 0.7 * knot;
+	}
 
 	// dark dust lanes through the band: depth instead of a flat smear
 	float dust = smoothstep(0.55, 0.8, fbm(d * 7.0 + seed * 1.3)) * band;

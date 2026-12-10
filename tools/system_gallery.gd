@@ -11,6 +11,7 @@ var out := "/tmp/gal"
 var dists: Array = [2.4, 0.9]
 var seed_v := 3
 var wait := 1.2
+var only_centre := false
 var sroot: Node3D
 var cam: Camera3D
 var queue: Array = []   # [type, dist]
@@ -28,6 +29,8 @@ func _init() -> void:
 			dists = Array(a.trim_prefix("--dist=").split(",")).map(func(x): return float(x))
 		elif a.begins_with("--seed="):
 			seed_v = int(a.trim_prefix("--seed="))
+		elif a == "--only-centre":
+			only_centre = true
 		elif a.begins_with("--wait="):
 			wait = float(a.trim_prefix("--wait="))
 	if types.is_empty() or types[0] == "all":
@@ -55,14 +58,26 @@ func _build(ty: String, d: float) -> void:
 	get_root().add_child(sroot)
 	var s := _system(ty)
 	var t0: Dictionary = ST.T[ty]
-	WorldArt.set_mood(sroot, str(t0.get("mood", ty)), seed_v * 31 + int(s.id))
-	sroot.add_child(PhenomenaArt.centre(s))
-	for p in s.planets:
+	WorldArt.set_mood(sroot, str(t0.get("mood", ty)), seed_v * 31 + int(s.id), Vector3.ZERO, ty)
+	var cn := PhenomenaArt.centre(s)
+	sroot.add_child(cn)
+	for k in 2:
+		var jet = cn.get_node_or_null("Jet%d" % k)
+		if jet:
+			var dir := Vector3(0.15, 1, 0.1).normalized() * (1.0 if k == 0 else -1.0)
+			var R: float = Gen.radius_of(s) * 0.35
+			jet.basis = Basis(Quaternion(Vector3.UP, dir)).scaled(Vector3(90.0, R, 90.0))
+			jet.position = dir * R * 0.5
+	if ty == "pulsar":
+		var pb := PhenomenaArt.pulsar_beams(Gen.radius_of(s), TAU * 5.0 / 40.0)
+		pb.rotation.y = 0.6
+		sroot.add_child(pb)
+	for p in ([] if only_centre else s.planets):
 		var to_star: Vector3 = -(p[0] as Vector3).normalized() if (p[0] as Vector3).length() > 1.0 else Vector3.UP
 		var pl := WorldArt.planet(p[1], p[2], to_star, ST.PLANETS[p[3]].art)
 		pl.position = p[0]
 		sroot.add_child(pl)
-	for f in s.features:
+	for f in ([] if only_centre else s.features):
 		if f.kind in ["rings", "gas_flash"]:
 			continue
 		sroot.add_child(PhenomenaArt.feature(f, s.id))
@@ -72,9 +87,11 @@ func _build(ty: String, d: float) -> void:
 	cam.near = 1.0
 	cam.fov = 70.0
 	sroot.add_child(cam)
-	var eye := Vector3(0.62, 0.22, 0.75).normalized() * reach * d
+	var eye := Vector3(0.62, 0.22, 0.75).normalized() * reach * absf(d)
 	cam.position = eye
 	cam.look_at(Vector3.ZERO, Vector3.UP)
+	if d < 0.0:
+		cam.rotate_y(PI * 0.8)   # sky view: look out, away from the centre
 	cam.make_current()
 	print("[gallery] %s dist %.1f reach %.0f star %s" % [ty, d, reach, Gen.star_of(s)])
 

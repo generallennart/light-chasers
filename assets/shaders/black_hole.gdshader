@@ -17,7 +17,8 @@ uniform vec3 warm = vec3(1.0, 0.42, 0.12);
 uniform float brightness = 2.2;    // HDR at the inner edge (clarity <= ~3)
 uniform float spin = 0.25;         // disc swirl speed
 uniform float seed = 0.0;
-uniform float kill_line = 0.0;     // > 0: faint line at this radius (rs)
+uniform float kill_line = 0.0;
+uniform bool white = false;        // white hole: the horizon blazes instead of swallowing     // > 0: faint line at this radius (rs)
 
 varying vec3 v_centre;
 varying vec3 v_normal;
@@ -38,6 +39,16 @@ float vn(vec2 p) {
 	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
 }
 
+// Value noise that wraps every `per` cells in x (seamless round the disc).
+float vnp(vec2 p, float per) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float x0 = mod(i.x, per);
+	float x1 = mod(i.x + 1.0, per);
+	return mix(mix(h21(vec2(x0, i.y)), h21(vec2(x1, i.y)), f.x), mix(h21(vec2(x0, i.y + 1.0)), h21(vec2(x1, i.y + 1.0)), f.x), f.y);
+}
+
 // Disc emission at point q (in rs, disc plane), seen along direction d.
 vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float r = length(q);
@@ -51,7 +62,7 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	// Inner parts orbit faster (Kepler): streaks wind up into spirals.
 	float rot = ang + TIME * spin * pow(disc_in / r, 1.5) * 3.0;
 	float a1 = rot / 6.2831853;
-	float streak = vn(vec2(a1 * 28.0, r * 1.7 + seed)) * 0.55 + vn(vec2(a1 * 70.0, r * 4.5 - seed)) * 0.3 + vn(vec2(a1 * 9.0, r * 0.6)) * 0.35;
+	float streak = vnp(vec2(a1 * 28.0, r * 1.7 + seed), 28.0) * 0.55 + vnp(vec2(a1 * 70.0, r * 4.5 - seed), 70.0) * 0.3 + vnp(vec2(a1 * 9.0, r * 0.6), 9.0) * 0.35;
 	float t = pow(disc_in / r, 0.9);
 	vec3 col = mix(warm, hot, smoothstep(0.25, 0.9, t));
 	// Doppler beaming: the side swinging toward you burns brighter.
@@ -87,6 +98,11 @@ void fragment() {
 	for (int i = 0; i < 140; i++) {
 		float r = length(p);
 		if (r < 1.0) {
+			if (white) {
+				// The throat: churning blue-white light pouring out.
+				float sw = vnp(vec2(atan(p.z, p.x) / 6.2831853 * 24.0 + TIME * 0.2, p.y * 3.0 + seed), 24.0);
+				acc += (1.0 - alpha) * mix(warm, hot, sw) * brightness * (0.45 + 0.35 * sw);
+			}
 			alpha = 1.0;   // swallowed: the shadow
 			break;
 		}
