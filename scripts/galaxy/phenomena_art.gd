@@ -608,3 +608,146 @@ static func frozen_infaller(arena: Node, ship_id: int, at: Vector3) -> void:
 	var tw := ghost.create_tween()
 	tw.tween_property(mat, "albedo_color", Color(0.45, 0.05, 0.03, 0.12), 600.0)
 	tw.parallel().tween_property(mat, "emission", Color(0.12, 0.0, 0.0), 600.0)
+
+
+# --- Anomalous system (G: like Outer Wilds' Dark Bramble) ---------------------
+
+static var _vine_mat: StandardMaterial3D
+
+
+## A giant thorny vine through the points (local), radius r0 at the root
+## tapering to r1. A tube with thorns; dark bark that catches a little light.
+static func anomaly_vine(points: PackedVector3Array, r0: float, r1: float, seed := 0) -> MeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	if _vine_mat == null:
+		_vine_mat = StandardMaterial3D.new()
+		_vine_mat.albedo_color = Color(0.09, 0.085, 0.08)
+		_vine_mat.roughness = 0.95
+	var curve := Curve3D.new()
+	for p in points:
+		curve.add_point(p)
+	# Smooth handles (Catmull-like).
+	for i in curve.point_count:
+		var prev := curve.get_point_position(maxi(i - 1, 0))
+		var next := curve.get_point_position(mini(i + 1, curve.point_count - 1))
+		var t := (next - prev) * 0.25
+		curve.set_point_in(i, -t)
+		curve.set_point_out(i, t)
+	var length := curve.get_baked_length()
+	var rings := clampi(int(length / maxf(r0, 1.0)), 8, 120)
+	var seg := 10
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var prev_ring: Array = []
+	var up := Vector3.UP
+	for k in rings + 1:
+		var f := float(k) / rings
+		var c := curve.sample_baked(f * length)
+		var c2 := curve.sample_baked(minf(f * length + 1.0, length))
+		var dir := (c2 - c).normalized() if c2.distance_to(c) > 0.001 else Vector3.FORWARD
+		if absf(dir.dot(up)) > 0.95:
+			up = Vector3.RIGHT
+		var side := dir.cross(up).normalized()
+		var nup := side.cross(dir).normalized()
+		var r := lerpf(r0, r1, f) * (1.0 + 0.12 * sin(f * 37.0 + seed))
+		var ring: Array = []
+		for j in seg:
+			var a := TAU * j / seg
+			ring.append(c + (side * cos(a) + nup * sin(a)) * r)
+		if k > 0:
+			for j in seg:
+				var j2 := (j + 1) % seg
+				st.add_vertex(prev_ring[j]); st.add_vertex(ring[j]); st.add_vertex(ring[j2])
+				st.add_vertex(prev_ring[j]); st.add_vertex(ring[j2]); st.add_vertex(prev_ring[j2])
+		# Thorns: long hooked cones every few rings.
+		if k % 3 == 1 and k < rings - 2:
+			var a2 := rng.randf() * TAU
+			var out := (side * cos(a2) + nup * sin(a2))
+			var base := c + out * r * 0.9
+			var tip := c + out * r * (2.4 + rng.randf() * 1.6) + dir * r * 0.8
+			var bx := dir * r * 0.35
+			var by := out.cross(dir).normalized() * r * 0.35
+			var b0 := base + bx; var b1 := base + by; var b2 := base - bx; var b3 := base - by
+			for tri in [[b0, b1, tip], [b1, b2, tip], [b2, b3, tip], [b3, b0, tip]]:
+				st.add_vertex(tri[0]); st.add_vertex(tri[1]); st.add_vertex(tri[2])
+		prev_ring = ring
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _vine_mat
+	return mi
+
+
+## One pocket of the anomaly: a fog-walled space of its own tint with giant
+## thorny vines curling through it. Fly inside it (radius in metres).
+static func anomaly_pocket(radius: float, seed: int, tint := Color(0.35, 0.45, 0.4)) -> Node3D:
+	var root := Node3D.new()
+	root.name = "AnomalyPocket"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	# The fog wall: thick at the edge seen from inside, a soft glow outside.
+	root.add_child(volume(radius, tint, 0.85, {"edge": 1.4, "noise_scale": 3.0, "speed": 0.01, "seed": float(seed % 50)}))
+	root.add_child(volume(radius * 0.7, tint.darkened(0.3), 0.25, {"noise_scale": 2.0, "speed": 0.02, "seed": float(seed % 31)}))
+	# Vines: grow from the wall, arc through the space, back into the wall.
+	var n := 5 + rng.randi() % 4
+	for v in n:
+		var a := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * radius * 1.05
+		var b := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * radius * 1.05
+		var mid := (a + b) * 0.25 + Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * radius * 0.35
+		var pts := PackedVector3Array([a, a.lerp(mid, 0.5) + Vector3(0, radius * 0.1, 0), mid, mid.lerp(b, 0.5) - Vector3(0, radius * 0.1, 0), b])
+		var thick := radius * rng.randf_range(0.03, 0.07)
+		root.add_child(anomaly_vine(pts, thick, thick * 0.35, rng.randi()))
+	return root
+
+
+## A passage mouth: glowing white fog you can see through the murk, with a
+## slow swirl inside. Faces local +Z (and -Z): readable from both sides.
+static func anomaly_portal(radius: float, seed := 0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "AnomalyPortal"
+	root.add_child(glow(radius * 0.4, radius * 2.2, Color(0.92, 0.96, 1.0), 0.9))
+	var disc := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	disc.mesh = q
+	var m := ShaderMaterial.new()
+	m.shader = VORTEX
+	m.set_shader_parameter("col_a", Vector3(0.75, 0.82, 0.85))
+	m.set_shader_parameter("col_b", Vector3(1.0, 1.0, 1.0))
+	m.set_shader_parameter("intensity", 0.7)
+	disc.material_override = m
+	disc.scale = Vector3.ONE * radius
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(disc)
+	return root
+
+
+## The jump boost's beacon in the anomaly: a light that cuts through the fog
+## (a pulsing glow plus a tall pillar), so players can steer by it.
+static func anomaly_beacon(height := 1500.0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "AnomalyBeacon"
+	root.add_child(glow(20.0, 420.0, Color(1.0, 0.85, 0.55), 1.1))
+	var up := beam(height, 60.0, Color(1.0, 0.85, 0.55), 0.5, 0.2, 0.4)
+	root.add_child(up)
+	var down := beam(height, 60.0, Color(1.0, 0.85, 0.55), 0.5, 0.2, 0.4)
+	down.rotation.x = PI
+	down.position = -down.position
+	root.add_child(down)
+	return root
+
+
+## Thick fog for while the camera is inside an anomaly pocket (call with
+## density 0 to clear). Lights (glows, portals, beacons) ignore fog, so they
+## shine through the murk the way Dark Bramble's do.
+static func anomaly_fog(parent: Node, tint: Color, density := 0.0005) -> void:
+	for n in parent.get_children():
+		if n is WorldEnvironment:
+			var e: Environment = n.environment
+			e.fog_enabled = density > 0.0
+			e.fog_light_color = tint.darkened(0.65)
+			e.fog_light_energy = 1.0
+			e.fog_density = density
+			e.fog_sky_affect = 1.0
+			return

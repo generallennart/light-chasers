@@ -12,6 +12,12 @@ var dists: Array = [2.4, 0.9]
 var seed_v := 3
 var wait := 1.2
 var only_centre := false
+var no_labels := false
+var orbit := 0.0   # > 0: one type, camera circles for this many seconds (use with --write-movie)
+var orbit_t := 0.0
+var orbit_r := 0.0
+var orbit_h := 0.0
+var orbit_target := Vector3.ZERO
 var look := ""   # feature kind to frame instead of the centre
 var sroot: Node3D
 var cam: Camera3D
@@ -32,6 +38,10 @@ func _init() -> void:
 			seed_v = int(a.trim_prefix("--seed="))
 		elif a.begins_with("--look="):
 			look = a.trim_prefix("--look=")
+		elif a.begins_with("--orbit="):
+			orbit = float(a.trim_prefix("--orbit="))
+		elif a == "--no-labels":
+			no_labels = true
 		elif a == "--only-centre":
 			only_centre = true
 		elif a.begins_with("--wait="):
@@ -59,6 +69,9 @@ func _build(ty: String, d: float) -> void:
 		sroot.queue_free()
 	sroot = Node3D.new()
 	get_root().add_child(sroot)
+	if ty == "anomaly":
+		_anomaly(d)
+		return
 	var s := _system(ty)
 	var t0: Dictionary = ST.T[ty]
 	WorldArt.set_mood(sroot, str(t0.get("mood", ty)), seed_v * 31 + int(s.id), Vector3.ZERO, ty)
@@ -100,13 +113,29 @@ func _build(ty: String, d: float) -> void:
 	var eye := target + Vector3(0.62, 0.22, 0.75).normalized() * reach * absf(d)
 	cam.position = eye
 	cam.look_at(target, Vector3.UP)
+	orbit_target = target
+	orbit_r = Vector2(eye.x - target.x, eye.z - target.z).length()
+	orbit_h = eye.y - target.y
 	if d < 0.0:
 		cam.rotate_y(PI * 0.8)   # sky view: look out, away from the centre
 	cam.make_current()
+	if no_labels:
+		for l in sroot.find_children("*", "Label3D", true, false):
+			l.visible = false
 	print("[gallery] %s dist %.1f reach %.0f star %s" % [ty, d, reach, Gen.star_of(s)])
 
 
 func _process(delta: float) -> bool:
+	if orbit > 0.0:
+		if cur < 0:
+			cur = 0
+			_build(queue[0][0], queue[0][1])
+		orbit_t += delta
+		var a := 0.88 + orbit_t * 0.35 / maxf(orbit, 1.0) * TAU * 0.25
+		var r := orbit_r * (1.0 - 0.25 * orbit_t / orbit)
+		cam.position = orbit_target + Vector3(sin(a) * r, orbit_h * (1.0 - 0.4 * orbit_t / orbit), cos(a) * r)
+		cam.look_at(orbit_target, Vector3.UP)
+		return orbit_t >= orbit
 	t += delta
 	if cur < 0 or t >= wait:
 		if cur >= 0:
@@ -118,3 +147,25 @@ func _process(delta: float) -> bool:
 			return true
 		_build(queue[cur][0], queue[cur][1])
 	return false
+
+
+## Preview of the anomaly's pieces: inside one pocket, a portal and the
+## beacon in view (d scales the camera's distance from the portal).
+func _anomaly(d: float) -> void:
+	WorldArt.set_mood(sroot, "nebula", 11, Vector3.ZERO, "quiet_nebula")
+	PhenomenaArt.anomaly_fog(sroot, Color(0.3, 0.42, 0.38))
+	var R := 3000.0
+	sroot.add_child(PhenomenaArt.anomaly_pocket(R, 5, Color(0.3, 0.42, 0.38)))
+	var portal := PhenomenaArt.anomaly_portal(260.0, 3)
+	portal.position = Vector3(900, 150, -1800)
+	sroot.add_child(portal)
+	var bea := PhenomenaArt.anomaly_beacon()
+	bea.position = Vector3(-1400, 300, -2000)
+	sroot.add_child(bea)
+	cam = Camera3D.new()
+	cam.far = 400000.0
+	cam.fov = 70.0
+	sroot.add_child(cam)
+	cam.position = Vector3(300, 100, 1200 * absf(d))
+	cam.look_at(Vector3(0, 0, -1600), Vector3.UP)
+	cam.make_current()
