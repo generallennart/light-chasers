@@ -123,6 +123,7 @@ func _build_card() -> void:
 
 func _build_why() -> void:
 	_why = PanelContainer.new()
+	_why.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_why.add_theme_stylebox_override("panel", _panel_style(C_LOOK, 5))
 	_why.visible = false
 	add_child(_why)
@@ -348,6 +349,7 @@ func _word(w: String, col: Color) -> Label:
 
 func _cap(k: String) -> PanelContainer:
 	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE   # never eats a click meant for the game
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color("e8eef8")
 	sb.border_color = Color("8a96ab")
@@ -410,7 +412,8 @@ func _process(delta: float) -> void:
 		for n in [ctl.get("_globe"), ctl.get("supply_bars")]:
 			if n and (n as Control).visible:
 				y = maxf(y, (n as Control).get_global_rect().end.y + 10.0)
-		w = clampf(right - 24.0, 360.0, CARD_W)
+		# ...and stays left of the crosshair (screen centre), never over it.
+		w = clampf(minf(right - 24.0, vp.x * 0.5 - 70.0), 360.0, CARD_W)
 		_card.size = Vector2(w, 0)
 		_card.position = Vector2(12.0, y)
 	# Clarity keeps its own HUD clear of the card.
@@ -499,6 +502,8 @@ func _draw_marker() -> void:
 		else:
 			r = 0.0
 		var tip := s + Vector2(0, -r - 8.0 - 6.0 * pulse)
+		# Ship labels from the HUD keep clear of the ring and its words.
+		Clarity.add_block(Rect2(s - Vector2(maxf(r, 70.0), r + 34.0), Vector2(maxf(r, 70.0) * 2.0, r * 2.0 + 90.0)))
 		_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -16), tip + Vector2(11, -16)]), C_LOOK)
 		if _label != "":
 			var f := get_theme_default_font()

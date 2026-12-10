@@ -153,6 +153,14 @@ func type_name(sys: int, for_team: int) -> String:
 
 
 ## Lane-hop route from a to b (list of systems after a), [] if a == b.
+## Systems that bot and pirate route planning never enters: lone black
+## holes can't be left (galaxy-variety). Players may still jump there.
+func no_entry(sys: int) -> bool:
+	return has_method("is_lone_hole") and call("is_lone_hole", sys)
+
+
+## Shortest jump path from a to b (systems after a), avoiding no_entry
+## systems; [] when b can't be reached that way.
 func route(a: int, b: int) -> Array:
 	var prev := {a: -1}
 	var queue := [a]
@@ -161,7 +169,7 @@ func route(a: int, b: int) -> Array:
 		if c == b:
 			break
 		for n in system(c).links:
-			if not prev.has(n):
+			if not prev.has(n) and not no_entry(n):
 				prev[n] = c
 				queue.append(n)
 	if not prev.has(b):

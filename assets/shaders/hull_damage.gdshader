@@ -7,9 +7,9 @@ shader_type spatial;
 // over the hull plus additive glow in one pass. Compatibility-safe.
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
-// Per part (instance uniforms, set by Art.set_damage):
-instance uniform float amount = 0.0;   // 0..1 how far the cracking has spread
-instance uniform float heat = 0.0;     // 0..1 glow in the cracks
+// Per damage step (one cached material per step, HullDamage.material):
+uniform float amount = 0.0;   // 0..1 how far the cracking has spread
+uniform float heat = 0.0;     // 0..1 glow in the cracks
 // Per ship (HullDamage): recent hits in world space (xyz, radius) and how
 // hot each still is. Every hit leaves soot that darkens the plates around
 // it (G 2026-12-10: "darken or redden the tiles around where they hit";

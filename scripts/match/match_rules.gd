@@ -898,7 +898,7 @@ func _scout_dest(s: Node) -> Dictionary:
 	if best < 0:
 		# All seen: watch the middle of a neutral system next to an enemy home.
 		for sy in galaxy.data.systems:
-			if sy.homes.is_empty():
+			if sy.homes.is_empty() and not galaxy.no_entry(sy.id):
 				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id))}
 		return {}
 	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id))}
@@ -1128,6 +1128,15 @@ func run_galaxy_test() -> void:
 	if blocked > 0:
 		return fail.call("%d jump arrivals inside an asteroid" % blocked)
 	print("galaxy: jump arrivals clear of rocks")
+	# Bot/pirate routes never pass into a no-entry system (lone black holes).
+	var holes := 0
+	for a in galaxy.data.systems:
+		holes += 1 if galaxy.no_entry(a.id) else 0
+		for b in galaxy.data.systems:
+			for hop in galaxy.route(a.id, b.id):
+				if galaxy.no_entry(hop):
+					return fail.call("route %s -> %s enters a lone black hole" % [a.name, b.name])
+	print("galaxy: routes avoid %d no-entry systems" % holes)
 	# A team-0 ship (not a spare).
 	var ship = null
 	for id in arena.ships:
@@ -1140,6 +1149,10 @@ func run_galaxy_test() -> void:
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.system_of(ship.global_position)
 	var to: int = galaxy.system(here).links[0]
+	for l in galaxy.system(here).links:
+		if not galaxy.no_entry(l):
+			to = l
+			break
 	ship.global_position = galaxy.jump_point(here, to) + Vector3(50, 0, 0)
 	ship.velocity = Vector3.ZERO
 	var why: String = galaxy.jump_allowed(ship)

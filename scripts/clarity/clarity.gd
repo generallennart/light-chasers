@@ -75,17 +75,39 @@ static var top_card_frame := -10
 ## HUD panels on screen this frame (ship map, supply, volley bar, cards):
 ## floating labels (markers, part labels) never draw under them.
 static var hud_blocks: Array[Rect2] = []
+## A big panel open over the view (shipyard, trade), or empty.
+static var modal_rect := Rect2()
+## Target windows of the split view (screen rects), for marks in the main view.
+static var card_windows: Array[Rect2] = []
 
 
 static func card_rect() -> Rect2:
 	return top_card if Engine.get_process_frames() - top_card_frame <= 2 else Rect2()
 
 
-## True if a label at r would sit under a HUD panel.
+static var _extra: Array[Rect2] = []
+static var _extra_frame := -10
+
+
+## Other screen marks (e.g. the tutorial's marker ring and its words) call
+## this every frame they draw; ship labels then keep clear of them.
+static func add_block(r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _extra_frame:
+		_extra.clear()
+		_extra_frame = f
+	_extra.append(r)
+
+
+## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		for b in _extra:
+			if b.intersects(r):
+				return true
 	return false
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
 static var map_open := false

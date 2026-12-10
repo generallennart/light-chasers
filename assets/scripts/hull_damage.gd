@@ -16,7 +16,8 @@ var _local: Array = []     # Vector3 ship-local
 var _radius: Array = []
 var _heat: Array = []
 var _next := 0
-var _covered := {}
+var _covered := {}        # holder -> material key
+var _mats := {}           # Vector2(amount, heat) -> ShaderMaterial
 
 
 static func of(s: Node3D) -> HullDamage:
@@ -32,25 +33,48 @@ static func of(s: Node3D) -> HullDamage:
 
 
 func _init() -> void:
-	mat = ShaderMaterial.new()
-	mat.shader = SHADER
-	mat.render_priority = 1
+	mat = material(0.0, 0.0)
 	for k in SLOTS:
 		_local.append(Vector3.ZERO)
 		_radius.append(0.0)
 		_heat.append(0.0)
 
 
-## Put the overlay on one part's meshes (idempotent).
+## The shared overlay material for one damage step (amount, heat).
+func material(amount: float, heat: float) -> ShaderMaterial:
+	var key := Vector2(amount, heat)
+	if _mats.has(key):
+		return _mats[key]
+	var m := ShaderMaterial.new()
+	m.shader = SHADER
+	m.render_priority = 1
+	m.set_shader_parameter("amount", amount)
+	m.set_shader_parameter("heat", heat)
+	_mats[key] = m
+	return m
+
+
+## Put the overlay on one part's meshes (idempotent): soot from hits only.
 func cover(holder: Node3D) -> void:
 	if holder == null or _covered.has(holder):
 		return
-	_covered[holder] = true
+	set_level(holder, 0.0, 0.0)
+
+
+## Give one part the overlay of a damage step.
+func set_level(holder: Node3D, amount: float, heat: float) -> void:
+	if holder == null:
+		return
+	var key := Vector2(amount, heat)
+	if _covered.get(holder, null) == key:
+		return
+	_covered[holder] = key
+	var m := material(amount, heat)
 	for n in holder.find_children("*", "MeshInstance3D", true, false):
 		var g := n as MeshInstance3D
 		if g.material_override is ShaderMaterial:
 			continue   # glow / plume / special shaders stay clean
-		g.material_overlay = mat
+		g.material_overlay = m
 
 
 ## A hit at a world position: soot of `radius` metres around it.
@@ -104,5 +128,6 @@ func _process(delta: float) -> void:
 		var w: Vector3 = xf * _local[k]
 		hits.append(Vector4(w.x, w.y, w.z, _radius[k]))
 		heat.append(_heat[k] * _heat[k])
-	mat.set_shader_parameter("hits", hits)
-	mat.set_shader_parameter("hit_heat", heat)
+	for m in _mats.values():
+		m.set_shader_parameter("hits", hits)
+		m.set_shader_parameter("hit_heat", heat)
