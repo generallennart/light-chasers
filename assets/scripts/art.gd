@@ -532,14 +532,16 @@ static func set_damage(holder: Node3D, frac: float, doom := -1.0, ship: Node3D =
 	elif frac >= 1.0 and ship and ship.get_node_or_null("HullDamage"):
 		# Fully repaired: wash the hit soot off this part.
 		HullDamage.of(ship).heal(holder.global_position, float(ship.get("CELL") if ship.get("CELL") != null else 2.0) * 0.8)
+	# Quantised to a few shared materials per ship (no instance uniforms:
+	# Compatibility caps them at 4096 slots and big break-ups blew past it).
+	amount = snappedf(amount, 0.125)
+	heat = snappedf(heat, 0.15)
 	var key := Vector2(amount, heat)
 	if holder.has_meta("crack2") and holder.get_meta("crack2") == key:
 		return
 	holder.set_meta("crack2", key)
-	if amount > 0.0 and ship:
-		HullDamage.of(ship).cover(holder)
-	for n in holder.find_children("*", "MeshInstance3D", true, false):
-		var g := n as MeshInstance3D
-		if g.material_overlay != null:
-			g.set_instance_shader_parameter("amount", amount)
-			g.set_instance_shader_parameter("heat", heat)
+	if ship == null and holder.get_parent() is Node3D and holder.get_parent().get_node_or_null("HullDamage"):
+		ship = holder.get_parent()
+	if ship == null or (amount <= 0.0 and ship.get_node_or_null("HullDamage") == null):
+		return
+	HullDamage.of(ship).set_level(holder, amount, heat)
