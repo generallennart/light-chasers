@@ -323,14 +323,19 @@ static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 		return to
 	# A machine stands right above/below the ladder: step off at the nearest
 	# open spot of that tile (QA r4: the climb failed or put you in a wall).
-	var best := from
+	return open_spot(s, n, from)
+
+
+## The standing spot of tile n nearest to `near` (flat); `near` if none.
+static func open_spot(s: Node, n: Vector3i, near: Vector3) -> Vector3:
+	var best := near
 	var best_d := INF
 	var c := tile_center(n)
 	var steps := 7
 	for ix in steps:
 		for iz in steps:
 			var p := c + Vector3((ix / float(steps - 1) - 0.5) * TILE * 0.9, 0, (iz / float(steps - 1) - 0.5) * TILE * 0.9)
-			var d := Vector2(p.x - from.x, p.z - from.z).length()
+			var d := Vector2(p.x - near.x, p.z - near.z).length()
 			if d < best_d and tile_of(p) == n and can_stand(s, p):
 				best_d = d
 				best = p

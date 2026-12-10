@@ -913,6 +913,9 @@ func eva_exit() -> void:
 	var k = Eva.hatch_here(s, avatar_pos[peer][1])
 	if k == null or s.team != c.team:
 		return
+	# E held while coming in must not throw you straight back out.
+	if _time - float(c.get("eva_in_at", -99.0)) < 1.0:
+		return
 	eva_start(peer, Eva.hatch_outside(s, k), s.velocity)
 
 
@@ -953,7 +956,11 @@ func eva_enter_as(peer: int) -> void:
 		return   # still working the hatch
 	evas.erase(peer)
 	crew[peer].erase("eva")
-	_put_on_foot(peer, w.ship.ship_id, Interior.tile_center(w.tile))
+	crew[peer]["eva_in_at"] = _time
+	var land := Interior.tile_center(w.tile)
+	if not Interior.can_stand(w.ship, land):
+		land = Interior.open_spot(w.ship, w.tile, land)
+	_put_on_foot(peer, w.ship.ship_id, land)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if w.ship.team != e.team:
 		# An enemy came in by hand: the hatch is left open (the room vents
@@ -3160,12 +3167,45 @@ func _run_crew_test() -> void:
 		else:
 			_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(hatch_k.x, hatch_k.y, hatch_k.z)))
 			eva_exit()
+			if crew[1].get("eva", false):
+				fails.append("E on a hatch right after coming in throws you back out")
+			crew[1]["eva_in_at"] = -99.0
+			eva_exit()
 			if not crew[1].get("eva", false):
 				fails.append("E on a hatch does not take you outside")
 			else:
+				# The ship flies and turns: floating still, you stay beside it.
+				var keep: Vector3 = own.global_transform.affine_inverse() * (evas[1].pos as Vector3)
+				var gt0: Transform3D = own.global_transform
+				var v0: Vector3 = own.velocity
+				own.velocity = Vector3(30, 0, 0)
+				evas[1].vel = own.velocity   # stepped out of a ship already flying
+				for k9 in 120:
+					own.global_position += own.velocity / 60.0
+					own.rotate_y(0.6 / 60.0)
+					Eva.step(self, 1.0 / 60.0)
+				if evas.has(1) and (own.global_transform * keep).distance_to(evas[1].pos) > 0.5:
+					fails.append("a moving, turning ship leaves a still suit behind (%.1f m)" % (own.global_transform * keep).distance_to(evas[1].pos))
+				own.global_transform = gt0
+				own.velocity = v0
+				if evas.has(1):
+					evas[1].erase("frame")
+					evas[1].pos = Eva.hatch_outside(own, hatch_k)
 				eva_enter()
 				if crew[1].get("eva", false):
 					fails.append("could not get back in through the hatch")
+		# A hatch whose part was blown away is not a way in (QA r5 ping-pong).
+		if hatch_k != null:
+			var hatch_t: Vector3i = Vector3i(hatch_k.x, hatch_k.y, hatch_k.z)
+			var hp_i: int = Interior.tiles(own)[hatch_t][0]
+			own.ghost[hp_i] = 1
+			own._mark_lost(hp_i)
+			for wy in Eva.entries(self, crew[1].team, Eva.hatch_outside(own, hatch_k), 50.0):
+				if wy.hatch and wy.tile == hatch_t:
+					fails.append("a destroyed hatch still lets you in onto its hole")
+					break
+			own.ghost[hp_i] = 0
+			own.lost[hp_i] = 0
 		# An enemy hatch lets you in too (G: "any hatch"), and is left open.
 		var ek = null
 		for k7 in enemy.doors:
