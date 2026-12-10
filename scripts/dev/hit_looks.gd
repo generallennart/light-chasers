@@ -11,6 +11,7 @@ var cam: Camera3D
 var t := 0.0
 var plan := [[0.6, "laser", 40.0], [2.6, "cannon", 120.0], [4.6, "missile", 200.0], [6.6, "laser_l", 180.0], [8.6, "cannon_l", 720.0]]
 var shots := []
+var ripple: ShaderMaterial = null   # --ripple: the shield-hit ripple
 var jump := false   # --jump: ramp the jump charge instead of hits
 
 
@@ -18,6 +19,13 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--dist="):
 			dist = float(a.trim_prefix("--dist="))
+		elif a == "--ripple":
+			plan = []
+			var sh := Shader.new()
+			sh.code = load("res://scripts/clarity/clarity_fx.gd").RIPPLE_SHADER
+			ripple = ShaderMaterial.new()
+			ripple.shader = sh
+			ripple.set_shader_parameter("seed", 7.0)
 		elif a == "--jump":
 			jump = true
 			plan = []
@@ -40,6 +48,17 @@ func _ready() -> void:
 	cam.position = Vector3(0.45, 0.35, 1.0).normalized() * dist
 	cam.look_at(Vector3.ZERO, Vector3.UP)
 	cam.make_current()
+	if ripple:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(18, 18)
+		q.mesh = qm
+		q.material_override = ripple
+		add_child(q)
+		q.position = cam.position.normalized() * 14.0
+		q.look_at(cam.position, Vector3.UP)
+		for f in [0.1, 0.3, 0.55, 0.8]:
+			shots.append([1.0 + f * 2.0, "%s_ripple_%d.png" % [out, int(f * 100)]])
 	if jump:
 		for f in [0.3, 0.7, 0.9, 0.97]:
 			shots.append([0.5 + f * 6.0, "%s_jump_%d.png" % [out, int(f * 100)]])
@@ -50,6 +69,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	if ripple:
+		ripple.set_shader_parameter("t", clampf((t - 1.0) / 2.0, 0.0, 1.0))
+		if t > 3.2:
+			get_tree().quit()
 	if jump:
 		ship.set("jump_charge", clampf((t - 0.5) / 6.0, 0.0, 0.999))
 		if t > 6.6:

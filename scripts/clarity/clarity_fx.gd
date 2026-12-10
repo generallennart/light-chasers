@@ -101,9 +101,19 @@ func _update_damage() -> void:
 		var s = arena.ships[id]
 		var d: Dictionary = _damage.get(id, {})
 		_damage[id] = d
+		# Over your own gun (gun POV) your own ship's fire and smoke blow
+		# across the sight: thin them to ~30% and fade them further out from
+		# the lens. Everyone else's stay full (art, vision's gun-seat review).
+		var thin: bool = Clarity.gun_pov and Clarity.at_gun and s == _my_ship()
 		for e in d.values():
 			if is_instance_valid(e[1]):
 				e[1].visible = s != inside
+				var qm = (e[1] as CPUParticles3D).mesh
+				if qm and qm.material:
+					var mt := qm.material as StandardMaterial3D
+					mt.albedo_color.a = 0.3 if thin else 1.0
+					mt.distance_fade_min_distance = 6.0 if thin else 2.0
+					mt.distance_fade_max_distance = 24.0 if thin else 8.0
 		for m in s.cells.size():
 			var frac: float = s.hp[m] / s.max_hp[m]
 			var state := 0
@@ -477,29 +487,46 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 
 const RIPPLE_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+// Shield hit (art): a patch of hex cells flares round the hit and the
+// flare spreads cell by cell with a ragged edge, then dies. No ring front:
+// any clean circle reads as G's "just circles".
 uniform float t = 0.0;
 uniform vec4 col : source_color = vec4(0.62, 0.55, 1.0, 1.0);
-// Distance to the nearest hex-cell edge (pointy hexes, unit cell).
-float hex_edge(vec2 p) {
+uniform float seed = 0.0;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + seed) * 43758.5453); }
+// Hex cell id and distance to its edge (pointy hexes, unit cell).
+vec3 hexc(vec2 p) {
 	vec2 r = vec2(1.0, 1.732);
 	vec2 h = r * 0.5;
 	vec2 a = mod(p, r) - h;
 	vec2 b = mod(p - h, r) - h;
 	vec2 g = dot(a, a) < dot(b, b) ? a : b;
-	g = abs(g);
-	return 0.5 - max(dot(g, normalize(vec2(1.0, 1.732))), g.x);
+	vec2 id = p - g;
+	vec2 q = abs(g);
+	return vec3(id, 0.5 - max(dot(q, normalize(vec2(1.0, 1.732))), q.x));
 }
 void fragment() {
 	vec2 uv = UV * 2.0 - 1.0;
-	float d = length(uv);
-	float front = t * 0.95;
-	float ring = smoothstep(0.22, 0.0, abs(d - front));
-	float hex = 1.0 - smoothstep(0.0, 0.07, hex_edge(uv * 5.0));
-	float fade = (1.0 - t) * (1.0 - smoothstep(0.85, 1.0, d));
-	float core = smoothstep(0.35, 0.0, d) * (1.0 - t) * 0.6;
-	ALBEDO = col.rgb;
-	ALPHA = clamp((ring * (0.35 + 0.65 * hex) + core) * fade, 0.0, 1.0);
+	vec3 hc = hexc(uv * 5.5);
+	float cd = length(hc.xy) / 5.5;            // the cell's distance from the hit
+	float rnd = h2(floor(hc.xy * 10.0));
+	// Cells near the hit light first and brightest; each cell flares at its
+	// own random moment and dies on its own, so the patch sparkles out with
+	// a ragged edge and never forms a ring.
+	float r = 0.35 + 0.55 * h2(floor(hc.xy * 3.0) + 3.0);
+	float near = 1.0 - smoothstep(0.0, r, cd);
+	float start = rnd * 0.2 + cd * 0.2;
+	float life = 0.35 + 0.45 * near;
+	float k = clamp((t - start) / life, 0.0, 1.0);
+	float cell = near * step(start, t) * pow(1.0 - k, 1.5) * (0.5 + 0.5 * rnd);
+	float edge = 1.0 - smoothstep(0.0, 0.08, hc.z);
+	float face = 0.4;
+	float glow = cell * (edge * 0.9 + face);
+	float hot = exp(-dot(uv, uv) * 30.0) * (1.0 - smoothstep(0.0, 0.35, t)) * 1.2;
+	float fade = 1.0 - smoothstep(0.75, 1.0, length(uv));
+	ALBEDO = mix(col.rgb * 2.2, vec3(1.0), hot * 0.6);
+	ALPHA = clamp((glow * 1.6 + hot) * fade, 0.0, 1.0);
 }
 """
 static var _ripple_shader: Shader
@@ -520,6 +547,7 @@ func _shield_ripple(s: Node, pos: Vector3, broke: bool) -> void:
 	mat.shader = _ripple_shader
 	if broke:
 		mat.set_shader_parameter("col", Color(0.85, 0.8, 1.0))
+	mat.set_shader_parameter("seed", randf() * 40.0)
 	q.material_override = mat
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	s.add_child(q)
@@ -530,7 +558,7 @@ func _shield_ripple(s: Node, pos: Vector3, broke: bool) -> void:
 	q.global_position = pos
 	q.global_basis = Basis.looking_at(n, Vector3.UP if absf(n.y) < 0.95 else Vector3.RIGHT)
 	var tw := q.create_tween()
-	tw.tween_method(func(v: float): mat.set_shader_parameter("t", v), 0.0, 1.0, 0.6 if broke else 0.4)
+	tw.tween_method(func(v: float): mat.set_shader_parameter("t", v), 0.0, 1.0, 0.8 if broke else 0.5)
 	tw.tween_callback(q.queue_free)
 
 
