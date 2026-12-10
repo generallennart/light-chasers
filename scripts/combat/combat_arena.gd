@@ -454,6 +454,8 @@ func _kill(peer: int) -> void:
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
 	crew[peer].erase("pod")
+	crew[peer].erase("eva")
+	evas.erase(peer)
 	avatar_pos.erase(peer)
 
 
@@ -835,9 +837,14 @@ func _hurt_crew_inside(delta: float) -> void:
 			continue
 		# G 2026-12-10: on a cell that is destroyed you fly out or die. No EVA
 		# yet, so: die (respawn rules as usual).
-		if Interior.severed(ships[c.walk], Interior.tile_of(avatar_pos[peer][1])):
-			log_event("crew_killed", {"by": "vacuum", "target": peer})
-			_kill(peer)
+		var vs = ships[c.walk]
+		var vt := Interior.tile_of(avatar_pos[peer][1])
+		if Interior.severed(vs, vt):
+			# Blown out through the hole, alive, with the ship's motion plus a
+			# kick outward (G: "they fly out or die"; the hit itself hurt).
+			var wp: Vector3 = vs.global_transform * (vs.interior.transform * (avatar_pos[peer][1] as Vector3)) if vs.interior else vs.global_transform * (avatar_pos[peer][1] as Vector3)
+			var out: Vector3 = (wp - vs.global_position).normalized()
+			eva_start(peer, wp + out * 1.5, vs.velocity + out * Eva.BLOWN_OUT_SPEED)
 			changed = true
 			continue
 		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
@@ -869,6 +876,155 @@ func _medbay_at(s: Node, local: Vector3) -> bool:
 ## peer -> {"pos", "target", "hp", "team", "from"} (host); peer -> MeshInstance3D (all)
 var _pods: Dictionary = {}
 var _pod_nodes: Dictionary = {}
+## Crew outside (Eva): peer -> {pos, vel, want, air, team}; visuals per peer.
+var evas: Dictionary = {}
+var _eva_nodes: Dictionary = {}
+var _eva_view: Dictionary = {}   # every peer: peer -> [pos, team, air]
+var _eva_clock := 0.0
+
+
+# --- Going outside (G: hatches, scrap, "fly out or die") -------------------------
+
+## Start floating outside at a world point (host).
+func eva_start(peer: int, pos: Vector3, vel: Vector3) -> void:
+	var c = crew.get(peer)
+	if c == null:
+		return
+	c.walk = 0
+	c.ship = 0
+	c.seat = ""
+	c["eva"] = true
+	avatar_pos.erase(peer)
+	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team}
+	log_event("eva_out", {"peer": peer})
+	_sync_crew.rpc(crew)
+
+
+## E on a hatch of your own ship: through the airlock, outside (no venting).
+@rpc("any_peer", "reliable")
+func eva_exit() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var c = crew.get(peer)
+	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+		return
+	var s = ships[c.walk]
+	var k = Eva.hatch_here(s, avatar_pos[peer][1])
+	if k == null or s.team != c.team:
+		return
+	eva_start(peer, Eva.hatch_outside(s, k), s.velocity)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func eva_steer(dir: Vector3) -> void:
+	var e = evas.get(_sender())
+	if e != null:
+		e.want = dir.limit_length(1.0)
+
+
+## E outside near a hatch or a hole: back in (any ship: boarding by hand).
+@rpc("any_peer", "reliable")
+func eva_enter() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var e = evas.get(peer)
+	if e == null:
+		return
+	var ways: Array = Eva.entries(self, e.team, e.pos, Eva.ENTER_DIST)
+	if ways.is_empty():
+		return
+	var w: Dictionary = ways[0]
+	evas.erase(peer)
+	crew[peer].erase("eva")
+	_put_on_foot(peer, w.ship.ship_id, Interior.tile_center(w.tile))
+	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
+	_sync_crew.rpc(crew)
+
+
+## Hold E by a wreck outside: gather one armful of its scrap (G: "broken off
+## stuff should be harvestable").
+@rpc("any_peer", "reliable")
+func eva_take_scrap() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _sender()
+	var e = evas.get(peer)
+	var c = crew.get(peer)
+	if e == null or c == null or Economy.current == null:
+		return
+	var w: Dictionary = Eva.wreck_near(e.pos)
+	if w.is_empty():
+		return
+	var pool: Dictionary = w.pool
+	var item: Dictionary = c.get("item", {})
+	var best := ""
+	for m in pool:
+		if Items.KINDS.has(m) and (item.is_empty() or item.get("kind", "") == m) and (best == "" or pool[m] > pool[best]):
+			best = m
+	if best == "":
+		return
+	var cap := Items.per_hand(best) * Defs.CARRY_LOADS
+	var have: float = float(item.get("n", 0.0))
+	var n := minf(minf(float(pool[best]), Items.per_hand(best)), cap - have)
+	if n <= 0.0:
+		return
+	pool[best] = float(pool[best]) - n
+	c["item"] = {"kind": best, "n": have + n, "ship": 0, "from": -1}
+	log_event("eva_scrap", {"peer": peer, "kind": best, "n": n})
+	_sync_crew.rpc(crew)
+
+
+func eva_dies(peer: int) -> void:
+	evas.erase(peer)
+	var c = crew.get(peer)
+	if c:
+		c.erase("eva")
+		_kill(peer)
+		_sync_crew.rpc(crew)
+
+
+func _broadcast_evas(delta: float) -> void:
+	_eva_clock += delta
+	if _eva_clock < 1.0 / 20.0:
+		return
+	_eva_clock = 0.0
+	var view := {}
+	for peer in evas:
+		view[peer] = [evas[peer].pos, evas[peer].team, evas[peer].air]
+	_eva_sync.rpc(view)
+
+
+@rpc("authority", "call_local", "unreliable_ordered")
+func _eva_sync(view: Dictionary) -> void:
+	_eva_view = view
+
+
+## Every peer: suited figures outside.
+func _update_eva_nodes() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	for peer in _eva_nodes.keys():
+		if not _eva_view.has(peer):
+			_eva_nodes[peer].queue_free()
+			_eva_nodes.erase(peer)
+	for peer in _eva_view:
+		var v: Array = _eva_view[peer]
+		var a: Node3D = _eva_nodes.get(peer)
+		if a == null:
+			a = _make_avatar(peer, int(v[1]))
+			add_child(a)
+			_eva_nodes[peer] = a
+		var to: Vector3 = v[0]
+		var d := to - a.position
+		a.position = a.position.lerp(to, 0.5) if d.length() < 6.0 else to
+		if Vector2(d.x, d.z).length() > 0.05:
+			a.rotation.y = lerp_angle(a.rotation.y, atan2(-d.x, -d.z), 0.2)
+
+
+func eva_node(peer: int) -> Node3D:
+	return _eva_nodes.get(peer)
 
 
 ## G inside your ship, standing in a working POD BAY: you launch in a pod at
@@ -1486,6 +1642,7 @@ func _physics_process(delta: float) -> void:
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
 	_update_avatars()
+	_update_eva_nodes()
 	if not multiplayer.is_server():
 		return
 	_time += delta
@@ -1522,6 +1679,8 @@ func _physics_process(delta: float) -> void:
 	ShipSystems.collide_ships(self)
 	Boarding.step(self, delta)
 	_hurt_crew_inside(delta)
+	Eva.step(self, delta)
+	_broadcast_evas(delta)
 	if economy:
 		economy.step(delta)
 	if storage:
@@ -2910,8 +3069,36 @@ func _run_crew_test() -> void:
 			fails.append("a hit on the part you stand in does not hurt you")
 		own.ghost[hull_i] = 1
 		_hurt_crew_inside(0.1)
-		if crew[1].get("dead", 0.0) <= 0.0:
-			fails.append("standing on a destroyed cell does not kill you")
+		if not crew[1].get("eva", false) or not evas.has(1):
+			fails.append("standing on a destroyed cell does not blow you out")
+		else:
+			# Outside: the suit's air runs down, a hole or a hatch lets you in.
+			var air0: float = evas[1].air
+			Eva.step(self, 1.0)
+			if not evas.has(1) or evas[1].air >= air0:
+				fails.append("suit air does not run down outside")
+			if evas.has(1):
+				evas[1].pos = Eva.entries(self, crew[1].team, evas[1].pos, 50.0)[0].pos if not Eva.entries(self, crew[1].team, evas[1].pos, 50.0).is_empty() else evas[1].pos
+				eva_enter()
+				if crew[1].get("eva", false) or crew[1].walk != own.ship_id:
+					fails.append("could not get back in through the hole")
+		# Out through a hatch and back in.
+		var hatch_k = null
+		for k4 in own.doors:
+			if Interior.is_hatch(k4):
+				hatch_k = k4
+				break
+		if hatch_k == null:
+			fails.append("no hatch to test going outside with")
+		else:
+			_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(hatch_k.x, hatch_k.y, hatch_k.z)))
+			eva_exit()
+			if not crew[1].get("eva", false):
+				fails.append("E on a hatch does not take you outside")
+			else:
+				eva_enter()
+				if crew[1].get("eva", false):
+					fails.append("could not get back in through the hatch")
 		own.ghost[hull_i] = 0
 		own.set_module_hp(hull_i, own.max_hp[hull_i])
 		crew[1].dead = 0.0
@@ -3037,6 +3224,33 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					# --shot-doom=FAMILY: break that part and wear it 3/4 of the way to
+					# destruction (G: parts about to go must look it).
+					for a6 in OS.get_cmdline_user_args():
+						if a6.begins_with("--shot-doom="):
+							for k6 in sh.types.size():
+								if Defs.family(sh.types[k6]) == a6.trim_prefix("--shot-doom="):
+									sh.set_module_hp(k6, 0.0)
+									if sh.ruin_shown.size() != sh.types.size():
+										sh.ruin_shown.resize(sh.types.size())
+									sh.ruin_shown[k6] = 3
+									# Stand beside it so the shot shows it.
+									if controller:
+										var near6: Vector3i = sh.cells_of(k6)[0]
+										for d6 in Interior.FLAT:
+											if Interior.walkable(sh, near6 + d6):
+												near6 = near6 + d6
+												break
+										var at6 := Interior.tile_center(near6)
+										controller.teleport(at6)
+										avatar_pos[me] = [sh.ship_id, at6, 0.0, ""]
+									break
+					# --shot-eva: float outside the first hatch (going-outside shots).
+					if "--shot-eva" in OS.get_cmdline_user_args():
+						for k5 in sh.doors:
+							if Interior.is_hatch(k5):
+								eva_start(me, Eva.hatch_outside(sh, k5) + Vector3(0, 0.5, 0), sh.velocity)
+								break
 					# --shot-sever: every corridor cell destroyed (cut-off view).
 					if "--shot-sever" in OS.get_cmdline_user_args():
 						for k3 in sh.types.size():

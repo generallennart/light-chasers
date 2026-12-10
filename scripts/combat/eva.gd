@@ -1,0 +1,128 @@
+class_name Eva
+const Interior := preload("res://scripts/interior/interior.gd")
+## Going outside (G: hatches are mandatory; crew fly out "to gather scrap
+## from what they broke" and carry things between ships; on a destroyed cell
+## "they fly out or die"). Slow, very risky: any shot that passes close kills,
+## the suit's air runs out. Host-authoritative like boarding pods: the
+## client sends where it wants to go, the host moves the body and syncs it.
+##
+## arena.evas: peer -> {pos, vel, want, air, team}
+## crew[peer].eva = true while outside (walk 0, ship 0, seat "").
+## All numbers are PROVISIONAL knobs (not G's).
+
+const SPEED := 5.0          # m/s relative to the nearest ship (or still space)
+const ACCEL := 2.5          # m/s^2: suit thrusters are weak
+const AIR_SECS := 90.0      # suit air
+const CHOKE_DAMAGE := 20.0  # per second once the air is gone
+const ENTER_DIST := 3.5     # m from a hatch / hole to get in
+const HIT_RADIUS := 1.6     # a shot passing this close kills (G: one hit)
+const SCRAP_RANGE := 5.0    # m from a wreck's surface to gather scrap
+const SCRAP_TIME := 1.0     # hold E: one load per second
+const FRAME_RANGE := 250.0
+const BLOWN_OUT_SPEED := 4.0  # m/s outward when a cell under you is destroyed  # ships within this carry you along (speed is relative to them)
+
+
+## World point just outside hatch k of ship s.
+static func hatch_outside(s: Node, k: Vector4i) -> Vector3:
+	var local: Vector3 = Interior.door_mid(k) + Vector3(Interior.hatch_dir(k)) * (Interior.TILE * 0.9) + Vector3(0, Interior.BODY_Y, 0)
+	return s.global_transform * (s.interior.transform * local) if s.interior else s.global_transform * local
+
+
+## The hatch of the tile you stand on (key) or null.
+static func hatch_here(s: Node, local: Vector3) -> Variant:
+	var t := Interior.tile_of(local)
+	for k in s.doors:
+		if Interior.is_hatch(k) and Vector3i(k.x, k.y, k.z) == t:
+			return k
+	return null
+
+
+## Ways in for someone of `team`: [{ship, tile, pos, hatch}] (own ship: any
+## hatch; enemy ship: a hatch that is not shut, or a hole).
+static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Array:
+	var out := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s.interior == null or s.global_position.distance_to(near) > s.radius + max_d + 4.0:
+			continue
+		for k in s.doors:
+			if not Interior.is_hatch(k):
+				continue
+			if s.team != team and s.doors[k] == Interior.DOOR_CLOSED:
+				continue
+			var p := hatch_outside(s, k)
+			if p.distance_to(near) <= max_d:
+				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true})
+		for h: Vector3i in Interior.severed_tiles(s):
+			var p2: Vector3 = s.global_transform * (s.interior.transform * Interior.tile_center(h))
+			if p2.distance_to(near) > max_d:
+				continue
+			for d in Interior.FLAT:
+				if Interior.walkable(s, h + d):
+					out.append({"ship": s, "tile": h + d, "pos": p2, "hatch": false})
+					break
+	out.sort_custom(func(a, b): return a.pos.distance_to(near) < b.pos.distance_to(near))
+	return out
+
+
+## The ship whose motion you share (speed is relative to it).
+static func frame_ship(arena: Node, pos: Vector3) -> Node:
+	var best: Node = null
+	var best_d := FRAME_RANGE
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive:
+			continue
+		var d: float = s.global_position.distance_to(pos) - s.radius
+		if d < best_d:
+			best_d = d
+			best = s
+	return best
+
+
+## Wreck in reach for gathering: {id, pool} or {}.
+static func wreck_near(pos: Vector3) -> Dictionary:
+	var econ: Economy = Economy.current
+	if econ == null:
+		return {}
+	for id in econ.wrecks:
+		var w: Dictionary = econ.wrecks[id]
+		if pos.distance_to(w.pos) - float(w.radius) <= SCRAP_RANGE and EconDefs.value_of(w.pool) > 0.5:
+			return {"id": id, "pool": w.pool}
+	return {}
+
+
+## Host, every physics tick.
+static func step(arena: Node, delta: float) -> void:
+	for peer in arena.evas.keys():
+		var e: Dictionary = arena.evas[peer]
+		var c = arena.crew.get(peer)
+		if c == null or not c.get("eva", false) or c.get("dead", 0.0) > 0.0:
+			arena.evas.erase(peer)
+			continue
+		var fs: Node = frame_ship(arena, e.pos)
+		var base: Vector3 = fs.velocity if fs != null else Vector3.ZERO
+		var target: Vector3 = base + (e.want as Vector3).limit_length(1.0) * SPEED
+		e.vel = (e.vel as Vector3).move_toward(target, ACCEL * delta + (base - e.get("base", base)).length())
+		e["base"] = base
+		var from: Vector3 = e.pos
+		e.pos = from + e.vel * delta
+		# Hulls are solid: you float against them, you never pass through.
+		if fs != null and fs.has_method("raycast_module") and fs.raycast_module(from, e.pos) >= 0:
+			e.pos = from
+			e.vel = base
+		e.air = maxf(0.0, float(e.air) - delta)
+		if e.air <= 0.0:
+			c.hp -= CHOKE_DAMAGE * delta
+			if c.hp <= 0.0:
+				arena.log_event("crew_killed", {"by": "suit_air", "target": peer})
+				arena.eva_dies(peer)
+				continue
+		# Any shot passing close kills (G: outside, one hit is death).
+		for id in arena._projectiles:
+			var p: Dictionary = arena._projectiles[id]
+			var prev: Vector3 = (p.pos as Vector3) - (p.vel as Vector3) * delta
+			if Geometry3D.get_closest_point_to_segment(e.pos, prev, p.pos).distance_to(e.pos) <= HIT_RADIUS:
+				arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
+				arena.eva_dies(peer)
+				break
