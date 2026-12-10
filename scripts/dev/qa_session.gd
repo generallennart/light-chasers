@@ -650,7 +650,7 @@ func phase_travel(secs: float) -> void:
 		# "Fly to a jump point (X, 6.7 km)" and the F1 help says Space cruises).
 		# Space near ANY jump point starts a jump (back the way we came right
 		# after arriving): cruise only once out of jump range.
-		var want_cruise := d > 1500.0 and gx.jump_allowed(ship()) != ""
+		var want_cruise: bool = d > 1500.0 and gx.jump_allowed(ship()) != ""
 		if ship().jump_charge > 0.0 and not (at_gate and d < gx.JUMP_RANGE):
 			qa("unwanted_jump_charge", {"here": here, "to": r[0], "charge": snappedf(ship().jump_charge, 0.01)})
 			await tap(KEY_SPACE)
