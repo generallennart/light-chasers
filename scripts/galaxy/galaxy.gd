@@ -1027,7 +1027,9 @@ func on_jump(ship: Node, to := -1) -> void:
 		return
 	var eco = arena.get_node_or_null("Economy")
 	if eco and eco.has_method("take_fuel"):
-		eco.take_fuel(ship, ceili(ship.types.size() / 10.0))
+		var mult: int = Defs.EMERGENCY_FUEL_MULT if ship.has_meta("jump_emergency") else 1
+		eco.take_fuel(ship, ceili(ship.types.size() / 10.0) * mult)
+	ship.remove_meta("jump_emergency")
 	var gate := jump_point(to, from)
 	var centre: Vector3 = system(to).offset
 	var inward := (centre - gate).normalized()
@@ -1722,3 +1724,77 @@ func depart_helm(s: Node, to: int) -> Array:
 	if now - float(since[1]) > DEPART_GIVE_UP:
 		ready = true
 	return [{"move": move, "turn": turn, "volley": s.inputs.get("helm", {}).get("volley", 0)}, ready]
+
+
+# --- Emergency jump (disengage) -------------------------------------------------
+# G 2026-12-10: "a note off FTL's book": ships with the systems can disengage
+# by hyperjump, which makes the drive a point to focus, and it "should be
+# easily stopped". Vision D1-D3 (provisional knobs): from anywhere toward the
+# lane the pilot faces, slower and dearer than a gate jump, lost to a hit on
+# the drive or a tether, paused by a stunned helm, not inside a gravity well.
+
+## Why `ship` can't start an emergency jump here, or "".
+func emergency_allowed(ship: Node) -> String:
+	if not Net.settings.get("emergency_jump", true):
+		return "Emergency jumps are off in this match"
+	if ship.design.get("base", false):
+		return "Bases cannot jump"
+	var sys := system_of(ship.global_position)
+	if is_lone_hole(sys) or (phenomena != null and phenomena.has_method("jumps_eaten") and phenomena.jumps_eaten(system(sys))):
+		return "Nothing escapes this black hole's pull: no jump can open here"
+	if system(sys).links.is_empty():
+		return "No jump lanes here"
+	var well := gravity_well(ship.global_position)
+	if well != "":
+		return "Too deep in %s's gravity for an emergency jump: get clear of it" % well
+	var t := tethered(ship)
+	if t != "":
+		return "Can't jump: " + t
+	return ""
+
+
+## Gravity wells block emergency jumps: stars and planets only (not asteroid
+## pockets, so fights near a farm can still end in a jump; vision caution).
+func gravity_well(pos: Vector3) -> String:
+	var sys := system_of(pos)
+	var s := system(sys)
+	if s.has("tangle"):
+		return "folded space"
+	var local: Vector3 = pos - s.offset
+	if Gen.star_reach(s) > 0.0 and local.length() < Gen.star_reach(s) * 1.25 + 600.0:
+		return "the star"
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
+	for p in s.planets:
+		var pp: Vector3 = Gen.planet_pos(p, now) if p.size() >= 5 else p[0]
+		if local.distance_to(pp) < float(p[1]) * 1.5 + 400.0:
+			return "a planet"
+	return ""
+
+
+## A tractor beam on the ship or a docking spike in it, as text, or "".
+func tethered(ship: Node) -> String:
+	var key := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != ship and is_instance_valid(o) and o.alive and o.get("tractor_on") == key:
+			return "a tractor beam holds the ship"
+	for d in arena.get("docks") if arena.get("docks") != null else []:
+		if int(d.get("a", -1)) == ship.ship_id or int(d.get("b", -1)) == ship.ship_id:
+			return "a docking spike holds the ship"
+	return ""
+
+
+## Where an emergency jump from here goes: the linked system whose jump
+## point lies most nearly where the nose points (the pilot picks by facing,
+## as gates are picked by flying to them).
+func emergency_target(ship: Node) -> int:
+	var sys := system_of(ship.global_position)
+	var nose: Vector3 = -ship.global_basis.z
+	var best := -1
+	var best_dot := -INF
+	for to in system(sys).links:
+		var d: float = nose.dot((jump_point(sys, to) - ship.global_position).normalized())
+		if d > best_dot:
+			best_dot = d
+			best = to
+	return best

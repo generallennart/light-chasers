@@ -20,6 +20,7 @@ const ACTIONS := [
 	["ladder_up", "Climb ladder up", KEY_F],
 	["ladder_down", "Climb ladder down", KEY_C],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
+	["emergency_jump", "Helm: emergency jump out of a fight, toward the gate you face (again: cancel)", KEY_J],
 ]
 
 static var _map: Dictionary = {}

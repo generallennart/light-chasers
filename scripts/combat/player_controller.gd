@@ -30,6 +30,7 @@ var _walk_ship := 0
 ## Volleys: each click adds one; the host fires every charged gun of your seat.
 var _volley := 0
 var _jump_presses := 0    # Space presses at the helm (jump drive / cruise)
+var _ejump_presses := 0   # emergency-jump key presses at the helm (disengage)
 var _det_hold := 0.0      # seconds K held at the helm
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
@@ -620,6 +621,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _my().get("seat", "") == "helm":
 		_jump_presses += 1
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == Keybinds.key("emergency_jump") and _my().get("seat", "") == "helm":
+		_ejump_presses += 1
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
 		_call("cycle_cp_mode")
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -977,6 +980,7 @@ func _physics_process(delta: float) -> void:
 		input = _pilot_input(ship, delta)
 		# Space: jump at a jump point, cruise elsewhere. K held: detonate charges.
 		input["jump"] = _jump_presses
+		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(KEY_SPACE)
 		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
 			var before := _det_hold
@@ -1908,7 +1912,12 @@ func _systems_line(ship: Node, seat: String) -> String:
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
-			out.append(ship.jump_note if ship.jump_note.begins_with("PAST THE") else "SPACE: " + ship.jump_note)
+			var bare: bool = ship.jump_note.begins_with("PAST THE") or ship.jump_note.begins_with("Emergency") \
+				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
+			out.append(ship.jump_note if bare else "SPACE: " + ship.jump_note)
+		# In a fight (hit lately), remind the pilot the way out exists.
+		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
+			out.append("%s: emergency jump out (%d s, toward the gate you face)" % [Keybinds.label("emergency_jump"), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
 	var has_tractor := false
