@@ -124,6 +124,13 @@ func _layout(n_cards: int) -> void:
 			var big := Clarity.view == Clarity.View.AUTO and Clarity.fighting
 			var cw := floorf(vs.x * (0.42 if big else 0.34))
 			var ch := floorf(vs.y * (0.54 if big else 0.44))
+			# Vision r3: when the pilot's lock framing shows the fight in the
+			# main view, the card shrinks to a small inset; Tab brings it back
+			# big. Gunners keep the big card (it is their aiming window).
+			if controller and controller._tele > 0.5 and not Clarity.informed \
+					and controller.my().get("seat", "") == "helm":
+				cw = floorf(vs.x * 0.2)
+				ch = floorf(vs.y * 0.26)
 			_rects[1] = Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
 		for i in VIEWS:
 			var on := _rects[i].size.x > 0.0 and visible
@@ -731,7 +738,11 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			draw_polyline(dia, cc, 2.0)
 			if not small and frac < 0.999:
 				# Only once it is hurt: a healthy helm/core needs no words.
-				_part_label(font, placed, p + Vector2(-d, -d - 4), "%s %d%%" % [Clarity.part_name(ship.types[m]).to_upper(), roundi(frac * 100)], cc, 12)
+				# Percent only on Tab (G: no numbers in the default view).
+				var pl := Clarity.part_name(ship.types[m]).to_upper()
+				if Clarity.informed:
+					pl += " %d%%" % roundi(frac * 100)
+				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12)
 			if frac >= NEAR_BREAK:
 				continue
 		if frac <= 0.0:
@@ -977,7 +988,8 @@ func _part_groups(ship: Node) -> Array:
 	var out := []
 	for e in PART_ICONS:
 		if e[0] == "HULL":
-			out.append(["HULL", "", roundi(ship.health_fraction() * 100), 100])
+			if Clarity.informed:   # hull bar only on Tab (G: no winning bar)
+				out.append(["HULL", "", roundi(ship.health_fraction() * 100), 100])
 		elif counts.has(e[0]):
 			out.append([e[0], e[1], counts[e[0]][0], counts[e[0]][1]])
 	return out

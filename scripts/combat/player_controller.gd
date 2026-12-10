@@ -789,11 +789,16 @@ func _process(delta: float) -> void:
 	_camera.cull_mask = 0 if _split_on() else (0xFFFFF & ~Clarity.LAYER_OUTSIDE)
 	_markers.visible = not _split_on() and _kc_at < 0.0   # no live marks over the replay
 	_target_view.visible = not _split_on() and not Clarity.simple()
+	if Clarity.gun_pov and Clarity.at_gun:
+		# Gun view: no empty "No target" window (gun_sight says what to do).
+		var me_s = arena.ships.get(_my().get("ship", 0))
+		var tg = arena.ships.get(me_s.target_id) if me_s else null
+		_target_view.visible = _target_view.visible and tg != null and tg.alive
 	# The target cards replace the target panel in the split views.
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
-	_cross.visible = not _split_on()
+	_cross.visible = not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -2202,14 +2207,16 @@ func _pilot_pick(ship: Node) -> int:
 ## The old views keep the old cameras.
 ## Lock-on framing (0..1): locked on a near enemy, the pilot camera moves
 ## back along the line through your ship to the enemy, rises so your ship
-## sits low, and narrows its lens until the enemy takes LOCK_FRAC of the
+## sits above and behind, and sets its lens so the pair spans LOCK_SPAN of the
 ## screen width (vision r11: see which tile your shot hit in the MAIN view),
 ## always keeping both ships whole in frame. Provisional knobs.
 var _tele := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
-const LOCK_FRAC := 0.2     # enemy width / screen width wanted
-const LOCK_BACK := 1.3     # camera distance behind your ship, x the enemy distance
+const LOCK_SPAN := 0.62    # the two ships together span this much of the width
+const LOCK_ELEV := 38.0    # degrees above the line between the ships
+const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
+const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their distance
 const LOCK_RANGE := 700.0  # m: farther targets keep the normal chase view
 
 
@@ -2225,27 +2232,31 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else (ship.global_basis.y as Vector3)
 	var side := dir.cross(up).normalized()
 	var r: float = ship.radius
-	var c := clampf(LOCK_BACK * d, r * 4.0, 520.0)
-	# Side by side on the wide screen: your ship lower right (clear of the
-	# ship map), the enemy upper left (clear of the target card).
-	var pos := own - dir * c + up * ((c + d) * 0.035 + r * 0.6) - side * ((c + d) * 0.11)
-	var look := own.lerp(en, 0.55)
-	var fwd := (look - pos).normalized()
+	# Vision r3: seen from above (decks, tiles and damage read like Cosmoteer),
+	# from behind your ship and a little to the side, looking at the middle
+	# of the pair; then the lens is set so the two ships span ~LOCK_SPAN of
+	# the width. Far back + narrow lens keeps your ship from looming.
+	var mid := own.lerp(en, 0.5)
+	var dist := maxf(d * LOCK_DIST, r * 8.0)
+	var el := deg_to_rad(LOCK_ELEV)
+	var yw := deg_to_rad(LOCK_YAW)
+	var flat := -dir * cos(yw) - side * sin(yw)
+	var pos := mid + flat * cos(el) * dist + up * sin(el) * dist
+	var fwd := (mid - pos).normalized()
 	var vs := get_viewport().get_visible_rect().size
 	var aspect := vs.x / maxf(vs.y, 1.0)
 	var cb := Basis.looking_at(fwd, up)
 	var inv := cb.inverse()
-	var de := pos.distance_to(en)
-	# Lens for the enemy at LOCK_FRAC of the width (as a vertical tangent) ...
-	var tv := en_r / (LOCK_FRAC * de) / aspect
-	# ... but both ships whole on screen, with a margin.
+	var th := 0.0   # tan of half the horizontal view
+	var tv := 0.0   # ... and of the vertical
 	for e in [[own, r], [en, en_r]]:
 		var q: Vector3 = inv * ((e[0] as Vector3) - pos)
 		var z: float = maxf(-q.z, 1.0)
-		tv = maxf(tv, (absf(q.y) + float(e[1])) / z / 0.86)
-		tv = maxf(tv, (absf(q.x) + float(e[1])) / z / 0.86 / aspect)
+		th = maxf(th, (absf(q.x) + float(e[1])) / z / LOCK_SPAN)
+		tv = maxf(tv, (absf(q.y) + float(e[1])) / z / 0.8)
+	tv = maxf(tv, th / aspect)
 	var v := 2.0 * atan(tv)
-	var want_fov := clampf(rad_to_deg(v), 14.0, 72.0)
+	var want_fov := clampf(rad_to_deg(v), 10.0, 72.0)
 	var want := Transform3D(cb, pos)
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0:

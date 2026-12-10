@@ -57,11 +57,19 @@ func _draw() -> void:
 		return
 	var dir: Vector3 = controller._aim_dir(ship)
 	var from: Vector3 = controller._turret_pos(ship, seat)
+	var font := ThemeDB.fallback_font
 	var reach := FAR
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	var font := ThemeDB.fallback_font
+	else:
+		# No lock: nothing stops you shooting, but a lock gives the lead ring.
+		var hint := "T: lock the nearest enemy (shows where to lead)"
+		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var hp: Vector2 = Vector2(size.x / 2.0 - hw / 2.0, size.y * 0.16)
+		if not Clarity.under_hud(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20))):
+			draw_rect(Rect2(hp + Vector2(-6, -14), Vector2(hw + 12, 20)), Color(0, 0, 0, 0.5))
+			draw_string(font, hp, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(SIGHT, 0.85))
 
 	# Cone edge of the first working gun (a seat's guns share a facing).
 	var g: int = guns[0]
@@ -96,7 +104,7 @@ func _draw() -> void:
 		_label(font, p, "GUNS BROKEN", BAD)
 	elif ok == 0:
 		_x(p, BAD)
-		_label(font, p, "OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL", BAD)
+		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + "   PILOT: " + _turn_word(ship, g, dir), BAD)
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.
 			var c := cam.unproject_position(from + face * reach)
@@ -113,7 +121,20 @@ func _draw() -> void:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
 			# Until you have fired once (or 10 s): what to do here.
-			_label(font, p, "MOUSE: aim    CLICK: fire", SIGHT)
+			_label(font, p, "MOUSE: aim    CLICK: fire    HOLD RIGHT: zoom", SIGHT)
+
+
+## Which way the ship must turn so gun g faces dir (vision r3: the pilot is
+## the one who can fix an out-of-arc or blocked shot, so say it as an order).
+func _turn_word(ship: Node, g: int, dir: Vector3) -> String:
+	var f: Vector3 = Gunnery.gun_dir(ship, g)
+	var a: Vector3 = (ship.global_basis.inverse() * dir).normalized()
+	var fh := Vector3(f.x, 0, f.z)
+	var ah := Vector3(a.x, 0, a.z)
+	if fh.length() > 0.2 and ah.length() > 0.2 and fh.angle_to(ah) > deg_to_rad(10.0):
+		# +y cross = counter-clockwise from above = a left turn in Godot.
+		return "TURN LEFT" if fh.cross(ah).y > 0.0 else "TURN RIGHT"
+	return "NOSE UP" if a.y > f.y else "NOSE DOWN"
 
 
 func _cross(p: Vector2, c: Color) -> void:
