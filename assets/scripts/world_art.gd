@@ -103,6 +103,17 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 			pl = Vector4(d.x, d.y, d.z, size)
 			mat.set_shader_parameter("planet%d_col" % i, PLANET_COLS[rng.randi() % PLANET_COLS.size()])
 		mat.set_shader_parameter("planet%d" % i, pl)
+	# Distant galaxies: 1-3 per sky, spirals and ellipticals, kept faint.
+	var n_gal := 1 + rng.randi() % 3
+	for i in 3:
+		var gv := Vector4.ZERO
+		if i < n_gal:
+			var gd := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.7), rng.randf_range(-1, 1)).normalized()
+			if gd.dot(sun_dir) > 0.7:
+				gd = (gd - sun_dir).normalized()
+			gv = Vector4(gd.x, gd.y, gd.z, rng.randf_range(0.09, 0.16) if i == 0 else rng.randf_range(0.035, 0.07))
+			mat.set_shader_parameter("gal%d_shape" % i, Vector4(rng.randf_range(0.0, 0.85), rng.randf() * TAU, [0.0, 2.0, 2.0, 3.0][rng.randi() % 4], rng.randf_range(0.7, 1.3)))
+		mat.set_shader_parameter("gal%d" % i, gv)
 	mat.set_shader_parameter("planet_ring", 0.0)  # rings: TODO, the analytic ring needs work
 
 	var sky := Sky.new()
