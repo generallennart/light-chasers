@@ -680,6 +680,7 @@ func _process(delta: float) -> void:
 	if _headless:
 		return
 	_station_alerts()
+	_publish_hud_blocks()
 	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
 	Clarity.at_gun = _my().get("seat", "") not in ["", "helm"]
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
@@ -689,7 +690,7 @@ func _process(delta: float) -> void:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
-	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
+	_notice.offset_top = maxf(maxf(40.0, Clarity.top_reserved + 16.0), Clarity.card_rect().end.y + 10.0)   # clear of the store bar
 	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
 	# Kept between the left status block and the right column; long notices
 	# wrap instead of running under them.
@@ -1320,6 +1321,9 @@ func _fit_left_column() -> void:
 		return
 	var x2: float = _globe.position.x + _globe.size.x + 12.0
 	var y2: float = maxf(86.0, _globe.position.y)
+	var card := Clarity.card_rect()
+	if card.size.x > 0.0 and card.position.x < x2 + 320.0 and card.end.x > x2:
+		y2 = maxf(y2, card.end.y + 8.0)   # never under the tutorial card
 	if supply_bars.visible:
 		Clarity.supply_at = Vector2(x2, y2)
 		y2 += supply_bars.size.y + 10.0
@@ -2017,3 +2021,15 @@ func scanned_target() -> Array:
 	if t.global_position.distance_to(mine.global_position) > Defs.SCAN_RANGE:
 		return []
 	return [t.ship_id, tier]
+
+
+## Screen rects of the HUD panels, for labels that must not hide under them.
+func _publish_hud_blocks() -> void:
+	var out: Array[Rect2] = []
+	for c in [own_panel, supply_bars, _volley_bar, _tgt_panel]:
+		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
+			out.append(c.get_global_rect())
+	var card := Clarity.card_rect()
+	if card.size.x > 0.0:
+		out.append(card)
+	Clarity.hud_blocks = out

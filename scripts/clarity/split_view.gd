@@ -704,6 +704,8 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var r := Rect2(at - Vector2(0, size), Vector2(w, size + 4))
+	if Clarity.under_hud(r):
+		return   # would hide under the ship map or another panel
 	for q in placed:
 		if q.intersects(r):
 			return
