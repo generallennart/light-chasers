@@ -134,6 +134,18 @@ func _ready() -> void:
 			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/playtest.gd").new()
 			pt.arena = self
 			add_child(pt)
+	Quality.apply_viewport(get_viewport())
+	add_child(SkyBaker.new())   # Graphics Medium/Low: the sky baked once per system
+	if Quality.show_fps and DisplayServer.get_name() != "headless":
+		_add_fps_label()
+	if DisplayServer.get_name() != "headless":
+		_watch_frame_rate()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perf="):
+			var pp: Node = load("res://scripts/dev/perf_probe.gd").new()
+			pp.arena = self
+			pp.out_path = a.trim_prefix("--perf=")
+			add_child(pp)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--galaxy-shot=") and match_rules:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
@@ -170,6 +182,63 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sim="):
 			get_tree().create_timer(float(a.trim_prefix("--sim=")), true, true).timeout.connect(func(): get_tree().quit(0))
+
+
+## Menu "FPS" box: frames per second and the worst frame of the last second.
+func _add_fps_label() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	add_child(layer)
+	var l := Label.new()
+	l.position = Vector2(6, 2)
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(0.75, 1.0, 0.75, 0.85))
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 3)
+	layer.add_child(l)
+	var worst := [0.0, 0.0]   # worst frame this second, shown
+	var t := Timer.new()
+	t.wait_time = 0.5
+	t.autostart = true
+	layer.add_child(t)
+	get_tree().process_frame.connect(func():
+		worst[0] = maxf(worst[0], get_process_delta_time()))
+	t.timeout.connect(func():
+		l.text = "%d FPS  worst %d ms  (%s)" % [Engine.get_frames_per_second(), roundi(worst[0] * 1000.0), Quality.NAMES[Quality.level]]
+		worst[0] = 0.0)
+
+
+## Running slow (under 28 FPS for 30 s in a row) on Medium or High: say once
+## that Graphics: Low exists, so friends on laptops find it.
+func _watch_frame_rate() -> void:
+	var test := "--slow-hint-test" in OS.get_cmdline_user_args()   # screenshots
+	var slow := [99 if test else 0]
+	var t := Timer.new()
+	t.wait_time = 5.0
+	t.autostart = true
+	add_child(t)
+	t.timeout.connect(func():
+		if not test and (Quality.low() or _time < 20.0 and multiplayer.is_server()):
+			slow[0] = 0
+			return
+		slow[0] = slow[0] + 1 if Engine.get_frames_per_second() < 28 or test else 0
+		if slow[0] < 6:
+			return
+		t.queue_free()
+		var layer := CanvasLayer.new()
+		layer.layer = 119
+		add_child(layer)
+		var l := Label.new()
+		l.text = "Running slow (%d FPS). Main menu > Graphics: Low makes the game smoother." % Engine.get_frames_per_second()
+		l.add_theme_font_size_override("font_size", 16)
+		l.add_theme_color_override("font_color", Color(1.0, 0.92, 0.6))
+		l.add_theme_color_override("font_outline_color", Color.BLACK)
+		l.add_theme_constant_override("outline_size", 4)
+		l.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		l.position.y = 40.0
+		l.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		layer.add_child(l)
+		get_tree().create_timer(14.0).timeout.connect(layer.queue_free))
 
 
 # --- Ships --------------------------------------------------------------------
@@ -1762,7 +1831,8 @@ func _physics_process(delta: float) -> void:
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
-				else:
+				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
+					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
@@ -1788,7 +1858,10 @@ func _physics_process(delta: float) -> void:
 		ShipSystems.step(s, sd, self)
 		Supply.step(s, sd, self)
 		Supply.pack(s)
-		s.pack_interior()
+		# Perf: air/door/charge bytes only feed clients (synced at 30 Hz);
+		# packing them at 20 Hz per ship, staggered, is plenty.
+		if (Engine.get_physics_frames() + id) % 3 == 0:
+			s.pack_interior()
 		_collide_rocks(s)
 	ShipSystems.collide_ships(self)
 	Boarding.step(self, delta)

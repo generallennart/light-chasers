@@ -28,6 +28,7 @@ func _ready() -> void:
 	vp.own_world_3d = true
 	vp.msaa_3d = Viewport.MSAA_2X
 	add_child(vp)
+	Quality.apply_viewport(vp)
 	var root := Node3D.new()
 	vp.add_child(root)
 	WorldArt.build(root, {"mood": MOOD, "seed": SEED, "sun_dir": Vector3(0.7, 0.45, -0.35)})

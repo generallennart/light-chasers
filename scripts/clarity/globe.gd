@@ -61,6 +61,8 @@ func _ready() -> void:
 	_vp.own_world_3d = true
 	_vp.transparent_bg = true
 	_vp.msaa_3d = Viewport.MSAA_2X   # laptop budget (G: LoL-on-low machines)
+	if Quality.low():
+		_vp.msaa_3d = Viewport.MSAA_DISABLED
 	_box.add_child(_vp)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR

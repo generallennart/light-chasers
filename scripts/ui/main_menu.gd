@@ -88,6 +88,22 @@ func _build_ui() -> void:
 		add_child(kp)
 		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
 	name_row.add_child(keys_btn)
+	# Graphics quality (Low for laptops that run LoL on low) and an FPS readout.
+	var gfx := OptionButton.new()
+	for n in Quality.NAMES:
+		gfx.add_item("Graphics: " + n)
+	gfx.selected = Quality.get_level()
+	gfx.tooltip_text = "High is the full look. Medium drops edge smoothing. Low also draws the 3D world at 75 % resolution and simplifies the heaviest space effects. Use it if the game stutters."
+	gfx.item_selected.connect(func(i): Quality.set_level(i))
+	name_row.add_child(gfx)
+	var fps_box := CheckBox.new()
+	fps_box.text = "FPS"
+	fps_box.tooltip_text = "Show frames per second in the corner while playing."
+	fps_box.button_pressed = Quality.show_fps
+	fps_box.toggled.connect(func(on):
+		Quality.show_fps = on
+		Quality.save_settings())
+	name_row.add_child(fps_box)
 	box.add_child(name_row)
 
 	_tutorial_card(box)

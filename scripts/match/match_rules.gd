@@ -299,8 +299,8 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.crew_aboard = maxi(s.crew_aboard, 2)
 		s.inputs["helm"] = {}
 		for seat in s.seats():
-			if seat != "helm" and not arena.seat_taken(s.ship_id, seat):
-				s.inputs[seat] = Bot.think(s, seat, arena)
+			if seat != "helm" and not arena.seat_taken(s.ship_id, seat) and ((Engine.get_physics_frames() + s.ship_id) % 2 == 0 or not s.inputs.has(seat)):
+				s.inputs[seat] = Bot.think(s, seat, arena)   # 30 Hz (perf)
 		s.velocity = Vector3.ZERO
 		s.ang_velocity = Vector3.ZERO
 		return

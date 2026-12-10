@@ -34,6 +34,8 @@ var facing_of: PackedStringArray = []
 ## Storage zone id per module ("" = none); see storage_zones().
 var zone_of: PackedStringArray = []
 var hp: PackedFloat32Array = []
+## Hazards: air time not yet simulated (air steps at 20 Hz).
+var air_dt := 0.0
 var max_hp: PackedFloat32Array = []
 var cooldown: PackedFloat32Array = []
 
@@ -184,6 +186,9 @@ var inputs: Dictionary = {}
 var _meshes: Array[Node3D] = []
 var _mats: Array[StandardMaterial3D] = []
 var _outline: StandardMaterial3D
+## The ink line pass in use: _outline, or none on Graphics Low (it doubles
+## every hull draw call, and draw calls are what laptops choke on).
+var _ink: StandardMaterial3D
 var _tag: Label3D
 var _view_team := -1
 var _barrels: Array = []           # Node3D or null per module (turret that aims)
@@ -333,6 +338,7 @@ func _build_visuals() -> void:
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
 			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
+		_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)
@@ -371,8 +377,22 @@ func _build_visuals() -> void:
 	_outline.cull_mode = BaseMaterial3D.CULL_FRONT
 	_outline.grow = true
 	_outline.grow_amount = 0.035
+	_ink = null if Quality.low() else _outline
 	for m in _mats:
-		m.next_pass = _outline
+		m.next_pass = _ink
+
+
+## Graphics Medium/Low: a part's small extras (trim metal, skirts, lights,
+## barrel details) stop drawing beyond `reach` metres from the camera that
+## looks (target cards zoom in, so they keep them). The body, its ink line
+## and thruster plumes always draw.
+static func _detail_range(n: Node, body: Node, reach: float) -> void:
+	if reach <= 0.0 or n is ThrusterPlume:
+		return
+	if n is GeometryInstance3D and n != body:
+		(n as GeometryInstance3D).visibility_range_end = reach
+	for c in n.get_children():
+		_detail_range(c, body, reach)
 
 
 ## Someone looks inside this ship (their own, or a scanned enemy): the hull
@@ -468,7 +488,7 @@ func _paint(i: int) -> void:
 		node.scale = Vector3.ONE * 0.8
 		if _barrels[i]:
 			_barrels[i].visible = true
-		m.next_pass = _outline
+		m.next_pass = _ink
 		m.albedo_color = Color(0.12, 0.14, 0.2)
 		m.emission_enabled = true
 		m.emission = Color("d9a6e6") if ShipSystems.hacked(self, i) else Color("6fb6ff")
@@ -481,14 +501,14 @@ func _paint(i: int) -> void:
 		Art.set_wrecked(_parts[i], false)
 		if _parts[i].glow:
 			_parts[i].glow.visible = false   # lights out
-		m.next_pass = _outline
+		m.next_pass = _ink
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	Art.set_damage(node, frac, -1.0, self)
-	m.next_pass = _outline
+	m.next_pass = _ink
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
 	m.emission = hull
@@ -681,19 +701,54 @@ func module_alive(i: int) -> bool:
 
 
 func count_alive(type: String) -> int:
-	var n := 0
-	for i in types.size():
-		if hp[i] > 0.0 and (types[i] == type or Defs.family(types[i]) == type):
-			n += 1
-	return n
+	return _alive_counts().get(type, 0)
+
+
+## Perf: living parts per type and family, rebuilt only when hp or types
+## change (hashes are native and cheap; this is called many times a tick).
+var _alive_key := 0
+var _alive_memo := {}
+var _family_key := 0
+var _family_memo := {}
+
+func _alive_counts() -> Dictionary:
+	var key := hash(hp) ^ (hash(types) * 31) ^ types.size()
+	if key != _alive_key or _alive_memo.is_empty() and not types.is_empty():
+		_alive_key = key
+		_alive_memo = {}
+		var mask := PackedByteArray()
+		mask.resize(types.size())
+		for i in mini(types.size(), hp.size()):
+			if hp[i] > 0.0:
+				mask[i] = 1
+				var t := types[i]
+				_alive_memo[t] = _alive_memo.get(t, 0) + 1
+				var f := Defs.family(t)
+				if f != t:
+					_alive_memo[f] = _alive_memo.get(f, 0) + 1
+		_alive_sig = hash(mask) ^ (hash(types) * 31)
+	return _alive_memo
+
+
+## Changes whenever a part dies, comes back or the part list changes (not on
+## mere damage): a cache key for layouts that only care what is alive.
+var _alive_sig := 0
+
+func alive_sig() -> int:
+	_alive_counts()
+	return _alive_sig
 
 
 ## True if the ship has any part of this family, alive or not.
 func has_family(type: String) -> bool:
-	for t in types:
-		if t == type or Defs.family(t) == type:
-			return true
-	return false
+	var key := hash(types) ^ types.size()
+	if key != _family_key or _family_memo.is_empty() and not types.is_empty():
+		_family_key = key
+		_family_memo = {}
+		for t in types:
+			_family_memo[t] = true
+			_family_memo[Defs.family(t)] = true
+	return _family_memo.has(type)
 
 
 ## Full strength of shield arc a (its generator's size).
@@ -772,9 +827,10 @@ func simulate(delta: float, arena: Node) -> void:
 	var thrusters := turn_thrusters()
 	var can_steer := ShipSystems.brains_working(self) > 0
 	var thrust := 0.0
-	for i in types.size():
-		if Defs.family(types[i]) == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
-			thrust += float(Defs.MODULES[types[i]].thrust)
+	for e in _thruster_list():
+		var i: int = e[0]
+		if hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
+			thrust += e[1]
 	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
 	# Cosmoteer: each thruster pushes one way. Forward acceleration comes from
 	# the thrusters pushing forward; other directions from theirs, never less
@@ -972,18 +1028,41 @@ var _acc_dir: Dictionary = {}
 ## pushes half its thrust inward, away from its side nozzle.
 func thrust_by_dir() -> Dictionary:
 	var out := {}
-	for i in types.size():
-		if hp[i] <= 0.0 or Defs.family(types[i]) != "thruster" or ShipSystems.disabled(self, i) \
-				or not Supply.has_charge(self, i):
+	for e in _thruster_list():
+		var i: int = e[0]
+		if hp[i] <= 0.0 or ShipSystems.disabled(self, i) or not Supply.has_charge(self, i):
 			continue
-		var t: float = float(Defs.MODULES[types[i]].thrust)
+		var t: float = e[1]
+		out[e[2]] = out.get(e[2], 0.0) + t
+		for n in e[3]:
+			out[-n] = out.get(-n, 0.0) + t * 0.5
+	return out
+
+
+## Perf: the ship's thrusters with what never changes in a match (thrust,
+## push direction, side nozzles, turn weight), rebuilt if the part list does.
+## Rows: [module, thrust, push, side nozzles, turn weight].
+var _thr_key := 0
+var _thr: Array = []
+var _ctl_key := []
+
+func _thruster_list() -> Array:
+	var key: int = hash(types) ^ (hash(facing_of) * 3) ^ (hash(cells) * 5)
+	if key == _thr_key and (not _thr.is_empty() or types.is_empty()):
+		return _thr
+	_thr_key = key
+	_thr = []
+	for i in types.size():
+		if Defs.family(types[i]) != "thruster":
+			continue
 		var e := [types[i], cells[i].x, cells[i].y, cells[i].z, "", facing_of[i] if i < facing_of.size() else "", 0]
 		var push := DesignLib.thruster_push(e)
-		out[push] = out.get(push, 0.0) + t
+		var side := []
 		for n in DesignLib.nozzles(e):
 			if n != -push:
-				out[-n] = out.get(-n, 0.0) + t * 0.5
-	return out
+				side.append(n)
+		_thr.append([i, float(Defs.MODULES[types[i]].thrust), push, side, Defs.turn_weight(types[i])])
+	return _thr
 
 
 ## Change velocity toward v_goal as fast as the thrusters allow along each
@@ -1018,9 +1097,9 @@ func _thrust_toward(v_goal: Vector3, delta: float, accel: float) -> void:
 ## Live thrusters weighted for turning (small 2-direction ones count 1.5).
 func turn_thrusters() -> float:
 	var n := 0.0
-	for i in types.size():
-		if hp[i] > 0.0 and Defs.family(types[i]) == "thruster":
-			n += Defs.turn_weight(types[i])
+	for e in _thruster_list():
+		if hp[e[0]] > 0.0:
+			n += e[4]
 	return n
 
 
@@ -1286,7 +1365,12 @@ func _unpack_charges() -> void:
 # --- Control (command points) ------------------------------------------------
 
 func is_online(i: int) -> bool:
-	return (i >= online.size() or online[i] == 1) and not ShipSystems.disabled(self, i)
+	# Same as ShipSystems.disabled(), inlined: this runs thousands of times a second.
+	if i < online.size() and online[i] != 1:
+		return false
+	if i < ion_t.size() and ion_t[i] > 0.0:
+		return false
+	return hacks.is_empty() or not ShipSystems.hacked(self, i)
 
 
 func _hack_on_key() -> String:
@@ -1352,6 +1436,11 @@ func assign_control() -> void:
 	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
 		helm_empty_for += get_physics_process_delta_time()
 		return   # nobody at the helm: what was on runs on stored power for a bit
+	# Perf: same parts alive, same crew, same mode as last tick: same answer.
+	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size()]
+	if key == _ctl_key and online.size() == types.size():
+		return
+	_ctl_key = key
 	online.resize(types.size())
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():

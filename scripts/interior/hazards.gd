@@ -97,7 +97,11 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		for t in f.keys():
 			if s.air.get(t, 100.0) < 8.0:
 				_set_fire(s, t, 0.0)
-	_step_air(s, delta)
+	# Perf: air runs at 20 Hz per ship with the time it missed.
+	s.air_dt += delta
+	if s.air_dt >= 0.05:
+		_step_air(s, s.air_dt)
+		s.air_dt = 0.0
 
 
 ## Oxygen per room: life support (needs the reactor) refills every room,

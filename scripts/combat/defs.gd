@@ -6,8 +6,15 @@ enum Dmg { LASER, BALLISTIC, ROCKET }
 
 
 ## The part family a type behaves as ("reactor_l" -> "reactor").
+static var _family_of := {}
+
 static func family(t: String) -> String:
-	return MODULES.get(t, {}).get("family", t)
+	var f = _family_of.get(t)
+	if f == null:
+		var m = MODULES.get(t)
+		f = m.get("family", t) if m != null else t
+		_family_of[t] = f
+	return f
 
 ## Module types. size = cells (1 m each). hp = hit points.
 ## CONTROL (Cosmoteer command points): an OCCUPIED pilot seat supplies the

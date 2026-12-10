@@ -81,7 +81,32 @@ static func tile_center(t: Vector3i) -> Vector3:
 
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
-	return _walkable_raw(s, t) and not severed(s, t)
+	var c := _walk_cache(s)
+	var v = c.get(t)
+	if v == null:
+		v = _walkable_raw(s, t) and not severed(s, t)
+		c[t] = v
+	return v
+
+
+## Perf: walkable() answers per ship and tile, kept until a part is lost,
+## rebuilt or retyped (checked once per tick; air, doors, paths and packing
+## ask it thousands of times a second).
+static func _walk_cache(s: Node) -> Dictionary:
+	# Lost/rebuilt parts (tiny byte arrays) are checked every call; the part
+	# types once per tick.
+	var holes: int = hash(s.get("ghost")) ^ (hash(s.get("lost")) * 3)
+	var stamp := Engine.get_physics_frames() * 4096 + Engine.get_process_frames() % 4096
+	var m = s.get_meta("walk_cache") if s.has_meta("walk_cache") else null
+	if m != null and m[0] == stamp and m[3] == holes:
+		return m[2]
+	var key: int = holes ^ (hash(s.types) * 7) ^ s.types.size()
+	if m != null and m[1] == key:
+		m[0] = stamp
+		return m[2]
+	var fresh := {}
+	s.set_meta("walk_cache", [stamp, key, fresh, holes])
+	return fresh
 
 
 static func _walkable_raw(s: Node, t: Vector3i) -> bool:
@@ -1119,6 +1144,10 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 
 func _process(_delta: float) -> void:
 	if _machines.is_empty() or not is_instance_valid(ship):
+		return
+	# Perf: a closed ship's interior is hidden (cutaway off); its lights,
+	# icons and labels catch up the frame it is shown again.
+	if not is_visible_in_tree():
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)

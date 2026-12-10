@@ -1,0 +1,101 @@
+class_name Quality
+## Graphics quality (menu: GRAPHICS). Saved to user://graphics.cfg.
+## HIGH is the game's intended look and the default. MEDIUM and LOW are for
+## laptops that run LoL on low: they trade edge smoothing, resolution and the
+## most expensive effects for frame rate, never what you need to read the
+## fight. Code asks Quality.level (0 low, 1 medium, 2 high) or the helpers.
+
+enum { LOW, MEDIUM, HIGH }
+const NAMES := ["Low (laptops)", "Medium", "High"]
+const PATH := "user://graphics.cfg"
+
+static var level := HIGH
+static var show_fps := false
+static var _loaded := false
+static var _viewports: Array = []   # weak refs of 3D sub-viewports to update
+
+
+static func load_settings() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	var cf := ConfigFile.new()
+	if cf.load(PATH) == OK:
+		level = clampi(int(cf.get_value("graphics", "level", HIGH)), LOW, HIGH)
+		show_fps = bool(cf.get_value("graphics", "show_fps", false))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--quality="):
+			level = clampi(int(a.trim_prefix("--quality=")), LOW, HIGH)
+		if a == "--show-fps":
+			show_fps = true
+	apply_globals()
+
+
+static func save_settings() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("graphics", "level", level)
+	cf.set_value("graphics", "show_fps", show_fps)
+	cf.save(PATH)
+
+
+static func set_level(l: int) -> void:
+	level = clampi(l, LOW, HIGH)
+	save_settings()
+	apply_globals()
+	for w in _viewports.duplicate():
+		var vp = w.get_ref()
+		if vp == null:
+			_viewports.erase(w)
+		else:
+			_apply(vp)
+
+
+static func get_level() -> int:
+	load_settings()
+	return level
+
+
+## Edge smoothing on 3D views: 2x on HIGH, none below.
+static func msaa() -> Viewport.MSAA:
+	return Viewport.MSAA_2X if get_level() >= HIGH else Viewport.MSAA_DISABLED
+
+
+## 3D resolution scale: LOW draws the world at 75 % and scales it up.
+static func scale_3d() -> float:
+	return 0.75 if get_level() <= LOW else 1.0
+
+
+## Big screen-space effects (lensing, heavy volumetrics) may simplify below HIGH.
+## Ship part details (trim, skirts, small lights) draw up to this far; 0 = always.
+static func detail_range() -> float:
+	return [140.0, 240.0, 0.0][get_level()]
+
+
+static func fancy() -> bool:
+	return get_level() >= HIGH
+
+
+static func low() -> bool:
+	return get_level() <= LOW
+
+
+## A 3D view (main window or sub-viewport) follows the setting, now and when
+## it changes.
+static func apply_viewport(vp: Viewport) -> void:
+	load_settings()
+	_viewports.append(weakref(vp))
+	_apply(vp)
+
+
+## Shared shader knobs (project.godot [shader_globals]).
+static func apply_globals() -> void:
+	load_settings()
+	# Black hole ray march: High traces every step; Medium/Low take longer
+	# strides (same bending law, coarser), a third / half of the work.
+	RenderingServer.global_shader_parameter_set("lc_step_scale", [2.0, 1.5, 1.0][level])
+
+
+static func _apply(vp: Viewport) -> void:
+	vp.msaa_3d = msaa()
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = scale_3d()

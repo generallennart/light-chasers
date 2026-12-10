@@ -30,6 +30,7 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disabl
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform float lens = 1.0;
 uniform float lens_reach = 14.0;   // Phenomena.LENS_REACH, in M          // 1 = bend the background (real lensing)
+global uniform float lc_step_scale;   // Graphics quality: 1 High, larger = fewer ray steps (Quality.gd)
 uniform bool white = false;        // white hole: the horizon blazes instead of swallowing     // > 0: faint line at this radius (rs)
 
 varying vec3 v_centre;
@@ -232,7 +233,7 @@ void fragment() {
 		if (travelled > back + reach * 1.6 || alpha > 0.97) {
 			break;
 		}
-		float dt = clamp(0.1 * r, 0.05, 1.8);
+		float dt = clamp(0.1 * r, 0.05, 1.8) * lc_step_scale;
 		// Same bending law as the shots (Phenomena.advance_shot).
 		vec3 L = cross(p, d);
 		float c = dot(normalize(L + vec3(1e-6)), n);

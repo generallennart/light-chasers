@@ -1123,13 +1123,25 @@ func _step_income(delta: float) -> void:
 				break
 
 
+## Perf: mining, docking (unload/rearm/repair) and income run at 20 / 10 Hz
+## with the time they missed, not every 60 Hz tick: same totals, a sixth of
+## the work (they were ~a third of the host's tick in a galaxy match).
+var _mine_dt := 0.0
+var _base_dt := 0.0
+
 func step(delta: float) -> void:
 	time += delta
-	_step_mining(delta)
+	_mine_dt += delta
+	if _mine_dt >= 0.05:
+		_step_mining(_mine_dt)
+		_mine_dt = 0.0
 	drift.step(delta)
-	_step_bases(delta)
+	_base_dt += delta
+	if _base_dt >= 0.1:
+		_step_bases(_base_dt)
+		_step_income(_base_dt)
+		_base_dt = 0.0
 	_step_prints(delta)
-	_step_income(delta)
 	if team_bots_on:
 		TeamBot.step(self, delta)
 	if merchants:

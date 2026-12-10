@@ -88,6 +88,7 @@ func _ready() -> void:
 		sub.world_3d = get_viewport().world_3d
 		sub.msaa_3d = Viewport.MSAA_2X
 		holder.add_child(sub)
+		Quality.apply_viewport(sub)
 		var cam := Camera3D.new()
 		cam.fov = FOV
 		cam.far = 100000   # galaxy scale: stars and worlds 20-40 km away must draw
@@ -170,14 +171,33 @@ func _process(delta: float) -> void:
 	if not visible:
 		for s in _subs:
 			s.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_cover_main(false)
 		return
 	var me: Dictionary = controller.my()
 	_pick_cards()
 	target = cards[0] if not cards.is_empty() else null
 	_layout(cards.size())
+	# Perf: when our views cover the whole screen the main 3D view behind
+	# them is never seen; rendering it anyway cost a full extra frame.
+	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
+
+
+var _main_off := false
+
+func _cover_main(off: bool) -> void:
+	if off == _main_off:
+		return
+	_main_off = off
+	get_viewport().disable_3d = off
+	if off:
+		RenderingServer.set_default_clear_color(Color.BLACK)   # the thin gaps between views
+
+
+func _exit_tree() -> void:
+	_cover_main(false)
 
 
 ## AUTO view: a fight is on while an enemy is within weapon range or shots

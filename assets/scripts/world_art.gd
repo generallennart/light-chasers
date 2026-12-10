@@ -489,6 +489,8 @@ static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
 	rng.seed = seed
 	var root := Node3D.new()
 	root.name = "MeteorField"
+	if Quality.low():
+		count = count / 2   # Graphics: Low (fewer, same spread)
 	var per := {}
 	for v in 4:
 		var mm := MultiMesh.new()
@@ -519,7 +521,7 @@ static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
 	var fb: Shader = load("res://assets/shaders/flipbook.gdshader")
 	var q := QuadMesh.new()
 	q.size = Vector2(2.0, 2.0)
-	for k in 14:
+	for k in (6 if Quality.low() else 14):   # Low: fewer overlapping dust cards (fill rate)
 		var d := MeshInstance3D.new()
 		d.mesh = q
 		var m := ShaderMaterial.new()
