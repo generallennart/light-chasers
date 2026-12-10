@@ -9,6 +9,8 @@ var dir := Vector2.ZERO
 var secs := 2.0
 var _t := 0.0
 var _last := Vector3.ZERO
+var _taps := []
+var _placed := false
 
 
 func _ready() -> void:
@@ -18,7 +20,11 @@ func _ready() -> void:
 	ctl.bot_drive = true
 	ctl._walk_pos = Vector3(start.x, Interior_y(s), start.z)
 	ctl._walk_yaw = atan2(-dir.x, -dir.y)
-	ctl.bot_move = Vector2(0, -1)
+	ctl.bot_move = Vector2(0, -1) if dir.length() > 0.01 else Vector2.ZERO
+	for a in OS.get_cmdline_user_args():
+		# --probe-tap=ACTION@SECS presses a bound key through real input.
+		if a.begins_with("--probe-tap="):
+			_taps.append([a.trim_prefix("--probe-tap=").get_slice("@", 0), float(a.get_slice("@", 1))])
 	print("[probe] start %s tile %s can_stand %s" % [ctl._walk_pos, ShipInterior.tile_of(ctl._walk_pos), ShipInterior.can_stand(s, ctl._walk_pos)])
 	_last = ctl._walk_pos
 
@@ -30,6 +36,21 @@ func Interior_y(s: Node) -> float:
 func _physics_process(delta: float) -> void:
 	_t += delta
 	var ctl: Node = arena.controller
+	# Re-place once after the scene's own placement (--shot-inside stands you up).
+	if not _placed and _t > 0.3:
+		_placed = true
+		ctl._walk_pos = Vector3(start.x, Interior_y(arena.ships[arena.crew[multiplayer.get_unique_id()].walk]), start.z)
+		print("[probe] placed %s" % ctl._walk_pos)
+	for tp in _taps.duplicate():
+		if _t >= tp[1]:
+			_taps.erase(tp)
+			for down in [true, false]:
+				var ev := InputEventKey.new()
+				ev.physical_keycode = Keybinds.key(tp[0])
+				ev.keycode = ev.physical_keycode
+				ev.pressed = down
+				Input.parse_input_event(ev)
+			print("[probe] tapped %s at %.2f" % [tp[0], _t])
 	var s = arena.ships[arena.crew[multiplayer.get_unique_id()].walk]
 	var p: Vector3 = ctl._walk_pos
 	if int(_t * 10.0) != int((_t - delta) * 10.0):

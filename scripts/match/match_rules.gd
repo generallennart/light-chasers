@@ -813,9 +813,15 @@ func _bot_decide(s: Node) -> Dictionary:
 	var here_sys: int = galaxy.system_of(s.global_position)
 	var prey = null
 	var prey_d := HUNT_RANGE
+	# A team ready to raid goes for the enemy home, not for every pirate it
+	# senses; NPC haulers are never prey for team bots.
+	var raid_mode: bool = clock >= float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0 \
+			and _armed(s) and _raid_ready(t, st_prev(s))
 	for id in galaxy.contacts.get(t, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
+			continue
+		if e.team == Haulers.TRADER_TEAM or (raid_mode and e.team >= 4):
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
 		if e.team >= 4:
@@ -951,6 +957,16 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 # the galaxy: how long until the vault breaks, and what it costs. Run with
 # --offline --spectate --no-economy --pirates=0. Prints one VAULT BENCH line.
 
+var _bench_first := -1.0
+
+
+func _shields_hit(b: Node) -> bool:
+	for a in b.shield_arc_hp.size():
+		if b.shield_arc_hp[a] < Defs.MODULES[b.types[b.shield_mods[a]]].get("shield_hp", 0.0) - 1.0:
+			return true
+	return false
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
 	Engine.physics_ticks_per_second = 20
@@ -989,6 +1005,8 @@ func run_vault_bench(spec: String) -> void:
 		await get_tree().create_timer(0.5).timeout
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
+		if _bench_first < 0.0 and is_instance_valid(b0) and (b0.health_fraction() < 0.999 or _shields_hit(b0)):
+			_bench_first = clock
 		if base_at < 0.0 and (not is_instance_valid(b0) or not b0.alive):
 			base_at = clock - t0
 		var alive := 0
@@ -1015,6 +1033,8 @@ func run_vault_bench(spec: String) -> void:
 			total += b0.max_hp[i]
 			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
 	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	print("VAULT BENCH first shot on base at %.0f s; vault %s after it" % [_bench_first - t0 if _bench_first > 0.0 else -1.0,
+		("%.0f s" % (vault_at - (_bench_first - t0))) if vault_at >= 0.0 and _bench_first > 0.0 else "-"])
 	print("VAULT BENCH damage to base hull %d of %d HP (%.1f HP/s over %.0f s)" % [int(lost), int(total), lost / maxf(1.0, secs), secs])
 	print("VAULT BENCH %s (value %d): vault %s, base %s, raiders left %d/%d (avg hull %d%%), first loss %s, base hull %d%%, vault %d%%" % [
 		spec, int(value), ("%.0f s" % vault_at) if vault_at >= 0.0 else "HELD",

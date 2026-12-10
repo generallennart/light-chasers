@@ -108,6 +108,8 @@ static var view := View.AUTO
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
 static var fighting := false
+## Marker health bars always, or only on Tab (vision default: Tab only).
+static var knob_health_always := false
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
 ## G 2026-12-09: focused HUD by default; while Tab is held the extra info
@@ -240,3 +242,54 @@ static func part_name(type: String) -> String:
 	for w in words:
 		out.append(w.to_upper() if w.length() <= 1 else w.capitalize())
 	return " ".join(out)
+
+
+## Fighting strength under a ship's bracket (systems weigh more than hull):
+## the clarity health ramp, a black edge, and 4 notches so "half gone" can be
+## read without colour.
+static func health_bar(ci: CanvasItem, c: Vector2, w: float, f: float) -> void:
+	if f < 0.0 or not (informed or knob_health_always):
+		return   # focused HUD: marker health bars only while Tab is held
+	w = minf(w, 120.0)
+	var r := Rect2(c - Vector2(w * 0.5, 0), Vector2(w, 5))
+	ci.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.8))
+	var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - f) * 2.0, 0, 1))
+	if f < 0.5:
+		col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - f) * 2.0, 0, 1))
+	ci.draw_rect(Rect2(r.position, Vector2(w * clampf(f, 0.0, 1.0), 5)), col)
+	for k in range(1, 4):
+		var x := r.position.x + w * k / 4.0
+		ci.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0, 0, 0, 0.9), 1.0)
+
+
+## A ship's fighting strength 0..1 (systems weigh more than hull), or -1.
+## G 2026-12-10: no who-is-winning bar; read it from the parts themselves.
+static func strength(s: Node) -> float:
+	var cur := 0.0
+	var mx := 0.0
+	for i in s.hp.size():
+		if s.ghost[i]:
+			continue
+		var w := 1.0 if Defs.family(s.types[i]) in ["hull", "armor"] else 3.0
+		mx += w * s.max_hp[i]
+		if s.alive:
+			cur += w * clampf(s.hp[i], 0.0, s.max_hp[i])
+	return cur / mx if mx > 0.0 else -1.0
+
+
+## Cracks on a part near breaking: a shape cue on top of the colour ramp
+## (deutan/protan safe). n = 1..3 jagged lines through p, size k, fixed per
+## part (seed) so they do not flicker.
+static func cracks(ci: CanvasItem, p: Vector2, k: float, seed: int, n: int, col := Color.WHITE) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7919 + 13
+	for c in n:
+		var a := rng.randf() * TAU
+		var d := Vector2.from_angle(a)
+		var o := d.orthogonal()
+		var pts := PackedVector2Array()
+		for t in 5:
+			var u := lerpf(-1.0, 1.0, t / 4.0)
+			pts.append(p + d * u * k + o * rng.randf_range(-0.28, 0.28) * k)
+		ci.draw_polyline(pts, Color(0, 0, 0, 0.9), 3.5)
+		ci.draw_polyline(pts, col, 1.5)

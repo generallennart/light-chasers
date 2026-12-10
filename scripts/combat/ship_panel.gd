@@ -135,10 +135,14 @@ func _draw() -> void:
 				var fc := Color(1.0, 0.15, 0.1) if sys else Color(1, 1, 1)
 				fc.a = 0.85 * (1.0 - age / 0.6)
 				draw_rect(r.grow(2), fc)
+			if frac > 0.0 and frac < 0.3:
+				Clarity.cracks(self, r.get_center(), minf(r.size.x, r.size.y) * 0.45, _ship.ship_id * 1000 + i, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3))
 			if frac <= 0.0:
 				draw_line(r.position, r.end, Color.WHITE, 2.0)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 2.0)
 	_draw_shields(now)
+	if not show_target:
+		_draw_cut_off(font)
 	# Hazards inside: fire (orange, flickering) and hull breaches (blue ring).
 	for t in _ship.fires:
 		var fr := _cell_rect(Vector3i(t.x, 0, t.y)).grow(-3)
@@ -351,3 +355,63 @@ func _draw_shields(now: float) -> void:
 				draw_circle(mid, 10.0, Color(0.05, 0.04, 0.12, 0.9))
 				draw_arc(mid, 10.0, 0, TAU, 16, Color(0.6, 0.5, 1.0, 0.8), 1.0)
 				draw_string(ThemeDB.fallback_font, mid + Vector2(-9, 4), txt, HORIZONTAL_ALIGNMENT_CENTER, 18, 11, Color.WHITE)
+
+
+# --- Rooms you can no longer walk to (G: pathways are targets) -------------------
+var _reach_at := -10.0
+var _reach: Dictionary = {}
+var _reach_ship := 0
+
+
+## Once a corridor dies, parts you cannot walk to get dark hatching, so you
+## see at once which stations you can still reach. Only computed when the
+## ship has severed tiles; refreshed twice a second.
+func _draw_cut_off(font: Font) -> void:
+	var severed: Array = Interior.severed_tiles(_ship)
+	if severed.is_empty():
+		return
+	var me: Dictionary = controller.my()
+	var aboard: bool = me.get("walk", 0) == _ship.ship_id or me.get("ship", 0) == _ship.ship_id
+	if not aboard:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _reach_at > 0.5 or _reach_ship != _ship.ship_id:
+		_reach_at = now
+		_reach_ship = _ship.ship_id
+		var from = null
+		if me.get("walk", 0) == _ship.ship_id:
+			from = Interior.tile_of(controller._walk_pos)
+		else:
+			var seat: String = me.get("seat", "")
+			for i in _ship.types.size():
+				if _ship.seat_of[i] == seat:
+					from = _ship.cells[i]
+					break
+		_reach = Interior.reachable(_ship, from) if from != null else {}
+	if _reach.is_empty():
+		return
+	var cut := 0
+	for i in _ship.cells.size():
+		if _ship.ghost[i] or _ship.hp[i] <= 0.0:
+			continue
+		var ok := false
+		for c in _ship.cells_of(i):
+			if _reach.has(c):
+				ok = true
+				break
+		if ok:
+			continue
+		cut += 1
+		var r := _part_rect(i)
+		draw_rect(r, Color(0.0, 0.0, 0.0, 0.55))
+		var x := r.position.x - r.size.y
+		while x < r.end.x:
+			var x0 := maxf(x, r.position.x)
+			var x1 := minf(x + r.size.y, r.end.x)
+			draw_line(Vector2(x0, r.end.y - (x0 - x)), Vector2(x1, r.end.y - (x1 - x)), Color(1, 1, 1, 0.35), 1.0)
+			x += 4.0
+	if cut > 0:
+		var hy := 54.0 if _ship.shield_max <= 0.0 else _base.y - 40.0
+		var txt := "HATCHED = cut off, you can't walk there"
+		draw_rect(Rect2(6, hy - 11, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 15), Color(0, 0, 0, 0.7))
+		draw_string(font, Vector2(10, hy), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f0e442"))

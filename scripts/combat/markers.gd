@@ -54,7 +54,7 @@ func _draw() -> void:
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
 			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
-		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team)
+		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
 	if my_ship:
@@ -75,7 +75,7 @@ func _draw() -> void:
 			else:
 				draw_arc(p, 6.0, 0, TAU, 12, c, 2.0)
 			if me.get("walk", 0) != 0:
-				draw_string(font, p + Vector2(9, 4), my_ship.types[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+				draw_string(font, p + Vector2(9, 4), Clarity.part_name(my_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
 
 	# Declared target tile: pulsing gold square on screen, and a lead circle
 	# showing where to point so a shot meets it.
@@ -123,7 +123,7 @@ func _draw() -> void:
 ## friendly: rounded corners + hollow edge arrow; hostile: square corners +
 ## solid arrow. Shape, not only colour, tells them apart (pirate teal and
 ## friendly blue both read pale grey with deutan/protan vision).
-func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false, friendly := false) -> void:
+func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, locked: bool, font: Font, diamond := false, friendly := false, health := -1.0) -> void:
 	var rect := Rect2(Vector2.ZERO, size).grow(-24)
 	var behind := cam.is_position_behind(world)
 	var p := cam.unproject_position(world)
@@ -181,6 +181,8 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
 	draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+	if health >= 0.0:
+		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
 
 
 ## Shot speed of the first gun in a seat (0 if the seat has none).

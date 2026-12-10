@@ -956,7 +956,9 @@ func _walk(ship: Node, delta: float) -> void:
 			if Interior.can_stand(ship, out):
 				_walk_pos = out   # (never stuck: if out is off the deck, walk through)
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
-	if not Interior.can_stand(ship, _walk_pos):
+	# Standing on a cell that was just destroyed: the host decides (you fly
+	# out or die), so do not slide to safety here.
+	if not Interior.can_stand(ship, _walk_pos) and not Interior.severed(ship, Interior.tile_of(_walk_pos)):
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	var a: Dictionary = _crew_overlay.action if _crew_overlay else {}
 	var job := "" if a.is_empty() else "%s|%s|%.2f" % [a.get("kind", ""), a.get("label", ""), float(a.get("frac", 0.0))]

@@ -812,11 +812,36 @@ var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 
 
 ## Fire and thin air hurt crew inside (host).
+## Host: a hit on part `module` hurts everyone standing in it (G 2026-12-10,
+## FTL: even when the part holds). PROVISIONAL amount Defs.CREW_IMPACT_DAMAGE.
+func crew_impact(s: Node, module: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var cells: Array = s.cells_of(module)
+	for peer in crew.keys():
+		var c = crew[peer]
+		if c.get("walk", 0) != s.ship_id or not avatar_pos.has(peer) or c.get("dead", 0.0) > 0.0:
+			continue
+		if Interior.tile_of(avatar_pos[peer][1]) in cells:
+			c.hp -= Defs.CREW_IMPACT_DAMAGE
+			if c.hp <= 0.0:
+				log_event("crew_killed", {"by": "impact", "target": peer})
+				_kill(peer)
+	_sync_crew.rpc(crew)
+
+
 func _hurt_crew_inside(delta: float) -> void:
 	var changed := false
 	for peer in crew:
 		var c = crew[peer]
 		if c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
+			continue
+		# G 2026-12-10: on a cell that is destroyed you fly out or die. No EVA
+		# yet, so: die (respawn rules as usual).
+		if Interior.severed(ships[c.walk], Interior.tile_of(avatar_pos[peer][1])):
+			log_event("crew_killed", {"by": "vacuum", "target": peer})
+			_kill(peer)
+			changed = true
 			continue
 		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
 		var med := _medbay_at(ships[c.walk], avatar_pos[peer][1])
@@ -2717,6 +2742,68 @@ func _run_crew_test() -> void:
 					any_door = true
 			if not any_door:
 				fails.append("sabotage did nothing")
+	# Pathways are targets (G): a destroyed corridor cell is not walkable, cuts
+	# the way through, vents the rooms beside it, and is rebuilt from its edge.
+	crew[1].dead = 0.0
+	var hull_i := -1
+	for i in own.types.size():
+		if Defs.family(own.types[i]) == "hull" and own.hp[i] > 0.0:
+			for d in Doorways.STEPS:
+				if d.y == 0 and Interior.walkable(own, own.cells[i] + d) and Interior.connected(own, own.cells[i], own.cells[i] + d):
+					hull_i = i
+			if hull_i >= 0:
+				break
+	if hull_i < 0:
+		fails.append("no corridor cell to test severing on")
+	else:
+		var hc2: Vector3i = own.cells[hull_i]
+		var nb := hc2
+		for d in Doorways.STEPS:
+			if d.y == 0 and Interior.walkable(own, hc2 + d) and Interior.connected(own, hc2, hc2 + d):
+				nb = hc2 + d
+				break
+		# Stage 1 (broken, hp 0) stays walkable; stage 2 (gone: broken off,
+		# a blueprint slot) is a hole (G 2026-12-10).
+		own.set_module_hp(hull_i, 0.0)
+		if not Interior.walkable(own, hc2):
+			fails.append("a broken (not destroyed) corridor is not walkable")
+		own.ghost[hull_i] = 1
+		if Interior.walkable(own, hc2) or Interior.connected(own, hc2, nb):
+			fails.append("a destroyed corridor cell is still walkable")
+		if Interior.reachable(own, nb).has(hc2):
+			fails.append("reachable() walks through a destroyed corridor")
+		own.fires = {}
+		own.breaches = {}
+		own.air[nb] = 100.0
+		Hazards.step(own, 1.0, self)
+		if own.air.get(nb, 100.0) >= 99.0:
+			fails.append("a room next to a destroyed corridor does not vent")
+		# Rebuild it from the neighbouring tile, standing at the edge.
+		var edge: Vector3 = Interior.tile_center(nb) + Vector3(hc2 - nb) * (Interior.TILE * 0.5 - 0.35)
+		_put_on_foot(1, own.ship_id, Interior.tile_center(nb))
+		avatar_pos[1] = [own.ship_id, edge, 0.0, ""]
+		var tgt: int = Interior.work_target(own, edge, true)
+		if tgt != hull_i:
+			fails.append("R at the edge of a destroyed corridor does not pick it (got %d, can_stand %s)" % [tgt, Interior.can_stand(own, edge)])
+		for k2 in 60 * 30:
+			work(own.ship_id, hull_i, 1.0 / 60.0)
+		if not Interior.walkable(own, hc2):
+			fails.append("a rebuilt corridor cell is not walkable again (hp %.0f ghost %d)" % [own.hp[hull_i], own.ghost[hull_i]])
+		# A hit on the part you stand in hurts you (FTL), standing on a cell
+		# that is destroyed kills you.
+		crew[1].hp = Defs.CREW_HP
+		avatar_pos[1] = [own.ship_id, Interior.tile_center(hc2), 0.0, ""]
+		crew_impact(own, hull_i)
+		if crew[1].hp >= Defs.CREW_HP:
+			fails.append("a hit on the part you stand in does not hurt you")
+		own.ghost[hull_i] = 1
+		_hurt_crew_inside(0.1)
+		if crew[1].get("dead", 0.0) <= 0.0:
+			fails.append("standing on a destroyed cell does not kill you")
+		own.ghost[hull_i] = 0
+		own.set_module_hp(hull_i, own.max_hp[hull_i])
+		crew[1].dead = 0.0
+		crew[1].hp = Defs.CREW_HP
 	# Every preset: ladders climb both ways; F at a ladder foot never seats you
 	# on another deck (QA r4, Ranger).
 	for dn in DesignLib.names():
@@ -2798,6 +2885,16 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller:
 					controller._autofire[crew[me].seat] = true
+				# --shot-damage: a spread of damage on you and your target
+				# (rings, cracks, broken X) for clarity screenshots.
+				if "--shot-damage" in OS.get_cmdline_user_args():
+					var dme = ships[crew[me].ship]
+					for ds in [dme, ships.get(dme.target_id)]:
+						if ds == null:
+							continue
+						for k in ds.types.size():
+							if Defs.family(ds.types[k]) not in ["helm", "reactor"]:
+								ds.set_module_hp(k, ds.max_hp[k] * [1.0, 0.5, 0.35, 0.2, 0.08, 0.0, 1.0][k % 7])
 				if "--shot-scan" in OS.get_cmdline_user_args():
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
@@ -2825,6 +2922,12 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					# --shot-sever: every corridor cell destroyed (cut-off view).
+					if "--shot-sever" in OS.get_cmdline_user_args():
+						for k3 in sh.types.size():
+							if Defs.family(sh.types[k3]) == "hull":
+								sh.set_module_hp(k3, 0.0)
+								sh.ghost[k3] = 1   # destroyed (stage 2), not just broken
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
