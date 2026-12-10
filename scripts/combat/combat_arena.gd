@@ -2821,6 +2821,16 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller:
 					controller._autofire[crew[me].seat] = true
+				# --shot-damage: a spread of damage on you and your target
+				# (rings, cracks, broken X) for clarity screenshots.
+				if "--shot-damage" in OS.get_cmdline_user_args():
+					var dme = ships[crew[me].ship]
+					for ds in [dme, ships.get(dme.target_id)]:
+						if ds == null:
+							continue
+						for k in ds.types.size():
+							if Defs.family(ds.types[k]) not in ["helm", "reactor"]:
+								ds.set_module_hp(k, ds.max_hp[k] * [1.0, 0.5, 0.35, 0.2, 0.08, 0.0, 1.0][k % 7])
 				if "--shot-scan" in OS.get_cmdline_user_args():
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]

@@ -135,6 +135,8 @@ func _draw() -> void:
 				var fc := Color(1.0, 0.15, 0.1) if sys else Color(1, 1, 1)
 				fc.a = 0.85 * (1.0 - age / 0.6)
 				draw_rect(r.grow(2), fc)
+			if frac > 0.0 and frac < 0.3:
+				Clarity.cracks(self, r.get_center(), minf(r.size.x, r.size.y) * 0.45, _ship.ship_id * 1000 + i, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3))
 			if frac <= 0.0:
 				draw_line(r.position, r.end, Color.WHITE, 2.0)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 2.0)

@@ -652,6 +652,10 @@ func _tile_px(i: int, ship: Node) -> float:
 
 ## Broken parts get a red X and damaged parts a ring, seen through the hull;
 ## reactor and helm (lose either and the ship is finished) get diamonds.
+## Below this a part is "about to break" and gets cracks on the cards.
+const NEAR_BREAK := 0.3
+
+
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var px := _tile_px(i, ship)
 	var k := clampf(px * 0.32, 4.0, 14.0)
@@ -662,7 +666,9 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			continue  # Planned, not built: no X, no ring (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] == "helm"
-		if frac >= 0.6 and not critical:
+		# Only parts about to break (G: "red or smoking or cracked tiles"):
+		# lighter damage shows on the model itself (art's charring).
+		if frac >= NEAR_BREAK and not critical:
 			continue
 		var p = _project(i, ship.global_transform * ship.cell_pos(m))
 		if p == null or not _rects[i].has_point(p):
@@ -678,7 +684,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if not small and frac < 0.999:
 				# Only once it is hurt: a healthy helm/core needs no words.
 				_part_label(font, placed, p + Vector2(-d, -d - 4), "%s %d%%" % [Clarity.part_name(ship.types[m]).to_upper(), roundi(frac * 100)], cc, 12)
-			if frac >= 0.6:
+			if frac >= NEAR_BREAK:
 				continue
 		if frac <= 0.0:
 			var c := Color.WHITE
@@ -689,8 +695,9 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor":
 				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13)
 		else:
-			draw_arc(p, k * 0.8, 0, TAU, 14, Color.BLACK, 5.0)
-			draw_arc(p, k * 0.8, 0, TAU, 14, Color("f0e442") if frac >= 0.3 else Color.WHITE, 2.5)
+			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
+			# cracked tiles"), more of them the closer it is.
+			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
 
 
 ## A part label that is skipped when it would overlap one already drawn.
