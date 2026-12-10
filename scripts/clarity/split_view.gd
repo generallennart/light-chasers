@@ -950,7 +950,7 @@ func _own_header(font: Font) -> void:
 
 
 const PART_ICONS := [
-	["HULL", ""], ["Helm", "icon_helm"], ["Reactor", "icon_reactor"], ["Thrusters", "icon_engine"], ["Guns", "icon_laser"],
+	["HULL", ""], ["Cockpit", "icon_helm"], ["Reactor", "icon_reactor"], ["Thrusters", "icon_engine"], ["Guns", "icon_laser"],
 	["Shield", "icon_shield"], ["PD", "icon_pd"], ["Jump", "icon_jump"], ["Clone bay", "icon_clone"]]
 var _icon_tex := {}
 
