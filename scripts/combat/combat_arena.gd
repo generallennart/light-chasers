@@ -130,6 +130,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-bench=") and match_rules:
 			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
+		if a.begins_with("--storm-bench=") and match_rules:
+			match_rules.run_storm_bench(a.trim_prefix("--storm-bench="))
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	if "--systems-test" in OS.get_cmdline_user_args():
@@ -245,7 +247,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=")):
+	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1908,6 +1910,18 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
 
 
+## A shot that belongs to nobody (team -1): meteor-field rocks. Hits any
+## ship, any team's point defence may shoot it.
+func fire_hazard(weapon: String, pos: Vector3, vel: Vector3, aim_ship := 0) -> void:
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	var id := _next_proj_id
+	_next_proj_id += 1
+	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": -1,
+		"owner": 0, "seat": "", "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
+		"target": 0, "module": -1, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, 0, 0, -1, "", -1)
+
+
 func _nearest_enemy(team: int, pos: Vector3) -> int:
 	var best := 0
 	var best_d := INF
@@ -2265,6 +2279,8 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 	# Art: muzzle flash, rocket exhaust and the weapon's sound.
+	if team < 0:
+		return   # meteors and other hazards: no gun, no muzzle, no shot sound
 	ArtFx.weapon_fired(_fx_root, m, weapon, pos, vel.normalized(), big)
 	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0)
 

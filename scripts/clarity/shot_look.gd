@@ -185,6 +185,21 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			_part(root, _capsule(r * 1.4, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
 			# Solid white-hot core: visible from any angle, even straight down the bolt.
 			_part(root, _capsule(r * 0.7, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
+		"meteor":
+			# Meteor-field rock: a lumpy, unlit-dark stone with a faint ember
+			# streak, never a team colour (it belongs to nobody).
+			var r: float = 2.2 + randf() * 1.6
+			var sm := SphereMesh.new()
+			sm.radius = r
+			sm.height = r * 1.6
+			sm.radial_segments = 7
+			sm.rings = 4
+			root.mesh = sm
+			var stone := StandardMaterial3D.new()
+			stone.albedo_color = Color("5a524a")
+			stone.roughness = 1.0
+			root.material_override = stone
+			_part(root, _spindle(r * 0.6, r * 6.0, 8), _bolt_glow(Color("c87a3a"), 0.5), r * 3.0)
 		"shell":
 			# Cannon (G 2026-12-10: "bullets should look like bullets, like huge
 			# cannonballs"): a dark iron ball, heat-glowing at the front, with a

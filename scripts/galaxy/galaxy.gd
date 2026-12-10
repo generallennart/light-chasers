@@ -325,6 +325,10 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var cloud := _sphere(g[1], Color(0.48, 0.35, 0.19, 0.10), 0.2, true)
 		cloud.position = g[0]
 		root.add_child(cloud)
+	# Meteor fields: a drifting swarm of small rocks in a faint dust haze,
+	# named, so they read as a place to avoid (or to cross on purpose).
+	for f in s.get("storms", []):
+		root.add_child(_storm_node(f, s.id))
 	# Jump points: a ring facing outward with the destination's name.
 	for to in s.links:
 		var jp: Vector3 = s.jumps[to]
@@ -379,6 +383,44 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		c.modulate = Color(0.6, 0.75, 1.0, 0.5)
 		c.position = d[1] * (Gen.RADIUS + 300.0)
 		root.add_child(c)
+
+
+func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
+	var n := Node3D.new()
+	n.position = f.pos
+	n.set_meta("spin", 0.01 + 0.01 * fmod(f.radius, 3.0))
+	n.add_to_group("meteor_fields")
+	var r: float = f.radius
+	var srng := RandomNumberGenerator.new()
+	srng.seed = hash([sys_id, int(r)])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _rock_mesh()
+	mm.instance_count = 260
+	for k in mm.instance_count:
+		var p := Vector3(srng.randf_range(-1, 1), srng.randf_range(-0.3, 0.3), srng.randf_range(-1, 1))
+		if p.length() > 1.0:
+			p = p.normalized() * srng.randf()
+		var sc := srng.randf_range(2.0, 9.0)
+		var b := Basis.from_euler(Vector3(srng.randf() * TAU, srng.randf() * TAU, 0)).scaled(Vector3.ONE * sc)
+		mm.set_instance_transform(k, Transform3D(b, p * r))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = _rock_material("")
+	n.add_child(mi)
+	var haze := _sphere(r, Color(0.55, 0.45, 0.38, 0.03), 0.1, true)
+	haze.scale = Vector3(1, 0.35, 1)
+	n.add_child(haze)
+	var lbl := Label3D.new()
+	lbl.text = "METEOR FIELD"
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0011
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.modulate = Color("e0b080")
+	lbl.outline_size = 8
+	lbl.position = Vector3(0, r * 0.4, 0)
+	n.add_child(lbl)
+	return n
 
 
 func _plane_grid() -> MeshInstance3D:
@@ -505,6 +547,8 @@ func _process(delta: float) -> void:
 		var dir: Vector3 = cam.global_position - star
 		if dir.length() > 1.0:
 			_sun.look_at_from_position(Vector3.ZERO, dir.normalized() + Vector3(0, 0.0001, 0), Vector3.UP)
+	for n in get_tree().get_nodes_in_group("meteor_fields"):
+		n.rotation.y += float(n.get_meta("spin", 0.01)) * delta
 	for k in _pulsar_nodes:
 		_pulsar_nodes[k].rotation.y = -TAU * fmod((arena.match_rules.clock if arena.match_rules else 0.0) / PULSAR_PERIOD, 1.0)
 
@@ -758,6 +802,51 @@ func _jump_flash(a: Vector3, b: Vector3) -> void:
 		arena._flash(b, Color("9fd8ff"), 40.0, 0.8)
 
 
+# --- Meteor fields ----------------------------------------------------------------
+# G 2026-12-10: fields like FTL, "constantly bombarded, lightly shielded ships
+# massively endangered", clearly different from single asteroids. Every ship
+# inside a field draws rocks at random moments (mean rate per minute from the
+# field; bigger hulls a bit more), flying in along the field's drift. They are
+# real shots of nobody's team: shields take them, point defence pops them.
+const METEOR_LEAD := 330.0         # metres out they appear
+var _meteor_t: Dictionary = {}     # ship_id -> seconds to the next rock
+
+
+## The meteor field at a world position, or {}.
+func storm_at(pos: Vector3) -> Dictionary:
+	var st := system(system_of(pos))
+	var local: Vector3 = pos - st.offset
+	for f in st.get("storms", []):
+		if local.distance_to(f.pos) < f.radius:
+			return f
+	return {}
+
+
+func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
+	var field := {}
+	for f in st.get("storms", []):
+		if local.distance_to(f.pos) < f.radius:
+			field = f
+			break
+	if field.is_empty():
+		_meteor_t.erase(s.ship_id)
+		return
+	var gap: float = 60.0 / (float(field.rate) * clampf(s.radius / 12.0, 1.0, 2.5))
+	var t: float = _meteor_t.get(s.ship_id, randf() * gap) - delta
+	if t > 0.0:
+		_meteor_t[s.ship_id] = t
+		return
+	_meteor_t[s.ship_id] = -log(maxf(randf(), 0.02)) * gap
+	var w: Dictionary = Defs.WEAPONS.meteor
+	var spd: float = Clarity.speed(w)
+	var flow := Vector3(cos(field.drift), randf_range(-0.25, 0.25), sin(field.drift)).normalized()
+	var side := flow.cross(Vector3.UP).normalized()
+	var from: Vector3 = s.global_position - flow * METEOR_LEAD + side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-60.0, 60.0), 0)
+	var flight := METEOR_LEAD / spd
+	var aim: Vector3 = s.global_position + s.velocity * flight + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * s.radius * 0.8
+	arena.fire_hazard("meteor", from, (aim - from).normalized() * spd, s.ship_id)
+
+
 ## Black hole: pull toward the centre, lost past the edge. Pulsar: the
 ## sweeping beam empties shields (ion) of ships it crosses.
 func _step_hazards(delta: float) -> void:
@@ -768,6 +857,7 @@ func _step_hazards(delta: float) -> void:
 		var sys := system_of(s.global_position)
 		var st := system(sys)
 		var local: Vector3 = s.global_position - st.offset
+		_step_storm(s, st, local, delta)
 		if st.type == "blackhole":
 			var d := local.length()
 			if d < BLACKHOLE_EDGE:
