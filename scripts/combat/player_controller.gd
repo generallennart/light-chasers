@@ -1328,7 +1328,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if st != "":
 			lines.append("{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
-		lines.append("HOLDING A FIRE EXTINGUISHER: hold {fix} at a fire (3x faster).  {use} at an empty cabinet puts it back")
+		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
 	if not use.is_empty():
 		lines.append(use.text)
