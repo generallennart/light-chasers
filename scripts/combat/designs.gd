@@ -145,8 +145,8 @@ const RANGER := {
 
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
-	"note": "Allrounder frigate for three: bridge, a front shield, every weapon type. Job: the team's backbone. Weakness: flanks and stern are bare.",
-	"facings": {"-1,-1,1": "back", "-3,1,-4": "front", "3,1,-4": "front"},
+	"note": "Allrounder frigate for four: bridge, a front shield, every weapon type and a tractor beam on top. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump. Weakness: flanks and stern are bare.",
+	"facings": {"-1,-1,1": "back", "-3,1,-4": "front", "0,1,0": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
@@ -155,9 +155,9 @@ const VANGUARD := {
 			". . . + + + . . . + + . . ",
 			". . . + + + . . . + + . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . . G3+ + . . . . ",
+			". . . . . . + + + . . . . ",
+			". . . . . . + + + . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . + + . . . . . . ",
@@ -545,8 +545,8 @@ const NEEDLE := {
 
 const WASP := {
 	"name": "Wasp", "category": "Boarding", "size": "M",
-	"note": "Boarding corvette: two pods, pilot lasers, a gunner's laser on top. Job: put two boarders on an enemy. Weakness: weak once the pods are gone.",
-	"facings": {"0,1,-1": "front"},
+	"note": "Boarding chaser corvette: two pods, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then put two boarders on it. Weakness: weak once the pods are gone.",
+	"facings": {"0,-1,-3": "front", "0,1,-1": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . ",
@@ -569,6 +569,17 @@ const WASP := {
 			"~ h h h QaQah h # ",
 			". T . j + . . T . ",
 			". + . + + . . + . ",
+		],
+		-1: [
+			". . . . . . . . . ",
+			". . . . (1. . . . ",
+			". . . . + . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
 		],
 	},
 }
@@ -872,14 +883,12 @@ const PRISM := {
 
 const TUG := {
 	"name": "Tug", "category": "Test", "size": "",
-	"note": "Tractor corvette: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).",
+	"note": "Tractor tug: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).",
 	"layers": {
 		0: [
-			"G1+ + + + ",
-			"+ + + + + ",
-			"+ + + + + ",
-			"+ + + + + ",
-			"+ + + + + ",
+			". G1+ + . ",
+			". + + + . ",
+			". + + + . ",
 			"# h H h # ",
 			"# R + B # ",
 			"~ + + + # ",
