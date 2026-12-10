@@ -899,7 +899,7 @@ func _update_volley_label() -> void:
 		elif ship.offline_summary() != "":
 			lines.append("OFF, not enough Command Points: %s%s" % [ship.offline_summary(), "   (P: what stays on)" if seat == "helm" else ""])
 		elif seat != "helm" and not ship.helm_manned:
-			lines.append("PILOT SEAT EMPTY: systems switch off soon")
+			lines.append("COCKPIT EMPTY: systems switch off soon")
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
@@ -1395,7 +1395,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append("{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append("{man}: fly the ship (COCKPIT)" if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
@@ -1937,7 +1937,7 @@ func _control_line(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		line += " (P to change)"
 	elif not ship.helm_manned:
-		line += "   PILOT SEAT EMPTY: systems switch off soon unless someone sits"
+		line += "   COCKPIT EMPTY: systems switch off soon unless someone sits"
 	var off: String = ship.offline_summary()
 	if off != "":
 		line += "   OFF: " + off

@@ -530,7 +530,7 @@ func _flash_module(i: int) -> void:
 
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
-	var groups := {"Helm": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
+	var groups := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
 		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
 	var out := []
 	for g in groups:

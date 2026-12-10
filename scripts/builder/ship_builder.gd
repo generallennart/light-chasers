@@ -38,7 +38,7 @@ const CATEGORIES := [
 	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "dock", "yard"]],
 ]
 const HIDDEN_PARTS := ["vault"]
-const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
+const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cockpit", "bridge": "Bridge", "command": "Command deck", "reactor": "Reactor",
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
 	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
@@ -53,8 +53,8 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Helm
 const PART_HELP := {
 	"hull": "Corridor cell: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it. The auto skin lays it for you.",
-	"helm": "A brain: the pilot sits here, 10 Command Points. Lose every helm/bridge/command deck and the ship is out.",
-	"bridge": "Bigger brain (2x2): 24 Command Points, 300 HP. A bigger target too. Extra helms are backups that work once someone sits there.",
+	"helm": "A brain: the pilot sits here, 10 Command Points. Lose every cockpit/bridge/command deck and the ship is out.",
+	"bridge": "Bigger brain (2x2): 24 Command Points, 300 HP. A bigger target too. Extra cockpits are backups that work once someone sits there.",
 	"command": "Behemoth brain (3x3): 50 Command Points, 600 HP. The biggest target on the ship: protect it.",
 	"reactor": "The heart: makes power cells for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"reactor_l": "Big reactor (2x2): 640 HP, cheaper than four small ones. A bigger blast when it dies.",
@@ -627,7 +627,7 @@ func _rebuild_labels() -> void:
 			text = SEAT_DIGIT.get(e[1], "?")
 			tcol = SEAT_COLORS.get(e[1], Color.WHITE)
 		elif fam in Defs.BRAINS:
-			text = {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND"}[fam]
+			text = {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND"}[fam]
 		elif fam == "reactor":
 			text = "REACTOR"
 		elif fam == "shield":
@@ -2129,7 +2129,7 @@ func _build_ui() -> void:
 			_door_off.clear()
 		_redoor()
 		_rebuild())
-	_auto_door_box.tooltip_text = "Adds the fewest doors that let crew walk from the helm to every room as you build. Doors you remove stay removed."
+	_auto_door_box.tooltip_text = "Adds the fewest doors that let crew walk from the cockpit to every room as you build. Doors you remove stay removed."
 	_ghost_box = _check(_more_row, "Ghost (G)", ghost_brush, func(on): ghost_brush = on; _say("Ghost on: new parts are planned only; your crew builds them later with R." if on else "Ghost off: parts are built for real."))
 	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. The crew builds them in the field with R."
 	_b3_box = _check(_more_row, "3D build (B)", build3d, _set_build3d)
@@ -3642,7 +3642,7 @@ func _new() -> void:
 	_name_edit.text = design_name
 	_unsaved_pick()
 	_set_layer(0)
-	_say("New ship: a helm, a reactor and a thruster. Build around them; the skin follows.")
+	_say("New ship: a cockpit, a reactor and a thruster. Build around them; the skin follows.")
 
 
 func _save() -> bool:
