@@ -412,7 +412,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	ship.add_child(root)
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = 0.55
+	tm.inner_radius = 0.66   # thin: a mark, not a target painted on the hull (r11 look pass)
 	tm.outer_radius = 0.75
 	ring.mesh = tm
 	var mat := StandardMaterial3D.new()
@@ -420,7 +420,9 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.no_depth_test = true
 	mat.render_priority = 4
-	mat.albedo_color = Color(col, 0.95)
+	# Hits on your own ship: dimmer (the hull damage itself shows them).
+	var own: bool = controller != null and ship.ship_id == controller.my().get("ship", -1)
+	mat.albedo_color = Color(col, 0.45 if own else 0.9)
 	# Fade out near the lens: from the close crew camera a pin on your own
 	# hull was a giant ring across the screen (QA r2). Gone under 6 m,
 	# full from 18 m (pilot and gunner views sit further out).
@@ -430,7 +432,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	ring.material_override = mat
 	ring.rotation_degrees.x = 90.0
 	root.add_child(ring)
-	root.scale = Vector3.ONE * (1.4 if broke else 1.0) * Clarity.FX
+	root.scale = Vector3.ONE * (1.3 if broke else 0.9) * Clarity.FX * Unit.CELL / 3.0
 	var tw := root.create_tween()
 	tw.tween_property(root, "scale", root.scale * 0.6, 0.25).from(root.scale * 2.2)
 	tw.tween_interval(PIN_TIME * 0.6)
