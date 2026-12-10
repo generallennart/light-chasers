@@ -503,7 +503,9 @@ func _sorted_ship_ids() -> Array:
 	return ids
 
 
-@rpc("any_peer", "reliable")
+## call_local: the host (and offline/solo play) uses the same rpc_id(1, ...)
+## path from the yard panels as clients do (QA r6: host could not take a spare).
+@rpc("any_peer", "call_local", "reliable")
 func request_seat(ship_id: int, seat: String) -> void:
 	if not multiplayer.is_server():
 		return

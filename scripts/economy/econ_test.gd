@@ -381,6 +381,18 @@ func _econ_test() -> void:
 				arena._put_in_seat(77, spare, "helm")
 				econ.step(0.0)
 				_check(arena.crew[77].ship == spare and not econ.parked.has(spare), "they take a parked spare ship")
+				# The host takes one through the yard panel's own path (rpc_id to
+				# itself; QA r6: "RPC on yourself is not allowed").
+				var spare2: int = econ.spare_for(0)
+				var had: bool = arena.crew.has(1)
+				var keep: Dictionary = arena.crew.get(1, {}).duplicate()
+				arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": c.walk, "hp": 100.0, "dead": 0.0, "carry": 0}
+				arena.request_seat.rpc_id(1, spare2, "helm")
+				_check(spare2 != 0 and arena.crew[1].ship == spare2, "the host takes a spare from the yard panel too")
+				if had:
+					arena.crew[1] = keep
+				else:
+					arena.crew.erase(1)
 				_finish()
 			elif t - _t0 > 30.0:
 				_check(false, "a player who lost their ship respawns inside the base")
