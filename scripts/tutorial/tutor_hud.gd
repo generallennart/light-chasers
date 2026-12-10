@@ -403,6 +403,16 @@ func _process(delta: float) -> void:
 	var w := clampf(right - left, 360.0, CARD_W)
 	_card.size = Vector2(w, 0)
 	_card.position = Vector2(clampf((left + right - w) * 0.5, 8.0, vp.x - w - 8.0), 14)
+	if right - left < 360.0 and ctl:
+		# The top band is too narrow (target window open on a small screen):
+		# the card drops under the globe and the SUPPLY strip, left side.
+		var y := 14.0
+		for n in [ctl.get("_globe"), ctl.get("supply_bars")]:
+			if n and (n as Control).visible:
+				y = maxf(y, (n as Control).get_global_rect().end.y + 10.0)
+		w = clampf(right - 24.0, 360.0, CARD_W)
+		_card.size = Vector2(w, 0)
+		_card.position = Vector2(12.0, y)
 	# The game's own notices (pings, scouting, lock lost) go under the card.
 	if ctl and ctl.get("_notice") and _card.visible:
 		ctl._notice.offset_top = maxf(ctl._notice.offset_top, _card.position.y + _card.size.y + 10.0)

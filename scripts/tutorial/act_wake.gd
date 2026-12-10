@@ -207,9 +207,9 @@ func _put_aboard() -> void:
 	var me := my_ship()
 	if me == null:
 		return
-	# Wake up in the cockpit room: away from the extinguisher, so the first
-	# prompt you see is the one the card talks about.
-	var start: Vector3i = Interior.nearest_walkable(me, Vector3i(me.cells[first_part(me, "helm")]))
+	# Wake up beside the broken thruster: the first prompt you see is the one
+	# the card asks for (the walk step still makes you move about).
+	var start: Vector3i = Interior.nearest_walkable(me, Vector3i(me.cells[_thruster()]))
 	arena._put_on_foot(1, me.ship_id, Interior.tile_center(start))
 	ctl().teleport(Interior.tile_center(start))
 	arena._sync_crew.rpc(arena.crew)
