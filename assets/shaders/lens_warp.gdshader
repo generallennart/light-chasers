@@ -1,0 +1,35 @@
+shader_type spatial;
+// Weak gravitational lensing round a massive body (art thread, G: "make
+// sure space warps a bit too"): a camera-facing quad that shows the
+// background as a point-mass lens would, source = image * (1 - rE^2/b^2).
+// The body itself (opaque, drawn before) covers the middle.
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
+uniform float einstein = 0.3;   // Einstein radius as a fraction of the quad radius
+uniform float body = 0.2;       // the body's radius, same units
+
+varying vec3 v_centre;
+void vertex() {
+	float s = length(MODEL_MATRIX[0].xyz);
+	v_centre = MODEL_MATRIX[3].xyz;
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(s, 0, 0, 0), vec4(0, s, 0, 0), vec4(0, 0, s, 0), vec4(0, 0, 0, 1));
+}
+
+void fragment() {
+	vec2 c = UV * 2.0 - 1.0;
+	float b = length(c);
+	if (b > 1.0 || b < body * 0.98) discard;
+	vec4 cc = PROJECTION_MATRIX * VIEW_MATRIX * vec4(v_centre, 1.0);
+	vec2 cuv = cc.xy / cc.w * 0.5 + 0.5;
+	float k = 1.0 - einstein * einstein / max(b * b, 1e-4);
+	// Fade the bend to nothing at the quad's edge so no seam shows.
+	// Start the bend a little off the limb, so the body itself is never
+	// sampled and smeared, and fade it to nothing at the quad's edge.
+	k = mix(1.0, k, smoothstep(body * 1.12, body * 1.5, b) * (1.0 - smoothstep(0.55, 1.0, b)));
+	vec2 suv = cuv + (SCREEN_UV - cuv) * k;
+	vec3 col = textureLod(screen_tex, clamp(suv, vec2(0.001), vec2(0.999)), 0.0).rgb;
+	ALBEDO = col;
+	ALPHA = 1.0 - smoothstep(0.5, 0.95, b);
+}

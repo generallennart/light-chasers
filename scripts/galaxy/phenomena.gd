@@ -99,6 +99,28 @@ const BOSON_POWER := 20.0          # shield HP/s per arc refilled inside a boson
 const BOSON_R := 3000.0            # boson star: radius of its (invisible) mass
 const BOSON_G := 3.0               # m/s^2 at that radius, linear inside
 
+# --- Relativity near holes (G 2026-12-10 13:15: "really get into the papers") ---
+# Spin chi (a/M) per hole kind. The horizon r+ = st.kill, so M = r+ / (1 +
+# sqrt(1 - chi^2)). Merged remnants spin ~0.69 (GW150914 measured 0.67).
+# Jets need a fast spinner (Blandford-Znajek).
+const HOLE_SPIN := {"blackhole": 0.7, "microquasar": 0.95, "devourer": 0.6, "lone_bh": 0.9,
+	"binary_bh": 0.3, "merging_bh": 0.3, "white_hole": 0.5}
+const MERGED_SPIN := 0.69
+const PBH_SPIN := 0.2
+const LENS_REACH := 14.0           # bend shots within this many M of a hole
+const INFALL_TIME := 24.0          # s of proper time horizon -> singularity, falling freely (game-scaled pi*M)
+const INFALL_THRUST_COST := 2.5    # burning at full thrust uses proper time this much faster (Lewis & Kwan 2007)
+const INFALL_SPEED_REF := 80.0     # m/s: diving in this fast leaves half the time
+const ERGO_DRAG := 30.0            # m/s^2 frame dragging at the ergosphere (falls as (2M/r)^3)
+const WHITE_BLAST := 140.0         # m/s: a white hole throws back what reaches its horizon
+const WHITE_BURN := 60.0          # HP to the facing parts (blueshifted light piled at the horizon)
+const JET_SHEATH := 4.0            # x JET_RADIUS: the hot cocoon around a jet
+const JET_SHEATH_SHIELD := 80.0    # shield HP/s drained in the sheath
+const JET_PUSH := 25.0             # m/s^2 along the jet inside the sheath (ram pressure)
+const JET_LOBE_R := 1400.0         # radio lobe at each jet's end (the terminal shock)
+const JET_LOBE_SHIELD := 12.0
+const JET_LOBE_DRAG := 0.4
+
 var galaxy: Node
 var arena: Node
 var _t: Dictionary = {}            # ship_id -> tick timer
@@ -511,8 +533,8 @@ func step(delta: float) -> void:
 		var s: Dictionary = galaxy.system(sys)
 		var local: Vector3 = ship.global_position - s.offset
 		_step_forces(ship, s, local, delta)
-		if not ship.alive:
-			continue
+		if not ship.alive or ship.has_meta("infall"):
+			continue   # inside a horizon only the fall itself counts
 		var t: float = _t.get(id, randf() * TICK) - delta
 		if t <= 0.0:
 			t += TICK
@@ -526,9 +548,13 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	var t: Dictionary = ST.T[s.type]
 	var fx: Array = effects(s)
 	var d := local.length()
+	if _step_holes(ship, s, delta):
+		return
 	for sp in stars(s):
 		var st: Dictionary = sp[1]
 		var dd: float = ship.global_position.distance_to(sp[0])
+		if st.kind in ["hole", "white_hole"]:
+			continue   # horizons: _step_holes
 		if st.kind != "gas" and dd < st.kill + ship.radius * 0.5:
 			if st.kind == "hole":
 				_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, st.kill, 0))
@@ -574,11 +600,29 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				continue
 			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0), delta)
 	if "jets" in fx and d > 1.0:
-		for jd in jet_dirs(s, d / Gen.radius_of(s)):
+		var R := Gen.radius_of(s)
+		for jd in jet_dirs(s, d / R):
 			var along: float = local.dot(jd)
-			if along > 0.0 and (local - jd * along).length() < JET_RADIUS + ship.radius:
+			if along <= 0.0:
+				continue
+			var off: float = (local - jd * along).length()
+			# The beam itself: relativistic plasma, nothing survives it.
+			if off < JET_RADIUS + ship.radius:
 				_destroy(ship, "was vaporised by a relativistic jet", "jet_hit")
 				return
+			# Its cocoon (hot shocked plasma around the beam): shields burn
+			# off and the flow shoves you outward along it.
+			if off < JET_RADIUS * JET_SHEATH:
+				var k := 1.0 - (off - JET_RADIUS) / (JET_RADIUS * (JET_SHEATH - 1.0))
+				ship.velocity += jd * JET_PUSH * k * delta
+				_drain_shields(ship, JET_SHEATH_SHIELD * k * delta)
+		# Where each jet rams the gas at the edge: a glowing lobe behind the
+		# terminal shock (radio lobes, hotspots): drag and radiation.
+		for k in 2:
+			var tip: Vector3 = PhenomenaArt.jet_dir_at(s, clock(), 0.92, k) * R * 0.92
+			if local.distance_to(tip) < JET_LOBE_R:
+				ship.velocity *= 1.0 - JET_LOBE_DRAG * delta
+				_drain_shields(ship, JET_LOBE_SHIELD * delta)
 	# Gas: the brown dwarf's body and gas giants.
 	var st0 := Gen.star_of(s)
 	if st0.kind == "gas":
@@ -595,9 +639,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
 			var d2 := to2.length()
 			if d2 < float(f.kill) + ship.radius * 0.5:
-				_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, f.kill, 0))
-				_destroy(ship, "fell into a %s" % ("primordial black hole" if f.kind == "primordial_bh" else "wandering black hole"), "lost_in_pbh")
-				return
+				return   # past its horizon: _step_holes runs the fall
 			if d2 < f.radius:
 				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
 		if f.kind == "rogue_planet" and not _anchored(ship):
@@ -1394,3 +1436,191 @@ func alert(sys: int) -> Dictionary:
 	if a.is_empty() or Time.get_ticks_msec() / 1000.0 > float(a.until):
 		return {}
 	return a
+
+# --- Relativity near holes -----------------------------------------------------------
+
+## Holes in a system now: [{pos (world), M, chi, axis, horizon, white, ph_pro,
+## ph_retro}]. Spin axis = the accretion disc's normal (jets fire along it).
+func holes(s: Dictionary) -> Array:
+	var out: Array = []
+	for sp in stars(s):
+		var st: Dictionary = sp[1]
+		if st.kind != "hole" and st.kind != "white_hole":
+			continue
+		var chi: float = HOLE_SPIN.get(s.type, 0.6)
+		if st.binary > 0.0 and merged(s):
+			chi = MERGED_SPIN
+		out.append(_hole(sp[0], float(st.kill), chi, hole_axis(s), st.kind == "white_hole"))
+	for f in s.features:
+		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
+			out.append(_hole(s.offset + Gen.feature_pos(f, clock()), float(f.kill), PBH_SPIN, Vector3.UP, false))
+	# Neutron stars are nearly as compact (R ~ 2.5-3 Schwarzschild radii):
+	# they bend light and shots too, without a horizon (the star is solid).
+	if ST.family_of(s.type) == "neutron_star":
+		var st := Gen.star_of(s)
+		var ns := _hole(s.offset, float(st.r), 0.1, Vector3.UP, false)
+		ns.M = float(st.r) / 1.2
+		ns.ph_pro = 3.0 * ns.M * 0.95
+		ns.ph_retro = 3.0 * ns.M * 1.05
+		ns["solid"] = true
+		out.append(ns)
+	return out
+
+
+var _holes_cache: Dictionary = {}   # sys -> [frame, holes]
+func holes_cached(sys: int) -> Array:
+	var f := Engine.get_process_frames()
+	var c: Array = _holes_cache.get(sys, [-1, []])
+	if c[0] != f:
+		c = [f, holes(galaxy.system(sys))]
+		_holes_cache[sys] = c
+	return c[1]
+
+
+func _hole(pos: Vector3, horizon: float, chi: float, axis: Vector3, white: bool) -> Dictionary:
+	var m := horizon / (1.0 + sqrt(1.0 - chi * chi))
+	# Equatorial photon orbits (Bardeen 1972): r = 2M (1 + cos(2/3 acos(-+chi))).
+	var pro := 2.0 * m * (1.0 + cos(2.0 / 3.0 * acos(-chi)))
+	var retro := 2.0 * m * (1.0 + cos(2.0 / 3.0 * acos(chi)))
+	return {"pos": pos, "M": m, "chi": chi, "axis": axis, "horizon": horizon, "white": white, "ph_pro": pro, "ph_retro": retro}
+
+
+## The spin axis: the disc's normal. Microquasar jets precess, and the
+## disc with them (SS 433); every other hole spins about +Y.
+func hole_axis(s: Dictionary) -> Vector3:
+	if "jets" in ST.T[s.type].effects:
+		return PhenomenaArt.jet_dir_at(s, clock(), 0.0, 0)
+	return Vector3.UP
+
+
+## Moves a shot one step past any holes: shots follow the path light takes
+## (null geodesics; the shape does not depend on the shot's speed), bend
+## more on the side that turns against the spin (retrograde) and less on the
+## prograde side, are pulled sideways by frame dragging, and are swallowed
+## at a black hole's horizon. A white hole throws them back out.
+## Returns [pos, vel, swallowed].
+func advance_shot(pos: Vector3, vel: Vector3, delta: float) -> Array:
+	var sys: int = galaxy.system_of(pos)
+	var hs := holes_cached(sys)
+	var speed := vel.length()
+	var near := false
+	for h in hs:
+		if pos.distance_to(h.pos) < float(h.M) * LENS_REACH:
+			near = true
+	if not near or speed < 0.01:
+		return [pos + vel * delta, vel, false]
+	var steps := 1
+	for h in hs:
+		var r: float = pos.distance_to(h.pos)
+		steps = maxi(steps, ceili(speed * delta / maxf(r * 0.05, 5.0)))
+	steps = mini(steps, 40)
+	var dt := delta / steps
+	var p := pos
+	var v := vel
+	for k in steps:
+		var a := Vector3.ZERO
+		for h in hs:
+			var rv: Vector3 = p - h.pos
+			var r := rv.length()
+			if r < float(h.horizon):
+				if h.white:
+					v = rv.normalized() * speed   # re-emitted outward
+					continue
+				return [p, v, true]
+			if r > float(h.M) * LENS_REACH:
+				continue
+			var hv: Vector3 = rv.cross(v)
+			var h2 := hv.length_squared() / (speed * speed)   # per unit speed: shape only
+			var c: float = (hv.normalized()).dot(h.axis) if hv.length() > 0.001 else 0.0
+			# Effective mass: the photon sphere sits at 3 M_eff, which is
+			# r_pro on the prograde side and r_retro on the retrograde side.
+			var m_eff: float = lerpf(float(h.ph_retro), float(h.ph_pro), (c + 1.0) * 0.5) / 3.0
+			a += -3.0 * m_eff * h2 * rv / pow(r, 5.0) * speed * speed
+			# Frame dragging (gravitomagnetic): a sideways push along the spin.
+			var j: float = float(h.chi) * float(h.M) * float(h.M)
+			a += (h.axis as Vector3).cross(rv / r) * 2.0 * j / (r * r * r) * speed * speed * 0.5
+		v = (v + a * dt).normalized() * speed
+		p += v * dt
+	return [p, v, false]
+
+
+## Host, every frame, for a ship near a hole: frame dragging in the
+## ergosphere; past a black hole's horizon, the fall (see _infall); at a
+## white hole's horizon, thrown back out burning. Returns true if handled.
+func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
+	if ship.has_meta("infall"):
+		_infall(ship, delta)
+		return true
+	for h in holes(s):
+		if h.get("solid", false):
+			continue   # neutron stars: lensing only; the corona handles the rest
+		var rv: Vector3 = ship.global_position - h.pos
+		var r := rv.length()
+		if r < 1.0:
+			continue
+		var m: float = h.M
+		if r < 4.0 * m:
+			ship.velocity += (h.axis as Vector3).cross(rv / r) * ERGO_DRAG * float(h.chi) * pow(2.0 * m / r, 3.0) * delta
+		if r < float(h.horizon) + ship.radius * 0.5:
+			if h.white:
+				# Violent and irregular (vision): a lopsided kick, a tumble,
+				# never a clean bounce; matter streams out unevenly.
+				var out_dir: Vector3 = (rv / r + Vector3(randf_range(-0.5, 0.5), randf_range(-0.5, 0.5), randf_range(-0.5, 0.5))).normalized()
+				if out_dir.dot(rv / r) < 0.3:
+					out_dir = (rv / r).lerp(out_dir, 0.5).normalized()
+				ship.velocity = out_dir * WHITE_BLAST * randf_range(0.7, 1.6)
+				ship.ang_velocity += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 1.2
+				ship.global_position = h.pos + rv / r * (float(h.horizon) + ship.radius + 20.0)
+				ship.set_meta("last_harm", "was thrown back by the white hole's horizon")
+				_hit_facing(ship, h.pos, 3, WHITE_BURN)
+				ship._check_destroyed(arena)
+				_fx.rpc(3, ship.global_position, Vector3(150.0, 0, 0))
+				return true
+			_start_infall(ship, h)
+			return true
+	return false
+
+
+## Past the horizon (G: "you enter it like some portal and keep going"):
+## nothing ends at once. The ship keeps falling for INFALL_TIME of its own
+## time, minus what a fast dive costs; every burn, in ANY direction, only
+## shortens it (the longest life inside is a free fall; Lewis & Kwan 2007,
+## "No way back"). r shrinks every frame; shots cannot climb out.
+func _start_infall(ship: Node, h: Dictionary) -> void:
+	var into: float = maxf(0.0, -ship.velocity.dot((ship.global_position - h.pos).normalized()))
+	var total: float = INFALL_TIME / (1.0 + into / INFALL_SPEED_REF)
+	ship.set_meta("infall", {"c": h.pos, "left": total, "total": total, "horizon": h.horizon, "axis": h.axis, "chi": h.chi, "told": 0})
+	_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, h.horizon, 0))   # outside: the frozen image
+	_fx.rpc(9, h.pos, Vector3(ship.ship_id, total, h.horizon))             # inside: the fall
+	arena.log_event("horizon", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(total, 0.1)})
+	_tell_ship(ship, "EVENT HORIZON", "Past the horizon: every way now leads inward. %d s left. Any burn, in any direction, only shortens it." % int(total))
+
+
+func _infall(ship: Node, delta: float) -> void:
+	var f: Dictionary = ship.get_meta("infall")
+	var helm: Dictionary = ship.inputs.get("helm", {})
+	var burn: float = clampf((helm.get("move", Vector3.ZERO) as Vector3).length(), 0.0, 1.0)
+	f.left -= delta * (1.0 + INFALL_THRUST_COST * burn)
+	var rv: Vector3 = ship.global_position - f.c
+	var dir: Vector3 = rv.normalized() if rv.length() > 0.01 else Vector3.UP
+	# Dragged around with the spin while r shrinks: space itself falls in.
+	dir = dir.rotated(f.axis, float(f.chi) * delta * 0.6)
+	var r: float = float(f.horizon) * clampf(float(f.left) / float(f.total), 0.0, 1.0)
+	ship.global_position = f.c + dir * r
+	ship.velocity = -dir * float(f.horizon) / float(f.total)
+	var mark := int(f.left / 5.0)
+	if mark != int(f.told) and f.left > 0.0:
+		f.told = mark
+		_tell_ship(ship, "EVENT HORIZON", "%d s to the singularity%s" % [int(f.left), " (burning shortens it)" if burn > 0.1 else ""])
+	ship.set_meta("infall", f)
+	if f.left <= 0.0:
+		ship.remove_meta("infall")
+		_destroy(ship, "was stretched apart at the singularity", "singularity")
+
+
+func _tell_ship(ship: Node, title: String, text: String) -> void:
+	for peer in arena.crew:
+		var c = arena.crew[peer]
+		if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
+			arena._tile_notice_to(peer, title, text)
+

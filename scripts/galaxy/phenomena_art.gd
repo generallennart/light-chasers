@@ -90,11 +90,15 @@ static func centre(s: Dictionary) -> Node3D:
 		"hole":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id) * 2 + k)
+					var one := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id) * 2 + k, false, s.type)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
-				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id)))
+				var orbit := 0.0
+				for f in s.features:
+					if f.kind == "companion":
+						orbit = float(f.orbit) * 0.6
+				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit))
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
 			if "jets" in t.effects:
 				# Relativistic jets out of the disc's poles (set_jets aims them
@@ -110,18 +114,36 @@ static func centre(s: Dictionary) -> Node3D:
 						jm.set_shader_parameter("sheath", sh)
 						jm.set_shader_parameter("radius", Phenomena.JET_RADIUS)
 						jm.set_shader_parameter("seed", float(k * 7 + int(s.id) % 11))
-						jm.set_shader_parameter("hole_rs", float(st.r))
+						jm.set_shader_parameter("hole_rs", 2.0 * float(st.kill) / (1.0 + sqrt(1.0 - pow(float(Phenomena.HOLE_SPIN.get(s.type, 0.6)), 2.0))))
 						jm.render_priority = 1   # after the hole, so its shadow shows through
 						jet.material_override = jm
 						jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						root.add_child(jet)
+				# Where each jet rams the gas: a terminal hotspot and a lumpy
+				# lobe swept back along it (W50-like "ears"), placed by set_jets
+				# on Phenomena's lobe (JET_LOBE_R at 0.92 of the jet).
+				for k in 2:
+					var lq := QuadMesh.new()
+					lq.size = Vector2(2, 2)
+					var lobe := MeshInstance3D.new()
+					lobe.name = "Lobe%d" % k
+					lobe.mesh = lq
+					var lm := ShaderMaterial.new()
+					lm.shader = JET_LOBE
+					lm.set_shader_parameter("seed", float(k * 13 + int(s.id) % 17))
+					lobe.material_override = lm
+					lobe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					lobe.scale = Vector3.ONE * Phenomena.JET_LOBE_R * 2.2
+					lobe.extra_cull_margin = Phenomena.JET_LOBE_R * 3.0
+					root.add_child(lobe)
 				set_jets(root, s, 0.0, Gen.radius_of(s))
 		"white_hole":
-			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true))
-			var wg := glow(float(st.r) * 0.3, float(st.kill) * 2.2, Color(0.85, 0.92, 1.0), 0.45)
-			(wg.material_override as ShaderMaterial).set_shader_parameter("rays", 0.35)
+			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true, s.type))
+			# A soft blue-white bloom; the outflow itself is in the shader
+			# (no straight streamers: G 13:15 "so euclidean and organized").
+			var wg := glow(float(st.r) * 0.3, float(st.kill) * 2.6, Color(0.8, 0.88, 1.0), 0.3)
+			(wg.material_override as ShaderMaterial).set_shader_parameter("rays", 0.0)
 			root.add_child(wg)
-			root.add_child(ejecta(float(st.kill), float(st.heat), int(s.id)))
 	if s.type == "boson":
 		var bs := MeshInstance3D.new()
 		bs.name = "BosonStar"
@@ -159,25 +181,59 @@ const DUST_SPIRAL := preload("res://assets/shaders/dust_spiral.gdshader")
 const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 
 
-## A black hole with a lensed, swirling accretion disc (black_hole.gdshader):
-## r = horizon, kill = point of no return (disc inner edge), heat = disc edge.
-## Local XZ is the disc plane.
-static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false) -> Node3D:
+## A black hole with a lensed, swirling accretion disc (black_hole.gdshader).
+## Matches the gameplay model (Phenomena.holes): the horizon is `kill`, the
+## mass M = kill / (1 + sqrt(1 - chi^2)), the spin chi by system type. The
+## disc's inner edge sits at the ISCO, its size depends on how well fed the
+## hole is (G 13:15: "differently sized as is realistic"). Local XZ is the
+## disc plane = the spin axis is local +Y (set_jets tilts a microquasar's).
+## Disc outer edge by type, in units of the gameplay heat band: a well-fed
+## devourer has a big bright disc, a starved lone hole only a faint hot
+## ring. Never past ~0.6 of a companion's orbit (its Roche lobe would cut it).
+const DISC_HEAT := {"blackhole": 2.6, "devourer": 3.0, "microquasar": 2.0, "lone_bh": 0.0, "binary_bh": 1.3}
+const DISC_GLOW := {"lone_bh": 0.55, "binary_bh": 0.85}
+
+
+static func isco(chi: float) -> float:
+	var z1 := 1.0 + pow(1.0 - chi * chi, 1.0 / 3.0) * (pow(1.0 + chi, 1.0 / 3.0) + pow(maxf(1.0 - chi, 0.0), 1.0 / 3.0))
+	var z2 := sqrt(3.0 * chi * chi + z1 * z1)
+	return 3.0 + z2 - sqrt(maxf((3.0 - z1) * (3.0 + z1 + 2.0 * z2), 0.0))
+
+
+static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false, type := "", max_r := 0.0) -> Node3D:
 	var n := Node3D.new()
 	n.name = "BlackHole"
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
-	var reach := heat / r * 1.8
+	var chi: float = 0.5 if white else float(Phenomena.HOLE_SPIN.get(type, 0.6))
+	var root1 := sqrt(1.0 - chi * chi)
+	var mass := kill / (1.0 + root1)
+	var pro := 2.0 * (1.0 + cos(2.0 / 3.0 * acos(-chi)))
+	var retro := 2.0 * (1.0 + cos(2.0 / 3.0 * acos(chi)))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 31 + 7
+	var d_out: float = heat * float(DISC_HEAT.get(type, 1.3)) * rng.randf_range(0.8, 1.2)
+	if max_r > 0.0:
+		d_out = minf(d_out, max_r)
+	d_out = maxf(d_out / mass, isco(chi) * 1.7)
+	if white:
+		d_out = heat * 1.6 / mass   # how far the outflow carries before it fades
+	var reach := maxf(d_out * 1.35, 30.0)   # wide enough for the lens to fade out gently
 	var m := ShaderMaterial.new()
 	m.shader = BLACK_HOLE
-	m.set_shader_parameter("rs", r)
-	m.set_shader_parameter("disc_in", kill * 0.9 / r)
-	m.set_shader_parameter("disc_out", heat / r)
+	m.set_shader_parameter("rs", mass)
+	m.set_shader_parameter("chi", chi)
+	m.set_shader_parameter("horizon", 1.0 + root1)
+	m.set_shader_parameter("ph_pro", pro)
+	m.set_shader_parameter("ph_retro", retro)
+	m.set_shader_parameter("disc_in", (1.0 + root1) * 1.3 if white else isco(chi))
+	m.set_shader_parameter("lens_reach", Phenomena.LENS_REACH)
+	m.set_shader_parameter("disc_out", d_out)
 	m.set_shader_parameter("reach", reach)
-	m.set_shader_parameter("kill_line", kill / r)
 	m.set_shader_parameter("seed", float(seed % 97))
+	m.set_shader_parameter("brightness", 2.2 * float(DISC_GLOW.get(type, 1.0)))
 	if white:
 		# White hole: matter streams OUT, blue-white, spinning the other way.
 		m.set_shader_parameter("white", true)
@@ -186,16 +242,15 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 		m.set_shader_parameter("spin", -0.35)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.scale = Vector3.ONE * reach * r
-	# A slight tilt so the disc never sits exactly edge-on to the plane.
-	mi.rotation = Vector3(deg_to_rad(8.0 + float(seed % 7)), float(seed % 13) * 0.4, deg_to_rad(-6.0))
-	mi.extra_cull_margin = reach * r
+	mi.scale = Vector3.ONE * reach * mass
+	mi.extra_cull_margin = reach * mass
 	n.add_child(mi)
 	return n
 
 
 const LIGHT_BEAM := preload("res://assets/shaders/light_beam.gdshader")
 const JET := preload("res://assets/shaders/jet.gdshader")
+const JET_LOBE := preload("res://assets/shaders/jet_lobe.gdshader")
 const TIDAL := preload("res://assets/shaders/tidal_stream.gdshader")
 
 
@@ -203,20 +258,35 @@ const TIDAL := preload("res://assets/shaders/tidal_stream.gdshader")
 ## stream round into the partner's disc and, for a doomed one, stretch the
 ## star toward the hole as the tides take it apart. fp = its position from
 ## the centre; disc_r = the partner's disc edge.
-static func update_companion(n: Node3D, f: Dictionary, fp: Vector3, now: float, disc_r: float) -> void:
+static func update_companion(n: Node3D, f: Dictionary, fp: Vector3, now: float, disc_r: float, centre: Node3D = null) -> void:
 	if fp.length() < 1.0:
 		return
 	var e1 := fp.normalized()   # hole -> star
-	var e2 := Vector3(-e1.z, 0.0, e1.x) * (1.0 if float(f.get("w", 1.0)) >= 0.0 else -1.0)
+	# Round 3 (G 13:15: what the hole drains must "allign with the disc"):
+	# the stream winds in the disc's own sense and settles into its plane at
+	# its outer rim, so read the live disc (a microquasar's precesses).
+	var dn := Vector3.UP
+	var bh := centre.get_node_or_null("BlackHole") if centre else null
+	if bh and bh.get_child_count() > 0:
+		var q := bh.get_child(0) as MeshInstance3D
+		dn = q.basis.y.normalized()
+		var mat := q.material_override as ShaderMaterial
+		disc_r = float(mat.get_shader_parameter("disc_out")) * float(mat.get_shader_parameter("rs"))
+	var e2 := dn.cross(e1)
+	if e2.length() < 0.05:
+		e2 = Vector3(-e1.z, 0.0, e1.x)
+	e2 = e2.normalized()
 	var stream := n.get_node_or_null("Stream") as MeshInstance3D
 	if stream and stream.visible:
 		var m := stream.material_override as ShaderMaterial
 		m.set_shader_parameter("hole", -fp)
 		m.set_shader_parameter("e2", e2)
-		# Doomed stars swing far round; a feeding one drops into the outer disc.
+		m.set_shader_parameter("disc_n", dn)
+		# Doomed stars swing far round; a feeding one lands on the outer rim
+		# (the hot spot where the stream hits the disc) and winds in.
 		var doomed: bool = f.get("doomed", false)
-		m.set_shader_parameter("r_end", maxf(disc_r * (0.85 if doomed else 0.55), float(f.radius)))
-		m.set_shader_parameter("sweep", 3.6 if doomed else 1.7)
+		m.set_shader_parameter("r_end", maxf(disc_r * (0.75 if doomed else 0.92), float(f.radius)))
+		m.set_shader_parameter("sweep", 3.6 if doomed else 1.9)
 	if f.get("doomed", false) and n.get_child_count() > 0:
 		# Tidal stretch: the star pulls into an egg pointing at the hole.
 		var doom := clampf(now / maxf(float(f.get("t_end", 1.0)), 1.0), 0.0, 1.0)
@@ -271,6 +341,14 @@ static func set_jets(cn: Node3D, s: Dictionary, clock: float, R: float) -> void:
 			m.set_shader_parameter("phase", ph)
 			m.set_shader_parameter("lag", JET_LAG)
 			m.set_shader_parameter("len", R)
+	# Lobes ride the jets' far ends (same spot as Phenomena's lobe hazard);
+	# the hotspot sits a lobe-radius further out, at the shock.
+	for k in 2:
+		var lobe := cn.get_node_or_null("Lobe%d" % k) as MeshInstance3D
+		if lobe:
+			var dk := jet_dir_at(s, clock, 0.92, k)
+			lobe.position = dk * R * 0.92 + dk * Phenomena.JET_LOBE_R * 0.1
+			(lobe.material_override as ShaderMaterial).set_shader_parameter("jet_dir", dk)
 	# The inner disc sits square to the jets and wobbles with them.
 	var bh := cn.get_node_or_null("BlackHole")
 	if bh and bh.get_child_count() > 0:
@@ -413,6 +491,8 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 	body.scale = Vector3.ONE * r
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(body)
+	# Space bends a little round a star (stars behind it slide off its limb).
+	n.add_child(lens_warp(r, r * 3.2, r * 0.4))   # slight: shots there fly straight (vision rule)
 	# Weather: prominence loops that hang, drain and erupt (deep red plasma,
 	# hotter stars a paler orange).
 	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else col.lerp(Color(1.0, 0.55, 0.4), 0.35)
@@ -430,6 +510,30 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
 		n.add_child(hb)
 	return n
+
+
+const LENS := preload("res://assets/shaders/lens_warp.gdshader")
+
+
+## Space bending round a massive body of radius r: background stars and
+## anything behind slide outward near its edge (weak lensing, art).
+static func lens_warp(r: float, reach: float, einstein: float) -> MeshInstance3D:
+	if _glow_quad == null:
+		_glow_quad = QuadMesh.new()
+		_glow_quad.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.name = "LensWarp"
+	mi.mesh = _glow_quad
+	var m := ShaderMaterial.new()
+	m.shader = LENS
+	m.set_shader_parameter("einstein", einstein / reach)
+	m.set_shader_parameter("body", r / reach)
+	m.render_priority = -1   # under the glows, which draw on top unbent
+	mi.material_override = m
+	mi.scale = Vector3.ONE * reach
+	mi.extra_cull_margin = reach
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## Soft light round a body of radius r, reaching `reach` (camera-facing, no rim).
@@ -806,6 +910,19 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			arena._flash(a, Color(1.0, 0.75, 0.4, 0.6), b.x, 1.0)
 		8:  # a ship crossing a horizon (b.x = ship id, b.y = hole radius)
 			frozen_infaller(arena, int(b.x), a)
+		9:  # a ship past the horizon (a = hole, b = ship id, seconds, horizon):
+			# its own crew sees the fall from inside (InfallView).
+			var me: Dictionary = arena.crew.get(arena.multiplayer.get_unique_id(), {})
+			var mine: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
+			var sh = arena.ships.get(int(b.x))
+			if mine == int(b.x) and sh != null and is_instance_valid(sh):
+				var chi := 0.7
+				var axis := Vector3.UP
+				for h in ph.holes_cached(ph.galaxy.system_of(a)) if ph.has_method("holes_cached") else []:
+					if (h.pos as Vector3).distance_to(a) < 1.0:
+						chi = float(h.chi)
+						axis = h.axis
+				InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
 
 
 ## Easter egg (G): seen from outside, a ship falling into a black hole never
@@ -957,9 +1074,52 @@ static func anomaly_pocket(radius: float, seed: int, tint := Color(0.35, 0.45, 0
 
 ## A passage mouth: glowing white fog you can see through the murk, with a
 ## slow swirl inside. Faces local +Z (and -Z): readable from both sides.
-static func anomaly_portal(radius: float, seed := 0, beacon := false) -> Node3D:
+static func anomaly_portal(radius: float, seed := 0, beacon := false, kind := "") -> Node3D:
 	var root := Node3D.new()
 	root.name = "AnomalyPortal"
+	# Behind the mouth (local -Z, into the wall) a twisting tunnel shows it
+	# leads somewhere. kind "stairs" (exit_only: you come straight back out,
+	# G's endless stairs): the mouth repeats, smaller and turned, down a
+	# tunnel that never ends. kind "funnel": one of a pair of sibling mouths.
+	var tunnel_len := radius * (14.0 if kind == "stairs" else 6.0)
+	var tm := CylinderMesh.new()
+	tm.top_radius = radius * 0.95
+	tm.bottom_radius = radius * (0.08 if kind == "stairs" else 0.45)
+	tm.height = tunnel_len
+	tm.cap_top = false
+	tm.cap_bottom = false
+	tm.radial_segments = 32
+	tm.rings = 12
+	var tube := MeshInstance3D.new()
+	tube.mesh = tm
+	tube.rotation.x = -PI / 2.0   # cylinder axis Y -> local -Z
+	tube.position = Vector3(0, 0, -tunnel_len * 0.5)
+	var tmat := ShaderMaterial.new()
+	tmat.shader = TUNNEL
+	tmat.set_shader_parameter("seed", float(seed % 37))
+	tmat.set_shader_parameter("twist", 3.5 if kind == "stairs" else (1.2 if kind == "funnel" else 2.0))
+	tmat.set_shader_parameter("strength", 0.55)
+	tube.material_override = tmat
+	tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(tube)
+	if kind == "stairs":
+		for k in range(1, 6):
+			var f := pow(0.62, k)
+			var echo := MeshInstance3D.new()
+			var eq := QuadMesh.new()
+			eq.size = Vector2(2, 2)
+			echo.mesh = eq
+			var em := ShaderMaterial.new()
+			em.shader = VORTEX
+			em.set_shader_parameter("col_a", Vector3(0.75, 0.85, 1.0) * 0.7)
+			em.set_shader_parameter("col_b", Vector3(1.0, 1.0, 1.0))
+			em.set_shader_parameter("intensity", 0.55 * (1.0 - 0.13 * k))
+			echo.material_override = em
+			echo.scale = Vector3.ONE * radius * f
+			echo.position = Vector3(0, 0, -tunnel_len * (1.0 - f) * 0.9)
+			echo.rotation.z = 0.5 * k
+			echo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(echo)
 	# Beacon throats (shortest way to a jump gate) burn warm gold.
 	var lc := Color(1.0, 0.85, 0.55) if beacon else Color(0.92, 0.96, 1.0)
 	root.add_child(glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9))
@@ -1020,6 +1180,49 @@ static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
 
 
 const WRAP_FLASH := preload("res://assets/shaders/wrap_flash.gdshader")
+const TANGLE_WARP := preload("res://assets/shaders/tangle_warp.gdshader")
+const TUNNEL := preload("res://assets/shaders/tunnel.gdshader")
+
+
+## Tangled space: the curved-hollow look for the camera's hollow (call each
+## frame; curve "flat" | "hyperbolic" | "spherical", rho = distance from the
+## hollow centre / its radius). Eases in and out; frees itself when flat.
+static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6, 0.8, 0.7)) -> void:
+	var layer := host.get_node_or_null("TangleLens") as CanvasLayer
+	var want := {"hyperbolic": 1, "spherical": 2}.get(curve, 0) as int
+	if layer == null:
+		if want == 0:
+			return
+		layer = CanvasLayer.new()
+		layer.name = "TangleLens"
+		layer.layer = 0
+		var rect := ColorRect.new()
+		rect.name = "R"
+		rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = TANGLE_WARP
+		rect.material = m
+		layer.add_child(rect)
+		layer.set_meta("amount", 0.0)
+		host.add_child(layer)
+	var m := (layer.get_node("R") as ColorRect).material as ShaderMaterial
+	var amt: float = layer.get_meta("amount", 0.0)
+	var dt := host.get_process_delta_time()
+	if want == 0:
+		amt = maxf(amt - dt / 1.2, 0.0)
+	else:
+		amt = minf(amt + dt / 1.2, 1.0)
+		m.set_shader_parameter("curve", want)
+	layer.set_meta("amount", amt)
+	if want == 0 and amt <= 0.0:
+		layer.queue_free()
+		return
+	var vp := host.get_viewport().get_visible_rect().size
+	m.set_shader_parameter("rho", clampf(rho, 0.0, 1.0))
+	m.set_shader_parameter("amount", amt)
+	m.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
+	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 
 
 ## Passing through a throat (or a fold): space snaps. If the camera is at

@@ -15,9 +15,9 @@ static var _mesh: ArrayMesh
 var count := 8
 var tint := Color(1.0, 0.35, 0.12)
 var big := 1.0       # loop size multiplier (giants: bigger, slower)
-var erupt_chance := 0.35
+var erupt_chance := 0.45
 var rng := RandomNumberGenerator.new()
-var _loops: Array = []   # {mats: [core, halo], t, dur, erupts}
+var _loops: Array = []   # {mats: [core, halo], t, dur, fate}
 
 
 static func make(r_count: int, col: Color, size := 1.0, seed := 0) -> StarActivity:
@@ -88,9 +88,17 @@ func _spawn(lp: Dictionary) -> void:
 	for m in lp.mats:
 		for k in vals:
 			m.set_shader_parameter(k, vals[k])
+	for m in lp.mats:
+		m.set_shader_parameter("flow", rng.randf_range(0.6, 1.6) * (1.0 if rng.randf() < 0.5 else -1.0))
 	lp.t = 0.0
-	lp.dur = rng.randf_range(18.0, 40.0) * sqrt(big)
-	lp.erupts = rng.randf() < erupt_chance
+	lp.dur = rng.randf_range(8.0, 22.0) * sqrt(big)
+	# Fate: 0 rises, rains and settles back down; 1 flux rope kinks and
+	# erupts with its legs anchored; 2 a leg tears loose into a spiral arm.
+	lp.fate = 0
+	if rng.randf() < erupt_chance:
+		lp.fate = 1 if rng.randf() < 0.6 else 2
+	for m in lp.mats:
+		m.set_shader_parameter("mode", maxi(lp.fate, 1))
 
 
 func _process(delta: float) -> void:
@@ -100,12 +108,21 @@ func _process(delta: float) -> void:
 		if p >= 1.0:
 			_spawn(lp)
 			p = 0.0
-		var grow := smoothstep(0.0, 0.18, p)
+		var form := smoothstep(0.0, 0.25, p)
 		var e := 0.0
-		var fade := 1.0 - smoothstep(0.8, 1.0, p)
-		if lp.erupts:
-			e = smoothstep(0.5, 1.0, p)
-			fade = 1.0 - smoothstep(0.75, 1.0, p)
+		var sink := 0.0
+		var rain := 0.3 + 1.2 * smoothstep(0.35, 0.85, p)
+		var life := smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.88, 1.0, p))
+		if lp.fate == 0:
+			sink = smoothstep(0.7, 1.0, p)
+		else:
+			form = smoothstep(0.0, 0.2, p)
+			e = smoothstep(0.45, 1.0, p)
+			rain = 0.3 + 1.6 * smoothstep(0.5, 0.75, p) * (1.0 - smoothstep(0.85, 1.0, p))
+			life = smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.78, 1.0, p))
 		for m in lp.mats:
+			m.set_shader_parameter("form", form)
+			m.set_shader_parameter("sink", sink)
 			m.set_shader_parameter("erupt", e)
-			m.set_shader_parameter("life", grow * fade)
+			m.set_shader_parameter("rain", rain)
+			m.set_shader_parameter("life", life)
