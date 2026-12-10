@@ -120,6 +120,11 @@ func _build(ty: String, d: float) -> void:
 				var cp := Gen.feature_pos(f, comp_clock)
 				target = cp * 0.4
 				reach = cp.length()
+	elif look == "plate":
+		for f in s.features:
+			if f.kind == "dyson_plates":
+				target = f.plates[0].pos
+				reach = float(f.plates[0].size)
 	elif look != "":
 		for f in s.features:
 			if f.kind == look:
@@ -175,7 +180,7 @@ func _process(delta: float) -> bool:
 ## Preview of the anomaly's pieces: inside one pocket, a portal and the
 ## beacon in view (d scales the camera's distance from the portal).
 func _anomaly(d: float) -> void:
-	WorldArt.set_mood(sroot, "nebula", 11, Vector3.ZERO, "quiet_nebula")
+	WorldArt.set_mood(sroot, "nebula", 11, Vector3.ZERO, "tangle")
 	PhenomenaArt.anomaly_fog(sroot, Color(0.3, 0.42, 0.38))
 	var R := 3000.0
 	sroot.add_child(PhenomenaArt.anomaly_pocket(R, 5, Color(0.3, 0.42, 0.38)))

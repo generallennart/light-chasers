@@ -8,7 +8,7 @@ extends Node3D
 
 const SH := preload("res://assets/shaders/prominence.gdshader")
 const SEG := 40
-const RING := 8
+const RING := 16
 
 static var _mesh: ArrayMesh
 
