@@ -443,12 +443,19 @@ func _run() -> void:
 	var neck: int = ks.cell_owner.get(Vector3i(ex, edge[2], edge[3]), -1)
 	var tail_gun: int = ks.cell_owner.get(Vector3i(ex + 2, edge[2], edge[3]), -1)
 	_check(neck >= 0 and tail_gun >= 0 and ks.part_groups().size() == 1, "the test ship starts in one piece")
-	ks.damage_module(neck, 99999.0, 0.0, arena)
+	ks.damage_module(neck, ks.hp[neck], 0.0, arena)
 	_check(ks.hp[neck] <= 0.0 and not ks.ghost[neck] and ks.ghost[tail_gun] == 0, "a broken part stays and still holds the ship together (stage 1, FTL)")
 	ks.damage_module(neck, ks.max_hp[neck] * Defs.RUIN_SHARE * 0.5, 0.0, arena)
 	_check(not ks.ghost[neck] and ks.ruin_frac(neck) > 0.0, "more hits wear a broken part toward destruction")
 	ks.damage_module(neck, ks.max_hp[neck] * Defs.RUIN_SHARE, 0.0, arena)
 	_check(ks.ghost[neck] == 1, "worn through, it is destroyed and leaves a hole (stage 2, Cosmoteer)")
+	var ov: int = ks.cell_owner.get(Vector3i(edge[1], edge[2], edge[3]), -1)
+	if ov >= 0 and not ks.ghost[ov]:
+		ks.damage_module(ov, ks.hp[ov] + ks.max_hp[ov] * Defs.RUIN_SHARE + 1.0, 0.0, arena)
+		_check(ks.ghost[ov] == 1, "one huge hit (overkill) destroys a part outright")
+	var kv0: Vector3 = ks.velocity
+	ks.take_impulse(ks.global_position + ks.global_basis.x * 6.0, -ks.global_basis.z, 300.0)
+	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() > 0.0, "a hit shoves and twists the ship")
 	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 

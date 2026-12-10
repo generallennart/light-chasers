@@ -421,7 +421,15 @@ const SHIELD_ARC_DEG := 80.0
 const SHIELD_REBOOT_TIME := 8.0
 ## A broken part is destroyed (flies off, leaves a hole) after taking this
 ## share of its max HP more while broken (G 2026-12-10: two stages).
-const RUIN_SHARE := 0.6
+## 0.6 let worn tiles hang on too long (G 2026-12-10: "some hit tiles should
+## have broken off"); overkill also carries into it (combat_ship._hurt).
+const RUIN_SHARE := 0.4
+## Hits push ships (combat_ship.take_impulse): m/s per damage per cell of
+## mass, spin per damage, and caps per hit.
+const KNOCK_LINEAR := 0.13
+const KNOCK_ANGULAR := 0.15
+const KNOCK_MAX_DV := 3.0
+const KNOCK_MAX_SPIN := 0.4
 ## Strangelet cloud a strange warhead leaves (m, s).
 const STRANGE_CLOUD_RADIUS := 140.0
 const STRANGE_CLOUD_TIME := 150.0
