@@ -433,6 +433,25 @@ func _run() -> void:
 		fake.devour_at = -1.0
 		_check("devour", sy.has("devour_at") and is_equal_approx(float(sy.devour_at), ends.max()) and not ph.devoured(sy) and ph.devoured(fake) and "deep_pull" in ph.effects(fake) and galaxy.type_name(sys, -1).find("Feeding") < 0,
 			"devoured at %d s (last meal %d s); now devoured %s; afterwards deep pull %s" % [int(sy.get("devour_at", -1)), int(ends.max()), ph.devoured(sy), "deep_pull" in ph.effects(fake)])
+	# Hazard query for cruise (QA r8): a leg straight through the middle is
+	# flagged, and the detour waypoints walk around it.
+	if _want("hazard_query") and not galaxy.hazard_volumes(sys).is_empty():
+		var hz: Array = galaxy.hazard_volumes(sys)[0]
+		var c: Vector3 = hz[0]
+		var a2: Vector3 = c + Vector3(1, 0, 0.2).normalized() * (float(hz[1]) + 3000.0)
+		var b2: Vector3 = c - Vector3(1, 0, 0.2).normalized() * (float(hz[1]) + 3000.0)
+		var flagged: bool = not galaxy.segment_hazard(a2, b2).is_empty()
+		var at := a2
+		var legs := 0
+		var clean := true
+		while legs < 8 and at.distance_to(b2) > 1.0:
+			var w: Vector3 = galaxy.safe_detour(at, b2)
+			if w.distance_to(c) < float(hz[1]):
+				clean = false
+			at = w
+			legs += 1
+		_check("hazard_query", flagged and clean and at.distance_to(b2) <= 1.0, "leg through %s (r %d m): flagged %s, detour reaches the far side in %d legs outside it: %s" % [hz[2], int(hz[1]), flagged, legs, clean])
+
 	# Tangled space: hollows wrap, throats lead where they always lead, and
 	# a bot that follows the lit throats reaches the far jump gate.
 	if sy.has("tangle"):

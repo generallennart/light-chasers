@@ -14,6 +14,7 @@ void vertex() { wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
 void fragment() {
 	float f = 1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
 	float limb = pow(f, 3.0);
-	float day = clamp(dot(wn, normalize(light_dir)) * 0.8 + 0.35, 0.0, 1.0);
+	// Only the lit side shows air: no full bright ring round a dark world.
+	float day = smoothstep(-0.35, 0.6, dot(wn, normalize(light_dir)));
 	ALBEDO = tint * limb * day * 1.6 * strength;
 }

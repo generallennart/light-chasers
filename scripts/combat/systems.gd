@@ -918,6 +918,80 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 		return
 
 
+## Cruising also never carries a ship into a star's heat, a gas giant, a
+## lava world, a black hole or a jet (QA r8: four deaths on two seeds,
+## cruising straight at the next jump point). It looks ahead along the
+## velocity; when the line is blocked it bends toward the nearest clear
+## heading, brakes if none is close, and pushes out if already inside.
+const CRUISE_DANGER_LOOK := 4.0     # seconds ahead
+const CRUISE_DANGER_MIN := 600.0    # metres ahead at least
+const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
+
+
+static func _cruise_hazards(s: Node, arena: Node) -> void:
+	if not arena.has_method("keep_out"):
+		return
+	var zones: Array = arena.keep_out(s.global_position)
+	var ph = arena.galaxy
+	if ph == null:
+		return
+	var dt: float = s.get_physics_process_delta_time()
+	var spd: float = s.velocity.length()
+	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius)
+	if not here.is_empty():
+		# Inside: kill the inward motion and shove out.
+		var out_dir: Vector3 = here[1]
+		var inward: float = s.velocity.dot(out_dir)
+		if inward < 0.0:
+			s.velocity -= out_dir * inward
+		s.velocity += out_dir * maxf(60.0, spd) * dt
+		s.jump_note = "DANGER: %s. Pulling out" % here[0]
+		return
+	if spd < 5.0:
+		return
+	var dir: Vector3 = s.velocity / spd
+	var reach: float = maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN)
+	var hit := _path_hit(ph, zones, s.global_position, dir, reach, s.radius)
+	if hit < 0.0:
+		return
+	var what: Array = ph.cruise_danger_at(s.global_position + dir * hit, zones, s.radius + 60.0)
+	var label: String = what[0] if not what.is_empty() else "danger"
+	# Nearest clear heading: rings of 15..90 degrees round the current one.
+	var side: Vector3 = dir.cross(Vector3.UP)
+	if side.length() < 0.1:
+		side = dir.cross(Vector3.RIGHT)
+	side = side.normalized()
+	var up: Vector3 = side.cross(dir).normalized()
+	var best := Vector3.ZERO
+	for deg in [15.0, 30.0, 45.0, 60.0, 90.0]:
+		for k in 8:
+			var a := TAU * k / 8.0
+			var off: Vector3 = (side * cos(a) + up * sin(a) * 0.6).normalized()
+			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + off * sin(deg_to_rad(deg))).normalized()
+			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius) < 0.0:
+				best = cand
+				break
+		if best != Vector3.ZERO:
+			break
+	if best != Vector3.ZERO:
+		var turn := minf(1.0, CRUISE_TURN * dt / maxf(dir.angle_to(best), 0.01))
+		s.velocity = dir.slerp(best, turn).normalized() * spd
+	# Close and still blocked: brake.
+	if best == Vector3.ZERO or hit < spd * 1.5:
+		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
+	s.jump_note = "Steering round %s" % label
+
+
+## Distance along dir to the first dangerous point (sampled), or -1.
+static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: float, r: float) -> float:
+	var n := 8
+	for i in range(1, n + 1):
+		var d := reach * i / n
+		if not ph.cruise_danger_at(from + dir * d, zones, r + 60.0).is_empty():
+			return d
+	return -1.0
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():
@@ -957,7 +1031,10 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				s.jump_note = why
 	s.cruise = held and s.jump_charge <= 0.0
 	if s.cruise:
+		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
+			s.jump_note = ""
 		_cruise_avoid(s, arena)
+		_cruise_hazards(s, arena)
 	if s.jump_charge <= 0.0:
 		return
 	var size_ok := can_jump_size(s)

@@ -318,4 +318,10 @@ func _run() -> void:
 	_check(a.global_position.distance_to(p0) > Defs.JUMP_FAKE_DISTANCE * 0.8, "the ship jumps after %d s" % Defs.JUMP_CHARGE)
 	var big = _spawn(0, "Beacon", Vector3(0, 800, 0))
 	await _frames(2)
-	_check(ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")
+	# Presets carry their own drives now: the Beacon jumps with its L drive,
+	# and cannot once that drive is wrecked.
+	_check(ShipSystems.can_jump_size(big) == "", "a Behemoth with its L drive can jump")
+	var bj := _find(big, "jump_l")
+	if bj >= 0:
+		big.set_module_hp(bj, 0.0)
+	_check(bj >= 0 and ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")

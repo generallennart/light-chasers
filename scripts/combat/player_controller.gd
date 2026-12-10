@@ -916,8 +916,11 @@ func _physics_process(delta: float) -> void:
 			Clarity.hint_t = 0.0   # key hints show again for the new seat
 		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
 			var rs = arena.ships[me.walk]
-			_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
-				else "RESPAWNED in the clone bay of %s") % rs.display_name())
+			if rs.design.get("base", false) and arena.economy:
+				_show_notice("RESPAWNED at %s. Press Y to %s" % [rs.display_name(), arena.economy.rejoin_hint(int(me.get("team", 0)))])
+			else:
+				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
+					else "RESPAWNED in the clone bay of %s") % rs.display_name())
 		_dead_since = -1.0
 		dead_watch = null
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
@@ -1411,7 +1414,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 				acts.append(["", ln])
 		if friendly and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
-			acts.append(["Y", "take a spare ship or join a teammate's crew"])
+			acts.append(["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}
@@ -1862,7 +1865,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.jump_charge > 0.0:
 			out.append("JUMP CHARGING %d%%%s  (Space cancels)" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else ""])
 		elif ship.cruise:
-			out.append("CRUISE")
+			out.append("CRUISE" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
 		elif ship.jump_note != "":
 			out.append("SPACE: " + ship.jump_note)
 		if ship.count_alive("charge") > 0:

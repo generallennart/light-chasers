@@ -1283,7 +1283,7 @@ static func level(v: float, words: Array) -> String:
 ## in at the opposite one), joined by throats whose ends ignore geometry. In
 ## every hollow the throat on the shortest way to each jump gate is lit
 ## (s.tangle.next). All fixed per match: learnable, never worth mapping.
-const TANGLE_GATE_R := 1800.0
+const TANGLE_GATE_R := 2300.0      # room for the 850 m arrival plus throats
 const TANGLE_HUB_R := 2500.0
 const TANGLE_HEART_R := 3000.0
 const TANGLE_GAP := 2500.0         # void between two hollows
@@ -1417,7 +1417,7 @@ static func _fill_tangle(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	s["tangle"] = {"hollows": hollows, "throats": throats, "next": next}
 
 
-const Gen_ARRIVE := 350.0          # Galaxy.JUMP_ARRIVE_IN
+const Gen_ARRIVE := 850.0          # Galaxy.JUMP_ARRIVE_IN
 
 
 static func _has_edge(edges: Array, a: int, b: int) -> bool:
@@ -1452,7 +1452,7 @@ static func _tangle_throat(hollows: Array, throats: Array, rng: RandomNumberGene
 			if th.h == hi and p.distance_to(th.pos) < float(th.r) + r + 500.0:
 				ok = false
 				break
-		if h.gate >= 0 and p.distance_to(h.pos) < 900.0:
+		if h.gate >= 0 and (p.distance_to(h.pos) < 900.0 or p.distance_to(h.pos - (h.pos as Vector3).normalized() * Gen_ARRIVE) < r + 600.0):
 			ok = false
 		if ok:
 			break
