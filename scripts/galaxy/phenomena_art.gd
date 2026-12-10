@@ -963,15 +963,22 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 		3:  # antimatter blast
 			arena._flash(a, Color(1.0, 0.95, 1.0, 0.85), b.x * 0.6, 1.2)
 			ArtFx.blast_wave(arena, a, b.x, 1.4)
-		4:  # flare (b.z 1 = strangelet burst): the star blazes
+		4:  # flare (b.z 1 = strangelet burst): the star blazes, and the pulse leaves it
+			var sr := _star_r(ph, int(b.x))
 			if b.z > 0.5:
 				arena._flash(a, Color(0.95, 0.6, 0.9, 0.55), 4000.0 * b.y, 2.5)
+				star_pulse(arena, a, sr, maxf(4000.0 * b.y, sr * 6.0), Color(0.95, 0.6, 0.95), 3.2, 2, 1.2)
 			else:
 				arena._flash(a, Color(1.0, 0.7, 0.5, 0.5), 3000.0 * maxf(b.y, 1.0), 2.0)
-		5:  # quake
+				star_pulse(arena, a, sr, maxf(3000.0 * maxf(b.y, 1.0), sr * 6.0), Color(1.0, 0.72, 0.5), 3.0, 2, 1.0)
+		5:  # quake: the crust cracks and a ringing shell goes out (magnetar starquake)
+			var sr := _star_r(ph, int(b.x))
 			arena._flash(a, Color(0.85, 0.8, 1.0, 0.4), 1500.0, 1.0)
+			star_pulse(arena, a, sr, maxf(1500.0, sr * 8.0), Color(0.8, 0.82, 1.0), 2.4, 3, 0.9)
 		6:  # eruption
+			var sr := _star_r(ph, int(b.x))
 			arena._flash(a, Color(0.95, 0.97, 1.0, 0.7), 1200.0, 1.5)
+			star_pulse(arena, a, sr, maxf(1200.0 * 2.0, sr * 6.0), Color(0.95, 0.97, 1.0), 2.6, 1, 1.1)
 		7:  # gas flash
 			arena._flash(a, Color(1.0, 0.75, 0.4, 0.6), b.x, 1.0)
 		8:  # a ship crossing a horizon (b.x = ship id, b.y = hole radius)
@@ -991,6 +998,13 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 				var view := InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
 				var sys: Dictionary = ph.galaxy.system(ph.galaxy.system_of(a))
 				view.outside = func() -> Dictionary: return outside_of(sys, ph.clock(), a)
+
+
+static func _star_r(ph: Node, sys_id: int) -> float:
+	if ph == null or ph.get("galaxy") == null:
+		return 200.0
+	var st: Dictionary = Gen.star_of(ph.galaxy.system(sys_id))
+	return maxf(float(st.get("r", 200.0)), 30.0)
 
 
 ## For the inside-the-hole view: where the bright outside things are (jets
@@ -1311,6 +1325,43 @@ static func place_over_view(rect: Control, home: Node) -> Camera3D:
 	rect.position = r.position
 	rect.size = r.size
 	return mv.cam
+
+
+const STAR_PULSE := preload("res://assets/shaders/star_pulse.gdshader")
+
+
+## A pulse leaving a star: `waves` ragged shells of its light racing out
+## from radius r to `reach` (flares, quakes, eruptions, magnetar outbursts),
+## and the star's own flash. Cosmetic, any peer.
+static func star_pulse(host: Node, at: Vector3, r: float, reach: float, tint: Color, life := 3.0, waves := 1, strength := 1.0) -> void:
+	if host == null or not host.is_inside_tree() or DisplayServer.get_name() == "headless":
+		return
+	if _glow_quad == null:
+		_glow_quad = QuadMesh.new()
+		_glow_quad.size = Vector2(2, 2)
+	for k in waves:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _glow_quad
+		var m := ShaderMaterial.new()
+		m.shader = STAR_PULSE
+		m.set_shader_parameter("body", r / reach)
+		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+		m.set_shader_parameter("strength", strength * (1.0 - 0.25 * k))
+		m.set_shader_parameter("seed", randf() * 50.0)
+		m.set_shader_parameter("phase", 0.0)
+		mi.material_override = m
+		mi.scale = Vector3.ONE * reach
+		mi.extra_cull_margin = reach
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = at
+		host.add_child(mi)
+		var tw := mi.create_tween()
+		if k > 0:
+			mi.visible = false
+			tw.tween_interval(life * 0.22 * k)
+			tw.tween_callback(func(): mi.visible = true)
+		tw.tween_method(func(v: float): m.set_shader_parameter("phase", v), 0.0, 1.0, life)
+		tw.tween_callback(mi.queue_free)
 
 
 const WRAP_FLASH := preload("res://assets/shaders/wrap_flash.gdshader")
