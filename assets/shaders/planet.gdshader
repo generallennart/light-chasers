@@ -7,7 +7,7 @@ shader_type spatial;
 // Lit by hand from light_dir (towards the star): the scene fill lights
 // that keep hulls readable would light a planet all round and kill the
 // day/night terminator that makes it read as a world.
-render_mode cull_back, unshaded;
+render_mode cull_back, unshaded, fog_disabled;
 
 uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava
 uniform vec3 col_a : source_color = vec3(0.6, 0.5, 0.4);
@@ -85,5 +85,13 @@ void fragment() {
 	vec3 V = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	float spec = pow(max(dot(reflect(-L, normalize(wn)), V), 0.0), 24.0) * (1.0 - rough) * day;
 	vec3 night_glow = emit * (1.0 - day * 0.7);
-	ALBEDO = alb * (0.02 + 1.05 * day) + vec3(spec * 0.5) + night_glow;
+	// Night side keeps its shape (QA r8: it was a flat disc): faint skyglow
+	// that falls off toward the far side, and a soft dark limb.
+	float mu = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float sky = 0.12 + 0.14 * smoothstep(-1.0, 0.2, ndl);
+	float limb = mix(0.45, 1.0, pow(mu, 0.45));
+	// Light from the surrounding sky catches the night-side edge softly
+	// (wide, faint: never a thin bright ring).
+	vec3 back = vec3(0.32, 0.3, 0.34) * pow(1.0 - mu, 2.2) * 0.35 * (1.0 - day);
+	ALBEDO = (alb * (sky + 1.05 * day) + vec3(spec * 0.5)) * limb + back + night_glow;
 }
