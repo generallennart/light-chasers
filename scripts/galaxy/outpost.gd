@@ -18,6 +18,10 @@ const NAME := "Outpost"
 const STAFF_HAUL_TIME := 9.0
 const SHIELDS := 2   # front and back arcs; flanks open (vault bench 2026-12-09). Lobby "outpost_shields".
 const VAULT_ARMOR := true
+## Multiplier on the HP of the Outpost's plain structure (hull, armour, cargo,
+## refinery, dock, yard, clone bay, medbay); lobby "outpost_structure".
+## Provisional, tuned with --vault-bench toward a 3k raid in 3-4 min.
+const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min of siege (was ~6 at 1.0); 2 Darts hold
 
 ## Two-character cells like designs.gd: part letter + seat or facing.
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
@@ -91,7 +95,8 @@ static func design() -> Dictionary:
 						part = "hull"
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
-	return {"name": NAME, "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
+	return {"name": NAME, "structure_hp": sh, "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per
