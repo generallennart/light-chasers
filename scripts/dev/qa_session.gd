@@ -273,6 +273,17 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 		if here == next:
 			idx += 1
 			continue
+		# The ship changes under us (a tile becomes a hole, a door breaks):
+		# plan again when the next step stops being walkable.
+		var adj: bool = Vector3(next - here).length() < 1.01
+		if not Interior.walkable(s, next) or (adj and not Interior.connected(s, here, next)):
+			var np := path_to(s, here, goal)
+			qa("replan", {"at": str(here), "next": str(next), "ok": not np.is_empty()})
+			if np.is_empty():
+				break
+			p = np
+			idx = 1
+			continue
 		if next.y != here.y:
 			# Step onto the ladder spot first: at the tile centre F/C may pick the seat.
 			var lower: Vector3i = here if next.y > here.y else next
