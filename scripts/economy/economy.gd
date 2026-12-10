@@ -293,15 +293,24 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		var fade := lerpf(1.0, EconDefs.WRECK_FADE_TO, clampf((time - w.born) / EconDefs.WRECK_LIFE, 0.0, 1.0))
 		fade *= salvage_rate(ship.team, w.team)
 		var share := minf(1.0, value / total)
-		var got := false
+		# Cosmoteer: the laser cuts pieces loose; they float free as
+		# salvage pickups that collectors (or crew on EVA) bring aboard.
+		var loose: Dictionary = w.get("loose", {})
 		for m in w.pool:
 			var take: float = w.pool[m] * share
-			var keep: float = store().put(ship, m, take * fade)
-			if keep > 0.0:
-				got = true
-				_count(ship.team, "salvaged", keep * EconDefs.MATERIALS[m].value)
-			w.pool[m] -= take if keep > 0.0 else 0.0
-		return got
+			w.pool[m] -= take
+			loose[m] = loose.get(m, 0.0) + take * fade
+			if loose[m] >= EconDefs.SALVAGE_PICKUP or w.pool[m] <= 0.01:
+				var n: float = loose[m]
+				loose[m] = 0.0
+				if n > 0.01:
+					var out: Vector3 = (ship.global_position - w.pos).normalized()
+					var at: Vector3 = w.pos + out * w.radius * 0.7
+					var side := Vector3(sin(time * 7.3), cos(time * 5.1), sin(time * 3.7)) * 1.2
+					drift.spawn(m, n, at, out * 2.0 + side)
+					_count(ship.team, "salvaged", n * EconDefs.MATERIALS[m].value)
+		w["loose"] = loose
+		return true
 	return false
 
 
