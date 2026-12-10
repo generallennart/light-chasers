@@ -443,6 +443,6 @@ out("sp_horizon", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=4.0, dur=3.5, r
         L(S("Iceberg,Designed,Impact,Crack"), at=3.45, dur=0.6, pitch=0.6, hp=150, gain=-8, fout=0.4, snap=True)]], tilt=(0.5, 0.6))
 out("sp_infall_pressure", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=10.0, hp=35, **BED), L(S("heavy sheet metal low groan 13"), start=0.5, dur=7.0, gain=-5, hp=120, **BED),
         L(S("strong_hurricane blast 3"), start=60.0, dur=10.0, pitch=0.7, lp=1200, gain=-6, **BED)]], loop=True, tilt=(0.4, 0.6))
-out("sp_infall_whine", [[L(S("METLFric_Metal Squeal 02"), start=0.3, dur=5.0, pitch=1.4, gain=-3, **BED), L(S("Signpost,Distinct clanking"), start=10.0, dur=5.5, hp=600, gain=0, **BED),
-        L(S("Bowed Alien Metals 02"), start=0.5, dur=5.5, pitch=0.45, gain=-6, **BED), L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.0, at=1.2, gain=-8, fin=0.4, fout=1.0)]], loop=True, tilt=(0.6, 0.6))
+out("sp_infall_whine", [[L(S("METLFric_Metal Squeal 02"), start=0.3, dur=5.0, pitch=1.4, gain=-3, **BED), L(S("Signpost,Distinct clanking"), start=10.0, dur=5.5, hp=600, gain=-6, **BED),
+        L(S("Bowed Alien Metals 02"), start=0.5, dur=5.5, pitch=0.45, gain=-11, **BED), L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.0, at=1.2, gain=-8, fin=0.4, fout=1.0)]], loop=True, tilt=(0.6, 0.6))
 out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("strong_hurricane blast 3"), start=40.0, dur=4.0, rev=True, hp=250, gain=0, fin=1.0, fout=0.03)]], tilt=(0.6, 0.8))
