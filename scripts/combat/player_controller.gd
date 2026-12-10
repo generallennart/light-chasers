@@ -1094,7 +1094,12 @@ func _eva_entry() -> Dictionary:
 ## suit is slow, its air is short, and any shot close by is death.
 func _update_eva(me: Dictionary, delta: float) -> void:
 	var p = _eva_pos()
-	var look := Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
+	# Near a ship, the view and the keys turn WITH it (QA r6: a turning ship
+	# under autopilot made fixed-world input drift you away from the hatch).
+	var fs: Node = Eva.frame_ship(arena, p) if p != null else null
+	var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
+	var look: Basis = frame * Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
+	var up: Vector3 = frame.y
 	var want := Vector3.ZERO
 	if not _headless or bot_drive:
 		var mv := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
@@ -1102,9 +1107,9 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 			mv = bot_move
 		want = look * Vector3(mv.x, 0, mv.y)
 		if key_down(Keybinds.key("ladder_up")):
-			want.y += 1.0
+			want += up
 		if key_down(Keybinds.key("ladder_down")):
-			want.y -= 1.0
+			want -= up
 	_eva_steer_t -= delta
 	if _eva_steer_t <= 0.0:
 		_eva_steer_t = 0.05
@@ -1120,9 +1125,9 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	if _headless or p == null or _camera == null:
 		return
 	var at: Vector3 = p
-	var back := look * Vector3(0, 0, 1)
-	_camera.global_position = at + back * 6.5 + Vector3.UP * 1.6
-	_camera.look_at(at + Vector3.UP * 0.6, Vector3.UP)
+	var back: Vector3 = look * Vector3(0, 0, 1)
+	_camera.global_position = at + back * 6.5 + up * 1.6
+	_camera.look_at(at + up * 0.6, up)
 	var ev: Array = arena._eva_view[multiplayer.get_unique_id()]
 	var air: float = float(ev[2])
 	var lines := ["OUTSIDE   suit air %d s%s" % [ceili(air), "   (any shot close by kills)" if air > 20.0 else "   GET BACK IN!"]]
@@ -1138,6 +1143,13 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
 	else:
 		lines.append(Keybinds.fmt("WASD fly   {ladder_up}/{ladder_down} up/down   fly to a hatch or a wreck"))
+	# The way home: your nearest own hatch, distance and which way.
+	var home := Eva.entries(arena, me.get("team", -1), at, 400.0).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
+	if not home.is_empty() and way.is_empty():
+		var to: Vector3 = (home[0].pos as Vector3) - at
+		var rel := _camera.global_basis.inverse() * to
+		var dir := ("ahead" if rel.z < -absf(rel.x) else ("behind" if rel.z > absf(rel.x) else ("right" if rel.x > 0 else "left"))) + (" up" if rel.y > 2.0 else (" down" if rel.y < -2.0 else ""))
+		lines.append("YOUR HATCH %d m %s" % [roundi(to.length()), dir])
 	_hud.text = "\n".join(lines)
 
 
