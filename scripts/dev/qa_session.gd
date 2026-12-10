@@ -113,7 +113,15 @@ func wait_respawn(limit: float) -> bool:
 			await tap(KEY_Y)
 			await wait(1.0)
 			await shot("shipyard")
-			var picked := _click_button_starting(["Take spare", "Join "])
+			# The ship list fills in a moment after the panel opens: look for a while.
+			var picked := ""
+			for i in 6:
+				picked = _click_button_starting(["Take the parked spare", "Take spare", "Join "])
+				if picked != "":
+					break
+				await wait(0.5)
+			if picked == "":
+				qa("shipyard_buttons", {"seen": _button_texts()})
 			qa("shipyard", {"picked": picked})
 			if picked == "":
 				issue("after death in galaxy: the shipyard (Y) offers no spare ship and no crew to join")
@@ -122,6 +130,17 @@ func wait_respawn(limit: float) -> bool:
 		await tick("respawn")
 		await wait(0.25)
 	return false
+
+
+func _button_texts() -> Array:
+	var out := []
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Button and n.is_visible_in_tree():
+			out.append(str(n.text).left(40) + (" (off)" if n.disabled else ""))
+		stack.append_array(n.get_children())
+	return out
 
 
 func _click_button_starting(prefixes: Array) -> String:
