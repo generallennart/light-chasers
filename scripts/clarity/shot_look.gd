@@ -180,11 +180,12 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# warm white -> gold), so even your own bolts burn coloured
 			# around the white core like a blaster bolt.
 			var halo := Color.from_hsv(col.h, maxf(col.s, 0.55), col.v)
-			root.mesh = _capsule(r * 2.0, h * 1.1, 12)
+			# Slimmer since G's pack-3 note ("maybe thinner or smaller").
+			root.mesh = _capsule(r * 1.5, h * 1.1, 12)
 			root.material_override = _bolt_glow(halo, 1.6)
-			_part(root, _capsule(r * 1.4, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
+			_part(root, _capsule(r * 1.05, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
 			# Solid white-hot core: visible from any angle, even straight down the bolt.
-			_part(root, _capsule(r * 0.7, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
+			_part(root, _capsule(r * 0.55, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
 		"meteor":
 			# Meteor-field rock: art's sculpted stone (WorldArt.meteor_rock),
 			# never a team colour. No glowing trail: up close an additive

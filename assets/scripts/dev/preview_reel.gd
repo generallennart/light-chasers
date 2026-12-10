@@ -98,6 +98,15 @@ func fire(time: float, weapon: String, col: Color, a: Vector3, b: Vector3, speed
 		fx.add_child(n)
 		n.global_position = a
 		var dir := (b - a).normalized()
+		# Like the game: the shot ends where it meets a hull, nose on the
+		# surface (G pack 3: lasers must not half pass through).
+		var end := b
+		for c in get_children():
+			if c.has_method("hull_entry") and c.global_position.distance_to(a) > float(c.get("radius")):
+				var e = c.hull_entry(a, b + dir * 2.0)
+				if e != null:
+					end = e
+					break
 		# Projectile space: +Y points backwards (nose at -Y).
 		var y := -dir
 		var x := y.cross(Vector3.UP if absf(y.y) < 0.95 else Vector3.RIGHT).normalized()
@@ -106,7 +115,9 @@ func fire(time: float, weapon: String, col: Color, a: Vector3, b: Vector3, speed
 			ArtFx.rocket_exhaust(n, big)
 		ArtFx.weapon_fired(fx, null, weapon, a, dir, big)
 		Sfx.weapon(weapon, a, 2.0 if col == Color("fffbe8") else 0.0)
-		shots.append({"node": n, "a": a, "b": b, "t0": t, "dur": a.distance_to(b) / speed, "hit": hit}))
+		var tip0: float = n.get_aabb().size.y * 0.5
+		n.global_position = a - dir * tip0
+		shots.append({"node": n, "a": a, "b": end, "dir": dir, "t0": t, "dur": a.distance_to(end) / speed, "speed": speed, "hit": hit, "tip0": tip0, "tip": tip0, "stopped": false}))
 
 
 func _process(delta: float) -> void:
@@ -116,12 +127,25 @@ func _process(delta: float) -> void:
 		(e[1] as Callable).call()
 	var keep := []
 	for s in shots:
-		var k: float = (t - s.t0) / s.dur
-		if k >= 1.0:
-			s.node.queue_free()
-			(s.hit as Callable).call(s.b)
-			continue
-		s.node.global_position = (s.a as Vector3).lerp(s.b, k)
+		# The nose is the shot; the body trails behind it. On arrival the
+		# nose stays on the surface and the tail runs in, so nothing is drawn
+		# inside the target.
+		var nose: Vector3
+		if not s.stopped:
+			var k: float = (t - s.t0) / s.dur
+			if k >= 1.0:
+				s.stopped = true
+				(s.hit as Callable).call(s.b)
+				k = 1.0
+			nose = (s.a as Vector3).lerp(s.b, k)
+		else:
+			nose = s.b
+			s.tip = maxf(0.0, float(s.tip) - maxf(float(s.speed), 60.0) * delta)
+			if s.tip <= 0.05:
+				s.node.queue_free()
+				continue
+		s.node.global_position = nose - (s.dir as Vector3) * float(s.tip)
+		s.node.scale = Vector3(1.0, maxf(0.02, float(s.tip) / maxf(float(s.tip0), 0.01)), 1.0)
 		keep.append(s)
 	shots = keep
 	if cam_path.is_valid():
