@@ -117,7 +117,11 @@ func _build(ty: String, d: float) -> void:
 	orbit_r = Vector2(eye.x - target.x, eye.z - target.z).length()
 	orbit_h = eye.y - target.y
 	if d < 0.0:
-		cam.rotate_y(PI * 0.8)   # sky view: look out, away from the centre
+		# Sky view: look at the painted nebula's heart.
+		for e in sroot.get_children():
+			if e is WorldEnvironment:
+				var nd: Vector3 = (e.environment.sky.sky_material as ShaderMaterial).get_shader_parameter("neb_dir")
+				cam.look_at(cam.position + nd, Vector3.UP)
 	cam.make_current()
 	if no_labels:
 		for l in sroot.find_children("*", "Label3D", true, false):

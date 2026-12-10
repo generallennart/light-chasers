@@ -243,7 +243,7 @@ static func _star_body(st: Dictionary, col: Color) -> Node3D:
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
 	n.add_child(glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7))
 	if float(st.heat) > float(st.kill):
-		n.add_child(volume(float(st.heat), col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.06, {"edge": 2.0, "speed": 0.03, "noise_scale": 4.0}))
+		n.add_child(volume(float(st.heat), col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.05, {"speed": 0.03, "noise_scale": 4.0}))   # a haze that thickens inward, no rim
 	return n
 
 
