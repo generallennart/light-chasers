@@ -863,7 +863,7 @@ func _bot_decide(s: Node) -> Dictionary:
 
 
 const HUNT_RANGE := 3000.0
-const RAID_VALUE := 2200.0
+const RAID_VALUE := 1600.0
 
 
 static func _armed(s: Node) -> bool:
@@ -911,7 +911,12 @@ func _armed_value(t: int) -> float:
 		var o = arena.ships[id]
 		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) \
 				and not (arena.economy and FarmBot.wants(o, arena.economy)):
-			v += EconDefs.design_value(o.design) if arena.economy else 500.0
+			var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+			# Shuttles barely scratch an Outpost (galaxy's vault bench):
+			# they count half towards a raid fleet.
+			if DesignLib.class_of(o.design.cells) in ["Shuttle", "Drone"]:
+				w *= 0.5
+			v += w
 	return v
 
 

@@ -31,6 +31,33 @@ func _ready() -> void:
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--trade-panel="):
+			_trade_panel_shot(a.trim_prefix("--trade-panel="))
+
+
+## Dev: park my ship at the first Exchange, open the trade panel, save a
+## screenshot to PATH and quit (QA of the panel at any resolution).
+func _trade_panel_shot(path: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me := _me()
+	if e == null or e.merchants == null or e.merchants.stations.is_empty() or me.is_empty():
+		push_warning("trade panel shot: no station or no ship")
+		get_tree().quit(1)
+		return
+	var s = e.arena.ships.get(me.get("ship", 0))
+	if s:
+		s.global_position = e.merchants.stations[0].pos + Vector3(120, 0, 0)
+		s.velocity = Vector3.ZERO
+		Storage.current.put(s, "ferrite_ore", 30)
+	await get_tree().create_timer(1.5).timeout
+	_panel.visible = true
+	_refresh_panel()
+	await get_tree().create_timer(1.5).timeout
+	get_viewport().get_texture().get_image().save_png(path)
+	print("trade panel shot: ", path)
+	get_tree().quit(0)
 
 
 func econ() -> Node:
@@ -81,58 +108,65 @@ func _process(delta: float) -> void:
 ## charges, and its contracts. Bought goods land in your ship's storage.
 func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 	var scrip: float = float(view.snap.get("merchants", {}).get("scrip", {}).get(me.team, 0.0))
-	var head := Label.new()
-	head.text = "%s  (Y closes)\nYour team has %d Scrip. Sold goods leave your ship; bought goods go into its storage, so fly them home." % [st[0], int(scrip)]
-	_list.add_child(head)
-	var tip := Label.new()
-	tip.text = "Pays more for %s, sells %s cheap." % [Items.label(st[2]), Items.label(st[3])]
-	tip.add_theme_color_override("font_color", DIM)
-	_list.add_child(tip)
+	_list.add_child(_wrap_label(str(st[0]).to_upper(), Color("e8e4d8"), 20))
+	_list.add_child(_wrap_label("Your team: %d Scrip.   Y or Esc closes." % int(scrip), Color("d8d4c8")))
+	_list.add_child(_wrap_label("Selling takes goods out of THIS ship's storage. Bought goods go into it, so fly them home to use them. This Exchange pays extra for %s and sells %s cheap." % [Items.label(st[2]), Items.label(st[3])], DIM, 13))
+	_list.add_child(_wrap_label("Ore is raw, as mined: it sells for less. Refine it at your Outpost (dock and unload) to get full-value Ferrite or Volatiles.", DIM, 13))
 	var held: Dictionary = Storage.current.view(s.ship_id) if Storage.current else {}
 	var prices: Dictionary = st[4]
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 6)
+	for h in ["Goods", "Aboard", "They pay", "They sell", "", ""]:
+		var hl := Label.new()
+		hl.text = h
+		hl.add_theme_color_override("font_color", DIM)
+		hl.add_theme_font_size_override("font_size", 13)
+		grid.add_child(hl)
 	for kind in Merchants.GOODS:
-		var row := HBoxContainer.new()
 		var have: float = held.get(kind, 0.0)
-		var l := Label.new()
 		var bp: float = prices[kind][0]
 		var sp: float = prices[kind][1]
-		l.text = "%s  ·  you have %d  ·  sells at %s  ·  buys at %.2f" % [Items.label(kind), int(have), ("%.2f" % bp) if bp > 0.0 else "-", sp]
-		l.custom_minimum_size = Vector2(390, 0)
-		row.add_child(l)
+		var name := Label.new()
+		name.text = Items.label(kind).capitalize() if Items.label(kind) == Items.label(kind).to_lower() else Items.label(kind)
+		name.custom_minimum_size = Vector2(150, 0)
+		grid.add_child(name)
+		for txt in ["%d" % int(have), "%.2f" % sp, ("%.2f" % bp) if bp > 0.0 else "not sold"]:
+			var c := Label.new()
+			c.text = txt
+			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			c.custom_minimum_size = Vector2(70, 0)
+			grid.add_child(c)
+		var sb := Button.new()
+		sb.text = "Sell all"
+		sb.disabled = have < 1.0
+		var k1: String = kind
+		sb.pressed.connect(func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh())
+		grid.add_child(sb)
 		var step: float = Items.per_hand(kind) * 2.0
-		if have >= 1.0:
-			var sb := Button.new()
-			sb.text = "Sell all"
-			var k1: String = kind
-			sb.pressed.connect(func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh())
-			row.add_child(sb)
-		if bp > 0.0:
-			var bb := Button.new()
-			bb.text = "Buy %d" % int(step)
-			var k2: String = kind
-			bb.disabled = scrip < bp
-			bb.pressed.connect(func(): econ().request_trade.rpc_id(1, k2, step, true); _later_refresh())
-			row.add_child(bb)
-		_list.add_child(row)
-	var qt := Label.new()
-	qt.text = "\nCONTRACTS  (first team to finish gets the Scrip)"
-	qt.add_theme_color_override("font_color", DIM)
-	_list.add_child(qt)
+		var bb := Button.new()
+		bb.text = ("Buy %d" % int(step)) if bp > 0.0 else "  -  "
+		bb.disabled = bp <= 0.0 or scrip < bp
+		var k2: String = kind
+		bb.pressed.connect(func(): econ().request_trade.rpc_id(1, k2, step, true); _later_refresh())
+		grid.add_child(bb)
+	_list.add_child(grid)
+	_list.add_child(_wrap_label("CONTRACTS   (the first team to finish gets the Scrip)", DIM, 14))
 	var now: float = view.snap.get("t", 0.0)
 	for q in st[5]:
-		var ql := Label.new()
 		var left := maxf(0.0, float(q[4]) - now)
 		var prog := ""
 		if q[1] == "bounty":
-			prog = "  ·  your team: %d" % int(q[5].get(me.team, 0))
-		ql.text = "%s  ·  %d Scrip  ·  %d:%02d left%s%s" % [q[2], int(q[3]), int(left) / 60, int(left) % 60, prog,
-			"  ·  dock here with the goods" if q[1] == "deliver" else ""]
-		_list.add_child(ql)
-	if st[5].is_empty():
-		var nq := Label.new()
-		nq.text = "No open contracts right now."
-		nq.add_theme_color_override("font_color", DIM)
-		_list.add_child(nq)
+			prog = "   ·   your team: %d" % int(q[5].get(me.team, 0))
+		_list.add_child(_wrap_label("%s   ·   %d Scrip   ·   %d:%02d left%s%s" % [q[2], int(q[3]), int(left) / 60, int(left) % 60, prog,
+			"   ·   dock here with the goods to turn in" if q[1] == "deliver" else ""]))
+	var next_q: float = float(st[7]) if st.size() > 7 else -1.0
+	if next_q >= 0.0:
+		var wait := maxf(0.0, next_q - now)
+		var txt := "No open contracts right now. " if st[5].is_empty() else ""
+		txt += "Next contract posted in about %d:%02d." % [int(wait) / 60, int(wait) % 60] if wait > 0.5 else "A new contract is posted any moment."
+		_list.add_child(_wrap_label(txt, DIM, 13))
 
 
 func _later_refresh() -> void:
@@ -448,28 +482,51 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 
 # --- Shipyard panel ------------------------------------------------------------------
 
+const PANEL_W := 760.0
+const PANEL_H := 560.0
+
 func _build_panel() -> void:
 	_panel = PanelContainer.new()
 	_panel.visible = false
-	_panel.custom_minimum_size = Vector2(620, 520)
+	_panel.custom_minimum_size = Vector2(PANEL_W, PANEL_H)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.05, 0.08, 0.92)
+	sb.bg_color = Color(0.05, 0.06, 0.09)   # solid: nothing shows through
 	sb.border_color = Color("5e7b8c")
 	sb.set_border_width_all(2)
-	sb.set_content_margin_all(12)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(16)
 	_panel.add_theme_stylebox_override("panel", sb)
-	add_child(_panel)
+	# Its own layer above every other HUD (like the shipyard).
+	var layer := CanvasLayer.new()
+	layer.layer = 60
+	add_child(layer)
+	layer.add_child(_panel)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(600, 500)
+	scroll.custom_minimum_size = Vector2(PANEL_W - 36.0, PANEL_H - 36.0)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_panel.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 6)
 	scroll.add_child(_list)
 
 
+## A label that wraps inside the panel instead of running past its edge.
+func _wrap_label(text: String, col := Color.WHITE, size := 15) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_font_size_override("font_size", size)
+	return l
+
+
 func _refresh_panel() -> void:
-	_panel.position = ((get_viewport_rect().size - _panel.size) * 0.5).floor()
+	var vp := get_viewport_rect().size
+	_panel.size = Vector2(minf(PANEL_W, vp.x - 40.0), minf(PANEL_H, vp.y - 40.0))
+	_panel.position = ((vp - _panel.size) * 0.5).floor()
 	for c in _list.get_children():
 		c.queue_free()
 	var me := _me()
