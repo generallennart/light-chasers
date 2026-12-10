@@ -686,11 +686,22 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 	var t: Dictionary = ST.T[s.type]
 	var harvest_frac := 0.0
 	var harvest: Dictionary = {}
-	for sp in stars(s):
+	var star_list := stars(s)
+	for si in star_list.size():
+		var sp: Array = star_list[si]
 		var st: Dictionary = sp[1]
 		if st.kind == "gas" or st.dps <= 0.0:
 			continue
 		var dd: float = ship.global_position.distance_to(sp[0])
+		if st.kind == "hole" and dd >= st.heat and absf(local.y) <= 260.0 and not merged(s):
+			# The outer disc as drawn (art made discs wide, G 16:31): cooler
+			# gas, a light burn that grows toward the hot inner band.
+			var d_out: float = PhenomenaArt.disc_radius_of(s, st, si)
+			if dd < d_out:
+				var f2 := clampf(1.0 - (dd - st.heat) / maxf(d_out - st.heat, 1.0), 0.0, 1.0)
+				_tell_ship_once(ship, "disc", "ACCRETION DISC", "Hot gas: it gets hotter toward the hole. Climb out of the disc plane or turn back.")
+				_heat(ship, sp[0], st.dps * 0.05 * f2 * dt, 0.0, "was torn apart in a black hole's accretion disc")
+			continue
 		if dd >= st.heat:
 			continue
 		if st.kind == "hole" and absf(local.y) > 260.0:

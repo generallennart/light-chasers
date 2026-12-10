@@ -97,7 +97,7 @@ static func centre(s: Dictionary) -> Node3D:
 				var orbit := 0.0
 				for f in s.features:
 					if f.kind == "companion":
-						orbit = float(f.orbit) * 0.6
+						orbit = float(f.orbit) * 0.85
 				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit))
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
 			if "jets" in t.effects:
@@ -197,7 +197,8 @@ const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 ## Disc outer edge by type, in units of the gameplay heat band: a well-fed
 ## devourer has a big bright disc, a starved lone hole only a faint hot
 ## ring. Never past ~0.6 of a companion's orbit (its Roche lobe would cut it).
-const DISC_HEAT := {"blackhole": 2.6, "devourer": 3.0, "microquasar": 2.0, "lone_bh": 0.0, "binary_bh": 1.3}
+# G 16:48: "the discs feel small": wide, Interstellar-style discs.
+const DISC_HEAT := {"blackhole": 6.0, "devourer": 7.0, "microquasar": 4.5, "lone_bh": 0.0, "binary_bh": 2.6}
 const DISC_GLOW := {"lone_bh": 0.55, "binary_bh": 0.85}
 
 
@@ -205,6 +206,28 @@ static func isco(chi: float) -> float:
 	var z1 := 1.0 + pow(1.0 - chi * chi, 1.0 / 3.0) * (pow(1.0 + chi, 1.0 / 3.0) + pow(maxf(1.0 - chi, 0.0), 1.0 / 3.0))
 	var z2 := sqrt(3.0 * chi * chi + z1 * z1)
 	return 3.0 + z2 - sqrt(maxf((3.0 - z1) * (3.0 + z1 + 2.0 * z2), 0.0))
+
+
+## Outer edge of a hole's drawn disc in metres (galaxy-variety: the disc's
+## gameplay zone uses the same number, so what you see is what heats you).
+static func disc_radius(heat: float, seed: int, type: String, max_r := 0.0) -> float:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 31 + 7
+	var d_out: float = heat * float(DISC_HEAT.get(type, 2.6)) * rng.randf_range(0.8, 1.2)
+	if max_r > 0.0:
+		d_out = minf(d_out, max_r)
+	return d_out
+
+
+## Same, for a system (k = which hole of a binary).
+static func disc_radius_of(s: Dictionary, st: Dictionary, k := 0) -> float:
+	if float(st.binary) > 0.0:
+		return disc_radius(float(st.heat), int(s.id) * 2 + k, s.type)
+	var orbit := 0.0
+	for f in s.features:
+		if f.kind == "companion":
+			orbit = float(f.orbit) * 0.85
+	return disc_radius(float(st.heat), int(s.id), s.type, orbit)
 
 
 static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false, type := "", max_r := 0.0) -> Node3D:
@@ -219,12 +242,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	var mass := kill / (1.0 + root1)
 	var pro := 2.0 * (1.0 + cos(2.0 / 3.0 * acos(-chi)))
 	var retro := 2.0 * (1.0 + cos(2.0 / 3.0 * acos(chi)))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed * 31 + 7
-	var d_out: float = heat * float(DISC_HEAT.get(type, 1.3)) * rng.randf_range(0.8, 1.2)
-	if max_r > 0.0:
-		d_out = minf(d_out, max_r)
-	d_out = maxf(d_out / mass, isco(chi) * 1.7)
+	var d_out: float = maxf(disc_radius(heat, seed, type, max_r) / mass, isco(chi) * 1.7)
 	if white:
 		d_out = heat * 1.6 / mass   # how far the outflow carries before it fades
 	var reach := maxf(d_out * 1.35, 30.0)   # wide enough for the lens to fade out gently
