@@ -4,6 +4,16 @@ class_name BotBrain
 
 const AIM_ERROR := 0.035
 const ENGAGE_RANGE := 480.0
+## Where bots like to fight (vision 2026-12-10: 150-200 m, ships read as
+## ships). Inside the band they hold; outside it they close or open calmly.
+const PREFERRED := 170.0
+const BAND := 30.0
+## How fast bot stick inputs follow what they want (1/s): a competent pilot
+## eases in and out, never snaps (G: "turned strangely", "scuffed").
+const STICK_EASE := 3.0
+## A new best side must beat the current one by this much before a bot
+## swings to it (no pointless turns).
+const SIDE_STICKY := 1.6
 ## Galaxy matches: bots only notice enemies this close (a test arena has no
 ## limit). Their strategy (scripts/match) moves them between fights.
 const NOTICE_RANGE := 1500.0
@@ -46,24 +56,25 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# preferred-spot autopilot a human sets.
 		var side := _best_side(ship)
 		var face: Vector3 = Basis(Vector3.UP, atan2(-side.x, -side.z)).inverse() * local
-		var turn := Vector3(clampf(face.y * 3.0, -1, 1), clampf(-face.x * 3.0, -1, 1), 0.0)
-		if face.z > 0.0:  # Target behind that side: swing round.
+		var turn := Vector3(clampf(face.y * 1.6, -1, 1), clampf(-face.x * 1.6, -1, 1), 0.0)
+		if face.z > 0.0:  # Target behind that side: swing round, the short way.
 			turn.y = 1.0 if face.x <= 0.0 else -1.0
 		var move := Vector3.ZERO
 		var flat := Vector3(local.x, 0.0, local.z).normalized()
-		if dist > 140.0 * Unit.CELL / 3.0:   # hold distances scale with the grid (rescale-2m)
-			move = flat
-		elif dist < 60.0 * Unit.CELL / 3.0:
-			move = -flat * 0.6
-		# Strafe in a slow weave so fights are not static; when a shield arc
-		# faces us, circle round to its open side instead (what a human does).
+		# Close or open the range smoothly toward the preferred band.
+		var err := dist - PREFERRED
+		if absf(err) > BAND:
+			move = flat * clampf((absf(err) - BAND) / 60.0, 0.0, 1.0) * signf(err) * (1.0 if err > 0.0 else 0.6)
+		# Circle the target at a steady pace (one direction per ship, changing
+		# rarely), like a pilot working an angle; harder while a shield faces us.
 		var round_dir := Vector3(-flat.z, 0.0, flat.x)
-		if target.has_method("shield_arc_for") and target.shield_arc_for(ship.global_position, 0.2) >= 0:
-			if not ship.has_meta("bot_orbit"):
-				ship.set_meta("bot_orbit", 1.0 if ship.ship_id % 2 == 0 else -1.0)
-			move = move * 0.5 + round_dir * float(ship.get_meta("bot_orbit"))
-		else:
-			move += round_dir * sin(Time.get_ticks_msec() / 1400.0 + ship.ship_id) * 0.6
+		if not ship.has_meta("bot_orbit"):
+			ship.set_meta("bot_orbit", 1.0 if ship.ship_id % 2 == 0 else -1.0)
+		var orbit := float(ship.get_meta("bot_orbit"))
+		if randf() < 0.0015:   # ~ every 10-15 s at 60 Hz: change the circling way
+			ship.set_meta("bot_orbit", -orbit)
+		var shielded: bool = target.has_method("shield_arc_for") and target.shield_arc_for(ship.global_position, 0.2) >= 0
+		move += round_dir * orbit * (0.8 if shielded else 0.35)
 		# Steer around asteroids ahead.
 		for rk in arena.rocks_near(ship.global_position):
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
@@ -72,6 +83,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				turn.x = -0.5 if rel.y > 0.0 else 0.5
 				move.z = 0.3
 				break
+		# Ease the sticks: no snaps, no jitter.
+		var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
+		var pm: Vector3 = ship.get_meta("bot_move", move)
+		var pt: Vector3 = ship.get_meta("bot_turn", turn)
+		move = pm.lerp(move, k)
+		turn = pt.lerp(turn, k * 1.5)
+		ship.set_meta("bot_move", move)
+		ship.set_meta("bot_turn", turn)
 		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE and _clear_shot(ship, seat, -ship.global_basis.z))}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
@@ -134,8 +153,9 @@ static func _best_side(ship: Node) -> Vector3:
 		if ship.cooldown[i] <= 1.0 and ShipSystems.shots_left(ship, i).x > 0:
 			v *= 2.0
 		score[k] = score.get(k, 0.0) + v
-	var best := Vector3(0, 0, -1)
-	var best_v: float = score.get(best, 0.0) * 1.15  # Ties: keep the nose.
+	# Keep the side we show unless another is clearly better (SIDE_STICKY).
+	var best: Vector3 = ship.get_meta(key, Vector3(0, 0, -1))
+	var best_v: float = score.get(best, 0.0) * SIDE_STICKY
 	for k in score:
 		if score[k] > best_v:
 			best_v = score[k]

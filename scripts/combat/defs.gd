@@ -444,6 +444,10 @@ const HELM_AIM_ASSIST := 0.14
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.
 const HELM_SPREAD_PER_MODULE := 0.0006
+## Base scatter of every gun (radians, on top of the weapon's own "spread"):
+## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
+## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
+const GUN_SPREAD := 0.006
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02

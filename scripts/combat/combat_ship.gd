@@ -996,7 +996,9 @@ func simulate(delta: float, arena: Node) -> void:
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
-			var sp: float = wd.get("spread", 0.0)
+			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
+			# standing far off misses more and closing in is rewarded.
+			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
