@@ -27,7 +27,7 @@
  "missile_launch_s": -15.0,
  "part_destroyed": -14.6,
  "pd_fire": -23.4,
- "pod_launch": -13.4,
+ "pod_launch": -14.0,
  "reactor_blast": -8.5,
  "repair_loop": -19.7,
  "rocket_launch": -15.6,
@@ -53,7 +53,7 @@
  "missile_ignite": -18.0,
  "shot_intercept": -19.0,
  "inside_rumble": -13.0,
- "alert_fire": -17.0,
+ "alert_fire": -13.0,
  "alert_breach": -17.0,
  "alert_reactor": -16.0,
  "low_energy": -17.0
