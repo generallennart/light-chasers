@@ -49,8 +49,6 @@ func step(delta: float) -> void:
 	for r in _roam_respawn.duplicate():
 		if clock >= r.at:
 			_roam_respawn.erase(r)
-			if galaxy.no_entry(r.system):
-				continue
 			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.25, GalaxyGen.RADIUS * 0.83)))
 	_roam_clock -= delta
 	if _roam_clock <= 0.0:
@@ -127,6 +125,8 @@ func _spawn(sys: int, pos: Vector3, mode: String) -> int:
 
 
 func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
+	if galaxy.no_entry(sys):
+		return []   # a lone black hole (maybe devoured mid-match): nobody spawns there
 	if n < 0:
 		n = randi_range(2, 3) + (1 if level() >= 2 else 0)
 	var gid := _next_group
