@@ -161,17 +161,20 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 		arm = smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(3.0 * ang + 3.2 * log(r) - TIME * 0.5 + seed));
 		arm = mix(arm, 1.0, 0.15 * smoothstep(disc_in * 2.0, disc_in, r));
 	}
-	float t = pow(disc_in / r, 0.9);
+	// Shallow falloff so a wide disc stays lit far out (G: wide discs).
+	float t = pow(disc_in / r, 0.6);
+	float tc = pow(disc_in / r, 0.9);   // colour keeps the steep profile: hot core, orange rim
 	// Gravitational redshift: the innermost gas climbs out of a deep well,
 	// dimmer and redder (why fast-spin discs fade toward their edge).
 	float gz = clamp(sqrt(max(1.0 - 2.0 / r, 0.0)) * 1.15, 0.3, 1.0);
-	t *= gz;
-	vec3 col = mix(warm, hot, smoothstep(0.25, 0.9, t));
+	t *= gz * 0.8;
+	tc *= gz;
+	vec3 col = mix(warm, hot, smoothstep(0.25, 0.9, tc));
 	// Doppler beaming: the side swinging toward you burns brighter.
 	vec3 vel = normalize(cross(n, q));
 	float dop = 1.0 + 0.55 * dot(vel, -d);
 	float edge_in = smoothstep(disc_in, disc_in * 1.12, r);
-	float edge_out = 1.0 - smoothstep(disc_out * 0.55, disc_out, r);
+	float edge_out = 1.0 - smoothstep(disc_out * 0.7, disc_out, r);
 	float lum = brightness * t * (0.35 + streak) * dop * dop * edge_in;
 	float a = clamp((0.35 + 0.65 * streak) * edge_in * edge_out * (0.55 + 0.45 * t) * arm, 0.0, 0.95);
 	lum *= 0.4 + 0.6 * arm;

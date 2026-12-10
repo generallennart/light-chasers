@@ -97,7 +97,7 @@ static func centre(s: Dictionary) -> Node3D:
 				var orbit := 0.0
 				for f in s.features:
 					if f.kind == "companion":
-						orbit = float(f.orbit) * 0.6
+						orbit = float(f.orbit) * 0.85
 				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit))
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
 			if "jets" in t.effects:
@@ -197,7 +197,8 @@ const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 ## Disc outer edge by type, in units of the gameplay heat band: a well-fed
 ## devourer has a big bright disc, a starved lone hole only a faint hot
 ## ring. Never past ~0.6 of a companion's orbit (its Roche lobe would cut it).
-const DISC_HEAT := {"blackhole": 2.6, "devourer": 3.0, "microquasar": 2.0, "lone_bh": 0.0, "binary_bh": 1.3}
+# G 16:48: "the discs feel small": wide, Interstellar-style discs.
+const DISC_HEAT := {"blackhole": 6.0, "devourer": 7.0, "microquasar": 4.5, "lone_bh": 0.0, "binary_bh": 2.6}
 const DISC_GLOW := {"lone_bh": 0.55, "binary_bh": 0.85}
 
 
@@ -221,7 +222,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	var retro := 2.0 * (1.0 + cos(2.0 / 3.0 * acos(chi)))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed * 31 + 7
-	var d_out: float = heat * float(DISC_HEAT.get(type, 1.3)) * rng.randf_range(0.8, 1.2)
+	var d_out: float = heat * float(DISC_HEAT.get(type, 2.6)) * rng.randf_range(0.8, 1.2)
 	if max_r > 0.0:
 		d_out = minf(d_out, max_r)
 	d_out = maxf(d_out / mass, isco(chi) * 1.7)
