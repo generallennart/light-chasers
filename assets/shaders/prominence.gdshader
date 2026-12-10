@@ -1,18 +1,31 @@
 shader_type spatial;
-// A solar prominence (art thread, G 2026-12-10: "liquid red stuff going out
-// in spirals and bursting outward"): a tube of glowing plasma arching between
-// two footpoints on a star (unit sphere, the node is scaled by the star's
-// radius). The tube's shape is built here from uniforms, so StarActivity can
-// grow it, hold it and let it erupt: the arch rises, writhes into a spiral,
-// tears off its legs and flies out. Additive; the star body hides the far side.
+// A solar prominence / coronal loop (art thread; G 2026-12-10: loops "have to
+// form, fall, erupt and such dynamically"). Modelled on SDO/AIA 304 A and
+// 171 A footage of active regions:
+//  - FORM: flux emergence. The arch rises out of the surface and its two
+//    footpoints drift apart as it grows (form 0 -> 1).
+//  - FLOW: plasma siphons along the loop from one foot to the other.
+//  - RAIN: coronal rain. Cool blobs condense near the loop top and fall down
+//    both legs, speeding up as they go (gravity), splashing at the feet.
+//  - SINK: a loop that loses its support drains and settles back down.
+//  - ERUPT, mode 1: the flux rope kinks (twists into a helix), its top
+//    accelerates outward and swells while the legs stay anchored; plasma
+//    drains back down the legs (CME with a filament eruption).
+//  - ERUPT, mode 2: one leg tears loose and is flung out into a spiral arm.
+// The node is scaled by the star's radius (unit sphere = surface). Additive.
 render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
 uniform vec3 a_pt = vec3(1.0, 0.0, 0.0);   // footpoints, unit vectors
 uniform vec3 b_pt = vec3(0.9, 0.3, 0.0);
-uniform float height = 0.25;   // arch height, star radii
+uniform float height = 0.25;   // full arch height, star radii
 uniform float width = 0.02;    // tube radius, star radii
-uniform float writhe = 0.0;    // spiral turns along the tube
-uniform float erupt = 0.0;     // 0 calm .. 1 torn off and gone
+uniform float writhe = 0.0;    // calm twist turns along the tube
+uniform float form = 1.0;      // 0 under the surface .. 1 fully risen
+uniform float sink = 0.0;      // 0 standing .. 1 settled back down
+uniform float erupt = 0.0;     // 0 calm .. 1 gone
+uniform int mode = 1;          // 1 flux-rope eruption, 2 torn-leg spiral
+uniform float rain = 0.5;      // coronal rain amount
+uniform float flow = 1.0;      // siphon flow speed and direction (+ a->b)
 uniform float life = 1.0;      // fade in/out
 uniform vec3 tint = vec3(1.0, 0.35, 0.12);
 uniform float strength = 1.6;
@@ -23,24 +36,32 @@ varying float s_along;
 varying float s_around;
 
 vec3 curve(float s) {
-	vec3 base = normalize(mix(a_pt, b_pt, s));
+	vec3 mid = normalize(a_pt + b_pt);
+	float fo = form;
+	vec3 A = normalize(mix(mid, a_pt, 0.3 + 0.7 * fo));
+	vec3 B = normalize(mix(mid, b_pt, 0.3 + 0.7 * fo));
+	vec3 base = normalize(mix(A, B, s));
 	float arch = sin(3.14159265 * s);
 	float e = erupt;
-	float h = height * (1.0 + e * 2.5);
-	vec3 p = base * (1.0 + h * pow(max(arch, 0.0), 0.75));
-	vec3 chord = normalize(b_pt - a_pt + vec3(1e-4));
-	vec3 up = normalize(a_pt + b_pt);
+	vec3 chord = normalize(B - A + vec3(1e-4));
+	vec3 up = mid;
 	vec3 side = normalize(cross(chord, up));
-	// Calm: a gentle twist along the arch.
-	float ph = s * 6.2831853 * writhe + TIME * 0.4 + seed;
-	p += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * h * 0.08;
-	// Eruption: the B leg tears loose and is flung out and round, so the
-	// plasma streams away from the star in a widening spiral arm.
-	float tail = smoothstep(0.35, 1.0, s) * e;
-	float fling = tail * tail * (1.0 + 7.0 * e);
-	float sw = fling * 1.4 + TIME * 0.05;
-	vec3 r = up * (1.0 + fling * 2.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.9;
-	p = mix(p, r * length(p) / max(length(up), 1e-3), clamp(tail * 1.3, 0.0, 1.0)) ;
+	float h = height * fo * (1.0 - 0.9 * sink);
+	if (mode == 1) h *= 1.0 + e * e * 10.0;
+	vec3 p = base * (1.0 + h * pow(max(arch, 0.0), 0.75));
+	// Calm writhe, plus the kink: as the rope erupts its twist turns into
+	// a helix that bulges sideways out of the loop's plane.
+	float kink = mode == 1 ? e : 0.0;
+	float ph = s * 6.2831853 * (writhe + 1.5 * kink) + TIME * (0.4 + 0.9 * kink) + seed;
+	p += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * h * (0.08 + 0.22 * kink);
+	if (mode == 2) {
+		// The B leg tears loose and is flung out and round: a spiral arm.
+		float tail = smoothstep(0.35, 1.0, s) * e;
+		float fling = tail * tail * (1.0 + 7.0 * e);
+		float sw = fling * 1.4 + TIME * 0.05;
+		vec3 r = up * (1.0 + fling * 2.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.9;
+		p = mix(p, r * length(p), clamp(tail * 1.3, 0.0, 1.0));
+	}
 	return p;
 }
 
@@ -52,7 +73,8 @@ void vertex() {
 	vec3 n = normalize(cross(t, abs(t.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 	vec3 b = cross(t, n);
 	float arch = sin(3.14159265 * s);
-	float w = width * (0.55 + 0.45 * arch + 2.5 * erupt * smoothstep(0.4, 1.0, s)) * (halo ? 3.2 : 1.0);
+	float swell = mode == 1 ? 3.5 * erupt * erupt * arch : 2.5 * erupt * smoothstep(0.4, 1.0, s);
+	float w = width * (0.55 + 0.45 * arch + swell) * (0.4 + 0.6 * form) * (halo ? 3.2 : 1.0);
 	vec3 dir = n * cos(th) + b * sin(th);
 	VERTEX = c + dir * w;
 	NORMAL = dir;
@@ -69,19 +91,37 @@ float vn(vec2 p) {
 void fragment() {
 	float face = abs(dot(NORMAL, VIEW));
 	float core = pow(face, 2.0);
-	// Threads of plasma draining down the legs and boiling along the arch.
-	float flow = s_along < 0.5 ? s_along : 1.0 - s_along;
-	float fil = vn(vec2(flow * 34.0 + TIME * 0.35, s_around * 5.0 + seed)) * 0.6
-		+ vn(vec2(s_along * 90.0 - TIME * 0.5, s_around * 9.0)) * 0.4;
+	float s = s_along;
+	// Siphon flow: threads streaming from one foot to the other.
+	float fil = vn(vec2(s * 36.0 - TIME * 2.2 * flow, s_around * 5.0 + seed)) * 0.6
+		+ vn(vec2(s * 90.0 - TIME * 3.5 * flow, s_around * 9.0)) * 0.4;
 	fil = smoothstep(0.2, 0.85, fil);
-	// Legs: rooted in the surface; the torn end frays into wisps.
-	float ends = smoothstep(0.0, 0.03, s_along) * smoothstep(1.0, 1.0 - 0.03 - 0.5 * erupt, s_along);
-	float fray = smoothstep(0.15 + 0.6 * erupt * s_along, 0.55 + 0.4 * erupt * s_along, vn(vec2(s_along * 20.0 - TIME * 0.6, s_around * 4.0 + 3.0)));
-	ends *= mix(1.0, fray, erupt);
-	float lum = core * (0.25 + 1.1 * fil) * ends * life * strength * (1.0 - 0.5 * erupt);
-	vec3 col = mix(tint, vec3(1.0, 0.85, 0.6), fil * 0.35 * (1.0 - erupt));
+	// Coronal rain: blobs condense near the top and fall down both legs,
+	// accelerating; an eruption drains more of them back down.
+	float blobs = 0.0;
+	for (int k = 0; k < 6; k++) {
+		float fk = float(k);
+		float ph = fract(TIME * (0.16 + 0.05 * fract(fk * 0.37 + seed)) + fk * 0.173 + seed * 0.11);
+		float d = 0.08 + 0.42 * ph * ph;            // from near the top to the foot
+		float sb = (k % 2 == 0) ? 0.5 - d : 0.5 + d;
+		float len = 0.012 + 0.03 * ph;              // stretched as they speed up
+		float g = exp(-pow((s - sb) / len, 2.0));
+		float lane = 0.5 + 0.5 * cos((s_around - fract(fk * 0.61)) * 6.2831853);
+		blobs += g * (0.6 + 0.4 * lane) * smoothstep(0.0, 0.15, ph);
+	}
+	// Splash where the rain lands.
+	float feet = exp(-pow(s / 0.04, 2.0)) + exp(-pow((1.0 - s) / 0.04, 2.0));
+	// Legs rooted in the surface; a torn end frays into wisps.
+	float e2 = mode == 2 ? erupt : 0.0;
+	float ends = smoothstep(0.0, 0.03, s) * smoothstep(1.0, 1.0 - 0.03 - 0.5 * e2, s);
+	float fray = smoothstep(0.15 + 0.6 * e2 * s, 0.55 + 0.4 * e2 * s, vn(vec2(s * 20.0 - TIME * 0.6, s_around * 4.0 + 3.0)));
+	ends *= mix(1.0, fray, e2);
+	// An erupting rope thins as it swells (same mass, more volume).
+	float thin = mode == 1 ? 1.0 - 0.75 * erupt * sin(3.14159265 * s) : 1.0 - 0.5 * erupt;
+	float lum = core * (0.25 + 1.0 * fil + 1.6 * blobs * rain + 0.6 * feet * rain) * ends * life * strength * thin;
+	vec3 col = mix(tint, vec3(1.0, 0.85, 0.6), clamp(fil * 0.3 + blobs * rain * 0.5, 0.0, 0.8) * (1.0 - erupt));
 	if (halo) {
-		lum = pow(face, 2.5) * ends * life * strength * 0.22 * (1.0 - 0.6 * erupt);
+		lum = pow(face, 2.5) * ends * life * strength * 0.22 * thin * (1.0 + 0.5 * blobs * rain);
 		col = tint;
 	}
 	ALBEDO = col * lum;
