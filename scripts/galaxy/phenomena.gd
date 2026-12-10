@@ -88,6 +88,7 @@ const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
 const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
 const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
 const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
+const DEVOUR_SWALLOW := 600.0      # s after the last meal until the horizon reaches the jump points (G 19:03)
 const LONE_PULL := 40.0            # a lone black hole: m/s^2 everywhere, more than any engine (G: no way out)
 const GW_WARN := 30.0              # merging holes: the chirp warning
 const GW_PARTS := 14               # parts hit at the merger, at the centre (fewer far out)
@@ -115,6 +116,10 @@ const LENS_REACH := 14.0           # bend shots within this many M of a hole
 const INFALL_TIME := 24.0          # s of proper time horizon -> singularity, falling freely (game-scaled pi*M)
 const INFALL_THRUST_COST := 2.5    # burning at full thrust uses proper time this much faster (Lewis & Kwan 2007)
 const INFALL_SPEED_REF := 80.0     # m/s: diving in this fast leaves half the time
+const ERGO_CORO := 70.0            # m/s: frame dragging pulls a ship toward this co-rotation speed at the horizon (x chi/0.7)
+const FREE_FALL_R := 3.0           # horizons: inside this, unpiloted ships fall freely (no arcade damping)
+const TIDE_R := 1.3                # horizons: inside this, tides swing the nose radially outward
+const TIDE_RATE := 0.5             # per second
 const ERGO_DRAG := 30.0            # m/s^2 frame dragging at the ergosphere (falls as (2M/r)^3)
 const WHITE_BLAST := 140.0         # m/s: a white hole throws back what reaches its horizon
 const WHITE_BURN := 60.0          # HP to the facing parts (blueshifted light piled at the horizon)
@@ -156,7 +161,7 @@ func setup() -> void:
 	for s in galaxy.data.systems:
 		var list: Array = []
 		var st := Gen.star_of(s)
-		if st.kind == "star" or st.kind == "white_hole":
+		if st.kind == "star":   # white holes: the horizon throws you back (_step_holes), no surface
 			if st.binary > 0.0:
 				for k in 2:
 					list.append([s.offset, st.r, "body", "star", s.id, {"binary": k}])
@@ -289,6 +294,12 @@ func stars(s: Dictionary) -> Array:
 		st = st.duplicate()
 		st.kill *= k
 		st.heat *= k
+	if st.kind == "hole" and s.has("devour_at"):
+		var g := hole_growth(s)
+		if g != 1.0:
+			st = st.duplicate()
+			for k in ["r", "kill", "heat"]:
+				st[k] = float(st[k]) * g
 	if st.kind != "none":
 		if st.binary > 0.0 and merged(s):
 			var big := st.duplicate()
@@ -313,6 +324,33 @@ func stars(s: Dictionary) -> Array:
 ## system is a lone black hole.
 func devoured(s: Dictionary) -> bool:
 	return s.has("devour_at") and clock() >= float(s.devour_at)
+
+
+## Devourer (G 19:03): the hole grows with every meal (x2 once everything
+## is eaten), then keeps growing until its horizon swallows the jump points.
+## Size factor on the type's base radii.
+func hole_growth(s: Dictionary) -> float:
+	if not s.has("devour_at"):
+		return 1.0
+	var now := clock()
+	var base: float = float(Gen.star_of(s).kill)
+	if now < float(s.devour_at):
+		return 1.0 + (1.0 - meal_left(s))
+	var reach := jump_reach(s) * 1.05 / maxf(base, 1.0)
+	return lerpf(2.0, maxf(reach, 2.0), clampf((now - float(s.devour_at)) / DEVOUR_SWALLOW, 0.0, 1.0))
+
+
+## Distance from the centre to the nearest jump point of a system.
+func jump_reach(s: Dictionary) -> float:
+	var best := INF
+	for to in s.jumps:
+		best = minf(best, (s.jumps[to] as Vector3).length())
+	return best if best < INF else Gen.radius_of(s) * 0.9
+
+
+## The devourer's horizon has passed its jump points: no way in or out.
+func jumps_eaten(s: Dictionary) -> bool:
+	return s.has("devour_at") and clock() > float(s.devour_at) and float(Gen.star_of(s).kill) * hole_growth(s) >= jump_reach(s)
 
 
 ## Merging black holes: true once the two became one.
@@ -1347,6 +1385,11 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 			_eaten["%d:f%d" % [s.id, fi]] = true
 			_torn_apart(s, s.offset + Gen.feature_pos(f, now - 0.1), float(f.radius), "Star torn apart by the black hole (tidal disruption)")
 			_flare(s, 1.5)
+	if jumps_eaten(s) and not _eaten.has("%d:jumps" % s.id):
+		_eaten["%d:jumps" % s.id] = true
+		arena.log_event("jumps_eaten", {"system": s.name})
+		for peer in arena.crew:
+			arena._tile_notice_to(peer, s.name.to_upper(), "The black hole grew past %s's jump points and swallowed them: nothing jumps in or out any more" % s.name)
 	if devoured(s) and not _eaten.has("%d:all" % s.id):
 		_eaten["%d:all" % s.id] = true
 		arena.log_event("devoured", {"system": s.name})
@@ -1600,6 +1643,7 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 	if ship.has_meta("infall"):
 		_infall(ship, delta)
 		return true
+	var falling := false
 	for h in holes(s):
 		if h.get("solid", false):
 			continue   # neutron stars: lensing only; the corona handles the rest
@@ -1608,8 +1652,20 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 		if r < 1.0:
 			continue
 		var m: float = h.M
-		if r < 4.0 * m:
-			ship.velocity += (h.axis as Vector3).cross(rv / r) * ERGO_DRAG * float(h.chi) * pow(2.0 * m / r, 3.0) * delta
+		var hr: float = float(h.horizon)
+		if not h.white and r < hr * FREE_FALL_R:
+			falling = true
+		if r < 4.0 * m and not h.white:
+			# Frame dragging (art 19:21): space itself turns, so a ship is
+			# pulled toward co-rotation, not flung ever faster.
+			var t: Vector3 = (h.axis as Vector3).cross(rv / r)
+			if t.length() > 0.01:
+				t = t.normalized()
+				var want: float = ERGO_CORO * float(h.chi) / 0.7 * minf(1.0, pow(hr / r, 2.0))
+				var vt: float = ship.velocity.dot(t)
+				ship.velocity += t * (want - vt) * minf(1.0, delta * 0.8)
+		if not h.white and r < hr * TIDE_R:
+			_tide(ship, rv / r, delta)
 		if r < float(h.horizon) + ship.radius * 0.5:
 			if h.white:
 				# Violent and irregular (vision): a lopsided kick, a tumble,
@@ -1627,7 +1683,25 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 				return true
 			_start_infall(ship, h)
 			return true
+	if falling:
+		ship.set_meta("free_fall", true)
+	elif ship.has_meta("free_fall"):
+		ship.remove_meta("free_fall")
 	return false
+
+
+## Tides stretch a body along the radial line: the nose swings slowly to
+## point away from the hole (art 19:21; the shrinking sky stays ahead).
+func _tide(ship: Node, out: Vector3, delta: float) -> void:
+	var b: Basis = ship.global_basis.orthonormalized()
+	var fwd: Vector3 = -b.z
+	if fwd.dot(out) > 0.999:
+		return
+	var axis := fwd.cross(out)
+	if axis.length() < 0.001:
+		axis = b.y
+	var ang: float = minf(fwd.angle_to(out), TIDE_RATE * delta)
+	ship.global_basis = Basis(axis.normalized(), ang) * b
 
 
 ## Past the horizon (G: "you enter it like some portal and keep going"):
@@ -1659,6 +1733,7 @@ func _infall(ship: Node, delta: float) -> void:
 	var r: float = float(f.horizon) * clampf(float(f.left) / float(f.total), 0.0, 1.0)
 	ship.global_position = f.c + dir * r
 	ship.velocity = -dir * float(f.horizon) / float(f.total)
+	_tide(ship, dir, delta)
 	if "jump_note" in ship:
 		# QA r9x: the HUD line under the ship shows the fall, not the old jump hint.
 		ship.jump_note = "PAST THE HORIZON: %d s to the singularity. No way out; burning only shortens it." % maxi(0, ceili(f.left))

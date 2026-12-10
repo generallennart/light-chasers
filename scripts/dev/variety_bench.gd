@@ -521,6 +521,29 @@ func _run() -> void:
 			times.append([inside, arena.match_rules.clock - t0, _ok(s)])
 			_gone(s)
 		_check("infall", times[0][0] and not times[0][2] and float(times[1][1]) < float(times[0][1]) * 0.6, "past the horizon, free fall lasted %.1f s; burning at full thrust %.1f s (inside %s/%s)" % [times[0][1], times[1][1], times[0][0], times[1][0]])
+	if _want("dead_fall") and not hole0.is_empty() and not hole0.white:
+		# Engines dead at ~1.3 horizons: no arcade drag, frame dragging only
+		# carries it round, so it spirals in; tides turn its nose outward.
+		var h: Dictionary = hole0
+		var hr: float = float(h.horizon)
+		var s := await _spawn("Lancer", h.pos + Vector3(hr * 1.28, 0, 0), false)
+		_hold.erase(s.ship_id)
+		s.set_meta("coast", true)
+		var t0: float = arena.match_rules.clock
+		var top_in := 0.0
+		var top_t := 0.0
+		var nose := 0.0
+		while _ok(s) and not s.has_meta("infall") and arena.match_rules.clock - t0 < 40.0:
+			var rv: Vector3 = s.global_position - h.pos
+			top_in = maxf(top_in, -s.velocity.dot(rv.normalized()))
+			var tt: Vector3 = (h.axis as Vector3).cross(rv.normalized())
+			top_t = maxf(top_t, absf(s.velocity.dot(tt.normalized())) if tt.length() > 0.01 else 0.0)
+			nose = rad_to_deg((-s.global_basis.z).angle_to(rv.normalized()))
+			await get_tree().physics_frame
+		var took: float = arena.match_rules.clock - t0
+		var fell: bool = _ok(s) and s.has_meta("infall")
+		_check("dead_fall", fell and took < 20.0, "dead Lancer at 1.28 horizons: %s after %.1f s, inward up to %d m/s, round up to %d m/s, nose %d deg off radially-out" % ["fell in" if fell else "DID NOT fall in", took, int(top_in), int(top_t), int(nose)])
+		_gone(s)
 	if _want("inside_shot") and not hole0.is_empty() and not hole0.white:
 		# Fired outward from inside the horizon: flies on, bends inward, never
 		# leaves, ends at the singularity.
@@ -549,6 +572,24 @@ func _run() -> void:
 		var out: float = (s.global_position - h.pos).length() if _ok(s) else 0.0
 		_check("white_horizon", _ok(s) and out > float(h.horizon), "Lancer at the white hole's horizon: thrown back to %d m (horizon %d), hull %d%%" % [int(out), int(h.horizon), _hp(s)])
 		_gone(s)
+
+	# Devourer (G 19:03): the hole grows with its meals, then eats the jump points.
+	if _want("devour_growth") and sy.has("devour_at"):
+		var keep: float = sy.devour_at
+		var now: float = ph.clock()
+		var g0: float = ph.hole_growth(sy)
+		sy.devour_at = now - ph.DEVOUR_SWALLOW * 0.5
+		var g_mid: float = ph.hole_growth(sy)
+		var mid_eaten: bool = ph.jumps_eaten(sy)
+		sy.devour_at = now - ph.DEVOUR_SWALLOW - 1.0
+		var g_end: float = ph.hole_growth(sy)
+		var eaten: bool = ph.jumps_eaten(sy)
+		var s := await _spawn("Lancer", galaxy.jump_point(galaxy.system(sy.links[0]).id, sys) if not sy.links.is_empty() else sy.offset, false)
+		var why: String = galaxy.jump_allowed(s) if _ok(s) else "dead"
+		sy.devour_at = keep
+		_gone(s)
+		_check("devour_growth", g0 >= 1.0 and g_mid > 2.0 and not mid_eaten and eaten and why.find("swallowed") >= 0,
+			"%d planets; horizon x%.2f now, x%.2f halfway after the last meal (jumps open %s), x%.2f at the end: jump points eaten %s; next door: '%s'" % [sy.planets.size(), g0, g_mid, not mid_eaten, g_end, eaten, why])
 
 	# Prominences (G 15:17): touching a drawn loop burns; open space beside it does not.
 	if _want("prominence") and Gen.star_of(sy).kind == "star":

@@ -49,6 +49,9 @@ const BUS_BIG := "SfxBig"
 static var _inside := false
 static var _rumble_ms := 0
 static var _alert_ms: Dictionary = {}
+## Last time (ms) a combat sound or an alert played: SpaceSound ducks its beds under them.
+static var combat_ms := -100000
+static var alert_last_ms := -100000
 static var _streams: Dictionary = {}
 static var _voices: Dictionary = {}   # name -> Array of players
 
@@ -130,7 +133,7 @@ static func stream(name: String) -> AudioStream:
 			if not ResourceLoader.exists(path):
 				break
 			var s: AudioStream = load(path)
-			if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space"):
+			if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space" or name.begins_with("sp_infall")):
 				s = s.duplicate()
 				s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 				s.loop_begin = 0
@@ -187,6 +190,8 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track(name, p)
+	if not name.begins_with("sp_"):
+		combat_ms = Time.get_ticks_msec()
 	return p
 
 
@@ -347,6 +352,7 @@ static func alert(name: String, volume_db := 0.0) -> void:
 	if now - int(_alert_ms.get(name, -100000)) < 6000:
 		return
 	_alert_ms[name] = now
+	alert_last_ms = now
 	var s := stream(name)
 	var root := _root()
 	if s == null or root == null:
