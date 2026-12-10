@@ -870,6 +870,8 @@ func pulse_frac(ship: Node) -> float:
 func jump_allowed(ship: Node, need_drive := true) -> String:
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
+	if ship.has_meta("infall"):
+		return "Past the event horizon: no jump opens, nothing comes back out"
 	if need_drive and "jump_charge" in ship:
 		var no_drive: String = ShipSystems.can_jump_size(ship)
 		if no_drive != "":

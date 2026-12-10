@@ -196,7 +196,7 @@ func _run() -> void:
 			open_local = p
 			break
 
-	if _want("corona") and st.kind in ["star", "hole", "white_hole"] and st.kill > 0.0:
+	if _want("corona") and st.kind == "star" and st.kill > 0.0:
 		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, st.kill * 0.95 if st.binary == 0.0 else 0.0) + (ph.stars(sy)[0][0] - sy.offset))
 		await _wait(2.0)
 		var dead: bool = s == null or not is_instance_valid(s) or not s.alive
@@ -433,6 +433,93 @@ func _run() -> void:
 		fake.devour_at = -1.0
 		_check("devour", sy.has("devour_at") and is_equal_approx(float(sy.devour_at), ends.max()) and not ph.devoured(sy) and ph.devoured(fake) and "deep_pull" in ph.effects(fake) and galaxy.type_name(sys, -1).find("Feeding") < 0,
 			"devoured at %d s (last meal %d s); now devoured %s; afterwards deep pull %s" % [int(sy.get("devour_at", -1)), int(ends.max()), ph.devoured(sy), "deep_pull" in ph.effects(fake)])
+	if _want("jet_sheath") and "jets" in t.effects:
+		var fr: float = 3000.0 / Gen.radius_of(sy)
+		var place := func() -> Vector3:
+			var jd: Vector3 = ph.jet_dirs(sy, fr)[0]
+			return sy.offset + jd * 3000.0 + jd.cross(Vector3.UP).normalized() * ph.JET_RADIUS * 2.2
+		var s := await _spawn("Lancer", place.call(), false)
+		_hold.erase(s.ship_id)
+		_shields_up(s)
+		await get_tree().physics_frame
+		_shields_up(s)
+		await get_tree().physics_frame
+		var sh0: float = s.shield_hp
+		s.velocity = Vector3.ZERO
+		for k in 40:   # 2 s, held in the cocoon while the jet precesses
+			if not _ok(s):
+				break
+			s.global_position = place.call()
+			await get_tree().physics_frame
+		var push: float = s.velocity.dot(ph.jet_dirs(sy, fr)[0]) if _ok(s) else 0.0
+		_check("jet_sheath", _ok(s) and s.shield_hp < sh0 and push > 5.0, "Lancer held in a jet's cocoon (2.2x the beam radius) 2 s: shields %d -> %d, shoved to %.0f m/s along the jet" % [int(sh0), int(s.shield_hp) if _ok(s) else -1, push])
+		_gone(s)
+	# Relativity near holes (G 13:15): bending like light, prograde vs
+	# retrograde, capture, a hit around the rim, the fall inside, white holes.
+	var hl: Array = ph.holes(sy)
+	if _want("lens") and not hl.is_empty():
+		var h: Dictionary = hl[0]
+		var ax: Vector3 = h.axis
+		var side: Vector3 = ax.cross(Vector3.RIGHT if absf(ax.x) < 0.9 else Vector3.FORWARD).normalized()
+		var fwd: Vector3 = side.cross(ax).normalized()
+		var shoot := func(b: float) -> Array:
+			var p: Vector3 = h.pos - fwd * float(h.M) * 30.0 + side * b
+			var v: Vector3 = fwd * 900.0
+			for k in 4000:
+				var adv: Array = ph.advance_shot(p, v, 0.02)
+				p = adv[0]
+				v = adv[1]
+				if adv[2]:
+					return [true, 0.0]
+				if p.distance_to(h.pos) > float(h.M) * 40.0:
+					break
+			return [false, rad_to_deg(v.normalized().angle_to(fwd))]
+		var m: float = h.M
+		var far: Array = shoot.call(m * 12.0)
+		# Positive b passes with angular momentum against the spin (retrograde).
+		var pro: Array = shoot.call(-m * 6.5)
+		var ret: Array = shoot.call(m * 6.5)
+		var eaten: Array = shoot.call(m * 1.0)
+		var ok: bool = (eaten[0] != bool(h.white)) and not far[0] and float(far[1]) > 1.0 and (ret[0] or float(ret[1]) > float(pro[1]))
+		_check("lens", ok, "M %d m, spin %.2f: shot at b=12M bends %.1f deg; at 6.5M prograde %s deg vs retrograde %s; b=1M swallowed %s (white holes throw it back)" % [int(m), h.chi, far[1],
+			"eaten" if pro[0] else "%.1f" % pro[1], "eaten" if ret[0] else "%.1f" % ret[1], eaten[0]])
+		# Around the rim: a shot that leaves the hole's far side heading back
+		# toward the shooter's line (a strongly bent rim shot) exists.
+		var best := 0.0
+		var bb := 0.0
+		for k in 80:
+			var b: float = m * (3.0 + k * 0.08)
+			var r2: Array = shoot.call(b)
+			if not r2[0] and float(r2[1]) > best:
+				best = r2[1]
+				bb = b / m
+		_check("rim_shot", best > 90.0, "strongest rim bend %.0f deg at b=%.2fM (>90 deg: you can hit what hides behind the hole)" % [best, bb])
+	if _want("infall") and not hl.is_empty() and not hl[0].white:
+		var h: Dictionary = hl[0]
+		var times: Array = []
+		for burn in [0.0, 1.0]:
+			var s := await _spawn("Dart", h.pos + Vector3(0, 0, float(h.horizon) * 0.95), false)
+			_hold.erase(s.ship_id)
+			var t0: float = arena.match_rules.clock
+			var inside := false
+			if burn > 0.0:
+				_shields_up(s)
+				s.set_meta("steer_to", h.pos + Vector3(0, 0, 50000.0))   # burn for the way out
+			while _ok(s) and arena.match_rules.clock - t0 < 60.0:
+				inside = inside or s.has_meta("infall")
+				await get_tree().physics_frame
+			times.append([inside, arena.match_rules.clock - t0, _ok(s)])
+			_gone(s)
+		_check("infall", times[0][0] and not times[0][2] and float(times[1][1]) < float(times[0][1]) * 0.6, "past the horizon, free fall lasted %.1f s; burning at full thrust %.1f s" % [times[0][1], times[1][1]])
+	if _want("white_horizon") and not hl.is_empty() and hl[0].white:
+		var h: Dictionary = hl[0]
+		var s := await _spawn("Lancer", h.pos + Vector3(0, 0, float(h.horizon) * 0.9), false)
+		_hold.erase(s.ship_id)
+		await _wait(2.0)
+		var out: float = (s.global_position - h.pos).length() if _ok(s) else 0.0
+		_check("white_horizon", _ok(s) and out > float(h.horizon), "Lancer at the white hole's horizon: thrown back to %d m (horizon %d), hull %d%%" % [int(out), int(h.horizon), _hp(s)])
+		_gone(s)
+
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.
 	if _want("hazard_query") and not galaxy.hazard_volumes(sys).is_empty():
