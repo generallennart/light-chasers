@@ -41,6 +41,7 @@ var _level: Dictionary = {}       # bed -> current 0..1
 var _t := 0.0
 var _warn_done: Dictionary = {}   # "sys:until" -> true
 var _sweep_done := -1
+var _infall := [0.0, -9.0]        # [u, ticks s] while our ship falls past a horizon
 
 
 func _init(g: Node = null) -> void:
@@ -87,8 +88,14 @@ func _process(delta: float) -> void:
 		return
 	var L: Vector3 = lp
 	var want := _measure(L)   # bed -> [level, source pos, pitch]
+	# Falling in: the outside fades under the fall's own sound, then all goes quiet.
+	var mute := 1.0
+	if Time.get_ticks_msec() / 1000.0 - float(_infall[1]) < 0.5:
+		var u: float = _infall[0]
+		mute = (1.0 - 0.7 * smoothstep(0.0, 0.5, u)) * (1.0 - smoothstep(0.9, 0.99, u))
 	for bed in BEDS:
 		var w: Array = want.get(bed, [0.0, L, 1.0])
+		w = [float(w[0]) * mute, w[1], w[2]]
 		var cur: float = _level.get(bed, 0.0)
 		cur = lerpf(cur, w[0], FADE) if absf(w[0] - cur) > 0.002 else w[0]
 		_level[bed] = cur
@@ -293,6 +300,8 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 static func infall(view: Node, u: float) -> void:
 	if DisplayServer.get_name() == "headless" or view == null:
 		return
+	if _inst:
+		_inst._infall = [u, Time.get_ticks_msec() / 1000.0]
 	var ps: Array = view.get_meta("sp_players", [])
 	if ps.is_empty():
 		for n in ["sp_infall_pressure", "sp_infall_whine"]:
