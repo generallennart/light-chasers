@@ -122,7 +122,7 @@ static func centre(s: Dictionary) -> Node3D:
 							var bl := []
 							for bi in 5:
 								bl.append([0.045, bi * 0.2 + js * 0.07])
-							jet.add_child(CueClock.make("sp_eruption", 3000.0, bl, -8.0))
+							jet.add_child(CueClock.make("sp_jet_knot", 1200.0, bl, -4.0))
 						jet.material_override = jm
 						jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						root.add_child(jet)

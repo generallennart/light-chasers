@@ -27,9 +27,9 @@ const NEAR := 18.0            # m from the listener where a bed's player sits
 const FADE := 0.35            # share of the way to the new level per tick
 ## Bed -> base volume (dB) at full level.
 const BEDS := {
-	"sp_star_loop": -7.0, "sp_hole_loop": -7.0, "sp_white_loop": -11.0, "sp_jet_loop": -7.0,
-	"sp_nebula_loop": -7.0, "sp_storm_loop": -4.0, "sp_strange_loop": -3.0, "sp_tangle_loop": -2.0,
-	"sp_pulsar_loop": -7.0, "sp_field_loop": -7.0,
+	"sp_star_loop": -11.0, "sp_hole_loop": -11.0, "sp_white_loop": -15.0, "sp_jet_loop": -13.0,
+	"sp_nebula_loop": -11.0, "sp_storm_loop": -8.0, "sp_strange_loop": -7.0, "sp_tangle_loop": -8.0,
+	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0,
 }
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
 const DUCK_COMBAT := -7.0     # dB while shots, hits or blasts sound (held 2 s)
@@ -150,13 +150,13 @@ func _measure(L: Vector3) -> Dictionary:
 		if st.kind == "star" or st.kind == "gas":
 			var hurt := maxf(float(st.heat), float(st.kill))
 			var d: float = L.distance_to(sp[0])
-			take.call("sp_star_loop", near(d, float(st.r) * 1.05, hurt * 2.5), sp[0], clampf(pow(600.0 / maxf(float(st.r), 50.0), 0.15), 0.75, 1.25))
+			take.call("sp_star_loop", near(d, float(st.r) * 1.05, hurt * 1.4), sp[0], clampf(pow(600.0 / maxf(float(st.r), 50.0), 0.15), 0.75, 1.25))
 	# Holes (black, white, primordial; neutron stars are solid: no bed).
 	for h in ph.holes_cached(sys):
 		if h.get("solid", false):
 			continue
 		var d: float = L.distance_to(h.pos)
-		var reach: float = float(h.M) * Phenomena.LENS_REACH * 2.5
+		var reach: float = float(h.M) * Phenomena.LENS_REACH * 1.0
 		# close in, the hole thins out: the quiet is the menace (vision r3)
 		var thin := 1.0 if h.white else lerpf(1.0, 0.3, smoothstep(float(h.horizon) * 5.0, float(h.horizon) * 1.6, d))
 		take.call("sp_white_loop" if h.white else "sp_hole_loop", near(d, float(h.horizon) * 1.5, reach) * thin, h.pos, clampf(pow(300.0 / maxf(float(h.M), 20.0), 0.12), 0.8, 1.15))
@@ -167,7 +167,7 @@ func _measure(L: Vector3) -> Dictionary:
 		var sheath := Phenomena.JET_RADIUS * Phenomena.JET_SHEATH
 		for dir in ph.jet_dirs(s):
 			var p := Geometry3D.get_closest_point_to_segment(L, c, c + (dir as Vector3) * R)
-			take.call("sp_jet_loop", near(L.distance_to(p), sheath, sheath * 3.0), p, 1.0)
+			take.call("sp_jet_loop", near(L.distance_to(p), sheath, sheath * 1.8), p, 1.0)
 	# Features: ion storms, nebulae, strangelets.
 	var local: Vector3 = L - s.offset
 	var now: float = ph.clock()
@@ -177,33 +177,30 @@ func _measure(L: Vector3) -> Dictionary:
 		var d := local.distance_to(fp)
 		match str(f.kind):
 			"ion_storm":
-				take.call("sp_storm_loop", near(d, r, r + 1500.0), s.offset + fp, 1.0)
+				take.call("sp_storm_loop", near(d, r, r + 500.0), s.offset + fp, 1.0)
 			"nebula_ion":
-				take.call("sp_storm_loop", 0.6 * near(d, r, r + 1200.0), s.offset + fp, 1.0)
+				take.call("sp_storm_loop", 0.6 * near(d, r, r + 400.0), s.offset + fp, 1.0)
 			"strangelet":
-				take.call("sp_strange_loop", near(d, r, r + 1500.0), s.offset + fp, 1.0)
+				take.call("sp_strange_loop", near(d, r, r + 500.0), s.offset + fp, 1.0)
 			_:
 				if str(f.kind).begins_with("nebula_"):
-					take.call("sp_nebula_loop", near(d, r * 0.6, r + 1500.0), s.offset + fp, 1.0)
+					take.call("sp_nebula_loop", near(d, r * 0.6, r + 400.0), s.offset + fp, 1.0)
 	# A strange star (or a seeded system turning): the whole system sings.
 	if s.type == "strange" or "strangelets" in fx:
-		take.call("sp_strange_loop", 0.25 + 0.6 * near(local.length(), R * 0.1, R), s.offset, 1.0)
-	# Nebula systems: the gas is everywhere.
-	if ST.family_of(s.type) == "nebula":
-		take.call("sp_nebula_loop", 0.55, L + Vector3.UP, 1.0)
+		take.call("sp_strange_loop", 0.7 * near(local.length(), R * 0.05, R * 0.35), s.offset, 1.0)
 	# Tangled space: the vines creak all round.
 	if s.has("tangle"):
-		take.call("sp_tangle_loop", 0.7, L + Vector3.UP, 1.0)
+		take.call("sp_tangle_loop", 0.35, L + Vector3.UP, 1.0)
 	# Pulsar: its beat carries through the system, louder near the star.
 	if s.type == "pulsar":
 		# ...and it swells as the beam comes round to you (vision r3: count the sweep coming)
 		var bu := _beam_until(L, s)
 		var swell := 1.0 - minf(bu, Phenomena.PULSAR_PERIOD - bu) / (Phenomena.PULSAR_PERIOD * 0.5)
-		take.call("sp_pulsar_loop", (0.3 + 0.7 * near(local.length(), 300.0, R * 0.6)) * (0.45 + 0.55 * swell * swell), s.offset, 1.0)
+		take.call("sp_pulsar_loop", near(local.length(), 300.0, R * 0.3) * (0.45 + 0.55 * swell * swell), s.offset, 1.0)
 	# Meteor fields.
 	for f in s.get("storms", []):
 		var d := local.distance_to(f.pos)
-		take.call("sp_field_loop", near(d, float(f.radius) * 0.7, float(f.radius) + 1200.0), s.offset + f.pos, 1.0)
+		take.call("sp_field_loop", near(d, float(f.radius) * 0.7, float(f.radius) + 300.0), s.offset + f.pos, 1.0)
 	return out
 
 
@@ -247,7 +244,7 @@ func _warnings(L: Vector3) -> void:
 	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
 	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
 		_warn_done[key] = true
-		var p := Sfx.play("sp_warn_rise", L + Vector3(0, NEAR, 0), -2.0, 0.02, self)
+		var p := Sfx.play("sp_warn_rise", L + Vector3(0, NEAR, 0), -7.0, 0.02, self)
 		if p:
 			p.unit_size = 30.0
 			p.pitch_scale = 4.0 / maxf(left, 1.0) * p.pitch_scale   # its peak lands on the event
@@ -289,7 +286,7 @@ func _beam_until(L: Vector3, s: Dictionary) -> float:
 ## Plays a one-shot from the direction of `src`, at `volume_db`.
 func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0) -> void:
 	var dir := src - L
-	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db - 3.0 + _duck * 0.5, 0.04, self)   # events sit under combat (vision: ~-22 LUFS ambience)
+	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db - 6.0 + _duck * 0.5, 0.04, self)   # events sit under combat (vision: ~-22 LUFS ambience)
 	if p:
 		p.unit_size = 30.0
 		p.pitch_scale *= pitch
@@ -326,25 +323,25 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 	var here: int = g.system_of(lp)
 	match kind:
 		1:  # ion-storm lightning
-			cue("sp_thunder", a, 4000.0)
+			cue("sp_thunder", a, 1500.0)
 		2:  # a ship hits a world
 			Sfx.boom(a, 30.0)
 		3:  # antimatter blast / bosenova
-			cue("sp_eruption", a, maxf(b.x * 6.0, 3000.0), 0.0, 0.8)
+			cue("sp_eruption", a, maxf(b.x * 3.0, 1500.0), 0.0, 0.8)
 			Sfx.boom(a, b.x)
 		4:  # flare (b.z 1 = strangelet burst): system-wide
 			if int(b.x) == here:
-				cue("sp_flare", a, 1e9, 0.0, 1.25 if b.z > 0.5 else 1.0)
+				cue("sp_flare", a, 2500.0, 0.0, 1.25 if b.z > 0.5 else 1.0)
 		5:  # starquake
 			if int(b.x) == here:
-				cue("sp_quake", a, 1e9)
+				cue("sp_quake", a, 2500.0)
 		6:  # eruption (white hole, LBV)
 			if int(b.x) == here:
-				cue("sp_eruption", a, 1e9)
+				cue("sp_eruption", a, 2500.0)
 		7:  # gas flash
-			cue("sp_gasflash", a, maxf(b.x * 4.0, 2500.0))
+			cue("sp_gasflash", a, maxf(b.x * 2.0, 1200.0))
 		8:  # a ship crossing a horizon, seen from outside
-			cue("sp_horizon", a, 8000.0)
+			cue("sp_horizon", a, 2500.0)
 
 
 ## Falling past a horizon (InfallView): u 0..1 from the horizon to the end.

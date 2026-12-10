@@ -385,10 +385,9 @@ out("death_wave", [[L(w, start=ws, dur=2.2, hp=150, fin=0.01, fout=1.1, snap=Tru
 #   thunder, strange matter = singing bowl + ice cracks, Tangled space = creaking wood, pulsars = a steam
 #   engine's rhythm, rock fields = tumbling rubble. Beds loop (Sfx/SpaceSound sets their level by distance).
 BED = dict(fin=0.01, fout=0.01)
-out("sp_star_loop", [[L(S("Lava Lava Gets Close"), start=17.0, dur=12.0, hp=300, gain=0, **BED), L(S("Designed Fire - Winds - Binaural"), start=1.0, dur=12.0, pitch=0.8, hp=400, gain=-7, **BED),
-        L(S("Lava Lava Gets Close"), start=60.0, dur=12.0, hp=700, sat=8, gain=-5, **BED), L(S("Lava Lava Short Windy Crackles"), start=1.0, dur=12.0, hp=900, sat=8, gain=-6, **BED)]
-    # the surface boils: fire swells rise and fall inside the loop
-    + [L(S("FIREWhsh_Whoosh Fire Deep Growl"), at=a, dur=3.0, pitch=p, hp=250, gain=g, fin=0.4, fout=1.2) for a, p, g in ((1.0, 0.8, -7), (5.5, 0.7, -9), (8.8, 0.9, -8))]], loop=True, tilt=(0.7, 0.9))
+# G 19:03: suns too metallic -> only fire, lava and wind; no saturation, no metal, no high-passed crackle carpet
+out("sp_star_loop", [[L(S("Lava Lava Gets Close"), start=17.0, dur=12.0, hp=150, gain=0, **BED), L(F("f", 234550), start=0.5, dur=12.0, pitch=0.7, hp=150, lp=5000, gain=-4, **BED),
+        L(S("Designed Fire - Winds - Binaural"), start=1.0, dur=12.0, pitch=0.7, lp=3000, gain=-9, **BED), L(S("Lava Lava Short Windy Crackles"), start=1.0, dur=12.0, hp=400, lp=6000, gain=-13, **BED)]], loop=True, tilt=(0.4, 0.5))
 out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0, hp=35, gain=-5, **BED), L(S("strong_hurricane blast 3"), start=10.0, dur=14.0, pitch=0.6, hp=350, gain=-11, **BED),
         L(S("SOS 085"), start=2.0, dur=14.0, pitch=0.5, hp=200, gain=-12, **BED)]
     # the disc swirls past: slow airy passes, a deep growl once a loop (G 16:31: beds were a flat wash)
@@ -397,9 +396,9 @@ out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0
 out("sp_white_loop", [[L(S("166000 - Steam Blasts"), start=0.0, dur=6.9, hp=700, **BED), L(S("166000 - Steam Blasts"), start=0.3, at=5.5, dur=6.5, pitch=0.8, hp=700, gain=-2, **BED), L(S("Rumbling, glitch"), start=8.0, dur=12.0, pitch=1.25, hp=600, gain=-8, **BED),
         L(S("Steam Blast,Tube or Pipe"), start=0.5, dur=3.0, at=4.0, hp=1200, gain=-10, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.7))
 # the jet: a thin plasma hiss with knots shooting outward every 1.4 s (countable, unlike fire)
-out("sp_jet_loop", [[L(S("strong_hurricane blast 3"), start=55.0, dur=14.0, hp=1500, gain=-12, **BED)]
-    + [L(S("WHSH_Pure SciFi-Whoosh Fast 03") if k % 2 == 0 else S("Power Whoosh Large 05"), at=k * 1.4, dur=1.2, pitch=0.85 if k % 3 else 0.75, hp=350, gain=-1 if k % 2 == 0 else -4, fout=0.5)
-       for k in range(10)]], loop=True, tilt=(0.5, 0.8))
+# G 19:03: 05 sounded bad -> a plain deep wind roar; the knots come from art's CueClock in step with the visible bullets (sp_jet_knot)
+out("sp_jet_loop", [[L(S("strong_hurricane blast 3"), start=55.0, dur=14.0, pitch=0.75, hp=120, lp=2500, gain=0, **BED), L(S("strong_hurricane blast 3"), start=20.0, dur=14.0, pitch=0.6, hp=100, lp=1500, gain=-5, **BED)]], loop=True, tilt=(0.3, 0.4))
+out("sp_jet_knot", [[L(S("Whoosh,Sound Design,Airy,Full,Forceful,Soft"), dur=1.4, pitch=p, hp=150, lp=4000, fout=0.6)] for p in (0.75, 0.85)], tilt=(0.3, 0.4))
 out("sp_nebula_loop", [[L(S("Wind,Int,Howl,Forceful,Tonal"), start=0.2, dur=8.6, pitch=0.8, lp=3000, **BED), L(S("strong_hurricane blast 3"), start=20.0, dur=10.7, lp=1500, hp=150, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.5))
 # Round 3 (vision: wash -> discrete events with space between them)
 out("sp_storm_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=15.0, dur=14.0, hp=60, gain=-16, **BED),
@@ -426,10 +425,10 @@ out("sp_field_loop", [[L(S("rock tumble down debris long 06"), start=0.1, dur=5.
 out("sp_thunder", [[L(S("thunder_mountainous_big_crack_02"), dur=4.0, fout=1.5, snap=True), L(F("e", 210878), start=0.3, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)],
     [L(S("Thunder_Extremely-Close_03"), start=0.8, dur=5.0, fout=2.0, snap=True), L(F("e", 264779), dur=0.2, gain=-6, hp=1200, fout=0.08)],
     [L(S("Thunder_Crack_Fienup_016"), start=6.4, dur=5.0, fout=2.0, snap=True), L(F("e", 210878), start=1.6, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)]], tilt=(0.4, 0.6))
-out("sp_flare", [[L(S("Burst, evolving 34"), start=s, dur=2.5, gain=0, fout=1.0, snap=True), L(S("ignition 03"), start=0.5, dur=3.5, fin=0.01, fout=1.6, hp=600, gain=-7),
-        L(S("Designed Fire - Winds - Binaural"), start=w, dur=3.0, hp=1200, gain=-6, fin=0.01, fout=1.4), L(S("Lava Lava Short Windy Crackles"), start=2.0, at=0.15, dur=3.0, hp=900, gain=-5, fout=1.2)] for s, w in ((1.5, 4.0), (5.2, 12.0))], tilt=(0.5, 0.8))
-out("sp_prominence", [[L(S("Distant Blast %d" % b), dur=1.6, pitch=1.25, gain=-2, fout=0.8, snap=True), L(S("Lava Gets Close"), start=g, dur=2.6, hp=300, sat=6, gain=-3, fin=0.01, fout=1.2),
-        L(S("Burst, evolving 34"), start=s, dur=2.4, hp=250, gain=-4, fout=1.0, snap=True), L(S("Lava Lava Short Windy Crackles"), start=c, at=0.1, dur=2.5, hp=900, gain=-7, fout=1.0)] for b, g, s, c in ((26, 60.0, 1.4, 3.0), (38, 75.0, 5.0, 11.0))], tilt=(0.5, 0.8))
+out("sp_flare", [[L(S("Burst, evolving 34"), start=s, dur=2.5, gain=0, lp=5000, fout=1.0, snap=True), L(S("ignition 03"), start=0.5, dur=3.5, fin=0.01, fout=1.6, hp=300, lp=5000, gain=-7),
+        L(S("Designed Fire - Winds - Binaural"), start=w, dur=3.0, hp=400, lp=5000, gain=-7, fin=0.01, fout=1.4), L(F("f", 234550), start=c, dur=3.0, hp=200, gain=-9, fout=1.2)] for s, w, c in ((1.5, 4.0, 2.0), (5.2, 12.0, 8.0))], tilt=(0.4, 0.5))
+out("sp_prominence", [[L(S("Distant Blast %d" % b), dur=1.6, pitch=1.1, gain=-3, lp=4000, fout=0.8, snap=True), L(S("Lava Gets Close"), start=g, dur=2.6, hp=150, gain=-2, fin=0.01, fout=1.2),
+        L(S("Burst, evolving 34"), start=s, dur=2.4, hp=150, lp=5000, gain=-5, fout=1.0, snap=True)] for b, g, s in ((26, 60.0, 1.4), (38, 75.0, 5.0))], tilt=(0.4, 0.5))
 out("sp_quake", [[L(S("Iceberg,Designed,Impact,Crack"), start=c, dur=2.5, pitch=0.7, gain=0, hp=200, fout=1.2, snap=True), L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, hp=350, gain=-3, fin=0.01, fout=2.0, env=[(0, 1), (1.2, 0.7), (5, 0.35)]),
         L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, lp=150, gain=-8, fin=0.01, fout=2.0), L(S("Thunder_Rumble_Mid_Fienup_024"), start=1.8, at=0.6, dur=3.0, gain=-6, fout=1.2)] for s, c in ((3.0, 0.0), (8.0, 3.0))], tilt=(0.7, 0.9))
 out("sp_eruption", [[L(S("Geyser Errupt Breathy"), start=s, dur=3.2, fout=1.2, snap=True), L(S("Distant Blast %d" % b), dur=2.0, gain=-4, fout=1.0, snap=True),
