@@ -28,6 +28,10 @@ func _ready() -> void:
 			qa_secs = float(a.trim_prefix("--qa-secs="))
 		if a == "--qa-travel-only":
 			travel_only = true
+		if a == "--qa-stay":
+			stay = true
+		if a == "--qa-dive":
+			dive = true
 		if a.begins_with("--qa-shot-every="):
 			shot_every = float(a.trim_prefix("--qa-shot-every="))
 
@@ -407,6 +411,60 @@ func nearest_module(s: Node, cond: Callable) -> int:
 var _last_pilot_locked := true
 
 
+## Flies at the nearest hole like a curious player, logging distance, speed,
+## infall and how it ends.
+var _past_pole := false
+
+
+func phase_dive() -> void:
+	var gx = arena.galaxy
+	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	var sys: int = gx.system_of(ship().global_position)
+	var hs: Array = gx.phenomena.holes(gx.system(sys))
+	var best = null
+	for h in hs:
+		if not h.white and (best == null or h.pos.distance_to(ship().global_position) < best.pos.distance_to(ship().global_position)):
+			best = h
+	if best == null:
+		qa("dive", {"note": "no hole in system %d" % sys})
+		return
+	qa("dive_start", {"dist": roundi(best.pos.distance_to(ship().global_position)), "horizon": roundi(best.horizon), "photon": roundi(best.ph_pro)})
+	var t0 := now_s()
+	var t_in := -1.0
+	var last := -99.0
+	var shots_at := [50000.0, 20000.0, 8000.0, 3000.0, 1500.0, 800.0, 400.0, 200.0]
+	key(KEY_W, true)
+	while now_s() - t0 < 600.0 and alive_on_ship() and ship() != null:
+		var d: float = best.pos.distance_to(ship().global_position)
+		# Come in over the pole (the hot disc lies in the equator), then drop.
+		var pole: Vector3 = best.pos + best.axis.normalized() * 4000.0
+		if not _past_pole and ship().global_position.distance_to(pole) < 800.0:
+			_past_pole = true
+			qa("dive_pole", {"dist": roundi(d)})
+		var aim: Vector3 = best.pos if _past_pole else pole
+		_cruising = ship().global_position.distance_to(aim) > 3000.0
+		key(KEY_SPACE, _cruising)
+		steer_to(aim)
+		if not shots_at.is_empty() and d < shots_at[0]:
+			shots_at.pop_front()
+			await shot("dive_%dm" % int(d))
+		if ship().has_meta("infall") and t_in < 0.0:
+			t_in = now_s()
+			key(KEY_SPACE, false)
+			qa("horizon_crossed", {"dist": roundi(d), "speed": roundi(ship().velocity.length())})
+			await shot("dive_horizon")
+		if now_s() - last > 3.0:
+			last = now_s()
+			qa("dive_leg", {"dist": roundi(d), "speed": roundi(ship().velocity.length()), "note": ship().jump_note, "infall": ship().has_meta("infall"), "hull": snappedf(ship().health_fraction(), 0.01)})
+		await get_tree().physics_frame
+		await tick("dive")
+	key(KEY_W, false)
+	key(KEY_SPACE, false)
+	await shot("dive_end")
+	qa("dive_end", {"alive": alive_on_ship(), "secs": roundi(now_s() - t0), "inside_s": roundi(now_s() - t_in) if t_in >= 0.0 else -1})
+
+
 func phase_pilot(secs: float) -> void:
 	if me().get("seat", "") != "helm":
 		if not await go_sit("helm"):
@@ -599,6 +657,8 @@ func phase_crew(secs: float) -> void:
 ## world point, holds W. Returns the distance left.
 var _steer_frame := -1
 var _closing := false
+var stay := false          # --qa-stay: never leave the start system (fight where we are)
+var dive := false          # --qa-dive: fly into the nearest black hole and log the fall
 var travel_only := false   # --qa-travel-only: just fly the route (navigation checks)
 var _last_hollow := -1
 
@@ -918,12 +978,15 @@ func _run() -> void:
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
 		var e0 := _enemies().size()
+		if dive and arena.galaxy != null:
+			await phase_dive()
+			break
 		if travel_only and arena.galaxy != null and (ship() == null or ShipSystems.can_jump_size(ship()) == ""):
 			await phase_travel(qa_secs - now_s())
 			continue
 		# Travel on when nothing is near, or when what is "near" could not be
 		# locked last time (hidden by the sight radius, a structure, ...).
-		if arena.galaxy != null and (_enemies_near(1500.0).is_empty() or not _last_pilot_locked):
+		if arena.galaxy != null and not stay and (_enemies_near(1500.0).is_empty() or not _last_pilot_locked):
 			await phase_travel(minf(150.0, qa_secs - now_s()))
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs:
