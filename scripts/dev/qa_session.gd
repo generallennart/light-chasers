@@ -108,7 +108,7 @@ func wait_respawn(limit: float) -> bool:
 			return true
 		# Galaxy: back at base on foot. A player reads "Y: take a spare ship
 		# or join a teammate's crew", opens the shipyard and clicks a ship.
-		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null:
+		if not tried_y and now_s() - t > 12.0 and arena.galaxy != null and me().get("walk", 0) != 0:
 			tried_y = true
 			await tap(KEY_Y)
 			await wait(1.0)
@@ -515,6 +515,7 @@ func phase_crew(secs: float) -> void:
 ## world point, holds W. Returns the distance left.
 var _steer_frame := -1
 var _closing := false
+var _last_hollow := -1
 
 
 func steer_to(p: Vector3) -> float:
@@ -570,6 +571,20 @@ func phase_travel(secs: float) -> void:
 			qa("travel", {"note": "at goal or no route", "here": here, "goal": goal})
 			break
 		var jp: Vector3 = gx.jump_point(here, r[0])
+		# Tangled space: follow the beacon for our next system (a throat or the gate).
+		var at_gate := true
+		if gx.has_method("tangle_beacons"):
+			for b in gx.tangle_beacons(ship().global_position):
+				if int(b[1]) == int(r[0]):
+					jp = b[0]
+					at_gate = bool(b[2])
+					break
+			var hol: int = gx.hollow_at(here, ship().global_position - gx.system(here).offset) if gx.system(here).has("tangle") else -1
+			if hol != _last_hollow:
+				if hol >= 0 or _last_hollow >= 0:
+					qa("tangle_hollow", {"system": here, "hollow": hol, "to_gate": at_gate, "dist": roundi(ship().global_position.distance_to(jp))})
+					stats["tangle_hops"] = stats.get("tangle_hops", 0) + 1
+				_last_hollow = hol
 		if _thrusters_empty(ship()):
 			stats["thrust_stalls"] = stats.get("thrust_stalls", 0) + 1
 			qa("thrust_stall", {"here": here, "dist": roundi(ship().global_position.distance_to(jp))})
@@ -597,7 +612,7 @@ func phase_travel(secs: float) -> void:
 				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
 				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
 				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "mouse": Input.mouse_mode})
-		if gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
+		if at_gate and gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
 				key(KEY_SPACE, false)
