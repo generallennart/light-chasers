@@ -221,7 +221,11 @@ func _update_arcs() -> void:
 		if s.shield_mods.is_empty():
 			continue
 		var list: Array = _arcs.get(id, [])
-		if list.size() != s.shield_mods.size():
+		var stale: bool = list.size() != s.shield_mods.size()
+		for a in mini(list.size(), s.shield_mods.size()):
+			if not is_instance_valid(list[a][0]) or list[a][0].get_meta("shape", Vector2.ZERO) != Vector2(s.shield_reach(a), deg_to_rad(s.shield_half(a))):
+				stale = true
+		if stale:
 			for e in list:
 				if is_instance_valid(e[0]):
 					e[0].queue_free()
@@ -243,25 +247,23 @@ func _update_arcs() -> void:
 
 
 func _make_arc(s: Node, a: int) -> Array:
-	var r: float = s.shield_radius()
-	var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
+	# Physical shield (Cosmoteer): a spherical cap of radius shield_reach
+	# around the generator itself, shield_half degrees either side of its
+	# facing. Drawn where it really is, never one bubble round the ship.
+	var r: float = s.shield_reach(a)
+	var half := deg_to_rad(s.shield_half(a))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const LON := 16
-	const LAT := 8
-	var lat_max := deg_to_rad(50.0)
-	# A band of a sphere around +Z, +-half wide, +-50 deg tall.
-	var pt := func(u: float, v: float) -> Vector3:
-		var lon := lerpf(-half, half, u)
-		var lat := lerpf(-lat_max, lat_max, v)
-		return Vector3(sin(lon) * cos(lat), sin(lat) * 0.75, cos(lon) * cos(lat)) * r
-	for i in LON:
-		for j in LAT:
-			var u0 := float(i) / LON
-			var u1 := float(i + 1) / LON
-			var v0 := float(j) / LAT
-			var v1 := float(j + 1) / LAT
-			for p in [pt.call(u0, v0), pt.call(u1, v0), pt.call(u1, v1), pt.call(u0, v0), pt.call(u1, v1), pt.call(u0, v1)]:
+	const RINGS := 8
+	const SEGS := 24
+	# Polar grid around +Z: theta from the facing out to the rim.
+	var pt := func(i: int, j: int) -> Vector3:
+		var th := half * float(i) / RINGS
+		var ph := TAU * float(j) / SEGS
+		return Vector3(sin(th) * cos(ph), sin(th) * sin(ph), cos(th)) * r
+	for i in RINGS:
+		for j in SEGS:
+			for p in [pt.call(i, j), pt.call(i + 1, j), pt.call(i + 1, j + 1), pt.call(i, j), pt.call(i + 1, j + 1), pt.call(i, j + 1)]:
 				st.add_vertex(p)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
@@ -273,7 +275,9 @@ func _make_arc(s: Node, a: int) -> Array:
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var dir: Vector3 = s.arc_dir(a)
-	mi.basis = Basis.looking_at(-dir, Vector3.UP)  # +Z of the band points along dir
+	mi.basis = Basis.looking_at(-dir, Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT)  # +Z = facing
+	mi.position = s.cell_pos(s.shield_mods[a])
+	mi.set_meta("shape", Vector2(r, half))
 	s.add_child(mi)
 	return [mi, mat]
 

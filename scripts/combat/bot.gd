@@ -128,7 +128,12 @@ static func _best_side(ship: Node) -> Vector3:
 		if absf(f.y) > 0.5:
 			continue  # Up/down guns bear on anything level enough anyway.
 		var k := Vector3(roundf(f.x), 0.0, roundf(f.z))
-		score[k] = score.get(k, 0.0) + float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+		var v: float = float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+		# Broadside rhythm (Cosmoteer bots): a side whose guns are loaded and
+		# charged counts double, so the ship turns to fire it, then swings back.
+		if ship.cooldown[i] <= 1.0 and ShipSystems.shots_left(ship, i).x > 0:
+			v *= 2.0
+		score[k] = score.get(k, 0.0) + v
 	var best := Vector3(0, 0, -1)
 	var best_v: float = score.get(best, 0.0) * 1.15  # Ties: keep the nose.
 	for k in score:
@@ -154,6 +159,10 @@ static func _target(ship: Node, arena: Node):
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if s.team != ship.team and s.alive:
+			# NPC haulers are fair game for pirates only; team bots leave
+			# them alone (players may still attack them).
+			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
+				continue
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if arena.get("galaxy") and d > NOTICE_RANGE * NOTICE_RANGE:
 				continue

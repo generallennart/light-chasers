@@ -124,6 +124,9 @@ var shield_hit_time := -10.0
 var shield_mods: PackedInt32Array = []
 var shield_arc_hp: PackedFloat32Array = []
 var _arc_delay: PackedFloat32Array = []
+## Whole seconds left until each broken shield reboots (0 = up or not
+## rebooting), synced; read with shield_reboot_left(a).
+var reboot_bytes: PackedByteArray = []
 ## Interior state packed for the network (a dictionary each was too big).
 var air_bytes: PackedByteArray = []:
 	set(v):
@@ -535,7 +538,7 @@ func seat_full_charge(seat: String) -> float:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end"]:
 		cfg.add_property(NodePath("." + p))
@@ -820,6 +823,11 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		shield_max += amax
 		_arc_delay[a] -= delta
+		var rb: int = clampi(ceili(_arc_delay[a]), 0, 255) if shield_arc_hp[a] <= 0.0 else 0
+		if reboot_bytes.size() != shield_mods.size():
+			reboot_bytes.resize(shield_mods.size())
+		if reboot_bytes[a] != rb:
+			reboot_bytes[a] = rb
 		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < amax:
 			# Regeneration spends the generator's own battery (Supply).
 			var regen: float = Supply.shield_draw(self, shield_mods[a], minf(float(sdef.regen) * delta, amax - shield_arc_hp[a]))
@@ -1400,7 +1408,10 @@ func _unpack_doors() -> void:
 
 
 func shield_radius() -> float:
-	return radius + CELL
+	var r := radius + CELL
+	for a in shield_mods.size():
+		r = maxf(r, cell_pos(shield_mods[a]).length() + shield_reach(a))
+	return r
 
 
 ## Finds the alive module cell hit by a segment (world space), or -1.
@@ -1436,8 +1447,13 @@ func damage_shield(amount: float, arc := -1) -> void:
 		arc = 0
 	if arc >= shield_arc_hp.size():
 		return
+	var was: float = shield_arc_hp[arc]
 	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
 	_arc_delay[arc] = maxf(_arc_delay[arc], float(Defs.MODULES[types[shield_mods[arc]]].regen_delay) if arc < shield_mods.size() else Defs.MODULES.shield.regen_delay)
+	# Cosmoteer: a shield broken under focused fire collapses and stays down
+	# while it reboots, then regrows from nothing (vision 2026-12-09).
+	if was > 0.0 and shield_arc_hp[arc] <= 0.0:
+		_arc_delay[arc] = maxf(_arc_delay[arc], Defs.SHIELD_REBOOT_TIME)
 	last_hit = Time.get_ticks_msec() / 1000.0
 	shield_hp = 0.0
 	for v in shield_arc_hp:
@@ -1510,24 +1526,66 @@ func arc_dir(a: int) -> Vector3:
 	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
 
 
-## The shield arc that covers a point (world space), or -1. With min_frac,
-## only arcs at least that strong count (pods slip through weak ones).
-func shield_arc_for(world: Vector3, min_frac := 0.0) -> int:
+## Shields are physical (Cosmoteer): generator a projects a spherical cap of
+## radius shield_reach(a) around its own centre, shield_half(a) degrees either
+## side of arc_dir(a). Parts outside the cap are bare.
+## Seconds until broken shield arc a comes back (whole seconds, synced);
+## 0 when it is up or simply recharging.
+func shield_reboot_left(a: int) -> float:
+	return float(reboot_bytes[a]) if a < reboot_bytes.size() else 0.0
+
+
+func shield_reach(a: int) -> float:
+	return float(Defs.MODULES[types[shield_mods[a]]].get("reach", 6.0)) * CELL
+
+
+func shield_half(a: int) -> float:
+	return float(Defs.MODULES[types[shield_mods[a]]].get("arc_half", 45.0))
+
+
+## Every shield surface a segment (world) crosses from outside, nearest
+## first: [{arc, point, t}]. min_frac: only arcs at least that strong.
+func shield_blocks(from: Vector3, to: Vector3, min_frac := 0.0) -> Array:
+	var out := []
 	if not alive:
-		return -1
-	var local := global_transform.affine_inverse() * world
-	local.y *= 0.3   # cones are generous up and down
-	var dir := local.normalized()
-	var best := -1
-	var best_dot := cos(deg_to_rad(Defs.SHIELD_ARC_DEG))
+		return out
+	var inv := global_transform.affine_inverse()
+	var a0: Vector3 = inv * from
+	var a1: Vector3 = inv * to
+	var seg := a1 - a0
+	var slen := seg.length()
+	if slen < 0.0001:
+		return out
+	var dv := seg / slen
 	for a in shield_mods.size():
-		if shield_arc_hp[a] <= 1.0 or shield_arc_hp[a] < min_frac * Defs.MODULES.shield.shield_hp:
+		if hp[shield_mods[a]] <= 0.0 or shield_arc_hp[a] <= 1.0 or shield_arc_hp[a] < min_frac * arc_max(a):
 			continue
-		var d := arc_dir(a).dot(dir)
-		if d >= best_dot:
-			best_dot = d
-			best = a
-	return best
+		var c: Vector3 = cell_pos(shield_mods[a])
+		var r := shield_reach(a)
+		var oc := a0 - c
+		if oc.length() <= r:
+			continue   # starts inside the bubble: shields stop shots from outside only
+		var bq := oc.dot(dv)
+		var disc := bq * bq - (oc.length_squared() - r * r)
+		if disc < 0.0:
+			continue
+		var t := -bq - sqrt(disc)
+		if t < 0.0 or t > slen:
+			continue
+		var pt := a0 + dv * t
+		if rad_to_deg(arc_dir(a).angle_to((pt - c).normalized())) > shield_half(a):
+			continue
+		out.append({"arc": a, "point": global_transform * pt, "t": t})
+	out.sort_custom(func(x, y): return x.t < y.t)
+	return out
+
+
+## The first shield a straight line from a world point to this ship's centre
+## (or to "to") would run into, or -1. Callers ask "does a shield stand
+## between me and them?".
+func shield_arc_for(world: Vector3, min_frac := 0.0, to = null) -> int:
+	var b := shield_blocks(world, global_position if to == null else to, min_frac)
+	return b[0].arc if not b.is_empty() else -1
 
 
 @rpc("authority", "call_local", "unreliable")

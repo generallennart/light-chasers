@@ -95,8 +95,14 @@ static func _step_air(s: Node, delta: float) -> void:
 	var vents := open_hatches(s)
 	# Calm ship (air made, no fires, breaches or open hatches, air full):
 	# nothing to do. Saves a lot on big ships and bases.
-	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and s.oxygen >= 99.99:
+	var holes := Interior.severed_tiles(s)
+	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and holes.is_empty() and s.oxygen >= 99.99:
 		return
+	# Rooms open onto a destroyed pathway vent like a breach.
+	for h: Vector3i in holes:
+		for d in Doorways.STEPS:
+			if Interior.walkable(s, h + d) and Interior.links(s).has(Doorways.key(h, h + d)):
+				vents[h + d] = true
 	var air: Dictionary = s.air.duplicate()
 	var layout: Dictionary = Interior.tiles(s)
 	for t in layout:
@@ -200,11 +206,16 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 
 
 ## Damage per second to a crew member standing at local on ship s.
-static func crew_damage(s: Node, local: Vector3) -> float:
+## Fire hurts by how big it still is, and half as much while you fight it
+## (QA r4: one bare-handed fire killed the crew member about half the time;
+## FTL crews get singed, not killed, putting a fire out). Knob values.
+const FIRE_FIGHT_DAMAGE_MULT := 0.5
+
+static func crew_damage(s: Node, local: Vector3, fighting := false) -> float:
 	var dmg := 0.0
 	var t := Interior.tile_of(local)
 	if s.fires.has(t):
-		dmg += FIRE_CREW_DAMAGE
+		dmg += FIRE_CREW_DAMAGE * clampf(float(s.fires[t]), 0.25, 1.0) * (FIRE_FIGHT_DAMAGE_MULT if fighting else 1.0)
 	if s.air.get(t, 100.0) < O2_DANGER:
 		dmg += SUFFOCATE_DAMAGE
 	return dmg

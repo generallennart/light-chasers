@@ -678,54 +678,67 @@ static func exposed_dirs(c: Array, at: Dictionary, cells: Array) -> Array:
 ## and the reactor from every flat side they can be hit from; "" if none.
 ## An arc guards side dv when the two point the same way (arcs are 80 deg,
 ## sides 90 deg apart).
+## A shield generator's bubble (Cosmoteer, weapons' physical shields), in
+## cell units: a spherical cap "reach" cells around the generator's centre,
+## "half" degrees either side of its facing.
+static func shield_cap(c: Array) -> Dictionary:
+	var sz := footprint(c[0], c[6])
+	var m: Dictionary = Defs.MODULES.get(c[0], {})
+	return {"centre": Vector3(c[1], c[2], c[3]) + Vector3(sz - Vector3i.ONE) * 0.5,
+		"dir": arc_dir_of(c), "reach": float(m.get("reach", 6.0)), "half": float(m.get("arc_half", 45.0))}
+
+
+## Does a shot from far away along side dv toward point p cross this cap?
+static func cap_guards(cap: Dictionary, p: Vector3, dv: Vector3) -> bool:
+	var from := p + dv * 400.0
+	var seg := p - from
+	var slen := seg.length()
+	var d := seg / slen
+	var oc: Vector3 = from - cap.centre
+	var r: float = cap.reach
+	var b := oc.dot(d)
+	var disc := b * b - (oc.length_squared() - r * r)
+	if disc < 0.0:
+		return false
+	var t := -b - sqrt(disc)
+	if t < 0.0 or t > slen:
+		return false
+	var hit: Vector3 = from + d * t
+	return rad_to_deg(Vector3(cap.dir).angle_to((hit - cap.centre).normalized())) <= float(cap.half)
+
+
+## "" when some gun, the brain or the reactor can be hit from a flat side
+## that no shield bubble guards; else "all-round" (a brick: no weak side).
 static func brick_arc(cells: Array, at: Dictionary) -> String:
-	var arcs := {}
+	var caps := []
 	for c in cells:
 		if Defs.family(c[0]) == "shield" and not (c.size() > 7 and c[7]):
-			var f: String = str(c[5])
-			if FACING_DIRS.has(f):
-				arcs[f] = true
-	if arcs.is_empty():
+			caps.append(shield_cap(c))
+	if caps.is_empty():
 		return ""
-	var need := []
 	var has_gun := false
+	var need := []
 	for c in cells:
 		if c.size() > 7 and c[7]:
 			continue
-		var fam := Defs.family(c[0])
 		if is_weapon(c[0]):
 			has_gun = true
 			need.append(c)
-		elif fam in ["helm", "bridge", "command", "reactor"]:
+		elif Defs.family(c[0]) in ["helm", "bridge", "command", "reactor"]:
 			need.append(c)
 	if not has_gun:
 		return ""
-	var exposed := []
 	for c in need:
-		exposed.append(exposed_dirs(c, at, cells))
-	for f in arcs:
-		var fd: Vector3 = FACING_DIRS[f]
-		if absf(fd.y) > 0.5:
-			continue
-		var all := true
-		for ex in exposed:
-			for dv: Vector3i in ex:
-				if Vector3(dv).dot(fd) < 0.9:
-					all = false
-					break
-			if not all:
-				break
-		if all:
-			return f
-	# Shields all round: every side a gun or system shows is guarded.
-	for ex in exposed:
-		for dv: Vector3i in ex:
+		for dv: Vector3i in exposed_dirs(c, at, cells):
 			var guarded := false
-			for f in arcs:
-				if Vector3(dv).dot(FACING_DIRS[f]) >= 0.9:
-					guarded = true
-			if not guarded:
-				return ""
+			for p in covered(c):
+				for cap in caps:
+					if cap_guards(cap, Vector3(p), Vector3(dv)):
+						guarded = true
+						break
+				if not guarded:
+					return ""   # one bare cell on that side is a weak spot
+				guarded = false
 	return "all-round"
 
 
@@ -847,10 +860,7 @@ static func check(d: Dictionary) -> Dictionary:
 	# stall. A hint, not a block: presets should teach better.
 	var brick := brick_arc(cells, at)
 	if brick != "":
-		if brick == "all-round":
-			warnings.append("Shields guard every side a gun, the cockpit or the reactor shows: enemies have no weak side to go for. Leave a flank or the stern open.")
-		else:
-			warnings.append("One %s shield guards every gun, the cockpit and the reactor: enemies have no weak side to go for. Leave a flank, the stern or a system where it can be reached." % brick)
+		warnings.append("Shield bubbles guard every side a gun, the cockpit or the reactor shows: enemies have no weak spot to go for. Leave a flank, the stern or a system outside the bubbles.")
 	# Pilot guns shoot straight ahead: warn when a part sits in front.
 	for c in cells:
 		if is_weapon(c[0]) and c[4] == "helm":

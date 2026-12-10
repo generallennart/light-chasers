@@ -71,6 +71,7 @@ func _draw() -> void:
 	if s.team == me.get("team", -1):
 		_systems(s, cam, me)
 	_action_bar(s, cam)
+	_danger(s, cam, me)
 	_others(s, cam, me)
 
 
@@ -94,6 +95,10 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var best := -1
 	var best_d := INF
 	var wants := {}
+	# Destroyed pathways (G: corridors are targets): what can I still walk to?
+	var reach := {}
+	if not Interior.severed_tiles(s).is_empty():
+		reach = Interior.reachable(s, Interior.tile_of(here))
 	for i in s.types.size():
 		var k := Supply.kind(s.types[i])
 		if k == "" or i >= s.store_max.size() or s.store_max[i] <= 0.0:
@@ -105,6 +110,8 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = s.ammo_room(i) > 0 if s.has_method("ammo_room") else false
 		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * 0.5:
 			low_any = true
+		if want and not _can_reach(s, i, reach):
+			want = false
 		if want:
 			wants[i] = true
 			var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
@@ -127,7 +134,8 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		var k := Supply.kind(t)
 		var is_src: bool = Defs.MODULES.get(t, {}).has("power_out")
 		var has_store: bool = k != "" and i < s.store_max.size() and s.store_max[i] > 0.0
-		if not is_src and not has_store and dmg >= 1.0 and not wants.has(i):
+		var cut: bool = not reach.is_empty() and not _can_reach(s, i, reach) and (is_src or has_store or Defs.MODULES.get(t, {}).has("weapon") or t in Defs.BRAINS or fam == "control")
+		if not is_src and not has_store and dmg >= 1.0 and not wants.has(i) and not cut:
 			continue
 		if Interior.is_structure(t):
 			continue
@@ -135,6 +143,9 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		if p == null:
 			continue
 		var y: float = p.y
+		if cut:
+			# Behind a destroyed corridor: no battery or ammo reaches it on foot.
+			_label(Vector2(p.x, y - 14.0), "CUT OFF", 14, Color("8ccbff"))
 		if is_src:
 			_rack(Vector2(p.x, y), s, i, (not carrying and low_any and holding == ""), pulse)
 			y += 30.0
@@ -160,6 +171,19 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
 	_key_brackets(s, cam)
+
+
+func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
+	if reach.is_empty():
+		return true
+	for c: Vector3i in s.cells_of(i):
+		if reach.has(c):
+			return true
+		# Machines you work from the next tile (a nozzle cell is all machine).
+		for d in Doorways.STEPS:
+			if reach.has(c + d) and d.y == 0 and Interior.in_reach(s, Interior.tile_center(c + d), i):
+				return true
+	return false
 
 
 ## Brackets on the machine each key would act on, with its key cap (FTL's
@@ -327,6 +351,32 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
 	_label(Vector2(p.x, r.position.y - 7.0), "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE)
+
+
+## Standing in fire or thin air: your health over your head, pulsing, so
+## the danger is seen before it kills (QA r4: bare-hand firefighting deaths).
+func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
+	var here: Vector3 = controller._walk_pos
+	var t := Interior.tile_of(here)
+	var fire: bool = s.fires.has(t)
+	var thin: bool = s.air.get(t, 100.0) < Hazards.O2_DANGER
+	var hp: float = float(me.get("hp", Defs.CREW_HP)) / Defs.CREW_HP
+	if not fire and not thin and hp >= 0.999:
+		return
+	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
+	if cam.is_position_behind(w):
+		return
+	var p := cam.unproject_position(w) + Vector2(0, -34.0 if not action.is_empty() else 0.0)
+	var pulse := 0.55 + 0.45 * sin(_t * 8.0)
+	var col: Color = Color("ff9a1f") if fire else (Color("7fd0ff") if thin else Color("fffbe8"))
+	var bw := 110.0
+	var r := Rect2(p.x - bw / 2.0, p.y - 4.0, bw, 8.0)
+	draw_rect(r.grow(2.0), DIM)
+	draw_rect(Rect2(r.position, Vector2(bw * clampf(hp, 0.0, 1.0), r.size.y)), Color("8ccbff").lerp(Color("d55e00"), 1.0 - hp))
+	draw_rect(r.grow(2.0), Color(col, 0.5 + 0.5 * pulse) if (fire or thin) else EDGE, false, 2.0)
+	if fire or thin:
+		var word := "BURNING" if fire else "NO AIR"
+		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col)
 
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing

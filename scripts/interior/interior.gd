@@ -80,8 +80,66 @@ static func tile_center(t: Vector3i) -> Vector3:
 
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
+	return _walkable_raw(s, t) and not severed(s, t)
+
+
+static func _walkable_raw(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
 	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor" and FloorPlan.cell_open(FloorPlan.of_ship(s), t)
+
+
+## Pathways are targets (G 2026-12-09, as in Cosmoteer): a destroyed corridor
+## cell is gone, open to space; crew beyond it are cut off until it is rebuilt
+## (hold R from the edge) or they go round. PROVISIONAL knob: which families
+## vanish when destroyed (rooms stay FTL-style broken and walkable).
+const SEVER_FAMILIES := ["hull"]
+## PROVISIONAL (weapons' reading, with G via vision): every destroyed part is
+## a hole, not only corridors. Unbuilt (ghost) parts, e.g. slots left by a
+## section that broke off, are always holes.
+const SEVER_ALL_DESTROYED := false
+
+
+static func part_severed(s: Node, i: int) -> bool:
+	if i < s.ghost.size() and s.ghost[i] != 0:
+		return true
+	return s.hp[i] <= 0.0 and (SEVER_ALL_DESTROYED or Defs.family(s.types[i]) in SEVER_FAMILIES)
+
+
+static func severed(s: Node, t: Vector3i) -> bool:
+	var col: Array = tiles(s).get(t, [])
+	return not col.is_empty() and part_severed(s, col[0])
+
+
+## Destroyed pathway tiles right now.
+static func severed_tiles(s: Node) -> Array:
+	var out := []
+	for i in s.types.size():
+		if part_severed(s, i):
+			out.append_array(s.cells_of(i))
+	return out
+
+
+## Tiles a crew member at `from` can walk to (own crew pass closed doors).
+static func reachable(s: Node, from: Vector3i) -> Dictionary:
+	var seen := {from: true}
+	var todo := [from]
+	while not todo.is_empty():
+		var t: Vector3i = todo.pop_back()
+		for d in Doorways.STEPS:
+			var n: Vector3i = t + d
+			if not seen.has(n) and walkable(s, n) and connected(s, t, n):
+				seen[n] = true
+				todo.append(n)
+	return seen
+
+
+## Is a tile next to a destroyed pathway (its air leaks out there)?
+static func open_to_space(s: Node, t: Vector3i) -> bool:
+	for d in Doorways.STEPS:
+		var n: Vector3i = t + d
+		if severed(s, n) and links(s).has(Doorways.key(t, n)):
+			return true
+	return false
 
 
 ## A body fits here: its tile is walkable, and wherever it reaches into a
@@ -129,7 +187,7 @@ static func _reach_into(s: Node, c: Vector3i, t: Vector3i, local: Vector3) -> bo
 ## Same-deck neighbours: open passage, or a built door the body lines up with.
 static func _through(s: Node, a: Vector3i, b: Vector3i, local: Vector3) -> bool:
 	var k := Doorways.key(a, b)
-	if not links(s).has(k):
+	if not connected(s, a, b):
 		return false
 	if not s.door_set.has(k):
 		return true   # open passage: same part or corridor to corridor
@@ -146,7 +204,7 @@ static func _along_door(a: Vector3i, b: Vector3i, local: Vector3) -> float:
 ## Neighbouring tiles joined: free passage or a built door / deck hatch
 ## (open, closed or broken: closed doors only stop enemies, see door_blocks).
 static func connected(s: Node, a: Vector3i, b: Vector3i) -> bool:
-	return links(s).has(Doorways.key(a, b))
+	return links(s).has(Doorways.key(a, b)) and not severed(s, a) and not severed(s, b)
 
 
 ## Every joined pair of neighbouring tiles as a Doorways key (cached: the
@@ -157,11 +215,11 @@ static func links(s: Node) -> Dictionary:
 		return s.get_meta("interior_links")
 	var out := {}
 	for t: Vector3i in tiles(s):
-		if not walkable(s, t):
+		if not _walkable_raw(s, t):
 			continue
 		for d in Doorways.STEPS:
 			var n: Vector3i = t + d
-			if not walkable(s, n):
+			if not _walkable_raw(s, n):
 				continue
 			var k := Doorways.key(t, n)
 			if Doorways.free_pass(s.cell_owner, s.types, t, n, FloorPlan.of_ship(s)) or s.door_set.has(k):
@@ -255,7 +313,22 @@ static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 	var to := tile_center(n)
 	to.x = from.x
 	to.z = from.z
-	return to if can_stand(s, to) else tile_center(n)
+	if can_stand(s, to):
+		return to
+	# A machine stands right above/below the ladder: step off at the nearest
+	# open spot of that tile (QA r4: the climb failed or put you in a wall).
+	var best := from
+	var best_d := INF
+	var c := tile_center(n)
+	var steps := 7
+	for ix in steps:
+		for iz in steps:
+			var p := c + Vector3((ix / float(steps - 1) - 0.5) * TILE * 0.9, 0, (iz / float(steps - 1) - 0.5) * TILE * 0.9)
+			var d := Vector2(p.x - from.x, p.z - from.z).length()
+			if d < best_d and tile_of(p) == n and can_stand(s, p):
+				best_d = d
+				best = p
+	return best
 
 
 ## A ladder: a built deck hatch (or one tall part) joins t and the tile above/below.
@@ -429,6 +502,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var holding: String = item.get("kind", "")
 	var econ: Storage = Storage.current
 	var order := []
+	var broken_sink := -1
 	for i in s.cells.size():
 		if in_reach(s, local, i):
 			order.append([_reach_dist(s, local, i), i])
@@ -441,6 +515,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# Energy sinks: per-system batteries (weapons thread) answer
 			# cell_sink_wants(i); until then the shared gun / shield banks.
 			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
+			if not ok and wants and broken_sink < 0:
+				broken_sink = i
 			if ok and wants:
 				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
 			# Arms not full: more batteries from the reactor (G answer 9).
@@ -467,6 +543,10 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+	if carrying and broken_sink >= 0:
+		# QA r4: a broken part takes no battery; say why instead of the
+		# generic "walk to ..." line.
+		return {"do": "", "module": -1, "broken": broken_sink, "hold": false, "text": "The %s is BROKEN: hold {fix} to repair it, then plug the battery in" % module_label(Defs.family(s.types[broken_sink])).get_slice("\n", 0)}
 	if carrying:
 		var n: int = c.get("carry", 0)
 		return {"do": "", "module": -1, "hold": false, "text": ("CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY") + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
@@ -729,12 +809,38 @@ func set_detail(tier: int) -> void:
 ## (+z) wall, clear of machinery (back), console (right-middle) and floor
 ## icon (front-left). Returns [offset from the tile's floor centre, rails along x].
 func _ladder_spot(lower: Vector3i) -> Array:
+	return ladder_spot_of(ship, lower)
+
+
+## Where the ladder of tile `lower` stands (offset from the tile centre) and
+## whether it runs along x.
+static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
 	var near := TILE / 2.0 - 0.14
-	if not walkable(ship, lower + Vector3i(1, 0, 0)):
+	if not walkable(s, lower + Vector3i(1, 0, 0)):
 		return [Vector3(near, 0, TILE * 0.32), false]
-	if not walkable(ship, lower + Vector3i(0, 0, 1)):
+	if not walkable(s, lower + Vector3i(0, 0, 1)):
 		return [Vector3(TILE * 0.32, 0, near), true]
 	return [Vector3(TILE * 0.32, 0, TILE * 0.32), true]
+
+
+## Ladder audit (crew test): from the foot of every ladder, up must land on
+## the deck above and down from there must come back; returns problems.
+static func ladder_audit(s: Node) -> Array:
+	var out := []
+	for t in tiles(s):
+		if not has_ladder(s, t, 1):
+			continue
+		var foot: Vector3 = tile_center(t) + (ladder_spot_of(s, t)[0] as Vector3)
+		if not can_stand(s, foot):
+			foot = tile_center(t)
+		var up := climb(s, foot, 1)
+		if tile_of(up).y != t.y + 1:
+			out.append("ladder %s: up does not climb" % str(t))
+			continue
+		var down := climb(s, up, -1)
+		if tile_of(down).y != t.y:
+			out.append("ladder %s: down from above does not come back" % str(t))
+	return out
 
 
 func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:

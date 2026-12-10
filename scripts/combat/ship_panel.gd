@@ -23,6 +23,7 @@ func _ready() -> void:
 	custom_minimum_size = _base
 	size = _base
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true   # shield rims can reach past the panel
 
 
 func _process(_delta: float) -> void:
@@ -92,20 +93,6 @@ func _draw() -> void:
 	_cell = minf(CELL_PX, minf((_base.x - 44.0) / (b.size.x + 1.0), (_base.y - 72.0 - 44.0) / (b.size.y + 1.0)))
 	var grid_size := (b.size + Vector2.ONE) * _cell
 	_origin = Vector2((_base.x - grid_size.x) / 2.0, 62.0 + (_base.y - 72.0 - grid_size.y) / 2.0) - b.position * _cell
-	# Directional shields: a purple wedge around the map on each guarded side,
-	# thick when full, thin when weak, gone when down.
-	if not _ship.shield_mods.is_empty():
-		var center := _origin + (b.position + b.size / 2.0) * _cell + Vector2.ONE * _cell / 2.0
-		var rad := maxf(grid_size.x, grid_size.y) / 2.0 + 10.0
-		var half := deg_to_rad(Defs.SHIELD_ARC_DEG)
-		var flash2 := clampf(1.0 - (now - _ship.shield_hit_time) / 0.4, 0.0, 1.0)
-		for a in _ship.shield_mods.size():
-			var d: Vector3 = _ship.arc_dir(a)
-			var ang := atan2(d.z, d.x)
-			var frac: float = _ship.shield_arc_hp[a] / _ship.arc_max(a) if a < _ship.shield_arc_hp.size() else 0.0
-			draw_arc(center, rad, ang - half, ang + half, 24, Color(0.3, 0.25, 0.5, 0.6), 2.0)
-			if frac > 0.01:
-				draw_arc(center, rad, ang - half, ang + half, 24, Color(0.6, 0.5, 1.0).lerp(Color.WHITE, flash2), 2.0 + 5.0 * frac)
 	# Main deck first, then upper and lower parts as smaller tiles on top.
 	for pass_layer in [0, 1]:
 		for i in _ship.cells.size():
@@ -151,6 +138,9 @@ func _draw() -> void:
 			if frac <= 0.0:
 				draw_line(r.position, r.end, Color.WHITE, 2.0)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 2.0)
+	_draw_shields(now)
+	if not show_target:
+		_draw_cut_off(font)
 	# Hazards inside: fire (orange, flickering) and hull breaches (blue ring).
 	for t in _ship.fires:
 		var fr := _cell_rect(Vector3i(t.x, 0, t.y)).grow(-3)
@@ -329,3 +319,97 @@ func _draw_doors(font: Font) -> void:
 			draw_line(p + Vector2(-q, -q), p + Vector2(q, q), Color("d55e00"), 2.5)
 			draw_line(p + Vector2(-q, q), p + Vector2(q, -q), Color("d55e00"), 2.5)
 	draw_string(font, Vector2(10, _base.y - 24), "CONTROL ROOM: Alt frees the mouse, click a door or hatch", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+
+
+## Physical shields seen from above: each generator's cap as an arc of its
+## real reach around the generator, across its real half-angle. Thick and
+## bright when full, thin when weak, a faint dashed rim while down.
+func _draw_shields(now: float) -> void:
+	var flash := clampf(1.0 - (now - _ship.shield_hit_time) / 0.4, 0.0, 1.0)
+	for a in _ship.shield_mods.size():
+		var lp: Vector3 = _ship.cell_pos(_ship.shield_mods[a]) / Unit.CELL
+		var c := _origin + Vector2(lp.x + 0.5, lp.z + 0.5) * _cell
+		var d: Vector3 = _ship.arc_dir(a)
+		var flat := Vector2(d.x, d.z)
+		var ang := flat.angle() if flat.length() > 0.2 else -PI / 2.0
+		var half := deg_to_rad(_ship.shield_half(a)) if flat.length() > 0.2 else PI
+		var rad: float = _ship.shield_reach(a) / Unit.CELL * _cell
+		var frac: float = _ship.shield_arc_hp[a] / _ship.arc_max(a) if a < _ship.shield_arc_hp.size() else 0.0
+		if frac > 0.01:
+			draw_arc(c, rad, ang - half, ang + half, 32, Color(0.05, 0.04, 0.12, 0.8), 4.0 + 5.0 * frac)
+			draw_arc(c, rad, ang - half, ang + half, 32, Color(0.6, 0.5, 1.0).lerp(Color.WHITE, flash), 1.5 + 4.0 * frac)
+		else:
+			var n := 16
+			for k in n:
+				if k % 2 == 0:
+					var a0 := ang - half + 2.0 * half * k / n
+					draw_arc(c, rad, a0, a0 + 2.0 * half / n, 3, Color(0.6, 0.5, 1.0, 0.45), 1.5)
+			var left: int = ceili(_ship.shield_reboot_left(a)) if _ship.has_method("shield_reboot_left") else 0
+			if left > 0:
+				# Reboot countdown at the middle of the rim, kept inside the map.
+				var mid := c + Vector2.from_angle(ang) * rad
+				mid = mid.clamp(Vector2(14, 56), _base - Vector2(14, 30))
+				var txt := "%ds" % left
+				draw_circle(mid, 10.0, Color(0.05, 0.04, 0.12, 0.9))
+				draw_arc(mid, 10.0, 0, TAU, 16, Color(0.6, 0.5, 1.0, 0.8), 1.0)
+				draw_string(ThemeDB.fallback_font, mid + Vector2(-9, 4), txt, HORIZONTAL_ALIGNMENT_CENTER, 18, 11, Color.WHITE)
+
+
+# --- Rooms you can no longer walk to (G: pathways are targets) -------------------
+var _reach_at := -10.0
+var _reach: Dictionary = {}
+var _reach_ship := 0
+
+
+## Once a corridor dies, parts you cannot walk to get dark hatching, so you
+## see at once which stations you can still reach. Only computed when the
+## ship has severed tiles; refreshed twice a second.
+func _draw_cut_off(font: Font) -> void:
+	var severed: Array = Interior.severed_tiles(_ship)
+	if severed.is_empty():
+		return
+	var me: Dictionary = controller.my()
+	var aboard: bool = me.get("walk", 0) == _ship.ship_id or me.get("ship", 0) == _ship.ship_id
+	if not aboard:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _reach_at > 0.5 or _reach_ship != _ship.ship_id:
+		_reach_at = now
+		_reach_ship = _ship.ship_id
+		var from = null
+		if me.get("walk", 0) == _ship.ship_id:
+			from = Interior.tile_of(controller._walk_pos)
+		else:
+			var seat: String = me.get("seat", "")
+			for i in _ship.types.size():
+				if _ship.seat_of[i] == seat:
+					from = _ship.cells[i]
+					break
+		_reach = Interior.reachable(_ship, from) if from != null else {}
+	if _reach.is_empty():
+		return
+	var cut := 0
+	for i in _ship.cells.size():
+		if _ship.ghost[i] or _ship.hp[i] <= 0.0:
+			continue
+		var ok := false
+		for c in _ship.cells_of(i):
+			if _reach.has(c):
+				ok = true
+				break
+		if ok:
+			continue
+		cut += 1
+		var r := _part_rect(i)
+		draw_rect(r, Color(0.0, 0.0, 0.0, 0.55))
+		var x := r.position.x - r.size.y
+		while x < r.end.x:
+			var x0 := maxf(x, r.position.x)
+			var x1 := minf(x + r.size.y, r.end.x)
+			draw_line(Vector2(x0, r.end.y - (x0 - x)), Vector2(x1, r.end.y - (x1 - x)), Color(1, 1, 1, 0.35), 1.0)
+			x += 4.0
+	if cut > 0:
+		var hy := 54.0 if _ship.shield_max <= 0.0 else _base.y - 40.0
+		var txt := "HATCHED = cut off, you can't walk there"
+		draw_rect(Rect2(6, hy - 11, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 15), Color(0, 0, 0, 0.7))
+		draw_string(font, Vector2(10, hy), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f0e442"))

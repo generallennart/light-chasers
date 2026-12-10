@@ -159,22 +159,31 @@ func buy(ship: Node, kind: String, n: float) -> float:
 ## another with the Scrip, losing BOT_HAUL_LOSS on the way (the trip a
 ## human team would fly). Returns units bought.
 const BOT_HAUL_LOSS := 0.15
+const BOT_HAUL_LOSS_PER_JUMP := 0.08
 
 func bot_trade(base: Node, sell_kind: String, n: float, buy_kind: String) -> float:
 	var g = econ.arena.get("galaxy")
 	if g == null:
 		return 0.0
+	# The nearest Exchange by jumps; each jump on the way costs more of the
+	# load (a longer, riskier haul).
 	var here: int = g.system_of(base.global_position)
 	var k := -1
+	var hops := 99
 	for i in stations.size():
-		if int(stations[i].sys) == here:
+		var h: int = 0 if int(stations[i].sys) == here else g.route(here, int(stations[i].sys)).size()
+		if int(stations[i].sys) != here and h == 0:
+			continue   # unreachable
+		if h < hops:
+			hops = h
 			k = i
 	if k < 0:
 		return 0.0
 	var got: float = econ.store().take(base, sell_kind, n)
 	if got <= 0.0:
 		return 0.0
-	var pay := got * sell_price(k, sell_kind) * (1.0 - BOT_HAUL_LOSS)
+	var loss := minf(0.6, BOT_HAUL_LOSS + BOT_HAUL_LOSS_PER_JUMP * hops)
+	var pay := got * sell_price(k, sell_kind) * (1.0 - loss)
 	_move_demand(k, sell_kind, -got)
 	econ._count(base.team, "sold", pay)
 	var price := buy_price(k, buy_kind)

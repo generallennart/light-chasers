@@ -118,6 +118,9 @@ func _ready() -> void:
 			match_rules.take_galaxy_shots(a.trim_prefix("--galaxy-shot="))
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-bench=") and match_rules:
+			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	if "--systems-test" in OS.get_cmdline_user_args():
@@ -233,7 +236,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=")):
+	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -537,7 +540,12 @@ func request_sit() -> void:
 func nearest_free_seat(s: Node, local: Vector3) -> String:
 	var best := ""
 	var best_d := Interior.REACH
+	var deck := Interior.tile_of(local).y
 	for seat in s.seats():
+		# Only stations on your own deck (QA r4: at a ladder F seated you at
+		# the gun on the deck above).
+		if Interior.seat_tile(s, seat).y != deck:
+			continue
 		var center := Interior.tile_center(Interior.seat_tile(s, seat))
 		var d := Vector2(center.x - local.x, center.z - local.z).length()
 		if d <= best_d and not seat_taken(s.ship_id, seat):
@@ -798,7 +806,7 @@ func _hurt_crew_inside(delta: float) -> void:
 		var c = crew[peer]
 		if c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 			continue
-		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1])
+		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
 		var med := _medbay_at(ships[c.walk], avatar_pos[peer][1])
 		if med and ships[c.walk].team == c.team and c.hp < Defs.CREW_HP:
 			c.hp = minf(Defs.CREW_HP, c.hp + Defs.MEDBAY_HEAL * delta)
@@ -994,7 +1002,11 @@ func _step_pods(delta: float) -> void:
 			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
 			if closest.distance_to(t.global_position) > t.shield_radius():
 				continue
-			if t.shield_arc_for(closest, Defs.POD_SHIELD_PASS) >= 0:
+			# Same 2 m look-ahead as the hull check below, so a shield in front
+			# of the hull always meets the pod first.
+			var psb: Array = t.shield_blocks(from, to_pos + p.vel.normalized() * 2.0, Defs.POD_SHIELD_PASS)
+			if not psb.is_empty():
+				closest = psb[0].point
 				# A healthy shield faces the pod: it breaks up, the boarder dies.
 				log_event("pod_bounced", {"peer": peer, "on": t.display_name()})
 				_impact.rpc(closest, IMPACT_SHIELD, 0, p.team, "", t.ship_id, -1, 0.0, false)
@@ -1698,7 +1710,10 @@ func _step_projectiles(delta: float) -> void:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
-			var arc: int = s.shield_arc_for(closest, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else -1
+			var sb: Array = s.shield_blocks(from, to, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else []
+			var arc: int = sb[0].arc if not sb.is_empty() else -1
+			if not sb.is_empty():
+				closest = sb[0].point
 			if arc >= 0 and w.get("pod_like", false):
 				# Probes bounce off strong arcs like pods.
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false)
@@ -2619,6 +2634,11 @@ func _run_crew_test() -> void:
 	for a in enemy.shield_arc_hp.size():
 		enemy.shield_arc_hp[a] = Defs.MODULES.shield.shield_hp
 	enemy.global_position = own.global_position + Vector3(0, 0, -60)
+	# Physical shields: turn the enemy so its first generator faces the pod bay.
+	if not enemy.shield_mods.is_empty():
+		var ad: Vector3 = enemy.global_basis * enemy.arc_dir(0)
+		ad.y = 0.0
+		enemy.rotate_y(ad.signed_angle_to(Vector3(0, 0, 1), Vector3.UP))
 	own.target_id = enemy.ship_id
 	var pb: int = own.types.find("pod")
 	var pc: Vector3i = own.cells[pb]
@@ -2678,6 +2698,67 @@ func _run_crew_test() -> void:
 					any_door = true
 			if not any_door:
 				fails.append("sabotage did nothing")
+	# Pathways are targets (G): a destroyed corridor cell is not walkable, cuts
+	# the way through, vents the rooms beside it, and is rebuilt from its edge.
+	crew[1].dead = 0.0
+	var hull_i := -1
+	for i in own.types.size():
+		if Defs.family(own.types[i]) == "hull" and own.hp[i] > 0.0:
+			for d in Doorways.STEPS:
+				if d.y == 0 and Interior.walkable(own, own.cells[i] + d) and Interior.connected(own, own.cells[i], own.cells[i] + d):
+					hull_i = i
+			if hull_i >= 0:
+				break
+	if hull_i < 0:
+		fails.append("no corridor cell to test severing on")
+	else:
+		var hc2: Vector3i = own.cells[hull_i]
+		var nb := hc2
+		for d in Doorways.STEPS:
+			if d.y == 0 and Interior.walkable(own, hc2 + d) and Interior.connected(own, hc2, hc2 + d):
+				nb = hc2 + d
+				break
+		own.set_module_hp(hull_i, 0.0)
+		if Interior.walkable(own, hc2) or Interior.connected(own, hc2, nb):
+			fails.append("a destroyed corridor cell is still walkable")
+		if Interior.reachable(own, nb).has(hc2):
+			fails.append("reachable() walks through a destroyed corridor")
+		own.fires = {}
+		own.breaches = {}
+		own.air[nb] = 100.0
+		Hazards.step(own, 1.0, self)
+		if own.air.get(nb, 100.0) >= 99.0:
+			fails.append("a room next to a destroyed corridor does not vent")
+		# Rebuild it from the neighbouring tile, standing at the edge.
+		var edge: Vector3 = Interior.tile_center(nb) + Vector3(hc2 - nb) * (Interior.TILE * 0.5 - 0.35)
+		_put_on_foot(1, own.ship_id, Interior.tile_center(nb))
+		avatar_pos[1] = [own.ship_id, edge, 0.0, ""]
+		var tgt: int = Interior.work_target(own, edge, true)
+		if tgt != hull_i:
+			fails.append("R at the edge of a destroyed corridor does not pick it (got %d, can_stand %s)" % [tgt, Interior.can_stand(own, edge)])
+		for k2 in 60 * 30:
+			work(own.ship_id, hull_i, 1.0 / 60.0)
+		if not Interior.walkable(own, hc2):
+			fails.append("a rebuilt corridor cell is not walkable again (hp %.0f)" % own.hp[hull_i])
+	# Every preset: ladders climb both ways; F at a ladder foot never seats you
+	# on another deck (QA r4, Ranger).
+	for dn in DesignLib.names():
+		var lid: int = _next_ship_id
+		_next_ship_id += 1
+		_spawner.spawn({"id": lid, "team": 0, "design": dn, "design_data": DesignLib.get_design(dn), "slot": 0, "pos": Vector3(0, 1200, 0), "yaw": 0.0})
+		var ls = ships.get(lid)
+		if ls == null:
+			continue
+		for p in Interior.ladder_audit(ls):
+			fails.append("%s %s" % [dn, p])
+		for t in Interior.tiles(ls):
+			if Interior.has_ladder(ls, t, 1):
+				var foot: Vector3 = Interior.tile_center(t) + (Interior.ladder_spot_of(ls, t)[0] as Vector3)
+				var st := nearest_free_seat(ls, foot)
+				if st != "" and Interior.seat_tile(ls, st).y != t.y:
+					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
+		ships.erase(lid)
+		ls.queue_free()
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -2767,6 +2848,15 @@ func _take_screenshots(prefix: String) -> void:
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					# --shot-sever: every corridor cell destroyed (cut-off view).
+					if "--shot-sever" in OS.get_cmdline_user_args():
+						for k3 in sh.types.size():
+							if Defs.family(sh.types[k3]) == "hull":
+								sh.set_module_hp(k3, 0.0)
+					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
+					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
+						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
+						crew[me].hp = 60.0
 					for arg in OS.get_cmdline_user_args():
 						# --shot-broken=TYPE breaks the first part of that family (FTL state test).
 						if arg.begins_with("--shot-broken="):

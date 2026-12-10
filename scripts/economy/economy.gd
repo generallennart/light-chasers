@@ -31,6 +31,7 @@ var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
 var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
+var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
@@ -825,6 +826,7 @@ func _spawn_bases() -> void:
 	if g != null and g.built:
 		merchants = Merchants.new(self)
 		merchants.setup(g, hash(g.system(0).name))
+		haulers = Haulers.new(self, merchants)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
 		players_seen.append(0)
@@ -1072,6 +1074,8 @@ func step(delta: float) -> void:
 		TeamBot.step(self, delta)
 	if merchants:
 		merchants.step(delta, time)
+	if haulers and multiplayer.is_server():
+		haulers.step(delta, time)
 	for id in parked.keys():
 		if not arena.ships.has(id) or arena.seat_taken(id, "helm"):
 			parked.erase(id)
