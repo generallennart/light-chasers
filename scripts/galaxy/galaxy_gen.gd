@@ -97,7 +97,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			if homes[t] == i:
 				home_of.append(t)
 		var type := _roll_home(rng, settings) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
-		if i < forced.size() and TYPES.has(str(forced[i])):
+		# A forced type lands on a home slot only if it could be a home (a
+		# lone hole or strange star as a home would trap the team).
+		if i < forced.size() and TYPES.has(str(forced[i])) and (home_of.is_empty() or ST.home_ok(str(forced[i]))):
 			type = str(forced[i])
 		types_used[type] = int(types_used.get(type, 0)) + 1
 		var nm := _name(rng, names_used)
