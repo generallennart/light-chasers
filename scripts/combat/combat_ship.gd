@@ -1839,6 +1839,8 @@ var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction
 
 ## Damage that lands on a broken part wears it toward destruction.
 func _ruin(i: int, amount: float, arena: Node) -> void:
+	if has_meta("tutorial_safe"):
+		return   # Flight School: your ship's parts break but never fly off
 	if ruin.size() != types.size():
 		ruin.resize(types.size())
 	ruin[i] += amount
