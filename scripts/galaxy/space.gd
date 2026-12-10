@@ -18,7 +18,8 @@ const DEFAULT_BODY := 10.0
 const DEFAULT_WORLD := 1.5
 const PLANET := 3.0
 const BODY_CAP := 0.3        # a star's radius at most this share of its system's
-const PLANET_CAP := 0.6      # a world's radius at most this share of its star's
+const PLANET_CAP := 0.6      # a world's radius at most this share of a compact body's / hole's
+const PLANET_CAP_STAR := 0.18  # ... and of an ordinary star's (vision: worlds clearly smaller)
 
 ## --space-scale=N / --space-world=N override them (look comparisons).
 static var BODY: float = _read("--space-scale=", DEFAULT_BODY)

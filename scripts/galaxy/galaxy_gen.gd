@@ -514,6 +514,10 @@ static func is_free(s: Dictionary, p: Vector3, clear: float) -> bool:
 ## clearly smaller than their sun), never below its old size.
 static func _planet_cap(s: Dictionary, base_max: float) -> float:
 	var st := star_of(s)
+	# Ordinary stars (vision 2026-12-10 on the 10x stills): a world at most
+	# ~18% of its star, so it never reads as "a ball beside a ball".
+	if st.kind == "star" and float(st.r) > 0.0 and float(st.g) < 40.0:
+		return float(st.r) * Space.PLANET_CAP_STAR
 	if st.kind in ["star", "hole", "white_hole"] and float(st.r) > 0.0:
 		return maxf(float(st.r) * Space.PLANET_CAP, base_max)
 	return INF
@@ -794,7 +798,7 @@ static func _planet_extras(s: Dictionary, rng: RandomNumberGenerator, i: int) ->
 			s.features.append({"kind": "radiation_belt", "pos": pos, "radius": pr * 2.4, "inner": pr * 1.3, "planet": i})
 	if kind in ["rock", "ice", "ocean", "gas"] and rng.randf() < 0.45:
 		var msc := Space.planet(str(s.type))
-		var mr := rng.randf_range(ST.PLANETS.moon.r[0], ST.PLANETS.moon.r[1]) * msc
+		var mr := minf(rng.randf_range(ST.PLANETS.moon.r[0], ST.PLANETS.moon.r[1]) * msc, pr * 0.35)
 		var a := rng.randf_range(0, TAU)
 		var mp := pos + Vector3(cos(a), rng.randf_range(-0.1, 0.1), sin(a)) * (pr + mr + rng.randf_range(1200.0, 2200.0) * msc)
 		if mp.length() < PLANET_MAX_R * _k(s) and is_free(s, mp, mr + 400.0):
