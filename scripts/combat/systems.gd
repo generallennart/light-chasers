@@ -975,9 +975,19 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			break
 	if best != Vector3.ZERO:
 		var turn := minf(1.0, CRUISE_TURN * dt / maxf(dir.angle_to(best), 0.01))
-		s.velocity = dir.slerp(best, turn).normalized() * spd
-	# Close and still blocked: brake.
-	if best == Vector3.ZERO or hit < spd * 1.5:
+		var v: Vector3 = dir.slerp(best, turn).normalized() * spd
+		# Close: slide along the hazard at full speed instead of braking
+		# (QA r9: a gas giant detour crawled at 49 m/s while the pilot kept
+		# thrusting at the gate through it). Drop only the motion into it.
+		if hit < spd * 1.5 and not what.is_empty():
+			var n: Vector3 = what[1]
+			var into: float = v.dot(n)
+			if into < 0.0:
+				v = (v - n * into).normalized() * spd
+		s.velocity = v
+		s.set_meta("cruise_detour", [best, Engine.get_physics_frames()])
+	else:
+		# Boxed in: brake.
 		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
 	s.jump_note = "Steering round %s" % label
 
