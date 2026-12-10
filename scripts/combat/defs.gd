@@ -263,6 +263,11 @@ const WEAPONS := {
 	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,
 		"charge": 5.0, "range": 760.0, "fuel": 3.0, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 3, "arc": 60.0, "pierce": 1, "look": "bolt", "size": [0.5, 10.0], "color": Color("ff5252")},
+	# Meteor-field rocks (galaxy hazard, not a gun): they come at every ship
+	# inside a field, shields take them, point defence can pop them.
+	"meteor": {"type": Dmg.BALLISTIC, "damage": 40.0, "burst": 1, "burst_gap": 0.0, "speed": 130.0,
+		"charge": 0.0, "range": 900.0, "fuel": 0.0, "dmg_vs_shield": 1.0, "splash": 0.6,
+		"arc": 360.0, "pierce": 0, "hp": 20.0, "look": "meteor", "color": Color("8a7d70")},
 	# CANNONS: slower shells that punch through parts, cost shells.
 	"cannon_lite": {"type": Dmg.BALLISTIC, "damage": 80.0, "burst": 1, "burst_gap": 0.0, "speed": 165.0,
 		"charge": 8.0, "range": 560.0, "fuel": 1.0, "dmg_vs_shield": 1.4, "splash": 1.0,

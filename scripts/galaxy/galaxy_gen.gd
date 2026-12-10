@@ -160,7 +160,52 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				s.nests.append(_disc_point(srng, 1800.0, 5000.0, 0.8))
 			if s.merchant:
 				s["station"] = _disc_point(srng, 1500.0, 3500.0, 1.0)
+	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
+	# from single asteroids). Own rng per system, so the rest stays the same.
+	for s in g.systems:
+		var mrng := RandomNumberGenerator.new()
+		mrng.seed = hash([seed_value, s.id, "storms"])
+		_make_storms(s, mrng, settings)
 	return g
+
+
+## Meteor fields: [{pos (local), radius, rate (meteors per minute per ship)}].
+## Clear of the star, the Outposts, jump points and stations. Lobby
+## "meteor_fields" (true) turns them off.
+const STORM_COUNT := {"shattered": [2, 3], "rich": [1, 2], "common": [1, 1], "nebula": [0, 1], "derelict": [1, 2]}
+const STORM_RATE := 24.0          # meteors per minute per ship inside a field
+const STORM_RADIUS := [650.0, 1100.0]
+
+
+static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Dictionary) -> void:
+	s["storms"] = []
+	if not bool(settings.get("meteor_fields", true)):
+		return
+	var range_n: Array = STORM_COUNT.get(s.type, [0, 1])
+	var n := rng.randi_range(range_n[0], range_n[1])
+	var keep_clear: Array = []
+	for t in s.get("outposts", {}):
+		keep_clear.append([s.outposts[t], 2600.0])
+	for to in s.get("jumps", {}):
+		keep_clear.append([s.jumps[to], 1300.0])
+	if s.has("station"):
+		keep_clear.append([s.station, 1500.0])
+	var tries := 0
+	while s.storms.size() < n and tries < 60:
+		tries += 1
+		var r := rng.randf_range(STORM_RADIUS[0], STORM_RADIUS[1])
+		var p := _disc_point(rng, 1800.0 + r, 5600.0 - r * 0.5, 0.8)
+		var ok := true
+		for kc in keep_clear:
+			if p.distance_to(kc[0]) < kc[1] + r:
+				ok = false
+				break
+		for st in s.storms:
+			if p.distance_to(st.pos) < st.radius + r + 600.0:
+				ok = false
+		if ok:
+			var rate := STORM_RATE * rng.randf_range(0.7, 1.4) * float(settings.get("meteor_rate", 1.0))
+			s.storms.append({"pos": p, "radius": r, "rate": rate, "drift": rng.randf_range(0.0, TAU)})
 
 
 static func _pick_homes(n: int, lanes: Array, teams: int, separate: bool) -> Array:

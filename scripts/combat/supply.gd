@@ -37,7 +37,9 @@ const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 ## one system completely.
 const REACTOR_STORE := 4.0
 ## Thrusters burn this many segments per second at full thrust.
-const THRUST_DRAIN := 0.12
+## 0.12 starved a Ranger at full dodge (8 thrusters ate more cells than its
+## reactor made, QA 2026-12-10): one battery now lasts a thruster ~75 s.
+const THRUST_DRAIN := 0.08
 ## Pilot guns fire from the cockpit's battery: segments per pilot VOLLEY,
 ## shared by all the pilot's guns (4 nose guns cost the same as 1), so a
 ## 6-segment cockpit gives a solo pilot 6 volleys between refuels.

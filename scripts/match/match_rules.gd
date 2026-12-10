@@ -863,7 +863,7 @@ func _bot_decide(s: Node) -> Dictionary:
 
 
 const HUNT_RANGE := 3000.0
-const RAID_VALUE := 2200.0
+const RAID_VALUE := 1600.0
 
 
 static func _armed(s: Node) -> bool:
@@ -911,7 +911,12 @@ func _armed_value(t: int) -> float:
 		var o = arena.ships[id]
 		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) \
 				and not (arena.economy and FarmBot.wants(o, arena.economy)):
-			v += EconDefs.design_value(o.design) if arena.economy else 500.0
+			var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+			# Shuttles barely scratch an Outpost (galaxy's vault bench):
+			# they count half towards a raid fleet.
+			if DesignLib.class_of(o.design.cells) in ["Shuttle", "Drone"]:
+				w *= 0.5
+			v += w
 	return v
 
 
@@ -1045,6 +1050,51 @@ func run_vault_bench(spec: String) -> void:
 	get_tree().quit(0)
 
 
+# --- Benchmark: --storm-bench=DESIGN[,DESIGN] ------------------------------------
+# Parks each design (team 1, nobody aboard) inside a meteor field for 90 s
+# and prints what is left of it. Game time: run with --fixed-fps 20.
+
+func run_storm_bench(spec: String) -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		if s.alive and not is_base(s):
+			s.alive = false
+			s.destroyed.emit(s)
+	var field := {}
+	var sys := -1
+	for sy in galaxy.data.systems:
+		if not sy.get("storms", []).is_empty():
+			field = sy.storms[0]
+			sys = sy.id
+			break
+	if field.is_empty():
+		print("STORM BENCH: no meteor field in this galaxy")
+		get_tree().quit(1)
+		return
+	await get_tree().create_timer(2.5).timeout
+	var ids := []
+	var names := spec.split(",")
+	for k in names.size():
+		var d: Dictionary = DesignLib.get_design(names[k])
+		var pos: Vector3 = galaxy.to_world(sys, field.pos) + Vector3((k - (names.size() - 1) * 0.5) * 160.0, 0, 0)
+		ids.append(arena.spawn_ship_at(1, names[k], d, pos, 0.0))
+	print("STORM BENCH field r %d m, %.0f rocks/min per ship" % [int(field.radius), field.rate])
+	var t0 := clock
+	while clock - t0 < 90.0:
+		await get_tree().create_timer(0.5).timeout
+		for id in ids:
+			var s = arena.ships.get(id)
+			if s and s.alive:
+				s.velocity = Vector3.ZERO
+	for k in ids.size():
+		var s = arena.ships.get(ids[k])
+		print("STORM BENCH %s: %s, hull %d%%" % [names[k], "alive" if s and s.alive else "DESTROYED", int((s.health_fraction() if s else 0.0) * 100.0)])
+	get_tree().quit(0)
+
+
 # --- CI test: --galaxy-test ------------------------------------------------------
 # Runs a scripted match headless: jump a ship, break a vault, steal the Core,
 # deliver it, let the countdown run out, and check the win. Exits 0 or 1.
@@ -1134,6 +1184,23 @@ func run_galaxy_test() -> void:
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
 func take_galaxy_shots(prefix: String) -> void:
 	await get_tree().create_timer(6.0).timeout
+	if "--shot-storm" in OS.get_cmdline_user_args():
+		# Look at a meteor field from just outside it (or from inside).
+		for sy in galaxy.data.systems:
+			if sy.get("storms", []).is_empty():
+				continue
+			var f: Dictionary = sy.storms[0]
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				var c: Vector3 = galaxy.to_world(sy.id, f.pos)
+				var inside := "--shot-storm-in" in OS.get_cmdline_user_args()
+				var at: Vector3 = c + Vector3(0, 40, f.radius * (0.3 if inside else 1.6))
+				s.global_position = at
+				s.look_at(c, Vector3.UP)
+				s.velocity = Vector3.ZERO
+			break
+		await get_tree().create_timer(6.0).timeout
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

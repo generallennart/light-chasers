@@ -1,7 +1,7 @@
 // Teleport beam-in: a pale cyan column with rising scan lines; it flares,
 // then thins from the bottom up as `progress` goes 0 -> 1.
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 
 uniform float progress = 0.0;
 uniform vec4 color : source_color = vec4(0.6, 0.92, 1.0, 1.0);

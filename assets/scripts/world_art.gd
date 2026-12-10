@@ -10,6 +10,10 @@ class_name WorldArt
 ##   WorldArt.rock(radius, seed)                            -> Node3D asteroid
 
 const SKY_SHADER := preload("res://assets/shaders/space_sky.gdshader")
+const VORTEX := preload("res://assets/shaders/jump_vortex.gdshader")
+const PLANET := preload("res://assets/shaders/planet.gdshader")
+const PLANET_ATMO := preload("res://assets/shaders/planet_atmo.gdshader")
+const PLANET_RING := preload("res://assets/shaders/planet_ring.gdshader")
 const ROCK_DIR := "res://assets/models/rocks/"
 const ROCK_VARIANTS := 8
 ## Lumen crystal colour (clarity-checked resource palette).
@@ -79,8 +83,10 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	mat.shader = SKY_SHADER
 	mat.set_shader_parameter("sun_dir", sun_dir)
 	mat.set_shader_parameter("sun_color", mood.sun)
-	mat.set_shader_parameter("sun_size", mood.sun_size)
-	mat.set_shader_parameter("sun_glow", 1.0 if mood.sun_size > 0.0 else 0.0)
+	# Galaxy systems have a real star body in the world: no painted sun.
+	var sky_sun: bool = opts.get("sky_sun", true)
+	mat.set_shader_parameter("sun_size", mood.sun_size if sky_sun else 0.0)
+	mat.set_shader_parameter("sun_glow", 1.0 if mood.sun_size > 0.0 and sky_sun else 0.0)
 	mat.set_shader_parameter("band_dir", Vector3(rng.randf_range(-0.5, 0.5), 1.0, rng.randf_range(-0.5, 0.5)).normalized())
 	mat.set_shader_parameter("band_color", mood.band)
 	mat.set_shader_parameter("band_strength", mood.band_k)
@@ -89,7 +95,7 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	mat.set_shader_parameter("neb_strength", mood.neb_k)
 	mat.set_shader_parameter("seed", float(rng.randi() % 1000))
 	mat.set_shader_parameter("accretion", mood.get("accretion", 0.0))
-	var n_planets: int = mood.planets
+	var n_planets: int = opts.get("planets", mood.planets)   # galaxy: real planet bodies instead
 	for i in 3:
 		var pl := Vector4.ZERO
 		if i < n_planets:
@@ -100,6 +106,17 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 			pl = Vector4(d.x, d.y, d.z, size)
 			mat.set_shader_parameter("planet%d_col" % i, PLANET_COLS[rng.randi() % PLANET_COLS.size()])
 		mat.set_shader_parameter("planet%d" % i, pl)
+	# Distant galaxies: 1-3 per sky, spirals and ellipticals, kept faint.
+	var n_gal := 1 + rng.randi() % 3
+	for i in 3:
+		var gv := Vector4.ZERO
+		if i < n_gal:
+			var gd := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.7), rng.randf_range(-1, 1)).normalized()
+			if gd.dot(sun_dir) > 0.7:
+				gd = (gd - sun_dir).normalized()
+			gv = Vector4(gd.x, gd.y, gd.z, rng.randf_range(0.09, 0.16) if i == 0 else rng.randf_range(0.035, 0.07))
+			mat.set_shader_parameter("gal%d_shape" % i, Vector4(rng.randf_range(0.0, 0.85), rng.randf() * TAU, [0.0, 2.0, 2.0, 3.0][rng.randi() % 4], rng.randf_range(0.7, 1.3)))
+		mat.set_shader_parameter("gal%d" % i, gv)
 	mat.set_shader_parameter("planet_ring", 0.0)  # rings: TODO, the analytic ring needs work
 
 	var sky := Sky.new()
@@ -126,13 +143,23 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	env.environment = e
 	parent.add_child(env)
 
-	var sun := DirectionalLight3D.new()
+	var sun: DirectionalLight3D = null
+	if not opts.get("star_light", true):
+		_fills(parent, sun_dir)
+		return {"environment": env, "sun": null, "mood": mood, "mood_name": mood_name}
+	sun = DirectionalLight3D.new()
 	sun.name = "StarLight"
 	sun.light_color = mood.light
 	sun.light_energy = mood.energy
 	sun.shadow_enabled = false
 	parent.add_child(sun)
 	sun.look_at_from_position(Vector3.ZERO, -sun_dir, Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.BACK)
+	_fills(parent, sun_dir)
+	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}
+
+
+## Rim + two side fills (lighting that keeps hulls readable from any side).
+static func _fills(parent: Node, sun_dir: Vector3) -> void:
 	# Soft rim light from the far side so the dark side of hulls keeps its shape.
 	var rim := DirectionalLight3D.new()
 	rim.name = "RimLight"
@@ -155,7 +182,88 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 		fill.light_specular = 0.0
 		parent.add_child(fill)
 		fill.look_at_from_position(Vector3.ZERO, -side * sgn + Vector3(0, -0.25, 0), Vector3.UP)
-	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}
+
+
+## Galaxy: swap the sky and fills for another system type (the old ones are
+## freed). Names are galaxy types; a few map onto the art moods.
+static func set_mood(parent: Node, galaxy_type: String, seed: int, light_dir := Vector3.ZERO) -> void:
+	for n in parent.get_children():
+		if n.name == "SpaceEnvironment" or n.name.begins_with("StarLight") or n.name.begins_with("RimLight") or n.name.begins_with("FillLight"):
+			parent.remove_child(n)
+			n.queue_free()
+	var mood: String = {"dwarf": "white_dwarf", "blackhole": "black_hole"}.get(galaxy_type, galaxy_type)
+	var opts := {"mood": mood, "seed": seed, "sky_sun": false, "star_light": false, "planets": 0}
+	if light_dir != Vector3.ZERO:
+		opts["sun_dir"] = light_dir
+	build(parent, opts)
+
+
+## A jump point (galaxy): a heavy segmented ring of weathered metal on eight
+## beacon pylons, cool running lights, and a slow swirling lane inside it.
+## Local Y is the gate's axis (the disc lies in XZ), radius in metres.
+static func jump_gate(radius := 70.0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "JumpGate"
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.32, 0.33, 0.35)
+	metal.metallic = 0.55
+	metal.roughness = 0.55
+	var lit := StandardMaterial3D.new()
+	lit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lit.albedo_color = Color("9fd8ff")
+	lit.emission_enabled = true
+	lit.emission = Color("9fd8ff")
+	lit.emission_energy_multiplier = 2.2
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - 3.6
+	tm.outer_radius = radius + 3.6
+	tm.rings = 96
+	tm.ring_segments = 10
+	ring.mesh = tm
+	ring.material_override = metal
+	root.add_child(ring)
+	# Inner light band: a thin glowing torus on the inner face.
+	var band := MeshInstance3D.new()
+	var bm := TorusMesh.new()
+	bm.inner_radius = radius - 4.1
+	bm.outer_radius = radius - 3.2
+	bm.rings = 96
+	bm.ring_segments = 6
+	band.mesh = bm
+	band.material_override = lit
+	root.add_child(band)
+	# Pylons with running lights.
+	var pyl := BoxMesh.new()
+	pyl.size = Vector3(14.0, 18.0, 10.0)
+	var strip := BoxMesh.new()
+	strip.size = Vector3(1.6, 18.4, 10.4)
+	for k in 8:
+		var a := TAU * k / 8.0
+		var holder := Node3D.new()
+		holder.position = Vector3(cos(a), 0, sin(a)) * radius
+		holder.rotation.y = -a
+		var b := MeshInstance3D.new()
+		b.mesh = pyl
+		b.material_override = metal
+		holder.add_child(b)
+		var st := MeshInstance3D.new()
+		st.mesh = strip
+		st.material_override = lit
+		st.position.x = 5.5
+		holder.add_child(st)
+		root.add_child(holder)
+	var disc := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * (radius - 2.0) * 2.0
+	q.orientation = PlaneMesh.FACE_Y
+	disc.mesh = q
+	var vm := ShaderMaterial.new()
+	vm.shader = VORTEX
+	disc.material_override = vm
+	disc.name = "Lane"
+	root.add_child(disc)
+	return root
 
 
 static func _load_rocks() -> void:
@@ -243,3 +351,136 @@ static func populate_rocks(parent: Node, rocks: Array, mood_name := "common", se
 		parent.add_child(r)
 		out.append(r)
 	return out
+
+
+
+## A planet you can fly past (galaxy): procedural surface by kind (gas
+## giant, rocky, ice, lava), an atmosphere limb, and rings on some gas
+## giants. radius in metres; light_dir = towards the star (world).
+static func planet(radius: float, seed: int, light_dir := Vector3.UP) -> Node3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var root := Node3D.new()
+	root.name = "Planet"
+	var kinds := [0, 0, 1, 1, 2, 3]
+	var kind: int = kinds[rng.randi() % kinds.size()]
+	var palettes := {
+		0: [[Color("c9a77a"), Color("7a5a3c"), Color("b0623a")], [Color("b8c4cc"), Color("6c7f8f"), Color("3f5a78")], [Color("d8c9a0"), Color("9a8152"), Color("6e4a2e")]],
+		1: [[Color("8a7a5c"), Color("5c5444"), Color("2a4a66")], [Color("7a6650"), Color("4f4438"), Color("3a5a4a")], [Color("9a6a48"), Color("5a3e2c"), Color("2e3e52")]],
+		2: [[Color("d8e2ea"), Color("9fb2c2"), Color("5a7a98")]],
+		3: [[Color("5a4a40"), Color("2a201c"), Color("ff6a20")]],
+	}
+	var pal: Array = palettes[kind][rng.randi() % palettes[kind].size()]
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 96
+	sm.rings = 48
+	var body := MeshInstance3D.new()
+	body.mesh = sm
+	var mat := ShaderMaterial.new()
+	mat.shader = PLANET
+	mat.set_shader_parameter("kind", kind)
+	mat.set_shader_parameter("col_a", pal[0])
+	mat.set_shader_parameter("col_b", pal[1])
+	mat.set_shader_parameter("col_c", pal[2])
+	mat.set_shader_parameter("seed", rng.randf() * 50.0)
+	mat.set_shader_parameter("spin", rng.randf_range(0.002, 0.01))
+	mat.set_shader_parameter("light_dir", light_dir.normalized())
+	body.material_override = mat
+	body.scale = Vector3.ONE * radius
+	root.add_child(body)
+	if kind != 3 or rng.randf() < 0.5:
+		var atmo := MeshInstance3D.new()
+		atmo.mesh = sm
+		var am := ShaderMaterial.new()
+		am.shader = PLANET_ATMO
+		var tint: Color = {0: Color(0.9, 0.75, 0.55), 1: Color(0.45, 0.65, 1.0), 2: Color(0.6, 0.8, 1.0), 3: Color(1.0, 0.45, 0.2)}[kind]
+		am.set_shader_parameter("tint", tint)
+		am.set_shader_parameter("light_dir", light_dir.normalized())
+		atmo.material_override = am
+		atmo.scale = Vector3.ONE * radius * 1.035
+		root.add_child(atmo)
+	if kind == 0 and rng.randf() < 0.55:
+		var ring := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(2.0, 2.0)
+		q.orientation = PlaneMesh.FACE_Y
+		ring.mesh = q
+		var rm := ShaderMaterial.new()
+		rm.shader = PLANET_RING
+		rm.set_shader_parameter("col", (pal[0] as Color).lerp(Color(0.8, 0.78, 0.72), 0.4))
+		rm.set_shader_parameter("seed", rng.randf() * 40.0)
+		ring.material_override = rm
+		ring.scale = Vector3.ONE * radius * rng.randf_range(2.0, 2.6)
+		ring.rotation = Vector3(rng.randf_range(-0.45, 0.45), 0, rng.randf_range(-0.45, 0.45))
+		root.add_child(ring)
+	root.rotation.z = rng.randf_range(-0.35, 0.35)
+	return root
+
+
+## A meteor field (galaxy, FTL-style bombardment zone): a flattened swarm of
+## sculpted rocks of every size (MultiMesh per rock model, cheap), a brown
+## dust haze so the zone reads from afar, and tumbling motion for the caller
+## to spin (rotate the returned node slowly). radius in metres.
+static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
+	_load_rocks()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var root := Node3D.new()
+	root.name = "MeteorField"
+	var per := {}
+	for v in 4:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _rock_meshes[v][0]
+		per[v] = [mm, []]
+	for k in count:
+		var p := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.28, 0.28), rng.randf_range(-1, 1))
+		if p.length() > 1.0:
+			p = p.normalized() * sqrt(rng.randf())
+		# Mostly small stones, a few big ones: size spread reads as a field.
+		var sc := lerpf(1.2, 14.0, pow(rng.randf(), 3.0))
+		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1)) * sc)
+		per[rng.randi() % 4][1].append(Transform3D(b, p * radius))
+	var mat := rock_material(Color("6a6159"))
+	for v in per:
+		var mm: MultiMesh = per[v][0]
+		var xs: Array = per[v][1]
+		mm.instance_count = xs.size()
+		for i in xs.size():
+			mm.set_instance_transform(i, xs[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		root.add_child(mi)
+	# Dust: a few huge soft flipbook smoke cards, brown, very thin.
+	var dust_tex: Texture2D = load("res://assets/textures/fx/smoke_8x8.png")
+	var fb: Shader = load("res://assets/shaders/flipbook.gdshader")
+	var q := QuadMesh.new()
+	q.size = Vector2(2.0, 2.0)
+	for k in 14:
+		var d := MeshInstance3D.new()
+		d.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = fb
+		m.set_shader_parameter("sheet", dust_tex)
+		m.set_shader_parameter("frame", rng.randf_range(0.35, 0.6))
+		m.set_shader_parameter("opacity", 0.16)
+		m.set_shader_parameter("tint", Vector3(0.75, 0.6, 0.45))
+		m.set_shader_parameter("spin", rng.randf() * TAU)
+		m.set_shader_parameter("near_from", 20.0)
+		m.set_shader_parameter("near_to", 120.0)
+		d.material_override = m
+		var p := Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.8, 0.8)) * radius
+		d.position = p
+		d.scale = Vector3.ONE * radius * rng.randf_range(0.35, 0.6)
+		root.add_child(d)
+	return root
+
+
+## One flying meteor (field bombardment): a sculpted rock, glowing hot on its
+## leading face. Local -Y = direction of flight (ShotLook projectile space).
+static func meteor_rock(radius: float, seed: int) -> Node3D:
+	var n := rock(radius, seed, Color("5e564e"), false)
+	return n

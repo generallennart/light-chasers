@@ -2,7 +2,7 @@ shader_type spatial;
 // Camera-facing flipbook (8x8 frames, premultiplied alpha): explosions and
 // smoke rendered offline by assets/src/fx/make_flipbooks.py. Fire adds light,
 // smoke hides what is behind it. Compatibility-safe, one quad per puff.
-render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform sampler2D sheet : source_color, filter_linear, repeat_disable;
 uniform float frame = 0.0;        // 0..1 through the 64 frames
@@ -46,6 +46,9 @@ void fragment() {
 	vec2 uv = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs) + 0.5;
 	// Soft frame edges: no hard cut at the border, no bleed from the next cell.
 	float edge = smoothstep(0.0, 0.1, uv.x) * smoothstep(1.0, 0.9, uv.x) * smoothstep(0.0, 0.08, uv.y) * smoothstep(1.0, 0.86, uv.y);
+	// Late smoke frames fill their whole cell; a round fade keeps the cell's
+	// square border from showing (blocky squares on burning pieces' trails).
+	edge *= smoothstep(0.5, 0.34, length(c));
 	uv = clamp(uv, 0.01, 0.99);
 	float f = (loop_speed > 0.0 ? fract(TIME * loop_speed + loop_offset) : frame) * 63.0;
 	vec4 a = sample_frame(f, uv);

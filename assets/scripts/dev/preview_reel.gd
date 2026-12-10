@@ -45,6 +45,9 @@ func _ship(design: String, team: int, pos: Vector3, yaw: float) -> Node3D:
 	var tag = s.get("_tag")
 	if tag:
 		tag.visible = false
+	var bubble = s.get("_shield_mesh")   # placeholder bubble: shield looks are not done
+	if bubble:
+		bubble.visible = false
 	s.set_process(false)   # a prop: no HUD tag, no game logic
 	return s
 
@@ -68,6 +71,52 @@ func _parts_of(s: Node3D, fam: String) -> Array:
 	return out
 
 
+## Soot on whichever ship the hit landed on (as the game's _impact does).
+func _mark(p: Vector3, radius: float, heavy := false) -> void:
+	var best: Node3D = null
+	var bd := 1e9
+	for sh in [blue, red]:
+		if sh and is_instance_valid(sh) and sh.visible:
+			var d: float = _mid(sh).distance_to(p)
+			if d < bd:
+				bd = d
+				best = sh
+	if best:
+		HullDamage.of(best).add_hit(p, radius)
+		_wear(best, p, 2 if heavy else 1)
+	if heavy:
+		ArtFx.chunks(fx, p, 6, 9.0, 0.35, 2.5, ArtFx._shards())
+
+
+## Same two stages as the game: hits wear the part they land on; worn
+## through, it is destroyed, flies off burning and leaves a hole (G pack-3:
+## "some of the tiles hit should have broken off").
+var _wear_n: Dictionary = {}
+var _fx_root: Node3D:   # ships throw their shards here (CombatShip._shed_shard)
+	get:
+		return fx
+
+
+func _wear(sh: Node3D, p: Vector3, amount: int) -> void:
+	var local: Vector3 = sh.global_transform.affine_inverse() * p
+	var best := -1
+	var bd: float = sh.CELL * 1.6
+	for i in sh.cells.size():
+		if sh.ghost[i] or Defs.family(sh.types[i]) in ["helm", "bridge", "command", "reactor"]:
+			continue
+		var d: float = sh.cell_pos(i).distance_to(local)
+		if d < bd:
+			bd = d
+			best = i
+	if best < 0:
+		return
+	var key := Vector2i(sh.get_instance_id(), best)
+	_wear_n[key] = int(_wear_n.get(key, 0)) + amount
+	if _wear_n[key] >= 4:
+		sh.arena_node = self
+		sh._destroy_part(best)
+
+
 func at(time: float, f: Callable) -> void:
 	events.append([time, f])
 
@@ -86,7 +135,22 @@ func fire(time: float, weapon: String, col: Color, a: Vector3, b: Vector3, speed
 		if Defs.WEAPONS.get(weapon, {}).get("look", "") == "missile" or weapon.begins_with("rocket"):
 			ArtFx.rocket_exhaust(n, big)
 		ArtFx.weapon_fired(fx, null, weapon, a, dir, big)
-		shots.append({"node": n, "a": a, "b": b, "t0": t, "dur": a.distance_to(b) / speed, "hit": hit}))
+		Sfx.weapon(weapon, a, 2.0 if col == Color("fffbe8") else 0.0)
+		# Same rule as the game (arena.visual_stop): the shot ends on the
+		# hull face it reaches first, never inside the part it was aimed at,
+		# and the mesh trails behind its nose.
+		var stop := b
+		var best := INF
+		for sh in [blue, red]:
+			if sh == null or not is_instance_valid(sh) or not sh.has_method("hull_entry"):
+				continue
+			var e = sh.hull_entry(a, b + dir * sh.CELL * 3.0)
+			if e != null and a.distance_to(e) < best:
+				best = a.distance_to(e)
+				stop = e
+		var tip: float = n.get_aabb().size.y * 0.5
+		shots.append({"node": n, "a": a, "b": stop, "t0": t, "dur": a.distance_to(stop) / speed, "hit": hit,
+			"tip": tip, "tip0": tip, "dir": dir, "speed": speed}))
 
 
 func _process(delta: float) -> void:
@@ -97,11 +161,19 @@ func _process(delta: float) -> void:
 	var keep := []
 	for s in shots:
 		var k: float = (t - s.t0) / s.dur
-		if k >= 1.0:
-			s.node.queue_free()
+		if k >= 1.0 and not s.has("landed"):
+			s["landed"] = true
 			(s.hit as Callable).call(s.b)
-			continue
-		s.node.global_position = (s.a as Vector3).lerp(s.b, k)
+		if s.has("landed"):
+			# Nose stays on the hull; the tail runs in and is gone.
+			s.tip = maxf(0.0, s.tip - maxf(s.speed, 60.0) * delta)
+			if s.tip <= 0.05:
+				s.node.queue_free()
+				continue
+		var nose: Vector3 = (s.a as Vector3).lerp(s.b, minf(k, 1.0))
+		s.node.global_position = nose - s.dir * s.tip
+		if s.tip0 > 0.01:
+			s.node.scale = Vector3(1.0, maxf(0.02, s.tip / s.tip0), 1.0)
 		keep.append(s)
 	shots = keep
 	if cam_path.is_valid():
@@ -137,8 +209,15 @@ func _clip_duel() -> void:
 	var hit_small := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, (bm - p).normalized(), false)
 		ArtFx.shot_pop(fx, p, 0.7)
+		_mark(p, 2.0)
+		Sfx.hit(p, 0.12)
 	var hit_big := func(p: Vector3):
 		ArtFx.explosion(fx, p, 3.0)
+		_mark(p, 3.2, true)
+		Sfx.hit(p, 0.5)
+		Sfx.boom(p, 3.0)
+		if p.distance_to(bm) < 30.0:
+			Sfx.ui("alarm_hit_on_you", -2.0)   # their missiles land on YOUR ship
 	# 1. Your laser volleys.
 	for v in 3:
 		for g in guns.size():
@@ -160,14 +239,16 @@ func _clip_duel() -> void:
 		var b := _part_pos(red, targets[(k * 3) % targets.size()]) + Vector3(0, 0.8, 0)
 		fire(9.0 + k * 0.7, "cannon_m", mine, a, b, 180.0, hit_big)
 	# 4. A part blows, then the ship goes.
-	at(12.5, func(): ArtFx.explosion(fx, _part_pos(red, targets[0]) + Vector3(0, 1, 0), 6.0))
+	at(12.5, func():
+		ArtFx.explosion(fx, _part_pos(red, targets[0]) + Vector3(0, 1, 0), 6.0)
+		Sfx.part_break(red.types[targets[0]], _part_pos(red, targets[0])))
 	for v in 2:
 		for g in guns.size():
 			var a := _part_pos(blue, guns[g]) + Vector3(0, 1.2, 0)
 			var b := rm + Vector3(randf_range(-4, 4), 1.0, randf_range(-4, 4))
 			fire(13.4 + v * 0.8 + g * 0.08, "laser_m", mine, a, b, 260.0, hit_small)
 	at(15.2, func():
-		ArtFx.ship_death(fx, red)
+		ArtFx.ship_death(fx, red)   # plays its own sound (Sfx.ship_death)
 		red.visible = false)
 
 
@@ -185,15 +266,17 @@ func _clip_blast() -> void:
 	ids.shuffle()
 	for k in 6:
 		var i: int = ids[k * 3 % ids.size()]
-		at(0.6 + k * 0.9, func(): ArtFx.explosion(fx, _part_pos(red, i) + Vector3(0, 1.0, 0), 2.0 + (k % 3) * 1.5))
+		at(0.6 + k * 0.9, func():
+			ArtFx.explosion(fx, _part_pos(red, i) + Vector3(0, 1.0, 0), 2.0 + (k % 3) * 1.5)
+			Sfx.part_break(red.types[i], _part_pos(red, i)))
 	at(7.0, func():
-		ArtFx.ship_death(fx, red)
+		ArtFx.ship_death(fx, red)   # plays its own sound (Sfx.ship_death)
 		red.visible = false)
 
 
 func _clip_bolts() -> void:
 	# Volleys streaking past the lens from behind your own guns.
-	length = 7.0
+	length = 9.0
 	WorldArt.build(self, {"mood": "nebula", "seed": 3, "sun_dir": Vector3(0.3, 0.6, -0.7)})
 	blue = _ship("Vanguard", 0, Vector3(0, 0, 0), 0.0)
 	red = _ship("Ranger", 1, Vector3(8, 4, -55), 200.0)
@@ -211,12 +294,14 @@ func _clip_bolts() -> void:
 	var hit := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, Vector3.BACK, true)
 		ArtFx.shot_pop(fx, p, 1.0)
+		_mark(p, 2.4, true)
+		Sfx.hit(p, 0.3)
 	for v in 6:
 		for g in guns.size():
 			var a := _part_pos(blue, guns[g]) + Vector3(0, 1.2, 0)
 			var b := _part_pos(red, randi() % red.cells.size()) + Vector3(0, 1.0, 0)
 			var w: String = ["laser_m", "laser_l", "cannon_m"][v % 3]
-			fire(0.4 + v * 1.0 + g * 0.07, w, Color("fffbe8"), a, b, 160.0 if w == "cannon_m" else 220.0, hit)
+			fire(0.4 + v * 1.35 + g * 0.07, w, Color("fffbe8"), a, b, 160.0 if w == "cannon_m" else 220.0, hit)
 
 
 func _clip_damage() -> void:
@@ -246,3 +331,49 @@ func _clip_damage() -> void:
 		var a := deg_to_rad(30.0 + tt * 8.0)
 		cam.global_position = rm + Vector3(sin(a) * dist, dist * 0.35, cos(a) * dist)
 		cam.look_at(rm)
+
+
+func _clip_deaths() -> void:
+	# Sound review (G pack 2): three ship deaths, small -> big, each with
+	# its FTL-style sound beats on ArtFx.ship_death's clock.
+	length = 22.0
+	WorldArt.build(self, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.4, 0.7, 0.5)})
+	var small := _ship("Mosquito", 1, Vector3(-40, 0, 10), 60.0)
+	var mid := _ship("Ranger", 1, Vector3(0, 0, 10), 90.0)
+	var huge := _ship("Beacon", 1, Vector3(50, 0, -30), 120.0)
+	var c := (_mid(small) + _mid(mid) + _mid(huge)) / 3.0
+	cam_path = func(tt: float):
+		cam.global_position = c + Vector3(-10.0 + tt * 0.6, 55.0, 95.0)
+		cam.look_at(c)
+	for e in [[1.0, small], [5.0, mid], [11.0, huge]]:
+		var s: Node3D = e[1]
+		at(e[0], func():
+			print("REEL death %s parts=%d at %.2f" % [s.design_name if s.get("design_name") else s.name, s.types.size(), t])
+			ArtFx.ship_death(fx, s)
+			print("REEL bam at %.2f" % (t + ArtFx.last_chain_time))
+			s.visible = false)
+func _clip_soot() -> void:
+	# Hits darken the plates around them (soot, ember while fresh); heavy
+	# ones knock chips off. Shots land on every side while the camera orbits.
+	length = 9.0
+	WorldArt.build(self, {"mood": "common", "seed": 5, "sun_dir": Vector3(0.4, 0.7, 0.5)})
+	red = _ship("Ranger", 1, Vector3(0, 0, 0), 90.0)
+	var rm := _mid(red)
+	cam_path = func(tt: float):
+		var a := deg_to_rad(20.0 + tt * 22.0)
+		cam.global_position = rm + Vector3(sin(a) * 30.0, 9.0, cos(a) * 30.0)
+		cam.look_at(rm)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	for k in 26:
+		var i: int = rng.randi() % red.cells.size()
+		var c := _part_pos(red, i)
+		var out := (c - rm)
+		out.y *= 0.3
+		var p := c + out.normalized() * 1.0
+		var heavy := k % 4 == 0
+		at(0.3 + k * 0.28, func():
+			ArtFx.hull_sparks(fx, p, out.normalized(), heavy)
+			ArtFx.shot_pop(fx, p, 1.0 if heavy else 0.6)
+			_mark(p, 3.0 if heavy else 1.8, heavy)
+			Sfx.hit(p, 0.5 if heavy else 0.15))
