@@ -12,6 +12,8 @@ const PREFERRED_LENGTHS := 3.5
 const PREFERRED_MIN := 50.0
 const PREFERRED_MAX := 400.0
 const BAND_SHARE := 0.18
+## Flight School pirates stand this far off (fewer hits on a new player).
+const TUTORIAL_RANGE := 200.0
 ## How fast bot stick inputs follow what they want (1/s): a competent pilot
 ## eases in and out, never snaps (G: "turned strangely", "scuffed").
 const STICK_EASE := 3.0
@@ -123,7 +125,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
-	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE and _clear_shot(ship, seat, aim))}
+	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
+	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
+	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns
@@ -191,6 +195,8 @@ static func _best_side(ship: Node) -> Vector3:
 ## Where a bot likes to fight a target: a few lengths of the bigger ship.
 ## Clarity's lock camera uses the same number (knob agreed with clarity).
 static func preferred_range(ship: Node, target: Node) -> float:
+	if ship.has_meta("tutorial_pirate"):
+		return TUTORIAL_RANGE   # Flight School: pirates keep a gentle distance
 	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
 	return clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
 
@@ -294,6 +300,16 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 	var turn := Vector3(clampf(away.y * 1.6, -1, 1), clampf(-away.x * 1.6, -1, 1), 0.0)
 	if away.z > 0.0:
 		turn.y = 1.0 if away.x <= 0.0 else -1.0
+	# A runner with a jump drive starts an emergency jump (galaxy only; the
+	# chaser stops it by hitting the drive or holding on with hook/tractor).
+	var ej: int = ship.get_meta("bot_ejump", 0)
+	if ship.jump_charge <= 0.0 and Gunnery.arena and Gunnery.arena.get("galaxy") != null:
+		var t_try: float = ship.get_meta("bot_ej_try", -100.0)
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - t_try > 6.0:
+			ship.set_meta("bot_ej_try", now)
+			ej += 1
+			ship.set_meta("bot_ejump", ej)
 	var move := Vector3(0.0, 0.0, -1.0)
 	move.x = sin(Time.get_ticks_msec() / 1000.0 * 0.7 + ship.ship_id) * 0.35
 	var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
@@ -303,4 +319,4 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 	turn = pt.lerp(turn, k * 1.5)
 	ship.set_meta("bot_move", move)
 	ship.set_meta("bot_turn", turn)
-	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0)}
+	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej}

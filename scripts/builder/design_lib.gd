@@ -26,7 +26,7 @@ const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "lef
 const WEAPON_FACINGS := ["", "front", "right", "back", "left", "up", "down"]
 const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon_m",
 	"cannon_l", "rocket_lite", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
-	"firebomb", "breachbomb", "probe", "probe2", "strange_launcher"]
+	"firebomb", "breachbomb", "probe", "probe2", "strange_launcher", "hook"]
 
 
 ## A part a crew seat fires: listed above or any Defs entry with "weapon".
@@ -59,7 +59,7 @@ const BIBLE := {
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 40, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "control": {"value": 60, "cp": 2}, "control_l": {"value": 160, "cp": 4}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
 	"halberd": {"value": 130, "cp": 6}, "strange_launcher": {"value": 520, "cp": 12}, "strange_seeder": {"value": 1000, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
-	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6},
+	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6}, "hook": {"value": 45, "cp": 2},
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
 	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
 	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2},
@@ -74,7 +74,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"@": "control", "$": "control_l",
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
-	"G": "tractor", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
+	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
 	"f": "refinery", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
@@ -100,7 +100,7 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "tractor",
+const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture",
 	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "ward", "drones"]
 
 

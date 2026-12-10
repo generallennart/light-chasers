@@ -10,6 +10,9 @@ const Bot := preload("res://scripts/combat/bot.gd")
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
+## A grapple hook let go (every peer): ship id, launcher and bite points,
+## ShipSystems.HookFree reason (art draws the snap / release).
+signal hook_freed(ship_id: int, from: Vector3, to: Vector3, why: int)
 const TEAM_SPAWNS := [Vector3(0, 0, 220), Vector3(0, 0, -220)]
 const TEAM_YAW := [0.0, PI]
 ## Fleets come from the scenario the host picked (scripts/builder/scenarios.gd).
@@ -2278,6 +2281,8 @@ func _step_projectiles(delta: float) -> void:
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
+					if w.get("effect", "") == "hook" and shooter:
+						ShipSystems.hook_latch(shooter, String(p.seat), s, m, self)
 					var entry = s.hull_entry(from, to + p.vel.normalized() * s.CELL)
 					s.take_impulse(entry if entry != null else s.global_transform * s.cell_pos(m), p.vel, float(w.damage) * float(w.get("knock", 1.0)))
 					for h in hits:
