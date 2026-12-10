@@ -75,6 +75,8 @@ static var top_card_frame := -10
 ## HUD panels on screen this frame (ship map, supply, volley bar, cards):
 ## floating labels (markers, part labels) never draw under them.
 static var hud_blocks: Array[Rect2] = []
+## A big panel open over the view (shipyard, trade), or empty.
+static var modal_rect := Rect2()
 
 
 static func card_rect() -> Rect2:
