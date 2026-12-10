@@ -387,26 +387,8 @@ func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
 	n.set_meta("spin", 0.01 + 0.01 * fmod(f.radius, 3.0))
 	n.add_to_group("meteor_fields")
 	var r: float = f.radius
-	var srng := RandomNumberGenerator.new()
-	srng.seed = hash([sys_id, int(r)])
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = _rock_mesh()
-	mm.instance_count = 260
-	for k in mm.instance_count:
-		var p := Vector3(srng.randf_range(-1, 1), srng.randf_range(-0.3, 0.3), srng.randf_range(-1, 1))
-		if p.length() > 1.0:
-			p = p.normalized() * srng.randf()
-		var sc := srng.randf_range(2.0, 9.0)
-		var b := Basis.from_euler(Vector3(srng.randf() * TAU, srng.randf() * TAU, 0)).scaled(Vector3.ONE * sc)
-		mm.set_instance_transform(k, Transform3D(b, p * r))
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	mi.material_override = _rock_material("")
-	n.add_child(mi)
-	var haze := _sphere(r, Color(0.55, 0.45, 0.38, 0.03), 0.1, true)
-	haze.scale = Vector3(1, 0.35, 1)
-	n.add_child(haze)
+	# Art's sculpted rocks and dust haze (WorldArt, branch art-galaxy).
+	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)])))
 	var lbl := Label3D.new()
 	lbl.text = "METEOR FIELD"
 	lbl.fixed_size = true
