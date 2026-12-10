@@ -1060,7 +1060,7 @@ func _update_eva_nodes() -> void:
 				tag.font_size = 40
 				tag.pixel_size = 0.01
 				tag.outline_size = 10
-				tag.modulate = Color("f0e442")
+				tag.modulate = Color("fffbe8")   # neutral: yellow is team 3
 				tag.position = Vector3(0, 2.6, 0)
 				a.add_child(tag)
 			var n := 10
@@ -2212,7 +2212,7 @@ func point_defense(ship: Node, module: int) -> float:
 				at = pod.pos
 	# Enemy crew outside (forcing a hatch, or just floating close): one hit kills.
 	var suit := -1
-	for peer in evas:
+	for peer in (evas if Eva.PD_HITS_SUITS else {}):
 		var ev: Dictionary = evas[peer]
 		if ev.team != ship.team:
 			var dd := origin.distance_to(ev.pos)

@@ -29,6 +29,8 @@ const ENEMY_HATCH_ENTRY := "any"   # G 2026-12-10 card: "Yes, any hatch"
 ## one race later does it faster: FORCE_RACE_MULT by race name).
 const FORCE_TIME := 10.0
 const FORCE_RACE_MULT := {}
+## Point defence shooting suits by itself is auto shooting (G: none): off.
+const PD_HITS_SUITS := false
 const BLOWN_OUT_SPEED := 4.0  # m/s outward when a cell under you is destroyed  # ships within this carry you along (speed is relative to them)
 
 
