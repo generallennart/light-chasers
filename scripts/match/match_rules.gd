@@ -216,10 +216,13 @@ func _lay_out(ids: Array, op: Vector3, inward: Vector3, side: Vector3, base_r: f
 static func with_jump_drive(d: Dictionary) -> Dictionary:
 	if not Defs.MODULES.has("jump"):
 		return d
-	var parts: int = d.cells.size() + 1
+	# Same count as ShipSystems.can_jump_size (one entry per part): a drive
+	# already big enough means nothing to fit.
+	var parts: int = d.cells.size()
 	for c in d.cells:
 		if int(Defs.MODULES.get(c[0], {}).get("jump", 0)) >= parts:
 			return d
+	parts += 1   # the drive we fit counts too
 	# Big ships need the L drive (QA r8: an S drive fitted to a 60-part ship
 	# could never jump). Both sit right behind the stern of the main deck.
 	var kind := "jump" if int(Defs.MODULES.jump.jump) >= parts else "jump_l"
