@@ -72,6 +72,17 @@ func add_hit(world_pos: Vector3, radius: float) -> void:
 	_cover_near(lp, radius)
 
 
+## A part at world_pos was repaired: hits centred on it are washed off.
+func heal(world_pos: Vector3, reach: float) -> void:
+	if ship == null:
+		return
+	var lp: Vector3 = ship.global_transform.affine_inverse() * world_pos
+	for k in SLOTS:
+		if _radius[k] > 0.0 and _local[k].distance_to(lp) <= reach:
+			_radius[k] = 0.0
+			_heat[k] = 0.0
+
+
 func _cover_near(lp: Vector3, radius: float) -> void:
 	var meshes = ship.get("_meshes")
 	if not (meshes is Array) or not ship.has_method("cell_pos"):

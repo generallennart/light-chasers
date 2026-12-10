@@ -522,11 +522,16 @@ static func set_damage(holder: Node3D, frac: float, doom := -1.0, ship: Node3D =
 		# glow (G prefers darkening to glowing).
 		amount = 1.0
 		heat = 0.15 + 0.6 * doom * doom
-	elif frac > 0.0 and frac < 0.3:
-		amount = 0.85
-		heat = 0.25
-	elif frac > 0.0 and frac < 0.65:
-		amount = 0.45
+	elif frac > 0.0 and frac < 0.98:
+		# Gradual (G 2026-12-10): any damage shows some soot, spreading as hp
+		# drops; it stays until the part is repaired. Stepped by 0.05 so a
+		# trickle of damage does not rewrite uniforms every frame.
+		amount = snappedf(0.12 + 0.73 * smoothstep(0.98, 0.15, frac), 0.05)
+		if frac < 0.3:
+			heat = snappedf(0.25 * (1.0 - frac / 0.3), 0.05)
+	elif frac >= 1.0 and ship and ship.get_node_or_null("HullDamage"):
+		# Fully repaired: wash the hit soot off this part.
+		HullDamage.of(ship).heal(holder.global_position, float(ship.get("CELL") if ship.get("CELL") != null else 2.0) * 0.8)
 	var key := Vector2(amount, heat)
 	if holder.has_meta("crack2") and holder.get_meta("crack2") == key:
 		return
