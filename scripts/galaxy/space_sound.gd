@@ -331,17 +331,40 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 			Sfx.boom(a, b.x)
 		4:  # flare (b.z 1 = strangelet burst): system-wide
 			if int(b.x) == here:
-				cue("sp_flare", a, 2500.0, 0.0, 1.25 if b.z > 0.5 else 1.0)
+				cue("sp_flare", a, _inst._reach_at(a), 0.0, 1.25 if b.z > 0.5 else 1.0)
 		5:  # starquake
 			if int(b.x) == here:
-				cue("sp_quake", a, 2500.0)
+				cue("sp_quake", a, _inst._reach_at(a))
 		6:  # eruption (white hole, LBV)
 			if int(b.x) == here:
-				cue("sp_eruption", a, 2500.0)
+				cue("sp_eruption", a, _inst._reach_at(a))
 		7:  # gas flash
 			cue("sp_gasflash", a, maxf(b.x * 2.0, 1200.0))
 		8:  # a ship crossing a horizon, seen from outside
-			cue("sp_horizon", a, 2500.0)
+			cue("sp_horizon", a, _inst._reach_at(a))
+
+
+## How far an event at `a` carries: the same edge as the nearest body's bed
+## (a star's heat x1.4, a hole's lens reach), so "near" scales with the body.
+func _reach_at(a: Vector3) -> float:
+	var ph := _ph()
+	if ph == null:
+		return 1500.0
+	var s: Dictionary = galaxy.system(galaxy.system_of(a))
+	var best := INF
+	var reach := 1500.0
+	for sp in ph.stars(s):
+		var d: float = a.distance_to(sp[0])
+		if d < best:
+			best = d
+			var st: Dictionary = sp[1]
+			reach = maxf(float(st.heat), float(st.kill)) * 1.4
+	for h in ph.holes_cached(galaxy.system_of(a)):
+		var d: float = a.distance_to(h.pos)
+		if d < best:
+			best = d
+			reach = float(h.M) * Phenomena.LENS_REACH
+	return maxf(reach, 300.0)
 
 
 ## Falling past a horizon (InfallView): u 0..1 from the horizon to the end.

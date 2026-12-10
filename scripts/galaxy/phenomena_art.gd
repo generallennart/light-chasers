@@ -122,7 +122,7 @@ static func centre(s: Dictionary) -> Node3D:
 							var bl := []
 							for bi in 5:
 								bl.append([0.045, bi * 0.2 + js * 0.07])
-							jet.add_child(CueClock.make("sp_jet_knot", 1200.0, bl, -4.0))
+							jet.add_child(CueClock.make("sp_jet_knot", Phenomena.JET_RADIUS * Phenomena.JET_SHEATH * 1.8, bl, -4.0))
 						jet.material_override = jm
 						jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						root.add_child(jet)
@@ -255,7 +255,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	if white:
 		# Sound cues in step with the shader's two burst clocks (black_hole.gdshader outflow()).
 		var sd := float(seed % 97)
-		n.add_child(CueClock.make("sp_white_burst", kill * 40.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
+		n.add_child(CueClock.make("sp_white_burst", kill * 8.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
 	return n
 
 
