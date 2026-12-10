@@ -2174,7 +2174,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			ArtFx.hull_sparks(_fx_root, pos, Vector3.ZERO, broke)
-			Sfx.play("part_destroyed" if broke else "hit_hull", pos)
+			var hs = ships.get(target_ship)
+			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
+			if broke:
+				Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
+			else:
+				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
+				Sfx.hit(pos, dmg / maxf(mx, 1.0))
 		IMPACT_SHIELD:
 			Sfx.play("shield_down" if broke else "hit_shield", pos)
 	match kind:
@@ -2309,16 +2315,10 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		return
 	var s = ships.get(ship_id)
 	if s and is_instance_valid(s):
-		var t := ArtFx.ship_death(_fx_root, s)
-		Sfx.play("explosion_huge" if s.types.size() >= 60 else ("explosion_large" if s.types.size() >= 12 else "explosion_small"), pos)
-		_rumble_near(pos, maxf(size, 12.0))
-		if s.types.size() < 60:
-			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
-		elif s.types.size() >= 100:
-			# A capital ship (Behemoth) is the biggest sound in the game: the core
-			# goes, then the hull's last blast.
-			Sfx.play("reactor_blast", pos, 2.0, 0.02)
-			get_tree().create_timer(maxf(t - 1.5, 1.0)).timeout.connect(Sfx.play.bind("explosion_huge", pos, 2.0, 0.04))
+		# Sound rides ArtFx.ship_death's own clock (pops, crumble, BAM, wave).
+		ArtFx.ship_death(_fx_root, s)
+		_rumble_near(pos, maxf(size, 12.0) * 0.5)
+		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
 		_explode(pos, size)
 

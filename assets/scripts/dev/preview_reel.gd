@@ -138,10 +138,10 @@ func _clip_duel() -> void:
 	var hit_small := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, (bm - p).normalized(), false)
 		ArtFx.shot_pop(fx, p, 0.7)
-		Sfx.play("hit_hull", p)
+		Sfx.hit(p, 0.12)
 	var hit_big := func(p: Vector3):
 		ArtFx.explosion(fx, p, 3.0)
-		Sfx.play("hit_hull", p)
+		Sfx.hit(p, 0.5)
 		Sfx.boom(p, 3.0)
 		if p.distance_to(bm) < 30.0:
 			Sfx.ui("alarm_hit_on_you", -2.0)   # their missiles land on YOUR ship
@@ -168,15 +168,14 @@ func _clip_duel() -> void:
 	# 4. A part blows, then the ship goes.
 	at(12.5, func():
 		ArtFx.explosion(fx, _part_pos(red, targets[0]) + Vector3(0, 1, 0), 6.0)
-		Sfx.play("part_destroyed", _part_pos(red, targets[0])))
+		Sfx.part_break(red.types[targets[0]], _part_pos(red, targets[0])))
 	for v in 2:
 		for g in guns.size():
 			var a := _part_pos(blue, guns[g]) + Vector3(0, 1.2, 0)
 			var b := rm + Vector3(randf_range(-4, 4), 1.0, randf_range(-4, 4))
 			fire(13.4 + v * 0.8 + g * 0.08, "laser_m", mine, a, b, 260.0, hit_small)
 	at(15.2, func():
-		ArtFx.ship_death(fx, red)
-		Sfx.play("explosion_large", rm)
+		ArtFx.ship_death(fx, red)   # plays its own sound (Sfx.ship_death)
 		red.visible = false)
 
 
@@ -196,10 +195,9 @@ func _clip_blast() -> void:
 		var i: int = ids[k * 3 % ids.size()]
 		at(0.6 + k * 0.9, func():
 			ArtFx.explosion(fx, _part_pos(red, i) + Vector3(0, 1.0, 0), 2.0 + (k % 3) * 1.5)
-			Sfx.play("part_destroyed" if k % 2 == 0 else "explosion_small", _part_pos(red, i)))
+			Sfx.part_break(red.types[i], _part_pos(red, i)))
 	at(7.0, func():
-		ArtFx.ship_death(fx, red)
-		Sfx.play("explosion_large", rm)
+		ArtFx.ship_death(fx, red)   # plays its own sound (Sfx.ship_death)
 		red.visible = false)
 
 
@@ -223,7 +221,7 @@ func _clip_bolts() -> void:
 	var hit := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, Vector3.BACK, true)
 		ArtFx.shot_pop(fx, p, 1.0)
-		Sfx.play("hit_hull", p)
+		Sfx.hit(p, 0.3)
 	for v in 6:
 		for g in guns.size():
 			var a := _part_pos(blue, guns[g]) + Vector3(0, 1.2, 0)
@@ -259,3 +257,24 @@ func _clip_damage() -> void:
 		var a := deg_to_rad(30.0 + tt * 8.0)
 		cam.global_position = rm + Vector3(sin(a) * dist, dist * 0.35, cos(a) * dist)
 		cam.look_at(rm)
+
+
+func _clip_deaths() -> void:
+	# Sound review (G pack 2): three ship deaths, small -> big, each with
+	# its FTL-style sound beats on ArtFx.ship_death's clock.
+	length = 22.0
+	WorldArt.build(self, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.4, 0.7, 0.5)})
+	var small := _ship("Mosquito", 1, Vector3(-40, 0, 10), 60.0)
+	var mid := _ship("Ranger", 1, Vector3(0, 0, 10), 90.0)
+	var huge := _ship("Beacon", 1, Vector3(50, 0, -30), 120.0)
+	var c := (_mid(small) + _mid(mid) + _mid(huge)) / 3.0
+	cam_path = func(tt: float):
+		cam.global_position = c + Vector3(-10.0 + tt * 0.6, 55.0, 95.0)
+		cam.look_at(c)
+	for e in [[1.0, small], [5.0, mid], [11.0, huge]]:
+		var s: Node3D = e[1]
+		at(e[0], func():
+			print("REEL death %s parts=%d at %.2f" % [s.design_name if s.get("design_name") else s.name, s.types.size(), t])
+			ArtFx.ship_death(fx, s)
+			print("REEL bam at %.2f" % (t + ArtFx.last_chain_time))
+			s.visible = false)
