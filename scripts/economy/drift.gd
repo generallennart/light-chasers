@@ -224,8 +224,23 @@ func _make_node(id: int) -> void:
 	var it: Dictionary = items[id]
 	var m := Items.material(it.kind)
 	var mi := MeshInstance3D.new()
-	mi.mesh = Asteroids.ore_mesh(m) if m != "" else Asteroids.chunk_mesh()
-	if not _mats.has(m):
+	var scrap := not Items.is_ore(it.kind)
+	mi.mesh = _scrap_mesh() if scrap else (Asteroids.ore_mesh(m) if m != "" else Asteroids.chunk_mesh())
+	if scrap and not _mats.has("scrap_" + m):
+		# Salvage: torn hull plate and frame, bare metal with a faint
+		# glint of what it melts down to, so it reads apart from ore.
+		var sm := StandardMaterial3D.new()
+		sm.vertex_color_use_as_albedo = true
+		sm.albedo_color = Color(0.68, 0.67, 0.64)
+		sm.metallic = 0.6
+		sm.roughness = 0.55
+		sm.emission_enabled = true
+		sm.emission = EconDefs.MATERIALS.get(m, EconDefs.MATERIALS.ferrite).color
+		sm.emission_energy_multiplier = 0.2
+		_mats["scrap_" + m] = sm
+	if scrap:
+		mi.material_override = _mats["scrap_" + m]
+	elif not _mats.has(m):
 		var mat := StandardMaterial3D.new()
 		var col: Color = EconDefs.MATERIALS.get(m, EconDefs.MATERIALS.ferrite).color
 		mat.albedo_color = Color(0.4, 0.39, 0.37).lerp(col, 0.6)
@@ -234,7 +249,8 @@ func _make_node(id: int) -> void:
 		mat.emission_energy_multiplier = 0.45
 		mat.roughness = 0.8
 		_mats[m] = mat
-	mi.material_override = _mats[m]
+	if not scrap:
+		mi.material_override = _mats[m]
 	# Size grows with what it holds (a full ore chunk is about 3 m).
 	mi.scale = Vector3.ONE * clampf(1.2 + sqrt(it.n) * 0.25, 1.2, 4.0)
 	mi.position = it.pos
@@ -242,6 +258,28 @@ func _make_node(id: int) -> void:
 	mi.set_meta("spin", Vector3(randf_range(-0.6, 0.6), randf_range(-0.6, 0.6), randf_range(-0.6, 0.6)))
 	add_child(mi)
 	_nodes[id] = mi
+
+
+static var _scrap: Mesh
+
+
+## A piece of wreck: a bent plate, a frame beam and a box of guts.
+static func _scrap_mesh() -> Mesh:
+	if _scrap:
+		return _scrap
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts := [[Vector3(0.9, 0.08, 0.7), Transform3D(Basis.from_euler(Vector3(0.15, 0.3, 0.1)), Vector3(0, 0, 0)), Color(0.85, 0.85, 0.85)],
+		[Vector3(0.9, 0.08, 0.45), Transform3D(Basis.from_euler(Vector3(0.7, 0.3, 0.1)), Vector3(0.05, 0.22, 0.5)), Color(0.7, 0.7, 0.7)],
+		[Vector3(0.14, 0.14, 1.2), Transform3D(Basis.from_euler(Vector3(0.0, 0.5, 0.2)), Vector3(-0.2, 0.12, 0.1)), Color(0.5, 0.5, 0.5)],
+		[Vector3(0.35, 0.3, 0.3), Transform3D(Basis.from_euler(Vector3(0.3, 0.8, 0.0)), Vector3(0.25, 0.15, -0.15)), Color(0.4, 0.4, 0.42)]]
+	for p in parts:
+		var bm := BoxMesh.new()
+		bm.size = p[0]
+		Asteroids._append_shaded(st, bm, p[1], p[2])
+	st.generate_normals()
+	_scrap = st.commit()
+	return _scrap
 
 
 func _process(delta: float) -> void:
