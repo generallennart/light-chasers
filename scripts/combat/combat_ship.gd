@@ -1695,7 +1695,7 @@ func _ruin(i: int, amount: float, arena: Node) -> void:
 	var need: float = max_hp[i] * Defs.RUIN_SHARE
 	if ruin[i] >= need:
 		ruin[i] = 0.0
-		arena.log_event("part_lost", {"ship": display_name(), "team": team, "module": types[i]})
+		arena.log_event("part_lost", {"ship": display_name(), "team": team, "module": types[i], "i": i, "cells": str(cells_of(i))})
 		_destroy_part.rpc(i)
 		break_off_loose(arena, i)
 		_check_destroyed(arena)
