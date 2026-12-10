@@ -2239,6 +2239,7 @@ func _step_projectiles(delta: float) -> void:
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
 					var entry = s.hull_entry(from, to + p.vel.normalized() * s.CELL)
+					s.take_impulse(entry if entry != null else s.global_transform * s.cell_pos(m), p.vel, float(w.damage) * float(w.get("knock", 1.0)))
 					for h in hits:
 						var at: Vector3 = s.global_transform * s.cell_pos(h[0])
 						if h == hits[0] and entry != null:
@@ -2660,6 +2661,12 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var big := 1.5 if rel == REL_ME else 1.0
 	match kind:
 		IMPACT_HULL:
+			# Volley weight: hits on the ship you are on are felt (view shake by
+			# damage); a really heavy hit anywhere near the camera shakes too.
+			var me_c = crew.get(multiplayer.get_unique_id(), {})
+			var on_me: bool = target_ship != 0 and (me_c.get("ship", 0) == target_ship or me_c.get("walk", 0) == target_ship)
+			if on_me or dmg >= 250.0:
+				ArtFx.shake(pos, clampf(dmg / 450.0, 0.12, 0.9) * (1.0 if on_me else 0.6), 8.0 if on_me else 4.0)
 			# Every hit marks the hull: soot darkens the plates around it; the
 			# burst itself says which weapon family landed (ArtFx.hull_hit).
 			var hs = ships.get(target_ship)
