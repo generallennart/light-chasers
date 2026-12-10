@@ -6,7 +6,8 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
 uniform vec3 hole = vec3(-5000.0, 0.0, 0.0);   // hole centre, star-local
-uniform vec3 e2 = vec3(0.0, 0.0, 1.0);        // orbit direction (unit)
+uniform vec3 e2 = vec3(0.0, 0.0, 1.0);        // swing direction (the disc's sense)
+uniform vec3 disc_n = vec3(0.0, 1.0, 0.0);    // the disc's normal: the stream settles into its plane
 uniform float r_star = 500.0;
 uniform float r_end = 1500.0;                  // where it joins the disc
 uniform float sweep = 3.6;                     // radians it swings round
@@ -26,8 +27,11 @@ vec3 curve(float s) {
 	float rho = mix(D - r_star * 0.85, r_end, u);
 	float phi = sweep * pow(s, 0.8);
 	vec3 p = hole + rho * (e1 * cos(phi) + e2 * sin(phi));
-	// Puffs up a little out of the plane, settling as it joins the disc.
+	// Puffs up a little out of the plane, then settles into the disc's own
+	// plane (which may be tilted from the orbit) as it reaches the rim.
 	p += cross(e1, e2) * sin(s * 3.14159) * r_star * 0.25;
+	vec3 q = p - hole;
+	p -= disc_n * dot(q, disc_n) * smoothstep(0.35, 1.0, s);
 	return p;
 }
 
@@ -65,9 +69,11 @@ void fragment() {
 	float lumps = f1 * 0.65 + f2 * 0.35;
 	float brk = smoothstep(0.25, 0.9, s);
 	float mask = mix(1.0, smoothstep(0.35 + 0.2 * brk, 0.7, lumps), brk);
-	float ends = smoothstep(0.0, 0.02, s) * (1.0 - smoothstep(0.85, 1.0, s));
+	float ends = smoothstep(0.0, 0.02, s) * (1.0 - smoothstep(0.9, 1.0, s));
+	// The hot spot where the stream slams into the disc rim.
+	float spot = exp(-pow((s - 0.93) / 0.05, 2.0)) * (0.8 + 0.4 * sin(TIME * 3.0 + seed));
 	float heat = smoothstep(0.2, 1.0, s);
 	vec3 col = mix(warm, hot, heat);
 	float lum = pow(face, 1.3) * (0.4 + 0.9 * lumps) * mask * ends * (0.6 + 0.9 * heat) * strength;
-	ALBEDO = col * lum;
+	ALBEDO = col * lum + hot * spot * pow(face, 0.8) * strength * 0.9;
 }

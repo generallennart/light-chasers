@@ -105,7 +105,7 @@ func _build(ty: String, d: float) -> void:
 		sroot.add_child(fn)
 		if f.kind == "companion":
 			fn.position = Gen.feature_pos(f, comp_clock)
-			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat))
+			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat), cn)
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	cam = Camera3D.new()
 	cam.far = 400000.0

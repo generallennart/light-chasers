@@ -1,17 +1,25 @@
 shader_type spatial;
 // Black hole with a lensed accretion disc (art thread, G 2026-12-10:
 // "make it all look sick"). A camera-facing quad; each pixel traces its
-// light ray backwards through the hole's bent space (Schwarzschild photon
-// paths, units of the horizon radius rs), so the far side of the disc shows
+// light ray through the hole's bent space, so the far side of the disc shows
 // above and below the shadow and a thin photon ring hugs the dark centre.
-// The disc's inner edge is the point of no return (gameplay kill radius).
-// Compatibility-safe: one quad, bounded loop, no screen texture.
+// Round 3 (G 13:15 "distort space the way it would"): the ray follows the
+// SAME law Phenomena.advance_shot moves shots by (units of the mass M):
+// a = -3 M_eff h^2 p / r^5, with M_eff between the retrograde and prograde
+// photon orbits (Bardeen 1972) by the ray's orbit sense, plus a frame-
+// dragging side push. So the shadow is lopsided like a spinning (Kerr)
+// hole's, and what you see behind the hole is where your shots go.
+// The disc's normal is the spin axis; its inner edge sits at the ISCO.
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
-uniform float rs = 180.0;          // horizon radius, metres
-uniform float disc_in = 3.5;       // in rs
-uniform float disc_out = 12.0;     // in rs
-uniform float reach = 16.0;        // quad half size, in rs
+uniform float rs = 400.0;          // the mass M, in metres (all lengths below in M)
+uniform float chi = 0.7;           // spin
+uniform float horizon = 1.71;      // r+ = 1 + sqrt(1 - chi^2)
+uniform float ph_pro = 2.4;        // prograde photon orbit
+uniform float ph_retro = 3.6;      // retrograde photon orbit
+uniform float disc_in = 3.4;       // ISCO
+uniform float disc_out = 24.0;
+uniform float reach = 30.0;        // quad half size
 uniform vec3 hot = vec3(1.0, 0.86, 0.62);
 uniform vec3 warm = vec3(1.0, 0.42, 0.12);
 uniform float brightness = 2.2;    // HDR at the inner edge (clarity <= ~3)
@@ -19,7 +27,9 @@ uniform float spin = 0.25;         // disc swirl speed
 uniform float seed = 0.0;
 uniform float kill_line = 0.0;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
-uniform float lens = 1.0;          // 1 = bend the background (real lensing)
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+uniform float lens = 1.0;
+uniform float lens_reach = 14.0;   // Phenomena.LENS_REACH, in M          // 1 = bend the background (real lensing)
 uniform bool white = false;        // white hole: the horizon blazes instead of swallowing     // > 0: faint line at this radius (rs)
 
 varying vec3 v_centre;
@@ -54,10 +64,74 @@ float vnp(vec2 p, float per) {
 // Two half-offset lattices averaged: hides the noise's cell grid close up.
 float vns(vec2 p, float per) { return 0.5 * (vnp(p, per) + vnp(p + vec2(0.5, 0.5), per)); }
 
+// Linear view depth of the opaque scene at a screen point.
+float lin_depth(vec2 uv, mat4 inv_proj) {
+	float z = textureLod(depth_tex, uv, 0.0).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 ndc = vec3(uv * 2.0 - 1.0, z * 2.0 - 1.0);
+#else
+	vec3 ndc = vec3(uv * 2.0 - 1.0, z);
+#endif
+	vec4 v = inv_proj * vec4(ndc, 1.0);
+	return -v.z / v.w;
+}
+
+float h31(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)) + seed) * 43758.5453); }
+float vn3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y);
+	float b = mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1, 1, 1)), f.x), f.y);
+	return mix(a, b, f.z);
+}
+// Two offset lattices averaged: no visible cell grid when lensing magnifies.
+float vn3s(vec3 p) { return 0.5 * (vn3(p) + vn3(p * 1.13 + vec3(0.5, 0.31, 0.77))); }
+
+// White hole outflow (Eardley 1974; Barcelo et al. 2015: white holes are
+// violently unstable): matter pours out of the horizon in clumpy, lopsided
+// plumes that shift as you watch, cooling from blue-white to deep red as it
+// climbs out of the well; now and then a burst throws out a ragged shell.
+vec3 outflow(vec3 p, float r, float dt) {
+	if (r > disc_out) {
+		return vec3(0.0);
+	}
+	vec3 dir = p / r;
+	float age = r - TIME * 1.7;
+	float lob = vn3s(dir * 1.6 + vec3(seed, TIME * 0.045, -TIME * 0.03));
+	// Clumps live in space and ride outward (no radial spokes): sample a
+	// field carried out along the radius, stretched a little as it speeds up.
+	vec3 q = p - dir * TIME * 1.7;
+	float c1 = vn3s(q * 0.8 + vec3(seed));
+	float c2 = vn3s(q * 2.1 - vec3(0.0, seed, 0.0));
+	// Clumpier close in (fresh ejecta are knots, not a smooth ball).
+	float thr = mix(0.62, 0.5, smoothstep(horizon, horizon * 3.0, r));
+	float dens = smoothstep(thr, thr + 0.25, c1 * 0.6 + c2 * 0.4) * smoothstep(0.42, 0.72, lob);
+	// Ragged outer reach: the plumes run out at different radii (no ball edge).
+	float reach_here = disc_out * (0.35 + 0.65 * lob);
+	dens *= 1.0 - smoothstep(reach_here * 0.5, reach_here, r);
+	// Bursts: a ragged shell every few seconds, in a random direction.
+	float burst = 0.0;
+	for (int k = 0; k < 2; k++) {
+		float per = 7.0 + 4.0 * float(k);
+		float te = fract(TIME / per + seed * 0.13 + float(k) * 0.5);
+		float n0 = floor(TIME / per + seed * 0.13 + float(k) * 0.5);
+		vec3 aim = normalize(vec3(h31(vec3(n0, 1.0, float(k))), h31(vec3(n0, 2.0, float(k))), h31(vec3(n0, 3.0, float(k)))) - 0.5);
+		float sr = horizon + te * (disc_out - horizon);
+		float rag = vn3s(p * 0.7 + vec3(n0 * 3.1, 0.0, 0.0));
+		float side = smoothstep(-0.3, 0.8, dot(dir, aim));
+		burst += exp(-pow((r - sr) / (0.5 + te * 2.5), 2.0)) * (1.0 - te) * smoothstep(0.45, 0.75, rag) * side * (1.0 - smoothstep(0.6, 1.0, r / disc_out));
+	}
+	float t = clamp(horizon * 1.6 / r, 0.0, 1.0);
+	vec3 col = mix(vec3(0.75, 0.16, 0.06), mix(vec3(1.0, 0.55, 0.25), mix(warm, hot, t), smoothstep(0.35, 0.8, t)), smoothstep(0.1, 0.45, t));
+	float fall = pow(clamp(horizon / r, 0.0, 1.0), 1.1);
+	return col * (dens * fall * 1.1 + burst * 1.3 * (0.4 + 0.6 * t)) * dt * brightness * 0.3;
+}
+
 // Disc emission at point q (in rs, disc plane), seen along direction d.
 vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float r = length(q);
-	if (r < disc_in || r > disc_out) {
+	if (white || r < disc_in || r > disc_out) {
 		return vec4(0.0);
 	}
 	// Angle around the hole in the disc plane.
@@ -77,6 +151,10 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 		arm = mix(arm, 1.0, 0.15 * smoothstep(disc_in * 2.0, disc_in, r));
 	}
 	float t = pow(disc_in / r, 0.9);
+	// Gravitational redshift: the innermost gas climbs out of a deep well,
+	// dimmer and redder (why fast-spin discs fade toward their edge).
+	float gz = clamp(sqrt(max(1.0 - 2.0 / r, 0.0)) * 1.15, 0.3, 1.0);
+	t *= gz;
 	vec3 col = mix(warm, hot, smoothstep(0.25, 0.9, t));
 	// Doppler beaming: the side swinging toward you burns brighter.
 	vec3 vel = normalize(cross(n, q));
@@ -103,6 +181,10 @@ void fragment() {
 	// when the camera is closer than that.
 	float back = min(reach, distance(cam, w) / rs);
 	vec3 p = (w - v_centre) / rs - d * back;
+	if (white) {
+		// Jitter where the march starts so its steps don't print as rings.
+		p += d * fract(sin(dot(FRAGCOORD.xy, vec2(12.9898, 78.233))) * 43758.5453) * 0.6;
+	}
 	// Only rays that come near enough need tracing.
 	vec3 acc = vec3(0.0);
 	float alpha = 0.0;
@@ -110,18 +192,17 @@ void fragment() {
 	float side = dot(p, n);
 	float travelled = 0.0;
 	bool swallowed = false;
-	for (int i = 0; i < 140; i++) {
+	for (int i = 0; i < 170; i++) {
 		float r = length(p);
-		if (r < 1.0) {
+		if (r < horizon) {
 			if (white) {
-				// The throat: a needle of light, not a ball. Rays aimed
-				// straight at it blaze; grazing ones barely glow, so stars
-				// show through round it, broken by flickering spokes.
-				float b = sqrt(h2);
-				float spoke = vnp(vec2(atan(dot(p, cross(n, d)), dot(p, n)) / 6.2831853 * 32.0 + TIME * 0.3, TIME * 0.7), 32.0);
-				float core = exp(-b * 2.2) * 1.8 + exp(-b * 0.9) * 0.3 * spoke;
-				acc += (1.0 - alpha) * mix(warm, hot, clamp(core, 0.0, 1.0)) * brightness * core;
-				alpha += (1.0 - alpha) * clamp(core, 0.0, 1.0);
+				// The horizon itself shows only a faint, flickering deep-blue
+				// sheen; the brightness is the matter pouring out above it,
+				// piled up most where light circles the photon sphere.
+				float flick = 0.6 + 0.4 * vn(vec2(TIME * 5.0, seed)) + 0.6 * pow(vn(vec2(TIME * 0.7, seed + 9.0)), 4.0);
+				float sheen = vn3s(normalize(p) * 3.0 + vec3(0.0, TIME * 0.8, seed));
+				acc += (1.0 - alpha) * warm * brightness * 0.04 * sheen * flick;
+				alpha = 1.0;
 				break;
 			}
 			alpha = 1.0;   // swallowed: the shadow
@@ -131,9 +212,18 @@ void fragment() {
 		if (travelled > back + reach * 1.6 || alpha > 0.97) {
 			break;
 		}
-		float dt = clamp(0.12 * r, 0.03, 0.9);
-		// Photon bending: a = -1.5 h^2 p / r^5 (rs = 1).
-		vec3 acc_g = -1.5 * h2 * p / pow(r, 5.0);
+		float dt = clamp(0.1 * r, 0.05, 1.8);
+		// Same bending law as the shots (Phenomena.advance_shot).
+		vec3 L = cross(p, d);
+		float c = dot(normalize(L + vec3(1e-6)), n);
+		float m_eff = mix(ph_retro, ph_pro, (c + 1.0) * 0.5) / 3.0;
+		float hh = dot(L, L);
+		vec3 acc_g = -3.0 * m_eff * hh * p / pow(r, 5.0);
+		acc_g += cross(n, p / r) * chi / (r * r * r);
+		acc_g *= step(r, lens_reach);
+		if (white) {
+			acc += (1.0 - alpha) * outflow(p, r, dt);
+		}
 		vec3 np = p + d * dt;
 		d = normalize(d + acc_g * dt);
 		float ns = dot(np, n);
@@ -150,21 +240,38 @@ void fragment() {
 	// Gravitational lensing: what lies behind (stars, ships, worlds) is seen
 	// along the bent ray. Rays swallowed by the hole stay dark.
 	vec3 bg = vec3(0.0);
-	float fade = 1.0 - smoothstep(0.55, 0.98, length(UV * 2.0 - 1.0));
+	// Shots only bend within lens_reach (Phenomena.LENS_REACH), so the sky
+	// is only seen bent there too: what you see is where shots go.
+	float fade = (1.0 - smoothstep(0.55, 0.98, length(UV * 2.0 - 1.0))) * (1.0 - smoothstep(lens_reach * 0.7, lens_reach, sqrt(h2)));
+	float hole_depth = -(VIEW_MATRIX * vec4(v_centre, 1.0)).z;
 	if (lens > 0.0) {
-		vec4 clip = PROJECTION_MATRIX * VIEW_MATRIX * vec4(cam + d * 1000.0 * rs, 1.0);
+		// Where the bent ray points, on screen. Rays bent out of the frame
+		// (or right round behind the camera) show the sky they leave from,
+		// so the lensed zone keeps the sky's brightness: no dark halo.
+		vec3 vd = (VIEW_MATRIX * vec4(d, 0.0)).xyz;
+		vec4 clip = PROJECTION_MATRIX * vec4(vd * 1000.0, 1.0);
 		vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
-		bool ok = clip.w > 0.0 && suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0;
-		// A ray bent right round (photon ring) points off screen: use the
-		// pixel's own background, darkened, so the ring stays a ring of sky.
+		vec2 off = max(max(-suv, suv - 1.0), vec2(0.0));
+		float inside = clip.w > 0.0 ? 1.0 - smoothstep(0.0, 0.08, max(off.x, off.y)) : 0.0;
+		suv = clamp(suv, vec2(0.001), vec2(0.999));
 		vec3 own = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
-		vec3 bent = ok ? textureLod(screen_tex, suv, 0.0).rgb : own * 0.6;
+		// Only what lies BEHIND the hole is lensed: a ship or star in front
+		// of it is seen straight, and never used as a lensed source.
+		if (lin_depth(SCREEN_UV, INV_PROJECTION_MATRIX) < hole_depth) {
+			fade = 0.0;
+		}
+		bool ok = lin_depth(suv, INV_PROJECTION_MATRIX) >= hole_depth;
+		vec3 bent = ok ? mix(own, textureLod(screen_tex, suv, 0.0).rgb, inside) : own;
 		bg = swallowed ? vec3(0.0) : bent;
 	}
 	vec3 disc_col = alpha > 0.001 ? acc / alpha : vec3(0.0);
+	if (white) {
+		// Emission without opacity (the outflow glows; it hides little).
+		acc = acc / (1.0 + 0.35 * acc);
+	}
 	if (lens > 0.0) {
 		float a = clamp(alpha, 0.0, 1.0);
-		ALBEDO = mix(bg, disc_col, a);
+		ALBEDO = bg * (1.0 - a) + acc;
 		ALPHA = max(a, fade * lens);
 	} else {
 		ALBEDO = disc_col;

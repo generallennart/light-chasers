@@ -204,6 +204,6 @@ func _process(delta: float) -> void:
 	for c in comps:
 		var fp := Gen.feature_pos(c[1], 1200.0 + t)
 		c[0].position = fp
-		PhenomenaArt.update_companion(c[0], c[1], fp, 1200.0 + t, float(Gen.star_of(s).heat))
+		PhenomenaArt.update_companion(c[0], c[1], fp, 1200.0 + t, float(Gen.star_of(s).heat), cn)
 	if t >= secs:
 		get_tree().quit()

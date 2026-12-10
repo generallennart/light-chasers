@@ -647,7 +647,7 @@ func _process(delta: float) -> void:
 			m[0].visible = not gone
 			if m[0].visible:
 				var cst := Gen.star_of(system(m[1]))
-				PhenomenaArt.update_companion(m[0], f, fp, now, float(cst.heat))
+				PhenomenaArt.update_companion(m[0], f, fp, now, float(cst.heat), _centre_nodes.get(m[1]))
 	for m in _planet_nodes:
 		var p: Array = system(m[1]).planets[m[2]]
 		m[0].position = Gen.planet_pos(p, now)
