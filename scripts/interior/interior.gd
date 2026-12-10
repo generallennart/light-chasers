@@ -1105,10 +1105,48 @@ func _process(_delta: float) -> void:
 			if bottle:
 				bottle.visible = not cabinet_empty(_crew(), ship, i)
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
+		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
+		_update_doom(m, i, doom, now)
 		var status := Keybinds.fmt("BROKEN - hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		if frac <= 0.0 and doom > 0.0:
+			status = Keybinds.fmt("BREAKING UP - hold {fix} before it goes")
 		if frac > 0.0 and not online:
 			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
+
+
+## A broken part close to being destroyed (weapons' part_doom 0..1, G
+## 2026-12-10: "red or smoking or cracked tiles" show it is not long for this
+## world): thick dark smoke that grows with each step, and a red glow pulsing
+## faster as it nears the end (red, not orange: orange means fire).
+func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
+	var fx: Node3D = m.get("doom_fx")
+	var step := roundi(doom * 4.0)
+	if step <= 0 or detail < 2:
+		if fx:
+			fx.visible = false
+		return
+	if fx == null or int(m.get("doom_step", 0)) != step:
+		if fx:
+			fx.queue_free()
+		fx = Node3D.new()
+		var mr: Node3D = m.machine.root
+		fx.position = mr.position
+		var smoke := ArtFx.room_smoke(TILE, 0.35 + 0.2 * step)
+		smoke.position.y = TILE * 0.45
+		fx.add_child(smoke)
+		var glow := OmniLight3D.new()
+		glow.name = "Glow"
+		glow.light_color = Color(1.0, 0.12, 0.06)
+		glow.omni_range = TILE * 1.2
+		glow.position = Vector3(0, 0.6, 0)
+		fx.add_child(glow)
+		mr.get_parent().add_child(fx)
+		m["doom_fx"] = fx
+		m["doom_step"] = step
+	fx.visible = true
+	var rate := 1.0 + 2.0 * step
+	(fx.get_node("Glow") as OmniLight3D).light_energy = (0.4 + 0.6 * step / 4.0) * (0.5 + 0.5 * sin(now * rate * TAU + i))
 
 
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
