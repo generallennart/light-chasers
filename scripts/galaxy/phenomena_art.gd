@@ -119,6 +119,23 @@ static func centre(s: Dictionary) -> Node3D:
 						jet.material_override = jm
 						jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						root.add_child(jet)
+				# Where each jet rams the gas: a terminal hotspot and a lumpy
+				# lobe swept back along it (W50-like "ears"), placed by set_jets
+				# on Phenomena's lobe (JET_LOBE_R at 0.92 of the jet).
+				for k in 2:
+					var lq := QuadMesh.new()
+					lq.size = Vector2(2, 2)
+					var lobe := MeshInstance3D.new()
+					lobe.name = "Lobe%d" % k
+					lobe.mesh = lq
+					var lm := ShaderMaterial.new()
+					lm.shader = JET_LOBE
+					lm.set_shader_parameter("seed", float(k * 13 + int(s.id) % 17))
+					lobe.material_override = lm
+					lobe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					lobe.scale = Vector3.ONE * Phenomena.JET_LOBE_R * 2.2
+					lobe.extra_cull_margin = Phenomena.JET_LOBE_R * 3.0
+					root.add_child(lobe)
 				set_jets(root, s, 0.0, Gen.radius_of(s))
 		"white_hole":
 			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true, s.type))
@@ -233,6 +250,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 
 const LIGHT_BEAM := preload("res://assets/shaders/light_beam.gdshader")
 const JET := preload("res://assets/shaders/jet.gdshader")
+const JET_LOBE := preload("res://assets/shaders/jet_lobe.gdshader")
 const TIDAL := preload("res://assets/shaders/tidal_stream.gdshader")
 
 
@@ -323,6 +341,14 @@ static func set_jets(cn: Node3D, s: Dictionary, clock: float, R: float) -> void:
 			m.set_shader_parameter("phase", ph)
 			m.set_shader_parameter("lag", JET_LAG)
 			m.set_shader_parameter("len", R)
+	# Lobes ride the jets' far ends (same spot as Phenomena's lobe hazard);
+	# the hotspot sits a lobe-radius further out, at the shock.
+	for k in 2:
+		var lobe := cn.get_node_or_null("Lobe%d" % k) as MeshInstance3D
+		if lobe:
+			var dk := jet_dir_at(s, clock, 0.92, k)
+			lobe.position = dk * R * 0.92 + dk * Phenomena.JET_LOBE_R * 0.1
+			(lobe.material_override as ShaderMaterial).set_shader_parameter("jet_dir", dk)
 	# The inner disc sits square to the jets and wobbles with them.
 	var bh := cn.get_node_or_null("BlackHole")
 	if bh and bh.get_child_count() > 0:

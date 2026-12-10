@@ -42,7 +42,11 @@ void vertex() {
 	vec3 n = normalize(cross(t, abs(dot(t, upv)) < 0.95 ? upv : side));
 	vec3 b = cross(t, n);
 	// Both tubes grow out of a point at the hole (no cut-off tube end).
-	float w = sheath ? radius * (2.2 + 6.0 * s) * smoothstep(0.0, 0.05, s) : radius * (0.25 + 0.75 * smoothstep(0.0, 0.03, s));
+	// Sheath = the hot cocoon (Phenomena.JET_SHEATH x the core, where
+	// shields burn), rippling with Kelvin-Helmholtz waves where the fast jet
+	// shears against the gas it drills through.
+	float kh = 1.0 + 0.22 * sin(s * 90.0 - TIME * 2.0 + th * 2.0 + seed) + 0.12 * sin(s * 37.0 - TIME * 1.1 + seed * 2.0);
+	float w = sheath ? radius * 4.0 * (0.8 + 0.6 * s) * kh * smoothstep(0.0, 0.05, s) : radius * (0.25 + 0.75 * smoothstep(0.0, 0.03, s));
 	vec3 d = n * cos(th) + b * sin(th);
 	VERTEX = c + d * w;
 	NORMAL = d;
@@ -76,12 +80,22 @@ void fragment() {
 	float s = s_along;
 	// Knots: blobs of plasma racing outward, plus fine streaks.
 	float k = vn(vec2(s * 60.0 - TIME * 1.2, 0.5)) * 0.65 + vn(vec2(s * 220.0 - TIME * 3.0, s_around * 6.0)) * 0.35;
+	// Internal shocks: bright bullets fired out now and then (SS 433's jets
+	// are strings of such "bullets"), riding out and fading.
+	float bullets = 0.0;
+	for (int i = 0; i < 5; i++) {
+		float fi = float(i);
+		float ph = fract(TIME * 0.045 + fi * 0.2 + seed * 0.07);
+		bullets += exp(-pow((s - ph * 0.9) / (0.006 + 0.02 * ph), 2.0)) * (1.0 - ph);
+	}
+	k += bullets * 1.4;
 	float fall = 0.3 + 0.7 * exp(-s * 3.5);
 	float ends = smoothstep(0.0, 0.004, s) * (1.0 - smoothstep(0.55, 1.0, s));
 	float lum;
 	vec3 col;
 	if (sheath) {
-		lum = pow(face, 2.2) * 0.3 * (0.6 + 0.8 * k) * fall * ends * smoothstep(0.0, 0.06, s);
+		float churn = vn(vec2(s * 40.0 - TIME * 0.6, s_around * 7.0 + seed)) * 0.6 + vn(vec2(s * 110.0 + TIME * 0.3, s_around * 13.0)) * 0.4;
+		lum = pow(face, 2.6) * 0.22 * (0.4 + 1.0 * churn + 0.3 * bullets) * fall * ends * smoothstep(0.0, 0.06, s);
 		col = mix(tint, vec3(0.55, 0.45, 1.0), s);
 	} else {
 		lum = pow(face, 1.8) * (0.35 + 0.9 * k) * fall * ends * 0.75;
