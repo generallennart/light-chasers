@@ -80,8 +80,66 @@ static func tile_center(t: Vector3i) -> Vector3:
 
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
+	return _walkable_raw(s, t) and not severed(s, t)
+
+
+static func _walkable_raw(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
 	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor" and FloorPlan.cell_open(FloorPlan.of_ship(s), t)
+
+
+## Pathways are targets (G 2026-12-09, as in Cosmoteer): a destroyed corridor
+## cell is gone, open to space; crew beyond it are cut off until it is rebuilt
+## (hold R from the edge) or they go round. PROVISIONAL knob: which families
+## vanish when destroyed (rooms stay FTL-style broken and walkable).
+const SEVER_FAMILIES := ["hull"]
+## PROVISIONAL (weapons' reading, with G via vision): every destroyed part is
+## a hole, not only corridors. Unbuilt (ghost) parts, e.g. slots left by a
+## section that broke off, are always holes.
+const SEVER_ALL_DESTROYED := false
+
+
+static func part_severed(s: Node, i: int) -> bool:
+	if i < s.ghost.size() and s.ghost[i] != 0:
+		return true
+	return s.hp[i] <= 0.0 and (SEVER_ALL_DESTROYED or Defs.family(s.types[i]) in SEVER_FAMILIES)
+
+
+static func severed(s: Node, t: Vector3i) -> bool:
+	var col: Array = tiles(s).get(t, [])
+	return not col.is_empty() and part_severed(s, col[0])
+
+
+## Destroyed pathway tiles right now.
+static func severed_tiles(s: Node) -> Array:
+	var out := []
+	for i in s.types.size():
+		if part_severed(s, i):
+			out.append_array(s.cells_of(i))
+	return out
+
+
+## Tiles a crew member at `from` can walk to (own crew pass closed doors).
+static func reachable(s: Node, from: Vector3i) -> Dictionary:
+	var seen := {from: true}
+	var todo := [from]
+	while not todo.is_empty():
+		var t: Vector3i = todo.pop_back()
+		for d in Doorways.STEPS:
+			var n: Vector3i = t + d
+			if not seen.has(n) and walkable(s, n) and connected(s, t, n):
+				seen[n] = true
+				todo.append(n)
+	return seen
+
+
+## Is a tile next to a destroyed pathway (its air leaks out there)?
+static func open_to_space(s: Node, t: Vector3i) -> bool:
+	for d in Doorways.STEPS:
+		var n: Vector3i = t + d
+		if severed(s, n) and links(s).has(Doorways.key(t, n)):
+			return true
+	return false
 
 
 ## A body fits here: its tile is walkable, and wherever it reaches into a
@@ -129,7 +187,7 @@ static func _reach_into(s: Node, c: Vector3i, t: Vector3i, local: Vector3) -> bo
 ## Same-deck neighbours: open passage, or a built door the body lines up with.
 static func _through(s: Node, a: Vector3i, b: Vector3i, local: Vector3) -> bool:
 	var k := Doorways.key(a, b)
-	if not links(s).has(k):
+	if not connected(s, a, b):
 		return false
 	if not s.door_set.has(k):
 		return true   # open passage: same part or corridor to corridor
@@ -146,7 +204,7 @@ static func _along_door(a: Vector3i, b: Vector3i, local: Vector3) -> float:
 ## Neighbouring tiles joined: free passage or a built door / deck hatch
 ## (open, closed or broken: closed doors only stop enemies, see door_blocks).
 static func connected(s: Node, a: Vector3i, b: Vector3i) -> bool:
-	return links(s).has(Doorways.key(a, b))
+	return links(s).has(Doorways.key(a, b)) and not severed(s, a) and not severed(s, b)
 
 
 ## Every joined pair of neighbouring tiles as a Doorways key (cached: the
@@ -157,11 +215,11 @@ static func links(s: Node) -> Dictionary:
 		return s.get_meta("interior_links")
 	var out := {}
 	for t: Vector3i in tiles(s):
-		if not walkable(s, t):
+		if not _walkable_raw(s, t):
 			continue
 		for d in Doorways.STEPS:
 			var n: Vector3i = t + d
-			if not walkable(s, n):
+			if not _walkable_raw(s, n):
 				continue
 			var k := Doorways.key(t, n)
 			if Doorways.free_pass(s.cell_owner, s.types, t, n, FloorPlan.of_ship(s)) or s.door_set.has(k):
