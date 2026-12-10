@@ -2,7 +2,7 @@ shader_type spatial;
 // Laser bolt glow: additive, soft edges (bright along the axis, fading to
 // nothing at the silhouette) and soft ends (vertex colour alpha), so a bolt
 // reads as a streak of light, not a solid tube. Compatibility-safe.
-render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
 uniform vec4 color : source_color = vec4(1.0, 0.3, 0.2, 1.0);
 uniform float energy = 1.5;

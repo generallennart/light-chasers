@@ -46,6 +46,11 @@ func _draw() -> void:
 		var s = arena.ships[id]
 		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
 			continue   # (the ally you watch after death is the view itself)
+		# Sight radius (G): ships beyond it are not there for you, also
+		# when you float outside (QA r5: 35-75 km markers piled up).
+		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
+		if s.global_position.distance_to(eye) - s.radius > Clarity.SIGHT_RADIUS:
+			continue
 		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
@@ -152,6 +157,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		lp.x = clampf(lp.x, 22.0, size.x - w - 22.0)  # clear of the arrow
 		lp.y = clampf(lp.y, 16.0, size.y - 6.0)
 		var box := Rect2(lp - Vector2(0, 12), Vector2(w, 15))
+		var free := false
 		for _i in 8:
 			var hit := false
 			for u in _edge_used:
@@ -159,8 +165,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 					hit = true
 					break
 			if not hit:
+				free = true
 				break
 			box.position.y += 15.0 if lp.y < size.y * 0.8 else -15.0
+		if not free:
+			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)
 		draw_string(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		return

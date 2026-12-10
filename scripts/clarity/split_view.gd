@@ -373,7 +373,11 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cfocus[i] = _cfocus[i].lerp(_cfocus_want[i], clampf(delta * 6.0, 0.0, 1.0))
 		var centre: Vector3 = s.global_transform * _cfocus[i]
 		_cams[i].fov = FOV
-		_cams[i].global_transform = Transform3D(b, centre + b.z * _fit_dist(i, s.radius) / _cz[i])
+		var cd: float = _fit_dist(i, s.radius) / _cz[i]
+		_cams[i].global_transform = Transform3D(b, centre + b.z * cd)
+		# Clip whatever sits between the camera and this ship (a station
+		# behind a small buoy filled the window with its hull, QA r5).
+		_cams[i].near = maxf(0.05, cd - s.radius * 1.6)
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
@@ -713,6 +717,16 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
 
 
+## A ship's name over its bracket; under it when something else is drawn
+## there (HUD panel, tutorial marker); left out if both places are taken.
+func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int) -> void:
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	for at in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18)]:
+		if not Clarity.under_hud(Rect2(at - Vector2(0, size), Vector2(w, size + 4))):
+			_label(font, at, text, col, size)
+			return
+
+
 ## A part label that is skipped when it would overlap one already drawn.
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
@@ -767,7 +781,7 @@ func _brackets(font: Font) -> void:
 		var n := cards.find(s)
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
-		_label(font, p + Vector2(-r, -r - 6), "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
+		_mark_label(font, p, r, "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), Clarity.strength(s))
 
 
@@ -853,7 +867,7 @@ func _simple_marks(font: Font) -> void:
 					lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
 				_label(font, lp, tt, TARGET_COL, 20)
 			elif s.team != mine.team:
-				_label(font, p + Vector2(-r, -r - 6), "%s %d m" % [s.design.name, dist], col, 14)
+				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14)
 			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)

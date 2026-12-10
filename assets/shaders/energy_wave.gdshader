@@ -4,7 +4,7 @@ shader_type spatial;
 // broken into ragged fragments, white-blue at the leading edge burning to
 // orange behind, with radial streaks of debris-light dragged out after it.
 // Lies flat in the ship's plane (quad, local Y up). Additive, Compatibility.
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform float progress = 0.0;     // 0..1 over the life
 uniform float strength = 1.0;

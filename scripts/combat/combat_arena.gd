@@ -60,10 +60,19 @@ var sim_fired := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
 var controller: Node
+## The tutorial director (scripts/tutorial/tutorial.gd) when Net.settings.tutorial >= 0, else null.
+var tutorial: Node = null
 
 
 func _ready() -> void:
 	Gunnery.arena = self
+	if multiplayer.is_server() and int(Net.settings.get("tutorial", -1)) >= 0:
+		# Flight School: one scripted scenario in a real (offline) galaxy match
+		# that carries on as free play (scripts/tutorial/tutorial.gd).
+		tutorial = load("res://scripts/tutorial/tutorial.gd").new()
+		tutorial.name = "Tutorial"
+		tutorial.arena = self
+		tutorial.configure(Net.settings)
 	if multiplayer.is_server() or Net.settings_received:
 		_build_for_mode()
 	else:
@@ -101,6 +110,9 @@ func _ready() -> void:
 		_open_log()
 		if match_rules:
 			match_rules.setup_host()
+			if tutorial:
+				add_child(tutorial)
+				tutorial.setup_host()   # its own ship, before the player is seated
 		else:
 			fleets = Scenarios.fleets(Net.settings)
 			for t in 2:
@@ -360,7 +372,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		match_rules.on_ship_destroyed(ship)
 	if economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
-	elif not match_rules:
+	elif not match_rules and not tutorial:
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
@@ -669,6 +681,16 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 	var a: Dictionary = Interior.use_action(s, local, c, crew, peer)
 	if a.is_empty() or a.module < 0:
 		_pickup.erase(peer)
+		if first and c.get("carry", 0) > 0:
+			# Diagnostic (QA r4/r5: a battery stayed in hand by a thruster that
+			# wanted it): where we stood and how far each wanting sink was.
+			var near := []
+			for i in s.types.size():
+				if s.has_method("cell_sink_wants") and s.cell_sink_wants(i):
+					var rd := Interior._reach_dist(s, local, i)
+					if rd < 4.0:
+						near.append("%s#%d %.2f %s" % [s.types[i], i, rd, str(s.cells_of(i))])
+			log_event("plug_none", {"local": "%.2f,%.2f,%.2f" % [local.x, local.y, local.z], "tile": str(Interior.tile_of(local)), "near": near})
 		return
 	# Holds (take, plug, load) fill a bar; the action happens when it is full.
 	var need: float = a.get("time", 0.0)
@@ -880,6 +902,8 @@ func _hurt_crew_inside(delta: float) -> void:
 			changed = true
 		if dmg > 0.0:
 			c.hp -= dmg * delta
+			if tutorial and tutorial.safe():
+				c.hp = maxf(c.hp, Defs.CREW_HP * 0.25)   # Flight School: you can't die before the exam
 			changed = true
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "hazard", "target": peer})
@@ -939,6 +963,9 @@ func eva_exit() -> void:
 	var k = Eva.hatch_here(s, avatar_pos[peer][1])
 	if k == null or s.team != c.team:
 		return
+	# E held while coming in must not throw you straight back out.
+	if _time - float(c.get("eva_in_at", -99.0)) < 1.0:
+		return
 	eva_start(peer, Eva.hatch_outside(s, k), s.velocity)
 
 
@@ -979,7 +1006,11 @@ func eva_enter_as(peer: int) -> void:
 		return   # still working the hatch
 	evas.erase(peer)
 	crew[peer].erase("eva")
-	_put_on_foot(peer, w.ship.ship_id, Interior.tile_center(w.tile))
+	crew[peer]["eva_in_at"] = _time
+	var land := Interior.tile_center(w.tile)
+	if not Interior.can_stand(w.ship, land):
+		land = Interior.open_spot(w.ship, w.tile, land)
+	_put_on_foot(peer, w.ship.ship_id, land)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if w.ship.team != e.team:
 		# An enemy came in by hand: the hatch is left open (the room vents
@@ -1727,7 +1758,9 @@ func _physics_process(delta: float) -> void:
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
-				if seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
+				if tutorial and tutorial.seat_input(s, seat):
+					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				else:
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
@@ -1738,6 +1771,8 @@ func _physics_process(delta: float) -> void:
 				sat.append(seat)
 		s.manned_seats = sat
 		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
+		if tutorial:
+			tutorial.before_simulate(s)
 		if match_rules:
 			match_rules.before_simulate(s, delta)
 		s.assign_control()
@@ -1772,7 +1807,8 @@ func _physics_process(delta: float) -> void:
 	if galaxy:
 		galaxy.step(delta)
 		match_rules.step(delta)
-		get_node("Pirates").step(delta)
+		if not (tutorial and not tutorial.free_play):
+			get_node("Pirates").step(delta)   # pirates wait until Flight School is over
 
 
 ## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players
@@ -3337,12 +3373,45 @@ func _run_crew_test() -> void:
 		else:
 			_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(hatch_k.x, hatch_k.y, hatch_k.z)))
 			eva_exit()
+			if crew[1].get("eva", false):
+				fails.append("E on a hatch right after coming in throws you back out")
+			crew[1]["eva_in_at"] = -99.0
+			eva_exit()
 			if not crew[1].get("eva", false):
 				fails.append("E on a hatch does not take you outside")
 			else:
+				# The ship flies and turns: floating still, you stay beside it.
+				var keep: Vector3 = own.global_transform.affine_inverse() * (evas[1].pos as Vector3)
+				var gt0: Transform3D = own.global_transform
+				var v0: Vector3 = own.velocity
+				own.velocity = Vector3(30, 0, 0)
+				evas[1].vel = own.velocity   # stepped out of a ship already flying
+				for k9 in 120:
+					own.global_position += own.velocity / 60.0
+					own.rotate_y(0.6 / 60.0)
+					Eva.step(self, 1.0 / 60.0)
+				if evas.has(1) and (own.global_transform * keep).distance_to(evas[1].pos) > 0.5:
+					fails.append("a moving, turning ship leaves a still suit behind (%.1f m)" % (own.global_transform * keep).distance_to(evas[1].pos))
+				own.global_transform = gt0
+				own.velocity = v0
+				if evas.has(1):
+					evas[1].erase("frame")
+					evas[1].pos = Eva.hatch_outside(own, hatch_k)
 				eva_enter()
 				if crew[1].get("eva", false):
 					fails.append("could not get back in through the hatch")
+		# A hatch whose part was blown away is not a way in (QA r5 ping-pong).
+		if hatch_k != null:
+			var hatch_t: Vector3i = Vector3i(hatch_k.x, hatch_k.y, hatch_k.z)
+			var hp_i: int = Interior.tiles(own)[hatch_t][0]
+			own.ghost[hp_i] = 1
+			own._mark_lost(hp_i)
+			for wy in Eva.entries(self, crew[1].team, Eva.hatch_outside(own, hatch_k), 50.0):
+				if wy.hatch and wy.tile == hatch_t:
+					fails.append("a destroyed hatch still lets you in onto its hole")
+					break
+			own.ghost[hp_i] = 0
+			own.lost[hp_i] = 0
 		# An enemy hatch lets you in too (G: "any hatch"), and is left open.
 		var ek = null
 		for k7 in enemy.doors:

@@ -101,7 +101,7 @@ static func nest_design() -> Dictionary:
 
 func _spawn_world() -> void:
 	for s in galaxy.data.systems:
-		if not s.homes.is_empty():
+		if not s.homes.is_empty() or galaxy.no_entry(s.id):
 			continue
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
@@ -125,6 +125,8 @@ func _spawn(sys: int, pos: Vector3, mode: String) -> int:
 
 
 func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
+	if galaxy.no_entry(sys):
+		return []   # a lone black hole (maybe devoured mid-match): nobody spawns there
 	if n < 0:
 		n = randi_range(2, 3) + (1 if level() >= 2 else 0)
 	var gid := _next_group
@@ -180,7 +182,12 @@ func _pick_roam_dests() -> void:
 func _new_plan(g: Dictionary) -> void:
 	var homes_ok: bool = Net.settings.get("pirates_in_homes", true)
 	var systems := []
+	var here: int = g.get("sys", -1)
 	for sy in galaxy.data.systems:
+		if galaxy.no_entry(sy.id):
+			continue
+		if here >= 0 and sy.id != here and galaxy.route(here, sy.id).is_empty():
+			continue
 		if homes_ok or sy.homes.is_empty():
 			systems.append(sy)
 	if systems.is_empty():

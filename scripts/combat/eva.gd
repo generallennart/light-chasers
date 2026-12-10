@@ -63,6 +63,10 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Arra
 				continue
 			if s.team != team and (ENEMY_HATCH_ENTRY == "never" or (ENEMY_HATCH_ENTRY == "open_or_broken" and s.doors[k] == Interior.DOOR_CLOSED)):
 				continue
+			# A hatch blown away is a hole now (QA r5: entering there threw you
+			# straight back out); the hole list below covers it.
+			if not Interior.walkable(s, Vector3i(k.x, k.y, k.z)):
+				continue
 			var p := hatch_outside(s, k)
 			if p.distance_to(near) <= max_d:
 				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true, "key": k})
@@ -132,17 +136,31 @@ static func step(arena: Node, delta: float) -> void:
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 					arena.eva_dies(peer)
 				continue
+		# Near a ship you move in ITS frame (QA r5: a ship turning or under
+		# autopilot left you behind at once): you keep your place beside the
+		# hull as it flies and turns, and the suit moves you relative to it.
 		var fs: Node = frame_ship(arena, e.pos)
-		var base: Vector3 = fs.velocity if fs != null else Vector3.ZERO
-		var target: Vector3 = base + (e.want as Vector3).limit_length(1.0) * SPEED
-		e.vel = (e.vel as Vector3).move_toward(target, ACCEL * delta + (base - e.get("base", base)).length())
-		e["base"] = base
-		var from: Vector3 = e.pos
-		e.pos = from + e.vel * delta
-		# Hulls are solid: you float against them, you never pass through.
-		if fs != null and fs.has_method("raycast_module") and fs.raycast_module(from, e.pos) >= 0:
-			e.pos = from
-			e.vel = base
+		if fs != null:
+			var xf: Transform3D = fs.global_transform
+			if int(e.get("frame", -1)) != int(fs.ship_id):
+				e["frame"] = fs.ship_id
+				e["local"] = xf.affine_inverse() * (e.pos as Vector3)
+				e["rel"] = xf.basis.inverse() * ((e.vel as Vector3) - fs.velocity)
+			var want_l: Vector3 = xf.basis.inverse() * (e.want as Vector3).limit_length(1.0)
+			e.rel = (e.rel as Vector3).move_toward(want_l * SPEED, ACCEL * delta)
+			var from_l: Vector3 = e.local
+			var to_l: Vector3 = from_l + (e.rel as Vector3) * delta
+			# Hulls are solid: you float against them, you never pass through.
+			if fs.has_method("raycast_module") and fs.raycast_module(xf * from_l, xf * to_l) >= 0:
+				to_l = from_l
+				e.rel = Vector3.ZERO
+			e.local = to_l
+			e.pos = xf * to_l
+			e.vel = fs.velocity + xf.basis * (e.rel as Vector3)
+		else:
+			e["frame"] = -1
+			e.vel = (e.vel as Vector3).move_toward((e.vel as Vector3) + (e.want as Vector3).limit_length(1.0) * SPEED, ACCEL * delta)
+			e.pos = (e.pos as Vector3) + (e.vel as Vector3) * delta
 		e.air = maxf(0.0, float(e.air) - delta)
 		if e.air <= 0.0:
 			c.hp -= CHOKE_DAMAGE * delta

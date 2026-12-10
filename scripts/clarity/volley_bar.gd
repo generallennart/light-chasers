@@ -59,8 +59,11 @@ func _draw() -> void:
 	var seat: String = controller.my().get("seat", "")
 	var guns := []
 	for i in ship.types.size():
-		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon"):
+		# A planned (ghost) gun isn't a gun yet: the crew still has to build it.
+		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
 			guns.append(i)
+	if guns.is_empty():
+		return   # an unarmed seat (a miner's cockpit) needs no volley bar
 	var full: float = ship.seat_full_charge(seat)
 	# Which guns can actually fire at the target right now (weapons thread:
 	# firing arcs, own parts in the way).

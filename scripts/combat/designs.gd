@@ -282,13 +282,13 @@ const RECLAIMER := {
 
 const GLINT := {
 	"name": "Mosquito", "category": "Scouting", "size": "S",
-	"note": "The Mosquito, a scout shuttle: the Sparrow plus thrusters above and below the storage and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.",
+	"note": "The Mosquito, a scout shuttle: the Sparrow plus thrusters above and below the storage (each with a small reverse thruster beside it) and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.",
 	"layers": {
 		1: [
 			". . . . ",
 			". lp. . ",
-			". . . . ",
-			". = . . ",
+			". . Tb. ",
+			". = + . ",
 		],
 		0: [
 			". ^f^f. ",
@@ -299,8 +299,8 @@ const GLINT := {
 		-1: [
 			". . . . ",
 			". lp. . ",
-			". . . . ",
-			". = . . ",
+			". . Tb. ",
+			". = + . ",
 		],
 	},
 }

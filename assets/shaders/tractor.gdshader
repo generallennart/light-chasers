@@ -1,7 +1,7 @@
 // Tractor / collector beam: a pale, calm ribbon of light with soft bands that
 // drift toward the ship (pull). Never a combat colour. UV.y runs along the beam.
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 
 uniform vec4 color : source_color = vec4(0.72, 0.86, 1.0, 1.0);
 uniform float length_m = 40.0;     // beam length, keeps band spacing constant

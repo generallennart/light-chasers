@@ -73,6 +73,8 @@ var _worm_news: Dictionary = {}      # "<index>_<step>" -> told already
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
 	data = Gen.generate(seed_value, settings, players)
+	if arena and arena.get("tutorial"):
+		arena.tutorial.shape_galaxy(data)   # Flight School: an Exchange next to home
 	data["settings"] = settings.duplicate()
 	data["players"] = players
 	_init_team_state()
@@ -211,6 +213,14 @@ func notes(sys: int, team: int) -> Dictionary:
 
 
 ## Lane-hop route from a to b (list of systems after a), [] if a == b.
+## Systems that bot and pirate route planning never enters: lone black
+## holes can't be left (galaxy-variety). Players may still jump there.
+func no_entry(sys: int) -> bool:
+	return has_method("is_lone_hole") and call("is_lone_hole", sys)
+
+
+## Shortest jump path from a to b (systems after a), avoiding no_entry
+## systems; [] when b can't be reached that way.
 func route(a: int, b: int) -> Array:
 	var prev := {a: -1}
 	var queue := [a]
@@ -219,7 +229,7 @@ func route(a: int, b: int) -> Array:
 		if c == b:
 			break
 		for n in system(c).links:
-			if not prev.has(n):
+			if not prev.has(n) and not no_entry(n):
 				prev[n] = c
 				queue.append(n)
 	if not prev.has(b):
@@ -986,7 +996,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var inward := (centre - gate).normalized()
 	var side := inward.cross(Vector3.UP).normalized()
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
-	var arrive := gate + inward * JUMP_ARRIVE_IN + spread
+	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius)
 	var old_pos: Vector3 = ship.global_position
 	ship.global_position = arrive
 	ship.look_at(arrive + inward, Vector3.UP)
@@ -996,6 +1006,34 @@ func on_jump(ship: Node, to := -1) -> void:
 	_jump_flash.rpc(old_pos, arrive)
 	if arena.get("match_rules"):
 		arena.match_rules.on_jump(ship, from, to)
+
+
+## A spot near want with no asteroid touching the arriving hull (QA 2026-12-10:
+## every arrival used to land against a rock and crash). Tries rings around
+## the wanted point, nearest first, and keeps the open lane ahead clear too.
+const ARRIVE_CLEAR := 40.0
+func _clear_arrival(want: Vector3, inward: Vector3, side: Vector3, r: float) -> Vector3:
+	for ring in 12:
+		var tries := 1 if ring == 0 else 8
+		for k in tries:
+			var a := TAU * k / tries + ring * 0.7
+			var p: Vector3 = want + (side * cos(a) + Vector3.UP * sin(a) * 0.4) * ring * 60.0
+			if _arrival_free(p, inward, r):
+				return p
+	return want
+
+
+func _arrival_free(p: Vector3, inward: Vector3, r: float) -> bool:
+	# The spot itself and 60 m ahead (ships arrive drifting inward).
+	for q in [p, p + inward * 60.0]:
+		for rk in arena.rocks_near(q):
+			if (q - rk[0]).length() < rk[1] + r + ARRIVE_CLEAR:
+				return false
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if is_instance_valid(o) and o.alive and o.global_position.distance_to(p) < o.radius + r + ARRIVE_CLEAR:
+			return false
+	return true
 
 
 @rpc("authority", "call_local", "unreliable")

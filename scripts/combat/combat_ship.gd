@@ -1640,6 +1640,8 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	if hp[i] <= 0.0:
 		return   # the hit blew its beam array
 	var v := maxf(0.0, hp[i] - amount)
+	if v <= 0.0 and has_meta("tutorial_safe") and Defs.family(types[i]) in ["reactor", "helm", "bridge", "command"]:
+		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
@@ -1933,6 +1935,8 @@ func _check_destroyed(arena: Node) -> void:
 		return
 	# Critical systems, Cosmoteer style: without its helm (brain) or reactor
 	# (heart) the ship is out. Also out when most of it is wrecked.
+	if has_meta("tutorial_safe"):
+		return
 	if health_fraction() < 0.35 or count_brains() == 0 or count_alive("reactor") == 0:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
