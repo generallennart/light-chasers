@@ -27,10 +27,13 @@ const NEAR := 18.0            # m from the listener where a bed's player sits
 const FADE := 0.35            # share of the way to the new level per tick
 ## Bed -> base volume (dB) at full level.
 const BEDS := {
-	"sp_star_loop": 0.0, "sp_hole_loop": 0.0, "sp_white_loop": -1.0, "sp_jet_loop": 0.0,
-	"sp_nebula_loop": -3.0, "sp_storm_loop": -1.0, "sp_strange_loop": -2.0, "sp_tangle_loop": -3.0,
-	"sp_pulsar_loop": -2.0, "sp_field_loop": -2.0,
+	"sp_star_loop": -7.0, "sp_hole_loop": -7.0, "sp_white_loop": -11.0, "sp_jet_loop": -7.0,
+	"sp_nebula_loop": -7.0, "sp_storm_loop": -4.0, "sp_strange_loop": -3.0, "sp_tangle_loop": -2.0,
+	"sp_pulsar_loop": -7.0, "sp_field_loop": -7.0,
 }
+## Space never masks the fight (vision): beds dip under combat sounds and alerts.
+const DUCK_COMBAT := -7.0     # dB while shots, hits or blasts sound (held 2 s)
+const DUCK_ALERT := -10.0     # dB under a ship alert (held 2.5 s)
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
 static var _inst: SpaceSound = null
@@ -38,9 +41,14 @@ static var _inst: SpaceSound = null
 var galaxy: Node
 var _players: Dictionary = {}     # bed -> AudioStreamPlayer3D
 var _level: Dictionary = {}       # bed -> current 0..1
+var _duck := 0.0                  # dB, smoothed
+var _dirs: Dictionary = {}        # bed -> unit direction from the listener
+var _next_pulse := 0.0
+var _riders: Array = []           # [one-shot player, direction]
 var _t := 0.0
 var _warn_done: Dictionary = {}   # "sys:until" -> true
 var _sweep_done := -1
+var _infall := [0.0, -9.0]        # [u, ticks s] while our ship falls past a horizon
 
 
 func _init(g: Node = null) -> void:
@@ -78,6 +86,17 @@ static func near(d: float, inner: float, reach: float) -> float:
 func _process(delta: float) -> void:
 	if galaxy == null or not galaxy.get("built") or DisplayServer.get_name() == "headless" or not Sfx.enabled:
 		return
+	# Every frame: the beds ride along with the listener. Moving them only on
+	# the 0.1 s tick let them fall behind a fast camera and pulse (G's video).
+	var lf = _listener()
+	if lf != null:
+		for bed in _players:
+			var bp: AudioStreamPlayer3D = _players[bed]
+			if bp.playing:
+				bp.global_position = (lf as Vector3) + _dirs.get(bed, Vector3.UP) * NEAR
+		_riders = _riders.filter(func(r): return is_instance_valid(r[0]))
+		for r in _riders:
+			r[0].global_position = (lf as Vector3) + r[1] * NEAR
 	_t -= delta
 	if _t > 0.0:
 		return
@@ -87,8 +106,21 @@ func _process(delta: float) -> void:
 		return
 	var L: Vector3 = lp
 	var want := _measure(L)   # bed -> [level, source pos, pitch]
+	# Falling in: the outside fades under the fall's own sound, then all goes quiet.
+	var mute := 1.0
+	if Time.get_ticks_msec() / 1000.0 - float(_infall[1]) < 0.5:
+		var u: float = _infall[0]
+		mute = (1.0 - 0.9 * smoothstep(0.0, 0.3, u)) * (1.0 - smoothstep(0.88, 0.92, u))
+	var now_ms := Time.get_ticks_msec()
+	var duck_to := 0.0
+	if now_ms - Sfx.combat_ms < 2000:
+		duck_to = DUCK_COMBAT
+	if now_ms - Sfx.alert_last_ms < 2500:
+		duck_to = DUCK_ALERT
+	_duck = lerpf(_duck, duck_to, 0.7 if duck_to < _duck else 0.1)   # fast down, ~2 s back up
 	for bed in BEDS:
 		var w: Array = want.get(bed, [0.0, L, 1.0])
+		w = [float(w[0]) * mute, w[1], w[2]]
 		var cur: float = _level.get(bed, 0.0)
 		cur = lerpf(cur, w[0], FADE) if absf(w[0] - cur) > 0.002 else w[0]
 		_level[bed] = cur
@@ -125,7 +157,9 @@ func _measure(L: Vector3) -> Dictionary:
 			continue
 		var d: float = L.distance_to(h.pos)
 		var reach: float = float(h.M) * Phenomena.LENS_REACH * 2.5
-		take.call("sp_white_loop" if h.white else "sp_hole_loop", near(d, float(h.horizon) * 1.5, reach), h.pos, clampf(pow(300.0 / maxf(float(h.M), 20.0), 0.12), 0.8, 1.15))
+		# close in, the hole thins out: the quiet is the menace (vision r3)
+		var thin := 1.0 if h.white else lerpf(1.0, 0.3, smoothstep(float(h.horizon) * 5.0, float(h.horizon) * 1.6, d))
+		take.call("sp_white_loop" if h.white else "sp_hole_loop", near(d, float(h.horizon) * 1.5, reach) * thin, h.pos, clampf(pow(300.0 / maxf(float(h.M), 20.0), 0.12), 0.8, 1.15))
 	# Jets: the roaring cocoon round each beam.
 	if "jets" in fx:
 		var holes: Array = ph.holes_cached(sys)
@@ -162,7 +196,10 @@ func _measure(L: Vector3) -> Dictionary:
 		take.call("sp_tangle_loop", 0.7, L + Vector3.UP, 1.0)
 	# Pulsar: its beat carries through the system, louder near the star.
 	if s.type == "pulsar":
-		take.call("sp_pulsar_loop", 0.3 + 0.7 * near(local.length(), 300.0, R * 0.6), s.offset, 1.0)
+		# ...and it swells as the beam comes round to you (vision r3: count the sweep coming)
+		var bu := _beam_until(L, s)
+		var swell := 1.0 - minf(bu, Phenomena.PULSAR_PERIOD - bu) / (Phenomena.PULSAR_PERIOD * 0.5)
+		take.call("sp_pulsar_loop", (0.3 + 0.7 * near(local.length(), 300.0, R * 0.6)) * (0.45 + 0.55 * swell * swell), s.offset, 1.0)
 	# Meteor fields.
 	for f in s.get("storms", []):
 		var d := local.distance_to(f.pos)
@@ -185,12 +222,15 @@ func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> 
 		p.max_db = 3.0
 		p.bus = Sfx.BUS_OUT
 		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		p.attenuation_filter_db = 0.0   # no distance low-pass: the level already says how near
 		add_child(p)
 		_players[bed] = p
 	var dir := src - L
+	_dirs[bed] = dir.normalized() if dir.length() > 1.0 else Vector3.UP
 	p.global_position = L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0))
-	p.volume_db = float(BEDS[bed]) + linear_to_db(lvl)
-	p.pitch_scale = pitch
+	p.volume_db = float(BEDS[bed]) + linear_to_db(lvl) + _duck
+	if absf(p.pitch_scale - pitch) > 0.005:
+		p.pitch_scale = pitch
 	if not p.playing:
 		p.play(randf() * maxf(p.stream.get_length() - 0.5, 0.0))
 
@@ -211,6 +251,7 @@ func _warnings(L: Vector3) -> void:
 		if p:
 			p.unit_size = 30.0
 			p.pitch_scale = 4.0 / maxf(left, 1.0) * p.pitch_scale   # its peak lands on the event
+			_ride(p, Vector3.UP)
 
 
 ## Pulsar beam: a whoosh that peaks as the beam sweeps over the listener.
@@ -225,22 +266,40 @@ func _pulsar(L: Vector3) -> void:
 		return
 	var period: float = Phenomena.PULSAR_PERIOD
 	var now: float = _ph().clock()
-	var ang := TAU * fmod(now / period, 1.0)
-	var until := fposmod(atan2(flat.y, flat.x) - ang, TAU) / TAU * period
+	var until := _beam_until(L, s)
 	var turn := int(floor((now + until) / period))
+	# The count-in: pulses that quicken as the beam nears (2 s apart 10 s out, 0.3 s at the end).
+	if until < 10.0 and until > 0.4 and now >= _next_pulse:
+		_next_pulse = now + clampf(until / 5.0, 0.3, 2.0)
+		_at("sp_pulsar_tick", L, s.offset, lerpf(-8.0, 0.0, 1.0 - until / 10.0))
 	if until < 0.55 and turn != _sweep_done:
 		_sweep_done = turn
 		var vol := linear_to_db(clampf(1.2 - absf(local.y) / 900.0, 0.15, 1.0))
 		_at("sp_pulsar_sweep", L, s.offset, vol)
 
 
+## Seconds until the pulsar beam next crosses the listener (0..PULSAR_PERIOD).
+func _beam_until(L: Vector3, s: Dictionary) -> float:
+	var local: Vector3 = L - s.offset
+	var period: float = Phenomena.PULSAR_PERIOD
+	var ang := TAU * fmod(_ph().clock() / period, 1.0)
+	return fposmod(atan2(local.z, local.x) - ang, TAU) / TAU * period
+
+
 ## Plays a one-shot from the direction of `src`, at `volume_db`.
 func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0) -> void:
 	var dir := src - L
-	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db, 0.04, self)
+	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db - 3.0 + _duck * 0.5, 0.04, self)   # events sit under combat (vision: ~-22 LUFS ambience)
 	if p:
 		p.unit_size = 30.0
 		p.pitch_scale *= pitch
+		_ride(p, dir.normalized() if dir.length() > 1.0 else Vector3.UP)
+
+
+## A one-shot keeps its direction from the listener while it plays.
+func _ride(p: AudioStreamPlayer3D, dir: Vector3) -> void:
+	p.attenuation_filter_db = 0.0
+	_riders.append([p, dir])
 
 
 ## A one-shot from far away: full within `reach` / 3, fading to silence at reach.
@@ -293,6 +352,8 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 static func infall(view: Node, u: float) -> void:
 	if DisplayServer.get_name() == "headless" or view == null:
 		return
+	if _inst:
+		_inst._infall = [u, Time.get_ticks_msec() / 1000.0]
 	var ps: Array = view.get_meta("sp_players", [])
 	if ps.is_empty():
 		for n in ["sp_infall_pressure", "sp_infall_whine"]:
@@ -305,10 +366,10 @@ static func infall(view: Node, u: float) -> void:
 				p.play()
 			ps.append(p)
 		view.set_meta("sp_players", ps)
-	var end := 1.0 - smoothstep(0.9, 0.99, u)   # silence at the end
+	var end := 1.0 - smoothstep(0.88, 0.92, u)   # a cut to silence at the end
 	var pr: AudioStreamPlayer = ps[0]
 	var wh: AudioStreamPlayer = ps[1]
-	pr.volume_db = linear_to_db(maxf(lerpf(0.25, 1.0, u) * end, 0.001)) - 2.0
-	wh.volume_db = linear_to_db(maxf(smoothstep(0.1, 0.8, u) * end, 0.001)) - 6.0
+	pr.volume_db = linear_to_db(maxf(lerpf(0.06, 1.0, pow(u, 1.4)) * end, 0.001)) - 2.0   # approach quiet, pressure builds
+	wh.volume_db = linear_to_db(maxf(smoothstep(0.25, 0.86, u) * end, 0.001)) - 4.0   # the stretch peaks right before the cut
 	wh.pitch_scale = lerpf(0.8, 1.9, u)
 	pr.pitch_scale = lerpf(1.0, 0.75, u)
