@@ -28,6 +28,7 @@ var path: Array = []    # ship positions (Catmull-Rom)
 var looks: Array = []   # [t0, t1, target or null (look round)]
 var planet_at := Vector3.ZERO
 var min_r := 0.0
+var skim := false          # stars: last leg is an arc low over the surface, camera along the limb
 var plunge := false        # --plunge: fall straight into the hole (InfallView inside)
 var infall: InfallView = null
 var hero := 0              # --hero=1|2: a slow showcase shot of a big ship in front of the hole
@@ -129,7 +130,11 @@ func _ship(design: String) -> Node3D:
 func _plan() -> void:
 	var st := Gen.star_of(s)
 	var reach := maxf(Gen.star_reach(s), 800.0)
-	var near_r: float = float(st.kill) * close if st.kind in ["hole", "white_hole"] else maxf(float(st.heat), float(st.r) * 1.6) * 1.15
+	var holeish: bool = st.kind in ["hole", "white_hole"]
+	# Stars: skim low over the surface (G 19:03: suns must read massive next
+	# to a ship, not as balls you bounce off), --close in star radii.
+	var near_r: float = float(st.kill) * close if holeish else float(st.r) * (close if close < 1.45 or close > 1.55 else 1.3)
+	skim = not holeish
 	var start := Vector3(0.7, 0.25, 0.65).normalized() * reach * 4.0
 	min_r = near_r * 0.92
 	# The world to pass: the biggest one not too far out.
@@ -163,8 +168,17 @@ func _plan() -> void:
 	var dive := Vector3(0.5, 0.18, 0.85).normalized().rotated(Vector3.UP, 0.4) * near_r
 	var end := dive.rotated(Vector3.UP, 0.7)
 	path = [start * 1.05, start, mid, swing, dive, end, end.rotated(Vector3.UP, 0.2)]
+	if skim:
+		# A smooth arc at one height (dense points: no chord dips, so the
+		# ship never seems to bounce off the star).
+		var lead := dive * 2.2
+		path = [start * 1.05, start, mid, swing, lead]
+		for k in 7:
+			path.append(dive.rotated(Vector3.UP, 0.16 * k))
 	# What the camera looks at, by time fraction (null = look round the sky).
 	looks = [[0.0, 0.22, Vector3.ZERO], [0.22, 0.42, planet_at], [0.42, 0.52, null], [0.52, 1.01, Vector3.ZERO]]
+	if skim:
+		looks = [[0.0, 0.2, Vector3.ZERO], [0.2, 0.36, planet_at], [0.36, 0.44, null], [0.44, 0.62, Vector3.ZERO], [0.62, 1.01, "limb"]]
 	print("[tour] %s start %.0f planet %s near %.0f" % [type, start.length(), str(planet_at), near_r])
 
 
@@ -189,7 +203,11 @@ func _look_dir(u: float, pos: Vector3, fwd: Vector3) -> Vector3:
 	var dirs := []
 	for l in looks:
 		var d: Vector3
-		if l[2] == null:
+		if l[2] is String:
+			# Along the way, tipped toward the star: its surface is a curved
+			# horizon under the ship, filling half the picture.
+			d = (fwd * 0.9 - pos.normalized() * 0.32).normalized()
+		elif l[2] == null:
 			# Look round: sweep from the travel direction once round the sky.
 			var a: float = (u - float(l[0])) / (float(l[1]) - float(l[0])) * TAU
 			d = fwd.rotated(Vector3.UP, a).normalized()
@@ -350,8 +368,15 @@ func _process(delta: float) -> void:
 	var look := _look_dir(u, pos, fwd)
 	# Chase camera: behind the ship along the look, a little above.
 	var span := 34.0
-	cam.position = pos - look * span * 2.2 + Vector3.UP * span * 0.55
-	cam.look_at(pos + look * span * 6.0, Vector3.UP)
+	# Low over a star, "up" turns to point away from it: the surface becomes
+	# the ground under the ship.
+	var up := Vector3.UP
+	if skim:
+		up = Vector3.UP.slerp(pos.normalized(), smoothstep(0.58, 0.68, u)).normalized()
+	cam.position = pos - look * span * 2.2 + up * span * 0.55
+	cam.look_at(pos + look * span * 6.0, up)
+	if skim:
+		ship.look_at(pos + fwd, up)
 	var clock := 30.0 + t
 	if cn.get_node_or_null("Jet0"):
 		PhenomenaArt.set_jets(cn, s, clock, Gen.radius_of(s))
