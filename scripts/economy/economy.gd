@@ -947,6 +947,12 @@ func add_spares(team: int, target: int) -> void:
 ## Everything paid for goes into the wreck: parts, cargo, loaded ammo. What a
 ## salvager gets back depends on whose wreck it is (salvage_rate).
 func on_ship_destroyed(s: Node) -> void:
+	if s.get_meta("erased", false):
+		# Strange warhead: the ship became strange matter, nothing to salvage.
+		_count(s.team, "lost", EconDefs.design_value(s.design))
+		mining_off.erase(s.ship_id)
+		parked.erase(s.ship_id)
+		return
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
 		if s.ghost[i] == 1:
