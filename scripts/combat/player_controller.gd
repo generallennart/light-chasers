@@ -207,10 +207,6 @@ func _ready() -> void:
 	vb.arena = arena
 	layer.add_child(vb)
 	_volley_bar = vb
-	var stb := preload("res://scripts/clarity/strength_bar.gd").new()
-	stb.controller = self
-	stb.arena = arena
-	layer.add_child(stb)
 	layer.add_child.call_deferred(_help_overlay)   # last, so it draws on top
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
@@ -693,7 +689,7 @@ func _process(delta: float) -> void:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
-	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0 + Clarity.strength_h)   # clear of the store bar
+	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
 	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
 	# Kept between the left status block and the right column; long notices
 	# wrap instead of running under them.
@@ -960,7 +956,9 @@ func _walk(ship: Node, delta: float) -> void:
 			if Interior.can_stand(ship, out):
 				_walk_pos = out   # (never stuck: if out is off the deck, walk through)
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
-	if not Interior.can_stand(ship, _walk_pos):
+	# Standing on a cell that was just destroyed: the host decides (you fly
+	# out or die), so do not slide to safety here.
+	if not Interior.can_stand(ship, _walk_pos) and not Interior.severed(ship, Interior.tile_of(_walk_pos)):
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	var a: Dictionary = _crew_overlay.action if _crew_overlay else {}
 	var job := "" if a.is_empty() else "%s|%s|%.2f" % [a.get("kind", ""), a.get("label", ""), float(a.get("frac", 0.0))]

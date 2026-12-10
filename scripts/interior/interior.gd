@@ -42,6 +42,7 @@ var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _door_mats := {}
 var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
+var _sever_fx: Dictionary = {}       # Vector3i -> Node3D (destroyed corridor: hole onto space)
 var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck)
 ## Text shows only for the room you stand in (FTL: icons carry the meaning,
 ## words appear up close): [Label3D, [tiles it belongs to]].
@@ -92,7 +93,7 @@ static func _walkable_raw(s: Node, t: Vector3i) -> bool:
 ## cell is gone, open to space; crew beyond it are cut off until it is rebuilt
 ## (hold R from the edge) or they go round. PROVISIONAL knob: which families
 ## vanish when destroyed (rooms stay FTL-style broken and walkable).
-const SEVER_FAMILIES := ["hull"]
+const SEVER_FAMILIES: Array[String] = []   # G 2026-12-10: broken parts stay walkable (was ["hull"])
 ## PROVISIONAL (weapons' reading, with G via vision): every destroyed part is
 ## a hole, not only corridors. Unbuilt (ghost) parts, e.g. slots left by a
 ## section that broke off, are always holes.
@@ -102,6 +103,11 @@ const SEVER_ALL_DESTROYED := false
 static func part_severed(s: Node, i: int) -> bool:
 	if i < s.ghost.size() and s.ghost[i] != 0:
 		return true
+	# G 2026-12-10 answer 1: two stages for every part. Broken (hp 0) stays
+	# walkable FTL-style; DESTROYED (weapons' ship.part_gone, stage 2) breaks
+	# off and leaves a hole. Until that hook exists, the old knob rules.
+	if s.has_method("part_gone"):
+		return s.part_gone(i)
 	return s.hp[i] <= 0.0 and (SEVER_ALL_DESTROYED or Defs.family(s.types[i]) in SEVER_FAMILIES)
 
 
@@ -1256,6 +1262,19 @@ func _update_hazard_fx(now: float) -> void:
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
 		var light: OmniLight3D = f.get_node("Light")
 		light.light_energy = (1.5 + 0.8 * sin(now * 13.0 + t.x) + 0.5 * sin(now * 7.0 + t.z)) * k
+	# Destroyed corridors (pathways are targets): the deck is torn open onto
+	# space until the cell is repaired above 0 hp.
+	var cut := {}
+	for t in severed_tiles(ship):
+		cut[t] = true
+		if not _sever_fx.has(t) and _tile_nodes.has(t):
+			_sever_fx[t] = _make_sever(t)
+			_sync_breach_floor(t)
+	for t in _sever_fx.keys():
+		if not cut.has(t):
+			_sever_fx[t].queue_free()
+			_sever_fx.erase(t)
+			_sync_breach_floor(t)
 	for t in _breach_fx.keys():
 		if not ship.breaches.has(t):
 			_breach_fx[t].queue_free()
@@ -1278,9 +1297,14 @@ func _sync_breach_floor(t: Vector3i) -> void:
 		return
 	var fx: Node3D = _breach_fx.get(t)
 	var holed := fx != null and is_instance_valid(fx) and fx.visible and not fx.is_queued_for_deletion()
-	(_tile_nodes[t].floor_mi as Node3D).visible = not holed
+	var gone := _sever_fx.has(t)
+	(_tile_nodes[t].floor_mi as Node3D).visible = not holed and not gone
 	if _tile_nodes[t].get("stripe") != null:
-		(_tile_nodes[t].stripe as Node3D).visible = not holed
+		(_tile_nodes[t].stripe as Node3D).visible = not holed and not gone
+	if _tile_nodes[t].get("light") != null:
+		(_tile_nodes[t].light as OmniLight3D).visible = not gone
+	if gone and holed:
+		fx.visible = false   # the whole tile is open now; no breach hole on top
 
 
 static var _pool_m: Mesh
@@ -1365,6 +1389,47 @@ func _make_breach(t: Vector3i) -> Node3D:
 	root.visibility_changed.connect(_sync_breach_floor.bind(t))
 	var b := _badge("icon_crack", RoomArt.BREACH_COL, "HULL BREACH", t)
 	root.add_child(b)
+	_deck(t.y).add_child(root)
+	return root
+
+
+const SPACE_WINDOW := preload("res://assets/shaders/space_window.gdshader")
+static var _space_mat: ShaderMaterial
+
+
+## A destroyed corridor cell: the deck is torn away down to a ragged lip
+## at the tile's edges, a dark shaft of torn plating, and open space with
+## stars below. Repair (hp above 0) swaps the plain floor back.
+func _make_sever(t: Vector3i) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Severed"
+	root.position = tile_center(t) - Vector3(0, BODY_Y, 0)
+	var seed := absi(t.x * 31 + t.z * 17 + t.y * 7) + 5
+	var lip := MeshInstance3D.new()
+	lip.mesh = InteriorSkin.floor_holed(TILE, Vector2.ZERO, TILE * 0.4, seed)
+	var scorch := StandardMaterial3D.new()
+	scorch.vertex_color_use_as_albedo = true
+	scorch.albedo_color = Color(0.3, 0.29, 0.28)
+	scorch.roughness = 0.8
+	scorch.metallic = 0.3
+	scorch.emission_enabled = true
+	scorch.emission = Color(1.0, 0.35, 0.08)
+	scorch.emission_energy_multiplier = 0.04   # the torn edge still warm
+	lip.material_override = scorch
+	root.add_child(lip)
+	if _space_mat == null:
+		_space_mat = ShaderMaterial.new()
+		_space_mat.shader = SPACE_WINDOW
+	# Space under the hole: a box open at the top, so stars show at any
+	# angle the crew camera looks in from.
+	var sp := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	bx.size = Vector3(TILE * 0.98, 1.6, TILE * 0.98)
+	bx.flip_faces = true
+	sp.mesh = bx
+	sp.material_override = _space_mat
+	sp.position.y = -0.4 - 0.8
+	root.add_child(sp)
 	_deck(t.y).add_child(root)
 	return root
 

@@ -42,6 +42,11 @@ static func on_hit(s: Node, module: int, weapon: String, cell := Vector3i(1 << 2
 	var t: Vector3i = c
 	if not Interior.walkable(s, t):
 		t = Interior.nearest_walkable(s, t)
+	# G 2026-12-10: crew in a room that is hit take damage even when the part
+	# holds (FTL).
+	var an = s.get("arena_node")
+	if an != null and an.has_method("crew_impact"):
+		an.crew_impact(s, module)
 	var is_hull: bool = Interior.is_structure(s.types[module])
 	if not is_hull and randf() < FIRE_CHANCE.get(weapon, 0.0):
 		_set_fire(s, t, 1.0)
@@ -64,6 +69,13 @@ static func _set_fire(s: Node, t: Vector3i, v: float) -> void:
 static func step(s: Node, delta: float, arena: Node) -> void:
 	if not s.alive:
 		return
+	# No floor, no fire: a hole to space (destroyed pathway) ends fires and
+	# breaches on it.
+	for dict in [s.fires, s.breaches]:
+		if not dict.is_empty():
+			for t in dict.keys():
+				if Interior.severed(s, t):
+					dict.erase(t)
 	# Fire burns what is in the room and creeps into neighbouring rooms.
 	if not s.fires.is_empty():
 		var layout: Dictionary = Interior.tiles(s)
