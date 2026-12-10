@@ -37,7 +37,7 @@ const MOODS := {
 	"nebula": {"sun": Color(0.0, 0.0, 0.0), "sun_size": 0.0, "band": Color(0.3, 0.24, 0.15), "band_k": 0.2,
 		"neb_a": Color(0.45, 0.32, 0.15), "neb_b": Color(0.25, 0.2, 0.13), "neb_k": 1.3,
 		"rock": Color("5e554a"), "light": Color(1.0, 0.8, 0.55), "energy": 0.6, "ambient": Color("3a3024"),
-		"planets": 0, "crystals": 0.1, "fog": Color(0.22, 0.16, 0.09), "fog_density": 0.0022},
+		"planets": 0, "crystals": 0.1, "fog": Color(0.22, 0.16, 0.09), "fog_density": 0.0003},
 	"white_dwarf": {"sun": Color(0.9, 0.95, 1.0), "sun_size": 0.004, "band": Color(0.2, 0.21, 0.24), "band_k": 0.2,
 		"neb_a": Color(0.16, 0.16, 0.18), "neb_b": Color(0.1, 0.1, 0.12), "neb_k": 0.15,
 		"rock": Color("5c5f66"), "light": Color(0.92, 0.96, 1.0), "energy": 0.9, "ambient": Color("161a22"),
@@ -59,6 +59,47 @@ const MOODS := {
 		"rock": Color("5a524d"), "light": Color(0.95, 0.7, 0.55), "energy": 0.75, "ambient": Color("221d1d"),
 		"planets": 1, "crystals": 0.1},
 }
+
+## Painted backdrop per system type (galaxy): big warped nebula clouds in
+## the type's own colours, kept dark (sky L* < 25). a/b = cloud colours,
+## c = lit filaments, k = strength, spread > 0 gathers it round one spot.
+const TYPE_SKY := {
+	"nebula": [Color(0.55, 0.18, 0.3), Color(0.1, 0.2, 0.3), Color(0.9, 0.6, 0.5), 1.2, 0.0],
+	"planetary_nebula": [Color(0.15, 0.45, 0.45), Color(0.35, 0.12, 0.1), Color(0.95, 0.5, 0.35), 1.0, 2.0],
+	"wolf_rayet": [Color(0.35, 0.2, 0.55), Color(0.1, 0.15, 0.35), Color(0.7, 0.8, 1.0), 1.0, 0.0],
+	"colliding_wind": [Color(0.5, 0.28, 0.1), Color(0.15, 0.08, 0.05), Color(1.0, 0.7, 0.4), 1.0, 1.5],
+	"quiet_nebula": [Color(0.2, 0.3, 0.35), Color(0.12, 0.1, 0.18), Color(0.5, 0.6, 0.7), 0.9, 0.0],
+	"pulsar": [Color(0.2, 0.35, 0.6), Color(0.1, 0.1, 0.25), Color(0.6, 0.8, 1.0), 0.7, 3.0],
+	"magnetar": [Color(0.3, 0.25, 0.6), Color(0.08, 0.08, 0.2), Color(0.75, 0.7, 1.0), 0.7, 3.0],
+	"black_widow": [Color(0.4, 0.2, 0.45), Color(0.1, 0.08, 0.18), Color(0.9, 0.6, 0.9), 0.7, 3.0],
+	"blackhole": [Color(0.35, 0.18, 0.08), Color(0.05, 0.04, 0.06), Color(0.8, 0.45, 0.2), 0.5, 2.0],
+	"microquasar": [Color(0.3, 0.2, 0.35), Color(0.05, 0.04, 0.08), Color(0.7, 0.6, 1.0), 0.6, 2.0],
+	"devourer": [Color(0.45, 0.15, 0.08), Color(0.06, 0.03, 0.04), Color(0.95, 0.5, 0.25), 0.6, 2.0],
+	"binary_bh": [Color(0.3, 0.2, 0.12), Color(0.04, 0.04, 0.07), Color(0.8, 0.6, 0.4), 0.5, 2.0],
+	"merging_bh": [Color(0.25, 0.22, 0.4), Color(0.04, 0.04, 0.08), Color(0.8, 0.75, 1.0), 0.6, 2.0],
+	"lone_bh": [Color(0.12, 0.1, 0.1), Color(0.02, 0.02, 0.03), Color(0.4, 0.3, 0.25), 0.3, 3.0],
+	"blue_giant": [Color(0.15, 0.25, 0.5), Color(0.08, 0.1, 0.2), Color(0.6, 0.75, 1.0), 0.6, 0.0],
+	"red_giant": [Color(0.45, 0.12, 0.08), Color(0.12, 0.05, 0.05), Color(0.9, 0.4, 0.2), 0.6, 0.0],
+	"carbon_star": [Color(0.5, 0.1, 0.06), Color(0.1, 0.04, 0.03), Color(0.95, 0.35, 0.15), 0.7, 1.5],
+	"tzo": [Color(0.5, 0.2, 0.08), Color(0.1, 0.06, 0.1), Color(0.9, 0.5, 0.3), 0.6, 0.0],
+	"strange": [Color(0.45, 0.15, 0.4), Color(0.1, 0.05, 0.15), Color(0.9, 0.5, 0.9), 0.8, 0.0],
+	"boson": [Color(0.1, 0.3, 0.25), Color(0.05, 0.08, 0.12), Color(0.4, 0.9, 0.7), 0.5, 0.0],
+	"lbv": [Color(0.4, 0.3, 0.55), Color(0.1, 0.12, 0.25), Color(0.9, 0.85, 1.0), 1.0, 2.5],
+	"cataclysmic": [Color(0.3, 0.2, 0.4), Color(0.1, 0.1, 0.15), Color(0.8, 0.7, 1.0), 0.6, 0.0],
+	"protoplanetary": [Color(0.4, 0.3, 0.18), Color(0.12, 0.12, 0.15), Color(0.9, 0.75, 0.5), 0.7, 0.0],
+	"white_hole": [Color(0.25, 0.3, 0.45), Color(0.08, 0.1, 0.14), Color(0.9, 0.95, 1.0), 0.6, 2.0],
+	"flare": [Color(0.4, 0.15, 0.1), Color(0.08, 0.06, 0.08), Color(0.9, 0.45, 0.3), 0.28, 0.0],
+	"cepheid": [Color(0.4, 0.33, 0.15), Color(0.1, 0.1, 0.14), Color(0.9, 0.8, 0.5), 0.45, 0.0],
+	"dwarf": [Color(0.15, 0.22, 0.3), Color(0.06, 0.07, 0.1), Color(0.7, 0.8, 0.95), 0.28, 0.0],
+	"rogue": [Color(0.08, 0.08, 0.12), Color(0.02, 0.02, 0.03), Color(0.3, 0.3, 0.4), 0.25, 0.0],
+}
+## Gentle systems: a faint backdrop in one of a few palettes (by seed).
+const CALM_SKY := [
+	[Color(0.12, 0.25, 0.3), Color(0.06, 0.06, 0.12), Color(0.45, 0.65, 0.7), 0.28, 0.0],
+	[Color(0.3, 0.15, 0.3), Color(0.06, 0.06, 0.12), Color(0.7, 0.5, 0.7), 0.28, 0.0],
+	[Color(0.35, 0.2, 0.1), Color(0.06, 0.06, 0.1), Color(0.8, 0.55, 0.35), 0.28, 0.0],
+	[Color(0.12, 0.18, 0.38), Color(0.05, 0.05, 0.1), Color(0.5, 0.6, 0.9), 0.28, 0.0],
+]
 
 const PLANET_COLS := [Color(0.55, 0.48, 0.38), Color(0.42, 0.44, 0.46), Color(0.5, 0.47, 0.36),
 	Color(0.38, 0.36, 0.34), Color(0.58, 0.55, 0.5), Color(0.46, 0.4, 0.34)]
@@ -186,7 +227,7 @@ static func _fills(parent: Node, sun_dir: Vector3) -> void:
 
 ## Galaxy: swap the sky and fills for another system type (the old ones are
 ## freed). Names are galaxy types; a few map onto the art moods.
-static func set_mood(parent: Node, galaxy_type: String, seed: int, light_dir := Vector3.ZERO) -> void:
+static func set_mood(parent: Node, galaxy_type: String, seed: int, light_dir := Vector3.ZERO, system_type := "") -> void:
 	for n in parent.get_children():
 		if n.name == "SpaceEnvironment" or n.name.begins_with("StarLight") or n.name.begins_with("RimLight") or n.name.begins_with("FillLight"):
 			parent.remove_child(n)
@@ -195,7 +236,21 @@ static func set_mood(parent: Node, galaxy_type: String, seed: int, light_dir := 
 	var opts := {"mood": mood, "seed": seed, "sky_sun": false, "star_light": false, "planets": 0}
 	if light_dir != Vector3.ZERO:
 		opts["sun_dir"] = light_dir
-	build(parent, opts)
+	var built := build(parent, opts)
+	# Painted nebula backdrop for the system type.
+	var key := system_type if system_type != "" else galaxy_type
+	var pal: Array = TYPE_SKY.get(key, CALM_SKY[absi(seed) % CALM_SKY.size()])
+	var env: WorldEnvironment = built.environment
+	var mat := env.environment.sky.sky_material as ShaderMaterial
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7 + 3
+	mat.set_shader_parameter("neb_color_a", pal[0])
+	mat.set_shader_parameter("neb_color_b", pal[1])
+	mat.set_shader_parameter("neb_color_c", pal[2])
+	mat.set_shader_parameter("neb_strength", pal[3])
+	mat.set_shader_parameter("neb_spread", pal[4])
+	mat.set_shader_parameter("neb_warp", 1.0)
+	mat.set_shader_parameter("neb_dir", Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.5), rng.randf_range(-1, 1)).normalized())
 
 
 ## A jump point (galaxy): a heavy segmented ring of weathered metal on eight
@@ -357,13 +412,17 @@ static func populate_rocks(parent: Node, rocks: Array, mood_name := "common", se
 ## A planet you can fly past (galaxy): procedural surface by kind (gas
 ## giant, rocky, ice, lava), an atmosphere limb, and rings on some gas
 ## giants. radius in metres; light_dir = towards the star (world).
-static func planet(radius: float, seed: int, light_dir := Vector3.UP) -> Node3D:
+static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind := -1) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var root := Node3D.new()
 	root.name = "Planet"
 	var kinds := [0, 0, 1, 1, 2, 3]
 	var kind: int = kinds[rng.randi() % kinds.size()]
+	# The galaxy decides what a world is (gas giants are flown into, solid
+	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava.
+	if force_kind >= 0:
+		kind = force_kind
 	var palettes := {
 		0: [[Color("c9a77a"), Color("7a5a3c"), Color("b0623a")], [Color("b8c4cc"), Color("6c7f8f"), Color("3f5a78")], [Color("d8c9a0"), Color("9a8152"), Color("6e4a2e")]],
 		1: [[Color("8a7a5c"), Color("5c5444"), Color("2a4a66")], [Color("7a6650"), Color("4f4438"), Color("3a5a4a")], [Color("9a6a48"), Color("5a3e2c"), Color("2e3e52")]],

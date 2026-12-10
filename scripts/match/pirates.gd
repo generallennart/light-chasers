@@ -49,7 +49,7 @@ func step(delta: float) -> void:
 	for r in _roam_respawn.duplicate():
 		if clock >= r.at:
 			_roam_respawn.erase(r)
-			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.25, GalaxyGen.RADIUS * 0.83)))
+			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(r.system)) * 0.25, GalaxyGen.radius_of(galaxy.system(r.system)) * 0.83)))
 	_roam_clock -= delta
 	if _roam_clock <= 0.0:
 		_roam_clock = 6.0
@@ -114,7 +114,7 @@ func _spawn_world() -> void:
 		# pirate_odds (set per system type by GalaxyGen): 0 = no roamers start here,
 		# 1 = one group, 2+ = that many groups.
 		for k in int(round(float(s.get("pirate_odds", 1.0)))):
-			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.25, GalaxyGen.RADIUS * 0.83)))
+			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(s.id)) * 0.25, GalaxyGen.radius_of(galaxy.system(s.id)) * 0.83)))
 
 
 func _spawn(sys: int, pos: Vector3, mode: String) -> int:
@@ -203,7 +203,7 @@ func _new_plan(g: Dictionary) -> void:
 		var t: int = sy.homes[randi() % sy.homes.size()]
 		local = galaxy.local_of(galaxy.outpost_pos(t)) + GalaxyGen._disc_point(_rng(), 900.0, 2500.0)
 	else:
-		local = GalaxyGen._disc_point(_rng(), GalaxyGen.RADIUS * 0.17, GalaxyGen.RADIUS * 0.83)
+		local = GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(sy) * 0.17, GalaxyGen.radius_of(sy) * 0.83)
 	g.sys = sy.id
 	g.goal = galaxy.to_world(sy.id, local)
 

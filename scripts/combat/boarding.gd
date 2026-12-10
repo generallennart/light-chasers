@@ -27,6 +27,10 @@ static func is_teleporter(type: String) -> bool:
 	return Defs.MODULES.get(type, {}).has("teleport")
 
 
+static func is_seeder(type: String) -> bool:
+	return Defs.MODULES.get(type, {}).has("seeder")
+
+
 static func is_spike(type: String) -> bool:
 	return Defs.MODULES.get(type, {}).has("spike")
 
@@ -34,7 +38,7 @@ static func is_spike(type: String) -> bool:
 ## The boarding part (teleporter or spike) under a tile of ship s, or -1.
 static func part_at(s: Node, tile: Vector3i) -> int:
 	for i in Interior.tiles(s).get(tile, []):
-		if s.hp[i] > 0.0 and (is_teleporter(s.types[i]) or is_spike(s.types[i])):
+		if s.hp[i] > 0.0 and (is_teleporter(s.types[i]) or is_spike(s.types[i]) or is_seeder(s.types[i])):
 			return i
 	return -1
 
@@ -101,6 +105,9 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 				return
 	var i := part_at(s, tile)
 	if i < 0 or s.team != arena.crew[peer].team:
+		return
+	if is_seeder(s.types[i]):
+		_arm_seeder(arena, peer, s, i)
 		return
 	var t = arena.ships.get(s.target_id)
 	if is_teleporter(s.types[i]):
@@ -173,7 +180,48 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 
 
 ## Host, every tick: keep docked ships locked, part them when time is up.
+## Strange seed: use arms it (use again cancels); after "arm" seconds the
+## system the ship is in starts converting, and the seed is spent.
+static func _arm_seeder(arena: Node, peer: int, s: Node, i: int) -> void:
+	var g = arena.get("galaxy")
+	if g == null or g.get("phenomena") == null:
+		arena._tile_notice_to(peer, "STRANGE SEED", "Only works in a galaxy: there is no system here to seed")
+		return
+	var arm: Dictionary = s.get_meta("seed_arm", {})
+	if arm.get("i", -1) == i:
+		s.remove_meta("seed_arm")
+		arena._warn_team(s.team, "STRANGE SEED", "Seed disarmed")
+		return
+	var secs: float = float(Defs.MODULES[s.types[i]].seeder.arm)
+	s.set_meta("seed_arm", {"i": i, "at": arena._time + secs})
+	arena._warn_team(s.team, "STRANGE SEED", "ARMED: in %d s this whole system starts turning to strange matter. Use again to disarm" % int(secs))
+	arena.log_event("seed_armed", {"ship": s.display_name()})
+
+
+static func _step_seeders(arena: Node) -> void:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.has_meta("seed_arm"):
+			continue
+		var arm: Dictionary = s.get_meta("seed_arm")
+		if not s.alive or s.hp[arm.i] <= 0.0:
+			s.remove_meta("seed_arm")
+			continue
+		if arena._time < float(arm.at):
+			continue
+		s.remove_meta("seed_arm")
+		var g = arena.galaxy
+		var sys: int = g.system_of(s.global_position)
+		if sys < 0:
+			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
+			continue
+		g.phenomena.seed_system(sys, s.team)
+		s._destroy_part.rpc(arm.i)   # the seed is spent
+		arena._warn_team(s.team, "STRANGE SEED", "Seed released: this system is turning into strange matter. Leave within minutes")
+
+
 static func step(arena: Node, _delta: float) -> void:
+	_step_seeders(arena)
 	if arena.docks.is_empty():
 		return
 	var keep := []

@@ -1,0 +1,680 @@
+extends Node
+## Hazard bench for the galaxy's system types and phenomena (thread "Fill
+## the galaxy with varied systems"). Puts bot-less ships (team 1, nobody
+## aboard) into each hazard of the galaxy's middle system and checks that it
+## does what the system notes say. Game time: run with --fixed-fps 20.
+##
+##   godot --headless --fixed-fps 20 --path . -- --offline --spectate \
+##     --no-bot-teams --pirates=0 --seed=5 --system-types=,blue_giant, --variety-bench
+##
+## Prints one "VARIETY BENCH <check>: ... PASS|FAIL" line per check and
+## "VARIETY BENCH DONE n/m" at the end; exit code 1 if any check failed.
+## --variety-bench=heat,crash runs only those checks.
+
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const ST := preload("res://scripts/galaxy/system_types.gd")
+
+var arena: Node
+var only := ""
+var galaxy: Node
+var ph: Node
+var passed := 0
+var total := 0
+var _hold: Dictionary = {}     # ship id -> true: keep parked
+var _strange_done := false
+var _crewed: Dictionary = {}   # ship id -> true: counts as crewed (systems online)
+var _bare: Dictionary = {}     # ship id -> true: shields held at zero every frame
+
+
+func _ready() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	# Watchdog: a script error mid-run must not hang CI.
+	get_tree().create_timer(600.0).timeout.connect(func(): print("VARIETY BENCH TIMEOUT"); get_tree().quit(2))
+	_run()
+
+
+func _face_star(s, sy: Dictionary, arc: int) -> void:
+	# Turn the ship so the given shield arc faces the star.
+	var want: Vector3 = (sy.offset - s.global_position).normalized()
+	var have: Vector3 = (s.global_transform.basis * s.arc_dir(arc)).normalized()
+	var axis := have.cross(want)
+	if axis.length() > 0.001:
+		s.global_transform.basis = Basis(axis.normalized(), have.angle_to(want)) * s.global_transform.basis
+
+
+func _physics_process(_d: float) -> void:
+	for id in _hold:
+		var s = arena.ships.get(id)
+		if _ok(s):
+			s.velocity = _hold[id]
+	for id in _crewed:
+		var s = arena.ships.get(id)
+		if _ok(s):
+			s.helm_manned = true
+			s.crew_aboard = maxi(s.crew_aboard, 4)
+			s.helm_empty_for = 0.0   # the arena may clear helm_manned first: hold systems on
+	for id in _bare:
+		var s = arena.ships.get(id)
+		if _ok(s):
+			for a in s.shield_arc_hp.size():
+				s.shield_arc_hp[a] = 0.0
+				s._arc_delay[a] = 5.0   # no regeneration either
+
+
+func _ok(s) -> bool:
+	return s != null and is_instance_valid(s) and s.alive
+
+
+func _want(name: String) -> bool:
+	return only == "" or name in only.split(",")
+
+
+func _check(name: String, ok: bool, detail: String) -> void:
+	total += 1
+	if ok:
+		passed += 1
+	print("VARIETY BENCH %s: %s %s" % [name, detail, "PASS" if ok else "FAIL"])
+
+
+func _wait(secs: float) -> void:
+	var t0: float = arena.match_rules.clock
+	while arena.match_rules.clock - t0 < secs:
+		await get_tree().physics_frame
+
+
+func _spawn(design: String, pos: Vector3, park := true) -> Node:
+	var id: int = arena.spawn_ship_at(1, design, DesignLib.get_design(design), pos, 0.0)
+	for k in 40:
+		await get_tree().physics_frame
+		if arena.ships.has(id):
+			break
+	var s = arena.ships.get(id)
+	if s and park:
+		_hold[id] = Vector3.ZERO
+	return s
+
+
+## Ships arrive with their shields up (a fresh spawn boots them from 0).
+func _shields_up(s) -> void:
+	if not _ok(s):
+		return
+	_crewed[s.ship_id] = true
+	s.helm_manned = true
+	s.crew_aboard = maxi(s.crew_aboard, 4)
+	s.assign_control()
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = s.arc_max(a)
+
+
+## The shield arc that faces most forward (-Z), or -1.
+func _front_arc(s) -> int:
+	if not _ok(s):
+		return -1
+	var best := -1
+	var bd := -2.0
+	for a in s.shield_mods.size():
+		var d: float = (s.arc_dir(a) as Vector3).dot(Vector3.FORWARD)
+		if d > bd:
+			bd = d
+			best = a
+	return best
+
+
+## A design with both a shield and a cargo hold.
+func _shield_hauler() -> String:
+	for n in DesignLib.names():
+		var d: Dictionary = DesignLib.get_design(n)
+		var sh := false
+		var cg := false
+		for e in d.get("cells", []):
+			sh = sh or Defs.family(e[0]) == "shield"
+			cg = cg or Defs.family(e[0]) == "cargo"
+		if sh and cg and not d.get("base", false) and DesignLib.is_preset(n) and not n.begins_with("Frame"):
+			return n
+	return "Lancer"
+
+
+func _cargo_rot(s) -> Array:
+	var out: Array = []
+	if _ok(s):
+		for i in s.get_meta("strange", []):
+			if Defs.family(s.types[i]) == "cargo":
+				out.append(i)
+	return out
+
+
+func _gone(s) -> void:
+	if s != null and is_instance_valid(s):
+		_hold.erase(s.ship_id)
+		_bare.erase(s.ship_id)
+		if s.alive:
+			s.alive = false
+			s.destroyed.emit(s)
+
+
+func _parts(s) -> int:
+	var n := 0
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return 0
+	for v in s.hp:
+		if v > 0.0:
+			n += 1
+	return n
+
+
+func _hp(s) -> int:
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return 0
+	return int(s.health_fraction() * 100.0)
+
+
+func _run() -> void:
+	await get_tree().create_timer(1.0).timeout
+	galaxy = arena.galaxy
+	ph = galaxy.phenomena
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		if s.alive and not arena.match_rules.is_base(s):
+			s.alive = false
+			s.destroyed.emit(s)
+	await get_tree().create_timer(2.5).timeout
+	var sys := -1
+	for s in galaxy.data.systems:
+		if s.homes.is_empty():
+			sys = s.id
+			break
+	var sy: Dictionary = galaxy.system(sys)
+	print("VARIETY BENCH system %s: %s (%s) planets %s features %s" % [sy.name, sy.type, ST.T[sy.type].name,
+		sy.planets.map(func(p): return p[3]), sy.features.map(func(f): return f.kind)])
+	var st := Gen.star_of(sy)
+	# Open space away from everything, for pulse and as a reference.
+	var open_local := Vector3.ZERO
+	for k in 200:
+		var p := Vector3(cos(k * 0.7), 0, sin(k * 0.7)) * Gen.radius_of(sy) * (0.45 + (k % 7) * 0.05)
+		if not ph.mass_shadow(sy.offset + p) and not ph.mass_shadow(sy.offset + p * 0.75) and Gen.is_free(sy, p, 1200.0):
+			open_local = p
+			break
+
+	if _want("corona") and st.kind in ["star", "hole", "white_hole"] and st.kill > 0.0:
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, st.kill * 0.95 if st.binary == 0.0 else 0.0) + (ph.stars(sy)[0][0] - sy.offset))
+		await _wait(2.0)
+		var dead: bool = s == null or not is_instance_valid(s) or not s.alive
+		_check("corona", dead, "Lancer parked inside %d m kill radius: %s" % [int(st.kill), "destroyed" if dead else "ALIVE"])
+		_gone(s)
+
+	if _want("heat") and st.kind in ["star", "hole"] and st.heat > st.kill and st.binary == 0.0:
+		ph.bench_no_wind = true   # the strangelet wind would confound "outside the band"
+		var mid: float = st.kill + (st.heat - st.kill) * 0.5
+		var y := 0.0
+		var a := await _spawn("Dart", sy.offset + Vector3(mid, y, 0))
+		var b := await _spawn("Lancer", sy.offset + Vector3(-mid, y, 0))
+		var swing: float = 1.0 + (ph.PULSE_SWING if "pulsating" in ST.T[sy.type].effects else 0.0)
+		var far := await _spawn("Dart", sy.offset + Vector3(0, y, -(st.heat * swing + 400.0)))
+		await _wait(30.0)
+		var ha := _hp(a)
+		var hb := _hp(b)
+		var hf := _hp(far)
+		_check("heat", ha < 90 and (hf >= 99 or "strangelets" in ST.T[sy.type].effects and hf > ha + 20), "30 s mid heat band (%d m): Dart %d%%, Lancer %d%%, Dart outside band %d%%" % [int(mid), ha, hb, hf])
+		_gone(a)
+		_gone(b)
+		_gone(far)
+
+	if _want("harvest") and not st.harvest.is_empty() and st.kind in ["star", "gas"] and st.binary == 0.0 and arena.economy:
+		var stp: Dictionary = ph.stars(sy)[0][1] if not ph.stars(sy).is_empty() else st
+		# Cepheids breathe: aim for the band at its widest, from the outside.
+		var kmax: float = float(st.kill) * (1.0 + (ph.PULSE_SWING if "pulsating" in ST.T[sy.type].effects else 0.0))
+		var spot: float = maxf(stp.kill, kmax) + (st.heat - maxf(stp.kill, kmax)) * 0.45 if st.kind == "star" else st.r * 0.99
+		var g := await _spawn("Prospector", sy.offset + Vector3(0, 0, spot))
+		_shields_up(g)   # crewed: collectors need their systems online
+		var before: float = arena.economy.used(g.ship_id) if g else 0.0
+		await _wait(20.0)
+		if _ok(g):
+			var col := 0
+			for i in g.types.size():
+				if g.types[i] == "collector":
+					col += 1
+			print("  harvest debug: collectors %d online %s power %s drift items %d" % [col, str(Array(range(g.types.size())).filter(func(i): return g.types[i] == "collector").map(func(i): return g.is_online(i))), str(g.has_power()), arena.economy.drift.items.size()])
+		var after: float = arena.economy.used(g.ship_id) if g and is_instance_valid(g) and g.alive else -1.0
+		_check("harvest", after > before + 1.0, "Prospector 20 s at %d m: cargo %.0f -> %.0f, hull %d%%" % [int(spot), before, after, _hp(g)])
+		_gone(g)
+
+	var solid := -1
+	var gas := -1
+	for i in sy.planets.size():
+		if ST.PLANETS[sy.planets[i][3]].solid and solid < 0 and sy.planets[i][3] != "moon":
+			solid = i
+		if sy.planets[i][3] == "gas" and gas < 0:
+			gas = i
+	if _want("crash") and solid >= 0:
+		var p: Array = sy.planets[solid]
+		var c: Vector3 = sy.offset + p[0]
+		var dir: Vector3 = (Vector3(p[0]).normalized() + Vector3(0, 0.0, 0)).normalized()
+		var fast := await _spawn("Lancer", c + dir * (float(p[1]) + 120.0), false)
+		var slow := await _spawn("Lancer", c - dir * (float(p[1]) + 80.0), false)
+		var side_dir: Vector3 = dir.cross(Vector3.UP).normalized()
+		var mid := await _spawn("Lancer", c + side_dir * (float(p[1]) + 80.0), false)
+		var n2 := _parts(mid)
+		_hold[mid.ship_id] = -side_dir * 12.0
+		var n0 := _parts(fast)
+		var n1 := _parts(slow)
+		_hold[fast.ship_id] = -dir * 35.0
+		_hold[slow.ship_id] = dir * 2.0
+		# One crash, then let go (the ship bounces off as it would in play).
+		for k in 160:
+			await get_tree().physics_frame
+			if _parts(fast) < n0:
+				_hold.erase(fast.ship_id)
+				break
+		for k in 120:
+			await get_tree().physics_frame
+			if _parts(mid) < n2:
+				_hold.erase(mid.ship_id)
+				break
+		await _wait(3.0)
+		_check("crash", _parts(fast) < n0 * 0.5 and _parts(mid) < n2 and _parts(mid) > 0 and (_parts(slow) == n1 or ST.PLANETS[p[3]].get("strange", false)), "Lancer into a %s at 35 m/s: parts %d -> %d; at 12 m/s: %d -> %d; at 2 m/s: %d -> %d" % [p[3], n0, _parts(fast), n2, _parts(mid), n1, _parts(slow)])
+		_gone(mid)
+		_gone(fast)
+		_gone(slow)
+
+	var gas_c := Vector3.INF
+	var gas_r := 0.0
+	if gas >= 0:
+		gas_c = sy.offset + sy.planets[gas][0]
+		gas_r = sy.planets[gas][1]
+	elif st.kind == "gas":
+		gas_c = sy.offset
+		gas_r = st.r
+	if _want("gas") and gas_r > 0.0:
+		var out: Vector3 = (gas_c - sy.offset).normalized() if gas_c != sy.offset else Vector3.RIGHT
+		var shallow := await _spawn("Lancer", gas_c + out * gas_r * 0.93)
+		var deep := await _spawn("Lancer", gas_c + out.rotated(Vector3.UP, 0.4) * gas_r * 0.74)
+		await _wait(20.0)
+		_check("gas", _hp(shallow) < 100 and _hp(shallow) > 0 and _hp(deep) == 0, "gas giant r %d m, 20 s: 30%% deep %d%%, past full depth %d%%" % [int(gas_r), _hp(shallow), _hp(deep)])
+		_gone(shallow)
+		_gone(deep)
+
+	if _want("pulse") and open_local != Vector3.ZERO:
+		ph.bench_no_wind = true
+		var s := await _spawn("Lancer", sy.offset + open_local, false)
+		_hold.erase(s.ship_id)
+		s.cruise = true
+		var top := 0.0
+		var mult := 1.0
+		for k in 200:
+			s.cruise = true
+			mult = galaxy.cruise_mult(s)
+			await get_tree().physics_frame
+			top = maxf(top, s.velocity.length())
+		if mult <= 30.0 and _ok(s):
+			print("  pulse debug: shadow %s, local %s, last_hit %.1f now %.1f" % [ph.mass_shadow(s.global_position), s.global_position - sy.offset, s.last_hit, Time.get_ticks_msec() / 1000.0])
+		_check("pulse", mult > 30.0, "Lancer cruising in open space 10 s: multiplier %.1f (8 = cruise, 40 = full pulse), speed %.0f m/s" % [mult, top])
+		_gone(s)
+
+	var t: Dictionary = ST.T[sy.type]
+	# Gravity: an unpowered ship above a solid world falls toward it.
+	if _want("gravity"):
+		for p in sy.planets:
+			if not ST.PLANETS[p[3]].get("solid", true) or p.size() >= 5:
+				continue
+			var c: Vector3 = sy.offset + p[0]
+			var s := await _spawn("Lancer", c + Vector3(0, float(p[1]) + 700.0, 0), false)
+			_hold.erase(s.ship_id)
+			var d0: float = s.global_position.distance_to(c) - float(p[1])
+			await _wait(10.0)
+			var d1: float = s.global_position.distance_to(c) - float(p[1]) if _ok(s) else 0.0
+			_check("gravity", d1 < d0 - 1.0, "unpowered Lancer 10 s above a %s (r %d m): altitude %d -> %d m" % [p[3], int(p[1]), d0, d1])
+			_gone(s)
+			break
+	# Black holes eat: doomed companions spiral in, doomed worlds decay, then are torn apart.
+	if _want("consume"):
+		for f in sy.features:
+			if f.kind == "companion" and f.get("doomed", false):
+				var r0: float = Gen.feature_pos(f, 0.0).length()
+				var r1: float = Gen.feature_pos(f, float(f.t_end) * 0.9).length()
+				var n0: int = arena.economy.drift.items.size() if arena.economy else 0
+				ph._step_consumption(sy, float(f.t_end) + 1.0)
+				var n1: int = arena.economy.drift.items.size() if arena.economy else 0
+				_check("consume", r1 < r0 * 0.6 and n1 > n0, "companion star orbit %d m -> %d m at 90%% of its %d s; eaten: %d pickups scattered" % [r0, r1, int(f.t_end), n1 - n0])
+		for p in sy.planets:
+			if p.size() >= 5:
+				var r0: float = Gen.planet_pos(p, 0.0).length()
+				var r1: float = Gen.planet_pos(p, float(p[4].t_end) * 0.9).length()
+				_check("consume_world", r1 < r0 and Gen.planet_consumed(p, float(p[4].t_end) + 1.0), "%s orbit %d m -> %d m, consumed at %d s" % [p[3], r0, r1, int(p[4].t_end)])
+				break
+	# Microquasar jets kill what they sweep across.
+	if _want("jets") and "jets" in t.effects:
+		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy)[0] * 3000.0)
+		for k in 60:
+			if not _ok(s):
+				break
+			s.global_position = sy.offset + ph.jet_dirs(sy)[0] * 3000.0
+			await get_tree().physics_frame
+		_check("jets", not _ok(s), "Lancer held in a jet 3 km out for 3 s: %s" % ("destroyed" if not _ok(s) else "alive %d%%" % _hp(s)))
+		_gone(s)
+	if _want("pulsating") and "pulsating" in t.effects:
+		var k0: float = ph.pulse_scale(sy)
+		await _wait(20.0)
+		_check("pulsating", absf(ph.pulse_scale(sy) - k0) > 0.01, "Cepheid scale %.3f -> %.3f over 20 s" % [k0, ph.pulse_scale(sy)])
+	if _want("flare") and "flares" in t.effects:
+		await _event_check(sy, "flare", "flare")
+	if _want("quake") and "quakes" in t.effects:
+		await _event_check(sy, "quake", "quake")
+	if _want("erupt") and "ejecta" in t.effects:
+		await _event_check(sy, "erupt", "erupt")
+	if _want("nova") and "novae" in t.effects:
+		await _event_check(sy, "nova", "nova")
+	if _want("lbv") and "lbv" in t.effects:
+		await _event_check(sy, "lbv", "lbv")
+	if _want("strange") and "strangelets" in t.effects:
+		# System wind: a shield turned to the star keeps it off; a bare Dart converts.
+		var wl: Vector3 = Vector3(0, 0, Gen.star_reach(sy) + 2500.0)
+		ph.bench_no_wind = true
+		var a := await _spawn("Lancer", sy.offset + wl)
+		var d := await _spawn("Dart", sy.offset + wl + Vector3(400, 0, 0))
+		_shields_up(a)
+		var arc_a := _front_arc(a)
+		if _ok(a) and arc_a >= 0:
+			_face_star(a, sy, arc_a)
+		ph.bench_no_wind = false
+		var rd := 0
+		if _ok(d):
+			_bare[d.ship_id] = true
+		for k in 20:
+			if _ok(a) and arc_a >= 0:
+				_face_star(a, sy, arc_a)
+			if _ok(d):
+				rd = int(d.get_meta("strange_hits", 0))
+			await _wait(1.0)
+		var ra: int = a.get_meta("strange_hits", 0) if _ok(a) else 99
+		_check("strange_wind", ra == 0 and rd > 0, "20 s in the strangelet wind: Lancer shield to the star %d parts touched; unshielded Dart %d" % [ra, rd])
+		_bare.erase(d.ship_id if _ok(d) else -1)
+		_gone(a)
+		_gone(d)
+	if _want("strange") and "strange_bursts" in t.effects:
+		await _event_check(sy, "sburst", "strange_burst")
+	if _want("dilation") and "dilation" in t.effects:
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, 2500.0))
+		var ts: float = ph.time_scale(s)
+		var far := await _spawn("Lancer", sy.offset + open_local)
+		_check("dilation", ts < 0.8 and ph.time_scale(far) == 1.0, "time scale at 2.5 km %.2f, far %.2f" % [ts, ph.time_scale(far)])
+		_gone(s)
+		_gone(far)
+	# Boson star: no surface; the pull grows toward its edge and fades inside.
+	if _want("boson") and "boson" in t.effects:
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, 6000.0), false)
+		var c := await _spawn("Lancer", sy.offset + Vector3(0, 0, 300.0), false)
+		_hold.erase(s.ship_id)
+		_hold.erase(c.ship_id)
+		var d0: float = (s.global_position - sy.offset).length()
+		await _wait(10.0)
+		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else -1.0
+		_check("boson", _ok(s) and _ok(c) and d1 < d0 - 10.0 and c.velocity.length() < s.velocity.length(), "unpowered Lancer 10 s: %d -> %d m from the boson star (%.1f m/s); Lancer inside it alive %s (%.1f m/s)" % [d0, d1, s.velocity.length() if _ok(s) else 0.0, _ok(c), c.velocity.length() if _ok(c) else 0.0])
+		_gone(s)
+		_gone(c)
+	# Lone black hole: the pull reaches far out.
+	if _want("deep") and "deep_pull" in t.effects:
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, Gen.radius_of(sy) * 0.8), false)
+		_hold.erase(s.ship_id)
+		var d0: float = (s.global_position - sy.offset).length()
+		await _wait(10.0)
+		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else -1.0
+		_check("deep_pull", d1 < d0 - 15.0, "unpowered Lancer at the rim (%d m) of a lone black hole, 10 s: %d -> %d m" % [int(d0), int(d0), int(d1)])
+		_gone(s)
+	# Devourer: it ends as a lone black hole when its last meal is gone.
+	if _want("devour") and sy.type == "devourer":
+		var ends: Array = [0.0]
+		for f in sy.features:
+			if f.kind == "companion":
+				ends.append(float(f.t_end))
+		for p in sy.planets:
+			ends.append(float(p[4].t_end))
+		var fake := sy.duplicate()
+		fake.devour_at = -1.0
+		_check("devour", sy.has("devour_at") and is_equal_approx(float(sy.devour_at), ends.max()) and not ph.devoured(sy) and ph.devoured(fake) and "deep_pull" in ph.effects(fake) and galaxy.type_name(sys, -1).find("Feeding") < 0,
+			"devoured at %d s (last meal %d s); now devoured %s; afterwards deep pull %s" % [int(sy.get("devour_at", -1)), int(ends.max()), ph.devoured(sy), "deep_pull" in ph.effects(fake)])
+	# Lone hole (G): caught for good, and no jump opens inside.
+	if _want("lone") and galaxy.is_lone_hole(sys):
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, Gen.radius_of(sy) * 0.8), false)
+		_hold.erase(s.ship_id)
+		var why: String = galaxy.jump_allowed(s) if _ok(s) else "dead"
+		var d0: float = (s.global_position - sy.offset).length()
+		await _wait(5.0)
+		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else 0.0
+		_check("lone_hole", why.find("escapes") >= 0 and d0 - d1 > 150.0, "Lancer at the rim: jump says '%s'; pulled %d m in 5 s" % [why, int(d0 - d1)])
+		_gone(s)
+	# Boson star: power inside; the bosenova hurts what is inside.
+	if _want("boson") and "boson" in t.effects:
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, 800.0))
+		_shields_up(s)
+		if _ok(s):
+			s.damage_shield(150.0, 0)
+		var a0: float = s.shield_arc_hp[0] if _ok(s) else 0.0
+		await _wait(4.0)
+		var a1: float = s.shield_arc_hp[0] if _ok(s) else 0.0
+		_check("boson_power", a1 > a0 + 30.0, "Lancer inside with its shield up, 4 s: arc %d -> %d HP" % [a0, a1])
+		var far := await _spawn("Lancer", sy.offset + Vector3(0, 0, 6000.0))
+		var h0 := _hp(s)
+		var hf := _hp(far)
+		ph._events["%d:bosenova" % sy.id] = {"next": arena.match_rules.clock + 1.0, "warned": true}
+		await _wait(3.0)
+		_check("bosenova", _hp(s) < h0 and _hp(far) == hf, "bosenova: ship inside %d%% -> %d%%, ship 6 km out %d%% -> %d%%" % [h0, _hp(s), hf, _hp(far)])
+		_gone(s)
+		_gone(far)
+	# Merging holes: they close in, merge (GW burst), and the new hole drifts.
+	if _want("merge") and sy.has("merge_at"):
+		var tc: float = float(sy.merge_at)
+		var sep0: float = (Gen.binary_pos(sy, 0.0)[0] - Gen.binary_pos(sy, 0.0)[1]).length()
+		var sep9: float = (Gen.binary_pos(sy, tc * 0.95)[0] - Gen.binary_pos(sy, tc * 0.95)[1]).length()
+		var near := await _spawn("Lancer", sy.offset + Vector3(0, 0, 5000.0))
+		var far := await _spawn("Lancer", sy.offset + Vector3(0, 0, Gen.radius_of(sy) * 0.9))
+		_shields_up(near)
+		var hn := _hp(near)
+		var hf := _hp(far)
+		sy.merge_at = arena.match_rules.clock + 1.0
+		await _wait(3.0)
+		var one: bool = ph.stars(sy).size() == 1
+		var p1: Vector3 = Gen.binary_pos(sy, arena.match_rules.clock + 60.0)[0]
+		_check("merger", sep9 < sep0 * 0.6 and one and _hp(near) < hn and _hp(near) <= _hp(far) and p1.length() > 100.0,
+			"separation %d -> %d m at 95%%; merged: one hole %s; near ship %d%% -> %d%%, far %d%% -> %d%%; hole 60 s later %d m from centre" % [sep0, sep9, one, hn, _hp(near), hf, _hp(far), int(p1.length())])
+		_gone(near)
+		_gone(far)
+	# Strange seed: about 7 minutes; hidden until an ally sees it or the star turns.
+	if _want("seed") and int(galaxy.data.teams) > 0:
+		var other := -1
+		for o in galaxy.data.systems:
+			if o.id != sys and not galaxy.is_lone_hole(o.id):
+				other = o.id
+				break
+		var os: Dictionary = galaxy.system(other)
+		ph.seed_system(other, -1)
+		await _wait(1.0)
+		var dur: float = float(ph.seeds[other].dur)
+		var hidden: bool = ph.seed_seen.is_empty()
+		ph.seeds[other].at = arena.match_rules.clock - dur * 0.65
+		await _wait(1.0)
+		var all_seen := true
+		for tm in range(int(galaxy.data.teams)):
+			all_seen = all_seen and ph.seed_seen.has("%d:%d" % [tm, other])
+		_check("strange_seed", dur > 240.0 and dur < 700.0 and hidden and all_seen and "strangelets" in ph.effects(os),
+			"seed in %s (%d km): %.1f min; hidden at first %s; at 65%% every team told %s, strangelet wind %s" % [os.name, int(Gen.radius_of(os) / 500.0), dur / 60.0, hidden, all_seen, "strangelets" in ph.effects(os)])
+		ph.seeds.erase(other)
+	if _want("binary") and st.binary > 0.0 and st.kind == "hole" and not ph.merged(sy):
+		var hs: Array = ph.stars(sy)
+		_check("binary_holes", hs.size() == 2 and (hs[0][0] as Vector3).distance_to(hs[1][0]) > 500.0, "%d holes, %d m apart" % [hs.size(), int((hs[0][0] as Vector3).distance_to(hs[-1][0]))])
+	if _want("wide") and sy.type == "wide_binary":
+		var cf: Dictionary = sy.features.filter(func(f): return f.kind == "companion")[0]
+		var p0: Vector3 = Gen.feature_pos(cf, 0.0)
+		var hs: Array = ph.stars(sy)
+		var c2: Vector3 = hs[-1][0]
+		var s := await _spawn("Dart", c2 + Vector3(0, 0, (float(cf.kill) + float(cf.heat)) * 0.5))
+		await _wait(15.0)
+		_check("second_sun", hs.size() == 2 and p0.distance_to(Gen.feature_pos(cf, 1200.0)) < 1.0 and p0.length() > Gen.radius_of(sy) * 0.45 and (not _ok(s) or _hp(s) < 95),
+			"second sun %d m out, still after 20 min: %s; Dart 15 s in its heat band: %s" % [int(p0.length()), p0.distance_to(Gen.feature_pos(cf, 1200.0)) < 1.0, "%d%%" % _hp(s) if _ok(s) else "destroyed"])
+		_gone(s)
+	if _want("wind") and ("wind" in t.effects or "push" in t.effects or "pull" in t.effects):
+		# Away from any companion star (its own pull would confound this).
+		var away := Vector3(0, 0, 1)
+		for f in sy.features:
+			if f.kind == "companion":
+				away = -Gen.feature_pos(f, arena.match_rules.clock).normalized()
+		var s := await _spawn("Lancer", sy.offset + away * (maxf(st.heat, 2000.0) + 2500.0), false)
+		var d0: float = (s.global_position - sy.offset).length()
+		await _wait(10.0)
+		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else -1.0
+		var want_out: bool = "pull" not in t.effects
+		_check("drift", (d1 > d0 + 3.0) if want_out else (d1 < d0 - 3.0 or d1 < 0.0), "unpowered Lancer 10 s: %d m -> %d m from the centre (%s)" % [int(d0), int(d1), "outward" if want_out else "inward"])
+		_gone(s)
+
+	for fi in sy.features.size():
+		var f: Dictionary = sy.features[fi]
+		var fp: Vector3 = sy.offset + Gen.feature_pos(f, arena.match_rules.clock)
+		match f.kind:
+			"ion_storm":
+				if not _want("storm"):
+					continue
+				var s := await _spawn("Lancer", fp)
+				var ions := 0
+				for k in 30:
+					if not _ok(s):
+						break
+					_hold[s.ship_id] = Vector3.ZERO
+					s.global_position = sy.offset + Gen.feature_pos(f, arena.match_rules.clock)
+					await _wait(1.0)
+					for v in s.ion_t:
+						if v > 0.0:
+							ions += 1
+							break
+				_check("storm", ions >= 5, "Lancer 30 s in an ion storm: %d of 30 s with a part switched off, hull %d%%" % [ions, _hp(s)])
+				_gone(s)
+			"strangelet":
+				if not _want("strange") or _strange_done:
+					continue
+				_strange_done = true
+				# Shielded and flying into the flux with a shield ahead: no contact.
+				ph.bench_no_wind = true
+				var s := await _spawn("Lancer", fp)
+				_shields_up(s)
+				var arc := _front_arc(s)
+				var sh0: float = s.shield_hp if _ok(s) else 0.0
+				var drained := 0.0
+				for k in 10:
+					if not _ok(s) or arc < 0:
+						break
+					var fwd: Vector3 = (s.global_transform.basis * s.arc_dir(arc)).normalized()
+					_hold[s.ship_id] = fwd * 30.0
+					s.global_position = sy.offset + Gen.feature_pos(f, arena.match_rules.clock)
+					var before: float = s.shield_arc_hp[arc]
+					await _wait(1.0)
+					drained += maxf(before - s.shield_arc_hp[arc], 0.0)
+				var rot: Array = range(int(s.get_meta("strange_hits", 0))) if _ok(s) else ["dead"]
+				_check("strange_shield", arc >= 0 and rot.is_empty() and drained > 50.0, "Lancer 10 s in strangelets behind a shield: %d parts rotting, shield took %d HP (shield %d at start)" % [rot.size(), drained, sh0])
+				_gone(s)
+				# Same cloud, shields knocked out: parts convert.
+				s = await _spawn("Lancer", fp)
+				_bare[s.ship_id] = true
+				for k in 20:
+					if not _ok(s):
+						break
+					s.global_position = sy.offset + Gen.feature_pos(f, arena.match_rules.clock)
+					await _wait(1.0)
+				rot = range(int(s.get_meta("strange_hits", 0))) if _ok(s) else ["dead"]
+				_bare.erase(s.ship_id)
+				_check("strange_bare", rot.size() > 0, "Lancer 20 s in strangelets, shields down: %d parts touched, hull %d%%" % [rot.size(), _hp(s)])
+				_gone(s)
+				ph.bench_no_wind = false
+				# Carried strange matter: contained while a shield is up, eats the hold when none is.
+				var hauler := _shield_hauler()
+				ph.bench_no_wind = true
+				s = await _spawn(hauler, sy.offset + Vector3(0, 0, Gen.radius_of(sy) * 0.7))
+				_shields_up(s)
+				var put := 0.0
+				if _ok(s) and Storage.current != null:
+					# Not an economy item yet (economy thread): write the hold directly.
+					Storage.current.store(s.ship_id)["strange_matter"] = 40.0
+					put = Storage.current.count(s, "strange_matter")
+				var sh_a: float = Array(s.shield_arc_hp).reduce(func(x, y): return x + y, 0.0) if _ok(s) else 0.0
+				await _wait(10.0)
+				var held: bool = _ok(s) and float(s.get_meta("contain_paid", 0.0)) > 0.0
+				var rot_up: Array = range(int(s.get_meta("contain_hits", 0))) if _ok(s) else ["dead"]
+				if _ok(s):
+					_bare[s.ship_id] = true
+				await _wait(30.0)
+				if _ok(s):
+					_bare.erase(s.ship_id)
+				var rot_dn: Array = range(int(s.get_meta("contain_hits", 0))) if _ok(s) else ["doomed"]
+				_check("strange_hold", put > 0.0 and rot_up.is_empty() and rot_dn.size() > 0, "%s holding %d strange matter: shield paid upkeep %s, %d cargo parts rotting with shields, %d after 30 s without" % [hauler, put, held, rot_up.size(), rot_dn.size()])
+				_gone(s)
+			"antimatter":
+				if not _want("antimatter"):
+					continue
+				var s := await _spawn("Lancer", fp + Vector3(250, 0, 0))
+				var h0 := _hp(s)
+				var body: Array = []
+				for b in ph.bodies_near(fp):
+					if b[3] == "antimatter":
+						body = b
+				ph.body_shot(body, fp)
+				await _wait(1.0)
+				_check("antimatter", _hp(s) < h0 - 10, "Lancer 250 m from a shot antimatter knot: %d%% -> %d%%" % [h0, _hp(s)])
+				_gone(s)
+			"cosmic_string":
+				if not _want("string"):
+					continue
+				var mid: Vector3 = sy.offset + f.pos
+				var across: Vector3 = (f.b - f.a).normalized().cross(Vector3.UP)
+				var s := await _spawn("Lancer", mid + across * 60.0, false)
+				var n0 := _parts(s)
+				_hold[s.ship_id] = -across * 25.0
+				await _wait(6.0)
+				_check("string", _parts(s) < n0, "Lancer crossing a cosmic string: parts %d -> %d" % [n0, _parts(s)])
+				_gone(s)
+			"radiation", "radiation_belt":
+				pass
+	print("VARIETY BENCH DONE %d/%d" % [passed, total])
+	get_tree().quit(0 if passed == total else 1)
+
+
+## Forces a timed event soon and compares a ship in the open with one in a
+## planet's shadow (flares) or just counts what happened.
+func _event_check(sy: Dictionary, kind: String, name: String) -> void:
+	ph.bench_no_wind = kind == "sburst"
+	var open_s := await _spawn("Lancer", sy.offset + Vector3(0, 0, Gen.star_reach(sy) + 3000.0))
+	_shields_up(open_s)
+	var shade: Node = null
+	if kind in ["flare", "nova", "lbv", "sburst"] and not sy.planets.is_empty():
+		var p: Array = sy.planets[0]
+		var behind: Vector3 = Vector3(p[0]) + Vector3(p[0]).normalized() * (float(p[1]) + 150.0)
+		shade = await _spawn("Lancer", sy.offset + behind)
+		_shields_up(shade)
+	await _wait(1.0)
+	var key := "%d:%s" % [sy.id, kind]
+	ph._events[key] = {"next": arena.match_rules.clock + 2.0, "warned": true}
+	var h_open := _hp(open_s)
+	var h_shade := _hp(shade)
+	var sh_open: float = open_s.shield_hp if _ok(open_s) else 0.0
+	await _wait(4.0)
+	var ions := 0
+	var shields := 0.0
+	if _ok(open_s):
+		shields = open_s.shield_hp
+		for v in open_s.ion_t:
+			if v > 0.0:
+				ions += 1
+	match kind:
+		"flare", "nova", "lbv":
+			var shade_ok: bool = shade == null or _hp(shade) >= h_shade
+			_check(name, (ions > 0 or _hp(open_s) < h_open) and shields <= 0.0 and shade_ok, "flare: open ship %d%% -> %d%%, %d parts off, shields %d; shaded ship %d%% -> %d%%" % [h_open, _hp(open_s), ions, int(shields), h_shade, _hp(shade)])
+		"sburst":
+			var rot: Array = open_s.get_meta("strange", []) if _ok(open_s) else []
+			var srot: Array = shade.get_meta("strange", []) if _ok(shade) else []
+			_check(name, (sh_open - shields > 100.0 or rot.size() > 0) and srot.is_empty(), "strangelet burst: open ship shield %d -> %d, %d parts converting; shaded ship %d converting" % [sh_open, shields, rot.size(), srot.size()])
+		"quake":
+			_check(name, ions >= 3, "quake: %d parts switched off" % ions)
+		"erupt":
+			var econ = arena.economy
+			var n: int = econ.drift.items.size() if econ else 0
+			_check(name, n > 0, "eruption: %d free pickups scattered" % n)
+	_gone(open_s)
+	_gone(shade)
+	ph.bench_no_wind = false
