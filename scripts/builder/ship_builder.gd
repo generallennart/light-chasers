@@ -2086,7 +2086,10 @@ func _build_ui() -> void:
 	_stats.add_theme_font_size_override("normal_font_size", 13)
 	rbox.add_child(_stats)
 	var paint_title := _title(rbox, "PAINT  (inside your team colour)")
-	var prow := HBoxContainer.new()
+	# Flow row: wraps the pattern buttons under the shades on narrow panels
+	# instead of clipping them (QA round 6, 1366x768).
+	var prow := HFlowContainer.new()
+	prow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rbox.add_child(prow)
 	for i in DesignLib.PAINT_SHADES.size():
 		var b := Button.new()
@@ -2420,9 +2423,18 @@ func _relayout() -> void:
 	if build3d:
 		_vp3d_box.offset_top = _ed.offset_top
 		_vp3d_box.offset_bottom = _ed.offset_bottom
+	else:
+		# Short laptop screens: a smaller preview keeps CHECKS and PAINT in
+		# view without scrolling (QA round 6, 1366x768).
+		_vp3d_box.custom_minimum_size = Vector2(360, 250.0 if vs.y >= 850.0 else 180.0)
 	_side.queue_redraw()
 	_ed.queue_redraw()
 	_layout_busy = false
+
+
+## "1 crew seat", "2 crew seats".
+func _count(n: int, one: String, many := "") -> String:
+	return "%d %s" % [n, one if n == 1 else (many if many != "" else one + "s")]
 
 
 func _say(t: String) -> void:
@@ -2471,9 +2483,10 @@ func _refresh_info() -> void:
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):
 			guns.append("[color=#%s]%s[/color]: %s" % [SEAT_COLORS[s].to_html(false), DesignLib.SEAT_NAMES[s], ", ".join(st.guns[s].map(func(g): return _pname(g).to_lower()))])
-	_stats.text = "%.0f m long, %.0f m wide, %d cells, %d crew seats\nValue [b]%d[/b]   %d doors, %d deck hatches%s\n%s" % [
-		st.length_m, st.width_m, st.tiles, st.seats.size(), st.value, st.doors, st.hatches,
-		("   %d ghost parts" % st.ghosts) if st.ghosts > 0 else "", "\n".join(guns) if guns else "No weapons"]
+	_stats.text = "%.0f m long, %.0f m wide, %s, %s\nValue [b]%d[/b]   %s, %s%s\n%s" % [
+		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), st.value,
+		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
+		("   " + _count(st.ghosts, "ghost part")) if st.ghosts > 0 else "", "\n".join(guns) if guns else "No weapons"]
 	_cp_label.text = "Command Points: needs %d CP, full crew gives %d" % [st.cp_cost, st.cp_supply]
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost

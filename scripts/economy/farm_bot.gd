@@ -111,6 +111,11 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 
 ## Simple flight toward a point, stopping at `stop` metres.
 static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictionary:
+	if arena.get("galaxy") and arena.galaxy.has_method("nav_local"):
+		var nav: Vector3 = arena.galaxy.nav_local(ship.global_position, dest)
+		if nav != dest:
+			dest = nav
+			stop = 0.0   # tangled space: fly into the throat
 	var to: Vector3 = dest - ship.global_position
 	var dist := to.length()
 	var local: Vector3 = (ship.global_basis.inverse() * to).normalized()

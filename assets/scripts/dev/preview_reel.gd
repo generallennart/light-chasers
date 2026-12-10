@@ -83,8 +83,38 @@ func _mark(p: Vector3, radius: float, heavy := false) -> void:
 				best = sh
 	if best:
 		HullDamage.of(best).add_hit(p, radius)
+		_wear(best, p, 2 if heavy else 1)
 	if heavy:
 		ArtFx.chunks(fx, p, 6, 9.0, 0.35, 2.5, ArtFx._shards())
+
+
+## Same two stages as the game: hits wear the part they land on; worn
+## through, it is destroyed, flies off burning and leaves a hole (G pack-3:
+## "some of the tiles hit should have broken off").
+var _wear_n: Dictionary = {}
+var _fx_root: Node3D:   # ships throw their shards here (CombatShip._shed_shard)
+	get:
+		return fx
+
+
+func _wear(sh: Node3D, p: Vector3, amount: int) -> void:
+	var local: Vector3 = sh.global_transform.affine_inverse() * p
+	var best := -1
+	var bd: float = sh.CELL * 1.6
+	for i in sh.cells.size():
+		if sh.ghost[i] or Defs.family(sh.types[i]) in ["helm", "bridge", "command", "reactor"]:
+			continue
+		var d: float = sh.cell_pos(i).distance_to(local)
+		if d < bd:
+			bd = d
+			best = i
+	if best < 0:
+		return
+	var key := Vector2i(sh.get_instance_id(), best)
+	_wear_n[key] = int(_wear_n.get(key, 0)) + amount
+	if _wear_n[key] >= 4:
+		sh.arena_node = self
+		sh._destroy_part(best)
 
 
 func at(time: float, f: Callable) -> void:
@@ -106,7 +136,21 @@ func fire(time: float, weapon: String, col: Color, a: Vector3, b: Vector3, speed
 			ArtFx.rocket_exhaust(n, big)
 		ArtFx.weapon_fired(fx, null, weapon, a, dir, big)
 		Sfx.weapon(weapon, a, 2.0 if col == Color("fffbe8") else 0.0)
-		shots.append({"node": n, "a": a, "b": b, "t0": t, "dur": a.distance_to(b) / speed, "hit": hit}))
+		# Same rule as the game (arena.visual_stop): the shot ends on the
+		# hull face it reaches first, never inside the part it was aimed at,
+		# and the mesh trails behind its nose.
+		var stop := b
+		var best := INF
+		for sh in [blue, red]:
+			if sh == null or not is_instance_valid(sh) or not sh.has_method("hull_entry"):
+				continue
+			var e = sh.hull_entry(a, b + dir * sh.CELL * 3.0)
+			if e != null and a.distance_to(e) < best:
+				best = a.distance_to(e)
+				stop = e
+		var tip: float = n.get_aabb().size.y * 0.5
+		shots.append({"node": n, "a": a, "b": stop, "t0": t, "dur": a.distance_to(stop) / speed, "hit": hit,
+			"tip": tip, "tip0": tip, "dir": dir, "speed": speed}))
 
 
 func _process(delta: float) -> void:
@@ -117,11 +161,19 @@ func _process(delta: float) -> void:
 	var keep := []
 	for s in shots:
 		var k: float = (t - s.t0) / s.dur
-		if k >= 1.0:
-			s.node.queue_free()
+		if k >= 1.0 and not s.has("landed"):
+			s["landed"] = true
 			(s.hit as Callable).call(s.b)
-			continue
-		s.node.global_position = (s.a as Vector3).lerp(s.b, k)
+		if s.has("landed"):
+			# Nose stays on the hull; the tail runs in and is gone.
+			s.tip = maxf(0.0, s.tip - maxf(s.speed, 60.0) * delta)
+			if s.tip <= 0.05:
+				s.node.queue_free()
+				continue
+		var nose: Vector3 = (s.a as Vector3).lerp(s.b, minf(k, 1.0))
+		s.node.global_position = nose - s.dir * s.tip
+		if s.tip0 > 0.01:
+			s.node.scale = Vector3(1.0, maxf(0.02, s.tip / s.tip0), 1.0)
 		keep.append(s)
 	shots = keep
 	if cam_path.is_valid():

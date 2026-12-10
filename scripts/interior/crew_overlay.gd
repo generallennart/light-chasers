@@ -408,10 +408,13 @@ func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
 
 
 func _bolt(c: Vector2, r: float, col: Color) -> void:
-	# Two triangles (the 6-point outline failed to triangulate at small
-	# sizes: "Invalid polygon data", QA r3).
-	draw_colored_polygon(PackedVector2Array([c + Vector2(0.25, -1.0) * r, c + Vector2(-0.55, 0.2) * r, c + Vector2(0.1, 0.2) * r]), col)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(-0.1, -0.2) * r, c + Vector2(0.55, -0.2) * r, c + Vector2(-0.25, 1.0) * r]), col)
+	# Two triangles drawn as primitives: no triangulation, so they never fail
+	# ("Invalid polygon data" at tiny or NaN sizes, QA r3 and r5).
+	if not (r > 0.5) or not c.is_finite():
+		return
+	var cols := PackedColorArray([col, col, col])
+	draw_primitive(PackedVector2Array([c + Vector2(0.25, -1.0) * r, c + Vector2(-0.55, 0.2) * r, c + Vector2(0.1, 0.2) * r]), cols, PackedVector2Array())
+	draw_primitive(PackedVector2Array([c + Vector2(-0.1, -0.2) * r, c + Vector2(0.55, -0.2) * r, c + Vector2(-0.25, 1.0) * r]), cols, PackedVector2Array())
 
 
 func _shell(c: Vector2, col: Color) -> void:

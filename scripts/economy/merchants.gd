@@ -17,6 +17,7 @@ extends RefCounted
 ## Host-authoritative. Clients see stations, prices and contracts in the
 ## economy snapshot ("merchants") and trade through Economy RPCs.
 
+const RARE_PREMIUM := 1.8         # rare matter sells far above its value (G: pays off hugely)
 const DOCK_RANGE := 260.0          # metres from the station centre
 const SELL_SHARE := 0.75           # a station pays 75% of value...
 const BUY_MARKUP := 1.30           # ...and charges 130%
@@ -32,7 +33,7 @@ const BOUNTY_PER_PIRATE := 120.0
 const BOUNTY_RANGE := 1500.0       # nearest team ship this close gets the credit
 
 ## What stations trade, and in what step (one button press).
-const GOODS := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket"]
+const GOODS := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket", "heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]
 const MATERIALS := ["ferrite", "volatiles"]
 
 var econ: Node
@@ -88,6 +89,8 @@ func _factor(st: Dictionary, kind: String) -> float:
 		f = CHEAP_FACTOR
 	if Items.is_ore(kind):
 		f *= ORE_SHARE
+	if Items.is_rare(kind):
+		f *= RARE_PREMIUM
 	return f
 
 
@@ -110,8 +113,8 @@ func sell_price(k: int, kind: String) -> float:
 
 ## Scrip a station charges for one unit (no ore for sale).
 func buy_price(k: int, kind: String) -> float:
-	if Items.is_ore(kind):
-		return 0.0
+	if Items.is_ore(kind) or Items.is_rare(kind):
+		return 0.0   # no ore and no rare matter for sale: you find it
 	var st: Dictionary = stations[k]
 	var f := _factor(st, kind)
 	# Its wanted material is scarce there: it sells it dear, the cheap one cheap.
@@ -138,7 +141,7 @@ func sell(ship: Node, kind: String, n: float) -> float:
 ## allow. Returns units bought.
 func buy(ship: Node, kind: String, n: float) -> float:
 	var k := docked(ship)
-	if k < 0 or not kind in GOODS or Items.is_ore(kind):
+	if k < 0 or not kind in GOODS or Items.is_ore(kind) or Items.is_rare(kind):
 		return 0.0
 	var price := buy_price(k, kind)
 	if price <= 0.0:

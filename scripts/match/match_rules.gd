@@ -79,6 +79,7 @@ func setup_host() -> void:
 		stats[t] = {"ships_lost": 0, "value_lost": 0, "cores_taken": 0, "cores_delivered": 0, "kills": 0}
 		_next_reveal[t] = 0.0
 	_spawn_teams()
+	_lab_start()
 	_started = true
 
 
@@ -156,6 +157,32 @@ func _spawn_teams() -> void:
 			parked.append(id)
 		_lay_out(parked, op, inward, side, base_r, -1.0)
 		arena.log_event("team_spawned", {"team": t, "system": galaxy.system(sys).name, "ships": per_team, "spares": n_spare})
+
+
+## Test lab "Where: start in <type>" (settings lab_start, CLI --lab-start=TYPE):
+## team 0's flying ships start just inside a jump gate of that system.
+func _lab_start() -> void:
+	var want := str(Net.settings.get("lab_start", ""))
+	if want == "":
+		return
+	for sy in galaxy.data.systems:
+		if sy.type != want or sy.links.is_empty():
+			continue
+		var from: int = sy.links[0]
+		var gate: Vector3 = galaxy.jump_point(sy.id, from)
+		var inward: Vector3 = (sy.offset - gate).normalized()
+		var side := inward.cross(Vector3.UP).normalized()
+		var k := 0
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.team != 0 or spares.has(id) or MatchRules.is_base(s):
+				continue
+			s.global_position = gate + inward * Galaxy.JUMP_ARRIVE_IN + side * (k - 1) * 90.0
+			s.look_at(s.global_position + inward, Vector3.UP)
+			s.velocity = Vector3.ZERO
+			k += 1
+		arena.log_event("lab_start", {"system": sy.name, "type": want, "ships": k})
+		return
 
 
 ## Puts a row of freshly spawned ships beside the Outpost (dir 1 in front,
@@ -264,6 +291,10 @@ func before_simulate(s: Node, delta: float) -> void:
 				s.inputs[seat] = Bot.think(s, seat, arena)
 		s.velocity = Vector3.ZERO
 		s.ang_velocity = Vector3.ZERO
+		return
+	if s.has_meta("steer_to"):
+		# Benches and tests: fly there like a bot (tangled space included).
+		_steer(s, s.get_meta("steer_to"), 50.0)
 		return
 	if s.team == PIRATE_TEAM:
 		arena.get_node("Pirates").navigate(s)
@@ -898,7 +929,7 @@ func _scout_dest(s: Node) -> Dictionary:
 	if best < 0:
 		# All seen: watch the middle of a neutral system next to an enemy home.
 		for sy in galaxy.data.systems:
-			if sy.homes.is_empty():
+			if sy.homes.is_empty() and not galaxy.no_entry(sy.id):
 				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id))}
 		return {}
 	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id))}
@@ -935,6 +966,14 @@ func _raid_ready(t: int, prev: String) -> bool:
 
 ## Helm input toward a point, like Bot.think's helm but to a place.
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
+	var cruise_min := 1500.0
+	if galaxy:
+		var nav: Vector3 = galaxy.nav_local(s.global_position, dest)
+		if nav != dest:
+			dest = nav
+			stop = 0.0   # a throat: fly straight into it
+		if galaxy.system(galaxy.system_of(s.global_position)).has("tangle"):
+			cruise_min = 300.0   # hollows are small: cruise between throats
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
 	var volley = s.inputs.get("helm", {}).get("volley", 0)
@@ -954,7 +993,7 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			move.z = -0.3
 			break
 	# Long legs: cruise like a player holding Space (it drops near enemies).
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > 1500.0 and local.z < -0.9}
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > cruise_min and local.z < -0.9}
 
 
 # --- Benchmark: --vault-bench=DESIGN:N[,DESIGN:N] -------------------------------
@@ -1111,6 +1150,32 @@ func run_galaxy_test() -> void:
 	if b0 == null or b1 == null or not has_vault(b0) or not has_vault(b1):
 		return fail.call("bases or vaults missing")
 	print("galaxy: %d systems, homes %s / %s" % [galaxy.system_count(), galaxy.system(galaxy.home_system(0)).name, galaxy.system(galaxy.home_system(1)).name])
+	# 0) Jump arrivals never touch an asteroid (QA 2026-12-10: arrivals crashed).
+	# Checked over many seeds' worth of arrival jitter at every gate.
+	var blocked := 0
+	for sy in galaxy.data.systems:
+		for from in sy.links:
+			var gate: Vector3 = galaxy.jump_point(sy.id, from)
+			var inward: Vector3 = (sy.offset - gate).normalized()
+			var side: Vector3 = inward.cross(Vector3.UP).normalized()
+			for k in 20:
+				var want: Vector3 = gate + inward * Galaxy.JUMP_ARRIVE_IN + side * randf_range(-120.0, 120.0)
+				var p: Vector3 = galaxy._clear_arrival(want, inward, side, 12.0)
+				for rk in arena.rocks_near(p):
+					if p.distance_to(rk[0]) < rk[1] + 12.0:
+						blocked += 1
+	if blocked > 0:
+		return fail.call("%d jump arrivals inside an asteroid" % blocked)
+	print("galaxy: jump arrivals clear of rocks")
+	# Bot/pirate routes never pass into a no-entry system (lone black holes).
+	var holes := 0
+	for a in galaxy.data.systems:
+		holes += 1 if galaxy.no_entry(a.id) else 0
+		for b in galaxy.data.systems:
+			for hop in galaxy.route(a.id, b.id):
+				if galaxy.no_entry(hop):
+					return fail.call("route %s -> %s enters a lone black hole" % [a.name, b.name])
+	print("galaxy: routes avoid %d no-entry systems" % holes)
 	# A team-0 ship (not a spare).
 	var ship = null
 	for id in arena.ships:
@@ -1123,6 +1188,10 @@ func run_galaxy_test() -> void:
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.system_of(ship.global_position)
 	var to: int = galaxy.system(here).links[0]
+	for l in galaxy.system(here).links:
+		if not galaxy.no_entry(l):
+			to = l
+			break
 	ship.global_position = galaxy.jump_point(here, to) + Vector3(50, 0, 0)
 	ship.velocity = Vector3.ZERO
 	var why: String = galaxy.jump_allowed(ship)

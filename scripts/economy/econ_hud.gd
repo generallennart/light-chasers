@@ -97,6 +97,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	queue_redraw()
+	# Big panels over the view (shipyard, trade): the HUD keeps its header clear.
+	var modal := Rect2()
+	for c in [_yard, _panel]:
+		if c != null and c.is_visible_in_tree():
+			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
+	Clarity.modal_rect = modal
 	if _panel.visible:
 		_panel_clock += delta
 		if _panel_clock > 0.5:
@@ -126,6 +132,10 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		grid.add_child(hl)
 	for kind in Merchants.GOODS:
 		var have: float = held.get(kind, 0.0)
+		if Items.is_rare(kind) and have < 1.0:
+			continue   # rare matter only shows when you bring some
+		if not prices.has(kind):
+			continue
 		var bp: float = prices[kind][0]
 		var sp: float = prices[kind][1]
 		var name := Label.new()
@@ -216,6 +226,25 @@ func _kind_icon(at: Vector2, kind: String, size: float) -> void:
 		"battery":
 			draw_rect(Rect2(at + Vector2(-h * 0.5, -h * 0.7), Vector2(h, h * 1.6)), col, false, 1.5)
 			draw_rect(Rect2(at + Vector2(-h * 0.5, 0), Vector2(h, h * 0.9)), col)
+		"diamond":
+			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.8, 0), at + Vector2(0, h), at + Vector2(-h * 0.8, 0)]), col)
+		"hexagon":
+			var hp := PackedVector2Array()
+			for k in 6:
+				hp.append(at + Vector2.from_angle(k * TAU / 6.0) * h * 0.9)
+			draw_colored_polygon(hp, col)
+		"star":
+			var sp := PackedVector2Array()
+			for k in 10:
+				sp.append(at + Vector2.from_angle(-PI / 2 + k * TAU / 10.0) * h * (0.95 if k % 2 == 0 else 0.42))
+			draw_colored_polygon(sp, col)
+		"ring":
+			draw_arc(at, h * 0.7, 0.0, TAU, 18, col, 2.5)
+		"cross":
+			draw_line(at + Vector2(-h, 0), at + Vector2(h, 0), col, 3.0)
+			draw_line(at + Vector2(0, -h), at + Vector2(0, h), col, 3.0)
+		"triangle":
+			draw_colored_polygon(PackedVector2Array([at + Vector2(0, h), at + Vector2(h, -h * 0.7), at + Vector2(-h, -h * 0.7)]), col)
 		_:
 			draw_circle(at, h * 0.7, col)
 

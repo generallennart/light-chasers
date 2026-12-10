@@ -20,10 +20,23 @@ const KINDS := {
 	"rocket":        {"name": "rockets",       "per_square": 2,  "per_hand": 1,  "shape": "rocket",  "color": Color("e0e0e0"), "value": 15.0},
 	"battery":       {"name": "battery",       "per_square": 2,  "per_hand": 1,  "shape": "battery", "color": Color("56b4e9"), "value": 0.0},
 	"core":          {"name": "Core",          "per_square": 1,  "per_hand": 1,  "shape": "star",    "color": Color("cc79a7"), "value": 0.0},
+	# Rare matter from exotic systems (galaxy catalogue, G 2026-12-10: rare
+	# matter pays off hugely in money and overpowered tech). Dense: few per
+	# square. Exchanges buy it dear and never sell it. Values are knobs.
+	"heavy_metals":     {"name": "Heavy metals",     "per_square": 5, "per_hand": 2, "shape": "diamond",  "color": Color("e0b84a"), "value": 12.0, "rare": true},
+	"neutronium":       {"name": "Neutronium",       "per_square": 4, "per_hand": 1, "shape": "hexagon",  "color": Color("9fb4c8"), "value": 20.0, "rare": true},
+	"exotics":          {"name": "Exotic matter",    "per_square": 4, "per_hand": 1, "shape": "star",     "color": Color("cc79a7"), "value": 30.0, "rare": true},
+	"axion_condensate": {"name": "Axion condensate", "per_square": 3, "per_hand": 1, "shape": "ring",     "color": Color("8fd0ff"), "value": 45.0, "rare": true},
+	"antimatter":       {"name": "Antimatter",       "per_square": 2, "per_hand": 1, "shape": "cross",    "color": Color("f0f0f0"), "value": 60.0, "rare": true},
+	# Needs a raised shield while it is aboard, or it eats the hold (galaxy).
+	"strange_matter":   {"name": "Strange matter",   "per_square": 2, "per_hand": 1, "shape": "triangle", "color": Color("b07cff"), "value": 80.0, "rare": true},
 }
 
+const RARE := ["heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]
+
 ## Order squares are filled and listed in (stable for visuals and syncing).
-const ORDER := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket", "battery", "core"]
+const ORDER := ["ferrite", "volatiles", "ferrite_ore", "volatiles_ore", "shell", "rocket", "battery", "core",
+	"heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]
 
 ## Storage squares per 2 m cargo cell (builder's Defs.SQUARES_PER_CELL). Was 4 per 3 m
 ## cell; at the 2 m unit (4/9 the floor area) a cell holds 2, about the same
@@ -50,6 +63,10 @@ static func ore(material: String) -> String:
 ## The material an item is made of ("" for shells, batteries ...).
 static func material(kind: String) -> String:
 	return str(KINDS.get(kind, {}).get("material", ""))
+
+
+static func is_rare(kind: String) -> bool:
+	return bool(KINDS.get(kind, {}).get("rare", false))
 
 
 static func is_ore(kind: String) -> bool:

@@ -5,7 +5,7 @@ shader_type spatial;
 // blocky bands through the smoke in Compatibility (the copy is taken
 // before transparent fx are drawn), so the "distortion" is sold by the
 // rim plus camera shake instead.
-render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
 uniform float progress = 0.0;    // 0..1 over the wave's life
 uniform float strength = 1.0;
