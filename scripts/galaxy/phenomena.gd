@@ -479,29 +479,39 @@ func jet_dirs(s: Dictionary, frac := 0.0) -> Array:
 ## Pulse cruise may not climb here (mass shadow: near a star, planet,
 ## pocket, dust or a nebula's heart), as in No Man's Sky.
 func mass_shadow(pos: Vector3) -> bool:
+	return shadow_why(pos) != ""
+
+
+## What holds pulse cruise back at `pos` ("" = open space): "folded space",
+## "star", "world", "asteroid pocket" or a feature kind.
+func shadow_why(pos: Vector3) -> String:
 	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
 	if s.has("tangle"):
-		return true   # folded space: no pulse cruise (hollows are a few km)
+		return "folded space"   # no pulse cruise (hollows are a few km)
 	var local: Vector3 = pos - s.offset
-	if local.length() < Gen.star_reach(s) * 1.25 + 600.0:
-		return true
+	# Space scale: the shadow reaches as far past the (bigger) body as it
+	# did before, so open space between bodies still pulses.
+	var reach: float = Gen.star_reach(s)
+	if local.length() < reach + reach * 0.25 / maxf(body_k(s), 1.0) + 600.0:
+		return "star"
+	var plk := maxf(Space.planet(str(s.type)), 1.0)
 	for p in s.planets:
-		if local.distance_to(p[0]) < float(p[1]) * 1.5 + 400.0:
-			return true
+		if local.distance_to(p[0]) < float(p[1]) * (1.0 + 0.5 / plk) + 400.0:
+			return "world"
 	for pk in s.pockets:
 		if local.distance_to(pk.pos) < 260.0 + int(pk.count) * 12.0:
-			return true
+			return "asteroid pocket"
 	for f in s.features:
 		if f.kind in ["dust", "dyson_plates", "antimatter", "derelict", "strangelet", "ion_storm"]:
 			var fp := Gen.feature_pos(f, clock())
 			var rr: float = f.radius
 			if f.kind == "dyson_plates":
 				if absf(local.length() - rr) < 900.0:
-					return true
+					return str(f.kind)
 				continue
 			if local.distance_to(fp) < rr + 400.0:
-				return true
-	return false
+				return str(f.kind)
+	return ""
 
 
 ## Cosmic string: pulse runs faster flying along it.

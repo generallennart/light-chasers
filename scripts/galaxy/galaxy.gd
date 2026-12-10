@@ -886,8 +886,11 @@ func cruise_mult(ship: Node) -> float:
 	var now: float = arena._time
 	var last: float = ship.get_meta("pulse_seen", now)
 	ship.set_meta("pulse_seen", now)
-	if phenomena and phenomena.mass_shadow(ship.global_position):
+	var shadow: String = phenomena.shadow_why(ship.global_position) if phenomena else ""
+	if shadow != "":
 		pt = minf(pt, PULSE_SPOOL)
+		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
+			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
 	pt += clampf(now - last, 0.0, 0.1)
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
@@ -896,7 +899,14 @@ func cruise_mult(ship: Node) -> float:
 		m *= phenomena.string_boost(ship)
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
-	m *= Space.of(str(system(system_of(ship.global_position)).type))
+	var sd: Dictionary = system(system_of(ship.global_position))
+	m *= Space.of(str(sd.type))
+	# A star's shadow is ~10x wider since the space rescale: cruise inside it
+	# runs faster with the star's size, so passing a sun still takes seconds.
+	if shadow == "star":
+		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
+	elif shadow == "world":
+		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	return m * env
 
 
