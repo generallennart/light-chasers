@@ -116,8 +116,22 @@ func _plan() -> void:
 		var side := (planet_at - start).cross(Vector3.UP).normalized()
 		mid = planet_at + side * float(best[1]) * 2.6 + Vector3.UP * float(best[1]) * 0.6
 	else:
-		mid = start.rotated(Vector3.UP, 0.8) * 0.6
+		# No worlds: pass the companion star or the first big feature.
 		planet_at = Vector3.ZERO
+		for f in s.features:
+			if f.kind == "companion":
+				planet_at = Gen.feature_pos(f, 1200.0 + secs * 0.3)
+				break
+		if planet_at == Vector3.ZERO:
+			for f in s.features:
+				if (f.pos as Vector3).length() > 100.0:
+					planet_at = f.pos
+					break
+		if planet_at != Vector3.ZERO:
+			var side2 := (planet_at - start).cross(Vector3.UP).normalized()
+			mid = planet_at * 1.15 + side2 * reach * 0.6 + Vector3.UP * reach * 0.25
+		else:
+			mid = start.rotated(Vector3.UP, 0.8) * 0.6
 	var swing := (mid * 0.5).rotated(Vector3.UP, -0.6) + Vector3.UP * reach * 0.3
 	var dive := Vector3(0.5, 0.18, 0.85).normalized().rotated(Vector3.UP, 0.4) * near_r
 	var end := dive.rotated(Vector3.UP, 0.7)

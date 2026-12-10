@@ -416,6 +416,17 @@ func _process(delta: float) -> void:
 		w = clampf(minf(right - 24.0, vp.x * 0.5 - 70.0), 360.0, CARD_W)
 		_card.size = Vector2(w, 0)
 		_card.position = Vector2(12.0, y)
+		# ...and above the ship panel (and any other HUD block below it): if
+		# the band is too short, the card shrinks to fit.
+		var floor_y := vp.y - 12.0
+		for b in _hud_rects():
+			if b.position.y > y and b.position.x < 12.0 + w and b.end.x > 12.0:
+				floor_y = minf(floor_y, b.position.y - 8.0)
+		var hgt := _card.get_combined_minimum_size().y
+		var k := clampf((floor_y - y) / maxf(hgt, 1.0), 0.72, 1.0)
+		_card.scale = Vector2(k, k)
+	else:
+		_card.scale = Vector2.ONE
 	# Clarity keeps its own HUD clear of the card.
 	if _card.visible:
 		Clarity.top_card = _card.get_global_rect()
@@ -562,6 +573,13 @@ func _draw_marker() -> void:
 		var f := get_theme_default_font()
 		var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 		var lp := at - dir * 40.0 - Vector2(tw * 0.5, -6)
+		# Keep the words off HUD panels (ship map, supply strip...): try beside
+		# the arrow, then above or below it.
+		for off in [Vector2.ZERO, Vector2(0, -34), Vector2(0, 34), Vector2(tw * 0.5 + 34.0, 0), Vector2(-tw * 0.5 - 34.0, 0)]:
+			var tr := Rect2(lp + off - Vector2(4, 18), Vector2(tw + 8, 24))
+			if not _under_hud(tr) and rect.encloses(tr):
+				lp += off
+				break
 		_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 6, Color(0, 0, 0, 0.85))
 		_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, C_LOOK)
 
@@ -574,3 +592,20 @@ func _hud_windows() -> Array:
 		_clarity_script = load("res://scripts/clarity/clarity.gd")
 	var w = _clarity_script.get("card_windows") if _clarity_script else null
 	return w if w is Array else []
+
+
+## Clarity's HUD panel rects this frame, without our own card.
+func _hud_rects() -> Array:
+	var out := []
+	var mine := _card.get_global_rect() if _card else Rect2()
+	for b in Clarity.hud_blocks:
+		if not (b as Rect2).is_equal_approx(mine) and not mine.encloses(b as Rect2):
+			out.append(b)
+	return out
+
+
+func _under_hud(r: Rect2) -> bool:
+	for b in _hud_rects():
+		if (b as Rect2).intersects(r):
+			return true
+	return false

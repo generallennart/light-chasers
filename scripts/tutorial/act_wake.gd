@@ -253,6 +253,7 @@ func steps() -> Array:
 			"check": func(): return my_ship().hp[_thruster()] >= my_ship().max_hp[_thruster()] * 0.99,
 			"progress": func(): return my_ship().hp[_thruster()] / my_ship().max_hp[_thruster()],
 			"marker": func(): return part_world(my_ship(), _thruster()), "label": "BROKEN THRUSTER",
+			"quiet": ["take_ext"],   # the cabinet is next door: its prompt would contradict the card
 			"hint": "Walk into the room with the wrench sign and keep R held. A destroyed part is rebuilt from the Ferrite in your hold.",
 			"solve": func(): await walk_to(my_ship(), _thruster()); await hold(Keybinds.key("fix"), 12.0), "limit": 30.0},
 		{"id": "ext", "text": "Fire in the cargo room! Take the **extinguisher** from the red cabinet: {USE}.",
