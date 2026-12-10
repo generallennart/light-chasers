@@ -144,6 +144,11 @@ func _ready() -> void:
 			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
 		if a.begins_with("--storm-bench=") and match_rules:
 			match_rules.run_storm_bench(a.trim_prefix("--storm-bench="))
+		if a.begins_with("--variety-bench") and match_rules:
+			var vb: Node = load("res://scripts/dev/variety_bench.gd").new()
+			vb.arena = self
+			vb.only = a.trim_prefix("--variety-bench").trim_prefix("=")
+			add_child(vb)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
 	if "--systems-test" in OS.get_cmdline_user_args():
@@ -210,10 +215,21 @@ var _rock_grid_size := -1
 func rocks_near(pos: Vector3) -> Array:
 	if galaxy == null:
 		return rocks
+	var extra: Array = []
+	if galaxy.phenomena:
+		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
+		# shell plates, comets) are not in the grid: checked directly.
+		for i in galaxy.phenomena.movers():
+			if pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+				extra.append(rocks[i])
+		extra.append_array(galaxy.phenomena.bodies_near(pos))
 	if _rock_grid_size != rocks.size():
 		_rock_grid.clear()
 		_rock_grid_size = rocks.size()
-		for rk in rocks:
+		for gi in rocks.size():
+			var rk: Array = rocks[gi]
+			if gi < rock_info.size() and rock_info[gi].get("motion", false):
+				continue   # moving rocks are checked directly (see above)
 			var r: float = rk[1] + ROCK_MARGIN
 			var lo := Vector3i(((rk[0] - Vector3.ONE * r) / ROCK_CELL).floor())
 			var hi := Vector3i(((rk[0] + Vector3.ONE * r) / ROCK_CELL).floor())
@@ -224,7 +240,10 @@ func rocks_near(pos: Vector3) -> Array:
 						if not _rock_grid.has(k):
 							_rock_grid[k] = []
 						_rock_grid[k].append(rk)
-	return _rock_grid.get(Vector3i((pos / ROCK_CELL).floor()), [])
+	var cell: Array = _rock_grid.get(Vector3i((pos / ROCK_CELL).floor()), [])
+	if extra.is_empty():
+		return cell
+	return cell + extra
 
 
 var _world_built := false
@@ -259,7 +278,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=")):
+	if "--galaxy-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -311,6 +330,11 @@ func on_jump(ship: Node, target: int) -> void:
 
 func cruise_mult(ship: Node) -> float:
 	return galaxy.cruise_mult(ship) if galaxy else 1.0
+
+
+## Space itself slows thrust (cold systems, dust, near a black hole).
+func env_thrust_mult(ship: Node) -> float:
+	return galaxy.phenomena.thrust_mult(ship) if galaxy and galaxy.phenomena else 1.0
 
 
 func _make_ship(data: Dictionary) -> Node:
@@ -1752,12 +1776,17 @@ func _physics_process(delta: float) -> void:
 		if match_rules:
 			match_rules.before_simulate(s, delta)
 		s.assign_control()
-		s.simulate(delta, self)
+		# Slow time near a black hole (galaxy): the ship's own clock runs slow
+		# (thrust, reload, recharge); crew walking and input stay normal.
+		var sd := delta
+		if galaxy and galaxy.phenomena:
+			sd = delta * galaxy.phenomena.time_scale(s)
+		s.simulate(sd, self)
 		if match_rules:
 			match_rules.after_simulate(s, delta)
-		Hazards.step(s, delta, self)
-		ShipSystems.step(s, delta, self)
-		Supply.step(s, delta, self)
+		Hazards.step(s, sd, self)
+		ShipSystems.step(s, sd, self)
+		Supply.step(s, sd, self)
 		Supply.pack(s)
 		s.pack_interior()
 		_collide_rocks(s)
@@ -1877,6 +1906,12 @@ func _collide_rocks(s: Node) -> void:
 		var n := away / d
 		s.global_position = rk[0] + n * reach
 		var into: float = -s.velocity.dot(n)
+		if rk.size() > 2 and galaxy and galaxy.phenomena:
+			# A world, star, shell plate or comet: a crash is a disaster (G).
+			if into > 0.0:
+				s.velocity += n * into * 1.2
+			galaxy.phenomena.body_impact(s, rk, into)
+			continue
 		if into > 0.0:
 			s.velocity += n * into * 1.5
 			if into > Defs.ROCK_DAMAGE_SPEED:
@@ -1972,6 +2007,65 @@ func _nearest_enemy(team: int, pos: Vector3) -> int:
 	return best
 
 
+## Strangelet clouds a strange warhead left (host): any ship inside meets
+## strangelets like near a strange star (shield facing them holds, else a
+## part starts converting). Uses the galaxy's rules when there is one.
+var strange_clouds: Array = []
+
+
+func add_strange_cloud(at: Vector3) -> void:
+	strange_clouds.append({"pos": at, "until": _time + Defs.STRANGE_CLOUD_TIME})
+	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME)
+
+
+func _step_strange_clouds(delta: float) -> void:
+	if strange_clouds.is_empty():
+		return
+	var ph = galaxy.get("phenomena") if galaxy else null
+	for c in strange_clouds.duplicate():
+		if _time > float(c.until):
+			strange_clouds.erase(c)
+			continue
+		for id in ships:
+			var s = ships[id]
+			if not s.alive or s.global_position.distance_to(c.pos) > Defs.STRANGE_CLOUD_RADIUS:
+				continue
+			if ph and ph.has_method("_strangelets"):
+				ph._strangelets(s, c.pos, 1.0, delta)
+			else:
+				# No galaxy: shields facing the cloud soak it, else parts suffer.
+				var arc: int = s.shield_arc_for(c.pos, 0.0)
+				if arc >= 0:
+					s.damage_shield(8.0 * delta, arc)
+				elif randf() < 0.3 * delta:
+					var i: int = randi() % s.types.size()
+					s.damage_module(i, 40.0, 0.0, self)
+
+
+@rpc("authority", "call_local", "reliable")
+func _strange_cloud_fx(at: Vector3, r: float, life: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	mi.mesh = sm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.7, 0.53, 1.0, 0.07)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fx_root.add_child(mi)
+	mi.global_position = at
+	var tw := mi.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, life)
+	tw.tween_callback(mi.queue_free)
+
+
 ## Salvage chunks still drifting after breaking off (host): keeps
 ## economy.wrecks[id].pos on the chunk, the same maths as WreckChunk.
 var drifting_wrecks: Array = []
@@ -1991,6 +2085,7 @@ func _step_drifting_wrecks(delta: float) -> void:
 
 func _step_projectiles(delta: float) -> void:
 	_step_drifting_wrecks(delta)
+	_step_strange_clouds(delta)
 	for id in _projectiles.keys():
 		var p: Dictionary = _projectiles[id]
 		var w: Dictionary = Defs.WEAPONS[p.weapon]
@@ -2011,6 +2106,8 @@ func _step_projectiles(delta: float) -> void:
 		for rk in rocks_near(from):
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
+				if rk.size() > 2 and galaxy and galaxy.phenomena:
+					galaxy.phenomena.body_shot(rk, c)
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true

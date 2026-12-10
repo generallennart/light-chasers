@@ -90,7 +90,7 @@ func _ready() -> void:
 		holder.add_child(sub)
 		var cam := Camera3D.new()
 		cam.fov = FOV
-		cam.far = 6000
+		cam.far = 100000   # galaxy scale: stars and worlds 20-40 km away must draw
 		# Opened ships (scanned targets) show their inside, not their hull.
 		cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
 		sub.add_child(cam)
