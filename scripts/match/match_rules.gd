@@ -1111,6 +1111,23 @@ func run_galaxy_test() -> void:
 	if b0 == null or b1 == null or not has_vault(b0) or not has_vault(b1):
 		return fail.call("bases or vaults missing")
 	print("galaxy: %d systems, homes %s / %s" % [galaxy.system_count(), galaxy.system(galaxy.home_system(0)).name, galaxy.system(galaxy.home_system(1)).name])
+	# 0) Jump arrivals never touch an asteroid (QA 2026-12-10: arrivals crashed).
+	# Checked over many seeds' worth of arrival jitter at every gate.
+	var blocked := 0
+	for sy in galaxy.data.systems:
+		for from in sy.links:
+			var gate: Vector3 = galaxy.jump_point(sy.id, from)
+			var inward: Vector3 = (sy.offset - gate).normalized()
+			var side: Vector3 = inward.cross(Vector3.UP).normalized()
+			for k in 20:
+				var want: Vector3 = gate + inward * Galaxy.JUMP_ARRIVE_IN + side * randf_range(-120.0, 120.0)
+				var p: Vector3 = galaxy._clear_arrival(want, inward, side, 12.0)
+				for rk in arena.rocks_near(p):
+					if p.distance_to(rk[0]) < rk[1] + 12.0:
+						blocked += 1
+	if blocked > 0:
+		return fail.call("%d jump arrivals inside an asteroid" % blocked)
+	print("galaxy: jump arrivals clear of rocks")
 	# A team-0 ship (not a spare).
 	var ship = null
 	for id in arena.ships:
