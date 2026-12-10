@@ -502,6 +502,8 @@ func _draw_marker() -> void:
 		else:
 			r = 0.0
 		var tip := s + Vector2(0, -r - 8.0 - 6.0 * pulse)
+		# Ship labels from the HUD keep clear of the ring and its words.
+		Clarity.add_block(Rect2(s - Vector2(maxf(r, 70.0), r + 34.0), Vector2(maxf(r, 70.0) * 2.0, r * 2.0 + 90.0)))
 		_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -16), tip + Vector2(11, -16)]), C_LOOK)
 		if _label != "":
 			var f := get_theme_default_font()
