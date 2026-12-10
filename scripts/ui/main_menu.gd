@@ -583,6 +583,15 @@ func _handle_command_line() -> void:
 			Net.settings.galaxy_seed = int(a.trim_prefix("--seed="))
 		elif a.begins_with("--systems="):
 			Net.settings.systems = clampi(int(a.trim_prefix("--systems=")), 3, 5)
+		elif a.begins_with("--system-types="):
+			# Galaxy variety: force system types by index, e.g. common,blue_giant,common
+			Net.settings.system_types = Array(a.trim_prefix("--system-types=").split(","))
+		elif a.begins_with("--home-type="):
+			Net.settings.home_type = a.trim_prefix("--home-type=")
+		elif a.begins_with("--wormholes="):
+			Net.settings.wormholes = float(a.trim_prefix("--wormholes="))
+		elif a.begins_with("--hostility="):
+			Net.settings.hostility = float(a.trim_prefix("--hostility="))
 		elif a == "--no-economy":
 			Net.settings.economy = false
 			_economy.selected = 1

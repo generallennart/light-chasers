@@ -97,6 +97,9 @@ static func stunned(s: Node, seat: String) -> bool:
 static func speed_mult(s: Node, arena: Node) -> float:
 	if s.cruise and s.jump_charge <= 0.0 and arena.has_method("cruise_mult"):
 		return float(arena.cruise_mult(s))
+	# Space itself (galaxy phenomena): cold, dust, slow time near a black hole.
+	if arena.has_method("env_thrust_mult"):
+		return float(arena.env_thrust_mult(s))
 	return 1.0
 
 

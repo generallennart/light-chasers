@@ -357,13 +357,17 @@ static func populate_rocks(parent: Node, rocks: Array, mood_name := "common", se
 ## A planet you can fly past (galaxy): procedural surface by kind (gas
 ## giant, rocky, ice, lava), an atmosphere limb, and rings on some gas
 ## giants. radius in metres; light_dir = towards the star (world).
-static func planet(radius: float, seed: int, light_dir := Vector3.UP) -> Node3D:
+static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind := -1) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var root := Node3D.new()
 	root.name = "Planet"
 	var kinds := [0, 0, 1, 1, 2, 3]
 	var kind: int = kinds[rng.randi() % kinds.size()]
+	# The galaxy decides what a world is (gas giants are flown into, solid
+	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava.
+	if force_kind >= 0:
+		kind = force_kind
 	var palettes := {
 		0: [[Color("c9a77a"), Color("7a5a3c"), Color("b0623a")], [Color("b8c4cc"), Color("6c7f8f"), Color("3f5a78")], [Color("d8c9a0"), Color("9a8152"), Color("6e4a2e")]],
 		1: [[Color("8a7a5c"), Color("5c5444"), Color("2a4a66")], [Color("7a6650"), Color("4f4438"), Color("3a5a4a")], [Color("9a6a48"), Color("5a3e2c"), Color("2e3e52")]],

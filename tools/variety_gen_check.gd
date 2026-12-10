@@ -1,0 +1,50 @@
+extends SceneTree
+## Generator sweep (thread "Fill the galaxy with varied systems"): many seeds,
+## every type forced at least once; checks placement rules and prints notes.
+## godot --headless --path . -s tools/variety_gen_check.gd
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const ST := preload("res://scripts/galaxy/system_types.gd")
+
+func _init() -> void:
+	var fails := 0
+	var counts := {}
+	var feats := {}
+	var worm := 0
+	for seed in 200:
+		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
+		if seed < ST.T.size():
+			var k: String = ST.T.keys()[seed]
+			settings["system_types"] = [k, k, k, k, k]
+		var g := Gen.generate(seed, settings, 6)
+		if not g.wormholes.is_empty():
+			worm += 1
+		for s in g.systems:
+			counts[s.type] = int(counts.get(s.type, 0)) + 1
+			for f in s.features:
+				feats[f.kind] = int(feats.get(f.kind, 0)) + 1
+			var st := Gen.star_of(s)
+			var reach := Gen.star_reach(s)
+			for p in s.planets:
+				if (p[0] as Vector3).length() - p[1] < reach:
+					print("FAIL seed %d %s planet inside star reach" % [seed, s.type]); fails += 1
+				for to in s.jumps:
+					if (p[0] as Vector3).distance_to(s.jumps[to]) < p[1] + 800.0:
+						print("FAIL seed %d %s planet on a jump gate" % [seed, s.type]); fails += 1
+			for t in s.get("outposts", {}):
+				var o: Vector3 = s.outposts[t]
+				if o.length() < reach + 1000.0 and ST.T[s.type].home:
+					print("FAIL seed %d %s outpost in star reach" % [seed, s.type]); fails += 1
+				for p in s.planets:
+					if o.distance_to(p[0]) < p[1] + 800.0:
+						print("FAIL seed %d %s outpost near planet" % [seed, s.type]); fails += 1
+			for r in s.rocks:
+				if (r[0] as Vector3).length() < st.kill + 200.0:
+					print("FAIL seed %d %s rock in corona" % [seed, s.type]); fails += 1
+			if seed == 1 or seed < ST.T.size() and s.id == 0:
+				var i: Dictionary = s.info
+				print("%-12s %-20s | %s | common %s uncommon %s rare %s (%s) | traders %s | pirates %s | planets %s | hazards %d feats %d" % [s.type, i.type_name, i.tldr, i.common, i.uncommon, i.rare, i.amount, i.traders, i.pirates, i.planets, i.hazards.size(), i.features.size()])
+	print("types rolled: ", counts)
+	print("features: ", feats)
+	print("galaxies with a wormhole: %d / 200" % worm)
+	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
+	quit(1 if fails > 0 else 0)
