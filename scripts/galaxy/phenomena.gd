@@ -899,6 +899,7 @@ func _contain(ship: Node, dt: float) -> void:
 			best = a
 	if best >= 0:
 		ship.shield_arc_hp[best] -= need
+		ship.set_meta("contain_paid", float(ship.get_meta("contain_paid", 0.0)) + need)
 		return
 	if randf() < 0.3 * dt:
 		var bays: Array = []

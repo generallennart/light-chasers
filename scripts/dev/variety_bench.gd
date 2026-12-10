@@ -53,11 +53,13 @@ func _physics_process(_d: float) -> void:
 		if _ok(s):
 			s.helm_manned = true
 			s.crew_aboard = maxi(s.crew_aboard, 4)
+			s.helm_empty_for = 0.0   # the arena may clear helm_manned first: hold systems on
 	for id in _bare:
 		var s = arena.ships.get(id)
 		if _ok(s):
 			for a in s.shield_arc_hp.size():
 				s.shield_arc_hp[a] = 0.0
+				s._arc_delay[a] = 5.0   # no regeneration either
 
 
 func _ok(s) -> bool:
@@ -593,7 +595,7 @@ func _run() -> void:
 					put = Storage.current.count(s, "strange_matter")
 				var sh_a: float = Array(s.shield_arc_hp).reduce(func(x, y): return x + y, 0.0) if _ok(s) else 0.0
 				await _wait(10.0)
-				var held: bool = _ok(s) and Array(s.shield_arc_hp).reduce(func(x, y): return x + y, 0.0) < sh_a
+				var held: bool = _ok(s) and float(s.get_meta("contain_paid", 0.0)) > 0.0
 				var rot_up: Array = range(int(s.get_meta("contain_hits", 0))) if _ok(s) else ["dead"]
 				if _ok(s):
 					_bare[s.ship_id] = true
