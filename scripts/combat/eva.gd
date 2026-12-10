@@ -21,7 +21,10 @@ const SCRAP_TIME := 1.0     # hold E: one load per second
 const FRAME_RANGE := 250.0
 ## PROVISIONAL (with G via vision): may you fly into an ENEMY ship through a
 ## hole blown in it?
-const ENEMY_HOLE_ENTRY := false
+const ENEMY_HOLE_ENTRY := true   # G 2026-12-10: yes ("a horrible idea, although funny")
+## PROVISIONAL, asked of G: may you enter an ENEMY ship by its hatch?
+## "never" / "open_or_broken" / "any".
+const ENEMY_HATCH_ENTRY := "open_or_broken"
 const BLOWN_OUT_SPEED := 4.0  # m/s outward when a cell under you is destroyed  # ships within this carry you along (speed is relative to them)
 
 
@@ -41,9 +44,8 @@ static func hatch_here(s: Node, local: Vector3) -> Variant:
 
 
 ## Ways in for someone of `team`: [{ship, tile, pos, hatch}]. Hatches are
-## for the ship's own team only (G: boarders never come in by a hatch, they
-## need boarding systems). Holes in an ENEMY ship only with the knob below
-## (asked of G; default off). Own ship: any hatch or hole.
+## always open to the ship's own team; to enemies per ENEMY_HATCH_ENTRY.
+## Holes in an enemy ship: yes (G), a horrible idea. Own ship: any hatch or hole.
 static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Array:
 	var out := []
 	for id in arena.ships:
@@ -53,7 +55,7 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Arra
 		for k in s.doors:
 			if not Interior.is_hatch(k):
 				continue
-			if s.team != team:
+			if s.team != team and (ENEMY_HATCH_ENTRY == "never" or (ENEMY_HATCH_ENTRY == "open_or_broken" and s.doors[k] == Interior.DOOR_CLOSED)):
 				continue
 			var p := hatch_outside(s, k)
 			if p.distance_to(near) <= max_d:
