@@ -64,6 +64,13 @@ static func _set_fire(s: Node, t: Vector3i, v: float) -> void:
 static func step(s: Node, delta: float, arena: Node) -> void:
 	if not s.alive:
 		return
+	# No floor, no fire: a hole to space (destroyed pathway) ends fires and
+	# breaches on it.
+	for dict in [s.fires, s.breaches]:
+		if not dict.is_empty():
+			for t in dict.keys():
+				if Interior.severed(s, t):
+					dict.erase(t)
 	# Fire burns what is in the room and creeps into neighbouring rooms.
 	if not s.fires.is_empty():
 		var layout: Dictionary = Interior.tiles(s)
