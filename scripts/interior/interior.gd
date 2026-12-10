@@ -580,7 +580,22 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		return {"do": "", "module": -1, "broken": broken_sink, "hold": false, "text": "The %s is BROKEN: hold {fix} to repair it, then plug the battery in" % module_label(Defs.family(s.types[broken_sink])).get_slice("\n", 0)}
 	if carrying:
 		var n: int = c.get("carry", 0)
-		return {"do": "", "module": -1, "hold": false, "text": ("CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY") + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
+		var head := "CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY"
+		# QA r9: a thruster that wanted it was 1.9 m away, just out of reach,
+		# and the line said nothing about it. Name the nearest one that wants
+		# a battery and that it is a step away.
+		var near_i := -1
+		var near_d := 4.0
+		if s.has_method("cell_sink_wants"):
+			for i in s.cells.size():
+				if s.hp[i] > 0.0 and s.cell_sink_wants(i):
+					var d := _reach_dist(s, local, i)
+					if d < near_d:
+						near_d = d
+						near_i = i
+		if near_i >= 0:
+			return {"do": "", "module": -1, "near": near_i, "hold": false, "text": head + ": the %s wants it, step closer to it (just out of reach) and hold {use}" % module_label(Defs.family(s.types[near_i])).get_slice("\n", 0)}
+		return {"do": "", "module": -1, "hold": false, "text": head + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
