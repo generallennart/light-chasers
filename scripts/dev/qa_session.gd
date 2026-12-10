@@ -318,7 +318,25 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 
 func tile_of_module(s: Node, i: int) -> Vector3i:
 	var t: Vector3i = s.cells[i]
-	return t if Interior.walkable(s, t) else Interior.nearest_walkable(s, t)
+	if Interior.walkable(s, t):
+		return t
+	# Reach is same-deck only: pick the nearest walkable tile on the module's
+	# own deck from which the game says the module is in reach.
+	var best := Vector3i(999, 999, 999)
+	var best_d := INF
+	for k in Interior.tiles(s):
+		if k.y != t.y or not Interior.walkable(s, k):
+			continue
+		var spot := Interior.open_spot(s, k, Interior.tile_center(k))
+		if not Interior.in_reach(s, spot, i):
+			continue
+		var d := Vector3(k - t).length()
+		if d < best_d:
+			best_d = d
+			best = k
+	if best_d < INF:
+		return best
+	return Interior.nearest_walkable(s, t)
 
 
 func nearest_module(s: Node, cond: Callable) -> int:
