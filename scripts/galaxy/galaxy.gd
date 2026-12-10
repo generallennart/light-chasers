@@ -647,7 +647,7 @@ func _process(delta: float) -> void:
 			m[0].visible = not gone
 			if m[0].visible:
 				var cst := Gen.star_of(system(m[1]))
-				PhenomenaArt.update_companion(m[0], f, fp, now, float(cst.heat))
+				PhenomenaArt.update_companion(m[0], f, fp, now, float(cst.heat), _centre_nodes.get(m[1]))
 	for m in _planet_nodes:
 		var p: Array = system(m[1]).planets[m[2]]
 		m[0].position = Gen.planet_pos(p, now)
@@ -1364,6 +1364,14 @@ func _tangle_view() -> void:
 		want = hollow_at(view_system, cam.global_position - s.offset)
 		if want < 0:
 			want = nearest_hollow(view_system, cam.global_position - s.offset)
+	# Art: the curved-hollow look (hyperbolic barrel / spherical ghost).
+	var lens_host: Node = arena if arena else get_parent()
+	if want >= 0 and cam:
+		var lh: Dictionary = s.tangle.hollows[want]
+		var lr: float = (cam.global_position - s.offset).distance_to(lh.pos) / maxf(float(lh.r), 1.0)
+		PhenomenaArt.tangle_lens(lens_host, str(lh.get("curve", "flat")), lr, tangle_tint(lh))
+	elif lens_host:
+		PhenomenaArt.tangle_lens(lens_host, "flat", 0.0)
 	if want == _tangle_fog or (want < 0 and _tangle_fog < 0):
 		return
 	var was := _tangle_fog
@@ -1399,7 +1407,7 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 	for ti in s.tangle.throats.size():
 		var th: Dictionary = s.tangle.throats[ti]
 		var h: Dictionary = s.tangle.hollows[int(th.h)]
-		var mouth: Node3D = PhenomenaArt.anomaly_portal(float(th.r), ti, beacon_throats.has(ti))
+		var mouth: Node3D = PhenomenaArt.anomaly_portal(float(th.r), ti, beacon_throats.has(ti), "stairs" if th.get("exit_only", false) else ("funnel" if th.get("funnel", false) else ""))
 		root.add_child(mouth)
 		mouth.position = th.pos
 		var to_c: Vector3 = (h.pos - th.pos).normalized()

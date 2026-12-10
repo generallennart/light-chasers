@@ -30,7 +30,7 @@ float cells(vec3 p) {
 		vec3 g = vec3(float(x), float(y), float(z));
 		vec3 hh = vec3(h(i + g), h(i + g + 7.1), h(i + g + 3.3));
 		// Each cell centre wanders: the surface boils instead of sliding.
-		vec3 c = g + 0.5 + 0.42 * sin(TIME * 0.35 * churn + 6.2831853 * hh) - f;
+		vec3 c = g + 0.5 + 0.42 * sin(TIME * 1.1 * churn + 6.2831853 * hh) - f;
 		d = min(d, dot(c, c));
 	}
 	return sqrt(d);
@@ -41,7 +41,7 @@ void fragment() {
 	// Limb darkening (Eddington-ish) and a redder rim.
 	float limb = 0.32 + 0.68 * pow(mu, 0.55);
 	vec3 p = o + vec3(seed);
-	float t = TIME * 0.03;
+	float t = TIME * 0.1 * churn;
 	// Warp the cell grid so convection cells come in ragged, uneven sizes.
 	vec3 q = p * cell_scale;
 	vec3 wq = vec3(n3(q * 0.35 + t), n3(q * 0.35 + 11.3 - t), n3(q * 0.35 + 23.7)) - 0.5;
@@ -58,7 +58,7 @@ void fragment() {
 	float fac = smoothstep(0.55, 0.8, large) * (1.0 - mu) * 0.8;   // bright near the limb
 	// Active regions: patches that flare up and calm down again.
 	float act = n3(p * 4.0 + vec3(seed * 3.1));
-	float pulse = 0.5 + 0.5 * sin(TIME * 0.5 + act * 23.0);
+	float pulse = 0.5 + 0.5 * sin(TIME * 1.4 + act * 23.0);
 	float flare = smoothstep(0.72, 0.9, act) * pulse * pulse * flares;
 	float lum = brightness * limb * (0.8 + 0.22 * boil * gran - 0.16 * boil * lanes + 0.18 * (large - 0.5) + fac + 0.45 * flare);
 	lum *= 1.0 - 0.45 * pen - 0.4 * um;

@@ -24,6 +24,7 @@ var jet_cn: Node3D
 var jet_s: Dictionary
 var eye_dir := Vector3(0.62, 0.22, 0.75).normalized()
 var look := ""   # feature kind to frame instead of the centre
+var curve := ""  # --curve=hyperbolic|spherical: Tangled-space hollow look (rho 0.75)
 var sroot: Node3D
 var cam: Camera3D
 var queue: Array = []   # [type, dist]
@@ -41,6 +42,8 @@ func _init() -> void:
 			dists = Array(a.trim_prefix("--dist=").split(",")).map(func(x): return float(x))
 		elif a.begins_with("--seed="):
 			seed_v = int(a.trim_prefix("--seed="))
+		elif a.begins_with("--curve="):
+			curve = a.substr(8)
 		elif a.begins_with("--look="):
 			look = a.trim_prefix("--look=")
 		elif a.begins_with("--orbit="):
@@ -105,7 +108,7 @@ func _build(ty: String, d: float) -> void:
 		sroot.add_child(fn)
 		if f.kind == "companion":
 			fn.position = Gen.feature_pos(f, comp_clock)
-			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat))
+			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat), cn)
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	cam = Camera3D.new()
 	cam.far = 400000.0
@@ -151,6 +154,8 @@ func _build(ty: String, d: float) -> void:
 
 
 func _process(delta: float) -> bool:
+	if curve != "":
+		PhenomenaArt.tangle_lens(root, curve, 0.75)
 	if jet_cn and is_instance_valid(jet_cn):
 		jet_clock += delta
 		PhenomenaArt.set_jets(jet_cn, jet_s, jet_clock, Gen.radius_of(jet_s))
