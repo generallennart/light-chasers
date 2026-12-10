@@ -377,7 +377,16 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cams[i].global_transform = Transform3D(b, centre + b.z * cd)
 		# Clip whatever sits between the camera and this ship (a station
 		# behind a small buoy filled the window with its hull, QA r5).
-		_cams[i].near = maxf(0.05, cd - s.radius * 1.6)
+		# Only the slice around the target: a station wrapped round a small
+		# buoy otherwise fills the window with its hull (QA r5/r6).
+		var crowded := false
+		for oid in arena.ships:
+			var o = arena.ships[oid]
+			if o != s and o.alive and o.global_position.distance_to(s.global_position) < o.radius + s.radius * 3.0 + 20.0:
+				crowded = true
+				break
+		_cams[i].near = maxf(0.05, cd - s.radius * (1.15 if crowded else 1.6))
+		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else 100000.0
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
