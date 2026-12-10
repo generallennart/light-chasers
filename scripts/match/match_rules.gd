@@ -1201,6 +1201,48 @@ func take_galaxy_shots(prefix: String) -> void:
 				s.velocity = Vector3.ZERO
 			break
 		await get_tree().create_timer(6.0).timeout
+	var look := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-centre="):
+			look = a.trim_prefix("--shot-centre=")
+	if look != "":
+		# Look at the first non-home system's centre from DIST metres (variety looks).
+		# Optional ",feature" looks at the first feature of that kind instead.
+		var parts := look.split(",")
+		var dist := float(parts[0])
+		for sy in galaxy.data.systems:
+			if not sy.homes.is_empty():
+				continue
+			var c: Vector3 = sy.offset
+			if parts.size() > 1:
+				for f in sy.features:
+					if f.kind == parts[1]:
+						c = sy.offset + GalaxyGen.feature_pos(f, clock)
+						break
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				s.global_position = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
+				s.look_at(c, Vector3.UP)
+				s.velocity = Vector3.ZERO
+				s.set_meta("shot_hold", s.global_position)
+				print("[shot] looking at %s from %s (%s)" % [c, s.global_position, sy.type])
+			# Own camera: the look check must not depend on the chase view.
+			var eye: Vector3 = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
+			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
+			# Override whatever camera draws, right before each frame is drawn.
+			RenderingServer.frame_pre_draw.connect(func():
+				var vp := get_viewport()
+				var cams: Array = [vp.get_camera_3d()]
+				var split = arena.controller.get("_split") if arena.controller else null
+				if split:
+					cams.append_array(split._cams)
+				for cm in cams:
+					if cm:
+						cm.global_transform = xf
+						cm.far = 120000.0)
+			break
+		await get_tree().create_timer(4.0).timeout
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

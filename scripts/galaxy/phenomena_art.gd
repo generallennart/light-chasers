@@ -113,6 +113,25 @@ static func centre(s: Dictionary) -> Node3D:
 			edge.material_override = mm
 			root.add_child(edge)
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
+			if "jets" in t.effects:
+				for k in 2:
+					var jet := MeshInstance3D.new()
+					jet.name = "Jet%d" % k
+					var jm := CylinderMesh.new()
+					jm.top_radius = 1.0
+					jm.bottom_radius = 0.4
+					jm.height = 1.0
+					jm.radial_segments = 12
+					jm.rings = 1
+					jet.mesh = jm
+					var jmat := ShaderMaterial.new()
+					jmat.shader = CLOUD
+					jmat.set_shader_parameter("tint", Color(0.8, 0.88, 1.0))
+					jmat.set_shader_parameter("density", 0.9)
+					jmat.set_shader_parameter("noise_scale", 3.0)
+					jmat.set_shader_parameter("speed", 1.2)
+					jet.material_override = jmat
+					root.add_child(jet)
 		"white_hole":
 			var core := _star_body({"r": st.r, "kill": st.kill, "heat": st.heat}, Color(0.95, 0.97, 1.0))
 			root.add_child(core)
@@ -253,6 +272,63 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				n.add_child(plate)
 		"lagrange":
 			n.add_child(label("LAGRANGE POCKET", Vector3(0, 200, 0), Color(0.8, 0.85, 0.9)))
+		"companion":
+			# A star losing gas to its compact partner: the gas stream points
+			# at the centre (the galaxy turns it each frame).
+			var col := Color("ffb070")
+			n.add_child(_star_body({"r": f.radius, "kill": f.kill, "heat": f.heat}, col))
+			var stream := MeshInstance3D.new()
+			stream.name = "Stream"
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.35
+			cm.bottom_radius = 1.0
+			cm.height = 1.0
+			cm.radial_segments = 16
+			cm.rings = 1
+			stream.mesh = cm
+			var sm := ShaderMaterial.new()
+			sm.shader = CLOUD
+			sm.set_shader_parameter("tint", col.lerp(Color(1.0, 0.85, 0.7), 0.4))
+			sm.set_shader_parameter("density", 0.4)
+			sm.set_shader_parameter("noise_scale", 5.0)
+			sm.set_shader_parameter("speed", 0.4)
+			stream.material_override = sm
+			n.add_child(stream)
+			var txt := "COMPANION STAR · being eaten" if f.get("doomed", false) else "COMPANION STAR · feeding its partner"
+			n.add_child(label(txt, Vector3(0, f.heat + 120.0, 0), Color(1.0, 0.85, 0.65)))
+		"primordial_bh":
+			# A mountain's mass in an atom's width: black speck, lensing ring.
+			var hole := MeshInstance3D.new()
+			hole.mesh = _sphere_mesh()
+			var hm := StandardMaterial3D.new()
+			hm.albedo_color = Color.BLACK
+			hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			hole.material_override = hm
+			hole.scale = Vector3.ONE * float(f.kill) * 0.6
+			n.add_child(hole)
+			n.add_child(volume(float(f.kill) * 1.6, Color(0.75, 0.8, 1.0), 0.5, {"edge": 5.0, "rings": 2.0, "speed": 0.1}))
+			n.add_child(volume(float(f.radius), Color(0.4, 0.45, 0.6), 0.08, {"edge": 6.0}))
+			n.add_child(label("PRIMORDIAL BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
+		"radiation":
+			n.add_child(volume(f.radius, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
+			n.add_child(label("RADIATION · cover your crew with shields", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
+		"radiation_belt":
+			var belt := MeshInstance3D.new()
+			var tm := TorusMesh.new()
+			tm.inner_radius = float(f.inner)
+			tm.outer_radius = float(f.radius)
+			tm.rings = 64
+			tm.ring_segments = 12
+			belt.mesh = tm
+			belt.scale = Vector3(1, 0.35, 1)
+			var bmat := ShaderMaterial.new()
+			bmat.shader = CLOUD
+			bmat.set_shader_parameter("tint", Color(0.7, 0.9, 0.6))
+			bmat.set_shader_parameter("density", 0.18)
+			bmat.set_shader_parameter("flicker", 0.5)
+			belt.material_override = bmat
+			n.add_child(belt)
+			n.add_child(label("RADIATION BELT", Vector3(0, float(f.radius) * 0.4, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
 

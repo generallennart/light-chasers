@@ -64,6 +64,7 @@ var _pulsar_nodes: Dictionary = {}   # system -> Node3D (rotates)
 var _sync_clock := 0.0
 var phenomena: Phenomena
 var _moving_nodes: Array = []        # [node, system, feature]
+var _planet_nodes: Array = []        # [node, system, planet]: worlds a black hole is eating
 var _centre_nodes: Dictionary = {}   # system -> Centre node (binary stars move)
 var _worm_nodes: Array = []          # [mouth node a, mouth node b] per wormhole
 var _worm_cd: Dictionary = {}        # ship_id -> time it may pass again
@@ -371,6 +372,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var pl := WorldArt.planet(p[1], p[2], to_star, SystemTypes.PLANETS[p[3]].art)
 		pl.position = p[0]
 		root.add_child(pl)
+		if p.size() >= 5:
+			_planet_nodes.append([pl, s.id, s.planets.find(p)])
 		if p[3] == "gas":
 			root.add_child(PhenomenaArt.label("GAS GIANT · crushing deep inside", p[0] + Vector3(0, float(p[1]) * 1.12, 0), Color(0.85, 0.8, 0.7)))
 	# Features: nebulae, storms, comets, strings, plates...
@@ -600,7 +603,36 @@ func _process(delta: float) -> void:
 	# two stars of a binary, wormholes opening and closing.
 	for m in _moving_nodes:
 		var f: Dictionary = system(m[1]).features[m[2]]
-		m[0].position = Gen.feature_pos(f, now)
+		var fp := Gen.feature_pos(f, now)
+		m[0].position = fp
+		if f.kind == "companion":
+			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
+			m[0].visible = not gone
+			var stream = m[0].get_node_or_null("Stream")
+			if stream and fp.length() > 1.0:
+				# Gas stream from the companion's near side to the centre.
+				var to_c: Vector3 = -fp
+				var len: float = maxf(to_c.length() - float(f.radius), 10.0)
+				var w: float = float(f.radius) * 0.35
+				stream.basis = Basis(Quaternion(Vector3.UP, to_c.normalized())).scaled(Vector3(w, len, w))
+				stream.position = to_c.normalized() * (float(f.radius) + len * 0.5)
+	for m in _planet_nodes:
+		var p: Array = system(m[1]).planets[m[2]]
+		m[0].position = Gen.planet_pos(p, now)
+		m[0].visible = not Gen.planet_consumed(p, now)
+	for sid in _centre_nodes:
+		var cs := system(sid)
+		var cn: Node3D = _centre_nodes[sid]
+		if phenomena and "pulsating" in SystemTypes.T[cs.type].effects:
+			cn.scale = Vector3.ONE * phenomena.pulse_scale(cs)
+		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
+			var jd: Array = phenomena.jet_dirs(cs)
+			for k in 2:
+				var jet = cn.get_node_or_null("Jet%d" % k)
+				if jet:
+					var w: float = phenomena.JET_RADIUS
+					jet.basis = Basis(Quaternion(Vector3.UP, jd[k])).scaled(Vector3(w, Gen.RADIUS, w))
+					jet.position = (jd[k] as Vector3) * Gen.RADIUS * 0.5
 	var vs := system(view_system)
 	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
 		var bp: Array = Gen.binary_pos(vs, now)
