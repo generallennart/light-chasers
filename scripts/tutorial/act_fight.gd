@@ -147,9 +147,13 @@ func _arm_buoy() -> void:
 	var b := ship_of("buoy")
 	if b:
 		b.remove_meta("tutorial_safe")
-		for fam in ["helm", "reactor"]:
-			for i in parts(b, fam):
-				b.set_module_hp.rpc(i, maxf(b.hp[i], b.max_hp[i] * 0.4))
+		# Soft from behind: a couple of volleys break it, whichever block
+		# they hit first (brain, heart or the plating round them).
+		for i in b.types.size():
+			if Defs.family(b.types[i]) in ["helm", "reactor"]:
+				b.set_module_hp.rpc(i, b.max_hp[i] * 0.15)
+			elif Defs.family(b.types[i]) != "shield":
+				b.set_module_hp.rpc(i, minf(b.hp[i], b.max_hp[i] * 0.3))
 	_aim_at_part("buoy", "helm")
 
 
@@ -205,6 +209,8 @@ func _hold_fire_until(cond: Callable, limit: float) -> void:
 	button(MOUSE_BUTTON_LEFT, true)
 	var v0: int = ctl()._volley
 	await until(func(): return cond.call() or ctl()._volley > v0, 4.0)
+	if not cond.call() and ctl()._volley == v0:
+		_log_centre("no volley 4 s after pressing fire")
 	if not cond.call() and ctl()._volley == v0 and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		print("[tutorial] (autoplay: no mouse capture on this display, holding fire through the controller)")
 		ctl()._autofire["helm"] = true
@@ -214,7 +220,25 @@ func _hold_fire_until(cond: Callable, limit: float) -> void:
 
 
 func _solve_kill() -> void:
+	_kill_watch()
 	await _hold_fire_until(func(): return _dead("buoy"), 90.0)
+
+
+## Autoplay diagnostics for the last step: every 8 s, what the fire chain sees.
+func _kill_watch() -> void:
+	while not _dead("buoy") and tut.step().get("id", "") == "kill":
+		await wait(8.0)
+		var s := my_ship()
+		if s == null or _dead("buoy"):
+			return
+		print("[tutorial] (kill: volley %d, charge %.2f, mouse mode %d, LMB %s, autofire %s, off nose %.0f deg, buoy %.0f%%, me speed %.1f)" % [
+			ctl()._volley, s.seat_full_charge("helm"), Input.mouse_mode, Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),
+			ctl()._autofire.get("helm", false), _off_nose("buoy"), 100.0 * _health("buoy"), s.velocity.length()])
+		var g: int = s.types.find("laser_lite")
+		if g >= 0:
+			var aim: Vector3 = s._aim_for("helm").normalized()
+			print("[tutorial] (kill: laser charge %.2f, bears '%s', can fire %s)" % [s.charges[g] if g < s.charges.size() else -1.0,
+				Gunnery.can_bear(s, g, Gunnery.fire_dir(s, g, aim)), Supply.can_fire(s, g)])
 
 
 ## Autoplay: turn until the target sits under the crosshair, right-click,
@@ -252,3 +276,13 @@ func _lock_solve(role: String) -> void:
 			dd.ship_id if dd else -1, dd.team if dd else -1, dd.alive if dd else false, dd.visible if dd else false, dd.is_visible_in_tree() if dd else false, s.team, ctl()._my().get("seat", "")])
 		print("[tutorial] lock try %d on %s failed: locked=%s target=%s angle=%s" % [attempt, role, ctl().pilot_locked(), s.target_id,
 			(-s.global_basis.z).angle_to((to2 as Vector3) - s.global_position) if to2 != null else -1.0])
+
+
+## Autoplay diagnostics: what could be eating a click at the screen centre.
+func _log_centre(why: String) -> void:
+	var c0 := get_viewport().get_visible_rect().size / 2.0
+	print("[tutorial] (%s: mouse mode %d, hovered %s)" % [why, Input.mouse_mode, get_viewport().gui_get_hovered_control()])
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		var cc := n as Control
+		if cc.is_visible_in_tree() and cc.mouse_filter != Control.MOUSE_FILTER_IGNORE and cc.get_global_rect().has_point(c0):
+			print("[tutorial]   control at centre: %s %s filter %d" % [cc.get_path(), cc.get_class(), cc.mouse_filter])
