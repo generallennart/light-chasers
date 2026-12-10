@@ -247,6 +247,7 @@ func setup(data: Dictionary) -> void:
 		door_set[k] = true
 	Supply.init(self)
 	_build_visuals()
+	JumpSpinup.attach(self)   # art: the drive spinning up shows on the ship
 	_build_sync()
 
 
