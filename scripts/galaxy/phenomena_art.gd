@@ -116,6 +116,13 @@ static func centre(s: Dictionary) -> Node3D:
 						jm.set_shader_parameter("seed", float(k * 7 + int(s.id) % 11))
 						jm.set_shader_parameter("hole_rs", 2.0 * float(st.kill) / (1.0 + sqrt(1.0 - pow(float(Phenomena.HOLE_SPIN.get(s.type, 0.6)), 2.0))))
 						jm.render_priority = 1   # after the hole, so its shadow shows through
+						if not sh:
+							# Sound: a thud as each bullet leaves (jet.gdshader bullets).
+							var js := float(k * 7 + int(s.id) % 11)
+							var bl := []
+							for bi in 5:
+								bl.append([0.045, bi * 0.2 + js * 0.07])
+							jet.add_child(CueClock.make("sp_eruption", 3000.0, bl, -8.0))
 						jet.material_override = jm
 						jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						root.add_child(jet)
@@ -245,6 +252,10 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	mi.scale = Vector3.ONE * reach * mass
 	mi.extra_cull_margin = reach * mass
 	n.add_child(mi)
+	if white:
+		# Sound cues in step with the shader's two burst clocks (black_hole.gdshader outflow()).
+		var sd := float(seed % 97)
+		n.add_child(CueClock.make("sp_white_burst", kill * 40.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
 	return n
 
 
@@ -922,7 +933,24 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 					if (h.pos as Vector3).distance_to(a) < 1.0:
 						chi = float(h.chi)
 						axis = h.axis
-				InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
+				var view := InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
+				var sys: Dictionary = ph.galaxy.system(ph.galaxy.system_of(a))
+				view.outside = func() -> Dictionary: return outside_of(sys, ph.clock(), a)
+
+
+## For the inside-the-hole view: where the bright outside things are (jets
+## of a microquasar, its lobes, a companion star), from the hole at `at`.
+static func outside_of(s: Dictionary, clock: float, at: Vector3) -> Dictionary:
+	var out := {"jet": Vector3.ZERO, "points": []}
+	if "jets" in ST.T[s.type].effects:
+		out.jet = jet_dir_at(s, clock, 0.0, 0)
+		var R := Gen.radius_of(s)
+		for k in 2:
+			out.points.append([at + jet_dir_at(s, clock, 0.92, k) * R * 0.92, Color(0.55, 0.5, 1.0) * 0.6, 0.06])
+	for f in s.features:
+		if f.kind == "companion" and out.points.size() < 4:
+			out.points.append([at + Gen.feature_pos(f, clock), Color(1.0, 0.8, 0.55), 0.05])
+	return out
 
 
 ## Easter egg (G): seen from outside, a ship falling into a black hole never

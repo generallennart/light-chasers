@@ -17,6 +17,9 @@ var age := 0.0
 var rect: ColorRect
 var mat: ShaderMaterial
 var fixed_u := -1.0   # tools: drive progress directly
+## What lies outside, for the inside view: a Callable returning
+## {"jet": Vector3 world dir or ZERO, "points": [[world pos, Color, angular size]]}.
+var outside: Callable
 
 
 static func start(host: Node, at_ship: Node3D, hole_pos: Vector3, horizon_r: float, seconds: float, spin_chi := 0.7, spin_axis := Vector3.UP) -> InfallView:
@@ -60,6 +63,25 @@ func _process(delta: float) -> void:
 	mat.set_shader_parameter("hole_dir", hd)
 	mat.set_shader_parameter("spin_dir", (view.basis * spin).normalized())
 	mat.set_shader_parameter("u", u)
+	SpaceSound.infall(self, u)   # sound thread: pressure, a stretching whine, then silence
+	var info: Dictionary = outside.call() if outside.is_valid() else {}
+	var jd: Vector3 = info.get("jet", Vector3.ZERO)
+	mat.set_shader_parameter("jets", 1.0 if jd != Vector3.ZERO else 0.0)
+	if jd != Vector3.ZERO:
+		mat.set_shader_parameter("jet_dir", (view.basis * jd).normalized())
+	var dirs := []
+	var cols := []
+	var pts: Array = info.get("points", [])
+	for k in 4:
+		if k < pts.size():
+			dirs.append((view.basis * ((pts[k][0] as Vector3) - hole)).normalized())
+			var c: Color = pts[k][1]
+			cols.append(Vector4(c.r, c.g, c.b, float(pts[k][2])))
+		else:
+			dirs.append(Vector3.UP)
+			cols.append(Vector4.ZERO)
+	mat.set_shader_parameter("pt_dir", PackedVector3Array(dirs))
+	mat.set_shader_parameter("pt_col", cols)
 	mat.set_shader_parameter("chi", chi)
 	mat.set_shader_parameter("fade_in", clampf(age / 0.6, 0.0, 1.0) if fixed_u < 0.0 else 1.0)
 	var p := cam.get_camera_projection()

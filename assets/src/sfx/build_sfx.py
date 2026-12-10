@@ -377,3 +377,50 @@ out("death_wave", [[L(w, start=ws, dur=2.2, hp=150, fin=0.01, fout=1.1, snap=Tru
         L(S("Distant Blast %d" % b), at=0.25, dur=1.8, gain=-9, lp=900, fout=0.9)]
     for (w, ws), (e, es), b in zip([(S("sonic_boom_002"), 0.0), (F("x", 366091), 0.1), (S("Power Whoosh Large 05"), 0.84)],
                                    [(S("Electric_Energy_Bit_Erosion_Blast"), 0.8), (S("electricity_surge_discharge_electrical_arc_crackling_002"), 1.7), (S("High Voltage Electric Arcs 2"), 0.0)], (17, 26, 38))], tilt=(0.45, 0.6))
+
+# ==== v5 space phenomena (G 2026-12-10 15:17: "have some sound accompany those all even if unrealistic") ====
+# Real recordings, each phenomenon its own sound family (vision: recognisable by ear, identity in the mids):
+#   stars = burning fire + lava crackle, black holes = deep storm rumble + howling wind, white holes = geyser
+#   bursts, jets = hurricane + roaring hiss, nebulae = soft tonal wind, ion storms = electrical crackle +
+#   thunder, strange matter = singing bowl + ice cracks, Tangled space = creaking wood, pulsars = a steam
+#   engine's rhythm, rock fields = tumbling rubble. Beds loop (Sfx/SpaceSound sets their level by distance).
+BED = dict(fin=0.01, fout=0.01)
+out("sp_star_loop", [[L(S("Rumbling, glitch"), start=2.0, dur=12.0, hp=600, gain=-3, **BED), L(S("Rumbling, glitch"), start=2.0, dur=12.0, lp=200, gain=-12, **BED), L(S("Designed Fire - Winds - Binaural"), start=1.0, dur=12.0, pitch=0.8, hp=500, gain=-2, **BED),
+        L(S("Lava Lava Gets Close"), start=60.0, dur=12.0, hp=700, sat=8, gain=-4, **BED), L(S("Lava Lava Short Windy Crackles"), start=1.0, dur=12.0, hp=900, sat=8, gain=-6, **BED)]], loop=True, tilt=(0.7, 0.9))
+out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0, hp=35, **BED), L(S("strong_hurricane blast 3"), start=10.0, dur=14.0, pitch=0.6, hp=350, gain=0, **BED),
+        L(S("Rumbling, glitch"), start=16.0, dur=14.0, pitch=0.5, hp=300, gain=-9, **BED), L(S("SOS 085"), start=2.0, dur=14.0, pitch=0.5, hp=200, gain=-12, **BED)]], loop=True, tilt=(0.3, 0.7))
+out("sp_white_loop", [[L(S("166000 - Steam Blasts"), start=0.0, dur=6.9, hp=700, **BED), L(S("166000 - Steam Blasts"), start=0.3, at=5.5, dur=6.5, pitch=0.8, hp=700, gain=-2, **BED), L(S("Rumbling, glitch"), start=8.0, dur=12.0, pitch=1.25, hp=600, gain=-8, **BED),
+        L(S("Steam Blast,Tube or Pipe"), start=0.5, dur=3.0, at=4.0, hp=1200, gain=-10, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.7))
+out("sp_jet_loop", [[L(S("Designed Fire - Winds - Binaural"), start=0.0, dur=12.0, hp=250, **BED), L(S("strong_hurricane blast 3"), start=55.0, dur=12.0, hp=300, gain=-2, **BED),
+        L(S("Steamengine FREERUN"), start=55.0, dur=12.0, pitch=0.55, lp=900, gain=-8, **BED)]], loop=True, tilt=(0.5, 0.8))
+out("sp_nebula_loop", [[L(S("Wind,Int,Howl,Forceful,Tonal"), start=0.2, dur=8.6, pitch=0.8, lp=3000, **BED), L(S("strong_hurricane blast 3"), start=20.0, dur=10.7, lp=1500, hp=150, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.5))
+out("sp_storm_loop", [[L(S("Electrical Interference Crackle Drone 03"), start=5.0, dur=12.0, hp=300, **BED), L(S("Thunder_Rumble_Deep_Fienup_003"), start=15.0, dur=12.0, hp=60, gain=-4, **BED),
+        L(S("Electrical Interference High Frequency Crackle 04"), start=10.0, dur=12.0, gain=-14, **BED)]], loop=True, tilt=(0.4, 0.6))
+out("sp_strange_loop", [[L(S("SINGING_BOWL_Strike_Sustain_D_02"), start=15.0, dur=12.0, pitch=1.5, hp=350, gain=-3, **BED), L(S("Electrical Interference Crackle Drone 03"), start=30.0, dur=12.0, hp=1200, gain=-2, **BED),
+        L(S("Ice,Block,Crack,Distant"), start=0.4, at=3.0, dur=2.0, hp=500, gain=0), L(S("Ice,Block,Crack,Distant"), start=0.4, at=8.5, dur=2.0, pitch=1.3, hp=500, gain=-2), L(S("shatter_ice_001"), at=6.0, dur=1.0, hp=800, gain=-6)]], loop=True, tilt=(0.5, 0.6))
+out("sp_tangle_loop", [[L(F("w", 397620), start=4.0, dur=14.0, hp=200, **BED), L(F("w", 335891), start=30.0, dur=14.0, hp=300, gain=-6, **BED),
+        L(S("Whale Call Low (echo) 9"), start=0.3, at=5.0, dur=4.0, pitch=0.8, lp=1500, gain=-9, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.6))
+out("sp_pulsar_loop", [[L(S("Steamengine FREERUN"), start=20.0, dur=10.0, pitch=0.6, lp=1500, hp=300, **BED), L(S("Electrical Interference Drone 03"), start=0.5, dur=6.6, hp=300, lp=3000, gain=-9, **BED)]], loop=True, tilt=(0.5, 0.7))
+out("sp_field_loop", [[L(S("rock tumble down debris long 06"), start=0.1, dur=5.0, hp=250, **BED), L(S("rock tumble down debris long 06"), start=0.5, at=4.6, dur=5.0, pitch=0.85, hp=250, gain=-2, **BED),
+        L(S("Thunder_Rumble_Mid_Fienup_024"), start=0.0, dur=9.5, hp=60, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.7))
+# events
+out("sp_thunder", [[L(S("thunder_mountainous_big_crack_02"), dur=4.0, fout=1.5, snap=True), L(F("e", 210878), start=0.3, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)],
+    [L(S("Thunder_Extremely-Close_03"), start=0.8, dur=5.0, fout=2.0, snap=True), L(F("e", 264779), dur=0.2, gain=-6, hp=1200, fout=0.08)],
+    [L(S("Thunder_Crack_Fienup_016"), start=6.4, dur=5.0, fout=2.0, snap=True), L(F("e", 210878), start=1.6, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)]], tilt=(0.4, 0.6))
+out("sp_flare", [[L(S("ignition 03"), start=0.5, dur=4.0, fin=0.25, fout=1.6, hp=150), L(S("Burst, evolving 34"), start=s, dur=2.5, gain=-3, fout=1.0, snap=True),
+        L(S("Lava Lava Short Windy Crackles"), start=2.0, at=0.3, dur=3.0, hp=900, gain=-6, fout=1.2)] for s in (1.5, 5.2)], tilt=(0.5, 0.8))
+out("sp_prominence", [[L(S("Burst, evolving 34"), start=s, dur=3.0, hp=250, fin=0.2, fout=1.2), L(S("Lava Lava Short Windy Crackles"), start=c, dur=3.0, hp=900, gain=-4, fout=1.0)] for s, c in ((1.4, 3.0), (5.0, 11.0))], tilt=(0.5, 0.8))
+out("sp_quake", [[L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, hp=350, fin=0.05, fout=2.0), L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, lp=150, gain=-6, fin=0.05, fout=2.0), L(S("Thunder_Rumble_Mid_Fienup_024"), start=1.8, dur=3.0, gain=-3, snap=True, fout=1.2),
+        L(S("Iceberg,Designed,Impact,Crack"), start=c, dur=2.0, gain=-2, hp=400, fout=0.8, snap=True)] for s, c in ((3.0, 0.0), (8.0, 3.0))], tilt=(0.7, 0.9))
+out("sp_eruption", [[L(S("Geyser Errupt Breathy"), start=s, dur=3.2, fout=1.2, snap=True), L(S("Distant Blast %d" % b), dur=2.0, gain=-4, fout=1.0, snap=True),
+        L(S("thunder_mountainous_big_crack_02"), dur=2.5, gain=-7, fout=1.2, snap=True)] for s, b in ((0.9, 26), (4.8, 38))], tilt=(0.4, 0.7))
+out("sp_gasflash", [[L(S("Burst, evolving 34"), start=1.6, dur=2.0, hp=220, fout=0.9, snap=True), L(S("ignition 03"), start=1.0, dur=1.2, gain=-4, fin=0.02, fout=0.6)]], tilt=(0.5, 0.7))
+out("sp_white_burst", [[L(S("Geyser Errupt Breathy"), start=s, dur=2.6, pitch=0.85, fin=0.05, fout=1.0), L(S("Steam Blast,Tube or Pipe"), start=h, dur=1.6, hp=1000, gain=-6, fout=0.8)]
+    for s, h in ((0.9, 1.4), (4.8, 1.9), (8.8, 2.4))], tilt=(0.5, 0.7))
+out("sp_pulsar_sweep", [[L(S("Power Whoosh Large 05"), start=0.0, dur=2.4, fout=0.8), L(S("sonic_boom_002"), start=0.0, dur=2.4, gain=-4, hp=200, fout=0.9),
+        L(S("Electrical Interference Crackle Drone 03"), start=20.0, at=0.6, dur=1.2, gain=-6, hp=500, fin=0.2, fout=0.6)]], tilt=(0.5, 0.7))
+out("sp_horizon", [[L(S("Designed Eerie Wail"), start=6.0, dur=5.0, hp=800, fin=0.4, fout=2.0, gain=0), L(S("Designed Groan_JF_Haunted Metal Vol 2_08"), start=1.5, dur=4.0, gain=-4, fout=1.5)]], tilt=(0.5, 0.6))
+out("sp_infall_pressure", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=10.0, hp=35, **BED), L(S("heavy sheet metal low groan 13"), start=0.5, dur=7.0, gain=-5, hp=120, **BED),
+        L(S("strong_hurricane blast 3"), start=60.0, dur=10.0, pitch=0.7, lp=1200, gain=-6, **BED)]], loop=True, tilt=(0.4, 0.6))
+out("sp_infall_whine", [[L(S("Designed Eerie Wail"), start=6.5, dur=5.5, hp=800, lp=6000, **BED), L(S("Electrical Interference Drone 03"), start=0.5, dur=5.5, hp=400, gain=-10, **BED)]], loop=True, tilt=(0.6, 0.6))
+out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("Burst, evolving 34"), start=1.5, dur=3.5, rev=True, gain=0, hp=300, fin=0.8, fout=0.03)]], tilt=(0.6, 0.8))

@@ -21,6 +21,13 @@ uniform vec3 spin_dir = vec3(0.0, 1.0, 0.0);    // view space: the hole's spin a
 uniform float u = 0.0;
 uniform float chi = 0.7;
 uniform float fade_in = 1.0;
+// What lies outside, drawn where the inside optics put it even when it is
+// off the camera's screen (G: the microquasar's jets "and it applies to
+// them all"). Directions are view space, FROM the hole's centre.
+uniform vec3 jet_dir = vec3(0.0, 1.0, 0.0);
+uniform float jets = 0.0;              // 1 = this hole fires jets
+uniform vec3 pt_dir[4];                // companion star, jet lobes, ...
+uniform vec4 pt_col[4];                // rgb + angular size (radians)
 
 vec3 rot(vec3 v, vec3 ax, float a) {
 	return v * cos(a) + cross(ax, v) * sin(a) + ax * dot(ax, v) * (1.0 - cos(a));
@@ -67,6 +74,28 @@ void fragment() {
 	float streak = 0.5 + 0.5 * (sin(az * 17.0 + uu * 30.0 + n1 * 6.28) * 0.5 + sin(az * 5.0 - uu * 9.0) * 0.5);
 	float discb = (exp(-pow(dz / 0.06, 2.0)) + 0.35 * exp(-pow(dz / 0.18, 2.0))) * streak * (0.6 + 0.5 * sin(az + 1.2));
 	sky += vec3(1.0, 0.62, 0.28) * discb * 0.9;
+	// Jets: from deep inside they lie along the spin axis, both ways; light
+	// from them is squeezed into the patch like the rest of the sky. A hot
+	// core with a corkscrew of knots wound round it (precession), and the
+	// faint wide cocoon.
+	if (jets > 0.5) {
+		for (int k = 0; k < 2; k++) {
+			vec3 jd = normalize(jet_dir) * (k == 0 ? 1.0 : -1.0);
+			float ang = acos(clamp(dot(src, jd), -1.0, 1.0));
+			vec3 side = normalize(cross(jd, src) + vec3(1e-5));
+			float twirl = atan(dot(side, normalize(cross(jd, vec3(0.31, 0.9, 0.2)))), dot(side, normalize(cross(jd, cross(jd, vec3(0.31, 0.9, 0.2))))));
+			float core = exp(-pow(ang / 0.035, 2.0)) * 2.2;
+			float knots = exp(-pow(ang / 0.12, 2.0)) * (0.5 + 0.5 * sin(twirl * 2.0 - ang * 60.0 + uu * 50.0)) * 0.8;
+			float cocoon = exp(-pow(ang / 0.3, 2.0)) * 0.25;
+			sky += vec3(0.62, 0.78, 1.0) * (core + knots + cocoon);
+		}
+	}
+	// Bright outside things (companion star, lobes): soft sources.
+	for (int k = 0; k < 4; k++) {
+		if (pt_col[k].a <= 0.0) { continue; }
+		float ang = acos(clamp(dot(src, normalize(pt_dir[k])), -1.0, 1.0));
+		sky += pt_col[k].rgb * (exp(-pow(ang / pt_col[k].a, 2.0)) * 1.5 + exp(-pow(ang / (pt_col[k].a * 4.0), 2.0)) * 0.3);
+	}
 	// Blueshift and brightening toward the patch's rim.
 	float rim = smoothstep(0.35, 1.0, a_back / a_max);
 	float boost = 1.0 + (0.6 + 2.0 * uu) * rim;
