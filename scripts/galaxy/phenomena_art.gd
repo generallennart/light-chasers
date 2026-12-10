@@ -211,12 +211,38 @@ static func isco(chi: float) -> float:
 ## Outer edge of a hole's drawn disc in metres (galaxy-variety: the disc's
 ## gameplay zone uses the same number, so what you see is what heats you).
 static func disc_radius(heat: float, seed: int, type: String, max_r := 0.0) -> float:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed * 31 + 7
-	var d_out: float = heat * float(DISC_HEAT.get(type, 2.6)) * rng.randf_range(0.8, 1.2)
+	var d_out: float = heat * float(DISC_HEAT.get(type, 2.6)) * float(disc_feed(seed, type)[0])
 	if max_r > 0.0:
 		d_out = minf(d_out, max_r)
 	return d_out
+
+
+## How well fed this hole is (G 19:03: discs "all too small and too samey;
+## some should have basically no disc"): [size factor, brightness factor].
+## Starved holes keep only a faint hot ring at the ISCO; gluttons spread
+## their gas far out. Each type leans its own way, the seed picks.
+const FEED := {
+	# weights for starved / slim / fed / glutton
+	"blackhole": [0.18, 0.27, 0.35, 0.20],
+	"devourer": [0.0, 0.1, 0.4, 0.5],
+	"microquasar": [0.05, 0.45, 0.4, 0.1],
+	"binary_bh": [0.25, 0.4, 0.3, 0.05],
+	"lone_bh": [1.0, 0.0, 0.0, 0.0],
+}
+static func disc_feed(seed: int, type: String) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 31 + 7
+	var w: Array = FEED.get(type, [0.2, 0.3, 0.35, 0.15])
+	var x := rng.randf()
+	var k := 0
+	while k < 3 and x > float(w[k]):
+		x -= float(w[k])
+		k += 1
+	match k:
+		0: return [rng.randf_range(0.0, 0.06), rng.randf_range(0.35, 0.55)]
+		1: return [rng.randf_range(0.3, 0.6), rng.randf_range(0.7, 0.9)]
+		2: return [rng.randf_range(0.85, 1.5), 1.0]
+		_: return [rng.randf_range(1.9, 3.2), rng.randf_range(1.05, 1.25)]
 
 
 ## Same, for a system (k = which hole of a binary).
@@ -258,7 +284,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	m.set_shader_parameter("disc_out", d_out)
 	m.set_shader_parameter("reach", reach)
 	m.set_shader_parameter("seed", float(seed % 97))
-	m.set_shader_parameter("brightness", 2.2 * float(DISC_GLOW.get(type, 1.0)))
+	m.set_shader_parameter("brightness", 2.2 * float(DISC_GLOW.get(type, 1.0)) * (1.0 if white else float(disc_feed(seed, type)[1])))
 	if white:
 		# White hole: matter streams OUT, blue-white, spinning the other way.
 		m.set_shader_parameter("white", true)
@@ -270,6 +296,8 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	mi.scale = Vector3.ONE * reach * mass
 	mi.extra_cull_margin = reach * mass
 	n.add_child(mi)
+	if not white:
+		n.add_child(HoleWatch.make(kill, chi))
 	if white:
 		# Sound cues in step with the shader's two burst clocks (black_hole.gdshader outflow()).
 		var sd := float(seed % 97)
@@ -1228,6 +1256,53 @@ static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
 			return
 
 
+## The game's own picture: in a match the world is drawn by the clarity
+## split view's view 0 (a SubViewport), not by the root viewport, so a
+## full-screen remap (inside a hole, Tangled space) must sit right on top of
+## that view and use its camera. Returns {"parent": Control, "cam": Camera3D,
+## "rect": Rect2}, or {} where the root viewport draws the world (tools).
+static var _split_ref: WeakRef = null
+static func main_view(node: Node) -> Dictionary:
+	var sv: Node = _split_ref.get_ref() if _split_ref else null
+	if sv == null or not is_instance_valid(sv) or not sv.is_inside_tree():
+		sv = null
+		var sc := load("res://scripts/clarity/split_view.gd")
+		for n in node.get_tree().root.find_children("*", "Control", true, false):
+			if n.get_script() == sc:
+				sv = n
+				break
+		_split_ref = weakref(sv) if sv else null
+	if sv == null or not sv.is_visible_in_tree():
+		return {}
+	var holders: Array = sv.get("_holders")
+	if holders.is_empty() or not (holders[0] as Control).visible:
+		return {}
+	return {"parent": sv, "cam": (sv.get("_cams") as Array)[0], "rect": (sv.get("_rects") as Array)[0]}
+
+
+## Put a full-screen effect rect over the game's picture (see main_view):
+## drawn after the views, before the split view's own markers. Call every
+## frame; returns the camera that makes the picture.
+static func place_over_view(rect: Control, home: Node) -> Camera3D:
+	var mv := main_view(home)
+	if mv.is_empty():
+		if rect.get_parent() != home:
+			rect.reparent(home, false)
+			rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+			rect.position = Vector2.ZERO
+		return home.get_viewport().get_camera_3d()
+	var p: Control = mv.parent
+	if rect.get_parent() != p:
+		rect.reparent(p, false)
+		rect.show_behind_parent = true
+		rect.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	p.move_child(rect, p.get_child_count() - 1)
+	var r: Rect2 = mv.rect
+	rect.position = r.position
+	rect.size = r.size
+	return mv.cam
+
+
 const WRAP_FLASH := preload("res://assets/shaders/wrap_flash.gdshader")
 const TANGLE_WARP := preload("res://assets/shaders/tangle_warp.gdshader")
 const TUNNEL := preload("res://assets/shaders/tunnel.gdshader")
@@ -1254,8 +1329,12 @@ static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6
 		rect.material = m
 		layer.add_child(rect)
 		layer.set_meta("amount", 0.0)
+		layer.set_meta("rect", rect)
+		layer.tree_exiting.connect(func(): if is_instance_valid(rect): rect.queue_free())
 		host.add_child(layer)
-	var m := (layer.get_node("R") as ColorRect).material as ShaderMaterial
+	var lrect: ColorRect = layer.get_meta("rect")
+	place_over_view(lrect, layer)
+	var m := lrect.material as ShaderMaterial
 	var amt: float = layer.get_meta("amount", 0.0)
 	var dt := host.get_process_delta_time()
 	if want == 0:
@@ -1267,7 +1346,7 @@ static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6
 	if want == 0 and amt <= 0.0:
 		layer.queue_free()
 		return
-	var vp := host.get_viewport().get_visible_rect().size
+	var vp := lrect.size
 	m.set_shader_parameter("rho", clampf(rho, 0.0, 1.0))
 	m.set_shader_parameter("amount", amt)
 	m.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
