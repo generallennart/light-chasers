@@ -314,6 +314,20 @@ func _ready() -> void:
 	if Net.settings.has("builder_design") and DesignLib.has(str(Net.settings.builder_design)):
 		start = str(Net.settings.builder_design)
 	_load(start)
+	# A player opening the builder (not a dev shot or test) starts where a
+	# Cosmoteer player expects: their last saved ship, else a fresh frame
+	# (cockpit, reactor, thruster), never a finished preset (G 21:37: easy
+	# on the surface, even with Build School skipped).
+	var cli := Array(OS.get_cmdline_user_args())
+	# --builder-cold: the same first screen in a screenshot (QA, fresh profile).
+	if cli.has("--builder-cold") or (not cli.any(func(x): return x.begins_with("--builder=") or x.begins_with("--shot=") or x == "--builder-selftest" or x == "--builder-bench") and not Net.settings.has("builder_design")):
+		var last := str(_cfg_get("last_saved", ""))
+		if last != "" and DesignLib.has(last) and not DesignLib.is_preset(last):
+			_load(last)
+		else:
+			_new()
+			_undo.clear()
+			_say("A new ship: cockpit, reactor and a thruster. Pick parts on the left and click the grid to build around them.")
 	_render_icons()
 	# Dev: break the loaded ship to show the check marks (screenshots, QA).
 	for a in OS.get_cmdline_user_args():
@@ -1367,6 +1381,10 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 		if cells.has(p) and cells[p][0] == tool and (cells[p][1] == (seat if DesignLib.is_weapon(tool) else "")) and cells[p][2] == f and cells[p][3] == rot and cells[p][4] == ghost_brush and not _auto.has(p):
 			return
 		_place(p)
+		if _first_steps_left() > 0:
+			_placed_by_hand += 1
+			if _placed_by_hand >= FIRST_STEPS_PLACES:
+				_cfg_set("first_steps_done", true)
 	else:
 		if not _owner.has(p):
 			return
@@ -2788,8 +2806,10 @@ func _ed_fit() -> void:
 		lo = Vector2(minf(lo.x, v.x - 2), minf(lo.y, v.y - 2))
 		hi = Vector2(maxf(hi.x, v.x + 2), maxf(hi.y, v.y + 2))
 	var span := hi - lo + Vector2.ONE
-	_ed_cs = clampf(minf(_ed.size.x / span.x, _ed.size.y / span.y), 6.0, 56.0)
-	_ed_pan = -(lo + hi) * 0.5 * _ed_cs
+	# Room at the top for a guide card (Build School or START HERE).
+	var top := maxf(_hover_y(), 112.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)
+	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top) / span.y), 6.0, 56.0)
+	_ed_pan = -(lo + hi) * 0.5 * _ed_cs + Vector2(0, top * 0.5)
 
 
 ## Deck buttons: every deck the ship uses, plus one free deck above and below.
@@ -3149,6 +3169,7 @@ func _draw_editor_now() -> void:
 				y += hs[ti] + 4.0
 	if _guide:
 		_guide.draw_grid(ed)
+	_first_steps_bottom = _draw_first_steps(ed, font)
 	# Key legend.
 	var legend := ("DOOR TOOL: left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else "Left-click place   Right-click remove   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it")
 	# Wrapped at the key groups so narrow screens never cut a word.
@@ -3661,6 +3682,7 @@ func _save() -> bool:
 	_refresh_lists()
 	_load_pick.selected = DesignLib.names().find(d.name)
 	_say("Saved %s (presets are never overwritten; a copy gets \"mk2\")." % d.name)
+	_cfg_set("last_saved", d.name)
 	return true
 
 
@@ -4303,6 +4325,56 @@ func _draw_issues() -> void:
 				_ed.draw_string(font, tp, it.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.25))
 
 
+## First steps: a small card over the grid that says what to do first,
+## for anyone who skipped Build School, until they have placed a few parts.
+const FIRST_STEPS_PLACES := 3
+var _placed_by_hand := 0
+var _first_steps_bottom := 0.0
+
+
+func _cfg_get(k: String, def):
+	var cf := ConfigFile.new()
+	cf.load(BuildGuide.SEEN_FILE)
+	return cf.get_value("builder", k, def)
+
+
+func _cfg_set(k: String, v) -> void:
+	var cf := ConfigFile.new()
+	cf.load(BuildGuide.SEEN_FILE)
+	cf.set_value("builder", k, v)
+	cf.save(BuildGuide.SEEN_FILE)
+
+
+func _first_steps_left() -> int:
+	if bool(_cfg_get("first_steps_done", false)):
+		return 0
+	return maxi(0, FIRST_STEPS_PLACES - _placed_by_hand)
+
+
+## Drawn at the top of the grid while Build School is not running.
+func _draw_first_steps(ed: Control, font: Font) -> float:
+	if _first_steps_left() <= 0 or (_guide and _guide.active()) or door_mode or view_axis != 0:
+		return 0.0
+	var lines := [
+		["1", "Pick a part on the left."],
+		["2", "Click the grid to place it. Right-click removes it."],
+		["3", "Clear the orange marks (Fix, in CHECKS), then TEST FLIGHT."],
+	]
+	var w := minf(520.0, ed.size.x - 40.0)
+	var h := 30.0 + lines.size() * 20.0
+	var r := Rect2((ed.size.x - w) * 0.5, 8.0, w, h)
+	ed.draw_rect(r, Color(0.035, 0.05, 0.085, 0.94))
+	ed.draw_rect(r, Color("f0e442"), false, 2.0)
+	ed.draw_string(font, r.position + Vector2(10, 18), "START HERE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0e442"))
+	ed.draw_string(font, r.position + Vector2(100, 18), "or press Learn (top) for a guided first ship", HORIZONTAL_ALIGNMENT_LEFT, w - 110.0, 12, Color(0.7, 0.78, 0.9))
+	for i in lines.size():
+		var y := r.position.y + 38.0 + i * 20.0
+		ed.draw_circle(Vector2(r.position.x + 18.0, y - 5.0), 8.0, Color("f0e442"))
+		ed.draw_string(font, Vector2(r.position.x + 14.0, y), lines[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK)
+		ed.draw_string(font, Vector2(r.position.x + 34.0, y), lines[i][1], HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, 13, Color(0.9, 0.93, 0.98))
+	return r.end.y
+
+
 ## The number a mark and its line in CHECKS share.
 func _issue_number(i: int) -> int:
 	return i + 1
@@ -4464,7 +4536,7 @@ func _draw_musts() -> void:
 
 ## Room the Build School card takes at the top of the grid.
 func _hover_y() -> float:
-	return _guide.card_bottom() if _guide else 0.0
+	return maxf(_guide.card_bottom() if _guide else 0.0, _first_steps_bottom)
 
 
 func _start_guide() -> void:
