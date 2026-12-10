@@ -2831,6 +2831,9 @@ func _take_screenshots(prefix: String) -> void:
 						for k in ds.types.size():
 							if Defs.family(ds.types[k]) not in ["helm", "reactor"]:
 								ds.set_module_hp(k, ds.max_hp[k] * [1.0, 0.5, 0.35, 0.2, 0.08, 0.0, 1.0][k % 7])
+							if k % 11 == 3 and ds.has_method("part_gone"):
+								ds.ghost[k] = 1   # destroyed: a hole (weapons' impact branch)
+								ds._mark_lost(k)
 				if "--shot-scan" in OS.get_cmdline_user_args():
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
