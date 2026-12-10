@@ -389,6 +389,17 @@ func _econ_test() -> void:
 				arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": c.walk, "hp": 100.0, "dead": 0.0, "carry": 0}
 				arena.request_seat.rpc_id(1, spare2, "helm")
 				_check(spare2 != 0 and arena.crew[1].ship == spare2, "the host takes a spare from the yard panel too")
+				# QA r8: with every spare taken the Y hint must not offer one.
+				_check(econ.spare_for(0) != 0 or not econ.rejoin_hint(0).begins_with("take a spare"), "the Y hint offers a spare only while one is parked (%s)" % econ.rejoin_hint(0))
+				var pick := load("res://scripts/economy/shipyard_panel.gd")
+				var gl := DesignLib.get_design("Gleaner")
+				var bad := []
+				for cat in Designs.CATEGORIES:
+					for n in Designs.CATEGORIES[cat]:
+						if DesignLib.has(n) and pick.jump_note(DesignLib.get_design(n)) != "":
+							bad.append(n)
+				_check(bad.is_empty(), "every preset can jump once the yard fits its drive (%s)" % ", ".join(bad.map(func(n): return n + ": " + pick.jump_note(DesignLib.get_design(n)))))
+				_check(not pick.lacks(gl).is_empty() and pick.lacks(DesignLib.get_design("Wayfarer")).is_empty(), "the yard warns the Gleaner can't fight (%s)" % " / ".join(pick.lacks(gl)))
 				if had:
 					arena.crew[1] = keep
 				else:
