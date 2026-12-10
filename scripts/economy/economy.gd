@@ -318,7 +318,7 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 func wreck_list() -> Array:
 	var out := []
 	for id in wrecks:
-		out.append({"id": id, "pos": wrecks[id].pos, "radius": wrecks[id].radius})
+		out.append({"id": id, "pos": wrecks[id].pos, "radius": wrecks[id].radius, "team": wrecks[id].team})
 	return out
 
 
