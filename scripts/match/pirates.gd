@@ -49,7 +49,7 @@ func step(delta: float) -> void:
 	for r in _roam_respawn.duplicate():
 		if clock >= r.at:
 			_roam_respawn.erase(r)
-			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), 1500.0, 5000.0)))
+			_spawn_group(r.system, "roam", galaxy.to_world(r.system, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(r.system)) * 0.25, GalaxyGen.radius_of(galaxy.system(r.system)) * 0.83)))
 	_roam_clock -= delta
 	if _roam_clock <= 0.0:
 		_roam_clock = 6.0
@@ -101,7 +101,7 @@ static func nest_design() -> Dictionary:
 
 func _spawn_world() -> void:
 	for s in galaxy.data.systems:
-		if not s.homes.is_empty():
+		if not s.homes.is_empty() or galaxy.no_entry(s.id):
 			continue
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
@@ -111,7 +111,10 @@ func _spawn_world() -> void:
 			for k in guards:
 				var g := _spawn(s.id, pos + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), "guard")
 				_info[g].home = pos
-		_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), 1500.0, 5000.0)))
+		# pirate_odds (set per system type by GalaxyGen): 0 = no roamers start here,
+		# 1 = one group, 2+ = that many groups.
+		for k in int(round(float(s.get("pirate_odds", 1.0)))):
+			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(s.id)) * 0.25, GalaxyGen.radius_of(galaxy.system(s.id)) * 0.83)))
 
 
 func _spawn(sys: int, pos: Vector3, mode: String) -> int:
@@ -122,6 +125,8 @@ func _spawn(sys: int, pos: Vector3, mode: String) -> int:
 
 
 func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
+	if galaxy.no_entry(sys):
+		return []   # a lone black hole (maybe devoured mid-match): nobody spawns there
 	if n < 0:
 		n = randi_range(2, 3) + (1 if level() >= 2 else 0)
 	var gid := _next_group
@@ -177,12 +182,17 @@ func _pick_roam_dests() -> void:
 func _new_plan(g: Dictionary) -> void:
 	var homes_ok: bool = Net.settings.get("pirates_in_homes", true)
 	var systems := []
+	var here: int = g.get("sys", -1)
 	for sy in galaxy.data.systems:
+		if galaxy.no_entry(sy.id):
+			continue
+		if here >= 0 and sy.id != here and galaxy.route(here, sy.id).is_empty():
+			continue
 		if homes_ok or sy.homes.is_empty():
 			systems.append(sy)
 	if systems.is_empty():
 		return
-	var sy: Dictionary = systems[randi() % systems.size()]
+	var sy: Dictionary = _weighted_system(systems)
 	var local: Vector3
 	var roll := randf()
 	if roll < 0.45 and not sy.pockets.is_empty():
@@ -193,7 +203,7 @@ func _new_plan(g: Dictionary) -> void:
 		var t: int = sy.homes[randi() % sy.homes.size()]
 		local = galaxy.local_of(galaxy.outpost_pos(t)) + GalaxyGen._disc_point(_rng(), 900.0, 2500.0)
 	else:
-		local = GalaxyGen._disc_point(_rng(), 1000.0, 5000.0)
+		local = GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(sy) * 0.17, GalaxyGen.radius_of(sy) * 0.83)
 	g.sys = sy.id
 	g.goal = galaxy.to_world(sy.id, local)
 
@@ -278,3 +288,19 @@ func navigate(s: Node) -> void:
 			_hop(s, i)
 			return
 	arena.match_rules._steer(s, dest, 60.0)
+
+
+# Systems weighted by their pirate_odds (default 1): pirates favour lawless
+# systems and avoid ones whose odds are 0.
+func _weighted_system(systems: Array) -> Dictionary:
+	var total := 0.0
+	for sy in systems:
+		total += maxf(0.0, float(sy.get("pirate_odds", 1.0)))
+	if total <= 0.0:
+		return systems[randi() % systems.size()]
+	var pick := randf() * total
+	for sy in systems:
+		pick -= maxf(0.0, float(sy.get("pirate_odds", 1.0)))
+		if pick <= 0.0:
+			return sy
+	return systems[systems.size() - 1]

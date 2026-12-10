@@ -39,6 +39,8 @@ const RECIPES := {
 	"teleporter": {"ferrite": 60, "lumen": 30},
 	"teleporter_l": {"ferrite": 110, "lumen": 70},
 	"dock_spike": {"ferrite": 75, "lumen": 5},
+	"strange_seeder": {"ferrite": 120, "exotics": 90},
+	"strange_launcher": {"ferrite": 140, "lumen": 40, "exotics": 20},
 	"laser_m":  {"ferrite": 42, "lumen": 32},
 	"laser_l":  {"ferrite": 90, "lumen": 80},
 	"cannon_lite": {"ferrite": 20, "lumen": 4},
@@ -105,6 +107,8 @@ const CHUNK := 6.0
 ## Ore one chunk holds: small enough that a laser breaks one loose every
 ## ~12 s (toughness ORE_TOUGH_PER_VALUE per value), so cutting reads.
 const ORE_PER_CHUNK := 4.0
+## Refined material one salvage pickup holds (cut loose from a wreck).
+const SALVAGE_PICKUP := 8.0
 ## Toughness a mining laser cuts per second, and what chunks take: a rock
 ## chunk 40 (5 s), an ore chunk 8 per point of value it holds (about one
 ## value per second per laser on pure ore; rock in the way brings it to the
@@ -174,6 +178,7 @@ const AMMO := {
 	"rocket":   {"name": "rocket", "cost": {"ferrite": 6, "volatiles": 9}},
 	"rocket_m": {"name": "missile salvo", "cost": {"ferrite": 15, "volatiles": 22}},
 	"rocket_l": {"name": "HE missile", "cost": {"ferrite": 36, "volatiles": 54}},
+	"strange_launcher": {"name": "Strange warhead", "cost": {"ferrite": 30, "exotics": 70}},
 }
 
 

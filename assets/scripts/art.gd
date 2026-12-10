@@ -504,3 +504,44 @@ static func ui_theme() -> Theme:
 			_ui_theme.set_icon("unchecked_disabled", cls, off)
 			_ui_theme.set_icon("checked_disabled", cls, on)
 	return _ui_theme
+
+
+## Escalating damage on a live part (G: read a fight from "red or smoking or
+## cracked tiles"): frac 1..0.65 clean, then dark cracks spread, below 0.3
+## the cracks glow and pulse (about to go). Smoke/fire puffs are clarity's.
+## frac = hp fraction of a live part; for a broken part (frac 0) doom 0..1
+## says how close it is to being destroyed (weapons' ruin_frac). ship = the
+## CombatShip (its HullDamage overlay carries the look).
+static func set_damage(holder: Node3D, frac: float, doom := -1.0, ship: Node3D = null) -> void:
+	if holder == null:
+		return
+	var amount := 0.0
+	var heat := 0.0
+	if frac <= 0.0 and doom >= 0.0:
+		# Broken: cracked through and charring; only near the end does it
+		# glow (G prefers darkening to glowing).
+		amount = 1.0
+		heat = 0.15 + 0.6 * doom * doom
+	elif frac > 0.0 and frac < 0.98:
+		# Gradual (G 2026-12-10): any damage shows some soot, spreading as hp
+		# drops; it stays until the part is repaired. Stepped by 0.05 so a
+		# trickle of damage does not rewrite uniforms every frame.
+		amount = snappedf(0.12 + 0.73 * smoothstep(0.98, 0.15, frac), 0.05)
+		if frac < 0.3:
+			heat = snappedf(0.25 * (1.0 - frac / 0.3), 0.05)
+	elif frac >= 1.0 and ship and ship.get_node_or_null("HullDamage"):
+		# Fully repaired: wash the hit soot off this part.
+		HullDamage.of(ship).heal(holder.global_position, float(ship.get("CELL") if ship.get("CELL") != null else 2.0) * 0.8)
+	# Quantised to a few shared materials per ship (no instance uniforms:
+	# Compatibility caps them at 4096 slots and big break-ups blew past it).
+	amount = snappedf(amount, 0.125)
+	heat = snappedf(heat, 0.15)
+	var key := Vector2(amount, heat)
+	if holder.has_meta("crack2") and holder.get_meta("crack2") == key:
+		return
+	holder.set_meta("crack2", key)
+	if ship == null and holder.get_parent() is Node3D and holder.get_parent().get_node_or_null("HullDamage"):
+		ship = holder.get_parent()
+	if ship == null or (amount <= 0.0 and ship.get_node_or_null("HullDamage") == null):
+		return
+	HullDamage.of(ship).set_level(holder, amount, heat)

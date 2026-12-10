@@ -97,6 +97,9 @@ static func stunned(s: Node, seat: String) -> bool:
 static func speed_mult(s: Node, arena: Node) -> float:
 	if s.cruise and s.jump_charge <= 0.0 and arena.has_method("cruise_mult"):
 		return float(arena.cruise_mult(s))
+	# Space itself (galaxy phenomena): cold, dust, slow time near a black hole.
+	if arena.has_method("env_thrust_mult"):
+		return float(arena.env_thrust_mult(s))
 	return 1.0
 
 
@@ -225,10 +228,25 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 
 
 ## A projectile hit part m of ship s (after the normal damage and hazards).
+## A strange warhead reached the hull: the whole ship turns to strange matter
+## and is gone (no wreck to salvage); a strangelet cloud stays where it was.
+static func strange_erase(arena: Node, s: Node, at: Vector3) -> void:
+	if not s.alive:
+		return
+	s.set_meta("erased", true)
+	s.set_meta("last_harm", "a strange warhead")
+	arena.log_event("strange_erased", {"ship": s.display_name(), "team": s.team})
+	arena.add_strange_cloud(at)
+	s._strange_erase.rpc()
+	s._check_destroyed(arena)
+
+
 static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	match w.get("effect", ""):
+		"strange":
+			strange_erase(arena, s, at)
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
@@ -923,6 +941,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		if s.jump_charge > 0.0:
 			s.jump_charge = 0.0
 			s.jump_note = "Jump cancelled"
+			s.remove_meta("lone_warn")
 		else:
 			var why := ""
 			if arena.has_method("jump_allowed"):
@@ -947,11 +966,31 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.jump_note = "Jump lost: " + size_ok
 		return
 	var need: float = s.get_meta("jump_need", Defs.JUMP_CHARGE)
-	if s.last_hit > Time.get_ticks_msec() / 1000.0 - 5.0:
-		need = maxf(need, Defs.JUMP_CHARGE_UNDER_FIRE)
+	# While charging, jump_note says why it is slow (QA r4: a 60 s no-fuel
+	# charge looked like a stall at 49%).
+	var why_slow := ""
+	if need > Defs.JUMP_CHARGE:
+		why_slow = "NO JUMP FUEL (refined Volatiles): slow charge"
+	if s.last_hit > Time.get_ticks_msec() / 1000.0 - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
+		need = Defs.JUMP_CHARGE_UNDER_FIRE
+		why_slow = "UNDER FIRE: slow charge"
 	s.jump_charge += delta / need
+	# Galaxy: a jump into a lone black hole warns the crew three times
+	# (galaxy-variety). Same hook the galaxy's own fallback jump uses.
+	var g = arena.get("galaxy")
+	if g != null and g.has_method("_lone_hole_warnings"):
+		var lw: Dictionary = s.get_meta("lone_warn", {"warned": 0})
+		lw["t"] = (1.0 - s.jump_charge) * need
+		lw["total"] = need
+		lw["to"] = s.jump_target
+		g._lone_hole_warnings(s, lw)
+		s.set_meta("lone_warn", lw)
+	var note := "" if why_slow == "" else "%s, %d s left" % [why_slow, ceili((1.0 - s.jump_charge) * need)]
+	if s.jump_note != note:
+		s.jump_note = note
 	if s.jump_charge >= 1.0:
 		s.jump_charge = 0.0
+		s.remove_meta("lone_warn")
 		var from: Vector3 = s.global_position
 		arena.sys_fx.rpc(Fx.JUMP_OUT, [from, s.radius])
 		if arena.has_method("on_jump"):

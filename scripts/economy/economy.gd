@@ -293,15 +293,24 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 		var fade := lerpf(1.0, EconDefs.WRECK_FADE_TO, clampf((time - w.born) / EconDefs.WRECK_LIFE, 0.0, 1.0))
 		fade *= salvage_rate(ship.team, w.team)
 		var share := minf(1.0, value / total)
-		var got := false
+		# Cosmoteer: the laser cuts pieces loose; they float free as
+		# salvage pickups that collectors (or crew on EVA) bring aboard.
+		var loose: Dictionary = w.get("loose", {})
 		for m in w.pool:
 			var take: float = w.pool[m] * share
-			var keep: float = store().put(ship, m, take * fade)
-			if keep > 0.0:
-				got = true
-				_count(ship.team, "salvaged", keep * EconDefs.MATERIALS[m].value)
-			w.pool[m] -= take if keep > 0.0 else 0.0
-		return got
+			w.pool[m] -= take
+			loose[m] = loose.get(m, 0.0) + take * fade
+			if loose[m] >= EconDefs.SALVAGE_PICKUP or w.pool[m] <= 0.01:
+				var n: float = loose[m]
+				loose[m] = 0.0
+				if n > 0.01:
+					var out: Vector3 = (ship.global_position - w.pos).normalized()
+					var at: Vector3 = w.pos + out * w.radius * 0.7
+					var side := Vector3(sin(time * 7.3), cos(time * 5.1), sin(time * 3.7)) * 1.2
+					drift.spawn(m, n, at, out * 2.0 + side)
+					_count(ship.team, "salvaged", n * EconDefs.MATERIALS[m].value)
+		w["loose"] = loose
+		return true
 	return false
 
 
@@ -849,9 +858,18 @@ func _spawn_bases() -> void:
 		_fill_bank(b)
 
 
+## Teams that start in a rougher home system (hostility 2-3) get more
+## starting money (G, galaxy review 2026-12-10; GalaxyGen.HOME_BOOST).
+func home_boost(team: int) -> float:
+	var g = arena.get("galaxy")
+	if g == null or g.data.is_empty():
+		return 0.0
+	return float(g.system(g.home_system(team)).get("home_boost", 0.0))
+
+
 ## The starting bank sits in the Outpost's cargo bays.
 func _fill_bank(b: Node) -> void:
-	var bank := start_bank()
+	var bank := start_bank() * (1.0 + home_boost(b.team))
 	var f := bank * EconDefs.START_FERRITE_SHARE
 	clear_materials(b)
 	store().put(b, "ferrite", f)
@@ -929,6 +947,12 @@ func add_spares(team: int, target: int) -> void:
 ## Everything paid for goes into the wreck: parts, cargo, loaded ammo. What a
 ## salvager gets back depends on whose wreck it is (salvage_rate).
 func on_ship_destroyed(s: Node) -> void:
+	if s.get_meta("erased", false):
+		# Strange warhead: the ship became strange matter, nothing to salvage.
+		_count(s.team, "lost", EconDefs.design_value(s.design))
+		mining_off.erase(s.ship_id)
+		parked.erase(s.ship_id)
+		return
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
 		if s.ghost[i] == 1:
@@ -942,7 +966,7 @@ func on_ship_destroyed(s: Node) -> void:
 	parked.erase(s.ship_id)
 
 
-func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null) -> int:
+func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true) -> int:
 	var id := _next_wreck
 	_next_wreck += 1
 	wrecks[id] = {"pos": pos, "radius": radius, "team": team, "pool": pool, "born": time, "value0": EconDefs.value_of(pool)}
@@ -954,7 +978,8 @@ func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: N
 			if not from.ghost[i] == 1:
 				cells.append(from.cells[i])
 	arena.log_event("wreck", {"value": snappedf(EconDefs.value_of(pool), 1.0)})
-	view.wreck_added.rpc(id, pos, radius, cells, basis)
+	if draw:
+		view.wreck_added.rpc(id, pos, radius, cells, basis)
 	return id
 
 

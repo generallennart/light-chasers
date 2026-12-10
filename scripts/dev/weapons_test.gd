@@ -35,6 +35,11 @@ func _spawn_w(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
 	return arena.ships[id]
 
 
+## Width in x of a design cell's part.
+func edge_w(c: Array) -> int:
+	return Defs.MODULES[c[0]].get("size", Vector3i.ONE).x
+
+
 ## Shooter at the origin facing -Z, the other ship gap metres ahead.
 func _two(a: String, b: String, b_team: int, gap := 60.0) -> Array:
 	await _clear()
@@ -343,6 +348,16 @@ func _run() -> void:
 	_check(mvel.normalized().dot((part_at - mpos).normalized()) > 0.99, "a missile steers at the part it was aimed at")
 	var side: Vector3 = arena.steer_missile(sb, part, sb.global_position + Vector3(0, 0, 100), Vector3(Clarity.speed(wr), 0, 0), wr, 0.1)
 	_check(Vector3.RIGHT.angle_to(side.normalized()) <= float(wr.homing) * 0.1 + 0.001, "a missile turns at most its homing rate (dodgeable)")
+	# Cosmoteer flight: slow kick out of the launcher, coast, then the motor lights.
+	var kv := Vector3(0, 0, -Clarity.speed(wr) * float(wr.launch))
+	var coast: Vector3 = arena.missile_step(sb, part, Vector3.ZERO, kv, wr, 0.05, 0.05)
+	_check(coast == kv, "a fresh missile coasts straight before its motor lights")
+	var mv := kv
+	var age := 0.0
+	for k in 180:
+		age += 1.0 / 60.0
+		mv = arena.missile_step(sb, part, Vector3(0, 400, 200), mv, wr, 1.0 / 60.0, age)
+	_check(absf(mv.length() - Clarity.speed(wr)) < 0.5, "then it accelerates to top speed")
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
 	await _clear()
@@ -408,6 +423,45 @@ func _run() -> void:
 	await get_tree().create_timer(Boarding.SPIKE_OPEN + 0.6).timeout
 	_check(arena.docks.is_empty(), "the spike tears loose after %d s" % int(Boarding.SPIKE_OPEN))
 	arena.crew.erase(peer)
+
+	# --- Breaking apart (Cosmoteer): a section cut off from the bridge drifts away.
+	await _clear()
+	var brk := DesignLib.normalize(W_DESIGNS["Wall"])
+	var edge: Array = brk.cells[0]
+	for c in brk.cells:
+		if c[1] > edge[1]:
+			edge = c
+	var ex: int = edge[1] + edge_w(edge)
+	brk.cells.append(["hull", ex, edge[2], edge[3], "", "", 0])
+	brk.cells.append(["hull", ex + 1, edge[2], edge[3], "", "", 0])
+	brk.cells.append(["laser", ex + 2, edge[2], edge[3], "gun1", "front", 0])
+	var kid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": kid, "team": 0, "design": "BreakTest", "design_data": brk, "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	var ks = arena.ships[kid]
+	await _frames(3)
+	var neck: int = ks.cell_owner.get(Vector3i(ex, edge[2], edge[3]), -1)
+	var tail_gun: int = ks.cell_owner.get(Vector3i(ex + 2, edge[2], edge[3]), -1)
+	_check(neck >= 0 and tail_gun >= 0 and ks.part_groups().size() == 1, "the test ship starts in one piece")
+	ks.damage_module(neck, 99999.0, 0.0, arena)
+	_check(ks.hp[neck] <= 0.0 and not ks.ghost[neck] and ks.ghost[tail_gun] == 0, "a broken part stays and still holds the ship together (stage 1, FTL)")
+	ks.damage_module(neck, ks.max_hp[neck] * Defs.RUIN_SHARE * 0.5, 0.0, arena)
+	_check(not ks.ghost[neck] and ks.ruin_frac(neck) > 0.0, "more hits wear a broken part toward destruction")
+	ks.damage_module(neck, ks.max_hp[neck] * Defs.RUIN_SHARE, 0.0, arena)
+	_check(ks.ghost[neck] == 1, "worn through, it is destroyed and leaves a hole (stage 2, Cosmoteer)")
+	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
+	_check(ks.part_groups().size() == 1, "what is left holds together")
+
+	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
+	await _clear()
+	var sw := _spawn(1, "Wall", Vector3(0, 400, -40), 0.0)
+	await _frames(2)
+	var clouds0: int = arena.strange_clouds.size()
+	ShipSystems.strange_erase(arena, sw, sw.global_position)
+	_check(not sw.alive and sw.get_meta("erased", false), "a strange warhead erases the ship it reaches")
+	_check(arena.strange_clouds.size() == clouds0 + 1, "and leaves a strangelet cloud")
+	arena.strange_clouds.clear()
+	_check(Defs.WEAPONS.strange_warhead.hp > 0.0 and DesignLib.is_weapon("strange_launcher"), "the warhead can be shot down and is a real weapon part")
 
 	# --- Control room (G answer 8): links unmanned guns and mining lasers.
 	await _clear()

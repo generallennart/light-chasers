@@ -101,8 +101,8 @@ const SEVER_ALL_DESTROYED := false
 
 
 static func part_severed(s: Node, i: int) -> bool:
-	if i < s.ghost.size() and s.ghost[i] != 0:
-		return true
+	# A PLANNED (never built) ghost slot is sealed floor you build from; only
+	# parts destroyed in the match (part_gone: ghost + lost) are holes.
 	# G 2026-12-10 answer 1: two stages for every part. Broken (hp 0) stays
 	# walkable FTL-style; DESTROYED (weapons' ship.part_gone, stage 2) breaks
 	# off and leaves a hole. Until that hook exists, the old knob rules.
@@ -323,14 +323,19 @@ static func climb(s: Node, from: Vector3, dir: int) -> Vector3:
 		return to
 	# A machine stands right above/below the ladder: step off at the nearest
 	# open spot of that tile (QA r4: the climb failed or put you in a wall).
-	var best := from
+	return open_spot(s, n, from)
+
+
+## The standing spot of tile n nearest to `near` (flat); `near` if none.
+static func open_spot(s: Node, n: Vector3i, near: Vector3) -> Vector3:
+	var best := near
 	var best_d := INF
 	var c := tile_center(n)
 	var steps := 7
 	for ix in steps:
 		for iz in steps:
 			var p := c + Vector3((ix / float(steps - 1) - 0.5) * TILE * 0.9, 0, (iz / float(steps - 1) - 0.5) * TILE * 0.9)
-			var d := Vector2(p.x - from.x, p.z - from.z).length()
+			var d := Vector2(p.x - near.x, p.z - near.z).length()
 			if d < best_d and tile_of(p) == n and can_stand(s, p):
 				best_d = d
 				best = p
@@ -453,12 +458,25 @@ static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
 	var deck := tile_of(local).y
 	var best := INF
+	var plan := FloorPlan.of_ship(s)
 	for c: Vector3i in s.cells_of(module):
 		if c.y != deck:
 			continue
 		var center := tile_center(c)
-		best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		if FloorPlan.cell_open(plan, c):
+			best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		else:
+			# An all-machine cell (thruster nozzle, gun barrel) is worked from
+			# the next tile: reach its edge (QA r4: a Ranger thruster took no
+			# battery from right beside it).
+			var dx := maxf(0.0, absf(local.x - center.x) - TILE * 0.5)
+			var dz := maxf(0.0, absf(local.z - center.z) - TILE * 0.5)
+			best = minf(best, Vector2(dx, dz).length() + (REACH - EDGE_REACH))
 	return best
+
+
+## How far from a solid machine cell's edge you can still work it.
+const EDGE_REACH := 1.1
 
 
 ## What R (fix) works on from here. Friendly ship: the most damaged part in
@@ -521,7 +539,9 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# Energy sinks: per-system batteries (weapons thread) answer
 			# cell_sink_wants(i); until then the shared gun / shield banks.
 			var wants: bool = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else ((Defs.MODULES[t].has("weapon") and s.fuel < 100.0) or (t == "shield" and s.shield_power < 100.0) or (t == "pod" and not s.pod_loaded))
-			if not ok and wants and broken_sink < 0:
+			# A broken system "wants" nothing (wants_battery needs hp), so look
+			# at its store directly to say why the battery does not go in.
+			if not ok and broken_sink < 0 and Supply.kind(s.types[i]) == "energy" and i < s.store.size() and s.store[i] < s.store_max[i] - 0.05:
 				broken_sink = i
 			if ok and wants:
 				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
@@ -619,7 +639,8 @@ static func part_name(type: String) -> String:
 
 static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
-		return "BIG " + module_label(Defs.family(type))
+		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
+		return Clarity.part_name(type).to_upper()
 	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
 		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
@@ -1092,10 +1113,49 @@ func _process(_delta: float) -> void:
 			if bottle:
 				bottle.visible = not cabinet_empty(_crew(), ship, i)
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
+		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
+		_update_doom(m, i, doom, now)
 		var status := Keybinds.fmt("BROKEN - hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		if frac <= 0.0 and doom > 0.0:
+			status = Keybinds.fmt("BREAKING UP - hold {fix} before it goes")
 		if frac > 0.0 and not online:
 			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
+
+
+## A broken part close to being destroyed (weapons' part_doom 0..1, G
+## 2026-12-10: "red or smoking or cracked tiles" show it is not long for this
+## world): thick dark smoke that grows with each step, and a red glow pulsing
+## faster as it nears the end (red, not orange: orange means fire).
+func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
+	var fx: Node3D = m.get("doom_fx")
+	var step := roundi(doom * 4.0)
+	if step <= 0 or detail < 2:
+		if fx:
+			fx.visible = false
+		return
+	if fx == null or int(m.get("doom_step", 0)) != step:
+		if fx:
+			fx.queue_free()
+		fx = Node3D.new()
+		var mr: Node3D = m.machine.root
+		fx.position = mr.position
+		var smoke := ArtFx.room_smoke(TILE, 0.5 + 0.25 * step)
+		smoke.position.y = TILE * 0.45
+		fx.add_child(smoke)
+		var glow := OmniLight3D.new()
+		glow.name = "Glow"
+		glow.light_color = Color(1.0, 0.12, 0.06)
+		glow.omni_range = TILE * 1.8
+		glow.omni_attenuation = 0.7
+		glow.position = Vector3(0, 0.9, 0)
+		fx.add_child(glow)
+		mr.get_parent().add_child(fx)
+		m["doom_fx"] = fx
+		m["doom_step"] = step
+	fx.visible = true
+	var rate := 1.0 + 2.0 * step
+	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
@@ -1256,6 +1316,7 @@ func _update_hazard_fx(now: float) -> void:
 		if not _fire_fx.has(t):
 			_fire_fx[t] = _make_fire(t)
 			Sfx.loop("fire_loop", _fire_fx[t])
+			Sfx.alert("alert_fire")
 			_fire_fx[t].visible = detail >= 2
 		var f: Node3D = _fire_fx[t]
 		var k: float = ship.fires[t]
@@ -1284,6 +1345,7 @@ func _update_hazard_fx(now: float) -> void:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
 			Sfx.loop("breach_loop", _breach_fx[t])
+			Sfx.alert("alert_breach")
 			_breach_fx[t].visible = detail >= 2
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():

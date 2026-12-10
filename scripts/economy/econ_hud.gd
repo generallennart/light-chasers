@@ -97,6 +97,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	queue_redraw()
+	# Big panels over the view (shipyard, trade): the HUD keeps its header clear.
+	var modal := Rect2()
+	for c in [_yard, _panel]:
+		if c != null and c.is_visible_in_tree():
+			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
+	Clarity.modal_rect = modal
 	if _panel.visible:
 		_panel_clock += delta
 		if _panel_clock > 0.5:

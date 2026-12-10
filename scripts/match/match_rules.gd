@@ -147,7 +147,7 @@ func _spawn_teams() -> void:
 			var d: String = STARTERS[k % STARTERS.size()]
 			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw))
 		_lay_out(row, op, inward, side, base_r, 1.0)
-		var n_spare := spare_count(per_team)
+		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0))   # rough home help
 		var parked := []
 		for k in n_spare:
 			var d: String = STARTERS[(k + 1) % STARTERS.size()]
@@ -898,7 +898,7 @@ func _scout_dest(s: Node) -> Dictionary:
 	if best < 0:
 		# All seen: watch the middle of a neutral system next to an enemy home.
 		for sy in galaxy.data.systems:
-			if sy.homes.is_empty():
+			if sy.homes.is_empty() and not galaxy.no_entry(sy.id):
 				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id))}
 		return {}
 	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id))}
@@ -1050,6 +1050,51 @@ func run_vault_bench(spec: String) -> void:
 	get_tree().quit(0)
 
 
+# --- Benchmark: --storm-bench=DESIGN[,DESIGN] ------------------------------------
+# Parks each design (team 1, nobody aboard) inside a meteor field for 90 s
+# and prints what is left of it. Game time: run with --fixed-fps 20.
+
+func run_storm_bench(spec: String) -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		if s.alive and not is_base(s):
+			s.alive = false
+			s.destroyed.emit(s)
+	var field := {}
+	var sys := -1
+	for sy in galaxy.data.systems:
+		if not sy.get("storms", []).is_empty():
+			field = sy.storms[0]
+			sys = sy.id
+			break
+	if field.is_empty():
+		print("STORM BENCH: no meteor field in this galaxy")
+		get_tree().quit(1)
+		return
+	await get_tree().create_timer(2.5).timeout
+	var ids := []
+	var names := spec.split(",")
+	for k in names.size():
+		var d: Dictionary = DesignLib.get_design(names[k])
+		var pos: Vector3 = galaxy.to_world(sys, field.pos) + Vector3((k - (names.size() - 1) * 0.5) * 160.0, 0, 0)
+		ids.append(arena.spawn_ship_at(1, names[k], d, pos, 0.0))
+	print("STORM BENCH field r %d m, %.0f rocks/min per ship" % [int(field.radius), field.rate])
+	var t0 := clock
+	while clock - t0 < 90.0:
+		await get_tree().create_timer(0.5).timeout
+		for id in ids:
+			var s = arena.ships.get(id)
+			if s and s.alive:
+				s.velocity = Vector3.ZERO
+	for k in ids.size():
+		var s = arena.ships.get(ids[k])
+		print("STORM BENCH %s: %s, hull %d%%" % [names[k], "alive" if s and s.alive else "DESTROYED", int((s.health_fraction() if s else 0.0) * 100.0)])
+	get_tree().quit(0)
+
+
 # --- CI test: --galaxy-test ------------------------------------------------------
 # Runs a scripted match headless: jump a ship, break a vault, steal the Core,
 # deliver it, let the countdown run out, and check the win. Exits 0 or 1.
@@ -1066,6 +1111,32 @@ func run_galaxy_test() -> void:
 	if b0 == null or b1 == null or not has_vault(b0) or not has_vault(b1):
 		return fail.call("bases or vaults missing")
 	print("galaxy: %d systems, homes %s / %s" % [galaxy.system_count(), galaxy.system(galaxy.home_system(0)).name, galaxy.system(galaxy.home_system(1)).name])
+	# 0) Jump arrivals never touch an asteroid (QA 2026-12-10: arrivals crashed).
+	# Checked over many seeds' worth of arrival jitter at every gate.
+	var blocked := 0
+	for sy in galaxy.data.systems:
+		for from in sy.links:
+			var gate: Vector3 = galaxy.jump_point(sy.id, from)
+			var inward: Vector3 = (sy.offset - gate).normalized()
+			var side: Vector3 = inward.cross(Vector3.UP).normalized()
+			for k in 20:
+				var want: Vector3 = gate + inward * Galaxy.JUMP_ARRIVE_IN + side * randf_range(-120.0, 120.0)
+				var p: Vector3 = galaxy._clear_arrival(want, inward, side, 12.0)
+				for rk in arena.rocks_near(p):
+					if p.distance_to(rk[0]) < rk[1] + 12.0:
+						blocked += 1
+	if blocked > 0:
+		return fail.call("%d jump arrivals inside an asteroid" % blocked)
+	print("galaxy: jump arrivals clear of rocks")
+	# Bot/pirate routes never pass into a no-entry system (lone black holes).
+	var holes := 0
+	for a in galaxy.data.systems:
+		holes += 1 if galaxy.no_entry(a.id) else 0
+		for b in galaxy.data.systems:
+			for hop in galaxy.route(a.id, b.id):
+				if galaxy.no_entry(hop):
+					return fail.call("route %s -> %s enters a lone black hole" % [a.name, b.name])
+	print("galaxy: routes avoid %d no-entry systems" % holes)
 	# A team-0 ship (not a spare).
 	var ship = null
 	for id in arena.ships:
@@ -1078,6 +1149,10 @@ func run_galaxy_test() -> void:
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.system_of(ship.global_position)
 	var to: int = galaxy.system(here).links[0]
+	for l in galaxy.system(here).links:
+		if not galaxy.no_entry(l):
+			to = l
+			break
 	ship.global_position = galaxy.jump_point(here, to) + Vector3(50, 0, 0)
 	ship.velocity = Vector3.ZERO
 	var why: String = galaxy.jump_allowed(ship)
@@ -1139,6 +1214,65 @@ func run_galaxy_test() -> void:
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
 func take_galaxy_shots(prefix: String) -> void:
 	await get_tree().create_timer(6.0).timeout
+	if "--shot-storm" in OS.get_cmdline_user_args():
+		# Look at a meteor field from just outside it (or from inside).
+		for sy in galaxy.data.systems:
+			if sy.get("storms", []).is_empty():
+				continue
+			var f: Dictionary = sy.storms[0]
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				var c: Vector3 = galaxy.to_world(sy.id, f.pos)
+				var inside := "--shot-storm-in" in OS.get_cmdline_user_args()
+				var at: Vector3 = c + Vector3(0, 40, f.radius * (0.3 if inside else 1.6))
+				s.global_position = at
+				s.look_at(c, Vector3.UP)
+				s.velocity = Vector3.ZERO
+			break
+		await get_tree().create_timer(6.0).timeout
+	var look := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-centre="):
+			look = a.trim_prefix("--shot-centre=")
+	if look != "":
+		# Look at the first non-home system's centre from DIST metres (variety looks).
+		# Optional ",feature" looks at the first feature of that kind instead.
+		var parts := look.split(",")
+		var dist := float(parts[0])
+		for sy in galaxy.data.systems:
+			if not sy.homes.is_empty():
+				continue
+			var c: Vector3 = sy.offset
+			if parts.size() > 1:
+				for f in sy.features:
+					if f.kind == parts[1]:
+						c = sy.offset + GalaxyGen.feature_pos(f, clock)
+						break
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				s.global_position = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
+				s.look_at(c, Vector3.UP)
+				s.velocity = Vector3.ZERO
+				s.set_meta("shot_hold", s.global_position)
+				print("[shot] looking at %s from %s (%s)" % [c, s.global_position, sy.type])
+			# Own camera: the look check must not depend on the chase view.
+			var eye: Vector3 = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
+			var xf := Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
+			# Override whatever camera draws, right before each frame is drawn.
+			RenderingServer.frame_pre_draw.connect(func():
+				var vp := get_viewport()
+				var cams: Array = [vp.get_camera_3d()]
+				var split = arena.controller.get("_split") if arena.controller else null
+				if split:
+					cams.append_array(split._cams)
+				for cm in cams:
+					if cm:
+						cm.global_transform = xf
+						cm.far = 120000.0)
+			break
+		await get_tree().create_timer(4.0).timeout
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

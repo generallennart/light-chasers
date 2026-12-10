@@ -2,12 +2,12 @@ name: Mosquito
 const: GLINT
 category: Scouting
 size: S
-note: G's own shuttle, The Mosquito: the sketch plus thrusters above and below the storage and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.
+note: The Mosquito, a scout shuttle: the Sparrow plus thrusters above and below the storage (each with a small reverse thruster beside it) and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, long walks to refuel four thrusters.
 deck 1:
 . . . . 
 . lp. . 
-. . . . 
-. = . . 
+. . Tb. 
+. = Tb. 
 deck 0:
 . ^f^f. 
 lpH * lp
@@ -16,5 +16,5 @@ lpH * lp
 deck -1:
 . . . . 
 . lp. . 
-. . . . 
-. = . . 
+. . Tb. 
+. = Tb. 

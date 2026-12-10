@@ -90,7 +90,7 @@ func _ready() -> void:
 		holder.add_child(sub)
 		var cam := Camera3D.new()
 		cam.fov = FOV
-		cam.far = 6000
+		cam.far = 100000   # galaxy scale: stars and worlds 20-40 km away must draw
 		# Opened ships (scanned targets) show their inside, not their hull.
 		cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
 		sub.add_child(cam)
@@ -373,7 +373,11 @@ func _place_cameras(delta: float, seat: String) -> void:
 		_cfocus[i] = _cfocus[i].lerp(_cfocus_want[i], clampf(delta * 6.0, 0.0, 1.0))
 		var centre: Vector3 = s.global_transform * _cfocus[i]
 		_cams[i].fov = FOV
-		_cams[i].global_transform = Transform3D(b, centre + b.z * _fit_dist(i, s.radius) / _cz[i])
+		var cd: float = _fit_dist(i, s.radius) / _cz[i]
+		_cams[i].global_transform = Transform3D(b, centre + b.z * cd)
+		# Clip whatever sits between the camera and this ship (a station
+		# behind a small buoy filled the window with its hull, QA r5).
+		_cams[i].near = maxf(0.05, cd - s.radius * 1.6)
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
@@ -652,6 +656,10 @@ func _tile_px(i: int, ship: Node) -> float:
 
 ## Broken parts get a red X and damaged parts a ring, seen through the hull;
 ## reactor and helm (lose either and the ship is finished) get diamonds.
+## Below this a part is "about to break" and gets cracks on the cards.
+const NEAR_BREAK := 0.3
+
+
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var px := _tile_px(i, ship)
 	var k := clampf(px * 0.32, 4.0, 14.0)
@@ -659,10 +667,25 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
 	for m in ship.cells.size():
 		if ship.ghost[m]:
-			continue  # Planned, not built: no X, no ring (it was never there).
+			if ship.has_method("part_gone") and ship.part_gone(m):
+				# DESTROYED (broken off): an empty dashed square where it was;
+				# a BROKEN part (still there) keeps the white X below.
+				var hp_ = _project(i, ship.global_transform * ship.cell_pos(m))
+				if hp_ != null and _rects[i].has_point(hp_):
+					var q := k * 0.75
+					var rr := Rect2(hp_ - Vector2(q, q), Vector2(q, q) * 2.0)
+					draw_rect(rr, Color(0, 0, 0, 0.55))
+					for e in 4:
+						var c0: Vector2 = [rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)][e]
+						var c1: Vector2 = [Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y), rr.position][e]
+						draw_line(c0, c0.lerp(c1, 0.35), Color("ffb070"), 2.0)
+						draw_line(c1, c1.lerp(c0, 0.35), Color("ffb070"), 2.0)
+			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] == "helm"
-		if frac >= 0.6 and not critical:
+		# Only parts about to break (G: "red or smoking or cracked tiles"):
+		# lighter damage shows on the model itself (art's charring).
+		if frac >= NEAR_BREAK and not critical:
 			continue
 		var p = _project(i, ship.global_transform * ship.cell_pos(m))
 		if p == null or not _rects[i].has_point(p):
@@ -678,7 +701,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if not small and frac < 0.999:
 				# Only once it is hurt: a healthy helm/core needs no words.
 				_part_label(font, placed, p + Vector2(-d, -d - 4), "%s %d%%" % [Clarity.part_name(ship.types[m]).to_upper(), roundi(frac * 100)], cc, 12)
-			if frac >= 0.6:
+			if frac >= NEAR_BREAK:
 				continue
 		if frac <= 0.0:
 			var c := Color.WHITE
@@ -689,14 +712,27 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor":
 				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13)
 		else:
-			draw_arc(p, k * 0.8, 0, TAU, 14, Color.BLACK, 5.0)
-			draw_arc(p, k * 0.8, 0, TAU, 14, Color("f0e442") if frac >= 0.3 else Color.WHITE, 2.5)
+			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
+			# cracked tiles"), more of them the closer it is.
+			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
+
+
+## A ship's name over its bracket; under it when something else is drawn
+## there (HUD panel, tutorial marker); left out if both places are taken.
+func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int) -> void:
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	for at in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18)]:
+		if not Clarity.under_hud(Rect2(at - Vector2(0, size), Vector2(w, size + 4))):
+			_label(font, at, text, col, size)
+			return
 
 
 ## A part label that is skipped when it would overlap one already drawn.
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var r := Rect2(at - Vector2(0, size), Vector2(w, size + 4))
+	if Clarity.under_hud(r):
+		return   # would hide under the ship map or another panel
 	for q in placed:
 		if q.intersects(r):
 			return
@@ -745,7 +781,7 @@ func _brackets(font: Font) -> void:
 		var n := cards.find(s)
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
-		_label(font, p + Vector2(-r, -r - 6), "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
+		_mark_label(font, p, r, "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), Clarity.strength(s))
 
 
@@ -831,7 +867,7 @@ func _simple_marks(font: Font) -> void:
 					lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
 				_label(font, lp, tt, TARGET_COL, 20)
 			elif s.team != mine.team:
-				_label(font, p + Vector2(-r, -r - 6), "%s %d m" % [s.design.name, dist], col, 14)
+				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14)
 			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)

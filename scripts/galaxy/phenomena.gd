@@ -1,0 +1,1371 @@
+class_name Phenomena
+extends Node3D
+## What the space around a ship does to it (thread "Fill the galaxy with
+## varied systems", G's feedback 06-08). Every star, planet and feature in
+## system_types.gd changes play here; the looks are in phenomena_art.gd.
+##
+## Host: hazards, harvesting, events (flares, quakes, eruptions, gas flashes,
+## antimatter blasts). Clients: warnings and flashes sent by the host, moving
+## things (comets, storms, runners) placed from the synced match clock.
+##
+## Everything hurts through the normal damage model (parts break and break
+## off, shields soak first, rooms catch fire, crew take damage), so repair,
+## fire crews and shields matter against the environment as they do in a
+## fight. Numbers are knobs at the top.
+
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const ST := preload("res://scripts/galaxy/system_types.gd")
+const Interior := preload("res://scripts/interior/interior.gd")
+
+const TICK := 0.25                 # seconds between heavy checks per ship
+# Stars
+const HEAT_FIRE_CHANCE := 0.05     # per tick per hit part at the inner edge
+const HEAT_PARTS := 4              # star-facing parts that share the heat
+# Harvest (collectors in a heat band or skimming gas): pickups per second
+# per collector at the best spot; collectors pull them in as usual.
+const HARVEST_GAP := 1.0
+const HARVEST_MULT := 10.0         # units per second per collector = rate x this x depth
+# Planets
+const CRASH_SAFE := 3.0            # m/s into a solid world that only scrapes
+const CRASH_DAMAGE := 10.0         # HP per m/s per part on the contact side
+const GAS_DRAG := 0.8              # per second at full depth
+const GAS_CRUSH := 120.0           # HP/s per outer part at full depth
+const ATMO := 1.06                 # atmosphere shell (x radius): drag, no pulse
+# Features
+const DUST_THRUST := 0.6
+const GRIT_SPEED := 40.0
+const ION_STORM_GAP := 3.0         # seconds between strikes on a 12 m ship
+const RADIATION_CREW := 3.0        # crew HP/s in rooms with no shield up
+const STRANGE_ROT := 6.0           # HP/s on a strange part, at least...
+const STRANGE_ROT_FRAC := 0.3      # ...this share of its max HP per second (~3 s a part)
+const STRANGE_SPREAD := 3.0        # seconds between the rot creeping one part further (faster as it grows)
+const STRANGE_TOUCH := 0.25        # new rotting parts per second, unshielded, at flux 1
+# Strangelets are charged nuggets: a ship's shield field deflects them, at a
+# cost, before they can touch ordinary matter. No shield facing the flux = contact.
+const STRANGE_FLUX_SHIELD := 10.0  # shield HP/s a cloud (flux 1) costs the facing arc
+const STRANGE_WIND := 0.5          # system-wide flux around a strange quark star
+const STRANGE_BURST_GAP := [140.0, 320.0]
+const STRANGE_BURST_WARN := 20.0
+const STRANGE_BURST := 420.0       # shield HP a crust burst throws at the star-facing arc
+const STRANGE_BURST_PART := 140.0  # unblocked burst HP per converted part
+const STRANGE_HOLD := 0.12         # shield HP/s per unit of strange matter carried
+const STRANGE_HOLD_MAX := 9.0
+const STRING_CUT := 400.0          # HP to each part on the cut line
+const ANTIMATTER_RESPAWN := 180.0
+const DARK_SIGHT := 300.0          # dark nebula: unseen beyond this
+const EMISSION_SIGHT := 600.0
+# System effects
+const WIND_ACCEL := 3.0
+const PUSH_ACCEL := 4.0
+const DILATION := 0.7
+const DILATION_RANGE := 3500.0
+const RADIATION_RANGE := 10000.0
+const RADIATION_SHIELD := 8.0      # shield HP/s drained near a blue giant
+const COLD_THRUST := 0.8
+const BLACKHOLE_PULL := 6.0        # m/s^2 at 1 km, falls off with distance
+const PULSAR_PERIOD := 40.0
+const PULSAR_WARN := 5.0
+const FLARE_GAP := [110.0, 320.0]
+const FLARE_WARN := 20.0
+const QUAKE_GAP := [80.0, 220.0]
+const QUAKE_WARN := 10.0
+const ERUPT_GAP := [80.0, 220.0]
+const ERUPT_WARN := 8.0
+const GASFLASH_GAP := [60.0, 180.0]
+const SHELL_SPEED := 14.0          # m/s, supernova shock front
+const SHELL_THICK := 200.0
+const PULSE_PERIOD := 190.0        # Cepheid beat (s)
+const PULSE_SWING := 0.25          # +-25% corona and heat band
+const NOVA_GAP := [150.0, 360.0]
+const NOVA_WARN := 25.0
+const LBV_GAP := [180.0, 420.0]
+const LBV_WARN := 30.0
+const JET_PERIOD := 150.0          # microquasar jet precession (s)
+const JET_CONE := 0.6              # radians: half-angle of the precession cone
+const JET_RADIUS := 90.0           # metres: a jet's thickness
+const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
+const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
+const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
+const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
+const LONE_PULL := 40.0            # a lone black hole: m/s^2 everywhere, more than any engine (G: no way out)
+const GW_WARN := 30.0              # merging holes: the chirp warning
+const GW_PARTS := 14               # parts hit at the merger, at the centre (fewer far out)
+const GW_DAMAGE := 160.0
+const BOSENOVA_GAP := [220.0, 480.0]
+const BOSENOVA_WARN := 20.0
+const SEED_MINUTES := 7.0          # strange seed: minutes to convert a 20 km system (scales with size)
+const BOSON_POWER := 20.0          # shield HP/s per arc refilled inside a boson star
+const BOSON_R := 3000.0            # boson star: radius of its (invisible) mass
+const BOSON_G := 3.0               # m/s^2 at that radius, linear inside
+
+var galaxy: Node
+var arena: Node
+var _t: Dictionary = {}            # ship_id -> tick timer
+var _harvest_t: Dictionary = {}
+var _storm_t: Dictionary = {}
+var bench_no_wind := false        # variety bench: test clouds without the system wind
+var _strange: Dictionary = {}      # ship_id -> {module: last hp}
+var _strange_t: Dictionary = {}
+var _string_cd: Dictionary = {}
+var _shell_cd: Dictionary = {}
+var _events: Dictionary = {}       # "sys:kind" -> {next, warned}
+var _antimatter_dead: Dictionary = {}   # "sys:i" -> time it comes back
+var bodies_world: Array = []       # [pos, r, "body", kind, sys, extra] for arena.rocks_near
+var _body_by_sys: Dictionary = {}
+var _movers: Array = []            # arena.rocks indices that move
+var _alerts: Dictionary = {}       # client: sys -> {text, until, kind}
+
+
+func _init(g: Node = null) -> void:
+	galaxy = g
+	name = "Phenomena"
+
+
+func setup() -> void:
+	arena = galaxy.arena
+	# Solid bodies (stars, worlds, moons, Dyson plates, antimatter knots): they
+	# block flight and shots through arena.rocks_near, like huge rocks.
+	for s in galaxy.data.systems:
+		var list: Array = []
+		var st := Gen.star_of(s)
+		if st.kind == "star" or st.kind == "white_hole":
+			if st.binary > 0.0:
+				for k in 2:
+					list.append([s.offset, st.r, "body", "star", s.id, {"binary": k}])
+			elif st.r > 0.0:
+				list.append([s.offset, st.r, "body", "star", s.id, {}])
+		for i in s.planets.size():
+			var p: Array = s.planets[i]
+			if ST.PLANETS[p[3]].solid:
+				list.append([s.offset + p[0], p[1], "body", "planet", s.id, {"planet": i}])
+		for fi in s.features.size():
+			var f: Dictionary = s.features[fi]
+			if f.kind == "dyson_plates":
+				for pl in f.plates:
+					list.append([s.offset + pl.pos, float(pl.size) * 0.42, "body", "plate", s.id, {}])
+			elif f.kind == "antimatter":
+				list.append([s.offset + f.pos, f.radius, "body", "antimatter", s.id, {"feature": fi}])
+			elif f.kind == "comet":
+				list.append([s.offset + f.pos, f.radius, "body", "comet", s.id, {"feature": fi}])
+			elif f.kind == "rogue_planet":
+				list.append([s.offset + f.pos, f.radius, "body", "rogue", s.id, {"feature": fi}])
+			elif f.kind == "companion":
+				list.append([s.offset + f.pos, f.radius, "body", "star", s.id, {"feature": fi, "companion": true}])
+		_body_by_sys[s.id] = list
+		bodies_world.append_array(list)
+	for i in arena.rock_info.size():
+		if arena.rock_info[i].get("motion", false):
+			_movers.append(i)
+
+
+func clock() -> float:
+	return arena.match_rules.clock if arena.match_rules else arena._time
+
+
+## Bodies near a world point (for arena.rocks_near: shots, collisions, bots).
+func bodies_near(pos: Vector3) -> Array:
+	var out: Array = []
+	var sys: int = galaxy.system_of(pos)
+	for b in _body_by_sys.get(sys, []):
+		if b[3] == "antimatter" and _antimatter_dead.has("%d:%d" % [sys, b[5].feature]):
+			continue
+		if pos.distance_to(b[0]) < b[1] + 700.0:
+			out.append(b)
+	return out
+
+
+## Moving rocks: arena indices whose position changes every frame.
+func movers() -> Array:
+	return _movers
+
+
+# --- Moving things (host and clients, from the clock) -----------------------------
+
+func _process(_delta: float) -> void:
+	if galaxy == null or not galaxy.built or arena == null:
+		return
+	_move(clock())
+
+
+func _physics_process(_delta: float) -> void:
+	if galaxy == null or not galaxy.built or arena == null:
+		return
+	_move(clock())
+
+
+func _move(t: float) -> void:
+	for s in galaxy.data.systems:
+		for i in s.planets.size():
+			var p: Array = s.planets[i]
+			if p.size() >= 5:
+				p[0] = Gen.planet_pos(p, t)
+	for i in _movers:
+		var info: Dictionary = arena.rock_info[i]
+		var s: Dictionary = galaxy.system(info.system)
+		var rk: Array = s.rocks[info.gen_index]
+		var p: Vector3 = s.offset + Gen.rock_pos(rk, t)
+		arena.rocks[i][0] = p
+		if i < arena.rock_nodes.size() and arena.rock_nodes[i] != null and is_instance_valid(arena.rock_nodes[i]):
+			arena.rock_nodes[i].position = p
+	for s in galaxy.data.systems:
+		var st := Gen.star_of(s)
+		var bl: Array = _body_by_sys.get(s.id, [])
+		for b in bl:
+			if b[3] == "star" and b[5].has("companion"):
+				var cf: Dictionary = s.features[b[5].feature]
+				b[0] = s.offset + Gen.feature_pos(cf, t)
+				if cf.get("doomed", false) and t >= float(cf.t_end):
+					b[1] = 0.0
+			elif b[3] == "star" and b[5].has("binary"):
+				b[0] = s.offset + Gen.binary_pos(s, t)[b[5].binary]
+			elif b[3] == "comet" or b[3] == "rogue":
+				b[0] = s.offset + Gen.feature_pos(s.features[b[5].feature], t)
+			elif b[3] == "planet":
+				var p: Array = s.planets[b[5].planet]
+				b[0] = s.offset + p[0]
+				if p.size() >= 5 and Gen.planet_consumed(p, t):
+					b[1] = 0.0
+
+
+# --- Queries ------------------------------------------------------------------------
+
+## Stars of a system at time t: [[world pos, star dict]].
+func stars(s: Dictionary) -> Array:
+	var st := Gen.star_of(s)
+	var out: Array = []
+	var now := clock()
+	if "pulsating" in ST.T[s.type].effects:
+		var k := 1.0 + PULSE_SWING * sin(TAU * now / PULSE_PERIOD)
+		st = st.duplicate()
+		st.kill *= k
+		st.heat *= k
+	if st.kind != "none":
+		if st.binary > 0.0 and merged(s):
+			var big := st.duplicate()
+			for k in ["r", "kill", "heat"]:
+				big[k] = float(st[k]) * 1.6   # the merged hole is heavier (less than 2x: mass radiated away)
+			out = [[s.offset + Gen.binary_pos(s, now)[0], big]]
+		elif st.binary > 0.0:
+			var bp: Array = Gen.binary_pos(s, now)
+			out = [[s.offset + bp[0], st], [s.offset + bp[1], st]]
+		else:
+			out = [[s.offset, st]]
+	# Companion stars (being eaten by a compact star).
+	for f in s.features:
+		if f.kind == "companion" and not (f.get("doomed", false) and now >= float(f.t_end)):
+			var c := {"r": f.radius, "kill": f.kill, "heat": f.heat, "dps": f.dps, "kind": "star", "binary": 0.0,
+				"harvest": {"volatiles_ore": 0.8}, "g": 6.0}
+			out.append([s.offset + Gen.feature_pos(f, now), c])
+	return out
+
+
+## A devouring black hole that has eaten everything (G): from then on the
+## system is a lone black hole.
+func devoured(s: Dictionary) -> bool:
+	return s.has("devour_at") and clock() >= float(s.devour_at)
+
+
+## Merging black holes: true once the two became one.
+func merged(s: Dictionary) -> bool:
+	return s.has("merge_at") and clock() >= float(s.merge_at)
+
+
+## Devourer: share of its meal still left (1 at the start, 0 = lone hole).
+func meal_left(s: Dictionary) -> float:
+	if not s.has("devour_at"):
+		return 1.0
+	var now := clock()
+	var total := 0.0
+	var left := 0.0
+	for f in s.features:
+		if f.kind == "companion":
+			var m := pow(float(f.radius), 3.0)
+			total += m
+			if now < float(f.t_end):
+				left += m * (1.0 - 0.5 * clampf(now / float(f.t_end), 0.0, 1.0))
+	for p in s.planets:
+		if p.size() >= 5:
+			var m := pow(float(p[1]), 3.0)
+			total += m
+			if not Gen.planet_consumed(p, now):
+				left += m * (1.0 - 0.5 * clampf(now / float(p[4].t_end), 0.0, 1.0))
+	return left / maxf(total, 1.0) if total > 0.0 else 0.0
+
+
+## Strange seed (rare tech, G): converts a whole system into strange matter
+## in about 7 minutes (bigger systems take longer). 0..1, or -1 if none.
+func seed_progress(s: Dictionary) -> float:
+	var sd: Dictionary = seeds.get(s.id, {})
+	if sd.is_empty():
+		return -1.0
+	return clampf((clock() - float(sd.at)) / float(sd.dur), 0.0, 1.0)
+
+
+## Host: a strange seed went off in a system (the item's weapon calls this).
+func seed_system(sys: int, team := -1) -> void:
+	if not multiplayer.is_server() or seeds.has(sys):
+		return
+	var s: Dictionary = galaxy.system(sys)
+	var dur := SEED_MINUTES * 60.0 * clampf(Gen.radius_of(s) / 20000.0, 0.7, 1.5)
+	_sync_seed.rpc(sys, clock(), dur, team)
+	arena.log_event("strange_seed", {"system": s.name, "team": team, "minutes": dur / 60.0})
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_seed(sys: int, at: float, dur: float, team: int) -> void:
+	seeds[sys] = {"at": at, "dur": dur, "team": team}
+	if team >= 0:
+		seed_seen["%d:%d" % [team, sys]] = true
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_seed_seen(key: String) -> void:
+	seed_seen[key] = true
+
+
+## Host: who has noticed a converting system: everyone once its star has
+## turned (60%), else a team once one of its ships is there.
+func _step_seeds() -> void:
+	for sys in seeds:
+		var s: Dictionary = galaxy.system(sys)
+		var p := seed_progress(s)
+		var teams: Array = []
+		if p >= 0.6:
+			teams = range(int(galaxy.data.teams))
+		else:
+			for ship in _ships_in(s):
+				if ship.team >= 0 and not ship.team in teams:
+					teams.append(ship.team)
+		for t in teams:
+			var key := "%d:%d" % [t, sys]
+			if seed_seen.has(key):
+				continue
+			_sync_seed_seen.rpc(key)
+			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d%%)" if p >= 0.6 else "Our ships see %s turning into strange matter (%d%%)") % [s.name, int(p * 100.0)]
+			for peer in arena.crew:
+				if arena.crew[peer].team == t:
+					arena._tile_notice_to(peer, "STRANGE MATTER", text)
+
+
+## The type's effects now (a devoured system gains the deep pull; a seeded
+## one gains the strangelet wind once its star has turned, bursts at the end).
+func effects(s: Dictionary) -> Array:
+	var e: Array = ST.T[s.type].effects
+	if devoured(s):
+		e = e + ["deep_pull", "lone"]
+	elif s.type == "lone_bh":
+		e = e + ["lone"]
+	var sp := seed_progress(s)
+	if sp >= 0.6 and not "strangelets" in e:
+		e = e + ["strangelets"]
+	if sp >= 1.0 and not "strange_bursts" in e:
+		e = e + ["strange_bursts"]
+	return e
+
+
+## Cepheid beat 0..1 scale (for the looks).
+func pulse_scale(s: Dictionary) -> float:
+	if "pulsating" in ST.T[s.type].effects:
+		return 1.0 + PULSE_SWING * sin(TAU * clock() / PULSE_PERIOD)
+	return 1.0
+
+
+## Microquasar jets: unit directions of the two jets now.
+func jet_dirs(s: Dictionary) -> Array:
+	var a := TAU * clock() / JET_PERIOD + float(s.id)
+	var axis := Vector3(1, 0.2, 0).normalized()     # precession axis, near the plane
+	var side := axis.cross(Vector3.UP).normalized()
+	var up := side.cross(axis).normalized()
+	var d := (axis * cos(JET_CONE) + (side * cos(a) + up * sin(a)) * sin(JET_CONE)).normalized()
+	return [d, -d]
+
+
+## Pulse cruise may not climb here (mass shadow: near a star, planet,
+## pocket, dust or a nebula's heart), as in No Man's Sky.
+func mass_shadow(pos: Vector3) -> bool:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
+	var local: Vector3 = pos - s.offset
+	if local.length() < Gen.star_reach(s) * 1.25 + 600.0:
+		return true
+	for p in s.planets:
+		if local.distance_to(p[0]) < float(p[1]) * 1.5 + 400.0:
+			return true
+	for pk in s.pockets:
+		if local.distance_to(pk.pos) < 260.0 + int(pk.count) * 12.0:
+			return true
+	for f in s.features:
+		if f.kind in ["dust", "dyson_plates", "antimatter", "derelict", "strangelet", "ion_storm"]:
+			var fp := Gen.feature_pos(f, clock())
+			var rr: float = f.radius
+			if f.kind == "dyson_plates":
+				if absf(local.length() - rr) < 900.0:
+					return true
+				continue
+			if local.distance_to(fp) < rr + 400.0:
+				return true
+	return false
+
+
+## Cosmic string: pulse runs faster flying along it.
+func string_boost(ship: Node) -> float:
+	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
+	var local: Vector3 = ship.global_position - s.offset
+	for f in s.features:
+		if f.kind == "cosmic_string":
+			var c := Geometry3D.get_closest_point_to_segment(local, f.a, f.b)
+			if c.distance_to(local) < 250.0:
+				var along: Vector3 = (f.b - f.a).normalized()
+				if ship.velocity.length() > 5.0 and absf(ship.velocity.normalized().dot(along)) > 0.8:
+					return 1.5
+	return 1.0
+
+
+## Thrust multiplier from the environment (cold, dust, slow time).
+func thrust_mult(ship: Node) -> float:
+	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
+	var local: Vector3 = ship.global_position - s.offset
+	var m := 1.0
+	var t: Dictionary = ST.T[s.type]
+	if "cold" in t.effects:
+		m *= COLD_THRUST
+	if "dilation" in t.effects and local.length() < DILATION_RANGE:
+		m *= DILATION
+	for f in s.features:
+		if f.kind == "dust" and local.distance_to(f.pos) < f.radius:
+			m *= DUST_THRUST
+			break
+	return m
+
+
+## Time runs slow near a black hole (vision: slow the SHIP, never the
+## player's walking, camera or input).
+func time_scale(ship: Node) -> float:
+	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
+	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < DILATION_RANGE:
+		return DILATION
+	return 1.0
+
+
+## Sensor range at a ship (type rule, then nebulae it sits in).
+func sensor_mult(pos: Vector3) -> float:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
+	return float(ST.T[s.type].get("sensor", 1.0))
+
+
+func nebula_at(pos: Vector3) -> String:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
+	var local: Vector3 = pos - s.offset
+	for f in s.features:
+		if f.kind.begins_with("nebula_") and local.distance_to(f.pos) < f.radius:
+			return f.kind
+	return ""
+
+
+## Can a ship at `from` see one at `to`? (dark/emission nebula cover).
+func sight_limit(to: Vector3) -> float:
+	match nebula_at(to):
+		"nebula_dark":
+			return DARK_SIGHT
+		"nebula_emission":
+			return EMISSION_SIGHT
+	return INF
+
+
+# --- Host step ----------------------------------------------------------------------
+
+func step(delta: float) -> void:
+	var now := clock()
+	_step_seeds()
+	for s in galaxy.data.systems:
+		_step_events(s, now)
+	for id in arena.ships:
+		var ship = arena.ships[id]
+		if not ship.alive or ship.design.get("base", false):
+			continue
+		var sys: int = galaxy.system_of(ship.global_position)
+		var s: Dictionary = galaxy.system(sys)
+		var local: Vector3 = ship.global_position - s.offset
+		_step_forces(ship, s, local, delta)
+		if not ship.alive:
+			continue
+		var t: float = _t.get(id, randf() * TICK) - delta
+		if t <= 0.0:
+			t += TICK
+			_tick(ship, s, local, TICK)
+		_t[id] = t
+	_step_antimatter(now)
+
+
+## Every frame: pulls, pushes, drag, instant deaths.
+func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> void:
+	var t: Dictionary = ST.T[s.type]
+	var fx: Array = effects(s)
+	var d := local.length()
+	for sp in stars(s):
+		var st: Dictionary = sp[1]
+		var dd: float = ship.global_position.distance_to(sp[0])
+		if st.kind != "gas" and dd < st.kill + ship.radius * 0.5:
+			if st.kind == "hole":
+				_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, st.kill, 0))
+			_destroy(ship, {"star": "burned up in the corona", "hole": "fell past the event horizon",
+				"white_hole": "was torn apart by the white hole"}.get(st.kind, "was destroyed"), "lost_in_star")
+			return
+	if "pull" in fx and d > 1.0:
+		var pull := BLACKHOLE_PULL * (1000.0 / maxf(d, 400.0)) ** 2
+		if Gen.star_of(s).binary > 0.0 and not merged(s):
+			# Two holes: each pulls from where it is now (safe paths move).
+			for sp in stars(s):
+				var to: Vector3 = sp[0] - ship.global_position
+				var dh := maxf(to.length(), 400.0)
+				ship.velocity += to.normalized() * BLACKHOLE_PULL * 0.6 * (1000.0 / dh) ** 2 * delta
+		else:
+			var hp0: Vector3 = stars(s)[0][0] - s.offset if not stars(s).is_empty() else Vector3.ZERO
+			var to_h: Vector3 = hp0 - local
+			ship.velocity += to_h.normalized() * BLACKHOLE_PULL * (1000.0 / maxf(to_h.length(), 400.0)) ** 2 * delta
+	if "lone" in fx and d > 1.0:
+		# G: whoever ends up here is caught: the pull beats any engine.
+		ship.velocity -= local.normalized() * LONE_PULL * delta
+	if "deep_pull" in fx and d > 1.0:
+		# Nothing left to orbit: the pull reaches every corner of the system.
+		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 / maxf(d, 500.0)) ** 1.5
+		ship.velocity -= local.normalized() * deep * delta
+	if "boson" in fx and not _anchored(ship):
+		# A boson star has no surface: fly through it; inside, the pull
+		# weakens toward the middle (only the mass inside you pulls).
+		_pull(ship, s.offset, BOSON_R, BOSON_G, delta)
+	if "push" in t.effects and d > 1.0:
+		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 / d, 0.2, 2.0) * delta
+	if "wind" in t.effects and d > 1.0:
+		ship.velocity += local.normalized() * WIND_ACCEL * clampf((14000.0 - d) / 10000.0, 0.15, 1.0) * delta
+	# Gravity (G: every star, world and moon pulls). Parked spares at a base
+	# are anchored and do not drift.
+	if not _anchored(ship):
+		for sp in stars(s):
+			var stp: Dictionary = sp[1]
+			if float(stp.get("g", 0.0)) > 0.0:
+				_pull(ship, sp[0], stp.r, stp.g, delta)
+		for p in s.planets:
+			if p.size() >= 5 and Gen.planet_consumed(p, clock()):
+				continue
+			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0), delta)
+	if "jets" in fx and d > 1.0:
+		for jd in jet_dirs(s):
+			var along: float = local.dot(jd)
+			if along > 0.0 and (local - jd * along).length() < JET_RADIUS + ship.radius:
+				_destroy(ship, "was vaporised by a relativistic jet", "jet_hit")
+				return
+	# Gas: the brown dwarf's body and gas giants.
+	var st0 := Gen.star_of(s)
+	if st0.kind == "gas":
+		_gas(ship, d, st0.r, delta)
+	for p in s.planets:
+		if p[3] in ["gas", "ice_giant"]:
+			_gas(ship, local.distance_to(p[0]), p[1], delta)
+		elif ST.PLANETS[p[3]].solid:
+			var pd: float = local.distance_to(p[0])
+			if pd < float(p[1]) * ATMO and pd > float(p[1]):
+				ship.velocity *= 1.0 - 0.25 * delta
+	for f in s.features:
+		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
+			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
+			var d2 := to2.length()
+			if d2 < float(f.kill) + ship.radius * 0.5:
+				_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, f.kill, 0))
+				_destroy(ship, "fell into a %s" % ("primordial black hole" if f.kind == "primordial_bh" else "wandering black hole"), "lost_in_pbh")
+				return
+			if d2 < f.radius:
+				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
+		if f.kind == "rogue_planet" and not _anchored(ship):
+			_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
+		if f.kind == "dark_knot":
+			var to: Vector3 = f.pos - local
+			var dk := to.length()
+			if dk < f.radius and dk > 1.0:
+				ship.velocity += to / dk * float(f.pull) * (1.0 - dk / f.radius) * delta
+
+
+func _anchored(ship: Node) -> bool:
+	var mr = arena.get("match_rules")
+	return mr != null and mr.get("spares") != null and mr.spares.has(ship.ship_id)
+
+
+## a = g (r/d)^2 outside, linear inside (gas bodies).
+func _pull(ship: Node, centre: Vector3, r: float, g: float, delta: float) -> void:
+	var to: Vector3 = centre - ship.global_position
+	var d := to.length()
+	if d < 1.0 or r <= 0.0:
+		return
+	var a := g * (r / d) ** 2 if d > r else g * d / r
+	if a < 0.01:
+		return
+	ship.velocity += to / d * a * delta
+
+
+func _gas(ship: Node, d: float, r: float, delta: float) -> void:
+	if d > r * ATMO:
+		return
+	var depth := clampf((r - d) / (r * 0.25), 0.0, 1.0)
+	ship.velocity *= 1.0 - clampf((0.15 + GAS_DRAG * depth) * delta, 0.0, 0.5)
+	if depth >= 1.0:
+		_destroy(ship, "was crushed deep in a gas giant", "crushed_in_gas")
+
+
+## Every TICK: heat, crush, harvest, features, radiation.
+func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
+	var t: Dictionary = ST.T[s.type]
+	var harvest_frac := 0.0
+	var harvest: Dictionary = {}
+	for sp in stars(s):
+		var st: Dictionary = sp[1]
+		if st.kind == "gas" or st.dps <= 0.0:
+			continue
+		var dd: float = ship.global_position.distance_to(sp[0])
+		if dd >= st.heat:
+			continue
+		if st.kind == "hole" and absf(local.y) > 260.0:
+			continue   # the accretion disc lies in the plane
+		var frac := clampf(1.0 - (dd - st.kill) / maxf(st.heat - st.kill, 1.0), 0.0, 1.0)
+		var dps: float = st.dps * (0.05 + 1.6 * frac * frac)
+		_heat(ship, sp[0], dps * dt, frac)
+		if frac > harvest_frac:
+			harvest_frac = frac
+			harvest = st.harvest
+	# Gas: crush and skim.
+	var st0 := Gen.star_of(s)
+	var gas_list: Array = []
+	if st0.kind == "gas":
+		gas_list.append([Vector3.ZERO, st0.r, st0.harvest])
+	for p in s.planets:
+		if p[3] in ["gas", "ice_giant"]:
+			gas_list.append([p[0], p[1], {"volatiles_ore": 0.7}])
+		elif p[3] == "lava":
+			var pd: float = local.distance_to(p[0])
+			if pd < float(p[1]) * 1.15:
+				_heat(ship, s.offset + p[0], 12.0 * dt, 0.2)
+	for gl in gas_list:
+		var d: float = local.distance_to(gl[0])
+		var r: float = gl[1]
+		if d < r * ATMO:
+			var depth := clampf((r - d) / (r * 0.25), 0.0, 1.0)
+			if depth > 0.15:
+				_crush(ship, GAS_CRUSH * depth * depth * dt)
+			# Skimming band: just under the cloud tops.
+			var skim := clampf(1.0 - absf(d - r * 0.99) / (r * 0.05), 0.0, 1.0)
+			if skim > harvest_frac:
+				harvest_frac = skim
+				harvest = gl[2]
+	for f in s.features:
+		_feature_tick(ship, s, local, f, dt)
+	if "boson" in t.effects and local.length() < BOSON_R and ship.shield_hp > 0.0:
+		# Inside the boson star a raised shield turns the field into power.
+		for a in ship.shield_arc_hp.size():
+			if ship.shield_arc_hp[a] > 0.0:
+				ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + BOSON_POWER * dt)
+		ship.set_meta("boson_power", float(ship.get_meta("boson_power", 0.0)) + dt)
+	if "radiation" in t.effects and local.length() < RADIATION_RANGE:
+		_drain_shields(ship, RADIATION_SHIELD * dt)
+	if "hot_radiation" in t.effects:
+		_drain_shields(ship, HOT_RADIATION * dt)
+		if ship.shield_hp <= 0.0:
+			_hurt_crew(ship, RADIATION_CREW * dt, "radiation")
+	if "shell" in t.effects:
+		var front := fposmod(3000.0 + clock() * SHELL_SPEED, 17000.0) + 1500.0
+		if absf(local.length() - front) < SHELL_THICK and clock() > float(_shell_cd.get(ship.ship_id, -99.0)):
+			_shell_cd[ship.ship_id] = clock() + 20.0
+			ship.set_meta("last_harm", "was torn by the shock shell")
+			_hit_random(ship, 3, 70.0)
+			_notice(ship, "SHOCK SHELL", "The supernova's shock front tore through the hull")
+	if "strangelets" in effects(s) and not bench_no_wind:
+		var sp := seed_progress(s)
+		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt)
+	if harvest_frac > 0.1 and not harvest.is_empty():
+		_harvest(ship, harvest, harvest_frac)
+	_contain(ship, dt)
+	_step_strange(ship, dt)
+
+
+func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt: float) -> void:
+	var fp := Gen.feature_pos(f, clock())
+	match f.kind:
+		"nebula_ion":
+			if local.distance_to(fp) < f.radius:
+				_drain_shields(ship, 20.0 * dt)
+		"dust":
+			if local.distance_to(fp) < f.radius and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
+				ship.set_meta("last_harm", "was sandblasted by dust at %d m/s" % roundi(ship.velocity.length()))
+				_hit_facing(ship, ship.global_position + ship.velocity, 1, (ship.velocity.length() - GRIT_SPEED) * 0.8)
+		"radiation", "radiation_belt":
+			var dd := local.distance_to(fp)
+			var inside: bool = dd < f.radius and (f.kind != "radiation_belt" or dd > float(f.get("inner", 0.0)))
+			if inside:
+				_drain_shields(ship, 10.0 * dt)
+				if ship.shield_hp <= 0.0:
+					_hurt_crew(ship, RADIATION_CREW * dt, "radiation")
+		"ion_storm":
+			if local.distance_to(fp) < f.radius:
+				var gap: float = ION_STORM_GAP / clampf(ship.radius / 12.0, 1.0, 3.0)
+				var tt: float = _storm_t.get(ship.ship_id, gap * randf()) - dt
+				if tt <= 0.0:
+					tt = gap * randf_range(0.5, 1.5)
+					_lightning(ship, s)
+				_storm_t[ship.ship_id] = tt
+		"comet":
+			# Tail: a stream behind the nucleus that collectors skim.
+			var back: Vector3 = -(f.motion.dir as Vector3)
+			var rel: Vector3 = local - fp
+			var along := rel.dot(back)
+			if along > 0.0 and along < f.tail and (rel - back * along).length() < 160.0:
+				_harvest(ship, {"volatiles_ore": 1.4}, 1.0 - along / f.tail)
+		"strangelet":
+			if local.distance_to(fp) < f.radius:
+				var v: Vector3 = ship.velocity
+				var from: Vector3 = ship.global_position + (v.normalized() if v.length() > 5.0 else Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)).normalized()) * 300.0
+				_strangelets(ship, from, 1.0, dt)
+		"cosmic_string":
+			var c := Geometry3D.get_closest_point_to_segment(local, f.a, f.b)
+			if c.distance_to(local) < ship.radius and clock() > float(_string_cd.get(ship.ship_id, -99.0)):
+				_string_cd[ship.ship_id] = clock() + 4.0
+				_cut(ship, s.offset + f.a, s.offset + f.b)
+		"derelict":
+			if f.get("drones", false) and not f.get("woke", false) and local.distance_to(fp) < f.radius + 150.0 and ship.team < 8:
+				f["woke"] = true
+				var pir = arena.get("pirates")
+				if pir != null and pir.has_method("_spawn_group"):
+					pir._spawn_group(s.id, "roam", s.offset + fp + Vector3(0, 80, 0))
+				_notice(ship, "DERELICT", "Dormant drones are waking up")
+
+
+# --- Effects ---------------------------------------------------------------------------
+
+func _destroy(ship: Node, why: String, event: String) -> void:
+	arena.log_event(event, {"ship": ship.display_name(), "team": ship.team})
+	ship.set_meta("last_harm", why)
+	for i in ship.hp.size():
+		ship.hp[i] = 0.0
+	ship._check_destroyed(arena)
+
+
+## Heat from a point: shields facing it soak first, then the parts that face
+## it burn, and their rooms may catch fire.
+func _heat(ship: Node, from: Vector3, amount: float, frac: float) -> void:
+	var to_ship: Vector3 = ship.global_position - from
+	var face_point: Vector3 = ship.global_position - to_ship.normalized() * ship.radius
+	var arc: int = ship.shield_arc_for(face_point, 0.0) if ship.has_method("shield_arc_for") else -1
+	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
+		ship.damage_shield(amount, arc)
+		return
+	ship.set_meta("last_harm", "burned up near a star")
+	var hit := _hit_facing(ship, from, HEAT_PARTS, amount / HEAT_PARTS)
+	for i in hit:
+		if randf() < HEAT_FIRE_CHANCE * frac and not Interior.is_structure(ship.types[i]):
+			Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
+
+
+func _crush(ship: Node, amount: float) -> void:
+	ship.set_meta("last_harm", "was crushed in a gas giant")
+	_hit_random(ship, 3, amount, true)
+
+
+## Damage the parts that face a world point most. Returns their indices.
+func _hit_facing(ship: Node, from: Vector3, count: int, amount: float) -> Array:
+	var dir: Vector3 = ship.global_transform.basis.inverse() * (from - ship.global_position).normalized()
+	var scored: Array = []
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not ship.ghost[i]:
+			scored.append([(ship.cell_pos(i) as Vector3).dot(dir), i])
+	scored.sort_custom(func(a, b): return a[0] > b[0])
+	var out: Array = []
+	for k in mini(count, scored.size()):
+		var i: int = scored[k][1]
+		out.append(i)
+		ship.damage_module(i, amount, 0.0, arena)
+		if not ship.alive:
+			break
+	return out
+
+
+func _hit_random(ship: Node, count: int, amount: float, outer := false) -> void:
+	var alive: Array = []
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not ship.ghost[i]:
+			alive.append(i)
+	if outer:
+		alive.sort_custom(func(a, b): return (ship.cell_pos(a) as Vector3).length() > (ship.cell_pos(b) as Vector3).length())
+		alive = alive.slice(0, maxi(count * 3, 1))
+	alive.shuffle()
+	for k in mini(count, alive.size()):
+		ship.damage_module(alive[k], amount, 0.0, arena)
+		if not ship.alive:
+			return
+
+
+func _drain_shields(ship: Node, amount: float) -> void:
+	if ship.shield_hp <= 0.0:
+		return
+	var total := 0.0
+	for a in ship.shield_arc_hp.size():
+		ship.shield_arc_hp[a] = maxf(0.0, ship.shield_arc_hp[a] - amount)
+		total += ship.shield_arc_hp[a]
+	ship.shield_hp = total
+
+
+func _strip_shields(ship: Node) -> void:
+	for a in ship.shield_arc_hp.size():
+		if ship.shield_arc_hp[a] > 0.0:
+			ship.damage_shield(99999.0, a)
+
+
+func _hurt_crew(ship: Node, amount: float, why: String) -> void:
+	var changed := false
+	for peer in arena.crew.keys():
+		var c = arena.crew[peer]
+		if c.get("walk", 0) != ship.ship_id or c.get("dead", 0.0) > 0.0:
+			continue
+		c.hp -= amount
+		changed = true
+		if c.hp <= 0.0:
+			arena.log_event("crew_killed", {"by": why, "target": peer})
+			arena._kill(peer)
+	if changed and randf() < 0.25:
+		arena._sync_crew.rpc(arena.crew)
+
+
+func _room_tile(ship: Node, i: int) -> Vector3i:
+	var t: Vector3i = ship.cells[i]
+	if not Interior.walkable(ship, t):
+		t = Interior.nearest_walkable(ship, t)
+	return t
+
+
+## Ion storm lightning: one part switched off, shields hit, a flash.
+func _lightning(ship: Node, s: Dictionary) -> void:
+	var alive: Array = []
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not Interior.is_structure(ship.types[i]):
+			alive.append(i)
+	if alive.is_empty():
+		return
+	var i: int = alive[randi() % alive.size()]
+	ShipSystems.ion(ship, i, randf_range(3.0, 6.0))
+	_drain_shields(ship, 60.0)
+	ship.damage_module(i, 15.0, 0.0, arena)
+	var at: Vector3 = ship.global_transform * ship.cell_pos(i)
+	_fx.rpc(1, at, ship.global_position + Vector3(randf_range(-300, 300), randf_range(150, 400), randf_range(-300, 300)))
+
+
+## Cosmic string: every part on the crossing line is cut.
+func _cut(ship: Node, a: Vector3, b: Vector3) -> void:
+	var la: Vector3 = ship.global_transform.affine_inverse() * a
+	var lb: Vector3 = ship.global_transform.affine_inverse() * b
+	var n := 0
+	for i in ship.types.size():
+		if ship.hp[i] <= 0.0:
+			continue
+		var c: Vector3 = ship.cell_pos(i)
+		var q := Geometry3D.get_closest_point_to_segment_uncapped(c, la, lb)
+		if q.distance_to(c) < Unit.CELL * 1.2:
+			ship.damage_module(i, STRING_CUT, 0.0, arena)
+			n += 1
+			if not ship.alive:
+				break
+	ship.set_meta("last_harm", "was sliced by a cosmic string")
+	arena.log_event("string_cut", {"ship": ship.display_name(), "parts": n})
+	_notice(ship, "COSMIC STRING", "The string cut through %d parts" % n)
+
+
+## Strange matter (Witten's hypothesis, stretched): strangelets that touch
+## ordinary matter convert it. They are charged, so a ship's shield field
+## deflects them at a shield cost. Only where no shield faces the flux do they
+## touch the hull; touched parts convert and the conversion creeps to their
+## neighbours, faster and faster. Repair does not cure it (G: doom).
+func _strangelets(ship: Node, from: Vector3, flux: float, dt: float) -> void:
+	var arc: int = ship.shield_arc_for(from, 0.0) if ship.has_method("shield_arc_for") else -1
+	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
+		ship.damage_shield(STRANGE_FLUX_SHIELD * flux * dt, arc)
+		return
+	if randf() < STRANGE_TOUCH * flux * dt:
+		_infect(ship, from)
+
+
+## Strange matter in the hold stays contained only while a shield is up. Each
+## unit costs shield HP; with every shield down the cargo eats its storage.
+func _contain(ship: Node, dt: float) -> void:
+	var store = Storage.current
+	if store == null:
+		return
+	var n: float = store.count(ship, "strange_matter")
+	if n <= 0.0:
+		return
+	var need := minf(STRANGE_HOLD * n, STRANGE_HOLD_MAX) * dt
+	var best := -1
+	for a in ship.shield_arc_hp.size():
+		if ship.hp[ship.shield_mods[a]] > 0.0 and ship.shield_arc_hp[a] > need and (best < 0 or ship.shield_arc_hp[a] > ship.shield_arc_hp[best]):
+			best = a
+	if best >= 0:
+		ship.shield_arc_hp[best] -= need
+		ship.set_meta("contain_paid", float(ship.get_meta("contain_paid", 0.0)) + need)
+		return
+	if randf() < 0.3 * dt:
+		var bays: Array = []
+		for i in ship.types.size():
+			if ship.hp[i] > 0.0 and Defs.family(ship.types[i]) == "cargo":
+				bays.append(i)
+		if not bays.is_empty():
+			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)
+			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating the hold. Raise a shield or dump it")
+
+
+func _infect(ship: Node, from: Vector3) -> void:
+	var st: Dictionary = _strange.get(ship.ship_id, {})
+	var dir: Vector3 = ship.global_transform.basis.inverse() * (from - ship.global_position).normalized()
+	var scored: Array = []
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and not st.has(i) and not ship.ghost[i]:
+			scored.append([(ship.cell_pos(i) as Vector3).dot(dir), i])
+	if scored.is_empty():
+		return
+	scored.sort_custom(func(x, y): return x[0] > y[0])
+	_rot(ship, scored[randi() % mini(scored.size(), 4)][1], "STRANGE MATTER", "No shield faced the strangelets: a part is converting to strange matter and it spreads. Repair cannot stop it; get out and raise shields")
+
+
+func _rot(ship: Node, i: int, title: String, text: String) -> void:
+	var st: Dictionary = _strange.get(ship.ship_id, {})
+	if st.has(i):
+		return
+	st[i] = ship.hp[i]
+	_strange[ship.ship_id] = st
+	ship.set_meta("strange_hits", int(ship.get_meta("strange_hits", 0)) + 1)
+	if Defs.family(ship.types[i]) == "cargo":
+		ship.set_meta("strange_hold_hits", int(ship.get_meta("strange_hold_hits", 0)) + 1)
+	if st.size() == 1:
+		_notice(ship, title, text)
+
+
+## Crust burst: a strangelet front sweeps out from the star. Shadow saves you;
+## the star-facing shield soaks it; what gets through converts parts.
+func _strange_burst(s: Dictionary) -> void:
+	_fx.rpc(4, s.offset, Vector3(s.id, 1.5, 1))
+	for ship in _ships_in(s):
+		if in_shadow(s, ship):
+			_notice(ship, "STRANGELET BURST", "Safe in the shadow")
+			continue
+		var left := STRANGE_BURST
+		var arc: int = ship.shield_arc_for(s.offset, 0.0)
+		if arc >= 0 and arc < ship.shield_arc_hp.size():
+			var take := minf(left, ship.shield_arc_hp[arc])
+			ship.damage_shield(take, arc)
+			left -= take
+		for k in int(left / STRANGE_BURST_PART):
+			_infect(ship, s.offset)
+		arena.log_event("strange_burst", {"ship": ship.display_name(), "team": ship.team, "through": left})
+
+
+func _step_strange(ship: Node, dt: float) -> void:
+	var st: Dictionary = _strange.get(ship.ship_id, {})
+	if st.is_empty():
+		return
+	for i in st.keys():
+		if ship.hp[i] <= 0.0:
+			st.erase(i)
+			continue
+		# Repair does not cure it (G: an infected part spells doom): strange
+		# matter converts what touches it, so only losing the part stops it.
+		ship.set_meta("last_harm", "rotted into strange matter")
+		ship.damage_module(i, maxf(STRANGE_ROT, float(ship.max_hp[i]) * STRANGE_ROT_FRAC) * dt, 0.0, arena)
+		st[i] = ship.hp[i]
+		if not ship.alive:
+			_strange.erase(ship.ship_id)
+			return
+	# The rot creeps: one neighbouring part every STRANGE_SPREAD seconds.
+	var tt: float = _strange_t.get(ship.ship_id, STRANGE_SPREAD) - dt
+	if tt <= 0.0:
+		# Each converted part converts its neighbours: the front speeds up.
+		tt = maxf(0.6, STRANGE_SPREAD / (1.0 + 0.25 * st.size())) * randf_range(0.7, 1.3)
+		var keys: Array = st.keys()
+		keys.shuffle()
+		for i in keys:
+			var done := false
+			for j in ship.types.size():
+				if j != i and ship.hp[j] > 0.0 and not st.has(j) and ship.cell_gap(i, j) <= 1.01:
+					st[j] = ship.hp[j]
+					done = true
+					break
+			if done:
+				break
+	_strange_t[ship.ship_id] = tt
+	_strange[ship.ship_id] = st
+	ship.set_meta("strange", st.keys())
+
+
+## Harvest: pickups appear on the hot side; the ship's collectors pull them.
+func _harvest(ship: Node, what: Dictionary, frac: float) -> void:
+	var econ = arena.get("economy")
+	if econ == null or econ.get("drift") == null:
+		return
+	var collectors := 0
+	for i in ship.types.size():
+		if ship.types[i] == "collector" and ship.hp[i] > 0.0 and ship.is_online(i):
+			collectors += 1
+	if collectors == 0:
+		return
+	var tt: float = _harvest_t.get(ship.ship_id, 0.0) - TICK
+	if tt > 0.0:
+		_harvest_t[ship.ship_id] = tt
+		return
+	_harvest_t[ship.ship_id] = HARVEST_GAP
+	for kind in what:
+		if not Items.KINDS.has(kind):
+			continue
+		var n: float = float(what[kind]) * frac * collectors * HARVEST_GAP * HARVEST_MULT
+		if n < 0.2:
+			continue
+		var off: Vector3 = Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)).normalized() * (float(ship.radius) + randf_range(20.0, 60.0))
+		econ.drift.spawn(kind, n, ship.global_position + off, ship.velocity)
+	if randf() < 0.05:
+		arena.log_event("harvest", {"ship": ship.display_name(), "frac": snappedf(frac, 0.01)})
+
+
+## Body impacts (solid worlds, plates, comets): called by the arena's rock
+## collision with the closing speed. Crashing into a world is a disaster (G).
+func body_impact(ship: Node, b: Array, into: float) -> void:
+	if b[3] == "comet":
+		_destroy(ship, "was smashed by a comet", "comet_hit")
+		return
+	if b[3] == "star":
+		_destroy(ship, "burned up in the star", "lost_in_star")
+		return
+	if into <= CRASH_SAFE:
+		return
+	var n: Vector3 = (ship.global_position - b[0]).normalized()
+	var contact: Vector3 = ship.global_position - n * ship.radius
+	# Share of the hull that takes it grows with speed: a 10 m/s bump breaks
+	# the nose, 35 m/s wrecks the ship.
+	var per := (into - CRASH_SAFE) * CRASH_DAMAGE
+	var count := clampi(int(ship.types.size() * clampf(into / 60.0, 0.08, 0.65)), 2, 120)
+	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet"}.get(b[3], b[3]), roundi(into)])
+	arena.log_event("world_crash", {"ship": ship.display_name(), "team": ship.team, "speed": snappedf(into, 0.1), "parts": count})
+	_hit_facing(ship, contact, count, per)
+	_fx.rpc(2, contact, n)
+
+
+## A shot hit a body. Antimatter knots go off.
+func body_shot(b: Array, at: Vector3) -> void:
+	if b[3] != "antimatter":
+		return
+	var key := "%d:%d" % [b[4], b[5].feature]
+	if _antimatter_dead.has(key):
+		return
+	_antimatter_dead[key] = clock() + ANTIMATTER_RESPAWN
+	var f: Dictionary = galaxy.system(b[4]).features[b[5].feature]
+	var blast: float = f.blast
+	arena.log_event("antimatter_blast", {"system": galaxy.system(b[4]).name})
+	_fx.rpc(3, b[0], Vector3(blast, 0, 0))
+	for id in arena.ships:
+		var ship = arena.ships[id]
+		if not ship.alive:
+			continue
+		var d: float = ship.global_position.distance_to(b[0])
+		if d < blast + ship.radius:
+			var k := 1.0 - clampf(d / blast, 0.0, 1.0)
+			ship.set_meta("last_harm", "was caught in an antimatter blast")
+			_strip_shields(ship)
+			_hit_facing(ship, b[0], clampi(int(ship.types.size() * (0.2 + 0.6 * k)), 1, 120), 80.0 + 420.0 * k)
+			ship.velocity += (ship.global_position - b[0]).normalized() * 40.0 * k
+
+
+func _step_antimatter(now: float) -> void:
+	for k in _antimatter_dead.keys():
+		if now >= _antimatter_dead[k]:
+			_antimatter_dead.erase(k)
+
+
+# --- Timed events (random gaps, always warned) ----------------------------------------
+
+func _step_events(s: Dictionary, now: float) -> void:
+	var t: Dictionary = ST.T[s.type]
+	if "flares" in t.effects:
+		_event(s, "flare", now, FLARE_GAP, FLARE_WARN, "FLARE", "Flare in %d s: get behind a planet or a big rock")
+	if "quakes" in t.effects:
+		_event(s, "quake", now, QUAKE_GAP, QUAKE_WARN, "STARQUAKE", "Starquake in %d s: systems will drop out")
+	if "ejecta" in t.effects:
+		_event(s, "erupt", now, ERUPT_GAP, ERUPT_WARN, "ERUPTION", "The white hole erupts in %d s: rocks incoming, free material after")
+	if "novae" in t.effects:
+		_event(s, "nova", now, NOVA_GAP, NOVA_WARN, "NOVA", "Nova in %d s: get behind a planet")
+	if "strange_bursts" in effects(s):
+		_event(s, "sburst", now, STRANGE_BURST_GAP, STRANGE_BURST_WARN, "STRANGELET BURST", "Strangelet burst in %d s: face the star with a strong shield or hide behind a planet")
+	if "lbv" in t.effects:
+		_event(s, "lbv", now, LBV_GAP, LBV_WARN, "GIANT ERUPTION", "The hypergiant erupts in %d s: hide behind a planet or leave")
+	if "bosenova" in t.effects:
+		_event(s, "bosenova", now, BOSENOVA_GAP, BOSENOVA_WARN, "BOSENOVA", "The boson star collapses in %d s: get out of it")
+	if s.has("merge_at"):
+		var key := "%d:merge" % s.id
+		if not _events.has(key) and now >= float(s.merge_at) - GW_WARN:
+			_events[key] = {"warned": true}
+			for peer in arena.crew:
+				arena._tile_notice_to(peer, s.name.to_upper(), "The black holes in %s merge in %d s: a gravitational-wave burst will wreck hulls there" % [s.name, int(GW_WARN)])
+			_alert.rpc(s.id, "merge", GW_WARN)
+		if _events.has(key) and not _events[key].has("done") and now >= float(s.merge_at):
+			_events[key]["done"] = true
+			_merger(s)
+	_step_consumption(s, now)
+	for f in s.features:
+		if f.kind == "gas_flash":
+			_event(s, "gasflash", now, GASFLASH_GAP, 4.0, "GAS FLASH", "A gas cloud is about to flash (%d s): leave the clouds")
+			break
+
+
+func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, title: String, text: String) -> void:
+	var key := "%d:%s" % [s.id, kind]
+	var e: Dictionary = _events.get(key, {})
+	if e.is_empty():
+		e = {"next": now + randf_range(gap[0], gap[1]) * 0.6, "warned": false}
+		_events[key] = e
+	if not e.warned and now >= e.next - warn:
+		e.warned = true
+		_announce(s, title, text % int(warn))
+		_alert.rpc(s.id, kind, warn)
+	if now >= e.next:
+		e.next = now + randf_range(gap[0], gap[1])
+		e.warned = false
+		match kind:
+			"flare":
+				_flare(s)
+			"quake":
+				_quake(s)
+			"erupt":
+				_erupt(s)
+			"bosenova":
+				_bosenova(s)
+			"gasflash":
+				_gas_flash(s)
+			"nova":
+				_flare(s, 2.2)
+			"sburst":
+				_strange_burst(s)
+			"lbv":
+				_flare(s, 3.0)
+				_erupt(s)
+
+
+func _ships_in(s: Dictionary) -> Array:
+	var out: Array = []
+	for id in arena.ships:
+		var ship = arena.ships[id]
+		if ship.alive and not ship.design.get("base", false) and galaxy.system_of(ship.global_position) == s.id:
+			out.append(ship)
+	return out
+
+
+## Is the ship in the shadow of a planet or a big rock (seen from the star)?
+func in_shadow(s: Dictionary, ship: Node) -> bool:
+	var star: Vector3 = s.offset
+	var pos: Vector3 = ship.global_position
+	for p in s.planets:
+		var c: Vector3 = s.offset + p[0]
+		if Geometry3D.get_closest_point_to_segment(c, star, pos).distance_to(c) < float(p[1]) and c.distance_to(star) < pos.distance_to(star):
+			return true
+	# Big rocks near the ship (within 1.5 km, on the star side).
+	var to_star: Vector3 = (star - pos).normalized()
+	for i in arena.rocks.size():
+		var rk: Array = arena.rocks[i]
+		if float(rk[1]) < 30.0 or rk.size() > 2:
+			continue
+		var rel: Vector3 = rk[0] - pos
+		if rel.length() > 1500.0 or rel.dot(to_star) < 0.0:
+			continue
+		var c := Geometry3D.get_closest_point_to_segment(rk[0], pos, pos + to_star * 1500.0)
+		if c.distance_to(rk[0]) < float(rk[1]) - ship.radius * 0.3:
+			return true
+	return false
+
+
+func _flare(s: Dictionary, power := 1.0) -> void:
+	_fx.rpc(4, s.offset, Vector3(s.id, power, 0))
+	for ship in _ships_in(s):
+		if in_shadow(s, ship):
+			_notice(ship, "FLARE", "Safe in the shadow")
+			continue
+		ship.set_meta("last_harm", "was caught in a stellar flare")
+		_strip_shields(ship)
+		var alive: Array = []
+		for i in ship.types.size():
+			if ship.hp[i] > 0.0 and not Interior.is_structure(ship.types[i]):
+				alive.append(i)
+		alive.shuffle()
+		for k in mini(roundi(3 * power), alive.size()):
+			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power)
+		var hit := _hit_facing(ship, s.offset, roundi(5 * power), 45.0 * power)
+		for i in hit.slice(0, roundi(2 * power)):
+			if not Interior.is_structure(ship.types[i]):
+				Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
+		arena.log_event("flare_hit", {"ship": ship.display_name(), "team": ship.team})
+
+
+func _quake(s: Dictionary) -> void:
+	_fx.rpc(5, s.offset, Vector3(s.id, 0, 0))
+	for ship in _ships_in(s):
+		var pick: Array = []
+		for i in ship.types.size():
+			if ship.hp[i] <= 0.0 or Interior.is_structure(ship.types[i]):
+				continue
+			var fam := Defs.family(ship.types[i])
+			var w := 3 if fam in ["laser", "cannon", "rocket", "shield", "pd", "beam", "halberd"] else 1
+			for k in w:
+				pick.append(i)
+		pick.shuffle()
+		var done := {}
+		for i in pick:
+			if done.size() >= clampi(3 + ship.types.size() / 15, 3, 8):
+				break
+			if not done.has(i):
+				done[i] = true
+				ShipSystems.ion(ship, i, randf_range(4.0, 8.0))
+		arena.log_event("quake_hit", {"ship": ship.display_name(), "parts": done.size()})
+
+
+func _erupt(s: Dictionary) -> void:
+	_fx.rpc(6, s.offset, Vector3(s.id, 0, 0))
+	var w: Dictionary = Defs.WEAPONS.get("meteor", {})
+	if not w.is_empty():
+		for k in 60:
+			var a := randf() * TAU
+			var dir := Vector3(cos(a), randf_range(-0.15, 0.15), sin(a)).normalized()
+			arena.fire_hazard("meteor", s.offset + dir * 700.0, dir * Clarity.speed(w) * randf_range(0.8, 1.3))
+	var econ = arena.get("economy")
+	if econ != null and econ.get("drift") != null:
+		for k in 24:
+			var a := k * 0.7 + randf()
+			var p: Vector3 = s.offset + Vector3(cos(a), randf_range(-0.05, 0.05), sin(a)) * randf_range(3000.0, 12000.0)
+			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
+			if Items.KINDS.has(kind):
+				econ.drift.spawn(kind, randf_range(6.0, 20.0), p, (p - s.offset).normalized() * 6.0)
+
+
+## Black holes eating worlds and stars: when one is torn apart, a flash, a
+## debris storm and free matter for whoever is close (host).
+var _eaten: Dictionary = {}
+var seeds: Dictionary = {}         # sys -> {at, dur, team}: strange seeds converting a system (synced)
+var seed_seen: Dictionary = {}     # "team:sys" -> true: that team knows (an ally saw it, or the star turned)
+
+func _step_consumption(s: Dictionary, now: float) -> void:
+	for i in s.planets.size():
+		var p: Array = s.planets[i]
+		if p.size() >= 5 and Gen.planet_consumed(p, now) and not _eaten.has("%d:p%d" % [s.id, i]):
+			_eaten["%d:p%d" % [s.id, i]] = true
+			_torn_apart(s, s.offset + Gen.planet_pos(p, now - 0.1), float(p[1]), "World torn apart by the black hole")
+	for fi in s.features.size():
+		var f: Dictionary = s.features[fi]
+		if f.kind == "companion" and f.get("doomed", false) and now >= float(f.t_end) and not _eaten.has("%d:f%d" % [s.id, fi]):
+			_eaten["%d:f%d" % [s.id, fi]] = true
+			_torn_apart(s, s.offset + Gen.feature_pos(f, now - 0.1), float(f.radius), "Star torn apart by the black hole (tidal disruption)")
+			_flare(s, 1.5)
+	if devoured(s) and not _eaten.has("%d:all" % s.id):
+		_eaten["%d:all" % s.id] = true
+		arena.log_event("devoured", {"system": s.name})
+		for peer in arena.crew:
+			arena._tile_notice_to(peer, s.name.to_upper(), "Nothing is left but the black hole: %s is now a lone black hole. Its pull reaches the whole system" % s.name)
+
+
+## Bosenova: the boson star collapses and blasts outward; inside = torn apart.
+func _bosenova(s: Dictionary) -> void:
+	_fx.rpc(3, s.offset, Vector3(BOSON_R, 0, 0))
+	for ship in _ships_in(s):
+		var to: Vector3 = ship.global_position - s.offset
+		var d := to.length()
+		if d < BOSON_R * 1.1:
+			ship.set_meta("last_harm", "was torn apart by a bosenova")
+			var k := clampf(1.0 - d / (BOSON_R * 1.1), 0.25, 1.0)
+			_hit_random(ship, int(4 + 10 * k), 220.0 * k)
+			ship.velocity += to.normalized() * 50.0 * k
+			arena.log_event("bosenova_hit", {"ship": ship.display_name(), "team": ship.team})
+
+
+## Merging black holes: the gravitational-wave burst stretches and squeezes
+## every hull in the system (shields do not stop it; distance does).
+func _merger(s: Dictionary) -> void:
+	arena.log_event("bh_merger", {"system": s.name})
+	_fx.rpc(4, s.offset, Vector3(s.id, 2.0, 0))
+	for peer in arena.crew:
+		arena._tile_notice_to(peer, s.name.to_upper(), "The black holes merged: one heavier hole now drifts across %s" % s.name)
+	var R := Gen.radius_of(s)
+	for ship in _ships_in(s):
+		var d: float = (ship.global_position - s.offset).length()
+		var k := clampf(1.0 - d / R, 0.1, 1.0)
+		ship.set_meta("last_harm", "was torn by gravitational waves")
+		_hit_random(ship, maxi(1, int(GW_PARTS * k)), GW_DAMAGE * k)
+		arena.log_event("gw_hit", {"ship": ship.display_name(), "team": ship.team, "k": k})
+
+
+func _torn_apart(s: Dictionary, at: Vector3, r: float, text: String) -> void:
+	arena.log_event("torn_apart", {"system": s.name, "what": text})
+	_fx.rpc(6, at, Vector3(s.id, 0, 0))
+	for peer in arena.crew:
+		arena._tile_notice_to(peer, "%s" % s.name.to_upper(), text)
+	var w: Dictionary = Defs.WEAPONS.get("meteor", {})
+	for k in 40:
+		var dir := Vector3(randf_range(-1, 1), randf_range(-0.2, 0.2), randf_range(-1, 1)).normalized()
+		if not w.is_empty():
+			arena.fire_hazard("meteor", at + dir * r, dir * Clarity.speed(w) * randf_range(0.6, 1.2))
+	var econ = arena.get("economy")
+	if econ != null and econ.get("drift") != null:
+		for k in 30:
+			var dir := Vector3(randf_range(-1, 1), randf_range(-0.1, 0.1), randf_range(-1, 1)).normalized()
+			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
+			if Items.KINDS.has(kind):
+				econ.drift.spawn(kind, randf_range(10.0, 30.0), at + dir * (r + randf_range(200.0, 1500.0)), dir * 8.0)
+
+
+func _gas_flash(s: Dictionary) -> void:
+	if s.gas.is_empty():
+		return
+	var g: Array = s.gas[randi() % s.gas.size()]
+	var c: Vector3 = s.offset + g[0]
+	_fx.rpc(7, c, Vector3(g[1], 0, 0))
+	for ship in _ships_in(s):
+		if ship.global_position.distance_to(c) < float(g[1]) + ship.radius:
+			ship.set_meta("last_harm", "was caught in a gas flash")
+			var hit := _hit_facing(ship, c, 4, 40.0)
+			for i in hit:
+				if not Interior.is_structure(ship.types[i]):
+					Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
+
+
+func _announce(s: Dictionary, title: String, text: String) -> void:
+	var on: Dictionary = {}
+	for ship in _ships_in(s):
+		on[ship.ship_id] = true
+	for peer in arena.crew:
+		var c = arena.crew[peer]
+		if on.has(c.get("ship", 0)) or on.has(c.get("walk", 0)):
+			arena._tile_notice_to(peer, title, text)
+
+
+func _notice(ship: Node, title: String, text: String) -> void:
+	for peer in arena.crew:
+		var c = arena.crew[peer]
+		if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
+			arena._tile_notice_to(peer, title, text)
+
+
+# --- Client fx ------------------------------------------------------------------------
+
+## kind: 1 lightning (a -> b), 2 world crash (a, normal b), 3 antimatter
+## blast (a, radius b.x), 4 flare, 5 quake, 6 eruption, 7 gas flash.
+@rpc("authority", "call_local", "unreliable")
+func _fx(kind: int, a: Vector3, b: Vector3) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	PhenomenaArt.event(self, kind, a, b)
+
+
+@rpc("authority", "call_local", "reliable")
+func _alert(sys: int, kind: String, secs: float) -> void:
+	_alerts[sys] = {"kind": kind, "until": Time.get_ticks_msec() / 1000.0 + secs}
+
+
+## Client: a running warning for the system, or {} (HUD reads it).
+func alert(sys: int) -> Dictionary:
+	var a: Dictionary = _alerts.get(sys, {})
+	if a.is_empty() or Time.get_ticks_msec() / 1000.0 > float(a.until):
+		return {}
+	return a

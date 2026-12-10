@@ -46,6 +46,11 @@ func _draw() -> void:
 		var s = arena.ships[id]
 		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
 			continue   # (the ally you watch after death is the view itself)
+		# Sight radius (G): ships beyond it are not there for you, also
+		# when you float outside (QA r5: 35-75 km markers piled up).
+		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
+		if s.global_position.distance_to(eye) - s.radius > Clarity.SIGHT_RADIUS:
+			continue
 		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
@@ -54,8 +59,7 @@ func _draw() -> void:
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
 			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
-		var st: Vector2 = StrengthBar.ship_strength(s)
-		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, st.x / st.y if st.y > 0.0 else -1.0)
+		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
 	if my_ship:
@@ -75,8 +79,9 @@ func _draw() -> void:
 				draw_line(p + Vector2(-6, 6), p + Vector2(6, -6), c, 2.0)
 			else:
 				draw_arc(p, 6.0, 0, TAU, 12, c, 2.0)
-			if me.get("walk", 0) != 0:
-				draw_string(font, p + Vector2(9, 4), Clarity.part_name(my_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+			var pn := Clarity.part_name(my_ship.types[i])
+			if me.get("walk", 0) != 0 and not Clarity.under_hud(Rect2(p + Vector2(9, -10), Vector2(8.0 * pn.length(), 16))):
+				draw_string(font, p + Vector2(9, 4), pn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
 
 	# Declared target tile: pulsing gold square on screen, and a lead circle
 	# showing where to point so a shot meets it.
@@ -152,6 +157,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		lp.x = clampf(lp.x, 22.0, size.x - w - 22.0)  # clear of the arrow
 		lp.y = clampf(lp.y, 16.0, size.y - 6.0)
 		var box := Rect2(lp - Vector2(0, 12), Vector2(w, 15))
+		var free := false
 		for _i in 8:
 			var hit := false
 			for u in _edge_used:
@@ -159,8 +165,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 					hit = true
 					break
 			if not hit:
+				free = true
 				break
 			box.position.y += 15.0 if lp.y < size.y * 0.8 else -15.0
+		if not free:
+			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)
 		draw_string(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		return
@@ -181,7 +190,9 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				var corner := p + Vector2(cx * r, cy * r)
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
-	draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	if not Clarity.under_hud(Rect2(p + Vector2(-r, -r - 19), Vector2(lw, 16))):
+		draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
 

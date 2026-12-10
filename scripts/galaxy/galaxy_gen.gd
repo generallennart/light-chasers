@@ -15,44 +15,25 @@ class_name GalaxyGen
 ## A system in world space: systems sit side by side along X, SPACING apart,
 ## all in one physics world (float precision stays below 1 cm).
 
-const SPACING := 40000.0          # metres between system centres in the world
-const RADIUS := 6000.0            # disc radius, metres
-const JUMP_RADIUS := 5400.0       # jump points sit this far out
-const PLANE_BAND := 300.0         # "near the plane"
-const NEAR_PLANE_SHARE := 0.6     # share of content inside the band
-const OUTPOST_RADIUS := 2600.0    # where the home Outpost sits
+const ST := preload("res://scripts/galaxy/system_types.gd")
 
-## type -> look and content. weights only matter for neutral systems.
-const TYPES := {
-	"common":    {"name": "Common", "weight": 30, "pockets": [22, 32], "mats": {"ferrite": 6, "volatiles": 3, "biomass": 1},
-		"star": Color("fff4e0"), "sky": Color("070a14"), "ambient": Color("3a4258"), "star_size": 260.0,
-		"note": "steady mining"},
-	"rich":      {"name": "Rich vein", "weight": 20, "pockets": [26, 36], "mats": {"ferrite": 6, "lumen": 4, "volatiles": 1},
-		"star": Color("ffe58a"), "sky": Color("0a0a10"), "ambient": Color("4a4636"), "star_size": 300.0,
-		"note": "Ferrite and Lumen 2x; crowded fields slow big ships"},
-	"verdant":   {"name": "Verdant", "weight": 12, "pockets": [18, 26], "mats": {"biomass": 6, "ferrite": 2, "volatiles": 1},
-		"star": Color("eef0d8"), "sky": Color("0a0e0a"), "ambient": Color("3e4636"), "star_size": 220.0,
-		"note": "Biomass 3x; flora hides small ships"},
-	"nebula":    {"name": "Nebula", "weight": 12, "pockets": [16, 24], "mats": {"volatiles": 6, "ferrite": 3},
-		"star": Color("c08a40"), "sky": Color("1a1208"), "ambient": Color("4a3a24"), "star_size": 0.0,
-		"note": "vision cut to 400 m; Volatiles 3x"},
-	"dwarf":     {"name": "White dwarf", "weight": 10, "pockets": [12, 18], "mats": {"lumen": 5, "ferrite": 2},
-		"star": Color("cfe6ff"), "sky": Color("020306"), "ambient": Color("1a1e2a"), "star_size": 60.0,
-		"note": "low light, cold: thrusters 20% weaker; Lumen rings"},
-	"shattered": {"name": "Shattered belt", "weight": 10, "pockets": [30, 40], "mats": {"ferrite": 8, "volatiles": 1},
-		"star": Color("ffb070"), "sky": Color("0c0806"), "ambient": Color("4a3a30"), "star_size": 420.0,
-		"note": "Ferrite 3x in a dense belt; tight lanes"},
-	"pulsar":    {"name": "Pulsar", "weight": 3, "pockets": [14, 20], "mats": {"lumen": 4, "exotics": 1, "ferrite": 2},
-		"star": Color("ffffff"), "sky": Color("04040a"), "ambient": Color("30344a"), "star_size": 90.0,
-		"note": "a sweeping beam every 40 s ions shields; Exotics", "rare": true},
-	"blackhole": {"name": "Black hole", "weight": 3, "pockets": [14, 20], "mats": {"exotics": 1, "ferrite": 3, "volatiles": 1},
-		"star": Color("ffc890"), "sky": Color("020204"), "ambient": Color("24202a"), "star_size": 180.0,
-		"note": "gravity pull; past the pale ring a ship is lost; Exotics", "rare": true},
-	"derelict":  {"name": "Derelict graveyard", "weight": 3, "pockets": [16, 24], "mats": {"ferrite": 4, "exotics": 1, "volatiles": 1},
-		"star": Color("c0603c"), "sky": Color("0a0504"), "ambient": Color("3a2a26"), "star_size": 240.0,
-		"note": "old wrecks with salvage; dormant drones wake when disturbed", "rare": true},
-}
-const HOME_TYPES := ["common", "rich"]
+## Scale (thread "Fill the galaxy with varied systems", G 2026-12-10: big
+## planets, "you decide" on size). Systems are 40 km discs; the in-system
+## pulse cruise (Galaxy.cruise_mult) crosses one in about half a minute.
+## 5 systems side by side stay within ~125 km of the origin (8 mm float steps,
+## as before the rescale).
+const SPACING := 50000.0          # metres between system centres in the world
+const RADIUS := 20000.0           # reference disc radius, metres (each system has s.radius)
+const GAP := 12000.0              # metres of empty space between two systems' discs
+const JUMP_RADIUS := 18000.0      # jump gates sit this far out
+const PLANE_BAND := 400.0         # "near the plane"
+const NEAR_PLANE_SHARE := 0.6     # share of content inside the band
+const OUTPOST_RADIUS := 7500.0    # where the home Outpost sits (outside every heat band)
+const PLANET_MAX_R := 16000.0     # planets stay inside this (clear of the gates)
+
+## type -> look and content (system_types.gd). weights only matter for
+## neutral systems.
+const TYPES := ST.T
 ## Bible abundance knob: absent / scarce / normal / rich.
 const ABUNDANCE := {"absent": 0.0, "scarce": 0.5, "normal": 1.0, "rich": 1.8}
 
@@ -72,12 +53,13 @@ static func team_count(settings: Dictionary) -> int:
 	return clampi(int(settings.get("teams", 2)), 2, 4)
 
 
+
 static func generate(seed_value: int, settings: Dictionary, players: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var n := system_count(settings, players)
 	var teams := team_count(settings)
-	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": []}
+	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": []}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
 	# a neutral system sits between the homes. 5 systems get one chord.
@@ -102,19 +84,28 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		else:
 			ly.append(Vector2(cos(a), sin(a)) * r)
 
-	# Types: homes share one type (fair start), neutrals roll.
-	var home_type: String = HOME_TYPES[rng.randi_range(0, 1)]
+	# Types: homes share one gentle type (fair start), neutrals roll, as
+	# varied as the pool allows. Lobby/Test Lab can force types.
+	# G's review: each team's home rolls its own type from hostility 1-3 (a
+	# harder home gets a start boost); nobody is told where the enemy lives.
 	var names_used := {}
+	var types_used := {}
+	var forced: Array = settings.get("system_types", [])
 	for i in n:
 		var home_of := []
 		for t in teams:
 			if homes[t] == i:
 				home_of.append(t)
-		var type := home_type if not home_of.is_empty() else _roll_type(rng)
+		var type := _roll_home(rng, settings) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
+		# A forced type lands on a home slot only if it could be a home (a
+		# lone hole or strange star as a home would trap the team).
+		if i < forced.size() and TYPES.has(str(forced[i])) and (home_of.is_empty() or ST.home_ok(str(forced[i]))):
+			type = str(forced[i])
+		types_used[type] = int(types_used.get(type, 0)) + 1
 		var nm := _name(rng, names_used)
 		g.systems.append({
 			"id": i, "name": nm, "type": type, "ly": ly[i], "homes": home_of,
-			"offset": Vector3((i - (n - 1) * 0.5) * SPACING, 0, 0),
+			"offset": Vector3.ZERO,
 			"links": [], "jumps": {},
 		})
 	for l in lanes:
@@ -123,44 +114,161 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		g.systems[a].links.append(b)
 		g.systems[b].links.append(a)
 		g.lanes.append([a, b, snappedf(ly[a].distance_to(ly[b]), 0.1)])
+	_keep_extremes_off_route(g, rng, settings, types_used, forced)
+	# Sizes (G: bigger stars are bigger; systems vary): radius per type +-20%,
+	# laid side by side along X with a GAP between discs.
+	var x := 0.0
+	for s in g.systems:
+		s["radius"] = ST.radius_m(s.type) * rng.randf_range(0.8, 1.2)
+		s["level"] = ST.hostility(s.type)
+		if not s.homes.is_empty():
+			# Start help by home type (SystemTypes.HOME_HELP; lobby scale).
+			var help: Array = ST.home_help(s.type)
+			var k := float(settings.get("home_boost", 1.0))
+			s["home_boost"] = float(help[0]) * k
+			s["home_spares"] = int(round(float(help[1]) * k))
+			s["home_scout"] = bool(help[2]) and k > 0.0
+		x += s.radius
+		s.offset = Vector3(x, 0, 0)
+		x += s.radius + GAP
+	var mid := (x - GAP) * 0.5
+	for s in g.systems:
+		s.offset.x -= mid
 	# Jump points face the system they lead to, as on the galaxy map.
 	for s in g.systems:
 		for to in s.links:
 			var d: Vector2 = (ly[to] - s.ly).normalized()
-			s.jumps[to] = Vector3(d.x, rng.randf_range(-0.03, 0.03), -d.y) * JUMP_RADIUS
-	# Merchants: one per two systems (lobby knob), never in a home.
+			s.jumps[to] = Vector3(d.x, rng.randf_range(-0.03, 0.03), -d.y) * JUMP_RADIUS * _k(s)
+	# Merchants (Exchanges): by the type's trader odds, never in a home. The
+	# lobby's old "merchants" count, when set, still picks exactly that many.
 	var merchants := int(settings.get("merchants", -1))
-	if merchants < 0:
-		merchants = n / 2
 	var neutral: Array = []
 	for s in g.systems:
 		s["merchant"] = false
 		if s.homes.is_empty():
 			neutral.append(s.id)
 	_shuffle(rng, neutral)
-	for k in mini(merchants, neutral.size()):
-		g.systems[neutral[k]].merchant = true
+	if merchants >= 0:
+		neutral.sort_custom(func(a, b): return float(TYPES[g.systems[a].type].traders) > float(TYPES[g.systems[b].type].traders))
+		for k in mini(merchants, neutral.size()):
+			g.systems[neutral[k]].merchant = true
+	else:
+		var any := false
+		for k in neutral:
+			if rng.randf() < float(TYPES[g.systems[k].type].traders):
+				g.systems[k].merchant = true
+				any = true
+		# One Exchange at least (trading is part of the loop), at the system
+		# that trades most.
+		if not any and not neutral.is_empty():
+			var best: int = neutral[0]
+			for k in neutral:
+				if float(TYPES[g.systems[k].type].traders) > float(TYPES[g.systems[best].type].traders):
+					best = k
+			if float(TYPES[g.systems[best].type].traders) > 0.0:
+				g.systems[best].merchant = true
 
 	# Content. Home template generated once and turned for each home.
-	var home_seed := rng.randi()
 	for s in g.systems:
 		var srng := RandomNumberGenerator.new()
-		srng.seed = home_seed if not s.homes.is_empty() else rng.randi()
+		srng.seed = rng.randi()
+		var turn := rng.randf_range(0, TAU) if not s.homes.is_empty() else 0.0
+		s["_turn"] = turn
 		_fill_system(s, srng, settings, not s.homes.is_empty())
+		var t: Dictionary = TYPES[s.type]
+		s["pirate_odds"] = float(t.pirates)
+		s["haulers"] = int(t.haulers)
 		if not s.homes.is_empty():
-			# Turn the shared layout so homes look different but hold the same.
-			var turn := rng.randf_range(0, TAU)
+			# Each home has its own content now; a random turn is harmless.
 			_turn_content(s, turn)
 			_place_outposts(s, rng)
 		else:
-			# Pirates live in neutral systems.
-			var nests := srng.randi_range(0, 2) if int(settings.get("pirates", 1)) > 0 else 0
+			# Pirates live in neutral systems, as many as the type draws.
 			s["nests"] = []
+			var nests := 0
+			if int(settings.get("pirates", 1)) > 0:
+				nests = clampi(int(float(t.pirates) * srng.randf_range(0.6, 1.6) + 0.25), 0, 3)
 			for k in nests:
-				s.nests.append(_disc_point(srng, 1800.0, 5000.0, 0.8))
+				var spot := _free_point(s, srng, 3500.0, 16000.0 * _k(s), 600.0, 0.8)
+				var pl := _pick_solid_planet(s, srng)
+				if pl >= 0 and srng.randf() < 0.35:
+					spot = _surface_spot(s, pl, srng)
+				s.nests.append(spot)
 			if s.merchant:
-				s["station"] = _disc_point(srng, 1500.0, 3500.0, 1.0)
+				# G: stations ON planets, not covering them.
+				var pl := _pick_solid_planet(s, srng)
+				if pl >= 0 and srng.randf() < 0.7:
+					s["station"] = _surface_spot(s, pl, srng)
+					s["station_planet"] = pl
+				else:
+					s["station"] = _free_point(s, srng, 4000.0, 12000.0 * _k(s), 800.0, 1.0)
+	# Strange stars shed strangelet clouds into their neighbours (doc).
+	for s in g.systems:
+		if s.type != "strange":
+			continue
+		for to in s.links:
+			var o: Dictionary = g.systems[to]
+			if o.homes.is_empty() and rng.randf() < 0.6:
+				var nrng := RandomNumberGenerator.new()
+				nrng.seed = hash([seed_value, o.id, "strangelets"])
+				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
+				o.features[-1]["drifted"] = true
+	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
+	# from single asteroids). Own rng per system, so the rest stays the same.
+	for s in g.systems:
+		var mrng := RandomNumberGenerator.new()
+		mrng.seed = hash([seed_value, s.id, "storms"])
+		_make_storms(s, mrng, settings)
+	# Rare wormholes (G: "I will demand rare wormholes").
+	var wrng := RandomNumberGenerator.new()
+	wrng.seed = hash([seed_value, "wormholes"])
+	_make_wormholes(g, wrng, settings)
+	for s in g.systems:
+		s["info"] = _info(g, s)
 	return g
+
+
+## Meteor fields: [{pos (local), radius, rate (meteors per minute per ship)}].
+## Clear of the star, the Outposts, jump points and stations. Lobby
+## "meteor_fields" (true) turns them off.
+const STORM_COUNT := {"shattered": [3, 4], "rich": [1, 2], "common": [1, 2], "nebula": [0, 1],
+	"binary": [1, 2], "flare": [1, 2], "white_hole": [2, 3], "red_giant": [1, 1], "protoplanetary": [1, 2],
+	"magnetar": [1, 2], "brown_dwarf": [1, 1], "blue_giant": [1, 1], "merging_bh": [1, 2]}
+const STORM_RATE := 24.0          # meteors per minute per ship inside a field
+const STORM_RADIUS := [650.0, 1100.0]
+
+
+static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Dictionary) -> void:
+	s["storms"] = []
+	if not bool(settings.get("meteor_fields", true)):
+		return
+	var range_n: Array = STORM_COUNT.get(s.type, [0, 1])
+	var n := rng.randi_range(range_n[0], range_n[1])
+	var keep_clear: Array = []
+	for t in s.get("outposts", {}):
+		keep_clear.append([s.outposts[t], 2600.0])
+	for to in s.get("jumps", {}):
+		keep_clear.append([s.jumps[to], 1300.0])
+	if s.has("station"):
+		keep_clear.append([s.station, 1500.0])
+	for k in s.get("keep", []):
+		keep_clear.append([k[0], k[1]])
+	var tries := 0
+	while s.storms.size() < n and tries < 80:
+		tries += 1
+		var r := rng.randf_range(STORM_RADIUS[0], STORM_RADIUS[1])
+		var p := _disc_point(rng, 3000.0 + r, 16500.0 * _k(s) - r * 0.5, 0.8)
+		var ok := true
+		for kc in keep_clear:
+			if p.distance_to(kc[0]) < kc[1] + r:
+				ok = false
+				break
+		for st in s.storms:
+			if p.distance_to(st.pos) < st.radius + r + 600.0:
+				ok = false
+		if ok:
+			var rate := STORM_RATE * rng.randf_range(0.7, 1.4) * float(settings.get("meteor_rate", 1.0))
+			s.storms.append({"pos": p, "radius": r, "rate": rate, "drift": rng.randf_range(0.0, TAU)})
 
 
 static func _pick_homes(n: int, lanes: Array, teams: int, separate: bool) -> Array:
@@ -218,18 +326,6 @@ static func _hops(n: int, lanes: Array) -> Array:
 	return d
 
 
-static func _roll_type(rng: RandomNumberGenerator) -> String:
-	var total := 0
-	for t in TYPES:
-		total += TYPES[t].weight
-	var r := rng.randi_range(0, total - 1)
-	for t in TYPES:
-		r -= TYPES[t].weight
-		if r < 0:
-			return t
-	return "common"
-
-
 static func _name(rng: RandomNumberGenerator, used: Dictionary) -> String:
 	for attempt in 20:
 		var s := ""
@@ -241,6 +337,100 @@ static func _name(rng: RandomNumberGenerator, used: Dictionary) -> String:
 			return s
 	return "System %d" % used.size()
 
+
+
+
+## The shared home type: a gentle one (vision 2026-12-10), unless the lobby
+## names one ("home_type").
+## G 2026-12-10: extreme systems are fine as long as the map can always be
+## crossed without entering them. Any extreme system whose removal cuts the
+## other systems apart is rerolled to a non-extreme type.
+static func _keep_extremes_off_route(g: Dictionary, rng: RandomNumberGenerator, settings: Dictionary, used: Dictionary, forced: Array) -> void:
+	for attempt in 6:
+		var bad := -1
+		for s in g.systems:
+			if ST.hostility(s.type) >= 4 and not (s.id < forced.size() and str(forced[s.id]) == s.type):
+				if not _connected_without(g, s.id):
+					bad = s.id
+					break
+		if bad < 0:
+			return
+		var tries := 0
+		var t := _roll_type(rng, settings, used)
+		while ST.hostility(t) >= 4 and tries < 30:
+			t = _roll_type(rng, settings, used)
+			tries += 1
+		if ST.hostility(t) >= 4:
+			t = "common"
+		g.systems[bad].type = t
+
+
+## Are all systems except `cut` (and other extreme ones) still connected?
+static func _connected_without(g: Dictionary, cut: int) -> bool:
+	var keep: Array = []
+	for s in g.systems:
+		if s.id != cut and ST.hostility(s.type) < 4:
+			keep.append(s.id)
+	if keep.size() <= 1:
+		return true
+	var seen := {keep[0]: true}
+	var queue: Array = [keep[0]]
+	while not queue.is_empty():
+		var c: int = queue.pop_front()
+		for l in g.lanes:
+			var o := -1
+			if l[0] == c:
+				o = l[1]
+			elif l[1] == c:
+				o = l[0]
+			if o >= 0 and o in keep and not seen.has(o):
+				seen[o] = true
+				queue.append(o)
+	return seen.size() == keep.size()
+
+
+static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary) -> String:
+	var want := str(settings.get("home_type", ""))
+	if TYPES.has(want):
+		return want
+	var bans: Array = settings.get("system_bans", [])
+	var mult: Dictionary = settings.get("system_weights", {})
+	var w := {}
+	for k in TYPES:
+		if ST.home_ok(k) and not k in bans:
+			# Calm homes most often: level 1 x3, level 2 x1.5, level 3 x0.6.
+			w[k] = ST.roll_weight(k) * [0.0, 3.0, 1.5, 0.6][ST.hostility(k)] * float(mult.get(k, 1.0))
+	# Old maps (and tests) keep Common/Rich unless the lobby opens the pool.
+	if not bool(settings.get("varied_homes", true)):
+		w = {"common": 1.0, "rich": 1.0}
+	var pick := _pick_weighted(rng, w)
+	return pick if pick != "" else "common"
+
+## A neutral type: by rarity, each type at most once while others remain
+## (G: variety). Lobby: "system_weights" {type: mult}, "system_bans" [types],
+## "hostility" (0.5 calmer .. 2 harsher: scales levels 3+ up and 1-2 down).
+## Level 5 only rolls when the lobby allows it ("lethal_systems", on).
+static func _roll_type(rng: RandomNumberGenerator, settings: Dictionary, used: Dictionary) -> String:
+	var weights := {}
+	var bans: Array = settings.get("system_bans", [])
+	var mult: Dictionary = settings.get("system_weights", {})
+	var hostility := float(settings.get("hostility", 1.0))
+	for t in TYPES:
+		var lv := ST.hostility(t)
+		var w := ST.roll_weight(t) * float(mult.get(t, 1.0))
+		if lv >= 3:
+			w *= hostility
+		else:
+			w /= maxf(hostility, 0.1)
+		if lv == 5 and not bool(settings.get("lethal_systems", true)):
+			w = 0.0
+		if t in bans or w <= 0.0:
+			continue
+		if used.has(t):
+			w *= 0.05
+		weights[t] = w
+	var pick := _pick_weighted(rng, weights)
+	return pick if pick != "" else "common"
 
 static func _shuffle(rng: RandomNumberGenerator, a: Array) -> void:
 	for i in range(a.size() - 1, 0, -1):
@@ -254,12 +444,65 @@ static func _shuffle(rng: RandomNumberGenerator, a: Array) -> void:
 static func _disc_point(rng: RandomNumberGenerator, r0: float, r1: float, plane_share := NEAR_PLANE_SHARE) -> Vector3:
 	var a := rng.randf_range(0, TAU)
 	var r := sqrt(rng.randf_range(r0 * r0, r1 * r1))
-	var y := rng.randf_range(-PLANE_BAND, PLANE_BAND) if rng.randf() < plane_share else rng.randf_range(-1400.0, 1400.0)
+	var y := rng.randf_range(-PLANE_BAND, PLANE_BAND) if rng.randf() < plane_share else rng.randf_range(-2400.0, 2400.0)
 	return Vector3(cos(a) * r, y, sin(a) * r)
 
 
-## Pockets of rocks, gas clouds, planets. Rocks: [local pos, radius,
-## material, amount, size class, pocket index].
+## A point that keeps `clear` metres away from every keep-out zone (star
+## heat, planets, Outposts). Falls back to the last try.
+static func _free_point(s: Dictionary, rng: RandomNumberGenerator, r0: float, r1: float, clear: float, plane_share := NEAR_PLANE_SHARE) -> Vector3:
+	var p := Vector3.ZERO
+	for attempt in 50:
+		p = _disc_point(rng, r0, r1, plane_share)
+		if is_free(s, p, clear):
+			return p
+	return p
+
+
+## This system's size relative to the 20 km reference (distances scale by it).
+static func _k(s: Dictionary) -> float:
+	return float(s.get("radius", RADIUS)) / RADIUS
+
+
+## This system's disc radius in metres.
+static func radius_of(s: Dictionary) -> float:
+	return float(s.get("radius", RADIUS))
+
+
+static func is_free(s: Dictionary, p: Vector3, clear: float) -> bool:
+	for k in s.get("keep", []):
+		if p.distance_to(k[0]) < k[1] + clear:
+			return false
+	return true
+
+
+## The star (or whatever sits in the middle): radii in metres.
+static func star_of(s: Dictionary) -> Dictionary:
+	var b: Dictionary = TYPES[s.type].body
+	var r := float(b.r)
+	# Surface gravity (G: every big body pulls). Stars ~8 m/s^2 at the
+	# surface, giants less, compact stars far more (but they are tiny).
+	var g := float(b.get("g", {"star": 8.0, "gas": 6.0, "white_hole": 0.0, "hole": 0.0}.get(str(b.kind), 0.0)))
+	return {"r": r, "kill": r * float(b.kill), "heat": r * float(b.heat), "dps": float(b.dps),
+		"kind": str(b.kind), "binary": float(b.get("binary", 0.0)), "harvest": b.harvest, "g": g}
+
+
+## Surface gravity of a world (m/s^2) by kind and size.
+const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0}
+
+
+## How far out the star (or both stars of a binary) can hurt.
+static func star_reach(s: Dictionary) -> float:
+	var st := star_of(s)
+	var reach := maxf(st.heat, st.kill)
+	if st.kind == "gas":
+		reach = st.r * 1.25
+	return reach + st.binary
+
+
+## Pockets of rocks, gas clouds, planets, features.
+## Rocks: [local pos, radius, material, amount, size class, pocket index,
+## rock kind (SystemTypes.ROCK_KINDS), motion {} / orbit / line].
 static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Dictionary, home: bool) -> void:
 	var t: Dictionary = TYPES[s.type]
 	var mats: Dictionary = t.mats
@@ -270,53 +513,472 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	s["gas"] = []
 	s["planets"] = []
 	s["landmarks"] = []
-	# Planets first (scenery, anchors), clear of the star and jump points.
-	for k in rng.randi_range(2, 4):
-		var p := _disc_point(rng, 1600.0, 5000.0, 0.9)
-		s.planets.append([p, rng.randf_range(220.0, 600.0), rng.randi()])
+	s["features"] = []
+	s["keep"] = []
+	var reach := star_reach(s)
+	if reach > 0.0:
+		s.keep.append([Vector3.ZERO, reach + 300.0])
+	# Jump gates (in the unturned frame: homes are turned after filling).
+	var unturn := Basis(Vector3.UP, float(s.get("_turn", 0.0))).inverse()
+	for to in s.get("jumps", {}):
+		s.keep.append([unturn * (s.jumps[to] as Vector3), 600.0])
+	var outpost_spot := Vector3(outpost_r(s), 0, 0)
+	if home:
+		s.keep.append([outpost_spot, 1400.0])
+	# Planets first: big worlds, clear of the star, the gates and each other.
+	var np := rng.randi_range(t.planets[0], t.planets[1])
+	for k in np:
+		var kind := _pick_weighted(rng, t.pkinds)
+		if kind == "":
+			break
+		var pd: Dictionary = ST.PLANETS[kind]
+		var pr := rng.randf_range(pd.r[0], pd.r[1])
+		var lo := reach + pr + 2000.0
+		var hi := PLANET_MAX_R * _k(s) - pr
+		if lo >= hi:
+			pr = maxf(pd.r[0], hi - reach - 2000.0) * 0.8
+			lo = reach + pr + 2000.0
+			hi = PLANET_MAX_R * _k(s) - pr
+			if lo >= hi:
+				continue
+		var placed := false
+		for attempt in 40:
+			var p := _disc_point(rng, lo, hi, 0.95)
+			p.y = clampf(p.y, -300.0, 300.0)
+			if is_free(s, p, pr + 1500.0):
+				s.planets.append([p, pr, rng.randi(), kind])
+				s.keep.append([p, pr * 1.25 + 200.0])
+				placed = true
+				_planet_extras(s, rng, s.planets.size() - 1)
+				break
+		if not placed:
+			continue
+	# Pockets.
 	for k in n_pockets:
 		var mat := _pick_mat(rng, mats, settings)
 		if mat == "":
 			continue
-		# Homes: a few rich pockets close to the Outpost spot (+X side before
-		# turning), the rest spread out.
 		var centre: Vector3
 		if home and k < 6:
-			centre = Vector3(OUTPOST_RADIUS, 0, 0) + Vector3(rng.randf_range(-900, 900), rng.randf_range(-150, 150), rng.randf_range(-900, 900))
-			if centre.distance_to(Vector3(OUTPOST_RADIUS, 0, 0)) < 350.0:
-				centre += Vector3(0, 0, 500)
+			# Homes: a few rich pockets close to the Outpost spot (+X side
+			# before turning), the rest spread out.
+			centre = outpost_spot + Vector3(rng.randf_range(-1400, 1400), rng.randf_range(-150, 150), rng.randf_range(-1400, 1400))
+			if centre.distance_to(outpost_spot) < 450.0:
+				centre += Vector3(0, 0, 700)
 		else:
-			centre = _disc_point(rng, 900.0, 5600.0)
+			centre = _free_point(s, rng, reach + 1500.0, 17000.0 * _k(s), 250.0)
+		if "disc" in t.effects:
+			centre.y = rng.randf_range(-120.0, 120.0)   # the dusty disc: all in the plane
 		if s.type == "shattered" and rng.randf() < 0.6:
-			# The dense belt: a ring at about 3.5 km.
+			# The dense belt: a ring at about 11 km.
 			var a := rng.randf_range(0, TAU)
-			centre = Vector3(cos(a) * 3500.0, rng.randf_range(-80, 80), sin(a) * 3500.0)
-		var count := rng.randi_range(2, 8)
-		var rich := rng.randf() < 0.3
-		s.pockets.append({"pos": centre, "material": mat, "rich": rich, "count": count})
-		var pk: int = s.pockets.size() - 1
-		for r in count:
-			var big := rng.randf() < 0.25
-			var rad := rng.randf_range(10.0, 20.0) if big else rng.randf_range(2.5, 5.0)
-			var size := "medium" if big else "small"
-			if r == 0 and not big:
-				rad = rng.randf_range(10.0, 20.0)
-				size = "medium"
-			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * (40.0 + count * 12.0)
-			var amount := _amount(rad, rich, mat, settings)
-			s.rocks.append([centre + off, rad, mat, amount, size, pk])
+			centre = Vector3(cos(a) * 11000.0 * _k(s), rng.randf_range(-80, 80), sin(a) * 11000.0 * _k(s))
+		_add_pocket(s, rng, centre, mat, rng.randf() < 0.3, rng.randi_range(2, 8), settings, t)
 	# Landmarks: large rocks (80-200 m), where forward outposts anchor.
-	for k in rng.randi_range(2, 4):
-		var p := _disc_point(rng, 1200.0, 5200.0, 0.8)
+	for k in rng.randi_range(3, 6):
+		var p := _free_point(s, rng, reach + 2000.0, 17000.0 * _k(s), 300.0, 0.8)
 		var rad := rng.randf_range(40.0, 100.0)
-		s.rocks.append([p, rad, "ferrite", _amount(rad, false, "ferrite", settings) * 0.5, "large", -1])
+		var lk := "iron" if rng.randf() < 0.4 else "plain"
+		var amount := _amount(rad, false, "ferrite", settings) * 0.12 if lk == "iron" else 0.0
+		s.rocks.append([p, rad, "ferrite" if lk == "iron" else "", amount, "large", -1, lk, {}])
+	# Fast runners (G: "fast and slow" asteroids): a few rocks on long straight
+	# paths across the system; worth chasing, deadly to fly into.
+	for k in rng.randi_range(0, 3):
+		var d := rng.randf_range(maxf(reach + 1500.0, 4000.0), 15000.0 * _k(s))
+		var a := rng.randf_range(0, TAU)
+		var normal := Vector3(cos(a), 0, sin(a))
+		var dir := normal.cross(Vector3.UP).normalized()
+		var span := 2.0 * sqrt(maxf(1.0, (19000.0 * _k(s)) ** 2 - d * d))
+		var rk_kind: String = ["iron", "geode", "crystal", "veined"][rng.randi_range(0, 3)]
+		var rm: String = ST.ROCK_KINDS[rk_kind].mat
+		if not mats.has(rm):
+			rk_kind = "iron"
+			rm = "ferrite"
+		var rad := rng.randf_range(8.0, 18.0)
+		var motion := {"line": true, "p0": normal * d + Vector3(0, rng.randf_range(-200, 200), 0), "dir": dir,
+			"speed": rng.randf_range(30.0, 80.0), "span": span, "ph": rng.randf() * span}
+		s.rocks.append([line_pos(motion, 0.0), rad, rm, _amount(rad, true, rm, settings) * 2.0, "medium", -1, rk_kind, motion])
 	# Gas clouds (Volatiles), no collision.
-	var clouds := rng.randi_range(1, 2) + (2 if s.type == "nebula" else 0)
+	var clouds := rng.randi_range(2, 4) + (3 if s.type == "nebula" else 0)
 	for k in clouds:
-		var p := _disc_point(rng, 1200.0, 5200.0, 0.8)
+		var p := _free_point(s, rng, reach + 1500.0, 17000.0 * _k(s), 400.0, 0.8)
 		var amt := 2000.0 * _abund("volatiles", settings) * (3.0 if s.type == "nebula" else 1.0)
 		if amt > 0.0:
-			s.gas.append([p, rng.randf_range(150.0, 320.0), "volatiles", amt])
+			s.gas.append([p, rng.randf_range(180.0, 420.0), "volatiles", amt])
+	# Features from the type, plus (neutral systems) one surprise.
+	var feats: Dictionary = t.features.duplicate()
+	if not home and rng.randf() < float(settings.get("extra_features", 0.65)):
+		var extra := _pick_weighted(rng, ST.EXTRA_POOL)
+		if extra == "dyson_plates" and star_of(s).kind != "star":
+			extra = "derelict"   # a swarm needs a sun to collect
+		var cur: Array = feats.get(extra, [0, 0])
+		feats[extra] = [cur[0] + 1, cur[1] + 1]
+	for kind in feats:
+		var cnt := rng.randi_range(feats[kind][0], feats[kind][1])
+		for k in cnt:
+			_add_feature(s, rng, kind, settings, reach)
+	# Retrograde worlds (G: something that happens in any system, not a
+	# type): rarely, the worlds were captured and orbit backwards.
+	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
+		s["retrograde"] = true
+		for p in s.planets:
+			var pos: Vector3 = p[0]
+			p.append({"r0": Vector2(pos.x, pos.z).length(), "a0": atan2(pos.z, pos.x), "w": -TAU / rng.randf_range(500.0, 900.0),
+				"y": pos.y, "t_end": 1.0e9, "r_end": Vector2(pos.x, pos.z).length()})
+	# Black holes eat (G): a companion star and the worlds spiral in over
+	# the match and are torn apart (tidal disruption).
+	if "inspiral" in t.effects:
+		# Two holes spiral in (a ~ (t_c - t)^(1/4)) and merge this match;
+		# the new hole is kicked by the blast (recoil) and drifts.
+		s["merge_at"] = rng.randf_range(900.0, 1800.0)
+		var ka := rng.randf_range(0, TAU)
+		s["kick"] = Vector3(cos(ka), 0, sin(ka)) * rng.randf_range(6.0, 12.0)
+	if s.type == "devourer":
+		_add_feature(s, rng, "companion", settings, reach)
+		s.features[-1]["doomed"] = true
+		for i in s.planets.size():
+			var p: Array = s.planets[i]
+			var pos: Vector3 = p[0]
+			var r0 := Vector2(pos.x, pos.z).length()
+			var end := rng.randf_range(1500.0, 3000.0)   # seconds until it is torn apart
+			p.append({"r0": r0, "a0": atan2(pos.z, pos.x), "w": TAU / rng.randf_range(1200.0, 2400.0),
+				"y": pos.y, "t_end": end, "r_end": reach * 0.55})
+			s.features.append({"kind": "consumed", "pos": pos, "radius": p[1], "planet": i})
+		# When the last of it is gone the system is a lone black hole (G).
+		var last := float(s.features.filter(func(f): return f.kind == "companion")[-1].t_end)
+		for p in s.planets:
+			last = maxf(last, float(p[4].t_end))
+		s["devour_at"] = last
+
+
+static func _pick_weighted(rng: RandomNumberGenerator, w: Dictionary) -> String:
+	var total := 0.0
+	for k in w:
+		total += float(w[k])
+	if total <= 0.0:
+		return ""
+	var r := rng.randf() * total
+	for k in w:
+		r -= float(w[k])
+		if r <= 0.0:
+			return k
+	return w.keys()[0]
+
+
+## A pocket of rocks around centre. Rock kinds follow the material, with
+## plain stone mixed in (cover, nothing inside). Some pockets drift slowly.
+static func _add_pocket(s: Dictionary, rng: RandomNumberGenerator, centre: Vector3, mat: String, rich: bool, count: int, settings: Dictionary, t: Dictionary) -> int:
+	var kinds: Array = ST.KINDS_FOR.get(mat, ["iron"])
+	var kw := {}
+	for k in kinds:
+		kw[k] = float(t.rocks.get(k, 0.5)) + 0.5
+	var main_kind := _pick_weighted(rng, kw)
+	var plain_share := clampf(float(t.rocks.get("plain", 1)) / 12.0, 0.05, 0.45)
+	var drifting := rng.randf() < 0.18
+	var spin := rng.randf_range(0.004, 0.012) * (1.0 if rng.randf() < 0.5 else -1.0)
+	s.pockets.append({"pos": centre, "material": mat, "rich": rich, "count": count, "kind": main_kind, "drift": drifting})
+	var pk: int = s.pockets.size() - 1
+	for r in count:
+		var roll := rng.randf()
+		var rad: float
+		var size: String
+		if roll < 0.08:
+			rad = rng.randf_range(30.0, 60.0)
+			size = "big"
+		elif roll < 0.38:
+			rad = rng.randf_range(10.0, 20.0)
+			size = "medium"
+		else:
+			rad = rng.randf_range(2.5, 5.0)
+			size = "small"
+		if r == 0 and size == "small":
+			rad = rng.randf_range(10.0, 20.0)
+			size = "medium"
+		var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * (40.0 + count * 12.0)
+		var kind := main_kind
+		var m := mat
+		if r > 0 and rng.randf() < plain_share:
+			kind = "plain"
+			m = ""
+		var amount := 0.0 if m == "" else _amount(rad, rich, m, settings) * float(ST.ROCK_KINDS[kind].amount)
+		var motion := {}
+		if drifting and size != "big":
+			# Slow tumble around the pocket centre (2-6 m/s).
+			motion = {"orbit": true, "c": centre, "off": off, "w": spin}
+		s.rocks.append([centre + off, rad, m, amount, size, pk, kind, motion])
+	return pk
+
+
+## Rings, moons and radiation belts around a planet.
+static func _planet_extras(s: Dictionary, rng: RandomNumberGenerator, i: int) -> void:
+	var p: Array = s.planets[i]
+	var pos: Vector3 = p[0]
+	var pr: float = p[1]
+	var kind: String = p[3]
+	if kind == "gas":
+		if rng.randf() < 0.55:
+			# Icy ring: a belt of small ice rocks in the planet's plane.
+			s.features.append({"kind": "rings", "pos": pos, "radius": pr * 2.1, "planet": i})
+			var ring_r := pr * rng.randf_range(1.6, 2.0)
+			for k in rng.randi_range(5, 8):
+				var a := rng.randf_range(0, TAU)
+				var c := pos + Vector3(cos(a), 0, sin(a)) * ring_r
+				_add_pocket(s, rng, c, "volatiles", rng.randf() < 0.4, rng.randi_range(3, 7), {}, TYPES[s.type])
+				s.pockets[-1].kind = "ice"
+		if rng.randf() < 0.45:
+			s.features.append({"kind": "radiation_belt", "pos": pos, "radius": pr * 2.4, "inner": pr * 1.3, "planet": i})
+	if kind in ["rock", "ice", "ocean", "gas"] and rng.randf() < 0.45:
+		var mr := rng.randf_range(ST.PLANETS.moon.r[0], ST.PLANETS.moon.r[1])
+		var a := rng.randf_range(0, TAU)
+		var mp := pos + Vector3(cos(a), rng.randf_range(-0.1, 0.1), sin(a)) * (pr + mr + rng.randf_range(1200.0, 2200.0))
+		if mp.length() < PLANET_MAX_R and is_free(s, mp, mr + 400.0):
+			s.planets.append([mp, mr, rng.randi(), "moon"])
+			s.keep.append([mp, mr * 1.25 + 150.0])
+
+
+static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String, settings: Dictionary, reach: float) -> void:
+	var f := {"kind": kind}
+	match kind:
+		"nebula_emission", "nebula_dark", "nebula_ion":
+			f.radius = rng.randf_range(1500.0, 2800.0)
+			f.pos = _free_point(s, rng, reach + f.radius * 0.5, 16000.0 * _k(s), 0.0, 0.7)
+		"dust":
+			f.radius = rng.randf_range(1200.0, 2400.0)
+			f.pos = _free_point(s, rng, reach + 1000.0, 16000.0 * _k(s), 200.0, 0.8)
+		"radiation":
+			f.radius = rng.randf_range(800.0, 1500.0)
+			f.pos = _free_point(s, rng, reach + 1000.0, 16000.0 * _k(s), 400.0, 0.8)
+		"ion_storm":
+			# A storm cell drifting on a slow circle around the star.
+			f.radius = rng.randf_range(1000.0, 1800.0)
+			f.orbit = rng.randf_range(maxf(reach + 2500.0, 5000.0), 15000.0 * _k(s))
+			f.phase = rng.randf() * TAU
+			f.w = rng.randf_range(4.0, 9.0) / f.orbit * (1.0 if rng.randf() < 0.5 else -1.0)
+			f.y = rng.randf_range(-300.0, 300.0)
+			f.pos = Vector3(cos(f.phase), 0, sin(f.phase)) * f.orbit + Vector3(0, f.y, 0)
+		"comet":
+			var d := rng.randf_range(maxf(reach + 2000.0, 5000.0), 14000.0 * _k(s))
+			var a := rng.randf_range(0, TAU)
+			var normal := Vector3(cos(a), 0, sin(a))
+			var span := 2.0 * sqrt(maxf(1.0, (19500.0 * _k(s)) ** 2 - d * d))
+			f.motion = {"line": true, "p0": normal * d + Vector3(0, rng.randf_range(-400, 400), 0), "dir": normal.cross(Vector3.UP).normalized() * (1.0 if rng.randf() < 0.5 else -1.0),
+				"speed": rng.randf_range(110.0, 170.0), "span": span, "ph": rng.randf() * span}
+			f.radius = rng.randf_range(50.0, 90.0)
+			f.tail = 1400.0
+			f.pos = line_pos(f.motion, 0.0)
+		"antimatter":
+			f.radius = 60.0
+			f.blast = 450.0
+			f.pos = _free_point(s, rng, reach + 2000.0, 15000.0 * _k(s), 600.0, 0.9)
+		"dark_knot":
+			f.radius = 1400.0
+			f.pull = rng.randf_range(4.0, 7.0)
+			f.pos = _free_point(s, rng, reach + 2000.0, 15000.0 * _k(s), 900.0, 0.8)
+		"cosmic_string":
+			var d := rng.randf_range(maxf(reach + 2500.0, 4000.0), 12000.0 * _k(s))
+			var a := rng.randf_range(0, TAU)
+			var normal := Vector3(cos(a), 0, sin(a))
+			var dir := normal.cross(Vector3.UP).normalized()
+			var half := rng.randf_range(4000.0, 7000.0)
+			var mid := normal * d + Vector3(0, rng.randf_range(-200, 200), 0)
+			f.a = mid - dir * half
+			f.b = mid + dir * half
+			f.pos = mid
+			f.radius = half
+		"derelict":
+			f.radius = rng.randf_range(250.0, 400.0)
+			f.pos = _free_point(s, rng, reach + 1500.0, 16000.0 * _k(s), 500.0, 0.85)
+			f.wrecks = rng.randi_range(3, 6)
+			f.drones = rng.randf() < 0.4
+			# Salvage: iron scraps around the hulks.
+			_add_pocket(s, rng, f.pos, "ferrite", true, rng.randi_range(3, 6), settings, TYPES[s.type])
+			s.pockets[-1].kind = "iron"
+		"strangelet":
+			f.radius = rng.randf_range(350.0, 650.0)
+			f.orbit = rng.randf_range(reach + 1500.0, 14000.0 * _k(s))
+			f.phase = rng.randf() * TAU
+			f.w = rng.randf_range(3.0, 6.0) / f.orbit * (1.0 if rng.randf() < 0.5 else -1.0)
+			f.y = rng.randf_range(-250.0, 250.0)
+			f.pos = Vector3(cos(f.phase), 0, sin(f.phase)) * f.orbit + Vector3(0, f.y, 0)
+		"lagrange":
+			f.radius = 900.0
+			f.pos = _free_point(s, rng, reach + 1500.0, reach + 5000.0, 600.0, 1.0)
+			_add_pocket(s, rng, f.pos, "ferrite", true, 7, settings, TYPES[s.type])
+			_add_pocket(s, rng, f.pos + Vector3(300, 0, 200), "lumen" if TYPES[s.type].mats.has("lumen") else "ferrite", true, 5, settings, TYPES[s.type])
+		"dyson_plates":
+			# Shell plates on a ring outside the heat band (solid cover).
+			f.radius = reach + 2500.0
+			f.pos = Vector3.ZERO
+			f.plates = []
+			var count := rng.randi_range(12, 18)
+			for k in count:
+				var a := TAU * k / count + rng.randf_range(-0.12, 0.12)
+				var tilt := rng.randf_range(-0.25, 0.25)
+				var pp: Vector3 = Vector3(cos(a), sin(tilt), sin(a)) * float(f.radius)
+				f.plates.append({"pos": pp, "size": rng.randf_range(260.0, 420.0), "yaw": a})
+			for pl in f.plates:
+				if rng.randf() < 0.45:
+					_add_pocket(s, rng, pl.pos * 1.06, "ferrite", true, rng.randi_range(3, 5), settings, TYPES[s.type])
+		"gas_flash":
+			f.pos = Vector3.ZERO
+			f.radius = 0.0
+		"companion":
+			# A star orbiting the compact star, losing gas to it. Doomed ones
+			# (black holes) spiral in and are torn apart.
+			f.radius = rng.randf_range(450.0, 700.0)
+			f.orbit = maxf(reach + f.radius * 2.6 + 1500.0, 5000.0)
+			f.phase = rng.randf() * TAU
+			f.w = rng.randf_range(10.0, 16.0) / f.orbit
+			f.y = 0.0
+			f.kill = f.radius * 1.15
+			f.heat = f.radius * 2.0
+			f.dps = 45.0
+			f.t_end = rng.randf_range(1800.0, 2700.0)
+			f.r_end = reach * 0.5
+			f.pos = Vector3(cos(f.phase), 0, sin(f.phase)) * f.orbit
+			if s.type == "wide_binary":
+				# S-type binary: the second sun sits far out with its own
+				# worlds; such pairs take thousands of years per orbit, so
+				# it does not move in a match. A full star, no gas stream.
+				f.wide = true
+				f.radius = rng.randf_range(500.0, 800.0)
+				f.kill = f.radius * 1.15
+				f.heat = f.radius * 2.6
+				f.dps = 60.0
+				f.w = 0.0
+				for attempt in 30:
+					f.phase = rng.randf() * TAU
+					f.orbit = radius_of(s) * rng.randf_range(0.5, 0.62)
+					f.pos = Vector3(cos(f.phase), 0, sin(f.phase)) * f.orbit
+					if is_free(s, f.pos, f.heat + 1500.0):
+						break
+				s.keep.append([f.pos, f.heat + 1500.0])
+			else:
+				s.keep.append([Vector3.ZERO, f.orbit + f.heat + 500.0])
+		"primordial_bh":
+			var d := rng.randf_range(maxf(reach + 2500.0, 5000.0), 14000.0 * _k(s))
+			var a := rng.randf_range(0, TAU)
+			var normal := Vector3(cos(a), 0, sin(a))
+			var span := 2.0 * sqrt(maxf(1.0, (19500.0 * _k(s)) ** 2 - d * d))
+			f.motion = {"line": true, "p0": normal * d + Vector3(0, rng.randf_range(-200, 200), 0), "dir": normal.cross(Vector3.UP).normalized(),
+				"speed": rng.randf_range(12.0, 25.0), "span": span, "ph": rng.randf() * span}
+			f.radius = 1600.0
+			f.kill = 150.0
+			f.pos = line_pos(f.motion, 0.0)
+		"wandering_bh", "rogue_planet":
+			# G: rare wanderers. A stellar-mass black hole or a world flung
+			# out of its own system, crossing this one on a straight line.
+			var d := rng.randf_range(maxf(reach + 3000.0, 6000.0), 14000.0 * _k(s))
+			var a := rng.randf_range(0, TAU)
+			var normal := Vector3(cos(a), 0, sin(a))
+			var span := 2.0 * sqrt(maxf(1.0, (19500.0 * _k(s)) ** 2 - d * d))
+			f.motion = {"line": true, "p0": normal * d + Vector3(0, rng.randf_range(-150, 150), 0), "dir": normal.cross(Vector3.UP).normalized(),
+				"speed": rng.randf_range(6.0, 12.0), "span": span, "ph": rng.randf() * span}
+			if kind == "wandering_bh":
+				f.radius = 5000.0   # where its pull is felt
+				f.kill = 450.0
+			else:
+				f.radius = rng.randf_range(700.0, 1400.0)
+				f.seed = rng.randi()
+			f.pos = line_pos(f.motion, 0.0)
+		_:
+			return
+	s.features.append(f)
+
+
+## A point moving on a straight line that wraps (runners, comets).
+static func line_pos(m: Dictionary, t: float) -> Vector3:
+	var span: float = m.span
+	var x := fposmod(float(m.ph) + float(m.speed) * t, span) - span * 0.5
+	return m.p0 + m.dir * x
+
+
+## Where a rock is at match time t (static rocks: where they were made).
+static func rock_pos(rk: Array, t: float) -> Vector3:
+	if rk.size() < 8 or (rk[7] as Dictionary).is_empty():
+		return rk[0]
+	var m: Dictionary = rk[7]
+	if m.has("line"):
+		return line_pos(m, t)
+	return m.c + (m.off as Vector3).rotated(Vector3.UP, float(m.w) * t)
+
+
+## Features that move: where they are at time t.
+static func feature_pos(f: Dictionary, t: float) -> Vector3:
+	if f.has("motion"):
+		return line_pos(f.motion, t)
+	if f.has("orbit"):
+		if f.has("t_end") and f.get("doomed", false):
+			# Spiralling in: the orbit shrinks, faster near the end.
+			var k := clampf(t / float(f.t_end), 0.0, 1.0)
+			var rr: float = lerpf(float(f.orbit), float(f.r_end), 1.0 - sqrt(1.0 - k))
+			var aa: float = f.phase + f.w * t * (1.0 + 2.0 * k)
+			return Vector3(cos(aa), 0, sin(aa)) * rr
+		var a: float = f.phase + f.w * t
+		return Vector3(cos(a), 0, sin(a)) * float(f.orbit) + Vector3(0, f.y, 0)
+	return f.pos
+
+
+## A world at time t: worlds around a black hole spiral in (G: holes eat
+## planets and moons slowly). Returns its local position; consumed() says
+## when it is gone.
+static func planet_pos(p: Array, t: float) -> Vector3:
+	if p.size() < 5:
+		return p[0]
+	var d: Dictionary = p[4]
+	var k := clampf(t / float(d.t_end), 0.0, 1.0)
+	var rr: float = lerpf(float(d.r0), float(d.r_end), 1.0 - sqrt(1.0 - k))
+	var aa: float = float(d.a0) + float(d.w) * t * (1.0 + 3.0 * k)
+	return Vector3(cos(aa) * rr, float(d.y) * (1.0 - k), sin(aa) * rr)
+
+
+static func planet_consumed(p: Array, t: float) -> bool:
+	return p.size() >= 5 and t >= float(p[4].t_end)
+
+
+## The two stars of a binary at time t (local positions).
+const BINARY_PERIOD := 1500.0
+static func binary_pos(s: Dictionary, t: float) -> Array:
+	var st := star_of(s)
+	if s.has("merge_at"):
+		# Inspiral: separation shrinks as (1 - t/t_c)^(1/4); the orbit speeds
+		# up (Kepler: period ~ a^1.5). After the merger: one kicked hole.
+		var tc: float = float(s.merge_at)
+		if t >= tc:
+			var p: Vector3 = (s.kick as Vector3) * (t - tc)
+			var R := radius_of(s) * 0.85
+			if p.length() > R:
+				p = p.normalized() * R   # it settles at the rim of the map
+			return [p, p]
+		var f := pow(1.0 - t / tc, 0.25)
+		# phase = integral of omega: omega ~ f^-1.5 = (1 - t/tc)^(-3/8)
+		var ph := TAU * tc / BINARY_PERIOD * 1.6 * (1.0 - pow(1.0 - t / tc, 0.625)) + float(s.get("id", 0))
+		var dd: Vector3 = Vector3(cos(ph), 0, sin(ph)) * float(st.binary) * maxf(f, 0.05)
+		return [dd, -dd]
+	var a := TAU * t / BINARY_PERIOD + float(s.get("id", 0))
+	var d: Vector3 = Vector3(cos(a), 0, sin(a)) * float(st.binary)
+	return [d, -d]
+
+
+static func _pick_solid_planet(s: Dictionary, rng: RandomNumberGenerator) -> int:
+	var ok: Array = []
+	for i in s.planets.size():
+		var p: Array = s.planets[i]
+		if ST.PLANETS[p[3]].solid and p[3] != "lava":
+			ok.append(i)
+	if ok.is_empty():
+		return -1
+	return ok[rng.randi_range(0, ok.size() - 1)]
+
+
+## A spot just above a planet's surface, on its sunlit side.
+static func _surface_spot(s: Dictionary, i: int, rng: RandomNumberGenerator) -> Vector3:
+	var p: Array = s.planets[i]
+	var out: Vector3 = (p[0] as Vector3).normalized()
+	var side := out.cross(Vector3.UP).normalized()
+	# Sunlit half (toward the star), a little above the equator.
+	var dir := (-out * 0.7 + side * rng.randf_range(-0.7, 0.7) + Vector3.UP * rng.randf_range(0.15, 0.5)).normalized()
+	return p[0] + dir * (float(p[1]) + 90.0)
 
 
 static func _abund(mat: String, settings: Dictionary) -> float:
@@ -349,22 +1011,51 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 		p.pos = b * p.pos
 	for r in s.rocks:
 		r[0] = b * r[0]
+		var m: Dictionary = r[7]
+		if m.has("c"):
+			m.c = b * m.c
+			m.off = b * m.off
+		if m.has("p0"):
+			m.p0 = b * m.p0
+			m.dir = b * m.dir
 	for g in s.gas:
 		g[0] = b * g[0]
 	for p in s.planets:
 		p[0] = b * p[0]
+		if p.size() >= 5:
+			p[4].a0 -= a
+	for k in s.keep:
+		k[0] = b * k[0]
+	for f in s.features:
+		f.pos = b * f.pos
+		if f.has("phase"):
+			f.phase -= a
+		if f.has("motion"):
+			f.motion.p0 = b * f.motion.p0
+			f.motion.dir = b * f.motion.dir
+		if f.has("a"):
+			f.a = b * f.a
+			f.b = b * f.b
+		for pl in f.get("plates", []):
+			pl.pos = b * pl.pos
+			pl.yaw -= a
 	s["outpost_dir"] = b * Vector3(1, 0, 0)
 
 
-## Outposts: one per home team, at OUTPOST_RADIUS next to the home field.
+## How far out a home Outpost sits: OUTPOST_RADIUS, or further out when a
+## big star's heat reaches past it (red giants, carbon stars, TZOs).
+static func outpost_r(s: Dictionary) -> float:
+	return minf(maxf(OUTPOST_RADIUS, star_reach(s) + 3000.0), radius_of(s) * 0.75)
+
+
+## Outposts: one per home team, at outpost_r next to the home field.
 ## Teams sharing a home system get spots on opposite sides.
 static func _place_outposts(s: Dictionary, _rng: RandomNumberGenerator) -> void:
 	s["outposts"] = {}
 	var k := 0
 	for t in s.homes:
-		var dir: Vector3 = Basis(Vector3.UP, PI * k).rotated(Vector3.UP, 0.0) * s.outpost_dir
-		dir = Basis(Vector3.UP, PI * k) * s.outpost_dir
-		s.outposts[t] = dir * OUTPOST_RADIUS
+		var dir: Vector3 = Basis(Vector3.UP, PI * k) * s.outpost_dir
+		s.outposts[t] = dir * outpost_r(s)
 		k += 1
 	# Keep the home field clear right at the Outpost.
 	for r in s.rocks:
@@ -372,3 +1063,179 @@ static func _place_outposts(s: Dictionary, _rng: RandomNumberGenerator) -> void:
 			var o: Vector3 = s.outposts[t]
 			if r[0].distance_to(o) < 220.0 + r[1]:
 				r[0] = o + (r[0] - o).normalized() * (220.0 + r[1])
+				if r[7].has("off"):
+					r[7].off = r[0] - r[7].c
+
+
+# --- Wormholes ------------------------------------------------------------------
+# G: rare (well below 15% of matches), same-system or system-to-system, and
+# three kinds: "permanent" (open all match), "announced" (a 60 s warning to
+# everyone, then open a few minutes) and "random" (opens without warning).
+# Real basis: a traversable (Morris-Thorne) wormhole needs exotic matter to
+# hold its throat open; unstable ones pinch off. The whole schedule comes
+# from the seed, so every machine agrees.
+const WORM_WARN := 60.0
+
+static func _make_wormholes(g: Dictionary, rng: RandomNumberGenerator, settings: Dictionary) -> void:
+	var chance := float(settings.get("wormholes", 0.08))
+	if rng.randf() >= chance:
+		return
+	var n: int = g.systems.size()
+	var roll := rng.randf()
+	var kind := "permanent" if roll < 0.35 else ("announced" if roll < 0.75 else "random")
+	var forced: String = str(settings.get("wormhole_kind", ""))
+	if forced in ["permanent", "announced", "random"]:
+		kind = forced
+	var t := rng.randf_range(300.0, 720.0)
+	var count := 1 if kind == "permanent" else 4
+	for k in count:
+		# A quarter join two far points of one system (a shortcut across it).
+		var pair: Array = []
+		if rng.randf() < 0.25 or n < 2:
+			var sid := rng.randi_range(0, n - 1)
+			pair = [sid, sid]
+		else:
+			var pairs: Array = []
+			for a in n:
+				for b in range(a + 1, n):
+					if not b in g.systems[a].links:
+						pairs.append([a, b])
+			if pairs.is_empty():
+				for a in n:
+					for b in range(a + 1, n):
+						pairs.append([a, b])
+			pair = pairs[rng.randi_range(0, pairs.size() - 1)]
+		var ends: Array = []
+		for sid in pair:
+			var sy: Dictionary = g.systems[sid]
+			var e := _free_point(sy, rng, 8000.0 * _k(sy), 15000.0 * _k(sy), 900.0, 0.9)
+			if ends.size() == 1 and pair[0] == pair[1]:
+				# The other end: across the system, never next to the first.
+				for attempt in 20:
+					if e.distance_to(ends[0]) > 12000.0 * _k(sy):
+						break
+					e = _free_point(sy, rng, 8000.0 * _k(sy), 15000.0 * _k(sy), 900.0, 0.9)
+			ends.append(e)
+		var w := {"a": pair[0], "b": pair[1], "pos_a": ends[0], "pos_b": ends[1], "kind": kind}
+		if kind == "permanent":
+			w.open = 0.0
+			w.close = 1.0e9
+		else:
+			var open := rng.randf_range(240.0, 480.0)
+			w.open = t
+			w.close = t + open
+			w.warn = t - WORM_WARN if kind == "announced" else t
+			t += open + rng.randf_range(300.0, 600.0)
+		g.wormholes.append(w)
+
+
+# --- System notes (tooltip) --------------------------------------------------------
+# TL;DR + Shift detail, from the same numbers the generator used.
+
+const AMOUNT_WORDS := ["None", "Low", "Medium", "High", "Huge"]
+
+static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
+	var t: Dictionary = TYPES[s.type]
+	var by_mat := {}
+	var total := 0.0
+	for r in s.rocks:
+		if r[2] == "":
+			continue
+		by_mat[r[2]] = float(by_mat.get(r[2], 0.0)) + float(r[3])
+		total += float(r[3])
+	for gc in s.gas:
+		by_mat["volatiles"] = float(by_mat.get("volatiles", 0.0)) + float(gc[3]) * 0.3
+		total += float(gc[3]) * 0.3
+	var mats := by_mat.keys()
+	mats.sort_custom(func(a, b): return by_mat[a] > by_mat[b])
+	var common: Array = []
+	var uncommon: Array = []
+	var rare: Array = []
+	for m in mats:
+		var share: float = by_mat[m] / maxf(total, 1.0)
+		if share >= 0.3:
+			common.append(m)
+		elif share >= 0.07:
+			uncommon.append(m)
+		else:
+			rare.append(m)
+	var amount_lv := 0
+	if total > 0.0:
+		amount_lv = clampi(int(total / 9000.0) + 1, 1, 4)
+	var rock_kinds := {}
+	for r in s.rocks:
+		rock_kinds[r[6]] = int(rock_kinds.get(r[6], 0)) + 1
+	var hazards: Array = []
+	var st := star_of(s)
+	if st.kind == "star" and st.kill > 0.0:
+		hazards.append(["Corona", "Instant death within %.1f km of the star." % (st.kill / 1000.0)])
+		hazards.append(["Heat band", "Burns shields, then the star-facing side, out to %.1f km. Harvestable with collectors, shields, power and fire crews." % (st.heat / 1000.0)])
+	elif st.kind == "gas":
+		hazards.append(["Gas core", "The %.1f km gas ball: drag, then crushing damage deeper in. Skim the top for Volatiles." % (st.r / 1000.0)])
+	elif st.kind == "hole":
+		hazards.append(["Event horizon", "Lost for good within %.1f km." % (st.kill / 1000.0)])
+		hazards.append(["Accretion disc", "Burns in the plane out to %.1f km; skimmers get Exotics." % (st.heat / 1000.0)])
+	elif st.kind == "white_hole":
+		hazards.append(["Core", "Instant death within %.1f km." % (st.kill / 1000.0)])
+	var base_hazards := hazards.size()   # star-level ones, shown before a system is scouted
+	for e in t.effects:
+		hazards.append([ST.EFFECTS[e].name, ST.EFFECTS[e].line])
+	if s.has("devour_at"):
+		hazards.append(["Devoured", "Everything here falls in within about %d min; then the pull reaches across the whole system (lone black hole)." % int(float(s.devour_at) / 60.0)])
+	if not s.planets.is_empty() or st.g > 0.0:
+		hazards.append([ST.EFFECTS.gravity.name, ST.EFFECTS.gravity.line])
+	var feats: Array = []
+	var seen := {}
+	for f in s.features:
+		if seen.has(f.kind):
+			continue
+		seen[f.kind] = true
+		var fd: Dictionary = ST.FEATURES[f.kind]
+		if f.get("wide", false):
+			fd = {"name": "Second sun", "line": "A full star far out with its own heat band and worlds; it does not move."}
+		var cnt := 0
+		for o in s.features:
+			if o.kind == f.kind:
+				cnt += 1
+		feats.append([fd.name + (" x%d" % cnt if cnt > 1 else ""), fd.line])
+	if s.get("retrograde", false):
+		feats.append([ST.EFFECTS.retrograde.name, ST.EFFECTS.retrograde.line])
+	if not s.get("storms", []).is_empty():
+		feats.append(["Meteor field x%d" % s.storms.size() if s.storms.size() > 1 else "Meteor field", ST.FEATURES.meteor_field.line])
+	for w in g.get("wormholes", []):
+		# Only the permanent kind is known from the start; the others are news.
+		if w.get("kind", "") == "permanent" and (w.a == s.id or w.b == s.id):
+			var other: String = "the far side of this system" if w.a == w.b else g.systems[w.b if w.a == s.id else w.a].name
+			feats.append([ST.FEATURES.wormhole.name, "Open all match: a shortcut to %s." % other])
+			break
+	var planets: Array = []
+	for p in s.planets:
+		planets.append(ST.PLANETS[p[3]].name)
+	var traders := "None"
+	if s.get("merchant", false):
+		traders = "Exchange%s, %s haulers" % [" on a planet" if s.has("station_planet") else "", ["no", "few", "some", "many"][clampi(int(s.get("haulers", 0)), 0, 3)]]
+	elif not s.homes.is_empty():
+		traders = "Home: no Exchange"
+	var pir := float(s.get("pirate_odds", 0.0))
+	var nests: int = s.get("nests", []).size()
+	var pirates := "None"
+	if not s.homes.is_empty():
+		pirates = "Raids possible"
+	elif nests > 0 or pir > 0.0:
+		pirates = "%s (%d nest%s)" % [level(pir * 2.0, ["None", "Low", "Medium", "High", "Very high"]), nests, "" if nests == 1 else "s"]
+	var rare_lines: Array = []
+	for m in mats:
+		if ST.RARE_MATTER.has(m):
+			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
+	var lv := int(s.get("level", ST.hostility(s.type)))
+	return {"tldr": str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
+		"type_name": str(t.name), "desc": str(t.desc),
+		"real": str(t.get("real", "")), "rare_matter": rare_lines,
+		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
+		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,
+		"traders": traders, "pirates": pirates}
+
+
+static func level(v: float, words: Array) -> String:
+	return words[clampi(int(roundf(v)), 0, words.size() - 1)]

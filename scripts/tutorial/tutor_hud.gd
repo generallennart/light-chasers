@@ -1,0 +1,576 @@
+extends Control
+## Flight School HUD: one instruction card at the top centre, key caps inline,
+## a ring when a step takes time, a marker on the thing in the world (or an
+## arrow at the screen edge), "why" cards, the chapter-done panel and the
+## tutorial menu (F10). Colours from the clarity palette (deutan/protan safe):
+## sky blue = you/done, yellow = the thing to look at, white text.
+
+const C_PANEL := Color(0.05, 0.07, 0.12, 0.88)
+const C_EDGE := Color("8ccbff")
+const C_DONE := Color("8ccbff")
+const C_LOOK := Color("f0e442")
+const C_DIM := Color(1, 1, 1, 0.62)
+const CARD_W := 680.0
+
+var tut: Node
+var _card: PanelContainer
+var _card_box: VBoxContainer
+var _header: Label
+var _count: Label
+var _line: HFlowContainer
+var _hint: Label
+var _ring: Control
+var _bar: Control
+var _why: PanelContainer
+var _why_title: Label
+var _why_text: Label
+var _why_btn: Button
+var _menu: PanelContainer
+var _done_panel: PanelContainer
+var _done_title: Label
+var _done_text: Label
+var _done_next: Button
+var _marker: Control
+var _toast: Label
+
+var _progress := -1.0
+var _where: Variant = null
+var _label := ""
+var _ring_marker := true
+var _done_flash := 0.0
+var _steps := 1
+var _index := 0
+var _time := 0.0
+var _hint_text := ""
+
+
+func _ready() -> void:
+	process_priority = 50   # after the player controller lays out its HUD
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marker = Control.new()
+	_marker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marker.draw.connect(_draw_marker)
+	add_child(_marker)
+	_build_card()
+	_build_why()
+	_build_menu()
+	_build_done()
+
+
+func _panel_style(edge: Color, top := 0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = C_PANEL
+	sb.border_color = edge
+	sb.set_border_width_all(2)
+	sb.border_width_top = top if top > 0 else 2
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(14)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 8
+	return sb
+
+
+func _build_card() -> void:
+	_card = PanelContainer.new()
+	_card.add_theme_stylebox_override("panel", _panel_style(C_EDGE, 4))
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	_card.add_child(row)
+	_ring = Control.new()
+	_ring.custom_minimum_size = Vector2(46, 46)
+	_ring.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ring.draw.connect(_draw_ring)
+	row.add_child(_ring)
+	_card_box = VBoxContainer.new()
+	_card_box.add_theme_constant_override("separation", 6)
+	_card_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_card_box)
+	var head := HBoxContainer.new()
+	_card_box.add_child(head)
+	_header = Label.new()
+	_header.add_theme_font_size_override("font_size", 15)
+	_header.add_theme_color_override("font_color", C_EDGE)
+	_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_header)
+	_count = Label.new()
+	_count.add_theme_font_size_override("font_size", 15)
+	_count.add_theme_color_override("font_color", C_DIM)
+	head.add_child(_count)
+	_bar = Control.new()
+	_bar.custom_minimum_size = Vector2(0, 4)
+	_bar.draw.connect(_draw_bar)
+	_card_box.add_child(_bar)
+	_line = HFlowContainer.new()
+	_line.add_theme_constant_override("h_separation", 7)
+	_line.add_theme_constant_override("v_separation", 6)
+	_card_box.add_child(_line)
+	_hint = Label.new()
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_hint.add_theme_font_size_override("font_size", 18)
+	_hint.add_theme_color_override("font_color", C_LOOK.lerp(Color.WHITE, 0.35))
+	_hint.visible = false
+	_card_box.add_child(_hint)
+	_toast = Label.new()
+	_toast.add_theme_font_size_override("font_size", 13)
+	_toast.add_theme_color_override("font_color", Color(1, 1, 1, 0.4))
+	_toast.text = "F10  menu: skip a step, restart, leave"
+	_card_box.add_child(_toast)
+
+
+func _build_why() -> void:
+	_why = PanelContainer.new()
+	_why.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_why.add_theme_stylebox_override("panel", _panel_style(C_LOOK, 5))
+	_why.visible = false
+	add_child(_why)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	_why.add_child(v)
+	_why_title = Label.new()
+	_why_title.add_theme_font_size_override("font_size", 30)
+	_why_title.add_theme_color_override("font_color", C_LOOK)
+	v.add_child(_why_title)
+	_why_text = Label.new()
+	_why_text.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_why_text.custom_minimum_size = Vector2(620, 0)
+	_why_text.add_theme_font_size_override("font_size", 21)
+	v.add_child(_why_text)
+	_why_btn = Button.new()
+	_why_btn.text = "Continue   [Enter]"
+	_why_btn.custom_minimum_size = Vector2(0, 48)
+	_why_btn.add_theme_font_size_override("font_size", 20)
+	_why_btn.pressed.connect(func(): tut.card_continue())
+	v.add_child(_why_btn)
+
+
+func _menu_button(box: Container, text: String, f: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(320, 44)
+	b.add_theme_font_size_override("font_size", 19)
+	b.pressed.connect(f)
+	box.add_child(b)
+	return b
+
+
+func _build_menu() -> void:
+	_menu = PanelContainer.new()
+	_menu.add_theme_stylebox_override("panel", _panel_style(C_EDGE, 5))
+	_menu.visible = false
+	add_child(_menu)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_menu.add_child(v)
+	var t := Label.new()
+	t.text = "FLIGHT SCHOOL"
+	t.add_theme_font_size_override("font_size", 26)
+	v.add_child(t)
+	_menu_button(v, "Resume", func(): toggle_menu())
+	_menu_button(v, "Skip this step", func(): toggle_menu(); tut.skip_step())
+	_menu_button(v, "Restart Flight School", func(): tut.restart_chapter())
+	_menu_button(v, "Main menu", func(): tut.to_menu())
+
+
+func _build_done() -> void:
+	_done_panel = PanelContainer.new()
+	_done_panel.add_theme_stylebox_override("panel", _panel_style(C_DONE, 6))
+	_done_panel.visible = false
+	add_child(_done_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	_done_panel.add_child(v)
+	_done_title = Label.new()
+	_done_title.add_theme_font_size_override("font_size", 34)
+	_done_title.add_theme_color_override("font_color", C_DONE)
+	_done_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_done_title)
+	_done_text = Label.new()
+	_done_text.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_done_text.custom_minimum_size = Vector2(560, 0)
+	_done_text.add_theme_font_size_override("font_size", 20)
+	_done_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_done_text)
+	_done_next = _menu_button(v, "Keep playing", func(): tut.keep_playing())
+	_menu_button(v, "Back to the menu", func(): tut.to_menu())
+
+
+# --- Called by the director -------------------------------------------------------------
+
+func set_chapter(i: int, title: String, steps: int) -> void:
+	_header.text = "FLIGHT SCHOOL  ·  %s" % title
+	_steps = maxi(1, steps)
+
+
+func show_step(i: int, st: Dictionary) -> void:
+	_index = i
+	_progress = -1.0
+	_done_flash = 0.0
+	_label = str(st.get("label", ""))
+	_ring_marker = str(st.get("marker_style", "ring")) == "ring"
+	_hint_text = _plain(str(st.get("hint", "")))
+	_hint.visible = false
+	_hint.text = _hint_text
+	_count.text = "%d / %d" % [i + 1, _steps]
+	var is_card: bool = st.get("card", false)
+	_why.visible = is_card
+	_card.visible = not is_card
+	if is_card:
+		_why_title.text = str(st.get("title", ""))
+		_why_text.text = _plain(str(st.text))
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_why_btn.grab_focus.call_deferred()
+	else:
+		_fill_line(str(st.text))
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _menu.visible:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_ring.visible = st.has("progress")
+	_bar.queue_redraw()
+	(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = C_EDGE
+
+
+func update_step(progress: float, where: Variant, stuck: bool) -> void:
+	_progress = progress
+	_where = where
+	if stuck and _hint_text != "" and not _hint.visible:
+		_hint.visible = true
+		Clarity.sound("ui_click")
+
+
+func step_done() -> void:
+	_done_flash = 1.0
+	_progress = 1.0 if _ring.visible else _progress
+	_where = null
+	_why.visible = false
+	_card.visible = true
+	(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = C_DONE
+	_hint.visible = false
+	_bar.queue_redraw()
+
+
+func show_free_play() -> void:
+	_card.visible = false
+	_why.visible = false
+	_where = null
+	_done_panel.visible = true
+	_done_title.text = "You're ready"
+	_done_text.text = "This is a real match now: your team's Outpost, the Exchange, rocks to mine and pirates out there. The other team starts on the far side of the galaxy. Keep playing, or leave."
+	_done_next.grab_focus.call_deferred()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func hide_all() -> void:
+	_done_panel.visible = false
+	_card.visible = false
+	_why.visible = false
+	_where = null
+
+
+func toggle_menu() -> void:
+	_menu.visible = not _menu.visible
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _menu.visible else Input.MOUSE_MODE_CAPTURED
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F10:
+			toggle_menu()
+			get_viewport().set_input_as_handled()
+		elif _why.visible and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			tut.card_continue()
+			get_viewport().set_input_as_handled()
+
+
+# --- Text with key caps -----------------------------------------------------------------
+
+const CAPS := {"LMB": "LEFT CLICK", "RMB": "RIGHT CLICK", "MMB": "MIDDLE MOUSE", "MOUSE": "MOUSE",
+	"WHEEL": "WHEEL", "SPACE": "SPACE", "SHIFT": "SHIFT", "TAB": "TAB", "ESC": "ESC", "ENTER": "ENTER"}
+
+
+## Letter keys are bound by position (physical keys): show the letter printed
+## on THIS keyboard at that position (German Y/Z, French A/Q...).
+static func cap_text(k: String) -> String:
+	if CAPS.has(k):
+		return CAPS[k]
+	# The game's job keys, wherever they are bound (G: rebindable).
+	var job := {"MAN": "man", "USE": "use", "FIX": "fix", "UP": "ladder_up", "DOWN": "ladder_down", "DOOR": "door"}
+	if job.has(k):
+		return Keybinds.label(job[k])
+	if k.length() == 1:
+		var phys := OS.find_keycode_from_string(k)
+		if phys != KEY_NONE and DisplayServer.get_name() != "headless":
+			var lab := DisplayServer.keyboard_get_label_from_physical(phys)
+			if lab != KEY_NONE:
+				return OS.get_keycode_string(lab)
+	return k
+
+
+func _plain(t: String) -> String:
+	var out := t.replace("**", "")
+	for k in CAPS:
+		out = out.replace("{%s}" % k, CAPS[k])
+	var re := RegEx.create_from_string("\\{([^}]+)\\}")
+	for m in re.search_all(out):
+		out = out.replace(m.get_string(), cap_text(m.get_string(1)))
+	return out
+
+
+func _fill_line(t: String) -> void:
+	for c in _line.get_children():
+		c.queue_free()
+	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^\\s{*]+")
+	for m in re.search_all(t):
+		var tok: String = m.get_string()
+		var last: Node = _line.get_child(_line.get_child_count() - 1) if _line.get_child_count() > 0 else null
+		if tok in [".", ",", ":", "!", "?", ";"] and last is Label:
+			(last as Label).text += tok   # punctuation sticks to the word before
+			continue
+		if tok.begins_with("{"):
+			_line.add_child(_cap(tok.substr(1, tok.length() - 2)))
+		elif tok.begins_with("**"):
+			for w in tok.substr(2, tok.length() - 4).split(" "):
+				_line.add_child(_word(w, C_LOOK))
+		else:
+			_line.add_child(_word(tok, Color.WHITE))
+
+
+func _word(w: String, col: Color) -> Label:
+	var l := Label.new()
+	l.text = w
+	l.add_theme_font_size_override("font_size", 25)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override("outline_size", 4)
+	return l
+
+
+func _cap(k: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE   # never eats a click meant for the game
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("e8eef8")
+	sb.border_color = Color("8a96ab")
+	sb.border_width_bottom = 4
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 9
+	sb.content_margin_right = 9
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 2
+	p.add_theme_stylebox_override("panel", sb)
+	var l := Label.new()
+	l.text = cap_text(k)
+	l.add_theme_font_size_override("font_size", 21)
+	l.add_theme_color_override("font_color", Color("111722"))
+	p.add_child(l)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return p
+
+
+# --- Layout and drawing -------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	_time += delta
+	# On foot in a lesson, the OUTSIDE window is clutter (and would cover
+	# the marker); a step that needs it says "outside": true.
+	var ctl = tut.arena.controller if tut and tut.arena else null
+	if ctl and ctl.get("_window") and is_instance_valid(ctl._window):
+		var hide: bool = not tut.free_play and not tut.step().get("outside", false)
+		ctl._window.modulate.a = 0.0 if hide else 1.0
+	_done_flash = maxf(0.0, _done_flash - delta * 1.2)
+	var vp := get_viewport_rect().size
+	# The card sits in the free band at the top: right of the sensor globe,
+	# left of the target window (when one is open top right).
+	var left := 330.0
+	var right := vp.x - 12.0
+	if ctl and ctl._split_on():
+		right = minf(right, ctl._split.half_rect(0).end.x - 12.0)
+		var r1: Rect2 = ctl._split.half_rect(1)
+		if r1.size.x > 0.0 and r1.position.y < 220.0 and r1.position.x > left:
+			right = minf(right, r1.position.x - 12.0)
+	# The galaxy status column (top right while walking) stays readable.
+	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
+		right = minf(right, Clarity.under_globe_x - 16.0)
+	# The SUPPLY panel beside the globe stays readable: the card starts right of it.
+	if ctl and ctl.get("supply_bars") and ctl.supply_bars.visible and ctl.supply_bars.position.y < 220.0:
+		left = maxf(left, ctl.supply_bars.position.x + ctl.supply_bars.size.x + 12.0)
+	# A step that opens a big panel (trade) gives its rect: the card sits beside it.
+	if tut and tut.step().has("dodge"):
+		var d = (tut.step().dodge as Callable).call()
+		if d is Rect2 and (d as Rect2).size.x > 0.0:
+			left = maxf(left, (d as Rect2).end.x + 12.0)
+			right = vp.x - 12.0
+	var w := clampf(right - left, 360.0, CARD_W)
+	_card.size = Vector2(w, 0)
+	_card.position = Vector2(clampf((left + right - w) * 0.5, 8.0, vp.x - w - 8.0), 14)
+	if right - left < 360.0 and ctl:
+		# The top band is too narrow (target window open on a small screen):
+		# the card drops under the globe and the SUPPLY strip, left side.
+		var y := 14.0
+		for n in [ctl.get("_globe"), ctl.get("supply_bars")]:
+			if n and (n as Control).visible:
+				y = maxf(y, (n as Control).get_global_rect().end.y + 10.0)
+		# ...and stays left of the crosshair (screen centre), never over it.
+		w = clampf(minf(right - 24.0, vp.x * 0.5 - 70.0), 360.0, CARD_W)
+		_card.size = Vector2(w, 0)
+		_card.position = Vector2(12.0, y)
+	# Clarity keeps its own HUD clear of the card.
+	if _card.visible:
+		Clarity.top_card = _card.get_global_rect()
+		Clarity.top_card_frame = Engine.get_process_frames()
+	# The game's own notices (pings, scouting, lock lost) go under the card.
+	if ctl and ctl.get("_notice") and _card.visible:
+		ctl._notice.offset_top = maxf(ctl._notice.offset_top, _card.position.y + _card.size.y + 10.0)
+	_why.reset_size()
+	_why.position = (vp - _why.size) * 0.5 - Vector2(0, 60)
+	_menu.reset_size()
+	_menu.position = (vp - _menu.size) * 0.5
+	_done_panel.reset_size()
+	_done_panel.position = (vp - _done_panel.size) * 0.5
+	_ring.queue_redraw()
+	_marker.queue_redraw()
+	if _done_flash > 0.0:
+		_bar.queue_redraw()
+
+
+func _draw_ring() -> void:
+	var c := _ring.size * 0.5
+	var r := 19.0
+	if _done_flash > 0.0 or (_progress >= 1.0 and _ring.visible):
+		_ring.draw_circle(c, r, C_DONE)
+		_ring.draw_polyline(PackedVector2Array([c + Vector2(-9, 0), c + Vector2(-3, 7), c + Vector2(10, -7)]), Color("0b1320"), 4.0, true)
+		return
+	_ring.draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.18), 5.0, true)
+	if _progress > 0.0:
+		_ring.draw_arc(c, r, -PI / 2.0, -PI / 2.0 + TAU * _progress, 48, C_LOOK, 5.0, true)
+	else:
+		# Waiting for you: a slow sweep so the card never looks frozen.
+		var a := _time * 2.2
+		_ring.draw_arc(c, r, a, a + 0.9, 16, Color(1, 1, 1, 0.45), 5.0, true)
+
+
+func _draw_bar() -> void:
+	var w := _bar.size.x
+	_bar.draw_rect(Rect2(0, 0, w, 4), Color(1, 1, 1, 0.12))
+	var done := float(_index + (1 if _done_flash > 0.0 else 0)) / float(_steps)
+	_bar.draw_rect(Rect2(0, 0, w * done, 4), C_EDGE)
+
+
+## A yellow ring + label on the thing to look at; off screen or behind you,
+## an arrow at the edge pointing the way.
+## The camera and screen rectangle of the main view (the split view's own-ship
+## half while seated, the plain camera on foot).
+func _main_view() -> Array:
+	var ctl = tut.arena.controller if tut and tut.arena else null
+	var vp := get_viewport_rect().size
+	var on_foot: bool = ctl != null and int(ctl._my().get("walk", 0)) != 0 and str(ctl._my().get("seat", "")) == ""
+	if ctl and on_foot:
+		return [ctl._camera, Rect2(Vector2.ZERO, vp), Vector2.ONE]
+	if ctl and ctl._split_on() and ctl._split.half_rect(0).size.x > 0.0:
+		var r: Rect2 = ctl._split.half_rect(0)
+		var sub: SubViewport = ctl._split._subs[0]
+		return [ctl._split._cams[0], r, r.size / Vector2(sub.size)]
+	return [get_viewport().get_camera_3d(), Rect2(Vector2.ZERO, vp), Vector2.ONE]
+
+
+func _draw_marker() -> void:
+	if _where == null or not (_where is Vector3):
+		return
+	var view := _main_view()
+	var cam: Camera3D = view[0]
+	if cam == null:
+		return
+	var rect: Rect2 = view[1]
+	var p: Vector3 = _where
+	var pulse := 0.5 + 0.5 * sin(_time * 5.0)
+	var behind := cam.is_position_behind(p)
+	var s: Vector2 = rect.position + cam.unproject_position(p) * (view[2] as Vector2)
+	var margin := 60.0
+	var inner := rect.grow(-margin)
+	if _card.visible:
+		# Never hide the marker under the instruction card.
+		var top := _card.position.y + _card.size.y + 70.0
+		inner = Rect2(inner.position.x, maxf(inner.position.y, top), inner.size.x, inner.end.y - maxf(inner.position.y, top))
+	var on_screen := not behind and inner.size.y > 0.0 and inner.has_point(s)
+	# A thing hidden behind a HUD window (the target window, top right) gets
+	# its ring just outside that window, with a pointer towards it.
+	var hidden_at := Vector2.INF
+	if on_screen:
+		for w in _hud_windows():
+			var wr := (w as Rect2).grow(8.0)
+			if wr.has_point(s):
+				hidden_at = s
+				var left := Vector2(wr.position.x - 44.0, s.y)
+				var below := Vector2(s.x, wr.end.y + 44.0)
+				s = left if s.x - wr.position.x < wr.end.y - s.y else below
+				s = Vector2(clampf(s.x, inner.position.x, inner.end.x), clampf(s.y, inner.position.y, inner.end.y))
+				break
+	if on_screen:
+		var r := 26.0 + 6.0 * pulse
+		if hidden_at != Vector2.INF:
+			var dv := (hidden_at - s).normalized()
+			var b := s + dv * (r + 6.0)
+			_marker.draw_colored_polygon(PackedVector2Array([b + dv * 16.0, b + dv.orthogonal() * 9.0, b - dv.orthogonal() * 9.0]), C_LOOK)
+		if _ring_marker:
+			_marker.draw_arc(s, r + 2.0, 0, TAU, 40, Color(0, 0, 0, 0.6), 6.0, true)
+			_marker.draw_arc(s, r, 0, TAU, 40, C_LOOK, 3.5, true)
+		else:
+			r = 0.0
+		var tip := s + Vector2(0, -r - 8.0 - 6.0 * pulse)
+		# Ship labels from the HUD keep clear of the ring and its words.
+		Clarity.add_block(Rect2(s - Vector2(maxf(r, 70.0), r + 34.0), Vector2(maxf(r, 70.0) * 2.0, r * 2.0 + 90.0)))
+		_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -16), tip + Vector2(11, -16)]), C_LOOK)
+		if _label != "":
+			var f := get_theme_default_font()
+			var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+			var lp := s + Vector2(-tw * 0.5, r + 26.0)
+			_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(0, 0, 0, 0.85))
+			_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
+		var dist := cam.global_position.distance_to(p)
+		if dist > 60.0:
+			var dt := "%d m" % int(dist)
+			var f2 := get_theme_default_font()
+			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+			_marker.draw_string_outline(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
+			_marker.draw_string(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.8))
+		return
+	# Edge arrow.
+	var local := cam.global_basis.inverse() * (p - cam.global_position)
+	var dir := Vector2(local.x, -local.y)
+	if dir.length() < 0.001:
+		dir = Vector2(0, 1)
+	dir = dir.normalized()
+	# Edge arrows live in the free part of the view (never under the card).
+	var free := rect.grow(-70.0)
+	if _card.visible:
+		var top2 := _card.position.y + _card.size.y + 40.0
+		if top2 > free.position.y:
+			free = Rect2(free.position.x, top2, free.size.x, maxf(40.0, free.end.y - top2))
+	var center := free.get_center()
+	var half := free.size * 0.5
+	var k := minf(half.x / maxf(absf(dir.x), 0.001), half.y / maxf(absf(dir.y), 0.001))
+	var at := center + dir * k
+	var n := dir.orthogonal()
+	var a := at + dir * (14.0 + 6.0 * pulse)
+	var poly := PackedVector2Array([a, at - dir * 16.0 + n * 16.0, at - dir * 16.0 - n * 16.0])
+	_marker.draw_colored_polygon(poly, Color(0, 0, 0, 0.6))
+	var poly2 := PackedVector2Array([a - dir * 3.0, at - dir * 13.0 + n * 12.0, at - dir * 13.0 - n * 12.0])
+	_marker.draw_colored_polygon(poly2, C_LOOK)
+	if _label != "":
+		var f := get_theme_default_font()
+		var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		var lp := at - dir * 40.0 - Vector2(tw * 0.5, -6)
+		_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 6, Color(0, 0, 0, 0.85))
+		_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, C_LOOK)
+
+
+## Clarity's on-screen windows (target window etc.), when that build has them
+## (Clarity.card_windows, hud-qa6). Read by name so older builds still run.
+var _clarity_script: Script = null
+func _hud_windows() -> Array:
+	if _clarity_script == null:
+		_clarity_script = load("res://scripts/clarity/clarity.gd")
+	var w = _clarity_script.get("card_windows") if _clarity_script else null
+	return w if w is Array else []

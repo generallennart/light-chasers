@@ -101,6 +101,12 @@ func _draw() -> void:
 				continue
 			var r := _part_rect(i)
 			if _ship.ghost[i]:
+				if _ship.has_method("part_gone") and _ship.part_gone(i):
+					# DESTROYED: broken off, a hole. Dark void with a dashed
+					# outline, unlike a broken part (still there, white X).
+					draw_rect(r, Color(0.0, 0.0, 0.0, 0.85))
+					_dashed_rect(r.grow(-1.5), Color(1.0, 0.69, 0.44, 0.9))
+					continue
 				# Planned part, not built: dashed-looking faint outline only.
 				draw_rect(r.grow(-3), Color(0.7, 0.75, 0.85, 0.35), false, 1.0)
 				continue
@@ -135,6 +141,8 @@ func _draw() -> void:
 				var fc := Color(1.0, 0.15, 0.1) if sys else Color(1, 1, 1)
 				fc.a = 0.85 * (1.0 - age / 0.6)
 				draw_rect(r.grow(2), fc)
+			if frac > 0.0 and frac < 0.3:
+				Clarity.cracks(self, r.get_center(), minf(r.size.x, r.size.y) * 0.45, _ship.ship_id * 1000 + i, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3))
 			if frac <= 0.0:
 				draw_line(r.position, r.end, Color.WHITE, 2.0)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 2.0)
@@ -381,13 +389,11 @@ func _draw_cut_off(font: Font) -> void:
 			from = Interior.tile_of(controller._walk_pos)
 		else:
 			var seat: String = me.get("seat", "")
-			for i in _ship.types.size():
-				if _ship.seat_of[i] == seat:
-					from = _ship.cells[i]
-					break
+			if seat != "":
+				from = Interior.seat_tile(_ship, seat)   # the walkable tile at your station
 		_reach = Interior.reachable(_ship, from) if from != null else {}
-	if _reach.is_empty():
-		return
+	if _reach.size() <= 1:
+		return   # no walkable start found: draw nothing rather than all cut off
 	var cut := 0
 	for i in _ship.cells.size():
 		if _ship.ghost[i] or _ship.hp[i] <= 0.0:
@@ -413,3 +419,14 @@ func _draw_cut_off(font: Font) -> void:
 		var txt := "HATCHED = cut off, you can't walk there"
 		draw_rect(Rect2(6, hy - 11, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 15), Color(0, 0, 0, 0.7))
 		draw_string(font, Vector2(10, hy), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f0e442"))
+
+
+func _dashed_rect(r: Rect2, col: Color) -> void:
+	var pts := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]
+	for e in 4:
+		var a: Vector2 = pts[e]
+		var b: Vector2 = pts[e + 1]
+		var n := maxi(2, int(a.distance_to(b) / 4.0))
+		for k in n:
+			if k % 2 == 0:
+				draw_line(a.lerp(b, float(k) / n), a.lerp(b, float(k + 1) / n), col, 1.5)
