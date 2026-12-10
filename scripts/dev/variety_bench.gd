@@ -171,7 +171,7 @@ func _run() -> void:
 	var open_local := Vector3.ZERO
 	for k in 200:
 		var p := Vector3(cos(k * 0.7), 0, sin(k * 0.7)) * (9000.0 + (k % 7) * 1000.0)
-		if not ph.mass_shadow(sy.offset + p) and Gen.is_free(sy, p, 1200.0):
+		if not ph.mass_shadow(sy.offset + p) and not ph.mass_shadow(sy.offset + p * 0.75) and Gen.is_free(sy, p, 1200.0):
 			open_local = p
 			break
 
@@ -187,7 +187,8 @@ func _run() -> void:
 		var y := 0.0
 		var a := await _spawn("Dart", sy.offset + Vector3(mid, y, 0))
 		var b := await _spawn("Lancer", sy.offset + Vector3(-mid, y, 0))
-		var far := await _spawn("Dart", sy.offset + Vector3(0, y, -(st.heat + 400.0)))
+		var swing: float = 1.0 + (ph.PULSE_SWING if "pulsating" in ST.T[sy.type].effects else 0.0)
+		var far := await _spawn("Dart", sy.offset + Vector3(0, y, -(st.heat * swing + 400.0)))
 		await _wait(30.0)
 		var ha := _hp(a)
 		var hb := _hp(b)
@@ -278,10 +279,56 @@ func _run() -> void:
 			mult = galaxy.cruise_mult(s)
 			await get_tree().physics_frame
 			top = maxf(top, s.velocity.length())
+		if mult <= 30.0 and _ok(s):
+			print("  pulse debug: shadow %s, local %s, last_hit %.1f now %.1f" % [ph.mass_shadow(s.global_position), s.global_position - sy.offset, s.last_hit, Time.get_ticks_msec() / 1000.0])
 		_check("pulse", mult > 30.0, "Lancer cruising in open space 10 s: multiplier %.1f (8 = cruise, 40 = full pulse), speed %.0f m/s" % [mult, top])
 		_gone(s)
 
 	var t: Dictionary = ST.T[sy.type]
+	# Gravity: an unpowered ship above a solid world falls toward it.
+	if _want("gravity"):
+		for p in sy.planets:
+			if not ST.PLANETS[p[3]].get("solid", true) or p.size() >= 5:
+				continue
+			var c: Vector3 = sy.offset + p[0]
+			var s := await _spawn("Lancer", c + Vector3(0, float(p[1]) + 700.0, 0), false)
+			_hold.erase(s.ship_id)
+			var d0: float = s.global_position.distance_to(c) - float(p[1])
+			await _wait(10.0)
+			var d1: float = s.global_position.distance_to(c) - float(p[1]) if _ok(s) else 0.0
+			_check("gravity", d1 < d0 - 20.0, "unpowered Lancer 10 s above a %s (r %d m): altitude %d -> %d m" % [p[3], int(p[1]), d0, d1])
+			_gone(s)
+			break
+	# Black holes eat: doomed companions spiral in, doomed worlds decay, then are torn apart.
+	if _want("consume"):
+		for f in sy.features:
+			if f.kind == "companion" and f.get("doomed", false):
+				var r0: float = Gen.feature_pos(f, 0.0).length()
+				var r1: float = Gen.feature_pos(f, float(f.t_end) * 0.9).length()
+				var n0: int = arena.economy.drift.items.size() if arena.economy else 0
+				ph._step_consumption(sy, float(f.t_end) + 1.0)
+				var n1: int = arena.economy.drift.items.size() if arena.economy else 0
+				_check("consume", r1 < r0 * 0.6 and n1 > n0, "companion star orbit %d m -> %d m at 90%% of its %d s; eaten: %d pickups scattered" % [r0, r1, int(f.t_end), n1 - n0])
+		for p in sy.planets:
+			if p.size() >= 5:
+				var r0: float = Gen.planet_pos(p, 0.0).length()
+				var r1: float = Gen.planet_pos(p, float(p[4].t_end) * 0.9).length()
+				_check("consume_world", r1 < r0 and Gen.planet_consumed(p, float(p[4].t_end) + 1.0), "%s orbit %d m -> %d m, consumed at %d s" % [p[3], r0, r1, int(p[4].t_end)])
+				break
+	# Microquasar jets kill what they sweep across.
+	if _want("jets") and "jets" in t.effects:
+		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy)[0] * 3000.0)
+		for k in 60:
+			if not _ok(s):
+				break
+			s.global_position = sy.offset + ph.jet_dirs(sy)[0] * 3000.0
+			await get_tree().physics_frame
+		_check("jets", not _ok(s), "Lancer held in a jet 3 km out for 3 s: %s" % ("destroyed" if not _ok(s) else "alive %d%%" % _hp(s)))
+		_gone(s)
+	if _want("pulsating") and "pulsating" in t.effects:
+		var k0: float = ph.pulse_scale(sy)
+		await _wait(20.0)
+		_check("pulsating", absf(ph.pulse_scale(sy) - k0) > 0.01, "Cepheid scale %.3f -> %.3f over 20 s" % [k0, ph.pulse_scale(sy)])
 	if _want("flare") and "flares" in t.effects:
 		await _event_check(sy, "flare", "flare")
 	if _want("quake") and "quakes" in t.effects:

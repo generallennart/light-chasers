@@ -768,7 +768,7 @@ func cruise_mult(ship: Node) -> float:
 	if not ship.get("cruise"):
 		ship.set_meta("pulse_t", 0.0)
 		return env
-	if arena._time - ship.get_meta("last_hit", -99.0) < 3.0:
+	if Time.get_ticks_msec() / 1000.0 - float(ship.get("last_hit") if ship.get("last_hit") != null else -100.0) < 3.0:
 		ship.set_meta("pulse_t", 0.0)
 		return env
 	for id in contacts.get(ship.team, []):
