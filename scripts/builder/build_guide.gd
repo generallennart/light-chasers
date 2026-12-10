@@ -1,0 +1,396 @@
+class_name BuildGuide
+extends Control
+## Build School: the guided first build inside the builder (G 2026-12-10:
+## build mode "very confusing", needs a better tutorial; vision: about
+## 3 minutes, real clicks on the real builder, no text boxes, ends in a
+## test flight of the ship you built). Flight School's "You're ready" panel
+## leads here, the builder starts it the first time it opens, and LEARN
+## starts it again.
+##
+## Each step: one short line, the spot on the grid to click (pulsing), the
+## button to press (pulsing outline), a check that moves on by itself.
+
+const DONE_COL := Color("8ccbff")
+const CARD_COL := Color(0.035, 0.05, 0.085, 0.96)
+const MARK := Color("f0e442")
+const SEEN_FILE := "user://builder.cfg"
+
+var b: Node                      # the ship builder
+var steps: Array = []
+var index := -1
+var autoplay := false
+var _card: PanelContainer
+var _head: Label
+var _text: RichTextLabel
+var _flash := 0.0
+var _hover_held := 0.0
+var _t := 0.0
+
+
+## Has this player been through Build School (or skipped it)?
+static func seen() -> bool:
+	var cf := ConfigFile.new()
+	return cf.load(SEEN_FILE) == OK and cf.get_value("builder", "guided", false)
+
+
+static func mark_seen() -> void:
+	var cf := ConfigFile.new()
+	cf.load(SEEN_FILE)
+	cf.set_value("builder", "guided", true)
+	cf.save(SEEN_FILE)
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card = PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = CARD_COL
+	st.border_color = MARK
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(6)
+	st.set_content_margin_all(10)
+	_card.add_theme_stylebox_override("panel", st)
+	add_child(_card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	_card.add_child(v)
+	var row := HBoxContainer.new()
+	v.add_child(row)
+	_head = Label.new()
+	_head.add_theme_font_size_override("font_size", 13)
+	_head.add_theme_color_override("font_color", MARK)
+	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_head)
+	var skip := Button.new()
+	skip.text = "End guide"
+	skip.focus_mode = Control.FOCUS_NONE
+	skip.add_theme_font_size_override("font_size", 12)
+	skip.pressed.connect(stop)
+	row.add_child(skip)
+	_text = RichTextLabel.new()
+	_text.bbcode_enabled = true
+	_text.fit_content = true
+	_text.scroll_active = false
+	_text.custom_minimum_size = Vector2(460, 0)
+	_text.add_theme_font_size_override("normal_font_size", 16)
+	_text.add_theme_font_size_override("bold_font_size", 16)
+	_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(_text)
+	steps = _steps()
+
+
+## Starts from a fresh frame: a cockpit and a corridor, nothing else.
+func begin() -> void:
+	mark_seen()
+	b._snapshot()
+	b.cells.clear()
+	b._auto.clear()
+	b._suppressed.clear()
+	b.doors.clear()
+	b._door_off.clear()
+	b.cells[Vector3i(0, 0, -2)] = ["helm", "", "", 0, false]
+	for z in range(-1, 4):
+		b.cells[Vector3i(0, 0, z)] = ["hull", "", "", 0, false]
+	for x in [-2, -1, 1, 2]:
+		b.cells[Vector3i(x, 0, 1)] = ["hull", "", "", 0, false]
+	b.design_name = "My first ship"
+	b.note = ""
+	if b._name_edit:
+		b._name_edit.text = b.design_name
+	b.auto_doors = true
+	b._auto_door_box.set_pressed_no_signal(true)
+	b.auto_skin = true
+	b._auto_box.set_pressed_no_signal(true)
+	b.mirror = true
+	b._mirror_box.set_pressed_no_signal(true)
+	b.door_mode = false
+	b._door_box.set_pressed_no_signal(false)
+	if b.view_axis != 0:
+		b._set_view(0)
+	if b.build3d:
+		b._b3_box.button_pressed = false
+	b._rebuild_owner()
+	b._reskin()
+	b._set_layer(0)
+	b._fitted = false
+	b._rebuild()
+	b._refresh_info_now()
+	visible = true
+	_go(0)
+
+
+func stop() -> void:
+	index = -1
+	visible = false
+	b._say("Guide ended. LEARN (top bar) starts it again.")
+
+
+func active() -> bool:
+	return index >= 0 and index < steps.size()
+
+
+func _go(i: int) -> void:
+	index = i
+	_flash = 0.0
+	_hover_held = 0.0
+	if i >= steps.size():
+		stop()
+		return
+	var st: Dictionary = steps[i]
+	if st.has("enter"):
+		st.enter.call()
+	_head.text = "BUILD SCHOOL   %d / %d" % [i + 1, steps.size()]
+	_text.text = st.text
+	if i > 0:
+		b._sfx("build_place")
+
+
+func _plain(t: String) -> String:
+	var re := RegEx.new()
+	re.compile("\\[[^\\]]*\\]")
+	return re.sub(t, "", true)
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	if not active():
+		return
+	var st: Dictionary = steps[index]
+	if _flash > 0.0:
+		_flash -= delta
+		if _flash <= 0.0:
+			_go(index + 1)
+	elif st.check.call():
+		_flash = 0.7
+		(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = DONE_COL
+		_text.text = "[color=#8ccbff]Done.[/color]  " + st.text
+	else:
+		(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = MARK
+	# The card sits over the top of the grid, centred.
+	var ed: Control = b._ed
+	var w := minf(560.0, ed.size.x - 40.0)
+	_card.size = Vector2(w, 0)
+	_card.position = Vector2(ed.global_position.x + (ed.size.x - w) * 0.5, ed.global_position.y + 8.0)
+	queue_redraw()
+
+
+## Pulsing outline round the button to press.
+func _draw() -> void:
+	if not active() or _flash > 0.0:
+		return
+	var st: Dictionary = steps[index]
+	if st.has("ui"):
+		var c = st.ui.call()
+		if c is Control and c.is_visible_in_tree():
+			var r: Rect2 = c.get_global_rect().grow(3.0 + 3.0 * (0.5 + 0.5 * sin(_t * 6.0)))
+			draw_rect(r, MARK, false, 3.0)
+			draw_rect(r.grow(2.0), Color(0, 0, 0, 0.7), false, 1.5)
+
+
+## Bottom of the card in the grid's own coordinates (the builder draws its
+## hover line below it).
+func card_bottom() -> float:
+	if not active():
+		return 0.0
+	return _card.position.y + _card.size.y - b._ed.global_position.y
+
+
+## Called by the builder at the end of its grid drawing: the cells to click.
+func draw_grid(ed: Control) -> void:
+	if not active() or _flash > 0.0:
+		return
+	var st: Dictionary = steps[index]
+	if not st.has("cells"):
+		return
+	var font := ThemeDB.fallback_font
+	var pulse := 0.5 + 0.5 * sin(_t * 6.0)
+	var box := Rect2()
+	for q: Vector3i in st.cells.call():
+		if q.y != b.layer:
+			continue
+		var r: Rect2 = b._cell_rect(q)
+		box = r if box.size == Vector2.ZERO else box.merge(r)
+	if box.size == Vector2.ZERO:
+		return
+	ed.draw_rect(box, Color(MARK, 0.12 + 0.12 * pulse))
+	ed.draw_rect(box.grow(2.0 + 3.0 * pulse), MARK, false, 3.0)
+	var label := str(st.get("here", "HERE"))
+	var p := box.position + Vector2(0, -8)
+	ed.draw_string_outline(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.95))
+	ed.draw_string(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MARK)
+
+
+# --- The steps ---------------------------------------------------------------------------
+
+func _has(t: String, where := Callable()) -> bool:
+	for p in b.cells:
+		var e: Array = b.cells[p]
+		if (e[0] == t or Defs.family(e[0]) == t) and not b._auto.has(p) and (not where.is_valid() or where.call(p, e)):
+			return true
+	return false
+
+
+func _count(t: String) -> int:
+	var n := 0
+	for p in b.cells:
+		if Defs.family(b.cells[p][0]) == t and not b._auto.has(p):
+			n += 1
+	return n
+
+
+func _issue(kind: String) -> int:
+	for i in b._issues.size():
+		if b._issues[i].kind == kind:
+			return i
+	return -1
+
+
+func _part_button(t: String) -> Control:
+	return b._part_buttons.get(t) if b._part_buttons.has(t) and b._part_buttons[t].is_visible_in_tree() else _cat_button(t)
+
+
+## The category tab that holds a part (when its button is not on screen).
+func _cat_button(t: String) -> Control:
+	var cats: Array = b._categories()
+	for i in cats.size():
+		if t in cats[i][1]:
+			return b._cat_tabs.get_meta("b%d" % i)
+	return null
+
+
+func _cells(a: Vector3i, sz: Vector3i) -> Array:
+	var out := []
+	for dx in sz.x:
+		for dz in sz.z:
+			out.append(a + Vector3i(dx, 0, dz))
+	return out
+
+
+func _steps() -> Array:
+	return [
+		{"text": "This is a ship's [b]cockpit[/b] on a corridor. Every ship needs power: pick the [b]Reactor[/b] and click the marked spot. Mirror is on, so you get one on each side.",
+			"ui": func(): return _part_button("reactor"),
+			"cells": func(): return _cells(Vector3i(-2, 0, -1), Vector3i(2, 1, 2)), "here": "REACTOR HERE",
+			"check": func(): return _has("reactor")},
+		{"text": "Now it needs to move: pick a [b]Thruster[/b] and click the marked spot at the back. The arrow on it shows which way it pushes.",
+			"ui": func(): return _part_button("thruster"),
+			"cells": func(): return _cells(Vector3i(-2, 0, 2), Vector3i(1, 1, 2)), "here": "THRUSTER HERE",
+			"check": func(): return _count("thruster") >= 2},
+		{"text": "See the marks on the ship and the list on the right: [b]NO HATCH[/b]. Crew need a way on and off. Click [b]Fix[/b] in the list, or place a Hatch on the dashed spot.",
+			"ui": func(): return b._checks,
+			"check": func(): return _has("hatch")},
+		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
+			"ui": func(): return b._door_box if not b.door_mode else null,
+			"check": func(): return _issue("no_door") >= 0},
+		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
+			"ui": func(): return b._checks,
+			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
+		{"text": "Add a gun: pick [b]Cheap laser[/b] (Weapons) and click beside the cockpit. [b]P[/b] under WHO FIRES IT means the pilot fires it, straight ahead.",
+			"ui": func(): return _part_button("laser_lite"),
+			"enter": func(): b._set_seat("helm"),
+			"cells": func(): return [Vector3i(-1, 0, -2)], "here": "GUN HERE",
+			"check": func(): return _has("laser", func(_p, e): return e[1] == "helm")},
+		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: deck 0 shows through, shaded, so you can build on top of it.",
+			"ui": func(): return b._deck_up_btn,
+			"check": func(): return b.layer == 1},
+		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] under WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
+			"ui": func(): return _part_button("laser") if b.tool != "laser" else b._seat_buttons.get("gun1"),
+			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
+			"check": func(): return _has("laser", func(p, e): return p.y >= 1 and e[1] == "gun1")},
+		{"text": "A [b]triangle[/b] mark is advice: the ship works, but could be better. Hover the mark on the grid, or click it in the list, to read it. Marks warn, they never stop you.",
+			"ui": func(): return b._checks,
+			"enter": func(): b._set_layer(0),
+			"check": func(): return _hovered_advice()},
+		{"text": "Your first ship. Give it a name (top right), then press [b]TEST FLIGHT[/b]: you fly it against a target that holds still.",
+			"ui": func(): return b._test_btn,
+			"enter": func(): b._mode_pick.select(1),
+			"check": func(): return false},
+	]
+
+
+func _hovered_advice() -> bool:
+	var i := -1
+	if b._hover_ok:
+		i = b._issue_at(b._hover)
+	if b._focus_t > 0.0 and b._focus_issue >= 0:
+		i = b._focus_issue
+	if i >= 0 and b._issues[i].sev == DesignLib.ADVICE:
+		_hover_held += get_process_delta_time()
+	return _hover_held > 0.6
+
+
+# --- Autoplay (tests): every step done through the builder's own handlers ----------------
+
+func run_autoplay() -> void:
+	autoplay = true
+	var fails := []
+	var shots := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--builder-guide-shots="):
+			shots = a.trim_prefix("--builder-guide-shots=")
+			DirAccess.make_dir_recursive_absolute(shots)
+	for i in steps.size():
+		if shots != "":
+			for f in 4:
+				await get_tree().process_frame
+			get_viewport().get_texture().get_image().save_png("%s/guide_%02d.png" % [shots, i + 1])
+		if i == steps.size() - 1:
+			break
+		var t0 := Time.get_ticks_msec()
+		while index == i and Time.get_ticks_msec() - t0 < 6000:
+			await _solve(i)
+			# Give the step time to see it (and its 0.7 s "done" flash).
+			var t1 := Time.get_ticks_msec()
+			while index == i and Time.get_ticks_msec() - t1 < 2000:
+				await get_tree().process_frame
+		if index == i:
+			fails.append("step %d stuck: %s" % [i + 1, _plain(steps[i].text)])
+			break
+	print("BUILD GUIDE %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+func _click_cell(p: Vector3i, button: MouseButton) -> void:
+	b._click(b._ed_screen(p), button)
+	await get_tree().process_frame
+
+
+func _solve(i: int) -> void:
+	match i:
+		0:
+			b._set_tool("reactor")
+			await _click_cell(Vector3i(-2, 0, -1), MOUSE_BUTTON_LEFT)
+		1:
+			b._set_tool("thruster")
+			await _click_cell(Vector3i(-2, 0, 2), MOUSE_BUTTON_LEFT)
+		2:
+			var k := _issue("no_hatch")
+			if k >= 0:
+				b._on_check_meta("fix:%d" % k)
+		3:
+			if not b.door_mode:
+				b._door_box.button_pressed = true
+			var dk: Vector4i = Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1))
+			b._hover_door = dk
+			b._toggle_door(false)
+		4:
+			var k := _issue("no_door")
+			if k >= 0:
+				b._on_check_meta("fix:%d" % k)
+			b._door_box.button_pressed = false
+		5:
+			b._set_tool("laser_lite")
+			b._set_seat("helm")
+			await _click_cell(Vector3i(-1, 0, -2), MOUSE_BUTTON_LEFT)
+		6:
+			b._deck_up_btn.pressed.emit()
+		7:
+			b._set_tool("laser")
+			b._set_seat("gun1")
+			await _click_cell(Vector3i(0, 1, 0), MOUSE_BUTTON_LEFT)
+		8:
+			for j in b._issues.size():
+				if b._issues[j].sev == DesignLib.ADVICE:
+					b._on_check_meta("go:%d" % j)
+					break
