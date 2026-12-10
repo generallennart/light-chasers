@@ -6,8 +6,12 @@ const AIM_ERROR := 0.035
 const ENGAGE_RANGE := 480.0
 ## Where bots like to fight (vision 2026-12-10: 150-200 m, ships read as
 ## ships). Inside the band they hold; outside it they close or open calmly.
-const PREFERRED := 170.0
-const BAND := 30.0
+## Vision 2026-12-10 (provisional): measured in ship LENGTHS, so a corvette
+## duel is ~60-120 m and big ships stand further off. preferred_range().
+const PREFERRED_LENGTHS := 3.5
+const PREFERRED_MIN := 50.0
+const PREFERRED_MAX := 400.0
+const BAND_SHARE := 0.18
 ## How fast bot stick inputs follow what they want (1/s): a competent pilot
 ## eases in and out, never snaps (G: "turned strangely", "scuffed").
 const STICK_EASE := 3.0
@@ -62,9 +66,11 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var move := Vector3.ZERO
 		var flat := Vector3(local.x, 0.0, local.z).normalized()
 		# Close or open the range smoothly toward the preferred band.
-		var err := dist - PREFERRED
-		if absf(err) > BAND:
-			move = flat * clampf((absf(err) - BAND) / 60.0, 0.0, 1.0) * signf(err) * (1.0 if err > 0.0 else 0.6)
+		var pref := preferred_range(ship, target)
+		var band := pref * BAND_SHARE
+		var err := dist - pref
+		if absf(err) > band:
+			move = flat * clampf((absf(err) - band) / maxf(band * 2.0, 20.0), 0.0, 1.0) * signf(err) * (1.0 if err > 0.0 else 0.6)
 		# Circle the target at a steady pace (one direction per ship, changing
 		# rarely), like a pilot working an angle; harder while a shield faces us.
 		var round_dir := Vector3(-flat.z, 0.0, flat.x)
@@ -163,6 +169,13 @@ static func _best_side(ship: Node) -> Vector3:
 	ship.set_meta(key, best)
 	ship.set_meta(key + "_f", Engine.get_physics_frames())
 	return best
+
+
+## Where a bot likes to fight a target: a few lengths of the bigger ship.
+## Clarity's lock camera uses the same number (knob agreed with clarity).
+static func preferred_range(ship: Node, target: Node) -> float:
+	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
+	return clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
 
 
 static func _pick_tile(target: Node) -> int:
