@@ -340,6 +340,33 @@ func walk_to(goal: Vector3i, limit := 25.0, tag := "walk") -> bool:
 	return my_tile() == goal
 
 
+## Walkable tiles on the module's own deck from which it is in reach, nearest first.
+func reach_tiles(s: Node, i: int) -> Array:
+	var t: Vector3i = s.cells[i]
+	var c := []
+	for k in Interior.tiles(s):
+		if k.y != t.y or not Interior.walkable(s, k):
+			continue
+		if Interior.in_reach(s, Interior.open_spot(s, k, Interior.tile_center(k)), i):
+			c.append(k)
+	c.sort_custom(func(a, b): return Vector3(a - t).length() < Vector3(b - t).length())
+	return c
+
+
+## Walks to the module and checks the game offers to plug there; tries the
+## next tile in reach when it does not (a wall between, out of reach).
+func walk_to_plug(s: Node, i: int) -> void:
+	var cands := reach_tiles(s, i)
+	if cands.is_empty():
+		cands = [tile_of_module(s, i)]
+	for k in cands.slice(0, 3):
+		await walk_to(k, 15.0, "carry")
+		var a: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+		if a.get("do", "") == "plug":
+			return
+		qa("plug_spot_retry", {"tile": str(k), "offer": a.get("text", "")})
+
+
 func tile_of_module(s: Node, i: int) -> Vector3i:
 	var t: Vector3i = s.cells[i]
 	if Interior.walkable(s, t):
@@ -531,7 +558,7 @@ func phase_crew(secs: float) -> void:
 				"sink": s.types[sink] if sink >= 0 else "", "store": snappedf(float(s.store[sink]), 0.01) if sink >= 0 else -1.0,
 				"store_max": snappedf(float(s.store_max[sink]), 0.01) if sink >= 0 else -1.0})
 			issue("still carrying a battery after pressing use at the system that wanted it")
-			await walk_to(tile_of_module(s, sink), 15.0, "carry")
+			await walk_to_plug(s, sink)
 			await plug()
 			if me().get("carry", 0) > 0:
 				break
@@ -556,7 +583,7 @@ func phase_crew(secs: float) -> void:
 		if sink < 0:
 			issue("took a battery but nothing wants it any more")
 			continue
-		await walk_to(tile_of_module(s, sink), 15.0, "carry")
+		await walk_to_plug(s, sink)
 		await plug()
 		if me().get("carry", 0) == 0:
 			stats.cells_delivered += 1
@@ -870,6 +897,16 @@ func _run() -> void:
 	var round_n := 0
 	while now_s() < qa_secs:
 		round_n += 1
+		# Blown out through a hole (or left outside): get back in like a player.
+		if me().get("eva", false) and me().get("dead", 0.0) <= 0.0:
+			qa("outside", {"air": snappedf(float(arena.evas.get(multiplayer.get_unique_id(), {}).get("air", -1.0)), 0.1)})
+			await shot("outside")
+			var to := now_s()
+			while me().get("eva", false) and me().get("dead", 0.0) <= 0.0 and now_s() - to < 60.0:
+				await tap(Keybinds.key("use"))
+				await wait(1.0)
+			qa("outside_end", {"back_in": not me().get("eva", false), "secs": roundi(now_s() - to)})
+			continue
 		if not alive_on_ship() or ship() == null and (walk_ship() == null or walk_ship().design.get("base", false)):
 			stats.deaths += 1
 			qa("dead", {"round": round_n})
