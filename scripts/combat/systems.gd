@@ -771,8 +771,8 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 # when it is stretched past HOOK_SNAP (a much stronger ship tears free).
 
 static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> void:
-	if s.hook_on != "" or not s.alive or not o.alive or o == s:
-		return
+	if s.hook_on != "" or not s.alive or not o.alive or o == s or o.hp[k] <= 0.0:
+		return   # a broken tile gives the harpoon nothing to bite
 	var best := -1
 	for i in s.types.size():
 		if s.types[i] == "hook" and s.hp[i] > 0.0 and (seat == "" or s.seat_of[i] == seat):
