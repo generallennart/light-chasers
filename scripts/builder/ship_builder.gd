@@ -278,6 +278,7 @@ var _musts: Array = []               # [name, has] for the must-have strip
 var _must: Control
 var _info_dirty := false
 var _ed_dirty := true
+var _skin_told := false
 var _redraw_t := 0.0
 var _focus_issue := -1               # issue pulsing on the grid
 var _focus_t := 0.0
@@ -1023,6 +1024,9 @@ func _place(p: Vector3i) -> void:
 		_say("Placed %s%s on deck %d%s.%s" % [("a ghost " if ghost_brush else ""), _pname(tool), layer,
 			(" and %d mirror cop%s" % [placed - 1, "y" if placed == 2 else "ies"]) if placed > 1 else "",
 			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""])
+		if auto_skin and not _skin_told:
+			_skin_told = true
+			_status.text += "  The grey armour around it is laid by itself (Skin, under More tools)."
 
 
 func _remove(p: Vector3i) -> void:
@@ -3035,12 +3039,22 @@ func _draw_editor_now() -> void:
 				ed.draw_string(fnt, r.position + Vector2(0, -4), "not attached", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hc)
 			else:
 				ed.draw_rect(r, hc, false, 2.0)
-		# Why not: said at the cursor, not only after the click.
+		# What you hold, at the cursor (G: "knowing what is going on").
+		if not _owner.has(_hover) or _why_not(_hover, sz, f) != "":
+			var hr := _cell_rect(_hover, sz)
+			var hn: String = _pname(tool) + ("  (ghost)" if ghost_brush else "") + (("  -  " + DesignLib.SEAT_NAMES.get(seat, "").to_lower()) if DesignLib.is_weapon(tool) else "")
+			var hp := hr.position + Vector2(hr.size.x + 6, 12)
+			var hw := ThemeDB.fallback_font.get_string_size(hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			if hp.x + hw > ed.size.x - 6.0:
+				hp.x = hr.position.x - hw - 6.0
+			ed.draw_string_outline(ThemeDB.fallback_font, hp, hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
+			ed.draw_string(ThemeDB.fallback_font, hp, hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 		var why := _why_not(_hover, sz, f)
 		if why != "":
 			var r0 := _cell_rect(_hover, sz)
 			var wfont := ThemeDB.fallback_font
 			var wp := r0.position + Vector2(0, r0.size.y + 15)
+			wp.x = clampf(wp.x, 6.0, maxf(6.0, ed.size.x - wfont.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x - 8.0))
 			ed.draw_string_outline(wfont, wp, why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
 			ed.draw_string(wfont, wp, why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BAD_COLOR.lightened(0.35))
 		if _owner.has(_hover):
@@ -3096,15 +3110,47 @@ func _draw_editor_now() -> void:
 	# Build School card).
 	if _hover_y() > 0.0:
 		return
-	var kx := ed.size.x - 230.0
-	ed.draw_rect(Rect2(kx - 10, 8, 222, 66), Color(0.02, 0.03, 0.05, 0.85))
-	ed.draw_rect(Rect2(kx - 10, 8, 222, 66), Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
-	ed.draw_rect(Rect2(kx, 18, 22, 16), Color(below_col, 0.5))
-	ed.draw_rect(Rect2(kx, 18, 22, 16), Color(0.7, 0.8, 1.0), false, 1.0)
-	ed.draw_string(font, Vector2(kx + 32, 32), "deck %d below  (Q)" % (layer - 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.75, 0.85, 1.0, 1.0))
-	ed.draw_dashed_line(Vector2(kx, 54), Vector2(kx + 22, 54), above_col, 2.5, 4.0)
-	ed.draw_dashed_line(Vector2(kx, 48), Vector2(kx + 22, 48), above_col, 2.5, 4.0)
-	ed.draw_string(font, Vector2(kx + 32, 58), "deck %d above  (E)" % (layer + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.9, 0.5, 1.0))
+	# Legend: what every kind of line and mark on the grid means.
+	var rows := [
+		["below", "deck %d below, shaded  (Q)" % (layer - 1)],
+		["above", "deck %d above, dashed  (E)" % (layer + 1)],
+		["walk", "crew walk routes"],
+		["door", "door (Doors tool: D)"],
+		["stop", "must fix: hatched"],
+		["advice", "advice: dashed"],
+	]
+	if not interior_view:
+		rows.remove_at(2)
+	var kw := 232.0
+	var kx := ed.size.x - kw - 4.0
+	var kh := 12.0 + rows.size() * 21.0
+	ed.draw_rect(Rect2(kx - 10, 8, kw, kh), Color(0.02, 0.03, 0.05, 0.85))
+	ed.draw_rect(Rect2(kx - 10, 8, kw, kh), Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
+	for ri in rows.size():
+		var y := 16.0 + ri * 21.0
+		var sw := Rect2(kx, y, 22, 14)
+		match rows[ri][0]:
+			"below":
+				ed.draw_rect(sw, Color(below_col, 0.5))
+				ed.draw_rect(sw, Color(0.7, 0.8, 1.0), false, 1.0)
+			"above":
+				ed.draw_dashed_line(Vector2(kx, y + 4), Vector2(kx + 22, y + 4), above_col, 2.5, 4.0)
+				ed.draw_dashed_line(Vector2(kx, y + 10), Vector2(kx + 22, y + 10), above_col, 2.5, 4.0)
+			"walk":
+				ed.draw_line(Vector2(kx, y + 7), Vector2(kx + 22, y + 7), BuilderInterior.ROUTE_COL, 3.0)
+				ed.draw_circle(Vector2(kx + 22, y + 7), 3.5, BuilderInterior.STATION_COL)
+			"door":
+				ed.draw_line(Vector2(kx + 11, y), Vector2(kx + 11, y + 14), WALL_LINE, 3.0)
+				ed.draw_rect(Rect2(kx + 8, y + 3, 6, 8), DOOR_COLOR)
+			"stop":
+				ed.draw_rect(sw, Color(0, 0, 0, 0.5))
+				_hatch(sw, Color(BAD_COLOR, 0.8))
+				ed.draw_rect(sw, BAD_COLOR, false, 2.0)
+			"advice":
+				var cn := [sw.position, sw.position + Vector2(sw.size.x, 0), sw.end, sw.position + Vector2(0, sw.size.y)]
+				for ci in 4:
+					ed.draw_dashed_line(cn[ci], cn[(ci + 1) % 4], WARN, 1.5, 4.0)
+		ed.draw_string(font, Vector2(kx + 32, y + 12), rows[ri][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
 
 
 ## Front and side sheets: the ship cut along one row or column of cells,
