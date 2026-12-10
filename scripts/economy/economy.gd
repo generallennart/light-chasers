@@ -858,9 +858,18 @@ func _spawn_bases() -> void:
 		_fill_bank(b)
 
 
+## Teams that start in a rougher home system (hostility 2-3) get more
+## starting money (G, galaxy review 2026-12-10; GalaxyGen.HOME_BOOST).
+func home_boost(team: int) -> float:
+	var g = arena.get("galaxy")
+	if g == null or g.data.is_empty():
+		return 0.0
+	return float(g.system(g.home_system(team)).get("home_boost", 0.0))
+
+
 ## The starting bank sits in the Outpost's cargo bays.
 func _fill_bank(b: Node) -> void:
-	var bank := start_bank()
+	var bank := start_bank() * (1.0 + home_boost(b.team))
 	var f := bank * EconDefs.START_FERRITE_SHARE
 	clear_materials(b)
 	store().put(b, "ferrite", f)

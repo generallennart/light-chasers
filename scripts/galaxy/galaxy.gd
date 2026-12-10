@@ -68,6 +68,7 @@ var _planet_nodes: Array = []        # [node, system, planet]: worlds a black ho
 var _centre_nodes: Dictionary = {}   # system -> Centre node (binary stars move)
 var _worm_nodes: Array = []          # [mouth node a, mouth node b] per wormhole
 var _worm_cd: Dictionary = {}        # ship_id -> time it may pass again
+var _worm_news: Dictionary = {}      # "<index>_<step>" -> told already
 
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
@@ -130,8 +131,12 @@ func system_of(pos: Vector3) -> int:
 	if data.is_empty():
 		return 0
 	var n: int = data.systems.size()
-	var i := roundi(pos.x / Gen.SPACING + (n - 1) * 0.5)
-	return clampi(i, 0, n - 1)
+	# Systems differ in size: each owns X up to halfway into the gap after it.
+	for i in n - 1:
+		var s: Dictionary = data.systems[i]
+		if pos.x < s.offset.x + Gen.radius_of(s) + Gen.GAP * 0.5:
+			return i
+	return n - 1
 
 
 func to_world(sys: int, local: Vector3) -> Vector3:
@@ -170,6 +175,8 @@ func type_known(team: int, sys: int) -> bool:
 func type_name(sys: int, for_team: int) -> String:
 	if for_team >= 0 and not type_known(for_team, sys):
 		return "unknown"
+	if phenomena and phenomena.devoured(system(sys)):
+		return Gen.TYPES.lone_bh.name + " (was: %s)" % Gen.TYPES[system(sys).type].name
 	return Gen.TYPES[system(sys).type].name
 
 
@@ -256,7 +263,8 @@ func _build() -> void:
 			var mouth: Node3D = PhenomenaArt.wormhole() if not headless else Node3D.new()
 			mouth.position = w[side[1]]
 			if not headless:
-				mouth.add_child(PhenomenaArt.label("WORMHOLE > %s" % system(w[side[2]]).name, Vector3(0, 260, 0), Color(0.8, 0.9, 1.0)))
+				var dest: String = "the far side" if w.a == w.b else system(w[side[2]]).name
+				mouth.add_child(PhenomenaArt.label("WORMHOLE > %s" % dest, Vector3(0, 260, 0), Color(0.8, 0.9, 1.0)))
 			mouth.visible = false
 			_roots[sid].add_child(mouth)
 			pair.append(mouth)
@@ -347,20 +355,21 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 	var centre := PhenomenaArt.centre(s)
 	root.add_child(centre)
 	_centre_nodes[s.id] = centre
+	var R: float = Gen.radius_of(s)
 	if s.type == "pulsar":
 		var beam := Node3D.new()
 		var bm := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = Vector3(Gen.RADIUS, 30, 30)
+		box.size = Vector3(R, 30, 30)
 		bm.mesh = box
-		bm.position.x = Gen.RADIUS * 0.5 + 100
+		bm.position.x = R * 0.5 + 100
 		bm.material_override = _glow_mat(Color("e8f0ff"), 1.5, 0.35)
 		beam.add_child(bm)
 		var warn := MeshInstance3D.new()
 		var wb := BoxMesh.new()
-		wb.size = Vector3(Gen.RADIUS, 8, 8)
+		wb.size = Vector3(R, 8, 8)
 		warn.mesh = wb
-		warn.position.x = Gen.RADIUS * 0.5 + 100
+		warn.position.x = R * 0.5 + 100
 		warn.rotation.y = -TAU * PULSAR_WARN / PULSAR_PERIOD
 		warn.material_override = _glow_mat(Color("e8f0ff"), 0.4, 0.15)
 		beam.add_child(warn)
@@ -438,7 +447,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		root.add_child(hub)
 	# Orientation: a faint plane grid (rings every km, spokes N E S W) and
 	# compass letters at the rim, so "up" and "north" always mean something.
-	root.add_child(_plane_grid())
+	root.add_child(_plane_grid(R))
 	for d in [["N", Vector3(0, 0, -1)], ["E", Vector3(1, 0, 0)], ["S", Vector3(0, 0, 1)], ["W", Vector3(-1, 0, 0)]]:
 		var c := Label3D.new()
 		c.text = d[0]
@@ -446,7 +455,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		c.pixel_size = 0.002
 		c.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		c.modulate = Color(0.6, 0.75, 1.0, 0.5)
-		c.position = d[1] * (Gen.RADIUS + 300.0)
+		c.position = d[1] * (R + 300.0)
 		root.add_child(c)
 
 
@@ -470,10 +479,10 @@ func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
 	return n
 
 
-func _plane_grid() -> MeshInstance3D:
+func _plane_grid(R: float) -> MeshInstance3D:
 	var im := ImmediateMesh.new()
 	im.surface_begin(Mesh.PRIMITIVE_LINES)
-	for k in range(1, 5):
+	for k in range(1, int(R / 5000.0) + 1):
 		var r := k * 5000.0
 		var seg := 160
 		for i in seg:
@@ -483,7 +492,7 @@ func _plane_grid() -> MeshInstance3D:
 			im.surface_add_vertex(Vector3(cos(a1) * r, 0, sin(a1) * r))
 	for d in [Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1)]:
 		im.surface_add_vertex(d * 3000.0)
-		im.surface_add_vertex(d * Gen.RADIUS)
+		im.surface_add_vertex(d * R)
 	im.surface_end()
 	var mi := MeshInstance3D.new()
 	mi.mesh = im
@@ -609,7 +618,7 @@ func _process(delta: float) -> void:
 			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
 			m[0].visible = not gone
 			var stream = m[0].get_node_or_null("Stream")
-			if stream and fp.length() > 1.0:
+			if stream and stream.visible and fp.length() > 1.0:
 				# Gas stream from the companion's near side to the centre.
 				var to_c: Vector3 = -fp
 				var len: float = maxf(to_c.length() - float(f.radius), 10.0)
@@ -631,8 +640,8 @@ func _process(delta: float) -> void:
 				var jet = cn.get_node_or_null("Jet%d" % k)
 				if jet:
 					var w: float = phenomena.JET_RADIUS
-					jet.basis = Basis(Quaternion(Vector3.UP, jd[k])).scaled(Vector3(w, Gen.RADIUS, w))
-					jet.position = (jd[k] as Vector3) * Gen.RADIUS * 0.5
+					jet.basis = Basis(Quaternion(Vector3.UP, jd[k])).scaled(Vector3(w, Gen.radius_of(cs), w))
+					jet.position = (jd[k] as Vector3) * Gen.radius_of(cs) * 0.5
 	var vs := system(view_system)
 	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
 		var bp: Array = Gen.binary_pos(vs, now)
@@ -642,10 +651,18 @@ func _process(delta: float) -> void:
 				star.position = bp[k]
 	var ws: Array = data.get("wormholes", [])
 	for i in mini(ws.size(), _worm_nodes.size()):
-		var open: bool = now >= float(ws[i].open) and now < float(ws[i].close)
+		var w: Dictionary = ws[i]
+		var open: bool = now >= float(w.open) and now < float(w.close)
+		# Announced ones show a growing throat during their warning.
+		var forming: bool = not open and now >= float(w.get("warn", w.open)) and now < float(w.open)
+		var closing: float = clampf((float(w.close) - now) / 20.0, 0.0, 1.0)
 		for mouth in _worm_nodes[i]:
-			mouth.visible = open
-			if open:
+			mouth.visible = open or forming
+			if forming:
+				mouth.scale = Vector3.ONE * lerpf(0.05, 0.6, 1.0 - (float(w.open) - now) / Gen.WORM_WARN)
+				mouth.rotation.y += delta * 0.2
+			elif open:
+				mouth.scale = Vector3.ONE * clampf(lerpf(0.6, 1.0, (now - float(w.open)) / 3.0), 0.0, 1.0) * maxf(closing, 0.05)
 				mouth.rotation.y += delta * 0.4
 
 
@@ -974,6 +991,7 @@ func _step_hazards(delta: float) -> void:
 	if phenomena:
 		phenomena.step(delta)
 	var now: float = arena.match_rules.clock if arena.match_rules else arena._time
+	_wormhole_news(now)
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or s.design.get("base", false):
@@ -1022,13 +1040,38 @@ func _step_wormhole(s: Node, sys: int, local: Vector3, now: float) -> void:
 		s.global_position = arrive
 		arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
 		_jump_flash.rpc(old, arrive)
-		if arena.get("match_rules"):
+		if arena.get("match_rules") and to != sys:
 			arena.match_rules.on_jump(s, sys, to)
 		for peer in arena.crew:
 			var c = arena.crew[peer]
 			if c.get("ship", 0) == s.ship_id or c.get("walk", 0) == s.ship_id:
-				arena._tile_notice_to(peer, "WORMHOLE", "Through the wormhole to %s" % system(to).name)
+				arena._tile_notice_to(peer, "WORMHOLE", "Through the wormhole to %s" % ("the far side of " + system(to).name if to == sys else system(to).name))
 		return
+
+
+## Everyone hears about wormholes: announced ones 60 s ahead, random ones
+## when they open, every kind when it collapses.
+func _wormhole_news(now: float) -> void:
+	var ws: Array = data.get("wormholes", [])
+	for i in ws.size():
+		var w: Dictionary = ws[i]
+		if w.get("kind", "") == "permanent":
+			continue
+		var where: String = system(w.a).name if w.a == w.b else "%s and %s" % [system(w.a).name, system(w.b).name]
+		var steps := [["warn", float(w.get("warn", w.open)), "A wormhole is forming between %s: it opens in %d s." % [where if w.a != w.b else "two far points of " + where, int(Gen.WORM_WARN)]],
+			["open", float(w.open), "A wormhole opened, linking %s." % (where if w.a != w.b else "two far points of " + where)],
+			["close", float(w.close) - 20.0, "The wormhole linking %s is collapsing (20 s)." % where]]
+		for st in steps:
+			var key := "%d_%s" % [i, st[0]]
+			if _worm_news.has(key) or now < float(st[1]):
+				continue
+			_worm_news[key] = true
+			if st[0] == "warn" and w.kind != "announced":
+				continue
+			for peer in arena.crew:
+				arena._tile_notice_to(peer, "WORMHOLE", st[2])
+			if arena.crew.is_empty():
+				print("[galaxy] WORMHOLE: %s" % st[2])
 
 
 ## Open wormholes now: [{a, b, pos_a, pos_b, close}] (HUD, bots).

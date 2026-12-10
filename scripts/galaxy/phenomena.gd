@@ -36,13 +36,14 @@ const DUST_THRUST := 0.6
 const GRIT_SPEED := 40.0
 const ION_STORM_GAP := 3.0         # seconds between strikes on a 12 m ship
 const RADIATION_CREW := 3.0        # crew HP/s in rooms with no shield up
-const STRANGE_ROT := 6.0           # HP/s on a strange part
-const STRANGE_SPREAD := 9.0        # seconds between the rot creeping one part further
+const STRANGE_ROT := 6.0           # HP/s on a strange part, at least...
+const STRANGE_ROT_FRAC := 0.3      # ...this share of its max HP per second (~3 s a part)
+const STRANGE_SPREAD := 3.0        # seconds between the rot creeping one part further (faster as it grows)
 const STRANGE_TOUCH := 0.25        # new rotting parts per second, unshielded, at flux 1
 # Strangelets are charged nuggets: a ship's shield field deflects them, at a
 # cost, before they can touch ordinary matter. No shield facing the flux = contact.
 const STRANGE_FLUX_SHIELD := 10.0  # shield HP/s a cloud (flux 1) costs the facing arc
-const STRANGE_WIND := 0.3          # system-wide flux around a strange quark star
+const STRANGE_WIND := 0.5          # system-wide flux around a strange quark star
 const STRANGE_BURST_GAP := [140.0, 320.0]
 const STRANGE_BURST_WARN := 20.0
 const STRANGE_BURST := 420.0       # shield HP a crust burst throws at the star-facing arc
@@ -84,6 +85,10 @@ const JET_CONE := 0.6              # radians: half-angle of the precession cone
 const JET_RADIUS := 90.0           # metres: a jet's thickness
 const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
 const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
+const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
+const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
+const BOSON_R := 3000.0            # boson star: radius of its (invisible) mass
+const BOSON_G := 3.0               # m/s^2 at that radius, linear inside
 
 var galaxy: Node
 var arena: Node
@@ -239,6 +244,20 @@ func stars(s: Dictionary) -> Array:
 	return out
 
 
+## A devouring black hole that has eaten everything (G): from then on the
+## system is a lone black hole.
+func devoured(s: Dictionary) -> bool:
+	return s.has("devour_at") and clock() >= float(s.devour_at)
+
+
+## The type's effects now (a devoured system gains the deep pull).
+func effects(s: Dictionary) -> Array:
+	var e: Array = ST.T[s.type].effects
+	if devoured(s):
+		e = e + ["deep_pull"]
+	return e
+
+
 ## Cepheid beat 0..1 scale (for the looks).
 func pulse_scale(s: Dictionary) -> float:
 	if "pulsating" in ST.T[s.type].effects:
@@ -374,17 +393,35 @@ func step(delta: float) -> void:
 ## Every frame: pulls, pushes, drag, instant deaths.
 func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> void:
 	var t: Dictionary = ST.T[s.type]
+	var fx: Array = effects(s)
 	var d := local.length()
 	for sp in stars(s):
 		var st: Dictionary = sp[1]
 		var dd: float = ship.global_position.distance_to(sp[0])
 		if st.kind != "gas" and dd < st.kill + ship.radius * 0.5:
+			if st.kind == "hole":
+				_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, st.kill, 0))
 			_destroy(ship, {"star": "burned up in the corona", "hole": "fell past the event horizon",
 				"white_hole": "was torn apart by the white hole"}.get(st.kind, "was destroyed"), "lost_in_star")
 			return
-	if "pull" in t.effects and d > 1.0:
+	if "pull" in fx and d > 1.0:
 		var pull := BLACKHOLE_PULL * (1000.0 / maxf(d, 400.0)) ** 2
-		ship.velocity -= local.normalized() * pull * delta
+		if Gen.star_of(s).binary > 0.0:
+			# Two holes: each pulls from where it is now (safe paths move).
+			for sp in stars(s):
+				var to: Vector3 = sp[0] - ship.global_position
+				var dh := maxf(to.length(), 400.0)
+				ship.velocity += to.normalized() * BLACKHOLE_PULL * 0.6 * (1000.0 / dh) ** 2 * delta
+		else:
+			ship.velocity -= local.normalized() * pull * delta
+	if "deep_pull" in fx and d > 1.0:
+		# Nothing left to orbit: the pull reaches every corner of the system.
+		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 / maxf(d, 500.0)) ** 1.5
+		ship.velocity -= local.normalized() * deep * delta
+	if "boson" in fx and not _anchored(ship):
+		# A boson star has no surface: fly through it; inside, the pull
+		# weakens toward the middle (only the mass inside you pulls).
+		_pull(ship, s.offset, BOSON_R, BOSON_G, delta)
 	if "push" in t.effects and d > 1.0:
 		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 / d, 0.2, 2.0) * delta
 	if "wind" in t.effects and d > 1.0:
@@ -400,7 +437,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			if p.size() >= 5 and Gen.planet_consumed(p, clock()):
 				continue
 			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0), delta)
-	if "jets" in t.effects and d > 1.0:
+	if "jets" in fx and d > 1.0:
 		for jd in jet_dirs(s):
 			var along: float = local.dot(jd)
 			if along > 0.0 and (local - jd * along).length() < JET_RADIUS + ship.radius:
@@ -422,6 +459,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
 			var d2 := to2.length()
 			if d2 < float(f.kill) + ship.radius * 0.5:
+				_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, f.kill, 0))
 				_destroy(ship, "fell into a primordial black hole", "lost_in_pbh")
 				return
 			if d2 < f.radius:
@@ -718,8 +756,8 @@ func _cut(ship: Node, a: Vector3, b: Vector3) -> void:
 ## Strange matter (Witten's hypothesis, stretched): strangelets that touch
 ## ordinary matter convert it. They are charged, so a ship's shield field
 ## deflects them at a shield cost. Only where no shield faces the flux do they
-## touch the hull; touched parts rot and the rot creeps, until the part is
-## repaired (its HP goes up) or breaks off.
+## touch the hull; touched parts convert and the conversion creeps to their
+## neighbours, faster and faster. Repair does not cure it (G: doom).
 func _strangelets(ship: Node, from: Vector3, flux: float, dt: float) -> void:
 	var arc: int = ship.shield_arc_for(from, 0.0) if ship.has_method("shield_arc_for") else -1
 	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
@@ -752,6 +790,7 @@ func _contain(ship: Node, dt: float) -> void:
 			if ship.hp[i] > 0.0 and Defs.family(ship.types[i]) == "cargo":
 				bays.append(i)
 		if not bays.is_empty():
+			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)
 			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating the hold. Raise a shield or dump it")
 
 
@@ -765,7 +804,7 @@ func _infect(ship: Node, from: Vector3) -> void:
 	if scored.is_empty():
 		return
 	scored.sort_custom(func(x, y): return x[0] > y[0])
-	_rot(ship, scored[randi() % mini(scored.size(), 4)][1], "STRANGE MATTER", "No shield faced the strangelets: a part is converting. Repair it (R) before it spreads")
+	_rot(ship, scored[randi() % mini(scored.size(), 4)][1], "STRANGE MATTER", "No shield faced the strangelets: a part is converting to strange matter and it spreads. Repair cannot stop it; get out and raise shields")
 
 
 func _rot(ship: Node, i: int, title: String, text: String) -> void:
@@ -808,11 +847,10 @@ func _step_strange(ship: Node, dt: float) -> void:
 		if ship.hp[i] <= 0.0:
 			st.erase(i)
 			continue
-		if ship.hp[i] > float(st[i]) + 0.5:
-			st.erase(i)    # repaired: cured
-			continue
+		# Repair does not cure it (G: an infected part spells doom): strange
+		# matter converts what touches it, so only losing the part stops it.
 		ship.set_meta("last_harm", "rotted into strange matter")
-		ship.damage_module(i, STRANGE_ROT * dt, 0.0, arena)
+		ship.damage_module(i, maxf(STRANGE_ROT, float(ship.max_hp[i]) * STRANGE_ROT_FRAC) * dt, 0.0, arena)
 		st[i] = ship.hp[i]
 		if not ship.alive:
 			_strange.erase(ship.ship_id)
@@ -820,7 +858,8 @@ func _step_strange(ship: Node, dt: float) -> void:
 	# The rot creeps: one neighbouring part every STRANGE_SPREAD seconds.
 	var tt: float = _strange_t.get(ship.ship_id, STRANGE_SPREAD) - dt
 	if tt <= 0.0:
-		tt = STRANGE_SPREAD * randf_range(0.7, 1.3)
+		# Each converted part converts its neighbours: the front speeds up.
+		tt = maxf(0.6, STRANGE_SPREAD / (1.0 + 0.25 * st.size())) * randf_range(0.7, 1.3)
 		var keys: Array = st.keys()
 		keys.shuffle()
 		for i in keys:
@@ -1083,6 +1122,11 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 			_eaten["%d:f%d" % [s.id, fi]] = true
 			_torn_apart(s, s.offset + Gen.feature_pos(f, now - 0.1), float(f.radius), "Star torn apart by the black hole (tidal disruption)")
 			_flare(s, 1.5)
+	if devoured(s) and not _eaten.has("%d:all" % s.id):
+		_eaten["%d:all" % s.id] = true
+		arena.log_event("devoured", {"system": s.name})
+		for peer in arena.crew:
+			arena._tile_notice_to(peer, s.name.to_upper(), "Nothing is left but the black hole: %s is now a lone black hole. Its pull reaches the whole system" % s.name)
 
 
 func _torn_apart(s: Dictionary, at: Vector3, r: float, text: String) -> void:

@@ -10,6 +10,7 @@ func _init() -> void:
 	var counts := {}
 	var feats := {}
 	var worm := 0
+	var homes := {}
 	for seed in 200:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
 		if seed < ST.T.size():
@@ -18,6 +19,18 @@ func _init() -> void:
 		var g := Gen.generate(seed, settings, 6)
 		if not g.wormholes.is_empty():
 			worm += 1
+		for i in range(1, g.systems.size()):
+			var a: Dictionary = g.systems[i - 1]
+			var b: Dictionary = g.systems[i]
+			if b.offset.x - a.offset.x < a.radius + b.radius + Gen.GAP - 1.0:
+				print("FAIL seed %d systems %d/%d overlap" % [seed, i - 1, i]); fails += 1
+		for s in g.systems:
+			if not s.homes.is_empty() and not settings.has("system_types") and not ST.home_ok(s.type):
+				print("FAIL seed %d home in %s (level %d)" % [seed, s.type, ST.hostility(s.type)]); fails += 1
+			if s.radius < 5000.0 or s.radius > 80000.0:
+				print("FAIL seed %d %s radius %d" % [seed, s.type, s.radius]); fails += 1
+			if not s.homes.is_empty():
+				homes[s.type] = int(homes.get(s.type, 0)) + 1
 		for s in g.systems:
 			counts[s.type] = int(counts.get(s.type, 0)) + 1
 			for f in s.features:
@@ -32,7 +45,7 @@ func _init() -> void:
 						print("FAIL seed %d %s planet on a jump gate" % [seed, s.type]); fails += 1
 			for t in s.get("outposts", {}):
 				var o: Vector3 = s.outposts[t]
-				if o.length() < reach + 1000.0 and ST.T[s.type].home:
+				if o.length() < reach + 1000.0 and ST.home_ok(s.type):
 					print("FAIL seed %d %s outpost in star reach" % [seed, s.type]); fails += 1
 				for p in s.planets:
 					if o.distance_to(p[0]) < p[1] + 800.0:
@@ -45,6 +58,7 @@ func _init() -> void:
 				print("%-12s %-20s | %s | common %s uncommon %s rare %s (%s) | traders %s | pirates %s | planets %s | hazards %d feats %d" % [s.type, i.type_name, i.tldr, i.common, i.uncommon, i.rare, i.amount, i.traders, i.pirates, i.planets, i.hazards.size(), i.features.size()])
 	print("types rolled: ", counts)
 	print("features: ", feats)
+	print("home types: ", homes)
 	print("galaxies with a wormhole: %d / 200" % worm)
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)

@@ -319,7 +319,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	if area.size.x > 0.0:
 		size = minf(area.size.x - 40.0, area.size.y - 120.0)
 		centre = area.get_center() + Vector2(0, 30)
-	var scale := size * 0.5 / (Gen.RADIUS * 1.08)
+	var R: float = Gen.radius_of(sys)
+	var scale := size * 0.5 / (R * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.88))
 	var title := "%s · %s   (system map, M: galaxy map)" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
@@ -329,12 +330,12 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		return centre + Vector2(local.x, local.z) * scale
 	# Range rings every 5 km.
 	var ring := 5000.0
-	while ring < Gen.RADIUS * 1.01:
+	while ring < R * 1.01:
 		draw_arc(centre, ring * scale, 0, TAU, 64, Color(0.45, 0.6, 1.0, 0.12), 1.0)
 		draw_string(_font, centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.55, 0.65, 0.9, 0.5))
 		ring += 5000.0
 	for d in [["N", Vector2(0, -1)], ["E", Vector2(1, 0)], ["S", Vector2(0, 1)], ["W", Vector2(-1, 0)]]:
-		_text_c(centre + d[1] * (Gen.RADIUS * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
+		_text_c(centre + d[1] * (R * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
 	var known: bool = galaxy.is_known(team, sys_id)
 	var t: Dictionary = Gen.TYPES[sys.type]
 	var now: float = rules.clock if rules else 0.0
@@ -363,7 +364,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	# Jets sweep: draw them where they point now.
 	if ph and "jets" in t.effects:
 		for jd in ph.jet_dirs(sys):
-			var e: Vector2 = to_map.call(jd * Gen.RADIUS)
+			var e: Vector2 = to_map.call(jd * R)
 			draw_line(centre, e, Color(0.85, 0.9, 1.0, 0.7), 2.0)
 	if true:   # worlds and phenomena are visible from the start (G); pockets need scouting
 		for p in sys.planets:
@@ -520,20 +521,10 @@ func _icon(p: Vector2, shape: String, r: float, col: Color) -> void:
 
 # --- System notes: TL;DR card, Shift for the full description (League-style) ------
 
-const GROUP_WORD := {"gentle": "GENTLE", "odd": "ODD", "hostile": "HOSTILE", "extreme": "EXTREME"}
-
-
-func _group_col(g: String) -> Color:
-	match g:
-		"gentle":
-			return Color(0.75, 0.9, 0.8)
-		"odd":
-			return Color(0.8, 0.85, 1.0)
-		"hostile":
-			return Color(1.0, 0.75, 0.45)
-		"extreme":
-			return Color(1.0, 0.55, 0.55)
-	return Color(0.8, 0.8, 0.85)
+## Hostility 1-5 (G): the word always goes with the colour.
+func _level_col(lv: int) -> Color:
+	return [Color(0.8, 0.8, 0.85), Color(0.7, 0.92, 0.85), Color(0.78, 0.88, 0.8), Color(0.95, 0.85, 0.55),
+		Color(1.0, 0.62, 0.4), Color(1.0, 0.45, 0.5)][clampi(lv, 0, 5)]
 
 
 func _mat_names(list: Array) -> String:
@@ -552,9 +543,10 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 	if at.x + w > vs.x - 10.0:
 		at.x = vs.x - w - 10.0
 	var lines: Array = []    # [text, size, colour]
-	var gc := _group_col(str(inf.group))
+	var gc := _level_col(int(inf.level))
 	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
-	lines.append(["%s   %s" % [GROUP_WORD.get(str(inf.group), ""), inf.tldr], 14, gc])
+	lines.append(["HOSTILITY %d · %s   %s" % [int(inf.level), SystemTypes.LEVEL_WORD[clampi(int(inf.level), 0, 5)], inf.tldr], 14, gc])
+	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: +%d%% starting money" % int(float(inf.home_boost) * 100.0)) if float(inf.home_boost) > 0.0 else ""], 11, Color(0.7, 0.75, 0.85)])
 	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 12, Color(0.85, 0.88, 0.95)])
 	if not inf.uncommon.is_empty() or not inf.rare.is_empty():
 		lines.append(["   uncommon %s · rare %s" % [_mat_names(inf.uncommon), _mat_names(inf.rare)], 12, Color(0.75, 0.8, 0.9)])
@@ -635,14 +627,23 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float)
 	# Wormholes, when open.
 	var ws: Array = galaxy.data.get("wormholes", [])
 	for w in ws:
-		if now < float(w.open) or now >= float(w.close):
+		var forming: bool = now >= float(w.get("warn", w.open)) and now < float(w.open)
+		if not forming and (now < float(w.open) or now >= float(w.close)):
 			continue
-		for end in [["a", "pos_a"], ["b", "pos_b"]]:
+		for end in [["a", "pos_a", "b"], ["b", "pos_b", "a"]]:
 			if int(w[end[0]]) == sys.id and w.has(end[1]):
 				var c2: Vector2 = to_map.call(w[end[1]])
-				draw_arc(c2, 7.0, 0, TAU, 16, Color(0.9, 0.85, 1.0), 2.0)
-				draw_arc(c2, 3.0, 0, TAU, 8, Color(0.9, 0.85, 1.0), 1.0)
-				draw_string(_font, c2 + Vector2(10, 4), "wormhole", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.9, 0.85, 1.0))
+				var wc := Color(0.9, 0.85, 1.0, 0.5 if forming else 1.0)
+				if forming:
+					for k in 8:
+						if k % 2 == 0:
+							draw_arc(c2, 7.0, TAU * k / 8.0, TAU * (k + 1) / 8.0, 4, wc, 2.0)
+				else:
+					draw_arc(c2, 7.0, 0, TAU, 16, wc, 2.0)
+					draw_arc(c2, 3.0, 0, TAU, 8, wc, 1.0)
+				var dest: String = "far side" if w.a == w.b else galaxy.system(int(w[end[2]])).name
+				var label := ("wormhole forming (%d s)" % int(float(w.open) - now)) if forming else "wormhole > " + dest
+				draw_string(_font, c2 + Vector2(10, 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, wc)
 
 
 # --- Galaxy map -----------------------------------------------------------------
@@ -683,7 +684,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var tk: bool = galaxy.type_known(team, s.id)
 		_text_c(p + Vector2(0, 54), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_c(p + Vector2(0, 68), str(galaxy.info(s.id).get("tldr", "")), 11, _group_col(str(galaxy.info(s.id).get("group", ""))))
+			_text_c(p + Vector2(0, 68), str(galaxy.info(s.id).get("tldr", "")), 11, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if known:

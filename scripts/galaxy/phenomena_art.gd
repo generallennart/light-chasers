@@ -275,7 +275,8 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"companion":
 			# A star losing gas to its compact partner: the gas stream points
 			# at the centre (the galaxy turns it each frame).
-			var col := Color("ffb070")
+			var wide: bool = f.get("wide", false)
+			var col := Color("ffe0a0") if wide else Color("ffb070")
 			n.add_child(_star_body({"r": f.radius, "kill": f.kill, "heat": f.heat}, col))
 			var stream := MeshInstance3D.new()
 			stream.name = "Stream"
@@ -293,8 +294,11 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			sm.set_shader_parameter("noise_scale", 5.0)
 			sm.set_shader_parameter("speed", 0.4)
 			stream.material_override = sm
+			stream.visible = not wide
 			n.add_child(stream)
 			var txt := "COMPANION STAR · being eaten" if f.get("doomed", false) else "COMPANION STAR · feeding its partner"
+			if wide:
+				txt = "SECOND SUN"
 			n.add_child(label(txt, Vector3(0, f.heat + 120.0, 0), Color(1.0, 0.85, 0.65)))
 		"primordial_bh":
 			# A mountain's mass in an atom's width: black speck, lensing ring.
@@ -402,3 +406,55 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			arena._flash(a, Color(0.95, 0.97, 1.0, 0.7), 1200.0, 1.5)
 		7:  # gas flash
 			arena._flash(a, Color(1.0, 0.75, 0.4, 0.6), b.x, 1.0)
+		8:  # a ship crossing a horizon (b.x = ship id, b.y = hole radius)
+			frozen_infaller(arena, int(b.x), a)
+
+
+## Easter egg (G): seen from outside, a ship falling into a black hole never
+## quite crosses: its light is stretched redder and dimmer (gravitational
+## redshift) and it seems to hang at the horizon. We leave a still,
+## red-shifted copy of the hull there that fades over about ten minutes and
+## then stays as a faint ghost for the rest of the match.
+static func frozen_infaller(arena: Node, ship_id: int, at: Vector3) -> void:
+	var ship = arena.ships.get(ship_id) if arena.get("ships") != null else null
+	if ship == null or not is_instance_valid(ship):
+		return
+	var ghost := Node3D.new()
+	ghost.name = "FrozenInfaller"
+	arena.add_child(ghost)
+	ghost.global_position = at
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.85, 0.25, 0.12, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(0.6, 0.12, 0.05)
+	mat.fog_enabled = false
+	var reach: float = float(ship.get("radius")) * 1.6 + 20.0
+	var n := 0
+	var stack: Array = [ship]
+	while not stack.is_empty() and n < 600:
+		var node: Node = stack.pop_back()
+		for c in node.get_children():
+			stack.append(c)
+		if node is GeometryInstance3D and (node as GeometryInstance3D).is_visible_in_tree():
+			var gi := node as GeometryInstance3D
+			if gi.global_position.distance_to(ship.global_position) > reach:
+				continue   # the interior lives far below the hull
+			var copy: GeometryInstance3D = null
+			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+				copy = MeshInstance3D.new()
+				(copy as MeshInstance3D).mesh = (gi as MeshInstance3D).mesh
+			elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+				copy = MultiMeshInstance3D.new()
+				(copy as MultiMeshInstance3D).multimesh = (gi as MultiMeshInstance3D).multimesh.duplicate()
+			if copy == null:
+				continue
+			copy.material_override = mat
+			copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ghost.add_child(copy)
+			copy.global_transform = gi.global_transform
+			n += 1
+	var tw := ghost.create_tween()
+	tw.tween_property(mat, "albedo_color", Color(0.45, 0.05, 0.03, 0.12), 600.0)
+	tw.parallel().tween_property(mat, "emission", Color(0.12, 0.0, 0.0), 600.0)
