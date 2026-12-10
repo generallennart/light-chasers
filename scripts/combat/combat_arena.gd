@@ -2092,6 +2092,14 @@ func _step_projectiles(delta: float) -> void:
 		_home(p, w, delta)
 		var from: Vector3 = p.pos
 		var to: Vector3 = from + p.vel * delta
+		if galaxy and galaxy.phenomena:
+			# Holes bend shots like light and swallow them at the horizon.
+			var adv: Array = galaxy.phenomena.advance_shot(from, p.vel, delta)
+			to = adv[0]
+			p.vel = adv[1]
+			if adv[2]:
+				p.life = 0.0
+				p.near = INF
 		p.pos = to
 		p.life -= delta
 		var hit := false
@@ -2470,6 +2478,13 @@ func _step_projectile_visuals(delta: float) -> void:
 				vel = missile_step(ships.get(m.get_meta("target")), int(m.get_meta("module", -1)), lp, vel, w, delta, age)
 				m.set_meta("vel", vel)
 			var nxt: Vector3 = lp + vel * delta
+			if galaxy and galaxy.phenomena:
+				var adv: Array = galaxy.phenomena.advance_shot(lp, vel, delta)
+				nxt = adv[0]
+				vel = adv[1]
+				m.set_meta("vel", vel)
+				if adv[2]:
+					m.visible = false
 			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w)
 			if stop != null:
 				nxt = stop
