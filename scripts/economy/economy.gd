@@ -981,9 +981,19 @@ func add_spares(team: int, target: int) -> void:
 
 ## Everything paid for goes into the wreck: parts, cargo, loaded ammo. What a
 ## salvager gets back depends on whose wreck it is (salvage_rate).
+const BURN_WINDOW := 3.0   # seconds after the last star/disc heat that a death counts as burned up
+
+
 func on_ship_destroyed(s: Node) -> void:
 	if s.get_meta("erased", false):
 		# Strange warhead: the ship became strange matter, nothing to salvage.
+		_count(s.team, "lost", EconDefs.design_value(s.design))
+		mining_off.erase(s.ship_id)
+		parked.erase(s.ship_id)
+		return
+	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < BURN_WINDOW:
+		# G 2026-12-10: flying into a sun denies the resources. Hull and cargo
+		# burn up; nothing is left to salvage.
 		_count(s.team, "lost", EconDefs.design_value(s.design))
 		mining_off.erase(s.ship_id)
 		parked.erase(s.ship_id)

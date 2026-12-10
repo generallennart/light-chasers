@@ -229,6 +229,26 @@ func _trade_test() -> void:
 		Storage.current.put(s, want, 20)
 		m.auto_turn_in()
 		_check(st.quests.is_empty() and m.team_scrip(0) >= 100.0 and Storage.current.count(s, want) == 0.0, "docking with the goods completes a delivery contract (+100 Scrip)")
+		# Survey contract: a scanner ship sitting in the target system earns it.
+		var g = arena.galaxy
+		var scout = null
+		for sid in arena.ships:
+			var o = arena.ships[sid]
+			if o.alive and o.team < 8 and not econ.is_base(o):
+				scout = o
+				break
+		if scout == null:
+			_check(false, "a survey contract pays a ship in the system (no team ship in this match)")
+		else:
+			var sq := {"id": 998, "kind": "survey", "sys": g.system_of(scout.global_position), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
+			st.quests.append(sq)
+			var sc0 := m.team_scrip(scout.team)
+			var need: float = Merchants.SURVEY_TIME / (1.0 if Merchants._has_scanner(scout) else Merchants.SURVEY_NO_SCANNER)
+			m._step_surveys(need * 0.5)
+			var half: bool = st.quests.has(sq)
+			m._step_surveys(need * 0.5 + 0.1)
+			_check(half and not st.quests.has(sq) and m.team_scrip(scout.team) >= sc0 + 50.0, "a survey contract pays a ship that stays %d s in the system" % int(need))
+			st.quests.erase(sq)
 		_phase = 1
 		_t0 = t
 	elif _phase == 1:
