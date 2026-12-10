@@ -90,6 +90,12 @@ func _init() -> void:
 				for vn in h.vines:
 					if Gen._seg_dist(vn[0], vn[1], th.pos - h.pos) < float(vn[2]) + float(th.r):
 						print("FAIL seed %d tangle throat %d inside a vine" % [seed, ti]); fails += 1
+			for th in ths:
+				var gh: Dictionary = hs[int(th.h)]
+				if int(gh.gate) >= 0:
+					var arrive: Vector3 = gh.pos - (gh.pos as Vector3).normalized() * Gen.Gen_ARRIVE
+					if th.pos.distance_to(arrive) < float(th.r) + 400.0:
+						print("FAIL seed %d tangle throat next to the arrival point" % seed); fails += 1
 			var heart_in := 0
 			for th in ths:
 				if hs[int(th.h)].heart and not hs[int(ths[int(th.to)].h)].heart:
