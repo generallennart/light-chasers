@@ -383,13 +383,11 @@ func _draw_cut_off(font: Font) -> void:
 			from = Interior.tile_of(controller._walk_pos)
 		else:
 			var seat: String = me.get("seat", "")
-			for i in _ship.types.size():
-				if _ship.seat_of[i] == seat:
-					from = _ship.cells[i]
-					break
+			if seat != "":
+				from = Interior.seat_tile(_ship, seat)   # the walkable tile at your station
 		_reach = Interior.reachable(_ship, from) if from != null else {}
-	if _reach.is_empty():
-		return
+	if _reach.size() <= 1:
+		return   # no walkable start found: draw nothing rather than all cut off
 	var cut := 0
 	for i in _ship.cells.size():
 		if _ship.ghost[i] or _ship.hp[i] <= 0.0:
