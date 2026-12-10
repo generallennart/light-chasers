@@ -184,7 +184,7 @@ INSIDE:  F leaves your seat and you stand INSIDE the ship. The inside IS the
          AIR (O2): the O2 GENERATOR makes air for every room while it works
          and the reactor runs. Ships without one only get a little air from
          the cockpit. Rooms turn blue as air runs out; below 20 % the crew
-         chokes. Closed doors keep air in. An OUTER HATCH (Q) vents its room
+         chokes. Closed doors keep air in. An OUTER HATCH (E to open or close) vents its room
          to space: a quick way to kill a fire, deadly for anyone inside.
 COMMAND POINTS (CP, as in Cosmoteer): the cockpit gives 10 CP while
          someone flies from it (none when it is empty), every
