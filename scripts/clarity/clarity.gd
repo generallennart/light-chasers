@@ -319,6 +319,8 @@ static func part_name(type: String) -> String:
 	if _builder_names == null:
 		var bs = load("res://scripts/builder/ship_builder.gd")
 		_builder_names = bs.get_script_constant_map().get("PART_NAMES", {}) if bs else {}
+	if type == "helm":
+		return "Cockpit"   # player text says COCKPIT (vision naming call, 2026-12-10 21:00)
 	if type in _builder_names:
 		var n: String = _builder_names[type]
 		var cut := n.find(" (")

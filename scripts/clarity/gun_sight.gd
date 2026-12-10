@@ -96,7 +96,7 @@ func _draw() -> void:
 		_label(font, p, "GUNS BROKEN", BAD)
 	elif ok == 0:
 		_x(p, BAD)
-		_label(font, p, "OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL", BAD)
+		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + "   PILOT: " + _turn_word(ship, g, dir), BAD)
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.
 			var c := cam.unproject_position(from + face * reach)
@@ -114,6 +114,19 @@ func _draw() -> void:
 		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
 			# Until you have fired once (or 10 s): what to do here.
 			_label(font, p, "MOUSE: aim    CLICK: fire", SIGHT)
+
+
+## Which way the ship must turn so gun g faces dir (vision r3: the pilot is
+## the one who can fix an out-of-arc or blocked shot, so say it as an order).
+func _turn_word(ship: Node, g: int, dir: Vector3) -> String:
+	var f: Vector3 = Gunnery.gun_dir(ship, g)
+	var a: Vector3 = (ship.global_basis.inverse() * dir).normalized()
+	var fh := Vector3(f.x, 0, f.z)
+	var ah := Vector3(a.x, 0, a.z)
+	if fh.length() > 0.2 and ah.length() > 0.2 and fh.angle_to(ah) > deg_to_rad(10.0):
+		# +y cross = counter-clockwise from above = a left turn in Godot.
+		return "TURN LEFT" if fh.cross(ah).y > 0.0 else "TURN RIGHT"
+	return "NOSE UP" if a.y > f.y else "NOSE DOWN"
 
 
 func _cross(p: Vector2, c: Color) -> void:
