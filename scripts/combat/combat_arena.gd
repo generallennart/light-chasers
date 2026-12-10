@@ -1977,6 +1977,10 @@ func _collide_rocks(s: Node) -> void:
 		if d >= reach or d < 0.01:
 			continue
 		var n := away / d
+		if rk.size() > 3 and rk[3] == "star" and galaxy and galaxy.phenomena:
+			# A sun is plasma, not a wall (G 19:03): no bounce, you burn up in it.
+			galaxy.phenomena.body_impact(s, rk, 0.0)
+			continue
 		s.global_position = rk[0] + n * reach
 		var into: float = -s.velocity.dot(n)
 		if rk.size() > 2 and galaxy and galaxy.phenomena:

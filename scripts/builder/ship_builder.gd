@@ -247,6 +247,7 @@ var _icons_done := false
 ## place on the deck slice with the mouse. Both stay; A is the default.
 var _side: Control
 var _right_box: VBoxContainer
+var _key_open := false                # the grid key, opened from its KEY tab
 var build3d := false
 ## Inside view (I): parts on the deck you edit are shown cut open in 3D
 ## (floor, low walls, machinery), so you build rooms, not boxes.
@@ -272,6 +273,33 @@ var _side_row := 28.0   # side strip row height (22 on short screens)
 var _top_panel: PanelContainer
 var _left_panel: PanelContainer
 var _layout_busy := false
+# Ship check marks (G 2026-12-10: "tell you what would be missing and where").
+var _issues: Array = []              # DesignLib.check issues of the design
+var _musts: Array = []               # [name, has] for the must-have strip
+var _must: Control
+var _info_dirty := false
+var _ed_dirty := true
+var _skin_told := false
+var _redraw_t := 0.0
+var _focus_issue := -1               # issue pulsing on the grid
+var _focus_t := 0.0
+var _rev := 0                        # bumps when the cells change
+var _ana: Dictionary = {}            # cached BuilderInterior.analyse
+var _ana_key := ""
+var _shape_tex: Dictionary = {}      # "stop" / "advice" badge textures
+var show_times := false              # walk seconds per station (vision: off by default)
+var more_tools := false
+var _guide: Control                  # Build School (build_guide.gd)
+var _deck_up_btn: Button
+var _test_btn: Button
+var _more_row: HFlowContainer
+var _more_btn: Button
+var _deck_title: Label
+var _times_box: CheckBox
+var _seat_title: Label
+var _seat_row: Control
+var _facing_title: Label
+var _facing_row: Control
 
 
 func _ready() -> void:
@@ -287,6 +315,31 @@ func _ready() -> void:
 		start = str(Net.settings.builder_design)
 	_load(start)
 	_render_icons()
+	# Dev: break the loaded ship to show the check marks (screenshots, QA).
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--builder-drop="):
+			for t in a.trim_prefix("--builder-drop=").split(","):
+				for p in cells.keys():
+					if cells[p][0] == t:
+						cells.erase(p)
+			_rebuild_owner()
+			_reskin()
+			_rebuild()
+		elif a == "--builder-nodoors":
+			auto_doors = false
+			if _auto_door_box:
+				_auto_door_box.set_pressed_no_signal(false)
+			doors.clear()
+			_rebuild()
+	# Build School: asked for (Flight School, --builder-guide) or the first
+	# time anyone opens the builder.
+	var args := Array(OS.get_cmdline_user_args())
+	var dev: bool = args.any(func(x): return x.begins_with("--shot=") or x == "--builder-selftest")
+	if args.has("--builder-guide") or args.has("--builder-guide-autoplay") or Net.settings.get("builder_guide", false) or (not dev and not Net.settings.has("builder_design") and not BuildGuide.seen()):
+		Net.settings.erase("builder_guide")
+		_start_guide.call_deferred()
+		if args.has("--builder-guide-autoplay"):
+			(func(): await get_tree().create_timer(1.0).timeout; _guide.run_autoplay()).call_deferred()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_screenshot(a.trim_prefix("--shot="))
@@ -294,6 +347,8 @@ func _ready() -> void:
 			interior_view = true
 		elif a == "--builder-selftest":
 			_selftest()
+		elif a == "--builder-bench":
+			_bench()
 
 
 var _fitted := false
@@ -304,9 +359,19 @@ func _process(delta: float) -> void:
 		if not _fitted and _ed.size.x > 10.0:
 			_fitted = true
 			_ed_fit()
+	if _info_dirty:
+		_refresh_info_now()
+	# Redraw the grid only when something changed or moves (a big ship's
+	# grid costs tens of ms to draw: drawing it every frame was builder lag).
+	_redraw_t += delta
+	var moving: bool = _focus_t > 0.0 or (_guide != null and _guide.active())
+	if _ed and (_ed_dirty or moving or _redraw_t > 0.25):
 		_ed.queue_redraw()
-	if _side:
-		_side.queue_redraw()
+		if _side:
+			_side.queue_redraw()
+		_ed_dirty = false
+		_redraw_t = 0.0
+	_focus_t = maxf(0.0, _focus_t - delta)
 	# Smooth camera.
 	var k := 1.0 - exp(-delta * 12.0)
 	_cam_target = _cam_target.lerp(_cam_goal_target, k)
@@ -496,6 +561,7 @@ func _dim(node: Node) -> void:
 
 
 func _rebuild() -> void:
+	_ed_dirty = true
 	if _ship_root == null:
 		return
 	_rebuild_owner()
@@ -915,6 +981,23 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 	return ""
 
 
+## Short reason a part can't go here ("" when it can), for the cursor.
+func _why_not(p: Vector3i, sz: Vector3i, f: String) -> String:
+	if not _fits(p, sz):
+		for dx in sz.x:
+			for dy in sz.y:
+				for dz in sz.z:
+					var c := p + Vector3i(dx, dy, dz)
+					if not _in_bounds(c):
+						return "X  off the building area"
+					if _owner.has(c) and _owner[c] != p and not _auto.has(_owner[c]):
+						return "X  %s is in the way (right-click removes it)" % _pname(cells[_owner[c]][0])
+	var ex := _exhaust_conflict(p, tool, f, rot)
+	if ex != "":
+		return "X  " + ex.get_slice(":", 0)
+	return ""
+
+
 func _place(p: Vector3i) -> void:
 	var sz := DesignLib.footprint(tool, rot)
 	if not _fits(p, sz):
@@ -931,11 +1014,20 @@ func _place(p: Vector3i) -> void:
 	var s := seat if DesignLib.is_weapon(tool) else ""
 	if tool == "cargo":
 		s = _zone_for(p)
+	var placed := 0
 	for k in _sym(p, sz, f):
 		if k[0] != p and (not _fits(k[0], sz) or _exhaust_conflict(k[0], tool, k[1], rot) != ""):
 			continue
 		_do_op({"op": "place", "at": k[0], "e": [tool, s, k[1], rot, ghost_brush]})
+		placed += 1
 	_reskin()
+	if tool != "hull" and tool != "armor":
+		_say("Placed %s%s on deck %d%s.%s" % [("a ghost " if ghost_brush else ""), _pname(tool), layer,
+			(" and %d mirror cop%s" % [placed - 1, "y" if placed == 2 else "ies"]) if placed > 1 else "",
+			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""])
+		if auto_skin and not _skin_told:
+			_skin_told = true
+			_status.text += "  The grey armour around it is laid by itself (Skin, under More tools)."
 
 
 func _remove(p: Vector3i) -> void:
@@ -1114,6 +1206,7 @@ func apply_op(op: Dictionary, remote := false) -> void:
 
 func _rebuild_owner() -> void:
 	_lay = {}
+	_rev += 1
 	_owner.clear()
 	for p in cells:
 		for c in DesignLib.covered([cells[p][0], p.x, p.y, p.z, "", "", cells[p][3]]):
@@ -1189,16 +1282,14 @@ func _reskin_cells() -> void:
 				for k in range(1, 4):
 					keep_open[c + out * k] = true
 	var add := {}
-	# Armour ring around every built cell, deck by deck.
-	for c in core:
-		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
-			var q: Vector3i = c + dv
-			if not _owner.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
-				add[q] = "armor"
-	# Enclosed gaps on each deck become corridor.
+	# Per deck: which empty cells are open space (flood from outside the
+	# ship's box). Armour rings only the outside; a gap inside the hull
+	# (a part removed from the middle) becomes corridor, never armour that
+	# would box in its neighbours (QA builder-learn #3/#4).
 	var decks := {}
 	for c in core:
 		decks[c.y] = true
+	var outside := {}
 	for y in decks:
 		var lo := Vector2i(1 << 20, 1 << 20)
 		var hi := -lo
@@ -1206,31 +1297,29 @@ func _reskin_cells() -> void:
 			if c.y == y:
 				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.z))
 				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.z))
-		for c in add:
-			if c.y == y:
-				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.z))
-				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.z))
-		lo -= Vector2i.ONE
-		hi += Vector2i.ONE
-		var outside := {}
-		var todo := [Vector2i(lo.x, lo.y)]
+		lo -= Vector2i.ONE * 2
+		hi += Vector2i.ONE * 2
+		var todo := [Vector3i(lo.x, y, lo.y)]
 		outside[todo[0]] = true
 		while not todo.is_empty():
-			var q: Vector2i = todo.pop_back()
-			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var n: Vector2i = q + d
-				if n.x < lo.x or n.y < lo.y or n.x > hi.x or n.y > hi.y or outside.has(n):
-					continue
-				var c3 := Vector3i(n.x, y, n.y)
-				if _owner.has(c3) or add.has(c3):
+			var q: Vector3i = todo.pop_back()
+			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var n: Vector3i = q + d
+				if n.x < lo.x or n.z < lo.y or n.x > hi.x or n.z > hi.y or outside.has(n) or _owner.has(n):
 					continue
 				outside[n] = true
 				todo.append(n)
 		for x in range(lo.x + 1, hi.x):
 			for z in range(lo.y + 1, hi.y):
 				var c3 := Vector3i(x, y, z)
-				if not outside.has(Vector2i(x, z)) and not _owner.has(c3) and not add.has(c3) and not keep_open.has(c3) and not _suppressed.has(c3):
+				if not outside.has(c3) and not _owner.has(c3) and not keep_open.has(c3) and not _suppressed.has(c3):
 					add[c3] = "hull"
+	# Armour ring around every built cell, deck by deck, on the outside.
+	for c in core:
+		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			var q: Vector3i = c + dv
+			if outside.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
+				add[q] = "armor"
 	for q in add:
 		cells[q] = [add[q], "", "", 0, false]
 		_auto[q] = true
@@ -1250,6 +1339,23 @@ func _adopt_skin() -> void:
 			if o != null and cells[o][0] != "armor":
 				_auto[p] = true
 				break
+	# The design's own skin stands: ring cells it leaves open (weak sides,
+	# gun lanes) count as cleared by hand, and adopted armour the auto skin
+	# would not grow stays as plain armour. So dropping one part regrows
+	# skin only where that part was, not round the whole ship (QA #4).
+	var before := cells.duplicate(true)
+	var was_auto := _auto.duplicate()
+	_reskin_cells()
+	for p in _auto.keys():
+		if not before.has(p):
+			cells.erase(p)
+			_auto.erase(p)
+			_suppressed[p] = true
+	for p in was_auto:
+		if not cells.has(p) or cells[p] != before[p]:
+			cells[p] = before[p]
+			_auto.erase(p)
+	_rebuild_owner()
 
 
 func _paint_at(p: Vector3i, add: bool) -> void:
@@ -1269,6 +1375,7 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	_ed_dirty = true
 	if event is InputEventKey:
 		if event.keycode == KEY_SPACE:
 			_space = event.pressed
@@ -1278,6 +1385,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 3D preview: drag orbits, wheel zooms.
 func _preview_input(event: InputEvent) -> void:
+	_ed_dirty = true
 	if build3d:
 		_build3d_input(event)
 		return
@@ -1512,6 +1620,7 @@ func _draw_side() -> void:
 
 
 func _side_input(event: InputEvent) -> void:
+	_ed_dirty = true
 	if not (event is InputEventMouseButton and event.pressed):
 		return
 	var b: int = event.button_index
@@ -1885,8 +1994,9 @@ func _build_ui() -> void:
 	_tool_card.add_theme_font_size_override("bold_font_size", 15)
 	card.add_child(_tool_card)
 
-	_title(lbox, "WEAPON SEAT  (Tab)")
+	_seat_title = _title(lbox, "WHO FIRES IT  (Tab)")
 	var srow := HBoxContainer.new()
+	_seat_row = srow
 	lbox.add_child(srow)
 	for s in DesignLib.SEAT_ORDER:
 		if s == "control":
@@ -1901,8 +2011,9 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_seat.bind(s))
 		srow.add_child(b)
 		_seat_buttons[s] = b
-	_title(lbox, "FACING: shields and guns  (F)")
+	_facing_title = _title(lbox, "WHICH WAY IT FACES  (F)")
 	var frow := HBoxContainer.new()
+	_facing_row = frow
 	lbox.add_child(frow)
 	for f in DesignLib.WEAPON_FACINGS:
 		var b := Button.new()
@@ -1913,23 +2024,10 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_facing.bind(f))
 		frow.add_child(b)
 		_facing_buttons[f] = b
-	_title(lbox, "DOORS: built and paid, 4 Ferrite + 1 Lumen each")
-	var drow := HBoxContainer.new()
-	lbox.add_child(drow)
-	_door_box = _check(drow, "Doors (D)", door_mode, func(on):
-		door_mode = on
-		_hover_door = null
-		_say("Doors: click the edge between two rooms for a door, the middle of a room for a deck hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen." if on else "Back to placing parts."))
-	_door_box.tooltip_text = "Doors are built and paid, as in Cosmoteer: crew, air and fire pass between parts only through a door. Corridor cells join each other freely."
-	_auto_door_box = _check(drow, "Auto doors (O)", auto_doors, func(on):
-		_snapshot()
-		auto_doors = on
-		if on:
-			_door_off.clear()
-		_redoor()
-		_rebuild())
-	_auto_door_box.tooltip_text = "Adds the fewest doors that let crew walk from the helm to every room as you build. Doors you remove stay removed."
-
+	# The part card goes under the seat and facing rows: on a 1366x768
+	# laptop the rows the guide asks you to click must stay on screen; the
+	# description can scroll (QA builder-learn #1).
+	lbox.move_child(card, lbox.get_child_count() - 1)
 	# Top: deck switcher and build toggles, over the grid.
 	var top := _panel(Vector2.ZERO, Vector2.ZERO)
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -1940,9 +2038,70 @@ func _build_ui() -> void:
 	_top_panel = top
 	# Wraps onto a second row on small screens instead of running under the
 	# ship sheet (QA at 1280 x 720).
+	# Two rows (G v0.14: "very confusing"): the everyday tools always, the
+	# rest under MORE TOOLS. Both wrap on small screens.
+	var tcol := VBoxContainer.new()
+	tcol.add_theme_constant_override("separation", 4)
+	top.add_child(tcol)
 	var tbox := HFlowContainer.new()
-	tbox.add_theme_constant_override("separation", 6)
-	top.add_child(tbox)
+	tcol.add_child(tbox)
+	_more_row = HFlowContainer.new()
+	_more_row.visible = more_tools
+	tcol.add_child(_more_row)
+	# Decks: where you build, said in words, with plain up / down buttons.
+	var dn := Button.new()
+	dn.text = "Deck down (Q)"
+	dn.tooltip_text = "Build one deck lower."
+	dn.pressed.connect(func(): _set_layer(layer - 1); _say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck you see below shows through, shaded."]))
+	tbox.add_child(dn)
+	_deck_title = Label.new()
+	_deck_title.add_theme_color_override("font_color", Color(0.95, 0.9, 0.5))
+	_deck_title.tooltip_text = "The deck you are building on. Deck 0 is the crew deck; ships can grow up and down."
+	tbox.add_child(_deck_title)
+	var up := Button.new()
+	up.text = "Deck up (E)"
+	up.tooltip_text = "Build one deck higher: stack parts on top of the ship."
+	_deck_up_btn = up
+	up.pressed.connect(func(): _set_layer(layer + 1); _say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck below shows through, shaded: build on top of it. Ladders join decks by themselves."]))
+	tbox.add_child(up)
+	_deck_buttons = HBoxContainer.new()
+	tbox.add_child(_deck_buttons)
+	_layer_label = Label.new()
+	_layer_label.visible = false
+	tbox.add_child(_layer_label)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(8, 0)
+	tbox.add_child(gap)
+	_mirror_box = _check(tbox, "Mirror (M)", mirror, func(on): mirror = on; _rebuild(); _say("Mirror on: everything you place gets a copy on the other side." if on else "Mirror off: parts go only where you click."))
+	_mirror_box.tooltip_text = "Mirror left / right: everything you place gets a copy on the other side."
+	_door_box = _check(tbox, "Door tool (D)", door_mode, func(on):
+		door_mode = on
+		_hover_door = null
+		_say("Door tool: click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
+	_door_box.tooltip_text = "Doors are built and paid, as in Cosmoteer: crew, air and fire pass between rooms only through a door. Corridor cells join each other freely. Auto doors add them for you."
+	var ub := Button.new()
+	ub.text = "Undo"
+	ub.tooltip_text = "Undo (Ctrl+Z)"
+	ub.pressed.connect(_do_undo)
+	tbox.add_child(ub)
+	var rb := Button.new()
+	rb.text = "Redo"
+	rb.tooltip_text = "Redo (Ctrl+Y)"
+	rb.pressed.connect(_do_redo)
+	tbox.add_child(rb)
+	_more_btn = Button.new()
+	_more_btn.toggle_mode = true
+	_more_btn.button_pressed = more_tools
+	_more_btn.text = "More tools"
+	_more_btn.tooltip_text = "Front and side sheets, 3D building, ghosts, skin, front/back mirror, walk times."
+	_more_btn.toggled.connect(func(on): more_tools = on; _more_row.visible = on; _relayout.call_deferred())
+	tbox.add_child(_more_btn)
+	var learn := Button.new()
+	learn.text = "Learn"
+	learn.tooltip_text = "A 3-minute guided build: the parts every ship needs, step by step."
+	learn.add_theme_color_override("font_color", Color("8ccbff"))
+	learn.pressed.connect(func(): _start_guide())
+	tbox.add_child(learn)
 	for i in 3:
 		var vb := Button.new()
 		vb.text = VIEW_NAMES[i]
@@ -1951,26 +2110,11 @@ func _build_ui() -> void:
 		vb.focus_mode = Control.FOCUS_NONE
 		vb.tooltip_text = ["Top-down sheet, one deck at a time", "Front/back sheet: one row across the ship, decks stacked", "Left/right sheet: one column along the ship, decks stacked"][i] + "  (V cycles)"
 		vb.pressed.connect(_set_view.bind(i))
-		tbox.add_child(vb)
+		_more_row.add_child(vb)
 		_view_buttons.append(vb)
-	var dl := Label.new()
-	dl.text = "DECK"
-	dl.add_theme_font_size_override("font_size", 12)
-	dl.modulate = Color(0.55, 0.75, 1.0, 0.8)
-	tbox.add_child(dl)
-	_deck_buttons = HBoxContainer.new()
-	tbox.add_child(_deck_buttons)
-	_layer_label = Label.new()
-	_layer_label.visible = false
-	tbox.add_child(_layer_label)
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tbox.add_child(gap)
-	_mirror_box = _check(tbox, "L|R (M)", mirror, func(on): mirror = on; _rebuild())
-	_mirror_box.tooltip_text = "Mirror left / right: everything you place gets a copy on the other side."
-	_mirror_fb_box = _check(tbox, "F|B (N)", mirror_fb, func(on): mirror_fb = on; _rebuild())
+	_mirror_fb_box = _check(_more_row, "Mirror F|B (N)", mirror_fb, func(on): mirror_fb = on; _rebuild())
 	_mirror_fb_box.tooltip_text = "Mirror front / back. With left / right on too: 4-way."
-	_auto_box = _check(tbox, "Skin (K)", auto_skin, func(on):
+	_auto_box = _check(_more_row, "Skin (K)", auto_skin, func(on):
 		_snapshot()
 		auto_skin = on
 		if on:
@@ -1978,26 +2122,37 @@ func _build_ui() -> void:
 		_reskin()
 		_rebuild())
 	_auto_box.tooltip_text = "Lays armour around what you build and fills enclosed gaps with corridor. Clear a skin cell to keep it open; place a part on it to replace it."
-	_ghost_box = _check(tbox, "Ghost (G)", ghost_brush, func(on): ghost_brush = on)
+	_auto_door_box = _check(_more_row, "Auto doors (O)", auto_doors, func(on):
+		_snapshot()
+		auto_doors = on
+		if on:
+			_door_off.clear()
+		_redoor()
+		_rebuild())
+	_auto_door_box.tooltip_text = "Adds the fewest doors that let crew walk from the helm to every room as you build. Doors you remove stay removed."
+	_ghost_box = _check(_more_row, "Ghost (G)", ghost_brush, func(on): ghost_brush = on; _say("Ghost on: new parts are planned only; your crew builds them later with R." if on else "Ghost off: parts are built for real."))
 	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. The crew builds them in the field with R."
-	_b3_box = _check(tbox, "3D build (B)", build3d, _set_build3d)
+	_b3_box = _check(_more_row, "3D build (B)", build3d, _set_build3d)
 	_b3_box.tooltip_text = "Swap the grid for a big 3D view and build on the deck slice with the mouse. Decks above are cut away, the deck below is dimmed."
-	_attach_box = _check(tbox, "Attach (X)", attach3d, func(on):
+	_attach_box = _check(_more_row, "Attach (X)", attach3d, func(on):
 		attach3d = on
 		if on and not build3d:
 			_b3_box.button_pressed = true
 		_rebuild()
 		_say("Attach: in 3D, click any face of the ship to build on the cell next to it, any deck. Right-click removes the part you point at." if on else "Attach off: 3D build places on the deck slice."))
 	_attach_box.tooltip_text = "3D attach mode: parts snap onto the face you click, like bricks. Works on every deck at once."
-	_all_box = _check(tbox, "All (H)", show_all, func(on): show_all = on; _rebuild())
+	_all_box = _check(_more_row, "All decks (H)", show_all, func(on): show_all = on; _rebuild())
 	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
-	# The top bar holds a lot: smaller type keeps it on one line on 1600 px.
-	tbox.add_theme_constant_override("h_separation", 3)
-	tbox.add_theme_constant_override("v_separation", 3)
-	tbox.minimum_size_changed.connect(func(): _relayout.call_deferred())
-	for c in tbox.get_children():
-		if c is Button or c is Label:
-			c.add_theme_font_size_override("font_size", 13)
+	_times_box = _check(_more_row, "Walk times", show_times, func(on): show_times = on)
+	_times_box.tooltip_text = "Seconds a crew member walks from the cockpit to each station."
+	for row in [tbox, _more_row]:
+		row.add_theme_constant_override("h_separation", 3)
+		row.add_theme_constant_override("v_separation", 3)
+		row.minimum_size_changed.connect(func(): _relayout.call_deferred())
+		for c in row.get_children():
+			if c is Button or c is Label:
+				c.add_theme_font_size_override("font_size", 13)
+	_deck_title.add_theme_font_size_override("font_size", 14)
 	_deck_buttons.add_theme_constant_override("separation", 2)
 
 	# Centre: the grid editor.
@@ -2130,10 +2285,25 @@ func _build_ui() -> void:
 	_checks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_checks.custom_minimum_size = Vector2(300, 0)
 	_checks.add_theme_font_size_override("normal_font_size", 13)
+	_checks.add_theme_font_size_override("bold_font_size", 13)
+	_checks.meta_underlined = false
+	_checks.meta_clicked.connect(_on_check_meta)
+	_checks.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_must = Control.new()
+	_must.custom_minimum_size = Vector2(300, 22)
+	_must.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_must.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_must.draw.connect(_draw_musts)
+	_must.resized.connect(_must.queue_redraw)
+	rbox.add_child(_must)
 	rbox.add_child(_checks)
-	var at_paint := paint_title.get_index()
-	rbox.move_child(checks_title, at_paint)
-	rbox.move_child(_checks, at_paint + 1)
+	# CHECKS right under the class line: while building they matter most,
+	# and every entry with its Fix link must show without scrolling on a
+	# 1366x768 laptop (QA builder-learn #6, #8). Stats and paint follow.
+	var at_checks := crow.get_index() + 1
+	rbox.move_child(checks_title, at_checks)
+	rbox.move_child(_must, at_checks + 1)
+	rbox.move_child(_checks, at_checks + 2)
 
 	# Bottom bar.
 	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -2174,7 +2344,8 @@ func _build_ui() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bbox.add_child(spacer)
 	var vs := Label.new()
-	vs.text = "vs"
+	vs.text = "Test flight vs"
+	vs.tooltip_text = "The ship you fly against in TEST FLIGHT"
 	bbox.add_child(vs)
 	_enemy_pick = OptionButton.new()
 	_enemy_pick.custom_minimum_size = Vector2(150, 0)
@@ -2187,6 +2358,7 @@ func _build_ui() -> void:
 	tb.text = "  TEST FLIGHT  (T)  "
 	tb.add_theme_color_override("font_color", WARN)
 	tb.pressed.connect(_test)
+	_test_btn = tb
 	bbox.add_child(tb)
 	_button(bbox, "Menu", func(): get_tree().change_scene_to_file(MENU))
 	_refresh_lists()
@@ -2297,7 +2469,7 @@ func _set_category(i: int) -> void:
 		b.text = ("%s %s" % [str((j + 1) % 10) if j < 10 else "", _pname(t)]).strip_edges()
 		b.clip_text = true
 		b.add_theme_font_size_override("font_size", 11)
-		b.add_theme_color_override("font_color", Defs.MODULES[t].color.lightened(0.35))
+		b.add_theme_color_override("font_color", Color(0.88, 0.91, 0.96))
 		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 		b.pressed.connect(_set_tool.bind(t))
 		b.focus_mode = Control.FOCUS_NONE
@@ -2342,6 +2514,13 @@ func _set_tool(t: String) -> void:
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
+	# Seat and facing rows only for the parts that use them.
+	var gun := DesignLib.is_weapon(t)
+	if _seat_row:
+		_seat_title.visible = gun
+		_seat_row.visible = gun
+		_facing_title.visible = _faces(t)
+		_facing_row.visible = _faces(t)
 	if _arcs:
 		_draw_arcs()
 	_say(_pname(t) + ": " + Keybinds.fmt(PART_HELP.get(t, "")))
@@ -2366,6 +2545,8 @@ func _set_facing(f: String) -> void:
 func _set_layer(l: int) -> void:
 	layer = clampi(l, -MAX_BOUNDS.y, MAX_BOUNDS.y)
 	_layer_label.text = "Deck %d%s" % [layer, "  (crew)" if layer == 0 else ""]
+	if _deck_title:
+		_deck_title.text = "  Building on DECK %s%s  " % [("+%d" % layer) if layer > 0 else str(layer), " (crew deck)" if layer == 0 else (" (above)" if layer > 0 else " (below)")]
 	_place_camera()
 	_rebuild()
 	if _side:
@@ -2438,6 +2619,7 @@ func _count(n: int, one: String, many := "") -> String:
 
 
 func _say(t: String) -> void:
+	_ed_dirty = true
 	if _status:
 		_status.text = t
 		_relayout()
@@ -2456,7 +2638,15 @@ func _design() -> Dictionary:
 		"doors": Doorways.to_list(dk)})
 
 
+## Ship info and checks are rebuilt once per frame at most (drag-painting
+## a big ship used to run every check per cell: builder lag, G v0.14).
 func _refresh_info() -> void:
+	_info_dirty = true
+
+
+func _refresh_info_now() -> void:
+	_info_dirty = false
+	_ed_dirty = true
 	if _stats == null:
 		return
 	var d := _design()
@@ -2473,7 +2663,12 @@ func _refresh_info() -> void:
 	_class_bar.min_value = prev_at
 	_class_bar.max_value = next_at if next_at > 0.0 else maxf(st.class_score, prev_at + 1.0)
 	_class_bar.value = st.class_score
-	_class_note.text = "Class score %d: power %d/min x %s + Command Points %d.  %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
+	# Plain words first; the formula is in the tooltip (QA builder-learn #14).
+	var nxt := str(st.class_hint).trim_prefix("next: ")
+	_class_note.text = "Size %d, from the power it uses and the Command Points it needs.%s" % [st.class_score,
+		(" A %s from size %s." % [nxt.get_slice(" at ", 0), nxt.get_slice(" at ", 1)]) if nxt != "" else ""]
+	_class_note.tooltip_text = "Size score %d = power %d/min x %s + Command Points %d. %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
+	_class_note.mouse_filter = Control.MOUSE_FILTER_PASS
 	_set_bar("speed", st.top_speed, 50.0, "%.0f m/s" % st.top_speed)
 	_set_bar("turn", st.turn_deg, 100.0, "%.0f deg/s" % st.turn_deg)
 	_set_bar("shield", st.shield, 3000.0, "%d HP, %d arcs" % [st.shield, st.count.get("shield", 0)])
@@ -2491,17 +2686,14 @@ func _refresh_info() -> void:
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
 	_cp_bar.modulate = WARN if st.cp_cost <= st.cp_supply else BAD_COLOR
-	var lines := []
-	for e in ck.errors:
-		lines.append("[color=#%s]X  %s[/color]" % [ERR.to_html(false), e])
-	for w in ck.warnings:
-		if not w.begins_with("Command Points"):
-			lines.append("[color=#%s]!  %s[/color]" % [WARN.to_html(false), w])
-	if lines.is_empty():
-		lines.append("[color=#8ccbff]Ready to fly.[/color]")
-	if lines.size() > 7:
-		lines = lines.slice(0, 7) + ["[color=#9aa6b8]... and %d more[/color]" % (lines.size() - 7)]
-	_checks.text = "\n".join(lines)
+	_issues = ck.issues
+	_musts = DesignLib.must_haves(d.cells, _issues)
+	if _focus_issue >= _issues.size():
+		_focus_issue = -1
+	if _must:
+		_must.queue_redraw()
+	_fill_checks()
+	_refresh_decks()
 
 
 # --- The grid editor (Cosmoteer style, top-down, front up) ---------------------------
@@ -2637,9 +2829,18 @@ func _refresh_decks() -> void:
 				used = true
 				break
 		b.modulate = Color(1, 1, 1, 1.0 if used or b.get_meta("deck") == layer else 0.5)
+		var y: int = b.get_meta("deck")
+		var probs := 0
+		for it in _issues:
+			if it.cells.any(func(q): return q is Vector3i and q.y == y):
+				probs += 1
+		# Plain words, not a bare "!1" (QA builder-learn recheck).
+		b.text = (("+%d" % y) if y > 0 else ("0" if y == 0 else str(y))) + (": %s" % _count(probs, "mark") if probs > 0 and y != layer else "")
+		b.tooltip_text = "Deck %d%s%s" % [y, " (the crew deck)" if y == 0 else "", ("\n%d problem(s) marked on this deck" % probs) if probs > 0 else ""]
 
 
 func _editor_input(event: InputEvent) -> void:
+	_ed_dirty = true
 	if event is InputEventMouseMotion:
 		if _ed_drag == 3:
 			_ed_pan += event.relative
@@ -2704,7 +2905,16 @@ func _cell_rect(p: Vector3i, sz := Vector3i.ONE) -> Rect2:
 	return Rect2(o + (Vector2(p.x, p.z) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.x, sz.z) * _ed_cs)
 
 
+var _draw_us := 0
+
+
 func _draw_editor() -> void:
+	var t0 := Time.get_ticks_usec()
+	_draw_editor_now()
+	_draw_us += Time.get_ticks_usec() - t0
+
+
+func _draw_editor_now() -> void:
 	if view_axis != 0:
 		_draw_sheet()
 		return
@@ -2779,10 +2989,11 @@ func _draw_editor() -> void:
 		_draw_part(a, e, sz, 1.0)
 
 	if interior_view:
-		BuilderInterior.draw(_ed, _layout().list, layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors)
+		BuilderInterior.draw(_ed, _layout().list, layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors, _analysis(), show_times)
 	else:
 		_draw_doors()
 	_draw_storage_rooms()
+	_draw_issues()
 
 	# Clear zones: thruster exhaust and pilot lines of fire, so you see what
 	# must stay open.
@@ -2856,6 +3067,24 @@ func _draw_editor() -> void:
 				ed.draw_string(fnt, r.position + Vector2(0, -4), "not attached", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hc)
 			else:
 				ed.draw_rect(r, hc, false, 2.0)
+		# What you hold, at the cursor (G: "knowing what is going on").
+		if not _owner.has(_hover) or _why_not(_hover, sz, f) != "":
+			var hr := _cell_rect(_hover, sz)
+			var hn: String = _pname(tool) + ("  (ghost)" if ghost_brush else "") + (("  -  " + DesignLib.SEAT_NAMES.get(seat, "").to_lower()) if DesignLib.is_weapon(tool) else "")
+			var hp := hr.position + Vector2(hr.size.x + 6, 12)
+			var hw := ThemeDB.fallback_font.get_string_size(hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			if hp.x + hw > ed.size.x - 6.0:
+				hp.x = hr.position.x - hw - 6.0
+			ed.draw_string_outline(ThemeDB.fallback_font, hp, hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
+			ed.draw_string(ThemeDB.fallback_font, hp, hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+		var why := _why_not(_hover, sz, f)
+		if why != "":
+			var r0 := _cell_rect(_hover, sz)
+			var wfont := ThemeDB.fallback_font
+			var wp := r0.position + Vector2(0, r0.size.y + 15)
+			wp.x = clampf(wp.x, 6.0, maxf(6.0, ed.size.x - wfont.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x - 8.0))
+			ed.draw_string_outline(wfont, wp, why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
+			ed.draw_string(wfont, wp, why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BAD_COLOR.lightened(0.35))
 		if _owner.has(_hover):
 			ed.draw_rect(_cell_rect(_owner[_hover], DesignLib.footprint(cells[_owner[_hover]][0], cells[_owner[_hover]][3])), Color(1, 1, 1, 0.5), false, 1.0)
 	if _rect_from != null and _hover_ok:
@@ -2864,19 +3093,64 @@ func _draw_editor() -> void:
 		var rr := r0.merge(r1)
 		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
-	# What is under the cursor.
-	if _hover_ok and _owner.has(_hover):
-		var he: Array = cells[_owner[_hover]]
-		var txt := _pname(he[0])
-		if DesignLib.is_weapon(he[0]):
-			txt += "  (" + DesignLib.SEAT_NAMES.get(he[1], "") + ")"
-		if he[4]:
-			txt += "  ghost"
-		elif _auto.has(_owner[_hover]):
-			txt += "  (auto skin)"
-		ed.draw_string(font, Vector2(10, 22), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
+	# What is under the cursor: a boxed tooltip beside the cursor, wrapped,
+	# so it never covers the marks' own labels at the top of the grid and
+	# is never cut mid-sentence (QA builder-learn #7, #10).
+	if _hover_ok:
+		var tips := []
+		if _owner.has(_hover):
+			var he: Array = cells[_owner[_hover]]
+			var txt := _pname(he[0])
+			if DesignLib.is_weapon(he[0]):
+				txt += "  (" + DesignLib.SEAT_NAMES.get(he[1], "") + ")"
+			if he[4]:
+				txt += "  ghost"
+			elif _auto.has(_owner[_hover]):
+				txt += "  (auto skin)"
+			var help: String = Keybinds.fmt(PART_HELP.get(he[0], "")).get_slice(". ", 0).trim_suffix(".")
+			if help != "":
+				txt += ": " + help + "."
+			tips.append([txt, Color(1, 1, 1, 0.92)])
+		var hi := _issue_at(_hover)
+		if hi >= 0:
+			var it: Dictionary = _issues[hi]
+			tips.append(["%d %s: %s" % [_issue_number(hi), it.tag, it.text], ERR if it.sev == DesignLib.STOP else WARN])
+		if not tips.is_empty():
+			var tw := minf(280.0, ed.size.x - 30.0)
+			var hs := []
+			var th := 8.0
+			for tp in tips:
+				var sz := font.get_multiline_string_size(tp[0], HORIZONTAL_ALIGNMENT_LEFT, tw, 13)
+				hs.append(sz.y)
+				th += sz.y + 4.0
+			# Beside the hovered part (or cell), never on top of it, so arrows
+			# and nozzles it describes stay visible (QA recheck).
+			var m := ed.get_local_mouse_position()
+			var pr := Rect2(m, Vector2.ONE)
+			if _owner.has(_hover):
+				var ho: Vector3i = _owner[_hover]
+				pr = _cell_rect(ho, DesignLib.footprint(cells[ho][0], cells[ho][3]))
+			else:
+				pr = _cell_rect(_hover)
+			# Left of the part: the held part's own label sits to its right.
+			var pos := Vector2(pr.position.x - tw - 22.0, pr.position.y)
+			if pos.x < 4.0:
+				pos.x = pr.end.x + 10.0
+			if pos.x + tw + 16.0 > ed.size.x:
+				pos = Vector2(m.x - (tw + 12.0) * 0.5, pr.end.y + 8.0)
+				if pos.y + th > ed.size.y - 40.0:
+					pos.y = pr.position.y - th - 8.0
+			pos = pos.clamp(Vector2(4, 4), ed.size - Vector2(tw + 16.0, th + 4.0))
+			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.02, 0.03, 0.05, 0.92))
+			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.45, 0.65, 1.0, 0.5), false, 1.0)
+			var y := pos.y + 4.0 + font.get_ascent(13)
+			for ti in tips.size():
+				ed.draw_multiline_string(font, Vector2(pos.x + 6.0, y), tips[ti][0], HORIZONTAL_ALIGNMENT_LEFT, tw, 13, -1, tips[ti][1])
+				y += hs[ti] + 4.0
+	if _guide:
+		_guide.draw_grid(ed)
 	# Key legend.
-	var legend := ("DOORS: LMB door on an edge, or deck hatch in a room's middle   RMB remove   D back to parts" if door_mode else "LMB place   RMB remove   E / Q deck up / down   B build in 3D   I inside   D doors   Shift+drag fill   MMB pan   Wheel zoom   R turn   F facing   Ctrl+Z/Y undo")
+	var legend := ("DOOR TOOL: left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else "Left-click place   Right-click remove   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it")
 	# Wrapped at the key groups so narrow screens never cut a word.
 	var lines := [""]
 	for part in legend.split("   "):
@@ -2889,16 +3163,77 @@ func _draw_editor() -> void:
 		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
-	# Neighbour decks key, top right: what the ghosts are.
-	var kx := ed.size.x - 230.0
-	ed.draw_rect(Rect2(kx - 10, 8, 222, 66), Color(0.02, 0.03, 0.05, 0.85))
-	ed.draw_rect(Rect2(kx - 10, 8, 222, 66), Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
-	ed.draw_rect(Rect2(kx, 18, 22, 16), Color(below_col, 0.5))
-	ed.draw_rect(Rect2(kx, 18, 22, 16), Color(0.7, 0.8, 1.0), false, 1.0)
-	ed.draw_string(font, Vector2(kx + 32, 32), "deck %d below  (Q)" % (layer - 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.75, 0.85, 1.0, 1.0))
-	ed.draw_dashed_line(Vector2(kx, 54), Vector2(kx + 22, 54), above_col, 2.5, 4.0)
-	ed.draw_dashed_line(Vector2(kx, 48), Vector2(kx + 22, 48), above_col, 2.5, 4.0)
-	ed.draw_string(font, Vector2(kx + 32, 58), "deck %d above  (E)" % (layer + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.9, 0.5, 1.0))
+	# Neighbour decks key, top right: what the ghosts are (hidden under the
+	# Build School card).
+	if _hover_y() > 0.0:
+		return
+	# Legend: what every kind of line and mark on the grid means.
+	var rows := [
+		["below", "deck %d below, shaded  (Q)" % (layer - 1)],
+		["above", "deck %d above, dashed  (E)" % (layer + 1)],
+		["walk", "crew walk routes"],
+		["door", "door (Doors tool: D)"],
+		["stop", "must fix: hatched"],
+		["advice", "advice: dashed"],
+	]
+	if not interior_view:
+		rows.remove_at(2)
+	var kw := 232.0
+	var kh := 12.0 + rows.size() * 21.0
+	# Never over the ship or its marks (QA builder-learn #5): top right, else
+	# top left, else a small KEY tab that opens while the mouse is on it.
+	var ship := Rect2()
+	for p in _owner:
+		if p.y == layer:
+			var r := _cell_rect(p)
+			ship = r if ship.size == Vector2.ZERO else ship.merge(r)
+	ship = ship.grow_individual(24, 34, 70, 10)   # mark labels sit above-right
+	var spots := [Rect2(ed.size.x - kw - 14.0, 8, kw, kh), Rect2(8, 8, kw, kh)]
+	var key_r := Rect2()
+	for r: Rect2 in spots:
+		if ship.size == Vector2.ZERO or not r.intersects(ship):
+			key_r = r
+			break
+	if key_r.size == Vector2.ZERO:
+		var tab := Rect2(ed.size.x - 74.0, 8, 66, 24)
+		if not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and spots[0].has_point(ed.get_local_mouse_position())):
+			_key_open = false
+			ed.draw_rect(tab, Color(0.02, 0.03, 0.05, 0.85))
+			ed.draw_rect(tab, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
+			ed.draw_string(font, tab.position + Vector2(10, 17), "KEY  ?", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
+			return
+		_key_open = true
+		key_r = spots[0]
+	var kx := key_r.position.x + 10.0
+	ed.draw_rect(key_r, Color(0.02, 0.03, 0.05, 0.85))
+	ed.draw_rect(key_r, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
+	for ri in rows.size():
+		var y := key_r.position.y + 8.0 + ri * 21.0
+		var sw := Rect2(kx, y, 22, 14)
+		match rows[ri][0]:
+			"below":
+				ed.draw_rect(sw, Color(below_col, 0.5))
+				ed.draw_rect(sw, Color(0.7, 0.8, 1.0), false, 1.0)
+			"above":
+				ed.draw_dashed_line(Vector2(kx, y + 4), Vector2(kx + 22, y + 4), above_col, 2.5, 4.0)
+				ed.draw_dashed_line(Vector2(kx, y + 10), Vector2(kx + 22, y + 10), above_col, 2.5, 4.0)
+			"walk":
+				ed.draw_line(Vector2(kx, y + 7), Vector2(kx + 22, y + 7), BuilderInterior.ROUTE_COL, 3.0)
+				ed.draw_circle(Vector2(kx + 22, y + 7), 3.5, BuilderInterior.STATION_COL)
+			"door":
+				ed.draw_line(Vector2(kx + 11, y), Vector2(kx + 11, y + 14), WALL_LINE, 3.0)
+				ed.draw_rect(Rect2(kx + 8, y + 3, 6, 8), DOOR_COLOR)
+			"stop":
+				ed.draw_rect(sw, Color(0, 0, 0, 0.5))
+				_hatch(sw, Color(BAD_COLOR, 0.8))
+				ed.draw_rect(sw, BAD_COLOR, false, 2.0)
+			"advice":
+				var cn := [sw.position, sw.position + Vector2(sw.size.x, 0), sw.end, sw.position + Vector2(0, sw.size.y)]
+				for ci in 4:
+					ed.draw_dashed_line(cn[ci], cn[(ci + 1) % 4], WARN, 1.5, 4.0)
+			"deck":
+				ed.draw_string(font, Vector2(kx, y + 12), "!2", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ERR)
+		ed.draw_string(font, Vector2(kx + 32, y + 12), rows[ri][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
 
 
 ## Front and side sheets: the ship cut along one row or column of cells,
@@ -3281,6 +3616,14 @@ func _load(n: String) -> void:
 	_say("Loaded %s. %s" % [n, note])
 
 
+## The design list shows the new, unsaved ship instead of the last preset
+## loaded (QA builder-learn #2: "Ranger" while building "My first ship").
+func _unsaved_pick() -> void:
+	if _load_pick:
+		_load_pick.select(-1)
+		_load_pick.text = "%s (new)" % design_name
+
+
 func _new() -> void:
 	_snapshot()
 	cells.clear()
@@ -3297,6 +3640,7 @@ func _new() -> void:
 	design_name = "My ship"
 	note = ""
 	_name_edit.text = design_name
+	_unsaved_pick()
 	_set_layer(0)
 	_say("New ship: a helm, a reactor and a thruster. Build around them; the skin follows.")
 
@@ -3346,10 +3690,14 @@ func _paste_code() -> void:
 	_say("Pasted %s. Save it to keep it." % d.name)
 
 
-func _test() -> void:
+## TEST FLIGHT. Nothing is ever blocked (G: warn only), but serious
+## problems are shown once more with "Fly anyway".
+func _test(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
-	if not ck.errors.is_empty():
-		_say("Fix first: " + ck.errors[0])
+	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
+	if not stops.is_empty() and not anyway:
+		_issues = ck.issues
+		_ask_fly(stops)
 		return
 	if not _save():
 		return
@@ -3361,6 +3709,31 @@ func _test() -> void:
 	Net.settings.builder_design = design_name
 	Net.session_started.connect(func(): get_tree().change_scene_to_file.call_deferred(ARENA), CONNECT_ONE_SHOT)
 	Net.start_offline()
+
+
+var _fly_dlg: ConfirmationDialog
+
+
+func _ask_fly(stops: Array) -> void:
+	if _fly_dlg == null:
+		_fly_dlg = ConfirmationDialog.new()
+		_fly_dlg.title = "This ship has problems"
+		_fly_dlg.ok_button_text = "Fly anyway"
+		_fly_dlg.cancel_button_text = "Show me"
+		_fly_dlg.theme = _theme()
+		_fly_dlg.confirmed.connect(func(): _test(true))
+		_fly_dlg.canceled.connect(func(): if not _issues.is_empty(): _goto_issue(0))
+		add_child(_fly_dlg)
+	var lines := []
+	for it in stops.slice(0, 5):
+		lines.append("%d  %s: %s" % [_issues.find(it) + 1, it.tag, it.text])
+	if stops.size() > 5:
+		lines.append("... and %d more" % (stops.size() - 5))
+	_fly_dlg.dialog_text = "\n\n".join(lines)
+	_fly_dlg.dialog_autowrap = true
+	_fly_dlg.min_size = Vector2i(560, 0)
+	_fly_dlg.popup_centered()
+	_sfx("build_invalid")
 
 
 func _screenshot(path: String) -> void:
@@ -3708,8 +4081,8 @@ func _selftest_doors(fails: Array) -> void:
 	if doors.has(k):
 		fails.append("right click in door mode did not remove the door (hover %s)" % [_hover_door])
 	var warned := false
-	for w in DesignLib.check(_design()).warnings:
-		warned = warned or "can't be reached" in w
+	for it in DesignLib.check(_design()).issues:
+		warned = warned or it.kind == "no_door"
 	if not warned:
 		fails.append("no warning for a room nobody can reach")
 	_click(edge, MOUSE_BUTTON_LEFT)
@@ -3730,7 +4103,46 @@ func _selftest_doors(fails: Array) -> void:
 	if not live.door_set.has(k):
 		fails.append("a live ship did not get the design's doors")
 	live.free()
+	await _selftest_checks(fails)
+	print("BUILDER CHECKS %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+## Check marks: a new ship lacks a hatch (blocking, with a spot), Fix adds
+## it where crew can reach; doors taken away mark the cut-off rooms and Fix
+## brings them back; every preset is free of blocking problems.
+func _selftest_checks(fails: Array) -> void:
+	_new()
+	_refresh_info_now()
+	var hi := _issues.map(func(it): return it.kind).find("no_hatch")
+	if hi < 0 or _issues[hi].fix.is_empty():
+		fails.append("a new ship shows no 'no hatch' mark with a fix: %s" % [_issues.map(func(it): return it.kind)])
+	else:
+		_fix_issue(hi)
+		await get_tree().process_frame
+		var kinds: Array = _issues.map(func(it): return it.kind)
+		if "no_hatch" in kinds or "no_door" in kinds or not cells.values().any(func(e): return e[0] == "hatch"):
+			fails.append("hatch fix did not leave a reachable hatch: %s" % [kinds])
+	auto_doors = false
+	doors.clear()
+	_rebuild()
+	_refresh_info_now()
+	var di := _issues.map(func(it): return it.kind).find("no_door")
+	if di < 0 or _issues[di].cells.is_empty() or not _issues[di].fix.has("doors"):
+		fails.append("doors gone but no located 'no door' mark with a fix")
+	else:
+		_goto_issue(di)
+		if _focus_issue != di:
+			fails.append("clicking a problem did not focus it")
+		_fix_issue(di)
+		await get_tree().process_frame
+		if _issues.any(func(it): return it.kind in ["no_door", "sealed"]):
+			fails.append("door fix left rooms nobody can reach")
+	auto_doors = true
+	for n in DesignLib.names():
+		for it in DesignLib.check(DesignLib.get_design(n)).issues:
+			if it.kind in ["no_hatch", "no_door", "sealed", "loose", "no_brain"]:
+				fails.append("preset %s: %s" % [n, it.text])
 
 
 func _click(pos: Vector2, button: MouseButton) -> void:
@@ -3745,3 +4157,341 @@ func _click(pos: Vector2, button: MouseButton) -> void:
 		e.position = pos
 		e.global_position = pos
 		get_viewport().push_input(e)
+
+
+# --- Ship check marks (what is missing and where) ----------------------------------
+
+## Floor plan + routes for the inside view, cached until the parts or the
+## doors change (it used to run every frame).
+func _analysis() -> Dictionary:
+	var k := "%d|%d" % [_rev, doors.hash()]
+	if k != _ana_key:
+		_ana_key = k
+		_ana = BuilderInterior.analyse(_layout().list, doors)
+	return _ana
+
+
+## Badge shapes, so the kind of problem never rests on colour alone (G is
+## deutan/protan): STOP = octagon, ADVICE = triangle.
+func _shape_points(stop: bool, c: Vector2, r: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	if stop:
+		for i in 8:
+			var a := TAU * (i + 0.5) / 8.0
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+	else:
+		for i in 3:
+			var a := -PI * 0.5 + TAU * i / 3.0
+			pts.append(c + Vector2(cos(a), sin(a)) * r * 1.15 + Vector2(0, r * 0.18))
+	return pts
+
+
+func _shape_texture(stop: bool) -> Texture2D:
+	var key := "stop" if stop else "advice"
+	if _shape_tex.has(key):
+		return _shape_tex[key]
+	var n := 32
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var poly := _shape_points(stop, Vector2(n, n) * 0.5, n * 0.46)
+	var col := BAD_COLOR if stop else WARN
+	for y in n:
+		for x in n:
+			if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), poly):
+				img.set_pixel(x, y, col)
+	# White bar (stop) / mark (advice) in the middle.
+	for y in range(int(n * 0.28), int(n * 0.62)):
+		for x in range(int(n * 0.44), int(n * 0.56)):
+			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
+	for y in range(int(n * 0.68), int(n * 0.78)):
+		for x in range(int(n * 0.44), int(n * 0.56)):
+			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
+	_shape_tex[key] = ImageTexture.create_from_image(img)
+	return _shape_tex[key]
+
+
+func _badge(c: Vector2, stop: bool, num: int, r: float) -> void:
+	var pts := _shape_points(stop, c, r)
+	_ed.draw_colored_polygon(pts, BAD_COLOR if stop else WARN)
+	pts.append(pts[0])
+	_ed.draw_polyline(pts, Color(0, 0, 0, 0.9), 2.0)
+	var font := ThemeDB.fallback_font
+	var fs := int(clampf(r * 1.15, 10, 18))
+	var t := str(num)
+	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_ed.draw_string(font, c + Vector2(-w * 0.5, fs * 0.36 + (r * 0.12 if not stop else 0.0)), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE if stop else Color(0.02, 0.03, 0.05))
+
+
+## Every problem on the deck you edit: the cells darkened and hatched (must
+## fix) or outlined (advice), a numbered badge in the shape of its kind and
+## two words saying what it is. The suggested hatch spot is a dashed hatch.
+func _draw_issues() -> void:
+	var font := ThemeDB.fallback_font
+	var cs := _ed_cs
+	for i in _issues.size():
+		var it: Dictionary = _issues[i]
+		var on: Array = it.cells.filter(func(q): return q is Vector3i and q.y == layer)
+		var focus: bool = i == _focus_issue and _focus_t > 0.0
+		var stop: bool = it.sev == DesignLib.STOP
+		var col: Color = BAD_COLOR if stop else WARN
+		if it.fix.has("doors"):
+			for k in it.fix.doors:
+				if Doorways.cells_of(k).any(func(q): return q.y == layer):
+					var pulse := (0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if focus or _guide != null and _guide.active() else 1.0
+					_draw_door_mark(k, Color(OK_COLOR, pulse), true)
+		if on.is_empty():
+			continue
+		var set := {}
+		for q in on:
+			set[q] = true
+		var box := Rect2()
+		for q: Vector3i in on:
+			var r := _cell_rect(q)
+			box = r if box.size == Vector2.ZERO else box.merge(r)
+			if it.kind == "no_hatch":
+				var ic: Texture2D = _icons.get("hatch")
+				if ic:
+					_ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.55))
+			elif stop:
+				_ed.draw_rect(r, Color(0, 0, 0, 0.5))
+				_hatch(r.grow(-1), Color(col, 0.75))
+			else:
+				_ed.draw_rect(r, Color(col, 0.12))
+			# Outline only where the marked area ends: one shape per problem.
+			for side in [[Vector3i(0, 0, -1), r.position, r.position + Vector2(r.size.x, 0)], [Vector3i(0, 0, 1), r.position + Vector2(0, r.size.y), r.end],
+					[Vector3i(-1, 0, 0), r.position, r.position + Vector2(0, r.size.y)], [Vector3i(1, 0, 0), r.position + Vector2(r.size.x, 0), r.end]]:
+				if set.has(q + side[0]):
+					continue
+				if stop and it.kind != "no_hatch":
+					_ed.draw_line(side[1], side[2], col, 2.5)
+				else:
+					_ed.draw_dashed_line(side[1], side[2], col, 2.0, 5.0)
+		if focus:
+			var g := 4.0 + 6.0 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012))
+			_ed.draw_rect(box.grow(g), Color.WHITE, false, 2.5)
+		# One badge per separate patch of marked cells, at its top-left cell.
+		var br := clampf(cs * 0.32, 8.0, 13.0)
+		var seen := {}
+		var labelled := false   # the tag once per problem, a badge per patch
+		for q0: Vector3i in on:
+			if seen.has(q0):
+				continue
+			var top := q0
+			var bottom := q0
+			var todo := [q0]
+			seen[q0] = true
+			while not todo.is_empty():
+				var t: Vector3i = todo.pop_back()
+				if t.z < top.z or (t.z == top.z and t.x < top.x):
+					top = t
+				if t.z > bottom.z or (t.z == bottom.z and t.x < bottom.x):
+					bottom = t
+				for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+					if set.has(t + dv) and not seen.has(t + dv):
+						seen[t + dv] = true
+						todo.append(t + dv)
+			var bc := _cell_rect(top).position + Vector2(br * 0.3, br * 0.3)
+			# Under the Build School card: badge and tag go below the patch.
+			if bc.y - br < _hover_y() + 2.0:
+				var rb := _cell_rect(bottom)
+				bc = Vector2(rb.position.x + br * 0.3, rb.end.y + br + 3.0)
+			_badge(bc, stop, i + 1, br)
+			if cs >= 12.0 and not labelled:
+				labelled = true
+				var fs := 12
+				var tp := bc + Vector2(br + 4, fs * 0.38)
+				_ed.draw_string_outline(font, tp, it.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
+				_ed.draw_string(font, tp, it.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.25))
+
+
+## The number a mark and its line in CHECKS share.
+func _issue_number(i: int) -> int:
+	return i + 1
+
+
+## The issue whose marked cells hold this cell, or -1.
+func _issue_at(p: Vector3i) -> int:
+	for i in _issues.size():
+		if p in _issues[i].cells:
+			return i
+	return -1
+
+
+## The CHECKS list: badge shape + number + two words, the sentence, and a
+## Fix link where one click solves it. Click a line to see the spot.
+func _fill_checks() -> void:
+	_checks.clear()
+	var shown := 0
+	for i in _issues.size():
+		var it: Dictionary = _issues[i]
+		if it.kind == "cp":
+			continue   # the Command Points bar already says it
+		if shown >= 8:
+			_checks.push_color(Color("9aa6b8"))
+			_checks.add_text("... and %d more\n" % (_issues.size() - i))
+			_checks.pop()
+			break
+		shown += 1
+		var stop: bool = it.sev == DesignLib.STOP
+		_checks.add_image(_shape_texture(stop), 15, 15)
+		_checks.push_meta("go:%d" % i)
+		_checks.push_color(ERR if stop else WARN)
+		_checks.push_bold()
+		_checks.add_text(" %d %s" % [i + 1, it.tag])
+		_checks.pop()
+		_checks.pop()
+		_checks.pop()   # leaves the "go" link: Fix gets its own
+		# Fix comes first, beside the tag, so a long sentence never pushes it
+		# out of sight (QA builder-learn #8).
+		if not it.fix.is_empty():
+			_checks.add_text("  ")
+			_checks.push_meta("fix:%d" % i)
+			_checks.push_color(Color("8ccbff"))
+			_checks.push_bold()
+			_checks.push_underline()
+			_checks.add_text("Fix")
+			_checks.pop()
+			_checks.pop()
+			_checks.pop()
+			_checks.pop()
+		_checks.push_meta("go:%d" % i)
+		_checks.push_color(Color(0.86, 0.9, 0.96))
+		_checks.add_text("  " + it.text)
+		_checks.pop()
+		_checks.pop()
+		if not it.cells.is_empty():
+			_checks.push_color(Color(0.6, 0.66, 0.75))
+			_checks.add_text("  (show)" if it.fix.is_empty() else "")
+			_checks.pop()
+		_checks.add_text("\n")
+	if shown == 0:
+		_checks.push_color(Color("8ccbff"))
+		_checks.add_text("Ready to fly: nothing missing.")
+		_checks.pop()
+
+
+func _on_check_meta(meta) -> void:
+	var m := str(meta)
+	var i := int(m.get_slice(":", 1))
+	if i < 0 or i >= _issues.size():
+		return
+	if m.begins_with("fix:"):
+		_fix_issue(i)
+	else:
+		_goto_issue(i)
+
+
+## Jump to a problem: its deck, the top view, centred, pulsing a moment.
+func _goto_issue(i: int) -> void:
+	var it: Dictionary = _issues[i]
+	_focus_issue = i
+	_focus_t = 2.5
+	var spots: Array = it.cells.duplicate()
+	if it.fix.has("doors"):
+		for k in it.fix.doors:
+			spots.append_array(Doorways.cells_of(k))
+	if spots.is_empty():
+		_say(it.text)
+		return
+	var p: Vector3i = spots[0]
+	if view_axis != 0:
+		_set_view(0)
+	if p.y != layer:
+		_set_layer(p.y)
+	var mid := Vector2.ZERO
+	for q in spots:
+		mid += _view_xy(q)
+	mid /= spots.size()
+	_ed_pan = -mid * _ed_cs
+	_cam_goal_target = _center(p, Vector3i.ONE)
+	_say(it.text)
+
+
+## One-click fix: the doors that let crew in, or the first (free) hatch.
+func _fix_issue(i: int) -> void:
+	var it: Dictionary = _issues[i]
+	if it.fix.is_empty():
+		_goto_issue(i)
+		return
+	_snapshot()
+	if it.fix.has("doors"):
+		for k in it.fix.doors:
+			_do_op({"op": "door", "k": k, "on": true})
+		_say("Added %s: crew can walk in now." % _count(it.fix.doors.size(), "door"))
+	elif it.fix.has("part"):
+		var spots: Array = [it.fix.at] + it.fix.get("also", [])
+		for q in spots:
+			_do_op({"op": "place", "at": q, "e": [str(it.fix.part), "", "", 0, false]})
+		if it.fix.part == "hatch":
+			_say("Added a %s on the hull, where crew can reach it." % _pname(str(it.fix.part)).to_lower())
+		else:
+			_say("Added %s at the marked spot%s." % [_count(spots.size(), _pname(str(it.fix.part)).to_lower()), "s" if spots.size() > 1 else ""])
+	_sfx("build_place")
+	_reskin()
+	_rebuild()
+	_refresh_info_now()
+
+
+## Must-have strip above the checks: a tick or a cross per thing every ship
+## needs (shape, not colour, tells which).
+func _draw_musts() -> void:
+	var font := ThemeDB.fallback_font
+	var x := 0.0
+	var y := 0.0
+	var h := 22.0
+	var fs := 12
+	for m in _musts:
+		var w := font.get_string_size(m[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 30.0
+		if x + w > _must.size.x and x > 0.0:
+			x = 0.0
+			y += h + 4.0
+		var r := Rect2(x, y, w, h)
+		var ok: bool = m[1]
+		var col: Color = Color("8ccbff") if ok else BAD_COLOR
+		_must.draw_rect(r, Color(col, 0.18) if ok else Color(0, 0, 0, 0.5))
+		_must.draw_rect(r, col, false, 1.5)
+		var c := Vector2(x + 11, y + h * 0.5)
+		if ok:
+			_must.draw_polyline(PackedVector2Array([c + Vector2(-5, 0), c + Vector2(-1.5, 4), c + Vector2(5, -4.5)]), col, 2.5)
+		else:
+			_must.draw_line(c + Vector2(-4.5, -4.5), c + Vector2(4.5, 4.5), col, 2.5)
+			_must.draw_line(c + Vector2(4.5, -4.5), c + Vector2(-4.5, 4.5), col, 2.5)
+		_must.draw_string(font, Vector2(x + 21, y + h * 0.5 + fs * 0.36), m[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.9, 0.93, 0.98) if ok else col.lightened(0.3))
+		x += w + 4.0
+	var need := y + h
+	if absf(_must.custom_minimum_size.y - need) > 0.5:
+		_must.custom_minimum_size.y = need
+
+
+## Room the Build School card takes at the top of the grid.
+func _hover_y() -> float:
+	return _guide.card_bottom() if _guide else 0.0
+
+
+func _start_guide() -> void:
+	if _guide == null:
+		_guide = load("res://scripts/builder/build_guide.gd").new()
+		_guide.b = self
+		_ui.add_child(_guide)
+	_guide.begin()
+
+
+## Dev: how long the builder takes on the loaded ship (lag, G v0.14):
+## checks, one placed part, and frame time. --builder=NAME --builder-bench.
+func _bench() -> void:
+	for i in 10:
+		await get_tree().process_frame
+	var t := Time.get_ticks_usec()
+	_refresh_info_now()
+	var t_check := (Time.get_ticks_usec() - t) / 1000.0
+	t = Time.get_ticks_usec()
+	_set_tool("hull")
+	_snapshot()
+	_paint_at(Vector3i(0, 0, -40), true)
+	var t_place := (Time.get_ticks_usec() - t) / 1000.0
+	t = Time.get_ticks_usec()
+	_draw_us = 0
+	for i in 60:
+		await get_tree().process_frame
+	var t_frame := (Time.get_ticks_usec() - t) / 60000.0
+	print("BUILDER BENCH %s: %d parts, check %.1f ms, place %.1f ms, frame %.1f ms (grid drawing %.1f ms)" % [design_name, cells.size(), t_check, t_place, t_frame, _draw_us / 60000.0])
+	get_tree().quit()

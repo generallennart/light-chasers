@@ -274,6 +274,16 @@ func to_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
+## Flight School goes on in the builder: Build School, ending in a test
+## flight of the ship you built (vision 2026-12-10, G's one-scenario rule).
+func to_builder() -> void:
+	Net.settings.erase("tutorial")
+	Net.settings.erase("builder_design")
+	Net.settings["builder_guide"] = true
+	Net.leave()
+	get_tree().change_scene_to_file("res://scenes/ship_builder.tscn")
+
+
 func keep_playing() -> void:
 	hud.hide_all()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
