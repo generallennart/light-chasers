@@ -60,6 +60,61 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2024 | DavidDumais - Explosion SFX Pack | DESTRCrsh_Designed Car Explosion With Metal Breaking And Glass Shattering  06_DDUMAIS_NONE.wav |
 | GDC 2024 | DavidDumais - Explosion SFX Pack | EXPLDsgn_Nuclear Explosion 07_DDUMAIS_NONE.wav |
 | GDC 2024 | DavidDumais - Explosion SFX Pack | EXPLReal_Medium Realistic Explosion 15_DDUMAIS_NONE.wav |
+| GDC 2019 | The Sound Pack Tree - Trains | 166000 - Steam Blasts.wav |
+| GDC 2019 | BlueZone - District 10 Mothership Sound Effects | Bluezone_BC0244_debris_011.wav |
+| GDC 2019 | BlueZone - District 10 Mothership Sound Effects | Bluezone_BC0244_explosion_009_01.wav |
+| GDC 2015 | Mechanical Wave - Undoing-Computer | Bouncing Metal Rattle Scrap Debris_UC 06.wav |
+| GDC 2019 | Olivier Girardot - Natural Disasters | Guns & Explosions Album - Bullet Impacts - Multiple 1.wav |
+| GDC 2023 | 344 Audio - Geophonic Design Vol. 2 | DSGNBoom_Cinematic Hit 2_344 Audio_Geophonic Design Vol 2.wav |
+| GDC 2015 | Mechanical Wave - Undoing-Computer | Crush Rattle Metal Scrap Debris_UC 04.wav |
+| GDC 2018 | Lukas Tvrdon - Distant Blast | Distant Blast 17.wav |
+| GDC 2018 | Lukas Tvrdon - Distant Blast | Distant Blast 26.wav |
+| GDC 2018 | Lukas Tvrdon - Distant Blast | Distant Blast 38.wav |
+| GDC 2023 | 344 Audio - Intense Trailer Elements | DSGNBoom_Distorted Hit 07_344 Audio_Intense Trailer Elements.wav |
+| GDC 2015 | Mechanical Wave - Undoing-Computer | Drop Fall Metal Rattle Scrap Debris_UC 10.wav |
+| GDC 2026 | InMotionAudio - Arc | ELECArc_ArcDesign15_InMotionAudio_Arc.wav |
+| GDC 2020 | Sound Spark LLC - Electric Arcs and Energy | Electric_Arc_Reverberant_Shock_Long_05.wav |
+| GDC 2020 | Sound Spark LLC - Electric Arcs and Energy | Electric_Energy_Bit_Erosion_Blast_Powerup_01.wav |
+| GDC 2016 | SoundMorph - INTERVENTION | Explosives - Sweetners_07.wav |
+| GDC 2016 | Bombay Sonic - Fireworks | FIREWORKS_DR05_01.wav |
+| GDC 2023 | Pole Position Production - Cessna 208 Caravan 1995 | Cessna 208 - t11 - VAR SFX - Fire Detection Alarm - Telinga.wav |
+| GDC 2023 | InspectorJ - Essentials 03 Fireworks | FRWKComr_InsJ_Fireworks_Multi_Close_01-04-Crackle.wav |
+| GDC 2019 | Airborne Sound - Elements Glass | Glass,Crush,Debris,Compress,Constant,Heavy,Violent,Uneasy,Neumann.wav |
+| GDC 2019 | Airborne Sound - Elements Glass | Glass,Pint Glass,Break,Debris,Rock,Medium Distant.wav |
+| GDC 2018 | SoundMorph - FUTURE WEAPONS 3 | Future Weapons 3 - Grenade Launcher 2 - Hit 2.wav |
+| GDC 2018 | Hear and Now Sound - High Voltage Electricity - The Essential Collection | High Voltage Electric Arcs 2.wav |
+| GDC 2015 | Mechanical Wave - Undoing-Computer | Hit Impact Hard Metal Scrap Debris_UC 01.wav |
+| GDC 2023 | Marek Klemczak - ARTA Cinematic Sound FX Pack | DSGNBoom_Impact Hit_Chef Audio_Cinematic Sound FX_10.wav |
+| GDC 2023 | Pole Position Production - Beechcraft King Air 350i 2010 | Beechcraft King Air 350 - t10 - VAR SFX - Landing Gear Warning Test - INTERIOR - AMBEO BLD.wav |
+| GDC 2024 | Mechanical Wave - Torturing Metal | METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav |
+| GDC 2024 | Mechanical Wave - Torturing Metal | METLImpt_Metal Impact-03_MWSFX_TM.wav |
+| GDC 2020 | Articulated Sounds - Boeing 737 Airplane Cockpit | ALARM AIRCRAFT Mechanical Stall Warning Short 01, Aircraft Control Board.wav |
+| GDC 2019 | SoundMorph - Robotic Lifeforms 2 | Robotic Lifeforms 2 - Impacts Source - Metal Tool Drawer Punch 03.wav |
+| GDC 2019 | Sound Spark LLC – Metal Hits, Scrapes and Squeaks | Metal_Sheets_Sledgehammer_Hit_02.wav |
+| GDC 2017 | Double Trouble Audio - Medieval Armor and Impacts | Plate_Impact_Hard_02.wav |
+| GDC 2019 | L.A. Sounds - Transition Movement Pack 002 | Power Whoosh Large 05.wav |
+| GDC 2018 | Airborne Sound - Variety 1 Sound Effects | Steam Blast,Tube or Pipe,Distant.wav |
+| GDC 2017 | Gamemaster Audio -  Bullet Impact Sounds | bullet_impact_metal_heavy_08.wav |
+| GDC 2023 | BluezoneCorp - Combat Drone | Bluezone_BC0288_combat_drone_weapon_explosion_004.wav |
+| GDC 2023 | BluezoneCorp - Demolisher - Robot | Bluezone_BC0290_demolisher_debris_rubble_texture_004.wav |
+| GDC 2023 | BluezoneCorp - Demolisher - Robot | Bluezone_BC0290_demolisher_metal_impact_002.wav |
+| GDC 2017 | Alexander Kopeikin - Black Metal | dry hard metal grind 09.wav |
+| GDC 2019 | BlueZone - Dark Mesa Industrial Ambiences and SFX | Bluezone_BC0239_electric_crackling_001.wav |
+| GDC 2024 | BluezoneCorp - High Voltage | Bluezone_BC0299_electricity_surge_discharge_electrical_arc_crackling_002_01.wav |
+| GDC 2024 | BluezoneCorp - Steampunk Weapon And Textures | Bluezone_BC0296_steampunk_weapon_flare_shot_explosion_003.wav |
+| GDC 2019 | 3maze - FINAL IMPACT | glass_bottle_smash_005.wav |
+| GDC 2019 | 3maze - FINAL IMPACT | metal_hit_004.wav |
+| GDC 2018 | Bluezone Corporation - Metal Sound Effects | Bluezone_BC0231_metal_various_015.wav |
+| GDC 2016 | Alexander Kopeikin - Rocks | rock tumble down debris long 06.wav |
+| GDC 2016 | Alexander Kopeikin - Sci-Fi Metal Elements HD | sci-fi metal deformation, buckling and melting 33.wav |
+| GDC 2023 | Eneas Mentzel - Debris & Rubble | DESTRCrsh_scrap wood falling  interior perspective_Eneas Mentzel_Debris & Rubble_05.wav |
+| GDC 2019 | 3maze - IMPACTUS | shatter_ice_001.wav |
+| GDC 2017 | Alexander Kopeikin - Black Metal | metal, heavy creaks, shipwreck, ship scraping its broadside 02.wav |
+| GDC 2016 | Alexander Kopeikin - Black Metal | metal, heavy creaks, shipwreck, submarine deformation under pressure 07.wav |
+| GDC 2023 | BluezoneCorp - Combat Drone | Bluezone_BC0288_combat_drone_jet_texture_sonic_boom_002.wav |
+| GDC 2018 | Bluezone Corporation - BATTLECRUISER - SPACESHIP | Bluezone_BC0240_spaceship_passby_017.wav |
+| GDC 2016 | Alexander Kopeikin - Sci-Fi Metal Elements HD | sci-fi metal impact, steel bulkhead hit, low 01.wav |
+| GDC 2017 | Alexander Kopeikin - Black Metal | steel frame dragged long 03.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -86,3 +141,20 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [587443](https://freesound.org/s/587443/) | SamsterBirdies | Scrap metal dropping / crashing | scrap metal |
 | [730041](https://freesound.org/s/730041/) | reg7783 | hobby rocket blastoff | hobby rocket F engine |
 | [840511](https://freesound.org/s/840511/) | qubodup | Rocket Launch | firework rocket |
+| [40158](https://freesound.org/s/40158/) | moxobna | crash.wav | metal |
+| [151624](https://freesound.org/s/151624/) | qubodup | Clank Car Crash Collision | metal |
+| [177556](https://freesound.org/s/177556/) | Hugofski | massive explosion | explosion |
+| [207322](https://freesound.org/s/207322/) | animationIsaac | Short Explosion.wav | explosion |
+| [237375](https://freesound.org/s/237375/) | squareal | Car Crash | metal |
+| [238289](https://freesound.org/s/238289/) | LoafDV | Long Metal Creak | metal |
+| [244983](https://freesound.org/s/244983/) | ani_music | ANI Big Pipe Hit | metal |
+| [265247](https://freesound.org/s/265247/) | AnthonyChan0 | Civilian Stun Gun 1/2 second zap | electric |
+| [366091](https://freesound.org/s/366091/) | bevibeldesign | Huge Explosion Part 1 - Shockwave | explosion |
+| [401628](https://freesound.org/s/401628/) | studiomandragore | Explosion (Pas).wav | explosion |
+| [431174](https://freesound.org/s/431174/) | Blankened | Fireball Explosion.wav | explosion |
+| [445775](https://freesound.org/s/445775/) | DDT197 | Metal thud.WAV | metal |
+| [512471](https://freesound.org/s/512471/) | michael_grinnell | Electric zap.wav | electric |
+| [572431](https://freesound.org/s/572431/) | TRP | 180721 Bug zapper electical bursts cottage outside.flac | electric |
+| [592572](https://freesound.org/s/592572/) | magnuswaker | Flame Burst | explosion |
+| [640204](https://freesound.org/s/640204/) | 7of9Designs | Heavy Metal Thud on Ground | metal |
+| [675760](https://freesound.org/s/675760/) | craigsmith | S16-18 Tesla coil sparking and humming.wav | electric |

@@ -446,6 +446,9 @@ static func _jitter(r: float) -> Vector3:
 ## the whole field, and its real parts tumble away as burning wreckage.
 ## Works from a snapshot, so it keeps playing after the ship node is freed.
 ## Returns how long the show lasts (seconds).
+## When the last ship_death's final blast goes off (seconds after the call).
+static var last_chain_time := 0.0
+
 static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 	if _headless() or parent == null or ship == null:
 		return 0.0
@@ -499,19 +502,14 @@ static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 	var pops := int(clampf(n * 0.3, 1, 24))
 	var order := range(n)
 	order.shuffle()
+	var pop_sounds: Array = []
 	for k in pops:
 		var i: int = order[k % n]
 		var t := chain_time * float(k) / maxf(pops, 1) + randf() * 0.08
 		var local: Vector3 = ship.cell_pos(i)
 		var where := xf * local + vel * t
 		explosion(parent, where, cell * randf_range(0.6, 1.1) * (1.0 + stakes * 0.5), t)
-		if sound and k % 2 == 0:
-			# FTL death: pops as parts go, synced to the fire you see.
-			_sfx_at(parent, t, "explosion_small" if k % 4 == 0 else "part_destroyed", where, -5.0 - k * 0.15)
-	if sound:
-		_sfx_at(parent, 0.0, "explosion_small", xf.origin, -2.0)
-		# Crumbling: the structure tearing as it gives way.
-		_sfx_at(parent, chain_time * 0.55, "part_destroyed", xf.origin, -1.0)
+		pop_sounds.append([t, ship.types[i], where])
 	# The hull cooks: it darkens and starts to glow from inside.
 	var cook := parent.create_tween()
 	for hm in [hull_mat, mach_mat]:
@@ -523,6 +521,12 @@ static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 	# The final blast.
 	var heart := xf.origin + vel * chain_time
 	var big := radius * (0.6 + 0.3 * stakes)
+	# Sound on the same clock (G pack 2: the big blast's audio was out of
+	# sync): each pop with its part's break sound, the crumble, the BAM on
+	# the breakup frame and the energy wave with energy_wave (Sfx.ship_death).
+	if sound:
+		Sfx.ship_death(pop_sounds, heart, chain_time, stakes)
+	last_chain_time = chain_time
 	explosion(parent, heart, big, chain_time)
 	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes, chain_time + 0.02, 3.0)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
 	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain_time, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
@@ -533,12 +537,6 @@ static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain_time)
 	if stakes > 1.2:
 		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain_time + 0.12, 0.6)
-	if sound:
-		# The huge bam at the moment it separates, on the frame of the blast.
-		var n_cells := n
-		_sfx_at(parent, chain_time, "explosion_huge" if n_cells >= 12 else "explosion_large", heart, 2.0 if n_cells >= 60 else 0.0)
-		if n_cells >= 100:
-			_sfx_at(parent, chain_time + 0.05, "reactor_blast", heart, 2.0)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
 	parent.get_tree().create_timer(chain_time).timeout.connect(func():
 		if not is_instance_valid(snap):

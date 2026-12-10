@@ -28,6 +28,11 @@ const MIX := {
 	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
+	# v4: every part family breaks with its own sound; ship deaths in beats.
+	"break_hull": [-2.0, 100.0], "break_armor": [-2.0, 110.0], "break_weapon": [-2.0, 100.0], "break_thruster": [-2.0, 100.0],
+	"break_shield": [-2.0, 100.0], "break_storage": [-2.0, 90.0], "break_machine": [-3.0, 90.0],
+	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [2.0, 400.0], "death_bam_l": [4.0, 700.0],
+	"death_wave": [0.0, 400.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -131,13 +136,13 @@ static func _track(name: String, p: Node) -> void:
 
 
 ## A sound at a world position. pitch_var: random pitch spread (+-).
-static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06, parent: Node = null) -> void:
+static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06, parent: Node = null) -> AudioStreamPlayer3D:
 	if not _ok():
-		return
+		return null
 	var s := stream(name)
 	var root := parent if parent else _root()
 	if s == null or root == null:
-		return
+		return null
 	var m: Array = MIX.get(name, [0.0, 60.0])
 	var p := AudioStreamPlayer3D.new()
 	p.stream = s
@@ -154,6 +159,7 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track(name, p)
+	return p
 
 
 ## A flat sound for the HUD (alarms, ready chimes, clicks).
@@ -220,6 +226,60 @@ static func boom(pos: Vector3, radius: float) -> void:
 		play("explosion_large", pos, 0.0, 0.05)
 	else:
 		play("explosion_small", pos, 0.0, 0.1)
+
+
+## A part broke off: its family's own sound (G: "more than one for any kind
+## of tile"). Five takes per family, so a chain of break-offs never repeats.
+static func part_break(type: String, pos: Vector3, volume_db := 0.0) -> void:
+	play(break_sound(type), pos, volume_db, 0.07)
+
+
+static func break_sound(type: String) -> String:
+	var fam := Defs.family(type)
+	var d: Dictionary = Defs.MODULES.get(type, {})
+	if fam == "reactor":
+		return "reactor_blast"
+	if fam in ["armor", "thruster", "shield"]:
+		return "break_" + fam
+	if d.has("weapon") or fam in ["laser", "cannon", "rocket", "pd"]:
+		return "break_weapon"
+	if fam in ["cargo", "storage_l", "vault", "collector", "refinery"] or type.begins_with("storage"):
+		return "break_storage"
+	if fam in ["hull", "wedge", "nose", "hatch", "dock_spike", "ram"]:
+		return "break_hull"
+	return "break_machine"
+
+
+## A hit on a part: louder the more of the part it took (glance, dent, big
+## chunk). frac = damage / the part's max hp.
+static func hit(pos: Vector3, frac: float) -> void:
+	play("hit_hull", pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), 0.07)
+
+
+## A ship dies, FTL-style, on the same clock as ArtFx.ship_death's picture:
+## each cook-off pops with its part's break sound, the hull groans and
+## crumbles under them, then one huge BAM as it separates (size by stakes)
+## and the energy wave tearing out with art's blast ring.
+## pops: Array of [time, part type, world position].
+static func ship_death(pops: Array, heart: Vector3, chain_time: float, stakes: float) -> void:
+	if not _ok():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var pop_db := -1.0 - minf(pops.size(), 24.0) * 0.15   # many pops: each a bit smaller
+	for pp in pops:
+		tree.create_timer(maxf(pp[0], 0.0)).timeout.connect(part_break.bind(pp[1], pp[2], pop_db))
+	if chain_time >= 0.7:
+		var c := play("death_crumble", heart, clampf(-7.0 + stakes * 3.0, -7.0, 1.0), 0.04)
+		if c:
+			var tw := c.create_tween()
+			tw.tween_interval(maxf(chain_time - 0.12, 0.0))
+			tw.tween_property(c, "volume_db", -50.0, 0.3)
+			tw.tween_callback(c.queue_free)
+	var size := "s" if stakes < 0.5 else ("m" if stakes < 1.6 else "l")
+	var bam := func():
+		play("death_bam_" + size, heart, 0.0, 0.03)
+		play("death_wave", heart, clampf(-7.0 + stakes * 3.0, -7.0, 3.0), 0.05)
+	tree.create_timer(chain_time).timeout.connect(bam)
 
 
 ## Inside your ship: a hit or a blast outside comes through the hull as a
