@@ -2174,7 +2174,15 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			ArtFx.hull_sparks(_fx_root, pos, Vector3.ZERO, broke)
+			# Every hit marks the hull: soot darkens the plates around it, and
+			# heavy shots (cannonballs) knock chips of plating off.
 			var hs = ships.get(target_ship)
+			if hs and is_instance_valid(hs):
+				HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
+			if dmg >= 80.0 and Clarity.damage_fx:
+				ArtFx.chunks(_fx_root, pos, 4 + int(minf(dmg / 60.0, 6.0)), 9.0, 0.35 * Unit.CELL * 0.5, 2.5, ArtFx._shards())
+			# Sound by what the shot did: its part family's break sound, or a
+			# hit as loud as the share of the part it took (glance .. big chunk).
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
 			if broke:
 				Sfx.part_break(hs.types[module] if ok_part else "hull", pos)
@@ -2315,7 +2323,9 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		return
 	var s = ships.get(ship_id)
 	if s and is_instance_valid(s):
-		# Sound rides ArtFx.ship_death's own clock (pops, crumble, BAM, wave).
+		# ArtFx.ship_death plays its own sound on the frames of its fx
+		# (Sfx.ship_death: pops per part family, crumble, the BAM at the
+		# breakup, the energy wave), so picture and sound stay in sync.
 		ArtFx.ship_death(_fx_root, s)
 		_rumble_near(pos, maxf(size, 12.0) * 0.5)
 		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))

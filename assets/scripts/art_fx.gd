@@ -449,7 +449,7 @@ static func _jitter(r: float) -> Vector3:
 ## When the last ship_death's final blast goes off (seconds after the call).
 static var last_chain_time := 0.0
 
-static func ship_death(parent: Node, ship: Node3D) -> float:
+static func ship_death(parent: Node, ship: Node3D, sound := true) -> float:
 	if _headless() or parent == null or ship == null:
 		return 0.0
 	var cell: float = cell_of(ship)
@@ -521,14 +521,22 @@ static func ship_death(parent: Node, ship: Node3D) -> float:
 	# The final blast.
 	var heart := xf.origin + vel * chain_time
 	var big := radius * (0.6 + 0.3 * stakes)
-	# Sound on the same clock (G pack 2: the big blast's audio was out of sync).
-	Sfx.ship_death(pop_sounds, heart, chain_time, stakes)
+	# Sound on the same clock (G pack 2: the big blast's audio was out of
+	# sync): each pop with its part's break sound, the crumble, the BAM on
+	# the breakup frame and the energy wave with energy_wave (Sfx.ship_death).
+	if sound:
+		Sfx.ship_death(pop_sounds, heart, chain_time, stakes)
 	last_chain_time = chain_time
 	explosion(parent, heart, big, chain_time)
 	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes, chain_time + 0.02, 3.0)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
 	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain_time, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
 	if stakes > 0.6:
 		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain_time)
+	# The breakup is a huge deal (G): an energy wave tears out through the
+	# ship's plane, bigger and longer for bigger ships.
+	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain_time)
+	if stakes > 1.2:
+		energy_wave(parent, heart, xf.basis.y.lerp(xf.basis.x, 0.35).normalized(), radius * (2.0 + stakes), 1.1 + 0.4 * stakes, chain_time + 0.12, 0.6)
 	# Break the snapshot apart: every part flies off, tumbling and burning.
 	parent.get_tree().create_timer(chain_time).timeout.connect(func():
 		if not is_instance_valid(snap):
@@ -652,6 +660,50 @@ static func burn_piece(root: Node3D, size := 2.0, salvage := false) -> void:
 			if is_instance_valid(root) and is_instance_valid(field):
 				field.add(root.global_position + _jitter(size * 0.2), size * (0.5 + 0.4 * w), 2.2 + 1.5 * w, Vector3.ZERO, 0.55 * w, 0.75)
 		).set_delay(0.18)
+
+
+## Play a sound t seconds from now (keeps sound on the frame of the fx).
+static func _sfx_at(parent: Node, t: float, name: String, pos: Vector3, db := 0.0) -> void:
+	if t <= 0.0:
+		Sfx.play(name, pos, db)
+		return
+	parent.get_tree().create_timer(t).timeout.connect(func(): Sfx.play(name, pos, db))
+
+
+const ENERGY_WAVE := preload("res://assets/shaders/energy_wave.gdshader")
+static var _wave_quad: QuadMesh
+
+
+## A torn energy shockwave in the plane facing `normal` (ship breakups,
+## reactor blasts). radius in metres.
+static func energy_wave(parent: Node, pos: Vector3, normal: Vector3, radius: float, life: float, delay := 0.0, strength := 1.0) -> void:
+	if _headless() or parent == null:
+		return
+	if _wave_quad == null:
+		_wave_quad = QuadMesh.new()
+		_wave_quad.size = Vector2(2.0, 2.0)
+		_wave_quad.orientation = PlaneMesh.FACE_Y
+	var m := MeshInstance3D.new()
+	m.mesh = _wave_quad
+	var mat := ShaderMaterial.new()
+	mat.shader = ENERGY_WAVE
+	mat.set_shader_parameter("seed", randf() * 100.0)
+	mat.set_shader_parameter("strength", strength)
+	mat.render_priority = 2
+	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var up := normal.normalized() if normal.length() > 0.01 else Vector3.UP
+	var side := up.cross(Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+	m.basis = Basis(side, up, side.cross(up)).scaled(Vector3.ONE * radius)
+	m.position = pos
+	m.visible = delay <= 0.0
+	parent.add_child(m)
+	var tw := parent.create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+		tw.tween_callback(func(): m.visible = true)
+	tw.tween_method(func(a: float): mat.set_shader_parameter("progress", a), 0.0, 1.0, life)
+	tw.tween_callback(m.queue_free)
 
 
 ## Size class and family of a weapon type name (see Sfx.weapon).

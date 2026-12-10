@@ -68,6 +68,22 @@ func _parts_of(s: Node3D, fam: String) -> Array:
 	return out
 
 
+## Soot on whichever ship the hit landed on (as the game's _impact does).
+func _mark(p: Vector3, radius: float, heavy := false) -> void:
+	var best: Node3D = null
+	var bd := 1e9
+	for sh in [blue, red]:
+		if sh and is_instance_valid(sh) and sh.visible:
+			var d: float = _mid(sh).distance_to(p)
+			if d < bd:
+				bd = d
+				best = sh
+	if best:
+		HullDamage.of(best).add_hit(p, radius)
+	if heavy:
+		ArtFx.chunks(fx, p, 6, 9.0, 0.35, 2.5, ArtFx._shards())
+
+
 func at(time: float, f: Callable) -> void:
 	events.append([time, f])
 
@@ -138,9 +154,11 @@ func _clip_duel() -> void:
 	var hit_small := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, (bm - p).normalized(), false)
 		ArtFx.shot_pop(fx, p, 0.7)
+		_mark(p, 2.0)
 		Sfx.hit(p, 0.12)
 	var hit_big := func(p: Vector3):
 		ArtFx.explosion(fx, p, 3.0)
+		_mark(p, 3.2, true)
 		Sfx.hit(p, 0.5)
 		Sfx.boom(p, 3.0)
 		if p.distance_to(bm) < 30.0:
@@ -221,6 +239,7 @@ func _clip_bolts() -> void:
 	var hit := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, Vector3.BACK, true)
 		ArtFx.shot_pop(fx, p, 1.0)
+		_mark(p, 2.4, true)
 		Sfx.hit(p, 0.3)
 	for v in 6:
 		for g in guns.size():
@@ -278,3 +297,28 @@ func _clip_deaths() -> void:
 			ArtFx.ship_death(fx, s)
 			print("REEL bam at %.2f" % (t + ArtFx.last_chain_time))
 			s.visible = false)
+func _clip_soot() -> void:
+	# Hits darken the plates around them (soot, ember while fresh); heavy
+	# ones knock chips off. Shots land on every side while the camera orbits.
+	length = 9.0
+	WorldArt.build(self, {"mood": "common", "seed": 5, "sun_dir": Vector3(0.4, 0.7, 0.5)})
+	red = _ship("Ranger", 1, Vector3(0, 0, 0), 90.0)
+	var rm := _mid(red)
+	cam_path = func(tt: float):
+		var a := deg_to_rad(20.0 + tt * 22.0)
+		cam.global_position = rm + Vector3(sin(a) * 30.0, 9.0, cos(a) * 30.0)
+		cam.look_at(rm)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	for k in 26:
+		var i: int = rng.randi() % red.cells.size()
+		var c := _part_pos(red, i)
+		var out := (c - rm)
+		out.y *= 0.3
+		var p := c + out.normalized() * 1.0
+		var heavy := k % 4 == 0
+		at(0.3 + k * 0.28, func():
+			ArtFx.hull_sparks(fx, p, out.normalized(), heavy)
+			ArtFx.shot_pop(fx, p, 1.0 if heavy else 0.6)
+			_mark(p, 3.0 if heavy else 1.8, heavy)
+			Sfx.hit(p, 0.5 if heavy else 0.15))
