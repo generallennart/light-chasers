@@ -385,10 +385,15 @@ out("death_wave", [[L(w, start=ws, dur=2.2, hp=150, fin=0.01, fout=1.1, snap=Tru
 #   thunder, strange matter = singing bowl + ice cracks, Tangled space = creaking wood, pulsars = a steam
 #   engine's rhythm, rock fields = tumbling rubble. Beds loop (Sfx/SpaceSound sets their level by distance).
 BED = dict(fin=0.01, fout=0.01)
-out("sp_star_loop", [[L(S("Rumbling, glitch"), start=2.0, dur=12.0, hp=600, gain=-3, **BED), L(S("Rumbling, glitch"), start=2.0, dur=12.0, lp=200, gain=-12, **BED), L(S("Designed Fire - Winds - Binaural"), start=1.0, dur=12.0, pitch=0.8, hp=500, gain=-2, **BED),
-        L(S("Lava Lava Gets Close"), start=60.0, dur=12.0, hp=700, sat=8, gain=-4, **BED), L(S("Lava Lava Short Windy Crackles"), start=1.0, dur=12.0, hp=900, sat=8, gain=-6, **BED)]], loop=True, tilt=(0.7, 0.9))
-out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0, hp=35, **BED), L(S("strong_hurricane blast 3"), start=10.0, dur=14.0, pitch=0.6, hp=350, gain=0, **BED),
-        L(S("Rumbling, glitch"), start=16.0, dur=14.0, pitch=0.5, hp=300, gain=-9, **BED), L(S("SOS 085"), start=2.0, dur=14.0, pitch=0.5, hp=200, gain=-12, **BED)]], loop=True, tilt=(0.3, 0.7))
+out("sp_star_loop", [[L(S("Lava Lava Gets Close"), start=17.0, dur=12.0, hp=300, gain=0, **BED), L(S("Designed Fire - Winds - Binaural"), start=1.0, dur=12.0, pitch=0.8, hp=400, gain=-7, **BED),
+        L(S("Lava Lava Gets Close"), start=60.0, dur=12.0, hp=700, sat=8, gain=-5, **BED), L(S("Lava Lava Short Windy Crackles"), start=1.0, dur=12.0, hp=900, sat=8, gain=-6, **BED)]
+    # the surface boils: fire swells rise and fall inside the loop
+    + [L(S("FIREWhsh_Whoosh Fire Deep Growl"), at=a, dur=3.0, pitch=p, hp=250, gain=g, fin=0.4, fout=1.2) for a, p, g in ((1.0, 0.8, -7), (5.5, 0.7, -9), (8.8, 0.9, -8))]], loop=True, tilt=(0.7, 0.9))
+out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0, hp=35, **BED), L(S("strong_hurricane blast 3"), start=10.0, dur=14.0, pitch=0.6, hp=350, gain=-3, **BED),
+        L(S("SOS 085"), start=2.0, dur=14.0, pitch=0.5, hp=200, gain=-12, **BED)]
+    # the disc swirls past: slow airy passes, a deep growl once a loop (G 16:31: beds were a flat wash)
+    + [L(S("Shudder,Very Slow,Aftershock"), at=a, dur=4.2, pitch=0.55, hp=180, gain=g, fin=0.6, fout=1.6) for a, g in ((0.4, -1), (5.0, -3), (9.3, -2))]
+    + [L(S("FIREWhsh_Whoosh Fire Deep Growl"), at=6.8, dur=4.0, pitch=0.6, hp=120, gain=-5, fin=0.3, fout=1.5)]], loop=True, tilt=(0.3, 0.7))
 out("sp_white_loop", [[L(S("166000 - Steam Blasts"), start=0.0, dur=6.9, hp=700, **BED), L(S("166000 - Steam Blasts"), start=0.3, at=5.5, dur=6.5, pitch=0.8, hp=700, gain=-2, **BED), L(S("Rumbling, glitch"), start=8.0, dur=12.0, pitch=1.25, hp=600, gain=-8, **BED),
         L(S("Steam Blast,Tube or Pipe"), start=0.5, dur=3.0, at=4.0, hp=1200, gain=-10, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.7))
 out("sp_jet_loop", [[L(S("Designed Fire - Winds - Binaural"), start=0.0, dur=12.0, hp=250, **BED), L(S("strong_hurricane blast 3"), start=55.0, dur=12.0, hp=300, gain=-2, **BED),
