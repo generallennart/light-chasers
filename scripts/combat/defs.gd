@@ -426,7 +426,15 @@ const SHIELD_ARC_DEG := 80.0
 const SHIELD_REBOOT_TIME := 8.0
 ## A broken part is destroyed (flies off, leaves a hole) after taking this
 ## share of its max HP more while broken (G 2026-12-10: two stages).
-const RUIN_SHARE := 0.6
+## 0.6 let worn tiles hang on too long (G 2026-12-10: "some hit tiles should
+## have broken off"); overkill also carries into it (combat_ship._hurt).
+const RUIN_SHARE := 0.4
+## Hits push ships (combat_ship.take_impulse): m/s per damage per cell of
+## mass, spin per damage, and caps per hit.
+const KNOCK_LINEAR := 0.13
+const KNOCK_ANGULAR := 0.15
+const KNOCK_MAX_DV := 3.0
+const KNOCK_MAX_SPIN := 0.4
 ## Strangelet cloud a strange warhead leaves (m, s).
 const STRANGE_CLOUD_RADIUS := 140.0
 const STRANGE_CLOUD_TIME := 150.0
@@ -441,6 +449,10 @@ const HELM_AIM_ASSIST := 0.14
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.
 const HELM_SPREAD_PER_MODULE := 0.0006
+## Base scatter of every gun (radians, on top of the weapon's own "spread"):
+## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
+## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
+const GUN_SPREAD := 0.006
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02

@@ -251,6 +251,7 @@ func setup(data: Dictionary) -> void:
 		door_set[k] = true
 	Supply.init(self)
 	_build_visuals()
+	JumpSpinup.attach(self)   # art: the drive spinning up shows on the ship
 	_build_sync()
 
 
@@ -1004,7 +1005,9 @@ func simulate(delta: float, arena: Node) -> void:
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
-			var sp: float = wd.get("spread", 0.0)
+			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
+			# standing far off misses more and closing in is rewarded.
+			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
@@ -1745,6 +1748,9 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	if hp[i] <= 0.0:
 		return   # the hit blew its beam array
 	var v := maxf(0.0, hp[i] - amount)
+	# Overkill carries on (Cosmoteer): a hit far bigger than what the part had
+	# left wears it through at once, so heavy hits break tiles off early.
+	var overkill := maxf(0.0, amount - hp[i])
 	if v <= 0.0 and has_meta("tutorial_safe") and Defs.family(types[i]) in ["reactor", "helm", "bridge", "command"]:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
 	set_module_hp.rpc(i, v)
@@ -1756,7 +1762,25 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 			# Small parts that pop (G: thrusters "mildly prone to popping").
 			_blast(i, 1.1, Defs.MODULES[types[i]].pop_damage, arena)
 		ShipSystems.on_part_destroyed(self, i, arena)
-		break_off_loose(arena, i)
+		if overkill > 0.0 and not ghost[i] and hp[i] <= 0.0:
+			_ruin(i, overkill, arena)
+
+
+## Host: a hit shoves and twists the ship by its weight (Cosmoteer-like), so
+## a heavy volley visibly rocks it; the pilot (and autopilot) steady it again.
+## world_point: where it struck; dir: the shot's travel; power: raw damage.
+func take_impulse(world_point: Vector3, dir: Vector3, power: float) -> void:
+	if not alive or not has_family("thruster"):
+		return   # bases are anchored
+	var mass := maxf(float(total_cells), 4.0)
+	var dv: Vector3 = dir.normalized() * minf(power * Defs.KNOCK_LINEAR / mass, Defs.KNOCK_MAX_DV)
+	velocity += dv
+	var r: Vector3 = global_transform.affine_inverse() * world_point
+	var f: Vector3 = (global_basis.inverse() * dir).normalized()
+	var arm := maxf(radius * 0.5, CELL)
+	var tq: Vector3 = r.cross(f) * power * Defs.KNOCK_ANGULAR / (mass * arm * arm)
+	# ang_velocity is (about +X, about +Y, about -Z).
+	ang_velocity += Vector3(tq.x, tq.y, -tq.z).limit_length(Defs.KNOCK_MAX_SPIN)
 
 
 # --- Breaking apart (Cosmoteer) --------------------------------------------------

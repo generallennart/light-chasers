@@ -2239,13 +2239,13 @@ func _step_projectiles(delta: float) -> void:
 				closest = sb[0].point
 			if arc >= 0 and w.get("pod_like", false):
 				# Probes bounce off strong arcs like pods.
-				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false)
+				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false, p.weapon)
 				hit = true
 			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
 				var sd: float = minf(s.shield_arc_hp[arc], w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
-				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0)
+				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0, p.weapon)
 				ShipSystems.on_shield_hit(self, p, s, arc)
 				sim_shield_hits += 1
 				_tell_shooters(p.owner, sid, 1)
@@ -2265,12 +2265,13 @@ func _step_projectiles(delta: float) -> void:
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
 					var entry = s.hull_entry(from, to + p.vel.normalized() * s.CELL)
+					s.take_impulse(entry if entry != null else s.global_transform * s.cell_pos(m), p.vel, float(w.damage) * float(w.get("knock", 1.0)))
 					for h in hits:
 						var at: Vector3 = s.global_transform * s.cell_pos(h[0])
 						if h == hits[0] and entry != null:
 							at = entry   # the flash sits on the hull surface, where the shot struck
 						_impact.rpc(at, IMPACT_HULL, p.owner, p.team, p.seat, sid, h[0],
-							h[1], h[2])
+							h[1], h[2], p.weapon)
 					_tell_shooters(p.owner, sid, 0)
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
@@ -2281,7 +2282,7 @@ func _step_projectiles(delta: float) -> void:
 			# Missiles that found nothing in time pop where they are (G Q20).
 			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 		elif not hit and p.life <= 0.0 and p.near < 40.0:
-			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false)
+			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false, p.weapon)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
 			_projectiles.erase(id)
 			_end_proj_visual.rpc(id)
@@ -2679,7 +2680,7 @@ func relation(owner: int, team: int, seat: String) -> int:
 ## Every hit, shield hit and near miss shows where it landed, in the colour
 ## of who fired it, with a floating number naming what it did.
 @rpc("authority", "call_local", "unreliable")
-func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool) -> void:
+func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "") -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var rel := relation(owner, team, seat)
@@ -2687,14 +2688,20 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var big := 1.5 if rel == REL_ME else 1.0
 	match kind:
 		IMPACT_HULL:
-			ArtFx.hull_sparks(_fx_root, pos, Vector3.ZERO, broke)
-			# Every hit marks the hull: soot darkens the plates around it, and
-			# heavy shots (cannonballs) knock chips of plating off.
+			# Volley weight: hits on the ship you are on are felt (view shake by
+			# damage); a really heavy hit anywhere near the camera shakes too.
+			var me_c = crew.get(multiplayer.get_unique_id(), {})
+			var on_me: bool = target_ship != 0 and (me_c.get("ship", 0) == target_ship or me_c.get("walk", 0) == target_ship)
+			if on_me or dmg >= 250.0:
+				ArtFx.shake(pos, clampf(dmg / 450.0, 0.12, 0.9) * (1.0 if on_me else 0.6), 8.0 if on_me else 4.0)
+			# Every hit marks the hull: soot darkens the plates around it; the
+			# burst itself says which weapon family landed (ArtFx.hull_hit).
 			var hs = ships.get(target_ship)
+			var nrm := Vector3.UP
 			if hs and is_instance_valid(hs):
 				HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
-			if dmg >= 80.0 and Clarity.damage_fx:
-				ArtFx.chunks(_fx_root, pos, 4 + int(minf(dmg / 60.0, 6.0)), 9.0, 0.35 * Unit.CELL * 0.5, 2.5, ArtFx._shards())
+				nrm = pos - hs.global_position
+			ArtFx.hull_hit(_fx_root, pos, nrm, weapon, dmg, col, big, broke)
 			# Sound by what the shot did: its part family's break sound, or a
 			# hit as loud as the share of the part it took (glance .. big chunk).
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
@@ -2707,11 +2714,11 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			Sfx.play("shield_down" if broke else "hit_shield", pos)
 	match kind:
 		IMPACT_HULL:
-			_flash(pos, col, (1.6 * big) * Clarity.FX, 0.45)
-			_flash(pos, Color(1.0, 0.55, 0.15), (1.0 * big) * Clarity.FX, 0.3)
+			# Far away the family burst is small: one soft marker in the
+			# shooter's colour keeps the hit visible (impact_flash min_px).
+			_flash(pos, col.lerp(Color(1.0, 0.6, 0.25), 0.35), 0.5 * big * Clarity.FX, 0.3, 0.0)
 		IMPACT_SHIELD:
-			_flash(pos, Color(0.55, 0.5, 1.0, 0.8), (2.0) * Clarity.FX, 0.4)
-			_flash(pos, col, (1.0 * big) * Clarity.FX, 0.35)
+			_flash(pos, Color(0.6, 0.55, 1.0, 0.8), 1.4 * Clarity.FX, 0.35)
 		IMPACT_ROCK:
 			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
 		IMPACT_MISS:
@@ -2912,25 +2919,11 @@ func _tracer_fx(a: Vector3, b: Vector3) -> void:
 	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
 
 
-func _flash(pos: Vector3, color: Color, size: float, time: float) -> void:
+func _flash(pos: Vector3, color: Color, size: float, time: float, spikes := 0.0) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var m := MeshInstance3D.new()
-	var s := SphereMesh.new()
-	s.radius = size
-	s.height = size * 2.0
-	m.mesh = s
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = color
-	m.material_override = mat
-	m.position = pos
-	_fx_root.add_child(m)
-	var tw := create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, time)
-	tw.parallel().tween_property(m, "scale", Vector3.ONE * 1.8, time)
-	tw.tween_callback(m.queue_free)
+	# Art: a burst of light, not a flat fading sphere ("just circles").
+	ArtFx.impact_flash(_fx_root, pos, color, size * 1.3, maxf(time, 0.2), spikes)
 
 
 # --- Fight log --------------------------------------------------------------------

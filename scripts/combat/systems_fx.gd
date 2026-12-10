@@ -65,15 +65,9 @@ func _process(_delta: float) -> void:
 		mat.emission_energy_multiplier = 3.5 + 1.0 * sin(Time.get_ticks_msec() / 30.0)
 	else:
 		_array.visible = false
-	# Jump charge: a ring that closes in and brightens. Everyone sees it.
-	if alive and ship.jump_charge > 0.0:
-		_ring.visible = true
-		var c: float = ship.jump_charge
-		_ring.scale = Vector3.ONE * (1.6 - 0.6 * c)
-		_ring.rotation.y += 0.05 + c * 0.2
-		_ring_mat.albedo_color = Color(0.85, 0.8, 1.0, 0.25 + 0.6 * c)
-	else:
-		_ring.visible = false
+	# Jump charge: drawn by art's JumpSpinup on the ship itself (drive glow,
+	# light drawn in at the end); a flat ring read as "just circles" (G).
+	_ring.visible = false
 	# Hacking probes: a violet spike on the hull at each hacked part.
 	for k in _probes.keys():
 		if not ship.hacks.has(k):
