@@ -606,6 +606,68 @@ func plug() -> void:
 	await wait(0.2)
 
 
+## EVA: walk to one of our hatches, E to go out, drift a little, E to come back.
+func phase_eva() -> void:
+	var s := walk_ship()
+	if s == null:
+		return
+	var hatch = null
+	for k in s.doors:
+		if Interior.is_hatch(k) and Interior.walkable(s, Vector3i(k.x, k.y, k.z)):
+			hatch = k
+			break
+	if hatch == null:
+		qa("eva", {"note": "no hatch on " + s.display_name()})
+		return
+	var ht := Vector3i(hatch.x, hatch.y, hatch.z)
+	if not await walk_to(ht, 25.0, "to_hatch"):
+		qa("eva_fail", {"why": "could not walk to hatch", "hatch": str(ht), "at": str(my_tile())})
+		return
+	var t0 := now_s()
+	await shot("eva_hatch")
+	await tap(Keybinds.key("use"))
+	await wait(0.5)
+	if not me().get("eva", false):
+		var ap: Array = arena.avatar_pos.get(multiplayer.get_unique_id(), [])
+		qa("eva_fail", {"why": "E on our hatch did not take me outside", "hatch": str(ht), "at": str(my_tile()),
+			"hatch_here": str(Eva.hatch_here(s, ap[1])) if ap.size() > 1 else "no pos"})
+		issue("E on our own hatch did not take me outside")
+		return
+	stats["eva_out"] = stats.get("eva_out", 0) + 1
+	# Drift out and back like a careful newcomer.
+	key(KEY_W, true)
+	await wait(1.5)
+	key(KEY_W, false)
+	await shot("eva_outside")
+	# Weak suit thrusters: brake and come back (S twice as long, then W again).
+	key(KEY_S, true)
+	await wait(3.0)
+	key(KEY_S, false)
+	key(KEY_W, true)
+	await wait(1.5)
+	key(KEY_W, false)
+	await wait(0.5)
+	var e0: Dictionary = arena.evas.get(multiplayer.get_unique_id(), {})
+	qa("eva_back", {"dist_hatch": snappedf((e0.get("pos", Vector3.ZERO) - Eva.hatch_outside(s, hatch)).length(), 0.1) if is_instance_valid(s) else -1.0,
+		"vel": snappedf((e0.get("vel", Vector3.ZERO) - (s.velocity if is_instance_valid(s) else Vector3.ZERO)).length(), 0.1)})
+	var tin := now_s()
+	while me().get("eva", false) and now_s() - tin < 15.0 and me().get("ship", 0) == 0:
+		await tap(Keybinds.key("use"))
+		await wait(1.0)
+	if me().get("eva", false):
+		var e: Dictionary = arena.evas.get(multiplayer.get_unique_id(), {})
+		qa("eva_fail", {"why": "E near our hatch did not take me back in", "air": snappedf(float(e.get("air", -1.0)), 0.1),
+			"dist_hatch": snappedf((e.get("pos", Vector3.ZERO) - Eva.hatch_outside(s, hatch)).length(), 0.1) if is_instance_valid(s) else -1.0})
+		issue("could not get back in from outside within 15 s")
+		# Keep trying while air lasts so the run goes on.
+		while me().get("eva", false) and now_s() - tin < 80.0:
+			await tap(Keybinds.key("use"))
+			await wait(1.0)
+	else:
+		stats["eva_in"] = stats.get("eva_in", 0) + 1
+	qa("phase", {"name": "eva", "secs": roundi(now_s() - t0), "back_in": not me().get("eva", false)})
+
+
 func phase_gunner(secs: float) -> void:
 	var s := walk_ship() if walk_ship() else ship()
 	if s == null:
@@ -663,6 +725,8 @@ func _run() -> void:
 		await phase_pilot(minf(50.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs:
 			await phase_crew(minf(45.0, qa_secs - now_s()))
+		if alive_on_ship() and now_s() < qa_secs and walk_ship() != null:
+			await phase_eva()
 		if alive_on_ship() and now_s() < qa_secs:
 			await phase_gunner(minf(25.0, qa_secs - now_s()))
 		var killed := e0 - _enemies().size()
