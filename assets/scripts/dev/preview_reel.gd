@@ -233,7 +233,13 @@ func _clip_damage() -> void:
 			f = 0.5
 		elif r < 3.0:
 			f = 0.18
+		elif r > 4.5:
+			f = 0.0   # broken (FTL), at a few steps toward breaking off
 		red.hp[i] = red.max_hp[i] * f
+		if f <= 0.0 and "ruin_shown" in red:
+			if red.ruin_shown.size() != red.types.size():
+				red.ruin_shown.resize(red.types.size())
+			red.ruin_shown[i] = i % 4
 		red._paint(i)
 	cam_path = func(tt: float):
 		var dist: float = 18.0 if tt < 3.0 else (60.0 if tt < 6.0 else 160.0)

@@ -391,6 +391,9 @@ const SHIELD_ARC_DEG := 80.0
 ## A collapsed shield arc stays down this long before it regrows (Cosmoteer
 ## collapse; knob, vision 2026-12-09).
 const SHIELD_REBOOT_TIME := 8.0
+## A broken part is destroyed (flies off, leaves a hole) after taking this
+## share of its max HP more while broken (G 2026-12-10: two stages).
+const RUIN_SHARE := 0.6
 ## Pods slip through an arc below this fraction of its strength.
 const POD_SHIELD_PASS := 0.5
 

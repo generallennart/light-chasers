@@ -21,6 +21,11 @@ static func rest_point(p0: Vector3, v: Vector3, k := 0.35) -> Vector3:
 	return p0 + v / k
 
 
+## Where a chunk that started at p0 with velocity v is after t seconds.
+static func drift_pos(p0: Vector3, v: Vector3, t: float, k := 0.35) -> Vector3:
+	return p0 + v * (1.0 - exp(-k * t)) / k
+
+
 func start() -> void:
 	_p0 = global_position
 	_b0 = global_basis
@@ -29,7 +34,7 @@ func start() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	var e := exp(-drag * _t)
-	global_position = _p0 + vel * (1.0 - e) / drag
+	global_position = drift_pos(_p0, vel, _t, drag)
 	var ang := spin.length() * (1.0 - e) / drag
 	if spin.length_squared() > 0.0:
 		global_basis = Basis(spin.normalized(), ang) * _b0

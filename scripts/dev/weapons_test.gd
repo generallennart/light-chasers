@@ -444,6 +444,11 @@ func _run() -> void:
 	var tail_gun: int = ks.cell_owner.get(Vector3i(ex + 2, edge[2], edge[3]), -1)
 	_check(neck >= 0 and tail_gun >= 0 and ks.part_groups().size() == 1, "the test ship starts in one piece")
 	ks.damage_module(neck, 99999.0, 0.0, arena)
+	_check(ks.hp[neck] <= 0.0 and not ks.ghost[neck] and ks.ghost[tail_gun] == 0, "a broken part stays and still holds the ship together (stage 1, FTL)")
+	ks.damage_module(neck, ks.max_hp[neck] * Defs.RUIN_SHARE * 0.5, 0.0, arena)
+	_check(not ks.ghost[neck] and ks.ruin_frac(neck) > 0.0, "more hits wear a broken part toward destruction")
+	ks.damage_module(neck, ks.max_hp[neck] * Defs.RUIN_SHARE, 0.0, arena)
+	_check(ks.ghost[neck] == 1, "worn through, it is destroyed and leaves a hole (stage 2, Cosmoteer)")
 	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 

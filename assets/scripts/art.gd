@@ -510,26 +510,34 @@ static func ui_theme() -> Theme:
 ## cracked tiles"): frac 1..0.65 clean, then dark cracks spread, below 0.3
 ## the cracks glow and pulse (about to go). Smoke/fire puffs are clarity's.
 const CRACK := preload("res://assets/shaders/crack_overlay.gdshader")
-static var _crack_mats: Array = []
-static func set_damage(holder: Node3D, frac: float) -> void:
+static var _crack_mats: Dictionary = {}
+## frac = hp fraction of a live part; for a broken part (frac 0) doom 0..1
+## says how close it is to being destroyed (weapons' ruin_frac).
+static func set_damage(holder: Node3D, frac: float, doom := -1.0) -> void:
 	if holder == null:
 		return
 	var stage := 0
-	if frac > 0.0 and frac < 0.3:
+	if frac <= 0.0 and doom >= 0.0:
+		stage = 3 + clampi(roundi(doom * 4.0), 0, 4)
+	elif frac > 0.0 and frac < 0.3:
 		stage = 2
 	elif frac > 0.0 and frac < 0.65:
 		stage = 1
 	if int(holder.get_meta("crack", 0)) == stage:
 		return
 	holder.set_meta("crack", stage)
-	if _crack_mats.is_empty():
-		for k in 3:
-			var m := ShaderMaterial.new()
-			m.shader = CRACK
-			m.set_shader_parameter("amount", [0.0, 0.5, 0.9][k])
-			m.set_shader_parameter("heat", [0.0, 0.0, 1.0][k])
-			m.render_priority = 1
-			_crack_mats.append(m)
+	if stage > 0 and not _crack_mats.has(stage):
+		var m := ShaderMaterial.new()
+		m.shader = CRACK
+		if stage >= 3:
+			var k := (stage - 3) / 4.0
+			m.set_shader_parameter("amount", 1.0)
+			m.set_shader_parameter("heat", 0.2 + 0.8 * k)
+		else:
+			m.set_shader_parameter("amount", [0.0, 0.5, 0.9][stage])
+			m.set_shader_parameter("heat", [0.0, 0.0, 1.0][stage])
+		m.render_priority = 1
+		_crack_mats[stage] = m
 	var mat: Material = _crack_mats[stage] if stage > 0 else null
 	for n in holder.find_children("*", "MeshInstance3D", true, false):
 		var g := n as MeshInstance3D

@@ -234,8 +234,11 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 		var soak: float = Defs.MODULES[s.types[m]].get("soak", 0.0)
 		var deal := maxf(dmg - soak, dmg * Defs.MIN_DAMAGE_SHARE)
 		var before: float = s.hp[m]
+		var was_ghost: int = s.ghost[m]
 		s._hurt(m, deal, a)
-		hits.append([m, before - s.hp[m], s.hp[m] <= 0.0])
+		# Dealt: HP lost, or for a broken part the wear toward destroying it.
+		var dealt: float = before - s.hp[m] if before > 0.0 else deal
+		hits.append([m, dealt, s.hp[m] <= 0.0 and (before > 0.0 or s.ghost[m] != was_ghost)])
 		budget -= Defs.ARMOR_PIERCE_COST if soak > 0.0 else 1
 		if budget < 0:
 			break
@@ -248,7 +251,7 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 			t += 0.4
 			var c := Vector3i(roundi(q.x), roundi(q.y), roundi(q.z))
 			var idx: int = s.cell_owner.get(c, -1)
-			if idx >= 0 and not seen.has(idx) and s.hp[idx] > 0.0:
+			if idx >= 0 and not seen.has(idx) and not s.ghost[idx]:
 				nxt = idx
 				p = q
 				break
@@ -259,7 +262,7 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 	if splash > 0.0:
 		var center: Vector3 = s.cell_pos(last) / CELL
 		for j in s.cells.size():
-			if seen.has(j) or s.hp[j] <= 0.0:
+			if seen.has(j) or s.ghost[j]:
 				continue
 			var d: float = (s.cell_pos(j) / CELL).distance_to(center)
 			if d <= splash:
