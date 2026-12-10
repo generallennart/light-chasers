@@ -93,7 +93,7 @@ static func _walkable_raw(s: Node, t: Vector3i) -> bool:
 ## cell is gone, open to space; crew beyond it are cut off until it is rebuilt
 ## (hold R from the edge) or they go round. PROVISIONAL knob: which families
 ## vanish when destroyed (rooms stay FTL-style broken and walkable).
-const SEVER_FAMILIES := ["hull"]
+const SEVER_FAMILIES: Array[String] = []   # G 2026-12-10: broken parts stay walkable (was ["hull"])
 ## PROVISIONAL (weapons' reading, with G via vision): every destroyed part is
 ## a hole, not only corridors. Unbuilt (ghost) parts, e.g. slots left by a
 ## section that broke off, are always holes.
@@ -103,6 +103,11 @@ const SEVER_ALL_DESTROYED := false
 static func part_severed(s: Node, i: int) -> bool:
 	if i < s.ghost.size() and s.ghost[i] != 0:
 		return true
+	# G 2026-12-10 answer 1: two stages for every part. Broken (hp 0) stays
+	# walkable FTL-style; DESTROYED (weapons' ship.part_gone, stage 2) breaks
+	# off and leaves a hole. Until that hook exists, the old knob rules.
+	if s.has_method("part_gone"):
+		return s.part_gone(i)
 	return s.hp[i] <= 0.0 and (SEVER_ALL_DESTROYED or Defs.family(s.types[i]) in SEVER_FAMILIES)
 
 
