@@ -42,12 +42,18 @@ func game_s() -> float:
 	return _phys_frames / float(Engine.physics_ticks_per_second)
 
 
+## All waits and limits run on game time, so a slow xvfb frame rate
+## doesn't shorten in-game timers (jump charge, repairs, phases).
 func now_s() -> float:
+	return game_s()
+
+
+func wall_s() -> float:
 	return (Time.get_ticks_msec() - _t0) / 1000.0
 
 
 func qa(kind: String, data: Dictionary) -> void:
-	data["t"] = snappedf(now_s(), 0.1)
+	data["t"] = snappedf(wall_s(), 0.1)
 	data["game_t"] = snappedf(game_s(), 0.1)
 	data["kind"] = kind
 	print("[qa] ", JSON.stringify(data))
