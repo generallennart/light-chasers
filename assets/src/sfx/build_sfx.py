@@ -416,7 +416,9 @@ out("sp_strange_loop", [[L(S("SINGING_BOWL_Strike_Sustain_D_02"), start=15.0, du
         L(S("shatter_ice_001"), at=12.2, dur=0.8, hp=800, gain=-6, snap=True)]], loop=True, tilt=(0.5, 0.6))
 out("sp_tangle_loop", [[L(F("w", 397620), start=4.0, dur=14.0, hp=200, env=[(0, 1), (3, 1), (4, 0.2), (7.5, 0.2), (8.5, 1), (11, 1), (12, 0.35), (13.5, 1), (14, 1)], **BED),
         L(F("w", 335891), start=30.0, dur=14.0, hp=300, gain=-8, **BED),
-        L(S("Whale Call Low (echo) 9"), start=0.3, at=4.3, dur=4.0, pitch=0.8, lp=1500, gain=-3, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.6))
+        L(S("Whale Call Low (echo) 9"), start=0.3, at=4.3, dur=4.0, pitch=0.8, lp=1500, gain=0, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.6))
+# the count-in pulse before a pulsar sweep: a short dry electric tick
+out("sp_pulsar_tick", [[L(F("e", 512471), dur=0.2, pitch=0.5, hp=300, fout=0.08, snap=True), L(S("MK44 - 03"), start=0.28, dur=0.08, gain=-9, hp=2500, fout=0.04, snap=True)]], tilt=(0.5, 0.7))
 out("sp_pulsar_loop", [[L(S("Electrical Interference Drone 03"), start=0.5, dur=6.6, hp=300, lp=3000, gain=0, **BED), L(S("Magic_Ambience_Electricity01"), start=2.0, dur=6.6, hp=400, gain=-8, **BED)]], loop=True, tilt=(0.5, 0.7))
 out("sp_field_loop", [[L(S("rock tumble down debris long 06"), start=0.1, dur=5.0, hp=250, **BED), L(S("rock tumble down debris long 06"), start=0.5, at=4.6, dur=5.0, pitch=0.85, hp=250, gain=-2, **BED),
         L(S("Thunder_Rumble_Mid_Fienup_024"), start=0.0, dur=9.5, hp=60, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.7))

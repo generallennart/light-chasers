@@ -28,7 +28,7 @@ const FADE := 0.35            # share of the way to the new level per tick
 ## Bed -> base volume (dB) at full level.
 const BEDS := {
 	"sp_star_loop": -7.0, "sp_hole_loop": -7.0, "sp_white_loop": -11.0, "sp_jet_loop": -7.0,
-	"sp_nebula_loop": -7.0, "sp_storm_loop": -7.0, "sp_strange_loop": -6.0, "sp_tangle_loop": -4.0,
+	"sp_nebula_loop": -7.0, "sp_storm_loop": -4.0, "sp_strange_loop": -3.0, "sp_tangle_loop": -2.0,
 	"sp_pulsar_loop": -7.0, "sp_field_loop": -7.0,
 }
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
@@ -43,6 +43,7 @@ var _players: Dictionary = {}     # bed -> AudioStreamPlayer3D
 var _level: Dictionary = {}       # bed -> current 0..1
 var _duck := 0.0                  # dB, smoothed
 var _dirs: Dictionary = {}        # bed -> unit direction from the listener
+var _next_pulse := 0.0
 var _riders: Array = []           # [one-shot player, direction]
 var _t := 0.0
 var _warn_done: Dictionary = {}   # "sys:until" -> true
@@ -195,7 +196,10 @@ func _measure(L: Vector3) -> Dictionary:
 		take.call("sp_tangle_loop", 0.7, L + Vector3.UP, 1.0)
 	# Pulsar: its beat carries through the system, louder near the star.
 	if s.type == "pulsar":
-		take.call("sp_pulsar_loop", 0.3 + 0.7 * near(local.length(), 300.0, R * 0.6), s.offset, 1.0)
+		# ...and it swells as the beam comes round to you (vision r3: count the sweep coming)
+		var bu := _beam_until(L, s)
+		var swell := 1.0 - minf(bu, Phenomena.PULSAR_PERIOD - bu) / (Phenomena.PULSAR_PERIOD * 0.5)
+		take.call("sp_pulsar_loop", (0.3 + 0.7 * near(local.length(), 300.0, R * 0.6)) * (0.45 + 0.55 * swell * swell), s.offset, 1.0)
 	# Meteor fields.
 	for f in s.get("storms", []):
 		var d := local.distance_to(f.pos)
@@ -262,13 +266,24 @@ func _pulsar(L: Vector3) -> void:
 		return
 	var period: float = Phenomena.PULSAR_PERIOD
 	var now: float = _ph().clock()
-	var ang := TAU * fmod(now / period, 1.0)
-	var until := fposmod(atan2(flat.y, flat.x) - ang, TAU) / TAU * period
+	var until := _beam_until(L, s)
 	var turn := int(floor((now + until) / period))
+	# The count-in: pulses that quicken as the beam nears (2 s apart 10 s out, 0.3 s at the end).
+	if until < 10.0 and until > 0.4 and now >= _next_pulse:
+		_next_pulse = now + clampf(until / 5.0, 0.3, 2.0)
+		_at("sp_pulsar_tick", L, s.offset, lerpf(-8.0, 0.0, 1.0 - until / 10.0))
 	if until < 0.55 and turn != _sweep_done:
 		_sweep_done = turn
 		var vol := linear_to_db(clampf(1.2 - absf(local.y) / 900.0, 0.15, 1.0))
 		_at("sp_pulsar_sweep", L, s.offset, vol)
+
+
+## Seconds until the pulsar beam next crosses the listener (0..PULSAR_PERIOD).
+func _beam_until(L: Vector3, s: Dictionary) -> float:
+	var local: Vector3 = L - s.offset
+	var period: float = Phenomena.PULSAR_PERIOD
+	var ang := TAU * fmod(_ph().clock() / period, 1.0)
+	return fposmod(atan2(local.z, local.x) - ang, TAU) / TAU * period
 
 
 ## Plays a one-shot from the direction of `src`, at `volume_db`.
