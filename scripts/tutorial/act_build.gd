@@ -1,5 +1,5 @@
 extends "res://scripts/tutorial/lesson.gd"
-## Act 4, A GUN. The see-through (planned) laser on your hull: walk to it and
+## Act 4, A GUN. The raid wrecked your laser: walk to it and
 ## hold FIX; it is built from the materials in your hold. Then back to the
 ## cockpit: the pilot fires it, straight ahead.
 
@@ -10,7 +10,7 @@ func laser() -> int:
 func _built() -> bool:
 	var s := my_ship()
 	var i := laser()
-	return s != null and i >= 0 and not s.ghost[i] and s.hp[i] >= s.max_hp[i] * 0.99
+	return s != null and i >= 0 and s.hp[i] >= s.max_hp[i] * 0.99
 
 
 func skip_to_here() -> void:
@@ -23,16 +23,16 @@ func skip_to_here() -> void:
 
 func steps() -> Array:
 	return [
-		{"id": "up", "text": "Stand up ({MAN}) and walk to the **planned laser**: the see-through part at the front.",
+		{"id": "up", "text": "Stand up ({MAN}) and walk to your **laser**. The pirates wrecked it.",
 			"check": func(): return near_part(my_ship(), laser(), 1.3),
-			"marker": func(): return part_world(my_ship(), laser()), "label": "PLANNED LASER",
-			"hint": "Planned parts are drawn see-through. Your crew builds them from what's in the hold.",
+			"marker": func(): return part_world(my_ship(), laser()), "label": "WRECKED LASER",
+			"hint": "Wrecked parts show a wrench. Your crew rebuilds them from what's in the hold.",
 			"solve": _solve_up},
-		{"id": "build", "text": "Hold {FIX} to build it. It takes %s from your hold." % _cost_text(),
+		{"id": "build", "text": "Hold {FIX} to rebuild it. It takes %s from your hold." % _cost_text(),
 			"check": _built,
 			"progress": func(): var s := my_ship(); return s.hp[laser()] / s.max_hp[laser()] if s and laser() >= 0 else 0.0,
 			"marker": func(): return part_world(my_ship(), laser()), "label": "LASER",
-			"hint": "Keep R held. Building and repairing are the same job.",
+			"hint": "Keep R held. A wrecked part is rebuilt from your hold; a damaged one is just patched up.",
 			"solve": func(): await hold(Keybinds.key("fix"), 14.0), "limit": 30.0},
 		{"id": "sit", "text": "Back to the cockpit: {MAN}. The pilot fires this laser, straight ahead.",
 			"check": func(): return seated("helm"),

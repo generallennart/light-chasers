@@ -102,7 +102,7 @@ func steps() -> Array:
 			"dodge": _panel_rect,
 			"hint": "Press Sell all on the Ferrite ore row.",
 			"solve": func(): _press(Items.label(ORE), "Sell"); await wait(1.0)},
-		{"id": "trade", "text": "Your planned **laser** needs %d Volatiles. **Buy** them on the Volatiles row." % int(needed(NEED)),
+		{"id": "trade", "text": "Rebuilding your **laser** needs %d Volatiles. **Buy** them on the Volatiles row." % int(needed(NEED)),
 			"dodge": _panel_rect,
 			"check": func(): return have(NEED) >= needed(NEED),
 			"progress": func(): return have(NEED) / maxf(needed(NEED), 1.0),

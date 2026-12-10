@@ -5,14 +5,14 @@ extends "res://scripts/tutorial/lesson.gd"
 ## the core to the empty cockpit, then man the cockpit.
 
 ## Your ship: the starter miner (Gleaner) plus a wall cabinet with a fire
-## extinguisher (at the back) and a PLANNED laser (ghost, at the front) that
+## extinguisher (at the back) and a laser (wrecked by the raid) that
 ## act 4 builds. Both go on free cells next to the hull, found from the
 ## preset, so redrawn presets (grid rescale) keep working.
 var _walked := 0.0
 var _last_local: Variant = null
 
 
-static func ship_design() -> Dictionary:
+static func ship_design(pick := 0) -> Dictionary:
 	var d: Dictionary = DesignLib.get_design("Gleaner").duplicate(true)
 	d.name = "Gleaner"
 	var at := DesignLib.owners(d.cells)
@@ -21,56 +21,66 @@ static func ship_design() -> Dictionary:
 		var c: Vector3i = p
 		if c.y != 0:
 			continue
-		for n in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+		for n in FLAT4:
 			if not at.has(c + n) and not free.has(c + n):
 				free.append(c + n)
 	if free.is_empty():
 		return DesignLib.normalize(d)
-	# Front-most free cell for the gun (right side first); for the cabinet the
-	# free notch the hull wraps most (so crew can reach it), back-most first.
+	# The extinguisher cabinet: the free notch the hull wraps most (crew can
+	# reach it), back-most first.
 	var hugs := func(c: Vector3i) -> int:
 		var n := 0
-		for o in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+		for o in FLAT4:
 			if at.has(c + o):
 				n += 1
 		return n
-	# The gun must sit next to a walk-in room (cargo, cockpit, core) so the
-	# crew can reach it to build it: front-most such cell, right side first.
-	var by_room := func(c: Vector3i) -> bool:
-		for o in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
-			if at.has(c + o) and Defs.family(d.cells[at[c + o]][0]) in ["cargo", "helm", "reactor"]:
-				return true
-		return false
-	# ...and nothing of the ship in front of its muzzle (pilot guns fire forward).
+	var cands := gun_spots(d, at, free)
+	var gun: Dictionary = cands[pick % cands.size()] if not cands.is_empty() else {"replace": -1, "cell": free[0]}
+	free.erase(gun.cell)
+	free = free.filter(func(c): return not (c.x == gun.cell.x and c.z < gun.cell.z))   # not in its line of fire
+	free.sort_custom(func(a, b): return int(hugs.call(a)) > int(hugs.call(b)) or (int(hugs.call(a)) == int(hugs.call(b)) and a.z > b.z))
+	var cab: Vector3i = free[0]
+	var g: Vector3i = gun.cell
+	var entry := ["laser_lite", g.x, g.y, g.z, "helm", "", 0, false]
+	if int(gun.replace) >= 0:
+		d.cells[int(gun.replace)] = entry
+	else:
+		d.cells.append(entry)
+	d.cells.append(["extinguisher", cab.x, cab.y, cab.z, "", "", 0, false])
+	return DesignLib.normalize(d)
+
+
+const FLAT4 := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+
+
+## Where the planned gun may go: an armour block (wedge, nose, armour) or a
+## free cell next to the hull, with nothing of the ship in front of its muzzle
+## (pilot guns fire forward) and no thruster blowing into it. Front-most first.
+## setup_host tries them in order until the crew can walk up to one.
+static func gun_spots(d: Dictionary, at: Dictionary, free: Array) -> Array:
 	var clear := func(c: Vector3i) -> bool:
 		for p in at:
 			if p.y == c.y and p.x == c.x and p.z < c.z:
 				return false
 		return true
-	var near_room: Array = free.filter(func(c): return bool(by_room.call(c)) and bool(clear.call(c)))
-	if near_room.is_empty():
-		near_room = free.filter(func(c): return bool(clear.call(c)))
-	var pool: Array = near_room if not near_room.is_empty() else free.duplicate()
-	pool.sort_custom(func(a, b): return a.z < b.z or (a.z == b.z and a.x > b.x))
-	var gun: Vector3i = pool[0]
-	free.erase(gun)
-	free.sort_custom(func(a, b): return int(hugs.call(a)) > int(hugs.call(b)) or (int(hugs.call(a)) == int(hugs.call(b)) and a.z > b.z))
-	var cab: Vector3i = free[0]
-	d.cells.append(["extinguisher", cab.x, cab.y, cab.z, "", "", 0, false])
-	# Better still: a front armour wedge with a clear line ahead becomes the
-	# planned gun (it is part of the hull, so a room or corridor touches it).
-	var wedges := []
+	var out := []
 	for k in d.cells.size():
 		var e: Array = d.cells[k]
-		if str(e[0]) in ["wedge", "nose"] and int(e[2]) == 0 and bool(clear.call(Vector3i(e[1], e[2], e[3]))):
-			wedges.append(k)
-	wedges.sort_custom(func(a, b): return d.cells[a][1] > d.cells[b][1] or (d.cells[a][1] == d.cells[b][1] and d.cells[a][3] < d.cells[b][3]))
-	if not wedges.is_empty():
-		var w: Array = d.cells[wedges[0]]
-		d.cells[wedges[0]] = ["laser_lite", w[1], w[2], w[3], "helm", "", 0, true]
-	else:
-		d.cells.append(["laser_lite", gun.x, gun.y, gun.z, "helm", "", 0, true])
-	return DesignLib.normalize(d)
+		if str(e[0]) in ["wedge", "nose", "armor"] and int(e[2]) == 0 and bool(clear.call(Vector3i(e[1], e[2], e[3]))):
+			out.append({"replace": k, "cell": Vector3i(e[1], e[2], e[3])})
+	for c in free:
+		if bool(clear.call(c)):
+			out.append({"replace": -1, "cell": c})
+	# No thruster may blow into it.
+	out = out.filter(func(g):
+		var at2: Dictionary = at.duplicate()
+		at2[g.cell] = -2
+		for k in d.cells.size():
+			if Defs.family(d.cells[k][0]) == "thruster" and DesignLib.exhaust_blocked(d.cells[k], at2, k):
+				return false
+		return true)
+	out.sort_custom(func(a, b): return a.cell.z < b.cell.z or (a.cell.z == b.cell.z and a.cell.x > b.cell.x))
+	return out
 
 
 func setup_host() -> void:
@@ -85,13 +95,28 @@ func setup_host() -> void:
 	# you on the way home. Nose toward the Ferrite field.
 	var pos: Vector3 = tut.world(tut.ship_local)
 	var to: Vector3 = tut.world(tut.field_local) - pos
-	var me := spawn("me", 0, ship_design(), pos, atan2(-to.x, -to.z))
-	if me == null:
-		return
+	# Try gun spots until the crew can walk from the cockpit to the planned gun.
+	var me: Node = null
+	for pick in 12:
+		me = spawn("me", 0, ship_design(pick), pos, atan2(-to.x, -to.z))
+		if me == null:
+			return
+		if _gun_reachable(me) or pick == 11:
+			if pick > 0:
+				print("[tutorial] planned gun: spot %d is the first the crew can reach" % pick)
+			break
+		arena.ships.erase(me.ship_id)
+		me.queue_free()
 	# The raid: a broken thruster, a fire in the cargo room, a flat cockpit battery.
 	var thr := _thruster()
 	if thr >= 0:
 		me.hp[thr] = 0.0
+	# The raid also wrecked the laser (act 4 rebuilds it with bought goods). A
+	# wrecked part stays walkable; a planned (ghost) one would be a hole that
+	# vents the room next to it.
+	var gun: int = me.types.find("laser_lite")
+	if gun >= 0:
+		me.hp[gun] = 0.0
 	me.fires = {_cargo_tile(): 1.0}
 	var cp := first_part(me, "helm")
 	me.store[cp] = 0.0
@@ -120,6 +145,22 @@ func skip_to_here() -> void:
 	Supply.pack(me)
 	arena._put_in_seat(1, me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
+
+
+func _gun_reachable(me: Node) -> bool:
+	var g := -1
+	for i in me.types.size():
+		if me.types[i] == "laser_lite":
+			g = i
+	var h := first_part(me, "helm")
+	if g < 0 or h < 0:
+		return false
+	var from: Vector3i = Interior.nearest_walkable(me, Vector3i(me.cells[h]))
+	for o in FLAT4:
+		var t: Vector3i = Vector3i(me.cells[g]) + o
+		if Interior.walkable(me, t) and not Interior.severed(me, t) and not tile_path(me, from, t).is_empty():
+			return true
+	return false
 
 
 func _thruster() -> int:
