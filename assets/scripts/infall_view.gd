@@ -63,6 +63,7 @@ func _process(delta: float) -> void:
 	mat.set_shader_parameter("hole_dir", hd)
 	mat.set_shader_parameter("spin_dir", (view.basis * spin).normalized())
 	mat.set_shader_parameter("u", u)
+	SpaceSound.infall(self, u)   # sound thread: pressure, a stretching whine, then silence
 	var info: Dictionary = outside.call() if outside.is_valid() else {}
 	var jd: Vector3 = info.get("jet", Vector3.ZERO)
 	mat.set_shader_parameter("jets", 1.0 if jd != Vector3.ZERO else 0.0)

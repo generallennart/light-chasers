@@ -95,6 +95,8 @@ func _spawn(lp: Dictionary) -> void:
 	# Fate: 0 rises, rains and settles back down; 1 flux rope kinks and
 	# erupts with its legs anchored; 2 a leg tears loose into a spiral arm.
 	lp.fate = 0
+	lp.cued = false
+	lp.top = a.lerp(b, 0.5).normalized() * (1.0 + float(vals.height))
 	if rng.randf() < erupt_chance:
 		lp.fate = 1 if rng.randf() < 0.6 else 2
 	for m in lp.mats:
@@ -113,6 +115,9 @@ func _process(delta: float) -> void:
 		var sink := 0.0
 		var rain := 0.3 + 1.2 * smoothstep(0.35, 0.85, p)
 		var life := smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.88, 1.0, p))
+		if lp.fate != 0 and not lp.cued and p >= 0.45:
+			lp.cued = true
+			SpaceSound.cue("sp_prominence", global_transform * (lp.top as Vector3), global_transform.basis.get_scale().x * 6.0)
 		if lp.fate == 0:
 			sink = smoothstep(0.7, 1.0, p)
 		else:
