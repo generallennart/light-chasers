@@ -204,7 +204,7 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# Cannon (G 2026-12-10: "bullets should look like bullets, like huge
 			# cannonballs"): a dark iron ball, heat-glowing at the front, with a
 			# short smoky tracer in the shooter's colour behind it.
-			var r: float = (sz[0] if sz else 0.3) * k * 2.2
+			var r: float = (sz[0] if sz else 0.3) * k * 1.5   # G: shots "a bit massive"
 			root.mesh = _ball(r)
 			root.material_override = _iron(col)
 			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8), r * 3.6)

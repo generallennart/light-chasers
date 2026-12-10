@@ -459,7 +459,7 @@ func _paint(i: int) -> void:
 		# destruction (ruin_frac), so you can read it won't last: the crack
 		# overlay glows hotter with each step toward breaking off.
 		node.scale = Vector3.ONE * (0.8 - 0.12 * ruin_frac(i))
-		Art.set_damage(node, 0.0, ruin_frac(i))
+		Art.set_damage(node, 0.0, ruin_frac(i), self)
 		Art.set_wrecked(_parts[i], true)
 		return
 	if ShipSystems.disabled(self, i):
@@ -487,7 +487,7 @@ func _paint(i: int) -> void:
 		return
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
-	Art.set_damage(node, frac)
+	Art.set_damage(node, frac, -1.0, self)
 	m.next_pass = _outline
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
