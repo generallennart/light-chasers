@@ -813,9 +813,15 @@ func _bot_decide(s: Node) -> Dictionary:
 	var here_sys: int = galaxy.system_of(s.global_position)
 	var prey = null
 	var prey_d := HUNT_RANGE
+	# A team ready to raid goes for the enemy home, not for every pirate it
+	# senses; NPC haulers are never prey for team bots.
+	var raid_mode: bool = clock >= float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0 \
+			and _armed(s) and _raid_ready(t, st_prev(s))
 	for id in galaxy.contacts.get(t, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
+			continue
+		if e.team == Haulers.TRADER_TEAM or (raid_mode and e.team >= 4):
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
 		if e.team >= 4:
@@ -857,7 +863,7 @@ func _bot_decide(s: Node) -> Dictionary:
 
 
 const HUNT_RANGE := 3000.0
-const RAID_VALUE := 2200.0
+const RAID_VALUE := 1600.0
 
 
 static func _armed(s: Node) -> bool:
@@ -905,7 +911,12 @@ func _armed_value(t: int) -> float:
 		var o = arena.ships[id]
 		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) \
 				and not (arena.economy and FarmBot.wants(o, arena.economy)):
-			v += EconDefs.design_value(o.design) if arena.economy else 500.0
+			var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+			# Shuttles barely scratch an Outpost (galaxy's vault bench):
+			# they count half towards a raid fleet.
+			if DesignLib.class_of(o.design.cells) in ["Shuttle", "Drone"]:
+				w *= 0.5
+			v += w
 	return v
 
 
@@ -951,6 +962,16 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 # the galaxy: how long until the vault breaks, and what it costs. Run with
 # --offline --spectate --no-economy --pirates=0. Prints one VAULT BENCH line.
 
+var _bench_first := -1.0
+
+
+func _shields_hit(b: Node) -> bool:
+	for a in b.shield_arc_hp.size():
+		if b.shield_arc_hp[a] < Defs.MODULES[b.types[b.shield_mods[a]]].get("shield_hp", 0.0) - 1.0:
+			return true
+	return false
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
 	Engine.physics_ticks_per_second = 20
@@ -989,6 +1010,8 @@ func run_vault_bench(spec: String) -> void:
 		await get_tree().create_timer(0.5).timeout
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
+		if _bench_first < 0.0 and is_instance_valid(b0) and (b0.health_fraction() < 0.999 or _shields_hit(b0)):
+			_bench_first = clock
 		if base_at < 0.0 and (not is_instance_valid(b0) or not b0.alive):
 			base_at = clock - t0
 		var alive := 0
@@ -1015,6 +1038,8 @@ func run_vault_bench(spec: String) -> void:
 			total += b0.max_hp[i]
 			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
 	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	print("VAULT BENCH first shot on base at %.0f s; vault %s after it" % [_bench_first - t0 if _bench_first > 0.0 else -1.0,
+		("%.0f s" % (vault_at - (_bench_first - t0))) if vault_at >= 0.0 and _bench_first > 0.0 else "-"])
 	print("VAULT BENCH damage to base hull %d of %d HP (%.1f HP/s over %.0f s)" % [int(lost), int(total), lost / maxf(1.0, secs), secs])
 	print("VAULT BENCH %s (value %d): vault %s, base %s, raiders left %d/%d (avg hull %d%%), first loss %s, base hull %d%%, vault %d%%" % [
 		spec, int(value), ("%.0f s" % vault_at) if vault_at >= 0.0 else "HELD",
@@ -1022,6 +1047,51 @@ func run_vault_bench(spec: String) -> void:
 		left, ids.size(), int(hull / maxf(1, left) * 100.0),
 		("%.0f s" % first_loss) if first_loss >= 0.0 else "-", int(bh * 100.0),
 		int((b0.hp[vi] / b0.max_hp[vi]) * 100.0) if is_instance_valid(b0) else 0])
+	get_tree().quit(0)
+
+
+# --- Benchmark: --storm-bench=DESIGN[,DESIGN] ------------------------------------
+# Parks each design (team 1, nobody aboard) inside a meteor field for 90 s
+# and prints what is left of it. Game time: run with --fixed-fps 20.
+
+func run_storm_bench(spec: String) -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		if s.alive and not is_base(s):
+			s.alive = false
+			s.destroyed.emit(s)
+	var field := {}
+	var sys := -1
+	for sy in galaxy.data.systems:
+		if not sy.get("storms", []).is_empty():
+			field = sy.storms[0]
+			sys = sy.id
+			break
+	if field.is_empty():
+		print("STORM BENCH: no meteor field in this galaxy")
+		get_tree().quit(1)
+		return
+	await get_tree().create_timer(2.5).timeout
+	var ids := []
+	var names := spec.split(",")
+	for k in names.size():
+		var d: Dictionary = DesignLib.get_design(names[k])
+		var pos: Vector3 = galaxy.to_world(sys, field.pos) + Vector3((k - (names.size() - 1) * 0.5) * 160.0, 0, 0)
+		ids.append(arena.spawn_ship_at(1, names[k], d, pos, 0.0))
+	print("STORM BENCH field r %d m, %.0f rocks/min per ship" % [int(field.radius), field.rate])
+	var t0 := clock
+	while clock - t0 < 90.0:
+		await get_tree().create_timer(0.5).timeout
+		for id in ids:
+			var s = arena.ships.get(id)
+			if s and s.alive:
+				s.velocity = Vector3.ZERO
+	for k in ids.size():
+		var s = arena.ships.get(ids[k])
+		print("STORM BENCH %s: %s, hull %d%%" % [names[k], "alive" if s and s.alive else "DESTROYED", int((s.health_fraction() if s else 0.0) * 100.0)])
 	get_tree().quit(0)
 
 
@@ -1114,6 +1184,23 @@ func run_galaxy_test() -> void:
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
 func take_galaxy_shots(prefix: String) -> void:
 	await get_tree().create_timer(6.0).timeout
+	if "--shot-storm" in OS.get_cmdline_user_args():
+		# Look at a meteor field from just outside it (or from inside).
+		for sy in galaxy.data.systems:
+			if sy.get("storms", []).is_empty():
+				continue
+			var f: Dictionary = sy.storms[0]
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			if s:
+				var c: Vector3 = galaxy.to_world(sy.id, f.pos)
+				var inside := "--shot-storm-in" in OS.get_cmdline_user_args()
+				var at: Vector3 = c + Vector3(0, 40, f.radius * (0.3 if inside else 1.6))
+				s.global_position = at
+				s.look_at(c, Vector3.UP)
+				s.velocity = Vector3.ZERO
+			break
+		await get_tree().create_timer(6.0).timeout
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

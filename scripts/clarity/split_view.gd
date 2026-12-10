@@ -652,6 +652,10 @@ func _tile_px(i: int, ship: Node) -> float:
 
 ## Broken parts get a red X and damaged parts a ring, seen through the hull;
 ## reactor and helm (lose either and the ship is finished) get diamonds.
+## Below this a part is "about to break" and gets cracks on the cards.
+const NEAR_BREAK := 0.3
+
+
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var px := _tile_px(i, ship)
 	var k := clampf(px * 0.32, 4.0, 14.0)
@@ -659,10 +663,25 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
 	for m in ship.cells.size():
 		if ship.ghost[m]:
-			continue  # Planned, not built: no X, no ring (it was never there).
+			if ship.has_method("part_gone") and ship.part_gone(m):
+				# DESTROYED (broken off): an empty dashed square where it was;
+				# a BROKEN part (still there) keeps the white X below.
+				var hp_ = _project(i, ship.global_transform * ship.cell_pos(m))
+				if hp_ != null and _rects[i].has_point(hp_):
+					var q := k * 0.75
+					var rr := Rect2(hp_ - Vector2(q, q), Vector2(q, q) * 2.0)
+					draw_rect(rr, Color(0, 0, 0, 0.55))
+					for e in 4:
+						var c0: Vector2 = [rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)][e]
+						var c1: Vector2 = [Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y), rr.position][e]
+						draw_line(c0, c0.lerp(c1, 0.35), Color("ffb070"), 2.0)
+						draw_line(c1, c1.lerp(c0, 0.35), Color("ffb070"), 2.0)
+			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] == "helm"
-		if frac >= 0.6 and not critical:
+		# Only parts about to break (G: "red or smoking or cracked tiles"):
+		# lighter damage shows on the model itself (art's charring).
+		if frac >= NEAR_BREAK and not critical:
 			continue
 		var p = _project(i, ship.global_transform * ship.cell_pos(m))
 		if p == null or not _rects[i].has_point(p):
@@ -678,7 +697,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if not small and frac < 0.999:
 				# Only once it is hurt: a healthy helm/core needs no words.
 				_part_label(font, placed, p + Vector2(-d, -d - 4), "%s %d%%" % [Clarity.part_name(ship.types[m]).to_upper(), roundi(frac * 100)], cc, 12)
-			if frac >= 0.6:
+			if frac >= NEAR_BREAK:
 				continue
 		if frac <= 0.0:
 			var c := Color.WHITE
@@ -689,14 +708,17 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor":
 				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13)
 		else:
-			draw_arc(p, k * 0.8, 0, TAU, 14, Color.BLACK, 5.0)
-			draw_arc(p, k * 0.8, 0, TAU, 14, Color("f0e442") if frac >= 0.3 else Color.WHITE, 2.5)
+			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
+			# cracked tiles"), more of them the closer it is.
+			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
 
 
 ## A part label that is skipped when it would overlap one already drawn.
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var r := Rect2(at - Vector2(0, size), Vector2(w, size + 4))
+	if Clarity.under_hud(r):
+		return   # would hide under the ship map or another panel
 	for q in placed:
 		if q.intersects(r):
 			return
@@ -746,6 +768,7 @@ func _brackets(font: Font) -> void:
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
 		_label(font, p + Vector2(-r, -r - 6), "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
+		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), Clarity.strength(s))
 
 
 # --- SIMPLE view ---------------------------------------------------------------
@@ -831,6 +854,7 @@ func _simple_marks(font: Font) -> void:
 				_label(font, lp, tt, TARGET_COL, 20)
 			elif s.team != mine.team:
 				_label(font, p + Vector2(-r, -r - 6), "%s %d m" % [s.design.name, dist], col, 14)
+			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 				_label(font, p + Vector2(r + 6, 6), "FIRING AT YOU", Color(1, 1, 1, 0.5 + 0.5 * pulse), 15)
@@ -924,14 +948,33 @@ func _parts_icons_width(ship: Node) -> float:
 	return w
 
 
+const CHIP_FLASH_S := 1.6
+var _chip_seen := {}   # "ship:group" -> last count seen
+var _chip_lost := {}   # "ship:group" -> time a part of it was lost
+
+
 ## FTL-style part row: an icon per system ("have/total" when it has several);
 ## a lost one is dimmed with a white X, all lost = black chip with a big X.
 ## Hull is a small bar. Shape + words, never colour alone.
 func _parts_icons(at: Vector2, ship: Node, font: Font) -> void:
 	var x := at.x
+	var now := Time.get_ticks_msec() / 1000.0
 	for g in _part_groups(ship):
 		var r := Rect2(x, at.y, _chip_w(g), 24.0)
 		draw_rect(r, Color(0.02, 0.03, 0.06, 0.8))
+		# Just lost one: the chip flashes and pulses for a moment, so a loss
+		# is seen when it happens (G clip 03: "damage is badly shown").
+		var key: String = "%d:%s" % [ship.ship_id, g[0]]
+		if g[0] != "HULL":
+			var prev: int = _chip_seen.get(key, g[2])
+			if g[2] < prev:
+				_chip_lost[key] = now
+			_chip_seen[key] = g[2]
+		var age: float = now - _chip_lost.get(key, -10.0)
+		if age < CHIP_FLASH_S:
+			var k := 1.0 - age / CHIP_FLASH_S
+			draw_rect(r.grow(3.0 + 3.0 * k), Color(1, 1, 1, 0.55 * k))
+			draw_rect(r.grow(2.0), Color("f0e442"), false, 2.0 + 2.0 * k * (0.5 + 0.5 * sin(age * 18.0)))
 		if g[0] == "HULL":
 			var f: float = g[2] / 100.0
 			var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - f) * 2.0, 0, 1))

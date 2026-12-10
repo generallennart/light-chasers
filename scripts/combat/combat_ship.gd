@@ -192,6 +192,9 @@ var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 
 
+const STRUCTURE_PARTS := ["hull", "armor", "cargo", "refinery", "dock", "yard", "clone", "medbay"]
+
+
 func setup(data: Dictionary) -> void:
 	ship_id = data.id
 	team = data.team
@@ -219,6 +222,10 @@ func setup(data: Dictionary) -> void:
 		zone_of.append(c[4] if zoned else "")
 		facing_of.append(c[5] if c.size() > 5 else "")
 		var m: float = Defs.part_hp(c[0])
+		# A design may scale its plain structure (Outpost: how deep a raid
+		# digs to reach the vault). Systems keep their normal HP.
+		if design.has("structure_hp") and c[0] in STRUCTURE_PARTS:
+			m *= float(design.structure_hp)
 		hp.append(0.0 if is_ghost else m)
 		max_hp.append(m)
 		cooldown.append(randf() * 0.3)

@@ -42,6 +42,7 @@ var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _door_mats := {}
 var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
+var _sever_fx: Dictionary = {}       # Vector3i -> Node3D (destroyed corridor: hole onto space)
 var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck)
 ## Text shows only for the room you stand in (FTL: icons carry the meaning,
 ## words appear up close): [Label3D, [tiles it belongs to]].
@@ -80,8 +81,71 @@ static func tile_center(t: Vector3i) -> Vector3:
 
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
+	return _walkable_raw(s, t) and not severed(s, t)
+
+
+static func _walkable_raw(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
 	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor" and FloorPlan.cell_open(FloorPlan.of_ship(s), t)
+
+
+## Pathways are targets (G 2026-12-09, as in Cosmoteer): a destroyed corridor
+## cell is gone, open to space; crew beyond it are cut off until it is rebuilt
+## (hold R from the edge) or they go round. PROVISIONAL knob: which families
+## vanish when destroyed (rooms stay FTL-style broken and walkable).
+const SEVER_FAMILIES: Array[String] = []   # G 2026-12-10: broken parts stay walkable (was ["hull"])
+## PROVISIONAL (weapons' reading, with G via vision): every destroyed part is
+## a hole, not only corridors. Unbuilt (ghost) parts, e.g. slots left by a
+## section that broke off, are always holes.
+const SEVER_ALL_DESTROYED := false
+
+
+static func part_severed(s: Node, i: int) -> bool:
+	# A PLANNED (never built) ghost slot is sealed floor you build from; only
+	# parts destroyed in the match (part_gone: ghost + lost) are holes.
+	# G 2026-12-10 answer 1: two stages for every part. Broken (hp 0) stays
+	# walkable FTL-style; DESTROYED (weapons' ship.part_gone, stage 2) breaks
+	# off and leaves a hole. Until that hook exists, the old knob rules.
+	if s.has_method("part_gone"):
+		return s.part_gone(i)
+	return s.hp[i] <= 0.0 and (SEVER_ALL_DESTROYED or Defs.family(s.types[i]) in SEVER_FAMILIES)
+
+
+static func severed(s: Node, t: Vector3i) -> bool:
+	var col: Array = tiles(s).get(t, [])
+	return not col.is_empty() and part_severed(s, col[0])
+
+
+## Destroyed pathway tiles right now.
+static func severed_tiles(s: Node) -> Array:
+	var out := []
+	for i in s.types.size():
+		if part_severed(s, i):
+			out.append_array(s.cells_of(i))
+	return out
+
+
+## Tiles a crew member at `from` can walk to (own crew pass closed doors).
+static func reachable(s: Node, from: Vector3i) -> Dictionary:
+	var seen := {from: true}
+	var todo := [from]
+	while not todo.is_empty():
+		var t: Vector3i = todo.pop_back()
+		for d in Doorways.STEPS:
+			var n: Vector3i = t + d
+			if not seen.has(n) and walkable(s, n) and connected(s, t, n):
+				seen[n] = true
+				todo.append(n)
+	return seen
+
+
+## Is a tile next to a destroyed pathway (its air leaks out there)?
+static func open_to_space(s: Node, t: Vector3i) -> bool:
+	for d in Doorways.STEPS:
+		var n: Vector3i = t + d
+		if severed(s, n) and links(s).has(Doorways.key(t, n)):
+			return true
+	return false
 
 
 ## A body fits here: its tile is walkable, and wherever it reaches into a
@@ -129,7 +193,7 @@ static func _reach_into(s: Node, c: Vector3i, t: Vector3i, local: Vector3) -> bo
 ## Same-deck neighbours: open passage, or a built door the body lines up with.
 static func _through(s: Node, a: Vector3i, b: Vector3i, local: Vector3) -> bool:
 	var k := Doorways.key(a, b)
-	if not links(s).has(k):
+	if not connected(s, a, b):
 		return false
 	if not s.door_set.has(k):
 		return true   # open passage: same part or corridor to corridor
@@ -146,7 +210,7 @@ static func _along_door(a: Vector3i, b: Vector3i, local: Vector3) -> float:
 ## Neighbouring tiles joined: free passage or a built door / deck hatch
 ## (open, closed or broken: closed doors only stop enemies, see door_blocks).
 static func connected(s: Node, a: Vector3i, b: Vector3i) -> bool:
-	return links(s).has(Doorways.key(a, b))
+	return links(s).has(Doorways.key(a, b)) and not severed(s, a) and not severed(s, b)
 
 
 ## Every joined pair of neighbouring tiles as a Doorways key (cached: the
@@ -157,11 +221,11 @@ static func links(s: Node) -> Dictionary:
 		return s.get_meta("interior_links")
 	var out := {}
 	for t: Vector3i in tiles(s):
-		if not walkable(s, t):
+		if not _walkable_raw(s, t):
 			continue
 		for d in Doorways.STEPS:
 			var n: Vector3i = t + d
-			if not walkable(s, n):
+			if not _walkable_raw(s, n):
 				continue
 			var k := Doorways.key(t, n)
 			if Doorways.free_pass(s.cell_owner, s.types, t, n, FloorPlan.of_ship(s)) or s.door_set.has(k):
@@ -389,12 +453,25 @@ static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
 	var deck := tile_of(local).y
 	var best := INF
+	var plan := FloorPlan.of_ship(s)
 	for c: Vector3i in s.cells_of(module):
 		if c.y != deck:
 			continue
 		var center := tile_center(c)
-		best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		if FloorPlan.cell_open(plan, c):
+			best = minf(best, Vector2(center.x - local.x, center.z - local.z).length())
+		else:
+			# An all-machine cell (thruster nozzle, gun barrel) is worked from
+			# the next tile: reach its edge (QA r4: a Ranger thruster took no
+			# battery from right beside it).
+			var dx := maxf(0.0, absf(local.x - center.x) - TILE * 0.5)
+			var dz := maxf(0.0, absf(local.z - center.z) - TILE * 0.5)
+			best = minf(best, Vector2(dx, dz).length() + (REACH - EDGE_REACH))
 	return best
+
+
+## How far from a solid machine cell's edge you can still work it.
+const EDGE_REACH := 1.1
 
 
 ## What R (fix) works on from here. Friendly ship: the most damaged part in
@@ -1028,10 +1105,49 @@ func _process(_delta: float) -> void:
 			if bottle:
 				bottle.visible = not cabinet_empty(_crew(), ship, i)
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
+		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
+		_update_doom(m, i, doom, now)
 		var status := Keybinds.fmt("BROKEN - hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		if frac <= 0.0 and doom > 0.0:
+			status = Keybinds.fmt("BREAKING UP - hold {fix} before it goes")
 		if frac > 0.0 and not online:
 			status = "OFF (not enough Command Points)"
 		_set_status(m.label, status)
+
+
+## A broken part close to being destroyed (weapons' part_doom 0..1, G
+## 2026-12-10: "red or smoking or cracked tiles" show it is not long for this
+## world): thick dark smoke that grows with each step, and a red glow pulsing
+## faster as it nears the end (red, not orange: orange means fire).
+func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
+	var fx: Node3D = m.get("doom_fx")
+	var step := roundi(doom * 4.0)
+	if step <= 0 or detail < 2:
+		if fx:
+			fx.visible = false
+		return
+	if fx == null or int(m.get("doom_step", 0)) != step:
+		if fx:
+			fx.queue_free()
+		fx = Node3D.new()
+		var mr: Node3D = m.machine.root
+		fx.position = mr.position
+		var smoke := ArtFx.room_smoke(TILE, 0.5 + 0.25 * step)
+		smoke.position.y = TILE * 0.45
+		fx.add_child(smoke)
+		var glow := OmniLight3D.new()
+		glow.name = "Glow"
+		glow.light_color = Color(1.0, 0.12, 0.06)
+		glow.omni_range = TILE * 1.8
+		glow.omni_attenuation = 0.7
+		glow.position = Vector3(0, 0.9, 0)
+		fx.add_child(glow)
+		mr.get_parent().add_child(fx)
+		m["doom_fx"] = fx
+		m["doom_step"] = step
+	fx.visible = true
+	var rate := 1.0 + 2.0 * step
+	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
@@ -1199,6 +1315,19 @@ func _update_hazard_fx(now: float) -> void:
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
 		var light: OmniLight3D = f.get_node("Light")
 		light.light_energy = (1.5 + 0.8 * sin(now * 13.0 + t.x) + 0.5 * sin(now * 7.0 + t.z)) * k
+	# Destroyed corridors (pathways are targets): the deck is torn open onto
+	# space until the cell is repaired above 0 hp.
+	var cut := {}
+	for t in severed_tiles(ship):
+		cut[t] = true
+		if not _sever_fx.has(t) and _tile_nodes.has(t):
+			_sever_fx[t] = _make_sever(t)
+			_sync_breach_floor(t)
+	for t in _sever_fx.keys():
+		if not cut.has(t):
+			_sever_fx[t].queue_free()
+			_sever_fx.erase(t)
+			_sync_breach_floor(t)
 	for t in _breach_fx.keys():
 		if not ship.breaches.has(t):
 			_breach_fx[t].queue_free()
@@ -1222,9 +1351,14 @@ func _sync_breach_floor(t: Vector3i) -> void:
 		return
 	var fx: Node3D = _breach_fx.get(t)
 	var holed := fx != null and is_instance_valid(fx) and fx.visible and not fx.is_queued_for_deletion()
-	(_tile_nodes[t].floor_mi as Node3D).visible = not holed
+	var gone := _sever_fx.has(t)
+	(_tile_nodes[t].floor_mi as Node3D).visible = not holed and not gone
 	if _tile_nodes[t].get("stripe") != null:
-		(_tile_nodes[t].stripe as Node3D).visible = not holed
+		(_tile_nodes[t].stripe as Node3D).visible = not holed and not gone
+	if _tile_nodes[t].get("light") != null:
+		(_tile_nodes[t].light as OmniLight3D).visible = not gone
+	if gone and holed:
+		fx.visible = false   # the whole tile is open now; no breach hole on top
 
 
 static var _pool_m: Mesh
@@ -1309,6 +1443,47 @@ func _make_breach(t: Vector3i) -> Node3D:
 	root.visibility_changed.connect(_sync_breach_floor.bind(t))
 	var b := _badge("icon_crack", RoomArt.BREACH_COL, "HULL BREACH", t)
 	root.add_child(b)
+	_deck(t.y).add_child(root)
+	return root
+
+
+const SPACE_WINDOW := preload("res://assets/shaders/space_window.gdshader")
+static var _space_mat: ShaderMaterial
+
+
+## A destroyed corridor cell: the deck is torn away down to a ragged lip
+## at the tile's edges, a dark shaft of torn plating, and open space with
+## stars below. Repair (hp above 0) swaps the plain floor back.
+func _make_sever(t: Vector3i) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Severed"
+	root.position = tile_center(t) - Vector3(0, BODY_Y, 0)
+	var seed := absi(t.x * 31 + t.z * 17 + t.y * 7) + 5
+	var lip := MeshInstance3D.new()
+	lip.mesh = InteriorSkin.floor_holed(TILE, Vector2.ZERO, TILE * 0.4, seed)
+	var scorch := StandardMaterial3D.new()
+	scorch.vertex_color_use_as_albedo = true
+	scorch.albedo_color = Color(0.3, 0.29, 0.28)
+	scorch.roughness = 0.8
+	scorch.metallic = 0.3
+	scorch.emission_enabled = true
+	scorch.emission = Color(1.0, 0.35, 0.08)
+	scorch.emission_energy_multiplier = 0.04   # the torn edge still warm
+	lip.material_override = scorch
+	root.add_child(lip)
+	if _space_mat == null:
+		_space_mat = ShaderMaterial.new()
+		_space_mat.shader = SPACE_WINDOW
+	# Space under the hole: a box open at the top, so stars show at any
+	# angle the crew camera looks in from.
+	var sp := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	bx.size = Vector3(TILE * 0.98, 1.6, TILE * 0.98)
+	bx.flip_faces = true
+	sp.mesh = bx
+	sp.material_override = _space_mat
+	sp.position.y = -0.4 - 0.8
+	root.add_child(sp)
 	_deck(t.y).add_child(root)
 	return root
 
