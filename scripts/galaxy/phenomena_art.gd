@@ -74,44 +74,13 @@ static func centre(s: Dictionary) -> Node3D:
 			root.add_child(pl)
 			root.add_child(volume(st.r * 1.08, Color(0.6, 0.35, 0.2), 0.25, {"edge": 3.0, "seed": 3.0}))
 		"hole":
-			var hole := MeshInstance3D.new()
-			hole.mesh = _sphere_mesh()
-			var hm := StandardMaterial3D.new()
-			hm.albedo_color = Color.BLACK
-			hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			hole.material_override = hm
-			hole.scale = Vector3.ONE * st.r
-			root.add_child(hole)
-			# Accretion disc: a hot flat ring in the plane out to the heat edge.
-			var disc := MeshInstance3D.new()
-			var tm := TorusMesh.new()
-			tm.inner_radius = st.kill * 0.9
-			tm.outer_radius = st.heat
-			tm.rings = 96
-			tm.ring_segments = 6
-			disc.mesh = tm
-			disc.scale = Vector3(1, 0.06, 1)
-			var dm := ShaderMaterial.new()
-			dm.shader = CLOUD
-			dm.set_shader_parameter("tint", Color(1.0, 0.72, 0.4))
-			dm.set_shader_parameter("density", 0.55)
-			dm.set_shader_parameter("noise_scale", 8.0)
-			dm.set_shader_parameter("speed", 0.15)
-			disc.material_override = dm
-			root.add_child(disc)
-			# The point of no return: a pale ring.
-			var edge := MeshInstance3D.new()
-			var em := TorusMesh.new()
-			em.inner_radius = st.kill - 6.0
-			em.outer_radius = st.kill + 6.0
-			em.rings = 96
-			em.ring_segments = 6
-			edge.mesh = em
-			var mm := StandardMaterial3D.new()
-			mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			mm.albedo_color = Color(0.9, 0.9, 0.95)
-			edge.material_override = mm
-			root.add_child(edge)
+			if st.binary > 0.0:
+				for k in 2:
+					var one := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id) * 2 + k)
+					one.name = "Star%d" % k
+					root.add_child(one)
+			else:
+				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id)))
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
 			if "jets" in t.effects:
 				for k in 2:
@@ -141,37 +110,83 @@ static func centre(s: Dictionary) -> Node3D:
 	return root
 
 
+const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
+
+
+## A black hole with a lensed, swirling accretion disc (black_hole.gdshader):
+## r = horizon, kill = point of no return (disc inner edge), heat = disc edge.
+## Local XZ is the disc plane.
+static func black_hole(r: float, kill: float, heat: float, seed := 0) -> Node3D:
+	var n := Node3D.new()
+	n.name = "BlackHole"
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	var reach := heat / r * 1.8
+	var m := ShaderMaterial.new()
+	m.shader = BLACK_HOLE
+	m.set_shader_parameter("rs", r)
+	m.set_shader_parameter("disc_in", kill * 0.9 / r)
+	m.set_shader_parameter("disc_out", heat / r)
+	m.set_shader_parameter("reach", reach)
+	m.set_shader_parameter("kill_line", kill / r)
+	m.set_shader_parameter("seed", float(seed % 97))
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3.ONE * reach * r
+	# A slight tilt so the disc never sits exactly edge-on to the plane.
+	mi.rotation = Vector3(deg_to_rad(8.0 + float(seed % 7)), float(seed % 13) * 0.4, deg_to_rad(-6.0))
+	mi.extra_cull_margin = reach * r
+	n.add_child(mi)
+	return n
+
+
+const STAR_SURFACE := preload("res://assets/shaders/star_surface.gdshader")
+const STAR_GLOW := preload("res://assets/shaders/star_glow.gdshader")
+static var _glow_quad: QuadMesh
+
+
+## A blazing star (art): boiling surface, soft glow with streamers (no rim),
+## and a faint shimmering heat band whose edge can still be judged.
 static func _star_body(st: Dictionary, col: Color) -> Node3D:
 	var n := Node3D.new()
+	var r := float(st.r)
 	var body := MeshInstance3D.new()
 	body.mesh = _sphere_mesh()
-	var sh := Shader.new()
-	sh.code = """shader_type spatial;
-render_mode unshaded;
-uniform vec3 tint;
-float h(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}
-float n3(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.0-2.0*f);
-return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
-varying vec3 o;
-void vertex(){o=VERTEX;}
-void fragment() {
-	float mu = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float limb = 0.35 + 0.65 * pow(mu, 0.6);
-	float g = n3(o * 9.0 + TIME * 0.05) * 0.6 + n3(o * 23.0 - TIME * 0.08) * 0.4;
-	ALBEDO = tint * limb * (0.72 + 0.22 * g);
-}"""
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = STAR_SURFACE
 	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	# Cooler (redder) stars are spottier; hot ones burn brighter.
+	var warmth := clampf(col.r - col.b, 0.0, 1.0)
+	m.set_shader_parameter("spots", 0.25 + 0.6 * warmth)
+	m.set_shader_parameter("brightness", 1.2 + 0.3 * (1.0 - warmth))
+	m.set_shader_parameter("seed", fmod(r * 0.013, 17.0))
 	body.material_override = m
-	body.scale = Vector3.ONE * float(st.r)
+	body.scale = Vector3.ONE * r
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(body)
-	# Corona (kills) and heat band (burns): glowing shells, the corona bright
-	# at its rim, the heat band a faint shimmer so its edge can be judged.
-	if float(st.kill) > float(st.r):
-		n.add_child(volume(float(st.kill), col.lerp(Color(1, 0.85, 0.6), 0.3), 0.55, {"edge": 1.2, "speed": 0.05, "noise_scale": 6.0}))
+	# Glow: reaches past the corona (the kill zone reads as blinding light).
+	var reach := maxf(float(st.kill), r) * 2.6
+	if _glow_quad == null:
+		_glow_quad = QuadMesh.new()
+		_glow_quad.size = Vector2(2, 2)
+	var g := MeshInstance3D.new()
+	g.name = "Glow"
+	g.mesh = _glow_quad
+	var gm := ShaderMaterial.new()
+	gm.shader = STAR_GLOW
+	gm.set_shader_parameter("tint", Vector3(col.r, col.g, col.b).lerp(Vector3.ONE, 0.2))
+	gm.set_shader_parameter("body", r / reach)
+	gm.set_shader_parameter("strength", 0.7)
+	gm.set_shader_parameter("seed", fmod(r, 31.0))
+	g.material_override = gm
+	g.scale = Vector3.ONE * reach
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.extra_cull_margin = reach
+	n.add_child(g)
 	if float(st.heat) > float(st.kill):
-		n.add_child(volume(float(st.heat), col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16, {"edge": 4.0, "speed": 0.03, "noise_scale": 4.0}))
+		n.add_child(volume(float(st.heat), col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.06, {"edge": 2.0, "speed": 0.03, "noise_scale": 4.0}))
 	return n
 
 
