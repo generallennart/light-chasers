@@ -86,6 +86,7 @@ func fire(time: float, weapon: String, col: Color, a: Vector3, b: Vector3, speed
 		if Defs.WEAPONS.get(weapon, {}).get("look", "") == "missile" or weapon.begins_with("rocket"):
 			ArtFx.rocket_exhaust(n, big)
 		ArtFx.weapon_fired(fx, null, weapon, a, dir, big)
+		Sfx.weapon(weapon, a, 2.0 if col == Color("fffbe8") else 0.0)
 		shots.append({"node": n, "a": a, "b": b, "t0": t, "dur": a.distance_to(b) / speed, "hit": hit}))
 
 
@@ -137,8 +138,13 @@ func _clip_duel() -> void:
 	var hit_small := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, (bm - p).normalized(), false)
 		ArtFx.shot_pop(fx, p, 0.7)
+		Sfx.play("hit_hull", p)
 	var hit_big := func(p: Vector3):
 		ArtFx.explosion(fx, p, 3.0)
+		Sfx.play("hit_hull", p)
+		Sfx.boom(p, 3.0)
+		if p.distance_to(bm) < 30.0:
+			Sfx.ui("alarm_hit_on_you", -2.0)   # their missiles land on YOUR ship
 	# 1. Your laser volleys.
 	for v in 3:
 		for g in guns.size():
@@ -160,7 +166,9 @@ func _clip_duel() -> void:
 		var b := _part_pos(red, targets[(k * 3) % targets.size()]) + Vector3(0, 0.8, 0)
 		fire(9.0 + k * 0.7, "cannon_m", mine, a, b, 180.0, hit_big)
 	# 4. A part blows, then the ship goes.
-	at(12.5, func(): ArtFx.explosion(fx, _part_pos(red, targets[0]) + Vector3(0, 1, 0), 6.0))
+	at(12.5, func():
+		ArtFx.explosion(fx, _part_pos(red, targets[0]) + Vector3(0, 1, 0), 6.0)
+		Sfx.play("part_destroyed", _part_pos(red, targets[0])))
 	for v in 2:
 		for g in guns.size():
 			var a := _part_pos(blue, guns[g]) + Vector3(0, 1.2, 0)
@@ -168,6 +176,7 @@ func _clip_duel() -> void:
 			fire(13.4 + v * 0.8 + g * 0.08, "laser_m", mine, a, b, 260.0, hit_small)
 	at(15.2, func():
 		ArtFx.ship_death(fx, red)
+		Sfx.play("explosion_large", rm)
 		red.visible = false)
 
 
@@ -185,9 +194,12 @@ func _clip_blast() -> void:
 	ids.shuffle()
 	for k in 6:
 		var i: int = ids[k * 3 % ids.size()]
-		at(0.6 + k * 0.9, func(): ArtFx.explosion(fx, _part_pos(red, i) + Vector3(0, 1.0, 0), 2.0 + (k % 3) * 1.5))
+		at(0.6 + k * 0.9, func():
+			ArtFx.explosion(fx, _part_pos(red, i) + Vector3(0, 1.0, 0), 2.0 + (k % 3) * 1.5)
+			Sfx.play("part_destroyed" if k % 2 == 0 else "explosion_small", _part_pos(red, i)))
 	at(7.0, func():
 		ArtFx.ship_death(fx, red)
+		Sfx.play("explosion_large", rm)
 		red.visible = false)
 
 
@@ -211,6 +223,7 @@ func _clip_bolts() -> void:
 	var hit := func(p: Vector3):
 		ArtFx.hull_sparks(fx, p, Vector3.BACK, true)
 		ArtFx.shot_pop(fx, p, 1.0)
+		Sfx.play("hit_hull", p)
 	for v in 6:
 		for g in guns.size():
 			var a := _part_pos(blue, guns[g]) + Vector3(0, 1.2, 0)

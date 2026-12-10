@@ -27,6 +27,7 @@ const MIX := {
 	"cell_ready": [-8.0, 8.0], "power_off": [-4.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
 	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
+	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -39,6 +40,7 @@ const INSIDE := ["door", "door_close", "hatch", "footstep_metal", "fire_loop", "
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
 static var _inside := false
+static var _rumble_ms := 0
 static var _streams: Dictionary = {}
 static var _voices: Dictionary = {}   # name -> Array of players
 
@@ -63,6 +65,12 @@ static func _buses() -> void:
 	var lp := AudioEffectLowPassFilter.new()
 	lp.cutoff_hz = 20000.0
 	AudioServer.add_bus_effect(AudioServer.get_bus_index(BUS_OUT), lp)
+	# A limiter on Master: a 10-gun volley or three blasts at once get louder
+	# without crackling (G: weight, never distortion).
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = -0.5
+	lim.release = 0.12
+	AudioServer.add_bus_effect(0, lim)
 
 
 ## Call every frame or on change: true while the local player is on foot
@@ -110,7 +118,13 @@ static func _track(name: String, p: Node) -> void:
 	while list.size() >= MAX_VOICES:
 		var old = list.pop_front()
 		if is_instance_valid(old):
-			old.queue_free()
+			# Fade the stolen voice out (a hard cut clicks and chops a tail).
+			if old.is_inside_tree():
+				var tw: Tween = old.create_tween()
+				tw.tween_property(old, "volume_db", -60.0, 0.08)
+				tw.tween_callback(old.queue_free)
+			else:
+				old.queue_free()
 	list.append(p)
 	_voices[name] = list
 
@@ -191,7 +205,8 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	elif "missile" in type or "rocket" in type or "torpedo" in type or "emp" in type or "stunner" in type or "bomb" in type or "probe" in type:
 		fam = "missile_launch_"
 	elif type == "ion":
-		size = "s"
+		play("ion_fire", pos, volume_db, 0.05)
+		return
 	play(fam + size, pos, volume_db, 0.05)
 
 
@@ -203,3 +218,27 @@ static func boom(pos: Vector3, radius: float) -> void:
 		play("explosion_large", pos, 0.0, 0.05)
 	else:
 		play("explosion_small", pos, 0.0, 0.1)
+
+
+## Inside your ship: a hit or a blast outside comes through the hull as a
+## deep thud with rattling fittings (flat, never muffled). No-op outside.
+static func inside_rumble(volume_db := 0.0) -> void:
+	if not _inside or not _ok():
+		return
+	var now := Time.get_ticks_msec()
+	if now - _rumble_ms < 120:   # a volley lands as one shake, not ten
+		return
+	_rumble_ms = now
+	var s := stream("inside_rumble")
+	var root := _root()
+	if s == null or root == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = volume_db - 2.0
+	p.pitch_scale = randf_range(0.92, 1.06)
+	p.bus = BUS_IN
+	root.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	_track("ui:inside_rumble", p)

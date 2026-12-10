@@ -2044,7 +2044,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_SHOT:
 			ArtFx.shot_pop(_fx_root, pos, big)
 			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
-			Sfx.play("hit_shield", pos)
+			Sfx.play("shot_intercept", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -2062,7 +2062,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
 	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
 	if on_us and kind == IMPACT_HULL and s.ship_id == crew.get(multiplayer.get_unique_id(), {}).get("ship", -1):
-		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: one sound nothing else uses
+		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: a felt hull thud nothing else uses
+		Sfx.inside_rumble(0.0)
 	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
 	if kind == IMPACT_SHIELD and not broke and Clarity.split():
 		text = ""
@@ -2151,6 +2152,7 @@ func _explode(pos: Vector3, size: float) -> void:
 		return
 	ArtFx.explosion(_fx_root, pos, size)
 	Sfx.boom(pos, size)
+	_rumble_near(pos, size)
 
 
 ## A ship died: the show scales with its size (ArtFx.ship_death).
@@ -2162,6 +2164,7 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 	if s and is_instance_valid(s):
 		var t := ArtFx.ship_death(_fx_root, s)
 		Sfx.play("explosion_huge" if s.types.size() >= 60 else ("explosion_large" if s.types.size() >= 12 else "explosion_small"), pos)
+		_rumble_near(pos, maxf(size, 12.0))
 		if s.types.size() < 60:
 			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
 	else:
@@ -2171,6 +2174,19 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 @rpc("authority", "call_local", "unreliable")
 func _reactor_sfx(pos: Vector3) -> void:
 	Sfx.play("reactor_blast", pos, 0.0, 0.02)
+	_rumble_near(pos, 20.0)
+
+
+## Sound: a blast near your own ship comes through the hull while you walk
+## inside it (Sfx.inside_rumble; does nothing when you are not inside).
+func _rumble_near(pos: Vector3, size: float) -> void:
+	var me = ships.get(crew.get(multiplayer.get_unique_id(), {}).get("ship", -1))
+	if me == null or not is_instance_valid(me):
+		return
+	var d: float = me.global_position.distance_to(pos)
+	var reach := 40.0 + size * 8.0
+	if d < reach:
+		Sfx.inside_rumble(-14.0 * d / reach + clampf((size - 8.0) * 0.3, -4.0, 4.0))
 
 
 @rpc("authority", "call_local", "unreliable")
