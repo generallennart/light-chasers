@@ -1,7 +1,8 @@
 shader_type canvas_item;
 // Throat passage flash (art thread): light bursts from the middle of the
 // screen in streaks, whites out briefly and clears. No ring: brightness
-// falls off smoothly from the centre.
+// falls off smoothly from the centre. Never a full white-out: the world
+// stays faintly visible through the peak.
 uniform vec3 tint = vec3(1.0, 0.9, 0.65);
 uniform float t = 0.0;   // 0 .. 1 over the flash
 
@@ -19,5 +20,5 @@ void fragment() {
 	float rays = streak * smoothstep(reach, 0.0, r) * 1.2;
 	float wash = exp(-r * mix(6.0, 1.2, rise)) * 1.5;
 	float lum = (rays + wash) * rise * fall;
-	COLOR = vec4(tint * min(lum, 1.6), clamp(lum, 0.0, 1.0));
+	COLOR = vec4(tint * min(lum, 1.3), clamp(lum, 0.0, 0.72));
 }

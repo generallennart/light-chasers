@@ -19,6 +19,8 @@ var t := 0.0
 var cam: Camera3D
 var ship: Node3D
 var s: Dictionary
+var pulse_every := 0.0       # --pulse=4: a star pulse (flare shell) every 4 s, from t = 1
+var _next_pulse := 1.0
 var cn: Node3D
 var pulsar: Node3D
 var comps: Array = []   # [node, feature]
@@ -49,6 +51,8 @@ func _ready() -> void:
 			close = float(a.substr(8))
 		elif a == "--plunge":
 			plunge = true
+		elif a.begins_with("--pulse="):
+			pulse_every = float(a.trim_prefix("--pulse="))
 		elif a.begins_with("--hero="):
 			hero = int(a.substr(7))
 		elif a.begins_with("--design="):
@@ -282,6 +286,10 @@ func _hero(u: float) -> void:
 func _process(delta: float) -> void:
 	t += delta
 	var u := clampf(t / secs, 0.0, 1.0)
+	if pulse_every > 0.0 and t >= _next_pulse:
+		_next_pulse += pulse_every
+		var sr := float(Gen.star_of(s).get("r", 200.0))
+		PhenomenaArt.star_pulse(self, cn.global_position, sr, sr * 7.0, Color(1.0, 0.72, 0.5), 3.0, 2, 1.0)
 	if hero > 0:
 		if hero_d == 0.0:
 			hero_d = 1.0
@@ -331,6 +339,8 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 		return
 	# Slow down for the close pass (time eased toward the end).
+	if still_at >= 0.0:
+		u = still_at
 	var e := u
 	var pos := _route(e)
 	var ahead := _route(minf(e + 0.004, 1.0))
@@ -351,5 +361,8 @@ func _process(delta: float) -> void:
 		var fp := Gen.feature_pos(c[1], 1200.0 + t)
 		c[0].position = fp
 		PhenomenaArt.update_companion(c[0], c[1], fp, 1200.0 + t, float(Gen.star_of(s).heat), cn)
+	if still_at >= 0.0 and t > 2.5:
+		get_viewport().get_texture().get_image().save_png(still_out)
+		get_tree().quit()
 	if t >= secs:
 		get_tree().quit()
