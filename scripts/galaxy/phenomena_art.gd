@@ -98,7 +98,9 @@ static func centre(s: Dictionary) -> Node3D:
 				for f in s.features:
 					if f.kind == "companion":
 						orbit = float(f.orbit) * 0.85
-				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit))
+				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit)
+				(bh.get_node("HoleWatch") as HoleWatch).sys = s   # devourers grow (HoleWatch.growth_fn)
+				root.add_child(bh)
 			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
 			if "jets" in t.effects:
 				# Relativistic jets out of the disc's poles (set_jets aims them
@@ -297,7 +299,11 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	mi.extra_cull_margin = reach * mass
 	n.add_child(mi)
 	if not white:
-		n.add_child(HoleWatch.make(kill, chi))
+		var hw := HoleWatch.make(kill, chi)
+		hw.look = mi
+		hw.mass0 = mass
+		hw.reach = reach
+		n.add_child(hw)
 	if white:
 		# Sound cues in step with the shader's two burst clocks (black_hole.gdshader outflow()).
 		var sd := float(seed % 97)
@@ -1262,10 +1268,14 @@ static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
 ## that view and use its camera. Returns {"parent": Control, "cam": Camera3D,
 ## "rect": Rect2}, or {} where the root viewport draws the world (tools).
 static var _split_ref: WeakRef = null
+static var _split_retry := 0
 static func main_view(node: Node) -> Dictionary:
 	var sv: Node = _split_ref.get_ref() if _split_ref else null
 	if sv == null or not is_instance_valid(sv) or not sv.is_inside_tree():
 		sv = null
+		if Engine.get_process_frames() < _split_retry:
+			return {}
+		_split_retry = Engine.get_process_frames() + 30   # tools without a split view: look again later
 		var sc := load("res://scripts/clarity/split_view.gd")
 		for n in node.get_tree().root.find_children("*", "Control", true, false):
 			if n.get_script() == sc:
