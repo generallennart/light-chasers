@@ -231,6 +231,12 @@ func _lock_solve(role: String) -> void:
 			return to == null or ctl().pilot_heading().angle_to((to as Vector3) - s.global_position) < 0.06, 14.0)
 		await click(MOUSE_BUTTON_RIGHT)
 		await wait(0.5)
+		if not ctl().pilot_locked() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			# The game spends a click on taking the mouse back when it isn't
+			# captured; some test displays never grant capture.
+			print("[tutorial] (autoplay: no mouse capture on this display, locking through the controller)")
+			ctl()._pilot_toggle_lock()
+			await wait(0.5)
 		if _locked_on(role):
 			return
 		var to2 = _mark(role)
