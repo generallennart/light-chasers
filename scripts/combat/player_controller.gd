@@ -779,6 +779,8 @@ func _process(delta: float) -> void:
 			if arena.ships[id]._tag:
 				arena.ships[id]._tag.visible = id != _my().get("ship", 0) and not Clarity.compact()
 	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() and _my().get("seat", "") not in ["helm", ""] else 75.0
+	if want > 28.0 and Clarity.gun_pov and Clarity.at_gun:
+		want = GUN_POV_FOV   # vision r4: the enemy must not be a speck
 	if _my().get("seat", "") == "helm" and not _split_on():
 		want = pilot_fov(75.0)
 	if _my().get("walk", 0) != 0 and _my().get("seat", "") == "":
@@ -1623,7 +1625,7 @@ func _update_view(ship: Node, seat: String) -> void:
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
 		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
-		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (2.4 if Clarity.gun_pov else 1.6) * u
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (3.2 if Clarity.gun_pov else 1.6) * u
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
@@ -2207,6 +2209,7 @@ func _pilot_pick(ship: Node) -> int:
 var _tele := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
+const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
 const LOCK_SPAN := 0.62    # the two ships together span this much of the width
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
