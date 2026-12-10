@@ -126,7 +126,14 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 	var local: Vector3 = (ship.global_basis.inverse() * to).normalized()
 	var turn := Vector3(clampf(local.y * 3.0, -1, 1), clampf(-local.x * 3.0, -1, 1), 0.0)
 	if local.z > 0.0:
-		turn.y = 1.0 if local.x <= 0.0 else -1.0
+		# Target behind: keep swinging the way it started (no left/right flip-flop).
+		var sw: float = ship.get_meta("swing", 1.0 if local.x <= 0.0 else -1.0)
+		if absf(local.x) > 0.5:
+			sw = 1.0 if local.x <= 0.0 else -1.0
+		ship.set_meta("swing", sw)
+		turn.y = sw
+	elif ship.has_meta("swing"):
+		ship.remove_meta("swing")
 	var move := Vector3.ZERO
 	var speed: float = ship.velocity.length()
 	if dist > stop + 10.0:

@@ -291,7 +291,12 @@ func navigate(s: Node) -> void:
 		if best:
 			dest = best.global_position
 		elif i.get("hop", -1) >= 0 and s.global_position.distance_to(i.dest) < GATE_REACH:
-			_hop(s, i)
+			# Slow, line up out through the lane, then hop (G: no odd turns).
+			var dep: Array = galaxy.depart_helm(s, i.hop)
+			if dep[1]:
+				_hop(s, i)
+			else:
+				s.inputs["helm"] = dep[0]
 			return
 	arena.match_rules._steer(s, dest, 60.0)
 

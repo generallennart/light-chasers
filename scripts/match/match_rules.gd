@@ -819,14 +819,16 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			return
 		dest = galaxy.jump_point(here, path[0])
 		if s.global_position.distance_to(dest) < Galaxy.JUMP_RANGE * 0.8:
-			var h := {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": s.inputs.get("helm", {}).get("volley", 0)}
+			# Slow down and line up out through the lane, then jump (G: no odd turns).
+			var dep: Array = galaxy.depart_helm(s, path[0])
+			var h: Dictionary = dep[0]
 			if "jump_charge" in s and ShipSystems.can_jump_size(s) == "":
 				# The real jump drive (systems.gd): a press starts the charge.
-				if s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
+				if dep[1] and s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
 					s.jump_target = path[0]
 					h["jump"] = s._jump_seen + 1
 					st["pressed"] = clock
-			elif not galaxy.jumping.has(s.ship_id):
+			elif dep[1] and not galaxy.jumping.has(s.ship_id):
 				galaxy.begin_jump(s, path[0])
 			s.inputs["helm"] = h
 			return
@@ -1004,7 +1006,14 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var local: Vector3 = (s.global_basis.inverse() * to).normalized()
 	var turn := Vector3(clampf(local.y * 3.0, -1, 1), clampf(-local.x * 3.0, -1, 1), 0.0)
 	if local.z > 0.0:
-		turn.y = 1.0 if local.x <= 0.0 else -1.0
+		# Target behind: keep swinging the way it started (no left/right flip-flop).
+		var sw: float = s.get_meta("swing", 1.0 if local.x <= 0.0 else -1.0)
+		if absf(local.x) > 0.5:
+			sw = 1.0 if local.x <= 0.0 else -1.0
+		s.set_meta("swing", sw)
+		turn.y = sw
+	elif s.has_meta("swing"):
+		s.remove_meta("swing")
 	var move := Vector3(0, 0, -1.0 if local.z < -0.7 else -0.2)
 	for rk in arena.rocks_near(s.global_position):
 		var rel: Vector3 = s.global_basis.inverse() * (rk[0] - s.global_position)
@@ -1013,8 +1022,9 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			turn.x = -0.5 if rel.y > 0.0 else 0.5
 			move.z = -0.3
 			break
-	# Long legs: cruise like a player holding Space (it drops near enemies).
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > cruise_min and local.z < -0.9}
+	# Long legs: cruise like a player holding Space (it drops near enemies),
+	# letting go early enough to coast in rather than skid past (G: no scuffs).
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9}
 
 
 # --- Benchmark: --vault-bench=DESIGN:N[,DESIGN:N] -------------------------------

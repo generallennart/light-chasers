@@ -115,14 +115,19 @@ func navigate(s: Node) -> void:
 			return
 		var jp: Vector3 = g.jump_point(here, path[0])
 		if s.global_position.distance_to(jp) < JUMP_REACH:
-			g.on_jump(s, path[0])
+			# Slow, line up out through the lane, then hop (G: no odd turns).
+			var dep: Array = g.depart_helm(s, path[0])
+			if dep[1]:
+				g.on_jump(s, path[0])
+			else:
+				s.inputs["helm"] = dep[0]
 			return
 		dest = jp
 	elif s.global_position.distance_to(dest) < ARRIVE:
 		_arrive(s, t)
 		return
 	s.inputs["helm"] = FarmBot.steer(s, arena, dest, 20.0)
-	s.inputs["helm"]["cruise"] = s.global_position.distance_to(dest) > 1500.0
+	s.inputs["helm"]["cruise"] = s.global_position.distance_to(dest) > maxf(1500.0, s.velocity.length() * 3.0)
 
 
 func _arrive(s: Node, t: Dictionary) -> void:

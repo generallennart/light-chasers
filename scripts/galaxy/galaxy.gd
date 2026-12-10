@@ -1683,3 +1683,42 @@ func contact_echoes(viewer: Vector3, target: Node):
 		out.append(st.offset + h.pos + (local - h.pos).rotated(h.echo_axis, TAU * j / maxf(n, 1)))
 	return out
 
+
+## NPC and bot departures (G 2026-12-10: "the other ship leaving looked
+## scuffed as they turned strangely"): at the gate a ship sheds speed, turns
+## smoothly to face out through the lane (away from the system's centre)
+## and only then jumps. Returns [helm, ready]: drive the ship with helm each
+## tick; ready = slow and lined up, so press the drive or hop now.
+const DEPART_ALIGN_DEG := 8.0
+const DEPART_SPEED := 12.0
+const DEPART_GIVE_UP := 20.0      # seconds lining up before it goes anyway
+
+func depart_helm(s: Node, to: int) -> Array:
+	var here: int = system_of(s.global_position)
+	var gate: Vector3 = jump_point(here, to)
+	var out: Vector3 = gate - system(here).offset
+	out = out.normalized() if out.length() > 1.0 else -s.global_basis.z
+	var inv: Basis = s.global_basis.inverse()
+	var local: Vector3 = inv * out
+	var off: float = rad_to_deg((-s.global_basis.z).angle_to(out))
+	# Proportional turn, eased near the target so it settles, never a flip.
+	var k := 0.6 + 0.6 * clampf(off / 45.0, 0.0, 1.0)
+	var turn := Vector3(clampf(local.y * k, -0.7, 0.7), clampf(-local.x * k, -0.7, 0.7), 0.0)
+	if local.z > 0.0 and absf(local.x) < 0.2:
+		turn.y = -0.7 if local.x > 0.0 else 0.7   # straight behind: swing one way
+	# Shed speed with the thrusters (against the motion), gently.
+	var move := Vector3.ZERO
+	var spd: float = s.velocity.length()
+	if spd > DEPART_SPEED * 0.5:
+		move = (inv * -s.velocity).normalized() * clampf(spd / 30.0, 0.2, 1.0)
+	var ready: bool = off < DEPART_ALIGN_DEG and spd < DEPART_SPEED
+	# A ship that can't turn or brake (lost thrusters) still leaves after a while.
+	var now: float = arena._time
+	var since: Array = s.get_meta("depart_since", [-1, now, now])
+	if int(since[0]) != to or now - float(since[2]) > 2.0:
+		since = [to, now, now]   # a fresh approach to this gate
+	since[2] = now
+	s.set_meta("depart_since", since)
+	if now - float(since[1]) > DEPART_GIVE_UP:
+		ready = true
+	return [{"move": move, "turn": turn, "volley": s.inputs.get("helm", {}).get("volley", 0)}, ready]
