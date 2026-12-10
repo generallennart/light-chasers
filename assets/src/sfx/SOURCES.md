@@ -141,6 +141,11 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Gregor Quendel – Designed Fire | Designed Fire - Impacts - Large, ignition 03.wav |
 | GDC 2018 | Ivo Vicic - Bora wind - European local wind | 03 Wind_grass_ strong_hurricane blast 3.wav |
 | GDC 2018 | Soundrangers – Thunder | thunder_mountainous_big_crack_02.wav |
+| GDC 2019 | InspectorJ - Piano Mallet Strikes and FX | Piano_MetalMallet_Scrape_FullString_Damp_Long_18.wav |
+| GDC 2019 | Matt Script - Squeaks & Creaks | Grinding_old_spring_breaking_alien_break_door_hinge_hits_impact_metal_creak_creaking_coil_eerie_back and forth_03.wav |
+| GDC 2023 | 344 Audio - Cymbals From Hell | Bowed Alien Metals 02.wav |
+| GDC 2016 | Hzandbits - Urban Winds | Wind,Ext,Urban,Metal,Signpost,Distinct clanking,Howling,Nervous.Mono.wav |
+| GDC 2023 | Justsoundeffects - Metal Movements | METLFric_Metal Squeal 02_JSE_MM_Stereo.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 

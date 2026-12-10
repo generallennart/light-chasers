@@ -407,11 +407,12 @@ out("sp_field_loop", [[L(S("rock tumble down debris long 06"), start=0.1, dur=5.
 out("sp_thunder", [[L(S("thunder_mountainous_big_crack_02"), dur=4.0, fout=1.5, snap=True), L(F("e", 210878), start=0.3, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)],
     [L(S("Thunder_Extremely-Close_03"), start=0.8, dur=5.0, fout=2.0, snap=True), L(F("e", 264779), dur=0.2, gain=-6, hp=1200, fout=0.08)],
     [L(S("Thunder_Crack_Fienup_016"), start=6.4, dur=5.0, fout=2.0, snap=True), L(F("e", 210878), start=1.6, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)]], tilt=(0.4, 0.6))
-out("sp_flare", [[L(S("ignition 03"), start=0.5, dur=4.0, fin=0.25, fout=1.6, hp=150), L(S("Burst, evolving 34"), start=s, dur=2.5, gain=-3, fout=1.0, snap=True),
-        L(S("Lava Lava Short Windy Crackles"), start=2.0, at=0.3, dur=3.0, hp=900, gain=-6, fout=1.2)] for s in (1.5, 5.2)], tilt=(0.5, 0.8))
-out("sp_prominence", [[L(S("Burst, evolving 34"), start=s, dur=3.0, hp=250, fin=0.2, fout=1.2), L(S("Lava Lava Short Windy Crackles"), start=c, dur=3.0, hp=900, gain=-4, fout=1.0)] for s, c in ((1.4, 3.0), (5.0, 11.0))], tilt=(0.5, 0.8))
-out("sp_quake", [[L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, hp=350, fin=0.05, fout=2.0), L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, lp=150, gain=-6, fin=0.05, fout=2.0), L(S("Thunder_Rumble_Mid_Fienup_024"), start=1.8, dur=3.0, gain=-3, snap=True, fout=1.2),
-        L(S("Iceberg,Designed,Impact,Crack"), start=c, dur=2.0, gain=-2, hp=400, fout=0.8, snap=True)] for s, c in ((3.0, 0.0), (8.0, 3.0))], tilt=(0.7, 0.9))
+out("sp_flare", [[L(S("Burst, evolving 34"), start=s, dur=2.5, gain=0, fout=1.0, snap=True), L(S("ignition 03"), start=0.5, dur=3.5, fin=0.01, fout=1.6, hp=600, gain=-7),
+        L(S("Designed Fire - Winds - Binaural"), start=w, dur=3.0, hp=1200, gain=-6, fin=0.01, fout=1.4), L(S("Lava Lava Short Windy Crackles"), start=2.0, at=0.15, dur=3.0, hp=900, gain=-5, fout=1.2)] for s, w in ((1.5, 4.0), (5.2, 12.0))], tilt=(0.5, 0.8))
+out("sp_prominence", [[L(S("Distant Blast %d" % b), dur=1.6, pitch=1.25, gain=-2, fout=0.8, snap=True), L(S("Lava Gets Close"), start=g, dur=2.6, hp=300, sat=6, gain=-3, fin=0.01, fout=1.2),
+        L(S("Burst, evolving 34"), start=s, dur=2.4, hp=250, gain=-4, fout=1.0, snap=True), L(S("Lava Lava Short Windy Crackles"), start=c, at=0.1, dur=2.5, hp=900, gain=-7, fout=1.0)] for b, g, s, c in ((26, 60.0, 1.4, 3.0), (38, 75.0, 5.0, 11.0))], tilt=(0.5, 0.8))
+out("sp_quake", [[L(S("Iceberg,Designed,Impact,Crack"), start=c, dur=2.5, pitch=0.7, gain=0, hp=200, fout=1.2, snap=True), L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, hp=350, gain=-3, fin=0.01, fout=2.0, env=[(0, 1), (1.2, 0.7), (5, 0.35)]),
+        L(S("Metal_Rails_Pack_Rumble"), start=s, dur=5.0, lp=150, gain=-8, fin=0.01, fout=2.0), L(S("Thunder_Rumble_Mid_Fienup_024"), start=1.8, at=0.6, dur=3.0, gain=-6, fout=1.2)] for s, c in ((3.0, 0.0), (8.0, 3.0))], tilt=(0.7, 0.9))
 out("sp_eruption", [[L(S("Geyser Errupt Breathy"), start=s, dur=3.2, fout=1.2, snap=True), L(S("Distant Blast %d" % b), dur=2.0, gain=-4, fout=1.0, snap=True),
         L(S("thunder_mountainous_big_crack_02"), dur=2.5, gain=-7, fout=1.2, snap=True)] for s, b in ((0.9, 26), (4.8, 38))], tilt=(0.4, 0.7))
 out("sp_gasflash", [[L(S("Burst, evolving 34"), start=1.6, dur=2.0, hp=220, fout=0.9, snap=True), L(S("ignition 03"), start=1.0, dur=1.2, gain=-4, fin=0.02, fout=0.6)]], tilt=(0.5, 0.7))
@@ -419,8 +420,12 @@ out("sp_white_burst", [[L(S("Geyser Errupt Breathy"), start=s, dur=2.6, pitch=0.
     for s, h in ((0.9, 1.4), (4.8, 1.9), (8.8, 2.4))], tilt=(0.5, 0.7))
 out("sp_pulsar_sweep", [[L(S("Power Whoosh Large 05"), start=0.0, dur=2.4, fout=0.8), L(S("sonic_boom_002"), start=0.0, dur=2.4, gain=-4, hp=200, fout=0.9),
         L(S("Electrical Interference Crackle Drone 03"), start=20.0, at=0.6, dur=1.2, gain=-6, hp=500, fin=0.2, fout=0.6)]], tilt=(0.5, 0.7))
-out("sp_horizon", [[L(S("Designed Eerie Wail"), start=6.0, dur=5.0, hp=800, fin=0.4, fout=2.0, gain=0), L(S("Designed Groan_JF_Haunted Metal Vol 2_08"), start=1.5, dur=4.0, gain=-4, fout=1.5)]], tilt=(0.5, 0.6))
+out("sp_horizon", [[L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.25, pitch=0.8, gain=0, fin=0.2, fout=1.2), L(S("Grinding_old_spring"), start=1.0, at=0.4, dur=3.5, gain=-4, hp=300, fout=1.5),
+        L(S("Bowed Alien Metals 02"), dur=5.0, pitch=0.4, gain=-7, fin=0.4, fout=2.0), L(S("Signpost,Distinct clanking"), start=4.0, dur=5.0, hp=500, gain=-6, fin=0.5, fout=2.0),
+        L(S("Designed Groan_JF_Haunted Metal Vol 2_08"), start=1.5, dur=4.0, gain=-6, fout=1.5)]], tilt=(0.5, 0.6))
 out("sp_infall_pressure", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=10.0, hp=35, **BED), L(S("heavy sheet metal low groan 13"), start=0.5, dur=7.0, gain=-5, hp=120, **BED),
         L(S("strong_hurricane blast 3"), start=60.0, dur=10.0, pitch=0.7, lp=1200, gain=-6, **BED)]], loop=True, tilt=(0.4, 0.6))
-out("sp_infall_whine", [[L(S("Designed Eerie Wail"), start=6.5, dur=5.5, hp=800, lp=6000, **BED), L(S("Electrical Interference Drone 03"), start=0.5, dur=5.5, hp=400, gain=-10, **BED)]], loop=True, tilt=(0.6, 0.6))
-out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("Burst, evolving 34"), start=1.5, dur=3.5, rev=True, gain=0, hp=300, fin=0.8, fout=0.03)]], tilt=(0.6, 0.8))
+out("sp_infall_whine", [[L(S("METLFric_Metal Squeal 02"), start=0.3, dur=5.0, pitch=1.4, gain=-3, **BED), L(S("Signpost,Distinct clanking"), start=10.0, dur=5.5, hp=600, gain=0, **BED),
+        L(S("Bowed Alien Metals 02"), start=0.5, dur=5.5, pitch=0.45, gain=-6, **BED), L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.0, at=1.2, gain=-8, fin=0.4, fout=1.0)]], loop=True, tilt=(0.6, 0.6))
+out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("Signpost,Distinct clanking"), start=20.0, dur=4.0, rev=True, hp=300, gain=0, fin=1.0, fout=0.03),
+        L(S("Bowed Alien Metals 02"), start=1.0, dur=4.0, pitch=0.5, rev=True, gain=-8, fin=1.0, fout=0.03)]], tilt=(0.6, 0.8))

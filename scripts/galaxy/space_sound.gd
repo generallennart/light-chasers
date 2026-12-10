@@ -31,6 +31,9 @@ const BEDS := {
 	"sp_nebula_loop": -3.0, "sp_storm_loop": -1.0, "sp_strange_loop": -2.0, "sp_tangle_loop": -3.0,
 	"sp_pulsar_loop": -2.0, "sp_field_loop": -2.0,
 }
+## Space never masks the fight (vision): beds dip under combat sounds and alerts.
+const DUCK_COMBAT := -7.0     # dB while shots, hits or blasts sound (held 2 s)
+const DUCK_ALERT := -10.0     # dB under a ship alert (held 2.5 s)
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
 static var _inst: SpaceSound = null
@@ -38,6 +41,9 @@ static var _inst: SpaceSound = null
 var galaxy: Node
 var _players: Dictionary = {}     # bed -> AudioStreamPlayer3D
 var _level: Dictionary = {}       # bed -> current 0..1
+var _duck := 0.0                  # dB, smoothed
+var _dirs: Dictionary = {}        # bed -> unit direction from the listener
+var _riders: Array = []           # [one-shot player, direction]
 var _t := 0.0
 var _warn_done: Dictionary = {}   # "sys:until" -> true
 var _sweep_done := -1
@@ -79,6 +85,17 @@ static func near(d: float, inner: float, reach: float) -> float:
 func _process(delta: float) -> void:
 	if galaxy == null or not galaxy.get("built") or DisplayServer.get_name() == "headless" or not Sfx.enabled:
 		return
+	# Every frame: the beds ride along with the listener. Moving them only on
+	# the 0.1 s tick let them fall behind a fast camera and pulse (G's video).
+	var lf = _listener()
+	if lf != null:
+		for bed in _players:
+			var bp: AudioStreamPlayer3D = _players[bed]
+			if bp.playing:
+				bp.global_position = (lf as Vector3) + _dirs.get(bed, Vector3.UP) * NEAR
+		_riders = _riders.filter(func(r): return is_instance_valid(r[0]))
+		for r in _riders:
+			r[0].global_position = (lf as Vector3) + r[1] * NEAR
 	_t -= delta
 	if _t > 0.0:
 		return
@@ -93,6 +110,13 @@ func _process(delta: float) -> void:
 	if Time.get_ticks_msec() / 1000.0 - float(_infall[1]) < 0.5:
 		var u: float = _infall[0]
 		mute = (1.0 - 0.7 * smoothstep(0.0, 0.5, u)) * (1.0 - smoothstep(0.9, 0.99, u))
+	var now_ms := Time.get_ticks_msec()
+	var duck_to := 0.0
+	if now_ms - Sfx.combat_ms < 2000:
+		duck_to = DUCK_COMBAT
+	if now_ms - Sfx.alert_last_ms < 2500:
+		duck_to = DUCK_ALERT
+	_duck = lerpf(_duck, duck_to, 0.7 if duck_to < _duck else 0.1)   # fast down, ~2 s back up
 	for bed in BEDS:
 		var w: Array = want.get(bed, [0.0, L, 1.0])
 		w = [float(w[0]) * mute, w[1], w[2]]
@@ -192,12 +216,15 @@ func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> 
 		p.max_db = 3.0
 		p.bus = Sfx.BUS_OUT
 		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		p.attenuation_filter_db = 0.0   # no distance low-pass: the level already says how near
 		add_child(p)
 		_players[bed] = p
 	var dir := src - L
+	_dirs[bed] = dir.normalized() if dir.length() > 1.0 else Vector3.UP
 	p.global_position = L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0))
-	p.volume_db = float(BEDS[bed]) + linear_to_db(lvl)
-	p.pitch_scale = pitch
+	p.volume_db = float(BEDS[bed]) + linear_to_db(lvl) + _duck
+	if absf(p.pitch_scale - pitch) > 0.005:
+		p.pitch_scale = pitch
 	if not p.playing:
 		p.play(randf() * maxf(p.stream.get_length() - 0.5, 0.0))
 
@@ -218,6 +245,7 @@ func _warnings(L: Vector3) -> void:
 		if p:
 			p.unit_size = 30.0
 			p.pitch_scale = 4.0 / maxf(left, 1.0) * p.pitch_scale   # its peak lands on the event
+			_ride(p, Vector3.UP)
 
 
 ## Pulsar beam: a whoosh that peaks as the beam sweeps over the listener.
@@ -244,10 +272,17 @@ func _pulsar(L: Vector3) -> void:
 ## Plays a one-shot from the direction of `src`, at `volume_db`.
 func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0) -> void:
 	var dir := src - L
-	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db, 0.04, self)
+	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db + _duck * 0.5, 0.04, self)
 	if p:
 		p.unit_size = 30.0
 		p.pitch_scale *= pitch
+		_ride(p, dir.normalized() if dir.length() > 1.0 else Vector3.UP)
+
+
+## A one-shot keeps its direction from the listener while it plays.
+func _ride(p: AudioStreamPlayer3D, dir: Vector3) -> void:
+	p.attenuation_filter_db = 0.0
+	_riders.append([p, dir])
 
 
 ## A one-shot from far away: full within `reach` / 3, fading to silence at reach.
