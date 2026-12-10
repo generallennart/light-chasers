@@ -3093,12 +3093,18 @@ func _run_crew_test() -> void:
 			if d.y == 0 and Interior.walkable(own, hc2 + d) and Interior.connected(own, hc2, hc2 + d):
 				nb = hc2 + d
 				break
+		# A PLANNED part (ghost, never built) is sealed floor, not a hole.
+		own.ghost[hull_i] = 1
+		if not Interior.walkable(own, hc2):
+			fails.append("a planned (ghost) part is a hole: printed ships would vent")
+		own.ghost[hull_i] = 0
 		# Stage 1 (broken, hp 0) stays walkable; stage 2 (gone: broken off,
 		# a blueprint slot) is a hole (G 2026-12-10).
 		own.set_module_hp(hull_i, 0.0)
 		if not Interior.walkable(own, hc2):
 			fails.append("a broken (not destroyed) corridor is not walkable")
 		own.ghost[hull_i] = 1
+		own._mark_lost(hull_i)
 		if Interior.walkable(own, hc2) or Interior.connected(own, hc2, nb):
 			fails.append("a destroyed corridor cell is still walkable")
 		if Interior.reachable(own, nb).has(hc2):
@@ -3128,6 +3134,7 @@ func _run_crew_test() -> void:
 		if crew[1].hp >= Defs.CREW_HP:
 			fails.append("a hit on the part you stand in does not hurt you")
 		own.ghost[hull_i] = 1
+		own._mark_lost(hull_i)
 		_hurt_crew_inside(0.1)
 		if not crew[1].get("eva", false) or not evas.has(1):
 			fails.append("standing on a destroyed cell does not blow you out")
@@ -3179,6 +3186,7 @@ func _run_crew_test() -> void:
 				fails.append("an enemy coming in by hatch leaves it shut")
 			enemy.doors[ek] = Interior.DOOR_CLOSED
 		own.ghost[hull_i] = 0
+		own.lost[hull_i] = 0
 		own.set_module_hp(hull_i, own.max_hp[hull_i])
 		crew[1].dead = 0.0
 		crew[1].hp = Defs.CREW_HP
@@ -3347,6 +3355,7 @@ func _take_screenshots(prefix: String) -> void:
 							if Defs.family(sh.types[k3]) == "hull":
 								sh.set_module_hp(k3, 0.0)
 								sh.ghost[k3] = 1   # destroyed (stage 2), not just broken
+								sh._mark_lost(k3)
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0

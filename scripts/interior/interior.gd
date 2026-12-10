@@ -101,8 +101,8 @@ const SEVER_ALL_DESTROYED := false
 
 
 static func part_severed(s: Node, i: int) -> bool:
-	if i < s.ghost.size() and s.ghost[i] != 0:
-		return true
+	# A PLANNED (never built) ghost slot is sealed floor you build from; only
+	# parts destroyed in the match (part_gone: ghost + lost) are holes.
 	# G 2026-12-10 answer 1: two stages for every part. Broken (hp 0) stays
 	# walkable FTL-style; DESTROYED (weapons' ship.part_gone, stage 2) breaks
 	# off and leaves a hole. Until that hook exists, the old knob rules.
