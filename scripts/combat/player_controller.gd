@@ -30,6 +30,7 @@ var _walk_ship := 0
 ## Volleys: each click adds one; the host fires every charged gun of your seat.
 var _volley := 0
 var _jump_presses := 0    # Space presses at the helm (jump drive / cruise)
+var _ejump_presses := 0   # emergency-jump key presses at the helm (disengage)
 var _det_hold := 0.0      # seconds K held at the helm
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
@@ -633,6 +634,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _my().get("seat", "") == "helm":
 		_jump_presses += 1
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == Keybinds.key("emergency_jump") and _my().get("seat", "") == "helm":
+		_ejump_presses += 1
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
 		_call("cycle_cp_mode")
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -914,7 +917,7 @@ func _update_volley_label() -> void:
 		elif ship.offline_summary() != "":
 			lines.append("OFF, not enough Command Points: %s%s" % [ship.offline_summary(), "   (P: what stays on)" if seat == "helm" else ""])
 		elif seat != "helm" and not ship.helm_manned:
-			lines.append("PILOT SEAT EMPTY: systems switch off soon")
+			lines.append("COCKPIT EMPTY: systems switch off soon")
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
@@ -992,6 +995,7 @@ func _physics_process(delta: float) -> void:
 		input = _pilot_input(ship, delta)
 		# Space: jump at a jump point, cruise elsewhere. K held: detonate charges.
 		input["jump"] = _jump_presses
+		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(KEY_SPACE)
 		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
 			var before := _det_hold
@@ -1410,7 +1414,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append("{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append("{man}: fly the ship (COCKPIT)" if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
@@ -1424,7 +1428,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 	elif target >= 0:
 		var t: String = Defs.family(ship.types[target])
 		var doom: float = ship.part_doom(target) if ship.has_method("part_doom") else 0.0
-		lines.append("Hold {fix}: %s the %s (%d%%)%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0)),
+		if friendly and ship.part_gone(target) and ship.battle_left > 0.0:
+			# G: lost parts are not rebuilt mid battle.
+			lines.append("The %s is LOST: rebuild it after the battle (calm in %d s)" % [Interior.part_name(ship.types[target]), ceili(ship.battle_left)])
+		else: lines.append("Hold {fix}: %s the %s (%d%%)%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0)),
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
@@ -1920,7 +1927,12 @@ func _systems_line(ship: Node, seat: String) -> String:
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
-			out.append(ship.jump_note if ship.jump_note.begins_with("PAST THE") else "SPACE: " + ship.jump_note)
+			var bare: bool = ship.jump_note.begins_with("PAST THE") or ship.jump_note.begins_with("Emergency") \
+				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
+			out.append(ship.jump_note if bare else "SPACE: " + ship.jump_note)
+		# In a fight (hit lately), remind the pilot the way out exists.
+		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
+			out.append("%s: emergency jump out (%d s, toward the gate you face)" % [Keybinds.label("emergency_jump"), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
 	var has_tractor := false
@@ -1952,7 +1964,7 @@ func _control_line(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		line += " (P to change)"
 	elif not ship.helm_manned:
-		line += "   PILOT SEAT EMPTY: systems switch off soon unless someone sits"
+		line += "   COCKPIT EMPTY: systems switch off soon unless someone sits"
 	var off: String = ship.offline_summary()
 	if off != "":
 		line += "   OFF: " + off

@@ -65,6 +65,10 @@ func _draw() -> void:
 	var x := 18.0
 	var y := 14.0 + Clarity.top_reserved
 	var title: String = ("INSIDE  your " if info.friendly else "BOARDING  enemy ") + ship.display_name()
+	# Where exactly (G: the player always knows where they are).
+	var room := ShipInterior.room_here(ship, controller._walk_pos)
+	if room != "":
+		title += "  -  " + room
 	# A top-centred card (tutorial, notices) may reach into this corner: keep
 	# every line left of it, stacking the two bars when they would run under.
 	var limit := vs.x

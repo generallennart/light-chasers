@@ -775,7 +775,7 @@ static func check(d: Dictionary) -> Dictionary:
 	for c in cells:
 		n[Defs.family(c[0])] = n.get(Defs.family(c[0]), 0) + 1
 	if n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) == 0:
-		add.call("no_brain", STOP, "NO COCKPIT", "No helm, bridge or command deck: nobody can fly it. Add a Helm (Command tab).")
+		add.call("no_brain", STOP, "NO COCKPIT", "No cockpit, bridge or command deck: nobody can fly it. Add a Cockpit (Command tab).")
 	if n.get("reactor", 0) == 0:
 		add.call("no_reactor", STOP, "NO REACTOR", "No reactor: no power, and the ship counts as dead. Add a Reactor (Power & drive).")
 	for c in cells:
@@ -868,7 +868,7 @@ static func check(d: Dictionary) -> Dictionary:
 			if not seen.has(i):
 				loose.append_array(covered(cells[i]))
 		if not loose.is_empty():
-			add.call("loose", STOP, "NOT ATTACHED", "%d part(s) not connected to the helm: they would break off. Join them to the ship face to face." % (cells.size() - seen.size()), loose)
+			add.call("loose", STOP, "NOT ATTACHED", "%d part(s) not connected to the cockpit: they would break off. Join them to the ship face to face." % (cells.size() - seen.size()), loose)
 	# Guns that face into their own hull cannot fire straight ahead.
 	for i in cells.size():
 		var c: Array = cells[i]
@@ -972,7 +972,7 @@ static func check(d: Dictionary) -> Dictionary:
 					shut, {"doors": wanted} if not wanted.is_empty() else {})
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
-		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a helm (10)." % [s.cp_cost, s.cp_supply])
+		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a cockpit (10)." % [s.cp_cost, s.cp_supply])
 	issues.sort_custom(func(a, b): return a.sev > b.sev)
 	var errors := []
 	var warnings := []

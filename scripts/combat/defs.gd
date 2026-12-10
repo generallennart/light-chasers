@@ -403,6 +403,11 @@ const RAM_SPIKE_TAKES := 0.2
 const JUMP_CHARGE := 10.0
 const JUMP_CHARGE_UNDER_FIRE := 20.0
 const JUMP_CHARGE_NO_FUEL := 60.0
+## Emergency jump (disengage, G 2026-12-10 "a note off FTL's book"): from
+## anywhere, clearly slower and dearer than a gate jump, easily stopped.
+## Provisional knobs (vision D1-D3); Net.settings "emergency_jump" turns it off.
+const EMERGENCY_CHARGE := 25.0
+const EMERGENCY_FUEL_MULT := 2
 const JUMP_FAKE_DISTANCE := 2000.0   # stand-in hop when no galaxy is loaded
 
 ## Shields are split into layers (FTL pips). A layer refills in about 2.5 s,
@@ -470,6 +475,9 @@ const BOT_REFUEL_RATE := 1.5     # ships with no human crew refuel on their own
 const CREW_HP := 100.0
 ## Damage to each crew member standing in a part that is hit (G 2026-12-10, FTL). PROVISIONAL.
 const CREW_IMPACT_DAMAGE := 15.0
+## G 2026-12-10: lost parts cannot be repaired mid battle. "Mid battle" =
+## hit or fired within this many seconds. PROVISIONAL number.
+const REBUILD_CALM_SECS := 20.0
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships
