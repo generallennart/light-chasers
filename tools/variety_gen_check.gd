@@ -85,7 +85,12 @@ func _init() -> void:
 			for ti in ths.size():
 				var th: Dictionary = ths[ti]
 				var h: Dictionary = hs[int(th.h)]
-				if th.pos.distance_to(h.pos) + float(th.r) > float(h.r) or int(th.to) < 0 or int(ths[int(th.to)].to) != ti:
+				var paired := int(th.to) >= 0 and int(ths[int(th.to)].to) == ti
+				if th.get("exit_only", false):
+					paired = int(th.to) == ti
+				elif th.get("funnel", false):
+					paired = int(th.to) >= 0 and ths[int(th.to)].get("exit_only", false)
+				if th.pos.distance_to(h.pos) + float(th.r) > float(h.r) or not paired:
 					print("FAIL seed %d tangle throat %d bad (outside or unpaired)" % [seed, ti]); fails += 1
 				for vn in h.vines:
 					if Gen._seg_dist(vn[0], vn[1], th.pos - h.pos) < float(vn[2]) + float(th.r):
