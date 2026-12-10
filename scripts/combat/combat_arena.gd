@@ -255,11 +255,25 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	for other in fleets[team]:
 		gap = maxf(gap, (DesignLib.get_design(other).cells.size() * 0.35 + 30.0) * CombatShip.CELL)
 	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
-	# Fights open a few ship lengths apart (vision 2026-12-10, knob
-	# "duel_half_gap", m from the centre): ships read as ships, not dots.
-	var half: float = maxf(float(Net.settings.get("duel_half_gap", 60.0)), gap * 0.6)
-	pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
+	var sg := start_gap()
+	if sg > 0.0:
+		# Dev flag --start-gap=M (weapons sims): fleets exactly M metres apart.
+		pos = TEAM_SPAWNS[team].normalized() * sg * 0.5 + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
+	else:
+		# Fights open a few ship lengths apart (vision 2026-12-10, knob
+		# "duel_half_gap", m from the centre): ships read as ships, not dots.
+		var half: float = maxf(float(Net.settings.get("duel_half_gap", 60.0)), gap * 0.6)
+		pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+
+
+## Dev/look checks: --start-gap=M starts the two fleets M metres apart
+## (default 440 m, TEAM_SPAWNS). 0 = default.
+static func start_gap() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--start-gap="):
+			return maxf(0.0, float(a.trim_prefix("--start-gap=")))
+	return 0.0
 
 
 ## Host: puts a ship of a design into the world. Returns its id. data = the
