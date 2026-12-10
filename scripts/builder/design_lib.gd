@@ -792,7 +792,12 @@ static func check(d: Dictionary) -> Dictionary:
 		if n.get("dock", 0) > 0:
 			add.call("base", ADVICE, "BASE", "No thrusters: this is a base (it has a dock), it stays where it is.")
 		else:
-			add.call("no_thrust", STOP, "NO THRUSTERS", "No thrusters: it cannot move (it drifts). Add Thrusters (Power & drive) at the back, nozzles out.")
+			var spots := thrust_spots(cells)
+			var marked := []
+			for q in spots:
+				marked.append_array([q, q + Vector3i(0, 0, 1)])
+			add.call("no_thrust", STOP, "NO THRUSTERS", "No thrusters: it cannot move (it drifts). Add Thrusters (Power & drive) at the back, nozzles out%s." % (": the marked spots are a good place (Fix adds them)" if not spots.is_empty() else ""),
+				marked, {"part": "thruster", "at": spots[0], "also": spots.slice(1)} if not spots.is_empty() else {})
 	elif d.get("category", "") != "Base":
 		# Cosmoteer: the ship moves only the ways its thrusters push.
 		var dirs := {}
@@ -995,6 +1000,43 @@ static func must_haves(cells: Array, issues: Array) -> Array:
 ## walkable cell crew can reach, nearest the helm by walking, on the side
 ## rather than the bow, never in a nozzle's exhaust or a pilot gun's line.
 ## null when there is none.
+## Where a first pair of thrusters fits (QA builder-learn #11): right behind
+## the outermost cells of the stern row on the cockpit's deck, one each side,
+## with the cells behind them clear for the exhaust.
+static func thrust_spots(cells: Array) -> Array:
+	var at := owners(cells)
+	if at.is_empty():
+		return []
+	var y := 0
+	for c in cells:
+		if c[0] in Defs.BRAINS:
+			y = c[2]
+			break
+	var zmax := -(1 << 20)
+	for p: Vector3i in at:
+		if p.y == y:
+			zmax = maxi(zmax, p.z)
+	if zmax == -(1 << 20):
+		return []
+	var xs := []
+	for p: Vector3i in at:
+		if p.y == y and p.z == zmax:
+			xs.append(p.x)
+	xs.sort()
+	var cand := [Vector3i(xs[0], y, zmax + 1)]
+	if xs[-1] != xs[0]:
+		cand.append(Vector3i(xs[-1], y, zmax + 1))
+	var out := []
+	for q: Vector3i in cand:
+		var free := true
+		for k in range(0, 4):
+			if at.has(q + Vector3i(0, 0, k)):
+				free = false
+		if free:
+			out.append(q)
+	return out
+
+
 static func hatch_spot(cells: Array, _d := {}):
 	var lay := Doorways._layout(cells)
 	var at: Dictionary = lay[0]
