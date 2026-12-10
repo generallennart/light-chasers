@@ -1,0 +1,56 @@
+extends Node3D
+## Dev aid (art): each weapon family's hull hit on a real ship, side by side
+## in time, for judging at a distance. Saves one frame per family at its
+## peak and one ~0.6 s later.
+## xvfb-run godot --rendering-driver opengl3 --path . res://scripts/dev/hit_looks.tscn -- --dist=200 --out=/tmp/hits
+const CombatShip := preload("res://scripts/combat/combat_ship.gd")
+var out := "/tmp/hits"
+var dist := 200.0
+var ship: Node3D
+var cam: Camera3D
+var t := 0.0
+var plan := [[0.6, "laser", 40.0], [2.6, "cannon", 120.0], [4.6, "missile", 200.0], [6.6, "laser_l", 180.0], [8.6, "cannon_l", 720.0]]
+var shots := []
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dist="):
+			dist = float(a.trim_prefix("--dist="))
+		elif a.begins_with("--out="):
+			out = a.trim_prefix("--out=")
+	WorldArt.build(self, {"mood": "deep", "seed": 3, "sun_dir": Vector3(0.4, 0.7, -0.6)})
+	ship = CombatShip.new()
+	ship.setup({"id": 1, "team": 1, "design": "Ranger", "pos": Vector3.ZERO})
+	add_child(ship)
+	ship.set_view_team(0)
+	ship.set_process(false)
+	ship.set_physics_process(false)
+	var bubble = ship.get("_shield_mesh")
+	if bubble:
+		bubble.visible = false
+	cam = Camera3D.new()
+	cam.fov = 55.0
+	cam.far = 100000.0
+	add_child(cam)
+	cam.position = Vector3(0.45, 0.35, 1.0).normalized() * dist
+	cam.look_at(Vector3.ZERO, Vector3.UP)
+	cam.make_current()
+	for p in plan:
+		shots.append([p[0] + 0.12, "%s_%s_a.png" % [out, p[1]]])
+		shots.append([p[0] + 0.7, "%s_%s_b.png" % [out, p[1]]])
+
+
+func _process(delta: float) -> void:
+	t += delta
+	for p in plan:
+		if t - delta < p[0] and t >= p[0]:
+			var r: float = ship.get("radius") if ship.get("radius") else 10.0
+			var at := Vector3(0.45, 0.35, 1.0).normalized() * r * 0.55
+			ArtFx.hull_hit(self, at, at, p[1], p[2], Color("ff5a3c"), 1.0, p[2] > 300.0)
+			HullDamage.of(ship).add_hit(at, 3.0)
+	for s in shots:
+		if t - delta < s[0] and t >= s[0]:
+			get_viewport().get_texture().get_image().save_png(s[1])
+	if t > 9.8:
+		get_tree().quit()

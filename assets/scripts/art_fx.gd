@@ -976,6 +976,50 @@ static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
 	light_pulse(parent, pos, 25.0 * size, 1.2, 0.25)
 
 
+## A shot landing on a hull, so the weapon family reads at a glance at
+## 200 m (weapons thread / G "combat ok-ish"):
+##   laser   = hot scorch: a sharp flash in the shooter's colour, a fan of
+##             fast sparks and a molten glint that cools on the plate;
+##   cannon  = a punch: short white flash, chips of plating thrown out of
+##             the hole along the normal, a puff of dust;
+##   missile = a blast: a fireball (rendered flipbook), sparks all round,
+##             a light pulse and lingering smoke.
+## Bigger for heavier hits; `big` for your own shots. Hull soot/dents are
+## HullDamage (the arena adds them).
+static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String, dmg: float, col: Color, big := 1.0, broke := false) -> void:
+	if _headless() or parent == null:
+		return
+	var wc := weapon_class(weapon) if weapon != "" else ["laser", 1.0]
+	var fam: String = wc[0]
+	var k: float = clampf(0.8 + dmg / 150.0, 0.8, 2.6) * big * (1.3 if broke else 1.0)
+	var n := normal.normalized() if normal.length() > 0.01 else Vector3.UP
+	var fx := Clarity.damage_fx
+	match fam:
+		"cannon":
+			# Punch: a short white flash, then plating thrown out of the hole
+			# and a dark dust cloud that hangs a moment.
+			impact_flash(parent, pos + n * 0.6, Color(1.0, 0.93, 0.82), 3.2 * k, 0.16, 0.0)
+			if fx:
+				chunks(parent, pos + n * 0.5, 4 + int(k * 3.0), 12.0 * k, 0.8 * k, 2.4, _shards())
+				sparks(parent, pos, 16, 22.0, 0.55, n, 45.0, 1.6)
+				fireball(parent, pos + n * 1.5, minf(2.0 * k, 4.0), 1.3, 0.0, 0.05, n * 3.0, 0.45)
+		"missile":
+			# Blast: rendered fireball, sparks all round, light, smoke after.
+			impact_flash(parent, pos + n * 0.8, col.lerp(Color(1.0, 0.6, 0.25), 0.6), 4.5 * k, 0.3, 0.6)
+			flip(parent, pos + n * 1.4, 3.6 * k, 0.8, 0.0, 2.2, n * 4.0)
+			light_pulse(parent, pos + n * 3.0, 45.0 * k, 1.8, 0.4)
+			if fx:
+				sparks(parent, pos, 26, 38.0 * k, 0.5, n, 120.0, 1.4)
+				fireball(parent, pos + n * 2.0, minf(2.6 * k, 5.0), 1.8, 0.1, 0.3, n * 3.0, 0.4)
+		_:
+			# Scorch: a sharp flash in the shooter's colour with spikes, a
+			# fan of fast sparks, and a molten glint that cools on the plate.
+			impact_flash(parent, pos + n * 0.5, col, 3.0 * k, 0.24, 1.0)
+			fireball(parent, pos + n * 0.2, 0.55 * k, 1.2, 1.6, 0.05)
+			if fx:
+				sparks(parent, pos, 18, 42.0, 0.32, n, 60.0, 1.0)
+
+
 const IMPACT_FLASH := preload("res://assets/shaders/impact_flash.gdshader")
 static var _flash_quad: QuadMesh
 
