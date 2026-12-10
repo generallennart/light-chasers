@@ -1017,6 +1017,8 @@ func _physics_process(delta: float) -> void:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
+		# Grapple hook line: Q pays out, E reels in, otherwise it holds.
+		input["reel"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else (-1.0 if Input.is_physical_key_pressed(KEY_E) else 0.0)
 	_auto_wait -= delta
 	# G: nothing shoots by itself. Holding the fire button while seated fires
 	# each volley the moment it is ready (_autofire is only the dev shot tool).
@@ -1952,6 +1954,12 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.seat_of[i] == seat and ship.hp[i] > 0.0:
 			has_tractor = has_tractor or ship.types[i] == "tractor"
 			has_array = has_array or ship.types[i] == "aperture"
+	var has_hook := false
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "hook":
+			has_hook = true
+	if has_hook:
+		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits")
 	if has_tractor:
 		out.append(("TRACTOR HOLDING %s  (Q push, click lets go)" % ship.tractor_on.to_upper()) if ship.tractor_on != "" else "TRACTOR: click to grab (300 m)")
 	if has_array:

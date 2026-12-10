@@ -50,6 +50,8 @@ const RECIPES := {
 	"rocket_m": {"ferrite": 50, "lumen": 12, "volatiles": 9},
 	"rocket_l": {"ferrite": 110, "lumen": 30, "volatiles": 24},
 	"pd_l":     {"ferrite": 40, "lumen": 15},
+	"hook":     {"ferrite": 30, "lumen": 5},
+	"tractor":  {"ferrite": 80, "lumen": 20},
 	"clone":    {"ferrite": 20, "biomass": 20},
 	"medbay":   {"ferrite": 20, "biomass": 15},
 	"o2":       {"ferrite": 20, "lumen": 5},
