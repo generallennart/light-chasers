@@ -180,7 +180,7 @@ func _process(delta: float) -> bool:
 ## Preview of the anomaly's pieces: inside one pocket, a portal and the
 ## beacon in view (d scales the camera's distance from the portal).
 func _anomaly(d: float) -> void:
-	WorldArt.set_mood(sroot, "nebula", 11, Vector3.ZERO, "quiet_nebula")
+	WorldArt.set_mood(sroot, "nebula", 11, Vector3.ZERO, "tangle")
 	PhenomenaArt.anomaly_fog(sroot, Color(0.3, 0.42, 0.38))
 	var R := 3000.0
 	sroot.add_child(PhenomenaArt.anomaly_pocket(R, 5, Color(0.3, 0.42, 0.38)))

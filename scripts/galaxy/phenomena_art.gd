@@ -963,6 +963,11 @@ static func anomaly_portal(radius: float, seed := 0, beacon := false) -> Node3D:
 	# Beacon throats (shortest way to a jump gate) burn warm gold.
 	var lc := Color(1.0, 0.85, 0.55) if beacon else Color(0.92, 0.96, 1.0)
 	root.add_child(glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9))
+	# A wide soft halo that carries through kilometres of fog: the throats
+	# are the lights you steer by.
+	var halo := glow(radius * 0.2, radius * (9.0 if beacon else 6.0), lc, 0.5 if beacon else 0.3)
+	(halo.material_override as ShaderMaterial).set_shader_parameter("rays", 1.6)
+	root.add_child(halo)
 	var disc := MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
@@ -986,6 +991,7 @@ static func anomaly_beacon(height := 1500.0) -> Node3D:
 	var root := Node3D.new()
 	root.name = "AnomalyBeacon"
 	root.add_child(glow(20.0, 420.0, Color(1.0, 0.85, 0.55), 1.1))
+	root.add_child(glow(10.0, 1600.0, Color(1.0, 0.8, 0.45), 0.35))
 	var up := beam(height, 60.0, Color(1.0, 0.85, 0.55), 0.5, 0.2, 0.4)
 	root.add_child(up)
 	var down := beam(height, 60.0, Color(1.0, 0.85, 0.55), 0.5, 0.2, 0.4)
@@ -998,13 +1004,53 @@ static func anomaly_beacon(height := 1500.0) -> Node3D:
 ## Thick fog for while the camera is inside an anomaly pocket (call with
 ## density 0 to clear). Lights (glows, portals, beacons) ignore fog, so they
 ## shine through the murk the way Dark Bramble's do.
-static func anomaly_fog(parent: Node, tint: Color, density := 0.0005) -> void:
+static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
 	for n in parent.get_children():
 		if n is WorldEnvironment:
 			var e: Environment = n.environment
 			e.fog_enabled = density > 0.0
-			e.fog_light_color = tint.darkened(0.65)
-			e.fog_light_energy = 1.0
+			e.fog_light_color = tint.darkened(0.55)
+			e.fog_light_energy = 0.8
 			e.fog_density = density
 			e.fog_sky_affect = 1.0
+			# The fog takes the murky sky's colours with depth, so it is never
+			# one flat fill.
+			e.fog_aerial_perspective = 0.0
 			return
+
+
+const WRAP_FLASH := preload("res://assets/shaders/wrap_flash.gdshader")
+
+
+## Passing through a throat (or a fold): space snaps. If the camera is at
+## either end, the screen whites out in a burst of streaks for a moment;
+## anyone else sees a flare at both mouths. Cosmetic, called on all peers.
+static func anomaly_wrap_flash(host: Node, from_world: Vector3, to_world: Vector3, through_throat := true) -> void:
+	if host == null or not host.is_inside_tree():
+		return
+	var cam := host.get_viewport().get_camera_3d()
+	var col := Color(1.0, 0.9, 0.65) if through_throat else Color(0.8, 0.9, 1.0)
+	var near := cam != null and (cam.global_position.distance_to(from_world) < 700.0 or cam.global_position.distance_to(to_world) < 700.0)
+	if near:
+		var layer := CanvasLayer.new()
+		layer.layer = 60
+		var rect := ColorRect.new()
+		rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = WRAP_FLASH
+		m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+		rect.material = m
+		layer.add_child(rect)
+		host.add_child(layer)
+		var tw := layer.create_tween()
+		tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, 0.8)
+		tw.tween_callback(layer.queue_free)
+	for p in [from_world, to_world]:
+		var g := glow(30.0, 600.0, col, 1.4)
+		host.add_child(g)
+		g.global_position = p
+		var tw2 := g.create_tween()
+		tw2.tween_property(g, "scale", Vector3.ONE * 1400.0, 1.2).set_ease(Tween.EASE_OUT)
+		tw2.parallel().tween_method(func(v: float): (g.material_override as ShaderMaterial).set_shader_parameter("strength", v), 1.4, 0.0, 1.2)
+		tw2.tween_callback(g.queue_free)

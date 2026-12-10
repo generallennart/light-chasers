@@ -5,7 +5,7 @@ shader_type spatial;
 // Shape and brightness carry the meaning, never colour alone (G colourblind):
 // dark nebulae darken, storms flicker, radiation has rings, strange matter
 // shimmers in cells.
-render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 
 uniform vec4 tint : source_color = vec4(0.5, 0.4, 0.3, 1.0);
 uniform float density = 0.35;
