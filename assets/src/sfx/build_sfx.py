@@ -16,13 +16,17 @@ def load(rel):
     return x
 
 _cache = {}
-def L(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None):
-    """One layer. pitch < 1 = lower and longer (tape style). at = offset in the mix (s)."""
+def L(rel, **kw):
+    """One layer, loaded lazily (only sounds being built need their library)."""
+    return lambda: _layer(rel, **kw)
+
+def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False):
+    """pitch < 1 = lower and longer (tape style). at = offset in the mix (s). sat = drive (dB) into a soft clip."""
     if rel not in _cache:
         _cache[rel] = load(rel)
     x = _cache[rel]
     a = int(start * SR)
-    b = len(x) if dur is None else a + int(dur * SR / 1.0 * pitch)   # dur in output seconds
+    b = len(x) if dur is None else a + int(dur * SR * pitch)   # dur in output seconds
     y = x[a:b].copy()
     if pitch != 1.0:
         n = int(len(y) / pitch)
@@ -31,6 +35,13 @@ def L(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, f
         y = signal.sosfilt(signal.butter(2, hp, 'hp', fs=SR, output='sos'), y)
     if lp:
         y = signal.sosfilt(signal.butter(2, lp, 'lp', fs=SR, output='sos'), y)
+    if snap and len(y) > 0:   # transient first: start 4 ms before the loudest moment of the first 0.8 s
+        w = int(0.004 * SR)
+        k = int(np.argmax(np.abs(y[:int(0.8 * SR)])))
+        y = y[max(0, k - w):]
+    if sat:
+        g = 10 ** (sat / 20.0)
+        y = np.tanh(y / (np.abs(y).max() + 1e-9) * g)
     if rev:
         y = y[::-1]
     nf = int(fin * SR); no = int(fout * SR)
@@ -46,6 +57,7 @@ def L(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, f
     return (int(at * SR), y)
 
 def mix(layers, peak_db=-1.0, length=None, tail=0.03):
+    layers = [l() if callable(l) else l for l in layers]
     n = max(o + len(y) for o, y in layers)
     if length:
         n = int(length * SR)
@@ -77,18 +89,29 @@ def write(name, m):
     subprocess.run(["ffmpeg", "-v", "quiet", "-y", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "-", p], input=pcm, check=True)
 
 TARGET = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "targets.json")))
-LIFT = {"hit_hull": 2.0, "hit_shield": 2.0, "part_destroyed": 2.0, "laser_fire_l": 1.5, "cannon_fire_l": 1.0}   # dB above the old mix where the old was too timid
+LIFT = {"hit_hull": 2.0, "hit_shield": 2.0, "part_destroyed": 2.0, "laser_fire_l": 1.5, "cannon_fire_l": 2.0, "cannon_fire_m": 1.0,
+        "explosion_large": 1.5, "explosion_huge": 2.0}   # v2: G wants weight and oomph   # dB above the old mix where the old was too timid
 
 def loud(m):
     w = int(0.3 * SR)
     e = np.convolve(m ** 2, np.ones(w) / w, 'valid') if len(m) > w else np.array([np.mean(m ** 2)])
     return 10 * np.log10(e.max() + 1e-12)
 
-def out(name, variants, loop=False, peak=-1.0):
+def laptop(m, sub_cut=0.55, presence=0.6):
+    """v3 (vision review): identity must live in the mids, laptops have no bass.
+    Pull the band under ~180 Hz down (sub_cut 0.55 ~ -7 dB) and lift 900 Hz-4 kHz."""
+    lo = signal.sosfiltfilt(signal.butter(2, 180, 'lp', fs=SR, output='sos'), m)
+    mid = signal.sosfiltfilt(signal.butter(2, [900, 4000], 'bp', fs=SR, output='sos'), m)
+    return m - sub_cut * lo + presence * mid
+
+def out(name, variants, loop=False, peak=-1.0, tilt=None):
     if ONLY and name not in ONLY:
         return
     for i, v in enumerate(variants):
         m = mix(v, peak)
+        if tilt:
+            m = laptop(m, *tilt) if isinstance(tilt, tuple) else laptop(m)
+            m = m / (np.abs(m).max() + 1e-9) * 10 ** (peak / 20)
         if loop:
             m = loopify(m)
         if name in TARGET:   # same loudness as the mix was tuned for (game balance stays)
@@ -112,46 +135,112 @@ LOOPS = "zuujis-cc0/oga10/30-cc0-sfx-loops/sfx_loops/"
 THUMP = K + "low_frequency_explosion_001.ogg"
 THUMP_BIG = K + "low_frequency_explosion_000.ogg"
 
-# ---- weapons (FTL/Cosmoteer: short, punchy, a low body under every shot) --------------------
-out("laser_fire_s", [[L(K + "laser_retro_%03d.ogg" % i, fout=0.06), L(THUMP, dur=0.14, gain=-13, lp=300, fout=0.08)] for i in (0, 1, 3, 4)])
-out("laser_fire_m", [[L(K + "laser_large_%03d.ogg" % i, dur=0.45, fout=0.2), L(THUMP, dur=0.2, gain=-9, lp=260, fout=0.12)] for i in (0, 1, 3)])
-out("laser_fire_l", [[L(K + "laser_large_%03d.ogg" % i, dur=0.6, pitch=0.78, fout=0.25),
-		L(C150 + "04_magic_spells/HeavyZap_s01.wav", pitch=0.8, gain=-6, fout=0.2),
-		L(THUMP_BIG, dur=0.45, gain=-5, lp=220, fout=0.25)] for i in (1, 2, 4)])
-out("pd_fire", [[L(SC + "shoot_01.ogg", fout=0.03), L(K + "laser_small_001.ogg", gain=-6, fout=0.05)]])
-mos = [1.03, 5.02, 9.15, 14.13]
-out("cannon_fire_s", [[L(FA + "SKS/U_19P.wav", start=t - 0.02, dur=0.55, pitch=0.82, fout=0.3), L(THUMP, dur=0.18, gain=-8, lp=240)] for t in (2.61, 8.01, 12.78)])
-out("cannon_fire_m", [[L(FA + "Mosin Nagant/M_21P.wav", start=t - 0.02, dur=0.9, pitch=0.7, fout=0.45), L(THUMP, dur=0.3, gain=-5, lp=200, fout=0.15)] for t in mos[:3]])
-out("cannon_fire_l", [[L(FA + "Model 12/K_17P.wav", start=t - 0.02, dur=1.3, pitch=0.55, fout=0.6),
-		L(FA + "Mosin Nagant/M_21P.wav", start=mos[3] - 0.02, dur=0.6, pitch=0.62, gain=-5, fout=0.3),
-		L(THUMP_BIG, dur=0.7, gain=-2, lp=180, fout=0.35)] for t in (0.91, 7.06)])
-out("missile_launch_s", [[L(THUMP, dur=0.16, gain=-4, lp=300), L(SC + "rocket_01.ogg", dur=0.8, pitch=1.25, gain=-3, fout=0.4),
-		L("zuujis-cc0/oga1/boost-or-launch-or-thruster-sound-effect/boost_0.mp3", gain=-6)]])
-out("missile_launch_m", [[L(THUMP, dur=0.25, gain=-3, lp=260), L(SC + "rocket_01.ogg", dur=1.2, gain=-2, fout=0.5),
-		L(K + "thruster_fire_00%d.ogg" % i, start=1.1, dur=0.9, gain=-8, fin=0.02, fout=0.5)] for i in (1, 3)])
-out("missile_launch_l", [[L(THUMP_BIG, dur=0.5, gain=-2, lp=200, fout=0.25), L(SC + "rocket_01.ogg", dur=1.6, pitch=0.8, gain=-2, fout=0.7),
-		L("zuujis-cc0/oga3/starship-take-off/starship_take_off_0.mp3", start=1.3, dur=1.6, gain=-6, fin=0.05, fout=0.8)]])
-out("pod_launch", [[L(OC + "DOORMetl_HatchOpen_OS_01.ogg", gain=-4), L(SC + "rocket_01.ogg", at=0.25, dur=1.4, pitch=0.9, gain=-2, fout=0.6)]])
+# ---- v2 sources: real recordings ------------------------------------------------------------
+# G (pack 1): "8-bit-y, samey, not distinct". v2 builds every outside sound from real recordings:
+# Sonniss #GameAudioGDC bundles (royalty-free, no credit needed; archive.org mirrors) under
+# LIB/sonniss/<year>/<pack>/<file>, and CC0 Freesound recordings under LIB/fs/<x>_<id>.mp3.
+# Every source is listed in assets/src/sfx/SOURCES.md. Raw library files never go in the repo.
+_index = None
+def S(key):
+    """Unique Sonniss file whose path contains key."""
+    global _index
+    if _index is None:
+        _index = []
+        for d, _, fs in os.walk(os.path.join(LIB, "sonniss")):
+            _index += [os.path.relpath(os.path.join(d, f), LIB) for f in fs if f.lower().endswith(".wav")]
+    hits = sorted(set(p for p in _index if key in p), key=lambda p: (p.split("/", 2)[2], p))
+    hits = list({p.split("/", 2)[2]: p for p in hits}.values())
+    if len(hits) != 1:
+        raise SystemExit("S(%r): %d matches %s" % (key, len(hits), hits[:4]))
+    return hits[0]
+def F(prefix, fid):
+    return "fs/%s_%d.mp3" % (prefix, fid)
 
-# ---- hits and destruction --------------------------------------------------------------------
-out("hit_hull", [[L(K + "explosion_crunch_00%d.ogg" % c, dur=0.45, fout=0.25), L(MW + "metal_slam_01.ogg", gain=-6),
-		L(OC + "METLImpt_MetalHitSurface_OS_0%d.ogg" % m, dur=0.4, gain=-8, fout=0.2)] for c, m in ((0, 1), (3, 5), (1, 3))])
-out("part_destroyed", [[L(K + "explosion_crunch_00%d.ogg" % c, dur=0.9, fout=0.4), L("zuujis-cc0/oga8/mechanical-explosion/mechanical_explosion.wav", gain=-4, fout=0.4),
-		L(THUMP_BIG, dur=0.6, gain=-4, lp=200, fout=0.3), L(MW + "metal_falling_02.ogg", at=0.15, gain=-12)] for c in (1, 3)])
-out("hit_shield", [[L(EL + "shieldhit.wav", dur=0.8, fout=0.35), L(K + "force_field_00%d.ogg" % i, gain=-4, fout=0.2)] for i in (0, 3)])
-out("shield_down", [[L(EL + "powerdown.wav", fout=0.5), L(BLG + "blg_energy_field_08.wav", gain=-4, fout=0.4), L(EL + "shieldhit.wav", gain=-3, pitch=0.8)]])
-out("explosion_small", [[L(SF + "explosion%d.ogg" % i, fout=0.25), L(K + "explosion_crunch_000.ogg", dur=0.5, gain=-6, fout=0.25), L(THUMP, dur=0.35, gain=-6, lp=200)] for i in (2, 3, 6)])
-out("explosion_large", [[L(K + "explosion_crunch_00%d.ogg" % c, fout=0.5), L("zuujis-cc0/oga11/chunky-explosion/Chunky Explosion.mp3", dur=2.2, gain=-3, fout=1.0),
-		L(THUMP_BIG, gain=-2, lp=180, fout=0.4)] for c in (1, 3)])
-out("explosion_huge", [[L("zuujis-cc0/oga11/chunky-explosion/Chunky Explosion.mp3", pitch=0.75, fout=1.5), L(K + "explosion_crunch_001.ogg", pitch=0.7, gain=-3, fout=0.6),
-		L(C150 + "03_explosions_destruction/Retro Explosion Long 02_s05.wav", start=0.4, gain=-8, lp=2500, fout=1.5), L(THUMP_BIG, pitch=0.7, gain=-1, lp=150, fout=0.6),
-		L("zuujis-cc0/oga11/explosion-somewhere-far/explosion_somewhere_far.mp3", at=0.3, gain=-6, fout=1.0)]])
-out("reactor_blast", [[L(EL + "deathboom.wav", fout=1.0), L(C150 + "03_explosions_destruction/ElectricExplosion_s01.wav", gain=-3, fout=0.4),
-		L("zuujis-cc0/oga11/chunky-explosion/Chunky Explosion.mp3", pitch=0.85, gain=-3, fout=1.2), L(THUMP_BIG, pitch=0.8, gain=-2, lp=160)]])
+# Sub layer: one deep "felt" thump under heavy sounds (laptops lose it; the mids carry identity).
+BOOM = lambda k: S("Effective Trailer Booms/Boom %03d" % k)
+SUB = lambda k, **kw: L(BOOM(k), lp=kw.pop("lp", 160), **kw)
 
-# ---- warnings and HUD ---------------------------------------------------------------------------
-out("alarm_hit_on_you", [[L(BLG + "blg_warning_alarm_02.wav", dur=0.45, fout=0.2), L(MW + "metal_slam_01.ogg", gain=-8)]])
-out("incoming_warning", [[L("zuujis-cc0/oga9/alarm-1/" + os.listdir(os.path.join(LIB, "zuujis-cc0/oga9/alarm-1"))[0], dur=0.9, fout=0.2)]] if os.path.isdir(os.path.join(LIB, "zuujis-cc0/oga9/alarm-1")) else [[L(LOOPS + "alarm_02.ogg")]])
+# ---- lasers: Star Wars-style blasters from real slinky / cable recordings (contact mic) ---------
+# Sharp attack, falling pitch, metallic ring. Size = pitch + body.
+SL_S = [(F("b", 316976), t) for t in (0.13, 2.38, 4.53)] + [(F("b", 334227), 0.0)]
+SL_M = [(F("b", 214990), t) for t in (0.31, 2.17, 4.48)]
+SL_L = [(F("b", 376694), 0.21), (F("b", 334224), 0.15), (F("b", 214990), 2.17)]
+out("laser_fire_s", [[L(f, start=t, dur=0.30, pitch=1.18, fout=0.12, hp=700, snap=True), L(F("b", 466868), start=0.035, dur=0.03, gain=-6, hp=2500, fout=0.02)] for f, t in SL_S])
+out("laser_fire_m", [[L(f, start=t, dur=0.42, pitch=1.0, fout=0.2, hp=600, snap=True), L(F("b", 466868), start=0.035, dur=0.03, gain=-3, hp=2500, fout=0.02),
+        L(F("b", 466834), dur=0.3, gain=-8, hp=1200, fout=0.15)] for f, t in SL_M], tilt=(0.0, 0.5))
+out("laser_fire_l", [[L(f, start=t, dur=0.65, pitch=0.85, fout=0.3, hp=380 if f == SL_L[0][0] else 750, snap=True), L(F("b", 466868), start=0.035, dur=0.03, gain=-1, hp=2500, fout=0.02),
+        L(F("b", 466868), start=0.03, dur=0.45, pitch=0.85, gain=-5, hp=500, fout=0.25),
+        SUB(36, dur=0.4, gain=-15, fout=0.2)] for f, t in SL_L], tilt=(0.3, 0.6))
+out("ion_fire", [[L(F("e", 264779), dur=0.22, gain=0, hp=200, fout=0.08), L(F("b", 334227), pitch=1.5, gain=-9, fout=0.08),
+        L(F("e", 210878), start=s0, dur=0.35, gain=-8, hp=1500, fout=0.2)] for s0 in (0.5, 2.0)])
+
+# ---- cannons: "huge cannonballs" -- real naval guns, howitzers and tank guns ------------------------
+# Crack + chest boom + a long rolling tail; nothing tonal, nothing pew.
+CRACK = lambda g=0: L(S("MK44 - 03"), start=0.28, dur=0.14, gain=g, hp=1500, fout=0.08, snap=True)   # the muzzle report: what makes a cannon not an explosion
+out("cannon_fire_s", [[CRACK(0), L(S("MK44 - 03"), start=t - 0.01, dur=0.7, pitch=0.9, fout=0.35, snap=True),
+        L(S("GS broadside 001"), dur=0.5, pitch=1.25, gain=-9, fout=0.3, snap=True)] for t in (0.29, 2.17)]
+    + [[CRACK(0), L(F("c", 162455), start=0.04, dur=0.7, pitch=1.1, fout=0.35, snap=True)]], tilt=(0.6, 0.8))
+out("cannon_fire_m", [[CRACK(-1), L(S("GS broadside 001"), dur=1.3, pitch=0.92, fout=0.6, snap=True), L(S("105 mm,Medium Distant"), dur=1.1, gain=-6, fout=0.5, snap=True)],
+    [CRACK(-1), L(S("tank_artillery_cannon_shot_012"), dur=1.3, fout=0.6, snap=True), L(S("GS broadside 001"), dur=0.8, gain=-8, fout=0.4, snap=True)],
+    [CRACK(-1), L(S("steampunk_weapon_cannon_shot_013"), dur=1.3, pitch=0.85, fout=0.6, snap=True), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.0, gain=-5, fout=0.5, snap=True)]], tilt=(0.55, 0.8))
+out("cannon_fire_l", [[CRACK(-2), L(S("Shot,Pound,Thick"), dur=2.0, pitch=0.85, fout=1.0, snap=True), L(S("GS broadside 001"), dur=1.8, pitch=0.72, gain=-3, fout=0.9, snap=True),
+        L(S("Tank Battle Cannon Fire"), start=0.03, dur=0.45, gain=-3, fout=0.25, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
+    [CRACK(-2), L(F("c", 239135), dur=2.2, pitch=0.85, lp=5000, fout=1.1, snap=True), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.4, gain=-4, fout=0.7, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
+    [CRACK(-2), L(F("c", 239137), start=0.55, dur=1.8, pitch=0.8, lp=5000, fout=0.9, snap=True), L(S("GS broadside 001"), dur=1.8, pitch=0.75, gain=-4, fout=0.9, snap=True), SUB(91, dur=1.2, gain=-12, fout=0.6)]], tilt=(0.55, 0.7))
+out("pd_fire", [[L(S("Gun Sound Pack/gun_submachine_auto"), start=t, dur=0.22, pitch=0.85, hp=300, fout=0.1)] for t in (0.0, 0.12, 0.24)])
+
+# ---- missiles: a pneumatic kick, then the motor (real rockets: hobby F engine, fireworks) -----------
+out("missile_launch_s", [[L(F("r", 840511), start=t, dur=0.8, pitch=1.3, hp=250, fin=0.01, fout=0.4),
+        L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, gain=0, fout=0.1, snap=True)] for t, k in ((0.0, 0.0), (0.4, 3.0))])
+out("missile_launch_m", [[L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 840511), dur=1.5, fin=0.005, fout=0.6)],
+    [L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 555063), dur=1.6, pitch=1.1, hp=250, fout=0.7)]])
+out("missile_launch_l", [[L(F("r", 730041), start=4.2, dur=2.4, pitch=0.82, fout=1.0), L(S("Potato Gun Shot Without"), dur=0.5, pitch=0.8, gain=-2, fout=0.2),
+        SUB(36, dur=0.8, gain=-6, fout=0.4)]])
+out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.5, hp=150)]])
+out("pod_launch", [[L(S("heavy_metal_impact_metal_plate_medium"), dur=0.6, fout=0.3, snap=True), L(S("Potato Gun Shot Without"), at=0.08, dur=0.5, pitch=0.7, gain=-3, fout=0.25),
+        L(S("dry hard sheet metal movement 05"), start=0.5, at=0.1, dur=0.9, gain=-8, hp=300, fout=0.4), L(S("spaceship_passby_017"), at=0.25, dur=1.6, gain=-5, fin=0.2, fout=0.7)]], tilt=(0.4, 0.5))
+
+# ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
+HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
+out("hit_hull", [[L(h, dur=0.7, fout=0.35), L(S("explosion_large_no_tail_03"), dur=0.5, pitch=1.2, gain=-7, fout=0.25),
+        L(F("m", 587443), start=r, dur=0.6, gain=-14, hp=800, at=0.05, fout=0.3)] for h, r in zip(HULL, (0.03, 2.45, 4.59, 7.98, 10.82))])
+out("part_destroyed", [[L(S("Metal Impact Smash Move 07"), start=0.83, dur=1.2, fout=0.5, snap=True), L(S("rusty metal impact with collapse 08"), dur=1.5, gain=-2, hp=250, fout=0.7, snap=True),
+        L(S("metal_debris_097"), at=0.08, dur=1.2, gain=-5, fout=0.6), L(S("explosion_large_no_tail_03"), dur=0.6, gain=-9, fout=0.3, snap=True)],
+    [L(S("Metal Impact Smash Move 07"), start=0.85, dur=1.2, fout=0.5, snap=True), L(S("Car Explosion With Metal Breaking"), dur=1.6, gain=-2, hp=200, fout=0.7, snap=True), L(S("metal_debris_055"), at=0.1, dur=1.2, gain=-6, fout=0.6)]], tilt=(0.5, 0.6))
+out("hit_shield", [[L(F("e", 264779), dur=0.2, gain=-3, hp=400, fout=0.08), L(F("e", 210878), start=s0, dur=0.45, gain=-6, hp=900, fout=0.3),
+        L(S("Impact 045"), dur=0.45, gain=-4, lp=500, fout=0.3)] for s0 in (0.3, 1.6, 3.2)])
+out("shield_down", [[L(F("e", 415962), start=1.55, dur=1.3, hp=300, fout=0.6, snap=True, env=[(0, 1.0), (0.25, 0.55), (1.3, 0.25)]), L(F("e", 210878), start=0.3, dur=0.5, gain=0, hp=1000, fout=0.3, snap=True),
+        L(S("Weapon Power Down 04"), dur=1.4, gain=-6, hp=200, fout=0.6, env=[(0, 1.0), (1.4, 0.3)]), L(S("Impact 021"), dur=0.8, gain=-12, lp=400, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
+out("shot_intercept", [[L(S("Bullet Impact 22"), dur=0.4, fout=0.15), L(S("short_bright_004"), dur=0.5, pitch=1.3, gain=-7, fout=0.3)]])
+
+# ---- explosions: real blasts + a sub thump + metal debris tail; scale with size ------------------------
+out("explosion_small", [[L(S("explosion_large_no_tail_03"), dur=0.9, fout=0.4, snap=True), L(F("m", 587443), start=r, dur=0.8, gain=-5, at=0.03, hp=500, fout=0.4),
+        L(F("r", 730041), start=5.0, dur=0.9, gain=-11, hp=1200, at=0.1, fout=0.4)] for r in (2.45, 7.98)]
+    + [[L(S("explosion_mortar_002"), dur=1.2, fout=0.5, snap=True), L(S("metal_debris_097"), at=0.05, dur=1.0, gain=-5, fout=0.5), L(F("r", 730041), start=5.4, dur=0.9, gain=-11, hp=1200, at=0.1, fout=0.4)],
+       [L(S("Medium Realistic Explosion 15"), dur=1.4, fout=0.6, snap=True), L(S("metal_debris_097"), at=0.05, dur=1.0, gain=-5, fout=0.5)]], tilt=(0.55, 0.8))
+out("explosion_large", [[L(S("explosion_outdoors_large_005"), dur=2.6, fout=1.2, sat=4, snap=True), L(S("metal_debris_055"), at=0.15, dur=2.0, gain=-5, fout=0.9), L(S("explosion_large_no_tail_03"), dur=0.5, gain=-4, hp=400, fout=0.2, snap=True), SUB(5, dur=1.5, gain=-4, fout=0.8)],
+    [L(S("explosion_large_08"), dur=2.8, fout=1.2, sat=4, snap=True), L(S("explosion_urban_004"), dur=1.8, gain=-5, fout=0.9, snap=True), L(S("metal_debris_097"), at=0.1, dur=1.8, gain=-5, fout=0.9), SUB(91, dur=1.5, gain=-4, fout=0.8)],
+    [L(F("x", 165808), dur=1.5, lp=5000, fout=0.7, snap=True, env=[(0, 1.0), (0.4, 0.55), (1.2, 0.3), (3.0, 0.2)]), L(S("Guns, Bullets and Explosions/explosion_large_07"), dur=1.8, gain=-4, fout=0.8, snap=True), L(S("metal_debris_055"), at=0.15, dur=1.8, gain=-6, fout=0.8), SUB(5, dur=1.5, gain=-4, fout=0.8)]], tilt=(0.25, 0.7))
+out("explosion_huge", [[L(S("BigExplosion02"), dur=6.5, gain=-2, fout=3.0, sat=2, snap=True, env=[(0, 1.0), (0.5, 0.75), (2.0, 0.5), (6.5, 0.35)]), L(S("Nuclear Explosion 07"), dur=5.5, gain=-6, fout=2.5, snap=True, env=[(0, 1.0), (1.0, 0.6), (5.5, 0.3)]),
+        L(S("Car Explosion With Metal Breaking"), dur=2.5, gain=-2, hp=250, fout=1.2, snap=True), L(S("Impact_Boom_Distorted_02"), dur=2.0, gain=-5, fout=1.0, snap=True),
+        L(S("heavy sheet metal low groan 13"), at=0.9, start=2.6, dur=4.0, gain=-5, hp=150, fin=0.4, fout=2.0),
+        L(S("metal_debris_055"), at=0.6, dur=3.0, gain=-4, fout=1.5), L(S("metal_debris_097"), at=1.6, dur=2.0, gain=-7, fout=1.0), SUB(5, dur=2.5, gain=-4, lp=120, fout=1.2),
+        L(S("explosion_large_no_tail_03"), dur=0.5, gain=0, hp=300, fout=0.25, snap=True), L(S("MK44 - 03"), start=0.28, dur=0.14, gain=-2, hp=1200, fout=0.08, snap=True)]], tilt=(0.35, 0.7))
+out("reactor_blast", [[L(F("e", 415962), start=1.55, dur=1.5, hp=300, fout=0.7), L(S("DeepExplosion02"), dur=3.5, gain=-2, fout=1.6, sat=4, snap=True),
+        L(S("Heavy Magical Explosion_SI 03"), dur=2.2, gain=-5, fout=1.0, snap=True), L(S("metal_debris_055"), at=0.1, dur=2.0, gain=-6, fout=1.0), SUB(91, dur=2.0, gain=-8, fout=1.0)]], tilt=(0.6, 0.7))
+# ---- your own ship is hit: a felt hull thud (no siren). Flat, close, dry. ------------------------------
+out("alarm_hit_on_you", [[L(S(h), dur=0.8, fout=0.4, snap=True), L(S("heavy_metal_impact_metal_plate_medium"), dur=0.5, gain=-5, hp=400, fout=0.25, snap=True),
+        L(S(i), dur=0.6, gain=-8, lp=300, fout=0.3, snap=True)] for h, i in (("heavy_metal_impact_large_tank_01", "Impact 059"), ("heavy_metal_impact_steel_barrel_01", "Impact 038"), ("cinematic_metal_impact_069", "Impact 059"))], tilt=(0.45, 0.5))
+out("inside_rumble", [[L(S(b), dur=2.0, lp=900, fout=0.9, snap=True), L(S("dry hard sheet metal movement 05"), start=r, dur=1.3, gain=-5, hp=300, at=0.03, fout=0.6),
+        SUB(k, dur=1.2, gain=-6, fout=0.6)] for b, r, k in (("Distant Blast 26", 0.5, 5), ("Distant Blast 38", 3.0, 91), ("Distant Blast 17", 5.5, 40))], tilt=(0.3, 0.3))
+# State alerts (vision: short, low, once per change, each its own sound; never a looping siren).
+# Real aircraft warnings: fire-detection bell, landing-gear horn, stall-warning clacker.
+out("alert_fire", [[L(S("Fire Detection Alarm"), start=0.95, dur=1.05, pitch=0.85, fin=0.01, fout=0.15)]])
+out("alert_breach", [[L(S("Landing Gear Warning"), start=0.74, dur=1.35, pitch=0.75, fin=0.005, fout=0.12)]])
+out("alert_reactor", [[L(S("Mechanical Stall Warning Short 01"), start=0.0, dur=1.1, fout=0.2)]])
+out("low_energy", [[L(S("Weapon Power Down 04"), dur=1.2, pitch=0.8, hp=150, fout=0.5), L(S("Beep,Cyber,Buzz,Thin,Tight,Low"), at=0.05, gain=-6, lp=3000, fout=0.05),
+        L(S("Beep,Cyber,Buzz,Thin,Tight,Low"), at=0.4, gain=-7, lp=3000, fout=0.05)]])
+out("incoming_warning", [[L(S("cockpit_alarm_006"), dur=0.9, fout=0.2)]])
 out("ui_click", [[L(OC + "UIClick_ScifiTraditionalConfirm_OS_01.ogg", fout=0.05)]])
 out("ui_lock", [[L(OC + "UIClick_ScifiHightechConfirm_OS_01.ogg", fout=0.08)]])
 out("ui_volley_ready", [[L(OC + "UIClick_ScifiHightechOpen_OS_01.ogg", fout=0.08)]])
@@ -165,8 +254,9 @@ out("fire_loop", [[L("zuujis-cc0/oga11/fire-crackling/fire-1_0.ogg", fin=0.2, fo
 out("breach_loop", [[L(LOOPS + "noise_01.ogg", start=1.0, dur=5.0, hp=300, fin=0.3, fout=0.3), L(OC + "MACHHvac_HVAC_LOOP_01.ogg", start=6.0, dur=5.0, gain=-8, hp=150, fin=0.3, fout=0.3)]], loop=True)
 out("repair_loop", [[L(OC + "TOOLPowr_PowerTool_OS_04.ogg", start=3.0, dur=3.0, gain=-4, lp=4000, fin=0.1, fout=0.1), L(MW + "hammer_01.ogg", at=0.6, gain=-6), L(MW + "hammer_03.ogg", at=1.9, gain=-7)]], loop=True)
 out("interior_hum_loop", [[L(OC + "AMBInd_RoomToneMachineRoom_LOOP_01.ogg", start=5.0, dur=12.0, fin=0.5, fout=0.5)]], loop=True)
-out("thruster_loop", [[L(K + "thruster_fire_001.ogg", start=1.3, dur=3.4, fin=0.2, fout=0.2), L(K + "space_engine_low_000.ogg", start=0.5, dur=3.4, gain=-6, fin=0.2, fout=0.2)]], loop=True)
-out("ambient_space", [[L(K + "space_engine_low_003.ogg", dur=5.0, gain=-3, lp=600, fin=0.5, fout=0.5), L(LOOPS + "ambient_01.ogg", dur=5.0, gain=-6, fin=0.5, fout=0.5)]], loop=True)
+# v2: a real rocket motor's burn (firework fizz, lowered) over a deep ship rumble.
+out("thruster_loop", [[L(F("r", 587173), start=0.5, dur=3.0, pitch=0.55, lp=3500, fin=0.3, fout=0.3), L(S("amb_SpaceShip_rumble_low_pulse"), start=4.0, dur=5.4, gain=-4, lp=900, fin=0.3, fout=0.3)]], loop=True)
+out("ambient_space", [[L(S("Space_Ambiences_07"), start=20.0, dur=12.0, lp=2500, fin=0.6, fout=0.6), L(S("amb_SpaceShip_rumble_low_pulse"), start=10.0, dur=12.0, gain=-8, lp=500, fin=0.6, fout=0.6)]], loop=True)
 
 # ---- crew hands, supply and builder (v1) -----------------------------------------------------
 # FTL/Cosmoteer: tactile, short and dry; a mechanical click on every action, an electric

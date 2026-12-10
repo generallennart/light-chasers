@@ -1460,6 +1460,7 @@ func _physics_process(delta: float) -> void:
 	_step_projectile_visuals(delta)
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
+	_ship_alerts()
 	_update_avatars()
 	if not multiplayer.is_server():
 		return
@@ -2190,7 +2191,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_SHOT:
 			ArtFx.shot_pop(_fx_root, pos, big)
 			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
-			Sfx.play("hit_shield", pos)
+			Sfx.play("shot_intercept", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -2208,7 +2209,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
 	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
 	if on_us and kind == IMPACT_HULL and s.ship_id == crew.get(multiplayer.get_unique_id(), {}).get("ship", -1):
-		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: one sound nothing else uses
+		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: a felt hull thud nothing else uses
+		Sfx.inside_rumble(0.0)
 	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
 	if kind == IMPACT_SHIELD and not broke and Clarity.split():
 		text = ""
@@ -2297,6 +2299,7 @@ func _explode(pos: Vector3, size: float) -> void:
 		return
 	ArtFx.explosion(_fx_root, pos, size)
 	Sfx.boom(pos, size)
+	_rumble_near(pos, size)
 
 
 ## A ship died: the show scales with its size (ArtFx.ship_death).
@@ -2308,8 +2311,14 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 	if s and is_instance_valid(s):
 		var t := ArtFx.ship_death(_fx_root, s)
 		Sfx.play("explosion_huge" if s.types.size() >= 60 else ("explosion_large" if s.types.size() >= 12 else "explosion_small"), pos)
+		_rumble_near(pos, maxf(size, 12.0))
 		if s.types.size() < 60:
 			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
+		elif s.types.size() >= 100:
+			# A capital ship (Behemoth) is the biggest sound in the game: the core
+			# goes, then the hull's last blast.
+			Sfx.play("reactor_blast", pos, 2.0, 0.02)
+			get_tree().create_timer(maxf(t - 1.5, 1.0)).timeout.connect(Sfx.play.bind("explosion_huge", pos, 2.0, 0.04))
 	else:
 		_explode(pos, size)
 
@@ -2317,6 +2326,51 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 @rpc("authority", "call_local", "unreliable")
 func _reactor_sfx(pos: Vector3) -> void:
 	Sfx.play("reactor_blast", pos, 0.0, 0.02)
+	_rumble_near(pos, 20.0)
+
+
+## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
+## rate-limits): a reactor below 30 % hp, and low energy (the reactor is
+## gone, or systems newly dropped offline for lack of power).
+var _alert_state := {"reactor": false, "offline": 0, "ship": -1}
+
+func _ship_alerts() -> void:
+	if DisplayServer.get_name() == "headless" or Engine.get_physics_frames() % 10 != 0:
+		return
+	var sid: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)
+	var me = ships.get(sid)
+	if me == null or not is_instance_valid(me):
+		return
+	var crit := false
+	var offline := 0
+	for i in me.types.size():
+		if me.hp[i] <= 0.0:
+			continue
+		if Defs.family(me.types[i]) == "reactor" and i < me.max_hp.size() and me.hp[i] < 0.3 * me.max_hp[i]:
+			crit = true
+		if not me.is_online(i):
+			offline += 1
+	if sid != _alert_state.ship:
+		_alert_state = {"reactor": crit, "offline": offline, "ship": sid}   # new ship: no alerts for old news
+		return
+	if crit and not _alert_state.reactor:
+		Sfx.alert("alert_reactor")
+	if offline > _alert_state.offline:
+		Sfx.alert("low_energy")
+	_alert_state.reactor = crit
+	_alert_state.offline = offline
+
+
+## Sound: a blast near your own ship comes through the hull while you walk
+## inside it (Sfx.inside_rumble; does nothing when you are not inside).
+func _rumble_near(pos: Vector3, size: float) -> void:
+	var me = ships.get(crew.get(multiplayer.get_unique_id(), {}).get("ship", -1))
+	if me == null or not is_instance_valid(me):
+		return
+	var d: float = me.global_position.distance_to(pos)
+	var reach := 40.0 + size * 8.0
+	if d < reach:
+		Sfx.inside_rumble(-14.0 * d / reach + clampf((size - 8.0) * 0.3, -4.0, 4.0))
 
 
 @rpc("authority", "call_local", "unreliable")

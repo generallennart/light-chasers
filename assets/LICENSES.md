@@ -39,6 +39,12 @@ xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-driver opengl3 --path .
 
 ## Sound (2026-12-09: library recordings replace the old synthesised sounds)
 
+v2 (2026-12-10): every combat / outside sound (weapons, hits, shields, explosions, the hull thud,
+thrusters, space ambience) is now built from REAL RECORDINGS: Sonniss #GameAudioGDC bundles
+(royalty-free, no attribution required) and CC0 Freesound recordings (slinky and cable blasters,
+cannons, rockets, arcs, metal). Full per-file list: assets/src/sfx/SOURCES.md. Raw library files
+are not in this repository. Interior and UI sounds below are unchanged.
+
 CREDIT LINE for the game's credits (required, CC BY 4.0):
 > "Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Sounds trimmed, layered and pitched.
 

@@ -1,5 +1,5 @@
 {
- "alarm_hit_on_you": -12.4,
+ "alarm_hit_on_you": -13.0,
  "ambient_space": -13.4,
  "breach_loop": -14.8,
  "cannon_fire": -15.8,
@@ -27,11 +27,11 @@
  "missile_launch_s": -15.0,
  "part_destroyed": -14.6,
  "pd_fire": -23.4,
- "pod_launch": -13.4,
+ "pod_launch": -14.0,
  "reactor_blast": -8.5,
  "repair_loop": -19.7,
  "rocket_launch": -15.6,
- "shield_down": -17.3,
+ "shield_down": -13.5,
  "thruster_loop": -13.0,
  "ui_click": -19.6,
  "ui_lock": -13.3,
@@ -48,5 +48,13 @@
  "build_remove": -21.0,
  "build_invalid": -20.0,
  "ui_hover": -26.0,
- "ui_back": -20.0
+ "ui_back": -20.0,
+ "ion_fire": -18.5,
+ "missile_ignite": -18.0,
+ "shot_intercept": -19.0,
+ "inside_rumble": -13.0,
+ "alert_fire": -13.0,
+ "alert_breach": -17.0,
+ "alert_reactor": -16.0,
+ "low_energy": -17.0
 }

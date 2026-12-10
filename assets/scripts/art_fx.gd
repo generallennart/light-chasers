@@ -713,6 +713,7 @@ static func rocket_exhaust(node: Node3D, scale := 1.0, ignite := 0.0) -> void:
 			holder.create_tween().tween_property(holder, "scale", Vector3.ONE, 0.12)
 			var tail: Vector3 = holder.global_basis.y.normalized()
 			flip(node.get_parent(), holder.global_position + tail * scale * 1.2, scale * 1.1, 0.18, 0.0, 2.6)
+			Sfx.play("missile_ignite", holder.global_position)
 			for c in holder.get_children():
 				if c is CPUParticles3D:
 					(c as CPUParticles3D).emitting = true
