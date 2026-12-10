@@ -922,7 +922,24 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 					if (h.pos as Vector3).distance_to(a) < 1.0:
 						chi = float(h.chi)
 						axis = h.axis
-				InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
+				var view := InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
+				var sys: Dictionary = ph.galaxy.system(ph.galaxy.system_of(a))
+				view.outside = func() -> Dictionary: return outside_of(sys, ph.clock(), a)
+
+
+## For the inside-the-hole view: where the bright outside things are (jets
+## of a microquasar, its lobes, a companion star), from the hole at `at`.
+static func outside_of(s: Dictionary, clock: float, at: Vector3) -> Dictionary:
+	var out := {"jet": Vector3.ZERO, "points": []}
+	if "jets" in ST.T[s.type].effects:
+		out.jet = jet_dir_at(s, clock, 0.0, 0)
+		var R := Gen.radius_of(s)
+		for k in 2:
+			out.points.append([at + jet_dir_at(s, clock, 0.92, k) * R * 0.92, Color(0.55, 0.5, 1.0) * 0.6, 0.06])
+	for f in s.features:
+		if f.kind == "companion" and out.points.size() < 4:
+			out.points.append([at + Gen.feature_pos(f, clock), Color(1.0, 0.8, 0.55), 0.05])
+	return out
 
 
 ## Easter egg (G): seen from outside, a ship falling into a black hole never

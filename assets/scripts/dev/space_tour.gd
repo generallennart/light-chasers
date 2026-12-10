@@ -212,6 +212,8 @@ func _plunge(u: float) -> void:
 	if u >= 0.45:
 		if infall == null:
 			infall = InfallView.start(self, ship, Vector3.ZERO, kill, secs * 0.55, float(Phenomena.HOLE_SPIN.get(type, 0.6)), Vector3.UP)
+			var sys := s
+			infall.outside = func() -> Dictionary: return PhenomenaArt.outside_of(sys, 30.0 + t, Vector3.ZERO)
 		infall.fixed_u = (u - 0.45) / 0.55
 
 
