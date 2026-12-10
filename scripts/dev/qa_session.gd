@@ -589,22 +589,47 @@ func steer_to(p: Vector3) -> float:
 
 
 ## Galaxy: fly lane by lane toward the enemy home system, jumping with Space.
+var _visited := {}
+
+
 func phase_travel(secs: float) -> void:
 	var gx = arena.galaxy
-	if gx == null or ship() == null:
+	if gx == null:
 		return
+	# After crew/EVA we are on foot (ship() is null until we sit): sit first.
 	if me().get("seat", "") != "helm" and not await go_sit("helm"):
+		return
+	if ship() == null:
+		return
+	var cant: String = ShipSystems.can_jump_size(ship())
+	if cant != "":
+		qa("travel", {"note": "ship cannot jump: " + cant})
 		return
 	if ctl().pilot_locked():
 		await click(MOUSE_BUTTON_RIGHT)
 	var t0 := now_s()
 	var my_team: int = me().get("team", 0)
 	var goal := -1
+	var here0: int = gx.system_of(ship().global_position)
+	_visited[here0] = true
 	for t in 4:
 		if t != my_team and gx.has_method("home_system"):
 			var h: int = gx.home_system(t)
-			if h >= 0 and h != gx.system_of(ship().global_position):
+			if h >= 0 and h != here0 and not _visited.has(h):
 				goal = h
+				break
+	# Seen the enemy home already: tour systems we have not visited yet.
+	if goal < 0:
+		for i in gx.system_count():
+			if not _visited.has(i) and not gx.route(here0, i).is_empty():
+				goal = i
+				break
+	if goal < 0:
+		_visited.clear()
+		_visited[here0] = true
+		for i in gx.system_count():
+			if i != here0 and not gx.route(here0, i).is_empty():
+				goal = i
 				break
 	var jumps := 0
 	key(KEY_W, true)
@@ -678,6 +703,7 @@ func phase_travel(secs: float) -> void:
 			if gx.system_of(ship().global_position) != here:
 				jumps += 1
 				_last_pilot_locked = true
+				_visited[gx.system_of(ship().global_position)] = true
 				qa("jumped", {"from": here, "to": gx.system_of(ship().global_position), "charge_s": snappedf(now_s() - tj, 0.1)})
 				await shot("arrived")
 			else:
