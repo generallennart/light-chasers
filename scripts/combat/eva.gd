@@ -19,6 +19,9 @@ const HIT_RADIUS := 1.6     # a shot passing this close kills (G: one hit)
 const SCRAP_RANGE := 5.0    # m from a wreck's surface to gather scrap
 const SCRAP_TIME := 1.0     # hold E: one load per second
 const FRAME_RANGE := 250.0
+## PROVISIONAL (with G via vision): may you fly into an ENEMY ship through a
+## hole blown in it?
+const ENEMY_HOLE_ENTRY := false
 const BLOWN_OUT_SPEED := 4.0  # m/s outward when a cell under you is destroyed  # ships within this carry you along (speed is relative to them)
 
 
@@ -37,8 +40,10 @@ static func hatch_here(s: Node, local: Vector3) -> Variant:
 	return null
 
 
-## Ways in for someone of `team`: [{ship, tile, pos, hatch}] (own ship: any
-## hatch; enemy ship: a hatch that is not shut, or a hole).
+## Ways in for someone of `team`: [{ship, tile, pos, hatch}]. Hatches are
+## for the ship's own team only (G: boarders never come in by a hatch, they
+## need boarding systems). Holes in an ENEMY ship only with the knob below
+## (asked of G; default off). Own ship: any hatch or hole.
 static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Array:
 	var out := []
 	for id in arena.ships:
@@ -48,11 +53,13 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Arra
 		for k in s.doors:
 			if not Interior.is_hatch(k):
 				continue
-			if s.team != team and s.doors[k] == Interior.DOOR_CLOSED:
+			if s.team != team:
 				continue
 			var p := hatch_outside(s, k)
 			if p.distance_to(near) <= max_d:
 				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true})
+		if s.team != team and not ENEMY_HOLE_ENTRY:
+			continue
 		for h: Vector3i in Interior.severed_tiles(s):
 			var p2: Vector3 = s.global_transform * (s.interior.transform * Interior.tile_center(h))
 			if p2.distance_to(near) > max_d:
