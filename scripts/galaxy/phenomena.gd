@@ -646,14 +646,19 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	# Gravity (G: every star, world and moon pulls). Parked spares at a base
 	# are anchored and do not drift.
 	if not _anchored(ship):
+		# Space scale: bodies grew (stars ~10x, worlds 3x) but their surface
+		# pull shrinks by the same factor, so the pull at a given distance
+		# grows only linearly with size (reach grows, ships still fly).
+		var bk := maxf(body_k(s), 1.0)
 		for sp in stars(s):
 			var stp: Dictionary = sp[1]
 			if float(stp.get("g", 0.0)) > 0.0:
-				_pull(ship, sp[0], stp.r, stp.g, delta)
+				_pull(ship, sp[0], stp.r, float(stp.g) / bk, delta)
+		var pk := maxf(Space.planet(str(s.type)), 1.0)
 		for p in s.planets:
 			if p.size() >= 5 and Gen.planet_consumed(p, clock()):
 				continue
-			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0), delta)
+			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0) / pk, delta)
 	if "jets" in fx and d > 1.0:
 		var R := Gen.radius_of(s)
 		for jd in jet_dirs(s, d / R):
