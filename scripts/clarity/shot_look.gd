@@ -175,7 +175,9 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# Star Wars blaster bolt (G 2026-12-10): a short, fat, blazing
 			# white core with rounded ends inside a saturated glow, not a long
 			# thin needle.
-			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.7, spd * 0.05 * big)
+			# G 2026-12-10 (pack 3): "they may need to be thinner or smaller"
+			# so they read as stopping at the hull: ~0.03 s of flight.
+			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.55, spd * 0.03 * big)
 			# The outer glow is the relation colour pushed to saturation (own
 			# warm white -> gold), so even your own bolts burn coloured
 			# around the white core like a blaster bolt.

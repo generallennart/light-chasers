@@ -5,7 +5,7 @@ shader_type spatial;
 // (dark cracks, deutan/protan safe), heat second: at high damage the crack
 // cores glow and pulse (brightness, not hue). Premultiplied: dark lines
 // over the hull plus additive glow in one pass. Compatibility-safe.
-render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_back, shadows_disabled;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
 // Per part (instance uniforms, set by Art.set_damage):
 instance uniform float amount = 0.0;   // 0..1 how far the cracking has spread

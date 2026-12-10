@@ -2,7 +2,7 @@ shader_type spatial;
 // Thruster / rocket exhaust: a cone (tip at -Y local, base at +Y) that is
 // white-hot at the nozzle and fades along its length. throttle 0..1 sets
 // length and brightness; tint is the pale team colour.
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 uniform float throttle = 0.5;
 uniform vec3 tint : source_color = vec3(0.7, 0.85, 1.0);
 varying float along;
