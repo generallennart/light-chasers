@@ -98,6 +98,7 @@ func begin() -> void:
 	b.note = ""
 	if b._name_edit:
 		b._name_edit.text = b.design_name
+	b._unsaved_pick()
 	b.auto_doors = true
 	b._auto_door_box.set_pressed_no_signal(true)
 	b.auto_skin = true
@@ -117,6 +118,7 @@ func begin() -> void:
 	b._rebuild()
 	b._refresh_info_now()
 	visible = true
+	b._say("Build School: you are building a new ship, \"My first ship\", from a cockpit and a corridor.")
 	_go(0)
 
 
@@ -280,7 +282,7 @@ func _steps() -> Array:
 		{"text": "See the marks on the ship and the list on the right: [b]NO HATCH[/b]. Crew need a way on and off. Click [b]Fix[/b] in the list, or place a Hatch on the dashed spot.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
+		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Door tool (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"check": func(): return _issue("no_door") >= 0},
 		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",

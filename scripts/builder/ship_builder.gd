@@ -247,6 +247,7 @@ var _icons_done := false
 ## place on the deck slice with the mouse. Both stay; A is the default.
 var _side: Control
 var _right_box: VBoxContainer
+var _key_open := false                # the grid key, opened from its KEY tab
 var build3d := false
 ## Inside view (I): parts on the deck you edit are shown cut open in 3D
 ## (floor, low walls, machinery), so you build rooms, not boxes.
@@ -1281,16 +1282,14 @@ func _reskin_cells() -> void:
 				for k in range(1, 4):
 					keep_open[c + out * k] = true
 	var add := {}
-	# Armour ring around every built cell, deck by deck.
-	for c in core:
-		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
-			var q: Vector3i = c + dv
-			if not _owner.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
-				add[q] = "armor"
-	# Enclosed gaps on each deck become corridor.
+	# Per deck: which empty cells are open space (flood from outside the
+	# ship's box). Armour rings only the outside; a gap inside the hull
+	# (a part removed from the middle) becomes corridor, never armour that
+	# would box in its neighbours (QA builder-learn #3/#4).
 	var decks := {}
 	for c in core:
 		decks[c.y] = true
+	var outside := {}
 	for y in decks:
 		var lo := Vector2i(1 << 20, 1 << 20)
 		var hi := -lo
@@ -1298,31 +1297,29 @@ func _reskin_cells() -> void:
 			if c.y == y:
 				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.z))
 				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.z))
-		for c in add:
-			if c.y == y:
-				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.z))
-				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.z))
-		lo -= Vector2i.ONE
-		hi += Vector2i.ONE
-		var outside := {}
-		var todo := [Vector2i(lo.x, lo.y)]
+		lo -= Vector2i.ONE * 2
+		hi += Vector2i.ONE * 2
+		var todo := [Vector3i(lo.x, y, lo.y)]
 		outside[todo[0]] = true
 		while not todo.is_empty():
-			var q: Vector2i = todo.pop_back()
-			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var n: Vector2i = q + d
-				if n.x < lo.x or n.y < lo.y or n.x > hi.x or n.y > hi.y or outside.has(n):
-					continue
-				var c3 := Vector3i(n.x, y, n.y)
-				if _owner.has(c3) or add.has(c3):
+			var q: Vector3i = todo.pop_back()
+			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var n: Vector3i = q + d
+				if n.x < lo.x or n.z < lo.y or n.x > hi.x or n.z > hi.y or outside.has(n) or _owner.has(n):
 					continue
 				outside[n] = true
 				todo.append(n)
 		for x in range(lo.x + 1, hi.x):
 			for z in range(lo.y + 1, hi.y):
 				var c3 := Vector3i(x, y, z)
-				if not outside.has(Vector2i(x, z)) and not _owner.has(c3) and not add.has(c3) and not keep_open.has(c3) and not _suppressed.has(c3):
+				if not outside.has(c3) and not _owner.has(c3) and not keep_open.has(c3) and not _suppressed.has(c3):
 					add[c3] = "hull"
+	# Armour ring around every built cell, deck by deck, on the outside.
+	for c in core:
+		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			var q: Vector3i = c + dv
+			if outside.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
+				add[q] = "armor"
 	for q in add:
 		cells[q] = [add[q], "", "", 0, false]
 		_auto[q] = true
@@ -1342,6 +1339,23 @@ func _adopt_skin() -> void:
 			if o != null and cells[o][0] != "armor":
 				_auto[p] = true
 				break
+	# The design's own skin stands: ring cells it leaves open (weak sides,
+	# gun lanes) count as cleared by hand, and adopted armour the auto skin
+	# would not grow stays as plain armour. So dropping one part regrows
+	# skin only where that part was, not round the whole ship (QA #4).
+	var before := cells.duplicate(true)
+	var was_auto := _auto.duplicate()
+	_reskin_cells()
+	for p in _auto.keys():
+		if not before.has(p):
+			cells.erase(p)
+			_auto.erase(p)
+			_suppressed[p] = true
+	for p in was_auto:
+		if not cells.has(p) or cells[p] != before[p]:
+			cells[p] = before[p]
+			_auto.erase(p)
+	_rebuild_owner()
 
 
 func _paint_at(p: Vector3i, add: bool) -> void:
@@ -2010,6 +2024,10 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_facing.bind(f))
 		frow.add_child(b)
 		_facing_buttons[f] = b
+	# The part card goes under the seat and facing rows: on a 1366x768
+	# laptop the rows the guide asks you to click must stay on screen; the
+	# description can scroll (QA builder-learn #1).
+	lbox.move_child(card, lbox.get_child_count() - 1)
 	# Top: deck switcher and build toggles, over the grid.
 	var top := _panel(Vector2.ZERO, Vector2.ZERO)
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -2056,7 +2074,7 @@ func _build_ui() -> void:
 	tbox.add_child(gap)
 	_mirror_box = _check(tbox, "Mirror (M)", mirror, func(on): mirror = on; _rebuild(); _say("Mirror on: everything you place gets a copy on the other side." if on else "Mirror off: parts go only where you click."))
 	_mirror_box.tooltip_text = "Mirror left / right: everything you place gets a copy on the other side."
-	_door_box = _check(tbox, "Doors (D)", door_mode, func(on):
+	_door_box = _check(tbox, "Door tool (D)", door_mode, func(on):
 		door_mode = on
 		_hover_door = null
 		_say("Door tool: click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
@@ -2279,10 +2297,13 @@ func _build_ui() -> void:
 	_must.resized.connect(_must.queue_redraw)
 	rbox.add_child(_must)
 	rbox.add_child(_checks)
-	var at_paint := paint_title.get_index()
-	rbox.move_child(checks_title, at_paint)
-	rbox.move_child(_must, at_paint + 1)
-	rbox.move_child(_checks, at_paint + 2)
+	# CHECKS right under the class line: while building they matter most,
+	# and every entry with its Fix link must show without scrolling on a
+	# 1366x768 laptop (QA builder-learn #6, #8). Stats and paint follow.
+	var at_checks := crow.get_index() + 1
+	rbox.move_child(checks_title, at_checks)
+	rbox.move_child(_must, at_checks + 1)
+	rbox.move_child(_checks, at_checks + 2)
 
 	# Bottom bar.
 	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -2323,7 +2344,8 @@ func _build_ui() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bbox.add_child(spacer)
 	var vs := Label.new()
-	vs.text = "vs"
+	vs.text = "Test flight vs"
+	vs.tooltip_text = "The ship you fly against in TEST FLIGHT"
 	bbox.add_child(vs)
 	_enemy_pick = OptionButton.new()
 	_enemy_pick.custom_minimum_size = Vector2(150, 0)
@@ -2447,7 +2469,7 @@ func _set_category(i: int) -> void:
 		b.text = ("%s %s" % [str((j + 1) % 10) if j < 10 else "", _pname(t)]).strip_edges()
 		b.clip_text = true
 		b.add_theme_font_size_override("font_size", 11)
-		b.add_theme_color_override("font_color", Defs.MODULES[t].color.lightened(0.35))
+		b.add_theme_color_override("font_color", Color(0.88, 0.91, 0.96))
 		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 		b.pressed.connect(_set_tool.bind(t))
 		b.focus_mode = Control.FOCUS_NONE
@@ -2641,7 +2663,12 @@ func _refresh_info_now() -> void:
 	_class_bar.min_value = prev_at
 	_class_bar.max_value = next_at if next_at > 0.0 else maxf(st.class_score, prev_at + 1.0)
 	_class_bar.value = st.class_score
-	_class_note.text = "Class score %d: power %d/min x %s + Command Points %d.  %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
+	# Plain words first; the formula is in the tooltip (QA builder-learn #14).
+	var nxt := str(st.class_hint).trim_prefix("next: ")
+	_class_note.text = "Size %d, from the power it uses and the Command Points it needs.%s" % [st.class_score,
+		(" A %s from size %s." % [nxt.get_slice(" at ", 0), nxt.get_slice(" at ", 1)]) if nxt != "" else ""]
+	_class_note.tooltip_text = "Size score %d = power %d/min x %s + Command Points %d. %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
+	_class_note.mouse_filter = Control.MOUSE_FILTER_PASS
 	_set_bar("speed", st.top_speed, 50.0, "%.0f m/s" % st.top_speed)
 	_set_bar("turn", st.turn_deg, 100.0, "%.0f deg/s" % st.turn_deg)
 	_set_bar("shield", st.shield, 3000.0, "%d HP, %d arcs" % [st.shield, st.count.get("shield", 0)])
@@ -3065,31 +3092,49 @@ func _draw_editor_now() -> void:
 		var rr := r0.merge(r1)
 		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
-	# What is under the cursor.
-	if _hover_ok and _owner.has(_hover):
-		var he: Array = cells[_owner[_hover]]
-		var txt := _pname(he[0])
-		if DesignLib.is_weapon(he[0]):
-			txt += "  (" + DesignLib.SEAT_NAMES.get(he[1], "") + ")"
-		if he[4]:
-			txt += "  ghost"
-		elif _auto.has(_owner[_hover]):
-			txt += "  (auto skin)"
-		var help: String = Keybinds.fmt(PART_HELP.get(he[0], "")).get_slice(".", 0)
-		if help != "":
-			txt += "  -  " + help
-		var hy := 22.0 + _hover_y()
-		ed.draw_string_outline(font, Vector2(10, hy), txt, HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 250, 14, 4, Color(0, 0, 0, 0.9))
-		ed.draw_string(font, Vector2(10, hy), txt, HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 250, 14, Color(1, 1, 1, 0.9))
+	# What is under the cursor: a boxed tooltip beside the cursor, wrapped,
+	# so it never covers the marks' own labels at the top of the grid and
+	# is never cut mid-sentence (QA builder-learn #7, #10).
 	if _hover_ok:
+		var tips := []
+		if _owner.has(_hover):
+			var he: Array = cells[_owner[_hover]]
+			var txt := _pname(he[0])
+			if DesignLib.is_weapon(he[0]):
+				txt += "  (" + DesignLib.SEAT_NAMES.get(he[1], "") + ")"
+			if he[4]:
+				txt += "  ghost"
+			elif _auto.has(_owner[_hover]):
+				txt += "  (auto skin)"
+			var help: String = Keybinds.fmt(PART_HELP.get(he[0], "")).get_slice(". ", 0).trim_suffix(".")
+			if help != "":
+				txt += ": " + help + "."
+			tips.append([txt, Color(1, 1, 1, 0.92)])
 		var hi := _issue_at(_hover)
 		if hi >= 0:
 			var it: Dictionary = _issues[hi]
-			var col: Color = ERR if it.sev == DesignLib.STOP else WARN
-			var t := "%d %s: %s" % [hi + 1, it.tag, it.text]
-			var w := ed.size.x - 260.0
-			ed.draw_multiline_string_outline(font, Vector2(10, 42 + _hover_y()), t, HORIZONTAL_ALIGNMENT_LEFT, w, 13, 3, 4, Color(0, 0, 0, 0.9))
-			ed.draw_multiline_string(font, Vector2(10, 42 + _hover_y()), t, HORIZONTAL_ALIGNMENT_LEFT, w, 13, 3, col)
+			tips.append(["%d %s: %s" % [_issue_number(hi), it.tag, it.text], ERR if it.sev == DesignLib.STOP else WARN])
+		if not tips.is_empty():
+			var tw := minf(380.0, ed.size.x - 30.0)
+			var hs := []
+			var th := 8.0
+			for tp in tips:
+				var sz := font.get_multiline_string_size(tp[0], HORIZONTAL_ALIGNMENT_LEFT, tw, 13)
+				hs.append(sz.y)
+				th += sz.y + 4.0
+			var m := ed.get_local_mouse_position()
+			var pos := m + Vector2(18, 18)
+			if pos.x + tw + 16.0 > ed.size.x:
+				pos.x = m.x - tw - 24.0
+			if pos.y + th > ed.size.y - 40.0:
+				pos.y = m.y - th - 12.0
+			pos = pos.clamp(Vector2(4, 4), ed.size - Vector2(tw + 16.0, th + 4.0))
+			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.02, 0.03, 0.05, 0.92))
+			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.45, 0.65, 1.0, 0.5), false, 1.0)
+			var y := pos.y + 4.0 + font.get_ascent(13)
+			for ti in tips.size():
+				ed.draw_multiline_string(font, Vector2(pos.x + 6.0, y), tips[ti][0], HORIZONTAL_ALIGNMENT_LEFT, tw, 13, -1, tips[ti][1])
+				y += hs[ti] + 4.0
 	if _guide:
 		_guide.draw_grid(ed)
 	# Key legend.
@@ -3121,13 +3166,38 @@ func _draw_editor_now() -> void:
 	]
 	if not interior_view:
 		rows.remove_at(2)
+	rows.append(["deck", "!2 on a deck tab: marks there"])
 	var kw := 232.0
-	var kx := ed.size.x - kw - 4.0
 	var kh := 12.0 + rows.size() * 21.0
-	ed.draw_rect(Rect2(kx - 10, 8, kw, kh), Color(0.02, 0.03, 0.05, 0.85))
-	ed.draw_rect(Rect2(kx - 10, 8, kw, kh), Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
+	# Never over the ship or its marks (QA builder-learn #5): top right, else
+	# top left, else a small KEY tab that opens while the mouse is on it.
+	var ship := Rect2()
+	for p in _owner:
+		if p.y == layer:
+			var r := _cell_rect(p)
+			ship = r if ship.size == Vector2.ZERO else ship.merge(r)
+	ship = ship.grow_individual(24, 34, 70, 10)   # mark labels sit above-right
+	var spots := [Rect2(ed.size.x - kw - 14.0, 8, kw, kh), Rect2(8, 8, kw, kh)]
+	var key_r := Rect2()
+	for r: Rect2 in spots:
+		if ship.size == Vector2.ZERO or not r.intersects(ship):
+			key_r = r
+			break
+	if key_r.size == Vector2.ZERO:
+		var tab := Rect2(ed.size.x - 74.0, 8, 66, 24)
+		if not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and spots[0].has_point(ed.get_local_mouse_position())):
+			_key_open = false
+			ed.draw_rect(tab, Color(0.02, 0.03, 0.05, 0.85))
+			ed.draw_rect(tab, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
+			ed.draw_string(font, tab.position + Vector2(10, 17), "KEY  ?", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
+			return
+		_key_open = true
+		key_r = spots[0]
+	var kx := key_r.position.x + 10.0
+	ed.draw_rect(key_r, Color(0.02, 0.03, 0.05, 0.85))
+	ed.draw_rect(key_r, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
 	for ri in rows.size():
-		var y := 16.0 + ri * 21.0
+		var y := key_r.position.y + 8.0 + ri * 21.0
 		var sw := Rect2(kx, y, 22, 14)
 		match rows[ri][0]:
 			"below":
@@ -3150,6 +3220,8 @@ func _draw_editor_now() -> void:
 				var cn := [sw.position, sw.position + Vector2(sw.size.x, 0), sw.end, sw.position + Vector2(0, sw.size.y)]
 				for ci in 4:
 					ed.draw_dashed_line(cn[ci], cn[(ci + 1) % 4], WARN, 1.5, 4.0)
+			"deck":
+				ed.draw_string(font, Vector2(kx, y + 12), "!2", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ERR)
 		ed.draw_string(font, Vector2(kx + 32, y + 12), rows[ri][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
 
 
@@ -3533,6 +3605,14 @@ func _load(n: String) -> void:
 	_say("Loaded %s. %s" % [n, note])
 
 
+## The design list shows the new, unsaved ship instead of the last preset
+## loaded (QA builder-learn #2: "Ranger" while building "My first ship").
+func _unsaved_pick() -> void:
+	if _load_pick:
+		_load_pick.select(-1)
+		_load_pick.text = "%s (new)" % design_name
+
+
 func _new() -> void:
 	_snapshot()
 	cells.clear()
@@ -3549,6 +3629,7 @@ func _new() -> void:
 	design_name = "My ship"
 	note = ""
 	_name_edit.text = design_name
+	_unsaved_pick()
 	_set_layer(0)
 	_say("New ship: a helm, a reactor and a thruster. Build around them; the skin follows.")
 
@@ -4202,6 +4283,11 @@ func _draw_issues() -> void:
 				_ed.draw_string(font, tp, it.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.25))
 
 
+## The number a mark and its line in CHECKS share.
+func _issue_number(i: int) -> int:
+	return i + 1
+
+
 ## The issue whose marked cells hold this cell, or -1.
 func _issue_at(p: Vector3i) -> int:
 	for i in _issues.size():
@@ -4233,19 +4319,25 @@ func _fill_checks() -> void:
 		_checks.add_text(" %d %s" % [i + 1, it.tag])
 		_checks.pop()
 		_checks.pop()
-		_checks.push_color(Color(0.86, 0.9, 0.96))
-		_checks.add_text("  " + it.text)
-		_checks.pop()
-		_checks.pop()
+		_checks.pop()   # leaves the "go" link: Fix gets its own
+		# Fix comes first, beside the tag, so a long sentence never pushes it
+		# out of sight (QA builder-learn #8).
 		if not it.fix.is_empty():
 			_checks.add_text("  ")
 			_checks.push_meta("fix:%d" % i)
 			_checks.push_color(Color("8ccbff"))
+			_checks.push_bold()
 			_checks.push_underline()
 			_checks.add_text("Fix")
 			_checks.pop()
 			_checks.pop()
 			_checks.pop()
+			_checks.pop()
+		_checks.push_meta("go:%d" % i)
+		_checks.push_color(Color(0.86, 0.9, 0.96))
+		_checks.add_text("  " + it.text)
+		_checks.pop()
+		_checks.pop()
 		if not it.cells.is_empty():
 			_checks.push_color(Color(0.6, 0.66, 0.75))
 			_checks.add_text("  (show)" if it.fix.is_empty() else "")
@@ -4306,8 +4398,13 @@ func _fix_issue(i: int) -> void:
 			_do_op({"op": "door", "k": k, "on": true})
 		_say("Added %s: crew can walk in now." % _count(it.fix.doors.size(), "door"))
 	elif it.fix.has("part"):
-		_do_op({"op": "place", "at": it.fix.at, "e": [str(it.fix.part), "", "", 0, false]})
-		_say("Added a %s on the hull, where crew can reach it." % _pname(str(it.fix.part)).to_lower())
+		var spots: Array = [it.fix.at] + it.fix.get("also", [])
+		for q in spots:
+			_do_op({"op": "place", "at": q, "e": [str(it.fix.part), "", "", 0, false]})
+		if it.fix.part == "hatch":
+			_say("Added a %s on the hull, where crew can reach it." % _pname(str(it.fix.part)).to_lower())
+		else:
+			_say("Added %s at the marked spot%s." % [_count(spots.size(), _pname(str(it.fix.part)).to_lower()), "s" if spots.size() > 1 else ""])
 	_sfx("build_place")
 	_reskin()
 	_rebuild()
