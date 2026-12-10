@@ -10,6 +10,7 @@ extends Control
 var hud: Control                      # econ_hud.gd (fonts, icons, econ access)
 var category := "Farming"
 var selected := ""
+var _user_picked := false             # set once the player clicks a card or category
 var _hits: Array = []                 # [Rect2, Callable]
 var _scroll := 0
 var _font: Font
@@ -45,9 +46,78 @@ func _ready() -> void:
 func open() -> void:
 	visible = true
 	position = ((get_viewport_rect().size - size) * 0.5).floor()
+	if not _user_picked:
+		_default_pick()
 	if selected == "":
 		var l := _designs(category)
 		selected = l[0] if not l.is_empty() else ""
+
+
+## QA r8: with no spare left, the yard opened on the Gleaner (no guns, no jump
+## drive) and printing it stranded the player at home. Open on the cheapest
+## ship that can fight AND leave the system, preferring one the team can pay.
+func _default_pick() -> void:
+	var me := _me()
+	if me.is_empty():
+		return
+	var team: int = me.team
+	var best := ""
+	var best_key := Vector2(INF, INF)
+	for cat in CATEGORY_ORDER:
+		if cat == "Frame" or cat == "Your designs":
+			continue
+		for n in _designs(cat):
+			var d := DesignLib.get_design(n)
+			if not has_guns(d) or jump_note(d, _galaxy()) != "":
+				continue
+			var q: Dictionary = econ().quote(team, n)
+			var key := Vector2(0.0 if q.full else (1.0 if q.ok else 2.0), float(q.value))
+			if key.x < best_key.x or (key.x == best_key.x and key.y < best_key.y):
+				best_key = key
+				best = n
+				category = cat
+	if best != "":
+		selected = best
+
+
+func _galaxy() -> bool:
+	var a: Node = econ().arena
+	return "galaxy" in a and a.galaxy != null
+
+
+static func has_guns(d: Dictionary) -> bool:
+	for c in d.cells:
+		if DesignLib.is_weapon(c[0]):
+			return true
+	return false
+
+
+## "" when the ship can jump between systems as printed. In galaxy matches
+## the yard fits a jump drive S to designs without one (see economy print),
+## so this checks the fitted design.
+static func jump_note(d: Dictionary, galaxy := true) -> String:
+	if not galaxy:
+		return ""   # one-system matches: nowhere to jump to
+	d = MatchRules.with_jump_drive(d)
+	var reach := 0
+	for c in d.cells:
+		reach = maxi(reach, int(Defs.MODULES[c[0]].get("jump", 0)))
+	if reach == 0:
+		return "NO JUMP DRIVE: can't leave this system"
+	if d.cells.size() > reach:   # one entry per part, as ShipSystems.can_jump_size counts
+		return "JUMP DRIVE TOO SMALL: can't leave this system"
+	return ""
+
+
+## Warning lines for a card/detail: what this ship cannot do.
+static func lacks(d: Dictionary, galaxy := true) -> Array:
+	var out := []
+	var j := jump_note(d, galaxy)
+	if j != "":
+		out.append(j)
+	if not has_guns(d):
+		out.append("NO GUNS: can't fight")
+	return out
 
 
 func _process(_delta: float) -> void:
@@ -130,6 +200,7 @@ func _draw_categories(r: Rect2) -> void:
 		_hits.append([row, func():
 			category = c
 			_scroll = 0
+			_user_picked = true
 			var l := _designs(c)
 			selected = l[0] if not l.is_empty() else ""])
 		y += 38
@@ -171,8 +242,16 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
 	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
+	var miss := lacks(d, _galaxy())
+	if not miss.is_empty():
+		var short := []
+		for m in miss:
+			short.append(m.get_slice(":", 0))
+		_t(r.position + Vector2(112, 98), "! " + " · ".join(short), WARN, 11)
 	var nn := n
-	_hits.append([r, func(): selected = nn])
+	_hits.append([r, func():
+		_user_picked = true
+		selected = nn])
 
 
 func _draw_detail(r: Rect2, team: int) -> void:
@@ -203,6 +282,9 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		var short: bool = have.get(m, 0.0) + 0.5 < cost.get(m, 0.0)
 		cx += 18 + _t(Vector2(cx + 18, y + 7), "%d" % int(cost.get(m, 0.0)), WARN if short else TEXT, 14) + 14
 	y += 22
+	for m in lacks(d, _galaxy()):
+		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
+		y += 18
 	var note: String = d.get("note", "")
 	y = _wrap(Vector2(r.position.x + 12, y + 8), note, r.size.x - 24, DIM, 12)
 	# Print button.

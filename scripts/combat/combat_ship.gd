@@ -1200,6 +1200,11 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			# Free roll (pilot pressed U): any attitude, loops allowed.
 			want = Basis(helm.acro as Quaternion)
 		var thrust_dir := want * Vector3(move.x, move.y, move.z)
+		# Cruise is bending round a star or giant (systems.gd _cruise_hazards):
+		# the engines push along the clear heading instead of into it (QA r9).
+		var detour: Array = get_meta("cruise_detour", [])
+		if cruise and not detour.is_empty() and Engine.get_physics_frames() - int(detour[1]) <= 2 and thrust_dir.dot(detour[0]) < 0.95 * thrust_dir.length():
+			thrust_dir = (detour[0] as Vector3) * thrust_dir.length()
 		_thrust_toward(velocity + thrust_dir.limit_length(1.0) * 1000.0, delta, accel)
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
@@ -1695,7 +1700,7 @@ func _ruin(i: int, amount: float, arena: Node) -> void:
 	var need: float = max_hp[i] * Defs.RUIN_SHARE
 	if ruin[i] >= need:
 		ruin[i] = 0.0
-		arena.log_event("part_lost", {"ship": display_name(), "team": team, "module": types[i]})
+		arena.log_event("part_lost", {"ship": display_name(), "team": team, "module": types[i], "i": i, "cells": str(cells_of(i))})
 		_destroy_part.rpc(i)
 		break_off_loose(arena, i)
 		_check_destroyed(arena)

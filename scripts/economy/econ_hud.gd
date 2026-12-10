@@ -283,7 +283,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 	var to_home := false
 	var station := _docked_station(s)
 	if me.get("ship", 0) == 0 and me.get("walk", 0) != 0 and s and econ().is_base(s):
-		step = "Y: take a spare ship or join a teammate's crew"
+		step = "Y: " + econ().rejoin_hint(team)
 	elif s and me.get("seat", "") == "helm" and not econ().is_base(s):
 		var full: bool = not e.is_empty() and e[4] > 0 and e.size() > 10 and e[10] >= e[4]
 		var farmer: bool = "mining" in s.types and s.has_family("cargo")

@@ -58,6 +58,13 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## Labels are queued and placed at the end of _draw, most important first,
+## each nudged up past bars and earlier labels or dropped (QA r8: stacked
+## labels over the avatar during a fire).
+var _q: Array = []
+var _placed: Array[Rect2] = []
+
+
 func _draw() -> void:
 	if arena == null or controller == null:
 		return
@@ -68,11 +75,14 @@ func _draw() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if s == null or cam == null or s.interior == null or not s.interior.is_inside_tree():
 		return
+	_q.clear()
+	_placed.clear()
 	if s.team == me.get("team", -1):
 		_systems(s, cam, me)
 	_action_bar(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
+	_flush()
 
 
 ## Screen point of part i's machine, `up` metres above its floor; null if behind.
@@ -219,7 +229,8 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 		var box := Rect2(cap, Vector2(22, 22))
 		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
 		draw_rect(box, col, false, 2.0)
-		_label(cap + Vector2(11, 16), Keybinds.label(k), 15, Color.WHITE)
+		_placed.append(box)
+		_label(cap + Vector2(11, 16), Keybinds.label(k), 15, Color.WHITE, 9, true)
 
 
 ## The reactor's rack: one battery pip per ready battery; the next one fills.
@@ -246,7 +257,7 @@ func _rack(c: Vector2, s: Node, i: int, call_out: bool, pulse: float) -> void:
 	if s.hp[i] <= 0.0:
 		_cross(Vector2(c.x, c.y), 12.0)
 	if call_out:
-		_label(Vector2(c.x, box.position.y - 6.0), Keybinds.fmt("TAKE A BATTERY (hold {use})"), 15, Color(WANT, 0.7 + 0.3 * pulse))
+		_label(Vector2(c.x, box.position.y - 6.0), Keybinds.fmt("TAKE A BATTERY (hold {use})"), 15, Color(WANT, 0.7 + 0.3 * pulse), 2)
 
 
 ## A system's battery (bolt) or magazine (shell): one segment per shot.
@@ -313,7 +324,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		draw_colored_polygon(pts, WANT)
 		pts.append(tip)
 		draw_polyline(pts, Color.BLACK, 2.0)
-		_label(tip + Vector2(0, -40.0), word, 16, WANT)
+		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3)
 	else:
 		var w: Vector3 = s.global_transform * s.cell_pos(i)
 		var sp := cam.unproject_position(w)
@@ -328,7 +339,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
 		tri.append(at + d * 22.0)
 		draw_polyline(tri, Color.BLACK, 2.0)
-		_label(at - d * 22.0 + Vector2(0, 5), word, 14, WANT)
+		_label(at - d * 22.0 + Vector2(0, 5), word, 14, WANT, 3)
 
 
 ## Over your head: the bar of what you are holding a key for.
@@ -350,7 +361,8 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 	for q in [0.25, 0.5, 0.75]:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
 	draw_rect(r.grow(3.0), EDGE, false, 1.5)
-	_label(Vector2(p.x, r.position.y - 7.0), "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE)
+	_placed.append(r.grow(3.0))
+	_label(Vector2(p.x, r.position.y - 7.0), "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
 ## Standing in fire or thin air: your health over your head, pulsing, so
@@ -366,7 +378,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
 	if cam.is_position_behind(w):
 		return
-	var p := cam.unproject_position(w) + Vector2(0, -34.0 if not action.is_empty() else 0.0)
+	var p := cam.unproject_position(w) + Vector2(0, -46.0 if not action.is_empty() else 0.0)
 	var pulse := 0.55 + 0.45 * sin(_t * 8.0)
 	var col: Color = Color("ff9a1f") if fire else (Color("7fd0ff") if thin else Color("fffbe8"))
 	var bw := 110.0
@@ -374,9 +386,10 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	draw_rect(r.grow(2.0), DIM)
 	draw_rect(Rect2(r.position, Vector2(bw * clampf(hp, 0.0, 1.0), r.size.y)), Color("8ccbff").lerp(Color("d55e00"), 1.0 - hp))
 	draw_rect(r.grow(2.0), Color(col, 0.5 + 0.5 * pulse) if (fire or thin) else EDGE, false, 2.0)
+	_placed.append(r.grow(2.0))
 	if fire or thin:
 		var word := "BURNING" if fire else "NO AIR"
-		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col)
+		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col, 5)
 
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
@@ -403,8 +416,9 @@ func _others(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		draw_rect(r.grow(2.0), DIM)
 		draw_rect(Rect2(r.position, Vector2(80.0 * f, 7.0)), col)
 		draw_rect(r.grow(2.0), EDGE, false, 1.0)
+		_placed.append(r.grow(2.0))
 		if foe:
-			_label(Vector2(p.x, r.position.y - 6.0), str(job.label), 13, WANT)
+			_label(Vector2(p.x, r.position.y - 6.0), str(job.label), 13, WANT, 4)
 
 
 func _bolt(c: Vector2, r: float, col: Color) -> void:
@@ -429,11 +443,37 @@ func _cross(c: Vector2, r: float) -> void:
 	draw_line(c + Vector2(-r, r), c + Vector2(r, -r), Color.WHITE, 2.0)
 
 
-func _label(c: Vector2, txt: String, sz: int, col: Color) -> void:
-	var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
-	var at := Vector2(c.x - w / 2.0, c.y)
-	# Room prompts give way to HUD panels and the top card (hud-tut7).
-	if Clarity.under_hud(Rect2(at - Vector2(0, sz), Vector2(w, sz + 4))):
+func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false) -> void:
+	if fixed:   # text inside a box drawn already (key caps): exactly here
+		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+		_text_at(Vector2(c.x - w / 2.0, c.y), txt, sz, col)
 		return
+	_q.append([prio, _q.size(), c, txt, sz, col])
+
+
+func _flush() -> void:
+	_q.sort_custom(func(a, b): return a[0] > b[0] or (a[0] == b[0] and a[1] < b[1]))
+	for e in _q:
+		var sz: int = e[4]
+		var w := _font.get_string_size(e[3], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+		for k in 3:
+			var at := Vector2(e[2].x - w / 2.0, e[2].y - k * (sz + 5.0))
+			var rect := Rect2(at.x - 2.0, at.y - sz + 2.0, w + 4.0, sz + 1.0)   # cap height to baseline+3, clear of its own bar
+			# Room prompts give way to HUD panels and the top card (hud-tut7).
+			if Clarity.under_hud(rect):
+				break
+			var clash := false
+			for o in _placed:
+				if o.intersects(rect):
+					clash = true
+					break
+			if not clash:
+				_placed.append(rect)
+				_text_at(at, e[3], sz, e[5])
+				break
+	_q.clear()
+
+
+func _text_at(at: Vector2, txt: String, sz: int, col: Color) -> void:
 	draw_string_outline(_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, Color.BLACK)
 	draw_string(_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)

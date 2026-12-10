@@ -250,7 +250,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
-			_label(arena, at, "ION: %s OFF" % s.types[m].to_upper(), p)
+			_label(arena, at, "ION: %s OFF" % Clarity.part_name(s.types[m]).to_upper(), p)
 		"emp":
 			var c := _c(s, m)
 			for j in s.cells.size():
@@ -327,7 +327,7 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 	s.hacks = h
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	arena.sys_fx.rpc(Fx.HACK_ON, [at])
-	_label(arena, at, "HACKED: %s%s" % [s.types[m].to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
+	_label(arena, at, "HACKED: %s%s" % [Clarity.part_name(s.types[m]).to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
 	arena.log_event("hack", {"ship": s.display_name(), "system": s.types[m], "parts": cluster.size()})
 
 
@@ -414,7 +414,7 @@ static func _near_tile(local: Vector3, t: Vector3i) -> bool:
 static func work_label(s: Node, local: Vector3) -> String:
 	for k in s.hacks.keys():
 		if _near_tile(local, s.hacks[k][0]):
-			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d%%" % [s.types[s.hacks[k][3]].to_upper(), roundi(s.hacks[k][1] * 100)]
+			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d%%" % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
 	if s.array_heat > 30.0 or s.array_locked:
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):
@@ -975,9 +975,19 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			break
 	if best != Vector3.ZERO:
 		var turn := minf(1.0, CRUISE_TURN * dt / maxf(dir.angle_to(best), 0.01))
-		s.velocity = dir.slerp(best, turn).normalized() * spd
-	# Close and still blocked: brake.
-	if best == Vector3.ZERO or hit < spd * 1.5:
+		var v: Vector3 = dir.slerp(best, turn).normalized() * spd
+		# Close: slide along the hazard at full speed instead of braking
+		# (QA r9: a gas giant detour crawled at 49 m/s while the pilot kept
+		# thrusting at the gate through it). Drop only the motion into it.
+		if hit < spd * 1.5 and not what.is_empty():
+			var n: Vector3 = what[1]
+			var into: float = v.dot(n)
+			if into < 0.0:
+				v = (v - n * into).normalized() * spd
+		s.velocity = v
+		s.set_meta("cruise_detour", [best, Engine.get_physics_frames()])
+	else:
+		# Boxed in: brake.
 		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
 	s.jump_note = "Steering round %s" % label
 

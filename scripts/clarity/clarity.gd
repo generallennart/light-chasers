@@ -271,7 +271,19 @@ static func initials(name: String) -> String:
 
 
 ## Player-facing part name: "laser_m" -> "Laser M", "pd" -> "Point defence".
+static var _builder_names = null
+
+
 static func part_name(type: String) -> String:
+	# The builder's catalogue names are the player-facing ones (one name per
+	# part everywhere); qualifiers like "(corridor)" are dropped.
+	if _builder_names == null:
+		var bs = load("res://scripts/builder/ship_builder.gd")
+		_builder_names = bs.get_script_constant_map().get("PART_NAMES", {}) if bs else {}
+	if type in _builder_names:
+		var n: String = _builder_names[type]
+		var cut := n.find(" (")
+		return n.substr(0, cut) if cut > 0 else n
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Helm",
 		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
 		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",

@@ -216,23 +216,35 @@ func _lay_out(ids: Array, op: Vector3, inward: Vector3, side: Vector3, base_r: f
 static func with_jump_drive(d: Dictionary) -> Dictionary:
 	if not Defs.MODULES.has("jump"):
 		return d
+	# Same count as ShipSystems.can_jump_size (one entry per part): a drive
+	# already big enough means nothing to fit.
+	var parts: int = d.cells.size()
 	for c in d.cells:
-		if int(Defs.MODULES.get(c[0], {}).get("jump", 0)) >= d.cells.size() + 1:
+		if int(Defs.MODULES.get(c[0], {}).get("jump", 0)) >= parts:
 			return d
+	parts += 1   # the drive we fit counts too
+	# Big ships need the L drive (QA r8: an S drive fitted to a 60-part ship
+	# could never jump). Both sit right behind the stern of the main deck.
+	var kind := "jump" if int(Defs.MODULES.jump.jump) >= parts else "jump_l"
+	if not Defs.MODULES.has(kind):
+		return d
 	var out := d.duplicate(true)
 	var taken := {}
-	var rear := -999
 	for c in out.cells:
-		taken[Vector3i(c[1], c[2], c[3])] = true
-		if c[2] == 0:
-			rear = maxi(rear, c[3])
-	for x in [0, 1, -1, 2, -2]:
-		for z in range(rear, -999, -1):
-			if taken.has(Vector3i(x, 0, z)):
-				if not taken.has(Vector3i(x, 0, z + 1)):
-					out.cells.append(["jump", x, 0, z + 1, "", ""])
-					return DesignLib.normalize(out)
-				break
+		for p in DesignLib.covered(c):
+			taken[p] = true
+	var sz: Vector3i = DesignLib.footprint(kind, 0)
+	for x in [0, -1, 1, -2, 2, -3, 3]:
+		# Just behind everything in the drive's own columns, so it is free
+		# and touches the hull.
+		var zmax := -999
+		for p in taken:
+			if p.x >= x and p.x < x + sz.x and p.y >= 0 and p.y < sz.y:
+				zmax = maxi(zmax, p.z)
+		if zmax == -999:
+			continue
+		out.cells.append([kind, x, 0, zmax + 1, "", ""])
+		return DesignLib.normalize(out)
 	return d
 
 

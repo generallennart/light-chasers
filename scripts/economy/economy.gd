@@ -795,6 +795,11 @@ func _finish(j: Dictionary) -> void:
 		while e.size() < 8:
 			e.append(0 if e.size() == 6 else false)
 		e[7] = true
+	# QA r8: printed ships had no jump drive (no preset carries one yet), so a
+	# fresh print was stuck in the home system. Galaxy matches fit one at the
+	# stern, as for starters and spares (MatchRules.with_jump_drive).
+	if "galaxy" in arena and arena.galaxy != null:
+		data = MatchRules.with_jump_drive(data)
 	var id: int = arena.spawn_design(j.team, j.design, at, yaw, 0, data)
 	var s = arena.ships.get(id)
 	if s == null:
@@ -931,6 +936,36 @@ func spare_for(team: int) -> int:
 		if is_parked(id) and s.alive and s.team == team and not arena.seat_taken(id, "helm"):
 			return id
 	return 0
+
+
+## What Y at the base can do for a player on foot right now (QA r8: the
+## "take a spare ship" hint stayed up with no spare left).
+func rejoin_hint(team: int) -> String:
+	# Clients only know parked ships from the synced snapshot.
+	var snap_parked: Array = view.snap.get("parked", []) if not multiplayer.is_server() and view else []
+	var spare := false
+	var seat := false
+	for id in _sorted_ids():
+		var s = arena.ships[id]
+		if not s.alive or s.team != team or is_base(s):
+			continue
+		var p: bool = is_parked(id) or id in snap_parked
+		for st in s.seats():
+			if p and st != "helm":
+				continue
+			if not arena.seat_taken(id, st):
+				if p:
+					spare = true
+					continue
+				seat = true
+				break
+	if spare and seat:
+		return "take a spare ship or join a teammate's crew"
+	if spare:
+		return "take a spare ship"
+	if seat:
+		return "join a teammate's crew (no spare ship left)"
+	return "print a new ship at the yard (no spare ship left)"
 
 
 ## Tops a team's spare ships up to `target` (never takes any away).
