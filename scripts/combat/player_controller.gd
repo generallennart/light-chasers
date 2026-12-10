@@ -1611,8 +1611,31 @@ func _update_dead_view(me: Dictionary) -> void:
 		var t := now / 6.0
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
 		_camera.look_at(Vector3.ZERO, Vector3.UP)
+	# Only you died (outside, out of air, shot) while your ship flies on:
+	# say so, and say you go back to it (QA r5).
+	# "home" is your fleet slot: your ship is the live one in that slot.
+	var home: Node = null
+	for id in arena.ships:
+		var hs = arena.ships[id]
+		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
+				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
+			home = hs
+			break
+	var ship_lives: bool = home != null
 	var how := "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
-	_hud.text = ("YOUR SHIP WAS DESTROYED\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
+	var head := "YOUR SHIP WAS DESTROYED"
+	if ship_lives:
+		var cause: String = str(me.get("cause", ""))
+		head = "YOU DIED" + (("  (" + cause + ")") if cause != "" else "") + "   " + home.display_name() + " flies on"
+		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else how
+	_hud.text = (head + "\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
+	# A big panel (shipyard) over the screen: the header moves below it.
+	# A big panel (shipyard) over the screen: one short line in the strip
+	# above it instead of three lines under it (QA r5).
+	var mr := Clarity.modal_rect
+	if mr.size.x > 0.0 and mr.position.y < 140.0:
+		_hud.text = head.get_slice("   ", 0) + "   " + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")
+		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
 
 
 ## Record one small frame of what you see (alive, in a fight).
