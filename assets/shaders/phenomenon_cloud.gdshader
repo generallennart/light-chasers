@@ -5,7 +5,7 @@ shader_type spatial;
 // Shape and brightness carry the meaning, never colour alone (G colourblind):
 // dark nebulae darken, storms flicker, radiation has rings, strange matter
 // shimmers in cells.
-render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
 
 uniform vec4 tint : source_color = vec4(0.5, 0.4, 0.3, 1.0);
 uniform float density = 0.35;
@@ -35,7 +35,9 @@ void vertex() { obj = VERTEX; }
 
 void fragment() {
 	float mu = abs(dot(NORMAL, VIEW));
-	float body = pow(mu, 1.2);
+	// Thin out steeply toward the silhouette, so from outside a cloud reads
+	// as a soft blob and never as a flat disc with an edge (QA r6).
+	float body = pow(mu, 2.6);
 	if (edge > 0.0) body = pow(1.0 - mu, edge) * 0.8;
 	vec3 p = normalize(obj) * noise_scale + vec3(seed, seed * 0.7, 0.0) + vec3(TIME * speed);
 	float n = fbm(p);

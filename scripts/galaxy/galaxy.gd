@@ -68,7 +68,11 @@ var _planet_nodes: Array = []        # [node, system, planet]: worlds a black ho
 var _centre_nodes: Dictionary = {}   # system -> Centre node (binary stars move)
 var _worm_nodes: Array = []          # [mouth node a, mouth node b] per wormhole
 var _worm_cd: Dictionary = {}        # ship_id -> time it may pass again
-var _worm_news: Dictionary = {}      # "<index>_<step>" -> told already
+var _worm_news: Dictionary = {}
+var _tangle_cd: Dictionary = {}      # ship_id -> time it may pass a throat again
+var _tangle_told: Dictionary = {}    # "ship:what" -> told already
+var _tangle_fog := -2                # hollow the camera's fog is tinted for (-1 none)
+var _tangle_route_cache: Dictionary = {}      # "<index>_<step>" -> told already
 
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
@@ -386,6 +390,8 @@ func _rock_material(mat: String) -> StandardMaterial3D:
 
 
 func _build_scenery(s: Dictionary, root: Node3D) -> void:
+	if s.has("tangle"):
+		_build_tangle(s, root)
 	# The middle: star, binary, gas ball, black or white hole (Phenomena art).
 	var centre := PhenomenaArt.centre(s)
 	root.add_child(centre)
@@ -616,6 +622,8 @@ func _process(delta: float) -> void:
 	var sys := _local_system()
 	if sys != view_system:
 		_apply_mood(sys)
+	_tangle_view()
+	_declutter_labels()
 	# The star lights the scene from where it really is.
 	var cam := get_viewport().get_camera_3d()
 	if cam and cam.global_position.y > -20000.0:
@@ -637,14 +645,9 @@ func _process(delta: float) -> void:
 		if f.kind == "companion":
 			var gone: bool = f.get("doomed", false) and now >= float(f.t_end)
 			m[0].visible = not gone
-			var stream = m[0].get_node_or_null("Stream")
-			if stream and stream.visible and fp.length() > 1.0:
-				# Gas stream from the companion's near side to the centre.
-				var to_c: Vector3 = -fp
-				var len: float = maxf(to_c.length() - float(f.radius), 10.0)
-				var w: float = float(f.radius) * 0.35
-				stream.basis = Basis(Quaternion(Vector3.UP, to_c.normalized())).scaled(Vector3(w, len, w))
-				stream.position = to_c.normalized() * (float(f.radius) + len * 0.5)
+			if m[0].visible:
+				var cst := Gen.star_of(system(m[1]))
+				PhenomenaArt.update_companion(m[0], f, fp, now, float(cst.heat))
 	for m in _planet_nodes:
 		var p: Array = system(m[1]).planets[m[2]]
 		m[0].position = Gen.planet_pos(p, now)
@@ -655,13 +658,7 @@ func _process(delta: float) -> void:
 		if phenomena and "pulsating" in SystemTypes.T[cs.type].effects:
 			cn.scale = Vector3.ONE * phenomena.pulse_scale(cs)
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
-			var jd: Array = phenomena.jet_dirs(cs)
-			for k in 2:
-				var jet = cn.get_node_or_null("Jet%d" % k)
-				if jet:
-					var w: float = phenomena.JET_RADIUS
-					jet.basis = Basis(Quaternion(Vector3.UP, jd[k])).scaled(Vector3(w, Gen.radius_of(cs), w))
-					jet.position = (jd[k] as Vector3) * Gen.radius_of(cs) * 0.5
+			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
 	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
 		var bp: Array = Gen.binary_pos(vs, now)
@@ -1091,6 +1088,8 @@ func _step_hazards(delta: float) -> void:
 		var local: Vector3 = s.global_position - st.offset
 		_step_storm(s, st, local, delta)
 		_step_wormhole(s, sys, local, now)
+		if st.has("tangle"):
+			_step_tangle(s, sys, st, local, now)
 		if st.type == "pulsar":
 			var ang := TAU * fmod(now / PULSAR_PERIOD, 1.0)
 			var beam := Vector2(cos(ang), sin(ang))   # (x, z), matches the visual (rotation.y = -ang)
@@ -1172,3 +1171,258 @@ func open_wormholes() -> Array:
 		if now >= float(w.open) and now < float(w.close):
 			out.append(w)
 	return out
+
+# --- Tangled space (system type "tangle") ------------------------------------------
+
+## The hollow a local point is in (-1: the void between hollows).
+func hollow_at(sys: int, local: Vector3) -> int:
+	var s := system(sys)
+	if not s.has("tangle"):
+		return -1
+	var hs: Array = s.tangle.hollows
+	for i in hs.size():
+		if local.distance_to(hs[i].pos) < float(hs[i].r) + 20.0:
+			return i
+	return -1
+
+
+## Nearest hollow (by its edge) to a local point.
+func nearest_hollow(sys: int, local: Vector3) -> int:
+	var hs: Array = system(sys).tangle.hollows
+	var best := 0
+	var best_d := INF
+	for i in hs.size():
+		var d: float = local.distance_to(hs[i].pos) - float(hs[i].r)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+## The first throat on the shortest way from hollow a to hollow b (-1: none).
+func tangle_route(sys: int, a: int, b: int) -> int:
+	var key := "%d:%d:%d" % [sys, a, b]
+	if _tangle_route_cache.has(key):
+		return _tangle_route_cache[key]
+	var next: Array = Gen._tangle_next(system(sys).tangle.hollows, system(sys).tangle.throats, b)
+	var out: int = next[a] if a >= 0 and a < next.size() else -1
+	_tangle_route_cache[key] = out
+	return out
+
+
+## Where to steer for a destination (bots, pirates, haulers): in tangled
+## space the straight line means nothing, so a destination in another
+## hollow becomes the throat that starts the shortest way there.
+func nav_local(pos: Vector3, dest: Vector3) -> Vector3:
+	if data.is_empty():
+		return dest
+	var sys := system_of(pos)
+	var s := system(sys)
+	if not s.has("tangle") or system_of(dest) != sys:
+		return dest
+	var a := hollow_at(sys, pos - s.offset)
+	if a < 0:
+		return dest
+	var b := hollow_at(sys, dest - s.offset)
+	if b < 0:
+		b = nearest_hollow(sys, dest - s.offset)
+	if a == b:
+		return dest
+	var ti := tangle_route(sys, a, b)
+	if ti < 0:
+		return dest
+	return to_world(sys, s.tangle.throats[ti].pos)
+
+
+## Beacon targets for the HUD: [[world pos, system it leads toward, is gate]].
+func tangle_beacons(pos: Vector3) -> Array:
+	var sys := system_of(pos)
+	var s := system(sys)
+	var out: Array = []
+	if not s.has("tangle"):
+		return out
+	var h := hollow_at(sys, pos - s.offset)
+	if h < 0:
+		return out
+	for to in s.tangle.next:
+		var ti: int = s.tangle.next[to][h]
+		if ti < 0:
+			out.append([jump_point(sys, int(to)), int(to), true])
+		else:
+			out.append([to_world(sys, s.tangle.throats[ti].pos), int(to), false])
+	return out
+
+
+## Host, every frame: the two rules of tangled space.
+## 1. A hollow wraps: fly out of its edge, come back in at the opposite edge.
+## 2. A throat takes you to its partner throat, out into that hollow, turned
+##    so you keep flying the way you were (relative to the throat).
+func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float) -> void:
+	var hs: Array = st.tangle.hollows
+	var h := hollow_at(sys, local)
+	var key := "tangle_h%d" % sys
+	if h < 0:
+		var last: int = int(s.get_meta(key, nearest_hollow(sys, local)))
+		var hl: Dictionary = hs[last]
+		var rel: Vector3 = local - hl.pos
+		if rel.length() > float(hl.r):
+			var back: Vector3 = hl.pos - rel.normalized() * (float(hl.r) - s.radius - 40.0)
+			var old: Vector3 = s.global_position
+			s.global_position = to_world(sys, back)
+			_tangle_flash.rpc(old, s.global_position, false)
+			_tangle_tell(s, "wrap", "FOLDED SPACE", "Space folds here: you left the hollow on one side and came back in on the other. Follow the gold-lit throats to get out.")
+		h = last
+	s.set_meta(key, h)
+	if now < float(_tangle_cd.get(s.ship_id, -1.0)):
+		return
+	var ths: Array = st.tangle.throats
+	for ti in ths.size():
+		var th: Dictionary = ths[ti]
+		if int(th.h) != h or int(th.to) < 0:
+			continue
+		if local.distance_to(th.pos) > float(th.r) + s.radius * 0.5:
+			continue
+		var ex: Dictionary = ths[int(th.to)]
+		var eh: Dictionary = hs[int(ex.h)]
+		var out_dir: Vector3 = (eh.pos - ex.pos).normalized()
+		var fly: Vector3 = s.velocity.normalized() if s.velocity.length() > 1.0 else (th.pos - local).normalized()
+		if fly.length() < 0.5:
+			fly = -s.global_basis.z
+		var turn := Quaternion(fly, out_dir) if fly.dot(out_dir) > -0.999 else Quaternion(Vector3.UP, PI)
+		var old: Vector3 = s.global_position
+		s.global_position = to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0))
+		s.global_basis = Basis(turn) * s.global_basis
+		s.velocity = turn * s.velocity
+		s.set_meta(key, int(ex.h))
+		_tangle_cd[s.ship_id] = now + 3.0
+		_tangle_flash.rpc(old, s.global_position, true)
+		arena.log_event("throat", {"ship": s.display_name(), "team": s.team, "from": int(th.h), "to": int(ex.h)})
+		if eh.get("heart", false):
+			_tangle_tell(s, "heart", "HIDDEN HOLLOW", "A tiny throat opened into a huge hidden hollow: rich exotic rock here.")
+		else:
+			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
+		return
+
+
+func _tangle_tell(s: Node, what: String, title: String, text: String) -> void:
+	for peer in arena.crew:
+		var c = arena.crew[peer]
+		if c.get("ship", 0) != s.ship_id and c.get("walk", 0) != s.ship_id:
+			continue
+		var k := "%d:%s" % [peer, what]
+		if _tangle_told.has(k):
+			continue
+		_tangle_told[k] = true
+		arena._tile_notice_to(peer, title, text)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _tangle_flash(a: Vector3, b: Vector3, throat: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var art: GDScript = load("res://scripts/galaxy/phenomena_art.gd")
+	if art.has_method("anomaly_wrap_flash"):
+		art.call("anomaly_wrap_flash", self, a, b, throat)
+
+
+## Client: thick fog tinted for the hollow the camera is in.
+func _tangle_view() -> void:
+	var s := system(view_system)
+	var want := -1
+	var cam := get_viewport().get_camera_3d()
+	if s.has("tangle") and cam:
+		want = hollow_at(view_system, cam.global_position - s.offset)
+		if want < 0:
+			want = nearest_hollow(view_system, cam.global_position - s.offset)
+	if want == _tangle_fog or (want < 0 and _tangle_fog < 0):
+		return
+	var was := _tangle_fog
+	_tangle_fog = want
+	var parent: Node = arena if arena else get_parent()
+	if want < 0:
+		PhenomenaArt.anomaly_fog(parent, Color.BLACK, 0.0)
+		if was >= 0:
+			_apply_mood(view_system)   # the next system's own mood (and fog)
+	else:
+		PhenomenaArt.anomaly_fog(parent, tangle_tint(s.tangle.hollows[want]))
+
+
+static func tangle_tint(h: Dictionary) -> Color:
+	return Color.from_hsv(fmod(float(h.get("tint_seed", 0)) * 0.13, 1.0), 0.35, 0.45)
+
+
+func _build_tangle(s: Dictionary, root: Node3D) -> void:
+	var beacon_throats := {}
+	for to in s.tangle.next:
+		for ti in s.tangle.next[to]:
+			if ti >= 0:
+				beacon_throats[ti] = true
+	for hi in s.tangle.hollows.size():
+		var h: Dictionary = s.tangle.hollows[hi]
+		var pocket: Node3D = PhenomenaArt.anomaly_pocket(float(h.r), data.seed * 7 + s.id * 31 + hi, tangle_tint(h), h.vines)
+		pocket.position = h.pos
+		root.add_child(pocket)
+		if int(h.gate) >= 0:
+			var bc: Node3D = PhenomenaArt.anomaly_beacon(float(h.r) * 0.8)
+			bc.position = h.pos
+			root.add_child(bc)
+	for ti in s.tangle.throats.size():
+		var th: Dictionary = s.tangle.throats[ti]
+		var h: Dictionary = s.tangle.hollows[int(th.h)]
+		var mouth: Node3D = PhenomenaArt.anomaly_portal(float(th.r), ti, beacon_throats.has(ti))
+		root.add_child(mouth)
+		mouth.position = th.pos
+		var to_c: Vector3 = (h.pos - th.pos).normalized()
+		# Local +Z at the hollow centre.
+		mouth.look_at_from_position(th.pos, th.pos - to_c, Vector3.UP if absf(to_c.y) < 0.95 else Vector3.RIGHT)
+
+## QA r6: world labels (heat band, nebulae, Exchange...) stacked on each
+## other and on HUD text. Each frame: nearer labels win; a label whose
+## screen box hits a kept one or a HUD block (Clarity) hides until clear.
+var _label_cache: Dictionary = {}   # system -> [Label3D]
+func _declutter_labels() -> void:
+	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
+		return
+	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	if not _label_cache.has(view_system):
+		var found: Array = []
+		var stack: Array = [_roots[view_system]]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			if n is Label3D:
+				found.append(n)
+			stack.append_array(n.get_children())
+		_label_cache[view_system] = found
+	var vs := get_viewport().get_visible_rect().size
+	var k := vs.y / 900.0
+	var items: Array = []
+	for l in _label_cache[view_system]:
+		if not is_instance_valid(l):
+			continue
+		if l.has_meta("declutter_hidden"):
+			l.visible = true
+			l.remove_meta("declutter_hidden")
+		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
+			continue
+		var p: Vector2 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
+		var w: float = l.text.length() * 9.5 * k + 8.0
+		var h := 20.0 * k
+		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))])
+	items.sort_custom(func(a, b): return a[0] < b[0])
+	var kept: Array[Rect2] = []
+	for it in items:
+		var r: Rect2 = it[2]
+		var clash: bool = Clarity.under_hud(r)
+		for o in kept:
+			if o.intersects(r):
+				clash = true
+				break
+		if clash:
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+		else:
+			kept.append(r)
+

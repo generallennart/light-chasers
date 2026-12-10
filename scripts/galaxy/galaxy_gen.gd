@@ -115,6 +115,24 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		g.systems[b].links.append(a)
 		g.lanes.append([a, b, snappedf(ly[a].distance_to(ly[b]), 0.1)])
 	_keep_extremes_off_route(g, rng, settings, types_used, forced)
+	# Test lab "start in a system type" (QA: reach it fast): make sure one
+	# neutral system next to team 0's home is that type.
+	var ls := str(settings.get("lab_start", ""))
+	if TYPES.has(ls) and not types_used.has(ls):
+		var home0: Dictionary = g.systems.filter(func(x): return 0 in x.homes)[0]
+		var pick := -1
+		for to in home0.links:
+			if g.systems[to].homes.is_empty():
+				pick = to
+				break
+		if pick < 0:
+			for sy in g.systems:
+				if sy.homes.is_empty():
+					pick = sy.id
+					break
+		if pick >= 0:
+			g.systems[pick].type = ls
+			types_used[ls] = 1
 	# Sizes (G: bigger stars are bigger; systems vary): radius per type +-20%,
 	# laid side by side along X with a GAP between discs.
 	var x := 0.0
@@ -193,6 +211,11 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				var pl := _pick_solid_planet(s, srng)
 				if pl >= 0 and srng.randf() < 0.35:
 					spot = _surface_spot(s, pl, srng)
+				if s.has("tangle"):
+					# Pirates lurk in the inner hollows' fog.
+					var hs: Array = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)
+					var h: Dictionary = hs[srng.randi_range(0, hs.size() - 1)]
+					spot = h.pos + _rand_dir(srng) * float(h.r) * 0.4
 				s.nests.append(spot)
 			if s.merchant:
 				# G: stations ON planets, not covering them.
@@ -202,13 +225,16 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					s["station_planet"] = pl
 				else:
 					s["station"] = _free_point(s, srng, 4000.0, 12000.0 * _k(s), 800.0, 1.0)
+				if s.has("tangle"):
+					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
+					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
 	# Strange stars shed strangelet clouds into their neighbours (doc).
 	for s in g.systems:
 		if s.type != "strange":
 			continue
 		for to in s.links:
 			var o: Dictionary = g.systems[to]
-			if o.homes.is_empty() and rng.randf() < 0.6:
+			if o.homes.is_empty() and not o.has("tangle") and rng.randf() < 0.6:
 				var nrng := RandomNumberGenerator.new()
 				nrng.seed = hash([seed_value, o.id, "strangelets"])
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
@@ -242,6 +268,8 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	s["storms"] = []
 	if not bool(settings.get("meteor_fields", true)):
 		return
+	if s.has("tangle"):
+		return   # the hollows are too small for a meteor field
 	var range_n: Array = STORM_COUNT.get(s.type, [0, 1])
 	var n := rng.randi_range(range_n[0], range_n[1])
 	var keep_clear: Array = []
@@ -515,6 +543,9 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	s["landmarks"] = []
 	s["features"] = []
 	s["keep"] = []
+	if "tangle" in t.effects:
+		_fill_tangle(s, rng, settings)
+		return
 	var reach := star_reach(s)
 	if reach > 0.0:
 		s.keep.append([Vector3.ZERO, reach + 300.0])
@@ -1109,6 +1140,13 @@ static func _make_wormholes(g: Dictionary, rng: RandomNumberGenerator, settings:
 		for sid in pair:
 			var sy: Dictionary = g.systems[sid]
 			var e := _free_point(sy, rng, 8000.0 * _k(sy), 15000.0 * _k(sy), 900.0, 0.9)
+			if sy.has("tangle"):
+				# Tangled space: a mouth inside one of its hollows (never the void).
+				var hs: Array = sy.tangle.hollows
+				var h: Dictionary = hs[rng.randi_range(0, hs.size() - 1)]
+				e = h.pos + _rand_dir(rng) * float(h.r) * 0.35
+				ends.append(e)
+				continue
 			if ends.size() == 1 and pair[0] == pair[1]:
 				# The other end: across the system, never next to the first.
 				for attempt in 20:
@@ -1239,3 +1277,208 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 
 static func level(v: float, words: Array) -> String:
 	return words[clampi(int(roundf(v)), 0, words.size() - 1)]
+
+# --- Tangled space (G 2026-12-10: an anomalous, non-Euclidean system) ---------------
+## Our own design: separate fog hollows that wrap (leave one edge, come back
+## in at the opposite one), joined by throats whose ends ignore geometry. In
+## every hollow the throat on the shortest way to each jump gate is lit
+## (s.tangle.next). All fixed per match: learnable, never worth mapping.
+const TANGLE_GATE_R := 1800.0
+const TANGLE_HUB_R := 2500.0
+const TANGLE_HEART_R := 3000.0
+const TANGLE_GAP := 2500.0         # void between two hollows
+const TANGLE_SEED_R := 35.0        # the tiny throat into the heart
+
+
+static func _fill_tangle(s: Dictionary, rng: RandomNumberGenerator, settings: Dictionary) -> void:
+	var t: Dictionary = TYPES[s.type]
+	var R := radius_of(s)
+	var unturn := Basis(Vector3.UP, float(s.get("_turn", 0.0))).inverse()
+	var hollows: Array = []
+	for to in s.get("jumps", {}):
+		hollows.append({"pos": unturn * (s.jumps[to] as Vector3), "r": TANGLE_GATE_R, "gate": int(to), "heart": false})
+	var gates := hollows.size()
+	var sizes: Array = [TANGLE_HUB_R]
+	for k in rng.randi_range(2, 4):
+		sizes.append(rng.randf_range(1500.0, 2400.0))
+	sizes.append(TANGLE_HEART_R)
+	for i in sizes.size():
+		var r: float = sizes[i]
+		var best := Vector3.ZERO
+		var best_gap := -INF
+		for attempt in 300:
+			var p := _disc_point(rng, 2000.0, R * 0.8, 0.3)
+			p.y = clampf(p.y, -2500.0, 2500.0)
+			var gap := INF
+			for h in hollows:
+				gap = minf(gap, p.distance_to(h.pos) - r - float(h.r))
+			if gap >= TANGLE_GAP:
+				best = p
+				best_gap = gap
+				break
+			if gap > best_gap:
+				best_gap = gap
+				best = p
+		hollows.append({"pos": best, "r": r, "gate": -1, "heart": i == sizes.size() - 1})
+	var heart := hollows.size() - 1
+	var hub := gates
+	# Links: a random tree over the hub and maze hollows, every gate hangs
+	# off one of them, then a few loops (and sometimes a throat back into
+	# its own hollow). The heart has one way in: the tiny seed throat.
+	var inner: Array = range(hub, heart)
+	var edges: Array = []
+	for i in range(1, inner.size()):
+		edges.append([inner[i], inner[rng.randi_range(0, i - 1)]])
+	for g in gates:
+		edges.append([g, inner[rng.randi_range(0, inner.size() - 1)]])
+	for k in rng.randi_range(1, 2):
+		var a := int(inner[rng.randi_range(0, inner.size() - 1)])
+		var b := rng.randi_range(0, heart - 1)
+		if a != b and not _has_edge(edges, a, b):
+			edges.append([a, b])
+	if rng.randf() < 0.5:
+		var a: int = inner[rng.randi_range(0, inner.size() - 1)]
+		edges.append([a, a])
+	var throats: Array = []
+	for e in edges:
+		var ta := _tangle_throat(hollows, throats, rng, e[0], rng.randf_range(90.0, 160.0))
+		var tb := _tangle_throat(hollows, throats, rng, e[1], rng.randf_range(90.0, 160.0))
+		throats[ta]["to"] = tb
+		throats[tb]["to"] = ta
+	var seed_from: int = inner[rng.randi_range(1, inner.size() - 1)] if inner.size() > 1 else hub
+	var sa := _tangle_throat(hollows, throats, rng, seed_from, TANGLE_SEED_R)
+	var sb := _tangle_throat(hollows, throats, rng, heart, rng.randf_range(120.0, 160.0))
+	throats[sa]["to"] = sb
+	throats[sb]["to"] = sa
+	throats[sa]["seed"] = true
+	# Shortest way to every gate, per hollow: the throat to take (-1 = here).
+	var next := {}
+	for g in gates:
+		next[hollows[g].gate] = _tangle_next(hollows, throats, g)
+	# Thorn vines: straight capsules wall to wall (local to the hollow),
+	# clear of throats, gates and arrival lanes. The seed throat sits on one.
+	for hi in hollows.size():
+		var h: Dictionary = hollows[hi]
+		var vines: Array = []
+		var keep: Array = []
+		for th in throats:
+			if th.h == hi:
+				keep.append([th.pos - h.pos, float(th.r) + 160.0])
+		if h.gate >= 0:
+			keep.append([Vector3.ZERO, 650.0])
+			keep.append([-h.pos.normalized() * Gen_ARRIVE, 450.0])
+		var want := rng.randi_range(4, 7) + (2 if h.heart else 0)
+		for attempt in want * 12:
+			if vines.size() >= want:
+				break
+			var a: Vector3 = _rand_dir(rng) * float(h.r) * 0.98
+			var b: Vector3 = _rand_dir(rng) * float(h.r) * 0.98
+			if a.distance_to(b) < h.r * 0.9:
+				continue
+			var vr := rng.randf_range(25.0, 60.0)
+			var ok := true
+			for k in keep:
+				if _seg_dist(a, b, k[0]) < k[1] + vr:
+					ok = false
+					break
+			if ok:
+				vines.append([a, b, vr])
+		h["vines"] = vines
+		h["tint_seed"] = rng.randi() % 1000
+	# Rocks: a few pockets per hollow, rich exotic geodes and lumen in the heart.
+	s["pockets"] = []
+	s["rocks"] = []
+	s["gas"] = []
+	s["planets"] = []
+	s["landmarks"] = []
+	s["features"] = []
+	s["keep"] = []
+	for hi in hollows.size():
+		var h: Dictionary = hollows[hi]
+		var n := 6 if h.heart else rng.randi_range(1, 3)
+		for k in n:
+			var c := Vector3.ZERO
+			for attempt in 30:
+				c = _rand_dir(rng) * rng.randf_range(0.2, 0.6) * h.r
+				var ok: bool = int(h.gate) < 0 or c.length() > 700.0
+				for th in throats:
+					if th.h == hi and c.distance_to(th.pos - h.pos) < float(th.r) + 350.0:
+						ok = false
+				for vn in h.vines:
+					if _seg_dist(vn[0], vn[1], c) < float(vn[2]) + 250.0:
+						ok = false
+				if ok:
+					break
+			var mat := "exotics" if h.heart and k % 2 == 0 else ("lumen" if h.heart else _pick_mat(rng, t.mats, settings))
+			if mat == "":
+				continue
+			_add_pocket(s, rng, h.pos + c, mat, h.heart, rng.randi_range(3, 8), settings, t)
+		s.keep.append([h.pos, float(h.r)])
+	s["tangle"] = {"hollows": hollows, "throats": throats, "next": next}
+
+
+const Gen_ARRIVE := 350.0          # Galaxy.JUMP_ARRIVE_IN
+
+
+static func _has_edge(edges: Array, a: int, b: int) -> bool:
+	for e in edges:
+		if (e[0] == a and e[1] == b) or (e[0] == b and e[1] == a):
+			return true
+	return false
+
+
+static func _rand_dir(rng: RandomNumberGenerator) -> Vector3:
+	for k in 20:
+		var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if v.length() > 0.1 and v.length() <= 1.0:
+			return v.normalized()
+	return Vector3.FORWARD
+
+
+static func _seg_dist(a: Vector3, b: Vector3, p: Vector3) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+
+## A throat in hollow hi: 0.55-0.8 of the way out, apart from its others.
+static func _tangle_throat(hollows: Array, throats: Array, rng: RandomNumberGenerator, hi: int, r: float) -> int:
+	var h: Dictionary = hollows[hi]
+	var p := Vector3.ZERO
+	for attempt in 60:
+		p = h.pos + _rand_dir(rng) * rng.randf_range(0.55, 0.8) * float(h.r)
+		var ok := true
+		for th in throats:
+			if th.h == hi and p.distance_to(th.pos) < float(th.r) + r + 500.0:
+				ok = false
+				break
+		if h.gate >= 0 and p.distance_to(h.pos) < 900.0:
+			ok = false
+		if ok:
+			break
+	throats.append({"h": hi, "pos": p, "r": r, "to": -1})
+	return throats.size() - 1
+
+
+## Per hollow: the throat that starts the shortest way to hollow `goal`.
+static func _tangle_next(hollows: Array, throats: Array, goal: int) -> Array:
+	var dist: Array = []
+	dist.resize(hollows.size())
+	dist.fill(-1)
+	dist[goal] = 0
+	var queue: Array = [goal]
+	var out: Array = []
+	out.resize(hollows.size())
+	out.fill(-1)
+	while not queue.is_empty():
+		var cur: int = queue.pop_front()
+		for ti in throats.size():
+			var th: Dictionary = throats[ti]
+			if th.to < 0 or int(throats[th.to].h) != cur:
+				continue
+			var from: int = th.h
+			if dist[from] < 0:
+				dist[from] = dist[cur] + 1
+				out[from] = ti
+				queue.append(from)
+	return out

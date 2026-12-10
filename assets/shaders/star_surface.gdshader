@@ -9,6 +9,9 @@ uniform float brightness = 2.0;   // HDR (clarity: <= ~3)
 uniform float spots = 0.5;        // 0 none .. 1 many (cool/active stars)
 uniform float boil = 1.0;         // granulation contrast
 uniform float seed = 0.0;
+uniform float cell_scale = 58.0;  // granule count (giants: few huge convection cells)
+uniform float churn = 1.0;        // how fast the cells boil
+uniform float flares = 0.5;       // bright active regions that flash
 
 varying vec3 o;
 void vertex() { o = normalize(VERTEX); }
@@ -25,7 +28,9 @@ float cells(vec3 p) {
 	float d = 1.0;
 	for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
 		vec3 g = vec3(float(x), float(y), float(z));
-		vec3 c = g + vec3(h(i + g), h(i + g + 7.1), h(i + g + 3.3)) - f;
+		vec3 hh = vec3(h(i + g), h(i + g + 7.1), h(i + g + 3.3));
+		// Each cell centre wanders: the surface boils instead of sliding.
+		vec3 c = g + 0.5 + 0.42 * sin(TIME * 0.35 * churn + 6.2831853 * hh) - f;
 		d = min(d, dot(c, c));
 	}
 	return sqrt(d);
@@ -37,15 +42,25 @@ void fragment() {
 	float limb = 0.32 + 0.68 * pow(mu, 0.55);
 	vec3 p = o + vec3(seed);
 	float t = TIME * 0.03;
-	float g = cells(p * 58.0 + vec3(0.0, t * 3.0, 0.0));
-	float gran = 1.0 - smoothstep(0.15, 0.75, g);      // bright cell middles
+	// Warp the cell grid so convection cells come in ragged, uneven sizes.
+	vec3 q = p * cell_scale;
+	vec3 wq = vec3(n3(q * 0.35 + t), n3(q * 0.35 + 11.3 - t), n3(q * 0.35 + 23.7)) - 0.5;
+	float g = cells(q + wq * 1.6 + vec3(0.0, t * 3.0, 0.0));
+	float g2 = cells(p * cell_scale * 2.7 - vec3(t * 2.0));
+	float gran = 1.0 - smoothstep(0.05, 0.95, g);      // bright cell middles
+	gran = gran * 0.75 + (1.0 - smoothstep(0.2, 0.8, g2)) * 0.25;
+	float lanes = smoothstep(0.55, 0.85, g);             // dark sinking lanes between cells
 	float large = n3(p * 5.0 + t) * 0.6 + n3(p * 11.0 - t * 1.4) * 0.4;
 	// Spots: a few dark blotches with a lighter penumbra.
 	float sp = n3(p * 3.2 + vec3(seed * 1.7)) * 0.65 + n3(p * 7.0) * 0.35;
 	float um = smoothstep(0.78 - 0.1 * spots, 0.86 - 0.1 * spots, sp) * spots;
 	float pen = smoothstep(0.7 - 0.1 * spots, 0.78 - 0.1 * spots, sp) * spots;
 	float fac = smoothstep(0.55, 0.8, large) * (1.0 - mu) * 0.8;   // bright near the limb
-	float lum = brightness * limb * (0.84 + 0.14 * boil * gran + 0.18 * (large - 0.5) + fac);
+	// Active regions: patches that flare up and calm down again.
+	float act = n3(p * 4.0 + vec3(seed * 3.1));
+	float pulse = 0.5 + 0.5 * sin(TIME * 0.5 + act * 23.0);
+	float flare = smoothstep(0.72, 0.9, act) * pulse * pulse * flares;
+	float lum = brightness * limb * (0.8 + 0.22 * boil * gran - 0.16 * boil * lanes + 0.18 * (large - 0.5) + fac + 0.45 * flare);
 	lum *= 1.0 - 0.45 * pen - 0.4 * um;
 	vec3 col = tint * lum;
 	col = mix(col, col * vec3(1.0, 0.75, 0.55), (1.0 - mu) * 0.5);   // warmer rim

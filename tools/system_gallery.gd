@@ -18,6 +18,11 @@ var orbit_t := 0.0
 var orbit_r := 0.0
 var orbit_h := 0.0
 var orbit_target := Vector3.ZERO
+var jet_clock := 30.0
+var comp_clock := 1200.0   # how far into its fall a doomed companion is
+var jet_cn: Node3D
+var jet_s: Dictionary
+var eye_dir := Vector3(0.62, 0.22, 0.75).normalized()
 var look := ""   # feature kind to frame instead of the centre
 var sroot: Node3D
 var cam: Camera3D
@@ -40,6 +45,9 @@ func _init() -> void:
 			look = a.trim_prefix("--look=")
 		elif a.begins_with("--orbit="):
 			orbit = float(a.trim_prefix("--orbit="))
+		elif a.begins_with("--eye="):
+			var e := a.trim_prefix("--eye=").split(",")
+			eye_dir = Vector3(float(e[0]), float(e[1]), float(e[2])).normalized()
 		elif a == "--no-labels":
 			no_labels = true
 		elif a == "--only-centre":
@@ -77,13 +85,10 @@ func _build(ty: String, d: float) -> void:
 	WorldArt.set_mood(sroot, str(t0.get("mood", ty)), seed_v * 31 + int(s.id), Vector3.ZERO, ty)
 	var cn := PhenomenaArt.centre(s)
 	sroot.add_child(cn)
-	for k in 2:
-		var jet = cn.get_node_or_null("Jet%d" % k)
-		if jet:
-			var dir := Vector3(0.15, 1, 0.1).normalized() * (1.0 if k == 0 else -1.0)
-			var R: float = Gen.radius_of(s) * 0.35
-			jet.basis = Basis(Quaternion(Vector3.UP, dir)).scaled(Vector3(90.0, R, 90.0))
-			jet.position = dir * R * 0.5
+	if cn.get_node_or_null("Jet0"):
+		PhenomenaArt.set_jets(cn, s, jet_clock, Gen.radius_of(s))
+		jet_cn = cn
+		jet_s = s
 	if ty == "pulsar":
 		var pb := PhenomenaArt.pulsar_beams(Gen.radius_of(s), TAU * 5.0 / 40.0)
 		pb.rotation.y = 0.6
@@ -96,7 +101,11 @@ func _build(ty: String, d: float) -> void:
 	for f in ([] if only_centre else s.features):
 		if f.kind in ["rings", "gas_flash"]:
 			continue
-		sroot.add_child(PhenomenaArt.feature(f, s.id))
+		var fn := PhenomenaArt.feature(f, s.id)
+		sroot.add_child(fn)
+		if f.kind == "companion":
+			fn.position = Gen.feature_pos(f, comp_clock)
+			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat))
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	cam = Camera3D.new()
 	cam.far = 400000.0
@@ -104,13 +113,20 @@ func _build(ty: String, d: float) -> void:
 	cam.fov = 70.0
 	sroot.add_child(cam)
 	var target := Vector3.ZERO
-	if look != "":
+	if look == "pair":
+		# Frame the centre and its companion star together.
+		for f in s.features:
+			if f.kind == "companion":
+				var cp := Gen.feature_pos(f, comp_clock)
+				target = cp * 0.4
+				reach = cp.length()
+	elif look != "":
 		for f in s.features:
 			if f.kind == look:
 				target = Gen.feature_pos(f, 0.0)
 				reach = float(f.get("radius", 500.0))
 				break
-	var eye := target + Vector3(0.62, 0.22, 0.75).normalized() * reach * absf(d)
+	var eye := target + eye_dir * reach * absf(d)
 	cam.position = eye
 	cam.look_at(target, Vector3.UP)
 	orbit_target = target
@@ -130,6 +146,9 @@ func _build(ty: String, d: float) -> void:
 
 
 func _process(delta: float) -> bool:
+	if jet_cn and is_instance_valid(jet_cn):
+		jet_clock += delta
+		PhenomenaArt.set_jets(jet_cn, jet_s, jet_clock, Gen.radius_of(jet_s))
 	if orbit > 0.0:
 		if cur < 0:
 			cur = 0

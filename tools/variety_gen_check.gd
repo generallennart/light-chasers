@@ -60,5 +60,63 @@ func _init() -> void:
 	print("features: ", feats)
 	print("home types: ", homes)
 	print("galaxies with a wormhole: %d / 200" % worm)
+	# Tangled space: 300 galaxies with one forced in. Hollows apart, throats
+	# inside their hollow and off the vines, every hollow reaches every gate,
+	# the heart has exactly one (seed) way in, rocks inside hollows.
+	var tangles := 0
+	var hollow_n := 0
+	var steps_max := 0
+	for seed in 300:
+		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3, "lab_start": "tangle"}
+		var g := Gen.generate(seed + 1000, settings, 6)
+		for s in g.systems:
+			if not s.has("tangle"):
+				continue
+			tangles += 1
+			var hs: Array = s.tangle.hollows
+			var ths: Array = s.tangle.throats
+			hollow_n += hs.size()
+			for i in hs.size():
+				for j in range(i + 1, hs.size()):
+					if hs[i].pos.distance_to(hs[j].pos) < float(hs[i].r) + float(hs[j].r) + 1500.0:
+						print("FAIL seed %d tangle hollows %d/%d too close (%d m)" % [seed, i, j, int(hs[i].pos.distance_to(hs[j].pos) - hs[i].r - hs[j].r)]); fails += 1
+				if (hs[i].pos as Vector3).length() + float(hs[i].r) > s.radius * 1.05:
+					print("FAIL seed %d tangle hollow %d outside the system" % [seed, i]); fails += 1
+			for ti in ths.size():
+				var th: Dictionary = ths[ti]
+				var h: Dictionary = hs[int(th.h)]
+				if th.pos.distance_to(h.pos) + float(th.r) > float(h.r) or int(th.to) < 0 or int(ths[int(th.to)].to) != ti:
+					print("FAIL seed %d tangle throat %d bad (outside or unpaired)" % [seed, ti]); fails += 1
+				for vn in h.vines:
+					if Gen._seg_dist(vn[0], vn[1], th.pos - h.pos) < float(vn[2]) + float(th.r):
+						print("FAIL seed %d tangle throat %d inside a vine" % [seed, ti]); fails += 1
+			var heart_in := 0
+			for th in ths:
+				if hs[int(th.h)].heart and not hs[int(ths[int(th.to)].h)].heart:
+					heart_in += 1
+			if heart_in != 1:
+				print("FAIL seed %d tangle heart has %d ways in" % [seed, heart_in]); fails += 1
+			for to in s.tangle.next:
+				var nx: Array = s.tangle.next[to]
+				for hi in hs.size():
+					var cur := hi
+					var steps := 0
+					while int(hs[cur].gate) != int(to) and steps < 20:
+						if nx[cur] < 0:
+							break
+						cur = int(ths[int(ths[nx[cur]].to)].h)
+						steps += 1
+					steps_max = maxi(steps_max, steps)
+					if int(hs[cur].gate) != int(to):
+						print("FAIL seed %d tangle hollow %d cannot reach gate %d" % [seed, hi, int(to)]); fails += 1
+			for rk in s.rocks:
+				var inside := false
+				for h in hs:
+					if (rk[0] as Vector3).distance_to(h.pos) < float(h.r) - float(rk[1]):
+						inside = true
+				if not inside:
+					print("FAIL seed %d tangle rock outside hollows" % seed); fails += 1
+					break
+	print("tangle: %d systems, %.1f hollows each, longest way to a gate %d throats" % [tangles, float(hollow_n) / maxi(tangles, 1), steps_max])
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)

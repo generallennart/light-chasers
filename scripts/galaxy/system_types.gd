@@ -313,6 +313,15 @@ const T := {
 		"rocks": {"plain": 2, "iron": 2, "geode": 1},
 		"planets": [2, 3], "pkinds": {"rock": 2, "ice": 2, "moon": 1},
 		"features": {"dark_knot": [0, 1]}, "effects": ["boson", "bosenova"], "traders": 0.2, "haulers": 1, "pirates": 0.7, "sensor": 0.8},
+	"tangle": {"name": "Tangled space", "group": "odd", "real": "theoretical: a region where space is multiply connected (closed topology, like a 3-torus universe) and threaded by short traversable wormholes", "weight": 1, "home": false, "mood": "tangle",
+		"tldr": "Space folds back on itself: follow the gold-lit throats",
+		"desc": "Space here is knotted. The system is a set of fog-filled hollows that do not touch: fly out of a hollow's edge and you come back in through the opposite edge. Glowing throats join the hollows, but where a throat leads has nothing to do with where it sits, and a small throat can open into a huge hollow. The rules never change during a match: each throat always leads to the same place, and in every hollow the throat on the shortest way to each jump gate burns gold. Follow the gold light and you get out. Thorn vines block flight and shots; the fog hides ships beyond a few hundred metres. A hidden hollow behind a tiny throat holds rich exotic rock.",
+		"star": Color("d8c8a0"), "light": 0.3,
+		"body": {"r": 0.0, "kill": 0.0, "heat": 0.0, "dps": 0.0, "harvest": {}, "kind": "none"},
+		"pockets": [0, 0], "mats": {"ferrite": 4, "lumen": 2, "exotics": 2},
+		"rocks": {"plain": 2, "iron": 2, "crystal": 2, "geode": 2},
+		"planets": [0, 0], "pkinds": {},
+		"features": {}, "effects": ["tangle"], "traders": 0.0, "haulers": 0, "pirates": 0.4, "sensor": 0.2},
 	"tzo": {"name": "Thorne-Zytkow object", "group": "hostile", "real": "hypothetical: a red supergiant with a neutron star at its core (candidate HV 11417)", "weight": 1, "home": true, "mood": "shattered",
 		"tldr": "Supergiant with a neutron star inside",
 		"desc": "A red supergiant so large its system spans over 100 km, with a neutron star hidden in its core. The core makes elements no normal star does: some rocks here hold rare heavy metals. The heat band is wide; the corona kills as any star's does.",
@@ -397,7 +406,7 @@ const META := {
 	"protoplanetary": [2, "uncommon", 22], "rogue": [2, "uncommon", 18],
 	"flare": [3, "common", 14], "wolf_rayet": [3, "uncommon", 24], "nebula": [3, "uncommon", 22],
 	"planetary_nebula": [3, "uncommon", 22], "blue_giant": [3, "uncommon", 34], "tzo": [3, "very_rare", 55],
-	"boson": [3, "very_rare", 18], "cataclysmic": [3, "uncommon", 18],
+	"boson": [3, "very_rare", 18], "cataclysmic": [3, "uncommon", 18], "tangle": [3, "uncommon", 22],
 	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [3, "uncommon", 20],
 	"white_hole": [4, "legendary", 18], "lbv": [4, "rare", 45], "microquasar": [4, "rare", 22],
 	"black_widow": [4, "rare", 18], "devourer": [4, "rare", 20], "binary_bh": [4, "very_rare", 22],
@@ -475,7 +484,7 @@ static func radius_m(type: String) -> float:
 
 ## May a team start here? Levels 1-3, not the rarest kinds, not the ruins.
 static func home_ok(type: String) -> bool:
-	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole"
+	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole" and not "tangle" in T[type].effects
 
 
 const ROCK_KINDS := {
@@ -578,6 +587,7 @@ const EFFECTS := {
 	"boson": {"name": "Boson star", "line": "An invisible, transparent mass at the centre: you can fly into it; its pull weakens toward the middle."},
 	"bosenova": {"name": "Bosenova", "line": "Now and then the boson star collapses and blasts outward (warned): be outside it."},
 	"inspiral": {"name": "Inspiral", "line": "The two holes merge this match: a warned gravitational-wave burst wrecks hulls system-wide, then the new hole drifts."},
+	"tangle": {"name": "Folded space", "line": "Hollows wrap: leave one edge, come back in at the other. Throats join hollows; the gold-lit throat is the shortest way to a jump gate."},
 	"deep_pull": {"name": "Deep pull", "line": "The pull reaches across the whole system and grows fast near the hole."},
 	"gravity": {"name": "Gravity", "line": "Every star, world and moon pulls; idle ships drift in."},
 }

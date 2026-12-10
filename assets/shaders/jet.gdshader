@@ -1,0 +1,90 @@
+shader_type spatial;
+// A microquasar's relativistic jet (art thread; reference SS 433). Built
+// from the precession: matter leaves along the jet direction of the moment
+// it was fired, so the far part of the jet lags behind and the jet traces
+// a corkscrew on the precession cone. Core tube = the deadly radius; a
+// faint wider sheath round it. Additive.
+render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+
+uniform vec3 axis = vec3(1.0, 0.0, 0.0);   // precession axis (unit)
+uniform vec3 side = vec3(0.0, 0.0, 1.0);
+uniform vec3 upv = vec3(0.0, 1.0, 0.0);
+uniform float cone = 0.6;      // precession half-angle
+uniform float phase = 0.0;     // precession angle now
+uniform float lag = 0.9;       // radians the far end lags behind
+uniform float sgn = 1.0;       // +1 / -1: the two opposite jets
+uniform float len = 20000.0;   // metres
+uniform float radius = 90.0;   // metres: the deadly core
+uniform bool sheath = false;
+uniform vec3 tint = vec3(0.55, 0.72, 1.0);
+uniform float strength = 1.4;
+uniform float seed = 0.0;
+uniform float hole_rs = 0.0;   // > 0: hide what lies behind the hole's shadow
+
+varying vec3 v_world;
+varying vec3 v_hole;
+
+varying float s_along;
+varying float s_around;
+
+vec3 dir_at(float s) {
+	float a = phase - lag * s;
+	return sgn * normalize(axis * cos(cone) + (side * cos(a) + upv * sin(a)) * sin(cone));
+}
+vec3 centre(float s) { return dir_at(s) * s * len; }
+
+void vertex() {
+	float s = UV.y * UV.y;   // finer near the source
+	float th = UV.x * 6.2831853;
+	vec3 c = centre(s);
+	vec3 t = dir_at(s);
+	t = normalize(centre(s + 0.002) - centre(max(s - 0.002, 0.0)) + t * 1e-3);
+	vec3 n = normalize(cross(t, abs(dot(t, upv)) < 0.95 ? upv : side));
+	vec3 b = cross(t, n);
+	float w = sheath ? radius * (2.2 + 6.0 * s) : radius * (0.6 + 0.4 * smoothstep(0.0, 0.03, s));
+	vec3 d = n * cos(th) + b * sin(th);
+	VERTEX = c + d * w;
+	NORMAL = d;
+	s_along = s;
+	s_around = UV.x;
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_hole = MODEL_MATRIX[3].xyz;
+}
+
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + seed) * 43758.5453); }
+float vn(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+
+void fragment() {
+	float vis = 1.0;
+	if (hole_rs > 0.0) {
+		// Behind the black hole: the shadow (about 2.6 rs wide) hides it.
+		vec3 cam = INV_VIEW_MATRIX[3].xyz;
+		vec3 ray = normalize(v_world - cam);
+		vec3 hc = v_hole - cam;
+		float t = dot(hc, ray);
+		float hide = (distance(v_world, cam) > t) ? 1.0 - smoothstep(hole_rs * 2.3, hole_rs * 2.9, length(hc - ray * t)) : 0.0;
+		if (hide > 0.995) {
+			discard;
+		}
+		vis = 1.0 - hide;
+	}
+	float face = abs(dot(NORMAL, VIEW));
+	float s = s_along;
+	// Knots: blobs of plasma racing outward, plus fine streaks.
+	float k = vn(vec2(s * 60.0 - TIME * 1.2, 0.5)) * 0.65 + vn(vec2(s * 220.0 - TIME * 3.0, s_around * 6.0)) * 0.35;
+	float fall = 0.3 + 0.7 * exp(-s * 3.5);
+	float ends = smoothstep(0.0, 0.004, s) * (1.0 - smoothstep(0.55, 1.0, s));
+	float lum;
+	vec3 col;
+	if (sheath) {
+		lum = pow(face, 2.2) * 0.3 * (0.6 + 0.8 * k) * fall * ends;
+		col = mix(tint, vec3(0.55, 0.45, 1.0), s);
+	} else {
+		lum = pow(face, 1.8) * (0.35 + 0.9 * k) * fall * ends * 0.75;
+		col = mix(vec3(1.0, 0.97, 0.95), tint, smoothstep(0.0, 0.15, s));
+	}
+	ALBEDO = col * lum * strength * vis;
+}
