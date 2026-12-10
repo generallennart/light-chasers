@@ -746,6 +746,7 @@ func _brackets(font: Font) -> void:
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
 		_label(font, p + Vector2(-r, -r - 6), "%s %dm" % [tag, roundi(s.global_position.distance_to(mine.global_position))], col, 14)
+		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), Clarity.strength(s))
 
 
 # --- SIMPLE view ---------------------------------------------------------------
@@ -831,6 +832,7 @@ func _simple_marks(font: Font) -> void:
 				_label(font, lp, tt, TARGET_COL, 20)
 			elif s.team != mine.team:
 				_label(font, p + Vector2(-r, -r - 6), "%s %d m" % [s.design.name, dist], col, 14)
+			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 				_label(font, p + Vector2(r + 6, 6), "FIRING AT YOU", Color(1, 1, 1, 0.5 + 0.5 * pulse), 15)
