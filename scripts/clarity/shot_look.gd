@@ -113,25 +113,22 @@ static func _ball(r: float) -> Mesh:
 		var m := SphereMesh.new()
 		m.radius = r
 		m.height = r * 2.0
-		m.radial_segments = 16
-		m.rings = 8
+		m.radial_segments = 24
+		m.rings = 12
 		_mesh_cache[key] = m
 	return _mesh_cache[key]
 
 
 ## Cannonball iron: dark, lit, with a faint ember glow in the shooter's colour.
-static func _iron(col: Color) -> StandardMaterial3D:
+const IRON := preload("res://assets/shaders/iron_ball.gdshader")
+static func _iron(col: Color) -> Material:
 	var key := "iron_" + col.to_html()
 	if not _mat_cache.has(key):
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.16, 0.16, 0.17)
-		m.roughness = 0.45
-		m.metallic = 0.7
-		m.emission_enabled = true
-		m.emission = col.lerp(Color(1.0, 0.5, 0.2), 0.4)
-		m.emission_energy_multiplier = 0.2
-		m.rim_enabled = true
-		m.rim = 0.3
+		var m := ShaderMaterial.new()
+		m.shader = IRON
+		# Heat in the shooter's colour, kept warm so it reads as hot metal.
+		var c := col.lerp(Color(1.0, 0.5, 0.18), 0.55)
+		m.set_shader_parameter("hot", Vector3(c.r, c.g, c.b))
 		_mat_cache[key] = m
 	return _mat_cache[key]
 
@@ -179,8 +176,12 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# white core with rounded ends inside a saturated glow, not a long
 			# thin needle.
 			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.7, spd * 0.05 * big)
-			root.mesh = _capsule(r * 2.6, h * 1.1, 12)
-			root.material_override = _bolt_glow(col, 1.6)
+			# The outer glow is the relation colour pushed to saturation (own
+			# warm white -> gold), so even your own bolts burn coloured
+			# around the white core like a blaster bolt.
+			var halo := Color.from_hsv(col.h, maxf(col.s, 0.55), col.v)
+			root.mesh = _capsule(r * 2.0, h * 1.1, 12)
+			root.material_override = _bolt_glow(halo, 1.6)
 			_part(root, _capsule(r * 1.4, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
 			# Solid white-hot core: visible from any angle, even straight down the bolt.
 			_part(root, _capsule(r * 0.7, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
@@ -191,7 +192,6 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			var r: float = (sz[0] if sz else 0.3) * k * 2.2
 			root.mesh = _ball(r)
 			root.material_override = _iron(col)
-			_part(root, _ball(r * 1.25), _glow(hot, 1.2, 0.12), -r * 0.2)
 			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8), r * 3.6)
 		"missile":
 			# Missile: a solid body (lit, so it reads as an object) with a
