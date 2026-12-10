@@ -451,6 +451,10 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 ## kill fail every autoplay run (shots missed a nearly still target).
 ## Re-enable only with the tutorial act 4 autoplay passing.
 const GUN_SPREAD := 0.0
+## Each gun fired takes this share off the ship's speed (G 2026-12-10 21:37:
+## "as shooting slows you slightly fleeing is favored", only very slightly).
+## PROVISIONAL: a 6-gun broadside costs ~2.4 % speed.
+const FIRE_SLOW := 0.004
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02

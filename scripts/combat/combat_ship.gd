@@ -1001,6 +1001,10 @@ func simulate(delta: float, arena: Node) -> void:
 			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
+			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
+			if not has_meta("base"):
+				velocity *= 1.0 - Defs.FIRE_SLOW
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
