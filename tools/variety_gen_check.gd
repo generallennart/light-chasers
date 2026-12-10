@@ -19,15 +19,16 @@ func _init() -> void:
 		var g := Gen.generate(seed, settings, 6)
 		if not g.wormholes.is_empty():
 			worm += 1
-		for i in range(1, g.systems.size()):
-			var a: Dictionary = g.systems[i - 1]
-			var b: Dictionary = g.systems[i]
-			if b.offset.x - a.offset.x < a.radius + b.radius + Gen.GAP - 1.0:
-				print("FAIL seed %d systems %d/%d overlap" % [seed, i - 1, i]); fails += 1
+		for i in g.systems.size():
+			for j in range(i + 1, g.systems.size()):
+				var a: Dictionary = g.systems[i]
+				var b: Dictionary = g.systems[j]
+				if (b.offset as Vector3).distance_to(a.offset) < a.radius + b.radius + Gen.GAP - 1.0:
+					print("FAIL seed %d systems %d/%d overlap" % [seed, i, j]); fails += 1
 		for s in g.systems:
 			if not s.homes.is_empty() and not settings.has("system_types") and not ST.home_ok(s.type):
 				print("FAIL seed %d home in %s (level %d)" % [seed, s.type, ST.hostility(s.type)]); fails += 1
-			if s.radius < 5000.0 or s.radius > 80000.0:
+			if s.radius < 5000.0 or s.radius > 80000.0 * Space.WORLD:
 				print("FAIL seed %d %s radius %d" % [seed, s.type, s.radius]); fails += 1
 			if not s.homes.is_empty():
 				homes[s.type] = int(homes.get(s.type, 0)) + 1

@@ -179,7 +179,7 @@ const T := {
 		"features": {"companion": [1, 1]}, "effects": ["pull", "dilation"], "traders": 0.1, "haulers": 1, "pirates": 0.6},
 	"white_hole": {"name": "White hole", "group": "hostile", "real": "theoretical: the time-reverse of a black hole, allowed by general relativity", "weight": 2, "home": false, "mood": "pulsar", "rare": true,
 		"tldr": "Spews matter, pushes out",
-		"desc": "Theoretical: the time-reverse of a black hole. It pushes everything away and nothing gets in. At random moments it erupts, throwing rocks outward through the system and scattering free material pickups for whoever grabs them first. Scavengers gather here.",
+		"desc": "Theoretical: the time-reverse of a black hole. It pushes everything away and nothing gets in: fly at its horizon and you are thrown back out, tumbling and scorched (matter piles up there as blinding blueshifted light), and shots bounce back the same way. At random moments it erupts, throwing rocks outward through the system and scattering free material pickups for whoever grabs them first. Scavengers gather here.",
 		"star": Color("f0f6ff"), "light": 1.3,
 		"body": {"r": 300.0, "kill": 2.0, "heat": 6.0, "dps": 70.0, "harvest": {}, "kind": "white_hole"},
 		"pockets": [12, 18], "mats": {"ferrite": 3, "volatiles": 3, "lumen": 2, "exotics": 1},
@@ -479,7 +479,7 @@ static func roll_weight(type: String) -> float:
 
 ## Typical system radius in metres (each system varies +-20% around it).
 static func radius_m(type: String) -> float:
-	return float(META.get(type, [2, "common", 20])[2]) * 1000.0
+	return float(META.get(type, [2, "common", 20])[2]) * 1000.0 * Space.of(type)
 
 
 ## May a team start here? Levels 1-3, not the rarest kinds, not the ruins.

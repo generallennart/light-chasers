@@ -116,25 +116,36 @@ func shape_galaxy(g: Dictionary) -> void:
 		var op: Vector3 = s.outposts.get(0, Vector3.ZERO)
 		var out := Vector3(op.x, 0, op.z).normalized()
 		var side := out.cross(Vector3.UP).normalized()
-		ship_local = op - out * 1300.0
+		# Story places sit OUTSIDE the Outpost (away from the star): stars are
+		# ~10x bigger since the space rescale and their heat reaches near it.
+		ship_local = op + out * 1300.0
 		# The field goes on the side away from the jump points, so their
 		# labels never sit on top of the rock you fly to.
 		var worst := func(sd: Vector3) -> float:
-			var d0: Vector3 = (-sd * 480.0 - out * 120.0).normalized()
+			var d0: Vector3 = (-sd * 480.0 + out * 120.0).normalized()
 			var m := PI
 			for to in s.get("jumps", {}):
 				m = minf(m, d0.angle_to(((s.jumps[to] as Vector3) - ship_local).normalized()))
 			return m
 		if float(worst.call(-side)) > float(worst.call(side)):
 			side = -side
-		field_local = ship_local - side * 480.0 - out * 120.0
-		station_local = ship_local + side * 700.0 - out * 600.0
+		field_local = ship_local - side * 480.0 + out * 120.0
+		station_local = ship_local + side * 700.0 + out * 600.0
 		s["merchant"] = true
 		s["station"] = station_local
 		var c := field_local
 		s.rocks.append([c, 14.0, "ferrite", 900.0, "medium", -1])
 		s.rocks.append([c + Vector3(40, 8, 25), 5.0, "ferrite", 260.0, "small", -1])
 		s.rocks.append([c + Vector3(-30, -6, 40), 4.0, "ferrite", 220.0, "small", -1])
+		# No slowing cloud (dust, nebula, radiation) over the story's places:
+		# the bigger space puts them near the Outpost now.
+		s.features = s.features.filter(func(f):
+			if not f.has("pos") or not f.has("radius"):
+				return true
+			for p in [op, ship_local, station_local, field_local]:
+				if (f.pos as Vector3).distance_to(p) < float(f.radius) + 500.0:
+					return false
+			return true)
 		# Nothing else in the way of the story's places.
 		var n_story: int = s.rocks.size() - 3
 		for k in n_story:

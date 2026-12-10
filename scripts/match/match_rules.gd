@@ -1610,7 +1610,7 @@ func take_galaxy_shots(prefix: String) -> void:
 				for cm in cams:
 					if cm:
 						cm.global_transform = xf
-						cm.far = 120000.0)
+						cm.far = Space.FAR * 1.2)
 			break
 		await get_tree().create_timer(4.0).timeout
 	if "--shot-drain-home" in OS.get_cmdline_user_args():
