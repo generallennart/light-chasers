@@ -26,7 +26,7 @@ const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "lef
 const WEAPON_FACINGS := ["", "front", "right", "back", "left", "up", "down"]
 const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon_m",
 	"cannon_l", "rocket_lite", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
-	"firebomb", "breachbomb", "probe", "probe2"]
+	"firebomb", "breachbomb", "probe", "probe2", "strange_launcher"]
 
 
 ## A part a crew seat fires: listed above or any Defs entry with "weapon".
@@ -58,7 +58,7 @@ const BIBLE := {
 	"o2": {"value": 35, "cp": 0}, "extinguisher": {"value": 8, "cp": 0}, "hatch": {"value": 12, "cp": 0},
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 40, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "control": {"value": 60, "cp": 2}, "control_l": {"value": 160, "cp": 4}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
-	"halberd": {"value": 130, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
+	"halberd": {"value": 130, "cp": 6}, "strange_launcher": {"value": 520, "cp": 12}, "strange_seeder": {"value": 1000, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
 	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6},
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
 	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},

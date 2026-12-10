@@ -535,7 +535,7 @@ func _mat_names(list: Array) -> String:
 
 
 func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
-	var inf: Dictionary = galaxy.info(sys_id)
+	var inf: Dictionary = galaxy.notes(sys_id, _my_team())
 	if inf.is_empty():
 		return
 	var full := Input.is_key_pressed(KEY_SHIFT)
@@ -636,7 +636,10 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float)
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))
 				draw_line(c, to_map.call(Vector3.ZERO), Color(1.0, 0.7, 0.45, 0.5), 1.0)
-			"primordial_bh", "antimatter":
+			"rogue_planet":
+				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
+				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)
+			"primordial_bh", "wandering_bh", "antimatter":
 				draw_circle(c, 3.5, Color.BLACK)
 				draw_arc(c, maxf(5.0, float(f.get("kill", 60.0)) * scale), 0, TAU, 16, Color(0.95, 0.9, 1.0), 1.5)
 				draw_arc(c, rr, 0, TAU, 32, Color(0.85, 0.85, 1.0, 0.35), 1.0)
@@ -709,7 +712,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var tk: bool = galaxy.type_known(team, s.id)
 		_text_c(p + Vector2(0, 54), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_c(p + Vector2(0, 68), str(galaxy.info(s.id).get("tldr", "")), 11, _level_col(int(galaxy.info(s.id).get("level", 0))))
+			_text_c(p + Vector2(0, 68), str(galaxy.notes(s.id, team).get("tldr", "")), 11, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if known:

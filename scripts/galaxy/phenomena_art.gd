@@ -315,7 +315,11 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			if wide:
 				txt = "SECOND SUN"
 			n.add_child(label(txt, Vector3(0, f.heat + 120.0, 0), Color(1.0, 0.85, 0.65)))
-		"primordial_bh":
+		"rogue_planet":
+			# A dark world with no sun of its own: lit only faintly.
+			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 2))
+			n.add_child(label("ROGUE PLANET · crossing the system", Vector3(0, float(f.radius) + 220.0, 0), Color(0.8, 0.85, 0.95)))
+		"primordial_bh", "wandering_bh":
 			# A mountain's mass in an atom's width: black speck, lensing ring.
 			var hole := MeshInstance3D.new()
 			hole.mesh = _sphere_mesh()
@@ -327,7 +331,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(hole)
 			n.add_child(volume(float(f.kill) * 1.6, Color(0.75, 0.8, 1.0), 0.5, {"edge": 5.0, "rings": 2.0, "speed": 0.1}))
 			n.add_child(volume(float(f.radius), Color(0.4, 0.45, 0.6), 0.08, {"edge": 6.0}))
-			n.add_child(label("PRIMORDIAL BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
+			n.add_child(label(("PRIMORDIAL" if f.kind == "primordial_bh" else "WANDERING") + " BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
 		"radiation":
 			n.add_child(volume(f.radius, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · cover your crew with shields", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))

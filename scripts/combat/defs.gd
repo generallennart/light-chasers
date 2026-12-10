@@ -174,6 +174,16 @@ const MODULES := {
 	# the struck part and opens a passage both ways for Boarding.SPIKE_OPEN s.
 	"dock_spike":   {"hp": 300.0, "color": Color("90a4ae"), "cp": 2,
 		"spike": {"range": 45.0, "damage": 150.0, "cooldown": 25.0}},
+	# Strange matter (galaxy-variety, G "overload with options"). Seeder: stand
+	# on it in a system and use: after "arm" seconds it converts the whole
+	# system to strange matter (Phenomena.seed_system, ~7 min) and is used up.
+	"strange_seeder": {"hp": 160.0, "color": Color("b388ff"), "cp": 6, "size": Vector3i(2, 1, 2),
+		"seeder": {"arm": 20.0}},
+	# Strange warhead launcher: one slow, homing missile that ERASES the ship
+	# it reaches (no wreck) and leaves a strangelet cloud. Shields and point
+	# defence stop it; it is very expensive to load.
+	"strange_launcher": {"hp": 260.0, "color": Color("9575cd"), "weapon": "strange_warhead", "family": "rocket",
+		"cp": 12, "size": Vector3i(2, 1, 3)},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
 	# Scanners look inside the locked target (G: "possible to look inside other
@@ -298,6 +308,12 @@ const WEAPONS := {
 	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 80.0,
 		"charge": 11.0, "range": 1000.0, "fuel": 4.0, "dmg_vs_shield": 1.0, "splash": 3.0,
 		"homing": 1.0, "hp": 36.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.2, "ignite": 0.4, "accel": 60.0, "look": "missile", "size": [0.5, 2.6], "color": Color("ffab40")},
+	# Strange warhead: slow and fragile on purpose (PD and shields are the
+	# answer); on a hull it erases the whole ship (ShipSystems.strange_erase).
+	"strange_warhead": {"type": Dmg.ROCKET, "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+		"charge": 30.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 1.0, "splash": 0.0,
+		"homing": 0.8, "hp": 24.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.2, "ignite": 0.6, "accel": 25.0,
+		"look": "missile", "size": [0.6, 3.0], "color": Color("b388ff"), "effect": "strange"},
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
@@ -399,6 +415,9 @@ const SHIELD_REBOOT_TIME := 8.0
 ## A broken part is destroyed (flies off, leaves a hole) after taking this
 ## share of its max HP more while broken (G 2026-12-10: two stages).
 const RUIN_SHARE := 0.6
+## Strangelet cloud a strange warhead leaves (m, s).
+const STRANGE_CLOUD_RADIUS := 140.0
+const STRANGE_CLOUD_TIME := 150.0
 ## Pods slip through an arc below this fraction of its strength.
 const POD_SHIELD_PASS := 0.5
 
