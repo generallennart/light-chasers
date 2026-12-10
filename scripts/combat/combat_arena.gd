@@ -2174,6 +2174,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			ArtFx.hull_sparks(_fx_root, pos, Vector3.ZERO, broke)
+			# Every hit marks the hull: soot darkens the plates around it, and
+			# heavy shots (cannonballs) knock chips of plating off.
+			var hs = ships.get(target_ship)
+			if hs and is_instance_valid(hs):
+				HullDamage.of(hs).add_hit(pos, clampf(0.9 + dmg * 0.012, 1.0, 3.0) * Unit.CELL * 0.6 * (1.4 if broke else 1.0))
+			if dmg >= 80.0 and Clarity.damage_fx:
+				ArtFx.chunks(_fx_root, pos, 4 + int(minf(dmg / 60.0, 6.0)), 9.0, 0.35 * Unit.CELL * 0.5, 2.5, ArtFx._shards())
 			Sfx.play("part_destroyed" if broke else "hit_hull", pos)
 		IMPACT_SHIELD:
 			Sfx.play("shield_down" if broke else "hit_shield", pos)
@@ -2309,16 +2316,11 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		return
 	var s = ships.get(ship_id)
 	if s and is_instance_valid(s):
-		var t := ArtFx.ship_death(_fx_root, s)
-		Sfx.play("explosion_huge" if s.types.size() >= 60 else ("explosion_large" if s.types.size() >= 12 else "explosion_small"), pos)
+		# ArtFx.ship_death plays its own sound on the frames of its fx (pops
+		# while parts cook off, crumbling, the big bam at the breakup), so
+		# picture and sound stay in sync (G 2026-12-10).
+		ArtFx.ship_death(_fx_root, s)
 		_rumble_near(pos, maxf(size, 12.0))
-		if s.types.size() < 60:
-			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
-		elif s.types.size() >= 100:
-			# A capital ship (Behemoth) is the biggest sound in the game: the core
-			# goes, then the hull's last blast.
-			Sfx.play("reactor_blast", pos, 2.0, 0.02)
-			get_tree().create_timer(maxf(t - 1.5, 1.0)).timeout.connect(Sfx.play.bind("explosion_huge", pos, 2.0, 0.04))
 	else:
 		_explode(pos, size)
 

@@ -509,38 +509,32 @@ static func ui_theme() -> Theme:
 ## Escalating damage on a live part (G: read a fight from "red or smoking or
 ## cracked tiles"): frac 1..0.65 clean, then dark cracks spread, below 0.3
 ## the cracks glow and pulse (about to go). Smoke/fire puffs are clarity's.
-const CRACK := preload("res://assets/shaders/crack_overlay.gdshader")
-static var _crack_mats: Dictionary = {}
 ## frac = hp fraction of a live part; for a broken part (frac 0) doom 0..1
-## says how close it is to being destroyed (weapons' ruin_frac).
-static func set_damage(holder: Node3D, frac: float, doom := -1.0) -> void:
+## says how close it is to being destroyed (weapons' ruin_frac). ship = the
+## CombatShip (its HullDamage overlay carries the look).
+static func set_damage(holder: Node3D, frac: float, doom := -1.0, ship: Node3D = null) -> void:
 	if holder == null:
 		return
-	var stage := 0
+	var amount := 0.0
+	var heat := 0.0
 	if frac <= 0.0 and doom >= 0.0:
-		stage = 3 + clampi(roundi(doom * 4.0), 0, 4)
+		# Broken: cracked through and charring; only near the end does it
+		# glow (G prefers darkening to glowing).
+		amount = 1.0
+		heat = 0.15 + 0.6 * doom * doom
 	elif frac > 0.0 and frac < 0.3:
-		stage = 2
+		amount = 0.85
+		heat = 0.25
 	elif frac > 0.0 and frac < 0.65:
-		stage = 1
-	if int(holder.get_meta("crack", 0)) == stage:
+		amount = 0.45
+	var key := Vector2(amount, heat)
+	if holder.has_meta("crack2") and holder.get_meta("crack2") == key:
 		return
-	holder.set_meta("crack", stage)
-	if stage > 0 and not _crack_mats.has(stage):
-		var m := ShaderMaterial.new()
-		m.shader = CRACK
-		if stage >= 3:
-			var k := (stage - 3) / 4.0
-			m.set_shader_parameter("amount", 1.0)
-			m.set_shader_parameter("heat", 0.2 + 0.8 * k)
-		else:
-			m.set_shader_parameter("amount", [0.0, 0.5, 0.9][stage])
-			m.set_shader_parameter("heat", [0.0, 0.0, 1.0][stage])
-		m.render_priority = 1
-		_crack_mats[stage] = m
-	var mat: Material = _crack_mats[stage] if stage > 0 else null
+	holder.set_meta("crack2", key)
+	if amount > 0.0 and ship:
+		HullDamage.of(ship).cover(holder)
 	for n in holder.find_children("*", "MeshInstance3D", true, false):
 		var g := n as MeshInstance3D
-		if g.material_override is ShaderMaterial:
-			continue   # glow / plume / special shaders stay clean
-		g.material_overlay = mat
+		if g.material_overlay != null:
+			g.set_instance_shader_parameter("amount", amount)
+			g.set_instance_shader_parameter("heat", heat)
