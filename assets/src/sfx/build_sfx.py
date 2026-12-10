@@ -407,11 +407,11 @@ out("sp_storm_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=15.0, dur=14
         L(S("thunder_mountainous_big_crack_02"), at=4.2, dur=3.0, pitch=1.2, hp=400, gain=-7, fout=1.5, snap=True),
         L(S("Electric,Arc,Buzz,Resonant,Fizzle"), at=8.2, dur=1.8, gain=-4, fin=0.02, fout=0.6),
         L(F("e", 512471), at=11.0, gain=-2, snap=True), L(F("e", 210878), at=11.35, dur=0.3, gain=-5, hp=800, fout=0.1, snap=True)]], loop=True, tilt=(0.4, 0.6))
-out("sp_strange_loop", [[L(S("SINGING_BOWL_Strike_Sustain_D_02"), start=15.0, dur=14.0, pitch=1.5, hp=350, gain=-14, **BED),
+out("sp_strange_loop", [[L(S("SINGING_BOWL_Strike_Sustain_D_02"), start=15.0, dur=14.0, pitch=1.5, hp=350, gain=-20, **BED),
         L(S("Ice,Block,Crack,Distant"), start=0.4, at=1.2, dur=1.6, hp=500, gain=0, snap=True), L(S("Ice,Block,Crack,Distant"), start=0.4, at=1.75, dur=1.2, pitch=1.4, hp=500, gain=-4, snap=True),
-        L(S("SINGING_BOWL_Strike_Sustain_D_02"), at=4.4, dur=1.6, pitch=2.0, hp=600, gain=-5, fout=1.0, snap=True),
+        L(F("e", 210878), at=4.4, dur=0.4, pitch=0.8, hp=600, gain=-6, fout=0.2, snap=True),
         L(S("Ice,Block,Crack,Distant"), start=0.4, at=7.3, dur=2.0, pitch=0.8, hp=400, gain=-1, snap=True),
-        L(S("SINGING_BOWL_Strike_Sustain_D_02"), at=10.9, dur=1.4, pitch=2.6, hp=800, gain=-8, fout=0.9, snap=True),
+        L(S("Ice,Block,Crack,Distant"), start=0.4, at=10.9, dur=1.2, pitch=1.6, hp=700, gain=-5, snap=True), L(S("Electrical Interference High Frequency Crackle 04"), start=3.0, at=9.5, dur=2.5, hp=1500, gain=-12, fin=0.5, fout=1.0),
         L(S("shatter_ice_001"), at=12.2, dur=0.8, hp=800, gain=-6, snap=True)]], loop=True, tilt=(0.5, 0.6))
 out("sp_tangle_loop", [[L(F("w", 397620), start=4.0, dur=14.0, hp=200, env=[(0, 1), (3, 1), (4, 0.2), (7.5, 0.2), (8.5, 1), (11, 1), (12, 0.35), (13.5, 1), (14, 1)], **BED),
         L(F("w", 335891), start=30.0, dur=14.0, hp=300, gain=-8, **BED),
@@ -445,4 +445,4 @@ out("sp_infall_pressure", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, du
         L(S("strong_hurricane blast 3"), start=60.0, dur=10.0, pitch=0.7, lp=1200, gain=-6, **BED)]], loop=True, tilt=(0.4, 0.6))
 out("sp_infall_whine", [[L(S("METLFric_Metal Squeal 02"), start=0.3, dur=5.0, pitch=1.4, gain=-3, **BED), L(S("Signpost,Distinct clanking"), start=10.0, dur=5.5, hp=600, gain=0, **BED),
         L(S("Bowed Alien Metals 02"), start=0.5, dur=5.5, pitch=0.45, gain=-6, **BED), L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.0, at=1.2, gain=-8, fin=0.4, fout=1.0)]], loop=True, tilt=(0.6, 0.6))
-out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("Signpost,Distinct clanking"), start=20.0, dur=4.0, rev=True, hp=300, gain=0, fin=1.0, fout=0.03)]], tilt=(0.6, 0.8))
+out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("strong_hurricane blast 3"), start=40.0, dur=4.0, rev=True, hp=250, gain=0, fin=1.0, fout=0.03)]], tilt=(0.6, 0.8))

@@ -27,8 +27,8 @@ const NEAR := 18.0            # m from the listener where a bed's player sits
 const FADE := 0.35            # share of the way to the new level per tick
 ## Bed -> base volume (dB) at full level.
 const BEDS := {
-	"sp_star_loop": -11.0, "sp_hole_loop": -11.0, "sp_white_loop": -15.0, "sp_jet_loop": -13.0,
-	"sp_nebula_loop": -11.0, "sp_storm_loop": -8.0, "sp_strange_loop": -7.0, "sp_tangle_loop": -8.0,
+	"sp_star_loop": -14.0, "sp_hole_loop": -11.0, "sp_white_loop": -15.0, "sp_jet_loop": -13.0,
+	"sp_nebula_loop": -20.0, "sp_storm_loop": -8.0, "sp_strange_loop": -7.0, "sp_tangle_loop": -8.0,
 	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0,
 }
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
