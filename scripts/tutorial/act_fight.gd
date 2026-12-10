@@ -22,11 +22,11 @@ const SCOUT := {
 ## Stationary (no thrusters, so it never turns): one shield guards its front.
 const BUOY := {
 	"name": "Pirate buoy", "category": "Pirates", "size": "S",
-	"note": "Flight School: a pirate signal buoy, shield on its front, no guns.",
+	"note": "Flight School: a pirate signal buoy, shield on its front, its core bare at the back, no guns.",
 	"layers": {0: [
 		". Sf. ",
 		"h H h ",
-		"h * h ",
+		". * . ",
 	]},
 }
 const FLOOR := 0.35
@@ -154,7 +154,7 @@ func _arm_buoy() -> void:
 				b.set_module_hp.rpc(i, b.max_hp[i] * 0.15)
 			elif Defs.family(b.types[i]) != "shield":
 				b.set_module_hp.rpc(i, minf(b.hp[i], b.max_hp[i] * 0.3))
-	_aim_at_part("buoy", "helm")
+	_aim_at_part("buoy", "reactor")
 
 
 func skip_to_here() -> void:
@@ -167,7 +167,7 @@ func steps() -> Array:
 			"enter": _spawn_scout,
 			"text": "A pirate scout is coming for your cargo. Your new laser is your only gun. Pirates attack anyone, anywhere: that's why ships carry guns."},
 		{"id": "lock", "text": "{RMB} locks on to the **pirate**. Your ship then keeps its nose on it.",
-			"check": func(): return _locked_on("scout"),
+			"check": func(): return _locked_on("scout") or _dead("scout"),
 			"marker": func(): return _mark("scout"), "label": "PIRATE",
 			"hint": "Point roughly at it with the mouse and right-click.",
 			"solve": func(): await _lock_solve("scout")},
@@ -177,7 +177,7 @@ func steps() -> Array:
 			"progress": func(): return clampf((1.0 - _health("scout")) / 0.5, 0.0, 1.0) if not _dead("scout") else 1.0,
 			"marker": func(): return _part_mark("scout"), "label": "COCKPIT",
 			"hint": "Keep the button held and the pirate in front of you. A ship is out when its cockpit or core breaks.",
-			"solve": func(): await _hold_fire_until(func(): return _dead("scout"), 120.0),
+			"solve": func(): _shot_watch("scout", "fire"); await _hold_fire_until(func(): return _dead("scout"), 120.0),
 			"limit": 130.0},
 		{"id": "buoy", "text": "It came from a pirate **buoy**. Lock on to it: {RMB}.",
 			"enter": _spawn_buoy,
@@ -191,11 +191,11 @@ func steps() -> Array:
 			"hint": "Locked on, A and D fly you around the target. The coloured shell shows where its shield is.",
 			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("buoy") > 115.0, 45.0); key(KEY_D, false),
 			"limit": 55.0},
-		{"id": "kill", "text": "Now hold {LMB} and break it from behind.",
+		{"id": "kill", "text": "Its **core** is bare at the back. Hold {LMB} and break it.",
 			"enter": _arm_buoy,
 			"check": func(): return _dead("buoy"),
 			"progress": func(): return clampf((1.0 - _health("buoy")) / 0.5, 0.0, 1.0) if not _dead("buoy") else 1.0,
-			"marker": func(): return _part_mark("buoy"), "label": "COCKPIT",
+			"marker": func(): return _part_mark("buoy"), "label": "CORE",
 			"hint": "If your shots splash on the shield, fly further round with A or D.",
 			"solve": _solve_kill,
 			"limit": 100.0},
@@ -221,6 +221,7 @@ func _hold_fire_until(cond: Callable, limit: float) -> void:
 
 func _solve_kill() -> void:
 	_kill_watch()
+	_shot_watch()
 	await _hold_fire_until(func(): return _dead("buoy"), 90.0)
 
 
@@ -234,6 +235,19 @@ func _kill_watch() -> void:
 		print("[tutorial] (kill: volley %d, charge %.2f, mouse mode %d, LMB %s, autofire %s, off nose %.0f deg, buoy %.0f%%, me speed %.1f)" % [
 			ctl()._volley, s.seat_full_charge("helm"), Input.mouse_mode, Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),
 			ctl()._autofire.get("helm", false), _off_nose("buoy"), 100.0 * _health("buoy"), s.velocity.length()])
+		var bb := ship_of("buoy")
+		if bb:
+			var hps := []
+			for i in bb.types.size():
+				hps.append("%s %d" % [bb.types[i], int(bb.hp[i])])
+			print("[tutorial] (kill: buoy shield %s, parts %s, dist %.0f, my off-target %.1f deg)" % [bb.shield_arc_hp, hps, s.global_position.distance_to(bb.global_position),
+				rad_to_deg((-s.global_basis.z).angle_to(bb.global_position - s.global_position))])
+		var mine := []
+		for pid in arena._projectiles:
+			var pp: Dictionary = arena._projectiles[pid]
+			if pp.owner == s.ship_id:
+				mine.append("pos %s vel %s near %.1f life %.2f" % [pp.pos - s.global_position, pp.vel, pp.near, pp.life])
+		print("[tutorial] (kill: rock hits %d, shield hits %d, my shots in flight %s, target module %d)" % [arena.sim_rock_hits, arena.sim_shield_hits, mine, s.target_module])
 		var g: int = s.types.find("laser_lite")
 		if g >= 0:
 			var aim: Vector3 = s._aim_for("helm").normalized()
@@ -286,3 +300,27 @@ func _log_centre(why: String) -> void:
 		var cc := n as Control
 		if cc.is_visible_in_tree() and cc.mouse_filter != Control.MOUSE_FILTER_IGNORE and cc.get_global_rect().has_point(c0):
 			print("[tutorial]   control at centre: %s %s filter %d" % [cc.get_path(), cc.get_class(), cc.mouse_filter])
+
+
+## Autoplay diagnostics: where our bolts go during the last step.
+func _shot_watch(role := "buoy", step_id := "kill") -> void:
+	var seen := {}
+	var n := 0
+	while not _dead(role) and tut.step().get("id", "") == step_id and n < 12:
+		await get_tree().physics_frame
+		var s := my_ship()
+		var b := ship_of(role)
+		if s == null or b == null:
+			return
+		for pid in arena._projectiles.keys():
+			var pp: Dictionary = arena._projectiles[pid]
+			if pp.owner != s.ship_id:
+				continue
+			seen[pid] = pp.duplicate()
+		for pid in seen.keys():
+			if not arena._projectiles.has(pid):
+				var pp: Dictionary = seen[pid]
+				seen.erase(pid)
+				n += 1
+				print("[tutorial] (shot ended: last pos rel buoy %s, dist %.1f, near %.1f, life %.2f, buoy radius %.1f)" % [
+					pp.pos - b.global_position, (pp.pos as Vector3).distance_to(b.global_position), pp.near, pp.life, b.radius])
