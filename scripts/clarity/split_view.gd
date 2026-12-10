@@ -1109,6 +1109,22 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 			var front := -_cams[i].near * 4.0
 			if zb < front and za > front:
 				a = _project(i, m.lerp(hit_at, (front - za) / (zb - za)))
+		# Near a black hole the line bends exactly as the shot will (vision:
+		# what you see is what the shot does), sampled from the same function.
+		var bent: PackedVector3Array = _bent_path(m, dir, m.distance_to(hit_at))
+		if not bent.is_empty():
+			var colb := Color(Color("fffbe8"), 0.6)
+			var prev = _project(i, bent[0])
+			for k in range(1, bent.size()):
+				var q = _project(i, bent[k])
+				if prev != null and q != null:
+					var sg := _clip(prev, q, area)
+					if not sg.is_empty():
+						draw_line(sg[0], sg[1], colb, 1.5)
+				prev = q
+			if prev != null and area.has_point(prev):
+				draw_arc(prev, 5.0, 0, TAU, 12, colb, 2.0)
+			continue
 		var b = _project(i, hit_at)
 		if a == null or b == null:
 			continue
@@ -1142,6 +1158,37 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 
 
 ## Segment a-b clipped to rect r (Liang-Barsky); [] when fully outside.
+## The path a shot from `from` along `dir` really takes past black holes
+## (Phenomena.advance_shot), or empty when no hole is near the straight line.
+func _bent_path(from: Vector3, dir: Vector3, length: float) -> PackedVector3Array:
+	var gal = arena.get("galaxy")
+	if gal == null or gal.phenomena == null:
+		return PackedVector3Array()
+	var near := false
+	for h in gal.phenomena.holes_cached(gal.system_of(from)):
+		var reach: float = float(h.M) * Phenomena.LENS_REACH
+		var t: float = clampf((h.pos - from).dot(dir), 0.0, length)
+		if (from + dir * t).distance_to(h.pos) < reach:
+			near = true
+			break
+	if not near:
+		return PackedVector3Array()
+	var out := PackedVector3Array([from])
+	var pos := from
+	var vel := dir * 1000.0
+	var step := clampf(length / 60.0, 20.0, 200.0)
+	var went := 0.0
+	while went < length and out.size() < 120:
+		var r: Array = gal.phenomena.advance_shot(pos, vel, step / 1000.0)
+		pos = r[0]
+		vel = r[1]
+		went += step
+		out.append(pos)
+		if r[2]:
+			break   # swallowed: the line ends at the horizon
+	return out
+
+
 static func _clip(a: Vector2, b: Vector2, r: Rect2) -> Array:
 	var t0 := 0.0
 	var t1 := 1.0
