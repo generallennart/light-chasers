@@ -229,22 +229,19 @@ func _build() -> void:
 
 
 func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
-	var mats := {}
 	for r in s.rocks:
 		var world: Vector3 = s.offset + r[0]
 		arena.rocks.append([world, r[1]])
 		arena.rock_info.append({"system": s.id, "material": r[2], "amount": r[3], "max_amount": r[3],
 			"size": r[4], "pocket": r[5], "kind": "rock"})
-		var node: MeshInstance3D = null
+		var node: Node3D = null
 		if not headless:
-			node = MeshInstance3D.new()
-			node.mesh = _rock_mesh()
-			node.scale = Vector3.ONE * r[1]
+			# Sculpted rock models (art), each one different: variant, turn and
+			# tint come from its position; Lumen/exotics carry crystals.
+			var rs := int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
+			var tint: Color = Color("6f6860").lerp(MAT_TINT.get(r[2], Color("6d6258")), 0.3)
+			node = WorldArt.rock(r[1], rs, tint, r[2] in ["lumen", "exotics"])
 			node.position = s.offset + r[0]
-			node.rotation = Vector3(fmod(r[0].x, TAU), fmod(r[0].z, TAU), 0)
-			if not mats.has(r[2]):
-				mats[r[2]] = _rock_material(r[2])
-			node.material_override = mats[r[2]]
 			root.add_child(node)
 		arena.rock_nodes.append(node)
 	# Planets block flight and shots like huge rocks, but hold nothing.
@@ -314,12 +311,11 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		beam.add_child(warn)
 		root.add_child(beam)
 		_pulsar_nodes[s.id] = beam
-	# Planets: big matte spheres with a soft rim.
+	# Planets
 	for p in s.planets:
-		var prng := RandomNumberGenerator.new()
-		prng.seed = p[2]
-		var col := Color.from_hsv(prng.randf(), prng.randf_range(0.1, 0.3), prng.randf_range(0.25, 0.45))
-		var pl := _sphere(p[1], col, 0.0)
+		# Real worlds (art): gas giants, rocky, ice, lava; air and rings.
+		var to_star: Vector3 = -(p[0] as Vector3).normalized() if (p[0] as Vector3).length() > 1.0 else Vector3.UP
+		var pl := WorldArt.planet(p[1], p[2], to_star)
 		pl.position = p[0]
 		root.add_child(pl)
 	# Gas clouds: soft amber volumes (Volatiles).
@@ -327,6 +323,10 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var cloud := _sphere(g[1], Color(0.48, 0.35, 0.19, 0.10), 0.2, true)
 		cloud.position = g[0]
 		root.add_child(cloud)
+	# Meteor fields: a drifting swarm of small rocks in a faint dust haze,
+	# named, so they read as a place to avoid (or to cross on purpose).
+	for f in s.get("storms", []):
+		root.add_child(_storm_node(f, s.id))
 	# Jump points: a ring facing outward with the destination's name.
 	for to in s.links:
 		var jp: Vector3 = s.jumps[to]
@@ -381,6 +381,26 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		c.modulate = Color(0.6, 0.75, 1.0, 0.5)
 		c.position = d[1] * (Gen.RADIUS + 300.0)
 		root.add_child(c)
+
+
+func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
+	var n := Node3D.new()
+	n.position = f.pos
+	n.set_meta("spin", 0.01 + 0.01 * fmod(f.radius, 3.0))
+	n.add_to_group("meteor_fields")
+	var r: float = f.radius
+	# Art's sculpted rocks and dust haze (WorldArt, branch art-galaxy).
+	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)])))
+	var lbl := Label3D.new()
+	lbl.text = "METEOR FIELD"
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0011
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.modulate = Color("e0b080")
+	lbl.outline_size = 8
+	lbl.position = Vector3(0, r * 0.4, 0)
+	n.add_child(lbl)
+	return n
 
 
 func _plane_grid() -> MeshInstance3D:
@@ -507,6 +527,8 @@ func _process(delta: float) -> void:
 		var dir: Vector3 = cam.global_position - star
 		if dir.length() > 1.0:
 			_sun.look_at_from_position(Vector3.ZERO, dir.normalized() + Vector3(0, 0.0001, 0), Vector3.UP)
+	for n in get_tree().get_nodes_in_group("meteor_fields"):
+		n.rotation.y += float(n.get_meta("spin", 0.01)) * delta
 	for k in _pulsar_nodes:
 		_pulsar_nodes[k].rotation.y = -TAU * fmod((arena.match_rules.clock if arena.match_rules else 0.0) / PULSAR_PERIOD, 1.0)
 
@@ -760,6 +782,51 @@ func _jump_flash(a: Vector3, b: Vector3) -> void:
 		arena._flash(b, Color("9fd8ff"), 40.0, 0.8)
 
 
+# --- Meteor fields ----------------------------------------------------------------
+# G 2026-12-10: fields like FTL, "constantly bombarded, lightly shielded ships
+# massively endangered", clearly different from single asteroids. Every ship
+# inside a field draws rocks at random moments (mean rate per minute from the
+# field; bigger hulls a bit more), flying in along the field's drift. They are
+# real shots of nobody's team: shields take them, point defence pops them.
+const METEOR_LEAD := 330.0         # metres out they appear
+var _meteor_t: Dictionary = {}     # ship_id -> seconds to the next rock
+
+
+## The meteor field at a world position, or {}.
+func storm_at(pos: Vector3) -> Dictionary:
+	var st := system(system_of(pos))
+	var local: Vector3 = pos - st.offset
+	for f in st.get("storms", []):
+		if local.distance_to(f.pos) < f.radius:
+			return f
+	return {}
+
+
+func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
+	var field := {}
+	for f in st.get("storms", []):
+		if local.distance_to(f.pos) < f.radius:
+			field = f
+			break
+	if field.is_empty():
+		_meteor_t.erase(s.ship_id)
+		return
+	var gap: float = 60.0 / (float(field.rate) * clampf(s.radius / 12.0, 1.0, 2.5))
+	var t: float = _meteor_t.get(s.ship_id, randf() * gap) - delta
+	if t > 0.0:
+		_meteor_t[s.ship_id] = t
+		return
+	_meteor_t[s.ship_id] = -log(maxf(randf(), 0.02)) * gap
+	var w: Dictionary = Defs.WEAPONS.meteor
+	var spd: float = Clarity.speed(w)
+	var flow := Vector3(cos(field.drift), randf_range(-0.25, 0.25), sin(field.drift)).normalized()
+	var side := flow.cross(Vector3.UP).normalized()
+	var from: Vector3 = s.global_position - flow * METEOR_LEAD + side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-60.0, 60.0), 0)
+	var flight := METEOR_LEAD / spd
+	var aim: Vector3 = s.global_position + s.velocity * flight + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * s.radius * 0.8
+	arena.fire_hazard("meteor", from, (aim - from).normalized() * spd, s.ship_id)
+
+
 ## Black hole: pull toward the centre, lost past the edge. Pulsar: the
 ## sweeping beam empties shields (ion) of ships it crosses.
 func _step_hazards(delta: float) -> void:
@@ -770,6 +837,7 @@ func _step_hazards(delta: float) -> void:
 		var sys := system_of(s.global_position)
 		var st := system(sys)
 		var local: Vector3 = s.global_position - st.offset
+		_step_storm(s, st, local, delta)
 		if st.type == "blackhole":
 			var d := local.length()
 			if d < BLACKHOLE_EDGE:
