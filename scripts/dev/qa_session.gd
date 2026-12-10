@@ -870,7 +870,7 @@ func _run() -> void:
 			qa("respawned", {"ship": ship().display_name() if ship() else ""})
 			continue
 		var e0 := _enemies().size()
-		if travel_only and arena.galaxy != null:
+		if travel_only and arena.galaxy != null and (ship() == null or ShipSystems.can_jump_size(ship()) == ""):
 			await phase_travel(qa_secs - now_s())
 			continue
 		# Travel on when nothing is near, or when what is "near" could not be
