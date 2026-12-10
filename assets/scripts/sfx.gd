@@ -31,7 +31,7 @@ const MIX := {
 	# v4: every part family breaks with its own sound; ship deaths in beats.
 	"break_hull": [-2.0, 100.0], "break_armor": [-2.0, 110.0], "break_weapon": [-2.0, 100.0], "break_thruster": [-2.0, 100.0],
 	"break_shield": [-2.0, 100.0], "break_storage": [-2.0, 90.0], "break_machine": [-3.0, 90.0],
-	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [2.0, 400.0], "death_bam_l": [4.0, 700.0],
+	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [3.0, 400.0], "death_bam_l": [7.0, 700.0],
 	"death_wave": [0.0, 400.0],
 }
 ## Master switch (e.g. for screenshots and bots).
@@ -44,6 +44,8 @@ const INSIDE := ["door", "door_close", "hatch", "footstep_metal", "fire_loop", "
 	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop"]
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
+## The ship-death BAM gets its own bus so everything else can duck under it.
+const BUS_BIG := "SfxBig"
 static var _inside := false
 static var _rumble_ms := 0
 static var _alert_ms: Dictionary = {}
@@ -63,14 +65,18 @@ static func _ok() -> bool:
 static func _buses() -> void:
 	if AudioServer.get_bus_index(BUS_OUT) != -1:
 		return
-	for name in [BUS_OUT, BUS_IN]:
+	for name in [BUS_OUT, BUS_IN, BUS_BIG]:
 		var i := AudioServer.bus_count
 		AudioServer.add_bus(i)
 		AudioServer.set_bus_name(i, name)
 		AudioServer.set_bus_send(i, "Master")
-	var lp := AudioEffectLowPassFilter.new()
-	lp.cutoff_hz = 20000.0
-	AudioServer.add_bus_effect(AudioServer.get_bus_index(BUS_OUT), lp)
+	for name in [BUS_OUT, BUS_BIG]:
+		var lp := AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = 20000.0
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(name), lp)
+	# Duck stage on the outside and inside buses (Sfx.duck).
+	for name in [BUS_OUT, BUS_IN]:
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(name), AudioEffectAmplify.new())
 	# A limiter on Master: a 10-gun volley or three blasts at once get louder
 	# without crackling (G: weight, never distortion).
 	var lim := AudioEffectHardLimiter.new()
@@ -86,10 +92,32 @@ static func set_inside(on: bool) -> void:
 		return
 	_inside = on
 	_buses()
-	var b := AudioServer.get_bus_index(BUS_OUT)
-	var lp := AudioServer.get_bus_effect(b, 0) as AudioEffectLowPassFilter
-	lp.cutoff_hz = lerpf(20000.0, 650.0, muffle) if on else 20000.0
-	AudioServer.set_bus_volume_db(b, -7.0 * muffle if on else 0.0)
+	for bus in [BUS_OUT, BUS_BIG]:
+		var b := AudioServer.get_bus_index(bus)
+		var lp := AudioServer.get_bus_effect(b, 0) as AudioEffectLowPassFilter
+		lp.cutoff_hz = lerpf(20000.0, 650.0, muffle) if on else 20000.0
+		AudioServer.set_bus_volume_db(b, -7.0 * muffle if on else 0.0)
+
+
+## Everything but the BAM bus dips by db, holds, then recovers (a ship
+## breaking owns the mix for a moment).
+static func duck(db: float, hold: float, release: float) -> void:
+	var root := _root()
+	if root == null:
+		return
+	var amps: Array = []
+	for bus in [BUS_OUT, BUS_IN]:
+		var b := AudioServer.get_bus_index(bus)
+		var fx := AudioServer.get_bus_effect(b, AudioServer.get_bus_effect_count(b) - 1)
+		if fx is AudioEffectAmplify:
+			amps.append(fx)
+	var set_db := func(v: float):
+		for a in amps:
+			a.volume_db = v
+	var tw := root.create_tween()
+	tw.tween_method(set_db, 0.0, db, 0.04)
+	tw.tween_interval(hold)
+	tw.tween_method(set_db, db, 0.0, release)
 
 
 ## One take of a sound. Library sounds come in takes (name.wav, name~2.wav,
@@ -149,11 +177,11 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing).size()
 	p.volume_db = m[0] + volume_db - 2.5 * log(1.0 + busy) / log(2.0)   # same-sound pile-up ducks
 	p.unit_size = m[1]
-	p.max_db = 3.0
+	p.max_db = 3.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap; the BAMs keep their size steps
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
-	p.bus = BUS_IN if name in INSIDE else BUS_OUT
+	p.bus = BUS_IN if name in INSIDE else (BUS_BIG if name.begins_with("death_bam") else BUS_OUT)
 	root.add_child(p)
 	p.global_position = pos
 	p.finished.connect(p.queue_free)
@@ -272,14 +300,18 @@ static func ship_death(pops: Array, heart: Vector3, chain_time: float, stakes: f
 		var c := play("death_crumble", heart, clampf(-7.0 + stakes * 3.0, -7.0, 1.0), 0.04)
 		if c:
 			var tw := c.create_tween()
-			tw.tween_interval(maxf(chain_time - 0.12, 0.0))
+			tw.tween_interval(maxf(chain_time - 0.05, 0.0))
 			tw.tween_property(c, "volume_db", -50.0, 0.3)
 			tw.tween_callback(c.queue_free)
 	var size := "s" if stakes < 0.5 else ("m" if stakes < 1.6 else "l")
 	var bam := func():
 		play("death_bam_" + size, heart, 0.0, 0.03)
+		if size != "s":
+			duck(-5.0 if size == "m" else -9.0, 0.5 + 0.3 * stakes, 1.2 + 0.4 * stakes)
 		play("death_wave", heart, clampf(-7.0 + stakes * 3.0, -7.0, 3.0), 0.05)
-	tree.create_timer(chain_time).timeout.connect(bam)
+	# The flash builds over its first frames: the BAM lands just after the
+	# picture starts to brighten, never before it (vision: 13-83 ms lead).
+	tree.create_timer(chain_time + 0.02 + 0.01 * stakes).timeout.connect(bam)
 
 
 ## Inside your ship: a hit or a blast outside comes through the hull as a
