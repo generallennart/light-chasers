@@ -228,8 +228,11 @@ func _lock_solve(role: String) -> void:
 		await until(func():
 			aim_step(_mark(role))
 			var to = _mark(role)
-			return to == null or (-s.global_basis.z).angle_to((to as Vector3) - s.global_position) < 0.08, 8.0)
+			return to == null or ctl().pilot_heading().angle_to((to as Vector3) - s.global_position) < 0.06, 14.0)
 		await click(MOUSE_BUTTON_RIGHT)
 		await wait(0.5)
 		if _locked_on(role):
 			return
+		var to2 = _mark(role)
+		print("[tutorial] lock try %d on %s failed: locked=%s target=%s angle=%s" % [attempt, role, ctl().pilot_locked(), s.target_id,
+			(-s.global_basis.z).angle_to((to2 as Vector3) - s.global_position) if to2 != null else -1.0])

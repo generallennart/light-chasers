@@ -413,6 +413,10 @@ func _process(delta: float) -> void:
 		w = clampf(right - 24.0, 360.0, CARD_W)
 		_card.size = Vector2(w, 0)
 		_card.position = Vector2(12.0, y)
+	# Clarity keeps its own HUD clear of the card.
+	if _card.visible:
+		Clarity.top_card = _card.get_global_rect()
+		Clarity.top_card_frame = Engine.get_process_frames()
 	# The game's own notices (pings, scouting, lock lost) go under the card.
 	if ctl and ctl.get("_notice") and _card.visible:
 		ctl._notice.offset_top = maxf(ctl._notice.offset_top, _card.position.y + _card.size.y + 10.0)

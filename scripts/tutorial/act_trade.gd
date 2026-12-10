@@ -139,11 +139,22 @@ func _press(row_label: String, what: String) -> void:
 		return
 	for n in h.find_children("*", "Button", true, false):
 		var b := n as Button
-		var row := b.get_parent()
-		if b.text.begins_with(what) and row and row.get_child_count() > 0 and row.get_child(0) is Label \
-				and (row.get_child(0) as Label).text.begins_with(row_label + "  "):
+		if b.text.begins_with(what) and _row_name(b).to_lower() == row_label.to_lower():
 			b.pressed.emit()
 			return
+
+
+## The goods name on a button's row: the panel is a grid (name first in each
+## row of `columns` cells); older panels used one HBox per row.
+func _row_name(b: Button) -> String:
+	var row := b.get_parent()
+	if row is GridContainer:
+		var cols: int = (row as GridContainer).columns
+		var first: Node = row.get_child(b.get_index() - b.get_index() % cols)
+		return (first as Label).text.strip_edges() if first is Label else ""
+	if row and row.get_child_count() > 0 and row.get_child(0) is Label:
+		return (row.get_child(0) as Label).text.strip_edges().get_slice("  ", 0)
+	return ""
 
 
 ## While trading, the panel moves to the left so the card fits beside it.
