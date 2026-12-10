@@ -590,11 +590,17 @@ func _refresh_panel() -> void:
 			if not arena.seat_taken(id, seat):
 				free_seat = seat
 				break
-		if free_seat == "" or (me.get("ship", 0) == id):
+		if me.get("ship", 0) == id or me.get("walk", 0) == id:
 			continue
-		var b := Button.new()
 		var parked: bool = id in view.snap.get("parked", [])
-		b.text = ("Take spare %s (pilot)" if parked else "Join %s as %s") % ([s.design.name] if parked else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)])
+		if free_seat == "":
+			if parked:
+				continue
+			# Every seat taken: come aboard as crew on foot (G: an extra
+			# player is never a downside).
+			free_seat = "crew"
+		var b := Button.new()
+		b.text = ("Take spare %s (pilot)" if parked else ("Join %s as crew on foot (repair, carry, board, scavenge)" if free_seat == "crew" else "Join %s as %s")) % ([s.design.name] if parked else ([s.design.name] if free_seat == "crew" else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var seat_to := free_seat
 		b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))

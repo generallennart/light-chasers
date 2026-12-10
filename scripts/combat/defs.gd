@@ -458,6 +458,9 @@ const BOT_REFUEL_RATE := 1.5     # ships with no human crew refuel on their own
 const CREW_HP := 100.0
 ## Damage to each crew member standing in a part that is hit (G 2026-12-10, FTL). PROVISIONAL.
 const CREW_IMPACT_DAMAGE := 15.0
+## G 2026-12-10: lost parts cannot be repaired mid battle. "Mid battle" =
+## hit or fired within this many seconds. PROVISIONAL number.
+const REBUILD_CALM_SECS := 20.0
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships

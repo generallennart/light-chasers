@@ -180,7 +180,63 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			_health(Vector2(p.x, y), dmg)
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
+	elif not carrying and holding == "" and action.is_empty():
+		_next_job(s, cam, low_any, pulse, reach)
 	_key_brackets(s, cam)
+
+
+## G's ninth belief: a first-timer on foot sees one useful thing to do from
+## the screen alone. Empty-handed and idle: one arrow to the most useful
+## job on board: a fire, a broken system, a battery run, a free station.
+func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
+	var here: Vector3 = controller._walk_pos
+	var fix := Keybinds.label("fix")
+	var layout: Dictionary = Interior.tiles(s)
+	var pick := -1
+	var word := ""
+	var best_d := INF
+	# 1. Fires.
+	for t: Vector3i in s.fires:
+		var col: Array = layout.get(t, [])
+		var d := Interior.tile_center(t).distance_to(here)
+		if not col.is_empty() and d < best_d and (reach.is_empty() or reach.has(t)):
+			best_d = d
+			pick = col[0]
+			word = "FIRE: hold %s" % fix
+	# 2. Broken systems you can fix now.
+	if pick < 0:
+		for i in s.types.size():
+			if s.hp[i] > 0.0 or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) == "hull" or not _can_reach(s, i, reach):
+				continue
+			if s.part_gone(i) and s.battle_left > 0.0:
+				continue
+			var d := Interior.tile_center(s.cells[i]).distance_to(here)
+			if d < best_d:
+				best_d = d
+				pick = i
+				word = "BROKEN: hold %s" % fix
+	# 3. Systems running low: fetch a battery at the reactor.
+	if pick < 0 and low_any:
+		for i in s.types.size():
+			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach):
+				var d := Interior.tile_center(s.cells[i]).distance_to(here)
+				if d < best_d:
+					best_d = d
+					pick = i
+					word = "TAKE A BATTERY: %s" % Keybinds.label("use")
+	# 4. A free station.
+	if pick < 0:
+		for i in s.types.size():
+			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
+			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach):
+				continue
+			var d := Interior.tile_center(s.cells[i]).distance_to(here)
+			if d < best_d:
+				best_d = d
+				pick = i
+				word = ("FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+	if pick >= 0:
+		_arrow_to(s, cam, pick, word, pulse)
 
 
 func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:

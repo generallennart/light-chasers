@@ -520,6 +520,14 @@ func _seat_anywhere(peer: int) -> bool:
 			var c: Vector3i = s.cells[s.types.find("clone")]
 			_put_on_foot(peer, id, Interior.tile_center(Interior.nearest_walkable(s, Vector3i(c))))
 			return true
+	# No clone bay either (one-seat shuttles): aboard your own ship on foot
+	# all the same (G: an extra player is never a downside).
+	for id in order:
+		var s = ships[id]
+		if s.team == team and s.alive and not s.design.get("base", false):
+			var t := Interior.seat_tile(s, "helm")
+			_put_on_foot(peer, id, Interior.open_spot(s, t, Interior.tile_center(t)))
+			return true
 	return false
 
 
@@ -589,7 +597,17 @@ func request_seat(ship_id: int, seat: String) -> void:
 	if not crew.has(peer) or crew[peer].dead > 0.0:
 		return
 	var s = ships.get(ship_id)
-	if s == null or not s.alive or s.team != crew[peer].team or not seat in s.seats() or seat_taken(ship_id, seat):
+	if s == null or not s.alive or s.team != crew[peer].team:
+		return
+	if seat == "crew":
+		# G 2026-12-10: an extra player is never a downside. With every seat
+		# taken (a one-seat shuttle) you still come aboard on foot: repair,
+		# carry, board, or go out the hatch to scavenge.
+		var t := Interior.seat_tile(s, "helm")
+		_put_on_foot(peer, ship_id, Interior.open_spot(s, t, Interior.tile_center(t)))
+		_sync_crew.rpc(crew)
+		return
+	if not seat in s.seats() or seat_taken(ship_id, seat):
 		return
 	_put_in_seat(peer, ship_id, seat)
 	_sync_crew.rpc(crew)
@@ -3545,6 +3563,39 @@ func _run_crew_test() -> void:
 		own.set_module_hp(hull_i, own.max_hp[hull_i])
 		crew[1].dead = 0.0
 		crew[1].hp = Defs.CREW_HP
+	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
+	var lost_i := -1
+	for i in own.types.size():
+		if Defs.family(own.types[i]) == "thruster" and own.hp[i] > 0.0:
+			lost_i = i
+			break
+	if lost_i >= 0:
+		own.ghost[lost_i] = 1
+		own.lost[lost_i] = 1
+		own.set_module_hp(lost_i, 0.0)
+		own.last_hit = Time.get_ticks_msec() / 1000.0
+		own.assign_control()
+		own.heal_module(lost_i, 1000.0)
+		if own.hp[lost_i] > 0.0:
+			fails.append("a lost part was rebuilt mid battle")
+		own.last_hit = -100.0
+		own.last_fired = -100.0
+		own.assign_control()
+		own.heal_module(lost_i, 1000.0)
+		if own.hp[lost_i] <= 0.0 and Economy.current == null:
+			fails.append("a lost part could not be rebuilt after the battle")
+		own.ghost[lost_i] = 0
+		own.lost[lost_i] = 0
+		own.set_module_hp(lost_i, own.max_hp[lost_i])
+	# G: an extra player is never a downside: with every seat taken they
+	# still come aboard on foot.
+	var was_seat: String = crew[1].seat
+	var was_ship: int = crew[1].ship
+	request_seat(own.ship_id, "crew")
+	if crew[1].walk != own.ship_id or crew[1].seat != "" or not Interior.can_stand(own, avatar_pos[1][1]):
+		fails.append("joining as crew on foot did not put you aboard standing")
+	if was_seat != "":
+		_put_in_seat(1, was_ship, was_seat)
 	# Every preset: ladders climb both ways; F at a ladder foot never seats you
 	# on another deck (QA r4, Ranger).
 	for dn in DesignLib.names():
