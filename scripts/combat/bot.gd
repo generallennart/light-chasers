@@ -8,8 +8,8 @@ const ENGAGE_RANGE := 480.0
 ## ships). Inside the band they hold; outside it they close or open calmly.
 ## Vision 2026-12-10 (provisional): measured in ship LENGTHS, so a corvette
 ## duel is ~60-120 m and big ships stand further off. preferred_range().
-const PREFERRED_LENGTHS := 3.5
-const PREFERRED_MIN := 50.0
+const PREFERRED_LENGTHS := 2.25
+const PREFERRED_MIN := 40.0
 const PREFERRED_MAX := 400.0
 const BAND_SHARE := 0.18
 ## Flight School pirates stand this far off (fewer hits on a new player).
