@@ -2834,7 +2834,8 @@ func _refresh_decks() -> void:
 		for it in _issues:
 			if it.cells.any(func(q): return q is Vector3i and q.y == y):
 				probs += 1
-		b.text = (("+%d" % y) if y > 0 else ("0" if y == 0 else str(y))) + ("  !%d" % probs if probs > 0 and y != layer else "")
+		# Plain words, not a bare "!1" (QA builder-learn recheck).
+		b.text = (("+%d" % y) if y > 0 else ("0" if y == 0 else str(y))) + (": %s" % _count(probs, "mark") if probs > 0 and y != layer else "")
 		b.tooltip_text = "Deck %d%s%s" % [y, " (the crew deck)" if y == 0 else "", ("\n%d problem(s) marked on this deck" % probs) if probs > 0 else ""]
 
 
@@ -3115,19 +3116,30 @@ func _draw_editor_now() -> void:
 			var it: Dictionary = _issues[hi]
 			tips.append(["%d %s: %s" % [_issue_number(hi), it.tag, it.text], ERR if it.sev == DesignLib.STOP else WARN])
 		if not tips.is_empty():
-			var tw := minf(380.0, ed.size.x - 30.0)
+			var tw := minf(280.0, ed.size.x - 30.0)
 			var hs := []
 			var th := 8.0
 			for tp in tips:
 				var sz := font.get_multiline_string_size(tp[0], HORIZONTAL_ALIGNMENT_LEFT, tw, 13)
 				hs.append(sz.y)
 				th += sz.y + 4.0
+			# Beside the hovered part (or cell), never on top of it, so arrows
+			# and nozzles it describes stay visible (QA recheck).
 			var m := ed.get_local_mouse_position()
-			var pos := m + Vector2(18, 18)
+			var pr := Rect2(m, Vector2.ONE)
+			if _owner.has(_hover):
+				var ho: Vector3i = _owner[_hover]
+				pr = _cell_rect(ho, DesignLib.footprint(cells[ho][0], cells[ho][3]))
+			else:
+				pr = _cell_rect(_hover)
+			# Left of the part: the held part's own label sits to its right.
+			var pos := Vector2(pr.position.x - tw - 22.0, pr.position.y)
+			if pos.x < 4.0:
+				pos.x = pr.end.x + 10.0
 			if pos.x + tw + 16.0 > ed.size.x:
-				pos.x = m.x - tw - 24.0
-			if pos.y + th > ed.size.y - 40.0:
-				pos.y = m.y - th - 12.0
+				pos = Vector2(m.x - (tw + 12.0) * 0.5, pr.end.y + 8.0)
+				if pos.y + th > ed.size.y - 40.0:
+					pos.y = pr.position.y - th - 8.0
 			pos = pos.clamp(Vector2(4, 4), ed.size - Vector2(tw + 16.0, th + 4.0))
 			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.02, 0.03, 0.05, 0.92))
 			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.45, 0.65, 1.0, 0.5), false, 1.0)
@@ -3166,7 +3178,6 @@ func _draw_editor_now() -> void:
 	]
 	if not interior_view:
 		rows.remove_at(2)
-	rows.append(["deck", "!2 on a deck tab: marks there"])
 	var kw := 232.0
 	var kh := 12.0 + rows.size() * 21.0
 	# Never over the ship or its marks (QA builder-learn #5): top right, else
@@ -4260,23 +4271,32 @@ func _draw_issues() -> void:
 		# One badge per separate patch of marked cells, at its top-left cell.
 		var br := clampf(cs * 0.32, 8.0, 13.0)
 		var seen := {}
+		var labelled := false   # the tag once per problem, a badge per patch
 		for q0: Vector3i in on:
 			if seen.has(q0):
 				continue
 			var top := q0
+			var bottom := q0
 			var todo := [q0]
 			seen[q0] = true
 			while not todo.is_empty():
 				var t: Vector3i = todo.pop_back()
 				if t.z < top.z or (t.z == top.z and t.x < top.x):
 					top = t
+				if t.z > bottom.z or (t.z == bottom.z and t.x < bottom.x):
+					bottom = t
 				for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
 					if set.has(t + dv) and not seen.has(t + dv):
 						seen[t + dv] = true
 						todo.append(t + dv)
 			var bc := _cell_rect(top).position + Vector2(br * 0.3, br * 0.3)
+			# Under the Build School card: badge and tag go below the patch.
+			if bc.y - br < _hover_y() + 2.0:
+				var rb := _cell_rect(bottom)
+				bc = Vector2(rb.position.x + br * 0.3, rb.end.y + br + 3.0)
 			_badge(bc, stop, i + 1, br)
-			if cs >= 12.0:
+			if cs >= 12.0 and not labelled:
+				labelled = true
 				var fs := 12
 				var tp := bc + Vector2(br + 4, fs * 0.38)
 				_ed.draw_string_outline(font, tp, it.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
