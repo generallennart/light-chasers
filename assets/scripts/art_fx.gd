@@ -607,6 +607,7 @@ static func burn_piece(root: Node3D, size := 2.0, salvage := false) -> void:
 			g.material_overlay = mats[0]
 		else:
 			g.material_override = hot
+			g.material_overlay = null
 	if Clarity.damage_fx and not salvage:
 		sparks(root.get_parent(), root.global_position, 10, 14.0 * U, 0.5, Vector3.ZERO, 180.0, 0.7)
 		var em := CPUParticles3D.new()

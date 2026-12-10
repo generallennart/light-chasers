@@ -447,6 +447,7 @@ func _paint(i: int) -> void:
 		m.emission = Color(1.0, 0.3, 0.05)
 		m.emission_energy_multiplier = 0.15
 		m.next_pass = null
+		Art.set_damage(node, 1.0)
 		node.scale = Vector3.ONE * 0.5   # a charred stub: the part itself flew off (_shed_shard)
 		Art.set_wrecked(_parts[i], true)
 		return
@@ -475,6 +476,7 @@ func _paint(i: int) -> void:
 		return
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
+	Art.set_damage(node, frac)
 	m.next_pass = _outline
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true

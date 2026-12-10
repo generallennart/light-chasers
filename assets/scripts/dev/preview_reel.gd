@@ -217,3 +217,26 @@ func _clip_bolts() -> void:
 			var b := _part_pos(red, randi() % red.cells.size()) + Vector3(0, 1.0, 0)
 			var w: String = ["laser_m", "laser_l", "cannon_m"][v % 3]
 			fire(0.4 + v * 1.0 + g * 0.07, w, Color("fffbe8"), a, b, 160.0 if w == "cannon_m" else 220.0, hit)
+
+
+func _clip_damage() -> void:
+	# Escalating part damage: a third of the parts cracked, a sixth glowing,
+	# seen close, at fight distance and far (G: read who is winning).
+	length = 9.0
+	WorldArt.build(self, {"mood": "common", "seed": 5, "sun_dir": Vector3(0.4, 0.7, 0.5)})
+	red = _ship("Ranger", 1, Vector3(0, 0, 0), 90.0)
+	var rm := _mid(red)
+	for i in red.types.size():
+		var r := float(i * 7 % 6)
+		var f := 1.0
+		if r < 2.0:
+			f = 0.5
+		elif r < 3.0:
+			f = 0.18
+		red.hp[i] = red.max_hp[i] * f
+		red._paint(i)
+	cam_path = func(tt: float):
+		var dist: float = 18.0 if tt < 3.0 else (60.0 if tt < 6.0 else 160.0)
+		var a := deg_to_rad(30.0 + tt * 8.0)
+		cam.global_position = rm + Vector3(sin(a) * dist, dist * 0.35, cos(a) * dist)
+		cam.look_at(rm)
