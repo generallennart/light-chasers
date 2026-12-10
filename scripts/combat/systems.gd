@@ -250,7 +250,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [at])
-			_label(arena, at, "ION: %s OFF" % s.types[m].to_upper(), p)
+			_label(arena, at, "ION: %s OFF" % Clarity.part_name(s.types[m]).to_upper(), p)
 		"emp":
 			var c := _c(s, m)
 			for j in s.cells.size():
@@ -327,7 +327,7 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 	s.hacks = h
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	arena.sys_fx.rpc(Fx.HACK_ON, [at])
-	_label(arena, at, "HACKED: %s%s" % [s.types[m].to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
+	_label(arena, at, "HACKED: %s%s" % [Clarity.part_name(s.types[m]).to_upper(), (" +%d" % (cluster.size() - 1)) if cluster.size() > 1 else ""], p)
 	arena.log_event("hack", {"ship": s.display_name(), "system": s.types[m], "parts": cluster.size()})
 
 
@@ -414,7 +414,7 @@ static func _near_tile(local: Vector3, t: Vector3i) -> bool:
 static func work_label(s: Node, local: Vector3) -> String:
 	for k in s.hacks.keys():
 		if _near_tile(local, s.hacks[k][0]):
-			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d%%" % [s.types[s.hacks[k][3]].to_upper(), roundi(s.hacks[k][1] * 100)]
+			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d%%" % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
 	if s.array_heat > 30.0 or s.array_locked:
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):

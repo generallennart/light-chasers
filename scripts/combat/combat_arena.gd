@@ -1615,7 +1615,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 	s.target_id = target_id
 	s.target_module = module
 	var who := str(Net.players.get(peer, "Crew"))
-	var label: String = ("target %s %s" % [t.design.name, t.types[module]]) if module >= 0 else "target %s" % t.design.name
+	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
 	for p in crew:
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
@@ -2618,7 +2618,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var text := ""
 	match kind:
 		IMPACT_HULL:
-			var part: String = s.types[module].to_upper() if s and module >= 0 else "HULL"
+			var part: String = Clarity.part_name(s.types[module]).to_upper() if s and module >= 0 else "HULL"
 			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
 			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")

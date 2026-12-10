@@ -616,15 +616,15 @@ func _draw() -> void:
 				var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
 				var note := "click: fire   right click: declare for crew"
 				if covered:
-					note = "COVERED from where you are: hits %s first" % hover_ship.types[hit_tile].to_upper()
+					note = "COVERED from where you are: hits %s first" % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()
 				if hit_shield:
-					note = ("SHIELD facing you takes it first.  " if not covered else "SHIELD first, then %s.  " % hover_ship.types[hit_tile].to_upper()) + "Move around it or break the arc"
+					note = ("SHIELD facing you takes it first.  " if not covered else "SHIELD first, then %s.  " % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()) + "Move around it or break the arc"
 				# Keep the text inside the view: flip to the left side if needed.
 				var nw := font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 				var lx: float = p.x + r + 6.0
 				if lx + nw > _rects[i].end.x - 6.0:
 					lx = maxf(_rects[i].position.x + 6.0, p.x - r - 6.0 - nw)
-				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [hover_ship.types[hover_tile].to_upper(), roundi(frac * 100)], Color.WHITE, 18)
+				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
 				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
 	if controller.my().get("seat", "") == "helm":

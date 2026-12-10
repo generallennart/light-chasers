@@ -527,7 +527,7 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool) ->
 	match kind:
 		arena.IMPACT_HULL:
 			_batch.hits += 1
-			var part: String = s.types[module].to_upper() if s and module >= 0 else "HULL"
+			var part: String = Clarity.part_name(s.types[module]).to_upper() if s and module >= 0 else "HULL"
 			_batch.notes.append(("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part]))
 		arena.IMPACT_SHIELD:
 			_batch.hits += 1
@@ -617,5 +617,5 @@ func incoming_text() -> String:
 		counts[e[1]] = counts.get(e[1], 0) + 1
 	var parts := []
 	for w in counts:
-		parts.append("%d %s" % [counts[w], w])
+		parts.append("%d %s" % [counts[w], Clarity.part_name(str(w))])
 	return "INCOMING  %s   %.1f s" % ["  ".join(parts), incoming[0][0]]
