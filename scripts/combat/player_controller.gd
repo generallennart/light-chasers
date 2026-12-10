@@ -207,10 +207,6 @@ func _ready() -> void:
 	vb.arena = arena
 	layer.add_child(vb)
 	_volley_bar = vb
-	var stb := preload("res://scripts/clarity/strength_bar.gd").new()
-	stb.controller = self
-	stb.arena = arena
-	layer.add_child(stb)
 	layer.add_child.call_deferred(_help_overlay)   # last, so it draws on top
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
@@ -693,7 +689,7 @@ func _process(delta: float) -> void:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
-	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0 + Clarity.strength_h)   # clear of the store bar
+	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)   # clear of the store bar
 	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
 	# Kept between the left status block and the right column; long notices
 	# wrap instead of running under them.

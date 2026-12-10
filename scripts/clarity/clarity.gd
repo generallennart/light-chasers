@@ -108,10 +108,6 @@ static var view := View.AUTO
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
 static var fighting := false
-## Who-is-winning bar at the top centre in fights (strength_bar.gd).
-## PROVISIONAL (clarity's answer to G's clip 03 note), a knob until G rules.
-static var knob_strength_bar := false   # vision 2026-12-10: off until G answers
-static var strength_h := 0.0   # height it takes, so notices sit below it
 ## Marker health bars always, or only on Tab (vision default: Tab only).
 static var knob_health_always := false
 ## True while you walk inside a ship (set by the player controller).
@@ -267,6 +263,33 @@ static func health_bar(ci: CanvasItem, c: Vector2, w: float, f: float) -> void:
 
 
 ## A ship's fighting strength 0..1 (systems weigh more than hull), or -1.
+## G 2026-12-10: no who-is-winning bar; read it from the parts themselves.
 static func strength(s: Node) -> float:
-	var st: Vector2 = StrengthBar.ship_strength(s)
-	return st.x / st.y if st.y > 0.0 else -1.0
+	var cur := 0.0
+	var mx := 0.0
+	for i in s.hp.size():
+		if s.ghost[i]:
+			continue
+		var w := 1.0 if Defs.family(s.types[i]) in ["hull", "armor"] else 3.0
+		mx += w * s.max_hp[i]
+		if s.alive:
+			cur += w * clampf(s.hp[i], 0.0, s.max_hp[i])
+	return cur / mx if mx > 0.0 else -1.0
+
+
+## Cracks on a part near breaking: a shape cue on top of the colour ramp
+## (deutan/protan safe). n = 1..3 jagged lines through p, size k, fixed per
+## part (seed) so they do not flicker.
+static func cracks(ci: CanvasItem, p: Vector2, k: float, seed: int, n: int, col := Color.WHITE) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7919 + 13
+	for c in n:
+		var a := rng.randf() * TAU
+		var d := Vector2.from_angle(a)
+		var o := d.orthogonal()
+		var pts := PackedVector2Array()
+		for t in 5:
+			var u := lerpf(-1.0, 1.0, t / 4.0)
+			pts.append(p + d * u * k + o * rng.randf_range(-0.28, 0.28) * k)
+		ci.draw_polyline(pts, Color(0, 0, 0, 0.9), 3.5)
+		ci.draw_polyline(pts, col, 1.5)

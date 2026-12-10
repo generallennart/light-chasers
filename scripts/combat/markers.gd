@@ -54,8 +54,7 @@ func _draw() -> void:
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
 			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
-		var st: Vector2 = StrengthBar.ship_strength(s)
-		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, st.x / st.y if st.y > 0.0 else -1.0)
+		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
 	if my_ship:
