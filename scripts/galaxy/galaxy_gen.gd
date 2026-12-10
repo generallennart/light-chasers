@@ -865,6 +865,22 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 			f.radius = 1600.0
 			f.kill = 150.0
 			f.pos = line_pos(f.motion, 0.0)
+		"wandering_bh", "rogue_planet":
+			# G: rare wanderers. A stellar-mass black hole or a world flung
+			# out of its own system, crossing this one on a straight line.
+			var d := rng.randf_range(maxf(reach + 3000.0, 6000.0), 14000.0 * _k(s))
+			var a := rng.randf_range(0, TAU)
+			var normal := Vector3(cos(a), 0, sin(a))
+			var span := 2.0 * sqrt(maxf(1.0, (19500.0 * _k(s)) ** 2 - d * d))
+			f.motion = {"line": true, "p0": normal * d + Vector3(0, rng.randf_range(-150, 150), 0), "dir": normal.cross(Vector3.UP).normalized(),
+				"speed": rng.randf_range(6.0, 12.0), "span": span, "ph": rng.randf() * span}
+			if kind == "wandering_bh":
+				f.radius = 5000.0   # where its pull is felt
+				f.kill = 450.0
+			else:
+				f.radius = rng.randf_range(700.0, 1400.0)
+				f.seed = rng.randi()
+			f.pos = line_pos(f.motion, 0.0)
 		_:
 			return
 	s.features.append(f)
@@ -1161,6 +1177,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		hazards.append(["Accretion disc", "Burns in the plane out to %.1f km; skimmers get Exotics." % (st.heat / 1000.0)])
 	elif st.kind == "white_hole":
 		hazards.append(["Core", "Instant death within %.1f km." % (st.kill / 1000.0)])
+	var base_hazards := hazards.size()   # star-level ones, shown before a system is scouted
 	for e in t.effects:
 		hazards.append([ST.EFFECTS[e].name, ST.EFFECTS[e].line])
 	if s.has("devour_at"):
@@ -1211,7 +1228,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if ST.RARE_MATTER.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": str(t.tldr), "level": lv, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	return {"tldr": str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
 		"type_name": str(t.name), "desc": str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,

@@ -398,7 +398,7 @@ const META := {
 	"flare": [3, "common", 14], "wolf_rayet": [3, "uncommon", 24], "nebula": [3, "uncommon", 22],
 	"planetary_nebula": [3, "uncommon", 22], "blue_giant": [3, "uncommon", 34], "tzo": [3, "very_rare", 55],
 	"boson": [3, "very_rare", 18], "cataclysmic": [3, "uncommon", 18],
-	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [4, "uncommon", 20],
+	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [3, "uncommon", 20],
 	"white_hole": [4, "legendary", 18], "lbv": [4, "rare", 45], "microquasar": [4, "rare", 22],
 	"black_widow": [4, "rare", 18], "devourer": [4, "rare", 20], "binary_bh": [4, "very_rare", 22],
 	"strange": [5, "very_rare", 14], "merging_bh": [5, "very_rare", 22], "colliding_wind": [5, "rare", 30],
@@ -412,17 +412,44 @@ const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "PLAYABLE", "VERY DANGEROUS", "
 ## Start help for teams whose home is a rougher system (G, 2026-12-10):
 ## [extra starting money share, extra spare ships, neighbours scouted].
 ## Money alone does not fix every home: a dark or empty home gets spares
-## or scouting too. Lobby knob "home_boost" scales all of it.
+## or scouting too. Lobby knob "home_boost" scales all of it. G (third
+## review): rather more than less; flagged for playtesting.
 const HOME_HELP := {
-	"common": [0.0, 0, false], "rich": [0.0, 0, false], "red_dwarf": [0.1, 0, false],
-	"quiet_nebula": [0.35, 0, true], "binary": [0.05, 0, false], "red_giant": [0.1, 0, false],
-	"brown_dwarf": [0.3, 0, false], "wide_binary": [0.15, 0, false], "dwarf": [0.35, 1, false],
-	"shattered": [0.25, 1, false], "cepheid": [0.3, 0, false], "carbon_star": [0.3, 0, true],
-	"protoplanetary": [0.2, 1, false], "rogue": [0.45, 0, true],
-	"flare": [0.5, 1, false], "wolf_rayet": [0.5, 1, false], "nebula": [0.45, 0, true],
-	"planetary_nebula": [0.55, 1, false], "blue_giant": [0.6, 1, false], "tzo": [0.6, 1, true],
-	"boson": [0.5, 0, true], "cataclysmic": [0.65, 1, false],
+	"common": [0.0, 0, false], "rich": [0.0, 0, false], "red_dwarf": [0.15, 0, false],
+	"quiet_nebula": [0.5, 0, true], "binary": [0.1, 0, false], "red_giant": [0.15, 0, false],
+	"brown_dwarf": [0.45, 0, false], "wide_binary": [0.2, 0, false], "dwarf": [0.5, 1, false],
+	"shattered": [0.4, 1, false], "cepheid": [0.45, 0, false], "carbon_star": [0.45, 0, true],
+	"protoplanetary": [0.3, 1, false], "rogue": [0.7, 0, true],
+	"flare": [0.75, 1, false], "wolf_rayet": [0.75, 1, false], "nebula": [0.7, 0, true],
+	"planetary_nebula": [0.8, 1, false], "blue_giant": [0.9, 1, false], "tzo": [0.9, 1, true],
+	"boson": [0.75, 0, true], "cataclysmic": [1.0, 1, false],
 }
+
+
+## G (third review): fewer things to name and read. Look-alike types share
+## one family name and a short note until a team has scouted the system;
+## the exact kind and its full notes show once explored.
+const FAMILIES := {
+	"black_hole": {"name": "Black hole", "types": ["blackhole", "microquasar", "devourer", "lone_bh"],
+		"tldr": {3: "Pull and slow time; scout to learn more", 4: "A black hole up to something worse: scout it", 5: "Nothing escapes: never enter"},
+		"desc": "A black hole: gravity pulls you in, time runs slow near it and past its pale ring nothing comes back. What else it is doing shows once a ship of yours has scouted it."},
+	"neutron_star": {"name": "Neutron star", "types": ["pulsar", "magnetar", "black_widow"],
+		"tldr": {4: "Dead star, deadly tricks: scout it"},
+		"desc": "The crushed core of a dead star, a city-sized ball of neutrons. They sweep beams, shake ships with quakes or blow winds; which one this is shows once scouted."},
+	"white_dwarf": {"name": "White dwarf", "types": ["dwarf", "cataclysmic"],
+		"tldr": {2: "Cold dim star; scout to learn more", 3: "Dim star with a partner: scout it"},
+		"desc": "The cooling core of a sun-like star. Some sit quietly; some feed on a partner and erupt. Scout it to know which."},
+	"nebula": {"name": "Nebula", "types": ["quiet_nebula", "nebula", "planetary_nebula"],
+		"tldr": {1: "Calm glowing gas", 3: "Glowing gas, dangerous inside: scout it"},
+		"desc": "A cloud of glowing gas. Some are empty and calm; some hide a newborn or dying star. Scout it to know which."},
+}
+
+
+static func family_of(type: String) -> String:
+	for f in FAMILIES:
+		if type in FAMILIES[f].types:
+			return f
+	return ""
 
 
 static func home_help(type: String) -> Array:
@@ -448,7 +475,7 @@ static func radius_m(type: String) -> float:
 
 ## May a team start here? Levels 1-3, not the rarest kinds, not the ruins.
 static func home_ok(type: String) -> bool:
-	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"]
+	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole"
 
 
 const ROCK_KINDS := {
@@ -497,6 +524,8 @@ const FEATURES := {
 	"lagrange":        {"name": "Trojan asteroids", "line": "Rich fields gathered in a calm Lagrange point."},
 	"dyson_plates":    {"name": "Dyson swarm plates", "line": "Huge shell plates: safe cover and salvage. Builder unknown."},
 	"gas_flash":       {"name": "Accretion outbursts", "line": "The protostar flares (FU Orionis events) and heats a gas cloud until it ignites ships inside."},
+	"wandering_bh":    {"name": "Wandering black hole", "line": "A star-mass black hole drifting through on its own (real: OGLE-2011-BLG-0462): strong pull, lost within 450 m."},
+	"rogue_planet":    {"name": "Rogue planet", "line": "A world thrown out of its own system, crossing this one in a straight line: it pulls, and it crashes into what it meets."},
 	"primordial_bh":   {"name": "Primordial black hole", "line": "Hypothetical asteroid-mass black hole from the Big Bang, wandering through: pulls hard, kills at 150 m."},
 	"companion":       {"name": "Companion star", "line": "A star being eaten: its gas streams into the compact star; rich skimming, lethal close in."},
 	"consumed":        {"name": "Doomed world", "line": "Spiralling into the hole; it will be torn apart during the match and scatter debris."},
@@ -554,7 +583,7 @@ const EFFECTS := {
 }
 
 ## Roll pool for one extra surprise feature in neutral systems (overload).
-const EXTRA_POOL := {"dyson_plates": 1, "derelict": 2, "ion_storm": 6, "dust": 3, "comet": 3, "antimatter": 3, "dark_knot": 2, "radiation": 2, "nebula_dark": 2, "nebula_ion": 2, "cosmic_string": 1}
+const EXTRA_POOL := {"wandering_bh": 0.5, "rogue_planet": 1, "dyson_plates": 1, "derelict": 2, "ion_storm": 6, "dust": 3, "comet": 3, "antimatter": 3, "dark_knot": 2, "radiation": 2, "nebula_dark": 2, "nebula_ion": 2, "cosmic_string": 1}
 
 
 ## Words for the tooltip.

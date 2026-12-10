@@ -147,6 +147,8 @@ func setup() -> void:
 				list.append([s.offset + f.pos, f.radius, "body", "antimatter", s.id, {"feature": fi}])
 			elif f.kind == "comet":
 				list.append([s.offset + f.pos, f.radius, "body", "comet", s.id, {"feature": fi}])
+			elif f.kind == "rogue_planet":
+				list.append([s.offset + f.pos, f.radius, "body", "rogue", s.id, {"feature": fi}])
 			elif f.kind == "companion":
 				list.append([s.offset + f.pos, f.radius, "body", "star", s.id, {"feature": fi, "companion": true}])
 		_body_by_sys[s.id] = list
@@ -216,7 +218,7 @@ func _move(t: float) -> void:
 					b[1] = 0.0
 			elif b[3] == "star" and b[5].has("binary"):
 				b[0] = s.offset + Gen.binary_pos(s, t)[b[5].binary]
-			elif b[3] == "comet":
+			elif b[3] == "comet" or b[3] == "rogue":
 				b[0] = s.offset + Gen.feature_pos(s.features[b[5].feature], t)
 			elif b[3] == "planet":
 				var p: Array = s.planets[b[5].planet]
@@ -564,15 +566,17 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			if pd < float(p[1]) * ATMO and pd > float(p[1]):
 				ship.velocity *= 1.0 - 0.25 * delta
 	for f in s.features:
-		if f.kind == "primordial_bh":
+		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
 			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
 			var d2 := to2.length()
 			if d2 < float(f.kill) + ship.radius * 0.5:
 				_fx.rpc(8, ship.global_position, Vector3(ship.ship_id, f.kill, 0))
-				_destroy(ship, "fell into a primordial black hole", "lost_in_pbh")
+				_destroy(ship, "fell into a %s" % ("primordial black hole" if f.kind == "primordial_bh" else "wandering black hole"), "lost_in_pbh")
 				return
 			if d2 < f.radius:
-				ship.velocity += to2 / d2 * minf(PBH_PULL * (150.0 / d2) ** 2, 60.0) * delta
+				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
+		if f.kind == "rogue_planet" and not _anchored(ship):
+			_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
 		if f.kind == "dark_knot":
 			var to: Vector3 = f.pos - local
 			var dk := to.length()
@@ -1038,7 +1042,7 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 	# the nose, 35 m/s wrecks the ship.
 	var per := (into - CRASH_SAFE) * CRASH_DAMAGE
 	var count := clampi(int(ship.types.size() * clampf(into / 60.0, 0.08, 0.65)), 2, 120)
-	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate"}.get(b[3], b[3]), roundi(into)])
+	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet"}.get(b[3], b[3]), roundi(into)])
 	arena.log_event("world_crash", {"ship": ship.display_name(), "team": ship.team, "speed": snappedf(into, 0.1), "parts": count})
 	_hit_facing(ship, contact, count, per)
 	_fx.rpc(2, contact, n)

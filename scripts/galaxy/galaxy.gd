@@ -179,12 +179,35 @@ func type_name(sys: int, for_team: int) -> String:
 	# Everyone sees a devourer become a lone black hole (G).
 	if phenomena and phenomena.devoured(system(sys)):
 		return Gen.TYPES.lone_bh.name + " (was: %s)" % Gen.TYPES[system(sys).type].name
+	var fam := SystemTypes.family_of(system(sys).type)
+	if fam != "" and for_team >= 0 and not is_known(for_team, sys):
+		return SystemTypes.FAMILIES[fam].name
 	return Gen.TYPES[system(sys).type].name
 
 
 ## The system's notes (tooltip): GalaxyGen._info.
 func info(sys: int) -> Dictionary:
 	return system(sys).get("info", {})
+
+
+## The notes as a team sees them: look-alike types (SystemTypes.FAMILIES)
+## show their family's short note until the team has scouted the system.
+func notes(sys: int, team: int) -> Dictionary:
+	var inf: Dictionary = info(sys)
+	var s := system(sys)
+	var fam := SystemTypes.family_of(s.type)
+	if inf.is_empty() or fam == "" or team < 0 or is_known(team, sys) or is_lone_hole(sys):
+		return inf
+	var f: Dictionary = SystemTypes.FAMILIES[fam]
+	var out := inf.duplicate()
+	out.type_name = f.name
+	out.tldr = f.tldr.get(int(inf.level), "Scout it to learn more")
+	out.desc = f.desc
+	out.real = ""
+	out.hazards = (inf.hazards as Array).slice(0, int(inf.get("base_hazards", 0))) + [["More", "Scout this system to learn what else happens here."]]
+	out.features = []
+	out.unexplored = true
+	return out
 
 
 ## Lane-hop route from a to b (list of systems after a), [] if a == b.
