@@ -20,7 +20,7 @@ const BASE_SENSOR_RANGE := 4000.0
 const NEBULA_SENSOR := 400.0
 const JUMP_RANGE := 600.0           # how close to a jump point to start a jump
 const JUMP_CHARGE := 10.0           # seconds (fallback when the hyperdrive part is not in)
-const JUMP_ARRIVE_IN := 350.0       # arrive this far inside the target's jump point
+const JUMP_ARRIVE_IN := 850.0       # arrive this far inside the target's jump point: beyond JUMP_RANGE, so Space there cruises instead of jumping back (QA r8)
 const CRUISE_MULT := 8.0
 const CRUISE_BLOCK_RANGE := 1500.0  # no cruise with a detected enemy this close
 const SURVEY_TIME := 60.0           # seconds in a system for a full survey
@@ -864,9 +864,16 @@ func pulse_frac(ship: Node) -> float:
 
 
 ## "" if the ship may start a jump here, otherwise why not.
-func jump_allowed(ship: Node) -> String:
+## Why `ship` can't start a jump here, or "". need_drive: players and the
+## HUD need a working jump drive (QA r8); the drive-less fallback charge in
+## begin_jump (NPC haulers) passes false.
+func jump_allowed(ship: Node, need_drive := true) -> String:
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
+	if need_drive and "jump_charge" in ship:
+		var no_drive: String = ShipSystems.can_jump_size(ship)
+		if no_drive != "":
+			return no_drive
 	if is_lone_hole(system_of(ship.global_position)):
 		return "Nothing escapes this black hole's pull: no jump can open here"
 	var nj := nearest_jump(ship.global_position)
@@ -900,7 +907,7 @@ func jump_fuel_ok(ship: Node) -> bool:
 ## Fallback jump charge, used when the hyperdrive part (weapons branch) is
 ## not there to charge the jump itself. Bots use it too.
 func begin_jump(ship: Node, to := -1) -> String:
-	var why := jump_allowed(ship)
+	var why := jump_allowed(ship, false)
 	if why != "":
 		return why
 	# Every ship has the drive fields now; only one with a working drive part
@@ -954,7 +961,7 @@ func _step_jumps(delta: float) -> void:
 		if s == null or not s.alive:
 			jumping.erase(id)
 			continue
-		if jump_allowed(s) != "":
+		if jump_allowed(s, false) != "":
 			jumping.erase(id)
 			continue
 		jumping[id].t -= delta
@@ -1555,3 +1562,25 @@ func safe_detour(a: Vector3, b: Vector3, margin := 400.0) -> Vector3:
 		way = c + (a - c).normalized() * r * 1.15
 	return way
 
+
+## Cruise (systems.gd): is a world point inside a hazard volume (zones from
+## hazard_volumes, passed in so callers sample cheaply) or a relativistic
+## jet, with `margin` to spare? [what, way out (unit)] or [] when clear.
+func cruise_danger_at(p: Vector3, zones: Array, margin := 0.0) -> Array:
+	for z in zones:
+		var rel: Vector3 = p - z[0]
+		if rel.length() < float(z[1]) + margin:
+			return [z[2], rel.normalized() if rel.length() > 0.1 else Vector3.UP]
+	if phenomena == null:
+		return []
+	var s := system(system_of(p))
+	if "jets" in phenomena.effects(s):
+		var local: Vector3 = p - s.offset
+		var d := local.length()
+		if d > 1.0:
+			for jd in phenomena.jet_dirs(s, d / Gen.radius_of(s)):
+				var along: float = local.dot(jd)
+				var off: Vector3 = local - jd * along
+				if along > 0.0 and off.length() < phenomena.JET_RADIUS * 3.0 + margin:
+					return ["a relativistic jet", off.normalized() if off.length() > 0.1 else jd.cross(Vector3.UP).normalized()]
+	return []

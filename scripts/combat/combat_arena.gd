@@ -332,6 +332,11 @@ func cruise_mult(ship: Node) -> float:
 	return galaxy.cruise_mult(ship) if galaxy else 1.0
 
 
+## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
+func keep_out(pos: Vector3) -> Array:
+	return galaxy.hazard_volumes(galaxy.system_of(pos)) if galaxy else []
+
+
 ## Space itself slows thrust (cold systems, dust, near a black hole).
 func env_thrust_mult(ship: Node) -> float:
 	return galaxy.phenomena.thrust_mult(ship) if galaxy and galaxy.phenomena else 1.0
@@ -682,17 +687,10 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 		return
 	var a: Dictionary = Interior.use_action(s, local, c, crew, peer)
 	if a.is_empty() or a.module < 0:
+		if c.get("carry", 0) > 0 and (first or _pickup.has(peer)):
+			# "use_lost": a plug hold had started, then the offer went away.
+			carry_miss(s, local, "use" if first else "use_lost", a)
 		_pickup.erase(peer)
-		if first and c.get("carry", 0) > 0:
-			# Diagnostic (QA r4/r5: a battery stayed in hand by a thruster that
-			# wanted it): where we stood and how far each wanting sink was.
-			var near := []
-			for i in s.types.size():
-				if s.has_method("cell_sink_wants") and s.cell_sink_wants(i):
-					var rd := Interior._reach_dist(s, local, i)
-					if rd < 4.0:
-						near.append("%s#%d %.2f %s" % [s.types[i], i, rd, str(s.cells_of(i))])
-			log_event("plug_none", {"local": "%.2f,%.2f,%.2f" % [local.x, local.y, local.z], "tile": str(Interior.tile_of(local)), "near": near})
 		return
 	# Holds (take, plug, load) fill a bar; the action happens when it is full.
 	var need: float = a.get("time", 0.0)
@@ -2812,6 +2810,21 @@ func _open_log() -> void:
 	_log_file = FileAccess.open("user://fight_logs/%s.jsonl" % stamp, FileAccess.WRITE)
 
 
+## Diagnostic (QA r4-r7: a battery stayed in hand by a thruster that wanted
+## it): USE was pressed while carrying and nothing took the battery. Logs
+## where we stood, which branch the press went to (use, door, hatch, pod,
+## boarding) and how far each wanting sink was, with why it was refused.
+func carry_miss(s: Node, local: Vector3, branch: String, a: Dictionary = {}) -> void:
+	var near := []
+	for i in s.types.size():
+		if s.has_method("cell_sink_wants") and s.cell_sink_wants(i):
+			var rd := Interior._reach_dist(s, local, i)
+			if rd < 4.0:
+				near.append("%s#%d %.2f hp%d %s" % [s.types[i], i, rd, int(s.hp[i]), str(s.cells_of(i))])
+	log_event("plug_none", {"branch": branch, "ship": s.display_name(), "parts": s.types.size(), "local": "%.2f,%.2f,%.2f" % [local.x, local.y, local.z],
+		"tile": str(Interior.tile_of(local)), "offer": a.get("text", ""), "near": near})
+
+
 func log_event(kind: String, data: Dictionary) -> void:
 	if not multiplayer.is_server():
 		return
@@ -3448,6 +3461,8 @@ func _run_crew_test() -> void:
 		if ls == null:
 			continue
 		for p in Interior.ladder_audit(ls):
+			fails.append("%s %s" % [dn, p])
+		for p in Interior.sink_audit(ls):
 			fails.append("%s %s" % [dn, p])
 		for t in Interior.tiles(ls):
 			if Interior.has_ladder(ls, t, 1):

@@ -65,24 +65,56 @@ func _draw() -> void:
 	var x := 18.0
 	var y := 14.0 + Clarity.top_reserved
 	var title: String = ("INSIDE  your " if info.friendly else "BOARDING  enemy ") + ship.display_name()
-	_text(Vector2(x, y + 16.0), title, 18, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
-	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))
+	# A top-centred card (tutorial, notices) may reach into this corner: keep
+	# every line left of it, stacking the two bars when they would run under.
+	var limit := vs.x
+	var card := Clarity.card_rect()
+	if card.size.x > 0.0 and card.position.y < y + 90.0 and card.end.y > y and card.position.x > x + 200.0:
+		limit = card.position.x - 12.0
+	var fs := 18
+	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if x + tw > limit:
+		fs = 15
+		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
+	var hw := _font.get_string_size("F1 help", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var help_here := x + tw + 16.0 + hw <= limit
+	if help_here:
+		_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	y += 26.0
+	var stack := x + 190.0 + 168.0 > limit
 	var hp: float = info.get("hp", 100.0)
 	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
+	if not help_here:
+		_text(Vector2(x + 182.0, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	var air: float = ship.oxygen / 100.0
-	_bar(Vector2(x + 190.0, y), "AIR", air, Color("7fd0ff"), ship.oxygen < Hazards.O2_DANGER)
+	if stack:
+		y += 20.0
+	_bar(Vector2(x if stack else x + 190.0, y), "AIR", air, Color("7fd0ff"), ship.oxygen < Hazards.O2_DANGER)
 	y += 26.0
 	var cx := x
 	for c in _chips(ship):
 		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	# Room prompts and labels keep out of this corner.
+	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
 	var acts: Array = info.get("acts", [])
 	var by := vs.y - 22.0
+	# Rows sit in the free span between the HUD panels at the bottom corners
+	# (own ship map left, supply strip right), never under them.
+	var band := Rect2(0.0, by - 20.0 - 32.0 * maxf(acts.size() - 1, 0), vs.x, 32.0 * acts.size() + 22.0)
+	var lo := 8.0
+	var hi := vs.x - 8.0
+	for b: Rect2 in Clarity.hud_blocks:
+		if not b.intersects(band):
+			continue
+		if b.get_center().x < vs.x * 0.5:
+			lo = maxf(lo, b.end.x + 10.0)
+		else:
+			hi = minf(hi, b.position.x - 10.0)
 	for k in range(acts.size() - 1, -1, -1):
 		var a: Array = acts[k]
-		_action(vs.x * 0.5, by, a[0], a[1], k == 0)
+		_action(vs.x * 0.5, by, a[0], a[1], k == 0, lo, hi)
 		by -= 32.0
 
 
@@ -146,13 +178,20 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 
 
 ## One action: [key] what it does, centred; the first one is brightest.
-func _action(cx: float, y: float, key: String, what: String, first: bool) -> void:
+func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 0.0, hi := 1.0e9) -> void:
 	var fs := 15
 	var kw := 0.0
-	if key != "":
-		kw = maxf(26.0, _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
-	var lw := _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var x := cx - (kw + 8.0 + lw) / 2.0
+	var lw := 0.0
+	while true:   # shrink a long line until it fits the free span (min 12 pt)
+		kw = 0.0
+		if key != "":
+			kw = maxf(26.0, _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+		lw = _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if fs <= 12 or kw + lw + 24.0 <= hi - lo:
+			break
+		fs -= 1
+	var w := kw + 8.0 + lw
+	var x := clampf(cx - w / 2.0, lo + 8.0, maxf(lo + 8.0, hi - 8.0 - w))
 	var bg := Rect2(x - 8.0, y - 20.0, kw + 8.0 + lw + 16.0, 28.0)
 	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.7))
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)

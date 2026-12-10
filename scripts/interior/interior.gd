@@ -125,13 +125,18 @@ static func severed_tiles(s: Node) -> Array:
 	return out
 
 
+## All six neighbours (Doorways.STEPS holds only the three positive ones,
+## enough for listing each pair once but not for walking).
+const NEIGHBOURS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]
+
+
 ## Tiles a crew member at `from` can walk to (own crew pass closed doors).
 static func reachable(s: Node, from: Vector3i) -> Dictionary:
 	var seen := {from: true}
 	var todo := [from]
 	while not todo.is_empty():
 		var t: Vector3i = todo.pop_back()
-		for d in Doorways.STEPS:
+		for d: Vector3i in NEIGHBOURS:
 			var n: Vector3i = t + d
 			if not seen.has(n) and walkable(s, n) and connected(s, t, n):
 				seen[n] = true
@@ -141,7 +146,7 @@ static func reachable(s: Node, from: Vector3i) -> Dictionary:
 
 ## Is a tile next to a destroyed pathway (its air leaks out there)?
 static func open_to_space(s: Node, t: Vector3i) -> bool:
-	for d in Doorways.STEPS:
+	for d: Vector3i in NEIGHBOURS:
 		var n: Vector3i = t + d
 		if severed(s, n) and links(s).has(Doorways.key(t, n)):
 			return true
@@ -852,6 +857,42 @@ static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
 
 ## Ladder audit (crew test): from the foot of every ladder, up must land on
 ## the deck above and down from there must come back; returns problems.
+## Every part that takes a battery can be reached from a spot a body can
+## stand on, connected to the rest of the ship (QA r4-r7: a battery stayed
+## in hand beside a thruster). Returns one line per unreachable part.
+static func sink_audit(s: Node) -> Array:
+	var out := []
+	var stand := []
+	var main: Dictionary = reachable(s, seat_tile(s, "helm"))
+	for t in tiles(s):
+		if not walkable(s, t) or not main.has(t):
+			continue
+		var c := tile_center(t)
+		for ix in 7:
+			for iz in 7:
+				var p := c + Vector3((ix / 6.0 - 0.5) * TILE * 0.9, 0, (iz / 6.0 - 0.5) * TILE * 0.9)
+				if tile_of(p) == t and can_stand(s, p):
+					stand.append(p)
+	for i in s.types.size():
+		if Supply.kind(s.types[i]) != "energy" or Defs.family(s.types[i]) == "reactor":
+			continue
+		var ok := false
+		for p: Vector3 in stand:
+			if in_reach(s, p, i):
+				ok = true
+				break
+		if not ok:
+			var md := INF
+			var mp := Vector3.ZERO
+			for p: Vector3 in stand:
+				var d := _reach_dist(s, p, i)
+				if d < md:
+					md = d
+					mp = p
+			out.append("%s#%d at %s: no standing spot reaches it (nearest %.2f m at %s)" % [s.types[i], i, str(s.cells_of(i)), md, str(mp)])
+	return out
+
+
 static func ladder_audit(s: Node) -> Array:
 	var out := []
 	for t in tiles(s):

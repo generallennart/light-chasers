@@ -546,6 +546,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_eva_scrap_t = 0.0
 	elif _is_key(event, "use") and _my().get("walk", 0) != 0 and _on_own_hatch():
 		# Through the airlock, outside (G: hatches are how you leave the ship).
+		_carry_miss("hatch")
 		_call("eva_exit")
 	elif _is_key(event, "use"):
 		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_loaded:
@@ -555,10 +556,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
 			_call("launch_pod", [aim])
 		elif _on_boarding_spot():
+			_carry_miss("boarding")
 			_call("use_boarding")
 		elif _my().get("walk", 0) != 0 and _use_hits_door():
 			# Nothing to use here but a door in reach: USE works the door
 			# (G 20:07: Q mans stations now).
+			_carry_miss("door")
 			var ws = arena.ships.get(_my().walk)
 			_call("toggle_door", [ws.ship_id, Interior.nearest_door(ws, _walk_pos, 2.2)[0]])
 		else:
@@ -699,7 +702,13 @@ func _process(delta: float) -> void:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
 		_seat_sound = seat_snd
-	_notice.offset_top = maxf(maxf(40.0, Clarity.top_reserved + 16.0), Clarity.card_rect().end.y + 10.0)   # clear of the store bar
+	# Clear of the store bar, and of a card in the top band. A card that was
+	# dropped lower (tutorial) does not pull notices down onto the
+	# crosshair (QA r6).
+	var nc := Clarity.card_rect()
+	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
+	if nc.size.x > 0.0 and nc.position.y < 150.0:
+		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
 	_notice.add_theme_font_size_override("font_size", 26 if get_viewport().get_visible_rect().size.y >= 800.0 else 20)
 	# Kept between the left status block and the right column; long notices
 	# wrap instead of running under them.
@@ -775,6 +784,17 @@ func _process(delta: float) -> void:
 	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
+	# The tutorial card in the top band: the status text wraps short of it
+	# instead of running under it ("F1 help" was hidden, QA r6).
+	var hc := Clarity.card_rect()
+	if hc.size.x > 0.0 and hc.position.y < _hud.position.y + 40.0 and hc.end.y > _hud.position.y and hc.position.x > _hud.position.x + 120.0:
+		_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_hud.custom_minimum_size.x = hc.position.x - _hud.position.x - 14.0
+		_hud.size.x = _hud.custom_minimum_size.x
+	elif _hud.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		_hud.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_hud.custom_minimum_size.x = 0.0
+		_hud.size = Vector2.ZERO
 	_fit_left_column()
 	if _show_help:
 		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
@@ -1072,6 +1092,16 @@ var _eva_steer_t := 0.0
 var _eva_scrap_t := 99.0
 
 
+## USE went somewhere other than the plug while a battery is carried: log
+## it for QA (host only; the host's use_item logs the "use" branch).
+func _carry_miss(branch: String) -> void:
+	if _my().get("carry", 0) <= 0 or not multiplayer.is_server():
+		return
+	var ws = arena.ships.get(_my().get("walk", 0))
+	if ws:
+		arena.carry_miss(ws, _walk_pos, branch, Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id()))
+
+
 func _on_own_hatch() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	return ws != null and ws.team == _my().get("team", -1) and Eva.hatch_here(ws, _walk_pos) != null
@@ -1094,7 +1124,12 @@ func _eva_entry() -> Dictionary:
 ## suit is slow, its air is short, and any shot close by is death.
 func _update_eva(me: Dictionary, delta: float) -> void:
 	var p = _eva_pos()
-	var look := Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
+	# Near a ship, the view and the keys turn WITH it (QA r6: a turning ship
+	# under autopilot made fixed-world input drift you away from the hatch).
+	var fs: Node = Eva.frame_ship(arena, p) if p != null else null
+	var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
+	var look: Basis = frame * Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
+	var up: Vector3 = frame.y
 	var want := Vector3.ZERO
 	if not _headless or bot_drive:
 		var mv := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
@@ -1102,9 +1137,9 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 			mv = bot_move
 		want = look * Vector3(mv.x, 0, mv.y)
 		if key_down(Keybinds.key("ladder_up")):
-			want.y += 1.0
+			want += up
 		if key_down(Keybinds.key("ladder_down")):
-			want.y -= 1.0
+			want -= up
 	_eva_steer_t -= delta
 	if _eva_steer_t <= 0.0:
 		_eva_steer_t = 0.05
@@ -1120,9 +1155,9 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	if _headless or p == null or _camera == null:
 		return
 	var at: Vector3 = p
-	var back := look * Vector3(0, 0, 1)
-	_camera.global_position = at + back * 6.5 + Vector3.UP * 1.6
-	_camera.look_at(at + Vector3.UP * 0.6, Vector3.UP)
+	var back: Vector3 = look * Vector3(0, 0, 1)
+	_camera.global_position = at + back * 6.5 + up * 1.6
+	_camera.look_at(at + up * 0.6, up)
 	var ev: Array = arena._eva_view[multiplayer.get_unique_id()]
 	var air: float = float(ev[2])
 	var lines := ["OUTSIDE   suit air %d s%s" % [ceili(air), "   (any shot close by kills)" if air > 20.0 else "   GET BACK IN!"]]
@@ -1138,6 +1173,13 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
 	else:
 		lines.append(Keybinds.fmt("WASD fly   {ladder_up}/{ladder_down} up/down   fly to a hatch or a wreck"))
+	# The way home: your nearest own hatch, distance and which way.
+	var home := Eva.entries(arena, me.get("team", -1), at, 400.0).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
+	if not home.is_empty() and way.is_empty():
+		var to: Vector3 = (home[0].pos as Vector3) - at
+		var rel := _camera.global_basis.inverse() * to
+		var dir := ("ahead" if rel.z < -absf(rel.x) else ("behind" if rel.z > absf(rel.x) else ("right" if rel.x > 0 else "left"))) + (" up" if rel.y > 2.0 else (" down" if rel.y < -2.0 else ""))
+		lines.append("YOUR HATCH %d m %s" % [roundi(to.length()), dir])
 	_hud.text = "\n".join(lines)
 
 
@@ -1316,8 +1358,11 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if st != "":
 			lines.append("{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
-		lines.append("HOLDING A FIRE EXTINGUISHER: hold {fix} at a fire (3x faster).  {use} at an empty cabinet puts it back")
+		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
+	# Flight School: a step may hush prompts that would contradict its card.
+	if not use.is_empty() and arena.tutorial and str(use.get("do", "")) in arena.tutorial.step().get("quiet", []):
+		use = {}
 	if not use.is_empty():
 		lines.append(use.text)
 	if hz != "":
@@ -1817,7 +1862,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.jump_charge > 0.0:
 			out.append("JUMP CHARGING %d%%%s  (Space cancels)" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else ""])
 		elif ship.cruise:
-			out.append("CRUISE")
+			out.append("CRUISE" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
 		elif ship.jump_note != "":
 			out.append("SPACE: " + ship.jump_note)
 		if ship.count_alive("charge") > 0:
