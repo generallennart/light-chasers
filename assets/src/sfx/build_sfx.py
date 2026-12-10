@@ -20,7 +20,7 @@ def L(rel, **kw):
     """One layer, loaded lazily (only sounds being built need their library)."""
     return lambda: _layer(rel, **kw)
 
-def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0):
+def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False):
     """pitch < 1 = lower and longer (tape style). at = offset in the mix (s). sat = drive (dB) into a soft clip."""
     if rel not in _cache:
         _cache[rel] = load(rel)
@@ -35,6 +35,10 @@ def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=No
         y = signal.sosfilt(signal.butter(2, hp, 'hp', fs=SR, output='sos'), y)
     if lp:
         y = signal.sosfilt(signal.butter(2, lp, 'lp', fs=SR, output='sos'), y)
+    if snap and len(y) > 0:   # transient first: start 4 ms before the loudest moment of the first 0.8 s
+        w = int(0.004 * SR)
+        k = int(np.argmax(np.abs(y[:int(0.8 * SR)])))
+        y = y[max(0, k - w):]
     if sat:
         g = 10 ** (sat / 20.0)
         y = np.tanh(y / (np.abs(y).max() + 1e-9) * g)
@@ -93,11 +97,21 @@ def loud(m):
     e = np.convolve(m ** 2, np.ones(w) / w, 'valid') if len(m) > w else np.array([np.mean(m ** 2)])
     return 10 * np.log10(e.max() + 1e-12)
 
-def out(name, variants, loop=False, peak=-1.0):
+def laptop(m, sub_cut=0.55, presence=0.6):
+    """v3 (vision review): identity must live in the mids, laptops have no bass.
+    Pull the band under ~180 Hz down (sub_cut 0.55 ~ -7 dB) and lift 900 Hz-4 kHz."""
+    lo = signal.sosfiltfilt(signal.butter(2, 180, 'lp', fs=SR, output='sos'), m)
+    mid = signal.sosfiltfilt(signal.butter(2, [900, 4000], 'bp', fs=SR, output='sos'), m)
+    return m - sub_cut * lo + presence * mid
+
+def out(name, variants, loop=False, peak=-1.0, tilt=None):
     if ONLY and name not in ONLY:
         return
     for i, v in enumerate(variants):
         m = mix(v, peak)
+        if tilt:
+            m = laptop(m, *tilt) if isinstance(tilt, tuple) else laptop(m)
+            m = m / (np.abs(m).max() + 1e-9) * 10 ** (peak / 20)
         if loop:
             m = loopify(m)
         if name in TARGET:   # same loudness as the mix was tuned for (game balance stays)
@@ -151,40 +165,35 @@ SUB = lambda k, **kw: L(BOOM(k), lp=kw.pop("lp", 160), **kw)
 SL_S = [(F("b", 316976), t) for t in (0.13, 2.38, 4.53)] + [(F("b", 334227), 0.0)]
 SL_M = [(F("b", 214990), t) for t in (0.31, 2.17, 4.48)]
 SL_L = [(F("b", 376694), 0.21), (F("b", 334224), 0.15), (F("b", 214990), 2.17)]
-out("laser_fire_s", [[L(f, start=t, dur=0.30, pitch=1.18, fout=0.12, hp=250),
-        L(F("b", 466868), start=0.04, dur=0.06, pitch=1.3, gain=-12, hp=1500, fout=0.04)] for f, t in SL_S])
-out("laser_fire_m", [[L(f, start=t, dur=0.45, pitch=0.95, fout=0.2, hp=150),
-        L(F("b", 466834), dur=0.35, gain=-7, hp=300, fout=0.2),
-        L(S("GS broadside 001"), dur=0.25, gain=-16, lp=250, fout=0.15)] for f, t in SL_M])
-out("laser_fire_l", [[L(f, start=t, dur=0.75, pitch=0.7, fout=0.35, hp=80),
-        L(F("b", 466868), start=0.03, dur=0.5, pitch=0.75, gain=-5, fout=0.3),
-        SUB(36, dur=0.6, gain=-8, fout=0.3)] for f, t in SL_L])
-# Ion: an electric crack, not a blaster (stun gun arc + a high slinky flick).
+out("laser_fire_s", [[L(f, start=t, dur=0.30, pitch=1.18, fout=0.12, hp=700, snap=True), L(F("b", 466868), start=0.035, dur=0.03, gain=-6, hp=2500, fout=0.02)] for f, t in SL_S])
+out("laser_fire_m", [[L(f, start=t, dur=0.42, pitch=1.0, fout=0.2, hp=600, snap=True), L(F("b", 466868), start=0.035, dur=0.03, gain=-3, hp=2500, fout=0.02),
+        L(F("b", 466834), dur=0.3, gain=-8, hp=1200, fout=0.15)] for f, t in SL_M], tilt=(0.0, 0.5))
+out("laser_fire_l", [[L(f, start=t, dur=0.65, pitch=0.82, fout=0.3, hp=380, snap=True), L(F("b", 466868), start=0.035, dur=0.03, gain=-1, hp=2500, fout=0.02),
+        L(F("b", 466868), start=0.03, dur=0.45, pitch=0.85, gain=-5, hp=500, fout=0.25),
+        SUB(36, dur=0.4, gain=-15, fout=0.2)] for f, t in SL_L], tilt=(0.3, 0.6))
 out("ion_fire", [[L(F("e", 264779), dur=0.22, gain=0, hp=200, fout=0.08), L(F("b", 334227), pitch=1.5, gain=-9, fout=0.08),
         L(F("e", 210878), start=s0, dur=0.35, gain=-8, hp=1500, fout=0.2)] for s0 in (0.5, 2.0)])
 
 # ---- cannons: "huge cannonballs" -- real naval guns, howitzers and tank guns ------------------------
 # Crack + chest boom + a long rolling tail; nothing tonal, nothing pew.
-out("cannon_fire_s", [[L(S("MK44 - 03"), start=t - 0.01, dur=0.9, pitch=0.9, fout=0.5),
-        L(S("GS broadside 001"), dur=0.7, pitch=1.25, gain=-7, fout=0.4), SUB(40, dur=0.4, gain=-10, fout=0.2)] for t in (0.29, 2.17)]
-    + [[L(F("c", 162455), start=0.04, dur=0.9, pitch=1.1, fout=0.5), SUB(40, dur=0.4, gain=-10, fout=0.2)]])
-CRACK = lambda g=-4: L(S("MK44 - 03"), start=0.28, dur=0.18, gain=g, hp=600, fout=0.1)   # the muzzle report: what makes a cannon not an explosion
-out("cannon_fire_m", [[L(S("GS broadside 001"), dur=1.6, pitch=0.92, fout=0.8), CRACK(),
-        L(S("105 mm,Medium Distant"), dur=1.4, gain=-6, fout=0.7), SUB(36, dur=0.9, gain=-9, fout=0.5)],
-    [L(S("tank_artillery_cannon_shot_012"), dur=1.8, fout=0.9), CRACK(), L(S("GS broadside 001"), dur=0.8, gain=-8, fout=0.4), SUB(40, dur=0.9, gain=-9, fout=0.5)],
-    [L(S("steampunk_weapon_cannon_shot_013"), dur=1.7, pitch=0.85, fout=0.8), CRACK(), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.2, gain=-5, fout=0.6), SUB(91, dur=0.9, gain=-9, fout=0.5)]])
-out("cannon_fire_l", [[L(S("Shot,Pound,Thick"), dur=2.6, pitch=0.85, fout=1.3), L(S("GS broadside 001"), dur=2.4, pitch=0.72, gain=-3, fout=1.2),
-        L(S("Tank Battle Cannon Fire"), start=0.03, dur=0.45, gain=-3, fout=0.25), CRACK(-6), SUB(5, dur=1.8, gain=-7, fout=0.9)],
-    [L(F("c", 239135), dur=3.0, pitch=0.85, lp=5000, fout=1.5), CRACK(-5), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.5, gain=-4, fout=0.7), SUB(5, dur=1.8, gain=-7, fout=0.9)],
-    [L(F("c", 239137), start=0.55, dur=1.8, pitch=0.8, lp=5000, fout=0.9), CRACK(-5), L(S("GS broadside 001"), dur=2.4, pitch=0.75, gain=-4, fout=1.2), SUB(91, dur=1.8, gain=-7, fout=0.9)]])
-# Point defence: a dry rapid gun -- thin and short, never a boom.
+CRACK = lambda g=0: L(S("MK44 - 03"), start=0.28, dur=0.14, gain=g, hp=1500, fout=0.08, snap=True)   # the muzzle report: what makes a cannon not an explosion
+out("cannon_fire_s", [[CRACK(0), L(S("MK44 - 03"), start=t - 0.01, dur=0.7, pitch=0.9, fout=0.35, snap=True),
+        L(S("GS broadside 001"), dur=0.5, pitch=1.25, gain=-9, fout=0.3, snap=True)] for t in (0.29, 2.17)]
+    + [[CRACK(0), L(F("c", 162455), start=0.04, dur=0.7, pitch=1.1, fout=0.35, snap=True)]], tilt=(0.6, 0.8))
+out("cannon_fire_m", [[CRACK(-1), L(S("GS broadside 001"), dur=1.3, pitch=0.92, fout=0.6, snap=True), L(S("105 mm,Medium Distant"), dur=1.1, gain=-6, fout=0.5, snap=True)],
+    [CRACK(-1), L(S("tank_artillery_cannon_shot_012"), dur=1.3, fout=0.6, snap=True), L(S("GS broadside 001"), dur=0.8, gain=-8, fout=0.4, snap=True)],
+    [CRACK(-1), L(S("steampunk_weapon_cannon_shot_013"), dur=1.3, pitch=0.85, fout=0.6, snap=True), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.0, gain=-5, fout=0.5, snap=True)]], tilt=(0.55, 0.8))
+out("cannon_fire_l", [[CRACK(-2), L(S("Shot,Pound,Thick"), dur=2.0, pitch=0.85, fout=1.0, snap=True), L(S("GS broadside 001"), dur=1.8, pitch=0.72, gain=-3, fout=0.9, snap=True),
+        L(S("Tank Battle Cannon Fire"), start=0.03, dur=0.45, gain=-3, fout=0.25, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
+    [CRACK(-2), L(F("c", 239135), dur=2.2, pitch=0.85, lp=5000, fout=1.1, snap=True), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.4, gain=-4, fout=0.7, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
+    [CRACK(-2), L(F("c", 239137), start=0.55, dur=1.8, pitch=0.8, lp=5000, fout=0.9, snap=True), L(S("GS broadside 001"), dur=1.8, pitch=0.75, gain=-4, fout=0.9, snap=True), SUB(91, dur=1.2, gain=-12, fout=0.6)]], tilt=(0.55, 0.7))
 out("pd_fire", [[L(S("Gun Sound Pack/gun_submachine_auto"), start=t, dur=0.22, pitch=0.85, hp=300, fout=0.1)] for t in (0.0, 0.12, 0.24)])
 
 # ---- missiles: a pneumatic kick, then the motor (real rockets: hobby F engine, fireworks) -----------
 out("missile_launch_s", [[L(F("r", 840511), start=t, dur=0.8, pitch=1.3, hp=250, fin=0.01, fout=0.4),
         L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, gain=-5, fout=0.1)] for t, k in ((0.0, 0.0), (0.4, 3.0))])
-out("missile_launch_m", [[L(F("r", 840511), dur=1.5, fin=0.005, fout=0.6), L(S("Potato Gun Shot Without"), dur=0.35, gain=-4, fout=0.15),
-        SUB(40, dur=0.4, gain=-12, fout=0.2)], [L(F("r", 555063), dur=1.6, pitch=1.1, fout=0.7), L(S("Potato Gun Shot Without"), dur=0.35, gain=-4, fout=0.15)]])
+out("missile_launch_m", [[L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 840511), dur=1.5, fin=0.005, fout=0.6)],
+    [L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 555063), dur=1.6, pitch=1.1, hp=250, fout=0.7)]])
 out("missile_launch_l", [[L(F("r", 730041), start=4.2, dur=2.4, pitch=0.82, fout=1.0), L(S("Potato Gun Shot Without"), dur=0.5, pitch=0.8, gain=-2, fout=0.2),
         SUB(36, dur=0.8, gain=-6, fout=0.4)]])
 out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.5, hp=150)]])
@@ -194,37 +203,41 @@ out("pod_launch", [[L(S("Potato Gun Shot Without"), dur=0.6, pitch=0.8, fout=0.3
 HULL = [S("heavy_metal_impact_metal_plate_medium"), F("m", 321482), F("m", 344592), S("metal impact with rust debris 20"), S("Hit Impact Metal Scrap Debris_UC 06")]
 out("hit_hull", [[L(h, dur=0.7, fout=0.35), L(S("explosion_large_no_tail_03"), dur=0.5, pitch=1.2, gain=-7, fout=0.25),
         L(F("m", 587443), start=r, dur=0.6, gain=-14, hp=800, at=0.05, fout=0.3)] for h, r in zip(HULL, (0.03, 2.45, 4.59, 7.98, 10.82))])
-out("part_destroyed", [[L(S("rusty metal impact with collapse 08"), dur=1.6, fout=0.7), L(S("explosion_large_no_tail_03"), dur=0.8, gain=-3, fout=0.4),
-        L(S("metal_debris_055"), at=0.1, dur=1.4, gain=-8, fout=0.6), SUB(40, dur=0.7, gain=-6, fout=0.3)],
-    [L(S("Car Explosion With Metal Breaking"), dur=1.8, fout=0.8), L(S("Metal Impact Smash Move 07"), start=0.83, dur=1.0, gain=-6, fout=0.4), SUB(36, dur=0.7, gain=-6, fout=0.3)]])
+out("part_destroyed", [[L(S("Metal Impact Smash Move 07"), start=0.83, dur=1.2, fout=0.5, snap=True), L(S("rusty metal impact with collapse 08"), dur=1.5, gain=-2, hp=250, fout=0.7, snap=True),
+        L(S("metal_debris_097"), at=0.08, dur=1.2, gain=-5, fout=0.6), L(S("explosion_large_no_tail_03"), dur=0.6, gain=-9, fout=0.3, snap=True)],
+    [L(S("Metal Impact Smash Move 07"), start=0.85, dur=1.2, fout=0.5, snap=True), L(S("Car Explosion With Metal Breaking"), dur=1.6, gain=-2, hp=200, fout=0.7, snap=True), L(S("metal_debris_055"), at=0.1, dur=1.2, gain=-6, fout=0.6)]], tilt=(0.5, 0.6))
 out("hit_shield", [[L(F("e", 264779), dur=0.2, gain=-3, hp=400, fout=0.08), L(F("e", 210878), start=s0, dur=0.45, gain=-6, hp=900, fout=0.3),
         L(S("Impact 045"), dur=0.45, gain=-4, lp=500, fout=0.3)] for s0 in (0.3, 1.6, 3.2)])
-out("shield_down", [[L(F("e", 415962), start=1.55, dur=1.4, fout=0.7), L(S("Weapon Power Down 04"), dur=1.4, gain=-4, fout=0.6),
-        L(S("Impact 021"), dur=1.0, gain=-3, lp=400, fout=0.5)]])
+out("shield_down", [[L(F("e", 415962), start=1.55, dur=1.3, hp=300, fout=0.6, snap=True, env=[(0, 1.0), (0.25, 0.55), (1.3, 0.25)]), L(F("e", 210878), start=0.3, dur=0.5, gain=0, hp=1000, fout=0.3, snap=True),
+        L(S("Weapon Power Down 04"), dur=1.4, gain=-6, hp=200, fout=0.6, env=[(0, 1.0), (1.4, 0.3)]), L(S("Impact 021"), dur=0.8, gain=-12, lp=400, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
 out("shot_intercept", [[L(S("Bullet Impact 22"), dur=0.4, fout=0.15), L(S("short_bright_004"), dur=0.5, pitch=1.3, gain=-7, fout=0.3)]])
 
 # ---- explosions: real blasts + a sub thump + metal debris tail; scale with size ------------------------
-out("explosion_small", [[L(S("explosion_large_no_tail_03"), dur=1.0, fout=0.4), L(F("m", 587443), start=r, dur=0.8, gain=-7, at=0.12, hp=500, fout=0.4), L(F("r", 730041), start=5.0, dur=0.9, gain=-13, hp=1200, at=0.1, fout=0.4), SUB(40, dur=0.6, gain=-8, fout=0.3)] for r in (2.45, 7.98)]
-    + [[L(S("explosion_mortar_002"), dur=1.4, fout=0.6), L(S("metal_debris_097"), at=0.15, dur=1.0, gain=-8, fout=0.5), L(F("r", 730041), start=5.4, dur=0.9, gain=-13, hp=1200, at=0.1, fout=0.4), SUB(36, dur=0.6, gain=-8, fout=0.3)],
-       [L(S("Medium Realistic Explosion 15"), dur=1.6, fout=0.7), L(S("metal_debris_097"), at=0.2, dur=1.0, gain=-8, fout=0.5)]])
-out("explosion_large", [[L(S("explosion_outdoors_large_005"), dur=3.0, fout=1.4, sat=4), L(S("metal_debris_055"), at=0.3, dur=2.2, gain=-9, fout=1.0), SUB(5, dur=2.0, gain=-3, fout=1.0)],
-    [L(S("explosion_large_08"), dur=3.2, fout=1.4, sat=4), L(S("explosion_urban_004"), dur=2.0, gain=-5, fout=1.0), L(S("metal_debris_097"), at=0.4, dur=2.0, gain=-10, fout=1.0), SUB(91, dur=2.0, gain=-3, fout=1.0)],
-    [L(F("x", 165808), start=0.0, dur=3.5, gain=0, fout=1.5, lp=9000), L(S("Guns, Bullets and Explosions/explosion_large_07"), dur=2.0, gain=-4, fout=0.8), SUB(5, dur=2.0, gain=-3, fout=1.0)]])
-# Ship death: the biggest sound in the game. Blast, collapse, a sub-bass punch, the hull groaning apart, debris.
-out("explosion_huge", [[L(S("BigExplosion02"), dur=7.0, fout=3.0, sat=2), L(S("Nuclear Explosion 07"), dur=6.0, gain=-5, fout=3.0),
-        L(S("Impact_Boom_Distorted_02"), dur=2.5, gain=-2, fout=1.2), SUB(5, dur=3.5, gain=0, lp=120, fout=1.5),
-        L(S("heavy sheet metal low groan 13"), at=0.9, start=2.6, dur=4.0, gain=-8, fin=0.4, fout=2.0),
-        L(S("metal_debris_055"), at=1.2, dur=3.0, gain=-10, fout=1.5), L(S("Car Explosion With Metal Breaking"), at=0.05, dur=2.5, gain=-7, fout=1.2)]])
-out("reactor_blast", [[L(S("DeepExplosion02"), dur=4.0, fout=2.0, sat=4), L(F("e", 415962), start=1.55, dur=1.6, gain=-4, fout=0.8),
-        L(S("Heavy Magical Explosion_SI 03"), dur=2.5, gain=-4, fout=1.2), SUB(91, dur=2.5, gain=-2, fout=1.2)]])
-
+out("explosion_small", [[L(S("explosion_large_no_tail_03"), dur=0.9, fout=0.4, snap=True), L(F("m", 587443), start=r, dur=0.8, gain=-5, at=0.03, hp=500, fout=0.4),
+        L(F("r", 730041), start=5.0, dur=0.9, gain=-11, hp=1200, at=0.1, fout=0.4)] for r in (2.45, 7.98)]
+    + [[L(S("explosion_mortar_002"), dur=1.2, fout=0.5, snap=True), L(S("metal_debris_097"), at=0.05, dur=1.0, gain=-5, fout=0.5), L(F("r", 730041), start=5.4, dur=0.9, gain=-11, hp=1200, at=0.1, fout=0.4)],
+       [L(S("Medium Realistic Explosion 15"), dur=1.4, fout=0.6, snap=True), L(S("metal_debris_097"), at=0.05, dur=1.0, gain=-5, fout=0.5)]], tilt=(0.55, 0.8))
+out("explosion_large", [[L(S("explosion_outdoors_large_005"), dur=2.6, fout=1.2, sat=4, snap=True), L(S("metal_debris_055"), at=0.15, dur=2.0, gain=-5, fout=0.9), L(S("explosion_large_no_tail_03"), dur=0.5, gain=-4, hp=400, fout=0.2, snap=True), SUB(5, dur=1.5, gain=-10, fout=0.8)],
+    [L(S("explosion_large_08"), dur=2.8, fout=1.2, sat=4, snap=True), L(S("explosion_urban_004"), dur=1.8, gain=-5, fout=0.9, snap=True), L(S("metal_debris_097"), at=0.1, dur=1.8, gain=-5, fout=0.9), SUB(91, dur=1.5, gain=-10, fout=0.8)],
+    [L(F("x", 165808), dur=1.5, lp=5000, fout=0.7, snap=True, env=[(0, 1.0), (0.4, 0.55), (1.2, 0.3), (3.0, 0.2)]), L(S("Guns, Bullets and Explosions/explosion_large_07"), dur=1.8, gain=-4, fout=0.8, snap=True), L(S("metal_debris_055"), at=0.15, dur=1.8, gain=-6, fout=0.8), SUB(5, dur=1.5, gain=-10, fout=0.8)]], tilt=(0.55, 0.7))
+out("explosion_huge", [[L(S("BigExplosion02"), dur=6.5, fout=3.0, sat=2, snap=True), L(S("Nuclear Explosion 07"), dur=5.5, gain=-6, fout=2.5, snap=True),
+        L(S("Car Explosion With Metal Breaking"), dur=2.5, gain=-2, hp=250, fout=1.2, snap=True), L(S("Impact_Boom_Distorted_02"), dur=2.0, gain=-5, fout=1.0, snap=True),
+        L(S("heavy sheet metal low groan 13"), at=0.9, start=2.6, dur=4.0, gain=-5, hp=150, fin=0.4, fout=2.0),
+        L(S("metal_debris_055"), at=0.6, dur=3.0, gain=-4, fout=1.5), L(S("metal_debris_097"), at=1.6, dur=2.0, gain=-7, fout=1.0), SUB(5, dur=2.5, gain=-6, lp=120, fout=1.2)]], tilt=(0.6, 0.8))
+out("reactor_blast", [[L(F("e", 415962), start=1.55, dur=1.5, hp=300, fout=0.7), L(S("DeepExplosion02"), dur=3.5, gain=-2, fout=1.6, sat=4, snap=True),
+        L(S("Heavy Magical Explosion_SI 03"), dur=2.2, gain=-5, fout=1.0, snap=True), L(S("metal_debris_055"), at=0.1, dur=2.0, gain=-6, fout=1.0), SUB(91, dur=2.0, gain=-8, fout=1.0)]], tilt=(0.6, 0.7))
 # ---- your own ship is hit: a felt hull thud (no siren). Flat, close, dry. ------------------------------
-out("alarm_hit_on_you", [[L(S("heavy_metal_impact_large_tank_01"), dur=0.9, fout=0.45), L(S("Impact 059"), dur=0.7, gain=-4, lp=300, fout=0.35)],
-    [L(S("heavy_metal_impact_steel_barrel_01"), dur=0.9, fout=0.45), L(S("Impact 038"), dur=0.7, gain=-4, lp=300, fout=0.35)],
-    [L(S("cinematic_metal_impact_069"), dur=0.9, fout=0.45, lp=4000), L(S("Impact 059"), dur=0.7, gain=-4, lp=300, fout=0.35)]])
-# Inside the ship: a blast outside comes through the hull as a deep thud and rattling fittings.
-out("inside_rumble", [[L(S(b), dur=2.2, lp=700, fout=1.0), L(S("dry hard sheet metal movement 05"), start=r, dur=1.4, gain=-9, hp=300, at=0.08, fout=0.7),
-        SUB(k, dur=1.6, gain=-2, fout=0.8)] for b, r, k in (("Distant Blast 26", 0.5, 5), ("Distant Blast 38", 3.0, 91), ("Distant Blast 17", 5.5, 40))])
+out("alarm_hit_on_you", [[L(S(h), dur=0.8, fout=0.4, snap=True), L(S("heavy_metal_impact_metal_plate_medium"), dur=0.5, gain=-5, hp=400, fout=0.25, snap=True),
+        L(S(i), dur=0.6, gain=-8, lp=300, fout=0.3, snap=True)] for h, i in (("heavy_metal_impact_large_tank_01", "Impact 059"), ("heavy_metal_impact_steel_barrel_01", "Impact 038"), ("cinematic_metal_impact_069", "Impact 059"))], tilt=(0.45, 0.5))
+out("inside_rumble", [[L(S(b), dur=2.0, lp=900, fout=0.9, snap=True), L(S("dry hard sheet metal movement 05"), start=r, dur=1.3, gain=-5, hp=300, at=0.03, fout=0.6),
+        SUB(k, dur=1.2, gain=-6, fout=0.6)] for b, r, k in (("Distant Blast 26", 0.5, 5), ("Distant Blast 38", 3.0, 91), ("Distant Blast 17", 5.5, 40))], tilt=(0.3, 0.3))
+# State alerts (vision: short, low, once per change, each its own sound; never a looping siren).
+# Real aircraft warnings: fire-detection bell, landing-gear horn, stall-warning clacker.
+out("alert_fire", [[L(S("Fire Detection Alarm"), start=0.95, dur=1.05, pitch=0.85, fin=0.01, fout=0.15)]])
+out("alert_breach", [[L(S("Landing Gear Warning"), start=0.74, dur=1.35, pitch=0.75, fin=0.005, fout=0.12)]])
+out("alert_reactor", [[L(S("Mechanical Stall Warning Short 01"), start=0.0, dur=1.1, fout=0.2)]])
+out("low_energy", [[L(S("Weapon Power Down 04"), dur=1.2, pitch=0.8, hp=150, fout=0.5), L(S("Beep,Cyber,Buzz,Thin,Tight,Low"), at=0.05, gain=-6, lp=3000, fout=0.05),
+        L(S("Beep,Cyber,Buzz,Thin,Tight,Low"), at=0.4, gain=-7, lp=3000, fout=0.05)]])
 out("incoming_warning", [[L(S("cockpit_alarm_006"), dur=0.9, fout=0.2)]])
 out("ui_click", [[L(OC + "UIClick_ScifiTraditionalConfirm_OS_01.ogg", fout=0.05)]])
 out("ui_lock", [[L(OC + "UIClick_ScifiHightechConfirm_OS_01.ogg", fout=0.08)]])

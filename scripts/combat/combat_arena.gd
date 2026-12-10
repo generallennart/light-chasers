@@ -2167,6 +2167,11 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float) -> void:
 		_rumble_near(pos, maxf(size, 12.0))
 		if s.types.size() < 60:
 			get_tree().create_timer(maxf(t - 2.0, 0.0)).timeout.connect(Sfx.boom.bind(pos, size))
+		elif s.types.size() >= 100:
+			# A capital ship (Behemoth) is the biggest sound in the game: the core
+			# goes, then the hull's last blast.
+			Sfx.play("reactor_blast", pos, 2.0, 0.02)
+			get_tree().create_timer(maxf(t - 1.5, 1.0)).timeout.connect(Sfx.play.bind("explosion_huge", pos, 2.0, 0.04))
 	else:
 		_explode(pos, size)
 

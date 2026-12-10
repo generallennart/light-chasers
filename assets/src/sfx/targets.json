@@ -31,7 +31,7 @@
  "reactor_blast": -8.5,
  "repair_loop": -19.7,
  "rocket_launch": -15.6,
- "shield_down": -17.3,
+ "shield_down": -13.5,
  "thruster_loop": -13.0,
  "ui_click": -19.6,
  "ui_lock": -13.3,
@@ -52,5 +52,9 @@
  "ion_fire": -18.5,
  "missile_ignite": -18.0,
  "shot_intercept": -19.0,
- "inside_rumble": -13.0
+ "inside_rumble": -13.0,
+ "alert_fire": -17.0,
+ "alert_breach": -17.0,
+ "alert_reactor": -16.0,
+ "low_energy": -17.0
 }

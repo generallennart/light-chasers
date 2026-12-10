@@ -205,7 +205,7 @@ func _clip_blast() -> void:
 
 func _clip_bolts() -> void:
 	# Volleys streaking past the lens from behind your own guns.
-	length = 7.0
+	length = 9.0
 	WorldArt.build(self, {"mood": "nebula", "seed": 3, "sun_dir": Vector3(0.3, 0.6, -0.7)})
 	blue = _ship("Vanguard", 0, Vector3(0, 0, 0), 0.0)
 	red = _ship("Ranger", 1, Vector3(8, 4, -55), 200.0)
@@ -229,4 +229,4 @@ func _clip_bolts() -> void:
 			var a := _part_pos(blue, guns[g]) + Vector3(0, 1.2, 0)
 			var b := _part_pos(red, randi() % red.cells.size()) + Vector3(0, 1.0, 0)
 			var w: String = ["laser_m", "laser_l", "cannon_m"][v % 3]
-			fire(0.4 + v * 1.0 + g * 0.07, w, Color("fffbe8"), a, b, 160.0 if w == "cannon_m" else 220.0, hit)
+			fire(0.4 + v * 1.35 + g * 0.07, w, Color("fffbe8"), a, b, 160.0 if w == "cannon_m" else 220.0, hit)

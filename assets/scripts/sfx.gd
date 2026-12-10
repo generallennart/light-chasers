@@ -41,6 +41,7 @@ const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
 static var _inside := false
 static var _rumble_ms := 0
+static var _alert_ms: Dictionary = {}
 static var _streams: Dictionary = {}
 static var _voices: Dictionary = {}   # name -> Array of players
 
@@ -140,7 +141,8 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	var m: Array = MIX.get(name, [0.0, 60.0])
 	var p := AudioStreamPlayer3D.new()
 	p.stream = s
-	p.volume_db = m[0] + volume_db
+	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing).size()
+	p.volume_db = m[0] + volume_db - 2.5 * log(1.0 + busy) / log(2.0)   # same-sound pile-up ducks
 	p.unit_size = m[1]
 	p.max_db = 3.0
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
@@ -242,3 +244,25 @@ static func inside_rumble(volume_db := 0.0) -> void:
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("ui:inside_rumble", p)
+
+
+## A ship-state alert (alert_fire, alert_breach, alert_reactor, low_energy):
+## short, flat, once per change; the same alert at most every 6 s.
+static func alert(name: String, volume_db := 0.0) -> void:
+	if not _ok():
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(_alert_ms.get(name, -100000)) < 6000:
+		return
+	_alert_ms[name] = now
+	var s := stream(name)
+	var root := _root()
+	if s == null or root == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = volume_db - 4.0
+	p.bus = BUS_IN
+	root.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
