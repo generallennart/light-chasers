@@ -27,9 +27,9 @@ const NEAR := 18.0            # m from the listener where a bed's player sits
 const FADE := 0.35            # share of the way to the new level per tick
 ## Bed -> base volume (dB) at full level.
 const BEDS := {
-	"sp_star_loop": 0.0, "sp_hole_loop": 0.0, "sp_white_loop": -1.0, "sp_jet_loop": 0.0,
-	"sp_nebula_loop": -3.0, "sp_storm_loop": -1.0, "sp_strange_loop": -2.0, "sp_tangle_loop": -3.0,
-	"sp_pulsar_loop": -2.0, "sp_field_loop": -2.0,
+	"sp_star_loop": -7.0, "sp_hole_loop": -7.0, "sp_white_loop": -11.0, "sp_jet_loop": -7.0,
+	"sp_nebula_loop": -7.0, "sp_storm_loop": -7.0, "sp_strange_loop": -6.0, "sp_tangle_loop": -4.0,
+	"sp_pulsar_loop": -7.0, "sp_field_loop": -7.0,
 }
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
 const DUCK_COMBAT := -7.0     # dB while shots, hits or blasts sound (held 2 s)
@@ -272,7 +272,7 @@ func _pulsar(L: Vector3) -> void:
 ## Plays a one-shot from the direction of `src`, at `volume_db`.
 func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0) -> void:
 	var dir := src - L
-	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db + _duck * 0.5, 0.04, self)
+	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db - 3.0 + _duck * 0.5, 0.04, self)   # events sit under combat (vision: ~-22 LUFS ambience)
 	if p:
 		p.unit_size = 30.0
 		p.pitch_scale *= pitch
