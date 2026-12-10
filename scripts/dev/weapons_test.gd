@@ -452,6 +452,17 @@ func _run() -> void:
 	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
+	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
+	await _clear()
+	var sw := _spawn(1, "Wall", Vector3(0, 400, -40), 0.0)
+	await _frames(2)
+	var clouds0: int = arena.strange_clouds.size()
+	ShipSystems.strange_erase(arena, sw, sw.global_position)
+	_check(not sw.alive and sw.get_meta("erased", false), "a strange warhead erases the ship it reaches")
+	_check(arena.strange_clouds.size() == clouds0 + 1, "and leaves a strangelet cloud")
+	arena.strange_clouds.clear()
+	_check(Defs.WEAPONS.strange_warhead.hp > 0.0 and DesignLib.is_weapon("strange_launcher"), "the warhead can be shot down and is a real weapon part")
+
 	# --- Control room (G answer 8): links unmanned guns and mining lasers.
 	await _clear()
 	var ctl_d := DesignLib.normalize(W_DESIGNS["Wall"])

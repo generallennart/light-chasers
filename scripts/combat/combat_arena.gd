@@ -1971,6 +1971,65 @@ func _nearest_enemy(team: int, pos: Vector3) -> int:
 	return best
 
 
+## Strangelet clouds a strange warhead left (host): any ship inside meets
+## strangelets like near a strange star (shield facing them holds, else a
+## part starts converting). Uses the galaxy's rules when there is one.
+var strange_clouds: Array = []
+
+
+func add_strange_cloud(at: Vector3) -> void:
+	strange_clouds.append({"pos": at, "until": _time + Defs.STRANGE_CLOUD_TIME})
+	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME)
+
+
+func _step_strange_clouds(delta: float) -> void:
+	if strange_clouds.is_empty():
+		return
+	var ph = galaxy.get("phenomena") if galaxy else null
+	for c in strange_clouds.duplicate():
+		if _time > float(c.until):
+			strange_clouds.erase(c)
+			continue
+		for id in ships:
+			var s = ships[id]
+			if not s.alive or s.global_position.distance_to(c.pos) > Defs.STRANGE_CLOUD_RADIUS:
+				continue
+			if ph and ph.has_method("_strangelets"):
+				ph._strangelets(s, c.pos, 1.0, delta)
+			else:
+				# No galaxy: shields facing the cloud soak it, else parts suffer.
+				var arc: int = s.shield_arc_for(c.pos, 0.0)
+				if arc >= 0:
+					s.damage_shield(8.0 * delta, arc)
+				elif randf() < 0.3 * delta:
+					var i: int = randi() % s.types.size()
+					s.damage_module(i, 40.0, 0.0, self)
+
+
+@rpc("authority", "call_local", "reliable")
+func _strange_cloud_fx(at: Vector3, r: float, life: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	mi.mesh = sm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.7, 0.53, 1.0, 0.07)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fx_root.add_child(mi)
+	mi.global_position = at
+	var tw := mi.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, life)
+	tw.tween_callback(mi.queue_free)
+
+
 ## Salvage chunks still drifting after breaking off (host): keeps
 ## economy.wrecks[id].pos on the chunk, the same maths as WreckChunk.
 var drifting_wrecks: Array = []
@@ -1990,6 +2049,7 @@ func _step_drifting_wrecks(delta: float) -> void:
 
 func _step_projectiles(delta: float) -> void:
 	_step_drifting_wrecks(delta)
+	_step_strange_clouds(delta)
 	for id in _projectiles.keys():
 		var p: Dictionary = _projectiles[id]
 		var w: Dictionary = Defs.WEAPONS[p.weapon]

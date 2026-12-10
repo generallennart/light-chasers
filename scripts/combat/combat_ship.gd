@@ -1719,6 +1719,18 @@ func _set_ruin(i: int, q: int) -> void:
 		_paint(i)
 
 
+## Every peer: a strange warhead converted the ship. Every part is dead
+## (the host's _check_destroyed then ends it) and the hull glows violet.
+@rpc("authority", "call_local", "reliable")
+func _strange_erase() -> void:
+	for i in hp.size():
+		hp[i] = 0.0
+	for m in _mats:
+		m.emission_enabled = true
+		m.emission = Color("b388ff")
+		m.emission_energy_multiplier = 1.2
+
+
 ## Every peer: part i is destroyed, it flies off and leaves a hole.
 @rpc("authority", "call_local", "reliable")
 func _destroy_part(i: int) -> void:
