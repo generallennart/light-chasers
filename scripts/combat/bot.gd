@@ -261,7 +261,10 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 	var mine := firepower(ship)
 	var theirs := firepower(target)
 	var hull: float = ship.health_fraction()
-	var flee: bool = (mine <= 0.0 and theirs > 0.0) or (hull < FLEE_HEALTH and theirs > 0.0 and (mine < theirs * FLEE_GUN_SHARE or hull < target.health_fraction() - FLEE_HULL_GAP))
+	# Every bot pilot has its own nerve (vision: players can't count on the
+	# moment): +-0.12 around FLEE_HEALTH, fixed per ship.
+	var nerve: float = FLEE_HEALTH + (float((ship.ship_id * 7919) % 25) / 100.0 - 0.12)
+	var flee: bool = (mine <= 0.0 and theirs > 0.0) or (hull < nerve and theirs > 0.0 and (mine < theirs * FLEE_GUN_SHARE or hull < target.health_fraction() - FLEE_HULL_GAP))
 	if flee:
 		ship.set_meta("bot_flee", true)
 		arena.log_event("flee", {"ship": ship.display_name(), "hull": snappedf(hull, 0.01), "guns": snappedf(mine, 0.1), "vs": snappedf(theirs, 0.1)})
@@ -273,7 +276,21 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 	if to.length() > FLEE_SAFE:
 		return {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": ship.get_meta("bot_volley_helm", 0)}
-	var away: Vector3 = (ship.global_basis.inverse() * -to).normalized()
+	# Run toward help when an ally is near (and not past the chaser),
+	# otherwise straight away from the chaser.
+	var run_dir: Vector3 = -to.normalized()
+	var arena = Gunnery.arena
+	if arena:
+		var best_d := 2000.0
+		for id in arena.ships:
+			var a = arena.ships[id]
+			if a == ship or not a.alive or a.team != ship.team:
+				continue
+			var rel: Vector3 = a.global_position - ship.global_position
+			if rel.length() < best_d and rel.normalized().dot(to.normalized()) < 0.3:
+				best_d = rel.length()
+				run_dir = rel.normalized()
+	var away: Vector3 = (ship.global_basis.inverse() * run_dir).normalized()
 	var turn := Vector3(clampf(away.y * 1.6, -1, 1), clampf(-away.x * 1.6, -1, 1), 0.0)
 	if away.z > 0.0:
 		turn.y = 1.0 if away.x <= 0.0 else -1.0

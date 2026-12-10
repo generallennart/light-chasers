@@ -1013,7 +1013,10 @@ func simulate(delta: float, arena: Node) -> void:
 			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
 			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
 			if not has_meta("base"):
-				velocity *= 1.0 - Defs.FIRE_SLOW
+				# Bigger guns kick harder (recoil): scaled by shot weight
+				# against a 100-damage gun, 0.3x-3x.
+				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
+				velocity *= 1.0 - Defs.FIRE_SLOW * kick
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
