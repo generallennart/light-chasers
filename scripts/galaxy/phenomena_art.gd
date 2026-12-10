@@ -539,7 +539,9 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	# Cooler (redder) stars are spottier; hot ones burn brighter.
 	var warmth := clampf(col.r - col.b, 0.0, 1.0)
 	m.set_shader_parameter("spots", 0.25 + 0.6 * warmth)
-	m.set_shader_parameter("brightness", 1.2 + 0.3 * (1.0 - warmth))
+	# Lower than before (space-scale: a white wall of star washed ships and
+	# markers out); the lanes carry the contrast.
+	m.set_shader_parameter("brightness", 1.0 + 0.2 * (1.0 - warmth))
 	m.set_shader_parameter("seed", fmod(r * 0.013, 17.0))
 	var giant := ty in GIANTS
 	var cool := warmth > 0.45
