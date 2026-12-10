@@ -116,6 +116,10 @@ const LENS_REACH := 14.0           # bend shots within this many M of a hole
 const INFALL_TIME := 24.0          # s of proper time horizon -> singularity, falling freely (game-scaled pi*M)
 const INFALL_THRUST_COST := 2.5    # burning at full thrust uses proper time this much faster (Lewis & Kwan 2007)
 const INFALL_SPEED_REF := 80.0     # m/s: diving in this fast leaves half the time
+const ERGO_CORO := 70.0            # m/s: frame dragging pulls a ship toward this co-rotation speed at the horizon (x chi/0.7)
+const FREE_FALL_R := 3.0           # horizons: inside this, unpiloted ships fall freely (no arcade damping)
+const TIDE_R := 1.3                # horizons: inside this, tides swing the nose radially outward
+const TIDE_RATE := 0.5             # per second
 const ERGO_DRAG := 30.0            # m/s^2 frame dragging at the ergosphere (falls as (2M/r)^3)
 const WHITE_BLAST := 140.0         # m/s: a white hole throws back what reaches its horizon
 const WHITE_BURN := 60.0          # HP to the facing parts (blueshifted light piled at the horizon)
@@ -1639,6 +1643,7 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 	if ship.has_meta("infall"):
 		_infall(ship, delta)
 		return true
+	var falling := false
 	for h in holes(s):
 		if h.get("solid", false):
 			continue   # neutron stars: lensing only; the corona handles the rest
@@ -1647,8 +1652,20 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 		if r < 1.0:
 			continue
 		var m: float = h.M
-		if r < 4.0 * m:
-			ship.velocity += (h.axis as Vector3).cross(rv / r) * ERGO_DRAG * float(h.chi) * pow(2.0 * m / r, 3.0) * delta
+		var hr: float = float(h.horizon)
+		if not h.white and r < hr * FREE_FALL_R:
+			falling = true
+		if r < 4.0 * m and not h.white:
+			# Frame dragging (art 19:21): space itself turns, so a ship is
+			# pulled toward co-rotation, not flung ever faster.
+			var t: Vector3 = (h.axis as Vector3).cross(rv / r)
+			if t.length() > 0.01:
+				t = t.normalized()
+				var want: float = ERGO_CORO * float(h.chi) / 0.7 * minf(1.0, pow(hr / r, 2.0))
+				var vt: float = ship.velocity.dot(t)
+				ship.velocity += t * (want - vt) * minf(1.0, delta * 0.8)
+		if not h.white and r < hr * TIDE_R:
+			_tide(ship, rv / r, delta)
 		if r < float(h.horizon) + ship.radius * 0.5:
 			if h.white:
 				# Violent and irregular (vision): a lopsided kick, a tumble,
@@ -1666,7 +1683,25 @@ func _step_holes(ship: Node, s: Dictionary, delta: float) -> bool:
 				return true
 			_start_infall(ship, h)
 			return true
+	if falling:
+		ship.set_meta("free_fall", true)
+	elif ship.has_meta("free_fall"):
+		ship.remove_meta("free_fall")
 	return false
+
+
+## Tides stretch a body along the radial line: the nose swings slowly to
+## point away from the hole (art 19:21; the shrinking sky stays ahead).
+func _tide(ship: Node, out: Vector3, delta: float) -> void:
+	var b: Basis = ship.global_basis.orthonormalized()
+	var fwd: Vector3 = -b.z
+	if fwd.dot(out) > 0.999:
+		return
+	var axis := fwd.cross(out)
+	if axis.length() < 0.001:
+		axis = b.y
+	var ang: float = minf(fwd.angle_to(out), TIDE_RATE * delta)
+	ship.global_basis = Basis(axis.normalized(), ang) * b
 
 
 ## Past the horizon (G: "you enter it like some portal and keep going"):
@@ -1698,6 +1733,7 @@ func _infall(ship: Node, delta: float) -> void:
 	var r: float = float(f.horizon) * clampf(float(f.left) / float(f.total), 0.0, 1.0)
 	ship.global_position = f.c + dir * r
 	ship.velocity = -dir * float(f.horizon) / float(f.total)
+	_tide(ship, dir, delta)
 	if "jump_note" in ship:
 		# QA r9x: the HUD line under the ship shows the fall, not the old jump hint.
 		ship.jump_note = "PAST THE HORIZON: %d s to the singularity. No way out; burning only shortens it." % maxi(0, ceili(f.left))

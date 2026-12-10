@@ -1364,7 +1364,13 @@ func _tangle_flash(a: Vector3, b: Vector3, throat: bool) -> void:
 func _tangle_view() -> void:
 	var s := system(view_system)
 	var want := -1
-	var cam := get_viewport().get_camera_3d()
+	# In a match the world is drawn by the split view's camera (art 19:21).
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var pa: Script = load("res://scripts/galaxy/phenomena_art.gd")
+	if pa.has_method("main_view"):
+		var mv: Dictionary = pa.call("main_view", self)
+		if mv.get("cam") != null:
+			cam = mv.cam
 	if s.has("tangle") and cam:
 		want = hollow_at(view_system, cam.global_position - s.offset)
 		if want < 0:
