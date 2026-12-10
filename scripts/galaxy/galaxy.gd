@@ -140,13 +140,18 @@ func system(i: int) -> Dictionary:
 func system_of(pos: Vector3) -> int:
 	if data.is_empty():
 		return 0
-	var n: int = data.systems.size()
-	# Systems differ in size: each owns X up to halfway into the gap after it.
-	for i in n - 1:
-		var s: Dictionary = data.systems[i]
-		if pos.x < s.offset.x + Gen.radius_of(s) + Gen.GAP * 0.5:
-			return i
-	return n - 1
+	# Systems sit on a grid and differ in size: the one whose edge is
+	# nearest owns the point (inside a disc that is always its own system).
+	var best := 0
+	var best_d := INF
+	var i := 0
+	for s in data.systems:
+		var d: float = Vector2(pos.x - s.offset.x, pos.z - s.offset.z).length() - Gen.radius_of(s)
+		if d < best_d:
+			best_d = d
+			best = i
+		i += 1
+	return best
 
 
 func to_world(sys: int, local: Vector3) -> Vector3:

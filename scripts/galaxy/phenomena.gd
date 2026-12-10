@@ -59,7 +59,7 @@ const EMISSION_SIGHT := 600.0
 const WIND_ACCEL := 3.0
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
-const DILATION_RANGE := 3500.0
+const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
 const RADIATION_RANGE := 10000.0
 const RADIATION_SHIELD := 8.0      # shield HP/s drained near a blue giant
 const COLD_THRUST := 0.8
@@ -328,6 +328,10 @@ func devoured(s: Dictionary) -> bool:
 
 ## How much bigger this system's star or hole is than its type's base size
 ## (Space.body): pulls and time dilation reach that much further.
+static func dilation_reach(s: Dictionary) -> float:
+	return float(Gen.star_of(s).kill) + DILATION_RANGE
+
+
 static func body_k(s: Dictionary) -> float:
 	var r0 := float(ST.T[s.type].body.get("r", 0.0))
 	return float(Gen.star_of(s).r) / r0 if r0 > 0.0 else 1.0
@@ -522,7 +526,7 @@ func thrust_mult(ship: Node) -> float:
 	var t: Dictionary = ST.T[s.type]
 	if "cold" in t.effects:
 		m *= COLD_THRUST
-	if "dilation" in t.effects and local.length() < DILATION_RANGE * body_k(s):
+	if "dilation" in t.effects and local.length() < dilation_reach(s):
 		m *= DILATION
 	for f in s.features:
 		if f.kind == "dust" and local.distance_to(f.pos) < f.radius:
@@ -535,7 +539,7 @@ func thrust_mult(ship: Node) -> float:
 ## player's walking, camera or input).
 func time_scale(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
-	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < DILATION_RANGE * body_k(s):
+	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < dilation_reach(s):
 		return DILATION
 	return 1.0
 
@@ -1573,8 +1577,8 @@ func hole_axis(s: Dictionary) -> Vector3:
 ## prograde side, are pulled sideways by frame dragging, and are swallowed
 ## at a black hole's horizon. A white hole throws them back out.
 ## Returns [pos, vel, swallowed].
-func advance_shot(pos: Vector3, vel: Vector3, delta: float) -> Array:
-	var sys: int = galaxy.system_of(pos)
+func advance_shot(pos: Vector3, vel: Vector3, delta: float, in_sys := -1) -> Array:
+	var sys: int = galaxy.system_of(pos) if in_sys < 0 else in_sys
 	var hs := holes_cached(sys)
 	var speed := vel.length()
 	var near := false
