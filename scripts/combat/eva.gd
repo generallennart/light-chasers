@@ -24,7 +24,7 @@ const FRAME_RANGE := 250.0
 const ENEMY_HOLE_ENTRY := true   # G 2026-12-10: yes ("a horrible idea, although funny")
 ## PROVISIONAL, asked of G: may you enter an ENEMY ship by its hatch?
 ## "never" / "open_or_broken" / "any".
-const ENEMY_HATCH_ENTRY := "open_or_broken"
+const ENEMY_HATCH_ENTRY := "any"   # G 2026-12-10 card: "Yes, any hatch"
 const BLOWN_OUT_SPEED := 4.0  # m/s outward when a cell under you is destroyed  # ships within this carry you along (speed is relative to them)
 
 
@@ -59,7 +59,7 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Arra
 				continue
 			var p := hatch_outside(s, k)
 			if p.distance_to(near) <= max_d:
-				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true})
+				out.append({"ship": s, "tile": Vector3i(k.x, k.y, k.z), "pos": p, "hatch": true, "key": k})
 		if s.team != team and not ENEMY_HOLE_ENTRY:
 			continue
 		for h: Vector3i in Interior.severed_tiles(s):
