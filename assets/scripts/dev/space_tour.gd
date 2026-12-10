@@ -48,6 +48,10 @@ func _ready() -> void:
 	WorldArt.set_mood(self, str(t0.get("mood", type)), seed_v * 31 + int(s.id), Vector3.ZERO, type)
 	cn = PhenomenaArt.centre(s)
 	add_child(cn)
+	# Sound thread: the phenomena's sound (SpaceSound) on the tour's clock.
+	var ss := s.duplicate()
+	ss.offset = Vector3.ZERO
+	load("res://assets/scripts/dev/sound_stage.gd").attach(self, ss, func(): return 30.0 + t)
 	for l in cn.find_children("*", "Label3D", true, false):
 		l.visible = false
 	var R := Gen.radius_of(s)

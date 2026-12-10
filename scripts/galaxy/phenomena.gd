@@ -1423,6 +1423,7 @@ func _fx(kind: int, a: Vector3, b: Vector3) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	PhenomenaArt.event(self, kind, a, b)
+	SpaceSound.event(kind, a, b)
 
 
 @rpc("authority", "call_local", "reliable")

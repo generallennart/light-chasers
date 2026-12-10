@@ -60,6 +60,7 @@ func _process(delta: float) -> void:
 	mat.set_shader_parameter("hole_dir", hd)
 	mat.set_shader_parameter("spin_dir", (view.basis * spin).normalized())
 	mat.set_shader_parameter("u", u)
+	SpaceSound.infall(self, u)   # sound thread: pressure, a stretching whine, then silence
 	mat.set_shader_parameter("chi", chi)
 	mat.set_shader_parameter("fade_in", clampf(age / 0.6, 0.0, 1.0) if fixed_u < 0.0 else 1.0)
 	var p := cam.get_camera_projection()

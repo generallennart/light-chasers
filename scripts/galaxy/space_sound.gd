@@ -1,0 +1,314 @@
+class_name SpaceSound
+extends Node
+## Sound for the space phenomena (G 2026-12-10: "have some sound accompany
+## those all even if unrealistic that there is sound"). Client only.
+##
+## Beds: one looping recording per kind of phenomenon (assets/sfx/sp_*_loop,
+## built from real recordings by build_sfx.py). Each tick the listener (the
+## camera) measures how near it is to every phenomenon of its system and
+## sets that bed's level: silent beyond `reach`, full at the danger's edge.
+## Reach is 2-3x the distance where the thing starts to hurt, so a danger is
+## heard before it is felt (vision: hearing it coming is clarity too).
+## A bed's player sits a few metres from the listener towards its source, so
+## it comes from the right side without 3D falloff over kilometres.
+##
+## Events: Phenomena._fx calls SpaceSound.event (lightning, flares, quakes,
+## eruptions, gas flashes, a ship at a horizon); art calls SpaceSound.cue
+## for what only the looks know (prominences, white-hole bursts). Warnings
+## (Phenomena.alert) get a rising rumble in their last seconds; pulsar beams
+## whoosh as they sweep past. Falling past a horizon: InfallView drives
+## SpaceSound.infall (pressure rising, a stretching whine, then silence).
+
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const ST := preload("res://scripts/galaxy/system_types.gd")
+
+const TICK := 0.1
+const NEAR := 18.0            # m from the listener where a bed's player sits
+const FADE := 0.35            # share of the way to the new level per tick
+## Bed -> base volume (dB) at full level.
+const BEDS := {
+	"sp_star_loop": 0.0, "sp_hole_loop": 0.0, "sp_white_loop": -1.0, "sp_jet_loop": 0.0,
+	"sp_nebula_loop": -3.0, "sp_storm_loop": -1.0, "sp_strange_loop": -2.0, "sp_tangle_loop": -3.0,
+	"sp_pulsar_loop": -2.0, "sp_field_loop": -2.0,
+}
+const WARN_RISE := 4.0        # s before a warned event: the rising rumble
+
+static var _inst: SpaceSound = null
+
+var galaxy: Node
+var _players: Dictionary = {}     # bed -> AudioStreamPlayer3D
+var _level: Dictionary = {}       # bed -> current 0..1
+var _t := 0.0
+var _warn_done: Dictionary = {}   # "sys:until" -> true
+var _sweep_done := -1
+
+
+func _init(g: Node = null) -> void:
+	galaxy = g
+	name = "SpaceSound"
+
+
+func _enter_tree() -> void:
+	_inst = self
+
+
+func _exit_tree() -> void:
+	if _inst == self:
+		_inst = null
+
+
+func _ph() -> Node:
+	return galaxy.get("phenomena") if galaxy else null
+
+
+func _listener() -> Variant:
+	var vp := get_viewport()
+	var cam := vp.get_camera_3d() if vp else null
+	return cam.global_position if cam else null
+
+
+## 0 beyond reach, 1 at `inner` and closer; eased so the last stretch rises fast.
+static func near(d: float, inner: float, reach: float) -> float:
+	if d >= reach:
+		return 0.0
+	var k := clampf((reach - d) / maxf(reach - inner, 1.0), 0.0, 1.0)
+	return k * k
+
+
+func _process(delta: float) -> void:
+	if galaxy == null or not galaxy.get("built") or DisplayServer.get_name() == "headless" or not Sfx.enabled:
+		return
+	_t -= delta
+	if _t > 0.0:
+		return
+	_t = TICK
+	var lp = _listener()
+	if lp == null:
+		return
+	var L: Vector3 = lp
+	var want := _measure(L)   # bed -> [level, source pos, pitch]
+	for bed in BEDS:
+		var w: Array = want.get(bed, [0.0, L, 1.0])
+		var cur: float = _level.get(bed, 0.0)
+		cur = lerpf(cur, w[0], FADE) if absf(w[0] - cur) > 0.002 else w[0]
+		_level[bed] = cur
+		_drive(bed, cur, L, w[1], w[2])
+	_warnings(L)
+	_pulsar(L)
+
+
+## How near every phenomenon of the listener's system is.
+func _measure(L: Vector3) -> Dictionary:
+	var out := {}
+	var ph := _ph()
+	if ph == null:
+		return out
+	var sys: int = galaxy.system_of(L)
+	var s: Dictionary = galaxy.system(sys)
+	if s.is_empty():
+		return out
+	var R: float = float(ST.META.get(s.type, [0, "", 20])[2]) * 1000.0
+	var fx: Array = ph.effects(s)
+	var take := func(bed: String, lvl: float, src: Vector3, pitch: float):
+		if lvl > float(out.get(bed, [0.0])[0]):
+			out[bed] = [lvl, src, pitch]
+	# Stars: the burning surface, louder from the heat band in; big stars lower.
+	for sp in ph.stars(s):
+		var st: Dictionary = sp[1]
+		if st.kind == "star" or st.kind == "gas":
+			var hurt := maxf(float(st.heat), float(st.kill))
+			var d: float = L.distance_to(sp[0])
+			take.call("sp_star_loop", near(d, float(st.r) * 1.05, hurt * 2.5), sp[0], clampf(pow(600.0 / maxf(float(st.r), 50.0), 0.15), 0.75, 1.25))
+	# Holes (black, white, primordial; neutron stars are solid: no bed).
+	for h in ph.holes_cached(sys):
+		if h.get("solid", false):
+			continue
+		var d: float = L.distance_to(h.pos)
+		var reach: float = float(h.M) * Phenomena.LENS_REACH * 2.5
+		take.call("sp_white_loop" if h.white else "sp_hole_loop", near(d, float(h.horizon) * 1.5, reach), h.pos, clampf(pow(300.0 / maxf(float(h.M), 20.0), 0.12), 0.8, 1.15))
+	# Jets: the roaring cocoon round each beam.
+	if "jets" in fx:
+		var holes: Array = ph.holes_cached(sys)
+		var c: Vector3 = holes[0].pos if not holes.is_empty() else s.offset
+		var sheath := Phenomena.JET_RADIUS * Phenomena.JET_SHEATH
+		for dir in ph.jet_dirs(s):
+			var p := Geometry3D.get_closest_point_to_segment(L, c, c + (dir as Vector3) * R)
+			take.call("sp_jet_loop", near(L.distance_to(p), sheath, sheath * 3.0), p, 1.0)
+	# Features: ion storms, nebulae, strangelets.
+	var local: Vector3 = L - s.offset
+	var now: float = ph.clock()
+	for f in s.features:
+		var fp: Vector3 = Gen.feature_pos(f, now)
+		var r := float(f.get("radius", 0.0))
+		var d := local.distance_to(fp)
+		match str(f.kind):
+			"ion_storm":
+				take.call("sp_storm_loop", near(d, r, r + 1500.0), s.offset + fp, 1.0)
+			"nebula_ion":
+				take.call("sp_storm_loop", 0.6 * near(d, r, r + 1200.0), s.offset + fp, 1.0)
+			"strangelet":
+				take.call("sp_strange_loop", near(d, r, r + 1500.0), s.offset + fp, 1.0)
+			_:
+				if str(f.kind).begins_with("nebula_"):
+					take.call("sp_nebula_loop", near(d, r * 0.6, r + 1500.0), s.offset + fp, 1.0)
+	# A strange star (or a seeded system turning): the whole system sings.
+	if s.type == "strange" or "strangelets" in fx:
+		take.call("sp_strange_loop", 0.25 + 0.6 * near(local.length(), R * 0.1, R), s.offset, 1.0)
+	# Nebula systems: the gas is everywhere.
+	if ST.family_of(s.type) == "nebula":
+		take.call("sp_nebula_loop", 0.55, L + Vector3.UP, 1.0)
+	# Tangled space: the vines creak all round.
+	if s.has("tangle"):
+		take.call("sp_tangle_loop", 0.7, L + Vector3.UP, 1.0)
+	# Pulsar: its beat carries through the system, louder near the star.
+	if s.type == "pulsar":
+		take.call("sp_pulsar_loop", 0.3 + 0.7 * near(local.length(), 300.0, R * 0.6), s.offset, 1.0)
+	# Meteor fields.
+	for f in s.get("storms", []):
+		var d := local.distance_to(f.pos)
+		take.call("sp_field_loop", near(d, float(f.radius) * 0.7, float(f.radius) + 1200.0), s.offset + f.pos, 1.0)
+	return out
+
+
+func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> void:
+	var p: AudioStreamPlayer3D = _players.get(bed)
+	if lvl < 0.003:
+		if p and p.playing:
+			p.stop()
+		return
+	if p == null:
+		p = AudioStreamPlayer3D.new()
+		p.stream = Sfx.stream(bed)
+		if p.stream == null:
+			return
+		p.unit_size = 30.0
+		p.max_db = 3.0
+		p.bus = Sfx.BUS_OUT
+		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		add_child(p)
+		_players[bed] = p
+	var dir := src - L
+	p.global_position = L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0))
+	p.volume_db = float(BEDS[bed]) + linear_to_db(lvl)
+	p.pitch_scale = pitch
+	if not p.playing:
+		p.play(randf() * maxf(p.stream.get_length() - 0.5, 0.0))
+
+
+## Warned events (flares, quakes, eruptions, novae, mergers...): a rumble
+## that rises into the moment it hits, for the listener's system.
+func _warnings(L: Vector3) -> void:
+	var ph := _ph()
+	var sys: int = galaxy.system_of(L)
+	var a: Dictionary = ph.alert(sys)
+	if a.is_empty():
+		return
+	var left: float = float(a.until) - Time.get_ticks_msec() / 1000.0
+	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
+	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
+		_warn_done[key] = true
+		var p := Sfx.play("sp_warn_rise", L + Vector3(0, NEAR, 0), -2.0, 0.02, self)
+		if p:
+			p.unit_size = 30.0
+			p.pitch_scale = 4.0 / maxf(left, 1.0) * p.pitch_scale   # its peak lands on the event
+
+
+## Pulsar beam: a whoosh that peaks as the beam sweeps over the listener.
+func _pulsar(L: Vector3) -> void:
+	var sys: int = galaxy.system_of(L)
+	var s: Dictionary = galaxy.system(sys)
+	if s.is_empty() or s.type != "pulsar":
+		return
+	var local: Vector3 = L - s.offset
+	var flat := Vector2(local.x, local.z)
+	if flat.length() < 150.0 or absf(local.y) > 900.0:
+		return
+	var period: float = Phenomena.PULSAR_PERIOD
+	var now: float = _ph().clock()
+	var ang := TAU * fmod(now / period, 1.0)
+	var until := fposmod(atan2(flat.y, flat.x) - ang, TAU) / TAU * period
+	var turn := int(floor((now + until) / period))
+	if until < 0.55 and turn != _sweep_done:
+		_sweep_done = turn
+		var vol := linear_to_db(clampf(1.2 - absf(local.y) / 900.0, 0.15, 1.0))
+		_at("sp_pulsar_sweep", L, s.offset, vol)
+
+
+## Plays a one-shot from the direction of `src`, at `volume_db`.
+func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0) -> void:
+	var dir := src - L
+	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db, 0.04, self)
+	if p:
+		p.unit_size = 30.0
+		p.pitch_scale *= pitch
+
+
+## A one-shot from far away: full within `reach` / 3, fading to silence at reach.
+static func cue(sound: String, pos: Vector3, reach: float, volume_db := 0.0, pitch := 1.0) -> void:
+	if _inst == null or DisplayServer.get_name() == "headless":
+		return
+	var lp = _inst._listener()
+	if lp == null:
+		return
+	var lvl := near((lp as Vector3).distance_to(pos), reach / 3.0, reach)
+	if lvl < 0.01:
+		return
+	_inst._at(sound, lp, pos, volume_db + linear_to_db(lvl), pitch)
+
+
+## Phenomena._fx (kind, a, b), the same events the looks get.
+static func event(kind: int, a: Vector3, b: Vector3) -> void:
+	if _inst == null:
+		return
+	var g: Node = _inst.galaxy
+	var lp = _inst._listener()
+	if lp == null:
+		return
+	var here: int = g.system_of(lp)
+	match kind:
+		1:  # ion-storm lightning
+			cue("sp_thunder", a, 4000.0)
+		2:  # a ship hits a world
+			Sfx.boom(a, 30.0)
+		3:  # antimatter blast / bosenova
+			cue("sp_eruption", a, maxf(b.x * 6.0, 3000.0), 0.0, 0.8)
+			Sfx.boom(a, b.x)
+		4:  # flare (b.z 1 = strangelet burst): system-wide
+			if int(b.x) == here:
+				cue("sp_flare", a, 1e9, 0.0, 1.25 if b.z > 0.5 else 1.0)
+		5:  # starquake
+			if int(b.x) == here:
+				cue("sp_quake", a, 1e9)
+		6:  # eruption (white hole, LBV)
+			if int(b.x) == here:
+				cue("sp_eruption", a, 1e9)
+		7:  # gas flash
+			cue("sp_gasflash", a, maxf(b.x * 4.0, 2500.0))
+		8:  # a ship crossing a horizon, seen from outside
+			cue("sp_horizon", a, 8000.0)
+
+
+## Falling past a horizon (InfallView): u 0..1 from the horizon to the end.
+## Pressure builds, a whine stretches upward, and the last moments are silent.
+static func infall(view: Node, u: float) -> void:
+	if DisplayServer.get_name() == "headless" or view == null:
+		return
+	var ps: Array = view.get_meta("sp_players", [])
+	if ps.is_empty():
+		for n in ["sp_infall_pressure", "sp_infall_whine"]:
+			var p := AudioStreamPlayer.new()
+			p.stream = Sfx.stream(n)
+			p.bus = Sfx.BUS_IN   # felt through the hull, never muffled
+			p.volume_db = -60.0
+			view.add_child(p)
+			if p.stream:
+				p.play()
+			ps.append(p)
+		view.set_meta("sp_players", ps)
+	var end := 1.0 - smoothstep(0.9, 0.99, u)   # silence at the end
+	var pr: AudioStreamPlayer = ps[0]
+	var wh: AudioStreamPlayer = ps[1]
+	pr.volume_db = linear_to_db(maxf(lerpf(0.25, 1.0, u) * end, 0.001)) - 2.0
+	wh.volume_db = linear_to_db(maxf(smoothstep(0.1, 0.8, u) * end, 0.001)) - 6.0
+	wh.pitch_scale = lerpf(0.8, 1.9, u)
+	pr.pitch_scale = lerpf(1.0, 0.75, u)

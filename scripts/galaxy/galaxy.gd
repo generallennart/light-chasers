@@ -278,6 +278,8 @@ func _build() -> void:
 	var headless := DisplayServer.get_name() == "headless"
 	phenomena = Phenomena.new(self)
 	add_child(phenomena)
+	if not headless:
+		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
 	for s in data.systems:
 		var root := Node3D.new()
 		root.name = "System%d" % s.id
