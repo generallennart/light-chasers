@@ -277,6 +277,7 @@ func _build() -> void:
 	add_child(_sun)
 	var headless := DisplayServer.get_name() == "headless"
 	phenomena = Phenomena.new(self)
+	StarActivity.clock_fn = phenomena.clock   # art: sun loops drawn on the synced clock (they burn)
 	add_child(phenomena)
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)

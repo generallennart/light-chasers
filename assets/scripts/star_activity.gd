@@ -1,32 +1,35 @@
 class_name StarActivity
 extends Node3D
-## A star's weather (art thread, G 2026-12-10: suns "aren't just flat with
-## no action on the surface"): prominence loops grow out of the surface,
-## hang there draining plasma, and now and then erupt: rise, twist into a
-## spiral, tear off and fly away. Cosmetic only (not synced); add as a child
-## of a node scaled by the star's radius (unit sphere = the surface).
+## A star's weather (art thread; G 2026-12-10: loops "have to form, fall,
+## erupt", and the surface must really hurt). The loops are gameplay now:
+## Phenomena.prominences(system, clock, index) lists them (seeded from the
+## system and the synced match clock) and burns ships inside their tubes.
+## This node draws exactly that list with prominence.gdshader, whose tube
+## shape is the same maths as Phenomena.prominence_point/width. Add as a
+## child of a node scaled by the star's radius (unit sphere = the surface).
 
 const SH := preload("res://assets/shaders/prominence.gdshader")
 const SEG := 40
 const RING := 16
 
 static var _mesh: ArrayMesh
+## The synced match clock (galaxy sets it to Phenomena.clock); tools fall
+## back to engine time.
+static var clock_fn: Callable
 
-var count := 8
+var sys: Dictionary = {}
+var index := 0
 var tint := Color(1.0, 0.35, 0.12)
-var big := 1.0       # loop size multiplier (giants: bigger, slower)
-var erupt_chance := 0.45
-var rng := RandomNumberGenerator.new()
-var _loops: Array = []   # {mats: [core, halo], t, dur, fate}
+var _loops: Array = []    # [core mat, halo mat]
+var _cued: Dictionary = {}  # loop slot -> t0 already cued
 
 
-static func make(r_count: int, col: Color, size := 1.0, seed := 0) -> StarActivity:
+static func make_for(s: Dictionary, star_index: int, col: Color) -> StarActivity:
 	var a := StarActivity.new()
 	a.name = "Activity"
-	a.count = r_count
+	a.sys = s
+	a.index = star_index
 	a.tint = col
-	a.big = size
-	a.rng.seed = seed
 	return a
 
 
@@ -50,8 +53,12 @@ static func tube_mesh() -> ArrayMesh:
 	return _mesh
 
 
-func _ready() -> void:
-	for k in count:
+static func now() -> float:
+	return float(clock_fn.call()) if clock_fn.is_valid() else Time.get_ticks_msec() / 1000.0
+
+
+func _slot(k: int) -> Array:
+	while _loops.size() <= k:
 		var mats := []
 		# A bright filamentary core and a wide faint halo round it.
 		for halo in [false, true]:
@@ -64,70 +71,40 @@ func _ready() -> void:
 			mi.material_override = m
 			add_child(mi)
 			mats.append(m)
-		var lp := {"mats": mats}
-		_spawn(lp)
-		lp.t = rng.randf() * lp.dur   # stagger
-		_loops.append(lp)
+		_loops.append(mats)
+	return _loops[k]
 
 
-func _spawn(lp: Dictionary) -> void:
-	var a := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.6), rng.randf_range(-1, 1)).normalized()
-	# Most loops rise near the limb as seen from the camera, where they show
-	# against space (on the disc face they vanish into the glare).
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if cam and rng.randf() < 0.75:
-		var to_cam := (global_transform.affine_inverse() * cam.global_position).normalized()
-		a = (a - to_cam * a.dot(to_cam) * rng.randf_range(0.7, 1.0)).normalized()
-	var axis := a.cross(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))).normalized()
-	var span := rng.randf_range(0.12, 0.38) * big
-	var b := a.rotated(axis, span)
-	var c := tint.lerp(Color(1.0, 0.6, 0.3), rng.randf() * 0.3)
-	var vals := {"a_pt": a, "b_pt": b, "height": rng.randf_range(0.1, 0.32) * big,
-		"width": rng.randf_range(0.025, 0.05) * sqrt(big), "writhe": rng.randf_range(0.5, 2.0),
-		"tint": Vector3(c.r, c.g, c.b), "seed": rng.randf() * 40.0}
-	for m in lp.mats:
-		for k in vals:
-			m.set_shader_parameter(k, vals[k])
-	for m in lp.mats:
-		m.set_shader_parameter("flow", rng.randf_range(0.6, 1.6) * (1.0 if rng.randf() < 0.5 else -1.0))
-	lp.t = 0.0
-	lp.dur = rng.randf_range(8.0, 22.0) * sqrt(big)
-	# Fate: 0 rises, rains and settles back down; 1 flux rope kinks and
-	# erupts with its legs anchored; 2 a leg tears loose into a spiral arm.
-	lp.fate = 0
-	lp.cued = false
-	lp.top = a.lerp(b, 0.5).normalized() * (1.0 + float(vals.height))
-	if rng.randf() < erupt_chance:
-		lp.fate = 1 if rng.randf() < 0.6 else 2
-	for m in lp.mats:
-		m.set_shader_parameter("mode", maxi(lp.fate, 1))
-
-
-func _process(delta: float) -> void:
-	for lp in _loops:
-		lp.t += delta
-		var p: float = lp.t / lp.dur
-		if p >= 1.0:
-			_spawn(lp)
-			p = 0.0
-		var form := smoothstep(0.0, 0.25, p)
-		var e := 0.0
-		var sink := 0.0
-		var rain := 0.3 + 1.2 * smoothstep(0.35, 0.85, p)
-		var life := smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.88, 1.0, p))
-		if lp.fate != 0 and not lp.cued and p >= 0.45:
-			lp.cued = true
-			SpaceSound.cue("sp_prominence", global_transform * (lp.top as Vector3), global_transform.basis.get_scale().x * 6.0)
-		if lp.fate == 0:
-			sink = smoothstep(0.7, 1.0, p)
-		else:
-			form = smoothstep(0.0, 0.2, p)
-			e = smoothstep(0.45, 1.0, p)
-			rain = 0.3 + 1.6 * smoothstep(0.5, 0.75, p) * (1.0 - smoothstep(0.85, 1.0, p))
-			life = smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.78, 1.0, p))
-		for m in lp.mats:
-			m.set_shader_parameter("form", form)
-			m.set_shader_parameter("sink", sink)
-			m.set_shader_parameter("erupt", e)
-			m.set_shader_parameter("rain", rain)
-			m.set_shader_parameter("life", life)
+func _process(_delta: float) -> void:
+	if sys.is_empty():
+		return
+	var t := now()
+	var list := Phenomena.prominences(sys, t, index)
+	for k in list.size():
+		var lp: Dictionary = list[k]
+		var ps := Phenomena.prominence_state(lp)
+		var c := tint.lerp(Color(1.0, 0.6, 0.3), float(lp.tint_mix))
+		for m in _slot(k):
+			m.set_shader_parameter("a_pt", lp.a)
+			m.set_shader_parameter("b_pt", lp.b)
+			m.set_shader_parameter("height", lp.height)
+			m.set_shader_parameter("width", lp.width)
+			m.set_shader_parameter("writhe", lp.writhe)
+			m.set_shader_parameter("seed", lp.seed)
+			m.set_shader_parameter("flow", lp.flow)
+			m.set_shader_parameter("tint", Vector3(c.r, c.g, c.b))
+			m.set_shader_parameter("mode", maxi(int(lp.fate), 1))
+			m.set_shader_parameter("form", ps.form)
+			m.set_shader_parameter("sink", ps.sink)
+			m.set_shader_parameter("erupt", ps.erupt)
+			m.set_shader_parameter("rain", ps.rain)
+			m.set_shader_parameter("life", ps.life)
+			m.set_shader_parameter("now_t", t)
+		# Sound: one cue as an erupting loop lets go.
+		if int(lp.fate) != 0 and float(lp.p) >= 0.45 and float(lp.p) < 0.6 and _cued.get(k, -1.0) != float(lp.t0):
+			_cued[k] = float(lp.t0)
+			var top := Phenomena.prominence_point(lp, ps, 0.5, t)
+			SpaceSound.cue("sp_prominence", global_transform * top, global_transform.basis.get_scale().x * 6.0)
+	for k in range(list.size(), _loops.size()):
+		for m in _loops[k]:
+			m.set_shader_parameter("life", 0.0)

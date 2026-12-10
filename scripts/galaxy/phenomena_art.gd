@@ -78,11 +78,11 @@ static func centre(s: Dictionary) -> Node3D:
 		"star":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, int(s.id) * 7 + k)
+					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, int(s.id) * 7 + k, s, k)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
-				root.add_child(_star_body(st, col, s.type, int(s.id) * 7))
+				root.add_child(_star_body(st, col, s.type, int(s.id) * 7, s, 0))
 		"gas":
 			var pl := WorldArt.planet(st.r, int(s.id) * 977 + 13, Vector3.UP, 0)
 			root.add_child(pl)
@@ -474,7 +474,7 @@ static var _glow_quad: QuadMesh
 const GIANTS := ["red_giant", "carbon_star", "lbv", "cepheid", "blue_giant", "wolf_rayet"]
 
 
-static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3D:
+static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {}, star_index := 0) -> Node3D:
 	var n := Node3D.new()
 	var r := float(st.r)
 	var body := MeshInstance3D.new()
@@ -507,9 +507,12 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 	# Weather: prominence loops that hang, drain and erupt (deep red plasma,
 	# hotter stars a paler orange).
 	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else col.lerp(Color(1.0, 0.55, 0.4), 0.35)
-	var act := StarActivity.make(14 if giant else 9, plasma, 1.5 if giant else 1.0, seed)
-	act.scale = Vector3.ONE * r
-	n.add_child(act)
+	# The loops are gameplay (Phenomena.prominences burns ships in them), so
+	# only stars of a system get them, drawn from exactly that list.
+	if not sys.is_empty():
+		var act := StarActivity.make_for(sys, star_index, plasma)
+		act.scale = Vector3.ONE * r
+		n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
 	n.add_child(glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7))
 	if float(st.heat) > float(st.kill):
