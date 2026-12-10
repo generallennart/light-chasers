@@ -166,20 +166,20 @@ func steps() -> Array:
 			"check": func(): return _locked_on("scout"),
 			"marker": func(): return _mark("scout"), "label": "PIRATE",
 			"hint": "Point roughly at it with the mouse and right-click.",
-			"solve": func(): await steer_to(_mark("scout"), 1.2); await click(MOUSE_BUTTON_RIGHT)},
+			"solve": func(): await _lock_solve("scout")},
 		{"id": "fire", "text": "Hold {LMB}: your laser fires straight ahead each time it's charged. Break its **cockpit**.",
 			"enter": func(): _aim_at_part("scout", "helm"); _volley0 = ctl()._volley,
 			"check": func(): return _dead("scout"),
 			"progress": func(): return clampf((1.0 - _health("scout")) / 0.5, 0.0, 1.0) if not _dead("scout") else 1.0,
 			"marker": func(): return _part_mark("scout"), "label": "COCKPIT",
 			"hint": "Keep the button held and the pirate in front of you. A ship is out when its cockpit or core breaks.",
-			"solve": func(): button(MOUSE_BUTTON_LEFT, true); await until(func(): return _dead("scout"), 120.0); button(MOUSE_BUTTON_LEFT, false),
+			"solve": func(): await _hold_fire_until(func(): return _dead("scout"), 120.0),
 			"limit": 130.0},
 		{"id": "buoy", "text": "It came from a pirate **buoy**. Lock on to it: {RMB}.",
 			"enter": _spawn_buoy,
 			"check": func(): return _locked_on("buoy"),
 			"marker": func(): return _mark("buoy"), "label": "PIRATE BUOY",
-			"solve": func(): await wait(0.8); await steer_to(_mark("buoy"), 1.2); await click(MOUSE_BUTTON_RIGHT)},
+			"solve": func(): await wait(0.8); await _lock_solve("buoy")},
 		{"id": "circle", "text": "Its **shield** faces you: shots bounce off. Hold {A} or {D} to fly round to its bare side.",
 			"check": func(): return _off_nose("buoy") > 115.0,
 			"progress": func(): return _off_nose("buoy") / 115.0,
@@ -193,6 +193,43 @@ func steps() -> Array:
 			"progress": func(): return clampf((1.0 - _health("buoy")) / 0.5, 0.0, 1.0) if not _dead("buoy") else 1.0,
 			"marker": func(): return _part_mark("buoy"), "label": "COCKPIT",
 			"hint": "If your shots splash on the shield, fly further round with A or D.",
-			"solve": func(): button(MOUSE_BUTTON_LEFT, true); await until(func(): return _dead("buoy"), 90.0); button(MOUSE_BUTTON_LEFT, false),
+			"solve": _solve_kill,
 			"limit": 100.0},
 	]
+
+
+## Autoplay: hold the fire button like a player. If the window doesn't have
+## the mouse (some test displays never grant capture), fall back to the
+## controller's own hold-fire flag so the test still measures the fight.
+func _hold_fire_until(cond: Callable, limit: float) -> void:
+	button(MOUSE_BUTTON_LEFT, true)
+	var v0: int = ctl()._volley
+	await until(func(): return cond.call() or ctl()._volley > v0, 4.0)
+	if not cond.call() and ctl()._volley == v0 and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		print("[tutorial] (autoplay: no mouse capture on this display, holding fire through the controller)")
+		ctl()._autofire["helm"] = true
+	await until(cond, limit)
+	ctl()._autofire.erase("helm")
+	button(MOUSE_BUTTON_LEFT, false)
+
+
+func _solve_kill() -> void:
+	await _hold_fire_until(func(): return _dead("buoy"), 90.0)
+
+
+## Autoplay: turn until the target sits under the crosshair, right-click,
+## and try again if the lock caught something else (traders fly here too).
+func _lock_solve(role: String) -> void:
+	for attempt in 4:
+		if ctl().pilot_locked() and not _locked_on(role):
+			await click(MOUSE_BUTTON_RIGHT)   # let go of the wrong ship
+			await wait(0.3)
+		var s := my_ship()
+		await until(func():
+			aim_step(_mark(role))
+			var to = _mark(role)
+			return to == null or (-s.global_basis.z).angle_to((to as Vector3) - s.global_position) < 0.08, 8.0)
+		await click(MOUSE_BUTTON_RIGHT)
+		await wait(0.5)
+		if _locked_on(role):
+			return

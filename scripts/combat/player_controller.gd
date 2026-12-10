@@ -1129,7 +1129,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	if target >= 0:
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
-		return {"frac": f if friendly else 1.0 - f, "label": ("REPAIRING THE " if friendly else "SABOTAGING THE ") + name, "kind": "repair"}
+		return {"frac": f if friendly else 1.0 - f, "label": (("BUILDING THE " if ship.ghost[target] else "REPAIRING THE ") if friendly else "SABOTAGING THE ") + name, "kind": "repair"}
 	return {}
 
 
@@ -1234,7 +1234,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append(hz)
 	elif target >= 0:
 		var t: String = Defs.family(ship.types[target])
-		lines.append("Hold {fix}: %s the %s (%d%%)" % ["sabotage" if not friendly else "REPAIR", Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
+		lines.append("Hold {fix}: %s the %s (%d%%)" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
 	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false

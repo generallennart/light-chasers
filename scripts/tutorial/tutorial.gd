@@ -166,7 +166,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.tut = self
 	var layer := CanvasLayer.new()
-	layer.layer = 20
+	layer.layer = 45   # above the game HUD (markers never hide under panels), below the trade panel
 	add_child(layer)
 	layer.add_child(hud)
 	_begin.call_deferred()

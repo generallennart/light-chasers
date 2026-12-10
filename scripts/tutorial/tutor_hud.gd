@@ -45,6 +45,7 @@ var _hint_text := ""
 
 
 func _ready() -> void:
+	process_priority = 50   # after the player controller lays out its HUD
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_marker = Control.new()
@@ -390,6 +391,9 @@ func _process(delta: float) -> void:
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)
+	# The SUPPLY panel beside the globe stays readable: the card starts right of it.
+	if ctl and ctl.get("supply_bars") and ctl.supply_bars.visible and ctl.supply_bars.position.y < 220.0:
+		left = maxf(left, ctl.supply_bars.position.x + ctl.supply_bars.size.x + 12.0)
 	# A step that opens a big panel (trade) gives its rect: the card sits beside it.
 	if tut and tut.step().has("dodge"):
 		var d = (tut.step().dodge as Callable).call()
@@ -399,6 +403,9 @@ func _process(delta: float) -> void:
 	var w := clampf(right - left, 360.0, CARD_W)
 	_card.size = Vector2(w, 0)
 	_card.position = Vector2(clampf((left + right - w) * 0.5, 8.0, vp.x - w - 8.0), 14)
+	# The game's own notices (pings, scouting, lock lost) go under the card.
+	if ctl and ctl.get("_notice") and _card.visible:
+		ctl._notice.offset_top = maxf(ctl._notice.offset_top, _card.position.y + _card.size.y + 10.0)
 	_why.reset_size()
 	_why.position = (vp - _why.size) * 0.5 - Vector2(0, 60)
 	_menu.reset_size()

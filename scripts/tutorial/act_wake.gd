@@ -166,7 +166,9 @@ func _put_aboard() -> void:
 	var me := my_ship()
 	if me == null:
 		return
-	var start: Vector3i = Interior.nearest_walkable(me, Vector3i(-_cargo_tile().x, 0, _cargo_tile().z))
+	# Wake up in the cockpit room: away from the extinguisher, so the first
+	# prompt you see is the one the card talks about.
+	var start: Vector3i = Interior.nearest_walkable(me, Vector3i(me.cells[first_part(me, "helm")]))
 	arena._put_on_foot(1, me.ship_id, Interior.tile_center(start))
 	ctl().teleport(Interior.tile_center(start))
 	arena._sync_crew.rpc(arena.crew)
