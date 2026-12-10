@@ -417,3 +417,70 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP) -> Node3D:
 		root.add_child(ring)
 	root.rotation.z = rng.randf_range(-0.35, 0.35)
 	return root
+
+
+## A meteor field (galaxy, FTL-style bombardment zone): a flattened swarm of
+## sculpted rocks of every size (MultiMesh per rock model, cheap), a brown
+## dust haze so the zone reads from afar, and tumbling motion for the caller
+## to spin (rotate the returned node slowly). radius in metres.
+static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
+	_load_rocks()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var root := Node3D.new()
+	root.name = "MeteorField"
+	var per := {}
+	for v in 4:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _rock_meshes[v][0]
+		per[v] = [mm, []]
+	for k in count:
+		var p := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.28, 0.28), rng.randf_range(-1, 1))
+		if p.length() > 1.0:
+			p = p.normalized() * sqrt(rng.randf())
+		# Mostly small stones, a few big ones: size spread reads as a field.
+		var sc := lerpf(1.2, 14.0, pow(rng.randf(), 3.0))
+		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1)) * sc)
+		per[rng.randi() % 4][1].append(Transform3D(b, p * radius))
+	var mat := rock_material(Color("6a6159"))
+	for v in per:
+		var mm: MultiMesh = per[v][0]
+		var xs: Array = per[v][1]
+		mm.instance_count = xs.size()
+		for i in xs.size():
+			mm.set_instance_transform(i, xs[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		root.add_child(mi)
+	# Dust: a few huge soft flipbook smoke cards, brown, very thin.
+	var dust_tex: Texture2D = load("res://assets/textures/fx/smoke_8x8.png")
+	var fb: Shader = load("res://assets/shaders/flipbook.gdshader")
+	var q := QuadMesh.new()
+	q.size = Vector2(2.0, 2.0)
+	for k in 14:
+		var d := MeshInstance3D.new()
+		d.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = fb
+		m.set_shader_parameter("sheet", dust_tex)
+		m.set_shader_parameter("frame", rng.randf_range(0.35, 0.6))
+		m.set_shader_parameter("opacity", 0.16)
+		m.set_shader_parameter("tint", Vector3(0.75, 0.6, 0.45))
+		m.set_shader_parameter("spin", rng.randf() * TAU)
+		m.set_shader_parameter("near_from", 20.0)
+		m.set_shader_parameter("near_to", 120.0)
+		d.material_override = m
+		var p := Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.8, 0.8)) * radius
+		d.position = p
+		d.scale = Vector3.ONE * radius * rng.randf_range(0.35, 0.6)
+		root.add_child(d)
+	return root
+
+
+## One flying meteor (field bombardment): a sculpted rock, glowing hot on its
+## leading face. Local -Y = direction of flight (ShotLook projectile space).
+static func meteor_rock(radius: float, seed: int) -> Node3D:
+	var n := rock(radius, seed, Color("5e564e"), false)
+	return n
