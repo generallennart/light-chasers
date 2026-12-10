@@ -510,22 +510,36 @@ static func is_free(s: Dictionary, p: Vector3, clear: float) -> bool:
 
 
 ## The star (or whatever sits in the middle): radii in metres.
+## Biggest a world may be here: PLANET_CAP of the star (planets stay
+## clearly smaller than their sun), never below its old size.
+static func _planet_cap(s: Dictionary, base_max: float) -> float:
+	var st := star_of(s)
+	if st.kind in ["star", "hole", "white_hole"] and float(st.r) > 0.0:
+		return maxf(float(st.r) * Space.PLANET_CAP, base_max)
+	return INF
+
+
 static func star_of(s: Dictionary) -> Dictionary:
 	var b: Dictionary = TYPES[s.type].body
-	var sc := Space.of(str(s.type))
+	# A binary's pair and their orbit must fit together under the cap.
+	var sc := Space.body(str(s.type), float(b.r) + float(b.get("binary", 0.0)), radius_of(s))
 	var r := float(b.r) * sc
 	# Surface gravity (G: every big body pulls). Stars ~8 m/s^2 at the
 	# surface, giants less, compact stars far more (but they are tiny).
 	var g := float(b.get("g", {"star": 8.0, "gas": 6.0, "white_hole": 0.0, "hole": 0.0}.get(str(b.kind), 0.0)))
 	var kill := r * float(b.kill)
 	var heat := r * float(b.heat)
+	var r0 := float(b.r)
 	if str(b.kind) == "star":
 		# Vision 2026-12-10: the star fills the sky long before it can hurt
 		# you. The corona and heat band keep their old depth in metres above
-		# a surface that grew Space.SCALE times.
-		var r0 := float(b.r)
+		# a surface that grew Space.body times.
 		kill = r + r0 * maxf(float(b.kill) - 1.0, 0.0)
 		heat = maxf(r + r0 * maxf(float(b.heat) - 1.0, 0.0), kill)
+	elif str(b.kind) in ["hole", "white_hole"]:
+		# The horizon is the body and grows; the disc's heat band keeps its
+		# old depth in metres beyond it.
+		heat = maxf(kill + r0 * maxf(float(b.heat) - float(b.kill), 0.0), kill)
 	return {"r": r, "kill": kill, "heat": heat, "dps": float(b.dps),
 		"kind": str(b.kind), "binary": float(b.get("binary", 0.0)) * sc, "harvest": b.harvest, "g": g}
 
@@ -578,11 +592,11 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		if kind == "":
 			break
 		var pd: Dictionary = ST.PLANETS[kind]
-		var pr := rng.randf_range(pd.r[0], pd.r[1]) * Space.of(str(s.type))
+		var pr := minf(rng.randf_range(pd.r[0], pd.r[1]) * Space.planet(str(s.type)), _planet_cap(s, pd.r[1]))
 		var lo := reach + pr + 2000.0
 		var hi := PLANET_MAX_R * _k(s) - pr
 		if lo >= hi:
-			pr = maxf(float(pd.r[0]) * Space.of(str(s.type)), hi - reach - 2000.0) * 0.8
+			pr = minf(maxf(float(pd.r[0]) * Space.planet(str(s.type)), hi - reach - 2000.0) * 0.8, _planet_cap(s, pd.r[1]))
 			lo = reach + pr + 2000.0
 			hi = PLANET_MAX_R * _k(s) - pr
 			if lo >= hi:
@@ -779,7 +793,7 @@ static func _planet_extras(s: Dictionary, rng: RandomNumberGenerator, i: int) ->
 		if rng.randf() < 0.45:
 			s.features.append({"kind": "radiation_belt", "pos": pos, "radius": pr * 2.4, "inner": pr * 1.3, "planet": i})
 	if kind in ["rock", "ice", "ocean", "gas"] and rng.randf() < 0.45:
-		var msc := Space.of(str(s.type))
+		var msc := Space.planet(str(s.type))
 		var mr := rng.randf_range(ST.PLANETS.moon.r[0], ST.PLANETS.moon.r[1]) * msc
 		var a := rng.randf_range(0, TAU)
 		var mp := pos + Vector3(cos(a), rng.randf_range(-0.1, 0.1), sin(a)) * (pr + mr + rng.randf_range(1200.0, 2200.0) * msc)

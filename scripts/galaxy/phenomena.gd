@@ -326,6 +326,13 @@ func devoured(s: Dictionary) -> bool:
 	return s.has("devour_at") and clock() >= float(s.devour_at)
 
 
+## How much bigger this system's star or hole is than its type's base size
+## (Space.body): pulls and time dilation reach that much further.
+static func body_k(s: Dictionary) -> float:
+	var r0 := float(ST.T[s.type].body.get("r", 0.0))
+	return float(Gen.star_of(s).r) / r0 if r0 > 0.0 else 1.0
+
+
 ## Devourer (G 19:03): the hole grows with every meal (x2 once everything
 ## is eaten), then keeps growing until its horizon swallows the jump points.
 ## Size factor on the type's base radii.
@@ -515,7 +522,7 @@ func thrust_mult(ship: Node) -> float:
 	var t: Dictionary = ST.T[s.type]
 	if "cold" in t.effects:
 		m *= COLD_THRUST
-	if "dilation" in t.effects and local.length() < DILATION_RANGE * Space.of(str(s.type)):
+	if "dilation" in t.effects and local.length() < DILATION_RANGE * body_k(s):
 		m *= DILATION
 	for f in s.features:
 		if f.kind == "dust" and local.distance_to(f.pos) < f.radius:
@@ -528,7 +535,7 @@ func thrust_mult(ship: Node) -> float:
 ## player's walking, camera or input).
 func time_scale(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
-	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < DILATION_RANGE * Space.of(str(s.type)):
+	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < DILATION_RANGE * body_k(s):
 		return DILATION
 	return 1.0
 
@@ -604,7 +611,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				"white_hole": "was torn apart by the white hole"}.get(st.kind, "was destroyed"), "lost_in_star")
 			return
 	if "pull" in fx and d > 1.0:
-		var sk := Space.of(str(s.type))
+		var sk := body_k(s)
 		var pull := BLACKHOLE_PULL * (1000.0 * sk / maxf(d, 400.0 * sk)) ** 2
 		if Gen.star_of(s).binary > 0.0 and not merged(s):
 			# Two holes: each pulls from where it is now (safe paths move).
@@ -621,7 +628,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		ship.velocity -= local.normalized() * LONE_PULL * delta
 	if "deep_pull" in fx and d > 1.0:
 		# Nothing left to orbit: the pull reaches every corner of the system.
-		var dsk := Space.of(str(s.type))
+		var dsk := body_k(s)
 		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 * dsk / maxf(d, 500.0 * dsk)) ** 1.5
 		ship.velocity -= local.normalized() * deep * delta
 	if "boson" in fx and not _anchored(ship):

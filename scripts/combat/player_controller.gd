@@ -100,7 +100,7 @@ func _ready() -> void:
 	if _headless:
 		return
 	_camera = Camera3D.new()
-	_camera.far = 100000 * Space.SCALE
+	_camera.far = Space.FAR
 	_camera.fov = 75
 	add_child(_camera)
 	_camera.make_current()
@@ -282,7 +282,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	sub.world_3d = get_viewport().world_3d
 	holder.add_child(sub)
 	_window_cam = Camera3D.new()
-	_window_cam.far = 100000 * Space.SCALE
+	_window_cam.far = Space.FAR
 	_window_cam.fov = 34
 	sub.add_child(_window_cam)
 	_window_cam.current = true

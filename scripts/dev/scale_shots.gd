@@ -1,6 +1,6 @@
 extends Node
 ## Space-scale look check (vision 2026-12-10): three stills per run so the
-## Space.SCALE candidates can be compared side by side.
+## Space.BODY candidates can be compared side by side.
 ##   xvfb-run ... godot --rendering-driver opengl3 --path . --resolution 1280x720 -- \
 ##     --offline --spectate --no-bot-teams --pirates=0 --seed=4 --system-types=,common \
 ##     --space-scale=10 --scale-shots=/tmp/scale/s10
@@ -59,9 +59,9 @@ func _run() -> void:
 		sy = galaxy.data.systems[0]
 	var st: Dictionary = galaxy.phenomena.stars(sy)[0][1] if not galaxy.phenomena.stars(sy).is_empty() else {"r": 1000.0, "kill": 1200.0, "heat": 2400.0}
 	var c: Vector3 = sy.offset
-	print("SCALE SHOTS scale %.1f system %s (%s) r %d m, kill %d m, heat %d m, radius %d km" % [Space.SCALE, sy.name, sy.type, int(st.r), int(st.kill), int(st.heat), int(sy.radius / 1000.0)])
+	print("SCALE SHOTS scale %.1f system %s (%s) r %d m, kill %d m, heat %d m, radius %d km" % [Space.BODY, sy.name, sy.type, int(st.r), int(st.kill), int(st.heat), int(sy.radius / 1000.0)])
 	_cam = Camera3D.new()
-	_cam.far = 100000.0 * Space.SCALE
+	_cam.far = Space.FAR
 	_cam.near = 0.5
 	_cam.fov = 70.0
 	arena.add_child(_cam)
