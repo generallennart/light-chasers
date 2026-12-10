@@ -555,7 +555,7 @@ const PLANETS := {
 	"moon":  {"name": "Moon", "solid": true, "r": [250.0, 520.0], "art": 1},
 	"ice_giant": {"name": "Ice giant", "solid": false, "r": [1800.0, 2800.0], "art": 0},
 	"iron":  {"name": "Iron world", "solid": true, "r": [700.0, 1500.0], "art": 1},
-	"strange_planet": {"name": "Strange planet", "solid": true, "r": [150.0, 320.0], "art": 3, "strange": true},
+	"strange_planet": {"name": "Strange planet", "solid": true, "r": [150.0, 320.0], "art": 4, "strange": true},
 	"carbon": {"name": "Carbon world", "solid": true, "r": [900.0, 1900.0], "art": 3},
 }
 

@@ -213,8 +213,10 @@ void fragment() {
 	// Camera past the horizon: draw space straight (no bending, nothing
 	// swallowed); the InfallView overlay does the inside-the-hole optics.
 	bool cam_inside = length(cam - v_centre) / rs < horizon * 1.02;
+	float rmin = 1e6;
 	for (int i = 0; i < 170; i++) {
 		float r = length(p);
+		rmin = min(rmin, r);
 		if (r < horizon && !cam_inside) {
 			if (white) {
 				// The horizon itself shows only a faint, flickering deep-blue
@@ -283,6 +285,13 @@ void fragment() {
 		}
 		bool ok = lin_depth(suv, INV_PROJECTION_MATRIX) >= hole_depth;
 		vec3 bent = ok ? mix(own, lift(textureLod(screen_tex, suv, 0.0).rgb), inside) : own;
+		// Things right behind the hole (a companion star) stay whole:
+		// screen-copy lensing can only move what is on screen, and a star
+		// cut in half by its lensed copy reads as broken (G 19:03, 05).
+		// The far sky is lensed; its light also feeds the photon ring.
+		float own_depth = lin_depth(SCREEN_UV, INV_PROJECTION_MATRIX);
+		float keep = 1.0 - smoothstep(hole_depth + reach * rs * 0.5, hole_depth + reach * rs * 1.5, own_depth);
+		bent = mix(bent, own, keep);
 		bg = swallowed ? vec3(0.0) : bent;
 	}
 	vec3 disc_col = alpha > 0.001 ? acc / alpha : vec3(0.0);
@@ -290,10 +299,20 @@ void fragment() {
 		// Emission without opacity (the outflow glows; it hides little).
 		acc = acc / (1.0 + 0.35 * acc);
 	}
+	// The photon ring: light that skimmed the photon sphere and escaped
+	// piles up in a thin bright ring round the shadow (whatever lies behind,
+	// a star most of all, wrapped round it), so the shadow never reads as a
+	// flat cut-out (G 19:03: "the visuals of the sun broke").
+	float ring = 0.0;
+	if (!swallowed && !white && !cam_inside) {
+		float rph = 0.5 * (ph_pro + ph_retro);
+		ring = exp(-pow((rmin - rph) / (0.1 * rph), 2.0)) + 0.35 * exp(-pow((rmin - rph) / (0.35 * rph), 2.0));
+	}
 	if (lens > 0.0) {
 		float a = clamp(alpha, 0.0, 1.0);
-		ALBEDO = bg * (1.0 - a) + acc;
-		ALPHA = max(a, fade * lens);
+		vec3 ring_c = vec3(1.0, 0.86, 0.68) * 0.22 * brightness + bg * 1.6;
+		ALBEDO = bg * (1.0 - a) * (1.0 + 1.2 * ring) + acc + ring_c * ring * (1.0 - a);
+		ALPHA = max(max(a, fade * lens), min(ring, 1.0) * 0.9);
 	} else {
 		ALBEDO = disc_col;
 		ALPHA = clamp(alpha, 0.0, 1.0);

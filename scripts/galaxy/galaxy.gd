@@ -1457,7 +1457,9 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 		mouth.position = th.pos
 		var to_c: Vector3 = (h.pos - th.pos).normalized()
 		# Local +Z at the hollow centre.
-		mouth.look_at_from_position(th.pos, th.pos - to_c, Vector3.UP if absf(to_c.y) < 0.95 else Vector3.RIGHT)
+		# (look_at_from_position takes GLOBAL positions: with th.pos local it
+		# threw every mouth a system offset away, so no throat ever showed.)
+		mouth.basis = Basis.looking_at(-to_c, Vector3.UP if absf(to_c.y) < 0.95 else Vector3.RIGHT)
 
 ## QA r6: world labels (heat band, nebulae, Exchange...) stacked on each
 ## other and on HUD text. Each frame: nearer labels win; a label whose
