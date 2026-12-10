@@ -85,7 +85,7 @@
  "sp_quake": -10,
  "sp_eruption": -9,
  "sp_gasflash": -12,
- "sp_white_burst": -16,
+ "sp_white_burst": -21,
  "sp_pulsar_sweep": -10,
  "sp_horizon": -15,
  "sp_infall_pressure": -14,
