@@ -112,7 +112,7 @@ static func _step_air(s: Node, delta: float) -> void:
 		return
 	# Rooms open onto a destroyed pathway vent like a breach.
 	for h: Vector3i in holes:
-		for d in Doorways.STEPS:
+		for d: Vector3i in Interior.NEIGHBOURS:
 			if Interior.walkable(s, h + d) and Interior.links(s).has(Doorways.key(h, h + d)):
 				vents[h + d] = true
 	var air: Dictionary = s.air.duplicate()

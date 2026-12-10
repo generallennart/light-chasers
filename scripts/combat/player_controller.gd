@@ -546,6 +546,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_eva_scrap_t = 0.0
 	elif _is_key(event, "use") and _my().get("walk", 0) != 0 and _on_own_hatch():
 		# Through the airlock, outside (G: hatches are how you leave the ship).
+		_carry_miss("hatch")
 		_call("eva_exit")
 	elif _is_key(event, "use"):
 		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_loaded:
@@ -555,10 +556,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
 			_call("launch_pod", [aim])
 		elif _on_boarding_spot():
+			_carry_miss("boarding")
 			_call("use_boarding")
 		elif _my().get("walk", 0) != 0 and _use_hits_door():
 			# Nothing to use here but a door in reach: USE works the door
 			# (G 20:07: Q mans stations now).
+			_carry_miss("door")
 			var ws = arena.ships.get(_my().walk)
 			_call("toggle_door", [ws.ship_id, Interior.nearest_door(ws, _walk_pos, 2.2)[0]])
 		else:
@@ -1087,6 +1090,16 @@ func _man_here() -> bool:
 
 var _eva_steer_t := 0.0
 var _eva_scrap_t := 99.0
+
+
+## USE went somewhere other than the plug while a battery is carried: log
+## it for QA (host only; the host's use_item logs the "use" branch).
+func _carry_miss(branch: String) -> void:
+	if _my().get("carry", 0) <= 0 or not multiplayer.is_server():
+		return
+	var ws = arena.ships.get(_my().get("walk", 0))
+	if ws:
+		arena.carry_miss(ws, _walk_pos, branch, Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id()))
 
 
 func _on_own_hatch() -> bool:
