@@ -229,11 +229,57 @@ func _trade_test() -> void:
 		Storage.current.put(s, want, 20)
 		m.auto_turn_in()
 		_check(st.quests.is_empty() and m.team_scrip(0) >= 100.0 and Storage.current.count(s, want) == 0.0, "docking with the goods completes a delivery contract (+100 Scrip)")
+		# Survey contract: a scanner ship sitting in the target system earns it.
+		var g = arena.galaxy
+		var scout = null
+		for sid in arena.ships:
+			var o = arena.ships[sid]
+			if o.alive and o.team < 8 and not econ.is_base(o):
+				scout = o
+				break
+		if scout == null:
+			_check(false, "a survey contract pays a ship in the system (no team ship in this match)")
+		else:
+			var sq := {"id": 998, "kind": "survey", "sys": g.system_of(scout.global_position), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
+			st.quests.append(sq)
+			var sc0 := m.team_scrip(scout.team)
+			var need: float = Merchants.SURVEY_TIME / (1.0 if Merchants._has_scanner(scout) else Merchants.SURVEY_NO_SCANNER)
+			m._step_surveys(need * 0.5)
+			var half: bool = st.quests.has(sq)
+			m._step_surveys(need * 0.5 + 0.1)
+			_check(half and not st.quests.has(sq) and m.team_scrip(scout.team) >= sc0 + 50.0, "a survey contract pays a ship that stays %d s in the system" % int(need))
+			st.quests.erase(sq)
+		# Galaxy finds (vision 2026-12-10): derelict, cache, half ship.
+		var fp: Vector3 = s.global_position + Vector3(0, 0, 900)
+		_ids.derelict = econ.spawn_find({"kind": "derelict", "pos": fp, "tier": 2, "seed": 7})
+		_ids.cache = econ.spawn_find({"kind": "cache", "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
+		_ids.half = econ.spawn_find({"kind": "half_ship", "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		var w: Dictionary = econ.wrecks.get(_ids.derelict, {})
+		_check(not w.is_empty() and int(w.team) < 0 and econ.salvage_rate(0, -1) == EconDefs.SALVAGE_DERELICT and absf(EconDefs.value_of(w.pool) - Finds.DERELICT_VALUE[1]) < 5.0,
+			"a derelict find is nobody's wreck worth %d, salvaged at %.1f" % [int(EconDefs.value_of(w.get("pool", {}))), EconDefs.SALVAGE_DERELICT])
+		var rare_n := 0
+		for did in econ.drift.items:
+			if Items.is_rare(econ.drift.items[did].kind):
+				rare_n += 1
+		_check(_ids.cache > 0 and rare_n > 0, "a cache find scatters %d pickups incl. rare matter" % _ids.cache)
 		_phase = 1
 		_t0 = t
 	elif _phase == 1:
 		if t - _t0 > Merchants.QUEST_GAP + 5.0:
 			_check(not m.stations[0].quests.is_empty(), "stations post new contracts over time")
+			var h = arena.ships.get(_ids.half)
+			var ghosts := 0
+			var helm_ok := false
+			if h:
+				for i in h.types.size():
+					ghosts += int(h.ghost[i] == 1)
+					if h.types[i] == "helm" and h.ghost[i] != 1:
+						helm_ok = true
+			_check(h != null and h.team == Finds.TEAM and ghosts > 0 and helm_ok and h.display_name().begins_with("Abandoned") and ShipSystems.can_jump_size(h) == "",
+				"a half ship find drifts abandoned with %d unbuilt parts, a built cockpit and a working jump drive" % ghosts)
+			if h:
+				econ.finds.claim(h, 0)
+				_check(h.team == 0 and not econ.finds.ships.has(h.ship_id), "sitting in its cockpit claims it for the team")
 			_finish()
 
 

@@ -881,6 +881,7 @@ func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned
 		ship.damage_shield(amount, arc)
 		return
 	ship.set_meta("last_harm", why)
+	ship.set_meta("heat_t", arena._time)   # economy: died burning = no wreck (sun denial)
 	var hit := _hit_facing(ship, from, HEAT_PARTS, amount / HEAT_PARTS)
 	for i in hit:
 		if randf() < HEAT_FIRE_CHANCE * frac and not Interior.is_structure(ship.types[i]):

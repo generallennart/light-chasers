@@ -163,6 +163,8 @@ static func _target(ship: Node, arena: Node):
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
 				continue
+			if s.team == Finds.TEAM:
+				continue   # abandoned ships: nobody is aboard to fight
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if arena.get("galaxy") and d > NOTICE_RANGE * NOTICE_RANGE:
 				continue
