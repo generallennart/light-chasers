@@ -976,6 +976,38 @@ static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
 	light_pulse(parent, pos, 25.0 * size, 1.2, 0.25)
 
 
+const IMPACT_FLASH := preload("res://assets/shaders/impact_flash.gdshader")
+static var _flash_quad: QuadMesh
+
+
+## A hit's flash of light (replaces the old flat fading spheres): white-hot
+## core, the shooter's colour round it, short spikes for hull hits. size =
+## radius in metres; it stays at least ~10 px wide far away.
+static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, life := 0.3, spikes := 1.0) -> void:
+	if _headless() or parent == null:
+		return
+	if _flash_quad == null:
+		_flash_quad = QuadMesh.new()
+		_flash_quad.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _flash_quad
+	var m := ShaderMaterial.new()
+	m.shader = IMPACT_FLASH
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("seed", randf() * 50.0)
+	m.set_shader_parameter("spikes", spikes)
+	m.set_shader_parameter("energy", 2.2 * clampf(col.a, 0.3, 1.0))
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = size * 4.0
+	parent.add_child(mi)
+	mi.global_position = pos
+	mi.scale = Vector3.ONE * size
+	var tw := mi.create_tween()
+	tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, life)
+	tw.tween_callback(mi.queue_free)
+
+
 const BEAM_IN_SHADER := preload("res://assets/shaders/beam_in.gdshader")
 
 ## Teleport / boarding arrival (or departure): a column of pale cyan light

@@ -96,13 +96,16 @@ static func _glow(col: Color, energy: float, alpha := 1.0) -> StandardMaterial3D
 	return _mat_cache[key]
 
 
-static func _bolt_glow(col: Color, energy: float) -> ShaderMaterial:
-	var key := "bolt_%s_%.1f" % [col.to_html(), energy]
+static func _bolt_glow(col: Color, energy: float, falloff := 1.6, radius := 0.0, min_px := 0.0) -> ShaderMaterial:
+	var key := "bolt_%s_%.1f_%.1f_%.2f_%.1f" % [col.to_html(), energy, falloff, radius, min_px]
 	if not _mat_cache.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = preload("res://assets/shaders/bolt_glow.gdshader")
 		m.set_shader_parameter("color", col)
 		m.set_shader_parameter("energy", energy)
+		m.set_shader_parameter("falloff", falloff)
+		m.set_shader_parameter("radius", radius)
+		m.set_shader_parameter("min_px", min_px)
 		_mat_cache[key] = m
 	return _mat_cache[key]
 
@@ -170,24 +173,22 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# additive glow in the shooter's colour, pointed at both ends.
 			# Length follows the bolt's speed (~0.085 s of flight), so it
 			# streaks even seen from behind.
-			var r: float = (sz[0] if sz else 0.14) * k
+			# True size (G 2026-12-10 20:46: combat "ok-ish"; ships read huge next to the world and
+			# bolts "ok-ish" as planks): a slim bolt, ~15:1, soft from its
+			# white core out to the shooter's colour with no hard silhouette.
+			# Far away the shader keeps it a couple of pixels wide.
+			var kb := big * 1.6 * sqrt(Unit.CELL / 3.0)
+			var r: float = (sz[0] if sz else 0.14) * kb
 			var spd: float = float(w.get("speed", 300.0))
-			# Star Wars blaster bolt (G 2026-12-10): a short, fat, blazing
-			# white core with rounded ends inside a saturated glow, not a long
-			# thin needle.
-			# G 2026-12-10 (pack 3): "they may need to be thinner or smaller"
-			# so they read as stopping at the hull: ~0.03 s of flight.
-			var h: float = maxf((sz[1] if sz else 6.0) * k * 0.55, spd * 0.03 * big)
-			# The outer glow is the relation colour pushed to saturation (own
-			# warm white -> gold), so even your own bolts burn coloured
-			# around the white core like a blaster bolt.
+			var h: float = maxf((sz[1] if sz else 6.0) * kb * 0.5, spd * 0.018 * big)
 			var halo := Color.from_hsv(col.h, maxf(col.s, 0.55), col.v)
-			# Slimmer since G's pack-3 note ("maybe thinner or smaller").
-			root.mesh = _capsule(r * 1.5, h * 1.1, 12)
-			root.material_override = _bolt_glow(halo, 1.6)
-			_part(root, _capsule(r * 1.05, h * 1.02, 12), _bolt_glow(col.lerp(Color.WHITE, 0.2), 2.0), 0.0)
-			# Solid white-hot core: visible from any angle, even straight down the bolt.
-			_part(root, _capsule(r * 0.55, h * 0.95, 10), _glow(col.lerp(Color.WHITE, 0.85), 3.2), 0.0)
+			# Streak shapes (pointed nose, tail fading out), never a tube:
+			# seen big in the target window a capsule read as a white plank.
+			root.mesh = _spindle(r * 2.4, h * 1.25, 12)
+			root.material_override = _bolt_glow(halo, 0.75, 2.2, r * 2.4, 3.0)
+			_part(root, _spindle(r * 1.15, h * 1.05, 12), _bolt_glow(col.lerp(Color.WHITE, 0.25), 1.1, 1.1, r * 1.15, 1.8), 0.0)
+			# White-hot core near the nose, soft too.
+			_part(root, _capsule(r * 0.45, h * 0.6, 10), _bolt_glow(col.lerp(Color.WHITE, 0.85), 2.2, 0.35, r * 0.45, 1.0), -h * 0.12)
 		"meteor":
 			# Meteor-field rock: art's sculpted stone (WorldArt.meteor_rock),
 			# never a team colour. No glowing trail: up close an additive

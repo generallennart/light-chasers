@@ -2680,11 +2680,11 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			Sfx.play("shield_down" if broke else "hit_shield", pos)
 	match kind:
 		IMPACT_HULL:
-			_flash(pos, col, (1.6 * big) * Clarity.FX, 0.45)
-			_flash(pos, Color(1.0, 0.55, 0.15), (1.0 * big) * Clarity.FX, 0.3)
+			# One burst in the shooter's colour with spikes; the hull's own
+			# sparks, soot and chunks carry the rest.
+			_flash(pos, col.lerp(Color(1.0, 0.6, 0.25), 0.35), (1.1 * big) * Clarity.FX, 0.35, 1.0)
 		IMPACT_SHIELD:
-			_flash(pos, Color(0.55, 0.5, 1.0, 0.8), (2.0) * Clarity.FX, 0.4)
-			_flash(pos, col, (1.0 * big) * Clarity.FX, 0.35)
+			_flash(pos, Color(0.6, 0.55, 1.0, 0.8), 1.4 * Clarity.FX, 0.35)
 		IMPACT_ROCK:
 			_flash(pos, Color(0.75, 0.7, 0.6), (1.4) * Clarity.FX, 0.35)
 		IMPACT_MISS:
@@ -2875,25 +2875,11 @@ func _tracer_fx(a: Vector3, b: Vector3) -> void:
 	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
 
 
-func _flash(pos: Vector3, color: Color, size: float, time: float) -> void:
+func _flash(pos: Vector3, color: Color, size: float, time: float, spikes := 0.0) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var m := MeshInstance3D.new()
-	var s := SphereMesh.new()
-	s.radius = size
-	s.height = size * 2.0
-	m.mesh = s
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = color
-	m.material_override = mat
-	m.position = pos
-	_fx_root.add_child(m)
-	var tw := create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, time)
-	tw.parallel().tween_property(m, "scale", Vector3.ONE * 1.8, time)
-	tw.tween_callback(m.queue_free)
+	# Art: a burst of light, not a flat fading sphere ("just circles").
+	ArtFx.impact_flash(_fx_root, pos, color, size * 1.3, maxf(time, 0.2), spikes)
 
 
 # --- Fight log --------------------------------------------------------------------
