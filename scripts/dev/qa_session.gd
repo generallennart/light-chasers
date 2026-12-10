@@ -438,7 +438,7 @@ func phase_dive() -> void:
 	while now_s() - t0 < 600.0 and alive_on_ship() and ship() != null:
 		var d: float = best.pos.distance_to(ship().global_position)
 		# Come in over the pole (the hot disc lies in the equator), then drop.
-		var pole: Vector3 = best.pos + best.axis.normalized() * 4000.0
+		var pole: Vector3 = best.pos + best.axis.normalized() * maxf(4000.0, float(best.horizon) * 2.5)
 		if not _past_pole and ship().global_position.distance_to(pole) < 800.0:
 			_past_pole = true
 			qa("dive_pole", {"dist": roundi(d)})
