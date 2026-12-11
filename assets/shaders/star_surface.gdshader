@@ -25,14 +25,14 @@ float n3(vec3 p) {
 		mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 // Cellular granulation: distance to the nearest jittered cell centre.
-float cells(vec3 p) {
+float cells(vec3 p, float sp) {
 	vec3 i = floor(p); vec3 f = fract(p);
 	float d = 1.0;
 	for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
 		vec3 g = vec3(float(x), float(y), float(z));
 		vec3 hh = vec3(h(i + g), h(i + g + 7.1), h(i + g + 3.3));
 		// Each cell centre wanders: the surface boils instead of sliding.
-		vec3 c = g + 0.5 + 0.42 * sin(TIME * 1.1 * churn + 6.2831853 * hh) - f;
+		vec3 c = g + 0.5 + 0.42 * sin(TIME * 1.1 * churn * sp + 6.2831853 * hh) - f;
 		d = min(d, dot(c, c));
 	}
 	return sqrt(d);
@@ -47,11 +47,13 @@ void fragment() {
 	// Warp the cell grid so convection cells come in ragged, uneven sizes.
 	vec3 q = p * cell_scale;
 	vec3 wq = vec3(n3(q * 0.35 + t), n3(q * 0.35 + 11.3 - t), n3(q * 0.35 + 23.7)) - 0.5;
-	float g = cells(q + wq * 1.6 + vec3(0.0, t * 3.0, 0.0));
+	float dist0 = length(VERTEX);
+	float boil_up = 1.0 + 2.5 * (1.0 - smoothstep(rad * 0.08, rad * 0.7, dist0));   // granules visibly boil up close
+	float g = cells(q + wq * 1.6 + vec3(0.0, t * 3.0, 0.0), boil_up);
 	// Fine granules: a second 27-cell search on High; Medium/Low use value
-	// noise (a close star fills the screen: this halves its cost).
-	vec3 q2 = p * cell_scale * 2.7 - vec3(t * 2.0);
-	float g2 = lc_detail > 0.5 ? cells(q2) : n3(q2 * 1.3) * 0.9;
+	// noise (a close star fills the screen: this halves its cost; perf-star).
+	vec3 q2 = p * cell_scale * 2.7 - vec3(t * 2.0 * boil_up);
+	float g2 = lc_detail > 0.5 ? cells(q2, boil_up) : n3(q2 * 1.3) * 0.9;
 	float gran = 1.0 - smoothstep(0.05, 0.95, g);      // bright cell middles
 	gran = gran * 0.75 + (1.0 - smoothstep(0.2, 0.8, g2)) * 0.25;
 	float lanes = smoothstep(0.55, 0.85, g);             // dark sinking lanes between cells
@@ -72,8 +74,8 @@ void fragment() {
 	float near = 1.0 - smoothstep(rad * 0.04, rad * 0.9, dist);
 	float fine = 0.0;
 	if (near > 0.01) {
-		float g3 = cells(q * 5.0 + wq * 3.0 - vec3(t * 9.0, t * 4.0, t * 6.0));
-		float g4 = cells(q * 17.0 + vec3(t * 6.0, 0.0, -t * 5.0));
+		float g3 = cells(q * 5.0 + wq * 3.0 - vec3(t * 9.0, t * 4.0, t * 6.0), boil_up * 1.5);
+		float g4 = cells(q * 17.0 + vec3(t * 6.0, 0.0, -t * 5.0), boil_up * 2.0);
 		float fil = n3(q * 40.0 + vec3(t * 20.0, -t * 14.0, t * 9.0));
 		fine = ((1.0 - smoothstep(0.1, 0.9, g3)) * 0.6 + (1.0 - smoothstep(0.2, 0.8, g4)) * 0.4 - 0.5) * 0.9
 			- smoothstep(0.6, 0.9, g3) * 0.35 + (fil - 0.5) * 0.25;
@@ -84,15 +86,21 @@ void fragment() {
 	// (and its markers) still reads (vision: heat-band frames).
 	float close = 1.0 - smoothstep(rad * 0.08, rad * 0.7, dist);
 	float lum = brightness * limb * (0.74 + 0.24 * boil * gran - 0.28 * boil * lanes + 0.2 * (large - 0.5) + fac + 0.45 * flare + fine * boil * (0.7 + 0.6 * close));
-	lum *= 1.0 - 0.3 * close;
+	lum *= 1.0 - 0.12 * close;
 	lum *= 1.0 - 0.45 * pen - 0.4 * um;
 	vec3 col = tint * lum;
 	// Darker plasma is cooler and redder: lanes and spots burn orange, not
 	// grey, so even a white star reads as fire up close.
 	float dark = clamp(1.0 - lum / max(brightness * 0.95, 0.01), 0.0, 1.0);
 	col *= mix(vec3(1.0), vec3(1.0, 0.58, 0.3), dark * 0.95);
-	// Up close the lanes glow deep orange instead of going brown.
-	col += tint * vec3(0.34, 0.1, 0.0) * dark * close * brightness;
+	// Up close: an emissive heat ramp, never brown (vision v2: "orange
+	// peel / leather"). Cells white-hot to yellow, lanes orange; HDR over 1
+	// so the bloom and the limb corona stay.
+	float hh = clamp(lum / max(brightness * 1.05, 0.01), 0.0, 1.0);
+	vec3 lane_c = vec3(1.0, 0.45, 0.1) * 1.05;
+	vec3 cell_c = mix(vec3(1.0, 0.82, 0.42), vec3(1.0, 0.97, 0.9), smoothstep(0.62, 0.95, hh));
+	vec3 heat = mix(lane_c, cell_c, smoothstep(0.3, 0.78, hh)) * (1.0 + 0.7 * hh) * mix(vec3(1.0), tint, 0.35);
+	col = mix(col, heat * limb * mix(1.0, brightness, 0.5), max(close, 0.6 * (1.0 - smoothstep(rad * 2.0, rad * 8.0, dist))));
 	col = mix(col, col * vec3(1.0, 0.75, 0.55), (1.0 - mu) * 0.5);   // warmer rim
 	ALBEDO = col;
 }

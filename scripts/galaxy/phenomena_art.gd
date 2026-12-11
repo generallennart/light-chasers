@@ -592,6 +592,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	# lamp next to the ship.
 	if r > 4000.0 and not sys.is_empty():   # system stars only, not small companions
 		n.add_child(scale_specks(r, seed_of(r)))
+		n.add_child(star_traffic(r, seed_of(r)))
 	if float(st.heat) > float(st.kill):
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
@@ -704,7 +705,9 @@ static func _strange_star(n: Node3D, body: MeshInstance3D, st: Dictionary, col: 
 
 const LENS := preload("res://assets/shaders/lens_warp.gdshader")
 static var _speck_mesh: Mesh
-static var _speck_mat: StandardMaterial3D
+static var _speck_mat: ShaderMaterial
+static var _hauler_mesh: ArrayMesh
+const SPACE_LUMP := preload("res://assets/shaders/space_lump.gdshader")
 
 
 const HOLE_DEBRIS := preload("res://assets/shaders/hole_debris.gdshader")
@@ -757,25 +760,89 @@ static func _lump_mesh() -> void:
 		sm.radial_segments = 7
 		sm.rings = 4
 		_speck_mesh = sm
-		_speck_mat = StandardMaterial3D.new()
-		_speck_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_speck_mat.albedo_color = Color(0.05, 0.035, 0.03)
-		_speck_mat.disable_fog = true
+		_speck_mat = ShaderMaterial.new()
+		_speck_mat.shader = SPACE_LUMP
+
+
+## A few haulers on slow orbits round a star, 80-160 m long: recognisable
+## ship silhouettes against the disc, so its size reads (vision v2).
+## Visual only, between 1.25 and 2.2 r, engines glowing at the back.
+static func star_traffic(r: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
+	if _hauler_mesh == null:
+		_hauler_mesh = _make_hauler()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 5
+	var count := 7
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.use_colors = false
+	mm.mesh = _hauler_mesh
+	mm.instance_count = count
+	for i in count:
+		mm.set_instance_transform(i, Transform3D.IDENTITY)
+		var rr := r * rng.randf_range(1.25, 2.2)
+		mm.set_instance_custom_data(i, Color(rr, rng.randf(), rng.randfn() * r * 0.15, rng.randf_range(80.0, 160.0)))
+	mm.custom_aabb = AABB(Vector3.ONE * -r * 2.5, Vector3.ONE * r * 5.0)
+	var m := ShaderMaterial.new()
+	m.shader = SPACE_LUMP
+	m.set_shader_parameter("mode", 1)
+	m.set_shader_parameter("orbit_w", 220.0 / (r * 1.6))   # ~220 m/s along the path
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "StarTraffic"
+	mi.multimesh = mm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Hauler silhouette, 1 unit long (nose -Z): spine, cargo pods, bridge,
+## engine block; vertex colour alpha 1 = engine glow.
+static func _make_hauler() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hull := Color(0.06, 0.055, 0.05, 0.0)
+	var boxes := [
+		[Vector3(0, 0, 0), Vector3(0.07, 0.06, 0.9), hull],          # spine
+		[Vector3(0, 0.02, -0.46), Vector3(0.12, 0.1, 0.1), hull],    # bridge
+		[Vector3(0, 0, 0.44), Vector3(0.16, 0.12, 0.12), hull],      # engine block
+		[Vector3(0, 0, 0.505), Vector3(0.12, 0.08, 0.01), Color(1, 1, 1, 1.0)],   # engine glow
+	]
+	for k in 5:
+		var z := -0.3 + k * 0.15
+		boxes.append([Vector3(0.09, 0, z), Vector3(0.1, 0.1, 0.12), hull])
+		boxes.append([Vector3(-0.09, 0, z), Vector3(0.1, 0.1, 0.12), hull])
+	for b in boxes:
+		var bm := BoxMesh.new()
+		bm.size = b[1]
+		var arr := bm.get_mesh_arrays()
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for i in ix:
+			st.set_color(b[2])
+			st.set_normal(ns[i])
+			st.add_vertex(vs[i] + b[0])
+	return st.commit()
 
 
 static func scale_specks(r: float, seed := 0) -> MultiMeshInstance3D:
 	_lump_mesh()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var count := 220 if Quality.low() else 520
+	var count := 110 if Quality.low() else 240
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
 	mm.mesh = _speck_mesh
 	mm.instance_count = count
 	for i in count:
+		# Tumble: axis + speed (rad/s), so a near rock visibly turns.
+		mm.set_instance_custom_data(i, Color(rng.randfn(), rng.randfn(), rng.randfn(), rng.randf_range(0.05, 0.4)))
 		var dir := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
 		var dist := r * (1.08 + 1.5 * pow(rng.randf(), 1.8))
-		var size := lerpf(6.0, 70.0, pow(rng.randf(), 3.0))
+		var size := lerpf(14.0, 110.0, pow(rng.randf(), 2.2))
 		var b := Basis(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf() * TAU)
 		b = b.scaled(Vector3(size * rng.randf_range(0.6, 1.4), size * rng.randf_range(0.5, 1.0), size))
 		mm.set_instance_transform(i, Transform3D(b, dir * dist))
