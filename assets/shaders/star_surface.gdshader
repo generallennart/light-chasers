@@ -14,7 +14,8 @@ uniform float churn = 1.0;        // how fast the cells boil
 uniform float flares = 0.5;       // bright active regions that flash
 
 varying vec3 o;
-void vertex() { o = normalize(VERTEX); }
+varying float rad;
+void vertex() { o = normalize(VERTEX); rad = length(MODEL_MATRIX[0].xyz) * length(VERTEX); }
 
 float h(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float n3(vec3 p) {
@@ -60,9 +61,27 @@ void fragment() {
 	float act = n3(p * 4.0 + vec3(seed * 3.1));
 	float pulse = 0.5 + 0.5 * sin(TIME * 1.4 + act * 23.0);
 	float flare = smoothstep(0.72, 0.9, act) * pulse * pulse * flares;
-	float lum = brightness * limb * (0.8 + 0.22 * boil * gran - 0.16 * boil * lanes + 0.18 * (large - 0.5) + fac + 0.45 * flare);
+	// Close to the surface (ships beside a 10x star) a finer layer of
+	// granules and filaments fades in, so the wall of fire has detail at
+	// any distance instead of a few blurry giant cells.
+	float dist = length(VERTEX);
+	float near = 1.0 - smoothstep(rad * 0.04, rad * 0.9, dist);
+	float fine = 0.0;
+	if (near > 0.01) {
+		float g3 = cells(q * 5.0 + wq * 3.0 - vec3(t * 4.0));
+		float g4 = cells(q * 17.0 + vec3(t * 6.0, 0.0, -t * 5.0));
+		float fil = n3(q * 40.0 + t * 8.0);
+		fine = ((1.0 - smoothstep(0.1, 0.9, g3)) * 0.6 + (1.0 - smoothstep(0.2, 0.8, g4)) * 0.4 - 0.5) * 0.9
+			- smoothstep(0.6, 0.9, g3) * 0.35 + (fil - 0.5) * 0.25;
+		fine *= near;
+	}
+	float lum = brightness * limb * (0.74 + 0.24 * boil * gran - 0.28 * boil * lanes + 0.2 * (large - 0.5) + fac + 0.45 * flare + fine * boil * 0.7);
 	lum *= 1.0 - 0.45 * pen - 0.4 * um;
 	vec3 col = tint * lum;
+	// Darker plasma is cooler and redder: lanes and spots burn orange, not
+	// grey, so even a white star reads as fire up close.
+	float dark = clamp(1.0 - lum / max(brightness * 0.95, 0.01), 0.0, 1.0);
+	col *= mix(vec3(1.0), vec3(1.0, 0.58, 0.3), dark * 0.95);
 	col = mix(col, col * vec3(1.0, 0.75, 0.55), (1.0 - mu) * 0.5);   // warmer rim
 	ALBEDO = col;
 }
