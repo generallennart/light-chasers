@@ -70,9 +70,8 @@ func _pick() -> Dictionary:
 	if si < 0:
 		return {}
 	var s: Dictionary = g.system(si)
-	var now := Time.get_ticks_msec() / 1000.0
-	var dt := maxf(now - _prev_t, 0.05)
-	_prev_t = now
+	var dt := maxf(_t - _prev_t, 0.05)   # game time: closing speed stays right when the frame rate drops
+	_prev_t = _t
 	var found: Array = []   # [key, kind, name, line word, distance, world pos, deadly]
 	var k := 0
 	for sp in g.phenomena.stars(s):
