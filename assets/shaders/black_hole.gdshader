@@ -262,6 +262,25 @@ void fragment() {
 		if (white) {
 			acc += (1.0 - alpha) * outflow(p, r, dt);
 		}
+		if (!white) {
+			// The disc is not a sheet: a hot haze puffs above and below it,
+			// thicker further out (flared), so seen near edge-on it is a
+			// broad glowing band with the far side's image bent over the
+			// shadow, not a hairline (vision, hole approach v3).
+			float hz = dot(p, n);
+			float rp = length(p - n * hz);
+			if (rp > disc_in * 0.95 && rp < disc_out * 1.15) {
+				float H = 0.1 * rp + 0.2;
+				float v = exp(-(hz * hz) / (H * H));
+				float tn = pow(disc_in / rp, 1.1);
+				float edge_h = smoothstep(disc_in * 0.95, disc_in * 1.15, rp) * (1.0 - smoothstep(disc_out * 0.75, disc_out * 1.15, rp));
+				vec3 tq = p * 0.9 + vec3(0.0, 0.0, TIME * spin * 0.6);
+				float lumpy = 0.6 + 0.8 * vn3s(tq + vec3(seed));
+				float dens = v * edge_h * tn * lumpy * dt * 0.55;
+				acc += (1.0 - alpha) * mix(warm, hot, clamp(tn * 1.2, 0.0, 1.0)) * brightness * dens * 0.35;
+				alpha += (1.0 - alpha) * clamp(dens * 0.25, 0.0, 1.0);
+			}
+		}
 		vec3 np = p + d * dt;
 		d = normalize(d + acc_g * dt);
 		float ns = dot(np, n);
