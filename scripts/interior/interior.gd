@@ -682,13 +682,23 @@ static func part_name(type: String) -> String:
 	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.to_upper())
 
 
+## The room a body stands in, by name (G: always know where you are):
+## "CORRIDOR" for hull walkways, else the part's name.
+static func room_here(s: Node, local: Vector3) -> String:
+	var col: Array = tiles(s).get(tile_of(local), [])
+	if col.is_empty():
+		return ""
+	var ty: String = s.types[col[0]]
+	return "CORRIDOR" if Defs.family(ty) == "hull" else part_name(ty)
+
+
 static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
 		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
 		return Clarity.part_name(type).to_upper()
-	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
+	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
-		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
@@ -1101,7 +1111,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type).get_slice("\n", 0) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 station", "gun2": "GUNNER 2 station", "gun3": "GUNNER 3 station", "gun4": "GUNNER 4 station"}.get(seat, "") if seat != "" else "")
 	if type in Defs.BRAINS:
-		label.text = module_label(type).get_slice("\n", 0) + "\nPILOT station"
+		label.text = module_label(type).get_slice("\n", 0) + "\nfly the ship here"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 34
 	label.pixel_size = 0.006

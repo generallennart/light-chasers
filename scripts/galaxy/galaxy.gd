@@ -814,7 +814,7 @@ func _update_contacts() -> void:
 			continue
 		var r := sensor_range(s)
 		for e in list:
-			if e.team == s.team or not e.alive or e.ship_id in out[s.team]:
+			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team]:
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
 			if system(system_of(s.global_position)).has("tangle") and system_of(e.global_position) == system_of(s.global_position):
@@ -1045,7 +1045,9 @@ func on_jump(ship: Node, to := -1) -> void:
 		return
 	var eco = arena.get_node_or_null("Economy")
 	if eco and eco.has_method("take_fuel"):
-		eco.take_fuel(ship, ceili(ship.types.size() / 10.0))
+		var mult: int = Defs.EMERGENCY_FUEL_MULT if ship.has_meta("jump_emergency") else 1
+		eco.take_fuel(ship, ceili(ship.types.size() / 10.0) * mult)
+	ship.remove_meta("jump_emergency")
 	var gate := jump_point(to, from)
 	var centre: Vector3 = system(to).offset
 	var inward := (centre - gate).normalized()
@@ -1701,3 +1703,116 @@ func contact_echoes(viewer: Vector3, target: Node):
 		out.append(st.offset + h.pos + (local - h.pos).rotated(h.echo_axis, TAU * j / maxf(n, 1)))
 	return out
 
+
+## NPC and bot departures (G 2026-12-10: "the other ship leaving looked
+## scuffed as they turned strangely"): at the gate a ship sheds speed, turns
+## smoothly to face out through the lane (away from the system's centre)
+## and only then jumps. Returns [helm, ready]: drive the ship with helm each
+## tick; ready = slow and lined up, so press the drive or hop now.
+const DEPART_ALIGN_DEG := 8.0
+const DEPART_SPEED := 12.0
+const DEPART_GIVE_UP := 20.0      # seconds lining up before it goes anyway
+
+func depart_helm(s: Node, to: int) -> Array:
+	var here: int = system_of(s.global_position)
+	var gate: Vector3 = jump_point(here, to)
+	var out: Vector3 = gate - system(here).offset
+	out = out.normalized() if out.length() > 1.0 else -s.global_basis.z
+	var inv: Basis = s.global_basis.inverse()
+	var local: Vector3 = inv * out
+	var off: float = rad_to_deg((-s.global_basis.z).angle_to(out))
+	# Proportional turn, eased near the target so it settles, never a flip.
+	var k := 0.6 + 0.6 * clampf(off / 45.0, 0.0, 1.0)
+	var turn := Vector3(clampf(local.y * k, -0.7, 0.7), clampf(-local.x * k, -0.7, 0.7), 0.0)
+	if local.z > 0.0 and absf(local.x) < 0.2:
+		turn.y = -0.7 if local.x > 0.0 else 0.7   # straight behind: swing one way
+	# Shed speed with the thrusters (against the motion), gently.
+	var move := Vector3.ZERO
+	var spd: float = s.velocity.length()
+	if spd > DEPART_SPEED * 0.5:
+		move = (inv * -s.velocity).normalized() * clampf(spd / 30.0, 0.2, 1.0)
+	var ready: bool = off < DEPART_ALIGN_DEG and spd < DEPART_SPEED
+	# A ship that can't turn or brake (lost thrusters) still leaves after a while.
+	var now: float = arena._time
+	var since: Array = s.get_meta("depart_since", [-1, now, now])
+	if int(since[0]) != to or now - float(since[2]) > 2.0:
+		since = [to, now, now]   # a fresh approach to this gate
+	since[2] = now
+	s.set_meta("depart_since", since)
+	if now - float(since[1]) > DEPART_GIVE_UP:
+		ready = true
+	return [{"move": move, "turn": turn, "volley": s.inputs.get("helm", {}).get("volley", 0)}, ready]
+
+
+# --- Emergency jump (disengage) -------------------------------------------------
+# G 2026-12-10: "a note off FTL's book": ships with the systems can disengage
+# by hyperjump, which makes the drive a point to focus, and it "should be
+# easily stopped". Vision D1-D3 (provisional knobs): from anywhere toward the
+# lane the pilot faces, slower and dearer than a gate jump, lost to a hit on
+# the drive or a tether, paused by a stunned helm, not inside a gravity well.
+
+## Why `ship` can't start an emergency jump here, or "".
+func emergency_allowed(ship: Node) -> String:
+	if not Net.settings.get("emergency_jump", true):
+		return "Emergency jumps are off in this match"
+	if ship.design.get("base", false):
+		return "Bases cannot jump"
+	var sys := system_of(ship.global_position)
+	if is_lone_hole(sys) or (phenomena != null and phenomena.has_method("jumps_eaten") and phenomena.jumps_eaten(system(sys))):
+		return "Nothing escapes this black hole's pull: no jump can open here"
+	if system(sys).links.is_empty():
+		return "No jump lanes here"
+	var well := gravity_well(ship.global_position)
+	if well != "":
+		return "Too deep in %s's gravity for an emergency jump: get clear of it" % well
+	var t := tethered(ship)
+	if t != "":
+		return "Can't jump: " + t
+	return ""
+
+
+## Gravity wells block emergency jumps: stars and planets only (not asteroid
+## pockets, so fights near a farm can still end in a jump; vision caution).
+func gravity_well(pos: Vector3) -> String:
+	var sys := system_of(pos)
+	var s := system(sys)
+	if s.has("tangle"):
+		return "folded space"
+	var local: Vector3 = pos - s.offset
+	if Gen.star_reach(s) > 0.0 and local.length() < Gen.star_reach(s) * 1.25 + 600.0:
+		return "the star"
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
+	for p in s.planets:
+		var pp: Vector3 = Gen.planet_pos(p, now) if p.size() >= 5 else p[0]
+		if local.distance_to(pp) < float(p[1]) * 1.5 + 400.0:
+			return "a planet"
+	return ""
+
+
+## A tractor beam on the ship or a docking spike in it, as text, or "".
+func tethered(ship: Node) -> String:
+	var key := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != ship and is_instance_valid(o) and o.alive and o.get("tractor_on") == key:
+			return "a tractor beam holds the ship"
+	for d in arena.get("docks") if arena.get("docks") != null else []:
+		if int(d.get("a", -1)) == ship.ship_id or int(d.get("b", -1)) == ship.ship_id:
+			return "a docking spike holds the ship"
+	return ""
+
+
+## Where an emergency jump from here goes: the linked system whose jump
+## point lies most nearly where the nose points (the pilot picks by facing,
+## as gates are picked by flying to them).
+func emergency_target(ship: Node) -> int:
+	var sys := system_of(ship.global_position)
+	var nose: Vector3 = -ship.global_basis.z
+	var best := -1
+	var best_dot := -INF
+	for to in system(sys).links:
+		var d: float = nose.dot((jump_point(sys, to) - ship.global_position).normalized())
+		if d > best_dot:
+			best_dot = d
+			best = to
+	return best

@@ -590,8 +590,8 @@ func step(delta: float) -> void:
 		_step_events(s, now)
 	for id in arena.ships:
 		var ship = arena.ships[id]
-		if not ship.alive or ship.design.get("base", false):
-			continue
+		if not ship.alive or ship.design.get("base", false) or ship.stowed:
+			continue   # stowed = a spare in its Outpost's hangar (galaxy)
 		var sys: int = galaxy.system_of(ship.global_position)
 		var s: Dictionary = galaxy.system(sys)
 		var local: Vector3 = ship.global_position - s.offset
@@ -909,6 +909,7 @@ func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned
 		ship.damage_shield(amount, arc)
 		return
 	ship.set_meta("last_harm", why)
+	ship.set_meta("heat_t", arena._time)   # economy: died burning = no wreck (sun denial)
 	var hit := _hit_facing(ship, from, HEAT_PARTS, amount / HEAT_PARTS)
 	for i in hit:
 		if randf() < HEAT_FIRE_CHANCE * frac and not Interior.is_structure(ship.types[i]):

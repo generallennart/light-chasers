@@ -162,6 +162,7 @@ var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
 var cruise := false                     # synced: Space held away from a jump point
+var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1
 var tractor_time := 0.0
@@ -171,6 +172,10 @@ var array_heat := 0.0                   # synced 0..100
 var array_locked := false               # synced: overheated until vented
 var array_end := Vector3.ZERO           # synced: where the array beam ends
 var last_hit := -100.0                  # host: arena time of the last hit taken
+var last_fired := -100.0                # host: when this ship last fired a weapon
+## Seconds until the ship counts as out of battle (synced; 0 = calm). G
+## 2026-12-10: "you can't repair lost parts mid battle".
+var battle_left := 0.0
 var _jump_seen := 0
 var _det_seen := 0
 
@@ -281,6 +286,8 @@ func cell_source_take(i: int) -> bool:
 
 
 func display_name() -> String:
+	if team == Finds.TEAM:
+		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -530,7 +537,7 @@ func _flash_module(i: int) -> void:
 
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
-	var groups := {"Helm": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
+	var groups := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
 		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
 	var out := []
 	for g in groups:
@@ -572,8 +579,8 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end"]:
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":stowed", ":tractor_on", ":array_on", ":array_mod",
+			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -775,6 +782,9 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 
 
 func heal_module(i: int, amount: float) -> void:
+	# Lost (destroyed, broken-off) parts are not rebuilt mid battle (G).
+	if part_gone(i) and battle_left > 0.0:
+		return
 	# Economy: rebuilding a destroyed or ghost part costs its recipe once.
 	# Broken parts are fixed by hand for free; destroyed ones need materials.
 	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i):
@@ -984,6 +994,7 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		Supply.use(self, i)
+		last_fired = Time.get_ticks_msec() / 1000.0
 		for b in int(w.burst):
 			_queued.append([b * w.burst_gap, i, dir])
 	# Fire queued burst shots.
@@ -1433,6 +1444,7 @@ static func cp_group(type: String) -> String:
 ## Host: switch systems on in the pilot's priority order until the budget
 ## runs out. Broken parts cost nothing (Cosmoteer).
 func assign_control() -> void:
+	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Time.get_ticks_msec() / 1000.0 - maxf(last_hit, last_fired)))
 	if helm_manned:
 		helm_empty_for = 0.0
 	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:

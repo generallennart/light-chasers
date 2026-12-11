@@ -211,13 +211,13 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.fires.has(t + d):
-			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d%% out)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else Keybinds.fmt("   bare hands are slow: an extinguisher ({use}) is 3x faster")]
+			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d%% done)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else Keybinds.fmt("   bare hands are slow: an extinguisher ({use}) is 3x faster")]
 	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.breaches.has(t + d):
-			return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d%%)") % roundi(s.breaches[t + d] * 100)
+			return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d%% done)") % roundi(s.breaches[t + d] * 100)
 	return ""
 
 

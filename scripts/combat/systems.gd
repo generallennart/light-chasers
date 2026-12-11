@@ -1002,6 +1002,79 @@ static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: floa
 	return -1.0
 
 
+## Emergency jump (disengage): the helm's emergency key starts a slow charge
+## anywhere toward the lane the nose faces; pressing it again (or Space)
+## cancels. The galaxy decides where it is allowed and where it goes.
+static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void:
+	if not inp.has("ejump"):
+		return
+	var ej: int = inp.ejump
+	if not s.has_meta("ejump_seen"):
+		s.set_meta("ejump_seen", ej)
+		return
+	if ej == int(s.get_meta("ejump_seen")):
+		return
+	s.set_meta("ejump_seen", ej)
+	if s.jump_charge > 0.0:
+		s.jump_charge = 0.0
+		s.jump_note = "Jump cancelled"
+		s.remove_meta("jump_emergency")
+		s.remove_meta("lone_warn")
+		return
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("emergency_allowed"):
+		s.jump_note = "Emergency jumps need a galaxy to jump in"
+		return
+	var why: String = g.emergency_allowed(s)
+	if why == "":
+		why = can_jump_size(s)
+	if why != "":
+		s.jump_note = why
+		return
+	s.jump_target = g.emergency_target(s)
+	s.set_meta("jump_emergency", true)
+	s.set_meta("ej_drive_hp", _drive_hp(s))
+	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
+	s.set_meta("jump_need", Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL))
+	s.jump_charge = 0.001
+	s.jump_note = ""
+	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
+	if arena.has_method("_warn_team"):
+		arena._warn_team(s.team, "EMERGENCY JUMP", "Charging: %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
+
+
+## Host, each tick while an emergency charge runs: false = it did not
+## progress this tick (paused or lost). "Easily stopped" (G): a hit on the
+## drive loses it, a tether (tractor, docking spike) loses it, a stunned helm
+## pauses it.
+static func _step_emergency_charge(s: Node, arena: Node) -> bool:
+	var lost := ""
+	if _drive_hp(s) < float(s.get_meta("ej_drive_hp", 0.0)) - 0.01:
+		lost = "the jump drive was hit"
+	var g = arena.get("galaxy")
+	if lost == "" and g != null and g.has_method("tethered") and g.tethered(s) != "":
+		lost = g.tethered(s)
+	if lost != "":
+		s.jump_charge = 0.0
+		s.remove_meta("jump_emergency")
+		s.remove_meta("ej_drive_hp")
+		s.jump_note = "Emergency jump lost: " + lost
+		arena.log_event("emergency_jump_lost", {"ship": s.display_name(), "why": lost})
+		return false
+	if stunned(s, "helm"):
+		s.jump_note = "Emergency jump paused: helm stunned"
+		return false
+	return true
+
+
+static func _drive_hp(s: Node) -> float:
+	var t := 0.0
+	for i in s.types.size():
+		if int(Defs.MODULES[s.types[i]].get("jump", 0)) > 0:
+			t += maxf(s.hp[i], 0.0)
+	return t
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():
@@ -1020,12 +1093,14 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		inp = {}
 	var press: int = inp.get("jump", s._jump_seen)
 	var held: bool = inp.get("cruise", false)
+	_step_emergency_press(s, inp, arena)
 	if press != s._jump_seen:
 		s._jump_seen = press
 		if s.jump_charge > 0.0:
 			s.jump_charge = 0.0
 			s.jump_note = "Jump cancelled"
 			s.remove_meta("lone_warn")
+			s.remove_meta("jump_emergency")
 		else:
 			var why := ""
 			if arena.has_method("jump_allowed"):
@@ -1052,11 +1127,17 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.jump_charge = 0.0
 		s.jump_note = "Jump lost: " + size_ok
 		return
+	if s.has_meta("jump_emergency") and not _step_emergency_charge(s, arena):
+		return
 	var need: float = s.get_meta("jump_need", Defs.JUMP_CHARGE)
 	# While charging, jump_note says why it is slow (QA r4: a 60 s no-fuel
 	# charge looked like a stall at 49%).
 	var why_slow := ""
-	if need > Defs.JUMP_CHARGE:
+	if s.has_meta("jump_emergency"):
+		why_slow = "EMERGENCY JUMP to %s" % arena.galaxy.system(s.jump_target).name if arena.get("galaxy") else "EMERGENCY JUMP"
+		if need >= Defs.JUMP_CHARGE_NO_FUEL:
+			why_slow += " (NO JUMP FUEL: slow)"
+	elif need > Defs.JUMP_CHARGE:
 		why_slow = "NO JUMP FUEL (refined Volatiles): slow charge"
 	if s.last_hit > Time.get_ticks_msec() / 1000.0 - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
 		need = Defs.JUMP_CHARGE_UNDER_FIRE
@@ -1080,6 +1161,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.jump_note = ""   # QA r6: "0 s left" stayed after the jump
 		s.remove_meta("lone_warn")
 		var from: Vector3 = s.global_position
+		s.remove_meta("ej_drive_hp")
 		arena.sys_fx.rpc(Fx.JUMP_OUT, [from, s.radius])
 		if arena.has_method("on_jump"):
 			arena.on_jump(s, s.jump_target)

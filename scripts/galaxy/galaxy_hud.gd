@@ -409,7 +409,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				draw_circle(hc, float(h.r) * scale, Color(Galaxy.tangle_tint(h), 0.35))
 				draw_arc(hc, float(h.r) * scale, 0, TAU, 32, Color(0.85, 0.8, 0.6, 0.5), 1.0)
 			_text_c(centre + Vector2(0, size * 0.5 - 6), "Tangled space: the hollows do not touch. Follow the gold beacons.", 13, Color("f0c060"))
-		_draw_pockets(sys, to_map)
+		var low := _draw_pockets(sys, to_map)
+		if low != "":
+			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
 		for n in sys.get("nests", []):
 			_icon(to_map.call(n), "star", 7.0, Clarity.NPC_GLOW)
 			draw_string(_font, to_map.call(n) + Vector2(9, 4), "pirate nest", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Clarity.NPC_GLOW)
@@ -428,27 +430,60 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 
 
-func _draw_pockets(sys: Dictionary, to_map: Callable) -> void:
-	var seen := {}
-	for i in arena.rock_info.size():
-		var info: Dictionary = arena.rock_info[i]
-		if info.system != sys.id or info.kind != "rock" or info.pocket < 0 or seen.has(info.pocket):
+## Ore left per pocket of a system: pocket index -> [left, total].
+func _pocket_ore(sys_id: int) -> Dictionary:
+	var out := {}
+	for info in arena.rock_info:
+		if info.system != sys_id or info.kind != "rock" or info.pocket < 0:
 			continue
-		seen[info.pocket] = true
-		var pk: Dictionary = sys.pockets[info.pocket]
-		var left := 0.0
-		var total := 0.0
-		for j in arena.rock_info.size():
-			var o: Dictionary = arena.rock_info[j]
-			if o.system == sys.id and o.pocket == info.pocket:
-				left += float(o.amount)
-				total += float(o.max_amount)
+		var e: Array = out.get(info.pocket, [0.0, 0.0])
+		e[0] += float(info.amount)
+		e[1] += float(info.max_amount)
+		out[info.pocket] = e
+	return out
+
+
+## Draws the pockets; returns a "home fields running low" line or "".
+func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
+	var ore := _pocket_ore(sys.id)
+	var sum_left := 0.0
+	var sum_total := 0.0
+	for pi in ore:
+		var pk: Dictionary = sys.pockets[pi]
+		var left: float = ore[pi][0]
+		var total: float = ore[pi][1]
+		sum_left += left
+		sum_total += total
 		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
-		if total > 0.0 and left / total < 0.1:
+		var frac := left / total if total > 0.0 else 0.0
+		if frac < 0.1:
 			col = col.darkened(0.6)
 		var p: Vector2 = to_map.call(pk.pos)
 		_icon(p, ICONS.get(pk.material, "square"), 6.0 if pk.rich else 4.5, col)
 		_height_tick(p, pk.pos.y, col)
+		# How much is left, so a team sees its field running dry (vision).
+		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
+			draw_string(_font, p + Vector2(8, 4), "%d%%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
+	# Home running low: point at the richest field this team knows of.
+	if sum_total > 0.0 and sum_left / sum_total < 0.4 and _my_team() in sys.get("homes", []):
+		var best := -1
+		var best_left := sum_left
+		for other in galaxy.data.systems:
+			if other.id == sys.id or not galaxy.is_known(_my_team(), other.id) or galaxy.no_entry(other.id):
+				continue
+			var l := 0.0
+			for e in _pocket_ore(other.id).values():
+				l += float(e[0])
+			if l > best_left * 1.5:
+				best_left = l
+				best = other.id
+		var line := "Home fields %d%% left" % roundi(sum_left / sum_total * 100.0)
+		if best >= 0:
+			line += "   richer field: %s" % galaxy.system(best).name
+		else:
+			line += "   scout other systems for richer fields"
+		return line
+	return ""
 
 
 func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> void:

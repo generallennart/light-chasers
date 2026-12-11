@@ -41,6 +41,12 @@ jobs:
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
         run: timeout 150 godot --headless --path . -- --offline --spectate --weapons-test
 
+      - name: Emergency jump test, offline (gravity-well refusal, 25 s charge, drive hit and spike cancel, Core thrown clear of a sun)
+        run: timeout 150 godot --headless --path . -- --offline --spectate --ejump-test
+
+      - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
+        run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test
+
       - name: Design audit (every preset passes the builder checks; no gun faces or fires into its own hull)
         run: timeout 150 godot --headless --path . -- --offline --spectate --design-audit
 

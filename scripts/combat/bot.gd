@@ -158,11 +158,13 @@ static func _target(ship: Node, arena: Node):
 	var best_d := INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive:
+		if s.team != ship.team and s.alive and not s.stowed:
 			# NPC haulers are fair game for pirates only; team bots leave
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
 				continue
+			if s.team == Finds.TEAM:
+				continue   # abandoned ships: nobody is aboard to fight
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if arena.get("galaxy") and d > NOTICE_RANGE * NOTICE_RANGE:
 				continue
