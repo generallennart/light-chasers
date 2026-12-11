@@ -41,6 +41,8 @@ func _process(delta: float) -> void:
 	_prev_vel = vel
 	# Thrust pushes the ship toward -Z of the nozzle direction.
 	var push := -global_basis.z.normalized()
-	var want := clampf(acc.dot(push) / 6.0, 0.0, 1.0) * 0.8 + clampf(vel.length() / 60.0, 0.0, 0.2) + 0.12
+	# Cruising along the nozzle's push keeps a steady burn (vision r4: ships
+	# moving with dark engines read as sliding, not flying).
+	var want := clampf(acc.dot(push) / 6.0, 0.0, 1.0) * 0.8 + clampf(vel.dot(push) / 30.0, 0.0, 0.4) + clampf(vel.length() / 80.0, 0.0, 0.1) + 0.12
 	_throttle = lerpf(_throttle, clampf(want, 0.12, 1.0), clampf(delta * 5.0, 0.0, 1.0))
 	_mat.set_shader_parameter("throttle", _throttle)
