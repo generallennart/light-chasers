@@ -15,6 +15,8 @@ const CAUTION_M := 1200.0
 const CAUTION_S := 15.0
 const DANGER_M := 300.0
 const DANGER_S := 6.0
+const HOLE_CAUTION := 1.0   # x horizon radius above the horizon (inside 2 horizons)
+const HOLE_DANGER := 0.5    # inside 1.5 horizons (photon sphere)
 const ST := preload("res://scripts/galaxy/system_types.gd")
 
 var arena: Node
@@ -80,7 +82,7 @@ func _pick() -> Dictionary:
 		var d := pos.distance_to(c)
 		match str(st.kind):
 			"hole":
-				found.append(["h%d" % k, "BLACK HOLE", s.name, "horizon", d - float(st.kill), c, true])
+				found.append(["h%d" % k, "BLACK HOLE", s.name, "horizon", d - float(st.kill), c, true, float(st.kill)])
 			"white_hole":
 				found.append(["w%d" % k, "WHITE HOLE", s.name, "edge", d - float(st.kill), c, true])
 			"gas":
@@ -96,7 +98,7 @@ func _pick() -> Dictionary:
 			if (e[5] as Vector3).distance_to(hp) < 1.0:
 				dup = true
 		if not dup:
-			found.append(["b%d" % k, "BLACK HOLE", "small", "horizon", pos.distance_to(hp) - float(h.horizon), hp, true])
+			found.append(["b%d" % k, "BLACK HOLE", "small", "horizon", pos.distance_to(hp) - float(h.horizon), hp, true, float(h.horizon)])
 			k += 1
 	var letter := 0
 	for p in s.planets:
@@ -122,17 +124,24 @@ func _pick() -> Dictionary:
 		if _prev_d.has(key):
 			close = (float(_prev_d[key]) - d) / dt   # m/s toward the line
 		var secs := d / close if close > 1.0 and not cruising else INF
-		if d > SHOW_M and secs > SHOW_S:
+		var hole_rs: float = float(e[7]) if e.size() > 7 else 0.0
+		if d > SHOW_M and secs > SHOW_S and d > hole_rs * HOLE_CAUTION * 1.5:
 			continue
 		if not e[6] and d > CAUTION_M:
 			continue   # gas: only mention it close by (you can fly in)
 		var score := minf(d / CAUTION_M, secs / CAUTION_S)
+		if e.size() > 7 and float(e[7]) > 0.0:
+			score = minf(score, d / (float(e[7]) * HOLE_CAUTION))
 		if score < best_score:
 			best_score = score
 			var level := 0
-			if e[6] and (d < DANGER_M or secs < DANGER_S):
+			# Holes: the pull grows with the horizon's size, so the bands scale
+			# with it too (inside 1.5 horizons, the photon sphere, is DANGER even
+			# when parked; inside 2 horizons CAUTION).
+			var rs: float = float(e[7]) if e.size() > 7 else 0.0
+			if e[6] and (d < DANGER_M or secs < DANGER_S or d < rs * HOLE_DANGER):
 				level = 2
-			elif d < CAUTION_M or secs < CAUTION_S:
+			elif d < CAUTION_M or secs < CAUTION_S or d < rs * HOLE_CAUTION:
 				level = 1 if e[6] else 0
 			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6]}
 	_prev_d = seen
