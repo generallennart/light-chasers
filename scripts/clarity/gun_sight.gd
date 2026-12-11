@@ -62,8 +62,9 @@ func _draw() -> void:
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	else:
+	elif _seat_t < 12.0 or Clarity.informed:
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
+		# Said for the first seconds in the seat, then only on Tab.
 		var hint := "T: lock the nearest enemy (shows where to lead)"
 		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		var hp: Vector2 = Vector2(size.x / 2.0 - hw / 2.0, size.y * 0.16)
