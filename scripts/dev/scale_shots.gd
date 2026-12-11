@@ -139,10 +139,12 @@ func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis
 		_hold(a, p, p + fwd * 1000.0)
 		var sway: Vector3 = Vector3(0, sin(k * 5.0) * 4.0, 0)
 		_cam.global_position = p - fwd * 75.0 + Vector3(0, 20, 0) + sway
-		# Last stretch: turn the view onto the body (holes: look down onto the disc).
+		# Last stretch (holes): tilt the view a third of the way toward the
+		# hole, so the disc shows from above with the ship still in frame
+		# (looking straight at it fills the screen with the shadow).
 		var look_k: float = clampf((k - 0.55) / 0.35, 0.0, 1.0) if hole else 0.0
-		var look_at_p: Vector3 = (p + fwd * 400.0).lerp(c, look_k * look_k * (3.0 - 2.0 * look_k))
-		_cam.look_at(look_at_p, Vector3.UP if absf((look_at_p - _cam.global_position).normalized().y) < 0.95 else Vector3.FORWARD)
+		var ldir: Vector3 = fwd.slerp((c - p).normalized(), 0.35 * look_k * look_k * (3.0 - 2.0 * look_k))
+		_cam.look_at(_cam.global_position + ldir * 475.0, Vector3.UP if absf(ldir.y) < 0.95 else Vector3.FORWARD)
 		var surf: float = p.distance_to(c) - (float(st.kill) if hole else float(st.r))
 		lbl.text = "%s  %.1f km   ship 20 m" % ["Horizon" if hole else "Star surface", surf / 1000.0]
 		for n in get_tree().root.find_children("*", "Label", true, false):
