@@ -736,6 +736,8 @@ func _process(delta: float) -> void:
 	if seat_snd != _seat_sound and _camera:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
+			if seat_snd != "" and not _headless:
+				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
 		_seat_sound = seat_snd
 	# Clear of the store bar, and of a card in the top band. A card that was
 	# dropped lower (tutorial) does not pull notices down onto the
@@ -1040,6 +1042,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _walk(ship: Node, delta: float) -> void:
+	_first_time_marks(delta)
 	if _walk_ship != ship.ship_id:
 		_walk_ship = ship.ship_id
 		var known = arena.avatar_pos.get(multiplayer.get_unique_id())
@@ -1280,6 +1283,31 @@ static func _is_key(event: InputEvent, action: String) -> bool:
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
 var _seat_sound := ""   # last seat, for the man_station sound
+var _ft_walked := 0.0
+var _ft_last := Vector3.ZERO
+var _ft_fix := 0.0
+
+
+## First successes on foot (FirstTime, the tutorial thread's store): walked a
+## few metres, picked something up, worked R for a moment. Real players only.
+func _first_time_marks(delta: float) -> void:
+	if _headless or bot_drive:
+		return
+	_ft_walked += minf(_walk_pos.distance_to(_ft_last), 1.0)
+	_ft_last = _walk_pos
+	if _ft_walked > 4.0:
+		FirstTime.mark("walk")
+	var me := _my()
+	if int(me.get("carry", 0)) > 0 or not (me.get("item", {}) as Dictionary).is_empty():
+		FirstTime.mark("use")
+	if key_down(Keybinds.key("fix")) and not _crew_overlay_action().is_empty():
+		_ft_fix += delta
+		if _ft_fix > 1.0:
+			FirstTime.mark("fix")
+
+
+func _crew_overlay_action() -> Dictionary:
+	return _crew_overlay.action if _crew_overlay else {}
 var _face_yaw := 0.0
 var _cam_focus := Vector3.ZERO    # where the body faces (walk direction / the job)
 var _hold_key := ""
