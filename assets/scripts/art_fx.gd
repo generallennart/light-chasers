@@ -90,6 +90,10 @@ static func light_pulse(parent: Node, pos: Vector3, range_m: float, energy: floa
 	l.tree_exited.connect(func(): _live_lights -= 1)
 	l.light_color = Color(1.0, 0.72, 0.42)
 	l.omni_range = range_m
+	# Steeper falloff + weak specular: a pale tile right under a hit glows
+	# warm instead of blowing out to a hard-edged white square (clarity r5).
+	l.omni_attenuation = 1.8
+	l.light_specular = 0.25
 	l.light_energy = 0.0
 	l.position = pos
 	l.shadow_enabled = false
@@ -383,7 +387,7 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 			field.add(pos + dir * radius * 0.4, radius * randf_range(1.2, 1.9), randf_range(7.0, 12.0) * (0.6 + 0.4 * q),
 				dir * randf_range(1.0, 3.0) + drift * 0.3, randf_range(0.55, 0.8), randf_range(0.2, 0.6), delay + life * randf_range(0.25, 0.5))
 	if radius > 3.0:
-		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay)
+		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.3, 0.8, 2.2), life * 0.4, delay)
 
 
 ## One rendered fireball: a camera-facing flipbook that plays once over
@@ -982,7 +986,7 @@ static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
 		return
 	fireball(parent, pos, 1.6 * size, 0.22, 1.2)
 	sparks(parent, pos, 14, 28.0 * size, 0.3, Vector3.ZERO, 180.0, 0.7 * size)
-	light_pulse(parent, pos, 25.0 * size, 1.2, 0.25)
+	light_pulse(parent, pos, 25.0 * size, 0.55, 0.25)
 
 
 ## A shot landing on a hull, so the weapon family reads at a glance at
@@ -1018,7 +1022,7 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			# Blast: rendered fireball, sparks all round, light, smoke after.
 			impact_flash(parent, pos + n * 0.8, col.lerp(Color(1.0, 0.6, 0.25), 0.6), 4.5 * k, 0.3, 0.6)
 			flip(parent, pos + n * 1.4, 3.6 * k, 0.8, 0.0, 2.2, n * 4.0)
-			light_pulse(parent, pos + n * 3.0, 45.0 * k, 1.8, 0.4)
+			light_pulse(parent, pos + n * 3.0, 45.0 * k, 1.1, 0.4)
 			if fx:
 				sparks(parent, pos, 26, 38.0 * k, 0.5, n, 120.0, 1.4)
 				fireball(parent, pos + n * 2.0, minf(2.6 * k, 5.0), 1.8, 0.1, 0.3, n * 3.0, 0.4)
