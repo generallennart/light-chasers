@@ -207,8 +207,10 @@ static func sparks(parent: Node, pos: Vector3, count: int, speed: float, life: f
 		_spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		_spark_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
-		_spark_mat.distance_fade_min_distance = 1.0
-		_spark_mat.distance_fade_max_distance = 5.0
+		# Sparks near the lens (gun seat: your own gun breaking) read as big
+		# yellow bars across the view (vision r4): gone inside 3 m, full at 14.
+		_spark_mat.distance_fade_min_distance = 3.0
+		_spark_mat.distance_fade_max_distance = 14.0
 	var p := CPUParticles3D.new()
 	p.mesh = _spark_mesh
 	p.material_override = _spark_mat
@@ -638,10 +640,17 @@ static func burn_piece(root: Node3D, size := 2.0, salvage := false) -> void:
 		em.direction = Vector3.UP
 		em.spread = 180.0
 		var q := BoxMesh.new()
-		q.size = Vector3.ONE * 0.06 * size
+		q.size = Vector3.ONE * minf(0.06 * size, 0.25)
 		var emat := StandardMaterial3D.new()
 		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		emat.albedo_color = Color(1.0, 0.55, 0.2)
+		# Embers: glowing specks, never solid orange blocks in front of the
+		# lens (vision r4 gun seat).
+		emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		emat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		emat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		emat.distance_fade_min_distance = 3.0
+		emat.distance_fade_max_distance = 14.0
 		q.material = emat
 		em.mesh = q
 		em.scale_amount_min = 0.5
@@ -991,7 +1000,9 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 		return
 	var wc := weapon_class(weapon) if weapon != "" else ["laser", 1.0]
 	var fam: String = wc[0]
-	var k: float = clampf(0.8 + dmg / 150.0, 0.8, 2.6) * big * (1.3 if broke else 1.0)
+	# Sized to the weapon too (vision r4: "a volley should be the biggest
+	# thing on screen for its moment"): S 0.8x, M 1x, L 1.3x.
+	var k: float = clampf(0.8 + dmg / 150.0, 0.8, 2.6) * big * (1.3 if broke else 1.0) * sqrt(float(wc[1]))
 	var n := normal.normalized() if normal.length() > 0.01 else Vector3.UP
 	var fx := Clarity.damage_fx
 	match fam:

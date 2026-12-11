@@ -258,6 +258,7 @@ func setup(data: Dictionary) -> void:
 	Supply.init(self)
 	_build_visuals()
 	JumpSpinup.attach(self)   # art: the drive spinning up shows on the ship
+	RcsPuffs.attach(self)     # art: manoeuvring jets puff when strafing/braking/turning
 	_build_sync()
 
 
