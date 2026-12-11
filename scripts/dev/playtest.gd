@@ -510,8 +510,8 @@ func gunner_pov() -> void:
 	while game_t < secs:
 		await get_tree().physics_frame
 		game_t += 1.0 / Engine.physics_ticks_per_second
-		if not is_instance_valid(t) or not t.alive:
-			break
+		if not is_instance_valid(t) or not t.alive or not is_instance_valid(s) or not s.alive:
+			break   # (our own ship can die too: the clip then shows it)
 		var now_hp := hp_sum(t)
 		dealt += maxf(0.0, prev_hp - now_hp)
 		prev_hp = now_hp
@@ -532,7 +532,7 @@ func gunner_pov() -> void:
 		if s.seat_full_charge(seat) >= 1.0 and absf(dy) + absf(dp) < 0.03:
 			await click(MOUSE_BUTTON_LEFT)
 			volleys += 1
-	if not is_instance_valid(t) or not t.alive:
+	if not is_instance_valid(t) or not t.alive or not is_instance_valid(s) or not s.alive:
 		for k in 5 * Engine.physics_ticks_per_second:
 			await get_tree().physics_frame
 	report("gunner_pov", {"vs": t.display_name() if is_instance_valid(t) else "dead", "damage": roundi(dealt),

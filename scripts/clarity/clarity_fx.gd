@@ -101,9 +101,19 @@ func _update_damage() -> void:
 		var s = arena.ships[id]
 		var d: Dictionary = _damage.get(id, {})
 		_damage[id] = d
+		# Over your own gun (gun POV) your own ship's fire and smoke blow
+		# across the sight: thin them to ~30% and fade them further out from
+		# the lens. Everyone else's stay full (art, vision's gun-seat review).
+		var thin: bool = Clarity.gun_pov and Clarity.at_gun and s == _my_ship()
 		for e in d.values():
 			if is_instance_valid(e[1]):
 				e[1].visible = s != inside
+				var qm = (e[1] as CPUParticles3D).mesh
+				if qm and qm.material:
+					var mt := qm.material as StandardMaterial3D
+					mt.albedo_color.a = 0.3 if thin else 1.0
+					mt.distance_fade_min_distance = 6.0 if thin else 2.0
+					mt.distance_fade_max_distance = 24.0 if thin else 8.0
 		for m in s.cells.size():
 			var frac: float = s.hp[m] / s.max_hp[m]
 			var state := 0
