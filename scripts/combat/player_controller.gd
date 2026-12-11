@@ -2224,7 +2224,7 @@ var _tele := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
-const LOCK_SPAN := 0.62    # the two ships together span this much of the width
+const LOCK_SPAN := 0.76    # the two ships together span this much of the width (r5: ships and hits big)
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
 const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their distance
