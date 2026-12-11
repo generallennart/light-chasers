@@ -113,6 +113,13 @@ func shape_galaxy(g: Dictionary) -> void:
 		if not 0 in s.homes:
 			continue
 		home_sys = int(s.id)
+		# Flight School happens at a calm sun: no flares, quakes or storms
+		# (nothing may hurt you before the mock fight). Homes roll their type
+		# now, and a hostile one would wreck the lesson.
+		var st: Dictionary = load("res://scripts/galaxy/system_types.gd").T
+		if not (st.get(str(s.get("type", "")), {}).get("effects", []) as Array).is_empty():
+			print("[tutorial] home system type %s has hazards; Flight School uses a calm yellow star" % s.type)
+			s["type"] = "common"
 		var op: Vector3 = s.outposts.get(0, Vector3.ZERO)
 		var out := Vector3(op.x, 0, op.z).normalized()
 		var side := out.cross(Vector3.UP).normalized()
@@ -272,6 +279,16 @@ func to_menu() -> void:
 	Net.settings.erase("tutorial")
 	Net.leave()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+## Flight School goes on in the builder: Build School, ending in a test
+## flight of the ship you built (vision 2026-12-10, G's one-scenario rule).
+func to_builder() -> void:
+	Net.settings.erase("tutorial")
+	Net.settings.erase("builder_design")
+	Net.settings["builder_guide"] = true
+	Net.leave()
+	get_tree().change_scene_to_file("res://scenes/ship_builder.tscn")
 
 
 func keep_playing() -> void:

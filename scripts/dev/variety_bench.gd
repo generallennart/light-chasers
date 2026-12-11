@@ -210,7 +210,8 @@ func _run() -> void:
 		var a := await _spawn("Dart", sy.offset + Vector3(mid, y, 0))
 		var b := await _spawn("Lancer", sy.offset + Vector3(-mid, y, 0))
 		var swing: float = 1.0 + (ph.PULSE_SWING if "pulsating" in ST.T[sy.type].effects else 0.0)
-		var far := await _spawn("Dart", sy.offset + Vector3(0, y, -(st.heat * swing + 400.0)))
+		# Holes: "outside" means above the disc (the outer disc warms too).
+		var far := await _spawn("Dart", sy.offset + Vector3(0, y + (600.0 if st.kind == "hole" else 0.0), -(st.heat * swing + 400.0)))
 		await _wait(30.0)
 		var ha := _hp(a)
 		var hb := _hp(b)
@@ -520,6 +521,67 @@ func _run() -> void:
 			times.append([inside, arena.match_rules.clock - t0, _ok(s)])
 			_gone(s)
 		_check("infall", times[0][0] and not times[0][2] and float(times[1][1]) < float(times[0][1]) * 0.6, "past the horizon, free fall lasted %.1f s; burning at full thrust %.1f s (inside %s/%s)" % [times[0][1], times[1][1], times[0][0], times[1][0]])
+	if _want("dead_fall") and not hole0.is_empty() and not hole0.white:
+		# Engines dead at ~1.3 horizons: no arcade drag, frame dragging only
+		# carries it round, so it spirals in; tides turn its nose outward.
+		var h: Dictionary = hole0
+		var hr: float = float(h.horizon)
+		var s := await _spawn("Lancer", h.pos + Vector3(hr * 1.28, 0, 0), false)
+		_hold.erase(s.ship_id)
+		s.set_meta("coast", true)
+		var t0: float = arena.match_rules.clock
+		var top_in := 0.0
+		var top_t := 0.0
+		var nose := 0.0
+		while _ok(s) and not s.has_meta("infall") and arena.match_rules.clock - t0 < 40.0:
+			var rv: Vector3 = s.global_position - h.pos
+			top_in = maxf(top_in, -s.velocity.dot(rv.normalized()))
+			var tt: Vector3 = (h.axis as Vector3).cross(rv.normalized())
+			top_t = maxf(top_t, absf(s.velocity.dot(tt.normalized())) if tt.length() > 0.01 else 0.0)
+			nose = rad_to_deg((-s.global_basis.z).angle_to(rv.normalized()))
+			await get_tree().physics_frame
+		var took: float = arena.match_rules.clock - t0
+		var fell: bool = _ok(s) and s.has_meta("infall")
+		_check("dead_fall", fell and took < 20.0, "dead Lancer at 1.28 horizons: %s after %.1f s, inward up to %d m/s, round up to %d m/s, nose %d deg off radially-out" % ["fell in" if fell else "DID NOT fall in", took, int(top_in), int(top_t), int(nose)])
+		_gone(s)
+	if _want("climb_out") and not hole0.is_empty() and not hole0.white:
+		# Outside the horizon a strong enough burn still gets you out.
+		var h: Dictionary = hole0
+		var hr: float = float(h.horizon)
+		var lines := []
+		for ds in ["Dart", "Ranger", "Lancer"]:
+			for k in [1.15, 1.3, 1.5]:
+				var s := await _spawn(ds, h.pos + Vector3(hr * k, 0, 0), false)
+				_hold.erase(s.ship_id)
+				_shields_up(s)
+				s.set_meta("steer_to", h.pos + Vector3(hr * 20.0, 0, 0))
+				var t0: float = arena.match_rules.clock
+				while _ok(s) and not s.has_meta("infall") and arena.match_rules.clock - t0 < 20.0:
+					await get_tree().physics_frame
+				var r1: float = (s.global_position - h.pos).length() / hr if _ok(s) else 0.0
+				lines.append("%s@%.2f->%s" % [ds, k, "IN" if (not _ok(s) or s.has_meta("infall")) else "%.2f" % r1])
+				_gone(s)
+		print("VARIETY BENCH climb_out: " + ", ".join(lines))
+	if _want("inside_shot") and not hole0.is_empty() and not hole0.white:
+		# Fired outward from inside the horizon: flies on, bends inward, never
+		# leaves, ends at the singularity.
+		var h: Dictionary = hole0
+		var hr: float = float(h.horizon)
+		var p: Vector3 = h.pos + Vector3(0, 0, hr * 0.8)
+		var v := Vector3(0, 0, 900.0)
+		var max_r := 0.0
+		var ended := false
+		var flew := 0.0
+		for k in 2000:
+			var adv: Array = ph.advance_shot(p, v, 0.02)
+			flew += p.distance_to(adv[0])
+			p = adv[0]
+			v = adv[1]
+			max_r = maxf(max_r, p.distance_to(h.pos))
+			if adv[2]:
+				ended = true
+				break
+		_check("inside_shot", ended and max_r < hr and flew > hr * 0.2, "shot fired straight out from 0.8 horizon: flew %d m, furthest %.2f horizon, ended at the centre %s" % [int(flew), max_r / hr, ended])
 	if _want("white_horizon") and not hl.is_empty() and hl[0].white:
 		var h: Dictionary = hl[0]
 		var s := await _spawn("Lancer", h.pos + Vector3(0, 0, float(h.horizon) * 0.9), false)
@@ -528,6 +590,77 @@ func _run() -> void:
 		var out: float = (s.global_position - h.pos).length() if _ok(s) else 0.0
 		_check("white_horizon", _ok(s) and out > float(h.horizon), "Lancer at the white hole's horizon: thrown back to %d m (horizon %d), hull %d%%" % [int(out), int(h.horizon), _hp(s)])
 		_gone(s)
+
+	# Devourer (G 19:03): the hole grows with its meals, then eats the jump points.
+	if _want("devour_growth") and sy.has("devour_at"):
+		var keep: float = sy.devour_at
+		var now: float = ph.clock()
+		var g0: float = ph.hole_growth(sy)
+		sy.devour_at = now - ph.DEVOUR_SWALLOW * 0.5
+		var g_mid: float = ph.hole_growth(sy)
+		var mid_eaten: bool = ph.jumps_eaten(sy)
+		sy.devour_at = now - ph.DEVOUR_SWALLOW - 1.0
+		var g_end: float = ph.hole_growth(sy)
+		var eaten: bool = ph.jumps_eaten(sy)
+		var s := await _spawn("Lancer", galaxy.jump_point(galaxy.system(sy.links[0]).id, sys) if not sy.links.is_empty() else sy.offset, false)
+		var why: String = galaxy.jump_allowed(s) if _ok(s) else "dead"
+		sy.devour_at = keep
+		_gone(s)
+		_check("devour_growth", g0 >= 1.0 and g_mid > 2.0 and not mid_eaten and eaten and why.find("swallowed") >= 0,
+			"%d planets; horizon x%.2f now, x%.2f halfway after the last meal (jumps open %s), x%.2f at the end: jump points eaten %s; next door: '%s'" % [sy.planets.size(), g0, g_mid, not mid_eaten, g_end, eaten, why])
+
+	# Prominences (G 15:17): touching a drawn loop burns; open space beside it does not.
+	if _want("prominence") and Gen.star_of(sy).kind == "star":
+		var pst0: Dictionary = ph.stars(sy)[0][1]
+		var c: Vector3 = ph.stars(sy)[0][0]
+		var now: float = ph.clock()
+		var pick: Dictionary = {}
+		for lp in Phenomena.prominences(sy, now):
+			var ps: Dictionary = Phenomena.prominence_state(lp)
+			var top0: float = Phenomena.prominence_point(lp, ps, 0.5, now).length() * float(pst0.r)
+			if float(ps.life) > 0.9 and float(lp.p) + 6.0 / float(lp.dur) < 0.8 and int(lp.fate) == 0 and top0 > float(pst0.kill) + 60.0:
+				pick = lp
+				break
+		if pick.is_empty():
+			print("VARIETY BENCH prominence: no steady loop above the corona right now (skipped)")
+		else:
+			var s := await _spawn("Lancer", c + Vector3(0, 0, float(pst0.heat) * 3.0))
+			var s2 := await _spawn("Lancer", c + Vector3(0, 0, -float(pst0.heat) * 3.0))
+			for x in [s, s2]:
+				_shields_up(x)
+			var tot := func(x) -> float:
+				if not is_instance_valid(x) or not _ok(x):
+					return 0.0
+				var t0: float = x.shield_hp
+				for v in x.hp:
+					t0 += v
+				return t0
+			var a0: float = tot.call(s)
+			var b0: float = tot.call(s2)
+			for k in 60:
+				var pnow: float = ph.clock()
+				var cur: Dictionary = {}
+				for lp in Phenomena.prominences(sy, pnow):
+					if lp.seed == pick.seed:
+						cur = lp
+				if cur.is_empty():
+					break
+				var pst: Dictionary = Phenomena.prominence_state(cur)
+				var top: Vector3 = Phenomena.prominence_point(cur, pst, 0.5, pnow)
+				var mid: Vector3 = ((cur.a as Vector3) + (cur.b as Vector3)).normalized()
+				if _ok(s):
+					_hold[s.ship_id] = Vector3.ZERO
+					s.global_position = c + top * float(pst0.r)
+				if _ok(s2):
+					_hold[s2.ship_id] = Vector3.ZERO
+					# Same height above the surface, on the far side of the star.
+					s2.global_position = c - mid * top.length() * float(pst0.r)
+				await get_tree().physics_frame
+			var lost: float = a0 - tot.call(s)
+			var lost2: float = b0 - tot.call(s2)
+			_check("prominence", lost > lost2 + 100.0, "Lancer held at a loop's top 3 s lost %d HP (shields + parts); one at the same height on the far side lost %d" % [int(lost), int(lost2)])
+			_gone(s)
+			_gone(s2)
 
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.

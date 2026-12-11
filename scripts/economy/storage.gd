@@ -90,7 +90,8 @@ var _zone_cache: Dictionary = {}   # ship_id -> [frame, zones]
 ## The ship's storages: [{cells: [Vector3i], modules: [int], squares: int}],
 ## biggest first. Cargo cells that share a face join one storage.
 func zones(ship: Node) -> Array:
-	var frame := Engine.get_physics_frames()
+	# Perf: zones change only when a part dies/returns or rooms are redrawn.
+	var frame: int = (ship.alive_sig() ^ (hash(ship.zone_of) * 7)) if ship.has_method("alive_sig") else Engine.get_physics_frames()
 	var c = _zone_cache.get(ship.ship_id)
 	if c != null and c[0] == frame:
 		return c[1]

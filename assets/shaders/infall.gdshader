@@ -41,12 +41,17 @@ void fragment() {
 	float uu = clamp(u, 0.0, 1.0);
 	// Angle from straight BACK (away from the hole).
 	float a_back = acos(clamp(dot(v, -h), -1.0, 1.0));
-	// The sky's patch behind shrinks: the dark ahead grows from ~30 degrees
-	// half-width at the horizon until only ~40 degrees of sky are left behind.
-	float a_max = radians(mix(150.0, 40.0, pow(uu, 0.9)));
-	// Which outside direction this pixel shows: squeezed toward the back.
-	float squeeze = 3.14159265 / a_max;
-	float a_src = min(a_back * squeeze, 3.14159265);
+	// u < 0: still outside, closing in (-1 far, 0 at the horizon). The
+	// shadow creeps in from every side while the outside gathers into one
+	// bright circle behind you: a portal that keeps shrinking as you fall
+	// (G 2026-12-10, after Space Engine's "Falling into a black hole").
+	float s = clamp(0.5 + 0.5 * u, 0.0, 1.0);
+	float a_max = radians(mix(185.0, 9.0, pow(s, 0.62)));
+	// Which outside direction this pixel shows: the sky behind you is
+	// squeezed into the portal; it holds ~60 degrees of it, so what it shows
+	// is still on the camera's own picture.
+	float squeeze = mix(1.0, radians(62.0) / a_max, smoothstep(0.0, 0.55, s));
+	float a_src = min(a_back * max(squeeze, 1.0), 3.14159265);
 	vec3 axis = cross(-h, v);
 	vec3 src = length(axis) > 1e-4 ? rot(-h, normalize(axis), a_src) : -h;
 	// Frame dragging: the whole sky is swung round the spin axis.
@@ -73,7 +78,7 @@ void fragment() {
 	float n1 = fract(sin(dot(floor(ring * 9.0 + uu * 6.0), vec2(12.9898, 78.233))) * 43758.5453);
 	float streak = 0.5 + 0.5 * (sin(az * 17.0 + uu * 30.0 + n1 * 6.28) * 0.5 + sin(az * 5.0 - uu * 9.0) * 0.5);
 	float discb = (exp(-pow(dz / 0.06, 2.0)) + 0.35 * exp(-pow(dz / 0.18, 2.0))) * streak * (0.6 + 0.5 * sin(az + 1.2));
-	sky += vec3(1.0, 0.62, 0.28) * discb * 0.9;
+	sky += vec3(1.0, 0.62, 0.28) * discb * 0.9 * smoothstep(-0.1, 0.1, u);
 	// Jets: from deep inside they lie along the spin axis, both ways; light
 	// from them is squeezed into the patch like the rest of the sky. A hot
 	// core with a corkscrew of knots wound round it (precession), and the
@@ -96,13 +101,18 @@ void fragment() {
 		float ang = acos(clamp(dot(src, normalize(pt_dir[k])), -1.0, 1.0));
 		sky += pt_col[k].rgb * (exp(-pow(ang / pt_col[k].a, 2.0)) * 1.5 + exp(-pow(ang / (pt_col[k].a * 4.0), 2.0)) * 0.3);
 	}
-	// Blueshift and brightening toward the patch's rim.
-	float rim = smoothstep(0.35, 1.0, a_back / a_max);
-	float boost = 1.0 + (0.6 + 2.0 * uu) * rim;
+	// Blueshift and brightening toward the portal's rim, and the ring of
+	// light that skimmed the photon sphere: a thin bright edge.
+	float q = a_back / a_max;
+	float rim = smoothstep(0.35, 1.0, q);
+	float deep = smoothstep(-0.6, 0.4, u);
+	float boost = 1.0 + (0.6 + 2.0 * uu) * rim * deep;
 	vec3 blue = vec3(0.75, 0.88, 1.25);
-	vec3 col = sky * boost * mix(vec3(1.0), blue, rim * (0.4 + 0.6 * uu));
-	// Ahead: the horizon that never arrives, darkening and growing.
-	float inside_patch = 1.0 - smoothstep(a_max * 0.92, a_max * 1.04, a_back);
+	vec3 col = sky * boost * mix(vec3(1.0), blue, rim * (0.4 + 0.6 * uu) * deep);
+	float pring = exp(-pow((q - 0.955) / 0.035, 2.0)) * smoothstep(-0.8, -0.2, u);
+	col += (vec3(0.55, 0.68, 1.0) * 0.6 + sky * 1.8) * pring;
+	// Beyond it: the shadow, black (the horizon that never arrives).
+	float inside_patch = 1.0 - smoothstep(a_max * 0.97, a_max * 1.03, a_back);
 	col *= inside_patch;
 	// Near the end: the waist band (perpendicular to the fall) blazes blue,
 	// fore and aft go dim and red.

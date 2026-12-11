@@ -195,6 +195,7 @@ func _build_done() -> void:
 	_done_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_done_text)
 	_done_next = _menu_button(v, "Keep playing", func(): tut.keep_playing())
+	_menu_button(v, "Build your own ship", func(): tut.to_builder())
 	_menu_button(v, "Back to the menu", func(): tut.to_menu())
 
 
@@ -257,7 +258,7 @@ func show_free_play() -> void:
 	_where = null
 	_done_panel.visible = true
 	_done_title.text = "You're ready"
-	_done_text.text = "This is a real match now: your team's Outpost, the Exchange, rocks to mine and pirates out there. The other team starts on the far side of the galaxy. Keep playing, or leave."
+	_done_text.text = "This is a real match now: your team's Outpost, the Exchange, rocks to mine and pirates out there. The other team starts on the far side of the galaxy. Keep playing, build your own ship (a 3-minute guided build), or leave."
 	_done_next.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 

@@ -1,0 +1,139 @@
+class_name Finds
+extends RefCounted
+## Rare finds in the galaxy (G 2026-12-10: positive luck for newcomers, not
+## overdone; "a new player may randomly find a half done ship. fix it and then
+## be the mvp off that alone"). Galaxy-variety places them (s.finds), galaxy
+## spawns them when a team first scouts one; this file owns what is inside and
+## how they are claimed. All numbers are knobs (vision, provisional).
+##
+##   derelict:  an old broken-up hull, salvaged like a wreck by anyone at
+##              EconDefs.SALVAGE_DERELICT ("lost ships are simply lost")
+##   cache:     loose loot drifting there: refined goods plus rare matter;
+##              it still needs collectors / EVA and storage to bank
+##   half_ship: an abandoned preset with many parts unbuilt (ghosts), no crew.
+##              Walk aboard (EVA, hatch, dock spike) and sit in its cockpit:
+##              it joins your team. Finish it at a dock at normal prices.
+
+const TEAM := 10                      # abandoned ships belong to nobody
+const DERELICT_VALUE := [300.0, 800.0, 2000.0]     # by tier 1..3
+const CACHE_VALUE := [250.0, 600.0, 1400.0]
+const CACHE_RARE := [["heavy_metals"], ["neutronium", "exotics"], ["axion_condensate", "antimatter", "strange_matter"]]
+const CACHE_RARE_SHARE := 0.5         # share of a cache's value that is rare matter
+## Half ships by tier: small, mid, up to a Frigate (vision: tier sets the class).
+const HALF_SHIPS := [["Wayfarer", "Dart", "Mosquito"], ["Ranger", "Lancer", "Pathfinder"], ["Vanguard", "Ravager", "Redoubt"]]
+const HALF_GHOST := Vector2(0.4, 0.7) # share of the other parts left unbuilt
+## Kept built so a lone newcomer can fly it home: cockpit, one power source,
+## a few thrusters, the jump drive, hatches.
+const KEEP_THRUSTERS := 3
+
+var econ: Node
+var arena: Node
+var ships := {}                       # half ship id -> find dict (until claimed)
+
+
+func _init(the_econ: Node) -> void:
+	econ = the_econ
+	arena = the_econ.arena
+
+
+static func _tier(find: Dictionary) -> int:
+	return clampi(int(find.get("tier", 1)), 1, 3) - 1
+
+
+## Puts a find into the world. Returns the wreck id (derelict), the number of
+## pickups (cache) or the ship id (half ship); 0 if nothing was made.
+func spawn_find(find: Dictionary) -> int:
+	if not econ.multiplayer.is_server():
+		return 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(find.get("seed", 1))
+	var pos: Vector3 = find.get("pos", Vector3.ZERO)
+	var t := _tier(find)
+	match str(find.get("kind", "")):
+		"derelict":
+			return _derelict(pos, t, rng)
+		"cache":
+			return _cache(pos, t, rng)
+		"half_ship":
+			return _half_ship(find, pos, t, rng)
+	return 0
+
+
+func _derelict(pos: Vector3, t: int, rng: RandomNumberGenerator) -> int:
+	var v: float = DERELICT_VALUE[t]
+	var pool := {"ferrite": roundf(v * 0.6), "volatiles": roundf(v * 0.4 / 2.0)}
+	# Its look: a preset of the same size class, broken up (a third missing).
+	var names: Array = HALF_SHIPS[t]
+	var d := DesignLib.get_design(names[rng.randi_range(0, names.size() - 1)])
+	var cells := []
+	for c in d.cells:
+		if rng.randf() > 0.35:
+			cells.append(Vector3i(c[1], c[2], c[3]))
+	var radius := 10.0 + 8.0 * t
+	return econ.add_wreck(pos, radius, pool, -1, null, true, cells,
+		Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))))
+
+
+func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator) -> int:
+	var v: float = CACHE_VALUE[t]
+	var goods := {"ferrite": roundf(v * (1.0 - CACHE_RARE_SHARE) * 0.5), "volatiles": roundf(v * (1.0 - CACHE_RARE_SHARE) * 0.25)}
+	var rare_kinds: Array = CACHE_RARE[t]
+	var rk: String = rare_kinds[rng.randi_range(0, rare_kinds.size() - 1)]
+	goods[rk] = maxf(1.0, roundf(v * CACHE_RARE_SHARE / float(Items.KINDS[rk].value)))
+	var n := 0
+	for kind in goods:
+		# Split into hand-sized pieces so it reads as a scattered stash.
+		var left: float = goods[kind]
+		var piece: float = maxf(1.0, float(Items.KINDS[kind].per_square))
+		while left > 0.001 and n < 24:
+			var take := minf(left, piece)
+			left -= take
+			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * 18.0
+			var vel := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * 0.6
+			if econ.drift.spawn(kind, take, pos + off, vel) != 0:
+				n += 1
+	return n
+
+
+func _half_ship(find: Dictionary, pos: Vector3, t: int, rng: RandomNumberGenerator) -> int:
+	var names: Array = HALF_SHIPS[t].filter(func(n): return DesignLib.has(n))
+	if names.is_empty():
+		return 0
+	var name: String = names[rng.randi_range(0, names.size() - 1)]
+	var data := MatchRules.with_jump_drive(DesignLib.get_design(name))
+	var share := rng.randf_range(HALF_GHOST.x, HALF_GHOST.y)
+	var power_kept := false
+	var thrusters := 0
+	for e in data.cells:
+		var fam := Defs.family(e[0])
+		var keep := false
+		if fam in ["helm", "bridge", "command", "jump", "hatch", "door"] or e[0] == "jump_l":
+			keep = true
+		elif fam == "reactor" and not power_kept:
+			keep = true
+			power_kept = true
+		elif fam == "thruster" and thrusters < KEEP_THRUSTERS:
+			keep = true
+			thrusters += 1
+		if not keep and rng.randf() < share:
+			while e.size() < 8:
+				e.append(0 if e.size() == 6 else false)
+			e[7] = true
+	var id: int = arena.spawn_ship_at(TEAM, name, data, pos, rng.randf() * TAU)
+	ships[id] = find
+	return id
+
+
+## Is this an unclaimed abandoned ship?
+func is_find(s: Node) -> bool:
+	return s != null and s.team == TEAM
+
+
+## Host: a crew member sat down in an abandoned ship's cockpit.
+func claim(s: Node, team: int) -> void:
+	if not is_find(s):
+		return
+	ships.erase(s.ship_id)
+	econ._ship_team.rpc(s.ship_id, team)
+	arena.log_event("find_claimed", {"ship": s.display_name(), "team": team})
+	econ._tell_team(team, "SHIP CLAIMED: %s is yours. Fly it home and finish the unbuilt parts at your Outpost's dock" % s.design.get("name", "it"))

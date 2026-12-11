@@ -11,8 +11,8 @@ deck 1:
 . . . . . . . . . 
 . . . . . . . . . 
 . . . . . . . . . 
-. . . . . . . . . 
-. . . . . . . . . 
+. . . . . . j j . 
+. . . . . . j j . 
 deck 0:
 N N Tb# ^f# TbN N 
 N N Tbh H h TbN N 
@@ -21,5 +21,5 @@ N N h h h h h N N
 TrR R h h h QaQaTl
 TrR R h h h QaQaTl
 # h QbQbh h h h # 
-T h QbQbh & h h T 
-T . . . . . . . T 
+T h QbQbh & j j T 
+T . . . . . j j T 

@@ -32,6 +32,7 @@ var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
+var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
@@ -317,7 +318,7 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 func wreck_list() -> Array:
 	var out := []
 	for id in wrecks:
-		out.append({"id": id, "pos": wrecks[id].pos, "radius": wrecks[id].radius})
+		out.append({"id": id, "pos": wrecks[id].pos, "radius": wrecks[id].radius, "team": wrecks[id].team})
 	return out
 
 
@@ -642,6 +643,8 @@ func request_print(design_name: String) -> void:
 
 
 func salvage_rate(salvager_team: int, wreck_team: int) -> float:
+	if wreck_team < 0:
+		return float(EconDefs.knob("econ_salvage_derelict", EconDefs.SALVAGE_DERELICT))
 	if salvager_team == wreck_team:
 		return float(EconDefs.knob("econ_salvage_own", EconDefs.SALVAGE_OWN))
 	return float(EconDefs.knob("econ_salvage_enemy", EconDefs.SALVAGE_ENEMY))
@@ -795,6 +798,11 @@ func _finish(j: Dictionary) -> void:
 		while e.size() < 8:
 			e.append(0 if e.size() == 6 else false)
 		e[7] = true
+	# QA r8: printed ships had no jump drive (no preset carries one yet), so a
+	# fresh print was stuck in the home system. Galaxy matches fit one at the
+	# stern, as for starters and spares (MatchRules.with_jump_drive).
+	if "galaxy" in arena and arena.galaxy != null:
+		data = MatchRules.with_jump_drive(data)
 	var id: int = arena.spawn_design(j.team, j.design, at, yaw, 0, data)
 	var s = arena.ships.get(id)
 	if s == null:
@@ -836,6 +844,7 @@ func _spawn_bases() -> void:
 		merchants = Merchants.new(self)
 		merchants.setup(g, hash(g.system(0).name))
 		haulers = Haulers.new(self, merchants)
+		finds = Finds.new(self)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
 		players_seen.append(0)
@@ -933,6 +942,36 @@ func spare_for(team: int) -> int:
 	return 0
 
 
+## What Y at the base can do for a player on foot right now (QA r8: the
+## "take a spare ship" hint stayed up with no spare left).
+func rejoin_hint(team: int) -> String:
+	# Clients only know parked ships from the synced snapshot.
+	var snap_parked: Array = view.snap.get("parked", []) if not multiplayer.is_server() and view else []
+	var spare := false
+	var seat := false
+	for id in _sorted_ids():
+		var s = arena.ships[id]
+		if not s.alive or s.team != team or is_base(s):
+			continue
+		var p: bool = is_parked(id) or id in snap_parked
+		for st in s.seats():
+			if p and st != "helm":
+				continue
+			if not arena.seat_taken(id, st):
+				if p:
+					spare = true
+					continue
+				seat = true
+				break
+	if spare and seat:
+		return "take a spare ship or join a teammate's crew"
+	if spare:
+		return "take a spare ship"
+	if seat:
+		return "join a teammate's crew (no spare ship left)"
+	return "print a new ship at the yard (no spare ship left)"
+
+
 ## Tops a team's spare ships up to `target` (never takes any away).
 func add_spares(team: int, target: int) -> void:
 	if "galaxy" in arena and arena.galaxy != null:
@@ -946,9 +985,19 @@ func add_spares(team: int, target: int) -> void:
 
 ## Everything paid for goes into the wreck: parts, cargo, loaded ammo. What a
 ## salvager gets back depends on whose wreck it is (salvage_rate).
+const BURN_WINDOW := 3.0   # seconds after the last star/disc heat that a death counts as burned up
+
+
 func on_ship_destroyed(s: Node) -> void:
 	if s.get_meta("erased", false):
 		# Strange warhead: the ship became strange matter, nothing to salvage.
+		_count(s.team, "lost", EconDefs.design_value(s.design))
+		mining_off.erase(s.ship_id)
+		parked.erase(s.ship_id)
+		return
+	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < BURN_WINDOW:
+		# G 2026-12-10: flying into a sun denies the resources. Hull and cargo
+		# burn up; nothing is left to salvage.
 		_count(s.team, "lost", EconDefs.design_value(s.design))
 		mining_off.erase(s.ship_id)
 		parked.erase(s.ship_id)
@@ -966,12 +1015,31 @@ func on_ship_destroyed(s: Node) -> void:
 	parked.erase(s.ship_id)
 
 
-func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true) -> int:
+## Galaxy: put a rare find into the world (see finds.gd). find = {kind:
+## derelict|cache|half_ship, pos, tier 1..3, seed}. Host only.
+func spawn_find(find: Dictionary) -> int:
+	if finds == null:
+		finds = Finds.new(self)
+	return finds.spawn_find(find)
+
+
+## A ship changes hands (a claimed abandoned ship). Everyone repaints it.
+@rpc("authority", "call_local", "reliable")
+func _ship_team(ship_id: int, team: int) -> void:
+	var s = arena.ships.get(ship_id)
+	if s == null:
+		return
+	s.team = team
+	s._view_team = -999   # next set_view_team repaints it in its new colours
+
+
+## Team-less wreck (team < 0): derelicts from galaxy finds.
+func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY) -> int:
 	var id := _next_wreck
 	_next_wreck += 1
 	wrecks[id] = {"pos": pos, "radius": radius, "team": team, "pool": pool, "born": time, "value0": EconDefs.value_of(pool)}
-	var cells := []
-	var basis := Basis.IDENTITY
+	var cells := cells_override.duplicate()
+	var basis := basis_override
 	if from:
 		basis = from.global_basis
 		for i in from.cells.size():
@@ -1088,13 +1156,25 @@ func _step_income(delta: float) -> void:
 				break
 
 
+## Perf: mining, docking (unload/rearm/repair) and income run at 20 / 10 Hz
+## with the time they missed, not every 60 Hz tick: same totals, a sixth of
+## the work (they were ~a third of the host's tick in a galaxy match).
+var _mine_dt := 0.0
+var _base_dt := 0.0
+
 func step(delta: float) -> void:
 	time += delta
-	_step_mining(delta)
+	_mine_dt += delta
+	if _mine_dt >= 0.05:
+		_step_mining(_mine_dt)
+		_mine_dt = 0.0
 	drift.step(delta)
-	_step_bases(delta)
+	_base_dt += delta
+	if _base_dt >= 0.1:
+		_step_bases(_base_dt)
+		_step_income(_base_dt)
+		_base_dt = 0.0
 	_step_prints(delta)
-	_step_income(delta)
 	if team_bots_on:
 		TeamBot.step(self, delta)
 	if merchants:

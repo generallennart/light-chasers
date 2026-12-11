@@ -50,7 +50,7 @@ const MOODS := {
 		"neb_a": Color(0.25, 0.25, 0.27), "neb_b": Color(0.12, 0.12, 0.14), "neb_k": 0.3,
 		"rock": Color("63646a"), "light": Color(0.95, 0.97, 1.0), "energy": 1.0, "ambient": Color("20232c"),
 		"planets": 1, "crystals": 0.6},
-	"black_hole": {"sun": Color(1.0, 0.85, 0.6), "sun_size": 0.05, "band": Color(0.25, 0.23, 0.2), "band_k": 0.45,
+	"black_hole": {"sun": Color(1.0, 0.85, 0.6), "sun_size": 0.05, "band": Color(0.3, 0.28, 0.27), "band_k": 0.7,
 		"neb_a": Color(0.3, 0.24, 0.16), "neb_b": Color(0.12, 0.11, 0.1), "neb_k": 0.3,
 		"rock": Color("5d5852"), "light": Color(1.0, 0.85, 0.65), "energy": 0.8, "ambient": Color("221f1c"),
 		"planets": 0, "crystals": 0.2, "accretion": 1.0},
@@ -73,7 +73,7 @@ const TYPE_SKY := {
 	"pulsar": [Color(0.2, 0.35, 0.6), Color(0.1, 0.1, 0.25), Color(0.6, 0.8, 1.0), 0.7, 3.0],
 	"magnetar": [Color(0.3, 0.25, 0.6), Color(0.08, 0.08, 0.2), Color(0.75, 0.7, 1.0), 0.7, 3.0],
 	"black_widow": [Color(0.4, 0.2, 0.45), Color(0.1, 0.08, 0.18), Color(0.9, 0.6, 0.9), 0.7, 3.0],
-	"blackhole": [Color(0.35, 0.18, 0.08), Color(0.05, 0.04, 0.06), Color(0.8, 0.45, 0.2), 0.5, 2.0],
+	"blackhole": [Color(0.14, 0.2, 0.42), Color(0.32, 0.13, 0.06), Color(0.75, 0.8, 1.0), 1.0, 0.0],
 	"microquasar": [Color(0.3, 0.2, 0.35), Color(0.05, 0.04, 0.08), Color(0.7, 0.6, 1.0), 0.6, 2.0],
 	"devourer": [Color(0.45, 0.15, 0.08), Color(0.06, 0.03, 0.04), Color(0.95, 0.5, 0.25), 0.6, 2.0],
 	"binary_bh": [Color(0.3, 0.2, 0.12), Color(0.04, 0.04, 0.07), Color(0.8, 0.6, 0.4), 0.5, 2.0],
@@ -83,7 +83,7 @@ const TYPE_SKY := {
 	"red_giant": [Color(0.45, 0.12, 0.08), Color(0.12, 0.05, 0.05), Color(0.9, 0.4, 0.2), 0.6, 0.0],
 	"carbon_star": [Color(0.5, 0.1, 0.06), Color(0.1, 0.04, 0.03), Color(0.95, 0.35, 0.15), 0.7, 1.5],
 	"tzo": [Color(0.5, 0.2, 0.08), Color(0.1, 0.06, 0.1), Color(0.9, 0.5, 0.3), 0.6, 0.0],
-	"strange": [Color(0.45, 0.15, 0.4), Color(0.1, 0.05, 0.15), Color(0.9, 0.5, 0.9), 0.8, 0.0],
+	"strange": [Color(0.16, 0.17, 0.2), Color(0.06, 0.05, 0.08), Color(0.85, 0.82, 0.95), 0.45, 3.0],   # drained, near-colourless: nothing ordinary left
 	"boson": [Color(0.1, 0.3, 0.25), Color(0.05, 0.08, 0.12), Color(0.4, 0.9, 0.7), 0.5, 0.0],
 	"lbv": [Color(0.4, 0.3, 0.55), Color(0.1, 0.12, 0.25), Color(0.9, 0.85, 1.0), 1.0, 2.5],
 	"cataclysmic": [Color(0.3, 0.2, 0.4), Color(0.1, 0.1, 0.15), Color(0.8, 0.7, 1.0), 0.6, 0.0],
@@ -169,7 +169,7 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = mood.ambient
-	e.ambient_light_energy = 1.2
+	e.ambient_light_energy = 0.6
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.6
@@ -206,7 +206,7 @@ static func _fills(parent: Node, sun_dir: Vector3) -> void:
 	var rim := DirectionalLight3D.new()
 	rim.name = "RimLight"
 	rim.light_color = Color(0.55, 0.6, 0.7)
-	rim.light_energy = 0.5   # shadow sides keep their panels at range (art review 2026-12-09)
+	rim.light_energy = 0.8   # shadow sides keep their panels at range (art review 2026-12-09)
 	parent.add_child(rim)
 	rim.look_at_from_position(Vector3.ZERO, sun_dir + Vector3(0, 0.3, 0), Vector3.UP)
 	# Two weak side fills across the star light: a ship's faces that look
@@ -220,7 +220,7 @@ static func _fills(parent: Node, sun_dir: Vector3) -> void:
 		var fill := DirectionalLight3D.new()
 		fill.name = "FillLight"
 		fill.light_color = Color(0.62, 0.64, 0.7)
-		fill.light_energy = 1.1
+		fill.light_energy = 0.42
 		fill.light_specular = 0.0
 		parent.add_child(fill)
 		fill.look_at_from_position(Vector3.ZERO, -side * sgn + Vector3(0, -0.25, 0), Vector3.UP)
@@ -421,7 +421,8 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	var kinds := [0, 0, 1, 1, 2, 3]
 	var kind: int = kinds[rng.randi() % kinds.size()]
 	# The galaxy decides what a world is (gas giants are flown into, solid
-	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava.
+	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava,
+	# 4 strange matter (dark crystal, crawling seams, no air).
 	if force_kind >= 0:
 		kind = force_kind
 	var palettes := {
@@ -429,6 +430,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 		1: [[Color("8a7a5c"), Color("5c5444"), Color("2a4a66")], [Color("7a6650"), Color("4f4438"), Color("3a5a4a")], [Color("9a6a48"), Color("5a3e2c"), Color("2e3e52")]],
 		2: [[Color("d8e2ea"), Color("9fb2c2"), Color("5a7a98")]],
 		3: [[Color("5a4a40"), Color("2a201c"), Color("ff6a20")]],
+		4: [[Color("8f8aa8"), Color("2c2838"), Color("e8d6ff")], [Color("9aa8b0"), Color("283038"), Color("d8f0ff")]],
 	}
 	var pal: Array = palettes[kind][rng.randi() % palettes[kind].size()]
 	var sm := SphereMesh.new()
@@ -450,7 +452,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	body.material_override = mat
 	body.scale = Vector3.ONE * radius
 	root.add_child(body)
-	if kind != 3 or rng.randf() < 0.5:
+	if kind != 4 and (kind != 3 or rng.randf() < 0.5):
 		var atmo := MeshInstance3D.new()
 		atmo.mesh = sm
 		var am := ShaderMaterial.new()
@@ -489,6 +491,8 @@ static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
 	rng.seed = seed
 	var root := Node3D.new()
 	root.name = "MeteorField"
+	if Quality.low():
+		count = count / 2   # Graphics: Low (fewer, same spread)
 	var per := {}
 	for v in 4:
 		var mm := MultiMesh.new()
@@ -519,7 +523,7 @@ static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
 	var fb: Shader = load("res://assets/shaders/flipbook.gdshader")
 	var q := QuadMesh.new()
 	q.size = Vector2(2.0, 2.0)
-	for k in 14:
+	for k in (6 if Quality.low() else 14):   # Low: fewer overlapping dust cards (fill rate)
 		var d := MeshInstance3D.new()
 		d.mesh = q
 		var m := ShaderMaterial.new()

@@ -19,7 +19,7 @@ const FRAME_S := {
 		0: [
 			". ^f^f. ",
 			"lpH * lp",
-			"~ QaQa# ",
+			"~ QaQaJ ",
 			"= QaQa= ",
 		],
 	},
@@ -40,8 +40,8 @@ const FRAME_M := {
 			". . . . . . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
+			". . . + + . . . . ",
+			". . . + + . . . . ",
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
@@ -53,8 +53,8 @@ const FRAME_M := {
 			"# h h + + h + h # ",
 			"TrQaQah h QbQbh Tl",
 			"+ QaQah h QbQbh + ",
-			". T h h h h h T . ",
-			". + . . . . . + . ",
+			". T h j + h h T . ",
+			". + . + + . . + . ",
 		],
 	},
 }
@@ -76,8 +76,8 @@ const FRAME_L := {
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
 		],
 		0: [
 			". . . . TbLp^fLpTb. . . . ",
@@ -91,8 +91,8 @@ const FRAME_L := {
 			"+ + h + + h h h + + h + + ",
 			"D h h QaQah h h QbQbh h D ",
 			"# h h QaQah h h QbQbh h # ",
-			"TrT T h h h h h h h T T Tl",
-			"+ + + . . . . . . . + + + ",
+			"TrT T h h j + h h h T T Tl",
+			"+ + + . . + + . . . + + + ",
 		],
 	},
 }
@@ -108,7 +108,7 @@ const WAYFARER := {
 			"B h QaQa",
 			"+ h QbQb",
 			"h h QbQb",
-			"= . . = ",
+			"= J . = ",
 		],
 	},
 }
@@ -138,15 +138,15 @@ const RANGER := {
 			"~ h h h h h # ",
 			"# QaQah m i # ",
 			"T QaQah QbQbT ",
-			"+ . . . QbQb+ ",
+			"+ . J . QbQb+ ",
 		],
 	},
 }
 
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
-	"note": "Allrounder frigate for three: bridge, a front shield, every weapon type. Job: the team's backbone. Weakness: flanks and stern are bare.",
-	"facings": {"-1,-1,1": "back", "-3,1,-4": "front", "3,1,-4": "front"},
+	"note": "Allrounder frigate for four: bridge, a front shield, every weapon type and a tractor beam on top. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump. Weakness: flanks and stern are bare.",
+	"facings": {"-1,-1,1": "back", "-3,1,-4": "front", "0,1,0": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
@@ -155,13 +155,13 @@ const VANGUARD := {
 			". . . + + + . . . + + . . ",
 			". . . + + + . . . + + . . ",
 			". . . . . . . . . . . . . ",
+			". . . . . . G3+ + . . . . ",
+			". . . . . . + + + . . . . ",
+			". . . . . . + + + . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
 		],
 		0: [
 			". . . . TbLp^fLpTb. . . . ",
@@ -175,8 +175,8 @@ const VANGUARD := {
 			"# h + + h h h h + h + h # ",
 			"# h h QaQah h h QbQbh h # ",
 			"# h h QaQah h h QbQbh h # ",
-			"TrT T h h h h h h h T T Tl",
-			"+ + + . . . . . . . + + + ",
+			"TrT T h h j + h h h T T Tl",
+			"+ + + . . + + . . . + + + ",
 		],
 		-1: [
 			". . . . . . . . . . . . . ",
@@ -201,7 +201,7 @@ const GLEANER := {
 	"note": "Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.",
 	"layers": {
 		0: [
-			"& N + . ",
+			"& N + J ",
 			"/f+ + /r",
 			"~ + + # ",
 			"# H * # ",
@@ -225,8 +225,8 @@ const PROSPECTOR := {
 			". . . . . . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
+			". . . . . . + + . ",
+			". . . . . . + + . ",
 		],
 		0: [
 			"N + Tb# ^f# TbN + ",
@@ -236,8 +236,8 @@ const PROSPECTOR := {
 			"TrR + h h h QaQaTl",
 			"+ + + h h h QaQa+ ",
 			"# h QbQbh h h h # ",
-			"T h QbQbh & h h T ",
-			"+ . . . . . . . + ",
+			"T h QbQbh & j + T ",
+			"+ . . . . . + + + ",
 		],
 	},
 }
@@ -259,8 +259,8 @@ const RECLAIMER := {
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
 		],
 		0: [
 			"N + . . Tb^f^f^fTb. . N + ",
@@ -274,8 +274,8 @@ const RECLAIMER := {
 			"# QaQah QbQbh QcQch QdQd# ",
 			"# h h h h B M + O h h h # ",
 			"# h h h h + + + + h h h # ",
-			"TrT T h h h h h h h T T Tl",
-			"+ + + . & . . . & . + + + ",
+			"TrT T h h j + h h h T T Tl",
+			"+ + + . & + + . & . + + + ",
 		],
 	},
 }
@@ -293,7 +293,7 @@ const GLINT := {
 		0: [
 			". ^f^f. ",
 			"lpH * lp",
-			"~ QaQa# ",
+			"~ QaQaJ ",
 			"= QaQa= ",
 		],
 		-1: [
@@ -316,7 +316,7 @@ const PATHFINDER := {
 			"+ R + h QaQa+ ",
 			"~ + + h QaQa# ",
 			"# h h h h h # ",
-			"T T . . . T T ",
+			"T T . J . T T ",
 			"+ + . . . + + ",
 		],
 	},
@@ -338,8 +338,8 @@ const WATCHTOWER := {
 			". . . . L2. . . L2. . . . ",
 			". . . . + . . . + . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
 		],
 		0: [
 			". . . . TbLp^fLpTb. . . . ",
@@ -352,8 +352,8 @@ const WATCHTOWER := {
 			"# h M + h h h h h B O h # ",
 			"# h + + h QaQah h + + h # ",
 			"# h h h h QaQah h h h h # ",
-			"TrT T h h h h h h h T T Tl",
-			"+ + + . . . . . . . + + + ",
+			"TrT T h h j + h h h T T Tl",
+			"+ + + . . + + . . . + + + ",
 		],
 	},
 }
@@ -365,7 +365,7 @@ const SHELL := {
 		0: [
 			"/fLp# /r",
 			"# + H # ",
-			"~ * h # ",
+			"~ * h J ",
 			"= Sf+ = ",
 			". + + . ",
 			". + + . ",
@@ -389,8 +389,8 @@ const REDOUBT := {
 			". . . . . . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
+			". . . + + . . . . ",
+			". . . + + . . . . ",
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
@@ -401,8 +401,8 @@ const REDOUBT := {
 			"+ + h h h h h + + ",
 			"TrB QaQah h h h Tl",
 			"+ + QaQah h h h + ",
-			". T h h h h h T . ",
-			". + . . . . . + . ",
+			". T h j + h h T . ",
+			". + . + + . . + . ",
 		],
 	},
 }
@@ -425,8 +425,8 @@ const CITADEL := {
 			". . . . c2. . . c2. . . . ",
 			". . . . + . . . + . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
 		],
 		0: [
 			". . . # /f^f^f^f/r# . . . ",
@@ -441,8 +441,8 @@ const CITADEL := {
 			"# h + h h + + h + h h h # ",
 			"# h h QaQah h h h QbQbh # ",
 			"# h h QaQah m h h QbQbh # ",
-			"TrT T h h h h h h h T T Tl",
-			"+ + + . . . . . . . + + + ",
+			"TrT T h h j + h h h T T Tl",
+			"+ + + . . + + . . . + + + ",
 		],
 		-1: [
 			". . . . . . . . . . . . . ",
@@ -470,7 +470,7 @@ const DART := {
 		0: [
 			"cp^f^fup",
 			"+ H * + ",
-			"~ QaQa# ",
+			"~ QaQaJ ",
 			"= QaQa= ",
 		],
 	},
@@ -489,7 +489,7 @@ const LANCER := {
 			"TrR + + + h QaQaTl",
 			"+ + + h h h QaQa+ ",
 			". T h h h h h T . ",
-			". + . . . . . + . ",
+			". + . . J . . + . ",
 		],
 	},
 }
@@ -509,8 +509,8 @@ const RAVAGER := {
 			". + + + . . . . . + + + . ",
 			". + + + . . . . . + + + . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
 		],
 		0: [
 			". . . . . /f^f/r. . . . . ",
@@ -522,8 +522,8 @@ const RAVAGER := {
 			"# h O h h h + + h h h h # ",
 			"# h + h QaQa@ + h h h h # ",
 			"# h h h QaQa+ + h h h h # ",
-			"TrT T h h h h h h h T T Tl",
-			"+ + + . . . . . . . + + + ",
+			"TrT T h h j + h h h T T Tl",
+			"+ + + . . + + . . . + + + ",
 		],
 	},
 }
@@ -535,7 +535,7 @@ const NEEDLE := {
 		0: [
 			". lp. ",
 			"/fH /r",
-			"~ O # ",
+			"~ O J ",
 			"= + = ",
 			". * . ",
 			". ^b. ",
@@ -545,8 +545,8 @@ const NEEDLE := {
 
 const WASP := {
 	"name": "Wasp", "category": "Boarding", "size": "M",
-	"note": "Boarding corvette: two pods, pilot lasers, a gunner's laser on top. Job: put two boarders on an enemy. Weakness: weak once the pods are gone.",
-	"facings": {"0,1,-1": "front"},
+	"note": "Boarding chaser corvette: two pods, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then put two boarders on it. Weakness: weak once the pods are gone.",
+	"facings": {"0,-1,-3": "front", "0,1,-1": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . ",
@@ -556,8 +556,8 @@ const WASP := {
 			". . . . + . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
+			". . . + + . . . . ",
+			". . . + + . . . . ",
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
@@ -567,8 +567,19 @@ const WASP := {
 			"TrR + h h h B h Tl",
 			"+ + + h QaQa+ h + ",
 			"~ h h h QaQah h # ",
-			". T . . . . . T . ",
-			". + . . . . . + . ",
+			". T . j + . . T . ",
+			". + . + + . . + . ",
+		],
+		-1: [
+			". . . . . . . . . ",
+			". . . . (1. . . . ",
+			". . . . + . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
 		],
 	},
 }
@@ -590,8 +601,8 @@ const SIEGE_BARGE := {
 			". . . . . . . . . . . . . ",
 			". . . L2. . . . . L2. . . ",
 			". . . + . . . . . + . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
 		],
 		0: [
 			". . Tb# # /f^f/r# # Tb. . ",
@@ -605,8 +616,8 @@ const SIEGE_BARGE := {
 			"Sl+ h h h h QaQah h h Sr+ ",
 			"+ + h h h h QaQah h h + + ",
 			"+ + h h h h h h h h h + + ",
-			"TrT T h h h h h h h T T Tl",
-			"+ + + . . . . . . . + + + ",
+			"TrT T h h j + h h h T T Tl",
+			"+ + + . . + + . . . + + + ",
 		],
 	},
 }
@@ -631,8 +642,8 @@ const BEACON := {
 			". . . . . . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . . . . . ",
+			". . . . . . . + + . . . . . . . . ",
+			". . . . . . . + + . . . . . . . . ",
 		],
 		0: [
 			". . . . . . . . . . . . . . . . . ",
@@ -649,8 +660,8 @@ const BEACON := {
 			"# h + h M + h h h h + + h + h m # ",
 			"# h h h + + h QaQah h h h h h i # ",
 			"# D h h h h h QaQah h h h h h D # ",
-			"TrT T h T T h h h h h T T h T T Tl",
-			"+ + + . + + . . . . . + + . + + + ",
+			"TrT T h T T h j + h h T T h T T Tl",
+			"+ + + . + + . + + . . + + . + + + ",
 		],
 		-1: [
 			". . . . . . . . . . . . . . . . . ",
@@ -800,7 +811,7 @@ const MALLET := {
 			"TrR + h h QaQaTl",
 			"+ + + m i QaQa+ ",
 			"T h h h h h h T ",
-			"+ . . . . . . + ",
+			"+ . . J . . . + ",
 		],
 	},
 }
@@ -872,14 +883,12 @@ const PRISM := {
 
 const TUG := {
 	"name": "Tug", "category": "Test", "size": "",
-	"note": "Tractor corvette: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).",
+	"note": "Tractor tug: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).",
 	"layers": {
 		0: [
-			"G1+ + + + ",
-			"+ + + + + ",
-			"+ + + + + ",
-			"+ + + + + ",
-			"+ + + + + ",
+			". G1+ + . ",
+			". + + + . ",
+			". + + + . ",
 			"# h H h # ",
 			"# R + B # ",
 			"~ + + + # ",
@@ -973,8 +982,8 @@ const ANVIL := {
 			". . . . . . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
+			". . . + + . . . . ",
+			". . . + + . . . . ",
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
@@ -987,8 +996,8 @@ const ANVIL := {
 			"+ + + h h h h h # ",
 			"+ + + h h h h h # ",
 			"Trt + h h h t + Tl",
-			"+ + + . . . + + + ",
-			". + + . . . + + . ",
+			"+ + + j + . + + + ",
+			". + + + + . + + . ",
 		],
 	},
 }

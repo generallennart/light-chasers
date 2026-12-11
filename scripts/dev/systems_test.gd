@@ -44,6 +44,7 @@ func _clear() -> void:
 
 const TEST_DESIGNS := {
 	"WardTest": {"name": "WardTest", "layers": {0: ["k d k h ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"HookTest": {"name": "HookTest", "layers": {0: ["h (1h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
 
@@ -205,6 +206,34 @@ func _run() -> void:
 	var d2: float = a.global_position.distance_to(b.global_position)
 	_check(d2 > d1 + 5.0, "tractor pushes with Q: %.0f m -> %.0f m" % [d1, d2])
 
+	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
+	pr = await _pair("HookTest", "Ranger", 90.0)
+	a = pr[0]
+	b = pr[1]
+	b.inputs = {}
+	var hk: int = _find(a, "hook")
+	_check(hk >= 0, "HookTest has a hook part")
+	var bite := -1
+	for i in b.types.size():
+		if Defs.family(b.types[i]) == "hull" or b.types[i] == "armor":
+			bite = i
+			break
+	if bite < 0:
+		bite = 0
+	ShipSystems.hook_latch(a, "", b, bite, arena)
+	_check(a.hook_on == "ship:%d:%d" % [b.ship_id, bite], "hook bites the tile it hit (%s)" % a.hook_on)
+	_check(ShipSystems.held_by(b, arena) == "a hook holds the ship", "a hooked ship counts as held (no emergency jump)")
+	var len0: float = a.hook_len
+	var away: Vector3 = (b.global_position - a.global_position).normalized()
+	for f in 60 * 3:
+		b.velocity = b.velocity.lerp(away * 40.0, 0.2)
+		await _frames(1)
+	var hd: float = (ShipSystems.hook_ends(a, arena)[1] - ShipSystems.hook_ends(a, arena)[0]).length() if a.hook_on != "" else 999.0
+	_check(a.hook_on != "" and hd <= len0 * 1.25, "the line holds a runner: %.0f m on a %.0f m line" % [hd, len0])
+	b._hurt(bite, 99999.0, arena)
+	await _frames(3)
+	_check(a.hook_on == "", "breaking the bitten tile frees the runner")
+
 	# --- Charges: the bomber's blast wrecks the parts it touches.
 	pr = await _pair("Bomber", "Vanguard", 0.0)
 	a = pr[0]
@@ -318,4 +347,10 @@ func _run() -> void:
 	_check(a.global_position.distance_to(p0) > Defs.JUMP_FAKE_DISTANCE * 0.8, "the ship jumps after %d s" % Defs.JUMP_CHARGE)
 	var big = _spawn(0, "Beacon", Vector3(0, 800, 0))
 	await _frames(2)
-	_check(ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")
+	# Presets carry their own drives now: the Beacon jumps with its L drive,
+	# and cannot once that drive is wrecked.
+	_check(ShipSystems.can_jump_size(big) == "", "a Behemoth with its L drive can jump")
+	var bj := _find(big, "jump_l")
+	if bj >= 0:
+		big.set_module_hp(bj, 0.0)
+	_check(bj >= 0 and ShipSystems.can_jump_size(big) != "", "a Behemoth without a big drive cannot jump")

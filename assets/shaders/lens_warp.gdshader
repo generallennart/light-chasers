@@ -30,6 +30,8 @@ void fragment() {
 	k = mix(1.0, k, smoothstep(body * 1.12, body * 1.5, b) * (1.0 - smoothstep(0.55, 1.0, b)));
 	vec2 suv = cuv + (SCREEN_UV - cuv) * k;
 	vec3 col = textureLod(screen_tex, clamp(suv, vec2(0.001), vec2(0.999)), 0.0).rgb;
+	// The screen copy reads back with crushed darks (see black_hole.gdshader lift()).
+	col += 0.03 * (1.0 - smoothstep(0.0, 0.16, col));
 	ALBEDO = col;
 	ALPHA = 1.0 - smoothstep(0.5, 0.95, b);
 }

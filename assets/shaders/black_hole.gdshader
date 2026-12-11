@@ -30,6 +30,7 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disabl
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform float lens = 1.0;
 uniform float lens_reach = 14.0;   // Phenomena.LENS_REACH, in M          // 1 = bend the background (real lensing)
+global uniform float lc_step_scale;   // Graphics quality: 1 High, larger = fewer ray steps (Quality.gd)
 uniform bool white = false;        // white hole: the horizon blazes instead of swallowing     // > 0: faint line at this radius (rs)
 
 varying vec3 v_centre;
@@ -128,6 +129,15 @@ vec3 outflow(vec3 p, float r, float dt) {
 	return col * (dens * fall * 1.1 + burst * 1.3 * (0.4 + 0.6 * t)) * dt * brightness * 0.3;
 }
 
+
+// Compatibility's screen copy reads back with its darkest tones crushed
+// (measured: about 0.03 lost near black, none above ~0.15), which painted a
+// dark halo round every hole. Lift the darks back so the lensed sky matches
+// the sky round it.
+vec3 lift(vec3 c) {
+	return c + 0.03 * (1.0 - smoothstep(0.0, 0.16, c));
+}
+
 // Disc emission at point q (in rs, disc plane), seen along direction d.
 vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float r = length(q);
@@ -139,7 +149,9 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	vec3 ay = cross(n, ax);
 	float ang = atan(dot(q, ay), dot(q, ax));
 	// Inner parts orbit faster (Kepler): streaks wind up into spirals.
-	float rot = ang + TIME * spin * pow(disc_in / r, 1.5) * 3.0;
+	// Matter moves the way the hole spins (+ about n, as the Doppler side,
+	// frame dragging and the companion's stream do): pattern angle grows.
+	float rot = ang - TIME * spin * pow(disc_in / r, 1.5) * 3.0;
 	float a1 = rot / 6.2831853;
 	// A white hole runs backwards: matter pours OUT along unwinding arms.
 	float rr = white ? r - TIME * 0.9 : r;
@@ -150,20 +162,26 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 		arm = smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(3.0 * ang + 3.2 * log(r) - TIME * 0.5 + seed));
 		arm = mix(arm, 1.0, 0.15 * smoothstep(disc_in * 2.0, disc_in, r));
 	}
-	float t = pow(disc_in / r, 0.9);
+	// Shallow falloff so a wide disc stays lit far out (G: wide discs).
+	float t = pow(disc_in / r, 0.6);
+	float tc = pow(disc_in / r, 0.9);   // colour keeps the steep profile: hot core, orange rim
 	// Gravitational redshift: the innermost gas climbs out of a deep well,
 	// dimmer and redder (why fast-spin discs fade toward their edge).
 	float gz = clamp(sqrt(max(1.0 - 2.0 / r, 0.0)) * 1.15, 0.3, 1.0);
-	t *= gz;
-	vec3 col = mix(warm, hot, smoothstep(0.25, 0.9, t));
+	t *= gz * 0.8;
+	tc *= gz;
+	vec3 col = mix(warm, hot, smoothstep(0.25, 0.9, tc));
 	// Doppler beaming: the side swinging toward you burns brighter.
 	vec3 vel = normalize(cross(n, q));
 	float dop = 1.0 + 0.55 * dot(vel, -d);
 	float edge_in = smoothstep(disc_in, disc_in * 1.12, r);
-	float edge_out = 1.0 - smoothstep(disc_out * 0.55, disc_out, r);
+	float edge_out = 1.0 - smoothstep(disc_out * 0.7, disc_out, r);
 	float lum = brightness * t * (0.35 + streak) * dop * dop * edge_in;
 	float a = clamp((0.35 + 0.65 * streak) * edge_in * edge_out * (0.55 + 0.45 * t) * arm, 0.0, 0.95);
 	lum *= 0.4 + 0.6 * arm;
+	// Cool outer gas is thin and faint: it glows a little but hides little,
+	// or the whole outer disc reads as a dark halo over the sky.
+	a *= mix(0.12, 1.0, smoothstep(0.08, 0.55, t));
 	if (kill_line > 0.0) {
 		float kl = 1.0 - smoothstep(0.0, 0.06, abs(r - kill_line));
 		col = mix(col, vec3(1.0), kl * 0.6);
@@ -195,8 +213,10 @@ void fragment() {
 	// Camera past the horizon: draw space straight (no bending, nothing
 	// swallowed); the InfallView overlay does the inside-the-hole optics.
 	bool cam_inside = length(cam - v_centre) / rs < horizon * 1.02;
+	float rmin = 1e6;
 	for (int i = 0; i < 170; i++) {
 		float r = length(p);
+		rmin = min(rmin, r);
 		if (r < horizon && !cam_inside) {
 			if (white) {
 				// The horizon itself shows only a faint, flickering deep-blue
@@ -215,7 +235,7 @@ void fragment() {
 		if (travelled > back + reach * 1.6 || alpha > 0.97) {
 			break;
 		}
-		float dt = clamp(0.1 * r, 0.05, 1.8);
+		float dt = clamp(0.1 * r, 0.05, 1.8) * lc_step_scale;
 		// Same bending law as the shots (Phenomena.advance_shot).
 		vec3 L = cross(p, d);
 		float c = dot(normalize(L + vec3(1e-6)), n);
@@ -257,14 +277,21 @@ void fragment() {
 		vec2 off = max(max(-suv, suv - 1.0), vec2(0.0));
 		float inside = clip.w > 0.0 ? 1.0 - smoothstep(0.0, 0.08, max(off.x, off.y)) : 0.0;
 		suv = clamp(suv, vec2(0.001), vec2(0.999));
-		vec3 own = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
+		vec3 own = lift(textureLod(screen_tex, SCREEN_UV, 0.0).rgb);
 		// Only what lies BEHIND the hole is lensed: a ship or star in front
 		// of it is seen straight, and never used as a lensed source.
 		if (lin_depth(SCREEN_UV, INV_PROJECTION_MATRIX) < hole_depth) {
 			fade = 0.0;
 		}
 		bool ok = lin_depth(suv, INV_PROJECTION_MATRIX) >= hole_depth;
-		vec3 bent = ok ? mix(own, textureLod(screen_tex, suv, 0.0).rgb, inside) : own;
+		vec3 bent = ok ? mix(own, lift(textureLod(screen_tex, suv, 0.0).rgb), inside) : own;
+		// Things right behind the hole (a companion star) stay whole:
+		// screen-copy lensing can only move what is on screen, and a star
+		// cut in half by its lensed copy reads as broken (G 19:03, 05).
+		// The far sky is lensed; its light also feeds the photon ring.
+		float own_depth = lin_depth(SCREEN_UV, INV_PROJECTION_MATRIX);
+		float keep = 1.0 - smoothstep(hole_depth + reach * rs * 0.5, hole_depth + reach * rs * 1.5, own_depth);
+		bent = mix(bent, own, keep);
 		bg = swallowed ? vec3(0.0) : bent;
 	}
 	vec3 disc_col = alpha > 0.001 ? acc / alpha : vec3(0.0);
@@ -272,10 +299,20 @@ void fragment() {
 		// Emission without opacity (the outflow glows; it hides little).
 		acc = acc / (1.0 + 0.35 * acc);
 	}
+	// The photon ring: light that skimmed the photon sphere and escaped
+	// piles up in a thin bright ring round the shadow (whatever lies behind,
+	// a star most of all, wrapped round it), so the shadow never reads as a
+	// flat cut-out (G 19:03: "the visuals of the sun broke").
+	float ring = 0.0;
+	if (!swallowed && !white && !cam_inside) {
+		float rph = 0.5 * (ph_pro + ph_retro);
+		ring = exp(-pow((rmin - rph) / (0.1 * rph), 2.0)) + 0.35 * exp(-pow((rmin - rph) / (0.35 * rph), 2.0));
+	}
 	if (lens > 0.0) {
 		float a = clamp(alpha, 0.0, 1.0);
-		ALBEDO = bg * (1.0 - a) + acc;
-		ALPHA = max(a, fade * lens);
+		vec3 ring_c = vec3(1.0, 0.86, 0.68) * 0.22 * brightness + bg * 1.6;
+		ALBEDO = bg * (1.0 - a) * (1.0 + 1.2 * ring) + acc + ring_c * ring * (1.0 - a);
+		ALPHA = max(max(a, fade * lens), min(ring, 1.0) * 0.9);
 	} else {
 		ALBEDO = disc_col;
 		ALPHA = clamp(alpha, 0.0, 1.0);

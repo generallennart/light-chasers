@@ -2,8 +2,9 @@ name: Wasp
 const: WASP
 category: Boarding
 size: M
-note: Boarding corvette: two pods, pilot lasers, a gunner's laser on top. Job: put two boarders on an enemy. Weakness: weak once the pods are gone.
+note: Boarding chaser corvette: two pods, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then put two boarders on it. Weakness: weak once the pods are gone.
 facing 0,1,-1: front
+facing 0,-1,-3: front
 deck 1:
 . . . . . . . . . 
 . . . . . . . . . 
@@ -12,8 +13,8 @@ deck 1:
 . . . . L1. . . . 
 . . . . . . . . . 
 . . . . . . . . . 
-. . . . . . . . . 
-. . . . . . . . . 
+. . . j j . . . . 
+. . . j j . . . . 
 deck 0:
 . . TbLp^fLpTb. . 
 . . TbLpH LpTb. . 
@@ -22,5 +23,15 @@ deck 0:
 TrR R h h h B h Tl
 TrR R h QaQaB h Tl
 ~ h h h QaQah h # 
-. T . . . . . T . 
-. T . . . . . T . 
+. T . j j . . T . 
+. T . j j . . T . 
+deck -1:
+. . . . . . . . . 
+. . . . (1. . . . 
+. . . . (1. . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 

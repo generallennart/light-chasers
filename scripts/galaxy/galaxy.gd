@@ -64,6 +64,7 @@ var _pulsar_nodes: Dictionary = {}   # system -> Node3D (rotates)
 var _sync_clock := 0.0
 var phenomena: Phenomena
 var _moving_nodes: Array = []        # [node, system, feature]
+var _gate_nodes: Array = []          # [gate, label, local pos, system, eaten since (-1)]
 var _planet_nodes: Array = []        # [node, system, planet]: worlds a black hole is eating
 var _centre_nodes: Dictionary = {}   # system -> Centre node (binary stars move)
 var _worm_nodes: Array = []          # [mouth node a, mouth node b] per wormhole
@@ -277,6 +278,8 @@ func _build() -> void:
 	add_child(_sun)
 	var headless := DisplayServer.get_name() == "headless"
 	phenomena = Phenomena.new(self)
+	StarActivity.clock_fn = phenomena.clock   # art: sun loops drawn on the synced clock (they burn)
+	HoleWatch.growth_fn = phenomena.hole_growth   # art: devourer holes drawn at their grown size
 	add_child(phenomena)
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
@@ -452,6 +455,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		lbl.modulate = Color("9fd8ff")
 		lbl.position = jp + Vector3(0, 110, 0)
 		root.add_child(lbl)
+		if s.has("devour_at"):
+			_gate_nodes.append([gate, lbl, jp, s.id, -1.0])
 	# Pirate nests and merchant stations get a marker label (the ships and
 	# buildings themselves are spawned by the match).
 	if s.get("merchant", false) and s.has("station"):
@@ -618,6 +623,29 @@ func _apply_mood(sys: int) -> void:
 
 # --- Client view -----------------------------------------------------------------
 
+## Devourer: once the horizon passes the jump points the gates are pulled
+## in and stretched toward the hole over a few seconds, then gone (art 20:07).
+func _swallow_gates() -> void:
+	if phenomena == null:
+		return
+	var t := Time.get_ticks_msec() / 1000.0
+	for g in _gate_nodes:
+		var gate: Node3D = g[0]
+		if not is_instance_valid(gate) or not gate.visible:
+			continue
+		if float(g[4]) < 0.0:
+			if not phenomena.jumps_eaten(system(int(g[3]))):
+				continue
+			g[4] = t
+			(g[1] as Node3D).visible = false
+		var k := clampf((t - float(g[4])) / 4.0, 0.0, 1.0)
+		var e := k * k
+		gate.position = (g[2] as Vector3) * (1.0 - 0.7 * e)
+		gate.scale = Vector3(1.0 - 0.9 * e, 1.0 + 5.0 * e, 1.0 - 0.9 * e)
+		if k >= 1.0:
+			gate.visible = false
+
+
 func _process(delta: float) -> void:
 	if not built:
 		return
@@ -626,6 +654,7 @@ func _process(delta: float) -> void:
 		_apply_mood(sys)
 	_tangle_view()
 	_declutter_labels()
+	_swallow_gates()
 	# The star lights the scene from where it really is.
 	var cam := get_viewport().get_camera_3d()
 	if cam and cam.global_position.y > -20000.0:
@@ -780,7 +809,7 @@ func _update_contacts() -> void:
 			continue
 		var r := sensor_range(s)
 		for e in list:
-			if e.team == s.team or not e.alive or e.ship_id in out[s.team]:
+			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team]:
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
 			if system(system_of(s.global_position)).has("tangle") and system_of(e.global_position) == system_of(s.global_position):
@@ -886,6 +915,8 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 	var nj := nearest_jump(ship.global_position)
 	if nj[0] < 0:
 		return "No jump lanes here"
+	if phenomena != null and phenomena.jumps_eaten(system(nj[0])):
+		return "The jump point to %s is gone: its black hole swallowed it" % system(nj[0]).name
 	if nj[1] > JUMP_RANGE and system(system_of(ship.global_position)).has("tangle"):
 		var bs := tangle_beacons(ship.global_position)
 		if not bs.is_empty():
@@ -982,7 +1013,13 @@ func _step_jumps(delta: float) -> void:
 ## Arrival: at the jump point of the target system that leads back, a little
 ## inside, facing the system's centre. Takes the fuel.
 func on_jump(ship: Node, to := -1) -> void:
+	# Nothing jumps out of a horizon, a lone hole or a swallowed system, even a
+	# jump that was already charging (art 20:05).
+	if ship.has_meta("infall"):
+		return
 	var from := system_of(ship.global_position)
+	if is_lone_hole(from) or (phenomena != null and phenomena.jumps_eaten(system(from))):
+		return
 	var nj := nearest_jump(ship.global_position)
 	if to < 0 or not to in system(from).links:
 		to = nj[0]
@@ -990,7 +1027,9 @@ func on_jump(ship: Node, to := -1) -> void:
 		return
 	var eco = arena.get_node_or_null("Economy")
 	if eco and eco.has_method("take_fuel"):
-		eco.take_fuel(ship, ceili(ship.types.size() / 10.0))
+		var mult: int = Defs.EMERGENCY_FUEL_MULT if ship.has_meta("jump_emergency") else 1
+		eco.take_fuel(ship, ceili(ship.types.size() / 10.0) * mult)
+	ship.remove_meta("jump_emergency")
 	var gate := jump_point(to, from)
 	var centre: Vector3 = system(to).offset
 	var inward := (centre - gate).normalized()
@@ -1361,7 +1400,13 @@ func _tangle_flash(a: Vector3, b: Vector3, throat: bool) -> void:
 func _tangle_view() -> void:
 	var s := system(view_system)
 	var want := -1
-	var cam := get_viewport().get_camera_3d()
+	# In a match the world is drawn by the split view's camera (art 19:21).
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var pa: Script = load("res://scripts/galaxy/phenomena_art.gd")
+	if pa.has_method("main_view"):
+		var mv: Dictionary = pa.call("main_view", self)
+		if mv.get("cam") != null:
+			cam = mv.cam
 	if s.has("tangle") and cam:
 		want = hollow_at(view_system, cam.global_position - s.offset)
 		if want < 0:
@@ -1414,7 +1459,9 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 		mouth.position = th.pos
 		var to_c: Vector3 = (h.pos - th.pos).normalized()
 		# Local +Z at the hollow centre.
-		mouth.look_at_from_position(th.pos, th.pos - to_c, Vector3.UP if absf(to_c.y) < 0.95 else Vector3.RIGHT)
+		# (look_at_from_position takes GLOBAL positions: with th.pos local it
+		# threw every mouth a system offset away, so no throat ever showed.)
+		mouth.basis = Basis.looking_at(-to_c, Vector3.UP if absf(to_c.y) < 0.95 else Vector3.RIGHT)
 
 ## QA r6: world labels (heat band, nebulae, Exchange...) stacked on each
 ## other and on HUD text. Each frame: nearer labels win; a label whose
@@ -1455,7 +1502,7 @@ func _declutter_labels() -> void:
 	var kept: Array[Rect2] = []
 	for it in items:
 		var r: Rect2 = it[2]
-		var clash: bool = Clarity.under_hud(r)
+		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
 		for o in kept:
 			if o.intersects(r):
 				clash = true
@@ -1638,3 +1685,116 @@ func contact_echoes(viewer: Vector3, target: Node):
 		out.append(st.offset + h.pos + (local - h.pos).rotated(h.echo_axis, TAU * j / maxf(n, 1)))
 	return out
 
+
+## NPC and bot departures (G 2026-12-10: "the other ship leaving looked
+## scuffed as they turned strangely"): at the gate a ship sheds speed, turns
+## smoothly to face out through the lane (away from the system's centre)
+## and only then jumps. Returns [helm, ready]: drive the ship with helm each
+## tick; ready = slow and lined up, so press the drive or hop now.
+const DEPART_ALIGN_DEG := 8.0
+const DEPART_SPEED := 12.0
+const DEPART_GIVE_UP := 20.0      # seconds lining up before it goes anyway
+
+func depart_helm(s: Node, to: int) -> Array:
+	var here: int = system_of(s.global_position)
+	var gate: Vector3 = jump_point(here, to)
+	var out: Vector3 = gate - system(here).offset
+	out = out.normalized() if out.length() > 1.0 else -s.global_basis.z
+	var inv: Basis = s.global_basis.inverse()
+	var local: Vector3 = inv * out
+	var off: float = rad_to_deg((-s.global_basis.z).angle_to(out))
+	# Proportional turn, eased near the target so it settles, never a flip.
+	var k := 0.6 + 0.6 * clampf(off / 45.0, 0.0, 1.0)
+	var turn := Vector3(clampf(local.y * k, -0.7, 0.7), clampf(-local.x * k, -0.7, 0.7), 0.0)
+	if local.z > 0.0 and absf(local.x) < 0.2:
+		turn.y = -0.7 if local.x > 0.0 else 0.7   # straight behind: swing one way
+	# Shed speed with the thrusters (against the motion), gently.
+	var move := Vector3.ZERO
+	var spd: float = s.velocity.length()
+	if spd > DEPART_SPEED * 0.5:
+		move = (inv * -s.velocity).normalized() * clampf(spd / 30.0, 0.2, 1.0)
+	var ready: bool = off < DEPART_ALIGN_DEG and spd < DEPART_SPEED
+	# A ship that can't turn or brake (lost thrusters) still leaves after a while.
+	var now: float = arena._time
+	var since: Array = s.get_meta("depart_since", [-1, now, now])
+	if int(since[0]) != to or now - float(since[2]) > 2.0:
+		since = [to, now, now]   # a fresh approach to this gate
+	since[2] = now
+	s.set_meta("depart_since", since)
+	if now - float(since[1]) > DEPART_GIVE_UP:
+		ready = true
+	return [{"move": move, "turn": turn, "volley": s.inputs.get("helm", {}).get("volley", 0)}, ready]
+
+
+# --- Emergency jump (disengage) -------------------------------------------------
+# G 2026-12-10: "a note off FTL's book": ships with the systems can disengage
+# by hyperjump, which makes the drive a point to focus, and it "should be
+# easily stopped". Vision D1-D3 (provisional knobs): from anywhere toward the
+# lane the pilot faces, slower and dearer than a gate jump, lost to a hit on
+# the drive or a tether, paused by a stunned helm, not inside a gravity well.
+
+## Why `ship` can't start an emergency jump here, or "".
+func emergency_allowed(ship: Node) -> String:
+	if not Net.settings.get("emergency_jump", true):
+		return "Emergency jumps are off in this match"
+	if ship.design.get("base", false):
+		return "Bases cannot jump"
+	var sys := system_of(ship.global_position)
+	if is_lone_hole(sys) or (phenomena != null and phenomena.has_method("jumps_eaten") and phenomena.jumps_eaten(system(sys))):
+		return "Nothing escapes this black hole's pull: no jump can open here"
+	if system(sys).links.is_empty():
+		return "No jump lanes here"
+	var well := gravity_well(ship.global_position)
+	if well != "":
+		return "Too deep in %s's gravity for an emergency jump: get clear of it" % well
+	var t := tethered(ship)
+	if t != "":
+		return "Can't jump: " + t
+	return ""
+
+
+## Gravity wells block emergency jumps: stars and planets only (not asteroid
+## pockets, so fights near a farm can still end in a jump; vision caution).
+func gravity_well(pos: Vector3) -> String:
+	var sys := system_of(pos)
+	var s := system(sys)
+	if s.has("tangle"):
+		return "folded space"
+	var local: Vector3 = pos - s.offset
+	if Gen.star_reach(s) > 0.0 and local.length() < Gen.star_reach(s) * 1.25 + 600.0:
+		return "the star"
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
+	for p in s.planets:
+		var pp: Vector3 = Gen.planet_pos(p, now) if p.size() >= 5 else p[0]
+		if local.distance_to(pp) < float(p[1]) * 1.5 + 400.0:
+			return "a planet"
+	return ""
+
+
+## A tractor beam on the ship or a docking spike in it, as text, or "".
+func tethered(ship: Node) -> String:
+	var key := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != ship and is_instance_valid(o) and o.alive and o.get("tractor_on") == key:
+			return "a tractor beam holds the ship"
+	for d in arena.get("docks") if arena.get("docks") != null else []:
+		if int(d.get("a", -1)) == ship.ship_id or int(d.get("b", -1)) == ship.ship_id:
+			return "a docking spike holds the ship"
+	return ""
+
+
+## Where an emergency jump from here goes: the linked system whose jump
+## point lies most nearly where the nose points (the pilot picks by facing,
+## as gates are picked by flying to them).
+func emergency_target(ship: Node) -> int:
+	var sys := system_of(ship.global_position)
+	var nose: Vector3 = -ship.global_basis.z
+	var best := -1
+	var best_dot := -INF
+	for to in system(sys).links:
+		var d: float = nose.dot((jump_point(sys, to) - ship.global_position).normalized())
+		if d > best_dot:
+			best_dot = d
+			best = to
+	return best

@@ -2,8 +2,27 @@ LIGHT CHASERS
 
 1. Unzip this folder anywhere.
 2. Double-click Play.bat. The game opens on its start menu.
-3. Type your name and press SKIRMISH (the big blue button).
+3. Type your name. New here? Press FLIGHT SCHOOL first: a short guided
+   scenario (walk, repair, fight fires, power, fly, trade, jump, fight).
    Every way to play is a button in that menu, each with a short explanation.
+
+NEW IN v0.14
+- FLIGHT SCHOOL: the playable tutorial, in five short acts.
+- A varied galaxy: 35 kinds of system with danger levels 1-5 (stars, giants,
+  black holes, white holes, pulsars, nebulae, jets, wormholes and more). A system
+  stays unnamed until someone scouts it. Hazards really hurt; the cruise
+  autopilot (hold SPACE) steers round them.
+- TANGLED SPACE: an anomalous system where space is not straight. Hollows wrap
+  at their edges and throats link them no matter where they seem to point.
+  Follow the gold-glowing throat and the BEACON / JUMP GATE markers to get out.
+  Radar lies there. Test lab: Where = "Galaxy, start in Tangled space".
+- Black holes bend shots (and your aim line), swallow them at the horizon, and
+  a ship that falls in has seconds left. Neutron stars lens shots too.
+- Going outside (EVA) through a hatch, with a YOUR HATCH pointer back.
+- Hull damage shows as soot and wear that spreads as parts weaken; badly hit
+  parts break off. New sounds for weapons, impacts and space phenomena.
+- Every preset that travels carries its own jump drive. The shipyard warns
+  about ships with NO GUNS or NO JUMP DRIVE.
 
 NEW IN v0.13
 - Life inside, like FTL: F = man or leave the station you stand at (walk there,
@@ -18,7 +37,7 @@ NEW IN v0.13
   built-in magazines that refill from storage.
 - Pilot guns only fire straight ahead: the nose is your one aim ring.
 - Locked on, the ship holds its current distance: A/D Q/E fly around the
-  enemy, W/S closer or farther. If you leave the helm, the autopilot keeps
+  enemy, W/S closer or farther. If you leave the cockpit, the autopilot keeps
   holding that distance (or, not locked on, keeps your current movement) and
   burns a little more energy. Nothing ever shoots by itself.
 - Boarding pod: at the pod bay press G to fire it where you look, then steer it
@@ -66,7 +85,7 @@ THE BATTLE VIEW (new, default while you sit in a seat):
          they hit. The strip under the title shows shots in flight between
          you and that ship. Click a card's title bar to lock that ship.
          Broken parts carry a white X with their name, damaged parts a yellow
-         ring (white when nearly gone), REACTOR and HELM a diamond (lose either and the ship is
+         ring (white when nearly gone), REACTOR and COCKPIT a diamond (lose either and the ship is
          finished). Arrows show which way each ship points. Damaged parts
          smoke and burn; coloured rings stay where hits landed. A red
          INCOMING line warns of enemy volleys on the way; cards of ships
@@ -106,7 +125,7 @@ CLARITY OPTIONS (try them all and tell us what works):
          speeds). Shots now fly a third slower than in v0.5 so volleys can
          be read and answered by turning.
          Arrows show which way each ship points. Diamonds mark the REACTOR
-         and HELM: lose either and the ship is finished. Enemies with shots
+         and COCKPIT: lose either and the ship is finished. Enemies with shots
          on the way to you get a "!" on the sensor globe.
 
 PILOT:   two ways to fly, same keys.
@@ -165,10 +184,10 @@ INSIDE:  F leaves your seat and you stand INSIDE the ship. The inside IS the
          AIR (O2): the O2 GENERATOR makes air for every room while it works
          and the reactor runs. Ships without one only get a little air from
          the cockpit. Rooms turn blue as air runs out; below 20 % the crew
-         chokes. Closed doors keep air in. An OUTER HATCH (Q) vents its room
+         chokes. Closed doors keep air in. An OUTER HATCH (E to open or close) vents its room
          to space: a quick way to kill a fire, deadly for anyone inside.
-COMMAND POINTS (CP, as in Cosmoteer): the helm gives 10 CP while
-         someone sits in the pilot seat (none when the seat is empty), every
+COMMAND POINTS (CP, as in Cosmoteer): the cockpit gives 10 CP while
+         someone flies from it (none when it is empty), every
          player aboard (or bot in a seat) gives 4 more. Guns, shields,
          point defence and the pod bay each cost CP (laser 3, cannon 4,
          rocket 5, shield 2, PD 1, pod bay 2). Over budget, some systems
@@ -177,11 +196,11 @@ COMMAND POINTS (CP, as in Cosmoteer): the helm gives 10 CP while
          FIRST or BOARDING. A system works just as well whoever runs it;
          Command Points only decide whether it runs at all. More crew =
          more on. When the pilot stands up (to refuel or fight boarders),
-         whatever is on stays on for about 12 seconds, then the helm's
+         whatever is on stays on for about 12 seconds, then the cockpit's
          Command Points are gone until someone sits down again.
 SCANNERS: a SCANNER module lets your ship look inside the enemy you lock
          (within 700 m): its hull opens up in the target view and you see
-         every room, so you find their reactor and helm. A DEEP SCANNER also
+         every room, so you find their reactor and cockpit. A DEEP SCANNER also
          shows their crew, fires, breaches and boarders.
 DOORS:   every room has doors, closed by default. Your crew walks through
          them; enemies must stand at one and hold R to break it. Q opens or
@@ -189,7 +208,7 @@ DOORS:   every room has doors, closed by default. Your crew walks through
          Closed doors also stop fire and keep the air in. Hold R on a broken
          door to mend it. MEDBAY rooms (M+) heal everyone of your crew who
          stands in them.
-CRITICAL: lose the HELM or the REACTOR and the ship is out. A dying reactor
+CRITICAL: lose the COCKPIT or the REACTOR and the ship is out. A dying reactor
          EXPLODES and wrecks the rooms around it.
 SHIELDS: each shield generator guards one SIDE of the ship (the side it
          sits on). Hit a side whose shield is down to reach the hull. The
@@ -306,7 +325,7 @@ switches it off; in test fights only in the scenario "Economy match"):
     it, your ship rearms and gets repaired.
   PRINT (Y): the shipyard prints any design. Parts are paid from team
     storage as the frame grows (1 s per 20 value). "Launch now" flies a
-    half-built ship as soon as helm, reactor and thrusters exist; the rest
+    half-built ship as soon as cockpit, reactor and thrusters exist; the rest
     are ghost parts that fill in at a dock.
   AMMO: cannons and rockets hold 3 shots; crew reload from cargo
     (a shell = 3 Ferrite + 2 Volatiles), docks rearm from team storage.

@@ -31,6 +31,7 @@ uniform vec3 tint = vec3(1.0, 0.35, 0.12);
 uniform float strength = 1.6;
 uniform float seed = 0.0;
 uniform bool halo = false;     // the wide faint glow round the core tube
+uniform float now_t = 0.0;     // the synced match clock: the tube's shape (Phenomena.prominence_point)
 
 varying float s_along;
 varying float s_around;
@@ -52,13 +53,13 @@ vec3 curve(float s) {
 	// Calm writhe, plus the kink: as the rope erupts its twist turns into
 	// a helix that bulges sideways out of the loop's plane.
 	float kink = mode == 1 ? e : 0.0;
-	float ph = s * 6.2831853 * (writhe + 1.5 * kink) + TIME * (0.4 + 0.9 * kink) + seed;
+	float ph = s * 6.2831853 * (writhe + 1.5 * kink) + now_t * (0.4 + 0.9 * kink) + seed;
 	p += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * h * (0.08 + 0.22 * kink);
 	if (mode == 2) {
 		// The B leg tears loose and is flung out and round: a spiral arm.
 		float tail = smoothstep(0.35, 1.0, s) * e;
 		float fling = tail * tail * (1.0 + 7.0 * e);
-		float sw = fling * 1.4 + TIME * 0.05;
+		float sw = fling * 1.4 + now_t * 0.05;
 		vec3 r = up * (1.0 + fling * 2.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.9;
 		p = mix(p, r * length(p), clamp(tail * 1.3, 0.0, 1.0));
 	}

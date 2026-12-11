@@ -24,6 +24,8 @@ const COL := {
 	"breach": Color("7fd0ff"),
 	"broken": Color(1, 1, 1),
 	"air": Color("7fd0ff"),
+	"held": Color("f0e442"),
+	"holding": Color("8ccbff"),
 }
 var _tex := {}
 var _seated := false
@@ -65,6 +67,10 @@ func _draw() -> void:
 	var x := 18.0
 	var y := 14.0 + Clarity.top_reserved
 	var title: String = ("INSIDE  your " if info.friendly else "BOARDING  enemy ") + ship.display_name()
+	# Where exactly (G: the player always knows where they are).
+	var room := ShipInterior.room_here(ship, controller._walk_pos)
+	if room != "":
+		title += "  -  " + room
 	# A top-centred card (tutorial, notices) may reach into this corner: keep
 	# every line left of it, stacking the two bars when they would run under.
 	var limit := vs.x
@@ -150,6 +156,21 @@ func _chips(ship: Node) -> Array:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
 	if ship.oxygen < Hazards.O2_DANGER:
 		chips.append(["air", "LOW AIR"])
+	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
+	var key := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		if str(o.get("hook_on")).begins_with(key + ":"):
+			chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
+		elif str(o.get("tractor_on")) == key:
+			chips.append(["held", "TRACTOR HOLDS US"])
+	var hk := str(ship.get("hook_on"))
+	if hk.begins_with("ship:"):
+		var o = arena.ships.get(int(hk.get_slice(":", 1)))
+		if o and o.alive:
+			chips.append(["holding", "OUR HOOK HOLDS " + o.display_name().to_upper()])
 	return chips
 
 

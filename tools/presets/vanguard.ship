@@ -2,10 +2,11 @@ name: Vanguard
 const: VANGUARD
 category: Allrounder
 size: L
-note: Allrounder frigate for three: bridge, a front shield, every weapon type. Job: the team's backbone. Weakness: flanks and stern are bare.
+note: Allrounder frigate for four: bridge, a front shield, every weapon type and a tractor beam on top. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump. Weakness: flanks and stern are bare.
 facing -3,1,-4: front
 facing 3,1,-4: front
 facing -1,-1,1: back
+facing 0,1,0: front
 deck 1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
@@ -13,13 +14,13 @@ deck 1:
 . . . g1g1g1. . . v2v2. . 
 . . . g1g1g1. . . v2v2. . 
 . . . . . . . . . . . . . 
+. . . . . . G3G3G3. . . . 
+. . . . . . G3G3G3. . . . 
+. . . . . . G3G3G3. . . . 
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
+. . . . . j j . . . . . . 
+. . . . . j j . . . . . . 
 deck 0:
 . . . . TbLp^fLpTb. . . . 
 . . . . TbLp# LpTb. . . . 
@@ -32,8 +33,8 @@ D h h R R h SfSfh @ @ h D
 # h M M h h h h B h O h # 
 # h h QaQah h h QbQbh h # 
 # h h QaQah h h QbQbh h # 
-TrT T h h h h h h h T T Tl
-TrT T . . . . . . . T T Tl
+TrT T h h j j h h h T T Tl
+TrT T . . j j . . . T T Tl
 deck -1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 

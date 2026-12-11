@@ -17,8 +17,8 @@ deck 1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
+. . . . . j j . . . . . . 
+. . . . . j j . . . . . . 
 deck 0:
 N N . . Tb^f^f^fTb. . N N 
 N N # h Tbh # h Tbh # N N 
@@ -31,5 +31,5 @@ SlSlh h h h h h h h h SrSr
 # QaQah QbQbh QcQch QdQd# 
 # h h h h B M M O h h h # 
 # h h h h B M M O h h h # 
-TrT T h h h h h h h T T Tl
-TrT T . & . . . & . T T Tl
+TrT T h h j j h h h T T Tl
+TrT T . & j j . & . T T Tl

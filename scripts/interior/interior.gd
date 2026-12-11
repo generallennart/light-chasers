@@ -81,7 +81,32 @@ static func tile_center(t: Vector3i) -> Vector3:
 
 ## Tiles you can walk on: any module cell that is not armour.
 static func walkable(s: Node, t: Vector3i) -> bool:
-	return _walkable_raw(s, t) and not severed(s, t)
+	var c := _walk_cache(s)
+	var v = c.get(t)
+	if v == null:
+		v = _walkable_raw(s, t) and not severed(s, t)
+		c[t] = v
+	return v
+
+
+## Perf: walkable() answers per ship and tile, kept until a part is lost,
+## rebuilt or retyped (checked once per tick; air, doors, paths and packing
+## ask it thousands of times a second).
+static func _walk_cache(s: Node) -> Dictionary:
+	# Lost/rebuilt parts (tiny byte arrays) are checked every call; the part
+	# types once per tick.
+	var holes: int = hash(s.get("ghost")) ^ (hash(s.get("lost")) * 3)
+	var stamp := Engine.get_physics_frames() * 4096 + Engine.get_process_frames() % 4096
+	var m = s.get_meta("walk_cache") if s.has_meta("walk_cache") else null
+	if m != null and m[0] == stamp and m[3] == holes:
+		return m[2]
+	var key: int = holes ^ (hash(s.types) * 7) ^ s.types.size()
+	if m != null and m[1] == key:
+		m[0] = stamp
+		return m[2]
+	var fresh := {}
+	s.set_meta("walk_cache", [stamp, key, fresh, holes])
+	return fresh
 
 
 static func _walkable_raw(s: Node, t: Vector3i) -> bool:
@@ -580,7 +605,22 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		return {"do": "", "module": -1, "broken": broken_sink, "hold": false, "text": "The %s is BROKEN: hold {fix} to repair it, then plug the battery in" % module_label(Defs.family(s.types[broken_sink])).get_slice("\n", 0)}
 	if carrying:
 		var n: int = c.get("carry", 0)
-		return {"do": "", "module": -1, "hold": false, "text": ("CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY") + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
+		var head := "CARRYING %d BATTERIES" % n if n > 1 else "CARRYING A BATTERY"
+		# QA r9: a thruster that wanted it was 1.9 m away, just out of reach,
+		# and the line said nothing about it. Name the nearest one that wants
+		# a battery and that it is a step away.
+		var near_i := -1
+		var near_d := 4.0
+		if s.has_method("cell_sink_wants"):
+			for i in s.cells.size():
+				if s.hp[i] > 0.0 and s.cell_sink_wants(i):
+					var d := _reach_dist(s, local, i)
+					if d < near_d:
+						near_d = d
+						near_i = i
+		if near_i >= 0:
+			return {"do": "", "module": -1, "near": near_i, "hold": false, "text": head + ": the %s wants it, step closer to it (just out of reach) and hold {use}" % module_label(Defs.family(s.types[near_i])).get_slice("\n", 0)}
+		return {"do": "", "module": -1, "hold": false, "text": head + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
@@ -642,13 +682,23 @@ static func part_name(type: String) -> String:
 	return n if n != "" else ("HULL PLATING" if Defs.family(type) == "hull" else type.to_upper())
 
 
+## The room a body stands in, by name (G: always know where you are):
+## "CORRIDOR" for hull walkways, else the part's name.
+static func room_here(s: Node, local: Vector3) -> String:
+	var col: Array = tiles(s).get(tile_of(local), [])
+	if col.is_empty():
+		return ""
+	var ty: String = s.types[col[0]]
+	return "CORRIDOR" if Defs.family(ty) == "hull" else part_name(ty)
+
+
 static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
 		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
 		return Clarity.part_name(type).to_upper()
-	return {"helm": "HELM", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
+	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF", "clone": "CLONE BAY",
-		"medbay": "MEDBAY\nstand here to heal", "pod": "BOARDING POD\nG: launch at the target", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM APERTURE", "tractor": "TRACTOR BEAM",
@@ -857,22 +907,44 @@ static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
 
 ## Ladder audit (crew test): from the foot of every ladder, up must land on
 ## the deck above and down from there must come back; returns problems.
-## Every part that takes a battery can be reached from a spot a body can
-## stand on, connected to the rest of the ship (QA r4-r7: a battery stayed
-## in hand beside a thruster). Returns one line per unreachable part.
-static func sink_audit(s: Node) -> Array:
+## Standing spots (7x7 per walkable tile) of the given tiles, or of all tiles.
+static func stand_spots(s: Node, only: Dictionary = {}) -> Array:
 	var out := []
-	var stand := []
-	var main: Dictionary = reachable(s, seat_tile(s, "helm"))
 	for t in tiles(s):
-		if not walkable(s, t) or not main.has(t):
+		if not walkable(s, t) or (not only.is_empty() and not only.has(t)):
 			continue
 		var c := tile_center(t)
 		for ix in 7:
 			for iz in 7:
 				var p := c + Vector3((ix / 6.0 - 0.5) * TILE * 0.9, 0, (iz / 6.0 - 0.5) * TILE * 0.9)
 				if tile_of(p) == t and can_stand(s, p):
-					stand.append(p)
+					out.append(p)
+	return out
+
+
+## The one check for "where do I stand to work part i": the standing spot
+## nearest `near` from which in_reach (the same test use_action and work
+## use) holds. null if none. Tools, audits and hints use this, so they
+## cannot drift from play (QA r9: a tile's open_spot reached a thruster but
+## the spot the avatar stood on in that tile did not).
+static func reach_spot(s: Node, i: int, near: Vector3) -> Variant:
+	var best: Variant = null
+	var best_d := INF
+	for p: Vector3 in stand_spots(s):
+		if in_reach(s, p, i):
+			var d := p.distance_to(near)
+			if d < best_d:
+				best_d = d
+				best = p
+	return best
+
+
+## Every part that takes a battery can be reached from a spot a body can
+## stand on, connected to the rest of the ship (QA r4-r7: a battery stayed
+## in hand beside a thruster). Returns one line per unreachable part.
+static func sink_audit(s: Node) -> Array:
+	var out := []
+	var stand: Array = stand_spots(s, reachable(s, seat_tile(s, "helm")))
 	for i in s.types.size():
 		if Supply.kind(s.types[i]) != "energy" or Defs.family(s.types[i]) == "reactor":
 			continue
@@ -1039,7 +1111,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type).get_slice("\n", 0) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 station", "gun2": "GUNNER 2 station", "gun3": "GUNNER 3 station", "gun4": "GUNNER 4 station"}.get(seat, "") if seat != "" else "")
 	if type in Defs.BRAINS:
-		label.text = module_label(type).get_slice("\n", 0) + "\nPILOT station"
+		label.text = module_label(type).get_slice("\n", 0) + "\nfly the ship here"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 34
 	label.pixel_size = 0.006
@@ -1082,6 +1154,10 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 
 func _process(_delta: float) -> void:
 	if _machines.is_empty() or not is_instance_valid(ship):
+		return
+	# Perf: a closed ship's interior is hidden (cutaway off); its lights,
+	# icons and labels catch up the frame it is shown again.
+	if not is_visible_in_tree():
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)

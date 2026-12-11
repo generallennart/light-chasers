@@ -19,7 +19,12 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open
 	if visible:
-		Clarity.hint_t += _delta
+		# The key rows fade once used: the clock runs only while you fly
+		# (vision r11: focused HUD).
+		for k in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E]:
+			if Input.is_physical_key_pressed(k):
+				Clarity.hint_t += _delta
+				break
 		queue_redraw()
 
 

@@ -97,7 +97,11 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		for t in f.keys():
 			if s.air.get(t, 100.0) < 8.0:
 				_set_fire(s, t, 0.0)
-	_step_air(s, delta)
+	# Perf: air runs at 20 Hz per ship with the time it missed.
+	s.air_dt += delta
+	if s.air_dt >= 0.05:
+		_step_air(s, s.air_dt)
+		s.air_dt = 0.0
 
 
 ## Oxygen per room: life support (needs the reactor) refills every room,
@@ -207,13 +211,13 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.fires.has(t + d):
-			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d%%)%s") % [roundi(s.fires[t + d] * 100), "" if extinguisher else Keybinds.fmt("   bare hands are slow: an extinguisher ({use}) is 3x faster")]
+			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d%% done)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else Keybinds.fmt("   bare hands are slow: an extinguisher ({use}) is 3x faster")]
 	for d in [Vector3i.ZERO] + Interior.FLAT:
 		var c := Interior.tile_center(t + d)
 		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
 			continue
 		if s.breaches.has(t + d):
-			return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d%%)") % roundi(s.breaches[t + d] * 100)
+			return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d%% done)") % roundi(s.breaches[t + d] * 100)
 	return ""
 
 
@@ -221,7 +225,13 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 ## Fire hurts by how big it still is, and half as much while you fight it
 ## (QA r4: one bare-handed fire killed the crew member about half the time;
 ## FTL crews get singed, not killed, putting a fire out). Knob values.
-const FIRE_FIGHT_DAMAGE_MULT := 0.5
+## Fighting a fire must beat it (QA r8: a crew member at 59% health died
+## holding R on a burning tile, bare hands, smoke-filled room). While R is held
+## on a fire: fire burns at a quarter and smoke (low air) at half. Worst case,
+## a full fire bare-handed (7.5 s) at no air: 7.5 x (2 + 3.2) = 39 HP.
+## PROVISIONAL knobs.
+const FIRE_FIGHT_DAMAGE_MULT := 0.25
+const FIRE_FIGHT_SMOKE_MULT := 0.5
 
 static func crew_damage(s: Node, local: Vector3, fighting := false) -> float:
 	var dmg := 0.0
@@ -229,7 +239,7 @@ static func crew_damage(s: Node, local: Vector3, fighting := false) -> float:
 	if s.fires.has(t):
 		dmg += FIRE_CREW_DAMAGE * clampf(float(s.fires[t]), 0.25, 1.0) * (FIRE_FIGHT_DAMAGE_MULT if fighting else 1.0)
 	if s.air.get(t, 100.0) < O2_DANGER:
-		dmg += SUFFOCATE_DAMAGE
+		dmg += SUFFOCATE_DAMAGE * (FIRE_FIGHT_SMOKE_MULT if fighting else 1.0)
 	return dmg
 
 

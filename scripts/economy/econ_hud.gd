@@ -169,6 +169,8 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		var prog := ""
 		if q[1] == "bounty":
 			prog = "   ·   your team: %d" % int(q[5].get(me.team, 0))
+		elif q[1] == "survey":
+			prog = "   ·   your team: %d / %d s" % [int(q[5].get(me.team, 0.0)), int(Merchants.SURVEY_TIME)]
 		_list.add_child(_wrap_label("%s   ·   %d Scrip   ·   %d:%02d left%s%s" % [q[2], int(q[3]), int(left) / 60, int(left) % 60, prog,
 			"   ·   dock here with the goods to turn in" if q[1] == "deliver" else ""]))
 	var next_q: float = float(st[7]) if st.size() > 7 else -1.0
@@ -283,7 +285,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 	var to_home := false
 	var station := _docked_station(s)
 	if me.get("ship", 0) == 0 and me.get("walk", 0) != 0 and s and econ().is_base(s):
-		step = "Y: take a spare ship or join a teammate's crew"
+		step = "Y: " + econ().rejoin_hint(team)
 	elif s and me.get("seat", "") == "helm" and not econ().is_base(s):
 		var full: bool = not e.is_empty() and e[4] > 0 and e.size() > 10 and e[10] >= e[4]
 		var farmer: bool = "mining" in s.types and s.has_family("cargo")
@@ -590,11 +592,17 @@ func _refresh_panel() -> void:
 			if not arena.seat_taken(id, seat):
 				free_seat = seat
 				break
-		if free_seat == "" or (me.get("ship", 0) == id):
+		if me.get("ship", 0) == id or me.get("walk", 0) == id:
 			continue
-		var b := Button.new()
 		var parked: bool = id in view.snap.get("parked", [])
-		b.text = ("Take spare %s (pilot)" if parked else "Join %s as %s") % ([s.design.name] if parked else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)])
+		if free_seat == "":
+			if parked:
+				continue
+			# Every seat taken: come aboard as crew on foot (G: an extra
+			# player is never a downside).
+			free_seat = "crew"
+		var b := Button.new()
+		b.text = ("Take spare %s (pilot)" if parked else ("Join %s as crew on foot (repair, carry, board, scavenge)" if free_seat == "crew" else "Join %s as %s")) % ([s.design.name] if parked else ([s.design.name] if free_seat == "crew" else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var seat_to := free_seat
 		b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
