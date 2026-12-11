@@ -2224,6 +2224,7 @@ var _tele := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
+const LOCK_SHIFT := 0.06
 const LOCK_SPAN := 0.76    # the two ships together span this much of the width (r5: ships and hits big)
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
@@ -2268,6 +2269,10 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	tv = maxf(tv, th / aspect)
 	var v := 2.0 * atan(tv)
 	var want_fov := clampf(rad_to_deg(v), 10.0, 72.0)
+	# The ship panel and globe sit on the left: slide the pair LOCK_SHIFT of
+	# the width to the right (camera moves, lens and fit stay the same).
+	var th_f := tan(deg_to_rad(want_fov) * 0.5) * aspect
+	pos -= cb.x * (LOCK_SHIFT * 2.0 * th_f * (mid - pos).length())
 	var want := Transform3D(cb, pos)
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0:
