@@ -146,7 +146,7 @@ func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis
 		var ldir: Vector3 = fwd.slerp((c - p).normalized(), 0.35 * look_k * look_k * (3.0 - 2.0 * look_k))
 		_cam.look_at(_cam.global_position + ldir * 475.0, Vector3.UP if absf(ldir.y) < 0.95 else Vector3.FORWARD)
 		var surf: float = p.distance_to(c) - (float(st.kill) if hole else float(st.r))
-		lbl.text = "%s  %.1f km   ship 20 m" % ["Horizon" if hole else "Star surface", surf / 1000.0]
+		lbl.text = "" if "--scale-clip-clean" in OS.get_cmdline_user_args() else "%s  %.1f km   ship 20 m" % ["Horizon" if hole else "Star surface", surf / 1000.0]
 		for n in get_tree().root.find_children("*", "Label", true, false):
 			if n != lbl and (n as Label).text.begins_with("YOUR SHIP"):
 				n.visible = false
