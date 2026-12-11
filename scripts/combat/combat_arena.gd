@@ -257,7 +257,11 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
 	# Fights open a few ship lengths apart (vision 2026-12-10, knob
 	# "duel_half_gap", m from the centre): ships read as ships, not dots.
-	var half: float = maxf(float(Net.settings.get("duel_half_gap", 60.0)), gap * 0.6)
+	# 35 = ~70 m, where BotBrain.preferred_range holds corvettes (vision r4:
+	# 2-2.5 lengths). Fleets of several keep room for their spacing.
+	var half: float = float(Net.settings.get("duel_half_gap", 35.0))
+	if n > 1:
+		half = maxf(half, gap * 0.6)
 	pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
 

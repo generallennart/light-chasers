@@ -62,24 +62,39 @@ static var misses: Array = []
 ## enemy marks). World labels (phenomena, fields) give way to them: in a
 ## fight "TARGET Ranger" must never sit under "COMPANION STAR" (G r10 clip).
 static var _marks: Array[Rect2] = []
+static var _marks_prev: Array[Rect2] = []   # last frame's: whoever draws first still sees them
 static var _marks_frame := -10
 
 
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _marks_frame:
+		_marks_prev = _marks.duplicate() if f - _marks_frame == 1 else []
 		_marks.clear()
 		_marks_frame = f
 	_marks.append(r)
 
 
 static func under_marks(r: Rect2) -> bool:
-	if Engine.get_process_frames() - _marks_frame > 1:
+	var age := Engine.get_process_frames() - _marks_frame
+	if age > 2:
 		return false
 	for b in _marks:
 		if b.intersects(r):
 			return true
+	for b in _marks_prev:
+		if b.intersects(r):
+			return true
 	return false
+
+
+## World labels (Label3D: gates, fields, stations) get a dark outline so
+## they read on a white or orange star disc (space rescale: stars fill the
+## view now). Called once per label.
+static func style_world_label(l: Label3D) -> void:
+	if l.outline_size < 8:
+		l.outline_size = 10
+		l.outline_modulate = Color(0, 0, 0, 0.85)
 ## Size of shots and hit effects in metres per "unit": ships grew 3x with
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0
