@@ -93,7 +93,7 @@ func _ready() -> void:
 		Quality.apply_viewport(sub)
 		var cam := Camera3D.new()
 		cam.fov = FOV
-		cam.far = 100000   # galaxy scale: stars and worlds 20-40 km away must draw
+		cam.far = Space.FAR   # galaxy scale: stars and worlds 20-40 km away must draw
 		# Opened ships (scanned targets) show their inside, not their hull.
 		cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
 		if not _holders.is_empty():   # target cards: true size, no range cues
@@ -421,7 +421,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 				crowded = true
 				break
 		_cams[i].near = maxf(0.05, cd - s.radius * (1.15 if crowded else 1.6))
-		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else 100000.0
+		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else Space.FAR
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":

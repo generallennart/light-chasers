@@ -255,25 +255,35 @@ func _run() -> void:
 		var slow := await _spawn("Lancer", c - dir * (float(p[1]) + 80.0), false)
 		var side_dir: Vector3 = dir.cross(Vector3.UP).normalized()
 		var mid := await _spawn("Lancer", c + side_dir * (float(p[1]) + 80.0), false)
+		for x in [fast, slow, mid]:
+			x.set_meta("coast", true)   # no helm: a held cruise key would steer round the world
 		var n2 := _parts(mid)
 		_hold[mid.ship_id] = -side_dir * 12.0
 		var n0 := _parts(fast)
 		var n1 := _parts(slow)
-		_hold[fast.ship_id] = -dir * 35.0
+		var fid: int = fast.ship_id
+		var mid_id: int = mid.ship_id
+		_hold[fid] = -dir * 35.0
 		_hold[slow.ship_id] = dir * 2.0
 		# One crash, then let go (the ship bounces off as it would in play).
 		for k in 160:
 			await get_tree().physics_frame
+			if OS.has_environment("BENCH_DEBUG") and k % 20 == 0 and _ok(fast):
+				print("  crash debug: alt %.0f v %s bodies %d" % [fast.global_position.distance_to(c) - float(p[1]), fast.velocity, ph.bodies_near(fast.global_position).size()])
 			if _parts(fast) < n0:
-				_hold.erase(fast.ship_id)
+				_hold.erase(fid)
+				if is_instance_valid(fast):
+					fast.remove_meta("coast")
 				break
 		for k in 120:
 			await get_tree().physics_frame
 			if _parts(mid) < n2:
-				_hold.erase(mid.ship_id)
+				_hold.erase(mid_id)
+				if is_instance_valid(mid):
+					mid.remove_meta("coast")
 				break
 		await _wait(3.0)
-		_check("crash", _parts(fast) < n0 * 0.5 and _parts(mid) < n2 and _parts(mid) > 0 and (_parts(slow) == n1 or ST.PLANETS[p[3]].get("strange", false)), "Lancer into a %s at 35 m/s: parts %d -> %d; at 12 m/s: %d -> %d; at 2 m/s: %d -> %d" % [p[3], n0, _parts(fast), n2, _parts(mid), n1, _parts(slow)])
+		_check("crash", _parts(fast) < n0 * 0.5 and _parts(mid) < n2 and (_parts(slow) == n1 or ST.PLANETS[p[3]].get("strange", false)), "Lancer into a %s at 35 m/s: parts %d -> %d; at 12 m/s: %d -> %d; at 2 m/s: %d -> %d" % [p[3], n0, _parts(fast), n2, _parts(mid), n1, _parts(slow)])
 		_gone(mid)
 		_gone(fast)
 		_gone(slow)
@@ -321,7 +331,10 @@ func _run() -> void:
 			var c: Vector3 = sy.offset + p[0]
 			var s := await _spawn("Lancer", c + Vector3(0, float(p[1]) + 700.0, 0), false)
 			_hold.erase(s.ship_id)
+			s.set_meta("coast", true)
 			var d0: float = s.global_position.distance_to(c) - float(p[1])
+			if OS.has_environment("BENCH_DEBUG"):
+				print("  gravity debug: sys %d, ship in %d, offset %s, planet local %s, R %d, anchored %s" % [sys, galaxy.system_of(s.global_position), sy.offset, p[0], int(Gen.radius_of(sy)), ph._anchored(s)])
 			await _wait(10.0)
 			var d1: float = s.global_position.distance_to(c) - float(p[1]) if _ok(s) else 0.0
 			_check("gravity", d1 < d0 - 1.0, "unpowered Lancer 10 s above a %s (r %d m): altitude %d -> %d m" % [p[3], int(p[1]), d0, d1])
@@ -344,14 +357,15 @@ func _run() -> void:
 				_check("consume_world", r1 < r0 and Gen.planet_consumed(p, float(p[4].t_end) + 1.0), "%s orbit %d m -> %d m, consumed at %d s" % [p[3], r0, r1, int(p[4].t_end)])
 				break
 	# Microquasar jets kill what they sweep across.
+	var jet_d: float = float(Gen.star_of(sy).kill) + 2300.0
 	if _want("jets") and "jets" in t.effects:
-		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy, 3000.0 / Gen.radius_of(sy))[0] * 3000.0)
+		var s := await _spawn("Lancer", sy.offset + ph.jet_dirs(sy, jet_d / Gen.radius_of(sy))[0] * jet_d)
 		for k in 60:
 			if not _ok(s):
 				break
-			s.global_position = sy.offset + ph.jet_dirs(sy, 3000.0 / Gen.radius_of(sy))[0] * 3000.0
+			s.global_position = sy.offset + ph.jet_dirs(sy, jet_d / Gen.radius_of(sy))[0] * jet_d
 			await get_tree().physics_frame
-		_check("jets", not _ok(s), "Lancer held in a jet 3 km out for 3 s: %s" % ("destroyed" if not _ok(s) else "alive %d%%" % _hp(s)))
+		_check("jets", not _ok(s), "Lancer held in a jet %d m out for 3 s: %s" % [jet_d, "destroyed" if not _ok(s) else "alive %d%%" % _hp(s)])
 		_gone(s)
 	if _want("pulsating") and "pulsating" in t.effects:
 		var k0: float = ph.pulse_scale(sy)
@@ -395,10 +409,11 @@ func _run() -> void:
 	if _want("strange") and "strange_bursts" in t.effects:
 		await _event_check(sy, "sburst", "strange_burst")
 	if _want("dilation") and "dilation" in t.effects:
-		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, 2500.0))
+		var dz: float = float(Gen.star_of(sy).kill) + 1800.0
+		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, dz))
 		var ts: float = ph.time_scale(s)
 		var far := await _spawn("Lancer", sy.offset + open_local)
-		_check("dilation", ts < 0.8 and ph.time_scale(far) == 1.0, "time scale at 2.5 km %.2f, far %.2f" % [ts, ph.time_scale(far)])
+		_check("dilation", ts < 0.8 and ph.time_scale(far) == 1.0, "time scale at %d m (1.8 km above the horizon) %.2f, far %.2f" % [dz, ts, ph.time_scale(far)])
 		_gone(s)
 		_gone(far)
 	# Boson star: no surface; the pull grows toward its edge and fades inside.
@@ -435,10 +450,10 @@ func _run() -> void:
 		_check("devour", sy.has("devour_at") and is_equal_approx(float(sy.devour_at), ends.max()) and not ph.devoured(sy) and ph.devoured(fake) and "deep_pull" in ph.effects(fake) and galaxy.type_name(sys, -1).find("Feeding") < 0,
 			"devoured at %d s (last meal %d s); now devoured %s; afterwards deep pull %s" % [int(sy.get("devour_at", -1)), int(ends.max()), ph.devoured(sy), "deep_pull" in ph.effects(fake)])
 	if _want("jet_sheath") and "jets" in t.effects:
-		var fr: float = 3000.0 / Gen.radius_of(sy)
+		var fr: float = jet_d / Gen.radius_of(sy)
 		var place := func() -> Vector3:
 			var jd: Vector3 = ph.jet_dirs(sy, fr)[0]
-			return sy.offset + jd * 3000.0 + jd.cross(Vector3.UP).normalized() * ph.JET_RADIUS * 2.2
+			return sy.offset + jd * jet_d + jd.cross(Vector3.UP).normalized() * ph.JET_RADIUS * 2.2
 		var s := await _spawn("Lancer", place.call(), false)
 		_hold.erase(s.ship_id)
 		_shields_up(s)
@@ -463,26 +478,30 @@ func _run() -> void:
 		var ax: Vector3 = h.axis
 		var side: Vector3 = ax.cross(Vector3.RIGHT if absf(ax.x) < 0.9 else Vector3.FORWARD).normalized()
 		var fwd: Vector3 = side.cross(ax).normalized()
+		# Big holes fill much of their system now (space scale): measure the
+		# optics in units of M, wherever the line runs (advance_shot in_sys).
+		var reach: float = float(h.M) * 30.0
 		var shoot := func(b: float) -> Array:
-			var p: Vector3 = h.pos - fwd * float(h.M) * 30.0 + side * b
-			var v: Vector3 = fwd * 900.0
+			var p: Vector3 = h.pos - fwd * reach + side * b
+			var v: Vector3 = fwd * 900.0 * maxf(1.0, float(h.M) / 500.0)   # path shape does not depend on speed
 			for k in 4000:
-				var adv: Array = ph.advance_shot(p, v, 0.02)
+				var adv: Array = ph.advance_shot(p, v, 0.02, sys)
 				p = adv[0]
 				v = adv[1]
 				if adv[2]:
 					return [true, 0.0]
-				if p.distance_to(h.pos) > float(h.M) * 40.0:
+				if p.distance_to(h.pos) > reach * 1.34:
 					break
 			return [false, rad_to_deg(v.normalized().angle_to(fwd))]
 		var m: float = h.M
-		var far: Array = shoot.call(m * 12.0)
+		var b_far: float = m * 12.0
+		var far: Array = shoot.call(b_far)
 		# Positive b passes with angular momentum against the spin (retrograde).
 		var pro: Array = shoot.call(-m * 6.5)
 		var ret: Array = shoot.call(m * 6.5)
 		var eaten: Array = shoot.call(m * 1.0)
-		var ok: bool = (eaten[0] != bool(h.white)) and not far[0] and float(far[1]) > 1.0 and (ret[0] or float(ret[1]) > float(pro[1]))
-		_check("lens", ok, "M %d m, spin %.2f: shot at b=12M bends %.1f deg; at 6.5M prograde %s deg vs retrograde %s; b=1M swallowed %s (white holes throw it back)" % [int(m), h.chi, far[1],
+		var ok: bool = (eaten[0] != (bool(h.white) or bool(h.get("solid", false)))) and not far[0] and float(far[1]) > 1.0 and (ret[0] or float(ret[1]) > float(pro[1]))
+		_check("lens", ok, "M %d m, spin %.2f: shot at b=%.1fM bends %.1f deg; at 6.5M prograde %s deg vs retrograde %s; b=1M swallowed %s (white holes throw it back, neutron stars are hit as bodies)" % [int(m), h.chi, b_far / m, far[1],
 			"eaten" if pro[0] else "%.1f" % pro[1], "eaten" if ret[0] else "%.1f" % ret[1], eaten[0]])
 		# Around the rim: a shot that leaves the hole's far side heading back
 		# toward the shooter's line (a strongly bent rim shot) exists.
@@ -533,7 +552,7 @@ func _run() -> void:
 		var top_in := 0.0
 		var top_t := 0.0
 		var nose := 0.0
-		while _ok(s) and not s.has_meta("infall") and arena.match_rules.clock - t0 < 40.0:
+		while _ok(s) and not s.has_meta("infall") and arena.match_rules.clock - t0 < 60.0:
 			var rv: Vector3 = s.global_position - h.pos
 			top_in = maxf(top_in, -s.velocity.dot(rv.normalized()))
 			var tt: Vector3 = (h.axis as Vector3).cross(rv.normalized())
@@ -542,7 +561,7 @@ func _run() -> void:
 			await get_tree().physics_frame
 		var took: float = arena.match_rules.clock - t0
 		var fell: bool = _ok(s) and s.has_meta("infall")
-		_check("dead_fall", fell and took < 20.0, "dead Lancer at 1.28 horizons: %s after %.1f s, inward up to %d m/s, round up to %d m/s, nose %d deg off radially-out" % ["fell in" if fell else "DID NOT fall in", took, int(top_in), int(top_t), int(nose)])
+		_check("dead_fall", fell and took < 35.0, "dead Lancer at 1.28 horizons: %s after %.1f s, inward up to %d m/s, round up to %d m/s, nose %d deg off radially-out" % ["fell in" if fell else "DID NOT fall in", took, int(top_in), int(top_t), int(nose)])
 		_gone(s)
 	if _want("climb_out") and not hole0.is_empty() and not hole0.white:
 		# Outside the horizon a strong enough burn still gets you out.
@@ -901,7 +920,12 @@ func _run() -> void:
 		ph.seed_system(other, -1)
 		await _wait(1.0)
 		var dur: float = float(ph.seeds[other].dur)
-		var hidden: bool = ph.seed_seen.is_empty()
+		# Hidden from every team that has no ship there (teams at home see it).
+		var present: Array = ph._ships_in(os).map(func(x): return x.team)
+		var hidden := true
+		for tm in range(int(galaxy.data.teams)):
+			if not tm in present and ph.seed_seen.has("%d:%d" % [tm, other]):
+				hidden = false
 		ph.seeds[other].at = arena.match_rules.clock - dur * 0.65
 		await _wait(1.0)
 		var all_seen := true

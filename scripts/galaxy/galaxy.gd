@@ -140,13 +140,18 @@ func system(i: int) -> Dictionary:
 func system_of(pos: Vector3) -> int:
 	if data.is_empty():
 		return 0
-	var n: int = data.systems.size()
-	# Systems differ in size: each owns X up to halfway into the gap after it.
-	for i in n - 1:
-		var s: Dictionary = data.systems[i]
-		if pos.x < s.offset.x + Gen.radius_of(s) + Gen.GAP * 0.5:
-			return i
-	return n - 1
+	# Systems sit on a grid and differ in size: the one whose edge is
+	# nearest owns the point (inside a disc that is always its own system).
+	var best := 0
+	var best_d := INF
+	var i := 0
+	for s in data.systems:
+		var d: float = Vector2(pos.x - s.offset.x, pos.z - s.offset.z).length() - Gen.radius_of(s)
+		if d < best_d:
+			best_d = d
+			best = i
+		i += 1
+	return best
 
 
 func to_world(sys: int, local: Vector3) -> Vector3:
@@ -881,14 +886,27 @@ func cruise_mult(ship: Node) -> float:
 	var now: float = arena._time
 	var last: float = ship.get_meta("pulse_seen", now)
 	ship.set_meta("pulse_seen", now)
-	if phenomena and phenomena.mass_shadow(ship.global_position):
+	var shadow: String = phenomena.shadow_why(ship.global_position) if phenomena else ""
+	if shadow != "":
 		pt = minf(pt, PULSE_SPOOL)
+		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
+			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
 	pt += clampf(now - last, 0.0, 0.1)
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k)
 	if phenomena and k > 0.0:
 		m *= phenomena.string_boost(ship)
+	# Space is SCALE times bigger than ships (Space): cruising crosses it in
+	# the same time as before.
+	var sd: Dictionary = system(system_of(ship.global_position))
+	m *= Space.of(str(sd.type))
+	# A star's shadow is ~10x wider since the space rescale: cruise inside it
+	# runs faster with the star's size, so passing a sun still takes seconds.
+	if shadow == "star":
+		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
+	elif shadow == "world":
+		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	return m * env
 
 
