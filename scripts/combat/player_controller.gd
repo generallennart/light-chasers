@@ -2221,6 +2221,8 @@ func _pilot_pick(ship: Node) -> int:
 ## screen width (vision r11: see which tile your shot hit in the MAIN view),
 ## always keeping both ships whole in frame. Provisional knobs.
 var _tele := 0.0
+## Target width in the main view while the lock framing runs (px).
+var lock_target_px := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
@@ -2274,6 +2276,10 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	var th_f := tan(deg_to_rad(want_fov) * 0.5) * aspect
 	pos -= cb.x * (LOCK_SHIFT * 2.0 * th_f * (mid - pos).length())
 	var want := Transform3D(cb, pos)
+	# How wide the target reads in the main view (px): the split view only
+	# brings the target window back when the ship is too small to read here.
+	var qe: Vector3 = inv * (en - pos)
+	lock_target_px = en_r / maxf(-qe.z, 1.0) / maxf(th_f, 0.01) * vs.x
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0:
 		_lock_xf = want

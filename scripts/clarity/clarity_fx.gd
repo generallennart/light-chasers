@@ -643,11 +643,12 @@ func volley_text() -> String:
 	for k in order:
 		if events.has(k):
 			out.append(k if events[k] == 1 else "%s x%d" % [k, events[k]])
-		elif dmg.has(k):
+		elif dmg.has(k) and Clarity.informed:
+			# Vision r5: damage numbers only on Tab; the tiles show damage.
 			out.append("-%d %s" % [dmg[k], k])
 	# Big news first.
 	out.sort_custom(func(a, b): return ("DESTROYED" in a or "DOWN" in a) and not ("DESTROYED" in b or "DOWN" in b))
-	return "LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]
+	return ("LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
 
 
 # --- Incoming volley warning --------------------------------------------------------------
