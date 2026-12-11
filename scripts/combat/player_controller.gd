@@ -137,6 +137,10 @@ func _ready() -> void:
 	_crew_overlay.arena = arena
 	_crew_overlay.controller = self
 	layer.add_child(_crew_overlay)
+	var bw := preload("res://scripts/clarity/body_warn.gd").new()
+	bw.arena = arena
+	bw.controller = self
+	layer.add_child(bw)
 	_markers = preload("res://scripts/combat/markers.gd").new()
 	_markers.arena = arena
 	_markers.controller = self

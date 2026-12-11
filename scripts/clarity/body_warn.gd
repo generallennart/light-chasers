@@ -1,0 +1,181 @@
+extends Control
+## Nearest big body warning (vision 2026-12-11, space rescale: stars and
+## holes now fill the sky, so "how close am I to the thing that kills me"
+## must be readable at a glance). One line under the top of the screen:
+## the body's kind and name and the distance to the line that matters
+## (a star's corona, a hole's horizon, a world's surface). It only shows when
+## that line is near or you are closing on it, and it grows more urgent as
+## you get closer: CAUTION (yellow, dashed frame) then DANGER (orange, solid
+## frame, pulsing, "TURN AWAY"). Shape and words carry it, not colour alone.
+## A warning, not a goal: no waypoint, no arrow to follow.
+
+const SHOW_M := 3000.0       # show inside this many metres of the line
+const SHOW_S := 30.0         # ... or this many seconds at the closing speed
+const CAUTION_M := 1200.0
+const CAUTION_S := 15.0
+const DANGER_M := 300.0
+const DANGER_S := 6.0
+const ST := preload("res://scripts/galaxy/system_types.gd")
+
+var arena: Node
+var controller: Node
+var _t := 0.0
+var _scan := 0.0
+var _w := {}          # the current warning (see _pick), or empty
+var _prev_d := {}     # body key -> last distance (closing speed)
+var _prev_t := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	_scan -= delta
+	if _scan <= 0.0:
+		_scan = 0.2
+		_w = _pick()
+	queue_redraw()
+
+
+func _eye() -> Node:
+	var me: Dictionary = controller.my()
+	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	if s == null:
+		# Watching (dead or spectating): the ship nearest the camera.
+		var cam := get_viewport().get_camera_3d()
+		var bd := 400.0
+		if cam:
+			for id in arena.ships:
+				var o = arena.ships[id]
+				var dd: float = cam.global_position.distance_to(o.global_position)
+				if o.alive and dd < bd:
+					bd = dd
+					s = o
+	return s
+
+
+## The most urgent body near you: {kind, name, line, d, close, level, pos}.
+func _pick() -> Dictionary:
+	if arena == null or controller == null or arena.get("galaxy") == null or arena.galaxy.phenomena == null:
+		return {}
+	var ship = _eye()
+	if ship == null or not ship.alive:
+		return {}
+	var g = arena.galaxy
+	var pos: Vector3 = ship.global_position
+	var si: int = g.system_of(pos)
+	if si < 0:
+		return {}
+	var s: Dictionary = g.system(si)
+	var now := Time.get_ticks_msec() / 1000.0
+	var dt := maxf(now - _prev_t, 0.05)
+	_prev_t = now
+	var found: Array = []   # [key, kind, name, line word, distance, world pos, deadly]
+	var k := 0
+	for sp in g.phenomena.stars(s):
+		var st: Dictionary = sp[1]
+		var c: Vector3 = sp[0]
+		var d := pos.distance_to(c)
+		match str(st.kind):
+			"hole":
+				found.append(["h%d" % k, "BLACK HOLE", s.name, "horizon", d - float(st.kill), c, true])
+			"white_hole":
+				found.append(["w%d" % k, "WHITE HOLE", s.name, "edge", d - float(st.kill), c, true])
+			"gas":
+				found.append(["g%d" % k, "GAS GIANT", s.name, "clouds", d - float(st.r), c, false])
+			_:
+				# The corona kills; the heat band burns before it.
+				found.append(["s%d" % k, "STAR", s.name, "corona", d - float(st.kill), c, true])
+		k += 1
+	for h in g.phenomena.holes_cached(si):
+		var hp: Vector3 = h.pos
+		var dup := false
+		for e in found:
+			if (e[5] as Vector3).distance_to(hp) < 1.0:
+				dup = true
+		if not dup:
+			found.append(["b%d" % k, "BLACK HOLE", "small", "horizon", pos.distance_to(hp) - float(h.horizon), hp, true])
+			k += 1
+	var letter := 0
+	for p in s.planets:
+		letter += 1
+		var c: Vector3 = s.offset + (p[0] as Vector3)
+		var info: Dictionary = ST.PLANETS.get(str(p[3]), {})
+		var solid: bool = info.get("solid", true)
+		var nm: String = "%s %s" % [s.name, char(96 + mini(letter, 26))]
+		found.append(["p%d" % letter, str(info.get("name", "World")).to_upper(), nm, "surface" if solid else "clouds",
+			pos.distance_to(c) - float(p[1]), c, solid])
+	var best := {}
+	var best_score := INF
+	var seen := {}
+	for e in found:
+		var key: String = e[0]
+		var d: float = e[4]
+		seen[key] = d
+		var close := 0.0
+		if _prev_d.has(key):
+			close = (float(_prev_d[key]) - d) / dt   # m/s toward the line
+		var secs := d / close if close > 1.0 else INF
+		if d > SHOW_M and secs > SHOW_S:
+			continue
+		if not e[6] and d > CAUTION_M:
+			continue   # gas: only mention it close by (you can fly in)
+		var score := minf(d / CAUTION_M, secs / CAUTION_S)
+		if score < best_score:
+			best_score = score
+			var level := 0
+			if e[6] and (d < DANGER_M or secs < DANGER_S):
+				level = 2
+			elif d < CAUTION_M or secs < CAUTION_S:
+				level = 1 if e[6] else 0
+			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6]}
+	_prev_d = seen
+	return best
+
+
+func _dist(m: float) -> String:
+	if m < 0.0:
+		return "INSIDE"
+	if m >= 1000.0:
+		return "%.1f km" % (m / 1000.0)
+	return "%d m" % roundi(m)
+
+
+func _draw() -> void:
+	if _w.is_empty() or Clarity.map_open:
+		return
+	var f := ThemeDB.fallback_font
+	var lvl: int = _w.level
+	var col: Color = [Color(1, 1, 1, 0.85), Color("f0e442"), Color("ff9a1f")][lvl]
+	var d: float = _w.d
+	var text: String
+	if d < 0.0:
+		text = "%s: INSIDE THE %s" % [_w.kind, str(_w.line).to_upper()]
+	else:
+		text = "%s  %s:  %s %s" % [_w.kind, _w.name, str(_w.line), _dist(d)]
+	if lvl == 2 and d >= 0.0:
+		text += "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
+	var fs := 16 if lvl > 0 else 14
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var y := size.y * 0.13
+	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, y - fs - 6.0, w + 24.0, fs + 14.0)
+	for _i in 4:
+		if not Clarity.under_hud(box):
+			break
+		box.position.y += 30.0
+	Clarity.add_mark(box)
+	var pulse := 0.6 + 0.4 * sin(_t * 9.0) if lvl == 2 else 1.0
+	draw_rect(box, Color(0, 0, 0, 0.62))
+	if lvl == 1:
+		# Dashed frame: caution.
+		var x := box.position.x
+		while x < box.end.x:
+			draw_line(Vector2(x, box.position.y), Vector2(minf(x + 8.0, box.end.x), box.position.y), col, 2.0)
+			draw_line(Vector2(x, box.end.y), Vector2(minf(x + 8.0, box.end.x), box.end.y), col, 2.0)
+			x += 14.0
+	elif lvl == 2:
+		draw_rect(box, Color(col, pulse), false, 3.0)
+	draw_string(f, Vector2(box.position.x + 12.0, box.end.y - 9.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, maxf(pulse, 0.75)))
