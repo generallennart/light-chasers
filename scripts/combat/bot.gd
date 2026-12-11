@@ -4,9 +4,33 @@ class_name BotBrain
 
 const AIM_ERROR := 0.035
 const ENGAGE_RANGE := 480.0
+## Where bots like to fight (vision 2026-12-10: 150-200 m, ships read as
+## ships). Inside the band they hold; outside it they close or open calmly.
+## Vision 2026-12-10 (provisional): measured in ship LENGTHS, so a corvette
+## duel is ~60-120 m and big ships stand further off. preferred_range().
+const PREFERRED_LENGTHS := 3.5
+const PREFERRED_MIN := 50.0
+const PREFERRED_MAX := 400.0
+const BAND_SHARE := 0.18
+## Flight School pirates stand this far off (fewer hits on a new player).
+const TUTORIAL_RANGE := 200.0
+## How fast bot stick inputs follow what they want (1/s): a competent pilot
+## eases in and out, never snaps (G: "turned strangely", "scuffed").
+const STICK_EASE := 3.0
+## A new best side must beat the current one by this much before a bot
+## swings to it (no pointless turns).
+const SIDE_STICKY := 1.6
 ## Galaxy matches: bots only notice enemies this close (a test arena has no
 ## limit). Their strategy (scripts/match) moves them between fights.
 const NOTICE_RANGE := 1500.0
+## Kinds of fights (G 2026-12-10 21:37): the side that sees it is losing
+## tries to flee; the chaser then shoots for thrusters (and jump drives).
+## PROVISIONAL knobs. A bot flees when its hull is below FLEE_HEALTH and the
+## enemy clearly outguns or outlasts it, or when it has no working guns.
+const FLEE_HEALTH := 0.45
+const FLEE_GUN_SHARE := 0.6      # my firepower below this share of theirs
+const FLEE_HULL_GAP := 0.2       # or my hull this far below theirs
+const FLEE_SAFE := 1100.0        # far enough: stop fleeing, think again
 
 
 static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
@@ -35,6 +59,15 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_module = _pick_tile(target)
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
+	# A chaser declares thrusters (or the jump drive) on a fleeing target.
+	if seat == "helm" and not arena._has_human(ship.ship_id) and is_fleeing(target, arena):
+		var tm: int = ship.target_module
+		if tm < 0 or tm >= target.types.size() or not Defs.family(target.types[tm]) in ["thruster", "jump"]:
+			var tt := _pick_tile(target, ["thruster", "jump"])
+			if tt >= 0:
+				ship.target_module = tt
+	if seat == "helm" and _wants_flee(ship, target, dist, arena):
+		return _flee(ship, target, to)
 	if seat == "helm":
 		# Point the nose where the target will be, so forward pilot guns lead
 		# their shot like a decent human pilot would.
@@ -46,24 +79,27 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# preferred-spot autopilot a human sets.
 		var side := _best_side(ship)
 		var face: Vector3 = Basis(Vector3.UP, atan2(-side.x, -side.z)).inverse() * local
-		var turn := Vector3(clampf(face.y * 3.0, -1, 1), clampf(-face.x * 3.0, -1, 1), 0.0)
-		if face.z > 0.0:  # Target behind that side: swing round.
+		var turn := Vector3(clampf(face.y * 1.6, -1, 1), clampf(-face.x * 1.6, -1, 1), 0.0)
+		if face.z > 0.0:  # Target behind that side: swing round, the short way.
 			turn.y = 1.0 if face.x <= 0.0 else -1.0
 		var move := Vector3.ZERO
 		var flat := Vector3(local.x, 0.0, local.z).normalized()
-		if dist > 140.0 * Unit.CELL / 3.0:   # hold distances scale with the grid (rescale-2m)
-			move = flat
-		elif dist < 60.0 * Unit.CELL / 3.0:
-			move = -flat * 0.6
-		# Strafe in a slow weave so fights are not static; when a shield arc
-		# faces us, circle round to its open side instead (what a human does).
+		# Close or open the range smoothly toward the preferred band.
+		var pref := preferred_range(ship, target)
+		var band := pref * BAND_SHARE
+		var err := dist - pref
+		if absf(err) > band:
+			move = flat * clampf((absf(err) - band) / maxf(band * 2.0, 20.0), 0.0, 1.0) * signf(err) * (1.0 if err > 0.0 else 0.6)
+		# Circle the target at a steady pace (one direction per ship, changing
+		# rarely), like a pilot working an angle; harder while a shield faces us.
 		var round_dir := Vector3(-flat.z, 0.0, flat.x)
-		if target.has_method("shield_arc_for") and target.shield_arc_for(ship.global_position, 0.2) >= 0:
-			if not ship.has_meta("bot_orbit"):
-				ship.set_meta("bot_orbit", 1.0 if ship.ship_id % 2 == 0 else -1.0)
-			move = move * 0.5 + round_dir * float(ship.get_meta("bot_orbit"))
-		else:
-			move += round_dir * sin(Time.get_ticks_msec() / 1400.0 + ship.ship_id) * 0.6
+		if not ship.has_meta("bot_orbit"):
+			ship.set_meta("bot_orbit", 1.0 if ship.ship_id % 2 == 0 else -1.0)
+		var orbit := float(ship.get_meta("bot_orbit"))
+		if randf() < 0.0015:   # ~ every 10-15 s at 60 Hz: change the circling way
+			ship.set_meta("bot_orbit", -orbit)
+		var shielded: bool = target.has_method("shield_arc_for") and target.shield_arc_for(ship.global_position, 0.2) >= 0
+		move += round_dir * orbit * (0.8 if shielded else 0.35)
 		# Steer around asteroids ahead.
 		for rk in arena.rocks_near(ship.global_position):
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
@@ -72,6 +108,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				turn.x = -0.5 if rel.y > 0.0 else 0.5
 				move.z = 0.3
 				break
+		# Ease the sticks: no snaps, no jitter.
+		var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
+		var pm: Vector3 = ship.get_meta("bot_move", move)
+		var pt: Vector3 = ship.get_meta("bot_turn", turn)
+		move = pm.lerp(move, k)
+		turn = pt.lerp(turn, k * 1.5)
+		ship.set_meta("bot_move", move)
+		ship.set_meta("bot_turn", turn)
 		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE and _clear_shot(ship, seat, -ship.global_basis.z))}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
@@ -81,7 +125,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
-	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE and _clear_shot(ship, seat, aim))}
+	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
+	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
+	return {"aim": aim, "volley": _volley(ship, seat, dist < ENGAGE_RANGE and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel}
 
 
 ## Bots hold fire when the line would hit an ally or none of the seat's guns
@@ -134,8 +180,9 @@ static func _best_side(ship: Node) -> Vector3:
 		if ship.cooldown[i] <= 1.0 and ShipSystems.shots_left(ship, i).x > 0:
 			v *= 2.0
 		score[k] = score.get(k, 0.0) + v
-	var best := Vector3(0, 0, -1)
-	var best_v: float = score.get(best, 0.0) * 1.15  # Ties: keep the nose.
+	# Keep the side we show unless another is clearly better (SIDE_STICKY).
+	var best: Vector3 = ship.get_meta(key, Vector3(0, 0, -1))
+	var best_v: float = score.get(best, 0.0) * SIDE_STICKY
 	for k in score:
 		if score[k] > best_v:
 			best_v = score[k]
@@ -145,10 +192,19 @@ static func _best_side(ship: Node) -> Vector3:
 	return best
 
 
-static func _pick_tile(target: Node) -> int:
+## Where a bot likes to fight a target: a few lengths of the bigger ship.
+## Clarity's lock camera uses the same number (knob agreed with clarity).
+static func preferred_range(ship: Node, target: Node) -> float:
+	if ship.has_meta("tutorial_pirate"):
+		return TUTORIAL_RANGE   # Flight School: pirates keep a gentle distance
+	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
+	return clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
+
+
+static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:
 	var options := []
 	for i in target.types.size():
-		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]:
+		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in families:
 			options.append(i)
 	return options.pick_random() if options else -1
 
@@ -179,3 +235,90 @@ static func _weapon_for(ship: Node, seat: String) -> String:
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
 			return Defs.MODULES[ship.types[i]].weapon
 	return "laser"
+
+
+## Damage per second of a ship's working guns (point defence left out).
+static func firepower(ship: Node) -> float:
+	var v := 0.0
+	for i in ship.types.size():
+		var md: Dictionary = Defs.MODULES[ship.types[i]]
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
+			continue
+		var w: Dictionary = Defs.WEAPONS[md.weapon]
+		v += float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+	return v
+
+
+## True while a ship's bot pilot is running from a fight (other bots read it
+## to go for the runner's thrusters).
+static func is_fleeing(ship: Node, _arena: Node) -> bool:
+	return ship.get_meta("bot_flee", false)
+
+
+static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> bool:
+	if ship.has_meta("tutorial_pirate") or ship.has_meta("tutorial_safe") or arena._has_human(ship.ship_id):
+		return false
+	if not ship.has_family("thruster"):
+		return false   # bases and buoys can't run
+	if ship.get_meta("bot_flee", false):
+		# Safe and armed again (crew fixed the guns): think again. A ship
+		# with no working guns stays away.
+		if not target.alive or (dist > FLEE_SAFE and firepower(ship) > 0.0):
+			ship.set_meta("bot_flee", false)
+		return ship.get_meta("bot_flee", false)
+	var mine := firepower(ship)
+	var theirs := firepower(target)
+	var hull: float = ship.health_fraction()
+	# Every bot pilot has its own nerve (vision: players can't count on the
+	# moment): +-0.12 around FLEE_HEALTH, fixed per ship.
+	var nerve: float = FLEE_HEALTH + (float((ship.ship_id * 7919) % 25) / 100.0 - 0.12)
+	var flee: bool = (mine <= 0.0 and theirs > 0.0) or (hull < nerve and theirs > 0.0 and (mine < theirs * FLEE_GUN_SHARE or hull < target.health_fraction() - FLEE_HULL_GAP))
+	if flee:
+		ship.set_meta("bot_flee", true)
+		arena.log_event("flee", {"ship": ship.display_name(), "hull": snappedf(hull, 0.01), "guns": snappedf(mine, 0.1), "vs": snappedf(theirs, 0.1)})
+	return flee
+
+
+## Run: tail to the enemy, full thrust, swing a little so shots must lead.
+## Rear guns (gunner seats) keep shooting; the pilot doesn't.
+static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
+	if to.length() > FLEE_SAFE:
+		return {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": ship.get_meta("bot_volley_helm", 0)}
+	# Run toward help when an ally is near (and not past the chaser),
+	# otherwise straight away from the chaser.
+	var run_dir: Vector3 = -to.normalized()
+	var arena = Gunnery.arena
+	if arena:
+		var best_d := 2000.0
+		for id in arena.ships:
+			var a = arena.ships[id]
+			if a == ship or not a.alive or a.team != ship.team:
+				continue
+			var rel: Vector3 = a.global_position - ship.global_position
+			if rel.length() < best_d and rel.normalized().dot(to.normalized()) < 0.3:
+				best_d = rel.length()
+				run_dir = rel.normalized()
+	var away: Vector3 = (ship.global_basis.inverse() * run_dir).normalized()
+	var turn := Vector3(clampf(away.y * 1.6, -1, 1), clampf(-away.x * 1.6, -1, 1), 0.0)
+	if away.z > 0.0:
+		turn.y = 1.0 if away.x <= 0.0 else -1.0
+	# A runner with a jump drive starts an emergency jump (galaxy only; the
+	# chaser stops it by hitting the drive or holding on with hook/tractor).
+	var ej: int = ship.get_meta("bot_ejump", 0)
+	if ship.jump_charge <= 0.0 and Gunnery.arena and Gunnery.arena.get("galaxy") != null:
+		var t_try: float = ship.get_meta("bot_ej_try", -100.0)
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - t_try > 6.0:
+			ship.set_meta("bot_ej_try", now)
+			ej += 1
+			ship.set_meta("bot_ejump", ej)
+	var move := Vector3(0.0, 0.0, -1.0)
+	move.x = sin(Time.get_ticks_msec() / 1000.0 * 0.7 + ship.ship_id) * 0.35
+	var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
+	var pm: Vector3 = ship.get_meta("bot_move", move)
+	var pt: Vector3 = ship.get_meta("bot_turn", turn)
+	move = pm.lerp(move, k)
+	turn = pt.lerp(turn, k * 1.5)
+	ship.set_meta("bot_move", move)
+	ship.set_meta("bot_turn", turn)
+	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej}

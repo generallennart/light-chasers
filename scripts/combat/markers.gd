@@ -58,7 +58,9 @@ func _draw() -> void:
 		# Short labels for everyone, full numbers for the locked target.
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
-			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
+			label = "TARGET %s  %dm" % [s.design.name, roundi(dist)]
+			if Clarity.informed:   # health numbers only on Tab (G)
+				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
@@ -171,10 +173,16 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if not free:
 			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)
+		draw_string_outline(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		return
+	# Every mark is drawn twice: a dark under-stroke, then the colour, so it
+	# reads on a white or orange star disc as well as on black space.
+	var dark := Color(0, 0, 0, 0.75)
 	if diamond:
-		draw_polyline(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)]), col, 2.0)
+		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
+		draw_polyline(dia, dark, 4.5)
+		draw_polyline(dia, col, 2.0)
 	elif friendly and not locked:
 		# Rounded corners, same footprint as the square brackets.
 		var k := r * 0.4
@@ -182,16 +190,21 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			for cy in [-1, 1]:
 				var cc := p + Vector2(cx * (r - k), cy * (r - k))
 				var a := Vector2(cx, cy).angle()
+				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, dark, 4.5)
 				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, col, 2.0)
 	else:
 		var k := r * 0.4
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
+				draw_line(corner, corner - Vector2(cx * k, 0), dark, 4.5 if not locked else 6.0)
+				draw_line(corner, corner - Vector2(0, cy * k), dark, 4.5 if not locked else 6.0)
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
 	if not Clarity.under_hud(Rect2(p + Vector2(-r, -r - 19), Vector2(lw, 16))):
+		draw_string_outline(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)

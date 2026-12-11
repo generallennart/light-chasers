@@ -235,6 +235,10 @@ func _run() -> void:
 			await tap(KEY_2)
 			await wait(1.5)
 			await gunner()
+		"gunner_pov":
+			arena.request_seat(ship().ship_id, "gun1")
+			await wait(1.5)
+			await gunner_pov()
 	print("PLAYTEST DONE ", JSON.stringify(results))
 	get_tree().quit(0)
 
@@ -354,9 +358,17 @@ func fight(nolock: bool) -> void:
 	var seen := 0
 	var frames_n := 0
 	var t0 := Time.get_ticks_msec()
+	# Game seconds (--pt-secs=N, default 40): with --fixed-fps and
+	# --write-movie the clip then really holds N seconds of fight.
+	var secs := 40.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pt-secs="):
+			secs = float(a.trim_prefix("--pt-secs="))
+	var game_t := 0.0
 	key(KEY_D, true)
-	while (Time.get_ticks_msec() - t0) < 40000:
+	while game_t < secs:
 		await get_tree().physics_frame
+		game_t += 1.0 / Engine.physics_ticks_per_second
 		if not is_instance_valid(t) or not t.alive:
 			break
 		frames_n += 1
@@ -380,6 +392,10 @@ func fight(nolock: bool) -> void:
 		if (Time.get_ticks_msec() - t0) > 20000 and (Time.get_ticks_msec() - t0) < 20100:
 			await shot("fight")
 	key(KEY_D, false)
+	# A kill ends the fight but not the clip: 5 s more show the ship die.
+	if not is_instance_valid(t) or not t.alive:
+		for k in 5 * Engine.physics_ticks_per_second:
+			await get_tree().physics_frame
 	report("fight_nolock" if nolock else "fight", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead",
 		"damage": roundi(dealt), "killed": not is_instance_valid(t) or not t.alive, "volleys": volleys,
 		"target_on_screen": snappedf(float(seen) / maxf(frames_n, 1), 0.01), "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
@@ -456,6 +472,71 @@ func gunner() -> void:
 			volleys += 1
 	report("gunner", {"vs": t.display_name() if is_instance_valid(t) else "dead", "damage": roundi(dealt), "volleys": volleys,
 		"hover_on_tile": hovered_ok, "first_shot_s": first, "killed": not is_instance_valid(t) or not t.alive})
+
+
+## A gunner in the view over the gun (G 21:37: aim freely, click to fire):
+## moves the mouse toward the lead point on the enemy reactor like a hand
+## (at most 8 px a frame), clicks when the volley is ready and the aim is
+## close. Game time (--pt-secs, default 40), 5 s more after a kill.
+func gunner_pov() -> void:
+	var s = ship()
+	Clarity.gun_pov = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await wait(1.0)
+	var seat: String = me().get("seat", "")
+	print("[playtest] gunner_pov seat %s" % seat)
+	var t = arena.ships.get(s.target_id)
+	if t == null or not t.alive:
+		for id in arena.ships:
+			if arena.ships[id].team != s.team and arena.ships[id].alive:
+				t = arena.ships[id]
+	if t == null:
+		report("gunner_pov", {"error": "no enemy"})
+		return
+	var secs := 40.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pt-secs="):
+			secs = float(a.trim_prefix("--pt-secs="))
+	var speed := 0.0
+	for i in s.types.size():
+		if s.seat_of[i] == seat and Defs.MODULES[s.types[i]].has("weapon"):
+			speed = Clarity.speed(Defs.WEAPONS[Defs.MODULES[s.types[i]].weapon])
+			break
+	var game_t := 0.0
+	var volleys := 0
+	var dealt := 0.0
+	var prev_hp := hp_sum(t)
+	var sens: float = ctl().AIM_SENS
+	while game_t < secs:
+		await get_tree().physics_frame
+		game_t += 1.0 / Engine.physics_ticks_per_second
+		if not is_instance_valid(t) or not t.alive or not is_instance_valid(s) or not s.alive:
+			break   # (our own ship can die too: the clip then shows it)
+		var now_hp := hp_sum(t)
+		dealt += maxf(0.0, prev_hp - now_hp)
+		prev_hp = now_hp
+		var r: int = t.types.find("reactor")
+		var m: int = r if r >= 0 and t.hp[r] > 0.0 else t.hp.find(t.hp.max())
+		var aim_p: Vector3 = t.global_transform * t.cell_pos(m)
+		var turret: Vector3 = ctl()._turret_pos(s, seat)
+		if speed > 0.0:
+			aim_p += (t.velocity - s.velocity) * (turret.distance_to(aim_p) / speed)
+		var ld: Vector3 = (s.global_basis.inverse() * (aim_p - turret)).normalized()
+		var want_yaw := atan2(-ld.x, -ld.z)
+		var want_pitch := asin(clampf(ld.y, -1.0, 1.0))
+		var dy := wrapf(want_yaw - ctl()._aim_yaw, -PI, PI)
+		var dp: float = want_pitch - ctl()._aim_pitch
+		var e := InputEventMouseMotion.new()
+		e.relative = Vector2(-dy / sens, -dp / sens).limit_length(8.0)
+		Input.parse_input_event(e)
+		if s.seat_full_charge(seat) >= 1.0 and absf(dy) + absf(dp) < 0.03:
+			await click(MOUSE_BUTTON_LEFT)
+			volleys += 1
+	if not is_instance_valid(t) or not t.alive or not is_instance_valid(s) or not s.alive:
+		for k in 5 * Engine.physics_ticks_per_second:
+			await get_tree().physics_frame
+	report("gunner_pov", {"vs": t.display_name() if is_instance_valid(t) else "dead", "damage": roundi(dealt),
+		"volleys": volleys, "killed": not is_instance_valid(t) or not t.alive})
 
 
 func click_here(button: MouseButton) -> void:

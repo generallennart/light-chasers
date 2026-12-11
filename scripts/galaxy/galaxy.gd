@@ -1499,6 +1499,7 @@ func _declutter_labels() -> void:
 			var n: Node = stack.pop_back()
 			if n is Label3D:
 				found.append(n)
+				Clarity.style_world_label(n)   # readable on bright star discs
 			stack.append_array(n.get_children())
 		_label_cache[view_system] = found
 	var vs := get_viewport().get_visible_rect().size
@@ -1520,7 +1521,7 @@ func _declutter_labels() -> void:
 	var kept: Array[Rect2] = []
 	for it in items:
 		var r: Rect2 = it[2]
-		var clash: bool = Clarity.under_hud(r)
+		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
 		for o in kept:
 			if o.intersects(r):
 				clash = true

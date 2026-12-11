@@ -47,6 +47,58 @@ const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-che
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
+## Render layer only the main view draws (target cards leave it out): shot
+## tracer ribbons, which the cards don't need since bolts streak there.
+const LAYER_FAR := 1 << 11
+## Hit confirm / got-hit cues on/off (provisional knob).
+static var knob_range_fx := true
+## Seconds left on the hit confirm (your volley landed) and on the "you were
+## hit" cue; markers / pilot camera read them.
+static var hit_confirm := 0.0
+static var hit_confirm_broke := false
+static var got_hit := 0.0
+static var got_hit_dir := Vector3.ZERO
+## Your ship's misses: [ship_id, local point of the closest pass, seconds left].
+static var misses: Array = []
+## Screen rects of this frame's combat marks (target bracket + its label,
+## enemy marks). World labels (phenomena, fields) give way to them: in a
+## fight "TARGET Ranger" must never sit under "COMPANION STAR" (G r10 clip).
+static var _marks: Array[Rect2] = []
+static var _marks_prev: Array[Rect2] = []   # last frame's: whoever draws first still sees them
+static var _marks_frame := -10
+
+
+static func add_mark(r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _marks_frame:
+		_marks_prev.clear()
+		if f - _marks_frame == 1:
+			_marks_prev.append_array(_marks)
+		_marks.clear()
+		_marks_frame = f
+	_marks.append(r)
+
+
+static func under_marks(r: Rect2) -> bool:
+	var age := Engine.get_process_frames() - _marks_frame
+	if age > 2:
+		return false
+	for b in _marks:
+		if b.intersects(r):
+			return true
+	for b in _marks_prev:
+		if b.intersects(r):
+			return true
+	return false
+
+
+## World labels (Label3D: gates, fields, stations) get a dark outline so
+## they read on a white or orange star disc (space rescale: stars fill the
+## view now). Called once per label.
+static func style_world_label(l: Label3D) -> void:
+	if l.outline_size < 8:
+		l.outline_size = 10
+		l.outline_modulate = Color(0, 0, 0, 0.85)
 ## Size of shots and hit effects in metres per "unit": ships grew 3x with
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0
@@ -116,8 +168,8 @@ static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,
 ## hints fade once learned). F1 brings them back (reset to 0).
 static var hint_t := 0.0
-const HINT_SHOW := 75.0
-const HINT_FADE := 20.0
+const HINT_SHOW := 12.0   # s of actually flying (keys held) before the rows fade
+const HINT_FADE := 4.0
 
 
 ## HUD knobs. G answered 2026-12-09: focused HUD with Tab for extra info
@@ -179,7 +231,11 @@ static func speed(w: Dictionary) -> float:
 ## The layout in use: AUTO resolves to SIMPLE or BATTLE.
 ## Gunner view (G 2026-12-09, Q30 prototype): Z at a gun swaps the big
 ## target window for a view from just over the gun, looking where it points.
-static var gun_pov := false
+## G 2026-12-10 asked for exactly this as a free-aim mode ("see from the pov
+## of the gun and just aim freely and shoot"); it is the default at a gun
+## (provisional, our call: a newcomer moves the mouse and the gun turns),
+## Z still swaps to the window. gun_sight.gd draws its crosshair and cone.
+static var gun_pov := true
 ## Set by the controller: you sit at a gun (any seat but the helm).
 static var at_gun := false
 
@@ -282,6 +338,8 @@ static func part_name(type: String) -> String:
 	if _builder_names == null:
 		var bs = load("res://scripts/builder/ship_builder.gd")
 		_builder_names = bs.get_script_constant_map().get("PART_NAMES", {}) if bs else {}
+	if type == "helm":
+		return "Cockpit"   # player text says COCKPIT (vision naming call, 2026-12-10 21:00)
 	if type in _builder_names:
 		var n: String = _builder_names[type]
 		var cut := n.find(" (")
