@@ -75,6 +75,11 @@ func _run() -> void:
 	var inward: Vector3 = (c - jp).normalized()
 	var p1: Vector3 = jp + inward * 850.0
 	var a := await _spawn("Lancer", p1)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--scale-clip="):
+			await _clip(a, p1, c, st, float(arg.trim_prefix("--scale-clip=")))
+			get_tree().quit(0)
+			return
 	await _shot("gate", p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
 	# 2. A Corvette beside the star: just outside the heat band.
 	var side := Vector3(1, 0, 0.3).normalized()
@@ -85,3 +90,38 @@ func _run() -> void:
 	var b := await _spawn("Lancer", p3 - side * 400.0, 2)
 	await _shot("duel", p3 + side * 110.0 + Vector3(0, 30, 0), c, [[a, p3, c], [b, p3 - side * 400.0, p3]])
 	get_tree().quit(0)
+
+
+## Motion clip (vision: scale is felt in motion): the Lancer flies from the
+## arrival gate toward the body and stops just outside its heat band (holes:
+## 2.2 horizons), the chase camera behind it; a readout gives the distance to
+## the surface. Record with --write-movie OUT.avi --fixed-fps 30.
+func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float) -> void:
+	var hole: bool = str(st.get("kind", "")) in ["hole", "white_hole"]
+	var stop_r: float = float(st.kill) * 2.2 if hole else float(st.heat) + 500.0
+	var dir: Vector3 = (c - from).normalized()
+	var off: Vector3 = dir.cross(Vector3.UP).normalized() * float(st.r) * 0.35   # pass beside, not into the centre
+	var to: Vector3 = c - dir * stop_r + off
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 22)
+	lbl.position = Vector2(24, 660)
+	var cl := CanvasLayer.new()
+	cl.layer = 100
+	cl.add_child(lbl)
+	add_child(cl)
+	var frames := int(secs * 30.0)
+	for f in frames:
+		var k: float = float(f) / float(frames - 1)
+		var e: float = 1.0 - pow(1.0 - k, 2.2)   # fast cruise, easing in at the end
+		var p: Vector3 = from.lerp(to, e)
+		var fwd: Vector3 = (to - p).normalized() if k < 0.999 else dir
+		_hold(a, p, p + fwd * 1000.0)
+		var sway: Vector3 = Vector3(0, sin(k * 5.0) * 4.0, 0)
+		_cam.global_position = p - fwd * 75.0 + Vector3(0, 20, 0) + sway
+		_cam.look_at(p + fwd * 400.0, Vector3.UP)
+		var surf: float = p.distance_to(c) - (float(st.kill) if hole else float(st.r))
+		lbl.text = "%s  %.1f km   ship 20 m" % ["Horizon" if hole else "Star surface", surf / 1000.0]
+		for n in get_tree().root.find_children("*", "Label", true, false):
+			if n != lbl and (n as Label).text.begins_with("YOUR SHIP"):
+				n.visible = false
+		await get_tree().process_frame
