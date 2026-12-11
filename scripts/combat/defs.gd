@@ -309,11 +309,11 @@ const WEAPONS := {
 		"hp": 6.0, "mag": 3, "arc": 70.0, "pierce": 0, "launch": 0.3, "ignite": 0.18, "accel": 150.0, "look": "missile", "color": Color("ffab40")},
 	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 110.0,
 		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.4, "hp": 10.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.25, "ignite": 0.28, "accel": 110.0, "look": "missile", "color": Color("ffab40")},
+		"homing": 1.4, "hp": 20.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.25, "ignite": 0.28, "accel": 110.0, "look": "missile", "color": Color("ffab40")},
 	# Missile rack: a salvo of three that saturates point defence.
 	"rocket_m": {"type": Dmg.ROCKET, "damage": 100.0, "burst": 3, "burst_gap": 0.22, "speed": 120.0,
 		"charge": 8.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 2.0,
-		"homing": 1.8, "hp": 6.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.3, "ignite": 0.22, "accel": 130.0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
+		"homing": 1.8, "hp": 14.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.3, "ignite": 0.22, "accel": 130.0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
 	# Heavy HE missile (Cosmoteer HE: 15000 dmg, 4 m blast): slow and tough.
 	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 80.0,
 		"charge": 11.0, "range": 1000.0, "fuel": 4.0, "dmg_vs_shield": 1.0, "splash": 3.0,
@@ -534,6 +534,10 @@ const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5
 const REACTOR_BLAST_DAMAGE := 150.0
+## A dying reactor's blast outside the hull (PROVISIONAL): metres of reach
+## and damage at the centre, both scaled by the reactor's blast_damage.
+const DEATH_BLAST_REACH := 22.0
+const DEATH_BLAST_DAMAGE := 120.0
 const PD_COOLDOWN := 0.35
 const PD_DAMAGE := 4.0
 ## Piercing: armour uses up this many of a shot's pierce; a shot never deals
