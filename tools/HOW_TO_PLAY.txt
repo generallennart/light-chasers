@@ -6,6 +6,22 @@ LIGHT CHASERS
    scenario (walk, repair, fight fires, power, fly, trade, jump, fight).
    Every way to play is a button in that menu, each with a short explanation.
 
+NEW IN v0.15
+- Space is to scale: stars and black holes are now at least 10x bigger than
+  ships. A warning card names any star, hole or planet you are closing on.
+- Combat look: impact flashes, comet-tail bolts, thruster puffs, MISS marks,
+  ships breaking up in a wave; tighter lock-on framing and a gun view (Z).
+- Fights are closer (about 2 ship lengths). Losing bots flee. New grapple hook
+  and tractor beam (Wasp, Vanguard), flak, knockback, reactor blasts.
+- EMERGENCY JUMP (J): hold still 25 s, then you jump out of the system.
+- Spare ships wait in your base hangar. Lost parts cannot be rebuilt in the
+  middle of a fight (20 s of calm first).
+- Galaxy finds: derelicts, caches and half ships to salvage; survey contracts.
+- BUILD SCHOOL: the ship builder now teaches itself on first open, and marks
+  each problem on the ship with a Fix button.
+- Join a ship on foot as crew; an arrow points to the next useful job.
+- Graphics setting High / Medium / Low in Settings (Low for older laptops).
+
 NEW IN v0.14
 - FLIGHT SCHOOL: the playable tutorial, in five short acts.
 - A varied galaxy: 35 kinds of system with danger levels 1-5 (stars, giants,
