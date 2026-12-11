@@ -72,20 +72,27 @@ void fragment() {
 	float near = 1.0 - smoothstep(rad * 0.04, rad * 0.9, dist);
 	float fine = 0.0;
 	if (near > 0.01) {
-		float g3 = cells(q * 5.0 + wq * 3.0 - vec3(t * 4.0));
+		float g3 = cells(q * 5.0 + wq * 3.0 - vec3(t * 9.0, t * 4.0, t * 6.0));
 		float g4 = cells(q * 17.0 + vec3(t * 6.0, 0.0, -t * 5.0));
-		float fil = n3(q * 40.0 + t * 8.0);
+		float fil = n3(q * 40.0 + vec3(t * 20.0, -t * 14.0, t * 9.0));
 		fine = ((1.0 - smoothstep(0.1, 0.9, g3)) * 0.6 + (1.0 - smoothstep(0.2, 0.8, g4)) * 0.4 - 0.5) * 0.9
 			- smoothstep(0.6, 0.9, g3) * 0.35 + (fil - 0.5) * 0.25;
 		fine *= near;
 	}
-	float lum = brightness * limb * (0.74 + 0.24 * boil * gran - 0.28 * boil * lanes + 0.2 * (large - 0.5) + fac + 0.45 * flare + fine * boil * 0.7);
+	// Up close the eye stops down: the wall of fire dims and its contrast
+	// rises, so it never blows out to flat white and a ship in front of it
+	// (and its markers) still reads (vision: heat-band frames).
+	float close = 1.0 - smoothstep(rad * 0.08, rad * 0.7, dist);
+	float lum = brightness * limb * (0.74 + 0.24 * boil * gran - 0.28 * boil * lanes + 0.2 * (large - 0.5) + fac + 0.45 * flare + fine * boil * (0.7 + 0.6 * close));
+	lum *= 1.0 - 0.3 * close;
 	lum *= 1.0 - 0.45 * pen - 0.4 * um;
 	vec3 col = tint * lum;
 	// Darker plasma is cooler and redder: lanes and spots burn orange, not
 	// grey, so even a white star reads as fire up close.
 	float dark = clamp(1.0 - lum / max(brightness * 0.95, 0.01), 0.0, 1.0);
 	col *= mix(vec3(1.0), vec3(1.0, 0.58, 0.3), dark * 0.95);
+	// Up close the lanes glow deep orange instead of going brown.
+	col += tint * vec3(0.34, 0.1, 0.0) * dark * close * brightness;
 	col = mix(col, col * vec3(1.0, 0.75, 0.55), (1.0 - mu) * 0.5);   // warmer rim
 	ALBEDO = col;
 }

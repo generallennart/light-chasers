@@ -101,7 +101,14 @@ static func centre(s: Dictionary) -> Node3D:
 				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit)
 				(bh.get_node("HoleWatch") as HoleWatch).sys = s   # devourers grow (HoleWatch.growth_fn)
 				root.add_child(bh)
-			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
+			# Sits on the rim of the point of no return and only shows when
+			# you are near enough for it to matter (galaxy QA: it floated
+			# over the hole from everywhere).
+			var pnr := label("POINT OF NO RETURN", Vector3(0, float(st.kill) * 1.08, 0), Color(0.95, 0.95, 1.0))
+			pnr.visibility_range_end = float(st.kill) * 9.0
+			pnr.visibility_range_end_margin = float(st.kill) * 2.0
+			pnr.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			root.add_child(pnr)
 			if "jets" in t.effects:
 				# Relativistic jets out of the disc's poles (set_jets aims them
 				# and the disc every frame from the precession).
@@ -298,6 +305,10 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	mi.scale = Vector3.ONE * reach * mass
 	mi.extra_cull_margin = reach * mass
 	n.add_child(mi)
+	if not white:
+		# Rubble falling in (one MultiMesh, orbits in its shader): child of
+		# the quad so it shares the disc's spin axis and size.
+		mi.add_child(hole_debris(isco(chi) / reach, d_out / reach, reach * mass, seed))
 	if not white:
 		var hw := HoleWatch.make(kill, chi)
 		hw.look = mi
@@ -570,7 +581,17 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		act.scale = Vector3.ONE * r
 		n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
-	n.add_child(glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7))
+	var halo := glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7)
+	# Up at the heat band the halo would lay a flat white veil over the
+	# whole surface (vision): it fades as you close in, the surface stays.
+	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
+	n.add_child(halo)
+	# Scale cues (vision rule 1): drifting rubble round the star, from
+	# ship-sized to hill-sized. Seen against the disc they slide past with
+	# parallax as you move, so the star reads as huge and far, not a
+	# lamp next to the ship.
+	if r > 4000.0 and not sys.is_empty():   # system stars only, not small companions
+		n.add_child(scale_specks(r, seed_of(r)))
 	if float(st.heat) > float(st.kill):
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
@@ -682,6 +703,88 @@ static func _strange_star(n: Node3D, body: MeshInstance3D, st: Dictionary, col: 
 
 
 const LENS := preload("res://assets/shaders/lens_warp.gdshader")
+static var _speck_mesh: Mesh
+static var _speck_mat: StandardMaterial3D
+
+
+const HOLE_DEBRIS := preload("res://assets/shaders/hole_debris.gdshader")
+
+
+## Lumps 10-90 m spiralling from the disc edge (r_out) to its inner edge
+## (r_in), in the hole quad's local units (unit = `metres` m).
+static func hole_debris(r_in: float, r_out: float, metres: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 77
+	var count := 70 if Quality.low() else 170
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _speck_mesh
+	mm.instance_count = count
+	for i in count:
+		mm.set_instance_transform(i, Transform3D.IDENTITY)   # the shader places it
+		var size := lerpf(10.0, 90.0, pow(rng.randf(), 2.5)) / metres
+		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randfn() * 0.025, size))
+	mm.custom_aabb = AABB(Vector3.ONE * -r_out * 1.1, Vector3.ONE * r_out * 2.2)
+	var m := ShaderMaterial.new()
+	m.shader = HOLE_DEBRIS
+	m.set_shader_parameter("r_in", r_in)
+	m.set_shader_parameter("r_out", r_out)
+	m.set_shader_parameter("spin_k", 1.1)
+	m.set_shader_parameter("rate", 1.0 / 240.0)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Debris"
+	mmi.multimesh = mm
+	mmi.material_override = m
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mmi
+
+
+static func seed_of(r: float) -> int:
+	return int(fmod(r * 7.31, 100000.0))
+
+
+## Rubble drifting round a body of radius r (scale cue): dark lumps 6-70 m
+## in a shell from just off the surface to 2.6 r, densest near the heat band.
+## One MultiMesh, one draw call; unshaded so they read as silhouettes on the
+## disc and vanish into black space.
+static func _lump_mesh() -> void:
+	if _speck_mesh == null:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 1.6
+		sm.radial_segments = 7
+		sm.rings = 4
+		_speck_mesh = sm
+		_speck_mat = StandardMaterial3D.new()
+		_speck_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_speck_mat.albedo_color = Color(0.05, 0.035, 0.03)
+		_speck_mat.disable_fog = true
+
+
+static func scale_specks(r: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var count := 220 if Quality.low() else 520
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _speck_mesh
+	mm.instance_count = count
+	for i in count:
+		var dir := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
+		var dist := r * (1.08 + 1.5 * pow(rng.randf(), 1.8))
+		var size := lerpf(6.0, 70.0, pow(rng.randf(), 3.0))
+		var b := Basis(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf() * TAU)
+		b = b.scaled(Vector3(size * rng.randf_range(0.6, 1.4), size * rng.randf_range(0.5, 1.0), size))
+		mm.set_instance_transform(i, Transform3D(b, dir * dist))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "ScaleSpecks"
+	mi.multimesh = mm
+	mi.material_override = _speck_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## Space bending round a massive body of radius r: background stars and

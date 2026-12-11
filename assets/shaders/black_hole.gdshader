@@ -151,7 +151,7 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	// Inner parts orbit faster (Kepler): streaks wind up into spirals.
 	// Matter moves the way the hole spins (+ about n, as the Doppler side,
 	// frame dragging and the companion's stream do): pattern angle grows.
-	float rot = ang - TIME * spin * pow(disc_in / r, 1.5) * 3.0;
+	float rot = ang - TIME * spin * pow(disc_in / r, 1.5) * 6.0;
 	float a1 = rot / 6.2831853;
 	// A white hole runs backwards: matter pours OUT along unwinding arms.
 	float rr = white ? r - TIME * 0.9 : r;
@@ -179,6 +179,15 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	float lum = brightness * t * (0.35 + streak) * dop * dop * edge_in;
 	float a = clamp((0.35 + 0.65 * streak) * edge_in * edge_out * (0.55 + 0.45 * t) * arm, 0.0, 0.95);
 	lum *= 0.4 + 0.6 * arm;
+	// Hot clumps: azimuthal knots that orbit with the gas, so the disc is
+	// SEEN to turn (lanes alone are circles and look still; vision on the
+	// approach clip). Inner knots lap the outer ones.
+	if (!white) {
+		float clump = smoothstep(0.5, 0.85, vns(vec2(a1 * 12.0, r * 0.7 + seed * 2.3), 12.0));
+		float knot = smoothstep(0.62, 0.9, vns(vec2(a1 * 30.0, r * 2.2 - seed), 30.0));
+		lum *= 0.78 + 0.75 * clump + 0.45 * knot;
+		a = clamp(a * (0.8 + 0.35 * clump), 0.0, 0.95);
+	}
 	// Cool outer gas is thin and faint: it glows a little but hides little,
 	// or the whole outer disc reads as a dark halo over the sky.
 	a *= mix(0.12, 1.0, smoothstep(0.08, 0.55, t));
@@ -214,6 +223,7 @@ void fragment() {
 	// swallowed); the InfallView overlay does the inside-the-hole optics.
 	bool cam_inside = length(cam - v_centre) / rs < horizon * 1.02;
 	float rmin = 1e6;
+	vec3 d0 = d;
 	for (int i = 0; i < 170; i++) {
 		float r = length(p);
 		rmin = min(rmin, r);
@@ -228,7 +238,23 @@ void fragment() {
 				alpha = 1.0;
 				break;
 			}
-			alpha = 1.0;   // swallowed: the shadow
+			// Swallowed: the shadow. Never pure black (vision rule 6): a
+			// dim wine-red glow of infalling gas swirls over it the way the
+			// hole spins, brightest where rays bent hardest before falling
+			// (the shadow's rim), so even with the shadow filling the whole
+			// screen you see a body with an edge, moving.
+			float bend = 1.0 - dot(d, d0);
+			float rim = smoothstep(0.04, 0.9, bend);
+			vec3 hd = normalize(p);
+			vec3 ax = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+			vec3 ay = cross(n, ax);
+			float lon = atan(dot(hd, ay), dot(hd, ax)) - TIME * 0.22;
+			float lat = dot(hd, n);
+			float swirl = vn3s(vec3(cos(lon), sin(lon), lat * 1.5 + lon * 0.3) * 3.0 + vec3(seed));
+			float fine = vn3s(vec3(cos(lon * 3.0), sin(lon * 3.0), lat * 6.0 - TIME * 0.3) * 2.5 + vec3(seed * 1.7));
+			float glow = (0.45 + 0.6 * swirl + 0.35 * fine) * (1.6 + 1.3 * rim * rim);
+			acc += (1.0 - alpha) * vec3(0.075, 0.022, 0.034) * glow;
+			alpha = 1.0;
 			swallowed = true;
 			break;
 		}
@@ -293,6 +319,21 @@ void fragment() {
 		float keep = 1.0 - smoothstep(hole_depth + reach * rs * 0.5, hole_depth + reach * rs * 1.5, own_depth);
 		bent = mix(bent, own, keep);
 		bg = swallowed ? vec3(0.0) : bent;
+		// Background stars seen along the bent ray, only where the bend is
+		// strong (round the shadow): they slide along the ring as you move
+		// and stretch into arcs, so the lens reads in motion.
+		if (!swallowed && !white) {
+			float bendw = smoothstep(0.03, 0.35, 1.0 - dot(d, d0)) * (1.0 - smoothstep(0.85, 0.98, length(UV * 2.0 - 1.0)));
+			if (bendw > 0.0) {
+				vec3 g = d * 70.0;
+				vec3 gi = floor(g);
+				float hs = h31(gi * 1.37);
+				vec3 gc = gi + 0.5 + (vec3(h31(gi + 3.1), h31(gi + 7.7), h31(gi + 1.9)) - 0.5) * 0.6;
+				float sd = length(g - gc);
+				float star = step(0.93, hs) * (1.0 - smoothstep(0.02, 0.08, sd));
+				bg += vec3(1.0, 0.94, 0.86) * star * bendw * (0.6 + 1.6 * fract(hs * 37.0));
+			}
+		}
 	}
 	vec3 disc_col = alpha > 0.001 ? acc / alpha : vec3(0.0);
 	if (white) {
