@@ -14,10 +14,10 @@ const MAX_VOICES := 6
 ## Per sound: base volume (dB) and how far it carries (unit size, metres).
 const MIX := {
 	"laser_fire": [-6.0, 60.0], "cannon_fire": [-2.0, 90.0], "rocket_launch": [-4.0, 80.0],
-	"laser_fire_s": [-8.0, 45.0], "laser_fire_m": [-6.0, 60.0], "laser_fire_l": [-3.0, 110.0],
-	"cannon_fire_s": [-5.0, 60.0], "cannon_fire_m": [-2.0, 90.0], "cannon_fire_l": [1.0, 160.0],
+	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
+	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "pod_launch": [-4.0, 60.0], "hit_hull": [-3.0, 70.0],
+	"pd_fire": [-10.0, 40.0], "pod_launch": [-4.0, 60.0], "hit_hull": [-7.0, 70.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -180,7 +180,7 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing).size()
 	p.volume_db = m[0] + volume_db - 2.5 * log(1.0 + busy) / log(2.0)   # same-sound pile-up ducks
 	p.unit_size = m[1]
-	p.max_db = 3.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap; the BAMs keep their size steps
+	p.max_db = 1.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap (fights at 60-200 m: leave headroom); the BAMs keep their size steps
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
