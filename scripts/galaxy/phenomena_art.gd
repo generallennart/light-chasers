@@ -577,7 +577,16 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		act.scale = Vector3.ONE * r
 		n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
-	n.add_child(glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7))
+	var halo := glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7)
+	# Up at the heat band the halo would lay a flat white veil over the
+	# whole surface (vision): it fades as you close in, the surface stays.
+	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
+	n.add_child(halo)
+	# Scale cues (vision rule 1): drifting rubble round the star, from
+	# ship-sized to hill-sized. Seen against the disc they slide past with
+	# parallax as you move, so the star reads as huge and far, not a
+	# lamp next to the ship.
+	n.add_child(scale_specks(r, seed_of(r)))
 	if float(st.heat) > float(st.kill):
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
@@ -689,6 +698,50 @@ static func _strange_star(n: Node3D, body: MeshInstance3D, st: Dictionary, col: 
 
 
 const LENS := preload("res://assets/shaders/lens_warp.gdshader")
+static var _speck_mesh: Mesh
+static var _speck_mat: StandardMaterial3D
+
+
+static func seed_of(r: float) -> int:
+	return int(fmod(r * 7.31, 100000.0))
+
+
+## Rubble drifting round a body of radius r (scale cue): dark lumps 6-70 m
+## in a shell from just off the surface to 2.6 r, densest near the heat band.
+## One MultiMesh, one draw call; unshaded so they read as silhouettes on the
+## disc and vanish into black space.
+static func scale_specks(r: float, seed := 0) -> MultiMeshInstance3D:
+	if _speck_mesh == null:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 1.6
+		sm.radial_segments = 7
+		sm.rings = 4
+		_speck_mesh = sm
+		_speck_mat = StandardMaterial3D.new()
+		_speck_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_speck_mat.albedo_color = Color(0.05, 0.035, 0.03)
+		_speck_mat.disable_fog = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var count := 220 if Quality.low() else 520
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _speck_mesh
+	mm.instance_count = count
+	for i in count:
+		var dir := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
+		var dist := r * (1.08 + 1.5 * pow(rng.randf(), 1.8))
+		var size := lerpf(6.0, 70.0, pow(rng.randf(), 3.0))
+		var b := Basis(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf() * TAU)
+		b = b.scaled(Vector3(size * rng.randf_range(0.6, 1.4), size * rng.randf_range(0.5, 1.0), size))
+		mm.set_instance_transform(i, Transform3D(b, dir * dist))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "ScaleSpecks"
+	mi.multimesh = mm
+	mi.material_override = _speck_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## Space bending round a massive body of radius r: background stars and
