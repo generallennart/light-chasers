@@ -185,10 +185,10 @@ static func make(weapon: String, col: Color, big: float) -> MeshInstance3D:
 			# Streak shapes (pointed nose, tail fading out), never a tube:
 			# seen big in the target window a capsule read as a white plank.
 			root.mesh = _spindle(r * 2.4, h * 1.25, 12)
-			root.material_override = _bolt_glow(halo, 0.75, 2.2, r * 2.4, 3.0)
-			_part(root, _spindle(r * 1.15, h * 1.05, 12), _bolt_glow(col.lerp(Color.WHITE, 0.25), 1.1, 1.1, r * 1.15, 1.8), 0.0)
+			root.material_override = _bolt_glow(halo, 0.75, 2.2, r * 2.4, 4.5)
+			_part(root, _spindle(r * 1.15, h * 1.05, 12), _bolt_glow(col.lerp(Color.WHITE, 0.25), 1.1, 1.1, r * 1.15, 2.6), 0.0)
 			# White-hot core near the nose, soft too.
-			_part(root, _capsule(r * 0.45, h * 0.6, 10), _bolt_glow(col.lerp(Color.WHITE, 0.85), 2.2, 0.35, r * 0.45, 1.0), -h * 0.12)
+			_part(root, _capsule(r * 0.45, h * 0.6, 10), _bolt_glow(col.lerp(Color.WHITE, 0.85), 2.2, 0.35, r * 0.45, 1.4), -h * 0.12)
 		"meteor":
 			# Meteor-field rock: art's sculpted stone (WorldArt.meteor_rock),
 			# never a team colour. No glowing trail: up close an additive

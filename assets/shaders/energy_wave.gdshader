@@ -25,17 +25,24 @@ void fragment() {
 	// Ragged front: noisy radius along the circle, two scales.
 	float wob = (vn(a * 23.0) - 0.5) * 0.06 + (vn(a * 71.0 + 5.0) - 0.5) * 0.025;
 	float d = r - (front + wob * (0.4 + e));
-	float w = 0.025 + 0.05 * e;
-	float band = exp(-(d * d) / (w * w));
-	// Torn: the band breaks into fragments that widen as it travels.
-	float tear = smoothstep(0.25 + 0.35 * e, 0.6 + 0.25 * e, vn(a * 40.0 + seed));
+	// A thin white leading edge with a soft orange wake behind it. Seen
+	// face-on (top-down camera) a thick even band read as a ring of white
+	// blocks (vision r4): keep the white a hairline and the body glow soft.
+	float wl = 0.012 + 0.02 * e;
+	float wt = 0.035 + 0.11 * e;
+	float band = d > 0.0 ? exp(-(d * d) / (wl * wl)) : exp(-(d * d) / (wt * wt));
+	float lead = exp(-(d * d) / (wl * wl * 0.8));
+	// Torn: the band breaks into fragments that widen as it travels, with
+	// long tapered ends (no square-cut ends).
+	float tear = smoothstep(0.15 + 0.3 * e, 0.8 + 0.15 * e, vn(a * 26.0 + seed) * 0.7 + vn(a * 63.0 - seed) * 0.3);
 	band *= mix(1.0, tear, 0.85);
+	lead *= mix(1.0, tear, 0.9);
 	// Streaks dragged out behind the front.
 	float lane = floor(a * 160.0);
 	float on = step(0.86, h1(lane + 3.0));
 	float trail = on * smoothstep(-0.16, 0.0, d) * (1.0 - step(0.0, d)) * (0.4 + 0.6 * h1(lane + 7.0));
 	float fade = (1.0 - progress) * smoothstep(0.0, 0.04, progress);
-	vec3 c = mix(hot_col, edge_col, clamp(band * 1.3, 0.0, 1.0)) * band * 2.2 + hot_col * trail * 0.35;
+	vec3 c = edge_col * lead * 1.7 + hot_col * band * 1.15 + hot_col * trail * 0.35;
 	// Edge-on the disc collapses to a hard line across the screen: fade it.
 	float face = smoothstep(0.05, 0.4, abs(dot(normalize(NORMAL), normalize(VIEW))));
 	ALBEDO = c * fade * strength * face;

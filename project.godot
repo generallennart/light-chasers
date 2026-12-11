@@ -41,3 +41,7 @@ lc_step_scale={
 "type": "float",
 "value": 1.0
 }
+lc_detail={
+"type": "float",
+"value": 1.0
+}

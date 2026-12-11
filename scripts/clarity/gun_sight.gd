@@ -62,8 +62,9 @@ func _draw() -> void:
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	else:
+	elif _seat_t < 12.0 or Clarity.informed:
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
+		# Said for the first seconds in the seat, then only on Tab.
 		var hint := "T: lock the nearest enemy (shows where to lead)"
 		var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		var hp: Vector2 = Vector2(size.x / 2.0 - hw / 2.0, size.y * 0.16)
@@ -121,7 +122,7 @@ func _draw() -> void:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
 			# Until you have fired once (or 10 s): what to do here.
-			_label(font, p, "MOUSE: aim    CLICK: fire    HOLD RIGHT: zoom", SIGHT)
+			_label(font, p, "MOUSE: aim    CLICK: fire    HOLD RIGHT: zoom", SIGHT, 110.0)
 
 
 ## Which way the ship must turn so gun g faces dir (vision r3: the pilot is
@@ -152,9 +153,9 @@ func _x(p: Vector2, c: Color) -> void:
 		draw_line(p + Vector2(-10, 10), p + Vector2(10, -10), w[0], w[1])
 
 
-func _label(font: Font, p: Vector2, text: String, c: Color) -> void:
+func _label(font: Font, p: Vector2, text: String, c: Color, below := 40.0) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var at := p + Vector2(-w / 2.0, 40.0)
+	var at := p + Vector2(-w / 2.0, below)
 	draw_rect(Rect2(at + Vector2(-6, -15), Vector2(w + 12, 21)), Color(0, 0, 0, 0.55))
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, c)
 

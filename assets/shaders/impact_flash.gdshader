@@ -11,7 +11,7 @@ uniform float t = 0.0;          // 0 .. 1 over the flash
 uniform float seed = 0.0;
 uniform float energy = 2.2;
 uniform float spikes = 1.0;     // 0 = soft bloom only (shield, miss)
-uniform float min_px = 10.0;    // smallest on-screen radius, pixels
+uniform float min_px = 15.0;    // smallest on-screen radius, pixels
 
 varying float grow;
 

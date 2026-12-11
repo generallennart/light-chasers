@@ -1,0 +1,153 @@
+extends Node
+## Space-scale look check (vision 2026-12-10): three stills per run so the
+## Space.BODY candidates can be compared side by side.
+##   xvfb-run ... godot --rendering-driver opengl3 --path . --resolution 1280x720 -- \
+##     --offline --spectate --no-bot-teams --pirates=0 --seed=4 --system-types=,common \
+##     --space-scale=10 --scale-shots=/tmp/scale/s10
+## Writes PREFIX_gate.png (arrival at a gate, looking in), PREFIX_beside.png
+## (a Corvette beside the star) and PREFIX_duel.png (two ships fighting with
+## the star behind).
+
+var arena: Node
+var prefix := "/tmp/scale"
+var _cam: Camera3D
+
+
+func _ready() -> void:
+	_run()
+
+
+func _spawn(design: String, pos: Vector3, team := 1) -> Node:
+	var id: int = arena.spawn_ship_at(team, design, DesignLib.get_design(design), pos, 0.0)
+	for k in 40:
+		await get_tree().physics_frame
+		if arena.ships.has(id):
+			break
+	return arena.ships.get(id)
+
+
+func _hold(s: Node, at: Vector3, look: Vector3) -> void:
+	if s == null or not is_instance_valid(s):
+		return
+	s.global_position = at
+	s.velocity = Vector3.ZERO
+	s.look_at(look, Vector3.UP)
+
+
+func _shot(name: String, from: Vector3, at: Vector3, keep: Array) -> void:
+	for k in 30:
+		for e in keep:
+			_hold(e[0], e[1], e[2])
+		_cam.global_position = from
+		_cam.look_at(at, Vector3.UP)
+		await get_tree().process_frame
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("%s_%s.png" % [prefix, name])
+	print("SCALE SHOT %s_%s.png" % [prefix, name])
+
+
+func _run() -> void:
+	for k in 60:
+		await get_tree().process_frame
+	var galaxy = arena.galaxy
+	var sy: Dictionary = {}
+	for s in galaxy.data.systems:
+		if s.homes.is_empty() and s.type != "tangle":
+			sy = s
+			break
+	if sy.is_empty():
+		sy = galaxy.data.systems[0]
+	var st: Dictionary = galaxy.phenomena.stars(sy)[0][1] if not galaxy.phenomena.stars(sy).is_empty() else {"r": 1000.0, "kill": 1200.0, "heat": 2400.0}
+	var c: Vector3 = sy.offset
+	print("SCALE SHOTS scale %.1f system %s (%s) r %d m, kill %d m, heat %d m, radius %d km" % [Space.BODY, sy.name, sy.type, int(st.r), int(st.kill), int(st.heat), int(sy.radius / 1000.0)])
+	_cam = Camera3D.new()
+	_cam.far = Space.FAR
+	_cam.near = 0.5
+	_cam.fov = 70.0
+	arena.add_child(_cam)
+	_cam.current = true
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = false
+	# 1. Arriving at a gate: ship 850 m in from the jump point, looking in.
+	var to: int = sy.links[0]
+	var jp: Vector3 = galaxy.jump_point(sy.id, to)
+	var inward: Vector3 = (c - jp).normalized()
+	var p1: Vector3 = jp + inward * 850.0
+	var a := await _spawn("Lancer", p1)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--scale-clip="):
+			var hs: Array = galaxy.phenomena.holes(sy)
+			var axis: Vector3 = (hs[0].axis as Vector3) if not hs.is_empty() else Vector3.UP
+			await _clip(a, p1, c, st, float(arg.trim_prefix("--scale-clip=")), axis)
+			get_tree().quit(0)
+			return
+	if "--scale-near" in OS.get_cmdline_user_args():
+		# Close-body look (QA rule 6): 1.3 / 1.6 / 2.5 / 5 kill radii out,
+		# looking at the body and past it.
+		var sd := Vector3(1, 0.25, 0.3).normalized()
+		for k in [1.3, 1.6, 2.5, 5.0]:
+			var at: Vector3 = c + sd * float(st.kill) * k
+			_hold(a, at + sd * 200.0, c)
+			await _shot("near%.1f" % k, at, c, [[a, at - sd * 30.0 + sd.cross(Vector3.UP) * 40.0, c]])
+			await _shot("near%.1f_past" % k, at, c + sd.cross(Vector3.UP) * float(st.kill) * k * 0.8, [])
+		get_tree().quit(0)
+		return
+	await _shot("gate", p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
+	# 2. A Corvette beside the star: just outside the heat band.
+	var side := Vector3(1, 0, 0.3).normalized()
+	var p2: Vector3 = c + side * (float(st.heat) + 600.0)
+	await _shot("beside", p2 + side * 90.0 + Vector3(0, 25, 0) + side.cross(Vector3.UP) * 40.0, c, [[a, p2, p2 + side.cross(Vector3.UP) * 100.0]])
+	# 3. A duel with the star behind: two ships 400 m apart, camera behind one.
+	var p3: Vector3 = c + side * (float(st.heat) * 1.8 + 2000.0)
+	var b := await _spawn("Lancer", p3 - side * 400.0, 2)
+	await _shot("duel", p3 + side * 110.0 + Vector3(0, 30, 0), c, [[a, p3, c], [b, p3 - side * 400.0, p3]])
+	get_tree().quit(0)
+
+
+## Motion clip (vision: scale is felt in motion): the Lancer flies from the
+## arrival gate toward the body and stops just outside its heat band (holes:
+## 2.2 horizons), the chase camera behind it; a readout gives the distance to
+## the surface. Record with --write-movie OUT.avi --fixed-fps 30.
+func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis := Vector3.UP) -> void:
+	var hole: bool = str(st.get("kind", "")) in ["hole", "white_hole"]
+	var stop_r: float = float(st.kill) * 2.2 if hole else float(st.heat) + 500.0
+	var dir: Vector3 = (c - from).normalized()
+	var off: Vector3 = dir.cross(Vector3.UP).normalized() * float(st.r) * 0.35   # pass beside, not into the centre
+	var to: Vector3 = c - dir * stop_r + off
+	if hole:
+		# End ~35 deg above the disc plane (along the spin axis) so the disc
+		# is seen turning, not edge-on.
+		var ax: Vector3 = axis.normalized()
+		if ax.dot(-dir) < 0.0:
+			ax = -ax
+		var flat: Vector3 = (-dir - ax * ax.dot(-dir)).normalized()
+		to = c + (flat * cos(deg_to_rad(35.0)) + ax * sin(deg_to_rad(35.0))) * stop_r
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 22)
+	lbl.position = Vector2(24, 660)
+	var cl := CanvasLayer.new()
+	cl.layer = 100
+	cl.add_child(lbl)
+	add_child(cl)
+	var frames := int(secs * 30.0)
+	for f in frames:
+		var k: float = float(f) / float(frames - 1)
+		var e: float = 1.0 - pow(1.0 - k, 2.2)   # fast cruise, easing in at the end
+		var p: Vector3 = from.lerp(to, e)
+		var fwd: Vector3 = (to - p).normalized() if k < 0.999 else dir
+		_hold(a, p, p + fwd * 1000.0)
+		var sway: Vector3 = Vector3(0, sin(k * 5.0) * 4.0, 0)
+		_cam.global_position = p - fwd * 75.0 + Vector3(0, 20, 0) + sway
+		# Last stretch (holes): tilt the view a third of the way toward the
+		# hole, so the disc shows from above with the ship still in frame
+		# (looking straight at it fills the screen with the shadow).
+		var look_k: float = clampf((k - 0.55) / 0.35, 0.0, 1.0) if hole else 0.0
+		var ldir: Vector3 = fwd.slerp((c - p).normalized(), 0.35 * look_k * look_k * (3.0 - 2.0 * look_k))
+		_cam.look_at(_cam.global_position + ldir * 475.0, Vector3.UP if absf(ldir.y) < 0.95 else Vector3.FORWARD)
+		var surf: float = p.distance_to(c) - (float(st.kill) if hole else float(st.r))
+		lbl.text = "" if "--scale-clip-clean" in OS.get_cmdline_user_args() else "%s  %.1f km   ship 20 m" % ["Horizon" if hole else "Star surface", surf / 1000.0]
+		for n in get_tree().root.find_children("*", "Label", true, false):
+			if n != lbl and (n as Label).text.begins_with("YOUR SHIP"):
+				n.visible = false
+		await get_tree().process_frame

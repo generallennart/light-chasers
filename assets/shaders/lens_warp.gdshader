@@ -10,8 +10,10 @@ uniform float einstein = 0.3;   // Einstein radius as a fraction of the quad rad
 uniform float body = 0.2;       // the body's radius, same units
 
 varying vec3 v_centre;
+varying float v_size;
 void vertex() {
 	float s = length(MODEL_MATRIX[0].xyz);
+	v_size = s;
 	v_centre = MODEL_MATRIX[3].xyz;
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(s, 0, 0, 0), vec4(0, s, 0, 0), vec4(0, 0, s, 0), vec4(0, 0, 0, 1));
@@ -20,18 +22,25 @@ void vertex() {
 void fragment() {
 	vec2 c = UV * 2.0 - 1.0;
 	float b = length(c);
-	if (b > 1.0 || b < body * 0.98) discard;
+	// Seen from close, a sphere's limb lies OUTSIDE its radius on this
+	// centre-plane quad (tan(asin(r/D)) > r/D): use the apparent limb, or the
+	// bend grabs the star's own edge and draws a second, offset limb
+	// (vision, space-scale approach clip). Fade the bend out up close.
+	float dcam = distance(INV_VIEW_MATRIX[3].xyz, v_centre) / v_size;
+	float limb = body * dcam / sqrt(max(dcam * dcam - body * body, 1e-4));
+	float far_k = smoothstep(body * 1.8, body * 4.0, dcam);
+	if (b > 1.0 || b < limb * 0.98 || dcam < body * 1.05) discard;
 	vec4 cc = PROJECTION_MATRIX * VIEW_MATRIX * vec4(v_centre, 1.0);
 	vec2 cuv = cc.xy / cc.w * 0.5 + 0.5;
 	float k = 1.0 - einstein * einstein / max(b * b, 1e-4);
 	// Fade the bend to nothing at the quad's edge so no seam shows.
 	// Start the bend a little off the limb, so the body itself is never
 	// sampled and smeared, and fade it to nothing at the quad's edge.
-	k = mix(1.0, k, smoothstep(body * 1.12, body * 1.5, b) * (1.0 - smoothstep(0.55, 1.0, b)));
+	k = mix(1.0, k, smoothstep(limb * 1.12, limb * 1.5, b) * (1.0 - smoothstep(0.55, 1.0, b)) * far_k);
 	vec2 suv = cuv + (SCREEN_UV - cuv) * k;
 	vec3 col = textureLod(screen_tex, clamp(suv, vec2(0.001), vec2(0.999)), 0.0).rgb;
 	// The screen copy reads back with crushed darks (see black_hole.gdshader lift()).
 	col += 0.03 * (1.0 - smoothstep(0.0, 0.16, col));
 	ALBEDO = col;
-	ALPHA = 1.0 - smoothstep(0.5, 0.95, b);
+	ALPHA = (1.0 - smoothstep(0.5, 0.95, b)) * far_k;
 }

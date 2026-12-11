@@ -6,7 +6,7 @@ extends Node
 ## - a team-coloured glow light around every ship
 ## - one summary line per volley you fired ("VOLLEY 3/4 HIT ...")
 
-const TRAIL_TIME := 0.2   # short tails (art r11: long planks looked cheap)
+const TRAIL_TIME := 0.32  # tails you can follow gun to tile (vision r4), still tapered (art r11: no long planks)
 const PIN_TIME := 4.0
 const FRIEND := Color("38d0ff")
 const ENEMY := Color("ff4a1c")
@@ -101,9 +101,19 @@ func _update_damage() -> void:
 		var s = arena.ships[id]
 		var d: Dictionary = _damage.get(id, {})
 		_damage[id] = d
+		# Over your own gun (gun POV) your own ship's fire and smoke blow
+		# across the sight: thin them to ~30% and fade them further out from
+		# the lens. Everyone else's stay full (art, vision's gun-seat review).
+		var thin: bool = Clarity.gun_pov and Clarity.at_gun and s == _my_ship()
 		for e in d.values():
 			if is_instance_valid(e[1]):
 				e[1].visible = s != inside
+				var qm = (e[1] as CPUParticles3D).mesh
+				if qm and qm.material:
+					var mt := qm.material as StandardMaterial3D
+					mt.albedo_color.a = 0.3 if thin else 1.0
+					mt.distance_fade_min_distance = 6.0 if thin else 2.0
+					mt.distance_fade_max_distance = 24.0 if thin else 8.0
 		for m in s.cells.size():
 			var frac: float = s.hp[m] / s.max_hp[m]
 			var state := 0
@@ -321,7 +331,7 @@ func _update_trails() -> void:
 			_hist.erase(id)
 			_hist_n.erase(id)
 	var keep := int(TRAIL_TIME * 60.0)
-	# Main view: a trail keeps ~1.6 px half-width however far it is.
+	# Main view: a trail keeps ~2.4 px half-width however far it is.
 	var cam: Camera3D = controller._range.main_cam() if controller and controller.get("_range") else get_viewport().get_camera_3d()
 	var px_m := 0.0
 	if cam:
@@ -345,9 +355,9 @@ func _update_trails() -> void:
 		var col: Color = m.get_meta("col") if m.has_meta("col") else m.material_override.albedo_color
 		var w: float = (0.1 if m.get_meta("weapon") == "laser" else 0.16) * Clarity.FX
 		# Your own shots: dimmer (the bolt itself is bright and near).
-		var amax: float = 0.4 if int(m.get_meta("rel", 0)) == 0 else 0.75
+		var amax: float = 0.6 if int(m.get_meta("rel", 0)) == 0 else 0.8
 		if cam:
-			w = maxf(w, px_m * cam.global_position.distance_to(m.global_position) * 1.6)
+			w = maxf(w, px_m * cam.global_position.distance_to(m.global_position) * 2.4)
 		# Enemy trails are DASHED (fixed in space): a shape cue on top of
 		# colour, so colour-blind players never rely on hue alone.
 		var dashed: bool = int(m.get_meta("rel", 0)) == 3
@@ -394,20 +404,26 @@ func _track_misses(live: Dictionary) -> void:
 		var c: Array = _close[id]
 		_close.erase(id)
 		var ts = arena.ships.get(c[0])
-		if ts and ts.alive and float(c[3]) > float(c[1]) + 3.0 and float(c[1]) < ts.radius * 3.0:
-			Clarity.misses.append([c[0], c[2], 1.3])
+		# Ended without striking anything, after coming close: a miss (lasers
+		# end near their range, so "flew on past" is not required).
+		# (Still closing in when it ended = shot down on the way: not a miss.)
+		if ts and ts.alive and float(c[1]) < ts.radius * 3.0 and float(c[3]) > float(c[1]) + 0.5:
+			Clarity.misses.append([c[0], c[2], 1.3, int(c[4])])
+	var mine = arena.ships.get(controller.my().get("ship", 0)) if controller else null
 	for id in live:
 		var m: MeshInstance3D = live[id]
-		if int(m.get_meta("rel", 3)) > 1 or m.get_meta("stopped", false):
-			if _close.has(id) and m.get_meta("stopped", false):
+		if m.get_meta("stopped", false):
+			if _close.has(id):
 				_close.erase(id)   # it struck something: not a miss
 			continue
+		var ours: bool = int(m.get_meta("rel", 3)) <= 1
 		var ts = arena.ships.get(int(m.get_meta("target", 0)))
-		if ts == null:
+		# Our shots at anyone, and enemy shots at us (vision r4: both ways).
+		if ts == null or not (ours or (mine != null and ts == mine)):
 			continue
 		var p: Vector3 = m.get_meta("lp", m.position)
 		var d: float = p.distance_to(ts.global_position)
-		var c: Array = _close.get(id, [ts.ship_id, INF, Vector3.ZERO, 0.0])
+		var c: Array = _close.get(id, [ts.ship_id, INF, Vector3.ZERO, 0.0, 0 if ours else 1])
 		if d < float(c[1]):
 			c[1] = d
 			c[2] = ts.global_transform.affine_inverse() * p
@@ -627,11 +643,12 @@ func volley_text() -> String:
 	for k in order:
 		if events.has(k):
 			out.append(k if events[k] == 1 else "%s x%d" % [k, events[k]])
-		elif dmg.has(k):
+		elif dmg.has(k) and Clarity.informed:
+			# Vision r5: damage numbers only on Tab; the tiles show damage.
 			out.append("-%d %s" % [dmg[k], k])
 	# Big news first.
 	out.sort_custom(func(a, b): return ("DESTROYED" in a or "DOWN" in a) and not ("DESTROYED" in b or "DOWN" in b))
-	return "LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]
+	return ("LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
 
 
 # --- Incoming volley warning --------------------------------------------------------------

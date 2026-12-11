@@ -102,7 +102,7 @@ func _ready() -> void:
 	if _headless:
 		return
 	_camera = Camera3D.new()
-	_camera.far = 100000
+	_camera.far = Space.FAR
 	_camera.fov = 75
 	add_child(_camera)
 	_camera.make_current()
@@ -138,6 +138,10 @@ func _ready() -> void:
 	_crew_overlay.arena = arena
 	_crew_overlay.controller = self
 	layer.add_child(_crew_overlay)
+	var bw := preload("res://scripts/clarity/body_warn.gd").new()
+	bw.arena = arena
+	bw.controller = self
+	layer.add_child(bw)
 	_markers = preload("res://scripts/combat/markers.gd").new()
 	_markers.arena = arena
 	_markers.controller = self
@@ -296,7 +300,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	sub.world_3d = get_viewport().world_3d
 	holder.add_child(sub)
 	_window_cam = Camera3D.new()
-	_window_cam.far = 100000
+	_window_cam.far = Space.FAR
 	_window_cam.fov = 34
 	sub.add_child(_window_cam)
 	_window_cam.current = true
@@ -779,6 +783,8 @@ func _process(delta: float) -> void:
 			if arena.ships[id]._tag:
 				arena.ships[id]._tag.visible = id != _my().get("ship", 0) and not Clarity.compact()
 	var want := 28.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _split_on() and _my().get("seat", "") not in ["helm", ""] else 75.0
+	if want > 28.0 and Clarity.gun_pov and Clarity.at_gun:
+		want = GUN_POV_FOV   # vision r4: the enemy must not be a speck
 	if _my().get("seat", "") == "helm" and not _split_on():
 		want = pilot_fov(75.0)
 	if _my().get("walk", 0) != 0 and _my().get("seat", "") == "":
@@ -1631,7 +1637,7 @@ func _update_view(ship: Node, seat: String) -> void:
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
 		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
-		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (2.4 if Clarity.gun_pov else 1.6) * u
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (3.2 if Clarity.gun_pov else 1.6) * u
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
@@ -2219,9 +2225,13 @@ func _pilot_pick(ship: Node) -> int:
 ## screen width (vision r11: see which tile your shot hit in the MAIN view),
 ## always keeping both ships whole in frame. Provisional knobs.
 var _tele := 0.0
+## Target width in the main view while the lock framing runs (px).
+var lock_target_px := 0.0
 var _lock_xf := Transform3D()
 var _lock_fov := 70.0
-const LOCK_SPAN := 0.62    # the two ships together span this much of the width
+const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
+const LOCK_SHIFT := 0.06
+const LOCK_SPAN := 0.76    # the two ships together span this much of the width (r5: ships and hits big)
 const LOCK_ELEV := 38.0    # degrees above the line between the ships
 const LOCK_YAW := 65.0     # degrees round from straight behind your ship (pair lies across the wide screen)
 const LOCK_DIST := 1.6     # camera distance from the pair's middle, x their distance
@@ -2265,7 +2275,15 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	tv = maxf(tv, th / aspect)
 	var v := 2.0 * atan(tv)
 	var want_fov := clampf(rad_to_deg(v), 10.0, 72.0)
+	# The ship panel and globe sit on the left: slide the pair LOCK_SHIFT of
+	# the width to the right (camera moves, lens and fit stay the same).
+	var th_f := tan(deg_to_rad(want_fov) * 0.5) * aspect
+	pos -= cb.x * (LOCK_SHIFT * 2.0 * th_f * (mid - pos).length())
 	var want := Transform3D(cb, pos)
+	# How wide the target reads in the main view (px): the split view only
+	# brings the target window back when the ship is too small to read here.
+	var qe: Vector3 = inv * (en - pos)
+	lock_target_px = en_r / maxf(-qe.z, 1.0) / maxf(th_f, 0.01) * vs.x
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0:
 		_lock_xf = want

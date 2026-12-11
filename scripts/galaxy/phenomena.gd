@@ -59,7 +59,7 @@ const EMISSION_SIGHT := 600.0
 const WIND_ACCEL := 3.0
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
-const DILATION_RANGE := 3500.0
+const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
 const RADIATION_RANGE := 10000.0
 const RADIATION_SHIELD := 8.0      # shield HP/s drained near a blue giant
 const COLD_THRUST := 0.8
@@ -326,6 +326,17 @@ func devoured(s: Dictionary) -> bool:
 	return s.has("devour_at") and clock() >= float(s.devour_at)
 
 
+## How much bigger this system's star or hole is than its type's base size
+## (Space.body): pulls and time dilation reach that much further.
+static func dilation_reach(s: Dictionary) -> float:
+	return float(Gen.star_of(s).kill) + DILATION_RANGE
+
+
+static func body_k(s: Dictionary) -> float:
+	var r0 := float(ST.T[s.type].body.get("r", 0.0))
+	return float(Gen.star_of(s).r) / r0 if r0 > 0.0 else 1.0
+
+
 ## Devourer (G 19:03): the hole grows with every meal (x2 once everything
 ## is eaten), then keeps growing until its horizon swallows the jump points.
 ## Size factor on the type's base radii.
@@ -468,29 +479,39 @@ func jet_dirs(s: Dictionary, frac := 0.0) -> Array:
 ## Pulse cruise may not climb here (mass shadow: near a star, planet,
 ## pocket, dust or a nebula's heart), as in No Man's Sky.
 func mass_shadow(pos: Vector3) -> bool:
+	return shadow_why(pos) != ""
+
+
+## What holds pulse cruise back at `pos` ("" = open space): "folded space",
+## "star", "world", "asteroid pocket" or a feature kind.
+func shadow_why(pos: Vector3) -> String:
 	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
 	if s.has("tangle"):
-		return true   # folded space: no pulse cruise (hollows are a few km)
+		return "folded space"   # no pulse cruise (hollows are a few km)
 	var local: Vector3 = pos - s.offset
-	if local.length() < Gen.star_reach(s) * 1.25 + 600.0:
-		return true
+	# Space scale: the shadow reaches as far past the (bigger) body as it
+	# did before, so open space between bodies still pulses.
+	var reach: float = Gen.star_reach(s)
+	if local.length() < reach + reach * 0.25 / maxf(body_k(s), 1.0) + 600.0:
+		return "star"
+	var plk := maxf(Space.planet(str(s.type)), 1.0)
 	for p in s.planets:
-		if local.distance_to(p[0]) < float(p[1]) * 1.5 + 400.0:
-			return true
+		if local.distance_to(p[0]) < float(p[1]) * (1.0 + 0.5 / plk) + 400.0:
+			return "world"
 	for pk in s.pockets:
 		if local.distance_to(pk.pos) < 260.0 + int(pk.count) * 12.0:
-			return true
+			return "asteroid pocket"
 	for f in s.features:
 		if f.kind in ["dust", "dyson_plates", "antimatter", "derelict", "strangelet", "ion_storm"]:
 			var fp := Gen.feature_pos(f, clock())
 			var rr: float = f.radius
 			if f.kind == "dyson_plates":
 				if absf(local.length() - rr) < 900.0:
-					return true
+					return str(f.kind)
 				continue
 			if local.distance_to(fp) < rr + 400.0:
-				return true
-	return false
+				return str(f.kind)
+	return ""
 
 
 ## Cosmic string: pulse runs faster flying along it.
@@ -515,7 +536,7 @@ func thrust_mult(ship: Node) -> float:
 	var t: Dictionary = ST.T[s.type]
 	if "cold" in t.effects:
 		m *= COLD_THRUST
-	if "dilation" in t.effects and local.length() < DILATION_RANGE:
+	if "dilation" in t.effects and local.length() < dilation_reach(s):
 		m *= DILATION
 	for f in s.features:
 		if f.kind == "dust" and local.distance_to(f.pos) < f.radius:
@@ -528,7 +549,7 @@ func thrust_mult(ship: Node) -> float:
 ## player's walking, camera or input).
 func time_scale(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
-	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < DILATION_RANGE:
+	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < dilation_reach(s):
 		return DILATION
 	return 1.0
 
@@ -604,43 +625,50 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				"white_hole": "was torn apart by the white hole"}.get(st.kind, "was destroyed"), "lost_in_star")
 			return
 	if "pull" in fx and d > 1.0:
-		var pull := BLACKHOLE_PULL * (1000.0 / maxf(d, 400.0)) ** 2
+		var sk := body_k(s)
+		var pull := BLACKHOLE_PULL * (1000.0 * sk / maxf(d, 400.0 * sk)) ** 2
 		if Gen.star_of(s).binary > 0.0 and not merged(s):
 			# Two holes: each pulls from where it is now (safe paths move).
 			for sp in stars(s):
 				var to: Vector3 = sp[0] - ship.global_position
-				var dh := maxf(to.length(), 400.0)
-				ship.velocity += to.normalized() * BLACKHOLE_PULL * 0.6 * (1000.0 / dh) ** 2 * delta
+				var dh := maxf(to.length(), 400.0 * sk)
+				ship.velocity += to.normalized() * BLACKHOLE_PULL * 0.6 * (1000.0 * sk / dh) ** 2 * delta
 		else:
 			var hp0: Vector3 = stars(s)[0][0] - s.offset if not stars(s).is_empty() else Vector3.ZERO
 			var to_h: Vector3 = hp0 - local
-			ship.velocity += to_h.normalized() * BLACKHOLE_PULL * (1000.0 / maxf(to_h.length(), 400.0)) ** 2 * delta
+			ship.velocity += to_h.normalized() * BLACKHOLE_PULL * (1000.0 * sk / maxf(to_h.length(), 400.0 * sk)) ** 2 * delta
 	if "lone" in fx and d > 1.0:
 		# G: whoever ends up here is caught: the pull beats any engine.
 		ship.velocity -= local.normalized() * LONE_PULL * delta
 	if "deep_pull" in fx and d > 1.0:
 		# Nothing left to orbit: the pull reaches every corner of the system.
-		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 / maxf(d, 500.0)) ** 1.5
+		var dsk := body_k(s)
+		var deep := DEEP_PULL_FLOOR + DEEP_PULL * (1000.0 * dsk / maxf(d, 500.0 * dsk)) ** 1.5
 		ship.velocity -= local.normalized() * deep * delta
 	if "boson" in fx and not _anchored(ship):
 		# A boson star has no surface: fly through it; inside, the pull
 		# weakens toward the middle (only the mass inside you pulls).
 		_pull(ship, s.offset, BOSON_R, BOSON_G, delta)
 	if "push" in t.effects and d > 1.0:
-		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 / d, 0.2, 2.0) * delta
+		ship.velocity += local.normalized() * PUSH_ACCEL * clampf(6000.0 * Space.of(str(s.type)) / d, 0.2, 2.0) * delta
 	if "wind" in t.effects and d > 1.0:
 		ship.velocity += local.normalized() * WIND_ACCEL * clampf((14000.0 - d) / 10000.0, 0.15, 1.0) * delta
 	# Gravity (G: every star, world and moon pulls). Parked spares at a base
 	# are anchored and do not drift.
 	if not _anchored(ship):
+		# Space scale: bodies grew (stars ~10x, worlds 3x) but their surface
+		# pull shrinks by the same factor, so the pull at a given distance
+		# grows only linearly with size (reach grows, ships still fly).
+		var bk := maxf(body_k(s), 1.0)
 		for sp in stars(s):
 			var stp: Dictionary = sp[1]
 			if float(stp.get("g", 0.0)) > 0.0:
-				_pull(ship, sp[0], stp.r, stp.g, delta)
+				_pull(ship, sp[0], stp.r, float(stp.g) / bk, delta)
+		var pk := maxf(Space.planet(str(s.type)), 1.0)
 		for p in s.planets:
 			if p.size() >= 5 and Gen.planet_consumed(p, clock()):
 				continue
-			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0), delta)
+			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0) / pk, delta)
 	if "jets" in fx and d > 1.0:
 		var R := Gen.radius_of(s)
 		for jd in jet_dirs(s, d / R):
@@ -788,7 +816,7 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			if ship.shield_arc_hp[a] > 0.0:
 				ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + BOSON_POWER * dt)
 		ship.set_meta("boson_power", float(ship.get_meta("boson_power", 0.0)) + dt)
-	if "radiation" in t.effects and local.length() < RADIATION_RANGE:
+	if "radiation" in t.effects and local.length() < RADIATION_RANGE * Space.of(str(s.type)):
 		_drain_shields(ship, RADIATION_SHIELD * dt)
 	if "hot_radiation" in t.effects:
 		_drain_shields(ship, HOT_RADIATION * dt)
@@ -1565,8 +1593,8 @@ func hole_axis(s: Dictionary) -> Vector3:
 ## prograde side, are pulled sideways by frame dragging, and are swallowed
 ## at a black hole's horizon. A white hole throws them back out.
 ## Returns [pos, vel, swallowed].
-func advance_shot(pos: Vector3, vel: Vector3, delta: float) -> Array:
-	var sys: int = galaxy.system_of(pos)
+func advance_shot(pos: Vector3, vel: Vector3, delta: float, in_sys := -1) -> Array:
+	var sys: int = galaxy.system_of(pos) if in_sys < 0 else in_sys
 	var hs := holes_cached(sys)
 	var speed := vel.length()
 	var near := false

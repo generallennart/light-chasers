@@ -16,6 +16,15 @@ var _ship: Node
 var _origin := Vector2.ZERO
 ## Drawn at this base size, then scaled by the panel-size option (F6).
 var _base := Vector2(300, 290)
+## Focused view (vision r4, G's belief 9: two ships and one prompt): seated,
+## your ship's plan stays away until something on it changes (a part breaks,
+## a fire, a breach, a cut-off room), pulses in for PULSE_S and fades back.
+## Tab and walking always show it.
+const PULSE_S := 6.0
+var _sig := ""
+var _pulse_until := 0.0
+var _alpha := 1.0
+var _hatch_seen := -1.0   # when a cut-off room first showed (legend then)
 var _scale := 1.0
 
 
@@ -38,6 +47,22 @@ func _process(_delta: float) -> void:
 	else:
 		_ship = mine
 	visible = _ship != null
+	if _ship != null and not show_target:
+		var now := Time.get_ticks_msec() / 1000.0
+		var broken := 0
+		for i in _ship.types.size():
+			if _ship.hp[i] <= 0.0 and not _ship.ghost[i]:
+				broken += 1
+		var sig := "%d/%d/%d/%d" % [broken, _ship.fires.size(), _ship.breaches.size(), _ship.ghost.count(1)]
+		if sig != _sig:
+			if _sig != "":
+				_pulse_until = now + PULSE_S
+			_sig = sig
+		var seated: bool = me.get("seat", "") != "" and me.get("walk", 0) == 0
+		var want := 1.0 if (not seated or Clarity.informed or now < _pulse_until) else 0.0
+		_alpha = move_toward(_alpha, want, _delta * (4.0 if want > _alpha else 1.5))
+		modulate.a = _alpha
+		mouse_filter = Control.MOUSE_FILTER_STOP if _alpha > 0.5 else Control.MOUSE_FILTER_IGNORE
 	# SIMPLE view: the panel is only as tall as the ship map needs.
 	var want := Vector2(300, 290)
 	if _ship != null and (Clarity.simple() or (Clarity.walking and not show_target)):
@@ -67,9 +92,11 @@ func _draw() -> void:
 	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
 	var o2_on: bool = not show_target and _ship.oxygen < 100.0
 	# Hull % only on Tab (G: no winning bar; read damage from the tiles).
-	var line2: String = ("%s%s %d%%   %s %s" % [("Hull %d%%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
+	var line2: String = "" if not Clarity.informed else ("%s%s %d%%   %s %s" % [("Hull %d%%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
+	if not Clarity.informed and not _ship.has_power():
+		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
-	if o2_on:
+	if o2_on and (Clarity.informed or _ship.oxygen < 50.0):
 		# O2 follows the line it belongs to, so it can never sit on top of it.
 		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		var ox := 10.0 + font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
@@ -415,7 +442,10 @@ func _draw_cut_off(font: Font) -> void:
 			var x1 := minf(x + r.size.y, r.end.x)
 			draw_line(Vector2(x0, r.end.y - (x0 - x)), Vector2(x1, r.end.y - (x1 - x)), Color(1, 1, 1, 0.35), 1.0)
 			x += 4.0
-	if cut > 0:
+	if cut > 0 and _hatch_seen < 0.0:
+		_hatch_seen = Time.get_ticks_msec() / 1000.0
+	# The legend once, for 10 s when it first happens; after that on Tab.
+	if cut > 0 and (Clarity.informed or Time.get_ticks_msec() / 1000.0 - _hatch_seen < 10.0):
 		var hy := 54.0 if _ship.shield_max <= 0.0 else _base.y - 40.0
 		var txt := "HATCHED = cut off, you can't walk there"
 		draw_rect(Rect2(6, hy - 11, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 15), Color(0, 0, 0, 0.7))

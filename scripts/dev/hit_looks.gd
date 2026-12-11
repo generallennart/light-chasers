@@ -13,6 +13,7 @@ var plan := [[0.6, "laser", 40.0], [2.6, "cannon", 120.0], [4.6, "missile", 200.
 var shots := []
 var ripple: ShaderMaterial = null   # --ripple: the shield-hit ripple
 var jump := false   # --jump: ramp the jump charge instead of hits
+var wave := false   # --wave: the breakup energy wave, seen from above
 
 
 func _ready() -> void:
@@ -26,6 +27,9 @@ func _ready() -> void:
 			ripple = ShaderMaterial.new()
 			ripple.shader = sh
 			ripple.set_shader_parameter("seed", 7.0)
+		elif a == "--wave":
+			wave = true
+			plan = []
 		elif a == "--jump":
 			jump = true
 			plan = []
@@ -47,6 +51,12 @@ func _ready() -> void:
 	add_child(cam)
 	cam.position = Vector3(0.45, 0.35, 1.0).normalized() * dist
 	cam.look_at(Vector3.ZERO, Vector3.UP)
+	if wave:
+		cam.position = Vector3(0.0, dist, dist * 0.25)
+		cam.look_at(Vector3.ZERO, Vector3.FORWARD)
+		ArtFx.energy_wave(self, Vector3.ZERO, Vector3.UP, 60.0, 1.6, 0.5, 1.0)
+		for f in [0.1, 0.25, 0.45, 0.7]:
+			shots.append([0.5 + f * 1.6, "%s_wave_%d.png" % [out, int(f * 100)]])
 	cam.make_current()
 	if ripple:
 		var q := MeshInstance3D.new()
@@ -73,6 +83,8 @@ func _process(delta: float) -> void:
 		ripple.set_shader_parameter("t", clampf((t - 1.0) / 2.0, 0.0, 1.0))
 		if t > 3.2:
 			get_tree().quit()
+	if wave and t > 2.3:
+		get_tree().quit()
 	if jump:
 		ship.set("jump_charge", clampf((t - 0.5) / 6.0, 0.0, 0.999))
 		if t > 6.6:

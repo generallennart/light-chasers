@@ -159,10 +159,18 @@ func _ready() -> void:
 	if "--hangar-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_hangar_test()
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--camp-bench=") and match_rules:
+			match_rules.run_camp_bench(a.trim_prefix("--camp-bench="))
+	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-bench=") and match_rules:
 			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
 		if a.begins_with("--storm-bench=") and match_rules:
 			match_rules.run_storm_bench(a.trim_prefix("--storm-bench="))
+		if a.begins_with("--scale-shots=") and match_rules:
+			var ss: Node = load("res://scripts/dev/scale_shots.gd").new()
+			ss.arena = self
+			ss.prefix = a.trim_prefix("--scale-shots=")
+			add_child(ss)
 		if a.begins_with("--variety-bench") and match_rules:
 			var vb: Node = load("res://scripts/dev/variety_bench.gd").new()
 			vb.arena = self
@@ -267,7 +275,11 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	else:
 		# Fights open a few ship lengths apart (vision 2026-12-10, knob
 		# "duel_half_gap", m from the centre): ships read as ships, not dots.
-		var half: float = maxf(float(Net.settings.get("duel_half_gap", 60.0)), gap * 0.6)
+		# 35 = ~70 m, where BotBrain.preferred_range holds corvettes (vision
+		# r4: 2-2.5 lengths). Fleets of several keep room for their spacing.
+		var half: float = float(Net.settings.get("duel_half_gap", 35.0))
+		if n > 1:
+			half = maxf(half, gap * 0.6)
 		pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
 
@@ -374,7 +386,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:

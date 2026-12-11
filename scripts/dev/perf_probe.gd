@@ -233,6 +233,9 @@ func _run() -> void:
 		_say(_fmt("LIVE sky", livem))
 	if "--perf-fxtest" in OS.get_cmdline_user_args():
 		await _fxtest()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perf-star="):
+			await _startest(float(a.trim_prefix("--perf-star=")))
 	var base := await _measure(win)
 	_say(_fmt("BASELINE", base))
 	if ablate:
@@ -289,3 +292,61 @@ func _run() -> void:
 			f.store_string("\n".join(_log) + "\n")
 	_say("PERF DONE")
 	get_tree().quit(0)
+
+
+## --perf-star=K: park my ship K star radii from the local star, nose on it,
+## then measure each graphics level (paused, render only) and shoot a png.
+func _startest(k: float) -> void:
+	var g = arena.galaxy
+	var me: Dictionary = arena.get_node("Controller").my()
+	var sh = arena.ships.get(me.get("ship", 0))
+	if g == null or sh == null:
+		_say("startest: no galaxy/ship")
+		return
+	var s: Dictionary = g.data.systems[g.system_of(sh.global_position)]
+	var st: Array = g.phenomena.stars(s)
+	if st.is_empty():
+		_say("startest: no star in " + str(s.type))
+		return
+	var c: Vector3 = st[0][0]
+	var r: float = float(st[0][1].r)
+	var away: Vector3 = sh.global_position - c
+	away.y = 0.0
+	away = away.normalized() if away.length() > 1.0 else Vector3.BACK
+	for i in 30:
+		sh.global_position = c + away * r * k + Vector3.UP * r * 0.15
+		sh.velocity = Vector3.ZERO
+		sh.ang_velocity = Vector3.ZERO
+		sh.look_at(c, Vector3.UP)
+		await get_tree().process_frame
+	_say("startest %s kind %s r %.0f m at %.2f r (%.0f m)" % [s.type, st[0][1].kind, r, k, r * k])
+	get_tree().paused = true
+	var levels := [Quality.HIGH, Quality.MEDIUM, Quality.LOW]
+	for lv in levels:
+		Quality.set_level(lv)
+		await _wait(1.5)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_star%d.png" % lv)
+		_say(_fmt("STAR %s" % Quality.NAMES[lv], await _measure(win)))
+	# Which star pieces cost most (High).
+	Quality.set_level(Quality.HIGH)
+	var parts: Array = []
+	_star_parts(arena, parts)
+	await _wait(1.0)
+	var all := await _measure(win)
+	_say(_fmt("STAR all", all))
+	for n in parts:
+		if not n.visible:
+			continue
+		n.visible = false
+		var m := await _measure(win * 0.6)
+		n.visible = true
+		_say("  hide %-60s frame %+6.1f ms" % [str(arena.get_path_to(n)), m.frame - all.frame])
+	get_tree().paused = false
+
+
+func _star_parts(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if c is Node3D and (c.name in ["HeatHaze", "LensWarp", "Glow", "Centre"] or str(c.name).begins_with("Star")):
+			out.append(c)
+		_star_parts(c, out)
