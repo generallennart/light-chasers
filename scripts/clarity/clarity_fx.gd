@@ -6,7 +6,7 @@ extends Node
 ## - a team-coloured glow light around every ship
 ## - one summary line per volley you fired ("VOLLEY 3/4 HIT ...")
 
-const TRAIL_TIME := 0.45
+const TRAIL_TIME := 0.2   # short tails (art r11: long planks looked cheap)
 const PIN_TIME := 4.0
 const FRIEND := Color("38d0ff")
 const ENEMY := Color("ff4a1c")
@@ -35,6 +35,7 @@ var last_shooter := 0
 func _ready() -> void:
 	_trail_mesh = ImmediateMesh.new()
 	_trail_inst = _mesh_node(_trail_mesh, false)
+	_trail_inst.layers = Clarity.LAYER_FAR   # main view only: card bolts streak on their own
 	_warn_mesh = ImmediateMesh.new()
 	_warn_inst = _mesh_node(_warn_mesh, true)
 
@@ -314,11 +315,17 @@ func _update_trails() -> void:
 		_hist_n.clear()
 		return
 	var live: Dictionary = arena._proj_nodes
+	_track_misses(live)
 	for id in _hist.keys():
 		if not live.has(id):
 			_hist.erase(id)
 			_hist_n.erase(id)
 	var keep := int(TRAIL_TIME * 60.0)
+	# Main view: a trail keeps ~1.6 px half-width however far it is.
+	var cam: Camera3D = controller._range.main_cam() if controller and controller.get("_range") else get_viewport().get_camera_3d()
+	var px_m := 0.0
+	if cam:
+		px_m = 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	var any := false
 	for id in live:
 		var m: MeshInstance3D = live[id]
@@ -336,7 +343,11 @@ func _update_trails() -> void:
 			_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			any = true
 		var col: Color = m.get_meta("col") if m.has_meta("col") else m.material_override.albedo_color
-		var w: float = (0.35 if m.get_meta("weapon") == "laser" else 0.6) * Clarity.FX
+		var w: float = (0.1 if m.get_meta("weapon") == "laser" else 0.16) * Clarity.FX
+		# Your own shots: dimmer (the bolt itself is bright and near).
+		var amax: float = 0.4 if int(m.get_meta("rel", 0)) == 0 else 0.75
+		if cam:
+			w = maxf(w, px_m * cam.global_position.distance_to(m.global_position) * 1.6)
 		# Enemy trails are DASHED (fixed in space): a shape cue on top of
 		# colour, so colour-blind players never rely on hue alone.
 		var dashed: bool = int(m.get_meta("rel", 0)) == 3
@@ -357,14 +368,51 @@ func _update_trails() -> void:
 				side = side.normalized()
 				var fa := float(k) / h.size()
 				var fb := float(k + 1) / h.size()
-				var ca := Color(col, fa * 0.8)
-				var cb := Color(col, fb * 0.8)
+				# Soft across the width: bright centre line, clear edges.
+				var ca := Color(col, fa * amax)
+				var cb := Color(col, fb * amax)
+				var ea := Color(col, 0.0)
 				var wa := side * w * fa
 				var wb := side * w * fb
-				_tri(a - wa, ca, a + wa, ca, b + wb, cb)
-				_tri(a - wa, ca, b + wb, cb, b - wb, cb)
+				for sg in [-1.0, 1.0]:
+					_tri(a, ca, a + wa * sg, ea, b + wb * sg, ea)
+					_tri(a, ca, b + wb * sg, ea, b, cb)
 	if any:
 		_trail_mesh.surface_end()
+
+
+## Misses must read as clearly as hits (G's rule 1, vision r11): for your
+## ship's shots, remember the closest pass by the target; a shot that went
+## past (it got farther again before it ended) leaves a MISS mark there.
+var _close := {}
+
+
+func _track_misses(live: Dictionary) -> void:
+	for id in _close.keys():
+		if live.has(id):
+			continue
+		var c: Array = _close[id]
+		_close.erase(id)
+		var ts = arena.ships.get(c[0])
+		if ts and ts.alive and float(c[3]) > float(c[1]) + 3.0 and float(c[1]) < ts.radius * 3.0:
+			Clarity.misses.append([c[0], c[2], 1.3])
+	for id in live:
+		var m: MeshInstance3D = live[id]
+		if int(m.get_meta("rel", 3)) > 1 or m.get_meta("stopped", false):
+			if _close.has(id) and m.get_meta("stopped", false):
+				_close.erase(id)   # it struck something: not a miss
+			continue
+		var ts = arena.ships.get(int(m.get_meta("target", 0)))
+		if ts == null:
+			continue
+		var p: Vector3 = m.get_meta("lp", m.position)
+		var d: float = p.distance_to(ts.global_position)
+		var c: Array = _close.get(id, [ts.ship_id, INF, Vector3.ZERO, 0.0])
+		if d < float(c[1]):
+			c[1] = d
+			c[2] = ts.global_transform.affine_inverse() * p
+		c[3] = d
+		_close[id] = c
 
 
 func _tri(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -> void:
@@ -399,7 +447,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	ship.add_child(root)
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = 0.55
+	tm.inner_radius = 0.66   # thin: a mark, not a target painted on the hull (r11 look pass)
 	tm.outer_radius = 0.75
 	ring.mesh = tm
 	var mat := StandardMaterial3D.new()
@@ -407,7 +455,9 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.no_depth_test = true
 	mat.render_priority = 4
-	mat.albedo_color = Color(col, 0.95)
+	# Hits on your own ship: dimmer (the hull damage itself shows them).
+	var own: bool = controller != null and ship.ship_id == controller.my().get("ship", -1)
+	mat.albedo_color = Color(col, 0.45 if own else 0.9)
 	# Fade out near the lens: from the close crew camera a pin on your own
 	# hull was a giant ring across the screen (QA r2). Gone under 6 m,
 	# full from 18 m (pilot and gunner views sit further out).
@@ -417,7 +467,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	ring.material_override = mat
 	ring.rotation_degrees.x = 90.0
 	root.add_child(ring)
-	root.scale = Vector3.ONE * (1.4 if broke else 1.0) * Clarity.FX
+	root.scale = Vector3.ONE * (1.3 if broke else 0.9) * Clarity.FX * Unit.CELL / 3.0
 	var tw := root.create_tween()
 	tw.tween_property(root, "scale", root.scale * 0.6, 0.25).from(root.scale * 2.2)
 	tw.tween_interval(PIN_TIME * 0.6)
@@ -427,29 +477,46 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 
 const RIPPLE_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+// Shield hit (art): a patch of hex cells flares round the hit and the
+// flare spreads cell by cell with a ragged edge, then dies. No ring front:
+// any clean circle reads as G's "just circles".
 uniform float t = 0.0;
 uniform vec4 col : source_color = vec4(0.62, 0.55, 1.0, 1.0);
-// Distance to the nearest hex-cell edge (pointy hexes, unit cell).
-float hex_edge(vec2 p) {
+uniform float seed = 0.0;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + seed) * 43758.5453); }
+// Hex cell id and distance to its edge (pointy hexes, unit cell).
+vec3 hexc(vec2 p) {
 	vec2 r = vec2(1.0, 1.732);
 	vec2 h = r * 0.5;
 	vec2 a = mod(p, r) - h;
 	vec2 b = mod(p - h, r) - h;
 	vec2 g = dot(a, a) < dot(b, b) ? a : b;
-	g = abs(g);
-	return 0.5 - max(dot(g, normalize(vec2(1.0, 1.732))), g.x);
+	vec2 id = p - g;
+	vec2 q = abs(g);
+	return vec3(id, 0.5 - max(dot(q, normalize(vec2(1.0, 1.732))), q.x));
 }
 void fragment() {
 	vec2 uv = UV * 2.0 - 1.0;
-	float d = length(uv);
-	float front = t * 0.95;
-	float ring = smoothstep(0.22, 0.0, abs(d - front));
-	float hex = 1.0 - smoothstep(0.0, 0.07, hex_edge(uv * 5.0));
-	float fade = (1.0 - t) * (1.0 - smoothstep(0.85, 1.0, d));
-	float core = smoothstep(0.35, 0.0, d) * (1.0 - t) * 0.6;
-	ALBEDO = col.rgb;
-	ALPHA = clamp((ring * (0.35 + 0.65 * hex) + core) * fade, 0.0, 1.0);
+	vec3 hc = hexc(uv * 5.5);
+	float cd = length(hc.xy) / 5.5;            // the cell's distance from the hit
+	float rnd = h2(floor(hc.xy * 10.0));
+	// Cells near the hit light first and brightest; each cell flares at its
+	// own random moment and dies on its own, so the patch sparkles out with
+	// a ragged edge and never forms a ring.
+	float r = 0.35 + 0.55 * h2(floor(hc.xy * 3.0) + 3.0);
+	float near = 1.0 - smoothstep(0.0, r, cd);
+	float start = rnd * 0.2 + cd * 0.2;
+	float life = 0.35 + 0.45 * near;
+	float k = clamp((t - start) / life, 0.0, 1.0);
+	float cell = near * step(start, t) * pow(1.0 - k, 1.5) * (0.5 + 0.5 * rnd);
+	float edge = 1.0 - smoothstep(0.0, 0.08, hc.z);
+	float face = 0.4;
+	float glow = cell * (edge * 0.9 + face);
+	float hot = exp(-dot(uv, uv) * 30.0) * (1.0 - smoothstep(0.0, 0.35, t)) * 1.2;
+	float fade = 1.0 - smoothstep(0.75, 1.0, length(uv));
+	ALBEDO = mix(col.rgb * 2.2, vec3(1.0), hot * 0.6);
+	ALPHA = clamp((glow * 1.6 + hot) * fade, 0.0, 1.0);
 }
 """
 static var _ripple_shader: Shader
@@ -470,6 +537,7 @@ func _shield_ripple(s: Node, pos: Vector3, broke: bool) -> void:
 	mat.shader = _ripple_shader
 	if broke:
 		mat.set_shader_parameter("col", Color(0.85, 0.8, 1.0))
+	mat.set_shader_parameter("seed", randf() * 40.0)
 	q.material_override = mat
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	s.add_child(q)
@@ -480,7 +548,7 @@ func _shield_ripple(s: Node, pos: Vector3, broke: bool) -> void:
 	q.global_position = pos
 	q.global_basis = Basis.looking_at(n, Vector3.UP if absf(n.y) < 0.95 else Vector3.RIGHT)
 	var tw := q.create_tween()
-	tw.tween_method(func(v: float): mat.set_shader_parameter("t", v), 0.0, 1.0, 0.6 if broke else 0.4)
+	tw.tween_method(func(v: float): mat.set_shader_parameter("t", v), 0.0, 1.0, 0.8 if broke else 0.5)
 	tw.tween_callback(q.queue_free)
 
 

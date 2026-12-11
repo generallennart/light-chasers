@@ -24,6 +24,8 @@ const COL := {
 	"breach": Color("7fd0ff"),
 	"broken": Color(1, 1, 1),
 	"air": Color("7fd0ff"),
+	"held": Color("f0e442"),
+	"holding": Color("8ccbff"),
 }
 var _tex := {}
 var _seated := false
@@ -154,6 +156,21 @@ func _chips(ship: Node) -> Array:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
 	if ship.oxygen < Hazards.O2_DANGER:
 		chips.append(["air", "LOW AIR"])
+	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
+	var key := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		if str(o.get("hook_on")).begins_with(key + ":"):
+			chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
+		elif str(o.get("tractor_on")) == key:
+			chips.append(["held", "TRACTOR HOLDS US"])
+	var hk := str(ship.get("hook_on"))
+	if hk.begins_with("ship:"):
+		var o = arena.ships.get(int(hk.get_slice(":", 1)))
+		if o and o.alive:
+			chips.append(["holding", "OUR HOOK HOLDS " + o.display_name().to_upper()])
 	return chips
 
 

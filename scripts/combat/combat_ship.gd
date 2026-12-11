@@ -164,7 +164,12 @@ var jump_note := ""                     # synced: why Space did not start a jump
 var cruise := false                     # synced: Space held away from a jump point
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
-var tractor_mod := -1
+var tractor_mod := -1                   # synced: the tractor part holding
+## Grapple hook (ShipSystems hook_*): synced "ship:ID:PART" (what our
+## harpoon bit), the launcher part, and the line length (host).
+var hook_on := ""
+var hook_mod := -1
+var hook_len := 0.0
 var tractor_time := 0.0
 var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
@@ -252,6 +257,7 @@ func setup(data: Dictionary) -> void:
 		door_set[k] = true
 	Supply.init(self)
 	_build_visuals()
+	JumpSpinup.attach(self)   # art: the drive spinning up shows on the ship
 	_build_sync()
 
 
@@ -579,7 +585,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":stowed", ":tractor_on", ":array_on", ":array_mod",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -983,6 +989,12 @@ func simulate(delta: float, arena: Node) -> void:
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
 			continue
+		# A hook already biting: a player's next shot lets go (bots hold on).
+		if w.get("effect", "") == "hook" and hook_on != "":
+			if arena._has_human(ship_id):
+				ShipSystems.hook_release(self, arena, "let go")
+				cooldown[i] = 1.0
+			continue
 		# Empty battery or magazine: the gun keeps its charge until refilled.
 		if not Supply.can_fire(self, i):
 			continue
@@ -1007,9 +1019,18 @@ func simulate(delta: float, arena: Node) -> void:
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
-			var sp: float = wd.get("spread", 0.0)
+			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
+			# standing far off misses more and closing in is rewarded.
+			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
+			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
+			if not has_meta("base"):
+				# Bigger guns kick harder (recoil): scaled by shot weight
+				# against a 100-damage gun, 0.3x-3x.
+				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
+				velocity *= 1.0 - Defs.FIRE_SLOW * kick
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
@@ -1748,6 +1769,9 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	if hp[i] <= 0.0:
 		return   # the hit blew its beam array
 	var v := maxf(0.0, hp[i] - amount)
+	# Overkill carries on (Cosmoteer): a hit far bigger than what the part had
+	# left wears it through at once, so heavy hits break tiles off early.
+	var overkill := maxf(0.0, amount - hp[i])
 	if v <= 0.0 and has_meta("tutorial_safe") and Defs.family(types[i]) in ["reactor", "helm", "bridge", "command"]:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
 	set_module_hp.rpc(i, v)
@@ -1759,7 +1783,25 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 			# Small parts that pop (G: thrusters "mildly prone to popping").
 			_blast(i, 1.1, Defs.MODULES[types[i]].pop_damage, arena)
 		ShipSystems.on_part_destroyed(self, i, arena)
-		break_off_loose(arena, i)
+		if overkill > 0.0 and not ghost[i] and hp[i] <= 0.0:
+			_ruin(i, overkill, arena)
+
+
+## Host: a hit shoves and twists the ship by its weight (Cosmoteer-like), so
+## a heavy volley visibly rocks it; the pilot (and autopilot) steady it again.
+## world_point: where it struck; dir: the shot's travel; power: raw damage.
+func take_impulse(world_point: Vector3, dir: Vector3, power: float) -> void:
+	if not alive or not has_family("thruster"):
+		return   # bases are anchored
+	var mass := maxf(float(total_cells), 4.0)
+	var dv: Vector3 = dir.normalized() * minf(power * Defs.KNOCK_LINEAR / mass, Defs.KNOCK_MAX_DV)
+	velocity += dv
+	var r: Vector3 = global_transform.affine_inverse() * world_point
+	var f: Vector3 = (global_basis.inverse() * dir).normalized()
+	var arm := maxf(radius * 0.5, CELL)
+	var tq: Vector3 = r.cross(f) * power * Defs.KNOCK_ANGULAR / (mass * arm * arm)
+	# ang_velocity is (about +X, about +Y, about -Z).
+	ang_velocity += Vector3(tq.x, tq.y, -tq.z).limit_length(Defs.KNOCK_MAX_SPIN)
 
 
 # --- Breaking apart (Cosmoteer) --------------------------------------------------
@@ -1797,6 +1839,8 @@ var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction
 
 ## Damage that lands on a broken part wears it toward destruction.
 func _ruin(i: int, amount: float, arena: Node) -> void:
+	if has_meta("tutorial_safe"):
+		return   # Flight School: your ship's parts break but never fly off
 	if ruin.size() != types.size():
 		ruin.resize(types.size())
 	ruin[i] += amount
@@ -2027,6 +2071,34 @@ func _reactor_blast(i: int, arena: Node) -> void:
 	arena.reactor_exploded(self, i)
 	var d0: Dictionary = Defs.MODULES[types[i]]
 	_blast(i, d0.get("blast_radius", Defs.REACTOR_BLAST_RADIUS), d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE), arena)
+	_blast_outward(i, arena)
+
+
+## The blast also reaches out of the hull (vision 2026-12-10: a ship that
+## sits on top of the one it kills gets hurt). Parts of other ships within
+## Defs.DEATH_BLAST_REACH metres of the reactor take falling-off damage;
+## bigger reactors (blast_damage) throw harder. Shields don't stop it.
+func _blast_outward(i: int, arena: Node) -> void:
+	var center: Vector3 = global_transform * cell_pos(i)
+	var d0: Dictionary = Defs.MODULES[types[i]]
+	var power: float = float(d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE)) / Defs.REACTOR_BLAST_DAMAGE
+	var reach: float = Defs.DEATH_BLAST_REACH * sqrt(maxf(power, 0.2))
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == self or not o.alive or o.global_position.distance_to(center) > o.radius + reach:
+			continue
+		var hit := false
+		for k in o.cells.size():
+			if o.hp[k] <= 0.0 or o.ghost[k]:
+				continue
+			var d: float = (o.global_transform * o.cell_pos(k)).distance_to(center)
+			if d < reach:
+				o._hurt(k, Defs.DEATH_BLAST_DAMAGE * power * (1.0 - d / reach), arena)
+				hit = true
+		if hit:
+			o.take_impulse(o.global_position, o.global_position - center, Defs.DEATH_BLAST_DAMAGE * power * 3.0)
+			arena.log_event("death_blast", {"from": display_name(), "hit": o.display_name()})
+			o._check_destroyed(arena)
 
 
 ## Damage around part i, falling off with distance (cells).
