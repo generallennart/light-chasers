@@ -77,7 +77,9 @@ func _run() -> void:
 	var a := await _spawn("Lancer", p1)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--scale-clip="):
-			await _clip(a, p1, c, st, float(arg.trim_prefix("--scale-clip=")))
+			var hs: Array = galaxy.phenomena.holes(sy)
+			var axis: Vector3 = (hs[0].axis as Vector3) if not hs.is_empty() else Vector3.UP
+			await _clip(a, p1, c, st, float(arg.trim_prefix("--scale-clip=")), axis)
 			get_tree().quit(0)
 			return
 	if "--scale-near" in OS.get_cmdline_user_args():
@@ -107,16 +109,20 @@ func _run() -> void:
 ## arrival gate toward the body and stops just outside its heat band (holes:
 ## 2.2 horizons), the chase camera behind it; a readout gives the distance to
 ## the surface. Record with --write-movie OUT.avi --fixed-fps 30.
-func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float) -> void:
+func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis := Vector3.UP) -> void:
 	var hole: bool = str(st.get("kind", "")) in ["hole", "white_hole"]
 	var stop_r: float = float(st.kill) * 2.2 if hole else float(st.heat) + 500.0
 	var dir: Vector3 = (c - from).normalized()
 	var off: Vector3 = dir.cross(Vector3.UP).normalized() * float(st.r) * 0.35   # pass beside, not into the centre
 	var to: Vector3 = c - dir * stop_r + off
 	if hole:
-		# End above the disc plane (~25 deg), so the disc is seen from above,
-		# turning, instead of edge-on the whole way in (vision).
-		to += Vector3.UP * stop_r * 0.45
+		# End ~35 deg above the disc plane (along the spin axis) so the disc
+		# is seen turning, not edge-on.
+		var ax: Vector3 = axis.normalized()
+		if ax.dot(-dir) < 0.0:
+			ax = -ax
+		var flat: Vector3 = (-dir - ax * ax.dot(-dir)).normalized()
+		to = c + (flat * cos(deg_to_rad(35.0)) + ax * sin(deg_to_rad(35.0))) * stop_r
 	var lbl := Label.new()
 	lbl.add_theme_font_size_override("font_size", 22)
 	lbl.position = Vector2(24, 660)
