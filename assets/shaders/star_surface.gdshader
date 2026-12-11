@@ -12,6 +12,7 @@ uniform float seed = 0.0;
 uniform float cell_scale = 58.0;  // granule count (giants: few huge convection cells)
 uniform float churn = 1.0;        // how fast the cells boil
 uniform float flares = 0.5;       // bright active regions that flash
+global uniform float lc_detail;    // Graphics High = 1: fine second granule layer (perf thread)
 
 varying vec3 o;
 void vertex() { o = normalize(VERTEX); }
@@ -46,7 +47,10 @@ void fragment() {
 	vec3 q = p * cell_scale;
 	vec3 wq = vec3(n3(q * 0.35 + t), n3(q * 0.35 + 11.3 - t), n3(q * 0.35 + 23.7)) - 0.5;
 	float g = cells(q + wq * 1.6 + vec3(0.0, t * 3.0, 0.0));
-	float g2 = cells(p * cell_scale * 2.7 - vec3(t * 2.0));
+	// Fine granules: a second 27-cell search on High; Medium/Low use value
+	// noise (a close star fills the screen: this halves its cost).
+	vec3 q2 = p * cell_scale * 2.7 - vec3(t * 2.0);
+	float g2 = lc_detail > 0.5 ? cells(q2) : n3(q2 * 1.3) * 0.9;
 	float gran = 1.0 - smoothstep(0.05, 0.95, g);      // bright cell middles
 	gran = gran * 0.75 + (1.0 - smoothstep(0.2, 0.8, g2)) * 0.25;
 	float lanes = smoothstep(0.55, 0.85, g);             // dark sinking lanes between cells

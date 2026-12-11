@@ -93,6 +93,8 @@ static func apply_globals() -> void:
 	# Black hole ray march: High traces every step; Medium/Low take longer
 	# strides (same bending law, coarser), a third / half of the work.
 	RenderingServer.global_shader_parameter_set("lc_step_scale", [2.0, 1.5, 1.0][level])
+	# Fine shader detail (star granulation's second cell layer): High only.
+	RenderingServer.global_shader_parameter_set("lc_detail", 1.0 if level >= HIGH else 0.0)
 
 
 static func _apply(vp: Viewport) -> void:

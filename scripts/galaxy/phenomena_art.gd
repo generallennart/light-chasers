@@ -700,6 +700,7 @@ static func lens_warp(r: float, reach: float, einstein: float) -> MeshInstance3D
 	mi.scale = Vector3.ONE * reach
 	mi.extra_cull_margin = reach
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = not Quality.low()   # perf: a screen copy every frame; Low skips the bend
 	return mi
 
 
