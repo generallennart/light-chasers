@@ -125,11 +125,37 @@ func _solve_fly() -> void:
 
 
 func _solve_buy() -> void:
-	if not _panel_open():
-		await tap(KEY_Y)
-	await wait(1.0)
-	_press(Items.label(NEED), "Buy")
-	await wait(1.0)
+	for attempt in 6:
+		if have(NEED) >= needed(NEED):
+			return
+		if not _docked():
+			await _solve_fly()
+		if not _panel_open():
+			await tap(KEY_Y)
+		await wait(1.0)
+		_press(Items.label(NEED), "Buy")
+		await wait(1.5)
+
+
+## The lesson's market holds still: haulers and bot traders keep moving the
+## home Exchange's prices, so while you trade here its demand stays neutral,
+## your ship stays moored while the panel is open, and the contract's Scrip
+## always covers the Volatiles the laser needs.
+func before_simulate(s: Node) -> void:
+	if tut.free_play or tut.act != 2 or s != my_ship():
+		return
+	var st: Dictionary = tut.lessons[1].station()
+	if not st.is_empty():
+		for g in st.demand:
+			st.demand[g] = 1.0
+	if _panel_open() and _docked():
+		s.velocity *= 0.8
+	var m = _merchants()
+	if m and tut.step().get("id", "") == "trade" and _docked():
+		var k: int = m.docked(s)
+		var cost: float = maxf(0.0, needed(NEED) - have(NEED)) * m.buy_price(k, NEED)
+		if m.team_scrip(0) < cost:
+			m.add_scrip(0, cost - m.team_scrip(0) + 1.0)
 
 
 ## The trade panel's button on the row of `row_label` whose text begins with `what`.
