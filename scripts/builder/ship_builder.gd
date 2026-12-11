@@ -1386,6 +1386,10 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 			_placed_by_hand += 1
 			if _placed_by_hand >= FIRST_STEPS_PLACES:
 				_cfg_set("first_steps_done", true)
+				# Shared first-time store (tutorial thread's FirstTime), loaded by
+				# path so the builder runs before that file lands too.
+				if ResourceLoader.exists("res://scripts/ui/first_time.gd"):
+					load("res://scripts/ui/first_time.gd").mark("build")
 	else:
 		if not _owner.has(p):
 			return
