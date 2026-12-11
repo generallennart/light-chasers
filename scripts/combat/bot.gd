@@ -12,6 +12,12 @@ const PREFERRED_LENGTHS := 2.25
 const PREFERRED_MIN := 40.0
 const PREFERRED_MAX := 400.0
 const BAND_SHARE := 0.18
+## Circling strength (stick share) while holding range: steady, against a
+## facing shield, and for DODGE_TIME s after our own volley (jink).
+const ORBIT_STEADY := 0.6
+const ORBIT_SHIELDED := 0.9
+const ORBIT_DODGE := 1.0
+const DODGE_TIME := 1.6
 ## Flight School pirates stand this far off (fewer hits on a new player).
 const TUTORIAL_RANGE := 80.0
 ## How fast bot stick inputs follow what they want (1/s): a competent pilot
@@ -99,7 +105,20 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if randf() < 0.0015:   # ~ every 10-15 s at 60 Hz: change the circling way
 			ship.set_meta("bot_orbit", -orbit)
 		var shielded: bool = target.has_method("shield_arc_for") and target.shield_arc_for(ship.global_position, 0.2) >= 0
-		move += round_dir * orbit * (0.8 if shielded else 0.35)
+		# Rhythm (vision round 4: load, fire, turn, dodge): never park. Circle
+		# steadily; right after our volley jink (maybe switch circling way)
+		# so the reply has to lead; a slow rise and fall keeps it 3D.
+		var vol: int = ship.get_meta("bot_volley_helm", 0) + ship.get_meta("bot_volley_gun1", 0) + ship.get_meta("bot_volley_gun2", 0)
+		var now := float(Engine.get_physics_frames()) / float(Engine.physics_ticks_per_second)
+		if vol != int(ship.get_meta("bot_vol_seen", vol)):
+			ship.set_meta("bot_dodge_until", now + DODGE_TIME)
+			if randf() < 0.5:
+				ship.set_meta("bot_orbit", -orbit)
+				orbit = -orbit
+		ship.set_meta("bot_vol_seen", vol)
+		var dodging: bool = now < float(ship.get_meta("bot_dodge_until", 0.0))
+		move += round_dir * orbit * (ORBIT_DODGE if dodging else (ORBIT_SHIELDED if shielded else ORBIT_STEADY))
+		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
 		# Steer around asteroids ahead.
 		for rk in arena.rocks_near(ship.global_position):
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
