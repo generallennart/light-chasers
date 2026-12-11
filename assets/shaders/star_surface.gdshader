@@ -52,7 +52,7 @@ void fragment() {
 	float g = cells(q + wq * 1.6 + vec3(0.0, t * 3.0, 0.0), boil_up);
 	// Fine granules: a second 27-cell search on High; Medium/Low use value
 	// noise (a close star fills the screen: this halves its cost; perf-star).
-	vec3 q2 = p * cell_scale * 2.7 - vec3(t * 2.0 * boil_up);
+	vec3 q2 = p * cell_scale * 2.7 - vec3(t * 2.0);
 	float g2 = lc_detail > 0.5 ? cells(q2, boil_up) : n3(q2 * 1.3) * 0.9;
 	float gran = 1.0 - smoothstep(0.05, 0.95, g);      // bright cell middles
 	gran = gran * 0.75 + (1.0 - smoothstep(0.2, 0.8, g2)) * 0.25;
