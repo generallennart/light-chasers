@@ -282,7 +282,7 @@ func navigate(s: Node) -> void:
 		var best_d := CHASE_RANGE
 		for id in arena.ships:
 			var e = arena.ships[id]
-			if e.team == PIRATE_TEAM or not e.alive or MatchRules.is_base(e):
+			if e.team == PIRATE_TEAM or not e.alive or e.stowed or MatchRules.is_base(e):
 				continue
 			var d: float = e.global_position.distance_to(s.global_position)
 			if d < best_d:
@@ -291,7 +291,12 @@ func navigate(s: Node) -> void:
 		if best:
 			dest = best.global_position
 		elif i.get("hop", -1) >= 0 and s.global_position.distance_to(i.dest) < GATE_REACH:
-			_hop(s, i)
+			# Slow, line up out through the lane, then hop (G: no odd turns).
+			var dep: Array = galaxy.depart_helm(s, i.hop)
+			if dep[1]:
+				_hop(s, i)
+			else:
+				s.inputs["helm"] = dep[0]
 			return
 	arena.match_rules._steer(s, dest, 60.0)
 

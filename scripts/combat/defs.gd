@@ -217,7 +217,10 @@ const MODULES := {
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
-	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(5, 1, 5), "hidden": true},
+	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(3, 1, 3)},
+	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
+	# fires a harpoon on a line; it bites the tile it hits and holds.
+	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
 	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
 	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
@@ -306,11 +309,11 @@ const WEAPONS := {
 		"hp": 6.0, "mag": 3, "arc": 70.0, "pierce": 0, "launch": 0.3, "ignite": 0.18, "accel": 150.0, "look": "missile", "color": Color("ffab40")},
 	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 110.0,
 		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.4, "hp": 10.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.25, "ignite": 0.28, "accel": 110.0, "look": "missile", "color": Color("ffab40")},
+		"homing": 1.4, "hp": 20.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.25, "ignite": 0.28, "accel": 110.0, "look": "missile", "color": Color("ffab40")},
 	# Missile rack: a salvo of three that saturates point defence.
 	"rocket_m": {"type": Dmg.ROCKET, "damage": 100.0, "burst": 3, "burst_gap": 0.22, "speed": 120.0,
 		"charge": 8.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 2.0,
-		"homing": 1.8, "hp": 6.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.3, "ignite": 0.22, "accel": 130.0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
+		"homing": 1.8, "hp": 14.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.3, "ignite": 0.22, "accel": 130.0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
 	# Heavy HE missile (Cosmoteer HE: 15000 dmg, 4 m blast): slow and tough.
 	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 80.0,
 		"charge": 11.0, "range": 1000.0, "fuel": 4.0, "dmg_vs_shield": 1.0, "splash": 3.0,
@@ -346,6 +349,9 @@ const WEAPONS := {
 		"charge": 1.0, "range": 600.0, "fuel": 0.0, "dmg_vs_shield": 0.6, "splash": 0.0},
 	# Tractor: click grabs what you aim at (ships, small rocks); Q pushes,
 	# E pulls, click again lets go.
+	"hook": {"type": Dmg.BALLISTIC, "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 220.0,
+		"charge": 6.0, "range": 260.0, "fuel": 0.5, "dmg_vs_shield": 0.2, "splash": 0.0,
+		"effect": "hook", "arc": 60.0, "look": "shell", "color": Color("ffcc80")},
 	"tractor": {"type": Dmg.LASER, "kind": "tractor", "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
@@ -385,6 +391,14 @@ const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a p
 const ARRAY_BLAST_DAMAGE := 90.0
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
+## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
+## harpoon bit; it never stretches past HOOK_SNAP x that, then it snaps.
+## The gunner reels in (E / pull) or pays out (Q / push) at HOOK_REEL m/s.
+## It lets go when the bitten tile or the launcher breaks, or on a 2nd shot.
+const HOOK_STIFF := 2.0
+const HOOK_REEL := 8.0
+const HOOK_SNAP := 1.6
+const HOOK_MIN_LEN := 25.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
 const HACK_BOT_CLEAR := 15.0     # ships without humans clear a hack in this long
@@ -403,6 +417,11 @@ const RAM_SPIKE_TAKES := 0.2
 const JUMP_CHARGE := 10.0
 const JUMP_CHARGE_UNDER_FIRE := 20.0
 const JUMP_CHARGE_NO_FUEL := 60.0
+## Emergency jump (disengage, G 2026-12-10 "a note off FTL's book"): from
+## anywhere, clearly slower and dearer than a gate jump, easily stopped.
+## Provisional knobs (vision D1-D3); Net.settings "emergency_jump" turns it off.
+const EMERGENCY_CHARGE := 25.0
+const EMERGENCY_FUEL_MULT := 2
 const JUMP_FAKE_DISTANCE := 2000.0   # stand-in hop when no galaxy is loaded
 
 ## Shields are split into layers (FTL pips). A layer refills in about 2.5 s,
@@ -447,7 +466,14 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
-const GUN_SPREAD := 0.006
+## OFF (0.0) since 2026-12-10 22:30: 0.006 made the Flight School buoy
+## kill fail every autoplay run (shots missed a nearly still target).
+## Re-enable only with the tutorial act 4 autoplay passing.
+const GUN_SPREAD := 0.0
+## Each gun fired takes this share off the ship's speed (G 2026-12-10 21:37:
+## "as shooting slows you slightly fleeing is favored", only very slightly).
+## PROVISIONAL: a 6-gun broadside costs ~2.4 % speed.
+const FIRE_SLOW := 0.004
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
@@ -470,6 +496,9 @@ const BOT_REFUEL_RATE := 1.5     # ships with no human crew refuel on their own
 const CREW_HP := 100.0
 ## Damage to each crew member standing in a part that is hit (G 2026-12-10, FTL). PROVISIONAL.
 const CREW_IMPACT_DAMAGE := 15.0
+## G 2026-12-10: lost parts cannot be repaired mid battle. "Mid battle" =
+## hit or fired within this many seconds. PROVISIONAL number.
+const REBUILD_CALM_SECS := 20.0
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships
@@ -505,6 +534,10 @@ const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5
 const REACTOR_BLAST_DAMAGE := 150.0
+## A dying reactor's blast outside the hull (PROVISIONAL): metres of reach
+## and damage at the centre, both scaled by the reactor's blast_damage.
+const DEATH_BLAST_REACH := 22.0
+const DEATH_BLAST_DAMAGE := 120.0
 const PD_COOLDOWN := 0.35
 const PD_DAMAGE := 4.0
 ## Piercing: armour uses up this many of a shot's pierce; a shot never deals

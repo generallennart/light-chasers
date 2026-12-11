@@ -279,6 +279,6 @@ func steps() -> Array:
 			"solve": func(): await walk_to(my_ship(), first_part(my_ship(), "helm")); await hold(Keybinds.key("use"), 2.5)},
 		{"id": "sit", "text": "Take the pilot's seat: {MAN}.",
 			"check": func(): return seated("helm"),
-			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "helm")), "label": "PILOT SEAT",
+			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "helm")), "label": "COCKPIT",
 			"solve": func(): await tap(Keybinds.key("man"))},
 	] if s else []

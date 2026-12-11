@@ -177,7 +177,7 @@ func _draw() -> void:
 	elif note == "" and ship.offline_summary() != "":
 		note = "OFF, not enough Command Points: " + ship.offline_summary() + ("   (P: what stays on)" if seat == "helm" else "")
 	elif note == "" and seat != "helm" and not ship.helm_manned:
-		note = "PILOT SEAT EMPTY: systems switch off soon"
+		note = "COCKPIT EMPTY: systems switch off soon"
 	if note != "":
 		var room: float = W if W < W_MAX else W + 200.0
 		var nw := minf(_font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, room)

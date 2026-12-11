@@ -156,6 +156,9 @@ func _spawn_teams() -> void:
 			spares[id] = true
 			parked.append(id)
 		_lay_out(parked, op, inward, side, base_r, -1.0)
+		if Net.settings.get("spares_in_hangar", true):
+			for id in parked:
+				_stow(arena.ships[id], base_id)
 		arena.log_event("team_spawned", {"team": t, "system": galaxy.system(sys).name, "ships": per_team, "spares": n_spare})
 
 
@@ -209,6 +212,70 @@ func _lay_out(ids: Array, op: Vector3, inward: Vector3, side: Vector3, base_r: f
 		s.global_position = centre_line + side * x
 		s.velocity = Vector3.ZERO
 		x += s.radius + SPAWN_GAP
+
+
+## Spares wait INSIDE their Outpost's hangar (the shipyard), out of reach:
+## G's "out only with no ships, spares or hangar" (vision 2026-12-10: camping
+## a wiped team's home must not stretch its rebuild cheaply). Stowed ships
+## are hidden, untargetable and off the sensors, parked under the Outpost.
+## A player (or bot) taking one launches it on the side away from the nearest
+## enemy with full shields. Breaking every yard part of the Outpost spills
+## the spares out, exposed. Knobs: spares_in_hangar, spare_launch_away.
+const HANGAR_PARTS := ["yard"]
+const STOW_DEPTH := 4000.0   # metres under the Outpost while stowed
+
+
+func _stow(s: Node, base_id: int) -> void:
+	s.stowed = true
+	s.set_meta("hangar_of", base_id)
+	s.set_meta("park_pos", s.global_position)
+	var b = arena.ships.get(base_id)
+	s.global_position = (b.global_position if b else s.global_position) + Vector3(0, -STOW_DEPTH, 0)
+	s.velocity = Vector3.ZERO
+
+
+func _hangar_ok(s: Node) -> bool:
+	var b = arena.ships.get(int(s.get_meta("hangar_of", -1)))
+	if b == null or not b.alive:
+		return false
+	for i in b.types.size():
+		if b.types[i] in HANGAR_PARTS and b.hp[i] > 0.0:
+			return true
+	return false
+
+
+## Out of the hangar: beside the Outpost, on the side away from the nearest
+## enemy (spare_launch_away), shields full. exposed = the hangar broke.
+func _launch(s: Node, exposed := false) -> void:
+	var b = arena.ships.get(int(s.get_meta("hangar_of", -1)))
+	var pos: Vector3 = s.get_meta("park_pos", s.global_position + Vector3(0, STOW_DEPTH, 0))
+	if b and b.alive and Net.settings.get("spare_launch_away", true):
+		var threat = null
+		var best := 6000.0
+		for id in arena.ships:
+			var e = arena.ships[id]
+			if e.alive and e.team != s.team and not e.stowed and not is_base(e):
+				var d: float = e.global_position.distance_to(b.global_position)
+				if d < best:
+					best = d
+					threat = e
+		if threat:
+			var away: Vector3 = b.global_position - threat.global_position
+			away.y = 0.0
+			away = away.normalized() if away.length() > 1.0 else Vector3.FORWARD
+			pos = b.global_position + away * (b.radius + s.radius + SPAWN_GAP * 1.5)
+	s.stowed = false
+	var out_dir: Vector3 = (pos - b.global_position).normalized() if b else Vector3.FORWARD
+	s.global_position = galaxy._clear_arrival(pos, out_dir, out_dir.cross(Vector3.UP).normalized(), s.radius) if galaxy else pos
+	s.velocity = Vector3.ZERO
+	if b:
+		s.look_at(s.global_position + (s.global_position - b.global_position).normalized() + Vector3(0, 0.001, 0), Vector3.UP)
+	for a in s.shield_arc_hp.size():
+		s.shield_arc_hp[a] = s.arc_max(a)
+	s.remove_meta("hangar_of")
+	arena.log_event("spare_launched", {"ship": s.display_name(), "team": s.team, "exposed": exposed})
+	if exposed:
+		arena._warn_team(s.team, "HANGAR LOST", "%s spilled out of the broken hangar" % s.display_name())
 
 
 ## Starters must be able to jump (bible). Until the presets carry a jump
@@ -314,13 +381,21 @@ func before_simulate(s: Node, delta: float) -> void:
 	if s.team == PIRATE_TEAM:
 		arena.get_node("Pirates").navigate(s)
 		return
+	if s.team == Finds.TEAM:
+		for seat in s.seats():
+			s.inputs[seat] = {}   # abandoned: drifts until someone claims it
+		return
 	if s.team == Haulers.TRADER_TEAM:
 		if arena.economy and arena.economy.haulers:
 			arena.economy.haulers.navigate(s)
 		return
+	if s.stowed and not _hangar_ok(s):
+		_launch(s, true)   # the hangar is broken: spares spill out, exposed
 	if spares.has(s.ship_id):
 		if arena._has_human(s.ship_id):
 			spares.erase(s.ship_id)   # taken: from now on a normal ship
+			if s.stowed:
+				_launch(s)
 		else:
 			for seat in s.seats():
 				s.inputs[seat] = {}
@@ -452,7 +527,7 @@ func _step_bot_spares() -> void:
 		return
 	var per := _ships_per_team()
 	for t in teams:
-		if out.has(t) or not arena._bots_allowed(t):
+		if out.has(t) or not arena._bots_allowed(t) or (t == 0 and clock < _camp_hold_until):
 			continue
 		var active := 0
 		var spare_id := 0
@@ -477,6 +552,8 @@ func _step_bot_spares() -> void:
 		# spare while a player was dead).
 		if spare_id != 0 and active < per and humans < per and n_spares > shipless:
 			spares.erase(spare_id)
+			if arena.ships[spare_id].stowed:
+				_launch(arena.ships[spare_id])
 			arena.log_event("spare_taken", {"team": t, "ship": arena.ships[spare_id].display_name()})
 
 
@@ -609,6 +686,15 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	c.state = "dropped"
 	c.carrier = 0
 	c.base = 0
+	# A Core never burns or sinks (vision D5, provisional): one lost in a star,
+	# a giant or a hole is thrown clear to the edge of that hazard.
+	if galaxy and galaxy.has_method("hazard_volumes"):
+		for h in galaxy.hazard_volumes(galaxy.system_of(pos)):
+			var rel: Vector3 = pos - h[0]
+			if rel.length() < float(h[1]) + 50.0:
+				pos = h[0] + (rel.normalized() if rel.length() > 1.0 else Vector3.RIGHT) * (float(h[1]) + 150.0)
+				why += ", thrown clear of %s" % h[2]
+				break
 	c.pos = pos
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
 	_announce_all("CORE", "%s Core is loose: %s" % [Clarity.TEAM_NAMES[t % 4], why])
@@ -819,14 +905,16 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			return
 		dest = galaxy.jump_point(here, path[0])
 		if s.global_position.distance_to(dest) < Galaxy.JUMP_RANGE * 0.8:
-			var h := {"move": Vector3.ZERO, "turn": Vector3.ZERO, "volley": s.inputs.get("helm", {}).get("volley", 0)}
+			# Slow down and line up out through the lane, then jump (G: no odd turns).
+			var dep: Array = galaxy.depart_helm(s, path[0])
+			var h: Dictionary = dep[0]
 			if "jump_charge" in s and ShipSystems.can_jump_size(s) == "":
 				# The real jump drive (systems.gd): a press starts the charge.
-				if s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
+				if dep[1] and s.jump_charge <= 0.0 and clock - st.get("pressed", -99.0) > 3.0:
 					s.jump_target = path[0]
 					h["jump"] = s._jump_seen + 1
 					st["pressed"] = clock
-			elif not galaxy.jumping.has(s.ship_id):
+			elif dep[1] and not galaxy.jumping.has(s.ship_id):
 				galaxy.begin_jump(s, path[0])
 			s.inputs["helm"] = h
 			return
@@ -867,7 +955,7 @@ func _bot_decide(s: Node) -> Dictionary:
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
 			continue
-		if e.team == Haulers.TRADER_TEAM or (raid_mode and e.team >= 4):
+		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
 		if e.team >= 4:
@@ -875,7 +963,7 @@ func _bot_decide(s: Node) -> Dictionary:
 		if d < prey_d:
 			prey_d = d
 			prey = e
-	if prey and _armed(s):
+	if prey and _armed(s) and not _outmatched(s, prey):
 		return {"goal": "hunt", "dest": prey.global_position}
 	var raid_at := float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0
 	# One scout per team looks at the systems it has not seen yet.
@@ -951,6 +1039,31 @@ func _scout_dest(s: Node) -> Dictionary:
 
 
 ## Value of the team's armed, non-farming ships (economy value when on).
+## A bot does not charge a group far stronger than its own ships near it,
+## unless the fight is under its own Outpost's guns (camp bench: a lone
+## Mosquito flew into three Lancers and died in 7 s).
+const OUTMATCH := 0.5
+const OUTMATCH_NEAR := 1200.0
+const HOME_GUNS := 700.0
+
+func _outmatched(s: Node, prey: Node) -> bool:
+	var home := home_base(s.team)
+	if home and prey.global_position.distance_to(home.global_position) < home.radius + HOME_GUNS:
+		return false
+	var ours := 0.0
+	var theirs := 0.0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if not o.alive or o.stowed or is_base(o) or spares.has(id) or not _armed(o):
+			continue
+		var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+		if o.team == s.team and o.global_position.distance_to(s.global_position) < OUTMATCH_NEAR:
+			ours += w
+		elif o.team == prey.team and o.global_position.distance_to(prey.global_position) < OUTMATCH_NEAR:
+			theirs += w
+	return ours < theirs * OUTMATCH
+
+
 func _armed_value(t: int) -> float:
 	var v := 0.0
 	for id in arena.ships:
@@ -1004,7 +1117,14 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var local: Vector3 = (s.global_basis.inverse() * to).normalized()
 	var turn := Vector3(clampf(local.y * 3.0, -1, 1), clampf(-local.x * 3.0, -1, 1), 0.0)
 	if local.z > 0.0:
-		turn.y = 1.0 if local.x <= 0.0 else -1.0
+		# Target behind: keep swinging the way it started (no left/right flip-flop).
+		var sw: float = s.get_meta("swing", 1.0 if local.x <= 0.0 else -1.0)
+		if absf(local.x) > 0.5:
+			sw = 1.0 if local.x <= 0.0 else -1.0
+		s.set_meta("swing", sw)
+		turn.y = sw
+	elif s.has_meta("swing"):
+		s.remove_meta("swing")
 	var move := Vector3(0, 0, -1.0 if local.z < -0.7 else -0.2)
 	for rk in arena.rocks_near(s.global_position):
 		var rel: Vector3 = s.global_basis.inverse() * (rk[0] - s.global_position)
@@ -1013,8 +1133,9 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			turn.x = -0.5 if rel.y > 0.0 else 0.5
 			move.z = -0.3
 			break
-	# Long legs: cruise like a player holding Space (it drops near enemies).
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > cruise_min and local.z < -0.9}
+	# Long legs: cruise like a player holding Space (it drops near enemies),
+	# letting go early enough to coast in rather than skid past (G: no scuffs).
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9}
 
 
 # --- Benchmark: --vault-bench=DESIGN:N[,DESIGN:N] -------------------------------
@@ -1152,6 +1273,323 @@ func run_storm_bench(spec: String) -> void:
 	for k in ids.size():
 		var s = arena.ships.get(ids[k])
 		print("STORM BENCH %s: %s, hull %d%%" % [names[k], "alive" if s and s.alive else "DESTROYED", int((s.health_fraction() if s else 0.0) * 100.0)])
+	get_tree().quit(0)
+
+
+# --- Test: --hangar-test (spares in the Outpost's hangar, anti-camping) ----------
+
+func run_hangar_test() -> void:
+	var fail := func(why: String):
+		print("HANGAR TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var b0 := home_base(0)
+	var mine := []
+	for id in spares:
+		if arena.ships[id].team == 0:
+			mine.append(id)
+	if mine.is_empty():
+		return fail.call("no team-0 spare")
+	for id in mine:
+		var sp = arena.ships[id]
+		if not sp.stowed:
+			return fail.call("spare not stowed at start")
+		if sp.global_position.distance_to(b0.global_position) < STOW_DEPTH * 0.9:
+			return fail.call("stowed spare is not out of reach")
+	# An enemy camps the home, 900 m off the Outpost's side.
+	var camper = null
+	for id in arena.ships:
+		var e = arena.ships[id]
+		if e.team == 1 and not is_base(e) and not spares.has(id):
+			camper = e
+			break
+	var side := Vector3(1, 0, 0)
+	camper.global_position = b0.global_position + side * 900.0
+	await get_tree().create_timer(1.5).timeout
+	for id in mine:
+		if id in galaxy.contacts.get(1, []):
+			return fail.call("camper's sensors see a stowed spare")
+	if Bot._target(camper, arena) != null and Bot._target(camper, arena).stowed:
+		return fail.call("camper's guns target a stowed spare")
+	# Taking a spare launches it on the far side, shields full.
+	var a = arena.ships[mine[0]]
+	spares.erase(a.ship_id)
+	_launch(a)
+	if a.stowed:
+		return fail.call("taken spare still stowed")
+	var to_spare: Vector3 = a.global_position - b0.global_position
+	if to_spare.normalized().dot(side) > -0.5:
+		return fail.call("launched toward the camper (dot %.2f)" % to_spare.normalized().dot(side))
+	if a.global_position.distance_to(b0.global_position) > b0.radius + a.radius + 400.0:
+		return fail.call("launched too far from the Outpost")
+	print("hangar: spare launched %d m from the Outpost, away from the camper" % roundi(to_spare.length()))
+	# Breaking every yard part spills the rest out, exposed.
+	_stow(a, b0.ship_id)
+	spares[a.ship_id] = true
+	mine = [a.ship_id, a.ship_id]
+	for i in b0.types.size():
+		if b0.types[i] in HANGAR_PARTS:
+			b0.damage_module(i, 100000.0, 0.0, arena)
+	for k in 10:
+		await get_tree().physics_frame
+	var bsp = arena.ships[mine[1]]
+	if bsp.stowed:
+		return fail.call("spare stayed stowed after the hangar broke")
+	print("hangar: broken hangar spilled %s out" % bsp.display_name())
+	print("HANGAR TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Bench: --camp-bench=Design:N (a camped team's comeback) --------------------
+## Team 0 is wiped, then an enemy group parks off its Outpost and stays\n## (Design:N[,Design:N][@metres][+hold], default 900 m; +hold keeps the
+## spare waiting 90 s, like a player still at the clone bay).
+## Prints every 20 s what team 0 gets out and how long it lives, for 8 minutes.
+## Compare with --no-hangar (spares parked in the open, launched anywhere).
+##   godot --headless --fixed-fps 20 --path . -- --offline --spectate --galaxy
+##         --pirates=0 --seed=4 --camp-bench=Lancer:2
+
+var _camp_hold_until := -1.0   # bench: team 0's spare waits for a "player" this long
+
+func run_camp_bench(spec: String) -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	var b0 := home_base(0)
+	for id in arena.ships.keys():
+		var s = arena.ships[id]
+		if s.alive and s.team == 0 and not is_base(s) and not spares.has(id):
+			s.alive = false
+			s.destroyed.emit(s)
+	var op: Vector3 = b0.global_position
+	var centre: Vector3 = galaxy.system(galaxy.system_of(op)).offset
+	var out_dir: Vector3 = (centre - op).normalized()
+	var side: Vector3 = out_dir.cross(Vector3.UP).normalized()
+	var camp_d := 900.0
+	if "+hold" in spec:   # the spare waits 90 s, like a player still choosing
+		spec = spec.replace("+hold", "")
+		_camp_hold_until = clock + 90.0
+	if "@" in spec:
+		camp_d = float(spec.get_slice("@", 1))
+		spec = spec.get_slice("@", 0)
+	var campers := []
+	for part in spec.split(","):
+		var bits := part.split(":")
+		var n := int(bits[1]) if bits.size() > 1 else 1
+		for k in n:
+			var pos: Vector3 = op + out_dir * camp_d + side * (campers.size() * 80.0)
+			var d: Dictionary = with_jump_drive(DesignLib.get_design(bits[0]))
+			var cid: int = arena.spawn_ship_at(1, bits[0], d, pos, atan2(-out_dir.x, -out_dir.z))
+			campers.append(cid)
+	await get_tree().physics_frame
+	for id in campers:
+		arena.ships[id].set_meta("steer_to", arena.ships[id].global_position)
+	var hangar: bool = Net.settings.get("spares_in_hangar", true)
+	print("[camp] hangar %s, campers %s %d m off team 0's Outpost, team 0 wiped" % ["ON" if hangar else "OFF", spec, roundi(camp_d)])
+	var t0 := clock
+	var seen := {}        # team-0 ship id -> [name, out_at, died_at]
+	var camper_dead := {}
+	var next_line := 0.0
+	var posts := {}
+	for id in campers:
+		posts[id] = arena.ships[id].global_position
+	while clock - t0 < 480.0:
+		await get_tree().create_timer(0.5).timeout
+		var now := clock - t0
+		# Campers hold their post and pounce on any team-0 ship within 1.3 km
+		# of it, then go back.
+		for id in campers:
+			var c = arena.ships.get(id)
+			if c == null or not is_instance_valid(c) or not c.alive:
+				continue
+			var prey = null
+			var pd := 1300.0
+			for oid in arena.ships:
+				var o = arena.ships[oid]
+				if o.team == 0 and o.alive and not o.stowed and not is_base(o):
+					var d: float = o.global_position.distance_to(posts[id])
+					if d < pd:
+						pd = d
+						prey = o
+			if prey:
+				var to_c: Vector3 = (c.global_position - prey.global_position)
+				c.set_meta("steer_to", prey.global_position + (to_c.normalized() if to_c.length() > 1.0 else Vector3.FORWARD) * 180.0)
+			else:
+				c.set_meta("steer_to", posts[id])
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.team != 0 or is_base(s) or s.stowed or spares.has(id):
+				continue
+			if not seen.has(id) and s.alive:
+				seen[id] = [s.display_name(), now, -1.0, 0.0]
+				print("[camp] %3ds team 0 out: %s, %d m from the nearest camper" % [roundi(now), s.display_name(), roundi(_nearest_of(s, campers))])
+		for id in seen:
+			var s = arena.ships.get(id)
+			var r: Array = seen[id]
+			if r[2] < 0.0 and (s == null or not is_instance_valid(s) or not s.alive):
+				r[2] = now
+				print("[camp] %3ds team 0 lost %s after %d s" % [roundi(now), r[0], roundi(now - r[1])])
+			elif r[2] < 0.0 and s and galaxy.system_of(s.global_position) != galaxy.system_of(op):
+				if r[3] == 0.0:
+					r[3] = now
+					print("[camp] %3ds %s got out of the home system" % [roundi(now), r[0]])
+		for id in campers:
+			var c = arena.ships.get(id)
+			if not camper_dead.has(id) and (c == null or not is_instance_valid(c) or not c.alive):
+				camper_dead[id] = now
+				print("[camp] %3ds camper %d destroyed" % [roundi(now), id])
+		if now >= next_line:
+			next_line += 60.0
+			var hp := []
+			for id in campers:
+				var c = arena.ships.get(id)
+				hp.append(roundi(c.health_fraction() * 100) if c and is_instance_valid(c) and c.alive else 0)
+			var stowed := 0
+			var waiting := 0
+			for id in spares:
+				if arena.ships.has(id) and arena.ships[id].team == 0:
+					waiting += 1
+					stowed += 1 if arena.ships[id].stowed else 0
+			var alive := 0
+			for id in seen:
+				if seen[id][2] < 0.0:
+					alive += 1
+			print("[camp] min %d: team 0 ships out %d (alive %d), spares waiting %d (stowed %d), campers hp %s, Outpost %d%%" % [roundi(now / 60.0), seen.size(), alive, waiting, stowed, str(hp), roundi(b0.health_fraction() * 100) if is_instance_valid(b0) and b0.alive else 0])
+	var lived := []
+	var escaped := 0
+	for id in seen:
+		var r: Array = seen[id]
+		lived.append(roundi((r[2] if r[2] >= 0.0 else 480.0) - r[1]))
+		escaped += 1 if r[3] > 0.0 else 0
+	print("[camp] END hangar %s: team 0 put out %d ships, lifetimes %s s, %d left the system, campers destroyed %d/%d" % ["ON" if hangar else "OFF", seen.size(), str(lived), escaped, camper_dead.size(), campers.size()])
+	get_tree().quit(0)
+
+
+func _nearest_of(s: Node, ids: Array) -> float:
+	var best := 1e9
+	for id in ids:
+		var c = arena.ships.get(id)
+		if c and is_instance_valid(c) and c.alive:
+			best = minf(best, c.global_position.distance_to(s.global_position))
+	return best
+
+
+# --- Test: --ejump-test (emergency jump / disengage) ------------------------------
+
+func run_ejump_test() -> void:
+	var fail := func(why: String):
+		print("EJUMP TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var ship = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == 0 and not is_base(o) and not spares.has(id) and ShipSystems.can_jump_size(o) == "":
+			ship = o
+			break
+	if ship == null:
+		return fail.call("no team ship with a jump drive")
+	var press := func():
+		var n: int = int(ship.get_meta("ejump_seen", 0))
+		ShipSystems._step_emergency_press(ship, {"ejump": n}, arena)
+		ShipSystems._step_emergency_press(ship, {"ejump": n + 1}, arena)
+	var open_spot := func(sys: int) -> Vector3:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		for k in 400:
+			var p: Vector3 = galaxy.to_world(sys, GalaxyGen._disc_point(rng, 1500.0, GalaxyGen.radius_of(galaxy.system(sys)) * 0.8))
+			if galaxy.gravity_well(p) == "" and galaxy.nearest_jump(p)[1] > Galaxy.JUMP_RANGE * 2.0:
+				var clear := true
+				for rk in arena.rocks_near(p):
+					if p.distance_to(rk[0]) < rk[1] + 150.0:
+						clear = false
+				if clear:
+					return p
+		return Vector3.INF
+	# How much of each system blocks an emergency jump (vision: escape must
+	# stay possible in practice).
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 11
+	for sy in galaxy.data.systems:
+		var blocked := 0
+		for k in 300:
+			if galaxy.gravity_well(galaxy.to_world(sy.id, GalaxyGen._disc_point(rng2, 0.0, GalaxyGen.radius_of(sy)))) != "":
+				blocked += 1
+		print("ejump: %s (%s) %d%% blocked by gravity wells" % [sy.name, sy.type, roundi(blocked / 3.0)])
+	var here: int = galaxy.system_of(ship.global_position)
+	# 1) Refused deep in a gravity well (if this system has a star).
+	if GalaxyGen.star_reach(galaxy.system(here)) > 0.0:
+		ship.global_position = galaxy.to_world(here, Vector3(GalaxyGen.star_reach(galaxy.system(here)) + 300.0, 0, 0))
+		if galaxy.gravity_well(ship.global_position) == "":
+			return fail.call("no gravity well next to the star")
+		press.call()
+		if ship.jump_charge > 0.0:
+			return fail.call("emergency jump started inside a gravity well")
+		print("ejump: refused near the star (%s)" % ship.jump_note)
+	# 2) Open space: charges for EMERGENCY_CHARGE and arrives in the faced lane.
+	var spot: Vector3 = open_spot.call(here)
+	if spot == Vector3.INF:
+		return fail.call("no open spot in %s" % galaxy.system(here).name)
+	ship.global_position = spot
+	ship.velocity = Vector3.ZERO
+	var to: int = galaxy.system(here).links[0]
+	ship.look_at(galaxy.jump_point(here, to), Vector3.UP)
+	press.call()
+	if ship.jump_charge <= 0.0:
+		return fail.call("emergency jump did not start: %s" % ship.jump_note)
+	if ship.jump_target != galaxy.emergency_target(ship):
+		return fail.call("target is not the faced lane")
+	to = ship.jump_target
+	var t0: float = arena._time
+	while galaxy.system_of(ship.global_position) != to and arena._time - t0 < Defs.EMERGENCY_CHARGE + 15.0:
+		ship.global_position = spot   # hold still (bots may steer it)
+		await get_tree().physics_frame
+	if galaxy.system_of(ship.global_position) != to:
+		return fail.call("did not arrive in %s (%s)" % [galaxy.system(to).name, ship.jump_note])
+	var took: float = arena._time - t0
+	if took < Defs.EMERGENCY_CHARGE * 0.9:
+		return fail.call("too quick: %.1f s" % took)
+	print("ejump: arrived in %s after %.1f s" % [galaxy.system(to).name, took])
+	# 3) A hit on the drive loses it.
+	here = to
+	spot = open_spot.call(here)
+	ship.global_position = spot
+	press.call()
+	for k in 20:
+		await get_tree().physics_frame
+	var di := -1
+	for i in ship.types.size():
+		if int(Defs.MODULES[ship.types[i]].get("jump", 0)) > 0 and ship.hp[i] > 2.0:
+			di = i
+	if di < 0:
+		return fail.call("no jump drive part")
+	ship.damage_module(di, 1.0, 0.0, arena)
+	for k in 3:
+		await get_tree().physics_frame
+	if ship.jump_charge > 0.0:
+		return fail.call("drive hit did not stop the charge")
+	print("ejump: lost to a drive hit (%s)" % ship.jump_note)
+	# 4) A docking spike holds it.
+	press.call()
+	if ship.jump_charge <= 0.0:
+		return fail.call("could not restart: %s" % ship.jump_note)
+	arena.docks.append({"a": ship.ship_id, "b": -5})
+	for k in 3:
+		await get_tree().physics_frame
+	arena.docks.pop_back()
+	if ship.jump_charge > 0.0:
+		return fail.call("a docking spike did not stop the charge")
+	print("ejump: lost to a docking spike (%s)" % ship.jump_note)
+	# 5) Sun denial never burns a Core (vision D5): dropped in a star, it is thrown clear.
+	for sy in galaxy.data.systems:
+		var vols: Array = galaxy.hazard_volumes(sy.id)
+		if vols.is_empty():
+			continue
+		_drop_core(1, vols[0][0] + Vector3(5, 0, 0), "test")
+		if cores[1].pos.distance_to(vols[0][0]) < float(vols[0][1]):
+			return fail.call("Core left inside %s" % vols[0][2])
+		print("ejump: Core dropped in %s lands %d m out (edge %d m)" % [vols[0][2], roundi(cores[1].pos.distance_to(vols[0][0])), roundi(float(vols[0][1]))])
+		break
+	print("EJUMP TEST PASSED")
 	get_tree().quit(0)
 
 
@@ -1333,6 +1771,12 @@ func take_galaxy_shots(prefix: String) -> void:
 						cm.far = 120000.0)
 			break
 		await get_tree().create_timer(4.0).timeout
+	if "--shot-drain-home" in OS.get_cmdline_user_args():
+		# Home fields mined down (map check: "% left" and the richer-field hint).
+		var hs: int = galaxy.home_system(0)
+		for info in arena.rock_info:
+			if info.system == hs and info.kind == "rock":
+				info.amount = float(info.max_amount) * 0.2
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

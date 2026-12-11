@@ -7,6 +7,7 @@ class_name FarmBot
 const HOVER := 28.0       # metres from the rock's surface
 const FULL := 0.95
 const TRIP := 1200.0      # metres a farmer flies happily for a rock
+const WRECK_MIN_RATE := 0.6   # salvage share worth stopping for (own 0.95, derelict 0.6, enemy 0.35)
 
 
 ## Whether this ship should farm instead of fight.
@@ -51,9 +52,16 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var cur: int = ship.get_meta("farm_rock", -1)
 	if cur >= 0 and cur < econ.rock_info.size() and econ.rock_info[cur].amount > 0.5 and econ.asteroids.minable(cur):
 		return [arena.rocks[cur][0], arena.rocks[cur][1]]
+	# Wrecks close by, but only ones that pay at least WRECK_MIN_RATE: soak
+	# 2026-12-10, farmers hovered for 10+ min over a 4,000-value enemy wreck
+	# at the 0.35 enemy rate while 20,000 of rock sat in the system.
+	var poor_wreck := []
 	for w in econ.wreck_list():
 		if w.pos.distance_to(ship.global_position) < 400.0:
-			return [w.pos, w.radius]
+			if econ.salvage_rate(ship.team, int(w.get("team", ship.team))) >= WRECK_MIN_RATE:
+				return [w.pos, w.radius]
+			if poor_wreck.is_empty():
+				poor_wreck = [w.pos, w.radius]
 	# Mine what the team is short of: Volatiles should be about a third of
 	# the stock by value (recipes need roughly that much).
 	var stock: Dictionary = econ.team_refined(ship.team)
@@ -105,7 +113,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 			best = k
 	ship.set_meta("farm_rock", best)
 	if best < 0:
-		return []
+		return poor_wreck   # nothing better to do: salvage it anyway
 	return [arena.rocks[best][0], arena.rocks[best][1]]
 
 
@@ -126,7 +134,14 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 	var local: Vector3 = (ship.global_basis.inverse() * to).normalized()
 	var turn := Vector3(clampf(local.y * 3.0, -1, 1), clampf(-local.x * 3.0, -1, 1), 0.0)
 	if local.z > 0.0:
-		turn.y = 1.0 if local.x <= 0.0 else -1.0
+		# Target behind: keep swinging the way it started (no left/right flip-flop).
+		var sw: float = ship.get_meta("swing", 1.0 if local.x <= 0.0 else -1.0)
+		if absf(local.x) > 0.5:
+			sw = 1.0 if local.x <= 0.0 else -1.0
+		ship.set_meta("swing", sw)
+		turn.y = sw
+	elif ship.has_meta("swing"):
+		ship.remove_meta("swing")
 	var move := Vector3.ZERO
 	var speed: float = ship.velocity.length()
 	if dist > stop + 10.0:

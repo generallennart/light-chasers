@@ -24,7 +24,9 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE }
+## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
+enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE }
 
 
 # --- Gunnery (scripts/combat/gunnery.gd), under the names the views use -------
@@ -109,6 +111,8 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	if not s.alive:
 		if s.tractor_on != "":
 			s.tractor_on = ""
+		if s.hook_on != "":
+			s.hook_on = ""
 		return
 	var changed := false
 	for i in s.ion_t.size():
@@ -125,6 +129,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_jump(s, delta, arena)
 	_step_detonate(s, arena)
 	_step_tractor(s, delta, arena)
+	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
 	pack_ion(s)
 
@@ -441,6 +446,8 @@ static func fire_special(s: Node, i: int, dir: Vector3, arena: Node) -> bool:
 			return true
 		"tractor":
 			if s.tractor_on != "":
+				if not arena._has_human(s.ship_id):
+					return false   # bots keep their grip
 				s.tractor_on = ""
 				return true
 			return _tractor_grab(s, i, dir, w, arena)
@@ -756,6 +763,134 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 		s.set_meta("rock_sync", clock)
 
 
+# --- Grapple hook ------------------------------------------------------------------------
+# G 2026-12-10: hooks and tractor beams are the answer to a fleeing ship.
+# A harpoon flies like a shell; where it bites a tile, a line holds the two
+# ships at most hook_len apart. Readable rules: you see the line; it lets go
+# when the bitten tile or the launcher breaks, when the shooter lets go, or
+# when it is stretched past HOOK_SNAP (a much stronger ship tears free).
+
+static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> void:
+	if s.hook_on != "" or not s.alive or not o.alive or o == s or o.hp[k] <= 0.0:
+		return   # a broken tile gives the harpoon nothing to bite
+	var best := -1
+	for i in s.types.size():
+		if s.types[i] == "hook" and s.hp[i] > 0.0 and (seat == "" or s.seat_of[i] == seat):
+			best = i
+			break
+	if best < 0:
+		return
+	s.hook_on = "ship:%d:%d" % [o.ship_id, k]
+	s.hook_mod = best
+	var a: Vector3 = s.global_transform * s.cell_pos(best)
+	var b: Vector3 = o.global_transform * o.cell_pos(k)
+	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
+	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
+	_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
+	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
+
+
+static func hook_release(s: Node, arena: Node, why: String) -> void:
+	if s.hook_on == "":
+		return
+	arena.log_event("hook_free", {"ship": s.display_name(), "why": why})
+	var ends := hook_ends(s, arena)
+	if not ends.is_empty():
+		var code: int = {"let go": HookFree.LET_GO, "the line snapped": HookFree.SNAPPED, "the hooked part broke": HookFree.PART_BROKE,
+			"the hook launcher broke": HookFree.LAUNCHER_BROKE}.get(why, HookFree.GONE)
+		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
+	var o = hook_target(s, arena)
+	s.hook_on = ""
+	s.hook_mod = -1
+	if o and why != "let go":
+		_label_to_crew(arena, o, "HOOK GONE: " + why)
+
+
+## The ship our hook holds, or null.
+static func hook_target(s: Node, arena: Node):
+	var parts: PackedStringArray = s.hook_on.split(":")
+	if parts.size() != 3:
+		return null
+	var o = arena.ships.get(int(parts[1]))
+	return o if o and o.alive else null
+
+
+static func hook_part(s: Node) -> int:
+	var parts: PackedStringArray = s.hook_on.split(":")
+	return int(parts[2]) if parts.size() == 3 else -1
+
+
+## World ends of our hook line [launcher, bite] or [] (every peer).
+static func hook_ends(s: Node, arena: Node) -> Array:
+	if s.hook_on == "" or s.hook_mod < 0 or s.hook_mod >= s.cells.size():
+		return []
+	var o = hook_target(s, arena)
+	var k := hook_part(s)
+	if o == null or k < 0 or k >= o.cells.size():
+		return []
+	return [s.global_transform * s.cell_pos(s.hook_mod), o.global_transform * o.cell_pos(k)]
+
+
+## Text for what holds a ship (tractor beam or hook), or "".
+static func held_by(ship: Node, arena: Node) -> String:
+	var key := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		if o.tractor_on == key:
+			return "a tractor beam holds the ship"
+		if o.hook_on.begins_with(key + ":"):
+			return "a hook holds the ship"
+	return ""
+
+
+static func _step_hook(s: Node, delta: float, arena: Node) -> void:
+	if s.hook_on == "":
+		return
+	var o = hook_target(s, arena)
+	var k := hook_part(s)
+	var i: int = s.hook_mod
+	if o == null:
+		hook_release(s, arena, "target gone")
+		return
+	if k < 0 or k >= o.types.size() or o.hp[k] <= 0.0 or o.part_gone(k):
+		hook_release(s, arena, "the hooked part broke")
+		return
+	if i < 0 or s.hp[i] <= 0.0:
+		hook_release(s, arena, "the hook launcher broke")
+		return
+	var ends := hook_ends(s, arena)
+	var to: Vector3 = ends[1] - ends[0]
+	var d := to.length()
+	if d < 0.01:
+		return
+	var n := to / d
+	# Reel: the hook's seat pulls in (E) or pays out (Q); bots reel in on a runner.
+	var inp: Dictionary = s.inputs.get(s.seat_of[i], {})
+	var reel := 0.0
+	if not stunned(s, s.seat_of[i]):
+		reel = float(inp.get("reel", 0.0))
+	var min_len: float = maxf(Defs.HOOK_MIN_LEN, s.radius + o.radius + 4.0)
+	s.hook_len = clampf(s.hook_len + reel * Defs.HOOK_REEL * delta, min_len, Defs.WEAPONS.hook.range * 1.2)
+	if d > s.hook_len * Defs.HOOK_SNAP:
+		hook_release(s, arena, "the line snapped")
+		return
+	if d <= s.hook_len:
+		return
+	# Taut: cancel the separating speed and pull the stretch back in, shared
+	# by mass (a heavy runner drags a light chaser along).
+	var m_s := float(s.types.size())
+	var m_o := float(o.types.size())
+	var total := m_s + m_o
+	var rv: float = (o.velocity - s.velocity).dot(n)
+	var j: float = maxf(rv, 0.0) + (d - s.hook_len) * Defs.HOOK_STIFF
+	if o.has_family("thruster"):
+		o.velocity -= n * j * (m_s / total)
+	if s.has_family("thruster"):
+		s.velocity += n * j * (m_o / total)
+
+
 # --- Explosive charges ---------------------------------------------------------------------
 
 static func _step_detonate(s: Node, arena: Node) -> void:
@@ -1002,6 +1137,81 @@ static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: floa
 	return -1.0
 
 
+## Emergency jump (disengage): the helm's emergency key starts a slow charge
+## anywhere toward the lane the nose faces; pressing it again (or Space)
+## cancels. The galaxy decides where it is allowed and where it goes.
+static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void:
+	if not inp.has("ejump"):
+		return
+	var ej: int = inp.ejump
+	if not s.has_meta("ejump_seen"):
+		s.set_meta("ejump_seen", ej)
+		return
+	if ej == int(s.get_meta("ejump_seen")):
+		return
+	s.set_meta("ejump_seen", ej)
+	if s.jump_charge > 0.0:
+		s.jump_charge = 0.0
+		s.jump_note = "Jump cancelled"
+		s.remove_meta("jump_emergency")
+		s.remove_meta("lone_warn")
+		return
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("emergency_allowed"):
+		s.jump_note = "Emergency jumps need a galaxy to jump in"
+		return
+	var why: String = g.emergency_allowed(s)
+	if why == "":
+		why = can_jump_size(s)
+	if why != "":
+		s.jump_note = why
+		return
+	s.jump_target = g.emergency_target(s)
+	s.set_meta("jump_emergency", true)
+	s.set_meta("ej_drive_hp", _drive_hp(s))
+	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
+	s.set_meta("jump_need", Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL))
+	s.jump_charge = 0.001
+	s.jump_note = ""
+	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
+	if arena.has_method("_warn_team"):
+		arena._warn_team(s.team, "EMERGENCY JUMP", "Charging: %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
+
+
+## Host, each tick while an emergency charge runs: false = it did not
+## progress this tick (paused or lost). "Easily stopped" (G): a hit on the
+## drive loses it, a tether (tractor, docking spike) loses it, a stunned helm
+## pauses it.
+static func _step_emergency_charge(s: Node, arena: Node) -> bool:
+	var lost := ""
+	if _drive_hp(s) < float(s.get_meta("ej_drive_hp", 0.0)) - 0.01:
+		lost = "the jump drive was hit"
+	var g = arena.get("galaxy")
+	if lost == "" and g != null and g.has_method("tethered") and g.tethered(s) != "":
+		lost = g.tethered(s)
+	if lost == "":
+		lost = held_by(s, arena)
+	if lost != "":
+		s.jump_charge = 0.0
+		s.remove_meta("jump_emergency")
+		s.remove_meta("ej_drive_hp")
+		s.jump_note = "Emergency jump lost: " + lost
+		arena.log_event("emergency_jump_lost", {"ship": s.display_name(), "why": lost})
+		return false
+	if stunned(s, "helm"):
+		s.jump_note = "Emergency jump paused: helm stunned"
+		return false
+	return true
+
+
+static func _drive_hp(s: Node) -> float:
+	var t := 0.0
+	for i in s.types.size():
+		if int(Defs.MODULES[s.types[i]].get("jump", 0)) > 0:
+			t += maxf(s.hp[i], 0.0)
+	return t
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():
@@ -1020,12 +1230,14 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		inp = {}
 	var press: int = inp.get("jump", s._jump_seen)
 	var held: bool = inp.get("cruise", false)
+	_step_emergency_press(s, inp, arena)
 	if press != s._jump_seen:
 		s._jump_seen = press
 		if s.jump_charge > 0.0:
 			s.jump_charge = 0.0
 			s.jump_note = "Jump cancelled"
 			s.remove_meta("lone_warn")
+			s.remove_meta("jump_emergency")
 		else:
 			var why := ""
 			if arena.has_method("jump_allowed"):
@@ -1052,11 +1264,17 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.jump_charge = 0.0
 		s.jump_note = "Jump lost: " + size_ok
 		return
+	if s.has_meta("jump_emergency") and not _step_emergency_charge(s, arena):
+		return
 	var need: float = s.get_meta("jump_need", Defs.JUMP_CHARGE)
 	# While charging, jump_note says why it is slow (QA r4: a 60 s no-fuel
 	# charge looked like a stall at 49%).
 	var why_slow := ""
-	if need > Defs.JUMP_CHARGE:
+	if s.has_meta("jump_emergency"):
+		why_slow = "EMERGENCY JUMP to %s" % arena.galaxy.system(s.jump_target).name if arena.get("galaxy") else "EMERGENCY JUMP"
+		if need >= Defs.JUMP_CHARGE_NO_FUEL:
+			why_slow += " (NO JUMP FUEL: slow)"
+	elif need > Defs.JUMP_CHARGE:
 		why_slow = "NO JUMP FUEL (refined Volatiles): slow charge"
 	if s.last_hit > Time.get_ticks_msec() / 1000.0 - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
 		need = Defs.JUMP_CHARGE_UNDER_FIRE
@@ -1080,6 +1298,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.jump_note = ""   # QA r6: "0 s left" stayed after the jump
 		s.remove_meta("lone_warn")
 		var from: Vector3 = s.global_position
+		s.remove_meta("ej_drive_hp")
 		arena.sys_fx.rpc(Fx.JUMP_OUT, [from, s.radius])
 		if arena.has_method("on_jump"):
 			arena.on_jump(s, s.jump_target)
@@ -1110,6 +1329,10 @@ static func _label_to_crew(arena: Node, s: Node, text: String) -> void:
 # --- Client visuals -------------------------------------------------------------------------
 
 static func client_fx(arena: Node, kind: int, data: Array) -> void:
+	if kind == Fx.HOOK_FREE:
+		# Every peer (art listens): ship id, launcher point, bite point, HookFree.
+		arena.hook_freed.emit(int(data[0]), data[1], data[2], int(data[3]))
+		return
 	if kind == Fx.ROCK_MOVE:
 		var k: int = data[0]
 		if k < arena.rocks.size():
