@@ -117,6 +117,30 @@ static func row_low(parts: Array) -> int:
 
 ## Where batteries come from on this ship: "CORE" on shuttles (core_s),
 ## "REACTOR" otherwise.
+## Vision r5: a supply that stops the ship flying (cockpit, thrusters) going
+## empty is as loud as a broken station: a big notice, again every
+## CRIT_REPEAT s while it stays empty.
+const CRIT_REPEAT := 15.0
+var _crit_was := ""
+var _crit_t := 0.0
+
+func _critical_alert(ship: Node, delta: float) -> void:
+	var empty := []
+	for r in _rows:
+		var n := String(r[0]).to_upper()
+		if ("COCKPIT" in n or "THRUST" in n) and row_low(r[2]) == 2:
+			empty.append(n)
+	var key := ",".join(empty)
+	_crit_t -= delta
+	if key != "" and (key != _crit_was or _crit_t <= 0.0):
+		var ready = ship.get("reactor_store")
+		var what := " AND ".join(empty) + (" EMPTY: the ship can't fly" if "COCKPIT" in key else " EMPTY: the ship can't steer")
+		controller._show_notice("%s. Fetch a battery at the %s%s" % [what, source_name(ship),
+			("  (%d ready)" % int(ready)) if ready != null else ""])
+		_crit_t = CRIT_REPEAT
+	_crit_was = key
+
+
 static func source_name(ship: Node) -> String:
 	for t in ship.types:
 		if Defs.family(t) == "reactor" and t.begins_with("core"):
@@ -136,6 +160,7 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_rows = rows_for(ship)
+	_critical_alert(ship, delta)
 	# G 2026-12-09: energy bars always visible (no folding), kept small.
 	_full = []
 	var low := false
@@ -199,9 +224,9 @@ func _draw() -> void:
 		var where := "Fetch a battery at the %s" % source_name(ship)
 		if ready != null:
 			where += "  (%d ready)" % int(ready)
-		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
-		_text(Vector2(8, y + 12), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 12, Color(LOW, pulse))
-		_text(Vector2(8, y + 30), where, 12, Color(LOW, pulse))
+		var pulse := 0.8 + 0.2 * sin(_t * 6.0)
+		_text(Vector2(8, y + 13), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 14, Color(LOW, pulse))
+		_text(Vector2(8, y + 31), where, 13, Color(LOW, pulse))
 		# The crew overlay (crew thread) marks the battery rack in the room
 		# itself; this older screen bracket only stays as a fallback.
 		if not ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):

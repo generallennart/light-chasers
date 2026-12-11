@@ -28,6 +28,8 @@ const TITLE_H := 64.0       # card title bar (click to lock)
 const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
+## Target this wide (px) in the pilot's lock view = readable there, no window.
+const LOCK_READ_PX := 70.0
 var arena: Node
 var controller: Node
 
@@ -127,11 +129,15 @@ func _layout(n_cards: int) -> void:
 			# Vision r3: when the pilot's lock framing shows the fight in the
 			# main view, the card shrinks to a small inset; Tab brings it back
 			# big. Gunners keep the big card (it is their aiming window).
+			# Vision r5: when the main view shows the target big enough to
+			# read, the window has no job: it goes (Tab brings it back).
+			var hide := false
 			if controller and controller._tele > 0.5 and not Clarity.informed \
 					and controller.my().get("seat", "") == "helm":
+				hide = controller.lock_target_px >= LOCK_READ_PX
 				cw = floorf(vs.x * 0.2)
 				ch = floorf(vs.y * 0.26)
-			_rects[1] = Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
+			_rects[1] = Rect2() if hide else Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
 		for i in VIEWS:
 			var on := _rects[i].size.x > 0.0 and visible
 			_holders[i].visible = on
