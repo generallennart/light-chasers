@@ -113,6 +113,10 @@ func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float) -> v
 	var dir: Vector3 = (c - from).normalized()
 	var off: Vector3 = dir.cross(Vector3.UP).normalized() * float(st.r) * 0.35   # pass beside, not into the centre
 	var to: Vector3 = c - dir * stop_r + off
+	if hole:
+		# End above the disc plane (~25 deg), so the disc is seen from above,
+		# turning, instead of edge-on the whole way in (vision).
+		to += Vector3.UP * stop_r * 0.45
 	var lbl := Label.new()
 	lbl.add_theme_font_size_override("font_size", 22)
 	lbl.position = Vector2(24, 660)

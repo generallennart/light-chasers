@@ -306,6 +306,10 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	mi.extra_cull_margin = reach * mass
 	n.add_child(mi)
 	if not white:
+		# Rubble falling in (one MultiMesh, orbits in its shader): child of
+		# the quad so it shares the disc's spin axis and size.
+		mi.add_child(hole_debris(isco(chi) / reach, d_out / reach, reach * mass, seed))
+	if not white:
 		var hw := HoleWatch.make(kill, chi)
 		hw.look = mi
 		hw.mass0 = mass
@@ -586,7 +590,8 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	# ship-sized to hill-sized. Seen against the disc they slide past with
 	# parallax as you move, so the star reads as huge and far, not a
 	# lamp next to the ship.
-	n.add_child(scale_specks(r, seed_of(r)))
+	if r > 4000.0 and not sys.is_empty():   # system stars only, not small companions
+		n.add_child(scale_specks(r, seed_of(r)))
 	if float(st.heat) > float(st.kill):
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
@@ -702,6 +707,40 @@ static var _speck_mesh: Mesh
 static var _speck_mat: StandardMaterial3D
 
 
+const HOLE_DEBRIS := preload("res://assets/shaders/hole_debris.gdshader")
+
+
+## Lumps 10-90 m spiralling from the disc edge (r_out) to its inner edge
+## (r_in), in the hole quad's local units (unit = `metres` m).
+static func hole_debris(r_in: float, r_out: float, metres: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 77
+	var count := 70 if Quality.low() else 170
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _speck_mesh
+	mm.instance_count = count
+	for i in count:
+		mm.set_instance_transform(i, Transform3D.IDENTITY)   # the shader places it
+		var size := lerpf(10.0, 90.0, pow(rng.randf(), 2.5)) / metres
+		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randfn() * 0.025, size))
+	mm.custom_aabb = AABB(Vector3.ONE * -r_out * 1.1, Vector3.ONE * r_out * 2.2)
+	var m := ShaderMaterial.new()
+	m.shader = HOLE_DEBRIS
+	m.set_shader_parameter("r_in", r_in)
+	m.set_shader_parameter("r_out", r_out)
+	m.set_shader_parameter("spin_k", 1.1)
+	m.set_shader_parameter("rate", 1.0 / 240.0)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Debris"
+	mmi.multimesh = mm
+	mmi.material_override = m
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mmi
+
+
 static func seed_of(r: float) -> int:
 	return int(fmod(r * 7.31, 100000.0))
 
@@ -710,7 +749,7 @@ static func seed_of(r: float) -> int:
 ## in a shell from just off the surface to 2.6 r, densest near the heat band.
 ## One MultiMesh, one draw call; unshaded so they read as silhouettes on the
 ## disc and vanish into black space.
-static func scale_specks(r: float, seed := 0) -> MultiMeshInstance3D:
+static func _lump_mesh() -> void:
 	if _speck_mesh == null:
 		var sm := SphereMesh.new()
 		sm.radius = 1.0
@@ -722,6 +761,10 @@ static func scale_specks(r: float, seed := 0) -> MultiMeshInstance3D:
 		_speck_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_speck_mat.albedo_color = Color(0.05, 0.035, 0.03)
 		_speck_mat.disable_fog = true
+
+
+static func scale_specks(r: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var count := 220 if Quality.low() else 520
