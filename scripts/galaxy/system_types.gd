@@ -407,9 +407,9 @@ const META := {
 	"flare": [3, "common", 14], "wolf_rayet": [3, "uncommon", 24], "nebula": [3, "uncommon", 22],
 	"planetary_nebula": [3, "uncommon", 22], "blue_giant": [3, "uncommon", 34], "tzo": [3, "very_rare", 55],
 	"boson": [3, "very_rare", 18], "cataclysmic": [3, "uncommon", 18], "tangle": [3, "uncommon", 22],
-	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [3, "uncommon", 20],
-	"white_hole": [4, "legendary", 18], "lbv": [4, "rare", 45], "microquasar": [4, "rare", 22],
-	"black_widow": [4, "rare", 18], "devourer": [4, "rare", 20], "binary_bh": [4, "very_rare", 22],
+	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [3, "uncommon", 34],
+	"white_hole": [4, "legendary", 18], "lbv": [4, "rare", 45], "microquasar": [4, "rare", 34],
+	"black_widow": [4, "rare", 18], "devourer": [4, "rare", 30], "binary_bh": [4, "very_rare", 22],
 	"strange": [5, "very_rare", 14], "merging_bh": [5, "very_rare", 22], "colliding_wind": [5, "rare", 30],
 	"lone_bh": [5, "never", 16],
 }

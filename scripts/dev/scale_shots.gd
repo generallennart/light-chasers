@@ -111,7 +111,7 @@ func _run() -> void:
 ## the surface. Record with --write-movie OUT.avi --fixed-fps 30.
 func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis := Vector3.UP) -> void:
 	var hole: bool = str(st.get("kind", "")) in ["hole", "white_hole"]
-	var stop_r: float = float(st.kill) * 2.2 if hole else float(st.heat) + 500.0
+	var stop_r: float = float(st.kill) * 1.35 if hole else float(st.heat) + 500.0   # holes: the view changes most inside ~1.3 horizons
 	var dir: Vector3 = (c - from).normalized()
 	var off: Vector3 = dir.cross(Vector3.UP).normalized() * float(st.r) * 0.35   # pass beside, not into the centre
 	var to: Vector3 = c - dir * stop_r + off
