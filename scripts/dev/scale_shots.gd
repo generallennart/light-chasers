@@ -11,6 +11,7 @@ extends Node
 var arena: Node
 var prefix := "/tmp/scale"
 var _cam: Camera3D
+var _sys: Dictionary
 
 
 func _ready() -> void:
@@ -59,6 +60,7 @@ func _run() -> void:
 		sy = galaxy.data.systems[0]
 	var st: Dictionary = galaxy.phenomena.stars(sy)[0][1] if not galaxy.phenomena.stars(sy).is_empty() else {"r": 1000.0, "kill": 1200.0, "heat": 2400.0}
 	var c: Vector3 = sy.offset
+	_sys = sy
 	print("SCALE SHOTS scale %.1f system %s (%s) r %d m, kill %d m, heat %d m, radius %d km" % [Space.BODY, sy.name, sy.type, int(st.r), int(st.kill), int(st.heat), int(sy.radius / 1000.0)])
 	_cam = Camera3D.new()
 	_cam.far = Space.FAR
@@ -111,8 +113,12 @@ func _run() -> void:
 ## the surface. Record with --write-movie OUT.avi --fixed-fps 30.
 func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis := Vector3.UP) -> void:
 	var hole: bool = str(st.get("kind", "")) in ["hole", "white_hole"]
-	var stop_r: float = float(st.kill) * 2.2 if hole else float(st.heat) + 500.0
+	var stop_r: float = float(st.kill) * 1.35 if hole else float(st.heat) + 500.0   # holes: the view changes most inside ~1.3 horizons
 	var dir: Vector3 = (c - from).normalized()
+	if hole:
+		# Start at the system's edge (the hole is only drawn from inside its
+		# system), where the whole shadow and the disc across it still fit.
+		from = c - dir * maxf(from.distance_to(c), GalaxyGen.radius_of(_sys) * 0.97)
 	var off: Vector3 = dir.cross(Vector3.UP).normalized() * float(st.r) * 0.35   # pass beside, not into the centre
 	var to: Vector3 = c - dir * stop_r + off
 	if hole:
@@ -142,8 +148,26 @@ func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis
 		# Last stretch (holes): tilt the view a third of the way toward the
 		# hole, so the disc shows from above with the ship still in frame
 		# (looking straight at it fills the screen with the shadow).
-		var look_k: float = clampf((k - 0.55) / 0.35, 0.0, 1.0) if hole else 0.0
-		var ldir: Vector3 = fwd.slerp((c - p).normalized(), 0.35 * look_k * look_k * (3.0 - 2.0 * look_k))
+		var ldir: Vector3 = fwd
+		if hole:
+			# Keep the shadow's edge on screen: turn the view off the centre
+			# by the shadow's apparent size (Schwarzschild: sin psi =
+			# 2.6 Rs/d sqrt(1 - Rs/d), held at 90 deg inside the photon sphere)
+			# minus 8 deg, so the rim and the squeezed sky stay in frame.
+			var d: float = p.distance_to(c)
+			var rs: float = float(st.kill)
+			var sp: float = clampf(2.598 * rs / d * sqrt(maxf(0.0, 1.0 - rs / d)), 0.0, 1.0)
+			var psi: float = asin(sp) if d > rs * 1.5 else deg_to_rad(90.0)   # the drawn shadow stops growing at the photon sphere
+			var alpha: float = clampf(psi - deg_to_rad(8.0), 0.0, deg_to_rad(150.0))
+			var toc: Vector3 = (c - p).normalized()
+			var axn: Vector3 = axis.normalized()
+			if axn.dot(-dir) < 0.0:
+				axn = -axn
+			var perp: Vector3 = axn - toc * toc.dot(axn)
+			perp = perp.normalized() if perp.length() > 0.01 else Vector3.UP
+			ldir = (toc * cos(alpha) + perp * sin(alpha)).normalized()
+		if hole:
+			_cam.global_position = p - (fwd.slerp(ldir, 0.5)).normalized() * 75.0 + Vector3(0, 20, 0) + sway
 		_cam.look_at(_cam.global_position + ldir * 475.0, Vector3.UP if absf(ldir.y) < 0.95 else Vector3.FORWARD)
 		var surf: float = p.distance_to(c) - (float(st.kill) if hole else float(st.r))
 		lbl.text = "" if "--scale-clip-clean" in OS.get_cmdline_user_args() else "%s  %.1f km   ship 20 m" % ["Horizon" if hole else "Star surface", surf / 1000.0]

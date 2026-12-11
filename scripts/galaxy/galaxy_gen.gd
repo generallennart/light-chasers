@@ -106,6 +106,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		g.systems.append({
 			"id": i, "name": nm, "type": type, "ly": ly[i], "homes": home_of,
 			"offset": Vector3.ZERO,
+			# Look seed for discs etc. (was the system id, so every galaxy's
+			# system 1 hole got the same disc); no rng draw, nothing shifts.
+			"disc_seed": hash(nm + ":" + str(seed_value)) & 0xFFFFF,
 			"links": [], "jumps": {},
 		})
 	for l in lanes:
@@ -897,6 +900,14 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 			# (black holes) spiral in and are torn apart.
 			f.radius = rng.randf_range(450.0, 700.0)
 			f.orbit = maxf(reach + f.radius * 2.6 + 1500.0, 5000.0)
+			var st0 := star_of(s)
+			if str(st0.kind) == "hole" and s.type != "wide_binary":
+				# Space scale (art): the companion sits outside the hole's
+				# drawn disc (x1.3), so a fed disc is not clamped to a ring;
+				# its star scales like the worlds.
+				f.radius *= Space.planet(str(s.type))
+				var disc: float = PhenomenaArt.disc_radius(float(st0.heat), int(s.get("disc_seed", s.id)), str(s.type))
+				f.orbit = minf(maxf(f.orbit + f.radius * 1.6, disc * 1.3 + f.radius * 2.0), radius_of(s) * 0.82)
 			f.phase = rng.randf() * TAU
 			f.w = rng.randf_range(10.0, 16.0) / f.orbit
 			f.y = 0.0

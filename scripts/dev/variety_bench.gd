@@ -195,6 +195,14 @@ func _run() -> void:
 		if not ph.mass_shadow(sy.offset + p) and not ph.mass_shadow(sy.offset + p * 0.75) and Gen.is_free(sy, p, 1200.0):
 			open_local = p
 			break
+	if open_local == Vector3.ZERO:
+		# Fall back: farthest point from the star that is outside the mass shadow.
+		for k in 200:
+			var p := Vector3(cos(k * 0.7), 0, sin(k * 0.7)) * Gen.radius_of(sy) * (0.8 + (k % 3) * 0.05)
+			if not ph.mass_shadow(sy.offset + p):
+				open_local = p
+				break
+	print("VARIETY BENCH open space at %d m" % int(open_local.length()))
 
 	if _want("corona") and st.kind == "star" and st.kill > 0.0:
 		var s := await _spawn("Lancer", sy.offset + Vector3(0, 0, st.kill * 0.95 if st.binary == 0.0 else 0.0) + (ph.stars(sy)[0][0] - sy.offset))

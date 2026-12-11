@@ -78,19 +78,19 @@ static func centre(s: Dictionary) -> Node3D:
 		"star":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, int(s.id) * 7 + k, s, k)
+					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, disc_seed(s) * 7 + k, s, k)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
-				root.add_child(_star_body(st, col, s.type, int(s.id) * 7, s, 0))
+				root.add_child(_star_body(st, col, s.type, disc_seed(s) * 7, s, 0))
 		"gas":
-			var pl := WorldArt.planet(st.r, int(s.id) * 977 + 13, Vector3.UP, 0)
+			var pl := WorldArt.planet(st.r, disc_seed(s) * 977 + 13, Vector3.UP, 0)
 			root.add_child(pl)
 			root.add_child(volume(st.r * 1.08, Color(0.6, 0.35, 0.2), 0.25, {"edge": 3.0, "seed": 3.0}))
 		"hole":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id) * 2 + k, false, s.type)
+					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
@@ -98,7 +98,7 @@ static func centre(s: Dictionary) -> Node3D:
 				for f in s.features:
 					if f.kind == "companion":
 						orbit = float(f.orbit) * 0.85
-				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit)
+				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s), false, s.type, orbit)
 				(bh.get_node("HoleWatch") as HoleWatch).sys = s   # devourers grow (HoleWatch.growth_fn)
 				root.add_child(bh)
 			# Sits on the rim of the point of no return and only shows when
@@ -122,12 +122,12 @@ static func centre(s: Dictionary) -> Node3D:
 						jm.set_shader_parameter("sgn", 1.0 if k == 0 else -1.0)
 						jm.set_shader_parameter("sheath", sh)
 						jm.set_shader_parameter("radius", Phenomena.JET_RADIUS)
-						jm.set_shader_parameter("seed", float(k * 7 + int(s.id) % 11))
+						jm.set_shader_parameter("seed", float(k * 7 + disc_seed(s) % 11))
 						jm.set_shader_parameter("hole_rs", 2.0 * float(st.kill) / (1.0 + sqrt(1.0 - pow(float(Phenomena.HOLE_SPIN.get(s.type, 0.6)), 2.0))))
 						jm.render_priority = 1   # after the hole, so its shadow shows through
 						if not sh:
 							# Sound: a thud as each bullet leaves (jet.gdshader bullets).
-							var js := float(k * 7 + int(s.id) % 11)
+							var js := float(k * 7 + disc_seed(s) % 11)
 							var bl := []
 							for bi in 5:
 								bl.append([0.045, bi * 0.2 + js * 0.07])
@@ -146,7 +146,7 @@ static func centre(s: Dictionary) -> Node3D:
 					lobe.mesh = lq
 					var lm := ShaderMaterial.new()
 					lm.shader = JET_LOBE
-					lm.set_shader_parameter("seed", float(k * 13 + int(s.id) % 17))
+					lm.set_shader_parameter("seed", float(k * 13 + disc_seed(s) % 17))
 					lobe.material_override = lm
 					lobe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					lobe.scale = Vector3.ONE * Phenomena.JET_LOBE_R * 2.2
@@ -154,7 +154,7 @@ static func centre(s: Dictionary) -> Node3D:
 					root.add_child(lobe)
 				set_jets(root, s, 0.0, Gen.radius_of(s))
 		"white_hole":
-			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true, s.type))
+			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s), true, s.type))
 			# A soft blue-white bloom; the outflow itself is in the shader
 			# (no straight streamers: G 13:15 "so euclidean and organized").
 			var wg := glow(float(st.r) * 0.3, float(st.kill) * 2.6, Color(0.8, 0.88, 1.0), 0.3)
@@ -166,7 +166,7 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.mesh = _sphere_mesh()
 		var bm := ShaderMaterial.new()
 		bm.shader = BOSON
-		bm.set_shader_parameter("seed", float(int(s.id) % 17))
+		bm.set_shader_parameter("seed", float(disc_seed(s) % 17))
 		bs.material_override = bm
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -180,7 +180,7 @@ static func centre(s: Dictionary) -> Node3D:
 		sp.mesh = pq
 		var dm := ShaderMaterial.new()
 		dm.shader = DUST_SPIRAL
-		dm.set_shader_parameter("seed", float(int(s.id) % 23))
+		dm.set_shader_parameter("seed", float(disc_seed(s) % 23))
 		sp.material_override = dm
 		var big := maxf(float(st.binary), float(st.heat)) * 6.0
 		sp.scale = Vector3.ONE * big
@@ -255,14 +255,19 @@ static func disc_feed(seed: int, type: String) -> Array:
 
 
 ## Same, for a system (k = which hole of a binary).
+## Look seed of a system's disc (GalaxyGen sets disc_seed; old data: the id).
+static func disc_seed(s: Dictionary) -> int:
+	return int(s.get("disc_seed", s.id))
+
+
 static func disc_radius_of(s: Dictionary, st: Dictionary, k := 0) -> float:
 	if float(st.binary) > 0.0:
-		return disc_radius(float(st.heat), int(s.id) * 2 + k, s.type)
+		return disc_radius(float(st.heat), disc_seed(s) * 2 + k, s.type)
 	var orbit := 0.0
 	for f in s.features:
 		if f.kind == "companion":
 			orbit = float(f.orbit) * 0.85
-	return disc_radius(float(st.heat), int(s.id), s.type, orbit)
+	return disc_radius(float(st.heat), disc_seed(s), s.type, orbit)
 
 
 static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false, type := "", max_r := 0.0) -> Node3D:
