@@ -107,6 +107,10 @@ func _pick() -> Dictionary:
 		var nm: String = "%s %s" % [s.name, char(96 + mini(letter, 26))]
 		found.append(["p%d" % letter, str(info.get("name", "World")).to_upper(), nm, "surface" if solid else "clouds",
 			pos.distance_to(c) - float(p[1]), c, solid])
+	# Cruising (Space held): the cruise already steers round bodies and pulls
+	# out of danger, so closing speed alone must not cry wolf (vision r4);
+	# only real nearness counts then.
+	var cruising: bool = ship.get("cruise") == true
 	var best := {}
 	var best_score := INF
 	var seen := {}
@@ -117,7 +121,7 @@ func _pick() -> Dictionary:
 		var close := 0.0
 		if _prev_d.has(key):
 			close = (float(_prev_d[key]) - d) / dt   # m/s toward the line
-		var secs := d / close if close > 1.0 else INF
+		var secs := d / close if close > 1.0 and not cruising else INF
 		if d > SHOW_M and secs > SHOW_S:
 			continue
 		if not e[6] and d > CAUTION_M:
