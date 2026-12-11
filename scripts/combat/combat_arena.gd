@@ -10,6 +10,9 @@ const Bot := preload("res://scripts/combat/bot.gd")
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
+## A grapple hook let go (every peer): ship id, launcher and bite points,
+## ShipSystems.HookFree reason (art draws the snap / release).
+signal hook_freed(ship_id: int, from: Vector3, to: Vector3, why: int)
 const TEAM_SPAWNS := [Vector3(0, 0, 220), Vector3(0, 0, -220)]
 const TEAM_YAW := [0.0, PI]
 ## Fleets come from the scenario the host picked (scripts/builder/scenarios.gd).
@@ -153,6 +156,8 @@ func _ready() -> void:
 		match_rules.run_galaxy_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--hangar-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_hangar_test()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-bench=") and match_rules:
 			match_rules.run_vault_bench(a.trim_prefix("--vault-bench="))
@@ -255,15 +260,29 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 	for other in fleets[team]:
 		gap = maxf(gap, (DesignLib.get_design(other).cells.size() * 0.35 + 30.0) * CombatShip.CELL)
 	var pos: Vector3 = TEAM_SPAWNS[team] + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
-	# Fights open a few ship lengths apart (vision 2026-12-10, knob
-	# "duel_half_gap", m from the centre): ships read as ships, not dots.
-	# 35 = ~70 m, where BotBrain.preferred_range holds corvettes (vision r4:
-	# 2-2.5 lengths). Fleets of several keep room for their spacing.
-	var half: float = float(Net.settings.get("duel_half_gap", 35.0))
-	if n > 1:
-		half = maxf(half, gap * 0.6)
-	pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
+	var sg := start_gap()
+	if sg > 0.0:
+		# Dev flag --start-gap=M (weapons sims): fleets exactly M metres apart.
+		pos = TEAM_SPAWNS[team].normalized() * sg * 0.5 + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
+	else:
+		# Fights open a few ship lengths apart (vision 2026-12-10, knob
+		# "duel_half_gap", m from the centre): ships read as ships, not dots.
+		# 35 = ~70 m, where BotBrain.preferred_range holds corvettes (vision
+		# r4: 2-2.5 lengths). Fleets of several keep room for their spacing.
+		var half: float = float(Net.settings.get("duel_half_gap", 35.0))
+		if n > 1:
+			half = maxf(half, gap * 0.6)
+		pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+
+
+## Dev/look checks: --start-gap=M starts the two fleets M metres apart
+## (default 440 m, TEAM_SPAWNS). 0 = default.
+static func start_gap() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--start-gap="):
+			return maxf(0.0, float(a.trim_prefix("--start-gap=")))
+	return 0.0
 
 
 ## Host: puts a ship of a design into the world. Returns its id. data = the
@@ -359,7 +378,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--ejump-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -681,9 +700,12 @@ func request_sit() -> void:
 	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 		return
 	var s = ships[c.walk]
+	var seat := nearest_free_seat(s, avatar_pos[peer][1])
+	# An abandoned ship (galaxy find) is yours once you sit in its cockpit.
+	if economy and economy.finds and economy.finds.is_find(s) and seat == "helm":
+		economy.finds.claim(s, c.team)
 	if s.team != c.team:
 		return
-	var seat := nearest_free_seat(s, avatar_pos[peer][1])
 	if seat != "":
 		_put_in_seat(peer, s.ship_id, seat)
 		_sync_crew.rpc(crew)
@@ -2268,6 +2290,8 @@ func _step_projectiles(delta: float) -> void:
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)
 					ShipSystems.on_hull_hit(self, p, s, m)
+					if w.get("effect", "") == "hook" and shooter:
+						ShipSystems.hook_latch(shooter, String(p.seat), s, m, self)
 					var entry = s.hull_entry(from, to + p.vel.normalized() * s.CELL)
 					s.take_impulse(entry if entry != null else s.global_transform * s.cell_pos(m), p.vel, float(w.damage) * float(w.get("knock", 1.0)))
 					for h in hits:

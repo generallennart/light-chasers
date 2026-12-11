@@ -50,6 +50,8 @@ const RECIPES := {
 	"rocket_m": {"ferrite": 50, "lumen": 12, "volatiles": 9},
 	"rocket_l": {"ferrite": 110, "lumen": 30, "volatiles": 24},
 	"pd_l":     {"ferrite": 40, "lumen": 15},
+	"hook":     {"ferrite": 30, "lumen": 5},
+	"tractor":  {"ferrite": 80, "lumen": 20},
 	"clone":    {"ferrite": 20, "biomass": 20},
 	"medbay":   {"ferrite": 20, "biomass": 15},
 	"o2":       {"ferrite": 20, "lumen": 5},
@@ -163,6 +165,7 @@ const WRECK_FADE_TO := 0.5
 ## a decreased but still good return (knob econ_salvage_enemy).
 const SALVAGE_OWN := 0.95
 const SALVAGE_ENEMY := 0.35
+const SALVAGE_DERELICT := 0.6   # galaxy finds: nobody's wreck (vision 2026-12-10)
 
 # --- Ammo -----------------------------------------------------------------------
 ## Cost per shot. Rockets are a placeholder in slice materials until Charge

@@ -162,8 +162,14 @@ var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
 var cruise := false                     # synced: Space held away from a jump point
+var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
-var tractor_mod := -1
+var tractor_mod := -1                   # synced: the tractor part holding
+## Grapple hook (ShipSystems hook_*): synced "ship:ID:PART" (what our
+## harpoon bit), the launcher part, and the line length (host).
+var hook_on := ""
+var hook_mod := -1
+var hook_len := 0.0
 var tractor_time := 0.0
 var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
@@ -286,6 +292,8 @@ func cell_source_take(i: int) -> bool:
 
 
 func display_name() -> String:
+	if team == Finds.TEAM:
+		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -577,7 +585,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -981,6 +989,12 @@ func simulate(delta: float, arena: Node) -> void:
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
 			continue
+		# A hook already biting: a player's next shot lets go (bots hold on).
+		if w.get("effect", "") == "hook" and hook_on != "":
+			if arena._has_human(ship_id):
+				ShipSystems.hook_release(self, arena, "let go")
+				cooldown[i] = 1.0
+			continue
 		# Empty battery or magazine: the gun keeps its charge until refilled.
 		if not Supply.can_fire(self, i):
 			continue
@@ -1010,6 +1024,13 @@ func simulate(delta: float, arena: Node) -> void:
 			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
+			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
+			if not has_meta("base"):
+				# Bigger guns kick harder (recoil): scaled by shot weight
+				# against a 100-damage gun, 0.3x-3x.
+				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
+				velocity *= 1.0 - Defs.FIRE_SLOW * kick
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
@@ -1818,6 +1839,8 @@ var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction
 
 ## Damage that lands on a broken part wears it toward destruction.
 func _ruin(i: int, amount: float, arena: Node) -> void:
+	if has_meta("tutorial_safe"):
+		return   # Flight School: your ship's parts break but never fly off
 	if ruin.size() != types.size():
 		ruin.resize(types.size())
 	ruin[i] += amount

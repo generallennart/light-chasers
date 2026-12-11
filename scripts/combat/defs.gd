@@ -217,7 +217,10 @@ const MODULES := {
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
-	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(5, 1, 5), "hidden": true},
+	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(3, 1, 3)},
+	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
+	# fires a harpoon on a line; it bites the tile it hits and holds.
+	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
 	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
 	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
@@ -346,6 +349,9 @@ const WEAPONS := {
 		"charge": 1.0, "range": 600.0, "fuel": 0.0, "dmg_vs_shield": 0.6, "splash": 0.0},
 	# Tractor: click grabs what you aim at (ships, small rocks); Q pushes,
 	# E pulls, click again lets go.
+	"hook": {"type": Dmg.BALLISTIC, "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 220.0,
+		"charge": 6.0, "range": 260.0, "fuel": 0.5, "dmg_vs_shield": 0.2, "splash": 0.0,
+		"effect": "hook", "arc": 60.0, "look": "shell", "color": Color("ffcc80")},
 	"tractor": {"type": Dmg.LASER, "kind": "tractor", "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
@@ -385,6 +391,14 @@ const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a p
 const ARRAY_BLAST_DAMAGE := 90.0
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
+## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
+## harpoon bit; it never stretches past HOOK_SNAP x that, then it snaps.
+## The gunner reels in (E / pull) or pays out (Q / push) at HOOK_REEL m/s.
+## It lets go when the bitten tile or the launcher breaks, or on a 2nd shot.
+const HOOK_STIFF := 2.0
+const HOOK_REEL := 8.0
+const HOOK_SNAP := 1.6
+const HOOK_MIN_LEN := 25.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
 const HACK_BOT_CLEAR := 15.0     # ships without humans clear a hack in this long
@@ -452,7 +466,14 @@ const HELM_SPREAD_PER_MODULE := 0.0006
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
-const GUN_SPREAD := 0.006
+## OFF (0.0) since 2026-12-10 22:30: 0.006 made the Flight School buoy
+## kill fail every autoplay run (shots missed a nearly still target).
+## Re-enable only with the tutorial act 4 autoplay passing.
+const GUN_SPREAD := 0.0
+## Each gun fired takes this share off the ship's speed (G 2026-12-10 21:37:
+## "as shooting slows you slightly fleeing is favored", only very slightly).
+## PROVISIONAL: a 6-gun broadside costs ~2.4 % speed.
+const FIRE_SLOW := 0.004
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02

@@ -13,6 +13,16 @@ var arena: Node
 var limit_min := 60.0
 var _next := 60.0
 var _start_ms := 0
+## Comeback measure (vision 2026-12-10, G: a lost fight sends a team back to
+## building up; a long enough match lets it return as a relevant force).
+## A team is "down" when its armed value falls under DOWN_SHARE of its best so
+## far, and "back" once it fields BACK_VALUE armed value again. Reported, not tuned.
+const DOWN_SHARE := 0.2
+const BACK_VALUE := 1000.0
+var _peak := {}       # team -> best armed value
+var _down_at := {}    # team -> minute it went down
+var _comebacks: Array = []   # [team, down_min, back_min]
+var _next_cb := 1.0
 
 
 func _ready() -> void:
@@ -27,15 +37,39 @@ func _physics_process(_delta: float) -> void:
 		return
 	var rules = arena.get("match_rules")
 	var t: float = econ.time
+	if t >= _next_cb and rules != null and rules.has_method("_armed_value"):
+		_next_cb = t + 1.0
+		_track_comebacks(rules, t)
 	if t >= _next:
 		_next += 60.0
 		_report(t)
 	var won: bool = rules != null and int(rules.get("winner")) != -2
 	if won or t >= limit_min * 60.0:
 		_report(t)
+		for c in _comebacks:
+			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
+		for team in _down_at:
+			print("[soak] COMEBACK T%d down at min %.1f, not back by the end" % [team, _down_at[team]])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
 		get_tree().quit(0)
+
+
+func _track_comebacks(rules: Node, t: float) -> void:
+	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
+	for team in teams:
+		var v: float = rules._armed_value(team)
+		if _down_at.has(team):
+			if v >= BACK_VALUE:
+				_comebacks.append([team, _down_at[team], t / 60.0])
+				print("[soak] COMEBACK T%d back to armed %d after %.1f min" % [team, int(v), t / 60.0 - _down_at[team]])
+				_down_at.erase(team)
+				_peak[team] = v
+			continue
+		_peak[team] = maxf(_peak.get(team, 0.0), v)
+		if _peak[team] >= BACK_VALUE and v < _peak[team] * DOWN_SHARE:
+			_down_at[team] = t / 60.0
+			print("[soak] DOWN T%d armed %d (best %d) at min %.1f" % [team, int(v), int(_peak[team]), t / 60.0])
 
 
 func _report(t: float) -> void:
