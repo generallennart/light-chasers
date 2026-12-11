@@ -22,11 +22,11 @@ const SCOUT := {
 ## Stationary (no thrusters, so it never turns): one shield guards its front.
 const BUOY := {
 	"name": "Pirate buoy", "category": "Pirates", "size": "S",
-	"note": "Flight School: a pirate signal buoy, shield on its front, its core bare at the back, no guns.",
+	"note": "Flight School: a pirate signal buoy, shield on its front, its core at the back, no guns.",
 	"layers": {0: [
 		". Sf. ",
 		"h H h ",
-		". * . ",
+		"h * h ",
 	]},
 }
 const FLOOR := 0.35
@@ -34,13 +34,13 @@ const FLOOR := 0.35
 var _volley0 := 0
 
 
-func _spawn_pirate(role: String, design: Dictionary, pos: Vector3, yaw: float) -> Node:
+func _spawn_pirate(role: String, design: Dictionary, pos: Vector3, yaw: float, soft := 0.4) -> Node:
 	var s := spawn(role, PIRATE, design, pos, yaw, false)
 	if s:
-		s.set_meta("tutorial_pirate", true)
+		s.set_meta("tutorial_pirate", true)   # bots: hold 200 m, never flee (weapons hooks)
 		for fam in ["helm", "reactor"]:
 			for i in parts(s, fam):
-				s.hp[i] = s.hp[i] * 0.4
+				s.hp[i] = s.hp[i] * soft
 	return s
 
 
@@ -136,7 +136,7 @@ func _spawn_scout() -> void:
 
 
 func _spawn_buoy() -> void:
-	var p := _clear_spot(240.0, -0.4)
+	var p := _clear_spot(170.0, -0.4)
 	var b := _spawn_pirate("buoy", BUOY, p, _face_me(p))
 	# It can't break before you've flown round it (stray hits, splash).
 	if b:
@@ -191,7 +191,7 @@ func steps() -> Array:
 			"hint": "Locked on, A and D fly you around the target. The coloured shell shows where its shield is.",
 			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("buoy") > 115.0, 45.0); key(KEY_D, false),
 			"limit": 55.0},
-		{"id": "kill", "text": "Its **core** is bare at the back. Hold {LMB} and break it.",
+		{"id": "kill", "text": "Its **core** sits at the back. Hold {LMB} and break it.",
 			"enter": _arm_buoy,
 			"check": func(): return _dead("buoy"),
 			"progress": func(): return clampf((1.0 - _health("buoy")) / 0.5, 0.0, 1.0) if not _dead("buoy") else 1.0,
