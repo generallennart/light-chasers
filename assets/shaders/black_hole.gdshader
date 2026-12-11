@@ -214,6 +214,7 @@ void fragment() {
 	// swallowed); the InfallView overlay does the inside-the-hole optics.
 	bool cam_inside = length(cam - v_centre) / rs < horizon * 1.02;
 	float rmin = 1e6;
+	vec3 d0 = d;
 	for (int i = 0; i < 170; i++) {
 		float r = length(p);
 		rmin = min(rmin, r);
@@ -228,7 +229,23 @@ void fragment() {
 				alpha = 1.0;
 				break;
 			}
-			alpha = 1.0;   // swallowed: the shadow
+			// Swallowed: the shadow. Never pure black (vision rule 6): a
+			// dim wine-red glow of infalling gas swirls over it the way the
+			// hole spins, brightest where rays bent hardest before falling
+			// (the shadow's rim), so even with the shadow filling the whole
+			// screen you see a body with an edge, moving.
+			float bend = 1.0 - dot(d, d0);
+			float rim = smoothstep(0.04, 0.9, bend);
+			vec3 hd = normalize(p);
+			vec3 ax = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+			vec3 ay = cross(n, ax);
+			float lon = atan(dot(hd, ay), dot(hd, ax)) - TIME * 0.22;
+			float lat = dot(hd, n);
+			float swirl = vn3s(vec3(cos(lon), sin(lon), lat * 1.5 + lon * 0.3) * 3.0 + vec3(seed));
+			float fine = vn3s(vec3(cos(lon * 3.0), sin(lon * 3.0), lat * 6.0 - TIME * 0.3) * 2.5 + vec3(seed * 1.7));
+			float glow = (0.45 + 0.6 * swirl + 0.35 * fine) * (1.6 + 1.3 * rim * rim);
+			acc += (1.0 - alpha) * vec3(0.075, 0.022, 0.034) * glow;
+			alpha = 1.0;
 			swallowed = true;
 			break;
 		}

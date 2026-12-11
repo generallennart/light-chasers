@@ -101,7 +101,14 @@ static func centre(s: Dictionary) -> Node3D:
 				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit)
 				(bh.get_node("HoleWatch") as HoleWatch).sys = s   # devourers grow (HoleWatch.growth_fn)
 				root.add_child(bh)
-			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
+			# Sits on the rim of the point of no return and only shows when
+			# you are near enough for it to matter (galaxy QA: it floated
+			# over the hole from everywhere).
+			var pnr := label("POINT OF NO RETURN", Vector3(0, float(st.kill) * 1.08, 0), Color(0.95, 0.95, 1.0))
+			pnr.visibility_range_end = float(st.kill) * 9.0
+			pnr.visibility_range_end_margin = float(st.kill) * 2.0
+			pnr.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			root.add_child(pnr)
 			if "jets" in t.effects:
 				# Relativistic jets out of the disc's poles (set_jets aims them
 				# and the disc every frame from the precession).

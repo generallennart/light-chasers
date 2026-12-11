@@ -80,6 +80,17 @@ func _run() -> void:
 			await _clip(a, p1, c, st, float(arg.trim_prefix("--scale-clip=")))
 			get_tree().quit(0)
 			return
+	if "--scale-near" in OS.get_cmdline_user_args():
+		# Close-body look (QA rule 6): 1.3 / 1.6 / 2.5 / 5 kill radii out,
+		# looking at the body and past it.
+		var sd := Vector3(1, 0.25, 0.3).normalized()
+		for k in [1.3, 1.6, 2.5, 5.0]:
+			var at: Vector3 = c + sd * float(st.kill) * k
+			_hold(a, at + sd * 200.0, c)
+			await _shot("near%.1f" % k, at, c, [[a, at - sd * 30.0 + sd.cross(Vector3.UP) * 40.0, c]])
+			await _shot("near%.1f_past" % k, at, c + sd.cross(Vector3.UP) * float(st.kill) * k * 0.8, [])
+		get_tree().quit(0)
+		return
 	await _shot("gate", p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
 	# 2. A Corvette beside the star: just outside the heat band.
 	var side := Vector3(1, 0, 0.3).normalized()
