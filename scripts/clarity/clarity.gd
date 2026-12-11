@@ -71,7 +71,9 @@ static var _marks_frame := -10
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _marks_frame:
-		_marks_prev = _marks.duplicate() if f - _marks_frame == 1 else []
+		_marks_prev.clear()
+		if f - _marks_frame == 1:
+			_marks_prev.append_array(_marks)
 		_marks.clear()
 		_marks_frame = f
 	_marks.append(r)
