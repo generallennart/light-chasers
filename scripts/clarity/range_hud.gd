@@ -57,11 +57,22 @@ func _draw() -> void:
 		if mp == null:
 			continue
 		var ka: float = clampf(float(ms[2]) / 0.5, 0.0, 1.0)
-		draw_arc(mp, 7.0, 0.0, TAU, 20, Color(0, 0, 0, 0.8 * ka), 4.0)
-		draw_arc(mp, 7.0, 0.0, TAU, 20, Color(1, 1, 1, 0.9 * ka), 2.0)
+		var theirs: bool = ms.size() > 3 and int(ms[3]) == 1
+		# Ours: an open ring + MISS. Theirs (passed us): a dashed ring +
+		# MISSED US, so the two never read the same (shape and word).
+		var mc := Color(1, 1, 1, 0.9 * ka) if not theirs else Color(Color("8ccbff"), 0.9 * ka)
+		var word := "MISS" if not theirs else "MISSED US"
+		if theirs:
+			for k in 8:
+				var a0 := TAU * k / 8.0
+				draw_arc(mp, 8.0, a0, a0 + TAU / 16.0, 4, Color(0, 0, 0, 0.8 * ka), 4.0)
+				draw_arc(mp, 8.0, a0, a0 + TAU / 16.0, 4, mc, 2.0)
+		else:
+			draw_arc(mp, 7.0, 0.0, TAU, 20, Color(0, 0, 0, 0.8 * ka), 4.0)
+			draw_arc(mp, 7.0, 0.0, TAU, 20, mc, 2.0)
 		var f := ThemeDB.fallback_font
-		draw_string_outline(f, mp + Vector2(11, 5), "MISS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * ka))
-		draw_string(f, mp + Vector2(11, 5), "MISS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.9 * ka))
+		draw_string_outline(f, mp + Vector2(11, 5), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * ka))
+		draw_string(f, mp + Vector2(11, 5), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, mc)
 	# --- You were hit: chevrons on the screen edge facing the hit ----------------
 	if Clarity.got_hit > 0.0:
 		var cam: Camera3D = controller._range.main_cam() if controller._range else null
