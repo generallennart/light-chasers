@@ -13,7 +13,7 @@ const PREFERRED_MIN := 40.0
 const PREFERRED_MAX := 400.0
 const BAND_SHARE := 0.18
 ## Flight School pirates stand this far off (fewer hits on a new player).
-const TUTORIAL_RANGE := 200.0
+const TUTORIAL_RANGE := 80.0
 ## How fast bot stick inputs follow what they want (1/s): a competent pilot
 ## eases in and out, never snaps (G: "turned strangely", "scuffed").
 const STICK_EASE := 3.0
