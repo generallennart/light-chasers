@@ -654,6 +654,9 @@ func _handle_command_line() -> void:
 			Net.settings.core_countdown = float(a.trim_prefix("--core-countdown="))
 		elif a.begins_with("--raid-minute="):
 			Net.settings.bot_raid_minute = float(a.trim_prefix("--raid-minute="))
+		elif a == "--no-hangar":
+			Net.settings.spares_in_hangar = false
+			Net.settings.spare_launch_away = false
 		elif a.begins_with("--raid-value="):
 			Net.settings.bot_raid_value = float(a.trim_prefix("--raid-value="))
 		elif a.begins_with("--scenario="):
