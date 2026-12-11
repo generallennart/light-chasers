@@ -37,6 +37,9 @@ func _process(delta: float) -> void:
 		_shots_seen = int(controller._volley) if controller else 0
 	if visible:
 		_seat_t += delta
+		if int(controller._volley) != _shots_seen:
+			Clarity.mark_done("gun")
+			Clarity.mark_done("fire")
 		queue_redraw()
 
 
@@ -62,7 +65,7 @@ func _draw() -> void:
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	elif _seat_t < 12.0 or Clarity.informed:
+	elif _seat_t < 12.0 or Clarity.informed or Clarity.is_first("gun"):
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
 		# Said for the first seconds in the seat, then only on Tab.
 		var hint := "T: lock the nearest enemy (shows where to lead)"
@@ -120,7 +123,7 @@ func _draw() -> void:
 		_cross(p, SIGHT)
 		if ok < alive:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
-		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
+		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen or Clarity.is_first("gun"):
 			# Until you have fired once (or 10 s): what to do here.
 			_label(font, p, "MOUSE: aim    CLICK: fire    HOLD RIGHT: zoom", SIGHT, 110.0)
 

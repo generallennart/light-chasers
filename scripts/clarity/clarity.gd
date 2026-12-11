@@ -180,10 +180,34 @@ static var knob_hints_fade := true
 static var knob_killcam := true
 
 
-static func hint_alpha() -> float:
+static func hint_alpha(first_key := "") -> float:
 	if not knob_hints_fade:
 		return 1.0
+	# A player who has never done the thing keeps the hint (tutorial
+	# thread's FirstTime store; veterans see the timed fade as before).
+	if first_key != "" and is_first(first_key):
+		return 1.0
 	return clampf(1.0 - (hint_t - HINT_SHOW) / HINT_FADE, 0.0, 1.0)
+## FirstTime store (scripts/ui/first_time.gd, tutorial thread), if present.
+static var _first_store = null
+static var _first_tried := false
+
+static func _first() -> Variant:
+	if not _first_tried:
+		_first_tried = true
+		if ResourceLoader.exists("res://scripts/ui/first_time.gd"):
+			_first_store = load("res://scripts/ui/first_time.gd")
+	return _first_store
+
+## True while this player has never done `key` (false without the store).
+static func is_first(key: String) -> bool:
+	var f = _first()
+	return f != null and not f.seen(key)
+
+static func mark_done(key: String) -> void:
+	var f = _first()
+	if f != null and not f.seen(key):
+		f.mark(key)
 static var under_globe := 352.0
 static var under_globe_next := 352.0
 static var under_globe_x := 20.0

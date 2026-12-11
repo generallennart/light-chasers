@@ -16,6 +16,8 @@ func _ready() -> void:
 	_font = ThemeDB.fallback_font
 
 
+var _volley_seen := -1
+
 func _process(_delta: float) -> void:
 	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open
 	if visible:
@@ -25,7 +27,15 @@ func _process(_delta: float) -> void:
 			if Input.is_physical_key_pressed(k):
 				Clarity.hint_t += _delta
 				break
+		if Clarity.hint_t > Clarity.HINT_SHOW:
+			Clarity.mark_done("fly")
+		if int(controller._volley) != _volley_seen:
+			if _volley_seen >= 0:
+				Clarity.mark_done("fire")
+			_volley_seen = int(controller._volley)
 		queue_redraw()
+	else:
+		_volley_seen = -1
 
 
 ## Camera and screen rectangle of the pilot's view.
@@ -146,7 +156,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# Locked on: the ship holds the current distance until you fly.
 		var hr: float = ship.hold_range if ship.hold_range > 0.0 else 0.0
 		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["", "HOLDING %d m" % roundi(hr)]], Color("f0e442"))
-		_keycaps(cx, y, [["A D  Q E", "fly around it"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		_keycaps(cx, y, [["A D  Q E", "fly around it"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha("fly")))
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
@@ -160,7 +170,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 				draw_line(np0 + d * 18.0, ap - d * 5.0, Color(white, 0.35), 1.5)
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha("fly")))
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
