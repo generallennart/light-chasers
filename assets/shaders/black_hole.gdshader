@@ -238,22 +238,11 @@ void fragment() {
 				alpha = 1.0;
 				break;
 			}
-			// Swallowed: the shadow. Never pure black (vision rule 6): a
-			// dim wine-red glow of infalling gas swirls over it the way the
-			// hole spins, brightest where rays bent hardest before falling
-			// (the shadow's rim), so even with the shadow filling the whole
-			// screen you see a body with an edge, moving.
-			float bend = 1.0 - dot(d, d0);
-			float rim = smoothstep(0.04, 0.9, bend);
-			vec3 hd = normalize(p);
-			vec3 ax = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-			vec3 ay = cross(n, ax);
-			float lon = atan(dot(hd, ay), dot(hd, ax)) - TIME * 0.22;
-			float lat = dot(hd, n);
-			float swirl = vn3s(vec3(cos(lon), sin(lon), lat * 1.5 + lon * 0.3) * 3.0 + vec3(seed));
-			float fine = vn3s(vec3(cos(lon * 3.0), sin(lon * 3.0), lat * 6.0 - TIME * 0.3) * 2.5 + vec3(seed * 1.7));
-			float glow = (0.45 + 0.6 * swirl + 0.35 * fine) * (1.6 + 1.3 * rim * rim);
-			acc += (1.0 - alpha) * vec3(0.075, 0.022, 0.034) * glow;
+			// Swallowed: the shadow stays BLACK (vision v2: a tinted shadow
+			// read as a red curtain). Only its very edge, where rays bent
+			// hardest, is lit by the photon ring just outside it; the "where
+			// am I" cues are the ring, the disc
+			// bending over and under, smeared stars and the infall.
 			alpha = 1.0;
 			swallowed = true;
 			break;
@@ -323,14 +312,14 @@ void fragment() {
 		// strong (round the shadow): they slide along the ring as you move
 		// and stretch into arcs, so the lens reads in motion.
 		if (!swallowed && !white) {
-			float bendw = smoothstep(0.03, 0.35, 1.0 - dot(d, d0)) * (1.0 - smoothstep(0.85, 0.98, length(UV * 2.0 - 1.0)));
+			float bendw = smoothstep(0.02, 0.25, 1.0 - dot(d, d0)) * (1.0 - smoothstep(0.85, 0.98, length(UV * 2.0 - 1.0)));
 			if (bendw > 0.0) {
 				vec3 g = d * 70.0;
 				vec3 gi = floor(g);
 				float hs = h31(gi * 1.37);
 				vec3 gc = gi + 0.5 + (vec3(h31(gi + 3.1), h31(gi + 7.7), h31(gi + 1.9)) - 0.5) * 0.6;
 				float sd = length(g - gc);
-				float star = step(0.93, hs) * (1.0 - smoothstep(0.02, 0.08, sd));
+				float star = step(0.9, hs) * (1.0 - smoothstep(0.02, 0.08, sd));
 				bg += vec3(1.0, 0.94, 0.86) * star * bendw * (0.6 + 1.6 * fract(hs * 37.0));
 			}
 		}
@@ -351,7 +340,7 @@ void fragment() {
 	}
 	if (lens > 0.0) {
 		float a = clamp(alpha, 0.0, 1.0);
-		vec3 ring_c = vec3(1.0, 0.86, 0.68) * 0.22 * brightness + bg * 1.6;
+		vec3 ring_c = vec3(1.0, 0.86, 0.68) * 0.4 * brightness + bg * 2.2;
 		ALBEDO = bg * (1.0 - a) * (1.0 + 1.2 * ring) + acc + ring_c * ring * (1.0 - a);
 		ALPHA = max(max(a, fade * lens), min(ring, 1.0) * 0.9);
 	} else {
