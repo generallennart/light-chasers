@@ -111,6 +111,7 @@ const PBH_SPIN := 0.2
 const PROM_DPS := 70.0             # HP/s touching a prominence tube (shields first)
 const PROM_ERUPT_DPS := 160.0      # inside an erupting rope
 const PROM_PUSH := 60.0            # m/s^2 an eruption throws you outward along the rope's rise
+const PROM_MIN_LIFE := 50.0       # s: shortest loop life (form 0.2 = 10 s, fade 0.22 = 11 s)
 const PROM_PACE_R := 1500.0       # star radius (m) whose loops move at full pace; bigger stars' loops move slower (G v0.15: "wobble too fast")
 const PROM_SAMPLES := 32           # harm samples along a tube (the drawn tube has 64 rings)
 const PROM_HARM_W := 1.3           # harm reaches a bit past the bright core (the drawn glow)
@@ -1815,7 +1816,9 @@ static func prominences(s: Dictionary, now: float, index := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	for k in count:
 		rng.seed = hash([base, k])
-		var dur := rng.randf_range(8.0, 22.0) * sqrt(big) / pace
+		# Vision (far clip): nothing rises, erupts or fades within seconds:
+		# a loop's life is at least PROM_MIN_LIFE s (rise >= 10 s, fade >= 9 s).
+		var dur := maxf(rng.randf_range(8.0, 22.0) * sqrt(big) / pace, PROM_MIN_LIFE * rng.randf_range(1.0, 1.4))
 		var off := rng.randf() * dur
 		var n := floori((now + off) / dur)
 		rng.seed = hash([base, k, n])

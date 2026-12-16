@@ -49,7 +49,7 @@ static func tube_mesh() -> ArrayMesh:
 			st.add_index(a); st.add_index(b); st.add_index(a + 1)
 			st.add_index(a + 1); st.add_index(b); st.add_index(b + 1)
 	_mesh = st.commit()
-	_mesh.custom_aabb = AABB(Vector3(-12, -12, -12), Vector3(24, 24, 24))
+	_mesh.custom_aabb = AABB(Vector3(-24, -24, -24), Vector3(48, 48, 48))   # flung arms reach ~15 radii: never culled mid-flight
 	return _mesh
 
 
