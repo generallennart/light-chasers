@@ -170,30 +170,15 @@ static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, d
 
 
 # --- camera shake -------------------------------------------------------------
-## Blasts add "trauma" with a position; any camera asks shake_offset(cam_pos,
-## delta) each frame and adds the result to its transform. Falls off with
-## distance (reach ~ 4x the blast radius), decays in about a second.
-static var _trauma := 0.0
-static var _trauma_pos := Vector3.ZERO
-static var _trauma_reach := 50.0
-static var _shake_t := 0.0
-
-
-static func shake(pos: Vector3, amount: float, radius := 10.0) -> void:
-	_trauma = clampf(maxf(_trauma, amount), 0.0, 1.5)
-	_trauma_pos = pos
-	_trauma_reach = maxf(radius * 4.0, 20.0)
+## All shake goes through CameraShake (scripts/combat/camera_shake.gd): one
+## gate with a low ceiling, a pause between shakes and a player setting
+## (G v0.15: no unbearable shake, ever). Kept as a thin forwarder.
+static func shake(pos: Vector3, amount: float, radius := 10.0, why := "blast") -> void:
+	CameraShake.request(pos, amount, radius, why)
 
 
 static func shake_offset(cam_pos: Vector3, delta: float) -> Vector3:
-	if _trauma <= 0.001:
-		return Vector3.ZERO
-	_shake_t += delta
-	var fall := clampf(1.0 - cam_pos.distance_to(_trauma_pos) / (_trauma_reach * 3.0), 0.0, 1.0)
-	var k := _trauma * _trauma * fall
-	_trauma = maxf(0.0, _trauma - delta * 1.2)
-	var t := _shake_t * 23.0
-	return Vector3(sin(t * 1.0) + sin(t * 2.3) * 0.5, sin(t * 1.7 + 1.0) + sin(t * 3.1) * 0.4, sin(t * 1.3 + 2.0)) * k * 0.35
+	return CameraShake.offset(cam_pos, delta)
 
 
 ## A burst of hot sparks flying out from pos.

@@ -178,6 +178,10 @@ func _ready() -> void:
 			add_child(vb)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--shake-test" in OS.get_cmdline_user_args():
+		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
+		sht.arena = self
+		add_child(sht)
 	if "--systems-test" in OS.get_cmdline_user_args():
 		var st: Node = load("res://scripts/dev/systems_test.gd").new()
 		st.arena = self
@@ -392,7 +396,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -2728,8 +2732,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			# damage); a really heavy hit anywhere near the camera shakes too.
 			var me_c = crew.get(multiplayer.get_unique_id(), {})
 			var on_me: bool = target_ship != 0 and (me_c.get("ship", 0) == target_ship or me_c.get("walk", 0) == target_ship)
-			if on_me or dmg >= 250.0:
-				ArtFx.shake(pos, clampf(dmg / 450.0, 0.12, 0.9) * (1.0 if on_me else 0.6), 8.0 if on_me else 4.0)
+			# Through the one gate: a real hit on your ship (or a huge one
+			# near you) thumps the view once, away from where it struck.
+			if (on_me and (dmg >= 60.0 or broke)) or dmg >= 250.0:
+				CameraShake.request(pos, clampf(dmg / 450.0, 0.15, 0.45) * (1.0 if on_me else 0.6), 8.0 if on_me else 4.0, "broke" if broke else "hit")
 			# Every hit marks the hull: soot darkens the plates around it; the
 			# burst itself says which weapon family landed (ArtFx.hull_hit).
 			var hs = ships.get(target_ship)
@@ -2809,7 +2815,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY:
 			Clarity.got_hit = 0.45 if not broke else 0.7
 			Clarity.got_hit_dir = (pos - mine_s.global_position).normalized()
-			ArtFx.shake(mine_s.global_position, 0.55 if broke else 0.3, 12.0)
+			if broke:
+				CameraShake.request(pos, 0.4, 12.0, "broke")
 
 
 var _float_stack := {}

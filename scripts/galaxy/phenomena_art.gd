@@ -1257,6 +1257,11 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			var sr := _star_r(ph, int(b.x))
 			arena._flash(a, Color(0.85, 0.8, 1.0, 0.4), 1500.0, 1.0)
 			star_pulse(arena, a, sr, maxf(1500.0, sr * 8.0), Color(0.8, 0.82, 1.0), 2.4, 3, 0.9)
+			# One thump if you are in the quake's reach (systems drop out:
+			# the shake says it happened to you).
+			var qcam: Camera3D = arena.get_viewport().get_camera_3d()
+			if qcam and qcam.global_position.distance_to(a) < maxf(1500.0, sr * 8.0):
+				CameraShake.request(a, 0.45, sr * 8.0, "quake")
 		6:  # eruption
 			var sr := _star_r(ph, int(b.x))
 			arena._flash(a, Color(0.95, 0.97, 1.0, 0.7), 1200.0, 1.5)

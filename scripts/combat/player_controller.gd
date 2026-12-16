@@ -1099,7 +1099,7 @@ func _walk(ship: Node, delta: float) -> void:
 	if _headless:
 		return
 	# Over-the-shoulder camera inside the ship. It stays below the wall tops
-	# and is pulled in when a wall is behind you. The ship shakes on hits.
+	# and is pulled in when a wall is behind you.
 	var inside: Node3D = ship.interior
 	if inside == null or not inside.is_inside_tree():
 		return
@@ -1116,11 +1116,7 @@ func _walk(ship: Node, delta: float) -> void:
 	_cam_focus = _cam_focus.lerp(want_focus, 1.0 - exp(-delta * 10.0))
 	var focus := _cam_focus
 	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
-	var shake := 0.0
-	var now := Time.get_ticks_msec() / 1000.0
-	for t in ship.hit_time:
-		shake = maxf(shake, clampf(1.0 - (now - t) / 0.4, 0.0, 1.0))
-	cam_local += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.12 * shake
+	# No own shake here (v0.15): hits shake only through CameraShake.
 	_camera.global_position = inside.global_transform * cam_local
 	var fwd: Vector3 = inside.global_basis.orthonormalized() * (view * Vector3.FORWARD)
 	_camera.look_at(_camera.global_position + fwd, inside.global_basis.y.normalized())
