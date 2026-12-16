@@ -236,6 +236,8 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--perf-star="):
 			await _startest(float(a.trim_prefix("--perf-star=")))
+		if a == "--perf-edge":
+			await _edgetest()
 	var base := await _measure(win)
 	_say(_fmt("BASELINE", base))
 	if ablate:
@@ -296,6 +298,46 @@ func _run() -> void:
 
 ## --perf-star=K: park my ship K star radii from the local star, nose on it,
 ## then measure each graphics level (paused, render only) and shoot a png.
+## Space-local stage B: frame time at the far edge of the system you are in
+## (use --lab-start=TYPE for the biggest one, --stack for stacked space),
+## next to the same view near the gate you arrived at. Each Graphics level,
+## a png per spot ("_edge_<spot><level>.png"). Far planes sized to the
+## viewed system must still draw the whole system from its edge.
+func _edgetest() -> void:
+	var g = arena.galaxy
+	var me: Dictionary = arena.get_node("Controller").my()
+	var sh = arena.ships.get(me.get("ship", 0))
+	if g == null or sh == null:
+		_say("edgetest: no galaxy/ship")
+		return
+	var sys: int = g.ship_system(sh)
+	var s: Dictionary = g.data.systems[sys]
+	var centre: Vector3 = g.to_world(sys, Vector3.ZERO)
+	var rad: float = GalaxyGen.radius_of(s)
+	var away: Vector3 = sh.global_position - centre
+	away.y = 0.0
+	away = away.normalized() if away.length() > 1.0 else Vector3.BACK
+	var start: Vector3 = sh.global_position
+	for spot in [["edge", centre + away * rad * 0.97], ["start", start]]:
+		get_tree().paused = false
+		for i in 30:
+			sh.global_position = spot[1]
+			sh.velocity = Vector3.ZERO
+			sh.ang_velocity = Vector3.ZERO
+			sh.look_at(centre, Vector3.UP)
+			await get_tree().process_frame
+		_say("edgetest %s %s: %.0f m from the centre (system radius %.0f m, far plane %.0f m)" % [
+			spot[0], s.type, (spot[1] - centre).length(), rad, Clarity.far()])
+		get_tree().paused = true
+		for lv in [Quality.LOW, Quality.HIGH]:
+			Quality.set_level(lv)
+			await _wait(1.5)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_edge_%s%d.png" % [spot[0], lv])
+			_say(_fmt("EDGE %s %s" % [spot[0], Quality.NAMES[lv]], await _measure(win)))
+	get_tree().paused = false
+
+
 func _startest(k: float) -> void:
 	var g = arena.galaxy
 	var me: Dictionary = arena.get_node("Controller").my()

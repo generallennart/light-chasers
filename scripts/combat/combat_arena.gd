@@ -2317,7 +2317,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 	var id := _next_proj_id
 	_next_proj_id += 1
 	sim_fired[weapon] = sim_fired.get(weapon, 0) + 1
-	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos)
+	var aim_ship: int = ship.target_id if ships.has(ship.target_id) else _nearest_enemy(ship.team, pos, int(ship.system))
 	var target := 0
 	var module := -1
 	if w.has("homing"):
@@ -2351,11 +2351,11 @@ func fire_hazard(weapon: String, pos: Vector3, vel: Vector3, aim_ship := 0, sys 
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, 0, 0, -1, "", -1, int(_projectiles[id].sys))
 
 
-func _nearest_enemy(team: int, pos: Vector3) -> int:
+func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	var best := 0
 	var best_d := INF
-	for id in ships:
-		var s = ships[id]
+	for s in ships_in(sys):
+		var id: int = s.ship_id
 		if s.team != team and s.alive:
 			var d: float = s.global_position.distance_squared_to(pos)
 			if d < best_d:
