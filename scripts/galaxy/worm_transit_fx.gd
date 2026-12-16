@@ -42,7 +42,7 @@ func _ready() -> void:
 	if cam and hold < 0.0:
 		for m in pa.get_script_method_list():
 			if m.name == "wormhole_tunnel":
-				_tunnel = PhenomenaArt.call("wormhole_tunnel", 0.0)
+				_tunnel = pa.call("wormhole_tunnel", 0.0)
 				cam.add_child(_tunnel)
 				break
 
