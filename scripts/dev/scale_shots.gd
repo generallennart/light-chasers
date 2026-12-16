@@ -51,6 +51,10 @@ func _run() -> void:
 	for k in 60:
 		await get_tree().process_frame
 	var galaxy = arena.galaxy
+	if "--scale-belt" in OS.get_cmdline_user_args():
+		await _belt_shot(galaxy)
+		get_tree().quit(0)
+		return
 	var sy: Dictionary = {}
 	for s in galaxy.data.systems:
 		if s.homes.is_empty() and s.type != "tangle":
@@ -175,3 +179,27 @@ func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis
 			if n != lbl and (n as Label).text.begins_with("YOUR SHIP"):
 				n.visible = false
 		await get_tree().process_frame
+
+
+## Clarity still (vision v0.15): a radiation belt round its world, seen from
+## outside, so the RADIATION BELT label can be judged at the belt's edge.
+## The HUD stays on (Label3D declutter is part of what is judged).
+func _belt_shot(galaxy) -> void:
+	for sy in galaxy.data.systems:
+		for f in sy.features:
+			if f.kind != "radiation_belt":
+				continue
+			var at: Vector3 = sy.offset + (f.pos as Vector3)
+			var r: float = float(f.radius)
+			print("SCALE BELT system %s (%s) belt r %d m" % [sy.name, sy.type, int(r)])
+			_cam = Camera3D.new()
+			_cam.far = Space.FAR
+			_cam.near = 0.5
+			_cam.fov = 70.0
+			arena.add_child(_cam)
+			_cam.current = true
+			var side := Vector3(0.3, 0.0, 1.0).normalized()
+			await _shot("belt", at + side * r * 3.2 + Vector3(0, r * 0.9, 0), at, [])
+			await _shot("belt_near", at + side * r * 1.8 + Vector3(0, r * 0.35, 0), at, [])
+			return
+	print("SCALE BELT none in this galaxy")
