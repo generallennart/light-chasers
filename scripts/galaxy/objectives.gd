@@ -19,7 +19,7 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 	var mine: Dictionary = rules.cores.get(team, {})
 	match str(mine.get("state", "home")):
 		"dropped":
-			out.append(_g("core", "RETAKE YOUR CORE: it is loose in %s" % _sys(galaxy, mine.pos), mine.pos, Clarity.glow(team)))
+			out.append(_g("core", "RETAKE YOUR CORE: it is loose in %s" % _sys(galaxy, mine), mine.pos, Clarity.glow(team)))
 		"carried":
 			var cs = arena.ships.get(mine.carrier)
 			if cs and cs.team == team:
@@ -36,7 +36,7 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 		if int(t) == team:
 			continue
 		if c.state == "dropped":
-			out.append(_g("core", "GRAB THE %s CORE: loose in %s" % [tn.call(int(t)), _sys(galaxy, c.pos)], c.pos, Clarity.glow(int(t))))
+			out.append(_g("core", "GRAB THE %s CORE: loose in %s" % [tn.call(int(t)), _sys(galaxy, c)], c.pos, Clarity.glow(int(t))))
 		elif c.state == "carried":
 			var cs = arena.ships.get(c.carrier)
 			if cs and cs.team == team:
@@ -51,5 +51,6 @@ static func _g(kind: String, text: String, pos, col: Color) -> Dictionary:
 	return {"kind": kind, "text": text, "pos": pos, "col": col}
 
 
-static func _sys(galaxy: Node, pos: Vector3) -> String:
-	return galaxy.system(galaxy.system_of(pos)).name
+## The system a Core is in: its own id (stacked systems share coordinates).
+static func _sys(galaxy: Node, c: Dictionary) -> String:
+	return galaxy.system(Galaxy.core_system(galaxy, c)).name

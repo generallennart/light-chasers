@@ -175,12 +175,16 @@ func _pick_roam_dests() -> void:
 			# On the way: the jump point toward the next system of the route.
 			var path: Array = galaxy.route(here, g.sys)
 			i.dest = galaxy.jump_point(here, path[0]) if not path.is_empty() else s.global_position
+			i.dest_sys = here
 			i.hop = path[0] if not path.is_empty() else -1
 		else:
 			i.hop = -1
-			if s.global_position.distance_to(i.dest) < 200.0 or galaxy.system_of(i.dest) != here or randf() < 0.05:
+			# dest_sys: stacked systems share coordinates, so a destination
+			# names its system (a gate in the last system is stale here).
+			if s.global_position.distance_to(i.dest) < 200.0 or int(i.get("dest_sys", -1)) != here or randf() < 0.05:
 				# Drift around the goal: a pocket nearby is where farmers are.
 				i.dest = g.goal + Vector3(randf_range(-400, 400), randf_range(-60, 60), randf_range(-400, 400))
+				i.dest_sys = here
 
 
 ## A new place to go: any system (homes too unless "pirates_in_homes" is
