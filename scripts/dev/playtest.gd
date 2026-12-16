@@ -762,9 +762,20 @@ func keys_galaxy() -> void:
 	var s = ship()
 	var sk: Key = Keybinds.key("jump")
 	var g = arena.get("galaxy")
+	# --pt-star: the same review with a bright star right behind the ship
+	# (clarity: the travel row must read over a white-hot disc).
+	if g and "--pt-star" in OS.get_cmdline_user_args():
+		var sl: Array = g.phenomena.stars(g.system(g.system_of(s.global_position)))
+		if not sl.is_empty():
+			var c: Vector3 = sl[0][0]
+			var st: Dictionary = sl[0][1]
+			var out := Vector3(1, 0.05, 0.3).normalized()
+			s.global_position = c + out * (maxf(float(st.heat), float(st.r)) * 1.25 + 600.0)
+			s.velocity = Vector3.ZERO
+			s.look_at(c, Vector3.UP)
 	# Out of the star's well so the emergency jump can start.
 	var lift := 0
-	while g and g.emergency_allowed(s).begins_with("Too deep") and lift < 40:
+	while g and g.emergency_allowed(s).begins_with("Too deep") and lift < 40 and not "--pt-star" in OS.get_cmdline_user_args():
 		lift += 1
 		s.global_position += Vector3.UP * 5000.0
 		s.velocity = Vector3.ZERO

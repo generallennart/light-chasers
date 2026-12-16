@@ -544,6 +544,8 @@ func _flush() -> void:
 					break
 			if not clash:
 				_placed.append(rect)
+				# Dark backing: yellow prompts over pale FTL floors (vision).
+				draw_rect(rect.grow(3.0), Color(0, 0, 0, 0.55))
 				_text_at(at, e[3], sz, e[5])
 				break
 	_q.clear()

@@ -902,7 +902,7 @@ func request_jump(ship_id: int) -> void:
 		return
 	if jumping.has(ship_id):
 		jumping.erase(ship_id)
-		arena._tile_notice_to(peer, "JUMP", "Jump cancelled")
+		arena._tile_notice_to(peer, "JUMP", "cancelled")
 		return
 	var why := begin_jump(s)
 	arena._tile_notice_to(peer, "JUMP", why if why != "" else "Charging jump: %d s (hold the jump point)" % int(jumping[ship_id].t))

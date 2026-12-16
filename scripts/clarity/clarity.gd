@@ -17,6 +17,16 @@ const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the rig
 const SIGHT_RADIUS := 1100.0
 
 ## True if a ship is close enough to your ship to be seen (sight radius).
+## The pilot room's one name on this ship, everywhere on the HUD (vision:
+## a Frigate's header, prompt, supply row and notices all say BRIDGE).
+static func brain_word(ship: Node) -> String:
+	if ship != null:
+		for b in ["command", "bridge"]:
+			if b in ship.types:
+				return ShipInterior.module_label(b)
+	return "COCKPIT"
+
+
 static func in_sight(mine: Node, s: Node) -> bool:
 	if s.get("stowed") == true:
 		return false   # a spare in its Outpost's hangar (galaxy): not out in space
@@ -169,6 +179,20 @@ static func under_hud(r: Rect2) -> bool:
 			if b.intersects(r):
 				return true
 	return false
+
+## under_hud, ignoring one rect (your own block from the last frame, so a
+## row that steps clear of the HUD does not keep stepping away from itself).
+static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
+	for b in hud_blocks:
+		if b.intersects(r):
+			return true
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		for b in _extra:
+			if b != skip and b.intersects(r):
+				return true
+	return false
+
+
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
 static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,

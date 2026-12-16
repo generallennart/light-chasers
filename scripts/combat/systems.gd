@@ -1298,7 +1298,8 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.set_meta("ejump_seen", ej)
 	if s.jump_charge > 0.0:
 		s.jump_charge = 0.0
-		s.jump_note = "Jump cancelled"
+		s.jump_note = "JUMP CANCELLED"
+		s.set_meta("note_cancel_t", arena._time)
 		s.remove_meta("jump_emergency")
 		s.remove_meta("lone_warn")
 		return
@@ -1322,7 +1323,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
-		arena._warn_team(s.team, "EMERGENCY JUMP", "Charging: %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
+		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
 
 
 ## Host, each tick while an emergency charge runs: false = it did not
@@ -1458,7 +1459,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s._jump_seen = press
 		if s.jump_charge > 0.0:
 			s.jump_charge = 0.0
-			s.jump_note = "Jump cancelled"
+			s.jump_note = "JUMP CANCELLED"
+			s.set_meta("note_cancel_t", arena._time)
 			s.remove_meta("lone_warn")
 			s.remove_meta("jump_emergency")
 		else:
@@ -1478,6 +1480,9 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
 	if s.jump_charge <= 0.0 and s.jump_kind != 0:
 		s.jump_kind = 0   # cancelled, lost or jumped (sound)
+	# "JUMP CANCELLED" is news for 3 s, and never once a cruise starts.
+	if s.jump_note == "JUMP CANCELLED" and (s.cruise_state in [1, 2] or arena._time - float(s.get_meta("note_cancel_t", -100.0)) > 3.0):
+		s.jump_note = ""
 	if s.cruise:
 		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
 			s.jump_note = ""
