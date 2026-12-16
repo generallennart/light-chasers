@@ -311,7 +311,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 		# In a fight (always in Skirmish / Test Lab): Shift boosts.
 		var bwhy: String = ShipSystems.boost_blocked(ship, arena)
 		if bwhy == "" and not ship.can_boost():
-			bwhy = "no boost: this ship has no boosters" if not ship.has_family("booster") else "no boost: boosters resting"
+			bwhy = "no boost: " + ShipSystems.no_boost_why(ship)
 		elif bwhy != "":
 			bwhy = "no boost: " + bwhy
 		if bwhy == "":

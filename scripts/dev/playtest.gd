@@ -187,6 +187,8 @@ func _run() -> void:
 			await keys_galaxy()
 		"keys_arena":
 			await keys_arena()
+		"keys_jump":
+			await keys_jump()
 		"vision_clip":
 			ctl().show_stick_trace = true
 			# 1. One short drag, then hands off: the pull holds, then fades.
@@ -811,6 +813,33 @@ func keys_galaxy() -> void:
 	report("keys_galaxy", {"pass": true})
 
 
+## Review clip (vision): one tap of SPACE at a jump point, all the way to
+## the next system.
+func keys_jump() -> void:
+	var s = ship()
+	var g = arena.get("galaxy")
+	var home: int = g.system_of(s.global_position)
+	var to: int = g.system(home).links[0]
+	s.global_position = g.jump_point(home, to) + Vector3(0, 0, 60)
+	s.velocity = Vector3.ZERO
+	await wait(1.5)
+	caption("At a jump point: one tap of SPACE")
+	await wait(1.5)
+	var sk: Key = Keybinds.key("jump")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	var arrived := false
+	for n in 80:   # game time (movie writer runs slower than the clock)
+		await wait(0.5)
+		if g.system_of(s.global_position) != home:
+			arrived = true
+			break
+	caption("Arrived: %s" % g.system(g.system_of(s.global_position)).name if arrived else "no jump")
+	await wait(4.0)
+	report("keys_jump", {"pass": arrived, "to": g.system(g.system_of(s.global_position)).name})
+
+
 ## Review clip (vision): an arena fight; SHIFT boosts, SPACE hops; a ship
 ## that cannot boost shows the greyed reason (and it lights when pressed).
 func keys_arena() -> void:
@@ -833,6 +862,7 @@ func keys_arena() -> void:
 	for i in gone:
 		s.hp[i] = 0.0
 	await wait(3.0)
+	await shot("no_boost")
 	caption("Pressing SHIFT anyway lights the line")
 	key(Keybinds.key("cruise"), true)
 	await wait(1.0)
