@@ -275,7 +275,11 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 			words += "  YOU"
 		elif d == peek:
 			words += "  SHOWN"
-		_text(b.position + Vector2(6, 16), words, 12, Color(0.05, 0.07, 0.1) if lit else Color(1, 1, 1, 0.9))
+		if lit:
+			# Dark type on the lit plate: no outline (it smeared, vision v15).
+			draw_string(_font, b.position + Vector2(6, 16), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.05, 0.07, 0.1))
+		else:
+			_text(b.position + Vector2(6, 16), words, 12, Color(1, 1, 1, 0.9))
 		if d == peek:
 			draw_rect(b.grow(2.0), Color(1.0, 0.95, 0.55), false, 2.0)
 		if trouble.has(d) and _tex.has(trouble[d]):
