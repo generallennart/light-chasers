@@ -251,9 +251,9 @@ func _trade_test() -> void:
 			st.quests.erase(sq)
 		# Galaxy finds (vision 2026-12-10): derelict, cache, half ship.
 		var fp: Vector3 = s.global_position + Vector3(0, 0, 900)
-		_ids.derelict = econ.spawn_find({"kind": "derelict", "pos": fp, "tier": 2, "seed": 7})
-		_ids.cache = econ.spawn_find({"kind": "cache", "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
-		_ids.half = econ.spawn_find({"kind": "half_ship", "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
+		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
+		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
 		var w: Dictionary = econ.wrecks.get(_ids.derelict, {})
 		_check(not w.is_empty() and int(w.team) < 0 and econ.salvage_rate(0, -1) == EconDefs.SALVAGE_DERELICT and absf(EconDefs.value_of(w.pool) - Finds.DERELICT_VALUE[1]) < 5.0,
 			"a derelict find is nobody's wreck worth %d, salvaged at %.1f" % [int(EconDefs.value_of(w.get("pool", {}))), EconDefs.SALVAGE_DERELICT])
