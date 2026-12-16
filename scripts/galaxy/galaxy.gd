@@ -892,9 +892,7 @@ func in_fight(ship: Node) -> bool:
 ## NPC traders/miners (team 9), nobody's ships (Finds.TEAM 10) or team-less
 ## wrecks (tutorial: a neutral farmer 1 km off made Shift boost, not cruise).
 static func fight_foe(ship: Node, e: Node) -> bool:
-	if e == ship or not e.alive or e.team == ship.team or e.team < 0:
-		return false
-	return e.team < 4 or e.team == MatchRules.PIRATE_TEAM
+	return e != ship and e.alive and ShipSystems.fight_foe(ship, e)   # one list (weapons)
 
 
 func cruise_mult(ship: Node) -> float:

@@ -1132,7 +1132,8 @@ func can_boost() -> bool:
 
 
 func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
-	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false))
+	# dev_boost: clip tools hold boost from a real pilot seat.
+	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false)) or bool(get_meta("dev_boost", false))
 	var why := ""
 	if want:
 		why = ShipSystems.boost_blocked(self, arena)
