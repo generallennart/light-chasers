@@ -6,6 +6,9 @@ extends Node3D
 ## network data. Idle ships keep a small pilot flame.
 
 var team := 0
+## On a booster (family "booster"): dark until the ship boosts. Any plume
+## burns long and full while its ship boosts (stand-in look, art may restyle).
+var booster := false
 var _mesh: MeshInstance3D
 var _mat: ShaderMaterial
 var _ship: Node3D
@@ -44,5 +47,29 @@ func _process(delta: float) -> void:
 	# Cruising along the nozzle's push keeps a steady burn (vision r4: ships
 	# moving with dark engines read as sliding, not flying).
 	var want := clampf(acc.dot(push) / 6.0, 0.0, 1.0) * 0.8 + clampf(vel.dot(push) / 30.0, 0.0, 0.4) + clampf(vel.length() / 80.0, 0.0, 0.1) + 0.12
-	_throttle = lerpf(_throttle, clampf(want, 0.12, 1.0), clampf(delta * 5.0, 0.0, 1.0))
+	var boosting: bool = _ship.get("boosting") == true
+	if boosting and (booster or _boosts()):
+		want = 1.0
+	elif booster:
+		want = 0.0
+	_throttle = lerpf(_throttle, clampf(want, 0.0 if booster else 0.12, 1.0), clampf(delta * (9.0 if boosting else 5.0), 0.0, 1.0))
 	_mat.set_shader_parameter("throttle", _throttle)
+	_mesh.visible = _throttle > 0.02
+	var k := 1.9 if boosting and (booster or _boosts()) else 1.0
+	_mesh.scale = _mesh.scale.lerp(Vector3(0.7 * (1.0 + (k - 1.0) * 0.3), 1.6 * k, 0.7 * (1.0 + (k - 1.0) * 0.3)), clampf(delta * 6.0, 0.0, 1.0))
+
+
+## Does the thruster this plume sits on have a boost stat?
+var _boost_known := -1
+func _boosts() -> bool:
+	if _boost_known < 0:
+		_boost_known = 0
+		var n: Node = get_parent()
+		while n and n != _ship:
+			if n.has_meta("part_type"):
+				_boost_known = 1 if float(Defs.MODULES.get(n.get_meta("part_type"), {}).get("boost", 0.0)) > 1.0 else 0
+				break
+			n = n.get_parent()
+		if n == _ship or n == null:
+			_boost_known = 1   # unknown part: assume it boosts with the ship
+	return _boost_known == 1
