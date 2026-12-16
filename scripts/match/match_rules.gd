@@ -1782,7 +1782,7 @@ func run_sun_test() -> void:
 	var heat_max: float = float(list[0][1].get("heat", 0.0))
 	if "pulsating" in SystemTypes.T[galaxy.system(home).type].effects:
 		heat_max *= 1.0 + float(ph.PULSE_SWING)   # a Cepheid breathes out past its resting heat
-	var start_d := maxf(r * 1.15 + 800.0, heat_max + 300.0)
+	var start_d := maxf(r * 1.15 + 800.0, heat_max * 1.06 + 900.0)
 	var runs := [[picked[0], false], [picked[1], true]]
 	# --sun-clip: a chase camera and a readout, for --write-movie.
 	var clip: bool = "--sun-clip" in OS.get_cmdline_user_args()
@@ -1843,7 +1843,9 @@ func run_sun_test() -> void:
 		var top_v := 0.0
 		var closest := 1e12
 		var t := 0.0
-		while t < (75.0 if clip and cruise else 240.0) and ship.alive:
+		# Giant stars start far out (their heat reaches 40+ km): more time.
+		var limit: float = 75.0 if clip and cruise else maxf(240.0, (start_d - r) / 80.0 + 120.0)
+		while t < limit and ship.alive:
 			ship.set_meta("test_helm", {"pilot": 1, "move": Vector3(0, 0, -1), "heading": aim, "cruise": cruise})
 			await get_tree().physics_frame
 			t += 0.05
@@ -1862,7 +1864,7 @@ func run_sun_test() -> void:
 			var v: float = ship.velocity.length()
 			# Braking counts only before the heat: inside it, burning thrusters
 			# slow a ship on their own (space-big heat starts at 1.8 radii).
-			if not cruise and braked < 0.0 and ship.health_fraction() > 0.95 and v < top_v * 0.85 and ship.global_position.distance_to(c) > heat_max:
+			if not cruise and braked < 0.0 and ship.health_fraction() > 0.95 and v < top_v * 0.85 and ship.global_position.distance_to(c) > heat_max * 1.06 + 600.0:
 				braked = closest - r
 			top_v = maxf(top_v, v)
 			if ship.velocity.length() > 5.0 and not cruise and t > 3.0:
@@ -1877,8 +1879,9 @@ func run_sun_test() -> void:
 		if not cruise:
 			if not died:
 				return fail.call("a hand-flown ship flew at the star for %d s and lived (closest %d m)" % [roundi(t), roundi(closest)])
-			# A few degrees come from planets' pull; avoidance turns 30+ deg.
-			if worst > 12.0:
+			# Worlds' pull bends a long giant-star approach up to ~13 deg;
+			# avoidance turns 30+ deg.
+			if worst > 20.0:
 				return fail.call("hand flight was bent %.1f deg off its line" % worst)
 			if braked > 0.0:
 				return fail.call("hand flight was braked at %d m from the surface" % roundi(braked))

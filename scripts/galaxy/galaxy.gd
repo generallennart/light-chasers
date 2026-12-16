@@ -1986,6 +1986,12 @@ func hazard_volumes(sys: int) -> Array:
 		for sp in phenomena.stars(s):
 			var st: Dictionary = sp[1]
 			var r: float = maxf(float(st.kill), float(st.heat))
+			if st.kind == "star":
+				# Space-big: heat reaches 1.8 radii and gravity pulls at its edge,
+				# so cruise and bots keep a margin (and a Cepheid's heat breathes).
+				if "pulsating" in SystemTypes.T[s.type].effects:
+					r *= 1.0 + float(phenomena.PULSE_SWING)
+				r = r * 1.06 + 600.0
 			if st.kind == "gas":
 				r = float(st.r) * 1.25
 			elif st.kind == "hole":
