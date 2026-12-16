@@ -35,18 +35,22 @@ void fragment() {
 	float r = length(v_local.xz);
 	float w = outer - inner;
 	float u = (r - inner) / w;                  // 0 inner edge .. 1 outer edge
-	float ang = atan(v_local.z, v_local.x);
 	// Positions on the ring in band widths: noise is the same size all round.
-	vec2 q = vec2(ang * r / w, u) + vec2(seed * 7.0, seed * 3.0 + layer * 0.37);
-	// Ragged edges: the edges wander with noise.
-	float edge = (fbm(q * vec2(1.3, 0.0) + 3.0) - 0.5) * 0.22;
-	float prof = smoothstep(-0.02, 0.2, u + edge) * (1.0 - smoothstep(0.75, 1.02, u - edge));
-	// Lanes: thin darker gaps and denser bands along the radius.
-	float lanes = mix(0.55, 1.0, smoothstep(0.25, 0.7, fbm(vec2(u * 9.0, seed + layer))));
+	// Noise on the plane itself (in band widths): no seam where the angle wraps.
+	vec2 q = v_local.xz / w + vec2(seed * 7.0, seed * 3.0 + layer * 0.37);
+	// Ragged edges that wander a lot along the ring (no clean ellipse).
+	float edge_i = (fbm(q * 1.1 + 3.0 + layer) - 0.5) * 0.5 + (fbm(q * 4.0 + 9.0) - 0.5) * 0.2;
+	float edge_o = (fbm(q * 0.9 + 17.0 - layer) - 0.5) * 0.5 + (fbm(q * 3.7 + 4.0) - 0.5) * 0.2;
+	float prof = smoothstep(0.0, 0.28, u - edge_i) * (1.0 - smoothstep(0.68, 1.0, u + edge_o));
+	// Lanes that wobble with the angle (gaps are not perfect circles).
+	float uw = u + (fbm(q * 0.6 + 21.0) - 0.5) * 0.25;
+	float lanes = mix(0.3, 1.0, smoothstep(0.3, 0.68, fbm(vec2(uw * 8.0, seed + layer * 0.5))));
+	// Arcs: long stretches of the ring thin out and fade, others are thick.
+	float arcs = mix(0.18, 1.1, smoothstep(0.32, 0.68, fbm(q * 0.16 + vec2(seed * 3.0, layer * 0.2))));
 	// Clumps along the ring (the mining pockets read as thicker knots).
-	float clumps = mix(0.45, 1.15, smoothstep(0.3, 0.75, fbm(q * vec2(0.9, 2.2))));
-	float fine = mix(0.75, 1.0, fbm(q * 7.0));
-	float dens = clamp(prof * lanes * clumps * fine, 0.0, 1.2);
+	float clumps = mix(0.4, 1.25, smoothstep(0.35, 0.78, fbm(q * 1.4)));
+	float fine = mix(0.65, 1.0, fbm(q * 7.0));
+	float dens = clamp(prof * lanes * arcs * clumps * fine * 1.9, 0.0, 1.3);
 	float near = smoothstep(w * 0.04, w * 0.35, length(VERTEX));
 	ALBEDO = tint * mix(0.5, 1.15, dens);
 	ALPHA = clamp(dens * opacity * near, 0.0, 1.0);

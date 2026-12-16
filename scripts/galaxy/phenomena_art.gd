@@ -8,6 +8,7 @@ class_name PhenomenaArt
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const ST := preload("res://scripts/galaxy/system_types.gd")
 const CLOUD := preload("res://assets/shaders/phenomenon_cloud.gdshader")
+const CLOUD_VOLUME := preload("res://assets/shaders/cloud_volume.gdshader")
 const VORTEX := preload("res://assets/shaders/jump_vortex.gdshader")
 
 ## Sphere mesh shared by every volume.
@@ -1051,12 +1052,41 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 		var side := lobes.slice(1).filter(func(l): return not l.wisp)
 		side.sort_custom(func(x, y): return absf((x.b as Basis).determinant()) > absf((y.b as Basis).determinant()))
 		lobes = [lobes[0]] + side.slice(0, 2)
+	if opts.has("cells") or opts.has("rings"):
+		# Strange matter / radiation keep their shell looks (cells, rings).
+		for l in lobes:
+			var o := opts.duplicate()
+			o["seed"] = float(opts.get("seed", 0.0)) + k * 3.7
+			o["fill"] = 1.0
+			var vi := volume(1.0, tint, density * (0.55 if l.wisp else 1.0), o)
+			vi.transform = Transform3D(l.b, l.c)
+			root.add_child(vi)
+			k += 1
+		return root
+	# One form per cloud (vision r2: each cloud its own overall form).
+	var r: float = maxf(float(f.radius), 1.0)
+	var form := float(absi(CloudShape._seed(f)) % 4)
 	for l in lobes:
-		var o := opts.duplicate()
-		o["seed"] = float(opts.get("seed", 0.0)) + k * 3.7
-		o["fill"] = 1.0
-		var mi := volume(1.0, tint, density * (0.55 if l.wisp else 1.0), o)
-		mi.transform = Transform3D(l.b, l.c)
+		var mi := MeshInstance3D.new()
+		mi.mesh = _sphere_mesh()
+		var m := ShaderMaterial.new()
+		m.shader = CLOUD_VOLUME
+		m.set_shader_parameter("tint", tint)
+		m.set_shader_parameter("density", density * 1.8)
+		m.set_shader_parameter("seed", float(opts.get("seed", 0.0)))
+		m.set_shader_parameter("speed", float(opts.get("speed", 0.004)) * 0.3)
+		m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
+		m.set_shader_parameter("form", float(opts.get("form", form)))
+		m.set_shader_parameter("wisp", 1.0 if l.wisp else 0.0)
+		m.set_shader_parameter("steps", 6 if Quality.low() else 10)
+		var bb: Basis = l.b
+		m.set_shader_parameter("lobe_c", (l.c as Vector3) / r)
+		m.set_shader_parameter("lobe_x", bb.x / r)
+		m.set_shader_parameter("lobe_y", bb.y / r)
+		m.set_shader_parameter("lobe_z", bb.z / r)
+		mi.material_override = m
+		mi.transform = Transform3D(bb, l.c)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
 		k += 1
 	return root
@@ -1843,8 +1873,8 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 		mi.mesh = pm
 		var m := ShaderMaterial.new()
 		m.shader = BELT_BAND
-		m.set_shader_parameter("inner", inner)
-		m.set_shader_parameter("outer", outer)
+		m.set_shader_parameter("inner", inner + w * 0.04 * ly)
+		m.set_shader_parameter("outer", outer - w * 0.05 * ly)
 		m.set_shader_parameter("tint", tint * (1.0 - absf(ly) * 0.08))
 		m.set_shader_parameter("opacity", 0.48 if ly == 0.0 else 0.18)
 		m.set_shader_parameter("seed", float(seed % 1000) * 0.013)

@@ -23,6 +23,8 @@ var comp_clock := 1200.0   # how far into its fall a doomed companion is
 var jet_cn: Node3D
 var jet_s: Dictionary
 var eye_dir := Vector3(0.62, 0.22, 0.75).normalized()
+var lineup: Array = []     # --lineup=dust,nebula_ion,...: clouds side by side above the plane (R 12 km)
+var lineup_focus := -1     # --lineup-focus=i: frame that one cloud (dist in its radii)
 var with_belt := false   # --belt: draw a test system belt (PhenomenaArt.belt)
 var look := ""   # feature kind to frame instead of the centre
 var curve := ""  # --curve=hyperbolic|spherical: Tangled-space hollow look (rho 0.75)
@@ -55,6 +57,10 @@ func _init() -> void:
 			eye_dir = Vector3(float(e[0]), float(e[1]), float(e[2])).normalized()
 		elif a.begins_with("--worm-fx="):
 			worm_p = float(a.trim_prefix("--worm-fx="))
+		elif a.begins_with("--lineup="):
+			lineup = Array(a.trim_prefix("--lineup=").split(","))
+		elif a.begins_with("--lineup-focus="):
+			lineup_focus = int(a.trim_prefix("--lineup-focus="))
 		elif a == "--belt":
 			with_belt = true
 		elif a == "--no-labels":
@@ -133,6 +139,11 @@ func _build(ty: String, d: float) -> void:
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	if look == "belt":
 		reach = Gen.radius_of(s)
+	var lineup_at := Vector3(0, 90000, 0)
+	for i in lineup.size():
+		var lf := {"kind": str(lineup[i]), "pos": lineup_at + Vector3((i - (lineup.size() - 1) * 0.5) * 12000.0 * 3.0, 0, 0), "radius": 12000.0}
+		var ln := PhenomenaArt.feature(lf, 1000 + i * 17)
+		sroot.add_child(ln)
 	cam = Camera3D.new()
 	cam.far = 400000.0
 	cam.near = 1.0
@@ -160,6 +171,11 @@ func _build(ty: String, d: float) -> void:
 				target = Gen.feature_pos(f, 0.0)
 				reach = float(f.get("radius", 500.0))
 				break
+	if not lineup.is_empty():
+		reach = 12000.0
+		target = lineup_at
+		if lineup_focus >= 0:
+			target = lineup_at + Vector3((lineup_focus - (lineup.size() - 1) * 0.5) * 36000.0, 0, 0)
 	var eye := target + eye_dir * reach * absf(d)
 	cam.position = eye
 	cam.look_at(target, Vector3.UP)
