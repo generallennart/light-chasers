@@ -161,7 +161,7 @@ var stun: Dictionary = {}               # host: seat -> seconds without control
 var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
-var cruise := false                     # synced: Space held away from a jump point
+var cruise := false                     # synced: cruise key (Shift) held
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding

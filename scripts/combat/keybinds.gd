@@ -17,8 +17,10 @@ const ACTIONS := [
 	["use", "Use / pick up / plug in / put back / open a door", KEY_E],
 	["fix", "Repair, fight fire, patch breach (hold)", KEY_R],
 	["man", "Man or leave the station you stand at", KEY_F],
-	["ladder_up", "Climb ladder up", KEY_F],
+	["ladder_up", "Climb ladder up", KEY_SPACE],
 	["ladder_down", "Climb ladder down", KEY_C],
+	["cruise", "Helm: cruise (hold) - fast travel inside a system", KEY_SHIFT],
+	["jump", "Helm: jump to the next system at a jump point (again: cancel)", KEY_SPACE],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 	["emergency_jump", "Helm: emergency jump out of a fight, toward the gate you face (again: cancel)", KEY_J],
 ]
@@ -39,6 +41,10 @@ static func _ensure() -> void:
 			var k: int = int(cf.get_value("keys", a[0], a[2]))
 			if k > 0:
 				_map[a[0]] = k
+	# G 2026-12-16: one key, one job. F was both "man" and "ladder up";
+	# old saved files still say so, so give the ladder its new default.
+	if _map.get("ladder_up", 0) == _map.get("man", -1):
+		_map["ladder_up"] = KEY_SPACE
 
 
 ## Physical keycode of an action.

@@ -29,7 +29,7 @@ var _look_pitch := -0.2
 var _walk_ship := 0
 ## Volleys: each click adds one; the host fires every charged gun of your seat.
 var _volley := 0
-var _jump_presses := 0    # Space presses at the helm (jump drive / cruise)
+var _jump_presses := 0    # jump-key presses at the helm (jump drive)
 var _ejump_presses := 0   # emergency-jump key presses at the helm (disengage)
 var _det_hold := 0.0      # seconds K held at the helm
 var _detonates := 0
@@ -61,6 +61,16 @@ var _notice_none: StyleBoxEmpty
 ## move you around the target.
 var _lock_on := false
 var _head_yaw := 0.0
+## Free-flight stick (G 2026-12-11): a mouse drag pulls the ship that way,
+## the pull eases off by itself, and moving the mouse back ends it.
+## x right, y down, length <= 1.
+var stick := Vector2.ZERO
+var _stick_guard := Vector2.ZERO   # px still to move past centre before the pull reverses
+var _stick_moved := 0.0           # time of the last mouse motion
+static var STICK_PX := 260.0       # drag for a full pull
+static var STICK_EASE := 0.9       # pull fades by e^-(EASE*t): half after ~0.8 s
+static var STICK_CENTRE_PX := 40.0 # past centre, move this far before it pulls the other way
+static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the nose
 var _head_pitch := 0.0
 var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
@@ -554,8 +564,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_acro_q = (_acro_q * Quaternion(Vector3.UP, -event.relative.x * AIM_SENS) \
 					* Quaternion(Vector3.RIGHT, -event.relative.y * AIM_SENS)).normalized()
 			else:
-				_head_yaw = wrapf(_head_yaw - event.relative.x * AIM_SENS, -PI, PI)
-				_head_pitch = clampf(_head_pitch - event.relative.y * AIM_SENS, -1.35, 1.35)
+				stick_drag(event.relative)
 		else:
 			_aim_yaw -= event.relative.x * AIM_SENS
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
@@ -636,7 +645,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not acro:
 				_set_heading_from(sh)
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _my().get("seat", "") == "helm":
+	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
 		_jump_presses += 1
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == Keybinds.key("emergency_jump") and _my().get("seat", "") == "helm":
 		_ejump_presses += 1
@@ -1006,10 +1015,10 @@ func _physics_process(delta: float) -> void:
 		input = {}
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
-		# Space: jump at a jump point, cruise elsewhere. K held: detonate charges.
+		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
-		input["cruise"] = Input.is_physical_key_pressed(KEY_SPACE)
+		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
 		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
 			var before := _det_hold
 			_det_hold += delta
@@ -2064,6 +2073,7 @@ static func face_name(face: Vector3) -> String:
 
 
 func _set_heading_from(ship: Node) -> void:
+	stick = Vector2.ZERO
 	var f: Vector3 = -ship.global_basis.z
 	_head_yaw = atan2(-f.x, -f.z)
 	_head_pitch = clampf(asin(clampf(f.y, -1.0, 1.0)), -1.35, 1.35)
@@ -2130,8 +2140,17 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 			_acro_q = cur.slerp(_acro_q, 1.2 / cur.angle_to(_acro_q))
 		return {"pilot": 1, "lock": false, "acro": _acro_q, "heading": Basis(_acro_q) * Vector3.FORWARD,
 			"move": Vector3(0.0, updown, fwd), "volley": _volley}
-	# Free flight: A/D turn the heading left and right as fast as the ship can.
-	_head_yaw = wrapf(_head_yaw - side * minf(lim.x, 1.0) * delta, -PI, PI)
+	# Free flight: the stick (mouse) and A/D turn the heading as fast as the
+	# ship can; the steer point never runs far ahead of the nose, so when the
+	# pull ends the turn ends.
+	stick_ease(delta)
+	_head_yaw = wrapf(_head_yaw - (stick.x * lim.x + side * minf(lim.x, 1.0)) * delta, -PI, PI)
+	_head_pitch = clampf(_head_pitch - stick.y * lim.x * delta, -1.35, 1.35)
+	var nf: Vector3 = -ship.global_basis.z
+	var n_yaw := atan2(-nf.x, -nf.z)
+	var n_pitch := asin(clampf(nf.y, -1.0, 1.0))
+	_head_yaw = wrapf(n_yaw + clampf(wrapf(_head_yaw - n_yaw, -PI, PI), -STICK_LEAD, STICK_LEAD), -PI, PI)
+	_head_pitch = clampf(n_pitch + clampf(_head_pitch - n_pitch, -STICK_LEAD, STICK_LEAD), -1.35, 1.35)
 	return {"pilot": 1, "lock": false, "heading": pilot_heading(), "move": Vector3(yx, updown, fwd), "volley": _volley}
 
 
@@ -2436,3 +2455,40 @@ func _publish_hud_blocks() -> void:
 			if _split._rects[k].size.x > 0.0 and _split._holders[k].visible:
 				cards.append(_split._rects[k])
 	Clarity.card_windows = cards
+
+
+## Mouse motion on the free-flight stick. Moving back toward the centre
+## ends the pull exactly at the centre; only a further, deliberate move
+## (STICK_CENTRE_PX) starts a pull the other way.
+func stick_drag(rel: Vector2) -> void:
+	_stick_moved = Time.get_ticks_msec() / 1000.0
+	var out := stick
+	for a in 2:
+		var d: float = rel[a] / STICK_PX
+		var cur: float = out[a]
+		if cur != 0.0 and signf(d) != signf(cur) and d != 0.0:
+			var nv := cur + d
+			if signf(nv) != signf(cur):
+				# Crossed the centre: stop there and arm the guard with the rest.
+				_stick_guard[a] = STICK_CENTRE_PX - absf(nv) * STICK_PX
+				nv = 0.0
+			out[a] = nv
+		elif cur == 0.0 and _stick_guard[a] > 0.0 and d != 0.0:
+			var px := absf(rel[a])
+			if px <= _stick_guard[a]:
+				_stick_guard[a] -= px
+			else:
+				out[a] = signf(d) * (px - _stick_guard[a]) / STICK_PX
+				_stick_guard[a] = 0.0
+		else:
+			out[a] = cur + d
+	stick = out.limit_length(1.0)
+
+
+## The pull loosens over time; a still mouse also clears the centre guard.
+func stick_ease(delta: float) -> void:
+	stick *= exp(-STICK_EASE * delta)
+	if stick.length() < 0.02:
+		stick = Vector2.ZERO
+	if Time.get_ticks_msec() / 1000.0 - _stick_moved > 0.3:
+		_stick_guard = Vector2.ZERO

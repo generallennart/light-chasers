@@ -15,7 +15,7 @@ class_name ShipSystems
 ##   CHARGES     explosive part: blows up when destroyed or when the pilot holds K.
 ##   RAMMING     ship-to-ship contact pushes apart and hurts the touching parts;
 ##               ram spikes deal 3x and take 0.2x.
-##   JUMP DRIVE  Space at a jump point charges a jump; elsewhere Space = cruise.
+##   JUMP DRIVE  Space (jump key) at a jump point charges a jump; Shift held = cruise.
 ##               The galaxy layer answers arena.jump_allowed / jump_fuel_ok /
 ##               on_jump / cruise_mult when it has them.
 ##

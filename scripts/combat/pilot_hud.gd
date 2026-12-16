@@ -96,8 +96,7 @@ func _draw() -> void:
 		_text(Vector2(tx, rect.position.y + 172), "Holding this distance. A/D Q/E fly around it, W/S closer / farther", 15, Color(1, 1, 1, 0.8))
 		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
 	else:
-		# Where you steer: a dot (the split view's nose ring is the one reticle).
-		draw_circle(mid, 3.0, Color(white, 0.8))
+		_draw_stick(mid)
 		# Centre the hint in the free space right of the sensor globe.
 		var hx: float = mid.x
 		if controller._split_on() and controller._globe.visible:
@@ -105,7 +104,7 @@ func _draw() -> void:
 		if not controller._split_on():
 			return  # chase view: the HUD lines already list these keys
 		_text(Vector2(hx, rect.position.y + 120), "FREE FLIGHT   right click: LOCK ON to the enemy nearest your aim", 18, Color(1, 1, 1, 0.85))
-		_text(Vector2(hx, rect.position.y + 144), "mouse steers   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
+		_text(Vector2(hx, rect.position.y + 144), "drag the mouse to turn (it eases off)   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
 
 
 ## A little top-down and side picture of your ship's pose toward the target
@@ -151,16 +150,11 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
 		# line pulling the ring toward it.
-		var ap = _project(v, ship.global_position + controller.pilot_heading() * 400.0)
 		var np0 = _project(v, ship.global_position - ship.global_basis.z * 400.0)
-		if ap != null:
-			draw_circle(ap, 3.0, Color(white, 0.8))
-			if np0 != null and ap.distance_to(np0) > 24.0:
-				var d: Vector2 = (ap - np0).normalized()
-				draw_line(np0 + d * 18.0, ap - d * 5.0, Color(white, 0.35), 1.5)
+		_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
@@ -244,3 +238,17 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
+
+
+## The stick: a faint ring with a dot that shows how hard the mouse pulls the
+## ship and which way. It shrinks back to the middle as the pull eases off.
+func _draw_stick(c: Vector2) -> void:
+	var st: Vector2 = controller.stick
+	var r := 34.0
+	draw_arc(c, r, 0, TAU, 40, Color(1, 1, 1, 0.18 + 0.25 * st.length()), 1.5)
+	if st.length() > 0.02:
+		var tip := c + st * r
+		draw_line(c, tip, Color(1, 1, 1, 0.55), 2.0)
+		draw_circle(tip, 4.5, Color(1, 1, 1, 0.9))
+	else:
+		draw_circle(c, 2.5, Color(1, 1, 1, 0.6))

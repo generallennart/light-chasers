@@ -31,7 +31,7 @@ func _input(e: InputEvent) -> void:
 		if e.keycode == KEY_M:
 			map_mode = (map_mode + 1) % 3
 			queue_redraw()
-		elif e.keycode == KEY_SPACE:
+		elif e.physical_keycode == Keybinds.key("jump"):
 			_try_jump()
 
 
@@ -596,7 +596,7 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 	var inf: Dictionary = galaxy.notes(sys_id, _my_team())
 	if inf.is_empty():
 		return
-	var full := Input.is_key_pressed(KEY_SHIFT)
+	var full := Input.is_key_pressed(KEY_CTRL)   # Shift is cruise now
 	var w := 380.0 if not full else 460.0
 	if at.x + w > vs.x - 10.0:
 		at.x = vs.x - w - 10.0

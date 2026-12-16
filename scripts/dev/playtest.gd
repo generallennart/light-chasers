@@ -77,11 +77,14 @@ func mouse(total: Vector2, seconds: float) -> void:
 		var e := InputEventMouseMotion.new()
 		e.relative = total * k - sent
 		sent = total * k
+		if OS.has_environment("PT_DEBUG"):
+			print("[mouse] rel %s stick %s" % [e.relative, ctl().stick])
 		e.position = get_viewport().get_visible_rect().size / 2.0
 		Input.parse_input_event(e)
 		if k >= 1.0:
 			break
 		await get_tree().process_frame
+	await frames(2)   # let the last event land before anyone reads the result
 
 
 func frames(n: int) -> void:
@@ -160,6 +163,10 @@ func _run() -> void:
 	match scenario:
 		"pilot":
 			await pilot()
+		"shift_spam":
+			await shift_spam()
+		"stick":
+			await stick_test()
 		"corvette":
 			await tap(KEY_4)
 			await wait(1.5)
@@ -317,11 +324,20 @@ func pilot() -> void:
 	var roll: float = rad_to_deg(s.global_basis.x.dot(Vector3.UP))
 	report("free_A_3s", {"unlocked": not ctl().pilot_locked(), "yaw_turned_deg": roundi(rad_to_deg(wrapf(s.global_rotation.y - yaw0, -PI, PI))), "roll_tilt": snappedf(roll, 0.1), "cam_level": snappedf(1.0 - absf(cam_level()), 0.01)})
 	await shot("free")
-	# 8. Mouse 300 px down-left: the nose follows the aim point.
-	await mouse(Vector2(-300, 150), 0.5)
-	report("free_mouse_aim_start", {"err_deg": roundi(rad_to_deg((-s.global_basis.z).angle_to(ctl().pilot_heading())))})
-	var t_aim: float = await time_until(func(): return rad_to_deg((-s.global_basis.z).angle_to(ctl().pilot_heading())) < 5.0, 10.0)
-	report("free_mouse_aim", {"settle_s": t_aim})
+	# 8. Stick: drag 150 px left; the ship turns left and stops by itself.
+	var y0: float = s.global_rotation.y
+	await mouse(Vector2(-150, 0), 0.3)
+	var pull: float = ctl().stick.length()
+	await wait(4.0)
+	var turned: float = rad_to_deg(wrapf(s.global_rotation.y - y0, -PI, PI))
+	report("stick_drag", {"pull": snappedf(pull, 0.01), "turned_left_deg": roundi(turned), "stick_after_4s": snappedf(ctl().stick.length(), 0.01),
+		"still_turning_deg_s": snappedf(rad_to_deg(absf(s.ang_velocity.y)), 0.1)})
+	# 9. Guard: drag out and straight back: the pull must end at the centre.
+	await mouse(Vector2(200, -120), 0.25)
+	await mouse(Vector2(-200, 120), 0.25)
+	var back: float = ctl().stick.length()
+	await wait(1.5)
+	report("stick_back", {"stick_after_return": snappedf(back, 0.02), "turn_rate_after_1_5s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1), "pass": back < 0.05})
 
 
 func hp_sum(s: Node) -> float:
@@ -650,3 +666,54 @@ func loop() -> void:
 			upside = true
 			await shot("loop_upside_down")
 	report("loop", {"turned_deg": roundi(turned), "went_upside_down": upside, "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+
+
+## Guard test for the free-flight stick (G 2026-12-11): a drag turns the
+## ship that way and fades; dragging back ends the pull at the centre.
+func stick_test() -> void:
+	var s = ship()
+	print("[playtest] stick start %s locked %s acro %s" % [ctl().stick, ctl().pilot_locked(), ctl().acro])
+	var y0: float = s.global_rotation.y
+	await mouse(Vector2(-150, 0), 0.3)
+	var pull: float = ctl().stick.length()
+	await wait(4.0)
+	var turned: float = rad_to_deg(wrapf(s.global_rotation.y - y0, -PI, PI))
+	report("stick_drag", {"pull": snappedf(pull, 0.01), "turned_left_deg": roundi(turned), "stick_after_4s": snappedf(ctl().stick.length(), 0.01),
+		"turn_rate_deg_s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1)})
+	await mouse(Vector2(200, -120), 0.25)
+	var out: float = ctl().stick.length()
+	await mouse(Vector2(-200, 120), 0.25)
+	var back: float = ctl().stick.length()
+	await wait(2.0)
+	report("stick_back", {"out": snappedf(out, 0.02), "after_return": snappedf(back, 0.02), "turn_rate_after_2s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1), "pass": back < 0.05 and out > 0.3})
+
+
+## Guard test (G 2026-12-11: "you can spam click space to gain endless
+## speed", now the cruise key): hold cruise 20 s for the honest top speed,
+## then tap it for 30 s; tapping must never beat holding, and after letting
+## go the ship must come back down to its normal top speed.
+func shift_spam() -> void:
+	var s = ship()
+	var ck: Key = Keybinds.key("cruise")
+	key(KEY_W, true)
+	await wait(6.0)
+	var normal: float = s.velocity.length()
+	key(ck, true)
+	await wait(20.0)
+	var held: float = s.velocity.length()
+	key(ck, false)
+	await wait(8.0)
+	var after_hold: float = s.velocity.length()
+	var top := 0.0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 30000:
+		key(ck, true)
+		await wait(0.12)
+		key(ck, false)
+		await wait(0.12)
+		top = maxf(top, s.velocity.length())
+	await wait(8.0)
+	var after_spam: float = s.velocity.length()
+	key(KEY_W, false)
+	report("shift_spam", {"normal": roundi(normal), "held_20s": roundi(held), "after_hold_8s": roundi(after_hold), "spam_top": roundi(top),
+		"after_spam_8s": roundi(after_spam), "pass": top <= held * 1.05 + 1.0 and after_spam <= normal * 1.3 + 1.0})
