@@ -2113,7 +2113,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))
-			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false)
+			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false, [], Basis.IDENTITY, system)
 			arena.drifting_wrecks.append({"id": wid, "p0": world_c, "vel": vel, "t": 0.0})
 		arena.log_event("broke_off", {"ship": display_name(), "parts": g.size()})
 		_break_away.rpc(PackedInt32Array(g), wid, vel, spin)

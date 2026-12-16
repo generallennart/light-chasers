@@ -1185,7 +1185,7 @@ func _harvest(ship: Node, what: Dictionary, frac: float) -> void:
 		if n < 0.2:
 			continue
 		var off: Vector3 = Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)).normalized() * (float(ship.radius) + randf_range(20.0, 60.0))
-		econ.drift.spawn(kind, n, ship.global_position + off, ship.velocity)
+		econ.drift.spawn(kind, n, ship.global_position + off, ship.velocity, int(ship.system))
 	if randf() < 0.05:
 		arena.log_event("harvest", {"ship": ship.display_name(), "frac": snappedf(frac, 0.01)})
 
@@ -1403,7 +1403,7 @@ func _erupt(s: Dictionary) -> void:
 			var p: Vector3 = s.offset + Vector3(cos(a), randf_range(-0.05, 0.05), sin(a)) * randf_range(3000.0, 12000.0)
 			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
 			if Items.KINDS.has(kind):
-				econ.drift.spawn(kind, randf_range(6.0, 20.0), p, (p - s.offset).normalized() * 6.0)
+				econ.drift.spawn(kind, randf_range(6.0, 20.0), p, (p - s.offset).normalized() * 6.0, int(s.id))
 
 
 ## Black holes eating worlds and stars: when one is torn apart, a flash, a
@@ -1482,7 +1482,7 @@ func _torn_apart(s: Dictionary, at: Vector3, r: float, text: String) -> void:
 			var dir := Vector3(randf_range(-1, 1), randf_range(-0.1, 0.1), randf_range(-1, 1)).normalized()
 			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
 			if Items.KINDS.has(kind):
-				econ.drift.spawn(kind, randf_range(10.0, 30.0), at + dir * (r + randf_range(200.0, 1500.0)), dir * 8.0)
+				econ.drift.spawn(kind, randf_range(10.0, 30.0), at + dir * (r + randf_range(200.0, 1500.0)), dir * 8.0, int(s.id))
 
 
 func _gas_flash(s: Dictionary) -> void:
