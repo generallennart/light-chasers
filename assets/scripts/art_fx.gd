@@ -36,7 +36,7 @@ static var _char_mats: Dictionary = {}
 ## Loading-screen shader warm-up: draws one of every runtime material in
 ## front of `camera` for a few frames (see FxWarm). await the returned
 ## node's `done` signal.
-static func warm(parent: Node, camera: Camera3D = null, keep_frames := 4) -> Node:
+static func warm(parent: Node, camera: Camera3D = null, keep_frames := 6) -> Node:
 	return FxWarm.run(parent, camera, keep_frames)
 
 
