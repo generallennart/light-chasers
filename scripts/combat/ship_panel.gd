@@ -137,18 +137,16 @@ func _draw() -> void:
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
 	# Boarding (capture review r1): the ship you walk is someone else's until
-	# it is taken. Say whose, in their colour, with a band across the top
-	# (shape + word, never colour alone).
-	var foe := false
-	if not show_target and arena != null and multiplayer.has_multiplayer_peer():
-		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
-		foe = not me.is_empty() and int(me.get("team", _ship.team)) != _ship.team
+	# it is taken. Say whose (clarity's words), in their colour, with a
+	# striped band across the top (shape + word, never colour alone).
+	var foe: bool = not show_target and controller != null and _ship.team != int(controller.my().get("team", _ship.team))
 	if foe:
-		var tc: Color = Clarity.hull(_ship.team)
+		var find: bool = _ship.team == Finds.TEAM
+		var tc: Color = Color(0.7, 0.72, 0.76) if find else Clarity.hull(_ship.team)
 		draw_rect(Rect2(Vector2.ZERO, Vector2(_base.x, 5)), tc)
 		for k in int(_base.x / 14.0):
 			draw_line(Vector2(k * 14.0, 5), Vector2(k * 14.0 + 5.0, 0), Color(0, 0, 0, 0.8), 2.0)
-		title = "ENEMY SHIP  " + _ship.display_name()
+		title = ("ABANDONED SHIP  " if find else "ENEMY SHIP  ") + _ship.display_name()
 		title_col = tc.lightened(0.35)
 		draw_string_outline(font, Vector2(10, 21), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.95))
 	draw_string(font, Vector2(10, 20 + (1 if foe else 0)), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)

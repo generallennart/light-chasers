@@ -42,7 +42,8 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Breach label: `HULL BREACH: hold R  43%`; progress `Hold R: SEAL THE HULL BREACH (43% done)`
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`
 - Lockdown door: `LOCKDOWN · your crew pass, boarders must break it` then `[E] open this door`
-- Enemy ship: `Hold R: BREAK THIS DOOR`, `You are boarding: sabotage (hold R), shoot crew (click). There is no way back.`
+- Enemy ship (panel title `ENEMY SHIP  name`): at a closed door only `Hold R: BREAK THIS DOOR` (R breaks the door before sabotaging); otherwise `Hold R: sabotage the X (80%)`
+- Capture at an enemy cockpit: `[F] take this ship (COCKPIT)`, `ENEMY CREW ABOARD: kill them, then take the COCKPIT`, `TAKING THE SHIP: stay at the COCKPIT` with a TAKING THE SHIP hold bar, `You are boarding: sabotage (hold R), shoot crew (click). There is no way back.`
 
 ## Stations and alerts
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`
