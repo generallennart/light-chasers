@@ -446,9 +446,11 @@ const RUIN_SHARE := 0.4
 ## Hits push ships (combat_ship.take_impulse): m/s per damage per cell of
 ## mass, spin per damage, and caps per hit.
 const KNOCK_LINEAR := 0.13
-const KNOCK_ANGULAR := 0.15
-const KNOCK_MAX_DV := 3.0
-const KNOCK_MAX_SPIN := 0.4
+## No spin from hits (G 2026-12-11, no shake ever: spin swung every
+## ship-attached camera). Only a small straight shove remains.
+const KNOCK_ANGULAR := 0.0
+const KNOCK_MAX_DV := 1.5
+const KNOCK_MAX_SPIN := 0.0
 ## Strangelet cloud a strange warhead leaves (m, s).
 const STRANGE_CLOUD_RADIUS := 140.0
 const STRANGE_CLOUD_TIME := 150.0
