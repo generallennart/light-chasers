@@ -3737,6 +3737,23 @@ func _run_crew_test() -> void:
 		crew[1].carry = 0
 	if bwas_seat != "":
 		_put_in_seat(1, bwas_ship, bwas_seat)
+	# v0.15 (G: "you cant extinguish the fire sometimes"): holding R on a
+	# fire puts it out within the promised time, bare-handed, and it stays out.
+	var ft: Vector3i = Interior.seat_tile(own, "helm")
+	own.fires = {ft: 1.0}
+	own.breaches = {}
+	var fl: Vector3 = Interior.open_spot(own, ft, Interior.tile_center(ft))
+	var fsec := 0.0
+	while own.fires.has(ft) and fsec < Hazards.EXTINGUISH_TIME + 1.0:
+		Hazards.work(own, fl, 0.1, false)
+		fsec += 0.1
+	if own.fires.has(ft):
+		fails.append("bare hands did not put a full fire out in %.1f s" % fsec)
+	for _k in 30:
+		Hazards.step(own, 0.1, self)
+	if own.fires.has(ft):
+		fails.append("a fire put out came back by itself")
+	own.fires = {}
 	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
 	var lost_i := -1
 	for i in own.types.size():
