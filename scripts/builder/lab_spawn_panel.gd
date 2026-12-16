@@ -405,7 +405,12 @@ func _self_test(arg: String) -> void:
 	_count.value = 2
 	_spawn_ahead()
 	await get_tree().create_timer(1.5).timeout
-	var ok: bool = arena.ships.size() == before + 2 and i >= 0
+	# Count the spawned ships themselves: galaxy NPCs come and go meanwhile.
+	var made := 0
+	for sid in spawned:
+		if arena.ships.has(sid):
+			made += 1
+	var ok: bool = made == 2 and i >= 0
 	if parts.size() > 1:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(parts[1])
@@ -426,8 +431,13 @@ func _self_test(arg: String) -> void:
 		print("LAB SPAWN: a lab ship was queued for rebuild")
 	arena.lab_remove_spawned()
 	await get_tree().create_timer(0.5).timeout
-	if arena.ships.size() != before:
+	# Count lab ships only: galaxy NPCs come and go on their own meanwhile.
+	var left := 0
+	for sid in arena.ships:
+		if arena.ships[sid].has_meta("lab_crew"):
+			left += 1
+	if left != 0:
 		ok = false
-		print("LAB SPAWN: remove left %d ships (want %d)" % [arena.ships.size(), before])
+		print("LAB SPAWN: remove left %d lab ships (want 0)" % left)
 	print("LAB SPAWN %s: %d -> %d ships (%s)" % ["PASS" if ok else "FAIL", before, arena.ships.size(), _status.text])
 	get_tree().quit(0 if ok else 1)
