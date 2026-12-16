@@ -304,6 +304,8 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		if l == null:
 			break
 		var here: Vector3i = Interior.tile_of(l)
+		if here.y == goal_tile.y and Interior.in_reach(s, l, i):
+			break   # close enough to work it: don't push into its machinery
 		var nxt: Vector3i = path[k]
 		if nxt.y != here.y:
 			key(KEY_W, false)
@@ -322,6 +324,8 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		await get_tree().physics_frame
 	key(KEY_W, false)
 	var l2 = my_local()
+	if l2 != null and Interior.in_reach(s, l2, i):
+		return
 	if l2 == null or Interior.tile_of(l2) != goal_tile:
 		print("[tutorial] (autoplay could not walk to the %s, stepped there: at %s, goal %s, path %s)" % [s.types[i], str(Interior.tile_of(l2)) if l2 != null else "?", str(goal_tile), str(path)])
 		ctl().teleport(Interior.tile_center(goal_tile))
