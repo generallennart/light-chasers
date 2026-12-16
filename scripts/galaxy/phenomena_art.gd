@@ -1202,7 +1202,9 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			bmat.set_shader_parameter("flicker", 0.5)
 			belt.material_override = bmat
 			n.add_child(belt)
-			n.add_child(label("RADIATION BELT", Vector3(0, float(f.radius) * 0.4, 0), Color(0.85, 1.0, 0.7)))
+			# On the belt's outer edge, off the planet (v0.15 review: the label
+			# sat across the world it circles).
+			n.add_child(label("RADIATION BELT", Vector3(float(f.radius) * 1.02, float(f.radius) * 0.12, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
 

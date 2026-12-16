@@ -111,10 +111,15 @@ func _ready() -> void:
 	_hud = Label.new()
 	_hud.position = Vector2(20, 16)
 	_hud.add_theme_font_size_override("font_size", 18)
+	# Readable on a sun's glare too (v0.15 lab-spawn review).
+	_hud.add_theme_constant_override("outline_size", 6)
+	_hud.add_theme_color_override("font_outline_color", Color.BLACK)
 	layer.add_child(_hud)
 	_cross = Label.new()
 	_cross.text = "+"
 	_cross.add_theme_font_size_override("font_size", 28)
+	_cross.add_theme_constant_override("outline_size", 6)
+	_cross.add_theme_color_override("font_outline_color", Color.BLACK)
 	_cross.set_anchors_preset(Control.PRESET_CENTER)
 	layer.add_child(_cross)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
