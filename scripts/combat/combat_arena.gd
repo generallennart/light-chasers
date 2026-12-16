@@ -69,6 +69,7 @@ var tutorial: Node = null
 
 func _ready() -> void:
 	Gunnery.arena = self
+	GameSettings.load_settings()   # camera shake on/off for CameraShake
 	if DisplayServer.get_name() != "headless":
 		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
 		var gm: Node = GameMenu.new()

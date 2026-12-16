@@ -21,6 +21,7 @@ static func load_settings() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--no-shake":
 			camera_shake = false
+	CameraShake.enabled = camera_shake
 
 
 static func save_settings() -> void:
@@ -37,4 +38,5 @@ static func shake_on() -> bool:
 static func set_camera_shake(on: bool) -> void:
 	load_settings()
 	camera_shake = on
+	CameraShake.enabled = on
 	save_settings()

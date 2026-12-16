@@ -34,7 +34,7 @@ func _run() -> void:
 			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--settings-shot="))
 	# Shake switch writes the setting and survives a reload.
 	cb.button_pressed = false
-	_check(GameSettings.camera_shake == false, "switch turns shake off")
+	_check(GameSettings.camera_shake == false and CameraShake.enabled == false, "switch turns shake off (and the gate)")
 	var cf := ConfigFile.new()
 	cf.load(GameSettings.PATH)
 	_check(cf.get_value("camera", "shake", true) == false, "shake off is saved")
