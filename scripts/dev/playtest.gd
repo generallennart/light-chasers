@@ -216,6 +216,8 @@ func _run() -> void:
 			await fight(false)
 		"fight_nolock":
 			await fight(true)
+		"boost_hook":
+			await boost_hook()
 		"stance":
 			await stance()
 		"loop":
@@ -855,3 +857,47 @@ func uturn() -> void:
 		prev = s.global_rotation.y
 	key(KEY_A, false)
 	report("uturn", {"ship": s.display_name(), "drags_150px": drags, "drag_secs": snappedf(drag_s, 0.1), "ad_secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+
+
+## Vision's boost clip from a real pilot seat with lock view (weapons, v0.15):
+## lock a target, chase it, boost, a Wasp behind hooks us, we boost against
+## the line until it tears. Run with --my-ship=Lancer --enemy-ship=Ranger
+## --bots=3 --start-gap=260 [--write-movie].
+func boost_hook() -> void:
+	var s = ship()
+	await click(MOUSE_BUTTON_RIGHT)
+	await frames(3)
+	key(KEY_W, true)
+	await wait(4.0)
+	s.set_meta("dev_boost", true)
+	await wait(1.0)
+	s.set_meta("dev_boost", false)
+	await wait(1.0)
+	var b: Basis = s.global_basis
+	var d := DesignLib.get_design("Wasp")
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": id, "team": 1, "design": "Wasp", "design_data": d, "slot": 0, "pos": s.global_position + b.z * 30.0 - b.x * 50.0, "yaw": s.global_rotation.y})
+	await frames(3)
+	var w = arena.ships[id]
+	w.velocity = s.velocity
+	var bite := 0
+	var best := INF
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "hull":
+			var dd: float = (s.global_transform * s.cell_pos(i)).distance_to(w.global_position)
+			if dd < best:
+				best = dd
+				bite = i
+	ShipSystems.hook_latch(w, "", s, bite, arena)
+	await wait(1.2)
+	report("hooked", {"held": ShipSystems.held_by(s, arena), "line": ShipSystems.shift_line(s, arena)})
+	s.set_meta("dev_boost", true)
+	var limit := get_tree().create_timer(9.0)
+	while w.hook_on != "" and limit.time_left > 0.0:
+		await frames(1)
+	report("tear", {"torn": w.hook_on == "", "strain": w.hook_strain})
+	await wait(4.0)
+	s.set_meta("dev_boost", false)
+	key(KEY_W, false)
+	await wait(1.0)

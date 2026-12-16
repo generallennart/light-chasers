@@ -175,7 +175,7 @@ func _draw() -> void:
 	if Clarity.station_broken(ship, seat):
 		note = Keybinds.fmt("YOUR STATION IS BROKEN: {man} stand up, walk to it, hold {fix} to repair (or man another seat)")
 	elif note == "" and ship.offline_summary() != "":
-		note = "OFF, not enough Command Points: " + ship.offline_summary() + ("   (P: what stays on)" if seat == "helm" else "")
+		note = ship.offline_note(seat)
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "COCKPIT EMPTY: systems switch off soon"
 	if note != "":

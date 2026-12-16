@@ -1,7 +1,7 @@
 name: Lighthouse
 category: Behemoth
 size: L
-note: Bible-size Behemoth (value about 10,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Slow.
+note: Bible-size Behemoth (value about 10,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Slow. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 const: LIGHTHOUSE
 facing -7,1,-13: front
 facing 6,1,-13: front

@@ -21,6 +21,8 @@ const ACTIONS := [
 	["ladder_down", "Climb ladder down", KEY_C],
 	["cruise", "Helm: cruise (hold) - fast travel inside a system", KEY_SHIFT],
 	["jump", "Helm: tap = jump at a jump point, hold = emergency jump anywhere (again: cancel)", KEY_SPACE],
+	["peek_deck", "Hold: see the plan of the deck below (look before you climb)", KEY_G],
+	["peek_up", "Hold: see the plan of the deck above", KEY_H],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 ]
 
