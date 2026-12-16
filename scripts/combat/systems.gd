@@ -831,6 +831,18 @@ static func hook_ends(s: Node, arena: Node) -> Array:
 	return [s.global_transform * s.cell_pos(s.hook_mod), o.global_transform * o.cell_pos(k)]
 
 
+## Why this ship can't boost right now, or "" (holds, cruise, jumps).
+static func boost_blocked(s: Node, arena: Node) -> String:
+	if s.cruise:
+		return "not while cruising"
+	if s.jump_charge > 0.0:
+		return "not while a jump charges"
+	var g = arena.get("galaxy")
+	if g != null and g.has_method("tethered") and g.tethered(s) != "":
+		return g.tethered(s)
+	return held_by(s, arena)
+
+
 ## Text for what holds a ship (tractor beam or hook), or "".
 static func held_by(ship: Node, arena: Node) -> String:
 	var key := "ship:%d" % ship.ship_id
