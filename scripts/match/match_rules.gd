@@ -1740,6 +1740,11 @@ func run_galaxy_test() -> void:
 		return fail.call("winner is %d, expected 0" % winner)
 	if teams > 2 and winner != -2:
 		return fail.call("match ended with %d teams still in" % (teams - out.size()))
+	# Vision must 1: pirates and haulers still travel between systems, through
+	# the one jump switch, and arrive with the system id to match.
+	var why_travel: String = await _npc_travel_check()
+	if why_travel != "":
+		return fail.call(why_travel)
 	# Vision must 2: every linked system shows in the sky where its gate points.
 	for sy in galaxy.data.systems:
 		var bs: Array = galaxy.sky_beacons(sy.id)
@@ -1755,6 +1760,85 @@ func run_galaxy_test() -> void:
 	print("space-local: derived systems %s (callers that must pass sys before stage B)" % str(arena.derived_systems))
 	print("GALAXY TEST PASSED (%d teams): Core stolen, delivered, broke; %s at %.0f s" % [teams, "team 0 won" if winner == 0 else "match goes on", clock])
 	get_tree().quit(0)
+
+
+## A pirate group and a hauler are sent one lane over (from beside the
+## gate, so the test stays short); each must arrive with ship.system set to
+## the new system and never be seen out of step with it (system_mismatches).
+## "" = pass.
+func _npc_travel_check() -> String:
+	var pir: Node = arena.get_node_or_null("Pirates")
+	var sent := []   # [ship, to, what]
+	if pir and not pir._groups.is_empty():
+		for gid in pir._groups:
+			var members := []
+			for id in pir._info:
+				var sh = arena.ships.get(id)
+				if pir._info[id].get("group", 0) == gid and sh and sh.alive and pir._info[id].get("mode", "") == "roam":
+					members.append(sh)
+			if members.is_empty():
+				continue
+			var here: int = galaxy.ship_system(members[0])
+			var to := -1
+			for l in galaxy.system(here).links:
+				if not galaxy.no_entry(l):
+					to = l
+					break
+			if to < 0:
+				continue
+			var g: Dictionary = pir._groups[gid]
+			g.sys = to
+			g.goal = galaxy.to_world(to, Vector3(1500, 0, 0))
+			g.next = clock + 9999.0
+			var jp: Vector3 = galaxy.jump_point(here, to)
+			var out: Vector3 = (jp - galaxy.system(here).offset).normalized()
+			for k in members.size():
+				galaxy.place(members[k], here, jp - out * 250.0 + out.cross(Vector3.UP) * (k * 50.0))
+				members[k].velocity = Vector3.ZERO
+				sent.append([members[k], to, "pirate " + members[k].display_name()])
+			break
+	if sent.is_empty():
+		return "no roaming pirate group to send through a lane"
+	var hl = arena.economy.haulers if arena.economy else null
+	var hauled := false
+	if hl and not hl.trips.is_empty():
+		for id in hl.trips:
+			var sh = arena.ships.get(id)
+			if sh == null or not sh.alive:
+				continue
+			var here: int = galaxy.ship_system(sh)
+			var links: Array = galaxy.system(here).links.filter(func(l): return not galaxy.no_entry(l))
+			if links.is_empty():
+				continue
+			var to: int = links[0]
+			hl.trips[id].sys = to
+			hl.trips[id].to = -1
+			hl.trips[id].dest = galaxy.to_world(to, Vector3(2000, 0, 0))
+			var jp: Vector3 = galaxy.jump_point(here, to)
+			var out: Vector3 = (jp - galaxy.system(here).offset).normalized()
+			galaxy.place(sh, here, jp - out * 150.0)
+			sh.velocity = Vector3.ZERO
+			sent.append([sh, to, "hauler " + sh.display_name()])
+			hauled = true
+			break
+	if not hauled:
+		print("space-local: no hauler to send (economy off?): hauler travel not checked")
+	var t0 := clock
+	while clock - t0 < 120.0:
+		await get_tree().create_timer(1.0).timeout
+		var left := 0
+		for e in sent:
+			if is_instance_valid(e[0]) and e[0].alive and galaxy.ship_system(e[0]) != e[1]:
+				left += 1
+		if left == 0:
+			break
+	for e in sent:
+		if not is_instance_valid(e[0]) or not e[0].alive:
+			continue   # shot on the way: no verdict on travel
+		if galaxy.ship_system(e[0]) != e[1]:
+			return "%s never reached system %d (still in %d)" % [e[2], e[1], galaxy.ship_system(e[0])]
+	print("space-local: %d NPC ships crossed a lane (%s) in %.0f s" % [sent.size(), ", ".join(sent.map(func(e): return e[2])), clock - t0])
+	return ""
 
 
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.
