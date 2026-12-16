@@ -419,6 +419,21 @@ static func take_battery(s: Node, reactor: int) -> int:
 	return 1
 
 
+## Carried batteries go back into the reactors' store (G v0.15: sitting down
+## with a battery "should return it to the core"). Returns how many fitted;
+## a full store or no working reactor takes none.
+static func return_batteries(s: Node, n: int) -> int:
+	var hold := 0.0
+	for i in s.types.size():
+		var d: Dictionary = Defs.MODULES[s.types[i]]
+		if s.hp[i] > 0.0 and d.has("power_out"):
+			hold += float(d.get("power_store", REACTOR_STORE))
+	var room := int(floor(hold - s.reactor_store + 0.001))
+	var put := clampi(n, 0, maxi(room, 0))
+	s.reactor_store += float(put)
+	return put
+
+
 ## Everything full (docks, match rules, cheats).
 static func fill_all(s: Node, frac := 1.0, which := "") -> void:
 	for i in s.types.size():

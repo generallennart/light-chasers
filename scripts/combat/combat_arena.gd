@@ -584,6 +584,15 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
+	# Batteries in hand go back to the reactor of the ship you stood in (G
+	# v0.15), with a line saying so; only what does not fit is lost.
+	var held: int = int(crew[peer].get("carry", 0))
+	var stood = ships.get(crew[peer].get("walk", 0))
+	if held > 0 and stood != null and stood.team == crew[peer].team:
+		var back: int = Supply.return_batteries(stood, held)
+		if back > 0:
+			notify_peer(peer, "%d %s back in the reactor" % [back, "battery" if back == 1 else "batteries"])
+			log_event("battery_return", {"peer": peer, "n": back, "lost": held - back})
 	crew[peer].ship = ship_id
 	crew[peer].seat = seat
 	crew[peer].walk = 0
@@ -1984,6 +1993,20 @@ func cycle_cp_mode() -> void:
 	var s = ships[c.ship]
 	s.cp_mode = (s.cp_mode + 1) % Defs.CP_MODES.size()
 	log_event("cp_mode", {"ship": s.display_name(), "mode": Defs.CP_MODES[s.cp_mode].name})
+
+
+## A short line on one player's screen (controller notice).
+func notify_peer(peer: int, text: String) -> void:
+	if peer == multiplayer.get_unique_id():
+		_notice(text)
+	elif multiplayer.get_peers().has(peer):
+		_notice.rpc_id(peer, text)
+
+
+@rpc("authority", "reliable")
+func _notice(text: String) -> void:
+	if controller:
+		controller._show_notice(text)
 
 
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
@@ -3611,6 +3634,26 @@ func _run_crew_test() -> void:
 		own.set_module_hp(hull_i, own.max_hp[hull_i])
 		crew[1].dead = 0.0
 		crew[1].hp = Defs.CREW_HP
+	# v0.15 (G): sitting down with batteries in hand puts them back in the
+	# reactor instead of losing them.
+	var bwas_seat: String = crew[1].seat
+	var bwas_ship: int = crew[1].ship
+	request_seat(own.ship_id, "crew")
+	own.reactor_store = 0.0
+	crew[1].carry = 2
+	var free_st := ""
+	for st in own.seats():
+		if not seat_taken(own.ship_id, st):
+			free_st = st
+			break
+	if free_st == "":
+		fails.append("no free seat to test the battery return")
+	else:
+		_put_in_seat(1, own.ship_id, free_st)
+		if absf(own.reactor_store - 2.0) > 0.01 or crew[1].carry != 0:
+			fails.append("sitting with 2 batteries left the reactor at %.1f (want 2)" % own.reactor_store)
+	if bwas_seat != "":
+		_put_in_seat(1, bwas_ship, bwas_seat)
 	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
 	var lost_i := -1
 	for i in own.types.size():
