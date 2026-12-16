@@ -91,8 +91,12 @@ func _draw() -> void:
 	var stack := x + 190.0 + 168.0 > limit
 	var hp: float = info.get("hp", 100.0)
 	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
+	# Not beside the title: after the last bar on its row, never on the AIR
+	# label (tutorial review: "FAIRelp").
 	if not help_here:
-		_text(Vector2(x + 182.0, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
+		var hx := x + 182.0 if stack else x + 190.0 + 176.0
+		if hx + hw <= limit:
+			_text(Vector2(hx, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	var air: float = ship.oxygen / 100.0
 	if stack:
 		y += 20.0

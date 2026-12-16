@@ -406,6 +406,22 @@ const HOOK_STIFF := 2.0
 const HOOK_REEL := 8.0
 const HOOK_SNAP := 1.6
 const HOOK_MIN_LEN := 25.0
+## Boosting against a hold (vision 2026-12-16): strain builds at
+## (pull / hold - 1) x HOOK_TEAR_RATE per s; at 1 the harpoon tears out.
+## hold = HOOK_HOLD_BASE + the holder's forward thrust. A booster corvette
+## tears off a corvette's hook in ~2-3 s; plain thrusters mostly can't.
+const HOOK_HOLD_BASE := 60.0
+## Shift rule: a fight is an enemy within FIGHT_RANGE m or a hit / shot of
+## ours in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
+const FIGHT_RANGE := 480.0
+const FIGHT_MEMORY := 8.0
+## Cruise can't be started inside a fight (vision 2026-12-16, provisional;
+## settle with galaxy + controls). Running cruise continues while held.
+const CRUISE_FIGHT_LOCK := true
+const HOOK_TEAR_RATE := 0.4
+const HOOK_TEAR_DAMAGE := 60.0
+const HOOK_TEAR_LAUNCHER_DAMAGE := 40.0
+const TRACTOR_STRAIN := 2.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
 const HACK_BOT_CLEAR := 15.0     # ships without humans clear a hack in this long
@@ -464,9 +480,11 @@ const RUIN_SHARE := 0.4
 ## add "boost_thrust" for "burst" s, then rest "recharge" s. PROVISIONAL.
 const BOOST_DRAIN_MULT := 1.6   # thrusters burn battery this much faster while boosting
 const KNOCK_LINEAR := 0.13
-const KNOCK_ANGULAR := 0.15
-const KNOCK_MAX_DV := 3.0
-const KNOCK_MAX_SPIN := 0.4
+## No spin from hits (G 2026-12-11, no shake ever: spin swung every
+## ship-attached camera). Only a small straight shove remains.
+const KNOCK_ANGULAR := 0.0
+const KNOCK_MAX_DV := 1.5
+const KNOCK_MAX_SPIN := 0.0
 ## Strangelet cloud a strange warhead leaves (m, s).
 const STRANGE_CLOUD_RADIUS := 140.0
 const STRANGE_CLOUD_TIME := 150.0

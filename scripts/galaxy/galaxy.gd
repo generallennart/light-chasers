@@ -424,6 +424,14 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 	# Features: nebulae, storms, comets, strings, plates...
 	for fi in s.features.size():
 		var f: Dictionary = s.features[fi]
+		if f.kind == "rings" and DisplayServer.get_name() != "headless" and int(f.get("planet", -1)) >= 0 and int(f.planet) < s.planets.size():
+			# The ring band itself (art); its ice rocks are pockets.
+			var pp: Array = s.planets[int(f.planet)]
+			var ts: Vector3 = -(pp[0] as Vector3).normalized() if (pp[0] as Vector3).length() > 1.0 else Vector3.UP
+			var band := PhenomenaArt.planet_rings(f, float(pp[1]), ts, int(pp[2]))
+			band.position = pp[0]
+			root.add_child(band)
+			continue
 		if f.kind in ["rings", "gas_flash"]:
 			continue
 		var fnode := PhenomenaArt.feature(f, s.id)
@@ -875,9 +883,18 @@ func in_fight(ship: Node) -> bool:
 		return true
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
 			return true
 	return false
+
+
+## Someone you can be in a fight with: another real team or pirates. Never
+## NPC traders/miners (team 9), nobody's ships (Finds.TEAM 10) or team-less
+## wrecks (tutorial: a neutral farmer 1 km off made Shift boost, not cruise).
+static func fight_foe(ship: Node, e: Node) -> bool:
+	if e == ship or not e.alive or e.team == ship.team or e.team < 0:
+		return false
+	return e.team < 4 or e.team == MatchRules.PIRATE_TEAM
 
 
 func cruise_mult(ship: Node) -> float:
@@ -890,7 +907,7 @@ func cruise_mult(ship: Node) -> float:
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
 			ship.set_meta("pulse_t", 0.0)
 			return env
 	# Pulse: climbs in open space, held back in a mass shadow.
@@ -1497,6 +1514,7 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 ## other and on HUD text. Each frame: nearer labels win; a label whose
 ## screen box hits a kept one or a HUD block (Clarity) hides until clear.
 var _label_cache: Dictionary = {}   # system -> [Label3D]
+var _label_scan_t := -10.0
 func _declutter_labels() -> void:
 	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
 		return
@@ -1504,6 +1522,12 @@ func _declutter_labels() -> void:
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	# Labels made later (phenomena, finds, dust clouds) join on a rescan
+	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
+	var now_l := Time.get_ticks_msec() / 1000.0
+	if now_l - _label_scan_t > 2.0:
+		_label_scan_t = now_l
+		_label_cache.erase(view_system)
 	if not _label_cache.has(view_system):
 		var found: Array = []
 		var stack: Array = [_roots[view_system]]
@@ -1526,8 +1550,15 @@ func _declutter_labels() -> void:
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			continue
 		var p: Vector2 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
-		var w: float = l.text.length() * 9.5 * k + 8.0
-		var h := 20.0 * k
+		# Real on-screen size: a fixed_size Label3D is font_size * pixel_size
+		# world units at 1 m, so it grows as the lens narrows (lock framing).
+		var px_per := vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
+		if split and split._cams.size() > 0:
+			px_per = split._rects[0].size.y / (2.0 * tan(deg_to_rad(split._cams[0].fov) * 0.5))
+		var sc: float = (l.pixel_size * px_per) if l.fixed_size else k
+		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
+		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
+		var h: float = fnt.get_height(l.font_size) * sc + 6.0
 		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []

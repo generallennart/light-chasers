@@ -10,6 +10,17 @@ extends CanvasLayer
 ## Sfx.preload_combat() (sound) loads the fight sounds. Then it fades out.
 ## Input passes through, so scripted players are never blocked.
 
+## Plain-words tips, one at a time under the bar (vision: what confused G most).
+const TIPS := [
+	"Hold SHIFT to cruise: fast travel inside a system.",
+	"SPACE jumps through a gate to another system.",
+	"Cruise does not protect you: suns and their flares kill.",
+	"Esc opens the menu: settings, sound and keys are there.",
+	"F sits you down at a station or gets you up again.",
+	"Lost parts can be rebuilt once the fight has been calm for a while.",
+	"Every ship you lose costs its build price, never your progress.",
+]
+const TIP_SECS := 4.0
 const MIN_SECS := 1.0       # after the world is up: let the first frames compile
 const MIN_FRAMES := 20
 var max_secs := 60.0      # never trap the player behind the cover (first warm on a slow GPU can take a while)
@@ -18,6 +29,9 @@ static var active: LoadingScreen = null
 
 var _bar: ProgressBar
 var _label: Label
+var _tip: Label
+var _stars: Control
+var _star_pts: Array = []   # [pos, speed, size, brightness]
 var _root: Control
 var _t := 0.0
 var _world_t := -1.0
@@ -54,6 +68,17 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(bg)
+	# A slow starfield drifting past (2D, cheap: nothing to compile).
+	_stars = Control.new()
+	_stars.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stars.draw.connect(_draw_stars)
+	_root.add_child(_stars)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 260:
+		var depth := rng.randf()
+		_star_pts.append([Vector2(rng.randf(), rng.randf()), lerpf(0.004, 0.03, depth * depth), lerpf(0.8, 2.4, depth), lerpf(0.25, 1.0, depth)])
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -75,7 +100,30 @@ func _ready() -> void:
 	_bar.show_percentage = false
 	_bar.custom_minimum_size = Vector2(520, 10)
 	_bar.max_value = 1.0
+	var bar_bg := StyleBoxFlat.new()
+	bar_bg.bg_color = Color(0.16, 0.19, 0.25)
+	bar_bg.set_corner_radius_all(5)
+	var bar_fill := StyleBoxFlat.new()
+	bar_fill.bg_color = Color("bfe6ff")   # bright on dark: reads by brightness alone
+	bar_fill.set_corner_radius_all(5)
+	_bar.add_theme_stylebox_override("background", bar_bg)
+	_bar.add_theme_stylebox_override("fill", bar_fill)
 	box.add_child(_bar)
+	_tip = Label.new()
+	_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tip.custom_minimum_size = Vector2(520, 0)
+	_tip.add_theme_font_size_override("font_size", 18)
+	_tip.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	box.add_child(_tip)
+	_tip.text = TIPS[randi() % TIPS.size()]
+
+
+func _draw_stars() -> void:
+	var sz := _stars.size
+	for p in _star_pts:
+		var x: float = fposmod((p[0] as Vector2).x - _t * float(p[1]), 1.0)
+		_stars.draw_circle(Vector2(x * sz.x, (p[0] as Vector2).y * sz.y), float(p[2]), Color(0.8, 0.88, 1.0, float(p[3])))
 
 
 func _scene_ready() -> bool:
@@ -88,7 +136,10 @@ func _scene_ready() -> bool:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if not _shot_done and _t > 0.6:
+	_stars.queue_redraw()
+	if fmod(_t, TIP_SECS) < delta:
+		_tip.text = TIPS[(TIPS.find(_tip.text) + 1) % TIPS.size()]
+	if not _shot_done and _t > 1.2:
 		_shot_done = true
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--loading-shot="):

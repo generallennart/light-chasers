@@ -38,6 +38,10 @@ var steps: Array = []
 var step_i := -1
 var hud: Control
 var autoplay := false
+## --tutorial-clumsy: autoplay first does what a first-timer might (runs to
+## the fire and beats it out bare-handed before the card asks), the guard
+## test for G's v0.15 "can't extinguish the fire sometimes".
+var clumsy := false
 var shots := ""
 var free_play := false
 ## Shared by the acts: role -> ship id ("me" = the player's ship).
@@ -82,6 +86,8 @@ func configure(settings: Dictionary) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--tutorial-autoplay":
 			autoplay = true
+		elif a == "--tutorial-clumsy":
+			clumsy = true
 		elif a.begins_with("--tutorial-shots="):
 			shots = a.trim_prefix("--tutorial-shots=")
 		elif a.begins_with("--tutorial-stop="):

@@ -1,0 +1,95 @@
+class_name CloudShape
+extends RefCounted
+## ONE shape for every cloud-like feature (G v0.15: dust clouds "too
+## perfectly spherical"; vision rule 5: nothing in space is a perfect shape).
+## Art draws the lobes listed here (PhenomenaArt.feature) and the game tests
+## the same lobes (Phenomena: dust, nebulae, storms, radiation, strangelets),
+## so what the cloud does follows what is drawn. A cloud is a squashed main
+## body plus several tilted, stretched side lobes and a few thin wisps; the
+## whole stays inside f.radius, which stays the cheap bounding sphere.
+## Radiation belts are tori: belt_inside() matches the drawn torus.
+
+const KINDS := ["dust", "nebula_emission", "nebula_dark", "nebula_ion", "ion_storm", "radiation", "strangelet"]
+const SOFT := 0.92   # the drawn edge fades out: harm stops a little inside it
+
+static var _cache := {}
+
+
+static func is_cloud(f: Dictionary) -> bool:
+	return str(f.get("kind", "")) in KINDS
+
+
+static func _seed(f: Dictionary) -> int:
+	var p: Vector3 = f.get("pos", Vector3.ZERO)
+	return hash([str(f.kind), int(p.x), int(p.y), int(p.z), int(f.radius)])
+
+
+## [{c: centre (local to f.pos), b: Basis whose columns are the lobe's
+## semi-axes (rotated), inv: its inverse, wisp: bool}], deterministic.
+static func lobes(f: Dictionary) -> Array:
+	var key := _seed(f)
+	if _cache.has(key):
+		return _cache[key]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = key
+	var r: float = float(f.radius)
+	var out: Array = []
+	var flat: float = 0.55 if str(f.kind) != "radiation" else 0.8
+	# Main body: squashed and turned, off centre a little.
+	var main_axes := Vector3(rng.randf_range(0.62, 0.78), rng.randf_range(0.32, 0.5) * flat / 0.55, rng.randf_range(0.5, 0.7)) * r
+	out.append(_lobe(rng, Vector3(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.04, 0.04), rng.randf_range(-0.08, 0.08)) * r, main_axes, 0.35, false))
+	# Side lobes: smaller, stretched, pushed out to the edge in random directions.
+	var n := rng.randi_range(4, 7)
+	for k in n:
+		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.45, 0.45), rng.randf_range(-1, 1)).normalized()
+		var size := rng.randf_range(0.22, 0.42)
+		var axes := Vector3(size * rng.randf_range(1.0, 1.7), size * rng.randf_range(0.45, 0.8) * flat / 0.55, size) * r
+		var reach := 1.0 - maxf(axes.x, maxf(axes.y, axes.z)) / r
+		out.append(_lobe(rng, dir * r * rng.randf_range(0.3, reach), axes, PI, false))
+	# Wisps: long thin streamers trailing off the body.
+	for k in rng.randi_range(2, 4):
+		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)).normalized()
+		var axes := Vector3(rng.randf_range(0.28, 0.4), rng.randf_range(0.04, 0.08), rng.randf_range(0.06, 0.11)) * r
+		var c := dir * r * rng.randf_range(0.45, 1.0 - axes.x / r)
+		var t := dir.cross(Vector3.UP).normalized().rotated(dir, rng.randf_range(-0.6, 0.6))   # long along a tangent
+		var nn := dir.cross(t).normalized()
+		var bb := Basis(t * axes.x, nn * axes.y, dir * axes.z)
+		out.append({"c": c, "b": bb, "inv": bb.inverse(), "wisp": true})
+	_cache[key] = out
+	return out
+
+
+static func _lobe(rng: RandomNumberGenerator, c: Vector3, axes: Vector3, turn: float, wisp: bool) -> Dictionary:
+	var rot := Basis.from_euler(Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(-turn, turn), rng.randf_range(-0.25, 0.25)))
+	var b := Basis(rot.x * axes.x, rot.y * axes.y, rot.z * axes.z)
+	return {"c": c, "b": b, "inv": b.inverse(), "wisp": wisp}
+
+
+## How deep a point (relative to the feature's centre) sits in the cloud:
+## 0 outside, up to 1 at a lobe's middle. Wisps count at most 0.35.
+static func depth(f: Dictionary, rel: Vector3) -> float:
+	if rel.length() > float(f.radius):
+		return 0.0
+	var best := 0.0
+	for l in lobes(f):
+		var q: Vector3 = (l.inv as Basis) * (rel - (l.c as Vector3))
+		var d := 1.0 - q.length() / SOFT
+		if d > 0.0:
+			best = maxf(best, minf(d, 0.35) if l.wisp else d)
+	return best
+
+
+static func inside(f: Dictionary, rel: Vector3) -> bool:
+	return depth(f, rel) > 0.0
+
+
+## Radiation belt: the drawn torus (inner..radius, tube squashed to 0.35 high).
+const BELT_FLAT := 0.35
+static func belt_inside(f: Dictionary, rel: Vector3) -> bool:
+	var inner: float = float(f.get("inner", 0.0))
+	var outer: float = float(f.radius)
+	var rc := (inner + outer) * 0.5
+	var rt := (outer - inner) * 0.5
+	var rho := Vector2(rel.x, rel.z).length()
+	var dy := rel.y / BELT_FLAT
+	return (rho - rc) * (rho - rc) + dy * dy < rt * rt * SOFT * SOFT

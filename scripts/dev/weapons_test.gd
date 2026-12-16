@@ -456,7 +456,7 @@ func _run() -> void:
 		_check(ks.ghost[ov] == 1, "one huge hit (overkill) destroys a part outright")
 	var kv0: Vector3 = ks.velocity
 	ks.take_impulse(ks.global_position + ks.global_basis.x * 6.0, -ks.global_basis.z, 300.0)
-	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() > 0.0, "a hit shoves and twists the ship")
+	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() < 0.001, "a hit shoves the ship but never spins it (no shake, G)")
 	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
 	# Battery return (v0.15): a carried battery goes back into the store.
 	var hold := Supply.reactor_hold(ks)
@@ -615,6 +615,22 @@ func _boost_checks() -> void:
 	b.cruise = true
 	_check(ShipSystems.boost_blocked(b, arena) != "", "no boost while cruising")
 	b.cruise = false
+	# Cruise can't start in a fight; a running cruise keeps going while held.
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	b.inputs["helm"] = {"cruise": true}
+	await _frames(3)
+	_check(not b.cruise, "cruise can't be started inside a fight")
+	b.set_meta("last_fire", -100.0)
+	b.hit_time.fill(-100.0)
+	b.shield_hit_time = -100.0
+	var calm := not ShipSystems.in_fight(b, arena)
+	await _frames(3)
+	var started: bool = b.cruise
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	await _frames(3)
+	_check(not calm or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
+	b.inputs["helm"] = {}
+	await _frames(2)
 	b.alive = false
 	arena.ships.erase(bid)
 	b.queue_free()

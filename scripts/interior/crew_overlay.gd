@@ -157,7 +157,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			# Behind a destroyed corridor: no battery or ammo reaches it on foot.
 			_label(Vector2(p.x, y - 14.0), "CUT OFF", 14, Color("8ccbff"))
 		if is_src:
-			_rack(Vector2(p.x, y), s, i, (not carrying and low_any and holding == ""), pulse)
+			_rack(Vector2(p.x, y), s, i, (not carrying and low_any and holding == "" and not _hushed("job_battery")), pulse)
 			y += 30.0
 		var relevant: bool = wants.has(i) or dmg < 1.0 or (has_store and s.store[i] < s.store_max[i] * 0.5)
 		if has_store and (SHOW_BARS == "always" or relevant):
@@ -192,11 +192,14 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
 	var layout: Dictionary = Interior.tiles(s)
+	# The tutorial hushes jobs its card is not on yet (one instruction at a
+	# time): tokens job_fire, job_broken, job_battery, job_seat.
+	var quiet: Array = arena.tutorial.step().get("quiet", []) if arena.get("tutorial") != null else []
 	var pick := -1
 	var word := ""
 	var best_d := INF
 	# 1. Fires.
-	for t: Vector3i in s.fires:
+	for t: Vector3i in ({} if "job_fire" in quiet else s.fires):
 		var col: Array = layout.get(t, [])
 		var d := Interior.tile_center(t).distance_to(here)
 		if not col.is_empty() and d < best_d and (reach.is_empty() or reach.has(t)):
@@ -204,7 +207,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			pick = col[0]
 			word = "FIRE: hold %s" % fix
 	# 2. Broken systems you can fix now.
-	if pick < 0:
+	if pick < 0 and not "job_broken" in quiet:
 		for i in s.types.size():
 			if s.hp[i] > 0.0 or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) == "hull" or not _can_reach(s, i, reach):
 				continue
@@ -216,7 +219,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				pick = i
 				word = "BROKEN: hold %s" % fix
 	# 3. Systems running low: fetch a battery at the reactor.
-	if pick < 0 and low_any:
+	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
 			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach):
 				var d := Interior.tile_center(s.cells[i]).distance_to(here)
@@ -225,7 +228,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					pick = i
 					word = "TAKE A BATTERY: %s" % Keybinds.label("use")
 	# 4. A free station.
-	if pick < 0:
+	if pick < 0 and not "job_seat" in quiet:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
 			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach):
@@ -237,6 +240,11 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				word = ("FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
 	if pick >= 0:
 		_arrow_to(s, cam, pick, word, pulse)
+
+
+## A job the tutorial's current step keeps quiet (one instruction at a time).
+func _hushed(token: String) -> bool:
+	return arena.get("tutorial") != null and token in arena.tutorial.step().get("quiet", [])
 
 
 func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
