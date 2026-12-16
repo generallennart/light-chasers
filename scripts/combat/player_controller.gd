@@ -757,6 +757,15 @@ func _station_alerts() -> void:
 func _process(delta: float) -> void:
 	if _headless:
 		return
+	if Smooth.on and not _walk_cam_at.is_empty() and Engine.get_physics_frames() - int(_walk_cam_at[3]) <= 2:
+		_walk_camera_place()   # on foot: placed on the tick within the last 2 ticks
+	elif Smooth.on and not _dead_cam_at.is_empty() and Engine.get_physics_frames() - int(_dead_cam_at[3]) <= 2:
+		_dead_camera_place()   # dead, spectating or riding a pod
+	elif Smooth.on and _view_ship and _view_ship.get_ref() and _view_seat != "":
+		var vs = _view_ship.get_ref()
+		var me := _my()
+		if vs.alive and me.get("seat", "") == _view_seat and me.get("ship", 0) == vs.ship_id:
+			_place_camera(vs, _view_seat, delta)
 	_station_alerts()
 	_publish_hud_blocks()
 	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
@@ -910,8 +919,9 @@ func _process(delta: float) -> void:
 		_window.position = Vector2(wvs.x - 320.0 - 8.0 - 16.0, wy)
 	if inside_ship:
 		var r: float = inside_ship.radius
-		_window_cam.global_transform = inside_ship.global_transform.translated_local(Vector3(0, r * 0.8, r * 3.0))
-		_window_cam.look_at(inside_ship.global_position, inside_ship.global_basis.y)
+		var wx: Transform3D = Smooth.xf(inside_ship)
+		_window_cam.global_transform = wx.translated_local(Vector3(0, r * 0.8, r * 3.0))
+		_window_cam.look_at(wx.origin, wx.basis.y)
 
 
 func _update_tile_box() -> void:
@@ -1038,7 +1048,7 @@ func _physics_process(delta: float) -> void:
 	var seat: String = me.seat
 	var input := {}
 	if _headless:
-		input = {}
+		input = dev_input   # dev tools (perf_probe) fly a headless run
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
 		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.
@@ -1160,9 +1170,8 @@ func _walk(ship: Node, delta: float) -> void:
 	var focus := _cam_focus
 	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
 	# No own shake here (v0.15): hits shake only through CameraShake.
-	_camera.global_position = inside.global_transform * cam_local
-	var fwd: Vector3 = inside.global_basis.orthonormalized() * (view * Vector3.FORWARD)
-	_camera.look_at(_camera.global_position + fwd, inside.global_basis.y.normalized())
+	_walk_cam_at = [weakref(inside), cam_local, view * Vector3.FORWARD, Engine.get_physics_frames()]
+	_walk_camera_place()
 	_hud.text = _walk_hud(ship, target)
 
 
@@ -1712,14 +1721,44 @@ func _aim_dir(ship: Node) -> Vector3:
 func _update_view(ship: Node, seat: String) -> void:
 	if _headless:
 		return
-	var r: float = ship.radius
+	_view_ship = weakref(ship)
+	_view_seat = seat
+	if not Smooth.on:
+		_place_camera(ship, seat, get_physics_process_delta_time())
+	_hud.text = _hud_text(ship, seat)
+
+
+## On foot: [interior weakref, camera in interior space, forward in interior
+## space]; placed on the tick and again every drawn frame with Smooth on.
+var _walk_cam_at: Array = []
+
+
+func _walk_camera_place() -> void:
+	if _walk_cam_at.is_empty():
+		return
+	var inside = _walk_cam_at[0].get_ref()
+	if inside == null or not inside.is_inside_tree():
+		return
+	var x: Transform3D = Smooth.xf(inside)
+	_camera.global_position = x * _walk_cam_at[1]
+	var fwd: Vector3 = x.basis.orthonormalized() * _walk_cam_at[2]
+	_camera.look_at(_camera.global_position + fwd, x.basis.y.normalized())
+
+
+## With Smooth on the camera moves every drawn frame (in _process) on the
+## interpolated ship, not on the physics tick.
+var _view_ship: WeakRef
+var _view_seat := ""
+
+
+func _place_camera(ship: Node, seat: String, delta: float) -> void:
 	if seat == "helm":
 		if not _split_on():
-			_camera.global_transform = pilot_cam(ship, get_physics_process_delta_time())
+			_camera.global_transform = pilot_cam(ship, delta)
 	else:
-		var turret := _turret_pos(ship, seat)
+		var turret := _turret_pos(ship, seat, true)
 		var dir := _aim_dir(ship)
-		var up: Vector3 = ship.global_basis.y
+		var up: Vector3 = Smooth.xf(ship).basis.y
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
 		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
@@ -1727,14 +1766,14 @@ func _update_view(ship: Node, seat: String) -> void:
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
-	_hud.text = _hud_text(ship, seat)
 
 
-func _turret_pos(ship: Node, seat: String) -> Vector3:
+func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
+	var x: Transform3D = Smooth.xf(ship) if smooth else ship.global_transform
 	for i in ship.types.size():
 		if ship.seat_of[i] == seat:
-			return ship.global_transform * ship.cell_pos(i)
-	return ship.global_position
+			return x * ship.cell_pos(i)
+	return x.origin
 
 
 var _pod_steer_t := 0.0
@@ -1773,9 +1812,9 @@ func _update_dead_view(me: Dictionary) -> void:
 			_call("steer_pod", [look])
 		# Camera above and behind: the pod sits low on screen, the course and
 		# the target stay clear in the middle (pod_hud.gd draws the rest).
-		var up := look.cross(Vector3.UP).cross(look).normalized() if absf(look.y) < 0.95 else Vector3.FORWARD
-		_camera.global_position = pod.global_position - look * 16.0 + up * 4.5
-		_camera.look_at(_camera.global_position + look * 100.0, up)
+		_dead_cam_at = ["pod", weakref(pod), look, Engine.get_physics_frames()]
+		if not Smooth.on:
+			_dead_camera_place()
 		_hud.text = "IN A BOARDING POD"
 		return
 	# Death (G 2026-12-09, Q32): a killcam replays the last 3 s of how you
@@ -1808,20 +1847,9 @@ func _update_dead_view(me: Dictionary) -> void:
 		if label == "":
 			label = "WATCHING  %s   (Q / E: other ally)" % watch.display_name()
 	dead_watch = watch
-	if watch:
-		# The ally's point of view: behind and above their ship, looking the
-		# way it points (their pilot's view).
-		var r: float = watch.radius
-		var fwd: Vector3 = -watch.global_basis.z
-		var up: Vector3 = watch.global_basis.y
-		var want: Vector3 = watch.global_position - fwd * (r * 2.6 + 10.0) + up * (r * 0.9 + 3.0)
-		_camera.global_position = _camera.global_position.lerp(want, clampf(get_process_delta_time() * 6.0, 0.0, 1.0)) \
-			if _camera.global_position.distance_to(want) < r * 6.0 + 60.0 else want
-		_camera.look_at(watch.global_position + fwd * (r * 6.0 + 60.0), up)
-	else:
-		var t := now / 6.0
-		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
-		_camera.look_at(Vector3.ZERO, Vector3.UP)
+	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
+	if not Smooth.on:
+		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
 	# "home" is your fleet slot: your ship is the live one in that slot.
@@ -1847,6 +1875,40 @@ func _update_dead_view(me: Dictionary) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
+
+
+## Dev: the seat input a headless run sends (perf_probe's headless cruise).
+var dev_input := {}
+
+
+## The dead / spectator / pod camera, set each tick by _update_dead_view
+## and placed here: each drawn frame when Smooth is on (so it follows the
+## in-between ship or pod), else on the tick.
+var _dead_cam_at: Array = []
+
+
+func _dead_camera_place() -> void:
+	var kind: String = _dead_cam_at[0]
+	var node = _dead_cam_at[1].get_ref()
+	if kind == "pod" and node:
+		var look: Vector3 = _dead_cam_at[2]
+		var up := look.cross(Vector3.UP).cross(look).normalized() if absf(look.y) < 0.95 else Vector3.FORWARD
+		_camera.global_position = node.global_position - look * 16.0 + up * 4.5
+		_camera.look_at(_camera.global_position + look * 100.0, up)
+	elif kind == "watch" and node and is_instance_valid(node):
+		# The ally's point of view: behind and above their ship, looking the
+		# way it points (their pilot's view).
+		var r: float = node.radius
+		var fwd: Vector3 = -node.global_basis.z
+		var up: Vector3 = node.global_basis.y
+		var want: Vector3 = node.global_position - fwd * (r * 2.6 + 10.0) + up * (r * 0.9 + 3.0)
+		_camera.global_position = _camera.global_position.lerp(want, clampf(get_process_delta_time() * 6.0, 0.0, 1.0)) \
+			if _camera.global_position.distance_to(want) < r * 6.0 + 60.0 else want
+		_camera.look_at(node.global_position + fwd * (r * 6.0 + 60.0), up)
+	elif kind == "orbit":
+		var t := Time.get_ticks_msec() / 6000.0
+		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
+		_camera.look_at(Vector3.ZERO, Vector3.UP)
 
 
 ## Record one small frame of what you see (alive, in a fight).
@@ -2357,11 +2419,11 @@ func _holding_us(ship: Node) -> Node:
 
 
 func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
-	var own: Vector3 = ship.global_position
+	var own: Vector3 = Smooth.pos(ship)
 	var to := en - own
 	var d := maxf(to.length(), 1.0)
 	var dir := to / d
-	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else (ship.global_basis.y as Vector3)
+	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else (Smooth.xf(ship).basis.y as Vector3)
 	var side := dir.cross(up).normalized()
 	var r: float = ship.radius
 	# Vision r3: seen from above (decks, tiles and damage read like Cosmoteer),
@@ -2428,10 +2490,10 @@ var _framed_id := 0
 func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var t = arena.ships.get(ship.target_id)
 	var tele_on: bool = pilot_locked() and t != null and t.alive and not acro \
-		and t.global_position.distance_to(ship.global_position) < LOCK_RANGE
+		and Smooth.pos(t).distance_to(Smooth.pos(ship)) < LOCK_RANGE
 	if tele_on:
 		_framed_id = t.ship_id
-		_kill_at = t.global_position
+		_kill_at = Smooth.pos(t)
 		_kill_r = float(t.radius)
 		_kill_hold = 0.0
 		_lock_frame(ship, _kill_at, _kill_r, delta)
@@ -2460,13 +2522,13 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
-		var bq: Basis = (ship.global_basis as Basis).orthonormalized() * Basis(Vector3.RIGHT, -0.16)
+		var bq: Basis = Smooth.xf(ship).basis.orthonormalized() * Basis(Vector3.RIGHT, -0.16)
 		var ka := clampf(delta * 6.0, 0.0, 1.0)
 		_pilot_xform.basis = _pilot_xform.basis.slerp(bq, ka).orthonormalized()
-		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
+		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
 	if Clarity.simple() or not Clarity.split():
-		var fwd: Vector3 = -ship.global_basis.z
+		var fwd: Vector3 = -Smooth.xf(ship).basis.z
 		var flat := Vector3(fwd.x, 0.0, fwd.z)
 		if flat.length() < 0.2:
 			flat = -_pilot_xform.basis.z
@@ -2475,21 +2537,21 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 		# and diving show without the horizon swinging.
 		var pitch := asin(clampf(fwd.y, -1.0, 1.0)) * 0.5
 		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, pitch - 0.16)
-		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.55, r * 3.0) * zm))
+		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.55, r * 3.0) * zm))
 		var kb := clampf(delta * 5.0, 0.0, 1.0)
 		_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), want.origin)
 		# Position always exactly behind (no lag sideways), only the turn eases.
-		_pilot_xform.origin = ship.global_position + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
+		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
 	if pilot_locked() and t:
-		var b: Basis = ship.los_basis(ship.global_position, t.global_position, Vector3.UP)
-		var pos: Vector3 = ship.global_position + b * (Vector3(0, r * 1.1, r * 3.2) * zm)
-		var look: Vector3 = ship.global_position.lerp(t.global_position, 0.6)
+		var b: Basis = ship.los_basis(Smooth.pos(ship), Smooth.pos(t), Vector3.UP)
+		var pos: Vector3 = Smooth.pos(ship) + b * (Vector3(0, r * 1.1, r * 3.2) * zm)
+		var look: Vector3 = Smooth.pos(ship).lerp(Smooth.pos(t), 0.6)
 		want = Transform3D(Basis.looking_at(look - pos, b.y), pos)
 	else:
 		var b: Basis = ship.los_basis(Vector3.ZERO, pilot_heading(), Vector3.UP)
 		b = b * Basis(Vector3.RIGHT, -0.12)
-		want = Transform3D(b, ship.global_position + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
+		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.7, r * 2.9) * zm))
 	var k := clampf(delta * 8.0, 0.0, 1.0)
 	_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, k).orthonormalized(), _pilot_xform.origin.lerp(want.origin, clampf(delta * 14.0, 0.0, 1.0)))
 	if _pilot_xform.origin.distance_to(want.origin) > r * 8.0:

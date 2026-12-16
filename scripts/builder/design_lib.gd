@@ -120,13 +120,18 @@ static func prototype_ok(d: Dictionary) -> bool:
 	return true
 
 
+static var _names: Array = []   # perf: names() is asked every bot think; rebuilt when the saves reload
+
+
 static func names() -> Array:
 	_load_saved()
-	var out: Array = Designs.ORDER.filter(func(n): return prototype_ok(get_design(n)))
-	for n in _saved:
-		if not n in out:
-			out.append(n)
-	return out
+	if _names.is_empty():
+		var out: Array = Designs.ORDER.filter(func(n): return prototype_ok(get_design(n)))
+		for n in _saved:
+			if not n in out:
+				out.append(n)
+		_names = out
+	return _names.duplicate()
 
 
 static func is_preset(design_name: String) -> bool:
@@ -1164,6 +1169,7 @@ static func _load_saved() -> void:
 		return
 	_loaded = true
 	_saved.clear()
+	_names = []
 	var dir := DirAccess.open(SAVE_DIR)
 	if dir == null:
 		return

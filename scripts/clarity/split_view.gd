@@ -397,7 +397,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		var i := c + 1
 		if _rects[i].size.x <= 0.0:
 			continue
-		var line: Vector3 = (s.global_position - mine.global_position).normalized()
+		var line: Vector3 = (Smooth.pos(s) - Smooth.pos(mine)).normalized()
 		var b := _side_basis(i, line, delta)
 		if _cship[i] != s.ship_id:
 			_reset_inspect(i)
@@ -406,7 +406,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		b = b.rotated(Vector3.UP, _cyaw[i]).orthonormalized()
 		b = b.rotated(b.x.normalized(), _cpitch[i]).orthonormalized()
 		_cfocus[i] = _cfocus[i].lerp(_cfocus_want[i], clampf(delta * 6.0, 0.0, 1.0))
-		var centre: Vector3 = s.global_transform * _cfocus[i]
+		var centre: Vector3 = Smooth.xf(s) * _cfocus[i]
 		_cams[i].fov = FOV
 		var cd: float = _fit_dist(i, s.radius) / _cz[i]
 		_cams[i].global_transform = Transform3D(b, centre + b.z * cd)
@@ -417,7 +417,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		var crowded := false
 		for oid in arena.ships:
 			var o = arena.ships[oid]
-			if o != s and o.alive and o.global_position.distance_to(s.global_position) < o.radius + s.radius * 3.0 + 20.0:
+			if o != s and o.alive and Smooth.pos(o).distance_to(Smooth.pos(s)) < o.radius + s.radius * 3.0 + 20.0:
 				crowded = true
 				break
 		_cams[i].near = maxf(0.05, cd - s.radius * (1.15 if crowded else 1.6))
@@ -425,13 +425,13 @@ func _place_cameras(delta: float, seat: String) -> void:
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
-		var line0: Vector3 = (target.global_position - mine.global_position).normalized() if target else -mine.global_basis.z
+		var line0: Vector3 = (Smooth.pos(target) - Smooth.pos(mine)).normalized() if target else -Smooth.xf(mine).basis.z
 		var b0 := _side_basis(0, line0, delta)
 		_cams[0].fov = FOV
 		_cams[0].h_offset = 0.0
 		_cams[0].v_offset = 0.0
 		var rr: float = maxf(r, target.radius) if target else r
-		_cams[0].global_transform = Transform3D(b0, mine.global_position + b0.z * _fit_dist(0, rr) * controller._zoom)
+		_cams[0].global_transform = Transform3D(b0, Smooth.pos(mine) + b0.z * _fit_dist(0, rr) * controller._zoom)
 	elif seat == "helm":
 		# Behind and above, tipped down a little, so the ship sits just
 		# below the middle and clear of the panels.
@@ -445,17 +445,17 @@ func _place_cameras(delta: float, seat: String) -> void:
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
 		# the cards, so the whole fight is in front of you.
-		var focus: Vector3 = mine.global_position - mine.global_basis.z * 120.0
+		var focus: Vector3 = Smooth.pos(mine) - Smooth.xf(mine).basis.z * 120.0
 		if not cards.is_empty():
 			focus = Vector3.ZERO
 			for s in cards:
-				focus += s.global_position
+				focus += Smooth.pos(s)
 			focus /= cards.size()
-			focus = focus.lerp(cards[0].global_position, 0.5)
-		var to: Vector3 = focus - mine.global_position
-		var dir: Vector3 = to.normalized() if to.length() > 1.0 else -mine.global_basis.z
-		var up: Vector3 = Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else mine.global_basis.y
-		var pos: Vector3 = mine.global_position - dir * r * 4.6 * controller._zoom + up * r * 1.7 * controller._zoom
+			focus = focus.lerp(Smooth.pos(cards[0]), 0.5)
+		var to: Vector3 = focus - Smooth.pos(mine)
+		var dir: Vector3 = to.normalized() if to.length() > 1.0 else -Smooth.xf(mine).basis.z
+		var up: Vector3 = Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Smooth.xf(mine).basis.y
+		var pos: Vector3 = Smooth.pos(mine) - dir * r * 4.6 * controller._zoom + up * r * 1.7 * controller._zoom
 		var want := Transform3D(Basis.IDENTITY, pos).looking_at(focus, up)
 		_deck_xform = Transform3D(_deck_xform.basis.slerp(want.basis, k).orthonormalized(), pos)
 		_cams[0].global_transform = _deck_xform
