@@ -613,19 +613,19 @@ func phase_travel(secs: float) -> void:
 			key(KEY_W, false)
 			if _cruising:
 				_cruising = false
-				key(KEY_SPACE, false)
+				key(KEY_SHIFT, false)
 			await phase_crew(40.0)
 			if not await go_sit("helm"):
 				break
 			key(KEY_W, true)
 			continue
 		var d := steer_to(jp)
-		# Hold Space to cruise while far from the jump point (a player reads
-		# "Fly to a jump point (X, 6.7 km)" and the F1 help says Space cruises).
+		# Hold Shift to cruise while far from the jump point (v0.15: Shift
+		# cruises, Space only jumps).
 		var want_cruise := d > 1500.0
 		if want_cruise != _cruising:
 			_cruising = want_cruise
-			key(KEY_SPACE, want_cruise)
+			key(KEY_SHIFT, want_cruise)
 		if now_s() - _last_travel_log > 10.0:
 			_last_travel_log = now_s()
 			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise"), "thr_empty": _thrusters_empty(ship()),
@@ -636,7 +636,7 @@ func phase_travel(secs: float) -> void:
 		if at_gate and gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
-				key(KEY_SPACE, false)
+				key(KEY_SHIFT, false)
 				await wait(0.3)
 			key(KEY_W, false)
 			await tap(KEY_SPACE)
@@ -659,7 +659,7 @@ func phase_travel(secs: float) -> void:
 	key(KEY_W, false)
 	if _cruising:
 		_cruising = false
-		key(KEY_SPACE, false)
+		key(KEY_SHIFT, false)
 	qa("phase", {"name": "travel", "secs": roundi(now_s() - t0), "jumps": jumps})
 
 

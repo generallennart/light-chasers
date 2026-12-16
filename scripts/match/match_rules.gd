@@ -371,6 +371,9 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.velocity = Vector3.ZERO
 		s.ang_velocity = Vector3.ZERO
 		return
+	if s.has_meta("test_helm"):
+		s.inputs["helm"] = s.get_meta("test_helm")   # tests drive the stick
+		return
 	if s.has_meta("coast"):
 		s.inputs["helm"] = {}   # benches: hands off the stick (free fall)
 		return
@@ -1471,6 +1474,83 @@ func _nearest_of(s: Node, ids: Array) -> float:
 		if c and is_instance_valid(c) and c.alive:
 			best = minf(best, c.global_position.distance_to(s.global_position))
 	return best
+
+
+# --- Test: --cruise-test (v0.15: Shift taps can't bank speed) -------------------
+
+func run_cruise_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	var fail := func(why: String):
+		print("CRUISE TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var ship = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == 0 and o.alive and not is_base(o) and not spares.has(id):
+			ship = o
+			break
+	if ship == null:
+		return fail.call("no team-0 ship")
+	# Open space: just inside a gate of the home system, nose outward, no
+	# hazard steering, nobody near (cruise is blocked near enemies).
+	var home: int = galaxy.system_of(ship.global_position)
+	var to: int = galaxy.system(home).links[0]
+	var gate: Vector3 = galaxy.jump_point(home, to)
+	var centre: Vector3 = galaxy.system(home).offset
+	var out: Vector3 = (centre - gate).normalized()
+	ship.global_position = gate + out * 1500.0
+	ship.look_at(ship.global_position + Vector3(out.x, 0, out.z).normalized(), Vector3.UP)
+	ship.velocity = Vector3.ZERO
+	ship.set_meta("coast", true)
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != ship and not is_base(o) and o.global_position.distance_to(ship.global_position) < 6000.0:
+			o.global_position += Vector3(0, 20000, 0)
+	var fwd: Vector3 = -ship.global_basis.z
+	var helm := func(on: bool) -> Dictionary:
+		return {"pilot": 1, "move": Vector3(0, 0, -1), "heading": fwd, "cruise": on}
+	var run := func(on_s: float, off_s: float, secs: float) -> float:
+		var top := 0.0
+		var t := 0.0
+		while t < secs:
+			ship.set_meta("test_helm", helm.call(fmod(t, on_s + off_s) < on_s))
+			await get_tree().physics_frame
+			t += 1.0 / 20.0
+			top = maxf(top, ship.velocity.length())
+		return top
+	# Full thrust, no cruise: the normal top speed.
+	var plain: float = await run.call(0.0, 1.0, 20.0)
+	var normal: float = ship.normal_top
+	print("cruise: plain thrust %d m/s (normal top %d)" % [roundi(plain), roundi(normal)])
+	# 1. Hammering the key (0.25 s taps) gives nothing.
+	var hammer: float = await run.call(0.25, 0.25, 30.0)
+	if hammer > maxf(normal, plain) * 1.08:
+		return fail.call("hammered taps reached %d m/s, normal %d" % [roundi(hammer), roundi(normal)])
+	print("cruise: 30 s of hammered taps: %d m/s" % roundi(hammer))
+	# 2. A held cruise is much faster.
+	var held: float = await run.call(8.0, 0.0, 8.0)
+	if held < normal * 1.8:
+		return fail.call("held cruise only reached %d m/s" % roundi(held))
+	print("cruise: 8 s held: %d m/s" % roundi(held))
+	# 3. Released, it bleeds back to normal within a few seconds.
+	await run.call(0.0, 1.0, 6.0)
+	if ship.velocity.length() > maxf(normal, plain) * 1.08:
+		return fail.call("6 s after release still %d m/s" % roundi(ship.velocity.length()))
+	print("cruise: 6 s after release: %d m/s" % roundi(ship.velocity.length()))
+	# 4. Long taps (2 s on, 1 s off) never climb past one 2 s cruise.
+	ship.velocity = Vector3.ZERO
+	await run.call(0.0, 1.0, 6.0)
+	var one: float = await run.call(2.0, 4.0, 6.0)
+	# Speed left over from the last tap adds a little; it must not grow.
+	var early: float = await run.call(2.0, 1.0, 9.0)
+	var late: float = await run.call(2.0, 1.0, 21.0)
+	if early > one * 1.3 or late > early * 1.05:
+		return fail.call("2 s taps banked speed: one %d, first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
+	print("cruise: one 2 s tap %d m/s; taps in a row: first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
+	print("CRUISE TEST PASSED")
+	get_tree().quit(0)
 
 
 # --- Test: --ejump-test (emergency jump / disengage) ------------------------------

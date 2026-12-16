@@ -1224,6 +1224,30 @@ static func can_jump_size(s: Node) -> String:
 	return ""
 
 
+## One cruise state (v0.15): off -> charging (held CRUISE_CHARGE s, no boost)
+## -> on (boost; galaxy.cruise_mult ramps the pulse) -> cooling on release
+## (CombatShip._cruise_bleed brings speed back to normal). Each new cruise
+## starts from charging with the pulse at zero, so taps bank nothing.
+static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void:
+	var st: int = s.cruise_state
+	if want:
+		if st == 0 or st == 3:
+			st = 1
+			s.set_meta("cruise_t", 0.0)
+		if st == 1:
+			var t: float = float(s.get_meta("cruise_t", 0.0)) + delta
+			s.set_meta("cruise_t", t)
+			if t >= Defs.CRUISE_CHARGE:
+				st = 2
+	elif st == 1 or st == 2:
+		st = 3
+		s.cruise_cap = 0.0
+	if st != 2:
+		s.set_meta("pulse_t", 0.0)   # galaxy.cruise_mult only runs while cruising
+	s.cruise_state = st
+	s.cruise = st == 2
+
+
 static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	if stunned(s, "helm"):
@@ -1251,7 +1275,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
-	s.cruise = held and s.jump_charge <= 0.0
+	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
 	if s.cruise:
 		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
 			s.jump_note = ""

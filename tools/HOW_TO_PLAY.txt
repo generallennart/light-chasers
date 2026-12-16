@@ -330,8 +330,9 @@ or Duel with Ionizer, Halberdier, Prism, Tug, Bomber, Firestarter, Hacker):
   Ships that touch now collide; ramming hurts the parts that meet.
   Repair drone bay: puts out fires, seals breaches and mends parts by itself.
   Jump drive: the pilot presses Space at a jump point to charge a jump
-    (10 s, 20 s under fire, everyone sees the ring). Holding Shift cruises
-    (fast travel inside a system) when the galaxy allows it.
+    (10 s, 20 s under fire, everyone sees the ring). Away from jump points,
+    holding Shift cruises when the galaxy allows it (a short charge, then
+    the boost; let go and the ship slows back to normal speed).
 
 ECONOMY (on in every galaxy match; lobby "Economy: Off" or --no-economy
 switches it off; in test fights only in the scenario "Economy match"):

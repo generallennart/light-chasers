@@ -161,7 +161,12 @@ var stun: Dictionary = {}               # host: seat -> seconds without control
 var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
-var cruise := false                     # synced: cruise key (Shift) held
+var cruise := false                     # synced: cruise boost is on (state 2)
+## synced: 0 off, 1 charging (key held, no boost yet), 2 on, 3 cooling
+## (released: speed above normal top bleeds off). systems.gd _step_cruise.
+var cruise_state := 0
+var cruise_cap := 0.0                   # host: speed cap while the excess bleeds
+var normal_top := 0.0                   # host: top speed without cruise
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
@@ -586,7 +591,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":cruise_state", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -848,13 +853,14 @@ func simulate(delta: float, arena: Node) -> void:
 		var i: int = e[0]
 		if hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
 			thrust += e[1]
-	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
+	var smult: float = ShipSystems.speed_mult(self, arena)
+	var accel := thrust / mass * 6.0 * smult
 	# Cosmoteer: each thruster pushes one way. Forward acceleration comes from
 	# the thrusters pushing forward; other directions from theirs, never less
 	# than Defs.RCS_FLOOR of forward (manoeuvring jets).
 	var by_dir := thrust_by_dir()
 	var fwd: float = by_dir.get(Vector3i(0, 0, -1), 0.0)
-	var scale := 6.0 * ShipSystems.speed_mult(self, arena) / mass
+	var scale := 6.0 * smult / mass
 	_acc_dir.clear()
 	for d in DesignLib.FACING_DIRS.values():
 		var di := Vector3i(d)
@@ -899,6 +905,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if not has_meta("free_fall"):
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
+	_cruise_bleed(accel / smult if smult > 0.001 else accel, arena, delta)
 	position += velocity * delta
 	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
 	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
@@ -1237,6 +1244,29 @@ static func spot_of(t: Node, pos: Vector3) -> Vector3:
 var autopilot := {}
 ## Host: seats players sit in right now.
 var manned_seats := PackedStringArray()
+
+
+## After cruise ends, nothing kept a ship at cruise speed except slow damping,
+## so tapping cruise banked speed (G v0.15: "you can spam click space to gain
+## endless speed"). Charging and cooling ships are held to a cap that falls
+## from the release speed to the normal top speed; cruise on lifts it.
+func _cruise_bleed(base_accel: float, arena: Node, delta: float) -> void:
+	var env: float = float(arena.env_thrust_mult(self)) if arena.has_method("env_thrust_mult") else 1.0
+	normal_top = base_accel * env / Defs.DAMPING
+	if cruise_state == 2 or cruise_state == 0:
+		cruise_cap = 0.0
+		return
+	if cruise_cap <= 0.0:
+		cruise_cap = maxf(velocity.length(), normal_top)
+	var excess := maxf(cruise_cap - normal_top, 0.0)
+	cruise_cap = maxf(normal_top, cruise_cap - maxf(excess * Defs.CRUISE_BLEED, Defs.CRUISE_BLEED_MIN) * delta)
+	if has_meta("free_fall"):
+		return   # a black hole's pull is not cruise speed
+	var sp := velocity.length()
+	if sp > cruise_cap:
+		velocity *= cruise_cap / sp
+	if cruise_state == 3 and cruise_cap <= normal_top * 1.001:
+		cruise_state = 0
 
 
 ## Returns true when it handled both turning and movement (no plain damping).
