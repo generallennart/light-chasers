@@ -520,11 +520,11 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 		# (vision pass 2: "big and small, flat and round").
 		var sc := lerpf(1.0, 16.0, pow(rng.randf(), 3.2))
 		var form := rng.randf()
-		var axes := Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1))
+		var axes := Vector3(1.0, rng.randf_range(0.75, 1.0), rng.randf_range(0.8, 1.1))
 		if form < 0.25:
-			axes = Vector3(rng.randf_range(1.0, 1.3), rng.randf_range(0.28, 0.45), rng.randf_range(0.9, 1.2))   # slab
+			axes = Vector3(rng.randf_range(1.0, 1.25), rng.randf_range(0.62, 0.78), rng.randf_range(0.85, 1.1))   # blocky (vision: no pancakes)
 		elif form < 0.45:
-			axes = Vector3(rng.randf_range(1.7, 2.4), rng.randf_range(0.5, 0.75), rng.randf_range(0.55, 0.8))   # shard
+			axes = Vector3(rng.randf_range(1.4, 1.75), rng.randf_range(0.78, 0.95), rng.randf_range(0.8, 1.0))   # long chunk (vision: no saucers)
 		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(axes * sc)
 		var vi := rng.randi() % 4
 		per[vi][1].append(Transform3D(b, p * radius))
@@ -562,6 +562,7 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 		bo.add_child(sp)
 		root.add_child(bo)
 	_field_dust(root, radius, rng, lobes)
+	root.add_child(_field_streaks(radius, rng, lobes, 32 if Quality.low() else 90))
 	root.add_child(_field_glints(radius, rng, lobes, 500 if Quality.low() else 1600))
 	return root
 
@@ -594,6 +595,71 @@ static func _in_lobe(l: Dictionary, rng: RandomNumberGenerator, fill: float) -> 
 	while u.length() > 1.0:
 		u = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
 	return (l.c as Vector3) + (l.b as Basis) * (u * fill)
+
+
+static var _streak_mat: ShaderMaterial
+## The bombardment, drawn (vision: "constant bombardment" must read as moving
+## danger from far, not a calm cloud): meteors fly chords through the lobe
+## bodies, mostly one way (the field's long streak lobe, else its main body's
+## long axis), looping on the shader clock. Chords stay inside their lobe
+## (ellipsoids are convex), so drawn = harmful.
+static func _field_streaks(radius: float, rng: RandomNumberGenerator, lobes: Array, count: int) -> MultiMeshInstance3D:
+	if _streak_mat == null:
+		_streak_mat = ShaderMaterial.new()
+		_streak_mat.shader = load("res://assets/shaders/field_streak.gdshader")
+	var bodies: Array = []
+	var flow := Vector3(1, 0, 0)
+	var best := 0.0
+	for l in lobes:
+		if l.wisp:
+			continue
+		bodies.append(l)
+		var bb: Basis = l.b
+		var ratio := bb.x.length() / maxf(minf(bb.y.length(), bb.z.length()), 1.0)
+		if ratio > best:
+			best = ratio
+			flow = bb.x.normalized()
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = count
+	for i in count:
+		var a := Vector3.ZERO
+		var b := Vector3.ZERO
+		# Every 12th: a long bright one, a cue that reads from far.
+		var hero := i % 12 == 0
+		if bodies.is_empty():
+			a = Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5)) * radius
+			b = a + flow * radius * 0.6
+		else:
+			var l: Dictionary = bodies[0 if hero else rng.randi() % bodies.size()]
+			var inv: Basis = l.inv
+			# A chord of the unit sphere in the lobe's frame, near the flow.
+			var d := (inv * (flow + Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.35, 0.35)))).normalized()
+			if rng.randf() < 0.15:
+				d = -d   # a few against the stream
+			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			off = (off - d * off.dot(d)).limit_length(0.7) * rng.randf()
+			var half := sqrt(maxf(1.0 - off.length_squared(), 0.0)) * 0.82   # ends stay inside CloudShape.SOFT (0.92)
+			var bb: Basis = l.b
+			a = (l.c as Vector3) + bb * (off - d * half)
+			b = (l.c as Vector3) + bb * (off + d * half)
+		var chord := b - a
+		var clen := chord.length()
+		var x := Transform3D(Basis(chord, Vector3.UP, chord.cross(Vector3.UP).normalized() if absf(chord.normalized().y) < 0.99 else Vector3.RIGHT), a)
+		mm.set_instance_transform(i, x)
+		var speed := rng.randf_range(90.0, 220.0)   # m/s, like the real meteors
+		mm.set_instance_custom_data(i, Color(rng.randf(), maxf(clen / speed, 1.5) + rng.randf_range(0.0, 2.5), clampf(120.0 / maxf(clen, 1.0), 0.08, 0.4) * (1.8 if hero else 1.0), 1.5 if hero else rng.randf_range(0.6, 1.0)))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "FieldStreaks"
+	mi.multimesh = mm
+	mi.material_override = _streak_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = radius
+	return mi
 
 
 static var _dust_shader: Shader
