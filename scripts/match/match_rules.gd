@@ -1511,6 +1511,7 @@ func run_cruise_test() -> void:
 	var fwd: Vector3 = -ship.global_basis.z
 	var helm := func(on: bool) -> Dictionary:
 		return {"pilot": 1, "move": Vector3(0, 0, -1), "heading": fwd, "cruise": on}
+	var boosted := [false]   # an array: lambdas copy plain values
 	var run := func(on_s: float, off_s: float, secs: float) -> float:
 		# Nobody near (newly printed or launched ships would block cruise).
 		for id in arena.ships:
@@ -1523,12 +1524,19 @@ func run_cruise_test() -> void:
 			ship.set_meta("test_helm", helm.call(fmod(t, on_s + off_s) < on_s))
 			await get_tree().physics_frame
 			t += 1.0 / 20.0
+			if not is_instance_valid(ship):
+				break
+			# Shift boosts in a fight (a stray hit or a passer-by): that is
+			# boost, not banked cruise speed, so it does not count here.
+			if ship.boosting or ship.shift_boost:
+				boosted[0] = true
+				continue
 			top = maxf(top, ship.velocity.length())
 			if OS.has_environment("CRUISE_DEBUG") and Engine.get_physics_frames() % 10 == 0:
 				var near := []
 				for oid in arena.ships:
 					var o = arena.ships[oid]
-					if o != ship and o.alive and o.global_position.distance_to(ship.global_position) < 2000.0:
+					if is_instance_valid(o) and o != ship and o.alive and o.global_position.distance_to(ship.global_position) < 2000.0:
 						near.append("%s t%d %dm" % [o.display_name(), o.team, roundi(o.global_position.distance_to(ship.global_position))])
 				print("[cr] t %.1f st %d v %d boost %s fight %s gfight %s near %s" % [t, ship.cruise_state, roundi(ship.velocity.length()), ship.shift_boost, ShipSystems.in_fight(ship, arena), galaxy.in_fight(ship), near])
 		return top
@@ -1540,7 +1548,7 @@ func run_cruise_test() -> void:
 	var hammer: float = await run.call(0.25, 0.25, 30.0)
 	if hammer > maxf(normal, plain) * 1.08:
 		return fail.call("hammered taps reached %d m/s, normal %d" % [roundi(hammer), roundi(normal)])
-	print("cruise: 30 s of hammered taps: %d m/s" % roundi(hammer))
+	print("cruise: 30 s of hammered taps: %d m/s%s" % [roundi(hammer), " (some frames boosted: a fight came by, not counted)" if boosted[0] else ""])
 	# 2. A held cruise is much faster.
 	var held: float = await run.call(8.0, 0.0, 8.0)
 	if held < normal * 1.8:
@@ -1570,7 +1578,11 @@ func run_cruise_test() -> void:
 	if ship.cruise:
 		return fail.call("cruise started inside a fight")
 	ship.set_meta("last_fire", -100.0)
+	# The fight linger counts wall seconds and the test runs faster than
+	# that, so end it by hand: the next press is made in calm space.
+	ship.remove_meta("fight_until")
 	await run.call(0.0, 1.0, 1.0)
+	ship.remove_meta("fight_until")
 	ship.set_meta("test_helm", helm.call(true))
 	for k in 30:
 		await get_tree().physics_frame
