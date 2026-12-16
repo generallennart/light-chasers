@@ -292,6 +292,12 @@ func cell_source_take(i: int) -> bool:
 	return Supply.take_battery(self, i) > 0
 
 
+## Host: a crew member's carried battery goes back to the reactor store
+## (crew calls this when someone sits down holding one). True if taken.
+func cell_return() -> bool:
+	return Supply.return_battery(self) > 0
+
+
 func display_name() -> String:
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed

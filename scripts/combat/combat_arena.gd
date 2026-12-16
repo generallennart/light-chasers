@@ -76,6 +76,12 @@ func _ready() -> void:
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
 	Smooth.enable(get_tree(), multiplayer.is_server() and not "--no-smooth" in OS.get_cmdline_user_args())
+	GameSettings.load_settings()   # camera shake on/off for CameraShake
+	if DisplayServer.get_name() != "headless":
+		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
+		var gm: Node = GameMenu.new()
+		gm.name = "GameMenu"
+		add_child(gm)
 	if multiplayer.is_server() and int(Net.settings.get("tutorial", -1)) >= 0:
 		# Flight School: one scripted scenario in a real (offline) galaxy match
 		# that carries on as free play (scripts/tutorial/tutorial.gd).
@@ -132,6 +138,11 @@ func _ready() -> void:
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
 			_lab_place.call_deferred()
+			# Test Lab: spawn any ship, free (G 2026-12-11).
+			if Net.settings.has("lab_seat"):
+				var sp: Node = load("res://scripts/builder/lab_spawn_panel.gd").new()
+				sp.arena = self
+				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
@@ -185,6 +196,10 @@ func _ready() -> void:
 			add_child(vb)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--shake-test" in OS.get_cmdline_user_args():
+		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
+		sht.arena = self
+		add_child(sht)
 	if "--systems-test" in OS.get_cmdline_user_args():
 		var st: Node = load("res://scripts/dev/systems_test.gd").new()
 		st.arena = self
@@ -320,6 +335,51 @@ func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vect
 	return id
 
 
+## Test Lab (G 2026-12-16: "in an essentially free build mode you should be
+## able to just spawn ships freely"). The spawn panel (builder,
+## lab_spawn_panel.gd) calls these on the host. Lab ships are marked with
+## meta "lab_crew": they never rebuild, never leave salvage or count toward
+## match results, and their crew is what the panel asked for:
+## "empty" (nobody aboard, nothing runs), "idle" (bots keep it running and
+## repaired but never fly or shoot), "hostile" (bots fight like any bot).
+const LAB_NOBODY_TEAM := 10   # a side of its own that no rule counts
+
+func lab_spawn(design: String, side: String, crew_mode: String, pos: Vector3, yaw: float) -> int:
+	if not multiplayer.is_server() or DesignLib.get_design(design).is_empty():
+		return 0
+	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
+	var t := mine
+	if side == "enemy":
+		t = (mine + 1) % maxi(2, team_count())
+	elif side == "nobody":
+		t = LAB_NOBODY_TEAM
+	var id := spawn_design(t, design, pos, yaw, 0, DesignLib.get_design(design))
+	var s = ships.get(id)
+	if s:
+		s.set_meta("lab_crew", crew_mode if crew_mode in ["empty", "idle", "hostile"] else "empty")
+	log_event("lab_spawn", {"design": design, "team": t, "crew": crew_mode, "id": id})
+	return id
+
+
+## Removes every lab ship nobody is standing or sitting in. Returns how many.
+func lab_remove_spawned() -> int:
+	if not multiplayer.is_server():
+		return 0
+	var n := 0
+	for id in ships.keys():
+		var s = ships[id]
+		if s.has_meta("lab_crew") and not _has_human(id):
+			ships.erase(id)
+			s.queue_free()
+			n += 1
+	log_event("lab_remove", {"count": n})
+	return n
+
+
+static func lab_crew(s: Node) -> String:
+	return str(s.get_meta("lab_crew", "")) if s != null else ""
+
+
 ## Rocks that can matter near a point (galaxy maps hold hundreds, so ships
 ## and shots only look at their own grid cell). Test arenas: all rocks.
 const ROCK_CELL := 600.0
@@ -399,7 +459,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -488,9 +548,13 @@ func _on_ship_destroyed(ship: Node) -> void:
 			_kill(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 	_sync_crew.rpc(crew)
-	if match_rules:
+	if ship.has_meta("lab_crew"):
+		pass   # Test Lab ship: no rebuild, no wreck, no score
+	elif match_rules:
 		match_rules.on_ship_destroyed(ship)
-	if economy:
+	if ship.has_meta("lab_crew"):
+		pass
+	elif economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
 	elif not match_rules and not tutorial:
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
@@ -591,11 +655,26 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
+	# Batteries in hand go back to the reactor of the ship you stood in (G
+	# v0.15), with a line saying so; only what does not fit is lost.
+	# What does not fit (store full, no working reactor) stays in your hands
+	# for when you stand up; it is never deleted (weapons' hook cell_return).
+	var held: int = int(crew[peer].get("carry", 0))
+	var stood = ships.get(crew[peer].get("walk", 0))
+	if held > 0 and stood != null and stood.team == crew[peer].team and stood.has_method("cell_return"):
+		var back := 0
+		while back < held and stood.cell_return():
+			back += 1
+		crew[peer].carry = held - back
+		if back > 0:
+			notify_peer(peer, "%d %s back in the reactor" % [back, "battery" if back == 1 else "batteries"])
+		if held - back > 0:
+			notify_peer(peer, "Reactor full: you still hold %d %s" % [held - back, "battery" if held - back == 1 else "batteries"])
+		log_event("battery_return", {"peer": peer, "n": back, "kept": held - back})
 	crew[peer].ship = ship_id
 	crew[peer].seat = seat
 	crew[peer].walk = 0
 	crew[peer].hp = Defs.CREW_HP
-	crew[peer].carry = 0
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
 
@@ -1890,7 +1969,7 @@ func _physics_process(delta: float) -> void:
 	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
-		if not _has_human(id):
+		if not _has_human(id) and lab_crew(s) != "empty":
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
@@ -1907,7 +1986,7 @@ func _physics_process(delta: float) -> void:
 			if seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
-		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())
 		if tutorial:
 			tutorial.before_simulate(s)
 		if match_rules:
@@ -1993,6 +2072,20 @@ func cycle_cp_mode() -> void:
 	log_event("cp_mode", {"ship": s.display_name(), "mode": Defs.CP_MODES[s.cp_mode].name})
 
 
+## A short line on one player's screen (controller notice).
+func notify_peer(peer: int, text: String) -> void:
+	if peer == multiplayer.get_unique_id():
+		_notice(text)
+	elif multiplayer.get_peers().has(peer):
+		_notice.rpc_id(peer, text)
+
+
+@rpc("authority", "reliable")
+func _notice(text: String) -> void:
+	if controller:
+		controller._show_notice(text)
+
+
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
 	if peer == multiplayer.get_unique_id():
 		_tile_notice(title, note)
@@ -2008,6 +2101,8 @@ func _team_has_humans(team: int) -> bool:
 
 
 func _bots_allowed(team: int, ship: Node = null) -> bool:
+	if ship != null and ship.has_meta("lab_crew"):
+		return lab_crew(ship) == "hostile"
 	var mode: int = Net.settings.get("bots", 1)
 	if team >= 4:
 		return true   # pirates and other NPCs always fly themselves
@@ -2735,8 +2830,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			# damage); a really heavy hit anywhere near the camera shakes too.
 			var me_c = crew.get(multiplayer.get_unique_id(), {})
 			var on_me: bool = target_ship != 0 and (me_c.get("ship", 0) == target_ship or me_c.get("walk", 0) == target_ship)
-			if on_me or dmg >= 250.0:
-				ArtFx.shake(pos, clampf(dmg / 450.0, 0.12, 0.9) * (1.0 if on_me else 0.6), 8.0 if on_me else 4.0)
+			# Through the one gate: a real hit on your ship (or a huge one
+			# near you) thumps the view once, away from where it struck.
+			if (on_me and (dmg >= 60.0 or broke)) or dmg >= 250.0:
+				CameraShake.request(pos, clampf(dmg / 450.0, 0.15, 0.45) * (1.0 if on_me else 0.6), 8.0 if on_me else 4.0, "broke" if broke else "hit")
 			# Every hit marks the hull: soot darkens the plates around it; the
 			# burst itself says which weapon family landed (ArtFx.hull_hit).
 			var hs = ships.get(target_ship)
@@ -2816,7 +2913,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY:
 			Clarity.got_hit = 0.45 if not broke else 0.7
 			Clarity.got_hit_dir = (pos - mine_s.global_position).normalized()
-			ArtFx.shake(mine_s.global_position, 0.55 if broke else 0.3, 12.0)
+			if broke:
+				CameraShake.request(pos, 0.4, 12.0, "broke")
 
 
 var _float_stack := {}
@@ -3618,6 +3716,34 @@ func _run_crew_test() -> void:
 		own.set_module_hp(hull_i, own.max_hp[hull_i])
 		crew[1].dead = 0.0
 		crew[1].hp = Defs.CREW_HP
+	# v0.15 (G): sitting down with batteries in hand puts them back in the
+	# reactor instead of losing them.
+	var bwas_seat: String = crew[1].seat
+	var bwas_ship: int = crew[1].ship
+	request_seat(own.ship_id, "crew")
+	own.reactor_store = 0.0
+	crew[1].carry = 2
+	var free_st := ""
+	for st in own.seats():
+		if not seat_taken(own.ship_id, st):
+			free_st = st
+			break
+	if free_st == "":
+		fails.append("no free seat to test the battery return")
+	else:
+		_put_in_seat(1, own.ship_id, free_st)
+		if absf(own.reactor_store - 2.0) > 0.01 or crew[1].carry != 0:
+			fails.append("sitting with 2 batteries left the reactor at %.1f (want 2)" % own.reactor_store)
+		# A full store keeps the rest in hand, never deletes it.
+		_put_on_foot(1, own.ship_id, Interior.tile_center(Interior.seat_tile(own, free_st)))
+		own.reactor_store = Supply.reactor_hold(own)
+		crew[1].carry = 1
+		_put_in_seat(1, own.ship_id, free_st)
+		if crew[1].carry != 1:
+			fails.append("a battery that did not fit the full reactor was deleted")
+		crew[1].carry = 0
+	if bwas_seat != "":
+		_put_in_seat(1, bwas_ship, bwas_seat)
 	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
 	var lost_i := -1
 	for i in own.types.size():

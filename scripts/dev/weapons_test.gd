@@ -457,6 +457,13 @@ func _run() -> void:
 	ks.take_impulse(ks.global_position + ks.global_basis.x * 6.0, -ks.global_basis.z, 300.0)
 	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() > 0.0, "a hit shoves and twists the ship")
 	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
+	# Battery return (v0.15): a carried battery goes back into the store.
+	var hold := Supply.reactor_hold(ks)
+	ks.reactor_store = maxf(0.0, hold - 2.0)
+	var rs0: float = ks.reactor_store
+	_check(hold >= 2.0 and ks.cell_return() and absf(ks.reactor_store - rs0 - 1.0) < 0.01, "a returned battery goes back into the reactor store")
+	ks.reactor_store = hold
+	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
