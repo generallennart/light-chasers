@@ -31,7 +31,8 @@ uniform vec3 tint = vec3(1.0, 0.35, 0.12);
 uniform float strength = 1.6;
 uniform float seed = 0.0;
 uniform bool halo = false;     // the wide faint glow round the core tube
-uniform float now_t = 0.0;     // the synced match clock: the tube's shape (Phenomena.prominence_point)
+uniform float now_t = 0.0;     // the synced match clock x pace: the tube's shape (Phenomena.prominence_point)
+uniform float pace = 1.0;      // big stars' loops move slower (Phenomena.prominence_pace)
 
 varying float s_along;
 varying float s_around;
@@ -58,7 +59,7 @@ vec3 curve(float s) {
 	if (mode == 2) {
 		// The B leg tears loose and is flung out and round: a spiral arm.
 		float tail = smoothstep(0.35, 1.0, s) * e;
-		float fling = tail * tail * (1.0 + 7.0 * e);
+		float fling = tail * tail * (1.0 + 3.0 * e);
 		float sw = fling * 1.4 + now_t * 0.05;
 		vec3 r = up * (1.0 + fling * 2.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.9;
 		p = mix(p, r * length(p), clamp(tail * 1.3, 0.0, 1.0));
@@ -94,15 +95,15 @@ void fragment() {
 	float core = pow(face, 2.0);
 	float s = s_along;
 	// Siphon flow: threads streaming from one foot to the other.
-	float fil = vn(vec2(s * 36.0 - TIME * 2.2 * flow, s_around * 5.0 + seed)) * 0.6
-		+ vn(vec2(s * 90.0 - TIME * 3.5 * flow, s_around * 9.0)) * 0.4;
+	float fil = vn(vec2(s * 36.0 - (TIME * pace) * 2.2 * flow, s_around * 5.0 + seed)) * 0.6
+		+ vn(vec2(s * 90.0 - (TIME * pace) * 3.5 * flow, s_around * 9.0)) * 0.4;
 	fil = smoothstep(0.2, 0.85, fil);
 	// Coronal rain: blobs condense near the top and fall down both legs,
 	// accelerating; an eruption drains more of them back down.
 	float blobs = 0.0;
 	for (int k = 0; k < 6; k++) {
 		float fk = float(k);
-		float ph = fract(TIME * (0.16 + 0.05 * fract(fk * 0.37 + seed)) + fk * 0.173 + seed * 0.11);
+		float ph = fract((TIME * pace) * (0.16 + 0.05 * fract(fk * 0.37 + seed)) + fk * 0.173 + seed * 0.11);
 		float d = 0.08 + 0.42 * ph * ph;            // from near the top to the foot
 		float sb = (k % 2 == 0) ? 0.5 - d : 0.5 + d;
 		float len = 0.012 + 0.03 * ph;              // stretched as they speed up
@@ -115,7 +116,7 @@ void fragment() {
 	// Legs rooted in the surface; a torn end frays into wisps.
 	float e2 = mode == 2 ? erupt : 0.0;
 	float ends = smoothstep(0.0, 0.03, s) * smoothstep(1.0, 1.0 - 0.03 - 0.5 * e2, s);
-	float fray = smoothstep(0.15 + 0.6 * e2 * s, 0.55 + 0.4 * e2 * s, vn(vec2(s * 20.0 - TIME * 0.6, s_around * 4.0 + 3.0)));
+	float fray = smoothstep(0.15 + 0.6 * e2 * s, 0.55 + 0.4 * e2 * s, vn(vec2(s * 20.0 - (TIME * pace) * 0.6, s_around * 4.0 + 3.0)));
 	ends *= mix(1.0, fray, e2);
 	// An erupting rope thins as it swells (same mass, more volume).
 	float thin = mode == 1 ? 1.0 - 0.75 * erupt * sin(3.14159265 * s) : 1.0 - 0.5 * erupt;
