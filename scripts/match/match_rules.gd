@@ -2043,8 +2043,8 @@ func run_core_test() -> void:
 
 ## --core-clip (with --write-movie, xvfb, the player's own view): the
 ## devourer case for vision. Staging, said in the clip: your ship is held in
-## place and kept alive, and the devourer's clock is wound so it finishes
-## its meal 20 s in (then the system is a lone hole: no entry). Run with --system-pick=blackhole,devourer.
+## place and kept alive, and the match clock is wound to 20 s before the
+## devourer finishes its meal (then the system is a lone hole: no entry). Run with --system-pick=blackhole,devourer.
 func run_core_clip() -> void:
 	await get_tree().create_timer(3.0).timeout
 	var dev := -1
@@ -2069,7 +2069,9 @@ func run_core_clip() -> void:
 	var hold_at: Vector3 = centre + dir * reach * 1.25 + Vector3(0, 900, 0)
 	galaxy.place(ship, dev, hold_at)
 	ship.look_at(c.pos, Vector3.UP)
-	sy["devour_at"] = clock + 20.0
+	# Wind the whole match clock (not just the devourer's end time) so the
+	# meal plays as in a real match: the hole swells as its last worlds go.
+	clock = float(sy.devour_at) - 20.0
 	var cl := CanvasLayer.new()
 	cl.layer = 100
 	var vs: Vector2 = get_viewport().get_visible_rect().size
@@ -2098,7 +2100,7 @@ func run_core_clip() -> void:
 			ship.global_position = hold_at
 			hold.call()
 			var hr: float = float(GalaxyGen.star_of(sy).kill) * galaxy.phenomena.hole_growth(sy)
-			lbl.text = "Staged: your ship is held here and kept alive; the devourer's clock is wound so it finishes its meal in %d s.\nThen %s is a lone black hole nobody can enter: the %s Core (%d m from the hole) is pushed out to the nearest system." % [
+			lbl.text = "Staged: your ship is held here and kept alive; the match clock is wound to %d s before the devourer finishes its meal.\nThen %s is a lone black hole nobody can enter: the %s Core (%d m from the hole) is pushed out to the nearest system." % [
 				maxi(0, ceili(float(sy.devour_at) - clock)), sy.name, Clarity.TEAM_NAMES[1], roundi((c.pos - centre).length())] if int(c.sys) == dev else "Staged: your ship is held here and kept alive.\n%s is a lone black hole now; the %s Core was pushed out into %s (see the notice and the marker)." % [sy.name, Clarity.TEAM_NAMES[1], galaxy.system(int(c.sys)).name]
 			if int(c.sys) != dev and moved_at < 0.0:
 				moved_at = t

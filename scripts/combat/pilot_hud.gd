@@ -366,7 +366,10 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# two equal-looking choices); it names where it goes.
 			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
 			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
-			whites.append([space, "jump to %s" % dest])
+			if nj[0] >= 0 and arena.galaxy.no_entry(nj[0]):
+				whites.append([space, "jump to %s · LONE BLACK HOLE, NO WAY OUT: certain death" % dest])
+			else:
+				whites.append([space, "jump to %s" % dest])
 			# First jump gate in a real match: say it once, big (vision).
 			if not controller.in_lesson() and not FirstTime.seen("jump"):
 				FirstTime.mark("jump")
