@@ -1,65 +1,96 @@
 class_name WormholeTunnel
 extends Node3D
-## Wormhole transit look (art, G v0.15). Galaxy owns the timing: add one with
-## PhenomenaArt.wormhole_tunnel(host), call set_progress(p) every frame with
-## p 0..1, and it frees itself after p reaches 1. It follows the camera that
-## draws the game (split view 0 in matches), so the tube surrounds the view
-## and the chased ship stays visible inside it.
-##   0.00-0.15  walls close round the view (the old system fades out)
-##   0.15-0.85  inside the throat: streaks and ribs rush past, squeeze at 0.5
-##   0.85-1.00  the exit opens: warm light floods in, a short soft flash
-##              (never full white: <= 0.55), walls fall away to the new system
+## Wormhole transit look (art, G v0.15 "an animation through impossible
+## spaces"; vision: not a hyperspace tunnel). Space folds over on itself:
+## the view is mirrored into wedges and tiled inward in rings (worm_fold
+## shader, the Tangled-space look), so you fall through endless copies of
+## the same space, and echoes of your own ship hang ahead of you. After the
+## swap (galaxy, p = 0.5) the copies are the destination, seen many times
+## at once, until space unfolds round you. No flash, no shake, no strobing.
+##
+## Galaxy owns the timing (knob, ~6.5 s): add one with
+## PhenomenaArt.wormhole_tunnel(host), call set_ship(ship) once and
+## set_progress(p) every frame with p 0..1; it frees itself at p = 1.
+##   0.00-0.22  space folds in (wedges + rings ease in, fall starts)
+##   0.22-0.80  inside the fold: falling inward, slow turn, ship echoes ahead
+##   0.80-1.00  space unfolds round the destination
 
-const SH := preload("res://assets/shaders/worm_tunnel.gdshader")
-const RADIUS := 140.0     # m: wider than the chase camera's distance
-const LENGTH := 6000.0
-const BEHIND := 400.0     # m of tube behind the camera
+const SH := preload("res://assets/shaders/worm_fold.gdshader")
+const ECHOES := 3
+const MAX_MESHES := 400
 
 var progress := 0.0
-var camera: Camera3D = null   # optional: force a camera (tools)
+var camera: Camera3D = null      # optional: force a camera (tools)
+var ship: Node3D = null
+var _layer: CanvasLayer
+var _rect: ColorRect
 var _mat: ShaderMaterial
-var _tube: MeshInstance3D
-var _flash: ColorRect
-var _flash_layer: CanvasLayer
-var _travel := 0.0
-var _hidden: Array = []      # [node, was_visible]: world bits on the axis hidden while covered
+var _fall := 0.0
+var _echoes: Array = []          # Node3D copies of the ship's look
+var _hidden: Array = []          # [node, was_visible]
+var _span := 20.0                # m: the ship's length (echo spacing)
 
 
 func _ready() -> void:
-	var cm := CylinderMesh.new()
-	cm.top_radius = RADIUS
-	cm.bottom_radius = RADIUS
-	cm.height = LENGTH
-	cm.radial_segments = 48
-	cm.rings = 24
-	cm.cap_top = false
-	cm.cap_bottom = false
+	_layer = CanvasLayer.new()
+	_layer.layer = 0
+	add_child(_layer)
+	_rect = ColorRect.new()
+	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mat = ShaderMaterial.new()
 	_mat.shader = SH
-	_mat.render_priority = 2
-	_mat.set_shader_parameter("seed", randf() * 10.0)
-	_tube = MeshInstance3D.new()
-	_tube.mesh = cm
-	_tube.material_override = _mat
-	_tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_tube.extra_cull_margin = 16384.0
-	# Cylinder axis is +Y; lay it along -Z (ahead), top end (UV.y 0) far ahead.
-	_tube.rotation = Vector3(-PI * 0.5, 0, 0)
-	_tube.position = Vector3(0, 0, -(LENGTH * 0.5 - BEHIND))
-	add_child(_tube)
-	_flash = ColorRect.new()
-	_flash.color = Color(1.0, 0.95, 0.88, 0.0)
-	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_flash_layer = CanvasLayer.new()
-	_flash_layer.layer = 1
-	add_child(_flash_layer)
-	_flash_layer.add_child(_flash)
-	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rect.material = _mat
+	# Tools without the split view: copy the whole screen first.
+	var bb := BackBufferCopy.new()
+	bb.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	_layer.add_child(bb)
+	_layer.add_child(_rect)
+	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	set_progress(progress)
 
 
-## Nodes that sit on the tube's axis (the wormhole mouths): hidden while the
-## walls cover the view, shown again as they open.
+## The traveller's ship: echoes of it are placed ahead in the folded space.
+func set_ship(s: Node3D) -> void:
+	ship = s
+	for e in _echoes:
+		if is_instance_valid(e):
+			e.queue_free()
+	_echoes.clear()
+	if ship == null or not is_instance_valid(ship):
+		return
+	var meshes: Array = []
+	for mi in ship.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh and m.is_visible_in_tree():
+			meshes.append(m)
+			if meshes.size() >= MAX_MESHES:
+				break
+	var inv := ship.global_transform.affine_inverse()
+	var box := AABB()
+	for i in meshes.size():
+		var m: MeshInstance3D = meshes[i]
+		var b: AABB = (inv * m.global_transform) * m.get_aabb()
+		box = b if i == 0 else box.merge(b)
+	_span = clampf(box.get_longest_axis_size(), 6.0, 400.0)
+	for k in ECHOES:
+		var root := Node3D.new()
+		root.name = "Echo%d" % k
+		add_child(root)
+		root.top_level = true
+		for m in meshes:
+			var c := MeshInstance3D.new()
+			c.mesh = m.mesh
+			c.material_override = m.material_override
+			for si in m.get_surface_override_material_count():
+				c.set_surface_override_material(si, m.get_surface_override_material(si))
+			c.transform = inv * m.global_transform
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			c.transparency = 1.0
+			root.add_child(c)
+		_echoes.append(root)
+
+
+## Nodes on the path (the wormhole mouths): hidden while space is folded.
 func hide_while_inside(nodes: Array) -> void:
 	for n in nodes:
 		if n is Node3D and is_instance_valid(n):
@@ -71,39 +102,51 @@ func set_progress(p: float) -> void:
 
 
 func _process(delta: float) -> void:
-	var cam := camera
-	if cam == null:
-		cam = PhenomenaArt.place_over_view(_flash, _flash_layer)
-	if cam == null or not is_instance_valid(cam):
-		return
-	global_transform = Transform3D(cam.global_basis.orthonormalized(), cam.global_position)
+	if camera == null:
+		PhenomenaArt.place_over_view(_rect, _layer)
+	if _rect.get_parent() == _layer:   # no split view (tools): cover the window
+		_rect.position = Vector2.ZERO
+		_rect.size = get_viewport().get_visible_rect().size
 	var p := progress
-	var cover := smoothstep(0.0, 0.15, p) * (1.0 - smoothstep(0.9, 1.0, p))
-	var speed := 2.0 + 26.0 * sin(PI * p)          # texture units per second
-	_travel += speed * delta
-	_mat.set_shader_parameter("progress", p)
-	_mat.set_shader_parameter("cover", cover)
-	_mat.set_shader_parameter("travel", _travel)
-	# Entry and exit: the throat's walls pinch in and open out.
-	var pinch := 1.0 + 2.5 * (1.0 - smoothstep(0.0, 0.15, p))   # walls close in; on exit they fade, no widening ring
-	_tube.scale = Vector3(pinch, 1.0, pinch)
-	_tube.visible = cover > 0.002
+	var fold := smoothstep(0.0, 0.22, p) * (1.0 - smoothstep(0.8, 1.0, p))
+	# Fall inward: slow at the ends, fastest mid-trip; never strobing
+	# (a ring takes >= 0.7 s to pass even at the peak).
+	_fall += delta * (0.25 + 1.0 * sin(PI * p))
+	_mat.set_shader_parameter("fold", fold)
+	_mat.set_shader_parameter("fall", _fall)
+	_mat.set_shader_parameter("twist", 0.9 * (p - 0.5))
+	_mat.set_shader_parameter("aspect", _rect.size.x / maxf(_rect.size.y, 1.0))
+	_rect.visible = fold > 0.001
+	_place_echoes(fold)
 	for h in _hidden:
 		if is_instance_valid(h[0]):
-			(h[0] as Node3D).visible = bool(h[1]) and cover < 0.5
-	var fl := smoothstep(0.84, 0.93, p) * (1.0 - smoothstep(0.93, 1.0, p))
-	_flash.color.a = 0.55 * fl
-	if _flash.get_parent() == _flash_layer:   # no split view (tools): cover the window
-		_flash.position = Vector2.ZERO
-		_flash.size = get_viewport().get_visible_rect().size
+			(h[0] as Node3D).visible = bool(h[1]) and fold < 0.5
 	if p >= 1.0:
 		queue_free()
+
+
+## Echoes ahead along the ship's nose, each a little turned (space here
+## does not sit straight) and fainter with distance.
+func _place_echoes(fold: float) -> void:
+	if ship == null or not is_instance_valid(ship) or _echoes.is_empty():
+		return
+	var gt := ship.global_transform
+	var fwd := -gt.basis.z.normalized()
+	var span := _span
+	for k in _echoes.size():
+		var e: Node3D = _echoes[k]
+		var d := span * (1.8 + 1.5 * k)
+		var turn := Basis(fwd, 0.5 * (k + 1) * (1.0 if k % 2 == 0 else -1.0) * fold)
+		e.global_transform = Transform3D(turn * gt.basis, gt.origin + fwd * d)
+		var a := clampf(fold * (0.75 - 0.18 * k), 0.0, 1.0)
+		e.visible = a > 0.02
+		for c in e.get_children():
+			(c as MeshInstance3D).transparency = 1.0 - a
 
 
 func _exit_tree() -> void:
 	for h in _hidden:
 		if is_instance_valid(h[0]):
 			(h[0] as Node3D).visible = bool(h[1])
-	# The flash may have been moved under the split view: take it along.
-	if is_instance_valid(_flash) and not _flash.is_queued_for_deletion():
-		_flash.queue_free()
+	if is_instance_valid(_rect) and not _rect.is_queued_for_deletion():
+		_rect.queue_free()
