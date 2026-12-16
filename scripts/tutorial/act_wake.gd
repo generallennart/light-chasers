@@ -267,6 +267,27 @@ func _fire_world() -> Variant:
 	return me.to_global(Interior.tile_center(best))
 
 
+## Autoplay (crew's 70c860b): put out every fire, nearest first (one may
+## have crept out of the cargo room).
+func _solve_fires() -> void:
+	for _n in 6:
+		var me := my_ship()
+		if me == null or me.fires.is_empty():
+			return
+		var here = my_local()
+		var best: Vector3i = me.fires.keys()[0]
+		if here != null:
+			for t: Vector3i in me.fires:
+				if Interior.tile_center(t).distance_to(here) < Interior.tile_center(best).distance_to(here):
+					best = t
+		var col: Array = Interior.tiles(me).get(best, [])
+		if not col.is_empty():
+			await walk_to(me, int(col[0]))
+		key(Keybinds.key("fix"), true)
+		await until(func(): return not my_ship().fires.has(best), 12.0)
+		key(Keybinds.key("fix"), false)
+
+
 ## Fire left, 0..1 (all burning tiles), for the step's progress ring.
 func _fire_left() -> float:
 	var me := my_ship()
@@ -310,7 +331,7 @@ func steps() -> Array:
 			"check": _fire_out, "progress": func(): return 1.0 - _fire_left(),
 			"marker": _fire_world, "label": "FIRE",
 			"hint": "Walk right up to the flames and keep {FIX} held: the ring shows the fire shrinking. Fire eats the room's air and burns whoever stands in it.",
-			"solve": func(): await walk_to(my_ship(), _cargo_part()); key(Keybinds.key("fix"), true); await until(_fire_out, 20.0); key(Keybinds.key("fix"), false),
+			"solve": _solve_fires,
 			"limit": 30.0},
 		{"id": "fix", "text": "Now the **thruster**: it is broken. Stand at it and hold {FIX}.",
 			"check": func(): return my_ship().hp[_thruster()] >= my_ship().max_hp[_thruster()] * 0.99,
