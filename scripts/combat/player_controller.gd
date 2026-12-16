@@ -2270,6 +2270,19 @@ func pilot_fov(base: float) -> float:
 	return lerpf(base, _lock_fov, smoothstep(0.0, 1.0, _tele))
 
 
+## The ship hooking or tractoring ours, or null.
+func _holding_us(ship: Node) -> Node:
+	var me := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		var hk := str(o.get("hook_on"))
+		if hk == me or hk.begins_with(me + ":") or str(o.get("tractor_on")) == me:
+			return o
+	return null
+
+
 func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	var own: Vector3 = ship.global_position
 	var to := en - own
@@ -2283,6 +2296,14 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	# of the pair; then the lens is set so the two ships span ~LOCK_SPAN of
 	# the width. Far back + narrow lens keeps your ship from looming.
 	var mid := own.lerp(en, 0.5)
+	# A ship holding us (hook or tractor) joins the frame (vision v15: it
+	# matters more than anything else on screen): three-body framing.
+	var holder := _holding_us(ship)
+	var fit: Array = [[own, r], [en, en_r]]
+	if holder:
+		fit.append([holder.global_position, float(holder.radius)])
+		mid = (own + en + holder.global_position) / 3.0
+		d = maxf(d, maxf(own.distance_to(holder.global_position), en.distance_to(holder.global_position)))
 	var dist := maxf(d * LOCK_DIST, r * 8.0)
 	var el := deg_to_rad(LOCK_ELEV)
 	var yw := deg_to_rad(LOCK_YAW)
@@ -2295,7 +2316,7 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	var inv := cb.inverse()
 	var th := 0.0   # tan of half the horizontal view
 	var tv := 0.0   # ... and of the vertical
-	for e in [[own, r], [en, en_r]]:
+	for e in fit:
 		var q: Vector3 = inv * ((e[0] as Vector3) - pos)
 		var z: float = maxf(-q.z, 1.0)
 		th = maxf(th, (absf(q.x) + float(e[1])) / z / LOCK_SPAN)
