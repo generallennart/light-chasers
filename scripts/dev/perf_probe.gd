@@ -30,7 +30,32 @@ func _ready() -> void:
 	_run.call_deferred()
 
 
+var _judder_ship: Node3D
+var _jud: Array = []
+var _jud_cam := Vector3.INF
+var _jud_d := 0.0
+
+
+func _active_cam() -> Camera3D:
+	var best: Camera3D
+	var bd := INF
+	for c in get_tree().root.find_children("*", "Camera3D", true, false):
+		if c.current and c.is_visible_in_tree() and not c.get_viewport().disable_3d:
+			var d: float = c.global_position.distance_to(_judder_ship.global_position)
+			if d < bd:
+				bd = d
+				best = c
+	return best
+
+
 func _process(_d: float) -> void:
+	if _judder_ship and is_instance_valid(_judder_ship):
+		var c := _active_cam()
+		if c:
+			if _jud_cam != Vector3.INF:
+				_jud.append([c.global_position.distance_to(_jud_cam), _judder_ship.velocity.length() * _jud_d])
+			_jud_cam = c.global_position
+			_jud_d = _d
 	var now := Time.get_ticks_usec()
 	if _last_us > 0 and "--perf-hitches" in OS.get_cmdline_user_args() and now - _last_us > 600000:
 		print("[perf] HITCH %d ms at t=%.1f" % [(now - _last_us) / 1000, Time.get_ticks_msec() / 1000.0])
@@ -236,6 +261,10 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--perf-star="):
 			await _startest(float(a.trim_prefix("--perf-star=")))
+		if a.begins_with("--perf-skyjump="):   # park near the gate to system N, wait, teleport there
+			await _skyjump(int(a.trim_prefix("--perf-skyjump=")))
+		if a.begins_with("--perf-cruise="):
+			await _cruisetest(float(a.trim_prefix("--perf-cruise=")))
 	var base := await _measure(win)
 	_say(_fmt("BASELINE", base))
 	if ablate:
@@ -350,3 +379,111 @@ func _star_parts(n: Node, out: Array) -> void:
 		if c is Node3D and (c.name in ["HeatHaze", "LensWarp", "Glow", "Centre"] or str(c.name).begins_with("Star")):
 			out.append(c)
 		_star_parts(c, out)
+
+
+func _key(k: Key, on: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	e.pressed = on
+	Input.parse_input_event(e)
+
+
+## Guard (v0.15 cruise lag): --perf-cruise=20 --perf-ticks=3 --perf-judder-max=0.4
+## at 320x180 --quality=0: with the tick slower than the frame rate, an
+## unsmoothed camera steps (spread ~1.6), Smooth keeps it ~0.1.
+## --perf-cruise=SECS: hold W + Space (cruise) for SECS and log every second:
+## speed, cruise multiplier, frame (avg/max), script process / physics ms,
+## draw calls, nodes. --perf-budget=MS fails the run (CRUISE FAIL) when the
+## CPU time per frame (process + physics) averages above MS.
+func _cruisetest(secs: float) -> void:
+	var g = arena.galaxy
+	var me: Dictionary = arena.get_node("Controller").my()
+	var sh = arena.ships.get(me.get("ship", 0))
+	if g == null or sh == null:
+		_say("cruise: no galaxy/ship")
+		return
+	var budget := 0.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perf-budget="):
+			budget = float(a.trim_prefix("--perf-budget="))
+	_key(KEY_W, true)
+	await _wait(1.0)
+	_key(KEY_SPACE, true)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perf-ticks="):   # judder test on slow machines: tick slower than the frame rate
+			Engine.physics_ticks_per_second = int(a.trim_prefix("--perf-ticks="))
+	_judder_ship = sh
+	_jud.clear()
+	var all := {"frame": 0.0, "proc": 0.0, "phys": 0.0, "n": 0, "max": 0.0}
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(secs * 1000.0):
+		_samples.clear()
+		await _wait(1.0)
+		var n: int = max(1, _samples.size())
+		var acc := [0.0, 0.0, 0.0, 0.0]
+		var mx := 0.0
+		for x in _samples:
+			acc[0] += x[0]; acc[1] += x[1]; acc[2] += x[2]; acc[3] += x[3]
+			mx = maxf(mx, x[0])
+		var sy: Dictionary = g.data.systems[g.system_of(sh.global_position)]
+		_say("cruise t %4.0f  v %6.0f m/s  x%5.1f  local %s  frame %6.1f (max %6.1f)  proc %6.2f  phys %6.2f  draws %5.0f  nodes %d  fps %d" % [
+			(Time.get_ticks_msec() - t0) / 1000.0, sh.velocity.length(), g.cruise_mult(sh) if sh.get("cruise") else 1.0,
+			str((sh.global_position - sy.offset).round()), acc[0] / n, mx, acc[1] / n, acc[2] / n, acc[3] / n,
+			Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Engine.get_frames_per_second()])
+		all.frame += acc[0]; all.proc += acc[1]; all.phys += acc[2]; all.n += _samples.size(); all.max = maxf(all.max, mx)
+		if not sh.get("cruise") and Time.get_ticks_msec() - t0 > 3000:
+			_say("cruise: dropped out (%s)" % sh.jump_note)
+			_key(KEY_SPACE, false)
+			await _wait(0.3)
+			_key(KEY_SPACE, true)
+	_key(KEY_SPACE, false)
+	_key(KEY_W, false)
+	var n2: int = max(1, all.n)
+	var cpu: float = (all.proc + all.phys) / n2
+	_say("CRUISE frame %.1f ms max %.1f  cpu (proc+phys) %.2f ms/frame" % [all.frame / n2, all.max, cpu])
+	_judder_ship = null
+	# Judder: camera step per drawn frame vs ship speed x frame time (1 = smooth).
+	var rs: Array = []
+	for j in _jud:
+		if j[1] > 1.0:
+			rs.append(j[0] / j[1])
+	if rs.size() > 5:
+		var mean := 0.0
+		for r in rs:
+			mean += r
+		mean /= rs.size()
+		var v := 0.0
+		for r in rs:
+			v += (r - mean) * (r - mean)
+		_say("CRUISE judder: camera step / expected step mean %.2f  spread %.2f  (n=%d; 0 spread = smooth)" % [mean, sqrt(v / rs.size()), rs.size()])
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--perf-judder-max="):
+				var lim := float(a.trim_prefix("--perf-judder-max="))
+				_say("CRUISE JUDDER %s (spread %.2f, limit %.2f)" % ["PASS" if sqrt(v / rs.size()) <= lim else "FAIL", sqrt(v / rs.size()), lim])
+	if budget > 0.0:
+		_say("CRUISE %s (budget %.1f ms cpu)" % ["PASS" if cpu <= budget else "FAIL", budget])
+
+
+func _skyjump(wait: int) -> void:
+	var g = arena.galaxy
+	var me: Dictionary = arena.get_node("Controller").my()
+	var sh = arena.ships.get(me.get("ship", 0))
+	var nj: Array = g.nearest_jump(sh.global_position)
+	var sys: int = g.system_of(sh.global_position)
+	var to: int = nj[0]
+	sh.global_position = g.jump_point(sys, to) + Vector3(0, 0, 1500)
+	sh.velocity = Vector3.ZERO
+	_say("skyjump: view system %d" % g.view_system)
+	_say("skyjump: parked 1.5 km from the gate %d -> %d, waiting %d s" % [sys, to, wait])
+	await _wait(wait)
+	var t0 := Time.get_ticks_msec()
+	sh.global_position = g.jump_point(sys, to)
+	g.on_jump(sh, to)
+	_samples.clear()
+	await _wait(4.0)
+	var mx := 0.0
+	for x in _samples:
+		mx = maxf(mx, x[0])
+	_say("skyjump: view system now %d" % g.view_system)
+	_say("skyjump: arrived; worst frame in the next 4 s %.0f ms" % mx)

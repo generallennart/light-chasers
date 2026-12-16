@@ -612,13 +612,43 @@ func _glow_mat(col: Color, glow: float, alpha: float) -> StandardMaterial3D:
 	return m
 
 
+## WorldArt.set_mood arguments for a system: [galaxy type, seed, system type]
+## (perf: SkyBaker bakes the next system's sky ahead with the same look).
+func sky_mood_args(sys: int) -> Array:
+	var s := system(sys)
+	var t: Dictionary = Gen.TYPES[s.type]
+	return [str(t.get("mood", s.type)), data.seed * 31 + sys, s.type]
+
+
+## The system a ship is about to reach: the far side of the nearest jump point
+## or open wormhole mouth within `reach` metres, else -1 (SkyBaker).
+func ahead_system(ship: Node, reach: float) -> int:
+	if data.is_empty():
+		return -1
+	var nj := nearest_jump(ship.global_position)
+	if int(nj[0]) >= 0 and float(nj[1]) < reach:
+		return int(nj[0])
+	var sys := system_of(ship.global_position)
+	var local: Vector3 = ship.global_position - system(sys).offset
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
+	for w in data.get("wormholes", []):
+		if now >= float(w.close):
+			continue
+		if w.a == sys and local.distance_to(w.pos_a) < reach:
+			return int(w.b)
+		if w.b == sys and local.distance_to(w.pos_b) < reach:
+			return int(w.a)
+	return -1
+
+
 ## Light mood of the system the local player is in (bible "How the world looks").
 func _apply_mood(sys: int) -> void:
 	view_system = sys
 	var s := system(sys)
-	var t: Dictionary = Gen.TYPES[s.type]
 	if DisplayServer.get_name() != "headless":
-		WorldArt.set_mood(arena if arena else get_parent(), str(t.get("mood", s.type)), data.seed * 31 + sys, Vector3.ZERO, s.type)
+		var ma := sky_mood_args(sys)
+		WorldArt.set_mood(arena if arena else get_parent(), ma[0], ma[1], Vector3.ZERO, ma[2])
+	var t: Dictionary = Gen.TYPES[s.type]
 	_sun.light_color = t.star
 	_sun.light_energy = float(t.get("light", 1.1))
 	for r in _roots.size():

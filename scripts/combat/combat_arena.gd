@@ -67,8 +67,15 @@ var controller: Node
 var tutorial: Node = null
 
 
+func _exit_tree() -> void:
+	Smooth.enable(get_tree(), false)
+
+
 func _ready() -> void:
 	Gunnery.arena = self
+	# Ships draw interpolated between physics ticks (host/offline; clients get
+	# positions from the network, off the tick). --no-smooth turns it off.
+	Smooth.enable(get_tree(), multiplayer.is_server() and not "--no-smooth" in OS.get_cmdline_user_args())
 	if multiplayer.is_server() and int(Net.settings.get("tutorial", -1)) >= 0:
 		# Flight School: one scripted scenario in a real (offline) galaxy match
 		# that carries on as free play (scripts/tutorial/tutorial.gd).

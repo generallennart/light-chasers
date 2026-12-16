@@ -834,9 +834,22 @@ func set_module_hp(i: int, value: float) -> void:
 
 # --- Host simulation ------------------------------------------------------------
 
+func _enter_tree() -> void:
+	if Smooth.on:
+		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+
+
+var _tick_pos := Vector3.INF
+
+
 func simulate(delta: float, arena: Node) -> void:
 	if not alive:
 		return
+	# A teleport (jump arrival, respawn, lab placing) since the last tick: no
+	# interpolated frame across it (Smooth).
+	if Smooth.on and global_position.distance_squared_to(_tick_pos) > 90000.0:
+		reset_physics_interpolation()
+	_tick_pos = global_position
 	var helm: Dictionary = inputs.get("helm", {})
 	if ShipSystems.stunned(self, "helm"):
 		helm = {}
