@@ -441,7 +441,7 @@ static func fire_special(s: Node, i: int, dir: Vector3, arena: Node) -> bool:
 			return true
 		"array":
 			if s.array_locked:
-				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: vent it ({fix} at an array part)"))
+				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
 				return false
 			s.array_on = not s.array_on
 			s.array_mod = i

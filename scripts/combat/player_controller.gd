@@ -771,7 +771,7 @@ func _station_alerts() -> void:
 			# The broken thing is the station, not the person: "GUN 1", and the
 			# pilot room by its own name (matches the volley strip; audit 2).
 			var nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
-			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}) and repair it (hold {fix})" % nm) if mine
+			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
 				else ("%s BROKEN%s" % [nm, (" - " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
 
@@ -2176,7 +2176,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		for i in ship.types.size():
 			if ship.seat_of[i] == seat and ship.types[i] == "aperture":
 				dps = maxf(dps, ShipSystems.array_dps(ship, i))
-		var st := "OVERHEATED: crew must vent it (R)" if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
+		var st := Keybinds.fmt("OVERHEATED: crew hold {fix} at an array part to vent") if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
 		out.append("BEAM ARRAY %d/s  heat %d%%  %s" % [roundi(dps), roundi(ship.array_heat), st])
 	if not ship.hacks.is_empty():
 		var names := []

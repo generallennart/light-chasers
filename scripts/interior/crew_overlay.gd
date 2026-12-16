@@ -324,7 +324,7 @@ func _rack(c: Vector2, s: Node, i: int, call_out: bool, pulse: float) -> void:
 	if s.hp[i] <= 0.0:
 		_cross(Vector2(c.x, c.y), 12.0)
 	if call_out:
-		_label(Vector2(c.x, box.position.y - 6.0), Keybinds.fmt("TAKE A BATTERY (hold {use})"), 15, Color(WANT, 0.7 + 0.3 * pulse), 2)
+		_label(Vector2(c.x, box.position.y - 6.0), Keybinds.fmt("TAKE A BATTERY: hold {use}"), 15, Color(WANT, 0.7 + 0.3 * pulse), 2)
 
 
 ## A system's battery (bolt) or magazine (shell): one segment per shot.
