@@ -8,6 +8,12 @@ on:
 
 env:
   GODOT_VERSION: 4.7.1
+  DOUBLE: "1"
+  DOUBLE_RUN: "49789591781"
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   build:
@@ -15,8 +21,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Double precision (v0.15, vision: big systems need it): the editor and
+      # release templates come from the "Godot double precision" workflow
+      # (godot-double.yml) run DOUBLE_RUN; its artifacts live 90 days, so
+      # re-run that workflow and update DOUBLE_RUN before they expire.
+      # DOUBLE: "0" goes back to the stock official Godot.
+      - name: Double-precision Godot (editor + templates from DOUBLE_RUN)
+        if: env.DOUBLE == '1'
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.DOUBLE_RUN }}
+          github-token: ${{ github.token }}
+          path: /tmp/double
+
       - name: Install Godot ${{ env.GODOT_VERSION }}
         run: |
+          if [ "$DOUBLE" = 1 ]; then
+            find /tmp/double -type f
+            sudo install -m 755 /tmp/double/linux-editor-double/godot.linuxbsd.editor.double.x86_64 /usr/local/bin/godot
+            godot --headless --version
+            exit 0
+          fi
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
           curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
           unzip -q godot.zip
@@ -68,19 +93,26 @@ jobs:
       - name: Balance sim (bots, 20 simulated minutes, informational)
         run: tools/balance_sim.sh godot 1200 || true
 
-      - name: Package zips (official signed Godot runtime + game pack)
-        # The official Godot binaries are code-signed by the Godot project's
-        # publisher. Renamed to LightChasers, they load LightChasers.pck from
-        # the same folder, so friends never run an unsigned program of ours.
+      - name: Package zips (game pack + Godot runtime)
+        # Stock: the official Godot binaries are code-signed by the Godot
+        # project's publisher; renamed to LightChasers they load
+        # LightChasers.pck from the same folder. Double: our own release
+        # templates from DOUBLE_RUN (not code-signed: Windows SmartScreen may
+        # ask once). Every LAN peer must run the same build.
         run: |
-          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
           mkdir -p dist/LightChasers-windows dist/LightChasers-linux
           godot --headless --path . --export-pack "Windows" dist/LightChasers-windows/LightChasers.pck
           cp dist/LightChasers-windows/LightChasers.pck dist/LightChasers-linux/LightChasers.pck
-          curl -sSL -o win.zip "$base/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
-          unzip -q win.zip -d /tmp/win
-          cp /tmp/win/Godot_v${GODOT_VERSION}-stable_win64.exe dist/LightChasers-windows/LightChasers.exe
-          cp /usr/local/bin/godot dist/LightChasers-linux/LightChasers
+          if [ "$DOUBLE" = 1 ]; then
+            cp /tmp/double/windows-template-double/godot.windows.template_release.double.x86_64.exe dist/LightChasers-windows/LightChasers.exe
+            install -m 755 /tmp/double/linux-template-double/godot.linuxbsd.template_release.double.x86_64 dist/LightChasers-linux/LightChasers
+          else
+            base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+            curl -sSL -o win.zip "$base/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
+            unzip -q win.zip -d /tmp/win
+            cp /tmp/win/Godot_v${GODOT_VERSION}-stable_win64.exe dist/LightChasers-windows/LightChasers.exe
+            cp /usr/local/bin/godot dist/LightChasers-linux/LightChasers
+          fi
           cp tools/HOW_TO_PLAY.txt tools/Play.bat dist/LightChasers-windows/ && cp assets/LICENSES.md dist/LightChasers-windows/CREDITS.txt
           cp tools/HOW_TO_PLAY.txt dist/LightChasers-linux/ && cp assets/LICENSES.md dist/LightChasers-linux/CREDITS.txt
 
