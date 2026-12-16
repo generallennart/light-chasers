@@ -3564,10 +3564,14 @@ func _run_smoke_test() -> void:
 ## Built doors (Doorways, G 2026-12-09): walls between parts stop crew, air
 ## and fire; a door lets them through; a deck hatch is the only ladder; auto
 ## doors reach every room of every preset.
-## Dev clip (--shot-inside --shot-capture): you stand in the enemy ship's
-## cockpit beside its last crewman "Kade"; 2 s later you shoot him down
-## (pistol), then F takes the ship (CAPTURE_HOLD) and it flips to your team.
-func _dev_capture_clip(me: int) -> void:
+## Dev clips (--shot-inside --shot-capture[=MODE]), capture review r1:
+##   (none)      taker: you stand in the enemy cockpit by its last crewman
+##               Kade, shoot him (pistol), press F, take the ship.
+##   owner       owners: you fly your Vanguard; your teammate Kade in your
+##               Ranger is shot by the boarder Rook, who then takes it.
+##   fail        taker, but Kade comes back aboard 6 s into the take.
+##   fail-owner  owners' side of the same.
+func _dev_capture_clip(me: int, mode: String) -> void:
 	var en: Node = null
 	for id in _sorted_ship_ids():
 		if ships[id].team != crew[me].team and ships[id].alive and not ships[id].design.get("base", false):
@@ -3577,21 +3581,55 @@ func _dev_capture_clip(me: int) -> void:
 		push_warning("--shot-capture: no enemy ship")
 		return
 	en.velocity = Vector3.ZERO
+	var owner_side := mode.begins_with("owner") or mode == "fail-owner"
+	var my_team: int = crew[me].team
+	var foe_team: int = en.team
+	if owner_side:
+		# The Ranger is ours here; the boarder is theirs.
+		_ship_team.rpc(en.ship_id, my_team)
+		for id in ships:
+			if ships[id] != en and ships[id].team == my_team and crew[me].get("walk", 0) == id:
+				_put_in_seat(me, id, "helm")
 	var ht := Interior.seat_tile(en, "helm")
-	var mine := Interior.open_spot(en, ht, Interior.tile_center(ht))
-	var foe: Vector3 = Interior.tile_center(Interior.nearest_walkable(en, ht + Vector3i(2, 0, 0)))
+	var at_helm := Interior.open_spot(en, ht, Interior.tile_center(ht))
+	var beside: Vector3 = Interior.tile_center(Interior.nearest_walkable(en, ht + Vector3i(2, 0, 0)))
 	Net.players[9201] = "Kade"
 	crew[9201] = {"team": en.team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-	_put_on_foot(9201, en.ship_id, foe)
-	_put_on_foot(me, en.ship_id, mine)
+	_put_on_foot(9201, en.ship_id, beside)
+	if owner_side:
+		Net.players[9202] = "Rook"
+		crew[9202] = {"team": foe_team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		_put_on_foot(9202, en.ship_id, at_helm)
+	else:
+		_put_on_foot(me, en.ship_id, at_helm)
 	_sync_crew.rpc(crew)
-	# Five pistol hits (20 each) bring him down, then F at the cockpit.
+	# Five pistol hits (20 each) bring Kade down, then F at the cockpit.
+	var gap := Defs.PISTOL_COOLDOWN + 0.1
 	for k in 6:
-		get_tree().create_timer(2.0 + k * (Defs.PISTOL_COOLDOWN + 0.1)).timeout.connect(func():
+		get_tree().create_timer(2.0 + k * gap).timeout.connect(func():
 			if crew.has(9201) and crew[9201].get("dead", 0.0) <= 0.0:
-				_pistol_cd.erase(me)
-				shoot_crew(9201))
-	get_tree().create_timer(2.0 + 6 * (Defs.PISTOL_COOLDOWN + 0.1) + 1.5).timeout.connect(func(): request_sit())
+				if owner_side:
+					crew[9201].hp -= Defs.PISTOL_DAMAGE
+					log_event("crew_shot", {"by": 9202, "target": 9201, "hp": crew[9201].hp})
+					if crew[9201].hp <= 0.0:
+						_kill(9201)
+					_sync_crew.rpc(crew)
+				else:
+					_pistol_cd.erase(me)
+					shoot_crew(9201))
+	var take_at := 2.0 + 6 * gap + 1.5
+	get_tree().create_timer(take_at).timeout.connect(func():
+		if owner_side:
+			_start_capture(9202, en)
+		else:
+			request_sit())
+	if mode.begins_with("fail"):
+		# Kade is back (a respawn, a teammate's pod) 6 s into the take.
+		get_tree().create_timer(take_at + 6.0).timeout.connect(func():
+			crew[9201].dead = 0.0
+			crew[9201].hp = Defs.CREW_HP
+			_put_on_foot(9201, en.ship_id, beside)
+			_sync_crew.rpc(crew))
 
 
 ## Capture route B guard (specs/capture-rules.md): no take while an owner
@@ -4413,8 +4451,12 @@ func _take_screenshots(prefix: String) -> void:
 							var fake := 9001 + k
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-					if "--shot-capture" in OS.get_cmdline_user_args():
-						_dev_capture_clip(me)
+					if Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--shot-capture")):
+						var cm := ""
+						for a9 in OS.get_cmdline_user_args():
+							if a9.begins_with("--shot-capture="):
+								cm = a9.trim_prefix("--shot-capture=")
+						_dev_capture_clip(me, cm)
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
