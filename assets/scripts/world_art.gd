@@ -526,7 +526,9 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 		var sc := lerpf(1.2, 14.0, pow(rng.randf(), 3.0))
 		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1)) * sc)
 		per[rng.randi() % 4][1].append(Transform3D(b, p * radius))
-	var mat := rock_material(Color("6a6159"))
+	# Lighter stone than loose rocks: a field must read lit from afar (galaxy:
+	# "faint and dark").
+	var mat := rock_material(Color("8c8072"))
 	for v in per:
 		var mm: MultiMesh = per[v][0]
 		var xs: Array = per[v][1]
@@ -549,8 +551,8 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 		m.shader = fb
 		m.set_shader_parameter("sheet", dust_tex)
 		m.set_shader_parameter("frame", rng.randf_range(0.35, 0.6))
-		m.set_shader_parameter("opacity", 0.16)
-		m.set_shader_parameter("tint", Vector3(0.75, 0.6, 0.45))
+		m.set_shader_parameter("opacity", 0.3)
+		m.set_shader_parameter("tint", Vector3(0.95, 0.76, 0.56))
 		m.set_shader_parameter("spin", rng.randf() * TAU)
 		m.set_shader_parameter("near_from", 20.0)
 		m.set_shader_parameter("near_to", 120.0)
@@ -566,7 +568,43 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 		d.position = p
 		d.scale = Vector3.ONE * dscale
 		root.add_child(d)
+	root.add_child(_field_glints(radius, rng, lobes, 300 if Quality.low() else 900))
 	return root
+
+
+static var _glint_mat: ShaderMaterial
+## Sunlit grit through the field's lobes (steady specks with a pixel floor):
+## from afar the ragged lobes show as glittering places, not empty sky.
+static func _field_glints(radius: float, rng: RandomNumberGenerator, lobes: Array, count: int) -> MultiMeshInstance3D:
+	if _glint_mat == null:
+		_glint_mat = ShaderMaterial.new()
+		_glint_mat.shader = load("res://assets/shaders/field_glint.gdshader")
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = q
+	mm.instance_count = count
+	for i in count:
+		var p: Vector3
+		if lobes.is_empty():
+			p = Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.28, 0.28), rng.randf_range(-1, 1)) * radius * 0.95
+		else:
+			var l: Dictionary = lobes[rng.randi() % lobes.size()]
+			var u := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			while u.length() > 1.0:
+				u = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			# Denser toward each lobe's edge band: the ragged outline shows.
+			u = u.normalized() * pow(u.length(), 0.6)
+			p = (l.c as Vector3) + (l.b as Basis) * (u * 0.9)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.6, 2.4)), p))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "FieldGlints"
+	mi.multimesh = mm
+	mi.material_override = _glint_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = radius
+	return mi
 
 
 ## One flying meteor (field bombardment): a sculpted rock, glowing hot on its
