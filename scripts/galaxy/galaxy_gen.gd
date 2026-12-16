@@ -1148,15 +1148,15 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary) ->
 	if s.type != "shattered" and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
-	var lo := inner_orbit(s) * 1.15
-	var hi := R * 0.8
-	for attempt in 20:
-		var w := rng.randf_range(0.06, 0.1) * R
+	var lo := inner_orbit(s) * 1.05
+	var hi := R * 0.95
+	for attempt in 30:
+		var w := rng.randf_range(0.04, 0.08) * R * (1.0 - attempt / 45.0)
 		var mid := rng.randf_range(lo + w, maxf(hi - w, lo + w + 1.0))
 		var ok := true
 		for pl in s.planets:
 			var d := Vector2((pl[0] as Vector3).x, (pl[0] as Vector3).z).length()
-			if absf(d - mid) < w + float(pl[1]) * 2.0 + 2000.0:
+			if absf(d - mid) < w + float(pl[1]) * 1.3 + 1000.0:
 				ok = false
 				break
 		for to in s.get("jumps", {}):
