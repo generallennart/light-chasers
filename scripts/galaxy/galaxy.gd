@@ -141,6 +141,16 @@ func system(i: int) -> Dictionary:
 func system_of(pos: Vector3) -> int:
 	if data.is_empty():
 		return 0
+	if Space.STACKED:
+		# Stacked systems share coordinates: a bare position names no
+		# system. Count the caller (galaxy test fails on any) and guess
+		# the viewed system so nothing crashes.
+		var st := get_stack()
+		var k: String = ("%s:%d" % [str(st[1].source).get_file(), st[1].line]) if st.size() > 1 else "?"
+		if not stack_guesses.has(k):
+			print("[space-local] system_of(position) in stacked space from ", k)
+		stack_guesses[k] = int(stack_guesses.get(k, 0)) + 1
+		return maxi(view_system, 0)
 	# Systems sit on a grid and differ in size: the one whose edge is
 	# nearest owns the point (inside a disc that is always its own system).
 	var best := 0
@@ -183,12 +193,13 @@ func place(ship: Node, sys: int, pos: Vector3) -> void:
 ## Stage-A audit (host): a ship whose system id disagrees with where it
 ## stands was moved past place(). Counted per reason; --galaxy-test fails
 ## on any. Interiors/stowed ships far below are skipped.
+var stack_guesses: Dictionary = {}   # "file:line" -> count (stacked: callers still asking by position)
 var system_mismatches: Dictionary = {}   # "name: had X at Y" -> count
 var _audit_t := 0.0
 
 func _audit_systems(delta: float) -> void:
 	_audit_t -= delta
-	if _audit_t > 0.0 or arena == null:
+	if _audit_t > 0.0 or arena == null or Space.STACKED:
 		return
 	_audit_t = 1.0
 	for sh in arena.ships.values():
@@ -858,8 +869,8 @@ func _announce_team(team: int, text: String) -> void:
 func sensor_range(s: Node) -> float:
 	var r := BASE_SENSOR_RANGE if s.design.get("base", false) else SENSOR_RANGE
 	if phenomena:
-		r *= phenomena.sensor_mult(s.global_position)
-		if phenomena.nebula_at(s.global_position) == "nebula_emission":
+		r *= phenomena.sensor_mult(s.global_position, ship_system(s))
+		if phenomena.nebula_at(s.global_position, ship_system(s)) == "nebula_emission":
 			r = minf(r, Phenomena.EMISSION_SIGHT)
 	return maxf(r, NEBULA_SENSOR)
 
@@ -874,14 +885,14 @@ func _update_contacts() -> void:
 			continue
 		var r := sensor_range(s)
 		for e in list:
-			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team]:
+			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team] or ship_system(e) != ship_system(s):
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
 			if system(ship_system(s)).has("tangle") and ship_system(e) == ship_system(s):
 				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
-			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position)):
+			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):
 				out[s.team].append(e.ship_id)
 	contacts = out
 	# A lock never reaches what your team can't sense: other systems are
@@ -946,7 +957,7 @@ func cruise_mult(ship: Node) -> float:
 	var now: float = arena._time
 	var last: float = ship.get_meta("pulse_seen", now)
 	ship.set_meta("pulse_seen", now)
-	var shadow: String = phenomena.shadow_why(ship.global_position) if phenomena else ""
+	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena else ""
 	if shadow != "":
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
@@ -1173,8 +1184,8 @@ var _meteor_t: Dictionary = {}     # ship_id -> seconds to the next rock
 
 
 ## The meteor field at a world position, or {}.
-func storm_at(pos: Vector3) -> Dictionary:
-	var st := system(system_of(pos))
+func storm_at(pos: Vector3, in_sys := -1) -> Dictionary:
+	var st := system(system_of(pos) if in_sys < 0 else in_sys)
 	var local: Vector3 = pos - st.offset
 	for f in st.get("storms", []):
 		if local.distance_to(f.pos) < f.radius:
@@ -1408,10 +1419,10 @@ func tangle_route(sys: int, a: int, b: int) -> int:
 ## Where to steer for a destination (bots, pirates, haulers): in tangled
 ## space the straight line means nothing, so a destination in another
 ## hollow becomes the throat that starts the shortest way there.
-func nav_local(pos: Vector3, dest: Vector3) -> Vector3:
+func nav_local(pos: Vector3, dest: Vector3, in_sys := -1) -> Vector3:
 	if data.is_empty():
 		return dest
-	var sys := system_of(pos)
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var s := system(sys)
 	if not s.has("tangle") or system_of(dest) != sys:
 		return dest
@@ -1742,12 +1753,12 @@ func hazard_volumes(sys: int) -> Array:
 ## crosses: {} when clear, else {"centre", "radius", "what", "t" (0..1 along
 ## the segment where it gets closest)}. Points already inside a volume
 ## report it too.
-func segment_hazard(a: Vector3, b: Vector3, margin := 300.0) -> Dictionary:
+func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Dictionary:
 	var best := {}
 	var best_t := INF
 	var ab := b - a
 	var len2 := maxf(ab.length_squared(), 0.001)
-	for h in hazard_volumes(system_of(a)):
+	for h in hazard_volumes(system_of(a) if in_sys < 0 else in_sys):
 		var c: Vector3 = h[0]
 		var r: float = float(h[1]) + margin
 		var t := clampf((c - a).dot(ab) / len2, 0.0, 1.0)
@@ -1761,8 +1772,8 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0) -> Dictionary:
 ## hazard: b itself when the line is clear, else a waypoint beside the first
 ## hazard on the side the line already passes (margin metres clear).
 ## Tangled space: nav_local already handles routing there.
-func safe_detour(a: Vector3, b: Vector3, margin := 400.0) -> Vector3:
-	var h := segment_hazard(a, b, margin)
+func safe_detour(a: Vector3, b: Vector3, margin := 400.0, in_sys := -1) -> Vector3:
+	var h := segment_hazard(a, b, margin, in_sys)
 	if h.is_empty():
 		return b
 	var c: Vector3 = h.centre
@@ -1785,14 +1796,14 @@ func safe_detour(a: Vector3, b: Vector3, margin := 400.0) -> Vector3:
 ## Cruise (systems.gd): is a world point inside a hazard volume (zones from
 ## hazard_volumes, passed in so callers sample cheaply) or a relativistic
 ## jet, with `margin` to spare? [what, way out (unit)] or [] when clear.
-func cruise_danger_at(p: Vector3, zones: Array, margin := 0.0) -> Array:
+func cruise_danger_at(p: Vector3, zones: Array, margin := 0.0, in_sys := -1) -> Array:
 	for z in zones:
 		var rel: Vector3 = p - z[0]
 		if rel.length() < float(z[1]) + margin:
 			return [z[2], rel.normalized() if rel.length() > 0.1 else Vector3.UP]
 	if phenomena == null:
 		return []
-	var s := system(system_of(p))
+	var s := system(system_of(p) if in_sys < 0 else in_sys)
 	if "jets" in phenomena.effects(s):
 		var local: Vector3 = p - s.offset
 		var d := local.length()
@@ -1894,7 +1905,7 @@ func emergency_allowed(ship: Node) -> String:
 		return "Nothing escapes this black hole's pull: no jump can open here"
 	if system(sys).links.is_empty():
 		return "No jump lanes here"
-	var well := gravity_well(ship.global_position)
+	var well := gravity_well(ship.global_position, ship_system(ship))
 	if well != "":
 		return "Too deep in %s's gravity for an emergency jump: get clear of it" % well
 	var t := tethered(ship)
@@ -1905,8 +1916,8 @@ func emergency_allowed(ship: Node) -> String:
 
 ## Gravity wells block emergency jumps: stars and planets only (not asteroid
 ## pockets, so fights near a farm can still end in a jump; vision caution).
-func gravity_well(pos: Vector3) -> String:
-	var sys := system_of(pos)
+func gravity_well(pos: Vector3, in_sys := -1) -> String:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var s := system(sys)
 	if s.has("tangle"):
 		return "folded space"

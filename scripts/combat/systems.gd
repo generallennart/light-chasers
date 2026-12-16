@@ -1192,7 +1192,7 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
 	var dt: float = s.get_physics_process_delta_time()
 	var spd: float = s.velocity.length()
-	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius)
+	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius, ph.ship_system(s))
 	if not here.is_empty():
 		# Inside: kill the inward motion and shove out.
 		var out_dir: Vector3 = here[1]
@@ -1206,10 +1206,10 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		return
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN)
-	var hit := _path_hit(ph, zones, s.global_position, dir, reach, s.radius)
+	var hit := _path_hit(ph, zones, s.global_position, dir, reach, s.radius, ph.ship_system(s))
 	if hit < 0.0:
 		return
-	var what: Array = ph.cruise_danger_at(s.global_position + dir * hit, zones, s.radius + 60.0)
+	var what: Array = ph.cruise_danger_at(s.global_position + dir * hit, zones, s.radius + 60.0, ph.ship_system(s))
 	var label: String = what[0] if not what.is_empty() else "danger"
 	# Nearest clear heading: rings of 15..90 degrees round the current one.
 	var side: Vector3 = dir.cross(Vector3.UP)
@@ -1223,7 +1223,7 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			var a := TAU * k / 8.0
 			var off: Vector3 = (side * cos(a) + up * sin(a) * 0.6).normalized()
 			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + off * sin(deg_to_rad(deg))).normalized()
-			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius) < 0.0:
+			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius, ph.ship_system(s)) < 0.0:
 				best = cand
 				break
 		if best != Vector3.ZERO:
@@ -1248,11 +1248,11 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 
 
 ## Distance along dir to the first dangerous point (sampled), or -1.
-static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: float, r: float) -> float:
+static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: float, r: float, sys := -1) -> float:
 	var n := 8
 	for i in range(1, n + 1):
 		var d := reach * i / n
-		if not ph.cruise_danger_at(from + dir * d, zones, r + 60.0).is_empty():
+		if not ph.cruise_danger_at(from + dir * d, zones, r + 60.0, sys).is_empty():
 			return d
 	return -1.0
 

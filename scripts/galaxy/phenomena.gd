@@ -211,9 +211,9 @@ func clock() -> float:
 
 
 ## Bodies near a world point (for arena.rocks_near: shots, collisions, bots).
-func bodies_near(pos: Vector3) -> Array:
+func bodies_near(pos: Vector3, in_sys := -1) -> Array:
 	var out: Array = []
-	var sys: int = galaxy.system_of(pos)
+	var sys: int = galaxy.system_of(pos) if in_sys < 0 else in_sys
 	if _vines_by_sys.has(sys):
 		var sd: Dictionary = galaxy.system(sys)
 		var h: int = galaxy.hollow_at(sys, pos - sd.offset)
@@ -478,14 +478,14 @@ func jet_dirs(s: Dictionary, frac := 0.0) -> Array:
 
 ## Pulse cruise may not climb here (mass shadow: near a star, planet,
 ## pocket, dust or a nebula's heart), as in No Man's Sky.
-func mass_shadow(pos: Vector3) -> bool:
-	return shadow_why(pos) != ""
+func mass_shadow(pos: Vector3, in_sys := -1) -> bool:
+	return shadow_why(pos, in_sys) != ""
 
 
 ## What holds pulse cruise back at `pos` ("" = open space): "folded space",
 ## "star", "world", "asteroid pocket" or a feature kind.
-func shadow_why(pos: Vector3) -> String:
-	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
+func shadow_why(pos: Vector3, in_sys := -1) -> String:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
 	if s.has("tangle"):
 		return "folded space"   # no pulse cruise (hollows are a few km)
 	var local: Vector3 = pos - s.offset
@@ -555,13 +555,13 @@ func time_scale(ship: Node) -> float:
 
 
 ## Sensor range at a ship (type rule, then nebulae it sits in).
-func sensor_mult(pos: Vector3) -> float:
-	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
+func sensor_mult(pos: Vector3, in_sys := -1) -> float:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
 	return float(ST.T[s.type].get("sensor", 1.0))
 
 
-func nebula_at(pos: Vector3) -> String:
-	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
+func nebula_at(pos: Vector3, in_sys := -1) -> String:
+	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
 	var local: Vector3 = pos - s.offset
 	for f in s.features:
 		if f.kind.begins_with("nebula_") and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
@@ -570,10 +570,11 @@ func nebula_at(pos: Vector3) -> String:
 
 
 ## Can a ship at `from` see one at `to`? (dark/emission nebula cover).
-func sight_limit(to: Vector3) -> float:
-	if galaxy.system(galaxy.system_of(to)).has("tangle"):
+func sight_limit(to: Vector3, in_sys := -1) -> float:
+	var sys: int = galaxy.system_of(to) if in_sys < 0 else in_sys
+	if galaxy.system(sys).has("tangle"):
 		return EMISSION_SIGHT   # the hollows' fog
-	match nebula_at(to):
+	match nebula_at(to, sys):
 		"nebula_dark":
 			return DARK_SIGHT
 		"nebula_emission":
@@ -1654,9 +1655,9 @@ func advance_shot(pos: Vector3, vel: Vector3, delta: float, in_sys := -1) -> Arr
 
 ## Can the local camera see a shot at `pos`? Not if it is past a black
 ## hole's horizon and the camera is outside that horizon (nothing gets out).
-func shot_visible(pos: Vector3) -> bool:
+func shot_visible(pos: Vector3, in_sys := -1) -> bool:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-	for h in holes_cached(galaxy.system_of(pos)):
+	for h in holes_cached(galaxy.system_of(pos) if in_sys < 0 else in_sys):
 		if h.white or h.get("solid", false):
 			continue
 		if pos.distance_to(h.pos) < float(h.horizon):

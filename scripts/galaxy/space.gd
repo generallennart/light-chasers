@@ -21,6 +21,12 @@ const BODY_CAP := 0.3        # a star's radius at most this share of its system'
 const PLANET_CAP := 0.6      # a world's radius at most this share of a compact body's / hole's
 const PLANET_CAP_STAR := 0.18  # ... and of an ordinary star's (vision: worlds clearly smaller)
 
+## SPACE-LOCAL stage B (specs/system-local-coords.md): every system's centre
+## at the origin; a position means something only with its system id.
+## --stack turns it on while the threads convert; it becomes the default
+## once every guard is green with it.
+static var STACKED: bool = "--stack" in OS.get_cmdline_user_args()
+
 ## --space-scale=N / --space-world=N override them (look comparisons).
 static var BODY: float = _read("--space-scale=", DEFAULT_BODY)
 static var WORLD: float = _read("--space-world=", DEFAULT_WORLD)
