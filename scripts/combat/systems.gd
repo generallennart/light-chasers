@@ -1299,6 +1299,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	if s.jump_charge > 0.0:
 		s.jump_charge = 0.0
 		s.jump_note = "JUMP CANCELLED"
+		s.set_meta("note_cancel_t", arena._time)
 		s.remove_meta("jump_emergency")
 		s.remove_meta("lone_warn")
 		return
@@ -1458,6 +1459,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		if s.jump_charge > 0.0:
 			s.jump_charge = 0.0
 			s.jump_note = "JUMP CANCELLED"
+			s.set_meta("note_cancel_t", arena._time)
 			s.remove_meta("lone_warn")
 			s.remove_meta("jump_emergency")
 		else:
@@ -1474,6 +1476,9 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 			else:
 				s.jump_note = why
 	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
+	# "JUMP CANCELLED" is news for 3 s, and never once a cruise starts.
+	if s.jump_note == "JUMP CANCELLED" and (s.cruise_state in [1, 2] or arena._time - float(s.get_meta("note_cancel_t", -100.0)) > 3.0):
+		s.jump_note = ""
 	if s.cruise:
 		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
 			s.jump_note = ""
