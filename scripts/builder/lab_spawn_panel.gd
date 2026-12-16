@@ -13,7 +13,7 @@ const TEAMS := [["Mine", "mine"], ["Enemy", "enemy"], ["Nobody", "nobody"]]
 const CREWS := [["Empty", "empty"], ["Bots, idle", "idle"], ["Bots, hostile", "hostile"]]
 const ACCENT := Color("8ccbff")
 const WARN := Color("f0e442")
-const BG := Color(0.035, 0.05, 0.085, 0.95)
+const BG := Color(0.035, 0.05, 0.085, 1.0)
 const KEY := KEY_F12
 
 var arena: Node
@@ -31,6 +31,7 @@ var team := "enemy"
 var crew := "hostile"
 var placing := false
 var _mouse_before := Input.MOUSE_MODE_CAPTURED
+var _last_pick := ""
 var spawned: Array = []        # ids this panel made (fallback removal)
 
 
@@ -90,15 +91,16 @@ func _build() -> void:
 	root.add_child(_open_btn)
 
 	_panel = PanelContainer.new()
-	_panel.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	_panel.anchor_left = 1.0
-	_panel.offset_left = -430
-	_panel.offset_right = -12
-	_panel.offset_top = 70
-	_panel.offset_bottom = -70
+	# Left, under the globe (vision r1: on the right it covered the target
+	# card, and full height cut off the bottom key hints).
+	_panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	_panel.offset_left = 12
+	_panel.offset_right = 12 + 400
+	_panel.offset_top = 395
+	_panel.offset_bottom = -40
 	root.add_child(_panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 5)
 	_panel.add_child(v)
 	var head := HBoxContainer.new()
 	v.add_child(head)
@@ -114,14 +116,14 @@ func _build() -> void:
 	head.add_child(x)
 	_list = ItemList.new()
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_list.custom_minimum_size = Vector2(0, 220)
+	_list.custom_minimum_size = Vector2(0, 140)
 	_list.item_selected.connect(func(_i): _show_note())
 	_list.item_activated.connect(func(_i): _begin_place())
 	v.add_child(_list)
 	_note = Label.new()
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.custom_minimum_size = Vector2(380, 54)
-	_note.add_theme_font_size_override("font_size", 13)
+	_note.custom_minimum_size = Vector2(370, 0)
+	_note.add_theme_font_size_override("font_size", 12)
 	_note.add_theme_color_override("font_color", Color(0.8, 0.86, 0.94))
 	v.add_child(_note)
 	_team_btns = _choice_row(v, "Whose side", TEAMS, func(k): team = k, team)
@@ -156,7 +158,7 @@ func _build() -> void:
 	v.add_child(rm)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(380, 0)
+	_status.custom_minimum_size = Vector2(370, 0)
 	_status.add_theme_font_size_override("font_size", 13)
 	_status.add_theme_color_override("font_color", ACCENT)
 	v.add_child(_status)
@@ -217,12 +219,17 @@ func _fill() -> void:
 		var cls := DesignLib.class_of(d.get("cells", []))
 		_list.add_item("%s   %s%s" % [n, cls, "" if DesignLib.is_preset(n) else "   (yours)"])
 	if not _names.is_empty():
-		_list.select(0)
+		var keep := _names.find(_last_pick)
+		_list.select(maxi(0, keep))
+		_list.ensure_current_is_visible.call_deferred()
 		_show_note()
 
 
 func _show_note() -> void:
 	var n := _picked()
+	if n != "":
+		_last_pick = n
+	_list.ensure_current_is_visible.call_deferred()
 	if n == "":
 		_note.text = ""
 		return
@@ -240,6 +247,7 @@ func toggle() -> void:
 		_end_place("Cancelled.")
 		return
 	_panel.visible = not _panel.visible
+	_open_btn.visible = not _panel.visible
 	if _panel.visible:
 		_mouse_before = Input.mouse_mode
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -393,10 +401,16 @@ func _self_test(arg: String) -> void:
 	if i >= 0:
 		_list.select(i)
 		_show_note()
+	await get_tree().process_frame
 	_count.value = 2
 	_spawn_ahead()
 	await get_tree().create_timer(1.5).timeout
-	var ok: bool = arena.ships.size() == before + 2 and i >= 0
+	# Count the spawned ships themselves: galaxy NPCs come and go meanwhile.
+	var made := 0
+	for sid in spawned:
+		if arena.ships.has(sid):
+			made += 1
+	var ok: bool = made == 2 and i >= 0
 	if parts.size() > 1:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(parts[1])
@@ -417,8 +431,13 @@ func _self_test(arg: String) -> void:
 		print("LAB SPAWN: a lab ship was queued for rebuild")
 	arena.lab_remove_spawned()
 	await get_tree().create_timer(0.5).timeout
-	if arena.ships.size() != before:
+	# Count lab ships only: galaxy NPCs come and go on their own meanwhile.
+	var left := 0
+	for sid in arena.ships:
+		if arena.ships[sid].has_meta("lab_crew"):
+			left += 1
+	if left != 0:
 		ok = false
-		print("LAB SPAWN: remove left %d ships (want %d)" % [arena.ships.size(), before])
+		print("LAB SPAWN: remove left %d lab ships (want 0)" % left)
 	print("LAB SPAWN %s: %d -> %d ships (%s)" % ["PASS" if ok else "FAIL", before, arena.ships.size(), _status.text])
 	get_tree().quit(0 if ok else 1)
