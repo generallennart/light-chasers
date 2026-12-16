@@ -15,7 +15,7 @@ extends Node3D
 ## PhenomenaArt.wormhole_tunnel(host), call set_ship(ship) once,
 ## echo_scenery(nodes) with what is around (again with the destination's
 ## nodes at the swap), and set_progress(p) every frame with p 0..1; it
-## frees itself at p = 1.
+## frees itself at p = 1. Call before_swap() just before the swap.
 ##   0.00-0.22  space folds in, echoes and copies grow in
 ##   0.22-0.80  inside the fold: falling inward, copies stream past
 ##   0.80-1.00  space unfolds round the destination
@@ -27,7 +27,8 @@ const SKY_R := 20000.0           # m: the fold sphere (far space only)
 const PASSERS := 5                # scenery copies in flight at once
 ## Echo spots, in the view: x/y as a fraction of the half-height at that
 ## depth, d = depth in camera-to-ship distances (3 = a third of your size).
-const ECHO_AT := [Vector3(-0.42, 0.22, 1.9), Vector3(0.5, -0.05, 2.9), Vector3(-0.05, 0.55, 4.4)]
+# Outside the centre third (|x| > 0.6), so your real ship always reads first.
+const ECHO_AT := [Vector3(-0.8, 0.25, 1.9), Vector3(0.82, -0.08, 2.9), Vector3(0.7, 0.58, 4.4)]
 
 var progress := 0.0
 var camera: Camera3D = null       # optional: force a camera (tools)
@@ -42,6 +43,8 @@ var _span := 20.0                 # m: the ship's length
 var _sources: Array = []          # [{meshes: Array, size: float}]
 var _passers: Array = []          # [{root, src, d, x, y, spin: Vector3, size}]
 var _rng := RandomNumberGenerator.new()
+var _old_t := -1.0                # time of the departure snapshot
+const SWAP_BLEND := 0.6           # s both skies show after the swap
 
 
 func _ready() -> void:
@@ -160,6 +163,20 @@ func set_progress(p: float) -> void:
 	progress = clampf(p, 0.0, 1.0)
 
 
+## Call right before swapping the system (sky, light): the departure view
+## is kept so copies of both skies show for a moment (no cut). Called by
+## itself at p 0.47 if galaxy does not.
+func before_swap() -> void:
+	var cam := _cam()
+	if cam == null or _old_t >= 0.0:
+		return
+	var img := cam.get_viewport().get_texture().get_image()
+	if img == null or img.is_empty():
+		return
+	_mat.set_shader_parameter("old_tex", ImageTexture.create_from_image(img))
+	_old_t = _t
+
+
 func _cam() -> Camera3D:
 	if camera and is_instance_valid(camera):
 		return camera
@@ -186,10 +203,22 @@ func _process(delta: float) -> void:
 	_sky.visible = fold > 0.001
 	_mat.set_shader_parameter("fold", fold)
 	_mat.set_shader_parameter("fall", _fall)
+	# Vision: leave normal space from the first second (ring a third wider
+	# in the first half), calmer for the arrival.
+	_mat.set_shader_parameter("RA", lerpf(0.61, 0.46, smoothstep(0.35, 0.55, p)))
 	_mat.set_shader_parameter("twist", 0.6 * (p - 0.5))
 	_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	# The way ahead drifts off the middle (no symmetry about the screen).
 	_mat.set_shader_parameter("centre", Vector2(0.5 + 0.16 * sin(_t * 0.37 + 1.0), 0.46 + 0.1 * cos(_t * 0.29)))
+	if p >= 0.47 and _old_t < 0.0:
+		before_swap()
+	var om := 0.0
+	if _old_t >= 0.0:
+		var since := _t - _old_t
+		# Hold the old sky until the swap has surely happened (galaxy swaps
+		# at 0.5), then let it go over SWAP_BLEND.
+		om = 1.0 - smoothstep(0.0, SWAP_BLEND, since - (0.0 if p >= 0.5 else 1e9))
+	_mat.set_shader_parameter("old_mix", om * fold)
 	if _echoes.is_empty() and ship != null and is_instance_valid(ship) and Engine.get_process_frames() % 10 == 0:
 		set_ship(ship)
 	var grow := smoothstep(0.2, 0.7, fold)
