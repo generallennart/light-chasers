@@ -898,19 +898,24 @@ func peek(deck: int) -> void:
 	show_up_to(_shown_to)
 
 
-func _ghost(n: Node, alpha: float, floor_alpha: float, all: bool) -> void:
+func _ghost(n: Node, alpha: float, floor_alpha: float, all: bool, in_machine: bool = false) -> void:
 	# GL Compatibility ignores GeometryInstance3D.transparency: swap in a
 	# see-through material instead and put the real one back afterwards.
+	# The deck above shows ONLY its machines as a faint x-ray; its floors,
+	# walls, pools, labels and props hide (they washed the view, vision r1).
+	var xray := all and alpha > 0.0
 	for ch in n.get_children():
-		if ch is Label3D:
-			if all and alpha > 0.0:
-				if not ch.has_meta("peek_vis"):
-					ch.set_meta("peek_vis", ch.visible)
-				ch.visible = false
-			elif ch.has_meta("peek_vis"):
-				ch.visible = bool(ch.get_meta("peek_vis"))
-				ch.remove_meta("peek_vis")
-		elif ch is MeshInstance3D:
+		var mach := in_machine or ch.is_in_group("interior_machine")
+		if ch is VisualInstance3D and not (ch is MeshInstance3D and mach):
+			var vi := ch as VisualInstance3D
+			if xray and not mach:
+				if not vi.has_meta("peek_vis"):
+					vi.set_meta("peek_vis", vi.visible)
+				vi.visible = false
+			elif vi.has_meta("peek_vis"):
+				vi.visible = bool(vi.get_meta("peek_vis"))
+				vi.remove_meta("peek_vis")
+		if ch is MeshInstance3D and (mach or not all):
 			var g := ch as MeshInstance3D
 			var a := alpha if all else (floor_alpha if g.is_in_group("interior_floor") else 0.0)
 			if a > 0.0:
@@ -920,7 +925,7 @@ func _ghost(n: Node, alpha: float, floor_alpha: float, all: bool) -> void:
 			elif g.has_meta("peek_mat"):
 				g.material_override = g.get_meta("peek_mat")
 				g.remove_meta("peek_mat")
-		_ghost(ch, alpha, floor_alpha, all)
+		_ghost(ch, alpha, floor_alpha, all, mach)
 
 
 var _ghost_mats: Dictionary = {}
@@ -930,11 +935,13 @@ func _ghost_mat(a: float, is_floor: bool) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		# Back faces culled + depth written: each box shows once, stacked
+		# shells no longer pile up into blue fog (vision r1).
+		m.cull_mode = BaseMaterial3D.CULL_BACK
 		m.no_depth_test = false
-		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
 		# A pale blue x-ray of the deck above; your own floor goes dim glass.
-		m.albedo_color = Color(0.55, 0.78, 1.0, (1.0 - a) * 0.4) if not is_floor else Color(0.3, 0.33, 0.38, 1.0 - a)
+		m.albedo_color = Color(0.55, 0.78, 1.0, (1.0 - a) * 0.45) if not is_floor else Color(0.3, 0.33, 0.38, 1.0 - a)
 		_ghost_mats[key] = m
 	return _ghost_mats[key]
 
@@ -1154,6 +1161,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var k := FloorPlan.SPOT / RoomArt.SPOT
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
+	node.add_to_group("interior_machine")   # what the deck x-ray shows
 	_add_solids(node, ship.cells[i].y)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
