@@ -239,7 +239,7 @@ func _draw_status(vs: Vector2) -> void:
 				if int(t) == team and Clarity.informed:
 					txt = "Your Core is safe in its vault"
 			"dropped":
-				txt = "%s CORE is loose in %s" % [tn, galaxy.system(galaxy.system_of(c.pos)).name]
+				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
 				var cs = arena.ships.get(c.carrier)
 				txt = "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
@@ -534,9 +534,9 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		# Your own Core always; a stolen Core is visible to everyone.
 		if int(t) != team and c.state == "home":
 			continue
-		if galaxy.system_of(c.pos) != sys_id:
+		if Galaxy.core_system(galaxy, c) != sys_id:
 			continue
-		var p: Vector2 = to_map.call(galaxy.local_of(c.pos))
+		var p: Vector2 = to_map.call((c.pos - galaxy.system(sys_id).offset))
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
 		draw_string(_font, p + Vector2(11, 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
 
@@ -800,7 +800,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var c: Dictionary = rules.cores[t]
 		if c.state == "broken" or (int(t) != team and c.state == "home"):
 			continue
-		var p: Vector2 = pos.call(galaxy.system(galaxy.system_of(c.pos)))
+		var p: Vector2 = pos.call(galaxy.system(Galaxy.core_system(galaxy, c)))
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)

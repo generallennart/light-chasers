@@ -165,6 +165,13 @@ func system_of(pos: Vector3) -> int:
 	return best
 
 
+## The system a Core (match_rules.cores[t]) is in: its synced "sys", or
+## (an old save without one) a guess from its position.
+static func core_system(galaxy: Node, c: Dictionary) -> int:
+	var sy := int(c.get("sys", -1))
+	return sy if sy >= 0 else galaxy.system_of(c.get("pos", Vector3.ZERO))
+
+
 func to_world(sys: int, local: Vector3) -> Vector3:
 	return system(sys).offset + local
 
