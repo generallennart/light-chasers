@@ -1195,7 +1195,7 @@ func _eva_entry() -> Dictionary:
 	var p = _eva_pos()
 	if p == null:
 		return {}
-	var ways: Array = Eva.entries(arena, _my().get("team", -1), p, Eva.ENTER_DIST)
+	var ways: Array = Eva.entries(arena, _my().get("team", -1), p, Eva.ENTER_DIST, arena.my_outside_system())
 	return {} if ways.is_empty() else ways[0]
 
 
@@ -1205,7 +1205,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var p = _eva_pos()
 	# Near a ship, the view and the keys turn WITH it (QA r6: a turning ship
 	# under autopilot made fixed-world input drift you away from the hatch).
-	var fs: Node = Eva.frame_ship(arena, p) if p != null else null
+	var fs: Node = Eva.frame_ship(arena, p, arena.my_outside_system()) if p != null else null
 	var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
 	var look: Basis = frame * Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
 	var up: Vector3 = frame.y
@@ -1247,13 +1247,13 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	elif not way.is_empty():
 		var foe: bool = way.ship.team != me.get("team", -1)
 		lines.append(Keybinds.fmt("{use}: %s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME) if foe and way.hatch else ("climb in, a horrible idea" if foe else "go in"), "hatch" if way.hatch else "hole", way.ship.display_name()]))
-	elif not Eva.wreck_near(at).is_empty():
+	elif not Eva.wreck_near(at, arena.my_outside_system()).is_empty():
 		var held: Dictionary = me.get("item", {})
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
 	else:
 		lines.append(Keybinds.fmt("WASD fly   {ladder_up}/{ladder_down} up/down   fly to a hatch or a wreck"))
 	# The way home: your nearest own hatch, distance and which way.
-	var home := Eva.entries(arena, me.get("team", -1), at, 400.0).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
+	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, arena.my_outside_system()).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
 	if not home.is_empty() and way.is_empty():
 		var to: Vector3 = (home[0].pos as Vector3) - at
 		var rel := _camera.global_basis.inverse() * to

@@ -385,6 +385,26 @@ func ships_near(sys: int, pos: Vector3, r: float) -> Array:
 	return out
 
 
+## Space-local: true when something in system `sys` is drawn on this peer
+## (always outside galaxy matches or for an unknown system).
+func in_view_system(sys: int) -> bool:
+	return galaxy == null or sys < 0 or sys == int(galaxy.view_system)
+
+
+## System of the local player while outside any ship (EVA suit or boarding
+## pod), or -1. Galaxy's view follows it (system_of(camera) means nothing
+## once systems share coordinates).
+func my_outside_system() -> int:
+	var me := multiplayer.get_unique_id()
+	var v = _eva_view.get(me)
+	if v != null and (v as Array).size() > 4:
+		return int(v[4])
+	var m = _pod_nodes.get(me)
+	if m != null and is_instance_valid(m):
+		return int(m.get_meta("sys", -1))
+	return -1
+
+
 ## True when two ships share a system (always true outside galaxy matches).
 func same_system(a: Node, b: Node) -> bool:
 	return galaxy == null or a.system == b.system
@@ -1167,7 +1187,7 @@ func _hurt_crew_inside(delta: float) -> void:
 			# kick outward (G: "they fly out or die"; the hit itself hurt).
 			var wp: Vector3 = vs.global_transform * (vs.interior.transform * (avatar_pos[peer][1] as Vector3)) if vs.interior else vs.global_transform * (avatar_pos[peer][1] as Vector3)
 			var out: Vector3 = (wp - vs.global_position).normalized()
-			eva_start(peer, wp + out * 1.5, vs.velocity + out * Eva.BLOWN_OUT_SPEED)
+			eva_start(peer, wp + out * 1.5, vs.velocity + out * Eva.BLOWN_OUT_SPEED, vs)
 			changed = true
 			continue
 		var dmg: float = Hazards.crew_damage(ships[c.walk], avatar_pos[peer][1], avatar_job(peer).get("kind", "") == "fire")
@@ -1210,8 +1230,10 @@ var _eva_clock := 0.0
 
 # --- Going outside (G: hatches, scrap, "fly out or die") -------------------------
 
-## Start floating outside at a world point (host).
-func eva_start(peer: int, pos: Vector3, vel: Vector3) -> void:
+## Start floating outside at a world point (host). `from` is the ship left
+## behind: the suit is in its system (space-local: systems share coordinates,
+## so a suit must never be seen, shot or let in from another system).
+func eva_start(peer: int, pos: Vector3, vel: Vector3, from: Node = null) -> void:
 	var c = crew.get(peer)
 	if c == null:
 		return
@@ -1220,7 +1242,10 @@ func eva_start(peer: int, pos: Vector3, vel: Vector3) -> void:
 	c.seat = ""
 	c["eva"] = true
 	avatar_pos.erase(peer)
-	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team}
+	var sys := -1
+	if galaxy:
+		sys = galaxy.ship_system(from) if from != null else galaxy.system_of(pos)
+	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team, "sys": sys}
 	log_event("eva_out", {"peer": peer})
 	_sync_crew.rpc(crew)
 
@@ -1241,7 +1266,7 @@ func eva_exit() -> void:
 	# E held while coming in must not throw you straight back out.
 	if _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
-	eva_start(peer, Eva.hatch_outside(s, k), s.velocity)
+	eva_start(peer, Eva.hatch_outside(s, k), s.velocity, s)
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -1263,7 +1288,7 @@ func eva_enter_as(peer: int) -> void:
 	var e = evas.get(peer)
 	if e == null:
 		return
-	var ways: Array = Eva.entries(self, e.team, e.pos, Eva.ENTER_DIST)
+	var ways: Array = Eva.entries(self, e.team, e.pos, Eva.ENTER_DIST, int(e.get("sys", -1)))
 	if ways.is_empty():
 		return
 	var w: Dictionary = ways[0]
@@ -1309,7 +1334,7 @@ func eva_take_scrap() -> void:
 	var c = crew.get(peer)
 	if e == null or c == null or Economy.current == null:
 		return
-	var w: Dictionary = Eva.wreck_near(e.pos)
+	var w: Dictionary = Eva.wreck_near(e.pos, int(e.get("sys", -1)))
 	if w.is_empty():
 		return
 	var pool: Dictionary = w.pool
@@ -1348,7 +1373,7 @@ func _broadcast_evas(delta: float) -> void:
 	var view := {}
 	for peer in evas:
 		var fz = evas[peer].get("forcing")
-		view[peer] = [evas[peer].pos, evas[peer].team, evas[peer].air, -1.0 if fz == null else float(fz.t) / float(fz.need)]
+		view[peer] = [evas[peer].pos, evas[peer].team, evas[peer].air, -1.0 if fz == null else float(fz.t) / float(fz.need), int(evas[peer].get("sys", -1))]
 	_eva_sync.rpc(view)
 
 
@@ -1372,6 +1397,8 @@ func _update_eva_nodes() -> void:
 			a = _make_avatar(peer, int(v[1]))
 			add_child(a)
 			_eva_nodes[peer] = a
+		# Space-local: only suits in the system this peer draws.
+		a.visible = in_view_system(int(v[4]) if v.size() > 4 else -1)
 		var to: Vector3 = v[0]
 		var d := to - a.position
 		a.position = a.position.lerp(to, 0.5) if d.length() < 6.0 else to
@@ -1505,7 +1532,8 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	home.set_meta("pod_ready_at", _time + Defs.POD_COOLDOWN)
 	var start: Vector3 = home.global_transform * home.cell_pos(bay) + dir * home.radius
 	_pods[peer] = {"pos": start, "vel": dir * Defs.POD_SPEED + home.velocity, "want": dir, "hp": Defs.POD_HP,
-		"team": c.team, "home": home.ship_id, "life": Defs.POD_FUEL_TIME}
+		"team": c.team, "home": home.ship_id, "life": Defs.POD_FUEL_TIME,
+		"sys": galaxy.ship_system(home) if galaxy else -1}
 	c.walk = 0
 	c.ship = 0
 	c.seat = ""
@@ -1515,11 +1543,11 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	# Everyone near sees it coming: the enemy crews get the alarm.
 	for id in ships:
 		var s = ships[id]
-		if s.team != c.team and s.alive and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
+		if s.team != c.team and s.alive and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
 			_warn_team(s.team, "ALARM", "BOARDING POD incoming!")
 			break
 	_sync_crew.rpc(crew)
-	_pod_visual.rpc(peer, start, c.team, true)
+	_pod_visual.rpc(peer, start, c.team, true, int(_pods[peer].sys))
 
 
 ## Steerable pods (G): they fly where they were fired, the boarder turns them
@@ -1541,7 +1569,7 @@ func _step_pods(delta: float) -> void:
 		var best := INF
 		for id in ships:
 			var s = ships[id]
-			if s.team == p.team or not s.alive:
+			if s.team == p.team or not s.alive or not _shot_in(p, s):
 				continue
 			var to: Vector3 = s.global_position - p.pos
 			var d := to.length()
@@ -1566,7 +1594,7 @@ func _step_pods(delta: float) -> void:
 			continue
 		for id in ships:
 			var t = ships[id]
-			if t.team == p.team or not t.alive or id == p.home:
+			if t.team == p.team or not t.alive or id == p.home or not _shot_in(p, t):
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
 			if closest.distance_to(t.global_position) > t.shield_radius():
@@ -1595,7 +1623,7 @@ func _step_pods(delta: float) -> void:
 
 func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
 	_pods.erase(peer)
-	_pod_visual.rpc(peer, p.pos, p.team, false)
+	_pod_visual.rpc(peer, p.pos, p.team, false, int(p.get("sys", -1)))
 	_explode.rpc(p.pos, 1.5)
 	log_event("pod_lost", {"peer": peer, "why": why})
 	var c = crew.get(peer)
@@ -1607,7 +1635,7 @@ func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
 
 func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	_pods.erase(peer)
-	_pod_visual.rpc(peer, p.pos, p.team, false)
+	_pod_visual.rpc(peer, p.pos, p.team, false, int(p.get("sys", -1)))
 	var dir_local: Vector3 = t.global_basis.inverse() * (p.pos - t.global_position)
 	var tile := Interior.edge_tile(t, dir_local)
 	if p.has("cell"):
@@ -1630,7 +1658,7 @@ func _hit_fx_pod(pos: Vector3) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
+func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool, sys: int = -1) -> void:
 	if _pod_nodes.has(peer):
 		_pod_nodes[peer].queue_free()
 		_pod_nodes.erase(peer)
@@ -1649,6 +1677,8 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
 	mat.emission_energy_multiplier = 2.5
 	m.material_override = mat
 	m.position = pos
+	m.set_meta("sys", sys)
+	m.visible = in_view_system(sys)
 	if peer == multiplayer.get_unique_id():
 		_fx_root.add_child(m)   # your own pod: no name tag over your course
 		_pod_nodes[peer] = m
@@ -1671,6 +1701,7 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
 func _pod_pos(peer: int, pos: Vector3) -> void:
 	var m = _pod_nodes.get(peer)
 	if m:
+		m.visible = in_view_system(int(m.get_meta("sys", -1)))
 		if m.position.distance_to(pos) > 0.1:
 			m.look_at(pos, Vector3.UP)
 			m.rotate_object_local(Vector3.RIGHT, PI / 2)
@@ -3913,7 +3944,7 @@ func _run_crew_test() -> void:
 				break
 		if ek != null:
 			enemy.doors[ek] = Interior.DOOR_CLOSED
-			eva_start(1, Eva.hatch_outside(enemy, ek), enemy.velocity)
+			eva_start(1, Eva.hatch_outside(enemy, ek), enemy.velocity, enemy)
 			eva_enter()
 			if crew[1].walk == enemy.ship_id:
 				fails.append("an enemy hatch lets you in at once (G: long forced entry)")
@@ -4174,7 +4205,7 @@ func _take_screenshots(prefix: String) -> void:
 							if en9.team != sh.team and en9.alive:
 								for k9 in en9.doors:
 									if Interior.is_hatch(k9):
-										eva_start(me, Eva.hatch_outside(en9, k9), en9.velocity)
+										eva_start(me, Eva.hatch_outside(en9, k9), en9.velocity, en9)
 										eva_enter_as(me)
 										break
 								break
@@ -4182,7 +4213,7 @@ func _take_screenshots(prefix: String) -> void:
 					if "--shot-eva" in OS.get_cmdline_user_args():
 						for k5 in sh.doors:
 							if Interior.is_hatch(k5):
-								eva_start(me, Eva.hatch_outside(sh, k5) + Vector3(0, 0.5, 0), sh.velocity)
+								eva_start(me, Eva.hatch_outside(sh, k5) + Vector3(0, 0.5, 0), sh.velocity, sh)
 								break
 					# --shot-sever: every corridor cell destroyed (cut-off view).
 					if "--shot-sever" in OS.get_cmdline_user_args():
