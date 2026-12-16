@@ -33,6 +33,13 @@ static var _spark_mat: StandardMaterial3D
 static var _char_mats: Dictionary = {}
 
 
+## Loading-screen shader warm-up: draws one of every runtime material in
+## front of `camera` for a few frames (see FxWarm). await the returned
+## node's `done` signal.
+static func warm(parent: Node, camera: Camera3D = null, keep_frames := 4) -> Node:
+	return FxWarm.run(parent, camera, keep_frames)
+
+
 static func _headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
@@ -134,8 +141,8 @@ static var _shock_sphere: SphereMesh
 
 
 ## Blast wave: a sphere expanding to `radius` that bends the view behind its
-## rim (heat refraction) with a faint hot edge, plus camera shake for anyone
-## near (G 2026-12-10: ship deaths lacked oomph).
+## rim (heat refraction) with a faint hot edge, and a reported jolt (no
+## camera shake: G 2026-12-11).
 static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, shake_amount := 1.0) -> void:
 	if _headless() or parent == null:
 		return
@@ -169,16 +176,37 @@ static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, d
 	tw.tween_callback(m.queue_free)
 
 
-# --- camera shake -------------------------------------------------------------
+# --- camera shake and jolts ---------------------------------------------------
 ## All shake goes through CameraShake (scripts/combat/camera_shake.gd): one
 ## gate with a low ceiling, a pause between shakes and a player setting
-## (G v0.15: no unbearable shake, ever). Kept as a thin forwarder.
+## (G 2026-12-16: "some is fine", never frequent or heavy, can be turned off).
+## Every blast also REPORTS a jolt (where, how hard, how far it reaches) for
+## screen-edge cues and rumble, which work with the shake setting off too.
+static var last_jolt := {"pos": Vector3.ZERO, "amount": 0.0, "reach": 0.0, "t": -100.0}
+
+
 static func shake(pos: Vector3, amount: float, radius := 10.0, why := "blast") -> void:
+	jolt(pos, amount, radius)
 	CameraShake.request(pos, amount, radius, why)
 
 
 static func shake_offset(cam_pos: Vector3, delta: float) -> Vector3:
 	return CameraShake.offset(cam_pos, delta)
+
+
+static func jolt(pos: Vector3, amount: float, radius := 10.0) -> void:
+	last_jolt = {"pos": pos, "amount": clampf(amount, 0.0, 1.5), "reach": maxf(radius * 4.0, 20.0),
+		"t": Time.get_ticks_msec() / 1000.0}
+
+
+## A blast's strength felt at pos (0..1), fading over `fade` s: for screen-edge
+## cues and rumble, never for moving a camera.
+static func jolt_at(pos: Vector3, fade := 0.6) -> float:
+	var age: float = Time.get_ticks_msec() / 1000.0 - float(last_jolt.t)
+	if age > fade:
+		return 0.0
+	var fall := clampf(1.0 - pos.distance_to(last_jolt.pos) / (float(last_jolt.reach) * 3.0), 0.0, 1.0)
+	return float(last_jolt.amount) * fall * (1.0 - age / fade)
 
 
 ## A burst of hot sparks flying out from pos.

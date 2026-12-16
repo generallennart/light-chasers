@@ -1575,6 +1575,15 @@ static func anomaly_fog(parent: Node, tint: Color, density := 0.0007) -> void:
 ## "rect": Rect2}, or {} where the root viewport draws the world (tools).
 static var _split_ref: WeakRef = null
 static var _split_retry := 0
+## Wormhole transit around the game's camera (galaxy times it): add the
+## returned node, call set_progress(0..1) each frame; it frees itself at 1.
+static func wormhole_tunnel(host: Node) -> WormholeTunnel:
+	var w := WormholeTunnel.new()
+	w.name = "WormholeTunnel"
+	host.add_child(w)
+	return w
+
+
 static func main_view(node: Node) -> Dictionary:
 	var sv: Node = _split_ref.get_ref() if _split_ref else null
 	if sv == null or not is_instance_valid(sv) or not sv.is_inside_tree():
