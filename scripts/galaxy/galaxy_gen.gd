@@ -542,7 +542,7 @@ static func star_of(s: Dictionary) -> Dictionary:
 		# you. The corona and heat band keep their old depth in metres above
 		# a surface that grew Space.body times.
 		kill = r + r0 * maxf(float(b.kill) - 1.0, 0.0)
-		heat = maxf(r + r0 * maxf(float(b.heat) - 1.0, 0.0), kill)
+		heat = maxf(maxf(r + r0 * maxf(float(b.heat) - 1.0, 0.0), minf(r * Space.HEAT_REACH, r + radius_of(s) * 0.12)), kill)
 	elif str(b.kind) in ["hole", "white_hole"]:
 		# The horizon is the body and grows; the disc's heat band keeps its
 		# old depth in metres beyond it.
@@ -600,11 +600,11 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			break
 		var pd: Dictionary = ST.PLANETS[kind]
 		var pr := minf(rng.randf_range(pd.r[0], pd.r[1]) * Space.planet(str(s.type)), _planet_cap(s, pd.r[1]))
-		var lo := reach + pr + 2000.0
+		var lo := maxf(reach + pr + 2000.0, inner_orbit(s) + pr)
 		var hi := PLANET_MAX_R * _k(s) - pr
 		if lo >= hi:
 			pr = minf(maxf(float(pd.r[0]) * Space.planet(str(s.type)), hi - reach - 2000.0) * 0.8, _planet_cap(s, pd.r[1]))
-			lo = reach + pr + 2000.0
+			lo = maxf(reach + pr + 2000.0, inner_orbit(s) + pr)
 			hi = PLANET_MAX_R * _k(s) - pr
 			if lo >= hi:
 				continue
@@ -813,17 +813,17 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 	var f := {"kind": kind}
 	match kind:
 		"nebula_emission", "nebula_dark", "nebula_ion":
-			f.radius = rng.randf_range(1500.0, 2800.0)
+			f.radius = rng.randf_range(1500.0, 2800.0) * Space.CLOUD
 			f.pos = _free_point(s, rng, reach + f.radius * 0.5, 16000.0 * _k(s), 0.0, 0.7)
 		"dust":
-			f.radius = rng.randf_range(1200.0, 2400.0)
+			f.radius = rng.randf_range(1200.0, 2400.0) * Space.CLOUD
 			f.pos = _free_point(s, rng, reach + 1000.0, 16000.0 * _k(s), 200.0, 0.8)
 		"radiation":
-			f.radius = rng.randf_range(800.0, 1500.0)
+			f.radius = rng.randf_range(800.0, 1500.0) * Space.CLOUD
 			f.pos = _free_point(s, rng, reach + 1000.0, 16000.0 * _k(s), 400.0, 0.8)
 		"ion_storm":
 			# A storm cell drifting on a slow circle around the star.
-			f.radius = rng.randf_range(1000.0, 1800.0)
+			f.radius = rng.randf_range(1000.0, 1800.0) * Space.CLOUD
 			f.orbit = rng.randf_range(maxf(reach + 2500.0, 5000.0), 15000.0 * _k(s))
 			f.phase = rng.randf() * TAU
 			f.w = rng.randf_range(4.0, 9.0) / f.orbit * (1.0 if rng.randf() < 0.5 else -1.0)
@@ -1126,7 +1126,16 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 ## How far out a home Outpost sits: OUTPOST_RADIUS, or further out when a
 ## big star's heat reaches past it (red giants, carbon stars, TZOs).
 static func outpost_r(s: Dictionary) -> float:
-	return minf(maxf(OUTPOST_RADIUS, star_reach(s) + 3000.0), radius_of(s) * 0.75)
+	return minf(maxf(maxf(OUTPOST_RADIUS, star_reach(s) + 3000.0), inner_orbit(s)), radius_of(s) * 0.75)
+
+
+## Nothing settles nearer the centre than this (Space.INNER_ORBIT star
+## radii, plus a binary's orbit): the star never fills the view from a world.
+static func inner_orbit(s: Dictionary) -> float:
+	var st := star_of(s)
+	if not st.kind in ["star", "gas"]:
+		return 0.0
+	return minf(float(st.r) * Space.INNER_ORBIT + float(st.binary), radius_of(s) * 0.4)
 
 
 ## Outposts: one per home team, at outpost_r next to the home field.

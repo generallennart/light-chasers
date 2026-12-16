@@ -62,6 +62,9 @@ func _physics_process(_d: float) -> void:
 				s._arc_delay[a] = 5.0   # no regeneration either
 
 
+var _bench_sys := -1   # the system under test (space-local: spawns name it)
+
+
 func _ok(s) -> bool:
 	return s != null and is_instance_valid(s) and s.alive
 
@@ -83,8 +86,8 @@ func _wait(secs: float) -> void:
 		await get_tree().physics_frame
 
 
-func _spawn(design: String, pos: Vector3, park := true) -> Node:
-	var id: int = arena.spawn_ship_at(1, design, DesignLib.get_design(design), pos, 0.0)
+func _spawn(design: String, pos: Vector3, park := true, sys := -1) -> Node:
+	var id: int = arena.spawn_ship_at(1, design, DesignLib.get_design(design), pos, 0.0, sys if sys >= 0 else _bench_sys)
 	for k in 40:
 		await get_tree().physics_frame
 		if arena.ships.has(id):
@@ -190,6 +193,7 @@ func _run() -> void:
 			sys = s.id
 			break
 	var sy: Dictionary = galaxy.system(sys)
+	_bench_sys = sys
 	print("VARIETY BENCH system %s: %s (%s) planets %s features %s" % [sy.name, sy.type, ST.T[sy.type].name,
 		sy.planets.map(func(p): return p[3]), sy.features.map(func(f): return f.kind)])
 	var st := Gen.star_of(sy)
@@ -317,6 +321,54 @@ func _run() -> void:
 		_check("gas", _hp(shallow) < 100 and _hp(shallow) > 0 and _hp(deep) == 0, "gas giant r %d m, 20 s: 30%% deep %d%%, past full depth %d%%" % [int(gas_r), _hp(shallow), _hp(deep)])
 		_gone(shallow)
 		_gone(deep)
+
+	# Space-big (vision): crossings take tens of seconds. A Lancer flown like a
+	# bot (cruise on long legs, hazard detours) from the arrival point to the
+	# nearest place, from there to the next place, and gate to gate.
+	if _want("crossings") and sy.links.size() >= 1 and not sy.has("tangle"):
+		var to0: int = sy.links[0]
+		var gate0: Vector3 = galaxy.jump_point(sy.id, to0)
+		var inward: Vector3 = (sy.offset - gate0).normalized()
+		var arrive: Vector3 = gate0 + inward * Galaxy.JUMP_ARRIVE_IN
+		var places: Array = []
+		for pl in sy.planets:
+			var pp: Vector3 = sy.offset + GalaxyGen.planet_pos(pl, ph.clock())
+			places.append([pp + (arrive - pp).normalized() * (float(pl[1]) * 1.6 + 400.0), "world"])
+		for pk in sy.pockets:
+			places.append([sy.offset + (pk.pos as Vector3), "field"])
+		if sy.has("station"):
+			places.append([sy.offset + (sy.station as Vector3), "exchange"])
+		places.sort_custom(func(a, b): return arrive.distance_to(a[0]) < arrive.distance_to(b[0]))
+		var legs: Array = []
+		if not places.is_empty():
+			legs.append(["arrival -> nearest %s" % places[0][1], arrive, places[0][0]])
+			if places.size() > 1:
+				legs.append(["%s -> next %s" % [places[0][1], places[1][1]], places[0][0], places[1][0]])
+		if sy.links.size() >= 2:
+			var g1: Vector3 = galaxy.jump_point(sy.id, sy.links[1])
+			legs.append(["gate -> gate", arrive, g1 + (sy.offset - g1).normalized() * 300.0])
+		var out := []
+		var worst := 0.0
+		var best := INF
+		for lg in legs:
+			var s := await _spawn("Lancer", lg[1], false)
+			_shields_up(s)
+			_hold.erase(s.ship_id)
+			s.set_meta("steer_to", lg[2])
+			var t0: float = arena.match_rules.clock
+			var dist: float = (lg[1] as Vector3).distance_to(lg[2])
+			var nt := 0.0
+			while _ok(s) and s.global_position.distance_to(lg[2]) > 1500.0 and arena.match_rules.clock - t0 < 300.0:
+				await get_tree().physics_frame
+				if OS.has_environment("CROSS_DEBUG") and arena.match_rules.clock - t0 > nt:
+					nt += 5.0
+					print("  cross %s t %.0f d %.1f km v %.0f mult %.0f cruise %s shadow '%s' note '%s'" % [lg[0], arena.match_rules.clock - t0, s.global_position.distance_to(lg[2]) / 1000.0, s.velocity.length(), galaxy.cruise_mult(s), str(s.cruise), ph.shadow_why(s.global_position, sy.id), s.jump_note])
+			var took: float = arena.match_rules.clock - t0
+			out.append("%s %.0f km in %.0f s%s" % [lg[0], dist / 1000.0, took, "" if _ok(s) else " (DIED)"])
+			worst = maxf(worst, took if _ok(s) else 999.0)
+			best = minf(best, took)
+			_gone(s)
+		_check("crossings", not legs.is_empty() and worst < 100.0, "%s (radius %.0f km): %s" % [sy.type, Gen.radius_of(sy) / 1000.0, "; ".join(out)])
 
 	if _want("pulse") and open_local != Vector3.ZERO:
 		ph.bench_no_wind = true

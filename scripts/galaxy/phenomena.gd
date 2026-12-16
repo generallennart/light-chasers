@@ -498,9 +498,15 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 	var local: Vector3 = pos - s.offset
 	# Space scale: the shadow reaches as far past the (bigger) body as it
 	# did before, so open space between bodies still pulses.
-	var reach: float = Gen.star_reach(s)
-	if local.length() < reach + reach * 0.25 / maxf(body_k(s), 1.0) + 600.0:
-		return "star"
+	# Space-big: per star (a binary's pair no longer shadows the whole gap
+	# between and around them, which made gate-to-gate runs crawl).
+	for sp in stars(s):
+		var st0: Dictionary = sp[1]
+		var reach: float = maxf(float(st0.heat), float(st0.kill))
+		if st0.kind == "gas":
+			reach = float(st0.r) * 1.25
+		if pos.distance_to(sp[0]) < reach + reach * 0.25 / maxf(body_k(s), 1.0) + 600.0:
+			return "star"
 	var plk := maxf(Space.planet(str(s.type)), 1.0)
 	for p in s.planets:
 		if local.distance_to(p[0]) < float(p[1]) * (1.0 + 0.5 / plk) + 400.0:

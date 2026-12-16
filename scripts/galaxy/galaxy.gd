@@ -34,6 +34,12 @@ const BLACKHOLE_EDGE := 700.0       # past this a ship is lost (system_types: 18
 const PULSE_MULT := 40.0
 const PULSE_SPOOL := 3.0
 const PULSE_RAMP := 4.0             # seconds from 8x to 40x after the spool
+## Space-big: on long open legs (gate to gate) the pulse keeps climbing to
+## LONG_MULT after LONG_DELAY s more of open space, over LONG_RAMP s. Any
+## mass shadow drops it back like the pulse, so arrivals stay readable.
+const LONG_MULT := 110.0
+const LONG_DELAY := 4.0
+const LONG_RAMP := 6.0
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
 const WORM_TRANSIT := 6.5            # s: the transit (G v0.15, vision 5-8 s); the ship is moved halfway
 const PULSAR_PERIOD := 40.0         # seconds per sweep
@@ -1006,6 +1012,9 @@ func cruise_mult(ship: Node) -> float:
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k)
+	var k2 := clampf((pt - PULSE_SPOOL - PULSE_RAMP - LONG_DELAY) / LONG_RAMP, 0.0, 1.0)
+	if k2 > 0.0:
+		m = lerpf(m, LONG_MULT, k2 * k2)
 	if phenomena and k > 0.0:
 		m *= phenomena.string_boost(ship)
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
@@ -1837,10 +1846,14 @@ func safe_detour(a: Vector3, b: Vector3, margin := 400.0, in_sys := -1) -> Vecto
 		side = ab.cross(Vector3.UP)
 		if side.length() < 1.0:
 			side = ab.cross(Vector3.RIGHT)
-	var way: Vector3 = c + side.normalized() * r * 1.15
+	# Space-big: round a star wide enough to stay outside its mass shadow
+	# (Phenomena.shadow_why), so pulse cruise keeps running on the way round
+	# instead of crawling along the shadow's edge.
+	var ring := 1.3 if str(h.what).contains("star") or str(h.what).contains("sun") else 1.15
+	var way: Vector3 = c + side.normalized() * r * ring
 	# Already inside it: head straight out first.
 	if a.distance_to(c) < r:
-		way = c + (a - c).normalized() * r * 1.15
+		way = c + (a - c).normalized() * r * ring
 	return way
 
 

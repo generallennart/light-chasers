@@ -15,8 +15,17 @@ class_name Space
 ## hollows, combat and sight ranges, the 850 m jump arrival, the Outpost.
 
 const DEFAULT_BODY := 10.0
-const DEFAULT_WORLD := 1.5
-const PLANET := 3.0
+const DEFAULT_WORLD := 4.5   # space-big step 1 (G "systems too small"): 3x the v0.15 1.5
+const PLANET := 4.0          # worlds a third bigger again (were 3)
+## Space-big (vision 2026-12-16): no world, Outpost or gate sits so close
+## that its star fills the view. Nothing orbits nearer than INNER_ORBIT star
+## radii from the centre (the star then spans at most ~29 degrees).
+const INNER_ORBIT := 4.0
+## A star's heat starts this many radii from its centre (a sun big enough
+## to fill the screen already burns) and ramps toward the corona.
+const HEAT_REACH := 1.8
+## Clouds (nebulae, dust, radiation, ion storms) grow with space, gently.
+const CLOUD := 1.6
 const BODY_CAP := 0.3        # a star's radius at most this share of its system's
 const PLANET_CAP := 0.6      # a world's radius at most this share of a compact body's / hole's
 const PLANET_CAP_STAR := 0.18  # ... and of an ordinary star's (vision: worlds clearly smaller)
