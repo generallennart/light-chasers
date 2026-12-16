@@ -306,10 +306,11 @@ func _build_ui() -> void:
 ## generates. Off = random (the baseline); also used by Test Lab galaxies.
 ## Settings: system_pick (bool), system_pick_types (type keys).
 var _pick_btn: Button
+var _pick_opt: OptionButton
 
 func _system_pick_row(opts: GridContainer) -> void:
 	var l := Label.new()
-	l.text = "System types:"
+	l.text = "System types (test):"
 	opts.add_child(l)
 	var row := HBoxContainer.new()
 	opts.add_child(row)
@@ -317,6 +318,7 @@ func _system_pick_row(opts: GridContainer) -> void:
 	for k in ["Random", "Pick (testing)"]:
 		o.add_item(k)
 	o.selected = 1 if bool(Net.settings.get("system_pick", false)) else 0
+	_pick_opt = o
 	o.tooltip_text = "Random: every galaxy rolls its own mix of systems (normal play).\nPick: only the system types you tick are generated, for testing."
 	row.add_child(o)
 	_pick_btn = Button.new()
