@@ -398,6 +398,9 @@ static func _keep_extremes_off_route(g: Dictionary, rng: RandomNumberGenerator, 
 			tries += 1
 		if ST.hostility(t) >= 4:
 			t = "common"
+		# Testing pick: tell the tester what was swapped (vision), so nobody
+		# hunts for a system that was never generated.
+		g["pick_swaps"] = g.get("pick_swaps", []) + [[str(g.systems[bad].type), t]]
 		g.systems[bad].type = t
 
 
