@@ -805,6 +805,7 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 	var o = hook_target(s, arena)
 	s.hook_on = ""
 	s.hook_mod = -1
+	s.hook_strain = 0.0
 	if o and why != "let go":
 		_label_to_crew(arena, o, "HOOK GONE: " + why)
 
@@ -941,7 +942,7 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 	# A held ship may boost against the line (vision 2026-12-16: never forbid,
 	# consequences follow through): it strains; a strong enough boost tears
 	# the harpoon out, hurting the bitten part and the launcher.
-	var strain: float = s.get_meta("hook_strain", 0.0)
+	var strain: float = s.hook_strain
 	var ratio := boost_pull(o) / hold_force(s)
 	# Strains while the line is near taut or the runner pulls away from it (a
 	# chaser that follows the runner keeps the line slack but still feels it).
@@ -950,9 +951,9 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 		strain += delta * (ratio - 1.0) * Defs.HOOK_TEAR_RATE
 	else:
 		strain = maxf(0.0, strain - delta * 0.5)
-	s.set_meta("hook_strain", strain)
+	s.hook_strain = strain
 	if strain >= 1.0:
-		s.set_meta("hook_strain", 0.0)
+		s.hook_strain = 0.0
 		o._hurt(k, Defs.HOOK_TEAR_DAMAGE, arena)
 		s._hurt(i, Defs.HOOK_TEAR_LAUNCHER_DAMAGE, arena)
 		hook_release(s, arena, "torn free")

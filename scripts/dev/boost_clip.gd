@@ -69,7 +69,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 	for k in n:
 		_ship.inputs["helm"] = helm
 		var held := ShipSystems.held_by(_ship, arena)
-		var strain: float = _hooker.get_meta("hook_strain", 0.0) if _hooker and is_instance_valid(_hooker) else 0.0
+		var strain: float = _hooker.hook_strain if _hooker and is_instance_valid(_hooker) else 0.0
 		if text != "":
 			_label.text = text + "   (%d m/s)" % int(_ship.velocity.length())
 		elif held != "":
