@@ -6,6 +6,15 @@ LIGHT CHASERS
    scenario (walk, repair, fight fires, power, fly, trade, jump, fight).
    Every way to play is a button in that menu, each with a short explanation.
 
+NEW IN v0.16 (flight and keys)
+- Steering is a stick: drag the mouse and the ship turns that way; the pull
+  eases off by itself, and moving the mouse back stops the turn. The small
+  ring on screen shows how hard you pull.
+- Flight keys: SHIFT (hold) = cruise (in a fight: boost), SPACE = every jump
+  (tap at a jump point; hold anywhere = emergency jump).
+  On foot: SPACE climbs a ladder up, C climbs down, F mans a station.
+  All of them can be changed in the key settings.
+
 NEW IN v0.15
 - Space is to scale: stars and black holes are now at least 10x bigger than
   ships. A warning card names any star, hole or planet you are closing on.
@@ -13,7 +22,8 @@ NEW IN v0.15
   ships breaking up in a wave; tighter lock-on framing and a gun view (Z).
 - Fights are closer (about 2 ship lengths). Losing bots flee. New grapple hook
   and tractor beam (Wasp, Vanguard), flak, knockback, reactor blasts.
-- EMERGENCY JUMP (J): hold still 25 s, then you jump out of the system.
+- EMERGENCY JUMP (hold SPACE): anywhere, hold SPACE for a moment; 25 s later
+  you jump out of the system (a hit on the jump drive or a tractor stops it).
 - Spare ships wait in your base hangar. Lost parts cannot be rebuilt in the
   middle of a fight (20 s of calm first).
 - Galaxy finds: derelicts, caches and half ships to salvage; survey contracts.
@@ -27,7 +37,7 @@ NEW IN v0.14
 - A varied galaxy: 35 kinds of system with danger levels 1-5 (stars, giants,
   black holes, white holes, pulsars, nebulae, jets, wormholes and more). A system
   stays unnamed until someone scouts it. Hazards really hurt; the cruise
-  autopilot (hold SPACE) steers round them.
+  autopilot (hold SHIFT) steers round them.
 - TANGLED SPACE: an anomalous system where space is not straight. Hollows wrap
   at their edges and throats link them no matter where they seem to point.
   Follow the gold-glowing throat and the BEACON / JUMP GATE markers to get out.
@@ -42,8 +52,10 @@ NEW IN v0.14
 
 NEW IN v0.13
 - Life inside, like FTL: F = man or leave the station you stand at (walk there,
-  no seat swapping), G = use (pick up / drop a battery, ammo, the Core, an
-  extinguisher), hold R = repair. E / C = ladder up / down.
+  no seat swapping), E = use (pick up / drop a battery, ammo, the Core, an
+  extinguisher, open a door or an outer hatch), hold R = repair.
+  SPACE / C = ladder up / down (outside in a suit: fly up / down).
+  All keys can be changed under CONTROLS in the menu.
 - Rooms show their machinery. Broken system, fire, hull breach and low air each
   look different. Air (O2) like FTL: breaches and open hatches vent rooms, the
   O2 generator refills them.
@@ -321,7 +333,8 @@ or Duel with Ionizer, Halberdier, Prism, Tug, Bomber, Firestarter, Hacker):
   Repair drone bay: puts out fires, seals breaches and mends parts by itself.
   Jump drive: the pilot presses Space at a jump point to charge a jump
     (10 s, 20 s under fire, everyone sees the ring). Away from jump points,
-    holding Space cruises when the galaxy allows it.
+    holding Shift cruises when the galaxy allows it (a short charge, then
+    the boost; let go and the ship slows back to normal speed).
 
 ECONOMY (on in every galaxy match; lobby "Economy: Off" or --no-economy
 switches it off; in test fights only in the scenario "Economy match"):

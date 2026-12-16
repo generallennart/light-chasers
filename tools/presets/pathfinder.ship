@@ -1,8 +1,8 @@
 name: Pathfinder
 const: PATHFINDER
 category: Scouting
-size: M
-note: Scout corvette: a scanner, two lasers and four thrusters. Job: find and track the enemy. Weakness: light hull.
+size: S
+note: Scout shuttle: a scanner, two lasers and four thrusters. Job: find and track the enemy. Weakness: light hull.
 deck 0:
 . TbLp^fLpTb. 
 . TbLpH LpTb. 

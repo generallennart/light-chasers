@@ -449,6 +449,13 @@ const JUMP_CHARGE_NO_FUEL := 60.0
 ## anywhere, clearly slower and dearer than a gate jump, easily stopped.
 ## Provisional knobs (vision D1-D3); Net.settings "emergency_jump" turns it off.
 const EMERGENCY_CHARGE := 25.0
+## Cruise (v0.15, G: Space spam gave endless speed): Shift held starts it.
+## CHARGE s of holding before the boost; after release the speed above the
+## ship's normal top bleeds off (BLEED of the excess per second, at least
+## BLEED_MIN m/s/s) and a new cruise starts from charging again.
+const CRUISE_CHARGE := 0.6
+const CRUISE_BLEED := 0.8
+const CRUISE_BLEED_MIN := 40.0
 const EMERGENCY_FUEL_MULT := 2
 const JUMP_FAKE_DISTANCE := 2000.0   # stand-in hop when no galaxy is loaded
 

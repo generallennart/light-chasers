@@ -1,8 +1,8 @@
 name: Tug
 const: TUG
 category: Test
-size: 
-note: Tractor tug: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes).
+size: S
+note: Tractor tug: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes). Runs fully with two aboard: the pilot and a gunner.
 deck 0:
 . G1G1G1. 
 . G1G1G1. 

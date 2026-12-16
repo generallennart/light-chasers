@@ -2,6 +2,7 @@ extends Node3D
 ## Dev picture of the door states (DoorArt) in a wall between two floors,
 ## seen from the crew camera's height:  -- --out=/tmp/doors.png [--old]
 ## --old draws today's doors (InteriorSkin frame + leaf) for before/after.
+## --four: closed / open / broken / locked at walking distance; --pale floors.
 const T := 2.0
 var out := "/tmp/doors.png"
 
@@ -27,10 +28,13 @@ func _ready() -> void:
 	var wm := StandardMaterial3D.new()
 	wm.vertex_color_use_as_albedo = true
 	wm.albedo_color = Color(0.32, 0.33, 0.36)
-	var states := [[DoorArt.OPEN, false, "open"], [DoorArt.CLOSED, false, "closed"], [DoorArt.BROKEN, false, "broken"], [DoorArt.CLOSED, true, "hatch"], [DoorArt.OPEN, true, "hatch open"]]
+	var states := [[DoorArt.OPEN, false, "open"], [DoorArt.CLOSED, false, "closed"], [DoorArt.CLOSED, false, "LOCKED", true], [DoorArt.BROKEN, false, "broken"], [DoorArt.CLOSED, true, "hatch"], [DoorArt.CLOSED, true, "hatch LOCKED", true], [DoorArt.OPEN, true, "hatch open"]]
+	if "--four" in OS.get_cmdline_user_args():
+		# The four inner-door looks side by side at walking distance.
+		states = [[DoorArt.CLOSED, false, "closed"], [DoorArt.OPEN, false, "open"], [DoorArt.BROKEN, false, "broken"], [DoorArt.CLOSED, false, "LOCKED (lockdown)", true]]
 	var opening := 1.3
 	for i in states.size():
-		var x := (i - 2) * T * 1.0
+		var x := (i - (states.size() - 1) / 2.0) * T * 1.0
 		for z in [-T / 2.0, T / 2.0]:
 			var f := MeshInstance3D.new()
 			f.mesh = InteriorSkin.floor_plates(T)
@@ -69,7 +73,7 @@ func _ready() -> void:
 			var d := DoorArt.make(opening, 1.5, st[1])
 			d.position = Vector3(x, 0, 0)
 			add_child(d)
-			DoorArt.set_state(d, st[0], 1.0)
+			DoorArt.set_state(d, st[0], 1.0, st.size() > 3 and st[3])
 		var l := Label3D.new()
 		l.text = st[2]
 		l.pixel_size = 0.006
@@ -80,6 +84,8 @@ func _ready() -> void:
 	cam.fov = 50.0
 	add_child(cam)
 	cam.position = Vector3(0, 9.0, 3.0) if "--top" in OS.get_cmdline_user_args() else Vector3(0, 7.0, 6.2)
+	if "--four" in OS.get_cmdline_user_args():
+		cam.position = Vector3(0, 4.6, 5.4)   # about the crew camera's height and reach
 	cam.look_at(Vector3(0, 0, 0.3))
 	cam.make_current()
 	for k in 6:

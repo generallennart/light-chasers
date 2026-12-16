@@ -40,6 +40,24 @@ static func here(s: Node) -> bool:
 	return sy == null or int(sy) < 0 or int(sy) == view_sys
 
 
+## The pilot room's one name on this ship, everywhere on the HUD (vision:
+## a Frigate's header, prompt, supply row and notices all say BRIDGE).
+static func brain_word(ship: Node) -> String:
+	if ship != null:
+		for b in ["command", "bridge"]:
+			if b in ship.types:
+				return ShipInterior.module_label(b)
+	return "COCKPIT"
+
+
+## 0..1: how deep the viewed ship is in a solar prominence (1 = inside the
+## tube, burning; eases to 0 within PROM_NEAR m outside). Set by body_warn
+## from the same tube test as the burn; art's screen-edge heat shimmer
+## reads it (the tube itself fades near the camera).
+static var prominence_in := 0.0
+const PROM_NEAR := 60.0
+
+
 static func in_sight(mine: Node, s: Node) -> bool:
 	if s.get("stowed") == true:
 		return false   # a spare in its Outpost's hangar (galaxy): not out in space
@@ -124,6 +142,12 @@ static func style_world_label(l: Label3D) -> void:
 	if l.outline_size < 8:
 		l.outline_size = 10
 		l.outline_modulate = Color(0, 0, 0, 0.85)
+	# Never cut by the body it names or washed out behind a nebula's glow
+	# (arrival stills: "GAS GIA", "HEAT B", faded ION NEBULA): drawn on top,
+	# the declutter keeps them off each other.
+	l.no_depth_test = true
+	l.render_priority = 10
+	l.outline_render_priority = 9
 ## Size of shots and hit effects in metres per "unit": ships grew 3x with
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0
@@ -188,6 +212,20 @@ static func under_hud(r: Rect2) -> bool:
 			if b.intersects(r):
 				return true
 	return false
+
+## under_hud, ignoring one rect (your own block from the last frame, so a
+## row that steps clear of the HUD does not keep stepping away from itself).
+static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
+	for b in hud_blocks:
+		if b.intersects(r):
+			return true
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		for b in _extra:
+			if b != skip and b.intersects(r):
+				return true
+	return false
+
+
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
 static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,

@@ -119,6 +119,10 @@ var air: Dictionary = {}
 var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
+## Doors shut by a control-room lockdown {Vector4i: true}: the same rules as
+## any shut door (crew pass, enemies break it), only drawn with a bolt so
+## everyone sees the lockdown. Synced inside door_bytes (+3).
+var locked_doors: Dictionary = {}
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -165,10 +169,18 @@ var stun: Dictionary = {}               # host: seat -> seconds without control
 var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
-var cruise := false                     # synced: Space held away from a jump point
+var jump_kind := 0                      # synced: what is charging (sound): 0 none, 1 gate jump, 2 emergency jump
+var cruise := false                     # synced: cruise boost is on (state 2)
+## synced: 0 off, 1 charging (key held, no boost yet), 2 on, 3 cooling
+## (released: speed above normal top bleeds off). systems.gd _step_cruise.
+var cruise_state := 0
+var cruise_cap := -1.0                  # host: <0 = no excess noted yet
+var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
+var normal_top := 0.0                   # host: top speed without cruise
 ## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
 ## each booster's burst left and rest time (part index -> seconds).
 var boosting := false
+var shift_boost := false                 # synced: Shift boosts now (a fight), not cruise
 var boost_t := {}
 var boost_cd := {}
 ## Synced 0..1: how much of the boosters' rest is left (1 = just burnt out),
@@ -602,11 +614,35 @@ func seat_full_charge(seat: String) -> float:
 	return low if any else 0.0
 
 
+## Synced in place of :position / :quaternion. The host sends the tick
+## transform (Smooth.tick_xf, never a drawn in-between); a client keeps the
+## arrival in net_p / net_q and Smooth draws the ship between arrivals.
+var net_p := Vector3.ZERO
+var net_q := Quaternion.IDENTITY
+var net_dirty := false
+var net_pos: Vector3:
+	get:
+		return Smooth.tick_xf(self).origin
+	set(v):
+		net_p = v
+		net_dirty = true
+		if not Smooth.on or not Smooth.has_trail(self):
+			position = v
+var net_quat: Quaternion:
+	get:
+		return Smooth.tick_xf(self).basis.get_rotation_quaternion()
+	set(v):
+		net_q = v
+		net_dirty = true
+		if not Smooth.on or not Smooth.has_trail(self):
+			quaternion = v
+
+
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":boosting", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":array_on", ":array_mod",
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -869,13 +905,14 @@ func simulate(delta: float, arena: Node) -> void:
 		var i: int = e[0]
 		if hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
 			thrust += e[1]
-	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
+	var smult: float = ShipSystems.speed_mult(self, arena)
+	var accel := thrust / mass * 6.0 * smult
 	# Cosmoteer: each thruster pushes one way. Forward acceleration comes from
 	# the thrusters pushing forward; other directions from theirs, never less
 	# than Defs.RCS_FLOOR of forward (manoeuvring jets).
 	var by_dir := thrust_by_dir()
 	var fwd: float = by_dir.get(Vector3i(0, 0, -1), 0.0)
-	var scale := 6.0 * ShipSystems.speed_mult(self, arena) / mass
+	var scale := 6.0 * smult / mass
 	_acc_dir.clear()
 	for d in DesignLib.FACING_DIRS.values():
 		var di := Vector3i(d)
@@ -920,6 +957,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if not has_meta("free_fall"):
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
+	_cruise_bleed(accel / smult if smult > 0.001 else accel, arena, delta)
 	position += velocity * delta
 	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
 	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
@@ -1127,9 +1165,8 @@ func can_boost() -> bool:
 
 
 func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
-	# dev_boost: clip tools hold boost from a real pilot seat until the
-	# controls branch wires Shift (flight-keys).
-	var want: bool = helm.get("boost", false) or bool(get_meta("dev_boost", false))
+	# dev_boost: clip tools hold boost from a real pilot seat.
+	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false)) or bool(get_meta("dev_boost", false))
 	var why := ""
 	if want:
 		why = ShipSystems.boost_blocked(self, arena)
@@ -1334,6 +1371,35 @@ var autopilot := {}
 var manned_seats := PackedStringArray()
 
 
+## After cruise ends, nothing kept a ship at cruise speed except slow damping,
+## so tapping cruise banked speed (G v0.15: "you can spam click space to gain
+## endless speed"). On release the speed above the normal top is noted as an
+## excess vector and only that is taken away over a few seconds. Speed gained
+## afterwards (a star's or hole's pull) is never braked: a pilot who lets go
+## beside a sun still falls in (vision, rule 3).
+func _cruise_bleed(base_accel: float, arena: Node, delta: float) -> void:
+	var env: float = float(arena.env_thrust_mult(self)) if arena.has_method("env_thrust_mult") else 1.0
+	normal_top = base_accel * env / Defs.DAMPING
+	if cruise_state == 2 or cruise_state == 0:
+		cruise_cap = -1.0
+		return
+	if cruise_cap < 0.0:
+		var sp := velocity.length()
+		_cruise_excess = velocity * (1.0 - normal_top / sp) if sp > normal_top else Vector3.ZERO
+		cruise_cap = 0.0
+	var ex := _cruise_excess.length()
+	if ex > 0.001:
+		var dir := _cruise_excess / ex
+		# Damping, a turn or a crash take some of it too: never more than
+		# what is still above the normal top along that way.
+		ex = minf(ex, maxf(velocity.dot(dir) - normal_top, 0.0))
+		var take := minf(ex, maxf(ex * Defs.CRUISE_BLEED, Defs.CRUISE_BLEED_MIN) * delta)
+		velocity -= dir * take
+		_cruise_excess = dir * (ex - take)
+	if _cruise_excess.length() <= 0.001 and cruise_state == 3:
+		cruise_state = 0
+
+
 ## Returns true when it handled both turning and movement (no plain damping).
 func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass: float, arena: Node) -> bool:
 	var lim := turn_limits(thrusters, mass)
@@ -1477,7 +1543,10 @@ func pack_interior() -> void:
 		air_bytes = a
 	var d := PackedByteArray()
 	for k in _Interior.door_edges(self):
-		d.append(doors.get(k, 0) + 1)
+		var st: int = doors.get(k, 0)
+		if st != 1 and locked_doors.has(k):
+			locked_doors.erase(k)   # opened or broken since: no longer locked
+		d.append(st + 1 + (3 if locked_doors.has(k) else 0))
 	if d != door_bytes:
 		door_bytes = d
 
@@ -1662,10 +1731,21 @@ func _unpack_air() -> void:
 
 func _unpack_doors() -> void:
 	var out := {}
+	var lk := {}
 	var edges: Array = _Interior.door_edges(self)
 	for n in mini(edges.size(), door_bytes.size()):
-		out[edges[n]] = door_bytes[n] - 1
+		var b: int = door_bytes[n]
+		if b >= 3:
+			lk[edges[n]] = true
+			b -= 3
+		out[edges[n]] = b - 1
 	doors = out
+	locked_doors = lk
+
+
+## True when door k is shut by a lockdown (drawn with a bolt).
+func door_locked(k: Vector4i) -> bool:
+	return locked_doors.has(k) and doors.get(k, 0) == 1
 
 
 func shield_radius() -> float:

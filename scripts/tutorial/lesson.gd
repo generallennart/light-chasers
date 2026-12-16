@@ -241,6 +241,10 @@ func steer_to(p: Vector3, seconds: float) -> void:
 
 
 ## One frame's worth of mouse toward a world point (for use inside until()).
+## Free flight is a stick (G v0.15): the drag sets how hard the ship turns
+## and eases off by itself, so this is a closed loop: each frame it moves the
+## mouse so the stick deflection matches the nose's error to the target
+## (controls' stick_toward), the way a player keeps nudging the mouse.
 func aim_step(p: Variant) -> void:
 	var s := my_ship()
 	if s == null or p == null:
@@ -248,12 +252,18 @@ func aim_step(p: Variant) -> void:
 	var d: Vector3 = ((p as Vector3) - s.global_position).normalized()
 	var want_yaw := atan2(-d.x, -d.z)
 	var want_pitch := asin(clampf(d.y, -1.0, 1.0))
-	var sens: float = ctl().AIM_SENS
-	var dx := wrapf(ctl()._head_yaw - want_yaw, -PI, PI) / sens
-	var dy: float = (ctl()._head_pitch - want_pitch) / sens
+	var c := ctl()
 	var e := InputEventMouseMotion.new()
-	e.relative = Vector2(clampf(dx, -40, 40), clampf(dy, -40, 40))
 	e.position = get_viewport().get_visible_rect().size / 2.0
+	if not c.has_method("stick_toward"):   # before the stick: the mouse sets the heading
+		var sens: float = c.AIM_SENS
+		e.relative = Vector2(clampf(wrapf(c._head_yaw - want_yaw, -PI, PI) / sens, -40, 40), clampf((c._head_pitch - want_pitch) / sens, -40, 40))
+		Input.parse_input_event(e)
+		return
+	var rel: Vector2 = c.stick_toward(s, p as Vector3)
+	if rel.length() < 0.5:
+		return
+	e.relative = rel.limit_length(120.0)
 	Input.parse_input_event(e)
 
 

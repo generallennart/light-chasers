@@ -15,7 +15,7 @@ class_name ShipSystems
 ##   CHARGES     explosive part: blows up when destroyed or when the pilot holds K.
 ##   RAMMING     ship-to-ship contact pushes apart and hurts the touching parts;
 ##               ram spikes deal 3x and take 0.2x.
-##   JUMP DRIVE  Space at a jump point charges a jump; elsewhere Space = cruise.
+##   JUMP DRIVE  Space (jump key) at a jump point charges a jump; Shift held = cruise.
 ##               The galaxy layer answers arena.jump_allowed / jump_fuel_ok /
 ##               on_jump / cruise_mult when it has them.
 ##
@@ -212,6 +212,7 @@ static func shield_min_frac(w: Dictionary) -> float:
 
 ## A projectile hit shield arc `arc` of ship s (after the normal shield damage).
 static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void:
+	mark_foe_hit(s, int(p.get("team", -1)))
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var gen: int = s.shield_mods[arc]
 	match w.get("effect", ""):
@@ -247,6 +248,7 @@ static func strange_erase(arena: Node, s: Node, at: Vector3) -> void:
 
 
 static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
+	mark_foe_hit(s, int(p.get("team", -1)))
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	match w.get("effect", ""):
@@ -499,6 +501,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 			entry = hsb[0].point
 			var layers: int = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
 			t.damage_shield(Defs.SHIELD_LAYER, arc)
+			mark_foe_hit(t, s.team)
 			arena._impact.rpc(entry, arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
 				minf(Defs.SHIELD_LAYER, Defs.SHIELD_LAYER * layers), t.shield_arc_hp[arc] <= 0.0)
 			if layers >= 2:
@@ -518,6 +521,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 			for m in done:
 				var before: float = t.hp[m]
 				t.damage_module(m, w.damage * mult, 0.0, arena)
+				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
 				arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, s.ship_id, s.team,
 					s.seat_of[i], t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0)
@@ -613,6 +617,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 		var t = hit[0]
 		end = hit[1]
 		if t.team != s.team or Gunnery.friendly_fire():
+			mark_foe_hit(t, s.team)
 			var bsb: Array = t.shield_blocks(muzzle, hit[1] + dir * (t.radius * 2.0 + 2.0))
 			var arc: int = bsb[0].arc if not bsb.is_empty() else -1
 			if arc >= 0 and t.raycast_module(hit[1], bsb[0].point) < 0:
@@ -883,10 +888,10 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 ## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
 	var now := Time.get_ticks_msec() / 1000.0
-	for t in s.hit_time:
-		if now - t < Defs.FIGHT_MEMORY:
-			return true
-	if now - s.shield_hit_time < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
+	# Only harm from a real foe counts: a rock bump, a fire aboard, a
+	# meteor field or a sun is no fight (tutorial: a scraped asteroid
+	# latched Shift to boost for the whole trip to the Exchange).
+	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
@@ -898,8 +903,39 @@ static func in_fight(s: Node, arena: Node) -> bool:
 ## Whether ship o counts as a foe for the fight test: another real team or
 ## pirates (8); never traders/farm haulers (9), nobody's ships (10: finds,
 ## lab "nobody" ships) or team-less wrecks.
+## A shot, beam, ram or boarder from a team we can fight lands on s.
+static func mark_foe_hit(s: Node, team: int) -> void:
+	if is_instance_valid(s) and team != s.team and team >= 0 and team != Haulers.TRADER_TEAM and team != Finds.TEAM:
+		s.set_meta("foe_hit_t", Time.get_ticks_msec() / 1000.0)
+
+
 static func fight_foe(s: Node, o: Node) -> bool:
 	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
+
+
+## Why a ship cannot boost right now (vision: say what is wrong, never
+## "no boosters" on a ship whose boost thrusters are only wrecked).
+static func no_boost_why(s: Node) -> String:
+	var thr_any := false
+	var thr_alive := false
+	var bst_any := false
+	var bst_alive := false
+	for i in s.types.size():
+		var fam: String = Defs.family(s.types[i])
+		var up: bool = s.hp[i] > 0.0 and not disabled(s, i)
+		if fam == "thruster" and float(Defs.MODULES[s.types[i]].get("boost", 0.0)) > 1.0:
+			thr_any = true
+			thr_alive = thr_alive or up
+		elif fam == "booster":
+			bst_any = true
+			bst_alive = bst_alive or up
+	if not thr_any and not bst_any:
+		return "this ship has no boosters"
+	if not thr_alive and not bst_alive:
+		return "boosters broken" if bst_any and not thr_any else "thrusters broken"
+	if bst_alive and not thr_alive:
+		return "boosters resting"
+	return "no power for the thrusters"
 
 
 ## The always-on Shift line for the helm (clarity/controls draw it).
@@ -909,7 +945,7 @@ static func shift_line(s: Node, arena: Node) -> String:
 	if s.cruise:
 		return "SHIFT: cruising - let go to stop; then SHIFT is BOOST (enemy near)"
 	if not s.can_boost():
-		return "SHIFT: no boost on this ship (needs boosters)" if not s.has_family("booster") else "SHIFT: boosters resting"
+		return "SHIFT: no boost, " + no_boost_why(s)
 	var why := boost_blocked(s, arena)
 	if why != "":
 		return "SHIFT: no boost, " + why
@@ -1134,6 +1170,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	a.set_meta("last_harm", "rammed " + b.display_name())
 	b.damage_module(ib, to_b, 1.5, arena)
 	a.damage_module(ia, to_a, 1.5, arena)
+	mark_foe_hit(b, a.team)
+	mark_foe_hit(a, b.team)
 	arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
 	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0)
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
@@ -1272,7 +1310,8 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.set_meta("ejump_seen", ej)
 	if s.jump_charge > 0.0:
 		s.jump_charge = 0.0
-		s.jump_note = "Jump cancelled"
+		s.jump_note = "JUMP CANCELLED"
+		s.set_meta("note_cancel_t", arena._time)
 		s.remove_meta("jump_emergency")
 		s.remove_meta("lone_warn")
 		return
@@ -1292,10 +1331,11 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
 	s.set_meta("jump_need", Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL))
 	s.jump_charge = 0.001
+	s.jump_kind = 2
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
-		arena._warn_team(s.team, "EMERGENCY JUMP", "Charging: %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
+		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
 
 
 ## Host, each tick while an emergency charge runs: false = it did not
@@ -1344,18 +1384,95 @@ static func can_jump_size(s: Node) -> String:
 	return ""
 
 
+## One cruise state (v0.15): off -> charging (held CRUISE_CHARGE s, no boost)
+## -> on (boost; galaxy.cruise_mult ramps the pulse) -> cooling on release
+## (CombatShip._cruise_bleed brings speed back to normal). Each new cruise
+## starts from charging with the pulse at zero, so taps bank nothing.
+## Does Shift boost (fight) rather than cruise? ONE rule for the key, the
+## cruise lock and the HUD: always in arenas without a galaxy (Skirmish,
+## Test Lab: cruise needs a galaxy); in a galaxy when weapons' in_fight
+## (enemy within FIGHT_RANGE, our hits/shots in FIGHT_MEMORY) or
+## galaxy.in_fight (a real foe detected within CRUISE_BLOCK_RANGE, hit in
+## 3 s) says so, plus FIGHT_LINGER s so the line does not flicker.
+const FIGHT_LINGER := 2.0
+static func _fight_why(s: Node, arena: Node) -> String:
+	var now := Time.get_ticks_msec() / 1000.0
+	var out := ""
+	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY: out += "foe_hit "
+	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY: out += "last_fire "
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and fight_foe(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+			out += "near:%s/t%d " % [o.display_name(), o.team]
+	var g = arena.get("galaxy")
+	if g and g.in_fight(s): out += "galaxy "
+	return out
+
+
+static func shift_fight(s: Node, arena: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null:
+		return true
+	var now := Time.get_ticks_msec() / 1000.0
+	if in_fight(s, arena) or (g.has_method("in_fight") and g.in_fight(s)):
+		s.set_meta("fight_until", now + FIGHT_LINGER)
+	return now < float(s.get_meta("fight_until", -1.0))
+
+
+## Shift's job is chosen when it goes down and kept until it is let go: a
+## fight that starts under a held Shift never silently turns a running
+## cruise into a boost (vision), nor a boost into a cruise when it ends.
+## That choice is also the CRUISE_FIGHT_LOCK: a cruise only starts from a
+## press made outside a fight.
+static func shift_boosts(s: Node, arena: Node, held: bool) -> bool:
+	if held and s.get_meta("shift_was_held", false):
+		return s.shift_boost
+	s.set_meta("shift_was_held", held)
+	return shift_fight(s, arena) if (Defs.CRUISE_FIGHT_LOCK or arena.get("galaxy") == null) else false
+
+
+static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void:
+	var st: int = s.cruise_state
+	# Cruise can't START inside a fight: shift_boosts latches Shift to boost
+	# then, so want stays false (one rule, Defs.CRUISE_FIGHT_LOCK).
+	if want:
+		if st == 0 or st == 3:
+			st = 1
+			s.set_meta("cruise_t", 0.0)
+		if st == 1:
+			var t: float = float(s.get_meta("cruise_t", 0.0)) + delta
+			s.set_meta("cruise_t", t)
+			if t >= Defs.CRUISE_CHARGE:
+				st = 2
+	elif st == 1 or st == 2:
+		st = 3
+		s.cruise_cap = -1.0
+	if st != 2:
+		s.set_meta("pulse_t", 0.0)   # galaxy.cruise_mult only runs while cruising
+	s.cruise_state = st
+	s.cruise = st == 2
+
+
 static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	if stunned(s, "helm"):
 		inp = {}
 	var press: int = inp.get("jump", s._jump_seen)
 	var held: bool = inp.get("cruise", false)
+	# One key, two jobs by situation (v0.15): Shift boosts in a fight and
+	# cruises outside one. combat_ship._step_boost reads shift_boost.
+	s.shift_boost = shift_boosts(s, arena, held)
+	if OS.get_environment("SHIFT_DEBUG") != "" and held and Engine.get_physics_frames() % 20 == 0:
+		print("[shift] ", s.display_name(), " boost=", s.shift_boost, " st=", s.cruise_state, " jc=", s.jump_charge, " why=", _fight_why(s, arena))
+	if s.shift_boost:
+		held = false
 	_step_emergency_press(s, inp, arena)
 	if press != s._jump_seen:
 		s._jump_seen = press
 		if s.jump_charge > 0.0:
 			s.jump_charge = 0.0
-			s.jump_note = "Jump cancelled"
+			s.jump_note = "JUMP CANCELLED"
+			s.set_meta("note_cancel_t", arena._time)
 			s.remove_meta("lone_warn")
 			s.remove_meta("jump_emergency")
 		else:
@@ -1366,17 +1483,18 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				why = can_jump_size(s)
 			if why == "":
 				s.jump_charge = 0.001
+				s.jump_kind = 1
 				s.set_meta("jump_need", Defs.JUMP_CHARGE if (not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)) else Defs.JUMP_CHARGE_NO_FUEL)
 				s.jump_note = ""
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
-	# Cruise can't START inside a fight; a cruise already running keeps going
-	# while the key stays held (never a silent switch under a held key).
-	var was: bool = s.cruise
-	s.cruise = held and s.jump_charge <= 0.0
-	if s.cruise and not was and Defs.CRUISE_FIGHT_LOCK and in_fight(s, arena):
-		s.cruise = false
+	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
+	if s.jump_charge <= 0.0 and s.jump_kind != 0:
+		s.jump_kind = 0   # cancelled, lost or jumped (sound)
+	# "JUMP CANCELLED" is news for 3 s, and never once a cruise starts.
+	if s.jump_note == "JUMP CANCELLED" and (s.cruise_state in [1, 2] or arena._time - float(s.get_meta("note_cancel_t", -100.0)) > 3.0):
+		s.jump_note = ""
 	if s.cruise:
 		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
 			s.jump_note = ""
@@ -1483,6 +1601,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 		Fx.JUMP_OUT, Fx.JUMP_IN:
 			arena._flash(data[0], Color(0.85, 0.8, 1.0, 0.7), data[1] * 1.6, 0.8)
 			arena._flash(data[0], Color(1, 1, 1, 0.9), data[1] * 0.6, 0.3)
+			if arena.has_method("_jump_fx_sound"):
+				arena._jump_fx_sound(kind == Fx.JUMP_OUT, data[0])
 		Fx.BLAST:
 			arena._flash(data[0], Color(1.0, 0.65, 0.25, 0.85), data[1], 0.7)
 			arena._flash(data[0], Color(1.0, 0.95, 0.8, 0.95), data[1] * 0.45, 0.3)

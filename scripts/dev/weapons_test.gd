@@ -579,6 +579,11 @@ static func arc_report(arena_node: Node) -> void:
 			problems.append("needs %d Command Points, its %d crew give %d: parts OFF at spawn" % [cp_cost, crew_n, cp_full])
 		elif cp_cost > cp_solo and not str(d.get("note", "")).contains("Command Points"):
 			problems.append("flown alone %d of %d Command Points: its note must say part of it stays off" % [cp_solo, cp_cost])
+		# Size tag must match the class the game shows (vision 2026-12-16).
+		var cls := DesignLib.class_of(d.cells)
+		var want: String = {"Shuttle": "S", "Corvette": "M"}.get(cls, "L")
+		if str(d.get("size", "")) != want:
+			problems.append("size tag %s but class %s (want %s)" % [d.get("size", ""), cls, want])
 		print("AUDIT %-14s CP %2d/%2d (pilot alone %2d, crew %d)" % [name, cp_cost, cp_full, cp_solo, crew_n])
 		print("AUDIT %-14s guns %2d  mean arc clear %3d%%  %s" % [name, n, roundi(100.0 * cover_sum / maxf(1.0, n)),
 			"OK" if problems.is_empty() else "FAIL: " + "; ".join(problems)])
@@ -641,15 +646,18 @@ func _boost_checks() -> void:
 	b.inputs["helm"] = {"cruise": true}
 	await _frames(3)
 	_check(not b.cruise, "cruise can't be started inside a fight")
+	b.inputs["helm"] = {}
+	await _frames(2)
+	# Shift's job is chosen when it goes down and kept while held
+	# (flight-keys latch): a fight starting under a held cruise key never
+	# swaps it for boost; the next press in the fight boosts.
 	b.set_meta("last_fire", -100.0)
-	b.hit_time.fill(-100.0)
-	b.shield_hit_time = -100.0
-	var calm := not ShipSystems.in_fight(b, arena)
-	await _frames(3)
-	var started: bool = b.cruise
+	b.shift_boost = false
+	b.set_meta("shift_was_held", true)
 	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
-	await _frames(3)
-	_check(not calm or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
+	_check(not ShipSystems.shift_boosts(b, arena, true), "a held Shift keeps cruising when a fight starts (no silent swap)")
+	ShipSystems.shift_boosts(b, arena, false)
+	_check(ShipSystems.shift_boosts(b, arena, true), "the next Shift press in a fight boosts")
 	b.inputs["helm"] = {}
 	await _frames(2)
 	b.alive = false
