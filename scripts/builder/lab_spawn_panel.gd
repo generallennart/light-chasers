@@ -13,7 +13,7 @@ const TEAMS := [["Mine", "mine"], ["Enemy", "enemy"], ["Nobody", "nobody"]]
 const CREWS := [["Empty", "empty"], ["Bots, idle", "idle"], ["Bots, hostile", "hostile"]]
 const ACCENT := Color("8ccbff")
 const WARN := Color("f0e442")
-const BG := Color(0.035, 0.05, 0.085, 0.95)
+const BG := Color(0.035, 0.05, 0.085, 1.0)
 const KEY := KEY_F12
 
 var arena: Node
@@ -90,15 +90,16 @@ func _build() -> void:
 	root.add_child(_open_btn)
 
 	_panel = PanelContainer.new()
-	_panel.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	_panel.anchor_left = 1.0
-	_panel.offset_left = -430
-	_panel.offset_right = -12
-	_panel.offset_top = 70
-	_panel.offset_bottom = -70
+	# Left, under the globe (vision r1: on the right it covered the target
+	# card, and full height cut off the bottom key hints).
+	_panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	_panel.offset_left = 12
+	_panel.offset_right = 12 + 400
+	_panel.offset_top = 395
+	_panel.offset_bottom = -96
 	root.add_child(_panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 5)
 	_panel.add_child(v)
 	var head := HBoxContainer.new()
 	v.add_child(head)
@@ -114,14 +115,15 @@ func _build() -> void:
 	head.add_child(x)
 	_list = ItemList.new()
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_list.custom_minimum_size = Vector2(0, 220)
+	_list.custom_minimum_size = Vector2(0, 90)
 	_list.item_selected.connect(func(_i): _show_note())
 	_list.item_activated.connect(func(_i): _begin_place())
 	v.add_child(_list)
 	_note = Label.new()
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.custom_minimum_size = Vector2(380, 54)
-	_note.add_theme_font_size_override("font_size", 13)
+	_note.custom_minimum_size = Vector2(370, 0)
+	_note.max_lines_visible = 2
+	_note.add_theme_font_size_override("font_size", 12)
 	_note.add_theme_color_override("font_color", Color(0.8, 0.86, 0.94))
 	v.add_child(_note)
 	_team_btns = _choice_row(v, "Whose side", TEAMS, func(k): team = k, team)
@@ -156,7 +158,7 @@ func _build() -> void:
 	v.add_child(rm)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(380, 0)
+	_status.custom_minimum_size = Vector2(370, 0)
 	_status.add_theme_font_size_override("font_size", 13)
 	_status.add_theme_color_override("font_color", ACCENT)
 	v.add_child(_status)
