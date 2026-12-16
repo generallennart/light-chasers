@@ -4015,6 +4015,14 @@ func _take_screenshots(prefix: String) -> void:
 				elif "--shot-inside" in OS.get_cmdline_user_args():
 					var sh = ships[crew[me].ship]
 					request_stand()
+					if "--shot-crewed" in OS.get_cmdline_user_args():
+						# Dev: two teammates seated (cockpit + gun 1) for name-tag shots.
+						var names := ["Mara", "Jonas"]
+						var seats := ["helm", "gun1"]
+						for k in 2:
+							var fake := 9001 + k
+							Net.players[fake] = names[k]
+							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
