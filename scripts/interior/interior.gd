@@ -973,6 +973,9 @@ func _build_plan(own: int, other: int) -> Node3D:
 	label.modulate = Color(PLAN_COL, 0.8)
 	label.no_depth_test = true
 	label.render_priority = 4
+	# Starts right of your head: the deck card holds the left corner.
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.offset = Vector2(24, 0)
 	root.add_child(label)
 	_plan_dyn = label
 	return root
