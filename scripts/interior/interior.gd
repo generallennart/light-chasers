@@ -1383,6 +1383,15 @@ func _process(_delta: float) -> void:
 		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0)))
 		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
+		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
+		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
+		var hatch_a := 0.0 if a >= AIR_PULSE else (AIR_HATCH_LOW if a >= AIR_STEPS[-1] else AIR_HATCH_OUT)
+		if hatch_a > 0.0 and not n.has("hatch") and detail >= 2:
+			n["hatch"] = _air_hatch(t)
+		if n.has("hatch"):
+			var hm: MeshInstance3D = n.hatch
+			hm.visible = hatch_a > 0.0 and detail >= 2
+			(hm.material_override as StandardMaterial3D).albedo_color = Color(0.03, 0.04, 0.06, hatch_a)
 		# Less air: fewer, emptier bubbles on the floor; struck through at 0.
 		var lvl := air_badge(a)
 		var low: bool = lvl != "" and detail >= 2
@@ -1649,11 +1658,33 @@ static func air_dark(a: float) -> float:
 	return k / float(AIR_STEPS.size())
 
 
+const AIR_HATCH_LOW := 0.22
+const AIR_HATCH_OUT := 0.45
+
+
+## Diagonal stripes over one tile's floor (art may redraw air_hatch.png).
+func _air_hatch(t: Vector3i) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(TILE, TILE) * 0.98
+	m.mesh = pm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = RoomArt.tex("air_hatch")
+	mat.uv1_scale = Vector3(2, 2, 1)   # 4 stripes per metre-ish
+	mat.render_priority = 1
+	m.material_override = mat
+	m.position = tile_center(t) - Vector3(0, BODY_Y - 0.02, 0)
+	_deck(t.y).add_child(m)
+	return m
+
+
 ## Floor badge for a room's air: "" (fine), two, one, or a struck bubble.
 static func air_badge(a: float) -> String:
-	if a >= 50.0:
-		return ""
-	if a >= 25.0:
+	if a >= AIR_PULSE:
+		return ""   # above 30 % darkening alone says it (bubbles everywhere cluttered pale floors)
+	if a >= 15.0:
 		return "icon_o2_2"
 	return "icon_o2_1" if a >= 5.0 else "icon_o2_0"
 
