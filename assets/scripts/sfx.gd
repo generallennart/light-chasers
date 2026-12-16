@@ -40,7 +40,7 @@ const MIX := {
 	# Cruise (own ship only): charge spool while Shift charges, engage catch, wind-down on release.
 	"cruise_charge": [-4.0, 40.0], "cruise_engage": [-6.0, 40.0], "cruise_wind": [-7.0, 40.0],
 	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
-	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-4.0, 90.0],
+	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
