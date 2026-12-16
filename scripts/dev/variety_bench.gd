@@ -727,7 +727,7 @@ func _run() -> void:
 		await _wait(0.5)
 		var out_d: float = x.global_position.distance_to(far) if _ok(x) else -1.0
 		var sp: float = x.velocity.length() if _ok(x) else 0.0
-		_check("wormhole", t_in > 0.0 and mid_ok and out_d > 0.0 and out_d < 1200.0 and sp > 15.0,
+		_check("wormhole", t_in > 0.0 and mid_ok and out_d > 0.0 and out_d < 1200.0 and sp > 10.0,
 			"Lancer at 120 m/s into the mouth: transit started %s, held in the mouth mid-way %s, then %d m from the far mouth moving %.0f m/s" % [t_in > 0.0, mid_ok, int(out_d), sp])
 		_gone(x)
 

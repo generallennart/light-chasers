@@ -54,6 +54,13 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	# Left the ship (died, respawned, swapped seats): the ride ends for you.
+	if hold < 0.0 and ship != null:
+		var arena = get_parent()
+		var me: Dictionary = arena.controller.my() if arena.get("controller") else {}
+		if not is_instance_valid(ship) or (me.get("ship", 0) != ship.get("ship_id") and me.get("walk", 0) != ship.get("ship_id")):
+			_finish()
+			return
 	var p: float = hold if hold >= 0.0 else clampf(_t / dur, 0.0, 1.0)
 	if _mat:
 		var vp := get_viewport().get_visible_rect().size
