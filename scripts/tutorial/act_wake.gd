@@ -362,7 +362,7 @@ func steps() -> Array:
 			"quiet": EARLY_QUIET + ["put_ext"],
 			"check": _fire_out, "progress": func(): return 1.0 - _fire_left(),
 			"marker": _fire_world, "label": "FIRE",
-			"hint": "Walk right up to the flames and keep {FIX} held: the ring shows the fire shrinking. Fire eats the room's air and burns whoever stands in it.",
+			"hint": "Walk right up to the flames and keep {FIX} held: the ring shows the fire shrinking. Fire damages the parts in its room, eats the air and burns whoever stands in it.",
 			"solve": _solve_fires,
 			"limit": 30.0},
 		{"id": "fix", "text": "Now the **thruster**: it is broken. Stand at it and hold {FIX}.",
