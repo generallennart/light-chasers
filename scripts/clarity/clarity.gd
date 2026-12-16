@@ -22,6 +22,14 @@ const SIGHT_RADIUS := 1100.0
 ## Space-local: every system sits at the origin, so a ship of another
 ## system can share coordinates with yours; nothing of it may show.
 static var view_sys := -1
+## Camera far plane for the system on screen (set with view_sys): its whole
+## width plus its sun's glow, never past Space.FAR. Space-local: a far plane
+## sized to the galaxy would reach into nothing (other systems are hidden).
+static var view_far := 0.0
+
+
+static func far() -> float:
+	return view_far if view_far > 0.0 else Space.FAR
 
 
 ## True when s is in the system on screen (always outside galaxy matches).

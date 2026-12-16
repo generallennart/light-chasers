@@ -722,6 +722,10 @@ func _process(delta: float) -> void:
 	if sys != view_system:
 		_apply_mood(sys)
 	Clarity.view_sys = view_system   # HUD shows only this system's ships
+	Clarity.view_far = minf(Space.FAR, Gen.radius_of(system(view_system)) * 2.3 + 8000.0)
+	var vcam := get_viewport().get_camera_3d()
+	if vcam and vcam.far > 6000.0:   # close-up cameras (cards, crew) keep their own
+		vcam.far = Clarity.view_far
 	_tangle_view()
 	_declutter_labels()
 	_swallow_gates()
@@ -1975,3 +1979,4 @@ func emergency_target(ship: Node) -> int:
 
 func _exit_tree() -> void:
 	Clarity.view_sys = -1   # back to a test fight / menu: no system filter
+	Clarity.view_far = 0.0
