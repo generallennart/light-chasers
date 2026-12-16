@@ -43,6 +43,8 @@ var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
 var _volley_label: Label
+var vbg: StyleBoxFlat   # the status lines' dark backing (only while there is text)
+var _vbg_none := StyleBoxEmpty.new()
 var _report: Array = []            # [time, text] results of your own shots
 var _tile_box: MeshInstance3D
 var _tile_mat: StandardMaterial3D
@@ -264,6 +266,14 @@ func _ready() -> void:
 	_volley_label.set_anchors_preset(Control.PRESET_CENTER)
 	_volley_label.custom_minimum_size = Vector2(520, 0)
 	_volley_label.position = Vector2(-260, 40)
+	# Over a white-hot star the status lines (JUMP CHARGING, CRUISING) must
+	# still read (vision): a dark backing behind the text.
+	vbg = StyleBoxFlat.new()
+	vbg.bg_color = Color(0, 0, 0, 0.55)
+	vbg.content_margin_left = 10
+	vbg.content_margin_right = 10
+	vbg.content_margin_top = 2
+	vbg.content_margin_bottom = 4
 	layer.add_child(_volley_label)
 	_place_volley_label()
 	get_viewport().size_changed.connect(_place_volley_label)
@@ -412,7 +422,9 @@ func show_hit(kind: int) -> void:
 
 func on_ping(who: String, label: String) -> void:
 	if _notice:
-		_show_notice("%s pinged: %s" % [who, label])
+		# A team warning (all-caps title, e.g. EMERGENCY JUMP) is not a person
+		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
+		_show_notice(("%s: %s" if who == who.to_upper() else "%s pinged: %s") % [who, label])
 
 
 func send_ping(ship_id: int, local: Vector3, label: String) -> void:
@@ -961,7 +973,7 @@ func _update_volley_label() -> void:
 		elif ship.offline_summary() != "":
 			lines.append(ship.offline_note(seat))
 		elif seat != "helm" and not ship.helm_manned:
-			lines.append("COCKPIT EMPTY: systems switch off soon")
+			lines.append("%s EMPTY: systems switch off soon" % Clarity.brain_word(ship))
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
@@ -980,12 +992,13 @@ func _update_volley_label() -> void:
 	if vt != "":
 		lines.append(vt)
 	_volley_label.text = "\n".join(extra if Clarity.compact() else lines)
+	_volley_label.add_theme_stylebox_override("normal", vbg if _volley_label.text.strip_edges() != "" else _vbg_none)
 	_incoming.text = _fx.incoming_text()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
 	if ready and not _was_ready:
 		Clarity.sound("ui_volley_ready")
 	_was_ready = ready
-	_volley_label.modulate = Color("8ccbff") if ready else Color(1.0, 0.9, 0.5)
+	_volley_label.modulate = Color.WHITE if ready else Color("f0e442")   # never blue on an orange star
 
 
 func _physics_process(delta: float) -> void:
@@ -1509,7 +1522,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append("{man}: fly the ship (%s)" % _brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append("{man}: fly the ship (%s)" % Clarity.brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
@@ -2022,9 +2035,13 @@ func _systems_line(ship: Node, seat: String) -> String:
 	var out := []
 	if seat == "helm":
 		if ship.jump_charge > 0.0:
-			out.append("JUMP CHARGING %d%%%s   %s: cancel" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else "", Keybinds.label("jump").to_upper()])
+			# The travel row already says "SPACE cancel the jump".
+			out.append("JUMP CHARGING %d%%%s" % [roundi(ship.jump_charge * 100), ("   " + ship.jump_note) if ship.jump_note != "" else ""])
 		elif ship.cruise:
-			out.append("CRUISING" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
+			# Notes about where SPACE works are on the travel row; dangers stay.
+			var jn: String = ship.jump_note
+			var keep: bool = jn.begins_with("PAST THE") or jn.begins_with("Emergency") or jn.begins_with("Too deep") or jn.begins_with("Can't jump")
+			out.append("CRUISING" + (("   " + jn) if keep else ""))
 		elif ship.cruise_state == 1:
 			out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
 		elif ship.cruise_state == 3:
@@ -2032,9 +2049,12 @@ func _systems_line(ship: Node, seat: String) -> String:
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
-			var bare: bool = ship.jump_note.begins_with("PAST THE") or ship.jump_note.begins_with("Emergency") \
+			var bare: bool = ship.jump_note.begins_with("PAST THE") or ship.jump_note.begins_with("Emergency") or ship.jump_note == "JUMP CANCELLED" \
 				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
-			out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
+			# A SPACE reason is already on the pilot's travel row (greyed with
+			# its reason); repeat it here only while locked on (row hidden).
+			if bare or pilot_locked() or seat != "helm":
+				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists.
 		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
 			out.append("%s hold: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
@@ -2511,7 +2531,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, supply_bars, _volley_bar, _tgt_panel]:
+	for c in [own_panel, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
 			out.append(c.get_global_rect())
 	var card := Clarity.card_rect()

@@ -1298,7 +1298,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.set_meta("ejump_seen", ej)
 	if s.jump_charge > 0.0:
 		s.jump_charge = 0.0
-		s.jump_note = "Jump cancelled"
+		s.jump_note = "JUMP CANCELLED"
 		s.remove_meta("jump_emergency")
 		s.remove_meta("lone_warn")
 		return
@@ -1321,7 +1321,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
-		arena._warn_team(s.team, "EMERGENCY JUMP", "Charging: %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
+		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(Defs.EMERGENCY_CHARGE))
 
 
 ## Host, each tick while an emergency charge runs: false = it did not
@@ -1457,7 +1457,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s._jump_seen = press
 		if s.jump_charge > 0.0:
 			s.jump_charge = 0.0
-			s.jump_note = "Jump cancelled"
+			s.jump_note = "JUMP CANCELLED"
 			s.remove_meta("lone_warn")
 			s.remove_meta("jump_emergency")
 		else:

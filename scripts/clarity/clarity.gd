@@ -17,6 +17,16 @@ const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the rig
 const SIGHT_RADIUS := 1100.0
 
 ## True if a ship is close enough to your ship to be seen (sight radius).
+## The pilot room's one name on this ship, everywhere on the HUD (vision:
+## a Frigate's header, prompt, supply row and notices all say BRIDGE).
+static func brain_word(ship: Node) -> String:
+	if ship != null:
+		for b in ["command", "bridge"]:
+			if b in ship.types:
+				return ShipInterior.module_label(b)
+	return "COCKPIT"
+
+
 static func in_sight(mine: Node, s: Node) -> bool:
 	if s.get("stowed") == true:
 		return false   # a spare in its Outpost's hangar (galaxy): not out in space

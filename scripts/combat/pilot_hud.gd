@@ -212,11 +212,11 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 
 
 ## A row of key caps with labels, centred on cx: [key, label] pairs.
-func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
+func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> void:
 	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
-	var fs := 14
+	var fs := 17 if big else 14
 	var parts := []
 	var total := 0.0
 	for it in items:
@@ -225,9 +225,16 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
 	var x := cx - total / 2.0
+	# Every key row gets a dark backing, so it reads over a white-hot star
+	# too (the travel row is also a size up: G found SHIFT/SPACE the most
+	# confusing part of v0.15).
+	var back := Rect2(x - 10.0, y - fs - 8.0, total - 12.0, fs + 18.0)
+	draw_rect(back, Color(0.0, 0.0, 0.0, 0.62 * fa))
+	if big:
+		Clarity.add_block(back)
 	for k in items.size():
 		var kw: float = parts[k][0]
-		var r := Rect2(x, y - 17.0, kw, 24.0)
+		var r := Rect2(x, y - fs - 3.0, kw, fs + 10.0)
 		if kw > 0.0:   # an empty key = a plain status word, no cap
 			draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
 			draw_rect(r, Color(col, 0.9 * fa), false, 1.5)
@@ -366,7 +373,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
 		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
 	if not whites.is_empty():
-		_keycaps(cx, y, whites, white)
-		y -= 28.0
+		_keycaps(cx, y, whites, white, true)
+		y -= 34.0
 	if not greys.is_empty():
-		_keycaps(cx, y, greys, Color(1.0, 0.93, 0.6, 0.95) if lit else grey)
+		_keycaps(cx, y, greys, Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9), true)
