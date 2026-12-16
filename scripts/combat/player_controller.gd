@@ -1109,7 +1109,7 @@ func _walk(ship: Node, delta: float) -> void:
 	if _headless:
 		return
 	# Over-the-shoulder camera inside the ship. It stays below the wall tops
-	# and is pulled in when a wall is behind you. The ship shakes on hits.
+	# and is pulled in when a wall is behind you.
 	var inside: Node3D = ship.interior
 	if inside == null or not inside.is_inside_tree():
 		return
@@ -1126,11 +1126,7 @@ func _walk(ship: Node, delta: float) -> void:
 	_cam_focus = _cam_focus.lerp(want_focus, 1.0 - exp(-delta * 10.0))
 	var focus := _cam_focus
 	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
-	var shake := 0.0
-	var now := Time.get_ticks_msec() / 1000.0
-	for t in ship.hit_time:
-		shake = maxf(shake, clampf(1.0 - (now - t) / 0.4, 0.0, 1.0))
-	cam_local += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.12 * shake
+	# No own shake here (v0.15): hits shake only through CameraShake.
 	_camera.global_position = inside.global_transform * cam_local
 	var fwd: Vector3 = inside.global_basis.orthonormalized() * (view * Vector3.FORWARD)
 	_camera.look_at(_camera.global_position + fwd, inside.global_basis.y.normalized())
@@ -2452,6 +2448,18 @@ func _publish_hud_blocks() -> void:
 	var card := Clarity.card_rect()
 	if card.size.x > 0.0:
 		out.append(card)
+	# The big notice line: world labels (body warning, galaxy names) keep out
+	# of it while it shows (v0.15 audit: "COCKPIT EMPTY" ran through a label).
+	if _notice and _notice.visible and _notice.modulate.a > 0.05 and _notice.text != "":
+		var nf: Font = _notice.get_theme_font("font")
+		var nfs: int = _notice.get_theme_font_size("font_size")
+		var nr := _notice.get_global_rect()
+		var lines := _notice.text.split("\n")
+		var tw := 0.0
+		for ln in lines:
+			tw = maxf(tw, nf.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x)
+		var th := nf.get_height(nfs) * lines.size()
+		out.append(Rect2(nr.position.x + (nr.size.x - tw) / 2.0 - 12.0, nr.position.y - 6.0, tw + 24.0, th + 12.0))
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.
