@@ -505,7 +505,12 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var col: Color = Clarity.glow(s.team)
 		if s.design.get("base", false):
 			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
-			draw_string(_font, p + Vector2(9, -6), s.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+			# Clear of the parked ships and Core drawn around it (audit 2), on a
+			# dark backing.
+			var bn: String = s.display_name()
+			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			draw_rect(Rect2(p + Vector2(20, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
+			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
 			continue
 		var f: Vector3 = -s.global_basis.z
 		var dir := Vector2(f.x, f.z).normalized()
@@ -539,8 +544,11 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		var p: Vector2 = to_map.call(galaxy.local_of(c.pos))
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
 		# At home it sits on the Outpost, whose name is drawn just above:
-		# one line lower so the two never overlap (audit 2).
-		draw_string(_font, p + Vector2(11, 26 if c.state == "home" else 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+		# both pushed right of the parked ships, on backings (audit 2).
+		if c.state == "home":
+			var cw: float = _font.get_string_size("%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			draw_rect(Rect2(p + Vector2(20, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+		draw_string(_font, p + Vector2(23 if c.state == "home" else 11, 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
 
 
 func _height_tick(p: Vector2, y: float, col: Color) -> void:
