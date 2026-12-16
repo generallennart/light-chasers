@@ -574,6 +574,11 @@ static func arc_report(arena_node: Node) -> void:
 			problems.append("needs %d Command Points, its %d crew give %d: parts OFF at spawn" % [cp_cost, crew_n, cp_full])
 		elif cp_cost > cp_solo and not str(d.get("note", "")).contains("Command Points"):
 			problems.append("flown alone %d of %d Command Points: its note must say part of it stays off" % [cp_solo, cp_cost])
+		# Size tag must match the class the game shows (vision 2026-12-16).
+		var cls := DesignLib.class_of(d.cells)
+		var want: String = {"Shuttle": "S", "Corvette": "M"}.get(cls, "L")
+		if str(d.get("size", "")) != want:
+			problems.append("size tag %s but class %s (want %s)" % [d.get("size", ""), cls, want])
 		print("AUDIT %-14s CP %2d/%2d (pilot alone %2d, crew %d)" % [name, cp_cost, cp_full, cp_solo, crew_n])
 		print("AUDIT %-14s guns %2d  mean arc clear %3d%%  %s" % [name, n, roundi(100.0 * cover_sum / maxf(1.0, n)),
 			"OK" if problems.is_empty() else "FAIL: " + "; ".join(problems)])
