@@ -1131,6 +1131,11 @@ func storm_at(pos: Vector3) -> Dictionary:
 	return {}
 
 
+## Lobes left half the old sphere calm (gaps to thread through); the
+## danger inside a drawn lobe stays G's "constant bombardment, light ships
+## endangered" (vision: a parked Mosquito dies in ~90 s). Provisional knob.
+const METEOR_LOBE_MULT := 2.0
+
 func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	var field := {}
 	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
@@ -1141,7 +1146,9 @@ func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	if field.is_empty():
 		_meteor_t.erase(s.ship_id)
 		return
-	var gap: float = 60.0 / (float(field.rate) * clampf(s.radius / 12.0, 1.0, 2.5))
+	# Every ship takes the same stream inside a lobe: armour, not luck,
+	# is what lets a heavy ship sit in it (light ships die, vision).
+	var gap: float = 60.0 / (float(field.rate) * METEOR_LOBE_MULT)
 	var t: float = _meteor_t.get(s.ship_id, randf() * gap) - delta
 	if t > 0.0:
 		_meteor_t[s.ship_id] = t
