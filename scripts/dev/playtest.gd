@@ -179,6 +179,22 @@ func _run() -> void:
 			await cap.call(8)
 			await mouse(Vector2(0, 150), 0.3)
 			await cap.call(10)
+		"vision_clip":
+			ctl().show_stick_trace = true
+			# 1. One short drag, then hands off: the pull holds, then fades.
+			await wait(1.0)
+			await mouse(Vector2(-130, 0), 0.3)
+			await wait(4.0)
+			# 2. Drag out and straight back: the turn stops dead.
+			await mouse(Vector2(160, -60), 0.35)
+			await wait(0.6)
+			await mouse(Vector2(-160, 60), 0.35)
+			await wait(2.5)
+			# 3. A full U-turn: one long drag held out there, then a second.
+			await mouse(Vector2(-260, 0), 0.5)
+			await wait(3.0)
+			await mouse(Vector2(-200, 0), 0.4)
+			await wait(4.0)
 		"uturn":
 			await uturn()
 		"stick":
