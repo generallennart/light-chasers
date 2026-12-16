@@ -167,6 +167,9 @@ var cruise := false                     # synced: Space held away from a jump po
 var boosting := false
 var boost_t := {}
 var boost_cd := {}
+## Synced 0..1: how much of the boosters' rest is left (1 = just burnt out),
+## so every crew can see "its boosters are resting" (plumes show embers).
+var boost_rest := 0.0
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
@@ -591,7 +594,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":boosting", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":boosting", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1038,6 +1041,7 @@ func simulate(delta: float, arena: Node) -> void:
 				# against a 100-damage gun, 0.3x-3x.
 				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
 				velocity *= 1.0 - Defs.FIRE_SLOW * kick
+			set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
@@ -1142,6 +1146,11 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 				store[i] = maxf(0.0, store[i] - delta / float(d.burst))
 			if boost_t[i] <= 0.0:
 				boost_cd[i] = float(d.recharge)
+	var rest := 0.0
+	for i in boost_cd:
+		if float(boost_cd[i]) > 0.0 and i < types.size():
+			rest = maxf(rest, float(boost_cd[i]) / float(Defs.MODULES[types[i]].get("recharge", 1.0)))
+	boost_rest = rest
 	if boosting and not can_boost():
 		boosting = false
 

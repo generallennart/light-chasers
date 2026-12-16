@@ -9,6 +9,7 @@ var team := 0
 ## On a booster (family "booster"): dark until the ship boosts. Any plume
 ## burns long and full while its ship boosts (stand-in look, art may restyle).
 var booster := false
+var _tint0 = null
 var _mesh: MeshInstance3D
 var _mat: ShaderMaterial
 var _ship: Node3D
@@ -51,9 +52,15 @@ func _process(delta: float) -> void:
 	if boosting and (booster or _boosts()):
 		want = 1.0
 	elif booster:
-		want = 0.0
+		# Resting booster: a dull ember that fades as it recharges.
+		var rest: float = float(_ship.get("boost_rest")) if _ship.get("boost_rest") != null else 0.0
+		want = 0.18 * rest
 	_throttle = lerpf(_throttle, clampf(want, 0.0 if booster else 0.12, 1.0), clampf(delta * (9.0 if boosting else 5.0), 0.0, 1.0))
 	_mat.set_shader_parameter("throttle", _throttle)
+	if booster:
+		if _tint0 == null:
+			_tint0 = _mat.get_shader_parameter("tint")
+		_mat.set_shader_parameter("tint", _tint0 if boosting else Vector3(1.0, 0.42, 0.15))
 	_mesh.visible = _throttle > 0.02
 	var k := 1.9 if boosting and (booster or _boosts()) else 1.0
 	_mesh.scale = _mesh.scale.lerp(Vector3(0.7 * (1.0 + (k - 1.0) * 0.3), 1.6 * k, 0.7 * (1.0 + (k - 1.0) * 0.3)), clampf(delta * 6.0, 0.0, 1.0))

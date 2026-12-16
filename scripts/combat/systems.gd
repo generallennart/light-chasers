@@ -26,7 +26,7 @@ const Hazards := preload("res://scripts/interior/hazards.gd")
 
 enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
-enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE }
+enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
 
 # --- Gunnery (scripts/combat/gunnery.gd), under the names the views use -------
@@ -717,6 +717,9 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 	var i: int = s.tractor_mod
 	var end := _tractor_end(s, arena)
 	s.tractor_time -= delta
+	# A boosting target strains the beam: it lets go sooner (never refused).
+	if not end.is_empty() and end[2] != null:
+		s.tractor_time -= delta * maxf(0.0, boost_pull(end[2]) / hold_force(s) - 1.0) * Defs.TRACTOR_STRAIN
 	var w: Dictionary = Defs.WEAPONS.tractor
 	if end.is_empty() or i < 0 or s.hp[i] <= 0.0 or not s.is_online(i) or s.tractor_time <= 0.0 \
 			or s.global_position.distance_to(end[0]) > w.range * 1.25 or not s.has_power():
@@ -796,7 +799,7 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 	arena.log_event("hook_free", {"ship": s.display_name(), "why": why})
 	var ends := hook_ends(s, arena)
 	if not ends.is_empty():
-		var code: int = {"let go": HookFree.LET_GO, "the line snapped": HookFree.SNAPPED, "the hooked part broke": HookFree.PART_BROKE,
+		var code: int = {"let go": HookFree.LET_GO, "the line snapped": HookFree.SNAPPED, "torn free": HookFree.TORN, "the hooked part broke": HookFree.PART_BROKE,
 			"the hook launcher broke": HookFree.LAUNCHER_BROKE}.get(why, HookFree.GONE)
 		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
 	var o = hook_target(s, arena)
@@ -831,16 +834,61 @@ static func hook_ends(s: Node, arena: Node) -> Array:
 	return [s.global_transform * s.cell_pos(s.hook_mod), o.global_transform * o.cell_pos(k)]
 
 
-## Why this ship can't boost right now, or "" (holds, cruise, jumps).
+## Why this ship can't boost right now, or "". A hook or tractor does NOT
+## stop a boost (vision 2026-12-16): the ship strains against it and may
+## tear free. Docked, cruising and a charging jump do.
 static func boost_blocked(s: Node, arena: Node) -> String:
 	if s.cruise:
 		return "not while cruising"
 	if s.jump_charge > 0.0:
 		return "not while a jump charges"
-	var g = arena.get("galaxy")
-	if g != null and g.has_method("tethered") and g.tethered(s) != "":
-		return g.tethered(s)
-	return held_by(s, arena)
+	for d in arena.get("docks") if arena.get("docks") != null else []:
+		if int(d.get("a", -1)) == s.ship_id or int(d.get("b", -1)) == s.ship_id:
+			return "not while docked"
+	return ""
+
+
+## One rule for Shift (v0.15, vision): in a fight Shift boosts, outside one
+## it cruises. A fight = an enemy ship (not a hauler) within FIGHT_RANGE, or
+## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
+static func in_fight(s: Node, arena: Node) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	for t in s.hit_time:
+		if now - t < Defs.FIGHT_MEMORY:
+			return true
+	if now - s.shield_hit_time < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
+		return true
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team != s.team and o.team != Haulers.TRADER_TEAM and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+			return true
+	return false
+
+
+## The always-on Shift line for the helm (clarity/controls draw it).
+static func shift_line(s: Node, arena: Node) -> String:
+	if not in_fight(s, arena):
+		return "SHIFT hold: cruise"
+	if not s.can_boost():
+		return "SHIFT: no boost on this ship (needs boosters)" if not s.has_family("booster") else "SHIFT: boosters resting"
+	var why := boost_blocked(s, arena)
+	if why != "":
+		return "SHIFT: no boost, " + why
+	var held := held_by(s, arena)
+	return "SHIFT hold: BOOST (no cruise in a fight)" + ("  - strains against " + held.trim_prefix("a ").trim_suffix(" holds the ship") if held != "" else "")
+
+
+## Forward push of a boosting ship (0 when it isn't boosting).
+static func boost_pull(o: Node) -> float:
+	if not o.boosting:
+		return 0.0
+	return float(o.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0))
+
+
+## What a hook or tractor holder resists with: a base grip plus its own
+## forward thrust (a big holder is harder to tear away from).
+static func hold_force(s: Node) -> float:
+	return Defs.HOOK_HOLD_BASE + float(s.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0))
 
 
 ## Text for what holds a ship (tractor beam or hook), or "".
@@ -887,6 +935,26 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 	s.hook_len = clampf(s.hook_len + reel * Defs.HOOK_REEL * delta, min_len, Defs.WEAPONS.hook.range * 1.2)
 	if d > s.hook_len * Defs.HOOK_SNAP:
 		hook_release(s, arena, "the line snapped")
+		return
+	# A held ship may boost against the line (vision 2026-12-16: never forbid,
+	# consequences follow through): it strains; a strong enough boost tears
+	# the harpoon out, hurting the bitten part and the launcher.
+	var strain: float = s.get_meta("hook_strain", 0.0)
+	var ratio := boost_pull(o) / hold_force(s)
+	# Strains while the line is near taut or the runner pulls away from it (a
+	# chaser that follows the runner keeps the line slack but still feels it).
+	var opening: float = (o.velocity - s.velocity).dot(n)
+	if ratio > 1.0 and (d >= s.hook_len * 0.85 or opening > 0.5):
+		strain += delta * (ratio - 1.0) * Defs.HOOK_TEAR_RATE
+	else:
+		strain = maxf(0.0, strain - delta * 0.5)
+	s.set_meta("hook_strain", strain)
+	if strain >= 1.0:
+		s.set_meta("hook_strain", 0.0)
+		o._hurt(k, Defs.HOOK_TEAR_DAMAGE, arena)
+		s._hurt(i, Defs.HOOK_TEAR_LAUNCHER_DAMAGE, arena)
+		hook_release(s, arena, "torn free")
+		o._check_destroyed(arena)
 		return
 	if d <= s.hook_len:
 		return
