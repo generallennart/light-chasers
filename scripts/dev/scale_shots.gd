@@ -127,6 +127,7 @@ func _run() -> void:
 	var best_at := Vector3.ZERO
 	var best_k := 0.0
 	var best_name := ""
+	var best_f: Dictionary = {}
 	for f in sy.features:
 		if not (str(f.kind).begins_with("nebula_") or f.kind in ["dust", "radiation", "ion_storm"]):
 			continue
@@ -136,6 +137,7 @@ func _run() -> void:
 			best_k = k
 			best_at = fp
 			best_name = str(f.kind)
+			best_f = f
 	for stm in sy.get("storms", []):
 		var sp: Vector3 = c + (stm.pos as Vector3)
 		var k2 := float(stm.radius) / maxf(p1.distance_to(sp), 1.0)
@@ -145,6 +147,12 @@ func _run() -> void:
 			best_name = "meteor field"
 	if best_k > 0.0:
 		print("SCALE SHOTS clouds: %s at %d km, %.0f deg across" % [best_name, int(p1.distance_to(best_at) / 1000.0), rad_to_deg(2.0 * atan(best_k))])
+		var args := OS.get_cmdline_user_args()
+		if "--scale-cloud-debug" in args and not best_f.is_empty():
+			# Vision: is the edge honest? The effect boundary as rims.
+			var rn := PhenomenaArt.debug_effect_rims(best_f)
+			arena.add_child(rn)
+			rn.global_position = best_at
 		var look2: Vector3 = best_at.lerp(c, 0.25)
 		var aside: Vector3 = (look2 - p1).normalized().cross(Vector3.UP).normalized()
 		await _shot("clouds", p1 - inward * 70.0 + Vector3(0, 18, 0), look2, [[a, p1 + aside * 60.0 - Vector3(0, 25, 0), look2]])
@@ -152,6 +160,10 @@ func _run() -> void:
 		var rr: float = best_k * p1.distance_to(best_at)
 		var from2: Vector3 = best_at + (p1 - best_at).normalized() * rr * 2.5 + Vector3(0, rr * 0.3, 0)
 		await _shot("cloud_near", from2, best_at, [[a, from2 + aside * 60.0 - Vector3(0, 25, 0), best_at]])
+		if "--scale-cloud-inside" in args and not best_f.is_empty():
+			await _cloud_inside(a, best_f, best_at, p1)
+			get_tree().quit(0)
+			return
 	# 2. Parked beside the nearest world (vision: the star at most a quarter
 	# of the screen from any place a player parks), the ship off the sight line.
 	var side := Vector3(1, 0, 0.3).normalized()
@@ -174,6 +186,30 @@ func _run() -> void:
 	var b := await _spawn("Lancer", p3 - side * 400.0, 2)
 	await _shot("duel", p3 + side * 110.0 + Vector3(0, 30, 0), c, [[a, p3, c], [b, p3 - side * 400.0, p3]])
 	get_tree().quit(0)
+
+
+## Inside a cloud (vision r2): at the edge looking in, and deep inside with
+## two other ships at 400 m and 800 m ahead, HUD on.
+func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = true
+	var l0: Dictionary = CloudShape.lobes(f)[0]
+	var lc: Vector3 = at + (l0.c as Vector3)
+	var dd: Vector3 = p1 - lc
+	dd.y = 0.0
+	dd = dd.normalized()
+	var e: float = 1.0 / ((l0.inv as Basis) * dd).length()
+	var edge: Vector3 = lc + dd * e * 0.95
+	print("SCALE SHOTS inside: %s, main lobe reach %d m toward the gate" % [str(f.kind), int(e)])
+	await _shot("inside_edge", edge + dd * 140.0 + Vector3(0, 30, 0), lc, [[a, edge, lc]])
+	var fwd: Vector3 = -dd
+	var side: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var q: Vector3 = lc + dd * e * 0.25
+	var b1 := await _spawn("Lancer", q + fwd * 400.0, 2)
+	var b2 := await _spawn("Lancer", q + fwd * 800.0 + side * 80.0, 2)
+	var keep := [[a, q, q + fwd * 1000.0], [b1, q + fwd * 400.0, q], [b2, q + fwd * 800.0 + side * 80.0, q]]
+	await _shot("inside_deep", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep)
 
 
 ## Motion clip (vision: scale is felt in motion): the Lancer flies from the

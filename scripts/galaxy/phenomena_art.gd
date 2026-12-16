@@ -1041,6 +1041,47 @@ static func derelict_hulk(size: Vector3, seed: int, plate := false) -> Node3D:
 
 ## A cloud drawn as CloudShape's lobes (the same ones the game tests), so it
 ## is ragged and lobed, never a perfect ball (G v0.15). Wisps are thinner.
+static var _cloud_noise: ImageTexture3D
+## The shared tiling noise volume for cloud_volume (32^3, 4 random channels).
+static func cloud_noise() -> ImageTexture3D:
+	if _cloud_noise == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7741
+		var imgs: Array[Image] = []
+		for z in 32:
+			var b := PackedByteArray()
+			b.resize(32 * 32 * 4)
+			for i in b.size():
+				b[i] = rng.randi() & 255
+			imgs.append(Image.create_from_data(32, 32, false, Image.FORMAT_RGBA8, b))
+		_cloud_noise = ImageTexture3D.new()
+		_cloud_noise.create(Image.FORMAT_RGBA8, 32, 32, 32, false, imgs)
+	return _cloud_noise
+
+
+static var force_shells := false   # dev bench: the old shell clouds
+static var _rim_mat: ShaderMaterial
+## Dev aid (vision: is the edge honest?): the effect boundary of a cloud, each
+## lobe at CloudShape.SOFT, drawn as bright rims over everything.
+static func debug_effect_rims(f: Dictionary) -> Node3D:
+	if _rim_mat == null:
+		var sh := Shader.new()
+		sh.code = "shader_type spatial;\nrender_mode unshaded, depth_test_disabled, depth_draw_never, cull_back, blend_mix, fog_disabled;\nvoid fragment() { float e = 1.0 - abs(dot(NORMAL, VIEW)); ALBEDO = vec3(1.0, 0.15, 1.0); ALPHA = smoothstep(0.9, 0.985, e); }\n"
+		_rim_mat = ShaderMaterial.new()
+		_rim_mat.shader = sh
+		_rim_mat.render_priority = 100
+	var n := Node3D.new()
+	n.name = "EffectRims"
+	for l in CloudShape.lobes(f):
+		var mi := MeshInstance3D.new()
+		mi.mesh = _sphere_mesh()
+		mi.material_override = _rim_mat
+		mi.transform = Transform3D((l.b as Basis) * CloudShape.SOFT, l.c)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(mi)
+	return n
+
+
 static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cloud"
@@ -1052,7 +1093,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 		var side := lobes.slice(1).filter(func(l): return not l.wisp)
 		side.sort_custom(func(x, y): return absf((x.b as Basis).determinant()) > absf((y.b as Basis).determinant()))
 		lobes = [lobes[0]] + side.slice(0, 2)
-	if opts.has("cells") or opts.has("rings"):
+	if force_shells or opts.has("cells") or opts.has("rings"):
 		# Strange matter / radiation keep their shell looks (cells, rings).
 		for l in lobes:
 			var o := opts.duplicate()
@@ -1077,6 +1118,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 		m.set_shader_parameter("speed", float(opts.get("speed", 0.004)) * 0.3)
 		m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
 		m.set_shader_parameter("form", float(opts.get("form", form)))
+		m.set_shader_parameter("noise_tex", cloud_noise())
 		m.set_shader_parameter("wisp", 1.0 if l.wisp else 0.0)
 		m.set_shader_parameter("steps", 6 if Quality.low() else 10)
 		var bb: Basis = l.b
