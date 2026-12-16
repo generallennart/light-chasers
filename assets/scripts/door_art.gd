@@ -156,6 +156,13 @@ static func set_state(d: Node3D, state: int, delta := 1.0) -> void:
 	var bright := 1.0 if state == OPEN else 0.55
 	glow.transparency = lerpf(glow.transparency, 1.0 - bright, k)
 	hz.visible = state == BROKEN or bool(hz.get_meta("always", false))
+	# A broken door spits a few sparks from its torn leaf now and then.
+	if state == BROKEN and delta < 1.0 and d.is_visible_in_tree():
+		var now := Time.get_ticks_msec() * 0.001
+		if now >= float(d.get_meta("spark_t", 0.0)):
+			d.set_meta("spark_t", now + randf_range(1.2, 3.5))
+			var at := d.to_global(Vector3(randf_range(-0.4, 0.4), randf_range(0.5, 1.0), 0.0))
+			ArtFx.sparks(d, at, 6, 2.2, 0.45, Vector3.DOWN, 70.0, 0.6)
 	for i in 2:
 		var pivot := d.get_node("Half%d" % i) as Node3D
 		var leaf := pivot.get_node("Leaf") as MeshInstance3D
