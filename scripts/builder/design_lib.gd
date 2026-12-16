@@ -281,6 +281,45 @@ static func owners(cells: Array) -> Dictionary:
 	return at
 
 
+## One line for a solo pick (vision 2026-12-16): a ship built for more crew,
+## flown by its pilot alone, names what stays off. "" when the pilot alone
+## runs everything. Mirrors CombatShip.assign_control's BALANCED order.
+static func solo_note(design_name: String) -> String:
+	var d := get_design(design_name)
+	var cells: Array = d.get("cells", [])
+	var crew_n := seats_of(cells).size()
+	var brain := 0
+	var groups := {"guns": [], "defence": [], "pod": []}
+	for c in cells:
+		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+		if Defs.MODULES[c[0]].has("cp") and not (c.size() > 7 and c[7]):
+			groups["guns" if Defs.MODULES[c[0]].has("weapon") else ("pod" if c[0] == "pod" else "defence")].append(c[0])
+	groups.defence.sort_custom(func(a, b): return Defs.family(a) == "shield" and Defs.family(b) != "shield")
+	var order := []
+	var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
+	while not lists[0].is_empty() or not lists[1].is_empty():
+		for l in lists:
+			if not l.is_empty():
+				order.append(l.pop_front())
+	order.append_array(groups.pod)
+	var budget := brain + Defs.CP_PER_PLAYER
+	var used := 0
+	var off := {}
+	for t in order:
+		var cp := int(Defs.MODULES[t].cp)
+		if used + cp <= budget:
+			used += cp
+		else:
+			off[t] = int(off.get(t, 0)) + 1
+	if off.is_empty():
+		return ""
+	var names := []
+	for t in off:
+		names.append(("%dx %s" % [off[t], Clarity.part_name(t)]) if off[t] > 1 else Clarity.part_name(t))
+	return "%s is built for %d crew. Flown alone, %s stay%s off (Command Points)." % [
+		design_name, crew_n, ", ".join(names), "s" if names.size() == 1 and off.values()[0] == 1 else ""]
+
+
 static func seats_of(cells: Array) -> Array:
 	var used := {"helm": true}
 	for c in cells:
