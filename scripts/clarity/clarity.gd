@@ -65,9 +65,33 @@ static func in_sight(mine: Node, s: Node) -> bool:
 		return false   # another system (space-local: same coordinates, other space)
 	if mine == null or s == mine:
 		return true
+	return fog_sees(mine.global_position, s)
+
+
+## Nebula sight (art r3 / vision): set every 0.2 s by body_warn from the ship
+## you view. Inside a glowing nebula you see 600 m, in a dark one 300 m
+## (Phenomena sight constants); a ship inside cover is unseen past its own
+## limit too. fog_phen = the galaxy's Phenomena, or null outside the galaxy.
+static var fog_limit := INF
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE" or ""
+static var fog_phen = null
+## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
+static var shot_cam: Camera3D = null
+## Seconds a ship mark fades after nebula cover swallows it (vision: never blink out).
+static var lost_fade := 1.6
+
+
+## Can a viewer at eye see ship s? Sight radius, your cover and theirs.
+static func fog_sees(eye: Vector3, s: Node) -> bool:
 	# Measured to the hull's edge, so a huge ship shows up when its bow does.
 	var r: float = s.radius if "radius" in s else 0.0
-	return s.global_position.distance_to(mine.global_position) - r <= SIGHT_RADIUS
+	var d: float = s.global_position.distance_to(eye) - r
+	if d > SIGHT_RADIUS:
+		return false
+	var lim: float = fog_limit
+	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
+		lim = minf(lim, fog_phen.sight_limit(s.global_position))
+	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
 ## the v0.5 speeds, so volleys can be read and answered by turning; "fast"

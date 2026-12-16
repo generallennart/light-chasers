@@ -1882,6 +1882,15 @@ func _declutter_labels() -> void:
 			l.remove_meta("declutter_hidden")
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			continue
+		# Inside nebula cover, names of things past the sight limit stay hidden
+		# with the things themselves (art fogs them; vision r3).
+		if Clarity.fog_limit < INF:
+			var bpar: Node3D = l.get_parent() as Node3D
+			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
+			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
+				l.visible = false
+				l.set_meta("declutter_hidden", true)
+				continue
 		var p: Vector2 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
 		# Real on-screen size: a fixed_size Label3D is font_size * pixel_size
 		# world units at 1 m, so it grows as the lens narrows (lock framing).

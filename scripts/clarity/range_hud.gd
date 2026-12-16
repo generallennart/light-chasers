@@ -125,7 +125,7 @@ func _draw_jumps(mine: Node) -> void:
 			_jump_seen.erase(id)
 			_jump_rate.erase(id)
 			continue
-		if mine and s != mine and s.global_position.distance_to(mine.global_position) - s.radius > Clarity.SIGHT_RADIUS:
+		if mine and s != mine and not Clarity.fog_sees(mine.global_position, s):
 			continue
 		var last = _jump_seen.get(id)
 		if last == null or c < float(last[0]):

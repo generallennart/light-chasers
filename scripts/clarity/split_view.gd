@@ -917,7 +917,27 @@ func _edge_arrow(at: Vector2, dir: Vector2, col: Color, size: float) -> void:
 	draw_polyline(PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8, at + dir * size]), Color(0, 0, 0, 0.8), 2.0)
 
 
+## A ship that slipped past nebula cover: faded brackets and a short note.
+func _lost_mark(font: Font, s: Node, a: float) -> void:
+	var se := _screen_or_edge(s.global_position, 28.0)
+	if not se[1]:
+		return
+	var p: Vector2 = se[0]
+	var col: Color = Clarity.glow(s.team)
+	col.a = a
+	var r := maxf(14.0, _tile_px(0, s) * s.radius * 0.8)
+	var kk := r * 0.45
+	for cx in [-1, 1]:
+		for cy in [-1, 1]:
+			var corner: Vector2 = p + Vector2(cx * r, cy * r)
+			draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
+			draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
+	var where := "TANGLED SPACE" if Clarity.fog_kind == "TANGLED SPACE" else "THE NEBULA"
+	_label(font, p + Vector2(-r, -r - 8), "LOST IN %s" % where, col, 14)
+
+
 func _simple_marks(font: Font) -> void:
+	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters: Dictionary = controller._fx.shooters
 	var me_p = _project(0, mine.global_position)
@@ -925,8 +945,18 @@ func _simple_marks(font: Font) -> void:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
 			continue
-		if not s.alive or s == mine or not Clarity.in_sight(mine, s):
+		if not s.alive or s == mine:
 			continue
+		if not Clarity.in_sight(mine, s):
+			# Swallowed by nebula murk a moment ago: fade out with a note,
+			# never blink out (vision). Plain sight radius: gone at once.
+			var lost: float = now_s - float(_fog_seen.get(id, -99.0))
+			if Clarity.fog_kind != "" and lost < Clarity.lost_fade and s.team != mine.team:
+				_lost_mark(font, s, 1.0 - lost / Clarity.lost_fade)
+			else:
+				_fog_seen.erase(id)
+			continue
+		_fog_seen[id] = now_s
 		if s.team == mine.team:
 			continue   # friends wear their team colour; no marks needed
 		var is_t: bool = s == locked
@@ -1072,6 +1102,7 @@ func _parts_icons_width(ship: Node) -> float:
 
 const CHIP_FLASH_S := 1.6
 var _chip_seen := {}   # "ship:group" -> last count seen
+var _fog_seen := {}    # ship id -> last time its mark showed (nebula fade)
 var _chip_lost := {}   # "ship:group" -> time a part of it was lost
 
 
@@ -1456,5 +1487,5 @@ func _radar(font: Font) -> void:
 
 
 func _label(font: Font, pos: Vector2, text: String, col: Color, fs: int) -> void:
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.85))
+	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.85 * col.a))
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

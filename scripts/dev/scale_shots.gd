@@ -35,8 +35,8 @@ func _hold(s: Node, at: Vector3, look: Vector3) -> void:
 	s.look_at(look, Vector3.UP)
 
 
-func _shot(name: String, from: Vector3, at: Vector3, keep: Array) -> void:
-	for k in 30:
+func _shot(name: String, from: Vector3, at: Vector3, keep: Array, frames := 30) -> void:
+	for k in frames:
 		for e in keep:
 			_hold(e[0], e[1], e[2])
 		_cam.global_position = from
@@ -85,6 +85,7 @@ func _run() -> void:
 	_cam.fov = 70.0
 	arena.add_child(_cam)
 	_cam.current = true
+	Clarity.shot_cam = _cam
 	for n in get_tree().get_nodes_in_group("hud"):
 		if n is CanvasItem:
 			n.visible = false
@@ -209,7 +210,21 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 	var b1 := await _spawn("Lancer", q + fwd * 400.0, 2)
 	var b2 := await _spawn("Lancer", q + fwd * 800.0 + side * 80.0, 2)
 	var keep := [[a, q, q + fwd * 1000.0], [b1, q + fwd * 400.0, q], [b2, q + fwd * 800.0 + side * 80.0, q]]
+	# Deep inside: the game's own pilot camera and HUD (marks project from
+	# it), so your own ship sits there instead of the spare Lancer.
+	var ctl = arena.get_node_or_null("Controller")
+	var own = arena.ships.get(int(ctl.my().get("ship", 0))) if ctl else null
+	if own:
+		keep[0] = [own, q, q + fwd * 1000.0]
+		a.global_position = q - side * 300.0
+		_cam.current = false
+		Clarity.shot_cam = null
 	await _shot("inside_deep", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep)
+	# The 400 m ship drifts out past the murk: its mark fades with a note.
+	keep[1] = [b1, q + fwd * 720.0 - side * 60.0, q]
+	Clarity.lost_fade = 6.0   # xvfb runs ~1 fps: hold the fade long enough to catch it
+	await _shot("inside_lost", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep, 2)
+	Clarity.lost_fade = 1.6
 
 
 ## Motion clip (vision: scale is felt in motion): the Lancer flies from the

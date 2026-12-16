@@ -39,6 +39,7 @@ func _process(delta: float) -> void:
 	if _scan <= 0.0:
 		_scan = 0.2
 		_w = _pick()
+		_fog()
 	queue_redraw()
 
 
@@ -201,7 +202,60 @@ func _dist(m: float) -> String:
 	return "%d m" % roundi(m)
 
 
+## Inside nebula cover: how far you can see (vision: the HUD says why the
+## ships and labels past the murk are gone).
+func _fog() -> void:
+	Clarity.fog_limit = INF
+	Clarity.fog_kind = ""
+	var g = arena.get("galaxy") if arena else null
+	Clarity.fog_phen = g.phenomena if g != null else null
+	if g == null or g.phenomena == null:
+		return
+	# From the camera, like art's fog: what the view can see.
+	var cam: Camera3D = Clarity.shot_cam
+	if cam == null or not is_instance_valid(cam):
+		cam = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var at: Vector3 = cam.global_position
+	var sys: int = Clarity.view_sys if Clarity.view_sys >= 0 else g.system_of(at)
+	if g.system(sys).has("tangle"):
+		Clarity.fog_kind = "TANGLED SPACE"
+	else:
+		match g.phenomena.nebula_at(at, sys):
+			"nebula_dark":
+				Clarity.fog_kind = "DARK NEBULA"
+			"nebula_emission":
+				Clarity.fog_kind = "GLOWING NEBULA"
+	if Clarity.fog_kind != "":
+		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
+
+
+func _draw_fog() -> void:
+	if Clarity.fog_kind == "" or Clarity.map_open or Clarity.walking:
+		return
+	var f := ThemeDB.fallback_font
+	var text := "%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)]
+	var fs := 15
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, size.y * 0.13 - fs - 6.0, w + 24.0, fs + 14.0)
+	for _i in 10:
+		if not Clarity.under_hud(box):
+			break
+		box.position.y += 30.0
+	Clarity.add_block(box)   # the body line steps below it
+	draw_rect(box, Color(0, 0, 0, 0.62))
+	# Dotted frame: a soft volume, like the map draws nebulae.
+	var x := box.position.x
+	while x < box.end.x:
+		draw_line(Vector2(x, box.position.y), Vector2(minf(x + 4.0, box.end.x), box.position.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
+		draw_line(Vector2(x, box.end.y), Vector2(minf(x + 4.0, box.end.x), box.end.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
+		x += 8.0
+	draw_string(f, Vector2(box.position.x + 12.0, box.end.y - 9.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.92, 0.94, 1.0))
+
+
 func _draw() -> void:
+	_draw_fog()
 	if _w.is_empty() or Clarity.map_open:
 		return
 	var f := ThemeDB.fallback_font
