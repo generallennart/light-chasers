@@ -1498,7 +1498,11 @@ func _walk_hud(ship: Node, target: int) -> String:
 		elif not brief:
 			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 else []
-		if brief:
+		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
+			# Lockdown bolt: say at once that our own crew still pass.
+			lines.append("LOCKDOWN · your crew pass, boarders must break it")
+			lines.append("{door}: open this door")
+		elif brief:
 			if not door.is_empty():
 				lines.append("{door}: %s this door" % ("open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close"))
 		else:

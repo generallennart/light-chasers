@@ -2059,4 +2059,4 @@ func _update_doors() -> void:
 			var snd := "hatch" if is_hatch(k) else ("door" if state == DOOR_OPEN else "door_close")
 			Sfx.play(snd, door.global_position, 0.0, 0.05)
 		_door_heard[k] = state
-		DoorArt.set_state(door, state, get_process_delta_time())
+		DoorArt.set_state(door, state, get_process_delta_time(), ship.has_method("door_locked") and ship.door_locked(k))

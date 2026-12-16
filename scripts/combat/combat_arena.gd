@@ -1013,6 +1013,7 @@ func _set_door(s: Node, k: Vector4i, state: int) -> void:
 	var d: Dictionary = s.doors.duplicate()
 	d[k] = state
 	s.doors = d
+	s.locked_doors.erase(k)   # worked by hand: an ordinary door again
 
 
 ## Q: open or close the door next to you (your own ship). Broken doors stay open.
@@ -1066,6 +1067,14 @@ func lockdown(ship_id: int) -> void:
 			# Outer hatches only ever get shut by a lockdown, never opened.
 			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED)
 	s.doors = d
+	# The look of a lockdown (vision 2026-12-16: no rule change, a bolt on
+	# every door it shut). Lifting it clears the bolts.
+	var lk := {}
+	if not all_closed:
+		for k in d:
+			if d[k] == Interior.DOOR_CLOSED:
+				lk[k] = true
+	s.locked_doors = lk
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
 var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 
@@ -4071,12 +4080,14 @@ func _take_screenshots(prefix: String) -> void:
 								sh.set_module_hp(k3, 0.0)
 								sh.ghost[k3] = 1   # destroyed (stage 2), not just broken
 								sh._mark_lost(k3)
-					# --shot-door-states: inner doors cycle closed / open / broken (door look review).
+					# --shot-door-states: inner doors cycle closed / open / broken / locked (door look review).
 					if "--shot-door-states" in OS.get_cmdline_user_args():
 						var n8 := 0
 						for k8 in sh.doors.keys():
 							if not Interior.is_hatch(k8):
-								sh.doors[k8] = [Interior.DOOR_CLOSED, Interior.DOOR_OPEN, Interior.DOOR_BROKEN][n8 % 3]
+								sh.doors[k8] = [Interior.DOOR_CLOSED, Interior.DOOR_OPEN, Interior.DOOR_BROKEN, Interior.DOOR_CLOSED][n8 % 4]
+								if n8 % 4 == 3:
+									sh.locked_doors[k8] = true   # lockdown look
 								n8 += 1
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:

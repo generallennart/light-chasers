@@ -7,6 +7,9 @@ class_name DoorArt
 ##   closed  one solid bar with a raised centre seam, posts half bright
 ##   broken  a leaf torn and bent, posts dark, hazard stripes on the floor strip
 ##   hatch   (to space) heavier frame, wheel on the bar, striped floor strip
+##   locked  (control-room lockdown) closed + a heavy bolt block across the
+##           seam and the lit bar broken into dashes; the floor chevrons
+##           stay lit (your own crew still walk through, same rule as shut)
 ## Never team colour (friendly-fire reads stay clean). Built along local X
 ## (the doorway runs along X, you walk through along Z), floor at y = 0.
 ##   var d := DoorArt.make(opening, wall_h, hatch)   # Node3D
@@ -158,12 +161,39 @@ static func make(opening: float, h: float, hatch := false, skip := 0) -> Node3D:
 			, "leaf%d:%s" % [s, K])
 		var leaf := _mi(lm, _mat("leaf"), "Leaf", pivot)
 		leaf.set_meta("side", s)
+	# Lockdown: a bolt block straddling the seam (dark body, lit top and two
+	# lit end caps) and a dashed lit bar replacing the solid one. Shape and
+	# pattern only, no hue (G colourblind; warm white door language).
+	var lock := Node3D.new()
+	lock.name = "Lock"
+	root.add_child(lock)
+	var bw := minf(0.62, opening * 0.5)
+	_mi(_mesh(func(st):
+		InteriorSkin._cube(st, Vector3(0, LEAF_H - 0.02, 0), Vector3(bw, 0.2, 0.42), 0.28, 0.24)
+		for s in [-1, 1]:
+			InteriorSkin._cube(st, Vector3(s * (bw / 2.0 + 0.05), LEAF_H - 0.06, 0), Vector3(0.1, 0.28, 0.46), 0.22, 0.2)
+		, "bolt:" + K), _mat("leaf"), "Bolt", lock)
+	_mi(_mesh(func(st):
+		# Lit top of the bolt: two bars along the seam, a cross-bar look.
+		for z in [-0.1, 0.1]:
+			InteriorSkin._cube(st, Vector3(0, LEAF_H + 0.085, z), Vector3(bw * 0.86, 0.012, 0.06), 1.0, 1.0, 1.0)
+		for s in [-1, 1]:
+			InteriorSkin._cube(st, Vector3(s * (bw / 2.0 + 0.05), LEAF_H + 0.085, 0), Vector3(0.07, 0.012, 0.36), 1.0, 1.0, 1.0)
+		# Dashed bar over the rest of the leaf top.
+		var n := 8
+		for i in n:
+			var x := -opening / 2.0 + (i + 0.5) * opening / n
+			if absf(x) < bw / 2.0 + 0.12:
+				continue
+			InteriorSkin._cube(st, Vector3(x, LEAF_H + 0.006, 0), Vector3(opening / n * 0.5, 0.012, 0.07), 1.0, 1.0, 1.0)
+		, "boltglow:" + K), _mat("glow"), "BoltGlow", lock)
+	lock.visible = false
 	set_state(root, CLOSED, 1.0)
 	return root
 
 
 ## Ease the door toward its state (call each frame; delta 1.0 snaps).
-static func set_state(d: Node3D, state: int, delta := 1.0) -> void:
+static func set_state(d: Node3D, state: int, delta := 1.0, locked := false) -> void:
 	var k := clampf(delta * 10.0, 0.0, 1.0)
 	var glow := d.get_node("Glow") as MeshInstance3D
 	var cap := d.get_node("Cap") as MeshInstance3D
@@ -171,7 +201,11 @@ static func set_state(d: Node3D, state: int, delta := 1.0) -> void:
 	var hz := d.get_node("Hazard") as MeshInstance3D
 	glow.visible = state != BROKEN
 	cap.visible = not bool(d.get_meta("no_cap", false))
-	bar.visible = state == CLOSED and d.get_node("Half0").scale.x > 0.9
+	var lock := d.get_node_or_null("Lock") as Node3D
+	var shut: bool = state == CLOSED and d.get_node("Half0").scale.x > 0.9
+	if lock:
+		lock.visible = shut and locked
+	bar.visible = shut and not (lock and locked)
 	# Broken: one cap flickers weakly, slow and sparse, so the door that needs
 	# repair (and lets enemies through) is still easy to find.
 	if state == BROKEN:
