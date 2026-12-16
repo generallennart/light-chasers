@@ -743,6 +743,40 @@ func _run() -> void:
 			_gone(x)
 		_check("prominence_pass", tried > 0 and harmed == tried and dead * 4 >= tried * 3, "Mosquito flung through %d drawn strands at their farthest point (up to %.1f star radii out): %d harmed, %d destroyed" % [tried, far_r, harmed, dead])
 
+	# Rise time (vision 2026-12-16): no loop reaches 90% of its tallest
+	# point in under PROM_MIN_RISE s of match time, and none lives shorter
+	# than Phenomena.PROM_MIN_LIFE. Pure maths over every loop of three cycles.
+	if _want("prominence_rise") and Gen.star_of(sy).kind == "star":
+		const PROM_MIN_RISE := 10.0
+		var quickest := INF
+		var shortest := INF
+		var looked := 0
+		var t_now: float = ph.clock()
+		var first: Array = Phenomena.prominences(sy, t_now, 0)
+		for k in first.size():
+			for cyc in 3:
+				var lp0: Dictionary = Phenomena.prominences(sy, t_now + float(first[k].dur) * cyc, 0)[k]
+				var t0: float = lp0.t0
+				var dur: float = lp0.dur
+				shortest = minf(shortest, dur)
+				var heights: Array = []
+				var tt := 0.0
+				while tt <= dur:
+					var lp: Dictionary = Phenomena.prominences(sy, t0 + tt + 0.001, 0)[k]
+					var ps: Dictionary = Phenomena.prominence_state(lp)
+					var top := 0.0
+					for j in 9:
+						top = maxf(top, Phenomena.prominence_point(lp, ps, j / 8.0, t0 + tt).length() - 1.0)
+					heights.append(top)
+					tt += 0.25
+				var peak: float = heights.max()
+				for i in heights.size():
+					if heights[i] >= peak * 0.9:
+						quickest = minf(quickest, i * 0.25)
+						break
+				looked += 1
+		_check("prominence_rise", looked > 0 and quickest >= PROM_MIN_RISE and shortest >= Phenomena.PROM_MIN_LIFE, "%d loops over 3 cycles: quickest rise to 90%% of peak %.1f s (min %.0f), shortest life %.1f s (min %.0f)" % [looked, quickest, PROM_MIN_RISE, shortest, Phenomena.PROM_MIN_LIFE])
+
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.
 	if _want("hazard_query") and not galaxy.hazard_volumes(sys).is_empty():
