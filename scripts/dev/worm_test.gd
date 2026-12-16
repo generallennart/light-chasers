@@ -59,6 +59,7 @@ func _ready() -> void:
 	tun.camera = cam
 	tun.set_ship(ship)
 	tun.hide_while_inside([mouth])
+	tun.echo_scenery([mouth, pl])
 
 func _no_glow() -> void:
 	if "--no-glow" in OS.get_cmdline_user_args():
@@ -86,14 +87,13 @@ func _process(delta: float) -> void:
 				c.position = ship.position + Vector3(-900, 200, -4200)
 			if c.name == "Mouth":
 				c.position = ship.position + Vector3(0, 0, 300)   # the far mouth, behind us
+		if is_instance_valid(tun):
+			tun.echo_scenery([get_node("DestPlanet")])
 	if is_instance_valid(tun):
 		tun.set_progress(p)
 	if out != "" and shot < at.size() and p >= float(at[shot]):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%02d.png" % [out, shot])
-		if is_instance_valid(tun):
-			var r: ColorRect = tun.get("_rect")
-			print("rect ", r.get_global_rect(), " parent ", r.get_parent(), " vis ", r.visible, " vp ", get_viewport().get_visible_rect())
 		shot += 1
 	if t > secs + 1.0:
 		get_tree().quit()

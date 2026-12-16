@@ -1,67 +1,53 @@
-shader_type canvas_item;
-// Wormhole transit (v0.15, vision: "an animation through impossible
-// spaces", not a hyperspace tunnel): space folds over on itself. The real
-// view is mirrored into wedges round the middle and tiled inward in
-// log-polar rings (a Droste zoom), so you fall through endless copies of the
-// same space: the old system, then (after the swap at 0.5) the destination
-// seen many times at once, with your own ship repeated ahead of you. Slow
-// and smooth: no flash, no strobing. Same visual language as Tangled space.
+shader_type spatial;
+// Wormhole transit v3 (vision r2): the fold lives BEHIND the real things.
+// A huge inside-out sphere round the camera, depth-tested, so your ship and
+// everything near (echoes, passing copies of the scenery) stays sharp and
+// unfolded; only far space is replaced by nested, turning copies of the
+// view (a Droste spiral round a drifting, off-axis point). No mirror
+// wedges, no drawn lines, no lifted darks: real sky at full strength.
+render_mode unshaded, cull_front, depth_draw_never, fog_disabled, shadows_disabled;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
-// In a match the world is drawn into split view 0's SubViewport: read that
-// texture directly (no back-buffer copy, which left stale rectangles).
-uniform sampler2D view_tex : filter_linear, repeat_disable;
-uniform bool use_view = false;
 uniform float fold = 0.0;       // 0 = plain view .. 1 = fully folded
-uniform float fall = 0.0;       // how far we have fallen inward (log units)
+uniform float fall = 0.0;       // how far we have fallen inward (rings)
 uniform float twist = 0.0;      // slow turn of the whole fold (rad)
-uniform float wedges = 6.0;
+uniform vec2 centre = vec2(0.5);
 uniform float aspect = 1.777;
-uniform vec3 tint = vec3(0.6, 0.8, 0.7);
 
-const float L = 0.9;            // one ring = scale x e^0.9 (~2.5x)
+const float L = 0.5;            // one copy = scale x e^0.5 (~1.65x)
+const float RA = 0.19;          // copies are taken from this ring of the view
+const float TURN = 0.7;         // each nested copy turns this much more (rad)
 
-vec2 folded(vec2 c, float f) {
-	// The fully folded point, then a straight blend from the plain view.
-	// (Blending ANGLES tore a seam along the atan cut at +-pi.)
-	float r = max(length(c), 1e-4);
-	float a = atan(c.y, c.x) + twist;
-	// Mirror wedges (kaleidoscope): every wedge is the same slice of view.
-	float w = 6.2831853 / wedges;
-	float a2 = abs(mod(a, w) - 0.5 * w) + 0.5 * w;
-	// A spiral, not circles: the angle winds with depth (Droste spiral).
-	float lr = log(r);
-	a2 += 0.55 * (lr + fall);
-	// Log-polar tiling: rings inward, each a smaller copy, drifting inward.
-	float lr2 = mod(lr + fall + (abs(mod(a, w) - 0.5 * w)) * L / w, L) - L + log(0.62);
-	vec2 full = vec2(cos(a2), sin(a2)) * exp(lr2);
-	return mix(c, full, f);
+vec3 view_at(vec2 uv, vec3 plain) {
+	vec2 cu = clamp(uv, vec2(0.0), vec2(1.0));
+	vec3 c = textureLod(screen_tex, cu, 0.0).rgb;
+	float off = max(max(-uv.x, uv.x - 1.0), max(-uv.y, uv.y - 1.0));
+	return mix(c, plain, smoothstep(-0.02, 0.12, off));
+}
+
+// Copy n of the view at screen point c (centre-relative, aspect units).
+vec2 copy_uv(vec2 c, float n) {
+	float s = exp(n * L);
+	float a = n * TURN + twist + 0.4 * log(max(length(c), 1e-4));
+	vec2 q = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * (c * s);
+	q.x /= aspect;
+	return centre + q;
 }
 
 void fragment() {
-	vec2 base = use_view ? UV : SCREEN_UV;
-	vec2 c = base - 0.5;
+	vec2 uv = SCREEN_UV;
+	vec3 plain = textureLod(screen_tex, uv, 0.0).rgb;
+	vec2 c = uv - centre;
 	c.x *= aspect;
-	vec2 s = folded(c, fold);
-	s.x /= aspect;
-	vec2 uv = s + 0.5;
-	vec2 cu = clamp(uv, vec2(0.0), vec2(1.0));
-	vec3 col = use_view ? textureLod(view_tex, cu, 0.0).rgb : textureLod(screen_tex, cu, 0.0).rgb;
-	// Something to fold: lift the darks so stars, nebula and bodies show in
-	// every copy (space here glows faintly with the hollow's tint).
-	col = mix(col, 1.0 - pow(1.0 - clamp(col, 0.0, 1.0), vec3(1.8)), fold * 0.8);
-	col += tint * 0.05 * fold;
-	// Fold lines glow faintly (the hollow's light): wedge edges and the
-	// spiral creases, so the fold reads as space bent over, never a seam.
 	float r = max(length(c), 1e-4);
-	float wa = atan(c.y, c.x) + twist;
-	float w = 6.2831853 / wedges;
-	float wm = abs(mod(wa, w) - 0.5 * w);
-	float wedge = smoothstep(0.5 * w - 0.03, 0.5 * w, wm);
-	float sp = fract((log(r) + fall + wm * L / w) / L);
-	float spiral = smoothstep(0.93, 1.0, sp) + smoothstep(0.07, 0.0, sp);
-	col += tint * (0.22 * wedge + 0.3 * spiral) * fold * smoothstep(0.02, 0.12, r);
-	// Off-frame samples (clamped) would smear: fade them into the hollow's fog.
-	float off = max(max(-uv.x, uv.x - 1.0), max(-uv.y, uv.y - 1.0));
-	col = mix(col, tint * 0.12, smoothstep(0.0, 0.05, off) * fold);
-	COLOR = vec4(col, 1.0);
+	// Which copy: the one whose ring of the view lands here. Two copies
+	// cross-fade over the ring edge (no hard circle).
+	float t = (log(RA) - log(r)) / L + fall;
+	float n = floor(t);
+	float f = t - n;
+	vec3 a = view_at(copy_uv(c, n - fall), plain);
+	vec3 b = view_at(copy_uv(c, n + 1.0 - fall), plain);
+	vec3 folded = mix(a, b, smoothstep(0.7, 1.0, f));
+	// The way ahead (the drifting centre) shows plain space: where you go.
+	float w = fold * smoothstep(0.015, 0.09, r);
+	ALBEDO = mix(plain, folded, w);
 }
