@@ -42,18 +42,16 @@ var _fading := false
 var _shot_done := false   # dev: --loading-shot=PNG
 
 
-## Show the cover, give it two frames to draw, then change to `scene`.
+## Show the cover and change to `scene` in the same frame. The scene must
+## change at once: on a LAN client the host's spawn messages arrive right
+## away and need the new scene's spawner (waiting frames lost every ship).
+## The cover lives on the root, so it sits over the new scene as it builds.
 static func go(tree: SceneTree, scene: String) -> void:
-	if DisplayServer.get_name() == "headless" or "--no-loading" in OS.get_cmdline_user_args():
-		tree.change_scene_to_file.call_deferred(scene)
-		return
-	if active == null or not is_instance_valid(active):
-		active = LoadingScreen.new()
-		tree.root.add_child.call_deferred(active)
-	await tree.process_frame
-	await tree.process_frame
-	await tree.process_frame
-	tree.change_scene_to_file(scene)
+	if not (DisplayServer.get_name() == "headless" or "--no-loading" in OS.get_cmdline_user_args()):
+		if active == null or not is_instance_valid(active):
+			active = LoadingScreen.new()
+			tree.root.add_child.call_deferred(active)
+	tree.change_scene_to_file.call_deferred(scene)
 
 
 func _ready() -> void:
