@@ -429,9 +429,15 @@ func _cruisetest(secs: float) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--perf-budget="):
 			budget = float(a.trim_prefix("--perf-budget="))
+	var ctl = arena.get_node("Controller")
+	var headless := DisplayServer.get_name() == "headless"
+	if headless:   # no key input without a window: hand the controller the helm input
+		ctl.dev_input = {"pilot": 1, "lock": false, "heading": -sh.global_basis.z, "move": Vector3(0, 0, -1), "volley": 0}
 	_key(KEY_W, true)
 	await _wait(1.0)
 	_key(KEY_SPACE, true)
+	if headless:
+		ctl.dev_input["cruise"] = true
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--perf-ticks="):   # judder test on slow machines: tick slower than the frame rate
 			Engine.physics_ticks_per_second = int(a.trim_prefix("--perf-ticks="))
@@ -443,6 +449,8 @@ func _cruisetest(secs: float) -> void:
 	lp.process_priority = 100000
 	add_child(lp)
 	var all := {"frame": 0.0, "proc": 0.0, "phys": 0.0, "n": 0, "max": 0.0}
+	var frames: Array[float] = []   # every frame time, for worst / p99
+	var cpus: Array[float] = []     # script process + physics per frame
 	var t0 := Time.get_ticks_msec()
 	var waited := 0.0
 	while (waited < secs) if _movie else (Time.get_ticks_msec() - t0 < int(secs * 1000.0)):
@@ -461,6 +469,9 @@ func _cruisetest(secs: float) -> void:
 			str((sh.global_position - sy.offset).round()), acc[0] / n, mx, acc[1] / n, acc[2] / n, acc[3] / n,
 			Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Engine.get_frames_per_second()])
 		all.frame += acc[0]; all.proc += acc[1]; all.phys += acc[2]; all.n += _samples.size(); all.max = maxf(all.max, mx)
+		for x in _samples:
+			frames.append(x[0])
+			cpus.append(x[1] + x[2])
 		if not sh.get("cruise") and Time.get_ticks_msec() - t0 > 3000:
 			_say("cruise: dropped out (%s)" % sh.jump_note)
 			_key(KEY_SPACE, false)
@@ -468,9 +479,20 @@ func _cruisetest(secs: float) -> void:
 			_key(KEY_SPACE, true)
 	_key(KEY_SPACE, false)
 	_key(KEY_W, false)
+	if headless:
+		ctl.dev_input = {}
 	var n2: int = max(1, all.n)
 	var cpu: float = (all.proc + all.phys) / n2
 	_say("CRUISE frame %.1f ms max %.1f  cpu (proc+phys) %.2f ms/frame" % [all.frame / n2, all.max, cpu])
+	if not frames.is_empty():
+		frames.sort()
+		cpus.sort()
+		var k := clampi(int(ceil(frames.size() * 0.99)) - 1, 0, frames.size() - 1)
+		var over := 0
+		for f in frames:
+			over += int(f > 2.0 * frames[frames.size() / 2])
+		_say("CRUISE frames n=%d  median %.1f  p99 %.1f  worst %.1f ms  (> 2x median: %d)  cpu median %.2f p99 %.2f worst %.2f ms" % [
+			frames.size(), frames[frames.size() / 2], frames[k], frames[-1], over, cpus[cpus.size() / 2], cpus[k], cpus[-1]])
 	_judder_ship = null
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--perf-judder-csv="):

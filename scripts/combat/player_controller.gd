@@ -1022,7 +1022,7 @@ func _physics_process(delta: float) -> void:
 	var seat: String = me.seat
 	var input := {}
 	if _headless:
-		input = {}
+		input = dev_input   # dev tools (perf_probe) fly a headless run
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
 		# Space: jump at a jump point, cruise elsewhere. K held: detonate charges.
@@ -1830,6 +1830,10 @@ func _update_dead_view(me: Dictionary) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
+
+
+## Dev: the seat input a headless run sends (perf_probe's headless cruise).
+var dev_input := {}
 
 
 ## The dead / spectator / pod camera, set each tick by _update_dead_view
