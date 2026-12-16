@@ -192,3 +192,15 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [335891](https://freesound.org/s/335891/) | Yoyodaman234 | Bamboo Creaking in Wind | wood creak |
 | [397620](https://freesound.org/s/397620/) | laft2k | Wood Creaking.wav | wood creak |
 | [234550](https://freesound.org/s/234550/) | Electroviolence | Bonfire 2 | fire |
+| [829068](https://freesound.org/s/829068/) | JSK_Productions | Afterburner (Close, Screamer, Quick Onset) | boost |
+| [413312](https://freesound.org/s/413312/) | TiesWijnen | Afterburner | boost |
+| [260555](https://freesound.org/s/260555/) | LookIMadeAThing | Basic Fire Whoosh 2 | boost |
+| [453408](https://freesound.org/s/453408/) | kyles | blowtorch light and run flame good detail on off2 | boost |
+| [613135](https://freesound.org/s/613135/) | martian | metal contraction rattle click (car engine cooling) | boost rest |
+| [104883](https://freesound.org/s/104883/) | StoneyJ | Afterburner sound (F-4 take-off) | boost |
+| [182794](https://freesound.org/s/182794/) | qubodup | Rocket Launch (public domain) | boost |
+| [791952](https://freesound.org/s/791952/) | behindthemasonjar | Pilot light on a gas stove | boost ready |
+| [260448](https://freesound.org/s/260448/) | tompallant | Kitchen hob burner gas ignition | boost ready |
+| [443833](https://freesound.org/s/443833/) | checholio | 43 Romper cuerda (rope breaking) | hook tear |
+| [185927](https://freesound.org/s/185927/) | thecityrings | Sonic snaps, wire fence | hook tear |
+| [35279](https://freesound.org/s/35279/) | StevenJMUK | CanTear1 | hook tear |

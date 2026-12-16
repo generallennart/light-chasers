@@ -446,3 +446,35 @@ out("sp_infall_pressure", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, du
 out("sp_infall_whine", [[L(S("METLFric_Metal Squeal 02"), start=0.3, dur=5.0, pitch=1.4, gain=-3, **BED), L(S("Signpost,Distinct clanking"), start=10.0, dur=5.5, hp=600, gain=-6, **BED),
         L(S("Bowed Alien Metals 02"), start=0.5, dur=5.5, pitch=0.45, gain=-11, **BED), L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.0, at=1.2, gain=-8, fin=0.4, fout=1.0)]], loop=True, tilt=(0.6, 0.6))
 out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("strong_hurricane blast 3"), start=40.0, dur=4.0, rev=True, hp=250, gain=0, fin=1.0, fout=0.03)]], tilt=(0.6, 0.8))
+# ---- Boost (v0.15 fight boost; vision 2026-12-16) -------------------------------------------
+# Burst when Shift kicks in: an ignition, then a real afterburner / rocket roar that falls away. Four takes from
+# four roar sources, different lengths and onsets (vision: must survive ten bursts in a row). Freesound CC0:
+# 829068 + 413312 + 104883 afterburners, 182794 rocket launch, 260555 fire whoosh, 453408 blowtorch light.
+out("boost_burst", [
+    [L(F("b", 260555), dur=0.9, gain=-3, hp=120, fout=0.5, snap=True), L(F("b", 829068), start=1.6, dur=2.6, hp=90, fin=0.03, fout=1.5)],
+    [L(F("b", 453408), start=3.6, dur=0.55, gain=-4, hp=200, fout=0.3), L(F("b", 413312), at=0.04, dur=2.1, pitch=0.88, hp=90, lp=7000, fin=0.04, fout=1.1)],
+    [L(F("b", 182794), start=0.45, dur=2.0, hp=80, lp=6000, fin=0.005, fout=1.2, snap=True), L(F("b", 260555), dur=0.8, pitch=0.8, gain=-6, hp=120, fout=0.4, snap=True)],
+    [L(F("b", 260555), dur=0.7, pitch=1.15, gain=-5, hp=150, fout=0.4, snap=True), L(F("b", 104883), start=7.1, at=0.05, dur=3.0, pitch=1.05, hp=90, fin=0.25, fout=1.4)]],
+    tilt=(0.4, 0.5))
+# Resting boosters (own ship only): a hot nozzle cooling off - sparse dry ticks (real car engine cooling, 613135) at
+# irregular gaps over an 11.5 s loop (longer than any rest, started at a random point) over a faint pilot flame.
+TICKS = (0.66, 1.75, 1.98, 2.12, 0.85, 0.39)
+_rng = np.random.default_rng(7)
+# hand-placed: gaps .7 1.7 .4 2.1 .5 2.3 1.5 .4 1.2 .8 (wrap) - no two alike in a row, never a beat
+_tk = [(t, float(_rng.uniform(-7, 0)), float(_rng.uniform(0.85, 1.15))) for t in (0.2, 0.9, 2.6, 3.0, 5.1, 5.6, 7.9, 9.4, 9.8, 11.0)]
+out("boost_rest_loop", [[L(F("b", 453408), start=12.0, dur=12.0, hp=150, lp=1600, gain=-16, **BED)]
+    + [L(F("b", 613135), start=TICKS[k % 6] - 0.01, at=at, dur=0.06, pitch=pt, hp=1500, gain=g, fout=0.03) for k, (at, g, pt) in enumerate(_tk)]],
+    loop=True, tilt=(0.5, 0.6))
+# Boosters ready again (own ship only): a pilot light catching - one igniter click (791952) and a small gas puff
+# (260448, a hob lit by a lighter). Short and soft, no whoosh tail: never like the burst.
+out("boost_ready", [[L(F("b", 791952), start=1.72, dur=0.08, hp=800, gain=-2, fout=0.03, snap=True),
+    L(F("b", 260448), start=2.95, at=0.07, dur=0.3, hp=250, lp=3500, gain=-4, fin=0.01, fout=0.2)]], tilt=(0.5, 0.6))
+# ---- Hook strain (boosting against a hook; vision 2026-12-16) --------------------------------
+# Your own hull groaning under the line (metal allowed: own hull strain, like the infall layers): Sonniss sheet-metal
+# groan + an old spring creaking; the game raises level and pitch with hook_strain.
+out("hook_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=6.0, pitch=0.8, hp=60, lp=2500, **BED),
+    L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), at=0.9, dur=4.4, hp=300, lp=6000, gain=-7, fin=0.2, fout=0.6)]], loop=True, tilt=(0.5, 0.6))
+# The tear: a rope breaking (443833), a wire-fence snap (185927), a can tearing (35279) and a heavy metal thud (640204) - one clear crack.
+out("hook_tear", [[L(F("h", 443833), dur=0.2, pitch=p, hp=150, fout=0.05, snap=True), L(F("h", 185927), start=1.48, dur=0.6, pitch=p, hp=400, gain=-5, fout=0.3, snap=True),
+    L(F("h", 35279), at=0.02, dur=0.6, pitch=p * 0.8, hp=200, gain=-5, fout=0.3, snap=True),
+    L(F("m", 640204), start=0.15, at=0.03, dur=0.9, pitch=p, gain=-6, fout=0.5, snap=True)] for p in (1.0, 0.85)], tilt=(0.4, 0.6))
