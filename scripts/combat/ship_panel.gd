@@ -77,7 +77,8 @@ func _process(_delta: float) -> void:
 	# the screen (same corner) so the other deck's rooms read; back on release.
 	var vs := get_viewport().get_visible_rect().size
 	var grow_to := 1.0
-	if _peek() != -999:
+	# (crew's deck_card is the big peek view now; the card keeps its size)
+	if false and _peek() != -999:
 		grow_to = maxf(1.0, (vs.y * 0.6) / maxf(want.y * Clarity.panel_scale(), 1.0))
 	_grow = move_toward(_grow, grow_to, _delta * 6.0)
 	var sc := Clarity.panel_scale() * _grow
