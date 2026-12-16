@@ -134,28 +134,42 @@ static func mark_color(type: String, on_top := false) -> Color:
 	return Color(c.r, c.g, c.b, 0.95)
 
 
-## A dark outline under a mark: four offset copies in the mark's own plane,
-## drawn first (only while in trouble).
-static func _mark_edge(mk: Sprite3D, on: bool) -> void:
-	if not mk.has_meta("edge"):
-		if not on:
-			return
-		var size_m := mk.pixel_size * 128.0
-		for o in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1), Vector2(0.7, 0.7), Vector2(-0.7, -0.7), Vector2(0.7, -0.7), Vector2(-0.7, 0.7)]:
-			var e := Sprite3D.new()
-			e.texture = mk.texture
-			e.pixel_size = mk.pixel_size
-			e.shaded = false
-			e.transparent = true
-			e.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
-			e.render_priority = mk.render_priority - 1
-			e.modulate = Color(0.05, 0.05, 0.06, 0.95)
-			e.position = Vector3(o.x, o.y, 0.0) * size_m * 0.022
-			mk.add_child(e)
-		mk.set_meta("edge", true)
-	for e in mk.get_children():
-		if e is Sprite3D:
-			(e as Sprite3D).visible = on
+## The state mark of a room symbol: a child sprite over the symbol's lower
+## corner (0.62 of its size), bright, with a dark outline of eight offset
+## copies drawn under it.
+static func _state_sprite(mk: Sprite3D) -> Sprite3D:
+	# A SIBLING, not a child: Sprite3D modulate carries down to children,
+	# and the dimmed room symbol would dim its own trouble mark.
+	var st0 = mk.get_meta("state_node", null)
+	if st0 is Sprite3D and is_instance_valid(st0):
+		return st0
+	var size_m := mk.pixel_size * 128.0
+	var st := Sprite3D.new()
+	st.name = "State"
+	st.pixel_size = mk.pixel_size * 0.62
+	st.shaded = false
+	st.transparent = true
+	st.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	st.render_priority = mk.render_priority + 2
+	st.transform = mk.transform * Transform3D(Basis(), Vector3(0.26 * size_m, -0.26 * size_m, 0.006))   # a hair above: same-plane sprites fight in depth
+	st.visible = false
+	if mk.get_parent():
+		mk.get_parent().add_child(st)
+	else:
+		mk.add_child(st)
+	mk.set_meta("state_node", st)
+	var ss := size_m * 0.62
+	for o in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1), Vector2(0.7, 0.7), Vector2(-0.7, -0.7), Vector2(0.7, -0.7), Vector2(-0.7, 0.7)]:
+		var e := Sprite3D.new()
+		e.pixel_size = st.pixel_size
+		e.shaded = false
+		e.transparent = true
+		e.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+		e.render_priority = mk.render_priority + 1
+		e.modulate = Color(0.05, 0.05, 0.06, 0.95)
+		e.position = Vector3(o.x * ss * 0.03, o.y * ss * 0.03, -0.004)
+		st.add_child(e)
+	return st
 
 
 static func _flat_sprite(t: Texture2D, size_m: float) -> Sprite3D:
@@ -200,7 +214,9 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 	g.modulate = col
 	# Vision r2: the small icon only speaks up when something is wrong; the
 	# big floor symbol carries the state too (steady, no blinking).
-	(icon.root as Node3D).visible = state != "ok"
+	# The big outlined state mark on the room symbol says it now; the small
+	# floor icon would only double it.
+	(icon.root as Node3D).visible = not icon.has("mark") and state != "ok"
 	for key in ["mark", "mark2"]:
 		_mark_state(icon, icon.get(key), state)
 
@@ -208,8 +224,8 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 	if mk is Sprite3D and is_instance_valid(mk):
 		var top: bool = mk.get_meta("on_top", false)
-		var mt := "icon_" + icon_name(icon.type)
-		var mc := mark_color(icon.type, top)
+		var mt := ""
+		var mc := Color.WHITE
 		# Vision: identity is quiet ink; TROUBLE is the loudest thing on the
 		# floor: bright saturated fill with a dark edge (reads on the pale
 		# floor and in grey). Broken stays calmer than fire and breach.
@@ -226,14 +242,20 @@ static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 				mc = Color(BREACH_COL.r, BREACH_COL.g, BREACH_COL.b, 1.0)
 			_:
 				trouble = false
-		if mk.get_meta("tex", "") != mt:
-			mk.texture = tex(mt)
-			mk.set_meta("tex", mt)
-			for e in mk.get_children():
-				if e is Sprite3D:
-					(e as Sprite3D).texture = mk.texture
-		_mark_edge(mk, trouble)
-		mk.modulate = mc
+		# Vision: the room's own symbol stays (dimmed) so the crew still
+		# reads WHICH room is burning; the state mark sits over its lower
+		# corner, louder.
+		var ident := mark_color(icon.type, top)
+		mk.modulate = Color(ident.r, ident.g, ident.b, 0.4) if trouble else ident
+		var st := _state_sprite(mk)
+		st.visible = trouble
+		if trouble:
+			if st.get_meta("tex", "") != mt:
+				st.texture = tex(mt)
+				st.set_meta("tex", mt)
+				for e in st.get_children():
+					(e as Sprite3D).texture = st.texture
+			st.modulate = mc
 
 
 # --- Machinery -----------------------------------------------------------------------
