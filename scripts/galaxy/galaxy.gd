@@ -514,7 +514,7 @@ func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
 	# Art's sculpted rocks and dust haze (WorldArt), filling the lobes.
 	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)]), 320, CloudShape.lobes(StormShape.shape(f))))
 	var lbl := Label3D.new()
-	lbl.text = "METEOR FIELD"
+	lbl.text = "METEOR FIELD · batters light ships"
 	lbl.fixed_size = true
 	lbl.pixel_size = 0.0011
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
