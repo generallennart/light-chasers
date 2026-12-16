@@ -21,10 +21,20 @@ func _ready() -> void:
 			at = []
 			for x in a.substr(5).split(","): at.append(float(x))
 	WorldArt.set_mood(self, "common", 17, Vector3.ZERO, "common")
+	# Like the game's split view: the world drawn into a SubViewport shown
+	# by a container (the tunnel reads that texture).
+	var holder := SubViewportContainer.new()
+	holder.stretch = true
+	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var cl := CanvasLayer.new()
+	add_child(cl)
+	cl.add_child(holder)
+	var sub := SubViewport.new()
+	holder.add_child(sub)
 	cam = Camera3D.new()
 	cam.fov = 62.0
 	cam.far = 400000.0
-	add_child(cam)
+	sub.add_child(cam)
 	cam.make_current()
 	ship = CombatShip.new()
 	ship.setup({"id": 1, "team": 0, "design": "Ranger", "pos": Vector3.ZERO})
@@ -37,15 +47,28 @@ func _ready() -> void:
 	ship.set_physics_process(false)
 	var mouth := PhenomenaArt.wormhole(160.0)
 	mouth.position = Vector3(0, 0, -900)
+	mouth.name = "Mouth"
 	add_child(mouth)
 	var pl := WorldArt.planet(300.0, 5, Vector3(0.3, 0.4, 1.0), 0)
+	pl.name = "DestPlanet"
 	pl.position = Vector3(500, 120, -2600)
 	add_child(pl)
+	if "--no-tunnel" in OS.get_cmdline_user_args():
+		return
 	tun = PhenomenaArt.wormhole_tunnel(self)
+	tun.camera = cam
 	tun.set_ship(ship)
 	tun.hide_while_inside([mouth])
 
+func _no_glow() -> void:
+	if "--no-glow" in OS.get_cmdline_user_args():
+		for c in get_children():
+			if c is WorldEnvironment:
+				c.environment.glow_enabled = false
+
+
 func _process(delta: float) -> void:
+	_no_glow()
 	t += delta
 	ship.position += Vector3(0, 0, -120.0 * delta)
 	cam.global_position = ship.position + Vector3(0, 14, 42)
@@ -59,13 +82,18 @@ func _process(delta: float) -> void:
 				c.queue_free()
 		WorldArt.set_mood(self, "nebula", 41, Vector3.ZERO, "nebula")
 		for c in get_children():
-			if c.name == "Planet":
-				c.position = ship.position + Vector3(-350, -60, -1400)
+			if c.name == "DestPlanet":
+				c.position = ship.position + Vector3(-900, 200, -4200)
+			if c.name == "Mouth":
+				c.position = ship.position + Vector3(0, 0, 300)   # the far mouth, behind us
 	if is_instance_valid(tun):
 		tun.set_progress(p)
 	if out != "" and shot < at.size() and p >= float(at[shot]):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%02d.png" % [out, shot])
+		if is_instance_valid(tun):
+			var r: ColorRect = tun.get("_rect")
+			print("rect ", r.get_global_rect(), " parent ", r.get_parent(), " vis ", r.visible, " vp ", get_viewport().get_visible_rect())
 		shot += 1
 	if t > secs + 1.0:
 		get_tree().quit()

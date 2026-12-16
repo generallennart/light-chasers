@@ -40,10 +40,6 @@ func _ready() -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = SH
 	_rect.material = _mat
-	# Tools without the split view: copy the whole screen first.
-	var bb := BackBufferCopy.new()
-	bb.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
-	_layer.add_child(bb)
 	_layer.add_child(_rect)
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	set_progress(progress)
@@ -65,6 +61,8 @@ func set_ship(s: Node3D) -> void:
 			meshes.append(m)
 			if meshes.size() >= MAX_MESHES:
 				break
+	if meshes.is_empty():
+		return   # not built yet: _process tries again
 	var inv := ship.global_transform.affine_inverse()
 	var box := AABB()
 	for i in meshes.size():
@@ -85,7 +83,6 @@ func set_ship(s: Node3D) -> void:
 				c.set_surface_override_material(si, m.get_surface_override_material(si))
 			c.transform = inv * m.global_transform
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			c.transparency = 1.0
 			root.add_child(c)
 		_echoes.append(root)
 
@@ -102,9 +99,17 @@ func set_progress(p: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if camera == null:
-		PhenomenaArt.place_over_view(_rect, _layer)
+	var cam := camera
+	if cam == null:
+		cam = PhenomenaArt.place_over_view(_rect, _layer)
+	var vp: Viewport = cam.get_viewport() if cam and is_instance_valid(cam) else null
+	if vp is SubViewport:
+		_mat.set_shader_parameter("view_tex", vp.get_texture())
+		_mat.set_shader_parameter("use_view", true)
+	else:
+		_mat.set_shader_parameter("use_view", false)
 	if _rect.get_parent() == _layer:   # no split view (tools): cover the window
+		_layer.layer = 5
 		_rect.position = Vector2.ZERO
 		_rect.size = get_viewport().get_visible_rect().size
 	var p := progress
@@ -117,6 +122,8 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("twist", 0.9 * (p - 0.5))
 	_mat.set_shader_parameter("aspect", _rect.size.x / maxf(_rect.size.y, 1.0))
 	_rect.visible = fold > 0.001
+	if _echoes.is_empty() and ship != null and is_instance_valid(ship) and Engine.get_process_frames() % 10 == 0:
+		set_ship(ship)
 	_place_echoes(fold)
 	for h in _hidden:
 		if is_instance_valid(h[0]):
@@ -135,13 +142,14 @@ func _place_echoes(fold: float) -> void:
 	var span := _span
 	for k in _echoes.size():
 		var e: Node3D = _echoes[k]
-		var d := span * (1.8 + 1.5 * k)
-		var turn := Basis(fwd, 0.5 * (k + 1) * (1.0 if k % 2 == 0 else -1.0) * fold)
+		var d := span * (1.5 + 1.4 * k)
+		var turn := Basis(fwd, 0.35 * (k + 1) * (1.0 if k % 2 == 0 else -1.0) * fold)
 		e.global_transform = Transform3D(turn * gt.basis, gt.origin + fwd * d)
-		var a := clampf(fold * (0.75 - 0.18 * k), 0.0, 1.0)
-		e.visible = a > 0.02
-		for c in e.get_children():
-			(c as MeshInstance3D).transparency = 1.0 - a
+		# Echoes grow in as space folds and shrink away as it unfolds (size,
+		# not alpha: they stay solid, unmistakably your ship).
+		var a := smoothstep(0.25, 0.8, fold) * (1.0 - 0.15 * k)
+		e.visible = a > 0.05
+		e.scale = Vector3.ONE * maxf(a, 0.01)
 
 
 func _exit_tree() -> void:
