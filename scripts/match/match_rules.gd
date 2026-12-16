@@ -1501,9 +1501,71 @@ func _nearest_of(s: Node, ids: Array) -> float:
 
 # --- Test: --cruise-test (v0.15: Shift taps can't bank speed) -------------------
 
+## Sound clip (dev, --jump-clip): your ship jumps through the gate (charge,
+## count-in, go, arrive), then starts an emergency jump (pulses), then another
+## ship 250 m away charges an emergency jump while you watch (you hear its pulses).
+func _jump_clip(ship: Node, cam: Camera3D, gate: Vector3, out: Vector3) -> void:
+	ship.global_position = gate + out * 150.0
+	ship.velocity = Vector3.ZERO
+	var follow := func(secs: float, helm: Dictionary, who: Node) -> void:
+		var t := 0.0
+		while t < secs:
+			ship.set_meta("test_helm", helm)
+			var b: Basis = who.global_basis
+			cam.global_position = who.global_position + b.z * 45.0 + b.y * 14.0 + b.x * 10.0
+			cam.look_at(who.global_position - b.z * 30.0, Vector3.UP)
+			cam.current = true
+			await get_tree().process_frame
+			t += get_process_delta_time()
+	await follow.call(1.5, {"pilot": 1, "jump": 0, "ejump": 0}, ship)
+	await follow.call(1.0, {"pilot": 1, "jump": 1, "ejump": 0}, ship)
+	print("JUMPCLIP gate charge started: charge %.3f kind %d note '%s'" % [ship.jump_charge, ship.jump_kind, ship.jump_note])
+	var waited := 0.0
+	while ship.jump_charge > 0.0 and waited < 25.0:
+		await follow.call(0.5, {"pilot": 1, "jump": 1, "ejump": 0}, ship)
+		waited += 0.5
+	print("JUMPCLIP gate charge ended after %.1f s: charge %.3f" % [waited, ship.jump_charge])
+	await follow.call(3.0, {"pilot": 1, "jump": 1, "ejump": 0}, ship)
+	await follow.call(1.0, {"pilot": 1, "jump": 1, "ejump": 1}, ship)
+	print("JUMPCLIP emergency started: charge %.3f kind %d note '%s'" % [ship.jump_charge, ship.jump_kind, ship.jump_note])
+	await follow.call(9.0, {"pilot": 1, "jump": 1, "ejump": 1}, ship)
+	await follow.call(1.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)   # cancel
+	var other = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != ship and o.alive and not is_base(o) and "jump_kind" in o and o.types.size() > 3:
+			other = o
+			break
+	if other == null:
+		print("JUMPCLIP no other ship")
+		return
+	other.global_position = ship.global_position + ship.global_basis.x * 250.0
+	other.velocity = Vector3.ZERO
+	other.set_meta("test_helm", {"pilot": 1, "ejump": 0})
+	await follow.call(1.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+	other.set_meta("test_helm", {"pilot": 1, "ejump": 1})
+	await follow.call(0.5, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+	print("JUMPCLIP other emergency: charge %.3f kind %d note '%s' at %d m" % [other.jump_charge, other.jump_kind, other.jump_note, int(other.global_position.distance_to(ship.global_position))])
+	if "--clip-fight" in OS.get_cmdline_user_args():
+		# Both ships "fire" (their guns' real Sfx.weapon sounds, +2 dB for yours)
+		# every 2.3 s: the pulses must be findable between the volleys.
+		var tf := 0.0
+		while tf < 27.0:
+			for who in [ship, other]:
+				for i in who.types.size():
+					if Defs.MODULES[who.types[i]].has("weapon"):
+						Sfx.weapon(who.types[i], who.global_position + who.global_basis * who.cell_pos(i), 2.0 if who == ship else 0.0)
+			await follow.call(2.3, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+			tf += 2.3
+	else:
+		await follow.call(27.0, {"pilot": 1, "jump": 1, "ejump": 2}, ship)
+	print("JUMPCLIP done: other charge %.3f" % other.jump_charge)
+
 func run_cruise_test() -> void:
-	Engine.physics_ticks_per_second = 20
-	Engine.max_physics_steps_per_frame = 1
+	var clip := "--cruise-clip" in OS.get_cmdline_user_args() or "--jump-clip" in OS.get_cmdline_user_args()
+	if not clip:
+		Engine.physics_ticks_per_second = 20
+		Engine.max_physics_steps_per_frame = 1
 	var fail := func(why: String):
 		print("CRUISE TEST FAILED: ", why)
 		get_tree().quit(1)
@@ -1535,6 +1597,35 @@ func run_cruise_test() -> void:
 	var helm := func(on: bool) -> Dictionary:
 		return {"pilot": 1, "move": Vector3(0, 0, -1), "heading": fwd, "cruise": on}
 	var boosted := [false]   # an array: lambdas copy plain values
+	if clip:
+		# Sound clip (dev): your ship's cruise from behind - a 0.3 s tap (spool
+		# starts and drops), then held 5 s (spool, engage), then released (wind-down).
+		arena.set_meta("snd_mine", ship.ship_id)
+		if not "--clip-space" in OS.get_cmdline_user_args():
+			Sfx._buses()   # star events near the home system would cover the cues: space muted for the clip only (not saved)
+			for parent in [Sfx.BUS_OUT, Sfx.BUS_IN]:
+				AudioServer.set_bus_mute(AudioServer.get_bus_index(Sfx.cat_bus("space", parent)), true)
+		var cam := Camera3D.new()
+		cam.far = 30000.0
+		get_tree().root.add_child(cam)
+		if "--jump-clip" in OS.get_cmdline_user_args():
+			await _jump_clip(ship, cam, gate, out)
+			get_tree().quit(0)
+			return
+		var steps := [[2.0, false], [0.3, true], [2.5, false], [5.0, true], [5.0, false]]
+		for st in steps:
+			var t := 0.0
+			while t < float(st[0]):
+				ship.set_meta("test_helm", helm.call(st[1]))
+				var b: Basis = ship.global_basis
+				cam.global_position = ship.global_position + b.z * 45.0 + b.y * 14.0 + b.x * 10.0
+				cam.look_at(ship.global_position - b.z * 30.0, Vector3.UP)
+				cam.current = true
+				await get_tree().process_frame
+				t += get_process_delta_time()
+			print("CRUISECLIP %.1f state %d v %d" % [t, ship.cruise_state, roundi(ship.velocity.length())])
+		get_tree().quit(0)
+		return
 	var run := func(on_s: float, off_s: float, secs: float) -> float:
 		# Nobody near (newly printed or launched ships would block cruise).
 		for id in arena.ships:

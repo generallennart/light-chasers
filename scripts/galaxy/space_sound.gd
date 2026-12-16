@@ -307,6 +307,8 @@ static func cue(sound: String, pos: Vector3, reach: float, volume_db := 0.0, pit
 	if lp == null:
 		return
 	var lvl := near((lp as Vector3).distance_to(pos), reach / 3.0, reach)
+	if OS.has_environment("SFX_LOG") and lvl >= 0.01:
+		print("CUE %s dist %d reach %d lvl %.2f" % [sound, int((lp as Vector3).distance_to(pos)), int(reach), lvl])
 	if lvl < 0.01:
 		return
 	_inst._at(sound, lp, pos, volume_db + linear_to_db(lvl), pitch)
@@ -346,6 +348,12 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 
 ## How far an event at `a` carries: the same edge as the nearest body's bed
 ## (a star's heat x1.4, a hole's lens reach), so "near" scales with the body.
+## How far an event at a is heard: the nearest body's danger edge (star heat
+## x 1.4, a hole's lens). For callers outside (art's StarActivity).
+static func reach_at(a: Vector3) -> float:
+	return _inst._reach_at(a) if _inst else 1500.0
+
+
 func _reach_at(a: Vector3) -> float:
 	var ph := _ph()
 	if ph == null:
