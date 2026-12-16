@@ -16,6 +16,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--motion-log="):
 			every = float(a.get_slice("=", 1))
+		elif a.begins_with("--tick-hz="):   # clips: a tick slower than the 60 fps movie, like a 60 Hz tick on an 80 Hz screen
+			Engine.physics_ticks_per_second = int(a.get_slice("=", 1))
 
 
 var _clock := 0.0

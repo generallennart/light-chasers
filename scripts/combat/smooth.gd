@@ -20,6 +20,8 @@ extends Node
 ## tick) go through feed(): each arrival is stamped, and the node is drawn a
 ## little behind the newest arrival, between the two around that moment, so
 ## it moves evenly and never snaps back (no extrapolation past 50 ms).
+## Space-local: a change of ship.system snaps too (host and client), even
+## when the new place is near the old one in numbers.
 ## --no-smooth turns it off.
 
 static var on := false
@@ -72,7 +74,7 @@ static func tick_xf(n: Node3D) -> Transform3D:
 ## A new place for a node that is moved from outside the tick. tick = true:
 ## sent from this machine's physics tick (host pods); false: it arrived from
 ## the network now. Returns false when Smooth is off (then set it yourself).
-static func feed(n: Node3D, x: Transform3D, tick: bool) -> bool:
+static func feed(n: Node3D, x: Transform3D, tick: bool, sys = null) -> bool:
 	if _inst == null or not is_instance_valid(_inst) or not _inst.is_inside_tree():
 		return false
 	var id := n.get_instance_id()
@@ -83,6 +85,9 @@ static func feed(n: Node3D, x: Transform3D, tick: bool) -> bool:
 		tr.tick = tick
 		_inst._trails[id] = tr
 		n.global_transform = x
+	if tr.sys != sys:
+		tr.samples.clear()   # space-local: another system shares coordinates; never slide across
+		tr.sys = sys
 	tr.add(Smooth._now(tick), x)
 	return true
 
@@ -137,7 +142,7 @@ func _process(d: float) -> void:
 			var cs = arena.ships[id]
 			if is_instance_valid(cs) and cs.get("net_dirty"):
 				cs.net_dirty = false
-				Smooth.feed(cs, Transform3D(Basis(cs.net_q), cs.net_p), false)
+				Smooth.feed(cs, Transform3D(Basis(cs.net_q), cs.net_p), false, cs.get("system"))
 	_clock += d   # arrivals so far were stamped with the last frame's time
 	_draw_trails()
 	if client:
@@ -182,9 +187,10 @@ func _snapshot() -> void:
 		var cur: Transform3D = s.global_transform
 		var old: Array = _snap.get(id, [])
 		var prev: Transform3D = cur if old.is_empty() else old[1]
-		if prev.origin.distance_squared_to(cur.origin) > 90000.0:
-			prev = cur   # a teleport (jump, respawn): no in-between across it
-		_snap[id] = [prev, cur]
+		var sys = s.get("system")
+		if prev.origin.distance_squared_to(cur.origin) > 90000.0 or (old.size() > 2 and old[2] != sys):
+			prev = cur   # a teleport (jump, respawn, another system): no in-between across it
+		_snap[id] = [prev, cur, sys]
 	for id in _snap.keys():
 		if not seen.has(id):
 			_snap.erase(id)
@@ -194,6 +200,7 @@ func _snapshot() -> void:
 class Trail:
 	var node: Node3D
 	var tick := false
+	var sys = null            # the node's system (space-local): a change snaps
 	var samples: Array = []
 	var gap := 1.0 / 30.0     # mean time between arrivals
 	var jitter := 0.004       # mean spread of that time
