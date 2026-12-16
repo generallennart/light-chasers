@@ -5,7 +5,8 @@ extends Node3D
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 var out := ""
 var at := [0.05, 0.12, 0.3, 0.5, 0.75, 0.88, 0.92, 0.97]
-var secs := 4.0
+var secs := 6.5
+var swapped := false
 var t := -0.5
 var tun: WormholeTunnel
 var cam: Camera3D
@@ -37,7 +38,11 @@ func _ready() -> void:
 	var mouth := PhenomenaArt.wormhole(160.0)
 	mouth.position = Vector3(0, 0, -900)
 	add_child(mouth)
+	var pl := WorldArt.planet(300.0, 5, Vector3(0.3, 0.4, 1.0), 0)
+	pl.position = Vector3(500, 120, -2600)
+	add_child(pl)
 	tun = PhenomenaArt.wormhole_tunnel(self)
+	tun.set_ship(ship)
 	tun.hide_while_inside([mouth])
 
 func _process(delta: float) -> void:
@@ -46,6 +51,16 @@ func _process(delta: float) -> void:
 	cam.global_position = ship.position + Vector3(0, 14, 42)
 	cam.look_at(ship.position + Vector3(0, 4, -30))
 	var p := clampf(t / secs, 0.0, 1.0)
+	if p >= 0.5 and not swapped:
+		# The galaxy's swap: a new system (sky, light) round the far mouth.
+		swapped = true
+		for c in get_children():
+			if c is WorldEnvironment or c is DirectionalLight3D:
+				c.queue_free()
+		WorldArt.set_mood(self, "nebula", 41, Vector3.ZERO, "nebula")
+		for c in get_children():
+			if c.name == "Planet":
+				c.position = ship.position + Vector3(-350, -60, -1400)
 	if is_instance_valid(tun):
 		tun.set_progress(p)
 	if out != "" and shot < at.size() and p >= float(at[shot]):
