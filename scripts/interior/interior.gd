@@ -1247,30 +1247,41 @@ func _process(_delta: float) -> void:
 		var n: Dictionary = _tile_nodes[t]
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
 		var a: float = ship.air.get(t, 100.0)
-		var thin := Color(0.15, 0.3, 1.0) * clampf((60.0 - a) / 60.0, 0.0, 1.0) * (0.6 + 0.4 * absf(sin(now * 4.0)) if a < 20.0 else 0.6)
-		n.floor.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + thin
-		# Low air (FTL): a blinking O2 badge on the floor below 25 %.
-		var low: bool = a < 25.0 and detail >= 2
+		# Low air DARKENS and greys the room in steps (G is colourblind and
+		# prefers darken; vision r1: blue tint read as pretty, not danger).
+		# Below 30 % the light breathes slowly. Colour never carries it alone.
+		var dk := air_dark(a)
+		var fm: StandardMaterial3D = n.floor
+		if not n.has("albedo"):
+			n["albedo"] = fm.albedo_color
+		fm.albedo_color = (n.albedo as Color).darkened(0.8 * dk)
+		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35
+		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
+		# Less air: fewer, emptier bubbles on the floor; struck through at 0.
+		var lvl := air_badge(a)
+		var low: bool = lvl != "" and detail >= 2
 		if low and not n.has("o2"):
-			var o2 := RoomArt._flat_sprite(RoomArt.tex("icon_o2"), 0.9)
+			var o2 := RoomArt._flat_sprite(RoomArt.tex("icon_o2_2"), 0.9)
 			o2.position = tile_center(t) - Vector3(0, BODY_Y - 0.05, 0) + Vector3(TILE * 0.28, 0, -TILE * 0.28)
 			_deck(t.y).add_child(o2)
 			n["o2"] = o2
 		if n.has("o2"):
 			var o2s: Sprite3D = n.o2
 			o2s.visible = low
-			o2s.modulate = Color(RoomArt.BREACH_COL, 0.5 + 0.5 * absf(sin(now * 5.0)))
+			if low:
+				o2s.texture = RoomArt.tex(lvl)
+				o2s.modulate = Color(0.92, 0.95, 1.0, 0.55 + 0.45 * breathe)
 		var light: OmniLight3D = n.light
 		if broken:
 			light.light_color = Color(0.75, 0.85, 1.0)
-			light.light_energy = 0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8
+			light.light_energy = (0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8) * (1.0 - 0.6 * dk)
 		else:
 			# Warm light, spilled with the room's system colour (Cosmoteer/FTL).
 			if not n.has("tint"):
 				var main: int = layout[t][0]
 				n["tint"] = Color(1.0, 0.93, 0.82) if is_structure(ship.types[main]) else Color(1.0, 0.93, 0.82).lerp(RoomArt.accent(ship.types[main]), 0.4)
-			light.light_color = (n.tint as Color).lerp(Color(0.55, 0.7, 1.0), clampf((50.0 - a) / 50.0, 0.0, 1.0))
-			light.light_energy = 0.9 + flash
+			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
+			light.light_energy = (0.9 + flash) * (1.0 - 0.85 * dk) * breathe
 	_update_hazard_fx(now)
 	_fade_badges()
 	_update_doors()
@@ -1483,6 +1494,26 @@ func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
 		var seg: int = mach.segments
 		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_loaded else 0)
 		Art.socket_set(mach.socket, filled if ship.hp[i] > 0.0 else 0, seg, wants)
+
+
+## Low-air look in steps: 0 at >= 70 %, 1 below 15 %.
+const AIR_STEPS := [70.0, 50.0, 30.0, 15.0]
+const AIR_PULSE := 30.0
+static func air_dark(a: float) -> float:
+	var k := 0
+	for v: float in AIR_STEPS:
+		if a < v:
+			k += 1
+	return k / float(AIR_STEPS.size())
+
+
+## Floor badge for a room's air: "" (fine), two, one, or a struck bubble.
+static func air_badge(a: float) -> String:
+	if a >= 50.0:
+		return ""
+	if a >= 25.0:
+		return "icon_o2_2"
+	return "icon_o2_1" if a >= 5.0 else "icon_o2_0"
 
 
 func _crew() -> Dictionary:

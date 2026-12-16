@@ -29,6 +29,14 @@ const COL := {
 }
 var _tex := {}
 var _seated := false
+## Air in the room you stand in (walking only; 100 when seated).
+var _room_air := 100.0
+## The reason for low air is said once per episode (vision r1).
+var _air_said_until := 0.0
+var _air_armed := true
+var _air_reason := ""
+var _air_layer: CanvasLayer
+var _air_rect: ColorRect
 
 
 func _ready() -> void:
@@ -38,6 +46,18 @@ func _ready() -> void:
 	for k in ICONS:
 		if ResourceLoader.exists(ICONS[k]):
 			_tex[k] = load(ICONS[k])
+	# Low-air dimmer: a layer under the HUD that greys/darkens the world.
+	_air_layer = CanvasLayer.new()
+	_air_layer.layer = -5
+	_air_rect = ColorRect.new()
+	_air_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_air_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://assets/shaders/low_air.gdshader")
+	_air_rect.material = sm
+	_air_layer.add_child(_air_rect)
+	_air_layer.visible = false
+	add_child(_air_layer)
 
 
 func _process(delta: float) -> void:
@@ -48,6 +68,15 @@ func _process(delta: float) -> void:
 	visible = (_seated or (me.get("walk", 0) != 0 and not info.is_empty() and Clarity.compact())) and not Clarity.map_open
 	if visible:
 		queue_redraw()
+	var walking := visible and not _seated
+	if not walking:
+		_room_air = 100.0
+	var dk := ShipInterior.air_dark(_room_air)
+	_air_layer.visible = dk > 0.0
+	if dk > 0.0:
+		var sm := _air_rect.material as ShaderMaterial
+		sm.set_shader_parameter("dark", dk)
+		sm.set_shader_parameter("breathe", (0.85 + 0.15 * sin(_t * 2.2)) if _room_air < ShipInterior.AIR_PULSE else 1.0)
 
 
 static func plural(n: int, one: String, many: String) -> String:
@@ -98,9 +127,26 @@ func _draw() -> void:
 		y += 20.0
 	_bar(Vector2(x if stack else x + 190.0, y), "AIR", air, Color("7fd0ff"), ship.oxygen < Hazards.O2_DANGER)
 	y += 26.0
+	var here_t := ShipInterior.tile_of(controller._walk_pos)
+	_room_air = float(ship.air.get(here_t, 100.0)) if info.friendly else 100.0
 	var cx := x
 	for c in _chips(ship):
 		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	# Why the air goes, once per episode: armed again once the room recovers.
+	if _room_air >= 60.0:
+		_air_armed = true
+	elif _room_air < 50.0 and _air_armed:
+		_air_armed = false
+		_air_reason = Hazards.air_reason(ship, here_t)
+		_air_said_until = _t + 9.0
+	if _t < _air_said_until and _air_reason != "":
+		var ry := y + 26.0 + 22.0
+		var a := clampf(_air_said_until - _t, 0.0, 1.0)
+		var rw := _font.get_string_size(_air_reason, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		draw_rect(Rect2(x - 4.0, ry - 17.0, rw + 12.0, 24.0), Color(0.02, 0.03, 0.06, 0.8 * a))
+		_text(Vector2(x + 2.0, ry), _air_reason, 15, Color(1, 1, 1, a))
+		cx = maxf(cx, x + rw + 12.0)
+		y += 26.0
 	# Room prompts and labels keep out of this corner.
 	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
@@ -127,6 +173,7 @@ func _draw() -> void:
 ## Seated (compact views): only the trouble chips, stacked above the supply
 ## strip on the left, with what to do about it.
 func _draw_seated() -> void:
+	_room_air = 100.0
 	var ship = arena.ships.get(controller.my().get("ship", 0))
 	if ship == null:
 		return
@@ -154,7 +201,9 @@ func _chips(ship: Node) -> Array:
 			broken += 1
 	if broken > 0:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
-	if ship.oxygen < Hazards.O2_DANGER:
+	if _room_air < ShipInterior.AIR_PULSE:
+		chips.append(["air", "LOW AIR %d%%" % roundi(_room_air)])
+	elif ship.oxygen < Hazards.O2_DANGER:
 		chips.append(["air", "LOW AIR"])
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
