@@ -1028,6 +1028,22 @@ static func derelict_hulk(size: Vector3, seed: int, plate := false) -> Node3D:
 	return root
 
 
+## A cloud drawn as CloudShape's lobes (the same ones the game tests), so it
+## is ragged and lobed, never a perfect ball (G v0.15). Wisps are thinner.
+static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Cloud"
+	var k := 0
+	for l in CloudShape.lobes(f):
+		var o := opts.duplicate()
+		o["seed"] = float(opts.get("seed", 0.0)) + k * 3.7
+		var mi := volume(1.0, tint, density * (0.55 if l.wisp else 1.0), o)
+		mi.transform = Transform3D(l.b, l.c)
+		root.add_child(mi)
+		k += 1
+	return root
+
+
 ## A feature's look (nebulae, storms, comets...). Moving ones are moved by
 ## the galaxy from the clock (meta "feature").
 static func feature(f: Dictionary, sys_id: int) -> Node3D:
@@ -1036,22 +1052,19 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	var seed := float(hash([sys_id, int(f.pos.x), int(f.pos.z)]) % 1000) * 0.1
 	match f.kind:
 		"nebula_emission":
-			n.add_child(volume(f.radius, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5}))
+			n.add_child(cloud(f, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5}))
 			n.add_child(label("GLOWING NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
 		"nebula_dark":
-			n.add_child(volume(f.radius, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
+			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
 			n.add_child(label("DARK NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
-			n.add_child(volume(f.radius, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4}))
+			n.add_child(cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4}))
 			n.add_child(label("ION NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust":
-			n.add_child(volume(f.radius, Color(0.42, 0.36, 0.3), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01}))
+			n.add_child(cloud(f, Color(0.42, 0.36, 0.3), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01}))
 			n.add_child(label("DUST CLOUD", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
-		"radiation", "radiation_belt":
-			n.add_child(volume(f.radius, Color(0.75, 0.8, 0.5), 0.18, {"seed": seed, "rings": 5.0}))
-			n.add_child(label("RADIATION" if f.kind == "radiation" else "RADIATION BELT", Vector3(0, f.radius * 0.35, 0), Color(0.9, 0.95, 0.6)))
 		"ion_storm":
-			n.add_child(volume(f.radius, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
+			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
 			n.add_child(label("ION STORM", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
 		"comet":
 			var nucleus := WorldArt.rock(f.radius, int(seed * 10.0), Color(0.85, 0.9, 0.95), false)
@@ -1109,7 +1122,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"strangelet":
 			# Not a gas cloud (G: "way too normal"): a swarm of glittering
 			# grains of strange matter, winking as they turn, over a thin haze.
-			n.add_child(volume(f.radius, Color(0.75, 0.6, 0.85), 0.14, {"cells": 9.0, "speed": 0.05, "seed": seed}))
+			n.add_child(cloud(f, Color(0.75, 0.6, 0.85), 0.14, {"cells": 9.0, "speed": 0.05, "seed": seed}))
 			n.add_child(strangelet_swarm(float(f.radius), int(seed * 100.0)))
 			n.add_child(label("STRANGELETS", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
 		"dyson_plates":
@@ -1164,7 +1177,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(volume(float(f.radius), Color(0.4, 0.45, 0.6), 0.08, {"edge": 6.0}))
 			n.add_child(label(("PRIMORDIAL" if f.kind == "primordial_bh" else "WANDERING") + " BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
 		"radiation":
-			n.add_child(volume(f.radius, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
+			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · cover your crew with shields", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
 		"radiation_belt":
 			var belt := MeshInstance3D.new()
@@ -1174,7 +1187,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			tm.rings = 64
 			tm.ring_segments = 12
 			belt.mesh = tm
-			belt.scale = Vector3(1, 0.35, 1)
+			belt.scale = Vector3(1, CloudShape.BELT_FLAT, 1)   # the game tests this torus (CloudShape.belt_inside)
 			var bmat := ShaderMaterial.new()
 			bmat.shader = CLOUD
 			bmat.set_shader_parameter("tint", Color(0.7, 0.9, 0.6))
