@@ -115,6 +115,10 @@ var air: Dictionary = {}
 var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
+## Doors shut by a control-room lockdown {Vector4i: true}: the same rules as
+## any shut door (crew pass, enemies break it), only drawn with a bolt so
+## everyone sees the lockdown. Synced inside door_bytes (+3).
+var locked_doors: Dictionary = {}
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -1473,7 +1477,10 @@ func pack_interior() -> void:
 		air_bytes = a
 	var d := PackedByteArray()
 	for k in _Interior.door_edges(self):
-		d.append(doors.get(k, 0) + 1)
+		var st: int = doors.get(k, 0)
+		if st != 1 and locked_doors.has(k):
+			locked_doors.erase(k)   # opened or broken since: no longer locked
+		d.append(st + 1 + (3 if locked_doors.has(k) else 0))
 	if d != door_bytes:
 		door_bytes = d
 
@@ -1658,10 +1665,21 @@ func _unpack_air() -> void:
 
 func _unpack_doors() -> void:
 	var out := {}
+	var lk := {}
 	var edges: Array = _Interior.door_edges(self)
 	for n in mini(edges.size(), door_bytes.size()):
-		out[edges[n]] = door_bytes[n] - 1
+		var b: int = door_bytes[n]
+		if b >= 3:
+			lk[edges[n]] = true
+			b -= 3
+		out[edges[n]] = b - 1
 	doors = out
+	locked_doors = lk
+
+
+## True when door k is shut by a lockdown (drawn with a bolt).
+func door_locked(k: Vector4i) -> bool:
+	return locked_doors.has(k) and doors.get(k, 0) == 1
 
 
 func shield_radius() -> float:
