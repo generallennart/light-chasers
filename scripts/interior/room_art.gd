@@ -116,8 +116,21 @@ static func floor_mark(type: String, size_m: float) -> Sprite3D:
 	return g
 
 
-static func mark_color(type: String) -> Color:
+## FTL reference boards (vision polish): pale calm room floors with dark
+## room symbols, the FTL value scheme. --dark-floors = the old look.
+static var pale_floors := not "--dark-floors" in OS.get_cmdline_user_args()
+
+
+static func floor_color(type: String, room := true) -> Color:
+	if pale_floors:
+		return Color(0.66, 0.65, 0.62).lerp(accent(type), 0.06) if room else Color(0.46, 0.47, 0.49)
+	return Color(0.36, 0.35, 0.33).lerp(accent(type), 0.14) if room else Color(0.38, 0.39, 0.41)
+
+
+static func mark_color(type: String, on_top := false) -> Color:
 	var c := accent(type).lightened(0.12)
+	if pale_floors and not on_top:
+		c = accent(type).darkened(0.74)
 	return Color(c.r, c.g, c.b, 0.95)
 
 
@@ -170,19 +183,23 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 
 static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 	if mk is Sprite3D and is_instance_valid(mk):
+		var top: bool = mk.get_meta("on_top", false)
+		var dark := pale_floors and not top   # dark ink on a pale floor
 		var mt := "icon_" + icon_name(icon.type)
-		var mc := mark_color(icon.type)
+		var mc := mark_color(icon.type, top)
 		match state:
 			"broken":
 				mt = "icon_wrench"
-				var dk := accent(icon.type).darkened(0.55)
+				var dk := Color(0.12, 0.12, 0.13) if dark else accent(icon.type).darkened(0.55)
 				mc = Color(dk.r, dk.g, dk.b, 0.95)
 			"fire":
 				mt = "icon_flame"
-				mc = Color(FIRE_COL.r, FIRE_COL.g, FIRE_COL.b, 0.95)
+				var fc := FIRE_COL.darkened(0.45) if dark else FIRE_COL
+				mc = Color(fc.r, fc.g, fc.b, 0.95)
 			"breach":
 				mt = "icon_crack"
-				mc = Color(BREACH_COL.r, BREACH_COL.g, BREACH_COL.b, 0.95)
+				var bc := BREACH_COL.darkened(0.6) if dark else BREACH_COL
+				mc = Color(bc.r, bc.g, bc.b, 0.95)
 		if mk.get_meta("tex", "") != mt:
 			mk.texture = tex(mt)
 			mk.set_meta("tex", mt)

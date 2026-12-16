@@ -775,7 +775,7 @@ func _ready() -> void:
 		# Steel deck plating; every system's room floor carries a hint of its
 		# colour (Cosmoteer); corridors are dark grating with a guide strip.
 		floor_mat.vertex_color_use_as_albedo = true
-		floor_mat.albedo_color = Color(0.36, 0.35, 0.33).lerp(RoomArt.accent(ship.types[main]), 0.14) if room else Color(0.38, 0.39, 0.41)
+		floor_mat.albedo_color = RoomArt.floor_color(ship.types[main], room)
 		floor_mat.roughness = 0.6
 		floor_mat.metallic = 0.3
 		floor_mat.emission_enabled = true
@@ -1302,6 +1302,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
 			m2.position = top.pos + Vector3(0, 0.02, 0)
+			m2.set_meta("on_top", true)
+			m2.modulate = RoomArt.mark_color(type, true)   # light ink on the dark machine
 			root.add_child(m2)
 			icon["mark2"] = m2
 	icon.root.visible = false   # speaks only when the room is in trouble

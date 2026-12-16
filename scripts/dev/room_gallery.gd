@@ -58,7 +58,7 @@ func _ready() -> void:
 
 func _room(type: String, state: String, pos: Vector3) -> void:
 	var floor_m := StandardMaterial3D.new()
-	floor_m.albedo_color = Color("3a3f4a").lerp(RoomArt.accent(type), 0.16)
+	floor_m.albedo_color = RoomArt.floor_color(type) if RoomArt.pale_floors else Color("3a3f4a").lerp(RoomArt.accent(type), 0.16)
 	var size: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
 	var span := Vector2(size.x, size.z) * T
 	var f := MeshInstance3D.new()
