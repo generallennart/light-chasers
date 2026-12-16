@@ -1588,6 +1588,27 @@ func run_sun_test() -> void:
 	var r: float = float(list[0][1].r)
 	var start_d := r * 1.15 + 800.0
 	var runs := [[picked[0], false], [picked[1], true]]
+	# --sun-clip: a chase camera and a readout, for --write-movie.
+	var clip: bool = "--sun-clip" in OS.get_cmdline_user_args()
+	var cam: Camera3D = null
+	var lbl: Label = null
+	if clip:
+		cam = Camera3D.new()
+		cam.far = 400000.0
+		add_child(cam)
+		cam.current = true
+		var cl := CanvasLayer.new()
+		cl.layer = 100
+		var bg := ColorRect.new()
+		bg.color = Color(0, 0, 0, 0.7)
+		bg.position = Vector2(0, get_viewport().get_visible_rect().size.y - 96)
+		bg.size = Vector2(get_viewport().get_visible_rect().size.x, 96)
+		cl.add_child(bg)
+		lbl = Label.new()
+		lbl.add_theme_font_size_override("font_size", 24)
+		lbl.position = Vector2(24, get_viewport().get_visible_rect().size.y - 86)
+		cl.add_child(lbl)
+		add_child(cl)
 	for k in runs.size():
 		var ship = runs[k][0]
 		var cruise: bool = runs[k][1]
@@ -1602,12 +1623,21 @@ func run_sun_test() -> void:
 		var top_v := 0.0
 		var closest := 1e12
 		var t := 0.0
-		while t < 240.0 and ship.alive:
+		while t < (75.0 if clip and cruise else 240.0) and ship.alive:
 			ship.set_meta("test_helm", {"pilot": 1, "move": Vector3(0, 0, -1), "heading": aim, "cruise": cruise})
 			await get_tree().physics_frame
 			t += 0.05
 			if not is_instance_valid(ship):
 				break
+			if clip:
+				# Behind the ship on its starting line, looking at the star:
+				# a hand-flown ship stays on that line, cruise swings off it.
+				var to_star: Vector3 = (c - ship.global_position).normalized()
+				cam.global_position = ship.global_position - to_star * (ship.radius * 6.0 + 40.0) + Vector3.UP * (ship.radius * 2.0 + 12.0)
+				cam.look_at(ship.global_position + to_star * 400.0, Vector3.UP)
+				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d%%" % [
+					"HAND FLIGHT (W held, no cruise): nothing steers or brakes" if not cruise else "CRUISE (Shift held): cruise steers round the star",
+					ship.display_name(), roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), roundi(ship.health_fraction() * 100)]
 			closest = minf(closest, ship.global_position.distance_to(c))
 			var v: float = ship.velocity.length()
 			if not cruise and braked < 0.0 and ship.health_fraction() > 0.95 and v < top_v * 0.85:
