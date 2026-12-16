@@ -181,6 +181,17 @@ func _run() -> void:
 			await _cloud_inside(a, best_f, best_at, p1)
 			get_tree().quit(0)
 			return
+	# 1c. An asteroid belt, if the system has one: from above its near edge,
+	# looking along the band.
+	for f in sy.features:
+		if f.kind != "belt":
+			continue
+		var dirb: Vector3 = Vector3(p1.x - c.x, 0, p1.z - c.z).normalized()
+		var on: Vector3 = c + dirb * float(f.mid)
+		var tang: Vector3 = dirb.cross(Vector3.UP).normalized()
+		print("SCALE SHOTS belt: mid %d km, width %d km" % [int(float(f.mid) / 1000.0), int(float(f.width) / 1000.0)])
+		await _shot("belt", on - tang * float(f.width) * 1.2 + Vector3(0, float(f.width) * 0.35, 0) + dirb * float(f.width) * 0.8, on + tang * float(f.width) * 2.0, [[a, on - tang * float(f.width) * 1.2 + Vector3(0, float(f.width) * 0.35 - 30.0, 0) + dirb * float(f.width) * 0.8 + tang * 120.0, on]])
+		break
 	# 2. Parked beside the nearest world (vision: the star at most a quarter
 	# of the screen from any place a player parks), the ship off the sight line.
 	var side := Vector3(1, 0, 0.3).normalized()
