@@ -879,9 +879,16 @@ static func in_fight(s: Node, arena: Node) -> bool:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and o.team != s.team and o.team != Haulers.TRADER_TEAM and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if o.alive and fight_foe(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
 			return true
 	return false
+
+
+## Whether ship o counts as a foe for the fight test: another real team or
+## pirates (8); never traders/farm haulers (9), nobody's ships (10: finds,
+## lab "nobody" ships) or team-less wrecks.
+static func fight_foe(s: Node, o: Node) -> bool:
+	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
 
 
 ## The always-on Shift line for the helm (clarity/controls draw it).
