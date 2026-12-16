@@ -786,7 +786,7 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	s.hook_on = "ship:%d:%d" % [o.ship_id, k]
 	s.hook_mod = best
 	var a: Vector3 = s.global_transform * s.cell_pos(best)
-	var b: Vector3 = o.global_transform * o.cell_pos(k)
+	var b: Vector3 = hook_bite_point(o, k, a)
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
 	_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
@@ -832,7 +832,25 @@ static func hook_ends(s: Node, arena: Node) -> Array:
 	var k := hook_part(s)
 	if o == null or k < 0 or k >= o.cells.size():
 		return []
-	return [s.global_transform * s.cell_pos(s.hook_mod), o.global_transform * o.cell_pos(k)]
+	var a: Vector3 = s.global_transform * s.cell_pos(s.hook_mod)
+	return [a, hook_bite_point(o, k, a)]
+
+
+## Where a line from world point a bites part k of ship o: the face of the
+## part's box that looks toward a (not its centre, which sits inside the hull).
+static func hook_bite_point(o: Node, k: int, a: Vector3) -> Vector3:
+	var c: Vector3 = o.cell_pos(k)
+	var h: Vector3 = Vector3(o.sizes[k]) * Unit.CELL * 0.5
+	var la: Vector3 = o.global_transform.affine_inverse() * a
+	var dir := c - la
+	var t_in := 0.0
+	for ax in 3:
+		if absf(dir[ax]) < 0.0001:
+			continue
+		var t0: float = (c[ax] - h[ax] - la[ax]) / dir[ax]
+		var t1: float = (c[ax] + h[ax] - la[ax]) / dir[ax]
+		t_in = maxf(t_in, minf(t0, t1))
+	return o.global_transform * (la + dir * clampf(t_in, 0.0, 1.0))
 
 
 ## Why this ship can't boost right now, or "". A hook or tractor does NOT
