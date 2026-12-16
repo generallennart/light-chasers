@@ -285,6 +285,9 @@ func _draw_mouse_trace(c: Vector2) -> void:
 var _jump_why := ""
 var _jump_at := -10.0
 
+var _shift_flash := -10.0
+
+
 func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 	# Rises above any HUD block in the way (the volley bar's status line).
 	for i in 6:
@@ -306,6 +309,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 		else:
 			var w := size_why.substr(0, 52)
 			_keycaps(cx, y, [[space, "no jump: " + w.left(1).to_lower() + w.substr(1)]], grey)
+		# Vision: a key never does nothing silently. Greyed, and lit for a
+		# moment when pressed anyway.
+		if Input.is_physical_key_pressed(Keybinds.key("cruise")):
+			_shift_flash = Time.get_ticks_msec() / 1000.0
+		var lit := Time.get_ticks_msec() / 1000.0 - _shift_flash < 1.5
+		_keycaps(cx, y - 28.0, [[shift, "no cruise in this arena (galaxy only)"]], Color(1.0, 0.93, 0.6, 0.95) if lit else grey)
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _jump_at > 0.5:
