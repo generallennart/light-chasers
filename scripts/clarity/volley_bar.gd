@@ -143,6 +143,9 @@ func _draw() -> void:
 		# Narrow pane: short words, same facts.
 		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace(" GUNS CAN HIT IT", " CAN HIT").replace("HOLDING FIRE", "FIRING").replace("    ", "   ")
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	# Dark plate under the title (over a white-hot star the outline alone
+	# was thin; first-timer audit).
+	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0, 0, 0, 0.55))
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
 	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
 	# Crew strip: everyone's charge, so you can fire together.

@@ -206,16 +206,16 @@ func _draw() -> void:
 	if d < 0.0:
 		text = "%s: INSIDE THE %s" % [_w.kind, str(_w.line).to_upper()]
 	else:
-		text = "%s  %s:  %s %s" % [_w.kind, _w.name, str(_w.line), _dist(d)]
+		text = "%s · %s · %s %s" % [_w.kind, _w.name, str(_w.line), _dist(d)]
 		if str(_w.kind).begins_with("SOLAR PROMINENCE"):
-			text = "%s:  %s" % [_w.kind, "YOU ARE IN IT" if d <= 0.0 else _dist(d)]
+			text = "%s · %s" % [_w.kind, "YOU ARE IN IT" if d <= 0.0 else _dist(d)]
 	if lvl == 2 and d >= 0.0:
 		text += "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
 	var fs := 16 if lvl > 0 else 14
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := size.y * 0.13
 	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, y - fs - 6.0, w + 24.0, fs + 14.0)
-	for _i in 4:
+	for _i in 10:
 		if not Clarity.under_hud(box):
 			break
 		box.position.y += 30.0
