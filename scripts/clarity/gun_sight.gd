@@ -122,7 +122,7 @@ func _draw() -> void:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
 			# Until you have fired once (or 10 s): what to do here.
-			_label(font, p, "MOUSE: aim    CLICK: fire    HOLD RIGHT: zoom", SIGHT, 110.0)
+			_caps(font, p + Vector2(0, 110.0), [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RMB", "zoom"]], SIGHT)
 
 
 ## Which way the ship must turn so gun g faces dir (vision r3: the pilot is
@@ -151,6 +151,29 @@ func _x(p: Vector2, c: Color) -> void:
 	for w in [[Color(0, 0, 0, 0.6), 4.5], [c, 2.5]]:
 		draw_line(p + Vector2(-10, -10), p + Vector2(10, 10), w[0], w[1])
 		draw_line(p + Vector2(-10, 10), p + Vector2(10, -10), w[0], w[1])
+
+
+## A key-cap row in the HUD's one voice ("[MOUSE] aim  [CLICK] fire"),
+## centred on p's x with its baseline at p.y, on a dark backing.
+func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
+	var fs := 14
+	var total := 0.0
+	var parts := []
+	for it in items:
+		var kw: float = maxf(26.0, font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+		var lw: float = font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		parts.append([kw, lw])
+		total += kw + 6.0 + lw + 18.0
+	total -= 18.0
+	var x := p.x - total / 2.0
+	draw_rect(Rect2(x - 8.0, p.y - fs - 7.0, total + 16.0, fs + 16.0), Color(0, 0, 0, 0.55))
+	for k in items.size():
+		var r := Rect2(x, p.y - fs - 3.0, parts[k][0], fs + 8.0)
+		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85))
+		draw_rect(r, c, false, 1.5)
+		draw_string(font, Vector2(x + (parts[k][0] - font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, p.y), items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, c)
+		draw_string(font, Vector2(x + parts[k][0] + 6.0, p.y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9))
+		x += parts[k][0] + 6.0 + parts[k][1] + 18.0
 
 
 func _label(font: Font, p: Vector2, text: String, c: Color, below := 40.0) -> void:

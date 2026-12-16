@@ -1209,7 +1209,7 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 			_box(pos + Vector3(side, 0.03, -0.05), Vector3(0.05, 0.02, 0.05), steel, root)
 		_box(pos + Vector3(0, 0.03, -0.05), Vector3(0.56, 0.02, 0.05), steel, root)
 	var label := Label3D.new()
-	label.text = Keybinds.fmt("LADDER UP ({ladder_up})" if up else "HATCH DOWN ({ladder_down})")
+	label.text = Keybinds.fmt("LADDER UP: {ladder_up}" if up else "HATCH DOWN: {ladder_down}")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 24
 	label.pixel_size = 0.006

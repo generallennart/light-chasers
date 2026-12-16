@@ -4183,6 +4183,17 @@ func _take_screenshots(prefix: String) -> void:
 										controller.teleport(at6)
 										avatar_pos[me] = [sh.ship_id, at6, 0.0, ""]
 									break
+					# --shot-ladder: stand at the foot of a ladder whose deck also has
+					# a ladder down, if any (the two-key ladder row).
+					if "--shot-ladder" in OS.get_cmdline_user_args() and controller:
+						var pick := Vector3i(0, -999, 0)
+						for t7: Vector3i in Interior.tiles(sh):
+							if Interior.has_ladder(sh, t7, 1) and (pick.y == -999 or Interior.has_ladder(sh, t7, -1)):
+								pick = t7
+						if pick.y != -999:
+							var at7: Vector3 = Interior.tile_center(pick) + (Interior.ladder_spot_of(sh, pick)[0] as Vector3)
+							controller.teleport(at7)
+							avatar_pos[me] = [sh.ship_id, at7, 0.0, ""]
 					# --shot-force: start forcing the nearest enemy ship's hatch.
 					if "--shot-force" in OS.get_cmdline_user_args():
 						for id9 in ships:
