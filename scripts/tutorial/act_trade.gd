@@ -87,7 +87,7 @@ func skip_to_here() -> void:
 
 func steps() -> Array:
 	return [
-		{"id": "cruise", "text": "The **Exchange** is far. Hold {CRUISE} to **cruise**: fast travel inside a system.",
+		{"id": "cruise", "text": "The **Exchange** is far. Point your nose at it, then hold {CRUISE} to **cruise**: fast travel inside a system.",
 			"check": func(): var s := my_ship(); return s != null and (s.cruise or _near_station(700.0)),
 			"progress": func(): var s := my_ship(); return 0.0 if s == null else (1.0 if s.cruise else (0.5 if s.cruise_state == 1 else 0.0)),
 			"marker": _station_pos, "label": "EXCHANGE",
@@ -128,8 +128,15 @@ func _near_station(d: float) -> bool:
 	return s != null and p != null and s.global_position.distance_to(p) < d
 
 
+func _nose_off() -> float:
+	var s := my_ship()
+	var p = _station_pos()
+	return PI if s == null or p == null else (-s.global_basis.z).angle_to((p as Vector3) - s.global_position)
+
+
 func _solve_cruise() -> void:
-	await steer_to(_station_pos(), 1.5)
+	# Nose on the station first: at cruise speed the ship turns wide.
+	await until(func(): aim_step(_station_pos()); return _nose_off() < 0.08, 12.0)
 	key(KEY_W, true)
 	key(Keybinds.key("cruise"), true)
 	await until(func(): aim_step(_station_pos()); return my_ship().cruise or _near_station(700.0), 10.0)
@@ -138,7 +145,13 @@ func _solve_cruise() -> void:
 func _solve_fly() -> void:
 	key(KEY_W, true)
 	# Cruise until the station is close, then let go and fly in.
-	await until(func(): aim_step(_station_pos()); return _near_station(650.0), 90.0)
+	# Let go early enough: cruise is fast, and the ship needs a few seconds
+	# to bleed the extra speed off (as a player learns to).
+	await until(func():
+		aim_step(_station_pos())
+		# Off course: let go, turn, go again (cruise turns wide).
+		key(Keybinds.key("cruise"), _nose_off() < 0.25)
+		return _near_station(maxf(650.0, my_ship().velocity.length() * 4.0)), 90.0)
 	key(Keybinds.key("cruise"), false)
 	await until(func(): aim_step(_station_pos()); return _near_station(290.0), 90.0)
 	key(KEY_W, false)
