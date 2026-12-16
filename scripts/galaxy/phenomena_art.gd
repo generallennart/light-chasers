@@ -1207,6 +1207,34 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	return n
 
 
+const RING_BAND := preload("res://assets/shaders/planet_ring_band.gdshader")
+
+
+## A gas giant's ring band in the planet's XZ plane, where the galaxy puts
+## the ring's ice rocks (feature "rings", radius = outer edge). Shadowed by
+## the planet on the side away from the star. Add at the planet's centre.
+static func planet_rings(f: Dictionary, planet_r: float, to_star: Vector3, seed := 0) -> MeshInstance3D:
+	var outer := float(f.radius) / planet_r
+	var mi := MeshInstance3D.new()
+	mi.name = "Rings"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2.ONE * outer * 2.0
+	mi.mesh = pm
+	mi.scale = Vector3.ONE * planet_r
+	var m := ShaderMaterial.new()
+	m.shader = RING_BAND
+	m.set_shader_parameter("inner", 1.35)
+	m.set_shader_parameter("outer", outer)
+	m.set_shader_parameter("to_star", to_star.normalized())
+	m.set_shader_parameter("seed", float(seed % 1000) * 0.01)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	m.set_shader_parameter("tint", [Vector3(0.82, 0.78, 0.7), Vector3(0.78, 0.8, 0.84), Vector3(0.84, 0.74, 0.62)][rng.randi() % 3])
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
 ## A wormhole mouth (shown while open).
 static func wormhole(r := 160.0) -> Node3D:
 	var n := Node3D.new()
