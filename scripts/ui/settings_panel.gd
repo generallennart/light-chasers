@@ -17,8 +17,10 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_CENTER)
 	custom_minimum_size = Vector2(640, 0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	top_level = true   # drawn over every menu panel, wherever it is added
+	z_index = 100
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.09, 0.97)
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = ACCENT
 	sb.set_border_width_all(2)
 	sb.set_content_margin_all(20)

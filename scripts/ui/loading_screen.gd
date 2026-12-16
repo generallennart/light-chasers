@@ -25,6 +25,7 @@ var _frames := 0
 var _warmed := false
 var _warm_done := false
 var _fading := false
+var _shot_done := false   # dev: --loading-shot=PNG
 
 
 ## Show the cover, give it two frames to draw, then change to `scene`.
@@ -87,6 +88,11 @@ func _scene_ready() -> bool:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if not _shot_done and _t > 0.6:
+		_shot_done = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--loading-shot="):
+				get_viewport().get_texture().get_image().save_png(a.trim_prefix("--loading-shot="))
 	if _fading:
 		return
 	if _world_t < 0.0:

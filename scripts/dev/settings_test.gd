@@ -27,6 +27,11 @@ func _run() -> void:
 	_check(cb != null, "camera shake switch on the page")
 	_check(sp.find_child("Vol_master", true, false) is HSlider, "master volume slider")
 	_check(sp.find_child("Keys", true, false) is Button, "keys button")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--settings-shot="):
+			await get_tree().create_timer(0.5).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--settings-shot="))
 	# Shake switch writes the setting and survives a reload.
 	cb.button_pressed = false
 	_check(GameSettings.camera_shake == false, "switch turns shake off")
