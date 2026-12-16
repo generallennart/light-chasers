@@ -3217,7 +3217,15 @@ func _jump_sounds(mine: int) -> void:
 				Sfx.play("jump_tick", s.global_position, 0.0, 0.02, s)
 				s.set_meta("snd_jtick", now + lerpf(0.15, 0.6, left / 3.0))
 		if int(s.jump_kind) == 2 and now >= float(s.get_meta("snd_jpulse", 0.0)):
-			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, -6.0 if sid == mine else 0.0)   # your own crew has the charge bed and the HUD: pulses under it
+			# Your own crew has the charge bed and the HUD: pulses 6 dB under. Other
+			# crews: +10 dB by range (none close, full from 250 m) so an enemy
+			# spinning up to escape cuts through a fight (vision: ~-32 at 250 m).
+			var extra := -6.0
+			if sid != mine:
+				var cam := get_viewport().get_camera_3d()
+				var d: float = cam.global_position.distance_to(s.global_position) if cam else 0.0
+				extra = 10.0 * smoothstep(60.0, 250.0, d)
+			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, extra)
 			if OS.has_environment("SFX_LOG"):
 				print("JUMPPULSE c %.2f next %.2f s" % [c, lerpf(1.8, 0.3, c * c)])
 			s.set_meta("snd_jpulse", now + lerpf(1.8, 0.3, c * c))
