@@ -177,6 +177,13 @@ static func add_block(r: Rect2) -> void:
 	_extra.append(r)
 
 
+## This frame's add_block rects (empty when stale).
+static func extra_blocks() -> Array[Rect2]:
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		return _extra
+	return []
+
+
 ## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:

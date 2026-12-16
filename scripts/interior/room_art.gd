@@ -140,7 +140,7 @@ static func mark_color(type: String, on_top := false) -> Color:
 static func _state_sprite(mk: Sprite3D) -> Sprite3D:
 	# A SIBLING, not a child: Sprite3D modulate carries down to children,
 	# and the dimmed room symbol would dim its own trouble mark.
-	var st0 = mk.get_meta("state_node", null)
+	var st0 = mk.get_meta("state_node") if mk.has_meta("state_node") else null
 	if st0 is Sprite3D and is_instance_valid(st0):
 		return st0
 	var size_m := mk.pixel_size * 128.0

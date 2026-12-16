@@ -437,34 +437,60 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 	_label(Vector2(p.x, r.position.y - 7.0), "%s  %d%%" % [action.label, roundi(f * 100.0)], 16, Color.WHITE, 6)
 
 
-## Standing in fire or thin air: your health over your head, pulsing, so
-## the danger is seen before it kills (QA r4: bare-hand firefighting deaths).
+## Your health over your head (vision r4: impossible to miss). Shown when
+## hurt, in danger, or aboard an enemy ship; bar in the health ramp
+## 8ccbff -> f0e442 -> d55e00, frame pulsing when low or in fire/thin air.
+## Below LOW_HEALTH a one-time notice says what to do (per life).
+const LOW_HEALTH := 0.35
+var _low_told := false
+
+
+static func health_col(f: float) -> Color:
+	f = clampf(f, 0.0, 1.0)
+	if f > 0.5:
+		return Color("f0e442").lerp(Color("8ccbff"), (f - 0.5) * 2.0)
+	return Color("d55e00").lerp(Color("f0e442"), f * 2.0)
+
+
 func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var t := Interior.tile_of(here)
 	var fire: bool = s.fires.has(t)
 	var thin: bool = s.air.get(t, 100.0) < Hazards.O2_DANGER
-	var hp: float = float(me.get("hp", Defs.CREW_HP)) / Defs.CREW_HP
-	if not fire and not thin and hp >= 0.999:
+	var hp: float = clampf(float(me.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0)
+	var boarding: bool = s.team != me.get("team", -1)
+	var low: bool = hp < LOW_HEALTH
+	if not low:
+		_low_told = false
+	elif not _low_told:
+		_low_told = true
+		controller._show_notice("LOW HEALTH %d%%: get behind a wall or a closed door" % roundi(hp * 100.0)
+			if boarding else ("LOW HEALTH %d%%: stand in the MEDBAY to heal" if s.types.has("medbay")
+			else "LOW HEALTH %d%%: get away from the danger") % roundi(hp * 100.0))
+	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
 	if cam.is_position_behind(w):
 		return
 	var p := cam.unproject_position(w) + Vector2(0, -46.0 if not action.is_empty() else 0.0)
-	var pulse := 0.55 + 0.45 * sin(_t * 8.0)
+	var pulse := 0.55 + 0.45 * sin(_t * (10.0 if low else 8.0))
 	var col: Color = Color("ff9a1f") if fire else (Color("7fd0ff") if thin else Color("fffbe8"))
-	var bw := 110.0
-	var r := Rect2(p.x - bw / 2.0, p.y - 4.0, bw, 8.0)
-	draw_rect(r.grow(2.0), DIM)
-	draw_rect(Rect2(r.position, Vector2(bw * clampf(hp, 0.0, 1.0), r.size.y)), Color("8ccbff").lerp(Color("d55e00"), 1.0 - hp))
-	draw_rect(r.grow(2.0), Color(col, 0.5 + 0.5 * pulse) if (fire or thin) else EDGE, false, 2.0)
-	_placed.append(r.grow(2.0))
-	if fire or thin:
-		var word := "BURNING" if fire else "NO AIR"
-		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col, 5)
-	else:
-		# Hurt but safe: still say what the bar is (G: reads without being told).
-		_label(Vector2(p.x, r.position.y - 6.0), "health %d%%" % roundi(hp * 100.0), 13, Color(col, 0.8), 5)
+	var bw := 150.0
+	var r := Rect2(p.x - bw / 2.0, p.y - 6.0, bw, 12.0)
+	draw_rect(r.grow(3.0), DIM)
+	draw_rect(Rect2(r.position, Vector2(bw * hp, r.size.y)), health_col(hp))
+	# Quarter ticks: the amount reads without the number.
+	for q in [0.25, 0.5, 0.75]:
+		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
+	var alarm: bool = fire or thin or low
+	var edge: Color = col if (fire or thin) else (Color("d55e00") if low else EDGE)
+	draw_rect(r.grow(3.0), Color(edge, 0.5 + 0.5 * pulse) if alarm else edge, false, 3.0 if alarm else 1.5)
+	if low:
+		draw_rect(r.grow(7.0), Color(0, 0, 0, 0.6 * pulse), false, 2.0)
+	_placed.append(r.grow(alarm and 7.0 or 3.0))
+	var word := "BURNING  " if fire else ("NO AIR  " if thin else ("LOW HEALTH  " if low else "HEALTH  "))
+	_label(Vector2(p.x, r.position.y - 8.0), "%s%d%%" % [word, roundi(hp * 100.0)], 18 if alarm else 15,
+		col if (fire or thin) else (health_col(hp) if low else Color.WHITE), 6)
 
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing

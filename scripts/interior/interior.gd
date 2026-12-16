@@ -269,6 +269,33 @@ static func edge_open(s: Node, a: Vector3i, b: Vector3i) -> bool:
 	return connected(s, a, b) and not door_blocks(s, a, b)
 
 
+## A hand shot from a to b (ship-local) gets through: same deck, and every
+## tile step along the line crosses free passage or an open door (walls,
+## closed doors and decks stop pistol and drone shots; vision r4).
+static func line_of_sight(s: Node, a: Vector3, b: Vector3) -> bool:
+	var ta := tile_of(a)
+	var tb := tile_of(b)
+	if ta.y != tb.y:
+		return false
+	var flat := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	var steps := maxi(1, ceili(flat.length() / (TILE * 0.25)))
+	var t := ta
+	for i in range(1, steps + 1):
+		var p := a.lerp(b, float(i) / steps)
+		var n := Vector3i(roundi(p.x / TILE), ta.y, roundi(p.z / TILE))
+		if n == t:
+			continue
+		var dx := Vector3i(n.x - t.x, 0, 0)
+		var dz := Vector3i(0, 0, n.z - t.z)
+		if dx == Vector3i.ZERO or dz == Vector3i.ZERO:
+			if not edge_open(s, t, n):
+				return false
+		elif not ((edge_open(s, t, t + dx) and edge_open(s, t + dx, n)) or (edge_open(s, t, t + dz) and edge_open(s, t + dz, n))):
+			return false
+		t = n
+	return true
+
+
 ## Dedicated corridors (hull cells) walk faster than rooms full of machines
 ## (G 2026-12-09, as in Cosmoteer).
 const CORRIDOR_SPEED := 1.5

@@ -710,6 +710,8 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 	var at := Interior.tile_center(Interior.seat_tile(s, seat))
 	if (avatar_pos[peer][1] as Vector3).distance_to(at) > Defs.PISTOL_RANGE:
 		return
+	if not Interior.line_of_sight(s, avatar_pos[peer][1], at):
+		return
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
 	_hand_shot_fx.rpc(ship_id, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), at + Vector3(0, 0.9, 0), c.team)
 	var key := [ship_id, seat]
@@ -732,6 +734,8 @@ func _step_drones(_delta: float) -> void:
 		for seat in drone_seats(s):
 			var st := Interior.seat_tile(s, seat)
 			if st.y != Interior.tile_of(me).y or Interior.tile_center(st).distance_to(me) > Defs.PISTOL_RANGE:
+				continue
+			if not Interior.line_of_sight(s, Interior.tile_center(st), me):
 				continue
 			var key := [s.ship_id, seat]
 			if _time < float(_drone_shot.get(key, 0.0)):
@@ -1277,6 +1281,9 @@ func shoot_crew(target: int) -> void:
 	if _time < _pistol_cd.get(peer, 0.0) or not avatar_pos.has(peer) or not avatar_pos.has(target):
 		return
 	if (avatar_pos[peer][1] as Vector3).distance_to(avatar_pos[target][1]) > Defs.PISTOL_RANGE:
+		return
+	var sh = ships.get(c.walk)
+	if sh == null or not Interior.line_of_sight(sh, avatar_pos[peer][1], avatar_pos[target][1]):
 		return
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
 	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team)
@@ -3719,17 +3726,34 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 		var helm4 := Interior.open_spot(en, ht4, Interior.tile_center(ht4))
 		_put_on_foot(me, en.ship_id, Interior.tile_center(Interior.nearest_walkable(en, ht4 + Vector3i(0, 0, 2))))
 		_sync_crew.rpc(crew)
-		var gap4 := 0.7   # readable in the clip: one shot, see it land
+		var gap4 := 1.0   # readable in the clip: one shot, see it land
+		var went := {"helm": false}
 		for k in 12:
 			get_tree().create_timer(5.0 + k * gap4).timeout.connect(func():
 				var left := drone_seats(en)
+				if left.is_empty() and not went.helm:
+					# Last drone down: walk-in to the cockpit and take it.
+					went.helm = true
+					_put_on_foot(me, en.ship_id, helm4)
+					_sync_crew.rpc(crew)
+					get_tree().create_timer(0.6).timeout.connect(func(): request_sit())
 				if not left.is_empty():
+					# Shots stop at walls now: step to where this drone is in sight.
+					var at := Interior.tile_center(Interior.seat_tile(en, str(left[0])))
+					var here: Vector3 = avatar_pos[me][1] if avatar_pos.has(me) else at
+					if here.distance_to(at) > Defs.PISTOL_RANGE or not Interior.line_of_sight(en, here, at):
+						var best := at
+						var bd := INF
+						for t: Vector3i in Interior.tiles(en):
+							var c := Interior.tile_center(t)
+							if Interior.walkable(en, t) and t.y == Interior.tile_of(at).y and c.distance_to(at) <= Defs.PISTOL_RANGE * 0.8 \
+									and c.distance_to(at) > Interior.TILE * 0.9 and Interior.line_of_sight(en, c, at) and c.distance_to(here) < bd:
+								bd = c.distance_to(here)
+								best = c
+						_put_on_foot(me, en.ship_id, best)
+						_sync_crew.rpc(crew)
 					_pistol_cd.erase(me)
 					shoot_drone(en.ship_id, str(left[0])))
-		get_tree().create_timer(5.0 + 12 * gap4 + 1.0).timeout.connect(func():
-			_put_on_foot(me, en.ship_id, helm4)
-			_sync_crew.rpc(crew))
-		get_tree().create_timer(5.0 + 12 * gap4 + 1.5).timeout.connect(func(): request_sit())
 		return
 	var owner_side := mode.begins_with("owner") or mode == "fail-owner"
 	var my_team: int = crew[me].team
@@ -3838,11 +3862,53 @@ func _crew_test_capture(fails: Array) -> void:
 		fails.append("capture: the captor is not in the cockpit")
 	if cs.has_meta("bots_gone"):
 		fails.append("capture: the new owners' seat bots stay barred")
+	_crew_test_hand_los(cs, fails)
 	crew.erase(9101)
 	crew[1].ship = 0
 	crew[1].seat = ""
 	ships.erase(cid)
 	cs.queue_free()
+
+
+## Hand shots (pistol, drones) stop at walls, closed doors and decks (vision r4).
+func _crew_test_hand_los(s: Node, fails: Array) -> void:
+	var door_k := Vector4i(-1, 0, 0, -1)
+	var wall := []
+	for t: Vector3i in Interior.tiles(s):
+		if not Interior.walkable(s, t):
+			continue
+		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+			var n: Vector3i = t + d
+			if not Interior.walkable(s, n):
+				continue
+			var k := Interior.door_key(t, n)
+			if s.door_set.has(k) and door_k.w < 0:
+				door_k = k
+			elif wall.is_empty() and not Interior.connected(s, t, n):
+				wall = [t, n]
+	if door_k.w < 0:
+		fails.append("hand los: no door on a Ranger to test")
+	else:
+		var tt: Array = Interior.door_tiles(door_k)
+		var a := Interior.tile_center(tt[0])
+		var b := Interior.tile_center(tt[1])
+		var was: int = s.doors.get(door_k, Interior.DOOR_OPEN)
+		s.doors[door_k] = Interior.DOOR_OPEN
+		if not Interior.line_of_sight(s, a, b):
+			fails.append("hand los: an open door stops a shot")
+		s.doors[door_k] = Interior.DOOR_CLOSED
+		if Interior.line_of_sight(s, a, b):
+			fails.append("hand los: a shot passes a closed door")
+		s.doors[door_k] = was
+	if wall.is_empty():
+		fails.append("hand los: no wall between walkable tiles on a Ranger")
+	elif Interior.line_of_sight(s, Interior.tile_center(wall[0]), Interior.tile_center(wall[1])):
+		fails.append("hand los: a shot passes a wall")
+	var any_t: Vector3i = wall[0] if not wall.is_empty() else Vector3i.ZERO
+	if Interior.line_of_sight(s, Interior.tile_center(any_t), Interior.tile_center(any_t + Vector3i(0, 1, 0))):
+		fails.append("hand los: a shot passes a deck")
+	if not Interior.line_of_sight(s, Interior.tile_center(any_t), Interior.tile_center(any_t) + Vector3(0.3, 0, 0.2)):
+		fails.append("hand los: a shot inside one tile is refused")
 
 
 func _crew_test_walls(own: Node, fails: Array) -> void:
