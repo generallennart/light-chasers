@@ -315,7 +315,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		y = minf(y, maxf(sr.end.y + 8.0 + 17.0 + 8.0, sr.get_center().y))
 	var white := Color(1, 1, 1, 0.9)
 	var grey := Color(0.6, 0.6, 0.6, 0.75)
-	var shift := Keybinds.label("cruise").to_upper() + " hold"
+	var shift := "HOLD " + Keybinds.label("cruise").to_upper()
 	var space := Keybinds.label("jump").to_upper()
 	# Vision: a key never does nothing silently. A key that works now goes
 	# on the white row; one that does not is greyed with the reason, and
@@ -381,7 +381,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append([space + " hold", "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
+				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
 			else:
 				greys.append([space, "no jump: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift

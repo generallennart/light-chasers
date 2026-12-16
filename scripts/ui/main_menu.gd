@@ -203,6 +203,7 @@ func _build_ui() -> void:
 	var ff := _ff_box()
 	ff.text = "On"
 	opts.add_child(ff)
+	_system_pick_row(opts)
 
 	var bd := _card(cards, Color("9aa4b8"), 0.8)
 	var builder := _big_button(bd, "BUILDER", Color("9aa4b8"), 28)
@@ -299,6 +300,101 @@ func _build_ui() -> void:
 	row.add_child(host_btn)
 	net.add_child(row)
 	_refresh_fleet()
+
+
+## Testing option (G 2026-12-16): choose which kinds of systems a galaxy
+## generates. Off = random (the baseline); also used by Test Lab galaxies.
+## Settings: system_pick (bool), system_pick_types (type keys).
+var _pick_btn: Button
+var _pick_opt: OptionButton
+
+func _system_pick_row(opts: GridContainer) -> void:
+	var l := Label.new()
+	l.text = "System types (test):"
+	opts.add_child(l)
+	var row := HBoxContainer.new()
+	opts.add_child(row)
+	var o := OptionButton.new()
+	for k in ["Random", "Pick (testing)"]:
+		o.add_item(k)
+	o.selected = 1 if bool(Net.settings.get("system_pick", false)) else 0
+	_pick_opt = o
+	o.tooltip_text = "Random: every galaxy rolls its own mix of systems (normal play).\nPick: only the system types you tick are generated, for testing."
+	row.add_child(o)
+	_pick_btn = Button.new()
+	_pick_btn.text = "Choose..."
+	_pick_btn.visible = o.selected == 1
+	_pick_btn.pressed.connect(_open_system_pick)
+	row.add_child(_pick_btn)
+	o.item_selected.connect(func(i):
+		Net.settings.system_pick = i == 1
+		_pick_btn.visible = i == 1
+		if i == 1:
+			_open_system_pick())
+	_update_pick_text()
+
+
+func _update_pick_text() -> void:
+	if _pick_btn == null:
+		return
+	var n: int = Array(Net.settings.get("system_pick_types", [])).size()
+	_pick_btn.text = "Choose... (%d)" % n if n > 0 else "Choose... (none: random)"
+
+
+func _open_system_pick() -> void:
+	var ST = load("res://scripts/galaxy/system_types.gd")
+	var dlg := AcceptDialog.new()
+	dlg.title = "System types for test galaxies"
+	dlg.ok_button_text = "Done"
+	var v := VBoxContainer.new()
+	dlg.add_child(v)
+	var note := Label.new()
+	note.text = "Only ticked types are generated. Homes use a ticked type that can be a home (calm, no black hole), else a calm star. A ticked deadly type on the only route between homes is swapped for a calm one, so homes stay connected. Nothing ticked = random."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	note.custom_minimum_size = Vector2(1000, 0)
+	v.add_child(note)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(1030, 430)
+	v.add_child(sc)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 18)
+	sc.add_child(grid)
+	var picked: Array = Array(Net.settings.get("system_pick_types", []))
+	var boxes := {}
+	var keys: Array = ST.T.keys()
+	keys.sort_custom(func(a, b): return [ST.hostility(a), str(ST.T[a].name)] < [ST.hostility(b), str(ST.T[b].name)])
+	for k in keys:
+		var b := CheckBox.new()
+		b.text = "%s  (level %d)" % [str(ST.T[k].name), ST.hostility(k)]
+		b.tooltip_text = str(ST.T[k].get("real", ""))
+		b.button_pressed = k in picked
+		grid.add_child(b)
+		boxes[k] = b
+	var save := func():
+		var out := []
+		for k in keys:
+			if boxes[k].button_pressed:
+				out.append(k)
+		Net.settings.system_pick_types = out
+		_update_pick_text()
+	for k in boxes:
+		boxes[k].toggled.connect(func(_on): save.call())
+	var all_row := HBoxContainer.new()
+	v.add_child(all_row)
+	for pair in [["Tick all", true], ["Clear", false]]:
+		var bb := Button.new()
+		bb.text = pair[0]
+		var on: bool = pair[1]
+		bb.pressed.connect(func():
+			for k in boxes:
+				boxes[k].set_pressed_no_signal(on)
+			save.call())
+		all_row.add_child(bb)
+	dlg.confirmed.connect(dlg.queue_free)
+	dlg.canceled.connect(dlg.queue_free)
+	add_child(dlg)
+	dlg.popup_centered()
 
 
 ## FLIGHT SCHOOL (scripts/tutorial): offline, one chapter at a time. On first
@@ -644,6 +740,10 @@ func _handle_command_line() -> void:
 		elif a.begins_with("--system-types="):
 			# Galaxy variety: force system types by index, e.g. common,blue_giant,common
 			Net.settings.system_types = Array(a.trim_prefix("--system-types=").split(","))
+		elif a.begins_with("--system-pick="):
+			# Testing option from the command line: only these types roll.
+			Net.settings.system_pick = true
+			Net.settings.system_pick_types = Array(a.trim_prefix("--system-pick=").split(","))
 		elif a.begins_with("--home-type="):
 			Net.settings.home_type = a.trim_prefix("--home-type=")
 		elif a.begins_with("--wormholes="):

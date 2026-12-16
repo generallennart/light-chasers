@@ -179,7 +179,7 @@ func _draw() -> void:
 	# One small line: last volley, or what's wrong.
 	var note: String = controller._fx.volley_text()
 	if Clarity.station_broken(ship, seat):
-		note = Keybinds.fmt("YOUR STATION IS BROKEN: {man} stand up, walk to it, hold {fix} to repair (or man another seat)")
+		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
 	elif note == "" and ship.offline_summary() != "":
 		note = ship.offline_note(seat)
 	elif note == "" and seat != "helm" and not ship.helm_manned:

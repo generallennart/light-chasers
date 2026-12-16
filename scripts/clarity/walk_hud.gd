@@ -335,31 +335,50 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 
 ## One action: [key] what it does, centred; the first one is brightest.
 func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 0.0, hi := 1.0e9) -> void:
+	# One row may hold several keys: "text\tKEY2\ttext2" (the ladder row:
+	# "[SPACE] up to DECK 3   [C] down to DECK 1").
+	var bits := what.split("\t")
+	var segs := [[key, bits[0]]]
+	var k := 1
+	while k + 1 < bits.size():
+		segs.append([bits[k], bits[k + 1]])
+		k += 2
+	for sg in segs:
+		sg[0] = sg[0].to_upper()   # one voice: SPACE, HOLD R, like the travel row
 	var fs := 15
-	var kw := 0.0
-	var lw := 0.0
+	var w := 0.0
+	var sizes := []
 	while true:   # shrink a long line until it fits the free span (min 12 pt)
-		kw = 0.0
-		if key != "":
-			kw = maxf(26.0, _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
-		lw = _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		if fs <= 12 or kw + lw + 24.0 <= hi - lo:
+		w = 0.0
+		sizes.clear()
+		for sg in segs:
+			var kw := 0.0
+			if sg[0] != "":
+				kw = maxf(26.0, _font.get_string_size(sg[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+			var lw: float = _font.get_string_size(sg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			sizes.append([kw, lw])
+			w += (kw + 8.0 if kw > 0.0 else 0.0) + lw
+		w += 24.0 * (segs.size() - 1)
+		if fs <= 12 or w + 24.0 <= hi - lo:
 			break
 		fs -= 1
-	var w := kw + 8.0 + lw
 	var x := clampf(cx - w / 2.0, lo + 8.0, maxf(lo + 8.0, hi - 8.0 - w))
-	var bg := Rect2(x - 8.0, y - 20.0, kw + 8.0 + lw + 16.0, 28.0)
+	var bg := Rect2(x - 8.0, y - 20.0, w + 16.0, 28.0)
 	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.7))
 	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
-	if key != "":
-		var r := Rect2(x, y - 17.0, kw, 22.0)
-		draw_rect(r, Color(0.05, 0.07, 0.12, 0.95))
-		draw_rect(r, col, false, 1.5)
-		draw_string(_font, Vector2(x + (kw - _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y - 1.0), key,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
-		x += kw + 8.0
-	_text(Vector2(x, y), what, fs, col)
+	for i in segs.size():
+		var kk: String = segs[i][0]
+		var kw: float = sizes[i][0]
+		if kk != "":
+			var r := Rect2(x, y - 17.0, kw, 22.0)
+			draw_rect(r, Color(0.05, 0.07, 0.12, 0.95))
+			draw_rect(r, col, false, 1.5)
+			draw_string(_font, Vector2(x + (kw - _font.get_string_size(kk, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y - 1.0), kk,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
+			x += kw + 8.0
+		_text(Vector2(x, y), segs[i][1], fs, col)
+		x += sizes[i][1] + 24.0
 
 
 func _text(p: Vector2, s: String, sz: int, col: Color) -> void:

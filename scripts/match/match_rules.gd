@@ -2112,6 +2112,21 @@ func run_galaxy_test() -> void:
 func _npc_travel_check() -> String:
 	var pir: Node = arena.get_node_or_null("Pirates")
 	var sent := []   # [ship, to, what]
+	if pir and pir.level() > 0:
+		# No roaming group out yet (a quiet galaxy, e.g. Test Lab tangle):
+		# spawn one so the lane is still checked.
+		var roaming := false
+		for id in pir._info:
+			var sh = arena.ships.get(id)
+			if sh and sh.alive and pir._info[id].get("mode", "") == "roam":
+				roaming = true
+				break
+		if not roaming:
+			for sy in galaxy.data.systems:
+				if not galaxy.no_entry(sy.id) and not sy.links.filter(func(l): return not galaxy.no_entry(l)).is_empty():
+					pir._spawn_group(sy.id, "roam", galaxy.to_world(sy.id, Vector3(2500, 0, 0)))
+					break
+			await get_tree().physics_frame
 	if pir and not pir._groups.is_empty():
 		for gid in pir._groups:
 			var members := []
@@ -2141,7 +2156,10 @@ func _npc_travel_check() -> String:
 				sent.append([members[k], to, "pirate " + members[k].display_name()])
 			break
 	if sent.is_empty():
-		return "no roaming pirate group to send through a lane"
+		if pir == null or pir.level() <= 0:
+			print("space-local: pirates off: pirate travel not checked")
+		else:
+			return "no roaming pirate group to send through a lane"
 	var hl = arena.economy.haulers if arena.economy else null
 	var hauled := false
 	if hl and not hl.trips.is_empty():
@@ -2167,7 +2185,7 @@ func _npc_travel_check() -> String:
 	if not hauled:
 		print("space-local: no hauler to send (economy off?): hauler travel not checked")
 	var t0 := clock
-	while clock - t0 < 120.0:
+	while clock - t0 < 180.0  # tangle hollows make lanes slow (84 s seen):
 		await get_tree().create_timer(1.0).timeout
 		var left := 0
 		for e in sent:

@@ -407,6 +407,9 @@ static func _keep_extremes_off_route(g: Dictionary, rng: RandomNumberGenerator, 
 			tries += 1
 		if ST.hostility(t) >= 4:
 			t = "common"
+		# Testing pick: tell the tester what was swapped (vision), so nobody
+		# hunts for a system that was never generated.
+		g["pick_swaps"] = g.get("pick_swaps", []) + [[str(g.systems[bad].type), t]]
 		g.systems[bad].type = t
 
 
@@ -434,10 +437,29 @@ static func _connected_without(g: Dictionary, cut: int) -> bool:
 	return seen.size() == keep.size()
 
 
+## Testing option (G 2026-12-16, lobby "System types: Pick", off by default):
+## only the ticked types roll. [] = off (the random baseline).
+static func picked_types(settings: Dictionary) -> Array:
+	if not bool(settings.get("system_pick", false)):
+		return []
+	return Array(settings.get("system_pick_types", [])).filter(func(t): return TYPES.has(str(t)))
+
+
 static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary) -> String:
 	var want := str(settings.get("home_type", ""))
 	if TYPES.has(want):
 		return want
+	var picked := picked_types(settings)
+	var picked_homes := picked.filter(func(t): return ST.home_ok(str(t)))
+	if not picked_homes.is_empty():
+		# Ticked types that can be a home: homes roll among them only (a
+		# pick with none falls back to the usual calm homes).
+		var pw := {}
+		for k in picked_homes:
+			pw[k] = ST.roll_weight(k)
+		var hp := _pick_weighted(rng, pw)
+		if hp != "":
+			return hp
 	var bans: Array = settings.get("system_bans", [])
 	var mult: Dictionary = settings.get("system_weights", {})
 	var w := {}
@@ -460,14 +482,17 @@ static func _roll_type(rng: RandomNumberGenerator, settings: Dictionary, used: D
 	var bans: Array = settings.get("system_bans", [])
 	var mult: Dictionary = settings.get("system_weights", {})
 	var hostility := float(settings.get("hostility", 1.0))
+	var picked := picked_types(settings)
 	for t in TYPES:
+		if not picked.is_empty() and not t in picked:
+			continue   # testing pick: only the ticked types
 		var lv := ST.hostility(t)
 		var w := ST.roll_weight(t) * float(mult.get(t, 1.0))
 		if lv >= 3:
 			w *= hostility
 		else:
 			w /= maxf(hostility, 0.1)
-		if lv == 5 and not bool(settings.get("lethal_systems", true)):
+		if lv == 5 and not bool(settings.get("lethal_systems", true)) and picked.is_empty():
 			w = 0.0
 		if t in bans or w <= 0.0:
 			continue
