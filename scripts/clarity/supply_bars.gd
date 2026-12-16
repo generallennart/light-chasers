@@ -132,6 +132,11 @@ func _critical_alert(ship: Node, delta: float) -> void:
 			empty.append(n)
 	var key := ",".join(empty)
 	_crit_t -= delta
+	# Flight School can hush it while a step teaches something else.
+	var tut = arena.get("tutorial")
+	if tut and "supply_alert" in tut.step().get("quiet", []):
+		_crit_was = key
+		return
 	# Only when it matters now: you fly this ship, or it is in a fight
 	# (walking a parked ship, as at the tutorial's start, the panel line is enough).
 	var flying: bool = controller.my().get("seat", "") == "helm" and controller.my().get("ship", 0) == ship.ship_id
