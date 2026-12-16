@@ -1034,7 +1034,14 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	var root := Node3D.new()
 	root.name = "Cloud"
 	var k := 0
-	for l in CloudShape.lobes(f):
+	var lobes: Array = CloudShape.lobes(f)
+	if Quality.low():
+		# Graphics Low: main body + the two largest lobes (fill cost inside
+		# a cloud); the game still tests every lobe (art 2026-12-16).
+		var side := lobes.slice(1).filter(func(l): return not l.wisp)
+		side.sort_custom(func(x, y): return absf((x.b as Basis).determinant()) > absf((y.b as Basis).determinant()))
+		lobes = [lobes[0]] + side.slice(0, 2)
+	for l in lobes:
 		var o := opts.duplicate()
 		o["seed"] = float(opts.get("seed", 0.0)) + k * 3.7
 		var mi := volume(1.0, tint, density * (0.55 if l.wisp else 1.0), o)
