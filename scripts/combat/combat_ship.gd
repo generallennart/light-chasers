@@ -170,6 +170,7 @@ var normal_top := 0.0                   # host: top speed without cruise
 ## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
 ## each booster's burst left and rest time (part index -> seconds).
 var boosting := false
+var shift_boost := false                 # synced: Shift boosts now (a fight), not cruise
 var boost_t := {}
 var boost_cd := {}
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
@@ -602,7 +603,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":cruise_state", ":boosting", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1124,7 +1125,7 @@ func can_boost() -> bool:
 
 
 func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
-	var want: bool = helm.get("boost", false)
+	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false))
 	var why := ""
 	if want:
 		why = ShipSystems.boost_blocked(self, arena)

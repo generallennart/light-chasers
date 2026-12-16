@@ -868,6 +868,18 @@ func request_jump(ship_id: int) -> void:
 
 ## Cruise (bible: hold Space, about 8x): only with no detected enemy within
 ## 1.5 km, and it drops when hit.
+## In a fight (v0.15 flight-keys): hit in the last 3 s or a detected enemy
+## within CRUISE_BLOCK_RANGE. Cruise gives nothing then, so Shift boosts.
+func in_fight(ship: Node) -> bool:
+	if Time.get_ticks_msec() / 1000.0 - float(ship.get("last_hit") if ship.get("last_hit") != null else -100.0) < 3.0:
+		return true
+	for id in contacts.get(ship.team, []):
+		var e = arena.ships.get(id)
+		if e and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+			return true
+	return false
+
+
 func cruise_mult(ship: Node) -> float:
 	var env := phenomena.thrust_mult(ship) if phenomena else 1.0
 	if not ship.get("cruise"):

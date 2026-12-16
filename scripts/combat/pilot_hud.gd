@@ -298,37 +298,47 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 	var grey := Color(0.6, 0.6, 0.6, 0.75)
 	var shift := Keybinds.label("cruise").to_upper() + " hold"
 	var space := Keybinds.label("jump").to_upper()
+	# Vision: a key never does nothing silently. A key that works now goes
+	# on the white row; one that does not is greyed with the reason, and
+	# the SHIFT line lights for a moment when pressed anyway.
+	var whites := []
+	var greys := []
+	var now := Time.get_ticks_msec() / 1000.0
+	if ship.shift_boost:
+		# In a fight (always in Skirmish / Test Lab): Shift boosts.
+		var bwhy: String = ShipSystems.boost_blocked(ship, arena)
+		if bwhy == "" and not ship.can_boost():
+			bwhy = "no thruster or booster built for boost"
+		if bwhy == "":
+			whites.append([shift, "BOOSTING" if ship.boosting else "boost"])
+		else:
+			greys.append([shift, "no boost: " + bwhy.substr(0, 48)])
+	else:
+		whites.append([shift, "CRUISING (fast travel)" if ship.cruise else "cruise (fast travel)"])
+	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
+		_shift_flash = now
 	if arena.get("galaxy") == null:
-		# Skirmish / Test Lab: cruise does nothing without a galaxy (so no
-		# SHIFT line), but SPACE still hops the ship out of the fight.
+		# Skirmish / Test Lab: SPACE hops the ship out of the fight.
 		var size_why: String = ShipSystems.can_jump_size(ship)
 		if ship.jump_charge > 0.0:
-			_keycaps(cx, y, [[space, "cancel the jump"]], white)
+			whites.append([space, "cancel the jump"])
 		elif size_why == "":
-			_keycaps(cx, y, [[space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)]], white)
+			whites.append([space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])
 		else:
-			var w := size_why.substr(0, 52)
-			_keycaps(cx, y, [[space, "no jump: " + w.left(1).to_lower() + w.substr(1)]], grey)
-		# Vision: a key never does nothing silently. Greyed, and lit for a
-		# moment when pressed anyway.
-		if Input.is_physical_key_pressed(Keybinds.key("cruise")):
-			_shift_flash = Time.get_ticks_msec() / 1000.0
-		var lit := Time.get_ticks_msec() / 1000.0 - _shift_flash < 1.5
-		_keycaps(cx, y - 28.0, [[shift, "no cruise in this arena (galaxy only)"]], Color(1.0, 0.93, 0.6, 0.95) if lit else grey)
-		return
-	var now := Time.get_ticks_msec() / 1000.0
-	if now - _jump_at > 0.5:
-		_jump_at = now
-		_jump_why = arena.jump_allowed(ship) if arena.has_method("jump_allowed") else ""
-	var cruise_txt := "CRUISING (fast travel)" if ship.cruise else "cruise (fast travel)"
-	if ship.jump_charge > 0.0:
-		_keycaps(cx, y, [[shift, cruise_txt], [space, "cancel the jump"]], white)
-	elif _jump_why == "":
-		_keycaps(cx, y, [[shift, cruise_txt], [space, "JUMP to the next system"]], white)
+			greys.append([space, "no jump: " + size_why.left(1).to_lower() + size_why.substr(1, 51)])
 	else:
-		# Says what to do to make SPACE work (vision: never a key without
-		# its effect); greyed = not now.
-		var why := _jump_why.substr(0, 52)
-		why = why.left(1).to_lower() + why.substr(1)
-		_keycaps(cx, y, [[shift, cruise_txt]], white)
-		_keycaps(cx, y - 28.0, [[space, "no jump here: " + why]], grey)
+		if now - _jump_at > 0.5:
+			_jump_at = now
+			_jump_why = arena.jump_allowed(ship) if arena.has_method("jump_allowed") else ""
+		if ship.jump_charge > 0.0:
+			whites.append([space, "cancel the jump"])
+		elif _jump_why == "":
+			whites.append([space, "JUMP to the next system"])
+		else:
+			greys.append([space, "no jump here: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
+	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
+	if not whites.is_empty():
+		_keycaps(cx, y, whites, white)
+		y -= 28.0
+	if not greys.is_empty():
+		_keycaps(cx, y, greys, Color(1.0, 0.93, 0.6, 0.95) if lit else grey)

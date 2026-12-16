@@ -1240,6 +1240,20 @@ static func can_jump_size(s: Node) -> String:
 ## -> on (boost; galaxy.cruise_mult ramps the pulse) -> cooling on release
 ## (CombatShip._cruise_bleed brings speed back to normal). Each new cruise
 ## starts from charging with the pulse at zero, so taps bank nothing.
+## Does Shift boost (fight) rather than cruise? Always without a galaxy
+## (Skirmish, Test Lab); in a galaxy while galaxy.in_fight, plus FIGHT_LINGER
+## seconds after so the key does not flicker at the edge of the range.
+const FIGHT_LINGER := 2.0
+static func shift_boosts(s: Node, arena: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("in_fight"):
+		return true
+	var now := Time.get_ticks_msec() / 1000.0
+	if g.in_fight(s):
+		s.set_meta("fight_until", now + FIGHT_LINGER)
+	return now < float(s.get_meta("fight_until", -1.0))
+
+
 static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void:
 	var st: int = s.cruise_state
 	if want:
@@ -1266,6 +1280,11 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		inp = {}
 	var press: int = inp.get("jump", s._jump_seen)
 	var held: bool = inp.get("cruise", false)
+	# One key, two jobs by situation (v0.15): Shift boosts in a fight and
+	# cruises outside one. combat_ship._step_boost reads shift_boost.
+	s.shift_boost = shift_boosts(s, arena)
+	if s.shift_boost:
+		held = false
 	_step_emergency_press(s, inp, arena)
 	if press != s._jump_seen:
 		s._jump_seen = press

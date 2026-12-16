@@ -167,6 +167,8 @@ func _run() -> void:
 			await pilot()
 		"shift_spam":
 			await shift_spam()
+		"shift_boost":
+			await shift_boost()
 		"stick_clip":
 			var cap := func(n: int):
 				for i in n:
@@ -721,6 +723,28 @@ func stick_test() -> void:
 	var back: float = ctl().stick.length()
 	await wait(2.0)
 	report("stick_back", {"out": snappedf(out, 0.02), "after_return": snappedf(back, 0.02), "turn_rate_after_2s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1), "pass": back < 0.05 and out > 0.3})
+
+
+## Guard test (v0.15 one key): in a fight (any arena without a galaxy)
+## holding Shift boosts, never cruises; letting go ends the boost.
+func shift_boost() -> void:
+	var s = ship()
+	var ck: Key = Keybinds.key("cruise")
+	key(KEY_W, true)
+	await wait(6.0)
+	var normal: float = s.velocity.length()
+	key(ck, true)
+	await wait(0.6)
+	var on: bool = s.boosting
+	var cruised: bool = s.cruise
+	await wait(2.4)
+	var fast: float = s.velocity.length()
+	key(ck, false)
+	await wait(0.6)
+	var off: bool = not s.boosting
+	key(KEY_W, false)
+	report("shift_boost", {"ship": s.display_name(), "shift_boost": s.shift_boost, "boosting_held": on, "cruised": cruised, "normal": roundi(normal), "held_3s": roundi(fast),
+		"off_after_release": off, "pass": on and off and not cruised and fast > normal * 1.05})
 
 
 ## Guard test (G 2026-12-11: "you can spam click space to gain endless
