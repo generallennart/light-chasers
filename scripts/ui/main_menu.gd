@@ -633,6 +633,8 @@ func _handle_command_line() -> void:
 			Net.settings.home_type = a.trim_prefix("--home-type=")
 		elif a.begins_with("--wormholes="):
 			Net.settings.wormholes = float(a.trim_prefix("--wormholes="))
+		elif a.begins_with("--wormhole-kind="):
+			Net.settings.wormhole_kind = a.trim_prefix("--wormhole-kind=")   # permanent | announced | random (tests)
 		elif a.begins_with("--hostility="):
 			Net.settings.hostility = float(a.trim_prefix("--hostility="))
 		elif a == "--no-economy":
