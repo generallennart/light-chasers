@@ -33,6 +33,10 @@ const MIX := {
 	"break_shield": [-2.0, 100.0], "break_storage": [-2.0, 90.0], "break_machine": [-3.0, 90.0],
 	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [3.0, 400.0], "death_bam_l": [7.0, 700.0],
 	"death_wave": [0.0, 400.0],
+	# v0.15 fight boost: ignition + afterburner roar; resting boosters tick as they cool; a soft relight when ready.
+	"boost_burst": [-14.0, 60.0], "boost_rest_loop": [-7.0, 24.0], "boost_ready": [-9.0, 30.0],
+	# Boosting against a hook: your own hull groans (level/pitch by hook_strain); a clear crack when it tears.
+	"hook_strain_loop": [-2.0, 20.0], "hook_tear": [-4.0, 60.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true

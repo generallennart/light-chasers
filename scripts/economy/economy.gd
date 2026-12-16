@@ -129,6 +129,19 @@ func _init_rocks() -> void:
 		rock_info.append({"material": m, "amount": amount, "start": amount, "kind": "rock"})
 
 
+## Clients: the galaxy's rock list can arrive (or be rebuilt) after the
+## economy started, without "start". Re-bind and fill it in (perf, v0.15:
+## "Invalid access to key 'start'" on every client update).
+func refresh_rock_info() -> void:
+	if "rock_info" in arena and arena.rock_info.size() == arena.rocks.size() and not is_same(rock_info, arena.rock_info):
+		_init_rocks()
+		return
+	if rock_info.size() > 0 and not rock_info[rock_info.size() - 1].has("start"):
+		for r in rock_info:
+			if not r.has("start"):
+				r["start"] = r.get("max_amount", r.get("amount", 0.0))
+
+
 func rock_amounts() -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	for r in rock_info:

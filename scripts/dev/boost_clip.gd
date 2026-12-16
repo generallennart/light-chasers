@@ -47,17 +47,40 @@ func _ready() -> void:
 	_ship = _spawn(0, "Lancer", Vector3(0, 400, 0), 0.0)
 	_spawn(1, "Ranger", Vector3(60, 400, -900), PI)
 	_occupy(_ship, "helm")
+	arena.set_meta("snd_mine", _ship.ship_id)   # sounds as if it were your own ship (spectating)
 	await _frames(3)
+	if _mode() == "sound":
+		# Sound check: burst, boosters resting (cooling ticks fade), ready relight, burst again.
+		# Level references (vision): one volley of this ship's own guns, as the
+		# arena plays them (Sfx.weapon, +2 dB for your own), and one part loss.
+		await _phase("plain thrust", {"move": Vector3(0, 0, -1)}, 1.0)
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+		print("SOUNDMARK volley %.2f" % (Time.get_ticks_msec() / 1000.0))
+		await _phase("own volley (level reference)", {"move": Vector3(0, 0, -1)}, 2.5)
+		await _phase("SHIFT: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
+		await _phase("boosters resting", {"move": Vector3(0, 0, -1)}, 11.5)
+		await _phase("SHIFT: BOOST again", {"move": Vector3(0, 0, -1), "boost": true}, 3.5)
+		Sfx.part_break("armor", _ship.to_global(_ship.cell_pos(0)))
+		await _phase("part loss (level reference)", {"move": Vector3(0, 0, -1)}, 2.5)
+		print("BOOST CLIP DONE")
+		get_tree().quit(0)
+		return
 	await _phase("Lancer: plain thrust", {"move": Vector3(0, 0, -1)}, 3.0)
 	await _phase("SHIFT held: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
 	await _phase("Shift let go: boosters rest", {"move": Vector3(0, 0, -1)}, 2.0)
 	_hooker = _spawn(1, "Wasp", _ship.global_position + _ship.global_basis.z * 70.0 + Vector3(8, 0, 0), 0.0)
 	await _frames(3)
+	# Bite the hull part nearest the hooker, as a harpoon shot would.
 	var bite := 0
+	var best := INF
 	for i in _ship.types.size():
 		if Defs.family(_ship.types[i]) == "hull":
-			bite = i
-			break
+			var dd: float = (_ship.global_transform * _ship.cell_pos(i)).distance_to(_hooker.global_position)
+			if dd < best:
+				best = dd
+				bite = i
 	ShipSystems.hook_latch(_hooker, "", _ship, bite, arena)
 	await _phase("", {"move": Vector3(0, 0, -1), "boost": true}, 12.0)
 	print("BOOST CLIP DONE")

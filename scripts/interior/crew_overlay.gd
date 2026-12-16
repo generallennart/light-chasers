@@ -291,6 +291,9 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 		var cap: Vector2 = p + Vector2(-r - 4.0 + done[i] * 26.0, r * 0.7 + 6.0)
 		done[i] = done[i] + 1
 		var box := Rect2(cap, Vector2(22, 22))
+		# Under the prompt panel the cap only clutters: the prompt names the key.
+		if Clarity.under_hud(box):
+			continue
 		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
 		draw_rect(box, col, false, 2.0)
 		_placed.append(box)
@@ -385,9 +388,12 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
+		# Thick dark rim first: it must hold against flames (vision v15).
+		var rim := pts.duplicate()
+		rim.append(tip)
+		draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 		draw_colored_polygon(pts, WANT)
-		pts.append(tip)
-		draw_polyline(pts, Color.BLACK, 2.0)
+		draw_polyline(rim, Color.BLACK, 1.5, true)
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3)
 	else:
 		var w: Vector3 = s.global_transform * s.cell_pos(i)
@@ -400,9 +406,11 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		at.x = minf(at.x, free.end.x - 60.0)
 		var o := d.orthogonal()
 		var tri := PackedVector2Array([at + d * 22.0, at + o * 12.0, at - o * 12.0])
+		var trim := tri.duplicate()
+		trim.append(at + d * 22.0)
+		draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 		draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
-		tri.append(at + d * 22.0)
-		draw_polyline(tri, Color.BLACK, 2.0)
+		draw_polyline(trim, Color.BLACK, 1.5, true)
 		_label(at - d * 22.0 + Vector2(0, 5), word, 14, WANT, 3)
 
 

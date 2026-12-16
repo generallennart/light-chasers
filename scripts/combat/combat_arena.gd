@@ -1013,6 +1013,7 @@ func _set_door(s: Node, k: Vector4i, state: int) -> void:
 	var d: Dictionary = s.doors.duplicate()
 	d[k] = state
 	s.doors = d
+	s.locked_doors.erase(k)   # worked by hand: an ordinary door again
 
 
 ## Q: open or close the door next to you (your own ship). Broken doors stay open.
@@ -1066,6 +1067,14 @@ func lockdown(ship_id: int) -> void:
 			# Outer hatches only ever get shut by a lockdown, never opened.
 			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED)
 	s.doors = d
+	# The look of a lockdown (vision 2026-12-16: no rule change, a bolt on
+	# every door it shut). Lifting it clears the bolts.
+	var lk := {}
+	if not all_closed:
+		for k in d:
+			if d[k] == Interior.DOOR_CLOSED:
+				lk[k] = true
+	s.locked_doors = lk
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
 var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 
@@ -1958,6 +1967,7 @@ func _physics_process(delta: float) -> void:
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
 	_ship_alerts()
+	_boost_sounds()
 	_update_avatars()
 	_update_eva_nodes()
 	if not multiplayer.is_server():
@@ -3040,6 +3050,93 @@ func _ship_alerts() -> void:
 	_alert_state.offline = offline
 
 
+## Sound: the fight boost (synced boosting / boost_rest). Any ship's burst
+## as Shift kicks in, heard only near (BOOST_HEAR m); your OWN ship's
+## resting boosters tick as they cool (fading as they recharge) and relight
+## softly when ready: other ships' rest is silent (vision: metal only on
+## your own hull, quiet space).
+const BOOST_HEAR := 200.0
+
+func _boost_sounds() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var now := Time.get_ticks_msec()
+	var mine: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", get_meta("snd_mine", -1))
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s) or not s.alive:
+			continue
+		var on: bool = s.boosting
+		if on and not bool(s.get_meta("snd_boost", false)) and now - int(s.get_meta("snd_boost_ms", -10000)) > 600:
+			_play_near("boost_burst", s.global_position, 0.05, s)
+			s.set_meta("snd_boost_ms", now)
+		s.set_meta("snd_boost", on)
+		var rest: float = s.boost_rest if sid == mine else 0.0
+		var lp = s.get_meta("snd_rest") if s.has_meta("snd_rest") else null
+		if rest > 0.0:
+			if lp == null or not is_instance_valid(lp):
+				lp = Sfx.loop("boost_rest_loop", s)
+				if lp:
+					lp.autoplay = false
+					lp.play(randf() * lp.stream.get_length())   # a random point: the tick pattern never lines up rest after rest
+				s.set_meta("snd_rest", lp)
+			if lp:
+				lp.volume_db = float(Sfx.MIX["boost_rest_loop"][0]) + linear_to_db(lerpf(0.3, 1.0, rest))
+		elif lp != null:
+			if is_instance_valid(lp):
+				lp.queue_free()
+				if s.boost_rest <= 0.0:   # recharged (not: you left the ship)
+					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
+			s.remove_meta("snd_rest")
+	_hook_strain_sound(mine)
+
+
+## Your own hull groans while a boost strains a hook line, from either end
+## (you hold the line, or it holds you); rises with hook_strain.
+func _hook_strain_sound(mine: int) -> void:
+	if not hook_freed.is_connected(_hook_tear_sound):
+		hook_freed.connect(_hook_tear_sound)
+	var me = ships.get(mine)
+	var strain := 0.0
+	if me != null and is_instance_valid(me) and me.alive:
+		strain = me.hook_strain if me.hook_on != "" else 0.0
+		for sid in ships:
+			var h = ships[sid]
+			if h != null and is_instance_valid(h) and h.hook_on.begins_with("ship:%d:" % mine):
+				strain = maxf(strain, h.hook_strain)
+	var lp = get_meta("snd_strain") if has_meta("snd_strain") else null
+	if strain > 0.02 and me != null:
+		if lp == null or not is_instance_valid(lp) or lp.get_parent() != me:
+			if lp != null and is_instance_valid(lp):
+				lp.queue_free()
+			lp = Sfx.loop("hook_strain_loop", me)
+			set_meta("snd_strain", lp)
+		if lp:
+			lp.volume_db = float(Sfx.MIX["hook_strain_loop"][0]) + linear_to_db(lerpf(0.15, 1.0, clampf(strain, 0.0, 1.0)))
+			lp.pitch_scale = lerpf(0.85, 1.2, clampf(strain, 0.0, 1.0))
+	elif lp != null:
+		if is_instance_valid(lp):
+			lp.queue_free()
+		remove_meta("snd_strain")
+
+
+## A hook torn out (or its line snapping): one clear crack at the bite, heard near.
+func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> void:
+	if why == ShipSystems.HookFree.TORN or why == ShipSystems.HookFree.SNAPPED:
+		_play_near("hook_tear", to, 0.05, null)
+
+
+## A near-only sound (vision: quiet space): fades out over the last 30 % of
+## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
+## a max_distance gate (that clicks in and out as ships weave around the edge).
+func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
+	if d >= BOOST_HEAR:
+		return
+	Sfx.play(name, pos, linear_to_db(maxf(1.0 - smoothstep(BOOST_HEAR * 0.7, BOOST_HEAR, d), 0.001)), pitch_var, parent)
+
+
 ## Sound: a blast near your own ship comes through the hull while you walk
 ## inside it (Sfx.inside_rumble; does nothing when you are not inside).
 func _rumble_near(pos: Vector3, size: float) -> void:
@@ -3758,6 +3855,20 @@ func _run_crew_test() -> void:
 	if own.fires.has(ft):
 		fails.append("a fire put out came back by itself")
 	own.fires = {}
+	# v0.15 (G): a crew member with whatever they carry fits inside one
+	# block (2 m): nothing pokes through the deck above when people look in.
+	for kind in ["cell", "shell", "rocket", "ore", "core"]:
+		var av: Dictionary = Art.avatar(0)
+		var root: Node3D = av.root
+		var stack := CrewProps.make_stack(kind, Defs.CARRY_LOADS if kind != "core" else 1)
+		Art.avatar_hold(av, stack, "pile" if av.has("pile") else "shoulder")
+		var box := CrewProps._aabb(root, Transform3D.IDENTITY)
+		var top := box.end.y
+		var foot := box.position.y
+		print("[crew-test] avatar + %d %s: %.2f m tall (%.2f..%.2f), %.2f x %.2f m" % [Defs.CARRY_LOADS, kind, top - foot, foot, top, box.size.x, box.size.z])
+		if top - foot > Unit.CELL * 0.95 or box.size.x > Unit.CELL * 0.6 or box.size.z > Unit.CELL * 0.6:
+			fails.append("crew carrying %d %s is %.2f x %.2f x %.2f m: must fit one 2 m block" % [Defs.CARRY_LOADS, kind, box.size.x, top - foot, box.size.z])
+		root.free()
 	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
 	var lost_i := -1
 	for i in own.types.size():
@@ -3913,6 +4024,14 @@ func _take_screenshots(prefix: String) -> void:
 				elif "--shot-inside" in OS.get_cmdline_user_args():
 					var sh = ships[crew[me].ship]
 					request_stand()
+					if "--shot-crewed" in OS.get_cmdline_user_args():
+						# Dev: two teammates seated (cockpit + gun 1) for name-tag shots.
+						var names := ["Mara", "Jonas"]
+						var seats := ["helm", "gun1"]
+						for k in 2:
+							var fake := 9001 + k
+							Net.players[fake] = names[k]
+							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
@@ -3961,6 +4080,15 @@ func _take_screenshots(prefix: String) -> void:
 								sh.set_module_hp(k3, 0.0)
 								sh.ghost[k3] = 1   # destroyed (stage 2), not just broken
 								sh._mark_lost(k3)
+					# --shot-door-states: inner doors cycle closed / open / broken / locked (door look review).
+					if "--shot-door-states" in OS.get_cmdline_user_args():
+						var n8 := 0
+						for k8 in sh.doors.keys():
+							if not Interior.is_hatch(k8):
+								sh.doors[k8] = [Interior.DOOR_CLOSED, Interior.DOOR_OPEN, Interior.DOOR_BROKEN, Interior.DOOR_CLOSED][n8 % 4]
+								if n8 % 4 == 3:
+									sh.locked_doors[k8] = true   # lockdown look
+								n8 += 1
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
@@ -4019,6 +4147,11 @@ func _take_screenshots(prefix: String) -> void:
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
+						if arg.begins_with("--stand-at=") and controller:
+							# Dev: stand at interior X,Z (metres) on DECK (3rd value, default 0).
+							var sv := arg.trim_prefix("--stand-at=").split(",")
+							var sd := int(sv[2]) if sv.size() > 2 else 0
+							controller._walk_pos = Vector3(float(sv[0]), Interior.tile_center(Vector3i(0, sd, 0)).y, float(sv[1]))
 						if arg.begins_with("--yaw=") and controller:
 							controller._walk_yaw = float(arg.trim_prefix("--yaw="))
 						if arg.begins_with("--air=") :

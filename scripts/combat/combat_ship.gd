@@ -115,6 +115,10 @@ var air: Dictionary = {}
 var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
+## Doors shut by a control-room lockdown {Vector4i: true}: the same rules as
+## any shut door (crew pass, enemies break it), only drawn with a bolt so
+## everyone sees the lockdown. Synced inside door_bytes (+3).
+var locked_doors: Dictionary = {}
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -1123,7 +1127,9 @@ func can_boost() -> bool:
 
 
 func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
-	var want: bool = helm.get("boost", false)
+	# dev_boost: clip tools hold boost from a real pilot seat until the
+	# controls branch wires Shift (flight-keys).
+	var want: bool = helm.get("boost", false) or bool(get_meta("dev_boost", false))
 	var why := ""
 	if want:
 		why = ShipSystems.boost_blocked(self, arena)
@@ -1471,7 +1477,10 @@ func pack_interior() -> void:
 		air_bytes = a
 	var d := PackedByteArray()
 	for k in _Interior.door_edges(self):
-		d.append(doors.get(k, 0) + 1)
+		var st: int = doors.get(k, 0)
+		if st != 1 and locked_doors.has(k):
+			locked_doors.erase(k)   # opened or broken since: no longer locked
+		d.append(st + 1 + (3 if locked_doors.has(k) else 0))
 	if d != door_bytes:
 		door_bytes = d
 
@@ -1628,6 +1637,22 @@ func offline_summary() -> String:
 	return ", ".join(out)
 
 
+## Player line for parts switched off by Command Points: names the parts and
+## the cause a solo player can act on (vision 2026-12-16: a crewed preset
+## flown alone must not read as a fault). "" when everything runs.
+func offline_note(seat: String = "") -> String:
+	var off := offline_summary()
+	if off == "":
+		return ""
+	var many := off.contains(",") or off.contains("x ")
+	var short := cp_needed() - cp_supply()
+	var need := "need" if many else "needs"
+	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
+	if helm_manned and short > 0:
+		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
+	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
+
+
 func _unpack_air() -> void:
 	var out := {}
 	var n := 0
@@ -1640,10 +1665,21 @@ func _unpack_air() -> void:
 
 func _unpack_doors() -> void:
 	var out := {}
+	var lk := {}
 	var edges: Array = _Interior.door_edges(self)
 	for n in mini(edges.size(), door_bytes.size()):
-		out[edges[n]] = door_bytes[n] - 1
+		var b: int = door_bytes[n]
+		if b >= 3:
+			lk[edges[n]] = true
+			b -= 3
+		out[edges[n]] = b - 1
 	doors = out
+	locked_doors = lk
+
+
+## True when door k is shut by a lockdown (drawn with a bolt).
+func door_locked(k: Vector4i) -> bool:
+	return locked_doors.has(k) and doors.get(k, 0) == 1
 
 
 func shield_radius() -> float:

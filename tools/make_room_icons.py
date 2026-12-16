@@ -93,6 +93,16 @@ def glyph(name):
         circ(d, .42, .5, .16, fill=None, outline=W, width=int(.055 * S))
         circ(d, .64, .64, .07, fill=None, outline=W, width=int(.04 * S))
         circ(d, .65, .33, .05)
+    elif name.startswith("o2_"):  # air level: fewer, emptier bubbles; struck at 0
+        k = int(name[3:])
+        if k >= 2:
+            circ(d, .42, .52, .15, fill=None, outline=W, width=int(.05 * S))
+            circ(d, .64, .34, .07, fill=None, outline=W, width=int(.04 * S))
+        elif k == 1:
+            circ(d, .5, .52, .13, fill=None, outline=W, width=int(.04 * S))
+        else:
+            circ(d, .5, .5, .16, fill=None, outline=W, width=int(.035 * S))
+            line(d, [(.27, .73), (.73, .27)], .07)
     elif name == "scanner":       # radar sweep
         circ(d, .5, .5, .24, fill=None, outline=W, width=int(.035 * S))
         circ(d, .5, .5, .12, fill=None, outline=W, width=int(.035 * S))
@@ -177,7 +187,7 @@ def soft(name, noise=0.0, seed=1):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for g in ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
-              "o2", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear", "wrench", "flame", "crack"]:
+              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear", "wrench", "flame", "crack"]:
         save(glyph(g), "icon_" + g)
     save(disc(), "disc")
     soft("soft_glow")

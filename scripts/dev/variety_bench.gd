@@ -173,9 +173,14 @@ func _run() -> void:
 	await get_tree().create_timer(1.0).timeout
 	galaxy = arena.galaxy
 	ph = galaxy.phenomena
+	# --bench-shots: keep my own ship (rides are filmed from aboard it).
+	var keep_mine := -1
+	for a2 in OS.get_cmdline_user_args():
+		if a2.begins_with("--bench-shots="):
+			keep_mine = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1))
 	for id in arena.ships.keys():
 		var s = arena.ships[id]
-		if s.alive and not arena.match_rules.is_base(s):
+		if s.alive and not arena.match_rules.is_base(s) and id != keep_mine:
 			s.alive = false
 			s.destroyed.emit(s)
 	await get_tree().create_timer(2.5).timeout
@@ -731,6 +736,150 @@ func _run() -> void:
 				continue
 			_check("cloud_effect", ph.nebula_at(in_p) == f.kind and ph.nebula_at(gap_p) != f.kind, "%s: inside a lobe -> '%s', in a gap of the same sphere -> '%s'" % [f.kind, ph.nebula_at(in_p), ph.nebula_at(gap_p)])
 			break
+
+	# v0.15 (G: wormholes need "some animation of you moving through"): a
+	# ship flying into a mouth is drawn in, rides the throat for
+	# Galaxy.WORM_TRANSIT s, and comes out of the far mouth moving on.
+	# Run with --wormholes=1 --wormhole-kind=permanent.
+	if _want("wormhole") and not galaxy.data.get("wormholes", []).is_empty():
+		var w: Dictionary = galaxy.data.wormholes[0]
+		var mouth: Vector3 = galaxy.to_world(w.a, w.pos_a)
+		var far: Vector3 = galaxy.to_world(w.b, w.pos_b)
+		# Under xvfb without --spectate: ride in my own ship and save frames
+		# of the transit (--bench-shots=PREFIX).
+		var shot_pre := ""
+		for a2 in OS.get_cmdline_user_args():
+			if a2.begins_with("--bench-shots="):
+				shot_pre = a2.trim_prefix("--bench-shots=")
+		var mine = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)))
+		var x
+		var watch: bool = "--worm-watch" in OS.get_cmdline_user_args()
+		if shot_pre != "" and mine != null and not watch:
+			x = mine   # ride in my own ship: the rider's own camera
+			x.global_position = mouth + Vector3(0, 0, 400.0)
+			x.look_at(mouth, Vector3.UP)
+		else:
+			x = await _spawn("Lancer", mouth + Vector3(0, 0, 400.0), false)
+			_hold.erase(x.ship_id)
+			if watch and mine != null:
+				# --worm-watch: my ship parked beside the mouth, looking at it
+				# (what other players see when a ship goes in).
+				mine.global_position = mouth + Vector3(600.0, 120.0, 500.0)
+				mine.look_at(mouth + Vector3(0, 0, 200.0), Vector3.UP)
+				_hold[mine.ship_id] = Vector3.ZERO
+
+		x.set_meta("coast", true)
+		x.velocity = Vector3(0, 0, -120.0)
+		var t_in := -1.0
+		var mid_ok := false
+		var t0: float = ph.clock()
+		for k in 200:
+			await get_tree().physics_frame
+			if not _ok(x):
+				break
+			if t_in < 0.0 and x.has_meta("worm"):
+				t_in = ph.clock()
+			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * 0.3 and ph.clock() - t_in < Galaxy.WORM_TRANSIT * 0.45:
+				mid_ok = x.global_position.distance_to(mouth) < 260.0   # still in the mouth, being drawn in
+			if shot_pre != "" and t_in > 0.0 and k % 3 == 0:
+				get_viewport().get_texture().get_image().save_png("%s_worm_%03d.png" % [shot_pre, k])
+			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * (1.05 if shot_pre != "" else 0.6):
+				break
+		await _wait(0.5)
+		var out_d: float = x.global_position.distance_to(far) if _ok(x) else -1.0
+		var sp: float = x.velocity.length() if _ok(x) else 0.0
+		_check("wormhole", t_in > 0.0 and mid_ok and out_d > 0.0 and out_d < 1200.0 and sp > 10.0,
+			"Lancer at 120 m/s into the mouth: transit started %s, held in the mouth mid-way %s, then %d m from the far mouth moving %.0f m/s" % [t_in > 0.0, mid_ok, int(out_d), sp])
+		_gone(x)
+
+
+	# v0.15 guard (G: "flew through a sun's branch as a Mosquito and did not
+	# explode"): a fast pass through ANY drawn strand, at its farthest point
+	# from the star (the flung ones included), harms; a Mosquito dies.
+	if _want("prominence_pass") and Gen.star_of(sy).kind == "star":
+		var pst0: Dictionary = ph.stars(sy)[0][1]
+		var c: Vector3 = ph.stars(sy)[0][0]
+		var rr: float = float(pst0.r)
+		var tubes: Array = ph.prominence_tubes(sy, 0, ph.clock())
+		var harmed := 0
+		var dead := 0
+		var tried := 0
+		var far_r := 0.0
+		for ti in tubes.size():
+			var cur_t: Array = ph.prominence_tubes(sy, 0, ph.clock())
+			if ti >= cur_t.size():
+				break
+			var tb: Dictionary = cur_t[ti]
+			var pts: Array = tb.pts
+			var kf := 1
+			for k in range(1, pts.size() - 1):
+				if (pts[k] as Vector3).length() > (pts[kf] as Vector3).length():
+					kf = k
+			var q: Vector3 = pts[kf]
+			if q.length() * rr < float(pst0.kill) + 200.0:
+				continue   # inside the corona anyway
+			far_r = maxf(far_r, q.length())
+			var tan: Vector3 = ((pts[kf + 1] as Vector3) - (pts[kf - 1] as Vector3)).normalized()
+			var n: Vector3 = tan.cross(q.normalized()).normalized()
+			var off: float = float(tb.ws[kf]) * rr + 400.0
+			var x := await _spawn("Mosquito", c + q * rr - n * off)
+			if x == null:
+				continue
+			_shields_up(x)
+			tried += 1
+			var h0 := 0.0
+			for v in x.hp:
+				h0 += v
+			h0 += x.shield_hp
+			await _wait(0.6)   # two ticks on this side
+			if _ok(x):
+				x.global_position = c + q * rr + n * off   # one tick later it is past the strand
+			await _wait(1.5)
+			var h1 := 0.0
+			if _ok(x):
+				for v in x.hp:
+					h1 += v
+				h1 += x.shield_hp
+			else:
+				dead += 1
+			if h1 < h0 - 1.0:
+				harmed += 1
+			_gone(x)
+		_check("prominence_pass", tried > 0 and harmed == tried and dead * 4 >= tried * 3, "Mosquito flung through %d drawn strands at their farthest point (up to %.1f star radii out): %d harmed, %d destroyed" % [tried, far_r, harmed, dead])
+
+	# Rise time (vision 2026-12-16): no loop reaches 90% of its tallest
+	# point in under PROM_MIN_RISE s of match time, and none lives shorter
+	# than Phenomena.PROM_MIN_LIFE. Pure maths over every loop of three cycles.
+	if _want("prominence_rise") and Gen.star_of(sy).kind == "star":
+		const PROM_MIN_RISE := 10.0
+		var quickest := INF
+		var shortest := INF
+		var looked := 0
+		var t_now: float = ph.clock()
+		var first: Array = Phenomena.prominences(sy, t_now, 0)
+		for k in first.size():
+			for cyc in 3:
+				var lp0: Dictionary = Phenomena.prominences(sy, t_now + float(first[k].dur) * cyc, 0)[k]
+				var t0: float = lp0.t0
+				var dur: float = lp0.dur
+				shortest = minf(shortest, dur)
+				var heights: Array = []
+				var tt := 0.0
+				while tt <= dur:
+					var lp: Dictionary = Phenomena.prominences(sy, t0 + tt + 0.001, 0)[k]
+					var ps: Dictionary = Phenomena.prominence_state(lp)
+					var top := 0.0
+					for j in 9:
+						top = maxf(top, Phenomena.prominence_point(lp, ps, j / 8.0, t0 + tt).length() - 1.0)
+					heights.append(top)
+					tt += 0.25
+				var peak: float = heights.max()
+				for i in heights.size():
+					if heights[i] >= peak * 0.9:
+						quickest = minf(quickest, i * 0.25)
+						break
+				looked += 1
+		_check("prominence_rise", looked > 0 and quickest >= PROM_MIN_RISE and shortest >= Phenomena.PROM_MIN_LIFE, "%d loops over 3 cycles: quickest rise to 90%% of peak %.1f s (min %.0f), shortest life %.1f s (min %.0f)" % [looked, quickest, PROM_MIN_RISE, shortest, Phenomena.PROM_MIN_LIFE])
 
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.

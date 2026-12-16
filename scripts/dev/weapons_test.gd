@@ -466,6 +466,7 @@ func _run() -> void:
 	ks.reactor_store = hold
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
 	await _boost_checks()
+	await _crew_note_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
@@ -559,6 +560,26 @@ static func arc_report(arena_node: Node) -> void:
 				problems.append("%s@%s centre line blocked by own part" % [s.types[i], str(s.cells[i])])
 			elif cov.y < ARC_MIN_CLEAR:
 				problems.append("%s@%s only %d%% of its arc is clear" % [s.types[i], str(s.cells[i]), roundi(cov.y * 100.0)])
+		# Command Points with the intended crew (every seat filled; vision
+		# 2026-12-16: a preset must run all it carries when crewed as meant).
+		var cp_cost := 0
+		var cp_brain := 0
+		for c in d.cells:
+			cp_cost += int(Defs.MODULES[c[0]].get("cp", 0))
+			cp_brain = maxi(cp_brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+		var crew_n: int = DesignLib.seats_of(d.cells).size()
+		var cp_full := cp_brain + crew_n * Defs.CP_PER_PLAYER
+		var cp_solo := cp_brain + Defs.CP_PER_PLAYER
+		if cp_cost > cp_full:
+			problems.append("needs %d Command Points, its %d crew give %d: parts OFF at spawn" % [cp_cost, crew_n, cp_full])
+		elif cp_cost > cp_solo and not str(d.get("note", "")).contains("Command Points"):
+			problems.append("flown alone %d of %d Command Points: its note must say part of it stays off" % [cp_solo, cp_cost])
+		# Size tag must match the class the game shows (vision 2026-12-16).
+		var cls := DesignLib.class_of(d.cells)
+		var want: String = {"Shuttle": "S", "Corvette": "M"}.get(cls, "L")
+		if str(d.get("size", "")) != want:
+			problems.append("size tag %s but class %s (want %s)" % [d.get("size", ""), cls, want])
+		print("AUDIT %-14s CP %2d/%2d (pilot alone %2d, crew %d)" % [name, cp_cost, cp_full, cp_solo, crew_n])
 		print("AUDIT %-14s guns %2d  mean arc clear %3d%%  %s" % [name, n, roundi(100.0 * cover_sum / maxf(1.0, n)),
 			"OK" if problems.is_empty() else "FAIL: " + "; ".join(problems)])
 		bad_total += 0 if problems.is_empty() else 1
@@ -634,3 +655,24 @@ func _boost_checks() -> void:
 	b.alive = false
 	arena.ships.erase(bid)
 	b.queue_free()
+
+
+## A crewed preset flown alone says WHY parts are off and what turns them on
+## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
+func _crew_note_check() -> void:
+	var ld := DesignLib.get_design("Lancer")
+	var lid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": lid, "team": 0, "design": "Lancer", "design_data": ld, "slot": 0, "pos": Vector3(0, 700, 0), "yaw": 0.0})
+	var l = arena.ships[lid]
+	await _frames(3)
+	_occupy(l, "helm")
+	await _frames(3)
+	var note: String = l.offline_note("helm")
+	print("  Lancer alone: %s (%d/%d CP)" % [note, l.cp_needed(), l.cp_supply()])
+	_check(note.begins_with("OFF: Rockets S needs 1 more crew aboard (Command Points)"), "a crewed preset flown alone says one more crew turns the rest on")
+	print("  pick note: " + DesignLib.solo_note("Lancer"))
+	_check(DesignLib.solo_note("Lancer").contains("Rockets S") and DesignLib.solo_note("Sparrow") == "", "a crewed pick says what stays off flown alone; a solo ship says nothing")
+	l.alive = false
+	arena.ships.erase(lid)
+	l.queue_free()
