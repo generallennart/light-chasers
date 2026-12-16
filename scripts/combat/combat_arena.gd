@@ -125,6 +125,11 @@ func _ready() -> void:
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
 			_lab_place.call_deferred()
+			# Test Lab: spawn any ship, free (G 2026-12-11).
+			if Net.settings.has("lab_seat"):
+				var sp: Node = load("res://scripts/builder/lab_spawn_panel.gd").new()
+				sp.arena = self
+				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
