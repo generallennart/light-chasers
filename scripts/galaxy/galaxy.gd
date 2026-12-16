@@ -1985,6 +1985,85 @@ func hazard_volumes(sys: int) -> Array:
 	return out
 
 
+## G 2026-12-16 (Core rule, G's decision): space never destroys a Core; it
+## only ends through capture. A loose Core inside anything that would kill
+## a ship coming for it (a star's heat, past a horizon, a world, a gas
+## giant, antimatter, a relativistic jet, a hole's disc) is pushed out to
+## the nearest safe point. [safe world pos, what it was thrown clear of]
+## or [] when pos is already safe. "what" = "" with a pos means there was
+## no safe room left in this system (a devourer): use core_refuge.
+const CORE_CLEAR_MARGIN := 150.0
+const CORE_DISC_HALF := 260.0      # the accretion disc's half thickness (phenomena _tick)
+
+func core_clear_of(sys: int, pos: Vector3) -> Array:
+	var zones := hazard_volumes(sys)
+	var s := system(sys)
+	var limit: float = Gen.radius_of(s) * 1.1
+	var p := pos
+	var what := ""
+	for k in 800:
+		var d := cruise_danger_at(p, zones, CORE_CLEAR_MARGIN, sys)
+		var disc := _core_disc(s, p)
+		if d.is_empty() and disc.is_empty():
+			return [] if what == "" else [p, what]
+		if not d.is_empty():
+			what = str(d[0])
+			p += (d[1] as Vector3) * 200.0
+		else:
+			what = str(disc[0])
+			p = disc[1]
+		if (p - s.offset).length() > limit:
+			return [p, ""]   # the whole system is deadly: no room left here
+	return [p, ""]
+
+
+func _core_disc(s: Dictionary, p: Vector3) -> Array:
+	if phenomena == null:
+		return []
+	var list: Array = phenomena.stars(s)
+	for si in list.size():
+		var st: Dictionary = list[si][1]
+		if st.kind != "hole":
+			continue
+		var c: Vector3 = list[si][0]
+		var ly: float = p.y - s.offset.y
+		if absf(ly) > CORE_DISC_HALF + CORE_CLEAR_MARGIN:
+			continue
+		if p.distance_to(c) < PhenomenaArt.disc_radius_of(s, st, si):
+			var up := 1.0 if ly >= 0.0 else -1.0
+			return ["a black hole's accretion disc", Vector3(p.x, s.offset.y + up * (CORE_DISC_HALF + CORE_CLEAR_MARGIN + 50.0), p.z)]
+	return []
+
+
+## Where a Core goes when its system can no longer hold it (a devourer has
+## sealed or eaten it): the nearest system by light-years that can still be
+## entered, at its gate toward the lost system if they are linked, then
+## pushed clear of anything deadly. [sys, world pos] or [] if none.
+func core_refuge(from_sys: int) -> Array:
+	var here := system(from_sys)
+	var best := -1
+	var best_d := INF
+	for sy in data.get("systems", []):
+		if sy.id == from_sys or no_entry(sy.id):
+			continue
+		if phenomena and phenomena.jumps_eaten(sy):
+			continue
+		var d: float = (sy.ly as Vector2).distance_to(here.ly)
+		if d < best_d:
+			best_d = d
+			best = sy.id
+	if best < 0:
+		return []
+	var to := system(best)
+	var pos: Vector3
+	if to.jumps.has(from_sys):
+		pos = jump_point(best, from_sys) - (to.jumps[from_sys] as Vector3).normalized() * 400.0
+	else:
+		pos = to_world(best, Vector3(Gen.star_reach(to) + 2500.0, 0, 0))
+	var clear := core_clear_of(best, pos)
+	return [best, clear[0] if not clear.is_empty() else pos]
+
+
 ## The first hazard volume (plus margin) the straight segment a -> b
 ## crosses: {} when clear, else {"centre", "radius", "what", "t" (0..1 along
 ## the segment where it gets closest)}. Points already inside a volume
