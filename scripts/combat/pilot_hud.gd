@@ -246,18 +246,17 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 ## It shrinks back to the middle as the pull eases off.
 func _draw_stick(c: Vector2) -> void:
 	var st: Vector2 = controller.stick
-	var r := 40.0
-	draw_arc(c, r, 0, TAU, 48, Color(0, 0, 0, 0.6), 5.0)
-	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.45 + 0.45 * st.length()), 2.5)
+	# Round the reticle, not on it; faint at rest, bright while pulling.
+	var r := 54.0
+	var a := 0.25 + 0.7 * clampf(st.length() * 2.0, 0.0, 1.0)
+	draw_arc(c, r, 0, TAU, 56, Color(0, 0, 0, 0.6 * a), 5.0)
+	draw_arc(c, r, 0, TAU, 56, Color(1, 1, 1, a), 2.5)
 	if st.length() > 0.02:
 		var tip := c + st * r
 		draw_line(c, tip, Color(0, 0, 0, 0.7), 6.0)
 		draw_line(c, tip, Color(1, 1, 1, 0.95), 3.0)
 		draw_circle(tip, 8.0, Color(0, 0, 0, 0.8))
 		draw_circle(tip, 6.0, Color(1, 1, 1, 1.0))
-	else:
-		draw_circle(c, 4.0, Color(0, 0, 0, 0.7))
-		draw_circle(c, 2.5, Color(1, 1, 1, 0.9))
 	if controller.show_stick_trace:
 		_draw_mouse_trace(c)
 
@@ -303,6 +302,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 	elif _jump_why == "":
 		_keycaps(cx, y, [[shift, cruise_txt], [space, "JUMP to the next system"]], white)
 	else:
-		var why := _jump_why.substr(0, 48)
+		# Says what to do to make SPACE work (vision: never a key without
+		# its effect); greyed = not now.
+		var why := _jump_why.substr(0, 52)
+		why = why.left(1).to_lower() + why.substr(1)
 		_keycaps(cx, y, [[shift, cruise_txt]], white)
-		_keycaps(cx, y - 28.0, [[space, "jump: " + why]], grey)
+		_keycaps(cx, y - 28.0, [[space, "no jump here: " + why]], grey)
