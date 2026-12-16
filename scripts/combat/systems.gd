@@ -212,6 +212,7 @@ static func shield_min_frac(w: Dictionary) -> float:
 
 ## A projectile hit shield arc `arc` of ship s (after the normal shield damage).
 static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void:
+	mark_foe_hit(s, int(p.get("team", -1)))
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var gen: int = s.shield_mods[arc]
 	match w.get("effect", ""):
@@ -247,6 +248,7 @@ static func strange_erase(arena: Node, s: Node, at: Vector3) -> void:
 
 
 static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
+	mark_foe_hit(s, int(p.get("team", -1)))
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
 	match w.get("effect", ""):
@@ -499,6 +501,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 			entry = hsb[0].point
 			var layers: int = ceili(t.shield_arc_hp[arc] / Defs.SHIELD_LAYER - 0.001)
 			t.damage_shield(Defs.SHIELD_LAYER, arc)
+			mark_foe_hit(t, s.team)
 			arena._impact.rpc(entry, arena.IMPACT_SHIELD, s.ship_id, s.team, s.seat_of[i], t.ship_id, -1,
 				minf(Defs.SHIELD_LAYER, Defs.SHIELD_LAYER * layers), t.shield_arc_hp[arc] <= 0.0)
 			if layers >= 2:
@@ -518,6 +521,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 			for m in done:
 				var before: float = t.hp[m]
 				t.damage_module(m, w.damage * mult, 0.0, arena)
+				mark_foe_hit(t, s.team)
 				Hazards.on_hit(t, m, "halberd")
 				arena._impact.rpc(t.global_transform * t.cell_pos(m), arena.IMPACT_HULL, s.ship_id, s.team,
 					s.seat_of[i], t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0)
@@ -610,6 +614,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 		var t = hit[0]
 		end = hit[1]
 		if t.team != s.team or Gunnery.friendly_fire():
+			mark_foe_hit(t, s.team)
 			var bsb: Array = t.shield_blocks(muzzle, hit[1] + dir * (t.radius * 2.0 + 2.0))
 			var arc: int = bsb[0].arc if not bsb.is_empty() else -1
 			if arc >= 0 and t.raycast_module(hit[1], bsb[0].point) < 0:
@@ -872,10 +877,10 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 ## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
 	var now := Time.get_ticks_msec() / 1000.0
-	for t in s.hit_time:
-		if now - t < Defs.FIGHT_MEMORY:
-			return true
-	if now - s.shield_hit_time < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
+	# Only harm from a real foe counts: a rock bump, a fire aboard, a
+	# meteor field or a sun is no fight (tutorial: a scraped asteroid
+	# latched Shift to boost for the whole trip to the Exchange).
+	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
@@ -887,6 +892,12 @@ static func in_fight(s: Node, arena: Node) -> bool:
 ## Whether ship o counts as a foe for the fight test: another real team or
 ## pirates (8); never traders/farm haulers (9), nobody's ships (10: finds,
 ## lab "nobody" ships) or team-less wrecks.
+## A shot, beam, ram or boarder from a team we can fight lands on s.
+static func mark_foe_hit(s: Node, team: int) -> void:
+	if is_instance_valid(s) and team != s.team and team >= 0 and team != Haulers.TRADER_TEAM and team != Finds.TEAM:
+		s.set_meta("foe_hit_t", Time.get_ticks_msec() / 1000.0)
+
+
 static func fight_foe(s: Node, o: Node) -> bool:
 	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
 
@@ -1146,6 +1157,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	a.set_meta("last_harm", "rammed " + b.display_name())
 	b.damage_module(ib, to_b, 1.5, arena)
 	a.damage_module(ia, to_a, 1.5, arena)
+	mark_foe_hit(b, a.team)
+	mark_foe_hit(a, b.team)
 	arena.sys_fx.rpc(Fx.BLAST, [at, a.CELL * (0.6 + closing * 0.02)])
 	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0)
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
@@ -1368,6 +1381,20 @@ static func can_jump_size(s: Node) -> String:
 ## galaxy.in_fight (a real foe detected within CRUISE_BLOCK_RANGE, hit in
 ## 3 s) says so, plus FIGHT_LINGER s so the line does not flicker.
 const FIGHT_LINGER := 2.0
+static func _fight_why(s: Node, arena: Node) -> String:
+	var now := Time.get_ticks_msec() / 1000.0
+	var out := ""
+	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY: out += "foe_hit "
+	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY: out += "last_fire "
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and fight_foe(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+			out += "near:%s/t%d " % [o.display_name(), o.team]
+	var g = arena.get("galaxy")
+	if g and g.in_fight(s): out += "galaxy "
+	return out
+
+
 static func shift_fight(s: Node, arena: Node) -> bool:
 	var g = arena.get("galaxy")
 	if g == null:
@@ -1421,6 +1448,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	# One key, two jobs by situation (v0.15): Shift boosts in a fight and
 	# cruises outside one. combat_ship._step_boost reads shift_boost.
 	s.shift_boost = shift_boosts(s, arena, held)
+	if OS.get_environment("SHIFT_DEBUG") != "" and held and Engine.get_physics_frames() % 20 == 0:
+		print("[shift] ", s.display_name(), " boost=", s.shift_boost, " st=", s.cruise_state, " jc=", s.jump_charge, " why=", _fight_why(s, arena))
 	if s.shift_boost:
 		held = false
 	_step_emergency_press(s, inp, arena)
