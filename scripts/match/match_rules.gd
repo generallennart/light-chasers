@@ -1512,6 +1512,11 @@ func run_cruise_test() -> void:
 	var helm := func(on: bool) -> Dictionary:
 		return {"pilot": 1, "move": Vector3(0, 0, -1), "heading": fwd, "cruise": on}
 	var run := func(on_s: float, off_s: float, secs: float) -> float:
+		# Nobody near (newly printed or launched ships would block cruise).
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if o != ship and not is_base(o) and o.global_position.distance_to(ship.global_position) < 8000.0:
+				o.global_position += Vector3(0, 20000, 0)
 		var top := 0.0
 		var t := 0.0
 		while t < secs:
@@ -1519,6 +1524,8 @@ func run_cruise_test() -> void:
 			await get_tree().physics_frame
 			t += 1.0 / 20.0
 			top = maxf(top, ship.velocity.length())
+			if OS.has_environment("CRUISE_DEBUG") and Engine.get_physics_frames() % 10 == 0:
+				print("[cr] t %.1f st %d v %d note %s" % [t, ship.cruise_state, roundi(ship.velocity.length()), ship.jump_note])
 		return top
 	# Full thrust, no cruise: the normal top speed.
 	var plain: float = await run.call(0.0, 1.0, 20.0)
@@ -1550,6 +1557,82 @@ func run_cruise_test() -> void:
 		return fail.call("2 s taps banked speed: one %d, first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
 	print("cruise: one 2 s tap %d m/s; taps in a row: first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
 	print("CRUISE TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --sun-test (v0.15 rule 3: hand flight is never protected) -----------
+## A hand-flown ship aimed at the home star is never bent or braked and burns
+## up. A cruising ship aimed the same way is steered round it (G: "unless you
+## chose some fast travel stuff").
+
+func run_sun_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	var fail := func(why: String):
+		print("SUN TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var ph = galaxy.phenomena
+	var picked := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and not is_base(o) and not spares.has(id) and o.team in [0, 1] and o.has_family("thruster"):
+			picked.append(o)
+	if picked.size() < 2 or ph == null:
+		return fail.call("need two ships and phenomena")
+	var home: int = galaxy.system_of(picked[0].global_position)
+	var list: Array = ph.stars(galaxy.system(home))
+	if list.is_empty():
+		return fail.call("home system has no star")
+	var c: Vector3 = list[0][0]
+	var r: float = float(list[0][1].r)
+	var start_d := r * 1.15 + 800.0
+	var runs := [[picked[0], false], [picked[1], true]]
+	for k in runs.size():
+		var ship = runs[k][0]
+		var cruise: bool = runs[k][1]
+		var side := Vector3(cos(k * 2.4), 0.0, sin(k * 2.4))
+		ship.global_position = c + side * start_d
+		ship.velocity = Vector3.ZERO
+		ship.look_at(c, Vector3.UP)
+		ship.set_meta("coast", true)
+		var aim: Vector3 = (c - ship.global_position).normalized()
+		var worst := 0.0
+		var braked := -1.0
+		var top_v := 0.0
+		var closest := 1e12
+		var t := 0.0
+		while t < 240.0 and ship.alive:
+			ship.set_meta("test_helm", {"pilot": 1, "move": Vector3(0, 0, -1), "heading": aim, "cruise": cruise})
+			await get_tree().physics_frame
+			t += 0.05
+			if not is_instance_valid(ship):
+				break
+			closest = minf(closest, ship.global_position.distance_to(c))
+			var v: float = ship.velocity.length()
+			if not cruise and braked < 0.0 and ship.health_fraction() > 0.95 and v < top_v * 0.85:
+				braked = closest - r
+			top_v = maxf(top_v, v)
+			if ship.velocity.length() > 5.0 and not cruise and t > 3.0:
+				var bend := rad_to_deg(ship.velocity.angle_to(aim))
+				if bend > worst + 1.0 and OS.has_environment("SUN_DEBUG"):
+					print("[sun] t %.1f d %d speed %d bend %.1f hp %d%% last_harm %s" % [t, roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), bend, roundi(ship.health_fraction() * 100), ship.get_meta("last_harm", "")])
+				worst = maxf(worst, bend)
+		var died: bool = not is_instance_valid(ship) or not ship.alive
+		print("sun: %s %s: %s after %d s, closest %d m (star r %d m), worst bend %.1f deg" % [
+			"cruise" if cruise else "hand", runs[k][0].display_name() if is_instance_valid(runs[k][0]) else "ship",
+			"burned up" if died else "alive", roundi(t), roundi(closest), roundi(r), worst])
+		if not cruise:
+			if not died:
+				return fail.call("a hand-flown ship flew at the star for %d s and lived (closest %d m)" % [roundi(t), roundi(closest)])
+			# A few degrees come from planets' pull; avoidance turns 30+ deg.
+			if worst > 12.0:
+				return fail.call("hand flight was bent %.1f deg off its line" % worst)
+			if braked > 0.0:
+				return fail.call("hand flight was braked at %d m from the surface" % roundi(braked))
+		elif died:
+			return fail.call("cruise flew into the star")
+	print("SUN TEST PASSED")
 	get_tree().quit(0)
 
 
