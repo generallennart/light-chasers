@@ -632,7 +632,12 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
 	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 12, Color(0.85, 0.88, 0.95)])
 	if not inf.uncommon.is_empty() or not inf.rare.is_empty():
-		lines.append(["   uncommon %s · rare %s" % [_mat_names(inf.uncommon), _mat_names(inf.rare)], 12, Color(0.75, 0.8, 0.9)])
+		var parts: Array = []   # only the lists that have something (clarity audit: no "rare -")
+		if not inf.uncommon.is_empty():
+			parts.append("uncommon " + _mat_names(inf.uncommon))
+		if not inf.rare.is_empty():
+			parts.append("rare " + _mat_names(inf.rare))
+		lines.append(["   " + " · ".join(parts), 12, Color(0.75, 0.8, 0.9)])
 	lines.append(["Traders: %s" % inf.traders, 12, Color(0.85, 0.88, 0.95)])
 	lines.append(["Pirates: %s" % inf.pirates, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []

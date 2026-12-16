@@ -24,6 +24,7 @@ const ST := preload("res://scripts/galaxy/system_types.gd")
 ## as before the rescale).
 const SPACING := 50000.0          # metres between system centres in the world
 const RADIUS := 20000.0           # reference disc radius, metres (each system has s.radius)
+const WORM_CLEAR := 5000.0   # m: a wormhole mouth keeps this clear of worlds, gates and stations (beyond their keep radius)
 const GAP := 12000.0              # metres of empty space between two systems' discs
 const JUMP_RADIUS := 18000.0      # jump gates sit this far out
 const PLANE_BAND := 400.0         # "near the plane"
@@ -1216,7 +1217,11 @@ static func _make_wormholes(g: Dictionary, rng: RandomNumberGenerator, settings:
 		var ends: Array = []
 		for sid in pair:
 			var sy: Dictionary = g.systems[sid]
-			var e := _free_point(sy, rng, 8000.0 * _k(sy), 15000.0 * _k(sy), 900.0, 0.9)
+			# Vision (space-big): mouths in open space, outside the nearest
+			# orbit and well clear of worlds and gates.
+			var w0 := maxf(8000.0 * _k(sy), inner_orbit(sy) * 1.1)
+			var w1 := minf(maxf(15000.0 * _k(sy), w0 + 20000.0), radius_of(sy) * 0.85)
+			var e := _free_point(sy, rng, w0, w1, WORM_CLEAR, 0.9)
 			if sy.has("tangle"):
 				# Tangled space: a mouth inside one of its hollows (never the void).
 				var hs: Array = sy.tangle.hollows
@@ -1229,7 +1234,7 @@ static func _make_wormholes(g: Dictionary, rng: RandomNumberGenerator, settings:
 				for attempt in 20:
 					if e.distance_to(ends[0]) > 12000.0 * _k(sy):
 						break
-					e = _free_point(sy, rng, 8000.0 * _k(sy), 15000.0 * _k(sy), 900.0, 0.9)
+					e = _free_point(sy, rng, w0, w1, WORM_CLEAR, 0.9)
 			ends.append(e)
 		var w := {"a": pair[0], "b": pair[1], "pos_a": ends[0], "pos_b": ends[1], "kind": kind}
 		if kind == "permanent":

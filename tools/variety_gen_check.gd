@@ -19,6 +19,17 @@ func _init() -> void:
 		var g := Gen.generate(seed, settings, 6)
 		if not g.wormholes.is_empty():
 			worm += 1
+		for w in g.wormholes:
+			for end in [["a", "pos_a"], ["b", "pos_b"]]:
+				var ws: Dictionary = g.systems[int(w[end[0]])]
+				if ws.has("tangle"):
+					continue
+				var wp: Vector3 = w[end[1]]
+				if wp.length() < Gen.inner_orbit(ws) - 1.0:
+					print("FAIL seed %d %s wormhole mouth at %d m, inside the nearest orbit %d" % [seed, ws.type, int(wp.length()), int(Gen.inner_orbit(ws))]); fails += 1
+				for p in ws.planets:
+					if wp.distance_to(p[0]) < float(p[1]) + 3000.0:
+						print("FAIL seed %d %s wormhole mouth %d m from a world" % [seed, ws.type, int(wp.distance_to(p[0]) - float(p[1]))]); fails += 1
 		for i in g.systems.size():
 			for j in range(i + 1, g.systems.size()):
 				var a: Dictionary = g.systems[i]

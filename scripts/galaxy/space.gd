@@ -42,9 +42,10 @@ const PLANET_CAP_STAR := 0.18  # ... and of an ordinary star's (vision: worlds c
 
 ## SPACE-LOCAL stage B (specs/system-local-coords.md): every system's centre
 ## at the origin; a position means something only with its system id.
-## --stack turns it on while the threads convert; it becomes the default
-## once every guard is green with it.
-static var STACKED: bool = "--stack" in OS.get_cmdline_user_args()
+## DEFAULT since 2026-12-16 (every guard green stacked). --no-stack lays the
+## systems side by side again (comparisons, old benches); --stack is accepted
+## and changes nothing.
+static var STACKED: bool = not "--no-stack" in OS.get_cmdline_user_args()
 
 ## --space-scale=N / --space-world=N override them (look comparisons).
 static var BODY: float = _read("--space-scale=", DEFAULT_BODY)

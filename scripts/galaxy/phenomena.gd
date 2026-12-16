@@ -1236,7 +1236,7 @@ func body_shot(b: Array, at: Vector3) -> void:
 	_fx.rpc(3, b[0], Vector3(blast, 0, 0))
 	for id in arena.ships:
 		var ship = arena.ships[id]
-		if not ship.alive:
+		if not ship.alive or int(ship.system) != int(b[4]):
 			continue
 		var d: float = ship.global_position.distance_to(b[0])
 		if d < blast + ship.radius:
@@ -1897,7 +1897,7 @@ static func prominence_point(lp: Dictionary, ps: Dictionary, sv: float, time: fl
 		var tail := smoothstep(0.35, 1.0, sv) * e
 		var fling := tail * tail   # 0..1; the leg swings out at most ~0.5 rad (vision: no whips)
 		var sw := fling * 0.5 + time * 0.02
-		var r := up * (1.0 + fling * 1.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6
+		var r := up * (1.0 + fling * 1.0) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6
 		pt = pt.lerp(r * pt.length(), clampf(tail * 1.3, 0.0, 1.0))
 	return prom_cap(pt)
 

@@ -242,7 +242,7 @@ func _run() -> void:
 		var stp: Dictionary = ph.stars(sy)[0][1] if not ph.stars(sy).is_empty() else st
 		# Cepheids breathe: aim for the band at its widest, from the outside.
 		var kmax: float = float(st.kill) * (1.0 + (ph.PULSE_SWING if "pulsating" in ST.T[sy.type].effects else 0.0))
-		var spot: float = maxf(stp.kill, kmax) + (st.heat - maxf(stp.kill, kmax)) * 0.45 if st.kind == "star" else st.r * 0.99
+		var spot: float = maxf(stp.kill, kmax) + (st.heat - maxf(stp.kill, kmax)) * 0.7 if st.kind == "star" else st.r * 0.99
 		var g := await _spawn("Prospector", sy.offset + Vector3(0, 0, spot))
 		_shields_up(g)   # crewed: collectors need their systems online
 		var before: float = arena.economy.used(g.ship_id) if g else 0.0
@@ -790,7 +790,7 @@ func _run() -> void:
 					break
 			if gap_p == Vector3.INF:
 				continue
-			_check("cloud_effect", ph.nebula_at(in_p) == f.kind and ph.nebula_at(gap_p) != f.kind, "%s: inside a lobe -> '%s', in a gap of the same sphere -> '%s'" % [f.kind, ph.nebula_at(in_p), ph.nebula_at(gap_p)])
+			_check("cloud_effect", ph.nebula_at(in_p, sy.id) == f.kind and ph.nebula_at(gap_p, sy.id) != f.kind, "%s: inside a lobe -> '%s', in a gap of the same sphere -> '%s'" % [f.kind, ph.nebula_at(in_p, sy.id), ph.nebula_at(gap_p, sy.id)])
 			break
 
 	# v0.15 (G: wormholes need "some animation of you moving through"): a
@@ -979,12 +979,12 @@ func _run() -> void:
 		var c: Vector3 = hz[0]
 		var a2: Vector3 = c + Vector3(1, 0, 0.2).normalized() * (float(hz[1]) + 3000.0)
 		var b2: Vector3 = c - Vector3(1, 0, 0.2).normalized() * (float(hz[1]) + 3000.0)
-		var flagged: bool = not galaxy.segment_hazard(a2, b2).is_empty()
+		var flagged: bool = not galaxy.segment_hazard(a2, b2, 300.0, sys).is_empty()
 		var at := a2
 		var legs := 0
 		var clean := true
 		while legs < 8 and at.distance_to(b2) > 1.0:
-			var w: Vector3 = galaxy.safe_detour(at, b2)
+			var w: Vector3 = galaxy.safe_detour(at, b2, 400.0, sys)
 			if w.distance_to(c) < float(hz[1]):
 				clean = false
 			at = w

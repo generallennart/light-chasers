@@ -74,7 +74,7 @@ vec3 curve(float s) {
 		float tail = smoothstep(0.35, 1.0, s) * e;
 		float fling = tail * tail;   // 0..1: the leg swings out at most ~0.5 rad (Phenomena.prominence_point)
 		float sw = fling * 0.5 + now_t * 0.02;
-		vec3 r = up * (1.0 + fling * 1.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6;
+		vec3 r = up * (1.0 + fling * 1.0) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6;
 		p = mix(p, r * length(p), clamp(tail * 1.3, 0.0, 1.0));
 	}
 	return cap(p);

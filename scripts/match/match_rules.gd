@@ -255,7 +255,7 @@ func _launch(s: Node, exposed := false) -> void:
 		var best := 6000.0
 		for id in arena.ships:
 			var e = arena.ships[id]
-			if e.alive and e.team != s.team and not e.stowed and not is_base(e):
+			if e.alive and e.team != s.team and not e.stowed and not is_base(e) and arena.same_system(e, b):
 				var d: float = e.global_position.distance_to(b.global_position)
 				if d < best:
 					best = d
@@ -663,7 +663,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 		return
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.alive and s.team == cr.team and not is_base(s) and s.global_position.distance_to(b.global_position) < b.radius + s.radius + HANDOFF_RANGE:
+		if s.alive and s.team == cr.team and not is_base(s) and arena.same_system(s, b) and s.global_position.distance_to(b.global_position) < b.radius + s.radius + HANDOFF_RANGE:
 			c.state = "carried"
 			c.carrier = s.ship_id
 			c.base = 0
@@ -822,7 +822,7 @@ func _step_repairs(delta: float) -> void:
 			continue
 		for id2 in arena.ships:
 			var s = arena.ships[id2]
-			if s == b or not s.alive or s.team != b.team or is_base(s):
+			if s == b or not s.alive or s.team != b.team or is_base(s) or not arena.same_system(s, b):
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
@@ -1066,7 +1066,7 @@ func _outmatched(s: Node, prey: Node) -> bool:
 	var theirs := 0.0
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or o.stowed or is_base(o) or spares.has(id) or not _armed(o):
+		if not o.alive or o.stowed or is_base(o) or spares.has(id) or not _armed(o) or not arena.same_system(o, s):
 			continue
 		var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
 		if o.team == s.team and o.global_position.distance_to(s.global_position) < OUTMATCH_NEAR:
@@ -1619,6 +1619,7 @@ func run_ejump_test() -> void:
 		var vols: Array = galaxy.hazard_volumes(sy.id)
 		if vols.is_empty():
 			continue
+		cores[1]["sys"] = sy.id   # space-local: the drop is in this system
 		_drop_core(1, vols[0][0] + Vector3(5, 0, 0), "test")
 		if cores[1].pos.distance_to(vols[0][0]) < float(vols[0][1]):
 			return fail.call("Core left inside %s" % vols[0][2])
