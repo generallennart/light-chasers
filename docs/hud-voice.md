@@ -3,7 +3,7 @@
 Owned by the clarity thread. Anyone adding a key line, prompt, label or notice follows these rules and adds the line here.
 
 ## The five rules
-1. **Key row:** a key cap, then a short verb phrase: `[W S] speed`. Several keys share one row, spaced apart. A cap with a multi-letter key name is written in capitals (`SPACE`, `SHIFT`, `MOUSE`).
+1. **Key row:** a key cap, then a short verb phrase: `[W S] speed`. Several keys share one row, spaced apart. Everything inside a cap is in capitals (`SPACE`, `HOLD SHIFT`, `HOLD R`, `MOUSE`).
 2. **Prompt or label:** `THING: hold KEY to verb`.
 3. **World or hazard label:** `NAME · effect in 3-4 plain words`.
 4. **Key that does nothing right now:** greyed, with the reason: `[SPACE] no jump: reason`.
@@ -15,10 +15,10 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RMB] lock on`
 - Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RMB] let go`
 - Travel row (one line, just under your ship):
-  - `[SHIFT hold] cruise (fast travel)` / `CRUISING`
-  - In a fight: `[SHIFT hold] boost (no cruise in a fight)` / `BOOSTING` / grey `no boost: reason`
+  - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`
+  - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)` / `BOOSTING` / grey `no boost: reason`
   - At a gate: `[SPACE] jump to X`
-  - Away from a gate: `[SPACE hold] emergency jump to X (25 s, can be stopped)`
+  - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s, can be stopped)`
   - Grey: `[SPACE] no jump: reason`
   - Flight School: grey `[SPACE] jumps between systems, at a jump gate`
 - Seat line (text form, top left): `Ship  PILOT  F leave seat  Tab info  F1 help`

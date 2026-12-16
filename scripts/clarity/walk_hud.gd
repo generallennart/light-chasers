@@ -342,8 +342,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 		segs.append([bits[k], bits[k + 1]])
 		k += 2
 	for sg in segs:
-		if sg[0].length() > 1 and not " " in sg[0]:
-			sg[0] = sg[0].to_upper()
+		sg[0] = sg[0].to_upper()   # one voice: SPACE, HOLD R, like the travel row
 	var fs := 15
 	var w := 0.0
 	var sizes := []
