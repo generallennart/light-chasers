@@ -205,6 +205,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--boost-clip")):
+		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
+		bc.arena = self
+		add_child(bc)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -452,7 +456,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a in ["--smoke-test", "--crew-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 

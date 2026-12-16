@@ -28,7 +28,7 @@ signal op_applied(op: Dictionary)
 const CATEGORIES := [
 	["Structure", ["hull", "armor", "wedge", "nose"]],
 	["Command", ["helm", "bridge", "command", "control", "control_l"]],
-	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "jump", "jump_l"]],
+	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "booster_s", "booster", "jump", "jump_l"]],
 	["Defence", ["shield", "shield_l", "pd", "pd_l", "ward"]],
 	["Weapons", ["laser_lite", "laser", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l",
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "hook", "tractor"]],
@@ -42,7 +42,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"thruster": "Thruster", "shield": "Shield", "laser": "Laser S", "cannon": "Cannon S", "rocket": "Rockets S",
 	"pd": "Point defence", "clone": "Clone bay", "medbay": "Medbay", "o2": "O2 generator", "extinguisher": "Extinguisher", "hatch": "Outer hatch", "pod": "Pod bay", "teleporter": "Teleporter", "teleporter_l": "Big teleporter", "dock_spike": "Docking spike", "strange_seeder": "Strange seed", "strange_launcher": "Strange warhead", "scanner": "Scanner", "deep_scanner": "Deep scanner", "control": "Control room", "control_l": "Control room L", "mining": "Mining laser", "collector": "Collector", "cargo": "Storage",
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
-	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "hook": "Grapple hook", "firebomb": "Fire bombs",
+	"prism": "Focus prism", "aperture": "Beam aperture", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
@@ -108,6 +108,8 @@ const PART_HELP := {
 	"prism": "Beam array: each prism adds +50% (no more prisms than emitters).",
 	"aperture": "Beam array: where the beam leaves. A heavy hit here blows the whole array.",
 	"tractor": "Grabs a ship or small rock within 300 m. Pulls; hold Q to push.",
+	"booster_s": "Small booster: pushes only while you boost (hold Shift in a fight), bursts of 2.5 s, then rests 8 s. Needs 2 clear cells behind. Fragile: pops when it dies.",
+	"booster": "Booster (1x2): a strong push while you boost (hold Shift in a fight), bursts of 3.5 s, then rests 10 s. Needs 2 clear cells behind.",
 	"hook": "Fires a harpoon on a line (260 m, 60 deg): it bites a tile and holds the ship, so it can't jump away. E reels in, Q pays out.",
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
@@ -552,7 +554,7 @@ func _gun_fan(a: Vector3i, e: Array, radius: float, c: Color) -> void:
 
 
 func _part_facing(p: Vector3i, e: Array) -> Vector3:
-	if Defs.family(e[0]) == "thruster":
+	if DesignLib.has_nozzle(e[0]):
 		var full := [e[0], p.x, p.y, p.z, "", e[2], e[3]]
 		if Defs.MODULES[e[0]].get("side_nozzle", false):
 			for n in DesignLib.nozzles(full):
@@ -589,7 +591,7 @@ func _rebuild() -> void:
 		var state := _deck_state(p, sz)
 		var inside: bool = show_inside and state != 1 and not show_all and not e[4] and view_axis == 0 and not (attach3d and build3d)
 		var cone := ""
-		if Defs.family(e[0]) == "thruster" and state == 0 and not e[4]:
+		if DesignLib.has_nozzle(e[0]) and state == 0 and not e[4]:
 			cone = str(_exhaust_blocked_any(p, e))
 		var sig := "%s|%s|%s|%d|%s|%d|%d|%d|%s|%s" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern, inside, cone]
 		keep[p] = true
@@ -978,7 +980,7 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 	var mine := {}
 	for q in DesignLib.covered([t, p.x, p.y, p.z, "", f, r]):
 		mine[q] = true
-	if Defs.family(t) == "thruster":
+	if DesignLib.has_nozzle(t):
 		var solid := {}
 		for q in _owner:
 			if not _auto.has(_owner[q]):
@@ -988,7 +990,7 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 				return "Its exhaust would blow into the ship: point it out to space (F turns small thrusters)."
 	for a in cells:
 		var e: Array = cells[a]
-		if Defs.family(e[0]) != "thruster" or mine.has(a):
+		if not DesignLib.has_nozzle(e[0]) or mine.has(a):
 			continue
 		for q in DesignLib.exhaust_ray(_entry(a, e)):
 			if mine.has(q):
@@ -1288,7 +1290,7 @@ func _reskin_cells() -> void:
 			elif DesignLib.is_weapon(e[0]):
 				for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
 					keep_open[c + dv] = true
-		if fam == "thruster":
+		if fam == "thruster" or fam == "booster":
 			for q in DesignLib.exhaust_ray([e[0], p.x, p.y, p.z, e[1], e[2], e[3]], 12):
 				keep_open[q] = true
 		if Defs.MODULES[e[0]].get("outside", false):
@@ -2692,7 +2694,7 @@ func _refresh_info_now() -> void:
 		(" A %s from size %s." % [nxt.get_slice(" at ", 0), nxt.get_slice(" at ", 1)]) if nxt != "" else ""]
 	_class_note.tooltip_text = "Size score %d = power %d/min x %s + Command Points %d. %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
 	_class_note.mouse_filter = Control.MOUSE_FILTER_PASS
-	_set_bar("speed", st.top_speed, 50.0, "%.0f m/s" % st.top_speed)
+	_set_bar("speed", st.top_speed, 50.0, ("%.0f m/s, boost %.0f%s" % [st.top_speed, st.boost_speed, (" for %.1f s" % st.boost_burst) if st.boost_burst > 0.0 else ""]) if st.get("boost_speed", 0.0) > st.top_speed else "%.0f m/s, no boost" % st.top_speed)
 	_set_bar("turn", st.turn_deg, 100.0, "%.0f deg/s" % st.turn_deg)
 	_set_bar("shield", st.shield, 3000.0, "%d HP, %d arcs" % [st.shield, st.count.get("shield", 0)])
 	_set_bar("hull", st.hp, 30000.0, "%d HP" % st.hp)
@@ -3027,7 +3029,7 @@ func _draw_editor_now() -> void:
 		var sz := DesignLib.footprint(e[0], e[3])
 		if a.y != layer:
 			continue
-		if Defs.family(e[0]) == "thruster":
+		if DesignLib.has_nozzle(e[0]):
 			for q in DesignLib.exhaust_cells(_entry(a, e)):
 				var blocked: bool = _owner.has(q) and _owner[q] != a
 				_hatch(_cell_rect(q).grow(-2), Color(BAD_COLOR, 0.55) if blocked else Color(1.0, 0.6, 0.3, 0.18))

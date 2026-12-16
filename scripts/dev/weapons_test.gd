@@ -13,6 +13,7 @@ const W_DESIGNS := {
 	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # # ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lph ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"BoostTest": {"name": "BoostTest", "layers": {0: ["h H h h ", "T R + T ", "+ + + + ", "] h h ] "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -464,6 +465,7 @@ func _run() -> void:
 	_check(hold >= 2.0 and ks.cell_return() and absf(ks.reactor_store - rs0 - 1.0) < 0.01, "a returned battery goes back into the reactor store")
 	ks.reactor_store = hold
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
+	await _boost_checks()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
@@ -587,3 +589,48 @@ static func arc_clear(s: Node, i: int) -> Vector2:
 			if Gunnery.blocker(s, i, s.global_basis * dir) < 0:
 				clear += 1
 	return Vector2(centre, float(clear) / maxf(1.0, float(total)))
+
+
+## Boost (v0.15): thrusters with "boost" push harder, boosters burst then
+## rest, and a cruising (or held) ship can't boost.
+func _boost_checks() -> void:
+	var bd := DesignLib.normalize(W_DESIGNS["BoostTest"])
+	var bid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": bid, "team": 0, "design": "BoostTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 600, 0), "yaw": 0.0})
+	var b = arena.ships[bid]
+	await _frames(3)
+	var f0: float = b.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0)
+	_occupy(b, "helm")
+	b.inputs["helm"] = {"boost": true, "move": Vector3(0, 0, -1)}
+	await _frames(2)
+	var f1: float = b.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0)
+	_check(b.boosting and f1 > f0 * 1.5, "boost pushes harder: forward thrust %.0f -> %.0f" % [f0, f1])
+	var bs: int = b.types.find("booster_s")
+	await _frames(int(Defs.MODULES.booster_s.burst * 60.0) + 30)
+	_check(bs >= 0 and float(b.boost_cd.get(bs, 0.0)) > 0.0, "a booster burns its burst, then rests")
+	b.inputs["helm"] = {}
+	await _frames(2)
+	_check(not b.boosting, "boost stops when Shift is let go")
+	b.cruise = true
+	_check(ShipSystems.boost_blocked(b, arena) != "", "no boost while cruising")
+	b.cruise = false
+	# Cruise can't start in a fight; a running cruise keeps going while held.
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	b.inputs["helm"] = {"cruise": true}
+	await _frames(3)
+	_check(not b.cruise, "cruise can't be started inside a fight")
+	b.set_meta("last_fire", -100.0)
+	b.hit_time.fill(-100.0)
+	b.shield_hit_time = -100.0
+	var calm := not ShipSystems.in_fight(b, arena)
+	await _frames(3)
+	var started: bool = b.cruise
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	await _frames(3)
+	_check(not calm or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
+	b.inputs["helm"] = {}
+	await _frames(2)
+	b.alive = false
+	arena.ships.erase(bid)
+	b.queue_free()
