@@ -11,13 +11,14 @@ const SCREEN_PASS := false
 
 var dur := 4.0
 var hold := -1.0   # tools: >= 0 shows this progress still
+var ship: Node3D   # the ship in transit (for art's echoes of it)
 var _t := 0.0
 var _mat: ShaderMaterial
 var _tunnel: Node
 var _hidden: Array = []   # Label3D nodes hidden for the transit
 
 
-static func play(parent: Node, secs: float) -> WormTransitFx:
+static func play(parent: Node, secs: float, ship: Node3D = null) -> WormTransitFx:
 	for c in parent.get_children():
 		if c is WormTransitFx:
 			c._t = 0.0
@@ -25,6 +26,7 @@ static func play(parent: Node, secs: float) -> WormTransitFx:
 			return c
 	var fx := WormTransitFx.new()
 	fx.dur = secs
+	fx.ship = ship
 	parent.add_child(fx)
 	return fx
 
@@ -41,6 +43,9 @@ func _ready() -> void:
 		add_child(rect)
 	if hold < 0.0:
 		_tunnel = PhenomenaArt.wormhole_tunnel(get_parent())
+		# Art draws echoes of your own ship in the folded space when it can.
+		if ship != null and _tunnel.has_method("set_ship"):
+			_tunnel.set_ship(ship)
 		for l in get_tree().root.find_children("*", "Label3D", true, false):
 			if (l as Label3D).visible:
 				l.visible = false

@@ -35,7 +35,7 @@ const PULSE_MULT := 40.0
 const PULSE_SPOOL := 3.0
 const PULSE_RAMP := 4.0             # seconds from 8x to 40x after the spool
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
-const WORM_TRANSIT := 4.0            # s: the transit (G v0.15); the ship is moved halfway
+const WORM_TRANSIT := 6.5            # s: the transit (G v0.15, vision 5-8 s); the ship is moved halfway
 const PULSAR_PERIOD := 40.0         # seconds per sweep
 const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
 
@@ -1249,7 +1249,7 @@ func _worm_fx(ship_id: int, secs: float) -> void:
 		return
 	var me: Dictionary = arena.controller.my()
 	if me.get("ship", 0) == ship_id or me.get("walk", 0) == ship_id:
-		WormTransitFx.play(arena, secs)
+		WormTransitFx.play(arena, secs, arena.ships.get(ship_id))
 
 
 ## Everyone hears about wormholes: announced ones 60 s ahead, random ones
