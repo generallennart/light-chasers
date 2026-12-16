@@ -485,7 +485,9 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 ## sculpted rocks of every size (MultiMesh per rock model, cheap), a brown
 ## dust haze so the zone reads from afar, and tumbling motion for the caller
 ## to spin (rotate the returned node slowly). radius in metres.
-static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
+## lobes (CloudShape.lobes, optional): rocks and dust fill those lobes
+## instead of one flattened disc, so the field is as ragged as its harm.
+static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = []) -> Node3D:
 	_load_rocks()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -499,10 +501,27 @@ static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = _rock_meshes[v][0]
 		per[v] = [mm, []]
+	# Lobes weighted by volume (wisps get a thin share of stones).
+	var weights: Array = []
+	var total := 0.0
+	for l in lobes:
+		var bb: Basis = l.b
+		var v: float = bb.x.length() * bb.y.length() * bb.z.length() * (0.3 if l.wisp else 1.0)
+		total += v
+		weights.append(total)
 	for k in count:
 		var p := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.28, 0.28), rng.randf_range(-1, 1))
 		if p.length() > 1.0:
 			p = p.normalized() * sqrt(rng.randf())
+		if not lobes.is_empty():
+			var pick := rng.randf() * total
+			var li := 0
+			while li < weights.size() - 1 and weights[li] < pick:
+				li += 1
+			var u := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			while u.length() > 1.0:
+				u = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			p = ((lobes[li].c as Vector3) + (lobes[li].b as Basis) * (u * 0.9)) / radius
 		# Mostly small stones, a few big ones: size spread reads as a field.
 		var sc := lerpf(1.2, 14.0, pow(rng.randf(), 3.0))
 		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1)) * sc)
@@ -537,8 +556,15 @@ static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
 		m.set_shader_parameter("near_to", 120.0)
 		d.material_override = m
 		var p := Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.8, 0.8)) * radius
+		var dscale := radius * rng.randf_range(0.35, 0.6)
+		if not lobes.is_empty():
+			# One card per lobe body, sized to it.
+			var l: Dictionary = lobes[k % lobes.size()]
+			var bb: Basis = l.b
+			p = l.c
+			dscale = maxf(bb.x.length(), bb.z.length()) * rng.randf_range(0.8, 1.1)
 		d.position = p
-		d.scale = Vector3.ONE * radius * rng.randf_range(0.35, 0.6)
+		d.scale = Vector3.ONE * dscale
 		root.add_child(d)
 	return root
 

@@ -116,6 +116,11 @@ func _build(ty: String, d: float) -> void:
 		if f.kind == "companion":
 			fn.position = Gen.feature_pos(f, comp_clock)
 			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat), cn)
+	# Meteor fields, lobed like the galaxy draws them (Galaxy.storm_shape).
+	for f in ([] if only_centre else s.get("storms", [])):
+		var mf := WorldArt.meteor_field(float(f.radius), hash([s.id, int(f.radius)]), 320, CloudShape.lobes(StormShape.shape(f)))
+		mf.position = f.pos
+		sroot.add_child(mf)
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	cam = Camera3D.new()
 	cam.far = 400000.0
@@ -135,6 +140,9 @@ func _build(ty: String, d: float) -> void:
 			if f.kind == "dyson_plates":
 				target = f.plates[0].pos
 				reach = float(f.plates[0].size)
+	elif look == "storm" and not s.get("storms", []).is_empty():
+		target = s.storms[0].pos
+		reach = float(s.storms[0].radius)
 	elif look != "":
 		for f in s.features:
 			if f.kind == look:
