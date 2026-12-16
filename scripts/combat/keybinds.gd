@@ -19,6 +19,7 @@ const ACTIONS := [
 	["man", "Man or leave the station you stand at", KEY_F],
 	["ladder_up", "Climb ladder up", KEY_F],
 	["ladder_down", "Climb ladder down", KEY_C],
+	["peek_deck", "Hold: see the deck above and below (look before you climb)", KEY_G],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 	["emergency_jump", "Helm: emergency jump out of a fight, toward the gate you face (again: cancel)", KEY_J],
 ]

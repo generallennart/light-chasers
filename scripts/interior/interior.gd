@@ -786,6 +786,7 @@ func _ready() -> void:
 		fl.material_override = floor_mat
 		fl.position = c
 		root.add_child(fl)
+		fl.add_to_group("interior_floor")
 		# Corridor guide strip so corridors read as corridors.
 		var stripe_mi: MeshInstance3D = null
 		if not room:
@@ -869,8 +870,74 @@ func _deck(d: int) -> Node3D:
 
 ## Show the decks up to and including `deck` (the ones above are cut away).
 func show_up_to(deck: int) -> void:
+	_shown_to = deck
 	for d in _decks:
-		_decks[d].visible = d <= deck
+		_decks[d].visible = d <= deck or (d == deck + 1 and _peek_deck == deck)
+
+
+## Deck view (G v0.15: look before you climb). While peeking from `deck`
+## (-999 = off): the deck above shows as a ghost over your head and your own
+## floor turns see-through so the deck below shows under your feet.
+## PROVISIONAL strengths (PEEK_ALPHA_*).
+const PEEK_ALPHA_ABOVE := 0.72
+const PEEK_ALPHA_FLOOR := 0.6
+var _peek_deck := -999
+var _shown_to := 99
+
+
+func peek(deck: int) -> void:
+	if deck == _peek_deck:
+		return
+	var was := _peek_deck
+	_peek_deck = deck
+	for d in [was, was + 1, deck, deck + 1]:
+		if not _decks.has(d):
+			continue
+		var above: bool = d == deck + 1 and deck != -999
+		var floor_d: bool = d == deck and deck != -999
+		_ghost(_decks[d], PEEK_ALPHA_ABOVE if above else 0.0, PEEK_ALPHA_FLOOR if floor_d else 0.0, above)
+	show_up_to(_shown_to)
+
+
+func _ghost(n: Node, alpha: float, floor_alpha: float, all: bool) -> void:
+	# GL Compatibility ignores GeometryInstance3D.transparency: swap in a
+	# see-through material instead and put the real one back afterwards.
+	for ch in n.get_children():
+		if ch is Label3D:
+			if all and alpha > 0.0:
+				if not ch.has_meta("peek_vis"):
+					ch.set_meta("peek_vis", ch.visible)
+				ch.visible = false
+			elif ch.has_meta("peek_vis"):
+				ch.visible = bool(ch.get_meta("peek_vis"))
+				ch.remove_meta("peek_vis")
+		elif ch is MeshInstance3D:
+			var g := ch as MeshInstance3D
+			var a := alpha if all else (floor_alpha if g.is_in_group("interior_floor") else 0.0)
+			if a > 0.0:
+				if not g.has_meta("peek_mat"):
+					g.set_meta("peek_mat", g.material_override)
+				g.material_override = _ghost_mat(a, g.is_in_group("interior_floor"))
+			elif g.has_meta("peek_mat"):
+				g.material_override = g.get_meta("peek_mat")
+				g.remove_meta("peek_mat")
+		_ghost(ch, alpha, floor_alpha, all)
+
+
+var _ghost_mats: Dictionary = {}
+func _ghost_mat(a: float, is_floor: bool) -> StandardMaterial3D:
+	var key := "%.2f%s" % [a, is_floor]
+	if not _ghost_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.no_depth_test = false
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		# A pale blue x-ray of the deck above; your own floor goes dim glass.
+		m.albedo_color = Color(0.55, 0.78, 1.0, (1.0 - a) * 0.4) if not is_floor else Color(0.3, 0.33, 0.38, 1.0 - a)
+		_ghost_mats[key] = m
+	return _ghost_mats[key]
 
 
 ## How much a viewer sees: 2 = everything (own ship, deep scanner),
