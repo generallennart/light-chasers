@@ -84,6 +84,11 @@ func _run() -> void:
 			await _clip(a, p1, c, st, float(arg.trim_prefix("--scale-clip=")), axis)
 			get_tree().quit(0)
 			return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--prom-watch="):
+			await _prom_watch(a, p1, inward, c, sy, st, float(arg.trim_prefix("--prom-watch=")))
+			get_tree().quit(0)
+			return
 	if "--scale-near" in OS.get_cmdline_user_args():
 		# Close-body look (QA rule 6): 1.3 / 1.6 / 2.5 / 5 kill radii out,
 		# looking at the body and past it.
@@ -175,3 +180,38 @@ func _clip(a: Node, from: Vector3, c: Vector3, st: Dictionary, secs: float, axis
 			if n != lbl and (n as Label).text.begins_with("YOUR SHIP"):
 				n.visible = false
 		await get_tree().process_frame
+
+
+## Prominence pace check (vision 2026-12-16): SECS of the real match clock
+## from the arrival point, then SECS from the orbit of the innermost world,
+## both looking at the star. Use with --write-movie.
+func _prom_watch(a: Node, p1: Vector3, inward: Vector3, c: Vector3, sy: Dictionary, st: Dictionary, secs: float) -> void:
+	var ph = arena.galaxy.phenomena
+	print("PROM WATCH star r %d m, pace %.2f, loop life now >= %.0f s (was %.0f-%.0f s with no pace)" % [int(st.r), Phenomena.prominence_pace(float(st.r)), Phenomena.PROM_MIN_LIFE, 8.0, 22.0])
+	var cam1: Vector3 = p1 - inward * 70.0 + Vector3(0, 18, 0)
+	var t0: float = ph.clock()
+	while ph.clock() - t0 < secs:
+		_hold(a, p1, c)
+		_cam.global_position = cam1
+		_cam.look_at(c, Vector3.UP)
+		await get_tree().process_frame
+	var best: Array = []
+	var best_d := INF
+	for pl in sy.planets:
+		var d: float = (pl[0] as Vector3).length()
+		if d < best_d:
+			best_d = d
+			best = pl
+	if best.is_empty():
+		return
+	t0 = ph.clock()
+	while ph.clock() - t0 < secs:
+		var pp: Vector3 = c + GalaxyGen.planet_pos(best, ph.clock())
+		var out: Vector3 = (pp - c).normalized()
+		var side: Vector3 = out.cross(Vector3.UP).normalized()
+		var at: Vector3 = pp + out * (float(best[1]) * 1.6) + side * float(best[1]) * 1.2 + Vector3(0, float(best[1]) * 0.4, 0)
+		_hold(a, at - out * 60.0, c)
+		_cam.global_position = at
+		_cam.look_at(c, Vector3.UP)
+		await get_tree().process_frame
+	print("PROM WATCH done, planet orbit %d km from the star" % int(best_d / 1000.0))
