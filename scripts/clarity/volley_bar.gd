@@ -185,3 +185,4 @@ func _draw() -> void:
 		# Wraps to a second line instead of running into the next pane.
 		draw_multiline_string_outline(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, Color(1.0, 0.93, 0.6))
+		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74), Vector2(nw, 40)))

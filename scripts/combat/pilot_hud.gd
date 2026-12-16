@@ -286,16 +286,31 @@ var _jump_why := ""
 var _jump_at := -10.0
 
 func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
+	# Rises above any HUD block in the way (the volley bar's status line).
+	for i in 6:
+		if not Clarity.under_hud(Rect2(cx - 300.0, y - 48.0, 600.0, 56.0)):
+			break
+		y -= 30.0
+	var white := Color(1, 1, 1, 0.9)
+	var grey := Color(0.6, 0.6, 0.6, 0.75)
+	var shift := Keybinds.label("cruise").to_upper() + " hold"
+	var space := Keybinds.label("jump").to_upper()
 	if arena.get("galaxy") == null:
+		# Skirmish / Test Lab: cruise does nothing without a galaxy (so no
+		# SHIFT line), but SPACE still hops the ship out of the fight.
+		var size_why: String = ShipSystems.can_jump_size(ship)
+		if ship.jump_charge > 0.0:
+			_keycaps(cx, y, [[space, "cancel the jump"]], white)
+		elif size_why == "":
+			_keycaps(cx, y, [[space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)]], white)
+		else:
+			var w := size_why.substr(0, 52)
+			_keycaps(cx, y, [[space, "no jump: " + w.left(1).to_lower() + w.substr(1)]], grey)
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _jump_at > 0.5:
 		_jump_at = now
 		_jump_why = arena.jump_allowed(ship) if arena.has_method("jump_allowed") else ""
-	var white := Color(1, 1, 1, 0.9)
-	var grey := Color(0.6, 0.6, 0.6, 0.75)
-	var shift := Keybinds.label("cruise").to_upper() + " hold"
-	var space := Keybinds.label("jump").to_upper()
 	var cruise_txt := "CRUISING (fast travel)" if ship.cruise else "cruise (fast travel)"
 	if ship.jump_charge > 0.0:
 		_keycaps(cx, y, [[shift, cruise_txt], [space, "cancel the jump"]], white)

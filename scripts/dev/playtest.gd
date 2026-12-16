@@ -364,7 +364,9 @@ func pilot() -> void:
 	var turned: float = rad_to_deg(wrapf(s.global_rotation.y - y0, -PI, PI))
 	report("stick_drag", {"pull": snappedf(pull, 0.01), "turned_left_deg": roundi(turned), "stick_after_4s": snappedf(ctl().stick.length(), 0.01),
 		"still_turning_deg_s": snappedf(rad_to_deg(absf(s.ang_velocity.y)), 0.1)})
-	# 9. Guard: drag out and straight back: the pull must end at the centre.
+	# 9. Guard: drag out and straight back: the pull must end at the centre
+	# (first let the step-8 pull fade, or its leftover counts as "back").
+	await time_until(func(): return ctl().stick == Vector2.ZERO, 10.0)
 	await mouse(Vector2(200, -120), 0.25)
 	await mouse(Vector2(-200, 120), 0.25)
 	var back: float = ctl().stick.length()
