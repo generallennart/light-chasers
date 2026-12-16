@@ -61,12 +61,23 @@ func tick(_delta: float) -> void:
 ## design: a preset name, or a design Dictionary (scripts/tutorial/drones.gd).
 func spawn(role: String, team: int, design: Variant, pos: Vector3, yaw: float, safe := true) -> Node:
 	var data: Dictionary = DesignLib.normalize(design) if design is Dictionary else {}
-	var id: int = arena.spawn_design(team, str(data.get("name", design)) if design is Dictionary else str(design), pos, yaw, 0, data)
+	# Every Flight School ship lives in the home system (space-local: pos is
+	# in that system's frame).
+	var id: int = arena.spawn_design(team, str(data.get("name", design)) if design is Dictionary else str(design), pos, yaw, 0, data, tut.home_sys)
 	ids[role] = id
 	var s = arena.ships.get(id)
 	if s and safe:
 		s.set_meta("tutorial_safe", true)
 	return s
+
+
+## Move a ship within the home system: the one path (Galaxy.place) that keeps
+## its system id right once systems are stacked.
+func place(s: Node, pos: Vector3) -> void:
+	if arena.galaxy and arena.galaxy.has_method("place"):
+		arena.galaxy.place(s, tut.home_sys, pos)
+	else:
+		s.global_position = pos
 
 
 func ship_of(role: String) -> Node:

@@ -75,7 +75,7 @@ func skip_to_here() -> void:
 	var s := my_ship()
 	var p = _station_pos()
 	if s and p != null:
-		s.global_position = (p as Vector3) + ((s.global_position - (p as Vector3)).normalized()) * 150.0
+		place(s, (p as Vector3) + ((s.global_position - (p as Vector3)).normalized()) * 150.0)
 		s.velocity = Vector3.ZERO
 	await get_tree().create_timer(0.5).timeout
 	var m = _merchants()
