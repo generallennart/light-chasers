@@ -43,9 +43,10 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`
 - Lockdown door: `LOCKDOWN · your crew pass, boarders must break it` then `[E] open this door`
 - Enemy ship (panel title `ENEMY SHIP  name`): at a closed door only `Hold R: BREAK THIS DOOR` (R breaks the door before sabotaging); otherwise `Hold R: sabotage the X (80%)`
-- Capture at an enemy cockpit: `[F] take this ship (COCKPIT)`, `ENEMY CREW ABOARD: kill them, then take the COCKPIT`, `TAKING THE SHIP: stay at the COCKPIT` with a TAKING THE SHIP hold bar
+- Capture at an enemy cockpit: `[F] take this ship (COCKPIT)`, `ENEMY CREW ABOARD: kill them, then take the COCKPIT`, `ENEMY DRONES ABOARD: shoot them, then take the COCKPIT`, `TAKING THE SHIP: stay at the COCKPIT` with a TAKING THE SHIP hold bar
 - Capture plates (capture_hud): taker `TAKING THE SHIP: name` / `Stay at the COCKPIT. An owner coming back aboard stops it`; owners `ENEMY TAKING YOUR NAME: RED team` / `Get aboard and kill them, or it is theirs. 70 m away`; world mark `BEING TAKEN · 8 s`
-- Capture notices: `TAKE STOPPED: you left the COCKPIT. Go back and press F`, `TAKE STOPPED: an owner came back aboard. Kill them, then press F again`; owners `SAVED: your crew is back aboard your name. Hold the COCKPIT`, `SAVED: the enemy left your name's COCKPIT. It is still yours`, `You are boarding: sabotage (hold R), shoot crew (click). There is no way back.`
+- Capture notices: `TAKE STOPPED: you left the COCKPIT. Go back and press F`, `TAKE STOPPED: an owner came back aboard. Kill them, then press F again`; owners `TAKE STOPPED: your crew is back aboard your name. Hold the COCKPIT`, `TAKE STOPPED: the enemy left your name's COCKPIT. It is still yours`; alarm when it starts: `ALARM: an enemy is in your name's COCKPIT. It is theirs in 10 s unless you get aboard`
+- `You are boarding: sabotage (hold R), shoot crew (click). There is no way back.`
 
 ## Stations and alerts
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`
@@ -59,3 +60,6 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Prominence: `SOLAR PROMINENCE · burns ships inside`, inside it `SOLAR PROMINENCE · YOU ARE IN IT`
 - World labels: `STAR · burns close, kills on touch`, `HEAT BAND · burns you, can be harvested`, `METEOR FIELD · light ships die here`, `GLOWING NEBULA · you see only 600 m`, `ION STORM · switches parts off` (full list in phenomena_art.gd)
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr`
+
+## Seat tags
+- Who sits at a station (volley strip, ship card): the player's name, `YOU`, `DRONE` for bot crew (they have killable bodies), `empty`, or `BROKEN`.

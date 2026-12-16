@@ -758,7 +758,7 @@ func _start_capture(peer: int, s: Node) -> void:
 	_captures[peer] = {"ship": s.ship_id, "t": 0.0}
 	c["capture"] = {"ship": s.ship_id, "need": Defs.CAPTURE_HOLD}
 	log_event("capture_start", {"peer": peer, "ship": s.display_name()})
-	_warn_team(s.team, "ALARM", "ENEMY IN THE COCKPIT of your %s: taking it in %d s!" % [s.display_name(), ceili(Defs.CAPTURE_HOLD)])
+	_warn_team(s.team, "ALARM", "an enemy is in your %s's %s. It is theirs in %d s unless you get aboard" % [s.display_name(), Clarity.brain_word(s), ceili(Defs.CAPTURE_HOLD)])
 	_sync_crew.rpc(crew)
 
 
@@ -799,7 +799,7 @@ func _step_captures(delta: float) -> void:
 			if crew_aboard_of(s) > 0:
 				_stop_capture(peer, "TAKE STOPPED: an owner came back aboard. Kill them, then press {man} again", "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
 			else:
-				_stop_capture(peer, why, "the take on your %s stopped")
+				_stop_capture(peer, why, "your %s is still yours")
 			continue
 		k.t = float(k.t) + delta
 		if float(k.t) >= Defs.CAPTURE_HOLD:
