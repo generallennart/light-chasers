@@ -203,6 +203,9 @@ func _process(delta: float) -> void:
 	_sky.visible = fold > 0.001
 	_mat.set_shader_parameter("fold", fold)
 	_mat.set_shader_parameter("fall", _fall)
+	# Vision: leave normal space from the first second (ring a third wider
+	# in the first half), calmer for the arrival.
+	_mat.set_shader_parameter("RA", lerpf(0.61, 0.46, smoothstep(0.35, 0.55, p)))
 	_mat.set_shader_parameter("twist", 0.6 * (p - 0.5))
 	_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	# The way ahead drifts off the middle (no symmetry about the screen).

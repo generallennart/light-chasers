@@ -21,7 +21,7 @@ const float L = 0.5;            // one copy = scale x e^0.5 (~1.65x)
 // Copies are taken from an OUTER ring of the view and shrunk inward, so no
 // copy is ever magnified (sharp at any resolution); outside the ring the
 // real view stays.
-const float RA = 0.46;          // copies are taken from this ring of the view
+uniform float RA = 0.46;      // set per frame: wider early in the ride          // copies are taken from this ring of the view
 const float TURN = 0.7;         // each nested copy turns this much more (rad)
 
 vec3 view_at(vec2 uv, vec3 plain, float old) {
