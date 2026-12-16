@@ -891,6 +891,31 @@ static func fight_foe(s: Node, o: Node) -> bool:
 	return o.team != s.team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
 
 
+## Why a ship cannot boost right now (vision: say what is wrong, never
+## "no boosters" on a ship whose boost thrusters are only wrecked).
+static func no_boost_why(s: Node) -> String:
+	var thr_any := false
+	var thr_alive := false
+	var bst_any := false
+	var bst_alive := false
+	for i in s.types.size():
+		var fam: String = Defs.family(s.types[i])
+		var up: bool = s.hp[i] > 0.0 and not disabled(s, i)
+		if fam == "thruster" and float(Defs.MODULES[s.types[i]].get("boost", 0.0)) > 1.0:
+			thr_any = true
+			thr_alive = thr_alive or up
+		elif fam == "booster":
+			bst_any = true
+			bst_alive = bst_alive or up
+	if not thr_any and not bst_any:
+		return "this ship has no boosters"
+	if not thr_alive and not bst_alive:
+		return "boosters broken" if bst_any and not thr_any else "thrusters broken"
+	if bst_alive and not thr_alive:
+		return "boosters resting"
+	return "no power for the thrusters"
+
+
 ## The always-on Shift line for the helm (clarity/controls draw it).
 static func shift_line(s: Node, arena: Node) -> String:
 	if not in_fight(s, arena):
@@ -898,7 +923,7 @@ static func shift_line(s: Node, arena: Node) -> String:
 	if s.cruise:
 		return "SHIFT: cruising - let go to stop; then SHIFT is BOOST (enemy near)"
 	if not s.can_boost():
-		return "SHIFT: no boost on this ship (needs boosters)" if not s.has_family("booster") else "SHIFT: boosters resting"
+		return "SHIFT: no boost, " + no_boost_why(s)
 	var why := boost_blocked(s, arena)
 	if why != "":
 		return "SHIFT: no boost, " + why
