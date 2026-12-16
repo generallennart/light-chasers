@@ -734,6 +734,14 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		var cnt := rng.randi_range(feats[kind][0], feats[kind][1])
 		for k in cnt:
 			_add_feature(s, rng, kind, settings, reach)
+	# Vision ("still full"): every ordinary system shows a large region from
+	# its gates: a belt, or a big cloud. Own rng, so nothing else moves.
+	if s.type in BELT_TYPES and not s.has("tangle") and not _has_region(s):
+		_make_belt(s, settings, mats, true)
+		if not _has_region(s):
+			var rr := RandomNumberGenerator.new()
+			rr.seed = hash([str(s.name), "region"])
+			_add_feature(s, rr, "dust" if rr.randf() < 0.5 else "nebula_emission", settings, reach)
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
 	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
@@ -1140,12 +1148,21 @@ static func _abund(mat: String, settings: Dictionary) -> float:
 const BELT_ODDS := 0.6
 const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "colliding_wind", "wolf_rayet"]
 
-static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary) -> void:
+## A belt, or a cloud at least 12% of the system radius (a region that
+## reads from the gates).
+static func _has_region(s: Dictionary) -> bool:
+	for f in s.features:
+		if f.kind == "belt" or (CloudShape.is_cloud(f) and float(f.get("radius", 0.0)) >= radius_of(s) * 0.12):
+			return true
+	return false
+
+
+static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false) -> void:
 	if not s.type in BELT_TYPES or s.has("tangle"):
 		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([str(s.name), str(s.type), "belt", int(settings.get("seed", 0))])
-	if s.type != "shattered" and rng.randf() > BELT_ODDS:
+	rng.seed = hash([str(s.name), str(s.type), "belt", int(settings.get("seed", 0)), force])
+	if s.type != "shattered" and not force and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
 	var lo := inner_orbit(s) * 1.05

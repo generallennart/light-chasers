@@ -100,57 +100,68 @@ static func _form_lobes(rng: RandomNumberGenerator, r: float, form: String) -> A
 	var grain := Vector3(cos(axis), rng.randf_range(-0.25, 0.25), sin(axis)).normalized()
 	match form:
 		"clumped":
-			# A modest core and many clumps of very different sizes.
-			out.append(_lobe(rng, Vector3.ZERO, Vector3(rng.randf_range(0.32, 0.42), rng.randf_range(0.28, 0.38), rng.randf_range(0.3, 0.4)) * r, PI, false))
-			var n := rng.randi_range(8, 10)
+			# A broad core and many clumps of very different sizes out to the edge.
+			out.append(_lobe(rng, Vector3.ZERO, Vector3(rng.randf_range(0.6, 0.68), rng.randf_range(0.42, 0.5), rng.randf_range(0.54, 0.62)) * r, PI, false))
+			var n := rng.randi_range(9, 11)
 			for k in n:
-				var sz := rng.randf_range(0.1, 0.34) * (1.0 if k % 3 else 0.6)
-				var axes := Vector3(sz * rng.randf_range(0.9, 1.5), sz * rng.randf_range(0.6, 1.0), sz) * r
-				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.25, 0.7) * r, axes, PI, false))
+				var sz := rng.randf_range(0.24, 0.42) * (1.0 if k % 3 else 0.65)
+				var axes := Vector3(sz * rng.randf_range(1.0, 1.5), sz * rng.randf_range(0.65, 1.0), sz) * r
+				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.45, 0.85) * r, axes, PI, false))
 		"torn":
-			# A small heart with long ragged arms flung out, one side torn open.
-			out.append(_lobe(rng, Vector3.ZERO, Vector3(rng.randf_range(0.3, 0.4), rng.randf_range(0.22, 0.3), rng.randf_range(0.26, 0.36)) * r, PI, false))
-			for k in rng.randi_range(4, 6):
+			# A broad heart with long thick ragged arms flung to the edge, one side torn open.
+			out.append(_lobe(rng, Vector3.ZERO, Vector3(rng.randf_range(0.6, 0.68), rng.randf_range(0.4, 0.48), rng.randf_range(0.54, 0.62)) * r, PI, false))
+			for k in rng.randi_range(5, 6):
 				var d := _away_from_notch(rng, notch, notch_w, 1.0, 1.0)
-				var ln := rng.randf_range(0.28, 0.42)   # half length
-				var th := rng.randf_range(0.08, 0.16)
-				var c := d * (ln + rng.randf_range(0.05, 0.2))
-				out.append(_oriented(c * r, d.rotated(Vector3.UP, rng.randf_range(-0.5, 0.5)), Vector3(ln, th * rng.randf_range(0.6, 1.0), th) * r, rng.randf_range(-0.6, 0.6)))
+				var ln := rng.randf_range(0.38, 0.48)   # half length
+				var th := rng.randf_range(0.26, 0.34)
+				var c := d * (0.98 - ln)
+				out.append(_oriented(c * r, d.rotated(Vector3.UP, rng.randf_range(-0.35, 0.35)), Vector3(ln, th * rng.randf_range(0.7, 1.0), th) * r, rng.randf_range(-0.6, 0.6)))
 			for k in rng.randi_range(3, 4):
-				var sz := rng.randf_range(0.12, 0.22)
-				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.3, 0.65) * r, Vector3(sz * 1.4, sz * 0.7, sz) * r, PI, false))
+				var sz := rng.randf_range(0.26, 0.34)
+				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.4, 0.7) * r, Vector3(sz * 1.4, sz * 0.75, sz) * r, PI, false))
 		"sheet":
-			# Broad thin sheets stacked at different tilts, one lifting off.
-			for k in rng.randi_range(4, 6):
-				var off := _away_from_notch(rng, notch, notch_w, 0.0, 0.4)
-				var w := rng.randf_range(0.45, 0.6)
-				var grain_k := grain.rotated(Vector3.UP, rng.randf_range(-0.8, 0.8))
-				var lb := _oriented(off * r, grain_k, Vector3(w, rng.randf_range(0.07, 0.13), w * rng.randf_range(0.45, 0.75)) * r, rng.randf_range(-0.45, 0.45))
+			# Broad sheets stacked at different tilts, one lifting off.
+			for k in rng.randi_range(6, 7):
+				var off := _away_from_notch(rng, notch, notch_w, 0.0, 0.22)
+				var w := rng.randf_range(0.72, 0.85)
+				var grain_k := grain.rotated(Vector3.UP, rng.randf_range(-1.0, 1.0))
+				var lb := _oriented(off * r, grain_k, Vector3(w, rng.randf_range(0.25, 0.32), w * rng.randf_range(0.65, 0.9)) * r, rng.randf_range(-0.45, 0.45))
 				out.append(lb)
 			for k in rng.randi_range(2, 3):
-				var sz := rng.randf_range(0.14, 0.22)
-				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.35, 0.65) * r, Vector3(sz * 1.3, sz * 0.5, sz) * r, PI, false))
+				var sz := rng.randf_range(0.26, 0.36)
+				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.5, 0.8) * r, Vector3(sz * 1.3, sz * 0.6, sz) * r, PI, false))
 		"streaked":
-			# Long streaks along one grain, offset across it, of uneven length.
+			# Long thick streaks along one grain, offset across it, of uneven length.
 			var across := grain.cross(Vector3.UP).normalized()
-			var n := rng.randi_range(6, 9)
+			var n := rng.randi_range(8, 10)
 			for k in n:
-				var ln := rng.randf_range(0.3, 0.5)
-				var th := rng.randf_range(0.06, 0.13)
-				var side := rng.randf_range(-0.55, 0.55)
-				var c := across * side + grain * rng.randf_range(-0.25, 0.25) + Vector3.UP * rng.randf_range(-0.15, 0.15)
-				out.append(_oriented(c * r, grain.rotated(Vector3.UP, rng.randf_range(-0.25, 0.25)), Vector3(ln, th * rng.randf_range(0.5, 0.9), th) * r, rng.randf_range(-0.3, 0.3)))
-			out.append(_lobe(rng, grain * rng.randf_range(-0.2, 0.2) * r, Vector3(0.3, 0.18, 0.25) * r, PI, false))
+				var th := rng.randf_range(0.27, 0.36)
+				var side := rng.randf_range(-0.58, 0.58)
+				var ln := sqrt(maxf(0.95 * 0.95 - side * side, 0.09)) * rng.randf_range(0.8, 1.0)
+				var c := across * side + grain * rng.randf_range(-0.1, 0.1) + Vector3.UP * rng.randf_range(-0.12, 0.12)
+				out.append(_oriented(c * r, grain.rotated(Vector3.UP, rng.randf_range(-0.15, 0.15)), Vector3(ln, th * rng.randf_range(0.6, 0.9), th) * r, rng.randf_range(-0.3, 0.3)))
+			out.append(_lobe(rng, grain * rng.randf_range(-0.15, 0.15) * r, Vector3(0.6, 0.38, 0.52) * r, PI, false))
 	# Keep every lobe inside the bounding radius, and at most MAX_LOBES.
 	out = out.slice(0, MAX_LOBES)
 	for i in out.size():
 		var l: Dictionary = out[i]
 		var b: Basis = l.b
-		var ext: float = maxf(b.x.length(), maxf(b.y.length(), b.z.length()))
 		var c: Vector3 = l.c
-		if c.length() + ext > r * 0.98:
-			c = c.normalized() * maxf(r * 0.98 - ext, 0.0) if c.length() > 1.0 else c
-			l.c = c
+		# True far point of the ellipsoid: |c| + its half-extent along c's direction
+		# is close enough; sample the axes' combinations for the worst case.
+		var far := 0.0
+		for sx in [-1.0, 0.0, 1.0]:
+			for sy in [-1.0, 0.0, 1.0]:
+				for sz in [-1.0, 0.0, 1.0]:
+					var u := Vector3(sx, sy, sz)
+					if u == Vector3.ZERO:
+						continue
+					far = maxf(far, (c + b * u.normalized()).length())
+		if far > r * 0.98:
+			var k := r * 0.98 / far
+			l.c = c * k
+			l.b = Basis(b.x * k, b.y * k, b.z * k)
+			l.inv = (l.b as Basis).inverse()
 	return out
 
 
