@@ -588,10 +588,34 @@ func seat_full_charge(seat: String) -> float:
 	return low if any else 0.0
 
 
+## Synced in place of :position / :quaternion. The host sends the tick
+## transform (Smooth.tick_xf, never a drawn in-between); a client keeps the
+## arrival in net_p / net_q and Smooth draws the ship between arrivals.
+var net_p := Vector3.ZERO
+var net_q := Quaternion.IDENTITY
+var net_dirty := false
+var net_pos: Vector3:
+	get:
+		return Smooth.tick_xf(self).origin
+	set(v):
+		net_p = v
+		net_dirty = true
+		if not Smooth.on or not Smooth.has_trail(self):
+			position = v
+var net_quat: Quaternion:
+	get:
+		return Smooth.tick_xf(self).basis.get_rotation_quaternion()
+	set(v):
+		net_q = v
+		net_dirty = true
+		if not Smooth.on or not Smooth.has_trail(self):
+			quaternion = v
+
+
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))

@@ -75,7 +75,11 @@ func _ready() -> void:
 	Gunnery.arena = self
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
-	Smooth.enable(self, multiplayer.is_server() and not "--no-smooth" in OS.get_cmdline_user_args())
+	Smooth.enable(self, not "--no-smooth" in OS.get_cmdline_user_args())
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--motion-log")):
+		var ml: Node = load("res://scripts/dev/motion_log.gd").new()
+		ml.arena = self
+		add_child(ml)
 	GameSettings.load_settings()   # camera shake on/off for CameraShake
 	if DisplayServer.get_name() != "headless":
 		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
@@ -1611,10 +1615,14 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool) -> void:
 func _pod_pos(peer: int, pos: Vector3) -> void:
 	var m = _pod_nodes.get(peer)
 	if m:
-		if m.position.distance_to(pos) > 0.1:
-			m.look_at(pos, Vector3.UP)
-			m.rotate_object_local(Vector3.RIGHT, PI / 2)
-		m.position = pos
+		var last: Vector3 = m.get_meta("net_at", m.position)
+		m.set_meta("net_at", pos)
+		var x: Transform3D = m.global_transform
+		if last.distance_to(pos) > 0.1 and absf((pos - last).normalized().y) < 0.99:
+			x = Transform3D(Basis.looking_at(pos - last, Vector3.UP) * Basis(Vector3.RIGHT, PI / 2), pos)
+		x.origin = pos
+		if not Smooth.feed(m, x, multiplayer.is_server()):
+			m.global_transform = x
 
 
 func pod_node(peer: int) -> Node3D:
@@ -1956,8 +1964,17 @@ func _step_lab_drill(delta: float) -> void:
 	log_event("lab_drill", {"kind": drill})
 
 
+## Shots, missiles and pods are drawn at the screen's rate (not the 60 Hz
+## tick), so they move as smoothly as the in-between ships (Smooth).
+func _process(delta: float) -> void:
+	var left := minf(delta, 0.25)
+	while left > 0.0001:
+		var d := minf(left, 1.0 / 60.0)
+		_step_projectile_visuals(d)
+		left -= d
+
+
 func _physics_process(delta: float) -> void:
-	_step_projectile_visuals(delta)
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
 	_ship_alerts()

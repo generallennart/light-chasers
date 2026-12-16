@@ -728,6 +728,8 @@ func _process(delta: float) -> void:
 		return
 	if Smooth.on and not _walk_cam_at.is_empty() and Engine.get_physics_frames() - int(_walk_cam_at[3]) <= 2:
 		_walk_camera_place()   # on foot: placed on the tick within the last 2 ticks
+	elif Smooth.on and not _dead_cam_at.is_empty() and Engine.get_physics_frames() - int(_dead_cam_at[3]) <= 2:
+		_dead_camera_place()   # dead, spectating or riding a pod
 	elif Smooth.on and _view_ship and _view_ship.get_ref() and _view_seat != "":
 		var vs = _view_ship.get_ref()
 		var me := _my()
@@ -1748,9 +1750,9 @@ func _update_dead_view(me: Dictionary) -> void:
 			_call("steer_pod", [look])
 		# Camera above and behind: the pod sits low on screen, the course and
 		# the target stay clear in the middle (pod_hud.gd draws the rest).
-		var up := look.cross(Vector3.UP).cross(look).normalized() if absf(look.y) < 0.95 else Vector3.FORWARD
-		_camera.global_position = pod.global_position - look * 16.0 + up * 4.5
-		_camera.look_at(_camera.global_position + look * 100.0, up)
+		_dead_cam_at = ["pod", weakref(pod), look, Engine.get_physics_frames()]
+		if not Smooth.on:
+			_dead_camera_place()
 		_hud.text = "IN A BOARDING POD"
 		return
 	# Death (G 2026-12-09, Q32): a killcam replays the last 3 s of how you
@@ -1783,20 +1785,9 @@ func _update_dead_view(me: Dictionary) -> void:
 		if label == "":
 			label = "WATCHING  %s   (Q / E: other ally)" % watch.display_name()
 	dead_watch = watch
-	if watch:
-		# The ally's point of view: behind and above their ship, looking the
-		# way it points (their pilot's view).
-		var r: float = watch.radius
-		var fwd: Vector3 = -watch.global_basis.z
-		var up: Vector3 = watch.global_basis.y
-		var want: Vector3 = watch.global_position - fwd * (r * 2.6 + 10.0) + up * (r * 0.9 + 3.0)
-		_camera.global_position = _camera.global_position.lerp(want, clampf(get_process_delta_time() * 6.0, 0.0, 1.0)) \
-			if _camera.global_position.distance_to(want) < r * 6.0 + 60.0 else want
-		_camera.look_at(watch.global_position + fwd * (r * 6.0 + 60.0), up)
-	else:
-		var t := now / 6.0
-		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
-		_camera.look_at(Vector3.ZERO, Vector3.UP)
+	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
+	if not Smooth.on:
+		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
 	# "home" is your fleet slot: your ship is the live one in that slot.
@@ -1822,6 +1813,36 @@ func _update_dead_view(me: Dictionary) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
+
+
+## The dead / spectator / pod camera, set each tick by _update_dead_view
+## and placed here: each drawn frame when Smooth is on (so it follows the
+## in-between ship or pod), else on the tick.
+var _dead_cam_at: Array = []
+
+
+func _dead_camera_place() -> void:
+	var kind: String = _dead_cam_at[0]
+	var node = _dead_cam_at[1].get_ref()
+	if kind == "pod" and node:
+		var look: Vector3 = _dead_cam_at[2]
+		var up := look.cross(Vector3.UP).cross(look).normalized() if absf(look.y) < 0.95 else Vector3.FORWARD
+		_camera.global_position = node.global_position - look * 16.0 + up * 4.5
+		_camera.look_at(_camera.global_position + look * 100.0, up)
+	elif kind == "watch" and node and is_instance_valid(node):
+		# The ally's point of view: behind and above their ship, looking the
+		# way it points (their pilot's view).
+		var r: float = node.radius
+		var fwd: Vector3 = -node.global_basis.z
+		var up: Vector3 = node.global_basis.y
+		var want: Vector3 = node.global_position - fwd * (r * 2.6 + 10.0) + up * (r * 0.9 + 3.0)
+		_camera.global_position = _camera.global_position.lerp(want, clampf(get_process_delta_time() * 6.0, 0.0, 1.0)) \
+			if _camera.global_position.distance_to(want) < r * 6.0 + 60.0 else want
+		_camera.look_at(node.global_position + fwd * (r * 6.0 + 60.0), up)
+	elif kind == "orbit":
+		var t := Time.get_ticks_msec() / 6000.0
+		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
+		_camera.look_at(Vector3.ZERO, Vector3.UP)
 
 
 ## Record one small frame of what you see (alive, in a fight).
