@@ -19,7 +19,7 @@ const BROKEN := -1
 const POST_W := 0.2       # m along the wall
 const POST_D := 0.46      # m through the wall: stands proud of both faces
 const STRIP_D := 0.35     # m: floor strip depth on each side of the doorway
-const LIGHT := Color(1.0, 0.93, 0.8)   # warm white: brightness carries state, not hue
+const LIGHT := Color(0.86, 0.8, 0.68)  # warm white a step under pure white (signals = fire/trouble sit above)
 const LEAF_H := 1.3
 
 static var _mats := {}
@@ -99,14 +99,24 @@ static func make(opening: float, h: float, hatch := false) -> Node3D:
 		# No lintel: the crew camera looks down into the room (FTL), a beam
 		# over the doorway would hide the door it marks.
 		, "posts:" + K), _mat("post"), "Posts", root)
-	# Light strips: a vertical bar on each post face, both rooms, plus a top
-	# cap you see from the crew camera above.
+	# Light strips: a thin vertical bar on each post face, both rooms, plus a
+	# small cap (about wall thickness) seen from the crew camera above.
 	_mi(_mesh(func(st):
 		for s in [-1, 1]:
 			for f in [-1, 1]:
-				InteriorSkin._cube(st, Vector3(s * (half + 0.05), h * 0.5, f * (POST_D / 2.0 + 0.005)), Vector3(0.06, h * 0.78, 0.02), 1.0, 1.0, 1.0)
-			InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), h + 0.004, 0), Vector3(pw * 0.8, 0.01, POST_D * 0.9), 1.0, 1.0, 1.0)
+				InteriorSkin._cube(st, Vector3(s * (half + 0.04), h * 0.5, f * (POST_D / 2.0 + 0.005)), Vector3(0.04, h * 0.7, 0.02), 1.0, 1.0, 1.0)
+			if s > 0:
+				InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), h + 0.004, 0), Vector3(0.14, 0.01, 0.14), 1.0, 1.0, 1.0)
 		, "glow:" + K), _mat("glow"), "Glow", root)
+	# The other cap on its own: it flickers weakly when the door is broken.
+	_mi(_mesh(func(st):
+		InteriorSkin._cube(st, Vector3(-(half + pw / 2.0), h + 0.004, 0), Vector3(0.14, 0.01, 0.14), 1.0, 1.0, 1.0)
+		, "cap:" + K), _mat("glow"), "Cap", root)
+	# Shut = a lit bar across the gap on the leaf's top edge (FTL: the door
+	# is a bright bar until it retracts). Open = dark gap, floor strip shows.
+	_mi(_mesh(func(st):
+		InteriorSkin._cube(st, Vector3(0, LEAF_H + 0.006, 0), Vector3(opening, 0.012, 0.07), 1.0, 1.0, 1.0)
+		, "bar:" + K), _mat("glow"), "Bar", root)
 	# Floor strip across the doorway: pale with dark chevrons pointing through.
 	var stripes := hatch
 	_mi(_mesh(func(st):
@@ -149,12 +159,24 @@ static func make(opening: float, h: float, hatch := false) -> Node3D:
 static func set_state(d: Node3D, state: int, delta := 1.0) -> void:
 	var k := clampf(delta * 10.0, 0.0, 1.0)
 	var glow := d.get_node("Glow") as MeshInstance3D
+	var cap := d.get_node("Cap") as MeshInstance3D
+	var bar := d.get_node("Bar") as MeshInstance3D
 	var hz := d.get_node("Hazard") as MeshInstance3D
 	glow.visible = state != BROKEN
+	bar.visible = state == CLOSED and d.get_node("Half0").scale.x > 0.9
+	# Broken: one cap flickers weakly, slow and sparse, so the door that needs
+	# repair (and lets enemies through) is still easy to find.
+	if state == BROKEN:
+		var t := Time.get_ticks_msec() * 0.001 + float(d.get_instance_id() % 97)
+		var f := sin(t * 1.3) * 0.5 + sin(t * 3.1 + 1.7) * 0.3 + sin(t * 0.7) * 0.2
+		cap.transparency = 0.45 if f > 0.25 else 0.85
+	else:
+		cap.transparency = glow.transparency
 	# Brightness carries state: open full, closed half (scale the strips' size
 	# a little too, so the change shows in a still).
 	var bright := 1.0 if state == OPEN else 0.55
 	glow.transparency = lerpf(glow.transparency, 1.0 - bright, k)
+	bar.transparency = 0.15
 	hz.visible = state == BROKEN or bool(hz.get_meta("always", false))
 	# A broken door spits a few sparks from its torn leaf now and then.
 	if state == BROKEN and delta < 1.0 and d.is_visible_in_tree():

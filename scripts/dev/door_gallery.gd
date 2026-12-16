@@ -23,7 +23,7 @@ func _ready() -> void:
 	add_child(sun)
 	var fm := StandardMaterial3D.new()
 	fm.vertex_color_use_as_albedo = true
-	fm.albedo_color = Color(0.5, 0.5, 0.52)
+	fm.albedo_color = Color(0.78, 0.76, 0.72) if "--pale" in OS.get_cmdline_user_args() else Color(0.5, 0.5, 0.52)
 	var wm := StandardMaterial3D.new()
 	wm.vertex_color_use_as_albedo = true
 	wm.albedo_color = Color(0.32, 0.33, 0.36)

@@ -3828,6 +3828,13 @@ func _take_screenshots(prefix: String) -> void:
 								sh.set_module_hp(k3, 0.0)
 								sh.ghost[k3] = 1   # destroyed (stage 2), not just broken
 								sh._mark_lost(k3)
+					# --shot-door-states: inner doors cycle closed / open / broken (door look review).
+					if "--shot-door-states" in OS.get_cmdline_user_args():
+						var n8 := 0
+						for k8 in sh.doors.keys():
+							if not Interior.is_hatch(k8):
+								sh.doors[k8] = [Interior.DOOR_CLOSED, Interior.DOOR_OPEN, Interior.DOOR_BROKEN][n8 % 3]
+								n8 += 1
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
