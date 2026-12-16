@@ -338,7 +338,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var ring := 5000.0
 	while ring < R * 1.01:
 		draw_arc(centre, ring * scale, 0, TAU, 64, Color(0.45, 0.6, 1.0, 0.12), 1.0)
-		draw_string(_font, centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.55, 0.65, 0.9, 0.5))
+		draw_string(_font, centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.65, 0.9, 0.5))
 		ring += 5000.0
 	for d in [["N", Vector2(0, -1)], ["E", Vector2(1, 0)], ["S", Vector2(0, 1)], ["W", Vector2(-1, 0)]]:
 		_text_c(centre + d[1] * (R * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
@@ -366,7 +366,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			draw_circle(c, maxf(3.0, st.r * scale), t.star)
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
-		draw_string(_font, centre + Vector2(st0.heat * scale + 4, -4), "heat" if st0.kind != "hole" else "disc", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(t.star, 0.8))
+		draw_string(_font, centre + Vector2(st0.heat * scale + 4, -4), "HEAT" if st0.kind != "hole" else "DISC", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(t.star, 0.8))
 	# Jets sweep: draw them where they point now.
 	if ph and "jets" in t.effects:
 		for k in 2:
@@ -401,7 +401,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				var o := Vector2(k * rr * 0.35, 0)
 				var hh := sqrt(maxf(0.0, rr * rr - o.x * o.x)) * 0.8
 				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
-			draw_string(_font, c + Vector2(rr + 4, 4), "meteor field", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
+			draw_string(_font, c + Vector2(rr + 4, 4), "METEOR FIELD", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, mc)
 		if sys.has("tangle"):
 			# Hollows only: where throats lead cannot be drawn on a flat map.
 			for h in sys.tangle.hollows:
@@ -414,10 +414,10 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
 		for n in sys.get("nests", []):
 			_icon(to_map.call(n), "star", 7.0, Clarity.NPC_GLOW)
-			draw_string(_font, to_map.call(n) + Vector2(9, 4), "pirate nest", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Clarity.NPC_GLOW)
+			draw_string(_font, to_map.call(n) + Vector2(9, 4), "PIRATE NEST", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.NPC_GLOW)
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
-			draw_string(_font, to_map.call(sys.station) + Vector2(9, 4), "merchant", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("d8d4c8"))
+			draw_string(_font, to_map.call(sys.station) + Vector2(9, 4), "MERCHANT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("d8d4c8"))
 	else:
 		_text_c(centre, "UNKNOWN: visit or scan to reveal", 18, Color(0.7, 0.7, 0.8))
 	for to in sys.links:
@@ -510,7 +510,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			var bn: String = s.display_name()
 			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_rect(Rect2(p + Vector2(20, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
-			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 			continue
 		var f: Vector3 = -s.global_basis.z
 		var dir := Vector2(f.x, f.z).normalized()
@@ -527,7 +527,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var pts := PackedVector2Array([p + dir * 7.0, p - dir * 4.0 + side * 4.0, p - dir * 4.0 - side * 4.0])
 		draw_colored_polygon(pts, col)
 		if s == me:
-			draw_arc(p, 10.0, 0, TAU, 20, Color.WHITE, 1.5)
+			_you_mark(p, 11.0, true)
 		_height_tick(p, local.y, col)
 
 
@@ -624,7 +624,7 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		help.append("+%d spare ship" % int(sysd.home_spares))
 	if sysd.get("home_scout", false):
 		help.append("neighbours scouted")
-	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 11, Color(0.7, 0.75, 0.85)])
+	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 12, Color(0.7, 0.75, 0.85)])
 	var ph = galaxy.get("phenomena")
 	if ph and sysd.has("devour_at"):
 		if ph.devoured(sysd):
@@ -640,9 +640,9 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		lines.append(["Turning to STRANGE MATTER: %d%%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
-	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 12, Color(0.85, 0.88, 0.95)])
+	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 13, Color(0.85, 0.88, 0.95)])
 	if not inf.uncommon.is_empty() or not inf.rare.is_empty():
-		lines.append(["   uncommon %s · rare %s" % [_mat_names(inf.uncommon), _mat_names(inf.rare)], 12, Color(0.75, 0.8, 0.9)])
+		lines.append(["   uncommon %s · rare %s" % [_mat_names(inf.uncommon), _mat_names(inf.rare)], 13, Color(0.75, 0.8, 0.9)])
 	lines.append(["Traders: %s" % inf.traders, 12, Color(0.85, 0.88, 0.95)])
 	lines.append(["Pirates: %s" % inf.pirates, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []
@@ -657,11 +657,11 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		if str(inf.real) != "":
 			lines.append(["Real: " + str(inf.real), 11, Color(0.65, 0.72, 0.85)])
 		for h in inf.hazards:
-			lines.append(["• %s: %s" % [h[0], h[1]], 12, Color(1.0, 0.82, 0.65)])
+			lines.append(["• %s: %s" % [h[0], h[1]], 13, Color(1.0, 0.82, 0.65)])
 		for f in inf.features:
-			lines.append(["• %s: %s" % [f[0], f[1]], 12, Color(0.8, 0.85, 1.0)])
+			lines.append(["• %s: %s" % [f[0], f[1]], 13, Color(0.8, 0.85, 1.0)])
 		for r in inf.rare_matter:
-			lines.append(["• %s: %s" % [r[0], r[1]], 12, Color(0.95, 0.85, 1.0)])
+			lines.append(["• %s: %s" % [r[0], r[1]], 13, Color(0.95, 0.85, 1.0)])
 		if not inf.planets.is_empty():
 			lines.append(["Worlds: %s" % ", ".join(inf.planets), 12, Color(0.8, 0.82, 0.88)])
 	# Measure (wrapped) and draw.
@@ -719,7 +719,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float)
 		var name: String = fd.get("name", f.kind)
 		if not seen.has(name):
 			seen[name] = true
-			draw_string(_font, c + Vector2(rr * 0.7 + 4, -rr * 0.7), name.to_lower(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.8, 0.82, 0.95, 0.8))
+			draw_string(_font, c + Vector2(rr * 0.7 + 4, -rr * 0.7), name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.87, 0.98, 0.9))
 	# Wormholes, when open.
 	var ws: Array = galaxy.data.get("wormholes", [])
 	for w in ws:
@@ -739,7 +739,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float)
 					draw_arc(c2, 3.0, 0, TAU, 8, wc, 1.0)
 				var dest: String = "far side" if w.a == w.b else galaxy.system(int(w[end[2]])).name
 				var label := ("wormhole forming (%d s)" % int(float(w.open) - now)) if forming else "wormhole > " + dest
-				draw_string(_font, c2 + Vector2(10, 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, wc)
+				draw_string(_font, c2 + Vector2(10, 4), label.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, wc)
 
 
 # --- Galaxy map -----------------------------------------------------------------
@@ -775,12 +775,12 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_circle(p, 20.0, Color(col, 0.25))
 		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
 		if s.id == galaxy.view_system:
-			draw_arc(p, 26.0, 0, TAU, 32, Color.WHITE, 1.5)
+			_you_mark(p, 26.0)
 		_text_c(p + Vector2(0, 38), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
 		_text_c(p + Vector2(0, 54), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_c(p + Vector2(0, 68), str(galaxy.notes(s.id, team).get("tldr", "")), 11, _level_col(int(galaxy.info(s.id).get("level", 0))))
+			_text_c(p + Vector2(0, 68), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if known:
@@ -817,7 +817,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
 		"Point at a system for its notes (Alt frees the mouse, Shift: full detail). Numbers: your ships (team colour), enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
-		HORIZONTAL_ALIGNMENT_LEFT, size, 11, 2, Color(0.7, 0.75, 0.85))
+		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 2, Color(0.75, 0.8, 0.9))
 
 
 # --- End of match --------------------------------------------------------------
@@ -904,3 +904,16 @@ func _draw_tangle_beacons(vs: Vector2) -> void:
 		_waypoint(vs, merged[k][0], merged[k][1], Color("f0c060"), row)
 		row -= 18.0   # arrows behind you share a screen edge: stack the names
 
+
+## The same YOU mark the ship card uses: a white ring with a dark edge and a
+## "YOU" chip, the brightest thing on the map (vision, audit 2).
+func _you_mark(p: Vector2, r: float, left := false) -> void:
+	draw_arc(p, r + 1.0, 0, TAU, 32, Color(0, 0, 0, 0.9), 5.0)
+	draw_arc(p, r + 1.0, 0, TAU, 32, Color("fffbe8"), 2.5)
+	var tw: float = _font.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var chip := Rect2(p + Vector2(r * 0.72 + 2.0, -r * 0.72 - 17.0), Vector2(tw + 8.0, 17.0))
+	if left:   # system map: names (Outpost, Core) are drawn to the right
+		chip.position.x = p.x - r * 0.72 - 2.0 - chip.size.x
+	draw_rect(chip.grow(1.0), Color(0, 0, 0, 0.9))
+	draw_rect(chip, Color("fffbe8"))
+	draw_string(_font, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
