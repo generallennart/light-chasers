@@ -1769,7 +1769,8 @@ func run_sun_test() -> void:
 		return fail.call("home system has no star")
 	var c: Vector3 = list[0][0]
 	var r: float = float(list[0][1].r)
-	var start_d := r * 1.15 + 800.0
+	# Start just outside the heat (space-big: heat reaches out to 1.8 radii).
+	var start_d := maxf(r * 1.15 + 800.0, float(list[0][1].get("heat", 0.0)) + 300.0)
 	var runs := [[picked[0], false], [picked[1], true]]
 	# --sun-clip: a chase camera and a readout, for --write-movie.
 	var clip: bool = "--sun-clip" in OS.get_cmdline_user_args()
