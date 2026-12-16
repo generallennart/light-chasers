@@ -97,5 +97,8 @@
  "boost_rest_loop": -26.0,
  "boost_ready": -21.0,
  "hook_strain_loop": -22.0,
- "hook_tear": -15.0
+ "hook_tear": -15.0,
+ "cruise_charge": -24.0,
+ "cruise_engage": -21.0,
+ "cruise_wind": -26.0
 }

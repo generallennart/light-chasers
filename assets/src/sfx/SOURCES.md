@@ -204,3 +204,5 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [443833](https://freesound.org/s/443833/) | checholio | 43 Romper cuerda (rope breaking) | hook tear |
 | [185927](https://freesound.org/s/185927/) | thecityrings | Sonic snaps, wire fence | hook tear |
 | [35279](https://freesound.org/s/35279/) | StevenJMUK | CanTear1 | hook tear |
+| [322178](https://freesound.org/s/322178/) | ikbenraar | F16 fighter jet start up | cruise |
+| [185515](https://freesound.org/s/185515/) | soneproject | Air compressor valve | cruise |

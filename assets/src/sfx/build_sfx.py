@@ -484,3 +484,14 @@ out("hook_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=
 out("hook_tear", [[L(F("h", 443833), dur=0.2, pitch=p, hp=150, fout=0.05, snap=True), L(F("h", 185927), start=1.48, dur=0.6, pitch=p, hp=400, gain=-5, fout=0.3, snap=True),
     L(F("h", 35279), at=0.02, dur=0.6, pitch=p * 0.8, hp=200, gain=-5, fout=0.3, snap=True),
     L(F("m", 640204), start=0.15, at=0.03, dur=0.9, pitch=p, gain=-6, fout=0.5, snap=True)] for p in (1.0, 0.85)], tilt=(0.4, 0.6))
+# ---- Cruise (v0.15 flight keys; vision 2026-12-16) ------------------------------------------
+# Own ship only, short and quiet; never like the boost burst (afterburner roar) or a warning rise.
+# Charge (0.6 s, held Shift): the start of a real F-16 engine spooling up (Freesound 322178), tape-sped, with an
+# air intake breath (185515 compressor valve, reversed) - the key is alive from the first frame.
+out("cruise_charge", [[L(F("c", 322178), start=1.0, dur=0.62, pitch=1.6, hp=250, lp=7000, fin=0.12, fout=0.06),
+    L(F("c", 185515), dur=0.45, rev=True, at=0.15, hp=600, gain=-6, fin=0.05, fout=0.02)]], tilt=(0.5, 0.6))
+# Engage: a soft low catch - a trailer-boom sub thump and the valve's air release; no roar.
+out("cruise_engage", [[SUB(k, dur=0.9, gain=0, fout=0.6, snap=True), L(F("c", 185515), dur=0.4, hp=500, lp=6000, gain=-5, fout=0.2, snap=True),
+    L(F("c", 322178), start=6.0, at=0.02, dur=0.5, hp=300, lp=4000, gain=-10, fin=0.01, fout=0.4)] for k in (40, 36)], tilt=(0.4, 0.6))
+# Wind-down (cruise released): the same engine spool played backwards (pitch falls), fading out.
+out("cruise_wind", [[L(F("c", 322178), start=2.0, dur=1.4, pitch=1.3, rev=True, hp=200, lp=5000, fin=0.03, fout=0.02, env=[(0, 1), (0.5, 0.8), (1.4, 0.0)])]], tilt=(0.5, 0.6))

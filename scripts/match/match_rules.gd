@@ -1479,8 +1479,10 @@ func _nearest_of(s: Node, ids: Array) -> float:
 # --- Test: --cruise-test (v0.15: Shift taps can't bank speed) -------------------
 
 func run_cruise_test() -> void:
-	Engine.physics_ticks_per_second = 20
-	Engine.max_physics_steps_per_frame = 1
+	var clip := "--cruise-clip" in OS.get_cmdline_user_args()
+	if not clip:
+		Engine.physics_ticks_per_second = 20
+		Engine.max_physics_steps_per_frame = 1
 	var fail := func(why: String):
 		print("CRUISE TEST FAILED: ", why)
 		get_tree().quit(1)
@@ -1511,6 +1513,30 @@ func run_cruise_test() -> void:
 	var fwd: Vector3 = -ship.global_basis.z
 	var helm := func(on: bool) -> Dictionary:
 		return {"pilot": 1, "move": Vector3(0, 0, -1), "heading": fwd, "cruise": on}
+	if clip:
+		# Sound clip (dev): your ship's cruise from behind - a 0.3 s tap (spool
+		# starts and drops), then held 5 s (spool, engage), then released (wind-down).
+		arena.set_meta("snd_mine", ship.ship_id)
+		Sfx._buses()   # star events near the home system would cover the cues: space muted for the clip only (not saved)
+		for parent in [Sfx.BUS_OUT, Sfx.BUS_IN]:
+			AudioServer.set_bus_mute(AudioServer.get_bus_index(Sfx.cat_bus("space", parent)), true)
+		var cam := Camera3D.new()
+		cam.far = 30000.0
+		get_tree().root.add_child(cam)
+		var steps := [[2.0, false], [0.3, true], [2.5, false], [5.0, true], [5.0, false]]
+		for st in steps:
+			var t := 0.0
+			while t < float(st[0]):
+				ship.set_meta("test_helm", helm.call(st[1]))
+				var b: Basis = ship.global_basis
+				cam.global_position = ship.global_position + b.z * 45.0 + b.y * 14.0 + b.x * 10.0
+				cam.look_at(ship.global_position - b.z * 30.0, Vector3.UP)
+				cam.current = true
+				await get_tree().process_frame
+				t += get_process_delta_time()
+			print("CRUISECLIP %.1f state %d v %d" % [t, ship.cruise_state, roundi(ship.velocity.length())])
+		get_tree().quit(0)
+		return
 	var run := func(on_s: float, off_s: float, secs: float) -> float:
 		# Nobody near (newly printed or launched ships would block cruise).
 		for id in arena.ships:

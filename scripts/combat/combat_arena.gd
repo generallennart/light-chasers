@@ -169,7 +169,7 @@ func _ready() -> void:
 		match_rules.run_ejump_test()
 	if "--sun-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sun_test()
-	if "--cruise-test" in OS.get_cmdline_user_args() and match_rules:
+	if ("--cruise-test" in OS.get_cmdline_user_args() or "--cruise-clip" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_cruise_test()
 	if "--hangar-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_hangar_test()
@@ -454,7 +454,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -3084,6 +3084,35 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_cruise_sounds(mine)
+
+
+## Your own ship's cruise (synced cruise_state 0 off, 1 charging, 2 cruising,
+## 3 cooling): a short spool while it charges (cut at once if Shift is let go
+## early, so a tap is heard and drops), a soft catch as it engages, a
+## wind-down when it stops.
+func _cruise_sounds(mine: int) -> void:
+	var me = ships.get(mine)
+	if me == null or not is_instance_valid(me) or not me.alive or not ("cruise_state" in me):
+		return
+	var st: int = me.cruise_state
+	var was: int = int(me.get_meta("snd_cruise", 0))
+	if st == was:
+		return
+	me.set_meta("snd_cruise", st)
+	var spool = me.get_meta("snd_spool") if me.has_meta("snd_spool") else null
+	if st == 1:
+		me.set_meta("snd_spool", Sfx.play("cruise_charge", me.global_position, 0.0, 0.02, me))
+	elif spool != null:
+		if is_instance_valid(spool) and st != 2:
+			var tw: Tween = spool.create_tween()
+			tw.tween_property(spool, "volume_db", -60.0, 0.08)
+			tw.tween_callback(spool.queue_free)
+		me.remove_meta("snd_spool")
+	if st == 2 and was == 1:
+		Sfx.play("cruise_engage", me.global_position, 0.0, 0.03, me)
+	elif st == 3 and was == 2:
+		Sfx.play("cruise_wind", me.global_position, 0.0, 0.03, me)
 
 
 ## Your own hull groans while a boost strains a hook line, from either end
