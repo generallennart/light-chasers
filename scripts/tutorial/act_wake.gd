@@ -313,6 +313,13 @@ func _cockpit_fed() -> bool:
 	return s != null and cp >= 0 and s.store[cp] > 0.0
 
 
+## One instruction at a time (vision, 2026-12-16): until the card gets to
+## them, the HUD's own calls for the battery, the broken part and the seat
+## stay quiet (player_controller use prompts, clarity supply alert, crew
+## next-job arrow read tut.step().quiet).
+const EARLY_QUIET := ["take_cell", "supply_alert", "job_battery", "job_broken", "job_seat"]
+
+
 func steps() -> Array:
 	var s := my_ship()
 	return [
@@ -320,14 +327,17 @@ func steps() -> Array:
 			"enter": _put_aboard,
 			"text": "Pirates jumped your little mining ship on its way home to the Outpost. It's on fire and a thruster is broken. You're standing inside it. Get it flying again."},
 		{"id": "walk", "text": "Walk with {W} {A} {S} {D}, look around with the {MOUSE}.",
+			"quiet": EARLY_QUIET,
 			"check": func(): return _walked > 3.0, "progress": func(): return _walked / 3.0,
 			"solve": _solve_walk},
 		{"id": "ext", "text": "Fire in the cargo room! Grab the **extinguisher** from the red cabinet: {USE}.",
+			"quiet": EARLY_QUIET,
 			"check": func(): return _holding_ext() or _out_once,
 			"marker": func(): return part_world(my_ship(), _cabinet()), "label": "EXTINGUISHER",
 			"hint": "The red cabinet is on the wall. Bare hands work too ({FIX} at the flames), only three times slower.",
 			"solve": func(): await walk_to(my_ship(), _cabinet()); await tap(Keybinds.key("use"))},
 		{"id": "fire", "text": "Stand next to the flames and hold {FIX} until the fire is out.",
+			"quiet": EARLY_QUIET,
 			"check": _fire_out, "progress": func(): return 1.0 - _fire_left(),
 			"marker": _fire_world, "label": "FIRE",
 			"hint": "Walk right up to the flames and keep {FIX} held: the ring shows the fire shrinking. Fire eats the room's air and burns whoever stands in it.",
@@ -337,7 +347,7 @@ func steps() -> Array:
 			"check": func(): return my_ship().hp[_thruster()] >= my_ship().max_hp[_thruster()] * 0.99,
 			"progress": func(): return my_ship().hp[_thruster()] / my_ship().max_hp[_thruster()],
 			"marker": func(): return part_world(my_ship(), _thruster()), "label": "BROKEN THRUSTER",
-			"quiet": ["take_ext", "put_ext"],   # the cabinet is next door: its prompt would contradict the card
+			"quiet": ["take_ext", "put_ext", "take_cell", "supply_alert", "job_battery", "job_seat"],   # the cabinet is next door: its prompt would contradict the card
 			"hint": "Walk into the room with the wrench sign and keep {FIX} held. A destroyed part is rebuilt from the Ferrite in your hold.",
 			"solve": func(): await walk_to(my_ship(), _thruster()); await hold(Keybinds.key("fix"), 12.0), "limit": 30.0},
 		{"id": "battery", "text": "The cockpit's battery is flat. Hold {USE} at the **core** to take a fresh one.",
