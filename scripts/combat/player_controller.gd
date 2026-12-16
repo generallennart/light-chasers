@@ -56,6 +56,7 @@ var _incoming: Label
 var _notice_plate: StyleBoxFlat
 var _range: Node
 var _notice_none: StyleBoxEmpty
+var _hud_plate: StyleBoxFlat
 ## Pilot: free flight steers toward a heading (mouse aim point, A/D turn);
 ## lock-on holds a pose toward the target (mouse turns it) while the keys
 ## move you around the target.
@@ -129,6 +130,13 @@ func _ready() -> void:
 	_notice_plate.set_content_margin_all(6.0)
 	_notice_plate.set_corner_radius_all(4)
 	_notice_none = StyleBoxEmpty.new()
+	_hud_plate = StyleBoxFlat.new()
+	_hud_plate.bg_color = Color(0.0, 0.0, 0.0, 0.5)
+	_hud_plate.content_margin_left = 8
+	_hud_plate.content_margin_right = 8
+	_hud_plate.content_margin_top = 2
+	_hud_plate.content_margin_bottom = 4
+	_hud_plate.set_corner_radius_all(3)
 	_notice.add_theme_font_size_override("font_size", 26)
 	# Full width and centred, so long notices never run off to one side.
 	_notice.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -722,7 +730,9 @@ func _station_alerts() -> void:
 		if b and not _broken_seen.get(st, false):
 			var who: String = Clarity.seat_player(arena, on, st)
 			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
-			var nm: String = DesignLib.SEAT_NAMES.get(st, st)
+			# The broken thing is the station, not the person: "GUN 1", and the
+			# pilot room by its own name (matches the volley strip; audit 2).
+			var nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
 			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}) and repair it (hold {fix})" % nm) if mine
 				else ("%s BROKEN%s" % [nm, (" - " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
@@ -783,6 +793,10 @@ func _process(delta: float) -> void:
 			lo = c - tw * 0.5
 			hi = c + tw * 0.5
 		plate = true
+	# The top-left status lines (death banner, seat line) on a light plate:
+	# over a star the outline alone was thin (first-timer audit 2).
+	if _hud:
+		_hud.add_theme_stylebox_override("normal", _hud_plate if _hud.text.strip_edges() != "" else _notice_none)
 	_notice.add_theme_font_size_override("font_size", nfs)
 	_notice.add_theme_stylebox_override("normal", _notice_plate if plate else _notice_none)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

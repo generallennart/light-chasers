@@ -327,7 +327,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		centre = area.get_center() + Vector2(0, 30)
 	var R: float = Gen.radius_of(sys)
 	var scale := size * 0.5 / (R * 1.08)
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.88))
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.97))
 	var title := "%s · %s   (system map, M: galaxy map)" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
@@ -538,7 +538,9 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 			continue
 		var p: Vector2 = to_map.call(galaxy.local_of(c.pos))
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
-		draw_string(_font, p + Vector2(11, 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+		# At home it sits on the Outpost, whose name is drawn just above:
+		# one line lower so the two never overlap (audit 2).
+		draw_string(_font, p + Vector2(11, 26 if c.state == "home" else 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
 
 
 func _height_tick(p: Vector2, y: float, col: Color) -> void:
@@ -738,7 +740,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var team := _my_team()
 	var size := minf(vs.x, vs.y) * 0.8
 	var centre := vs * 0.5 + Vector2(0, 20)
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.9))
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 62)), Color(0.02, 0.03, 0.06, 0.97))
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0
 	for s in galaxy.data.systems:
@@ -804,9 +806,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
-	draw_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
+	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
+	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
 		"Point at a system for its notes (Alt frees the mouse, Shift: full detail). Numbers: your ships (team colour), enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
-		HORIZONTAL_ALIGNMENT_LEFT, size, 11, Color(0.7, 0.75, 0.85))
+		HORIZONTAL_ALIGNMENT_LEFT, size, 11, 2, Color(0.7, 0.75, 0.85))
 
 
 # --- End of match --------------------------------------------------------------
