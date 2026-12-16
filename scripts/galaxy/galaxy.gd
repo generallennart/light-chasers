@@ -773,6 +773,12 @@ func _process(delta: float) -> void:
 
 
 func _local_system() -> int:
+	# The ship the screen shows (controls: dead view watches an ally, a suit
+	# outside has its own system), vision must 3.
+	if arena.controller and arena.controller.has_method("viewed_system"):
+		var vs: int = arena.controller.viewed_system()
+		if vs >= 0:
+			return vs
 	var me = arena.crew.get(multiplayer.get_unique_id())
 	if me != null:
 		var id: int = me.ship if me.ship != 0 else me.walk

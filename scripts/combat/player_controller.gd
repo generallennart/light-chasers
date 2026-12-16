@@ -409,7 +409,7 @@ func _ping_crosshair() -> void:
 	var hit_ship = null
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or not s.visible:
+		if not s.alive or not s.visible or not _in_view(s):
 			continue
 		var t: float = _ray_sphere(from, dir, s.global_position, s.radius)
 		if t > 0.0 and t < best_t:
@@ -456,7 +456,7 @@ func _lock_target() -> void:
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if s.team != me.team and s.alive and s.visible:
+			if s.team != me.team and s.alive and s.visible and arena.same_system(s, arena.ships[on_ship]):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -473,7 +473,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != me.team and s.alive and s.visible:
+		if s.team != me.team and s.alive and s.visible and _in_view(s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -1191,11 +1191,43 @@ func _eva_pos() -> Variant:
 	return null if v == null else v[0]
 
 
+## The system my suit floats in (SPACE-LOCAL), -1 if unknown.
+func _eva_sys() -> int:
+	var v = arena._eva_view.get(multiplayer.get_unique_id())
+	return int(v[4]) if v != null and v.size() > 4 else -1
+
+
+## SPACE-LOCAL (vision must 3): the system of the ship this screen shows:
+## the ship you sit or walk in, the ally you watch while dead, your suit's
+## system outside. galaxy._local_system follows it (sky, mood, what draws).
+func viewed_system() -> int:
+	if arena.galaxy == null:
+		return -1
+	var me := _my()
+	if _dead_since >= 0.0 and dead_watch != null and is_instance_valid(dead_watch):
+		return arena.galaxy.ship_system(dead_watch)
+	var id: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
+	var s = arena.ships.get(id)
+	if s != null and is_instance_valid(s):
+		return arena.galaxy.ship_system(s)
+	if me.get("eva", false):
+		return _eva_sys()
+	return -1
+
+
+## Can this screen see that ship (same system as what it shows)?
+func _in_view(s: Node) -> bool:
+	if arena.galaxy == null:
+		return true
+	var vs := viewed_system()
+	return vs < 0 or arena.galaxy.ship_system(s) == vs
+
+
 func _eva_entry() -> Dictionary:
 	var p = _eva_pos()
 	if p == null:
 		return {}
-	var ways: Array = Eva.entries(arena, _my().get("team", -1), p, Eva.ENTER_DIST)
+	var ways: Array = Eva.entries(arena, _my().get("team", -1), p, Eva.ENTER_DIST, _eva_sys())
 	return {} if ways.is_empty() else ways[0]
 
 
@@ -1205,7 +1237,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var p = _eva_pos()
 	# Near a ship, the view and the keys turn WITH it (QA r6: a turning ship
 	# under autopilot made fixed-world input drift you away from the hatch).
-	var fs: Node = Eva.frame_ship(arena, p) if p != null else null
+	var fs: Node = Eva.frame_ship(arena, p, _eva_sys()) if p != null else null
 	var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
 	var look: Basis = frame * Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
 	var up: Vector3 = frame.y
@@ -1253,7 +1285,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	else:
 		lines.append(Keybinds.fmt("WASD fly   {ladder_up}/{ladder_down} up/down   fly to a hatch or a wreck"))
 	# The way home: your nearest own hatch, distance and which way.
-	var home := Eva.entries(arena, me.get("team", -1), at, 400.0).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
+	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, _eva_sys()).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
 	if not home.is_empty() and way.is_empty():
 		var to: Vector3 = (home[0].pos as Vector3) - at
 		var rel := _camera.global_basis.inverse() * to
@@ -2224,7 +2256,7 @@ func _pilot_next_target() -> void:
 	var list := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and s.visible:
+		if s.team != ship.team and s.alive and s.visible and arena.same_system(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
 	list.sort()
 	if list.is_empty():
@@ -2245,7 +2277,7 @@ func _pilot_pick(ship: Node) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == ship.team or not s.alive or not s.visible:
+		if s.team == ship.team or not s.alive or not s.visible or not arena.same_system(s, ship):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
@@ -2288,7 +2320,7 @@ func _holding_us(ship: Node) -> Node:
 	var me := "ship:%d" % ship.ship_id
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == ship or not o.alive:
+		if o == ship or not o.alive or not arena.same_system(o, ship):
 			continue
 		var hk := str(o.get("hook_on"))
 		if hk == me or hk.begins_with(me + ":") or str(o.get("tractor_on")) == me:
