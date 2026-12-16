@@ -1525,7 +1525,12 @@ func run_cruise_test() -> void:
 			t += 1.0 / 20.0
 			top = maxf(top, ship.velocity.length())
 			if OS.has_environment("CRUISE_DEBUG") and Engine.get_physics_frames() % 10 == 0:
-				print("[cr] t %.1f st %d v %d note %s" % [t, ship.cruise_state, roundi(ship.velocity.length()), ship.jump_note])
+				var near := []
+				for oid in arena.ships:
+					var o = arena.ships[oid]
+					if o != ship and o.alive and o.global_position.distance_to(ship.global_position) < 2000.0:
+						near.append("%s t%d %dm" % [o.display_name(), o.team, roundi(o.global_position.distance_to(ship.global_position))])
+				print("[cr] t %.1f st %d v %d boost %s fight %s gfight %s near %s" % [t, ship.cruise_state, roundi(ship.velocity.length()), ship.shift_boost, ShipSystems.in_fight(ship, arena), galaxy.in_fight(ship), near])
 		return top
 	# Full thrust, no cruise: the normal top speed.
 	var plain: float = await run.call(0.0, 1.0, 20.0)
@@ -1556,6 +1561,41 @@ func run_cruise_test() -> void:
 	if early > one * 1.3 or late > early * 1.05:
 		return fail.call("2 s taps banked speed: one %d, first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
 	print("cruise: one 2 s tap %d m/s; taps in a row: first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
+	# 5. Fights: cruise can't start in one; a running cruise keeps going
+	# while held; a neutral NPC miner near you is no fight.
+	ship.velocity = Vector3.ZERO
+	await run.call(0.0, 1.0, 2.0)
+	ship.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	await run.call(2.0, 0.0, 2.0)
+	if ship.cruise:
+		return fail.call("cruise started inside a fight")
+	ship.set_meta("last_fire", -100.0)
+	await run.call(0.0, 1.0, 1.0)
+	ship.set_meta("test_helm", helm.call(true))
+	for k in 30:
+		await get_tree().physics_frame
+	ship.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	for k in 20:
+		await get_tree().physics_frame
+	if not ship.cruise:
+		return fail.call("a running cruise stopped when a fight began under a held key")
+	ship.set_meta("last_fire", -100.0)
+	await run.call(0.0, 1.0, 1.0)
+	var npc = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team == Haulers.TRADER_TEAM:
+			npc = o
+			break
+	if npc:
+		var keep: Vector3 = npc.global_position
+		npc.global_position = ship.global_position + Vector3(0, 0, 400)
+		var neutral: bool = galaxy.in_fight(ship)
+		npc.global_position = keep
+		if neutral:
+			return fail.call("a neutral NPC trader 400 m away counted as a fight")
+		print("cruise: a neutral trader near you is no fight")
+	print("cruise: no start in a fight; a running cruise keeps going while held")
 	print("CRUISE TEST PASSED")
 	get_tree().quit(0)
 

@@ -624,11 +624,13 @@ func _boost_checks() -> void:
 	b.hit_time.fill(-100.0)
 	b.shield_hit_time = -100.0
 	var calm := not ShipSystems.in_fight(b, arena)
-	await _frames(3)
+	await _frames(int(Defs.CRUISE_CHARGE * Engine.physics_ticks_per_second) + 5)   # the charge, then on
 	var started: bool = b.cruise
 	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
 	await _frames(3)
-	_check(not calm or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
+	# Without a galaxy Shift always boosts (flight-keys), so cruise is a galaxy
+	# matter there: the galaxy side is checked by --cruise-test.
+	_check(not calm or b.shift_boost or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
 	b.inputs["helm"] = {}
 	await _frames(2)
 	b.alive = false
