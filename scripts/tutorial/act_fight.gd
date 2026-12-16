@@ -266,7 +266,7 @@ func _lock_solve(role: String) -> void:
 		await until(func():
 			aim_step(_mark(role))
 			var to = _mark(role)
-			return to == null or ctl().pilot_heading().angle_to((to as Vector3) - s.global_position) < 0.06, 14.0)
+			return to == null or (-s.global_basis.z).angle_to((to as Vector3) - s.global_position) < 0.06, 14.0)
 		await click(MOUSE_BUTTON_RIGHT)
 		await wait(0.5)
 		if not ctl().pilot_locked() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
