@@ -69,6 +69,11 @@ var tutorial: Node = null
 
 func _ready() -> void:
 	Gunnery.arena = self
+	if DisplayServer.get_name() != "headless":
+		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
+		var gm: Node = GameMenu.new()
+		gm.name = "GameMenu"
+		add_child(gm)
 	if multiplayer.is_server() and int(Net.settings.get("tutorial", -1)) >= 0:
 		# Flight School: one scripted scenario in a real (offline) galaxy match
 		# that carries on as free play (scripts/tutorial/tutorial.gd).

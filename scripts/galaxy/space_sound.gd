@@ -217,7 +217,7 @@ func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> 
 			return
 		p.unit_size = 30.0
 		p.max_db = 3.0
-		p.bus = Sfx.BUS_OUT
+		p.bus = Sfx.cat_bus("space", Sfx.BUS_OUT)
 		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 		p.attenuation_filter_db = 0.0   # no distance low-pass: the level already says how near
 		add_child(p)
@@ -379,7 +379,7 @@ static func infall(view: Node, u: float) -> void:
 		for n in ["sp_infall_pressure", "sp_infall_whine"]:
 			var p := AudioStreamPlayer.new()
 			p.stream = Sfx.stream(n)
-			p.bus = Sfx.BUS_IN   # felt through the hull, never muffled
+			p.bus = Sfx.cat_bus("space", Sfx.BUS_IN)   # felt through the hull, never muffled
 			p.volume_db = -60.0
 			view.add_child(p)
 			if p.stream:
