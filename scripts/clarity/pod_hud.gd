@@ -111,7 +111,7 @@ func _draw() -> void:
 				ended = true
 				break
 		if not ended:
-			for rk in arena.rocks_near(pos):
+			for rk in arena.rocks_near(pos, arena.galaxy.view_system if arena.galaxy else -1):
 				if Geometry3D.get_closest_point_to_segment(rk[0], pos, nxt).distance_to(rk[0]) <= rk[1]:
 					outcome = "ROCK"
 					detail = "you hit an asteroid"

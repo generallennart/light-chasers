@@ -266,7 +266,7 @@ func _launch(s: Node, exposed := false) -> void:
 			pos = b.global_position + away * (b.radius + s.radius + SPAWN_GAP * 1.5)
 	s.stowed = false
 	var out_dir: Vector3 = (pos - b.global_position).normalized() if b else Vector3.FORWARD
-	s.global_position = galaxy._clear_arrival(pos, out_dir, out_dir.cross(Vector3.UP).normalized(), s.radius) if galaxy else pos
+	s.global_position = galaxy._clear_arrival(pos, out_dir, out_dir.cross(Vector3.UP).normalized(), s.radius, s.system) if galaxy else pos
 	s.velocity = Vector3.ZERO
 	if b:
 		s.look_at(s.global_position + (s.global_position - b.global_position).normalized() + Vector3(0, 0.001, 0), Vector3.UP)
@@ -1099,13 +1099,13 @@ func _raid_ready(t: int, prev: String) -> bool:
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var cruise_min := 1500.0
 	if galaxy:
-		var nav: Vector3 = galaxy.nav_local(s.global_position, dest)
+		var nav: Vector3 = galaxy.nav_local(s.global_position, dest, s.system)
 		if nav != dest:
 			dest = nav
 			stop = 0.0   # a throat: fly straight into it
 		else:
 			# Round stars, giants and holes, never through them (QA r8).
-			var way: Vector3 = galaxy.safe_detour(s.global_position, dest)
+			var way: Vector3 = galaxy.safe_detour(s.global_position, dest, 400.0, s.system)
 			if way != dest:
 				dest = way
 				stop = 0.0
@@ -1129,7 +1129,7 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	elif s.has_meta("swing"):
 		s.remove_meta("swing")
 	var move := Vector3(0, 0, -1.0 if local.z < -0.7 else -0.2)
-	for rk in arena.rocks_near(s.global_position):
+	for rk in arena.rocks_near(s.global_position, s.system):
 		var rel: Vector3 = s.global_basis.inverse() * (rk[0] - s.global_position)
 		if rel.z < 0.0 and rel.z > -(rk[1] + 80.0) and Vector2(rel.x, rel.y).length() < rk[1] + s.radius + 6.0:
 			turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -1523,9 +1523,9 @@ func run_ejump_test() -> void:
 		rng.seed = 7
 		for k in 400:
 			var p: Vector3 = galaxy.to_world(sys, GalaxyGen._disc_point(rng, 1500.0, GalaxyGen.radius_of(galaxy.system(sys)) * 0.8))
-			if galaxy.gravity_well(p) == "" and galaxy.nearest_jump(p)[1] > Galaxy.JUMP_RANGE * 2.0:
+			if galaxy.gravity_well(p, sys) == "" and galaxy.nearest_jump(p, sys)[1] > Galaxy.JUMP_RANGE * 2.0:
 				var clear := true
-				for rk in arena.rocks_near(p):
+				for rk in arena.rocks_near(p, sys):
 					if p.distance_to(rk[0]) < rk[1] + 150.0:
 						clear = false
 				if clear:
@@ -1645,8 +1645,8 @@ func run_galaxy_test() -> void:
 			var side: Vector3 = inward.cross(Vector3.UP).normalized()
 			for k in 20:
 				var want: Vector3 = gate + inward * Galaxy.JUMP_ARRIVE_IN + side * randf_range(-120.0, 120.0)
-				var p: Vector3 = galaxy._clear_arrival(want, inward, side, 12.0)
-				for rk in arena.rocks_near(p):
+				var p: Vector3 = galaxy._clear_arrival(want, inward, side, 12.0, sy.id)
+				for rk in arena.rocks_near(p, sy.id):
 					if p.distance_to(rk[0]) < rk[1] + 12.0:
 						blocked += 1
 	if blocked > 0:

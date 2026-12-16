@@ -289,7 +289,7 @@ func _draw_status(vs: Vector2) -> void:
 		if charge >= 0.0:
 			hint = "JUMP CHARGING  %.0f s" % charge
 		else:
-			var nj: Array = galaxy.nearest_jump(s.global_position)
+			var nj: Array = galaxy.nearest_jump(s.global_position, galaxy.ship_system(s))
 			if nj[0] >= 0 and nj[1] <= Galaxy.JUMP_RANGE:
 				hint = "SPACE: jump to %s" % galaxy.system(nj[0]).name
 			elif nj[0] >= 0 and nj[1] < 2500.0:
@@ -881,7 +881,7 @@ func _draw_tangle_beacons(vs: Vector2) -> void:
 	if s == null:
 		return
 	var merged := {}
-	for b in galaxy.tangle_beacons(s.global_position):
+	for b in galaxy.tangle_beacons(s.global_position, galaxy.ship_system(s)):
 		var k := "%d,%d,%d" % [roundi(b[0].x), roundi(b[0].y), roundi(b[0].z)]
 		var nm: String = galaxy.system(b[1]).name
 		if merged.has(k):

@@ -215,6 +215,8 @@ func _audit_systems(delta: float) -> void:
 
 
 func local_of(pos: Vector3) -> Vector3:
+	if Space.STACKED:
+		return pos   # every system sits at the origin
 	return pos - system(system_of(pos)).offset
 
 
@@ -314,8 +316,8 @@ func jump_point(sys: int, to: int) -> Vector3:
 
 
 ## Nearest jump point to a world position: [to_system, distance].
-func nearest_jump(pos: Vector3) -> Array:
-	var sys := system_of(pos)
+func nearest_jump(pos: Vector3, in_sys := -1) -> Array:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var best := -1
 	var best_d := INF
 	for to in system(sys).links:
@@ -804,7 +806,7 @@ func _local_system() -> int:
 	if ctl != null and is_instance_valid(ctl.dead_watch):
 		return ship_system(ctl.dead_watch)
 	var cam := get_viewport().get_camera_3d()
-	if cam and cam.global_position.y > -20000.0:
+	if cam and cam.global_position.y > -20000.0 and not Space.STACKED:
 		return system_of(cam.global_position)
 	return view_system
 
@@ -1008,13 +1010,13 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 			return no_drive
 	if is_lone_hole(ship_system(ship)):
 		return "Nothing escapes this black hole's pull: no jump can open here"
-	var nj := nearest_jump(ship.global_position)
+	var nj := nearest_jump(ship.global_position, ship_system(ship))
 	if nj[0] < 0:
 		return "No jump lanes here"
 	if phenomena != null and phenomena.jumps_eaten(system(nj[0])):
 		return "The jump point to %s is gone: its black hole swallowed it" % system(nj[0]).name
 	if nj[1] > JUMP_RANGE and system(ship_system(ship)).has("tangle"):
-		var bs := tangle_beacons(ship.global_position)
+		var bs := tangle_beacons(ship.global_position, ship_system(ship))
 		if not bs.is_empty():
 			return "Tangled space: follow the gold BEACON (%s) through the throats to a jump gate" % " / ".join(bs.map(func(b): return system(b[1]).name))
 	if nj[1] > JUMP_RANGE:
@@ -1049,7 +1051,7 @@ func begin_jump(ship: Node, to := -1) -> String:
 	if "jump_charge" in ship and ShipSystems.can_jump_size(ship) == "":
 		return "use the hyperdrive"
 	var t := JUMP_CHARGE if jump_fuel_ok(ship) else 60.0
-	var target: int = to if to >= 0 else nearest_jump(ship.global_position)[0]
+	var target: int = to if to >= 0 else nearest_jump(ship.global_position, ship_system(ship))[0]
 	if target >= 0 and is_lone_hole(target) and not _has_humans(ship):
 		return "Bots never jump into a lone black hole"
 	jumping[ship.ship_id] = {"t": t, "to": to, "total": t, "warned": 0}
@@ -1066,7 +1068,7 @@ func _has_humans(ship: Node) -> bool:
 
 ## G: jumping into a lone black hole is certain death; say so, several times.
 func _lone_hole_warnings(ship: Node, j: Dictionary) -> void:
-	var target: int = int(j.to) if int(j.to) >= 0 else nearest_jump(ship.global_position)[0]
+	var target: int = int(j.to) if int(j.to) >= 0 else nearest_jump(ship.global_position, ship_system(ship))[0]
 	if target < 0 or not is_lone_hole(target):
 		return
 	var left: float = j.t
@@ -1116,7 +1118,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var from := ship_system(ship)
 	if is_lone_hole(from) or (phenomena != null and phenomena.jumps_eaten(system(from))):
 		return
-	var nj := nearest_jump(ship.global_position)
+	var nj := nearest_jump(ship.global_position, ship_system(ship))
 	if to < 0 or not to in system(from).links:
 		to = nj[0]
 	if to < 0:
@@ -1131,7 +1133,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var inward := (centre - gate).normalized()
 	var side := inward.cross(Vector3.UP).normalized()
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
-	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius)
+	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
 	place(ship, to, arrive)
 	ship.look_at(arrive + inward, Vector3.UP)
@@ -1147,21 +1149,21 @@ func on_jump(ship: Node, to := -1) -> void:
 ## every arrival used to land against a rock and crash). Tries rings around
 ## the wanted point, nearest first, and keeps the open lane ahead clear too.
 const ARRIVE_CLEAR := 40.0
-func _clear_arrival(want: Vector3, inward: Vector3, side: Vector3, r: float) -> Vector3:
+func _clear_arrival(want: Vector3, inward: Vector3, side: Vector3, r: float, sys := -1) -> Vector3:
 	for ring in 12:
 		var tries := 1 if ring == 0 else 8
 		for k in tries:
 			var a := TAU * k / tries + ring * 0.7
 			var p: Vector3 = want + (side * cos(a) + Vector3.UP * sin(a) * 0.4) * ring * 60.0
-			if _arrival_free(p, inward, r):
+			if _arrival_free(p, inward, r, sys):
 				return p
 	return want
 
 
-func _arrival_free(p: Vector3, inward: Vector3, r: float) -> bool:
+func _arrival_free(p: Vector3, inward: Vector3, r: float, sys := -1) -> bool:
 	# The spot itself and 60 m ahead (ships arrive drifting inward).
 	for q in [p, p + inward * 60.0]:
-		for rk in arena.rocks_near(q):
+		for rk in arena.rocks_near(q, sys):
 			if (q - rk[0]).length() < rk[1] + r + ARRIVE_CLEAR:
 				return false
 	for id in arena.ships:
@@ -1324,8 +1326,8 @@ func _step_transit(s: Node, now: float) -> void:
 ## Scenery near a point for the transit's echoes (art WormholeTunnel.
 ## echo_scenery): the system's own nodes within ECHO_REACH, biggest first.
 const ECHO_REACH := 20000.0
-func worm_scenery(pos: Vector3) -> Array:
-	var sys := system_of(pos)
+func worm_scenery(pos: Vector3, in_sys := -1) -> Array:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var out: Array = []
 	if sys < 0 or sys >= _roots.size():
 		return out
@@ -1433,7 +1435,7 @@ func nav_local(pos: Vector3, dest: Vector3, in_sys := -1) -> Vector3:
 		return dest
 	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var s := system(sys)
-	if not s.has("tangle") or system_of(dest) != sys:
+	if not s.has("tangle") or (not Space.STACKED and system_of(dest) != sys):
 		return dest
 	var a := hollow_at(sys, pos - s.offset)
 	if a < 0:
@@ -1450,8 +1452,8 @@ func nav_local(pos: Vector3, dest: Vector3, in_sys := -1) -> Vector3:
 
 
 ## Beacon targets for the HUD: [[world pos, system it leads toward, is gate]].
-func tangle_beacons(pos: Vector3) -> Array:
-	var sys := system_of(pos)
+func tangle_beacons(pos: Vector3, in_sys := -1) -> Array:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var s := system(sys)
 	var out: Array = []
 	if not s.has("tangle"):
@@ -1848,8 +1850,8 @@ static func tangle_scale(h: Dictionary, local: Vector3) -> float:
 ## null for normal space. In tangled space every ship in the system is
 ## sensed, but each as its hollow's echo count of copies (0 = not at all),
 ## turned about the hollow's echo axis; one of them is the real one.
-func contact_echoes(viewer: Vector3, target: Node):
-	var sys := system_of(viewer)
+func contact_echoes(viewer: Vector3, target: Node, in_sys := -1):
+	var sys := (system_of(viewer) if not Space.STACKED else ship_system(target)) if in_sys < 0 else in_sys
 	var st := system(sys)
 	if not st.has("tangle") or ship_system(target) != sys:
 		return null

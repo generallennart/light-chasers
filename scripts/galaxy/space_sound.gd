@@ -135,7 +135,7 @@ func _measure(L: Vector3) -> Dictionary:
 	var ph := _ph()
 	if ph == null:
 		return out
-	var sys: int = galaxy.system_of(L)
+	var sys: int = _sys_at(L)
 	var s: Dictionary = galaxy.system(sys)
 	if s.is_empty():
 		return out
@@ -236,7 +236,7 @@ func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> 
 ## that rises into the moment it hits, for the listener's system.
 func _warnings(L: Vector3) -> void:
 	var ph := _ph()
-	var sys: int = galaxy.system_of(L)
+	var sys: int = _sys_at(L)
 	var a: Dictionary = ph.alert(sys)
 	if a.is_empty():
 		return
@@ -253,7 +253,7 @@ func _warnings(L: Vector3) -> void:
 
 ## Pulsar beam: a whoosh that peaks as the beam sweeps over the listener.
 func _pulsar(L: Vector3) -> void:
-	var sys: int = galaxy.system_of(L)
+	var sys: int = _sys_at(L)
 	var s: Dictionary = galaxy.system(sys)
 	if s.is_empty() or s.type != "pulsar":
 		return
@@ -320,7 +320,7 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 	var lp = _inst._listener()
 	if lp == null:
 		return
-	var here: int = g.system_of(lp)
+	var here: int = _inst._sys_at(lp)
 	match kind:
 		1:  # ion-storm lightning
 			cue("sp_thunder", a, 1500.0)
@@ -346,11 +346,19 @@ static func event(kind: int, a: Vector3, b: Vector3) -> void:
 
 ## How far an event at `a` carries: the same edge as the nearest body's bed
 ## (a star's heat x1.4, a hole's lens reach), so "near" scales with the body.
+## The system a sound point belongs to. Sounds only ever play for the
+## viewed system on this peer, so once systems are stacked that is the answer.
+func _sys_at(p: Vector3) -> int:
+	if galaxy == null:
+		return 0
+	return int(galaxy.view_system) if Space.STACKED else galaxy.system_of(p)
+
+
 func _reach_at(a: Vector3) -> float:
 	var ph := _ph()
 	if ph == null:
 		return 1500.0
-	var s: Dictionary = galaxy.system(galaxy.system_of(a))
+	var s: Dictionary = galaxy.system(_sys_at(a))
 	var best := INF
 	var reach := 1500.0
 	for sp in ph.stars(s):
@@ -359,7 +367,7 @@ func _reach_at(a: Vector3) -> float:
 			best = d
 			var st: Dictionary = sp[1]
 			reach = maxf(float(st.heat), float(st.kill)) * 1.4
-	for h in ph.holes_cached(galaxy.system_of(a)):
+	for h in ph.holes_cached(_sys_at(a)):
 		var d: float = a.distance_to(h.pos)
 		if d < best:
 			best = d
