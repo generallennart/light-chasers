@@ -473,9 +473,11 @@ const RUIN_SHARE := 0.4
 ## add "boost_thrust" for "burst" s, then rest "recharge" s. PROVISIONAL.
 const BOOST_DRAIN_MULT := 1.6   # thrusters burn battery this much faster while boosting
 const KNOCK_LINEAR := 0.13
-const KNOCK_ANGULAR := 0.15
-const KNOCK_MAX_DV := 3.0
-const KNOCK_MAX_SPIN := 0.4
+## No spin from hits (G 2026-12-11, no shake ever: spin swung every
+## ship-attached camera). Only a small straight shove remains.
+const KNOCK_ANGULAR := 0.0
+const KNOCK_MAX_DV := 1.5
+const KNOCK_MAX_SPIN := 0.0
 ## Strangelet cloud a strange warhead leaves (m, s).
 const STRANGE_CLOUD_RADIUS := 140.0
 const STRANGE_CLOUD_TIME := 150.0

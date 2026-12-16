@@ -456,7 +456,7 @@ func _run() -> void:
 		_check(ks.ghost[ov] == 1, "one huge hit (overkill) destroys a part outright")
 	var kv0: Vector3 = ks.velocity
 	ks.take_impulse(ks.global_position + ks.global_basis.x * 6.0, -ks.global_basis.z, 300.0)
-	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() > 0.0, "a hit shoves and twists the ship")
+	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() < 0.001, "a hit shoves the ship but never spins it (no shake, G)")
 	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
 	# Battery return (v0.15): a carried battery goes back into the store.
 	var hold := Supply.reactor_hold(ks)
