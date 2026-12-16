@@ -51,6 +51,10 @@ func _run() -> void:
 	for k in 60:
 		await get_tree().process_frame
 	var galaxy = arena.galaxy
+	if "--scale-prom-ride" in OS.get_cmdline_user_args():
+		await _prom_ride(galaxy)
+		get_tree().quit(0)
+		return
 	if "--scale-prom" in OS.get_cmdline_user_args():
 		await _prom_shot(galaxy)
 		get_tree().quit(0)
@@ -283,6 +287,73 @@ func _prom_shot(galaxy) -> void:
 			await _shot("prom", at + out * 90.0 + side * 40.0 + Vector3(0, 25, 0), c + top * rr, [[a, at, c]])
 			return
 	print("SCALE PROM none live")
+
+
+## Clip (vision v0.15, art's heat edge): the player's own ship, HUD on,
+## flies into a live prominence loop and burns inside it for a few seconds.
+## Not spectating: run with --write-movie and --scale-ride-secs=8.
+##   -- --offline --pirates=0 --bots=0 --seed=4 --scale-shots=/tmp/p --scale-prom-ride
+func _prom_ride(galaxy) -> void:
+	var secs := 8.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--scale-ride-secs="):
+			secs = float(a.trim_prefix("--scale-ride-secs="))
+	var me: int = arena.multiplayer.get_unique_id()
+	var ship = arena.ships.get(int(arena.crew.get(me, {}).get("ship", 0)))
+	if ship == null:
+		print("SCALE PROM RIDE no own ship (do not --spectate)")
+		return
+	for tries in 60:
+		if await _prom_ride_try(galaxy, ship, secs):
+			return
+		await get_tree().create_timer(1.0).timeout
+	print("SCALE PROM RIDE none live")
+
+
+func _prom_ride_try(galaxy, ship, secs: float) -> bool:
+	for sy in galaxy.data.systems:
+		var list: Array = galaxy.phenomena.stars(sy)
+		if list.is_empty() or str(list[0][1].kind) != "star":
+			continue
+		var c: Vector3 = list[0][0]
+		var rr: float = float(list[0][1].r)
+		var now: float = galaxy.phenomena.clock()
+		for lp in galaxy.phenomena.prominences(sy, now, 0):
+			var ps: Dictionary = galaxy.phenomena.prominence_state(lp)
+			if float(ps.life) < 0.6 or float(ps.form) < 0.9 or int(lp.fate) != 0 or float(lp.p) > 0.5 or float(lp.dur) < 14.0:
+				continue
+			var top: Vector3 = galaxy.phenomena.prominence_point(lp, ps, 0.5, now)
+			var w: float = galaxy.phenomena.prominence_width(lp, ps, 0.5)
+			var out: Vector3 = top.normalized()
+			var side: Vector3 = out.cross(Vector3.UP).normalized()
+			var goal: Vector3 = c + top * rr
+			# Come in from the side, level with the loop top, so the way out
+			# is the way we came (and back up away from the star).
+			var start: Vector3 = goal + side * (w * rr + 260.0)
+			print("SCALE PROM RIDE system %s star r %d m, tube r %d m, start %d m off" % [sy.name, int(rr), int(w * rr), int(w * rr + 260.0)])
+			ship.global_position = start
+			ship.look_at(goal, out)
+			var heading: Basis = ship.global_basis
+			var t0 := 0.0
+			var peak := 0.0
+			while t0 < secs:
+				await get_tree().physics_frame
+				t0 += get_physics_process_delta_time()
+				if not is_instance_valid(ship) or not ship.alive:
+					break
+				# Follow the live loop top (it moves): fly in at ~70 m/s, then
+				# hang inside it, nose on the tube, the way out behind us.
+				var n2: float = galaxy.phenomena.clock()
+				var ps2: Dictionary = galaxy.phenomena.prominence_state(lp)
+				var g2: Vector3 = c + galaxy.phenomena.prominence_point(lp, ps2, 0.5, n2) * rr
+				var to: Vector3 = g2 - ship.global_position
+				var want: Vector3 = to.normalized() * minf(90.0, to.length() * 3.0)
+				ship.velocity = want
+				ship.global_basis = heading   # steady nose: the clip judges the cue, not a tumble
+				peak = maxf(peak, Clarity.prominence_in)
+			print("SCALE PROM RIDE done, prominence_in peak %.2f" % peak)
+			return true
+	return false
 
 
 ## Clarity still (vision v0.15): arrival at a gate of the busiest system

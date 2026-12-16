@@ -78,6 +78,7 @@ func _slot(k: int) -> Array:
 func _process(_delta: float) -> void:
 	if sys.is_empty():
 		return
+	HeatEdge.tick(self)   # the in-a-prominence edge shimmer (Clarity.prominence_in)
 	var t := now()
 	var list := Phenomena.prominences(sys, t, index)
 	for k in list.size():
