@@ -10,7 +10,8 @@ NEW IN v0.16 (flight and keys)
 - Steering is a stick: drag the mouse and the ship turns that way; the pull
   eases off by itself, and moving the mouse back stops the turn. The small
   ring on screen shows how hard you pull.
-- One key, one job: SHIFT (hold) = cruise, SPACE = jump at a jump point.
+- Flight keys: SHIFT (hold) = cruise (in a fight: boost), SPACE = every jump
+  (tap at a jump point; hold anywhere = emergency jump).
   On foot: SPACE climbs a ladder up, C climbs down, F mans a station.
   All of them can be changed in the key settings.
 
@@ -21,7 +22,8 @@ NEW IN v0.15
   ships breaking up in a wave; tighter lock-on framing and a gun view (Z).
 - Fights are closer (about 2 ship lengths). Losing bots flee. New grapple hook
   and tractor beam (Wasp, Vanguard), flak, knockback, reactor blasts.
-- EMERGENCY JUMP (J): hold still 25 s, then you jump out of the system.
+- EMERGENCY JUMP (hold SPACE): anywhere, hold SPACE for a moment; 25 s later
+  you jump out of the system (a hit on the jump drive or a tractor stops it).
 - Spare ships wait in your base hangar. Lost parts cannot be rebuilt in the
   middle of a fight (20 s of calm first).
 - Galaxy finds: derelicts, caches and half ships to salvage; survey contracts.

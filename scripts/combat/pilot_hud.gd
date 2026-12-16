@@ -286,6 +286,7 @@ var _jump_why := ""
 var _jump_at := -10.0
 
 var _shift_flash := -10.0
+var _ejump_why := ""
 
 
 func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
@@ -330,13 +331,28 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 		if now - _jump_at > 0.5:
 			_jump_at = now
 			_jump_why = arena.jump_allowed(ship) if arena.has_method("jump_allowed") else ""
+			var g = arena.get("galaxy")
+			_ejump_why = g.emergency_allowed(ship) if g.has_method("emergency_allowed") else "no emergency jumps here"
+			if _ejump_why == "":
+				_ejump_why = ShipSystems.can_jump_size(ship)
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif _jump_why == "":
 			whites.append([space, "JUMP to the next system"])
 		else:
-			greys.append([space, "no jump here: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
+			# Away from a jump point SPACE held = emergency jump; say why not
+			# when that is refused too.
+			if _ejump_why == "":
+				whites.append([space + " hold", "emergency jump (%d s, can be stopped)" % int(Defs.EMERGENCY_CHARGE)])
+			else:
+				greys.append([space, "no jump here: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
+	# Holding SPACE toward the emergency jump: a filling bar under the row.
+	var hf: float = controller.space_hold_frac()
+	if hf > 0.0:
+		var br := Rect2(cx - 90.0, y + 12.0, 180.0, 6.0)
+		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
+		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
 	if not whites.is_empty():
 		_keycaps(cx, y, whites, white)
 		y -= 28.0

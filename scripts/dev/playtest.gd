@@ -169,6 +169,8 @@ func _run() -> void:
 			await shift_spam()
 		"shift_boost":
 			await shift_boost()
+		"space_hold":
+			await space_hold()
 		"stick_clip":
 			var cap := func(n: int):
 				for i in n:
@@ -723,6 +725,48 @@ func stick_test() -> void:
 	var back: float = ctl().stick.length()
 	await wait(2.0)
 	report("stick_back", {"out": snappedf(out, 0.02), "after_return": snappedf(back, 0.02), "turn_rate_after_2s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1), "pass": back < 0.05 and out > 0.3})
+
+
+## Guard test (all jumps on SPACE): a tap away from a jump point starts
+## nothing; holding SPACE starts the emergency jump; a tap cancels it.
+func space_hold() -> void:
+	var s = ship()
+	var sk: Key = Keybinds.key("jump")
+	var why_jump: String = arena.jump_allowed(s) if arena.has_method("jump_allowed") else "?"
+	var g = arena.get("galaxy")
+	var why_e: String = g.emergency_allowed(s) if g else "no galaxy"
+	# Spawn may sit in a star's well: step out along "up" until allowed,
+	# so the hold path is really exercised.
+	var lift := 0
+	while g and why_e.begins_with("Too deep") and lift < 40:
+		lift += 1
+		s.global_position += Vector3.UP * 5000.0
+		s.velocity = Vector3.ZERO
+		why_e = g.emergency_allowed(s)
+	await wait(0.5)
+	why_jump = arena.jump_allowed(s) if arena.has_method("jump_allowed") else "?"
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(0.5)
+	var tap_charge: float = s.jump_charge
+	await shot("space_line")
+	key(sk, true)
+	await wait(1.2)
+	key(sk, false)
+	await wait(0.3)
+	await shot("emergency_charging")
+	await wait(0.5)
+	var held_charge: float = s.jump_charge
+	var emergency: bool = s.has_meta("jump_emergency")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(0.5)
+	var after_cancel: float = s.jump_charge
+	report("space_hold", {"jump_allowed": why_jump, "emergency_allowed": why_e, "tap_charge": tap_charge, "held_charge": snappedf(held_charge, 0.001), "emergency": emergency,
+		"after_tap_cancel": after_cancel, "note": s.jump_note,
+		"pass": (why_jump == "" or tap_charge == 0.0) and (why_e != "" or (held_charge > 0.0 and emergency)) and after_cancel == 0.0})
 
 
 ## Guard test (v0.15 one key): in a fight (any arena without a galaxy)

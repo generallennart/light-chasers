@@ -30,7 +30,14 @@ var _walk_ship := 0
 ## Volleys: each click adds one; the host fires every charged gun of your seat.
 var _volley := 0
 var _jump_presses := 0    # jump-key presses at the helm (jump drive)
-var _ejump_presses := 0   # emergency-jump key presses at the helm (disengage)
+var _ejump_presses := 0   # emergency jumps asked for (SPACE held, disengage)
+## All jumps on SPACE (vision, provisional knob): a tap jumps (or cancels a
+## charge), holding SPACE_HOLD s away from a jump point starts the emergency
+## jump (in arenas without a galaxy: the same short hop).
+static var SPACE_HOLD := 0.6
+var _space_down_at := -1.0
+var _space_held := 0.0   # seconds held, counted per frame (max 0.1 s a frame: a hitch never turns a tap into a hold)
+var _space_hold_fired := false
 var _det_hold := 0.0      # seconds K held at the helm
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
@@ -647,9 +654,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				_set_heading_from(sh)
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
 	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
-		_jump_presses += 1
-	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == Keybinds.key("emergency_jump") and _my().get("seat", "") == "helm":
-		_ejump_presses += 1
+		var jsh = arena.ships.get(_my().get("ship", 0))
+		if jsh and jsh.jump_charge > 0.0:
+			_jump_presses += 1   # a tap cancels a running charge
+			_space_down_at = -1.0
+		else:
+			_space_down_at = Time.get_ticks_msec() / 1000.0
+			_space_held = 0.0
+			_space_hold_fired = false
+	elif event is InputEventKey and not event.pressed and event.physical_keycode == Keybinds.key("jump") and _space_down_at >= 0.0:
+		if not _space_hold_fired:
+			_jump_presses += 1   # tap: the normal jump
+		_space_down_at = -1.0
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
 		_call("cycle_cp_mode")
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -1017,6 +1033,14 @@ func _physics_process(delta: float) -> void:
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
 		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.
+		if _space_down_at >= 0.0:
+			_space_held += minf(delta, 0.1)
+		if _space_down_at >= 0.0 and not _space_hold_fired and space_hold_frac() >= 1.0:
+			_space_hold_fired = true
+			if arena.get("galaxy") != null:
+				_ejump_presses += 1
+			else:
+				_jump_presses += 1
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
@@ -1280,6 +1304,13 @@ func key_down(k: int) -> bool:
 
 
 ## A key event for a rebindable crew action (Keybinds, physical keys).
+## 0..1 while SPACE is held toward an emergency jump (HUD fill), else 0.
+func space_hold_frac() -> float:
+	if _space_down_at < 0.0 or _space_hold_fired:
+		return 0.0
+	return clampf(_space_held / SPACE_HOLD, 0.0, 1.0)
+
+
 static func _is_key(event: InputEvent, action: String) -> bool:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return false
@@ -1989,7 +2020,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists.
 		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
-			out.append("%s: emergency jump out (%d s, toward the gate you face)" % [Keybinds.label("emergency_jump"), int(Defs.EMERGENCY_CHARGE)])
+			out.append("%s hold: emergency jump out (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
 	var has_tractor := false
@@ -2460,6 +2491,23 @@ func _publish_hud_blocks() -> void:
 			tw = maxf(tw, nf.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x)
 		var th := nf.get_height(nfs) * lines.size()
 		out.append(Rect2(nr.position.x + (nr.size.x - tw) / 2.0 - 12.0, nr.position.y - 6.0, tw + 24.0, th + 12.0))
+	# The helm status lines (jump charging, cruise, "SPACE: fly to a jump
+	# point"): the pilot's SHIFT/SPACE key row moves up out of them.
+	if _volley_label and _volley_label.is_visible_in_tree() and _volley_label.text.strip_edges() != "":
+		var vf: Font = _volley_label.get_theme_font("font")
+		var vfs: int = _volley_label.get_theme_font_size("font_size")
+		var vr := _volley_label.get_global_rect()
+		var vlines := _volley_label.text.strip_edges().split("\n")
+		var vw := 0.0
+		for ln in vlines:
+			vw = maxf(vw, vf.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x)
+		var vh := vf.get_height(vfs) * _volley_label.get_line_count()
+		var vy := vr.position.y
+		if _volley_label.vertical_alignment == VERTICAL_ALIGNMENT_BOTTOM:
+			vy = vr.end.y - vh
+		elif _volley_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER:
+			vy = vr.position.y + (vr.size.y - vh) / 2.0
+		out.append(Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0))
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.

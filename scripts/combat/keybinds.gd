@@ -20,9 +20,8 @@ const ACTIONS := [
 	["ladder_up", "Climb ladder up (outside: fly up)", KEY_SPACE],
 	["ladder_down", "Climb ladder down", KEY_C],
 	["cruise", "Helm: cruise (hold) - fast travel inside a system", KEY_SHIFT],
-	["jump", "Helm: jump to the next system at a jump point (again: cancel)", KEY_SPACE],
+	["jump", "Helm: tap = jump at a jump point, hold = emergency jump anywhere (again: cancel)", KEY_SPACE],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
-	["emergency_jump", "Helm: emergency jump out of a fight, toward the gate you face (again: cancel)", KEY_J],
 ]
 
 static var _map: Dictionary = {}
@@ -45,6 +44,8 @@ static func _ensure() -> void:
 	# old saved files still say so, so give the ladder its new default.
 	if _map.get("ladder_up", 0) == _map.get("man", -1):
 		_map["ladder_up"] = KEY_SPACE
+	# The emergency jump moved from J to holding the jump key (one key for
+	# every jump); an old saved "emergency_jump" entry is simply ignored.
 
 
 ## Physical keycode of an action.
