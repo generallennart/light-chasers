@@ -58,6 +58,15 @@ func _ready() -> void:
 	_air_layer.add_child(_air_rect)
 	_air_layer.visible = false
 	add_child(_air_layer)
+	# Deck card (vision r3): the full plan of the deck you peek at, over the
+	# ship card corner while a peek key is held.
+	var dl := CanvasLayer.new()
+	dl.layer = 10
+	var dc: Control = preload("res://scripts/interior/deck_card.gd").new()
+	dc.controller = controller
+	dc.arena = arena
+	dl.add_child(dc)
+	add_child(dl)
 
 
 func _process(delta: float) -> void:
@@ -248,6 +257,8 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 		return p.y
 	var mine := ShipInterior.tile_of(controller._walk_pos).y
 	var peek: int = ship.interior.peek_target() if ship.interior and ship.interior.has_method("peek_target") else -999
+	if peek != -999:
+		return p.y   # peeking: the big deck card (deck_card.gd) carries the stack
 	var trouble := {}
 	for t: Vector3i in ship.fires:
 		trouble[t.y] = "fire"

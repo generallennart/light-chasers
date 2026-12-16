@@ -884,7 +884,7 @@ var _peek_deck := -999
 var _peek_dir := -1
 var _shown_to := 99
 var _plan: Node3D
-var _plan_dyn: Node3D
+var _plan_dyn: Node3D   # the room label (Label3D)
 var _plan_mat: StandardMaterial3D
 
 
@@ -934,57 +934,16 @@ func _plan_material(col: Color) -> StandardMaterial3D:
 
 
 func _build_plan(own: int, other: int) -> Node3D:
+	# Vision r3: the whole-deck plan lives on the enlarged ship card
+	# (DeckCard). The 3D view keeps only what you act on: the ladders that
+	# join the two decks (brightest, arrow up or down) and one light label
+	# naming the room straight above/below you.
 	var root := Node3D.new()
 	root.name = "DeckPlan"
 	var y := floor_y(own) + 0.035
-	_plan_mat = _plan_material(PLAN_COL)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var layout := tiles(ship)
-	var h := TILE / 2.0
-	# A dark blueprint sheet under the plan so its lines read over your deck.
-	var sheet := SurfaceTool.new()
-	sheet.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for t: Vector3i in layout:
-		if t.y != other or not walkable(ship, t):
-			continue
-		var c := tile_center(t)
-		var o := Vector3(c.x, y - 0.01, c.z)
-		_quad(sheet, o + Vector3(-h, 0, -h), o + Vector3(h, 0, -h), o + Vector3(h, 0, h), o + Vector3(-h, 0, h))
-		for d: Vector3i in FLAT:
-			if walkable(ship, t + d) and connected(ship, t, t + d):
-				continue   # same room or a door: a gap in the outline
-			# Edge strip on the inside of the tile's edge.
-			var along := Vector3(absf(d.z), 0, absf(d.x)) * h
-			var mid := Vector3(c.x, y, c.z) + Vector3(d.x, 0, d.z) * (h - PLAN_LINE / 2.0)
-			var w := Vector3(absf(d.x), 0, absf(d.z)) * (PLAN_LINE / 2.0)
-			_quad(st, mid - along - w, mid + along - w, mid + along + w, mid - along + w)
-	var sheet_mi := MeshInstance3D.new()
-	sheet_mi.mesh = sheet.commit()
-	var sm := _plan_material(PLAN_SHEET)
-	sm.render_priority = 1
-	sm.no_depth_test = false   # the sheet lies on your floor, under machines and crew
-	sheet_mi.material_override = sm
-	root.add_child(sheet_mi)
-	var lines := MeshInstance3D.new()
-	lines.mesh = st.commit()
-	lines.material_override = _plan_mat
-	root.add_child(lines)
-	# The system symbol of each room on that deck, in the same plain tone.
-	for i in ship.types.size():
-		if ship.cells[i].y != other or is_structure(ship.types[i]) or (ship.ghost[i] if "ghost" in ship else false):
-			continue
-		var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
-		var g := RoomArt._flat_sprite(RoomArt.tex("icon_" + RoomArt.icon_name(ship.types[i])), 1.0)
-		g.modulate = Color(PLAN_COL, 0.75)
-		g.position = Vector3(mid.x, y + 0.01, mid.z)
-		g.no_depth_test = true
-		g.render_priority = 3
-		root.add_child(g)
-	# Ladders joining the two decks: the brightest thing, arrow up or down.
 	var lo := mini(own, other)
 	var lad := _plan_material(PLAN_LADDER_COL)
-	for t: Vector3i in layout:
+	for t: Vector3i in tiles(ship):
 		if t.y != lo or not has_ladder(ship, t, 1):
 			continue
 		var sp := _ladder_spot(t)
@@ -1004,9 +963,18 @@ func _build_plan(own: int, other: int) -> Node3D:
 		arrow.position = p + Vector3(0, 0.9, 0)
 		arrow.name = "LadderArrow"
 		root.add_child(arrow)
-	_plan_dyn = Node3D.new()
-	_plan_dyn.name = "Live"
-	root.add_child(_plan_dyn)
+	var label := Label3D.new()
+	label.name = "Above"
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 24
+	label.pixel_size = 0.006
+	label.outline_size = 8
+	label.outline_modulate = Color(0, 0, 0, 0.85)
+	label.modulate = Color(PLAN_COL, 0.8)
+	label.no_depth_test = true
+	label.render_priority = 4
+	root.add_child(label)
+	_plan_dyn = label
 	return root
 
 
@@ -1030,51 +998,34 @@ static func _arrow_mesh(up: bool) -> Mesh:
 	return st.commit()
 
 
-## Crew dots and fire/breach marks of the deck being looked at (every frame).
+## Pulse the ladder pads; keep the room label over your head (every frame).
 func _update_plan(now: float) -> void:
-	if _plan == null or _plan_dyn == null:
+	if _plan == null:
 		return
-	var other := peek_target()
-	var y := floor_y(_peek_deck) + 0.05
-	for ch in _plan_dyn.get_children():
-		ch.queue_free()
 	var pulse := 0.75 + 0.25 * sin(now * 5.0)
 	for ch in _plan.get_children():
 		if ch.name.begins_with("Ladder"):
 			(ch as Node3D).scale = Vector3.ONE * (0.9 + 0.12 * pulse)
 			if ch.name.begins_with("LadderArrow"):
 				(ch as Node3D).rotation.y = now * 1.2
-	var marks := []
-	for t: Vector3i in ship.fires:
-		if t.y == other:
-			marks.append([t, "icon_flame"])
-	for t: Vector3i in ship.breaches:
-		if t.y == other:
-			marks.append([t, "icon_crack"])
-	for m in marks:
-		var c := tile_center(m[0])
-		var sp := RoomArt._flat_sprite(RoomArt.tex(m[1]), 0.9)
-		sp.modulate = Color(1, 1, 1, pulse)
-		sp.position = Vector3(c.x + TILE * 0.25, y + 0.02, c.z + TILE * 0.25)
-		sp.render_priority = 4
-		sp.no_depth_test = true
-		_plan_dyn.add_child(sp)
-	var arena := ship.get_parent()
-	if arena == null or not "avatar_pos" in arena:
+	var label := _plan_dyn as Label3D
+	var ar := _arena()
+	var ctl: Node = ar.get("controller") if ar else null
+	var me: Variant = ctl._walk_pos if ctl and is_instance_valid(ctl) and ctl.my().get("walk", 0) == ship.ship_id else null
+	if label == null or me == null:
 		return
-	for peer in arena.avatar_pos:
-		var ap: Array = arena.avatar_pos[peer]
-		if int(ap[0]) != ship.ship_id:
-			continue
-		var lp: Vector3 = ap[1]
-		if tile_of(lp).y != other:
-			continue
-		var dot := RoomArt._flat_sprite(RoomArt.tex("disc"), 0.55)
-		dot.modulate = Color(1, 1, 1, 0.95)
-		dot.position = Vector3(lp.x, y + 0.03, lp.z)
-		dot.render_priority = 4
-		dot.no_depth_test = true
-		_plan_dyn.add_child(dot)
+	var mp: Vector3 = me
+	var t := tile_of(mp)
+	var other := peek_target()
+	var r := deck_range(ship)
+	var above := Vector3i(t.x, other, t.z)
+	var what := "open space"
+	var col: Array = tiles(ship).get(above, [])
+	if not col.is_empty():
+		var ty: String = ship.types[col[0]]
+		what = "hull" if is_structure(ty) else room_here(ship, tile_center(above))
+	label.text = "DECK %d: %s %s" % [other - r.x + 1, what, "above" if other > _peek_deck else "below"]
+	label.position = Vector3(mp.x, floor_y(_peek_deck) + 2.35, mp.z)
 
 
 func show_up_to(deck: int) -> void:
@@ -1666,6 +1617,14 @@ static func air_badge(a: float) -> String:
 	if a >= 25.0:
 		return "icon_o2_2"
 	return "icon_o2_1" if a >= 5.0 else "icon_o2_0"
+
+
+## The arena that owns this ship (ships hang under its "Ships" node).
+func _arena() -> Node:
+	var n := ship.get_parent()
+	while n != null and not ("crew" in n):
+		n = n.get_parent()
+	return n
 
 
 func _crew() -> Dictionary:
