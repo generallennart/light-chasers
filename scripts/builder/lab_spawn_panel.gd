@@ -369,15 +369,7 @@ func _spawn_at(p: Vector3) -> void:
 
 
 func _spawn_one(n: String, at: Vector3, yaw: float) -> int:
-	if arena.has_method("lab_spawn"):
-		return int(arena.lab_spawn(n, team, crew, at, yaw))
-	# Until the arena's lab_spawn lands: a plain ship on a side, no crew.
-	var my_team := 0
-	var me := _my_ship()
-	if me:
-		my_team = me.team
-	var t := my_team if team == "mine" else (1 - my_team if team == "enemy" else 9)
-	return int(arena.spawn_design(t, n, at, yaw, 0, DesignLib.get_design(n)))
+	return int(arena.lab_spawn(n, team, crew, at, yaw))
 
 
 func _remove_all() -> void:

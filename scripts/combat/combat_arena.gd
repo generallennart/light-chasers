@@ -408,7 +408,11 @@ func lab_spawn(design: String, side: String, crew_mode: String, pos: Vector3, ya
 		t = (mine + 1) % maxi(2, team_count())
 	elif side == "nobody":
 		t = LAB_NOBODY_TEAM
-	var id := spawn_design(t, design, pos, yaw, 0, DesignLib.get_design(design))
+	# Same system as the host who placed it (space-local: never read from pos).
+	var me_c: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	var here = ships.get(int(me_c.get("ship", 0)) if int(me_c.get("ship", 0)) != 0 else int(me_c.get("walk", 0)))
+	var sys: int = int(here.get("system")) if here != null and here.get("system") != null else -1
+	var id := spawn_design(t, design, pos, yaw, 0, DesignLib.get_design(design), sys)
 	var s = ships.get(id)
 	if s:
 		s.set_meta("lab_crew", crew_mode if crew_mode in ["empty", "idle", "hostile"] else "empty")
