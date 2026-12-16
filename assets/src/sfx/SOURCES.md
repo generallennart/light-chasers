@@ -192,3 +192,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [335891](https://freesound.org/s/335891/) | Yoyodaman234 | Bamboo Creaking in Wind | wood creak |
 | [397620](https://freesound.org/s/397620/) | laft2k | Wood Creaking.wav | wood creak |
 | [234550](https://freesound.org/s/234550/) | Electroviolence | Bonfire 2 | fire |
+| [829068](https://freesound.org/s/829068/) | JSK_Productions | Afterburner (Close, Screamer, Quick Onset) | boost |
+| [413312](https://freesound.org/s/413312/) | TiesWijnen | Afterburner | boost |
+| [260555](https://freesound.org/s/260555/) | LookIMadeAThing | Basic Fire Whoosh 2 | boost |
+| [453408](https://freesound.org/s/453408/) | kyles | blowtorch light and run flame good detail on off2 | boost |
+| [613135](https://freesound.org/s/613135/) | martian | metal contraction rattle click (car engine cooling) | boost rest |

@@ -446,3 +446,18 @@ out("sp_infall_pressure", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, du
 out("sp_infall_whine", [[L(S("METLFric_Metal Squeal 02"), start=0.3, dur=5.0, pitch=1.4, gain=-3, **BED), L(S("Signpost,Distinct clanking"), start=10.0, dur=5.5, hp=600, gain=-6, **BED),
         L(S("Bowed Alien Metals 02"), start=0.5, dur=5.5, pitch=0.45, gain=-11, **BED), L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.0, at=1.2, gain=-8, fin=0.4, fout=1.0)]], loop=True, tilt=(0.6, 0.6))
 out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("strong_hurricane blast 3"), start=40.0, dur=4.0, rev=True, hp=250, gain=0, fin=1.0, fout=0.03)]], tilt=(0.6, 0.8))
+# ---- Boost (v0.15 fight boost; vision 2026-12-16) -------------------------------------------
+# Burst when Shift kicks in: a fire-whoosh / torch-light ignition, then a real afterburner roar that
+# falls away (Freesound CC0: 829068 close afterburner, 413312 afterburner, 260555 fire whoosh, 453408 blowtorch light).
+out("boost_burst", [
+    [L(F("b", 260555), dur=0.9, gain=-3, hp=120, fout=0.5, snap=True), L(F("b", 829068), start=1.6, dur=2.6, pitch=p, hp=90, gain=0, fin=0.03, fout=1.5)]
+    for p in (1.0, 0.92)] + [
+    [L(F("b", 453408), start=3.6, dur=0.55, gain=-4, hp=200, fout=0.3), L(F("b", 413312), at=0.04, dur=2.6, pitch=0.9, hp=90, lp=7000, gain=0, fin=0.04, fout=1.3)]],
+    tilt=(0.4, 0.5))
+# Resting boosters: a hot nozzle cooling off - sparse dry metal ticks (real car engine cooling, 613135) over a faint pilot flame.
+TICKS = (0.66, 1.75, 1.98, 2.12, 0.85, 0.39)
+out("boost_rest_loop", [[L(F("b", 453408), start=12.0, dur=6.5, hp=150, lp=1600, gain=-16, **BED)]
+    + [L(F("b", 613135), start=TICKS[k % 6] - 0.01, at=at, dur=0.06, hp=1500, gain=g, fout=0.03) for k, (at, g) in enumerate(((0.3, -2), (1.15, -5), (1.5, 0), (2.7, -4), (3.4, -1), (4.65, -6), (5.2, -2), (5.9, -4)))]],
+    loop=True, tilt=(0.5, 0.6))
+# Boosters ready again: the torch catching (453408), short and soft.
+out("boost_ready", [[L(F("b", 453408), start=3.62, dur=0.7, hp=180, fout=0.45, snap=True)]], tilt=(0.5, 0.6))

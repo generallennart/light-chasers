@@ -1958,6 +1958,7 @@ func _physics_process(delta: float) -> void:
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
 	_ship_alerts()
+	_boost_sounds()
 	_update_avatars()
 	_update_eva_nodes()
 	if not multiplayer.is_server():
@@ -3038,6 +3039,37 @@ func _ship_alerts() -> void:
 		Sfx.alert("low_energy")
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
+
+
+## Sound: the fight boost (synced boosting / boost_rest), on every ship you
+## can hear: a burst as Shift kicks in, cooling ticks while its boosters
+## rest (fading as they recharge), a soft relight when they are ready.
+func _boost_sounds() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var now := Time.get_ticks_msec()
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s) or not s.alive:
+			continue
+		var on: bool = s.boosting
+		if on and not bool(s.get_meta("snd_boost", false)) and now - int(s.get_meta("snd_boost_ms", -10000)) > 600:
+			Sfx.play("boost_burst", s.global_position, 0.0, 0.05, s)
+			s.set_meta("snd_boost_ms", now)
+		s.set_meta("snd_boost", on)
+		var rest: float = s.boost_rest
+		var lp = s.get_meta("snd_rest") if s.has_meta("snd_rest") else null
+		if rest > 0.0:
+			if lp == null or not is_instance_valid(lp):
+				lp = Sfx.loop("boost_rest_loop", s)
+				s.set_meta("snd_rest", lp)
+			if lp:
+				lp.volume_db = float(Sfx.MIX["boost_rest_loop"][0]) + linear_to_db(lerpf(0.3, 1.0, rest))
+		elif lp != null:
+			if is_instance_valid(lp):
+				lp.queue_free()
+				Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
+			s.remove_meta("snd_rest")
 
 
 ## Sound: a blast near your own ship comes through the hull while you walk

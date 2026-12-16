@@ -48,6 +48,15 @@ func _ready() -> void:
 	_spawn(1, "Ranger", Vector3(60, 400, -900), PI)
 	_occupy(_ship, "helm")
 	await _frames(3)
+	if _mode() == "sound":
+		# Sound check: burst, boosters resting (cooling ticks fade), ready relight, burst again.
+		await _phase("plain thrust", {"move": Vector3(0, 0, -1)}, 2.0)
+		await _phase("SHIFT: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
+		await _phase("boosters resting", {"move": Vector3(0, 0, -1)}, 11.5)
+		await _phase("SHIFT: BOOST again", {"move": Vector3(0, 0, -1), "boost": true}, 3.5)
+		print("BOOST CLIP DONE")
+		get_tree().quit(0)
+		return
 	await _phase("Lancer: plain thrust", {"move": Vector3(0, 0, -1)}, 3.0)
 	await _phase("SHIFT held: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
 	await _phase("Shift let go: boosters rest", {"move": Vector3(0, 0, -1)}, 2.0)

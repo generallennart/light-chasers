@@ -92,5 +92,8 @@
  "sp_infall_whine": -18,
  "sp_warn_rise": -14,
  "sp_pulsar_tick": -12,
- "sp_jet_knot": -16
+ "sp_jet_knot": -16,
+ "boost_burst": -15.0,
+ "boost_rest_loop": -26.0,
+ "boost_ready": -21.0
 }
