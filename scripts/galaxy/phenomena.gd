@@ -545,7 +545,7 @@ func thrust_mult(ship: Node) -> float:
 	if "dilation" in t.effects and local.length() < dilation_reach(s):
 		m *= DILATION
 	for f in s.features:
-		if f.kind == "dust" and local.distance_to(f.pos) < f.radius:
+		if f.kind == "dust" and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
 			m *= DUST_THRUST
 			break
 	return m
@@ -570,7 +570,7 @@ func nebula_at(pos: Vector3) -> String:
 	var s: Dictionary = galaxy.system(galaxy.system_of(pos))
 	var local: Vector3 = pos - s.offset
 	for f in s.features:
-		if f.kind.begins_with("nebula_") and local.distance_to(f.pos) < f.radius:
+		if f.kind.begins_with("nebula_") and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
 			return f.kind
 	return ""
 
@@ -848,21 +848,20 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 	var fp := Gen.feature_pos(f, clock())
 	match f.kind:
 		"nebula_ion":
-			if local.distance_to(fp) < f.radius:
+			if CloudShape.inside(f, local - fp):
 				_drain_shields(ship, 20.0 * dt)
 		"dust":
-			if local.distance_to(fp) < f.radius and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
+			if CloudShape.inside(f, local - fp) and ship.velocity.length() > GRIT_SPEED and randf() < 0.3:
 				ship.set_meta("last_harm", "was sandblasted by dust at %d m/s" % roundi(ship.velocity.length()))
 				_hit_facing(ship, ship.global_position + ship.velocity, 1, (ship.velocity.length() - GRIT_SPEED) * 0.8)
 		"radiation", "radiation_belt":
-			var dd := local.distance_to(fp)
-			var inside: bool = dd < f.radius and (f.kind != "radiation_belt" or dd > float(f.get("inner", 0.0)))
+			var inside: bool = CloudShape.belt_inside(f, local - fp) if f.kind == "radiation_belt" else CloudShape.inside(f, local - fp)
 			if inside:
 				_drain_shields(ship, 10.0 * dt)
 				if ship.shield_hp <= 0.0:
 					_hurt_crew(ship, RADIATION_CREW * dt, "radiation")
 		"ion_storm":
-			if local.distance_to(fp) < f.radius:
+			if CloudShape.inside(f, local - fp):
 				var gap: float = ION_STORM_GAP / clampf(ship.radius / 12.0, 1.0, 3.0)
 				var tt: float = _storm_t.get(ship.ship_id, gap * randf()) - dt
 				if tt <= 0.0:
@@ -877,7 +876,7 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 			if along > 0.0 and along < f.tail and (rel - back * along).length() < 160.0:
 				_harvest(ship, {"volatiles_ore": 1.4}, 1.0 - along / f.tail)
 		"strangelet":
-			if local.distance_to(fp) < f.radius:
+			if CloudShape.inside(f, local - fp):
 				var v: Vector3 = ship.velocity
 				var from: Vector3 = ship.global_position + (v.normalized() if v.length() > 5.0 else Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)).normalized()) * 300.0
 				_strangelets(ship, from, 1.0, dt)

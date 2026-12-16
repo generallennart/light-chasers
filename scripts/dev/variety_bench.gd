@@ -743,6 +743,49 @@ func _run() -> void:
 			_gone(x)
 		_check("prominence_pass", tried > 0 and harmed == tried and dead * 4 >= tried * 3, "Mosquito flung through %d drawn strands at their farthest point (up to %.1f star radii out): %d harmed, %d destroyed" % [tried, far_r, harmed, dead])
 
+	# v0.15 guard (G: clouds "too perfectly spherical"): every cloud is lobed
+	# (points inside its bounding sphere fall outside it), and what it does
+	# follows the drawn lobes: a ship in a lobe is affected, one in a gap of
+	# the same sphere is not.
+	if _want("cloud_shape"):
+		var n_cloud := 0
+		var bad: Array = []
+		for f in sy.features:
+			if not CloudShape.is_cloud(f):
+				continue
+			n_cloud += 1
+			var lobes: Array = CloudShape.lobes(f)
+			var gaps := 0
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 11
+			for k in 400:
+				var p := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * float(f.radius) * 0.7
+				if p.length() < float(f.radius) * 0.7 and not CloudShape.inside(f, p):
+					gaps += 1
+			if lobes.size() < 5 or gaps < 40:
+				bad.append("%s lobes %d gaps %d/400" % [f.kind, lobes.size(), gaps])
+		if n_cloud > 0:
+			_check("cloud_shape", bad.is_empty(), "%d clouds, all lobed with gaps inside their bounding sphere%s" % [n_cloud, "" if bad.is_empty() else ": " + ", ".join(bad)])
+		# Effect follows the shape: nebulae hide by lobe, not by sphere.
+		for f in sy.features:
+			if not str(f.kind).begins_with("nebula_"):
+				continue
+			var fp: Vector3 = Gen.feature_pos(f, ph.clock())
+			var lb: Dictionary = CloudShape.lobes(f)[0]
+			var in_p: Vector3 = sy.offset + fp + (lb.c as Vector3)
+			var gap_p := Vector3.INF
+			var rng2 := RandomNumberGenerator.new()
+			rng2.seed = 5
+			for k in 400:
+				var p := Vector3(rng2.randf_range(-1, 1), rng2.randf_range(-1, 1), rng2.randf_range(-1, 1)) * float(f.radius) * 0.8
+				if p.length() < float(f.radius) * 0.8 and not CloudShape.inside(f, p):
+					gap_p = sy.offset + fp + p
+					break
+			if gap_p == Vector3.INF:
+				continue
+			_check("cloud_effect", ph.nebula_at(in_p) == f.kind and ph.nebula_at(gap_p) != f.kind, "%s: inside a lobe -> '%s', in a gap of the same sphere -> '%s'" % [f.kind, ph.nebula_at(in_p), ph.nebula_at(gap_p)])
+			break
+
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.
 	if _want("hazard_query") and not galaxy.hazard_volumes(sys).is_empty():
