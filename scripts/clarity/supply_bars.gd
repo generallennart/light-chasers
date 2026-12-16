@@ -77,6 +77,8 @@ static func rows_for(ship: Node) -> Array:
 			label = "THRUSTERS"
 		elif Defs.family(t) == "shield":
 			label = "SHIELDS"
+		elif Defs.family(t) == "booster":
+			label = "BOOSTERS"
 		var key := label + "/" + kind
 		if not groups.has(key):
 			groups[key] = [label, kind, []]

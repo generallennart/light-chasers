@@ -53,11 +53,15 @@ func _ready() -> void:
 	await _phase("Shift let go: boosters rest", {"move": Vector3(0, 0, -1)}, 2.0)
 	_hooker = _spawn(1, "Wasp", _ship.global_position + _ship.global_basis.z * 70.0 + Vector3(8, 0, 0), 0.0)
 	await _frames(3)
+	# Bite the hull part nearest the hooker, as a harpoon shot would.
 	var bite := 0
+	var best := INF
 	for i in _ship.types.size():
 		if Defs.family(_ship.types[i]) == "hull":
-			bite = i
-			break
+			var dd: float = (_ship.global_transform * _ship.cell_pos(i)).distance_to(_hooker.global_position)
+			if dd < best:
+				best = dd
+				bite = i
 	ShipSystems.hook_latch(_hooker, "", _ship, bite, arena)
 	await _phase("", {"move": Vector3(0, 0, -1), "boost": true}, 12.0)
 	print("BOOST CLIP DONE")
