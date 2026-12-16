@@ -326,6 +326,14 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 			out["plume_side"] = side
 		holder.add_child(plume)
 		out["plume"] = plume
+		holder.set_meta("part_type", type)
+	if fx and Defs.family(type) == "booster":
+		var bp := ThrusterPlume.new()
+		bp.team = team
+		bp.booster = true
+		bp.position = Vector3(0, 0, nat.z * 0.5 + 0.1)
+		holder.add_child(bp)
+		out["plume"] = bp
 	if ms.wreck:
 		var w := MeshInstance3D.new()
 		w.mesh = ms.wreck

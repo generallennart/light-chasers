@@ -29,6 +29,14 @@ const COL := {
 }
 var _tex := {}
 var _seated := false
+## Air in the room you stand in (walking only; 100 when seated).
+var _room_air := 100.0
+## The reason for low air is said once per episode (vision r1).
+var _air_said_until := 0.0
+var _air_armed := true
+var _air_reason := ""
+var _air_layer: CanvasLayer
+var _air_rect: ColorRect
 
 
 func _ready() -> void:
@@ -38,6 +46,27 @@ func _ready() -> void:
 	for k in ICONS:
 		if ResourceLoader.exists(ICONS[k]):
 			_tex[k] = load(ICONS[k])
+	# Low-air dimmer: a layer under the HUD that greys/darkens the world.
+	_air_layer = CanvasLayer.new()
+	_air_layer.layer = -5
+	_air_rect = ColorRect.new()
+	_air_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_air_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://assets/shaders/low_air.gdshader")
+	_air_rect.material = sm
+	_air_layer.add_child(_air_rect)
+	_air_layer.visible = false
+	add_child(_air_layer)
+	# Deck card (vision r3): the full plan of the deck you peek at, over the
+	# ship card corner while a peek key is held.
+	var dl := CanvasLayer.new()
+	dl.layer = 10
+	var dc: Control = preload("res://scripts/interior/deck_card.gd").new()
+	dc.controller = controller
+	dc.arena = arena
+	dl.add_child(dc)
+	add_child(dl)
 
 
 func _process(delta: float) -> void:
@@ -48,6 +77,15 @@ func _process(delta: float) -> void:
 	visible = (_seated or (me.get("walk", 0) != 0 and not info.is_empty() and Clarity.compact())) and not Clarity.map_open
 	if visible:
 		queue_redraw()
+	var walking := visible and not _seated
+	if not walking:
+		_room_air = 100.0
+	var dk := ShipInterior.air_dark(_room_air)
+	_air_layer.visible = dk > 0.0
+	if dk > 0.0:
+		var sm := _air_rect.material as ShaderMaterial
+		sm.set_shader_parameter("dark", dk)
+		sm.set_shader_parameter("breathe", (0.85 + 0.15 * sin(_t * 2.2)) if _room_air < ShipInterior.AIR_PULSE else 1.0)
 
 
 static func plural(n: int, one: String, many: String) -> String:
@@ -91,17 +129,39 @@ func _draw() -> void:
 	var stack := x + 190.0 + 168.0 > limit
 	var hp: float = info.get("hp", 100.0)
 	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
+	# Not beside the title: after the last bar on its row, never on the AIR
+	# label (tutorial review: "FAIRelp").
 	if not help_here:
-		_text(Vector2(x + 182.0, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
+		var hx := x + 182.0 if stack else x + 190.0 + 176.0
+		if hx + hw <= limit:
+			_text(Vector2(hx, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	var air: float = ship.oxygen / 100.0
 	if stack:
 		y += 20.0
 	_bar(Vector2(x if stack else x + 190.0, y), "AIR", air, Color("7fd0ff"), ship.oxygen < Hazards.O2_DANGER)
 	y += 26.0
+	var here_t := ShipInterior.tile_of(controller._walk_pos)
+	_room_air = float(ship.air.get(here_t, 100.0)) if info.friendly else 100.0
 	var cx := x
 	for c in _chips(ship):
 		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	# Why the air goes, once per episode: armed again once the room recovers.
+	if _room_air >= 60.0:
+		_air_armed = true
+	elif _room_air < 50.0 and _air_armed:
+		_air_armed = false
+		_air_reason = Hazards.air_reason(ship, here_t)
+		_air_said_until = _t + 9.0
+	if _t < _air_said_until and _air_reason != "":
+		var ry := y + 26.0 + 22.0
+		var a := clampf(_air_said_until - _t, 0.0, 1.0)
+		var rw := _font.get_string_size(_air_reason, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		draw_rect(Rect2(x - 4.0, ry - 17.0, rw + 12.0, 24.0), Color(0.02, 0.03, 0.06, 0.8 * a))
+		_text(Vector2(x + 2.0, ry), _air_reason, 15, Color(1, 1, 1, a))
+		cx = maxf(cx, x + rw + 12.0)
+		y += 26.0
 	# Room prompts and labels keep out of this corner.
+	y = _deck_stack(ship, Vector2(x, y + 32.0)) - 32.0
 	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
 	var acts: Array = info.get("acts", [])
@@ -127,6 +187,7 @@ func _draw() -> void:
 ## Seated (compact views): only the trouble chips, stacked above the supply
 ## strip on the left, with what to do about it.
 func _draw_seated() -> void:
+	_room_air = 100.0
 	var ship = arena.ships.get(controller.my().get("ship", 0))
 	if ship == null:
 		return
@@ -136,9 +197,19 @@ func _draw_seated() -> void:
 	var sb: Control = controller.supply_bars
 	var y: float = (sb.position.y if sb and sb.visible else controller.own_panel.position.y - 60.0) - 32.0
 	var x := 16.0
+	# Above the globe too when it sits in this corner (vision v15: the HOOKED
+	# chip lay on the globe).
+	var g: Control = controller.get("_globe")
+	if g and g.visible and g.get_global_rect().intersects(Rect2(x, y, 420.0, 26.0)):
+		y = minf(y, g.get_global_rect().position.y - 32.0)
+	var fixable := false
 	for c in chips:
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
-	_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
+		fixable = fixable or not c[0] in ["held", "holding"]
+	# Standing up fixes fires and broken parts, not a hook: a held pilot reads
+	# the big line instead ("break that part or out-pull the line").
+	if fixable:
+		_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
 
 
 func _chips(ship: Node) -> Array:
@@ -154,7 +225,9 @@ func _chips(ship: Node) -> Array:
 			broken += 1
 	if broken > 0:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
-	if ship.oxygen < Hazards.O2_DANGER:
+	if _room_air < ShipInterior.AIR_PULSE:
+		chips.append(["air", "LOW AIR %d%%" % roundi(_room_air)])
+	elif ship.oxygen < Hazards.O2_DANGER:
 		chips.append(["air", "LOW AIR"])
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
@@ -181,6 +254,66 @@ func _bar(p: Vector2, label: String, f: float, col: Color, low: bool) -> void:
 	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(f, 0.0, 1.0), r.size.y)), Color("f0e442") if low else col)
 	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
 	draw_rect(r, Color(1, 1, 1, (0.4 + 0.6 * pulse) if low else 0.5), false, 1.5 if low else 1.0)
+
+
+## Deck stack (vision r2; clarity may move it beside the ship card): one bar
+## per deck, top deck on top, yours lit, the one you peek at outlined, fire
+## and breach marks per deck. While a peek key is held and there is no deck
+## that way, says so. Returns the y below it.
+func _deck_stack(ship: Node, p: Vector2) -> float:
+	## The ship's decks as stacked plates, top deck on top, standing beside the
+	## ship card (which shows the deck you peek at): yours lit with YOU, the
+	## peeked one outlined with SEEING, fire/breach icons per deck. The words
+	## "DECK 2 of 3" sit in the card's title.
+	var r := ShipInterior.deck_range(ship)
+	var n := r.y - r.x + 1
+	if n <= 1:
+		return p.y
+	var mine := ShipInterior.tile_of(controller._walk_pos).y
+	var peek: int = ship.interior.peek_target() if ship.interior and ship.interior.has_method("peek_target") else -999
+	if peek != -999:
+		return p.y   # peeking: the big deck card (deck_card.gd) carries the stack
+	var trouble := {}
+	for t: Vector3i in ship.fires:
+		trouble[t.y] = "fire"
+	for t: Vector3i in ship.breaches:
+		if not trouble.has(t.y):
+			trouble[t.y] = "breach"
+	var card: Control = controller.own_panel
+	var at := p
+	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree()
+	if beside:
+		var cr := card.get_global_rect()
+		at = Vector2(cr.end.x + 8.0, cr.position.y + 6.0)
+	var w := 118.0
+	var h := 22.0
+	var box := Rect2(at - Vector2(4, 4), Vector2(w + 34.0, n * (h + 4.0) + 26.0))
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.78))
+	_text(at + Vector2(0, 12), "DECKS", 12, Color(1, 1, 1, 0.7))
+	var y := at.y + 18.0
+	for d in range(r.y, r.x - 1, -1):
+		var b := Rect2(Vector2(at.x, y), Vector2(w, h))
+		var lit := d == mine
+		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.9))
+		var words := "DECK %d" % (d - r.x + 1)
+		if lit:
+			words += "  YOU"
+		elif d == peek:
+			words += "  SHOWN"
+		if lit:
+			# Dark type on the lit plate: no outline (it smeared, vision v15).
+			draw_string(_font, b.position + Vector2(6, 16), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.05, 0.07, 0.1))
+		else:
+			_text(b.position + Vector2(6, 16), words, 12, Color(1, 1, 1, 0.9))
+		if d == peek:
+			draw_rect(b.grow(2.0), Color(1.0, 0.95, 0.55), false, 2.0)
+		if trouble.has(d) and _tex.has(trouble[d]):
+			draw_texture_rect(_tex[trouble[d]], Rect2(Vector2(at.x + w + 6.0, y + 2.0), Vector2(18, 18)), false, COL[trouble[d]])
+		y += h + 4.0
+	Clarity.add_block(box)
+	if beside:
+		return p.y   # nothing added under the chips
+	return y + 4.0
 
 
 ## A dark chip with the trouble's icon and words; returns its width.
@@ -215,6 +348,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	var x := clampf(cx - w / 2.0, lo + 8.0, maxf(lo + 8.0, hi - 8.0 - w))
 	var bg := Rect2(x - 8.0, y - 20.0, kw + 8.0 + lw + 16.0, 28.0)
 	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.7))
+	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
 	if key != "":
 		var r := Rect2(x, y - 17.0, kw, 22.0)

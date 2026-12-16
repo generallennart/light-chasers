@@ -27,7 +27,7 @@ const FRAME_S := {
 
 const FRAME_M := {
 	"name": "Frame M", "category": "Frame", "size": "M",
-	"note": "Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a clone bay. Job: learn crewing together. Weakness: no specialty, average at everything.",
+	"note": "Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a clone bay. Job: learn crewing together. Weakness: no specialty, average at everything. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-1": "front"},
 	"layers": {
 		1: [
@@ -61,7 +61,7 @@ const FRAME_M := {
 
 const FRAME_L := {
 	"name": "Frame L", "category": "Frame", "size": "L",
-	"note": "Adaptable crew frigate for three: bridge, side shields, cannon turrets on top and broadside cannons. Job: holds a line. Weakness: slow to turn.",
+	"note": "Adaptable crew frigate for three: bridge, side shields, cannon turrets on top and broadside cannons. Job: holds a line. Weakness: slow to turn. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "-6,0,1": "left", "2,1,-3": "front", "5,0,1": "right"},
 	"layers": {
 		1: [
@@ -145,7 +145,7 @@ const RANGER := {
 
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
-	"note": "Allrounder frigate for four: bridge, a front shield, every weapon type and a tractor beam on top. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump. Weakness: flanks and stern are bare.",
+	"note": "Allrounder frigate for four: bridge, a front shield, every weapon type and a tractor beam on top. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump. Weakness: flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,-1,1": "back", "-3,1,-4": "front", "0,1,0": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
@@ -324,7 +324,7 @@ const PATHFINDER := {
 
 const WATCHTOWER := {
 	"name": "Watchtower", "category": "Scouting", "size": "L",
-	"note": "Crew scout for three: deep scanner and scanner, long-range rockets, side shields. Job: sees the fight first. Weakness: light guns up close.",
+	"note": "Crew scout for three: deep scanner and scanner, long-range rockets, side shields. Job: sees the fight first. Weakness: light guns up close. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-2,1,2": "left", "-6,1,-1": "front", "2,1,2": "right", "5,1,-1": "front"},
 	"layers": {
 		1: [
@@ -377,7 +377,7 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "M",
-	"note": "Defensive corvette for a pilot and a gunner: shields front and sides, armour, a cannon turret. Job: hold a point. Weakness: slow, modest damage, and an open stern.",
+	"note": "Defensive corvette for a pilot and a gunner: shields front and sides, armour, a cannon turret. Job: hold a point. Weakness: slow, modest damage, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
@@ -409,7 +409,7 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns, and the stern has no shield.",
+	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns, and the stern has no shield. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-2,1,3": "left", "-5,1,-1": "front", "2,1,3": "right", "3,1,-1": "front"},
 	"layers": {
 		1: [
@@ -478,7 +478,7 @@ const DART := {
 
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
-	"note": "Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Weakness: rockets run dry, thin sides.",
+	"note": "Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, thin sides. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
 			". . TbLp^fLpTb. . ",
@@ -488,15 +488,15 @@ const LANCER := {
 			"~ h h + + h i h # ",
 			"TrR + + + h QaQaTl",
 			"+ + + h h h QaQa+ ",
-			". T h h h h h T . ",
-			". + . . J . . + . ",
+			". T ) h h h ) T . ",
+			". + + . J . + + . ",
 		],
 	},
 }
 
 const RAVAGER := {
 	"name": "Ravager", "category": "Offensive", "size": "L",
-	"note": "Offensive frigate for three: guns everywhere, one light front shield. Job: kills frigates. Weakness: thin armour, no side shields, everything points forward.",
+	"note": "Offensive frigate for three: guns everywhere, one light front shield. Job: kills frigates. Weakness: thin armour, no side shields, everything points forward. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-2,1,-3": "front", "-5,1,0": "front", "2,1,-3": "front", "3,1,0": "front"},
 	"layers": {
 		1: [
@@ -545,7 +545,7 @@ const NEEDLE := {
 
 const WASP := {
 	"name": "Wasp", "category": "Boarding", "size": "M",
-	"note": "Boarding chaser corvette: two pods, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then put two boarders on it. Weakness: weak once the pods are gone.",
+	"note": "Boarding chaser corvette: two pods, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then put two boarders on it. Two boosters (Shift in a fight) run fleeing ships down. Weakness: weak once the pods are gone. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"0,-1,-3": "front", "0,1,-1": "front"},
 	"layers": {
 		1: [
@@ -567,8 +567,8 @@ const WASP := {
 			"TrR + h h h B h Tl",
 			"+ + + h QaQa+ h + ",
 			"~ h h h QaQah h # ",
-			". T . j + . . T . ",
-			". + . + + . . + . ",
+			". T ) j + . ) T . ",
+			". + + + + . + + . ",
 		],
 		-1: [
 			". . . . . . . . . ",
@@ -586,7 +586,7 @@ const WASP := {
 
 const SIEGE_BARGE := {
 	"name": "Siege Barge", "category": "Boarding", "size": "L",
-	"note": "Boarding carrier for three: six pod bays, two clone bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: weak guns.",
+	"note": "Boarding carrier for three: six pod bays, two clone bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: weak guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-3,1,3": "left", "-5,1,-2": "left", "3,1,3": "right", "4,1,-2": "right"},
 	"layers": {
 		1: [
@@ -624,7 +624,7 @@ const SIEGE_BARGE := {
 
 const BEACON := {
 	"name": "Beacon", "category": "Behemoth", "size": "S",
-	"note": "Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow.",
+	"note": "Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-6,-1,-3": "left", "-6,-1,2": "back", "-6,1,-4": "front", "-6,1,1": "left", "4,1,-4": "front", "5,-1,-3": "right", "5,-1,2": "back", "5,1,1": "right"},
 	"layers": {
 		1: [
@@ -686,7 +686,7 @@ const BEACON := {
 
 const LIGHTHOUSE := {
 	"name": "Lighthouse", "category": "Behemoth", "size": "L",
-	"note": "Bible-size Behemoth (value about 10,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Slow.",
+	"note": "Bible-size Behemoth (value about 10,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Slow. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-7,-1,-3": "left", "-7,1,-13": "front", "-7,1,-5": "left", "5,1,-5": "right", "6,1,-13": "front", "7,-1,-3": "right"},
 	"layers": {
 		1: [
@@ -968,7 +968,7 @@ const OUTPOST := {
 
 const ANVIL := {
 	"name": "Anvil", "category": "Test", "size": "M",
-	"note": "Big-part test ship: big reactor, big shield, big thrusters.",
+	"note": "Big-part test ship: big reactor, big shield, big thrusters. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "4,1,-3": "front"},
 	"layers": {
 		1: [

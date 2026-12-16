@@ -86,7 +86,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"l": "laser_lite", "w": "laser_m", "x": "laser_l", "c": "cannon_lite", "g": "cannon_m", "n": "cannon_l",
 	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l",
 	# Mining loop: collector (tractor beams for drifting ore).
-	"&": "collector"}
+	"&": "collector",
+	# Boost (v0.15): small and large booster (builder owns the catalogue).
+	"]": "booster_s", ")": "booster"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
@@ -284,6 +286,45 @@ static func owners(cells: Array) -> Dictionary:
 	return at
 
 
+## One line for a solo pick (vision 2026-12-16): a ship built for more crew,
+## flown by its pilot alone, names what stays off. "" when the pilot alone
+## runs everything. Mirrors CombatShip.assign_control's BALANCED order.
+static func solo_note(design_name: String) -> String:
+	var d := get_design(design_name)
+	var cells: Array = d.get("cells", [])
+	var crew_n := seats_of(cells).size()
+	var brain := 0
+	var groups := {"guns": [], "defence": [], "pod": []}
+	for c in cells:
+		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+		if Defs.MODULES[c[0]].has("cp") and not (c.size() > 7 and c[7]):
+			groups["guns" if Defs.MODULES[c[0]].has("weapon") else ("pod" if c[0] == "pod" else "defence")].append(c[0])
+	groups.defence.sort_custom(func(a, b): return Defs.family(a) == "shield" and Defs.family(b) != "shield")
+	var order := []
+	var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
+	while not lists[0].is_empty() or not lists[1].is_empty():
+		for l in lists:
+			if not l.is_empty():
+				order.append(l.pop_front())
+	order.append_array(groups.pod)
+	var budget := brain + Defs.CP_PER_PLAYER
+	var used := 0
+	var off := {}
+	for t in order:
+		var cp := int(Defs.MODULES[t].cp)
+		if used + cp <= budget:
+			used += cp
+		else:
+			off[t] = int(off.get(t, 0)) + 1
+	if off.is_empty():
+		return ""
+	var names := []
+	for t in off:
+		names.append(("%dx %s" % [off[t], Clarity.part_name(t)]) if off[t] > 1 else Clarity.part_name(t))
+	return "%s is built for %d crew. Flown alone, %s stay%s off (Command Points)." % [
+		design_name, crew_n, ", ".join(names), "s" if names.size() == 1 and off.values()[0] == 1 else ""]
+
+
 static func seats_of(cells: Array) -> Array:
 	var used := {"helm": true}
 	for c in cells:
@@ -440,6 +481,27 @@ static func stats(d: Dictionary) -> Dictionary:
 		elif Defs.family(c[0]) == "shield":
 			shield += float(Defs.MODULES[c[0]].shield_hp)
 	var accel := thrust / mass * 6.0
+	# Boost (v0.15, Shift in a fight): forward push while boosting.
+	var fwd := 0.0
+	var fwd_boost := 0.0
+	var burst := 0.0
+	for c in cells:
+		if c.size() > 7 and c[7]:
+			continue
+		var fam := Defs.family(c[0])
+		if fam != "thruster" and fam != "booster":
+			continue
+		if thruster_push(c) != Vector3i(0, 0, -1):
+			continue
+		var m: Dictionary = Defs.MODULES[c[0]]
+		if fam == "thruster":
+			fwd += float(m.thrust)
+			fwd_boost += float(m.thrust) * maxf(1.0, float(m.get("boost", 0.0)))
+		else:
+			fwd_boost += float(m.boost_thrust)
+			burst = maxf(burst, float(m.burst))
+	# Same scale as top_speed (all thrust), plus what boosting adds forward.
+	var boost_speed := (accel + (fwd_boost - fwd) / mass * 6.0) / Defs.DAMPING if fwd_boost > fwd else 0.0
 	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
 	var hp := 0.0
 	for c in cells:
@@ -454,6 +516,7 @@ static func stats(d: Dictionary) -> Dictionary:
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
 		"shield": shield,
+		"boost_speed": boost_speed, "boost_burst": burst,
 		"hp": hp, "guns": guns, "class": class_of(cells), "cp_used": power_command(cells).y,
 		"power_used": power_command(cells).x, "class_score": class_score(power_command(cells)),
 		"class_hint": next_class_hint(power_command(cells)),
@@ -515,7 +578,7 @@ static func facings_for(t: String) -> Array:
 		return FACINGS
 	if Defs.MODULES.get(t, {}).get("side_nozzle", false):
 		return ["", "left", "right", "up", "down"]
-	if Defs.family(t) == "thruster":
+	if has_nozzle(t):
 		return ["", "back", "left", "right", "up", "down"]   # the way it pushes
 	if Defs.MODULES.get(t, {}).get("shape", "") != "":
 		return ["front", "right", "back", "left"]
@@ -576,8 +639,15 @@ static func gun_blocked(cells: Array, at: Dictionary, i: int) -> bool:
 
 ## Nozzle directions of a thruster entry: back for all, plus outward for the
 ## small 2-direction one (its facing "left"/"right", else away from the centre).
+## Parts with a nozzle and an exhaust: thrusters, and boosters (v0.15
+## boost: they push only while the helm boosts, but their exhaust is real).
+static func has_nozzle(t: String) -> bool:
+	var fam := Defs.family(t)
+	return fam == "thruster" or fam == "booster"
+
+
 static func nozzles(c: Array) -> Array:
-	if Defs.family(c[0]) != "thruster":
+	if not has_nozzle(c[0]):
 		return []
 	if not Defs.MODULES[c[0]].get("side_nozzle", false):
 		return [-thruster_push(c)]
@@ -803,7 +873,9 @@ static func check(d: Dictionary) -> Dictionary:
 				marked.append_array([q, q + Vector3i(0, 0, 1)])
 			add.call("no_thrust", STOP, "NO THRUSTERS", "No thrusters: it cannot move (it drifts). Add Thrusters (Power & drive) at the back, nozzles out%s." % (": the marked spots are a good place (Fix adds them)" if not spots.is_empty() else ""),
 				marked, {"part": "thruster", "at": spots[0], "also": spots.slice(1)} if not spots.is_empty() else {})
-	elif d.get("category", "") != "Base":
+	elif d.get("category", "") != "Base" and not cells.any(func(c): return (c.size() <= 7 or not c[7]) and (Defs.family(c[0]) == "booster" or (Defs.family(c[0]) == "thruster" and float(Defs.MODULES[c[0]].get("boost", 0.0)) > 1.0))):
+		add.call("no_boost", ADVICE, "NO BOOST", "Nothing boosts: large thrusters never do, so Shift does nothing in a fight. Thrusters, small thrusters and boosters (Power & drive) do.")
+	if n.get("thruster", 0) > 0 and d.get("category", "") != "Base":
 		# Cosmoteer: the ship moves only the ways its thrusters push.
 		var dirs := {}
 		for c in cells:
@@ -906,10 +978,10 @@ static func check(d: Dictionary) -> Dictionary:
 	# way out of the hull.
 	for c in cells:
 		var p := Vector3i(c[1], c[2], c[3])
-		if Defs.family(c[0]) == "thruster":
+		if has_nozzle(c[0]):
 			if exhaust_blocked(c, at, at[Vector3i(c[1], c[2], c[3])]):
 				add.call("exhaust", STOP, "EXHAUST BLOCKED", "%s points its exhaust into the ship: every nozzle needs a clear line out to space." % [
-					"Small thruster" if Defs.MODULES[c[0]].get("side_nozzle", false) else "Thruster"], covered(c) + exhaust_cells(c).filter(func(q): return at.has(q)))
+					"Small thruster" if Defs.MODULES[c[0]].get("side_nozzle", false) else ("Booster" if Defs.family(c[0]) == "booster" else "Thruster")], covered(c) + exhaust_cells(c).filter(func(q): return at.has(q)))
 		# Big shields project from the skin: no part outward of their facing.
 		if Defs.MODULES[c[0]].get("outside", false):
 			var out := Vector3i(arc_dir_of(c).round())
@@ -1051,7 +1123,7 @@ static func hatch_spot(cells: Array, _d := {}):
 		return null
 	var keep := {}
 	for c in cells:
-		if Defs.family(c[0]) == "thruster":
+		if has_nozzle(c[0]):
 			for q in exhaust_cells(c):
 				keep[q] = true
 		if is_weapon(c[0]):

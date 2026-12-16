@@ -6,12 +6,19 @@ extends Node3D
 ## network data. Idle ships keep a small pilot flame.
 
 var team := 0
+## On a booster (family "booster"): dark until the ship boosts. Any plume
+## burns long and full while its ship boosts (stand-in look, art may restyle).
+var booster := false
+var _tint0 = null
 var _mesh: MeshInstance3D
 var _mat: ShaderMaterial
 var _ship: Node3D
 var _prev_pos := Vector3.ZERO
 var _prev_vel := Vector3.ZERO
 var _throttle := 0.15
+var _ember: MeshInstance3D
+var _ember_mat: StandardMaterial3D
+var _t := 0.0
 
 
 func _ready() -> void:
@@ -44,5 +51,95 @@ func _process(delta: float) -> void:
 	# Cruising along the nozzle's push keeps a steady burn (vision r4: ships
 	# moving with dark engines read as sliding, not flying).
 	var want := clampf(acc.dot(push) / 6.0, 0.0, 1.0) * 0.8 + clampf(vel.dot(push) / 30.0, 0.0, 0.4) + clampf(vel.length() / 80.0, 0.0, 0.1) + 0.12
-	_throttle = lerpf(_throttle, clampf(want, 0.12, 1.0), clampf(delta * 5.0, 0.0, 1.0))
+	var boosting: bool = _ship.get("boosting") == true
+	var rest: float = float(_ship.get("boost_rest")) if _ship.get("boost_rest") != null else 0.0
+	_t += delta
+	if boosting and (booster or _boosts()):
+		want = 1.0
+		BoostTrail.for_ship(_ship).add_source(_mesh)
+	elif booster:
+		want = 0.0
+	_rest_ember(rest if (booster or (_boost_known == 1)) and not boosting else 0.0)
+	_throttle = lerpf(_throttle, clampf(want, 0.0 if booster else 0.12, 1.0), clampf(delta * (9.0 if boosting else 5.0), 0.0, 1.0))
 	_mat.set_shader_parameter("throttle", _throttle)
+	if booster:
+		if _tint0 == null:
+			_tint0 = _mat.get_shader_parameter("tint")
+		_mat.set_shader_parameter("tint", _tint0)
+	_mesh.visible = _throttle > 0.02
+	var k := 1.9 if boosting and (booster or _boosts()) else 1.0
+	_mesh.scale = _mesh.scale.lerp(Vector3(0.7 * (1.0 + (k - 1.0) * 0.3), 1.6 * k, 0.7 * (1.0 + (k - 1.0) * 0.3)), clampf(delta * 6.0, 0.0, 1.0))
+
+
+## Resting boosters (boost_rest 1 = just used .. 0 = ready): the nozzle
+## glows like hot metal cooling, a big soft ember that breathes slowly and
+## shrinks as it recharges; gone when ready. Brightness and size carry it
+## (no hue-only cue), and it is sized in pixels so it reads at range.
+func _rest_ember(rest: float) -> void:
+	if rest <= 0.02:
+		if _ember:
+			_ember.visible = false
+		return
+	if _ember == null:
+		_ember = MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(2, 2)
+		_ember.mesh = q
+		_ember_mat = StandardMaterial3D.new()
+		_ember_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_ember_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_ember_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_ember_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		_ember_mat.albedo_texture = _ember_tex()
+		_ember_mat.no_depth_test = false
+		_ember_mat.disable_fog = true
+		_ember.material_override = _ember_mat
+		_ember.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ember.position = Vector3(0, 0, 0.9)
+		add_child(_ember)
+	_ember.visible = true
+	var breathe := 0.75 + 0.25 * sin(_t * TAU * 0.6)
+	var c := Color(1.0, 0.42, 0.16).lerp(Color(1.0, 0.8, 0.55), 0.35 * rest)
+	_ember_mat.albedo_color = Color(c.r, c.g, c.b, clampf(rest * 1.4, 0.0, 1.0) * breathe)
+	var px := 1.0
+	var mv := PhenomenaArt.main_view(self)
+	var cam: Camera3D = mv.cam if not mv.is_empty() and mv.get("cam") else get_viewport().get_camera_3d()
+	if cam:
+		# Keep it at least ~7 px across on this camera.
+		var d := cam.global_position.distance_to(global_position)
+		px = d * 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / maxf(cam.get_viewport().get_visible_rect().size.y, 1.0)
+	_ember.scale = Vector3.ONE * maxf(1.1 * (0.6 + 0.4 * rest), 3.5 * px)
+
+
+static var _etex: Texture2D
+static func _ember_tex() -> Texture2D:
+	if _etex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.35, Color(1, 1, 1, 0.55))
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.fill = GradientTexture2D.FILL_RADIAL
+		t.fill_from = Vector2(0.5, 0.5)
+		t.fill_to = Vector2(1.0, 0.5)
+		t.width = 64
+		t.height = 64
+		_etex = t
+	return _etex
+
+
+## Does the thruster this plume sits on have a boost stat?
+var _boost_known := -1
+func _boosts() -> bool:
+	if _boost_known < 0:
+		_boost_known = 0
+		var n: Node = get_parent()
+		while n and n != _ship:
+			if n.has_meta("part_type"):
+				_boost_known = 1 if float(Defs.MODULES.get(n.get_meta("part_type"), {}).get("boost", 0.0)) > 1.0 else 0
+				break
+			n = n.get_parent()
+		if n == _ship or n == null:
+			_boost_known = 1   # unknown part: assume it boosts with the ship
+	return _boost_known == 1

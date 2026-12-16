@@ -18,6 +18,8 @@ const ORBIT_STEADY := 0.6
 const ORBIT_SHIELDED := 0.9
 const ORBIT_DODGE := 1.0
 const DODGE_TIME := 1.6
+## Bots boost to close a gap past this many preferred ranges.
+const BOOST_GAP := 1.6
 ## Flight School pirates stand this far off (fewer hits on a new player).
 const TUTORIAL_RANGE := 80.0
 ## How fast bot stick inputs follow what they want (1/s): a competent pilot
@@ -135,7 +137,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		turn = pt.lerp(turn, k * 1.5)
 		ship.set_meta("bot_move", move)
 		ship.set_meta("bot_turn", turn)
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE and _clear_shot(ship, seat, -ship.global_basis.z))}
+		# Boost (v0.15): close a long gap, or jink harder after a volley when
+		# boosters are fitted. Never a speed setting: only in those moments.
+		var boost := dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, local.z < -0.96 and dist < ENGAGE_RANGE and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -340,4 +345,9 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 	turn = pt.lerp(turn, k * 1.5)
 	ship.set_meta("bot_move", move)
 	ship.set_meta("bot_turn", turn)
-	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej}
+	# Runners boost away whenever they can.
+	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej, "boost": true}
+
+
+static func _has_boosters(ship: Node) -> bool:
+	return ship.has_family("booster")

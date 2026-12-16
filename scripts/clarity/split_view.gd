@@ -913,6 +913,16 @@ func _simple_marks(font: Font) -> void:
 				# Never under the target window: flip to the other side.
 				if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
 					lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
+				# Never under a HUD panel (supply, ship card): below the
+				# bracket, else pushed right of the panel (vision v15).
+				if Clarity.under_hud(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
+					var below := p + Vector2(-r, r + 30.0)
+					if not Clarity.under_hud(Rect2(below - Vector2(0, 20), Vector2(tw, 26))):
+						lp = below
+					else:
+						for b: Rect2 in Clarity.hud_blocks:
+							if b.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
+								lp.x = b.end.x + 8.0
 				_label(font, lp, tt, TARGET_COL, 20)
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 			elif s.team != mine.team:

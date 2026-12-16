@@ -111,10 +111,15 @@ func _ready() -> void:
 	_hud = Label.new()
 	_hud.position = Vector2(20, 16)
 	_hud.add_theme_font_size_override("font_size", 18)
+	# Readable on a sun's glare too (v0.15 lab-spawn review).
+	_hud.add_theme_constant_override("outline_size", 6)
+	_hud.add_theme_color_override("font_outline_color", Color.BLACK)
 	layer.add_child(_hud)
 	_cross = Label.new()
 	_cross.text = "+"
 	_cross.add_theme_font_size_override("font_size", 28)
+	_cross.add_theme_constant_override("outline_size", 6)
+	_cross.add_theme_color_override("font_outline_color", Color.BLACK)
 	_cross.set_anchors_preset(Control.PRESET_CENTER)
 	layer.add_child(_cross)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -938,7 +943,7 @@ func _update_volley_label() -> void:
 		if not simple:
 			lines.append(_control_line(ship, seat))
 		elif ship.offline_summary() != "":
-			lines.append("OFF, not enough Command Points: %s%s" % [ship.offline_summary(), "   (P: what stays on)" if seat == "helm" else ""])
+			lines.append(ship.offline_note(seat))
 		elif seat != "helm" and not ship.helm_manned:
 			lines.append("COCKPIT EMPTY: systems switch off soon")
 		var sys_line := _systems_line(ship, seat)
@@ -981,6 +986,10 @@ func _physics_process(delta: float) -> void:
 			if id == walk_id:
 				sh.set_cutaway(true, deck)
 				sh.interior.set_detail(2)
+				if sh.interior.has_method("peek"):
+					var up := key_down(Keybinds.key("peek_up")) or _dev_peek == "up"
+					var down := key_down(Keybinds.key("peek_deck")) or _dev_peek == "down"
+					sh.interior.peek(deck if (up or down) else -999, 1 if up else -1)
 			elif not scanned.is_empty() and id == scanned[0]:
 				sh.set_cutaway(true, 99)
 				sh.interior.set_detail(scanned[1])
@@ -1288,6 +1297,14 @@ static func _is_key(event: InputEvent, action: String) -> bool:
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
 var _seat_sound := ""   # last seat, for the man_station sound
+var _dev_peek := _dev_peek_arg()   # review shots: --peek-deck[=up]
+static func _dev_peek_arg() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a == "--peek-deck" or a == "--peek-deck=down":
+			return "down"
+		if a == "--peek-deck=up":
+			return "up"
+	return ""
 var _ft_walked := 0.0
 var _ft_last := Vector3.ZERO
 var _ft_fix := 0.0
@@ -1460,7 +1477,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append("{man}: fly the ship (COCKPIT)" if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append("{man}: fly the ship (%s)" % _brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
@@ -1479,7 +1496,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("The %s is LOST: rebuild it after the battle (calm in %d s)" % [Interior.part_name(ship.types[target]), ceili(ship.battle_left)])
 		else: lines.append("Hold {fix}: %s the %s (%d%%)%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0)),
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
-	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  {use} at a door opens it  Click pistol  Wheel zoom")
+	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  Hold {peek_deck}/{peek_up} deck below/above  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false
 		for i in Interior.tiles(ship).get(Interior.tile_of(_walk_pos), []):
@@ -2074,7 +2091,7 @@ func _control_line(ship: Node, seat: String) -> String:
 		line += "   COCKPIT EMPTY: systems switch off soon unless someone sits"
 	var off: String = ship.offline_summary()
 	if off != "":
-		line += "   OFF: " + off
+		line += "   " + ship.offline_note()
 	return line
 
 
@@ -2324,6 +2341,19 @@ func pilot_fov(base: float) -> float:
 	return lerpf(base, _lock_fov, smoothstep(0.0, 1.0, _tele))
 
 
+## The ship hooking or tractoring ours, or null.
+func _holding_us(ship: Node) -> Node:
+	var me := "ship:%d" % ship.ship_id
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == ship or not o.alive:
+			continue
+		var hk := str(o.get("hook_on"))
+		if hk == me or hk.begins_with(me + ":") or str(o.get("tractor_on")) == me:
+			return o
+	return null
+
+
 func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	var own: Vector3 = Smooth.pos(ship)
 	var to := en - own
@@ -2337,6 +2367,14 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	# of the pair; then the lens is set so the two ships span ~LOCK_SPAN of
 	# the width. Far back + narrow lens keeps your ship from looming.
 	var mid := own.lerp(en, 0.5)
+	# A ship holding us (hook or tractor) joins the frame (vision v15: it
+	# matters more than anything else on screen): three-body framing.
+	var holder := _holding_us(ship)
+	var fit: Array = [[own, r], [en, en_r]]
+	if holder:
+		fit.append([holder.global_position, float(holder.radius)])
+		mid = (own + en + holder.global_position) / 3.0
+		d = maxf(d, maxf(own.distance_to(holder.global_position), en.distance_to(holder.global_position)))
 	var dist := maxf(d * LOCK_DIST, r * 8.0)
 	var el := deg_to_rad(LOCK_ELEV)
 	var yw := deg_to_rad(LOCK_YAW)
@@ -2349,7 +2387,7 @@ func _lock_frame(ship: Node, en: Vector3, en_r: float, delta: float) -> void:
 	var inv := cb.inverse()
 	var th := 0.0   # tan of half the horizontal view
 	var tv := 0.0   # ... and of the vertical
-	for e in [[own, r], [en, en_r]]:
+	for e in fit:
 		var q: Vector3 = inv * ((e[0] as Vector3) - pos)
 		var z: float = maxf(-q.z, 1.0)
 		th = maxf(th, (absf(q.x) + float(e[1])) / z / LOCK_SPAN)
@@ -2502,3 +2540,12 @@ func _publish_hud_blocks() -> void:
 			if _split._rects[k].size.x > 0.0 and _split._holders[k].visible:
 				cards.append(_split._rects[k])
 	Clarity.card_windows = cards
+
+
+## The pilot room's own word (one voice with the title: a Frigate flies from
+## its BRIDGE, a shuttle from its COCKPIT).
+func _brain_word(ship) -> String:
+	for b in ["command", "bridge"]:
+		if b in ship.types:
+			return ShipInterior.module_label(b)
+	return "COCKPIT"

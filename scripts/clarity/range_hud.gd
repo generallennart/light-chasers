@@ -32,6 +32,8 @@ func _draw() -> void:
 		return
 	var mine = arena.ships.get(controller.my().get("ship", 0))
 	if mine == null:
+		# Watching (dead, spectating): the tug of war still shows.
+		_draw_hooks(null)
 		return
 	# --- You hit it: four ticks spring out round the target ---------------------
 	if Clarity.hit_confirm > 0.0:
@@ -179,7 +181,9 @@ func _draw_hooks(mine: Node) -> void:
 		var k := int(hk.get_slice(":", 2))
 		if o == null or not o.alive or k < 0 or k >= o.cells.size() or not o.visible:
 			continue
-		var p = _screen(o.global_transform * o.cell_pos(k))
+		# Where the line meets the hull (weapons' hook_ends), so mark and line meet.
+		var ends: Array = ShipSystems.hook_ends(s, arena)
+		var p = _screen(ends[1] if ends.size() > 1 else o.global_transform * o.cell_pos(k))
 		if p == null:
 			continue
 		var ours: bool = mine != null and o == mine
@@ -189,8 +193,26 @@ func _draw_hooks(mine: Node) -> void:
 			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), w[0], false, w[1])
 			for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 				draw_line(p + d * (r + 6.0), p + d * (r - 2.0), w[0], w[1])
+		# Strain (the holder's hook_strain, 0..1): an arc round the bite that
+		# fills toward tearing, seen by both crews (vision: tug of war).
+		var strain: float = clampf(float(s.get("hook_strain") if s.get("hook_strain") != null else 0.0), 0.0, 1.0)
+		if strain > 0.02:
+			var ar := r + 13.0
+			var sc := Color("f0e442").lerp(Color("d55e00"), clampf((strain - 0.4) / 0.5, 0.0, 1.0))
+			if strain > 0.75:
+				sc.a = 0.6 + 0.4 * sin(Time.get_ticks_msec() / 1000.0 * 12.0)
+			draw_arc(p, ar, 0, TAU, 40, Color(0, 0, 0, 0.55), 6.0)
+			draw_arc(p, ar, -PI / 2.0, -PI / 2.0 + TAU * strain, 40, Color(0, 0, 0, 0.9), 7.0)
+			draw_arc(p, ar, -PI / 2.0, -PI / 2.0 + TAU * strain, 40, sc, 4.0)
 		var text := "HOOK BITES HERE: BREAK THIS PART OR PULL AWAY" if ours else "HOOKED"
-		var at: Vector2 = p + Vector2(r + 10.0, 5.0)
+		if strain > 0.75:
+			if ours:
+				text = "HOOK TEARING: KEEP PULLING"
+			elif mine != null and s == mine:
+				text = "OUR HOOK IS TEARING"
+			else:
+				text = "HOOK TEARING"
+		var at: Vector2 = p + Vector2(r + 22.0, 5.0)
 		var box := Rect2(at + Vector2(-4, -14), Vector2(f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8, 19))
 		if Clarity.under_hud(box) or Clarity.under_marks(box):
 			continue

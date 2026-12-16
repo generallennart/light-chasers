@@ -30,6 +30,7 @@ var cam: Camera3D
 var queue: Array = []   # [type, dist]
 var t := 0.0
 var cur := -1
+var worm_p := -1.0   # --worm-fx=P: wormhole transit pass at progress P over the view
 
 
 func _init() -> void:
@@ -51,6 +52,8 @@ func _init() -> void:
 		elif a.begins_with("--eye="):
 			var e := a.trim_prefix("--eye=").split(",")
 			eye_dir = Vector3(float(e[0]), float(e[1]), float(e[2])).normalized()
+		elif a.begins_with("--worm-fx="):
+			worm_p = float(a.trim_prefix("--worm-fx="))
 		elif a == "--no-labels":
 			no_labels = true
 		elif a == "--only-centre":
@@ -102,6 +105,13 @@ func _build(ty: String, d: float) -> void:
 		pl.position = p[0]
 		sroot.add_child(pl)
 	for f in ([] if only_centre else s.features):
+		if f.kind == "rings" and int(f.get("planet", -1)) >= 0:
+			var pp: Array = s.planets[int(f.planet)]
+			var ts: Vector3 = -(pp[0] as Vector3).normalized()
+			var band := PhenomenaArt.planet_rings(f, float(pp[1]), ts, int(pp[2]))
+			band.position = pp[0]
+			sroot.add_child(band)
+			continue
 		if f.kind in ["rings", "gas_flash"]:
 			continue
 		var fn := PhenomenaArt.feature(f, s.id)
@@ -109,6 +119,11 @@ func _build(ty: String, d: float) -> void:
 		if f.kind == "companion":
 			fn.position = Gen.feature_pos(f, comp_clock)
 			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat), cn)
+	# Meteor fields, lobed like the galaxy draws them (Galaxy.storm_shape).
+	for f in ([] if only_centre else s.get("storms", [])):
+		var mf := WorldArt.meteor_field(float(f.radius), hash([s.id, int(f.radius)]), 320, CloudShape.lobes(StormShape.shape(f)))
+		mf.position = f.pos
+		sroot.add_child(mf)
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	cam = Camera3D.new()
 	cam.far = 400000.0
@@ -128,6 +143,9 @@ func _build(ty: String, d: float) -> void:
 			if f.kind == "dyson_plates":
 				target = f.plates[0].pos
 				reach = float(f.plates[0].size)
+	elif look == "storm" and not s.get("storms", []).is_empty():
+		target = s.storms[0].pos
+		reach = float(s.storms[0].radius)
 	elif look != "":
 		for f in s.features:
 			if f.kind == look:
@@ -138,6 +156,9 @@ func _build(ty: String, d: float) -> void:
 	cam.position = eye
 	cam.look_at(target, Vector3.UP)
 	orbit_target = target
+	if worm_p >= 0.0:
+		var fx := WormTransitFx.play(sroot, 4.0)
+		fx.hold = worm_p
 	orbit_r = Vector2(eye.x - target.x, eye.z - target.z).length()
 	orbit_h = eye.y - target.y
 	if d < 0.0:

@@ -173,9 +173,14 @@ func _run() -> void:
 	await get_tree().create_timer(1.0).timeout
 	galaxy = arena.galaxy
 	ph = galaxy.phenomena
+	# --bench-shots: keep my own ship (rides are filmed from aboard it).
+	var keep_mine := -1
+	for a2 in OS.get_cmdline_user_args():
+		if a2.begins_with("--bench-shots="):
+			keep_mine = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1))
 	for id in arena.ships.keys():
 		var s = arena.ships[id]
-		if s.alive and not arena.match_rules.is_base(s):
+		if s.alive and not arena.match_rules.is_base(s) and id != keep_mine:
 			s.alive = false
 			s.destroyed.emit(s)
 	await get_tree().create_timer(2.5).timeout
@@ -688,6 +693,104 @@ func _run() -> void:
 			_check("prominence", lost > lost2 + 100.0, "Lancer held at a loop's top 3 s lost %d HP (shields + parts); one at the same height on the far side lost %d" % [int(lost), int(lost2)])
 			_gone(s)
 			_gone(s2)
+
+	# v0.15 guard (G: clouds "too perfectly spherical"): every cloud is lobed
+	# (points inside its bounding sphere fall outside it), and what it does
+	# follows the drawn lobes: a ship in a lobe is affected, one in a gap of
+	# the same sphere is not.
+	if _want("cloud_shape"):
+		var n_cloud := 0
+		var bad: Array = []
+		for f in sy.features:
+			if not CloudShape.is_cloud(f):
+				continue
+			n_cloud += 1
+			var lobes: Array = CloudShape.lobes(f)
+			var gaps := 0
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 11
+			for k in 400:
+				var p := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * float(f.radius) * 0.7
+				if p.length() < float(f.radius) * 0.7 and not CloudShape.inside(f, p):
+					gaps += 1
+			if lobes.size() < 5 or gaps < 40:
+				bad.append("%s lobes %d gaps %d/400" % [f.kind, lobes.size(), gaps])
+		if n_cloud > 0:
+			_check("cloud_shape", bad.is_empty(), "%d clouds, all lobed with gaps inside their bounding sphere%s" % [n_cloud, "" if bad.is_empty() else ": " + ", ".join(bad)])
+		# Effect follows the shape: nebulae hide by lobe, not by sphere.
+		for f in sy.features:
+			if not str(f.kind).begins_with("nebula_"):
+				continue
+			var fp: Vector3 = Gen.feature_pos(f, ph.clock())
+			var lb: Dictionary = CloudShape.lobes(f)[0]
+			var in_p: Vector3 = sy.offset + fp + (lb.c as Vector3)
+			var gap_p := Vector3.INF
+			var rng2 := RandomNumberGenerator.new()
+			rng2.seed = 5
+			for k in 400:
+				var p := Vector3(rng2.randf_range(-1, 1), rng2.randf_range(-1, 1), rng2.randf_range(-1, 1)) * float(f.radius) * 0.8
+				if p.length() < float(f.radius) * 0.8 and not CloudShape.inside(f, p):
+					gap_p = sy.offset + fp + p
+					break
+			if gap_p == Vector3.INF:
+				continue
+			_check("cloud_effect", ph.nebula_at(in_p) == f.kind and ph.nebula_at(gap_p) != f.kind, "%s: inside a lobe -> '%s', in a gap of the same sphere -> '%s'" % [f.kind, ph.nebula_at(in_p), ph.nebula_at(gap_p)])
+			break
+
+	# v0.15 (G: wormholes need "some animation of you moving through"): a
+	# ship flying into a mouth is drawn in, rides the throat for
+	# Galaxy.WORM_TRANSIT s, and comes out of the far mouth moving on.
+	# Run with --wormholes=1 --wormhole-kind=permanent.
+	if _want("wormhole") and not galaxy.data.get("wormholes", []).is_empty():
+		var w: Dictionary = galaxy.data.wormholes[0]
+		var mouth: Vector3 = galaxy.to_world(w.a, w.pos_a)
+		var far: Vector3 = galaxy.to_world(w.b, w.pos_b)
+		# Under xvfb without --spectate: ride in my own ship and save frames
+		# of the transit (--bench-shots=PREFIX).
+		var shot_pre := ""
+		for a2 in OS.get_cmdline_user_args():
+			if a2.begins_with("--bench-shots="):
+				shot_pre = a2.trim_prefix("--bench-shots=")
+		var mine = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)))
+		var x
+		var watch: bool = "--worm-watch" in OS.get_cmdline_user_args()
+		if shot_pre != "" and mine != null and not watch:
+			x = mine   # ride in my own ship: the rider's own camera
+			x.global_position = mouth + Vector3(0, 0, 400.0)
+			x.look_at(mouth, Vector3.UP)
+		else:
+			x = await _spawn("Lancer", mouth + Vector3(0, 0, 400.0), false)
+			_hold.erase(x.ship_id)
+			if watch and mine != null:
+				# --worm-watch: my ship parked beside the mouth, looking at it
+				# (what other players see when a ship goes in).
+				mine.global_position = mouth + Vector3(600.0, 120.0, 500.0)
+				mine.look_at(mouth + Vector3(0, 0, 200.0), Vector3.UP)
+				_hold[mine.ship_id] = Vector3.ZERO
+
+		x.set_meta("coast", true)
+		x.velocity = Vector3(0, 0, -120.0)
+		var t_in := -1.0
+		var mid_ok := false
+		var t0: float = ph.clock()
+		for k in 200:
+			await get_tree().physics_frame
+			if not _ok(x):
+				break
+			if t_in < 0.0 and x.has_meta("worm"):
+				t_in = ph.clock()
+			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * 0.3 and ph.clock() - t_in < Galaxy.WORM_TRANSIT * 0.45:
+				mid_ok = x.global_position.distance_to(mouth) < 260.0   # still in the mouth, being drawn in
+			if shot_pre != "" and t_in > 0.0 and k % 3 == 0:
+				get_viewport().get_texture().get_image().save_png("%s_worm_%03d.png" % [shot_pre, k])
+			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * (1.05 if shot_pre != "" else 0.6):
+				break
+		await _wait(0.5)
+		var out_d: float = x.global_position.distance_to(far) if _ok(x) else -1.0
+		var sp: float = x.velocity.length() if _ok(x) else 0.0
+		_check("wormhole", t_in > 0.0 and mid_ok and out_d > 0.0 and out_d < 1200.0 and sp > 10.0,
+			"Lancer at 120 m/s into the mouth: transit started %s, held in the mouth mid-way %s, then %d m from the far mouth moving %.0f m/s" % [t_in > 0.0, mid_ok, int(out_d), sp])
+		_gone(x)
 
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.

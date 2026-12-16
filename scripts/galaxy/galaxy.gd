@@ -35,6 +35,7 @@ const PULSE_MULT := 40.0
 const PULSE_SPOOL := 3.0
 const PULSE_RAMP := 4.0             # seconds from 8x to 40x after the spool
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
+const WORM_TRANSIT := 6.5            # s: the transit (G v0.15, vision 5-8 s); the ship is moved halfway
 const PULSAR_PERIOD := 40.0         # seconds per sweep
 const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
 
@@ -424,6 +425,14 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 	# Features: nebulae, storms, comets, strings, plates...
 	for fi in s.features.size():
 		var f: Dictionary = s.features[fi]
+		if f.kind == "rings" and DisplayServer.get_name() != "headless" and int(f.get("planet", -1)) >= 0 and int(f.planet) < s.planets.size():
+			# The ring band itself (art); its ice rocks are pockets.
+			var pp: Array = s.planets[int(f.planet)]
+			var ts: Vector3 = -(pp[0] as Vector3).normalized() if (pp[0] as Vector3).length() > 1.0 else Vector3.UP
+			var band := PhenomenaArt.planet_rings(f, float(pp[1]), ts, int(pp[2]))
+			band.position = pp[0]
+			root.add_child(band)
+			continue
 		if f.kind in ["rings", "gas_flash"]:
 			continue
 		var fnode := PhenomenaArt.feature(f, s.id)
@@ -500,13 +509,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
 	var n := Node3D.new()
 	n.position = f.pos
-	n.set_meta("spin", 0.01 + 0.01 * fmod(f.radius, 3.0))
+	n.set_meta("storm", f)
 	n.add_to_group("meteor_fields")
 	var r: float = f.radius
-	# Art's sculpted rocks and dust haze (WorldArt, branch art-galaxy).
-	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)])))
+	# Art's sculpted rocks and dust haze (WorldArt), filling the lobes.
+	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)]), 320, CloudShape.lobes(StormShape.shape(f))))
 	var lbl := Label3D.new()
-	lbl.text = "METEOR FIELD"
+	lbl.text = "METEOR FIELD · batters light ships"
 	lbl.fixed_size = true
 	lbl.pixel_size = 0.0011
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -697,9 +706,9 @@ func _process(delta: float) -> void:
 		var dir: Vector3 = cam.global_position - star
 		if dir.length() > 1.0:
 			_sun.look_at_from_position(Vector3.ZERO, dir.normalized() + Vector3(0, 0.0001, 0), Vector3.UP)
-	for n in get_tree().get_nodes_in_group("meteor_fields"):
-		n.rotation.y += float(n.get_meta("spin", 0.01)) * delta
 	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
+	for n in get_tree().get_nodes_in_group("meteor_fields"):
+		n.rotation.y = fmod(StormShape.spin(n.get_meta("storm")) * now, TAU)
 	for k in _pulsar_nodes:
 		_pulsar_nodes[k].rotation.y = -TAU * fmod(now / PULSAR_PERIOD, 1.0)
 	# Moving things follow the synced clock: comets, storms, strangelets, the
@@ -1146,16 +1155,18 @@ var _meteor_t: Dictionary = {}     # ship_id -> seconds to the next rock
 func storm_at(pos: Vector3) -> Dictionary:
 	var st := system(system_of(pos))
 	var local: Vector3 = pos - st.offset
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
 	for f in st.get("storms", []):
-		if local.distance_to(f.pos) < f.radius:
+		if StormShape.inside(f, local, now):
 			return f
 	return {}
 
 
 func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	var field := {}
+	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
 	for f in st.get("storms", []):
-		if local.distance_to(f.pos) < f.radius:
+		if StormShape.inside(f, local, now):
 			field = f
 			break
 	if field.is_empty():
@@ -1213,6 +1224,9 @@ func _step_hazards(delta: float) -> void:
 ## An open wormhole takes any ship that flies into its mouth to the other
 ## end (the Core too: a carried Core always shows anyway).
 func _step_wormhole(s: Node, sys: int, local: Vector3, now: float) -> void:
+	if s.has_meta("worm"):
+		_step_transit(s, now)
+		return
 	if now < float(_worm_cd.get(s.ship_id, -1.0)):
 		return
 	for w in data.get("wormholes", []):
@@ -1228,22 +1242,76 @@ func _step_wormhole(s: Node, sys: int, local: Vector3, now: float) -> void:
 			exit = w.pos_a
 		if to < 0:
 			continue
-		_worm_cd[s.ship_id] = now + 8.0
+		_worm_cd[s.ship_id] = now + WORM_TRANSIT + 8.0
+		# The transit (G v0.15): the mouth swallows the ship, the crew ride
+		# the throat (WormTransitFx), and halfway it comes out of the far mouth.
 		var out_dir: Vector3 = s.velocity.normalized() if s.velocity.length() > 1.0 else Vector3.FORWARD
-		var old: Vector3 = s.global_position
-		var arrive: Vector3 = to_world(to, exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
-		var old_xf: Transform3D = s.global_transform
-		s.global_position = arrive
-		_carry_along(s, old_xf)
-		arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
-		_jump_flash.rpc(old, arrive)
-		if arena.get("match_rules") and to != sys:
-			arena.match_rules.on_jump(s, sys, to)
-		for peer in arena.crew:
-			var c = arena.crew[peer]
-			if c.get("ship", 0) == s.ship_id or c.get("walk", 0) == s.ship_id:
-				arena._tile_notice_to(peer, "WORMHOLE", "Through the wormhole to %s" % ("the far side of " + system(to).name if to == sys else system(to).name))
+		var mouth: Vector3 = to_world(sys, w.pos_a if w.a == sys else w.pos_b)
+		s.set_meta("worm", {"from": sys, "to": to, "exit": exit, "dir": out_dir, "speed": s.velocity.length(),
+			"mouth": mouth, "swap": now + WORM_TRANSIT * 0.5})
+		_worm_fx.rpc(s.ship_id, WORM_TRANSIT)
+		_step_transit(s, now)
 		return
+
+
+## A ship in the throat: drawn into the mouth's middle until the swap, then
+## out of the far mouth along its old heading at its old speed.
+func _step_transit(s: Node, now: float) -> void:
+	var m: Dictionary = s.get_meta("worm")
+	if now < float(m.swap):
+		var to_c: Vector3 = (m.mouth as Vector3) - s.global_position
+		s.velocity = to_c / maxf(float(m.swap) - now, 0.25)
+		return
+	s.remove_meta("worm")
+	var sys: int = m.from
+	var to: int = m.to
+	var out_dir: Vector3 = m.dir
+	var old: Vector3 = s.global_position
+	var arrive: Vector3 = to_world(to, m.exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
+	var old_xf: Transform3D = s.global_transform
+	s.global_position = arrive
+	s.velocity = out_dir * maxf(float(m.speed), 40.0)
+	_carry_along(s, old_xf)
+	arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
+	_jump_flash.rpc(old, arrive)
+	if arena.get("match_rules") and to != sys:
+		arena.match_rules.on_jump(s, sys, to)
+	for peer in arena.crew:
+		var c = arena.crew[peer]
+		if c.get("ship", 0) == s.ship_id or c.get("walk", 0) == s.ship_id:
+			arena._tile_notice_to(peer, "WORMHOLE", "Through the wormhole to %s" % ("the far side of " + system(to).name if to == sys else system(to).name))
+
+
+## Scenery near a point for the transit's echoes (art WormholeTunnel.
+## echo_scenery): the system's own nodes within ECHO_REACH, biggest first.
+const ECHO_REACH := 20000.0
+func worm_scenery(pos: Vector3) -> Array:
+	var sys := system_of(pos)
+	var out: Array = []
+	if sys < 0 or sys >= _roots.size():
+		return out
+	for c in _roots[sys].get_children():
+		if c is Node3D and (c as Node3D).visible and (c as Node3D).global_position.distance_to(pos) < ECHO_REACH:
+			out.append(c)
+	return out.slice(0, 16)
+
+
+## The mouth nodes (hidden while the throat covers the view).
+func worm_mouths() -> Array:
+	var out: Array = []
+	for pair in _worm_nodes:
+		out.append_array(pair)
+	return out
+
+
+## Everyone aboard the ship rides the throat on their own screen.
+@rpc("authority", "call_local", "reliable")
+func _worm_fx(ship_id: int, secs: float) -> void:
+	if DisplayServer.get_name() == "headless" or arena.controller == null:
+		return
+	var me: Dictionary = arena.controller.my()
+	if me.get("ship", 0) == ship_id or me.get("walk", 0) == ship_id:
+		WormTransitFx.play(arena, secs, arena.ships.get(ship_id))
 
 
 ## Everyone hears about wormholes: announced ones 60 s ahead, random ones
@@ -1515,6 +1583,7 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 ## other and on HUD text. Each frame: nearer labels win; a label whose
 ## screen box hits a kept one or a HUD block (Clarity) hides until clear.
 var _label_cache: Dictionary = {}   # system -> [Label3D]
+var _label_scan_t := -10.0
 func _declutter_labels() -> void:
 	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
 		return
@@ -1522,6 +1591,12 @@ func _declutter_labels() -> void:
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	# Labels made later (phenomena, finds, dust clouds) join on a rescan
+	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
+	var now_l := Time.get_ticks_msec() / 1000.0
+	if now_l - _label_scan_t > 2.0:
+		_label_scan_t = now_l
+		_label_cache.erase(view_system)
 	if not _label_cache.has(view_system):
 		var found: Array = []
 		var stack: Array = [_roots[view_system]]
@@ -1544,8 +1619,15 @@ func _declutter_labels() -> void:
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			continue
 		var p: Vector2 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
-		var w: float = l.text.length() * 9.5 * k + 8.0
-		var h := 20.0 * k
+		# Real on-screen size: a fixed_size Label3D is font_size * pixel_size
+		# world units at 1 m, so it grows as the lens narrows (lock framing).
+		var px_per := vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
+		if split and split._cams.size() > 0:
+			px_per = split._rects[0].size.y / (2.0 * tan(deg_to_rad(split._cams[0].fov) * 0.5))
+		var sc: float = (l.pixel_size * px_per) if l.fixed_size else k
+		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
+		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
+		var h: float = fnt.get_height(l.font_size) * sc + 6.0
 		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []

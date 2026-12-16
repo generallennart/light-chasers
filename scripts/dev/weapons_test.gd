@@ -13,6 +13,7 @@ const W_DESIGNS := {
 	"ArmourWall": {"name": "ArmourWall", "layers": {0: ["# # # # ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lph ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"BoostTest": {"name": "BoostTest", "layers": {0: ["h H h h ", "T R + T ", "+ + + + ", "] h h ] "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -455,7 +456,7 @@ func _run() -> void:
 		_check(ks.ghost[ov] == 1, "one huge hit (overkill) destroys a part outright")
 	var kv0: Vector3 = ks.velocity
 	ks.take_impulse(ks.global_position + ks.global_basis.x * 6.0, -ks.global_basis.z, 300.0)
-	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() > 0.0, "a hit shoves and twists the ship")
+	_check((ks.velocity - kv0).dot(-ks.global_basis.z) > 0.0 and ks.ang_velocity.length() < 0.001, "a hit shoves the ship but never spins it (no shake, G)")
 	_check(ks.alive and ks.ghost[tail_gun] == 1 and ks.hp[tail_gun] <= 0.0, "shooting out the neck breaks the section beyond it off")
 	# Battery return (v0.15): a carried battery goes back into the store.
 	var hold := Supply.reactor_hold(ks)
@@ -464,6 +465,8 @@ func _run() -> void:
 	_check(hold >= 2.0 and ks.cell_return() and absf(ks.reactor_store - rs0 - 1.0) < 0.01, "a returned battery goes back into the reactor store")
 	ks.reactor_store = hold
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
+	await _boost_checks()
+	await _crew_note_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
@@ -557,6 +560,21 @@ static func arc_report(arena_node: Node) -> void:
 				problems.append("%s@%s centre line blocked by own part" % [s.types[i], str(s.cells[i])])
 			elif cov.y < ARC_MIN_CLEAR:
 				problems.append("%s@%s only %d%% of its arc is clear" % [s.types[i], str(s.cells[i]), roundi(cov.y * 100.0)])
+		# Command Points with the intended crew (every seat filled; vision
+		# 2026-12-16: a preset must run all it carries when crewed as meant).
+		var cp_cost := 0
+		var cp_brain := 0
+		for c in d.cells:
+			cp_cost += int(Defs.MODULES[c[0]].get("cp", 0))
+			cp_brain = maxi(cp_brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+		var crew_n: int = DesignLib.seats_of(d.cells).size()
+		var cp_full := cp_brain + crew_n * Defs.CP_PER_PLAYER
+		var cp_solo := cp_brain + Defs.CP_PER_PLAYER
+		if cp_cost > cp_full:
+			problems.append("needs %d Command Points, its %d crew give %d: parts OFF at spawn" % [cp_cost, crew_n, cp_full])
+		elif cp_cost > cp_solo and not str(d.get("note", "")).contains("Command Points"):
+			problems.append("flown alone %d of %d Command Points: its note must say part of it stays off" % [cp_solo, cp_cost])
+		print("AUDIT %-14s CP %2d/%2d (pilot alone %2d, crew %d)" % [name, cp_cost, cp_full, cp_solo, crew_n])
 		print("AUDIT %-14s guns %2d  mean arc clear %3d%%  %s" % [name, n, roundi(100.0 * cover_sum / maxf(1.0, n)),
 			"OK" if problems.is_empty() else "FAIL: " + "; ".join(problems)])
 		bad_total += 0 if problems.is_empty() else 1
@@ -587,3 +605,69 @@ static func arc_clear(s: Node, i: int) -> Vector2:
 			if Gunnery.blocker(s, i, s.global_basis * dir) < 0:
 				clear += 1
 	return Vector2(centre, float(clear) / maxf(1.0, float(total)))
+
+
+## Boost (v0.15): thrusters with "boost" push harder, boosters burst then
+## rest, and a cruising (or held) ship can't boost.
+func _boost_checks() -> void:
+	var bd := DesignLib.normalize(W_DESIGNS["BoostTest"])
+	var bid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": bid, "team": 0, "design": "BoostTest", "design_data": bd, "slot": 0, "pos": Vector3(0, 600, 0), "yaw": 0.0})
+	var b = arena.ships[bid]
+	await _frames(3)
+	var f0: float = b.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0)
+	_occupy(b, "helm")
+	b.inputs["helm"] = {"boost": true, "move": Vector3(0, 0, -1)}
+	await _frames(2)
+	var f1: float = b.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0)
+	_check(b.boosting and f1 > f0 * 1.5, "boost pushes harder: forward thrust %.0f -> %.0f" % [f0, f1])
+	var bs: int = b.types.find("booster_s")
+	await _frames(int(Defs.MODULES.booster_s.burst * 60.0) + 30)
+	_check(bs >= 0 and float(b.boost_cd.get(bs, 0.0)) > 0.0, "a booster burns its burst, then rests")
+	b.inputs["helm"] = {}
+	await _frames(2)
+	_check(not b.boosting, "boost stops when Shift is let go")
+	b.cruise = true
+	_check(ShipSystems.boost_blocked(b, arena) != "", "no boost while cruising")
+	b.cruise = false
+	# Cruise can't start in a fight; a running cruise keeps going while held.
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	b.inputs["helm"] = {"cruise": true}
+	await _frames(3)
+	_check(not b.cruise, "cruise can't be started inside a fight")
+	b.set_meta("last_fire", -100.0)
+	b.hit_time.fill(-100.0)
+	b.shield_hit_time = -100.0
+	var calm := not ShipSystems.in_fight(b, arena)
+	await _frames(3)
+	var started: bool = b.cruise
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	await _frames(3)
+	_check(not calm or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
+	b.inputs["helm"] = {}
+	await _frames(2)
+	b.alive = false
+	arena.ships.erase(bid)
+	b.queue_free()
+
+
+## A crewed preset flown alone says WHY parts are off and what turns them on
+## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
+func _crew_note_check() -> void:
+	var ld := DesignLib.get_design("Lancer")
+	var lid: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": lid, "team": 0, "design": "Lancer", "design_data": ld, "slot": 0, "pos": Vector3(0, 700, 0), "yaw": 0.0})
+	var l = arena.ships[lid]
+	await _frames(3)
+	_occupy(l, "helm")
+	await _frames(3)
+	var note: String = l.offline_note("helm")
+	print("  Lancer alone: %s (%d/%d CP)" % [note, l.cp_needed(), l.cp_supply()])
+	_check(note.begins_with("OFF: Rockets S needs 1 more crew aboard (Command Points)"), "a crewed preset flown alone says one more crew turns the rest on")
+	print("  pick note: " + DesignLib.solo_note("Lancer"))
+	_check(DesignLib.solo_note("Lancer").contains("Rockets S") and DesignLib.solo_note("Sparrow") == "", "a crewed pick says what stays off flown alone; a solo ship says nothing")
+	l.alive = false
+	arena.ships.erase(lid)
+	l.queue_free()
