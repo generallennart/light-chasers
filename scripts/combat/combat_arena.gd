@@ -751,8 +751,7 @@ func _ship_team(ship_id: int, team: int) -> void:
 	var s = ships.get(ship_id)
 	if s == null:
 		return
-	s.team = team
-	s._view_team = -999
+	s.set_team(team)
 
 
 func _remove_crew(peer: int) -> void:
@@ -3556,6 +3555,36 @@ func _run_smoke_test() -> void:
 ## Built doors (Doorways, G 2026-12-09): walls between parts stop crew, air
 ## and fire; a door lets them through; a deck hatch is the only ladder; auto
 ## doors reach every room of every preset.
+## Dev clip (--shot-inside --shot-capture): you stand in the enemy ship's
+## cockpit beside its last crewman "Kade"; 2 s later you shoot him down
+## (pistol), then F takes the ship (CAPTURE_HOLD) and it flips to your team.
+func _dev_capture_clip(me: int) -> void:
+	var en: Node = null
+	for id in _sorted_ship_ids():
+		if ships[id].team != crew[me].team and ships[id].alive and not ships[id].design.get("base", false):
+			en = ships[id]
+			break
+	if en == null:
+		push_warning("--shot-capture: no enemy ship")
+		return
+	en.velocity = Vector3.ZERO
+	var ht := Interior.seat_tile(en, "helm")
+	var mine := Interior.open_spot(en, ht, Interior.tile_center(ht))
+	var foe: Vector3 = Interior.tile_center(Interior.nearest_walkable(en, ht + Vector3i(2, 0, 0)))
+	Net.players[9201] = "Kade"
+	crew[9201] = {"team": en.team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_put_on_foot(9201, en.ship_id, foe)
+	_put_on_foot(me, en.ship_id, mine)
+	_sync_crew.rpc(crew)
+	# Five pistol hits (20 each) bring him down, then F at the cockpit.
+	for k in 6:
+		get_tree().create_timer(2.0 + k * (Defs.PISTOL_COOLDOWN + 0.1)).timeout.connect(func():
+			if crew.has(9201) and crew[9201].get("dead", 0.0) <= 0.0:
+				_pistol_cd.erase(me)
+				shoot_crew(9201))
+	get_tree().create_timer(2.0 + 6 * (Defs.PISTOL_COOLDOWN + 0.1) + 1.5).timeout.connect(func(): request_sit())
+
+
 ## Capture route B guard (specs/capture-rules.md): no take while an owner
 ## crewman lives aboard; the wipe sends the seat bots away; no respawn into a
 ## boarded ship; the cockpit hold flips the team and seats the captor.
@@ -4375,6 +4404,8 @@ func _take_screenshots(prefix: String) -> void:
 							var fake := 9001 + k
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+					if "--shot-capture" in OS.get_cmdline_user_args():
+						_dev_capture_clip(me)
 					var st := Interior.seat_tile(sh, "helm")
 					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}

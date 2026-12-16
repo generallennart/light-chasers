@@ -1081,8 +1081,7 @@ func _ship_team(ship_id: int, team: int) -> void:
 	var s = arena.ships.get(ship_id)
 	if s == null:
 		return
-	s.team = team
-	s._view_team = -999   # next set_view_team repaints it in its new colours
+	s.set_team(team)   # crew thread: repaints models, lights and trim too   # next set_view_team repaints it in its new colours
 
 
 ## Team-less wreck (team < 0): derelicts from galaxy finds.

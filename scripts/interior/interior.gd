@@ -708,6 +708,14 @@ static func module_label(type: String) -> String:
 
 # --- Visuals (clients) ------------------------------------------------------------------
 
+## The ship changed hands (capture): the team trim along the wall tops takes
+## the new team's colour. (Machine accents keep theirs until a rebuild.)
+func retint() -> void:
+	if _trim_mat != null:
+		_trim_mat.albedo_color = Clarity.hull(ship.team)
+		_trim_mat.emission = Clarity.hull(ship.team)
+
+
 func _ready() -> void:
 	# Exactly inside the hull: one tile = one ship cell.
 	scale = Vector3.ONE * (ship.CELL / TILE)
