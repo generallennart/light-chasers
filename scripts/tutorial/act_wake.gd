@@ -197,6 +197,8 @@ func tick(_delta: float) -> void:
 	if me and tut.act == 0 and not tut.free_play:
 		if me.fires.is_empty():
 			_out_once = true
+			_stow_ext()
+			_heal_fire_damage()
 		elif not _out_once:
 			me.fire_clock = 0.0
 			for t in me.fires.keys():
@@ -228,9 +230,9 @@ func _put_aboard() -> void:
 	var me := my_ship()
 	if me == null:
 		return
-	# Wake up beside the broken thruster: the first prompt you see is the one
-	# the card asks for (the walk step still makes you move about).
-	var start: Vector3i = Interior.nearest_walkable(me, Vector3i(me.cells[_thruster()]))
+	# Wake up beside the extinguisher cabinet: the fire is the first job, so
+	# the first prompt you see is the one the card asks for next.
+	var start: Vector3i = Interior.nearest_walkable(me, Vector3i(me.cells[_cabinet() if _cabinet() >= 0 else _thruster()]))
 	arena._put_on_foot(1, me.ship_id, Interior.tile_center(start))
 	ctl().teleport(Interior.tile_center(start))
 	arena._sync_crew.rpc(arena.crew)
@@ -245,6 +247,26 @@ func _fire_out() -> bool:
 	if out:
 		_out_once = true
 	return out
+
+
+## Fire's out: the extinguisher goes back in its cabinet by itself, so its
+## "spray / put it back" line doesn't trail you through the next steps.
+func _stow_ext() -> void:
+	var c: Dictionary = arena.crew.get(1, {})
+	if str(c.get("item", {}).get("kind", "")) == "extinguisher":
+		c["item"] = {}
+		arena._sync_crew.rpc(arena.crew)
+
+
+## The flames scorched the cargo room's parts. That is not a lesson here:
+## once the fire is out they are whole again, so the next {FIX} at the
+## thruster repairs the thruster and nothing else calls for a repair.
+func _heal_fire_damage() -> void:
+	var me := my_ship()
+	var thr := _thruster()
+	for i in me.hp.size():
+		if i != thr and me.hp[i] > 0.0 and me.hp[i] < me.max_hp[i]:
+			me.set_module_hp.rpc(i, me.max_hp[i])
 
 
 ## Where the fire is now: the burning tile nearest to you (a fire that crept
@@ -317,14 +339,14 @@ func _cockpit_fed() -> bool:
 ## them, the HUD's own calls for the battery, the broken part and the seat
 ## stay quiet (player_controller use prompts, clarity supply alert, crew
 ## next-job arrow read tut.step().quiet).
-const EARLY_QUIET := ["take_cell", "supply_alert", "job_battery", "job_broken", "job_seat"]
+const EARLY_QUIET := ["take_cell", "econ_take", "econ_put", "supply_alert", "job_battery", "job_broken", "job_seat"]
 
 
 func steps() -> Array:
 	var s := my_ship()
 	return [
 		{"id": "intro", "card": true, "title": "DAMAGE CONTROL",
-			"enter": _put_aboard,
+			"enter": _put_aboard, "quiet": EARLY_QUIET,
 			"text": "Pirates jumped your little mining ship on its way home to the Outpost. It's on fire and a thruster is broken. You're standing inside it. Get it flying again."},
 		{"id": "walk", "text": "Walk with {W} {A} {S} {D}, look around with the {MOUSE}.",
 			"quiet": EARLY_QUIET,
@@ -337,7 +359,7 @@ func steps() -> Array:
 			"hint": "The red cabinet is on the wall. Bare hands work too ({FIX} at the flames), only three times slower.",
 			"solve": func(): await walk_to(my_ship(), _cabinet()); await tap(Keybinds.key("use"))},
 		{"id": "fire", "text": "Stand next to the flames and hold {FIX} until the fire is out.",
-			"quiet": EARLY_QUIET,
+			"quiet": EARLY_QUIET + ["put_ext"],
 			"check": _fire_out, "progress": func(): return 1.0 - _fire_left(),
 			"marker": _fire_world, "label": "FIRE",
 			"hint": "Walk right up to the flames and keep {FIX} held: the ring shows the fire shrinking. Fire eats the room's air and burns whoever stands in it.",
@@ -347,15 +369,17 @@ func steps() -> Array:
 			"check": func(): return my_ship().hp[_thruster()] >= my_ship().max_hp[_thruster()] * 0.99,
 			"progress": func(): return my_ship().hp[_thruster()] / my_ship().max_hp[_thruster()],
 			"marker": func(): return part_world(my_ship(), _thruster()), "label": "BROKEN THRUSTER",
-			"quiet": ["take_ext", "put_ext", "take_cell", "supply_alert", "job_battery", "job_seat"],   # the cabinet is next door: its prompt would contradict the card
+			"quiet": ["take_ext", "put_ext", "take_cell", "econ_take", "econ_put", "supply_alert", "job_battery", "job_seat"],   # the cabinet is next door: its prompt would contradict the card
 			"hint": "Walk into the room with the wrench sign and keep {FIX} held. A destroyed part is rebuilt from the Ferrite in your hold.",
 			"solve": func(): await walk_to(my_ship(), _thruster()); await hold(Keybinds.key("fix"), 12.0), "limit": 30.0},
 		{"id": "battery", "text": "The cockpit's battery is flat. Hold {USE} at the **core** to take a fresh one.",
+			"quiet": ["econ_take", "econ_put", "job_seat", "job_broken"],
 			"check": _carry,
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "reactor")), "label": "CORE: BATTERIES",
 			"hint": "The core makes a new battery every few seconds. The bar on your screen shows the pick-up.",
 			"solve": func(): await walk_to(my_ship(), first_part(my_ship(), "reactor")); await hold(Keybinds.key("use"), 2.5)},
 		{"id": "plug", "text": "Carry it to the **cockpit** and hold {USE} to plug it in.",
+			"quiet": ["econ_take", "econ_put", "job_seat", "job_broken"],
 			"check": _cockpit_fed,
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "helm")), "label": "COCKPIT",
 			"hint": "Everything that uses power has its own battery bar (bottom right). Nothing refills by itself.",
