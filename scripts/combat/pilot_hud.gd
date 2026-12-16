@@ -305,15 +305,21 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 	var whites := []
 	var greys := []
 	var now := Time.get_ticks_msec() / 1000.0
+	# Wording from weapons' ShipSystems.shift_line (clarity owns the final
+	# text); the job itself is the synced, latched ship.shift_boost.
 	if ship.shift_boost:
 		# In a fight (always in Skirmish / Test Lab): Shift boosts.
 		var bwhy: String = ShipSystems.boost_blocked(ship, arena)
 		if bwhy == "" and not ship.can_boost():
-			bwhy = "no thruster or booster built for boost"
+			bwhy = "no boost on this ship (needs boosters)" if not ship.has_family("booster") else "boosters resting"
+		elif bwhy != "":
+			bwhy = "no boost, " + bwhy
 		if bwhy == "":
-			whites.append([shift, "BOOSTING" if ship.boosting else "boost"])
+			whites.append([shift, "BOOSTING" if ship.boosting else "BOOST (no cruise in a fight)"])
 		else:
-			greys.append([shift, "no boost: " + bwhy.substr(0, 48)])
+			greys.append([shift, bwhy.substr(0, 52)])
+	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
+		whites.append([shift, "cruising - let go to stop; then %s is BOOST (enemy near)" % Keybinds.label("cruise").to_upper()])
 	else:
 		whites.append([shift, "CRUISING (fast travel)" if ship.cruise else "cruise (fast travel)"])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
