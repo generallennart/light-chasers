@@ -371,6 +371,9 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.velocity = Vector3.ZERO
 		s.ang_velocity = Vector3.ZERO
 		return
+	if s.has_meta("test_helm"):
+		s.inputs["helm"] = s.get_meta("test_helm")   # tests drive the stick
+		return
 	if s.has_meta("coast"):
 		s.inputs["helm"] = {}   # benches: hands off the stick (free fall)
 		return
@@ -1262,7 +1265,30 @@ func run_storm_bench(spec: String) -> void:
 		var d: Dictionary = DesignLib.get_design(names[k])
 		var pos: Vector3 = galaxy.to_world(sys, field.pos) + Vector3((k - (names.size() - 1) * 0.5) * 160.0, 0, 0)
 		ids.append(arena.spawn_ship_at(1, names[k], d, pos, 0.0))
+	await get_tree().physics_frame
+	for id in ids:
+		if arena.ships.has(id):
+			arena.ships[id].set_meta("test_helm", {})   # parked: no bot flies it out
 	print("STORM BENCH field r %d m, %.0f rocks/min per ship" % [int(field.radius), field.rate])
+	# Drawn = harmful (v0.15 rule 2): the drawn rocks sit inside the zone
+	# that bombards, and points between the lobes are calm.
+	var nin := 0
+	var ntot := 0
+	for n in get_tree().get_nodes_in_group("meteor_fields"):
+		if n.get_meta("storm", {}) != field:
+			continue
+		for mi in n.find_children("*", "MultiMeshInstance3D", true, false):
+			var mm: MultiMesh = mi.multimesh
+			for i in mm.instance_count:
+				var w: Vector3 = mi.global_transform * mm.get_instance_transform(i).origin
+				ntot += 1
+				nin += 1 if StormShape.inside(field, w - galaxy.system(sys).offset, clock) else 0
+	var calm := 0
+	for k in 200:
+		var p := Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)) * float(field.radius)
+		if p.length() < float(field.radius) and not StormShape.inside(field, (field.pos as Vector3) + p, clock):
+			calm += 1
+	print("STORM BENCH shape: %d of %d drawn rocks inside the bombardment zone; %d of 200 points in the old sphere are calm" % [nin, ntot, calm])
 	var t0 := clock
 	while clock - t0 < 90.0:
 		await get_tree().create_timer(0.5).timeout

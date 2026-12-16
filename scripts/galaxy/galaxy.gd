@@ -509,13 +509,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
 	var n := Node3D.new()
 	n.position = f.pos
-	n.set_meta("spin", 0.01 + 0.01 * fmod(f.radius, 3.0))
+	n.set_meta("storm", f)
 	n.add_to_group("meteor_fields")
 	var r: float = f.radius
-	# Art's sculpted rocks and dust haze (WorldArt, branch art-galaxy).
-	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)])))
+	# Art's sculpted rocks and dust haze (WorldArt), filling the lobes.
+	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)]), 320, CloudShape.lobes(StormShape.shape(f))))
 	var lbl := Label3D.new()
-	lbl.text = "METEOR FIELD"
+	lbl.text = "METEOR FIELD · batters light ships"
 	lbl.fixed_size = true
 	lbl.pixel_size = 0.0011
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -676,9 +676,9 @@ func _process(delta: float) -> void:
 		var dir: Vector3 = cam.global_position - star
 		if dir.length() > 1.0:
 			_sun.look_at_from_position(Vector3.ZERO, dir.normalized() + Vector3(0, 0.0001, 0), Vector3.UP)
-	for n in get_tree().get_nodes_in_group("meteor_fields"):
-		n.rotation.y += float(n.get_meta("spin", 0.01)) * delta
 	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
+	for n in get_tree().get_nodes_in_group("meteor_fields"):
+		n.rotation.y = fmod(StormShape.spin(n.get_meta("storm")) * now, TAU)
 	for k in _pulsar_nodes:
 		_pulsar_nodes[k].rotation.y = -TAU * fmod(now / PULSAR_PERIOD, 1.0)
 	# Moving things follow the synced clock: comets, storms, strangelets, the
@@ -1125,16 +1125,18 @@ var _meteor_t: Dictionary = {}     # ship_id -> seconds to the next rock
 func storm_at(pos: Vector3) -> Dictionary:
 	var st := system(system_of(pos))
 	var local: Vector3 = pos - st.offset
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
 	for f in st.get("storms", []):
-		if local.distance_to(f.pos) < f.radius:
+		if StormShape.inside(f, local, now):
 			return f
 	return {}
 
 
 func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	var field := {}
+	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
 	for f in st.get("storms", []):
-		if local.distance_to(f.pos) < f.radius:
+		if StormShape.inside(f, local, now):
 			field = f
 			break
 	if field.is_empty():
