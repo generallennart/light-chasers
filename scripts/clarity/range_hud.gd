@@ -181,7 +181,9 @@ func _draw_hooks(mine: Node) -> void:
 		var k := int(hk.get_slice(":", 2))
 		if o == null or not o.alive or k < 0 or k >= o.cells.size() or not o.visible:
 			continue
-		var p = _screen(o.global_transform * o.cell_pos(k))
+		# Where the line meets the hull (weapons' hook_ends), so mark and line meet.
+		var ends: Array = ShipSystems.hook_ends(s, arena)
+		var p = _screen(ends[1] if ends.size() > 1 else o.global_transform * o.cell_pos(k))
 		if p == null:
 			continue
 		var ours: bool = mine != null and o == mine
