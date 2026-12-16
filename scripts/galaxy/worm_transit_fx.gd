@@ -1,17 +1,20 @@
 class_name WormTransitFx
 extends CanvasLayer
-## The wormhole transit seen by everyone aboard (galaxy._worm_fx): a
-## full-screen pass over the real view for Galaxy.WORM_TRANSIT seconds
-## (worm_transit.gdshader). Frees itself when done. Under the HUD's top
-## cards so "WORMHOLE" notices stay readable.
+## The wormhole transit seen by everyone aboard (galaxy._worm_fx) for
+## Galaxy.WORM_TRANSIT seconds. The look is art's 3D throat round the camera
+## (PhenomenaArt.wormhole_tunnel, art-v15); world labels hide while inside
+## (art: they smear across the walls). The older full-screen pass
+## (worm_transit.gdshader) stays behind the knob SCREEN_PASS for comparison.
 
 const SH := preload("res://assets/shaders/worm_transit.gdshader")
+const SCREEN_PASS := false
 
 var dur := 4.0
 var hold := -1.0   # tools: >= 0 shows this progress still
 var _t := 0.0
 var _mat: ShaderMaterial
-var _tunnel: Node3D   # art's 3D tunnel under the camera, when PhenomenaArt has one
+var _tunnel: Node
+var _hidden: Array = []   # Label3D nodes hidden for the transit
 
 
 static func play(parent: Node, secs: float) -> WormTransitFx:
@@ -28,33 +31,46 @@ static func play(parent: Node, secs: float) -> WormTransitFx:
 
 func _ready() -> void:
 	layer = 40
-	var rect := ColorRect.new()
-	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mat = ShaderMaterial.new()
-	_mat.shader = SH
-	rect.material = _mat
-	add_child(rect)
-	# Art (art-v15) adds PhenomenaArt.wormhole_tunnel(): a Node3D for under
-	# the camera with set_progress(p). Layered under this screen pass.
-	var pa: Script = load("res://scripts/galaxy/phenomena_art.gd")
-	var cam := get_viewport().get_camera_3d()
-	if cam and hold < 0.0:
-		for m in pa.get_script_method_list():
-			if m.name == "wormhole_tunnel":
-				_tunnel = pa.call("wormhole_tunnel", 0.0)
-				cam.add_child(_tunnel)
-				break
+	if SCREEN_PASS or hold >= 0.0:
+		var rect := ColorRect.new()
+		rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_mat = ShaderMaterial.new()
+		_mat.shader = SH
+		rect.material = _mat
+		add_child(rect)
+	if hold < 0.0:
+		_tunnel = PhenomenaArt.wormhole_tunnel(get_parent())
+		for l in get_tree().root.find_children("*", "Label3D", true, false):
+			if (l as Label3D).visible:
+				l.visible = false
+				_hidden.append(l)
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	var vp := get_viewport().get_visible_rect().size
-	_mat.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
-	_mat.set_shader_parameter("progress", hold if hold >= 0.0 else _t / dur)
-	if is_instance_valid(_tunnel) and _tunnel.has_method("set_progress"):
-		_tunnel.set_progress(clampf(_t / dur, 0.0, 1.0))
+	var p: float = hold if hold >= 0.0 else clampf(_t / dur, 0.0, 1.0)
+	if _mat:
+		var vp := get_viewport().get_visible_rect().size
+		_mat.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
+		_mat.set_shader_parameter("progress", p)
+	if is_instance_valid(_tunnel):
+		_tunnel.set_progress(p)
 	if hold < 0.0 and _t >= dur:
-		if is_instance_valid(_tunnel):
-			_tunnel.queue_free()
-		queue_free()
+		_finish()
+
+
+func _finish() -> void:
+	for l in _hidden:
+		if is_instance_valid(l):
+			l.visible = true
+	_hidden.clear()
+	if is_instance_valid(_tunnel):
+		_tunnel.queue_free()
+	queue_free()
+
+
+func _exit_tree() -> void:
+	for l in _hidden:
+		if is_instance_valid(l):
+			l.visible = true

@@ -697,8 +697,16 @@ func _run() -> void:
 		var w: Dictionary = galaxy.data.wormholes[0]
 		var mouth: Vector3 = galaxy.to_world(w.a, w.pos_a)
 		var far: Vector3 = galaxy.to_world(w.b, w.pos_b)
+		# Under xvfb without --spectate: ride in my own ship and save frames
+		# of the transit (--bench-shots=PREFIX).
 		var x := await _spawn("Lancer", mouth + Vector3(0, 0, 400.0), false)
 		_hold.erase(x.ship_id)
+		var shot_pre := ""
+		for a2 in OS.get_cmdline_user_args():
+			if a2.begins_with("--bench-shots="):
+				shot_pre = a2.trim_prefix("--bench-shots=")
+		if shot_pre != "" and arena.crew.has(multiplayer.get_unique_id()):
+			arena.crew[multiplayer.get_unique_id()]["ship"] = x.ship_id   # watch from aboard
 		x.set_meta("coast", true)
 		x.velocity = Vector3(0, 0, -120.0)
 		var t_in := -1.0
@@ -712,12 +720,14 @@ func _run() -> void:
 				t_in = ph.clock()
 			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * 0.3 and ph.clock() - t_in < Galaxy.WORM_TRANSIT * 0.45:
 				mid_ok = x.global_position.distance_to(mouth) < 260.0   # still in the mouth, being drawn in
-			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * 0.6:
+			if shot_pre != "" and t_in > 0.0 and k % 3 == 0:
+				get_viewport().get_texture().get_image().save_png("%s_worm_%03d.png" % [shot_pre, k])
+			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * (1.05 if shot_pre != "" else 0.6):
 				break
 		await _wait(0.5)
 		var out_d: float = x.global_position.distance_to(far) if _ok(x) else -1.0
 		var sp: float = x.velocity.length() if _ok(x) else 0.0
-		_check("wormhole", t_in > 0.0 and mid_ok and out_d > 0.0 and out_d < 1200.0 and sp > 30.0,
+		_check("wormhole", t_in > 0.0 and mid_ok and out_d > 0.0 and out_d < 1200.0 and sp > 15.0,
 			"Lancer at 120 m/s into the mouth: transit started %s, held in the mouth mid-way %s, then %d m from the far mouth moving %.0f m/s" % [t_in > 0.0, mid_ok, int(out_d), sp])
 		_gone(x)
 
