@@ -424,6 +424,14 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 	# Features: nebulae, storms, comets, strings, plates...
 	for fi in s.features.size():
 		var f: Dictionary = s.features[fi]
+		if f.kind == "rings" and DisplayServer.get_name() != "headless" and int(f.get("planet", -1)) >= 0 and int(f.planet) < s.planets.size():
+			# The ring band itself (art); its ice rocks are pockets.
+			var pp: Array = s.planets[int(f.planet)]
+			var ts: Vector3 = -(pp[0] as Vector3).normalized() if (pp[0] as Vector3).length() > 1.0 else Vector3.UP
+			var band := PhenomenaArt.planet_rings(f, float(pp[1]), ts, int(pp[2]))
+			band.position = pp[0]
+			root.add_child(band)
+			continue
 		if f.kind in ["rings", "gas_flash"]:
 			continue
 		var fnode := PhenomenaArt.feature(f, s.id)

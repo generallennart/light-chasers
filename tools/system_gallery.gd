@@ -102,6 +102,13 @@ func _build(ty: String, d: float) -> void:
 		pl.position = p[0]
 		sroot.add_child(pl)
 	for f in ([] if only_centre else s.features):
+		if f.kind == "rings" and int(f.get("planet", -1)) >= 0:
+			var pp: Array = s.planets[int(f.planet)]
+			var ts: Vector3 = -(pp[0] as Vector3).normalized()
+			var band := PhenomenaArt.planet_rings(f, float(pp[1]), ts, int(pp[2]))
+			band.position = pp[0]
+			sroot.add_child(band)
+			continue
 		if f.kind in ["rings", "gas_flash"]:
 			continue
 		var fn := PhenomenaArt.feature(f, s.id)
