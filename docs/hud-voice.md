@@ -47,6 +47,9 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Capture plates (capture_hud): taker `TAKING THE SHIP: name` / `Stay at the COCKPIT. An owner coming back aboard stops it`; owners `ENEMY TAKING YOUR NAME: RED team` / `Get aboard and kill them, or it is theirs. 70 m away`; world mark `BEING TAKEN · N s`
 - Capture notices: `TAKE STOPPED: you left the COCKPIT. Go back and press F`, `TAKE STOPPED: an owner came back aboard. Kill them, then press F again`; owners `TAKE STOPPED: your crew is back aboard your name. Hold the COCKPIT`, `TAKE STOPPED: the enemy left your name's COCKPIT. It is still yours`; alarm when it starts: `ALARM: an enemy is in your name's COCKPIT. It is theirs in N s unless you get aboard` (N and every capture time come from Defs.CAPTURE_HOLD, never typed)
 - `You are boarding: sabotage (hold R), shoot crew (click). There is no way back.`
+- Own health over your avatar (crew_overlay): a bar in the health ramp, shown when hurt or aboard an enemy ship. The default view has no number: `HEALTH`, `LOW HEALTH` (below 35 %, pulsing frame), `BURNING`, `NO AIR`. On Tab the number is added: `HEALTH 76%`, `LOW HEALTH 30%`
+- Low health notice (once per life, below 35 %): boarding `LOW HEALTH 30%: get behind a wall or a closed door`; own ship `LOW HEALTH 30%: get out of the fire` / `LOW HEALTH 30%: get to a room with air` / `LOW HEALTH 30%: stand in the MEDBAY to heal`; fallback only when no cause is known: `LOW HEALTH 30%: get away from the danger`
+- Drones: `DRONES ARE SHOOTING YOU: they sit at the stations. Click to shoot them, 2 hits each` (once per boarding). Hand shots stop at walls, closed doors and decks
 
 ## Stations and alerts
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`

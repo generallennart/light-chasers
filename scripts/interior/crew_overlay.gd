@@ -465,8 +465,10 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	elif not _low_told:
 		_low_told = true
 		controller._show_notice("LOW HEALTH %d%%: get behind a wall or a closed door" % roundi(hp * 100.0)
-			if boarding else ("LOW HEALTH %d%%: stand in the MEDBAY to heal" if s.types.has("medbay")
-			else "LOW HEALTH %d%%: get away from the danger") % roundi(hp * 100.0))
+			if boarding else ("LOW HEALTH %d%%: get out of the fire" if fire
+			else ("LOW HEALTH %d%%: get to a room with air" if thin
+			else ("LOW HEALTH %d%%: stand in the MEDBAY to heal" if s.types.has("medbay")
+			else "LOW HEALTH %d%%: get away from the danger"))) % roundi(hp * 100.0))
 	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
@@ -489,7 +491,9 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		draw_rect(r.grow(7.0), Color(0, 0, 0, 0.6 * pulse), false, 2.0)
 	_placed.append(r.grow(alarm and 7.0 or 3.0))
 	var word := "BURNING  " if fire else ("NO AIR  " if thin else ("LOW HEALTH  " if low else "HEALTH  "))
-	_label(Vector2(p.x, r.position.y - 8.0), "%s%d%%" % [word, roundi(hp * 100.0)], 18 if alarm else 15,
+	# Numbers only on Tab (clarity: no numbers in the default view, as hull %).
+	var txt: String = "%s%d%%" % [word, roundi(hp * 100.0)] if Clarity.informed else word.strip_edges()
+	_label(Vector2(p.x, r.position.y - 8.0), txt, 18 if alarm else 15,
 		col if (fire or thin) else (health_col(hp) if low else Color.WHITE), 6)
 
 
