@@ -367,7 +367,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
 			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
 			if nj[0] >= 0 and arena.galaxy.no_entry(nj[0]):
-				whites.append([space, "jump to %s · LONE BLACK HOLE, NO WAY OUT: certain death" % dest])
+				# Works, but kills you: the key's own words say so, in the danger
+				# colour (orange d55e00, text carries it too; never colour alone).
+				whites.append([space, "jump to %s: LONE BLACK HOLE, certain death" % dest, Color("ff8a3d")])
 			else:
 				whites.append([space, "jump to %s" % dest])
 			# First jump gate in a real match: say it once, big (vision).

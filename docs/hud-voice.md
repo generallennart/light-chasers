@@ -18,6 +18,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
   - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`
   - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)` / `BOOSTING` / grey `no boost: reason`
   - At a gate: `[SPACE] jump to X`
+  - Into a lone black hole: `[SPACE] jump to X: LONE BLACK HOLE, certain death` in orange; its gate mark reads `JUMP > X · LONE BLACK HOLE, NO WAY OUT` (red-orange)
   - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s, can be stopped)`
   - Grey: `[SPACE] no jump: reason`
   - Flight School: grey `[SPACE] jumps between systems, at a jump gate`
