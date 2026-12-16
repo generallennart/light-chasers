@@ -641,6 +641,8 @@ func _handle_command_line() -> void:
 			Net.settings.system_types = Array(a.trim_prefix("--system-types=").split(","))
 		elif a.begins_with("--home-type="):
 			Net.settings.home_type = a.trim_prefix("--home-type=")
+		elif a.begins_with("--origin-shift="):
+			Net.settings.origin_shift = float(a.trim_prefix("--origin-shift="))   # precision trial
 		elif a.begins_with("--wormholes="):
 			Net.settings.wormholes = float(a.trim_prefix("--wormholes="))
 		elif a.begins_with("--hostility="):

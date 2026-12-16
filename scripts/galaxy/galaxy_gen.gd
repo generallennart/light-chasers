@@ -160,6 +160,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for i in g.systems.size():
 		var s: Dictionary = g.systems[i]
 		s.offset = Vector3((i % cols - (cols - 1) * 0.5) * cell, 0, (i / cols - (rows - 1) * 0.5) * cell)
+		s.offset.x += float(settings.get("origin_shift", 0.0))   # precision trial: the whole galaxy far from the origin
 	# Jump points face the system they lead to, as on the galaxy map.
 	for s in g.systems:
 		for to in s.links:
