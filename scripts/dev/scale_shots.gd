@@ -19,7 +19,7 @@ func _ready() -> void:
 
 
 func _spawn(design: String, pos: Vector3, team := 1) -> Node:
-	var id: int = arena.spawn_ship_at(team, design, DesignLib.get_design(design), pos, 0.0)
+	var id: int = arena.spawn_ship_at(team, design, DesignLib.get_design(design), pos, 0.0, int(_sys.get("id", -1)))
 	for k in 40:
 		await get_tree().physics_frame
 		if arena.ships.has(id):
@@ -65,6 +65,7 @@ func _run() -> void:
 	var st: Dictionary = galaxy.phenomena.stars(sy)[0][1] if not galaxy.phenomena.stars(sy).is_empty() else {"r": 1000.0, "kill": 1200.0, "heat": 2400.0}
 	var c: Vector3 = sy.offset
 	_sys = sy
+	galaxy.set_meta("view_sys", int(sy.id))   # stacked space: draw this system
 	print("SCALE SHOTS scale %.1f system %s (%s) r %d m, kill %d m, heat %d m, radius %d km" % [Space.BODY, sy.name, sy.type, int(st.r), int(st.kill), int(st.heat), int(sy.radius / 1000.0)])
 	_cam = Camera3D.new()
 	_cam.far = Space.FAR
@@ -89,6 +90,10 @@ func _run() -> void:
 			get_tree().quit(0)
 			return
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--cruise-watch="):
+			await _cruise_watch(a, p1, c, sy, float(arg.trim_prefix("--cruise-watch=")))
+			get_tree().quit(0)
+			return
 		if arg.begins_with("--prom-watch="):
 			await _prom_watch(a, p1, inward, c, sy, st, float(arg.trim_prefix("--prom-watch=")))
 			get_tree().quit(0)
@@ -243,3 +248,28 @@ func _prom_watch(a: Node, p1: Vector3, inward: Vector3, c: Vector3, sy: Dictiona
 		_cam.look_at(c, Vector3.UP)
 		await get_tree().process_frame
 	print("PROM WATCH done, planet orbit %d km from the star" % int(best_d / 1000.0))
+
+
+## Space-big cruise clip (vision): a Lancer flown like a bot from the arrival
+## point toward the farthest world, chase camera behind it, SECS of match time.
+func _cruise_watch(a: Node, p1: Vector3, c: Vector3, sy: Dictionary, secs: float) -> void:
+	var ph = arena.galaxy.phenomena
+	var far: Array = []
+	var far_d := -1.0
+	for pl in sy.planets:
+		var d: float = (pl[0] as Vector3).length()
+		if d > far_d:
+			far_d = d
+			far = pl
+	var goal: Vector3 = c + (GalaxyGen.planet_pos(far, ph.clock()) if not far.is_empty() else Vector3(0, 0, -20000))
+	a.set_meta("steer_to", goal)
+	var t0: float = ph.clock()
+	var nt := 0.0
+	while ph.clock() - t0 < secs and is_instance_valid(a):
+		var back: Vector3 = a.global_basis.z
+		_cam.global_position = a.global_position + back * 90.0 + Vector3(0, 22, 0)
+		_cam.look_at(a.global_position - back * 400.0, Vector3.UP)
+		if ph.clock() - t0 > nt:
+			nt += 5.0
+			print("CRUISE WATCH t %.0f speed %.0f m/s, %.1f km to go" % [ph.clock() - t0, a.velocity.length(), a.global_position.distance_to(goal) / 1000.0])
+		await get_tree().process_frame

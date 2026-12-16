@@ -615,6 +615,19 @@ func _build_sync() -> void:
 
 
 var _prev_pos := Vector3.ZERO
+## Space-local stage C (specs/system-local-coords.md): positions are float32,
+## so far from a system's centre a slow ship's step rounds away (a 1.5 m/s
+## creep froze at 1,000 km). The rounding left over each tick is kept and
+## added to the next step (GDScript floats are 64-bit), so a ship's average
+## speed is exact at any distance on the stock signed runtime.
+var _carry := Vector3.ZERO
+
+func _move_carry(step: Vector3) -> void:
+	var wx: float = position.x + step.x + _carry.x
+	var wy: float = position.y + step.y + _carry.y
+	var wz: float = position.z + step.z + _carry.z
+	position = Vector3(wx, wy, wz)
+	_carry = Vector3(wx - position.x, wy - position.y, wz - position.z)
 
 
 ## Per seat: [guns that can fire at the seat's aim now, guns of the seat]
@@ -920,7 +933,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if not has_meta("free_fall"):
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
-	position += velocity * delta
+	_move_carry(velocity * delta)
 	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
 	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
 	rotate_object_local(Vector3.FORWARD, ang_velocity.z * delta)

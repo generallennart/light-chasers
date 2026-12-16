@@ -182,6 +182,16 @@ func _ready() -> void:
 			ss.arena = self
 			ss.prefix = a.trim_prefix("--scale-shots=")
 			add_child(ss)
+		if a.begins_with("--precision-probe="):
+			var pp: Node = load("res://scripts/dev/precision_probe.gd").new()
+			pp.arena = self
+			var pv := a.trim_prefix("--precision-probe=")
+			pp.edge = pv == "edge"
+			pp.dist = 0.0 if pp.edge else float(pv)
+			for a2 in OS.get_cmdline_user_args():
+				if a2.begins_with("--precision-shots="):
+					pp.shots = a2.trim_prefix("--precision-shots=")
+			add_child(pp)
 		if a.begins_with("--variety-bench") and match_rules:
 			var vb: Node = load("res://scripts/dev/variety_bench.gd").new()
 			vb.arena = self

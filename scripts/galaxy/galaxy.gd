@@ -828,6 +828,8 @@ func _process(delta: float) -> void:
 
 
 func _local_system() -> int:
+	if has_meta("view_sys"):
+		return int(get_meta("view_sys"))   # dev shot tools: watch this system
 	var me = arena.crew.get(multiplayer.get_unique_id())
 	# On EVA or in a boarding pod: the system the suit or pod is in.
 	if arena.has_method("my_outside_system") and arena.my_outside_system() >= 0:
