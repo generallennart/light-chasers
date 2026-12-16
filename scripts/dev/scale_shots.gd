@@ -148,6 +148,10 @@ func _run() -> void:
 		var look2: Vector3 = best_at.lerp(c, 0.25)
 		var aside: Vector3 = (look2 - p1).normalized().cross(Vector3.UP).normalized()
 		await _shot("clouds", p1 - inward * 70.0 + Vector3(0, 18, 0), look2, [[a, p1 + aside * 60.0 - Vector3(0, 25, 0), look2]])
+		# And from 2.5 cloud radii out, to see the region itself.
+		var rr: float = best_k * p1.distance_to(best_at)
+		var from2: Vector3 = best_at + (p1 - best_at).normalized() * rr * 2.5 + Vector3(0, rr * 0.3, 0)
+		await _shot("cloud_near", from2, best_at, [[a, from2 + aside * 60.0 - Vector3(0, 25, 0), best_at]])
 	# 2. Parked beside the nearest world (vision: the star at most a quarter
 	# of the screen from any place a player parks), the ship off the sight line.
 	var side := Vector3(1, 0, 0.3).normalized()
