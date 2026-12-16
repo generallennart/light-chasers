@@ -189,10 +189,17 @@ func _cabinet() -> int:
 
 
 func tick(_delta: float) -> void:
-	# The fire keeps burning until you deal with it (it would starve on its own).
+	# The fire keeps burning until you deal with it: its room keeps enough
+	# air that it never starves on its own. Once it is out it stays out (G
+	# v0.15: "you cant extinguish the fire sometimes": the old relight here
+	# could beat the step check to the frame and bring it straight back).
 	var me := my_ship()
-	if me and tut.act == 0 and tut.step_i <= 4 and tut.step_i >= 0 and me.fires.is_empty() and not _out_once:
-		me.fires = {_cargo_tile(): 0.8}
+	if me and tut.act == 0 and tut.step_i >= 0 and not _out_once:
+		if me.fires.is_empty():
+			_out_once = true
+		else:
+			for t: Vector3i in me.fires:
+				me.air[t] = maxf(float(me.air.get(t, 100.0)), 30.0)
 	var l = my_local()
 	if l != null and _last_local != null:
 		_walked += (l as Vector3).distance_to(_last_local)
@@ -216,10 +223,46 @@ var _out_once := false
 
 func _fire_out() -> bool:
 	var me := my_ship()
-	var out: bool = me != null and me.fires.is_empty() and _holding_ext_or_done()
+	var out: bool = me != null and me.fires.is_empty()
 	if out:
 		_out_once = true
 	return out
+
+
+## The fire nearest you: it may have crept out of the cargo room through an
+## open door, and the marker must lead to whatever is still burning.
+func _fire_marker() -> Variant:
+	var me := my_ship()
+	if me == null or me.fires.is_empty():
+		return null
+	var here = my_local()
+	var best: Vector3i = me.fires.keys()[0]
+	if here != null:
+		for t: Vector3i in me.fires:
+			if Interior.tile_center(t).distance_to(here) < Interior.tile_center(best).distance_to(here):
+				best = t
+	return me.to_global(Interior.tile_center(best))
+
+
+## Autoplay: put out every fire, nearest first (one may have crept out of
+## the cargo room).
+func _solve_fires() -> void:
+	for _n in 6:
+		var me := my_ship()
+		if me == null or me.fires.is_empty():
+			return
+		var here = my_local()
+		var best: Vector3i = me.fires.keys()[0]
+		if here != null:
+			for t: Vector3i in me.fires:
+				if Interior.tile_center(t).distance_to(here) < Interior.tile_center(best).distance_to(here):
+					best = t
+		var col: Array = Interior.tiles(me).get(best, [])
+		if not col.is_empty():
+			await walk_to(me, int(col[0]))
+		key(Keybinds.key("fix"), true)
+		await until(func(): return not my_ship().fires.has(best), 12.0)
+		key(Keybinds.key("fix"), false)
 
 
 func _holding_ext_or_done() -> bool:
@@ -257,15 +300,15 @@ func steps() -> Array:
 			"hint": "Walk into the room with the wrench sign and keep R held. A destroyed part is rebuilt from the Ferrite in your hold.",
 			"solve": func(): await walk_to(my_ship(), _thruster()); await hold(Keybinds.key("fix"), 12.0), "limit": 30.0},
 		{"id": "ext", "text": "Fire in the cargo room! Take the **extinguisher** from the red cabinet: {USE}.",
-			"check": _holding_ext,
+			"check": func(): return _holding_ext() or _out_once,
 			"marker": func(): return part_world(my_ship(), _cabinet()), "label": "EXTINGUISHER",
 			"hint": "Bare hands work too, but three times slower.",
 			"solve": func(): await walk_to(my_ship(), _cabinet()); await tap(Keybinds.key("use"))},
 		{"id": "fire", "text": "Stand in the burning room and hold {FIX} until the fire is out.",
 			"check": _fire_out,
-			"marker": func(): return my_ship().to_global(Interior.tile_center(_cargo_tile())) if not _fire_out() else null, "label": "FIRE",
+			"marker": func(): return _fire_marker(), "label": "FIRE",
 			"hint": "Fire eats the room's air and burns whoever stands in it. Closed doors keep it from spreading.",
-			"solve": func(): await walk_to(my_ship(), _cargo_part()); key(Keybinds.key("fix"), true); await until(_fire_out, 20.0); key(Keybinds.key("fix"), false),
+			"solve": _solve_fires,
 			"limit": 30.0},
 		{"id": "battery", "text": "The cockpit's battery is flat. Hold {USE} at the **core** to take a fresh one.",
 			"check": _carry,
