@@ -134,6 +134,30 @@ static func mark_color(type: String, on_top := false) -> Color:
 	return Color(c.r, c.g, c.b, 0.95)
 
 
+## A dark outline under a mark: four offset copies in the mark's own plane,
+## drawn first (only while in trouble).
+static func _mark_edge(mk: Sprite3D, on: bool) -> void:
+	if not mk.has_meta("edge"):
+		if not on:
+			return
+		var size_m := mk.pixel_size * 128.0
+		for o in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1), Vector2(0.7, 0.7), Vector2(-0.7, -0.7), Vector2(0.7, -0.7), Vector2(-0.7, 0.7)]:
+			var e := Sprite3D.new()
+			e.texture = mk.texture
+			e.pixel_size = mk.pixel_size
+			e.shaded = false
+			e.transparent = true
+			e.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+			e.render_priority = mk.render_priority - 1
+			e.modulate = Color(0.05, 0.05, 0.06, 0.95)
+			e.position = Vector3(o.x, o.y, 0.0) * size_m * 0.022
+			mk.add_child(e)
+		mk.set_meta("edge", true)
+	for e in mk.get_children():
+		if e is Sprite3D:
+			(e as Sprite3D).visible = on
+
+
 static func _flat_sprite(t: Texture2D, size_m: float) -> Sprite3D:
 	var s := Sprite3D.new()
 	s.texture = t
@@ -184,25 +208,31 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 	if mk is Sprite3D and is_instance_valid(mk):
 		var top: bool = mk.get_meta("on_top", false)
-		var dark := pale_floors and not top   # dark ink on a pale floor
 		var mt := "icon_" + icon_name(icon.type)
 		var mc := mark_color(icon.type, top)
+		# Vision: identity is quiet ink; TROUBLE is the loudest thing on the
+		# floor: bright saturated fill with a dark edge (reads on the pale
+		# floor and in grey). Broken stays calmer than fire and breach.
+		var trouble := true
 		match state:
 			"broken":
 				mt = "icon_wrench"
-				var dk := Color(0.12, 0.12, 0.13) if dark else accent(icon.type).darkened(0.55)
-				mc = Color(dk.r, dk.g, dk.b, 0.95)
+				mc = Color(0.95, 0.93, 0.86, 0.9)
 			"fire":
 				mt = "icon_flame"
-				var fc := FIRE_COL.darkened(0.45) if dark else FIRE_COL
-				mc = Color(fc.r, fc.g, fc.b, 0.95)
+				mc = Color(FIRE_COL.r, FIRE_COL.g, FIRE_COL.b, 1.0)
 			"breach":
 				mt = "icon_crack"
-				var bc := BREACH_COL.darkened(0.6) if dark else BREACH_COL
-				mc = Color(bc.r, bc.g, bc.b, 0.95)
+				mc = Color(BREACH_COL.r, BREACH_COL.g, BREACH_COL.b, 1.0)
+			_:
+				trouble = false
 		if mk.get_meta("tex", "") != mt:
 			mk.texture = tex(mt)
 			mk.set_meta("tex", mt)
+			for e in mk.get_children():
+				if e is Sprite3D:
+					(e as Sprite3D).texture = mk.texture
+		_mark_edge(mk, trouble)
 		mk.modulate = mc
 
 
