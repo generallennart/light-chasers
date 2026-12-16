@@ -80,30 +80,17 @@ func _build_ui() -> void:
 	_name_edit.max_length = 24
 	_name_edit.custom_minimum_size = Vector2(320, 0)
 	name_row.add_child(_name_edit)
-	# Settings: rebindable crew keys (G answer 25).
-	var keys_btn := Button.new()
-	keys_btn.text = "CONTROLS"
-	keys_btn.pressed.connect(func():
-		var kp := KeybindPanel.new()
-		add_child(kp)
-		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
-	name_row.add_child(keys_btn)
-	# Graphics quality (Low for laptops that run LoL on low) and an FPS readout.
-	var gfx := OptionButton.new()
-	for n in Quality.NAMES:
-		gfx.add_item("Graphics: " + n)
-	gfx.selected = Quality.get_level()
-	gfx.tooltip_text = "High is the full look. Medium drops edge smoothing. Low also draws the 3D world at 75 % resolution and simplifies the heaviest space effects. Use it if the game stutters."
-	gfx.item_selected.connect(func(i): Quality.set_level(i))
-	name_row.add_child(gfx)
-	var fps_box := CheckBox.new()
-	fps_box.text = "FPS"
-	fps_box.tooltip_text = "Show frames per second in the corner while playing."
-	fps_box.button_pressed = Quality.show_fps
-	fps_box.toggled.connect(func(on):
-		Quality.show_fps = on
-		Quality.save_settings())
-	name_row.add_child(fps_box)
+	# The one Settings page: graphics, camera shake, sound, keys (G 2026-12-16).
+	Quality.load_settings()
+	GameSettings.load_settings()
+	var set_btn := Button.new()
+	set_btn.name = "Settings"
+	set_btn.text = "SETTINGS"
+	set_btn.tooltip_text = "Graphics, camera shake, sound volume and keys."
+	set_btn.pressed.connect(func():
+		var sp := SettingsPanel.new()
+		add_child(sp))
+	name_row.add_child(set_btn)
 	box.add_child(name_row)
 
 	_tutorial_card(box)
@@ -581,7 +568,7 @@ func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
 
 
 func _on_session_started() -> void:
-	get_tree().change_scene_to_file.call_deferred(ARENA)
+	LoadingScreen.go(get_tree(), ARENA)
 
 
 func _apply_name() -> void:
@@ -601,6 +588,9 @@ func _set_buttons(enabled: bool) -> void:
 ## Supports: --name=X  --bots=0|1|2|3|4  --play  --offline  --host  --join=IP  (after "--" on the command line)
 func _handle_command_line() -> void:
 	var args := OS.get_cmdline_user_args()
+	if "--settings-test" in args:
+		add_child(load("res://scripts/dev/settings_test.gd").new())
+		return
 	# Offline from the command line = galaxy alone: bot teams on, unless
 	# --no-bot-teams. Hosting keeps the lobby default (off); --bot-teams on.
 	if "--offline" in args:

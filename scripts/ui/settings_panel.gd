@@ -1,0 +1,164 @@
+class_name SettingsPanel
+extends PanelContainer
+## The one Settings page (G 2026-12-16): graphics, camera shake, sound and
+## keys. Opened from the main menu (SETTINGS) and in a match from Esc.
+## Every change applies and saves at once; Done closes the page.
+
+signal closed
+
+const ACCENT := Color("8ccbff")
+
+var _box: VBoxContainer
+
+
+func _ready() -> void:
+	GameSettings.load_settings()
+	Quality.load_settings()
+	set_anchors_preset(Control.PRESET_CENTER)
+	custom_minimum_size = Vector2(640, 0)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	top_level = true   # drawn over every menu panel, wherever it is added
+	z_index = 100
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
+	sb.border_color = ACCENT
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(20)
+	add_theme_stylebox_override("panel", sb)
+	_box = VBoxContainer.new()
+	_box.add_theme_constant_override("separation", 8)
+	add_child(_box)
+	var title := Label.new()
+	title.text = "SETTINGS"
+	title.add_theme_font_size_override("font_size", 26)
+	_box.add_child(title)
+	_graphics()
+	_camera()
+	_sound()
+	_controls()
+	var bottom := HBoxContainer.new()
+	bottom.alignment = BoxContainer.ALIGNMENT_END
+	var done := Button.new()
+	done.name = "Done"
+	done.text = "Done"
+	done.custom_minimum_size = Vector2(120, 36)
+	done.pressed.connect(close)
+	bottom.add_child(done)
+	_box.add_child(bottom)
+	# Centre on screen once the size is known.
+	await get_tree().process_frame
+	if is_inside_tree():
+		position = (get_viewport_rect().size - size) * 0.5
+
+
+func close() -> void:
+	closed.emit()
+	queue_free()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		close()
+
+
+func _section(text: String) -> void:
+	var sep := HSeparator.new()
+	_box.add_child(sep)
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", ACCENT)
+	l.add_theme_font_size_override("font_size", 18)
+	_box.add_child(l)
+
+
+func _note(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(600, 0)
+	l.modulate = Color(1, 1, 1, 0.7)
+	_box.add_child(l)
+
+
+func _graphics() -> void:
+	_section("GRAPHICS")
+	var row := HBoxContainer.new()
+	var gfx := OptionButton.new()
+	gfx.name = "Graphics"
+	for n in Quality.NAMES:
+		gfx.add_item("Graphics: " + n)
+	gfx.selected = Quality.get_level()
+	gfx.item_selected.connect(func(i): Quality.set_level(i))
+	row.add_child(gfx)
+	var fps := CheckBox.new()
+	fps.text = "Show FPS"
+	fps.button_pressed = Quality.show_fps
+	fps.toggled.connect(func(on):
+		Quality.show_fps = on
+		Quality.save_settings())
+	row.add_child(fps)
+	_box.add_child(row)
+	_note("High is the full look. Medium drops edge smoothing. Low also draws the 3D world at 75 % resolution and simplifies the heaviest space effects. Use it if the game stutters.")
+
+
+func _camera() -> void:
+	_section("CAMERA")
+	var cb := CheckBox.new()
+	cb.name = "CameraShake"
+	cb.text = "Camera shake on big events"
+	cb.button_pressed = GameSettings.shake_on()
+	cb.toggled.connect(func(on): GameSettings.set_camera_shake(on))
+	_box.add_child(cb)
+	_note("A short, light shake marks big moments, such as a heavy hit on your ship or a nearby explosion, so you feel where it came from. Turn it off if camera movement makes you feel unwell; the same events still show on screen and in sound.")
+
+
+func _sound() -> void:
+	_section("SOUND")
+	_slider("Master volume", "master")
+	for c in Sfx.CATEGORIES:
+		_slider(str(c[1]), str(c[0]))
+	_note("Test plays a typical sound of that kind. The bottom of a slider mutes it.")
+
+
+func _slider(label: String, id: String) -> void:
+	var row := HBoxContainer.new()
+	var l := Label.new()
+	l.text = label
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var s := HSlider.new()
+	s.name = "Vol_" + id
+	s.min_value = -40.0
+	s.max_value = 6.0
+	s.step = 1.0
+	s.value = Sfx.get_volume(id)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.custom_minimum_size = Vector2(260, 0)
+	var pct := Label.new()
+	pct.custom_minimum_size = Vector2(60, 0)
+	var show := func(v: float):
+		pct.text = "off" if v <= -39.99 else "%d %%" % int(round(db_to_linear(v) * 100.0))
+	show.call(s.value)
+	s.value_changed.connect(func(v):
+		Sfx.set_volume(id, v)
+		show.call(v))
+	row.add_child(s)
+	row.add_child(pct)
+	var t := Button.new()
+	t.text = "Test"
+	t.pressed.connect(func(): Sfx.test_sound(id))
+	row.add_child(t)
+	_box.add_child(row)
+
+
+func _controls() -> void:
+	_section("CONTROLS")
+	var b := Button.new()
+	b.name = "Keys"
+	b.text = "Change keys..."
+	b.pressed.connect(func():
+		var kp := KeybindPanel.new()
+		get_parent().add_child(kp)
+		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
+	_box.add_child(b)

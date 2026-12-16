@@ -3736,7 +3736,7 @@ func _test(anyway := false) -> void:
 	Net.settings.swap = false
 	Net.settings.bots = [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected]
 	Net.settings.builder_design = design_name
-	Net.session_started.connect(func(): get_tree().change_scene_to_file.call_deferred(ARENA), CONNECT_ONE_SHOT)
+	Net.session_started.connect(func(): LoadingScreen.go(get_tree(), ARENA), CONNECT_ONE_SHOT)
 	Net.start_offline()
 
 
