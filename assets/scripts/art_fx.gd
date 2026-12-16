@@ -141,8 +141,8 @@ static var _shock_sphere: SphereMesh
 
 
 ## Blast wave: a sphere expanding to `radius` that bends the view behind its
-## rim (heat refraction) with a faint hot edge, plus camera shake for anyone
-## near (G 2026-12-10: ship deaths lacked oomph).
+## rim (heat refraction) with a faint hot edge, and a reported jolt (no
+## camera shake: G 2026-12-11).
 static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, shake_amount := 1.0) -> void:
 	if _headless() or parent == null:
 		return
@@ -176,31 +176,37 @@ static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, d
 	tw.tween_callback(m.queue_free)
 
 
-# --- camera shake -------------------------------------------------------------
-## Blasts add "trauma" with a position; any camera asks shake_offset(cam_pos,
-## delta) each frame and adds the result to its transform. Falls off with
-## distance (reach ~ 4x the blast radius), decays in about a second.
-static var _trauma := 0.0
-static var _trauma_pos := Vector3.ZERO
-static var _trauma_reach := 50.0
-static var _shake_t := 0.0
+# --- jolts (no camera shake) -------------------------------------------------
+## G 2026-12-11: camera shake "cannot be allowed ever in the game". Blasts
+## and hits still REPORT a jolt here (where, how hard, how far it reaches),
+## but nothing moves a camera: the screen-edge and on-ship cues read the
+## jolt instead (clarity's gate), and sound plays it. shake_offset() stays as
+## an API that always returns zero, so old callers are harmless.
+static var last_jolt := {"pos": Vector3.ZERO, "amount": 0.0, "reach": 0.0, "t": -100.0}
 
 
 static func shake(pos: Vector3, amount: float, radius := 10.0) -> void:
-	_trauma = clampf(maxf(_trauma, amount), 0.0, 1.5)
-	_trauma_pos = pos
-	_trauma_reach = maxf(radius * 4.0, 20.0)
+	jolt(pos, amount, radius)
 
 
-static func shake_offset(cam_pos: Vector3, delta: float) -> Vector3:
-	if _trauma <= 0.001:
-		return Vector3.ZERO
-	_shake_t += delta
-	var fall := clampf(1.0 - cam_pos.distance_to(_trauma_pos) / (_trauma_reach * 3.0), 0.0, 1.0)
-	var k := _trauma * _trauma * fall
-	_trauma = maxf(0.0, _trauma - delta * 1.2)
-	var t := _shake_t * 23.0
-	return Vector3(sin(t * 1.0) + sin(t * 2.3) * 0.5, sin(t * 1.7 + 1.0) + sin(t * 3.1) * 0.4, sin(t * 1.3 + 2.0)) * k * 0.35
+static func jolt(pos: Vector3, amount: float, radius := 10.0) -> void:
+	last_jolt = {"pos": pos, "amount": clampf(amount, 0.0, 1.5), "reach": maxf(radius * 4.0, 20.0),
+		"t": Time.get_ticks_msec() / 1000.0}
+
+
+## Always zero (no camera shake, ever).
+static func shake_offset(_cam_pos: Vector3, _delta: float) -> Vector3:
+	return Vector3.ZERO
+
+
+## A blast's strength felt at pos (0..1), fading over `fade` s: for screen-edge
+## cues and rumble, never for moving a camera.
+static func jolt_at(pos: Vector3, fade := 0.6) -> float:
+	var age: float = Time.get_ticks_msec() / 1000.0 - float(last_jolt.t)
+	if age > fade:
+		return 0.0
+	var fall := clampf(1.0 - pos.distance_to(last_jolt.pos) / (float(last_jolt.reach) * 3.0), 0.0, 1.0)
+	return float(last_jolt.amount) * fall * (1.0 - age / fade)
 
 
 ## A burst of hot sparks flying out from pos.
