@@ -164,7 +164,11 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 	# Vision r2: the small icon only speaks up when something is wrong; the
 	# big floor symbol carries the state too (steady, no blinking).
 	(icon.root as Node3D).visible = state != "ok"
-	var mk = icon.get("mark")
+	for key in ["mark", "mark2"]:
+		_mark_state(icon, icon.get(key), state)
+
+
+static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 	if mk is Sprite3D and is_instance_valid(mk):
 		var mt := "icon_" + icon_name(icon.type)
 		var mc := mark_color(icon.type)

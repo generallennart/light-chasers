@@ -82,17 +82,22 @@ static func _mi(mesh: Mesh, mat: Material, name: String, parent: Node3D) -> Mesh
 
 
 ## One door: posts + lintel, light strips on both faces, floor strip, leaves.
-static func make(opening: float, h: float, hatch := false) -> Node3D:
+## skip: posts left out where a neighbouring doorway's post already stands
+## (bit 1 = the -x post, bit 2 = the +x post), so junctions show one post.
+static func make(opening: float, h: float, hatch := false, skip := 0) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Door"
 	root.set_meta("opening", opening)
 	root.set_meta("hatch", hatch)
+	root.set_meta("no_cap", skip & 1 != 0)
 	var half := opening / 2.0
 	var pw := POST_W * (1.4 if hatch else 1.0)
-	var K := "%.2f:%.2f:%s" % [opening, h, hatch]
+	var K := "%.2f:%.2f:%s:%d" % [opening, h, hatch, skip]
 	# Posts and lintel: chunkier than the wall, standing proud on both sides.
 	_mi(_mesh(func(st):
 		for s in [-1, 1]:
+			if skip & (1 if s < 0 else 2):
+				continue
 			InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), h / 2.0, 0), Vector3(pw, h, POST_D), 0.55, 0.45)
 			# Foot blocks: the door reads even from straight above.
 			InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), 0.06, 0), Vector3(pw + 0.08, 0.12, POST_D + 0.12), 0.6, 0.45)
@@ -103,6 +108,8 @@ static func make(opening: float, h: float, hatch := false) -> Node3D:
 	# small cap (about wall thickness) seen from the crew camera above.
 	_mi(_mesh(func(st):
 		for s in [-1, 1]:
+			if skip & (1 if s < 0 else 2):
+				continue
 			for f in [-1, 1]:
 				InteriorSkin._cube(st, Vector3(s * (half + 0.04), h * 0.5, f * (POST_D / 2.0 + 0.005)), Vector3(0.04, h * 0.7, 0.02), 1.0, 1.0, 1.0)
 			if s > 0:
@@ -163,6 +170,7 @@ static func set_state(d: Node3D, state: int, delta := 1.0) -> void:
 	var bar := d.get_node("Bar") as MeshInstance3D
 	var hz := d.get_node("Hazard") as MeshInstance3D
 	glow.visible = state != BROKEN
+	cap.visible = not bool(d.get_meta("no_cap", false))
 	bar.visible = state == CLOSED and d.get_node("Half0").scale.x > 0.9
 	# Broken: one cap flickers weakly, slow and sparse, so the door that needs
 	# repair (and lets enemies through) is still easy to find.

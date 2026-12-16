@@ -1320,6 +1320,17 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		icon.root.scale = Vector3.ONE * (0.8 if foot.x * foot.y == 1 else 0.6)
 	root.add_child(icon.root)
 	icon["mark"] = mark
+	# Vision r2 follow-up: where machinery hides the floor symbol (engine
+	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
+	# the biggest machine too, so the view from above always finds one.
+	var fam := Defs.family(type)
+	if fam in ["thruster", "helm", "bridge", "command", "clone", "control"] or mini(foot.x, foot.y) <= 1:
+		var top := _top_of_biggest(node)
+		if not top.is_empty():
+			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
+			m2.position = top.pos + Vector3(0, 0.02, 0)
+			root.add_child(m2)
+			icon["mark2"] = m2
 	icon.root.visible = false   # speaks only when the room is in trouble
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
@@ -1914,12 +1925,36 @@ func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 
 # --- Doors ------------------------------------------------------------------------------
 
+## The biggest machine piece under node (by footprint): its top centre and
+## the smaller side of its footprint, in the deck's space. {} if none.
+func _top_of_biggest(node: Node3D) -> Dictionary:
+	var best := {}
+	var best_a := 0.0
+	var todo := [[node, node.transform]]
+	while not todo.is_empty():
+		var it: Array = todo.pop_back()
+		var n: Node3D = it[0]
+		var xf: Transform3D = it[1]
+		for c in n.get_children():
+			if c is Node3D:
+				todo.append([c, xf * (c as Node3D).transform])
+		var mi := n as MeshInstance3D
+		if mi and mi.mesh and not mi.get_meta("soft", false):
+			var bb: AABB = xf * mi.mesh.get_aabb()
+			var a := bb.size.x * bb.size.z
+			if a > best_a and bb.size.y > 0.3:
+				best_a = a
+				best = {"pos": Vector3(bb.get_center().x, bb.end.y, bb.get_center().z), "size": minf(bb.size.x, bb.size.z) * 0.8}
+	return best
+
+
 ## Each doorway: wall stubs either side and a DoorArt door in the middle.
 func _build_doors() -> void:
 	# Doors you can see (art, v0.15): DoorArt = lit posts proud of the wall,
 	# a floor strip across the doorway, state told by shape (open gap /
 	# closed pale bar / broken bent leaf + stripes). Hatches are the heavy kind.
 	var opening := 1.3
+	var posts := {}   # deck -> [Vector3]: posts already standing (junctions share one)
 	for k: Vector4i in door_edges(ship):
 		var mid := door_mid(k)
 		var root := _deck(k.y)
@@ -1938,7 +1973,23 @@ func _build_doors() -> void:
 				if not along_x:
 					wl.rotation.y = PI / 2.0
 				root.add_child(wl)
-		var d := DoorArt.make(opening, WALL_H, hatch)
+		var pw := DoorArt.POST_W * (1.4 if hatch else 1.0)
+		var ax := Vector3(1, 0, 0) if along_x else Vector3(0, 0, -1)   # the door's local +x after its turn
+		var placed: Array = posts.get(k.y, [])
+		var skip := 0
+		for si in 2:
+			var pp: Vector3 = mid + ax * (opening / 2.0 + pw / 2.0) * (-1.0 if si == 0 else 1.0)
+			var near := false
+			for q: Vector3 in placed:
+				if Vector2(q.x - pp.x, q.z - pp.z).length() < 0.9:
+					near = true
+					break
+			if near:
+				skip |= 1 << si
+			else:
+				placed.append(pp)
+		posts[k.y] = placed
+		var d := DoorArt.make(opening, WALL_H, hatch, skip)
 		d.position = mid
 		if not along_x:
 			d.rotation.y = PI / 2.0
