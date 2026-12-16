@@ -130,6 +130,11 @@ func _ready() -> void:
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
 			_lab_place.call_deferred()
+			# Test Lab: spawn any ship, free (G 2026-12-11).
+			if Net.settings.has("lab_seat"):
+				var sp: Node = load("res://scripts/builder/lab_spawn_panel.gd").new()
+				sp.arena = self
+				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	if _smoke:
@@ -322,6 +327,51 @@ func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vect
 	return id
 
 
+## Test Lab (G 2026-12-16: "in an essentially free build mode you should be
+## able to just spawn ships freely"). The spawn panel (builder,
+## lab_spawn_panel.gd) calls these on the host. Lab ships are marked with
+## meta "lab_crew": they never rebuild, never leave salvage or count toward
+## match results, and their crew is what the panel asked for:
+## "empty" (nobody aboard, nothing runs), "idle" (bots keep it running and
+## repaired but never fly or shoot), "hostile" (bots fight like any bot).
+const LAB_NOBODY_TEAM := 10   # a side of its own that no rule counts
+
+func lab_spawn(design: String, side: String, crew_mode: String, pos: Vector3, yaw: float) -> int:
+	if not multiplayer.is_server() or DesignLib.get_design(design).is_empty():
+		return 0
+	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
+	var t := mine
+	if side == "enemy":
+		t = (mine + 1) % maxi(2, team_count())
+	elif side == "nobody":
+		t = LAB_NOBODY_TEAM
+	var id := spawn_design(t, design, pos, yaw, 0, DesignLib.get_design(design))
+	var s = ships.get(id)
+	if s:
+		s.set_meta("lab_crew", crew_mode if crew_mode in ["empty", "idle", "hostile"] else "empty")
+	log_event("lab_spawn", {"design": design, "team": t, "crew": crew_mode, "id": id})
+	return id
+
+
+## Removes every lab ship nobody is standing or sitting in. Returns how many.
+func lab_remove_spawned() -> int:
+	if not multiplayer.is_server():
+		return 0
+	var n := 0
+	for id in ships.keys():
+		var s = ships[id]
+		if s.has_meta("lab_crew") and not _has_human(id):
+			ships.erase(id)
+			s.queue_free()
+			n += 1
+	log_event("lab_remove", {"count": n})
+	return n
+
+
+static func lab_crew(s: Node) -> String:
+	return str(s.get_meta("lab_crew", "")) if s != null else ""
+
+
 ## Rocks that can matter near a point (galaxy maps hold hundreds, so ships
 ## and shots only look at their own grid cell). Test arenas: all rocks.
 const ROCK_CELL := 600.0
@@ -490,9 +540,13 @@ func _on_ship_destroyed(ship: Node) -> void:
 			_kill(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 	_sync_crew.rpc(crew)
-	if match_rules:
+	if ship.has_meta("lab_crew"):
+		pass   # Test Lab ship: no rebuild, no wreck, no score
+	elif match_rules:
 		match_rules.on_ship_destroyed(ship)
-	if economy:
+	if ship.has_meta("lab_crew"):
+		pass
+	elif economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
 	elif not match_rules and not tutorial:
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
@@ -1907,7 +1961,7 @@ func _physics_process(delta: float) -> void:
 	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
-		if not _has_human(id):
+		if not _has_human(id) and lab_crew(s) != "empty":
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
@@ -1924,7 +1978,7 @@ func _physics_process(delta: float) -> void:
 			if seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
-		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or _dummy_crew(s.team)) and "helm" in s.seats())
+		s.helm_manned = seat_taken(id, "helm") or ((_bots_allowed(s.team, s) or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())
 		if tutorial:
 			tutorial.before_simulate(s)
 		if match_rules:
@@ -2039,6 +2093,8 @@ func _team_has_humans(team: int) -> bool:
 
 
 func _bots_allowed(team: int, ship: Node = null) -> bool:
+	if ship != null and ship.has_meta("lab_crew"):
+		return lab_crew(ship) == "hostile"
 	var mode: int = Net.settings.get("bots", 1)
 	if team >= 4:
 		return true   # pirates and other NPCs always fly themselves
