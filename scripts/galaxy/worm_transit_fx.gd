@@ -16,6 +16,8 @@ var _t := 0.0
 var _mat: ShaderMaterial
 var _tunnel: Node
 var _hidden: Array = []   # Label3D nodes hidden for the transit
+var _swapped := false
+var _before := false
 
 
 static func play(parent: Node, secs: float, ship: Node3D = null) -> WormTransitFx:
@@ -46,6 +48,12 @@ func _ready() -> void:
 		# Art draws echoes of your own ship in the folded space when it can.
 		if ship != null and _tunnel.has_method("set_ship"):
 			_tunnel.set_ship(ship)
+		var g = get_parent().get("galaxy")
+		if g and ship != null:
+			if _tunnel.has_method("echo_scenery"):
+				_tunnel.echo_scenery(g.worm_scenery(ship.global_position))
+			if _tunnel.has_method("hide_while_inside"):
+				_tunnel.hide_while_inside(g.worm_mouths())
 		for l in get_tree().root.find_children("*", "Label3D", true, false):
 			if (l as Label3D).visible:
 				l.visible = false
@@ -68,6 +76,16 @@ func _process(delta: float) -> void:
 		_mat.set_shader_parameter("progress", p)
 	if is_instance_valid(_tunnel):
 		_tunnel.set_progress(p)
+		# Past the swap: the destination's scenery echoes now (art: at p ~0.5
+		# the view is fully folded, so the change cannot be seen).
+		if not _before and p >= 0.46 and _tunnel.has_method("before_swap"):
+			_before = true
+			_tunnel.before_swap()   # host moves the ship at 0.5: art keeps the departure view to blend
+		if not _swapped and p >= 0.52 and ship != null and is_instance_valid(ship) and _tunnel.has_method("echo_scenery"):
+			_swapped = true
+			var g = get_parent().get("galaxy")
+			if g:
+				_tunnel.echo_scenery(g.worm_scenery(ship.global_position))
 	if hold < 0.0 and _t >= dur:
 		_finish()
 

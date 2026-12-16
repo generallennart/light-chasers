@@ -173,9 +173,14 @@ func _run() -> void:
 	await get_tree().create_timer(1.0).timeout
 	galaxy = arena.galaxy
 	ph = galaxy.phenomena
+	# --bench-shots: keep my own ship (rides are filmed from aboard it).
+	var keep_mine := -1
+	for a2 in OS.get_cmdline_user_args():
+		if a2.begins_with("--bench-shots="):
+			keep_mine = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1))
 	for id in arena.ships.keys():
 		var s = arena.ships[id]
-		if s.alive and not arena.match_rules.is_base(s):
+		if s.alive and not arena.match_rules.is_base(s) and id != keep_mine:
 			s.alive = false
 			s.destroyed.emit(s)
 	await get_tree().create_timer(2.5).timeout
@@ -699,14 +704,27 @@ func _run() -> void:
 		var far: Vector3 = galaxy.to_world(w.b, w.pos_b)
 		# Under xvfb without --spectate: ride in my own ship and save frames
 		# of the transit (--bench-shots=PREFIX).
-		var x := await _spawn("Lancer", mouth + Vector3(0, 0, 400.0), false)
-		_hold.erase(x.ship_id)
 		var shot_pre := ""
 		for a2 in OS.get_cmdline_user_args():
 			if a2.begins_with("--bench-shots="):
 				shot_pre = a2.trim_prefix("--bench-shots=")
-		if shot_pre != "" and arena.crew.has(multiplayer.get_unique_id()):
-			arena.crew[multiplayer.get_unique_id()]["ship"] = x.ship_id   # watch from aboard
+		var mine = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)))
+		var x
+		var watch: bool = "--worm-watch" in OS.get_cmdline_user_args()
+		if shot_pre != "" and mine != null and not watch:
+			x = mine   # ride in my own ship: the rider's own camera
+			x.global_position = mouth + Vector3(0, 0, 400.0)
+			x.look_at(mouth, Vector3.UP)
+		else:
+			x = await _spawn("Lancer", mouth + Vector3(0, 0, 400.0), false)
+			_hold.erase(x.ship_id)
+			if watch and mine != null:
+				# --worm-watch: my ship parked beside the mouth, looking at it
+				# (what other players see when a ship goes in).
+				mine.global_position = mouth + Vector3(600.0, 120.0, 500.0)
+				mine.look_at(mouth + Vector3(0, 0, 200.0), Vector3.UP)
+				_hold[mine.ship_id] = Vector3.ZERO
+
 		x.set_meta("coast", true)
 		x.velocity = Vector3(0, 0, -120.0)
 		var t_in := -1.0

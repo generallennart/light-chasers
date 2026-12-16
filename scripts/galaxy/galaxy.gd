@@ -1242,6 +1242,28 @@ func _step_transit(s: Node, now: float) -> void:
 			arena._tile_notice_to(peer, "WORMHOLE", "Through the wormhole to %s" % ("the far side of " + system(to).name if to == sys else system(to).name))
 
 
+## Scenery near a point for the transit's echoes (art WormholeTunnel.
+## echo_scenery): the system's own nodes within ECHO_REACH, biggest first.
+const ECHO_REACH := 20000.0
+func worm_scenery(pos: Vector3) -> Array:
+	var sys := system_of(pos)
+	var out: Array = []
+	if sys < 0 or sys >= _roots.size():
+		return out
+	for c in _roots[sys].get_children():
+		if c is Node3D and (c as Node3D).visible and (c as Node3D).global_position.distance_to(pos) < ECHO_REACH:
+			out.append(c)
+	return out.slice(0, 16)
+
+
+## The mouth nodes (hidden while the throat covers the view).
+func worm_mouths() -> Array:
+	var out: Array = []
+	for pair in _worm_nodes:
+		out.append_array(pair)
+	return out
+
+
 ## Everyone aboard the ship rides the throat on their own screen.
 @rpc("authority", "call_local", "reliable")
 func _worm_fx(ship_id: int, secs: float) -> void:
