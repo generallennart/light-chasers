@@ -72,7 +72,16 @@ void vertex() {
 	float th = UV.x * 6.2831853;
 	vec3 c = curve(s);
 	vec3 t = normalize(curve(min(s + 0.01, 1.0)) - curve(max(s - 0.01, 0.0)));
-	vec3 n = normalize(cross(t, abs(t.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	// Ring frame from the loop's own plane, never the star's Y axis: a
+	// leg standing near the pole crossed |t.y| = 0.95 and the rings snapped
+	// a quarter turn there, pinching the tube into a dark bow-tie band
+	// (vision 2026-12-16). Blends smoothly only where a flung arm swings
+	// out of the plane (and the ring only turns as fast as the tube itself turns).
+	vec3 midv = normalize(a_pt + b_pt);
+	vec3 sidev = normalize(cross(normalize(b_pt - a_pt + vec3(1e-4)), midv));
+	vec3 pn = sidev - t * dot(t, sidev);   // the plane normal, squared to the tangent
+	vec3 alt = midv - t * dot(t, midv);
+	vec3 n = normalize(mix(alt, pn, smoothstep(0.05, 0.35, length(pn))));
 	vec3 b = cross(t, n);
 	float arch = sin(3.14159265 * s);
 	float swell = mode == 1 ? 3.5 * erupt * erupt * arch : 2.5 * erupt * smoothstep(0.4, 1.0, s);
