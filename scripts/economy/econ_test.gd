@@ -280,6 +280,30 @@ func _trade_test() -> void:
 			if h:
 				econ.finds.claim(h, 0)
 				_check(h.team == 0 and not econ.finds.ships.has(h.ship_id), "sitting in its cockpit claims it for the team")
+			# Capture (route B economy side): a team-1 ship with cargo changes hands.
+			var v = null
+			for vid in arena.ships:
+				var o = arena.ships[vid]
+				if o.alive and o.team == 1 and not econ.is_base(o):
+					v = o
+					break
+			if v == null:
+				_check(false, "capture: no team-1 ship to take")
+			else:
+				for k in Storage.current.store(v.ship_id).keys():
+					Storage.current.take(v, k, 1e9)
+				Storage.current.put(v, "ferrite", 20)
+				var lost1: float = econ.stats[1].get("lost", 0.0)
+				var cap0: float = econ.stats[0].get("captured", 0.0)
+				var dv: float = EconDefs.design_value(v.design)
+				econ.capture(v, 0)
+				_check(v.team == 0 and Storage.current.count(v, "ferrite") == 20.0
+						and absf(econ.stats[1].get("lost", 0.0) - lost1 - dv) < 0.5
+						and absf(econ.stats[0].get("captured", 0.0) - cap0 - dv) < 0.5
+						and econ.stats[0].get("captured_cargo", 0.0) >= 20.0,
+					"a captured ship flips team with its cargo; old team logs it lost once (%d), new team captured" % int(dv))
+				econ.capture(v, 0)
+				_check(absf(econ.stats[1].get("lost", 0.0) - lost1 - dv) < 0.5, "capturing again by the same team changes nothing")
 			_finish()
 
 
