@@ -197,9 +197,19 @@ func _draw_seated() -> void:
 	var sb: Control = controller.supply_bars
 	var y: float = (sb.position.y if sb and sb.visible else controller.own_panel.position.y - 60.0) - 32.0
 	var x := 16.0
+	# Above the globe too when it sits in this corner (vision v15: the HOOKED
+	# chip lay on the globe).
+	var g: Control = controller.get("_globe")
+	if g and g.visible and g.get_global_rect().intersects(Rect2(x, y, 420.0, 26.0)):
+		y = minf(y, g.get_global_rect().position.y - 32.0)
+	var fixable := false
 	for c in chips:
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
-	_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
+		fixable = fixable or not c[0] in ["held", "holding"]
+	# Standing up fixes fires and broken parts, not a hook: a held pilot reads
+	# the big line instead ("break that part or out-pull the line").
+	if fixable:
+		_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
 
 
 func _chips(ship: Node) -> Array:
