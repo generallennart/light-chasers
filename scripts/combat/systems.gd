@@ -869,6 +869,8 @@ static func in_fight(s: Node, arena: Node) -> bool:
 static func shift_line(s: Node, arena: Node) -> String:
 	if not in_fight(s, arena):
 		return "SHIFT hold: cruise"
+	if s.cruise:
+		return "SHIFT: cruising - let go to stop; then SHIFT is BOOST (enemy near)"
 	if not s.can_boost():
 		return "SHIFT: no boost on this ship (needs boosters)" if not s.has_family("booster") else "SHIFT: boosters resting"
 	var why := boost_blocked(s, arena)
@@ -1331,7 +1333,12 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+	# Cruise can't START inside a fight; a cruise already running keeps going
+	# while the key stays held (never a silent switch under a held key).
+	var was: bool = s.cruise
 	s.cruise = held and s.jump_charge <= 0.0
+	if s.cruise and not was and Defs.CRUISE_FIGHT_LOCK and in_fight(s, arena):
+		s.cruise = false
 	if s.cruise:
 		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
 			s.jump_note = ""

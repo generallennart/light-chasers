@@ -608,6 +608,22 @@ func _boost_checks() -> void:
 	b.cruise = true
 	_check(ShipSystems.boost_blocked(b, arena) != "", "no boost while cruising")
 	b.cruise = false
+	# Cruise can't start in a fight; a running cruise keeps going while held.
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	b.inputs["helm"] = {"cruise": true}
+	await _frames(3)
+	_check(not b.cruise, "cruise can't be started inside a fight")
+	b.set_meta("last_fire", -100.0)
+	b.hit_time.fill(-100.0)
+	b.shield_hit_time = -100.0
+	var calm := not ShipSystems.in_fight(b, arena)
+	await _frames(3)
+	var started: bool = b.cruise
+	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	await _frames(3)
+	_check(not calm or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
+	b.inputs["helm"] = {}
+	await _frames(2)
 	b.alive = false
 	arena.ships.erase(bid)
 	b.queue_free()
