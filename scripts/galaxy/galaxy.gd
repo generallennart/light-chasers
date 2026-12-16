@@ -132,8 +132,17 @@ func system_count() -> int:
 	return data.get("systems", []).size()
 
 
+## Before the galaxy data arrives (a LAN client's first frames) there is no
+## system: callers get an empty stand-in, so HUDs and checks just find
+## nothing instead of erroring.
+const NO_SYSTEM := {"id": -1, "name": "", "type": "", "offset": Vector3.ZERO, "links": [], "jumps": {},
+		"homes": [], "pockets": [], "features": [], "planets": [], "storms": [], "finds": [], "ly": Vector2.ZERO}
+
 func system(i: int) -> Dictionary:
-	return data.systems[clampi(i, 0, data.systems.size() - 1)]
+	var all: Array = data.get("systems", [])
+	if all.is_empty():
+		return NO_SYSTEM
+	return all[clampi(i, 0, all.size() - 1)]
 
 
 ## Which system a world position is in (by X band). Interiors (far below)
@@ -1091,6 +1100,8 @@ func pulse_frac(ship: Node) -> float:
 ## HUD need a working jump drive (QA r8); the drive-less fallback charge in
 ## begin_jump (NPC haulers) passes false.
 func jump_allowed(ship: Node, need_drive := true) -> String:
+	if not built:
+		return "The galaxy is still loading"
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
 	if ship.has_meta("infall"):
@@ -1119,6 +1130,8 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 ## eaten everything): no way out once inside (G).
 func is_lone_hole(sys: int) -> bool:
 	var s := system(sys)
+	if int(s.id) < 0:
+		return false   # no galaxy data yet
 	return s.type == "lone_bh" or (phenomena != null and phenomena.devoured(s))
 
 
@@ -2082,6 +2095,8 @@ func depart_helm(s: Node, to: int) -> Array:
 
 ## Why `ship` can't start an emergency jump here, or "".
 func emergency_allowed(ship: Node) -> String:
+	if not built:
+		return "The galaxy is still loading"
 	if not Net.settings.get("emergency_jump", true):
 		return "Emergency jumps are off in this match"
 	if ship.design.get("base", false):
