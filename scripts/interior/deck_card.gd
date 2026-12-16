@@ -47,7 +47,12 @@ func _process(delta: float) -> void:
 func card_rect() -> Rect2:
 	var vs := get_viewport_rect().size
 	var sz := Vector2(vs.x * CARD_W, vs.y * CARD_H)
-	return Rect2(Vector2(16.0, vs.y - sz.y - 16.0), sz)
+	var r := Rect2(Vector2(16.0, vs.y - sz.y - 16.0), sz)
+	# Cover the ship card under it, whatever size it has grown to.
+	var pan: Control = controller.get("own_panel")
+	if pan and is_instance_valid(pan) and pan.is_visible_in_tree():
+		r = r.merge(pan.get_global_rect())
+	return r
 
 
 func _draw() -> void:
