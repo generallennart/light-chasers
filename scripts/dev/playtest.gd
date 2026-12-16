@@ -183,6 +183,10 @@ func _run() -> void:
 			await cap.call(8)
 			await mouse(Vector2(0, 150), 0.3)
 			await cap.call(10)
+		"keys_galaxy":
+			await keys_galaxy()
+		"keys_arena":
+			await keys_arena()
 		"vision_clip":
 			ctl().show_stick_trace = true
 			# 1. One short drag, then hands off: the pull holds, then fades.
@@ -727,6 +731,114 @@ func stick_test() -> void:
 	var back: float = ctl().stick.length()
 	await wait(2.0)
 	report("stick_back", {"out": snappedf(out, 0.02), "after_return": snappedf(back, 0.02), "turn_rate_after_2s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1), "pass": back < 0.05 and out > 0.3})
+
+
+## Clip captions (top centre) for review clips.
+var _cap: Label
+func caption(t: String) -> void:
+	if _cap == null:
+		var cl := CanvasLayer.new()
+		cl.layer = 50
+		add_child(cl)
+		_cap = Label.new()
+		_cap.add_theme_font_size_override("font_size", 26)
+		_cap.add_theme_color_override("font_color", Color("f0e442"))
+		_cap.add_theme_color_override("font_outline_color", Color.BLACK)
+		_cap.add_theme_constant_override("outline_size", 8)
+		_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_cap.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		_cap.offset_top = 170
+		_cap.offset_left = -600
+		_cap.offset_right = 600
+		cl.add_child(_cap)
+	_cap.text = t
+	print("[playtest] caption: ", t)
+
+
+## Review clip (vision): every jump on SPACE in a galaxy; SHIFT cruises.
+func keys_galaxy() -> void:
+	var s = ship()
+	var sk: Key = Keybinds.key("jump")
+	var g = arena.get("galaxy")
+	# Out of the star's well so the emergency jump can start.
+	var lift := 0
+	while g and g.emergency_allowed(s).begins_with("Too deep") and lift < 40:
+		lift += 1
+		s.global_position += Vector3.UP * 5000.0
+		s.velocity = Vector3.ZERO
+	caption("Away from a jump point: the row says SPACE hold = emergency jump")
+	await wait(3.0)
+	caption("A short tap does nothing here (a normal jump needs a jump point)")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(2.5)
+	caption("Holding SPACE: the bar fills, then the emergency jump starts")
+	key(sk, true)
+	await wait(1.2)
+	key(sk, false)
+	await wait(3.0)
+	caption("Tap SPACE again: cancel")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(2.0)
+	caption("SHIFT held, no fight: cruise")
+	key(KEY_W, true)
+	key(Keybinds.key("cruise"), true)
+	await wait(4.0)
+	key(Keybinds.key("cruise"), false)
+	key(KEY_W, false)
+	await wait(2.0)
+	# At a jump point: SPACE is the normal jump.
+	var home: int = g.system_of(s.global_position)
+	var to: int = g.system(home).links[0]
+	var gate: Vector3 = g.jump_point(home, to)
+	s.global_position = gate + Vector3(0, 0, 60)
+	s.velocity = Vector3.ZERO
+	await wait(1.0)
+	caption("At a jump point: tap SPACE = jump to the next system")
+	await wait(2.0)
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(4.0)
+	caption("Tap again: cancel")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(2.0)
+	report("keys_galaxy", {"pass": true})
+
+
+## Review clip (vision): an arena fight; SHIFT boosts, SPACE hops; a ship
+## that cannot boost shows the greyed reason (and it lights when pressed).
+func keys_arena() -> void:
+	var s = ship()
+	caption("In a fight: SHIFT = boost, SPACE = jump 2 km away")
+	await wait(3.0)
+	caption("SHIFT held: BOOSTING")
+	key(KEY_W, true)
+	key(Keybinds.key("cruise"), true)
+	await wait(3.0)
+	key(Keybinds.key("cruise"), false)
+	await wait(1.5)
+	key(KEY_W, false)
+	# Take the boost away: every thruster's charge out, so the reason shows.
+	caption("A ship that cannot boost: the SHIFT line is greyed with the reason")
+	var gone := []
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in ["thruster", "booster"]:
+			gone.append(i)
+	for i in gone:
+		s.hp[i] = 0.0
+	await wait(3.0)
+	caption("Pressing SHIFT anyway lights the line")
+	key(Keybinds.key("cruise"), true)
+	await wait(1.0)
+	key(Keybinds.key("cruise"), false)
+	await wait(2.5)
+	report("keys_arena", {"pass": true, "parts_off": gone.size()})
 
 
 ## Guard test (all jumps on SPACE): a tap away from a jump point starts
