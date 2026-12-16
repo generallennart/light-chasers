@@ -78,6 +78,8 @@ func _process(delta: float) -> void:
 	if p >= 0.5 and not swapped:
 		# The galaxy's swap: a new system (sky, light) round the far mouth.
 		swapped = true
+		if is_instance_valid(tun):
+			tun.before_swap()
 		for c in get_children():
 			if c is WorldEnvironment or c is DirectionalLight3D:
 				c.queue_free()
