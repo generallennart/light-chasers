@@ -131,6 +131,9 @@ func _draw() -> void:
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
 	var head := "VOLLEY READY - CLICK TO FIRE" if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
+	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
+		head = "ALL GUNS AT THIS SEAT DESTROYED"
 	if not why.is_empty():
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):

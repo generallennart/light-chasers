@@ -154,7 +154,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_draw_travel_keys(ship, cx, y - 34.0 - (34.0 if controller.acro else 0.0))
+		_draw_travel_keys(ship, cx, y - 42.0 - (34.0 if controller.acro else 0.0))   # air above the volley line
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
@@ -292,7 +292,7 @@ var _ejump_why := ""
 func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 	# Rises above any HUD block in the way (the volley bar's status line).
 	for i in 6:
-		if not Clarity.under_hud(Rect2(cx - 300.0, y - 48.0, 600.0, 56.0)):
+		if not Clarity.under_hud(Rect2(cx - 300.0, y - 48.0, 600.0, 64.0)):   # 8 px air above the volley line
 			break
 		y -= 30.0
 	var white := Color(1, 1, 1, 0.9)
@@ -311,17 +311,17 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 		# In a fight (always in Skirmish / Test Lab): Shift boosts.
 		var bwhy: String = ShipSystems.boost_blocked(ship, arena)
 		if bwhy == "" and not ship.can_boost():
-			bwhy = "no boost on this ship (needs boosters)" if not ship.has_family("booster") else "boosters resting"
+			bwhy = "no boost: this ship has no boosters" if not ship.has_family("booster") else "no boost: boosters resting"
 		elif bwhy != "":
-			bwhy = "no boost, " + bwhy
+			bwhy = "no boost: " + bwhy
 		if bwhy == "":
-			whites.append([shift, "BOOSTING" if ship.boosting else "BOOST (no cruise in a fight)"])
+			whites.append([shift, "BOOSTING" if ship.boosting else ("boost (no cruise in a fight)" if arena.get("galaxy") != null else "boost")])
 		else:
 			greys.append([shift, bwhy.substr(0, 52)])
 	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
-		whites.append([shift, "cruising - let go to stop; then %s is BOOST (enemy near)" % Keybinds.label("cruise").to_upper()])
+		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
 	else:
-		whites.append([shift, "CRUISING (fast travel)" if ship.cruise else "cruise (fast travel)"])
+		whites.append([shift, "CRUISING" if ship.cruise else "cruise (fast travel)"])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now
 	if arena.get("galaxy") == null:
@@ -344,14 +344,14 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif _jump_why == "":
-			whites.append([space, "JUMP to the next system"])
+			whites.append([space, "jump to the next system"])
 		else:
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
 			if _ejump_why == "":
 				whites.append([space + " hold", "emergency jump (%d s, can be stopped)" % int(Defs.EMERGENCY_CHARGE)])
 			else:
-				greys.append([space, "no jump here: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
+				greys.append([space, "no jump: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()

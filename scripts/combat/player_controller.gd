@@ -2022,13 +2022,13 @@ func _systems_line(ship: Node, seat: String) -> String:
 	var out := []
 	if seat == "helm":
 		if ship.jump_charge > 0.0:
-			out.append("JUMP CHARGING %d%%%s  (%s cancels)" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else "", Keybinds.label("jump")])
+			out.append("JUMP CHARGING %d%%%s   %s: cancel" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else "", Keybinds.label("jump").to_upper()])
 		elif ship.cruise:
-			out.append("CRUISE" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
+			out.append("CRUISING" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
 		elif ship.cruise_state == 1:
-			out.append("CRUISE starting...  (keep holding %s)" % Keybinds.label("cruise"))
+			out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
 		elif ship.cruise_state == 3:
-			out.append("Cruise off: slowing to normal speed")
+			out.append("CRUISE OFF: slowing to normal speed")
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
@@ -2037,7 +2037,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists.
 		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
-			out.append("%s hold: emergency jump out (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
+			out.append("%s hold: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
 	var has_tractor := false
