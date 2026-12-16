@@ -189,14 +189,39 @@ func _cabinet() -> int:
 
 
 func tick(_delta: float) -> void:
-	# The fire keeps burning until you deal with it (it would starve on its own).
+	# The fire waits for you: it neither starves (its room keeps some air)
+	# nor spreads to rooms or decks you can't see. Once it is out, by any
+	# means and at any step, it stays out (G v0.15: putting it out first
+	# thing used to re-light it until the card reached the fire step).
 	var me := my_ship()
-	if me and tut.act == 0 and tut.step_i <= 4 and tut.step_i >= 0 and me.fires.is_empty() and not _out_once:
-		me.fires = {_cargo_tile(): 0.8}
+	if me and tut.act == 0 and not tut.free_play:
+		if me.fires.is_empty():
+			_out_once = true
+		elif not _out_once:
+			me.fire_clock = 0.0
+			for t in me.fires.keys():
+				if float(me.air.get(t, 100.0)) < 25.0:
+					var a: Dictionary = me.air.duplicate()
+					a[t] = 25.0
+					me.air = a
 	var l = my_local()
 	if l != null and _last_local != null:
 		_walked += (l as Vector3).distance_to(_last_local)
 	_last_local = l
+
+
+func _solve_walk() -> void:
+	await hold(KEY_A, 1.2); await hold(KEY_D, 1.2); await hold(KEY_S, 1.2)
+	if not tut.clumsy:
+		return
+	# A first-timer goes for the flames before the card asks, bare-handed.
+	print("[tutorial] clumsy: fighting the fire bare-handed at the start")
+	await walk_to(my_ship(), _cargo_part())
+	key(Keybinds.key("fix"), true)
+	await until(_fire_out, 25.0)
+	key(Keybinds.key("fix"), false)
+	await wait(4.0)
+	print("[tutorial] clumsy: fire %s after 4 s" % ("STILL OUT" if my_ship().fires.is_empty() else "BURNING AGAIN"))
 
 
 func _put_aboard() -> void:
@@ -216,14 +241,41 @@ var _out_once := false
 
 func _fire_out() -> bool:
 	var me := my_ship()
-	var out: bool = me != null and me.fires.is_empty() and _holding_ext_or_done()
+	var out: bool = me != null and me.fires.is_empty()
 	if out:
 		_out_once = true
 	return out
 
 
-func _holding_ext_or_done() -> bool:
-	return tut.step_i >= 4
+## Where the fire is now: the burning tile nearest to you (a fire that crept
+## next door is still pointed at), else the cargo room.
+func _fire_world() -> Variant:
+	var me := my_ship()
+	if me == null or me.fires.is_empty():
+		return null
+	var best: Vector3i = _cargo_tile()
+	if not me.fires.has(best):
+		best = me.fires.keys()[0]
+	var l = my_local()
+	if l != null:
+		var bd := INF
+		for t in me.fires.keys():
+			var d: float = Interior.tile_center(t).distance_to(l)
+			if d < bd:
+				bd = d
+				best = t
+	return me.to_global(Interior.tile_center(best))
+
+
+## Fire left, 0..1 (all burning tiles), for the step's progress ring.
+func _fire_left() -> float:
+	var me := my_ship()
+	if me == null:
+		return 0.0
+	var f := 0.0
+	for t in me.fires.keys():
+		f += float(me.fires[t])
+	return clampf(f, 0.0, 1.0)
 
 
 func _carry() -> bool:
@@ -245,28 +297,28 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "DAMAGE CONTROL",
 			"enter": _put_aboard,
-			"text": "Pirates jumped your little mining ship on its way home to the Outpost. You're standing inside it. Get it flying again."},
+			"text": "Pirates jumped your little mining ship on its way home to the Outpost. It's on fire and a thruster is broken. You're standing inside it. Get it flying again."},
 		{"id": "walk", "text": "Walk with {W} {A} {S} {D}, look around with the {MOUSE}.",
 			"check": func(): return _walked > 3.0, "progress": func(): return _walked / 3.0,
-			"solve": func(): await hold(KEY_A, 1.2); await hold(KEY_D, 1.2); await hold(KEY_S, 1.2)},
-		{"id": "fix", "text": "This **thruster** is broken. Stand at it and hold {FIX}.",
+			"solve": _solve_walk},
+		{"id": "ext", "text": "Fire in the cargo room! Grab the **extinguisher** from the red cabinet: {USE}.",
+			"check": func(): return _holding_ext() or _out_once,
+			"marker": func(): return part_world(my_ship(), _cabinet()), "label": "EXTINGUISHER",
+			"hint": "The red cabinet is on the wall. Bare hands work too ({FIX} at the flames), only three times slower.",
+			"solve": func(): await walk_to(my_ship(), _cabinet()); await tap(Keybinds.key("use"))},
+		{"id": "fire", "text": "Stand next to the flames and hold {FIX} until the fire is out.",
+			"check": _fire_out, "progress": func(): return 1.0 - _fire_left(),
+			"marker": _fire_world, "label": "FIRE",
+			"hint": "Walk right up to the flames and keep {FIX} held: the ring shows the fire shrinking. Fire eats the room's air and burns whoever stands in it.",
+			"solve": func(): await walk_to(my_ship(), _cargo_part()); key(Keybinds.key("fix"), true); await until(_fire_out, 20.0); key(Keybinds.key("fix"), false),
+			"limit": 30.0},
+		{"id": "fix", "text": "Now the **thruster**: it is broken. Stand at it and hold {FIX}.",
 			"check": func(): return my_ship().hp[_thruster()] >= my_ship().max_hp[_thruster()] * 0.99,
 			"progress": func(): return my_ship().hp[_thruster()] / my_ship().max_hp[_thruster()],
 			"marker": func(): return part_world(my_ship(), _thruster()), "label": "BROKEN THRUSTER",
-			"quiet": ["take_ext"],   # the cabinet is next door: its prompt would contradict the card
-			"hint": "Walk into the room with the wrench sign and keep R held. A destroyed part is rebuilt from the Ferrite in your hold.",
+			"quiet": ["take_ext", "put_ext"],   # the cabinet is next door: its prompt would contradict the card
+			"hint": "Walk into the room with the wrench sign and keep {FIX} held. A destroyed part is rebuilt from the Ferrite in your hold.",
 			"solve": func(): await walk_to(my_ship(), _thruster()); await hold(Keybinds.key("fix"), 12.0), "limit": 30.0},
-		{"id": "ext", "text": "Fire in the cargo room! Take the **extinguisher** from the red cabinet: {USE}.",
-			"check": _holding_ext,
-			"marker": func(): return part_world(my_ship(), _cabinet()), "label": "EXTINGUISHER",
-			"hint": "Bare hands work too, but three times slower.",
-			"solve": func(): await walk_to(my_ship(), _cabinet()); await tap(Keybinds.key("use"))},
-		{"id": "fire", "text": "Stand in the burning room and hold {FIX} until the fire is out.",
-			"check": _fire_out,
-			"marker": func(): return my_ship().to_global(Interior.tile_center(_cargo_tile())) if not _fire_out() else null, "label": "FIRE",
-			"hint": "Fire eats the room's air and burns whoever stands in it. Closed doors keep it from spreading.",
-			"solve": func(): await walk_to(my_ship(), _cargo_part()); key(Keybinds.key("fix"), true); await until(_fire_out, 20.0); key(Keybinds.key("fix"), false),
-			"limit": 30.0},
 		{"id": "battery", "text": "The cockpit's battery is flat. Hold {USE} at the **core** to take a fresh one.",
 			"check": _carry,
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "reactor")), "label": "CORE: BATTERIES",
