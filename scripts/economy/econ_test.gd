@@ -240,7 +240,7 @@ func _trade_test() -> void:
 		if scout == null:
 			_check(false, "a survey contract pays a ship in the system (no team ship in this match)")
 		else:
-			var sq := {"id": 998, "kind": "survey", "sys": g.system_of(scout.global_position), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
+			var sq := {"id": 998, "kind": "survey", "sys": g.ship_system(scout), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
 			st.quests.append(sq)
 			var sc0 := m.team_scrip(scout.team)
 			var need: float = Merchants.SURVEY_TIME / (1.0 if Merchants._has_scanner(scout) else Merchants.SURVEY_NO_SCANNER)

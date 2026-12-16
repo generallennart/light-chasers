@@ -159,6 +159,50 @@ func to_world(sys: int, local: Vector3) -> Vector3:
 	return system(sys).offset + local
 
 
+## SPACE-LOCAL (specs/system-local-coords.md): the system a ship (or any
+## node carrying "system") is in. The ship's own id is the truth; reading it
+## off the position is the stage-A fallback for nodes without one.
+func ship_system(n: Node) -> int:
+	if n == null:
+		return -1
+	var v = n.get("system")
+	if v != null and int(v) >= 0:
+		return int(v)
+	return system_of(n.global_position)
+
+
+## The ONE way to move a ship into a system (spawn, jump, wormhole,
+## emergency jump, hangar launch, respawn). pos is in that system's frame
+## (what to_world/jump_point/outpost_pos return), so it stays right once
+## every system is stacked at the origin (stage B).
+func place(ship: Node, sys: int, pos: Vector3) -> void:
+	ship.system = sys
+	ship.global_position = pos
+
+
+## Stage-A audit (host): a ship whose system id disagrees with where it
+## stands was moved past place(). Counted per reason; --galaxy-test fails
+## on any. Interiors/stowed ships far below are skipped.
+var system_mismatches: Dictionary = {}   # "name: had X at Y" -> count
+var _audit_t := 0.0
+
+func _audit_systems(delta: float) -> void:
+	_audit_t -= delta
+	if _audit_t > 0.0 or arena == null:
+		return
+	_audit_t = 1.0
+	for sh in arena.ships.values():
+		if not is_instance_valid(sh) or not sh.alive or sh.get("stowed") or sh.global_position.y < -20000.0:
+			continue
+		var at := system_of(sh.global_position)
+		if sh.system != at:
+			var k := "%s: had %d at %d" % [sh.display_name(), sh.system, at]
+			if not system_mismatches.has(k):
+				print("[space-local] system mismatch ", k)
+			system_mismatches[k] = int(system_mismatches.get(k, 0)) + 1
+			sh.system = at   # heal, so one slip is reported once
+
+
 func local_of(pos: Vector3) -> Vector3:
 	return pos - system(system_of(pos)).offset
 
@@ -734,7 +778,7 @@ func _local_system() -> int:
 		var id: int = me.ship if me.ship != 0 else me.walk
 		var s = arena.ships.get(id)
 		if s != null and is_instance_valid(s):
-			return system_of(s.global_position)
+			return ship_system(s)
 	var cam := get_viewport().get_camera_3d()
 	if cam and cam.global_position.y > -20000.0:
 		return system_of(cam.global_position)
@@ -746,13 +790,14 @@ func _local_system() -> int:
 func step(delta: float) -> void:
 	if not built:
 		return
+	_audit_systems(delta)
 	var changed := false
 	var present := {}   # team -> {system: true}
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or not known.has(s.team):
 			continue
-		var sys := system_of(s.global_position)
+		var sys := ship_system(s)
 		if not present.has(s.team):
 			present[s.team] = {}
 		present[s.team][sys] = true
@@ -826,7 +871,7 @@ func _update_contacts() -> void:
 			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team]:
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
-			if system(system_of(s.global_position)).has("tangle") and system_of(e.global_position) == system_of(s.global_position):
+			if system(ship_system(s)).has("tangle") and ship_system(e) == ship_system(s):
 				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
@@ -838,7 +883,7 @@ func _update_contacts() -> void:
 	for s in list:
 		if s.target_id != 0 and out.has(s.team) and not s.target_id in out[s.team]:
 			var t = arena.ships.get(s.target_id)
-			if t == null or system_of(t.global_position) != system_of(s.global_position) or t.global_position.distance_to(s.global_position) > sensor_range(s) * 1.2:
+			if t == null or ship_system(t) != ship_system(s) or t.global_position.distance_to(s.global_position) > sensor_range(s) * 1.2:
 				s.target_id = 0
 				s.target_module = -1
 	jump_left = {}
@@ -908,7 +953,7 @@ func cruise_mult(ship: Node) -> float:
 		m *= phenomena.string_boost(ship)
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
-	var sd: Dictionary = system(system_of(ship.global_position))
+	var sd: Dictionary = system(ship_system(ship))
 	m *= Space.of(str(sd.type))
 	# A star's shadow is ~10x wider since the space rescale: cruise inside it
 	# runs faster with the star's size, so passing a sun still takes seconds.
@@ -937,14 +982,14 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 		var no_drive: String = ShipSystems.can_jump_size(ship)
 		if no_drive != "":
 			return no_drive
-	if is_lone_hole(system_of(ship.global_position)):
+	if is_lone_hole(ship_system(ship)):
 		return "Nothing escapes this black hole's pull: no jump can open here"
 	var nj := nearest_jump(ship.global_position)
 	if nj[0] < 0:
 		return "No jump lanes here"
 	if phenomena != null and phenomena.jumps_eaten(system(nj[0])):
 		return "The jump point to %s is gone: its black hole swallowed it" % system(nj[0]).name
-	if nj[1] > JUMP_RANGE and system(system_of(ship.global_position)).has("tangle"):
+	if nj[1] > JUMP_RANGE and system(ship_system(ship)).has("tangle"):
 		var bs := tangle_beacons(ship.global_position)
 		if not bs.is_empty():
 			return "Tangled space: follow the gold BEACON (%s) through the throats to a jump gate" % " / ".join(bs.map(func(b): return system(b[1]).name))
@@ -1044,7 +1089,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	# jump that was already charging (art 20:05).
 	if ship.has_meta("infall"):
 		return
-	var from := system_of(ship.global_position)
+	var from := ship_system(ship)
 	if is_lone_hole(from) or (phenomena != null and phenomena.jumps_eaten(system(from))):
 		return
 	var nj := nearest_jump(ship.global_position)
@@ -1064,7 +1109,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius)
 	var old_pos: Vector3 = ship.global_position
-	ship.global_position = arrive
+	place(ship, to, arrive)
 	ship.look_at(arrive + inward, Vector3.UP)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
@@ -1153,7 +1198,7 @@ func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	var from: Vector3 = s.global_position - flow * METEOR_LEAD + side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-60.0, 60.0), 0)
 	var flight := METEOR_LEAD / spd
 	var aim: Vector3 = s.global_position + s.velocity * flight + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * s.radius * 0.8
-	arena.fire_hazard("meteor", from, (aim - from).normalized() * spd, s.ship_id)
+	arena.fire_hazard("meteor", from, (aim - from).normalized() * spd, s.ship_id, s.system)
 
 
 ## Pulsar: the sweeping beam empties shields (ion) of ships it crosses.
@@ -1168,7 +1213,7 @@ func _step_hazards(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive or s.design.get("base", false):
 			continue
-		var sys := system_of(s.global_position)
+		var sys := ship_system(s)
 		var st := system(sys)
 		var local: Vector3 = s.global_position - st.offset
 		_step_storm(s, st, local, delta)
@@ -1237,7 +1282,7 @@ func _step_transit(s: Node, now: float) -> void:
 	var old: Vector3 = s.global_position
 	var arrive: Vector3 = to_world(to, m.exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
 	var old_xf: Transform3D = s.global_transform
-	s.global_position = arrive
+	place(s, to, arrive)
 	s.velocity = out_dir * maxf(float(m.speed), 40.0)
 	_carry_along(s, old_xf)
 	arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
@@ -1413,7 +1458,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 			var back: Vector3 = hl.pos - rel.normalized() * (float(hl.r) - s.radius - 40.0)
 			var old: Vector3 = s.global_position
 			var old_xf: Transform3D = s.global_transform
-			s.global_position = to_world(sys, back)
+			place(s, sys, to_world(sys, back))
 			_carry_along(s, old_xf)
 			_tangle_flash.rpc(old, s.global_position, false)
 			_tangle_tell(s, "wrap", "FOLDED SPACE", "Space folds here: you left the hollow on one side and came back in on the other. Follow the gold-lit throats to get out.")
@@ -1442,7 +1487,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		var turn := Quaternion(fly, out_dir) if fly.dot(out_dir) > -0.999 else Quaternion(Vector3.UP, PI)
 		var old: Vector3 = s.global_position
 		var old_xf: Transform3D = s.global_transform
-		s.global_position = to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0))
+		place(s, sys, to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0)))
 		s.global_basis = Basis(turn) * s.global_basis
 		s.velocity = turn * s.velocity
 		_carry_along(s, old_xf)
@@ -1771,7 +1816,7 @@ static func tangle_scale(h: Dictionary, local: Vector3) -> float:
 func contact_echoes(viewer: Vector3, target: Node):
 	var sys := system_of(viewer)
 	var st := system(sys)
-	if not st.has("tangle") or system_of(target.global_position) != sys:
+	if not st.has("tangle") or ship_system(target) != sys:
 		return null
 	var local: Vector3 = target.global_position - st.offset
 	var hi := hollow_at(sys, local)
@@ -1795,7 +1840,7 @@ const DEPART_SPEED := 12.0
 const DEPART_GIVE_UP := 20.0      # seconds lining up before it goes anyway
 
 func depart_helm(s: Node, to: int) -> Array:
-	var here: int = system_of(s.global_position)
+	var here: int = ship_system(s)
 	var gate: Vector3 = jump_point(here, to)
 	var out: Vector3 = gate - system(here).offset
 	out = out.normalized() if out.length() > 1.0 else -s.global_basis.z
@@ -1838,7 +1883,7 @@ func emergency_allowed(ship: Node) -> String:
 		return "Emergency jumps are off in this match"
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
-	var sys := system_of(ship.global_position)
+	var sys := ship_system(ship)
 	if is_lone_hole(sys) or (phenomena != null and phenomena.has_method("jumps_eaten") and phenomena.jumps_eaten(system(sys))):
 		return "Nothing escapes this black hole's pull: no jump can open here"
 	if system(sys).links.is_empty():
@@ -1887,7 +1932,7 @@ func tethered(ship: Node) -> String:
 ## point lies most nearly where the nose points (the pilot picks by facing,
 ## as gates are picked by flying to them).
 func emergency_target(ship: Node) -> int:
-	var sys := system_of(ship.global_position)
+	var sys := ship_system(ship)
 	var nose: Vector3 = -ship.global_basis.z
 	var best := -1
 	var best_dot := -INF

@@ -314,22 +314,80 @@ static func start_gap() -> float:
 
 ## Host: puts a ship of a design into the world. Returns its id. data = the
 ## design dictionary (default: the named design).
-func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0, data := {}) -> int:
+func spawn_design(team: int, design: String, pos: Vector3, yaw: float, slot := 0, data := {}, sys := -1) -> int:
 	var id := _next_ship_id
 	_next_ship_id += 1
 	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": data if not data.is_empty() else DesignLib.get_design(design),
-		"slot": slot, "pos": pos, "yaw": yaw})
+		"slot": slot, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	return id
 
 
 ## Galaxy matches: a ship at an exact place (design_data may be {} to use
 ## the named design). Returns its id.
-func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float) -> int:
+func spawn_ship_at(team: int, design: String, design_data: Dictionary, pos: Vector3, yaw: float, sys := -1) -> int:
 	var d := design_data if not design_data.is_empty() else DesignLib.get_design(design)
 	var id := _next_ship_id
-	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
+	_spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw, "sys": _spawn_system(sys, pos)})
 	_next_ship_id += 1
 	return id
+
+
+## SPACE-LOCAL (specs/system-local-coords.md). Every ship, shot and rock
+## belongs to one system (ship.system, synced). Stage A: systems still sit
+## on the old grid, so a missing system can be read off the position; such
+## callers are counted (derived_systems) and must pass sys before stage B
+## stacks every system at the origin.
+var derived_systems: Dictionary = {}   # caller-less count by reason
+
+func _spawn_system(sys: int, pos: Vector3) -> int:
+	if sys >= 0 or galaxy == null:
+		return sys
+	var st := get_stack()
+	var k: String = ("%s:%d" % [str(st[2].source).get_file(), st[2].line]) if st.size() > 2 else "spawn"
+	derived_systems[k] = int(derived_systems.get(k, 0)) + 1
+	return galaxy.system_of(pos)
+
+
+## The system a ship (or any node with "system") is in; -1 outside galaxy matches.
+func system_of_ship(ship: Node) -> int:
+	if ship == null or galaxy == null:
+		return -1
+	return int(ship.get("system")) if ship.get("system") != null else -1
+
+
+## Live projectile records of one system (host).
+func shots_in(sys: int) -> Array:
+	var out: Array = []
+	for p in _projectiles.values():
+		if galaxy == null or sys < 0 or int(p.get("sys", -1)) == sys:
+			out.append(p)
+	return out
+
+
+## Ships in one system (all ships outside galaxy matches or for sys < 0).
+func ships_in(sys: int) -> Array:
+	if galaxy == null or sys < 0:
+		return ships.values()
+	var out: Array = []
+	for s in ships.values():
+		if s.system == sys:
+			out.append(s)
+	return out
+
+
+## Ships in a system within r metres of pos.
+func ships_near(sys: int, pos: Vector3, r: float) -> Array:
+	var out: Array = []
+	var r2 := r * r
+	for s in ships_in(sys):
+		if is_instance_valid(s) and s.global_position.distance_squared_to(pos) <= r2:
+			out.append(s)
+	return out
+
+
+## True when two ships share a system (always true outside galaxy matches).
+func same_system(a: Node, b: Node) -> bool:
+	return galaxy == null or a.system == b.system
 
 
 ## Test Lab (G 2026-12-16: "in an essentially free build mode you should be
@@ -517,6 +575,7 @@ func env_thrust_mult(ship: Node) -> float:
 func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
 	ship.setup(data)
+	ship.system = int(data.get("sys", -1))
 	if ship.design.get("base", false):
 		ship.design["class"] = "Base"
 	ship.set_meta("slot", data.get("slot", 0))
@@ -2215,19 +2274,21 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 		life += float(w.get("ignite", 0.0)) * (1.0 - float(w.launch)) + ramp * 0.5
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
-		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
+		"sys": ship.system}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
 
 
 ## A shot that belongs to nobody (team -1): meteor-field rocks. Hits any
 ## ship, any team's point defence may shoot it.
-func fire_hazard(weapon: String, pos: Vector3, vel: Vector3, aim_ship := 0) -> void:
+func fire_hazard(weapon: String, pos: Vector3, vel: Vector3, aim_ship := 0, sys := -1) -> void:
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var id := _next_proj_id
 	_next_proj_id += 1
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": -1,
 		"owner": 0, "seat": "", "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
-		"target": 0, "module": -1, "aim_ship": aim_ship, "near": INF, "near_pos": pos}
+		"target": 0, "module": -1, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
+		"sys": sys if sys >= 0 or galaxy == null else galaxy.system_of(pos)}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, 0, 0, -1, "", -1)
 
 

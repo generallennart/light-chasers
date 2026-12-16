@@ -137,7 +137,7 @@ func _spawn_teams() -> void:
 		var centre: Vector3 = galaxy.system(sys).offset
 		var inward := (centre - op).normalized()
 		var yaw := atan2(-inward.x, -inward.z)
-		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, OutpostDesign.design(), op, yaw)
+		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, OutpostDesign.design(), op, yaw, sys)
 		arena.ships[base_id].set_meta("haul_time", float(Net.settings.get("base_staff_haul", OutpostDesign.STAFF_HAUL_TIME)))
 		cores[t].base = base_id
 		cores[t].pos = op
@@ -146,13 +146,13 @@ func _spawn_teams() -> void:
 		var row := []
 		for k in per_team:
 			var d: String = STARTERS[k % STARTERS.size()]
-			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw))
+			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw, sys))
 		_lay_out(row, op, inward, side, base_r, 1.0)
 		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0))   # rough home help
 		var parked := []
 		for k in n_spare:
 			var d: String = STARTERS[(k + 1) % STARTERS.size()]
-			var id: int = arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op - inward * 300.0, yaw)
+			var id: int = arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op - inward * 300.0, yaw, sys)
 			spares[id] = true
 			parked.append(id)
 		_lay_out(parked, op, inward, side, base_r, -1.0)
@@ -180,7 +180,7 @@ func _lab_start() -> void:
 			var s = arena.ships[id]
 			if s.team != 0 or spares.has(id) or MatchRules.is_base(s):
 				continue
-			s.global_position = gate + inward * Galaxy.JUMP_ARRIVE_IN + side * (k - 1) * 90.0
+			galaxy.place(s, sy.id, gate + inward * Galaxy.JUMP_ARRIVE_IN + side * (k - 1) * 90.0)
 			s.look_at(s.global_position + inward, Vector3.UP)
 			s.velocity = Vector3.ZERO
 			k += 1
@@ -897,7 +897,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 				s.target_module = vi
 		return
 	var dest: Vector3 = st.get("dest", s.global_position)
-	var here: int = galaxy.system_of(s.global_position)
+	var here: int = galaxy.ship_system(s)
 	var there: int = galaxy.system_of(dest)
 	if here != there:
 		var path: Array = galaxy.route(here, there)
@@ -944,7 +944,7 @@ func _bot_decide(s: Node) -> Dictionary:
 		if ot != t and cores[ot].state == "dropped" and not out.has(ot):
 			return {"goal": "fetch", "dest": cores[ot].pos}
 	# Enemy ships our team senses close by in this system: go for them.
-	var here_sys: int = galaxy.system_of(s.global_position)
+	var here_sys: int = galaxy.ship_system(s)
 	var prey = null
 	var prey_d := HUNT_RANGE
 	# A team ready to raid goes for the enemy home, not for every pirate it
@@ -953,7 +953,7 @@ func _bot_decide(s: Node) -> Dictionary:
 			and _armed(s) and _raid_ready(t, st_prev(s))
 	for id in galaxy.contacts.get(t, []):
 		var e = arena.ships.get(id)
-		if e == null or not e.alive or is_base(e) or galaxy.system_of(e.global_position) != here_sys:
+		if e == null or not e.alive or is_base(e) or galaxy.ship_system(e) != here_sys:
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
 			continue
@@ -976,14 +976,14 @@ func _bot_decide(s: Node) -> Dictionary:
 	if clock >= raid_at and _armed(s) and _raid_ready(t, st_prev(s)):
 		var best = null
 		var best_hops := 99
-		var here: int = galaxy.system_of(s.global_position)
+		var here: int = galaxy.ship_system(s)
 		for ot in teams:
 			if ot == t or out.has(ot):
 				continue
 			var b := home_base(ot)
 			if b == null:
 				continue
-			var hops: int = galaxy.route(here, galaxy.system_of(b.global_position)).size()
+			var hops: int = galaxy.route(here, galaxy.ship_system(b)).size()
 			if hops < best_hops:
 				best_hops = hops
 				best = b
@@ -1019,7 +1019,7 @@ func _is_scout(s: Node) -> bool:
 
 
 func _scout_dest(s: Node) -> Dictionary:
-	var here: int = galaxy.system_of(s.global_position)
+	var here: int = galaxy.ship_system(s)
 	var best := -1
 	var best_hops := 99
 	for sy in galaxy.data.systems:
@@ -1106,7 +1106,7 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			if way != dest:
 				dest = way
 				stop = 0.0
-		if galaxy.system(galaxy.system_of(s.global_position)).has("tangle"):
+		if galaxy.system(galaxy.ship_system(s)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
@@ -1304,7 +1304,7 @@ func run_hangar_test() -> void:
 			camper = e
 			break
 	var side := Vector3(1, 0, 0)
-	camper.global_position = b0.global_position + side * 900.0
+	galaxy.place(camper, galaxy.ship_system(b0), b0.global_position + side * 900.0)
 	await get_tree().create_timer(1.5).timeout
 	for id in mine:
 		if id in galaxy.contacts.get(1, []):
@@ -1428,7 +1428,7 @@ func run_camp_bench(spec: String) -> void:
 			if r[2] < 0.0 and (s == null or not is_instance_valid(s) or not s.alive):
 				r[2] = now
 				print("[camp] %3ds team 0 lost %s after %d s" % [roundi(now), r[0], roundi(now - r[1])])
-			elif r[2] < 0.0 and s and galaxy.system_of(s.global_position) != galaxy.system_of(op):
+			elif r[2] < 0.0 and s and galaxy.ship_system(s) != galaxy.system_of(op):
 				if r[3] == 0.0:
 					r[3] = now
 					print("[camp] %3ds %s got out of the home system" % [roundi(now), r[0]])
@@ -1515,7 +1515,7 @@ func run_ejump_test() -> void:
 			if galaxy.gravity_well(galaxy.to_world(sy.id, GalaxyGen._disc_point(rng2, 0.0, GalaxyGen.radius_of(sy)))) != "":
 				blocked += 1
 		print("ejump: %s (%s) %d%% blocked by gravity wells" % [sy.name, sy.type, roundi(blocked / 3.0)])
-	var here: int = galaxy.system_of(ship.global_position)
+	var here: int = galaxy.ship_system(ship)
 	# 1) Refused deep in a gravity well (if this system has a star).
 	if GalaxyGen.star_reach(galaxy.system(here)) > 0.0:
 		ship.global_position = galaxy.to_world(here, Vector3(GalaxyGen.star_reach(galaxy.system(here)) + 300.0, 0, 0))
@@ -1540,10 +1540,10 @@ func run_ejump_test() -> void:
 		return fail.call("target is not the faced lane")
 	to = ship.jump_target
 	var t0: float = arena._time
-	while galaxy.system_of(ship.global_position) != to and arena._time - t0 < Defs.EMERGENCY_CHARGE + 15.0:
+	while galaxy.ship_system(ship) != to and arena._time - t0 < Defs.EMERGENCY_CHARGE + 15.0:
 		ship.global_position = spot   # hold still (bots may steer it)
 		await get_tree().physics_frame
-	if galaxy.system_of(ship.global_position) != to:
+	if galaxy.ship_system(ship) != to:
 		return fail.call("did not arrive in %s (%s)" % [galaxy.system(to).name, ship.jump_note])
 	var took: float = arena._time - t0
 	if took < Defs.EMERGENCY_CHARGE * 0.9:
@@ -1645,13 +1645,13 @@ func run_galaxy_test() -> void:
 	if ship == null:
 		return fail.call("no team ship")
 	# 1) Jump: park at a jump point and charge.
-	var here: int = galaxy.system_of(ship.global_position)
+	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
 	for l in galaxy.system(here).links:
 		if not galaxy.no_entry(l):
 			to = l
 			break
-	ship.global_position = galaxy.jump_point(here, to) + Vector3(50, 0, 0)
+	galaxy.place(ship, here, galaxy.jump_point(here, to) + Vector3(50, 0, 0))
 	ship.velocity = Vector3.ZERO
 	var why: String = galaxy.jump_allowed(ship)
 	if why != "":
@@ -1660,9 +1660,9 @@ func run_galaxy_test() -> void:
 	_bot_state[ship.ship_id] = {"goal": "test", "dest": galaxy.to_world(to, Vector3.ZERO), "at": 1e9}
 	for k in 30:
 		await get_tree().create_timer(1.0).timeout
-		if galaxy.system_of(ship.global_position) == to:
+		if galaxy.ship_system(ship) == to:
 			break
-	if galaxy.system_of(ship.global_position) != to:
+	if galaxy.ship_system(ship) != to:
 		return fail.call("jump did not arrive (%s)" % ship.get("jump_note"))
 	if not galaxy.is_known(0, to):
 		return fail.call("arrival system not discovered")
@@ -1675,7 +1675,7 @@ func run_galaxy_test() -> void:
 	if cores[1].state != "dropped":
 		return fail.call("core not dropped after vault broke (%s)" % cores[1].state)
 	# 3) Touch it: carried, and slowed.
-	ship.global_position = cores[1].pos + Vector3(0, 0, ship.radius + 5.0)
+	galaxy.place(ship, galaxy.home_system(1), cores[1].pos + Vector3(0, 0, ship.radius + 5.0))
 	ship.velocity = Vector3.ZERO  # no leftover cruise speed ramming the base
 	# Count physics ticks, not wall-clock time: a busy machine runs fewer
 	# ticks in 0.5 s, and the pickup is checked on the tick.
@@ -1692,7 +1692,7 @@ func run_galaxy_test() -> void:
 		return fail.call("carrier not slowed (%.1f > %.1f)" % [ship.velocity.length(), carrier_speed(ship)])
 	print("core carried, speed cap %.1f m/s (base %.1f)" % [carrier_speed(ship), base_speed(ship)])
 	# 4) Deliver to team 0's base: countdown, then the Core breaks.
-	ship.global_position = b0.global_position + Vector3(0, 0, b0.radius + ship.radius + 40.0)
+	galaxy.place(ship, galaxy.ship_system(b0), b0.global_position + Vector3(0, 0, b0.radius + ship.radius + 40.0))
 	ship.velocity = Vector3.ZERO
 	await get_tree().create_timer(0.5).timeout
 	if cores[1].state != "captured":
@@ -1705,6 +1705,9 @@ func run_galaxy_test() -> void:
 		return fail.call("winner is %d, expected 0" % winner)
 	if teams > 2 and winner != -2:
 		return fail.call("match ended with %d teams still in" % (teams - out.size()))
+	if not galaxy.system_mismatches.is_empty():
+		return fail.call("space-local: ships moved past Galaxy.place(): %s" % str(galaxy.system_mismatches.keys()))
+	print("space-local: derived systems %s (callers that must pass sys before stage B)" % str(arena.derived_systems))
 	print("GALAXY TEST PASSED (%d teams): Core stolen, delivered, broke; %s at %.0f s" % [teams, "team 0 won" if winner == 0 else "match goes on", clock])
 	get_tree().quit(0)
 
@@ -1724,7 +1727,7 @@ func take_galaxy_shots(prefix: String) -> void:
 				var c: Vector3 = galaxy.to_world(sy.id, f.pos)
 				var inside := "--shot-storm-in" in OS.get_cmdline_user_args()
 				var at: Vector3 = c + Vector3(0, 40, f.radius * (0.3 if inside else 1.6))
-				s.global_position = at
+				galaxy.place(s, sy.id, at)
 				s.look_at(c, Vector3.UP)
 				s.velocity = Vector3.ZERO
 			break
@@ -1750,7 +1753,7 @@ func take_galaxy_shots(prefix: String) -> void:
 			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 			var s = arena.ships.get(me.get("ship", 0))
 			if s:
-				s.global_position = c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75)
+				galaxy.place(s, sy.id, c + Vector3(dist * 0.6, dist * 0.35, dist * 0.75))
 				s.look_at(c, Vector3.UP)
 				s.velocity = Vector3.ZERO
 				s.set_meta("shot_hold", s.global_position)

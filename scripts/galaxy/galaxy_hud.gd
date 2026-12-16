@@ -495,7 +495,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			revealed[int(e[0])] = true
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or galaxy.system_of(s.global_position) != sys_id:
+		if not s.alive or galaxy.ship_system(s) != sys_id:
 			continue
 		var mine: bool = s.team == team
 		if not mine and not (id in contacts) and not revealed.has(id):
@@ -785,7 +785,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var seen := 0
 		for id in arena.ships:
 			var sh = arena.ships[id]
-			if not sh.alive or sh.design.get("base", false) or galaxy.system_of(sh.global_position) != s.id:
+			if not sh.alive or sh.design.get("base", false) or galaxy.ship_system(sh) != s.id:
 				continue
 			if sh.team == team:
 				mine += 1

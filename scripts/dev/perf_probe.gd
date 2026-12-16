@@ -303,7 +303,7 @@ func _startest(k: float) -> void:
 	if g == null or sh == null:
 		_say("startest: no galaxy/ship")
 		return
-	var s: Dictionary = g.data.systems[g.system_of(sh.global_position)]
+	var s: Dictionary = g.data.systems[g.ship_system(sh)]
 	var st: Array = g.phenomena.stars(s)
 	if st.is_empty():
 		_say("startest: no star in " + str(s.type))

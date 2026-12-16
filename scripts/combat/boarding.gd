@@ -211,7 +211,7 @@ static func _step_seeders(arena: Node) -> void:
 			continue
 		s.remove_meta("seed_arm")
 		var g = arena.galaxy
-		var sys: int = g.system_of(s.global_position)
+		var sys: int = g.ship_system(s)
 		if sys < 0:
 			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
 			continue

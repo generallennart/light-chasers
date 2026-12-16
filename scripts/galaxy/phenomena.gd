@@ -516,7 +516,7 @@ func shadow_why(pos: Vector3) -> String:
 
 ## Cosmic string: pulse runs faster flying along it.
 func string_boost(ship: Node) -> float:
-	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
 	var local: Vector3 = ship.global_position - s.offset
 	for f in s.features:
 		if f.kind == "cosmic_string":
@@ -530,7 +530,7 @@ func string_boost(ship: Node) -> float:
 
 ## Thrust multiplier from the environment (cold, dust, slow time).
 func thrust_mult(ship: Node) -> float:
-	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
 	var local: Vector3 = ship.global_position - s.offset
 	var m := 1.0
 	var t: Dictionary = ST.T[s.type]
@@ -548,7 +548,7 @@ func thrust_mult(ship: Node) -> float:
 ## Time runs slow near a black hole (vision: slow the SHIP, never the
 ## player's walking, camera or input).
 func time_scale(ship: Node) -> float:
-	var s: Dictionary = galaxy.system(galaxy.system_of(ship.global_position))
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
 	if "dilation" in ST.T[s.type].effects and (ship.global_position - s.offset).length() < dilation_reach(s):
 		return DILATION
 	return 1.0
@@ -592,7 +592,7 @@ func step(delta: float) -> void:
 		var ship = arena.ships[id]
 		if not ship.alive or ship.design.get("base", false) or ship.stowed:
 			continue   # stowed = a spare in its Outpost's hangar (galaxy)
-		var sys: int = galaxy.system_of(ship.global_position)
+		var sys: int = galaxy.ship_system(ship)
 		var s: Dictionary = galaxy.system(sys)
 		var local: Vector3 = ship.global_position - s.offset
 		_step_forces(ship, s, local, delta)
@@ -1305,7 +1305,7 @@ func _ships_in(s: Dictionary) -> Array:
 	var out: Array = []
 	for id in arena.ships:
 		var ship = arena.ships[id]
-		if ship.alive and not ship.design.get("base", false) and galaxy.system_of(ship.global_position) == s.id:
+		if ship.alive and not ship.design.get("base", false) and galaxy.ship_system(ship) == s.id:
 			out.append(ship)
 	return out
 
@@ -1384,7 +1384,7 @@ func _erupt(s: Dictionary) -> void:
 		for k in 60:
 			var a := randf() * TAU
 			var dir := Vector3(cos(a), randf_range(-0.15, 0.15), sin(a)).normalized()
-			arena.fire_hazard("meteor", s.offset + dir * 700.0, dir * Clarity.speed(w) * randf_range(0.8, 1.3))
+			arena.fire_hazard("meteor", s.offset + dir * 700.0, dir * Clarity.speed(w) * randf_range(0.8, 1.3), 0, s.id)
 	var econ = arena.get("economy")
 	if econ != null and econ.get("drift") != null:
 		for k in 24:
@@ -1464,7 +1464,7 @@ func _torn_apart(s: Dictionary, at: Vector3, r: float, text: String) -> void:
 	for k in 40:
 		var dir := Vector3(randf_range(-1, 1), randf_range(-0.2, 0.2), randf_range(-1, 1)).normalized()
 		if not w.is_empty():
-			arena.fire_hazard("meteor", at + dir * r, dir * Clarity.speed(w) * randf_range(0.6, 1.2))
+			arena.fire_hazard("meteor", at + dir * r, dir * Clarity.speed(w) * randf_range(0.6, 1.2), 0, s.id)
 	var econ = arena.get("economy")
 	if econ != null and econ.get("drift") != null:
 		for k in 30:

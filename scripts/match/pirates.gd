@@ -111,7 +111,7 @@ func _spawn_world() -> void:
 			continue
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
-			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU)
+			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU, s.id)
 			_info[id] = {"mode": "nest", "home": pos, "dest": pos}
 			var guards := 2 + (1 if level() >= 2 else 0)
 			for k in guards:
@@ -125,7 +125,7 @@ func _spawn_world() -> void:
 
 func _spawn(sys: int, pos: Vector3, mode: String) -> int:
 	var design: String = SHIPS[randi() % SHIPS.size()]
-	var id: int = arena.spawn_ship_at(PIRATE_TEAM, design, {}, pos, randf() * TAU)
+	var id: int = arena.spawn_ship_at(PIRATE_TEAM, design, {}, pos, randf() * TAU, sys)
 	_info[id] = {"mode": mode, "home": pos, "dest": pos, "system": sys}
 	return id
 
@@ -170,7 +170,7 @@ func _pick_roam_dests() -> void:
 		var g: Dictionary = _groups.get(i.get("group", 0), {})
 		if s == null or g.is_empty():
 			continue
-		var here: int = galaxy.system_of(s.global_position)
+		var here: int = galaxy.ship_system(s)
 		if here != g.sys:
 			# On the way: the jump point toward the next system of the route.
 			var path: Array = galaxy.route(here, g.sys)
@@ -216,7 +216,7 @@ func _new_plan(g: Dictionary) -> void:
 
 ## A roaming pirate at its jump point: through the lane, like anyone else.
 func _hop(s: Node, i: Dictionary) -> void:
-	var from: int = galaxy.system_of(s.global_position)
+	var from: int = galaxy.ship_system(s)
 	var to: int = i.get("hop", -1)
 	if to < 0:
 		return

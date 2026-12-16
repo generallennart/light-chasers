@@ -83,7 +83,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var best := -1
 	var best_d := INF
 	var g = arena.get("galaxy")
-	var here: int = g.system_of(ship.global_position) if g != null and g.built else -1
+	var here: int = g.ship_system(ship) if g != null and g.built else -1
 	var hold_value: float = econ.capacity(ship) * 15.0 * 2.0   # squares x ore per square x ~value
 	for k in econ.rock_info.size():
 		var r: Dictionary = econ.rock_info[k]

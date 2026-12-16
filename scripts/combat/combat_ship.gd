@@ -11,6 +11,10 @@ const CELL := Unit.CELL   # metres per grid cell: see unit.gd (the only place th
 
 var ship_id := 0
 var team := 0
+## The galaxy system this ship is in (space-local: positions only mean
+## something with it). -1 outside galaxy matches. Host sets it through
+## Galaxy.place(); synced.
+var system := -1
 var design_name := ""
 var design: Dictionary
 
@@ -603,7 +607,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":boosting", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0

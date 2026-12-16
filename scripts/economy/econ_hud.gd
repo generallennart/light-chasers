@@ -312,7 +312,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 	# Merchant stations in the system you are in.
 	var g = arena.get("galaxy")
 	if s and g != null:
-		var here: int = g.system_of(s.global_position)
+		var here: int = g.ship_system(s)
 		for st in snap.get("merchants", {}).get("stations", []):
 			if int(st[6]) == here and st != station:
 				_marker(st[1], "MERCHANT · buys %s" % Items.label(st[2]), s.global_position.distance_to(st[1]), Color("d8d4c8"))

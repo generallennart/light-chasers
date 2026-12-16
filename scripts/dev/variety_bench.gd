@@ -347,7 +347,7 @@ func _run() -> void:
 			s.set_meta("coast", true)
 			var d0: float = s.global_position.distance_to(c) - float(p[1])
 			if OS.has_environment("BENCH_DEBUG"):
-				print("  gravity debug: sys %d, ship in %d, offset %s, planet local %s, R %d, anchored %s" % [sys, galaxy.system_of(s.global_position), sy.offset, p[0], int(Gen.radius_of(sy)), ph._anchored(s)])
+				print("  gravity debug: sys %d, ship in %d, offset %s, planet local %s, R %d, anchored %s" % [sys, galaxy.ship_system(s), sy.offset, p[0], int(Gen.radius_of(sy)), ph._anchored(s)])
 			await _wait(10.0)
 			var d1: float = s.global_position.distance_to(c) - float(p[1]) if _ok(s) else 0.0
 			_check("gravity", d1 < d0 - 1.0, "unpowered Lancer 10 s above a %s (r %d m): altitude %d -> %d m" % [p[3], int(p[1]), d0, d1])

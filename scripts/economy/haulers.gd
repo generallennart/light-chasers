@@ -61,7 +61,7 @@ func step(_delta: float, now: float) -> void:
 func _launch(k: int) -> void:
 	var st: Dictionary = merchants.stations[k]
 	var pos: Vector3 = st.pos + Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)).normalized() * 140.0
-	var id: int = econ.arena.spawn_ship_at(TRADER_TEAM, DESIGN, {}, pos, randf() * TAU)
+	var id: int = econ.arena.spawn_ship_at(TRADER_TEAM, DESIGN, {}, pos, randf() * TAU, int(st.sys))
 	trips[id] = _plan(k)
 	trips[id]["born"] = econ.time
 
@@ -106,7 +106,7 @@ func navigate(s: Node) -> void:
 		return
 	var arena: Node = econ.arena
 	var g = arena.galaxy
-	var here: int = g.system_of(s.global_position)
+	var here: int = g.ship_system(s)
 	var dest: Vector3 = t.dest
 	var there: int = g.system_of(dest)
 	if here != there:

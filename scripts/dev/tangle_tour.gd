@@ -44,7 +44,7 @@ func _run() -> void:
 		await get_tree().physics_frame
 	var gx = arena.match_rules.galaxy
 	var me: Node = ship()
-	var sys: int = gx.system_of(me.global_position)
+	var sys: int = gx.ship_system(me)
 	var st: Dictionary = gx.system(sys)
 	if not st.has("tangle"):
 		print("[tt] not tangled: ", st.type)
