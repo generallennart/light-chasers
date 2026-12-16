@@ -58,16 +58,16 @@ func _draw() -> void:
 		var left := _left(p)
 		var frac := 1.0 - left / maxf(need, 0.1)
 		if p == me_id:
-			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "TAKING THE SHIP · %s" % s.display_name(),
-				"Stay at the cockpit · an owner coming back aboard stops it", frac, left, Color("fffbe8"), false)
+			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "TAKING THE SHIP: %s" % s.display_name(),
+				"Stay at the %s. An owner coming back aboard stops it" % Clarity.brain_word(s), frac, left, Color("fffbe8"), false)
 			row += 1
 		elif s.team == my_team:
 			var dist := ""
 			var mine = arena.ships.get(int(me.get("ship", 0)), arena.ships.get(int(me.get("walk", 0))))
 			if mine != null and mine != s:
-				dist = "  ·  %s away" % _metres(mine.global_position.distance_to(s.global_position))
-			var where := "Get aboard and kill them, or it is theirs" if mine != s else "They are in the COCKPIT: get there and shoot them"
-			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "ENEMY TAKING YOUR %s · %s" % [s.display_name().to_upper(), Clarity.TEAM_NAMES[int(arena.crew[p].team) % 4]],
+				dist = ". %s away" % _metres(mine.global_position.distance_to(s.global_position))
+			var where := "Get aboard and kill them, or it is theirs" if mine != s else ("They are in the %s. Get there and shoot them" % Clarity.brain_word(s))
+			_plate(Vector2(size_v.x / 2.0, top + row * (PLATE_H + 10.0)), "ENEMY TAKING YOUR %s: %s team" % [s.display_name().to_upper(), Clarity.TEAM_NAMES[int(arena.crew[p].team) % 4]],
 				where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)), true)
 			row += 1
 			if mine != s:

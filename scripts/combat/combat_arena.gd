@@ -700,7 +700,7 @@ func _step_captures(delta: float) -> void:
 		var c = crew.get(peer)
 		var s = ships.get(k.ship)
 		if c == null or c.get("dead", 0.0) > 0.0 or s == null or not s.alive or c.walk != k.ship or not avatar_pos.has(peer):
-			_stop_capture(peer, "", "TAKE STOPPED: the enemy in your %s's cockpit is gone. It is still yours")
+			_stop_capture(peer, "", "the enemy in your %s is gone. It is still yours")
 			continue
 		if s.team == c.team:
 			_stop_capture(peer, "")   # a teammate took it already
@@ -708,14 +708,14 @@ func _step_captures(delta: float) -> void:
 		var at := Interior.tile_center(Interior.seat_tile(s, "helm"))
 		var me: Vector3 = avatar_pos[peer][1]
 		if Vector2(at.x - me.x, at.z - me.z).length() > Interior.REACH * 1.5 or Interior.tile_of(me).y != Interior.seat_tile(s, "helm").y:
-			_stop_capture(peer, "TAKE STOPPED: you left the cockpit. Go back and press F", "TAKE STOPPED: the enemy left your %s's cockpit. It is still yours")
+			_stop_capture(peer, "TAKE STOPPED: you left the %s. Go back and press {man}" % Clarity.brain_word(s), "the enemy left your %%s's %s. It is still yours" % Clarity.brain_word(s))
 			continue
 		var why := capture_block(s, c.team)
 		if why != "":
 			if crew_aboard_of(s) > 0:
-				_stop_capture(peer, "TAKE STOPPED: an owner came back aboard. Kill them, then press F again", "TAKE STOPPED: your crew is back aboard your %s. Hold the cockpit")
+				_stop_capture(peer, "TAKE STOPPED: an owner came back aboard. Kill them, then press {man} again", "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
 			else:
-				_stop_capture(peer, why, "TAKE STOPPED on your %s")
+				_stop_capture(peer, why, "the take on your %s stopped")
 			continue
 		k.t = float(k.t) + delta
 		if float(k.t) >= Defs.CAPTURE_HOLD:
