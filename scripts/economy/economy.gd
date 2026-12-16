@@ -803,7 +803,12 @@ func _finish(j: Dictionary) -> void:
 	# stern, as for starters and spares (MatchRules.with_jump_drive).
 	if "galaxy" in arena and arena.galaxy != null:
 		data = MatchRules.with_jump_drive(data)
-	var id: int = arena.spawn_design(j.team, j.design, at, yaw, 0, data)
+	# Space-local: the print appears in the yard's own system (never read off
+	# the position, which stops working once systems are stacked).
+	var sys := -1
+	if yard and "galaxy" in arena and arena.galaxy != null:
+		sys = arena.galaxy.ship_system(yard)
+	var id: int = arena.spawn_design(j.team, j.design, at, yaw, 0, data, sys)
 	var s = arena.ships.get(id)
 	if s == null:
 		return

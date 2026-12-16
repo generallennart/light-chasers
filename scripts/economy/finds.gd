@@ -40,7 +40,8 @@ static func _tier(find: Dictionary) -> int:
 	return clampi(int(find.get("tier", 1)), 1, 3) - 1
 
 
-## Puts a find into the world. Returns the wreck id (derelict), the number of
+## Puts a find into the world. find = {kind, pos, tier, seed, sys} (sys = the
+## system id it lies in; pos is in that system's frame). Returns the wreck id (derelict), the number of
 ## pickups (cache) or the ship id (half ship); 0 if nothing was made.
 func spawn_find(find: Dictionary) -> int:
 	if not econ.multiplayer.is_server():
@@ -119,7 +120,9 @@ func _half_ship(find: Dictionary, pos: Vector3, t: int, rng: RandomNumberGenerat
 			while e.size() < 8:
 				e.append(0 if e.size() == 6 else false)
 			e[7] = true
-	var id: int = arena.spawn_ship_at(TEAM, name, data, pos, rng.randf() * TAU)
+	# Space-local: galaxy passes the find's system as "sys" (s.finds belong to
+	# one system); -1 only for old callers (stage A derives it, counted).
+	var id: int = arena.spawn_ship_at(TEAM, name, data, pos, rng.randf() * TAU, int(find.get("sys", -1)))
 	ships[id] = find
 	return id
 
