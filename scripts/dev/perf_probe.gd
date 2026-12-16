@@ -36,6 +36,18 @@ var _jud_cam := Vector3.INF
 var _jud_d := 0.0
 
 
+## Late in each frame (after the cameras moved): where your ship sits in the
+## camera's view. Frame-to-frame change of that = the ship shaking on screen.
+var _ship_cam: Array = []
+class _LateProbe extends Node:
+	var probe
+	func _process(_d: float) -> void:
+		if probe._judder_ship and is_instance_valid(probe._judder_ship):
+			var c: Camera3D = probe._active_cam()
+			if c:
+				probe._ship_cam.append(c.global_transform.affine_inverse() * probe._judder_ship.global_position)
+
+
 func _active_cam() -> Camera3D:
 	var best: Camera3D
 	var bd := INF
@@ -68,7 +80,17 @@ func _process(_d: float) -> void:
 	_last_us = now
 
 
+var _movie := Engine.get_write_movie_path() != ""
+
+
+## Waits in wall time; under --write-movie (fixed frame time) in game time.
 func _wait(secs: float) -> void:
+	if _movie:
+		var t := 0.0
+		while t < secs:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		return
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < int(secs * 1000.0):
 		await get_tree().process_frame
@@ -415,11 +437,18 @@ func _cruisetest(secs: float) -> void:
 			Engine.physics_ticks_per_second = int(a.trim_prefix("--perf-ticks="))
 	_judder_ship = sh
 	_jud.clear()
+	_ship_cam.clear()
+	var lp := _LateProbe.new()
+	lp.probe = self
+	lp.process_priority = 100000
+	add_child(lp)
 	var all := {"frame": 0.0, "proc": 0.0, "phys": 0.0, "n": 0, "max": 0.0}
 	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(secs * 1000.0):
+	var waited := 0.0
+	while (waited < secs) if _movie else (Time.get_ticks_msec() - t0 < int(secs * 1000.0)):
 		_samples.clear()
 		await _wait(1.0)
+		waited += 1.0
 		var n: int = max(1, _samples.size())
 		var acc := [0.0, 0.0, 0.0, 0.0]
 		var mx := 0.0
@@ -443,6 +472,21 @@ func _cruisetest(secs: float) -> void:
 	var cpu: float = (all.proc + all.phys) / n2
 	_say("CRUISE frame %.1f ms max %.1f  cpu (proc+phys) %.2f ms/frame" % [all.frame / n2, all.max, cpu])
 	_judder_ship = null
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perf-judder-csv="):
+			var f := FileAccess.open(a.trim_prefix("--perf-judder-csv="), FileAccess.WRITE)
+			f.store_line("frame,camera_step_m,expected_step_m")
+			for k in _jud.size():
+				f.store_line("%d,%.3f,%.3f" % [k, _jud[k][0], _jud[k][1]])
+			f.close()
+	if _ship_cam.size() > 5:
+		var dd := 0.0
+		var mxd := 0.0
+		for k in range(1, _ship_cam.size()):
+			var d: float = (_ship_cam[k] - _ship_cam[k - 1]).length()
+			dd += d
+			mxd = maxf(mxd, d)
+		_say("CRUISE ship in view: mean move %.2f m/frame, worst %.2f m (0 = your ship sits still on screen)" % [dd / (_ship_cam.size() - 1), mxd])
 	# Judder: camera step per drawn frame vs ship speed x frame time (1 = smooth).
 	var rs: Array = []
 	for j in _jud:
@@ -461,6 +505,8 @@ func _cruisetest(secs: float) -> void:
 			if a.begins_with("--perf-judder-max="):
 				var lim := float(a.trim_prefix("--perf-judder-max="))
 				_say("CRUISE JUDDER %s (spread %.2f, limit %.2f)" % ["PASS" if sqrt(v / rs.size()) <= lim else "FAIL", sqrt(v / rs.size()), lim])
+	if _movie:
+		get_tree().quit()
 	if budget > 0.0:
 		_say("CRUISE %s (budget %.1f ms cpu)" % ["PASS" if cpu <= budget else "FAIL", budget])
 

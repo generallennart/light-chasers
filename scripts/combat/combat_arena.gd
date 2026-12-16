@@ -68,14 +68,14 @@ var tutorial: Node = null
 
 
 func _exit_tree() -> void:
-	Smooth.enable(get_tree(), false)
+	Smooth.enable(self, false)
 
 
 func _ready() -> void:
 	Gunnery.arena = self
 	# Ships draw interpolated between physics ticks (host/offline; clients get
 	# positions from the network, off the tick). --no-smooth turns it off.
-	Smooth.enable(get_tree(), multiplayer.is_server() and not "--no-smooth" in OS.get_cmdline_user_args())
+	Smooth.enable(self, multiplayer.is_server() and not "--no-smooth" in OS.get_cmdline_user_args())
 	GameSettings.load_settings()   # camera shake on/off for CameraShake
 	if DisplayServer.get_name() != "headless":
 		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
