@@ -293,6 +293,7 @@ func _prom_ride_try(galaxy, ship, secs: float) -> bool:
 			print("SCALE PROM RIDE system %s star r %d m, tube r %d m, start %d m off" % [sy.name, int(rr), int(w * rr), int(w * rr + 260.0)])
 			ship.global_position = start
 			ship.look_at(goal, out)
+			var heading: Basis = ship.global_basis
 			var t0 := 0.0
 			var peak := 0.0
 			while t0 < secs:
@@ -308,8 +309,7 @@ func _prom_ride_try(galaxy, ship, secs: float) -> bool:
 				var to: Vector3 = g2 - ship.global_position
 				var want: Vector3 = to.normalized() * minf(90.0, to.length() * 3.0)
 				ship.velocity = want
-				if to.length() > 5.0:
-					ship.look_at(g2, out)
+				ship.global_basis = heading   # steady nose: the clip judges the cue, not a tumble
 				peak = maxf(peak, Clarity.prominence_in)
 			print("SCALE PROM RIDE done, prominence_in peak %.2f" % peak)
 			return true
