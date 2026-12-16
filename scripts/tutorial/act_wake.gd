@@ -353,7 +353,7 @@ func steps() -> Array:
 			"check": func(): return _walked > 3.0, "progress": func(): return _walked / 3.0,
 			"solve": _solve_walk},
 		{"id": "ext", "text": "Fire in the cargo room! Grab the **extinguisher** from the red cabinet: {USE}.",
-			"quiet": EARLY_QUIET,
+			"quiet": EARLY_QUIET + ["put_ext"],
 			"check": func(): return _holding_ext() or _out_once,
 			"marker": func(): return part_world(my_ship(), _cabinet()), "label": "EXTINGUISHER",
 			"hint": "The red cabinet is on the wall. Bare hands work too ({FIX} at the flames), only three times slower.",
