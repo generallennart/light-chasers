@@ -157,6 +157,7 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	s.set_meta("spike_ready_at", arena._time + float(sp.cooldown))
 	var cell: Vector3i = t.last_ray_cell
 	t.damage_module(m, float(sp.damage), 0.0, arena)
+	ShipSystems.mark_foe_hit(t, s.team)
 	if not t.alive:
 		return
 	var b_tile: Vector3i = Interior.nearest_walkable(t, cell)

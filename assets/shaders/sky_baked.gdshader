@@ -1,13 +1,24 @@
 shader_type sky;
 // Graphics Medium/Low: the space sky's painted layers (band, nebulae, dust,
-// distant galaxies, painted planets) baked once per system into a cubemap by
-// SkyBaker, so the background costs two texture reads per pixel instead of
+// distant galaxies, painted planets) baked once per system into six face
+// pictures by SkyBaker (SubViewport textures: no read-back, no hitch), so the background costs two texture reads per pixel instead of
 // eleven 5-octave noise fields. Stars stay live and sharp (same code as
 // space_sky.gdshader, which stays the source of truth); so does the painted
 // sun (HDR).
 
-uniform samplerCube baked : source_color, filter_linear;
-uniform samplerCube controls : source_color, filter_linear;   // r = star cluster, g = nebula cover
+// Faces +X -X +Y -Y +Z -Z; f = painted layers, c = r star cluster, g nebula cover.
+uniform sampler2D f0 : source_color, filter_linear, repeat_disable;
+uniform sampler2D f1 : source_color, filter_linear, repeat_disable;
+uniform sampler2D f2 : source_color, filter_linear, repeat_disable;
+uniform sampler2D f3 : source_color, filter_linear, repeat_disable;
+uniform sampler2D f4 : source_color, filter_linear, repeat_disable;
+uniform sampler2D f5 : source_color, filter_linear, repeat_disable;
+uniform sampler2D c0 : source_color, filter_linear, repeat_disable;
+uniform sampler2D c1 : source_color, filter_linear, repeat_disable;
+uniform sampler2D c2 : source_color, filter_linear, repeat_disable;
+uniform sampler2D c3 : source_color, filter_linear, repeat_disable;
+uniform sampler2D c4 : source_color, filter_linear, repeat_disable;
+uniform sampler2D c5 : source_color, filter_linear, repeat_disable;
 uniform vec3 sun_dir = vec3(0.5, 0.35, -0.8);
 uniform vec3 sun_color : source_color = vec3(1.0, 0.95, 0.85);
 uniform float sun_size = 0.0;
@@ -45,10 +56,28 @@ float covered(vec3 d, vec4 pl) {
 	return acos(clamp(dot(d, normalize(pl.xyz)), -1.0, 1.0)) < pl.w ? 1.0 : 0.0;
 }
 
+// Same cameras as SkyBaker.FACES: [forward, right, up], fov 90.
+vec2 face_uv(vec3 d, vec3 fwd, vec3 right, vec3 up) {
+	float z = dot(d, fwd);
+	return vec2(dot(d, right) / z * 0.5 + 0.5, 0.5 - dot(d, up) / z * 0.5);
+}
+
 void sky() {
 	vec3 d = EYEDIR;
-	vec3 col = texture(baked, d).rgb;
-	vec2 ctl = texture(controls, d).rg;
+	vec3 ad = abs(d);
+	vec3 col;
+	vec2 ctl;
+	vec2 uv;
+	if (ad.x >= ad.y && ad.x >= ad.z) {
+		if (d.x > 0.0) { uv = face_uv(d, vec3(1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)); col = texture(f0, uv).rgb; ctl = texture(c0, uv).rg; }
+		else { uv = face_uv(d, vec3(-1, 0, 0), vec3(0, 0, -1), vec3(0, 1, 0)); col = texture(f1, uv).rgb; ctl = texture(c1, uv).rg; }
+	} else if (ad.y >= ad.z) {
+		if (d.y > 0.0) { uv = face_uv(d, vec3(0, 1, 0), vec3(-1, 0, 0), vec3(0, 0, -1)); col = texture(f2, uv).rgb; ctl = texture(c2, uv).rg; }
+		else { uv = face_uv(d, vec3(0, -1, 0), vec3(-1, 0, 0), vec3(0, 0, 1)); col = texture(f3, uv).rgb; ctl = texture(c3, uv).rg; }
+	} else {
+		if (d.z > 0.0) { uv = face_uv(d, vec3(0, 0, 1), vec3(-1, 0, 0), vec3(0, 1, 0)); col = texture(f4, uv).rgb; ctl = texture(c4, uv).rg; }
+		else { uv = face_uv(d, vec3(0, 0, -1), vec3(1, 0, 0), vec3(0, 1, 0)); col = texture(f5, uv).rgb; ctl = texture(c5, uv).rg; }
+	}
 	float band = exp(-pow(dot(d, normalize(band_dir)) * 3.2, 2.0));
 	float cl = ctl.r;
 	float neb = ctl.g;

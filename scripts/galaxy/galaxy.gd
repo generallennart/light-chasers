@@ -139,8 +139,17 @@ func system_count() -> int:
 	return data.get("systems", []).size()
 
 
+## Before the galaxy data arrives (a LAN client's first frames) there is no
+## system: callers get an empty stand-in, so HUDs and checks just find
+## nothing instead of erroring.
+const NO_SYSTEM := {"id": -1, "name": "", "type": "", "offset": Vector3.ZERO, "links": [], "jumps": {},
+		"homes": [], "pockets": [], "features": [], "planets": [], "storms": [], "finds": [], "ly": Vector2.ZERO}
+
 func system(i: int) -> Dictionary:
-	return data.systems[clampi(i, 0, data.systems.size() - 1)]
+	var all: Array = data.get("systems", [])
+	if all.is_empty():
+		return NO_SYSTEM
+	return all[clampi(i, 0, all.size() - 1)]
 
 
 ## Which system a world position is in (by X band). Interiors (far below)
@@ -492,7 +501,9 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		if p.size() >= 5:
 			_planet_nodes.append([pl, s.id, s.planets.find(p)])
 		if p[3] == "gas":
-			root.add_child(PhenomenaArt.label("GAS GIANT · crushing deep inside", p[0] + Vector3(0, float(p[1]) * 1.12, 0), Color(0.85, 0.8, 0.7)))
+			var gl := PhenomenaArt.label("GAS GIANT · crushing deep inside", p[0] + Vector3(0, float(p[1]) * 1.3, 0), Color(0.85, 0.8, 0.7))
+			gl.set_meta("body_local", p[0])   # the leader dot sits on the world
+			root.add_child(gl)
 	# Features: nebulae, storms, comets, strings, plates...
 	for fi in s.features.size():
 		var f: Dictionary = s.features[fi]
@@ -539,6 +550,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		lbl.no_depth_test = true
 		lbl.modulate = Color("9fd8ff")
 		lbl.position = jp + Vector3(0, 110, 0)
+		lbl.set_meta("body_local", jp)
 		root.add_child(lbl)
 		if s.has("devour_at"):
 			_gate_nodes.append([gate, lbl, jp, s.id, -1.0])
@@ -586,7 +598,7 @@ func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
 	# Art's sculpted rocks and dust haze (WorldArt), filling the lobes.
 	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)]), 320, CloudShape.lobes(StormShape.shape(f))))
 	var lbl := Label3D.new()
-	lbl.text = "METEOR FIELD · batters light ships"
+	lbl.text = "METEOR FIELD · light ships die here"
 	lbl.fixed_size = true
 	lbl.pixel_size = 0.0011
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -692,13 +704,43 @@ func _glow_mat(col: Color, glow: float, alpha: float) -> StandardMaterial3D:
 	return m
 
 
+## WorldArt.set_mood arguments for a system: [galaxy type, seed, system type]
+## (perf: SkyBaker bakes the next system's sky ahead with the same look).
+func sky_mood_args(sys: int) -> Array:
+	var s := system(sys)
+	var t: Dictionary = Gen.TYPES[s.type]
+	return [str(t.get("mood", s.type)), data.seed * 31 + sys, s.type]
+
+
+## The system a ship is about to reach: the far side of the nearest jump point
+## or open wormhole mouth within `reach` metres, else -1 (SkyBaker).
+func ahead_system(ship: Node, reach: float) -> int:
+	if data.is_empty():
+		return -1
+	var nj := nearest_jump(ship.global_position)
+	if int(nj[0]) >= 0 and float(nj[1]) < reach:
+		return int(nj[0])
+	var sys := system_of(ship.global_position)
+	var local: Vector3 = ship.global_position - system(sys).offset
+	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
+	for w in data.get("wormholes", []):
+		if now >= float(w.close):
+			continue
+		if w.a == sys and local.distance_to(w.pos_a) < reach:
+			return int(w.b)
+		if w.b == sys and local.distance_to(w.pos_b) < reach:
+			return int(w.a)
+	return -1
+
+
 ## Light mood of the system the local player is in (bible "How the world looks").
 func _apply_mood(sys: int) -> void:
 	view_system = sys
 	var s := system(sys)
-	var t: Dictionary = Gen.TYPES[s.type]
 	if DisplayServer.get_name() != "headless":
-		WorldArt.set_mood(arena if arena else get_parent(), str(t.get("mood", s.type)), data.seed * 31 + sys, Vector3.ZERO, s.type)
+		var ma := sky_mood_args(sys)
+		WorldArt.set_mood(arena if arena else get_parent(), ma[0], ma[1], Vector3.ZERO, ma[2])
+	var t: Dictionary = Gen.TYPES[s.type]
 	_sun.light_color = t.star
 	_sun.light_energy = float(t.get("light", 1.1))
 	for r in _roots.size():
@@ -987,7 +1029,7 @@ func request_jump(ship_id: int) -> void:
 		return
 	if jumping.has(ship_id):
 		jumping.erase(ship_id)
-		arena._tile_notice_to(peer, "JUMP", "Jump cancelled")
+		arena._tile_notice_to(peer, "JUMP", "cancelled")
 		return
 	var why := begin_jump(s)
 	arena._tile_notice_to(peer, "JUMP", why if why != "" else "Charging jump: %d s (hold the jump point)" % int(jumping[ship_id].t))
@@ -995,17 +1037,37 @@ func request_jump(ship_id: int) -> void:
 
 ## Cruise (bible: hold Space, about 8x): only with no detected enemy within
 ## 1.5 km, and it drops when hit.
+## In a fight (v0.15 flight-keys): hit by a foe in the last 3 s or a detected enemy
+## within CRUISE_BLOCK_RANGE; only a foe's hit counts (foe_hit_t), never a rock,
+## a fire aboard or a hazard. Cruise gives nothing then, so Shift boosts.
+func in_fight(ship: Node) -> bool:
+	if Time.get_ticks_msec() / 1000.0 - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
+		return true
+	for id in contacts.get(ship.team, []):
+		var e = arena.ships.get(id)
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+			return true
+	return false
+
+
+## Someone you can be in a fight with: another real team or pirates. Never
+## NPC traders/miners (team 9), nobody's ships (Finds.TEAM 10) or team-less
+## wrecks (tutorial: a neutral farmer 1 km off made Shift boost, not cruise).
+static func fight_foe(ship: Node, e: Node) -> bool:
+	return e != ship and e.alive and ShipSystems.fight_foe(ship, e)   # one list (weapons)
+
+
 func cruise_mult(ship: Node) -> float:
 	var env := phenomena.thrust_mult(ship) if phenomena else 1.0
 	if not ship.get("cruise"):
 		ship.set_meta("pulse_t", 0.0)
 		return env
-	if Time.get_ticks_msec() / 1000.0 - float(ship.get("last_hit") if ship.get("last_hit") != null else -100.0) < 3.0:
+	if Time.get_ticks_msec() / 1000.0 - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
 		ship.set_meta("pulse_t", 0.0)
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
 			ship.set_meta("pulse_t", 0.0)
 			return env
 	# Pulse: climbs in open space, held back in a mass shadow.
@@ -1053,6 +1115,8 @@ func pulse_frac(ship: Node) -> float:
 ## HUD need a working jump drive (QA r8); the drive-less fallback charge in
 ## begin_jump (NPC haulers) passes false.
 func jump_allowed(ship: Node, need_drive := true) -> String:
+	if not built:
+		return "The galaxy is still loading"
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
 	if ship.has_meta("infall"):
@@ -1081,6 +1145,8 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 ## eaten everything): no way out once inside (G).
 func is_lone_hole(sys: int) -> bool:
 	var s := system(sys)
+	if int(s.id) < 0:
+		return false   # no galaxy data yet
 	return s.type == "lone_bh" or (phenomena != null and phenomena.devoured(s))
 
 
@@ -1256,6 +1322,11 @@ func storm_at(pos: Vector3, in_sys := -1) -> Dictionary:
 	return {}
 
 
+## Lobes left half the old sphere calm (gaps to thread through); the
+## danger inside a drawn lobe stays G's "constant bombardment, light ships
+## endangered" (vision: a parked Mosquito dies in ~90 s). Provisional knob.
+const METEOR_LOBE_MULT := 2.0
+
 func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	var field := {}
 	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
@@ -1266,7 +1337,9 @@ func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	if field.is_empty():
 		_meteor_t.erase(s.ship_id)
 		return
-	var gap: float = 60.0 / (float(field.rate) * clampf(s.radius / 12.0, 1.0, 2.5))
+	# Every ship takes the same stream inside a lobe: armour, not luck,
+	# is what lets a heavy ship sit in it (light ships die, vision).
+	var gap: float = 60.0 / (float(field.rate) * METEOR_LOBE_MULT)
 	var t: float = _meteor_t.get(s.ship_id, randf() * gap) - delta
 	if t > 0.0:
 		_meteor_t[s.ship_id] = t
@@ -1678,12 +1751,63 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 ## screen box hits a kept one or a HUD block (Clarity) hides until clear.
 var _label_cache: Dictionary = {}   # system -> [Label3D]
 var _label_scan_t := -10.0
+## World labels are drawn flat on the screen, not as Label3D (arrival
+## stills: fog and nebula glow washed them out, bodies cut them): the
+## declutter's kept list, [text, centre px, colour, font px].
+var _flat_labels: Array = []
+var _flat_ctl: Control = null
+
+
+func _flat_layer() -> void:
+	if _flat_ctl != null:
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 1   # under the HUD panels, over the world
+	add_child(layer)
+	_flat_ctl = Control.new()
+	_flat_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flat_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_flat_ctl)
+	_flat_ctl.draw.connect(_draw_flat_labels)
+
+
+func _draw_flat_labels() -> void:
+	var f: Font = ThemeDB.fallback_font
+	for it in _flat_labels:
+		var fs: int = it[3]
+		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
+		var box := Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3))
+		if it[4] != null and box.grow(4.0).has_point(it[4]):
+			# The thing sits right under its label: lift the label clear of it.
+			var lift: float = box.end.y + 10.0 - (it[4] as Vector2).y
+			at.y -= lift
+			box.position.y -= lift
+		# Tie to the thing it names (vision): a dot on it, a thin leader to
+		# the label when they sit apart. Far things get the dot as their mark.
+		var bp = it[4]
+		if bp != null:
+			var b2: Vector2 = bp
+			var tip := Vector2(clampf(b2.x, box.position.x, box.end.x), box.end.y if b2.y > box.end.y else box.position.y)
+			if b2.distance_to(tip) > 10.0 and not box.has_point(b2):
+				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
+				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
+			_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
+			_flat_ctl.draw_circle(b2, 2.8, it[2])
+		# Dark backing: readable on a white-hot star disc (HEAT BAND).
+		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.55))
+		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
+		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
 func _declutter_labels() -> void:
 	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
 		return
 	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
-	if cam == null:
+	if cam == null or Clarity.map_open or Clarity.walking:   # on foot the view is the rooms, not space
+		if not _flat_labels.is_empty():
+			_flat_labels = []
+			if _flat_ctl:
+				_flat_ctl.queue_redraw()
 		return
 	# Labels made later (phenomena, finds, dust clouds) join on a rescan
 	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
@@ -1722,21 +1846,38 @@ func _declutter_labels() -> void:
 		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
 		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
 		var h: float = fnt.get_height(l.font_size) * sc + 6.0
-		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))])
+		# What it names: the parent node (feature, star) or an explicit spot.
+		var par: Node3D = l.get_parent() as Node3D
+		var body: Vector3 = par.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and par else (par.global_position if par and par != _roots[view_system] else l.global_position)
+		var bp = null
+		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
+			bp = split._project(0, body) if split else cam.unproject_position(body)
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
+	var flat: Array = []
+	_flat_layer()
 	for it in items:
 		var r: Rect2 = it[2]
 		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+		# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
+		# show it whole or not at all.
+		if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
+			clash = true
 		for o in kept:
 			if o.intersects(r):
 				clash = true
 				break
-		if clash:
-			it[1].visible = false
-			it[1].set_meta("declutter_hidden", true)
-		else:
+		# Drawn flat either way (see _flat_labels): the 3D one always hides.
+		it[1].visible = false
+		it[1].set_meta("declutter_hidden", true)
+		if not clash:
 			kept.append(r)
+			var lc: Color = it[1].modulate
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5]])
+	_flat_labels = flat
+	if _flat_ctl:
+		_flat_ctl.queue_redraw()
 
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to
@@ -1973,6 +2114,8 @@ func depart_helm(s: Node, to: int) -> Array:
 
 ## Why `ship` can't start an emergency jump here, or "".
 func emergency_allowed(ship: Node) -> String:
+	if not built:
+		return "The galaxy is still loading"
 	if not Net.settings.get("emergency_jump", true):
 		return "Emergency jumps are off in this match"
 	if ship.design.get("base", false):

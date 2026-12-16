@@ -64,9 +64,11 @@ func _eye() -> Node:
 ## The most urgent body near you: {kind, name, line, d, close, level, pos}.
 func _pick() -> Dictionary:
 	if arena == null or controller == null or arena.get("galaxy") == null or arena.galaxy.phenomena == null:
+		Clarity.prominence_in = 0.0
 		return {}
 	var ship = _eye()
 	if ship == null or not ship.alive:
+		Clarity.prominence_in = 0.0
 		return {}
 	var g = arena.galaxy
 	var pos: Vector3 = ship.global_position
@@ -92,6 +94,12 @@ func _pick() -> Dictionary:
 			_:
 				# The corona kills; the heat band burns before it.
 				found.append(["s%d" % k, "STAR", s.name, "corona", d - float(st.kill), c, true])
+				# Plasma loops burn ships inside (G flew into one): warn when one
+				# is near you or across your next few seconds of flight.
+				if d < float(st.r) * 4.0:
+					var pd := _prominence_gap(g, s, k, c, float(st.r), pos, ship.velocity)
+					if pd < INF:
+						found.append(["pr%d" % k, "SOLAR PROMINENCE · burns ships inside", s.name, "plasma loop", pd, c, true])
 		k += 1
 	for h in g.phenomena.holes_cached(si):
 		var hp: Vector3 = h.pos
@@ -147,7 +155,42 @@ func _pick() -> Dictionary:
 				level = 1 if e[6] else 0
 			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6]}
 	_prev_d = seen
+	# Art's edge heat shimmer: the nearest prominence's gap right now.
+	var pin := 0.0
+	for e in found:
+		if str(e[1]).begins_with("SOLAR PROMINENCE"):
+			pin = maxf(pin, clampf(1.0 - float(e[4]) / Clarity.PROM_NEAR, 0.0, 1.0))
+	Clarity.prominence_in = pin
 	return best
+
+
+## Metres from you (now or over the next 4 s of flight) to the nearest live
+## prominence tube of star k; INF when none is near. Same tube as the
+## burn check (Phenomena._touch_prominences).
+func _prominence_gap(g, s: Dictionary, k: int, c: Vector3, rr: float, pos: Vector3, vel: Vector3) -> float:
+	var now: float = g.phenomena.clock()
+	var best := INF
+	for lp in g.phenomena.prominences(s, now, k):
+		var ps: Dictionary = g.phenomena.prominence_state(lp)
+		if float(ps.life) < 0.2:
+			continue
+		var mid: Vector3 = ((lp.a as Vector3) + (lp.b as Vector3)).normalized()
+		for ahead in [0.0, 2.0, 4.0]:
+			var rel: Vector3 = (pos + vel * ahead - c) / rr
+			if rel.normalized().dot(mid) < 0.5:
+				continue
+			var prev: Vector3 = g.phenomena.prominence_point(lp, ps, 0.0, now)
+			for j in range(1, 17):
+				var sv := j / 16.0
+				var q: Vector3 = g.phenomena.prominence_point(lp, ps, sv, now)
+				var w: float = g.phenomena.prominence_width(lp, ps, sv - 1.0 / 32.0)
+				var seg := q - prev
+				var t := clampf((rel - prev).dot(seg) / maxf(seg.length_squared(), 1e-9), 0.0, 1.0)
+				var gap: float = (rel.distance_to(prev + seg * t) - w) * rr
+				# A point ahead counts as that close only if you keep flying.
+				best = minf(best, maxf(gap, 0.0) if ahead == 0.0 else maxf(gap, 0.0) + ahead * 50.0)
+				prev = q
+	return best if best < CAUTION_M else INF
 
 
 func _dist(m: float) -> String:
@@ -173,20 +216,22 @@ func _draw() -> void:
 	if d < 0.0:
 		text = "%s: INSIDE THE %s" % [_w.kind, str(_w.line).to_upper()]
 	else:
-		text = "%s  %s:  %s %s" % [_w.kind, _w.name, str(_w.line), _dist(d)]
+		text = "%s · %s · %s %s" % [_w.kind, _w.name, str(_w.line), _dist(d)]
+		if str(_w.kind).begins_with("SOLAR PROMINENCE"):
+			text = "%s · %s" % [_w.kind, "YOU ARE IN IT" if d <= 0.0 else _dist(d)]
 	if lvl == 2 and d >= 0.0:
 		text += "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
 	var fs := 16 if lvl > 0 else 14
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := size.y * 0.13
 	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, y - fs - 6.0, w + 24.0, fs + 14.0)
-	for _i in 4:
+	for _i in 10:
 		if not Clarity.under_hud(box):
 			break
 		box.position.y += 30.0
 	Clarity.add_mark(box)
 	var pulse := 0.6 + 0.4 * sin(_t * 9.0) if lvl == 2 else 1.0
-	draw_rect(box, Color(0, 0, 0, 0.62))
+	draw_rect(box, Color(0, 0, 0, 0.62 if lvl == 0 else 0.86))   # warnings stay readable on a white-hot star
 	if lvl == 1:
 		# Dashed frame: caution.
 		var x := box.position.x

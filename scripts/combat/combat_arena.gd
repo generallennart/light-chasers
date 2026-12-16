@@ -67,8 +67,19 @@ var controller: Node
 var tutorial: Node = null
 
 
+func _exit_tree() -> void:
+	Smooth.enable(self, false)
+
+
 func _ready() -> void:
 	Gunnery.arena = self
+	# Ships draw interpolated between physics ticks (host/offline; clients get
+	# positions from the network, off the tick). --no-smooth turns it off.
+	Smooth.enable(self, not "--no-smooth" in OS.get_cmdline_user_args())
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--motion-log")):
+		var ml: Node = load("res://scripts/dev/motion_log.gd").new()
+		ml.arena = self
+		add_child(ml)
 	GameSettings.load_settings()   # camera shake on/off for CameraShake
 	if DisplayServer.get_name() != "headless":
 		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
@@ -167,6 +178,10 @@ func _ready() -> void:
 		match_rules.run_galaxy_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--sun-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_sun_test()
+	if ("--cruise-test" in OS.get_cmdline_user_args() or "--cruise-clip" in OS.get_cmdline_user_args() or "--jump-clip" in OS.get_cmdline_user_args()) and match_rules:
+		match_rules.run_cruise_test()
 	if "--hangar-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_hangar_test()
 	for a in OS.get_cmdline_user_args():
@@ -554,7 +569,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -771,9 +786,9 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 			back += 1
 		crew[peer].carry = held - back
 		if back > 0:
-			notify_peer(peer, "%d %s back in the reactor" % [back, "battery" if back == 1 else "batteries"])
+			notify_peer(peer, "%d %s back in the %s" % [back, "battery" if back == 1 else "batteries", preload("res://scripts/clarity/supply_bars.gd").source_name(stood).to_lower()])
 		if held - back > 0:
-			notify_peer(peer, "Reactor full: you still hold %d %s" % [held - back, "battery" if held - back == 1 else "batteries"])
+			notify_peer(peer, "%s full: you still hold %d %s" % [preload("res://scripts/clarity/supply_bars.gd").source_name(stood).capitalize(), held - back, "battery" if held - back == 1 else "batteries"])
 		log_event("battery_return", {"peer": peer, "n": back, "kept": held - back})
 	crew[peer].ship = ship_id
 	crew[peer].seat = seat
@@ -1120,6 +1135,7 @@ func _set_door(s: Node, k: Vector4i, state: int) -> void:
 	var d: Dictionary = s.doors.duplicate()
 	d[k] = state
 	s.doors = d
+	s.locked_doors.erase(k)   # worked by hand: an ordinary door again
 
 
 ## Q: open or close the door next to you (your own ship). Broken doors stay open.
@@ -1173,6 +1189,14 @@ func lockdown(ship_id: int) -> void:
 			# Outer hatches only ever get shut by a lockdown, never opened.
 			d[k] = Interior.DOOR_CLOSED if Interior.is_hatch(k) else (Interior.DOOR_OPEN if all_closed else Interior.DOOR_CLOSED)
 	s.doors = d
+	# The look of a lockdown (vision 2026-12-16: no rule change, a bolt on
+	# every door it shut). Lifting it clears the bolts.
+	var lk := {}
+	if not all_closed:
+		for k in d:
+			if d[k] == Interior.DOOR_CLOSED:
+				lk[k] = true
+	s.locked_doors = lk
 var _pickup: Dictionary = {}   # peer -> seconds spent taking a cell
 var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 
@@ -1726,10 +1750,14 @@ func _pod_pos(peer: int, pos: Vector3) -> void:
 	var m = _pod_nodes.get(peer)
 	if m:
 		m.visible = in_view_system(int(m.get_meta("sys", -1)))
-		if m.position.distance_to(pos) > 0.1:
-			m.look_at(pos, Vector3.UP)
-			m.rotate_object_local(Vector3.RIGHT, PI / 2)
-		m.position = pos
+		var last: Vector3 = m.get_meta("net_at", m.position)
+		m.set_meta("net_at", pos)
+		var x: Transform3D = m.global_transform
+		if last.distance_to(pos) > 0.1 and absf((pos - last).normalized().y) < 0.99:
+			x = Transform3D(Basis.looking_at(pos - last, Vector3.UP) * Basis(Vector3.RIGHT, PI / 2), pos)
+		x.origin = pos
+		if not Smooth.feed(m, x, multiplayer.is_server()):
+			m.global_transform = x
 
 
 func pod_node(peer: int) -> Node3D:
@@ -2071,8 +2099,17 @@ func _step_lab_drill(delta: float) -> void:
 	log_event("lab_drill", {"kind": drill})
 
 
+## Shots, missiles and pods are drawn at the screen's rate (not the 60 Hz
+## tick), so they move as smoothly as the in-between ships (Smooth).
+func _process(delta: float) -> void:
+	var left := minf(delta, 0.25)
+	while left > 0.0001:
+		var d := minf(left, 1.0 / 60.0)
+		_step_projectile_visuals(d)
+		left -= d
+
+
 func _physics_process(delta: float) -> void:
-	_step_projectile_visuals(delta)
 	# On foot inside a ship, the fight outside sounds muffled through the hull.
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
 	_ship_alerts()
@@ -3263,6 +3300,36 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_cruise_sounds(mine)
+	_jump_sounds(mine)
+
+
+## Your own ship's cruise (synced cruise_state 0 off, 1 charging, 2 cruising,
+## 3 cooling): a short spool while it charges (cut at once if Shift is let go
+## early, so a tap is heard and drops), a soft catch as it engages, a
+## wind-down when it stops.
+func _cruise_sounds(mine: int) -> void:
+	var me = ships.get(mine)
+	if me == null or not is_instance_valid(me) or not me.alive or not ("cruise_state" in me):
+		return
+	var st: int = me.cruise_state
+	var was: int = int(me.get_meta("snd_cruise", 0))
+	if st == was:
+		return
+	me.set_meta("snd_cruise", st)
+	var spool = me.get_meta("snd_spool") if me.has_meta("snd_spool") else null
+	if st == 1:
+		me.set_meta("snd_spool", Sfx.play("cruise_charge", me.global_position, 0.0, 0.02, me))
+	elif spool != null:
+		if is_instance_valid(spool) and st != 2:
+			var tw: Tween = spool.create_tween()
+			tw.tween_property(spool, "volume_db", -60.0, 0.08)
+			tw.tween_callback(spool.queue_free)
+		me.remove_meta("snd_spool")
+	if st == 2 and was == 1:
+		Sfx.play("cruise_engage", me.global_position, 0.0, 0.03, me)
+	elif st == 3 and was == 2:
+		Sfx.play("cruise_wind", me.global_position, 0.0, 0.03, me)
 
 
 ## Your own hull groans while a boost strains a hook line, from either end
@@ -3303,12 +3370,81 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## A near-only sound (vision: quiet space): fades out over the last 30 % of
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
-func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node) -> void:
+func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
-	if d >= BOOST_HEAR:
+	if d >= reach:
 		return
-	Sfx.play(name, pos, linear_to_db(maxf(1.0 - smoothstep(BOOST_HEAR * 0.7, BOOST_HEAR, d), 0.001)), pitch_var, parent)
+	Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
+
+
+## Jumps (Space): a ship leaving or arriving cracks with a big discharge,
+## heard near (JUMP_HEAR). Arrival is checked a moment later, so your own
+## camera has followed your ship to where it appears.
+const JUMP_HEAR := 600.0
+
+func _jump_fx_sound(out: bool, pos: Vector3) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if out:
+		_play_near("jump_go", pos, 0.03, null, JUMP_HEAR)
+	else:
+		get_tree().create_timer(0.15).timeout.connect(_play_near.bind("jump_arrive", pos, 0.03, null, JUMP_HEAR))
+
+
+## While a jump charges (synced jump_charge, jump_kind): your own ship hears
+## the drive charge (crackling arcs rising with the charge) and, in the last
+## 3 s, a quickening count-in of contactor clunks. An EMERGENCY charge also
+## throbs with heavy discharge pulses that quicken over its 25 s, heard by
+## every crew within JUMP_HEAR: stopping it is their counter-play.
+func _jump_sounds(mine: int) -> void:
+	# Game time (physics frames), not wall time: the charge runs on game time.
+	var now := float(Engine.get_physics_frames()) / float(Engine.physics_ticks_per_second)
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s) or not ("jump_kind" in s):
+			continue
+		var c: float = s.jump_charge if s.alive else 0.0
+		var bed = s.get_meta("snd_jbed") if s.has_meta("snd_jbed") else null
+		if c <= 0.0:
+			if bed != null:
+				if is_instance_valid(bed):
+					var tw: Tween = bed.create_tween()
+					tw.tween_property(bed, "volume_db", -60.0, 0.15)
+					tw.tween_callback(bed.queue_free)
+				s.remove_meta("snd_jbed")
+			s.remove_meta("snd_jrate")
+			continue
+		# Charge rate from the synced value (works for 10 / 20 / 25 / 60 s charges).
+		var r: Array = s.get_meta("snd_jrate", [c, now, 0.0])
+		if now - float(r[1]) >= 0.25:
+			var rate := (c - float(r[0])) / (now - float(r[1]))
+			r = [c, now, rate if float(r[2]) <= 0.0 else lerpf(float(r[2]), rate, 0.5)]
+		s.set_meta("snd_jrate", r)
+		var left: float = (1.0 - c) / float(r[2]) if float(r[2]) > 0.0 else 99.0
+		if sid == mine:
+			if bed == null or not is_instance_valid(bed):
+				bed = Sfx.loop("jump_charge_loop", s)
+				s.set_meta("snd_jbed", bed)
+			if bed:
+				bed.volume_db = float(Sfx.MIX["jump_charge_loop"][0]) + linear_to_db(lerpf(0.25, 1.0, c))
+				bed.pitch_scale = lerpf(0.9, 1.15, c)
+			if left < 3.0 and now >= float(s.get_meta("snd_jtick", 0.0)):
+				Sfx.play("jump_tick", s.global_position, 0.0, 0.02, s)
+				s.set_meta("snd_jtick", now + lerpf(0.15, 0.6, left / 3.0))
+		if int(s.jump_kind) == 2 and now >= float(s.get_meta("snd_jpulse", 0.0)):
+			# Your own crew has the charge bed and the HUD: pulses 6 dB under. Other
+			# crews: +10 dB by range (none close, full from 250 m) so an enemy
+			# spinning up to escape cuts through a fight (vision: ~-32 at 250 m).
+			var extra := -6.0
+			if sid != mine:
+				var cam := get_viewport().get_camera_3d()
+				var d: float = cam.global_position.distance_to(s.global_position) if cam else 0.0
+				extra = 10.0 * smoothstep(60.0, 250.0, d)
+			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, extra)
+			if OS.has_environment("SFX_LOG"):
+				print("JUMPPULSE c %.2f next %.2f s" % [c, lerpf(1.8, 0.3, c * c)])
+			s.set_meta("snd_jpulse", now + lerpf(1.8, 0.3, c * c))
 
 
 ## Sound: a blast near your own ship comes through the hull while you walk
@@ -4254,12 +4390,14 @@ func _take_screenshots(prefix: String) -> void:
 								sh.set_module_hp(k3, 0.0)
 								sh.ghost[k3] = 1   # destroyed (stage 2), not just broken
 								sh._mark_lost(k3)
-					# --shot-door-states: inner doors cycle closed / open / broken (door look review).
+					# --shot-door-states: inner doors cycle closed / open / broken / locked (door look review).
 					if "--shot-door-states" in OS.get_cmdline_user_args():
 						var n8 := 0
 						for k8 in sh.doors.keys():
 							if not Interior.is_hatch(k8):
-								sh.doors[k8] = [Interior.DOOR_CLOSED, Interior.DOOR_OPEN, Interior.DOOR_BROKEN][n8 % 3]
+								sh.doors[k8] = [Interior.DOOR_CLOSED, Interior.DOOR_OPEN, Interior.DOOR_BROKEN, Interior.DOOR_CLOSED][n8 % 4]
+								if n8 % 4 == 3:
+									sh.locked_doors[k8] = true   # lockdown look
 								n8 += 1
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:

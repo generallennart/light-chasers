@@ -40,12 +40,26 @@ static func lobes(f: Dictionary) -> Array:
 	out.append(_lobe(rng, Vector3(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.04, 0.04), rng.randf_range(-0.08, 0.08)) * r, main_axes, 0.35, false))
 	# Side lobes: smaller, stretched, pushed out to the edge in random directions.
 	var n := rng.randi_range(4, 7)
+	var storm: bool = str(f.kind) == "storm"
 	for k in n:
 		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.45, 0.45), rng.randf_range(-1, 1)).normalized()
-		var size := rng.randf_range(0.22, 0.42)
+		# Meteor fields (vision): lobes of clearly different sizes.
+		var size := rng.randf_range(0.15, 0.5) if storm else rng.randf_range(0.22, 0.42)
 		var axes := Vector3(size * rng.randf_range(1.0, 1.7), size * rng.randf_range(0.45, 0.8) * flat / 0.55, size) * r
 		var reach := 1.0 - maxf(axes.x, maxf(axes.y, axes.z)) / r
-		out.append(_lobe(rng, dir * r * rng.randf_range(0.3, reach), axes, PI, false))
+		out.append(_lobe(rng, dir * r * rng.randf_range(0.3, maxf(reach, 0.3)), axes, PI, false))
+	if storm:
+		# ... and 1-2 streaked 2-3x along the drift: the swarm trails rubble
+		# the way it moves.
+		var dd := float(f.get("drift", 0.0))
+		var along := Vector3(cos(dd), 0.0, sin(dd))
+		var across := along.cross(Vector3.UP).normalized()
+		for k in rng.randi_range(1, 2):
+			var w := rng.randf_range(0.1, 0.16) * r
+			var ln := minf(w * rng.randf_range(2.0, 3.0) * 1.6, r * 0.45)
+			var c := along * (r - ln) * rng.randf_range(0.55, 0.95) * (1.0 if k == 0 else -1.0) + across * rng.randf_range(-0.3, 0.3) * r
+			var bb := Basis(along * ln, Vector3.UP * w * 0.6, across * w)
+			out.append({"c": c, "b": bb, "inv": bb.inverse(), "wisp": false})
 	# Wisps: long thin streamers trailing off the body.
 	for k in rng.randi_range(2, 4):
 		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)).normalized()

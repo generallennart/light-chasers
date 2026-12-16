@@ -226,7 +226,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				if d < best_d:
 					best_d = d
 					pick = i
-					word = "TAKE A BATTERY: %s" % Keybinds.label("use")
+					word = Keybinds.fmt("TAKE A BATTERY: hold {use}")
 	# 4. A free station.
 	if pick < 0 and not "job_seat" in quiet:
 		for i in s.types.size():
@@ -544,6 +544,8 @@ func _flush() -> void:
 					break
 			if not clash:
 				_placed.append(rect)
+				# Dark backing: yellow prompts over pale FTL floors (vision).
+				draw_rect(rect.grow(3.0), Color(0, 0, 0, 0.55))
 				_text_at(at, e[3], sz, e[5])
 				break
 	_q.clear()

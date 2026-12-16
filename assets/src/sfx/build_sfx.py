@@ -484,3 +484,33 @@ out("hook_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=
 out("hook_tear", [[L(F("h", 443833), dur=0.2, pitch=p, hp=150, fout=0.05, snap=True), L(F("h", 185927), start=1.48, dur=0.6, pitch=p, hp=400, gain=-5, fout=0.3, snap=True),
     L(F("h", 35279), at=0.02, dur=0.6, pitch=p * 0.8, hp=200, gain=-5, fout=0.3, snap=True),
     L(F("m", 640204), start=0.15, at=0.03, dur=0.9, pitch=p, gain=-6, fout=0.5, snap=True)] for p in (1.0, 0.85)], tilt=(0.4, 0.6))
+# ---- Cruise (v0.15 flight keys; vision 2026-12-16) ------------------------------------------
+# Own ship only, short and quiet; never like the boost burst (afterburner roar) or a warning rise.
+# Charge (0.6 s, held Shift): an air rush building (Freesound 457294, a board deflating, raw take), a big intake
+# vent breathing in (26904) and the F-16 spool (322178) only as a low-passed motion under them - no whine on top
+# (vision: the most used key, so no tonal whine; held pitches <= +9 dB).
+out("cruise_charge", [[L(F("c", 457294), start=8.2, dur=0.62, pitch=1.5, hp=300, lp=8000, fin=0.25, fout=0.06, notch=(7315.0,)),
+    L(F("c", 26904), start=3.0, dur=0.62, hp=150, lp=4000, gain=-4, fin=0.3, fout=0.06, notch=(1302.0, 611.0)),
+    L(F("c", 322178), start=1.0, dur=0.62, pitch=1.6, hp=120, lp=900, gain=-12, fin=0.12, fout=0.06, notch=(266.0,))]], tilt=(0.5, 0.6))
+# Engage: a soft low catch - a trailer-boom sub thump and the valve's air release; no roar.
+out("cruise_engage", [[SUB(k, dur=0.9, gain=0, fout=0.6, snap=True), L(F("c", 185515), dur=0.4, hp=500, lp=6000, gain=-5, fout=0.2, snap=True),
+    L(F("c", 322178), start=6.0, at=0.02, dur=0.5, hp=300, lp=4000, gain=-10, fin=0.01, fout=0.4)] for k in (40, 36)], tilt=(0.4, 0.6))
+# Wind-down (cruise released): the same engine spool played backwards (pitch falls), fading out.
+out("cruise_wind", [[L(F("c", 322178), start=2.0, dur=1.4, pitch=1.3, rev=True, hp=200, lp=5000, fin=0.03, fout=0.02, env=[(0, 1), (0.5, 0.8), (1.4, 0.0)])]], tilt=(0.5, 0.6))
+# ---- Jump (Space: gate jump, emergency jump, hop; vision 2026-12-16) --------------------------
+# Electric, never air: cruise is air and engine, so a jump can't be mistaken for it. Freesound CC0:
+# 522690 arcs and sparks (long), 438494 massive electrical discharges (Flash Gordon stock), 644035 contactors,
+# 457294 air rush (raw deflate). Held pitches: the arc recordings are noise-like (<= +6 dB over the median).
+# Gate charge bed (own ship; level and pitch follow jump_charge): crackling arcs over a low discharge rumble.
+out("jump_charge_loop", [[L(F("j", 522690), start=10.0, dur=8.0, hp=150, lp=9000, **BED), L(F("j", 438494), start=3.0, dur=8.0, hp=40, lp=400, gain=-8, notch=(400.0, 300.0), **BED)]], loop=True, tilt=(0.5, 0.6))
+# Count-in for the last 3 s: a contactor clunking shut (one per tick, quickening).
+out("jump_tick", [[L(F("j", 644035), start=s - 0.02, dur=0.3, hp=200, fout=0.15, notch=(1590.0, 1633.0, 1678.0))] for s in (1.1, 1.64, 2.16)], tilt=(0.5, 0.7))
+# Go (heard near, at the ship leaving): a massive discharge crack with a sub punch and air rushing into the gap.
+out("jump_go", [[L(F("j", 438494), start=2.45, dur=2.2, hp=60, fout=1.2, snap=True), SUB(36, dur=1.0, gain=-3, fout=0.6, snap=True),
+    L(F("c", 457294), start=9.0, at=0.15, dur=1.0, pitch=0.7, hp=200, lp=5000, gain=-8, fin=0.2, fout=0.5)]], tilt=(0.4, 0.6))
+# Arrival (heard near, where the ship appears): a different discharge, the air pushed out.
+out("jump_arrive", [[L(F("j", 438494), start=14.4, dur=2.0, hp=60, fout=1.0, snap=True), SUB(40, dur=0.8, gain=-4, fout=0.5, snap=True),
+    L(F("c", 457294), start=0.0, dur=1.2, pitch=0.8, hp=200, lp=6000, gain=-8, fout=0.6)]], tilt=(0.4, 0.6))
+# Emergency spin-up pulse (own ship and every crew within ~600 m; the game quickens them over the 25 s):
+# a short heavy discharge with a sub thump - a rhythm of throbs, unlike the gate charge's steady crackle.
+out("jump_pulse", [[L(F("j", 438494), start=s, dur=0.5, hp=80, fout=0.3, snap=True, notch=(150.0, 298.0, 450.0)), SUB(36, dur=0.45, gain=-6, fout=0.3, snap=True)] for s in (0.35, 1.5)], tilt=(0.4, 0.6))   # 0.95 dropped: 4 dB louder than the others and humming (vision: takes within ~2 dB)

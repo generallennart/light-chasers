@@ -67,7 +67,7 @@ static func rows_for(ship: Node) -> Array:
 		var t: String = ship.types[i]
 		var label := Defs.family(t).to_upper()
 		if t in Defs.BRAINS:
-			label = "COCKPIT"
+			label = Clarity.brain_word(ship)
 		elif Defs.MODULES[t].has("weapon"):
 			if ship.seat_of[i] == "helm":
 				continue   # pilot guns fire from the cockpit's battery
@@ -140,7 +140,7 @@ func _critical_alert(ship: Node, delta: float) -> void:
 	var empty := []
 	for r in _rows:
 		var n := String(r[0]).to_upper()
-		if ("COCKPIT" in n or "THRUST" in n) and row_low(r[2]) == 2:
+		if (n == Clarity.brain_word(ship) or "THRUST" in n) and row_low(r[2]) == 2:
 			empty.append(n)
 	var key := ",".join(empty)
 	_crit_t -= delta
@@ -160,7 +160,7 @@ func _critical_alert(ship: Node, delta: float) -> void:
 	if key != "" and (flying or (Clarity.fighting and seat != "" and mine)) and (key != _crit_was or _crit_t <= 0.0):
 		_crit_up = true
 		var ready = ship.get("reactor_store")
-		var what := " AND ".join(empty) + (" EMPTY: the ship can't fly" if "COCKPIT" in key else " EMPTY: the ship can't steer")
+		var what := " AND ".join(empty) + (" EMPTY: the ship can't fly" if Clarity.brain_word(ship) in key else " EMPTY: the ship can't steer")
 		controller._show_notice("%s. Fetch a battery at the %s%s" % [what, source_name(ship),
 			("  (%d ready)" % int(ready)) if ready != null else ""])
 		_crit_t = CRIT_REPEAT
