@@ -1677,10 +1677,12 @@ func _build_doors() -> void:
 		# edge glow, open = slid away into the floor, broken = scorched stump.
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true
-		m.albedo_color = {DOOR_CLOSED: Color(0.62, 0.6, 0.55), DOOR_OPEN: Color(0.62, 0.6, 0.55), DOOR_BROKEN: Color(0.2, 0.16, 0.14)}[state]
+		# v0.15 (G: "doors are hard to see"): a closed door is a solid
+		# orange slab (FTL), not grey steel that melts into the walls.
+		m.albedo_color = {DOOR_CLOSED: Color("b8660a"), DOOR_OPEN: Color("b8660a"), DOOR_BROKEN: Color(0.2, 0.16, 0.14)}[state]
 		m.emission_enabled = state != DOOR_BROKEN
-		m.emission = Color("e69f00")
-		m.emission_energy_multiplier = 0.12
+		m.emission = Color("d57a00")
+		m.emission_energy_multiplier = 0.15
 		m.roughness = 0.5
 		m.metallic = 0.3
 		_door_mats[state] = m
@@ -1693,6 +1695,7 @@ func _build_doors() -> void:
 			# Outer hatch: a heavy airlock door set into the hull wall, striped.
 			along_x = hatch_dir(k).z != 0
 			var hl := _box(mid + Vector3(0, 0.65, 0), Vector3(opening, 1.3, 0.2) if along_x else Vector3(0.2, 1.3, opening), _hatch_mat(), root)
+			_box(mid + Vector3(0, 0.02, 0), Vector3(opening, 0.04, 0.42) if along_x else Vector3(0.42, 0.04, opening), _door_mark_mat(), root)
 			hl.set_meta("floor", mid.y)
 			_door_nodes[k] = hl
 			continue
@@ -1706,9 +1709,12 @@ func _build_doors() -> void:
 			if not along_x:
 				wl.rotation.y = PI / 2.0
 			root.add_child(wl)
+		# Every doorway, open or shut, has an orange threshold in the floor
+		# and an orange frame, read from the high crew camera and the cutaway.
+		_box(mid + Vector3(0, 0.02, 0), Vector3(opening, 0.04, 0.42) if along_x else Vector3(0.42, 0.04, opening), _door_mark_mat(), root)
 		var fr := MeshInstance3D.new()
 		fr.mesh = InteriorSkin.door_frame(opening, WALL_H)
-		fr.material_override = _wall_mat
+		fr.material_override = _door_mark_mat()
 		fr.position = mid
 		if not along_x:
 			fr.rotation.y = PI / 2.0
@@ -1722,6 +1728,18 @@ func _build_doors() -> void:
 		root.add_child(leaf)
 		leaf.set_meta("floor", mid.y)
 		_door_nodes[k] = leaf
+
+
+var _door_mark_m: StandardMaterial3D
+func _door_mark_mat() -> StandardMaterial3D:
+	if _door_mark_m == null:
+		_door_mark_m = StandardMaterial3D.new()
+		_door_mark_m.albedo_color = Color("a85a08")
+		_door_mark_m.emission_enabled = true
+		_door_mark_m.emission = Color("d57a00")
+		_door_mark_m.emission_energy_multiplier = 0.2
+		_door_mark_m.roughness = 0.6
+	return _door_mark_m
 
 
 var _hatch_m: StandardMaterial3D

@@ -3611,6 +3611,20 @@ func _run_crew_test() -> void:
 		own.set_module_hp(hull_i, own.max_hp[hull_i])
 		crew[1].dead = 0.0
 		crew[1].hp = Defs.CREW_HP
+	# v0.15 (G): a crew member with whatever they carry fits inside one
+	# block (2 m): nothing pokes through the deck above when people look in.
+	for kind in ["cell", "shell", "rocket", "ore", "core"]:
+		var av: Dictionary = Art.avatar(0)
+		var root: Node3D = av.root
+		var stack := CrewProps.make_stack(kind, Defs.CARRY_LOADS if kind != "core" else 1)
+		Art.avatar_hold(av, stack, "pile" if av.has("pile") else "shoulder")
+		var box := CrewProps._aabb(root, Transform3D.IDENTITY)
+		var top := box.end.y
+		var foot := box.position.y
+		print("[crew-test] avatar + %d %s: %.2f m tall (%.2f..%.2f), %.2f x %.2f m" % [Defs.CARRY_LOADS, kind, top - foot, foot, top, box.size.x, box.size.z])
+		if top - foot > Unit.CELL * 0.95 or box.size.x > Unit.CELL * 0.6 or box.size.z > Unit.CELL * 0.6:
+			fails.append("crew carrying %d %s is %.2f x %.2f x %.2f m: must fit one 2 m block" % [Defs.CARRY_LOADS, kind, box.size.x, top - foot, box.size.z])
+		root.free()
 	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
 	var lost_i := -1
 	for i in own.types.size():
