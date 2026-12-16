@@ -1,0 +1,56 @@
+extends Node3D
+## Dev check for WormholeTunnel: a ship flies ahead of a chase camera while
+## the transit plays. --out=/tmp/w/s saves stills at the listed progress
+## values (--at=0.05,0.3,0.5,0.8,0.92,1.0); --secs=4 transit length.
+const CombatShip := preload("res://scripts/combat/combat_ship.gd")
+var out := ""
+var at := [0.05, 0.12, 0.3, 0.5, 0.75, 0.88, 0.92, 0.97]
+var secs := 4.0
+var t := -0.5
+var tun: WormholeTunnel
+var cam: Camera3D
+var ship: Node3D
+var shot := 0
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="): out = a.substr(6)
+		elif a.begins_with("--secs="): secs = float(a.substr(7))
+		elif a.begins_with("--at="):
+			at = []
+			for x in a.substr(5).split(","): at.append(float(x))
+	WorldArt.set_mood(self, "common", 17, Vector3.ZERO, "common")
+	cam = Camera3D.new()
+	cam.fov = 62.0
+	cam.far = 400000.0
+	add_child(cam)
+	cam.make_current()
+	ship = CombatShip.new()
+	ship.setup({"id": 1, "team": 0, "design": "Ranger", "pos": Vector3.ZERO})
+	add_child(ship)
+	ship.set_view_team(0)
+	for k in ["_tag", "_shield_mesh"]:
+		var n = ship.get(k)
+		if n: n.visible = false
+	ship.set_process(false)
+	ship.set_physics_process(false)
+	var mouth := PhenomenaArt.wormhole(160.0)
+	mouth.position = Vector3(0, 0, -900)
+	add_child(mouth)
+	tun = PhenomenaArt.wormhole_tunnel(self)
+	tun.hide_while_inside([mouth])
+
+func _process(delta: float) -> void:
+	t += delta
+	ship.position += Vector3(0, 0, -120.0 * delta)
+	cam.global_position = ship.position + Vector3(0, 14, 42)
+	cam.look_at(ship.position + Vector3(0, 4, -30))
+	var p := clampf(t / secs, 0.0, 1.0)
+	if is_instance_valid(tun):
+		tun.set_progress(p)
+	if out != "" and shot < at.size() and p >= float(at[shot]):
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s_%02d.png" % [out, shot])
+		shot += 1
+	if t > secs + 1.0:
+		get_tree().quit()
