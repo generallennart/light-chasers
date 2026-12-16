@@ -275,7 +275,7 @@ func nearest_jump(pos: Vector3) -> Array:
 
 func _build() -> void:
 	built = true
-	print("[galaxy] built %d systems, seed %d, %d teams" % [data.systems.size(), data.seed, data.teams])
+	print("[galaxy] built %d systems, seed %d, %d teams: %s" % [data.systems.size(), data.seed, data.teams, ", ".join(data.systems.map(func(x): return str(x.type)))])
 	# Sky, ambient and fill lights come from the art (WorldArt.set_mood per
 	# system type, see _apply_mood); the star light stays here because it
 	# follows the real star body.
