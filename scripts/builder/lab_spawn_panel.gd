@@ -400,5 +400,25 @@ func _self_test(arg: String) -> void:
 	if parts.size() > 1:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(parts[1])
+	# Integration guard: lab ships carry their crew mode, a destroyed one is
+	# not rebuilt, and Remove clears the rest.
+	var ids: Array = spawned.duplicate()
+	for id in ids:
+		var s = arena.ships.get(id)
+		if s == null or str(s.get_meta("lab_crew", "")) != crew:
+			ok = false
+			print("LAB SPAWN: ship %s lacks lab crew %s" % [id, crew])
+	var rebuilds_before: int = arena._rebuild_queue.size()
+	if ids.size() > 0 and arena.ships.has(ids[0]):
+		arena.ships[ids[0]].destroyed.emit(arena.ships[ids[0]])
+	await get_tree().create_timer(2.5).timeout
+	if arena._rebuild_queue.size() != rebuilds_before:
+		ok = false
+		print("LAB SPAWN: a lab ship was queued for rebuild")
+	arena.lab_remove_spawned()
+	await get_tree().create_timer(0.5).timeout
+	if arena.ships.size() != before:
+		ok = false
+		print("LAB SPAWN: remove left %d ships (want %d)" % [arena.ships.size(), before])
 	print("LAB SPAWN %s: %d -> %d ships (%s)" % ["PASS" if ok else "FAIL", before, arena.ships.size(), _status.text])
 	get_tree().quit(0 if ok else 1)
