@@ -9,6 +9,7 @@ signal closed
 const ACCENT := Color("8ccbff")
 
 var _box: VBoxContainer
+var _dim: ColorRect   # darkens whatever is behind the page
 
 
 func _ready() -> void:
@@ -19,6 +20,14 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	top_level = true   # drawn over every menu panel, wherever it is added
 	z_index = 100
+	_dim = ColorRect.new()
+	_dim.color = Color(0, 0, 0, 0.72)
+	_dim.top_level = true
+	_dim.z_index = 99
+	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dim.position = Vector2.ZERO
+	_dim.size = get_viewport_rect().size
+	get_parent().add_child.call_deferred(_dim)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = ACCENT
@@ -52,6 +61,8 @@ func _ready() -> void:
 
 
 func close() -> void:
+	if is_instance_valid(_dim):
+		_dim.queue_free()
 	closed.emit()
 	queue_free()
 
