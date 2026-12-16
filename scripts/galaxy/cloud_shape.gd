@@ -37,6 +37,14 @@ static func lobes(f: Dictionary) -> Array:
 	# Thickness (vision, bigger systems: clouds read flat and edge-on from the
 	# tilted arrivals): nebulae and dust are near-round regions; meteor fields
 	# keep their swarm disc; radiation as before.
+	# Vision (space-big r4): a nebula's union read as one egg. Each cloud
+	# kind gets its own irregular form (art's four): clumped dust, torn
+	# glowing nebulae, sheet-like dark nebulae, streaked ion clouds/storms.
+	var form: String = FORMS.get(str(f.kind), "")
+	if form != "":
+		out = _form_lobes(rng, r, form)
+		_cache[key] = out
+		return out
 	var flat: float = 0.8 if str(f.kind) == "radiation" else (0.55 if str(f.kind) == "storm" else 0.85)
 	# Main body: squashed and turned, off centre a little.
 	var main_axes := Vector3(rng.randf_range(0.62, 0.78), rng.randf_range(0.32, 0.5) * flat / 0.55, rng.randf_range(0.5, 0.7)) * r
@@ -76,6 +84,103 @@ static func lobes(f: Dictionary) -> Array:
 		out.append({"c": c, "b": bb, "inv": bb.inverse(), "wisp": true})
 	_cache[key] = out
 	return out
+
+
+const FORMS := {"dust": "clumped", "nebula_emission": "torn", "nebula_dark": "sheet", "nebula_ion": "streaked", "ion_storm": "streaked"}
+const MAX_LOBES := 12   # the drawn cloud marches at most 12 lobes (cloud_volume.gdshader)
+
+
+## Irregular unions: no big central egg; a notch (bay) left empty on one
+## side; every lobe kept inside r so f.radius stays the bounding sphere.
+static func _form_lobes(rng: RandomNumberGenerator, r: float, form: String) -> Array:
+	var out: Array = []
+	var notch := rng.randf_range(0, TAU)        # the bay: no lobe heads this way
+	var notch_w := rng.randf_range(0.5, 0.9)     # its half-width (rad)
+	var axis := rng.randf_range(0, TAU)          # sheets and streaks share a grain
+	var grain := Vector3(cos(axis), rng.randf_range(-0.25, 0.25), sin(axis)).normalized()
+	match form:
+		"clumped":
+			# A broad core and many clumps of very different sizes out to the edge.
+			out.append(_lobe(rng, Vector3.ZERO, Vector3(rng.randf_range(0.6, 0.68), rng.randf_range(0.42, 0.5), rng.randf_range(0.54, 0.62)) * r, PI, false))
+			var n := rng.randi_range(9, 11)
+			for k in n:
+				var sz := rng.randf_range(0.24, 0.42) * (1.0 if k % 3 else 0.65)
+				var axes := Vector3(sz * rng.randf_range(1.0, 1.5), sz * rng.randf_range(0.65, 1.0), sz) * r
+				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.45, 0.85) * r, axes, PI, false))
+		"torn":
+			# A broad heart with long thick ragged arms flung to the edge, one side torn open.
+			out.append(_lobe(rng, Vector3.ZERO, Vector3(rng.randf_range(0.6, 0.68), rng.randf_range(0.4, 0.48), rng.randf_range(0.54, 0.62)) * r, PI, false))
+			for k in rng.randi_range(5, 6):
+				var d := _away_from_notch(rng, notch, notch_w, 1.0, 1.0)
+				var ln := rng.randf_range(0.38, 0.48)   # half length
+				var th := rng.randf_range(0.26, 0.34)
+				var c := d * (0.98 - ln)
+				out.append(_oriented(c * r, d.rotated(Vector3.UP, rng.randf_range(-0.35, 0.35)), Vector3(ln, th * rng.randf_range(0.7, 1.0), th) * r, rng.randf_range(-0.6, 0.6)))
+			for k in rng.randi_range(3, 4):
+				var sz := rng.randf_range(0.26, 0.34)
+				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.4, 0.7) * r, Vector3(sz * 1.4, sz * 0.75, sz) * r, PI, false))
+		"sheet":
+			# Broad sheets stacked at different tilts, one lifting off.
+			for k in rng.randi_range(6, 7):
+				var off := _away_from_notch(rng, notch, notch_w, 0.0, 0.22)
+				var w := rng.randf_range(0.72, 0.85)
+				var grain_k := grain.rotated(Vector3.UP, rng.randf_range(-1.0, 1.0))
+				var lb := _oriented(off * r, grain_k, Vector3(w, rng.randf_range(0.25, 0.32), w * rng.randf_range(0.65, 0.9)) * r, rng.randf_range(-0.45, 0.45))
+				out.append(lb)
+			for k in rng.randi_range(2, 3):
+				var sz := rng.randf_range(0.26, 0.36)
+				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.5, 0.8) * r, Vector3(sz * 1.3, sz * 0.6, sz) * r, PI, false))
+		"streaked":
+			# Long thick streaks along one grain, offset across it, of uneven length.
+			var across := grain.cross(Vector3.UP).normalized()
+			var n := rng.randi_range(8, 10)
+			for k in n:
+				var th := rng.randf_range(0.27, 0.36)
+				var side := rng.randf_range(-0.58, 0.58)
+				var ln := sqrt(maxf(0.95 * 0.95 - side * side, 0.09)) * rng.randf_range(0.8, 1.0)
+				var c := across * side + grain * rng.randf_range(-0.1, 0.1) + Vector3.UP * rng.randf_range(-0.12, 0.12)
+				out.append(_oriented(c * r, grain.rotated(Vector3.UP, rng.randf_range(-0.15, 0.15)), Vector3(ln, th * rng.randf_range(0.6, 0.9), th) * r, rng.randf_range(-0.3, 0.3)))
+			out.append(_lobe(rng, grain * rng.randf_range(-0.15, 0.15) * r, Vector3(0.6, 0.38, 0.52) * r, PI, false))
+	# Keep every lobe inside the bounding radius, and at most MAX_LOBES.
+	out = out.slice(0, MAX_LOBES)
+	for i in out.size():
+		var l: Dictionary = out[i]
+		var b: Basis = l.b
+		var c: Vector3 = l.c
+		# True far point of the ellipsoid: |c| + its half-extent along c's direction
+		# is close enough; sample the axes' combinations for the worst case.
+		var far := 0.0
+		for sx in [-1.0, 0.0, 1.0]:
+			for sy in [-1.0, 0.0, 1.0]:
+				for sz in [-1.0, 0.0, 1.0]:
+					var u := Vector3(sx, sy, sz)
+					if u == Vector3.ZERO:
+						continue
+					far = maxf(far, (c + b * u.normalized()).length())
+		if far > r * 0.98:
+			var k := r * 0.98 / far
+			l.c = c * k
+			l.b = Basis(b.x * k, b.y * k, b.z * k)
+			l.inv = (l.b as Basis).inverse()
+	return out
+
+
+## A unit direction, mostly flat, never inside the bay, at a distance in [a, b].
+static func _away_from_notch(rng: RandomNumberGenerator, notch: float, w: float, a: float, b: float) -> Vector3:
+	var ang := notch + w + rng.randf_range(0.0, TAU - 2.0 * w)
+	return Vector3(cos(ang), rng.randf_range(-0.3, 0.3), sin(ang)).normalized() * rng.randf_range(a, b)
+
+
+## A lobe whose long axis points along `along` (semi-axes x along, y up, z across), rolled by `roll`.
+static func _oriented(c: Vector3, along: Vector3, axes: Vector3, roll: float) -> Dictionary:
+	var x := along.normalized()
+	var z := x.cross(Vector3.UP).normalized()
+	if z.length() < 0.1:
+		z = Vector3.FORWARD
+	var y := z.cross(x).normalized()
+	var rot := Basis(x, y.rotated(x, roll), z.rotated(x, roll))
+	var bb := Basis(rot.x * axes.x, rot.y * axes.y, rot.z * axes.z)
+	return {"c": c, "b": bb, "inv": bb.inverse(), "wisp": false}
 
 
 static func _lobe(rng: RandomNumberGenerator, c: Vector3, axes: Vector3, turn: float, wisp: bool) -> Dictionary:

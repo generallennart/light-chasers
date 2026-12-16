@@ -1087,7 +1087,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	root.name = "Cloud"
 	var k := 0
 	var lobes: Array = CloudShape.lobes(f)
-	if Quality.low():
+	if Quality.low() and (force_shells or opts.has("cells") or opts.has("rings")):
 		# Graphics Low: main body + the two largest lobes (fill cost inside
 		# a cloud); the game still tests every lobe (art 2026-12-16).
 		var side := lobes.slice(1).filter(func(l): return not l.wisp)
@@ -1104,33 +1104,54 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 			root.add_child(vi)
 			k += 1
 		return root
-	# One form per cloud (vision r2: each cloud its own overall form).
+	# One form per cloud (vision r2: each cloud its own overall form). ONE
+	# march per cloud through its bounding sphere, all lobes tested inside
+	# the shader (vision r3: cost).
 	var r: float = maxf(float(f.radius), 1.0)
 	var form := float(absi(CloudShape._seed(f)) % 4)
-	for l in lobes:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _sphere_mesh()
-		var m := ShaderMaterial.new()
-		m.shader = CLOUD_VOLUME
-		m.set_shader_parameter("tint", tint)
-		m.set_shader_parameter("density", density * 1.8)
-		m.set_shader_parameter("seed", float(opts.get("seed", 0.0)))
-		m.set_shader_parameter("speed", float(opts.get("speed", 0.004)) * 0.3)
-		m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
-		m.set_shader_parameter("form", float(opts.get("form", form)))
-		m.set_shader_parameter("noise_tex", cloud_noise())
-		m.set_shader_parameter("wisp", 1.0 if l.wisp else 0.0)
-		m.set_shader_parameter("steps", 6 if Quality.low() else 10)
-		var bb: Basis = l.b
-		m.set_shader_parameter("lobe_c", (l.c as Vector3) / r)
-		m.set_shader_parameter("lobe_x", bb.x / r)
-		m.set_shader_parameter("lobe_y", bb.y / r)
-		m.set_shader_parameter("lobe_z", bb.z / r)
-		mi.material_override = m
-		mi.transform = Transform3D(bb, l.c)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(mi)
-		k += 1
+	var lcs := PackedVector3Array()
+	var ixs := PackedVector3Array()
+	var iys := PackedVector3Array()
+	var izs := PackedVector3Array()
+	var lws := PackedFloat32Array()
+	for l in lobes.slice(0, 12):
+		var inv: Basis = l.inv
+		lcs.append((l.c as Vector3) / r)
+		ixs.append(inv.x * r)
+		iys.append(inv.y * r)
+		izs.append(inv.z * r)
+		lws.append(1.0 if l.wisp else 0.0)
+	while lcs.size() < 12:
+		lcs.append(Vector3.ZERO)
+		ixs.append(Vector3.ZERO)
+		iys.append(Vector3.ZERO)
+		izs.append(Vector3.ZERO)
+		lws.append(0.0)
+	var mi := MeshInstance3D.new()
+	mi.name = "CloudVolume"
+	mi.mesh = _sphere_mesh()
+	var m := ShaderMaterial.new()
+	m.shader = CLOUD_VOLUME
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("density", density * 1.8)
+	m.set_shader_parameter("seed", float(opts.get("seed", 0.0)))
+	m.set_shader_parameter("speed", float(opts.get("speed", 0.004)) * 0.3)
+	m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
+	m.set_shader_parameter("form", float(opts.get("form", form)))
+	m.set_shader_parameter("crisp", float(opts.get("crisp", 0.0)))
+	m.set_shader_parameter("noise_tex", cloud_noise())
+	m.set_shader_parameter("steps", [5, 6, 7][clampi(Quality.level, 0, 2)])
+	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
+	m.set_shader_parameter("lc", lcs)
+	m.set_shader_parameter("ix", ixs)
+	m.set_shader_parameter("iy", iys)
+	m.set_shader_parameter("iz", izs)
+	m.set_shader_parameter("lw", lws)
+	mi.material_override = m
+	mi.scale = Vector3.ONE * r * 1.03
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_to_group("cloud_volumes")
+	root.add_child(mi)
 	return root
 
 
@@ -1142,13 +1163,15 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	var seed := float(hash([sys_id, int(f.pos.x), int(f.pos.z)]) % 1000) * 0.1
 	match f.kind:
 		"nebula_emission":
-			n.add_child(cloud(f, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5}))
+			n.add_child(cloud(f, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0}))
+			n.add_child(NebulaFog.make(f, 600.0, Color(0.36, 0.27, 0.19)))
 			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
 		"nebula_dark":
 			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
+			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
 			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
-			n.add_child(cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4}))
+			n.add_child(cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0}))
 			n.add_child(label("ION NEBULA · shields regrow slowly", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust":
 			n.add_child(cloud(f, Color(0.42, 0.36, 0.3), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01}))
