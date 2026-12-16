@@ -1319,6 +1319,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 			icon.root.position = floor_center + Vector3(best.x, 0, best.y)
 		icon.root.scale = Vector3.ONE * (0.8 if foot.x * foot.y == 1 else 0.6)
 	root.add_child(icon.root)
+	icon["mark"] = mark
+	icon.root.visible = false   # speaks only when the room is in trouble
 	var label := Label3D.new()
 	var seat: String = ship.seat_of[i]
 	label.text = module_label(type).get_slice("\n", 0) + ("\n" + {"helm": "pilot's gun", "gun1": "GUNNER 1 station", "gun2": "GUNNER 2 station", "gun3": "GUNNER 3 station", "gun4": "GUNNER 4 station"}.get(seat, "") if seat != "" else "")

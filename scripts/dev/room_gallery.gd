@@ -107,6 +107,7 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 	var icon := RoomArt.floor_icon(type, 1.25)
 	icon.root.position = pos + Vector3(-T * 0.18, 0, T * 0.22)
 	add_child(icon.root)
+	icon["mark"] = mark
 	var light := OmniLight3D.new()
 	light.position = pos + Vector3(0, 1.2, 0)
 	light.omni_range = T * 1.6
@@ -142,7 +143,7 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 		add_child(fig)
 		RoomArt.crew_pose(fig, "sit", 0.0, 0.0)
 	var lab := Label3D.new()
-	lab.text = type.to_upper() + ("" if state == "ok" else "  " + state.to_upper())
+	lab.text = Clarity.part_name(type).to_upper() + ("" if state == "ok" else "  " + state.to_upper())
 	lab.font_size = 40
 	lab.pixel_size = 0.006
 	lab.outline_size = 8
