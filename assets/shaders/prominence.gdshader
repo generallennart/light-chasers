@@ -121,10 +121,12 @@ void fragment() {
 	// An erupting rope thins as it swells (same mass, more volume).
 	float thin = mode == 1 ? 1.0 - 0.75 * erupt * sin(3.14159265 * s) : 1.0 - 0.5 * erupt;
 	float lum = core * (0.25 + 1.0 * fil + 1.6 * blobs * rain + 0.6 * feet * rain) * ends * life * strength * thin;
-	vec3 col = mix(tint, vec3(1.0, 0.85, 0.6), clamp(fil * 0.3 + blobs * rain * 0.5, 0.0, 0.8) * (1.0 - erupt));
+	vec3 col = mix(tint, vec3(1.0, 0.72, 0.5), clamp(fil * 0.2 + blobs * rain * 0.4, 0.0, 0.6) * (1.0 - erupt));
 	if (halo) {
 		lum = pow(face, 2.5) * ends * life * strength * 0.22 * thin * (1.0 + 0.5 * blobs * rain);
 		col = tint;
 	}
+	// Soft cap: piled-up filaments + rain stay coloured instead of clipping white.
+	lum = lum / (1.0 + 0.35 * lum);
 	ALBEDO = col * lum;
 }
