@@ -96,8 +96,7 @@ func _draw() -> void:
 		_text(Vector2(tx, rect.position.y + 172), "Holding this distance. A/D Q/E fly around it, W/S closer / farther", 15, Color(1, 1, 1, 0.8))
 		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
 	else:
-		# Where you steer: a dot (the split view's nose ring is the one reticle).
-		draw_circle(mid, 3.0, Color(white, 0.8))
+		_draw_stick(mid)
 		# Centre the hint in the free space right of the sensor globe.
 		var hx: float = mid.x
 		if controller._split_on() and controller._globe.visible:
@@ -105,7 +104,7 @@ func _draw() -> void:
 		if not controller._split_on():
 			return  # chase view: the HUD lines already list these keys
 		_text(Vector2(hx, rect.position.y + 120), "FREE FLIGHT   right click: LOCK ON to the enemy nearest your aim", 18, Color(1, 1, 1, 0.85))
-		_text(Vector2(hx, rect.position.y + 144), "mouse steers   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
+		_text(Vector2(hx, rect.position.y + 144), "drag the mouse to turn (it eases off)   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
 
 
 ## A little top-down and side picture of your ship's pose toward the target
@@ -151,16 +150,12 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
 		# line pulling the ring toward it.
-		var ap = _project(v, ship.global_position + controller.pilot_heading() * 400.0)
 		var np0 = _project(v, ship.global_position - ship.global_basis.z * 400.0)
-		if ap != null:
-			draw_circle(ap, 3.0, Color(white, 0.8))
-			if np0 != null and ap.distance_to(np0) > 24.0:
-				var d: Vector2 = (ap - np0).normalized()
-				draw_line(np0 + d * 18.0, ap - d * 5.0, Color(white, 0.35), 1.5)
+		_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_keycaps(cx, y, [["MOUSE", "steer"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		_draw_travel_keys(ship, cx, y - 42.0 - (34.0 if controller.acro else 0.0))   # air above the volley line
+		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
@@ -244,3 +239,134 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
+
+
+## The stick: a ring with a bright dot that shows how hard the mouse pulls
+## the ship and which way (G is colourblind: brightness and shape, not hue).
+## It shrinks back to the middle as the pull eases off.
+func _draw_stick(c: Vector2) -> void:
+	var st: Vector2 = controller.stick
+	# Round the reticle, not on it; faint at rest, bright while pulling.
+	var r := 54.0
+	var a := 0.25 + 0.7 * clampf(st.length() * 2.0, 0.0, 1.0)
+	draw_arc(c, r, 0, TAU, 56, Color(0, 0, 0, 0.6 * a), 5.0)
+	draw_arc(c, r, 0, TAU, 56, Color(1, 1, 1, a), 2.5)
+	if st.length() > 0.02:
+		var tip := c + st * r
+		draw_line(c, tip, Color(0, 0, 0, 0.7), 6.0)
+		draw_line(c, tip, Color(1, 1, 1, 0.95), 3.0)
+		draw_circle(tip, 8.0, Color(0, 0, 0, 0.8))
+		draw_circle(tip, 6.0, Color(1, 1, 1, 1.0))
+	if controller.show_stick_trace:
+		_draw_mouse_trace(c)
+
+
+## Clips only: a ghost mouse (where the virtual mouse is) with a fading trail.
+func _draw_mouse_trace(c: Vector2) -> void:
+	var now: float = controller.stick_clock
+	var tr: Array = controller.stick_trace
+	while not tr.is_empty() and now - float(tr[0][0]) > 1.5:
+		tr.pop_front()
+	var k := 0.6   # px on screen per virtual px
+	var prev = null
+	for e in tr:
+		var p: Vector2 = c + (e[1] as Vector2) * k
+		if prev != null:
+			draw_line(prev, p, Color(1, 0.85, 0.2, 0.25 + 0.6 * (1.0 - (now - float(e[0])) / 1.5)), 3.0)
+		prev = p
+	var m: Vector2 = c + controller._stick_px * k
+	var arrow := PackedVector2Array([m, m + Vector2(0, 22), m + Vector2(6, 16), m + Vector2(11, 25), m + Vector2(14, 23), m + Vector2(9, 14), m + Vector2(17, 14)])
+	draw_colored_polygon(arrow, Color(1, 0.85, 0.2, 0.95))
+	draw_polyline(arrow + PackedVector2Array([m]), Color(0, 0, 0, 0.9), 1.5)
+
+
+## Always on (G 2026-12-16 "confusing when space does what exactly"): what
+## SHIFT and SPACE do right now, greyed with the reason when they can't.
+var _jump_why := ""
+var _jump_at := -10.0
+
+var _shift_flash := -10.0
+var _ejump_why := ""
+
+
+func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
+	# Rises above any HUD block in the way (the volley bar's status line).
+	for i in 6:
+		if not Clarity.under_hud(Rect2(cx - 300.0, y - 48.0, 600.0, 64.0)):   # 8 px air above the volley line
+			break
+		y -= 30.0
+	var white := Color(1, 1, 1, 0.9)
+	var grey := Color(0.6, 0.6, 0.6, 0.75)
+	var shift := Keybinds.label("cruise").to_upper() + " hold"
+	var space := Keybinds.label("jump").to_upper()
+	# Vision: a key never does nothing silently. A key that works now goes
+	# on the white row; one that does not is greyed with the reason, and
+	# the SHIFT line lights for a moment when pressed anyway.
+	var whites := []
+	var greys := []
+	var now := Time.get_ticks_msec() / 1000.0
+	# Wording from weapons' ShipSystems.shift_line (clarity owns the final
+	# text); the job itself is the synced, latched ship.shift_boost.
+	if ship.shift_boost:
+		# In a fight (always in Skirmish / Test Lab): Shift boosts.
+		var bwhy: String = ShipSystems.boost_blocked(ship, arena)
+		if bwhy == "" and not ship.can_boost():
+			bwhy = "no boost: this ship has no boosters" if not ship.has_family("booster") else "no boost: boosters resting"
+		elif bwhy != "":
+			bwhy = "no boost: " + bwhy
+		if bwhy == "":
+			whites.append([shift, "BOOSTING" if ship.boosting else ("boost (no cruise in a fight)" if arena.get("galaxy") != null else "boost")])
+		else:
+			greys.append([shift, bwhy.substr(0, 52)])
+	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
+		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
+	else:
+		whites.append([shift, "CRUISING" if ship.cruise else "cruise (fast travel)"])
+	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
+		_shift_flash = now
+	if arena.get("galaxy") == null:
+		# Skirmish / Test Lab: SPACE hops the ship out of the fight.
+		var size_why: String = ShipSystems.can_jump_size(ship)
+		if ship.jump_charge > 0.0:
+			whites.append([space, "cancel the jump"])
+		elif size_why == "":
+			whites.append([space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])
+		else:
+			greys.append([space, "no jump: " + size_why.left(1).to_lower() + size_why.substr(1, 51)])
+	else:
+		if now - _jump_at > 0.5:
+			_jump_at = now
+			_jump_why = arena.jump_allowed(ship) if arena.has_method("jump_allowed") else ""
+			var g = arena.get("galaxy")
+			_ejump_why = g.emergency_allowed(ship) if g.has_method("emergency_allowed") else "no emergency jumps here"
+			if _ejump_why == "":
+				_ejump_why = ShipSystems.can_jump_size(ship)
+		if ship.jump_charge > 0.0:
+			whites.append([space, "cancel the jump"])
+		elif _jump_why == "":
+			# At a gate the normal jump is the only SPACE line (vision: never
+			# two equal-looking choices); it names where it goes.
+			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
+			whites.append([space, "jump to %s" % arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "jump to the next system"])
+		else:
+			# Away from a jump point SPACE held = emergency jump; say why not
+			# when that is refused too.
+			if _ejump_why == "":
+				# Names where it goes: the system whose gate the nose points at.
+				var et: int = arena.galaxy.emergency_target(ship)
+				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
+				whites.append([space + " hold", "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
+			else:
+				greys.append([space, "no jump: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
+	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
+	# Holding SPACE toward the emergency jump: a filling bar under the row.
+	var hf: float = controller.space_hold_frac()
+	if hf > 0.0:
+		var br := Rect2(cx - 90.0, y + 12.0, 180.0, 6.0)
+		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
+		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
+	if not whites.is_empty():
+		_keycaps(cx, y, whites, white)
+		y -= 28.0
+	if not greys.is_empty():
+		_keycaps(cx, y, greys, Color(1.0, 0.93, 0.6, 0.95) if lit else grey)

@@ -1499,6 +1499,248 @@ func _nearest_of(s: Node, ids: Array) -> float:
 	return best
 
 
+# --- Test: --cruise-test (v0.15: Shift taps can't bank speed) -------------------
+
+func run_cruise_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	var fail := func(why: String):
+		print("CRUISE TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var ship = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.team == 0 and o.alive and not is_base(o) and not spares.has(id):
+			ship = o
+			break
+	if ship == null:
+		return fail.call("no team-0 ship")
+	# Open space: just inside a gate of the home system, nose outward, no
+	# hazard steering, nobody near (cruise is blocked near enemies).
+	var home: int = galaxy.system_of(ship.global_position)
+	var to: int = galaxy.system(home).links[0]
+	var gate: Vector3 = galaxy.jump_point(home, to)
+	var centre: Vector3 = galaxy.system(home).offset
+	var out: Vector3 = (centre - gate).normalized()
+	ship.global_position = gate + out * 1500.0
+	ship.look_at(ship.global_position + Vector3(out.x, 0, out.z).normalized(), Vector3.UP)
+	ship.velocity = Vector3.ZERO
+	ship.set_meta("coast", true)
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != ship and not is_base(o) and o.global_position.distance_to(ship.global_position) < 6000.0:
+			o.global_position += Vector3(0, 20000, 0)
+	var fwd: Vector3 = -ship.global_basis.z
+	var helm := func(on: bool) -> Dictionary:
+		return {"pilot": 1, "move": Vector3(0, 0, -1), "heading": fwd, "cruise": on}
+	var boosted := [false]   # an array: lambdas copy plain values
+	var run := func(on_s: float, off_s: float, secs: float) -> float:
+		# Nobody near (newly printed or launched ships would block cruise).
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if o != ship and not is_base(o) and o.global_position.distance_to(ship.global_position) < 8000.0:
+				o.global_position += Vector3(0, 20000, 0)
+		var top := 0.0
+		var t := 0.0
+		while t < secs:
+			ship.set_meta("test_helm", helm.call(fmod(t, on_s + off_s) < on_s))
+			await get_tree().physics_frame
+			t += 1.0 / 20.0
+			if not is_instance_valid(ship):
+				break
+			# Shift boosts in a fight (a stray hit or a passer-by): that is
+			# boost, not banked cruise speed, so it does not count here.
+			if ship.boosting or ship.shift_boost:
+				boosted[0] = true
+				continue
+			top = maxf(top, ship.velocity.length())
+			if OS.has_environment("CRUISE_DEBUG") and Engine.get_physics_frames() % 10 == 0:
+				var near := []
+				for oid in arena.ships:
+					var o = arena.ships[oid]
+					if is_instance_valid(o) and o != ship and o.alive and o.global_position.distance_to(ship.global_position) < 2000.0:
+						near.append("%s t%d %dm" % [o.display_name(), o.team, roundi(o.global_position.distance_to(ship.global_position))])
+				print("[cr] t %.1f st %d v %d boost %s fight %s gfight %s near %s" % [t, ship.cruise_state, roundi(ship.velocity.length()), ship.shift_boost, ShipSystems.in_fight(ship, arena), galaxy.in_fight(ship), near])
+		return top
+	# Full thrust, no cruise: the normal top speed.
+	var plain: float = await run.call(0.0, 1.0, 20.0)
+	var normal: float = ship.normal_top
+	print("cruise: plain thrust %d m/s (normal top %d)" % [roundi(plain), roundi(normal)])
+	# 1. Hammering the key (0.25 s taps) gives nothing.
+	var hammer: float = await run.call(0.25, 0.25, 30.0)
+	if hammer > maxf(normal, plain) * 1.08:
+		return fail.call("hammered taps reached %d m/s, normal %d" % [roundi(hammer), roundi(normal)])
+	print("cruise: 30 s of hammered taps: %d m/s%s" % [roundi(hammer), " (some frames boosted: a fight came by, not counted)" if boosted[0] else ""])
+	# 2. A held cruise is much faster.
+	var held: float = await run.call(8.0, 0.0, 8.0)
+	if held < normal * 1.8:
+		return fail.call("held cruise only reached %d m/s" % roundi(held))
+	print("cruise: 8 s held: %d m/s" % roundi(held))
+	# 3. Released, it bleeds back to normal within a few seconds.
+	await run.call(0.0, 1.0, 6.0)
+	if ship.velocity.length() > maxf(normal, plain) * 1.08:
+		return fail.call("6 s after release still %d m/s" % roundi(ship.velocity.length()))
+	print("cruise: 6 s after release: %d m/s" % roundi(ship.velocity.length()))
+	# 4. Long taps (2 s on, 1 s off) never climb past one 2 s cruise.
+	ship.velocity = Vector3.ZERO
+	await run.call(0.0, 1.0, 6.0)
+	var one: float = await run.call(2.0, 4.0, 6.0)
+	# Speed left over from the last tap adds a little; it must not grow.
+	var early: float = await run.call(2.0, 1.0, 9.0)
+	var late: float = await run.call(2.0, 1.0, 21.0)
+	if early > one * 1.3 or late > early * 1.05:
+		return fail.call("2 s taps banked speed: one %d, first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
+	print("cruise: one 2 s tap %d m/s; taps in a row: first three %d, next seven %d m/s" % [roundi(one), roundi(early), roundi(late)])
+	# 5. Fights: cruise can't start in one; a running cruise keeps going
+	# while held; a neutral NPC miner near you is no fight.
+	ship.velocity = Vector3.ZERO
+	await run.call(0.0, 1.0, 2.0)
+	ship.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	await run.call(2.0, 0.0, 2.0)
+	if ship.cruise:
+		return fail.call("cruise started inside a fight")
+	ship.set_meta("last_fire", -100.0)
+	# The fight linger counts wall seconds and the test runs faster than
+	# that, so end it by hand: the next press is made in calm space.
+	ship.remove_meta("fight_until")
+	await run.call(0.0, 1.0, 1.0)
+	ship.remove_meta("fight_until")
+	ship.set_meta("test_helm", helm.call(true))
+	for k in 30:
+		await get_tree().physics_frame
+	ship.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+	for k in 20:
+		await get_tree().physics_frame
+	if not ship.cruise:
+		return fail.call("a running cruise stopped when a fight began under a held key")
+	ship.set_meta("last_fire", -100.0)
+	await run.call(0.0, 1.0, 1.0)
+	var npc = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team == Haulers.TRADER_TEAM:
+			npc = o
+			break
+	if npc:
+		var keep: Vector3 = npc.global_position
+		npc.global_position = ship.global_position + Vector3(0, 0, 400)
+		var neutral: bool = galaxy.in_fight(ship)
+		npc.global_position = keep
+		if neutral:
+			return fail.call("a neutral NPC trader 400 m away counted as a fight")
+		print("cruise: a neutral trader near you is no fight")
+	print("cruise: no start in a fight; a running cruise keeps going while held")
+	print("CRUISE TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --sun-test (v0.15 rule 3: hand flight is never protected) -----------
+## A hand-flown ship aimed at the home star is never bent or braked and burns
+## up. A cruising ship aimed the same way is steered round it (G: "unless you
+## chose some fast travel stuff").
+
+func run_sun_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	var fail := func(why: String):
+		print("SUN TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var ph = galaxy.phenomena
+	var picked := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and not is_base(o) and not spares.has(id) and o.team in [0, 1] and o.has_family("thruster"):
+			picked.append(o)
+	if picked.size() < 2 or ph == null:
+		return fail.call("need two ships and phenomena")
+	var home: int = galaxy.system_of(picked[0].global_position)
+	var list: Array = ph.stars(galaxy.system(home))
+	if list.is_empty():
+		return fail.call("home system has no star")
+	var c: Vector3 = list[0][0]
+	var r: float = float(list[0][1].r)
+	var start_d := r * 1.15 + 800.0
+	var runs := [[picked[0], false], [picked[1], true]]
+	# --sun-clip: a chase camera and a readout, for --write-movie.
+	var clip: bool = "--sun-clip" in OS.get_cmdline_user_args()
+	var cam: Camera3D = null
+	var lbl: Label = null
+	if clip:
+		cam = Camera3D.new()
+		cam.far = 400000.0
+		add_child(cam)
+		cam.current = true
+		var cl := CanvasLayer.new()
+		cl.layer = 100
+		var bg := ColorRect.new()
+		bg.color = Color(0, 0, 0, 0.7)
+		bg.position = Vector2(0, get_viewport().get_visible_rect().size.y - 96)
+		bg.size = Vector2(get_viewport().get_visible_rect().size.x, 96)
+		cl.add_child(bg)
+		lbl = Label.new()
+		lbl.add_theme_font_size_override("font_size", 24)
+		lbl.position = Vector2(24, get_viewport().get_visible_rect().size.y - 86)
+		cl.add_child(lbl)
+		add_child(cl)
+	for k in runs.size():
+		var ship = runs[k][0]
+		var cruise: bool = runs[k][1]
+		var side := Vector3(cos(k * 2.4), 0.0, sin(k * 2.4))
+		ship.global_position = c + side * start_d
+		ship.velocity = Vector3.ZERO
+		ship.look_at(c, Vector3.UP)
+		ship.set_meta("coast", true)
+		var aim: Vector3 = (c - ship.global_position).normalized()
+		var worst := 0.0
+		var braked := -1.0
+		var top_v := 0.0
+		var closest := 1e12
+		var t := 0.0
+		while t < (75.0 if clip and cruise else 240.0) and ship.alive:
+			ship.set_meta("test_helm", {"pilot": 1, "move": Vector3(0, 0, -1), "heading": aim, "cruise": cruise})
+			await get_tree().physics_frame
+			t += 0.05
+			if not is_instance_valid(ship):
+				break
+			if clip:
+				# Behind the ship on its starting line, looking at the star:
+				# a hand-flown ship stays on that line, cruise swings off it.
+				var to_star: Vector3 = (c - ship.global_position).normalized()
+				cam.global_position = ship.global_position - to_star * (ship.radius * 6.0 + 40.0) + Vector3.UP * (ship.radius * 2.0 + 12.0)
+				cam.look_at(ship.global_position + to_star * 400.0, Vector3.UP)
+				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d%%" % [
+					"HAND FLIGHT (W held, no cruise): nothing steers or brakes" if not cruise else "CRUISE (Shift held): cruise steers round the star",
+					ship.display_name(), roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), roundi(ship.health_fraction() * 100)]
+			closest = minf(closest, ship.global_position.distance_to(c))
+			var v: float = ship.velocity.length()
+			if not cruise and braked < 0.0 and ship.health_fraction() > 0.95 and v < top_v * 0.85:
+				braked = closest - r
+			top_v = maxf(top_v, v)
+			if ship.velocity.length() > 5.0 and not cruise and t > 3.0:
+				var bend := rad_to_deg(ship.velocity.angle_to(aim))
+				if bend > worst + 1.0 and OS.has_environment("SUN_DEBUG"):
+					print("[sun] t %.1f d %d speed %d bend %.1f hp %d%% last_harm %s" % [t, roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), bend, roundi(ship.health_fraction() * 100), ship.get_meta("last_harm", "")])
+				worst = maxf(worst, bend)
+		var died: bool = not is_instance_valid(ship) or not ship.alive
+		print("sun: %s %s: %s after %d s, closest %d m (star r %d m), worst bend %.1f deg" % [
+			"cruise" if cruise else "hand", runs[k][0].display_name() if is_instance_valid(runs[k][0]) else "ship",
+			"burned up" if died else "alive", roundi(t), roundi(closest), roundi(r), worst])
+		if not cruise:
+			if not died:
+				return fail.call("a hand-flown ship flew at the star for %d s and lived (closest %d m)" % [roundi(t), roundi(closest)])
+			# A few degrees come from planets' pull; avoidance turns 30+ deg.
+			if worst > 12.0:
+				return fail.call("hand flight was bent %.1f deg off its line" % worst)
+			if braked > 0.0:
+				return fail.call("hand flight was braked at %d m from the surface" % roundi(braked))
+		elif died:
+			return fail.call("cruise flew into the star")
+	print("SUN TEST PASSED")
+	get_tree().quit(0)
+
+
 # --- Test: --ejump-test (emergency jump / disengage) ------------------------------
 
 func run_ejump_test() -> void:

@@ -29,8 +29,15 @@ var _look_pitch := -0.2
 var _walk_ship := 0
 ## Volleys: each click adds one; the host fires every charged gun of your seat.
 var _volley := 0
-var _jump_presses := 0    # Space presses at the helm (jump drive / cruise)
-var _ejump_presses := 0   # emergency-jump key presses at the helm (disengage)
+var _jump_presses := 0    # jump-key presses at the helm (jump drive)
+var _ejump_presses := 0   # emergency jumps asked for (SPACE held, disengage)
+## All jumps on SPACE (vision, provisional knob): a tap jumps (or cancels a
+## charge), holding SPACE_HOLD s away from a jump point starts the emergency
+## jump (in arenas without a galaxy: the same short hop).
+static var SPACE_HOLD := 0.6
+var _space_down_at := -1.0
+var _space_held := 0.0   # seconds held, counted per frame (max 0.1 s a frame: a hitch never turns a tap into a hold)
+var _space_hold_fired := false
 var _det_hold := 0.0      # seconds K held at the helm
 var _detonates := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
@@ -61,6 +68,17 @@ var _notice_none: StyleBoxEmpty
 ## move you around the target.
 var _lock_on := false
 var _head_yaw := 0.0
+## Free-flight stick (G 2026-12-11): a mouse drag pulls the ship that way,
+## the pull eases off by itself, and moving the mouse back ends it.
+## x right, y down, length <= 1.
+var stick := Vector2.ZERO
+var _stick_guard := Vector2.ZERO   # px still to move past centre before the pull reverses
+var _stick_moved := 0.0           # time of the last mouse motion
+static var STICK_PX := 260.0       # drag for a full pull
+static var STICK_EASE := 0.6       # pull fades by e^-(EASE*t) once the mouse rests: half after ~1.2 s
+static var STICK_HOLD := 0.35      # s the pull is held at full while the mouse rests out there
+static var STICK_CENTRE_PX := 40.0 # past centre, move this far before it pulls the other way
+static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the nose
 var _head_pitch := 0.0
 var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
@@ -559,8 +577,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_acro_q = (_acro_q * Quaternion(Vector3.UP, -event.relative.x * AIM_SENS) \
 					* Quaternion(Vector3.RIGHT, -event.relative.y * AIM_SENS)).normalized()
 			else:
-				_head_yaw = wrapf(_head_yaw - event.relative.x * AIM_SENS, -PI, PI)
-				_head_pitch = clampf(_head_pitch - event.relative.y * AIM_SENS, -1.35, 1.35)
+				stick_drag(event.relative)
 		else:
 			_aim_yaw -= event.relative.x * AIM_SENS
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
@@ -641,10 +658,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not acro:
 				_set_heading_from(sh)
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _my().get("seat", "") == "helm":
-		_jump_presses += 1
-	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == Keybinds.key("emergency_jump") and _my().get("seat", "") == "helm":
-		_ejump_presses += 1
+	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
+		var jsh = arena.ships.get(_my().get("ship", 0))
+		if jsh and jsh.jump_charge > 0.0:
+			_jump_presses += 1   # a tap cancels a running charge
+			_space_down_at = -1.0
+		else:
+			_space_down_at = Time.get_ticks_msec() / 1000.0
+			_space_held = 0.0
+			_space_hold_fired = false
+	elif event is InputEventKey and not event.pressed and event.physical_keycode == Keybinds.key("jump") and _space_down_at >= 0.0:
+		if not _space_hold_fired:
+			_jump_presses += 1   # tap: the normal jump
+		_space_down_at = -1.0
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
 		_call("cycle_cp_mode")
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -1015,10 +1041,18 @@ func _physics_process(delta: float) -> void:
 		input = {}
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
-		# Space: jump at a jump point, cruise elsewhere. K held: detonate charges.
+		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.
+		if _space_down_at >= 0.0:
+			_space_held += minf(delta, 0.1)
+		if _space_down_at >= 0.0 and not _space_hold_fired and space_hold_frac() >= 1.0:
+			_space_hold_fired = true
+			if arena.get("galaxy") != null:
+				_ejump_presses += 1
+			else:
+				_jump_presses += 1
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
-		input["cruise"] = Input.is_physical_key_pressed(KEY_SPACE)
+		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
 		if Input.is_physical_key_pressed(KEY_K) and ship.count_alive("charge") > 0:
 			var before := _det_hold
 			_det_hold += delta
@@ -1279,6 +1313,13 @@ func key_down(k: int) -> bool:
 
 
 ## A key event for a rebindable crew action (Keybinds, physical keys).
+## 0..1 while SPACE is held toward an emergency jump (HUD fill), else 0.
+func space_hold_frac() -> float:
+	if _space_down_at < 0.0 or _space_hold_fired:
+		return 0.0
+	return clampf(_space_held / SPACE_HOLD, 0.0, 1.0)
+
+
 static func _is_key(event: InputEvent, action: String) -> bool:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return false
@@ -1985,18 +2026,22 @@ func _systems_line(ship: Node, seat: String) -> String:
 	var out := []
 	if seat == "helm":
 		if ship.jump_charge > 0.0:
-			out.append("JUMP CHARGING %d%%%s  (Space cancels)" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else ""])
+			out.append("JUMP CHARGING %d%%%s   %s: cancel" % [roundi(ship.jump_charge * 100), ("  " + ship.jump_note) if ship.jump_note != "" else "", Keybinds.label("jump").to_upper()])
 		elif ship.cruise:
-			out.append("CRUISE" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
+			out.append("CRUISING" + (("  " + ship.jump_note) if ship.jump_note != "" else ""))
+		elif ship.cruise_state == 1:
+			out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
+		elif ship.cruise_state == 3:
+			out.append("CRUISE OFF: slowing to normal speed")
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
 			var bare: bool = ship.jump_note.begins_with("PAST THE") or ship.jump_note.begins_with("Emergency") \
 				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
-			out.append(ship.jump_note if bare else "SPACE: " + ship.jump_note)
+			out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists.
 		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
-			out.append("%s: emergency jump out (%d s, toward the gate you face)" % [Keybinds.label("emergency_jump"), int(Defs.EMERGENCY_CHARGE)])
+			out.append("%s hold: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
 	var has_tractor := false
@@ -2081,6 +2126,8 @@ static func face_name(face: Vector3) -> String:
 
 
 func _set_heading_from(ship: Node) -> void:
+	stick = Vector2.ZERO
+	_stick_px = Vector2.ZERO
 	var f: Vector3 = -ship.global_basis.z
 	_head_yaw = atan2(-f.x, -f.z)
 	_head_pitch = clampf(asin(clampf(f.y, -1.0, 1.0)), -1.35, 1.35)
@@ -2147,8 +2194,17 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 			_acro_q = cur.slerp(_acro_q, 1.2 / cur.angle_to(_acro_q))
 		return {"pilot": 1, "lock": false, "acro": _acro_q, "heading": Basis(_acro_q) * Vector3.FORWARD,
 			"move": Vector3(0.0, updown, fwd), "volley": _volley}
-	# Free flight: A/D turn the heading left and right as fast as the ship can.
-	_head_yaw = wrapf(_head_yaw - side * minf(lim.x, 1.0) * delta, -PI, PI)
+	# Free flight: the stick (mouse) and A/D turn the heading as fast as the
+	# ship can; the steer point never runs far ahead of the nose, so when the
+	# pull ends the turn ends.
+	stick_ease(delta)
+	_head_yaw = wrapf(_head_yaw - (stick.x * lim.x + side * minf(lim.x, 1.0)) * delta, -PI, PI)
+	_head_pitch = clampf(_head_pitch - stick.y * lim.x * delta, -1.35, 1.35)
+	var nf: Vector3 = -ship.global_basis.z
+	var n_yaw := atan2(-nf.x, -nf.z)
+	var n_pitch := asin(clampf(nf.y, -1.0, 1.0))
+	_head_yaw = wrapf(n_yaw + clampf(wrapf(_head_yaw - n_yaw, -PI, PI), -STICK_LEAD, STICK_LEAD), -PI, PI)
+	_head_pitch = clampf(n_pitch + clampf(_head_pitch - n_pitch, -STICK_LEAD, STICK_LEAD), -1.35, 1.35)
 	return {"pilot": 1, "lock": false, "heading": pilot_heading(), "move": Vector3(yx, updown, fwd), "volley": _volley}
 
 
@@ -2477,6 +2533,23 @@ func _publish_hud_blocks() -> void:
 			tw = maxf(tw, nf.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x)
 		var th := nf.get_height(nfs) * lines.size()
 		out.append(Rect2(nr.position.x + (nr.size.x - tw) / 2.0 - 12.0, nr.position.y - 6.0, tw + 24.0, th + 12.0))
+	# The helm status lines (jump charging, cruise, "SPACE: fly to a jump
+	# point"): the pilot's SHIFT/SPACE key row moves up out of them.
+	if _volley_label and _volley_label.is_visible_in_tree() and _volley_label.text.strip_edges() != "":
+		var vf: Font = _volley_label.get_theme_font("font")
+		var vfs: int = _volley_label.get_theme_font_size("font_size")
+		var vr := _volley_label.get_global_rect()
+		var vlines := _volley_label.text.strip_edges().split("\n")
+		var vw := 0.0
+		for ln in vlines:
+			vw = maxf(vw, vf.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x)
+		var vh := vf.get_height(vfs) * _volley_label.get_line_count()
+		var vy := vr.position.y
+		if _volley_label.vertical_alignment == VERTICAL_ALIGNMENT_BOTTOM:
+			vy = vr.end.y - vh
+		elif _volley_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER:
+			vy = vr.position.y + (vr.size.y - vh) / 2.0
+		out.append(Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0))
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.
@@ -2486,6 +2559,79 @@ func _publish_hud_blocks() -> void:
 			if _split._rects[k].size.x > 0.0 and _split._holders[k].visible:
 				cards.append(_split._rects[k])
 	Clarity.card_windows = cards
+
+
+## Mouse motion on the free-flight stick. The mouse moves a virtual point
+## (_stick_px) around the centre; the pull is that point / STICK_PX. Moving
+## back toward the centre ends the pull exactly at the centre; only a further,
+## deliberate move (STICK_CENTRE_PX) starts a pull the other way.
+var _stick_px := Vector2.ZERO
+## Recent virtual mouse positions [time, px] for the on-screen trace (clips).
+var stick_trace: Array = []
+static var show_stick_trace := false
+
+
+## Game-time clock of the stick (also right in recorded clips, where real
+## time runs slower than the game).
+var stick_clock := 0.0
+
+
+func stick_drag(rel: Vector2) -> void:
+	_stick_moved = stick_clock
+	var out := _stick_px
+	for a in 2:
+		var d: float = rel[a]
+		var cur: float = out[a]
+		if cur != 0.0 and d != 0.0 and signf(d) != signf(cur):
+			var nv := cur + d
+			if signf(nv) != signf(cur):
+				# Crossed the centre: it stops there; only motion beyond
+				# STICK_CENTRE_PX pulls the other way.
+				var rest := absf(nv)
+				_stick_guard[a] = maxf(0.0, STICK_CENTRE_PX - rest)
+				nv = signf(nv) * maxf(0.0, rest - STICK_CENTRE_PX)
+			out[a] = nv
+		elif cur == 0.0 and _stick_guard[a] > 0.0 and d != 0.0:
+			var px := absf(d)
+			if px <= _stick_guard[a]:
+				_stick_guard[a] -= px
+			else:
+				out[a] = signf(d) * (px - _stick_guard[a])
+				_stick_guard[a] = 0.0
+		else:
+			out[a] = cur + d
+	_stick_px = out.limit_length(STICK_PX)
+	stick = _stick_px / STICK_PX
+	if show_stick_trace:
+		stick_trace.append([_stick_moved, _stick_px])
+
+
+## The pull holds while the mouse is being pushed or rests briefly out there,
+## then loosens over time. A still mouse also clears the centre guard.
+func stick_ease(delta: float) -> void:
+	stick_clock += delta
+	var rest := stick_clock - _stick_moved
+	if rest > STICK_HOLD:
+		_stick_px *= exp(-STICK_EASE * delta)
+	if _stick_px.length() < 0.02 * STICK_PX:
+		_stick_px = Vector2.ZERO
+	stick = _stick_px / STICK_PX
+	if rest > 0.3:
+		_stick_guard = Vector2.ZERO
+
+
+## For scripted drivers (tutorial autoplay, playtests, later bots): the mouse
+## motion (px) that sets the stick to steer the nose toward a world point.
+## Send it as one InputEventMouseMotion each frame: a closed loop.
+func stick_toward(ship: Node, world_point: Vector3) -> Vector2:
+	var to: Vector3 = world_point - ship.global_position
+	if to.length() < 0.01:
+		return -_stick_px
+	var local: Vector3 = ship.global_basis.inverse() * to.normalized()
+	# Angle off the nose, right (+x) and down (+y) like the mouse.
+	var err := Vector2(atan2(local.x, -local.z), -atan2(local.y, -local.z))
+	var want := (err / 0.6).limit_length(1.0) * STICK_PX
+	return want - _stick_px
 
 
 ## The pilot room's own word (one voice with the title: a Frigate flies from

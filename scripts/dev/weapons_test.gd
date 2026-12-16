@@ -641,15 +641,18 @@ func _boost_checks() -> void:
 	b.inputs["helm"] = {"cruise": true}
 	await _frames(3)
 	_check(not b.cruise, "cruise can't be started inside a fight")
+	b.inputs["helm"] = {}
+	await _frames(2)
+	# Shift's job is chosen when it goes down and kept while held
+	# (flight-keys latch): a fight starting under a held cruise key never
+	# swaps it for boost; the next press in the fight boosts.
 	b.set_meta("last_fire", -100.0)
-	b.hit_time.fill(-100.0)
-	b.shield_hit_time = -100.0
-	var calm := not ShipSystems.in_fight(b, arena)
-	await _frames(3)
-	var started: bool = b.cruise
+	b.shift_boost = false
+	b.set_meta("shift_was_held", true)
 	b.set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
-	await _frames(3)
-	_check(not calm or (started and b.cruise), "a running cruise keeps going while Shift stays held (calm %s)" % calm)
+	_check(not ShipSystems.shift_boosts(b, arena, true), "a held Shift keeps cruising when a fight starts (no silent swap)")
+	ShipSystems.shift_boosts(b, arena, false)
+	_check(ShipSystems.shift_boosts(b, arena, true), "the next Shift press in a fight boosts")
 	b.inputs["helm"] = {}
 	await _frames(2)
 	b.alive = false

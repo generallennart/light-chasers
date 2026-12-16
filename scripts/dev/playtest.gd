@@ -70,18 +70,23 @@ func click(button: MouseButton) -> void:
 
 ## Moves the mouse like a hand: total pixels spread over a time.
 func mouse(total: Vector2, seconds: float) -> void:
-	var t0 := Time.get_ticks_msec()
+	# Game time (so recorded clips with --write-movie keep the real pace).
+	var el := 0.0
 	var sent := Vector2.ZERO
 	while true:
-		var k := clampf((Time.get_ticks_msec() - t0) / 1000.0 / seconds, 0.0, 1.0)
+		var k := clampf(el / seconds, 0.0, 1.0)
 		var e := InputEventMouseMotion.new()
 		e.relative = total * k - sent
 		sent = total * k
+		if OS.has_environment("PT_DEBUG"):
+			print("[mouse] rel %s stick %s" % [e.relative, ctl().stick])
 		e.position = get_viewport().get_visible_rect().size / 2.0
 		Input.parse_input_event(e)
 		if k >= 1.0:
 			break
 		await get_tree().process_frame
+		el += get_process_delta_time()
+	await frames(2)   # let the last event land before anyone reads the result
 
 
 func frames(n: int) -> void:
@@ -160,6 +165,48 @@ func _run() -> void:
 	match scenario:
 		"pilot":
 			await pilot()
+		"shift_spam":
+			await shift_spam()
+		"shift_boost":
+			await shift_boost()
+		"space_hold":
+			await space_hold()
+		"stick_clip":
+			var cap := func(n: int):
+				for i in n:
+					await shot("f")
+					await wait(0.15)
+			await cap.call(4)
+			await mouse(Vector2(-180, 0), 0.3)
+			await cap.call(24)
+			await mouse(Vector2(0, -150), 0.3)
+			await cap.call(8)
+			await mouse(Vector2(0, 150), 0.3)
+			await cap.call(10)
+		"keys_galaxy":
+			await keys_galaxy()
+		"keys_arena":
+			await keys_arena()
+		"vision_clip":
+			ctl().show_stick_trace = true
+			# 1. One short drag, then hands off: the pull holds, then fades.
+			await wait(1.0)
+			await mouse(Vector2(-130, 0), 0.3)
+			await wait(4.0)
+			# 2. Drag out and straight back: the turn stops dead.
+			await mouse(Vector2(160, -60), 0.35)
+			await wait(0.6)
+			await mouse(Vector2(-160, 60), 0.35)
+			await wait(2.5)
+			# 3. A full U-turn: one long drag held out there, then a second.
+			await mouse(Vector2(-260, 0), 0.5)
+			await wait(3.0)
+			await mouse(Vector2(-200, 0), 0.4)
+			await wait(4.0)
+		"uturn":
+			await uturn()
+		"stick":
+			await stick_test()
 		"corvette":
 			await tap(KEY_4)
 			await wait(1.5)
@@ -319,11 +366,22 @@ func pilot() -> void:
 	var roll: float = rad_to_deg(s.global_basis.x.dot(Vector3.UP))
 	report("free_A_3s", {"unlocked": not ctl().pilot_locked(), "yaw_turned_deg": roundi(rad_to_deg(wrapf(s.global_rotation.y - yaw0, -PI, PI))), "roll_tilt": snappedf(roll, 0.1), "cam_level": snappedf(1.0 - absf(cam_level()), 0.01)})
 	await shot("free")
-	# 8. Mouse 300 px down-left: the nose follows the aim point.
-	await mouse(Vector2(-300, 150), 0.5)
-	report("free_mouse_aim_start", {"err_deg": roundi(rad_to_deg((-s.global_basis.z).angle_to(ctl().pilot_heading())))})
-	var t_aim: float = await time_until(func(): return rad_to_deg((-s.global_basis.z).angle_to(ctl().pilot_heading())) < 5.0, 10.0)
-	report("free_mouse_aim", {"settle_s": t_aim})
+	# 8. Stick: drag 150 px left; the ship turns left and stops by itself.
+	var y0: float = s.global_rotation.y
+	await mouse(Vector2(-150, 0), 0.3)
+	var pull: float = ctl().stick.length()
+	await wait(4.0)
+	var turned: float = rad_to_deg(wrapf(s.global_rotation.y - y0, -PI, PI))
+	report("stick_drag", {"pull": snappedf(pull, 0.01), "turned_left_deg": roundi(turned), "stick_after_4s": snappedf(ctl().stick.length(), 0.01),
+		"still_turning_deg_s": snappedf(rad_to_deg(absf(s.ang_velocity.y)), 0.1)})
+	# 9. Guard: drag out and straight back: the pull must end at the centre
+	# (first let the step-8 pull fade, or its leftover counts as "back").
+	await time_until(func(): return ctl().stick == Vector2.ZERO, 10.0)
+	await mouse(Vector2(200, -120), 0.25)
+	await mouse(Vector2(-200, 120), 0.25)
+	var back: float = ctl().stick.length()
+	await wait(1.5)
+	report("stick_back", {"stick_after_return": snappedf(back, 0.02), "turn_rate_after_1_5s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1), "pass": back < 0.05})
 
 
 func hp_sum(s: Node) -> float:
@@ -652,6 +710,265 @@ func loop() -> void:
 			upside = true
 			await shot("loop_upside_down")
 	report("loop", {"turned_deg": roundi(turned), "went_upside_down": upside, "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+
+
+## Guard test for the free-flight stick (G 2026-12-11): a drag turns the
+## ship that way and fades; dragging back ends the pull at the centre.
+func stick_test() -> void:
+	var s = ship()
+	print("[playtest] stick start %s locked %s acro %s" % [ctl().stick, ctl().pilot_locked(), ctl().acro])
+	var y0: float = s.global_rotation.y
+	await mouse(Vector2(-150, 0), 0.3)
+	var pull: float = ctl().stick.length()
+	await wait(4.0)
+	var turned: float = rad_to_deg(wrapf(s.global_rotation.y - y0, -PI, PI))
+	report("stick_drag", {"pull": snappedf(pull, 0.01), "turned_left_deg": roundi(turned), "stick_after_4s": snappedf(ctl().stick.length(), 0.01),
+		"turn_rate_deg_s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1)})
+	await time_until(func(): return ctl().stick == Vector2.ZERO, 10.0)
+	await mouse(Vector2(200, -120), 0.25)
+	var out: float = ctl().stick.length()
+	await mouse(Vector2(-200, 120), 0.25)
+	var back: float = ctl().stick.length()
+	await wait(2.0)
+	report("stick_back", {"out": snappedf(out, 0.02), "after_return": snappedf(back, 0.02), "turn_rate_after_2s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1), "pass": back < 0.05 and out > 0.3})
+
+
+## Clip captions (top centre) for review clips.
+var _cap: Label
+func caption(t: String) -> void:
+	if _cap == null:
+		var cl := CanvasLayer.new()
+		cl.layer = 50
+		add_child(cl)
+		_cap = Label.new()
+		_cap.add_theme_font_size_override("font_size", 26)
+		_cap.add_theme_color_override("font_color", Color("f0e442"))
+		_cap.add_theme_color_override("font_outline_color", Color.BLACK)
+		_cap.add_theme_constant_override("outline_size", 8)
+		_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_cap.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		_cap.offset_top = 170
+		_cap.offset_left = -600
+		_cap.offset_right = 600
+		cl.add_child(_cap)
+	_cap.text = t
+	print("[playtest] caption: ", t)
+
+
+## Review clip (vision): every jump on SPACE in a galaxy; SHIFT cruises.
+func keys_galaxy() -> void:
+	var s = ship()
+	var sk: Key = Keybinds.key("jump")
+	var g = arena.get("galaxy")
+	# Out of the star's well so the emergency jump can start.
+	var lift := 0
+	while g and g.emergency_allowed(s).begins_with("Too deep") and lift < 40:
+		lift += 1
+		s.global_position += Vector3.UP * 5000.0
+		s.velocity = Vector3.ZERO
+	caption("Away from a jump point: the row says SPACE hold = emergency jump")
+	await wait(3.0)
+	caption("A short tap does nothing here (a normal jump needs a jump point)")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(2.5)
+	caption("Holding SPACE: the bar fills, then the emergency jump starts")
+	key(sk, true)
+	await wait(1.2)
+	key(sk, false)
+	await wait(3.0)
+	caption("Tap SPACE again: cancel")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(2.0)
+	caption("SHIFT held, no fight: cruise")
+	key(KEY_W, true)
+	key(Keybinds.key("cruise"), true)
+	await wait(4.0)
+	key(Keybinds.key("cruise"), false)
+	key(KEY_W, false)
+	await wait(2.0)
+	# At a jump point: SPACE is the normal jump.
+	var home: int = g.system_of(s.global_position)
+	var to: int = g.system(home).links[0]
+	var gate: Vector3 = g.jump_point(home, to)
+	s.global_position = gate + Vector3(0, 0, 60)
+	s.velocity = Vector3.ZERO
+	await wait(1.0)
+	caption("At a jump point: tap SPACE = jump to the next system")
+	await wait(2.0)
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(4.0)
+	caption("Tap again: cancel")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(2.0)
+	report("keys_galaxy", {"pass": true})
+
+
+## Review clip (vision): an arena fight; SHIFT boosts, SPACE hops; a ship
+## that cannot boost shows the greyed reason (and it lights when pressed).
+func keys_arena() -> void:
+	var s = ship()
+	caption("In a fight: SHIFT = boost, SPACE = jump 2 km away")
+	await wait(3.0)
+	caption("SHIFT held: BOOSTING")
+	key(KEY_W, true)
+	key(Keybinds.key("cruise"), true)
+	await wait(3.0)
+	key(Keybinds.key("cruise"), false)
+	await wait(1.5)
+	key(KEY_W, false)
+	# Take the boost away: every thruster's charge out, so the reason shows.
+	caption("A ship that cannot boost: the SHIFT line is greyed with the reason")
+	var gone := []
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in ["thruster", "booster"]:
+			gone.append(i)
+	for i in gone:
+		s.hp[i] = 0.0
+	await wait(3.0)
+	caption("Pressing SHIFT anyway lights the line")
+	key(Keybinds.key("cruise"), true)
+	await wait(1.0)
+	key(Keybinds.key("cruise"), false)
+	await wait(2.5)
+	report("keys_arena", {"pass": true, "parts_off": gone.size()})
+
+
+## Guard test (all jumps on SPACE): a tap away from a jump point starts
+## nothing; holding SPACE starts the emergency jump; a tap cancels it.
+func space_hold() -> void:
+	var s = ship()
+	var sk: Key = Keybinds.key("jump")
+	var why_jump: String = arena.jump_allowed(s) if arena.has_method("jump_allowed") else "?"
+	var g = arena.get("galaxy")
+	var why_e: String = g.emergency_allowed(s) if g else "no galaxy"
+	# Spawn may sit in a star's well: step out along "up" until allowed,
+	# so the hold path is really exercised.
+	var lift := 0
+	while g and why_e.begins_with("Too deep") and lift < 40:
+		lift += 1
+		s.global_position += Vector3.UP * 5000.0
+		s.velocity = Vector3.ZERO
+		why_e = g.emergency_allowed(s)
+	await wait(0.5)
+	why_jump = arena.jump_allowed(s) if arena.has_method("jump_allowed") else "?"
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(0.5)
+	var tap_charge: float = s.jump_charge
+	await shot("space_line")
+	key(sk, true)
+	await wait(1.2)
+	key(sk, false)
+	await wait(0.3)
+	await shot("emergency_charging")
+	await wait(0.5)
+	var held_charge: float = s.jump_charge
+	var emergency: bool = s.has_meta("jump_emergency")
+	key(sk, true)
+	await wait(0.15)
+	key(sk, false)
+	await wait(0.5)
+	var after_cancel: float = s.jump_charge
+	report("space_hold", {"jump_allowed": why_jump, "emergency_allowed": why_e, "tap_charge": tap_charge, "held_charge": snappedf(held_charge, 0.001), "emergency": emergency,
+		"after_tap_cancel": after_cancel, "note": s.jump_note,
+		"pass": (why_jump == "" or tap_charge == 0.0) and (why_e != "" or (held_charge > 0.0 and emergency)) and after_cancel == 0.0})
+
+
+## Guard test (v0.15 one key): in a fight (any arena without a galaxy)
+## holding Shift boosts, never cruises; letting go ends the boost.
+func shift_boost() -> void:
+	var s = ship()
+	var ck: Key = Keybinds.key("cruise")
+	key(KEY_W, true)
+	await wait(6.0)
+	var normal: float = s.velocity.length()
+	key(ck, true)
+	await wait(0.6)
+	var on: bool = s.boosting
+	var cruised: bool = s.cruise
+	await wait(2.4)
+	var fast: float = s.velocity.length()
+	key(ck, false)
+	await wait(0.6)
+	var off: bool = not s.boosting
+	key(KEY_W, false)
+	report("shift_boost", {"ship": s.display_name(), "shift_boost": s.shift_boost, "boosting_held": on, "cruised": cruised, "normal": roundi(normal), "held_3s": roundi(fast),
+		"off_after_release": off, "pass": on and off and not cruised and fast > normal * 1.05})
+
+
+## Guard test (G 2026-12-11: "you can spam click space to gain endless
+## speed", now the cruise key): hold cruise 20 s for the honest top speed,
+## then tap it for 30 s; tapping must never beat holding, and after letting
+## go the ship must come back down to its normal top speed.
+func shift_spam() -> void:
+	var s = ship()
+	var ck: Key = Keybinds.key("cruise")
+	key(KEY_W, true)
+	await wait(6.0)
+	var normal: float = s.velocity.length()
+	key(ck, true)
+	await wait(20.0)
+	var held: float = s.velocity.length()
+	key(ck, false)
+	await wait(8.0)
+	var after_hold: float = s.velocity.length()
+	var top := 0.0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 30000:
+		key(ck, true)
+		await wait(0.12)
+		key(ck, false)
+		await wait(0.12)
+		top = maxf(top, s.velocity.length())
+	await wait(8.0)
+	var after_spam: float = s.velocity.length()
+	key(KEY_W, false)
+	report("shift_spam", {"normal": roundi(normal), "held_20s": roundi(held), "after_hold_8s": roundi(after_hold), "spam_top": roundi(top),
+		"after_spam_8s": roundi(after_spam), "pass": top <= held * 1.05 + 1.0 and after_spam <= normal * 1.3 + 1.0})
+
+
+## How many 150 px drags a 180 degree turn takes (vision: more than ~4 reads
+## as rowing), and how long A/D takes for the same turn.
+func uturn() -> void:
+	var s = ship()
+	var yaw0: float = s.global_rotation.y
+	var drags := 0
+	var t0 := Time.get_ticks_msec()
+	var turned := 0.0
+	var prev: float = yaw0
+	while turned < 175.0 and drags < 30:
+		await mouse(Vector2(-150, 0), 0.25)
+		drags += 1
+		# A person drags again when the turn has slowed to a crawl.
+		var t1 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t1 < 4000:
+			await get_tree().physics_frame
+			turned += rad_to_deg(absf(wrapf(s.global_rotation.y - prev, -PI, PI)))
+			prev = s.global_rotation.y
+			if ctl().stick.length() < 0.15 or turned >= 175.0:
+				break
+	var drag_s := (Time.get_ticks_msec() - t0) / 1000.0
+	await wait(3.0)
+	# Same turn on A/D.
+	prev = s.global_rotation.y
+	turned = 0.0
+	key(KEY_A, true)
+	t0 = Time.get_ticks_msec()
+	while turned < 180.0 and Time.get_ticks_msec() - t0 < 30000:
+		await get_tree().physics_frame
+		turned += rad_to_deg(absf(wrapf(s.global_rotation.y - prev, -PI, PI)))
+		prev = s.global_rotation.y
+	key(KEY_A, false)
+	report("uturn", {"ship": s.display_name(), "drags_150px": drags, "drag_secs": snappedf(drag_s, 0.1), "ad_secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
 
 
 ## Vision's boost clip from a real pilot seat with lock view (weapons, v0.15):

@@ -87,7 +87,13 @@ func skip_to_here() -> void:
 
 func steps() -> Array:
 	return [
-		{"id": "fly", "text": "Fly the ore to the **Exchange**. Docking there hands in the contract.",
+		{"id": "cruise", "text": "The **Exchange** is far. Hold {CRUISE} to **cruise**: fast travel inside a system.",
+			"check": func(): var s := my_ship(); return s != null and (s.cruise or _near_station(700.0)),
+			"progress": func(): var s := my_ship(); return 0.0 if s == null else (1.0 if s.cruise else (0.5 if s.cruise_state == 1 else 0.0)),
+			"marker": _station_pos, "label": "EXCHANGE",
+			"hint": "Hold {CRUISE} for a moment while flying: the ship winds up, then races ahead. Cruise doesn't work in a fight.",
+			"solve": _solve_cruise, "limit": 30.0},
+		{"id": "fly", "text": "Let go of {CRUISE} near the station to slow down, then fly in. Docking hands in the contract.",
 			"enter": func(): _scrip0 = _merchants().team_scrip(0) if _merchants() else 0.0,
 			"check": func(): return _docked() and _contract_done(),
 			"progress": func(): var s := my_ship(); var p = _station_pos(); return 0.0 if s == null or p == null else clampf(1.0 - (s.global_position.distance_to(p) - 200.0) / 900.0, 0.0, 1.0),
@@ -116,10 +122,25 @@ func steps() -> Array:
 	]
 
 
-func _solve_fly() -> void:
+func _near_station(d: float) -> bool:
+	var s := my_ship()
+	var p = _station_pos()
+	return s != null and p != null and s.global_position.distance_to(p) < d
+
+
+func _solve_cruise() -> void:
 	await steer_to(_station_pos(), 1.5)
 	key(KEY_W, true)
-	await until(func(): aim_step(_station_pos()); var s := my_ship(); return s.global_position.distance_to(_station_pos()) < 290.0, 90.0)
+	key(Keybinds.key("cruise"), true)
+	await until(func(): aim_step(_station_pos()); return my_ship().cruise or _near_station(700.0), 10.0)
+
+
+func _solve_fly() -> void:
+	key(KEY_W, true)
+	# Cruise until the station is close, then let go and fly in.
+	await until(func(): aim_step(_station_pos()); return _near_station(650.0), 90.0)
+	key(Keybinds.key("cruise"), false)
+	await until(func(): aim_step(_station_pos()); return _near_station(290.0), 90.0)
 	key(KEY_W, false)
 	await until(_docked, 15.0)
 
