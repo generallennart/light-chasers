@@ -154,6 +154,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
+		_draw_travel_keys(ship, cx, y - 34.0 - (34.0 if controller.acro else 0.0))
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
@@ -240,15 +241,68 @@ func _keycaps(cx: float, y: float, items: Array, col: Color) -> void:
 		x += kw + 6.0 + parts[k][1] + 22.0
 
 
-## The stick: a faint ring with a dot that shows how hard the mouse pulls the
-## ship and which way. It shrinks back to the middle as the pull eases off.
+## The stick: a ring with a bright dot that shows how hard the mouse pulls
+## the ship and which way (G is colourblind: brightness and shape, not hue).
+## It shrinks back to the middle as the pull eases off.
 func _draw_stick(c: Vector2) -> void:
 	var st: Vector2 = controller.stick
-	var r := 34.0
-	draw_arc(c, r, 0, TAU, 40, Color(1, 1, 1, 0.18 + 0.25 * st.length()), 1.5)
+	var r := 40.0
+	draw_arc(c, r, 0, TAU, 48, Color(0, 0, 0, 0.6), 5.0)
+	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.45 + 0.45 * st.length()), 2.5)
 	if st.length() > 0.02:
 		var tip := c + st * r
-		draw_line(c, tip, Color(1, 1, 1, 0.55), 2.0)
-		draw_circle(tip, 4.5, Color(1, 1, 1, 0.9))
+		draw_line(c, tip, Color(0, 0, 0, 0.7), 6.0)
+		draw_line(c, tip, Color(1, 1, 1, 0.95), 3.0)
+		draw_circle(tip, 8.0, Color(0, 0, 0, 0.8))
+		draw_circle(tip, 6.0, Color(1, 1, 1, 1.0))
 	else:
-		draw_circle(c, 2.5, Color(1, 1, 1, 0.6))
+		draw_circle(c, 4.0, Color(0, 0, 0, 0.7))
+		draw_circle(c, 2.5, Color(1, 1, 1, 0.9))
+	if controller.show_stick_trace:
+		_draw_mouse_trace(c)
+
+
+## Clips only: a ghost mouse (where the virtual mouse is) with a fading trail.
+func _draw_mouse_trace(c: Vector2) -> void:
+	var now: float = controller.stick_clock
+	var tr: Array = controller.stick_trace
+	while not tr.is_empty() and now - float(tr[0][0]) > 1.5:
+		tr.pop_front()
+	var k := 0.6   # px on screen per virtual px
+	var prev = null
+	for e in tr:
+		var p: Vector2 = c + (e[1] as Vector2) * k
+		if prev != null:
+			draw_line(prev, p, Color(1, 0.85, 0.2, 0.25 + 0.6 * (1.0 - (now - float(e[0])) / 1.5)), 3.0)
+		prev = p
+	var m: Vector2 = c + controller._stick_px * k
+	var arrow := PackedVector2Array([m, m + Vector2(0, 22), m + Vector2(6, 16), m + Vector2(11, 25), m + Vector2(14, 23), m + Vector2(9, 14), m + Vector2(17, 14)])
+	draw_colored_polygon(arrow, Color(1, 0.85, 0.2, 0.95))
+	draw_polyline(arrow + PackedVector2Array([m]), Color(0, 0, 0, 0.9), 1.5)
+
+
+## Always on (G 2026-12-16 "confusing when space does what exactly"): what
+## SHIFT and SPACE do right now, greyed with the reason when they can't.
+var _jump_why := ""
+var _jump_at := -10.0
+
+func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
+	if arena.get("galaxy") == null:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _jump_at > 0.5:
+		_jump_at = now
+		_jump_why = arena.jump_allowed(ship) if arena.has_method("jump_allowed") else ""
+	var white := Color(1, 1, 1, 0.9)
+	var grey := Color(0.6, 0.6, 0.6, 0.75)
+	var shift := Keybinds.label("cruise").to_upper() + " hold"
+	var space := Keybinds.label("jump").to_upper()
+	var cruise_txt := "CRUISING (fast travel)" if ship.cruise else "cruise (fast travel)"
+	if ship.jump_charge > 0.0:
+		_keycaps(cx, y, [[shift, cruise_txt], [space, "cancel the jump"]], white)
+	elif _jump_why == "":
+		_keycaps(cx, y, [[shift, cruise_txt], [space, "JUMP to the next system"]], white)
+	else:
+		var why := _jump_why.substr(0, 48)
+		_keycaps(cx, y, [[shift, cruise_txt]], white)
+		_keycaps(cx, y - 28.0, [[space, "jump: " + why]], grey)

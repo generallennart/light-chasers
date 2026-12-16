@@ -68,7 +68,8 @@ var stick := Vector2.ZERO
 var _stick_guard := Vector2.ZERO   # px still to move past centre before the pull reverses
 var _stick_moved := 0.0           # time of the last mouse motion
 static var STICK_PX := 260.0       # drag for a full pull
-static var STICK_EASE := 0.9       # pull fades by e^-(EASE*t): half after ~0.8 s
+static var STICK_EASE := 0.6       # pull fades by e^-(EASE*t) once the mouse rests: half after ~1.2 s
+static var STICK_HOLD := 0.35      # s the pull is held at full while the mouse rests out there
 static var STICK_CENTRE_PX := 40.0 # past centre, move this far before it pulls the other way
 static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the nose
 var _head_pitch := 0.0
@@ -2074,6 +2075,7 @@ static func face_name(face: Vector3) -> String:
 
 func _set_heading_from(ship: Node) -> void:
 	stick = Vector2.ZERO
+	_stick_px = Vector2.ZERO
 	var f: Vector3 = -ship.global_basis.z
 	_head_yaw = atan2(-f.x, -f.z)
 	_head_pitch = clampf(asin(clampf(f.y, -1.0, 1.0)), -1.35, 1.35)
@@ -2457,38 +2459,74 @@ func _publish_hud_blocks() -> void:
 	Clarity.card_windows = cards
 
 
-## Mouse motion on the free-flight stick. Moving back toward the centre
-## ends the pull exactly at the centre; only a further, deliberate move
-## (STICK_CENTRE_PX) starts a pull the other way.
+## Mouse motion on the free-flight stick. The mouse moves a virtual point
+## (_stick_px) around the centre; the pull is that point / STICK_PX. Moving
+## back toward the centre ends the pull exactly at the centre; only a further,
+## deliberate move (STICK_CENTRE_PX) starts a pull the other way.
+var _stick_px := Vector2.ZERO
+## Recent virtual mouse positions [time, px] for the on-screen trace (clips).
+var stick_trace: Array = []
+static var show_stick_trace := false
+
+
+## Game-time clock of the stick (also right in recorded clips, where real
+## time runs slower than the game).
+var stick_clock := 0.0
+
+
 func stick_drag(rel: Vector2) -> void:
-	_stick_moved = Time.get_ticks_msec() / 1000.0
-	var out := stick
+	_stick_moved = stick_clock
+	var out := _stick_px
 	for a in 2:
-		var d: float = rel[a] / STICK_PX
+		var d: float = rel[a]
 		var cur: float = out[a]
-		if cur != 0.0 and signf(d) != signf(cur) and d != 0.0:
+		if cur != 0.0 and d != 0.0 and signf(d) != signf(cur):
 			var nv := cur + d
 			if signf(nv) != signf(cur):
-				# Crossed the centre: stop there and arm the guard with the rest.
-				_stick_guard[a] = STICK_CENTRE_PX - absf(nv) * STICK_PX
-				nv = 0.0
+				# Crossed the centre: it stops there; only motion beyond
+				# STICK_CENTRE_PX pulls the other way.
+				var rest := absf(nv)
+				_stick_guard[a] = maxf(0.0, STICK_CENTRE_PX - rest)
+				nv = signf(nv) * maxf(0.0, rest - STICK_CENTRE_PX)
 			out[a] = nv
 		elif cur == 0.0 and _stick_guard[a] > 0.0 and d != 0.0:
-			var px := absf(rel[a])
+			var px := absf(d)
 			if px <= _stick_guard[a]:
 				_stick_guard[a] -= px
 			else:
-				out[a] = signf(d) * (px - _stick_guard[a]) / STICK_PX
+				out[a] = signf(d) * (px - _stick_guard[a])
 				_stick_guard[a] = 0.0
 		else:
 			out[a] = cur + d
-	stick = out.limit_length(1.0)
+	_stick_px = out.limit_length(STICK_PX)
+	stick = _stick_px / STICK_PX
+	if show_stick_trace:
+		stick_trace.append([_stick_moved, _stick_px])
 
 
-## The pull loosens over time; a still mouse also clears the centre guard.
+## The pull holds while the mouse is being pushed or rests briefly out there,
+## then loosens over time. A still mouse also clears the centre guard.
 func stick_ease(delta: float) -> void:
-	stick *= exp(-STICK_EASE * delta)
-	if stick.length() < 0.02:
-		stick = Vector2.ZERO
-	if Time.get_ticks_msec() / 1000.0 - _stick_moved > 0.3:
+	stick_clock += delta
+	var rest := stick_clock - _stick_moved
+	if rest > STICK_HOLD:
+		_stick_px *= exp(-STICK_EASE * delta)
+	if _stick_px.length() < 0.02 * STICK_PX:
+		_stick_px = Vector2.ZERO
+	stick = _stick_px / STICK_PX
+	if rest > 0.3:
 		_stick_guard = Vector2.ZERO
+
+
+## For scripted drivers (tutorial autoplay, playtests, later bots): the mouse
+## motion (px) that sets the stick to steer the nose toward a world point.
+## Send it as one InputEventMouseMotion each frame: a closed loop.
+func stick_toward(ship: Node, world_point: Vector3) -> Vector2:
+	var to: Vector3 = world_point - ship.global_position
+	if to.length() < 0.01:
+		return -_stick_px
+	var local: Vector3 = ship.global_basis.inverse() * to.normalized()
+	# Angle off the nose, right (+x) and down (+y) like the mouse.
+	var err := Vector2(atan2(local.x, -local.z), -atan2(local.y, -local.z))
+	var want := (err / 0.6).limit_length(1.0) * STICK_PX
+	return want - _stick_px

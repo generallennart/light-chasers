@@ -70,10 +70,11 @@ func click(button: MouseButton) -> void:
 
 ## Moves the mouse like a hand: total pixels spread over a time.
 func mouse(total: Vector2, seconds: float) -> void:
-	var t0 := Time.get_ticks_msec()
+	# Game time (so recorded clips with --write-movie keep the real pace).
+	var el := 0.0
 	var sent := Vector2.ZERO
 	while true:
-		var k := clampf((Time.get_ticks_msec() - t0) / 1000.0 / seconds, 0.0, 1.0)
+		var k := clampf(el / seconds, 0.0, 1.0)
 		var e := InputEventMouseMotion.new()
 		e.relative = total * k - sent
 		sent = total * k
@@ -84,6 +85,7 @@ func mouse(total: Vector2, seconds: float) -> void:
 		if k >= 1.0:
 			break
 		await get_tree().process_frame
+		el += get_process_delta_time()
 	await frames(2)   # let the last event land before anyone reads the result
 
 
@@ -165,6 +167,20 @@ func _run() -> void:
 			await pilot()
 		"shift_spam":
 			await shift_spam()
+		"stick_clip":
+			var cap := func(n: int):
+				for i in n:
+					await shot("f")
+					await wait(0.15)
+			await cap.call(4)
+			await mouse(Vector2(-180, 0), 0.3)
+			await cap.call(24)
+			await mouse(Vector2(0, -150), 0.3)
+			await cap.call(8)
+			await mouse(Vector2(0, 150), 0.3)
+			await cap.call(10)
+		"uturn":
+			await uturn()
 		"stick":
 			await stick_test()
 		"corvette":
@@ -680,6 +696,7 @@ func stick_test() -> void:
 	var turned: float = rad_to_deg(wrapf(s.global_rotation.y - y0, -PI, PI))
 	report("stick_drag", {"pull": snappedf(pull, 0.01), "turned_left_deg": roundi(turned), "stick_after_4s": snappedf(ctl().stick.length(), 0.01),
 		"turn_rate_deg_s": snappedf(rad_to_deg(s.ang_velocity.length()), 0.1)})
+	await time_until(func(): return ctl().stick == Vector2.ZERO, 10.0)
 	await mouse(Vector2(200, -120), 0.25)
 	var out: float = ctl().stick.length()
 	await mouse(Vector2(-200, 120), 0.25)
@@ -717,3 +734,38 @@ func shift_spam() -> void:
 	key(KEY_W, false)
 	report("shift_spam", {"normal": roundi(normal), "held_20s": roundi(held), "after_hold_8s": roundi(after_hold), "spam_top": roundi(top),
 		"after_spam_8s": roundi(after_spam), "pass": top <= held * 1.05 + 1.0 and after_spam <= normal * 1.3 + 1.0})
+
+
+## How many 150 px drags a 180 degree turn takes (vision: more than ~4 reads
+## as rowing), and how long A/D takes for the same turn.
+func uturn() -> void:
+	var s = ship()
+	var yaw0: float = s.global_rotation.y
+	var drags := 0
+	var t0 := Time.get_ticks_msec()
+	var turned := 0.0
+	var prev: float = yaw0
+	while turned < 175.0 and drags < 30:
+		await mouse(Vector2(-150, 0), 0.25)
+		drags += 1
+		# A person drags again when the turn has slowed to a crawl.
+		var t1 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t1 < 4000:
+			await get_tree().physics_frame
+			turned += rad_to_deg(absf(wrapf(s.global_rotation.y - prev, -PI, PI)))
+			prev = s.global_rotation.y
+			if ctl().stick.length() < 0.15 or turned >= 175.0:
+				break
+	var drag_s := (Time.get_ticks_msec() - t0) / 1000.0
+	await wait(3.0)
+	# Same turn on A/D.
+	prev = s.global_rotation.y
+	turned = 0.0
+	key(KEY_A, true)
+	t0 = Time.get_ticks_msec()
+	while turned < 180.0 and Time.get_ticks_msec() - t0 < 30000:
+		await get_tree().physics_frame
+		turned += rad_to_deg(absf(wrapf(s.global_rotation.y - prev, -PI, PI)))
+		prev = s.global_rotation.y
+	key(KEY_A, false)
+	report("uturn", {"ship": s.display_name(), "drags_150px": drags, "drag_secs": snappedf(drag_s, 0.1), "ad_secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
