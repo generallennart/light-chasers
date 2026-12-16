@@ -26,6 +26,8 @@ const SPACING := 50000.0          # metres between system centres in the world
 const RADIUS := 20000.0           # reference disc radius, metres (each system has s.radius)
 const WORM_CLEAR := 5000.0   # m: a wormhole mouth keeps this clear of worlds, gates and stations (beyond their keep radius)
 const GAP := 12000.0              # metres of empty space between two systems' discs
+const GATE_TILT_MIN := 15.0       # degrees a gate sits out of the system plane (up or down)
+const GATE_TILT_MAX := 25.0
 const JUMP_RADIUS := 18000.0      # jump gates sit this far out
 const PLANE_BAND := 400.0         # "near the plane"
 const NEAR_PLANE_SHARE := 0.6     # share of content inside the band
@@ -171,7 +173,11 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		for to in s.links:
 			var d: Vector2 = (ly[to] - s.ly).normalized()
-			s.jumps[to] = Vector3(d.x, rng.randf_range(-0.03, 0.03), -d.y) * JUMP_RADIUS * _k(s)
+			# Vision (space-big 1c): gates sit 15-25 degrees above or below the
+			# plane, so an arrival looks ONTO the system, not along a line.
+			var v := rng.randf_range(-1.0, 1.0)
+			var el := deg_to_rad(GATE_TILT_MIN + (GATE_TILT_MAX - GATE_TILT_MIN) * absf(v)) * signf(v if v != 0.0 else 1.0)
+			s.jumps[to] = Vector3(d.x * cos(el), sin(el), -d.y * cos(el)) * JUMP_RADIUS * _k(s)
 	# Merchants (Exchanges): by the type's trader odds, never in a home. The
 	# lobby's old "merchants" count, when set, still picks exactly that many.
 	var merchants := int(settings.get("merchants", -1))
@@ -660,6 +666,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 				break
 		if not placed:
 			continue
+	# Asteroid belt (vision space-big 1c, G "larger asteroid fields"): a
+	# wide band round an ordinary star, clear of the worlds' orbits, with
+	# mining pockets strung along it. Own rng, so the rest stays as rolled.
+	_make_belt(s, settings, mats)
 	# Pockets.
 	for k in n_pockets:
 		var mat := _pick_mat(rng, mats, settings)
@@ -1125,6 +1135,49 @@ static func _surface_spot(s: Dictionary, i: int, rng: RandomNumberGenerator) -> 
 
 static func _abund(mat: String, settings: Dictionary) -> float:
 	return ABUNDANCE.get(str(settings.get("abundance_" + mat, "normal")), 1.0)
+
+
+const BELT_ODDS := 0.6
+const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "colliding_wind", "wolf_rayet"]
+
+static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary) -> void:
+	if not s.type in BELT_TYPES or s.has("tangle"):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([str(s.name), str(s.type), "belt", int(settings.get("seed", 0))])
+	if s.type != "shattered" and rng.randf() > BELT_ODDS:
+		return
+	var R := radius_of(s)
+	var lo := inner_orbit(s) * 1.15
+	var hi := R * 0.8
+	for attempt in 20:
+		var w := rng.randf_range(0.06, 0.1) * R
+		var mid := rng.randf_range(lo + w, maxf(hi - w, lo + w + 1.0))
+		var ok := true
+		for pl in s.planets:
+			var d := Vector2((pl[0] as Vector3).x, (pl[0] as Vector3).z).length()
+			if absf(d - mid) < w + float(pl[1]) * 2.0 + 2000.0:
+				ok = false
+				break
+		for to in s.get("jumps", {}):
+			var jd := Vector2((s.jumps[to] as Vector3).x, (s.jumps[to] as Vector3).z).length()
+			if absf(jd - mid) < w and absf((s.jumps[to] as Vector3).y) < 3000.0:
+				ok = false
+		if not ok:
+			continue
+		s.features.append({"kind": "belt", "pos": Vector3.ZERO, "radius": mid + w, "inner": mid - w, "mid": mid, "width": w * 2.0})
+		# Mining pockets strung along the band.
+		for k in rng.randi_range(5, 9):
+			var a := rng.randf_range(0, TAU)
+			var rr := mid + rng.randf_range(-0.7, 0.7) * w
+			var c := Vector3(cos(a) * rr, rng.randf_range(-0.02, 0.02) * w, sin(a) * rr)
+			if not is_free(s, c, 600.0):
+				continue
+			var mat := _pick_mat(rng, mats, settings)
+			if mat == "":
+				continue
+			_add_pocket(s, rng, c, mat, rng.randf() < 0.25, rng.randi_range(3, 8), settings, TYPES[s.type])
+		return
 
 
 static func _pick_mat(rng: RandomNumberGenerator, mats: Dictionary, settings: Dictionary) -> String:

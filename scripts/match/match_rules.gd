@@ -1765,11 +1765,12 @@ func run_sun_test() -> void:
 		return fail.call("need two ships and phenomena")
 	var home: int = galaxy.ship_system(picked[0])
 	var list: Array = ph.stars(galaxy.system(home))
-	if list.is_empty() or str(list[0][1].kind) != "star":
-		# A brown dwarf or hole home: run in the first system with a real star.
+	if list.is_empty() or str(list[0][1].kind) != "star" or float(list[0][1].get("binary", 0.0)) > 0.0:
+		# A brown dwarf, hole or binary home (a binary's stars move away from
+		# the aim point): run in the first system with one plain star.
 		for sy in galaxy.data.systems:
 			var l2: Array = ph.stars(sy)
-			if not l2.is_empty() and str(l2[0][1].kind) == "star":
+			if not l2.is_empty() and str(l2[0][1].kind) == "star" and float(l2[0][1].get("binary", 0.0)) == 0.0:
 				home = int(sy.id)
 				list = l2
 				break
