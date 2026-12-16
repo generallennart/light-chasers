@@ -933,7 +933,7 @@ func _update_volley_label() -> void:
 		if not simple:
 			lines.append(_control_line(ship, seat))
 		elif ship.offline_summary() != "":
-			lines.append("OFF, not enough Command Points: %s%s" % [ship.offline_summary(), "   (P: what stays on)" if seat == "helm" else ""])
+			lines.append(ship.offline_note(seat))
 		elif seat != "helm" and not ship.helm_manned:
 			lines.append("COCKPIT EMPTY: systems switch off soon")
 		var sys_line := _systems_line(ship, seat)
@@ -2021,7 +2021,7 @@ func _control_line(ship: Node, seat: String) -> String:
 		line += "   COCKPIT EMPTY: systems switch off soon unless someone sits"
 	var off: String = ship.offline_summary()
 	if off != "":
-		line += "   OFF: " + off
+		line += "   " + ship.offline_note()
 	return line
 
 

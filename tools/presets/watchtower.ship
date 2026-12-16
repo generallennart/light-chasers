@@ -2,7 +2,7 @@ name: Watchtower
 const: WATCHTOWER
 category: Scouting
 size: L
-note: Crew scout for three: deep scanner and scanner, long-range rockets, side shields. Job: sees the fight first. Weakness: light guns up close.
+note: Crew scout for three: deep scanner and scanner, long-range rockets, side shields. Job: sees the fight first. Weakness: light guns up close. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -6,1,-1: front
 facing 5,1,-1: front
 facing -2,1,2: left

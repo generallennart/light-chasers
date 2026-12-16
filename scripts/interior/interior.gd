@@ -1236,7 +1236,7 @@ func _process(_delta: float) -> void:
 		if frac <= 0.0 and doom > 0.0:
 			status = Keybinds.fmt("BREAKING UP - hold {fix} before it goes")
 		if frac > 0.0 and not online:
-			status = "OFF (not enough Command Points)"
+			status = "OFF (needs more crew: Command Points)"
 		_set_status(m.label, status)
 
 

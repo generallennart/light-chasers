@@ -1628,6 +1628,21 @@ func offline_summary() -> String:
 	return ", ".join(out)
 
 
+## Player line for parts switched off by Command Points: names the parts and
+## the cause a solo player can act on (vision 2026-12-16: a crewed preset
+## flown alone must not read as a fault). "" when everything runs.
+func offline_note(seat: String = "") -> String:
+	var off := offline_summary()
+	if off == "":
+		return ""
+	var short := cp_needed() - cp_supply()
+	var why := ""
+	if helm_manned and short > 0:
+		var more := ceili(float(short) / float(Defs.CP_PER_PLAYER))
+		why = "   %d more crew aboard turn%s %s on" % [more, "s" if more == 1 else "", "it" if not off.contains(",") and not off.contains("x ") else "them"]
+	return "OFF, needs more crew (Command Points): %s%s%s" % [off, why, "   (P: what stays on)" if seat == "helm" else ""]
+
+
 func _unpack_air() -> void:
 	var out := {}
 	var n := 0
