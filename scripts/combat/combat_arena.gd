@@ -711,6 +711,7 @@ func shoot_drone(ship_id: int, seat: String) -> void:
 	if (avatar_pos[peer][1] as Vector3).distance_to(at) > Defs.PISTOL_RANGE:
 		return
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
+	_hand_shot_fx.rpc(ship_id, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), at + Vector3(0, 0.9, 0), c.team)
 	var key := [ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - Defs.PISTOL_DAMAGE
 	log_event("drone_shot", {"by": peer, "ship": s.display_name(), "seat": seat, "hp": _drone_hp[key]})
@@ -736,6 +737,11 @@ func _step_drones(_delta: float) -> void:
 			if _time < float(_drone_shot.get(key, 0.0)):
 				continue
 			_drone_shot[key] = _time + Defs.DRONE_SHOT_GAP
+			_hand_shot_fx.rpc(s.ship_id, Interior.tile_center(st) + Vector3(0, 0.9, 0), me + Vector3(0, 1.0, 0), s.team)
+			if not c.has("drone_told"):
+				# Once per boarding: who is shooting you and what to do.
+				c["drone_told"] = true
+				notify_peer(p, "DRONES ARE SHOOTING YOU: they sit at the stations. Click to shoot them, 2 hits each")
 			c.hp = float(c.hp) - Defs.DRONE_DAMAGE
 			log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
 			if c.hp <= 0.0:
@@ -744,6 +750,41 @@ func _step_drones(_delta: float) -> void:
 				_sync_crew.rpc(crew)
 				break
 			_sync_crew.rpc(crew)
+
+
+## Every peer: a hand weapon shot inside a ship (pistol or drone): a thin
+## tracer from the shooter to the target for a blink, a muzzle pop and
+## sparks where it lands. In the shooter team's glow colour; yours are
+## near-white (G's shot rule: your own shots fffbe8).
+@rpc("authority", "call_local", "unreliable")
+func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var s = ships.get(ship_id)
+	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
+		return
+	var xf: Transform3D = s.interior.global_transform
+	var a: Vector3 = xf * from_l
+	var b: Vector3 = xf * to_l
+	var mine: bool = team == int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	var col: Color = Color("fffbe8") if mine else Clarity.glow(team)
+	var m := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	var len := a.distance_to(b)
+	bx.size = Vector3(0.06, 0.06, len)
+	m.mesh = bx
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	m.material_override = mat
+	add_child(m)
+	m.global_position = (a + b) / 2.0
+	if len > 0.01:
+		m.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
+	ArtFx.sparks(self, b, 8, 3.0, 0.3)
+	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
+	Sfx.play("shot_intercept", a, -10.0, 0.15)
 
 
 func _start_capture(peer: int, s: Node) -> void:
@@ -961,6 +1002,7 @@ func _kill(peer: int) -> void:
 		crew[peer]["item"] = {}   # it goes back into its cabinet
 	crew[peer].erase("pod")
 	crew[peer].erase("eva")
+	crew[peer].erase("drone_told")
 	evas.erase(peer)
 	avatar_pos.erase(peer)
 
@@ -1237,6 +1279,7 @@ func shoot_crew(target: int) -> void:
 	if (avatar_pos[peer][1] as Vector3).distance_to(avatar_pos[target][1]) > Defs.PISTOL_RANGE:
 		return
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
+	_hand_shot_fx.rpc(c.walk, (avatar_pos[peer][1] as Vector3) + Vector3(0, 1.1, 0), (avatar_pos[target][1] as Vector3) + Vector3(0, 1.0, 0), c.team)
 	t.hp -= Defs.PISTOL_DAMAGE
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
@@ -3676,7 +3719,7 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 		var helm4 := Interior.open_spot(en, ht4, Interior.tile_center(ht4))
 		_put_on_foot(me, en.ship_id, Interior.tile_center(Interior.nearest_walkable(en, ht4 + Vector3i(0, 0, 2))))
 		_sync_crew.rpc(crew)
-		var gap4 := Defs.PISTOL_COOLDOWN + 0.15
+		var gap4 := 0.7   # readable in the clip: one shot, see it land
 		for k in 12:
 			get_tree().create_timer(5.0 + k * gap4).timeout.connect(func():
 				var left := drone_seats(en)
