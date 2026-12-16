@@ -291,6 +291,9 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 		var cap: Vector2 = p + Vector2(-r - 4.0 + done[i] * 26.0, r * 0.7 + 6.0)
 		done[i] = done[i] + 1
 		var box := Rect2(cap, Vector2(22, 22))
+		# Under the prompt panel the cap only clutters: the prompt names the key.
+		if Clarity.under_hud(box):
+			continue
 		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
 		draw_rect(box, col, false, 2.0)
 		_placed.append(box)

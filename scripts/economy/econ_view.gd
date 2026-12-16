@@ -96,6 +96,7 @@ func _dress_rocks() -> void:
 func receive(data: Dictionary) -> void:
 	snap = data
 	if not multiplayer.is_server():
+		econ.refresh_rock_info()
 		var amounts: PackedFloat32Array = data.get("rocks", PackedFloat32Array())
 		for i in mini(amounts.size(), econ.rock_info.size()):
 			econ.rock_info[i].amount = amounts[i]
@@ -109,9 +110,10 @@ func _update_rocks() -> void:
 	for i in nodes.size():
 		var r: Dictionary = econ.rock_info[i]
 		var rock: Node3D = nodes[i]
-		if r.start <= 0.0 or rock == null or rock.has_meta("chunked"):
+		var start: float = float(r.get("start", r.get("max_amount", r.amount)))
+		if start <= 0.0 or rock == null or rock.has_meta("chunked"):
 			continue
-		var frac: float = clampf(r.amount / r.start, 0.0, 1.0)
+		var frac: float = clampf(r.amount / start, 0.0, 1.0)
 		# Mined rocks shrink, and an empty one turns dull and loses its studs.
 		rock.scale = rock.get_meta("r0", Vector3.ONE) * lerpf(0.55, 1.0, pow(frac, 0.5))
 		if frac <= 0.001 and not rock.has_meta("dull"):

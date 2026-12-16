@@ -119,6 +119,11 @@ func _build(ty: String, d: float) -> void:
 		if f.kind == "companion":
 			fn.position = Gen.feature_pos(f, comp_clock)
 			PhenomenaArt.update_companion(fn, f, fn.position, comp_clock, float(Gen.star_of(s).heat), cn)
+	# Meteor fields, lobed like the galaxy draws them (Galaxy.storm_shape).
+	for f in ([] if only_centre else s.get("storms", [])):
+		var mf := WorldArt.meteor_field(float(f.radius), hash([s.id, int(f.radius)]), 320, CloudShape.lobes(StormShape.shape(f)))
+		mf.position = f.pos
+		sroot.add_child(mf)
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	cam = Camera3D.new()
 	cam.far = 400000.0
@@ -138,6 +143,9 @@ func _build(ty: String, d: float) -> void:
 			if f.kind == "dyson_plates":
 				target = f.plates[0].pos
 				reach = float(f.plates[0].size)
+	elif look == "storm" and not s.get("storms", []).is_empty():
+		target = s.storms[0].pos
+		reach = float(s.storms[0].radius)
 	elif look != "":
 		for f in s.features:
 			if f.kind == look:
@@ -166,7 +174,11 @@ func _build(ty: String, d: float) -> void:
 	print("[gallery] %s dist %.1f reach %.0f star %s" % [ty, d, reach, Gen.star_of(s)])
 
 
+var sim_t := 600.0   # the loops' clock: movie time, not wall time (--write-movie runs slower than real time)
 func _process(delta: float) -> bool:
+	sim_t += delta
+	if not StarActivity.clock_fn.is_valid():
+		StarActivity.clock_fn = func() -> float: return sim_t
 	if curve != "":
 		PhenomenaArt.tangle_lens(root, curve, 0.75)
 	if jet_cn and is_instance_valid(jet_cn):

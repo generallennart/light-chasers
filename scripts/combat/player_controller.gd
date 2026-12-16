@@ -933,7 +933,7 @@ func _update_volley_label() -> void:
 		if not simple:
 			lines.append(_control_line(ship, seat))
 		elif ship.offline_summary() != "":
-			lines.append("OFF, not enough Command Points: %s%s" % [ship.offline_summary(), "   (P: what stays on)" if seat == "helm" else ""])
+			lines.append(ship.offline_note(seat))
 		elif seat != "helm" and not ship.helm_manned:
 			lines.append("COCKPIT EMPTY: systems switch off soon")
 		var sys_line := _systems_line(ship, seat)
@@ -1468,7 +1468,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append("{man}: fly the ship (COCKPIT)" if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append("{man}: fly the ship (%s)" % _brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
 	if ext:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
@@ -2033,7 +2033,7 @@ func _control_line(ship: Node, seat: String) -> String:
 		line += "   COCKPIT EMPTY: systems switch off soon unless someone sits"
 	var off: String = ship.offline_summary()
 	if off != "":
-		line += "   OFF: " + off
+		line += "   " + ship.offline_note()
 	return line
 
 
@@ -2482,3 +2482,12 @@ func _publish_hud_blocks() -> void:
 			if _split._rects[k].size.x > 0.0 and _split._holders[k].visible:
 				cards.append(_split._rects[k])
 	Clarity.card_windows = cards
+
+
+## The pilot room's own word (one voice with the title: a Frigate flies from
+## its BRIDGE, a shuttle from its COCKPIT).
+func _brain_word(ship) -> String:
+	for b in ["command", "bridge"]:
+		if b in ship.types:
+			return ShipInterior.module_label(b)
+	return "COCKPIT"

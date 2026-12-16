@@ -775,7 +775,7 @@ func _ready() -> void:
 		# Steel deck plating; every system's room floor carries a hint of its
 		# colour (Cosmoteer); corridors are dark grating with a guide strip.
 		floor_mat.vertex_color_use_as_albedo = true
-		floor_mat.albedo_color = Color(0.36, 0.35, 0.33).lerp(RoomArt.accent(ship.types[main]), 0.14) if room else Color(0.38, 0.39, 0.41)
+		floor_mat.albedo_color = RoomArt.floor_color(ship.types[main], room)
 		floor_mat.roughness = 0.6
 		floor_mat.metallic = 0.3
 		floor_mat.emission_enabled = true
@@ -943,26 +943,34 @@ func _build_plan(own: int, other: int) -> Node3D:
 	var y := floor_y(own) + 0.035
 	var lo := mini(own, other)
 	var lad := _plan_material(PLAN_LADDER_COL)
+	lad.no_depth_test = false
+	var ink := _plan_material(Color(0.1, 0.08, 0.0))
+	ink.no_depth_test = false
+	ink.render_priority = 3
 	for t: Vector3i in tiles(ship):
 		if t.y != lo or not has_ladder(ship, t, 1):
 			continue
 		var sp := _ladder_spot(t)
 		var p: Vector3 = tile_center(Vector3i(t.x, own, t.z)) + (sp[0] as Vector3)
+		# At the ladder's foot where you can stand (not under a console).
+		p = open_spot(ship, Vector3i(t.x, own, t.z), p)
 		p.y = y + 0.02
+		# A pad lying on the floor with an arrow in it (same tag as the deck
+		# card): depth-tested, so consoles in front still hide it.
 		var pad := MeshInstance3D.new()
 		var pm := PlaneMesh.new()
-		pm.size = Vector2(0.75, 0.75)
+		pm.size = Vector2(0.8, 0.8)
 		pad.mesh = pm
 		pad.material_override = lad
 		pad.position = p
 		pad.name = "LadderPad"
 		root.add_child(pad)
 		var arrow := MeshInstance3D.new()
-		arrow.mesh = _arrow_mesh(other > own)
-		arrow.material_override = lad
-		arrow.position = p + Vector3(0, 0.9, 0)
-		arrow.name = "LadderArrow"
-		root.add_child(arrow)
+		arrow.mesh = _flat_arrow_mesh(other > own)
+		arrow.material_override = ink
+		arrow.position = Vector3(0, 0.012, 0)
+		arrow.name = "Arrow"
+		pad.add_child(arrow)
 	var label := Label3D.new()
 	label.name = "Above"
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -984,6 +992,17 @@ func _build_plan(own: int, other: int) -> Node3D:
 static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	for v in [a, b, c, a, c, d]:
 		st.add_vertex(v)
+
+
+## A flat arrow on the floor: points to the ship's nose (-z) for up, aft for down.
+static func _flat_arrow_mesh(up: bool) -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var k := -1.0 if up else 1.0
+	var tip := Vector3(0, 0, 0.3 * k)
+	_quad(st, tip, Vector3(0.24, 0, 0.0), Vector3(-0.24, 0, 0.0), tip)
+	_quad(st, Vector3(0.09, 0, 0.0), Vector3(0.09, 0, -0.28 * k), Vector3(-0.09, 0, -0.28 * k), Vector3(-0.09, 0, 0.0))
+	return st.commit()
 
 
 ## A chunky 3D arrow (up or down) that reads from the high camera.
@@ -1009,12 +1028,8 @@ func _update_plan(now: float) -> void:
 	for ch in _plan.get_children():
 		if ch.name.begins_with("Ladder"):
 			(ch as Node3D).scale = Vector3.ONE * (0.9 + 0.12 * pulse)
-			if ch.name.begins_with("LadderArrow"):
-				(ch as Node3D).rotation.y = now * 1.2
 	var label := _plan_dyn as Label3D
-	var ar := _arena()
-	var ctl: Node = ar.get("controller") if ar else null
-	var me: Variant = ctl._walk_pos if ctl and is_instance_valid(ctl) and ctl.my().get("walk", 0) == ship.ship_id else null
+	var me: Variant = _viewer_local()
 	if label == null or me == null:
 		return
 	var mp: Vector3 = me
@@ -1029,6 +1044,10 @@ func _update_plan(now: float) -> void:
 		what = "hull" if is_structure(ty) else room_here(ship, tile_center(above))
 	label.text = "DECK %d: %s %s" % [other - r.x + 1, what, "above" if other > _peek_deck else "below"]
 	label.position = Vector3(mp.x, floor_y(_peek_deck) + 2.35, mp.z)
+	var cam := get_viewport().get_camera_3d()
+	if cam and not cam.is_position_behind(label.global_position):
+		var sp := cam.unproject_position(label.global_position)
+		Clarity.add_block(Rect2(sp + Vector2(0, -18), Vector2(13.0 * label.text.length() + 40.0, 36)))
 
 
 func show_up_to(deck: int) -> void:
@@ -1283,6 +1302,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
 			m2.position = top.pos + Vector3(0, 0.02, 0)
+			m2.set_meta("on_top", true)
+			m2.modulate = RoomArt.mark_color(type, true)   # light ink on the dark machine
 			root.add_child(m2)
 			icon["mark2"] = m2
 	icon.root.visible = false   # speaks only when the room is in trouble
@@ -1362,6 +1383,15 @@ func _process(_delta: float) -> void:
 		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0)))
 		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
+		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
+		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
+		var hatch_a := 0.0 if a >= AIR_PULSE else (AIR_HATCH_LOW if a >= AIR_STEPS[-1] else AIR_HATCH_OUT)
+		if hatch_a > 0.0 and not n.has("hatch") and detail >= 2:
+			n["hatch"] = _air_hatch(t)
+		if n.has("hatch"):
+			var hm: MeshInstance3D = n.hatch
+			hm.visible = hatch_a > 0.0 and detail >= 2
+			(hm.material_override as StandardMaterial3D).albedo_color = Color(0.03, 0.04, 0.06, hatch_a)
 		# Less air: fewer, emptier bubbles on the floor; struck through at 0.
 		var lvl := air_badge(a)
 		var low: bool = lvl != "" and detail >= 2
@@ -1427,7 +1457,7 @@ func _process(_delta: float) -> void:
 		if frac <= 0.0 and doom > 0.0:
 			status = Keybinds.fmt("BREAKING UP - hold {fix} before it goes")
 		if frac > 0.0 and not online:
-			status = "OFF (not enough Command Points)"
+			status = "OFF: needs more crew"
 		_set_status(m.label, status)
 
 
@@ -1469,7 +1499,7 @@ func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
 ## where bots man empty seats; hidden when nobody mans it.
 func _update_sitter(m: Dictionary, i: int) -> void:
-	var arena := ship.get_parent()
+	var arena := _arena()
 	var fig: Node3D = m.sitter
 	var who := ""
 	var crew := _crew()
@@ -1483,13 +1513,20 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
 		who = ""
 	fig.visible = who != "" and detail >= 2
-	(fig.get_node("Tag") as Label3D).text = who
+	var tag := fig.get_node("Tag") as Label3D
+	tag.text = who
+	# Name tags give way to HUD prompts, cards and the peek label.
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
+		var sp := cam.unproject_position(tag.global_position)
+		var w := 14.0 * who.length() + 10.0
+		tag.visible = not Clarity.under_hud(Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0)))
 	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "BOT" else Clarity.glow(ship.team).lightened(0.5)
 
 
 ## Where the local player stands on this ship (interior units), or null.
 func _viewer_local() -> Variant:
-	var arena := ship.get_parent()
+	var arena := _arena()
 	var ctl = arena.get("controller") if arena else null
 	if ctl == null or not is_instance_valid(ctl):
 		return null
@@ -1499,18 +1536,26 @@ func _viewer_local() -> Variant:
 
 
 func _update_near_labels() -> void:
+	# Vision r3 (crew round 3): room names + health only on Tab (G: numbers
+	# on Tab), for rooms near you; the normal view reads state from the big
+	# floor symbol. Badge words (fire/breach) follow the same rule.
 	var at = _viewer_local()
 	var here := Vector3i(1 << 20, 0, 0)
 	if at != null:
 		here = tile_of(at)
+	var tab: bool = Clarity.informed
 	_near_labels = _near_labels.filter(func(e): return is_instance_valid(e[0]))
 	for e in _near_labels:
 		var lab: Label3D = e[0]
 		var show := false
-		for t: Vector3i in e[1]:
-			if t == here:
-				show = true
+		if tab:
+			for t: Vector3i in e[1]:
+				if t.y == here.y and absi(t.x - here.x) <= NEAR_LABEL_TILES and absi(t.z - here.z) <= NEAR_LABEL_TILES:
+					show = true
 		lab.visible = show
+
+
+const NEAR_LABEL_TILES := 3
 
 
 ## Machinery you cannot walk through (client side: you move yourself, the
@@ -1613,11 +1658,33 @@ static func air_dark(a: float) -> float:
 	return k / float(AIR_STEPS.size())
 
 
+const AIR_HATCH_LOW := 0.22
+const AIR_HATCH_OUT := 0.45
+
+
+## Diagonal stripes over one tile's floor (art may redraw air_hatch.png).
+func _air_hatch(t: Vector3i) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(TILE, TILE) * 0.98
+	m.mesh = pm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = RoomArt.tex("air_hatch")
+	mat.uv1_scale = Vector3(2, 2, 1)   # 4 stripes per metre-ish
+	mat.render_priority = 1
+	m.material_override = mat
+	m.position = tile_center(t) - Vector3(0, BODY_Y - 0.02, 0)
+	_deck(t.y).add_child(m)
+	return m
+
+
 ## Floor badge for a room's air: "" (fine), two, one, or a struck bubble.
 static func air_badge(a: float) -> String:
-	if a >= 50.0:
-		return ""
-	if a >= 25.0:
+	if a >= AIR_PULSE:
+		return ""   # above 30 % darkening alone says it (bubbles everywhere cluttered pale floors)
+	if a >= 15.0:
 		return "icon_o2_2"
 	return "icon_o2_1" if a >= 5.0 else "icon_o2_0"
 
@@ -1631,7 +1698,7 @@ func _arena() -> Node:
 
 
 func _crew() -> Dictionary:
-	var arena := ship.get_parent()
+	var arena := _arena()
 	return arena.crew if arena and "crew" in arena else {}
 
 

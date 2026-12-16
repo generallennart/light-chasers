@@ -792,6 +792,95 @@ func _run() -> void:
 			"Lancer at 120 m/s into the mouth: transit started %s, held in the mouth mid-way %s, then %d m from the far mouth moving %.0f m/s" % [t_in > 0.0, mid_ok, int(out_d), sp])
 		_gone(x)
 
+
+	# v0.15 guard (G: "flew through a sun's branch as a Mosquito and did not
+	# explode"): a fast pass through ANY drawn strand, at its farthest point
+	# from the star (the flung ones included), harms; a Mosquito dies.
+	if _want("prominence_pass") and Gen.star_of(sy).kind == "star":
+		var pst0: Dictionary = ph.stars(sy)[0][1]
+		var c: Vector3 = ph.stars(sy)[0][0]
+		var rr: float = float(pst0.r)
+		var tubes: Array = ph.prominence_tubes(sy, 0, ph.clock())
+		var harmed := 0
+		var dead := 0
+		var tried := 0
+		var far_r := 0.0
+		for ti in tubes.size():
+			var cur_t: Array = ph.prominence_tubes(sy, 0, ph.clock())
+			if ti >= cur_t.size():
+				break
+			var tb: Dictionary = cur_t[ti]
+			var pts: Array = tb.pts
+			var kf := 1
+			for k in range(1, pts.size() - 1):
+				if (pts[k] as Vector3).length() > (pts[kf] as Vector3).length():
+					kf = k
+			var q: Vector3 = pts[kf]
+			if q.length() * rr < float(pst0.kill) + 200.0:
+				continue   # inside the corona anyway
+			far_r = maxf(far_r, q.length())
+			var tan: Vector3 = ((pts[kf + 1] as Vector3) - (pts[kf - 1] as Vector3)).normalized()
+			var n: Vector3 = tan.cross(q.normalized()).normalized()
+			var off: float = float(tb.ws[kf]) * rr + 400.0
+			var x := await _spawn("Mosquito", c + q * rr - n * off)
+			if x == null:
+				continue
+			_shields_up(x)
+			tried += 1
+			var h0 := 0.0
+			for v in x.hp:
+				h0 += v
+			h0 += x.shield_hp
+			await _wait(0.6)   # two ticks on this side
+			if _ok(x):
+				x.global_position = c + q * rr + n * off   # one tick later it is past the strand
+			await _wait(1.5)
+			var h1 := 0.0
+			if _ok(x):
+				for v in x.hp:
+					h1 += v
+				h1 += x.shield_hp
+			else:
+				dead += 1
+			if h1 < h0 - 1.0:
+				harmed += 1
+			_gone(x)
+		_check("prominence_pass", tried > 0 and harmed == tried and dead * 4 >= tried * 3, "Mosquito flung through %d drawn strands at their farthest point (up to %.1f star radii out): %d harmed, %d destroyed" % [tried, far_r, harmed, dead])
+
+	# Rise time (vision 2026-12-16): no loop reaches 90% of its tallest
+	# point in under PROM_MIN_RISE s of match time, and none lives shorter
+	# than Phenomena.PROM_MIN_LIFE. Pure maths over every loop of three cycles.
+	if _want("prominence_rise") and Gen.star_of(sy).kind == "star":
+		const PROM_MIN_RISE := 10.0
+		var quickest := INF
+		var shortest := INF
+		var looked := 0
+		var t_now: float = ph.clock()
+		var first: Array = Phenomena.prominences(sy, t_now, 0)
+		for k in first.size():
+			for cyc in 3:
+				var lp0: Dictionary = Phenomena.prominences(sy, t_now + float(first[k].dur) * cyc, 0)[k]
+				var t0: float = lp0.t0
+				var dur: float = lp0.dur
+				shortest = minf(shortest, dur)
+				var heights: Array = []
+				var tt := 0.0
+				while tt <= dur:
+					var lp: Dictionary = Phenomena.prominences(sy, t0 + tt + 0.001, 0)[k]
+					var ps: Dictionary = Phenomena.prominence_state(lp)
+					var top := 0.0
+					for j in 9:
+						top = maxf(top, Phenomena.prominence_point(lp, ps, j / 8.0, t0 + tt).length() - 1.0)
+					heights.append(top)
+					tt += 0.25
+				var peak: float = heights.max()
+				for i in heights.size():
+					if heights[i] >= peak * 0.9:
+						quickest = minf(quickest, i * 0.25)
+						break
+				looked += 1
+		_check("prominence_rise", looked > 0 and quickest >= PROM_MIN_RISE and shortest >= Phenomena.PROM_MIN_LIFE, "%d loops over 3 cycles: quickest rise to 90%% of peak %.1f s (min %.0f), shortest life %.1f s (min %.0f)" % [looked, quickest, PROM_MIN_RISE, shortest, Phenomena.PROM_MIN_LIFE])
+
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.
 	if _want("hazard_query") and not galaxy.hazard_volumes(sys).is_empty():

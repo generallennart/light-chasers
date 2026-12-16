@@ -75,20 +75,24 @@ func _draw() -> void:
 	for t: Vector3i in s.breaches:
 		if not trouble.has(t.y):
 			trouble[t.y] = "icon_crack"
-	var sx := card.end.x - 150.0
+	var sx := card.end.x - 160.0
 	var sy := card.position.y + 14.0
 	for d in range(r.y, r.x - 1, -1):
-		var b := Rect2(Vector2(sx, sy), Vector2(92, 16))
+		var b := Rect2(Vector2(sx, sy), Vector2(104, 18))
 		var lit := d == _mine
 		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.95))
-		_text(b.position + Vector2(5, 13), ("%d  YOU" % (d - r.x + 1)) if lit else str(d - r.x + 1), 12, Color(0.05, 0.07, 0.1) if lit else Color(1, 1, 1, 0.85))
+		var words := ("DECK %d  YOU" % (d - r.x + 1)) if lit else ("DECK %d" % (d - r.x + 1))
+		if lit:   # dark type on the lit plate, no outline (it smeared)
+			draw_string(_font, b.position + Vector2(6, 14), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.05, 0.07, 0.1))
+		else:
+			_text(b.position + Vector2(6, 14), words, 14, Color(1, 1, 1, 0.9))
 		if d == _deck:
 			draw_rect(b.grow(2.5), LADDER_COL, false, 2.5)
 		if trouble.has(d):
 			var tx: Texture2D = RoomArt.tex(trouble[d])
 			if tx:
 				draw_texture_rect(tx, Rect2(Vector2(b.end.x + 6, sy - 2), Vector2(20, 20)), false, Color("ff9a1f") if trouble[d] == "icon_flame" else Color("7fd0ff"))
-		sy += 20.0
+		sy += 22.0
 	# Plan: whole ship footprint so positions match between decks.
 	var layout: Dictionary = ShipInterior.tiles(s)
 	var lo := Vector2(1e9, 1e9)
@@ -145,6 +149,10 @@ func _draw() -> void:
 		var e := minf(pr.size.x, pr.size.y) * 0.72
 		var tint := Color(1, 1, 1, 0.95) if s.hp[i] > 0.0 else Color(1, 1, 1, 0.45)
 		draw_texture_rect(tex, Rect2(pr.get_center() - Vector2(e, e) / 2.0, Vector2(e, e)), false, tint)
+		if Clarity.informed:   # names + health on Tab (G: numbers on Tab)
+			var nm := "%s %d%%" % [ShipInterior.part_name(s.types[i]), roundi(100.0 * s.hp[i] / maxf(1.0, s.max_hp[i]))]
+			var fw := _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			_text(Vector2(pr.get_center().x - fw / 2.0, pr.end.y - 4.0), nm, 12, Color(1, 1, 1))
 		if s.hp[i] <= 0.0:
 			var wt: Texture2D = RoomArt.tex("icon_wrench")
 			if wt:
@@ -160,11 +168,24 @@ func _draw() -> void:
 	# Ladders joining that deck to yours: brightest, with an arrow.
 	var low := mini(_deck, _mine)
 	var pulse := 0.8 + 0.2 * sin(_t * 5.0)
+	var me := controller._walk_pos as Vector3
+	var yp := org + Vector2(me.x, me.z) / ShipInterior.TILE * c + Vector2(c, c) * 0.5
+	var near_m := Vector2(INF, INF)
+	for t: Vector3i in layout:
+		if t.y == low and ShipInterior.has_ladder(s, t, 1):
+			var m0: Vector2 = (cell.call(Vector3i(t.x, _deck, t.z)) as Rect2).get_center()
+			if m0.distance_to(yp) < near_m.distance_to(yp):
+				near_m = m0
 	for t: Vector3i in layout:
 		if t.y != low or not ShipInterior.has_ladder(s, t, 1):
 			continue
 		var rc: Rect2 = cell.call(Vector3i(t.x, _deck, t.z))
 		var m := rc.get_center()
+		if m == near_m:
+			# The next question is "how do I get there": the nearest ladder.
+			var q := c * 0.62
+			draw_rect(Rect2(m - Vector2(q, q), Vector2(q, q) * 2.0), Color(1, 1, 1), false, 3.0)
+			_text(m + Vector2(-q, q + 15), "NEAREST", 13, Color(1, 1, 1))
 		var e := c * 0.42 * pulse
 		draw_rect(Rect2(m - Vector2(e, e), Vector2(e, e) * 2.0), LADDER_COL)
 		var k := -1.0 if _deck > _mine else 1.0   # arrow up on screen = climb up
@@ -180,8 +201,6 @@ func _draw() -> void:
 				continue
 			draw_circle(org + Vector2(lp.x, lp.z) / ShipInterior.TILE * c + Vector2(c, c) * 0.5, maxf(4.0, c * 0.2), Color(1, 1, 1))
 	# You are here, projected onto that deck.
-	var me := controller._walk_pos as Vector3
-	var yp := org + Vector2(me.x, me.z) / ShipInterior.TILE * c + Vector2(c, c) * 0.5
 	var rr := maxf(7.0, c * 0.32) * (1.0 + 0.15 * sin(_t * 4.0))
 	draw_arc(yp, rr, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
 	draw_arc(yp, rr, 0, TAU, 28, Color(1, 1, 1), 2.5)

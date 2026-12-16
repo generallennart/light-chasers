@@ -578,7 +578,9 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	n.add_child(lens_warp(r, r * 3.2, r * 0.4))   # slight: shots there fly straight (vision rule)
 	# Weather: prominence loops that hang, drain and erupt (deep red plasma,
 	# hotter stars a paler orange).
-	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else col.lerp(Color(1.0, 0.55, 0.4), 0.35)
+	# Hot stars stay salmon-red, never white: a loop is a hazard and must read
+	# apart from the pale disc behind it (v0.15 look pass).
+	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else Color(1.0, 0.4, 0.24).lerp(col, 0.2)
 	# The loops are gameplay (Phenomena.prominences burns ships in them), so
 	# only stars of a system get them, drawn from exactly that list.
 	if not sys.is_empty():
