@@ -1049,7 +1049,9 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label("DUST CLOUD", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
 		"radiation", "radiation_belt":
 			n.add_child(volume(f.radius, Color(0.75, 0.8, 0.5), 0.18, {"seed": seed, "rings": 5.0}))
-			n.add_child(label("RADIATION" if f.kind == "radiation" else "RADIATION BELT", Vector3(0, f.radius * 0.35, 0), Color(0.9, 0.95, 0.6)))
+			# A belt circles a planet: its label goes on the outer edge, off the body.
+			var lp := Vector3(0, f.radius * 0.35, 0) if f.kind == "radiation" else Vector3(f.radius * 1.02, f.radius * 0.12, 0)
+			n.add_child(label("RADIATION" if f.kind == "radiation" else "RADIATION BELT", lp, Color(0.9, 0.95, 0.6)))
 		"ion_storm":
 			n.add_child(volume(f.radius, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
 			n.add_child(label("ION STORM", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
