@@ -932,8 +932,13 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 			var corner: Vector2 = p + Vector2(cx * r, cy * r)
 			draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
+	# On a dark plate in near-white: it must read mid-fade on any murk (vision).
 	var where := "TANGLED SPACE" if Clarity.fog_kind == "TANGLED SPACE" else "THE NEBULA"
-	_label(font, p + Vector2(-r, -r - 8), "LOST IN %s" % where, col, 14)
+	var txt := "LOST IN %s" % where
+	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var lp := p + Vector2(-tw * 0.5, -r - 12)
+	draw_rect(Rect2(lp + Vector2(-6, -16), Vector2(tw + 12, 22)), Color(0, 0, 0, 0.7 * a))
+	_label(font, lp, txt, Color(0.95, 0.96, 1.0, a), 15)
 
 
 func _simple_marks(font: Font) -> void:
@@ -1013,11 +1018,16 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			_edge_arrow(p, dir, col, 22.0 if is_t else 12.0)
-			var txt := ("TARGET %d m" % dist) if is_t else ("%d m" % dist)
+			# Name it too: off screen (and in murk) you cannot look and check.
+			var txt := ("TARGET %s %d m" % [s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
 			if is_t or s.team != mine.team:
 				var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if is_t else 13).x
 				var lp := p - dir * (36.0 if is_t else 24.0) - Vector2(tw / 2.0, -6.0)
-				_label(font, lp, txt, col, 18 if is_t else 13)
+				# Whole on screen, on a plate (vision: read on bright murk too).
+				var fsz := 18 if is_t else 13
+				lp.x = clampf(lp.x, _rects[0].position.x + 44.0, _rects[0].end.x - tw - 44.0)
+				draw_rect(Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8)), Color(0, 0, 0, 0.6))
+				_label(font, lp, txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 

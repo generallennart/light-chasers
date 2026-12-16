@@ -254,11 +254,7 @@ func _draw_status(vs: Vector2) -> void:
 		if txt != "":
 			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
 			y += 18
-	# Inside a meteor field: say so, and what protects you.
-	var ms := _my_ship()
-	if ms and not galaxy.storm_at(ms.global_position).is_empty():
-		_text_l(Vector2(Clarity.under_globe_x, y), "METEOR FIELD: rocks hit you constantly. Shields and point defence take them.", 14, Color("f0c080"))
-		y += 18
+	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
 	if arena.get("tutorial") and not arena.tutorial.free_play:

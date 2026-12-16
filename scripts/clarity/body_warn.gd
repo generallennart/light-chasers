@@ -204,13 +204,20 @@ func _dist(m: float) -> String:
 
 ## Inside nebula cover: how far you can see (vision: the HUD says why the
 ## ships and labels past the murk are gone).
+var _in_storm := false
+
+
 func _fog() -> void:
 	Clarity.fog_limit = INF
 	Clarity.fog_kind = ""
 	var g = arena.get("galaxy") if arena else null
 	Clarity.fog_phen = g.phenomena if g != null else null
+	_in_storm = false
 	if g == null or g.phenomena == null:
 		return
+	var ms = arena.ships.get(int(controller.my().get("ship", 0))) if controller else null
+	if ms and ms.alive and not g.storm_at(ms.global_position).is_empty():
+		_in_storm = true
 	# From the camera, like art's fog: what the view can see.
 	var cam: Camera3D = Clarity.shot_cam
 	if cam == null or not is_instance_valid(cam):
@@ -232,13 +239,24 @@ func _fog() -> void:
 
 
 func _draw_fog() -> void:
-	if Clarity.fog_kind == "" or Clarity.map_open or Clarity.walking:
+	if Clarity.map_open or Clarity.walking:
+		return
+	# "Where you are" lines share one plate at the top (vision: never two
+	# places speaking about the space around you).
+	var lines: Array = []
+	if Clarity.fog_kind != "":
+		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
+	if _in_storm:
+		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
+	if lines.is_empty():
 		return
 	var f := ThemeDB.fallback_font
-	var text := "%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)]
 	var fs := 15
-	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, size.y * 0.13 - fs - 6.0, w + 24.0, fs + 14.0)
+	var w := 0.0
+	for t in lines:
+		w = maxf(w, f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	var lh := fs + 8.0
+	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, size.y * 0.13 - fs - 6.0, w + 24.0, lh * lines.size() + 6.0)
 	for _i in 10:
 		if not Clarity.under_hud(box):
 			break
@@ -251,7 +269,11 @@ func _draw_fog() -> void:
 		draw_line(Vector2(x, box.position.y), Vector2(minf(x + 4.0, box.end.x), box.position.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
 		draw_line(Vector2(x, box.end.y), Vector2(minf(x + 4.0, box.end.x), box.end.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
 		x += 8.0
-	draw_string(f, Vector2(box.position.x + 12.0, box.end.y - 9.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.92, 0.94, 1.0))
+	for i in lines.size():
+		var t: String = lines[i]
+		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var col := Color("f0c080") if t.begins_with("METEOR") else Color(0.92, 0.94, 1.0)
+		draw_string(f, Vector2(size.x / 2.0 - tw / 2.0, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw() -> void:

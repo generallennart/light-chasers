@@ -55,4 +55,5 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Body line: `ROCKY WORLD · Corlo b · surface 2.1 km`, at danger `... TURN AWAY`
 - Prominence: `SOLAR PROMINENCE · burns ships inside`, inside it `SOLAR PROMINENCE · YOU ARE IN IT`
 - World labels: `STAR · burns close, kills on touch`, `HEAT BAND · burns you, can be harvested`, `METEOR FIELD · light ships die here`, `GLOWING NEBULA · you see only 600 m`, `ION STORM · switches parts off` (full list in phenomena_art.gd)
+- Where you are (one plate, top centre, body_warn._draw_fog): `GLOWING NEBULA · you see only 600 m`, `DARK NEBULA · you see only 300 m`, `TANGLED SPACE · you see only 600 m`, `METEOR FIELD · rocks hit you, shields and point defence stop them`. A ship lost in murk fades with `LOST IN THE NEBULA` on a plate. Off-screen arrows name the ship: `Lancer 300 m`, `TARGET Lancer 300 m`.
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr`
