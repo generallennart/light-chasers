@@ -94,7 +94,7 @@ func _entries(role: String) -> Array:
 				[Keybinds.fmt("{ladder_up} / {ladder_down}"), "ladder up / hatch down", "walk"],
 			], [
 				[Keybinds.label("use"), "USE: take / plug in a power cell, take an extinguisher", "pod"],
-				[Keybinds.label("fix") + " hold", "FIX: fire, then breach, then broken part", "repair"],
+				["HOLD " + Keybinds.label("fix").to_upper(), "FIX: fire, then breach, then broken part", "repair"],
 				[Keybinds.label("use"), "at a door: open / close it", "door"],
 				[Keybinds.label("use"), "in the pod room: launch the boarding pod", "pod"],
 				["LMB", "pistol", "fire"],
@@ -104,7 +104,7 @@ func _entries(role: String) -> Array:
 				["W A S D", "walk", "walk"],
 				["MOUSE", "look around", "mouse"],
 			], [
-				[Keybinds.label("fix") + " hold", "sabotage the part / break the door", "repair"],
+				["HOLD " + Keybinds.label("fix").to_upper(), "sabotage the part / break the door", "repair"],
 				[Keybinds.label("use"), "take their Core out of the vault", "pod"],
 				["LMB", "shoot their crew", "fire"],
 			]]

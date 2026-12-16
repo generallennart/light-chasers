@@ -1209,7 +1209,7 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 			_box(pos + Vector3(side, 0.03, -0.05), Vector3(0.05, 0.02, 0.05), steel, root)
 		_box(pos + Vector3(0, 0.03, -0.05), Vector3(0.56, 0.02, 0.05), steel, root)
 	var label := Label3D.new()
-	label.text = Keybinds.fmt("LADDER UP ({ladder_up})" if up else "HATCH DOWN ({ladder_down})")
+	label.text = Keybinds.fmt("LADDER UP: {ladder_up}" if up else "HATCH DOWN: {ladder_down}")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 24
 	label.pixel_size = 0.006
@@ -1453,9 +1453,9 @@ func _process(_delta: float) -> void:
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
 		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
 		_update_doom(m, i, doom, now)
-		var status := Keybinds.fmt("BROKEN - hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := Keybinds.fmt("BROKEN: hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac <= 0.0 and doom > 0.0:
-			status = Keybinds.fmt("BREAKING UP - hold {fix} before it goes")
+			status = Keybinds.fmt("BREAKING UP: hold {fix} before it goes")
 		if frac > 0.0 and not online:
 			status = "OFF: needs more crew"
 		_set_status(m.label, status)
@@ -1753,7 +1753,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH  {fix} %d%%") % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH: hold {fix}  %d%%") % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.

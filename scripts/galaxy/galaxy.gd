@@ -346,9 +346,46 @@ func nearest_jump(pos: Vector3, in_sys := -1) -> Array:
 
 # --- Building the world (host and clients, same seed = same world) --------------
 
+## Testing pick (lobby "System types (test): Pick"): one notice on each peer
+## saying what was generated, and which ticked types were not (swapped off
+## the only route between homes, or no room), so a tester never hunts for
+## a system that isn't there.
+func pick_summary() -> String:
+	var picked: Array = Gen.picked_types(Net.settings)
+	if picked.is_empty():
+		return ""
+	var made := {}
+	for sy in data.systems:
+		made[str(sy.type)] = true
+	var names := func(keys: Array) -> String: return ", ".join(keys.map(func(k): return str(Gen.TYPES[k].name)))
+	var got: Array = picked.filter(func(k): return made.has(k))
+	var missing: Array = picked.filter(func(k): return not made.has(k))
+	var txt := "This galaxy has %s." % (names.call(got) if not got.is_empty() else "none of the ticked types")
+	var swapped: Array = []
+	for sw in data.get("pick_swaps", []):
+		if str(sw[0]) in missing and not str(sw[0]) in swapped:
+			swapped.append(str(sw[0]))
+	if not swapped.is_empty():
+		txt += " %s swapped for a safer system (it sat on the only route between homes)." % names.call(swapped)
+	var rest: Array = missing.filter(func(k): return not k in swapped)
+	if not rest.is_empty():
+		txt += " Not generated: %s (too few systems, or a type that only appears when forced)." % names.call(rest)
+	return txt
+
+
+func _pick_notice() -> void:
+	var txt := pick_summary()
+	if txt == "":
+		return
+	print("[galaxy] test pick: ", txt)
+	await get_tree().create_timer(4.0).timeout
+	if is_instance_valid(arena) and arena.has_method("_tile_notice"):
+		arena._tile_notice("TEST GALAXY", txt)
+
 func _build() -> void:
 	built = true
-	print("[galaxy] built %d systems, seed %d, %d teams" % [data.systems.size(), data.seed, data.teams])
+	print("[galaxy] built %d systems, seed %d, %d teams: %s" % [data.systems.size(), data.seed, data.teams, ", ".join(data.systems.map(func(x): return str(x.type)))])
+	_pick_notice.call_deferred()
 	# Sky, ambient and fill lights come from the art (WorldArt.set_mood per
 	# system type, see _apply_mood); the star light stays here because it
 	# follows the real star body.

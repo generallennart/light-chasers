@@ -771,8 +771,8 @@ func _station_alerts() -> void:
 			# The broken thing is the station, not the person: "GUN 1", and the
 			# pilot room by its own name (matches the volley strip; audit 2).
 			var nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
-			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}) and repair it (hold {fix})" % nm) if mine
-				else ("%s BROKEN%s" % [nm, (" - " + who + "'s station") if who != "" else ""]))
+			_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
+				else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
 
 
@@ -1564,6 +1564,20 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
 			lines.append("{man}: fly the ship (%s)" % Clarity.brain_word(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+	# At a ladder: one row naming where each key takes you (G split F from
+	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
+	var lt := Interior.tile_of(_walk_pos)
+	var dr: Vector2i = Interior.deck_range(ship)
+	var lad := []
+	if Interior.has_ladder(ship, lt, 1):
+		lad.append(["{ladder_up}", "up to DECK %d" % (lt.y + 1 - dr.x + 1)])
+	if Interior.has_ladder(ship, lt, -1):
+		lad.append(["{ladder_down}", "down to DECK %d" % (lt.y - 1 - dr.x + 1)])
+	if not lad.is_empty():
+		var row: String = lad[0][0] + ": " + lad[0][1]
+		if lad.size() > 1:
+			row += "\t" + lad[1][0] + "\t" + lad[1][1]
+		lines.append(row)
 	if ext:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
@@ -1635,7 +1649,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}
-	return "\n".join(lines)
+	return "\n".join(lines).replace("\t", "   ")
 
 
 ## Strafe uses the two keys right of left Shift: Y/X on German keyboards,
@@ -2177,7 +2191,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		for i in ship.types.size():
 			if ship.seat_of[i] == seat and ship.types[i] == "aperture":
 				dps = maxf(dps, ShipSystems.array_dps(ship, i))
-		var st := "OVERHEATED: crew must vent it (R)" if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
+		var st := Keybinds.fmt("OVERHEATED: crew hold {fix} at an array part to vent") if ship.array_locked else ("BURNING" if ship.array_on else "click to switch on")
 		out.append("BEAM ARRAY %d/s  heat %d%%  %s" % [roundi(dps), roundi(ship.array_heat), st])
 	if not ship.hacks.is_empty():
 		var names := []
