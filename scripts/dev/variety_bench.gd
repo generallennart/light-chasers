@@ -201,7 +201,11 @@ func _run() -> void:
 	var open_local := Vector3.ZERO
 	for k in 200:
 		var p := Vector3(cos(k * 0.7), 0, sin(k * 0.7)) * Gen.radius_of(sy) * (0.45 + (k % 7) * 0.05)
-		if not ph.mass_shadow(sy.offset + p) and not ph.mass_shadow(sy.offset + p * 0.75) and Gen.is_free(sy, p, 1200.0):
+		var clear := true
+		for f in sy.get("features", []):
+			if CloudShape.is_cloud(f) and p.distance_to(f.pos) < float(f.radius) + 9000.0:
+				clear = false   # the cruise must not run into a cloud
+		if clear and not ph.mass_shadow(sy.offset + p) and not ph.mass_shadow(sy.offset + p * 0.75) and Gen.is_free(sy, p, 1200.0):
 			open_local = p
 			break
 	if open_local == Vector3.ZERO:

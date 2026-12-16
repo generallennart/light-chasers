@@ -742,6 +742,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			var rr := RandomNumberGenerator.new()
 			rr.seed = hash([str(s.name), "region"])
 			_add_feature(s, rr, "dust" if rr.randf() < 0.5 else "nebula_emission", settings, reach)
+	# Vision (step 1d): the big clouds read from the gates (a quarter of the
+	# screen or more): biggest beside the first gate, next beside the second.
+	if s.type in BELT_TYPES and not s.has("tangle"):
+		_clouds_by_gates(s, unturn, reach)
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
 	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
@@ -870,6 +874,52 @@ static func _planet_extras(s: Dictionary, rng: RandomNumberGenerator, i: int) ->
 		if mp.length() < PLANET_MAX_R * _k(s) and is_free(s, mp, mr + 400.0):
 			s.planets.append([mp, mr, rng.randi(), "moon"])
 			s.keep.append([mp, mr * 1.25 + 150.0])
+
+
+## Turns the biggest clouds to sit beside the gates, about 2.2 radii in from
+## each and ~25 deg off the line to the star, so a pilot arriving sees one
+## big (vision: >= a quarter of the screen). Positions only; sizes unchanged.
+static func _clouds_by_gates(s: Dictionary, unturn: Basis, reach: float) -> void:
+	var clouds: Array = s.features.filter(func(f): return str(f.kind) in ["nebula_emission", "nebula_dark", "nebula_ion", "dust"])
+	clouds.sort_custom(func(a, b): return float(a.radius) > float(b.radius))
+	var gates: Array = []
+	for to in s.get("links", []):
+		if s.get("jumps", {}).has(to):
+			gates.append(unturn * (s.jumps[to] as Vector3))
+	var placed: Array = []
+	var lo := maxf(reach, inner_orbit(s) * 0.6)
+	var hi := radius_of(s) * 0.85
+	for i in mini(clouds.size(), gates.size()):
+		var f: Dictionary = clouds[i]
+		var r: float = f.radius
+		var g: Vector3 = gates[i]
+		var gf := Vector3(g.x, 0.0, g.z)
+		var in_dir := -gf.normalized()
+		var done := false
+		for lk in [2.2, 2.5, 1.9, 2.8]:
+			for ang in [0.45, -0.45, 0.6, -0.6, 0.32, -0.32]:
+				var np: Vector3 = gf + in_dir.rotated(Vector3.UP, ang) * r * lk
+				np.y = (f.pos as Vector3).y
+				var d := np.length()
+				if d < lo + r * 0.6 or d > hi:
+					continue
+				var ok := is_free(s, np, 0.0)
+				for gg in gates:
+					if np.distance_to(gg) < r + 3000.0:
+						ok = false
+				for o in clouds:
+					if o != f and np.distance_to(o.pos) < (r + float(o.radius)) * 0.8:
+						ok = false
+				for o in s.features:
+					if o != f and not o in clouds and o.has("pos") and float(o.get("radius", 0.0)) > 1000.0 and str(o.kind) != "belt" and np.distance_to(o.pos) < (r + float(o.radius)) * 0.7:
+						ok = false
+				if ok:
+					f.pos = np
+					placed.append(f)
+					done = true
+					break
+			if done:
+				break
 
 
 static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String, settings: Dictionary, reach: float) -> void:
