@@ -520,14 +520,20 @@ func _lock_target() -> void:
 
 
 ## Every settings change is announced to every player.
+var _notice_tw: Tween
+
 func _show_notice(text: String) -> void:
 	if _notice == null:
 		return
 	_notice.text = Keybinds.fmt(text)
 	_notice.modulate.a = 1.0
-	var tw := create_tween()
-	tw.tween_interval(4.0)
-	tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
+	# A new notice restarts the fade: the last one's tween would otherwise
+	# fade this one out early (a Core notice 4 s after a devourer's vanished).
+	if _notice_tw and _notice_tw.is_valid():
+		_notice_tw.kill()
+	_notice_tw = create_tween()
+	_notice_tw.tween_interval(4.0)
+	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
 func my() -> Dictionary:

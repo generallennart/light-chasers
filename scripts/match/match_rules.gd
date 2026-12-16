@@ -761,7 +761,10 @@ func _step_core_safety(delta: float) -> void:
 		var was: String = c.state
 		var moved := _core_keep_safe(t)
 		if moved != "":
-			_announce_all("CORE", "%s Core %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""])
+			var text := "%s Core %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
+			# A devourer's own "nothing is left" notice lands in the same
+			# moment and would cover this one: say it a few seconds later.
+			get_tree().create_timer(4.0).timeout.connect(func(): _announce_all("CORE", text))
 
 
 func _try_pickup(t: int) -> void:
@@ -2035,6 +2038,80 @@ func run_core_test() -> void:
 		return fail.call("the expelled Core landed badly (%s)" % w)
 	print("core: devourer sealed %s; the Core went to %s (%d m from its centre), safe" % [dsy.name, galaxy.system(int(c.sys)).name, roundi((c.pos - galaxy.system(int(c.sys)).offset).length())])
 	print("CORE TEST PASSED")
+	get_tree().quit(0)
+
+
+## --core-clip (with --write-movie, xvfb, the player's own view): the
+## devourer case for vision. Staging, said in the clip: your ship is held in
+## place and kept alive, and the devourer's clock is wound so it finishes
+## its meal 20 s in (then the system is a lone hole: no entry). Run with --system-pick=blackhole,devourer.
+func run_core_clip() -> void:
+	await get_tree().create_timer(3.0).timeout
+	var dev := -1
+	for sy in galaxy.data.systems:
+		if sy.has("devour_at"):
+			dev = sy.id
+			break
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var ship = arena.ships.get(me.get("ship", 0))
+	if dev < 0 or ship == null:
+		print("CORE CLIP: no devourer or no ship")
+		get_tree().quit(1)
+		return
+	var sy: Dictionary = galaxy.system(dev)
+	var reach: float = galaxy.phenomena.jump_reach(sy)
+	var centre: Vector3 = galaxy.to_world(dev, Vector3.ZERO)
+	var dir := Vector3(1, 0, 0.25).normalized()
+	var c: Dictionary = cores[1]
+	c.state = "carried"
+	c.sys = dev
+	_drop_core(1, centre + dir * reach * 0.55 + Vector3(0, 400, 0), "lost near the devourer (clip)")
+	var hold_at: Vector3 = centre + dir * reach * 1.25 + Vector3(0, 900, 0)
+	galaxy.place(ship, dev, hold_at)
+	ship.look_at(c.pos, Vector3.UP)
+	sy["devour_at"] = clock + 20.0
+	var cl := CanvasLayer.new()
+	cl.layer = 100
+	var vs: Vector2 = get_viewport().get_visible_rect().size
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.7)
+	bg.position = Vector2(0, vs.y - 70)
+	bg.size = Vector2(vs.x, 70)
+	cl.add_child(bg)
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.position = Vector2(20, vs.y - 64)
+	cl.add_child(lbl)
+	add_child(cl)
+	var hold := func():
+		ship.set_meta("test_helm", {})
+		ship.velocity = Vector3.ZERO
+		for i in ship.hp.size():
+			if not ship.ghost[i] and ship.hp[i] > 0.0 and ship.hp[i] < ship.max_hp[i]:
+				ship.set_module_hp(i, ship.max_hp[i])
+	var t := 0.0
+	var moved_at := -1.0
+	while t < 60.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		if moved_at < 0.0 or t - moved_at <= 8.0:
+			ship.global_position = hold_at
+			hold.call()
+			var hr: float = float(GalaxyGen.star_of(sy).kill) * galaxy.phenomena.hole_growth(sy)
+			lbl.text = "Staged: your ship is held here and kept alive; the devourer's clock is wound so it finishes its meal in %d s.\nThen %s is a lone black hole nobody can enter: the %s Core (%d m from the hole) is pushed out to the nearest system." % [
+				maxi(0, ceili(float(sy.devour_at) - clock)), sy.name, Clarity.TEAM_NAMES[1], roundi((c.pos - centre).length())] if int(c.sys) == dev else "Staged: your ship is held here and kept alive.\n%s is a lone black hole now; the %s Core was pushed out into %s (see the notice and the marker)." % [sy.name, Clarity.TEAM_NAMES[1], galaxy.system(int(c.sys)).name]
+			if int(c.sys) != dev and moved_at < 0.0:
+				moved_at = t
+		elif t - moved_at > 8.0 and galaxy.ship_system(ship) != int(c.sys):
+			var to: int = int(c.sys)
+			galaxy.place(ship, to, c.pos + Vector3(700, 250, 300))
+			ship.look_at(c.pos, Vector3.UP)
+			lbl.text = "Staged jump to %s: the Core lies here, safe, and every team was told where it went." % galaxy.system(to).name
+		elif t - moved_at > 8.0:
+			hold.call()
+			if t - moved_at > 18.0:
+				break
+	print("CORE CLIP done at %.0f s (Core moved at %.0f s)" % [t, moved_at])
 	get_tree().quit(0)
 
 

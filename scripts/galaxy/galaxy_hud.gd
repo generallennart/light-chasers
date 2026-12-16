@@ -120,7 +120,16 @@ func _draw_goals(vs: Vector2) -> void:
 		_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text, 22, g0.col)
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
-		_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
+		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
+		var there: int = int(g0.get("sys", -1))
+		if there >= 0 and here >= 0 and there != here:
+			# In another system: point to the gate that leads there instead
+			# (its position here means nothing in this system).
+			var path: Array = galaxy.route(here, there)
+			if not path.is_empty():
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [g0.kind.to_upper(), galaxy.system(path[0]).name], g0.col)
+		else:
+			_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
