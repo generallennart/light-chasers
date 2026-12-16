@@ -420,7 +420,9 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		if p.size() >= 5:
 			_planet_nodes.append([pl, s.id, s.planets.find(p)])
 		if p[3] == "gas":
-			root.add_child(PhenomenaArt.label("GAS GIANT · crushing deep inside", p[0] + Vector3(0, float(p[1]) * 1.3, 0), Color(0.85, 0.8, 0.7)))
+			var gl := PhenomenaArt.label("GAS GIANT · crushing deep inside", p[0] + Vector3(0, float(p[1]) * 1.3, 0), Color(0.85, 0.8, 0.7))
+			gl.set_meta("body_local", p[0])   # the leader dot sits on the world
+			root.add_child(gl)
 	# Features: nebulae, storms, comets, strings, plates...
 	for fi in s.features.size():
 		var f: Dictionary = s.features[fi]
@@ -459,6 +461,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		lbl.no_depth_test = true
 		lbl.modulate = Color("9fd8ff")
 		lbl.position = jp + Vector3(0, 110, 0)
+		lbl.set_meta("body_local", jp)
 		root.add_child(lbl)
 		if s.has("devour_at"):
 			_gate_nodes.append([gate, lbl, jp, s.id, -1.0])
@@ -1512,6 +1515,25 @@ func _draw_flat_labels() -> void:
 		var fs: int = it[3]
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
+		var box := Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3))
+		if it[4] != null and box.grow(4.0).has_point(it[4]):
+			# The thing sits right under its label: lift the label clear of it.
+			var lift: float = box.end.y + 10.0 - (it[4] as Vector2).y
+			at.y -= lift
+			box.position.y -= lift
+		# Tie to the thing it names (vision): a dot on it, a thin leader to
+		# the label when they sit apart. Far things get the dot as their mark.
+		var bp = it[4]
+		if bp != null:
+			var b2: Vector2 = bp
+			var tip := Vector2(clampf(b2.x, box.position.x, box.end.x), box.end.y if b2.y > box.end.y else box.position.y)
+			if b2.distance_to(tip) > 10.0 and not box.has_point(b2):
+				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
+				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
+			_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
+			_flat_ctl.draw_circle(b2, 2.8, it[2])
+		# Dark backing: readable on a white-hot star disc (HEAT BAND).
+		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.55))
 		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
 		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
 func _declutter_labels() -> void:
@@ -1562,7 +1584,13 @@ func _declutter_labels() -> void:
 		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
 		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
 		var h: float = fnt.get_height(l.font_size) * sc + 6.0
-		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc))])
+		# What it names: the parent node (feature, star) or an explicit spot.
+		var par: Node3D = l.get_parent() as Node3D
+		var body: Vector3 = par.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and par else (par.global_position if par and par != _roots[view_system] else l.global_position)
+		var bp = null
+		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
+			bp = split._project(0, body) if split else cam.unproject_position(body)
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
 	var flat: Array = []
@@ -1584,7 +1612,7 @@ func _declutter_labels() -> void:
 		if not clash:
 			kept.append(r)
 			var lc: Color = it[1].modulate
-			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22)])
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5]])
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()

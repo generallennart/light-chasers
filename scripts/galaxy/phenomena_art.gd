@@ -189,9 +189,14 @@ static func centre(s: Dictionary) -> Node3D:
 		root.add_child(sp)
 	if st.kind == "star":
 		# Under the star (the heat band's label sits above): what it does.
-		root.add_child(label("STAR · burns close, kills on touch", Vector3(0, -maxf(float(st.r), float(st.kill)) * 1.15, 0), Color(1.0, 0.85, 0.6)))
+		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
+		stl.set_meta("no_leader", true)   # sits on the disc it names
+		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
+		root.add_child(stl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
-		root.add_child(label("HEAT BAND · burns you, can be harvested", Vector3(0, st.heat * 0.6, 0), Color(1.0, 0.75, 0.45)))
+		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * 1.5), 0), Color(1.0, 0.75, 0.45))
+		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
+		root.add_child(hbl)
 	return root
 
 
