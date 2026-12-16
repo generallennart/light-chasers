@@ -1272,7 +1272,7 @@ func _arrival_free(p: Vector3, inward: Vector3, r: float, sys := -1) -> bool:
 				return false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if is_instance_valid(o) and o.alive and o.global_position.distance_to(p) < o.radius + r + ARRIVE_CLEAR:
+		if is_instance_valid(o) and o.alive and (sys < 0 or int(o.system) == sys) and o.global_position.distance_to(p) < o.radius + r + ARRIVE_CLEAR:
 			return false
 	return true
 
