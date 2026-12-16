@@ -195,7 +195,7 @@ func _trade_test() -> void:
 			_ids.ship = arena.spawn_design(0, "Gleaner", st.pos + Vector3(60, 0, 0), 0.0)
 			s = arena.ships[_ids.ship]
 		_ids.ship = s.ship_id
-		s.global_position = st.pos + Vector3(60, 0, 0)
+		arena.galaxy.place(s, int(st.sys), st.pos + Vector3(60, 0, 0))   # space-local: move with the system id
 		s.velocity = Vector3.ZERO
 		econ.clear_materials(s)
 		Storage.current.put(s, "ferrite", 40)

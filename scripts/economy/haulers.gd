@@ -108,7 +108,9 @@ func navigate(s: Node) -> void:
 	var g = arena.galaxy
 	var here: int = g.ship_system(s)
 	var dest: Vector3 = t.dest
-	var there: int = g.system_of(dest)
+	var there: int = int(t.get("sys", -1))
+	if there < 0:
+		there = g.system_of(dest)   # stage-A fallback for trips without sys
 	if here != there:
 		var path: Array = g.route(here, there)
 		if path.is_empty():

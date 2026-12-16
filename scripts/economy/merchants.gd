@@ -81,8 +81,9 @@ func add_scrip(team: int, n: float) -> void:
 
 ## The station a ship is docked at, or -1.
 func docked(ship: Node) -> int:
+	var sys: int = econ.sys_of(ship)
 	for k in stations.size():
-		if ship.global_position.distance_to(stations[k].pos) <= DOCK_RANGE:
+		if Economy.same_sys(sys, int(stations[k].sys)) and ship.global_position.distance_to(stations[k].pos) <= DOCK_RANGE:
 			return k
 	return -1
 
@@ -322,7 +323,7 @@ func on_pirate_killed(p: Node) -> void:
 	var best_d := BOUNTY_RANGE
 	for id in econ.arena.ships:
 		var s = econ.arena.ships[id]
-		if s.alive and s.team != p.team and s.team < 8 and not econ.is_base(s):
+		if s.alive and s.team != p.team and s.team < 8 and not econ.is_base(s) and Economy.same_sys(sys, econ.sys_of(s)):
 			var d: float = s.global_position.distance_to(p.global_position)
 			if d < best_d:
 				best_d = d
