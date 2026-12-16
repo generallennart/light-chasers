@@ -3657,6 +3657,7 @@ func _run_smoke_test() -> void:
 ##               Ranger is shot by the boarder Rook, who then takes it.
 ##   fail        taker, but Kade comes back aboard 6 s into the take.
 ##   fail-owner  owners' side of the same.
+##   pirate      a drone-crewed (team 4) ship: shoot its drones, take it.
 func _dev_capture_clip(me: int, mode: String) -> void:
 	var en: Node = null
 	for id in _sorted_ship_ids():
@@ -3667,6 +3668,26 @@ func _dev_capture_clip(me: int, mode: String) -> void:
 		push_warning("--shot-capture: no enemy ship")
 		return
 	en.velocity = Vector3.ZERO
+	if mode == "pirate":
+		# Pirate-style: the ship is crewed by drones only (team 4 always has
+		# bots); you stand in its cockpit, shoot every drone, then take it.
+		_ship_team.rpc(en.ship_id, 4)
+		var ht4 := Interior.seat_tile(en, "helm")
+		var helm4 := Interior.open_spot(en, ht4, Interior.tile_center(ht4))
+		_put_on_foot(me, en.ship_id, Interior.tile_center(Interior.nearest_walkable(en, ht4 + Vector3i(0, 0, 2))))
+		_sync_crew.rpc(crew)
+		var gap4 := Defs.PISTOL_COOLDOWN + 0.15
+		for k in 12:
+			get_tree().create_timer(5.0 + k * gap4).timeout.connect(func():
+				var left := drone_seats(en)
+				if not left.is_empty():
+					_pistol_cd.erase(me)
+					shoot_drone(en.ship_id, str(left[0])))
+		get_tree().create_timer(5.0 + 12 * gap4 + 1.0).timeout.connect(func():
+			_put_on_foot(me, en.ship_id, helm4)
+			_sync_crew.rpc(crew))
+		get_tree().create_timer(5.0 + 12 * gap4 + 1.5).timeout.connect(func(): request_sit())
+		return
 	var owner_side := mode.begins_with("owner") or mode == "fail-owner"
 	var my_team: int = crew[me].team
 	var foe_team: int = en.team
