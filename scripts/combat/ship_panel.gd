@@ -136,6 +136,10 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
+	if not show_target and controller and _ship.team != int(controller.my().get("team", -1)):
+		# Boarding: the ship you walk in is not yours (crew r1 clip).
+		title = ("ABANDONED SHIP  " if _ship.team == Finds.TEAM else "ENEMY SHIP  ") + _ship.display_name()
+		title_col = Color("ffd740")
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var dk := deck_words()
 	if dk != "":

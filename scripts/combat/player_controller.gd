@@ -1628,17 +1628,19 @@ func _walk_hud(ship: Node, target: int) -> String:
 	else:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
 		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
+			# R breaks the door first (arena.work order), so it is the only R line.
+			lines = lines.filter(func(l): return not str(l).begins_with("Hold {fix}: sabotage"))
 			lines.append("Hold {fix}: BREAK THIS DOOR")
 		var est: String = arena.nearest_free_seat(ship, _walk_pos)
 		if est == "helm" and ship.team != Finds.TEAM:
 			# Capture route B (vision wording): the cockpit of an enemy ship.
 			var cap = me.get("capture")
 			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
-				lines.append("TAKING THE SHIP · stay at the cockpit")
+				lines.append("TAKING THE SHIP: stay at the %s" % Clarity.brain_word(ship))
 			elif arena.crew_aboard_of(ship) > 0:
-				lines.append("COCKPIT · its crew is still aboard: kill them to take it")
+				lines.append("ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(ship))
 			else:
-				lines.append("{man}: take this ship (COCKPIT)")
+				lines.append("{man}: take this ship (%s)" % Clarity.brain_word(ship))
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone
 			# newcomer must manage the whole chain).
