@@ -2280,7 +2280,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "") ->
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
 		"sys": ship.system}
-	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module)
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module, int(ship.system))
 
 
 ## A shot that belongs to nobody (team -1): meteor-field rocks. Hits any
@@ -2293,7 +2293,7 @@ func fire_hazard(weapon: String, pos: Vector3, vel: Vector3, aim_ship := 0, sys 
 		"owner": 0, "seat": "", "life": w.range / Clarity.speed(w), "hp": w.get("hp", 0.0),
 		"target": 0, "module": -1, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
 		"sys": sys if sys >= 0 or galaxy == null else galaxy.system_of(pos)}
-	_spawn_proj_visual.rpc(id, weapon, pos, vel, 0, 0, -1, "", -1)
+	_spawn_proj_visual.rpc(id, weapon, pos, vel, 0, 0, -1, "", -1, int(_projectiles[id].sys))
 
 
 func _nearest_enemy(team: int, pos: Vector3) -> int:
@@ -2315,8 +2315,8 @@ func _nearest_enemy(team: int, pos: Vector3) -> int:
 var strange_clouds: Array = []
 
 
-func add_strange_cloud(at: Vector3) -> void:
-	strange_clouds.append({"pos": at, "until": _time + Defs.STRANGE_CLOUD_TIME})
+func add_strange_cloud(at: Vector3, sys := -1) -> void:
+	strange_clouds.append({"pos": at, "until": _time + Defs.STRANGE_CLOUD_TIME, "sys": sys})
 	_strange_cloud_fx.rpc(at, Defs.STRANGE_CLOUD_RADIUS, Defs.STRANGE_CLOUD_TIME)
 
 
@@ -2330,7 +2330,7 @@ func _step_strange_clouds(delta: float) -> void:
 			continue
 		for id in ships:
 			var s = ships[id]
-			if not s.alive or s.global_position.distance_to(c.pos) > Defs.STRANGE_CLOUD_RADIUS:
+			if not s.alive or not _shot_in(c, s) or s.global_position.distance_to(c.pos) > Defs.STRANGE_CLOUD_RADIUS:
 				continue
 			if ph and ph.has_method("_strangelets"):
 				ph._strangelets(s, c.pos, 1.0, delta)
@@ -2392,6 +2392,8 @@ func _step_projectiles(delta: float) -> void:
 		var p: Dictionary = _projectiles[id]
 		var w: Dictionary = Defs.WEAPONS[p.weapon]
 		_home(p, w, delta)
+		if galaxy and w.has("homing"):
+			_missile_cross(id, p, w)
 		var from: Vector3 = p.pos
 		var to: Vector3 = from + p.vel * delta
 		if galaxy and galaxy.phenomena:
@@ -2407,7 +2409,7 @@ func _step_projectiles(delta: float) -> void:
 		var hit := false
 		# Track how close it came to what it was aimed at, to show a MISS there.
 		var aimed = ships.get(p.aim_ship)
-		if aimed and aimed.alive:
+		if aimed and aimed.alive and _shot_in(p, aimed):
 			var ac := Geometry3D.get_closest_point_to_segment(aimed.global_position, from, to)
 			var ad := ac.distance_to(aimed.global_position)
 			if ad < p.near:
@@ -2428,7 +2430,7 @@ func _step_projectiles(delta: float) -> void:
 			var s = ships[sid]
 			# Full friendly fire (G): shots hit allies like enemies; only the
 			# ship that fired is safe (its guns cannot shoot through it).
-			if not s.alive or s.ship_id == p.owner or (s.team == p.team and not Gunnery.friendly_fire()):
+			if not s.alive or not _shot_in(p, s) or s.ship_id == p.owner or (s.team == p.team and not Gunnery.friendly_fire()):
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
@@ -2556,7 +2558,7 @@ func _shot_interactions(delta: float) -> void:
 			if dead.has(ib) or dead.has(ia):
 				continue
 			var pb: Dictionary = _projectiles[ib]
-			if pa.team == pb.team:
+			if pa.team == pb.team or int(pa.get("sys", -1)) != int(pb.get("sys", -1)):
 				continue
 			var rule := shot_meet(cls[ia], cls[ib])
 			if rule.is_empty():
@@ -2606,7 +2608,64 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if not w.has("accel") and not w.has("homing"):
 		return
 	p["age"] = float(p.get("age", 0.0)) + delta
-	p.vel = missile_step(ships.get(p.target), int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age)
+	var tgt = ships.get(p.target)
+	if tgt != null and not _shot_in(p, tgt):
+		tgt = null   # a target in another system: fly on (or cross, see _missile_cross)
+	p.vel = missile_step(tgt, int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age)
+
+
+## System-local coordinates: a shot only meets ships of its own system.
+func _shot_in(p: Dictionary, s: Node) -> bool:
+	return galaxy == null or int(p.get("sys", -1)) < 0 or int(p.get("sys", -1)) == int(s.system)
+
+
+## Cross-system missiles (G: "some cross-system"; vision must 1 of the
+## space-local stack): a homing missile whose target jumped to a linked
+## system, or that flies into a jump point, is handed over like a jump: it
+## comes out of the gate on the far side, aimed at its target, and does not
+## pop on its old timer there (cross-system snipes, G Q20).
+func _missile_cross(id: int, p: Dictionary, w: Dictionary) -> void:
+	var sys := int(p.get("sys", -1))
+	if sys < 0 or sys >= galaxy.system_count():
+		return
+	var links: Array = galaxy.system(sys).get("links", [])
+	var t = ships.get(p.target)
+	var to := -1
+	if t != null and t.alive and int(t.system) >= 0 and int(t.system) != sys and int(t.system) in links:
+		to = int(t.system)
+	elif _time >= float(p.get("cross_until", -1.0)):
+		# Just came out of a gate: no going straight back through it.
+		for l in links:
+			if p.pos.distance_to(galaxy.jump_point(sys, l)) < Defs.MISSILE_GATE_REACH:
+				to = int(l)
+				break
+	if to < 0:
+		return
+	var gate: Vector3 = galaxy.jump_point(to, sys)
+	var aim: Vector3 = galaxy.to_world(to, Vector3.ZERO) - gate
+	if t != null and t.alive and int(t.system) == to:
+		aim = t.global_position - gate
+	var dir := aim.normalized() if aim.length() > 0.01 else Vector3.FORWARD
+	p.sys = to
+	p.pos = gate + dir * Defs.MISSILE_GATE_OUT
+	p.vel = dir * maxf(p.vel.length(), Clarity.speed(w) * 0.5)
+	p.life = maxf(p.life, w.range / Clarity.speed(w))
+	p.near = INF
+	p["cross_until"] = _time + Defs.MISSILE_GATE_COOL
+	log_event("missile_cross", {"weapon": p.weapon, "from": sys, "to": to})
+	_handover_proj_visual.rpc(id, p.pos, p.vel, to)
+
+
+## Every peer: a missile moved to another system (it left through a gate).
+@rpc("authority", "call_local", "reliable")
+func _handover_proj_visual(id: int, pos: Vector3, vel: Vector3, sys: int) -> void:
+	var m = _proj_nodes.get(id)
+	if m == null:
+		return
+	m.position = pos
+	m.set_meta("lp", pos)
+	m.set_meta("vel", vel)
+	m.set_meta("sys", sys)
 
 
 ## One step of Cosmoteer-style missile flight, the same on host and peers:
@@ -2659,14 +2718,14 @@ func point_defense(ship: Node, module: int) -> float:
 	var at := Vector3.ZERO
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
-		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0:
+		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0 and _shot_in(p, ship):
 			var dd := origin.distance_to(p.pos)
 			if dd < rng and dd < best:
 				best = dd
 				at = p.pos
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
-		if pod.team != ship.team:
+		if pod.team != ship.team and _shot_in(pod, ship):
 			var dd := origin.distance_to(pod.pos)
 			if dd < rng and dd < best:
 				best = dd
@@ -2675,7 +2734,7 @@ func point_defense(ship: Node, module: int) -> float:
 	var suit := -1
 	for peer in (evas if Eva.PD_HITS_SUITS else {}):
 		var ev: Dictionary = evas[peer]
-		if ev.team != ship.team:
+		if ev.team != ship.team and _shot_in(ev, ship):
 			var dd := origin.distance_to(ev.pos)
 			if dd < rng and dd < best:
 				best = dd
@@ -2686,13 +2745,13 @@ func point_defense(ship: Node, module: int) -> float:
 	var reach := maxf(burst, 0.5)
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
-		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0 and p.pos.distance_to(at) <= reach:
+		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0 and _shot_in(p, ship) and p.pos.distance_to(at) <= reach:
 			p.hp -= dmg
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
-		if pod.team != ship.team and pod.pos.distance_to(at) <= reach:
+		if pod.team != ship.team and _shot_in(pod, ship) and pod.pos.distance_to(at) <= reach:
 			pod.hp -= dmg
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
@@ -2704,7 +2763,7 @@ func point_defense(ship: Node, module: int) -> float:
 # --- Visual effects (all peers) ---------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1) -> void:
+func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1, sys := -1) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -2721,6 +2780,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("weapon", weapon)
 	m.set_meta("target", target)
 	m.set_meta("module", module)
+	m.set_meta("sys", sys)
 	m.set_meta("owner", owner)
 	m.set_meta("rel", rel)
 	m.set_meta("col", col)
@@ -2781,7 +2841,10 @@ func _step_projectile_visuals(delta: float) -> void:
 			if w.has("homing") or w.has("accel"):
 				var age: float = float(m.get_meta("age", 0.0)) + delta
 				m.set_meta("age", age)
-				vel = missile_step(ships.get(m.get_meta("target")), int(m.get_meta("module", -1)), lp, vel, w, delta, age)
+				var vt = ships.get(m.get_meta("target"))
+				if vt != null and galaxy and int(m.get_meta("sys", -1)) >= 0 and int(vt.system) != int(m.get_meta("sys", -1)):
+					vt = null   # its target is in another system: fly on
+				vel = missile_step(vt, int(m.get_meta("module", -1)), lp, vel, w, delta, age)
 				m.set_meta("vel", vel)
 			var nxt: Vector3 = lp + vel * delta
 			if galaxy and galaxy.phenomena:

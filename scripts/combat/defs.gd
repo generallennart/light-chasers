@@ -418,6 +418,11 @@ const FIGHT_MEMORY := 8.0
 ## Cruise can't be started inside a fight (vision 2026-12-16, provisional;
 ## settle with galaxy + controls). Running cruise continues while held.
 const CRUISE_FIGHT_LOCK := true
+## Cross-system missiles (space-local): a homing missile this close to a
+## jump point goes through it; it comes out this far past the far gate.
+const MISSILE_GATE_REACH := 120.0
+const MISSILE_GATE_OUT := 40.0
+const MISSILE_GATE_COOL := 3.0   # s after a crossing before a gate can take it again
 const HOOK_TEAR_RATE := 0.4
 const HOOK_TEAR_DAMAGE := 60.0
 const HOOK_TEAR_LAUNCHER_DAMAGE := 40.0

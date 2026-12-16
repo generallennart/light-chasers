@@ -51,6 +51,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)
+	if target != null and not arena.same_system(ship, target):
+		target = null
 	if target != null and arena.get("galaxy") and target.global_position.distance_to(ship.global_position) > NOTICE_RANGE * 1.3:
 		target = null
 	if target == null or not target.alive or target.team == ship.team:
@@ -238,7 +240,7 @@ static func _target(ship: Node, arena: Node):
 	var best_d := INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and not s.stowed:
+		if s.team != ship.team and s.alive and not s.stowed and arena.same_system(s, ship):
 			# NPC haulers are fair game for pirates only; team bots leave
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
@@ -316,7 +318,7 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 		var best_d := 2000.0
 		for id in arena.ships:
 			var a = arena.ships[id]
-			if a == ship or not a.alive or a.team != ship.team:
+			if a == ship or not a.alive or a.team != ship.team or not arena.same_system(a, ship):
 				continue
 			var rel: Vector3 = a.global_position - ship.global_position
 			if rel.length() < best_d and rel.normalized().dot(to.normalized()) < 0.3:

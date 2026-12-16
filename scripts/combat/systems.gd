@@ -241,7 +241,7 @@ static func strange_erase(arena: Node, s: Node, at: Vector3) -> void:
 	s.set_meta("erased", true)
 	s.set_meta("last_harm", "a strange warhead")
 	arena.log_event("strange_erased", {"ship": s.display_name(), "team": s.team})
-	arena.add_strange_cloud(at)
+	arena.add_strange_cloud(at, int(s.system))
 	s._strange_erase.rpc()
 	s._check_destroyed(arena)
 
@@ -356,7 +356,7 @@ static func hack_pulse(owner: Node, arena: Node) -> bool:
 	var any := false
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == owner.team or not s.alive or s.hacks.is_empty():
+		if s.team == owner.team or not s.alive or s.hacks.is_empty() or not arena.same_system(s, owner):
 			continue
 		var h: Dictionary = s.hacks.duplicate()
 		for k in h:
@@ -381,7 +381,7 @@ static func _step_hacks(s: Node, delta: float, arena: Node) -> void:
 		h[k][6] = maxf(0.0, h[k][6] - delta)
 		var m: int = h[k][3]
 		var owner = arena.ships.get(h[k][4])
-		if s.hp[m] <= 0.0 or owner == null or not owner.alive or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
+		if s.hp[m] <= 0.0 or owner == null or not owner.alive or not arena.same_system(s, owner) or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
 			h.erase(k)
 	s.hacks = h
 
@@ -462,7 +462,7 @@ static func _first_ship_on_ray(s: Node, from: Vector3, dir: Vector3, length: flo
 	var best_p := Vector3.ZERO
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == s or not o.alive:
+		if o == s or not o.alive or not arena.same_system(s, o):
 			continue
 		var to: Vector3 = o.global_position - from
 		var t: float = to.dot(dir)
@@ -601,7 +601,10 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
 	var end: Vector3 = muzzle + dir * w.range
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
-	for rk in arena.rocks:
+	for rki in arena.rocks.size():
+		if not rock_in_system(arena, rki, s):
+			continue
+		var rk: Array = arena.rocks[rki]
 		var c := Geometry3D.get_closest_point_to_segment(rk[0], muzzle, end)
 		if c.distance_to(rk[0]) <= rk[1] and (hit.is_empty() or muzzle.distance_to(c) < muzzle.distance_to(hit[1])):
 			hit = []
@@ -652,6 +655,14 @@ static func array_explode(s: Node, i: int, arena: Node) -> void:
 				s._hurt(k, Defs.ARRAY_BLAST_DAMAGE, arena)
 
 
+## Whether rock k is in ship s's system (system-local coordinates: every
+## system sits at the origin, so a rock of another system shares positions).
+static func rock_in_system(arena: Node, k: int, s: Node) -> bool:
+	if arena.get("galaxy") == null or k >= arena.rock_info.size():
+		return true
+	return int(arena.rock_info[k].get("system", -1)) in [-1, int(s.system)]
+
+
 # --- Tractor beam -----------------------------------------------------------------------
 
 static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> bool:
@@ -665,7 +676,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	# A small rock in the beam's way (forgiving 8 m beam).
 	for k in arena.rocks.size():
 		var rk: Array = arena.rocks[k]
-		if rk[1] > Defs.TRACTOR_ROCK_MAX:
+		if rk[1] > Defs.TRACTOR_ROCK_MAX or not rock_in_system(arena, k, s):
 			continue
 		var t: float = (rk[0] - muzzle).dot(dir)
 		if t < 0.0 or t > w.range:
@@ -677,7 +688,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	if best == "":
 		# Fall back to the declared target if it is in range.
 		var tgt = arena.ships.get(s.target_id)
-		if tgt and tgt.alive and tgt.global_position.distance_to(muzzle) <= w.range:
+		if tgt and tgt.alive and arena.same_system(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
 			best = "ship:%d" % tgt.ship_id
 	if best == "":
 		_label_to_crew(arena, s, "TRACTOR: nothing in reach (%d m)" % int(w.range))
@@ -697,7 +708,7 @@ static func _tractor_end(s: Node, arena: Node) -> Array:
 	var k := int(parts[1])
 	if parts[0] == "ship":
 		var o = arena.ships.get(k)
-		if o == null or not o.alive:
+		if o == null or not o.alive or not arena.same_system(s, o):
 			return []
 		return [o.global_position, float(o.types.size()), o]
 	if parts[0] == "rock" and k < arena.rocks.size():
@@ -816,7 +827,7 @@ static func hook_target(s: Node, arena: Node):
 	if parts.size() != 3:
 		return null
 	var o = arena.ships.get(int(parts[1]))
-	return o if o and o.alive else null
+	return o if o and o.alive and arena.same_system(s, o) else null
 
 
 static func hook_part(s: Node) -> int:
@@ -879,7 +890,7 @@ static func in_fight(s: Node, arena: Node) -> bool:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if o.alive and fight_foe(s, o) and arena.same_system(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
 			return true
 	return false
 
@@ -924,7 +935,7 @@ static func held_by(ship: Node, arena: Node) -> String:
 	var key := "ship:%d" % ship.ship_id
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == ship or not o.alive:
+		if o == ship or not o.alive or not arena.same_system(o, ship):
 			continue
 		if o.tractor_on == key:
 			return "a tractor beam holds the ship"
@@ -1023,7 +1034,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
+		if not o.alive or not arena.same_system(s, o) or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
 			continue
 		var local: Vector3 = (o.global_transform.affine_inverse() * center) / o.CELL
 		for k in o.cells.size():
@@ -1066,6 +1077,8 @@ static func collide_ships(arena: Node) -> void:
 
 
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
+	if not arena.same_system(a, b):
+		return
 	var d: float = a.global_position.distance_to(b.global_position)
 	if d > a.radius + b.radius:
 		return
@@ -1172,12 +1185,11 @@ const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
 
 
 static func _cruise_hazards(s: Node, arena: Node) -> void:
-	if not arena.has_method("keep_out"):
-		return
-	var zones: Array = arena.keep_out(s.global_position)
-	var ph = arena.galaxy
+	var ph = arena.get("galaxy")
 	if ph == null:
 		return
+	# The ship's own system (space-local: positions alone no longer say which).
+	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
 	var dt: float = s.get_physics_process_delta_time()
 	var spd: float = s.velocity.length()
 	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius)

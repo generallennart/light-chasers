@@ -21,7 +21,12 @@ const W_DESIGNS := {
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES
 	await _frames(3)
-	await _run()
+	if arena.galaxy != null:
+		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
+		# system-local cases only (space-local guard "missile_cross").
+		await _galaxy_cases()
+	else:
+		await _run()
 	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	for f in fails:
 		print("  FAIL: ", f)
@@ -634,3 +639,76 @@ func _boost_checks() -> void:
 	b.alive = false
 	arena.ships.erase(bid)
 	b.queue_free()
+
+
+## Space-local guards (needs a galaxy): shots stay in their system, and a
+## missile whose target jumped follows it through the gate ("missile_cross").
+func _galaxy_cases() -> void:
+	var g = arena.galaxy
+	await _frames(20)
+	var a := 0
+	var links: Array = g.system(a).get("links", [])
+	_check(not links.is_empty(), "system 0 has a link")
+	if links.is_empty():
+		return
+	var b: int = int(links[0])
+	var gate: Vector3 = g.jump_point(a, b)
+	var inward: Vector3 = (g.to_world(a, Vector3.ZERO) - gate).normalized()
+	var tpos: Vector3 = gate + inward * 300.0 + Vector3(0, 60, 0)
+	var spos: Vector3 = tpos + inward * 250.0
+	var shooter := _spawn(0, "Ranger", spos, 0.0)
+	var target := _spawn(1, "Ranger", tpos, 0.0)
+	await _frames(3)
+	g.place(shooter, a, spos)
+	g.place(target, a, tpos)
+	shooter.look_at(tpos, Vector3.UP)
+	shooter.target_id = target.ship_id
+	shooter.target_module = -1
+	var hp0 := _hp(target)
+	# A ship of another system never counts: same_system, fight test, lock.
+	var other := _spawn(1, "Ranger", spos + Vector3(30, 0, 0), 0.0)
+	await _frames(2)
+	g.place(other, b, spos + Vector3(30, 0, 0))
+	_check(not arena.same_system(shooter, other), "ships in two systems are not in the same system")
+	other.alive = false
+	arena.ships.erase(other.ship_id)
+	other.queue_free()
+	# Fire a homing missile, then the target jumps away.
+	var dir: Vector3 = (tpos - spos).normalized()
+	var before: Array = arena._projectiles.keys()
+	arena.fire(shooter, "rocket", spos + dir * 12.0, dir * 40.0, "")
+	var pid := -1
+	for k in arena._projectiles:
+		if not k in before:
+			pid = k
+	_check(pid >= 0 and int(arena._projectiles[pid].sys) == a, "a missile carries its system")
+	await _frames(10)
+	g.on_jump(target, b)
+	_check(int(target.system) == b, "the target jumped to system %d" % b)
+	var crossed := false
+	var hit := false
+	for n in 60 * 20:
+		await _frames(1)
+		if arena._projectiles.has(pid):
+			if int(arena._projectiles[pid].sys) == b:
+				crossed = true
+		elif crossed:
+			break
+		else:
+			break
+		if _hp(target) < hp0:
+			hit = true
+	hit = hit or _hp(target) < hp0
+	_check(crossed, "missile_cross: a missile whose target jumped follows it to its system")
+	_check(hit, "missile_cross: it can hit the target there (hp %.0f -> %.0f)" % [hp0, _hp(target)])
+	# A shot in one system never hits a ship of another at the same spot.
+	var ghost_pos: Vector3 = target.global_position + target.global_basis.z * 0.0
+	var foe := _spawn(1, "Ranger", ghost_pos + Vector3(0, 0, -200), 0.0)
+	await _frames(2)
+	g.place(foe, a, target.global_position)   # same coordinates, system a
+	var hpf := _hp(target)
+	var hpo := _hp(foe)
+	arena.fire(foe, "laser", target.global_position + Vector3(0, 0, 40), Vector3(0, 0, -400), "")
+	await _frames(30)
+	_check(_hp(target) == hpf, "a shot in system %d does not hit a ship in system %d at the same spot" % [a, b])
+	_check(_hp(foe) == hpo, "the firing ship is never hit by its own shot")
