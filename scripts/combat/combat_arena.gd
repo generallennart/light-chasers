@@ -3059,9 +3059,7 @@ func _boost_sounds() -> void:
 			continue
 		var on: bool = s.boosting
 		if on and not bool(s.get_meta("snd_boost", false)) and now - int(s.get_meta("snd_boost_ms", -10000)) > 600:
-			var p := Sfx.play("boost_burst", s.global_position, 0.0, 0.05, s)
-			if p:
-				p.max_distance = BOOST_HEAR
+			_play_near("boost_burst", s.global_position, 0.05, s)
 			s.set_meta("snd_boost_ms", now)
 		s.set_meta("snd_boost", on)
 		var rest: float = s.boost_rest if sid == mine else 0.0
@@ -3116,9 +3114,18 @@ func _hook_strain_sound(mine: int) -> void:
 ## A hook torn out (or its line snapping): one clear crack at the bite, heard near.
 func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> void:
 	if why == ShipSystems.HookFree.TORN or why == ShipSystems.HookFree.SNAPPED:
-		var p := Sfx.play("hook_tear", to, 0.0, 0.05)
-		if p:
-			p.max_distance = BOOST_HEAR
+		_play_near("hook_tear", to, 0.05, null)
+
+
+## A near-only sound (vision: quiet space): fades out over the last 30 % of
+## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
+## a max_distance gate (that clicks in and out as ships weave around the edge).
+func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
+	if d >= BOOST_HEAR:
+		return
+	Sfx.play(name, pos, linear_to_db(maxf(1.0 - smoothstep(BOOST_HEAR * 0.7, BOOST_HEAR, d), 0.001)), pitch_var, parent)
 
 
 ## Sound: a blast near your own ship comes through the hull while you walk

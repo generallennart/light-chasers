@@ -20,7 +20,7 @@ def L(rel, **kw):
     """One layer, loaded lazily (only sounds being built need their library)."""
     return lambda: _layer(rel, **kw)
 
-def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False):
+def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False, notch=()):
     """pitch < 1 = lower and longer (tape style). at = offset in the mix (s). sat = drive (dB) into a soft clip."""
     if rel not in _cache:
         _cache[rel] = load(rel)
@@ -35,6 +35,9 @@ def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=No
         y = signal.sosfilt(signal.butter(2, hp, 'hp', fs=SR, output='sos'), y)
     if lp:
         y = signal.sosfilt(signal.butter(2, lp, 'lp', fs=SR, output='sos'), y)
+    for fq in notch:   # take out a held pitch (vision: no ringing/singing metal)
+        b_, a_ = signal.iirnotch(fq, 6.0, fs=SR)
+        y = signal.filtfilt(b_, a_, y)
     if snap and len(y) > 0:   # transient first: start 4 ms before the loudest moment of the first 0.8 s
         w = int(0.004 * SR)
         k = int(np.argmax(np.abs(y[:int(0.8 * SR)])))
@@ -472,8 +475,11 @@ out("boost_ready", [[L(F("b", 791952), start=1.72, dur=0.08, hp=800, gain=-2, fo
 # ---- Hook strain (boosting against a hook; vision 2026-12-16) --------------------------------
 # Your own hull groaning under the line (metal allowed: own hull strain, like the infall layers): Sonniss sheet-metal
 # groan + an old spring creaking; the game raises level and pitch with hook_strain.
-out("hook_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=6.0, pitch=0.8, hp=60, lp=2500, **BED),
-    L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), at=0.9, dur=4.4, hp=300, lp=6000, gain=-7, fin=0.2, fout=0.6)]], loop=True, tilt=(0.5, 0.6))
+# Held pitches notched out (the groan's 59-72 Hz hum lines at pitch 0.8, the spring's 565 Hz squeal) and a deep
+# thunder rumble underneath so the load reads as noise, not a note (vision: no ringing or singing metal).
+out("hook_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=6.0, pitch=0.8, hp=110, lp=2500, gain=-3, notch=(47.0, 48.0, 55.0, 57.0), **BED),
+    L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), at=0.9, dur=4.4, hp=300, lp=6000, gain=-5, fin=0.2, fout=0.6, notch=(565.0, 1130.0, 123.0, 153.0, 2496.0, 2634.0, 5195.0)),
+    L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=6.0, hp=60, lp=900, gain=-4, **BED)]], loop=True, tilt=(0.5, 0.6))
 # The tear: a rope breaking (443833), a wire-fence snap (185927), a can tearing (35279) and a heavy metal thud (640204) - one clear crack.
 out("hook_tear", [[L(F("h", 443833), dur=0.2, pitch=p, hp=150, fout=0.05, snap=True), L(F("h", 185927), start=1.48, dur=0.6, pitch=p, hp=400, gain=-5, fout=0.3, snap=True),
     L(F("h", 35279), at=0.02, dur=0.6, pitch=p * 0.8, hp=200, gain=-5, fout=0.3, snap=True),
