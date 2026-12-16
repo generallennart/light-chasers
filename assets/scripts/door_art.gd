@@ -1,0 +1,173 @@
+class_name DoorArt
+## Doors you can see (G v0.15 "doors are hard to see"; style sheet
+## https://claude.ai/artifact/TyjUGU9YgZRMN1rKKyHM9d). A door is the
+## brightest fixed thing in a room and its state reads by SHAPE first, light
+## second, so it works in greyscale (G is colourblind):
+##   open    leaves slid into the posts, a clear gap, posts full bright
+##   closed  one solid bar with a raised centre seam, posts half bright
+##   broken  a leaf torn and bent, posts dark, hazard stripes on the floor strip
+##   hatch   (to space) heavier frame, wheel on the bar, striped floor strip
+## Never team colour (friendly-fire reads stay clean). Built along local X
+## (the doorway runs along X, you walk through along Z), floor at y = 0.
+##   var d := DoorArt.make(opening, wall_h, hatch)   # Node3D
+##   DoorArt.set_state(d, state, delta)              # 1 closed, 0 open, -1 broken
+
+const OPEN := 0
+const CLOSED := 1
+const BROKEN := -1
+
+const POST_W := 0.2       # m along the wall
+const POST_D := 0.46      # m through the wall: stands proud of both faces
+const STRIP_D := 0.35     # m: floor strip depth on each side of the doorway
+const LIGHT := Color(1.0, 0.93, 0.8)   # warm white: brightness carries state, not hue
+const LEAF_H := 1.3
+
+static var _mats := {}
+
+
+static func _mat(kind: String) -> Material:
+	if _mats.has(kind):
+		return _mats[kind]
+	var m := StandardMaterial3D.new()
+	match kind:
+		"post":
+			m.vertex_color_use_as_albedo = true
+			m.albedo_color = Color(0.36, 0.37, 0.4)
+			m.metallic = 0.4
+			m.roughness = 0.45
+		"leaf":
+			m.vertex_color_use_as_albedo = true
+			m.albedo_color = Color(0.5, 0.5, 0.48)   # rooms are lit bright: a mid-grey bar reads as a solid bar, never a white slab
+			m.metallic = 0.3
+			m.roughness = 0.5
+		"leaf_broken":
+			m.vertex_color_use_as_albedo = true
+			m.albedo_color = Color(0.22, 0.19, 0.17)
+			m.roughness = 0.8
+		"strip":
+			m.vertex_color_use_as_albedo = true
+			m.albedo_color = Color(1, 1, 1)
+			m.roughness = 0.7
+		"glow":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = LIGHT
+	_mats[kind] = m
+	return m
+
+
+static var _meshes := {}
+
+
+static func _mesh(build: Callable, key := "") -> ArrayMesh:
+	if key != "" and _meshes.has(key):
+		return _meshes[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	build.call(st)
+	st.index()
+	var m := st.commit()
+	if key != "":
+		_meshes[key] = m
+	return m
+
+
+static func _mi(mesh: Mesh, mat: Material, name: String, parent: Node3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = name
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+## One door: posts + lintel, light strips on both faces, floor strip, leaves.
+static func make(opening: float, h: float, hatch := false) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Door"
+	root.set_meta("opening", opening)
+	root.set_meta("hatch", hatch)
+	var half := opening / 2.0
+	var pw := POST_W * (1.4 if hatch else 1.0)
+	var K := "%.2f:%.2f:%s" % [opening, h, hatch]
+	# Posts and lintel: chunkier than the wall, standing proud on both sides.
+	_mi(_mesh(func(st):
+		for s in [-1, 1]:
+			InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), h / 2.0, 0), Vector3(pw, h, POST_D), 0.55, 0.45)
+			# Foot blocks: the door reads even from straight above.
+			InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), 0.06, 0), Vector3(pw + 0.08, 0.12, POST_D + 0.12), 0.6, 0.45)
+		# No lintel: the crew camera looks down into the room (FTL), a beam
+		# over the doorway would hide the door it marks.
+		, "posts:" + K), _mat("post"), "Posts", root)
+	# Light strips: a vertical bar on each post face, both rooms, plus a top
+	# cap you see from the crew camera above.
+	_mi(_mesh(func(st):
+		for s in [-1, 1]:
+			for f in [-1, 1]:
+				InteriorSkin._cube(st, Vector3(s * (half + 0.05), h * 0.5, f * (POST_D / 2.0 + 0.005)), Vector3(0.06, h * 0.78, 0.02), 1.0, 1.0, 1.0)
+			InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), h + 0.004, 0), Vector3(pw * 0.8, 0.01, POST_D * 0.9), 1.0, 1.0, 1.0)
+		, "glow:" + K), _mat("glow"), "Glow", root)
+	# Floor strip across the doorway: pale with dark chevrons pointing through.
+	var stripes := hatch
+	_mi(_mesh(func(st):
+		InteriorSkin._cube(st, Vector3(0, 0.012, 0), Vector3(opening, 0.024, STRIP_D * 2.0 + POST_D), 0.42, 0.3)
+		for f in [-1, 1]:
+			for k in 3:
+				var z: float = f * (POST_D / 2.0 + 0.12 + k * 0.14)
+				InteriorSkin._cube(st, Vector3(0, 0.026, z), Vector3(opening * 0.7, 0.006, 0.05), 0.12, 0.12)
+		, "strip:" + K), _mat("strip"), "Strip", root)
+	var hz := _mi(_mesh(func(st):
+		var n := 7
+		for k in n:
+			var x := -half + (k + 0.5) * opening / n
+			InteriorSkin._cube(st, Vector3(x, 0.03, 0), Vector3(opening / n * 0.5, 0.006, STRIP_D * 2.0 + POST_D), 0.08, 0.08)
+		, "hazard:" + K), _mat("strip"), "Hazard", root)
+	hz.visible = stripes
+	hz.set_meta("always", stripes)
+	# Leaves: two halves that slide into the posts. Closed = one bar with a
+	# raised centre seam and (hatch) a wheel.
+	for s in [-1, 1]:
+		var pivot := Node3D.new()
+		pivot.name = "Half%d" % (0 if s < 0 else 1)
+		pivot.position = Vector3(s * half, 0, 0)    # hinge at the post: scale x toward it
+		root.add_child(pivot)
+		var lm := _mesh(func(st):
+			InteriorSkin._cube(st, Vector3(-s * half / 2.0, LEAF_H / 2.0, 0), Vector3(half, LEAF_H, 0.22 if hatch else 0.18), 0.75, 0.7)   # thick top: a bar from above
+			# Raised seam at the middle edge and a horizontal rib.
+			InteriorSkin._cube(st, Vector3(-s * (half - 0.04), LEAF_H / 2.0, 0), Vector3(0.08, LEAF_H + 0.02, 0.3), 0.6, 0.9)
+			InteriorSkin._cube(st, Vector3(-s * half / 2.0, LEAF_H * 0.62, 0), Vector3(half - 0.1, 0.08, 0.29), 0.4, 0.35)
+			if hatch:
+				InteriorSkin._cube(st, Vector3(-s * (half - 0.22), LEAF_H * 0.45, 0), Vector3(0.3, 0.3, 0.24), 0.3, 0.3)
+			, "leaf%d:%s" % [s, K])
+		var leaf := _mi(lm, _mat("leaf"), "Leaf", pivot)
+		leaf.set_meta("side", s)
+	set_state(root, CLOSED, 1.0)
+	return root
+
+
+## Ease the door toward its state (call each frame; delta 1.0 snaps).
+static func set_state(d: Node3D, state: int, delta := 1.0) -> void:
+	var k := clampf(delta * 10.0, 0.0, 1.0)
+	var glow := d.get_node("Glow") as MeshInstance3D
+	var hz := d.get_node("Hazard") as MeshInstance3D
+	glow.visible = state != BROKEN
+	# Brightness carries state: open full, closed half (scale the strips' size
+	# a little too, so the change shows in a still).
+	var bright := 1.0 if state == OPEN else 0.55
+	glow.transparency = lerpf(glow.transparency, 1.0 - bright, k)
+	hz.visible = state == BROKEN or bool(hz.get_meta("always", false))
+	for i in 2:
+		var pivot := d.get_node("Half%d" % i) as Node3D
+		var leaf := pivot.get_node("Leaf") as MeshInstance3D
+		var s: float = float(leaf.get_meta("side"))
+		var want_sx := 1.0 if state != OPEN else 0.06
+		pivot.scale.x = lerpf(pivot.scale.x, want_sx, k)
+		if state == BROKEN:
+			# One half torn and bent outward, the other sagging.
+			leaf.material_override = _mat("leaf_broken")
+			pivot.rotation = Vector3(0.0, 0.5 * s, 0.22 * s) if i == 0 else Vector3(0.18, -0.15 * s, 0.0)
+			pivot.scale.y = 0.75 if i == 0 else 0.45
+		else:
+			leaf.material_override = _mat("leaf")
+			pivot.rotation = Vector3.ZERO
+			pivot.scale.y = 1.0

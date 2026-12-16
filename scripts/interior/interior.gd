@@ -40,7 +40,6 @@ var _wall_mat: StandardMaterial3D
 var _trim_mat: StandardMaterial3D
 var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
-var _door_mats := {}
 var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
 var _sever_fx: Dictionary = {}       # Vector3i -> Node3D (destroyed corridor: hole onto space)
 var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck)
@@ -1735,78 +1734,37 @@ func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 
 # --- Doors ------------------------------------------------------------------------------
 
-## Each doorway: wall stubs either side and a door leaf in the middle. Closed
-## doors are amber slabs, open ones vanish into the floor, broken ones are
-## dark red stumps.
+## Each doorway: wall stubs either side and a DoorArt door in the middle.
 func _build_doors() -> void:
-	for state in [DOOR_OPEN, DOOR_CLOSED, DOOR_BROKEN]:
-		# Steel sliding doors (FTL): closed = two halves with a warm amber
-		# edge glow, open = slid away into the floor, broken = scorched stump.
-		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
-		# v0.15 (G: "doors are hard to see"): a closed door is a solid
-		# orange slab (FTL), not grey steel that melts into the walls.
-		m.albedo_color = {DOOR_CLOSED: Color("b8660a"), DOOR_OPEN: Color("b8660a"), DOOR_BROKEN: Color(0.2, 0.16, 0.14)}[state]
-		m.emission_enabled = state != DOOR_BROKEN
-		m.emission = Color("d57a00")
-		m.emission_energy_multiplier = 0.15
-		m.roughness = 0.5
-		m.metallic = 0.3
-		_door_mats[state] = m
+	# Doors you can see (art, v0.15): DoorArt = lit posts proud of the wall,
+	# a floor strip across the doorway, state told by shape (open gap /
+	# closed pale bar / broken bent leaf + stripes). Hatches are the heavy kind.
 	var opening := 1.3
 	for k: Vector4i in door_edges(ship):
 		var mid := door_mid(k)
 		var root := _deck(k.y)
 		var along_x := k.w == 1     # tiles stacked in z: the doorway runs along x
-		if is_hatch(k):
-			# Outer hatch: a heavy airlock door set into the hull wall, striped.
+		var hatch := is_hatch(k)
+		if hatch:
 			along_x = hatch_dir(k).z != 0
-			var hl := _box(mid + Vector3(0, 0.65, 0), Vector3(opening, 1.3, 0.2) if along_x else Vector3(0.2, 1.3, opening), _hatch_mat(), root)
-			_box(mid + Vector3(0, 0.02, 0), Vector3(opening, 0.04, 0.42) if along_x else Vector3(0.42, 0.04, opening), _door_mark_mat(), root)
-			hl.set_meta("floor", mid.y)
-			_door_nodes[k] = hl
-			continue
-		var stub := (TILE - opening) / 2.0
-		for side in [-1, 1]:
-			var off: float = (opening / 2.0 + stub / 2.0) * side
-			var wl := MeshInstance3D.new()
-			wl.mesh = InteriorSkin.wall(stub, WALL_H)
-			wl.material_override = _wall_mat
-			wl.position = mid + (Vector3(off, 0, 0) if along_x else Vector3(0, 0, off))
-			if not along_x:
-				wl.rotation.y = PI / 2.0
-			root.add_child(wl)
-		# Every doorway, open or shut, has an orange threshold in the floor
-		# and an orange frame, read from the high crew camera and the cutaway.
-		_box(mid + Vector3(0, 0.02, 0), Vector3(opening, 0.04, 0.42) if along_x else Vector3(0.42, 0.04, opening), _door_mark_mat(), root)
-		var fr := MeshInstance3D.new()
-		fr.mesh = InteriorSkin.door_frame(opening, WALL_H)
-		fr.material_override = _door_mark_mat()
-		fr.position = mid
+		else:
+			var stub := (TILE - opening) / 2.0
+			for side in [-1, 1]:
+				var off: float = (opening / 2.0 + stub / 2.0) * side
+				var wl := MeshInstance3D.new()
+				wl.mesh = InteriorSkin.wall(stub, WALL_H)
+				wl.material_override = _wall_mat
+				wl.position = mid + (Vector3(off, 0, 0) if along_x else Vector3(0, 0, off))
+				if not along_x:
+					wl.rotation.y = PI / 2.0
+				root.add_child(wl)
+		var d := DoorArt.make(opening, WALL_H, hatch)
+		d.position = mid
 		if not along_x:
-			fr.rotation.y = PI / 2.0
-		root.add_child(fr)
-		var leaf := MeshInstance3D.new()
-		leaf.mesh = InteriorSkin.door_leaf(opening, 1.3)
-		leaf.material_override = _door_mats[DOOR_CLOSED]
-		leaf.position = mid + Vector3(0, 0.65, 0)
-		if not along_x:
-			leaf.rotation.y = PI / 2.0
-		root.add_child(leaf)
-		leaf.set_meta("floor", mid.y)
-		_door_nodes[k] = leaf
-
-
-var _door_mark_m: StandardMaterial3D
-func _door_mark_mat() -> StandardMaterial3D:
-	if _door_mark_m == null:
-		_door_mark_m = StandardMaterial3D.new()
-		_door_mark_m.albedo_color = Color("a85a08")
-		_door_mark_m.emission_enabled = true
-		_door_mark_m.emission = Color("d57a00")
-		_door_mark_m.emission_energy_multiplier = 0.2
-		_door_mark_m.roughness = 0.6
-	return _door_mark_m
+			d.rotation.y = PI / 2.0
+		root.add_child(d)
+		DoorArt.set_state(d, ship.doors.get(k, DOOR_OPEN), 1.0)
+		_door_nodes[k] = d
 
 
 var _hatch_m: StandardMaterial3D
@@ -1834,15 +1792,11 @@ func _update_doors() -> void:
 		_hum.queue_free()
 		_hum = null
 	for k in _door_nodes:
-		var leaf: MeshInstance3D = _door_nodes[k]
+		var door: Node3D = _door_nodes[k]
 		var state: int = ship.doors.get(k, DOOR_OPEN)
 		var was: int = _door_heard.get(k, state)
 		if was != state and heard and state != DOOR_BROKEN:
 			var snd := "hatch" if is_hatch(k) else ("door" if state == DOOR_OPEN else "door_close")
-			Sfx.play(snd, leaf.global_position, 0.0, 0.05)
+			Sfx.play(snd, door.global_position, 0.0, 0.05)
 		_door_heard[k] = state
-		if not is_hatch(k):
-			leaf.material_override = _door_mats[state]
-		var h: float = {DOOR_CLOSED: 1.3, DOOR_OPEN: 0.05, DOOR_BROKEN: 0.35}[state]
-		leaf.scale.y = lerpf(leaf.scale.y, h / 1.3, 0.25)
-		leaf.position.y = float(leaf.get_meta("floor", 0.0)) + leaf.scale.y * 0.65
+		DoorArt.set_state(door, state, get_process_delta_time())
