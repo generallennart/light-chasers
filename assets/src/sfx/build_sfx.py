@@ -513,4 +513,4 @@ out("jump_arrive", [[L(F("j", 438494), start=14.4, dur=2.0, hp=60, fout=1.0, sna
     L(F("c", 457294), start=0.0, dur=1.2, pitch=0.8, hp=200, lp=6000, gain=-8, fout=0.6)]], tilt=(0.4, 0.6))
 # Emergency spin-up pulse (own ship and every crew within ~600 m; the game quickens them over the 25 s):
 # a short heavy discharge with a sub thump - a rhythm of throbs, unlike the gate charge's steady crackle.
-out("jump_pulse", [[L(F("j", 438494), start=s, dur=0.5, hp=80, fout=0.3, snap=True, notch=(150.0, 298.0, 450.0)), SUB(36, dur=0.45, gain=-6, fout=0.3, snap=True)] for s in (0.35, 0.95, 1.5)], tilt=(0.4, 0.6))
+out("jump_pulse", [[L(F("j", 438494), start=s, dur=0.5, hp=80, fout=0.3, snap=True, notch=(150.0, 298.0, 450.0)), SUB(36, dur=0.45, gain=-6, fout=0.3, snap=True)] for s in (0.35, 1.5)], tilt=(0.4, 0.6))   # 0.95 dropped: 4 dB louder than the others and humming (vision: takes within ~2 dB)

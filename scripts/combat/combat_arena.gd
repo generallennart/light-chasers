@@ -3154,12 +3154,12 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## A near-only sound (vision: quiet space): fades out over the last 30 % of
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
-func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR) -> void:
+func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR, volume_db := 0.0) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
 	if d >= reach:
 		return
-	Sfx.play(name, pos, linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
+	Sfx.play(name, pos, volume_db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
 
 
 ## Jumps (Space): a ship leaving or arriving cracks with a big discharge,
@@ -3182,7 +3182,8 @@ func _jump_fx_sound(out: bool, pos: Vector3) -> void:
 ## throbs with heavy discharge pulses that quicken over its 25 s, heard by
 ## every crew within JUMP_HEAR: stopping it is their counter-play.
 func _jump_sounds(mine: int) -> void:
-	var now := Time.get_ticks_msec() / 1000.0
+	# Game time (physics frames), not wall time: the charge runs on game time.
+	var now := float(Engine.get_physics_frames()) / float(Engine.physics_ticks_per_second)
 	for sid in ships:
 		var s = ships[sid]
 		if s == null or not is_instance_valid(s) or not ("jump_kind" in s):
@@ -3216,7 +3217,9 @@ func _jump_sounds(mine: int) -> void:
 				Sfx.play("jump_tick", s.global_position, 0.0, 0.02, s)
 				s.set_meta("snd_jtick", now + lerpf(0.15, 0.6, left / 3.0))
 		if int(s.jump_kind) == 2 and now >= float(s.get_meta("snd_jpulse", 0.0)):
-			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR)
+			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR, -6.0 if sid == mine else 0.0)   # your own crew has the charge bed and the HUD: pulses under it
+			if OS.has_environment("SFX_LOG"):
+				print("JUMPPULSE c %.2f next %.2f s" % [c, lerpf(1.8, 0.3, c * c)])
 			s.set_meta("snd_jpulse", now + lerpf(1.8, 0.3, c * c))
 
 

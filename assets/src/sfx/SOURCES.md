@@ -206,3 +206,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [35279](https://freesound.org/s/35279/) | StevenJMUK | CanTear1 | hook tear |
 | [322178](https://freesound.org/s/322178/) | ikbenraar | F16 fighter jet start up | cruise |
 | [185515](https://freesound.org/s/185515/) | soneproject | Air compressor valve | cruise |
+| [457294](https://freesound.org/s/457294/) | brunoboselli | Air (or steam) pressure release (raw take) | cruise, jump |
+| [26904](https://freesound.org/s/26904/) | thedapperdan | air intake | cruise |
+| [522690](https://freesound.org/s/522690/) | julianmateo_ | Electricity, Arcs, Sparks, long | jump |
+| [438494](https://freesound.org/s/438494/) | craigsmith | G32-10-Massive Electrical Discharges | jump |
+| [644035](https://freesound.org/s/644035/) | Szntndr | kontaktorok (contactors) | jump |
