@@ -261,8 +261,9 @@ func _draw_status(vs: Vector2) -> void:
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
 			txt += "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
 		if txt != "":
-			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
-			y += 18
+			# A Core line is match news, not a caption: draw it on a dark plate
+			# with a team-colour stripe so it reads over any planet or star.
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
 	# Inside a meteor field: say so, and what protects you.
 	var ms := _my_ship()
 	if ms and not galaxy.storm_at(ms.global_position).is_empty():
@@ -316,6 +317,20 @@ func _cx(vs: Vector2) -> float:
 func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
 	draw_string(_font, p + Vector2(1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
 	draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+## Core status as a plate: dark backing, team stripe, larger text when the
+## Core is out of a vault. Returns the height used.
+func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
+	var size := 16 if loud else 14
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var h := float(size) + 10.0
+	var top := p.y - float(size) - 2.0
+	draw_rect(Rect2(p.x - 6.0, top, w + 18.0, h), Color(0.02, 0.03, 0.06, 0.78))
+	draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
+	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
+	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
+	return h + 4.0
 
 
 func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:

@@ -2043,8 +2043,8 @@ func run_core_test() -> void:
 
 ## --core-clip (with --write-movie, xvfb, the player's own view): the
 ## devourer case for vision. Staging, said in the clip: your ship is held in
-## place and kept alive, and the match clock is wound to 20 s before the
-## devourer finishes its meal (then the system is a lone hole: no entry). Run with --system-pick=blackhole,devourer.
+## place and kept alive, and the devourer's meal is brought forward so it
+## ends ~20 s in (then the system is a lone hole: no entry). Run with --system-pick=blackhole,devourer.
 func run_core_clip() -> void:
 	await get_tree().create_timer(3.0).timeout
 	var dev := -1
@@ -2062,6 +2062,21 @@ func run_core_clip() -> void:
 	var reach: float = galaxy.phenomena.jump_reach(sy)
 	var centre: Vector3 = galaxy.to_world(dev, Vector3.ZERO)
 	var dir := Vector3(1, 0, 0.25).normalized()
+	# Bring the devourer's whole meal forward (every world's and the
+	# companion's end time with devour_at, by the same amount), so the last
+	# meal ends 20 s in and the hole grows as it would in a match. Winding the
+	# match clock instead ran past the match length and stopped it.
+	var shift: float = clock + 24.0 - float(sy.devour_at)
+	for f in sy.features:
+		if f.has("t_end"):
+			f.t_end = float(f.t_end) + shift
+	for p in sy.planets:
+		if p.size() >= 5:
+			p[4].t_end = float(p[4].t_end) + shift
+	sy.devour_at = float(sy.devour_at) + shift
+	# Worlds whose (moved) end has passed are torn apart at once: let those
+	# bursts settle before the ship and the Core are put in place.
+	await get_tree().create_timer(4.0).timeout
 	var c: Dictionary = cores[1]
 	c.state = "carried"
 	c.sys = dev
@@ -2069,9 +2084,6 @@ func run_core_clip() -> void:
 	var hold_at: Vector3 = centre + dir * reach * 1.25 + Vector3(0, 900, 0)
 	galaxy.place(ship, dev, hold_at)
 	ship.look_at(c.pos, Vector3.UP)
-	# Wind the whole match clock (not just the devourer's end time) so the
-	# meal plays as in a real match: the hole swells as its last worlds go.
-	clock = float(sy.devour_at) - 20.0
 	var cl := CanvasLayer.new()
 	cl.layer = 100
 	var vs: Vector2 = get_viewport().get_visible_rect().size
@@ -2096,11 +2108,13 @@ func run_core_clip() -> void:
 	while t < 60.0:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
+		if int(t * 4.0) != int((t - get_physics_process_delta_time()) * 4.0):
+			print("CORE CLIP t=%.2f to_devour=%.2f growth=%.3f meal_left=%.3f" % [t, float(sy.devour_at) - clock, galaxy.phenomena.hole_growth(sy), galaxy.phenomena.meal_left(sy)])
 		if moved_at < 0.0 or t - moved_at <= 8.0:
 			ship.global_position = hold_at
 			hold.call()
 			var hr: float = float(GalaxyGen.star_of(sy).kill) * galaxy.phenomena.hole_growth(sy)
-			lbl.text = "Staged: your ship is held here and kept alive; the match clock is wound to %d s before the devourer finishes its meal.\nThen %s is a lone black hole nobody can enter: the %s Core (%d m from the hole) is pushed out to the nearest system." % [
+			lbl.text = "Staged: your ship is held here and kept alive; the devourer's meal is brought forward: it finishes in %d s.\nThen %s is a lone black hole nobody can enter: the %s Core (%d m from the hole) is pushed out to the nearest system." % [
 				maxi(0, ceili(float(sy.devour_at) - clock)), sy.name, Clarity.TEAM_NAMES[1], roundi((c.pos - centre).length())] if int(c.sys) == dev else "Staged: your ship is held here and kept alive.\n%s is a lone black hole now; the %s Core was pushed out into %s (see the notice and the marker)." % [sy.name, Clarity.TEAM_NAMES[1], galaxy.system(int(c.sys)).name]
 			if int(c.sys) != dev and moved_at < 0.0:
 				moved_at = t
