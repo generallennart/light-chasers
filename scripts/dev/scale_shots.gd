@@ -260,7 +260,8 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 	var q: Vector3 = lc + dd * e * 0.25
 	var b1 := await _spawn("Lancer", q + fwd * 400.0, 2)
 	var b2 := await _spawn("Lancer", q + fwd * 800.0 + side * 80.0, 2)
-	var keep := [[a, q, q + fwd * 1000.0], [b1, q + fwd * 400.0, q], [b2, q + fwd * 800.0 + side * 80.0, q]]
+	var b0 := await _spawn("Lancer", q + fwd * 140.0 - side * 70.0, 2)
+	var keep := [[a, q, q + fwd * 1000.0], [b0, q + fwd * 140.0 - side * 70.0, q], [b1, q + fwd * 400.0, q], [b2, q + fwd * 800.0 + side * 80.0, q]]
 	await _shot("inside_deep", q - fwd * 60.0 + Vector3(0, 15, 0), q + fwd * 600.0, keep)
 	# Deep inside: the game's own pilot camera and HUD (marks project from
 	# it), so your own ship sits there instead of the spare Lancer.
@@ -268,12 +269,16 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 	var own = arena.ships.get(int(ctl.my().get("ship", 0))) if ctl else null
 	if own:
 		keep[0] = [own, q, q + fwd * 1000.0]
+		# Brought here from its spawn system: it lives in this system now
+		# (else clarity's sight rule hides it as "another system").
+		if "system" in own:
+			own.system = int(_sys.get("id", -1))
 		a.global_position = q - side * 300.0
 		_cam.current = false
 		Clarity.shot_cam = null
 	await _shot("inside_hud", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep)
 	# The 400 m ship drifts out past the murk: its mark fades with a note.
-	keep[1] = [b1, q + fwd * 720.0 - side * 60.0, q]
+	keep[2] = [b1, q + fwd * 720.0 - side * 60.0, q]
 	Clarity.lost_fade = 6.0   # xvfb runs ~1 fps: hold the fade long enough to catch it
 	await _shot("inside_lost", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep, 2)
 	Clarity.lost_fade = 1.6

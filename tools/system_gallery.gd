@@ -24,6 +24,7 @@ var jet_cn: Node3D
 var jet_s: Dictionary
 var eye_dir := Vector3(0.62, 0.22, 0.75).normalized()
 var lineup: Array = []     # --lineup=dust,nebula_ion,...: clouds side by side above the plane (R 12 km)
+var lineup_seed := 0      # --lineup-seed=N: other cloud shapes (moves the lineup N km)
 var lineup_focus := -1     # --lineup-focus=i: frame that one cloud (dist in its radii)
 var bench := 0   # --bench=N: print the mean frame time of N frames per view (vsync off)
 var rims := false   # --rims: lineup clouds show their effect boundary
@@ -66,6 +67,8 @@ func _init() -> void:
 			worm_p = float(a.trim_prefix("--worm-fx="))
 		elif a.begins_with("--lineup="):
 			lineup = Array(a.trim_prefix("--lineup=").split(","))
+		elif a.begins_with("--lineup-seed="):
+			lineup_seed = int(a.trim_prefix("--lineup-seed="))
 		elif a.begins_with("--lineup-focus="):
 			lineup_focus = int(a.trim_prefix("--lineup-focus="))
 		elif a.begins_with("--bench="):
@@ -156,7 +159,7 @@ func _build(ty: String, d: float) -> void:
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	if look == "belt":
 		reach = Gen.radius_of(s)
-	var lineup_at := Vector3(0, 90000, 0)
+	var lineup_at := Vector3(0, 90000, lineup_seed * 1000.0)
 	for i in lineup.size():
 		var lf := {"kind": str(lineup[i]), "pos": lineup_at + Vector3((i - (lineup.size() - 1) * 0.5) * 12000.0 * 3.0, 0, 0), "radius": 12000.0}
 		var ln := PhenomenaArt.feature(lf, 1000 + i * 17)

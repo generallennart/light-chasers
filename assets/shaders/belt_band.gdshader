@@ -46,12 +46,17 @@ void fragment() {
 	float uw = u + (fbm(q * 0.6 + 21.0) - 0.5) * 0.25;
 	float lanes = mix(0.3, 1.0, smoothstep(0.3, 0.68, fbm(vec2(uw * 8.0, seed + layer * 0.5))));
 	// Arcs: long stretches of the ring thin out and fade, others are thick.
-	float arcs = mix(0.18, 1.1, smoothstep(0.32, 0.68, fbm(q * 0.16 + vec2(seed * 3.0, layer * 0.2))));
+	float arcs = mix(0.06, 1.15, smoothstep(0.32, 0.68, fbm(q * 0.16 + vec2(seed * 3.0, layer * 0.2))));
 	// Clumps along the ring (the mining pockets read as thicker knots).
 	float clumps = mix(0.4, 1.25, smoothstep(0.35, 0.78, fbm(q * 1.4)));
 	float fine = mix(0.65, 1.0, fbm(q * 7.0));
 	float dens = clamp(prof * lanes * arcs * clumps * fine * 1.9, 0.0, 1.3);
 	float near = smoothstep(w * 0.04, w * 0.35, length(VERTEX));
-	ALBEDO = tint * mix(0.5, 1.15, dens);
-	ALPHA = clamp(dens * opacity * near, 0.0, 1.0);
+	// Seen along the ring (low gates, match views) the three sheets would
+	// stack into one smooth bright band: thin the sheets at grazing angles
+	// and keep the detail (vision step 1c: same look as from above).
+	float ndv = abs(dot(normalize(VERTEX), normalize(NORMAL)));
+	float graze = mix(0.22, 1.0, smoothstep(0.02, 0.35, ndv));
+	ALBEDO = tint * mix(0.4, 0.95, dens) * mix(0.75, 1.0, graze);
+	ALPHA = clamp(dens * opacity * near * graze, 0.0, 0.85);
 }

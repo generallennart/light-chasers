@@ -70,7 +70,7 @@ float lobes_at(vec3 c, float t, float ta[MAX_LOBES], float tb[MAX_LOBES], out ve
 	return best;
 }
 
-float dens(vec3 c, float rq, vec3 lq, float wisp, out float knot, out float haze) {
+float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, out float haze) {
 	vec3 p = c * ns * (1.0 + 0.25 * crisp) + vec3(seed, seed * 0.61, seed * 0.37) + vec3(TIME * speed);
 	if (form > 2.5) p *= vec3(0.45, 1.3, 1.3);                       // streaked
 	vec4 lo = tn(p * 0.5 + 3.1);
@@ -82,15 +82,17 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, out float knot, out float haze
 	vec4 hi = tn(pw * 4.3 + 9.0);
 	float n3 = hi.b;
 	// Fine octave (crisp types): breaks the soft blobs into lanes and knots.
-	float n4 = crisp > 0.0 ? tn(pw * 9.1 + 2.0).r : 0.5;
+	// Faded out from afar, where it would only alias into a dot print (vision r4).
+	float n4 = crisp * (1.0 - far_k) > 0.0 ? mix(tn(pw * 9.1 + 2.0).r, 0.5, far_k) : 0.5;
 	float d = n1 * 0.5 + n2 * 0.28 + n3 * 0.14 + n4 * 0.08 * (1.0 + crisp);
 	float ridge = 1.0 - abs(2.0 * n2 - 1.0);                         // filaments
 	float r = rq + (w.x + w.y) * 0.45;
 	float base = 1.0 - smoothstep(0.4, 1.08, r);
 	if (form > 1.5 && form < 2.5) base *= 1.0 - smoothstep(0.35, 0.95, abs(lq.y) + w.z * 0.4);   // sheet
 	float torn = max(step(0.5, form) * step(form, 1.5), crisp * 0.6);
-	float th = mix(0.5, 0.58, torn) - base * 0.12;
-	float win = mix(0.36, 0.1, crisp);
+	float th = mix(0.5, 0.58, torn * (1.0 - 0.5 * far_k)) - base * 0.12;
+	// Softer edges from afar (fewer hard steps for the jitter to catch).
+	float win = mix(0.36, 0.1, crisp * (1.0 - 0.75 * far_k));
 	float v = smoothstep(th - 0.06, th - 0.06 + win, d + ridge * mix(0.1, 0.24, torn) * (1.0 - base * 0.5));
 	knot = smoothstep(0.62, 0.8, lo.a) * base;
 	// Haze: holds out to SOFT (0.92), then frays unevenly.
@@ -148,15 +150,24 @@ void fragment() {
 	if (hi_t <= lo_t) discard;
 	t0 = lo_t;
 	t1 = hi_t;
-	int n = steps;
+	// From afar the cloud covers few pixels, so it can take more steps for the
+	// same cost; more steps = no visible step dither (vision r4: no dot print).
+	float cdist = length(ro);
+	float far_k = smoothstep(1.4, 3.2, cdist);
+	int n = int(clamp(float(steps) * max(cdist, 1.0) * 0.6, float(steps), 10.0));
 	float dt = (t1 - t0) / float(n);
-	float jit = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	// Jitter from the ray direction (white, not a screen-space lattice): no
+	// regular dot pattern, and it stays put on the cloud as the view turns.
+	float jit = fract(sin(dot(rd * 913.7, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	// Less jitter from afar, where soft features hide the step slices and
+	// full jitter would only show as grain (vision r4).
+	float jamp = mix(1.0, 0.12, far_k);
 	float acc = 0.0;
 	float kacc = 0.0;
 	vec3 col = vec3(0.0);
 	for (int i = 0; i < 16; i++) {
 		if (i >= n) break;
-		float tq = t0 + (float(i) + jit) * dt;
+		float tq = t0 + (float(i) + 0.5 + (jit - 0.5) * jamp) * dt;
 		vec3 q = ro + rd * tq;
 		vec3 lq;
 		float wisp;
@@ -166,8 +177,10 @@ void fragment() {
 		float pocket = smoothstep(near_from, near_to, wd);
 		float knot;
 		float hz;
-		float d = dens(q, rq, lq, wisp, knot, hz);
-		float a = clamp(((d * d * 2.1 + d * 0.4) * density * dt * 0.7 + hz * density * 1.1 / float(n)) * pocket, 0.0, 1.0);
+		float d = dens(q, rq, lq, wisp, far_k, knot, hz);
+		// From afar (gates: 100+ km) thin wisps and the veil fall below a pixel's
+		// worth: lift them so the region reads at its true size (vision 1c).
+		float a = clamp(((d * d * 2.1 + d * 0.4) * density * dt * 0.7 * (1.0 + 0.8 * far_k) + hz * density * 1.1 * (1.0 + 1.6 * far_k) / float(n)) * pocket, 0.0, 1.0);
 		d = max(d, hz * 0.6);
 		// Brightness = density, strongly (emission-like): knots and strands
 		// glow, thin parts stay dim, so the structure reads even where the

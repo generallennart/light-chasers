@@ -15,8 +15,14 @@ var tint := Color(0.3, 0.24, 0.18)
 var k := 0.0
 var _shells: Array = []   # [mesh, alpha]
 
-const SHELLS := [[0.8, 0.3], [0.97, 0.45], [1.15, 1.0]]   # [x sight, alpha]
+# Shells round the camera, depth tested, each a world-anchored layer: near
+# BANKS (glowing sheets with clear gaps, at different radii so they part and
+# slide past each other as you move: depth, not a filter) and the WALL at the
+# sight limit (lit, with darker lanes: a wall you sense; vision r4).
+# [x sight, alpha, kind 0 bank / 1 wall]
+const SHELLS := [[0.22, 0.26, 0.0], [0.42, 0.34, 0.0], [0.64, 0.42, 0.0], [0.86, 0.7, 1.0], [1.0, 1.0, 1.0]]
 static var _shell_shader: Shader
+var glow := 1.0           # emission nebula glows; dark nebula 0.2
 
 static var _owner: NebulaFog = null
 static var _saved: Dictionary = {}
@@ -29,6 +35,7 @@ static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
 	n.feature = f
 	n.sight = sight_m
 	n.tint = col
+	n.glow = 1.0 if sight_m >= 500.0 else 0.2
 	return n
 
 
@@ -40,17 +47,40 @@ func _ready() -> void:
 render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled, shadows_disabled;
 uniform vec3 tint = vec3(0.3);
 uniform float alpha = 1.0;
+uniform float kind = 0.0;      // 0 bank, 1 wall
+uniform float glow = 1.0;
+uniform float scale = 200.0;   // bank size, m
+uniform float layer = 0.0;
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float vn(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
 		mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p) { return vn(p) * 0.55 + vn(p * 2.03 + 7.1) * 0.3 + vn(p * 4.1 + 3.3) * 0.15; }
+varying vec3 wpos;
 varying vec3 dir;
-void vertex() { dir = normalize(VERTEX); }
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; dir = normalize(VERTEX); }
 void fragment() {
-	// The murk past the sight limit: never one flat fill (slow banks).
-	float n = vn(dir * 3.0 + TIME * 0.01) * 0.6 + vn(dir * 7.0) * 0.4;
-	ALBEDO = tint * (0.8 + 0.4 * n);
-	ALPHA = alpha;
+	// World-anchored: the layers slide at different rates as the camera
+	// moves (parallax), each layer its own pattern.
+	vec3 p = wpos / scale + vec3(layer * 17.3, layer * 5.1, layer * 11.7) + TIME * 0.004;
+	float w = vn(p * 0.5 + 2.0);
+	float n = fbm(p + (w - 0.5) * 1.5);
+	float r = 1.0 - abs(2.0 * vn(p * 1.7 + 9.0) - 1.0);       // ridges
+	if (kind < 0.5) {
+		// Banks: thin glowing sheets and strands with clear gaps; dense
+		// cores glow brightest (brightness = density).
+		float b = smoothstep(0.5, 0.7, n + r * 0.16);
+		float strand = pow(r, 6.0) * smoothstep(0.35, 0.55, n);
+		float core = smoothstep(0.64, 0.82, n + r * 0.1);
+		ALBEDO = tint * (1.1 + (1.9 * core + 1.0 * strand) * (0.4 + glow));
+		ALPHA = alpha * max(b * (0.5 + 0.5 * core), strand * 0.7);
+	} else {
+		// Wall: glowing banks and darker (not black) lanes, never one flat fill.
+		float lane = smoothstep(0.28, 0.46, n);
+		float lit = smoothstep(0.52, 0.8, n + r * 0.15);
+		ALBEDO = tint * mix(0.55, 0.95 + 1.4 * glow * lit, lane);
+		ALPHA = alpha;
+	}
 }
 """
 	for sh in SHELLS:
@@ -65,6 +95,10 @@ void fragment() {
 		m.shader = _shell_shader
 		m.render_priority = 120
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+		m.set_shader_parameter("kind", float(sh[2]))
+		m.set_shader_parameter("glow", glow)
+		m.set_shader_parameter("scale", sight * 0.24)
+		m.set_shader_parameter("layer", float(_shells.size()))
 		mi.material_override = m
 		mi.scale = Vector3.ONE * sight * float(sh[0])
 		mi.layers = Clarity.LAYER_FAR
@@ -135,13 +169,14 @@ func _process(dt: float) -> void:
 	var e := smoothstep(0.0, 1.0, k)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = tint
+	env.fog_light_color = tint * 1.1
 	env.fog_light_energy = 1.0
 	env.fog_density = 1.0
 	env.fog_sky_affect = e
-	# Clear to 0.75 x sight, gone by 1.15 x sight; eased in from far away.
-	env.fog_depth_begin = lerpf(sight * 30.0, sight * 0.75, e)
-	env.fog_depth_end = lerpf(sight * 45.0, sight * 1.15, e)
+	# Clear to 0.68 x sight, gone by the sight limit itself (clarity hides
+	# every mark there: picture and HUD agree; vision); eased in from far away.
+	env.fog_depth_begin = lerpf(sight * 30.0, sight * 0.68, e)
+	env.fog_depth_end = lerpf(sight * 45.0, sight * 0.98, e)
 	env.fog_depth_curve = 1.0
 
 
