@@ -722,6 +722,10 @@ func _process(delta: float) -> void:
 	if sys != view_system:
 		_apply_mood(sys)
 	Clarity.view_sys = view_system   # HUD shows only this system's ships
+	Clarity.view_far = minf(Space.FAR, Gen.radius_of(system(view_system)) * 2.3 + 8000.0)
+	var vcam := get_viewport().get_camera_3d()
+	if vcam and vcam.far > 6000.0:   # close-up cameras (cards, crew) keep their own
+		vcam.far = Clarity.view_far
 	_tangle_view()
 	_declutter_labels()
 	_swallow_gates()
@@ -786,6 +790,9 @@ func _process(delta: float) -> void:
 
 func _local_system() -> int:
 	var me = arena.crew.get(multiplayer.get_unique_id())
+	# On EVA or in a boarding pod: the system the suit or pod is in.
+	if arena.has_method("my_outside_system") and arena.my_outside_system() >= 0:
+		return arena.my_outside_system()
 	if me != null:
 		var id: int = me.ship if me.ship != 0 else me.walk
 		var s = arena.ships.get(id)
@@ -1303,7 +1310,7 @@ func _step_transit(s: Node, now: float) -> void:
 	var old_xf: Transform3D = s.global_transform
 	place(s, to, arrive)
 	s.velocity = out_dir * maxf(float(m.speed), 40.0)
-	_carry_along(s, old_xf)
+	_carry_along(s, old_xf, sys)
 	arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
 	_jump_flash.rpc(old, arrive)
 	if arena.get("match_rules") and to != sys:
@@ -1478,7 +1485,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 			var old: Vector3 = s.global_position
 			var old_xf: Transform3D = s.global_transform
 			place(s, sys, to_world(sys, back))
-			_carry_along(s, old_xf)
+			_carry_along(s, old_xf, sys)
 			_tangle_flash.rpc(old, s.global_position, false)
 			_tangle_tell(s, "wrap", "FOLDED SPACE", "Space folds here: you left the hollow on one side and came back in on the other. Follow the gold-lit throats to get out.")
 		h = last
@@ -1509,7 +1516,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		place(s, sys, to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0)))
 		s.global_basis = Basis(turn) * s.global_basis
 		s.velocity = turn * s.velocity
-		_carry_along(s, old_xf)
+		_carry_along(s, old_xf, sys)
 		s.set_meta(key, int(ex.h))
 		_tangle_cd[s.ship_id] = now + 3.0
 		_tangle_flash.rpc(old, s.global_position, true)
@@ -1680,7 +1687,9 @@ func _declutter_labels() -> void:
 ## wormhole brings its crew on EVA along (same place and drift relative to
 ## the hull), or they were left 20+ km behind with no way back.
 const CARRY_RANGE := 600.0
-func _carry_along(s: Node, old_xf: Transform3D) -> void:
+## `from_sys`: the system the ship left (space-local: only suits there come
+## along, and they take the ship's new system). -1 = any.
+func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
 	var evas = arena.get("evas")
 	if evas == null:
 		return
@@ -1691,7 +1700,12 @@ func _carry_along(s: Node, old_xf: Transform3D) -> void:
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
 		if p.distance_to(old_xf.origin) > CARRY_RANGE + s.radius:
 			continue
+		if from_sys >= 0 and int(ev.get("sys", -1)) >= 0 and int(ev.sys) != from_sys:
+			continue
 		ev.pos = rel_xf * p
+		if ev.has("sys"):
+			ev.sys = ship_system(s)
+		ev.erase("frame")   # re-anchor to the hull where it came out
 		if ev.has("vel"):
 			ev.vel = rel_xf.basis * (ev.vel as Vector3)
 
@@ -1704,7 +1718,9 @@ func _wrap_evas() -> void:
 	for peer in evas:
 		var ev: Dictionary = evas[peer]
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
-		var sys := system_of(p)
+		var sys: int = int(ev.get("sys", -1))
+		if sys < 0:
+			sys = system_of(p)
 		var st := system(sys)
 		if not st.has("tangle"):
 			continue
@@ -1965,3 +1981,4 @@ func emergency_target(ship: Node) -> int:
 
 func _exit_tree() -> void:
 	Clarity.view_sys = -1   # back to a test fight / menu: no system filter
+	Clarity.view_far = 0.0
