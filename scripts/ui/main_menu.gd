@@ -251,8 +251,18 @@ func _build_ui() -> void:
 	_lab_enemies = _lab_pick(grid, "Enemies", LAB_ENEMIES)
 	_lab_my = _lab_ships(grid, "Your ships", "my_ship", 1, 4)
 	_lab_en = _lab_ships(grid, "Enemy ships", "enemy_ship", 0, 4)
+	_lab_solo = Label.new()
+	_lab_solo.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_lab_solo.modulate = Color(1, 1, 1, 0.75)
+	var lab_names := DesignLib.names()
+	var show_solo := func(i: int) -> void:
+		_lab_solo.text = DesignLib.solo_note(lab_names[i])
+		_lab_solo.visible = _lab_solo.text != ""
+	_lab_my[0].item_selected.connect(show_solo)
+	show_solo.call(_lab_my[0].selected)
 	_lab_seat = _lab_pick(grid, "Start as", LAB_SEATS.map(func(x): return x[0]))
 	_lab_drill = _lab_pick(grid, "Drill", LAB_DRILLS.map(func(x): return x[0]))
+	pr.add_child(_lab_solo)
 	var go_row := HBoxContainer.new()
 	go_row.add_theme_constant_override("separation", 12)
 	pr.add_child(go_row)
@@ -407,6 +417,7 @@ var _lab_enemies: OptionButton
 var _lab_seat: OptionButton
 var _lab_drill: OptionButton
 var _lab_my: Array   # [OptionButton, SpinBox]
+var _lab_solo: Label   # "built for N crew" note for the picked ship
 var _lab_en: Array
 var _lab_rich: CheckBox
 
@@ -515,6 +526,10 @@ func _refresh_fleet() -> void:
 	if not shown.has("scenario"):
 		shown.scenario = Scenarios.DUEL
 	_fleet_info.text = Scenarios.describe(shown)
+	if _duel_row.visible:
+		var solo := DesignLib.solo_note(str(Net.settings.get("my_ship", "")))
+		if solo != "":
+			_fleet_info.text += "\n" + solo
 
 
 func _refresh_games(games: Array) -> void:

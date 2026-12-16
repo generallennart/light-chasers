@@ -1635,12 +1635,13 @@ func offline_note(seat: String = "") -> String:
 	var off := offline_summary()
 	if off == "":
 		return ""
+	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
-	var why := ""
+	var need := "need" if many else "needs"
+	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
 	if helm_manned and short > 0:
-		var more := ceili(float(short) / float(Defs.CP_PER_PLAYER))
-		why = "   %d more crew aboard turn%s %s on" % [more, "s" if more == 1 else "", "it" if not off.contains(",") and not off.contains("x ") else "them"]
-	return "OFF, needs more crew (Command Points): %s%s%s" % [off, why, "   (P: what stays on)" if seat == "helm" else ""]
+		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
+	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
 
 
 func _unpack_air() -> void:

@@ -665,7 +665,9 @@ func _crew_note_check() -> void:
 	await _frames(3)
 	var note: String = l.offline_note("helm")
 	print("  Lancer alone: %s (%d/%d CP)" % [note, l.cp_needed(), l.cp_supply()])
-	_check(note.contains("1 more crew aboard turns"), "a crewed preset flown alone says one more crew turns the rest on")
+	_check(note.begins_with("OFF: Rockets S needs 1 more crew aboard (Command Points)"), "a crewed preset flown alone says one more crew turns the rest on")
+	print("  pick note: " + DesignLib.solo_note("Lancer"))
+	_check(DesignLib.solo_note("Lancer").contains("Rockets S") and DesignLib.solo_note("Sparrow") == "", "a crewed pick says what stays off flown alone; a solo ship says nothing")
 	l.alive = false
 	arena.ships.erase(lid)
 	l.queue_free()
