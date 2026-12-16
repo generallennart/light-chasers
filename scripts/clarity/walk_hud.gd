@@ -348,6 +348,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	var x := clampf(cx - w / 2.0, lo + 8.0, maxf(lo + 8.0, hi - 8.0 - w))
 	var bg := Rect2(x - 8.0, y - 20.0, kw + 8.0 + lw + 16.0, 28.0)
 	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.7))
+	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
 	if key != "":
 		var r := Rect2(x, y - 17.0, kw, 22.0)
