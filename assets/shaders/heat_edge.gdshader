@@ -8,7 +8,8 @@ render_mode blend_add, unshaded;
 uniform float amount = 0.0;    // 0..1 (eased Clarity.prominence_in)
 uniform float pulse = 0.0;     // 0..1 burn beat
 uniform float aspect = 1.777;
-uniform vec3 tint = vec3(1.0, 0.8, 0.55);
+uniform vec3 tint = vec3(1.0, 0.62, 0.3);     // the prominence plasma orange (outer)
+uniform vec3 lip_col = vec3(1.0, 0.9, 0.62);  // pale gold: the hot inner lip
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) {
@@ -28,7 +29,12 @@ void fragment() {
 	vec2 q = vec2(uv.x * aspect * 9.0, uv.y * 4.0);   // taller wisps: heat rising
 	float n = vn(q + vec2(0.0, TIME * 1.6)) * 0.6 + vn(q * 2.3 - vec2(TIME * 0.7, TIME * 2.4)) * 0.4;
 	float reach = 0.07 + 0.1 * amount + 0.05 * pulse;
-	float band = 1.0 - smoothstep(0.0, reach * (0.7 + 0.6 * n), d);
-	float k = band * amount * (0.55 + 0.45 * pulse) * (0.6 + 0.4 * n);
-	COLOR = vec4(tint * k * 0.6, 1.0);
+	float edge = reach * (0.7 + 0.6 * n);
+	// Glowing plasma at the window frame: a filled orange border whose
+	// inner lip (where it meets the clear view) burns brightest, pale gold.
+	float fill = 1.0 - smoothstep(edge * 0.75, edge, d);
+	float lip = exp(-pow((d - edge * 0.82) / (edge * 0.16), 2.0));
+	float k = amount * (0.6 + 0.4 * pulse);
+	vec3 c = tint * fill * (0.35 + 0.25 * n) + lip_col * lip * (0.55 + 0.45 * n) * 0.95;
+	COLOR = vec4(c * k, 1.0);
 }

@@ -35,6 +35,8 @@ uniform float now_t = 0.0;     // the synced match clock: the tube's shape (Phen
 
 varying float s_along;
 varying float s_around;
+varying float v_big;   // 0 normal .. 1 the tube fills much of the screen
+varying float v_wm;    // tube radius in metres (near fade per fragment)
 
 vec3 curve(float s) {
 	vec3 mid = normalize(a_pt + b_pt);
@@ -79,6 +81,18 @@ void vertex() {
 	vec3 dir = n * cos(th) + b * sin(th);
 	VERTEX = c + dir * w;
 	NORMAL = dir;
+	// Vision (meteor v3 clips): an erupting tube swelling past the camera
+	// read as a screen-filling flash of shards. Fade a tube down to a faint
+	// trace once its thickness on screen gets large or the camera is in it;
+	// it stays drawn (drawn = harmful) but never floods the view.
+	vec4 cv = MODELVIEW_MATRIX * vec4(c, 1.0);
+	vec4 nv = MODELVIEW_MATRIX * vec4(c + n * w, 1.0);
+	vec4 bv = MODELVIEW_MATRIX * vec4(c + b * w, 1.0);
+	float wm = max(length(nv.xyz - cv.xyz), length(bv.xyz - cv.xyz));   // tube radius, metres
+	float depth = max(-cv.z, 0.01);
+	float wpx = wm * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y / (2.0 * depth);
+	v_big = smoothstep(0.04, 0.16, wpx / VIEWPORT_SIZE.y);
+	v_wm = wm;
 	s_along = s;
 	s_around = UV.x;
 }
@@ -125,5 +139,8 @@ void fragment() {
 		lum = pow(face, 2.5) * ends * life * strength * 0.22 * thin * (1.0 + 0.5 * blobs * rain);
 		col = tint;
 	}
-	ALBEDO = col * lum;
+	// Near the camera (within a few tube radii) fade per fragment: no sheet
+	// sweeping over the view, whatever the triangle spans.
+	float big = max(v_big, 1.0 - smoothstep(v_wm * 0.6, v_wm * 2.5, -VERTEX.z));
+	ALBEDO = col * lum * (1.0 - 0.96 * big);
 }
