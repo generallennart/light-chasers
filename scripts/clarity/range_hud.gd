@@ -118,6 +118,8 @@ func _draw_jumps(mine: Node) -> void:
 	var f := ThemeDB.fallback_font
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		var c: float = float(s.get("jump_charge")) if s.get("jump_charge") != null else 0.0
 		if not s.alive or c <= 0.0 or not s.visible:
 			_jump_seen.erase(id)
@@ -174,6 +176,8 @@ func _draw_hooks(mine: Node) -> void:
 	var f := ThemeDB.fallback_font
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		var hk := str(s.get("hook_on"))
 		if not s.alive or not hk.begins_with("ship:"):
 			continue

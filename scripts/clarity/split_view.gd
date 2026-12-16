@@ -181,6 +181,7 @@ func _process(delta: float) -> void:
 	var me0: Dictionary = controller.my()
 	mine = arena.ships.get(me0.get("ship", 0), arena.ships.get(me0.get("walk", 0)))
 	_auto_state(me0.get("seat", ""))
+	_watch_target_leave()
 	# Only while seated: walking inside, the main camera is in the interior.
 	visible = Clarity.split() and controller.my().get("seat", "") != ""
 	if not visible:
@@ -201,6 +202,35 @@ func _process(delta: float) -> void:
 
 
 var _main_off := false
+
+## Space-local: a target that leaves the system vanishes from every view
+## (other systems are not drawn). Say where it went instead of a blank
+## (galaxy-variety's ask): through a wormhole if it was at an open mouth.
+var _tw_id := 0
+var _tw_sys := -1
+var _tw_pos := Vector3.ZERO
+
+func _watch_target_leave() -> void:
+	var g = arena.get("galaxy")
+	if g == null or mine == null or not is_instance_valid(mine):
+		_tw_id = 0
+		return
+	var t = arena.ships.get(mine.target_id)
+	if t == null or not is_instance_valid(t) or not t.alive:
+		_tw_id = 0
+		return
+	var sy: int = g.ship_system(t)
+	if t.ship_id == _tw_id and sy != _tw_sys and _tw_sys >= 0 and sy >= 0:
+		var worm := false
+		for w in g.open_wormholes():
+			for k in [["a", "pos_a"], ["b", "pos_b"]]:
+				if int(w[k[0]]) == _tw_sys and (w[k[1]] as Vector3).distance_to(g.local_of(_tw_pos)) < 900.0:
+					worm = true
+		var where: String = g.system(sy).name
+		controller._show_notice("TARGET %s %s   (it is out of reach here)" % ["ENTERED A WORMHOLE TO" if worm else "JUMPED TO", where.to_upper()])
+	_tw_id = t.ship_id
+	_tw_sys = sy
+	_tw_pos = t.global_position
 
 func _cover_main(off: bool) -> void:
 	if off == _main_off:
@@ -228,6 +258,8 @@ func _auto_state(seat: String) -> void:
 		else:
 			for id in arena.ships:
 				var s = arena.ships[id]
+				if not Clarity.here(s):
+					continue
 				if s.alive and s.team != mine.team and s.visible \
 						and s.global_position.distance_to(mine.global_position) - s.radius <= Defs.LOCK_MAX_RANGE:
 					_fight_until = now + FIGHT_HOLD
@@ -261,6 +293,8 @@ func _pick_cards() -> void:
 	var scored := []
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if not s.alive or s.team == mine.team:
 			continue
 		# Galaxy match: never a card for what your sensors don't see (a lock
@@ -286,6 +320,8 @@ func _pick_cards() -> void:
 		var bd := INF
 		for id in arena.ships:
 			var s = arena.ships[id]
+			if not Clarity.here(s):
+				continue
 			if s.alive and s.team != mine.team and Clarity.in_sight(mine, s) and s.global_position.distance_to(mine.global_position) < bd:
 				# Galaxy match: only what your team's sensors see in this system.
 				if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
@@ -417,6 +453,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 		var crowded := false
 		for oid in arena.ships:
 			var o = arena.ships[oid]
+			if not Clarity.here(o):
+				continue
 			if o != s and o.alive and o.global_position.distance_to(s.global_position) < o.radius + s.radius * 3.0 + 20.0:
 				crowded = true
 				break
@@ -513,6 +551,8 @@ func _update_hover(me: Dictionary) -> void:
 		# Friendly fire is real: allies can be aimed at too (with a warning).
 		for id in arena.ships:
 			var s = arena.ships[id]
+			if not Clarity.here(s):
+				continue
 			if s.alive and s != mine and s.visible:
 				candidates.append(s)
 	var best_t := INF
@@ -810,6 +850,8 @@ func _brackets(font: Font) -> void:
 	var locked = arena.ships.get(mine.target_id)
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if not s.alive or s == mine:
 			continue
 		var p = _project(0, s.global_position)
@@ -879,6 +921,8 @@ func _simple_marks(font: Font) -> void:
 	var me_p = _project(0, mine.global_position)
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if not s.alive or s == mine or not Clarity.in_sight(mine, s):
 			continue
 		if s.team == mine.team:
@@ -1378,6 +1422,8 @@ func _radar(font: Font) -> void:
 	var right := fwd.cross(Vector3.UP)
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if not s.alive:
 			continue
 		var rel: Vector3 = s.global_position - mine.global_position

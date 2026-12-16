@@ -73,6 +73,8 @@ func _draw() -> void:
 		var best := INF
 		for id in arena.ships:
 			var s = arena.ships[id]
+			if not Clarity.here(s):
+				continue
 			if s.team == my_team or not s.alive:
 				continue
 			var to: Vector3 = s.global_position - pos
@@ -87,6 +89,8 @@ func _draw() -> void:
 		var ended := false
 		for id in arena.ships:
 			var s = arena.ships[id]
+			if not Clarity.here(s):
+				continue
 			if s.team == my_team or not s.alive:
 				continue
 			var cl := Geometry3D.get_closest_point_to_segment(s.global_position, pos, nxt)

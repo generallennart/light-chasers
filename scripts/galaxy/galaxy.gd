@@ -710,6 +710,7 @@ func _process(delta: float) -> void:
 	var sys := _local_system()
 	if sys != view_system:
 		_apply_mood(sys)
+	Clarity.view_sys = view_system   # HUD shows only this system's ships
 	_tangle_view()
 	_declutter_labels()
 	_swallow_gates()
@@ -779,6 +780,11 @@ func _local_system() -> int:
 		var s = arena.ships.get(id)
 		if s != null and is_instance_valid(s):
 			return ship_system(s)
+	# Dead or spectating: the system of the ship the camera shows (killcam,
+	# ally views), vision's must 3.
+	var ctl = arena.get("controller")
+	if ctl != null and is_instance_valid(ctl.dead_watch):
+		return ship_system(ctl.dead_watch)
 	var cam := get_viewport().get_camera_3d()
 	if cam and cam.global_position.y > -20000.0:
 		return system_of(cam.global_position)
@@ -1942,3 +1948,7 @@ func emergency_target(ship: Node) -> int:
 			best_dot = d
 			best = to
 	return best
+
+
+func _exit_tree() -> void:
+	Clarity.view_sys = -1   # back to a test fight / menu: no system filter

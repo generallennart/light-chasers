@@ -233,6 +233,8 @@ func _chips(ship: Node) -> Array:
 	var key := "ship:%d" % ship.ship_id
 	for id in arena.ships:
 		var o = arena.ships[id]
+		if not Clarity.here(o):
+			continue
 		if o == ship or not o.alive:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):

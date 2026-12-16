@@ -52,6 +52,8 @@ func _eye() -> Node:
 		if cam:
 			for id in arena.ships:
 				var o = arena.ships[id]
+				if not Clarity.here(o):
+					continue
 				var dd: float = cam.global_position.distance_to(o.global_position)
 				if o.alive and dd < bd:
 					bd = dd

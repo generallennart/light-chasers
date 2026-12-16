@@ -275,6 +275,8 @@ func sensed() -> Array:
 	var out := []
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if s.alive and s != _mine and (Clarity.in_sight(_mine, s) or _tangle_seen(s)):
 			out.append(s)
 	return out

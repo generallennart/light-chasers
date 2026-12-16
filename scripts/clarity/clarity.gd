@@ -17,9 +17,26 @@ const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the rig
 const SIGHT_RADIUS := 1100.0
 
 ## True if a ship is close enough to your ship to be seen (sight radius).
+## System on screen (galaxy matches): set every frame by the galaxy from the
+## VIEWED ship (seat, walk, killcam, ally view, spectate), -1 = no galaxy.
+## Space-local: every system sits at the origin, so a ship of another
+## system can share coordinates with yours; nothing of it may show.
+static var view_sys := -1
+
+
+## True when s is in the system on screen (always outside galaxy matches).
+static func here(s: Node) -> bool:
+	if view_sys < 0 or s == null:
+		return true
+	var sy = s.get("system")
+	return sy == null or int(sy) < 0 or int(sy) == view_sys
+
+
 static func in_sight(mine: Node, s: Node) -> bool:
 	if s.get("stowed") == true:
 		return false   # a spare in its Outpost's hangar (galaxy): not out in space
+	if not here(s):
+		return false   # another system (space-local: same coordinates, other space)
 	if mine == null or s == mine:
 		return true
 	# Measured to the hull's edge, so a huge ship shows up when its bow does.
