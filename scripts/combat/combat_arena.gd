@@ -664,9 +664,9 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 			back += 1
 		crew[peer].carry = held - back
 		if back > 0:
-			notify_peer(peer, "%d %s back in the reactor" % [back, "battery" if back == 1 else "batteries"])
+			notify_peer(peer, "%d %s back in the %s" % [back, "battery" if back == 1 else "batteries", preload("res://scripts/clarity/supply_bars.gd").source_name(stood).to_lower()])
 		if held - back > 0:
-			notify_peer(peer, "Reactor full: you still hold %d %s" % [held - back, "battery" if held - back == 1 else "batteries"])
+			notify_peer(peer, "%s full: you still hold %d %s" % [preload("res://scripts/clarity/supply_bars.gd").source_name(stood).capitalize(), held - back, "battery" if held - back == 1 else "batteries"])
 		log_event("battery_return", {"peer": peer, "n": back, "kept": held - back})
 	crew[peer].ship = ship_id
 	crew[peer].seat = seat

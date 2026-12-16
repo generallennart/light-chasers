@@ -618,7 +618,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 						near_d = d
 						near_i = i
 		if near_i >= 0:
-			return {"do": "", "module": -1, "near": near_i, "hold": false, "text": head + ": the %s wants it, step closer to it (just out of reach) and hold {use}" % module_label(Defs.family(s.types[near_i])).get_slice("\n", 0)}
+			return {"do": "", "module": -1, "near": near_i, "hold": false, "text": head + ": the %s needs one. Step closer and hold {use}" % module_label(Defs.family(s.types[near_i])).get_slice("\n", 0)}
 		return {"do": "", "module": -1, "hold": false, "text": head + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}

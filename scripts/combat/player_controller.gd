@@ -774,6 +774,15 @@ func _process(delta: float) -> void:
 		hi = mid + need * 0.5
 		nfs = 17
 		plate = true
+	# Every notice sits on a dark plate cut to its text (a white line over a
+	# white-hot star or a lit hull could not be read; first-timer audit).
+	if _notice.text != "":
+		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
+		if tw < hi - lo:
+			var c := (lo + hi) * 0.5
+			lo = c - tw * 0.5
+			hi = c + tw * 0.5
+		plate = true
 	_notice.add_theme_font_size_override("font_size", nfs)
 	_notice.add_theme_stylebox_override("normal", _notice_plate if plate else _notice_none)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
