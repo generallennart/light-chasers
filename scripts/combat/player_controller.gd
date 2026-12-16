@@ -1227,11 +1227,11 @@ var bot_keys: Dictionary = {}
 ## station), the closer of the two wins: the ladder spot or the seat's tile.
 func _man_here() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
-	if ws == null or ws.team != _my().get("team", -1):
+	if ws == null:
 		return false
 	var st: String = arena.nearest_free_seat(ws, _walk_pos)
-	if st == "":
-		return false
+	if st == "" or (ws.team != _my().get("team", -1) and st != "helm"):
+		return false   # on an enemy ship only its cockpit (capture, route B)
 	if Interior.climb(ws, _walk_pos, 1) == _walk_pos:
 		return true   # no ladder up here
 	var here := Interior.tile_of(_walk_pos)
@@ -1436,8 +1436,17 @@ var _walk_cam := "close"
 ## What the bar over your head shows: the hold in progress (take, plug in,
 ## load: client-side mirror of the host's timer) or the job R is doing
 ## (fire, breach, repair, sabotage). {} when nothing is held.
+var _cap_t := 0.0
+
 func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	var me := _my()
+	# Taking an enemy ship at its cockpit (capture route B): a bar that fills
+	# over Defs.CAPTURE_HOLD (the host decides; this only shows it).
+	var cap = me.get("capture")
+	if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
+		_cap_t += delta
+		return {"frac": minf(1.0, _cap_t / maxf(float(cap.get("need", 10.0)), 0.1)), "label": "TAKING THE SHIP", "kind": "repair"}
+	_cap_t = 0.0
 	var friendly: bool = ship.team == me.get("team", -1)
 	if key_down(Keybinds.key("use")) and friendly:
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
@@ -1620,6 +1629,16 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 1.6)
 		if not door.is_empty() and ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED:
 			lines.append("Hold {fix}: BREAK THIS DOOR")
+		var est: String = arena.nearest_free_seat(ship, _walk_pos)
+		if est == "helm" and ship.team != Finds.TEAM:
+			# Capture route B (vision wording): the cockpit of an enemy ship.
+			var cap = me.get("capture")
+			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
+				lines.append("TAKING THE SHIP · stay at the cockpit")
+			elif arena.crew_aboard_of(ship) > 0:
+				lines.append("COCKPIT · its crew is still aboard: kill them to take it")
+			else:
+				lines.append("{man}: take this ship (COCKPIT)")
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone
 			# newcomer must manage the whole chain).
