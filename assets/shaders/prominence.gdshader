@@ -141,6 +141,6 @@ void fragment() {
 	}
 	// Near the camera (within a few tube radii) fade per fragment: no sheet
 	// sweeping over the view, whatever the triangle spans.
-	float big = max(v_big, 1.0 - smoothstep(v_wm * 3.0, v_wm * 14.0, -VERTEX.z));
+	float big = max(v_big, 1.0 - smoothstep(v_wm * 0.6, v_wm * 2.5, -VERTEX.z));
 	ALBEDO = col * lum * (1.0 - 0.96 * big);
 }
