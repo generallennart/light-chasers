@@ -1863,7 +1863,9 @@ func _declutter_labels() -> void:
 		_label_cache.erase(view_system)
 	if not _label_cache.has(view_system):
 		var found: Array = []
-		var stack: Array = [_roots[view_system]]
+		# Sky beacons (other systems' names in the sky) join too: they sat on
+		# your own ship and ran through marks (vision r5, CORCORTIR).
+		var stack: Array = [_roots[view_system], SkyBeacons.for_scene(arena if arena else get_parent())]
 		while not stack.is_empty():
 			var n: Node = stack.pop_back()
 			if n is Label3D:
@@ -1891,7 +1893,10 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
-		var p: Vector2 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
+		var p0 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
+		if p0 == null:
+			continue
+		var p: Vector2 = p0
 		# Real on-screen size: a fixed_size Label3D is font_size * pixel_size
 		# world units at 1 m, so it grows as the lens narrows (lock framing).
 		var px_per := vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
@@ -1899,6 +1904,7 @@ func _declutter_labels() -> void:
 			px_per = split._rects[0].size.y / (2.0 * tan(deg_to_rad(split._cams[0].fov) * 0.5))
 		var sc: float = (l.pixel_size * px_per) if l.fixed_size else k
 		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
+		p += Vector2(l.offset.x, -l.offset.y) * sc   # a label set under its point (sky beacons)
 		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
 		var h: float = fnt.get_height(l.font_size) * sc + 6.0
 		# What it names: the parent node (feature, star) or an explicit spot.
@@ -1915,6 +1921,9 @@ func _declutter_labels() -> void:
 	for it in items:
 		var r: Rect2 = it[2]
 		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+		# Never on your own ship (vision r5).
+		if Time.get_ticks_msec() / 1000.0 - Clarity.travel_row_at < 0.3 and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
+			clash = true
 		# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 		# show it whole or not at all.
 		if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):

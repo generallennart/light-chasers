@@ -229,6 +229,15 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 	# too (the travel row is also a size up: G found SHIFT/SPACE the most
 	# confusing part of v0.15).
 	var back := Rect2(x - 10.0, y - fs - 8.0, total - 12.0, fs + 18.0)
+	if big:
+		# Its real width now known: never over the seat line or another
+		# panel (vision r5: "F1 help" half covered). Step down first (just
+		# under the ship), then up.
+		for off in [0.0, 30.0, 60.0, -30.0, -60.0]:
+			if not Clarity.under_hud_but(Rect2(back.position + Vector2(0, off), back.size), _row_back):
+				y += off
+				back.position.y += off
+				break
 	draw_rect(back, Color(0.0, 0.0, 0.0, 0.62 * fa))
 	if big:
 		Clarity.add_block(back)
@@ -302,6 +311,7 @@ var _ejump_why := ""
 
 
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
+	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
 	# ONE row (vision 2026-12-16: the stacked SHIFT/SPACE rows hid the lower
 	# half of your own ship): working keys white, greyed keys grey with the
 	# reason, placed just UNDER your ship on screen and above the status
@@ -311,6 +321,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			break
 		y -= 30.0
 	var sr = _ship_rect(ship, v) if not v.is_empty() else null
+	Clarity.own_ship_rect = sr if sr != null else Rect2()
 	if sr != null:
 		y = minf(y, maxf(sr.end.y + 8.0 + 17.0 + 8.0, sr.get_center().y))
 	var white := Color(1, 1, 1, 0.9)

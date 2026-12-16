@@ -2167,11 +2167,13 @@ func _systems_line(ship: Node, seat: String) -> String:
 			# its reason); repeat it here only while locked on (row hidden).
 			if bare or pilot_locked() or seat != "helm":
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
-		# In a fight (hit lately), remind the pilot the way out exists.
-		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
-			out.append("%s hold: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
+		# In a fight (hit lately), remind the pilot the way out exists, only
+		# while the travel row is not showing (it says it already; vision r5).
+		if Time.get_ticks_msec() / 1000.0 - Clarity.travel_row_at > 0.3 and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
+			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
-			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
+			var nc: int = ship.count_alive("charge")
+			out.append("HOLD K: detonate %d charge%s" % [nc, "" if nc == 1 else "s"])
 	var has_tractor := false
 	var has_array := false
 	for i in ship.types.size():
@@ -2646,6 +2648,9 @@ func _publish_hud_blocks() -> void:
 	for c in [own_panel, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
 			out.append(c.get_global_rect())
+	# The seat line / status panel (vision r5: the travel row covered "F1 help").
+	if _hud and _hud.is_visible_in_tree() and _hud.text.strip_edges() != "":
+		out.append(_hud.get_global_rect())
 	var card := Clarity.card_rect()
 	if card.size.x > 0.0:
 		out.append(card)

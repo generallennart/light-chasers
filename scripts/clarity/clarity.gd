@@ -79,6 +79,10 @@ static var fog_phen = null
 static var shot_cam: Camera3D = null
 ## Seconds a ship mark fades after nebula cover swallows it (vision: never blink out).
 static var lost_fade := 1.6
+## When the pilot's SHIFT/SPACE travel row last drew (other lines skip what it says).
+static var travel_row_at := -10.0
+## Your own ship's box on screen while piloting (world labels keep off it).
+static var own_ship_rect := Rect2()
 
 
 ## Can a viewer at eye see ship s? Sight radius, your cover and theirs.
