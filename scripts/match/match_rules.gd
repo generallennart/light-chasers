@@ -1779,7 +1779,10 @@ func run_sun_test() -> void:
 	var c: Vector3 = list[0][0]
 	var r: float = float(list[0][1].r)
 	# Start just outside the heat (space-big: heat reaches out to 1.8 radii).
-	var start_d := maxf(r * 1.15 + 800.0, float(list[0][1].get("heat", 0.0)) + 300.0)
+	var heat_max: float = float(list[0][1].get("heat", 0.0))
+	if "pulsating" in SystemTypes.T[galaxy.system(home).type].effects:
+		heat_max *= 1.0 + float(ph.PULSE_SWING)   # a Cepheid breathes out past its resting heat
+	var start_d := maxf(r * 1.15 + 800.0, heat_max + 300.0)
 	var runs := [[picked[0], false], [picked[1], true]]
 	# --sun-clip: a chase camera and a readout, for --write-movie.
 	var clip: bool = "--sun-clip" in OS.get_cmdline_user_args()
@@ -1806,6 +1809,30 @@ func run_sun_test() -> void:
 		var ship = runs[k][0]
 		var cruise: bool = runs[k][1]
 		var side := Vector3(cos(k * 2.4), 0.0, sin(k * 2.4))
+		# A line clear of clouds and fields (they slow ships on purpose; the
+		# test is about the star, not about them).
+		var sysd: Dictionary = galaxy.system(home)
+		for turn in 24:
+			var ang := k * 2.4 + turn * 0.26
+			side = Vector3(cos(ang), 0.0, sin(ang))
+			var clear := true
+			for f in sysd.features:
+				if f.kind in ["belt", "rings", "comet", "gas_flash", "consumed", "lagrange"] or not f.has("radius"):
+					continue
+				var fp: Vector3 = sysd.offset + GalaxyGen.feature_pos(f, ph.clock())
+				if Geometry3D.get_closest_point_to_segment(fp, c + side * start_d, c).distance_to(fp) < float(f.radius) + 500.0:
+					clear = false
+					break
+			for pl in sysd.planets:   # a world in the way bounces the ship round
+				var pp: Vector3 = sysd.offset + GalaxyGen.planet_pos(pl, ph.clock())
+				if Geometry3D.get_closest_point_to_segment(pp, c + side * start_d, c).distance_to(pp) < float(pl[1]) * 1.5 + 800.0:
+					clear = false
+			for stm in sysd.get("storms", []):
+				var sp: Vector3 = sysd.offset + (stm.pos as Vector3)
+				if Geometry3D.get_closest_point_to_segment(sp, c + side * start_d, c).distance_to(sp) < float(stm.radius) + 500.0:
+					clear = false
+			if clear:
+				break
 		galaxy.place(ship, home, c + side * start_d)   # space-local: both runs in the home system
 		ship.velocity = Vector3.ZERO
 		ship.look_at(c, Vector3.UP)
@@ -1833,7 +1860,9 @@ func run_sun_test() -> void:
 					ship.display_name(), roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), roundi(ship.health_fraction() * 100)]
 			closest = minf(closest, ship.global_position.distance_to(c))
 			var v: float = ship.velocity.length()
-			if not cruise and braked < 0.0 and ship.health_fraction() > 0.95 and v < top_v * 0.85:
+			# Braking counts only before the heat: inside it, burning thrusters
+			# slow a ship on their own (space-big heat starts at 1.8 radii).
+			if not cruise and braked < 0.0 and ship.health_fraction() > 0.95 and v < top_v * 0.85 and ship.global_position.distance_to(c) > heat_max:
 				braked = closest - r
 			top_v = maxf(top_v, v)
 			if ship.velocity.length() > 5.0 and not cruise and t > 3.0:

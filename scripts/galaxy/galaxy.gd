@@ -555,10 +555,10 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		if f.kind in ["rings", "gas_flash"]:
 			continue
 		if f.kind == "belt":
-			# The asteroid belt band round the star (first look: the ring band
-			# shader at system scale; art refines). Its rocks are pockets.
+			# The asteroid belt band round the star (art's look; its far specks
+			# are visual only, the real rocks are its mining pockets).
 			if DisplayServer.get_name() != "headless":
-				var belt := PhenomenaArt.planet_rings(f, float(f.inner) / 1.35, Vector3.UP, int(s.id) * 31 + fi)
+				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi)
 				root.add_child(belt)
 				var bl := PhenomenaArt.label("ASTEROID BELT · mining fields, crowded flying", Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
 				root.add_child(bl)
