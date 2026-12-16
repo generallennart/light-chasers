@@ -882,7 +882,10 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 			f.motion = {"line": true, "p0": normal * d + Vector3(0, rng.randf_range(-400, 400), 0), "dir": normal.cross(Vector3.UP).normalized() * (1.0 if rng.randf() < 0.5 else -1.0),
 				"speed": rng.randf_range(110.0, 170.0), "span": span, "ph": rng.randf() * span}
 			f.radius = rng.randf_range(50.0, 90.0)
-			f.tail = 1400.0
+			# Tail grows with the system (space-big: read from arrival). It
+			# points away from the star (Gen.comet_back); drawn = harvestable.
+			f.tail = 1400.0 * _k(s)
+			f.tail_w = 160.0 * sqrt(_k(s))
 			f.pos = line_pos(f.motion, 0.0)
 		"antimatter":
 			f.radius = 60.0
@@ -1030,6 +1033,19 @@ static func rock_pos(rk: Array, t: float) -> Vector3:
 
 
 ## Features that move: where they are at time t.
+## A comet's tail direction at system-local position p: straight away from
+## the star (the art and the Volatiles skim both use this).
+static func comet_back(f: Dictionary, p: Vector3) -> Vector3:
+	if p.length() > 1.0:
+		return p.normalized()
+	return -(f.motion.dir as Vector3)
+
+
+## How wide a comet's tail is at share u (0 head .. 1 end) of its length.
+static func comet_tail_r(f: Dictionary, u: float) -> float:
+	return float(f.get("tail_w", 160.0)) * lerpf(0.3, 1.0, clampf(u, 0.0, 1.0))
+
+
 static func feature_pos(f: Dictionary, t: float) -> Vector3:
 	if f.has("motion"):
 		return line_pos(f.motion, t)

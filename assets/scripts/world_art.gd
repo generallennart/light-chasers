@@ -656,7 +656,9 @@ static func _field_streaks(radius: float, rng: RandomNumberGenerator, lobes: Arr
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "FieldStreaks"
 	mi.multimesh = mm
-	mi.material_override = _streak_mat
+	var sm := _streak_mat.duplicate() as ShaderMaterial
+	sm.set_shader_parameter("field_r", radius)
+	mi.material_override = sm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = radius
 	return mi
@@ -701,6 +703,7 @@ static func _field_dust(root: Node3D, radius: float, rng: RandomNumberGenerator,
 		m.shader = _dust_shader
 		m.set_shader_parameter("seed", rng.randf() * 100.0)
 		m.set_shader_parameter("opacity", cd[2])
+		m.set_shader_parameter("field_r", radius)
 		m.set_shader_parameter("stretch", cd[3])
 		m.set_shader_parameter("spin", rng.randf() * TAU)
 		m.set_shader_parameter("tint", Vector3(0.95, 0.76, 0.56) * rng.randf_range(0.9, 1.05))
@@ -740,7 +743,9 @@ static func _field_glints(radius: float, rng: RandomNumberGenerator, lobes: Arra
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "FieldGlints"
 	mi.multimesh = mm
-	mi.material_override = _glint_mat
+	var gm := _glint_mat.duplicate() as ShaderMaterial
+	gm.set_shader_parameter("field_r", radius)
+	mi.material_override = gm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = radius
 	return mi

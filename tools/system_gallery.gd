@@ -23,6 +23,7 @@ var comp_clock := 1200.0   # how far into its fall a doomed companion is
 var jet_cn: Node3D
 var jet_s: Dictionary
 var eye_dir := Vector3(0.62, 0.22, 0.75).normalized()
+var with_belt := false   # --belt: draw a test system belt (PhenomenaArt.belt)
 var look := ""   # feature kind to frame instead of the centre
 var curve := ""  # --curve=hyperbolic|spherical: Tangled-space hollow look (rho 0.75)
 var sroot: Node3D
@@ -54,6 +55,8 @@ func _init() -> void:
 			eye_dir = Vector3(float(e[0]), float(e[1]), float(e[2])).normalized()
 		elif a.begins_with("--worm-fx="):
 			worm_p = float(a.trim_prefix("--worm-fx="))
+		elif a == "--belt":
+			with_belt = true
 		elif a == "--no-labels":
 			no_labels = true
 		elif a == "--only-centre":
@@ -124,7 +127,12 @@ func _build(ty: String, d: float) -> void:
 		var mf := WorldArt.meteor_field(float(f.radius), hash([s.id, int(f.radius)]), 320, CloudShape.lobes(StormShape.shape(f)))
 		mf.position = f.pos
 		sroot.add_child(mf)
+	if with_belt:
+		var br := Gen.radius_of(s)
+		sroot.add_child(PhenomenaArt.belt({"inner": br * 0.42, "radius": br * 0.6}, int(s.id) + 7))
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
+	if look == "belt":
+		reach = Gen.radius_of(s)
 	cam = Camera3D.new()
 	cam.far = 400000.0
 	cam.near = 1.0

@@ -34,9 +34,14 @@ static func lobes(f: Dictionary) -> Array:
 	rng.seed = key
 	var r: float = float(f.radius)
 	var out: Array = []
-	var flat: float = 0.55 if str(f.kind) != "radiation" else 0.8
+	# Thickness (vision, bigger systems: clouds read flat and edge-on from the
+	# tilted arrivals): nebulae and dust are near-round regions; meteor fields
+	# keep their swarm disc; radiation as before.
+	var flat: float = 0.8 if str(f.kind) == "radiation" else (0.55 if str(f.kind) == "storm" else 0.85)
 	# Main body: squashed and turned, off centre a little.
 	var main_axes := Vector3(rng.randf_range(0.62, 0.78), rng.randf_range(0.32, 0.5) * flat / 0.55, rng.randf_range(0.5, 0.7)) * r
+	if flat >= 0.85:
+		main_axes *= Vector3(1.15, 1.0, 1.2)   # clouds fill their region (0.71-0.9 r wide)
 	out.append(_lobe(rng, Vector3(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.04, 0.04), rng.randf_range(-0.08, 0.08)) * r, main_axes, 0.35, false))
 	# Side lobes: smaller, stretched, pushed out to the edge in random directions.
 	var n := rng.randi_range(4, 7)

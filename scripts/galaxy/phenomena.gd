@@ -881,10 +881,10 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 				_storm_t[ship.ship_id] = tt
 		"comet":
 			# Tail: a stream behind the nucleus that collectors skim.
-			var back: Vector3 = -(f.motion.dir as Vector3)
+			var back: Vector3 = Gen.comet_back(f, fp)
 			var rel: Vector3 = local - fp
 			var along := rel.dot(back)
-			if along > 0.0 and along < f.tail and (rel - back * along).length() < 160.0:
+			if along > 0.0 and along < f.tail and (rel - back * along).length() < Gen.comet_tail_r(f, along / f.tail):
 				_harvest(ship, {"volatiles_ore": 1.4}, 1.0 - along / f.tail)
 		"strangelet":
 			if CloudShape.inside(f, local - fp):
