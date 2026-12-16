@@ -1763,7 +1763,7 @@ func run_sun_test() -> void:
 			picked.append(o)
 	if picked.size() < 2 or ph == null:
 		return fail.call("need two ships and phenomena")
-	var home: int = galaxy.system_of(picked[0].global_position)
+	var home: int = galaxy.ship_system(picked[0])
 	var list: Array = ph.stars(galaxy.system(home))
 	if list.is_empty():
 		return fail.call("home system has no star")
@@ -1796,7 +1796,7 @@ func run_sun_test() -> void:
 		var ship = runs[k][0]
 		var cruise: bool = runs[k][1]
 		var side := Vector3(cos(k * 2.4), 0.0, sin(k * 2.4))
-		ship.global_position = c + side * start_d
+		galaxy.place(ship, home, c + side * start_d)   # space-local: both runs in the home system
 		ship.velocity = Vector3.ZERO
 		ship.look_at(c, Vector3.UP)
 		ship.set_meta("coast", true)
