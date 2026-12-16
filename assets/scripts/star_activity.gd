@@ -104,7 +104,8 @@ func _process(_delta: float) -> void:
 		if int(lp.fate) != 0 and float(lp.p) >= 0.45 and float(lp.p) < 0.6 and _cued.get(k, -1.0) != float(lp.t0):
 			_cued[k] = float(lp.t0)
 			var top := Phenomena.prominence_point(lp, ps, 0.5, t)
-			SpaceSound.cue("sp_prominence", global_transform * top, global_transform.basis.get_scale().x * 6.0)
+			var at: Vector3 = global_transform * top
+			SpaceSound.cue("sp_prominence", at, SpaceSound.reach_at(at))   # near only: the star's heat edge (scale x 6 grew to ~56 km with the 10x stars)
 	for k in range(list.size(), _loops.size()):
 		for m in _loops[k]:
 			m.set_shader_parameter("life", 0.0)

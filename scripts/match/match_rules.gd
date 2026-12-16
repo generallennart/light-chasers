@@ -1517,9 +1517,10 @@ func run_cruise_test() -> void:
 		# Sound clip (dev): your ship's cruise from behind - a 0.3 s tap (spool
 		# starts and drops), then held 5 s (spool, engage), then released (wind-down).
 		arena.set_meta("snd_mine", ship.ship_id)
-		Sfx._buses()   # star events near the home system would cover the cues: space muted for the clip only (not saved)
-		for parent in [Sfx.BUS_OUT, Sfx.BUS_IN]:
-			AudioServer.set_bus_mute(AudioServer.get_bus_index(Sfx.cat_bus("space", parent)), true)
+		if not "--clip-space" in OS.get_cmdline_user_args():
+			Sfx._buses()   # star events near the home system would cover the cues: space muted for the clip only (not saved)
+			for parent in [Sfx.BUS_OUT, Sfx.BUS_IN]:
+				AudioServer.set_bus_mute(AudioServer.get_bus_index(Sfx.cat_bus("space", parent)), true)
 		var cam := Camera3D.new()
 		cam.far = 30000.0
 		get_tree().root.add_child(cam)
