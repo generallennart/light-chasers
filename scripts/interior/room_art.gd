@@ -100,6 +100,20 @@ static func floor_icon(type: String, size_m: float) -> Dictionary:
 	return {"root": root, "glyph": g, "disc": disc, "type": type}
 
 
+## The room's identity, painted big on the floor under the machinery (art,
+## v0.15 style sheet: one large symbol per room, about 60% of the room's
+## width, in the room's colour at low brightness, so you name a room at a
+## glance from the crew camera). The small floor icon keeps telling state.
+static func floor_mark(type: String, size_m: float) -> Sprite3D:
+	var g := _flat_sprite(tex("icon_" + icon_name(type)), size_m)
+	g.name = "FloorMark"
+	g.position.y = 0.006
+	g.render_priority = 0
+	var c := accent(type)
+	g.modulate = Color(c.r * 0.85, c.g * 0.85, c.b * 0.85, 0.6)
+	return g
+
+
 static func _flat_sprite(t: Texture2D, size_m: float) -> Sprite3D:
 	var s := Sprite3D.new()
 	s.texture = t
@@ -785,6 +799,39 @@ const SPOT := 1.0
 
 ## plan = FloorPlan.of_part(...) ({Vector2i(i, k): char}), w x h spots, in
 ## the room's own space centred on the footprint (no extra scale).
+## Knob (art v0.15 style sheet): only the hero machine stands; other
+## machine spots are kerbs. false = the old cabinet on every spot.
+const ONE_HERO := true
+
+
+static func _largest(clusters: Array) -> int:
+	var best := 0
+	for k in clusters.size():
+		if (clusters[k] as Array).size() > (clusters[best] as Array).size():
+			best = k
+	return best
+
+
+static var _kerb_mat: StandardMaterial3D
+static var _kerb_top: StandardMaterial3D
+
+
+## A machine spot with no machine: a low dark kerb with a floor grate, so
+## nobody tries to walk there (the plan keeps it blocked) and the floor
+## symbol shows through.
+static func _kerb(b: Dictionary, pos: Vector3) -> void:
+	if _kerb_mat == null:
+		_kerb_mat = _mat_flat(Color(0.17, 0.18, 0.2), 0.7)
+		_kerb_top = _mat_flat(Color(0.26, 0.27, 0.3), 0.6)
+	# Outline only: the floor (and its painted symbol) shows inside.
+	for e in [Vector3(0, 0, -0.43), Vector3(0, 0, 0.43)]:
+		_box(b, pos + e + Vector3(0, 0.08, 0), Vector3(0.94, 0.16, 0.08), _kerb_mat)
+	for e in [Vector3(-0.43, 0, 0), Vector3(0.43, 0, 0)]:
+		_box(b, pos + e + Vector3(0, 0.08, 0), Vector3(0.08, 0.16, 0.78), _kerb_mat)
+	for i in 3:
+		_box(b, pos + Vector3(-0.22 + i * 0.22, 0.02, 0), Vector3(0.05, 0.02, 0.78), _kerb_top)
+
+
 static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
 	var b := {"root": Node3D.new(), "lights": [], "metal": metal, "team": team_col, "acc": accent(type)}
 	b.root.name = "Machinery"
@@ -889,7 +936,14 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				continue
 			if socket_spot.x < 0 and (Supply.kind(type) == "energy" or f == "pod"):
 				socket_spot = c
-			_unit(b, f, type, at.call(c), _face_open(plan, c, at))
+			# FTL read (art v0.15): one hero machine per room; the other
+			# machine spots are low kerbs with a grate, so the painted room
+			# symbol shows and the room reads as symbol + one silhouette +
+			# console. A room with no hero keeps one unit as its machine.
+			if ONE_HERO and (hero >= 0 or c != cl3[0] or k != _largest(clusters)):
+				_kerb(b, at.call(c))
+			else:
+				_unit(b, f, type, at.call(c), _face_open(plan, c, at))
 	# Energy you can see: the reactor's battery rack on a machine spot,
 	# the system's socket on the console beside its station.
 	if power:

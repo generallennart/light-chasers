@@ -1163,6 +1163,10 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	root.add_child(node)
 	node.add_to_group("interior_machine")   # what the deck x-ray shows
 	_add_solids(node, ship.cells[i].y)
+	# Big painted symbol under the machines: the room's name at a glance.
+	var mark := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
+	mark.position += floor_center
+	root.add_child(mark)
 	var icon_size := 1.25 if foot.x * foot.y == 1 else 2.0
 	var icon := RoomArt.floor_icon(type, icon_size)
 	icon.root.position = floor_center + Vector3(-TILE * 0.18 * foot.x, 0, TILE * 0.22 * foot.y)

@@ -85,7 +85,7 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 		(m.root as Node3D).scale = Vector3(FloorPlan.SPOT, 1.0, FloorPlan.SPOT)
 		# Debug: machine spots as dark squares, the station as a ring.
 		for sp: Vector2i in plan:
-			if plan[sp] == ".":
+			if plan[sp] == "." or not "--spots" in OS.get_cmdline_user_args():
 				continue
 			var q := MeshInstance3D.new()
 			var qm := BoxMesh.new()
@@ -101,6 +101,9 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 		m = RoomArt.machine(type, Vector2i(1, 1), RoomArt.metal(0), Clarity.hull(0))
 	(m.root as Node3D).position = pos
 	add_child(m.root)
+	var mark := RoomArt.floor_mark(type, T * minf(size.x, size.z) * 0.62)
+	mark.position += pos
+	add_child(mark)
 	var icon := RoomArt.floor_icon(type, 1.25)
 	icon.root.position = pos + Vector3(-T * 0.18, 0, T * 0.22)
 	add_child(icon.root)
