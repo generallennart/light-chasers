@@ -690,6 +690,37 @@ func _apply_mood(sys: int) -> void:
 	for r in _roots.size():
 		_roots[r].visible = r == sys
 		_rock_roots[r].visible = r == sys
+	if DisplayServer.get_name() != "headless":
+		SkyBeacons.for_scene(arena if arena else get_parent()).set_beacons(sky_beacons(sys))
+
+
+## Other systems seen from `viewed` (vision must 2: jumping keeps its sense of
+## direction once only one system is drawn): [{sys, name, dir, brightness}].
+## Linked systems sit exactly where their gate points; the rest by the galaxy
+## map's light-year layout. Brightness by the star's light, dimmer with
+## distance (0.25..1).
+func sky_beacons(viewed: int) -> Array:
+	var out: Array = []
+	if data.is_empty():
+		return out
+	var here := system(viewed)
+	for s in data.systems:
+		if int(s.id) == viewed:
+			continue
+		var dir: Vector3
+		if here.jumps.has(s.id):
+			dir = (here.jumps[s.id] as Vector3).normalized()
+		else:
+			var d: Vector2 = (s.ly as Vector2) - (here.ly as Vector2)
+			if d.length() < 0.001:
+				continue
+			d = d.normalized()
+			dir = Vector3(d.x, 0.04 * sin(float(s.id) * 2.3), -d.y).normalized()
+		var dist: float = ((s.ly as Vector2) - (here.ly as Vector2)).length()
+		var light := float(Gen.TYPES[s.type].get("light", 1.0))
+		var b := clampf(light * 0.8 / maxf(sqrt(maxf(dist, 0.1)), 0.6), 0.25, 1.0)
+		out.append({"sys": int(s.id), "name": str(s.name), "dir": dir, "brightness": b})
+	return out
 
 
 # --- Client view -----------------------------------------------------------------

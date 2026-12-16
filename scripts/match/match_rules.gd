@@ -1731,6 +1731,16 @@ func run_galaxy_test() -> void:
 		return fail.call("winner is %d, expected 0" % winner)
 	if teams > 2 and winner != -2:
 		return fail.call("match ended with %d teams still in" % (teams - out.size()))
+	# Vision must 2: every linked system shows in the sky where its gate points.
+	for sy in galaxy.data.systems:
+		var bs: Array = galaxy.sky_beacons(sy.id)
+		if bs.size() != galaxy.data.systems.size() - 1:
+			return fail.call("sky beacons: %d for %d other systems" % [bs.size(), galaxy.data.systems.size() - 1])
+		for bc in bs:
+			if sy.jumps.has(bc.sys) and rad_to_deg((bc.dir as Vector3).angle_to(galaxy.jump_point(sy.id, bc.sys) - sy.offset)) > 2.0:
+				return fail.call("sky beacon for %s is off its gate" % bc.name)
+	if Space.STACKED and not galaxy.stack_guesses.is_empty():
+		return fail.call("space-local: callers still name a system by position: %s" % str(galaxy.stack_guesses.keys()))
 	if not galaxy.system_mismatches.is_empty():
 		return fail.call("space-local: ships moved past Galaxy.place(): %s" % str(galaxy.system_mismatches.keys()))
 	print("space-local: derived systems %s (callers that must pass sys before stage B)" % str(arena.derived_systems))
