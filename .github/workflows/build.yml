@@ -47,6 +47,12 @@ jobs:
       - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
         run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test
 
+      - name: Shake test (camera shake only through one gate, never from fires, off switch works)
+        run: timeout 150 godot --headless --path . -- --offline --shake-test
+
+      - name: Settings test (Settings page, Esc menu, loading cover never traps the player)
+        run: timeout 150 godot --headless --path . -- --settings-test
+
       - name: Design audit (every preset passes the builder checks; no gun faces or fires into its own hull)
         run: timeout 150 godot --headless --path . -- --offline --spectate --design-audit
 
