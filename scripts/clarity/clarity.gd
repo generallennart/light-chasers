@@ -99,6 +99,12 @@ static func style_world_label(l: Label3D) -> void:
 	if l.outline_size < 8:
 		l.outline_size = 10
 		l.outline_modulate = Color(0, 0, 0, 0.85)
+	# Never cut by the body it names or washed out behind a nebula's glow
+	# (arrival stills: "GAS GIA", "HEAT B", faded ION NEBULA): drawn on top,
+	# the declutter keeps them off each other.
+	l.no_depth_test = true
+	l.render_priority = 10
+	l.outline_render_priority = 9
 ## Size of shots and hit effects in metres per "unit": ships grew 3x with
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0

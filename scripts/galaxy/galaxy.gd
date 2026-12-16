@@ -1486,12 +1486,44 @@ func _build_tangle(s: Dictionary, root: Node3D) -> void:
 ## screen box hits a kept one or a HUD block (Clarity) hides until clear.
 var _label_cache: Dictionary = {}   # system -> [Label3D]
 var _label_scan_t := -10.0
+## World labels are drawn flat on the screen, not as Label3D (arrival
+## stills: fog and nebula glow washed them out, bodies cut them): the
+## declutter's kept list, [text, centre px, colour, font px].
+var _flat_labels: Array = []
+var _flat_ctl: Control = null
+
+
+func _flat_layer() -> void:
+	if _flat_ctl != null:
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 1   # under the HUD panels, over the world
+	add_child(layer)
+	_flat_ctl = Control.new()
+	_flat_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flat_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_flat_ctl)
+	_flat_ctl.draw.connect(_draw_flat_labels)
+
+
+func _draw_flat_labels() -> void:
+	var f: Font = ThemeDB.fallback_font
+	for it in _flat_labels:
+		var fs: int = it[3]
+		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
+		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
+		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
 func _declutter_labels() -> void:
 	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
 		return
 	var split = arena.controller._split if arena and arena.controller and arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
-	if cam == null:
+	if cam == null or Clarity.map_open or Clarity.walking:   # on foot the view is the rooms, not space
+		if not _flat_labels.is_empty():
+			_flat_labels = []
+			if _flat_ctl:
+				_flat_ctl.queue_redraw()
 		return
 	# Labels made later (phenomena, finds, dust clouds) join on a rescan
 	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
@@ -1530,9 +1562,11 @@ func _declutter_labels() -> void:
 		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
 		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
 		var h: float = fnt.get_height(l.font_size) * sc + 6.0
-		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))])
+		items.append([cam.global_position.distance_to(l.global_position), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc))])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
+	var flat: Array = []
+	_flat_layer()
 	for it in items:
 		var r: Rect2 = it[2]
 		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
@@ -1544,11 +1578,16 @@ func _declutter_labels() -> void:
 			if o.intersects(r):
 				clash = true
 				break
-		if clash:
-			it[1].visible = false
-			it[1].set_meta("declutter_hidden", true)
-		else:
+		# Drawn flat either way (see _flat_labels): the 3D one always hides.
+		it[1].visible = false
+		it[1].set_meta("declutter_hidden", true)
+		if not clash:
 			kept.append(r)
+			var lc: Color = it[1].modulate
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22)])
+	_flat_labels = flat
+	if _flat_ctl:
+		_flat_ctl.queue_redraw()
 
 ## QA r7: a ship that passes a throat, wraps at a hollow's edge or takes a
 ## wormhole brings its crew on EVA along (same place and drift relative to

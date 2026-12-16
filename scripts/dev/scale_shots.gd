@@ -55,6 +55,10 @@ func _run() -> void:
 		await _prom_shot(galaxy)
 		get_tree().quit(0)
 		return
+	if "--scale-arrive" in OS.get_cmdline_user_args():
+		await _arrive_shot(galaxy)
+		get_tree().quit(0)
+		return
 	if "--scale-belt" in OS.get_cmdline_user_args():
 		await _belt_shot(galaxy)
 		get_tree().quit(0)
@@ -239,3 +243,36 @@ func _prom_shot(galaxy) -> void:
 			await _shot("prom", at + out * 90.0 + side * 40.0 + Vector3(0, 25, 0), c + top * rr, [[a, at, c]])
 			return
 	print("SCALE PROM none live")
+
+
+## Clarity still (vision v0.15): arrival at a gate of the busiest system
+## (most labelled features), looking in, HUD on: world labels must not
+## sit on each other (declutter) or be cut at the screen edge.
+func _arrive_shot(galaxy) -> void:
+	var best: Dictionary = {}
+	for sy in galaxy.data.systems:
+		if sy.links.is_empty() or sy.type == "tangle":
+			continue
+		if best.is_empty() or sy.features.size() > best.features.size():
+			best = sy
+	var kinds := []
+	for f in best.features:
+		kinds.append(f.kind)
+	print("SCALE ARRIVE system %s (%s) features %s" % [best.name, best.type, kinds])
+	var c: Vector3 = best.offset
+	_cam = Camera3D.new()
+	_cam.far = Space.FAR
+	_cam.near = 0.5
+	_cam.fov = 70.0
+	arena.add_child(_cam)
+	_cam.current = true
+	var k := 0
+	for to in best.links:
+		var jp: Vector3 = galaxy.jump_point(best.id, to)
+		var inward: Vector3 = (c - jp).normalized()
+		var p1: Vector3 = jp + inward * 850.0
+		var a := await _spawn("Lancer", p1)
+		await _shot("arrive%d" % k, p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
+		if a:
+			a.queue_free()
+		k += 1
