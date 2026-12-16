@@ -35,6 +35,7 @@ const PULSE_MULT := 40.0
 const PULSE_SPOOL := 3.0
 const PULSE_RAMP := 4.0             # seconds from 8x to 40x after the spool
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
+const WORM_TRANSIT := 4.0            # s: the transit (G v0.15); the ship is moved halfway
 const PULSAR_PERIOD := 40.0         # seconds per sweep
 const PULSAR_WARN := 5.0            # seconds of glow before the beam passes
 
@@ -1183,6 +1184,9 @@ func _step_hazards(delta: float) -> void:
 ## An open wormhole takes any ship that flies into its mouth to the other
 ## end (the Core too: a carried Core always shows anyway).
 func _step_wormhole(s: Node, sys: int, local: Vector3, now: float) -> void:
+	if s.has_meta("worm"):
+		_step_transit(s, now)
+		return
 	if now < float(_worm_cd.get(s.ship_id, -1.0)):
 		return
 	for w in data.get("wormholes", []):
@@ -1198,22 +1202,54 @@ func _step_wormhole(s: Node, sys: int, local: Vector3, now: float) -> void:
 			exit = w.pos_a
 		if to < 0:
 			continue
-		_worm_cd[s.ship_id] = now + 8.0
+		_worm_cd[s.ship_id] = now + WORM_TRANSIT + 8.0
+		# The transit (G v0.15): the mouth swallows the ship, the crew ride
+		# the throat (WormTransitFx), and halfway it comes out of the far mouth.
 		var out_dir: Vector3 = s.velocity.normalized() if s.velocity.length() > 1.0 else Vector3.FORWARD
-		var old: Vector3 = s.global_position
-		var arrive: Vector3 = to_world(to, exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
-		var old_xf: Transform3D = s.global_transform
-		s.global_position = arrive
-		_carry_along(s, old_xf)
-		arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
-		_jump_flash.rpc(old, arrive)
-		if arena.get("match_rules") and to != sys:
-			arena.match_rules.on_jump(s, sys, to)
-		for peer in arena.crew:
-			var c = arena.crew[peer]
-			if c.get("ship", 0) == s.ship_id or c.get("walk", 0) == s.ship_id:
-				arena._tile_notice_to(peer, "WORMHOLE", "Through the wormhole to %s" % ("the far side of " + system(to).name if to == sys else system(to).name))
+		var mouth: Vector3 = to_world(sys, w.pos_a if w.a == sys else w.pos_b)
+		s.set_meta("worm", {"from": sys, "to": to, "exit": exit, "dir": out_dir, "speed": s.velocity.length(),
+			"mouth": mouth, "swap": now + WORM_TRANSIT * 0.5})
+		_worm_fx.rpc(s.ship_id, WORM_TRANSIT)
+		_step_transit(s, now)
 		return
+
+
+## A ship in the throat: drawn into the mouth's middle until the swap, then
+## out of the far mouth along its old heading at its old speed.
+func _step_transit(s: Node, now: float) -> void:
+	var m: Dictionary = s.get_meta("worm")
+	if now < float(m.swap):
+		var to_c: Vector3 = (m.mouth as Vector3) - s.global_position
+		s.velocity = to_c / maxf(float(m.swap) - now, 0.25)
+		return
+	s.remove_meta("worm")
+	var sys: int = m.from
+	var to: int = m.to
+	var out_dir: Vector3 = m.dir
+	var old: Vector3 = s.global_position
+	var arrive: Vector3 = to_world(to, m.exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
+	var old_xf: Transform3D = s.global_transform
+	s.global_position = arrive
+	s.velocity = out_dir * maxf(float(m.speed), 40.0)
+	_carry_along(s, old_xf)
+	arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
+	_jump_flash.rpc(old, arrive)
+	if arena.get("match_rules") and to != sys:
+		arena.match_rules.on_jump(s, sys, to)
+	for peer in arena.crew:
+		var c = arena.crew[peer]
+		if c.get("ship", 0) == s.ship_id or c.get("walk", 0) == s.ship_id:
+			arena._tile_notice_to(peer, "WORMHOLE", "Through the wormhole to %s" % ("the far side of " + system(to).name if to == sys else system(to).name))
+
+
+## Everyone aboard the ship rides the throat on their own screen.
+@rpc("authority", "call_local", "reliable")
+func _worm_fx(ship_id: int, secs: float) -> void:
+	if DisplayServer.get_name() == "headless" or arena.controller == null:
+		return
+	var me: Dictionary = arena.controller.my()
+	if me.get("ship", 0) == ship_id or me.get("walk", 0) == ship_id:
+		WormTransitFx.play(arena, secs)
 
 
 ## Everyone hears about wormholes: announced ones 60 s ahead, random ones

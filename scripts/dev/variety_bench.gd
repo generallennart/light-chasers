@@ -689,6 +689,38 @@ func _run() -> void:
 			_gone(s)
 			_gone(s2)
 
+	# v0.15 (G: wormholes need "some animation of you moving through"): a
+	# ship flying into a mouth is drawn in, rides the throat for
+	# Galaxy.WORM_TRANSIT s, and comes out of the far mouth moving on.
+	# Run with --wormholes=1 --wormhole-kind=permanent.
+	if _want("wormhole") and not galaxy.data.get("wormholes", []).is_empty():
+		var w: Dictionary = galaxy.data.wormholes[0]
+		var mouth: Vector3 = galaxy.to_world(w.a, w.pos_a)
+		var far: Vector3 = galaxy.to_world(w.b, w.pos_b)
+		var x := await _spawn("Lancer", mouth + Vector3(0, 0, 400.0), false)
+		_hold.erase(x.ship_id)
+		x.set_meta("coast", true)
+		x.velocity = Vector3(0, 0, -120.0)
+		var t_in := -1.0
+		var mid_ok := false
+		var t0: float = ph.clock()
+		for k in 200:
+			await get_tree().physics_frame
+			if not _ok(x):
+				break
+			if t_in < 0.0 and x.has_meta("worm"):
+				t_in = ph.clock()
+			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * 0.3 and ph.clock() - t_in < Galaxy.WORM_TRANSIT * 0.45:
+				mid_ok = x.global_position.distance_to(mouth) < 260.0   # still in the mouth, being drawn in
+			if t_in > 0.0 and ph.clock() - t_in > Galaxy.WORM_TRANSIT * 0.6:
+				break
+		await _wait(0.5)
+		var out_d: float = x.global_position.distance_to(far) if _ok(x) else -1.0
+		var sp: float = x.velocity.length() if _ok(x) else 0.0
+		_check("wormhole", t_in > 0.0 and mid_ok and out_d > 0.0 and out_d < 1200.0 and sp > 30.0,
+			"Lancer at 120 m/s into the mouth: transit started %s, held in the mouth mid-way %s, then %d m from the far mouth moving %.0f m/s" % [t_in > 0.0, mid_ok, int(out_d), sp])
+		_gone(x)
+
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.
 	if _want("hazard_query") and not galaxy.hazard_volumes(sys).is_empty():
