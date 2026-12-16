@@ -305,7 +305,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	sub.world_3d = get_viewport().world_3d
 	holder.add_child(sub)
 	_window_cam = Camera3D.new()
-	_window_cam.far = Space.FAR
+	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
 	sub.add_child(_window_cam)
 	_window_cam.current = true
@@ -885,6 +885,7 @@ func _process(delta: float) -> void:
 	if inside_ship:
 		var r: float = inside_ship.radius
 		_window_cam.global_transform = inside_ship.global_transform.translated_local(Vector3(0, r * 0.8, r * 3.0))
+		_window_cam.far = Clarity.far()
 		_window_cam.look_at(inside_ship.global_position, inside_ship.global_basis.y)
 
 

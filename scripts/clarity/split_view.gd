@@ -419,6 +419,8 @@ func _fit_dist(i: int, r: float) -> float:
 
 
 func _place_cameras(delta: float, seat: String) -> void:
+	if not _cams.is_empty() and _cams[0]:
+		_cams[0].far = Clarity.far()   # space-local: sized to the viewed system (perf, stage B)
 	if mine == null:
 		# Dead: every view watches the middle of the arena.
 		var t := Time.get_ticks_msec() / 6000.0
