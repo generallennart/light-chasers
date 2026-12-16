@@ -1263,7 +1263,10 @@ func run_storm_bench(spec: String) -> void:
 	var names := spec.split(",")
 	for k in names.size():
 		var d: Dictionary = DesignLib.get_design(names[k])
-		var pos: Vector3 = galaxy.to_world(sys, field.pos) + Vector3((k - (names.size() - 1) * 0.5) * 160.0, 0, 0)
+		# Parked in the core of the main lobe (the drawn danger), close
+		# together so the turning swarm never carries one out.
+		var core: Vector3 = (field.pos as Vector3) + (CloudShape.lobes(StormShape.shape(field))[0].c as Vector3).rotated(Vector3.UP, StormShape.spin(field) * clock)
+		var pos: Vector3 = galaxy.to_world(sys, core) + Vector3((k - (names.size() - 1) * 0.5) * 70.0, 0, 0)
 		ids.append(arena.spawn_ship_at(1, names[k], d, pos, 0.0))
 	await get_tree().physics_frame
 	for id in ids:
@@ -1290,15 +1293,20 @@ func run_storm_bench(spec: String) -> void:
 			calm += 1
 	print("STORM BENCH shape: %d of %d drawn rocks inside the bombardment zone; %d of 200 points in the old sphere are calm" % [nin, ntot, calm])
 	var t0 := clock
+	var inside_n := {}
+	var ticks := 0
 	while clock - t0 < 90.0:
 		await get_tree().create_timer(0.5).timeout
+		ticks += 1
 		for id in ids:
 			var s = arena.ships.get(id)
 			if s and s.alive:
 				s.velocity = Vector3.ZERO
+				if StormShape.inside(field, s.global_position - galaxy.system(sys).offset, clock):
+					inside_n[id] = int(inside_n.get(id, 0)) + 1
 	for k in ids.size():
 		var s = arena.ships.get(ids[k])
-		print("STORM BENCH %s: %s, hull %d%%" % [names[k], "alive" if s and s.alive else "DESTROYED", int((s.health_fraction() if s else 0.0) * 100.0)])
+		print("STORM BENCH %s: %s, hull %d%% (inside a lobe %d%% of the time)" % [names[k], "alive" if s and s.alive else "DESTROYED", int((s.health_fraction() if s else 0.0) * 100.0), int(100.0 * int(inside_n.get(ids[k], 0)) / maxf(ticks, 1))])
 	get_tree().quit(0)
 
 

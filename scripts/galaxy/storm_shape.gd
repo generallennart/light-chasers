@@ -6,7 +6,7 @@ class_name StormShape
 
 
 static func shape(f: Dictionary) -> Dictionary:
-	return {"kind": "storm", "pos": f.pos, "radius": f.radius}
+	return {"kind": "storm", "pos": f.pos, "radius": f.radius, "drift": float(f.get("drift", 0.0))}
 
 
 static func spin(f: Dictionary) -> float:
