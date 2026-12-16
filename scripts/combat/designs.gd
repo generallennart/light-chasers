@@ -478,7 +478,7 @@ const DART := {
 
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
-	"note": "Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Weakness: rockets run dry, thin sides.",
+	"note": "Strike corvette: a gunner's rocket pods on both flanks, pilot lasers, a front shield, point defence. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, thin sides.",
 	"layers": {
 		0: [
 			". . TbLp^fLpTb. . ",
@@ -488,8 +488,8 @@ const LANCER := {
 			"~ h h + + h i h # ",
 			"TrR + + + h QaQaTl",
 			"+ + + h h h QaQa+ ",
-			". T h h h h h T . ",
-			". + . . J . . + . ",
+			". T ) h h h ) T . ",
+			". + + . J . + + . ",
 		],
 	},
 }
@@ -545,7 +545,7 @@ const NEEDLE := {
 
 const WASP := {
 	"name": "Wasp", "category": "Boarding", "size": "M",
-	"note": "Boarding chaser corvette: two pods, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then put two boarders on it. Weakness: weak once the pods are gone.",
+	"note": "Boarding chaser corvette: two pods, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then put two boarders on it. Two boosters (Shift in a fight) run fleeing ships down. Weakness: weak once the pods are gone.",
 	"facings": {"0,-1,-3": "front", "0,1,-1": "front"},
 	"layers": {
 		1: [
@@ -567,8 +567,8 @@ const WASP := {
 			"TrR + h h h B h Tl",
 			"+ + + h QaQa+ h + ",
 			"~ h h h QaQah h # ",
-			". T . j + . . T . ",
-			". + . + + . . + . ",
+			". T ) j + . ) T . ",
+			". + + + + . + + . ",
 		],
 		-1: [
 			". . . . . . . . . ",

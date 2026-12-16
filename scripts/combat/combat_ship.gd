@@ -162,6 +162,11 @@ var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
 var cruise := false                     # synced: Space held away from a jump point
+## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
+## each booster's burst left and rest time (part index -> seconds).
+var boosting := false
+var boost_t := {}
+var boost_cd := {}
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
@@ -592,7 +597,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":boosting", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -846,6 +851,7 @@ func simulate(delta: float, arena: Node) -> void:
 	var helm: Dictionary = inputs.get("helm", {})
 	if ShipSystems.stunned(self, "helm"):
 		helm = {}
+	_step_boost(helm, delta, arena)
 	var mass := float(total_cells)
 	var thrusters := turn_thrusters()
 	var can_steer := ShipSystems.brains_working(self) > 0
@@ -899,7 +905,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
 		# Pilot away on autopilot: "demands slightly more energy" (G).
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0), delta)
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta)
 	if not piloted:
 		# Near a black hole nothing slows a falling ship (galaxy sets "free_fall").
 		if not has_meta("free_fall"):
@@ -1074,10 +1080,76 @@ func thrust_by_dir() -> Dictionary:
 		if hp[i] <= 0.0 or ShipSystems.disabled(self, i) or not Supply.has_charge(self, i):
 			continue
 		var t: float = e[1]
+		if boosting:
+			t *= maxf(1.0, float(Defs.MODULES[types[i]].get("boost", 0.0)))
 		out[e[2]] = out.get(e[2], 0.0) + t
 		for n in e[3]:
 			out[-n] = out.get(-n, 0.0) + t * 0.5
+	if boosting:
+		for i in types.size():
+			if _booster_ready(i):
+				var e := [types[i], cells[i].x, cells[i].y, cells[i].z, "", facing_of[i] if i < facing_of.size() else "", 0]
+				var push := DesignLib.thruster_push(e)
+				out[push] = out.get(push, 0.0) + float(Defs.MODULES[types[i]].boost_thrust)
 	return out
+
+
+# --- Boost (v0.15: Shift in a fight) ---------------------------------------------------
+# Thrusters with a "boost" stat push harder while the helm boosts; boosters
+# (family "booster") push only then, for "burst" s, then rest "recharge" s.
+# Refused while cruising, charging a jump or held by a hook / tractor beam.
+
+func _booster_ready(i: int) -> bool:
+	return Defs.family(types[i]) == "booster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i) \
+		and Supply.has_charge(self, i) and float(boost_cd.get(i, 0.0)) <= 0.0 and float(boost_t.get(i, 1.0)) > 0.0
+
+
+## Can any part of this ship boost right now (ignoring holds)?
+func can_boost() -> bool:
+	for i in types.size():
+		if hp[i] <= 0.0:
+			continue
+		if Defs.family(types[i]) == "thruster" and float(Defs.MODULES[types[i]].get("boost", 0.0)) > 1.0 and Supply.has_charge(self, i):
+			return true
+		if _booster_ready(i):
+			return true
+	return false
+
+
+func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
+	var want: bool = helm.get("boost", false)
+	var why := ""
+	if want:
+		why = ShipSystems.boost_blocked(self, arena)
+		if why == "" and not can_boost():
+			why = "no thruster or booster can boost now"
+	if want and why != "" and not bool(get_meta("boost_told", false)):
+		ShipSystems._label_to_crew(arena, self, "BOOST: " + why)
+		set_meta("boost_told", true)
+	if not want:
+		set_meta("boost_told", false)
+	boosting = want and why == ""
+	for i in types.size():
+		if Defs.family(types[i]) != "booster":
+			continue
+		var d: Dictionary = Defs.MODULES[types[i]]
+		if not boost_t.has(i):
+			boost_t[i] = float(d.burst)
+		if float(boost_cd.get(i, 0.0)) > 0.0:
+			boost_cd[i] = float(boost_cd[i]) - delta
+			if boost_cd[i] <= 0.0:
+				boost_cd[i] = 0.0
+				boost_t[i] = float(d.burst)
+			continue
+		if boosting and _booster_ready(i):
+			boost_t[i] = float(boost_t[i]) - delta
+			# One battery segment per full burst.
+			if i < store_max.size() and store_max[i] > 0.0:
+				store[i] = maxf(0.0, store[i] - delta / float(d.burst))
+			if boost_t[i] <= 0.0:
+				boost_cd[i] = float(d.recharge)
+	if boosting and not can_boost():
+		boosting = false
 
 
 ## Perf: the ship's thrusters with what never changes in a match (thrust,

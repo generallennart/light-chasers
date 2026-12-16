@@ -28,7 +28,7 @@ DESIGNS = os.path.join(ROOT, "scripts/combat/designs.gd")
 codes_block = LIB[LIB.index("const CODES"):LIB.index("const SEAT_CODES")]
 CODES = dict(re.findall(r'"(.)": "([a-z_0-9]+)"', codes_block))
 SIZES = {}
-for m in re.finditer(r'^\t"([a-z_0-9]+)":\s*\{[^\n]*?"size": Vector3i\((\d+), (\d+), (\d+)\)', DEFS, re.M):
+for m in re.finditer(r'^\t"([a-z_0-9]+)":\s*\{[^}]*?"size": Vector3i\((\d+), (\d+), (\d+)\)', DEFS, re.M):
     SIZES[m.group(1)] = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
 FACING = {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
