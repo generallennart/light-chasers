@@ -51,6 +51,10 @@ func _run() -> void:
 	for k in 60:
 		await get_tree().process_frame
 	var galaxy = arena.galaxy
+	if "--scale-prom" in OS.get_cmdline_user_args():
+		await _prom_shot(galaxy)
+		get_tree().quit(0)
+		return
 	if "--scale-belt" in OS.get_cmdline_user_args():
 		await _belt_shot(galaxy)
 		get_tree().quit(0)
@@ -203,3 +207,35 @@ func _belt_shot(galaxy) -> void:
 			await _shot("belt_near", at + side * r * 1.8 + Vector3(0, r * 0.35, 0), at, [])
 			return
 	print("SCALE BELT none in this galaxy")
+
+
+## Clarity still: a ship parked 250 m off a live prominence loop, HUD on, so
+## the body warning's SOLAR PROMINENCE line can be judged (vision v0.15).
+func _prom_shot(galaxy) -> void:
+	for sy in galaxy.data.systems:
+		var list: Array = galaxy.phenomena.stars(sy)
+		if list.is_empty() or str(list[0][1].kind) != "star":
+			continue
+		var c: Vector3 = list[0][0]
+		var rr: float = float(list[0][1].r)
+		var now: float = galaxy.phenomena.clock()
+		for lp in galaxy.phenomena.prominences(sy, now, 0):
+			var ps: Dictionary = galaxy.phenomena.prominence_state(lp)
+			if float(ps.life) < 0.6 or float(ps.form) < 0.9 or int(lp.fate) != 0 or float(lp.p) > 0.45 or float(lp.dur) < 14.0:
+				continue
+			var top: Vector3 = galaxy.phenomena.prominence_point(lp, ps, 0.5, now)
+			var w: float = galaxy.phenomena.prominence_width(lp, ps, 0.5)
+			var out: Vector3 = top.normalized()
+			var at: Vector3 = c + top * rr + out * (w * rr + 250.0)
+			print("SCALE PROM system %s star r %d m, ship %d m off the loop" % [sy.name, int(rr), 250])
+			var a := await _spawn("Lancer", at)
+			_cam = Camera3D.new()
+			_cam.far = Space.FAR
+			_cam.near = 0.5
+			_cam.fov = 70.0
+			arena.add_child(_cam)
+			_cam.current = true
+			var side: Vector3 = out.cross(Vector3.UP).normalized()
+			await _shot("prom", at + out * 90.0 + side * 40.0 + Vector3(0, 25, 0), c + top * rr, [[a, at, c]])
+			return
+	print("SCALE PROM none live")

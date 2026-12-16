@@ -187,8 +187,11 @@ static func centre(s: Dictionary) -> Node3D:
 		sp.extra_cull_margin = big
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(sp)
+	if st.kind == "star":
+		# Under the star (the heat band's label sits above): what it does.
+		root.add_child(label("STAR · burns close, kills on touch", Vector3(0, -maxf(float(st.r), float(st.kill)) * 1.15, 0), Color(1.0, 0.85, 0.6)))
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
-		root.add_child(label("HEAT BAND · burns, harvestable", Vector3(0, st.heat * 0.6, 0), Color(1.0, 0.75, 0.45)))
+		root.add_child(label("HEAT BAND · burns you, can be harvested", Vector3(0, st.heat * 0.6, 0), Color(1.0, 0.75, 0.45)))
 	return root
 
 
@@ -1037,10 +1040,10 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	match f.kind:
 		"nebula_emission":
 			n.add_child(volume(f.radius, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5}))
-			n.add_child(label("GLOWING NEBULA · sensors 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
+			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
 		"nebula_dark":
 			n.add_child(volume(f.radius, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
-			n.add_child(label("DARK NEBULA · unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
 			n.add_child(volume(f.radius, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4}))
 			n.add_child(label("ION NEBULA · shields regrow slowly", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
@@ -1077,7 +1080,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			tail.position = back * f.tail * 0.5
 			tail.basis = Basis(Quaternion(Vector3.UP, -back))
 			n.add_child(tail)
-			n.add_child(label("COMET · nucleus kills", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+			n.add_child(label("COMET · the core kills on touch", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
 		"antimatter":
 			n.add_child(volume(f.radius, Color(0.95, 0.85, 1.0), 0.8, {"cells": 6.0, "speed": 0.2}))
 			n.add_child(volume(f.radius * 2.5, Color(0.8, 0.7, 1.0), 0.25, {"edge": 2.0}))
@@ -1108,7 +1111,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				hulk.position = Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * f.radius * 0.8
 				hulk.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))
 				n.add_child(hulk)
-			n.add_child(label("DERELICTS · salvage" + (", drones?" if f.get("drones", false) else ""), Vector3(0, f.radius * 0.6 + 60.0, 0), Color(0.8, 0.78, 0.72)))
+			n.add_child(label("DERELICTS · salvage" + (", may be guarded" if f.get("drones", false) else ""), Vector3(0, f.radius * 0.6 + 60.0, 0), Color(0.8, 0.78, 0.72)))
 		"strangelet":
 			# Not a gas cloud (G: "way too normal"): a swarm of glittering
 			# grains of strange matter, winking as they turn, over a thin haze.

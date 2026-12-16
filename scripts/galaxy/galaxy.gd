@@ -506,7 +506,7 @@ func _storm_node(f: Dictionary, sys_id: int) -> Node3D:
 	# Art's sculpted rocks and dust haze (WorldArt, branch art-galaxy).
 	n.add_child(WorldArt.meteor_field(r, hash([sys_id, int(r)])))
 	var lbl := Label3D.new()
-	lbl.text = "METEOR FIELD"
+	lbl.text = "METEOR FIELD · light ships die here"
 	lbl.fixed_size = true
 	lbl.pixel_size = 0.0011
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1536,6 +1536,10 @@ func _declutter_labels() -> void:
 	for it in items:
 		var r: Rect2 = it[2]
 		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+		# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
+		# show it whole or not at all.
+		if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
+			clash = true
 		for o in kept:
 			if o.intersects(r):
 				clash = true
