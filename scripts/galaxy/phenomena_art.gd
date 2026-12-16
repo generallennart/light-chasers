@@ -1328,12 +1328,12 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			if mine == int(b.x) and sh != null and is_instance_valid(sh):
 				var chi := 0.7
 				var axis := Vector3.UP
-				for h in ph.holes_cached(ph.galaxy.system_of(a)) if ph.has_method("holes_cached") else []:
+				for h in ph.holes_cached(ph.galaxy.ship_system(sh)) if ph.has_method("holes_cached") else []:
 					if (h.pos as Vector3).distance_to(a) < 1.0:
 						chi = float(h.chi)
 						axis = h.axis
 				var view := InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
-				var sys: Dictionary = ph.galaxy.system(ph.galaxy.system_of(a))
+				var sys: Dictionary = ph.galaxy.system(ph.galaxy.ship_system(sh))   # space-local: the ship's id, not its position
 				view.outside = func() -> Dictionary: return outside_of(sys, ph.clock(), a)
 
 
