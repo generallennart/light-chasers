@@ -19,29 +19,37 @@ varying float v_k;
 void vertex() {
 	vec3 a = MODEL_MATRIX[3].xyz;
 	vec3 chord = MODEL_MATRIX[0].xyz;
-	float t = fract(TIME / INSTANCE_CUSTOM.y + INSTANCE_CUSTOM.x);
+	float t = fract(TIME / max(INSTANCE_CUSTOM.y, 0.5) + INSTANCE_CUSTOM.x);
 	float tail = INSTANCE_CUSTOM.z;
-	// VERTEX.x in -0.5..0.5 along the streak (+ = head), y across.
-	float s = clamp(t - (0.5 - VERTEX.x) * tail, 0.0, 1.0);
-	vec3 w = a + chord * s;
-	vec4 vp = VIEW_MATRIX * vec4(w, 1.0);
+	float hero = step(1.05, INSTANCE_CUSTOM.w);   // the few long bright ones
 	vec4 hp = VIEW_MATRIX * vec4(a + chord * t, 1.0);
 	vec4 bp = VIEW_MATRIX * vec4(a + chord * max(t - tail, 0.0), 1.0);
-	vec2 dir = hp.xy / max(-hp.z, 0.1) - bp.xy / max(-bp.z, 0.1);
-	dir = length(dir) > 1e-6 ? normalize(dir) : vec2(1.0, 0.0);
-	vec2 side = vec2(-dir.y, dir.x);
-	float mpp = 2.0 * max(-vp.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-	float wd = max(width_m, min_px * mpp) * mix(0.45, 1.0, VERTEX.x + 0.5);
-	vp.xy += side * VERTEX.y * wd;
-	POSITION = PROJECTION_MATRIX * vp;
-	// A streak with an end near or behind the camera would smear across the
-	// whole screen: drop it (the near fade hides it anyway).
+	// Everything below is in screen pixels, so no streak can ever cover
+	// more than a thin line of the screen (vision: no flashes, no shards).
+	vec2 half_vp = 0.5 * VIEWPORT_SIZE;
+	vec4 ch = PROJECTION_MATRIX * hp;
+	vec4 cb = PROJECTION_MATRIX * bp;
+	vec2 sh = ch.xy / max(ch.w, 1e-3) * half_vp;
+	vec2 sb = cb.xy / max(cb.w, 1e-3) * half_vp;
+	vec2 d = sh - sb;
+	float len = length(d);
+	vec2 dir = len > 1e-3 ? d / len : vec2(1.0, 0.0);
+	// Length: at least a readable dash from far, at most a short stroke.
+	float lmin = mix(10.0, 34.0, hero) * smoothstep(0.0, 0.1, t);
+	float lmax = VIEWPORT_SIZE.y * mix(0.09, 0.2, hero);
+	len = clamp(len, lmin, lmax);
+	sb = sh - dir * len;
+	float mpp = 2.0 * max(-hp.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float wpx = clamp(width_m / mpp, min_px + hero * 1.5, 7.0) * mix(0.45, 1.0, VERTEX.x + 0.5);
+	vec2 sp = mix(sb, sh, VERTEX.x + 0.5) + vec2(-dir.y, dir.x) * VERTEX.y * wpx;
+	POSITION = vec4(sp / half_vp * ch.w, ch.z, ch.w);
+	// Ends near or behind the camera: drop it (never smeared over the view).
 	if (max(hp.z, bp.z) > -near_fade * 0.5) {
 		POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 	}
 	v_along = VERTEX.x + 0.5;
 	// Fade in and out at the chord ends (it enters and leaves the dust).
-	v_k = INSTANCE_CUSTOM.w * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.85, 1.0, t)) * smoothstep(near_fade * 0.5, near_fade, -hp.z);
+	v_k = min(INSTANCE_CUSTOM.w, 1.6) * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.85, 1.0, t)) * smoothstep(near_fade * 0.5, near_fade, -hp.z);
 }
 
 void fragment() {

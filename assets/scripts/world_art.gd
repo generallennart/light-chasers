@@ -629,11 +629,13 @@ static func _field_streaks(radius: float, rng: RandomNumberGenerator, lobes: Arr
 	for i in count:
 		var a := Vector3.ZERO
 		var b := Vector3.ZERO
+		# Every 12th: a long bright one, a cue that reads from far.
+		var hero := i % 12 == 0
 		if bodies.is_empty():
 			a = Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5)) * radius
 			b = a + flow * radius * 0.6
 		else:
-			var l: Dictionary = bodies[rng.randi() % bodies.size()]
+			var l: Dictionary = bodies[0 if hero else rng.randi() % bodies.size()]
 			var inv: Basis = l.inv
 			# A chord of the unit sphere in the lobe's frame, near the flow.
 			var d := (inv * (flow + Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.35, 0.35)))).normalized()
@@ -650,7 +652,7 @@ static func _field_streaks(radius: float, rng: RandomNumberGenerator, lobes: Arr
 		var x := Transform3D(Basis(chord, Vector3.UP, chord.cross(Vector3.UP).normalized() if absf(chord.normalized().y) < 0.99 else Vector3.RIGHT), a)
 		mm.set_instance_transform(i, x)
 		var speed := rng.randf_range(90.0, 220.0)   # m/s, like the real meteors
-		mm.set_instance_custom_data(i, Color(rng.randf(), maxf(clen / speed, 1.5) + rng.randf_range(0.0, 2.5), clampf(120.0 / maxf(clen, 1.0), 0.08, 0.4), rng.randf_range(0.6, 1.0)))
+		mm.set_instance_custom_data(i, Color(rng.randf(), maxf(clen / speed, 1.5) + rng.randf_range(0.0, 2.5), clampf(120.0 / maxf(clen, 1.0), 0.08, 0.4) * (1.8 if hero else 1.0), 1.5 if hero else rng.randf_range(0.6, 1.0)))
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "FieldStreaks"
 	mi.multimesh = mm
