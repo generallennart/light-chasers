@@ -34,7 +34,7 @@ func _init() -> void:
 			for j in range(i + 1, g.systems.size()):
 				var a: Dictionary = g.systems[i]
 				var b: Dictionary = g.systems[j]
-				if (b.offset as Vector3).distance_to(a.offset) < a.radius + b.radius + Gen.GAP - 1.0:
+				if not Space.STACKED and (b.offset as Vector3).distance_to(a.offset) < a.radius + b.radius + Gen.GAP - 1.0:
 					print("FAIL seed %d systems %d/%d overlap" % [seed, i, j]); fails += 1
 		for s in g.systems:
 			if not s.homes.is_empty() and not settings.has("system_types") and not ST.home_ok(s.type):

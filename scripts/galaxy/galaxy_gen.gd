@@ -301,8 +301,9 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	var tries := 0
 	while s.storms.size() < n and tries < 80:
 		tries += 1
-		var r := rng.randf_range(STORM_RADIUS[0], STORM_RADIUS[1])
-		var p := _disc_point(rng, 3000.0 + r, 16500.0 * _k(s) - r * 0.5, 0.8)
+		# Space-big (vision): a meteor field is a region you see from arrival.
+		var r := maxf(rng.randf_range(STORM_RADIUS[0], STORM_RADIUS[1]), rng.randf_range(0.05, 0.09) * radius_of(s) * Space.CLOUD_SHARE)
+		var p := _disc_point(rng, maxf(3000.0, inner_orbit(s) * 0.6) + r, maxf(16500.0 * _k(s), radius_of(s) * 0.85) - r * 0.5, 0.8)
 		var ok := true
 		for kc in keep_clear:
 			if p.distance_to(kc[0]) < kc[1] + r:
@@ -857,18 +858,18 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 	var f := {"kind": kind}
 	match kind:
 		"nebula_emission", "nebula_dark", "nebula_ion":
-			f.radius = rng.randf_range(1500.0, 2800.0) * Space.CLOUD
-			f.pos = _free_point(s, rng, reach + f.radius * 0.5, 16000.0 * _k(s), 0.0, 0.7)
+			f.radius = rng.randf_range(0.12, 0.2) * radius_of(s) * Space.CLOUD_SHARE
+			f.pos = _free_point(s, rng, maxf(reach, inner_orbit(s) * 0.6) + f.radius * 0.6, maxf(16000.0 * _k(s), radius_of(s) * 0.85) - f.radius * 0.3, 0.0, 0.7)
 		"dust":
-			f.radius = rng.randf_range(1200.0, 2400.0) * Space.CLOUD
-			f.pos = _free_point(s, rng, reach + 1000.0, 16000.0 * _k(s), 200.0, 0.8)
+			f.radius = rng.randf_range(0.08, 0.15) * radius_of(s) * Space.CLOUD_SHARE
+			f.pos = _free_point(s, rng, maxf(reach, inner_orbit(s) * 0.6) + f.radius * 0.6, maxf(16000.0 * _k(s), radius_of(s) * 0.85) - f.radius * 0.3, 200.0, 0.8)
 		"radiation":
-			f.radius = rng.randf_range(800.0, 1500.0) * Space.CLOUD
-			f.pos = _free_point(s, rng, reach + 1000.0, 16000.0 * _k(s), 400.0, 0.8)
+			f.radius = rng.randf_range(0.05, 0.1) * radius_of(s) * Space.CLOUD_SHARE
+			f.pos = _free_point(s, rng, maxf(reach, inner_orbit(s) * 0.6) + f.radius * 0.6, maxf(16000.0 * _k(s), radius_of(s) * 0.85) - f.radius * 0.3, 400.0, 0.8)
 		"ion_storm":
 			# A storm cell drifting on a slow circle around the star.
-			f.radius = rng.randf_range(1000.0, 1800.0) * Space.CLOUD
-			f.orbit = rng.randf_range(maxf(reach + 2500.0, 5000.0), 15000.0 * _k(s))
+			f.radius = rng.randf_range(0.06, 0.1) * radius_of(s) * Space.CLOUD_SHARE
+			f.orbit = rng.randf_range(maxf(maxf(reach, inner_orbit(s) * 0.6) + f.radius, 5000.0), maxf(15000.0 * _k(s), radius_of(s) * 0.8))
 			f.phase = rng.randf() * TAU
 			f.w = rng.randf_range(4.0, 9.0) / f.orbit * (1.0 if rng.randf() < 0.5 else -1.0)
 			f.y = rng.randf_range(-300.0, 300.0)

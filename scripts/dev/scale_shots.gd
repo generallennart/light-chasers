@@ -122,10 +122,49 @@ func _run() -> void:
 		get_tree().quit(0)
 		return
 	await _shot("gate", p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
-	# 2. A Corvette beside the star: just outside the heat band.
+	# 1b. From the arrival point toward the biggest cloud or meteor field in
+	# view (vision: fields read as large regions from arrival).
+	var best_at := Vector3.ZERO
+	var best_k := 0.0
+	var best_name := ""
+	for f in sy.features:
+		if not (str(f.kind).begins_with("nebula_") or f.kind in ["dust", "radiation", "ion_storm"]):
+			continue
+		var fp: Vector3 = c + GalaxyGen.feature_pos(f, galaxy.phenomena.clock())
+		var k := float(f.radius) / maxf(p1.distance_to(fp), 1.0)
+		if k > best_k:
+			best_k = k
+			best_at = fp
+			best_name = str(f.kind)
+	for stm in sy.get("storms", []):
+		var sp: Vector3 = c + (stm.pos as Vector3)
+		var k2 := float(stm.radius) / maxf(p1.distance_to(sp), 1.0)
+		if k2 > best_k:
+			best_k = k2
+			best_at = sp
+			best_name = "meteor field"
+	if best_k > 0.0:
+		print("SCALE SHOTS clouds: %s at %d km, %.0f deg across" % [best_name, int(p1.distance_to(best_at) / 1000.0), rad_to_deg(2.0 * atan(best_k))])
+		var look2: Vector3 = best_at.lerp(c, 0.25)
+		var aside: Vector3 = (look2 - p1).normalized().cross(Vector3.UP).normalized()
+		await _shot("clouds", p1 - inward * 70.0 + Vector3(0, 18, 0), look2, [[a, p1 + aside * 60.0 - Vector3(0, 25, 0), look2]])
+	# 2. Parked beside the nearest world (vision: the star at most a quarter
+	# of the screen from any place a player parks), the ship off the sight line.
 	var side := Vector3(1, 0, 0.3).normalized()
+	var near_pl: Array = []
+	for pl in sy.planets:
+		if near_pl.is_empty() or (pl[0] as Vector3).length() < (near_pl[0] as Vector3).length():
+			near_pl = pl
 	var p2: Vector3 = c + side * (float(st.heat) + 600.0)
-	await _shot("beside", p2 + side * 90.0 + Vector3(0, 25, 0) + side.cross(Vector3.UP) * 40.0, c, [[a, p2, p2 + side.cross(Vector3.UP) * 100.0]])
+	if not near_pl.is_empty():
+		var pp: Vector3 = c + GalaxyGen.planet_pos(near_pl, galaxy.phenomena.clock())
+		var out: Vector3 = (pp - c).normalized()
+		var tang: Vector3 = out.cross(Vector3.UP).normalized()
+		p2 = pp + tang * (float(near_pl[1]) * 1.5 + 600.0)
+		print("SCALE SHOTS beside: world r %d m at %d km, star %.1f deg tall" % [int(near_pl[1]), int(pp.distance_to(c) / 1000.0), rad_to_deg(2.0 * atan(float(st.r) / p2.distance_to(c)))])
+	var to_c: Vector3 = (c - p2).normalized()
+	var off: Vector3 = to_c.cross(Vector3.UP).normalized()
+	await _shot("beside", p2 - to_c * 90.0 + Vector3(0, 25, 0), c, [[a, p2 + off * 70.0 - Vector3(0, 20, 0), p2 + off * 70.0 + to_c * 100.0]])
 	# 3. A duel with the star behind: two ships 400 m apart, camera behind one.
 	var p3: Vector3 = c + side * (float(st.heat) * 1.8 + 2000.0)
 	var b := await _spawn("Lancer", p3 - side * 400.0, 2)

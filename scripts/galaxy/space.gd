@@ -36,6 +36,11 @@ const PROM_REACH := 0.7
 const HEAT_REACH := 1.8
 ## Clouds (nebulae, dust, radiation, ion storms) grow with space, gently.
 const CLOUD := 1.6
+## Space-big (vision step-1 review: "fields and clouds did not grow"):
+## nebulae, dust, radiation, ion storms and meteor fields are sized as a
+## share of their system's radius (nebula 12-20%, dust 8-15%, meteor field
+## 5-9%) times this, so from arrival each is a region several star-widths across.
+const CLOUD_SHARE := 1.0
 const BODY_CAP := 0.3        # a star's radius at most this share of its system's
 const PLANET_CAP := 0.6      # a world's radius at most this share of a compact body's / hole's
 const PLANET_CAP_STAR := 0.18  # ... and of an ordinary star's (vision: worlds clearly smaller)
