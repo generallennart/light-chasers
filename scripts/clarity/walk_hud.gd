@@ -238,36 +238,52 @@ func _bar(p: Vector2, label: String, f: float, col: Color, low: bool) -> void:
 ## and breach marks per deck. While a peek key is held and there is no deck
 ## that way, says so. Returns the y below it.
 func _deck_stack(ship: Node, p: Vector2) -> float:
+	## The ship's decks as stacked plates, top deck on top, standing beside the
+	## ship card (which shows the deck you peek at): yours lit with YOU, the
+	## peeked one outlined with SEEING, fire/breach icons per deck. The words
+	## "DECK 2 of 3" sit in the card's title.
 	var r := ShipInterior.deck_range(ship)
 	var n := r.y - r.x + 1
+	if n <= 1:
+		return p.y
 	var mine := ShipInterior.tile_of(controller._walk_pos).y
 	var peek: int = ship.interior.peek_target() if ship.interior and ship.interior.has_method("peek_target") else -999
-	var held_dn: bool = controller.key_down(Keybinds.key("peek_deck")) or controller._dev_peek == "down"
-	var held_up: bool = controller.key_down(Keybinds.key("peek_up")) or controller._dev_peek == "up"
-	if n <= 1 and not (held_dn or held_up):
-		return p.y
-	var head := "DECK %d of %d" % [mine - r.x + 1, n]
-	if peek != -999:
-		head += "   seeing DECK %d (%s)" % [peek - r.x + 1, "above" if peek > mine else "below"]
-	elif held_up or held_dn:
-		head += "   no deck %s" % ("above" if held_up else "below")
-	_text(p + Vector2(0, 13), head, 13, Color(1, 1, 1, 0.85))
 	var trouble := {}
 	for t: Vector3i in ship.fires:
 		trouble[t.y] = "fire"
 	for t: Vector3i in ship.breaches:
 		if not trouble.has(t.y):
 			trouble[t.y] = "breach"
-	var y := p.y + 20.0
+	var card: Control = controller.own_panel
+	var at := p
+	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree()
+	if beside:
+		var cr := card.get_global_rect()
+		at = Vector2(cr.end.x + 8.0, cr.position.y + 6.0)
+	var w := 118.0
+	var h := 22.0
+	var box := Rect2(at - Vector2(4, 4), Vector2(w + 34.0, n * (h + 4.0) + 26.0))
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.78))
+	_text(at + Vector2(0, 12), "DECKS", 12, Color(1, 1, 1, 0.7))
+	var y := at.y + 18.0
 	for d in range(r.y, r.x - 1, -1):
-		var b := Rect2(Vector2(p.x, y), Vector2(64, 9))
+		var b := Rect2(Vector2(at.x, y), Vector2(w, h))
 		var lit := d == mine
 		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.9))
+		var words := "DECK %d" % (d - r.x + 1)
+		if lit:
+			words += "  YOU"
+		elif d == peek:
+			words += "  SHOWN"
+		_text(b.position + Vector2(6, 16), words, 12, Color(0.05, 0.07, 0.1) if lit else Color(1, 1, 1, 0.9))
 		if d == peek:
 			draw_rect(b.grow(2.0), Color(1.0, 0.95, 0.55), false, 2.0)
 		if trouble.has(d) and _tex.has(trouble[d]):
-			draw_texture_rect(_tex[trouble[d]], Rect2(Vector2(p.x + 70, y - 4), Vector2(16, 16)), false, COL[trouble[d]])
-		y += 13.0
+			draw_texture_rect(_tex[trouble[d]], Rect2(Vector2(at.x + w + 6.0, y + 2.0), Vector2(18, 18)), false, COL[trouble[d]])
+		y += h + 4.0
+	Clarity.add_block(box)
+	if beside:
+		return p.y   # nothing added under the chips
 	return y + 4.0
 
 
