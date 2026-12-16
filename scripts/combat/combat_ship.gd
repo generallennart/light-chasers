@@ -165,7 +165,8 @@ var cruise := false                     # synced: cruise boost is on (state 2)
 ## synced: 0 off, 1 charging (key held, no boost yet), 2 on, 3 cooling
 ## (released: speed above normal top bleeds off). systems.gd _step_cruise.
 var cruise_state := 0
-var cruise_cap := 0.0                   # host: speed cap while the excess bleeds
+var cruise_cap := -1.0                  # host: <0 = no excess noted yet
+var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
 var normal_top := 0.0                   # host: top speed without cruise
 ## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
 ## each booster's burst left and rest time (part index -> seconds).
@@ -1327,24 +1328,30 @@ var manned_seats := PackedStringArray()
 
 ## After cruise ends, nothing kept a ship at cruise speed except slow damping,
 ## so tapping cruise banked speed (G v0.15: "you can spam click space to gain
-## endless speed"). Charging and cooling ships are held to a cap that falls
-## from the release speed to the normal top speed; cruise on lifts it.
+## endless speed"). On release the speed above the normal top is noted as an
+## excess vector and only that is taken away over a few seconds. Speed gained
+## afterwards (a star's or hole's pull) is never braked: a pilot who lets go
+## beside a sun still falls in (vision, rule 3).
 func _cruise_bleed(base_accel: float, arena: Node, delta: float) -> void:
 	var env: float = float(arena.env_thrust_mult(self)) if arena.has_method("env_thrust_mult") else 1.0
 	normal_top = base_accel * env / Defs.DAMPING
 	if cruise_state == 2 or cruise_state == 0:
-		cruise_cap = 0.0
+		cruise_cap = -1.0
 		return
-	if cruise_cap <= 0.0:
-		cruise_cap = maxf(velocity.length(), normal_top)
-	var excess := maxf(cruise_cap - normal_top, 0.0)
-	cruise_cap = maxf(normal_top, cruise_cap - maxf(excess * Defs.CRUISE_BLEED, Defs.CRUISE_BLEED_MIN) * delta)
-	if has_meta("free_fall"):
-		return   # a black hole's pull is not cruise speed
-	var sp := velocity.length()
-	if sp > cruise_cap:
-		velocity *= cruise_cap / sp
-	if cruise_state == 3 and cruise_cap <= normal_top * 1.001:
+	if cruise_cap < 0.0:
+		var sp := velocity.length()
+		_cruise_excess = velocity * (1.0 - normal_top / sp) if sp > normal_top else Vector3.ZERO
+		cruise_cap = 0.0
+	var ex := _cruise_excess.length()
+	if ex > 0.001:
+		var dir := _cruise_excess / ex
+		# Damping, a turn or a crash take some of it too: never more than
+		# what is still above the normal top along that way.
+		ex = minf(ex, maxf(velocity.dot(dir) - normal_top, 0.0))
+		var take := minf(ex, maxf(ex * Defs.CRUISE_BLEED, Defs.CRUISE_BLEED_MIN) * delta)
+		velocity -= dir * take
+		_cruise_excess = dir * (ex - take)
+	if _cruise_excess.length() <= 0.001 and cruise_state == 3:
 		cruise_state = 0
 
 

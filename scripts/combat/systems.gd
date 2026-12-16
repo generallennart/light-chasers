@@ -1267,7 +1267,7 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 				st = 2
 	elif st == 1 or st == 2:
 		st = 3
-		s.cruise_cap = 0.0
+		s.cruise_cap = -1.0
 	if st != 2:
 		s.set_meta("pulse_t", 0.0)   # galaxy.cruise_mult only runs while cruising
 	s.cruise_state = st
