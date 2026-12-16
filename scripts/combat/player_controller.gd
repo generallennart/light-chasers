@@ -2423,6 +2423,18 @@ func _publish_hud_blocks() -> void:
 	var card := Clarity.card_rect()
 	if card.size.x > 0.0:
 		out.append(card)
+	# The big notice line: world labels (body warning, galaxy names) keep out
+	# of it while it shows (v0.15 audit: "COCKPIT EMPTY" ran through a label).
+	if _notice and _notice.visible and _notice.modulate.a > 0.05 and _notice.text != "":
+		var nf: Font = _notice.get_theme_font("font")
+		var nfs: int = _notice.get_theme_font_size("font_size")
+		var nr := _notice.get_global_rect()
+		var lines := _notice.text.split("\n")
+		var tw := 0.0
+		for ln in lines:
+			tw = maxf(tw, nf.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x)
+		var th := nf.get_height(nfs) * lines.size()
+		out.append(Rect2(nr.position.x + (nr.size.x - tw) / 2.0 - 12.0, nr.position.y - 6.0, tw + 24.0, th + 12.0))
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.

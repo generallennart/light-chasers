@@ -132,7 +132,10 @@ func _critical_alert(ship: Node, delta: float) -> void:
 			empty.append(n)
 	var key := ",".join(empty)
 	_crit_t -= delta
-	if key != "" and (key != _crit_was or _crit_t <= 0.0):
+	# Only when it matters now: you fly this ship, or it is in a fight
+	# (walking a parked ship, as at the tutorial's start, the panel line is enough).
+	var flying: bool = controller.my().get("seat", "") == "helm" and controller.my().get("ship", 0) == ship.ship_id
+	if key != "" and (flying or Clarity.fighting) and (key != _crit_was or _crit_t <= 0.0):
 		var ready = ship.get("reactor_store")
 		var what := " AND ".join(empty) + (" EMPTY: the ship can't fly" if "COCKPIT" in key else " EMPTY: the ship can't steer")
 		controller._show_notice("%s. Fetch a battery at the %s%s" % [what, source_name(ship),
