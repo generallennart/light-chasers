@@ -1929,7 +1929,8 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var w := outer - inner
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var tint: Vector3 = [Vector3(0.74, 0.66, 0.56), Vector3(0.7, 0.68, 0.64), Vector3(0.78, 0.66, 0.52)][rng.randi() % 3]
+	# Always warm grit (a grey variant read as a white band in matches; vision 1c).
+	var tint: Vector3 = [Vector3(0.74, 0.64, 0.52), Vector3(0.7, 0.6, 0.5), Vector3(0.78, 0.64, 0.48)][rng.randi() % 3]
 	var pm := PlaneMesh.new()
 	pm.size = Vector2.ONE * outer * 2.1
 	var layers := [0.0] if Quality.low() else [-1.0, 0.0, 1.0]
@@ -1972,10 +1973,13 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var gm := ShaderMaterial.new()
 	gm.shader = preload("res://assets/shaders/field_glint.gdshader")
 	gm.set_shader_parameter("tint", Vector3(1.0, 0.9, 0.76))
-	gm.set_shader_parameter("energy", 1.5)
+	gm.set_shader_parameter("energy", 1.0)
 	gm.set_shader_parameter("min_px", 2.2)
 	gm.set_shader_parameter("near_fade", 400.0)
-	gm.set_shader_parameter("field_r", outer * 3.0)
+	# Far specks shrink and dim from 2.5 band widths out: seen along the ring
+	# (match gates look across it) thousands of far specks must not pile up
+	# into a white smear (vision step 1c).
+	gm.set_shader_parameter("field_r", w)
 	gi.material_override = gm
 	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi.extra_cull_margin = w
