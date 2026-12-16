@@ -932,6 +932,41 @@ func _run() -> void:
 						break
 				looked += 1
 		_check("prominence_rise", looked > 0 and quickest >= PROM_MIN_RISE and shortest >= Phenomena.PROM_MIN_LIFE, "%d loops over 3 cycles: quickest rise to 90%% of peak %.1f s (min %.0f), shortest life %.1f s (min %.0f)" % [looked, quickest, PROM_MIN_RISE, shortest, Phenomena.PROM_MIN_LIFE])
+		# Eruptions (vision/art 2026-12-16: loops whipped across the view in
+		# ~0.3 s): an erupting loop's fastest point moves at most
+		# PROM_MAX_TIP star radii per second, and it reaches no farther than
+		# PROM_MAX_REACH star radii above the surface (inside the heat band
+		# and its warning). Same maths as the drawn tube and the harm.
+		const PROM_MAX_TIP := 0.12   # the rise bench allows ~0.05 for a calm loop; an eruption may move ~2x that, never a whip
+		var fastest := 0.0
+		var farthest := 0.0
+		var erupts := 0
+		for k in first.size():
+			for cyc in 4:
+				var lp0: Dictionary = Phenomena.prominences(sy, t_now + float(first[k].dur) * cyc, 0)[k]
+				if int(lp0.fate) == 0:
+					continue
+				erupts += 1
+				var t0: float = lp0.t0
+				var dur: float = lp0.dur
+				var prev: Array = []
+				var tt := 0.0
+				while tt <= dur:
+					var lp: Dictionary = Phenomena.prominences(sy, t0 + tt + 0.001, 0)[k]
+					var ps: Dictionary = Phenomena.prominence_state(lp)
+					var cur: Array = []
+					for j in 17:
+						cur.append(Phenomena.prominence_point(lp, ps, j / 16.0, t0 + tt))
+					if float(ps.life) > 0.05:
+						for j in 17:
+							farthest = maxf(farthest, (cur[j] as Vector3).length() - 1.0)
+							if not prev.is_empty():
+								var spd: float = (cur[j] as Vector3).distance_to(prev[j]) / 0.1
+								fastest = maxf(fastest, spd)
+					prev = cur
+					tt += 0.1
+		var reach_max: float = Phenomena.PROM_MAX_REACH
+		_check("prominence_erupt", erupts > 0 and fastest <= PROM_MAX_TIP and farthest <= reach_max, "%d eruptions: fastest point %.3f star radii/s (max %.2f), farthest %.2f star radii above the surface (max %.2f)" % [erupts, fastest, PROM_MAX_TIP, farthest, reach_max])
 
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.

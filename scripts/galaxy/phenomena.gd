@@ -112,6 +112,9 @@ const PROM_DPS := 70.0             # HP/s touching a prominence tube (shields fi
 const PROM_ERUPT_DPS := 160.0      # inside an erupting rope
 const PROM_PUSH := 60.0            # m/s^2 an eruption throws you outward along the rope's rise
 const PROM_MIN_LIFE := 50.0       # s: shortest loop life (form 0.2 = 10 s, fade 0.22 = 11 s)
+const PROM_KNEE := 0.5           # star radii: loops lower than this are drawn as they are
+const PROM_KINK_H := 0.35         # star radii: the erupting helix's sideways swing is sized by at most this height
+const PROM_MAX_REACH := 0.7       # star radii above the surface: no loop, erupting or flung, reaches past this (inside Space.HEAT_REACH, so the heat warning covers it)
 const PROM_PACE_R := 1500.0       # star radius (m) whose loops move at full pace; bigger stars' loops move slower (G v0.15: "wobble too fast")
 const PROM_SAMPLES := 32           # harm samples along a tube (the drawn tube has 64 rings)
 const PROM_HARM_W := 1.3           # harm reaches a bit past the bright core (the drawn glow)
@@ -1860,7 +1863,7 @@ static func prominence_state(lp: Dictionary) -> Dictionary:
 		sink = smoothstep(0.7, 1.0, p)
 	else:
 		form = smoothstep(0.0, 0.2, p)
-		e = smoothstep(0.45, 1.0, p)
+		e = smoothstep(0.3, 1.0, p)   # erupts over most of the life (>= 35 s), never a snap
 		rain = 0.3 + 1.6 * smoothstep(0.5, 0.75, p) * (1.0 - smoothstep(0.85, 1.0, p))
 		life = smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.78, 1.0, p))
 	return {"form": form, "sink": sink, "erupt": e, "rain": rain, "life": life}
@@ -1883,19 +1886,32 @@ static func prominence_point(lp: Dictionary, ps: Dictionary, sv: float, time: fl
 	var side := chord.cross(up).normalized()
 	var mode := maxi(int(lp.fate), 1)
 	var h: float = float(lp.height) * fo * (1.0 - 0.9 * float(ps.sink))
+	var hk := minf(h, PROM_KINK_H)   # the helix stays loop-sized however high the rope swells
 	if mode == 1:
-		h *= 1.0 + e * e * 10.0
+		h = lerpf(h, PROM_MAX_REACH * 1.3, e * e)   # swells up to the ceiling, not 11x
 	var pt := base * (1.0 + h * pow(maxf(arch, 0.0), 0.75))
 	var kink := e if mode == 1 else 0.0
-	var ph := sv * TAU * (float(lp.writhe) + 1.5 * kink) + time * (0.4 + 0.9 * kink) + float(lp.seed)
-	pt += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * h * (0.08 + 0.22 * kink)
+	var ph := sv * TAU * (float(lp.writhe) + 0.75 * kink) + time * (0.4 + 0.2 * kink) + float(lp.seed)
+	pt += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * hk * (0.08 + 0.22 * kink)
 	if mode == 2:
 		var tail := smoothstep(0.35, 1.0, sv) * e
-		var fling := tail * tail * (1.0 + 3.0 * e)
-		var sw := fling * 1.4 + time * 0.05
-		var r := up * (1.0 + fling * 2.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.9
+		var fling := tail * tail   # 0..1; the leg swings out at most ~0.5 rad (vision: no whips)
+		var sw := fling * 0.5 + time * 0.02
+		var r := up * (1.0 + fling * 1.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6
 		pt = pt.lerp(r * pt.length(), clampf(tail * 1.3, 0.0, 1.0))
-	return pt
+	return prom_cap(pt)
+
+
+## Soft ceiling on a loop point's height (shader cap()): calm loops below
+## PROM_KNEE are untouched, anything higher eases toward PROM_MAX_REACH and
+## never passes it, so an eruption swells and flings but stays inside the
+## heat band and its warning (vision 2026-12-16: no whips across the view).
+static func prom_cap(pt: Vector3) -> Vector3:
+	var x := pt.length() - 1.0
+	if x <= PROM_KNEE:
+		return pt
+	var room := PROM_MAX_REACH - PROM_KNEE
+	return pt.normalized() * (1.0 + PROM_KNEE + room * (1.0 - exp(-(x - PROM_KNEE) / room)))
 
 
 ## Core tube radius at s, star radii (shader vertex(), halo off).

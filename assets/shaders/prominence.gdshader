@@ -37,6 +37,18 @@ uniform float pace = 1.0;      // big stars' loops move slower (Phenomena.promin
 varying float s_along;
 varying float s_around;
 
+// Soft height ceiling (Phenomena.prom_cap): loops under knee are untouched,
+// higher points ease toward max_reach and never pass it.
+uniform float knee = 0.5;
+uniform float max_reach = 0.7;
+uniform float kink_h = 0.35;
+vec3 cap(vec3 p) {
+	float x = length(p) - 1.0;
+	if (x <= knee) return p;
+	float room = max_reach - knee;
+	return normalize(p) * (1.0 + knee + room * (1.0 - exp(-(x - knee) / room)));
+}
+
 vec3 curve(float s) {
 	vec3 mid = normalize(a_pt + b_pt);
 	float fo = form;
@@ -49,22 +61,23 @@ vec3 curve(float s) {
 	vec3 up = mid;
 	vec3 side = normalize(cross(chord, up));
 	float h = height * fo * (1.0 - 0.9 * sink);
-	if (mode == 1) h *= 1.0 + e * e * 10.0;
+	float hk = min(h, kink_h);   // the helix stays loop-sized however high the rope swells
+	if (mode == 1) h = mix(h, max_reach * 1.3, e * e);   // swells up to the ceiling (Phenomena.prominence_point)
 	vec3 p = base * (1.0 + h * pow(max(arch, 0.0), 0.75));
 	// Calm writhe, plus the kink: as the rope erupts its twist turns into
 	// a helix that bulges sideways out of the loop's plane.
 	float kink = mode == 1 ? e : 0.0;
-	float ph = s * 6.2831853 * (writhe + 1.5 * kink) + now_t * (0.4 + 0.9 * kink) + seed;
-	p += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * h * (0.08 + 0.22 * kink);
+	float ph = s * 6.2831853 * (writhe + 0.75 * kink) + now_t * (0.4 + 0.2 * kink) + seed;
+	p += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * hk * (0.08 + 0.22 * kink);
 	if (mode == 2) {
 		// The B leg tears loose and is flung out and round: a spiral arm.
 		float tail = smoothstep(0.35, 1.0, s) * e;
-		float fling = tail * tail * (1.0 + 3.0 * e);
-		float sw = fling * 1.4 + now_t * 0.05;
-		vec3 r = up * (1.0 + fling * 2.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.9;
+		float fling = tail * tail;   // 0..1: the leg swings out at most ~0.5 rad (Phenomena.prominence_point)
+		float sw = fling * 0.5 + now_t * 0.02;
+		vec3 r = up * (1.0 + fling * 1.2) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6;
 		p = mix(p, r * length(p), clamp(tail * 1.3, 0.0, 1.0));
 	}
-	return p;
+	return cap(p);
 }
 
 void vertex() {

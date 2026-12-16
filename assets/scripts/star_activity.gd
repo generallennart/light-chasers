@@ -101,6 +101,9 @@ func _process(_delta: float) -> void:
 			m.set_shader_parameter("life", ps.life)
 			m.set_shader_parameter("now_t", t * float(lp.pace))
 			m.set_shader_parameter("pace", float(lp.pace))
+			m.set_shader_parameter("knee", Phenomena.PROM_KNEE)
+			m.set_shader_parameter("max_reach", Phenomena.PROM_MAX_REACH)
+			m.set_shader_parameter("kink_h", Phenomena.PROM_KINK_H)
 		# Sound: one cue as an erupting loop lets go.
 		if int(lp.fate) != 0 and float(lp.p) >= 0.45 and float(lp.p) < 0.6 and _cued.get(k, -1.0) != float(lp.t0):
 			_cued[k] = float(lp.t0)
