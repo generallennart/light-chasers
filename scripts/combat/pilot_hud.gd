@@ -370,7 +370,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# First jump gate in a real match: say it once, big (vision).
 			if not controller.in_lesson() and not FirstTime.seen("jump"):
 				FirstTime.mark("jump")
-				controller._show_notice("JUMP GATE: tap %s to jump to %s (it charges a few seconds; tap again to cancel)" % [space, dest])
+				controller._show_notice("JUMP GATE: tap %s to jump to %s. It charges a few seconds; tap again to cancel" % [space, dest])
 		else:
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
