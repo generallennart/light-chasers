@@ -2185,7 +2185,7 @@ func _npc_travel_check() -> String:
 	if not hauled:
 		print("space-local: no hauler to send (economy off?): hauler travel not checked")
 	var t0 := clock
-	while clock - t0 < 180.0  # tangle hollows make lanes slow (84 s seen):
+	while clock - t0 < 180.0:  # tangle hollows make lanes slow (84 s seen)
 		await get_tree().create_timer(1.0).timeout
 		var left := 0
 		for e in sent:
