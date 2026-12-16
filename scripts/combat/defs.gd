@@ -101,21 +101,28 @@ const MODULES := {
 	# crew carry to systems; blast_* when it dies.
 	"reactor": {"hp": 480.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4, "size": Vector3i(2, 1, 2)},
 	# Thrusters burn their battery while thrusting (Supply.THRUST_DRAIN).
-	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
+	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "boost": 1.6, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
 	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(2, 1, 3),
 		"reach": 6.0, "arc_half": 45.0},
 	# Size variants ("family" = the part they behave as; bigger is better per
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
 	"reactor_l":  {"hp": 1200.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(3, 1, 3)},
-	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 3)},
+	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "boost": 0.0, "battery": 10, "size": Vector3i(2, 1, 3)},
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
 	"core_s":     {"hp": 30.0, "fragile": true, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
 		"blast_radius": 1.5, "blast_damage": 90.0},
-	"thruster_s": {"hp": 28.0, "fragile": true, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
+	"thruster_s": {"hp": 28.0, "fragile": true, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "boost": 1.4, "turn_weight": 1.5, "side_nozzle": true,
 		"battery": 4, "pop_damage": 15.0},
+	# Boosters (G 2026-12-16, v0.15: Shift in a fight boosts; "some actually
+	# specialize on it"). One-way nozzles that push only while boosting, for
+	# "burst" s, then recharge; each burst drains their own battery.
+	"booster_s": {"hp": 40.0, "fragile": true, "color": Color("ffcc80"), "family": "booster", "boost_thrust": 30.0,
+		"burst": 2.5, "recharge": 8.0, "battery": 4, "pop_damage": 10.0},
+	"booster":   {"hp": 80.0, "color": Color("ffb74d"), "family": "booster", "boost_thrust": 70.0,
+		"burst": 3.5, "recharge": 10.0, "battery": 6, "size": Vector3i(1, 1, 2)},
 	# Armour wedges: triangular half-cells (hits treat them as a full cell).
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
 	# front-left, right = front-right, back = back-right, left = back-left);
@@ -445,6 +452,10 @@ const SHIELD_REBOOT_TIME := 8.0
 const RUIN_SHARE := 0.4
 ## Hits push ships (combat_ship.take_impulse): m/s per damage per cell of
 ## mass, spin per damage, and caps per hit.
+## Boost (Shift in a fight, v0.15). Thrusters with "boost" > 0 push that
+## many times harder while boosting and burn battery that much faster; boosters
+## add "boost_thrust" for "burst" s, then rest "recharge" s. PROVISIONAL.
+const BOOST_DRAIN_MULT := 1.6   # thrusters burn battery this much faster while boosting
 const KNOCK_LINEAR := 0.13
 const KNOCK_ANGULAR := 0.15
 const KNOCK_MAX_DV := 3.0

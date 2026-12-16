@@ -86,7 +86,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"l": "laser_lite", "w": "laser_m", "x": "laser_l", "c": "cannon_lite", "g": "cannon_m", "n": "cannon_l",
 	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l",
 	# Mining loop: collector (tractor beams for drifting ore).
-	"&": "collector"}
+	"&": "collector",
+	# Boost (v0.15): small and large booster (builder owns the catalogue).
+	"]": "booster_s", ")": "booster"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
