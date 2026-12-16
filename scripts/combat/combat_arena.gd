@@ -3893,6 +3893,11 @@ func _take_screenshots(prefix: String) -> void:
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
+						if arg.begins_with("--stand-at=") and controller:
+							# Dev: stand at interior X,Z (metres) on DECK (3rd value, default 0).
+							var sv := arg.trim_prefix("--stand-at=").split(",")
+							var sd := int(sv[2]) if sv.size() > 2 else 0
+							controller._walk_pos = Vector3(float(sv[0]), Interior.tile_center(Vector3i(0, sd, 0)).y, float(sv[1]))
 						if arg.begins_with("--yaw=") and controller:
 							controller._walk_yaw = float(arg.trim_prefix("--yaw="))
 						if arg.begins_with("--air=") :

@@ -148,6 +148,7 @@ func _draw() -> void:
 		cx = maxf(cx, x + rw + 12.0)
 		y += 26.0
 	# Room prompts and labels keep out of this corner.
+	y = _deck_stack(ship, Vector2(x, y + 32.0)) - 32.0
 	Clarity.add_block(Rect2(0, 0, minf(maxf(cx, 400.0), limit), y + 28.0))
 	# --- Actions, bottom centre -------------------------------------------------
 	var acts: Array = info.get("acts", [])
@@ -230,6 +231,44 @@ func _bar(p: Vector2, label: String, f: float, col: Color, low: bool) -> void:
 	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(f, 0.0, 1.0), r.size.y)), Color("f0e442") if low else col)
 	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
 	draw_rect(r, Color(1, 1, 1, (0.4 + 0.6 * pulse) if low else 0.5), false, 1.5 if low else 1.0)
+
+
+## Deck stack (vision r2; clarity may move it beside the ship card): one bar
+## per deck, top deck on top, yours lit, the one you peek at outlined, fire
+## and breach marks per deck. While a peek key is held and there is no deck
+## that way, says so. Returns the y below it.
+func _deck_stack(ship: Node, p: Vector2) -> float:
+	var r := ShipInterior.deck_range(ship)
+	var n := r.y - r.x + 1
+	var mine := ShipInterior.tile_of(controller._walk_pos).y
+	var peek: int = ship.interior.peek_target() if ship.interior and ship.interior.has_method("peek_target") else -999
+	var held_dn: bool = controller.key_down(Keybinds.key("peek_deck")) or controller._dev_peek == "down"
+	var held_up: bool = controller.key_down(Keybinds.key("peek_up")) or controller._dev_peek == "up"
+	if n <= 1 and not (held_dn or held_up):
+		return p.y
+	var head := "DECK %d of %d" % [mine - r.x + 1, n]
+	if peek != -999:
+		head += "   seeing DECK %d (%s)" % [peek - r.x + 1, "above" if peek > mine else "below"]
+	elif held_up or held_dn:
+		head += "   no deck %s" % ("above" if held_up else "below")
+	_text(p + Vector2(0, 13), head, 13, Color(1, 1, 1, 0.85))
+	var trouble := {}
+	for t: Vector3i in ship.fires:
+		trouble[t.y] = "fire"
+	for t: Vector3i in ship.breaches:
+		if not trouble.has(t.y):
+			trouble[t.y] = "breach"
+	var y := p.y + 20.0
+	for d in range(r.y, r.x - 1, -1):
+		var b := Rect2(Vector2(p.x, y), Vector2(64, 9))
+		var lit := d == mine
+		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.9))
+		if d == peek:
+			draw_rect(b.grow(2.0), Color(1.0, 0.95, 0.55), false, 2.0)
+		if trouble.has(d) and _tex.has(trouble[d]):
+			draw_texture_rect(_tex[trouble[d]], Rect2(Vector2(p.x + 70, y - 4), Vector2(16, 16)), false, COL[trouble[d]])
+		y += 13.0
+	return y + 4.0
 
 
 ## A dark chip with the trouble's icon and words; returns its width.

@@ -868,89 +868,224 @@ func _deck(d: int) -> Node3D:
 
 
 ## Show the decks up to and including `deck` (the ones above are cut away).
-func show_up_to(deck: int) -> void:
-	_shown_to = deck
-	for d in _decks:
-		_decks[d].visible = d <= deck or (d == deck + 1 and _peek_deck == deck)
-
-
-## Deck view (G v0.15: look before you climb). While peeking from `deck`
-## (-999 = off): the deck above shows as a ghost over your head and your own
-## floor turns see-through so the deck below shows under your feet.
-## PROVISIONAL strengths (PEEK_ALPHA_*).
-const PEEK_ALPHA_ABOVE := 0.72
-const PEEK_ALPHA_FLOOR := 0.6
+## Deck view (G v0.15: look before you climb; vision r2 "plan, not
+## see-through"). While peeking from `deck` at ONE other deck (dir -1 below,
+## +1 above) that deck is drawn as a flat outline plan in one plain tone on
+## your own (dimmed) floor: room outlines with door gaps, each room's system
+## symbol, crew dots, fire/breach marks, and - brightest of all - the ladders
+## that join the two decks, with an arrow up or down. Your own deck stays
+## solid. PROVISIONAL look knobs: PLAN_*.
+const PLAN_COL := Color(0.86, 0.93, 1.0, 0.9)
+const PLAN_LINE := 0.14
+const PLAN_SHEET := Color(0.03, 0.06, 0.12, 0.62)
+const PLAN_FLOOR_DIM := 0.45
+const PLAN_LADDER_COL := Color(1.0, 0.95, 0.55)
 var _peek_deck := -999
+var _peek_dir := -1
 var _shown_to := 99
+var _plan: Node3D
+var _plan_dyn: Node3D
+var _plan_mat: StandardMaterial3D
 
 
-func peek(deck: int) -> void:
-	if deck == _peek_deck:
+## The deck being looked at, or -999.
+func peek_target() -> int:
+	return _peek_deck + _peek_dir if _peek_deck != -999 else -999
+
+
+## Lowest and highest deck of the ship.
+static func deck_range(s: Node) -> Vector2i:
+	var lo := 1 << 20
+	var hi := -(1 << 20)
+	for t: Vector3i in tiles(s):
+		lo = mini(lo, t.y)
+		hi = maxi(hi, t.y)
+	return Vector2i(lo, hi)
+
+
+func peek(deck: int, dir: int = -1) -> void:
+	if deck != -999 and not _decks.has(deck + dir):
+		deck = -999   # nothing there to look at
+	if deck == _peek_deck and dir == _peek_dir:
 		return
-	var was := _peek_deck
 	_peek_deck = deck
-	for d in [was, was + 1, deck, deck + 1]:
-		if not _decks.has(d):
-			continue
-		var above: bool = d == deck + 1 and deck != -999
-		var floor_d: bool = d == deck and deck != -999
-		_ghost(_decks[d], PEEK_ALPHA_ABOVE if above else 0.0, PEEK_ALPHA_FLOOR if floor_d else 0.0, above)
+	_peek_dir = dir
+	if _plan:
+		_plan.queue_free()
+		_plan = null
+		_plan_dyn = null
+	if deck != -999:
+		_plan = _build_plan(deck, deck + dir)
+		add_child(_plan)
 	show_up_to(_shown_to)
 
 
-func _ghost(n: Node, alpha: float, floor_alpha: float, all: bool, in_machine: bool = false) -> void:
-	# GL Compatibility ignores GeometryInstance3D.transparency: swap in a
-	# see-through material instead and put the real one back afterwards.
-	# The deck above shows ONLY its machines as a faint x-ray; its floors,
-	# walls, pools, labels and props hide (they washed the view, vision r1).
-	var xray := all and alpha > 0.0
-	for ch in n.get_children():
-		var mach := in_machine or ch.is_in_group("interior_machine")
-		if ch is VisualInstance3D and not (ch is MeshInstance3D and mach):
-			var vi := ch as VisualInstance3D
-			if xray and not mach:
-				if not vi.has_meta("peek_vis"):
-					vi.set_meta("peek_vis", vi.visible)
-				vi.visible = false
-			elif vi.has_meta("peek_vis"):
-				vi.visible = bool(vi.get_meta("peek_vis"))
-				vi.remove_meta("peek_vis")
-		if ch is MeshInstance3D and (mach or not all):
-			var g := ch as MeshInstance3D
-			var a := alpha if all else (floor_alpha if g.is_in_group("interior_floor") else 0.0)
-			if a > 0.0:
-				if not g.has_meta("peek_mat"):
-					g.set_meta("peek_mat", g.material_override)
-				g.material_override = _ghost_mat(a, g.is_in_group("interior_floor"))
-			elif g.has_meta("peek_mat"):
-				g.material_override = g.get_meta("peek_mat")
-				g.remove_meta("peek_mat")
-		_ghost(ch, alpha, floor_alpha, all, mach)
+func _plan_material(col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = col
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Drawn over your own deck while the key is held (an overlay sheet):
+	# your machines would hide most of it otherwise.
+	m.no_depth_test = true
+	m.render_priority = 2
+	return m
 
 
-var _ghost_mats: Dictionary = {}
-func _ghost_mat(a: float, is_floor: bool) -> StandardMaterial3D:
-	var key := "%.2f%s" % [a, is_floor]
-	if not _ghost_mats.has(key):
-		var m := StandardMaterial3D.new()
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		# Back faces culled + depth written: each box shows once, stacked
-		# shells no longer pile up into blue fog (vision r1).
-		m.cull_mode = BaseMaterial3D.CULL_BACK
-		m.no_depth_test = false
-		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
-		# A pale blue x-ray of the deck above; your own floor goes dim glass.
-		m.albedo_color = Color(0.55, 0.78, 1.0, (1.0 - a) * 0.45) if not is_floor else Color(0.3, 0.33, 0.38, 1.0 - a)
-		_ghost_mats[key] = m
-	return _ghost_mats[key]
+func _build_plan(own: int, other: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "DeckPlan"
+	var y := floor_y(own) + 0.035
+	_plan_mat = _plan_material(PLAN_COL)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var layout := tiles(ship)
+	var h := TILE / 2.0
+	# A dark blueprint sheet under the plan so its lines read over your deck.
+	var sheet := SurfaceTool.new()
+	sheet.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for t: Vector3i in layout:
+		if t.y != other or not walkable(ship, t):
+			continue
+		var c := tile_center(t)
+		var o := Vector3(c.x, y - 0.01, c.z)
+		_quad(sheet, o + Vector3(-h, 0, -h), o + Vector3(h, 0, -h), o + Vector3(h, 0, h), o + Vector3(-h, 0, h))
+		for d: Vector3i in FLAT:
+			if walkable(ship, t + d) and connected(ship, t, t + d):
+				continue   # same room or a door: a gap in the outline
+			# Edge strip on the inside of the tile's edge.
+			var along := Vector3(absf(d.z), 0, absf(d.x)) * h
+			var mid := Vector3(c.x, y, c.z) + Vector3(d.x, 0, d.z) * (h - PLAN_LINE / 2.0)
+			var w := Vector3(absf(d.x), 0, absf(d.z)) * (PLAN_LINE / 2.0)
+			_quad(st, mid - along - w, mid + along - w, mid + along + w, mid - along + w)
+	var sheet_mi := MeshInstance3D.new()
+	sheet_mi.mesh = sheet.commit()
+	var sm := _plan_material(PLAN_SHEET)
+	sm.render_priority = 1
+	sm.no_depth_test = false   # the sheet lies on your floor, under machines and crew
+	sheet_mi.material_override = sm
+	root.add_child(sheet_mi)
+	var lines := MeshInstance3D.new()
+	lines.mesh = st.commit()
+	lines.material_override = _plan_mat
+	root.add_child(lines)
+	# The system symbol of each room on that deck, in the same plain tone.
+	for i in ship.types.size():
+		if ship.cells[i].y != other or is_structure(ship.types[i]) or (ship.ghost[i] if "ghost" in ship else false):
+			continue
+		var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
+		var g := RoomArt._flat_sprite(RoomArt.tex("icon_" + RoomArt.icon_name(ship.types[i])), 1.0)
+		g.modulate = Color(PLAN_COL, 0.75)
+		g.position = Vector3(mid.x, y + 0.01, mid.z)
+		g.no_depth_test = true
+		g.render_priority = 3
+		root.add_child(g)
+	# Ladders joining the two decks: the brightest thing, arrow up or down.
+	var lo := mini(own, other)
+	var lad := _plan_material(PLAN_LADDER_COL)
+	for t: Vector3i in layout:
+		if t.y != lo or not has_ladder(ship, t, 1):
+			continue
+		var sp := _ladder_spot(t)
+		var p: Vector3 = tile_center(Vector3i(t.x, own, t.z)) + (sp[0] as Vector3)
+		p.y = y + 0.02
+		var pad := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(0.75, 0.75)
+		pad.mesh = pm
+		pad.material_override = lad
+		pad.position = p
+		pad.name = "LadderPad"
+		root.add_child(pad)
+		var arrow := MeshInstance3D.new()
+		arrow.mesh = _arrow_mesh(other > own)
+		arrow.material_override = lad
+		arrow.position = p + Vector3(0, 0.9, 0)
+		arrow.name = "LadderArrow"
+		root.add_child(arrow)
+	_plan_dyn = Node3D.new()
+	_plan_dyn.name = "Live"
+	root.add_child(_plan_dyn)
+	return root
+
+
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for v in [a, b, c, a, c, d]:
+		st.add_vertex(v)
+
+
+## A chunky 3D arrow (up or down) that reads from the high camera.
+static func _arrow_mesh(up: bool) -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var k := 1.0 if up else -1.0
+	var tip := Vector3(0, 0.45 * k, 0)
+	var base := -0.05 * k
+	var shaft_end := -0.45 * k
+	for r in [0.0, PI / 2.0]:
+		var ax := Vector3(cos(r), 0, sin(r))
+		_quad(st, tip, ax * 0.32 + Vector3(0, base, 0), -ax * 0.32 + Vector3(0, base, 0), tip)
+		_quad(st, ax * 0.11 + Vector3(0, base, 0), ax * 0.11 + Vector3(0, shaft_end, 0), -ax * 0.11 + Vector3(0, shaft_end, 0), -ax * 0.11 + Vector3(0, base, 0))
+	return st.commit()
+
+
+## Crew dots and fire/breach marks of the deck being looked at (every frame).
+func _update_plan(now: float) -> void:
+	if _plan == null or _plan_dyn == null:
+		return
+	var other := peek_target()
+	var y := floor_y(_peek_deck) + 0.05
+	for ch in _plan_dyn.get_children():
+		ch.queue_free()
+	var pulse := 0.75 + 0.25 * sin(now * 5.0)
+	for ch in _plan.get_children():
+		if ch.name.begins_with("Ladder"):
+			(ch as Node3D).scale = Vector3.ONE * (0.9 + 0.12 * pulse)
+			if ch.name.begins_with("LadderArrow"):
+				(ch as Node3D).rotation.y = now * 1.2
+	var marks := []
+	for t: Vector3i in ship.fires:
+		if t.y == other:
+			marks.append([t, "icon_flame"])
+	for t: Vector3i in ship.breaches:
+		if t.y == other:
+			marks.append([t, "icon_crack"])
+	for m in marks:
+		var c := tile_center(m[0])
+		var sp := RoomArt._flat_sprite(RoomArt.tex(m[1]), 0.9)
+		sp.modulate = Color(1, 1, 1, pulse)
+		sp.position = Vector3(c.x + TILE * 0.25, y + 0.02, c.z + TILE * 0.25)
+		sp.render_priority = 4
+		sp.no_depth_test = true
+		_plan_dyn.add_child(sp)
+	var arena := ship.get_parent()
+	if arena == null or not "avatar_pos" in arena:
+		return
+	for peer in arena.avatar_pos:
+		var ap: Array = arena.avatar_pos[peer]
+		if int(ap[0]) != ship.ship_id:
+			continue
+		var lp: Vector3 = ap[1]
+		if tile_of(lp).y != other:
+			continue
+		var dot := RoomArt._flat_sprite(RoomArt.tex("disc"), 0.55)
+		dot.modulate = Color(1, 1, 1, 0.95)
+		dot.position = Vector3(lp.x, y + 0.03, lp.z)
+		dot.render_priority = 4
+		dot.no_depth_test = true
+		_plan_dyn.add_child(dot)
+
+
+func show_up_to(deck: int) -> void:
+	_shown_to = deck
+	for d in _decks:
+		_decks[d].visible = d <= deck
 
 
 ## How much a viewer sees: 2 = everything (own ship, deep scanner),
 ## 1 = rooms and systems only (basic scanner: no fires, breaches or crew).
 var detail := 2
-
-
 func set_detail(tier: int) -> void:
 	detail = tier
 	for t in _fire_fx:
@@ -1161,7 +1296,6 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var k := FloorPlan.SPOT / RoomArt.SPOT
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
-	node.add_to_group("interior_machine")   # what the deck x-ray shows
 	_add_solids(node, ship.cells[i].y)
 	# Big painted symbol under the machines: the room's name at a glance.
 	var mark := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
@@ -1258,7 +1392,7 @@ func _process(_delta: float) -> void:
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(0.8 * dk)
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0)))
 		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# Less air: fewer, emptier bubbles on the floor; struck through at 0.
@@ -1287,6 +1421,7 @@ func _process(_delta: float) -> void:
 			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
 			light.light_energy = (0.9 + flash) * (1.0 - 0.85 * dk) * breathe
 	_update_hazard_fx(now)
+	_update_plan(now)
 	_fade_badges()
 	_update_doors()
 	_update_near_labels()

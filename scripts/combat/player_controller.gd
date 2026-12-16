@@ -972,7 +972,9 @@ func _physics_process(delta: float) -> void:
 				sh.set_cutaway(true, deck)
 				sh.interior.set_detail(2)
 				if sh.interior.has_method("peek"):
-					sh.interior.peek(deck if (key_down(Keybinds.key("peek_deck")) or _dev_peek) else -999)
+					var up := key_down(Keybinds.key("peek_up")) or _dev_peek == "up"
+					var down := key_down(Keybinds.key("peek_deck")) or _dev_peek == "down"
+					sh.interior.peek(deck if (up or down) else -999, 1 if up else -1)
 			elif not scanned.is_empty() and id == scanned[0]:
 				sh.set_cutaway(true, 99)
 				sh.interior.set_detail(scanned[1])
@@ -1285,7 +1287,14 @@ static func _is_key(event: InputEvent, action: String) -> bool:
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
 var _seat_sound := ""   # last seat, for the man_station sound
-var _dev_peek := OS.get_cmdline_user_args().has("--peek-deck")   # review shots
+var _dev_peek := _dev_peek_arg()   # review shots: --peek-deck[=up]
+static func _dev_peek_arg() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a == "--peek-deck" or a == "--peek-deck=down":
+			return "down"
+		if a == "--peek-deck=up":
+			return "up"
+	return ""
 var _ft_walked := 0.0
 var _ft_last := Vector3.ZERO
 var _ft_fix := 0.0
@@ -1477,7 +1486,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("The %s is LOST: rebuild it after the battle (calm in %d s)" % [Interior.part_name(ship.types[target]), ceili(ship.battle_left)])
 		else: lines.append("Hold {fix}: %s the %s (%d%%)%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0)),
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
-	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  Hold {peek_deck} see other decks  {use} at a door opens it  Click pistol  Wheel zoom")
+	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  Hold {peek_deck}/{peek_up} deck below/above  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
 		var on_pod := false
 		for i in Interior.tiles(ship).get(Interior.tile_of(_walk_pos), []):
