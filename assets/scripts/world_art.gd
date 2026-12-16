@@ -499,8 +499,9 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 	for v in 4:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
 		mm.mesh = _rock_meshes[v][0]
-		per[v] = [mm, []]
+		per[v] = [mm, [], []]
 	# Lobes weighted by volume (wisps get a thin share of stones).
 	var weights: Array = []
 	var total := 0.0
@@ -514,62 +515,134 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 		if p.length() > 1.0:
 			p = p.normalized() * sqrt(rng.randf())
 		if not lobes.is_empty():
-			var pick := rng.randf() * total
-			var li := 0
-			while li < weights.size() - 1 and weights[li] < pick:
-				li += 1
-			var u := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
-			while u.length() > 1.0:
-				u = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
-			p = ((lobes[li].c as Vector3) + (lobes[li].b as Basis) * (u * 0.9)) / radius
-		# Mostly small stones, a few big ones: size spread reads as a field.
-		var sc := lerpf(1.2, 14.0, pow(rng.randf(), 3.0))
-		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1)) * sc)
-		per[rng.randi() % 4][1].append(Transform3D(b, p * radius))
+			p = _in_lobe(lobes[_pick_lobe(rng, weights, total)], rng, 0.9) / radius
+		# Mostly small stones, a few big ones; flat, round and long ones
+		# (vision pass 2: "big and small, flat and round").
+		var sc := lerpf(1.0, 16.0, pow(rng.randf(), 3.2))
+		var form := rng.randf()
+		var axes := Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1))
+		if form < 0.25:
+			axes = Vector3(rng.randf_range(1.0, 1.3), rng.randf_range(0.28, 0.45), rng.randf_range(0.9, 1.2))   # slab
+		elif form < 0.45:
+			axes = Vector3(rng.randf_range(1.7, 2.4), rng.randf_range(0.5, 0.75), rng.randf_range(0.55, 0.8))   # shard
+		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(axes * sc)
+		var vi := rng.randi() % 4
+		per[vi][1].append(Transform3D(b, p * radius))
+		per[vi][2].append(_field_stone(rng))
 	# Lighter stone than loose rocks: a field must read lit from afar (galaxy:
-	# "faint and dark").
-	var mat := rock_material(Color("8c8072"))
+	# "faint and dark"). The colour is per stone (instance colour).
+	var mat := rock_material(Color(1, 1, 1))
 	for v in per:
 		var mm: MultiMesh = per[v][0]
 		var xs: Array = per[v][1]
 		mm.instance_count = xs.size()
 		for i in xs.size():
 			mm.set_instance_transform(i, xs[i])
+			mm.set_instance_color(i, per[v][2][i])
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.material_override = mat
 		root.add_child(mi)
-	# Dust: a few huge soft flipbook smoke cards, brown, very thin.
-	var dust_tex: Texture2D = load("res://assets/textures/fx/smoke_8x8.png")
-	var fb: Shader = load("res://assets/shaders/flipbook.gdshader")
+	# A few big slow boulders that catch the light: the field has landmarks
+	# from afar. Inside the lobe bodies, well clear of the edges.
+	var bodies: Array = []
+	for l in lobes:
+		if not l.wisp:
+			bodies.append(l)
+	for k in (2 if Quality.low() else rng.randi_range(3, 5)):
+		var at := Vector3.ZERO
+		if not bodies.is_empty():
+			at = _in_lobe(bodies[k % bodies.size()], rng, 0.55)
+		var bo := rock(rng.randf_range(30.0, 70.0), rng.randi() % 4, _field_stone(rng).lightened(0.05), false)
+		bo.name = "Boulder"
+		bo.position = at
+		var sp := SlowSpin.new()
+		sp.axis = Vector3(rng.randf_range(-1, 1), 1.0, rng.randf_range(-1, 1)).normalized()
+		sp.speed = rng.randf_range(0.02, 0.06) * (1.0 if rng.randf() < 0.5 else -1.0)
+		bo.add_child(sp)
+		root.add_child(bo)
+	_field_dust(root, radius, rng, lobes)
+	root.add_child(_field_glints(radius, rng, lobes, 500 if Quality.low() else 1600))
+	return root
+
+
+## Stone colours in a field: grey-brown mostly, some rust, dark basalt and
+## pale chalk (brightness spread, not hue, does most of the work).
+static func _field_stone(rng: RandomNumberGenerator) -> Color:
+	var r := rng.randf()
+	var c := Color("8c8072")
+	if r < 0.18:
+		c = Color("9a6f55")   # rust
+	elif r < 0.32:
+		c = Color("5d5853")   # basalt
+	elif r < 0.42:
+		c = Color("b2aa9c")   # chalk
+	return c.lightened(rng.randf_range(-0.08, 0.1))
+
+
+static func _pick_lobe(rng: RandomNumberGenerator, weights: Array, total: float) -> int:
+	var pick := rng.randf() * total
+	var li := 0
+	while li < weights.size() - 1 and weights[li] < pick:
+		li += 1
+	return li
+
+
+## A random point inside a lobe (fill 0..1 of its body).
+static func _in_lobe(l: Dictionary, rng: RandomNumberGenerator, fill: float) -> Vector3:
+	var u := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+	while u.length() > 1.0:
+		u = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+	return (l.c as Vector3) + (l.b as Basis) * (u * fill)
+
+
+static var _dust_shader: Shader
+## Field dust as a volume (vision pass 2): several overlapping clump cards
+## inside each lobe body (densest where they overlap), a few faint long wisps
+## at the edges and along the streamers. No card shows a rim.
+static func _field_dust(root: Node3D, radius: float, rng: RandomNumberGenerator, lobes: Array) -> void:
+	if _dust_shader == null:
+		_dust_shader = load("res://assets/shaders/field_dust.gdshader")
 	var q := QuadMesh.new()
 	q.size = Vector2(2.0, 2.0)
-	for k in (6 if Quality.low() else 14):   # Low: fewer overlapping dust cards (fill rate)
+	var cards: Array = []   # [pos, scale, opacity, stretch]
+	if lobes.is_empty():
+		for k in 10:
+			cards.append([Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.12, 0.12), rng.randf_range(-0.6, 0.6)) * radius, radius * rng.randf_range(0.3, 0.5), 0.22, Vector2.ONE])
+	for l in lobes:
+		var bb: Basis = l.b
+		var big := maxf(bb.x.length(), bb.z.length())
+		if l.wisp:
+			# Streamer: a row of small faint puffs along its long axis.
+			var thick := maxf(bb.y.length(), bb.z.length())
+			for t in [-0.7, -0.25, 0.2, 0.65]:
+				cards.append([(l.c as Vector3) + bb.x * t, thick * rng.randf_range(2.2, 3.2), 0.12, Vector2.ONE])
+			continue
+		# Clumps: 2-4 per lobe, off centre, so the density is uneven.
+		var n := 2 + int(big / radius * 4.0)
+		if Quality.low():
+			n = maxi(1, n / 2)
+		for k in mini(n, 4):
+			cards.append([_in_lobe(l, rng, 0.45), big * rng.randf_range(0.5, 0.8), rng.randf_range(0.2, 0.3), Vector2(1.0, rng.randf_range(0.7, 1.0))])
+		# Edge wisp: big, faint, thinning out past the body.
+		if not Quality.low():
+			cards.append([l.c, big * 1.25, 0.08, Vector2(1.0, rng.randf_range(0.45, 0.7))])
+	for cd in cards:
 		var d := MeshInstance3D.new()
+		d.name = "Dust"
 		d.mesh = q
 		var m := ShaderMaterial.new()
-		m.shader = fb
-		m.set_shader_parameter("sheet", dust_tex)
-		m.set_shader_parameter("frame", rng.randf_range(0.35, 0.6))
-		m.set_shader_parameter("opacity", 0.3)
-		m.set_shader_parameter("tint", Vector3(0.95, 0.76, 0.56))
+		m.shader = _dust_shader
+		m.set_shader_parameter("seed", rng.randf() * 100.0)
+		m.set_shader_parameter("opacity", cd[2])
+		m.set_shader_parameter("stretch", cd[3])
 		m.set_shader_parameter("spin", rng.randf() * TAU)
-		m.set_shader_parameter("near_from", 20.0)
-		m.set_shader_parameter("near_to", 120.0)
+		m.set_shader_parameter("tint", Vector3(0.95, 0.76, 0.56) * rng.randf_range(0.9, 1.05))
 		d.material_override = m
-		var p := Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.8, 0.8)) * radius
-		var dscale := radius * rng.randf_range(0.35, 0.6)
-		if not lobes.is_empty():
-			# One card per lobe body, sized to it.
-			var l: Dictionary = lobes[k % lobes.size()]
-			var bb: Basis = l.b
-			p = l.c
-			dscale = maxf(bb.x.length(), bb.z.length()) * rng.randf_range(0.8, 1.1)
-		d.position = p
-		d.scale = Vector3.ONE * dscale
+		d.position = cd[0]
+		d.scale = Vector3.ONE * float(cd[1])
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(d)
-	root.add_child(_field_glints(radius, rng, lobes, 300 if Quality.low() else 900))
-	return root
 
 
 static var _glint_mat: ShaderMaterial
