@@ -343,7 +343,11 @@ func _run() -> void:
 		if not places.is_empty():
 			legs.append(["arrival -> nearest %s" % places[0][1], arrive, places[0][0]])
 			if places.size() > 1:
-				legs.append(["%s -> next %s" % [places[0][1], places[1][1]], places[0][0], places[1][0]])
+				# Start beside a field, not inside its rocks (a bench artefact, not a route).
+				var st0: Vector3 = places[0][0]
+				if places[0][1] == "field":
+					st0 += (places[1][0] - st0).normalized() * 2500.0
+				legs.append(["%s -> next %s" % [places[0][1], places[1][1]], st0, places[1][0]])
 		if sy.links.size() >= 2:
 			var g1: Vector3 = galaxy.jump_point(sy.id, sy.links[1])
 			legs.append(["gate -> gate", arrive, g1 + (sy.offset - g1).normalized() * 300.0])

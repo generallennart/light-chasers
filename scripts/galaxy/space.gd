@@ -19,8 +19,18 @@ const DEFAULT_WORLD := 4.5   # space-big step 1 (G "systems too small"): 3x the 
 const PLANET := 4.0          # worlds a third bigger again (were 3)
 ## Space-big (vision 2026-12-16): no world, Outpost or gate sits so close
 ## that its star fills the view. Nothing orbits nearer than INNER_ORBIT star
-## radii from the centre (the star then spans at most ~29 degrees).
-const INNER_ORBIT := 4.0
+## radii from the centre. Vision (step-1 review): from any place a player
+## parks the star fills at most about a quarter of the screen height, so 7.5
+## radii (the star spans ~15 degrees). A system whose star would push this
+## past INNER_SHARE of its radius grows to fit (big stars, big systems).
+const INNER_ORBIT := 7.5
+const INNER_SHARE := 0.55
+## Largest system radius (m): float32 keeps ~2 cm detail out here, and a
+## crossing stays a couple of minutes. Giants past it are drawn smaller.
+const MAX_SYSTEM := 320000.0
+## Prominences and eruptions never reach farther than this many star radii
+## above the surface (Phenomena.prom_cap; inside the heat band).
+const PROM_REACH := 0.7
 ## A star's heat starts this many radii from its centre (a sun big enough
 ## to fill the screen already burns) and ramps toward the corona.
 const HEAT_REACH := 1.8

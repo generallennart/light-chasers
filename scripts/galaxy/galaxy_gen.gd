@@ -141,6 +141,12 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var x := 0.0
 	for s in g.systems:
 		s["radius"] = ST.radius_m(s.type) * rng.randf_range(0.8, 1.2)
+		# Room for the nearest orbit (Space.INNER_ORBIT star radii) inside
+		# INNER_SHARE of the disc: a big star gets a big system.
+		var bb: Dictionary = TYPES[s.type].body
+		if str(bb.get("kind", "")) in ["star", "gas"] and s.type != "tangle":
+			var full := (float(bb.r) * Space.BODY) * Space.INNER_ORBIT + float(bb.get("binary", 0.0)) * Space.BODY
+			s.radius = maxf(float(s.radius), minf(full / Space.INNER_SHARE, Space.MAX_SYSTEM))
 		s["level"] = ST.hostility(s.type)
 		if not s.homes.is_empty():
 			# Start help by home type (SystemTypes.HOME_HELP; lobby scale).
@@ -232,7 +238,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					s["station"] = _surface_spot(s, pl, srng)
 					s["station_planet"] = pl
 				else:
-					s["station"] = _free_point(s, srng, 4000.0, 12000.0 * _k(s), 800.0, 1.0)
+					# Never in a prominence's reach or the star's glare (vision): from the nearest orbit out.
+					var r0 := maxf(4000.0, inner_orbit(s))
+					s["station"] = _free_point(s, srng, r0, maxf(12000.0 * _k(s), r0 + 8000.0), 800.0, 1.0)
 				if s.has("tangle"):
 					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
@@ -530,6 +538,11 @@ static func star_of(s: Dictionary) -> Dictionary:
 	var b: Dictionary = TYPES[s.type].body
 	# A binary's pair and their orbit must fit together under the cap.
 	var sc := Space.body(str(s.type), float(b.r) + float(b.get("binary", 0.0)), radius_of(s))
+	if str(b.get("kind", "")) in ["star", "gas"] and s.type != "tangle":
+		# The nearest orbit fits inside INNER_SHARE of the disc: a giant too
+		# big for the largest system (Space.MAX_SYSTEM) is drawn smaller.
+		var need := float(b.r) * Space.INNER_ORBIT + float(b.get("binary", 0.0))
+		sc = minf(sc, maxf(1.0, Space.INNER_SHARE * radius_of(s) / maxf(need, 1.0)))
 	var r := float(b.r) * sc
 	# Surface gravity (G: every big body pulls). Stars ~8 m/s^2 at the
 	# surface, giants less, compact stars far more (but they are tiny).
@@ -803,7 +816,12 @@ static func _planet_extras(s: Dictionary, rng: RandomNumberGenerator, i: int) ->
 		var msc := Space.planet(str(s.type))
 		var mr := minf(rng.randf_range(ST.PLANETS.moon.r[0], ST.PLANETS.moon.r[1]) * msc, pr * 0.35)
 		var a := rng.randf_range(0, TAU)
-		var mp := pos + Vector3(cos(a), rng.randf_range(-0.1, 0.1), sin(a)) * (pr + mr + rng.randf_range(1200.0, 2200.0) * msc)
+		var md := pr + mr + rng.randf_range(1200.0, 2200.0) * msc
+		var mp := pos + Vector3(cos(a), rng.randf_range(-0.1, 0.1), sin(a)) * md
+		if mp.length() - mr < inner_orbit(s):
+			# A moon never swings in nearer the star than the nearest orbit: put it on the outer side.
+			var out := Vector3(pos.x, 0, pos.z).normalized().rotated(Vector3.UP, rng.randf_range(-1.0, 1.0))
+			mp = pos + out * md
 		if mp.length() < PLANET_MAX_R * _k(s) and is_free(s, mp, mr + 400.0):
 			s.planets.append([mp, mr, rng.randi(), "moon"])
 			s.keep.append([mp, mr * 1.25 + 150.0])
@@ -1135,7 +1153,7 @@ static func inner_orbit(s: Dictionary) -> float:
 	var st := star_of(s)
 	if not st.kind in ["star", "gas"]:
 		return 0.0
-	return minf(float(st.r) * Space.INNER_ORBIT + float(st.binary), radius_of(s) * 0.4)
+	return minf(float(st.r) * Space.INNER_ORBIT + float(st.binary), radius_of(s) * Space.INNER_SHARE)
 
 
 ## Outposts: one per home team, at outpost_r next to the home field.

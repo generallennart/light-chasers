@@ -38,6 +38,7 @@ const PULSE_RAMP := 4.0             # seconds from 8x to 40x after the spool
 ## LONG_MULT after LONG_DELAY s more of open space, over LONG_RAMP s. Any
 ## mass shadow drops it back like the pulse, so arrivals stay readable.
 const LONG_MULT := 110.0
+const LONG_REF := 130000.0          # m: systems bigger than this climb past LONG_MULT in proportion
 const LONG_DELAY := 4.0
 const LONG_RAMP := 6.0
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
@@ -1014,14 +1015,17 @@ func cruise_mult(ship: Node) -> float:
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k)
+	var sd: Dictionary = system(ship_system(ship))
 	var k2 := clampf((pt - PULSE_SPOOL - PULSE_RAMP - LONG_DELAY) / LONG_RAMP, 0.0, 1.0)
 	if k2 > 0.0:
-		m = lerpf(m, LONG_MULT, k2 * k2)
+		# Giant systems (up to Space.MAX_SYSTEM) climb higher, so a gate-to-gate
+		# leg still takes about the same minute and a half.
+		var big := maxf(1.0, Gen.radius_of(sd) / LONG_REF)
+		m = lerpf(m, LONG_MULT * big, k2 * k2)
 	if phenomena and k > 0.0:
 		m *= phenomena.string_boost(ship)
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
-	var sd: Dictionary = system(ship_system(ship))
 	m *= Space.of(str(sd.type))
 	# A star's shadow is ~10x wider since the space rescale: cruise inside it
 	# runs faster with the star's size, so passing a sun still takes seconds.

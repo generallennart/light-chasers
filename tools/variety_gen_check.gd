@@ -28,7 +28,7 @@ func _init() -> void:
 		for s in g.systems:
 			if not s.homes.is_empty() and not settings.has("system_types") and not ST.home_ok(s.type):
 				print("FAIL seed %d home in %s (level %d)" % [seed, s.type, ST.hostility(s.type)]); fails += 1
-			if s.radius < 5000.0 or s.radius > 80000.0 * Space.WORLD:
+			if s.radius < 5000.0 or s.radius > 1200000.0:
 				print("FAIL seed %d %s radius %d" % [seed, s.type, s.radius]); fails += 1
 			if not s.homes.is_empty():
 				homes[s.type] = int(homes.get(s.type, 0)) + 1
@@ -51,6 +51,28 @@ func _init() -> void:
 				for p in s.planets:
 					if o.distance_to(p[0]) < p[1] + 800.0:
 						print("FAIL seed %d %s outpost near planet" % [seed, s.type]); fails += 1
+			# Places (vision 2026-12-16): no Exchange, Outpost, gate or world
+			# within a prominence's reach or the star's glare: every place sits
+			# at Gen.inner_orbit or farther, and a loop at full reach looks
+			# smaller from there than a station seen while docking.
+			if st.kind in ["star", "gas"] and s.type != "tangle":
+				var inner := Gen.inner_orbit(s)
+				var prom := float(st.r) * (1.0 + Space.PROM_REACH) + float(st.binary)
+				var places: Array = []
+				for t in s.get("outposts", {}):
+					places.append(["Outpost", (s.outposts[t] as Vector3).length()])
+				if s.has("station"):
+					places.append(["Exchange", (s.station as Vector3).length()])
+				for to in s.jumps:
+					places.append(["gate", (s.jumps[to] as Vector3).length()])
+				for p in s.planets:
+					places.append(["world", (p[0] as Vector3).length() - float(p[1])])
+				for pl in places:
+					var loop_angle := float(st.r) * (Space.PROM_REACH + 0.5) / maxf(float(pl[1]) - prom, 1.0)
+					if float(pl[1]) < inner - 1.0 or float(pl[1]) < prom + 2000.0 or loop_angle > 0.5:
+						print("FAIL seed %d %s %s at %d m (inner orbit %d, prominence reach %d, loop %.2f rad)" % [seed, s.type, pl[0], int(pl[1]), int(inner), int(prom), loop_angle]); fails += 1
+				if inner < float(st.r) * Space.INNER_ORBIT + float(st.binary) - 1.0:
+					print("FAIL seed %d %s inner orbit capped at %.1f star radii" % [seed, s.type, inner / float(st.r)]); fails += 1
 			for r in s.rocks:
 				if (r[0] as Vector3).length() < st.kill + 200.0:
 					print("FAIL seed %d %s rock in corona" % [seed, s.type]); fails += 1
@@ -130,5 +152,16 @@ func _init() -> void:
 					print("FAIL seed %d tangle rock outside hollows" % seed); fails += 1
 					break
 	print("tangle: %d systems, %.1f hollows each, longest way to a gate %d throats" % [tangles, float(hollow_n) / maxi(tangles, 1), steps_max])
+	var sizes := {}
+	for k in ST.T.keys():
+		var g1 := Gen.generate(7, {"teams": 2, "systems": 3, "system_types": [k, k, k]}, 6)
+		var s1: Dictionary = g1.systems[0]
+		for sx in g1.systems:
+			if sx.type == k:
+				s1 = sx
+		var st1 := Gen.star_of(s1)
+		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
+	for k in sizes:
+		print("SIZE %-14s %s" % [k, sizes[k]])
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)

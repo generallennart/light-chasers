@@ -114,7 +114,7 @@ const PROM_PUSH := 60.0            # m/s^2 an eruption throws you outward along 
 const PROM_MIN_LIFE := 50.0       # s: shortest loop life (form 0.2 = 10 s, fade 0.22 = 11 s)
 const PROM_KNEE := 0.5           # star radii: loops lower than this are drawn as they are
 const PROM_KINK_H := 0.35         # star radii: the erupting helix's sideways swing is sized by at most this height
-const PROM_MAX_REACH := 0.7       # star radii above the surface: no loop, erupting or flung, reaches past this (inside Space.HEAT_REACH, so the heat warning covers it)
+const PROM_MAX_REACH := Space.PROM_REACH       # star radii above the surface: no loop, erupting or flung, reaches past this (inside Space.HEAT_REACH, so the heat warning covers it)
 const PROM_PACE_R := 1500.0       # star radius (m) whose loops move at full pace; bigger stars' loops move slower (G v0.15: "wobble too fast")
 const PROM_SAMPLES := 32           # harm samples along a tube (the drawn tube has 64 rings)
 const PROM_HARM_W := 1.3           # harm reaches a bit past the bright core (the drawn glow)
