@@ -689,6 +689,60 @@ func _run() -> void:
 			_gone(s)
 			_gone(s2)
 
+	# v0.15 guard (G: "flew through a sun's branch as a Mosquito and did not
+	# explode"): a fast pass through ANY drawn strand, at its farthest point
+	# from the star (the flung ones included), harms; a Mosquito dies.
+	if _want("prominence_pass") and Gen.star_of(sy).kind == "star":
+		var pst0: Dictionary = ph.stars(sy)[0][1]
+		var c: Vector3 = ph.stars(sy)[0][0]
+		var rr: float = float(pst0.r)
+		var tubes: Array = ph.prominence_tubes(sy, 0, ph.clock())
+		var harmed := 0
+		var dead := 0
+		var tried := 0
+		var far_r := 0.0
+		for ti in tubes.size():
+			var cur_t: Array = ph.prominence_tubes(sy, 0, ph.clock())
+			if ti >= cur_t.size():
+				break
+			var tb: Dictionary = cur_t[ti]
+			var pts: Array = tb.pts
+			var kf := 1
+			for k in range(1, pts.size() - 1):
+				if (pts[k] as Vector3).length() > (pts[kf] as Vector3).length():
+					kf = k
+			var q: Vector3 = pts[kf]
+			if q.length() * rr < float(pst0.kill) + 200.0:
+				continue   # inside the corona anyway
+			far_r = maxf(far_r, q.length())
+			var tan: Vector3 = ((pts[kf + 1] as Vector3) - (pts[kf - 1] as Vector3)).normalized()
+			var n: Vector3 = tan.cross(q.normalized()).normalized()
+			var off: float = float(tb.ws[kf]) * rr + 400.0
+			var x := await _spawn("Mosquito", c + q * rr - n * off)
+			if x == null:
+				continue
+			_shields_up(x)
+			tried += 1
+			var h0 := 0.0
+			for v in x.hp:
+				h0 += v
+			h0 += x.shield_hp
+			await _wait(0.6)   # two ticks on this side
+			if _ok(x):
+				x.global_position = c + q * rr + n * off   # one tick later it is past the strand
+			await _wait(1.5)
+			var h1 := 0.0
+			if _ok(x):
+				for v in x.hp:
+					h1 += v
+				h1 += x.shield_hp
+			else:
+				dead += 1
+			if h1 < h0 - 1.0:
+				harmed += 1
+			_gone(x)
+		_check("prominence_pass", tried > 0 and harmed == tried and dead * 4 >= tried * 3, "Mosquito flung through %d drawn strands at their farthest point (up to %.1f star radii out): %d harmed, %d destroyed" % [tried, far_r, harmed, dead])
+
 	# Hazard query for cruise (QA r8): a leg straight through the middle is
 	# flagged, and the detour waypoints walk around it.
 	if _want("hazard_query") and not galaxy.hazard_volumes(sys).is_empty():

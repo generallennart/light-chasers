@@ -9,7 +9,7 @@ extends Node3D
 ## child of a node scaled by the star's radius (unit sphere = the surface).
 
 const SH := preload("res://assets/shaders/prominence.gdshader")
-const SEG := 40
+const SEG := 64
 const RING := 16
 
 static var _mesh: ArrayMesh
@@ -99,7 +99,8 @@ func _process(_delta: float) -> void:
 			m.set_shader_parameter("erupt", ps.erupt)
 			m.set_shader_parameter("rain", ps.rain)
 			m.set_shader_parameter("life", ps.life)
-			m.set_shader_parameter("now_t", t)
+			m.set_shader_parameter("now_t", t * float(lp.pace))
+			m.set_shader_parameter("pace", float(lp.pace))
 		# Sound: one cue as an erupting loop lets go.
 		if int(lp.fate) != 0 and float(lp.p) >= 0.45 and float(lp.p) < 0.6 and _cued.get(k, -1.0) != float(lp.t0):
 			_cued[k] = float(lp.t0)
