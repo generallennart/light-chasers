@@ -30,6 +30,7 @@ var cam: Camera3D
 var queue: Array = []   # [type, dist]
 var t := 0.0
 var cur := -1
+var worm_p := -1.0   # --worm-fx=P: wormhole transit pass at progress P over the view
 
 
 func _init() -> void:
@@ -51,6 +52,8 @@ func _init() -> void:
 		elif a.begins_with("--eye="):
 			var e := a.trim_prefix("--eye=").split(",")
 			eye_dir = Vector3(float(e[0]), float(e[1]), float(e[2])).normalized()
+		elif a.begins_with("--worm-fx="):
+			worm_p = float(a.trim_prefix("--worm-fx="))
 		elif a == "--no-labels":
 			no_labels = true
 		elif a == "--only-centre":
@@ -145,6 +148,9 @@ func _build(ty: String, d: float) -> void:
 	cam.position = eye
 	cam.look_at(target, Vector3.UP)
 	orbit_target = target
+	if worm_p >= 0.0:
+		var fx := WormTransitFx.play(sroot, 4.0)
+		fx.hold = worm_p
 	orbit_r = Vector2(eye.x - target.x, eye.z - target.z).length()
 	orbit_h = eye.y - target.y
 	if d < 0.0:
