@@ -3041,35 +3041,84 @@ func _ship_alerts() -> void:
 	_alert_state.offline = offline
 
 
-## Sound: the fight boost (synced boosting / boost_rest), on every ship you
-## can hear: a burst as Shift kicks in, cooling ticks while its boosters
-## rest (fading as they recharge), a soft relight when they are ready.
+## Sound: the fight boost (synced boosting / boost_rest). Any ship's burst
+## as Shift kicks in, heard only near (BOOST_HEAR m); your OWN ship's
+## resting boosters tick as they cool (fading as they recharge) and relight
+## softly when ready: other ships' rest is silent (vision: metal only on
+## your own hull, quiet space).
+const BOOST_HEAR := 200.0
+
 func _boost_sounds() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var now := Time.get_ticks_msec()
+	var mine: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", get_meta("snd_mine", -1))
 	for sid in ships:
 		var s = ships[sid]
 		if s == null or not is_instance_valid(s) or not s.alive:
 			continue
 		var on: bool = s.boosting
 		if on and not bool(s.get_meta("snd_boost", false)) and now - int(s.get_meta("snd_boost_ms", -10000)) > 600:
-			Sfx.play("boost_burst", s.global_position, 0.0, 0.05, s)
+			var p := Sfx.play("boost_burst", s.global_position, 0.0, 0.05, s)
+			if p:
+				p.max_distance = BOOST_HEAR
 			s.set_meta("snd_boost_ms", now)
 		s.set_meta("snd_boost", on)
-		var rest: float = s.boost_rest
+		var rest: float = s.boost_rest if sid == mine else 0.0
 		var lp = s.get_meta("snd_rest") if s.has_meta("snd_rest") else null
 		if rest > 0.0:
 			if lp == null or not is_instance_valid(lp):
 				lp = Sfx.loop("boost_rest_loop", s)
+				if lp:
+					lp.autoplay = false
+					lp.play(randf() * lp.stream.get_length())   # a random point: the tick pattern never lines up rest after rest
 				s.set_meta("snd_rest", lp)
 			if lp:
 				lp.volume_db = float(Sfx.MIX["boost_rest_loop"][0]) + linear_to_db(lerpf(0.3, 1.0, rest))
 		elif lp != null:
 			if is_instance_valid(lp):
 				lp.queue_free()
-				Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
+				if s.boost_rest <= 0.0:   # recharged (not: you left the ship)
+					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
+	_hook_strain_sound(mine)
+
+
+## Your own hull groans while a boost strains a hook line, from either end
+## (you hold the line, or it holds you); rises with hook_strain.
+func _hook_strain_sound(mine: int) -> void:
+	if not hook_freed.is_connected(_hook_tear_sound):
+		hook_freed.connect(_hook_tear_sound)
+	var me = ships.get(mine)
+	var strain := 0.0
+	if me != null and is_instance_valid(me) and me.alive:
+		strain = me.hook_strain if me.hook_on != "" else 0.0
+		for sid in ships:
+			var h = ships[sid]
+			if h != null and is_instance_valid(h) and h.hook_on.begins_with("ship:%d:" % mine):
+				strain = maxf(strain, h.hook_strain)
+	var lp = get_meta("snd_strain") if has_meta("snd_strain") else null
+	if strain > 0.02 and me != null:
+		if lp == null or not is_instance_valid(lp) or lp.get_parent() != me:
+			if lp != null and is_instance_valid(lp):
+				lp.queue_free()
+			lp = Sfx.loop("hook_strain_loop", me)
+			set_meta("snd_strain", lp)
+		if lp:
+			lp.volume_db = float(Sfx.MIX["hook_strain_loop"][0]) + linear_to_db(lerpf(0.15, 1.0, clampf(strain, 0.0, 1.0)))
+			lp.pitch_scale = lerpf(0.85, 1.2, clampf(strain, 0.0, 1.0))
+	elif lp != null:
+		if is_instance_valid(lp):
+			lp.queue_free()
+		remove_meta("snd_strain")
+
+
+## A hook torn out (or its line snapping): one clear crack at the bite, heard near.
+func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> void:
+	if why == ShipSystems.HookFree.TORN or why == ShipSystems.HookFree.SNAPPED:
+		var p := Sfx.play("hook_tear", to, 0.0, 0.05)
+		if p:
+			p.max_distance = BOOST_HEAR
 
 
 ## Sound: a blast near your own ship comes through the hull while you walk

@@ -47,13 +47,23 @@ func _ready() -> void:
 	_ship = _spawn(0, "Lancer", Vector3(0, 400, 0), 0.0)
 	_spawn(1, "Ranger", Vector3(60, 400, -900), PI)
 	_occupy(_ship, "helm")
+	arena.set_meta("snd_mine", _ship.ship_id)   # sounds as if it were your own ship (spectating)
 	await _frames(3)
 	if _mode() == "sound":
 		# Sound check: burst, boosters resting (cooling ticks fade), ready relight, burst again.
-		await _phase("plain thrust", {"move": Vector3(0, 0, -1)}, 2.0)
+		# Level references (vision): one volley of this ship's own guns, as the
+		# arena plays them (Sfx.weapon, +2 dB for your own), and one part loss.
+		await _phase("plain thrust", {"move": Vector3(0, 0, -1)}, 1.0)
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+		print("SOUNDMARK volley %.2f" % (Time.get_ticks_msec() / 1000.0))
+		await _phase("own volley (level reference)", {"move": Vector3(0, 0, -1)}, 2.5)
 		await _phase("SHIFT: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
 		await _phase("boosters resting", {"move": Vector3(0, 0, -1)}, 11.5)
 		await _phase("SHIFT: BOOST again", {"move": Vector3(0, 0, -1), "boost": true}, 3.5)
+		Sfx.part_break("armor", _ship.to_global(_ship.cell_pos(0)))
+		await _phase("part loss (level reference)", {"move": Vector3(0, 0, -1)}, 2.5)
 		print("BOOST CLIP DONE")
 		get_tree().quit(0)
 		return

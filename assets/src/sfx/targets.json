@@ -95,5 +95,7 @@
  "sp_jet_knot": -16,
  "boost_burst": -15.0,
  "boost_rest_loop": -26.0,
- "boost_ready": -21.0
+ "boost_ready": -21.0,
+ "hook_strain_loop": -22.0,
+ "hook_tear": -15.0
 }
