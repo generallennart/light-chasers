@@ -1441,17 +1441,11 @@ var _walk_cam := "close"
 ## What the bar over your head shows: the hold in progress (take, plug in,
 ## load: client-side mirror of the host's timer) or the job R is doing
 ## (fire, breach, repair, sabotage). {} when nothing is held.
-var _cap_t := 0.0
-
 func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	var me := _my()
 	# Taking an enemy ship at its cockpit (capture route B): a bar that fills
 	# over Defs.CAPTURE_HOLD (the host decides; this only shows it).
-	var cap = me.get("capture")
-	if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
-		_cap_t += delta
-		return {"frac": minf(1.0, _cap_t / maxf(float(cap.get("need", 10.0)), 0.1)), "label": "TAKING THE SHIP", "kind": "repair"}
-	_cap_t = 0.0
+	# (Taking a ship shows on the big plate only: capture_hud, vision r2.)
 	var friendly: bool = ship.team == me.get("team", -1)
 	if key_down(Keybinds.key("use")) and friendly:
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
@@ -1547,7 +1541,20 @@ func _fire_pistol() -> void:
 			if d > best_dot:
 				best_dot = d
 				best = p
-	if best != 0:
+	# Drones (bot crew bodies) at their seats can be shot the same way.
+	var ws = arena.ships.get(me.get("walk", 0))
+	var drone := ""
+	if ws != null and ws.team != me.get("team", -1) and ws.interior and "_machines" in ws.interior:
+		for m in ws.interior._machines.values():
+			var fig = m.get("sitter")
+			if fig != null and fig.visible and (fig.get_node("Tag") as Label3D).text == "DRONE":
+				var d2: float = (fig.global_position + Vector3(0, 0.8, 0) - _camera.global_position).normalized().dot(fwd)
+				if d2 > best_dot:
+					best_dot = d2
+					drone = str(m.get("seat", ""))
+	if drone != "":
+		_call("shoot_drone", [ws.ship_id, drone])
+	elif best != 0:
 		_call("shoot_crew", [best])
 
 
@@ -1642,7 +1649,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var cap = me.get("capture")
 			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
 				pass   # the big plate (capture_hud) says it
-			elif arena.crew_aboard_of(ship) > 0:
+			elif ship.crew_aboard > 0:
 				lines.append("ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(ship))
 			else:
 				lines.append("{man}: take this ship (%s)" % Clarity.brain_word(ship))

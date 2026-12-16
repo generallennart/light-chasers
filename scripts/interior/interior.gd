@@ -1515,8 +1515,13 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if crew[p].get("ship", 0) == ship.ship_id and crew[p].get("seat", "") == m.seat:
 			who = str(Net.players.get(p, "Crew"))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")):
-			who = "BOT"
+		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")) and not m.seat in ship.drones_down:
+			who = "DRONE"
+	# A drone just killed: a burst of sparks where it sat.
+	var was_drone: bool = m.get("drone_was", false)
+	m["drone_was"] = who == "DRONE"
+	if was_drone and who == "" and m.seat in ship.drones_down and fig.is_visible_in_tree():
+		ArtFx.sparks(self, fig.global_position + Vector3(0, 0.8, 0), 14, 3.0, 0.6)
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
 		who = ""
@@ -1529,7 +1534,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		var sp := cam.unproject_position(tag.global_position)
 		var w := 14.0 * who.length() + 10.0
 		tag.visible = not Clarity.under_hud(Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0)))
-	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "BOT" else Clarity.glow(ship.team).lightened(0.5)
+	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "DRONE" else Clarity.glow(ship.team).lightened(0.5)
 
 
 ## Where the local player stands on this ship (interior units), or null.
