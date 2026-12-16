@@ -663,7 +663,7 @@ func boost_hook() -> void:
 	await click(MOUSE_BUTTON_RIGHT)
 	await frames(3)
 	key(KEY_W, true)
-	await wait(3.0)
+	await wait(4.0)
 	s.set_meta("dev_boost", true)
 	await wait(1.0)
 	s.set_meta("dev_boost", false)
@@ -672,7 +672,7 @@ func boost_hook() -> void:
 	var d := DesignLib.get_design("Wasp")
 	var id: int = arena._next_ship_id
 	arena._next_ship_id += 1
-	arena._spawner.spawn({"id": id, "team": 1, "design": "Wasp", "design_data": d, "slot": 0, "pos": s.global_position + b.z * 55.0 + b.x * 10.0, "yaw": s.global_rotation.y})
+	arena._spawner.spawn({"id": id, "team": 1, "design": "Wasp", "design_data": d, "slot": 0, "pos": s.global_position + b.z * 30.0 - b.x * 50.0, "yaw": s.global_rotation.y})
 	await frames(3)
 	var w = arena.ships[id]
 	w.velocity = s.velocity
@@ -692,7 +692,7 @@ func boost_hook() -> void:
 	while w.hook_on != "" and limit.time_left > 0.0:
 		await frames(1)
 	report("tear", {"torn": w.hook_on == "", "strain": w.hook_strain})
-	await wait(2.5)
+	await wait(4.0)
 	s.set_meta("dev_boost", false)
 	key(KEY_W, false)
 	await wait(1.0)
