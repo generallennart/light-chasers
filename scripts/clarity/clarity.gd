@@ -17,6 +17,14 @@ const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the rig
 const SIGHT_RADIUS := 1100.0
 
 ## True if a ship is close enough to your ship to be seen (sight radius).
+## 0..1: how deep the viewed ship is in a solar prominence (1 = inside the
+## tube, burning; eases to 0 within PROM_NEAR m outside). Set by body_warn
+## from the same tube test as the burn; art's screen-edge heat shimmer
+## reads it (the tube itself fades near the camera).
+static var prominence_in := 0.0
+const PROM_NEAR := 60.0
+
+
 static func in_sight(mine: Node, s: Node) -> bool:
 	if s.get("stowed") == true:
 		return false   # a spare in its Outpost's hangar (galaxy): not out in space

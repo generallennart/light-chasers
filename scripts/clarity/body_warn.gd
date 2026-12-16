@@ -62,9 +62,11 @@ func _eye() -> Node:
 ## The most urgent body near you: {kind, name, line, d, close, level, pos}.
 func _pick() -> Dictionary:
 	if arena == null or controller == null or arena.get("galaxy") == null or arena.galaxy.phenomena == null:
+		Clarity.prominence_in = 0.0
 		return {}
 	var ship = _eye()
 	if ship == null or not ship.alive:
+		Clarity.prominence_in = 0.0
 		return {}
 	var g = arena.galaxy
 	var pos: Vector3 = ship.global_position
@@ -151,6 +153,12 @@ func _pick() -> Dictionary:
 				level = 1 if e[6] else 0
 			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6]}
 	_prev_d = seen
+	# Art's edge heat shimmer: the nearest prominence's gap right now.
+	var pin := 0.0
+	for e in found:
+		if str(e[1]).begins_with("SOLAR PROMINENCE"):
+			pin = maxf(pin, clampf(1.0 - float(e[4]) / Clarity.PROM_NEAR, 0.0, 1.0))
+	Clarity.prominence_in = pin
 	return best
 
 
