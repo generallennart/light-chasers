@@ -876,6 +876,27 @@ func request_jump(ship_id: int) -> void:
 
 ## Cruise (bible: hold Space, about 8x): only with no detected enemy within
 ## 1.5 km, and it drops when hit.
+## In a fight (v0.15 flight-keys): hit in the last 3 s or a detected enemy
+## within CRUISE_BLOCK_RANGE. Cruise gives nothing then, so Shift boosts.
+func in_fight(ship: Node) -> bool:
+	if Time.get_ticks_msec() / 1000.0 - float(ship.get("last_hit") if ship.get("last_hit") != null else -100.0) < 3.0:
+		return true
+	for id in contacts.get(ship.team, []):
+		var e = arena.ships.get(id)
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+			return true
+	return false
+
+
+## Someone you can be in a fight with: another real team or pirates. Never
+## NPC traders/miners (team 9), nobody's ships (Finds.TEAM 10) or team-less
+## wrecks (tutorial: a neutral farmer 1 km off made Shift boost, not cruise).
+static func fight_foe(ship: Node, e: Node) -> bool:
+	if e == ship or not e.alive or e.team == ship.team or e.team < 0:
+		return false
+	return e.team < 4 or e.team == MatchRules.PIRATE_TEAM
+
+
 func cruise_mult(ship: Node) -> float:
 	var env := phenomena.thrust_mult(ship) if phenomena else 1.0
 	if not ship.get("cruise"):
@@ -886,7 +907,7 @@ func cruise_mult(ship: Node) -> float:
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
 			ship.set_meta("pulse_t", 0.0)
 			return env
 	# Pulse: climbs in open space, held back in a mass shadow.

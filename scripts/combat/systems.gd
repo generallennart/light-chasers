@@ -1311,21 +1311,39 @@ static func can_jump_size(s: Node) -> String:
 ## -> on (boost; galaxy.cruise_mult ramps the pulse) -> cooling on release
 ## (CombatShip._cruise_bleed brings speed back to normal). Each new cruise
 ## starts from charging with the pulse at zero, so taps bank nothing.
-## Does Shift boost (fight) rather than cruise? Weapons' rule: in_fight
-## (Defs.FIGHT_RANGE / FIGHT_MEMORY); always in arenas without a galaxy
-## (Skirmish, Test Lab: cruise needs a galaxy). The choice is made when
-## Shift goes down and kept until it is let go: a fight that starts under a
-## held Shift never silently turns a running cruise into a boost (nor a
-## boost into a cruise when the fight ends).
+## Does Shift boost (fight) rather than cruise? ONE rule for the key, the
+## cruise lock and the HUD: always in arenas without a galaxy (Skirmish,
+## Test Lab: cruise needs a galaxy); in a galaxy when weapons' in_fight
+## (enemy within FIGHT_RANGE, our hits/shots in FIGHT_MEMORY) or
+## galaxy.in_fight (a real foe detected within CRUISE_BLOCK_RANGE, hit in
+## 3 s) says so, plus FIGHT_LINGER s so the line does not flicker.
+const FIGHT_LINGER := 2.0
+static func shift_fight(s: Node, arena: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null:
+		return true
+	var now := Time.get_ticks_msec() / 1000.0
+	if in_fight(s, arena) or (g.has_method("in_fight") and g.in_fight(s)):
+		s.set_meta("fight_until", now + FIGHT_LINGER)
+	return now < float(s.get_meta("fight_until", -1.0))
+
+
+## Shift's job is chosen when it goes down and kept until it is let go: a
+## fight that starts under a held Shift never silently turns a running
+## cruise into a boost (vision), nor a boost into a cruise when it ends.
+## That choice is also the CRUISE_FIGHT_LOCK: a cruise only starts from a
+## press made outside a fight.
 static func shift_boosts(s: Node, arena: Node, held: bool) -> bool:
 	if held and s.get_meta("shift_was_held", false):
 		return s.shift_boost
 	s.set_meta("shift_was_held", held)
-	return arena.get("galaxy") == null or in_fight(s, arena)
+	return shift_fight(s, arena) if (Defs.CRUISE_FIGHT_LOCK or arena.get("galaxy") == null) else false
 
 
 static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void:
 	var st: int = s.cruise_state
+	# Cruise can't START inside a fight: shift_boosts latches Shift to boost
+	# then, so want stays false (one rule, Defs.CRUISE_FIGHT_LOCK).
 	if want:
 		if st == 0 or st == 3:
 			st = 1
