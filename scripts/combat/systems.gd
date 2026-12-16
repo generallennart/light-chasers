@@ -1156,7 +1156,7 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = spd * CRUISE_LOOKAHEAD
 	var dt: float = s.get_physics_process_delta_time()
-	for rk in arena.rocks_near(s.global_position):
+	for rk in arena.rocks_near(s.global_position, int(s.system)):
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(dir)
 		if ahead <= 0.0 or ahead > reach + rk[1]:

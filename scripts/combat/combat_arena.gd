@@ -466,17 +466,21 @@ const ROCK_MARGIN := 400.0
 var _rock_grid: Dictionary = {}
 var _rock_grid_size := -1
 
-func rocks_near(pos: Vector3) -> Array:
+func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
 		return rocks
+	# Space-local: a position names no system once systems are stacked, so
+	# callers pass their ship's system (sys < 0 falls back to system_of).
+	if sys < 0:
+		sys = galaxy.system_of(pos)
 	var extra: Array = []
 	if galaxy.phenomena:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
 		for i in galaxy.phenomena.movers():
-			if pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+			if (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
 				extra.append(rocks[i])
-		extra.append_array(galaxy.phenomena.bodies_near(pos))
+		extra.append_array(galaxy.phenomena.bodies_near(pos, sys))
 	if _rock_grid_size != rocks.size():
 		_rock_grid.clear()
 		_rock_grid_size = rocks.size()
@@ -484,6 +488,10 @@ func rocks_near(pos: Vector3) -> Array:
 			var rk: Array = rocks[gi]
 			if gi < rock_info.size() and rock_info[gi].get("motion", false):
 				continue   # moving rocks are checked directly (see above)
+			var rs: int = int(rock_info[gi].get("system", -1)) if gi < rock_info.size() else -1
+			if not _rock_grid.has(rs):
+				_rock_grid[rs] = {}
+			var grid: Dictionary = _rock_grid[rs]
 			var r: float = rk[1] + ROCK_MARGIN
 			var lo := Vector3i(((rk[0] - Vector3.ONE * r) / ROCK_CELL).floor())
 			var hi := Vector3i(((rk[0] + Vector3.ONE * r) / ROCK_CELL).floor())
@@ -491,10 +499,14 @@ func rocks_near(pos: Vector3) -> Array:
 				for y in range(lo.y, hi.y + 1):
 					for z in range(lo.z, hi.z + 1):
 						var k := Vector3i(x, y, z)
-						if not _rock_grid.has(k):
-							_rock_grid[k] = []
-						_rock_grid[k].append(rk)
-	var cell: Array = _rock_grid.get(Vector3i((pos / ROCK_CELL).floor()), [])
+						if not grid.has(k):
+							grid[k] = []
+						grid[k].append(rk)
+	var key := Vector3i((pos / ROCK_CELL).floor())
+	var cell: Array = (_rock_grid.get(sys, {}) as Dictionary).get(key, [])
+	var loose: Array = (_rock_grid.get(-1, {}) as Dictionary).get(key, [])   # rocks with no system id (lab, tests)
+	if not loose.is_empty():
+		cell = cell + loose
 	if extra.is_empty():
 		return cell
 	return cell + extra
@@ -587,8 +599,10 @@ func cruise_mult(ship: Node) -> float:
 
 
 ## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
-func keep_out(pos: Vector3) -> Array:
-	return galaxy.hazard_volumes(galaxy.system_of(pos)) if galaxy else []
+func keep_out(pos: Vector3, sys := -1) -> Array:
+	if galaxy == null:
+		return []
+	return galaxy.hazard_volumes(galaxy.system_of(pos) if sys < 0 else sys)
 
 
 ## Space itself slows thrust (cold systems, dust, near a black hole).
@@ -1585,7 +1599,7 @@ func _step_pods(delta: float) -> void:
 		var to_pos: Vector3 = from + p.vel * delta
 		p.pos = to_pos
 		var done := false
-		for rk in rocks_near(from):
+		for rk in rocks_near(from, int(p.get("sys", -1))):
 			if Geometry3D.get_closest_point_to_segment(rk[0], from, to_pos).distance_to(rk[0]) <= rk[1]:
 				_pod_dies(peer, p, "rock")
 				done = true
@@ -2224,7 +2238,7 @@ func _bots_allowed(team: int, ship: Node = null) -> bool:
 func _collide_rocks(s: Node) -> void:
 	if not s.alive:
 		return
-	for rk in rocks_near(s.global_position):
+	for rk in rocks_near(s.global_position, int(s.system)):
 		var away: Vector3 = s.global_position - rk[0]
 		var reach: float = rk[1] + s.radius * 0.7
 		var d := away.length()
@@ -2446,7 +2460,7 @@ func _step_projectiles(delta: float) -> void:
 			if ad < p.near:
 				p.near = ad
 				p.near_pos = ac
-		for rk in rocks_near(from):
+		for rk in rocks_near(from, int(p.get("sys", -1))):
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				if rk.size() > 2 and galaxy and galaxy.phenomena:

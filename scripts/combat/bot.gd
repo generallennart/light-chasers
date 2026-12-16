@@ -124,7 +124,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		move += round_dir * orbit * (ORBIT_DODGE if dodging else (ORBIT_SHIELDED if shielded else ORBIT_STEADY))
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
 		# Steer around asteroids ahead.
-		for rk in arena.rocks_near(ship.global_position):
+		for rk in arena.rocks_near(ship.global_position, int(ship.system)):
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
