@@ -187,8 +187,16 @@ static func centre(s: Dictionary) -> Node3D:
 		sp.extra_cull_margin = big
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(sp)
+	if st.kind == "star":
+		# Under the star (the heat band's label sits above): what it does.
+		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
+		stl.set_meta("no_leader", true)   # sits on the disc it names
+		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
+		root.add_child(stl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
-		root.add_child(label("HEAT BAND · harvestable", Vector3(0, st.heat * 0.6, 0), Color(1.0, 0.75, 0.45)))
+		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * 1.5), 0), Color(1.0, 0.75, 0.45))
+		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
+		root.add_child(hbl)
 	return root
 
 
@@ -1062,19 +1070,19 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	match f.kind:
 		"nebula_emission":
 			n.add_child(cloud(f, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5}))
-			n.add_child(label("GLOWING NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
+			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
 		"nebula_dark":
 			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
-			n.add_child(label("DARK NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
 			n.add_child(cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4}))
-			n.add_child(label("ION NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(label("ION NEBULA · shields regrow slowly", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust":
 			n.add_child(cloud(f, Color(0.42, 0.36, 0.3), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01}))
-			n.add_child(label("DUST CLOUD", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
+			n.add_child(label("DUST CLOUD · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
 		"ion_storm":
 			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
-			n.add_child(label("ION STORM", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(label("ION STORM · switches parts off", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
 		"comet":
 			var nucleus := WorldArt.rock(f.radius, int(seed * 10.0), Color(0.85, 0.9, 0.95), false)
 			n.add_child(nucleus)
@@ -1096,7 +1104,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			tail.position = back * f.tail * 0.5
 			tail.basis = Basis(Quaternion(Vector3.UP, -back))
 			n.add_child(tail)
-			n.add_child(label("COMET", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+			n.add_child(label("COMET · the core kills on touch", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
 		"antimatter":
 			n.add_child(volume(f.radius, Color(0.95, 0.85, 1.0), 0.8, {"cells": 6.0, "speed": 0.2}))
 			n.add_child(volume(f.radius * 2.5, Color(0.8, 0.7, 1.0), 0.25, {"edge": 2.0}))
@@ -1117,7 +1125,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			lm.albedo_color = Color(1.0, 0.98, 0.9)
 			line.material_override = lm
 			n.add_child(line)
-			n.add_child(label("COSMIC STRING", Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
+			n.add_child(label("COSMIC STRING · cuts through ships", Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
 		"derelict":
 			var rng := RandomNumberGenerator.new()
 			rng.seed = int(seed * 100.0)
@@ -1127,13 +1135,13 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				hulk.position = Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * f.radius * 0.8
 				hulk.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))
 				n.add_child(hulk)
-			n.add_child(label("DERELICTS" + (" · drones?" if f.get("drones", false) else ""), Vector3(0, f.radius * 0.6 + 60.0, 0), Color(0.8, 0.78, 0.72)))
+			n.add_child(label("DERELICTS · salvage" + (", may be guarded" if f.get("drones", false) else ""), Vector3(0, f.radius * 0.6 + 60.0, 0), Color(0.8, 0.78, 0.72)))
 		"strangelet":
 			# Not a gas cloud (G: "way too normal"): a swarm of glittering
 			# grains of strange matter, winking as they turn, over a thin haze.
 			n.add_child(cloud(f, Color(0.75, 0.6, 0.85), 0.14, {"cells": 9.0, "speed": 0.05, "seed": seed}))
 			n.add_child(strangelet_swarm(float(f.radius), int(seed * 100.0)))
-			n.add_child(label("STRANGELETS", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
+			n.add_child(label("STRANGELETS · convert unshielded parts", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:
@@ -1142,7 +1150,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				plate.rotation.y = -float(pl.yaw)
 				n.add_child(plate)
 		"lagrange":
-			n.add_child(label("LAGRANGE POCKET", Vector3(0, 200, 0), Color(0.8, 0.85, 0.9)))
+			n.add_child(label("LAGRANGE POCKET · rich, calm field", Vector3(0, 200, 0), Color(0.8, 0.85, 0.9)))
 		"companion":
 			# A star losing gas to its compact partner: the gas stream points
 			# at the centre (the galaxy turns it each frame).
@@ -1204,9 +1212,9 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			bmat.set_shader_parameter("flicker", 0.5)
 			belt.material_override = bmat
 			n.add_child(belt)
-			# On the belt's outer edge, off the planet (v0.15 review: the label
+			# Under the belt, off the planet from any side (v0.15 review: the label
 			# sat across the world it circles).
-			n.add_child(label("RADIATION BELT", Vector3(float(f.radius) * 1.02, float(f.radius) * 0.12, 0), Color(0.85, 1.0, 0.7)))
+			n.add_child(label("RADIATION BELT · hurts crew, drains shields", Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
 

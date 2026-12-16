@@ -51,6 +51,14 @@ func _run() -> void:
 	for k in 60:
 		await get_tree().process_frame
 	var galaxy = arena.galaxy
+	if "--scale-prom" in OS.get_cmdline_user_args():
+		await _prom_shot(galaxy)
+		get_tree().quit(0)
+		return
+	if "--scale-arrive" in OS.get_cmdline_user_args():
+		await _arrive_shot(galaxy)
+		get_tree().quit(0)
+		return
 	if "--scale-belt" in OS.get_cmdline_user_args():
 		await _belt_shot(galaxy)
 		get_tree().quit(0)
@@ -243,3 +251,68 @@ func _prom_watch(a: Node, p1: Vector3, inward: Vector3, c: Vector3, sy: Dictiona
 		_cam.look_at(c, Vector3.UP)
 		await get_tree().process_frame
 	print("PROM WATCH done, planet orbit %d km from the star" % int(best_d / 1000.0))
+
+
+## Clarity still: a ship parked 250 m off a live prominence loop, HUD on, so
+## the body warning's SOLAR PROMINENCE line can be judged (vision v0.15).
+func _prom_shot(galaxy) -> void:
+	for sy in galaxy.data.systems:
+		var list: Array = galaxy.phenomena.stars(sy)
+		if list.is_empty() or str(list[0][1].kind) != "star":
+			continue
+		var c: Vector3 = list[0][0]
+		var rr: float = float(list[0][1].r)
+		var now: float = galaxy.phenomena.clock()
+		for lp in galaxy.phenomena.prominences(sy, now, 0):
+			var ps: Dictionary = galaxy.phenomena.prominence_state(lp)
+			if float(ps.life) < 0.6 or float(ps.form) < 0.9 or int(lp.fate) != 0 or float(lp.p) > 0.45 or float(lp.dur) < 14.0:
+				continue
+			var top: Vector3 = galaxy.phenomena.prominence_point(lp, ps, 0.5, now)
+			var w: float = galaxy.phenomena.prominence_width(lp, ps, 0.5)
+			var out: Vector3 = top.normalized()
+			var at: Vector3 = c + top * rr + out * (w * rr + 250.0)
+			print("SCALE PROM system %s star r %d m, ship %d m off the loop" % [sy.name, int(rr), 250])
+			var a := await _spawn("Lancer", at)
+			_cam = Camera3D.new()
+			_cam.far = Space.FAR
+			_cam.near = 0.5
+			_cam.fov = 70.0
+			arena.add_child(_cam)
+			_cam.current = true
+			var side: Vector3 = out.cross(Vector3.UP).normalized()
+			await _shot("prom", at + out * 90.0 + side * 40.0 + Vector3(0, 25, 0), c + top * rr, [[a, at, c]])
+			return
+	print("SCALE PROM none live")
+
+
+## Clarity still (vision v0.15): arrival at a gate of the busiest system
+## (most labelled features), looking in, HUD on: world labels must not
+## sit on each other (declutter) or be cut at the screen edge.
+func _arrive_shot(galaxy) -> void:
+	var best: Dictionary = {}
+	for sy in galaxy.data.systems:
+		if sy.links.is_empty() or sy.type == "tangle":
+			continue
+		if best.is_empty() or sy.features.size() > best.features.size():
+			best = sy
+	var kinds := []
+	for f in best.features:
+		kinds.append(f.kind)
+	print("SCALE ARRIVE system %s (%s) features %s" % [best.name, best.type, kinds])
+	var c: Vector3 = best.offset
+	_cam = Camera3D.new()
+	_cam.far = Space.FAR
+	_cam.near = 0.5
+	_cam.fov = 70.0
+	arena.add_child(_cam)
+	_cam.current = true
+	var k := 0
+	for to in best.links:
+		var jp: Vector3 = galaxy.jump_point(best.id, to)
+		var inward: Vector3 = (c - jp).normalized()
+		var p1: Vector3 = jp + inward * 850.0
+		var a := await _spawn("Lancer", p1)
+		await _shot("arrive%d" % k, p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
+		if a:
+			a.queue_free()
+		k += 1
