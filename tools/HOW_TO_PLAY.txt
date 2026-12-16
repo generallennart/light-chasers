@@ -50,8 +50,10 @@ NEW IN v0.14
 
 NEW IN v0.13
 - Life inside, like FTL: F = man or leave the station you stand at (walk there,
-  no seat swapping), G = use (pick up / drop a battery, ammo, the Core, an
-  extinguisher), hold R = repair. E / C = ladder up / down.
+  no seat swapping), E = use (pick up / drop a battery, ammo, the Core, an
+  extinguisher, open a door or an outer hatch), hold R = repair.
+  SPACE / C = ladder up / down (outside in a suit: fly up / down).
+  All keys can be changed under CONTROLS in the menu.
 - Rooms show their machinery. Broken system, fire, hull breach and low air each
   look different. Air (O2) like FTL: breaches and open hatches vent rooms, the
   O2 generator refills them.

@@ -17,7 +17,7 @@ const ACTIONS := [
 	["use", "Use / pick up / plug in / put back / open a door", KEY_E],
 	["fix", "Repair, fight fire, patch breach (hold)", KEY_R],
 	["man", "Man or leave the station you stand at", KEY_F],
-	["ladder_up", "Climb ladder up", KEY_SPACE],
+	["ladder_up", "Climb ladder up (outside: fly up)", KEY_SPACE],
 	["ladder_down", "Climb ladder down", KEY_C],
 	["cruise", "Helm: cruise (hold) - fast travel inside a system", KEY_SHIFT],
 	["jump", "Helm: jump to the next system at a jump point (again: cancel)", KEY_SPACE],
