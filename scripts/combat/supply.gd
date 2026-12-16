@@ -419,6 +419,28 @@ static func take_battery(s: Node, reactor: int) -> int:
 	return 1
 
 
+## How many batteries this ship's working reactors/cores can hold.
+static func reactor_hold(s: Node) -> float:
+	var hold := 0.0
+	for i in s.types.size():
+		var d: Dictionary = Defs.MODULES[s.types[i]]
+		if s.hp[i] > 0.0 and d.has("power_out"):
+			hold += float(d.get("power_store", REACTOR_STORE))
+	return hold
+
+
+## A carried battery goes back into the reactor's store (v0.15, G: sitting
+## down with a battery "should return it to the core"). Returns 1 if the
+## store took it, 0 if no reactor works or the store is full (then the
+## caller keeps it in hand or puts it down; nothing is silently lost).
+static func return_battery(s: Node) -> int:
+	var hold := reactor_hold(s)
+	if hold <= 0.0 or s.reactor_store > hold - 1.0:
+		return 0
+	s.reactor_store += 1.0
+	return 1
+
+
 ## Everything full (docks, match rules, cheats).
 static func fill_all(s: Node, frac := 1.0, which := "") -> void:
 	for i in s.types.size():
