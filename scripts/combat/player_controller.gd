@@ -409,7 +409,7 @@ func _ping_crosshair() -> void:
 	var hit_ship = null
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or not s.visible:
+		if not s.alive or not s.visible or not Clarity.here(s):
 			continue
 		var t: float = _ray_sphere(from, dir, s.global_position, s.radius)
 		if t > 0.0 and t < best_t:
@@ -449,14 +449,14 @@ func _lock_target() -> void:
 		return
 	if me.get("walk", 0) != 0:
 		# Inside the ship there is no crosshair on space: lock the nearest enemy.
-		_call("lock_target", [on_ship, arena._nearest_enemy(me.team, arena.ships[on_ship].global_position)])
+		_call("lock_target", [on_ship, arena._nearest_enemy(me.team, arena.ships[on_ship].global_position, int(arena.ships[on_ship].system))])
 		return
 	if _split_on():
 		# No crosshair in the split view: T steps through enemies, nearest first.
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if s.team != me.team and s.alive and s.visible:
+			if s.team != me.team and s.alive and s.visible and arena.same_system(s, arena.ships[on_ship]):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -473,7 +473,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != me.team and s.alive and s.visible:
+		if s.team != me.team and s.alive and s.visible and Clarity.here(s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -2224,7 +2224,7 @@ func _pilot_next_target() -> void:
 	var list := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and s.visible:
+		if s.team != ship.team and s.alive and s.visible and arena.same_system(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
 	list.sort()
 	if list.is_empty():
@@ -2245,7 +2245,7 @@ func _pilot_pick(ship: Node) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == ship.team or not s.alive or not s.visible:
+		if s.team == ship.team or not s.alive or not s.visible or not arena.same_system(s, ship):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
@@ -2288,7 +2288,7 @@ func _holding_us(ship: Node) -> Node:
 	var me := "ship:%d" % ship.ship_id
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == ship or not o.alive:
+		if o == ship or not o.alive or not arena.same_system(o, ship):
 			continue
 		var hk := str(o.get("hook_on"))
 		if hk == me or hk.begins_with(me + ":") or str(o.get("tractor_on")) == me:
