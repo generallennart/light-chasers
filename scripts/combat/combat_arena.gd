@@ -169,7 +169,7 @@ func _ready() -> void:
 		match_rules.run_ejump_test()
 	if "--sun-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sun_test()
-	if ("--cruise-test" in OS.get_cmdline_user_args() or "--cruise-clip" in OS.get_cmdline_user_args()) and match_rules:
+	if ("--cruise-test" in OS.get_cmdline_user_args() or "--cruise-clip" in OS.get_cmdline_user_args() or "--jump-clip" in OS.get_cmdline_user_args()) and match_rules:
 		match_rules.run_cruise_test()
 	if "--hangar-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_hangar_test()
@@ -454,7 +454,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -3085,6 +3085,7 @@ func _boost_sounds() -> void:
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
 	_cruise_sounds(mine)
+	_jump_sounds(mine)
 
 
 ## Your own ship's cruise (synced cruise_state 0 off, 1 charging, 2 cruising,
@@ -3153,12 +3154,70 @@ func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> v
 ## A near-only sound (vision: quiet space): fades out over the last 30 % of
 ## BOOST_HEAR from where you hear it, silent beyond. A fade at the start, never
 ## a max_distance gate (that clicks in and out as ships weave around the edge).
-func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node) -> void:
+func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reach := BOOST_HEAR) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var d: float = cam.global_position.distance_to(pos) if cam else 0.0
-	if d >= BOOST_HEAR:
+	if d >= reach:
 		return
-	Sfx.play(name, pos, linear_to_db(maxf(1.0 - smoothstep(BOOST_HEAR * 0.7, BOOST_HEAR, d), 0.001)), pitch_var, parent)
+	Sfx.play(name, pos, linear_to_db(maxf(1.0 - smoothstep(reach * 0.7, reach, d), 0.001)), pitch_var, parent)
+
+
+## Jumps (Space): a ship leaving or arriving cracks with a big discharge,
+## heard near (JUMP_HEAR). Arrival is checked a moment later, so your own
+## camera has followed your ship to where it appears.
+const JUMP_HEAR := 600.0
+
+func _jump_fx_sound(out: bool, pos: Vector3) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if out:
+		_play_near("jump_go", pos, 0.03, null, JUMP_HEAR)
+	else:
+		get_tree().create_timer(0.15).timeout.connect(_play_near.bind("jump_arrive", pos, 0.03, null, JUMP_HEAR))
+
+
+## While a jump charges (synced jump_charge, jump_kind): your own ship hears
+## the drive charge (crackling arcs rising with the charge) and, in the last
+## 3 s, a quickening count-in of contactor clunks. An EMERGENCY charge also
+## throbs with heavy discharge pulses that quicken over its 25 s, heard by
+## every crew within JUMP_HEAR: stopping it is their counter-play.
+func _jump_sounds(mine: int) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	for sid in ships:
+		var s = ships[sid]
+		if s == null or not is_instance_valid(s) or not ("jump_kind" in s):
+			continue
+		var c: float = s.jump_charge if s.alive else 0.0
+		var bed = s.get_meta("snd_jbed") if s.has_meta("snd_jbed") else null
+		if c <= 0.0:
+			if bed != null:
+				if is_instance_valid(bed):
+					var tw: Tween = bed.create_tween()
+					tw.tween_property(bed, "volume_db", -60.0, 0.15)
+					tw.tween_callback(bed.queue_free)
+				s.remove_meta("snd_jbed")
+			s.remove_meta("snd_jrate")
+			continue
+		# Charge rate from the synced value (works for 10 / 20 / 25 / 60 s charges).
+		var r: Array = s.get_meta("snd_jrate", [c, now, 0.0])
+		if now - float(r[1]) >= 0.25:
+			var rate := (c - float(r[0])) / (now - float(r[1]))
+			r = [c, now, rate if float(r[2]) <= 0.0 else lerpf(float(r[2]), rate, 0.5)]
+		s.set_meta("snd_jrate", r)
+		var left: float = (1.0 - c) / float(r[2]) if float(r[2]) > 0.0 else 99.0
+		if sid == mine:
+			if bed == null or not is_instance_valid(bed):
+				bed = Sfx.loop("jump_charge_loop", s)
+				s.set_meta("snd_jbed", bed)
+			if bed:
+				bed.volume_db = float(Sfx.MIX["jump_charge_loop"][0]) + linear_to_db(lerpf(0.25, 1.0, c))
+				bed.pitch_scale = lerpf(0.9, 1.15, c)
+			if left < 3.0 and now >= float(s.get_meta("snd_jtick", 0.0)):
+				Sfx.play("jump_tick", s.global_position, 0.0, 0.02, s)
+				s.set_meta("snd_jtick", now + lerpf(0.15, 0.6, left / 3.0))
+		if int(s.jump_kind) == 2 and now >= float(s.get_meta("snd_jpulse", 0.0)):
+			_play_near("jump_pulse", s.global_position, 0.04, s, JUMP_HEAR)
+			s.set_meta("snd_jpulse", now + lerpf(1.8, 0.3, c * c))
 
 
 ## Sound: a blast near your own ship comes through the hull while you walk

@@ -1280,6 +1280,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
 	s.set_meta("jump_need", Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL))
 	s.jump_charge = 0.001
+	s.jump_kind = 2
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
@@ -1401,12 +1402,15 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				why = can_jump_size(s)
 			if why == "":
 				s.jump_charge = 0.001
+				s.jump_kind = 1
 				s.set_meta("jump_need", Defs.JUMP_CHARGE if (not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)) else Defs.JUMP_CHARGE_NO_FUEL)
 				s.jump_note = ""
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
 	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
+	if s.jump_charge <= 0.0 and s.jump_kind != 0:
+		s.jump_kind = 0   # cancelled, lost or jumped (sound)
 	if s.cruise:
 		if s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
 			s.jump_note = ""
@@ -1513,6 +1517,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 		Fx.JUMP_OUT, Fx.JUMP_IN:
 			arena._flash(data[0], Color(0.85, 0.8, 1.0, 0.7), data[1] * 1.6, 0.8)
 			arena._flash(data[0], Color(1, 1, 1, 0.9), data[1] * 0.6, 0.3)
+			if arena.has_method("_jump_fx_sound"):
+				arena._jump_fx_sound(kind == Fx.JUMP_OUT, data[0])
 		Fx.BLAST:
 			arena._flash(data[0], Color(1.0, 0.65, 0.25, 0.85), data[1], 0.7)
 			arena._flash(data[0], Color(1.0, 0.95, 0.8, 0.95), data[1] * 0.45, 0.3)
