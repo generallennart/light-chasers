@@ -173,6 +173,20 @@ static func under_hud(r: Rect2) -> bool:
 			if b.intersects(r):
 				return true
 	return false
+
+## under_hud, ignoring one rect (your own block from the last frame, so a
+## row that steps clear of the HUD does not keep stepping away from itself).
+static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
+	for b in hud_blocks:
+		if b.intersects(r):
+			return true
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		for b in _extra:
+			if b != skip and b.intersects(r):
+				return true
+	return false
+
+
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
 static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,

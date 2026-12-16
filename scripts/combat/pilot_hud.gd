@@ -154,7 +154,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_draw_travel_keys(ship, cx, y - 42.0 - (34.0 if controller.acro else 0.0))   # air above the volley line
+		_draw_travel_keys(ship, cx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
@@ -232,16 +232,20 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 	draw_rect(back, Color(0.0, 0.0, 0.0, 0.62 * fa))
 	if big:
 		Clarity.add_block(back)
+		_row_back = back
 	for k in items.size():
 		var kw: float = parts[k][0]
 		var r := Rect2(x, y - fs - 3.0, kw, fs + 10.0)
 		if kw > 0.0:   # an empty key = a plain status word, no cap
 			draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
-			draw_rect(r, Color(col, 0.9 * fa), false, 1.5)
-			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(col, 0.5 * fa), 2.0)
+			var kc: Color = items[k][2] if items[k].size() > 2 else col
+			draw_rect(r, Color(kc, 0.9 * fa), false, 1.5)
+			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, col)
-		if fa >= 0.99:
+			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)
+		if items[k].size() > 2:   # a greyed key (does nothing now): its words grey too
+			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
+		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
@@ -293,15 +297,22 @@ var _jump_why := ""
 var _jump_at := -10.0
 
 var _shift_flash := -10.0
+var _row_back := Rect2()   # the travel row's own block last frame
 var _ejump_why := ""
 
 
-func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
-	# Rises above any HUD block in the way (the volley bar's status line).
-	for i in 6:
-		if not Clarity.under_hud(Rect2(cx - 300.0, y - 48.0, 600.0, 64.0)):   # 8 px air above the volley line
+func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
+	# ONE row (vision 2026-12-16: the stacked SHIFT/SPACE rows hid the lower
+	# half of your own ship): working keys white, greyed keys grey with the
+	# reason, placed just UNDER your ship on screen and above the status
+	# line / volley bar. Without a ship rect it rises above the HUD blocks.
+	for i in 6:   # lowest slot: clear of the status line / volley bar
+		if not Clarity.under_hud_but(Rect2(cx - 300.0, y - 30.0, 600.0, 46.0), _row_back):
 			break
 		y -= 30.0
+	var sr = _ship_rect(ship, v) if not v.is_empty() else null
+	if sr != null:
+		y = minf(y, maxf(sr.end.y + 8.0 + 17.0 + 8.0, sr.get_center().y))
 	var white := Color(1, 1, 1, 0.9)
 	var grey := Color(0.6, 0.6, 0.6, 0.75)
 	var shift := Keybinds.label("cruise").to_upper() + " hold"
@@ -372,8 +383,41 @@ func _draw_travel_keys(ship: Node, cx: float, y: float) -> void:
 		var br := Rect2(cx - 90.0, y + 12.0, 180.0, 6.0)
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
 		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
-	if not whites.is_empty():
-		_keycaps(cx, y, whites, white, true)
-		y -= 34.0
-	if not greys.is_empty():
-		_keycaps(cx, y, greys, Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9), true)
+	var gcol := Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9)
+	var row := whites.duplicate()
+	for gi in greys:
+		row.append([gi[0], gi[1], gcol])
+	if not row.is_empty():
+		_keycaps(cx, y, row, white, true)
+
+
+
+## Your ship's box on screen (its cells' bounds projected), or null when it
+## is behind the camera. The local bounds are cached per ship and part count.
+func _ship_rect(ship: Node, v: Array):
+	var key: int = ship.cells.size()
+	if not ship.has_meta("hud_box") or int(ship.get_meta("hud_box_n", -1)) != key:
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		for i in key:
+			var c: Vector3 = ship.cell_pos(i)
+			var h: Vector3 = Vector3(ship.sizes[i]) * ship.CELL * 0.5
+			lo = lo.min(c - h)
+			hi = hi.max(c + h)
+		if key == 0:
+			return null
+		ship.set_meta("hud_box", AABB(lo, hi - lo))
+		ship.set_meta("hud_box_n", key)
+	var box: AABB = ship.get_meta("hud_box")
+	var r := Rect2()
+	var first := true
+	for k in 8:
+		var p = _project(v, ship.global_transform * box.get_endpoint(k))
+		if p == null:
+			return null
+		if first:
+			r = Rect2(p, Vector2.ZERO)
+			first = false
+		else:
+			r = r.expand(p)
+	return r
