@@ -153,7 +153,11 @@ func _build(ty: String, d: float) -> void:
 	print("[gallery] %s dist %.1f reach %.0f star %s" % [ty, d, reach, Gen.star_of(s)])
 
 
+var sim_t := 600.0   # the loops' clock: movie time, not wall time (--write-movie runs slower than real time)
 func _process(delta: float) -> bool:
+	sim_t += delta
+	if not StarActivity.clock_fn.is_valid():
+		StarActivity.clock_fn = func() -> float: return sim_t
 	if curve != "":
 		PhenomenaArt.tangle_lens(root, curve, 0.75)
 	if jet_cn and is_instance_valid(jet_cn):
