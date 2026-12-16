@@ -205,6 +205,11 @@ func _ready() -> void:
 	_range.arena = arena
 	_range.controller = self
 	add_child(_range)
+	# Capture route B: the TAKING THE SHIP / ENEMY TAKING YOUR SHIP plates.
+	var cap_hud: Control = preload("res://scripts/interior/capture_hud.gd").new()
+	cap_hud.arena = arena
+	cap_hud.controller = self
+	layer.add_child(cap_hud)
 	var own := preload("res://scripts/combat/ship_panel.gd").new()
 	own.arena = arena
 	own.controller = self
@@ -1634,7 +1639,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# Capture route B (vision wording): the cockpit of an enemy ship.
 			var cap = me.get("capture")
 			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
-				lines.append("TAKING THE SHIP · stay at the cockpit")
+				pass   # the big plate (capture_hud) says it
 			elif arena.crew_aboard_of(ship) > 0:
 				lines.append("COCKPIT · its crew is still aboard: kill them to take it")
 			else:

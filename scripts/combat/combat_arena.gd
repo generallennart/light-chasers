@@ -678,13 +678,19 @@ func _start_capture(peer: int, s: Node) -> void:
 	_sync_crew.rpc(crew)
 
 
-func _stop_capture(peer: int, why: String) -> void:
+## owners: what the owning team is told (one line, "" = nothing).
+func _stop_capture(peer: int, why: String, owners := "") -> void:
+	var k = _captures.get(peer)
 	_captures.erase(peer)
 	var c = crew.get(peer)
 	if c != null and c.has("capture"):
 		c.erase("capture")
 		if why != "":
 			notify_peer(peer, why)
+		var s = ships.get(int(k.ship)) if k != null else null
+		if s != null and owners != "":
+			_warn_team(s.team, "SAVED", owners % s.display_name())
+		log_event("capture_stopped", {"peer": peer, "why": why})
 		_sync_crew.rpc(crew)
 
 
@@ -694,7 +700,7 @@ func _step_captures(delta: float) -> void:
 		var c = crew.get(peer)
 		var s = ships.get(k.ship)
 		if c == null or c.get("dead", 0.0) > 0.0 or s == null or not s.alive or c.walk != k.ship or not avatar_pos.has(peer):
-			_stop_capture(peer, "")
+			_stop_capture(peer, "", "TAKE STOPPED: the enemy in your %s's cockpit is gone. It is still yours")
 			continue
 		if s.team == c.team:
 			_stop_capture(peer, "")   # a teammate took it already
@@ -702,11 +708,14 @@ func _step_captures(delta: float) -> void:
 		var at := Interior.tile_center(Interior.seat_tile(s, "helm"))
 		var me: Vector3 = avatar_pos[peer][1]
 		if Vector2(at.x - me.x, at.z - me.z).length() > Interior.REACH * 1.5 or Interior.tile_of(me).y != Interior.seat_tile(s, "helm").y:
-			_stop_capture(peer, "You left the cockpit: the ship is not yours yet")
+			_stop_capture(peer, "TAKE STOPPED: you left the cockpit. Go back and press F", "TAKE STOPPED: the enemy left your %s's cockpit. It is still yours")
 			continue
 		var why := capture_block(s, c.team)
 		if why != "":
-			_stop_capture(peer, why)
+			if crew_aboard_of(s) > 0:
+				_stop_capture(peer, "TAKE STOPPED: an owner came back aboard. Kill them, then press F again", "TAKE STOPPED: your crew is back aboard your %s. Hold the cockpit")
+			else:
+				_stop_capture(peer, why, "TAKE STOPPED on your %s")
 			continue
 		k.t = float(k.t) + delta
 		if float(k.t) >= Defs.CAPTURE_HOLD:

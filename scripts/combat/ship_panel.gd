@@ -136,7 +136,22 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
-	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
+	# Boarding (capture review r1): the ship you walk is someone else's until
+	# it is taken. Say whose, in their colour, with a band across the top
+	# (shape + word, never colour alone).
+	var foe := false
+	if not show_target and arena != null and multiplayer.has_multiplayer_peer():
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		foe = not me.is_empty() and int(me.get("team", _ship.team)) != _ship.team
+	if foe:
+		var tc: Color = Clarity.hull(_ship.team)
+		draw_rect(Rect2(Vector2.ZERO, Vector2(_base.x, 5)), tc)
+		for k in int(_base.x / 14.0):
+			draw_line(Vector2(k * 14.0, 5), Vector2(k * 14.0 + 5.0, 0), Color(0, 0, 0, 0.8), 2.0)
+		title = "ENEMY SHIP  " + _ship.display_name()
+		title_col = tc.lightened(0.35)
+		draw_string_outline(font, Vector2(10, 21), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.95))
+	draw_string(font, Vector2(10, 20 + (1 if foe else 0)), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var dk := deck_words()
 	if dk != "":
 		# Second line, right edge: which deck the plan below shows.
