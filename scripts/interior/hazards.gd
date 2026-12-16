@@ -256,3 +256,40 @@ static func bot_crew(s: Node, delta: float) -> void:
 		if b[t] >= 1.0:
 			b.erase(t)
 		s.breaches = b
+
+
+## Why a room is losing air, in player words (vision r1: put the reason on
+## screen once). Searches the rooms whose air mixes with tile t, nearest
+## first. "" when nothing drains it.
+static func air_reason(s: Node, t: Vector3i) -> String:
+	var vents := open_hatches(s)
+	var holes := {}
+	for h: Vector3i in Interior.severed_tiles(s):
+		holes[h] = true
+	var seen := {t: true}
+	var todo: Array[Vector3i] = [t]
+	var head := 0
+	while head < todo.size() and head < 400:
+		var c: Vector3i = todo[head]
+		head += 1
+		var where := Interior.room_here(s, Interior.tile_center(c))
+		var here := "this room" if c == t else ("the " + where if where != "" else "a room nearby")
+		if s.breaches.has(c) and s.breaches[c] < 1.0:
+			return "HULL BREACH in %s is draining the air" % here
+		if vents.has(c):
+			return "OPEN HATCH in %s is venting the air" % here
+		for d: Vector3i in Interior.NEIGHBOURS:
+			if holes.has(c + d) and Interior.links(s).has(Doorways.key(c, c + d)):
+				return "HOLE IN THE HULL by %s is venting the air" % here
+		if s.fires.has(c):
+			return "FIRE in %s is burning the air" % here
+		for d: Vector3i in Interior.NEIGHBOURS:
+			var n := c + d
+			if not seen.has(n) and s.air.has(n) and Interior.edge_open(s, c, n):
+				seen[n] = true
+				todo.append(n)
+	if o2_refill(s) <= 0.0:
+		if not s.has_power():
+			return "NO POWER: nothing makes air"
+		return "O2 GENERATOR down: nothing makes air - repair it"
+	return ""

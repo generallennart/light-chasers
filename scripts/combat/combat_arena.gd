@@ -3758,6 +3758,20 @@ func _run_crew_test() -> void:
 	if own.fires.has(ft):
 		fails.append("a fire put out came back by itself")
 	own.fires = {}
+	# v0.15 (G): a crew member with whatever they carry fits inside one
+	# block (2 m): nothing pokes through the deck above when people look in.
+	for kind in ["cell", "shell", "rocket", "ore", "core"]:
+		var av: Dictionary = Art.avatar(0)
+		var root: Node3D = av.root
+		var stack := CrewProps.make_stack(kind, Defs.CARRY_LOADS if kind != "core" else 1)
+		Art.avatar_hold(av, stack, "pile" if av.has("pile") else "shoulder")
+		var box := CrewProps._aabb(root, Transform3D.IDENTITY)
+		var top := box.end.y
+		var foot := box.position.y
+		print("[crew-test] avatar + %d %s: %.2f m tall (%.2f..%.2f), %.2f x %.2f m" % [Defs.CARRY_LOADS, kind, top - foot, foot, top, box.size.x, box.size.z])
+		if top - foot > Unit.CELL * 0.95 or box.size.x > Unit.CELL * 0.6 or box.size.z > Unit.CELL * 0.6:
+			fails.append("crew carrying %d %s is %.2f x %.2f x %.2f m: must fit one 2 m block" % [Defs.CARRY_LOADS, kind, box.size.x, top - foot, box.size.z])
+		root.free()
 	# G: lost parts are not rebuilt mid battle; after a calm spell they are.
 	var lost_i := -1
 	for i in own.types.size():
@@ -3961,6 +3975,13 @@ func _take_screenshots(prefix: String) -> void:
 								sh.set_module_hp(k3, 0.0)
 								sh.ghost[k3] = 1   # destroyed (stage 2), not just broken
 								sh._mark_lost(k3)
+					# --shot-door-states: inner doors cycle closed / open / broken (door look review).
+					if "--shot-door-states" in OS.get_cmdline_user_args():
+						var n8 := 0
+						for k8 in sh.doors.keys():
+							if not Interior.is_hatch(k8):
+								sh.doors[k8] = [Interior.DOOR_CLOSED, Interior.DOOR_OPEN, Interior.DOOR_BROKEN][n8 % 3]
+								n8 += 1
 					# --shot-in-fire: stand in a fire at 60% health (danger warning shot).
 					if "--shot-in-fire" in OS.get_cmdline_user_args() and controller:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
@@ -4019,6 +4040,11 @@ func _take_screenshots(prefix: String) -> void:
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
+						if arg.begins_with("--stand-at=") and controller:
+							# Dev: stand at interior X,Z (metres) on DECK (3rd value, default 0).
+							var sv := arg.trim_prefix("--stand-at=").split(",")
+							var sd := int(sv[2]) if sv.size() > 2 else 0
+							controller._walk_pos = Vector3(float(sv[0]), Interior.tile_center(Vector3i(0, sd, 0)).y, float(sv[1]))
 						if arg.begins_with("--yaw=") and controller:
 							controller._walk_yaw = float(arg.trim_prefix("--yaw="))
 						if arg.begins_with("--air=") :

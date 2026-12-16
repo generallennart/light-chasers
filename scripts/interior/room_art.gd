@@ -100,6 +100,27 @@ static func floor_icon(type: String, size_m: float) -> Dictionary:
 	return {"root": root, "glyph": g, "disc": disc, "type": type}
 
 
+## The room's identity, painted big on the floor under the machinery (art,
+## v0.15 style sheet: one large symbol per room, about 60% of the room's
+## width, in the room's colour at low brightness, so you name a room at a
+## glance from the crew camera). The small floor icon keeps telling state.
+static func floor_mark(type: String, size_m: float) -> Sprite3D:
+	var g := _flat_sprite(tex("icon_" + icon_name(type)), size_m)
+	g.name = "FloorMark"
+	# Above the floor plates of the machine spots (0.03), under everything
+	# else; full strength (vision r2: a clear value step over the floor in
+	# grey too, nothing dark painted over it).
+	g.position.y = 0.045
+	g.render_priority = 0
+	g.modulate = mark_color(type)
+	return g
+
+
+static func mark_color(type: String) -> Color:
+	var c := accent(type).lightened(0.12)
+	return Color(c.r, c.g, c.b, 0.95)
+
+
 static func _flat_sprite(t: Texture2D, size_m: float) -> Sprite3D:
 	var s := Sprite3D.new()
 	s.texture = t
@@ -140,7 +161,32 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 		g.set_meta("tex", want)
 	col.a = blink
 	g.modulate = col
-	(icon.disc as Sprite3D).modulate = Color(1, 1, 1, 1.0 if state == "ok" else 1.0)
+	# Vision r2: the small icon only speaks up when something is wrong; the
+	# big floor symbol carries the state too (steady, no blinking).
+	(icon.root as Node3D).visible = state != "ok"
+	for key in ["mark", "mark2"]:
+		_mark_state(icon, icon.get(key), state)
+
+
+static func _mark_state(icon: Dictionary, mk, state: String) -> void:
+	if mk is Sprite3D and is_instance_valid(mk):
+		var mt := "icon_" + icon_name(icon.type)
+		var mc := mark_color(icon.type)
+		match state:
+			"broken":
+				mt = "icon_wrench"
+				var dk := accent(icon.type).darkened(0.55)
+				mc = Color(dk.r, dk.g, dk.b, 0.95)
+			"fire":
+				mt = "icon_flame"
+				mc = Color(FIRE_COL.r, FIRE_COL.g, FIRE_COL.b, 0.95)
+			"breach":
+				mt = "icon_crack"
+				mc = Color(BREACH_COL.r, BREACH_COL.g, BREACH_COL.b, 0.95)
+		if mk.get_meta("tex", "") != mt:
+			mk.texture = tex(mt)
+			mk.set_meta("tex", mt)
+		mk.modulate = mc
 
 
 # --- Machinery -----------------------------------------------------------------------
@@ -785,6 +831,63 @@ const SPOT := 1.0
 
 ## plan = FloorPlan.of_part(...) ({Vector2i(i, k): char}), w x h spots, in
 ## the room's own space centred on the footprint (no extra scale).
+## Knob (art v0.15 style sheet): only the hero machine stands; other
+## machine spots are kerbs. false = the old cabinet on every spot.
+const ONE_HERO := true
+
+
+static func _largest(clusters: Array) -> int:
+	var best := 0
+	for k in clusters.size():
+		if (clusters[k] as Array).size() > (clusters[best] as Array).size():
+			best = k
+	return best
+
+
+static var _kerb_mat: StandardMaterial3D
+static var _kerb_top: StandardMaterial3D
+static var _wall_mat: StandardMaterial3D
+static var _plate_mat: StandardMaterial3D
+
+
+## Vision r2: the other machine spots become ONE long low unit along each
+## wall (spots side by side merge: every piece fills its spot's full length)
+## and a flat floor plate in the open, so the room's middle stays clear and
+## the painted symbol shows. wall = the outward side (Vector2i) or ZERO.
+static func _wall_unit(b: Dictionary, pos: Vector3, wall: Vector2i) -> void:
+	if _wall_mat == null:
+		_wall_mat = _mat_flat(Color(0.46, 0.48, 0.52), 0.55)
+		_plate_mat = _mat_flat(Color(0.3, 0.31, 0.34), 0.8)
+	if wall == Vector2i.ZERO:
+		_box(b, pos + Vector3(0, 0.015, 0), Vector3(0.98, 0.03, 0.98), _plate_mat)
+		return
+	var out := Vector3(wall.x, 0, wall.y)
+	var along_x := wall.y != 0
+	var size := Vector3(1.0, 0.62, 0.46) if along_x else Vector3(0.46, 0.62, 1.0)
+	var c := pos + out * 0.27
+	_box(b, c + Vector3(0, 0.31, 0), size, _wall_mat)
+	# A lit strip along the front top edge in the room's colour, continuous
+	# from spot to spot: the unit reads as one long console bank.
+	var strip := Vector3(1.0, 0.04, 0.04) if along_x else Vector3(0.04, 0.04, 1.0)
+	_box(b, c - out * 0.22 + Vector3(0, 0.6, 0), strip, _light(b, b.acc, 1.0))
+
+
+## A machine spot with no machine: a low dark kerb with a floor grate, so
+## nobody tries to walk there (the plan keeps it blocked) and the floor
+## symbol shows through.
+static func _kerb(b: Dictionary, pos: Vector3) -> void:
+	if _kerb_mat == null:
+		_kerb_mat = _mat_flat(Color(0.17, 0.18, 0.2), 0.7)
+		_kerb_top = _mat_flat(Color(0.26, 0.27, 0.3), 0.6)
+	# Outline only: the floor (and its painted symbol) shows inside.
+	for e in [Vector3(0, 0, -0.43), Vector3(0, 0, 0.43)]:
+		_box(b, pos + e + Vector3(0, 0.08, 0), Vector3(0.94, 0.16, 0.08), _kerb_mat)
+	for e in [Vector3(-0.43, 0, 0), Vector3(0.43, 0, 0)]:
+		_box(b, pos + e + Vector3(0, 0.08, 0), Vector3(0.08, 0.16, 0.78), _kerb_mat)
+	for i in 3:
+		_box(b, pos + Vector3(-0.22 + i * 0.22, 0.02, 0), Vector3(0.05, 0.02, 0.78), _kerb_top)
+
+
 static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
 	var b := {"root": Node3D.new(), "lights": [], "metal": metal, "team": team_col, "acc": accent(type)}
 	b.root.name = "Machinery"
@@ -889,7 +992,19 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				continue
 			if socket_spot.x < 0 and (Supply.kind(type) == "energy" or f == "pod"):
 				socket_spot = c
-			_unit(b, f, type, at.call(c), _face_open(plan, c, at))
+			# FTL read (art v0.15): one hero machine per room; the other
+			# machine spots are low kerbs with a grate, so the painted room
+			# symbol shows and the room reads as symbol + one silhouette +
+			# console. A room with no hero keeps one unit as its machine.
+			if ONE_HERO and (hero >= 0 or c != cl3[0] or k != _largest(clusters)):
+				var wall := Vector2i.ZERO
+				for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+					if not plan.has(c + d):
+						wall = d
+						break
+				_wall_unit(b, at.call(c), wall)
+			else:
+				_unit(b, f, type, at.call(c), _face_open(plan, c, at))
 	# Energy you can see: the reactor's battery rack on a machine spot,
 	# the system's socket on the console beside its station.
 	if power:
@@ -929,7 +1044,9 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 		"thruster":
 			_hero_engine(b, span)
 		"shield":
-			_hero_block(b, span, Color("7e57c2"), true)
+			_hero_shield(b, span)
+		"scanner", "deep_scanner":
+			_hero_dish(b, span)
 		"laser", "ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "probe", "probe2", "cannon", "rocket", "pd", "firebomb", "breachbomb":
 			_hero_gun(b, span, f)
 		"mining":
@@ -971,17 +1088,70 @@ static func _hero_engine(b: Dictionary, span: Vector2) -> void:
 
 
 static func _hero_gun(b: Dictionary, span: Vector2, f: String) -> void:
-	# Breech block + loading tray: the gun's back end comes through the hull.
-	_box(b, Vector3(0, 0.45, 0), Vector3(span.x - 0.15, 0.9, span.y - 0.15))
-	_box(b, Vector3(0, 0.95, 0), Vector3(span.x * 0.55, 0.3, span.y - 0.3), null)
-	_box(b, Vector3(0, 0.75, span.y * 0.5 - 0.06), Vector3(span.x * 0.5, 0.12, 0.04), _light(b, b.acc, 1.6))
+	# Vision r2: each weapon kind has its own outline from the crew camera.
+	var long_x := span.x >= span.y
+	var L := maxf(span.x, span.y) - 0.2
+	var W := minf(span.x, span.y) - 0.2
+	var axis := Vector3(0, 0, PI / 2.0) if long_x else Vector3(PI / 2.0, 0, 0)
+	var dirv := Vector3(1, 0, 0) if long_x else Vector3(0, 0, 1)
+	var sidev := Vector3(0, 0, 1) if long_x else Vector3(1, 0, 0)
 	if f in ["rocket", "firebomb", "breachbomb"]:
-		for x in [-0.25, 0.0, 0.25]:
-			_cyl(b, Vector3(x * span.x, 1.25, 0), 0.08, 0.35, _stripe_mat())
-	elif f == "cannon":
-		_cyl(b, Vector3(0, 1.15, 0), 0.22, span.y - 0.4, null, Vector3(PI / 2.0, 0, 0))
+		# A rack of upright launch tubes, open at the top, hazard-striped.
+		_box(b, Vector3(0, 0.12, 0), Vector3(span.x - 0.15, 0.24, span.y - 0.15))
+		var nx := maxi(2, int(span.x / 0.55))
+		var nz := maxi(2, int(span.y / 0.55))
+		for i in nx:
+			for j in nz:
+				var o := Vector3((i + 0.5) * (span.x - 0.3) / nx - (span.x - 0.3) * 0.5, 0, (j + 0.5) * (span.y - 0.3) / nz - (span.y - 0.3) * 0.5)
+				_cyl(b, o + Vector3(0, 0.7, 0), 0.19, 0.95, _stripe_mat(), Vector3.ZERO, -1.0, 10)
+				_cyl(b, o + Vector3(0, 1.18, 0), 0.13, 0.02, _mat_flat(Color(0.06, 0.06, 0.07)), Vector3.ZERO, -1.0, 10)
+	elif f in ["cannon", "pd"]:
+		# A fat drum breech on its side, a short thick barrel, shells racked.
+		_box(b, Vector3(0, 0.25, 0), Vector3(span.x - 0.15, 0.5, span.y - 0.15))
+		_cyl(b, -dirv * L * 0.18 + Vector3(0, 0.85, 0), minf(0.5, W * 0.45), minf(0.9, W * 0.8), null, Vector3(0, 0, PI / 2.0) if not long_x else Vector3(PI / 2.0, 0, 0), -1.0, 16)
+		_cyl(b, dirv * L * 0.2 + Vector3(0, 0.85, 0), 0.26, L * 0.55, null, axis, -1.0, 12)
+		_cyl(b, dirv * L * 0.47 + Vector3(0, 0.85, 0), 0.32, 0.14, null, axis, -1.0, 12)
+		for k in 4:
+			_cyl(b, sidev * (W * 0.5 - 0.1) + dirv * (k - 1.5) * 0.22 + Vector3(0, 0.75, 0), 0.07, 0.5, _light(b, Color(0.85, 0.7, 0.4), 0.5))
 	else:
-		_cyl(b, Vector3(0, 1.15, 0), 0.12, span.y - 0.4, _light(b, b.acc, 1.4), Vector3(PI / 2.0, 0, 0))
+		# Lasers and beams: a long slim barrel through lit focusing rings,
+		# a capacitor block behind.
+		_box(b, -dirv * L * 0.32 + Vector3(0, 0.5, 0), (Vector3(L * 0.3, 1.0, W * 0.8) if long_x else Vector3(W * 0.8, 1.0, L * 0.3)))
+		_box(b, -dirv * L * 0.32 + Vector3(0, 0.6, 0) + sidev * W * 0.41, (Vector3(L * 0.22, 0.1, 0.02) if long_x else Vector3(0.02, 0.1, L * 0.22)), _light(b, b.acc, 1.6))
+		_cyl(b, dirv * L * 0.12 + Vector3(0, 0.95, 0), 0.1, L * 0.75, null, axis, -1.0, 10)
+		for k in 3:
+			_cyl(b, dirv * (L * (-0.05 + 0.18 * k)) + Vector3(0, 0.95, 0), 0.24, 0.06, _light(b, b.acc, 1.8), axis, -1.0, 16)
+		for e in [-1.0, 1.0]:
+			_box(b, dirv * L * 0.12 + Vector3(0, 0.45, 0) + sidev * e * 0.18, Vector3(0.08, 0.9, 0.08))
+
+
+## Shield generator: an upright ring round a glowing core (vision r2: its
+## own outline, not a box).
+static func _hero_shield(b: Dictionary, span: Vector2) -> void:
+	var r := clampf(minf(span.x, span.y) * 0.5 - 0.1, 0.45, 1.0)
+	_cyl(b, Vector3(0, 0.1, 0), r * 0.9, 0.2, null, Vector3.ZERO, r * 0.8, 16)
+	var tm := TorusMesh.new()
+	tm.inner_radius = r * 0.78
+	tm.outer_radius = r * 0.95
+	tm.rings = 24
+	tm.ring_segments = 8
+	var yaw := 0.0 if span.x >= span.y else PI / 2.0
+	_mesh(b, tm, Vector3(0, r + 0.25, 0), b.metal, Vector3(PI / 2.0, yaw, 0))
+	_mesh(b, tm, Vector3(0, r + 0.25, 0), _light(b, b.acc, 0.9), Vector3(PI / 2.0, yaw, 0)).scale = Vector3(0.82, 0.5, 0.82)
+	_sphere(b, Vector3(0, r + 0.25, 0), r * 0.32, _light(b, b.acc.lightened(0.2), 2.6))
+	for e in [-1.0, 1.0]:
+		_box(b, Vector3(e * r * 0.9, r * 0.5 + 0.1, 0).rotated(Vector3.UP, yaw), Vector3(0.1, r + 0.2, 0.14))
+
+
+## Scanners: a dish on a mast, tipped up.
+static func _hero_dish(b: Dictionary, span: Vector2) -> void:
+	var r := clampf(minf(span.x, span.y) * 0.5 - 0.1, 0.45, 1.1)
+	_cyl(b, Vector3(0, 0.12, 0), r * 0.6, 0.24, null, Vector3.ZERO, r * 0.5, 12)
+	_cyl(b, Vector3(0, 0.55, 0), 0.09, 0.7)
+	var dish := _cyl(b, Vector3(0, 1.0, 0), 0.12, 0.32, null, Vector3(-0.55, 0, 0), r, 20)
+	dish.name = "Dish"
+	_cyl(b, Vector3(0, 1.0, 0) + Vector3(0, 0.3, 0.16), 0.03, 0.55, null, Vector3(-0.55, 0, 0))
+	_sphere(b, Vector3(0, 1.32, 0.32), 0.07, _light(b, b.acc, 2.2))
 
 
 static func _hero_crates(b: Dictionary, span: Vector2) -> void:
