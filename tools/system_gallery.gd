@@ -70,6 +70,8 @@ func _init() -> void:
 			lineup_focus = int(a.trim_prefix("--lineup-focus="))
 		elif a.begins_with("--bench="):
 			bench = int(a.trim_prefix("--bench="))
+		elif a == "--medium":
+			Quality.level = Quality.MEDIUM
 		elif a == "--low":
 			Quality.level = Quality.LOW
 		elif a == "--shells":

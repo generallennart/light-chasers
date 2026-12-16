@@ -131,6 +131,12 @@ func _run() -> void:
 	for f in sy.features:
 		if not (str(f.kind).begins_with("nebula_") or f.kind in ["dust", "radiation", "ion_storm"]):
 			continue
+		var only_kind := ""
+		for ag in OS.get_cmdline_user_args():
+			if ag.begins_with("--scale-cloud-kind="):
+				only_kind = ag.trim_prefix("--scale-cloud-kind=")
+		if only_kind != "" and str(f.kind) != only_kind:
+			continue
 		var fp: Vector3 = c + GalaxyGen.feature_pos(f, galaxy.phenomena.clock())
 		var k := float(f.radius) / maxf(p1.distance_to(fp), 1.0)
 		if k > best_k:
@@ -139,12 +145,18 @@ func _run() -> void:
 			best_name = str(f.kind)
 			best_f = f
 	for stm in sy.get("storms", []):
+		if Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--scale-cloud-kind=")):
+			break
 		var sp: Vector3 = c + (stm.pos as Vector3)
 		var k2 := float(stm.radius) / maxf(p1.distance_to(sp), 1.0)
 		if k2 > best_k:
 			best_k = k2
 			best_at = sp
 			best_name = "meteor field"
+	if best_k <= 0.0 and Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--scale-cloud-kind=")):
+		print("SCALE SHOTS no such cloud here")
+		get_tree().quit(0)
+		return
 	if best_k > 0.0:
 		print("SCALE SHOTS clouds: %s at %d km, %.0f deg across" % [best_name, int(p1.distance_to(best_at) / 1000.0), rad_to_deg(2.0 * atan(best_k))])
 		var args := OS.get_cmdline_user_args()
@@ -160,6 +172,11 @@ func _run() -> void:
 		var rr: float = best_k * p1.distance_to(best_at)
 		var from2: Vector3 = best_at + (p1 - best_at).normalized() * rr * 2.5 + Vector3(0, rr * 0.3, 0)
 		await _shot("cloud_near", from2, best_at, [[a, from2 + aside * 60.0 - Vector3(0, 25, 0), best_at]])
+		for arg2 in args:
+			if arg2.begins_with("--scale-cloud-cruise=") and not best_f.is_empty():
+				await _cloud_cruise(a, best_at, rr, float(arg2.trim_prefix("--scale-cloud-cruise=")))
+				get_tree().quit(0)
+				return
 		if "--scale-cloud-inside" in args and not best_f.is_empty():
 			await _cloud_inside(a, best_f, best_at, p1)
 			get_tree().quit(0)
@@ -188,6 +205,29 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
+## A cruise into and out of a cloud (vision r3: the way in must not flash):
+## camera and own ship fly a straight line through the cloud's centre at
+## SPEED from 3 radii out to 3 radii past it. Record with --write-movie and
+## run tools/flash_check.py on the result.
+func _cloud_cruise(a: Node, at: Vector3, r: float, speed: float) -> void:
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = true
+	var dir := Vector3(1, -0.12, 0.35).normalized()
+	var start: Vector3 = at - dir * r * 3.0 + Vector3(0, r * 0.08, 0)
+	var length: float = r * 6.0
+	var secs: float = length / maxf(speed, 1.0)
+	print("SCALE SHOTS cloud cruise: r %d m, %.1f s at %d m/s" % [int(r), secs, int(speed)])
+	var fps: float = float(Engine.physics_ticks_per_second)
+	var frames := int(secs * 30.0)
+	for k in frames:
+		var p: Vector3 = start + dir * speed * (float(k) / 30.0)
+		_hold(a, p + dir * 90.0, p + dir * 1000.0)
+		_cam.global_position = p - Vector3(0, -12.0, 0)
+		_cam.look_at(p + dir * 1000.0, Vector3.UP)
+		await get_tree().process_frame
+
+
 ## Inside a cloud (vision r2): at the edge looking in, and deep inside with
 ## two other ships at 400 m and 800 m ahead, HUD on.
 func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
@@ -209,7 +249,7 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 	var b1 := await _spawn("Lancer", q + fwd * 400.0, 2)
 	var b2 := await _spawn("Lancer", q + fwd * 800.0 + side * 80.0, 2)
 	var keep := [[a, q, q + fwd * 1000.0], [b1, q + fwd * 400.0, q], [b2, q + fwd * 800.0 + side * 80.0, q]]
-	await _shot("inside_deep", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep)
+	await _shot("inside_deep", q - fwd * 60.0 + Vector3(0, 15, 0), q + fwd * 600.0, keep)
 
 
 ## Motion clip (vision: scale is felt in motion): the Lancer flies from the
