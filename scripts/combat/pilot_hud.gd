@@ -365,11 +365,19 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# At a gate the normal jump is the only SPACE line (vision: never
 			# two equal-looking choices); it names where it goes.
 			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
-			whites.append([space, "jump to %s" % arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "jump to the next system"])
+			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
+			whites.append([space, "jump to %s" % dest])
+			# First jump gate in a real match: say it once, big (vision).
+			if not controller.in_lesson() and not FirstTime.seen("jump"):
+				FirstTime.mark("jump")
+				controller._show_notice("JUMP GATE: tap %s to jump to %s (it charges a few seconds; tap again to cancel)" % [space, dest])
 		else:
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
-			if _ejump_why == "":
+			if controller.in_lesson():
+				# Flight School: no emergency jumps; SPACE only says what it is for.
+				greys.append([space, "jumps between systems, at a jump gate"])
+			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""

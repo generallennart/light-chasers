@@ -1059,7 +1059,9 @@ func _physics_process(delta: float) -> void:
 			_space_held += minf(delta, 0.1)
 		if _space_down_at >= 0.0 and not _space_hold_fired and space_hold_frac() >= 1.0:
 			_space_hold_fired = true
-			if arena.get("galaxy") != null:
+			if in_lesson():
+				pass   # Flight School: holding SPACE never jumps you out of the lesson
+			elif arena.get("galaxy") != null:
 				_ejump_presses += 1
 			else:
 				_jump_presses += 1
@@ -1327,8 +1329,14 @@ func key_down(k: int) -> bool:
 
 ## A key event for a rebindable crew action (Keybinds, physical keys).
 ## 0..1 while SPACE is held toward an emergency jump (HUD fill), else 0.
+## Flight School before its free play: no emergency jumps (vision/tutorial).
+func in_lesson() -> bool:
+	var t = arena.get("tutorial")
+	return t != null and is_instance_valid(t) and not bool(t.get("free_play"))
+
+
 func space_hold_frac() -> float:
-	if _space_down_at < 0.0 or _space_hold_fired:
+	if _space_down_at < 0.0 or _space_hold_fired or in_lesson():
 		return 0.0
 	return clampf(_space_held / SPACE_HOLD, 0.0, 1.0)
 
