@@ -27,7 +27,7 @@ func _spawn(design: String, pos: Vector3, team := 1) -> Node:
 	return arena.ships.get(id)
 
 
-func _hold(s: Node, at: Vector3, look: Vector3) -> void:
+func _hold(s, at: Vector3, look: Vector3) -> void:
 	if s == null or not is_instance_valid(s):
 		return
 	s.global_position = at

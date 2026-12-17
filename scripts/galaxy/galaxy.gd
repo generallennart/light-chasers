@@ -1865,11 +1865,14 @@ func _declutter_labels() -> void:
 		var found: Array = []
 		# Sky beacons (other systems' names in the sky) join too: they sat on
 		# your own ship and ran through marks (vision r5, CORCORTIR).
-		var stack: Array = [_roots[view_system], SkyBeacons.for_scene(arena if arena else get_parent())]
+		var beacons: Node = SkyBeacons.for_scene(arena if arena else get_parent())
+		var stack: Array = [_roots[view_system], beacons]
 		while not stack.is_empty():
 			var n: Node = stack.pop_back()
 			if n is Label3D:
 				found.append(n)
+				if beacons.is_ancestor_of(n):
+					n.set_meta("label_last", true)   # far systems yield to what is here
 				Clarity.style_world_label(n)   # readable on bright star discs
 			stack.append_array(n.get_children())
 		_label_cache[view_system] = found
@@ -1913,7 +1916,7 @@ func _declutter_labels() -> void:
 		var bp = null
 		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)
-		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
 	var flat: Array = []

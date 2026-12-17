@@ -230,13 +230,56 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 	# confusing part of v0.15).
 	var back := Rect2(x - 10.0, y - fs - 8.0, total - 12.0, fs + 18.0)
 	if big:
-		# Its real width now known: never over the seat line or another
-		# panel (vision r5: "F1 help" half covered). Step down first (just
-		# under the ship), then up.
-		for off in [0.0, 30.0, 60.0, -30.0, -60.0]:
-			if not Clarity.under_hud_but(Rect2(back.position + Vector2(0, off), back.size), _row_back):
-				y += off
-				back.position.y += off
+		# Its real width now known: never over the seat line, another panel,
+		# a target window or your own ship (vision r5; 1280x720 laptops).
+		# Tried in order: full words, then a short form (no brackets); each
+		# centred, then right of the left column, then left of a target
+		# window; each just under the ship (stepping down, then up), then
+		# just above the ship.
+		var short := []
+		for it in items:
+			var t: String = it[1]
+			var b := t.find(" (")
+			var n: Array = it.duplicate()
+			n[1] = t.left(b) if b > 0 else t
+			short.append(n)
+		var left_end := 0.0
+		for bk: Rect2 in Clarity.hud_blocks:
+			if bk.position.x < 60.0:
+				left_end = maxf(left_end, bk.end.x)
+		var vw := get_viewport_rect().size.x
+		var top_off := 0.0
+		if Clarity.own_ship_rect.size.x > 0.0:
+			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
+		var placed := false
+		for form in [items, short]:
+			var fparts := []
+			var ftotal := 0.0
+			for it in form:
+				var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+				var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				fparts.append([kw, lw])
+				ftotal += kw + 6.0 + lw + 22.0
+			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
+			for c: Rect2 in Clarity.card_windows:
+				xs.append(c.position.x - 10.0 - ftotal)
+			for off in [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]:
+				for sx in xs:
+					if sx < 8.0 or sx + ftotal > vw - 8.0:
+						continue
+					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 12.0, back.size.y)
+					if _row_free(r) and (off >= -60.0 or not Clarity.under_marks(r)):
+						items = form
+						parts = fparts
+						total = ftotal
+						x = sx
+						y += off
+						back = r
+						placed = true
+						break
+				if placed:
+					break
+			if placed:
 				break
 	draw_rect(back, Color(0.0, 0.0, 0.0, 0.62 * fa))
 	if big:
@@ -259,6 +302,20 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
+
+
+func _row_free(r: Rect2) -> bool:
+	if Clarity.under_hud_but(r, _row_back):
+		return false
+	for c: Rect2 in Clarity.card_windows:
+		if c.intersects(r):
+			return false
+	var sr: Rect2 = Clarity.own_ship_rect
+	if sr.size.x <= 0.0:
+		return true
+	# The projected box is the cells' bounds: its lower quarter is mostly
+	# empty corners and exhaust, so the row may tuck under it there.
+	return not sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, -sr.size.y * 0.25).intersects(r)
 
 
 ## The stick: a ring with a bright dot that shows how hard the mouse pulls
