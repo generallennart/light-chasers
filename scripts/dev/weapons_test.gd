@@ -21,7 +21,9 @@ const W_DESIGNS := {
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES
 	await _frames(3)
-	if arena.galaxy != null:
+	if arena.galaxy != null and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--belt-fight")):
+		await _belt_fight()
+	elif arena.galaxy != null:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
@@ -757,3 +759,59 @@ func _crew_note_check() -> void:
 	l.alive = false
 	arena.ships.erase(lid)
 	l.queue_free()
+
+
+## Dev check (space-big): two bot ships fight inside a solid asteroid belt.
+## -- --offline --spectate --weapons-test --galaxy --seed=N --belt-fight[=A:B:SECS]
+## Prints BELT lines: distance, rock hits vs ship hits, stuck/dead.
+func _belt_fight() -> void:
+	var g = arena.galaxy
+	await _frames(20)
+	var spec := "Lancer:Ranger:90"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--belt-fight="):
+			spec = a.trim_prefix("--belt-fight=")
+	var sp := spec.split(":")
+	var sys := -1
+	var f: Dictionary = {}
+	for s in g.data.systems:
+		for ft in s.features:
+			if str(ft.kind) == "belt":
+				sys = int(s.id)
+				f = ft
+				break
+		if sys >= 0:
+			break
+	if sys < 0:
+		print("BELT no belt in this galaxy")
+		return
+	Net.settings.bots = 1
+	var mid: float = float(f.get("mid", (float(f.radius) + float(f.inner)) * 0.5))
+	var base: Vector3 = g.to_world(sys, Vector3(mid, 0, 0))
+	var a := _spawn(0, sp[0], base, 0.0)
+	var gap := float(sp[3]) if sp.size() > 3 else 400.0
+	var b := _spawn(1, sp[1], base + Vector3(0, 0, -gap), PI)
+	await _frames(2)
+	g.place(a, sys, base)
+	g.place(b, sys, base + Vector3(0, 0, -gap))
+	var n_near: int = g.belts.near(sys, Vector3(mid, 0, -200), 400.0).size() if g.belts else -1
+	print("BELT sys %d mid %d m, boulders within 400 m of the fight: %d" % [sys, int(mid), n_near])
+	var rock0: int = arena.sim_rock_hits
+	var hp_a0 := _hp(a)
+	var hp_b0 := _hp(b)
+	var secs := float(sp[2]) if sp.size() > 2 else 90.0
+	var t := 0.0
+	var dmin := INF
+	var dsum := 0.0
+	var dn := 0
+	while t < secs and a.alive and b.alive:
+		await _frames(30)
+		t += 0.5
+		var d: float = a.global_position.distance_to(b.global_position)
+		dmin = minf(dmin, d)
+		if t > 20.0:
+			dsum += d
+			dn += 1
+		if int(t * 2.0) % 20 == 0:
+			print("BELT t %d s: gap %d m, cruise %s/%s, speeds %.0f/%.0f, hp %.0f%%/%.0f%%, rock hits %d" % [int(t), int(d), a.cruise, b.cruise, a.velocity.length(), b.velocity.length(), 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, arena.sim_rock_hits - rock0])
+	print("BELT DONE %s vs %s: %d s, min gap %d m, mean gap after 20 s %d m, rock hits %d, ship hp %.0f%% / %.0f%%, alive %s/%s, fired %s" % [sp[0], sp[1], int(t), int(dmin), int(dsum / maxf(1, dn)), arena.sim_rock_hits - rock0, 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, a.alive, b.alive, str(arena.sim_fired)])

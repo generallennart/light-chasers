@@ -172,6 +172,17 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 			best = hit
 			out.rock = true
 			out.point = muzzle + dir * hit
+	# Bodies outside the rock list (belt boulders, worlds): sample along the line.
+	if a.get("galaxy") != null and a.has_method("rocks_near"):
+		var k := 0.0
+		while k < rng:
+			for rk in a.rocks_near(muzzle + dir * k, int(s.system)):
+				var hit2 := _ray_sphere(muzzle, dir, rk[0], rk[1])
+				if hit2 >= 0.0 and hit2 < best:
+					best = hit2
+					out.rock = true
+					out.point = muzzle + dir * hit2
+			k += Defs.AIM_ROCK_STEP
 	for sid in a.ships:
 		var t = a.ships[sid]
 		if t == s or not t.alive or not a.same_system(s, t):

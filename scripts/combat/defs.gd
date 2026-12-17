@@ -421,6 +421,8 @@ const CRUISE_FIGHT_LOCK := true
 ## Cross-system missiles (space-local): a homing missile this close to a
 ## jump point goes through it; it comes out this far past the far gate.
 const MISSILE_GATE_REACH := 120.0
+## Aim lines sample belt boulders / bodies every this many metres along the shot.
+const AIM_ROCK_STEP := 300.0
 const MISSILE_GATE_OUT := 40.0
 const MISSILE_GATE_COOL := 3.0   # s after a crossing before a gate can take it again
 const HOOK_TEAR_RATE := 0.4
