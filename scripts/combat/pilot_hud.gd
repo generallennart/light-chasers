@@ -313,9 +313,9 @@ func _row_free(r: Rect2) -> bool:
 	var sr: Rect2 = Clarity.own_ship_rect
 	if sr.size.x <= 0.0:
 		return true
-	# The projected box is the cells' bounds: its lower quarter is mostly
-	# empty corners and exhaust, so the row may tuck under it there.
-	return not sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, -sr.size.y * 0.25).intersects(r)
+	# The projected box is the cells' bounds (corners are often empty, so
+	# its sides are trimmed), with a few pixels' gap below (vision).
+	return not sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 4.0).intersects(r)
 
 
 ## The stick: a ring with a bright dot that shows how hard the mouse pulls
