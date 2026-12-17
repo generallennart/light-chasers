@@ -25,6 +25,7 @@ uniform float crisp = 0.0;
 // dense cores); 0 = dull matter (dust) that only scatters a little light.
 uniform float lit = 0.0;
 uniform float dull = 0.0;
+uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
 uniform int steps = 8;
 uniform float ns = 3.4;                  // noise scale in cloud radii
 uniform int lobe_n = 1;
@@ -165,7 +166,7 @@ void fragment() {
 	float jit = fract(sin(dot(rd * 913.7, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 	// Less jitter from afar, where soft features hide the step slices and
 	// full jitter would only show as grain (vision r4).
-	float jamp = mix(0.6, 0.12, far_k);
+	float jamp = mix(0.35, 0.1, far_k);
 	float acc = 0.0;
 	float kacc = 0.0;
 	vec3 col = vec3(0.0);
@@ -184,7 +185,7 @@ void fragment() {
 		float d = dens(q, rq, lq, wisp, far_k, knot, hz);
 		// From afar (gates: 100+ km) thin wisps and the veil fall below a pixel's
 		// worth: lift them so the region reads at its true size (vision 1c).
-		float a = clamp(((d * d * 2.1 + d * 0.4) * density * dt * 0.7 * (1.0 + 0.8 * far_k) + hz * density * 1.1 * (1.0 + 1.6 * far_k) / float(n)) * pocket, 0.0, 1.0);
+		float a = clamp(((d * d * 2.1 + d * 0.4) * density * dt * 0.7 * (1.0 + 0.8 * far_k) * (1.0 + 1.4 * dull) + hz * density * 1.1 * (1.0 + 1.6 * far_k) / float(n)) * pocket, 0.0, 1.0);
 		d = max(d, hz * 0.6);
 		// Brightness = density, strongly (emission-like): knots and strands
 		// glow, thin parts stay dim, so the structure reads even where the
@@ -192,6 +193,16 @@ void fragment() {
 		vec3 c = tint.rgb * (mix(0.22, 0.42, lit) + mix(1.5, 2.4, lit) * d * sqrt(d) + mix(1.0, 1.9, lit) * knot) * mix(1.0, 0.75, dull);
 		// Lit gas: hot cores run toward white (emission), never dust's flat brown.
 		c += vec3(1.0, 0.9, 0.85) * lit * knot * d * 0.5;
+		// Dust: a dark body that blocks the stars, lit only on its rim toward
+		// the star (vision r6: seen from arrival, never glowing).
+		if (dull > 0.0) {
+			vec3 sd = normalize(star_obj - q);
+			float rim = smoothstep(0.45, 1.05, rq) * max(dot(normalize(q), sd) + 0.15, 0.0);
+			c = tint.rgb * (0.24 + 0.75 * d) * 0.6 + tint.rgb * 2.4 * rim * rim;
+		}
+		// Brightest cores capped: HUD text with dark outlines never sits on
+		// near-white (clarity).
+		c = min(c, vec3(0.86));
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
 		acc += (1.0 - acc) * a;

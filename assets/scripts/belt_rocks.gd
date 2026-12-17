@@ -1,12 +1,12 @@
 class_name BeltRocks
 extends MultiMeshInstance3D
-## Lit rocks round the camera when it is near or in a belt (belt_rocks
+## Lit gravel round the camera when it is near or in a belt (belt_rocks
 ## shader wraps them with the camera); hidden elsewhere (no cost).
 
 var centre_node: Node3D
 var inner := 0.0
 var outer := 0.0
-const BOX := 4000.0
+const BOX := 1400.0
 
 
 static func make(f: Dictionary, seed: int, centre: Node3D) -> BeltRocks:
@@ -26,8 +26,9 @@ static func make(f: Dictionary, seed: int, centre: Node3D) -> BeltRocks:
 	rng.seed = seed * 31 + 5
 	for i in count:
 		var p := Vector3(rng.randf(), rng.randf(), rng.randf()) * BOX
-		# Mostly small stones, a few big ones (sizes in m).
-		var r := lerpf(4.0, 60.0, pow(rng.randf(), 3.0))
+		# Gravel only (vision r6: what looks solid is solid; big rocks are the
+		# galaxy's real ones): 0.4-2.5 m, nothing a ship could mistake for a hazard.
+		var r := lerpf(0.4, 2.5, pow(rng.randf(), 2.0))
 		var b := Basis(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized(), rng.randf() * TAU)
 		b = b.scaled(Vector3(r, r * rng.randf_range(0.6, 1.0), r * rng.randf_range(0.7, 1.1)))
 		mm.set_instance_transform(i, Transform3D(b, p))

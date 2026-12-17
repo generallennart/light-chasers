@@ -1139,6 +1139,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
 	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
 	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
+	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
+	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
 	m.set_shader_parameter("crisp", float(opts.get("crisp", 0.0)))
 	m.set_shader_parameter("noise_tex", cloud_noise())

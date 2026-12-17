@@ -1,5 +1,5 @@
 shader_type spatial;
-// Asteroid belt up close (vision r5): real lit rocks round the camera, in a
+// Asteroid belt up close (vision r5/r6): lit gravel (<= 2.5 m) round the camera, in a
 // box that wraps with it, kept only where the belt is (same profile and
 // clumps as belt_band), so beside or inside the band you see stones of every
 // size drift past. Visual only, like the far specks (the belt is scenery and
@@ -39,6 +39,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb * tint;
+	// Dim, soft gravel: reads as grit drifting past, never as a solid rock.
+	ALBEDO = COLOR.rgb * tint * 0.6;
 	ROUGHNESS = 1.0;
 }
