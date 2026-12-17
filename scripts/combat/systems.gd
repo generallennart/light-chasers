@@ -1230,6 +1230,16 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
 	var dt: float = s.get_physics_process_delta_time()
 	var spd: float = s.velocity.length()
+	if ph.belts and ph.belts.has_belt(ph.ship_system(s)):
+		# Belt boulders ahead join the zones (cruise only; hand flight pays).
+		var sys: int = ph.ship_system(s)
+		var off: Vector3 = ph.system(sys).offset
+		var look: float = maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN)
+		var near: Array = ph.belts.near(sys, s.global_position - off + s.velocity.normalized() * look * 0.5, look * 0.5 + 100.0) if spd > 1.0 else []
+		if not near.is_empty():
+			zones = zones.duplicate()
+			for b in near:
+				zones.append([off + b[0], float(b[1]) + s.radius * 0.5, "an asteroid"])
 	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius, ph.ship_system(s))
 	if not here.is_empty():
 		# Inside: kill the inward motion and shove out.

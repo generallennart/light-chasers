@@ -395,6 +395,9 @@ func _run() -> void:
 		_check("pulse", mult > 30.0, "Lancer cruising in open space 10 s: multiplier %.1f (8 = cruise, 40 = full pulse), speed %.0f m/s" % [mult, top])
 		_gone(s)
 
+	if _want("belt") and galaxy.belts and galaxy.belts.has_belt(sy.id):
+		await _belt_checks(sy)
+
 	var t: Dictionary = ST.T[sy.type]
 	# Gravity: an unpowered ship above a solid world falls toward it.
 	if _want("gravity"):
@@ -1409,3 +1412,171 @@ func _event_check(sy: Dictionary, kind: String, name: String) -> void:
 	_gone(open_s)
 	_gone(shade)
 	ph.bench_no_wind = false
+
+
+
+## Solid belts (vision 2026-12-17): boulders exist, never on a kept place,
+## crash and stop shots like asteroids; cruise crosses safely; a hand-flown
+## straight line meets a boulder rarely enough to dodge, not by luck.
+func _belt_checks(sy: Dictionary) -> void:
+	var bf: BeltField = galaxy.belts
+	var f: Dictionary = sy.features.filter(func(x): return x.kind == "belt")[0]
+	var w: float = float(f.radius) - float(f.inner)
+	var mid: float = float(f.mid)
+	# 1. Count + keep-outs.
+	var n := 0
+	var vol := 0.0
+	for k in 24:
+		var a := TAU * k / 24.0
+		n += bf.near(sy.id, Vector3(cos(a), 0, sin(a)) * mid, 1500.0).size()
+		vol += 4.0 / 3.0 * PI * 1.5 * 1.5 * 1.5
+	var bad := 0
+	for kp in BeltField._keepouts(sy):
+		for b in bf.near(sy.id, kp[0], float(kp[1])):
+			if (b[0] as Vector3).distance_to(kp[0]) < float(kp[1]) + float(b[1]) - 1.0:
+				bad += 1
+	_check("belt_field", n > 0 and bad == 0, "%d boulders in 24 spheres of 1.5 km on the band's middle (%.1f per km^3, knob %.0f in a full clump); %d on a kept place (clusters, exchange, Outposts, arrivals, gates, worlds)" % [n, n / vol, BeltField.density, bad])
+	# A big boulder near the middle of the band, clear of kept places.
+	var target: Array = []
+	for k in 72:
+		var a := TAU * k / 72.0
+		for b in bf.near(sy.id, Vector3(cos(a), 0, sin(a)) * mid, 1200.0):
+			if float(b[1]) >= 18.0 and bf.near(sy.id, b[0], 400.0).size() == 1:
+				target = b
+				break
+		if not target.is_empty():
+			break
+	if target.is_empty():
+		_check("belt_crash", false, "no lone boulder >= 18 m found")
+		return
+	var bp: Vector3 = sy.offset + target[0]
+	var br: float = target[1]
+	# 2. Hand flight pays: 35 m/s straight into it.
+	var dir := Vector3(1, 0, 0.3).normalized()
+	var s := await _spawn("Lancer", bp - dir * (br + 160.0), false)
+	s.set_meta("coast", true)
+	var n0 := _parts(s)
+	_hold[s.ship_id] = dir * 35.0
+	var hurt := false
+	for k in 200:
+		await get_tree().physics_frame
+		if _parts(s) < n0 or not _ok(s):
+			hurt = true
+			break
+	_check("belt_crash", hurt, "Lancer flown by hand at 35 m/s into a %.0f m boulder: parts %d -> %d" % [br, n0, _parts(s)])
+	_gone(s)
+	# 3. Shots stop on it.
+	var h0: int = arena.sim_rock_hits
+	var from := bp + Vector3(0, 0, br + 250.0)
+	arena.fire_hazard("meteor", from, (bp - from).normalized() * Clarity.speed(Defs.WEAPONS["meteor"]), 0, sy.id)
+	var t0: float = arena.match_rules.clock
+	while arena.sim_rock_hits == h0 and arena.match_rules.clock - t0 < 6.0:
+		await get_tree().physics_frame
+	_check("belt_shot", arena.sim_rock_hits > h0, "a shot fired at the boulder from 250 m %s" % ("stopped on it" if arena.sim_rock_hits > h0 else "flew through"))
+	# 4. Hand-flown straight lines (geometry): how often is a boulder in the way?
+	var hits := 0
+	var lines := 200
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var ship_r := 30.0
+	for k in lines:
+		var a := rng.randf_range(0, TAU)
+		var y := rng.randf_range(-1.0, 1.0) * w * BeltField.THICK_IN
+		var radial := Vector3(cos(a), 0, sin(a))
+		var p0 := radial * float(f.inner) + Vector3(0, y, 0)
+		var p1 := radial * float(f.radius) + Vector3(0, y, 0)
+		var steps := int(w / 500.0) + 1
+		var seen := {}
+		for st in steps + 1:
+			var q := p0.lerp(p1, float(st) / steps)
+			for b in bf.near(sy.id, q, 500.0 + ship_r):
+				if seen.has(b[3]):
+					continue
+				var c := Geometry3D.get_closest_point_to_segment(b[0], p0, p1)
+				if c.distance_to(b[0]) < float(b[1]) + ship_r:
+					seen[b[3]] = true
+		hits += seen.size()
+	var per := float(hits) / lines
+	var speed := 60.0
+	var gap_s: float = (w / maxf(per, 0.001)) / speed
+	_check("belt_hand", gap_s >= 15.0, "straight radial crossings of the %.1f km band: %.2f boulders in the way each (ship 30 m); at %.0f m/s one every %.0f s (>= 15 s to dodge)" % [w / 1000.0, per, speed, gap_s])
+	# 5. Cruise across the band: avoidance steers, the pulse stays at cruise.
+	var tp: Vector3 = target[0]
+	var a5 := atan2(tp.z, tp.x) + 0.4
+	var r5 := Vector3(cos(a5), 0, sin(a5))
+	var start: Vector3 = sy.offset + r5 * (float(f.inner) - 4000.0)
+	var goal: Vector3 = sy.offset + r5 * (float(f.radius) + 4000.0)
+	var c := await _spawn("Lancer", start, false)
+	_shields_up(c)
+	_hold.erase(c.ship_id)
+	c.set_meta("steer_to", goal)
+	var p0n := _parts(c)
+	var top := 0.0
+	var top_in := 0.0
+	var t1: float = arena.match_rules.clock
+	while _ok(c) and c.global_position.distance_to(goal) > 1500.0 and arena.match_rules.clock - t1 < 400.0:
+		await get_tree().physics_frame
+		var v: float = c.velocity.length()
+		top = maxf(top, v)
+		if bf.in_band(sy.id, c.global_position - sy.offset):
+			top_in = maxf(top_in, v)
+	var ok5: bool = _ok(c) and _parts(c) == p0n and c.global_position.distance_to(goal) <= 1500.0
+	_check("belt_cruise", ok5, "cruise across the band (%.1f km): %s in %.0f s, parts %d -> %d, top speed %.0f m/s (in the band %.0f)" % [(float(f.radius) - float(f.inner) + 8000.0) / 1000.0, "arrived" if ok5 else "FAILED", arena.match_rules.clock - t1, p0n, _parts(c), top, top_in])
+	_gone(c)
+	# 6. Cost: 8 ships moving in the band + shots through it, with and without boulders.
+	var ms := []
+	var d_on := BeltField.density
+	for dens in [0.0, d_on, 0.0, d_on]:
+		var keep_d := BeltField.density
+		BeltField.density = dens
+		bf._cells.clear(); bf._n_cells = 0; bf._memo.clear()
+		var fleet: Array = []
+		var rng6 := RandomNumberGenerator.new()
+		rng6.seed = 9
+		for k in 8:
+			var a := atan2(tp.z, tp.x) + 0.05 * k
+			var q: Vector3 = sy.offset + Vector3(cos(a), 0, sin(a)) * mid + Vector3(0, rng6.randf_range(-300, 300), 0)
+			var sh := await _spawn("Lancer", q, false)
+			sh.set_meta("coast", true)
+			_hold[sh.ship_id] = Vector3(rng6.randf_range(-1, 1), rng6.randf_range(-0.2, 0.2), rng6.randf_range(-1, 1)).normalized() * 60.0
+			fleet.append(sh)
+		await _wait(1.0)
+		BeltField.prof_n = 0; BeltField.prof_us = 0; BeltField.prof_cells = 0
+		var sum := 0.0
+		var cnt := 0
+		var t6: float = arena.match_rules.clock
+		while arena.match_rules.clock - t6 < 10.0:
+			if cnt % 4 == 0:
+				for sh in fleet:
+					if _ok(sh):
+						var dv := Vector3(rng6.randf_range(-1, 1), 0, rng6.randf_range(-1, 1)).normalized()
+						arena.fire_hazard("meteor", sh.global_position + Vector3(0, 40, 0), dv * Clarity.speed(Defs.WEAPONS["meteor"]), 0, sy.id)
+			await get_tree().physics_frame
+			sum += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+			cnt += 1
+		ms.append(sum / maxf(cnt, 1))
+		print("  belt cost run density %.0f: near() %d calls %.1f ms total, %d cells made, rock hits %d, frames %d" % [dens, BeltField.prof_n, BeltField.prof_us / 1000.0, BeltField.prof_cells, arena.sim_rock_hits, cnt])
+		BeltField.prof_n = 0; BeltField.prof_us = 0; BeltField.prof_cells = 0
+		for sh in fleet:
+			_gone(sh)
+		BeltField.density = keep_d
+		bf._cells.clear(); bf._n_cells = 0; bf._memo.clear()
+		await _wait(0.5)
+	# Lookup cost alone: 8 ships + 120 shots asking every tick.
+	var pts: Array = []
+	var rng7 := RandomNumberGenerator.new()
+	rng7.seed = 3
+	for k in 128:
+		var a := atan2(tp.z, tp.x) + rng7.randf_range(-0.03, 0.03)
+		pts.append(sy.offset + Vector3(cos(a), 0, sin(a)) * (mid + rng7.randf_range(-0.3, 0.3) * w) + Vector3(0, rng7.randf_range(-400, 400), 0))
+	var us0 := Time.get_ticks_usec()
+	for fr in 100:
+		for k in pts.size():
+			pts[k] += Vector3(1, 0, 0.5) * (60.0 if k < 8 else 600.0) / 20.0
+			arena.rocks_near(pts[k], sy.id)
+	var look_ms := (Time.get_ticks_usec() - us0) / 1000.0 / 100.0
+	print("  belt lookups: %.2f ms per tick for 128 askers (rocks_near incl. grid + bodies)" % look_ms)
+	var off_ms: float = (ms[0] + ms[2]) * 0.5
+	var on_ms: float = (ms[1] + ms[3]) * 0.5
+	_check("belt_cost", on_ms - off_ms < 1.0, "8 ships at 60 m/s in the band + shots, physics tick (runs off/on/off/on %s): %.2f ms without boulders, %.2f ms with (extra %.2f ms, gate < 1.0)" % [str(ms.map(func(x): return snappedf(x, 0.1))), off_ms, on_ms, on_ms - off_ms])
+

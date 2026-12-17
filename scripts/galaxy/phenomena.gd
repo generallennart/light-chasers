@@ -236,6 +236,8 @@ func bodies_near(pos: Vector3, in_sys := -1) -> Array:
 			continue
 		if pos.distance_to(b[0]) < b[1] + 700.0:
 			out.append(b)
+	if galaxy.belts:
+		out.append_array(galaxy.belts.rocks_near(pos, sys))
 	return out
 
 
