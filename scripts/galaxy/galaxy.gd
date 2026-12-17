@@ -1200,6 +1200,15 @@ func cruise_mult(ship: Node) -> float:
 ## System edge (vision 2026-12-17, provisional): space stays open, but past
 ## EDGE_WARN system radii the pilot is told, and past EDGE_STOP cruise will
 ## not engage outward. Returns [k = distance / system radius, outward unit].
+## A world point pulled in to `share` of its system's radius (NPC goals stay
+## inside 1.0 R, vision; the edge is at EDGE_WARN / EDGE_STOP radii).
+func inside(sys: int, pos: Vector3, share := 0.95) -> Vector3:
+	var c := to_world(sys, Vector3.ZERO)
+	var r := Gen.radius_of(system(sys)) * share
+	var rel := pos - c
+	return c + rel.limit_length(r)
+
+
 const EDGE_WARN := 1.3
 const EDGE_STOP := 1.6
 func edge_state(ship: Node) -> Array:

@@ -87,7 +87,10 @@ func _plan(k: int) -> Dictionary:
 		if not links.is_empty() and randf() < 0.5:
 			sys = links[randi() % links.size()]
 		trip.sys = sys
-		trip.dest = g.to_world(sys, GalaxyGen._disc_point(_rng(), 1200.0, 4500.0))
+		# Open space between the star's orbit and the system's edge (big systems).
+		var sy: Dictionary = g.system(sys)
+		var r0: float = maxf(1200.0, GalaxyGen.inner_orbit(sy) * 1.1)
+		trip.dest = g.inside(sys, g.to_world(sys, GalaxyGen._disc_point(_rng(), r0, maxf(r0 + 1000.0, minf(r0 + 3300.0, GalaxyGen.radius_of(sy) * 0.9)))))
 	return trip
 
 

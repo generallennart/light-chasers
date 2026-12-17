@@ -341,6 +341,15 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 			if rel.length() < best_d and rel.normalized().dot(to.normalized()) < 0.3:
 				best_d = rel.length()
 				run_dir = rel.normalized()
+	# Never run out past the system's edge (vision): near it, run along it
+	# and back inward instead.
+	var gx = arena.get("galaxy") if arena else null
+	if gx:
+		var sys: int = gx.ship_system(ship)
+		var rel_c: Vector3 = ship.global_position - gx.to_world(sys, Vector3.ZERO)
+		var r_sys: float = GalaxyGen.radius_of(gx.system(sys))
+		if rel_c.length() > r_sys * 0.85 and run_dir.dot(rel_c.normalized()) > 0.0:
+			run_dir = (run_dir - rel_c.normalized() * (run_dir.dot(rel_c.normalized()) + 0.5)).normalized()
 	var away: Vector3 = (ship.global_basis.inverse() * run_dir).normalized()
 	var turn := Vector3(clampf(away.y * 1.6, -1, 1), clampf(-away.x * 1.6, -1, 1), 0.0)
 	if away.z > 0.0:

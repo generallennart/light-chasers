@@ -212,10 +212,14 @@ func _new_plan(g: Dictionary) -> void:
 	elif roll < 0.85 and not sy.homes.is_empty():
 		var t: int = sy.homes[randi() % sy.homes.size()]
 		local = galaxy.local_of(galaxy.outpost_pos(t)) + GalaxyGen._disc_point(_rng(), 900.0, 2500.0)
+	elif roll < 0.92 and sy.get("merchant", false) and sy.has("station"):
+		local = sy.station + GalaxyGen._disc_point(_rng(), 600.0, 1500.0)   # prey on traffic at the Exchange
 	else:
-		local = GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(sy) * 0.17, GalaxyGen.radius_of(sy) * 0.83)
+		# Open space, but never inside the star's own orbit (big systems).
+		var r0: float = maxf(GalaxyGen.radius_of(sy) * 0.17, GalaxyGen.inner_orbit(sy) * 1.1)
+		local = GalaxyGen._disc_point(_rng(), r0, maxf(r0 + 1000.0, GalaxyGen.radius_of(sy) * 0.83))
 	g.sys = sy.id
-	g.goal = galaxy.to_world(sy.id, local)
+	g.goal = galaxy.inside(sy.id, galaxy.to_world(sy.id, local))   # never past the system's edge
 
 
 ## A roaming pirate at its jump point: through the lane, like anyone else.

@@ -728,8 +728,20 @@ func _core_keep_safe(t: int) -> String:
 	if c.state != "dropped":
 		return ""
 	var out := ""
+	# Past the system's edge (Galaxy.EDGE_STOP radii, where cruise stops):
+	# brought back inside, so it is never lost in the dark (vision).
+	var centre: Vector3 = galaxy.to_world(sys, Vector3.ZERO)
+	var r_sys: float = GalaxyGen.radius_of(sy)
+	var edged := false
+	if not sealed and (c.pos - centre).length() > r_sys * Galaxy.EDGE_STOP:
+		var dir: Vector3 = (c.pos - centre).normalized()
+		c.pos = centre + dir * r_sys * 0.9
+		edged = true
 	if not sealed:
 		var clear: Array = galaxy.core_clear_of(sys, c.pos)
+		if clear.is_empty() and edged:
+			arena.log_event("core_edge", {"team": t, "system": sy.name})
+			return "brought back inside %s from past its edge" % sy.name
 		if clear.is_empty():
 			return ""
 		if str(clear[1]) != "":
@@ -1063,7 +1075,7 @@ func _bot_decide(s: Node) -> Dictionary:
 	var home := home_base(t)
 	if home:
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
-		return {"goal": "guard", "dest": home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0, "sys": galaxy.ship_system(home)}
+		return {"goal": "guard", "dest": galaxy.inside(galaxy.ship_system(home), home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0), "sys": galaxy.ship_system(home)}
 	return {"goal": "idle", "dest": s.global_position, "sys": galaxy.ship_system(s)}
 
 
@@ -1102,11 +1114,37 @@ func _scout_dest(s: Node) -> Dictionary:
 			best = sy.id
 	if best < 0:
 		# All seen: watch the middle of a neutral system next to an enemy home.
+		# Watch a neutral system next to an enemy home, moving between the
+		# places other ships come to (vision: fights come from where bots go).
 		for sy in galaxy.data.systems:
 			if sy.homes.is_empty() and not galaxy.no_entry(sy.id):
-				return {"goal": "scout", "dest": galaxy.to_world(sy.id, Vector3(1200, 0, 0).rotated(Vector3.UP, s.ship_id)), "sys": sy.id}
+				return {"goal": "scout", "dest": _place_in(sy.id, s.ship_id + int(clock / 90.0)), "sys": sy.id}
 		return {}
-	return {"goal": "scout", "dest": galaxy.to_world(best, Vector3(1500, 0, 0).rotated(Vector3.UP, s.ship_id)), "sys": best}
+	return {"goal": "scout", "dest": _place_in(best, s.ship_id), "sys": best}
+
+
+## The places in a system that other ships come to: its Exchange, its ore
+## pockets, its jump gates. A bot that goes somewhere goes to one of these,
+## never to the bare middle (in the big systems that is the star).
+func bot_places(sys: int) -> Array:
+	var sy: Dictionary = galaxy.system(sys)
+	var out_p: Array = []
+	if sy.get("merchant", false) and sy.has("station"):
+		out_p.append(galaxy.to_world(sys, sy.station))
+	for pk in sy.get("pockets", []):
+		out_p.append(galaxy.to_world(sys, pk.pos))
+	for to in sy.jumps:
+		if not galaxy.no_entry(int(to)):
+			out_p.append(galaxy.jump_point(sys, int(to)))
+	return out_p
+
+
+func _place_in(sys: int, pick: int) -> Vector3:
+	var places := bot_places(sys)
+	if places.is_empty():
+		return galaxy.inside(sys, galaxy.to_world(sys, Vector3(GalaxyGen.inner_orbit(galaxy.system(sys)) * 1.3, 0, 0).rotated(Vector3.UP, pick)))
+	var p: Vector3 = places[posmod(pick, places.size())]
+	return galaxy.inside(sys, p + Vector3(200, 0, 0).rotated(Vector3.UP, pick))
 
 
 ## Value of the team's armed, non-farming ships (economy value when on).
@@ -1951,11 +1989,25 @@ func run_sun_test() -> void:
 
 
 # --- Test: --core-test (G 2026-12-16: space never destroys a Core) -----------------
-# Run: --offline --spectate --core-test --seed=3 --systems=5
-#      --system-pick=blackhole,devourer   (so a horizon and a devourer exist)
-# Cases: Core dropped into a star, into a horizon; its carrier burned up in a
-# star; a devourer sealing the system it lies in; a sun-hugger holding it in
-# the heat for 5 min (must NOT be moved).
+# Run: --offline --spectate --core-test --seed=S --systems=7 --system-pick=TYPES
+#      [--core-need=plain,binary,cepheid,horizon,lone,devourer]
+# Every case below runs when the galaxy has it; --core-need fails the run when
+# a named case is missing. CI covers all of them with two galaxies (see
+# .github/workflows/build.yml): seed 3 with blackhole,devourer and seed 21
+# with binary,cepheid,lone_bh,devourer.
+# Cases:
+#  plain    a loose Core dropped into a plain star is pushed clear; its carrier
+#           burns up in the star and the Core is thrown clear; a sun-hugger
+#           (test-healed) holds it 300 s in the heat and it is never moved.
+#  binary   a Core dropped into EACH star of a binary lands clear of both
+#           stars and their heat.
+#  cepheid  a hugger outside the swelling surface keeps it (in the heat part of
+#           each beat); a ship swallowed by the swelling surface dies and the
+#           Core is thrown clear, never destroyed.
+#  horizon  a Core dropped past a black hole's horizon is pushed clear.
+#  lone     a Core dropped in a lone black hole's system leaves it (no entry).
+#  devourer a devourer sealing its system expels a Core lying in it.
+#  edge     a Core past the system's edge (EDGE_STOP radii) comes back inside.
 
 func run_core_test() -> void:
 	var fail := func(why: String):
@@ -1964,6 +2016,11 @@ func run_core_test() -> void:
 	await get_tree().create_timer(1.0).timeout
 	var t := 1
 	var c: Dictionary = cores[t]
+	var covered: Array = []
+	var need: Array = []
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--core-need="):
+			need = Array(a.trim_prefix("--core-need=").split(",", false))
 	# Is a Core position safe: no deadly zone or disc at the spot.
 	var safe := func(sys: int, pos: Vector3) -> String:
 		var d: Array = galaxy.cruise_danger_at(pos, galaxy.hazard_volumes(sys), 0.0, sys)
@@ -1973,105 +2030,239 @@ func run_core_test() -> void:
 		return "" if disc.is_empty() else str(disc[0])
 	var drop_at := func(sys: int, pos: Vector3, why: String) -> void:
 		c.state = "carried"
+		c.carrier = -1
 		c.sys = sys
 		_drop_core(t, pos, why)
-	var star_sys := -1
+	var stars_of := func(sy: Dictionary) -> Array:
+		return galaxy.phenomena.stars(sy)
+	var plain_sys := -1
+	var binary_sys := -1
+	var cepheid_sys := -1
 	var hole_sys := -1
+	var lone_sys := -1
 	var devour_sys := -1
 	for sy in galaxy.data.systems:
-		var st := GalaxyGen.star_of(sy)
-		if st.kind == "star" and star_sys < 0 and sy.homes.is_empty() == false:
-			star_sys = sy.id
-		if st.kind == "hole" and sy.has("devour_at") and devour_sys < 0:
-			devour_sys = sy.id
-		elif st.kind == "hole" and hole_sys < 0:
+		var ls: Array = stars_of.call(sy)
+		var pulsing: bool = "pulsating" in SystemTypes.T[sy.type].effects
+		if sy.has("devour_at"):
+			if devour_sys < 0:
+				devour_sys = sy.id
+		elif sy.type == "lone_bh":
+			if lone_sys < 0:
+				lone_sys = sy.id
+		elif ls.size() == 1 and ls[0][1].kind == "star" and pulsing:
+			if cepheid_sys < 0:
+				cepheid_sys = sy.id
+		elif ls.size() == 1 and ls[0][1].kind == "star" and SystemTypes.T[sy.type].effects.is_empty():
+			if plain_sys < 0 or not sy.homes.is_empty():
+				plain_sys = sy.id
+		elif ls.size() >= 2 and ls[0][1].kind == "star" and ls[1][1].kind == "star" and float(GalaxyGen.star_of(sy).get("binary", 0.0)) > 0.0:
+			if binary_sys < 0:
+				binary_sys = sy.id
+		elif not ls.is_empty() and ls[0][1].kind == "hole" and hole_sys < 0 and not galaxy.no_entry(sy.id):
 			hole_sys = sy.id
-	if star_sys < 0:
-		for sy in galaxy.data.systems:
-			if GalaxyGen.star_of(sy).kind == "star":
-				star_sys = sy.id
-				break
-	# 1. Into a star.
-	if star_sys < 0:
-		return fail.call("no star in this galaxy")
-	drop_at.call(star_sys, galaxy.to_world(star_sys, Vector3.ZERO), "test: into the star")
-	var w: String = safe.call(int(c.sys), c.pos)
-	if w != "" or c.state != "dropped":
-		return fail.call("Core dropped into a star still sits in %s" % w)
-	print("core: dropped into the star of %s -> %d m out, safe" % [galaxy.system(star_sys).name, roundi(c.pos.distance_to(galaxy.to_world(star_sys, Vector3.ZERO)))])
-	# 2. Past a horizon.
-	var hs := hole_sys if hole_sys >= 0 else devour_sys
-	if hs < 0:
-		return fail.call("no black hole in this galaxy (run with --system-pick=blackhole,devourer)")
-	drop_at.call(hs, galaxy.to_world(hs, Vector3(5, 0, 5)), "test: past the horizon")
-	w = safe.call(int(c.sys), c.pos)
-	if w != "":
-		return fail.call("Core dropped past a horizon still sits in %s" % w)
-	print("core: dropped past the horizon in %s -> %d m out, safe" % [galaxy.system(hs).name, roundi(c.pos.distance_to(galaxy.to_world(hs, Vector3.ZERO)))])
-	# 3. Its carrier burns up in a star.
-	var d: Dictionary = DesignLib.get_design("Dart")
-	var sid: int = arena.spawn_ship_at(0, "Dart", d, galaxy.to_world(star_sys, Vector3(GalaxyGen.star_of(galaxy.system(star_sys)).kill * 0.9, 0, 0)), 0.0, star_sys)
-	await get_tree().physics_frame
-	var ship = arena.ships.get(sid)
-	ship.set_meta("test_helm", {})
-	c.state = "carried"
-	c.carrier = sid
-	c.base = 0
-	var t0 := clock
-	while ship.alive and clock - t0 < 60.0:
-		await get_tree().create_timer(0.5).timeout
-	if ship.alive:
-		return fail.call("the carrier did not burn up in the star")
-	await get_tree().create_timer(1.5).timeout
-	w = safe.call(int(c.sys), c.pos)
-	if c.state != "dropped" or w != "":
-		return fail.call("after the carrier burned up the Core is %s in %s" % [c.state, w])
-	print("core: carrier burned up in %.0f s; the Core was thrown clear, safe" % (clock - t0))
-	# 4. Sun-hugger: a living ship holds it in the heat for 5 min -> never moved.
-	var hid: int = arena.spawn_ship_at(0, "Ranger", DesignLib.get_design("Ranger"), galaxy.to_world(star_sys, Vector3(0, 0, -(float(GalaxyGen.star_of(galaxy.system(star_sys)).kill) + float(GalaxyGen.star_of(galaxy.system(star_sys)).heat)) * 0.5)), 0.0, star_sys)
+	print("core: galaxy has plain %d, binary %d, cepheid %d, hole %d, lone %d, devourer %d" % [plain_sys, binary_sys, cepheid_sys, hole_sys, lone_sys, devour_sys])
+
+	# --- plain star ---
+	if plain_sys >= 0:
+		var sy: Dictionary = galaxy.system(plain_sys)
+		var star_at: Vector3 = stars_of.call(sy)[0][0]
+		var star_d: Dictionary = stars_of.call(sy)[0][1]
+		drop_at.call(plain_sys, star_at + Vector3(3, 0, 2), "test: into the star")
+		var w: String = safe.call(int(c.sys), c.pos)
+		if w != "" or c.state != "dropped":
+			return fail.call("Core dropped into a star still sits in %s" % w)
+		print("core: plain  dropped into the star of %s -> %d m out, safe" % [sy.name, roundi(c.pos.distance_to(star_at))])
+		var sid: int = arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), star_at + Vector3(float(star_d.kill) * 0.9, 0, 0), 0.0, plain_sys)
+		await get_tree().physics_frame
+		var ship = arena.ships.get(sid)
+		ship.set_meta("test_helm", {})
+		c.state = "carried"
+		c.carrier = sid
+		c.base = 0
+		c.sys = plain_sys
+		var t0 := clock
+		while ship.alive and clock - t0 < 60.0:
+			await get_tree().create_timer(0.5).timeout
+		if ship.alive:
+			return fail.call("the carrier did not burn up in the star")
+		await get_tree().create_timer(1.5).timeout
+		w = safe.call(int(c.sys), c.pos)
+		if c.state != "dropped" or w != "":
+			return fail.call("after the carrier burned up the Core is %s in %s" % [c.state, w])
+		print("core: plain  carrier burned up in %.0f s; the Core was thrown clear, safe" % (clock - t0))
+		var held: Array = await _core_hug(t, plain_sys, 300.0)
+		if str(held[0]) != "":
+			return fail.call(held[0])
+		if int(held[1]) < 250:
+			return fail.call("the sun-hugger was not in the heat (%d s of 300)" % held[1])
+		print("core: plain  a sun-hugger held it %d s in the heat; never moved" % held[1])
+		covered.append("plain")
+
+	# --- binary: into EACH star, clear of both ---
+	if binary_sys >= 0:
+		var sy: Dictionary = galaxy.system(binary_sys)
+		for k in 2:
+			var ls: Array = stars_of.call(sy)
+			drop_at.call(binary_sys, ls[k][0] + Vector3(2, 1, 3), "test: into star %d of a binary" % k)
+			await get_tree().physics_frame
+			ls = stars_of.call(sy)
+			var w: String = safe.call(int(c.sys), c.pos)
+			if w != "" or c.state != "dropped":
+				return fail.call("binary: Core dropped into star %d still sits in %s" % [k, w])
+			for j in 2:
+				var heat_r: float = maxf(float(ls[j][1].kill), float(ls[j][1].heat))
+				if c.pos.distance_to(ls[j][0]) < heat_r:
+					return fail.call("binary: Core pushed out of star %d landed in star %d's heat" % [k, j])
+			print("core: binary dropped into star %d of %s -> %d / %d m from the two stars, clear of both" % [k, sy.name, roundi(c.pos.distance_to(ls[0][0])), roundi(c.pos.distance_to(ls[1][0]))])
+		covered.append("binary")
+
+	# --- Cepheid: hugger outside the swelling surface keeps it; a swallowed ship drops it ---
+	if cepheid_sys >= 0:
+		var sy: Dictionary = galaxy.system(cepheid_sys)
+		var held: Array = await _core_hug(t, cepheid_sys, 200.0)
+		if str(held[0]) != "":
+			return fail.call("cepheid: " + str(held[0]))
+		if int(held[1]) < 60:
+			return fail.call("cepheid: the hugger was not in the heat (%d s of 200)" % held[1])
+		print("core: cepheid a hugger outside the swelling surface held it %d s of 200 in the heat; never moved" % held[1])
+		var star_at: Vector3 = stars_of.call(sy)[0][0]
+		var base_kill: float = float(stars_of.call(sy)[0][1].kill) / galaxy.phenomena.pulse_scale(sy)
+		var sid: int = arena.spawn_ship_at(0, "Ranger", DesignLib.get_design("Ranger"), star_at + Vector3(0, 0, base_kill * (1.0 + galaxy.phenomena.PULSE_SWING * 0.5)), 0.0, cepheid_sys)
+		await get_tree().physics_frame
+		var sw = arena.ships.get(sid)
+		sw.set_meta("test_helm", {})
+		c.state = "carried"
+		c.carrier = sid
+		c.sys = cepheid_sys
+		var t0 := clock
+		while sw.alive and clock - t0 < galaxy.phenomena.PULSE_PERIOD * 1.1:
+			await get_tree().physics_frame
+			for i in sw.hp.size():
+				if not sw.ghost[i] and sw.hp[i] > 0.0 and sw.hp[i] < sw.max_hp[i]:
+					sw.set_module_hp(i, sw.max_hp[i])   # only the surface itself may kill it
+			sw.velocity = Vector3.ZERO
+		if sw.alive:
+			return fail.call("cepheid: the swelling surface never reached a ship inside its biggest size")
+		await get_tree().create_timer(1.5).timeout
+		var w: String = safe.call(int(c.sys), c.pos)
+		if c.state != "dropped" or w != "":
+			return fail.call("cepheid: after the surface swallowed the carrier the Core is %s in %s" % [c.state, w])
+		print("core: cepheid the swelling surface swallowed its carrier after %.0f s; the Core was thrown clear, safe" % (clock - t0))
+		covered.append("cepheid")
+
+	# --- horizon ---
+	if hole_sys >= 0:
+		drop_at.call(hole_sys, stars_of.call(galaxy.system(hole_sys))[0][0] + Vector3(5, 0, 5), "test: past the horizon")
+		var w: String = safe.call(int(c.sys), c.pos)
+		if w != "":
+			return fail.call("Core dropped past a horizon still sits in %s" % w)
+		print("core: horizon dropped past the horizon in %s -> %d m out, safe" % [galaxy.system(hole_sys).name, roundi(c.pos.distance_to(galaxy.to_world(hole_sys, Vector3.ZERO)))])
+		covered.append("horizon")
+
+	# --- lone black hole: nobody can enter, so the Core leaves ---
+	if lone_sys >= 0:
+		var lsy: Dictionary = galaxy.system(lone_sys)
+		drop_at.call(lone_sys, galaxy.to_world(lone_sys, Vector3(GalaxyGen.radius_of(lsy) * 0.6, 0, 0)), "test: lost in a lone black hole's system")
+		await get_tree().create_timer(2.5).timeout
+		if int(c.sys) == lone_sys:
+			return fail.call("lone: the Core stays in a lone black hole's system nobody can enter")
+		var w: String = safe.call(int(c.sys), c.pos)
+		if w != "" or galaxy.no_entry(int(c.sys)):
+			return fail.call("lone: the expelled Core landed badly (%s)" % w)
+		print("core: lone   dropped in %s (lone black hole); went to %s, safe" % [lsy.name, galaxy.system(int(c.sys)).name])
+		covered.append("lone")
+
+	# --- edge ---
+	var esys: int = plain_sys if plain_sys >= 0 else 0
+	var esy: Dictionary = galaxy.system(esys)
+	var r_sys: float = GalaxyGen.radius_of(esy)
+	drop_at.call(esys, galaxy.to_world(esys, Vector3(1, 0.05, 0.6).normalized() * r_sys * (Galaxy.EDGE_STOP + 0.4)), "test: past the edge")
+	await get_tree().create_timer(2.5).timeout
+	var de: float = (c.pos - galaxy.to_world(esys, Vector3.ZERO)).length()
+	if int(c.sys) == esys and de > r_sys:
+		return fail.call("edge: the Core is still %.2f radii out" % (de / r_sys))
+	print("core: edge   dropped at %.1f radii of %s; back inside at %.2f radii, safe %s" % [Galaxy.EDGE_STOP + 0.4, esy.name, de / r_sys, safe.call(int(c.sys), c.pos) == ""])
+	covered.append("edge")
+
+	# --- devourer (last: it changes the galaxy) ---
+	if devour_sys >= 0:
+		var dsy: Dictionary = galaxy.system(devour_sys)
+		drop_at.call(devour_sys, galaxy.to_world(devour_sys, Vector3(GalaxyGen.radius_of(dsy) * 0.6, 0, 0)), "test: lost in the devourer's system")
+		if int(c.sys) != devour_sys:
+			return fail.call("the Core left the devourer's system before it was sealed")
+		dsy["devour_at"] = clock - float(galaxy.phenomena.DEVOUR_SWALLOW) - 5.0
+		await get_tree().create_timer(2.5).timeout
+		if int(c.sys) == devour_sys:
+			return fail.call("the devourer sealed its system and the Core is still inside")
+		var w: String = safe.call(int(c.sys), c.pos)
+		if w != "" or galaxy.no_entry(int(c.sys)):
+			return fail.call("the expelled Core landed badly (%s)" % w)
+		print("core: devourer sealed %s; the Core went to %s (%d m from its centre), safe" % [dsy.name, galaxy.system(int(c.sys)).name, roundi((c.pos - galaxy.system(int(c.sys)).offset).length())])
+		covered.append("devourer")
+		# The sealed devourer is now a lone black hole: a Core dropped there
+		# later (e.g. by a ship that flew in before) must leave it too.
+		if lone_sys < 0:
+			drop_at.call(devour_sys, galaxy.to_world(devour_sys, Vector3(GalaxyGen.radius_of(dsy) * 0.5, 0, 0)), "test: lost in a lone black hole's system")
+			await get_tree().create_timer(2.5).timeout
+			w = safe.call(int(c.sys), c.pos)
+			if int(c.sys) == devour_sys or w != "" or galaxy.no_entry(int(c.sys)):
+				return fail.call("lone: a Core in the eaten system stayed or landed badly (%s)" % w)
+			print("core: lone   dropped in %s (now a lone black hole); went to %s, safe" % [dsy.name, galaxy.system(int(c.sys)).name])
+			covered.append("lone")
+	for n in need:
+		if not n in covered:
+			return fail.call("this galaxy has no %s case (covered: %s)" % [n, ", ".join(covered)])
+	print("core: covered %s" % ", ".join(covered))
+	print("CORE TEST PASSED")
+	get_tree().quit(0)
+
+
+## Test helper: a test-healed ship holds team t's Core in sys's star heat for
+## secs; returns [fail reason or "", seconds in the heat]. The Core must never move.
+func _core_hug(t: int, sys: int, secs: float) -> Array:
+	var c: Dictionary = cores[t]
+	var sy: Dictionary = galaxy.system(sys)
+	var st: Array = galaxy.phenomena.stars(sy)[0]
+	var hid: int = arena.spawn_ship_at(0, "Ranger", DesignLib.get_design("Ranger"), st[0] + Vector3(0, 0, -_hug_dist(sy, st[1])), 0.0, sys)
 	await get_tree().physics_frame
 	var hug = arena.ships.get(hid)
 	hug.set_meta("test_helm", {})
 	c.state = "carried"
 	c.carrier = hid
-	c.sys = star_sys
-	t0 = clock
+	c.sys = sys
+	var t0 := clock
+	var next_s := t0
 	var in_heat := 0
-	while clock - t0 < 300.0:
-		await get_tree().create_timer(1.0).timeout
+	while clock - t0 < secs:
+		# Healed every tick: stands in for a sun-proof build (a hot star can
+		# break a part between two once-a-second checks).
+		await get_tree().physics_frame
 		if not hug.alive:
-			return fail.call("the sun-hugger died (test heals it)")
+			return ["the sun-hugger died (test heals it every tick)", in_heat]
 		for i in hug.hp.size():
-			if not hug.ghost[i] and hug.hp[i] > 0.0:
-				hug.set_module_hp(i, hug.max_hp[i])   # stands in for a sun-proof build
+			if not hug.ghost[i] and hug.hp[i] > 0.0 and hug.hp[i] < hug.max_hp[i]:
+				hug.set_module_hp(i, hug.max_hp[i])
 		hug.velocity = Vector3.ZERO
-		if safe.call(star_sys, hug.global_position) != "":
+		if clock < next_s:
+			continue
+		next_s += 1.0
+		if galaxy.cruise_danger_at(hug.global_position, galaxy.hazard_volumes(sys), 0.0, sys).size() > 0:
 			in_heat += 1
 		if c.state != "carried" or c.carrier != hid or c.pos.distance_to(hug.global_position) > 1.0:
-			return fail.call("a Core aboard a living ship in the heat was moved (%s)" % c.state)
-	if in_heat < 250:
-		return fail.call("the sun-hugger was not in the heat (%d s of 300)" % in_heat)
-	print("core: a sun-hugger held it %d s in the heat; never moved" % in_heat)
+			return ["a Core aboard a living ship in the heat was moved (%s)" % c.state, in_heat]
 	hug.alive = false
-	hug.destroyed.emit(hug)
-	await get_tree().create_timer(1.5).timeout
-	# 5. A devourer seals its system with the Core in it.
-	if devour_sys < 0:
-		return fail.call("no devourer in this galaxy (run with --system-pick=blackhole,devourer)")
-	var dsy: Dictionary = galaxy.system(devour_sys)
-	drop_at.call(devour_sys, galaxy.to_world(devour_sys, Vector3(GalaxyGen.radius_of(dsy) * 0.6, 0, 0)), "test: lost in the devourer's system")
-	if int(c.sys) != devour_sys:
-		return fail.call("the Core left the devourer's system before it was sealed")
-	dsy["devour_at"] = clock - float(galaxy.phenomena.DEVOUR_SWALLOW) - 5.0
-	await get_tree().create_timer(2.5).timeout
-	if int(c.sys) == devour_sys:
-		return fail.call("the devourer sealed its system and the Core is still inside")
-	w = safe.call(int(c.sys), c.pos)
-	if w != "" or galaxy.no_entry(int(c.sys)):
-		return fail.call("the expelled Core landed badly (%s)" % w)
-	print("core: devourer sealed %s; the Core went to %s (%d m from its centre), safe" % [dsy.name, galaxy.system(int(c.sys)).name, roundi((c.pos - galaxy.system(int(c.sys)).offset).length())])
-	print("CORE TEST PASSED")
-	get_tree().quit(0)
+	return ["", in_heat]
+
+
+## Where a sun-hugger sits: in the heat band but clear of the surface at
+## its biggest (a Cepheid's surface and heat swing by PULSE_SWING).
+func _hug_dist(sy: Dictionary, st: Dictionary) -> float:
+	var k: float = galaxy.phenomena.pulse_scale(sy)
+	var swing: float = galaxy.phenomena.PULSE_SWING if k != 1.0 or "pulsating" in SystemTypes.T[sy.type].effects else 0.0
+	var kill_max: float = float(st.kill) / k * (1.0 + swing) + 120.0
+	var heat_min: float = float(st.heat) / k * (1.0 - swing)
+	return (kill_max + heat_min) * 0.5 if heat_min > kill_max else kill_max + 200.0
 
 
 ## --core-clip (with --write-movie, xvfb, the player's own view): the

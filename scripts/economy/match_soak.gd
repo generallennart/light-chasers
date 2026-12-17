@@ -23,6 +23,18 @@ var _peak := {}       # team -> best armed value
 var _down_at := {}    # team -> minute it went down
 var _comebacks: Array = []   # [team, down_min, back_min]
 var _next_cb := 1.0
+## Bot-vs-bot fights (vision, space-big check): a fight between two teams
+## starts with a foe hit after FIGHT_GAP s without one between them.
+const FIGHT_GAP := 60.0
+var _seen_hits := {}   # ship id -> hit count seen
+var _pair_last := {}   # "a-b" -> last hit time
+var _fights: Array = []   # [t, a, b, sys]
+var _pirate_fights := 0
+var _next_fc := 1.0
+## Edge check (vision): no NPC ship ever past EDGE_WARN system radii.
+var _edge_out := 0
+var _edge_max := 0.0
+var _edge_who := ""
 
 
 func _ready() -> void:
@@ -40,6 +52,9 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_cb and rules != null and rules.has_method("_armed_value"):
 		_next_cb = t + 1.0
 		_track_comebacks(rules, t)
+	if t >= _next_fc:
+		_next_fc = t + 1.0
+		_scan_fights(t)
 	if t >= _next:
 		_next += 60.0
 		_report(t)
@@ -50,6 +65,11 @@ func _physics_process(_delta: float) -> void:
 			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
 		for team in _down_at:
 			print("[soak] COMEBACK T%d down at min %.1f, not back by the end" % [team, _down_at[team]])
+		var first: float = float(_fights[0][0]) / 60.0 if not _fights.is_empty() else -1.0
+		print("[soak] FIGHTS bot-vs-bot %d (first at min %.1f, %.2f per 10 min); pirate fights %d" % [_fights.size(), first, _fights.size() * 600.0 / maxf(t, 1.0), _pirate_fights])
+		print("[soak] EDGE NPC ship-seconds past %.1f radii: %d (furthest %.2f radii: %s)" % [Galaxy.EDGE_WARN, _edge_out, _edge_max, _edge_who])
+		for f in _fights:
+			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
 		get_tree().quit(0)
@@ -146,3 +166,37 @@ func _report(t: float) -> void:
 			npc[str(o.team)] = npc.get(str(o.team), 0) + 1
 	var trips: int = econ.haulers.trips.size() if econ.haulers else 0
 	print("[soak] min %d | %s | npc %s trips %d" % [int(t / 60.0), " | ".join(parts), JSON.stringify(npc), trips])
+
+
+func _scan_fights(t: float) -> void:
+	var gx = arena.get("galaxy")
+	for id in arena.ships:
+		var sh = arena.ships[id]
+		if not is_instance_valid(sh):
+			continue
+		if gx and sh.alive and not sh.get("stowed") and not arena._has_human(id):
+			var sys: int = gx.ship_system(sh)
+			var rr: float = (sh.global_position - gx.to_world(sys, Vector3.ZERO)).length() / GalaxyGen.radius_of(gx.system(sys))
+			if rr > _edge_max:
+				_edge_max = rr
+				_edge_who = "%s T%d in %s" % [sh.display_name(), sh.team, gx.system(sys).name]
+			if rr > Galaxy.EDGE_WARN:
+				_edge_out += 1
+		var n := int(sh.get_meta("foe_hit_n", 0))
+		if n == int(_seen_hits.get(id, 0)):
+			continue
+		_seen_hits[id] = n
+		var a := int(sh.team)
+		var b := int(sh.get_meta("foe_hit_team", -1))
+		if a < 0 or b < 0:
+			continue
+		var key := "%d-%d" % [mini(a, b), maxi(a, b)]
+		var last: float = float(_pair_last.get(key, -1000.0))
+		_pair_last[key] = t
+		if t - last < FIGHT_GAP:
+			continue
+		if a < 4 and b < 4:
+			var sy: int = int(sh.get("system")) if sh.get("system") != null else -1
+			_fights.append([t, mini(a, b), maxi(a, b), sy])
+		elif a == 8 or b == 8:
+			_pirate_fights += 1

@@ -907,6 +907,8 @@ static func in_fight(s: Node, arena: Node) -> bool:
 static func mark_foe_hit(s: Node, team: int) -> void:
 	if is_instance_valid(s) and team != s.team and team >= 0 and team != Haulers.TRADER_TEAM and team != Finds.TEAM:
 		s.set_meta("foe_hit_t", Time.get_ticks_msec() / 1000.0)
+		s.set_meta("foe_hit_team", team)
+		s.set_meta("foe_hit_n", int(s.get_meta("foe_hit_n", 0)) + 1)
 
 
 static func fight_foe(s: Node, o: Node) -> bool:
