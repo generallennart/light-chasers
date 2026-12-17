@@ -2013,7 +2013,7 @@ func _declutter_labels() -> void:
 			r = Rect2(r0.position + dv, r0.size)
 			clash = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
 			# Never on your own ship (vision r5).
-			if Time.get_ticks_msec() / 1000.0 - Clarity.travel_row_at < 0.3 and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
+			if Clarity.travel_row_on() and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
 				clash = true
 			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 			# show it whole or not at all.

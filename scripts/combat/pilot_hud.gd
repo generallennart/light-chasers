@@ -217,13 +217,9 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
 	var fs := 17 if big else 14
-	var parts := []
-	var total := 0.0
-	for it in items:
-		var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
-		var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		parts.append([kw, lw])
-		total += kw + 6.0 + lw + 22.0
+	var pt: Array = _row_parts(items, fs)
+	var parts: Array = pt[0]
+	var total: float = pt[1]
 	var x := cx - total / 2.0
 	# Every key row gets a dark backing, so it reads over a white-hot star
 	# too (the travel row is also a size up: G found SHIFT/SPACE the most
@@ -232,10 +228,9 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 	if big:
 		# Its real width now known: never over the seat line, another panel,
 		# a target window or your own ship (vision r5; 1280x720 laptops).
-		# Tried in order: full words, then a short form (no brackets); each
-		# centred, then right of the left column, then left of a target
-		# window; each just under the ship (stepping down, then up), then
-		# just above the ship.
+		# Forms, in order: full words; a short form (no brackets); the short
+		# form with long reasons wrapped onto two lines under their own key.
+		# Keys never change order (SHIFT, then SPACE: vision edge r2).
 		var short := []
 		for it in items:
 			var t: String = it[1]
@@ -243,6 +238,12 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 			var n: Array = it.duplicate()
 			n[1] = t.left(b) if b > 0 else t
 			short.append(n)
+		var wrapped := []
+		for it in short:
+			var n: Array = it.duplicate()
+			n[1] = _wrap2(str(it[1]))
+			wrapped.append(n)
+		var forms := [items, short, wrapped]
 		var left_end := 0.0
 		for bk: Rect2 in Clarity.hud_blocks:
 			if bk.position.x < 60.0:
@@ -252,43 +253,33 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 		if Clarity.own_ship_rect.size.x > 0.0:
 			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
 		var placed := false
-		# Hold last frame's place while it is still free (vision: the row
-		# must not hop above/below the ship as status lines come and go).
+		# Hold last frame's place (its centre and height) while any form
+		# still fits there (vision: the row does not move when its words
+		# change, nor hop above/below the ship as status lines come and go).
 		var now_r := Time.get_ticks_msec() / 1000.0
 		if now_r - _row_last_t > 1.0:
 			_row_last = []   # not drawn lately (other seat, map): place afresh
 		_row_last_t = now_r
 		if _row_last.size() == 3:
-			var lf: Array = items if int(_row_last[0]) == 0 else short
-			var lparts := []
-			var ltotal := 0.0
-			for it in lf:
-				var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
-				var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				lparts.append([kw, lw])
-				ltotal += kw + 6.0 + lw + 22.0
-			var lsx: float = float(_row_last[1])
-			var lr := Rect2(lsx - 10.0, float(_row_last[2]), ltotal - 12.0, back.size.y)
-			if lsx >= 8.0 and lsx + ltotal <= get_viewport_rect().size.x - 8.0 and _row_free(lr):
-				y += lr.position.y - back.position.y
-				items = lf
-				parts = lparts
-				total = ltotal
-				x = lsx
-				back = lr
-				placed = true
-		var fi := -1
-		for form in [items, short]:
-			fi += 1
+			var lcx: float = float(_row_last[1])
+			for fi in forms.size():
+				var lp: Array = _row_parts(forms[fi], fs)
+				var lsx: float = lcx - float(lp[1]) / 2.0
+				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 12.0, back.size.y)
+				if lsx >= 8.0 and lsx + float(lp[1]) <= vw - 8.0 and _row_free(lr):
+					y += lr.position.y - back.position.y
+					items = forms[fi]
+					parts = lp[0]
+					total = lp[1]
+					x = lsx
+					back = lr
+					placed = true
+					break
+		for fi in forms.size():
 			if placed:
 				break
-			var fparts := []
-			var ftotal := 0.0
-			for it in form:
-				var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
-				var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				fparts.append([kw, lw])
-				ftotal += kw + 6.0 + lw + 22.0
+			var fp: Array = _row_parts(forms[fi], fs)
+			var ftotal: float = fp[1]
 			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
 			for c: Rect2 in Clarity.card_windows:
 				xs.append(c.position.x - 10.0 - ftotal)
@@ -298,9 +289,9 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 						continue
 					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 12.0, back.size.y)
 					if _row_free(r) and (off >= -60.0 or not Clarity.under_marks(r)):
-						_row_last = [fi, sx, r.position.y]
-						items = form
-						parts = fparts
+						_row_last = [fi, sx + ftotal / 2.0, r.position.y]
+						items = forms[fi]
+						parts = fp[0]
 						total = ftotal
 						x = sx
 						y += off
@@ -309,8 +300,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 						break
 				if placed:
 					break
-			if placed:
-				break
+		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, 0.62 * fa))
 	if big:
 		Clarity.add_block(back)
@@ -325,13 +315,57 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)
-		if items[k].size() > 2:   # a greyed key (does nothing now): its words grey too
+		if str(items[k][1]).find("\n") >= 0:   # wrapped: two smaller lines beside the key
+			var ls: PackedStringArray = str(items[k][1]).split("\n")
+			var wc: Color = Color(items[k][2], 0.85 * fa) if items[k].size() > 2 else Color(1, 1, 1, 0.85 * fa)
+			_text(Vector2(x + kw + 6.0, y - 9.0), ls[0], fs - 3, wc, false)
+			_text(Vector2(x + kw + 6.0, y + 7.0), ls[1], fs - 3, wc, false)
+		elif items[k].size() > 2:   # a greyed key (does nothing now): its words grey too
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
 		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
+
+
+## Widths of a key row: [[cap w, words w] per key, total w]. Wrapped words
+## ("a\nb") are two smaller lines: the wider line counts.
+func _row_parts(items: Array, fs: int) -> Array:
+	var parts := []
+	var total := 0.0
+	for it in items:
+		var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+		var lw := 0.0
+		for ln in str(it[1]).split("\n"):
+			lw = maxf(lw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3 if str(it[1]).find("\n") >= 0 else fs).x)
+		parts.append([kw, lw])
+		total += kw + 6.0 + lw + 22.0
+	return [parts, total]
+
+
+## Long words split onto two lines at the space nearest the middle,
+## preferring a clause break (", " or ": ").
+func _wrap2(t: String) -> String:
+	if t.length() < 30:
+		return t
+	var mid := t.length() / 2
+	var best := -1
+	for sep in [", ", ": "]:
+		var i := t.find(sep)
+		while i >= 0:
+			if absi(i - mid) < t.length() / 4 and (best < 0 or absi(i - mid) < absi(best - mid)):
+				best = i + sep.length() - 1
+			i = t.find(sep, i + 1)
+	if best < 0:
+		var i := t.find(" ")
+		while i >= 0:
+			if best < 0 or absi(i - mid) < absi(best - mid):
+				best = i
+			i = t.find(" ", i + 1)
+	if best < 0:
+		return t
+	return t.left(best).strip_edges() + "\n" + t.substr(best + 1).strip_edges()
 
 
 ## Same test as systems._step_edge, from synced positions (clients too).
@@ -416,6 +450,7 @@ var _ejump_why := ""
 
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
+	Clarity.travel_row_frame = Engine.get_process_frames()
 	# ONE row (vision 2026-12-16: the stacked SHIFT/SPACE rows hid the lower
 	# half of your own ship): working keys white, greyed keys grey with the
 	# reason, placed just UNDER your ship on screen and above the status
@@ -459,7 +494,16 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		var g = arena.get("galaxy")
 		greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
 	else:
-		whites.append([shift, "CRUISING" if ship.cruise else "cruise (fast travel)"])
+		# The cruise state lives here, not in the status line on the ship
+		# (vision edge r2: said once, off the hull).
+		var cw := "cruise (fast travel)"
+		if ship.cruise:
+			cw = "CRUISING"
+		elif ship.cruise_state == 1:
+			cw = "cruise starting, keep holding"
+		elif ship.cruise_state == 3:
+			cw = "cruise off, slowing down"
+		whites.append([shift, cw])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now
 	if arena.get("galaxy") == null:
@@ -519,9 +563,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
 		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
 	var gcol := Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9)
-	var row := whites.duplicate()
-	for gi in greys:
-		row.append([gi[0], gi[1], gcol])
+	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
+	var row := []
+	for pass_shift in [true, false]:
+		for wi in whites:
+			if (wi[0] == shift) == pass_shift:
+				row.append(wi)
+		for gi in greys:
+			if (gi[0] == shift) == pass_shift:
+				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
 

@@ -277,7 +277,7 @@ func _ready() -> void:
 	# Over a white-hot star the status lines (JUMP CHARGING, CRUISING) must
 	# still read (vision): a dark backing behind the text.
 	vbg = StyleBoxFlat.new()
-	vbg.bg_color = Color(0, 0, 0, 0.55)
+	vbg.bg_color = Color(0, 0, 0, 0.7)
 	vbg.content_margin_left = 10
 	vbg.content_margin_right = 10
 	vbg.content_margin_top = 2
@@ -398,6 +398,43 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
+	if _split and _split_on() and Clarity.simple() and _volley_label.text.strip_edges() != "":
+		# Never on your own ship (vision edge r2): the plate is cut to its
+		# text; if it lands on the hull, it goes next to the travel row
+		# (under it, else above it), else above the ship.
+		var lsz: Vector2 = _volley_label.get_combined_minimum_size()
+		var tw := 0.0
+		var fnt: Font = _volley_label.get_theme_font("font")
+		var fsz: int = _volley_label.get_theme_font_size("font_size")
+		for ln in _volley_label.text.split("\n"):
+			tw = maxf(tw, fnt.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x)
+		var pw: float = minf(tw + 24.0, 640.0)
+		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
+		var sr: Rect2 = Clarity.own_ship_rect
+		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+		var hits := func(r: Rect2) -> bool:
+			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r))
+		if hits.call(plate):
+			var tries := []
+			if row.size.x > 0.0:
+				tries.append(row.end.y + 4.0)
+				tries.append(row.position.y - 4.0 - lsz.y)
+			if hull.size.x > 0.0:
+				tries.append(hull.position.y - 6.0 - lsz.y)
+				if row.size.x > 0.0:
+					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
+			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible else vs.y
+			for ty in tries:
+				var cand := Rect2(Vector2(plate.position.x, ty), plate.size)
+				if ty > 8.0 and cand.end.y <= vb_top and not hits.call(cand):
+					_volley_label.position.y = ty
+					break
+		# Plate cut to the text (a 640 px plate reads as a bar over the ship).
+		_volley_label.custom_minimum_size = Vector2(pw, 0)
+		_volley_label.size = Vector2(pw, 0)
+		_volley_label.position.x = vs.x / 2.0 - pw / 2.0
+		_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _split and _split_on():
 		# Never onto the ship-name / keys row above your ship map (art r10:
 		# a two-line horizon note ran over it): lift above that row.
@@ -2159,12 +2196,20 @@ func _systems_line(ship: Node, seat: String) -> String:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
 			var keep: bool = jn.begins_with("PAST THE") or jn.begins_with("Emergency") or jn.begins_with("Too deep") or jn.begins_with("Can't jump")
-			out.append("CRUISING" + (("   " + jn) if keep else ""))
+			# The travel row's SHIFT entry already says CRUISING (vision edge
+			# r2: once); the word stays here only while the row is hidden.
+			var row_on: bool = Clarity.travel_row_on()
+			if keep:
+				out.append(jn if row_on else "CRUISING   " + jn)
+			elif not row_on:
+				out.append("CRUISING")
 		elif ship.cruise_state == 1:
-			out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
+			if not Clarity.travel_row_on():
+				out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
 		elif ship.cruise_state == 3:
 			# Past the system edge, outward cruise stopped (variety: edge rule).
-			out.append("CRUISE OFF: slowing to normal speed")
+			if not Clarity.travel_row_on():
+				out.append("CRUISE OFF: slowing to normal speed")
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
@@ -2176,7 +2221,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
-		if Time.get_ticks_msec() / 1000.0 - Clarity.travel_row_at > 0.3 and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
+		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			var nc: int = ship.count_alive("charge")

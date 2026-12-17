@@ -83,6 +83,14 @@ static var lost_fade := 1.6
 static var travel_row_at := -10.0
 ## Your own ship's box on screen while piloting (world labels keep off it).
 static var own_ship_rect := Rect2()
+static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
+static var travel_row_frame := -10
+
+
+## The pilot's travel row was drawn last frame or this one (by frames, not
+## seconds: at low frame rates a 0.3 s window misses every other frame).
+static func travel_row_on() -> bool:
+	return Engine.get_process_frames() - travel_row_frame <= 2
 
 
 ## Can a viewer at eye see ship s? Sight radius, your cover and theirs.
