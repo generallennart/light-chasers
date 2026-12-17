@@ -21,7 +21,9 @@ const W_DESIGNS := {
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES
 	await _frames(3)
-	if arena.galaxy != null:
+	if arena.galaxy != null and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--belt-fight")):
+		await _belt_fight()
+	elif arena.galaxy != null:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
@@ -730,12 +732,69 @@ func _galaxy_cases() -> void:
 	var foe := _spawn(1, "Ranger", ghost_pos + Vector3(0, 0, -200), 0.0)
 	await _frames(2)
 	g.place(foe, a, target.global_position)   # same coordinates, system a
-	var hpf := _hp(target)
 	var hpo := _hp(foe)
+	var before2: Array = arena._projectiles.keys()
 	arena.fire(foe, "laser", target.global_position + Vector3(0, 0, 40), Vector3(0, 0, -400), "")
-	await _frames(30)
-	_check(_hp(target) == hpf, "a shot in system %d does not hit a ship in system %d at the same spot" % [a, b])
+	var lid := -1
+	for k in arena._projectiles:
+		if not k in before2:
+			lid = k
+	# 40 m at 400 m/s: past the target's spot after ~6 frames. A shot that hit
+	# would be gone; ambient damage in the target's system can't fool this.
+	await _frames(15)
+	_check(lid >= 0 and arena._projectiles.has(lid) and (arena._projectiles[lid].pos as Vector3).z < target.global_position.z - target.radius,
+		"a shot in system %d flies through the spot of a ship in system %d" % [a, b])
 	_check(_hp(foe) == hpo, "the firing ship is never hit by its own shot")
+	await _nebula_cases()
+
+
+## Bots see by their ship's sensors (vision 2026-12-17): a bot inside a
+## glowing nebula does not target a ship 800 m away; a bot outside does not
+## target a ship inside a nebula past its sight limit.
+func _nebula_cases() -> void:
+	var g = arena.galaxy
+	var ph = g.phenomena
+	var sys := -1
+	var nf: Dictionary = {}
+	for s in g.data.systems:
+		for f in s.features:
+			if str(f.kind) == "nebula_emission":
+				sys = int(s.id)
+				nf = f
+				break
+		if sys >= 0:
+			break
+	if sys < 0 or ph == null:
+		print("  (no emission nebula in this galaxy: nebula cases skipped)")
+		return
+	var centre: Vector3 = g.to_world(sys, GalaxyGen.feature_pos(nf, ph.clock()))
+	_check(ph.nebula_at(centre, sys) == "nebula_emission", "the nebula's centre is inside it")
+	# Find the cloud's edge along +x, then points 200 m and 1000 m inside it.
+	var dir := Vector3.RIGHT
+	var edge := centre
+	var n := 0
+	while ph.nebula_at(edge, sys) != "" and n < 400:
+		edge += dir * 100.0
+		n += 1
+	var in1: Vector3 = edge - dir * 300.0
+	var in2: Vector3 = in1 - dir * 800.0
+	var out1: Vector3 = edge + dir * 500.0
+	_check(ph.nebula_at(in1, sys) == "nebula_emission" and ph.nebula_at(in2, sys) == "nebula_emission" and ph.nebula_at(out1, sys) == "",
+		"test spots: two inside the nebula, one outside")
+	var a := _spawn(0, "Ranger", in1, 0.0)
+	var b := _spawn(1, "Ranger", in2, 0.0)
+	await _frames(2)
+	g.place(a, sys, in1)
+	g.place(b, sys, in2)
+	await _frames(60)   # contacts refresh every 0.5 s
+	_check(not BotBrain.sees(a, b, arena) and not BotBrain.sees(b, a, arena), "two bots 800 m apart inside a glowing nebula do not see each other")
+	g.place(b, sys, out1)
+	await _frames(60)
+	var d: float = a.global_position.distance_to(b.global_position)
+	_check(not BotBrain.sees(b, a, arena), "a bot outside does not see a ship inside the nebula %d m away" % int(d))
+	g.place(a, sys, out1 + dir * 900.0)
+	await _frames(60)
+	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
 
 
 ## A crewed preset flown alone says WHY parts are off and what turns them on
@@ -757,3 +816,59 @@ func _crew_note_check() -> void:
 	l.alive = false
 	arena.ships.erase(lid)
 	l.queue_free()
+
+
+## Dev check (space-big): two bot ships fight inside a solid asteroid belt.
+## -- --offline --spectate --weapons-test --galaxy --seed=N --belt-fight[=A:B:SECS]
+## Prints BELT lines: distance, rock hits vs ship hits, stuck/dead.
+func _belt_fight() -> void:
+	var g = arena.galaxy
+	await _frames(20)
+	var spec := "Lancer:Ranger:90"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--belt-fight="):
+			spec = a.trim_prefix("--belt-fight=")
+	var sp := spec.split(":")
+	var sys := -1
+	var f: Dictionary = {}
+	for s in g.data.systems:
+		for ft in s.features:
+			if str(ft.kind) == "belt":
+				sys = int(s.id)
+				f = ft
+				break
+		if sys >= 0:
+			break
+	if sys < 0:
+		print("BELT no belt in this galaxy")
+		return
+	Net.settings.bots = 1
+	var mid: float = float(f.get("mid", (float(f.radius) + float(f.inner)) * 0.5))
+	var base: Vector3 = g.to_world(sys, Vector3(mid, 0, 0))
+	var a := _spawn(0, sp[0], base, 0.0)
+	var gap := float(sp[3]) if sp.size() > 3 else 400.0
+	var b := _spawn(1, sp[1], base + Vector3(0, 0, -gap), PI)
+	await _frames(2)
+	g.place(a, sys, base)
+	g.place(b, sys, base + Vector3(0, 0, -gap))
+	var n_near: int = g.belts.near(sys, Vector3(mid, 0, -200), 400.0).size() if g.belts else -1
+	print("BELT sys %d mid %d m, boulders within 400 m of the fight: %d" % [sys, int(mid), n_near])
+	var rock0: int = arena.sim_rock_hits
+	var hp_a0 := _hp(a)
+	var hp_b0 := _hp(b)
+	var secs := float(sp[2]) if sp.size() > 2 else 90.0
+	var t := 0.0
+	var dmin := INF
+	var dsum := 0.0
+	var dn := 0
+	while t < secs and a.alive and b.alive:
+		await _frames(30)
+		t += 0.5
+		var d: float = a.global_position.distance_to(b.global_position)
+		dmin = minf(dmin, d)
+		if t > 20.0:
+			dsum += d
+			dn += 1
+		if int(t * 2.0) % 20 == 0:
+			print("BELT t %d s: gap %d m, cruise %s/%s, speeds %.0f/%.0f, hp %.0f%%/%.0f%%, rock hits %d" % [int(t), int(d), a.cruise, b.cruise, a.velocity.length(), b.velocity.length(), 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, arena.sim_rock_hits - rock0])
+	print("BELT DONE %s vs %s: %d s, min gap %d m, mean gap after 20 s %d m, rock hits %d, ship hp %.0f%% / %.0f%%, alive %s/%s, fired %s" % [sp[0], sp[1], int(t), int(dmin), int(dsum / maxf(1, dn)), arena.sim_rock_hits - rock0, 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, a.alive, b.alive, str(arena.sim_fired)])

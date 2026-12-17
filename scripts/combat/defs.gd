@@ -421,6 +421,8 @@ const CRUISE_FIGHT_LOCK := true
 ## Cross-system missiles (space-local): a homing missile this close to a
 ## jump point goes through it; it comes out this far past the far gate.
 const MISSILE_GATE_REACH := 120.0
+## Aim lines sample belt boulders / bodies every this many metres along the shot.
+const AIM_ROCK_STEP := 300.0
 const MISSILE_GATE_OUT := 40.0
 const MISSILE_GATE_COOL := 3.0   # s after a crossing before a gate can take it again
 const HOOK_TEAR_RATE := 0.4
@@ -571,6 +573,8 @@ const POD_HOMING_RANGE := 120.0  # an enemy hull this close ahead pulls the pod 
 const POD_HOMING_CONE := 30.0    # degrees either side of the nose
 const POD_HOMING := 0.5          # how strongly (0..1) the hull pulls the aim
 const PD_RANGE := 90.0
+## Sensor range multiplier by best working scanner (none / scanner / deep).
+const SCAN_SENSOR_MULT := [1.0, 1.3, 1.8]
 const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5

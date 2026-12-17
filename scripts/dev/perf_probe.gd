@@ -477,7 +477,7 @@ func _cruisetest(secs: float) -> void:
 		ctl.dev_input = {"pilot": 1, "lock": false, "heading": -sh.global_basis.z, "move": Vector3(0, 0, -1), "volley": 0}
 	_key(KEY_W, true)
 	await _wait(1.0)
-	_key(KEY_SPACE, true)
+	_key(Keybinds.key("cruise"), true)
 	if headless:
 		ctl.dev_input["cruise"] = true
 	for a in OS.get_cmdline_user_args():
@@ -516,10 +516,10 @@ func _cruisetest(secs: float) -> void:
 			cpus.append(x[1] + x[2])
 		if not sh.get("cruise") and Time.get_ticks_msec() - t0 > 3000:
 			_say("cruise: dropped out (%s)" % sh.jump_note)
-			_key(KEY_SPACE, false)
+			_key(Keybinds.key("cruise"), false)
 			await _wait(0.3)
-			_key(KEY_SPACE, true)
-	_key(KEY_SPACE, false)
+			_key(Keybinds.key("cruise"), true)
+	_key(Keybinds.key("cruise"), false)
 	_key(KEY_W, false)
 	if headless:
 		ctl.dev_input = {}

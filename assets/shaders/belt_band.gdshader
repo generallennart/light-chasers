@@ -15,6 +15,7 @@ uniform float seed = 0.0;
 uniform float layer = 0.0;       // -1..1: stacked sheets differ a little
 
 varying vec3 v_local;
+varying vec3 v_cam;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -29,6 +30,7 @@ float fbm(vec2 p) {
 
 void vertex() {
 	v_local = VERTEX;
+	v_cam = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 }
 
 void fragment() {
@@ -60,5 +62,12 @@ void fragment() {
 	float ndv = abs(dot(normalize(VERTEX), normalize(NORMAL)));
 	float graze = mix(0.4, 1.0, smoothstep(0.02, 0.35, ndv));
 	ALBEDO = tint * mix(0.4, 0.95, dens) * mix(0.75, 1.0, graze);
-	ALPHA = clamp(dens * opacity * near * graze, 0.0, 0.85);
+	// Near the band's own plane the sheet would read as a floor or ceiling
+	// with a straight edge (vision step 1 final): fade it out there; the
+	// boulders and gravel carry the belt. From afar it is unchanged.
+	float cr = length(v_cam.xz);
+	float off_band = max(max(inner - cr, cr - outer), 0.0);
+	float near_band = 1.0 - smoothstep(w * 0.5, w * 1.5, off_band);
+	float plane_k = smoothstep(w * 0.1, w * 0.45, abs(v_cam.y));
+	ALPHA = clamp(dens * opacity * near * graze * mix(1.0, plane_k, near_band), 0.0, 0.85);
 }
