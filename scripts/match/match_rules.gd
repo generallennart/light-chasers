@@ -2108,6 +2108,9 @@ func run_core_clip() -> void:
 	while t < 60.0:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
+		var shot_at: String = OS.get_environment("CORE_CLIP_SHOT")
+		if shot_at != "" and int(t) != int(t - get_physics_process_delta_time()) and int(t) in [10, 24, 40]:
+			get_viewport().get_texture().get_image().save_png("%s_%02d.png" % [shot_at, int(t)])
 		if int(t * 4.0) != int((t - get_physics_process_delta_time()) * 4.0):
 			print("CORE CLIP t=%.2f to_devour=%.2f growth=%.3f meal_left=%.3f" % [t, float(sy.devour_at) - clock, galaxy.phenomena.hole_growth(sy), galaxy.phenomena.meal_left(sy)])
 		if moved_at < 0.0 or t - moved_at <= 8.0:

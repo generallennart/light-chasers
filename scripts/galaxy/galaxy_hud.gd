@@ -157,9 +157,24 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
 		if area.has_point(p):
 			var d := 9.0
+			# The goal wins its spot (vision, Core clip): text on a plate, kept
+			# off the reticle, and claimed as a mark so world labels yield.
+			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var tp := p + Vector2(0, 30 + nudge)
+			var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+			# Off the pilot's stick ring (it sits on the nose, often right on
+			# the goal): drop the words under the ring, with a short leader.
+			var ring: Rect2 = Clarity.stick_ring
+			if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and ring.grow(6.0).intersects(tr):
+				tp.y = ring.end.y + 24.0
+				tr.position.y = tp.y - 15.0
+				draw_line(p + Vector2(0, 14), Vector2(p.x, tr.position.y), Color(col, 0.6), 1.2)
+			draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
+			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_text_c(p + Vector2(0, 30 + nudge), text, 13, col)
+			_text_c(tp, text, 14, col)
+			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -177,7 +192,15 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_colored_polygon(tri, col)
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
-	_text_c(e - dir * 40.0 + Vector2(0, 5 + nudge), text, 13, col)
+	# Words inside the screen, clear of the arrow, on a plate (vision, Core
+	# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var tp := e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
+	tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
+	var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
+	_text_c(tp, text, 14, col)
+	Clarity.add_mark(tr)
 
 
 # --- Compass and status --------------------------------------------------------

@@ -262,6 +262,9 @@ static func glow(team: int) -> Color:
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
+## The pilot's stick ring on screen this frame (goal text keeps off it).
+static var stick_ring := Rect2()
+static var stick_ring_frame := -10
 ## AUTO view state, set every frame by the split view: a fight is on (enemy
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.

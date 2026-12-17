@@ -252,6 +252,28 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 		x += kw + 6.0 + parts[k][1] + 22.0
 
 
+## A refusal cut to its first clause, never mid-word (vision: the lone-hole
+## line ran "...pull: no jump can").
+func _no_jump_words(why: String) -> String:
+	var w: String = why.strip_edges().trim_suffix(".")
+	# "...pull: no jump can open here" says "no jump" twice on the row.
+	var c := w.find(": ")
+	if c > 0 and w.substr(c + 2).to_lower().begins_with("no jump"):
+		w = w.left(c)
+	if w.length() > 64:
+		var cut := -1
+		for sep in [" (", ", ", ": ", " through ", " to "]:
+			var at := w.rfind(sep, 64)
+			if at > 20:
+				cut = maxi(cut, at)
+		if cut > 0:
+			w = w.left(cut)
+		else:
+			w = w.left(64)
+			w = w.left(w.rfind(" ")) + "..."
+	return w.left(1).to_lower() + w.substr(1)
+
+
 ## The stick: a ring with a bright dot that shows how hard the mouse pulls
 ## the ship and which way (G is colourblind: brightness and shape, not hue).
 ## It shrinks back to the middle as the pull eases off.
@@ -259,6 +281,8 @@ func _draw_stick(c: Vector2) -> void:
 	var st: Vector2 = controller.stick
 	# Round the reticle, not on it; faint at rest, bright while pulling.
 	var r := 54.0
+	Clarity.stick_ring = Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
+	Clarity.stick_ring_frame = Engine.get_process_frames()
 	var a := 0.25 + 0.7 * clampf(st.length() * 2.0, 0.0, 1.0)
 	draw_arc(c, r, 0, TAU, 56, Color(0, 0, 0, 0.6 * a), 5.0)
 	draw_arc(c, r, 0, TAU, 56, Color(1, 1, 1, a), 2.5)
@@ -350,7 +374,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif size_why == "":
 			whites.append([space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])
 		else:
-			greys.append([space, "no jump: " + size_why.left(1).to_lower() + size_why.substr(1, 51)])
+			greys.append([space, "no jump: " + _no_jump_words(size_why)])
 	else:
 		if now - _jump_at > 0.5:
 			_jump_at = now
@@ -388,7 +412,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
 				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
 			else:
-				greys.append([space, "no jump: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
+				greys.append([space, "no jump: " + _no_jump_words(_jump_why)])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()
