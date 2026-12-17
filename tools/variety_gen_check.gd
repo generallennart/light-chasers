@@ -11,6 +11,7 @@ func _init() -> void:
 	var feats := {}
 	var worm := 0
 	var homes := {}
+	var cloud_notes := {}
 	for seed in 200:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
 		if seed < ST.T.size():
@@ -49,6 +50,15 @@ func _init() -> void:
 				feats[f.kind] = int(feats.get(f.kind, 0)) + 1
 			var st := Gen.star_of(s)
 			var reach := Gen.star_reach(s)
+			# Vision (step 1e): no cloud covers an arrival spot or the straight
+			# cruise line from a gate to the star, the exchange or an Outpost.
+			if not s.has("tangle"):
+				var why := _cloud_block(s, reach)
+				if why != "":
+					if s.type in Gen.BELT_TYPES:
+						print("FAIL seed %d %s %s" % [seed, s.type, why]); fails += 1
+					else:
+						cloud_notes[s.type] = int(cloud_notes.get(s.type, 0)) + 1
 			for p in s.planets:
 				if (p[0] as Vector3).length() - p[1] < reach:
 					print("FAIL seed %d %s planet inside star reach" % [seed, s.type]); fails += 1
@@ -174,5 +184,31 @@ func _init() -> void:
 		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
 	for k in sizes:
 		print("SIZE %-14s %s" % [k, sizes[k]])
+	if not cloud_notes.is_empty():
+		print("NOTE cloud over an arrival or cruise line (non-ordinary types): %s" % str(cloud_notes))
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)
+
+
+func _cloud_block(s: Dictionary, reach: float) -> String:
+	var clouds: Array = s.features.filter(func(f): return CloudShape.is_cloud(f) and not f.has("orbit") and not f.has("motion"))
+	if clouds.is_empty():
+		return ""
+	var targets: Array = [["star", Vector3.ZERO]]
+	if s.has("station"):
+		targets.append(["exchange", s.station])
+	for t in s.get("outposts", {}):
+		targets.append(["outpost", s.outposts[t]])
+	for to in s.jumps:
+		var gp: Vector3 = s.jumps[to]
+		var arrive: Vector3 = gp - gp.normalized() * 850.0
+		for tg in targets:
+			var end: Vector3 = tg[1]
+			if tg[0] == "star":
+				end = gp.normalized() * (reach + 2000.0)
+			for k in 41:
+				var p: Vector3 = arrive.lerp(end, k / 40.0)
+				for f in clouds:
+					if CloudShape.inside(f, p - (f.pos as Vector3)):
+						return "%s covers the line gate %s -> %s at %d%%" % [f.kind, str(to), tg[0], k * 100 / 40]
+	return ""

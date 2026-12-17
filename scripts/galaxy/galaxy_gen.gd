@@ -251,6 +251,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				if s.has("tangle"):
 					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
+			if s.type in BELT_TYPES and not s.has("tangle"):
+				_clouds_by_gates(s, Basis(), star_reach(s))
 	# Strange stars shed strangelet clouds into their neighbours (doc).
 	for s in g.systems:
 		if s.type != "strange":
@@ -744,7 +746,8 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			_add_feature(s, rr, "dust" if rr.randf() < 0.5 else "nebula_emission", settings, reach)
 	# Vision (step 1d): the big clouds read from the gates (a quarter of the
 	# screen or more): biggest beside the first gate, next beside the second.
-	if s.type in BELT_TYPES and not s.has("tangle"):
+	# (Neutral systems: after their exchange is placed, in generate().)
+	if home and s.type in BELT_TYPES and not s.has("tangle"):
 		_clouds_by_gates(s, unturn, reach)
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
@@ -887,8 +890,18 @@ static func _clouds_by_gates(s: Dictionary, unturn: Basis, reach: float) -> void
 		if s.get("jumps", {}).has(to):
 			gates.append(unturn * (s.jumps[to] as Vector3))
 	var placed: Array = []
+	# Vision: never the same spot in every system: side, angle and distance by seed.
+	var vr := RandomNumberGenerator.new()
+	vr.seed = hash([str(s.name), "cloud_by_gate"])
 	var lo := maxf(reach, inner_orbit(s) * 0.6)
 	var hi := radius_of(s) * 0.85
+	# Straight cruise lines from each gate stay clear: to the star, the exchange, the Outpost.
+	var targets: Array = [Vector3.ZERO]
+	if s.has("station"):
+		targets.append(unturn * (s.station as Vector3))
+	if not s.homes.is_empty():
+		targets.append(Vector3(outpost_r(s), 0, 0))
+		targets.append(Vector3(-outpost_r(s), 0, 0))   # a shared home's second Outpost
 	for i in mini(clouds.size(), gates.size()):
 		var f: Dictionary = clouds[i]
 		var r: float = f.radius
@@ -896,8 +909,11 @@ static func _clouds_by_gates(s: Dictionary, unturn: Basis, reach: float) -> void
 		var gf := Vector3(g.x, 0.0, g.z)
 		var in_dir := -gf.normalized()
 		var done := false
-		for lk in [2.2, 2.5, 1.9, 2.8]:
-			for ang in [0.45, -0.45, 0.6, -0.6, 0.32, -0.32]:
+		var side := 1.0 if vr.randf() < 0.5 else -1.0
+		var a0 := vr.randf_range(0.3, 0.7)
+		var l0 := vr.randf_range(1.9, 2.7)
+		for lk in [l0, l0 + 0.35, l0 - 0.3, 2.9]:
+			for ang in [a0 * side, a0 * -side, (a0 + 0.15) * side, (a0 + 0.15) * -side, 0.3 * side, 0.3 * -side]:
 				var np: Vector3 = gf + in_dir.rotated(Vector3.UP, ang) * r * lk
 				np.y = (f.pos as Vector3).y
 				var d := np.length()
@@ -907,6 +923,10 @@ static func _clouds_by_gates(s: Dictionary, unturn: Basis, reach: float) -> void
 				for gg in gates:
 					if np.distance_to(gg) < r + 3000.0:
 						ok = false
+					# Keep the straight cruise lines from each gate to the star and the exchange clear.
+					for tgt in targets:
+						if _seg_dist(gg, tgt, np) < r + 1500.0:
+							ok = false
 				for o in clouds:
 					if o != f and np.distance_to(o.pos) < (r + float(o.radius)) * 0.8:
 						ok = false
@@ -920,6 +940,34 @@ static func _clouds_by_gates(s: Dictionary, unturn: Basis, reach: float) -> void
 					break
 			if done:
 				break
+	# Any other cloud still over a cruise line is turned round the star until clear.
+	for f in clouds:
+		if not _blocks_lines(f, gates, targets):
+			continue
+		var p0: Vector3 = f.pos
+		var d := Vector2(p0.x, p0.z).length()
+		var a0 := atan2(p0.z, p0.x)
+		for k in range(1, 22):
+			var a := a0 + 0.3 * float((k + 1) / 2) * (1.0 if k % 2 else -1.0)
+			var np := Vector3(cos(a) * d, p0.y, sin(a) * d)
+			f.pos = np
+			var ok := is_free(s, np, 0.0) and not _blocks_lines(f, gates, targets)
+			for o in clouds:
+				if o != f and np.distance_to(o.pos) < (float(f.radius) + float(o.radius)) * 0.8:
+					ok = false
+			if ok:
+				break
+			f.pos = p0
+
+
+static func _blocks_lines(f: Dictionary, gates: Array, targets: Array) -> bool:
+	for gg in gates:
+		if (f.pos as Vector3).distance_to(gg) < float(f.radius) + 3000.0:
+			return true
+		for tgt in targets:
+			if _seg_dist(gg, tgt, f.pos) < float(f.radius) + 1500.0:
+				return true
+	return false
 
 
 static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String, settings: Dictionary, reach: float) -> void:
