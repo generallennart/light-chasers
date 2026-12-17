@@ -1481,6 +1481,31 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 	s.cruise = st == 2
 
 
+## System edge (vision, provisional): open space, but told past
+## Galaxy.EDGE_WARN radii and no outward cruise past EDGE_STOP (inward works).
+const EDGE_NOTE := "LEAVING %s · nothing out here. Turn back toward the star"
+static func _step_edge(s: Node, arena: Node) -> void:
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("edge_state"):
+		return
+	var e: Array = g.edge_state(s)
+	var k: float = e[0]
+	var out: Vector3 = e[1]
+	var name: String = str(g.system(g.ship_system(s)).get("name", "the system")).to_upper()
+	var note := EDGE_NOTE % name
+	if k > g.EDGE_WARN:
+		if s.jump_note == "" or s.jump_note == note:
+			s.jump_note = note
+	elif s.jump_note == note and k < g.EDGE_WARN - 0.05:
+		s.jump_note = ""
+	var nose: Vector3 = -s.global_basis.z
+	var outward: bool = nose.dot(out) > 0.0 or s.velocity.dot(out) > 0.0 and nose.dot(out) > -0.2
+	if k > g.EDGE_STOP and outward:
+		s.set_meta("edge_block", true)
+	elif s.has_meta("edge_block"):
+		s.remove_meta("edge_block")
+
+
 static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	if stunned(s, "helm"):
@@ -1517,6 +1542,9 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+	_step_edge(s, arena)
+	if held and s.has_meta("edge_block"):
+		held = false   # past the edge: cruise will not carry you further out
 	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
 	if s.jump_charge <= 0.0 and s.jump_kind != 0:
 		s.jump_kind = 0   # cancelled, lost or jumped (sound)

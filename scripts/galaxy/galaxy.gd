@@ -1197,6 +1197,21 @@ func cruise_mult(ship: Node) -> float:
 	return m * env
 
 
+## System edge (vision 2026-12-17, provisional): space stays open, but past
+## EDGE_WARN system radii the pilot is told, and past EDGE_STOP cruise will
+## not engage outward. Returns [k = distance / system radius, outward unit].
+const EDGE_WARN := 1.3
+const EDGE_STOP := 1.6
+func edge_state(ship: Node) -> Array:
+	var sys := ship_system(ship)
+	var sd := system(sys)
+	if sd.is_empty() or sd.has("tangle"):
+		return [0.0, Vector3.ZERO]
+	var local: Vector3 = ship.global_position - sd.offset
+	var d := local.length()
+	return [d / maxf(Gen.radius_of(sd), 1.0), local / d if d > 1.0 else Vector3.ZERO]
+
+
 ## Pulse share 0..1 (HUD: "PULSE" when it climbs).
 func pulse_frac(ship: Node) -> float:
 	return clampf((float(ship.get_meta("pulse_t", 0.0)) - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)

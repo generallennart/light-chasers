@@ -52,6 +52,10 @@ func _init() -> void:
 			var reach := Gen.star_reach(s)
 			# Vision (step 1e): no cloud covers an arrival spot or the straight
 			# cruise line from a gate to the star, the exchange or an Outpost.
+			# Vision (edge rule): arrivals never outside the system's edge.
+			for to in s.jumps:
+				if (s.jumps[to] as Vector3).length() > Gen.radius_of(s) * 1.0 and not s.has("tangle"):
+					print("FAIL seed %d %s gate at %.2f system radii" % [seed, s.type, (s.jumps[to] as Vector3).length() / Gen.radius_of(s)]); fails += 1
 			if not s.has("tangle") and s.type != "quiet_nebula":
 				var arr := _arrival_block(s)
 				if arr != "":

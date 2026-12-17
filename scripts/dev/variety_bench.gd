@@ -395,6 +395,25 @@ func _run() -> void:
 		_check("pulse", mult > 30.0, "Lancer cruising in open space 10 s: multiplier %.1f (8 = cruise, 40 = full pulse), speed %.0f m/s" % [mult, top])
 		_gone(s)
 
+	# System edge (vision, provisional): no outward cruise past EDGE_STOP radii.
+	if _want("edge") and not sy.has("tangle"):
+		var R: float = Gen.radius_of(sy)
+		var dir := Vector3(0.6, 0, -0.8).normalized()
+		var e := await _spawn("Lancer", sy.offset + dir * R * 1.2, false)
+		_shields_up(e)
+		_hold.erase(e.ship_id)
+		e.set_meta("steer_to", sy.offset + dir * R * 4.0)
+		var worst := 0.0
+		var noted := false
+		var t0e: float = arena.match_rules.clock
+		while _ok(e) and arena.match_rules.clock - t0e < 60.0:
+			await get_tree().physics_frame
+			var k: float = (e.global_position - sy.offset).length() / R
+			worst = maxf(worst, k)
+			noted = noted or str(e.jump_note).begins_with("LEAVING")
+		_check("edge", worst < Galaxy.EDGE_STOP + 0.15 and noted, "cruising outward from 1.2 system radii for 60 s: farthest %.2f radii (stop %.1f), told 'LEAVING': %s" % [worst, Galaxy.EDGE_STOP, str(noted)])
+		_gone(e)
+
 	if _want("belt") and galaxy.belts and galaxy.belts.has_belt(sy.id):
 		await _belt_checks(sy)
 
