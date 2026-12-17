@@ -29,6 +29,11 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import || true
 
+      - name: First-draw guard (no shader compiles mid-game; software GL under xvfb)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          tools/firstdraw_check.sh godot
+
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 

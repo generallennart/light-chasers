@@ -88,7 +88,12 @@ var _movie := Engine.get_write_movie_path() != ""
 ## (and particles) seen for the first time; on a frame longer than MS
 ## (default 1000), print the ones first seen in the two frames before it
 ## (GL Compatibility compiles a shader the first time it is drawn).
-var _why := Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--perf-hitch-why"))
+var _why := Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--perf-hitch-why")) or "--perf-firstdraw" in OS.get_cmdline_user_args()
+## --perf-firstdraw (CI guard, vision 2026-12-17): after the warm-up time, a
+## shader drawn for the first time (it compiles mid-game on GL Compatibility)
+## fails the run. Built-in material variants are listed, not failed.
+var _strict := false
+var _firstdraw: Array = []
 var _why_ms := 1000.0
 var _seen_mats := {}
 var _new_mats: Array = []   # [frame, text]
@@ -133,6 +138,11 @@ func _hitch_why(now: int) -> void:
 				_new_mats.append([_why_frame, "%s  (on %s)" % [key, gi.get_path()]])
 				if _why_frame > 5:
 					print("[why] new at t=%.1f: %s  (on %s)" % [Time.get_ticks_msec() / 1000.0, key, gi.get_path()])
+				if _strict:
+					var bad: bool = m is ShaderMaterial
+					print("[firstdraw] %s %s  (on %s)" % ["FAIL" if bad else "note", key, gi.get_path()])
+					if bad:
+						_firstdraw.append(key)
 	while _new_mats.size() > 200:
 		_new_mats.pop_front()
 
@@ -279,6 +289,27 @@ func _find_env(n: Node) -> WorldEnvironment:
 
 func _run() -> void:
 	await _wait(warm)
+	if "--perf-firstdraw" in OS.get_cmdline_user_args():
+		# Strict only once the loading cover and its warm-up are gone.
+		while (LoadingScreen.active != null and is_instance_valid(LoadingScreen.active)) or get_tree().root.find_children("FxWarm", "", true, false).size() > 0:
+			await get_tree().process_frame
+		for i in 5:
+			await get_tree().process_frame
+		_strict = true
+		_say("firstdraw: strict from t=%.1f" % (Time.get_ticks_msec() / 1000.0))
+		if "--perf-firstdraw-selftest" in OS.get_cmdline_user_args():
+			# Proof the guard bites: a shader nobody warmed, drawn mid-game.
+			var sh := Shader.new()
+			sh.code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() { ALBEDO = vec3(1.0, 0.0, %.3f); }\n" % randf()
+			var sm := ShaderMaterial.new()
+			sm.shader = sh
+			var q := MeshInstance3D.new()
+			q.mesh = QuadMesh.new()
+			q.material_override = sm
+			var cam := _active_cam() if _judder_ship else get_viewport().get_camera_3d()
+			add_child(q)
+			if cam:
+				q.global_position = cam.global_position - cam.global_basis.z * 3.0
 	var vp := get_viewport()
 	_say("scene %s  nodes %d  objects %d  resolution %s" % [get_tree().current_scene.name if get_tree().current_scene else "?",
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT),
@@ -393,11 +424,16 @@ func _run() -> void:
 			_say("%+7.2f ms  %s" % [r[0], _fmt(r[1], r[2])])
 		var again := await _measure(win)
 		_say(_fmt("BASELINE again", again))
+	if "--perf-firstdraw" in OS.get_cmdline_user_args():
+		_say("FIRSTDRAW %s (%d shaders first drawn after loading%s)" % ["PASS" if _firstdraw.is_empty() else "FAIL", _firstdraw.size(), (": " + ", ".join(_firstdraw)) if not _firstdraw.is_empty() else ""])
 	if out_path != "":
 		var f := FileAccess.open(out_path, FileAccess.WRITE)
 		if f:
 			f.store_string("\n".join(_log) + "\n")
 	_say("PERF DONE")
+	if "--perf-firstdraw" in OS.get_cmdline_user_args():
+		get_tree().quit(0 if _firstdraw.is_empty() else 1)
+		return
 	get_tree().quit(0)
 
 
