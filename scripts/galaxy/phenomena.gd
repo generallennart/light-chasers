@@ -1442,7 +1442,7 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 		_eaten["%d:all" % s.id] = true
 		arena.log_event("devoured", {"system": s.name})
 		for peer in arena.crew:
-			arena._tile_notice_to(peer, s.name.to_upper(), "Nothing is left but the black hole: %s is now a lone black hole. Its pull reaches the whole system" % s.name)
+			arena._tile_notice_to(peer, s.name.to_upper(), "The black hole has eaten every world and star. Nobody can enter or leave.")
 
 
 ## Bosenova: the boson star collapses and blasts outward; inside = torn apart.

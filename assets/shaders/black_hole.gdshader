@@ -139,7 +139,7 @@ vec3 lift(vec3 c) {
 }
 
 // Disc emission at point q (in rs, disc plane), seen along direction d.
-vec4 disc(vec3 q, vec3 n, vec3 d) {
+vec4 disc(vec3 q, vec3 n, vec3 d, vec3 camm, float near_k) {
 	float r = length(q);
 	if (white || r < disc_in || r > disc_out) {
 		return vec4(0.0);
@@ -191,6 +191,14 @@ vec4 disc(vec3 q, vec3 n, vec3 d) {
 	// Cool outer gas is thin and faint: it glows a little but hides little,
 	// or the whole outer disc reads as a dark halo over the sky.
 	a *= mix(0.12, 1.0, smoothstep(0.08, 0.55, t));
+	// Watchable from inside a grown disc (devourer gates, galaxy core-safe):
+	// gas right round the camera thins to nothing and the whole disc is
+	// dimmer and thinner, so it reads as a lit band with gaps, never a wash
+	// over the view; the hole and the ring stay clear.
+	float loc = length(q - camm);
+	float thin = mix(1.0, smoothstep(disc_in * 0.5, disc_out * 0.35, loc), near_k);
+	a *= thin * mix(1.0, 0.5, near_k);
+	lum *= thin * mix(1.0, 0.45, near_k);
 	if (kill_line > 0.0) {
 		float kl = 1.0 - smoothstep(0.0, 0.06, abs(r - kill_line));
 		col = mix(col, vec3(1.0), kl * 0.6);
@@ -224,6 +232,10 @@ void fragment() {
 	bool cam_inside = length(cam - v_centre) / rs < horizon * 1.02;
 	float rmin = 1e6;
 	vec3 d0 = d;
+	// Camera in M, and how deep it sits in the disc's extent (0 outside
+	// 1.6 disc radii, 1 within 0.6): a grown devourer engulfs its gates.
+	vec3 camm = (cam - v_centre) / rs;
+	float near_k = 1.0 - smoothstep(disc_out * 0.6, disc_out * 1.6, length(camm));
 	for (int i = 0; i < 170; i++) {
 		float r = length(p);
 		rmin = min(rmin, r);
@@ -277,6 +289,7 @@ void fragment() {
 				vec3 tq = p * 0.9 + vec3(0.0, 0.0, TIME * spin * 0.6);
 				float lumpy = 0.6 + 0.8 * vn3s(tq + vec3(seed));
 				float dens = v * edge_h * tn * lumpy * dt * 0.55;
+				dens *= mix(1.0, 0.3 * smoothstep(disc_in * 0.5, disc_out * 0.35, length(p - camm)), near_k);
 				acc += (1.0 - alpha) * mix(warm, hot, clamp(tn * 1.2, 0.0, 1.0)) * brightness * dens * 0.35;
 				alpha += (1.0 - alpha) * clamp(dens * 0.25, 0.0, 1.0);
 			}
@@ -286,7 +299,7 @@ void fragment() {
 		float ns = dot(np, n);
 		if (sign(ns) != sign(side)) {
 			float k = side / (side - ns);
-			vec4 e = disc(mix(p, np, k), n, d);
+			vec4 e = disc(mix(p, np, k), n, d, camm, near_k);
 			acc += (1.0 - alpha) * e.rgb * e.a;
 			alpha += (1.0 - alpha) * e.a;
 		}

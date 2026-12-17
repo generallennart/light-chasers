@@ -1071,7 +1071,7 @@ func _run() -> void:
 		var d0: float = (s.global_position - sy.offset).length()
 		await _wait(5.0)
 		var d1: float = (s.global_position - sy.offset).length() if _ok(s) else 0.0
-		_check("lone_hole", why.find("escapes") >= 0 and d0 - d1 > 150.0, "Lancer at the rim: jump says '%s'; pulled %d m in 5 s" % [why, int(d0 - d1)])
+		_check("lone_hole", why.find("lets nothing out") >= 0 and d0 - d1 > 150.0, "Lancer at the rim: jump says '%s'; pulled %d m in 5 s" % [why, int(d0 - d1)])
 		_gone(s)
 	# Boson star: power inside; the bosenova hurts what is inside.
 	if _want("boson") and "boson" in t.effects:
