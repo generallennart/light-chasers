@@ -195,7 +195,7 @@ func _trade_test() -> void:
 			_ids.ship = arena.spawn_design(0, "Gleaner", st.pos + Vector3(60, 0, 0), 0.0)
 			s = arena.ships[_ids.ship]
 		_ids.ship = s.ship_id
-		s.global_position = st.pos + Vector3(60, 0, 0)
+		arena.galaxy.place(s, int(st.sys), st.pos + Vector3(60, 0, 0))   # space-local: move with the system id
 		s.velocity = Vector3.ZERO
 		econ.clear_materials(s)
 		Storage.current.put(s, "ferrite", 40)
@@ -240,7 +240,7 @@ func _trade_test() -> void:
 		if scout == null:
 			_check(false, "a survey contract pays a ship in the system (no team ship in this match)")
 		else:
-			var sq := {"id": 998, "kind": "survey", "sys": g.system_of(scout.global_position), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
+			var sq := {"id": 998, "kind": "survey", "sys": g.ship_system(scout), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
 			st.quests.append(sq)
 			var sc0 := m.team_scrip(scout.team)
 			var need: float = Merchants.SURVEY_TIME / (1.0 if Merchants._has_scanner(scout) else Merchants.SURVEY_NO_SCANNER)
@@ -251,9 +251,9 @@ func _trade_test() -> void:
 			st.quests.erase(sq)
 		# Galaxy finds (vision 2026-12-10): derelict, cache, half ship.
 		var fp: Vector3 = s.global_position + Vector3(0, 0, 900)
-		_ids.derelict = econ.spawn_find({"kind": "derelict", "pos": fp, "tier": 2, "seed": 7})
-		_ids.cache = econ.spawn_find({"kind": "cache", "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
-		_ids.half = econ.spawn_find({"kind": "half_ship", "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
+		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
+		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
+		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
 		var w: Dictionary = econ.wrecks.get(_ids.derelict, {})
 		_check(not w.is_empty() and int(w.team) < 0 and econ.salvage_rate(0, -1) == EconDefs.SALVAGE_DERELICT and absf(EconDefs.value_of(w.pool) - Finds.DERELICT_VALUE[1]) < 5.0,
 			"a derelict find is nobody's wreck worth %d, salvaged at %.1f" % [int(EconDefs.value_of(w.get("pool", {}))), EconDefs.SALVAGE_DERELICT])

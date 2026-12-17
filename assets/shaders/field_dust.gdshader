@@ -14,6 +14,7 @@ uniform vec2 stretch = vec2(1.0, 1.0);   // wisps: long and thin
 uniform float spin = 0.0;
 uniform float near_from = 20.0;
 uniform float near_to = 120.0;
+uniform float field_r = 3000.0;   // far read: the dust body thickens to carry the field
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -59,7 +60,7 @@ void fragment() {
 	// Inner clumps: a second noise carves thicker knots and thin gaps.
 	float knots = smoothstep(0.25, 0.8, fbm(np * 1.9 + 5.0));
 	float dens = body * mix(0.35, 1.0, knots);
-	float k = opacity * smoothstep(near_from, near_to, -VERTEX.z);
+	float k = opacity * smoothstep(near_from, near_to, -VERTEX.z) * mix(1.0, 2.3, smoothstep(field_r * 1.5, field_r * 6.0, -VERTEX.z));
 	// Thicker = lighter (lit dust), thin edge = darker and fainter.
 	ALBEDO = tint * mix(0.55, 1.15, dens);
 	ALPHA = clamp(dens * k, 0.0, 1.0);

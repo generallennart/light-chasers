@@ -30,8 +30,16 @@ static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictiona
 		state = "mine"
 	if state == "home":
 		var best = null
+		# Space-local: a base in this system first (distances across systems
+		# mean nothing once they are stacked), else any.
+		var my_sys: int = econ.sys_of(ship)
+		var best_key := INF
 		for b in econ.team_bases(ship.team):
-			if b.count_alive("dock") > 0 and (best == null or b.global_position.distance_to(ship.global_position) < best.global_position.distance_to(ship.global_position)):
+			if b.count_alive("dock") <= 0:
+				continue
+			var key: float = b.global_position.distance_to(ship.global_position) + (0.0 if Economy.same_sys(my_sys, econ.sys_of(b)) else 1e9)
+			if key < best_key:
+				best_key = key
 				best = b
 		if best:
 			dest = best.global_position
@@ -56,8 +64,9 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	# 2026-12-10, farmers hovered for 10+ min over a 4,000-value enemy wreck
 	# at the 0.35 enemy rate while 20,000 of rock sat in the system.
 	var poor_wreck := []
+	var ssys: int = econ.sys_of(ship)
 	for w in econ.wreck_list():
-		if w.pos.distance_to(ship.global_position) < 400.0:
+		if Economy.same_sys(ssys, int(w.get("sys", -1))) and w.pos.distance_to(ship.global_position) < 400.0:
 			if econ.salvage_rate(ship.team, int(w.get("team", ship.team))) >= WRECK_MIN_RATE:
 				return [w.pos, w.radius]
 			if poor_wreck.is_empty():
@@ -83,7 +92,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var best := -1
 	var best_d := INF
 	var g = arena.get("galaxy")
-	var here: int = g.system_of(ship.global_position) if g != null and g.built else -1
+	var here: int = g.ship_system(ship) if g != null and g.built else -1
 	var hold_value: float = econ.capacity(ship) * 15.0 * 2.0   # squares x ore per square x ~value
 	for k in econ.rock_info.size():
 		var r: Dictionary = econ.rock_info[k]
@@ -120,12 +129,12 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 ## Simple flight toward a point, stopping at `stop` metres.
 static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictionary:
 	if arena.get("galaxy") and arena.galaxy.has_method("nav_local"):
-		var nav: Vector3 = arena.galaxy.nav_local(ship.global_position, dest)
+		var nav: Vector3 = arena.galaxy.nav_local(ship.global_position, dest, ship.system)
 		if nav != dest:
 			dest = nav
 			stop = 0.0   # tangled space: fly into the throat
 		elif arena.galaxy.has_method("safe_detour"):
-			var way: Vector3 = arena.galaxy.safe_detour(ship.global_position, dest)
+			var way: Vector3 = arena.galaxy.safe_detour(ship.global_position, dest, 400.0, ship.system)
 			if way != dest:
 				dest = way
 				stop = 0.0   # round a star or giant (QA r8)
@@ -155,7 +164,13 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 		move = move.limit_length(1.0)
 	# A rock in the way: slide sideways past it while still facing the
 	# destination (turning away instead made bots spin in place forever).
-	for rk in arena.rocks:
+	var g = arena.get("galaxy")
+	var ssys: int = g.ship_system(ship) if g != null else -1
+	var info: Array = arena.rock_info if "rock_info" in arena else []
+	for ri in arena.rocks.size():
+		var rk: Array = arena.rocks[ri]
+		if ssys >= 0 and ri < info.size() and int(info[ri].get("system", ssys)) != ssys:
+			continue   # space-local: another system's rock is not in the way
 		if rk[0].distance_to(dest) < 1.0:
 			continue
 		var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)

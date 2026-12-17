@@ -277,7 +277,7 @@ func _ready() -> void:
 	# Over a white-hot star the status lines (JUMP CHARGING, CRUISING) must
 	# still read (vision): a dark backing behind the text.
 	vbg = StyleBoxFlat.new()
-	vbg.bg_color = Color(0, 0, 0, 0.55)
+	vbg.bg_color = Color(0, 0, 0, 0.7)
 	vbg.content_margin_left = 10
 	vbg.content_margin_right = 10
 	vbg.content_margin_top = 2
@@ -341,7 +341,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	sub.world_3d = get_viewport().world_3d
 	holder.add_child(sub)
 	_window_cam = Camera3D.new()
-	_window_cam.far = Space.FAR
+	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
 	sub.add_child(_window_cam)
 	_window_cam.current = true
@@ -398,6 +398,43 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
+	if _split and _split_on() and Clarity.simple() and _volley_label.text.strip_edges() != "":
+		# Never on your own ship (vision edge r2): the plate is cut to its
+		# text; if it lands on the hull, it goes next to the travel row
+		# (under it, else above it), else above the ship.
+		var lsz: Vector2 = _volley_label.get_combined_minimum_size()
+		var tw := 0.0
+		var fnt: Font = _volley_label.get_theme_font("font")
+		var fsz: int = _volley_label.get_theme_font_size("font_size")
+		for ln in _volley_label.text.split("\n"):
+			tw = maxf(tw, fnt.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x)
+		var pw: float = minf(tw + 24.0, 640.0)
+		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
+		var sr: Rect2 = Clarity.own_ship_rect
+		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+		var hits := func(r: Rect2) -> bool:
+			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r))
+		if hits.call(plate):
+			var tries := []
+			if row.size.x > 0.0:
+				tries.append(row.end.y + 4.0)
+				tries.append(row.position.y - 4.0 - lsz.y)
+			if hull.size.x > 0.0:
+				tries.append(hull.position.y - 6.0 - lsz.y)
+				if row.size.x > 0.0:
+					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
+			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible else vs.y
+			for ty in tries:
+				var cand := Rect2(Vector2(plate.position.x, ty), plate.size)
+				if ty > 8.0 and cand.end.y <= vb_top and not hits.call(cand):
+					_volley_label.position.y = ty
+					break
+		# Plate cut to the text (a 640 px plate reads as a bar over the ship).
+		_volley_label.custom_minimum_size = Vector2(pw, 0)
+		_volley_label.size = Vector2(pw, 0)
+		_volley_label.position.x = vs.x / 2.0 - pw / 2.0
+		_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _split and _split_on():
 		# Never onto the ship-name / keys row above your ship map (art r10:
 		# a two-line horizon note ran over it): lift above that row.
@@ -447,14 +484,14 @@ func _ping_crosshair() -> void:
 	var hit_ship = null
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or not s.visible:
+		if not s.alive or not s.visible or not Clarity.here(s):
 			continue
 		var t: float = _ray_sphere(from, dir, s.global_position, s.radius)
 		if t > 0.0 and t < best_t:
 			best_t = t
 			hit_ship = s
 	var hit_rock := false
-	for rk in arena.rocks_near(from):
+	for rk in arena.rocks_near(from, arena.galaxy.view_system if arena.galaxy else -1):
 		var t: float = _ray_sphere(from, dir, rk[0], rk[1])
 		if t > 0.0 and t < best_t:
 			best_t = t
@@ -487,14 +524,14 @@ func _lock_target() -> void:
 		return
 	if me.get("walk", 0) != 0:
 		# Inside the ship there is no crosshair on space: lock the nearest enemy.
-		_call("lock_target", [on_ship, arena._nearest_enemy(me.team, arena.ships[on_ship].global_position)])
+		_call("lock_target", [on_ship, arena._nearest_enemy(me.team, arena.ships[on_ship].global_position, int(arena.ships[on_ship].system))])
 		return
 	if _split_on():
 		# No crosshair in the split view: T steps through enemies, nearest first.
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if s.team != me.team and s.alive and s.visible:
+			if s.team != me.team and s.alive and s.visible and arena.same_system(s, arena.ships[on_ship]):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -511,7 +548,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != me.team and s.alive and s.visible:
+		if s.team != me.team and s.alive and s.visible and Clarity.here(s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -520,14 +557,20 @@ func _lock_target() -> void:
 
 
 ## Every settings change is announced to every player.
+var _notice_tw: Tween
+
 func _show_notice(text: String) -> void:
 	if _notice == null:
 		return
 	_notice.text = Keybinds.fmt(text)
 	_notice.modulate.a = 1.0
-	var tw := create_tween()
-	tw.tween_interval(4.0)
-	tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
+	# A new notice restarts the fade: the last one's tween would otherwise
+	# fade this one out early (a Core notice 4 s after a devourer's vanished).
+	if _notice_tw and _notice_tw.is_valid():
+		_notice_tw.kill()
+	_notice_tw = create_tween()
+	_notice_tw.tween_interval(4.0)
+	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
 func my() -> Dictionary:
@@ -956,6 +999,7 @@ func _process(delta: float) -> void:
 		var r: float = inside_ship.radius
 		var wx: Transform3D = Smooth.xf(inside_ship)
 		_window_cam.global_transform = wx.translated_local(Vector3(0, r * 0.8, r * 3.0))
+		_window_cam.far = Clarity.far()
 		_window_cam.look_at(wx.origin, wx.basis.y)
 
 
@@ -1276,7 +1320,7 @@ func _eva_entry() -> Dictionary:
 	var p = _eva_pos()
 	if p == null:
 		return {}
-	var ways: Array = Eva.entries(arena, _my().get("team", -1), p, Eva.ENTER_DIST)
+	var ways: Array = Eva.entries(arena, _my().get("team", -1), p, Eva.ENTER_DIST, arena.my_outside_system())
 	return {} if ways.is_empty() else ways[0]
 
 
@@ -1286,7 +1330,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var p = _eva_pos()
 	# Near a ship, the view and the keys turn WITH it (QA r6: a turning ship
 	# under autopilot made fixed-world input drift you away from the hatch).
-	var fs: Node = Eva.frame_ship(arena, p) if p != null else null
+	var fs: Node = Eva.frame_ship(arena, p, arena.my_outside_system()) if p != null else null
 	var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
 	var look: Basis = frame * Basis.from_euler(Vector3(_look_pitch, _walk_yaw, 0.0))
 	var up: Vector3 = frame.y
@@ -1328,13 +1372,13 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	elif not way.is_empty():
 		var foe: bool = way.ship.team != me.get("team", -1)
 		lines.append(Keybinds.fmt("{use}: %s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME) if foe and way.hatch else ("climb in, a horrible idea" if foe else "go in"), "hatch" if way.hatch else "hole", way.ship.display_name()]))
-	elif not Eva.wreck_near(at).is_empty():
+	elif not Eva.wreck_near(at, arena.my_outside_system()).is_empty():
 		var held: Dictionary = me.get("item", {})
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
 	else:
 		lines.append(Keybinds.fmt("WASD fly   {ladder_up}/{ladder_down} up/down   fly to a hatch or a wreck"))
 	# The way home: your nearest own hatch, distance and which way.
-	var home := Eva.entries(arena, me.get("team", -1), at, 400.0).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
+	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, arena.my_outside_system()).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
 	if not home.is_empty() and way.is_empty():
 		var to: Vector3 = (home[0].pos as Vector3) - at
 		var rel := _camera.global_basis.inverse() * to
@@ -2152,11 +2196,20 @@ func _systems_line(ship: Node, seat: String) -> String:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
 			var keep: bool = jn.begins_with("PAST THE") or jn.begins_with("Emergency") or jn.begins_with("Too deep") or jn.begins_with("Can't jump")
-			out.append("CRUISING" + (("   " + jn) if keep else ""))
+			# The travel row's SHIFT entry already says CRUISING (vision edge
+			# r2: once); the word stays here only while the row is hidden.
+			var row_on: bool = Clarity.travel_row_on()
+			if keep:
+				out.append(jn if row_on else "CRUISING   " + jn)
+			elif not row_on:
+				out.append("CRUISING")
 		elif ship.cruise_state == 1:
-			out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
+			if not Clarity.travel_row_on():
+				out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
 		elif ship.cruise_state == 3:
-			out.append("CRUISE OFF: slowing to normal speed")
+			# Past the system edge, outward cruise stopped (variety: edge rule).
+			if not Clarity.travel_row_on():
+				out.append("CRUISE OFF: slowing to normal speed")
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
@@ -2164,13 +2217,15 @@ func _systems_line(ship: Node, seat: String) -> String:
 				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
 			# A SPACE reason is already on the pilot's travel row (greyed with
 			# its reason); repeat it here only while locked on (row hidden).
-			if bare or pilot_locked() or seat != "helm":
+			if (bare or pilot_locked() or seat != "helm") and not ship.jump_note.begins_with("LEAVING"):   # LEAVING: on the top plate
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
-		# In a fight (hit lately), remind the pilot the way out exists.
-		if ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
-			out.append("%s hold: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
+		# In a fight (hit lately), remind the pilot the way out exists, only
+		# while the travel row is not showing (it says it already; vision r5).
+		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
+			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
-			out.append("K hold: detonate %d charge(s)" % ship.count_alive("charge"))
+			var nc: int = ship.count_alive("charge")
+			out.append("HOLD K: detonate %d charge%s" % [nc, "" if nc == 1 else "s"])
 	var has_tractor := false
 	var has_array := false
 	for i in ship.types.size():
@@ -2411,7 +2466,7 @@ func _pilot_next_target() -> void:
 	var list := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and s.visible:
+		if s.team != ship.team and s.alive and s.visible and arena.same_system(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
 	list.sort()
 	if list.is_empty():
@@ -2432,7 +2487,7 @@ func _pilot_pick(ship: Node) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == ship.team or not s.alive or not s.visible:
+		if s.team == ship.team or not s.alive or not s.visible or not arena.same_system(s, ship):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		var score: float = to.normalized().dot(fwd) * 2.0 - to.length() / 600.0
@@ -2475,7 +2530,7 @@ func _holding_us(ship: Node) -> Node:
 	var me := "ship:%d" % ship.ship_id
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == ship or not o.alive:
+		if o == ship or not o.alive or not arena.same_system(o, ship):
 			continue
 		var hk := str(o.get("hook_on"))
 		if hk == me or hk.begins_with(me + ":") or str(o.get("tractor_on")) == me:
@@ -2645,6 +2700,9 @@ func _publish_hud_blocks() -> void:
 	for c in [own_panel, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
 			out.append(c.get_global_rect())
+	# The seat line / status panel (vision r5: the travel row covered "F1 help").
+	if _hud and _hud.is_visible_in_tree() and _hud.text.strip_edges() != "":
+		out.append(_hud.get_global_rect())
 	var card := Clarity.card_rect()
 	if card.size.x > 0.0:
 		out.append(card)

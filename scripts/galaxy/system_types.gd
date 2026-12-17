@@ -542,6 +542,7 @@ const FEATURES := {
 	"meteor_field":    {"name": "Meteor field", "line": "Constant bombardment: light ships die here."},
 	"radiation_belt":  {"name": "Radiation belt", "line": "Around a gas giant: crew hurt, shields drain; Lumen inside."},
 	"rings":           {"name": "Planet rings", "line": "Icy ring belt: Volatiles, crowded flying."},
+	"belt":            {"name": "Asteroid belt", "line": "A wide band of rock round the star: mining fields along it."},
 }
 
 ## Planet kinds: solid ones are crashed into (catastrophic), gas ones are

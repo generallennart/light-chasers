@@ -71,6 +71,8 @@ func _process(_d: float) -> void:
 	var now := Time.get_ticks_usec()
 	if _last_us > 0 and "--perf-hitches" in OS.get_cmdline_user_args() and now - _last_us > 600000:
 		print("[perf] HITCH %d ms at t=%.1f" % [(now - _last_us) / 1000, Time.get_ticks_msec() / 1000.0])
+	if _why:
+		_hitch_why(now)
 	if _last_us > 0:
 		_samples.append([(now - _last_us) / 1000.0,
 			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
@@ -81,6 +83,68 @@ func _process(_d: float) -> void:
 
 
 var _movie := Engine.get_write_movie_path() != ""
+
+## --perf-hitch-why[=MS]: each frame, note the materials of drawn geometry
+## (and particles) seen for the first time; on a frame longer than MS
+## (default 1000), print the ones first seen in the two frames before it
+## (GL Compatibility compiles a shader the first time it is drawn).
+var _why := Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--perf-hitch-why")) or "--perf-firstdraw" in OS.get_cmdline_user_args()
+## --perf-firstdraw (CI guard, vision 2026-12-17): after the warm-up time, a
+## shader drawn for the first time (it compiles mid-game on GL Compatibility)
+## fails the run. Built-in material variants are listed, not failed.
+var _strict := false
+var _firstdraw: Array = []
+var _why_ms := 1000.0
+var _seen_mats := {}
+var _new_mats: Array = []   # [frame, text]
+var _why_frame := 0
+
+
+func _hitch_why(now: int) -> void:
+	_why_frame += 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perf-hitch-why="):
+			_why_ms = float(a.get_slice("=", 1))
+	if _last_us > 0 and (now - _last_us) / 1000.0 > _why_ms:
+		print("[why] FRAME %d ms at t=%.1f; first seen just before:" % [(now - _last_us) / 1000, Time.get_ticks_msec() / 1000.0])
+		for e in _new_mats:
+			if e[0] >= _why_frame - 3:
+				print("[why]   ", e[1])
+	for gi in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		if not gi.is_visible_in_tree():
+			continue
+		var mats: Array = []
+		if gi.material_override:
+			mats.append(gi.material_override)
+		if gi is MeshInstance3D and gi.mesh:
+			for k in gi.mesh.get_surface_count():
+				var m: Material = gi.get_active_material(k)
+				if m:
+					mats.append(m)
+		elif gi is MultiMeshInstance3D and gi.multimesh and gi.multimesh.mesh and gi.multimesh.mesh.get_surface_count() > 0:
+			var m2: Material = gi.multimesh.mesh.surface_get_material(0)
+			if m2:
+				mats.append(m2)
+		elif gi is GPUParticles3D and gi.process_material:
+			mats.append(gi.process_material)
+		for m in mats:
+			var key: String = m.get_class()
+			if m is ShaderMaterial and m.shader:
+				key = m.shader.resource_path if m.shader.resource_path != "" else "inline:%d" % m.shader.code.hash()
+			if m is BaseMaterial3D:
+				key = "Std:%d:%d:%d:%d" % [int(m.transparency), int(m.shading_mode), int(m.billboard_mode), int(m.emission_enabled)]
+			if not _seen_mats.has(key):
+				_seen_mats[key] = true
+				_new_mats.append([_why_frame, "%s  (on %s)" % [key, gi.get_path()]])
+				if _why_frame > 5:
+					print("[why] new at t=%.1f: %s  (on %s)" % [Time.get_ticks_msec() / 1000.0, key, gi.get_path()])
+				if _strict:
+					var bad: bool = m is ShaderMaterial
+					print("[firstdraw] %s %s  (on %s)" % ["FAIL" if bad else "note", key, gi.get_path()])
+					if bad:
+						_firstdraw.append(key)
+	while _new_mats.size() > 200:
+		_new_mats.pop_front()
 
 
 ## Waits in wall time; under --write-movie (fixed frame time) in game time.
@@ -225,6 +289,27 @@ func _find_env(n: Node) -> WorldEnvironment:
 
 func _run() -> void:
 	await _wait(warm)
+	if "--perf-firstdraw" in OS.get_cmdline_user_args():
+		# Strict only once the loading cover and its warm-up are gone.
+		while (LoadingScreen.active != null and is_instance_valid(LoadingScreen.active)) or get_tree().root.find_children("FxWarm", "", true, false).size() > 0:
+			await get_tree().process_frame
+		for i in 5:
+			await get_tree().process_frame
+		_strict = true
+		_say("firstdraw: strict from t=%.1f" % (Time.get_ticks_msec() / 1000.0))
+		if "--perf-firstdraw-selftest" in OS.get_cmdline_user_args():
+			# Proof the guard bites: a shader nobody warmed, drawn mid-game.
+			var sh := Shader.new()
+			sh.code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() { ALBEDO = vec3(1.0, 0.0, %.3f); }\n" % randf()
+			var sm := ShaderMaterial.new()
+			sm.shader = sh
+			var q := MeshInstance3D.new()
+			q.mesh = QuadMesh.new()
+			q.material_override = sm
+			var cam := _active_cam() if _judder_ship else get_viewport().get_camera_3d()
+			add_child(q)
+			if cam:
+				q.global_position = cam.global_position - cam.global_basis.z * 3.0
 	var vp := get_viewport()
 	_say("scene %s  nodes %d  objects %d  resolution %s" % [get_tree().current_scene.name if get_tree().current_scene else "?",
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT),
@@ -283,6 +368,8 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--perf-star="):
 			await _startest(float(a.trim_prefix("--perf-star=")))
+		if a == "--perf-edge":
+			await _edgetest()
 		if a.begins_with("--perf-skyjump="):   # park near the gate to system N, wait, teleport there
 			await _skyjump(int(a.trim_prefix("--perf-skyjump=")))
 		if a.begins_with("--perf-cruise="):
@@ -337,16 +424,61 @@ func _run() -> void:
 			_say("%+7.2f ms  %s" % [r[0], _fmt(r[1], r[2])])
 		var again := await _measure(win)
 		_say(_fmt("BASELINE again", again))
+	if "--perf-firstdraw" in OS.get_cmdline_user_args():
+		_say("FIRSTDRAW %s (%d shaders first drawn after loading%s)" % ["PASS" if _firstdraw.is_empty() else "FAIL", _firstdraw.size(), (": " + ", ".join(_firstdraw)) if not _firstdraw.is_empty() else ""])
 	if out_path != "":
 		var f := FileAccess.open(out_path, FileAccess.WRITE)
 		if f:
 			f.store_string("\n".join(_log) + "\n")
 	_say("PERF DONE")
+	if "--perf-firstdraw" in OS.get_cmdline_user_args():
+		get_tree().quit(0 if _firstdraw.is_empty() else 1)
+		return
 	get_tree().quit(0)
 
 
 ## --perf-star=K: park my ship K star radii from the local star, nose on it,
 ## then measure each graphics level (paused, render only) and shoot a png.
+## Space-local stage B: frame time at the far edge of the system you are in
+## (use --lab-start=TYPE for the biggest one, --stack for stacked space),
+## next to the same view near the gate you arrived at. Each Graphics level,
+## a png per spot ("_edge_<spot><level>.png"). Far planes sized to the
+## viewed system must still draw the whole system from its edge.
+func _edgetest() -> void:
+	var g = arena.galaxy
+	var me: Dictionary = arena.get_node("Controller").my()
+	var sh = arena.ships.get(me.get("ship", 0))
+	if g == null or sh == null:
+		_say("edgetest: no galaxy/ship")
+		return
+	var sys: int = g.ship_system(sh)
+	var s: Dictionary = g.data.systems[sys]
+	var centre: Vector3 = g.to_world(sys, Vector3.ZERO)
+	var rad: float = GalaxyGen.radius_of(s)
+	var away: Vector3 = sh.global_position - centre
+	away.y = 0.0
+	away = away.normalized() if away.length() > 1.0 else Vector3.BACK
+	var start: Vector3 = sh.global_position
+	for spot in [["edge", centre + away * rad * 0.97], ["start", start]]:
+		get_tree().paused = false
+		for i in 30:
+			sh.global_position = spot[1]
+			sh.velocity = Vector3.ZERO
+			sh.ang_velocity = Vector3.ZERO
+			sh.look_at(centre, Vector3.UP)
+			await get_tree().process_frame
+		_say("edgetest %s %s: %.0f m from the centre (system radius %.0f m, far plane %.0f m)" % [
+			spot[0], s.type, (spot[1] - centre).length(), rad, Clarity.far()])
+		get_tree().paused = true
+		for lv in [Quality.LOW, Quality.HIGH]:
+			Quality.set_level(lv)
+			await _wait(1.5)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_edge_%s%d.png" % [spot[0], lv])
+			_say(_fmt("EDGE %s %s" % [spot[0], Quality.NAMES[lv]], await _measure(win)))
+	get_tree().paused = false
+
+
 func _startest(k: float) -> void:
 	var g = arena.galaxy
 	var me: Dictionary = arena.get_node("Controller").my()
@@ -354,7 +486,7 @@ func _startest(k: float) -> void:
 	if g == null or sh == null:
 		_say("startest: no galaxy/ship")
 		return
-	var s: Dictionary = g.data.systems[g.system_of(sh.global_position)]
+	var s: Dictionary = g.data.systems[g.ship_system(sh)]
 	var st: Array = g.phenomena.stars(s)
 	if st.is_empty():
 		_say("startest: no star in " + str(s.type))
@@ -435,7 +567,7 @@ func _cruisetest(secs: float) -> void:
 		ctl.dev_input = {"pilot": 1, "lock": false, "heading": -sh.global_basis.z, "move": Vector3(0, 0, -1), "volley": 0}
 	_key(KEY_W, true)
 	await _wait(1.0)
-	_key(KEY_SPACE, true)
+	_key(Keybinds.key("cruise"), true)
 	if headless:
 		ctl.dev_input["cruise"] = true
 	for a in OS.get_cmdline_user_args():
@@ -474,10 +606,10 @@ func _cruisetest(secs: float) -> void:
 			cpus.append(x[1] + x[2])
 		if not sh.get("cruise") and Time.get_ticks_msec() - t0 > 3000:
 			_say("cruise: dropped out (%s)" % sh.jump_note)
-			_key(KEY_SPACE, false)
+			_key(Keybinds.key("cruise"), false)
 			await _wait(0.3)
-			_key(KEY_SPACE, true)
-	_key(KEY_SPACE, false)
+			_key(Keybinds.key("cruise"), true)
+	_key(Keybinds.key("cruise"), false)
 	_key(KEY_W, false)
 	if headless:
 		ctl.dev_input = {}

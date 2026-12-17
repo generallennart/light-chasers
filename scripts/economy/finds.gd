@@ -40,7 +40,8 @@ static func _tier(find: Dictionary) -> int:
 	return clampi(int(find.get("tier", 1)), 1, 3) - 1
 
 
-## Puts a find into the world. Returns the wreck id (derelict), the number of
+## Puts a find into the world. find = {kind, pos, tier, seed, sys} (sys = the
+## system id it lies in; pos is in that system's frame). Returns the wreck id (derelict), the number of
 ## pickups (cache) or the ship id (half ship); 0 if nothing was made.
 func spawn_find(find: Dictionary) -> int:
 	if not econ.multiplayer.is_server():
@@ -51,15 +52,15 @@ func spawn_find(find: Dictionary) -> int:
 	var t := _tier(find)
 	match str(find.get("kind", "")):
 		"derelict":
-			return _derelict(pos, t, rng)
+			return _derelict(pos, t, rng, int(find.get("sys", -1)))
 		"cache":
-			return _cache(pos, t, rng)
+			return _cache(pos, t, rng, int(find.get("sys", -1)))
 		"half_ship":
 			return _half_ship(find, pos, t, rng)
 	return 0
 
 
-func _derelict(pos: Vector3, t: int, rng: RandomNumberGenerator) -> int:
+func _derelict(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 	var v: float = DERELICT_VALUE[t]
 	var pool := {"ferrite": roundf(v * 0.6), "volatiles": roundf(v * 0.4 / 2.0)}
 	# Its look: a preset of the same size class, broken up (a third missing).
@@ -71,10 +72,10 @@ func _derelict(pos: Vector3, t: int, rng: RandomNumberGenerator) -> int:
 			cells.append(Vector3i(c[1], c[2], c[3]))
 	var radius := 10.0 + 8.0 * t
 	return econ.add_wreck(pos, radius, pool, -1, null, true, cells,
-		Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))))
+		Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))), sys)
 
 
-func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator) -> int:
+func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 	var v: float = CACHE_VALUE[t]
 	var goods := {"ferrite": roundf(v * (1.0 - CACHE_RARE_SHARE) * 0.5), "volatiles": roundf(v * (1.0 - CACHE_RARE_SHARE) * 0.25)}
 	var rare_kinds: Array = CACHE_RARE[t]
@@ -90,7 +91,7 @@ func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator) -> int:
 			left -= take
 			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * 18.0
 			var vel := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * 0.6
-			if econ.drift.spawn(kind, take, pos + off, vel) != 0:
+			if econ.drift.spawn(kind, take, pos + off, vel, sys) != 0:
 				n += 1
 	return n
 
@@ -119,7 +120,9 @@ func _half_ship(find: Dictionary, pos: Vector3, t: int, rng: RandomNumberGenerat
 			while e.size() < 8:
 				e.append(0 if e.size() == 6 else false)
 			e[7] = true
-	var id: int = arena.spawn_ship_at(TEAM, name, data, pos, rng.randf() * TAU)
+	# Space-local: galaxy passes the find's system as "sys" (s.finds belong to
+	# one system); -1 only for old callers (stage A derives it, counted).
+	var id: int = arena.spawn_ship_at(TEAM, name, data, pos, rng.randf() * TAU, int(find.get("sys", -1)))
 	ships[id] = find
 	return id
 

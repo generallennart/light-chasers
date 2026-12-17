@@ -129,6 +129,32 @@ func _init_rocks() -> void:
 		rock_info.append({"material": m, "amount": amount, "start": amount, "kind": "rock"})
 
 
+# --- Space-local (specs/system-local-coords.md) ---------------------------------
+# Every ship, rock, wreck, pickup and station belongs to one system. Once
+# systems are stacked at the origin (stage B) positions of different systems
+# overlap, so every distance test here first checks the system.
+
+## The system a ship (or node with "system") is in; -1 outside galaxy matches.
+func sys_of(n: Node) -> int:
+	var g = arena.get("galaxy")
+	return g.ship_system(n) if g != null and n != null else -1
+
+
+## Stage-A fallback for things that only have a position (old callers).
+func sys_at(pos: Vector3) -> int:
+	var g = arena.get("galaxy")
+	return g.system_of(pos) if g != null and g.built else -1
+
+
+## Whether two system ids can see each other (-1 = not keyed / no galaxy).
+static func same_sys(a: int, b: int) -> bool:
+	return a < 0 or b < 0 or a == b
+
+
+func rock_sys(k: int) -> int:
+	return int(rock_info[k].get("system", -1)) if k >= 0 and k < rock_info.size() else -1
+
+
 ## Clients: the galaxy's rock list can arrive (or be rebuilt) after the
 ## economy started, without "start". Re-bind and fill it in (perf, v0.15:
 ## "Invalid access to key 'start'" on every client update).
@@ -321,7 +347,7 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 					var out: Vector3 = (ship.global_position - w.pos).normalized()
 					var at: Vector3 = w.pos + out * w.radius * 0.7
 					var side := Vector3(sin(time * 7.3), cos(time * 5.1), sin(time * 3.7)) * 1.2
-					drift.spawn(m, n, at, out * 2.0 + side)
+					drift.spawn(m, n, at, out * 2.0 + side, int(w.get("sys", -1)))
 					_count(ship.team, "salvaged", n * EconDefs.MATERIALS[m].value)
 		w["loose"] = loose
 		return true
@@ -331,7 +357,7 @@ func on_mined(ship: Node, kind: String, index: int, value: float) -> bool:
 func wreck_list() -> Array:
 	var out := []
 	for id in wrecks:
-		out.append({"id": id, "pos": wrecks[id].pos, "radius": wrecks[id].radius, "team": wrecks[id].team})
+		out.append({"id": id, "pos": wrecks[id].pos, "radius": wrecks[id].radius, "team": wrecks[id].team, "sys": int(wrecks[id].get("sys", -1))})
 	return out
 
 
@@ -368,13 +394,16 @@ func _step_mining(delta: float) -> void:
 ## the rock they chose).
 func _mine_target(from: Vector3, s: Node) -> Array:
 	var fwd: Vector3 = -s.global_basis.z
+	var sys := sys_of(s)
 	var pick: int = s.get_meta("farm_rock", -1)
-	if pick >= 0 and pick < rock_info.size() and rock_info[pick].amount > 0.01 and asteroids.minable(pick) \
+	if pick >= 0 and pick < rock_info.size() and rock_info[pick].amount > 0.01 and asteroids.minable(pick) and same_sys(sys, rock_sys(pick)) \
 			and from.distance_to(arena.rocks[pick][0]) - arena.rocks[pick][1] < EconDefs.MINING_RANGE:
 		return ["rock", pick]
 	var best := []
 	var best_score := INF
 	for id in wrecks:
+		if not same_sys(sys, int(wrecks[id].get("sys", -1))):
+			continue
 		var d: float = from.distance_to(wrecks[id].pos) - wrecks[id].radius
 		if d < EconDefs.MINING_RANGE and EconDefs.value_of(wrecks[id].pool) > 0.5:
 			var sc := maxf(d, 1.0) * (1.6 - fwd.dot((wrecks[id].pos - from).normalized()))
@@ -383,7 +412,7 @@ func _mine_target(from: Vector3, s: Node) -> Array:
 				best = ["wreck", id]
 	for k in rock_info.size():
 		var r: Dictionary = rock_info[k]
-		if r.amount <= 0.01 or not asteroids.minable(k):
+		if r.amount <= 0.01 or not asteroids.minable(k) or not same_sys(sys, int(r.get("system", -1))):
 			continue
 		var d: float = from.distance_to(arena.rocks[k][0]) - arena.rocks[k][1]
 		if d < EconDefs.MINING_RANGE:
@@ -416,7 +445,7 @@ func docked_base(s: Node) -> Node:
 	if is_base(s) or not s.alive:
 		return null
 	for b in team_bases(s.team):
-		if b.count_alive("dock") > 0 and b.global_position.distance_to(s.global_position) < EconDefs.DOCK_RANGE + b.radius:
+		if b.count_alive("dock") > 0 and same_sys(sys_of(b), sys_of(s)) and b.global_position.distance_to(s.global_position) < EconDefs.DOCK_RANGE + b.radius:
 			return b
 	return null
 
@@ -798,7 +827,7 @@ func _finish(j: Dictionary) -> void:
 		var side: Vector3 = yard.global_basis.x
 		var slot := 0
 		at = yard.global_position + fwd * (yard.radius + r + 12.0)
-		while _crowded(at, r) and slot < 12:
+		while _crowded(at, r, sys_of(yard)) and slot < 12:
 			slot += 1
 			at = yard.global_position + fwd * (yard.radius + r + 12.0) + side * (slot - 6) * (r * 2.0 + 6.0)
 	# Unbuilt parts launch as ghosts (planned, hp 0); a dock or the crew
@@ -816,7 +845,12 @@ func _finish(j: Dictionary) -> void:
 	# stern, as for starters and spares (MatchRules.with_jump_drive).
 	if "galaxy" in arena and arena.galaxy != null:
 		data = MatchRules.with_jump_drive(data)
-	var id: int = arena.spawn_design(j.team, j.design, at, yaw, 0, data)
+	# Space-local: the print appears in the yard's own system (never read off
+	# the position, which stops working once systems are stacked).
+	var sys := -1
+	if yard and "galaxy" in arena and arena.galaxy != null:
+		sys = arena.galaxy.ship_system(yard)
+	var id: int = arena.spawn_design(j.team, j.design, at, yaw, 0, data, sys)
 	var s = arena.ships.get(id)
 	if s == null:
 		return
@@ -840,10 +874,10 @@ func _finish(j: Dictionary) -> void:
 		arena._sync_crew.rpc(arena.crew)
 
 
-func _crowded(at: Vector3, r: float) -> bool:
+func _crowded(at: Vector3, r: float, sys := -1) -> bool:
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.global_position.distance_to(at) < r + s.radius + 4.0:
+		if same_sys(sys, sys_of(s)) and s.global_position.distance_to(at) < r + s.radius + 4.0:
 			return true
 	return false
 
@@ -1047,10 +1081,12 @@ func _ship_team(ship_id: int, team: int) -> void:
 
 
 ## Team-less wreck (team < 0): derelicts from galaxy finds.
-func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY) -> int:
+func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY, sys := -1) -> int:
 	var id := _next_wreck
 	_next_wreck += 1
-	wrecks[id] = {"pos": pos, "radius": radius, "team": team, "pool": pool, "born": time, "value0": EconDefs.value_of(pool)}
+	if sys < 0:
+		sys = sys_of(from) if from != null else sys_at(pos)
+	wrecks[id] = {"pos": pos, "radius": radius, "team": team, "pool": pool, "born": time, "value0": EconDefs.value_of(pool), "sys": sys}
 	var cells := cells_override.duplicate()
 	var basis := basis_override
 	if from:
@@ -1091,7 +1127,7 @@ func _materials_of(st: Dictionary) -> Dictionary:
 func _on_spill(s: Node, lost: Dictionary) -> void:
 	var pool := _materials_of(lost)
 	if EconDefs.value_of(pool) > 0.5:
-		add_wreck(s.global_position + Vector3(0, -s.radius, 0), 3.0, pool, s.team)
+		add_wreck(s.global_position + Vector3(0, -s.radius, 0), 3.0, pool, s.team, null, true, [], Basis.IDENTITY, sys_of(s))
 
 
 # --- Hooks for the galaxy code ---------------------------------------------------

@@ -217,18 +217,90 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
 	var fs := 17 if big else 14
-	var parts := []
-	var total := 0.0
-	for it in items:
-		var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
-		var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		parts.append([kw, lw])
-		total += kw + 6.0 + lw + 22.0
+	var pt: Array = _row_parts(items, fs)
+	var parts: Array = pt[0]
+	var total: float = pt[1]
 	var x := cx - total / 2.0
 	# Every key row gets a dark backing, so it reads over a white-hot star
 	# too (the travel row is also a size up: G found SHIFT/SPACE the most
 	# confusing part of v0.15).
 	var back := Rect2(x - 10.0, y - fs - 8.0, total - 12.0, fs + 18.0)
+	if big:
+		# Its real width now known: never over the seat line, another panel,
+		# a target window or your own ship (vision r5; 1280x720 laptops).
+		# Forms, in order: full words; a short form (no brackets); the short
+		# form with long reasons wrapped onto two lines under their own key.
+		# Keys never change order (SHIFT, then SPACE: vision edge r2).
+		var short := []
+		for it in items:
+			var t: String = it[1]
+			var b := t.find(" (")
+			var n: Array = it.duplicate()
+			n[1] = t.left(b) if b > 0 else t
+			short.append(n)
+		var wrapped := []
+		for it in short:
+			var n: Array = it.duplicate()
+			n[1] = _wrap2(str(it[1]))
+			wrapped.append(n)
+		var forms := [items, short, wrapped]
+		var left_end := 0.0
+		for bk: Rect2 in Clarity.hud_blocks:
+			if bk.position.x < 60.0:
+				left_end = maxf(left_end, bk.end.x)
+		var vw := get_viewport_rect().size.x
+		var top_off := 0.0
+		if Clarity.own_ship_rect.size.x > 0.0:
+			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
+		var placed := false
+		# Hold last frame's place (its centre and height) while any form
+		# still fits there (vision: the row does not move when its words
+		# change, nor hop above/below the ship as status lines come and go).
+		var now_r := Time.get_ticks_msec() / 1000.0
+		if now_r - _row_last_t > 1.0:
+			_row_last = []   # not drawn lately (other seat, map): place afresh
+		_row_last_t = now_r
+		if _row_last.size() == 3:
+			var lcx: float = float(_row_last[1])
+			for fi in forms.size():
+				var lp: Array = _row_parts(forms[fi], fs)
+				var lsx: float = lcx - float(lp[1]) / 2.0
+				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 12.0, back.size.y)
+				if lsx >= 8.0 and lsx + float(lp[1]) <= vw - 8.0 and _row_free(lr):
+					y += lr.position.y - back.position.y
+					items = forms[fi]
+					parts = lp[0]
+					total = lp[1]
+					x = lsx
+					back = lr
+					placed = true
+					break
+		for fi in forms.size():
+			if placed:
+				break
+			var fp: Array = _row_parts(forms[fi], fs)
+			var ftotal: float = fp[1]
+			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
+			for c: Rect2 in Clarity.card_windows:
+				xs.append(c.position.x - 10.0 - ftotal)
+			for off in [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]:
+				for sx in xs:
+					if sx < 8.0 or sx + ftotal > vw - 8.0:
+						continue
+					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 12.0, back.size.y)
+					if _row_free(r) and (off >= -60.0 or not Clarity.under_marks(r)):
+						_row_last = [fi, sx + ftotal / 2.0, r.position.y]
+						items = forms[fi]
+						parts = fp[0]
+						total = ftotal
+						x = sx
+						y += off
+						back = r
+						placed = true
+						break
+				if placed:
+					break
+		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, 0.62 * fa))
 	if big:
 		Clarity.add_block(back)
@@ -243,13 +315,88 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)
-		if items[k].size() > 2:   # a greyed key (does nothing now): its words grey too
+		if str(items[k][1]).find("\n") >= 0:   # wrapped: two smaller lines beside the key
+			var ls: PackedStringArray = str(items[k][1]).split("\n")
+			var wc: Color = Color(items[k][2], 0.85 * fa) if items[k].size() > 2 else Color(1, 1, 1, 0.85 * fa)
+			_text(Vector2(x + kw + 6.0, y - 9.0), ls[0], fs - 3, wc, false)
+			_text(Vector2(x + kw + 6.0, y + 7.0), ls[1], fs - 3, wc, false)
+		elif items[k].size() > 2:   # a greyed key (does nothing now): its words grey too
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
 		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
+
+
+## Widths of a key row: [[cap w, words w] per key, total w]. Wrapped words
+## ("a\nb") are two smaller lines: the wider line counts.
+func _row_parts(items: Array, fs: int) -> Array:
+	var parts := []
+	var total := 0.0
+	for it in items:
+		var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+		var lw := 0.0
+		for ln in str(it[1]).split("\n"):
+			lw = maxf(lw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3 if str(it[1]).find("\n") >= 0 else fs).x)
+		parts.append([kw, lw])
+		total += kw + 6.0 + lw + 22.0
+	return [parts, total]
+
+
+## Long words split onto two lines at the space nearest the middle,
+## preferring a clause break (", " or ": ").
+func _wrap2(t: String) -> String:
+	if t.length() < 30:
+		return t
+	var mid := t.length() / 2
+	var best := -1
+	for sep in [", ", ": "]:
+		var i := t.find(sep)
+		while i >= 0:
+			if absi(i - mid) < t.length() / 4 and (best < 0 or absi(i - mid) < absi(best - mid)):
+				best = i + sep.length() - 1
+			i = t.find(sep, i + 1)
+	if best < 0:
+		var i := t.find(" ")
+		while i >= 0:
+			if best < 0 or absi(i - mid) < absi(best - mid):
+				best = i
+			i = t.find(" ", i + 1)
+	if best < 0:
+		return t
+	return t.left(best).strip_edges() + "\n" + t.substr(best + 1).strip_edges()
+
+
+## Same test as systems._step_edge, from synced positions (clients too).
+func _edge_blocked(ship: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("edge_state"):
+		return false
+	var e: Array = g.edge_state(ship)
+	if float(e[0]) <= g.EDGE_STOP:
+		return false
+	var out: Vector3 = e[1]
+	var nose: Vector3 = -ship.global_basis.z
+	return nose.dot(out) > 0.0 or ship.velocity.dot(out) > 0.0 and nose.dot(out) > -0.2
+
+
+var _row_last: Array = []   # [form 0 full / 1 short, x, top y] last placed
+var _row_last_t := -10.0
+
+
+func _row_free(r: Rect2) -> bool:
+	if Clarity.under_hud_but(r, _row_back):
+		return false
+	for c: Rect2 in Clarity.card_windows:
+		if c.intersects(r):
+			return false
+	var sr: Rect2 = Clarity.own_ship_rect
+	if sr.size.x <= 0.0:
+		return true
+	# The projected box is the cells' bounds (corners are often empty, so
+	# its sides are trimmed), with a few pixels' gap below (vision).
+	return not sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 4.0).intersects(r)
 
 
 ## The stick: a ring with a bright dot that shows how hard the mouse pulls
@@ -302,6 +449,8 @@ var _ejump_why := ""
 
 
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
+	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
+	Clarity.travel_row_frame = Engine.get_process_frames()
 	# ONE row (vision 2026-12-16: the stacked SHIFT/SPACE rows hid the lower
 	# half of your own ship): working keys white, greyed keys grey with the
 	# reason, placed just UNDER your ship on screen and above the status
@@ -311,6 +460,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			break
 		y -= 30.0
 	var sr = _ship_rect(ship, v) if not v.is_empty() else null
+	Clarity.own_ship_rect = sr if sr != null else Rect2()
 	if sr != null:
 		y = minf(y, maxf(sr.end.y + 8.0 + 17.0 + 8.0, sr.get_center().y))
 	var white := Color(1, 1, 1, 0.9)
@@ -338,8 +488,22 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			greys.append([shift, bwhy.substr(0, 52)])
 	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
 		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
+	elif _edge_blocked(ship):
+		# Past the system's edge, nose outward: cruise will not carry you
+		# farther (galaxy-variety's edge rule); say so, greyed (vision).
+		var g = arena.get("galaxy")
+		greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
 	else:
-		whites.append([shift, "CRUISING" if ship.cruise else "cruise (fast travel)"])
+		# The cruise state lives here, not in the status line on the ship
+		# (vision edge r2: said once, off the hull).
+		var cw := "cruise (fast travel)"
+		if ship.cruise:
+			cw = "CRUISING"
+		elif ship.cruise_state == 1:
+			cw = "cruise starting, keep holding"
+		elif ship.cruise_state == 3:
+			cw = "cruise off, slowing down"
+		whites.append([shift, cw])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now
 	if arena.get("galaxy") == null:
@@ -366,7 +530,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# two equal-looking choices); it names where it goes.
 			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
 			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
-			whites.append([space, "jump to %s" % dest])
+			if nj[0] >= 0 and arena.galaxy.no_entry(nj[0]):
+				# Works, but kills you: the key's own words say so, in the danger
+				# colour (orange d55e00, text carries it too; never colour alone).
+				whites.append([space, "jump to %s: LONE BLACK HOLE, certain death" % dest, Color("ff8a3d")])
+			else:
+				whites.append([space, "jump to %s" % dest])
 			# First jump gate in a real match: say it once, big (vision).
 			if not controller.in_lesson() and not FirstTime.seen("jump"):
 				FirstTime.mark("jump")
@@ -383,7 +552,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
 				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
 			else:
-				greys.append([space, "no jump: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
+				# The lone-hole refusal is the real reason when it applies.
+				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why
+				greys.append([space, "no jump: " + why.left(1).to_lower() + why.substr(1, 51)])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()
@@ -392,9 +563,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
 		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
 	var gcol := Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9)
-	var row := whites.duplicate()
-	for gi in greys:
-		row.append([gi[0], gi[1], gcol])
+	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
+	var row := []
+	for pass_shift in [true, false]:
+		for wi in whites:
+			if (wi[0] == shift) == pass_shift:
+				row.append(wi)
+		for gi in greys:
+			if (gi[0] == shift) == pass_shift:
+				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
 

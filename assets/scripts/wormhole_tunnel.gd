@@ -84,11 +84,23 @@ static func _meshes_of(n: Node3D) -> Array:
 		out.append(n)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
-		if m.mesh and m.is_visible_in_tree() and not _reads_screen(m):
+		if m.mesh and _shown_under(m, n) and not _reads_screen(m):
 			out.append(m)
 			if out.size() >= MAX_MESHES:
 				break
 	return out
+
+
+## Visible within src's own subtree. Not is_visible_in_tree(): with
+## space-local only the viewed system's root is drawn, so the destination's
+## scenery is hidden while we copy it at the swap.
+static func _shown_under(m: Node3D, src: Node3D) -> bool:
+	var n: Node = m
+	while n != null and n != src:
+		if n is Node3D and not (n as Node3D).visible:
+			return false
+		n = n.get_parent()
+	return true
 
 
 ## A still copy of a node's look (its meshes, in its own frame), centred.

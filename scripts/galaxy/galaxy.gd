@@ -34,6 +34,13 @@ const BLACKHOLE_EDGE := 700.0       # past this a ship is lost (system_types: 18
 const PULSE_MULT := 40.0
 const PULSE_SPOOL := 3.0
 const PULSE_RAMP := 4.0             # seconds from 8x to 40x after the spool
+## Space-big: on long open legs (gate to gate) the pulse keeps climbing to
+## LONG_MULT after LONG_DELAY s more of open space, over LONG_RAMP s. Any
+## mass shadow drops it back like the pulse, so arrivals stay readable.
+const LONG_MULT := 110.0
+const LONG_REF := 130000.0          # m: systems bigger than this climb past LONG_MULT in proportion
+const LONG_DELAY := 4.0
+const LONG_RAMP := 6.0
 const WORMHOLE_REACH := 220.0       # fly this close to an open mouth to pass
 const WORM_TRANSIT := 6.5            # s: the transit (G v0.15, vision 5-8 s); the ship is moved halfway
 const PULSAR_PERIOD := 40.0         # seconds per sweep
@@ -64,6 +71,7 @@ var _contact_clock := 0.0
 var _pulsar_nodes: Dictionary = {}   # system -> Node3D (rotates)
 var _sync_clock := 0.0
 var phenomena: Phenomena
+var belts: BeltField
 var _moving_nodes: Array = []        # [node, system, feature]
 var _gate_nodes: Array = []          # [gate, label, local pos, system, eaten since (-1)]
 var _planet_nodes: Array = []        # [node, system, planet]: worlds a black hole is eating
@@ -150,6 +158,16 @@ func system(i: int) -> Dictionary:
 func system_of(pos: Vector3) -> int:
 	if data.is_empty():
 		return 0
+	if Space.STACKED:
+		# Stacked systems share coordinates: a bare position names no
+		# system. Count the caller (galaxy test fails on any) and guess
+		# the viewed system so nothing crashes.
+		var st := get_stack()
+		var k: String = ("%s:%d" % [str(st[1].source).get_file(), st[1].line]) if st.size() > 1 else "?"
+		if not stack_guesses.has(k):
+			print("[space-local] system_of(position) in stacked space from ", k)
+		stack_guesses[k] = int(stack_guesses.get(k, 0)) + 1
+		return maxi(view_system, 0)
 	# Systems sit on a grid and differ in size: the one whose edge is
 	# nearest owns the point (inside a disc that is always its own system).
 	var best := 0
@@ -164,11 +182,65 @@ func system_of(pos: Vector3) -> int:
 	return best
 
 
+## The system a Core (match_rules.cores[t]) is in: its synced "sys", or
+## (an old save without one) a guess from its position.
+static func core_system(galaxy: Node, c: Dictionary) -> int:
+	var sy := int(c.get("sys", -1))
+	return sy if sy >= 0 else galaxy.system_of(c.get("pos", Vector3.ZERO))
+
+
 func to_world(sys: int, local: Vector3) -> Vector3:
 	return system(sys).offset + local
 
 
+## SPACE-LOCAL (specs/system-local-coords.md): the system a ship (or any
+## node carrying "system") is in. The ship's own id is the truth; reading it
+## off the position is the stage-A fallback for nodes without one.
+func ship_system(n: Node) -> int:
+	if n == null:
+		return -1
+	var v = n.get("system")
+	if v != null and int(v) >= 0:
+		return int(v)
+	return system_of(n.global_position)
+
+
+## The ONE way to move a ship into a system (spawn, jump, wormhole,
+## emergency jump, hangar launch, respawn). pos is in that system's frame
+## (what to_world/jump_point/outpost_pos return), so it stays right once
+## every system is stacked at the origin (stage B).
+func place(ship: Node, sys: int, pos: Vector3) -> void:
+	ship.system = sys
+	ship.global_position = pos
+
+
+## Stage-A audit (host): a ship whose system id disagrees with where it
+## stands was moved past place(). Counted per reason; --galaxy-test fails
+## on any. Interiors/stowed ships far below are skipped.
+var stack_guesses: Dictionary = {}   # "file:line" -> count (stacked: callers still asking by position)
+var system_mismatches: Dictionary = {}   # "name: had X at Y" -> count
+var _audit_t := 0.0
+
+func _audit_systems(delta: float) -> void:
+	_audit_t -= delta
+	if _audit_t > 0.0 or arena == null or Space.STACKED:
+		return
+	_audit_t = 1.0
+	for sh in arena.ships.values():
+		if not is_instance_valid(sh) or not sh.alive or sh.get("stowed") or sh.global_position.y < -20000.0:
+			continue
+		var at := system_of(sh.global_position)
+		if sh.system != at:
+			var k := "%s: had %d at %d" % [sh.display_name(), sh.system, at]
+			if not system_mismatches.has(k):
+				print("[space-local] system mismatch ", k)
+			system_mismatches[k] = int(system_mismatches.get(k, 0)) + 1
+			sh.system = at   # heal, so one slip is reported once
+
+
 func local_of(pos: Vector3) -> Vector3:
+	if Space.STACKED:
+		return pos   # every system sits at the origin
 	return pos - system(system_of(pos)).offset
 
 
@@ -268,8 +340,8 @@ func jump_point(sys: int, to: int) -> Vector3:
 
 
 ## Nearest jump point to a world position: [to_system, distance].
-func nearest_jump(pos: Vector3) -> Array:
-	var sys := system_of(pos)
+func nearest_jump(pos: Vector3, in_sys := -1) -> Array:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var best := -1
 	var best_d := INF
 	for to in system(sys).links:
@@ -330,6 +402,7 @@ func _build() -> void:
 	add_child(_sun)
 	var headless := DisplayServer.get_name() == "headless"
 	phenomena = Phenomena.new(self)
+	belts = BeltField.new(self)   # solid belt boulders, from the seed (before scenery: art draws from it)
 	StarActivity.clock_fn = phenomena.clock   # art: sun loops drawn on the synced clock (they burn)
 	HoleWatch.growth_fn = phenomena.hole_growth   # art: devourer holes drawn at their grown size
 	add_child(phenomena)
@@ -483,6 +556,17 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			continue
 		if f.kind in ["rings", "gas_flash"]:
 			continue
+		if f.kind == "belt":
+			# The asteroid belt band round the star (art's look; its far specks
+			# are visual only, the real rocks are its mining pockets).
+			if DisplayServer.get_name() != "headless":
+				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi)
+				root.add_child(belt)
+				if belts:
+					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
+				var bl := PhenomenaArt.label("ASTEROID BELT · mining fields, crowded flying", Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
+				root.add_child(bl)
+			continue
 		var fnode := PhenomenaArt.feature(f, s.id)
 		root.add_child(fnode)
 		if f.has("motion") or f.has("orbit"):
@@ -510,6 +594,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			if (l[0] == s.id and l[1] == to) or (l[1] == s.id and l[0] == to):
 				lane_ly = l[2]
 		lbl.text = "JUMP > %s  (%.1f ly)" % [system(to).name, lane_ly]
+		_gate_labels.append([lbl, to, lbl.text])
 		lbl.fixed_size = true
 		lbl.pixel_size = 0.0012
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -712,6 +797,37 @@ func _apply_mood(sys: int) -> void:
 	for r in _roots.size():
 		_roots[r].visible = r == sys
 		_rock_roots[r].visible = r == sys
+	if DisplayServer.get_name() != "headless":
+		SkyBeacons.for_scene(arena if arena else get_parent()).set_beacons(sky_beacons(sys))
+
+
+## Other systems seen from `viewed` (vision must 2: jumping keeps its sense of
+## direction once only one system is drawn): [{sys, name, dir, brightness}].
+## Linked systems sit exactly where their gate points; the rest by the galaxy
+## map's light-year layout. Brightness by the star's light, dimmer with
+## distance (0.25..1).
+func sky_beacons(viewed: int) -> Array:
+	var out: Array = []
+	if data.is_empty():
+		return out
+	var here := system(viewed)
+	for s in data.systems:
+		if int(s.id) == viewed:
+			continue
+		var dir: Vector3
+		if here.jumps.has(s.id):
+			dir = (here.jumps[s.id] as Vector3).normalized()
+		else:
+			var d: Vector2 = (s.ly as Vector2) - (here.ly as Vector2)
+			if d.length() < 0.001:
+				continue
+			d = d.normalized()
+			dir = Vector3(d.x, 0.04 * sin(float(s.id) * 2.3), -d.y).normalized()
+		var dist: float = ((s.ly as Vector2) - (here.ly as Vector2)).length()
+		var light := float(Gen.TYPES[s.type].get("light", 1.0))
+		var b := clampf(light * 0.8 / maxf(sqrt(maxf(dist, 0.1)), 0.6), 0.25, 1.0)
+		out.append({"sys": int(s.id), "name": str(s.name), "dir": dir, "brightness": b})
+	return out
 
 
 # --- Client view -----------------------------------------------------------------
@@ -739,12 +855,42 @@ func _swallow_gates() -> void:
 			gate.visible = false
 
 
+## Gate labels say it plainly once a lane leads into a lone black hole (a
+## devourer finished): G wants several warnings before certain death.
+var _gate_labels: Array = []   # [Label3D, to, normal text]
+var _gate_label_t := 0.0
+
+func gate_label(to: int, normal: String) -> String:
+	return ("JUMP > %s · LONE BLACK HOLE, NO WAY OUT" % system(to).name) if no_entry(to) else normal
+
+
+func _refresh_gate_labels(delta: float) -> void:
+	_gate_label_t -= delta
+	if _gate_label_t > 0.0:
+		return
+	_gate_label_t = 1.0
+	for g in _gate_labels:
+		var lbl = g[0]
+		if not is_instance_valid(lbl):
+			continue
+		var txt := gate_label(int(g[1]), str(g[2]))
+		if lbl.text != txt:
+			lbl.text = txt
+			lbl.modulate = Color("ff6a4a") if no_entry(int(g[1])) else Color("9fd8ff")
+
+
 func _process(delta: float) -> void:
+	_refresh_gate_labels(delta)
 	if not built:
 		return
 	var sys := _local_system()
 	if sys != view_system:
 		_apply_mood(sys)
+	Clarity.view_sys = view_system   # HUD shows only this system's ships
+	Clarity.view_far = minf(Space.FAR, Gen.radius_of(system(view_system)) * 2.3 + 8000.0)
+	var vcam := get_viewport().get_camera_3d()
+	if vcam and vcam.far > 6000.0:   # close-up cameras (cards, crew) keep their own
+		vcam.far = Clarity.view_far
 	_tangle_view()
 	_declutter_labels()
 	_swallow_gates()
@@ -808,14 +954,24 @@ func _process(delta: float) -> void:
 
 
 func _local_system() -> int:
+	if has_meta("view_sys"):
+		return int(get_meta("view_sys"))   # dev shot tools: watch this system
 	var me = arena.crew.get(multiplayer.get_unique_id())
+	# On EVA or in a boarding pod: the system the suit or pod is in.
+	if arena.has_method("my_outside_system") and arena.my_outside_system() >= 0:
+		return arena.my_outside_system()
 	if me != null:
 		var id: int = me.ship if me.ship != 0 else me.walk
 		var s = arena.ships.get(id)
 		if s != null and is_instance_valid(s):
-			return system_of(s.global_position)
+			return ship_system(s)
+	# Dead or spectating: the system of the ship the camera shows (killcam,
+	# ally views), vision's must 3.
+	var ctl = arena.get("controller")
+	if ctl != null and is_instance_valid(ctl.dead_watch):
+		return ship_system(ctl.dead_watch)
 	var cam := get_viewport().get_camera_3d()
-	if cam and cam.global_position.y > -20000.0:
+	if cam and cam.global_position.y > -20000.0 and not Space.STACKED:
 		return system_of(cam.global_position)
 	return view_system
 
@@ -825,13 +981,14 @@ func _local_system() -> int:
 func step(delta: float) -> void:
 	if not built:
 		return
+	_audit_systems(delta)
 	var changed := false
 	var present := {}   # team -> {system: true}
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or not known.has(s.team):
 			continue
-		var sys := system_of(s.global_position)
+		var sys := ship_system(s)
 		if not present.has(s.team):
 			present[s.team] = {}
 		present[s.team][sys] = true
@@ -885,9 +1042,21 @@ func _announce_team(team: int, text: String) -> void:
 
 func sensor_range(s: Node) -> float:
 	var r := BASE_SENSOR_RANGE if s.design.get("base", false) else SENSOR_RANGE
+	# Scanner parts see further (scan_tier 1 scanner, 2 deep scanner; weapons,
+	# vision 2026-12-17: bots and players notice by the same sensors).
+	var tier: int = s.get_meta("scan_tier", 0)
+	var now: float = arena._time
+	if now - float(s.get_meta("scan_tier_t", -9.0)) > 1.0:
+		tier = 0
+		for i in s.types.size():
+			if s.hp[i] > 0.0:
+				tier = maxi(tier, int(Defs.MODULES[s.types[i]].get("scan_tier", 0)))
+		s.set_meta("scan_tier", tier)
+		s.set_meta("scan_tier_t", now)
+	r *= Defs.SCAN_SENSOR_MULT[mini(tier, Defs.SCAN_SENSOR_MULT.size() - 1)]
 	if phenomena:
-		r *= phenomena.sensor_mult(s.global_position)
-		if phenomena.nebula_at(s.global_position) == "nebula_emission":
+		r *= phenomena.sensor_mult(s.global_position, ship_system(s))
+		if phenomena.nebula_at(s.global_position, ship_system(s)) == "nebula_emission":
 			r = minf(r, Phenomena.EMISSION_SIGHT)
 	return maxf(r, NEBULA_SENSOR)
 
@@ -902,14 +1071,14 @@ func _update_contacts() -> void:
 			continue
 		var r := sensor_range(s)
 		for e in list:
-			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team]:
+			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team] or ship_system(e) != ship_system(s):
 				continue
 			var de: float = s.global_position.distance_to(e.global_position)
-			if system(system_of(s.global_position)).has("tangle") and system_of(e.global_position) == system_of(s.global_position):
+			if system(ship_system(s)).has("tangle") and ship_system(e) == ship_system(s):
 				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
-			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position)):
+			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):
 				out[s.team].append(e.ship_id)
 	contacts = out
 	# A lock never reaches what your team can't sense: other systems are
@@ -917,7 +1086,7 @@ func _update_contacts() -> void:
 	for s in list:
 		if s.target_id != 0 and out.has(s.team) and not s.target_id in out[s.team]:
 			var t = arena.ships.get(s.target_id)
-			if t == null or system_of(t.global_position) != system_of(s.global_position) or t.global_position.distance_to(s.global_position) > sensor_range(s) * 1.2:
+			if t == null or ship_system(t) != ship_system(s) or t.global_position.distance_to(s.global_position) > sensor_range(s) * 1.2:
 				s.target_id = 0
 				s.target_module = -1
 	jump_left = {}
@@ -994,20 +1163,30 @@ func cruise_mult(ship: Node) -> float:
 	var now: float = arena._time
 	var last: float = ship.get_meta("pulse_seen", now)
 	ship.set_meta("pulse_seen", now)
-	var shadow: String = phenomena.shadow_why(ship.global_position) if phenomena else ""
+	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena else ""
 	if shadow != "":
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
+	elif belts and belts.in_band(ship_system(ship), ship.global_position - system(ship_system(ship)).offset, 1500.0):
+		# Vision (provisional): in a belt the pulse drops to plain cruise
+		# ("crowded flying"); cruise avoidance steers round the boulders.
+		pt = minf(pt, PULSE_SPOOL)
 	pt += clampf(now - last, 0.0, 0.1)
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k)
+	var sd: Dictionary = system(ship_system(ship))
+	var k2 := clampf((pt - PULSE_SPOOL - PULSE_RAMP - LONG_DELAY) / LONG_RAMP, 0.0, 1.0)
+	if k2 > 0.0:
+		# Giant systems (up to Space.MAX_SYSTEM) climb higher, so a gate-to-gate
+		# leg still takes about the same minute and a half.
+		var big := maxf(1.0, Gen.radius_of(sd) / LONG_REF)
+		m = lerpf(m, LONG_MULT * big, k2 * k2)
 	if phenomena and k > 0.0:
 		m *= phenomena.string_boost(ship)
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
-	var sd: Dictionary = system(system_of(ship.global_position))
 	m *= Space.of(str(sd.type))
 	# A star's shadow is ~10x wider since the space rescale: cruise inside it
 	# runs faster with the star's size, so passing a sun still takes seconds.
@@ -1016,6 +1195,30 @@ func cruise_mult(ship: Node) -> float:
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	return m * env
+
+
+## System edge (vision 2026-12-17, provisional): space stays open, but past
+## EDGE_WARN system radii the pilot is told, and past EDGE_STOP cruise will
+## not engage outward. Returns [k = distance / system radius, outward unit].
+## A world point pulled in to `share` of its system's radius (NPC goals stay
+## inside 1.0 R, vision; the edge is at EDGE_WARN / EDGE_STOP radii).
+func inside(sys: int, pos: Vector3, share := 0.95) -> Vector3:
+	var c := to_world(sys, Vector3.ZERO)
+	var r := Gen.radius_of(system(sys)) * share
+	var rel := pos - c
+	return c + rel.limit_length(r)
+
+
+const EDGE_WARN := 1.3
+const EDGE_STOP := 1.6
+func edge_state(ship: Node) -> Array:
+	var sys := ship_system(ship)
+	var sd := system(sys)
+	if sd.is_empty() or sd.has("tangle"):
+		return [0.0, Vector3.ZERO]
+	var local: Vector3 = ship.global_position - sd.offset
+	var d := local.length()
+	return [d / maxf(Gen.radius_of(sd), 1.0), local / d if d > 1.0 else Vector3.ZERO]
 
 
 ## Pulse share 0..1 (HUD: "PULSE" when it climbs).
@@ -1038,15 +1241,15 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 		var no_drive: String = ShipSystems.can_jump_size(ship)
 		if no_drive != "":
 			return no_drive
-	if is_lone_hole(system_of(ship.global_position)):
-		return "Nothing escapes this black hole's pull: no jump can open here"
-	var nj := nearest_jump(ship.global_position)
+	if is_lone_hole(ship_system(ship)):
+		return "This black hole lets nothing out"
+	var nj := nearest_jump(ship.global_position, ship_system(ship))
 	if nj[0] < 0:
 		return "No jump lanes here"
 	if phenomena != null and phenomena.jumps_eaten(system(nj[0])):
 		return "The jump point to %s is gone: its black hole swallowed it" % system(nj[0]).name
-	if nj[1] > JUMP_RANGE and system(system_of(ship.global_position)).has("tangle"):
-		var bs := tangle_beacons(ship.global_position)
+	if nj[1] > JUMP_RANGE and system(ship_system(ship)).has("tangle"):
+		var bs := tangle_beacons(ship.global_position, ship_system(ship))
 		if not bs.is_empty():
 			return "Tangled space: follow the gold BEACON (%s) through the throats to a jump gate" % " / ".join(bs.map(func(b): return system(b[1]).name))
 	if nj[1] > JUMP_RANGE:
@@ -1083,7 +1286,7 @@ func begin_jump(ship: Node, to := -1) -> String:
 	if "jump_charge" in ship and ShipSystems.can_jump_size(ship) == "":
 		return "use the hyperdrive"
 	var t := JUMP_CHARGE if jump_fuel_ok(ship) else 60.0
-	var target: int = to if to >= 0 else nearest_jump(ship.global_position)[0]
+	var target: int = to if to >= 0 else nearest_jump(ship.global_position, ship_system(ship))[0]
 	if target >= 0 and is_lone_hole(target) and not _has_humans(ship):
 		return "Bots never jump into a lone black hole"
 	jumping[ship.ship_id] = {"t": t, "to": to, "total": t, "warned": 0}
@@ -1100,7 +1303,7 @@ func _has_humans(ship: Node) -> bool:
 
 ## G: jumping into a lone black hole is certain death; say so, several times.
 func _lone_hole_warnings(ship: Node, j: Dictionary) -> void:
-	var target: int = int(j.to) if int(j.to) >= 0 else nearest_jump(ship.global_position)[0]
+	var target: int = int(j.to) if int(j.to) >= 0 else nearest_jump(ship.global_position, ship_system(ship))[0]
 	if target < 0 or not is_lone_hole(target):
 		return
 	var left: float = j.t
@@ -1147,10 +1350,10 @@ func on_jump(ship: Node, to := -1) -> void:
 	# jump that was already charging (art 20:05).
 	if ship.has_meta("infall"):
 		return
-	var from := system_of(ship.global_position)
+	var from := ship_system(ship)
 	if is_lone_hole(from) or (phenomena != null and phenomena.jumps_eaten(system(from))):
 		return
-	var nj := nearest_jump(ship.global_position)
+	var nj := nearest_jump(ship.global_position, ship_system(ship))
 	if to < 0 or not to in system(from).links:
 		to = nj[0]
 	if to < 0:
@@ -1165,9 +1368,9 @@ func on_jump(ship: Node, to := -1) -> void:
 	var inward := (centre - gate).normalized()
 	var side := inward.cross(Vector3.UP).normalized()
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
-	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius)
+	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
-	ship.global_position = arrive
+	place(ship, to, arrive)
 	ship.look_at(arrive + inward, Vector3.UP)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
@@ -1181,26 +1384,26 @@ func on_jump(ship: Node, to := -1) -> void:
 ## every arrival used to land against a rock and crash). Tries rings around
 ## the wanted point, nearest first, and keeps the open lane ahead clear too.
 const ARRIVE_CLEAR := 40.0
-func _clear_arrival(want: Vector3, inward: Vector3, side: Vector3, r: float) -> Vector3:
+func _clear_arrival(want: Vector3, inward: Vector3, side: Vector3, r: float, sys := -1) -> Vector3:
 	for ring in 12:
 		var tries := 1 if ring == 0 else 8
 		for k in tries:
 			var a := TAU * k / tries + ring * 0.7
 			var p: Vector3 = want + (side * cos(a) + Vector3.UP * sin(a) * 0.4) * ring * 60.0
-			if _arrival_free(p, inward, r):
+			if _arrival_free(p, inward, r, sys):
 				return p
 	return want
 
 
-func _arrival_free(p: Vector3, inward: Vector3, r: float) -> bool:
+func _arrival_free(p: Vector3, inward: Vector3, r: float, sys := -1) -> bool:
 	# The spot itself and 60 m ahead (ships arrive drifting inward).
 	for q in [p, p + inward * 60.0]:
-		for rk in arena.rocks_near(q):
+		for rk in arena.rocks_near(q, sys):
 			if (q - rk[0]).length() < rk[1] + r + ARRIVE_CLEAR:
 				return false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if is_instance_valid(o) and o.alive and o.global_position.distance_to(p) < o.radius + r + ARRIVE_CLEAR:
+		if is_instance_valid(o) and o.alive and (sys < 0 or int(o.system) == sys) and o.global_position.distance_to(p) < o.radius + r + ARRIVE_CLEAR:
 			return false
 	return true
 
@@ -1225,8 +1428,8 @@ var _meteor_t: Dictionary = {}     # ship_id -> seconds to the next rock
 
 
 ## The meteor field at a world position, or {}.
-func storm_at(pos: Vector3) -> Dictionary:
-	var st := system(system_of(pos))
+func storm_at(pos: Vector3, in_sys := -1) -> Dictionary:
+	var st := system(system_of(pos) if in_sys < 0 else in_sys)
 	var local: Vector3 = pos - st.offset
 	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
 	for f in st.get("storms", []):
@@ -1265,7 +1468,7 @@ func _step_storm(s: Node, st: Dictionary, local: Vector3, delta: float) -> void:
 	var from: Vector3 = s.global_position - flow * METEOR_LEAD + side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-60.0, 60.0), 0)
 	var flight := METEOR_LEAD / spd
 	var aim: Vector3 = s.global_position + s.velocity * flight + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * s.radius * 0.8
-	arena.fire_hazard("meteor", from, (aim - from).normalized() * spd, s.ship_id)
+	arena.fire_hazard("meteor", from, (aim - from).normalized() * spd, s.ship_id, s.system)
 
 
 ## Pulsar: the sweeping beam empties shields (ion) of ships it crosses.
@@ -1280,7 +1483,7 @@ func _step_hazards(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive or s.design.get("base", false):
 			continue
-		var sys := system_of(s.global_position)
+		var sys := ship_system(s)
 		var st := system(sys)
 		var local: Vector3 = s.global_position - st.offset
 		_step_storm(s, st, local, delta)
@@ -1349,9 +1552,9 @@ func _step_transit(s: Node, now: float) -> void:
 	var old: Vector3 = s.global_position
 	var arrive: Vector3 = to_world(to, m.exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
 	var old_xf: Transform3D = s.global_transform
-	s.global_position = arrive
+	place(s, to, arrive)
 	s.velocity = out_dir * maxf(float(m.speed), 40.0)
-	_carry_along(s, old_xf)
+	_carry_along(s, old_xf, sys)
 	arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
 	_jump_flash.rpc(old, arrive)
 	if arena.get("match_rules") and to != sys:
@@ -1365,8 +1568,8 @@ func _step_transit(s: Node, now: float) -> void:
 ## Scenery near a point for the transit's echoes (art WormholeTunnel.
 ## echo_scenery): the system's own nodes within ECHO_REACH, biggest first.
 const ECHO_REACH := 20000.0
-func worm_scenery(pos: Vector3) -> Array:
-	var sys := system_of(pos)
+func worm_scenery(pos: Vector3, in_sys := -1) -> Array:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var out: Array = []
 	if sys < 0 or sys >= _roots.size():
 		return out
@@ -1469,12 +1672,12 @@ func tangle_route(sys: int, a: int, b: int) -> int:
 ## Where to steer for a destination (bots, pirates, haulers): in tangled
 ## space the straight line means nothing, so a destination in another
 ## hollow becomes the throat that starts the shortest way there.
-func nav_local(pos: Vector3, dest: Vector3) -> Vector3:
+func nav_local(pos: Vector3, dest: Vector3, in_sys := -1) -> Vector3:
 	if data.is_empty():
 		return dest
-	var sys := system_of(pos)
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var s := system(sys)
-	if not s.has("tangle") or system_of(dest) != sys:
+	if not s.has("tangle") or (not Space.STACKED and system_of(dest) != sys):
 		return dest
 	var a := hollow_at(sys, pos - s.offset)
 	if a < 0:
@@ -1491,8 +1694,8 @@ func nav_local(pos: Vector3, dest: Vector3) -> Vector3:
 
 
 ## Beacon targets for the HUD: [[world pos, system it leads toward, is gate]].
-func tangle_beacons(pos: Vector3) -> Array:
-	var sys := system_of(pos)
+func tangle_beacons(pos: Vector3, in_sys := -1) -> Array:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var s := system(sys)
 	var out: Array = []
 	if not s.has("tangle"):
@@ -1525,8 +1728,8 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 			var back: Vector3 = hl.pos - rel.normalized() * (float(hl.r) - s.radius - 40.0)
 			var old: Vector3 = s.global_position
 			var old_xf: Transform3D = s.global_transform
-			s.global_position = to_world(sys, back)
-			_carry_along(s, old_xf)
+			place(s, sys, to_world(sys, back))
+			_carry_along(s, old_xf, sys)
 			_tangle_flash.rpc(old, s.global_position, false)
 			_tangle_tell(s, "wrap", "FOLDED SPACE", "Space folds here: you left the hollow on one side and came back in on the other. Follow the gold-lit throats to get out.")
 		h = last
@@ -1554,10 +1757,10 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		var turn := Quaternion(fly, out_dir) if fly.dot(out_dir) > -0.999 else Quaternion(Vector3.UP, PI)
 		var old: Vector3 = s.global_position
 		var old_xf: Transform3D = s.global_transform
-		s.global_position = to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0))
+		place(s, sys, to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0)))
 		s.global_basis = Basis(turn) * s.global_basis
 		s.velocity = turn * s.velocity
-		_carry_along(s, old_xf)
+		_carry_along(s, old_xf, sys)
 		s.set_meta(key, int(ex.h))
 		_tangle_cd[s.ship_id] = now + 3.0
 		_tangle_flash.rpc(old, s.global_position, true)
@@ -1686,6 +1889,9 @@ func _flat_layer() -> void:
 
 func _draw_flat_labels() -> void:
 	var f: Font = ThemeDB.fallback_font
+	# Two passes: every leader and dot first, then every label on top, so a
+	# leader never runs through another label's words (vision, s8 720).
+	var placed: Array = []
 	for it in _flat_labels:
 		var fs: int = it[3]
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -1707,10 +1913,19 @@ func _draw_flat_labels() -> void:
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
 			_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
 			_flat_ctl.draw_circle(b2, 2.8, it[2])
-		# Dark backing: readable on a white-hot star disc (HEAT BAND).
-		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.55))
+		placed.append([it, at, box])
+	for pl in placed:
+		var it: Array = pl[0]
+		var at: Vector2 = pl[1]
+		var box: Rect2 = pl[2]
+		var fs: int = it[3]
+		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
+		# enough to hide a leader passing behind.
+		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
 		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
 		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
+
+
 func _declutter_labels() -> void:
 	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
 		return
@@ -1730,11 +1945,16 @@ func _declutter_labels() -> void:
 		_label_cache.erase(view_system)
 	if not _label_cache.has(view_system):
 		var found: Array = []
-		var stack: Array = [_roots[view_system]]
+		# Sky beacons (other systems' names in the sky) join too: they sat on
+		# your own ship and ran through marks (vision r5, CORCORTIR).
+		var beacons: Node = SkyBeacons.for_scene(arena if arena else get_parent())
+		var stack: Array = [_roots[view_system], beacons]
 		while not stack.is_empty():
 			var n: Node = stack.pop_back()
 			if n is Label3D:
 				found.append(n)
+				if beacons.is_ancestor_of(n):
+					n.set_meta("label_last", true)   # far systems yield to what is here
 				Clarity.style_world_label(n)   # readable on bright star discs
 			stack.append_array(n.get_children())
 		_label_cache[view_system] = found
@@ -1749,7 +1969,19 @@ func _declutter_labels() -> void:
 			l.remove_meta("declutter_hidden")
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			continue
-		var p: Vector2 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
+		# Inside nebula cover, names of things past the sight limit stay hidden
+		# with the things themselves (art fogs them; vision r3).
+		if Clarity.fog_limit < INF:
+			var bpar: Node3D = l.get_parent() as Node3D
+			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
+			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
+				l.visible = false
+				l.set_meta("declutter_hidden", true)
+				continue
+		var p0 = split._project(0, l.global_position) if split else cam.unproject_position(l.global_position)
+		if p0 == null:
+			continue
+		var p: Vector2 = p0
 		# Real on-screen size: a fixed_size Label3D is font_size * pixel_size
 		# world units at 1 m, so it grows as the lens narrows (lock framing).
 		var px_per := vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))
@@ -1757,6 +1989,7 @@ func _declutter_labels() -> void:
 			px_per = split._rects[0].size.y / (2.0 * tan(deg_to_rad(split._cams[0].fov) * 0.5))
 		var sc: float = (l.pixel_size * px_per) if l.fixed_size else k
 		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
+		p += Vector2(l.offset.x, -l.offset.y) * sc   # a label set under its point (sky beacons)
 		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
 		var h: float = fnt.get_height(l.font_size) * sc + 6.0
 		# What it names: the parent node (feature, star) or an explicit spot.
@@ -1765,21 +1998,46 @@ func _declutter_labels() -> void:
 		var bp = null
 		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)
-		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
 	var flat: Array = []
 	_flat_layer()
 	for it in items:
-		var r: Rect2 = it[2]
-		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
-		# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
-		# show it whole or not at all.
-		if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
-			clash = true
-		for o in kept:
-			if o.intersects(r):
+		var r0: Rect2 = it[2]
+		# Hazard labels ("NAME · effect") may never vanish because a mark or
+		# a small window crowds them (vision, 1280x720): they step up or down
+		# with a leader line back to their spot. Plain names just yield.
+		var hazard: bool = " · " in str(it[1].text)
+		var steps: Array = [Vector2.ZERO]
+		if hazard:
+			for fx in [0.25, -0.25, 0.5, -0.5]:
+				steps.append(Vector2(r0.size.x * fx, 0.0))
+			for kk in range(1, 5):
+				steps.append(Vector2(0.0, -r0.size.y * 1.1 * kk))
+				steps.append(Vector2(0.0, r0.size.y * 1.1 * kk))
+		var r: Rect2 = r0
+		var clash := true
+		for dv in steps:
+			r = Rect2(r0.position + dv, r0.size)
+			clash = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+			# Never on your own ship (vision r5).
+			if Clarity.travel_row_on() and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
 				clash = true
+			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
+			# show it whole or not at all.
+			if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
+				clash = true
+			if not clash:
+				for o in kept:
+					if o.intersects(r):
+						clash = true
+						break
+			if not clash:
+				if dv != Vector2.ZERO:
+					if it[5] == null:
+						it[5] = it[3]   # leader back to where it belongs
+					it[3] = it[3] + dv
 				break
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
@@ -1796,7 +2054,9 @@ func _declutter_labels() -> void:
 ## wormhole brings its crew on EVA along (same place and drift relative to
 ## the hull), or they were left 20+ km behind with no way back.
 const CARRY_RANGE := 600.0
-func _carry_along(s: Node, old_xf: Transform3D) -> void:
+## `from_sys`: the system the ship left (space-local: only suits there come
+## along, and they take the ship's new system). -1 = any.
+func _carry_along(s: Node, old_xf: Transform3D, from_sys: int = -1) -> void:
 	var evas = arena.get("evas")
 	if evas == null:
 		return
@@ -1807,7 +2067,12 @@ func _carry_along(s: Node, old_xf: Transform3D) -> void:
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
 		if p.distance_to(old_xf.origin) > CARRY_RANGE + s.radius:
 			continue
+		if from_sys >= 0 and int(ev.get("sys", -1)) >= 0 and int(ev.sys) != from_sys:
+			continue
 		ev.pos = rel_xf * p
+		if ev.has("sys"):
+			ev.sys = ship_system(s)
+		ev.erase("frame")   # re-anchor to the hull where it came out
 		if ev.has("vel"):
 			ev.vel = rel_xf.basis * (ev.vel as Vector3)
 
@@ -1820,7 +2085,9 @@ func _wrap_evas() -> void:
 	for peer in evas:
 		var ev: Dictionary = evas[peer]
 		var p: Vector3 = ev.get("pos", Vector3.ZERO)
-		var sys := system_of(p)
+		var sys: int = int(ev.get("sys", -1))
+		if sys < 0:
+			sys = system_of(p)
 		var st := system(sys)
 		if not st.has("tangle"):
 			continue
@@ -1844,6 +2111,12 @@ func hazard_volumes(sys: int) -> Array:
 		for sp in phenomena.stars(s):
 			var st: Dictionary = sp[1]
 			var r: float = maxf(float(st.kill), float(st.heat))
+			if st.kind == "star":
+				# Space-big: heat reaches 1.8 radii and gravity pulls at its edge,
+				# so cruise and bots keep a margin (and a Cepheid's heat breathes).
+				if "pulsating" in SystemTypes.T[s.type].effects:
+					r *= 1.0 + float(phenomena.PULSE_SWING)
+				r = r * 1.06 + 600.0
 			if st.kind == "gas":
 				r = float(st.r) * 1.25
 			elif st.kind == "hole":
@@ -1867,16 +2140,95 @@ func hazard_volumes(sys: int) -> Array:
 	return out
 
 
+## G 2026-12-16 (Core rule, G's decision): space never destroys a Core; it
+## only ends through capture. A loose Core inside anything that would kill
+## a ship coming for it (a star's heat, past a horizon, a world, a gas
+## giant, antimatter, a relativistic jet, a hole's disc) is pushed out to
+## the nearest safe point. [safe world pos, what it was thrown clear of]
+## or [] when pos is already safe. "what" = "" with a pos means there was
+## no safe room left in this system (a devourer): use core_refuge.
+const CORE_CLEAR_MARGIN := 150.0
+const CORE_DISC_HALF := 260.0      # the accretion disc's half thickness (phenomena _tick)
+
+func core_clear_of(sys: int, pos: Vector3) -> Array:
+	var zones := hazard_volumes(sys)
+	var s := system(sys)
+	var limit: float = Gen.radius_of(s) * 1.1
+	var p := pos
+	var what := ""
+	for k in 800:
+		var d := cruise_danger_at(p, zones, CORE_CLEAR_MARGIN, sys)
+		var disc := _core_disc(s, p)
+		if d.is_empty() and disc.is_empty():
+			return [] if what == "" else [p, what]
+		if not d.is_empty():
+			what = str(d[0])
+			p += (d[1] as Vector3) * 200.0
+		else:
+			what = str(disc[0])
+			p = disc[1]
+		if (p - s.offset).length() > limit:
+			return [p, ""]   # the whole system is deadly: no room left here
+	return [p, ""]
+
+
+func _core_disc(s: Dictionary, p: Vector3) -> Array:
+	if phenomena == null:
+		return []
+	var list: Array = phenomena.stars(s)
+	for si in list.size():
+		var st: Dictionary = list[si][1]
+		if st.kind != "hole":
+			continue
+		var c: Vector3 = list[si][0]
+		var ly: float = p.y - s.offset.y
+		if absf(ly) > CORE_DISC_HALF + CORE_CLEAR_MARGIN:
+			continue
+		if p.distance_to(c) < PhenomenaArt.disc_radius_of(s, st, si):
+			var up := 1.0 if ly >= 0.0 else -1.0
+			return ["a black hole's accretion disc", Vector3(p.x, s.offset.y + up * (CORE_DISC_HALF + CORE_CLEAR_MARGIN + 50.0), p.z)]
+	return []
+
+
+## Where a Core goes when its system can no longer hold it (a devourer has
+## sealed or eaten it): the nearest system by light-years that can still be
+## entered, at its gate toward the lost system if they are linked, then
+## pushed clear of anything deadly. [sys, world pos] or [] if none.
+func core_refuge(from_sys: int) -> Array:
+	var here := system(from_sys)
+	var best := -1
+	var best_d := INF
+	for sy in data.get("systems", []):
+		if sy.id == from_sys or no_entry(sy.id):
+			continue
+		if phenomena and phenomena.jumps_eaten(sy):
+			continue
+		var d: float = (sy.ly as Vector2).distance_to(here.ly)
+		if d < best_d:
+			best_d = d
+			best = sy.id
+	if best < 0:
+		return []
+	var to := system(best)
+	var pos: Vector3
+	if to.jumps.has(from_sys):
+		pos = jump_point(best, from_sys) - (to.jumps[from_sys] as Vector3).normalized() * 400.0
+	else:
+		pos = to_world(best, Vector3(Gen.star_reach(to) + 2500.0, 0, 0))
+	var clear := core_clear_of(best, pos)
+	return [best, clear[0] if not clear.is_empty() else pos]
+
+
 ## The first hazard volume (plus margin) the straight segment a -> b
 ## crosses: {} when clear, else {"centre", "radius", "what", "t" (0..1 along
 ## the segment where it gets closest)}. Points already inside a volume
 ## report it too.
-func segment_hazard(a: Vector3, b: Vector3, margin := 300.0) -> Dictionary:
+func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Dictionary:
 	var best := {}
 	var best_t := INF
 	var ab := b - a
 	var len2 := maxf(ab.length_squared(), 0.001)
-	for h in hazard_volumes(system_of(a)):
+	for h in hazard_volumes(system_of(a) if in_sys < 0 else in_sys):
 		var c: Vector3 = h[0]
 		var r: float = float(h[1]) + margin
 		var t := clampf((c - a).dot(ab) / len2, 0.0, 1.0)
@@ -1890,8 +2242,8 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0) -> Dictionary:
 ## hazard: b itself when the line is clear, else a waypoint beside the first
 ## hazard on the side the line already passes (margin metres clear).
 ## Tangled space: nav_local already handles routing there.
-func safe_detour(a: Vector3, b: Vector3, margin := 400.0) -> Vector3:
-	var h := segment_hazard(a, b, margin)
+func safe_detour(a: Vector3, b: Vector3, margin := 400.0, in_sys := -1) -> Vector3:
+	var h := segment_hazard(a, b, margin, in_sys)
 	if h.is_empty():
 		return b
 	var c: Vector3 = h.centre
@@ -1904,24 +2256,28 @@ func safe_detour(a: Vector3, b: Vector3, margin := 400.0) -> Vector3:
 		side = ab.cross(Vector3.UP)
 		if side.length() < 1.0:
 			side = ab.cross(Vector3.RIGHT)
-	var way: Vector3 = c + side.normalized() * r * 1.15
+	# Space-big: round a star wide enough to stay outside its mass shadow
+	# (Phenomena.shadow_why), so pulse cruise keeps running on the way round
+	# instead of crawling along the shadow's edge.
+	var ring := 1.3 if str(h.what).contains("star") or str(h.what).contains("sun") else 1.15
+	var way: Vector3 = c + side.normalized() * r * ring
 	# Already inside it: head straight out first.
 	if a.distance_to(c) < r:
-		way = c + (a - c).normalized() * r * 1.15
+		way = c + (a - c).normalized() * r * ring
 	return way
 
 
 ## Cruise (systems.gd): is a world point inside a hazard volume (zones from
 ## hazard_volumes, passed in so callers sample cheaply) or a relativistic
 ## jet, with `margin` to spare? [what, way out (unit)] or [] when clear.
-func cruise_danger_at(p: Vector3, zones: Array, margin := 0.0) -> Array:
+func cruise_danger_at(p: Vector3, zones: Array, margin := 0.0, in_sys := -1) -> Array:
 	for z in zones:
 		var rel: Vector3 = p - z[0]
 		if rel.length() < float(z[1]) + margin:
 			return [z[2], rel.normalized() if rel.length() > 0.1 else Vector3.UP]
 	if phenomena == null:
 		return []
-	var s := system(system_of(p))
+	var s := system(system_of(p) if in_sys < 0 else in_sys)
 	if "jets" in phenomena.effects(s):
 		var local: Vector3 = p - s.offset
 		var d := local.length()
@@ -1948,10 +2304,10 @@ static func tangle_scale(h: Dictionary, local: Vector3) -> float:
 ## null for normal space. In tangled space every ship in the system is
 ## sensed, but each as its hollow's echo count of copies (0 = not at all),
 ## turned about the hollow's echo axis; one of them is the real one.
-func contact_echoes(viewer: Vector3, target: Node):
-	var sys := system_of(viewer)
+func contact_echoes(viewer: Vector3, target: Node, in_sys := -1):
+	var sys := (system_of(viewer) if not Space.STACKED else ship_system(target)) if in_sys < 0 else in_sys
 	var st := system(sys)
-	if not st.has("tangle") or system_of(target.global_position) != sys:
+	if not st.has("tangle") or ship_system(target) != sys:
 		return null
 	var local: Vector3 = target.global_position - st.offset
 	var hi := hollow_at(sys, local)
@@ -1975,7 +2331,7 @@ const DEPART_SPEED := 12.0
 const DEPART_GIVE_UP := 20.0      # seconds lining up before it goes anyway
 
 func depart_helm(s: Node, to: int) -> Array:
-	var here: int = system_of(s.global_position)
+	var here: int = ship_system(s)
 	var gate: Vector3 = jump_point(here, to)
 	var out: Vector3 = gate - system(here).offset
 	out = out.normalized() if out.length() > 1.0 else -s.global_basis.z
@@ -2020,12 +2376,14 @@ func emergency_allowed(ship: Node) -> String:
 		return "Emergency jumps are off in this match"
 	if ship.design.get("base", false):
 		return "Bases cannot jump"
-	var sys := system_of(ship.global_position)
+	var sys := ship_system(ship)
 	if is_lone_hole(sys) or (phenomena != null and phenomena.has_method("jumps_eaten") and phenomena.jumps_eaten(system(sys))):
-		return "Nothing escapes this black hole's pull: no jump can open here"
+		return "This black hole lets nothing out"
 	if system(sys).links.is_empty():
 		return "No jump lanes here"
-	var well := gravity_well(ship.global_position)
+	if emergency_target(ship) < 0:
+		return "Every lane here leads into a lone black hole: no emergency jump"
+	var well := gravity_well(ship.global_position, ship_system(ship))
 	if well != "":
 		return "Too deep in %s's gravity for an emergency jump: get clear of it" % well
 	var t := tethered(ship)
@@ -2036,8 +2394,8 @@ func emergency_allowed(ship: Node) -> String:
 
 ## Gravity wells block emergency jumps: stars and planets only (not asteroid
 ## pockets, so fights near a farm can still end in a jump; vision caution).
-func gravity_well(pos: Vector3) -> String:
-	var sys := system_of(pos)
+func gravity_well(pos: Vector3, in_sys := -1) -> String:
+	var sys := system_of(pos) if in_sys < 0 else in_sys
 	var s := system(sys)
 	if s.has("tangle"):
 		return "folded space"
@@ -2069,13 +2427,20 @@ func tethered(ship: Node) -> String:
 ## point lies most nearly where the nose points (the pilot picks by facing,
 ## as gates are picked by flying to them).
 func emergency_target(ship: Node) -> int:
-	var sys := system_of(ship.global_position)
+	var sys := ship_system(ship)
 	var nose: Vector3 = -ship.global_basis.z
 	var best := -1
 	var best_dot := -INF
 	for to in system(sys).links:
+		if no_entry(to):
+			continue   # never a lone black hole: certain death (vision)
 		var d: float = nose.dot((jump_point(sys, to) - ship.global_position).normalized())
 		if d > best_dot:
 			best_dot = d
 			best = to
 	return best
+
+
+func _exit_tree() -> void:
+	Clarity.view_sys = -1   # back to a test fight / menu: no system filter
+	Clarity.view_far = 0.0

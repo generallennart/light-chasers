@@ -120,7 +120,16 @@ func _draw_goals(vs: Vector2) -> void:
 		_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text, 22, g0.col)
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
-		_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
+		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
+		var there: int = int(g0.get("sys", -1))
+		if there >= 0 and here >= 0 and there != here:
+			# In another system: point to the gate that leads there instead
+			# (its position here means nothing in this system).
+			var path: Array = galaxy.route(here, there)
+			if not path.is_empty():
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [g0.kind.to_upper(), galaxy.system(path[0]).name], g0.col)
+		else:
+			_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
@@ -239,7 +248,7 @@ func _draw_status(vs: Vector2) -> void:
 				if int(t) == team and Clarity.informed:
 					txt = "Your Core is safe in its vault"
 			"dropped":
-				txt = "%s CORE is loose in %s" % [tn, galaxy.system(galaxy.system_of(c.pos)).name]
+				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
 				var cs = arena.ships.get(c.carrier)
 				txt = "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
@@ -252,13 +261,10 @@ func _draw_status(vs: Vector2) -> void:
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
 			txt += "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
 		if txt != "":
-			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
-			y += 18
-	# Inside a meteor field: say so, and what protects you.
-	var ms := _my_ship()
-	if ms and not galaxy.storm_at(ms.global_position).is_empty():
-		_text_l(Vector2(Clarity.under_globe_x, y), "METEOR FIELD: rocks hit you constantly. Shields and point defence take them.", 14, Color("f0c080"))
-		y += 18
+			# A Core line is match news, not a caption: draw it on a dark plate
+			# with a team-colour stripe so it reads over any planet or star.
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
+	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
 	if arena.get("tutorial") and not arena.tutorial.free_play:
@@ -289,7 +295,7 @@ func _draw_status(vs: Vector2) -> void:
 		if charge >= 0.0:
 			hint = "JUMP CHARGING  %.0f s" % charge
 		else:
-			var nj: Array = galaxy.nearest_jump(s.global_position)
+			var nj: Array = galaxy.nearest_jump(s.global_position, galaxy.ship_system(s))
 			if nj[0] >= 0 and nj[1] <= Galaxy.JUMP_RANGE:
 				hint = "SPACE: jump to %s" % galaxy.system(nj[0]).name
 			elif nj[0] >= 0 and nj[1] < 2500.0:
@@ -307,6 +313,20 @@ func _cx(vs: Vector2) -> float:
 func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
 	draw_string(_font, p + Vector2(1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
 	draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+## Core status as a plate: dark backing, team stripe, larger text when the
+## Core is out of a vault. Returns the height used.
+func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
+	var size := 16 if loud else 14
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var h := float(size) + 10.0
+	var top := p.y - float(size) - 2.0
+	draw_rect(Rect2(p.x - 6.0, top, w + 18.0, h), Color(0.02, 0.03, 0.06, 0.78))
+	draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
+	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
+	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
+	return h + 4.0
 
 
 func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
@@ -495,7 +515,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			revealed[int(e[0])] = true
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or galaxy.system_of(s.global_position) != sys_id:
+		if not s.alive or galaxy.ship_system(s) != sys_id:
 			continue
 		var mine: bool = s.team == team
 		if not mine and not (id in contacts) and not revealed.has(id):
@@ -539,9 +559,9 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		# Your own Core always; a stolen Core is visible to everyone.
 		if int(t) != team and c.state == "home":
 			continue
-		if galaxy.system_of(c.pos) != sys_id:
+		if Galaxy.core_system(galaxy, c) != sys_id:
 			continue
-		var p: Vector2 = to_map.call(galaxy.local_of(c.pos))
+		var p: Vector2 = to_map.call((c.pos - galaxy.system(sys_id).offset))
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
 		# At home it sits on the Outpost, whose name is drawn just above:
 		# both pushed right of the parked ships, on backings (audit 2).
@@ -642,7 +662,12 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
 	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 13, Color(0.85, 0.88, 0.95)])
 	if not inf.uncommon.is_empty() or not inf.rare.is_empty():
-		lines.append(["   uncommon %s · rare %s" % [_mat_names(inf.uncommon), _mat_names(inf.rare)], 13, Color(0.75, 0.8, 0.9)])
+		var parts: Array = []   # only the lists that have something (clarity audit: no "rare -")
+		if not inf.uncommon.is_empty():
+			parts.append("uncommon " + _mat_names(inf.uncommon))
+		if not inf.rare.is_empty():
+			parts.append("rare " + _mat_names(inf.rare))
+		lines.append(["   " + " · ".join(parts), 13, Color(0.75, 0.8, 0.9)])
 	lines.append(["Traders: %s" % inf.traders, 12, Color(0.85, 0.88, 0.95)])
 	lines.append(["Pirates: %s" % inf.pirates, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []
@@ -795,7 +820,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var seen := 0
 		for id in arena.ships:
 			var sh = arena.ships[id]
-			if not sh.alive or sh.design.get("base", false) or galaxy.system_of(sh.global_position) != s.id:
+			if not sh.alive or sh.design.get("base", false) or galaxy.ship_system(sh) != s.id:
 				continue
 			if sh.team == team:
 				mine += 1
@@ -810,7 +835,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var c: Dictionary = rules.cores[t]
 		if c.state == "broken" or (int(t) != team and c.state == "home"):
 			continue
-		var p: Vector2 = pos.call(galaxy.system(galaxy.system_of(c.pos)))
+		var p: Vector2 = pos.call(galaxy.system(Galaxy.core_system(galaxy, c)))
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
@@ -892,7 +917,7 @@ func _draw_tangle_beacons(vs: Vector2) -> void:
 	if s == null:
 		return
 	var merged := {}
-	for b in galaxy.tangle_beacons(s.global_position):
+	for b in galaxy.tangle_beacons(s.global_position, galaxy.ship_system(s)):
 		var k := "%d,%d,%d" % [roundi(b[0].x), roundi(b[0].y), roundi(b[0].z)]
 		var nm: String = galaxy.system(b[1]).name
 		if merged.has(k):

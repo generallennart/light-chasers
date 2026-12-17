@@ -81,8 +81,9 @@ func add_scrip(team: int, n: float) -> void:
 
 ## The station a ship is docked at, or -1.
 func docked(ship: Node) -> int:
+	var sys: int = econ.sys_of(ship)
 	for k in stations.size():
-		if ship.global_position.distance_to(stations[k].pos) <= DOCK_RANGE:
+		if Economy.same_sys(sys, int(stations[k].sys)) and ship.global_position.distance_to(stations[k].pos) <= DOCK_RANGE:
 			return k
 	return -1
 
@@ -177,7 +178,7 @@ func bot_trade(base: Node, sell_kind: String, n: float, buy_kind: String) -> flo
 		return 0.0
 	# The nearest Exchange by jumps; each jump on the way costs more of the
 	# load (a longer, riskier haul).
-	var here: int = g.system_of(base.global_position)
+	var here: int = g.ship_system(base)
 	var k := -1
 	var hops := 99
 	for i in stations.size():
@@ -260,7 +261,7 @@ func _step_surveys(delta: float) -> void:
 	for id in econ.arena.ships:
 		var s = econ.arena.ships[id]
 		if s.alive and s.team < 8 and not econ.is_base(s):
-			var sys: int = g.system_of(s.global_position)
+			var sys: int = g.ship_system(s)
 			if not there.has(sys):
 				there[sys] = {}
 			var rate: float = 1.0 if _has_scanner(s) else SURVEY_NO_SCANNER
@@ -317,12 +318,12 @@ func auto_turn_in() -> void:
 
 ## A pirate died: the nearest team ship in range earns bounty progress.
 func on_pirate_killed(p: Node) -> void:
-	var sys: int = econ.arena.galaxy.system_of(p.global_position)
+	var sys: int = econ.arena.galaxy.ship_system(p)
 	var best = null
 	var best_d := BOUNTY_RANGE
 	for id in econ.arena.ships:
 		var s = econ.arena.ships[id]
-		if s.alive and s.team != p.team and s.team < 8 and not econ.is_base(s):
+		if s.alive and s.team != p.team and s.team < 8 and not econ.is_base(s) and Economy.same_sys(sys, econ.sys_of(s)):
 			var d: float = s.global_position.distance_to(p.global_position)
 			if d < best_d:
 				best_d = d

@@ -50,18 +50,22 @@ func _ready() -> void:
 
 # --- Host -----------------------------------------------------------------------------
 
-func spawn(kind: String, n: float, pos: Vector3, vel: Vector3) -> int:
+## sys = the system it floats in (space-local); -1 = read off the position
+## (stage-A fallback for old callers).
+func spawn(kind: String, n: float, pos: Vector3, vel: Vector3, sys := -1) -> int:
 	if not multiplayer.is_server() or n <= 0.001:
 		return 0
+	if sys < 0:
+		sys = econ.sys_at(pos)
 	var id := _next
 	_next += 1
-	_add(id, kind, n, pos, vel)
-	_spawned.rpc(id, kind, n, pos, vel)
+	_add(id, kind, n, pos, vel, sys)
+	_spawned.rpc(id, kind, n, pos, vel, sys)
 	return id
 
 
-func _add(id: int, kind: String, n: float, pos: Vector3, vel: Vector3) -> void:
-	items[id] = {"kind": kind, "n": n, "pos": pos, "vel": vel, "born": econ.time, "by": 0}
+func _add(id: int, kind: String, n: float, pos: Vector3, vel: Vector3, sys := -1) -> void:
+	items[id] = {"kind": kind, "n": n, "pos": pos, "vel": vel, "born": econ.time, "by": 0, "sys": sys}
 	if not _headless:
 		_make_node(id)
 
@@ -108,7 +112,10 @@ func step(delta: float) -> void:
 			continue
 		var best = null
 		var best_d := INF
+		var isys: int = int(it.get("sys", -1))
 		for s in ships:
+			if not Economy.same_sys(isys, econ.sys_of(s)):
+				continue
 			var d: float = s.global_position.distance_to(it.pos) - s.radius
 			if d < EconDefs.COLLECT_RANGE and d < best_d and pulling.get(s.ship_id, 0) < _beams_of(s):
 				best_d = d
@@ -134,7 +141,7 @@ func step(delta: float) -> void:
 			it.vel *= pow(0.9, delta)
 			# Hull scoop: a ship with no collector touching a pickup slowly.
 			for s in ships:
-				if _beams_of(s) == 0 and s.global_position.distance_to(it.pos) < s.radius * 0.85 \
+				if _beams_of(s) == 0 and Economy.same_sys(isys, econ.sys_of(s)) and s.global_position.distance_to(it.pos) < s.radius * 0.85 \
 						and (s.velocity - it.vel).length() < EconDefs.SCOOP_SPEED:
 					if _try_store(s, id):
 						break
@@ -174,14 +181,14 @@ func _try_store(s: Node, id: int) -> bool:
 func send_state(peer: int) -> void:
 	for id in items:
 		var it: Dictionary = items[id]
-		_spawned.rpc_id(peer, id, it.kind, it.n, it.pos, it.vel)
+		_spawned.rpc_id(peer, id, it.kind, it.n, it.pos, it.vel, int(it.get("sys", -1)))
 
 
 # --- Network (clients) -----------------------------------------------------------------
 
 @rpc("authority", "call_remote", "reliable")
-func _spawned(id: int, kind: String, n: float, pos: Vector3, vel: Vector3) -> void:
-	_add(id, kind, n, pos, vel)
+func _spawned(id: int, kind: String, n: float, pos: Vector3, vel: Vector3, sys := -1) -> void:
+	_add(id, kind, n, pos, vel, sys)
 
 
 @rpc("authority", "call_remote", "reliable")

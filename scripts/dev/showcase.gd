@@ -95,7 +95,7 @@ func _run() -> void:
 	if gx == null:
 		print("[sc] no galaxy")
 		return
-	var s: Dictionary = gx.system(gx.system_of(me_ship.global_position))
+	var s: Dictionary = gx.system(gx.ship_system(me_ship))
 	var hs: Array = gx.phenomena.holes(s)
 	if hs.is_empty():
 		print("[sc] no hole here: ", s.type)

@@ -19,7 +19,7 @@ func _ready() -> void:
 
 
 func _spawn(design: String, pos: Vector3, team := 1) -> Node:
-	var id: int = arena.spawn_ship_at(team, design, DesignLib.get_design(design), pos, 0.0)
+	var id: int = arena.spawn_ship_at(team, design, DesignLib.get_design(design), pos, 0.0, int(_sys.get("id", -1)))
 	for k in 40:
 		await get_tree().physics_frame
 		if arena.ships.has(id):
@@ -27,7 +27,7 @@ func _spawn(design: String, pos: Vector3, team := 1) -> Node:
 	return arena.ships.get(id)
 
 
-func _hold(s: Node, at: Vector3, look: Vector3) -> void:
+func _hold(s, at: Vector3, look: Vector3) -> void:
 	if s == null or not is_instance_valid(s):
 		return
 	s.global_position = at
@@ -35,8 +35,10 @@ func _hold(s: Node, at: Vector3, look: Vector3) -> void:
 	s.look_at(look, Vector3.UP)
 
 
-func _shot(name: String, from: Vector3, at: Vector3, keep: Array) -> void:
-	for k in 30:
+func _shot(name: String, from: Vector3, at: Vector3, keep: Array, frames := 30) -> void:
+	if OS.has_environment("SHOT_FRAMES"):
+		frames = int(OS.get_environment("SHOT_FRAMES"))   # hold longer (labels that fade in)
+	for k in frames:
 		for e in keep:
 			_hold(e[0], e[1], e[2])
 		_cam.global_position = from
@@ -77,6 +79,7 @@ func _run() -> void:
 	var st: Dictionary = galaxy.phenomena.stars(sy)[0][1] if not galaxy.phenomena.stars(sy).is_empty() else {"r": 1000.0, "kill": 1200.0, "heat": 2400.0}
 	var c: Vector3 = sy.offset
 	_sys = sy
+	galaxy.set_meta("view_sys", int(sy.id))   # stacked space: draw this system
 	print("SCALE SHOTS scale %.1f system %s (%s) r %d m, kill %d m, heat %d m, radius %d km" % [Space.BODY, sy.name, sy.type, int(st.r), int(st.kill), int(st.heat), int(sy.radius / 1000.0)])
 	_cam = Camera3D.new()
 	_cam.far = Space.FAR
@@ -84,6 +87,7 @@ func _run() -> void:
 	_cam.fov = 70.0
 	arena.add_child(_cam)
 	_cam.current = true
+	Clarity.shot_cam = _cam
 	for n in get_tree().get_nodes_in_group("hud"):
 		if n is CanvasItem:
 			n.visible = false
@@ -101,6 +105,22 @@ func _run() -> void:
 			get_tree().quit(0)
 			return
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--cruise-watch="):
+			await _cruise_watch(a, p1, c, sy, float(arg.trim_prefix("--cruise-watch=")))
+			get_tree().quit(0)
+			return
+		if arg.begins_with("--edge-clip="):
+			# Fly out to the system edge in your own seat (HUD on): warning past
+			# 1.3 radii, outward cruise stops past 1.6. Prints the cruise ramp.
+			await _edge_clip(sy, float(arg.trim_prefix("--edge-clip=")))
+			get_tree().quit(0)
+			return
+		if arg.begins_with("--belt-clip="):
+			# --belt-clip=cross[:SECS] or crash[:SECS] (vision: solid belts).
+			var parts: PackedStringArray = arg.trim_prefix("--belt-clip=").split(":")
+			await _belt_clip(a, sy, parts[0], float(parts[1]) if parts.size() > 1 else 40.0)
+			get_tree().quit(0)
+			return
 		if arg.begins_with("--prom-watch="):
 			await _prom_watch(a, p1, inward, c, sy, st, float(arg.trim_prefix("--prom-watch=")))
 			get_tree().quit(0)
@@ -117,15 +137,207 @@ func _run() -> void:
 		get_tree().quit(0)
 		return
 	await _shot("gate", p1 - inward * 70.0 + Vector3(0, 18, 0), c, [[a, p1, c]])
-	# 2. A Corvette beside the star: just outside the heat band.
+	# 1b. From the arrival point toward the biggest cloud or meteor field in
+	# view (vision: fields read as large regions from arrival).
+	var best_at := Vector3.ZERO
+	var best_k := 0.0
+	var best_name := ""
+	var best_f: Dictionary = {}
+	for f in sy.features:
+		if not (str(f.kind).begins_with("nebula_") or f.kind in ["dust", "radiation", "ion_storm"]):
+			continue
+		var only_kind := ""
+		for ag in OS.get_cmdline_user_args():
+			if ag.begins_with("--scale-cloud-kind="):
+				only_kind = ag.trim_prefix("--scale-cloud-kind=")
+		if only_kind != "" and str(f.kind) != only_kind:
+			continue
+		var fp: Vector3 = c + GalaxyGen.feature_pos(f, galaxy.phenomena.clock())
+		var k := float(f.radius) / maxf(p1.distance_to(fp), 1.0)
+		if k > best_k:
+			best_k = k
+			best_at = fp
+			best_name = str(f.kind)
+			best_f = f
+	for stm in sy.get("storms", []):
+		if Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--scale-cloud-kind=")):
+			break
+		var sp: Vector3 = c + (stm.pos as Vector3)
+		var k2 := float(stm.radius) / maxf(p1.distance_to(sp), 1.0)
+		if k2 > best_k:
+			best_k = k2
+			best_at = sp
+			best_name = "meteor field"
+	if best_k <= 0.0 and Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--scale-cloud-kind=")):
+		print("SCALE SHOTS no such cloud here")
+		get_tree().quit(0)
+		return
+	if best_k > 0.0:
+		print("SCALE SHOTS clouds: %s at %d km, %.0f deg across" % [best_name, int(p1.distance_to(best_at) / 1000.0), rad_to_deg(2.0 * atan(best_k))])
+		var args := OS.get_cmdline_user_args()
+		if "--scale-cloud-debug" in args and not best_f.is_empty():
+			# Vision: is the edge honest? The effect boundary as rims.
+			var rn := PhenomenaArt.debug_effect_rims(best_f)
+			arena.add_child(rn)
+			rn.global_position = best_at
+		var look2: Vector3 = best_at.lerp(c, 0.25)
+		var aside: Vector3 = (look2 - p1).normalized().cross(Vector3.UP).normalized()
+		await _shot("clouds", p1 - inward * 70.0 + Vector3(0, 18, 0), look2, [[a, p1 + aside * 60.0 - Vector3(0, 25, 0), look2]])
+		# And from 2.5 cloud radii out, to see the region itself.
+		var rr: float = best_k * p1.distance_to(best_at)
+		var from2: Vector3 = best_at + (p1 - best_at).normalized() * rr * 2.5 + Vector3(0, rr * 0.3, 0)
+		await _shot("cloud_near", from2, best_at, [[a, from2 + aside * 60.0 - Vector3(0, 25, 0), best_at]])
+		for arg2 in args:
+			if arg2.begins_with("--scale-cloud-cruise=") and not best_f.is_empty():
+				await _cloud_cruise(a, best_at, rr, float(arg2.trim_prefix("--scale-cloud-cruise=")))
+				get_tree().quit(0)
+				return
+		if "--scale-cloud-inside" in args and not best_f.is_empty():
+			await _cloud_inside(a, best_f, best_at, p1)
+			get_tree().quit(0)
+			return
+	# 1c. An asteroid belt, if the system has one: from above its near edge,
+	# looking along the band.
+	for f in sy.features:
+		if f.kind != "belt":
+			continue
+		var dirb: Vector3 = Vector3(p1.x - c.x, 0, p1.z - c.z).normalized()
+		var on: Vector3 = c + dirb * float(f.mid)
+		var tang: Vector3 = dirb.cross(Vector3.UP).normalized()
+		print("SCALE SHOTS belt: mid %d km, width %d km" % [int(float(f.mid) / 1000.0), int(float(f.width) / 1000.0)])
+		await _shot("belt", on - tang * float(f.width) * 1.2 + Vector3(0, float(f.width) * 0.35, 0) + dirb * float(f.width) * 0.8, on + tang * float(f.width) * 2.0, [[a, on - tang * float(f.width) * 1.2 + Vector3(0, float(f.width) * 0.35 - 30.0, 0) + dirb * float(f.width) * 0.8 + tang * 120.0, on]])
+		# Up close (vision r5): just outside the band, then inside it.
+		var wb := float(f.width)
+		var bs := on + dirb * wb * 0.25 + Vector3(0, 1100.0, 0)
+		await _shot("belt_beside", bs, bs + tang * 3000.0 - dirb * 600.0 - Vector3(0, 1500, 0), [[a, bs + tang * 90.0 + Vector3(0, -25, 0), bs + tang * 3000.0]])
+		var bi := on + Vector3(0, 60.0, 0)
+		await _shot("belt_inside", bi, bi + tang * 3000.0, [[a, bi + tang * 110.0 + Vector3(0, -20, 0), bi + tang * 3000.0]])
+		if "--scale-belt-perf" in OS.get_cmdline_user_args():
+			await _belt_perf(a, bi, tang, dirb)
+		break
+	# 2. Parked beside the nearest world (vision: the star at most a quarter
+	# of the screen from any place a player parks), the ship off the sight line.
 	var side := Vector3(1, 0, 0.3).normalized()
+	var near_pl: Array = []
+	for pl in sy.planets:
+		if near_pl.is_empty() or (pl[0] as Vector3).length() < (near_pl[0] as Vector3).length():
+			near_pl = pl
 	var p2: Vector3 = c + side * (float(st.heat) + 600.0)
-	await _shot("beside", p2 + side * 90.0 + Vector3(0, 25, 0) + side.cross(Vector3.UP) * 40.0, c, [[a, p2, p2 + side.cross(Vector3.UP) * 100.0]])
+	if not near_pl.is_empty():
+		var pp: Vector3 = c + GalaxyGen.planet_pos(near_pl, galaxy.phenomena.clock())
+		var out: Vector3 = (pp - c).normalized()
+		var tang: Vector3 = out.cross(Vector3.UP).normalized()
+		p2 = pp + tang * (float(near_pl[1]) * 1.5 + 600.0)
+		print("SCALE SHOTS beside: world r %d m at %d km, star %.1f deg tall" % [int(near_pl[1]), int(pp.distance_to(c) / 1000.0), rad_to_deg(2.0 * atan(float(st.r) / p2.distance_to(c)))])
+	var to_c: Vector3 = (c - p2).normalized()
+	var off: Vector3 = to_c.cross(Vector3.UP).normalized()
+	await _shot("beside", p2 - to_c * 90.0 + Vector3(0, 25, 0), c, [[a, p2 + off * 70.0 - Vector3(0, 20, 0), p2 + off * 70.0 + to_c * 100.0]])
 	# 3. A duel with the star behind: two ships 400 m apart, camera behind one.
 	var p3: Vector3 = c + side * (float(st.heat) * 1.8 + 2000.0)
 	var b := await _spawn("Lancer", p3 - side * 400.0, 2)
 	await _shot("duel", p3 + side * 110.0 + Vector3(0, 30, 0), c, [[a, p3, c], [b, p3 - side * 400.0, p3]])
 	get_tree().quit(0)
+
+
+## A cruise into and out of a cloud (vision r3: the way in must not flash):
+## camera and own ship fly a straight line through the cloud's centre at
+## SPEED from 3 radii out to 3 radii past it. Record with --write-movie and
+## run tools/flash_check.py on the result.
+func _cloud_cruise(a: Node, at: Vector3, r: float, speed: float) -> void:
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = true
+	var dir := Vector3(1, -0.12, 0.35).normalized()
+	var start: Vector3 = at - dir * r * 3.0 + Vector3(0, r * 0.08, 0)
+	var length: float = r * 6.0
+	var secs: float = length / maxf(speed, 1.0)
+	print("SCALE SHOTS cloud cruise: r %d m, %.1f s at %d m/s" % [int(r), secs, int(speed)])
+	var fps: float = float(Engine.physics_ticks_per_second)
+	var frames := int(secs * 30.0)
+	for k in frames:
+		var p: Vector3 = start + dir * speed * (float(k) / 30.0)
+		_hold(a, p + dir * 90.0, p + dir * 1000.0)
+		_cam.global_position = p - Vector3(0, -12.0, 0)
+		_cam.look_at(p + dir * 1000.0, Vector3.UP)
+		await get_tree().process_frame
+
+
+## Inside a cloud (vision r2): at the edge looking in, and deep inside with
+## two other ships at 400 m and 800 m ahead, HUD on.
+func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = true
+	var l0: Dictionary = CloudShape.lobes(f)[0]
+	var lc: Vector3 = at + (l0.c as Vector3)
+	var dd: Vector3 = p1 - lc
+	dd.y = 0.0
+	dd = dd.normalized()
+	var e: float = 1.0 / ((l0.inv as Basis) * dd).length()
+	var edge: Vector3 = lc + dd * e * 0.95
+	print("SCALE SHOTS inside: %s, main lobe reach %d m toward the gate" % [str(f.kind), int(e)])
+	await _shot("inside_edge", edge + dd * 140.0 + Vector3(0, 30, 0), lc, [[a, edge, lc]])
+	var fwd: Vector3 = -dd
+	var side: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var q: Vector3 = lc + dd * e * 0.25
+	var b1 := await _spawn("Lancer", q + fwd * 400.0, 2)
+	var b2 := await _spawn("Lancer", q + fwd * 800.0 + side * 80.0, 2)
+	var b0 := await _spawn("Lancer", q + fwd * 140.0 - side * 70.0, 2)
+	var keep := [[a, q, q + fwd * 1000.0], [b0, q + fwd * 140.0 - side * 70.0, q], [b1, q + fwd * 400.0, q], [b2, q + fwd * 800.0 + side * 80.0, q]]
+	await _shot("inside_deep", q - fwd * 60.0 + Vector3(0, 15, 0), q + fwd * 600.0, keep)
+	# Deep inside: the game's own pilot camera and HUD (marks project from
+	# it), so your own ship sits there instead of the spare Lancer.
+	var ctl = arena.get_node_or_null("Controller")
+	var own = arena.ships.get(int(ctl.my().get("ship", 0))) if ctl else null
+	if own:
+		keep[0] = [own, q, q + fwd * 1000.0]
+		# Brought here from its spawn system: it lives in this system now
+		# (else clarity's sight rule hides it as "another system").
+		if "system" in own:
+			own.system = int(_sys.get("id", -1))
+		a.global_position = q - side * 300.0
+		_cam.current = false
+		Clarity.shot_cam = null
+	await _shot("inside_hud", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep)
+	# The 400 m ship drifts out past the murk: its mark fades with a note.
+	keep[2] = [b1, q + fwd * 720.0 - side * 60.0, q]
+	Clarity.lost_fade = 6.0   # xvfb runs ~1 fps: hold the fade long enough to catch it
+	await _shot("inside_lost", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep, 2)
+	Clarity.lost_fade = 1.6
+
+
+## Belt perf (variety's gate): 8 ships in the band, frame time with the
+## boulders and gravel drawn vs hidden (llvmpipe: ratios only). Run with
+## --quality=0 for Low.
+func _belt_perf(a: Node, bi: Vector3, tang: Vector3, dirb: Vector3) -> void:
+	var keep := [[a, bi + tang * 110.0 + Vector3(0, -20, 0), bi + tang * 3000.0]]
+	for k in 7:
+		var p := bi + tang * (250.0 + 180.0 * k) + dirb * (k % 3 - 1) * 120.0 + Vector3(0, (k % 2) * 40.0 - 20.0, 0)
+		var sh := await _spawn("Lancer", p, 1 + k % 2)
+		keep.append([sh, p, p + tang * 1000.0])
+	var art: Array = get_tree().root.find_children("BeltBoulders", "", true, false) + get_tree().root.find_children("BeltRocks", "", true, false)
+	for mode in ["on", "off", "on"]:
+		for n in art:
+			(n as Node3D).visible = mode == "on"
+		var t0 := 0
+		var frames := 0
+		for f in 90:
+			for e in keep:
+				_hold(e[0], e[1], e[2])
+			_cam.global_position = bi - tang * 60.0 + Vector3(0, 15, 0)
+			_cam.look_at(bi + tang * 2000.0, Vector3.UP)
+			await get_tree().process_frame
+			if f == 30:
+				t0 = Time.get_ticks_usec()
+			if f >= 30:
+				frames += 1
+		var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / frames
+		var inst := 0
+		for n in art:
+			if n is BeltBoulders:
+				for c in n.get_children():
+					inst += (c as MultiMeshInstance3D).multimesh.instance_count
+		print("SCALE BELT PERF quality %d, belt art %s: %.1f ms/frame (%d boulders drawn, BeltField.near %.2f ms avg)" % [Quality.level, mode, ms, inst, float(BeltField.prof_us) / 1000.0 / maxf(1.0, BeltField.prof_n)])
 
 
 ## Motion clip (vision: scale is felt in motion): the Lancer flies from the
@@ -255,6 +467,31 @@ func _prom_watch(a: Node, p1: Vector3, inward: Vector3, c: Vector3, sy: Dictiona
 		_cam.look_at(c, Vector3.UP)
 		await get_tree().process_frame
 	print("PROM WATCH done, planet orbit %d km from the star" % int(best_d / 1000.0))
+
+
+## Space-big cruise clip (vision): a Lancer flown like a bot from the arrival
+## point toward the farthest world, chase camera behind it, SECS of match time.
+func _cruise_watch(a: Node, p1: Vector3, c: Vector3, sy: Dictionary, secs: float) -> void:
+	var ph = arena.galaxy.phenomena
+	var far: Array = []
+	var far_d := -1.0
+	for pl in sy.planets:
+		var d: float = (pl[0] as Vector3).length()
+		if d > far_d:
+			far_d = d
+			far = pl
+	var goal: Vector3 = c + (GalaxyGen.planet_pos(far, ph.clock()) if not far.is_empty() else Vector3(0, 0, -20000))
+	a.set_meta("steer_to", goal)
+	var t0: float = ph.clock()
+	var nt := 0.0
+	while ph.clock() - t0 < secs and is_instance_valid(a):
+		var back: Vector3 = a.global_basis.z
+		_cam.global_position = a.global_position + back * 90.0 + Vector3(0, 22, 0)
+		_cam.look_at(a.global_position - back * 400.0, Vector3.UP)
+		if ph.clock() - t0 > nt:
+			nt += 5.0
+			print("CRUISE WATCH t %.0f speed %.0f m/s, %.1f km to go" % [ph.clock() - t0, a.velocity.length(), a.global_position.distance_to(goal) / 1000.0])
+		await get_tree().process_frame
 
 
 ## Clarity still: a ship parked 250 m off a live prominence loop, HUD on, so
@@ -387,3 +624,124 @@ func _arrive_shot(galaxy) -> void:
 		if a:
 			a.queue_free()
 		k += 1
+
+
+## Solid belt clips: "cross" = a cruise across the band (plain cruise inside,
+## steering round boulders); "crash" = hand flight at 35 m/s into a boulder.
+func _belt_clip(a: Node, sy: Dictionary, kind: String, secs: float) -> void:
+	var g = arena.galaxy
+	var bf: BeltField = g.belts
+	var fl: Array = sy.features.filter(func(x): return x.kind == "belt")
+	if bf == null or fl.is_empty():
+		print("SCALE BELT no belt in %s" % sy.name)
+		return
+	var f: Dictionary = fl[0]
+	var off: Vector3 = sy.offset
+	var target: Array = []
+	for k in 90:
+		var ang := TAU * k / 90.0
+		for b in bf.near(sy.id, Vector3(cos(ang), 0, sin(ang)) * float(f.mid), 1500.0):
+			if float(b[1]) >= 18.0 and bf.near(sy.id, b[0], 350.0).size() == 1:
+				target = b
+				break
+		if not target.is_empty():
+			break
+	var tp: Vector3 = target[0] if not target.is_empty() else Vector3(float(f.mid), 0, 0)
+	var ph = g.phenomena
+	var t0: float = ph.clock()
+	if kind == "cross":
+		var ang := atan2(tp.z, tp.x) + 0.4
+		var rad := Vector3(cos(ang), 0, sin(ang))
+		var start: Vector3 = off + rad * (float(f.inner) - 3000.0)
+		var goal: Vector3 = off + rad * (float(f.radius) + 3000.0)
+		_hold(a, start, goal)
+		a.set_meta("steer_to", goal)
+		var nt := 0.0
+		while ph.clock() - t0 < secs and is_instance_valid(a):
+			var back: Vector3 = a.global_basis.z
+			_cam.global_position = a.global_position + back * 90.0 + Vector3(0, 22, 0)
+			_cam.look_at(a.global_position - back * 400.0, Vector3.UP)
+			if ph.clock() - t0 > nt:
+				nt += 2.0
+				print("SCALE BELT cross t %.0f speed %.0f m/s in band %s note '%s' parts %d" % [ph.clock() - t0, a.velocity.length(), str(bf.in_band(sy.id, a.global_position - off)), a.jump_note, a.modules_alive() if a.has_method("modules_alive") else -1])
+			await get_tree().process_frame
+	else:
+		var bp: Vector3 = off + tp
+		var br: float = target[1] if not target.is_empty() else 20.0
+		var dir := Vector3(1, 0, 0.3).normalized()
+		_hold(a, bp - dir * (br + 260.0), bp)
+		a.set_meta("coast", true)
+		var hit := false
+		var side := dir.cross(Vector3.UP).normalized()
+		while ph.clock() - t0 < secs and is_instance_valid(a):
+			if not hit:
+				a.velocity = dir * 35.0
+				if a.global_position.distance_to(bp) < br + a.radius * 0.75:
+					hit = true
+					print("SCALE BELT crash at t %.1f into a %.0f m boulder" % [ph.clock() - t0, br])
+			var mid: Vector3 = a.global_position.lerp(bp, 0.5)
+			_cam.global_position = mid + side * 170.0 + Vector3(0, 45, 0)
+			_cam.look_at(mid, Vector3.UP)
+			await get_tree().process_frame
+
+
+func _key(k: Key, on: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	e.pressed = on
+	Input.parse_input_event(e)
+
+
+func _edge_clip(sy: Dictionary, secs: float) -> void:
+	var g = arena.galaxy
+	var ctl = arena.get_node_or_null("Controller")
+	var own = arena.ships.get(int(ctl.my().get("ship", 0))) if ctl else null
+	if own == null:
+		print("SCALE EDGE no own ship (run without --spectate)")
+		return
+	var R: float = GalaxyGen.radius_of(sy)
+	var dir := Vector3(0.6, 0, -0.8).normalized()
+	if "system" in own:
+		own.system = int(sy.id)
+	g.set_meta("view_sys", int(sy.id))
+	var start: Vector3 = sy.offset + dir * R * float(OS.get_environment("EDGE_START") if OS.has_environment("EDGE_START") else "1.15")
+	own.global_position = start
+	own.velocity = Vector3.ZERO
+	own.look_at(start + dir * 1000.0, Vector3.UP)
+	_cam.current = false
+	Clarity.shot_cam = null
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = true
+	await get_tree().create_timer(1.0).timeout
+	_key(KEY_W, true)
+	await get_tree().create_timer(0.5).timeout
+	_key(Keybinds.key("cruise"), true)
+	var ph = g.phenomena
+	var t0: float = ph.clock()
+	var nt := 0.0
+	# EDGE_SHOT=prefix saves stills as the ship passes these radii (clarity).
+	var shot_pre := OS.get_environment("EDGE_SHOT")
+	var shot_at := [1.25, 1.35, 1.6, 1.75]
+	var shot_t := -1.0
+	while ph.clock() - t0 < secs and is_instance_valid(own):
+		if shot_pre != "" and not shot_at.is_empty():
+			var kk: float = (own.global_position - sy.offset).length() / R
+			if kk >= float(shot_at[0]) and shot_t < 0.0:
+				shot_t = 0.0
+			if shot_t >= 0.0:
+				shot_t += 1.0
+				if shot_t > 8.0:
+					var img := get_viewport().get_texture().get_image()
+					img.save_png("%s_edge%.2f.png" % [shot_pre, float(shot_at[0])])
+					print("SCALE EDGE still %.2f at %.2f" % [float(shot_at[0]), kk])
+					shot_at.pop_front()
+					shot_t = -1.0
+		if ph.clock() - t0 > nt:
+			nt += 2.0
+			var k: float = (own.global_position - sy.offset).length() / R
+			print("SCALE EDGE t %.0f speed %.0f m/s mult %.0f at %.2f radii cruise %s note '%s'" % [ph.clock() - t0, own.velocity.length(), g.cruise_mult(own) if own.cruise else 0.0, k, str(own.cruise), own.jump_note])
+		await get_tree().process_frame
+	_key(Keybinds.key("cruise"), false)
+	_key(KEY_W, false)

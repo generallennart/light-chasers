@@ -229,6 +229,8 @@ func _update_arcs() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if s.shield_mods.is_empty():
 			continue
 		var list: Array = _arcs.get(id, [])

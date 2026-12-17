@@ -51,7 +51,7 @@ func _ready() -> void:
 		var g = get_parent().get("galaxy")
 		if g and ship != null:
 			if _tunnel.has_method("echo_scenery"):
-				_tunnel.echo_scenery(g.worm_scenery(ship.global_position))
+				_tunnel.echo_scenery(g.worm_scenery(ship.global_position, g.ship_system(ship)))
 			if _tunnel.has_method("hide_while_inside"):
 				_tunnel.hide_while_inside(g.worm_mouths())
 		for l in get_tree().root.find_children("*", "Label3D", true, false):
@@ -85,7 +85,7 @@ func _process(delta: float) -> void:
 			_swapped = true
 			var g = get_parent().get("galaxy")
 			if g:
-				_tunnel.echo_scenery(g.worm_scenery(ship.global_position))
+				_tunnel.echo_scenery(g.worm_scenery(ship.global_position, g.ship_system(ship)))
 	if hold < 0.0 and _t >= dur:
 		_finish()
 
