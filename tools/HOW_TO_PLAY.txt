@@ -14,6 +14,18 @@ NEW IN v0.16 (flight and keys)
   (tap at a jump point; hold anywhere = emergency jump).
   On foot: SPACE climbs a ladder up, C climbs down, F mans a station.
   All of them can be changed in the key settings.
+- Esc opens the game menu: Resume, Settings (graphics, camera shake on/off,
+  sound volumes, keys) and Leave match. A loading screen with tips covers
+  the start of a match.
+- Solar systems are much bigger, with solid asteroid belts (cruise slows
+  inside them), larger nebulas and a clear system edge.
+- The Core is never destroyed by space itself: stars, black holes and other
+  hazards push it clear, and a devouring black hole pushes it out to the
+  nearest system. Hiding it aboard a ship that survives near a sun is allowed.
+- New looks and sounds: solar prominences, meteor fields, the wormhole fold,
+  cruise and jump sounds.
+- Galaxy Match card: "System types (test)" lets you pick which system types
+  a test galaxy uses.
 
 NEW IN v0.15
 - Space is to scale: stars and black holes are now at least 10x bigger than
