@@ -73,6 +73,16 @@ func _want(name: String) -> bool:
 	return only == "" or name in only.split(",")
 
 
+## CPU time this process has used, ms (Linux /proc; 0 elsewhere). Godot's own
+## clocks are wall time, which counts what the host steals.
+func _cpu_ms() -> float:
+	var fa := FileAccess.open("/proc/self/stat", FileAccess.READ)   # size 0 file: read a line, not by length
+	var st := fa.get_line() if fa else ""
+	if st == "":
+		return 0.0
+	var f := st.substr(st.rfind(")") + 2).split(" ")
+	return (float(f[11]) + float(f[12])) * 10.0   # clock ticks of 10 ms (CLK_TCK 100)
+
 func _check(name: String, ok: bool, detail: String) -> void:
 	total += 1
 	if ok:
@@ -1546,7 +1556,9 @@ func _belt_checks(sy: Dictionary) -> void:
 	var ms := []
 	var d_on := BeltField.density
 	var own_ms: Array = []
-	for dens in [d_on, 0.0, 0.0, d_on]:   # ABBA: cancels drift over the runs
+	var cpu: Array = []
+	var order := [d_on, 0.0, 0.0, d_on, 0.0, d_on, d_on, 0.0]   # ABBA BAAB: cancels drift; 4 runs a side (one ABBA swung +-4 ms on noise alone)
+	for dens in order:
 		var keep_d := BeltField.density
 		BeltField.density = dens
 		bf._cells.clear(); bf._n_cells = 0; bf._memo.clear()
@@ -1580,6 +1592,7 @@ func _belt_checks(sy: Dictionary) -> void:
 		BeltField.prof_n = 0; BeltField.prof_us = 0; BeltField.prof_cells = 0
 		var frames_ms: Array = []
 		var cnt := 0
+		var cpu0 := _cpu_ms()
 		var t6: float = arena.match_rules.clock
 		while arena.match_rules.clock - t6 < 10.0:
 			if cnt % 4 == 0:
@@ -1593,6 +1606,7 @@ func _belt_checks(sy: Dictionary) -> void:
 			cnt += 1
 		frames_ms.sort()
 		ms.append(frames_ms[frames_ms.size() / 2])   # median wall time of a tick (spikes from the cloud host left out)
+		cpu.append((_cpu_ms() - cpu0) / maxf(cnt, 1))   # CPU this process used per tick: blind to time the host took away
 		own_ms.append(BeltField.prof_us / 1000.0 / maxf(cnt, 1))
 		print("  belt cost run density %.0f: near() %d calls %.1f ms total, %d cells made, rock hits %d, frames %d" % [dens, BeltField.prof_n, BeltField.prof_us / 1000.0, BeltField.prof_cells, arena.sim_rock_hits, cnt])
 		BeltField.prof_n = 0; BeltField.prof_us = 0; BeltField.prof_cells = 0
@@ -1609,15 +1623,48 @@ func _belt_checks(sy: Dictionary) -> void:
 	for k in 128:
 		var a := atan2(tp.z, tp.x) + rng7.randf_range(-0.03, 0.03)
 		pts.append(sy.offset + Vector3(cos(a), 0, sin(a)) * (mid + rng7.randf_range(-0.3, 0.3) * w) + Vector3(0, rng7.randf_range(-400, 400), 0))
-	var us0 := Time.get_ticks_usec()
-	for fr in 100:
-		for k in pts.size():
-			pts[k] += Vector3(1, 0, 0.5) * (60.0 if k < 8 else 600.0) / 20.0
-			arena.rocks_near(pts[k], sy.id)
-	var look_ms := (Time.get_ticks_usec() - us0) / 1000.0 / 100.0
-	print("  belt lookups: %.2f ms per tick for 128 askers (rocks_near incl. grid + bodies)" % look_ms)
-	var off_ms: float = (ms[1] + ms[2]) * 0.5
-	var on_ms: float = (ms[0] + ms[3]) * 0.5
-	var own: float = (own_ms[0] + own_ms[3]) * 0.5
-	_check("belt_cost", own < 1.0 and on_ms - off_ms < 2.0, "8 ships at 60 m/s in the band + shots, median tick (runs on/off/off/on %s): %.2f ms without boulders, %.2f ms with (extra %.2f ms); boulder lookups themselves %.2f ms per tick (gate: lookups < 1.0, tick < +2.0)" % [str(ms.map(func(x): return snappedf(x, 0.1))), off_ms, on_ms, on_ms - off_ms, own])
+	# Same askers with and without boulders, ABBA x3; the fastest of each side
+	# (time the host steals only ever adds). This is everything boulders add
+	# to the lookups that bounce, shots, pods and steering make.
+	var look := {}
+	var base_pts := pts.duplicate()
+	for dens in [d_on, 0.0, 0.0, d_on, d_on, 0.0, 0.0, d_on, d_on, 0.0, 0.0, d_on]:
+		BeltField.density = dens
+		bf._cells.clear(); bf._n_cells = 0; bf._memo.clear()
+		pts = base_pts.duplicate()
+		var us0 := Time.get_ticks_usec()
+		for fr in 100:
+			for k in pts.size():
+				pts[k] += Vector3(1, 0, 0.5) * (60.0 if k < 8 else 600.0) / 20.0
+				arena.rocks_near(pts[k], sy.id)
+		var lm := (Time.get_ticks_usec() - us0) / 1000.0 / 100.0
+		look[dens > 0.0] = minf(float(look.get(dens > 0.0, 1e9)), lm)
+	BeltField.density = d_on
+	bf._cells.clear(); bf._n_cells = 0; bf._memo.clear()
+	var look_extra: float = float(look[true]) - float(look[false])
+	print("  belt lookups, 128 askers (8 ships + 120 shots): %.2f ms per tick with boulders, %.2f without (extra %.2f)" % [look[true], look[false], look_extra])
+	var on_l: Array = []
+	var off_l: Array = []
+	var on_w := 0.0
+	var off_w := 0.0
+	var own := 0.0
+	for k in order.size():
+		if float(order[k]) > 0.0:
+			on_l.append(cpu[k])
+			on_w += float(ms[k]) / 4.0
+			own += float(own_ms[k]) / 4.0
+		else:
+			off_l.append(cpu[k])
+			off_w += float(ms[k]) / 4.0
+	var on_ms: float = on_l.reduce(func(a, b): return a + b, 0.0) / on_l.size()
+	var off_ms: float = off_l.reduce(func(a, b): return a + b, 0.0) / off_l.size()
+	var noise := maxf(on_l.max() - on_l.min(), off_l.max() - off_l.min())
+	# Gate on CPU time per tick (/proc/self/stat): wall-clock ticks on the
+	# cloud box swing up to 22 ms between runs of the same setting (10x10 runs, 2026-12-17).
+	# Whole-tick A/B is a sanity bound only: the rest of the match (economy,
+	# NPCs, shots) swings 8-30 ms per tick between runs of the SAME setting
+	# (23 runs, 2026-12-17), in wall and CPU time alike. The gate is the
+	# direct measure: boulder work in the game's own lookups.
+	var tick_ok: bool = on_ms - off_ms < maxf(2.0, noise)
+	_check("belt_cost", own < 1.0 and look_extra < 1.0 and tick_ok, "boulder work per tick: %.2f ms inside the belt for 8 ships at 60 m/s + shots, %.2f ms extra in rocks_near for 128 askers (gate both < 1.0). Whole tick, 8 runs on/off %s, CPU: %.2f ms without, %.2f with (extra %.2f; runs of one setting differ by up to %.2f, so it must stay under max(2.0, that)) [wall %.1f / %.1f]" % [own, look_extra, str(order.map(func(x): return 1 if float(x) > 0.0 else 0)), off_ms, on_ms, on_ms - off_ms, noise, off_w, on_w])
 
