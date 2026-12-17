@@ -107,9 +107,24 @@ def laptop(m, sub_cut=0.55, presence=0.6):
     mid = signal.sosfiltfilt(signal.butter(2, [900, 4000], 'bp', fs=SR, output='sos'), m)
     return m - sub_cut * lo + presence * mid
 
+def limit(m, ceiling, release=0.08):
+    """Peak limiter: 2 ms look-ahead hold, smooth release. Brings a quiet take up without clipping its transient."""
+    h = int(0.002 * SR)
+    env = np.abs(m)
+    from scipy.ndimage import maximum_filter1d
+    env = maximum_filter1d(env, size=2 * h + 1)
+    g = np.minimum(1.0, ceiling / (env + 1e-9))
+    a = np.exp(-1.0 / (release * SR))
+    out = np.empty_like(g); cur = 1.0
+    for k in range(len(g)):   # instant attack (look-ahead covers it), slow release
+        cur = g[k] if g[k] < cur else a * cur + (1 - a) * g[k]
+        out[k] = cur
+    return m * out
+
 def out(name, variants, loop=False, peak=-1.0, tilt=None):
     if ONLY and name not in ONLY:
         return
+    takes = []
     for i, v in enumerate(variants):
         m = mix(v, peak)
         if tilt:
@@ -120,6 +135,27 @@ def out(name, variants, loop=False, peak=-1.0, tilt=None):
         if name in TARGET:   # same loudness as the mix was tuned for (game balance stays)
             g = 10 ** ((TARGET[name] + LIFT.get(name, 0.0) - loud(m)) / 20)
             m = m * min(g, 10 ** (peak / 20) / (np.abs(m).max() + 1e-9))
+        takes.append(m)
+    # Takes within ~2 dB of each other (vision 2026-12-16: the same gun must not sound like two guns; variation is
+    # character and onset, not level). Loud takes come down to the median + 0.75 dB; quiet ones go up to median - 0.75 dB
+    # through the peak limiter (they were held back by the peak cap, not by the recipe).
+    if len(takes) > 1:
+        lv = [loud(m) for m in takes]
+        med = float(np.median(lv))
+        cap = 10 ** (peak / 20)
+        for i, m in enumerate(takes):
+            if lv[i] > med + 0.75:
+                takes[i] = m * 10 ** ((med + 0.75 - lv[i]) / 20)
+            elif lv[i] < med - 0.75:
+                want = med - 0.75 - lv[i]
+                for _ in range(4):   # the limiter eats a little of the gain: aim again
+                    t = limit(m * 10 ** (want / 20), cap)
+                    short = med - 0.75 - loud(t)
+                    if short <= 0.2:
+                        break
+                    want += short
+                takes[i] = t
+    for i, m in enumerate(takes):
         write(name if i == 0 else "%s~%d" % (name, i + 1), m)
     print(name, len(variants))
 
