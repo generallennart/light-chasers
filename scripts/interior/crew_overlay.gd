@@ -82,7 +82,112 @@ func _draw() -> void:
 	_action_bar(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
+	if s.team != me.get("team", -1):
+		_drones(s, cam)
+	_hand_shots(s, cam, me)
 	_flush()
+
+
+## Boarding (vision r6, "who is shooting me"): every live drone that can see
+## you (line of sight, in pistol range) gets a pulsing bracket and DRONE in
+## its team's colour; off screen an arrow on the screen edge. A drone that
+## just fired flashes brighter.
+func _drones(s: Node, cam: Camera3D) -> void:
+	if not "_machines" in s.interior:
+		return
+	var here: Vector3 = controller._walk_pos
+	var vs := get_viewport_rect().size
+	var col: Color = team_mark_col(s.team)
+	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
+	var seen := false
+	for m in s.interior._machines:
+		if m == null:
+			continue
+		if not m.get("drone_live", false) or m.get("drone") == null:
+			continue
+		var at := Interior.tile_center(Interior.seat_tile(s, str(m.seat)))
+		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
+			continue
+		seen = true
+		m["marked_f"] = Engine.get_process_frames()   # the 3D DRONE tag gives way to this mark
+		var fired: bool = _t - float(_drone_fired.get(str(m.seat), -9.0)) < 0.6
+		var wp: Vector3 = (m.drone as Node3D).global_position + Vector3(0, 0.3, 0)
+		var behind := cam.is_position_behind(wp)
+		var p := cam.unproject_position(wp)
+		if not behind and Rect2(Vector2(40, 40), vs - Vector2(80, 80)).has_point(p):
+			var rr := 42.0 + 6.0 * pulse + (8.0 if fired else 0.0)
+			for k in 4:
+				var a := PI / 4.0 + k * PI / 2.0
+				var d := Vector2(cos(a), sin(a))
+				var q := p + d * rr
+				for w in [[8.0, Color(0, 0, 0, 0.9)], [4.0, Color.WHITE if fired else col]]:
+					draw_line(q, q - d.rotated(PI / 4.0) * 18.0, w[1], w[0])
+					draw_line(q, q - d.rotated(-PI / 4.0) * 18.0, w[1], w[0])
+			_placed.append(Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
+			_label(p + Vector2(0, -rr - 8.0), "DRONE", 18, col, 7)
+			continue
+		var cen := vs / 2.0
+		var dir := (p - cen) * (-1.0 if behind else 1.0)
+		dir = Vector2.UP if dir.length() < 1.0 else dir.normalized()
+		var tt := minf((vs.x / 2.0 - 60.0) / maxf(absf(dir.x), 0.001), (vs.y / 2.0 - 60.0) / maxf(absf(dir.y), 0.001))
+		var e := cen + dir * tt
+		var tip := e + dir * 20.0
+		draw_colored_polygon(PackedVector2Array([tip, e + dir.rotated(2.5) * 17.0, e + dir.rotated(-2.5) * 17.0]), Color(0, 0, 0, 0.9))
+		draw_colored_polygon(PackedVector2Array([tip - dir * 4.0, e + dir.rotated(2.5) * 12.0, e + dir.rotated(-2.5) * 12.0]), Color.WHITE if fired else col)
+		_label(e - dir * 28.0 + Vector2(0, 6.0), "DRONE", 15, col, 7)
+	# The one-time "DRONES ARE SHOOTING YOU" notice goes as soon as no drone
+	# can see you (vision r6: it must not claim a shooter that is not there).
+	if not seen and controller._notice and str(controller._notice.text).begins_with("DRONES ARE SHOOTING YOU"):
+		controller._notice.modulate.a = 0.0
+
+
+## Enemy colour for marks on a ship: its hull colour, or the glow where the
+## hull colour is too dark to read (pirates), as the ENEMY SHIP card does.
+static func team_mark_col(team: int) -> Color:
+	var h := Clarity.hull(team)
+	return Clarity.glow(team) if h.get_luminance() < 0.3 else h
+
+
+## Hand shots at you or your crew from enemies (pistol, drones): a dashed
+## line in the shooter's team colour from shooter to target for 0.6 s (G's
+## shot rule: enemy shots dashed), so the shooter is found at a glance.
+var _drone_fired: Dictionary = {}   # seat -> _t of its last shot
+
+
+func note_hand_shot(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> void:
+	_shots.append([ship_id, from_l, to_l, team, _t])
+	var s = arena.ships.get(ship_id) if arena else null
+	if s != null and s.team == team and "_machines" in s.interior:
+		var ft := Interior.tile_of(from_l - Vector3(0, 0.9, 0))   # drone shots start 0.9 m above the seat body
+		for m in s.interior._machines:
+			if m != null and m.get("drone") != null and Interior.seat_tile(s, str(m.seat)) == ft:
+				_drone_fired[str(m.seat)] = _t
+
+
+var _shots: Array = []
+
+
+func _hand_shots(s: Node, cam: Camera3D, me: Dictionary) -> void:
+	var keep: Array = []
+	for sh in _shots:
+		var age: float = _t - float(sh[4])
+		if age > 0.6:
+			continue
+		keep.append(sh)
+		if int(sh[0]) != s.ship_id or int(sh[3]) == int(me.get("team", -1)):
+			continue
+		var xf: Transform3D = s.interior.global_transform
+		var a: Vector3 = xf * (sh[1] as Vector3)
+		var b: Vector3 = xf * (sh[2] as Vector3)
+		if cam.is_position_behind(a) or cam.is_position_behind(b):
+			continue
+		var pa := cam.unproject_position(a)
+		var pb := cam.unproject_position(b)
+		var f := 1.0 - age / 0.6
+		var col: Color = team_mark_col(int(sh[3]))
+		draw_dashed_line(pa, pb, Color(0, 0, 0, 0.8 * f), 7.0, 12.0)
+		draw_dashed_line(pa, pb, Color(col, f), 3.5, 12.0)
+	_shots = keep
 
 
 ## Screen point of part i's machine, `up` metres above its floor; null if behind.

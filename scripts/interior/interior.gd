@@ -1578,7 +1578,8 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		m["drone_live"] = who == "DRONE"
 		if dr.visible:
 			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
-		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and _tag_clear(dr.get_node("Tag") as Label3D, who)
+		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
+		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and _tag_clear(dr.get_node("Tag") as Label3D, who)
 	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who

@@ -1560,7 +1560,9 @@ func _fire_pistol() -> void:
 	var ws = arena.ships.get(me.get("walk", 0))
 	var drone := ""
 	if ws != null and ws.team != me.get("team", -1) and ws.interior and "_machines" in ws.interior:
-		for m in ws.interior._machines.values():
+		for m in ws.interior._machines:
+			if m == null:
+				continue
 			var fig = m.get("drone")
 			if fig != null and fig.visible and m.get("drone_live", false):
 				var d2: float = (fig.global_position + Vector3(0, 0.8, 0) - _camera.global_position).normalized().dot(fwd)

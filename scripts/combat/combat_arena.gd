@@ -745,7 +745,7 @@ func _step_drones(_delta: float) -> void:
 			if not c.has("drone_told"):
 				# Once per boarding: who is shooting you and what to do.
 				c["drone_told"] = true
-				notify_peer(p, "DRONES ARE SHOOTING YOU: they sit at the stations. Click to shoot them, 2 hits each")
+				notify_peer(p, "DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each")
 			c.hp = float(c.hp) - Defs.DRONE_DAMAGE
 			log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
 			if c.hp <= 0.0:
@@ -767,6 +767,8 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int) -> v
 	var s = ships.get(ship_id)
 	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
 		return
+	if controller and controller.get("_crew_overlay") != null:
+		controller._crew_overlay.note_hand_shot(ship_id, from_l, to_l, team)
 	var xf: Transform3D = s.interior.global_transform
 	var a: Vector3 = xf * from_l
 	var b: Vector3 = xf * to_l
@@ -4684,11 +4686,22 @@ func _take_screenshots(prefix: String) -> void:
 							var ds: Array = Array(drone_seats(sh)).filter(func(x): return not x in ["helm", "gun1"])
 							if ds.is_empty():
 								return
-							var dt := Interior.seat_tile(sh, str(ds[0]))
-							for other in ds.slice(1):
-								if Interior.seat_tile(sh, str(other)).y == dt.y:
-									drone_down(sh, str(other), 0)
-									break
+							# The closest pair on one deck: one works, one is shot (husk).
+							var pick := [str(ds[0]), ""]
+							var pd := INF
+							for a8 in ds:
+								for b8 in ds:
+									var ta8 := Interior.seat_tile(sh, str(a8))
+									var tb8 := Interior.seat_tile(sh, str(b8))
+									if a8 != b8 and ta8.y == tb8.y and Vector3(ta8 - tb8).length() < pd:
+										pd = Vector3(ta8 - tb8).length()
+										pick = [str(a8), str(b8)]
+							var dt := Interior.seat_tile(sh, pick[0])
+							if pick[1] != "":
+								drone_down(sh, pick[1], 0)
+							if "--by-husk" in OS.get_cmdline_user_args():
+								# Before / after at the same seat: this drone is shot 4 s later.
+								get_tree().create_timer(4.0).timeout.connect(func(): drone_down(sh, pick[0], 0))
 							var best := Interior.tile_center(dt)
 							for d7 in [Vector3i(0, 0, 1), Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, -1)]:
 								var n7: Vector3i = dt + d7
