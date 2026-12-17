@@ -71,6 +71,8 @@ func _process(_d: float) -> void:
 	var now := Time.get_ticks_usec()
 	if _last_us > 0 and "--perf-hitches" in OS.get_cmdline_user_args() and now - _last_us > 600000:
 		print("[perf] HITCH %d ms at t=%.1f" % [(now - _last_us) / 1000, Time.get_ticks_msec() / 1000.0])
+	if _why:
+		_hitch_why(now)
 	if _last_us > 0:
 		_samples.append([(now - _last_us) / 1000.0,
 			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
@@ -81,6 +83,58 @@ func _process(_d: float) -> void:
 
 
 var _movie := Engine.get_write_movie_path() != ""
+
+## --perf-hitch-why[=MS]: each frame, note the materials of drawn geometry
+## (and particles) seen for the first time; on a frame longer than MS
+## (default 1000), print the ones first seen in the two frames before it
+## (GL Compatibility compiles a shader the first time it is drawn).
+var _why := Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--perf-hitch-why"))
+var _why_ms := 1000.0
+var _seen_mats := {}
+var _new_mats: Array = []   # [frame, text]
+var _why_frame := 0
+
+
+func _hitch_why(now: int) -> void:
+	_why_frame += 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perf-hitch-why="):
+			_why_ms = float(a.get_slice("=", 1))
+	if _last_us > 0 and (now - _last_us) / 1000.0 > _why_ms:
+		print("[why] FRAME %d ms at t=%.1f; first seen just before:" % [(now - _last_us) / 1000, Time.get_ticks_msec() / 1000.0])
+		for e in _new_mats:
+			if e[0] >= _why_frame - 3:
+				print("[why]   ", e[1])
+	for gi in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		if not gi.is_visible_in_tree():
+			continue
+		var mats: Array = []
+		if gi.material_override:
+			mats.append(gi.material_override)
+		if gi is MeshInstance3D and gi.mesh:
+			for k in gi.mesh.get_surface_count():
+				var m: Material = gi.get_active_material(k)
+				if m:
+					mats.append(m)
+		elif gi is MultiMeshInstance3D and gi.multimesh and gi.multimesh.mesh and gi.multimesh.mesh.get_surface_count() > 0:
+			var m2: Material = gi.multimesh.mesh.surface_get_material(0)
+			if m2:
+				mats.append(m2)
+		elif gi is GPUParticles3D and gi.process_material:
+			mats.append(gi.process_material)
+		for m in mats:
+			var key: String = m.get_class()
+			if m is ShaderMaterial and m.shader:
+				key = m.shader.resource_path if m.shader.resource_path != "" else "inline:%d" % m.shader.code.hash()
+			if m is BaseMaterial3D:
+				key = "Std:%d:%d:%d:%d" % [int(m.transparency), int(m.shading_mode), int(m.billboard_mode), int(m.emission_enabled)]
+			if not _seen_mats.has(key):
+				_seen_mats[key] = true
+				_new_mats.append([_why_frame, "%s  (on %s)" % [key, gi.get_path()]])
+				if _why_frame > 5:
+					print("[why] new at t=%.1f: %s  (on %s)" % [Time.get_ticks_msec() / 1000.0, key, gi.get_path()])
+	while _new_mats.size() > 200:
+		_new_mats.pop_front()
 
 
 ## Waits in wall time; under --write-movie (fixed frame time) in game time.

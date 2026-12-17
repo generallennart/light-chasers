@@ -23,28 +23,7 @@ var _vols: Array = []   # this nebula's cloud volumes (inside_k)
 # [x sight, alpha, kind 0 bank / 1 wall]
 const SHELLS := [[0.22, 0.26, 0.0], [0.42, 0.34, 0.0], [0.64, 0.42, 0.0], [0.86, 0.7, 1.0], [1.0, 1.0, 1.0]]
 static var _shell_shader: Shader
-var glow := 1.0           # emission nebula glows; dark nebula 0.2
-
-static var _owner: NebulaFog = null
-static var _saved: Dictionary = {}
-static var _env_ref: WeakRef = null
-
-
-static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
-	var n := NebulaFog.new()
-	n.name = "NebulaFog"
-	n.feature = f
-	n.sight = sight_m
-	n.tint = col
-	n.glow = 1.0 if sight_m >= 500.0 else 0.2
-	return n
-
-
-func _ready() -> void:
-	process_priority = 1000   # after the cameras move
-	if _shell_shader == null:
-		_shell_shader = Shader.new()
-		_shell_shader.code = """shader_type spatial;
+const SHELL_CODE := """shader_type spatial;
 render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled, shadows_disabled;
 uniform vec3 tint = vec3(0.3);
 uniform float alpha = 1.0;
@@ -84,6 +63,36 @@ void fragment() {
 	}
 }
 """
+var glow := 1.0           # emission nebula glows; dark nebula 0.2
+
+static var _owner: NebulaFog = null
+static var _saved: Dictionary = {}
+static var _env_ref: WeakRef = null
+
+
+static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
+	var n := NebulaFog.new()
+	n.name = "NebulaFog"
+	n.feature = f
+	n.sight = sight_m
+	n.tint = col
+	n.glow = 1.0 if sight_m >= 500.0 else 0.2
+	return n
+
+
+## The shell shader (shared; FxWarm draws it once behind the loading screen,
+## so entering the first nebula does not compile it mid-flight: perf, a
+## 4-10 s frame on the software renderer).
+static func shell_shader() -> Shader:
+	if _shell_shader == null:
+		_shell_shader = Shader.new()
+		_shell_shader.code = SHELL_CODE
+	return _shell_shader
+
+
+func _ready() -> void:
+	process_priority = 1000   # after the cameras move
+	shell_shader()
 	for sh in SHELLS:
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -132,7 +141,9 @@ func _process(dt: float) -> void:
 	var parent := get_parent() as Node3D
 	if cam == null or parent == null:
 		return
-	var inside := CloudShape.inside(feature, cam.global_position - parent.global_position)
+	# Stacked systems share coordinates: only the shown system's nebula may
+	# fog the view (a hidden one would otherwise "contain" your camera too).
+	var inside := parent.is_visible_in_tree() and CloudShape.inside(feature, cam.global_position - parent.global_position)
 	var want := 1.0 if inside else 0.0
 	k = move_toward(k, want, dt / EASE)
 	# The cloud caps its brightest cores only while you are inside it.
