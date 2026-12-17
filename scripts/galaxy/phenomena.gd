@@ -352,10 +352,11 @@ func hole_growth(s: Dictionary) -> float:
 		return 1.0
 	var now := clock()
 	var base: float = float(Gen.star_of(s).kill)
+	var eaten := 1.0 + (1.0 - meal_left(s))   # 2 once the last meal has gone down
 	if now < float(s.devour_at):
-		return 1.0 + (1.0 - meal_left(s))
+		return eaten
 	var reach := jump_reach(s) * 1.05 / maxf(base, 1.0)
-	return lerpf(2.0, maxf(reach, 2.0), clampf((now - float(s.devour_at)) / DEVOUR_SWALLOW, 0.0, 1.0))
+	return lerpf(eaten, maxf(reach, 2.0), clampf((now - float(s.devour_at)) / DEVOUR_SWALLOW, 0.0, 1.0))
 
 
 ## Distance from the centre to the nearest jump point of a system.
@@ -387,15 +388,23 @@ func meal_left(s: Dictionary) -> float:
 		if f.kind == "companion":
 			var m := pow(float(f.radius), 3.0)
 			total += m
-			if now < float(f.t_end):
-				left += m * (1.0 - 0.5 * clampf(now / float(f.t_end), 0.0, 1.0))
+			left += m * _meal_part(now, float(f.t_end))
 	for p in s.planets:
 		if p.size() >= 5:
 			var m := pow(float(p[1]), 3.0)
 			total += m
-			if not Gen.planet_consumed(p, now):
-				left += m * (1.0 - 0.5 * clampf(now / float(p[4].t_end), 0.0, 1.0))
+			left += m * _meal_part(now, float(p[4].t_end))
 	return left / maxf(total, 1.0) if total > 0.0 else 0.0
+
+
+## Share of one world still uneaten: half goes down as it spirals in, the
+## other half when it is torn apart, eased over MEAL_SWALLOW s so the hole
+## (its look, lens and horizon) never jumps in size in one frame.
+const MEAL_SWALLOW := 8.0
+static func _meal_part(now: float, t_end: float) -> float:
+	if now < t_end:
+		return 1.0 - 0.5 * clampf(now / maxf(t_end, 1.0), 0.0, 1.0)
+	return 0.5 * (1.0 - clampf((now - t_end) / MEAL_SWALLOW, 0.0, 1.0))
 
 
 ## Strange seed (rare tech, G): converts a whole system into strange matter
@@ -1433,7 +1442,7 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 		_eaten["%d:all" % s.id] = true
 		arena.log_event("devoured", {"system": s.name})
 		for peer in arena.crew:
-			arena._tile_notice_to(peer, s.name.to_upper(), "Nothing is left but the black hole: %s is now a lone black hole. Its pull reaches the whole system" % s.name)
+			arena._tile_notice_to(peer, s.name.to_upper(), "The black hole has eaten every world and star. Nobody can enter or leave.")
 
 
 ## Bosenova: the boson star collapses and blasts outward; inside = torn apart.

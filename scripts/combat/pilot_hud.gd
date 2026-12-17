@@ -366,7 +366,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# two equal-looking choices); it names where it goes.
 			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
 			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
-			whites.append([space, "jump to %s" % dest])
+			if nj[0] >= 0 and arena.galaxy.no_entry(nj[0]):
+				# Works, but kills you: the key's own words say so, in the danger
+				# colour (orange d55e00, text carries it too; never colour alone).
+				whites.append([space, "jump to %s: LONE BLACK HOLE, certain death" % dest, Color("ff8a3d")])
+			else:
+				whites.append([space, "jump to %s" % dest])
 			# First jump gate in a real match: say it once, big (vision).
 			if not controller.in_lesson() and not FirstTime.seen("jump"):
 				FirstTime.mark("jump")
@@ -383,7 +388,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
 				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
 			else:
-				greys.append([space, "no jump: " + _jump_why.left(1).to_lower() + _jump_why.substr(1, 51)])
+				# The lone-hole refusal is the real reason when it applies.
+				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why
+				greys.append([space, "no jump: " + why.left(1).to_lower() + why.substr(1, 51)])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()
