@@ -163,7 +163,9 @@ void fragment() {
 	float dt = (t1 - t0) / float(n);
 	// Jitter from the ray direction (white, not a screen-space lattice): no
 	// regular dot pattern, and it stays put on the cloud as the view turns.
-	float jit = fract(sin(dot(rd * 913.7, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	// Smooth in the view direction: neighbouring pixels share their step
+	// offsets, so no grain and no dot print; slices bend softly instead.
+	float jit = tn(rd * 140.0 + seed).g * 0.6 + tn(rd * 37.0 - seed).b * 0.4;
 	// Less jitter from afar, where soft features hide the step slices and
 	// full jitter would only show as grain (vision r4).
 	float jamp = mix(0.35, 0.1, far_k);
@@ -192,7 +194,8 @@ void fragment() {
 		// veil is continuous.
 		vec3 c = tint.rgb * (mix(0.22, 0.42, lit) + mix(1.5, 2.4, lit) * d * sqrt(d) + mix(1.0, 1.9, lit) * knot) * mix(1.0, 0.75, dull);
 		// Lit gas: hot cores run toward white (emission), never dust's flat brown.
-		c += vec3(1.0, 0.9, 0.85) * lit * knot * d * 0.5;
+		// Lit cores run toward pale rose (saturated, not white).
+		c += vec3(1.0, 0.62, 0.62) * lit * knot * d * 0.6;
 		// Dust: a dark body that blocks the stars, lit only on its rim toward
 		// the star (vision r6: seen from arrival, never glowing).
 		if (dull > 0.0) {
@@ -202,7 +205,11 @@ void fragment() {
 		}
 		// Brightest cores capped: HUD text with dark outlines never sits on
 		// near-white (clarity).
-		c = min(c, vec3(0.86));
+		// Cap by LUMINANCE, not by the brightest channel: rose cores stay
+		// bright and saturated (red may reach 1), only near-white is held back.
+		float lum = dot(c, vec3(0.3, 0.59, 0.11));
+		c *= min(1.0, 0.7 / max(lum, 1e-3));
+		c = min(c, vec3(1.0));
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
 		acc += (1.0 - acc) * a;
