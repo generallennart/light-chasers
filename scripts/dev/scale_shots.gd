@@ -109,6 +109,12 @@ func _run() -> void:
 			await _cruise_watch(a, p1, c, sy, float(arg.trim_prefix("--cruise-watch=")))
 			get_tree().quit(0)
 			return
+		if arg.begins_with("--edge-clip="):
+			# Fly out to the system edge in your own seat (HUD on): warning past
+			# 1.3 radii, outward cruise stops past 1.6. Prints the cruise ramp.
+			await _edge_clip(sy, float(arg.trim_prefix("--edge-clip=")))
+			get_tree().quit(0)
+			return
 		if arg.begins_with("--belt-clip="):
 			# --belt-clip=cross[:SECS] or crash[:SECS] (vision: solid belts).
 			var parts: PackedStringArray = arg.trim_prefix("--belt-clip=").split(":")
@@ -677,3 +683,49 @@ func _belt_clip(a: Node, sy: Dictionary, kind: String, secs: float) -> void:
 			_cam.global_position = mid + side * 170.0 + Vector3(0, 45, 0)
 			_cam.look_at(mid, Vector3.UP)
 			await get_tree().process_frame
+
+
+func _key(k: Key, on: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	e.pressed = on
+	Input.parse_input_event(e)
+
+
+func _edge_clip(sy: Dictionary, secs: float) -> void:
+	var g = arena.galaxy
+	var ctl = arena.get_node_or_null("Controller")
+	var own = arena.ships.get(int(ctl.my().get("ship", 0))) if ctl else null
+	if own == null:
+		print("SCALE EDGE no own ship (run without --spectate)")
+		return
+	var R: float = GalaxyGen.radius_of(sy)
+	var dir := Vector3(0.6, 0, -0.8).normalized()
+	if "system" in own:
+		own.system = int(sy.id)
+	g.set_meta("view_sys", int(sy.id))
+	var start: Vector3 = sy.offset + dir * R * float(OS.get_environment("EDGE_START") if OS.has_environment("EDGE_START") else "1.15")
+	own.global_position = start
+	own.velocity = Vector3.ZERO
+	own.look_at(start + dir * 1000.0, Vector3.UP)
+	_cam.current = false
+	Clarity.shot_cam = null
+	for n in get_tree().get_nodes_in_group("hud"):
+		if n is CanvasItem:
+			n.visible = true
+	await get_tree().create_timer(1.0).timeout
+	_key(KEY_W, true)
+	await get_tree().create_timer(0.5).timeout
+	_key(Keybinds.key("cruise"), true)
+	var ph = g.phenomena
+	var t0: float = ph.clock()
+	var nt := 0.0
+	while ph.clock() - t0 < secs and is_instance_valid(own):
+		if ph.clock() - t0 > nt:
+			nt += 2.0
+			var k: float = (own.global_position - sy.offset).length() / R
+			print("SCALE EDGE t %.0f speed %.0f m/s mult %.0f at %.2f radii cruise %s note '%s'" % [ph.clock() - t0, own.velocity.length(), g.cruise_mult(own) if own.cruise else 0.0, k, str(own.cruise), own.jump_note])
+		await get_tree().process_frame
+	_key(Keybinds.key("cruise"), false)
+	_key(KEY_W, false)
