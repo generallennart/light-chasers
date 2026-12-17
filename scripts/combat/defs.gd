@@ -573,6 +573,8 @@ const POD_HOMING_RANGE := 120.0  # an enemy hull this close ahead pulls the pod 
 const POD_HOMING_CONE := 30.0    # degrees either side of the nose
 const POD_HOMING := 0.5          # how strongly (0..1) the hull pulls the aim
 const PD_RANGE := 90.0
+## Sensor range multiplier by best working scanner (none / scanner / deep).
+const SCAN_SENSOR_MULT := [1.0, 1.3, 1.8]
 const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5

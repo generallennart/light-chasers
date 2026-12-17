@@ -1042,6 +1042,18 @@ func _announce_team(team: int, text: String) -> void:
 
 func sensor_range(s: Node) -> float:
 	var r := BASE_SENSOR_RANGE if s.design.get("base", false) else SENSOR_RANGE
+	# Scanner parts see further (scan_tier 1 scanner, 2 deep scanner; weapons,
+	# vision 2026-12-17: bots and players notice by the same sensors).
+	var tier: int = s.get_meta("scan_tier", 0)
+	var now: float = arena._time
+	if now - float(s.get_meta("scan_tier_t", -9.0)) > 1.0:
+		tier = 0
+		for i in s.types.size():
+			if s.hp[i] > 0.0:
+				tier = maxi(tier, int(Defs.MODULES[s.types[i]].get("scan_tier", 0)))
+		s.set_meta("scan_tier", tier)
+		s.set_meta("scan_tier_t", now)
+	r *= Defs.SCAN_SENSOR_MULT[mini(tier, Defs.SCAN_SENSOR_MULT.size() - 1)]
 	if phenomena:
 		r *= phenomena.sensor_mult(s.global_position, ship_system(s))
 		if phenomena.nebula_at(s.global_position, ship_system(s)) == "nebula_emission":

@@ -30,7 +30,7 @@ const STICK_EASE := 3.0
 const SIDE_STICKY := 1.6
 ## Galaxy matches: bots only notice enemies this close (a test arena has no
 ## limit). Their strategy (scripts/match) moves them between fights.
-const NOTICE_RANGE := 1500.0
+const NOTICE_RANGE := 1500.0   # unused in galaxies now: Bot.sees (contacts) decides
 ## Kinds of fights (G 2026-12-10 21:37): the side that sees it is losing
 ## tries to flee; the chaser then shoots for thrusters (and jump drives).
 ## PROVISIONAL knobs. A bot flees when its hull is below FLEE_HEALTH and the
@@ -53,7 +53,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var target = arena.ships.get(ship.target_id)
 	if target != null and not arena.same_system(ship, target):
 		target = null
-	if target != null and arena.get("galaxy") and target.global_position.distance_to(ship.global_position) > NOTICE_RANGE * 1.3:
+	if target != null and not sees(ship, target, arena):
 		target = null
 	if target == null or not target.alive or target.team == ship.team:
 		target = _target(ship, arena)
@@ -235,6 +235,23 @@ static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "
 	return options.pick_random() if options else -1
 
 
+## What a bot may know about an enemy ship is what a player in its seat
+## could (vision 2026-12-17): in a galaxy, its team's contacts (sensors,
+## scanner parts, nebula sight limits, shared like a player's map), or, for
+## sides without a shared map (pirates), its own sensors. Test fights: all.
+static func sees(ship: Node, s: Node, arena: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null:
+		return true
+	if not arena.same_system(ship, s):
+		return false
+	var c = g.contacts.get(ship.team)
+	if c != null:
+		return s.ship_id in c
+	var d: float = s.global_position.distance_to(ship.global_position)
+	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s)))
+
+
 static func _target(ship: Node, arena: Node):
 	var best = null
 	var best_d := INF
@@ -247,9 +264,9 @@ static func _target(ship: Node, arena: Node):
 				continue
 			if s.team == Finds.TEAM:
 				continue   # abandoned ships: nobody is aboard to fight
-			var d: float = s.global_position.distance_squared_to(ship.global_position)
-			if arena.get("galaxy") and d > NOTICE_RANGE * NOTICE_RANGE:
+			if not sees(ship, s, arena):
 				continue
+			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if d < best_d:
 				best_d = d
 				best = s

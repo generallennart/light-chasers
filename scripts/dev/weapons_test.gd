@@ -732,11 +732,18 @@ func _galaxy_cases() -> void:
 	var foe := _spawn(1, "Ranger", ghost_pos + Vector3(0, 0, -200), 0.0)
 	await _frames(2)
 	g.place(foe, a, target.global_position)   # same coordinates, system a
-	var hpf := _hp(target)
 	var hpo := _hp(foe)
+	var before2: Array = arena._projectiles.keys()
 	arena.fire(foe, "laser", target.global_position + Vector3(0, 0, 40), Vector3(0, 0, -400), "")
-	await _frames(30)
-	_check(_hp(target) == hpf, "a shot in system %d does not hit a ship in system %d at the same spot" % [a, b])
+	var lid := -1
+	for k in arena._projectiles:
+		if not k in before2:
+			lid = k
+	# 40 m at 400 m/s: past the target's spot after ~6 frames. A shot that hit
+	# would be gone; ambient damage in the target's system can't fool this.
+	await _frames(15)
+	_check(lid >= 0 and arena._projectiles.has(lid) and (arena._projectiles[lid].pos as Vector3).z < target.global_position.z - target.radius,
+		"a shot in system %d flies through the spot of a ship in system %d" % [a, b])
 	_check(_hp(foe) == hpo, "the firing ship is never hit by its own shot")
 
 
