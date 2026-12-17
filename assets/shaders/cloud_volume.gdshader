@@ -194,7 +194,8 @@ void fragment() {
 		// veil is continuous.
 		vec3 c = tint.rgb * (mix(0.22, 0.42, lit) + mix(1.5, 2.4, lit) * d * sqrt(d) + mix(1.0, 1.9, lit) * knot) * mix(1.0, 0.75, dull);
 		// Lit gas: hot cores run toward white (emission), never dust's flat brown.
-		c += vec3(1.0, 0.9, 0.85) * lit * knot * d * 0.5;
+		// Lit cores run toward pale rose (saturated, not white).
+		c += vec3(1.0, 0.62, 0.62) * lit * knot * d * 0.6;
 		// Dust: a dark body that blocks the stars, lit only on its rim toward
 		// the star (vision r6: seen from arrival, never glowing).
 		if (dull > 0.0) {
@@ -204,7 +205,11 @@ void fragment() {
 		}
 		// Brightest cores capped: HUD text with dark outlines never sits on
 		// near-white (clarity).
-		c *= min(1.0, 0.86 / max(max(c.r, c.g), max(c.b, 1e-3)));   // keeps the hue
+		// Cap by LUMINANCE, not by the brightest channel: rose cores stay
+		// bright and saturated (red may reach 1), only near-white is held back.
+		float lum = dot(c, vec3(0.3, 0.59, 0.11));
+		c *= min(1.0, 0.7 / max(lum, 1e-3));
+		c = min(c, vec3(1.0));
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
 		acc += (1.0 - acc) * a;
