@@ -1853,6 +1853,9 @@ func _flat_layer() -> void:
 
 func _draw_flat_labels() -> void:
 	var f: Font = ThemeDB.fallback_font
+	# Two passes: every leader and dot first, then every label on top, so a
+	# leader never runs through another label's words (vision, s8 720).
+	var placed: Array = []
 	for it in _flat_labels:
 		var fs: int = it[3]
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -1874,10 +1877,19 @@ func _draw_flat_labels() -> void:
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
 			_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
 			_flat_ctl.draw_circle(b2, 2.8, it[2])
-		# Dark backing: readable on a white-hot star disc (HEAT BAND).
-		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.55))
+		placed.append([it, at, box])
+	for pl in placed:
+		var it: Array = pl[0]
+		var at: Vector2 = pl[1]
+		var box: Rect2 = pl[2]
+		var fs: int = it[3]
+		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
+		# enough to hide a leader passing behind.
+		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
 		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
 		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
+
+
 func _declutter_labels() -> void:
 	if DisplayServer.get_name() == "headless" or view_system >= _roots.size():
 		return
@@ -1950,24 +1962,46 @@ func _declutter_labels() -> void:
 		var bp = null
 		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)
-		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
 	var flat: Array = []
 	_flat_layer()
 	for it in items:
-		var r: Rect2 = it[2]
-		var clash: bool = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
-		# Never on your own ship (vision r5).
-		if Time.get_ticks_msec() / 1000.0 - Clarity.travel_row_at < 0.3 and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
-			clash = true
-		# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
-		# show it whole or not at all.
-		if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
-			clash = true
-		for o in kept:
-			if o.intersects(r):
+		var r0: Rect2 = it[2]
+		# Hazard labels ("NAME · effect") may never vanish because a mark or
+		# a small window crowds them (vision, 1280x720): they step up or down
+		# with a leader line back to their spot. Plain names just yield.
+		var hazard: bool = " · " in str(it[1].text)
+		var steps: Array = [Vector2.ZERO]
+		if hazard:
+			for fx in [0.25, -0.25, 0.5, -0.5]:
+				steps.append(Vector2(r0.size.x * fx, 0.0))
+			for kk in range(1, 5):
+				steps.append(Vector2(0.0, -r0.size.y * 1.1 * kk))
+				steps.append(Vector2(0.0, r0.size.y * 1.1 * kk))
+		var r: Rect2 = r0
+		var clash := true
+		for dv in steps:
+			r = Rect2(r0.position + dv, r0.size)
+			clash = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+			# Never on your own ship (vision r5).
+			if Time.get_ticks_msec() / 1000.0 - Clarity.travel_row_at < 0.3 and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
 				clash = true
+			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
+			# show it whole or not at all.
+			if not Rect2(Vector2.ZERO, vs).grow(4.0).encloses(r):
+				clash = true
+			if not clash:
+				for o in kept:
+					if o.intersects(r):
+						clash = true
+						break
+			if not clash:
+				if dv != Vector2.ZERO:
+					if it[5] == null:
+						it[5] = it[3]   # leader back to where it belongs
+					it[3] = it[3] + dv
 				break
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
