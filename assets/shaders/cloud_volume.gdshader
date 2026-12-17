@@ -25,6 +25,7 @@ uniform float crisp = 0.0;
 // dense cores); 0 = dull matter (dust) that only scatters a little light.
 uniform float lit = 0.0;
 uniform float dull = 0.0;
+uniform float inside_k = 0.0;   // camera inside this cloud (NebulaFog), 0..1
 uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
 uniform int steps = 8;
 uniform float ns = 3.4;                  // noise scale in cloud radii
@@ -195,7 +196,7 @@ void fragment() {
 		vec3 c = tint.rgb * (mix(0.22, 0.42, lit) + mix(1.5, 2.4, lit) * d * sqrt(d) + mix(1.0, 1.9, lit) * knot) * mix(1.0, 0.75, dull);
 		// Lit gas: hot cores run toward white (emission), never dust's flat brown.
 		// Lit cores run toward pale rose (saturated, not white).
-		c += vec3(1.0, 0.62, 0.62) * lit * knot * d * 0.6;
+		c += vec3(1.0, 0.82, 0.78) * lit * knot * d * 0.6;
 		// Dust: a dark body that blocks the stars, lit only on its rim toward
 		// the star (vision r6: seen from arrival, never glowing).
 		if (dull > 0.0) {
@@ -203,13 +204,14 @@ void fragment() {
 			float rim = smoothstep(0.45, 1.05, rq) * max(dot(normalize(q), sd) + 0.15, 0.0);
 			c = tint.rgb * (0.24 + 0.75 * d) * 0.6 + tint.rgb * 2.4 * rim * rim;
 		}
-		// Brightest cores capped: HUD text with dark outlines never sits on
+		// Brightest cores capped inside: HUD text with dark outlines never sits on
 		// near-white (clarity).
 		// Cap by LUMINANCE, not by the brightest channel: rose cores stay
 		// bright and saturated (red may reach 1), only near-white is held back.
+		// Only while the camera is INSIDE (HUD text sits on the cloud there;
+		// NebulaFog sets inside_k): from outside the cores glow full (vision r8).
 		float lum = dot(c, vec3(0.3, 0.59, 0.11));
-		c *= min(1.0, 0.7 / max(lum, 1e-3));
-		c = min(c, vec3(1.0));
+		c *= mix(1.0, min(1.0, 0.7 / max(lum, 1e-3)), inside_k);
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
 		acc += (1.0 - acc) * a;
