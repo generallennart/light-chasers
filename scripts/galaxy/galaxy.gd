@@ -1174,7 +1174,7 @@ func jump_allowed(ship: Node, need_drive := true) -> String:
 		if no_drive != "":
 			return no_drive
 	if is_lone_hole(ship_system(ship)):
-		return "Nothing escapes this black hole's pull: no jump can open here"
+		return "This black hole lets nothing out"
 	var nj := nearest_jump(ship.global_position, ship_system(ship))
 	if nj[0] < 0:
 		return "No jump lanes here"
@@ -2245,7 +2245,7 @@ func emergency_allowed(ship: Node) -> String:
 		return "Bases cannot jump"
 	var sys := ship_system(ship)
 	if is_lone_hole(sys) or (phenomena != null and phenomena.has_method("jumps_eaten") and phenomena.jumps_eaten(system(sys))):
-		return "Nothing escapes this black hole's pull: no jump can open here"
+		return "This black hole lets nothing out"
 	if system(sys).links.is_empty():
 		return "No jump lanes here"
 	if emergency_target(ship) < 0:
