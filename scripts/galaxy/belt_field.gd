@@ -22,7 +22,7 @@ var _keep := {}                 # sys id -> [[local pos, clear radius]]
 var _cells := {}                # sys*16+fi -> {Vector3i: [[local pos, r, seed, id, rock entry]]}
 var _n_cells := 0
 var _memo := {}                 # (250 m cell, sys) -> rock entries within reach + 250 m
-const MEMO := 250.0
+const MEMO := 125.0           # m: memo cell; callers get boulders within reach + MEMO
 
 
 func _init(g: Node) -> void:
@@ -102,8 +102,8 @@ func near(sys: int, local: Vector3, reach: float) -> Array:
 ## Rock entries for arena.rocks_near ([world pos, radius]: plain asteroids).
 ## A superset per 250 m cell, kept (boulders never move) and shared by
 ## every caller (ships, shots, pods): callers test the distance themselves.
-func rocks_near(pos: Vector3, sys: int, reach := 450.0) -> Array:
-	if not _belts.has(sys) or OS.has_environment("BELT_NO_ROCKS"):
+func rocks_near(pos: Vector3, sys: int, reach := 250.0) -> Array:
+	if not _belts.has(sys):
 		return []
 	var off: Vector3 = galaxy.system(sys).offset
 	var local := pos - off
