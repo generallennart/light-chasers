@@ -369,6 +369,13 @@ func _open_system_pick() -> void:
 		b.text = "%s  (level %d)" % [str(ST.T[k].name), ST.hostility(k)]
 		b.tooltip_text = str(ST.T[k].get("real", ""))
 		b.button_pressed = k in picked
+		if ST.roll_weight(k) <= 0.0:
+			# Never rolled at match start (a lone hole is made by a devouring
+			# hole): shown greyed with the reason, not hidden (vision).
+			b.text = "%s  (never at start)" % str(ST.T[k].name)
+			b.tooltip_text = "Never exists at match start: a devouring black hole turns into one during a match." if k == "lone_bh" else "Never exists at match start."
+			b.button_pressed = false
+			b.disabled = true
 		grid.add_child(b)
 		boxes[k] = b
 	var save := func():
@@ -388,7 +395,8 @@ func _open_system_pick() -> void:
 		var on: bool = pair[1]
 		bb.pressed.connect(func():
 			for k in boxes:
-				boxes[k].set_pressed_no_signal(on)
+				if not boxes[k].disabled:
+					boxes[k].set_pressed_no_signal(on)
 			save.call())
 		all_row.add_child(bb)
 	dlg.confirmed.connect(dlg.queue_free)

@@ -564,6 +564,7 @@ func _step_bot_spares() -> void:
 # --- The Core ---------------------------------------------------------------------
 
 func _step_cores(delta: float) -> void:
+	_step_core_safety(delta)
 	for t in cores:
 		var c: Dictionary = cores[t]
 		match c.state:
@@ -694,18 +695,76 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	c.state = "dropped"
 	c.carrier = 0
 	c.base = 0
-	# A Core never burns or sinks (vision D5, provisional): one lost in a star,
-	# a giant or a hole is thrown clear to the edge of that hazard.
-	if galaxy and galaxy.has_method("hazard_volumes"):
-		for h in galaxy.hazard_volumes(int(c.get("sys", -1)) if int(c.get("sys", -1)) >= 0 else galaxy.system_of(pos)):
-			var rel: Vector3 = pos - h[0]
-			if rel.length() < float(h[1]) + 50.0:
-				pos = h[0] + (rel.normalized() if rel.length() > 1.0 else Vector3.RIGHT) * (float(h[1]) + 150.0)
-				why += ", thrown clear of %s" % h[2]
-				break
 	c.pos = pos
+	# G 2026-12-16: space never destroys a Core, only capture does. One lost
+	# in anything deadly is thrown clear of it (or out of a doomed system).
+	var moved := _core_keep_safe(t)
+	if moved != "":
+		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
 	_announce_all("CORE", "%s Core is loose: %s" % [Clarity.TEAM_NAMES[t % 4], why])
+
+
+## G's Core rule (2026-12-16, G's decision, not a knob): no hazard ever
+## destroys a Core. A LOOSE Core inside anything that would kill a ship
+## coming for it is pushed clear; when its system can no longer hold it (a
+## devourer sealed it) it goes to the nearest system that can. A Core
+## aboard a living ship or in a vault is never moved by hazards (a
+## sun-proof ship hiding it in the heat is valid play) - except that a
+## devourer pushes even a vaulted Core out once it seals the system.
+## Returns what happened in words ("" = nothing moved).
+func _core_keep_safe(t: int) -> String:
+	if galaxy == null or not galaxy.has_method("core_clear_of"):
+		return ""
+	var c: Dictionary = cores[t]
+	var sys: int = int(c.get("sys", -1))
+	if sys < 0:
+		return ""
+	var sy: Dictionary = galaxy.system(sys)
+	var sealed: bool = galaxy.phenomena != null and (galaxy.phenomena.jumps_eaten(sy) or galaxy.no_entry(sys))
+	if c.state in ["home", "captured"] and sealed:
+		c.state = "dropped"
+		c.base = 0
+	if c.state != "dropped":
+		return ""
+	var out := ""
+	if not sealed:
+		var clear: Array = galaxy.core_clear_of(sys, c.pos)
+		if clear.is_empty():
+			return ""
+		if str(clear[1]) != "":
+			c.pos = clear[0]
+			return "thrown clear of %s" % clear[1]
+	# No room left here: out of the system to the nearest one that can hold it.
+	var to: Array = galaxy.core_refuge(sys)
+	if to.is_empty():
+		return ""
+	c.sys = int(to[0])
+	c.pos = to[1]
+	out = "pushed out of %s into %s" % [sy.name, galaxy.system(c.sys).name]
+	arena.log_event("core_expelled", {"team": t, "from": sy.name, "to": galaxy.system(c.sys).name})
+	return out
+
+
+## Every second: bodies move, holes grow, a devourer seals its system.
+var _core_safe_t := 0.0
+
+func _step_core_safety(delta: float) -> void:
+	_core_safe_t -= delta
+	if _core_safe_t > 0.0:
+		return
+	_core_safe_t = 1.0
+	for t in cores:
+		var c: Dictionary = cores[t]
+		if not c.state in ["dropped", "home", "captured"]:
+			continue
+		var was: String = c.state
+		var moved := _core_keep_safe(t)
+		if moved != "":
+			var text := "%s Core %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
+			# A devourer's own "nothing is left" notice lands in the same
+			# moment and would cover this one: say it a few seconds later.
+			get_tree().create_timer(4.0).timeout.connect(func(): _announce_all("CORE", text))
 
 
 func _try_pickup(t: int) -> void:
@@ -1888,6 +1947,220 @@ func run_sun_test() -> void:
 		elif died:
 			return fail.call("cruise flew into the star")
 	print("SUN TEST PASSED")
+	get_tree().quit(0)
+
+
+# --- Test: --core-test (G 2026-12-16: space never destroys a Core) -----------------
+# Run: --offline --spectate --core-test --seed=3 --systems=5
+#      --system-pick=blackhole,devourer   (so a horizon and a devourer exist)
+# Cases: Core dropped into a star, into a horizon; its carrier burned up in a
+# star; a devourer sealing the system it lies in; a sun-hugger holding it in
+# the heat for 5 min (must NOT be moved).
+
+func run_core_test() -> void:
+	var fail := func(why: String):
+		print("CORE TEST FAILED: ", why)
+		get_tree().quit(1)
+	await get_tree().create_timer(1.0).timeout
+	var t := 1
+	var c: Dictionary = cores[t]
+	# Is a Core position safe: no deadly zone or disc at the spot.
+	var safe := func(sys: int, pos: Vector3) -> String:
+		var d: Array = galaxy.cruise_danger_at(pos, galaxy.hazard_volumes(sys), 0.0, sys)
+		if not d.is_empty():
+			return str(d[0])
+		var disc: Array = galaxy._core_disc(galaxy.system(sys), pos)
+		return "" if disc.is_empty() else str(disc[0])
+	var drop_at := func(sys: int, pos: Vector3, why: String) -> void:
+		c.state = "carried"
+		c.sys = sys
+		_drop_core(t, pos, why)
+	var star_sys := -1
+	var hole_sys := -1
+	var devour_sys := -1
+	for sy in galaxy.data.systems:
+		var st := GalaxyGen.star_of(sy)
+		if st.kind == "star" and star_sys < 0 and sy.homes.is_empty() == false:
+			star_sys = sy.id
+		if st.kind == "hole" and sy.has("devour_at") and devour_sys < 0:
+			devour_sys = sy.id
+		elif st.kind == "hole" and hole_sys < 0:
+			hole_sys = sy.id
+	if star_sys < 0:
+		for sy in galaxy.data.systems:
+			if GalaxyGen.star_of(sy).kind == "star":
+				star_sys = sy.id
+				break
+	# 1. Into a star.
+	if star_sys < 0:
+		return fail.call("no star in this galaxy")
+	drop_at.call(star_sys, galaxy.to_world(star_sys, Vector3.ZERO), "test: into the star")
+	var w: String = safe.call(int(c.sys), c.pos)
+	if w != "" or c.state != "dropped":
+		return fail.call("Core dropped into a star still sits in %s" % w)
+	print("core: dropped into the star of %s -> %d m out, safe" % [galaxy.system(star_sys).name, roundi(c.pos.distance_to(galaxy.to_world(star_sys, Vector3.ZERO)))])
+	# 2. Past a horizon.
+	var hs := hole_sys if hole_sys >= 0 else devour_sys
+	if hs < 0:
+		return fail.call("no black hole in this galaxy (run with --system-pick=blackhole,devourer)")
+	drop_at.call(hs, galaxy.to_world(hs, Vector3(5, 0, 5)), "test: past the horizon")
+	w = safe.call(int(c.sys), c.pos)
+	if w != "":
+		return fail.call("Core dropped past a horizon still sits in %s" % w)
+	print("core: dropped past the horizon in %s -> %d m out, safe" % [galaxy.system(hs).name, roundi(c.pos.distance_to(galaxy.to_world(hs, Vector3.ZERO)))])
+	# 3. Its carrier burns up in a star.
+	var d: Dictionary = DesignLib.get_design("Dart")
+	var sid: int = arena.spawn_ship_at(0, "Dart", d, galaxy.to_world(star_sys, Vector3(GalaxyGen.star_of(galaxy.system(star_sys)).kill * 0.9, 0, 0)), 0.0, star_sys)
+	await get_tree().physics_frame
+	var ship = arena.ships.get(sid)
+	ship.set_meta("test_helm", {})
+	c.state = "carried"
+	c.carrier = sid
+	c.base = 0
+	var t0 := clock
+	while ship.alive and clock - t0 < 60.0:
+		await get_tree().create_timer(0.5).timeout
+	if ship.alive:
+		return fail.call("the carrier did not burn up in the star")
+	await get_tree().create_timer(1.5).timeout
+	w = safe.call(int(c.sys), c.pos)
+	if c.state != "dropped" or w != "":
+		return fail.call("after the carrier burned up the Core is %s in %s" % [c.state, w])
+	print("core: carrier burned up in %.0f s; the Core was thrown clear, safe" % (clock - t0))
+	# 4. Sun-hugger: a living ship holds it in the heat for 5 min -> never moved.
+	var hid: int = arena.spawn_ship_at(0, "Ranger", DesignLib.get_design("Ranger"), galaxy.to_world(star_sys, Vector3(0, 0, -(float(GalaxyGen.star_of(galaxy.system(star_sys)).kill) + float(GalaxyGen.star_of(galaxy.system(star_sys)).heat)) * 0.5)), 0.0, star_sys)
+	await get_tree().physics_frame
+	var hug = arena.ships.get(hid)
+	hug.set_meta("test_helm", {})
+	c.state = "carried"
+	c.carrier = hid
+	c.sys = star_sys
+	t0 = clock
+	var in_heat := 0
+	while clock - t0 < 300.0:
+		await get_tree().create_timer(1.0).timeout
+		if not hug.alive:
+			return fail.call("the sun-hugger died (test heals it)")
+		for i in hug.hp.size():
+			if not hug.ghost[i] and hug.hp[i] > 0.0:
+				hug.set_module_hp(i, hug.max_hp[i])   # stands in for a sun-proof build
+		hug.velocity = Vector3.ZERO
+		if safe.call(star_sys, hug.global_position) != "":
+			in_heat += 1
+		if c.state != "carried" or c.carrier != hid or c.pos.distance_to(hug.global_position) > 1.0:
+			return fail.call("a Core aboard a living ship in the heat was moved (%s)" % c.state)
+	if in_heat < 250:
+		return fail.call("the sun-hugger was not in the heat (%d s of 300)" % in_heat)
+	print("core: a sun-hugger held it %d s in the heat; never moved" % in_heat)
+	hug.alive = false
+	hug.destroyed.emit(hug)
+	await get_tree().create_timer(1.5).timeout
+	# 5. A devourer seals its system with the Core in it.
+	if devour_sys < 0:
+		return fail.call("no devourer in this galaxy (run with --system-pick=blackhole,devourer)")
+	var dsy: Dictionary = galaxy.system(devour_sys)
+	drop_at.call(devour_sys, galaxy.to_world(devour_sys, Vector3(GalaxyGen.radius_of(dsy) * 0.6, 0, 0)), "test: lost in the devourer's system")
+	if int(c.sys) != devour_sys:
+		return fail.call("the Core left the devourer's system before it was sealed")
+	dsy["devour_at"] = clock - float(galaxy.phenomena.DEVOUR_SWALLOW) - 5.0
+	await get_tree().create_timer(2.5).timeout
+	if int(c.sys) == devour_sys:
+		return fail.call("the devourer sealed its system and the Core is still inside")
+	w = safe.call(int(c.sys), c.pos)
+	if w != "" or galaxy.no_entry(int(c.sys)):
+		return fail.call("the expelled Core landed badly (%s)" % w)
+	print("core: devourer sealed %s; the Core went to %s (%d m from its centre), safe" % [dsy.name, galaxy.system(int(c.sys)).name, roundi((c.pos - galaxy.system(int(c.sys)).offset).length())])
+	print("CORE TEST PASSED")
+	get_tree().quit(0)
+
+
+## --core-clip (with --write-movie, xvfb, the player's own view): the
+## devourer case for vision. Staging, said in the clip: your ship is held in
+## place and kept alive, and the devourer's meal is brought forward so it
+## ends ~20 s in (then the system is a lone hole: no entry). Run with --system-pick=blackhole,devourer.
+func run_core_clip() -> void:
+	await get_tree().create_timer(3.0).timeout
+	var dev := -1
+	for sy in galaxy.data.systems:
+		if sy.has("devour_at"):
+			dev = sy.id
+			break
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var ship = arena.ships.get(me.get("ship", 0))
+	if dev < 0 or ship == null:
+		print("CORE CLIP: no devourer or no ship")
+		get_tree().quit(1)
+		return
+	var sy: Dictionary = galaxy.system(dev)
+	var reach: float = galaxy.phenomena.jump_reach(sy)
+	var centre: Vector3 = galaxy.to_world(dev, Vector3.ZERO)
+	var dir := Vector3(1, 0, 0.25).normalized()
+	# Bring the devourer's whole meal forward (every world's and the
+	# companion's end time with devour_at, by the same amount), so the last
+	# meal ends 20 s in and the hole grows as it would in a match. Winding the
+	# match clock instead ran past the match length and stopped it.
+	var shift: float = clock + 24.0 - float(sy.devour_at)
+	for f in sy.features:
+		if f.has("t_end"):
+			f.t_end = float(f.t_end) + shift
+	for p in sy.planets:
+		if p.size() >= 5:
+			p[4].t_end = float(p[4].t_end) + shift
+	sy.devour_at = float(sy.devour_at) + shift
+	# Worlds whose (moved) end has passed are torn apart at once: let those
+	# bursts settle before the ship and the Core are put in place.
+	await get_tree().create_timer(4.0).timeout
+	var c: Dictionary = cores[1]
+	c.state = "carried"
+	c.sys = dev
+	_drop_core(1, centre + dir * reach * 0.55 + Vector3(0, 400, 0), "lost near the devourer (clip)")
+	var hold_at: Vector3 = centre + dir * reach * 1.25 + Vector3(0, 900, 0)
+	galaxy.place(ship, dev, hold_at)
+	ship.look_at(c.pos, Vector3.UP)
+	var cl := CanvasLayer.new()
+	cl.layer = 100
+	var vs: Vector2 = get_viewport().get_visible_rect().size
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.7)
+	bg.position = Vector2(0, vs.y - 70)
+	bg.size = Vector2(vs.x, 70)
+	cl.add_child(bg)
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.position = Vector2(20, vs.y - 64)
+	cl.add_child(lbl)
+	add_child(cl)
+	var hold := func():
+		ship.set_meta("test_helm", {})
+		ship.velocity = Vector3.ZERO
+		for i in ship.hp.size():
+			if not ship.ghost[i] and ship.hp[i] > 0.0 and ship.hp[i] < ship.max_hp[i]:
+				ship.set_module_hp(i, ship.max_hp[i])
+	var t := 0.0
+	var moved_at := -1.0
+	while t < 60.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		if int(t * 4.0) != int((t - get_physics_process_delta_time()) * 4.0):
+			print("CORE CLIP t=%.2f to_devour=%.2f growth=%.3f meal_left=%.3f" % [t, float(sy.devour_at) - clock, galaxy.phenomena.hole_growth(sy), galaxy.phenomena.meal_left(sy)])
+		if moved_at < 0.0 or t - moved_at <= 8.0:
+			ship.global_position = hold_at
+			hold.call()
+			var hr: float = float(GalaxyGen.star_of(sy).kill) * galaxy.phenomena.hole_growth(sy)
+			lbl.text = "Staged: your ship is held here and kept alive; the devourer's meal is brought forward: it finishes in %d s.\nThen %s is a lone black hole nobody can enter: the %s Core (%d m from the hole) is pushed out to the nearest system." % [
+				maxi(0, ceili(float(sy.devour_at) - clock)), sy.name, Clarity.TEAM_NAMES[1], roundi((c.pos - centre).length())] if int(c.sys) == dev else "Staged: your ship is held here and kept alive.\n%s is a lone black hole now; the %s Core was pushed out into %s (see the notice and the marker)." % [sy.name, Clarity.TEAM_NAMES[1], galaxy.system(int(c.sys)).name]
+			if int(c.sys) != dev and moved_at < 0.0:
+				moved_at = t
+		elif t - moved_at > 8.0 and galaxy.ship_system(ship) != int(c.sys):
+			var to: int = int(c.sys)
+			galaxy.place(ship, to, c.pos + Vector3(700, 250, 300))
+			ship.look_at(c.pos, Vector3.UP)
+			lbl.text = "Staged jump to %s: the Core lies here, safe, and every team was told where it went." % galaxy.system(to).name
+		elif t - moved_at > 8.0:
+			hold.call()
+			if t - moved_at > 18.0:
+				break
+	print("CORE CLIP done at %.0f s (Core moved at %.0f s)" % [t, moved_at])
 	get_tree().quit(0)
 
 
