@@ -14,6 +14,8 @@ const W_DESIGNS := {
 	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lph ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"BoostTest": {"name": "BoostTest", "layers": {0: ["h H h h ", "T R + T ", "+ + + + ", "] h h ] "]}},
+	# Sun sitter (heat finding): three rows of armour ahead of the cockpit.
+	"SunBow": {"name": "SunBow", "layers": {0: ["# # # # ", "# # # # ", "# # # # ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -21,7 +23,9 @@ const W_DESIGNS := {
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES
 	await _frames(3)
-	if arena.galaxy != null and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--belt-fight")):
+	if arena.galaxy != null and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--sun-sit")):
+		await _sun_sit()
+	elif arena.galaxy != null and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--belt-fight")):
 		await _belt_fight()
 	elif arena.galaxy != null:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
@@ -872,3 +876,109 @@ func _belt_fight() -> void:
 		if int(t * 2.0) % 20 == 0:
 			print("BELT t %d s: gap %d m, cruise %s/%s, speeds %.0f/%.0f, hp %.0f%%/%.0f%%, rock hits %d" % [int(t), int(d), a.cruise, b.cruise, a.velocity.length(), b.velocity.length(), 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, arena.sim_rock_hits - rock0])
 	print("BELT DONE %s vs %s: %d s, min gap %d m, mean gap after 20 s %d m, rock hits %d, ship hp %.0f%% / %.0f%%, alive %s/%s, fired %s" % [sp[0], sp[1], int(t), int(dmin), int(dsum / maxf(1, dn)), arena.sim_rock_hits - rock0, 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, a.alive, b.alive, str(arena.sim_fired)])
+
+
+## Honest finding for vision/galaxy (G: "a sun-surviving ship" may hide the
+## Core): park ships in a star's heat band with nothing healing them except
+## modelled crew. -- --offline --spectate --weapons-test --galaxy --seed=N
+## --sun-sit=DESIGN[,DESIGN..]:FRAC:SECS:REPAIRERS
+## FRAC 0 = heat edge, 1 = kill line. Station keeping: velocity zeroed each
+## tick (a pilot holding position). REPAIRERS crew each heal the most damaged
+## part at Defs.REPAIR_RATE (optimistic: no walking, no reach limit). Bot
+## crews resupply shield batteries (Supply._bot_haul). Fires run as normal.
+func _sun_sit() -> void:
+	var g = arena.galaxy
+	var ph = g.phenomena
+	await _frames(20)
+	var spec := "Ranger:0.5:120:0"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sun-sit="):
+			spec = a.trim_prefix("--sun-sit=")
+	var sp := spec.split(":")
+	var designs := sp[0].split(",")
+	var frac := float(sp[1])
+	var secs := float(sp[2])
+	var reps := int(sp[3])
+	var sys := -1
+	var star: Array = []
+	for s in g.data.systems:
+		for e in ph.stars(s):
+			if e[1].kind == "star" and float(e[1].dps) > 0.0:
+				sys = int(s.id)
+				star = e
+				break
+		if sys >= 0:
+			break
+	if sys < 0:
+		print("SUN no star in this galaxy")
+		return
+	var st: Dictionary = star[1]
+	var centre: Vector3 = star[0]
+	var dd: float = float(st.kill) + (1.0 - frac) * (float(st.heat) - float(st.kill))
+	var dps: float = float(st.dps) * (0.05 + 1.6 * frac * frac)
+	print("SUN sys %d type %s: star dps %.0f, kill %d m, heat %d m; parked at %d m (frac %.2f) = %.1f HP/s on %d facing parts; repairers %d" % [sys, g.system(sys).type, float(st.dps), int(st.kill), int(st.heat), int(dd), frac, dps, Phenomena.HEAT_PARTS, reps])
+	var ships: Array = []
+	var k := 0
+	for dn in designs:
+		var dir := Vector3(cos(k * 0.9), 0.0, sin(k * 0.9))
+		var pos: Vector3 = centre + dir * dd
+		var s: Node = _spawn_w(0, dn, pos, 0.0) if W_DESIGNS.has(dn) else _spawn(0, dn, pos, 0.0)
+		ships.append([dn, s, _hp(s), pos])
+		k += 1
+	await _frames(2)
+	var face := sp.size() > 4 and sp[4] == "face"
+	for e in ships:
+		g.place(e[1], sys, e[3])
+		if face:
+			e[1].look_at(centre, Vector3.UP)   # nose (and front shields) to the star
+	var t := 0.0
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var next_print := 0.0
+	while t < secs:
+		await _frames(1)
+		t += dt
+		for e in ships:
+			var s = e[1]
+			if not is_instance_valid(s) or not s.alive:
+				if e.size() < 5:
+					e.append(t)   # time of death
+				continue
+			s.global_position = e[3]
+			s.velocity = Vector3.ZERO
+			s.ang_velocity = Vector3.ZERO
+			for r in reps:
+				var worst := -1
+				var wf := 1.0
+				for i in s.types.size():
+					if s.ghost[i] or s.part_gone(i):
+						continue
+					var mx: float = Defs.part_hp(s.types[i])
+					var f: float = s.hp[i] / maxf(mx, 1.0)
+					if f < wf:
+						wf = f
+						worst = i
+				if worst >= 0:
+					s.heal_module(worst, Defs.REPAIR_RATE * dt)
+		if t >= next_print:
+			next_print += 15.0
+			var line := "SUN t %d s:" % int(t)
+			for e in ships:
+				var s = e[1]
+				if not is_instance_valid(s) or not s.alive:
+					line += "  %s DEAD" % e[0]
+					continue
+				line += "  %s hp %.0f%% shield %.0f" % [e[0], 100.0 * _hp(s) / e[2], s.shield_hp]
+			print(line)
+	var out := "SUN DONE frac %.2f reps %d:" % [frac, reps]
+	for e in ships:
+		if is_instance_valid(e[1]) and e[1].alive:
+			out += "  %s SURVIVED (%.0f%%)" % [e[0], 100.0 * _hp(e[1]) / e[2]]
+		else:
+			out += "  %s died at %d s" % [e[0], int(e[4]) if e.size() > 4 else -1]
+	print(out)
+	var vals := ""
+	for dn in designs:
+		var dd2: Dictionary = DesignLib.normalize(W_DESIGNS[dn]) if W_DESIGNS.has(dn) else DesignLib.get_design(dn)
+		vals += "%s %d; " % [dn, int(DesignLib.stats(dd2).value)]
+	out = "SUN VALUES " + vals
+	print(out)
