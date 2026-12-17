@@ -107,6 +107,12 @@ func _run() -> void:
 			await _cruise_watch(a, p1, c, sy, float(arg.trim_prefix("--cruise-watch=")))
 			get_tree().quit(0)
 			return
+		if arg.begins_with("--belt-clip="):
+			# --belt-clip=cross[:SECS] or crash[:SECS] (vision: solid belts).
+			var parts: PackedStringArray = arg.trim_prefix("--belt-clip=").split(":")
+			await _belt_clip(a, sy, parts[0], float(parts[1]) if parts.size() > 1 else 40.0)
+			get_tree().quit(0)
+			return
 		if arg.begins_with("--prom-watch="):
 			await _prom_watch(a, p1, inward, c, sy, st, float(arg.trim_prefix("--prom-watch=")))
 			get_tree().quit(0)
@@ -574,3 +580,62 @@ func _arrive_shot(galaxy) -> void:
 		if a:
 			a.queue_free()
 		k += 1
+
+
+## Solid belt clips: "cross" = a cruise across the band (plain cruise inside,
+## steering round boulders); "crash" = hand flight at 35 m/s into a boulder.
+func _belt_clip(a: Node, sy: Dictionary, kind: String, secs: float) -> void:
+	var g = arena.galaxy
+	var bf: BeltField = g.belts
+	var fl: Array = sy.features.filter(func(x): return x.kind == "belt")
+	if bf == null or fl.is_empty():
+		print("SCALE BELT no belt in %s" % sy.name)
+		return
+	var f: Dictionary = fl[0]
+	var off: Vector3 = sy.offset
+	var target: Array = []
+	for k in 90:
+		var ang := TAU * k / 90.0
+		for b in bf.near(sy.id, Vector3(cos(ang), 0, sin(ang)) * float(f.mid), 1500.0):
+			if float(b[1]) >= 18.0 and bf.near(sy.id, b[0], 350.0).size() == 1:
+				target = b
+				break
+		if not target.is_empty():
+			break
+	var tp: Vector3 = target[0] if not target.is_empty() else Vector3(float(f.mid), 0, 0)
+	var ph = g.phenomena
+	var t0: float = ph.clock()
+	if kind == "cross":
+		var ang := atan2(tp.z, tp.x) + 0.4
+		var rad := Vector3(cos(ang), 0, sin(ang))
+		var start: Vector3 = off + rad * (float(f.inner) - 3000.0)
+		var goal: Vector3 = off + rad * (float(f.radius) + 3000.0)
+		_hold(a, start, goal)
+		a.set_meta("steer_to", goal)
+		var nt := 0.0
+		while ph.clock() - t0 < secs and is_instance_valid(a):
+			var back: Vector3 = a.global_basis.z
+			_cam.global_position = a.global_position + back * 90.0 + Vector3(0, 22, 0)
+			_cam.look_at(a.global_position - back * 400.0, Vector3.UP)
+			if ph.clock() - t0 > nt:
+				nt += 2.0
+				print("SCALE BELT cross t %.0f speed %.0f m/s in band %s note '%s' parts %d" % [ph.clock() - t0, a.velocity.length(), str(bf.in_band(sy.id, a.global_position - off)), a.jump_note, a.modules_alive() if a.has_method("modules_alive") else -1])
+			await get_tree().process_frame
+	else:
+		var bp: Vector3 = off + tp
+		var br: float = target[1] if not target.is_empty() else 20.0
+		var dir := Vector3(1, 0, 0.3).normalized()
+		_hold(a, bp - dir * (br + 260.0), bp)
+		a.set_meta("coast", true)
+		var hit := false
+		var side := dir.cross(Vector3.UP).normalized()
+		while ph.clock() - t0 < secs and is_instance_valid(a):
+			if not hit:
+				a.velocity = dir * 35.0
+				if a.global_position.distance_to(bp) < br + a.radius * 0.75:
+					hit = true
+					print("SCALE BELT crash at t %.1f into a %.0f m boulder" % [ph.clock() - t0, br])
+			var mid: Vector3 = a.global_position.lerp(bp, 0.5)
+			_cam.global_position = mid + side * 170.0 + Vector3(0, 45, 0)
+			_cam.look_at(mid, Vector3.UP)
+			await get_tree().process_frame
