@@ -1561,8 +1561,8 @@ func _fire_pistol() -> void:
 	var drone := ""
 	if ws != null and ws.team != me.get("team", -1) and ws.interior and "_machines" in ws.interior:
 		for m in ws.interior._machines.values():
-			var fig = m.get("sitter")
-			if fig != null and fig.visible and (fig.get_node("Tag") as Label3D).text == "DRONE":
+			var fig = m.get("drone")
+			if fig != null and fig.visible and m.get("drone_live", false):
 				var d2: float = (fig.global_position + Vector3(0, 0.8, 0) - _camera.global_position).normalized().dot(fwd)
 				var seat_at := Interior.tile_center(Interior.seat_tile(ws, str(m.get("seat", ""))))
 				if d2 > best_dot and Interior.line_of_sight(ws, _walk_pos, seat_at):

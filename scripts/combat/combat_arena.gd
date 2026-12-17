@@ -4677,6 +4677,26 @@ func _take_screenshots(prefix: String) -> void:
 							var fake := 9001 + k
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+					if "--shot-by-drone" in OS.get_cmdline_user_args():
+						# Dev (capture r5 still): you on foot beside a working drone on
+						# your own ship; another drone on that deck shot down (husk).
+						get_tree().create_timer(7.0).timeout.connect(func():
+							var ds: Array = Array(drone_seats(sh)).filter(func(x): return not x in ["helm", "gun1"])
+							if ds.is_empty():
+								return
+							var dt := Interior.seat_tile(sh, str(ds[0]))
+							for other in ds.slice(1):
+								if Interior.seat_tile(sh, str(other)).y == dt.y:
+									drone_down(sh, str(other), 0)
+									break
+							var best := Interior.tile_center(dt)
+							for d7 in [Vector3i(0, 0, 1), Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, -1)]:
+								var n7: Vector3i = dt + d7
+								if Interior.walkable(sh, n7) and Interior.edge_open(sh, dt, n7):
+									best = Interior.tile_center(n7)
+									break
+							_put_on_foot(me, sh.ship_id, best)
+							_sync_crew.rpc(crew))
 					if Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--shot-capture")):
 						var cm := ""
 						for a9 in OS.get_cmdline_user_args():

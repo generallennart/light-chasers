@@ -1383,8 +1383,26 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		sitter.add_child(tag)
 		sitter.visible = false
 		root.add_child(sitter)
+	# NPC crew drone at the same chair (art's DroneArt): works the console,
+	# a slumped husk once shot (capture route B). Players show as sitter.
+	var drone: Node3D = null
+	if sitter != null:
+		drone = RoomArt.drone_figure(ship.team)
+		drone.transform = sitter.transform
+		var dtag := Label3D.new()
+		dtag.name = "Tag"
+		dtag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		dtag.font_size = 26
+		dtag.pixel_size = 0.006
+		dtag.outline_size = 8
+		dtag.position = Vector3(0, 1.05, 0)
+		dtag.text = "DRONE"
+		dtag.modulate = Color(0.75, 0.78, 0.82)
+		drone.add_child(dtag)
+		drone.visible = false
+		root.add_child(drone)
 	_machines[i] = {"node": node, "label": label, "col": col, "machine": machine, "icon": icon, "sparks": spark, "sitter": sitter,
-		"seat": "helm" if type in Defs.BRAINS else seat}
+		"drone": drone, "seat": "helm" if type in Defs.BRAINS else seat}
 
 
 func _process(_delta: float) -> void:
@@ -1547,21 +1565,36 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	# A drone just killed: a burst of sparks where it sat.
 	var was_drone: bool = m.get("drone_was", false)
 	m["drone_was"] = who == "DRONE"
-	if was_drone and who == "" and m.seat in ship.drones_down and fig.is_visible_in_tree():
-		ArtFx.sparks(self, fig.global_position + Vector3(0, 0.8, 0), 14, 3.0, 0.6)
+	var dfig: Node3D = m.get("drone")
+	if was_drone and who == "" and m.seat in ship.drones_down and dfig != null and dfig.is_visible_in_tree():
+		ArtFx.sparks(self, dfig.global_position + Vector3(0, 0.5, 0), 14, 3.0, 0.6)
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
 		who = ""
-	fig.visible = who != "" and detail >= 2
+	var husk: bool = who == "" and m.seat in ship.drones_down and not (m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i])
+	var dr: Node3D = m.get("drone")
+	if dr != null:
+		dr.visible = (who == "DRONE" or husk) and detail >= 2
+		m["drone_live"] = who == "DRONE"
+		if dr.visible:
+			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
+		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and _tag_clear(dr.get_node("Tag") as Label3D, who)
+	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
+	if fig.visible:
+		tag.visible = _tag_clear(tag, who)
+	tag.modulate = Clarity.glow(ship.team).lightened(0.5)
+
+
+func _tag_clear(tag: Label3D, who: String) -> bool:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
-		var sp := cam.unproject_position(tag.global_position)
-		var w := 14.0 * who.length() + 10.0
-		tag.visible = not Clarity.under_hud(Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0)))
-	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "DRONE" else Clarity.glow(ship.team).lightened(0.5)
+	if cam == null or cam.is_position_behind(tag.global_position):
+		return true
+	var sp := cam.unproject_position(tag.global_position)
+	var w := 14.0 * who.length() + 10.0
+	return not Clarity.under_hud(Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0)))
 
 
 ## Where the local player stands on this ship (interior units), or null.
