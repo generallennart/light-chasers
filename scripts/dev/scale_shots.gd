@@ -36,6 +36,8 @@ func _hold(s, at: Vector3, look: Vector3) -> void:
 
 
 func _shot(name: String, from: Vector3, at: Vector3, keep: Array, frames := 30) -> void:
+	if OS.has_environment("SHOT_FRAMES"):
+		frames = int(OS.get_environment("SHOT_FRAMES"))   # hold longer (labels that fade in)
 	for k in frames:
 		for e in keep:
 			_hold(e[0], e[1], e[2])
