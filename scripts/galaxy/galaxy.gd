@@ -71,6 +71,7 @@ var _contact_clock := 0.0
 var _pulsar_nodes: Dictionary = {}   # system -> Node3D (rotates)
 var _sync_clock := 0.0
 var phenomena: Phenomena
+var belts: BeltField
 var _moving_nodes: Array = []        # [node, system, feature]
 var _gate_nodes: Array = []          # [gate, label, local pos, system, eaten since (-1)]
 var _planet_nodes: Array = []        # [node, system, planet]: worlds a black hole is eating
@@ -401,6 +402,7 @@ func _build() -> void:
 	add_child(_sun)
 	var headless := DisplayServer.get_name() == "headless"
 	phenomena = Phenomena.new(self)
+	belts = BeltField.new(self)   # solid belt boulders, from the seed (before scenery: art draws from it)
 	StarActivity.clock_fn = phenomena.clock   # art: sun loops drawn on the synced clock (they burn)
 	HoleWatch.growth_fn = phenomena.hole_growth   # art: devourer holes drawn at their grown size
 	add_child(phenomena)
@@ -1152,6 +1154,10 @@ func cruise_mult(ship: Node) -> float:
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
+	elif belts and belts.in_band(ship_system(ship), ship.global_position - system(ship_system(ship)).offset, 1500.0):
+		# Vision (provisional): in a belt the pulse drops to plain cruise
+		# ("crowded flying"); cruise avoidance steers round the boulders.
+		pt = minf(pt, PULSE_SPOOL)
 	pt += clampf(now - last, 0.0, 0.1)
 	ship.set_meta("pulse_t", pt)
 	var k := clampf((pt - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
