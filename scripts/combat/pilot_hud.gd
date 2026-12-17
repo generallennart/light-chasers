@@ -252,7 +252,36 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 		if Clarity.own_ship_rect.size.x > 0.0:
 			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
 		var placed := false
+		# Hold last frame's place while it is still free (vision: the row
+		# must not hop above/below the ship as status lines come and go).
+		var now_r := Time.get_ticks_msec() / 1000.0
+		if now_r - _row_last_t > 1.0:
+			_row_last = []   # not drawn lately (other seat, map): place afresh
+		_row_last_t = now_r
+		if _row_last.size() == 3:
+			var lf: Array = items if int(_row_last[0]) == 0 else short
+			var lparts := []
+			var ltotal := 0.0
+			for it in lf:
+				var kw: float = 0.0 if it[0] == "" else maxf(26.0, _font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x + 14.0)
+				var lw: float = _font.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				lparts.append([kw, lw])
+				ltotal += kw + 6.0 + lw + 22.0
+			var lsx: float = float(_row_last[1])
+			var lr := Rect2(lsx - 10.0, float(_row_last[2]), ltotal - 12.0, back.size.y)
+			if lsx >= 8.0 and lsx + ltotal <= get_viewport_rect().size.x - 8.0 and _row_free(lr):
+				y += lr.position.y - back.position.y
+				items = lf
+				parts = lparts
+				total = ltotal
+				x = lsx
+				back = lr
+				placed = true
+		var fi := -1
 		for form in [items, short]:
+			fi += 1
+			if placed:
+				break
 			var fparts := []
 			var ftotal := 0.0
 			for it in form:
@@ -269,6 +298,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 						continue
 					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 12.0, back.size.y)
 					if _row_free(r) and (off >= -60.0 or not Clarity.under_marks(r)):
+						_row_last = [fi, sx, r.position.y]
 						items = form
 						parts = fparts
 						total = ftotal
@@ -302,6 +332,23 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
+
+
+## Same test as systems._step_edge, from synced positions (clients too).
+func _edge_blocked(ship: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("edge_state"):
+		return false
+	var e: Array = g.edge_state(ship)
+	if float(e[0]) <= g.EDGE_STOP:
+		return false
+	var out: Vector3 = e[1]
+	var nose: Vector3 = -ship.global_basis.z
+	return nose.dot(out) > 0.0 or ship.velocity.dot(out) > 0.0 and nose.dot(out) > -0.2
+
+
+var _row_last: Array = []   # [form 0 full / 1 short, x, top y] last placed
+var _row_last_t := -10.0
 
 
 func _row_free(r: Rect2) -> bool:
@@ -406,6 +453,11 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			greys.append([shift, bwhy.substr(0, 52)])
 	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
 		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
+	elif _edge_blocked(ship):
+		# Past the system's edge, nose outward: cruise will not carry you
+		# farther (galaxy-variety's edge rule); say so, greyed (vision).
+		var g = arena.get("galaxy")
+		greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
 	else:
 		whites.append([shift, "CRUISING" if ship.cruise else "cruise (fast travel)"])
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):

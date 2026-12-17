@@ -721,7 +721,23 @@ func _edge_clip(sy: Dictionary, secs: float) -> void:
 	var ph = g.phenomena
 	var t0: float = ph.clock()
 	var nt := 0.0
+	# EDGE_SHOT=prefix saves stills as the ship passes these radii (clarity).
+	var shot_pre := OS.get_environment("EDGE_SHOT")
+	var shot_at := [1.25, 1.35, 1.6, 1.75]
+	var shot_t := -1.0
 	while ph.clock() - t0 < secs and is_instance_valid(own):
+		if shot_pre != "" and not shot_at.is_empty():
+			var kk: float = (own.global_position - sy.offset).length() / R
+			if kk >= float(shot_at[0]) and shot_t < 0.0:
+				shot_t = 0.0
+			if shot_t >= 0.0:
+				shot_t += 1.0
+				if shot_t > 8.0:
+					var img := get_viewport().get_texture().get_image()
+					img.save_png("%s_edge%.2f.png" % [shot_pre, float(shot_at[0])])
+					print("SCALE EDGE still %.2f at %.2f" % [float(shot_at[0]), kk])
+					shot_at.pop_front()
+					shot_t = -1.0
 		if ph.clock() - t0 > nt:
 			nt += 2.0
 			var k: float = (own.global_position - sy.offset).length() / R

@@ -2158,21 +2158,21 @@ func _systems_line(ship: Node, seat: String) -> String:
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
-			var keep: bool = jn.begins_with("PAST THE") or jn.begins_with("Emergency") or jn.begins_with("Too deep") or jn.begins_with("Can't jump") or jn.begins_with("LEAVING")
+			var keep: bool = jn.begins_with("PAST THE") or jn.begins_with("Emergency") or jn.begins_with("Too deep") or jn.begins_with("Can't jump")
 			out.append("CRUISING" + (("   " + jn) if keep else ""))
 		elif ship.cruise_state == 1:
 			out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
 		elif ship.cruise_state == 3:
 			# Past the system edge, outward cruise stopped (variety: edge rule).
-			out.append("CRUISE OFF: slowing to normal speed" + (("   " + ship.jump_note) if ship.jump_note.begins_with("LEAVING") else ""))
+			out.append("CRUISE OFF: slowing to normal speed")
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
 			var bare: bool = ship.jump_note.begins_with("PAST THE") or ship.jump_note.begins_with("Emergency") or ship.jump_note == "JUMP CANCELLED" \
-				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump") or ship.jump_note.begins_with("LEAVING")
+				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
 			# A SPACE reason is already on the pilot's travel row (greyed with
 			# its reason); repeat it here only while locked on (row hidden).
-			if bare or pilot_locked() or seat != "helm":
+			if (bare or pilot_locked() or seat != "helm") and not ship.jump_note.begins_with("LEAVING"):   # LEAVING: on the top plate
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
