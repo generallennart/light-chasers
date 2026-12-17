@@ -13,7 +13,8 @@ var feature: Dictionary
 var sight := 600.0
 var tint := Color(0.3, 0.24, 0.18)
 var k := 0.0
-var _shells: Array = []   # [mesh, alpha]
+var _shells: Array = []
+var _vols: Array = []   # this nebula's cloud volumes (inside_k)
 
 # Shells round the camera, depth tested, each a world-anchored layer: near
 # BANKS (glowing sheets with clear gaps, at different radii so they part and
@@ -134,6 +135,13 @@ func _process(dt: float) -> void:
 	var inside := CloudShape.inside(feature, cam.global_position - parent.global_position)
 	var want := 1.0 if inside else 0.0
 	k = move_toward(k, want, dt / EASE)
+	# The cloud caps its brightest cores only while you are inside it.
+	for c in get_tree().get_nodes_in_group("cloud_volumes") if _vols.is_empty() else []:
+		if parent.is_ancestor_of(c):
+			_vols.append(c)
+	for v in _vols:
+		if is_instance_valid(v):
+			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k)
 	# Shells round the camera: everything past the sight limit is murk,
 	# also additive things (stars, glows) that ignore depth fog.
 	for sh in _shells:
