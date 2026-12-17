@@ -1219,6 +1219,8 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 ## heading, brakes if none is close, and pushes out if already inside.
 const CRUISE_DANGER_LOOK := 4.0     # seconds ahead
 const CRUISE_DANGER_MIN := 600.0    # metres ahead at least
+const BELT_LOOK_MAX := 6000.0       # metres of belt looked at ahead (perf)
+const BELT_LOOK_STEP := 500.0       # spacing of the spheres strung along the path
 const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
 
 
@@ -1234,8 +1236,24 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		# Belt boulders ahead join the zones (cruise only; hand flight pays).
 		var sys: int = ph.ship_system(s)
 		var off: Vector3 = ph.system(sys).offset
-		var look: float = maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN)
-		var near: Array = ph.belts.near(sys, s.global_position - off + s.velocity.normalized() * look * 0.5, look * 0.5 + 100.0) if spd > 1.0 else []
+		# Perf (space-big): one sphere round the whole look-ahead reached 25 km
+		# at 12 km/s and made thousands of 1 km cells every tick (1-7 s
+		# frames). Only boulders along the path matter: small spheres strung
+		# along it, at most BELT_LOOK_MAX ahead (the path is checked again
+		# each tick as the ship moves).
+		var look: float = minf(maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN), BELT_LOOK_MAX)
+		var near: Array = []
+		if spd > 1.0:
+			var fwd: Vector3 = s.velocity / spd
+			var step: float = BELT_LOOK_STEP
+			var seen := {}
+			var d := 0.0
+			while d <= look:
+				for b in ph.belts.near(sys, s.global_position - off + fwd * d, step * 0.75 + s.radius):
+					if not seen.has(b[3]):
+						seen[b[3]] = true
+						near.append(b)
+				d += step
 		if not near.is_empty():
 			zones = zones.duplicate()
 			for b in near:
