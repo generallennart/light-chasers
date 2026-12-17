@@ -1880,6 +1880,10 @@ static func prominence_state(lp: Dictionary) -> Dictionary:
 	return {"form": form, "sink": sink, "erupt": e, "rain": rain, "life": life}
 
 
+## Extra helix turn (rad) a fully kinked rope has made (same 2.5 in prominence.gdshader).
+const PROM_KINK_TURN := 2.5
+
+
 ## Centre line of the tube at s (0..1), star radii (prominence.gdshader curve()).
 static func prominence_point(lp: Dictionary, ps: Dictionary, sv: float, time: float) -> Vector3:
 	time *= float(lp.get("pace", 1.0))   # StarActivity passes now_t = clock * pace
@@ -1902,13 +1906,13 @@ static func prominence_point(lp: Dictionary, ps: Dictionary, sv: float, time: fl
 		h = lerpf(h, PROM_MAX_REACH * 1.3, e * e)   # swells up to the ceiling, not 11x
 	var pt := base * (1.0 + h * pow(maxf(arch, 0.0), 0.75))
 	var kink := e if mode == 1 else 0.0
-	var ph := sv * TAU * (float(lp.writhe) + 0.75 * kink) + time * (0.4 + 0.2 * kink) + float(lp.seed)
+	var ph := sv * TAU * (float(lp.writhe) + 0.75 * kink) + time * 0.4 + PROM_KINK_TURN * kink * kink + float(lp.seed)   # extra turn by eruption stage, never x clock
 	pt += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * hk * (0.08 + 0.22 * kink)
 	if mode == 2:
 		var tail := smoothstep(0.35, 1.0, sv) * e
 		var fling := tail * tail   # 0..1; the leg swings out at most ~0.5 rad (vision: no whips)
 		var sw := fling * 0.5 + time * 0.02
-		var r := up * (1.0 + fling * 1.0) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6
+		var r := up * (1.0 + fling * 0.9) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6
 		pt = pt.lerp(r * pt.length(), clampf(tail * 1.3, 0.0, 1.0))
 	return prom_cap(pt)
 

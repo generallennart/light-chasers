@@ -69,14 +69,14 @@ vec3 curve(float s) {
 	// Calm writhe, plus the kink: as the rope erupts its twist turns into
 	// a helix that bulges sideways out of the loop's plane.
 	float kink = mode == 1 ? e : 0.0;
-	float ph = s * 6.2831853 * (writhe + 0.75 * kink) + now_t * (0.4 + 0.2 * kink) + seed;
+	float ph = s * 6.2831853 * (writhe + 0.75 * kink) + now_t * 0.4 + 2.5 * kink * kink + seed;   // Phenomena.PROM_KINK_TURN: by stage, never x clock
 	p += (side * cos(ph) + chord * sin(ph) * 0.5) * arch * hk * (0.08 + 0.22 * kink);
 	if (mode == 2) {
 		// The B leg tears loose and is flung out and round: a spiral arm.
 		float tail = smoothstep(0.35, 1.0, s) * e;
 		float fling = tail * tail;   // 0..1: the leg swings out at most ~0.5 rad (Phenomena.prominence_point)
 		float sw = fling * 0.5 + now_t * 0.02;
-		vec3 r = up * (1.0 + fling * 1.0) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6;
+		vec3 r = up * (1.0 + fling * 0.9) + (side * sin(sw) + chord * (cos(sw) - 1.0)) * fling * 0.6;
 		p = mix(p, r * length(p), clamp(tail * 1.3, 0.0, 1.0));
 	}
 	return cap(p);
