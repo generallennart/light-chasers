@@ -745,6 +745,56 @@ func _galaxy_cases() -> void:
 	_check(lid >= 0 and arena._projectiles.has(lid) and (arena._projectiles[lid].pos as Vector3).z < target.global_position.z - target.radius,
 		"a shot in system %d flies through the spot of a ship in system %d" % [a, b])
 	_check(_hp(foe) == hpo, "the firing ship is never hit by its own shot")
+	await _nebula_cases()
+
+
+## Bots see by their ship's sensors (vision 2026-12-17): a bot inside a
+## glowing nebula does not target a ship 800 m away; a bot outside does not
+## target a ship inside a nebula past its sight limit.
+func _nebula_cases() -> void:
+	var g = arena.galaxy
+	var ph = g.phenomena
+	var sys := -1
+	var nf: Dictionary = {}
+	for s in g.data.systems:
+		for f in s.features:
+			if str(f.kind) == "nebula_emission":
+				sys = int(s.id)
+				nf = f
+				break
+		if sys >= 0:
+			break
+	if sys < 0 or ph == null:
+		print("  (no emission nebula in this galaxy: nebula cases skipped)")
+		return
+	var centre: Vector3 = g.to_world(sys, GalaxyGen.feature_pos(nf, ph.clock()))
+	_check(ph.nebula_at(centre, sys) == "nebula_emission", "the nebula's centre is inside it")
+	# Find the cloud's edge along +x, then points 200 m and 1000 m inside it.
+	var dir := Vector3.RIGHT
+	var edge := centre
+	var n := 0
+	while ph.nebula_at(edge, sys) != "" and n < 400:
+		edge += dir * 100.0
+		n += 1
+	var in1: Vector3 = edge - dir * 300.0
+	var in2: Vector3 = in1 - dir * 800.0
+	var out1: Vector3 = edge + dir * 500.0
+	_check(ph.nebula_at(in1, sys) == "nebula_emission" and ph.nebula_at(in2, sys) == "nebula_emission" and ph.nebula_at(out1, sys) == "",
+		"test spots: two inside the nebula, one outside")
+	var a := _spawn(0, "Ranger", in1, 0.0)
+	var b := _spawn(1, "Ranger", in2, 0.0)
+	await _frames(2)
+	g.place(a, sys, in1)
+	g.place(b, sys, in2)
+	await _frames(60)   # contacts refresh every 0.5 s
+	_check(not BotBrain.sees(a, b, arena) and not BotBrain.sees(b, a, arena), "two bots 800 m apart inside a glowing nebula do not see each other")
+	g.place(b, sys, out1)
+	await _frames(60)
+	var d: float = a.global_position.distance_to(b.global_position)
+	_check(not BotBrain.sees(b, a, arena), "a bot outside does not see a ship inside the nebula %d m away" % int(d))
+	g.place(a, sys, out1 + dir * 900.0)
+	await _frames(60)
+	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
 
 
 ## A crewed preset flown alone says WHY parts are off and what turns them on
