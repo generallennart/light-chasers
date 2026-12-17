@@ -52,6 +52,10 @@ func _init() -> void:
 			var reach := Gen.star_reach(s)
 			# Vision (step 1e): no cloud covers an arrival spot or the straight
 			# cruise line from a gate to the star, the exchange or an Outpost.
+			if not s.has("tangle") and s.type != "quiet_nebula":
+				var arr := _arrival_block(s)
+				if arr != "":
+					print("FAIL seed %d %s %s" % [seed, s.type, arr]); fails += 1
 			if not s.has("tangle"):
 				var why := _cloud_block(s, reach)
 				if why != "":
@@ -211,4 +215,23 @@ func _cloud_block(s: Dictionary, reach: float) -> String:
 				for f in clouds:
 					if CloudShape.inside(f, p - (f.pos as Vector3)):
 						return "%s covers the line gate %s -> %s at %d%%" % [f.kind, str(to), tg[0], k * 100 / 40]
+	return ""
+
+
+## Vision: no arrival spot inside a cloud that harms or blinds (any type but quiet nebula).
+func _arrival_block(s: Dictionary) -> String:
+	for sp in Gen.arrival_spots(s):
+		for f in s.features:
+			if not CloudShape.is_cloud(f):
+				continue
+			if f.has("orbit"):
+				for k in 24:
+					var c := Gen.feature_pos(f, k * TAU / 24.0 / maxf(absf(float(f.w)), 1e-6))
+					if CloudShape.inside(f, sp - c):
+						return "%s storm cell drifts over an arrival spot" % f.kind
+			elif not f.has("motion") and CloudShape.inside(f, sp - (f.pos as Vector3)):
+				return "%s covers an arrival spot" % f.kind
+		for m in s.get("storms", []):
+			if sp.distance_to(m.pos) < float(m.radius):
+				return "meteor field covers an arrival spot"
 	return ""

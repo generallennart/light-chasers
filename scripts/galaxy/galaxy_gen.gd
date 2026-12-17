@@ -274,6 +274,11 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var wrng := RandomNumberGenerator.new()
 	wrng.seed = hash([seed_value, "wormholes"])
 	_make_wormholes(g, wrng, settings)
+	# Vision: nobody arrives already inside a cloud that harms or blinds,
+	# in any system type (except one whose whole space is the cloud).
+	for s in g.systems:
+		if not s.has("tangle") and s.type != "quiet_nebula":
+			_clear_arrivals(s)
 	for s in g.systems:
 		s["info"] = _info(g, s)
 	return g
@@ -958,6 +963,78 @@ static func _clouds_by_gates(s: Dictionary, unturn: Basis, reach: float) -> void
 			if ok:
 				break
 			f.pos = p0
+
+
+const ARRIVE_IN := 850.0       # a jump lands this far in from the gate (galaxy JUMP_ARRIVE_IN)
+const ARRIVE_CLEAR := 1500.0   # and that spot stays this far outside any cloud
+
+
+## Arrival spots (final frame) of every gate in s.
+static func arrival_spots(s: Dictionary) -> Array:
+	var out: Array = []
+	for to in s.get("jumps", {}):
+		var gp: Vector3 = s.jumps[to]
+		out.append(gp - gp.normalized() * ARRIVE_IN)
+	return out
+
+
+## Turns static clouds round the star (storm cells: shifts their orbit) until
+## no arrival spot is inside one. Ordinary systems keep their cruise lines.
+static func _clear_arrivals(s: Dictionary) -> void:
+	var spots := arrival_spots(s)
+	if spots.is_empty():
+		return
+	var gates: Array = s.jumps.values()
+	var targets: Array = [Vector3.ZERO]
+	if s.has("station"):
+		targets.append(s.station)
+	for t in s.get("outposts", {}):
+		targets.append(s.outposts[t])
+	var ordinary: bool = s.type in BELT_TYPES
+	for f in s.features:
+		if not CloudShape.is_cloud(f):
+			continue
+		var r: float = f.radius
+		if f.has("orbit"):
+			var o0: float = f.orbit
+			for k in 13:
+				var bad := false
+				for sp in spots:
+					var rho := Vector2(sp.x, sp.z).length()
+					if Vector2(rho - float(f.orbit), sp.y - float(f.get("y", 0.0))).length() < r + ARRIVE_CLEAR:
+						bad = true
+				if not bad:
+					break
+				f.orbit = maxf(o0 * (1.0 + 0.1 * float(k / 2 + 1) * (1.0 if k % 2 == 0 else -1.0)), r * 1.2)
+			continue
+		if f.has("motion"):
+			continue
+		var p0: Vector3 = f.pos
+		if not _on_arrival(p0, r, spots):
+			continue
+		var d := Vector2(p0.x, p0.z).length()
+		var a0 := atan2(p0.z, p0.x)
+		for k in range(1, 30):
+			var a := a0 + 0.25 * float((k + 1) / 2) * (1.0 if k % 2 else -1.0)
+			var np := Vector3(cos(a) * d, p0.y, sin(a) * d)
+			var ok := not _on_arrival(np, r, spots)
+			if ok and ordinary:
+				f.pos = np
+				ok = not _blocks_lines(f, gates, targets)
+			if ok:
+				for o in s.features:
+					if o != f and CloudShape.is_cloud(o) and not o.has("orbit") and np.distance_to(o.pos) < (r + float(o.radius)) * 0.8:
+						ok = false
+			f.pos = np if ok else p0
+			if ok:
+				break
+
+
+static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
+	for sp in spots:
+		if p.distance_to(sp) < r + ARRIVE_CLEAR:
+			return true
+	return false
 
 
 static func _blocks_lines(f: Dictionary, gates: Array, targets: Array) -> bool:
