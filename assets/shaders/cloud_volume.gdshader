@@ -163,7 +163,9 @@ void fragment() {
 	float dt = (t1 - t0) / float(n);
 	// Jitter from the ray direction (white, not a screen-space lattice): no
 	// regular dot pattern, and it stays put on the cloud as the view turns.
-	float jit = fract(sin(dot(rd * 913.7, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	// Smooth in the view direction: neighbouring pixels share their step
+	// offsets, so no grain and no dot print; slices bend softly instead.
+	float jit = tn(rd * 140.0 + seed).g * 0.6 + tn(rd * 37.0 - seed).b * 0.4;
 	// Less jitter from afar, where soft features hide the step slices and
 	// full jitter would only show as grain (vision r4).
 	float jamp = mix(0.35, 0.1, far_k);
@@ -202,7 +204,7 @@ void fragment() {
 		}
 		// Brightest cores capped: HUD text with dark outlines never sits on
 		// near-white (clarity).
-		c = min(c, vec3(0.86));
+		c *= min(1.0, 0.86 / max(max(c.r, c.g), max(c.b, 1e-3)));   // keeps the hue
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
 		acc += (1.0 - acc) * a;
