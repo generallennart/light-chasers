@@ -204,6 +204,8 @@ func _run() -> void:
 		await _shot("belt_beside", bs, bs + tang * 3000.0 - dirb * 600.0 - Vector3(0, 1500, 0), [[a, bs + tang * 90.0 + Vector3(0, -25, 0), bs + tang * 3000.0]])
 		var bi := on + Vector3(0, 60.0, 0)
 		await _shot("belt_inside", bi, bi + tang * 3000.0, [[a, bi + tang * 110.0 + Vector3(0, -20, 0), bi + tang * 3000.0]])
+		if "--scale-belt-perf" in OS.get_cmdline_user_args():
+			await _belt_perf(a, bi, tang, dirb)
 		break
 	# 2. Parked beside the nearest world (vision: the star at most a quarter
 	# of the screen from any place a player parks), the ship off the sight line.
@@ -294,6 +296,40 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 	Clarity.lost_fade = 6.0   # xvfb runs ~1 fps: hold the fade long enough to catch it
 	await _shot("inside_lost", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep, 2)
 	Clarity.lost_fade = 1.6
+
+
+## Belt perf (variety's gate): 8 ships in the band, frame time with the
+## boulders and gravel drawn vs hidden (llvmpipe: ratios only). Run with
+## --quality=0 for Low.
+func _belt_perf(a: Node, bi: Vector3, tang: Vector3, dirb: Vector3) -> void:
+	var keep := [[a, bi + tang * 110.0 + Vector3(0, -20, 0), bi + tang * 3000.0]]
+	for k in 7:
+		var p := bi + tang * (250.0 + 180.0 * k) + dirb * (k % 3 - 1) * 120.0 + Vector3(0, (k % 2) * 40.0 - 20.0, 0)
+		var sh := await _spawn("Lancer", p, 1 + k % 2)
+		keep.append([sh, p, p + tang * 1000.0])
+	var art: Array = get_tree().root.find_children("BeltBoulders", "", true, false) + get_tree().root.find_children("BeltRocks", "", true, false)
+	for mode in ["on", "off", "on"]:
+		for n in art:
+			(n as Node3D).visible = mode == "on"
+		var t0 := 0
+		var frames := 0
+		for f in 90:
+			for e in keep:
+				_hold(e[0], e[1], e[2])
+			_cam.global_position = bi - tang * 60.0 + Vector3(0, 15, 0)
+			_cam.look_at(bi + tang * 2000.0, Vector3.UP)
+			await get_tree().process_frame
+			if f == 30:
+				t0 = Time.get_ticks_usec()
+			if f >= 30:
+				frames += 1
+		var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / frames
+		var inst := 0
+		for n in art:
+			if n is BeltBoulders:
+				for c in n.get_children():
+					inst += (c as MultiMeshInstance3D).multimesh.instance_count
+		print("SCALE BELT PERF quality %d, belt art %s: %.1f ms/frame (%d boulders drawn, BeltField.near %.2f ms avg)" % [Quality.level, mode, ms, inst, float(BeltField.prof_us) / 1000.0 / maxf(1.0, BeltField.prof_n)])
 
 
 ## Motion clip (vision: scale is felt in motion): the Lancer flies from the

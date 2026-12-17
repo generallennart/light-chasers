@@ -562,6 +562,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			if DisplayServer.get_name() != "headless":
 				var belt := PhenomenaArt.belt(f, int(s.id) * 31 + fi)
 				root.add_child(belt)
+				if belts:
+					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
 				var bl := PhenomenaArt.label("ASTEROID BELT · mining fields, crowded flying", Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
 				root.add_child(bl)
 			continue
