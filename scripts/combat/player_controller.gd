@@ -2158,17 +2158,18 @@ func _systems_line(ship: Node, seat: String) -> String:
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
-			var keep: bool = jn.begins_with("PAST THE") or jn.begins_with("Emergency") or jn.begins_with("Too deep") or jn.begins_with("Can't jump")
+			var keep: bool = jn.begins_with("PAST THE") or jn.begins_with("Emergency") or jn.begins_with("Too deep") or jn.begins_with("Can't jump") or jn.begins_with("LEAVING")
 			out.append("CRUISING" + (("   " + jn) if keep else ""))
 		elif ship.cruise_state == 1:
 			out.append("CRUISE STARTING: keep holding %s" % Keybinds.label("cruise").to_upper())
 		elif ship.cruise_state == 3:
-			out.append("CRUISE OFF: slowing to normal speed")
+			# Past the system edge, outward cruise stopped (variety: edge rule).
+			out.append("CRUISE OFF: slowing to normal speed" + (("   " + ship.jump_note) if ship.jump_note.begins_with("LEAVING") else ""))
 		elif ship.jump_note != "":
 			# "SPACE:" only where the note is about the jump key, not a
 			# danger like the event horizon (art r10).
 			var bare: bool = ship.jump_note.begins_with("PAST THE") or ship.jump_note.begins_with("Emergency") or ship.jump_note == "JUMP CANCELLED" \
-				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
+				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump") or ship.jump_note.begins_with("LEAVING")
 			# A SPACE reason is already on the pilot's travel row (greyed with
 			# its reason); repeat it here only while locked on (row hidden).
 			if bare or pilot_locked() or seat != "helm":
