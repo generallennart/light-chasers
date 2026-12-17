@@ -2332,6 +2332,9 @@ func run_core_clip() -> void:
 	while t < 60.0:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
+		var shot_at: String = OS.get_environment("CORE_CLIP_SHOT")
+		if shot_at != "" and int(t) != int(t - get_physics_process_delta_time()) and int(t) in [10, 24, 40]:
+			get_viewport().get_texture().get_image().save_png("%s_%02d.png" % [shot_at, int(t)])
 		if int(t * 4.0) != int((t - get_physics_process_delta_time()) * 4.0):
 			print("CORE CLIP t=%.2f to_devour=%.2f growth=%.3f meal_left=%.3f" % [t, float(sy.devour_at) - clock, galaxy.phenomena.hole_growth(sy), galaxy.phenomena.meal_left(sy)])
 		if moved_at < 0.0 or t - moved_at <= 8.0:
@@ -2413,7 +2416,14 @@ func run_ejump_test() -> void:
 		return fail.call("no open spot in %s" % galaxy.system(here).name)
 	ship.global_position = spot
 	ship.velocity = Vector3.ZERO
+	# Face a lane into a system with open space (a tangle's hollows are
+	# folded space all over: no emergency jump can start there, so steps 3-4
+	# would have nowhere to run; the galaxy is random in CI).
 	var to: int = galaxy.system(here).links[0]
+	for l in galaxy.system(here).links:
+		if not galaxy.no_entry(int(l)) and open_spot.call(int(l)) != Vector3.INF:
+			to = int(l)
+			break
 	ship.look_at(galaxy.jump_point(here, to), Vector3.UP)
 	press.call()
 	if ship.jump_charge <= 0.0:
@@ -2432,8 +2442,15 @@ func run_ejump_test() -> void:
 		return fail.call("too quick: %.1f s" % took)
 	print("ejump: arrived in %s after %.1f s" % [galaxy.system(to).name, took])
 	# 3) A hit on the drive loses it.
+	var start_sys: int = here
 	here = to
 	spot = open_spot.call(here)
+	if spot == Vector3.INF:
+		# Every lane led into folded space: test the rest back where it began.
+		here = start_sys
+		spot = open_spot.call(here)
+		galaxy.place(ship, here, spot)
+		print("ejump: %s has no open space; drive-hit and spike steps run in %s" % [galaxy.system(to).name, galaxy.system(here).name])
 	ship.global_position = spot
 	press.call()
 	for k in 20:
