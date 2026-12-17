@@ -192,6 +192,12 @@ func _run() -> void:
 		var tang: Vector3 = dirb.cross(Vector3.UP).normalized()
 		print("SCALE SHOTS belt: mid %d km, width %d km" % [int(float(f.mid) / 1000.0), int(float(f.width) / 1000.0)])
 		await _shot("belt", on - tang * float(f.width) * 1.2 + Vector3(0, float(f.width) * 0.35, 0) + dirb * float(f.width) * 0.8, on + tang * float(f.width) * 2.0, [[a, on - tang * float(f.width) * 1.2 + Vector3(0, float(f.width) * 0.35 - 30.0, 0) + dirb * float(f.width) * 0.8 + tang * 120.0, on]])
+		# Up close (vision r5): just outside the band, then inside it.
+		var wb := float(f.width)
+		var bs := on + dirb * wb * 0.25 + Vector3(0, 1100.0, 0)
+		await _shot("belt_beside", bs, bs + tang * 3000.0 - dirb * 600.0 - Vector3(0, 1500, 0), [[a, bs + tang * 90.0 + Vector3(0, -25, 0), bs + tang * 3000.0]])
+		var bi := on + Vector3(0, 60.0, 0)
+		await _shot("belt_inside", bi, bi + tang * 3000.0, [[a, bi + tang * 110.0 + Vector3(0, -20, 0), bi + tang * 3000.0]])
 		break
 	# 2. Parked beside the nearest world (vision: the star at most a quarter
 	# of the screen from any place a player parks), the ship off the sight line.

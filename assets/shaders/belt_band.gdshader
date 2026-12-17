@@ -51,12 +51,14 @@ void fragment() {
 	float clumps = mix(0.4, 1.25, smoothstep(0.35, 0.78, fbm(q * 1.4)));
 	float fine = mix(0.65, 1.0, fbm(q * 7.0));
 	float dens = clamp(prof * lanes * arcs * clumps * fine * 1.9, 0.0, 1.3);
-	float near = smoothstep(w * 0.04, w * 0.35, length(VERTEX));
+	// Thins only right round the camera, so beside the belt the band still
+	// shows above or below you (vision r5); the rocks take over there.
+	float near = smoothstep(w * 0.005, w * 0.06, length(VERTEX));
 	// Seen along the ring (low gates, match views) the three sheets would
 	// stack into one smooth bright band: thin the sheets at grazing angles
 	// and keep the detail (vision step 1c: same look as from above).
 	float ndv = abs(dot(normalize(VERTEX), normalize(NORMAL)));
-	float graze = mix(0.22, 1.0, smoothstep(0.02, 0.35, ndv));
+	float graze = mix(0.4, 1.0, smoothstep(0.02, 0.35, ndv));
 	ALBEDO = tint * mix(0.4, 0.95, dens) * mix(0.75, 1.0, graze);
 	ALPHA = clamp(dens * opacity * near * graze, 0.0, 0.85);
 }

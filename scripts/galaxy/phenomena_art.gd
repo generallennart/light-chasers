@@ -1137,6 +1137,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("seed", float(opts.get("seed", 0.0)))
 	m.set_shader_parameter("speed", float(opts.get("speed", 0.004)) * 0.3)
 	m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
+	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
+	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
 	m.set_shader_parameter("form", float(opts.get("form", form)))
 	m.set_shader_parameter("crisp", float(opts.get("crisp", 0.0)))
 	m.set_shader_parameter("noise_tex", cloud_noise())
@@ -1163,9 +1165,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	var seed := float(hash([sys_id, int(f.pos.x), int(f.pos.z)]) % 1000) * 0.1
 	match f.kind:
 		"nebula_emission":
-			n.add_child(cloud(f, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0}))
-			n.add_child(NebulaFog.make(f, 600.0, Color(0.36, 0.27, 0.19)))
-			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
+			# Lit from within, rose-salmon (hydrogen glow): brighter than any dust and
+			# its own hue; for deutan/protan eyes it reads light warm, apart from
+			# dust's dark dull brown and ion blue by lightness too (vision r5).
+			n.add_child(cloud(f, Color(0.78, 0.42, 0.4), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0, "lit": 1.0}))
+			n.add_child(NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27)))
+			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
 			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
 			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
@@ -1174,7 +1179,8 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0}))
 			n.add_child(label("ION NEBULA · shields regrow slowly", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust":
-			n.add_child(cloud(f, Color(0.42, 0.36, 0.3), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01}))
+			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
+			n.add_child(cloud(f, Color(0.38, 0.32, 0.26), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01, "dull": 1.0}))
 			n.add_child(label("DUST CLOUD · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
 		"ion_storm":
 			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
@@ -1984,4 +1990,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi.extra_cull_margin = w
 	n.add_child(gi)
+	# Up close: real lit rocks round the camera (vision r5: beside or in the
+	# band you must see you are at a belt).
+	n.add_child(BeltRocks.make(f, seed, n))
 	return n

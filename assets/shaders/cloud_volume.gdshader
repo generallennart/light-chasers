@@ -21,6 +21,10 @@ uniform float flicker = 0.0;
 uniform float seed = 0.0;
 uniform float form = 0.0;
 uniform float crisp = 0.0;
+// 1 = lit from within (glowing nebula: gas that shines, brightest in its
+// dense cores); 0 = dull matter (dust) that only scatters a little light.
+uniform float lit = 0.0;
+uniform float dull = 0.0;
 uniform int steps = 8;
 uniform float ns = 3.4;                  // noise scale in cloud radii
 uniform int lobe_n = 1;
@@ -161,7 +165,7 @@ void fragment() {
 	float jit = fract(sin(dot(rd * 913.7, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 	// Less jitter from afar, where soft features hide the step slices and
 	// full jitter would only show as grain (vision r4).
-	float jamp = mix(1.0, 0.12, far_k);
+	float jamp = mix(0.6, 0.12, far_k);
 	float acc = 0.0;
 	float kacc = 0.0;
 	vec3 col = vec3(0.0);
@@ -185,7 +189,9 @@ void fragment() {
 		// Brightness = density, strongly (emission-like): knots and strands
 		// glow, thin parts stay dim, so the structure reads even where the
 		// veil is continuous.
-		vec3 c = tint.rgb * (0.22 + 1.5 * d * sqrt(d) + 1.0 * knot);
+		vec3 c = tint.rgb * (mix(0.22, 0.42, lit) + mix(1.5, 2.4, lit) * d * sqrt(d) + mix(1.0, 1.9, lit) * knot) * mix(1.0, 0.75, dull);
+		// Lit gas: hot cores run toward white (emission), never dust's flat brown.
+		c += vec3(1.0, 0.9, 0.85) * lit * knot * d * 0.5;
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
 		acc += (1.0 - acc) * a;

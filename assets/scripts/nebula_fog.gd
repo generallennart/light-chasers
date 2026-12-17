@@ -72,13 +72,13 @@ void fragment() {
 		float b = smoothstep(0.5, 0.7, n + r * 0.16);
 		float strand = pow(r, 6.0) * smoothstep(0.35, 0.55, n);
 		float core = smoothstep(0.64, 0.82, n + r * 0.1);
-		ALBEDO = tint * (1.1 + (1.9 * core + 1.0 * strand) * (0.4 + glow));
+		ALBEDO = tint * (1.1 + (1.9 * core + 1.0 * strand) * (0.4 + glow)) + vec3(0.25, 0.2, 0.18) * glow * core;
 		ALPHA = alpha * max(b * (0.5 + 0.5 * core), strand * 0.7);
 	} else {
 		// Wall: glowing banks and darker (not black) lanes, never one flat fill.
 		float lane = smoothstep(0.28, 0.46, n);
 		float lit = smoothstep(0.52, 0.8, n + r * 0.15);
-		ALBEDO = tint * mix(0.55, 0.95 + 1.4 * glow * lit, lane);
+		ALBEDO = tint * mix(mix(0.55, 0.78, glow), 0.95 + 1.4 * glow * lit, lane);
 		ALPHA = alpha;
 	}
 }
