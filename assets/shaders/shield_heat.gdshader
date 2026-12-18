@@ -57,9 +57,14 @@ void fragment() {
 	// thick dark cool rim band (stands off the orange star), thin pale line inside it
 	float rim_band = smoothstep(0.84, 0.88, th);
 	float rim_line = smoothstep(0.78, 0.81, th) * (1.0 - smoothstep(0.82, 0.85, th));
-	float dash = mix(1.0, step(0.5, fract(ph * 18.0 / 6.2831853 + TIME * 0.6)), failing);
+	float dash = mix(1.0, step(0.42, fract(ph * 14.0 / 6.2831853 + TIME * 0.35)), failing);
 	float gone = near_k * danger * step(hx.y, clamp(1.0 - fill / 0.5, 0.0, 1.0) * 0.9);
-	float flick = mix(1.0, 0.2 + step(0.4, h21(vec2(floor(TIME * 11.0), seed))), danger);
+	// uneven "struggling" pulse, <= ~2.5 Hz, eased (no hard 11 Hz strobe:
+	// motion comfort). Only the inner sheen/cells breathe; the rim stays.
+	float tt = TIME * 2.2 + seed;
+	float f0 = h21(vec2(floor(tt), seed)), f1 = h21(vec2(floor(tt) + 1.0, seed));
+	float pulse = mix(f0, f1, smoothstep(0.0, 1.0, fract(tt)));
+	float flick = mix(1.0, 0.35 + 0.65 * pulse, danger);
 	// pale sheen: calm when holding; a slow band sweeps up the cap
 	float by = p.y - (fract(TIME * 0.32 + seed * 0.13) * 2.8 - 1.4);
 	float band = exp(-by * by * 9.0);
@@ -67,7 +72,7 @@ void fragment() {
 	vec3 hot_c = vec3(1.0, 0.95, 0.86);
 	vec3 dark_c = vec3(0.04, 0.06, 0.11);   // cool near-black
 	float a_hot = clamp(hot * k * flick * (1.0 - gone), 0.0, 0.8);
-	float a_dark = clamp(((seam * (0.3 + 0.3 * danger) + gone * 0.4) * (1.0 - rim_band) + rim_band * 0.88 * dash) * k * mix(1.0, flick, 0.6), 0.0, 0.9);
+	float a_dark = clamp((seam * (0.3 + 0.3 * danger) + gone * 0.4) * (1.0 - rim_band) * flick * k + rim_band * 0.92 * dash, 0.0, 0.92);  // rim: full dark always
 	ALBEDO = mix(hot_c, dark_c, a_dark / max(a_hot + a_dark, 0.001));
 	ALPHA = clamp(a_hot + a_dark, 0.0, 0.92);
 }
