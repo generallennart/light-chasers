@@ -30,6 +30,10 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
+## Ship names placed this frame: plates never pile up.
+var _names_placed: Array[Rect2] = []
+var _names_frame := -1
+
 func _draw() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or arena == null or size.x < 100.0 or size.y < 100.0:
@@ -281,10 +285,23 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if Clarity.under_hud(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
-		if locked:
-			# The target's name stands on a dark plate: an edge alone is
-			# weak over a star or a bright cloud (vision).
-			draw_rect(lr.grow_individual(5.0, 2.0, 5.0, 1.0), Color(0.02, 0.03, 0.06, 0.78 * col.a))
+		# Names never pile up: each takes a free place this frame (vision r11).
+		if Engine.get_process_frames() != _names_frame:
+			_names_frame = Engine.get_process_frames()
+			_names_placed.clear()
+		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)
+		var taken := false
+		for q in _names_placed:
+			if q.intersects(plate):
+				taken = true
+				break
+		if taken:
+			continue
+		_names_placed.append(plate)
+		# Every name stands on a plate (an edge alone is weak over a star or a
+		# bright cloud): the target's dark, others thin and see-through so the
+		# target still stands out (vision r11).
+		draw_rect(plate, Color(0.02, 0.03, 0.06, (0.78 if locked else 0.42) * col.a))
 		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
 		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 		break

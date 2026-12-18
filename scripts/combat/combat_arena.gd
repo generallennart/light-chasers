@@ -4266,6 +4266,15 @@ func _take_screenshots(prefix: String) -> void:
 			Clarity.panel_size = int(a.trim_prefix("--panel="))
 		if a == "--help" and controller:
 			controller._show_help = true
+		if a.begins_with("--bright-sky"):
+			# Worst-case backdrop for label stills (clarity): a flat bright
+			# sky like a star disc or glowing nebula filling the view.
+			var bright := Color(a.trim_prefix("--bright-sky=")) if "=" in a else Color("ffc0cb")
+			for we in find_children("*", "WorldEnvironment", true, false):
+				if we.environment:
+					we.environment.background_mode = Environment.BG_COLOR
+					we.environment.background_color = bright
+					we.environment.background_energy_multiplier = 1.0
 	for a in OS.get_cmdline_user_args():
 		if a == "--gun-pov":
 			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view

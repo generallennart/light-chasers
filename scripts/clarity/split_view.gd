@@ -832,12 +832,41 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 
 ## A ship's name over its bracket; under it when something else is drawn
 ## there (HUD panel, tutorial marker); left out if both places are taken.
+## Ship names placed this frame (reset in _simple_marks): plates never pile up.
+var _names_placed: Array[Rect2] = []
+var _names_frame := -1
+
+
+## An unlocked ship's name: on a thin see-through plate cut to the text
+## (vision r11: edge-only names were weak over a star or bright nebula; the
+## locked TARGET plate stays darker so it still stands out). Free place:
+## above, below, right, left of the bracket; never over the HUD, a mark or
+## another ship's name.
 func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int) -> void:
+	if Engine.get_process_frames() != _names_frame:
+		_names_frame = Engine.get_process_frames()
+		_names_placed.clear()
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	for at in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18)]:
-		if not Clarity.under_hud(Rect2(at - Vector2(0, size), Vector2(w, size + 4))):
-			_label(font, at, text, col, size)
-			return
+	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
+		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
+	for at in tries:
+		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
+		if Clarity.under_hud(plate) or not Rect2(Vector2.ZERO, get_viewport_rect().size).encloses(plate):
+			continue
+		var clash := false
+		for c: Rect2 in Clarity.card_windows:
+			if c.intersects(plate):
+				clash = true
+		for q in _names_placed:
+			if q.intersects(plate):
+				clash = true
+				break
+		if clash:
+			continue
+		_names_placed.append(plate)
+		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.42))
+		_label(font, at, text, col, size)
+		return
 
 
 ## A part label that is skipped when it would overlap one already drawn.
@@ -965,6 +994,8 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 
 
 func _simple_marks(font: Font) -> void:
+	_names_frame = Engine.get_process_frames()
+	_names_placed.clear()
 	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters: Dictionary = controller._fx.shooters
@@ -1029,6 +1060,7 @@ func _simple_marks(font: Font) -> void:
 								lp.x = b.end.x + 8.0
 				# On a dark plate: an edge alone is weak over a bright sky.
 				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
+				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 				_label(font, lp, tt, TARGET_COL, 20)
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 			elif s.team != mine.team:
