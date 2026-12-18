@@ -218,6 +218,10 @@ var _cat := 0
 var _part_grid: GridContainer
 var _part_buttons: Dictionary = {}
 var _icons: Dictionary = {}
+var _right_panel: Control
+var _sys_flow: HFlowContainer
+var _sys_key := ""   # which systems the chips show (rebuilt on change)
+var _find_type := ""   # hovered chip: these parts light up on the grid
 var _seat_buttons: Dictionary = {}
 var _facing_buttons: Dictionary = {}
 var _mirror_box: CheckBox
@@ -381,7 +385,7 @@ func _process(delta: float) -> void:
 	# Redraw the grid only when something changed or moves (a big ship's
 	# grid costs tens of ms to draw: drawing it every frame was builder lag).
 	_redraw_t += delta
-	var moving: bool = _focus_t > 0.0 or (_guide != null and _guide.active())
+	var moving: bool = _focus_t > 0.0 or _find_type != "" or (_guide != null and _guide.active())
 	if _ed and (_ed_dirty or moving or _redraw_t > 0.25):
 		_ed.queue_redraw()
 		if _side:
@@ -2215,6 +2219,7 @@ func _build_ui() -> void:
 	right.offset_right = -10
 	right.offset_top = 10
 	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_right_panel = right
 	var rscroll := ScrollContainer.new()   # checks stay reachable on short screens
 	rscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(rscroll)
@@ -2252,6 +2257,12 @@ func _build_ui() -> void:
 	rbox.add_child(_class_note)
 	for b in [["speed", "Speed", ACCENT], ["turn", "Turn", ACCENT], ["shield", "Shields", Color("9a86ff")], ["hull", "Hull", Color("c8ccd4")], ["power", "Power", WARN]]:
 		_bars[b[0]] = _bar(rbox, b[1], b[2])
+	_title(rbox, "ON THIS SHIP  (hover to find, click to go)")
+	_sys_flow = HFlowContainer.new()
+	_sys_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sys_flow.add_theme_constant_override("h_separation", 4)
+	_sys_flow.add_theme_constant_override("v_separation", 4)
+	rbox.add_child(_sys_flow)
 	_cp_label = Label.new()
 	_cp_label.add_theme_font_size_override("font_size", 13)
 	rbox.add_child(_cp_label)
@@ -2441,7 +2452,8 @@ func _bar(box: Node, title: String, col: Color) -> Array:
 	row.add_child(l)
 	var b := ProgressBar.new()
 	b.show_percentage = false
-	b.custom_minimum_size = Vector2(170, 10)
+	b.custom_minimum_size = Vector2(90, 10)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = col
@@ -2454,7 +2466,10 @@ func _bar(box: Node, title: String, col: Color) -> Array:
 	row.add_child(b)
 	var v := Label.new()
 	v.add_theme_font_size_override("font_size", 13)
-	v.custom_minimum_size = Vector2(110, 0)
+	v.custom_minimum_size = Vector2(178, 0)
+	v.clip_text = true   # a long value must never widen the sheet over the grid
+	v.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	v.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(v)
 	return [b, v]
 
@@ -2464,6 +2479,7 @@ func _set_bar(key: String, value: float, top: float, text: String) -> void:
 	b.max_value = maxf(top, 0.001)
 	b.value = clampf(value, 0.0, top)
 	_bars[key][1].text = text
+	_bars[key][1].tooltip_text = text
 
 
 func _button(row: Node, text: String, cb: Callable) -> void:
@@ -2607,8 +2623,14 @@ func _relayout() -> void:
 	_layout_busy = true
 	var vs := get_viewport().get_visible_rect().size
 	_side_row = 28.0 if vs.y >= 850.0 else 22.0
-	var right_w := 400.0
+	# The sheet grows past its 380 px when its content needs it: measure it,
+	# so the status line never runs under it (seen 2026-12-18).
+	var right_w := maxf(400.0, (_right_panel.get_combined_minimum_size().x + 20.0) if _right_panel else 400.0)
 	var left_w := 350.0
+	_top_panel.offset_right = -right_w
+	_ed.offset_right = -right_w
+	if build3d:
+		_vp3d_box.offset_right = -right_w
 	_top_panel.offset_bottom = 10.0 + _top_panel.get_combined_minimum_size().y
 	var top_y: float = _top_panel.offset_bottom + 6.0
 	var sh := _side_height()
@@ -2711,6 +2733,7 @@ func _refresh_info_now() -> void:
 	_cp_bar.max_value = maxf(st.cp_supply, st.cp_cost)
 	_cp_bar.value = st.cp_cost
 	_cp_bar.modulate = WARN if st.cp_cost <= st.cp_supply else BAD_COLOR
+	_fill_systems()
 	_issues = ck.issues
 	_musts = DesignLib.must_haves(d.cells, _issues)
 	if _focus_issue >= _issues.size():
@@ -2806,8 +2829,8 @@ func _set_view(v: int) -> void:
 func _ed_fit() -> void:
 	if _ed == null or _ed.size.x < 10.0:
 		return
-	var lo := Vector2(-4, -6) if view_axis == 0 else Vector2(-4, -3)
-	var hi := Vector2(4, 6) if view_axis == 0 else Vector2(4, 3)
+	var lo := Vector2(-3, -4) if view_axis == 0 else Vector2(-3, -3)
+	var hi := Vector2(3, 4) if view_axis == 0 else Vector2(3, 3)
 	for p in _owner:
 		var v := _view_xy(p)
 		lo = Vector2(minf(lo.x, v.x - 2), minf(lo.y, v.y - 2))
@@ -3019,6 +3042,8 @@ func _draw_editor_now() -> void:
 		BuilderInterior.draw(_ed, _layout().list, layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors, _analysis(), show_times)
 	else:
 		_draw_doors()
+	_draw_room_tags()
+	_draw_find()
 	_draw_storage_rooms()
 	_draw_issues()
 
@@ -3365,7 +3390,14 @@ func _draw_storage_rooms() -> void:
 					[Vector3i(-1, 0, 0), r.position, r.position + Vector2(0, r.size.y)], [Vector3i(1, 0, 0), r.position + Vector2(r.size.x, 0), r.end]]:
 				if not mine.has(q + side[0]):
 					_ed.draw_line(side[1], side[2], col, 2.5)
-		if _ed_cs >= 12.0:
+		var box := Rect2()
+		var first := true
+		for q in mine:
+			box = _cell_rect(q) if first else box.merge(_cell_rect(q))
+			first = false
+		if interior_view:
+			_tag(box, "cargo", ("Storage, %d cells" % g.size()) if ok else "Storage: needs 2 x 2", Color(0.95, 0.97, 1.0) if ok else BAD_COLOR)
+		elif _ed_cs >= 12.0:
 			_ed.draw_string(font, top_left + Vector2(4, 13), ("storage %d cells" % g.size()) if ok else "storage: needs 2 x 2", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
 
 
@@ -3440,6 +3472,186 @@ func _draw_door_mark(k: Vector4i, c: Color, hover: bool) -> void:
 		_ed.draw_rect(Rect2(mid - Vector2(open, thick * 0.9), Vector2(open * 2.0, thick * 1.8)), c)
 	if hover:
 		_ed.draw_circle(mid, cs * 0.3, Color(c, 0.25))
+
+
+## FTL-like system list (G 2026-12-18): one chip per kind of system on the
+## ship, with its icon and count. Hover lights those parts up on the grid
+## (other decks named), click goes to the deck of the first one.
+func _fill_systems() -> void:
+	if _sys_flow == null:
+		return
+	var count := {}
+	var order := []
+	for a in cells:
+		var t: String = cells[a][0]
+		if cells[a][4] or Defs.family(t) in TAG_SKIP or t in TAG_SKIP:
+			continue
+		if not count.has(t):
+			order.append(t)
+		count[t] = int(count.get(t, 0)) + 1
+	order.sort_custom(func(x, y): return _sys_rank(x) < _sys_rank(y) or (_sys_rank(x) == _sys_rank(y) and _pname(x) < _pname(y)))
+	var key := str(order) + str(count)
+	if key == _sys_key:
+		return
+	_sys_key = key
+	for c in _sys_flow.get_children():
+		c.queue_free()
+	if order.is_empty():
+		var none := Label.new()
+		none.text = "Nothing yet: place a cockpit, a reactor and a thruster."
+		none.modulate = Color(1, 1, 1, 0.6)
+		none.add_theme_font_size_override("font_size", 12)
+		_sys_flow.add_child(none)
+		return
+	for t in order:
+		var b := Button.new()
+		b.text = ("%d %s" % [count[t], _pname(t)]) if count[t] > 1 else _pname(t)
+		b.icon = RoomArt.tex("icon_" + RoomArt.icon_name(t))
+		b.expand_icon = false
+		b.add_theme_constant_override("icon_max_width", 18)
+		b.add_theme_font_size_override("font_size", 12)
+		var acc: Color = RoomArt.accent(t)
+		b.add_theme_color_override("icon_normal_color", acc.lightened(0.2))
+		b.add_theme_color_override("icon_hover_color", Color.WHITE)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(acc.darkened(0.75), 0.9)
+		sb.border_color = Color(acc, 0.8)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(4)
+		sb.content_margin_left = 4
+		sb.content_margin_right = 6
+		var sh := sb.duplicate()
+		sh.bg_color = Color(acc.darkened(0.45), 0.95)
+		sh.set_border_width_all(2)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sh)
+		b.add_theme_stylebox_override("pressed", sh)
+		b.tooltip_text = PART_HELP.get(t, _pname(t)) if typeof(PART_HELP.get(t, null)) == TYPE_STRING else _pname(t)
+		b.mouse_entered.connect(func(): _find_type = t; _ed_dirty = true; _say_find(t))
+		b.mouse_exited.connect(func(): if _find_type == t: _find_type = ""; _ed_dirty = true)
+		b.pressed.connect(_find_go.bind(t))
+		_sys_flow.add_child(b)
+
+
+static func _sys_rank(t: String) -> int:
+	var f := Defs.family(t)
+	if f in ["helm", "bridge", "command"]: return 0
+	if f in ["reactor", "core_s"] or t == "core_s": return 1
+	if f in ["thruster", "booster"]: return 2
+	if f == "shield": return 3
+	if DesignLib.is_weapon(t): return 4
+	if f == "pd": return 5
+	return 6
+
+
+func _say_find(t: String) -> void:
+	var decks := {}
+	for a in cells:
+		if cells[a][0] == t and not cells[a][4]:
+			decks[a.y] = int(decks.get(a.y, 0)) + 1
+	var parts := []
+	var ks := decks.keys()
+	ks.sort()
+	for y in ks:
+		parts.append("%d on deck %s" % [decks[y], _deck_word(y)])
+	_say("%s: %s. Click the chip to go there." % [_pname(t), ", ".join(parts)])
+
+
+static func _deck_word(y: int) -> String:
+	return "0" if y == 0 else ("%+d" % y)
+
+
+func _find_go(t: String) -> void:
+	var best = null
+	for a in cells:
+		if cells[a][0] == t and not cells[a][4]:
+			if best == null or absi(a.y - layer) < absi(best.y - layer):
+				best = a
+	if best != null:
+		_set_layer(best.y)
+		_find_type = t
+		_ed_dirty = true
+
+
+## Hovered chip: its parts on this deck get a bright pulsing frame; parts
+## of that kind on other decks get a dashed frame and their deck number.
+func _draw_find() -> void:
+	if _find_type == "":
+		return
+	var ed := _ed
+	var font := ThemeDB.fallback_font
+	var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 160.0)
+	for a in cells:
+		var e: Array = cells[a]
+		if e[0] != _find_type or e[4]:
+			continue
+		var sz := DesignLib.footprint(e[0], e[3])
+		var r := _cell_rect(a, sz)
+		if layer >= a.y and layer < a.y + sz.y:
+			ed.draw_rect(r.grow(3.0), Color(1, 1, 1, pulse), false, 3.0)
+			ed.draw_rect(r.grow(6.0), Color(0, 0, 0, 0.7), false, 2.0)
+		else:
+			_dashed_rect(r.grow(2.0), Color(1, 1, 1, 0.75))
+			var w := "deck " + _deck_word(a.y)
+			ed.draw_string_outline(font, r.position + Vector2(2, -4), w, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
+			ed.draw_string(font, r.position + Vector2(2, -4), w, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+
+
+## Room tags (G 2026-12-18: everything clear at a glance, FTL-like): every
+## system on this deck gets its colour wash, an outline and a flat FTL icon
+## on a dark badge, plus its name when the room is wide enough. Drawn over
+## the floor plan so the walk view never hides what a room is.
+const TAG_SKIP := ["hull", "armor", "wedge", "nose"]
+
+func _draw_room_tags() -> void:
+	var ed := _ed
+	var font := ThemeDB.fallback_font
+	for a in cells:
+		var e: Array = cells[a]
+		var t: String = e[0]
+		if e[4] or Defs.family(t) in TAG_SKIP or t in TAG_SKIP:
+			continue
+		var sz := DesignLib.footprint(t, e[3])
+		if not (layer >= a.y and layer < a.y + sz.y):
+			continue
+		var r := _cell_rect(a, sz).grow(-1.0)
+		var acc: Color = RoomArt.accent(t)
+		ed.draw_rect(r, Color(acc, 0.16 if interior_view else 0.0))
+		ed.draw_rect(r, Color(acc, 0.8), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.5)
+		if not interior_view or t == "cargo":
+			continue   # the part tile already shows its icon; storage rooms get one tag per room
+		_tag(r, t, _pname(t))
+		if DesignLib.is_weapon(t):
+			# Who fires it: the seat chip in the corner, readable over the plan.
+			var sc: Color = SEAT_COLORS.get(e[1], Color.WHITE)
+			var tag := r.position + Vector2(9, 9)
+			ed.draw_circle(tag, 8.0, Color(0.02, 0.03, 0.05, 0.95))
+			ed.draw_arc(tag, 8.0, 0, TAU, 16, sc, 1.5)
+			ed.draw_string(font, tag + Vector2(-3.5, 4.5), SEAT_DIGIT.get(e[1], "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, sc)
+
+
+## One room tag: FTL icon on a dark badge, name under it if it fits.
+func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> void:
+		var ed := _ed
+		var font := ThemeDB.fallback_font
+		var acc: Color = RoomArt.accent(t)
+		var side := clampf(minf(r.size.x, r.size.y) * 0.55, 12.0, 40.0)
+		if side > minf(r.size.x, r.size.y) - 2.0:
+			side = maxf(8.0, minf(r.size.x, r.size.y) - 2.0)
+		var fs := int(clampf(_ed_cs * 0.32, 9.0, 13.0))
+		var tw := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var show_name := tw + 6.0 <= r.size.x and r.size.y >= side + fs + 8.0
+		var c := r.get_center() - Vector2(0, (fs * 0.6) if show_name else 0.0)
+		var br := Rect2(c - Vector2(side, side) * 0.5, Vector2(side, side))
+		ed.draw_rect(br.grow(2.0), Color(0.02, 0.03, 0.05, 0.85))
+		ed.draw_rect(br.grow(2.0), Color(acc, 0.9), false, 1.5)
+		var ic: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(t))
+		if ic:
+			ed.draw_texture_rect(ic, br.grow(-side * 0.08), false, acc.lightened(0.25))
+		if show_name:
+			var p := Vector2(r.get_center().x - tw * 0.5, br.end.y + fs + 3.0)
+			ed.draw_string_outline(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
+			ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _icon_rect(r: Rect2) -> Rect2:
@@ -3787,6 +3999,9 @@ func _screenshot(path: String) -> void:
 			_set_view(int(a.trim_prefix("--view=")))
 		elif a.begins_with("--zoom="):
 			_cam_goal_dist *= float(a.trim_prefix("--zoom="))
+		elif a.begins_with("--builder-find="):
+			_find_type = a.trim_prefix("--builder-find=")
+			_say_find(_find_type)
 		elif a.begins_with("--mouse="):
 			var xy := a.trim_prefix("--mouse=").split(",")
 			mouse = Vector2(float(xy[0]), float(xy[1]))
