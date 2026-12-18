@@ -3016,6 +3016,14 @@ func _fade_badges() -> void:
 			var bp := cam.unproject_position(sp.global_position)
 			if Clarity.under_hud(Rect2(bp - Vector2(26, 26), Vector2(52, 52))):
 				a = 0.0
+			# Over your own head (and your BURNING / air tag): you are on it,
+			# the prompt and the tag already say it; the badge would cover you.
+			var lab = sp.get_parent().get_node_or_null("Label")
+			var lr := Rect2(bp - Vector2(40, 70), Vector2(80, 96))   # icon + its word above
+			if Clarity.head_tag_on() and Clarity.head_rect.intersects(lr):
+				a = 0.0
+			if lab is Label3D:
+				(lab as Label3D).visible = a > 0.0
 		(sp as Sprite3D).modulate = Color(col, a)
 
 
