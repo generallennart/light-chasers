@@ -837,7 +837,7 @@ var _names_placed: Array[Rect2] = []
 var _names_frame := -1
 
 
-## An unlocked ship's name: on a thin see-through plate cut to the text
+## An unlocked ship's name: on a near-black plate cut to the text
 ## (vision r11: edge-only names were weak over a star or bright nebula; the
 ## locked TARGET plate stays darker so it still stands out). Free place:
 ## above, below, right, left of the bracket; never over the HUD, a mark or
@@ -864,7 +864,11 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		if clash:
 			continue
 		_names_placed.append(plate)
-		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.42))
+		# Near-black at 0.86: on dark sky it melts into the sky (no clutter),
+		# on a bright star or nebula it is the dark ground the red name needs
+		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
+		# white, its heavier bracket and the word TARGET, not plate strength.
+		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
 		_label(font, at, text, col, size)
 		return
 
@@ -1095,7 +1099,7 @@ func _simple_card(font: Font) -> void:
 	var s: Node = cards[0]
 	var hr := _rects[1]
 	var locked: bool = mine.target_id == s.ship_id
-	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.0, 0.0, 0.0, 0.6))
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))   # title strip: red name on dark, not grey (vision r11b)
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
 	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]

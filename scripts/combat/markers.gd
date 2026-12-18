@@ -299,9 +299,9 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			continue
 		_names_placed.append(plate)
 		# Every name stands on a plate (an edge alone is weak over a star or a
-		# bright cloud): the target's dark, others thin and see-through so the
-		# target still stands out (vision r11).
-		draw_rect(plate, Color(0.02, 0.03, 0.06, (0.78 if locked else 0.42) * col.a))
+		# bright cloud), near-black so it melts into dark sky; the target stands
+		# out by white, bracket and the word TARGET (vision r11b).
+		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86 * col.a))
 		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
 		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 		break
