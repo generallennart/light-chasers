@@ -867,6 +867,7 @@ func _ready() -> void:
 	RoomLook.ao_flush()
 	RoomLook.conduit_flush()
 	_build_doors()
+	_build_windows()
 	RoomLook.scuff_flush()
 
 
@@ -2010,6 +2011,7 @@ func _process(delta: float) -> void:
 	var layout := tiles(ship)
 	var mood := _ship_mood(now, delta)
 	_update_emergency()
+	_update_windows()
 	# Room lights: a fresh hit flashes; a BROKEN system's room flickers cold
 	# white (never orange: orange means fire); thin air tints the room blue.
 	for t in _tile_nodes:
@@ -2668,6 +2670,169 @@ func _top_of_biggest(node: Node3D) -> Dictionary:
 				best_a = a
 				best = {"pos": Vector3(bb.get_center().x, bb.end.y, bb.get_center().z), "size": minf(bb.size.x, bb.size.z) * 0.8}
 	return best
+
+
+# --- Windows (rooms-alive item 3; art owns the outside slot, WindowSlots) ----
+## Rooms that may have a window: calm crew rooms only (never armour, guns,
+## thrusters, shields, reactors; art + vision 18 Dec).
+const WINDOW_ROOMS := ["helm", "bridge", "command", "control", "control_l", "medbay", "o2", "storage", "storage_l", "cargo", "extinguisher"]
+## Parts that keep windows a cell away (mounts and nozzles on the hull).
+const WINDOW_KEEP_OFF := ["thruster", "booster", "laser", "cannon", "rocket", "pd", "shield", "scanner", "deep_scanner", "hook", "tractor", "collector", "stunner", "halberd", "emitter", "teleporter", "spike", "reactor"]
+## Slot centre above the cell centre, in cells (inside: 1.05 m above the
+## floor, under the cut-down wall top WALL_H; art centres the outside slot).
+const WINDOW_EYE := 0.025
+const WINDOW_H := 0.35
+const WINDOW_HULL_MAX := 3   # plain hull cells a window may look through
+const WALL_HALF_T := 0.06    # InteriorSkin.wall thickness / 2
+## At most one per room; side faces only. Index into HullSkin.DIRS.
+const _WIN_DIRS := [0, 1, 4, 5]   # +x, -x, +z, -z (never top/bottom)
+
+## [[cell, dir (HullSkin.DIRS index), powered, room_cell, part], ...] for
+## this ship: cell/dir = the outer hull face (art's slot), room_cell = the
+## room tile whose wall shows it inside. Pure; WindowSlots rebuilds when
+## window_version(ship) changes.
+static func window_faces(s: Node) -> Array:
+	var occ := {}
+	for i in s.cells.size():
+		for c: Vector3i in s.cells_of(i):
+			occ[c] = i
+	var hatch_faces := {}
+	for k: Vector4i in door_edges(s):
+		if is_hatch(k):
+			hatch_faces[[Vector3i(k.x, k.y, k.z), hatch_dir(k)]] = true
+	var out := []
+	var done := {}
+	for i in s.types.size():
+		if done.has(i) or not Defs.family(s.types[i]) in WINDOW_ROOMS and not s.types[i] in WINDOW_ROOMS:
+			continue
+		if s.hp[i] <= 0.0 and s.has_method("part_gone") and s.part_gone(i):
+			continue
+		var best: Array = []
+		for di in _WIN_DIRS:
+			var d: Vector3i = HullSkin.DIRS[di]
+			for c: Vector3i in s.cells_of(i):
+				# The face is the room's own outer face, or the outer face of
+				# up to WINDOW_HULL_MAX plain hull cells in front of it (never armour).
+				var f: Vector3i = c
+				var steps := 0
+				while occ.has(f + d) and steps < WINDOW_HULL_MAX and Defs.family(s.types[occ[f + d]]) == "hull":
+					f += d
+					steps += 1
+				if occ.has(f + d):
+					continue
+				if hatch_faces.has([c, d]) or hatch_faces.has([f, d]):
+					continue
+				var clear := true
+				var along := Vector3i(abs(d.z), 0, abs(d.x))
+				for a in [-1, 0, 1]:
+					for b in [0, 1]:
+						var q: Vector3i = f + along * a + d * b
+						if occ.has(q) and (Defs.family(s.types[occ[q]]) in WINDOW_KEEP_OFF or s.types[occ[q]] in WINDOW_KEEP_OFF or Defs.family(s.types[occ[q]]) == "armor"):
+							clear = false
+				if clear:
+					best = [f, di, c]
+					break
+			if not best.is_empty():
+				break
+		if best.is_empty():
+			continue
+		done[i] = true
+		var powered: bool = s.hp[i] > 0.0 and (s.is_online(i) if s.has_method("is_online") else true)
+		out.append([best[0], best[1], powered, best[2], i])
+	return out
+
+
+var _win_mat: ShaderMaterial = null
+var _win_t := 0.0
+
+## Inside half of each window: a recessed pane in the room's outer wall at
+## WINDOW_EYE, with a dark lip; the pane shows the true outside view.
+func _build_windows() -> void:
+	var wf: Array = window_faces(ship)
+	if wf.is_empty() or "--no-windows" in OS.get_cmdline_user_args():   # dev: cost compare
+		return
+	_win_mat = ShaderMaterial.new()
+	_win_mat.shader = load("res://assets/shaders/window_view.gdshader")
+	if _cap_mat == null:
+		_cap_mat = StandardMaterial3D.new()
+		_cap_mat.albedo_color = Color(0.11, 0.12, 0.14)
+		_cap_mat.roughness = 0.8
+	for w in wf:
+		var t: Vector3i = w[3]
+		var d: Vector3i = HullSkin.DIRS[int(w[1])]
+		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
+		var n := Vector3(d.x, 0, d.z)
+		var y := TILE / 2.0 + WINDOW_EYE * TILE
+		var wall_in := n * (TILE / 2.0 - 0.06 - WALL_HALF_T - 0.012)   # just proud of the inner wall face
+		var root := _deck(t.y)
+		var pane := MeshInstance3D.new()
+		pane.name = "WindowPane"
+		var q := QuadMesh.new()
+		q.size = Vector2(1.1, WINDOW_H)
+		pane.mesh = q
+		pane.material_override = _win_mat
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pane.position = c + wall_in + n * 0.01 + Vector3(0, y, 0)
+		# QuadMesh faces +Z; turn it to face into the room (-n).
+		pane.rotation.y = atan2(-n.x, -n.z)
+		root.add_child(pane)
+		# From the play camera (high, behind) a wall pane is near edge-on,
+		# so the window also cuts through the wall top: a strip of real
+		# space in the dark cap that reads from above.
+		var top := MeshInstance3D.new()
+		top.name = "WindowPane"
+		var tq := QuadMesh.new()
+		tq.size = Vector2(1.1, 0.13)
+		top.mesh = tq
+		top.material_override = _win_mat
+		top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		top.position = c + n * (TILE / 2.0 - 0.06) + Vector3(0, WALL_H + 0.052, 0)
+		# Lying flat, face up, long side along the wall.
+		top.basis = Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP) if n.x == 0 else Basis(Vector3.BACK, Vector3.RIGHT, Vector3.UP)
+		root.add_child(top)
+		# Dark lip round the pane (reads as a recess from above, in grey too).
+		var along := Vector3(abs(n.z), 0, abs(n.x))
+		var lip := 0.06
+		for side in [-1.0, 1.0]:
+			_box(c + wall_in - n * 0.02 + Vector3(0, y + side * (WINDOW_H / 2.0 + lip / 2.0), 0), along * (1.1 + 2.0 * lip) + Vector3(0, lip, 0) + n.abs() * 0.08, _cap_mat, root)
+			_box(c + wall_in - n * 0.02 + along * side * (0.55 + lip / 2.0) + Vector3(0, y, 0), along * lip + Vector3(0, WINDOW_H, 0) + n.abs() * 0.08, _cap_mat, root)
+	_update_windows(true)
+
+
+## The star's side, twice a second: the galaxy's system star, else the
+## scene's sun light (what lights the hull outside).
+func _update_windows(force := false) -> void:
+	if _win_mat == null:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if not force and now < _win_t:
+		return
+	_win_t = now + 0.5
+	var arena := _arena()
+	var g = arena.get("galaxy") if arena else null
+	var dir := Vector3.ZERO
+	if g != null and is_instance_valid(g) and g.has_method("ship_system"):
+		var sd: Dictionary = g.system(g.ship_system(ship))
+		if not str(sd.get("type", "")).is_empty():
+			dir = (sd.get("offset", Vector3.ZERO) as Vector3) - ship.global_position
+	if dir == Vector3.ZERO and is_inside_tree():
+		for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+			if (l as DirectionalLight3D).visible:
+				dir = (l as DirectionalLight3D).global_basis.z
+				break
+	_win_mat.set_shader_parameter("sun_on", 1.0 if dir != Vector3.ZERO else 0.0)
+	if dir != Vector3.ZERO:
+		_win_mat.set_shader_parameter("sun_dir", dir.normalized())
+
+
+## Bumps when the window list or any window's power changes (art rebuilds
+## its batched slot mesh on a change, not every frame).
+static func window_version(s: Node) -> int:
+	var key := str(window_faces(s).hash())
+	if str(s.get_meta("win_key", "")) != key:
+		s.set_meta("win_key", key)
+		s.set_meta("win_ver", int(s.get_meta("win_ver", 0)) + 1)
+	return int(s.get_meta("win_ver", 0))
 
 
 ## Each doorway: wall stubs either side and a DoorArt door in the middle.

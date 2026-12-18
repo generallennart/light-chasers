@@ -218,6 +218,28 @@ func _ready() -> void:
 			add_child(vb)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--window-report" in OS.get_cmdline_user_args():
+		# Dev (rooms-alive viewports): which hull faces get a window.
+		get_tree().create_timer(2.0).timeout.connect(func():
+			for id in ships:
+				var ws = ships[id]
+				var wf: Array = Interior.window_faces(ws)
+				var names := []
+				for w in wf:
+					names.append("%s %s d%d %s" % [ws.types[ws.cells.find(w[0])] if ws.cells.find(w[0]) >= 0 else "?", str(w[0]), int(w[1]), "on" if w[2] else "off"])
+				print("WINDOWS ", ws.display_name(), " v", Interior.window_version(ws), ": ", ", ".join(names))
+				var occ := {}
+				for i in ws.cells.size():
+					for c: Vector3i in ws.cells_of(i):
+						occ[c] = ws.types[i]
+				for i in ws.types.size():
+					if Defs.family(ws.types[i]) in Interior.WINDOW_ROOMS or ws.types[i] in Interior.WINDOW_ROOMS:
+						for c: Vector3i in ws.cells_of(i):
+							var nb := []
+							for d in [Vector3i(1,0,0), Vector3i(-1,0,0), Vector3i(0,0,1), Vector3i(0,0,-1)]:
+								nb.append("%s>%s" % [occ.get(c + d, "-"), occ.get(c + d * 2, "-")])
+							print("   ", ws.types[i], " ", c, " ", nb)
+			get_tree().quit())
 	if "--eva-guard-test" in OS.get_cmdline_user_args():
 		var egt: Node = load("res://scripts/dev/eva_guard_test.gd").new()
 		egt.arena = self
@@ -4574,6 +4596,13 @@ func _take_screenshots(prefix: String) -> void:
 											if a13.begins_with("--stand-shift="):
 												var o13 := a13.trim_prefix("--stand-shift=").split(",")
 												at10 += Vector3(float(o13[0]), 0, float(o13[1]))
+										# --stand-window: in the first room with a window, a
+										# step back from it (rooms-alive viewports review).
+										if "--stand-window" in OS.get_cmdline_user_args():
+											var wf10: Array = Interior.window_faces(sh)
+											if not wf10.is_empty():
+												var dn: Vector3i = HullSkin.DIRS[int(wf10[0][1])]
+												at10 = Interior.tile_center(wf10[0][3]) - Vector3(dn.x, 0, dn.z) * 0.4
 										_put_on_foot(me, sh.ship_id, at10)
 										if controller and controller.has_method("teleport"):
 											controller.teleport(at10)
