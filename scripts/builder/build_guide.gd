@@ -128,7 +128,7 @@ func begin() -> void:
 	b._rebuild()
 	b._refresh_info_now()
 	visible = true
-	b._say("Build School: you are building a new ship, \"My first ship\", from a cockpit and a corridor.")
+	b._say("Build School: build \"My first ship\" from a cockpit and a corridor.")
 	_go(0)
 
 
@@ -211,7 +211,7 @@ func side_card_height() -> float:
 
 
 func _in_side() -> bool:
-	return lesson == "fix" and b._side != null
+	return b._side != null   # both lessons (vision 2026-12-18: grid room at 1280)
 
 
 ## Pulsing outline round the button to press.
@@ -265,9 +265,19 @@ func draw_grid(ed: Control) -> void:
 	# Left of the spot, where the builder's own tags (right of their
 	# badges) never are; above it when there is no room.
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var p := Vector2(box.position.x - 10.0 - lw, box.get_center().y + 5.0)
-	if p.x < 4.0:
-		p = box.position + Vector2(0, -8)
+	# Left of the ship (this deck and the hull shown under it), with a
+	# leader to the spot, so the label never sits on hull lines or tags.
+	var ship := box
+	for q: Vector3i in b._owner:
+		if q.y == b.layer or q.y == b._base_deck():
+			ship = ship.merge(b._cell_rect(Vector3i(q.x, b.layer, q.z)))
+	var p := Vector2(ship.position.x - 12.0 - lw, box.get_center().y + 5.0)
+	if p.x >= 4.0:
+		ed.draw_dashed_line(Vector2(p.x + lw + 4.0, box.get_center().y), Vector2(box.position.x - 3.0, box.get_center().y), MARK, 1.5, 4.0)
+	else:
+		p = Vector2(box.position.x - 10.0 - lw, box.get_center().y + 5.0)
+		if p.x < 4.0:
+			p = box.position + Vector2(0, -8)
 	ed.draw_string_outline(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.95))
 	ed.draw_string(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MARK)
 
@@ -331,7 +341,7 @@ func _steps() -> Array:
 		{"text": "See the marks on the ship and the list on the right: [b]NO HATCH[/b]. Crew need a way on and off. Click [b]Fix[/b] in the list, or place a Hatch on the dashed spot.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Door tool (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
+		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"check": func(): return _issue("no_door") >= 0},
 		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
