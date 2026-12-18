@@ -1002,7 +1002,7 @@ static func check(d: Dictionary) -> Dictionary:
 				add.call("gun_buried", ADVICE, "GUN BURIED", "Gunner %s is buried: it needs an open side to shoot." % c[0], covered(c))
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
-		add.call("no_clone", ADVICE, "NO CLONE BAY", "No clone bay: crew who die cannot respawn aboard. Add a Clone bay (Crew & sensors).")
+		add.call("no_clone", ADVICE, "NO RESPAWN ABOARD", "Crew come back at the base.")
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0
@@ -1045,7 +1045,7 @@ static func check(d: Dictionary) -> Dictionary:
 				var what := ", ".join(nl.slice(0, 3)) + (" and more" if nl.size() > 3 else "")
 				add.call("no_door", STOP, "NO DOOR", "Crew can't walk to the hatched area%s: it needs doors. %s" % [
 					(" (" + what + ")") if what != "" else "",
-					("Fix adds the %d door(s) of the shortest walk." % wanted.size()) if not wanted.is_empty() else "Press D and click a wall to build one."],
+					("Fix adds the %s of the shortest walk." % ("door" if wanted.size() == 1 else "%d doors" % wanted.size())) if not wanted.is_empty() else "Press D and click a wall to build one."],
 					shut, {"doors": wanted} if not wanted.is_empty() else {})
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
