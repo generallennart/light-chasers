@@ -60,6 +60,9 @@ jobs:
       - name: Shake test (camera shake only through one gate, never from fires, off switch works)
         run: timeout 150 godot --headless --path . -- --offline --shake-test
 
+      - name: EVA guard test (bots never fly a ship away while its own crew is outside)
+        run: timeout 200 godot --headless --path . -- --offline --bots=1 --scenario=1 --eva-guard-test
+
       - name: Settings test (Settings page, Esc menu, loading cover never traps the player)
         run: timeout 150 godot --headless --path . -- --settings-test
 
