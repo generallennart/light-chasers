@@ -307,11 +307,18 @@ func _add_fps_label() -> void:
 ## Running slow (under 28 FPS for 30 s in a row) on Medium or High: say once
 ## that Graphics: Low exists, so friends on laptops find it.
 func _watch_frame_rate() -> void:
-	var test := "--slow-hint-test" in OS.get_cmdline_user_args()   # screenshots
+	# --slow-hint-test shows it at the first 5 s tick, --slow-hint-test=N at tick N (stills).
+	var test := false
+	var test_from := 99
+	for sa in OS.get_cmdline_user_args():
+		if str(sa).begins_with("--slow-hint-test"):
+			test = true
+			if str(sa).contains("="):
+				test_from = 6 - int(str(sa).get_slice("=", 1))
 	var still: bool = Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--sheet-shots="))
 	if (Engine.get_write_movie_path() != "" or still) and not test:
 		return   # recordings and sheet stills run slow on purpose; the hint would sit in every one
-	var slow := [99 if test else 0]
+	var slow := [test_from if test else 0]
 	var t := Timer.new()
 	t.wait_time = 5.0
 	t.autostart = true
