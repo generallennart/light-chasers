@@ -140,6 +140,7 @@ func _draw() -> void:
 			pw = maxf(pw, hx0 + hw - x)
 	var plate := Rect2(x - 8.0, y - 4.0, pw + 16.0, 26.0 + (40.0 if stack0 else 20.0) + 8.0)
 	draw_style_box(_plate_box(), plate)
+	_plate_end = plate.end.y
 	Clarity.add_block(plate)
 	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
 	if help_here and not bar_up:
@@ -329,7 +330,13 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 	var w := 118.0
 	var h := 22.0
 	var box := Rect2(at - Vector2(4, 4), Vector2(w + 34.0, n * (h + 4.0) + 26.0))
-	draw_rect(box, Color(0.02, 0.03, 0.06, 0.78))
+	if not beside and _plate_end > 0.0 and _plate_end <= box.position.y + 1.0:
+		# One plate with the title and bars above (vision): same left edge,
+		# same colour, no gap of bright room between the two.
+		box = Rect2(Vector2(at.x - 8.0, _plate_end - 4.0), Vector2(w + 42.0, box.end.y - _plate_end + 4.0))
+		draw_style_box(_plate_box(), box)
+	else:
+		draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
 	_text(at + Vector2(0, 12), "DECKS", 12, Color(1, 1, 1, 0.7))
 	var y := at.y + 18.0
 	for d in range(r.y, r.x - 1, -1):
@@ -426,6 +433,7 @@ func _text(p: Vector2, s: String, sz: int, col: Color) -> void:
 
 
 var _plate_sb: StyleBoxFlat
+var _plate_end := 0.0
 func _plate_box() -> StyleBoxFlat:
 	if _plate_sb == null:
 		_plate_sb = StyleBoxFlat.new()
