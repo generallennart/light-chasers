@@ -674,20 +674,33 @@ func steer_to(p: Vector3) -> float:
 	if Engine.get_process_frames() == _steer_frame:
 		return s.global_position.distance_to(p)
 	_steer_frame = Engine.get_process_frames()
-	var to: Vector3 = (p - s.global_position).normalized()
-	var want_yaw := atan2(-to.x, -to.z)
-	var want_pitch := asin(clampf(to.y, -1.0, 1.0))
-	var dyaw := wrapf(want_yaw - ctl()._head_yaw, -PI, PI)
-	var dpitch: float = want_pitch - ctl()._head_pitch
+	# v0.16 free flight is a stick: a drag pulls the nose (closed loop,
+	# the game's own helper for scripted drivers).
 	var e := InputEventMouseMotion.new()
-	e.relative = Vector2(-dyaw, -dpitch) / ctl().AIM_SENS
-	e.relative = e.relative.limit_length(60.0)
+	if ctl().has_method("stick_toward") and not ctl().pilot_locked():
+		# Closed loop like a hand, but under xvfb one drawn frame is many
+		# physics ticks: scale the pull by the turn the ship makes in one
+		# frame so it doesn't swing past the target every frame.
+		var dt: float = clampf(now_s() - _steer_t, 0.016, 1.0)
+		_steer_t = now_s()
+		var lim: float = s.turn_limits(s.turn_thrusters(), float(s.types.size())).x
+		var loc: Vector3 = s.global_basis.inverse() * (p - s.global_position).normalized()
+		var err := Vector2(atan2(loc.x, -loc.z), -atan2(loc.y, -loc.z))
+		var gain: float = maxf(0.6, lim * dt * 2.5)
+		var want: Vector2 = (err / gain).limit_length(1.0) * ctl().STICK_PX
+		e.relative = want - ctl()._stick_px
+	else:
+		var to: Vector3 = (p - s.global_position).normalized()
+		var dyaw := wrapf(atan2(-to.x, -to.z) - ctl()._head_yaw, -PI, PI)
+		var dpitch: float = asin(clampf(to.y, -1.0, 1.0)) - ctl()._head_pitch
+		e.relative = (Vector2(-dyaw, -dpitch) / ctl().AIM_SENS).limit_length(60.0)
 	Input.parse_input_event(e)
 	return s.global_position.distance_to(p)
 
 
 ## Galaxy: fly lane by lane toward the enemy home system, jumping with Space.
 var _visited := {}
+var _steer_t := 0.0
 
 
 func phase_travel(secs: float) -> void:
@@ -771,7 +784,7 @@ func phase_travel(secs: float) -> void:
 		var d := steer_to(jp)
 		# Hold Shift to cruise while far from the jump point (v0.15: Shift
 		# cruises, Space only jumps).
-		var want_cruise: bool = d > 1500.0
+		var want_cruise: bool = d > maxf(1500.0, ship().velocity.length() * 8.0) and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))) < 30.0
 		if ship().jump_charge > 0.0 and not (at_gate and d < gx.JUMP_RANGE):
 			qa("unwanted_jump_charge", {"here": here, "to": r[0], "charge": snappedf(ship().jump_charge, 0.01)})
 			await tap(KEY_SPACE)
@@ -784,7 +797,7 @@ func phase_travel(secs: float) -> void:
 				"vel_off_deg": roundi(rad_to_deg(ship().velocity.angle_to(jp - ship().global_position))) if ship().velocity.length() > 1.0 else -1,
 				"nose_off_deg": roundi(rad_to_deg((-ship().global_transform.basis.z).angle_to(jp - ship().global_position))),
 				"aim_off_deg": roundi(rad_to_deg(absf(wrapf(atan2(-(jp - ship().global_position).x, -(jp - ship().global_position).z) - ctl()._head_yaw, -PI, PI)))),
-				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "mouse": Input.mouse_mode})
+				"seat": me().get("seat", ""), "lock": ctl().pilot_locked(), "acro": ctl().acro, "note": ship().jump_note, "stick": [snappedf(ctl().stick.x, 0.01), snappedf(ctl().stick.y, 0.01)], "edge_block": ship().has_meta("edge_block"), "mouse": Input.mouse_mode})
 		if at_gate and gx.jump_allowed(ship()) == "" and d < gx.JUMP_RANGE:
 			if _cruising:
 				_cruising = false
