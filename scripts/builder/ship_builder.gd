@@ -1056,7 +1056,7 @@ func _place(p: Vector3i) -> void:
 			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""])
 		if auto_skin and not _skin_told:
 			_skin_told = true
-			_status.text += "  The grey armour around it is laid by itself (Skin, under More tools)."
+			_say(_status.tooltip_text + " The grey armour around it is laid by itself (Skin, under More tools).")
 
 
 func _remove(p: Vector3i) -> void:
@@ -2658,7 +2658,11 @@ func _set_paint(key: String, v: int) -> void:
 ## Side strip height for the decks it shows.
 func _side_height() -> float:
 	var g := _side_geom()
-	return g.top + g.rows * _side_row + 8.0
+	var h: float = g.top + g.rows * _side_row + 8.0
+	# A lesson card in the side view's place gets the room it needs.
+	if _guide != null and _guide.active() and _guide.has_method("side_card_height"):
+		h = maxf(h, _guide.side_card_height())
+	return h
 
 
 ## Lays the work area out for the window: toolbar (wraps), grid or 3D view,
@@ -2715,8 +2719,29 @@ func _count(n: int, one: String, many := "") -> String:
 func _say(t: String) -> void:
 	_ed_dirty = true
 	if _status:
-		_status.text = t
+		_status.tooltip_text = t
+		_status.text = _fit_status(t)
 		_relayout()
+
+
+## The status line is one line: as many whole sentences as fit (the full
+## message stays in its tooltip). A first sentence too long for one line
+## still shows whole, on two.
+func _fit_status(t: String) -> String:
+	var vs := get_viewport().get_visible_rect().size
+	var right_w := maxf(400.0, (_right_panel.get_combined_minimum_size().x + 20.0) if _right_panel else 400.0)
+	var sw := vs.x - 350.0 - right_w - 20.0
+	var font := ThemeDB.fallback_font
+	if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x <= sw:
+		return t
+	var out := ""
+	for part in t.split(". "):
+		var sentence: String = part if part.ends_with(".") or part.ends_with("!") or part.ends_with("?") else part + "."
+		var cand: String = sentence if out == "" else out + " " + sentence
+		if out != "" and font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > sw:
+			break
+		out = cand
+	return out
 
 
 func _design() -> Dictionary:
@@ -3970,6 +3995,7 @@ func _unsaved_pick() -> void:
 	if _load_pick:
 		_load_pick.select(-1)
 		_load_pick.text = "%s (new)" % design_name
+		_load_pick.custom_minimum_size.x = maxf(170.0, ThemeDB.fallback_font.get_string_size(_load_pick.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48.0)
 
 
 func _new() -> void:
@@ -4657,27 +4683,31 @@ func _draw_issues() -> void:
 			blocks.append(Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0))
 	# Tags last, so no badge covers one and none prints over another.
 	# Mirror twins share a tag: the badge number is enough for the second.
-	# Pass 1 places every tag that fits where it is; pass 2 moves the rest one
-	# line down, unless the same tag already shows.
+	# One tag per kind (mirror twins share it: the badge numbers say how many).
+	# Pass 1 places every tag that fits where it is; pass 2 tries one line
+	# below, then above. Tags keep off the key legend at the grid's foot.
 	var fs := 12
 	var drawn := {}
 	var later := []
+	blocks.append(Rect2(0, _ed.size.y - 66.0, _ed.size.x, 66.0))
 	for pass_n in 2:
 		for tg in (tags if pass_n == 0 else later):
-			var tp: Vector2 = tg.tp
+			if drawn.has(tg.tag):
+				continue
 			var tw := font.get_string_size(tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var tr := Rect2(tp - Vector2(0, fs), Vector2(tw, fs + 3))
-			if pass_n == 1:
-				if drawn.has(tg.tag):
-					continue
-				tr.position.y += fs + 4
-				tp.y += fs + 4
-			if blocks.any(func(o): return o.intersects(tr)):
+			var spot = null
+			for dy in ([0.0] if pass_n == 0 else [fs + 4.0, -(fs + 4.0)]):
+				var tr := Rect2(tg.tp + Vector2(0, dy - fs), Vector2(tw, fs + 3))
+				if not blocks.any(func(o): return o.intersects(tr)):
+					spot = tr
+					break
+			if spot == null:
 				if pass_n == 0:
 					later.append(tg)
 				continue
-			blocks.append(tr)
+			blocks.append(spot)
 			drawn[tg.tag] = true
+			var tp: Vector2 = spot.position + Vector2(0, fs)
 			_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 			_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
 

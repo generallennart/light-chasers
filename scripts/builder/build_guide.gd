@@ -30,7 +30,8 @@ var _t := 0.0
 var lesson := "school"
 var _ex_blocks: Array = []     # fix lesson: blocks behind the back thrusters
 var _line_blocks: Array = []   # fix lesson: armour in front of the pilot lasers
-var _rev_spots: Array = []     # fix lesson: where the reverse thrusters were
+var _rev_spots: Array = []
+var _side_h := 0.0             # card height the side slot was last laid out for     # fix lesson: where the reverse thrusters were
 
 
 ## Has this player been through Build School (or skipped it)?
@@ -134,6 +135,8 @@ func begin() -> void:
 func stop() -> void:
 	index = -1
 	visible = false
+	if b._side:
+		b._side.visible = true
 	b._say("Lesson ended. LEARN (top bar) starts it again." if lesson == "fix" else "Guide ended. LEARN (top bar) starts it again.")
 
 
@@ -178,12 +181,37 @@ func _process(delta: float) -> void:
 		_text.text = "[color=#8ccbff]Done.[/color]  " + st.text
 	else:
 		(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = MARK
-	# The card sits over the top of the grid, centred.
-	var ed: Control = b._ed
-	var w := minf(560.0, ed.size.x - 40.0)
-	_card.size = Vector2(w, 0)
-	_card.position = Vector2(ed.global_position.x + (ed.size.x - w) * 0.5, ed.global_position.y + 8.0)
+		# One action at a time: the line under the text names the next click.
+		if st.has("next"):
+			var t: String = st.text + "\n[color=#f0e442]>  " + str(st.next.call()) + "[/color]"
+			if _text.text != t:
+				_text.text = t
+	if _in_side():
+		# Fix this ship: the card takes the side view's place, so the whole
+		# ship and its marks keep the grid (vision 2026-12-18).
+		var sr: Rect2 = b._side.get_global_rect()
+		b._side.visible = false
+		_text.custom_minimum_size.x = sr.size.x - 24.0
+		_card.size = Vector2(sr.size.x, 0)
+		_card.position = Vector2(sr.position.x, sr.end.y - _card.size.y)
+		if absf(_card.size.y - _side_h) > 1.0:
+			_side_h = _card.size.y
+			b._relayout()   # the side slot follows the card's height
+	else:
+		# The card sits over the top of the grid, centred.
+		var ed: Control = b._ed
+		var w := minf(560.0, ed.size.x - 40.0)
+		_card.size = Vector2(w, 0)
+		_card.position = Vector2(ed.global_position.x + (ed.size.x - w) * 0.5, ed.global_position.y + 8.0)
 	queue_redraw()
+
+
+func side_card_height() -> float:
+	return _card.size.y if _in_side() else 0.0
+
+
+func _in_side() -> bool:
+	return lesson == "fix" and b._side != null
 
 
 ## Pulsing outline round the button to press.
@@ -194,7 +222,14 @@ func _draw() -> void:
 	if st.has("ui"):
 		var c = st.ui.call()
 		if c is Control and c.is_visible_in_tree():
-			var r: Rect2 = c.get_global_rect().grow(3.0 + 3.0 * (0.5 + 0.5 * sin(_t * 6.0)))
+			var r: Rect2 = c.get_global_rect()
+			# A long list inside a scroll box: outline only the part on screen.
+			var par: Node = c.get_parent()
+			while par is Control:
+				if par is ScrollContainer:
+					r = r.intersection((par as Control).get_global_rect())
+				par = par.get_parent()
+			r = r.grow(3.0 + 3.0 * (0.5 + 0.5 * sin(_t * 6.0)))
 			draw_rect(r, MARK, false, 3.0)
 			draw_rect(r.grow(2.0), Color(0, 0, 0, 0.7), false, 1.5)
 
@@ -202,7 +237,7 @@ func _draw() -> void:
 ## Bottom of the card in the grid's own coordinates (the builder draws its
 ## hover line below it).
 func card_bottom() -> float:
-	if not active():
+	if not active() or _in_side():
 		return 0.0
 	return _card.position.y + _card.size.y - b._ed.global_position.y
 
@@ -227,7 +262,12 @@ func draw_grid(ed: Control) -> void:
 	ed.draw_rect(box, Color(MARK, 0.12 + 0.12 * pulse))
 	ed.draw_rect(box.grow(2.0 + 3.0 * pulse), MARK, false, 3.0)
 	var label := str(st.get("here", "HERE"))
-	var p := box.position + Vector2(0, -8)
+	# Left of the spot, where the builder's own tags (right of their
+	# badges) never are; above it when there is no room.
+	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var p := Vector2(box.position.x - 10.0 - lw, box.get_center().y + 5.0)
+	if p.x < 4.0:
+		p = box.position + Vector2(0, -8)
 	ed.draw_string_outline(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.95))
 	ed.draw_string(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MARK)
 
@@ -367,6 +407,8 @@ func run_autoplay() -> void:
 func _click_cell(p: Vector3i, button: MouseButton) -> void:
 	b._click(b._ed_screen(p), button)
 	await get_tree().process_frame
+	b._hover_ok = false   # stills: no cursor ghost left where the robot clicked
+	b._ed.queue_redraw()
 
 
 func _solve(i: int) -> void:
@@ -518,23 +560,35 @@ func _fix_steps() -> Array:
 			"enter": func():
 				# Doors are back: from here on new rooms get theirs by themselves.
 				b._auto_door_box.button_pressed = true
-				_pan_later(_left(_ex_blocks)),
+				_pan_later(b.cells.keys()),
 			"cells": func(): return _left(_ex_blocks), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("exhaust") < 0},
 		{"text": "Triangles next: the ship works, but could be better. [b]LINE BLOCKED[/b] and [b]GUN BLOCKED[/b]: the pilot's lasers fire straight ahead, into armour. Right-click the marked block.",
-			"enter": func(): _pan_later(_left(_line_blocks)),
+			"enter": func(): _pan_later(b.cells.keys()),
 			"cells": func(): return _left(_line_blocks), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("pilot_gun_blocked") < 0 and _issue("gun_into_hull") < 0},
-		{"text": "[b]NO REVERSE[/b]: the thrusters that pushed backwards were shot off, so it brakes slowly. Pick [b]Thruster[/b], click [b]v[/b] (back) under WHICH WAY IT FACES, and click the marked spot.",
+		{"text": "[b]NO REVERSE[/b]: the thrusters that pushed backwards were shot off, so it brakes slowly. Put a new one where they were, pushing back.",
+			"next": func(): return _rev_next(),
 			"ui": func(): return _part_button("thruster") if b.tool != "thruster" else (b._facing_buttons.get("back") if b.facing != "back" else null),
-			"enter": func(): _pan_later(_rev_spots),
-			"cells": func(): return _rev_spots, "here": "THRUSTER HERE",
+			"enter": func(): _pan_later(b.cells.keys()),
+			"cells": func(): return _rev_spots if b.tool == "thruster" and b.facing == "back" else [], "here": "THRUSTER HERE",
 			"check": func(): return _issue("thrust_back") < 0 and not b._issues.any(func(it): return it.sev == DesignLib.STOP)},
 		{"text": "No octagons left: the ship works again. Press [b]TEST FLIGHT[/b] to fly it against a target that holds still.",
 			"ui": func(): return b._test_btn,
 			"enter": func(): b._mode_pick.select(1),
 			"check": func(): return false},
 	]
+
+
+func _rev_next() -> String:
+	if b.tool != "thruster":
+		var pb: Control = b._part_buttons.get("thruster")
+		if pb == null or not pb.is_visible_in_tree():
+			return "Open the [b]Power & drive[/b] tab (outlined)."
+		return "Pick [b]Thruster[/b] (outlined)."
+	if b.facing != "back":
+		return "Click [b]v[/b] (back) under WHICH WAY IT FACES (outlined)."
+	return "Click the marked spot."
 
 
 func _solve_fix(i: int) -> void:

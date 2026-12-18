@@ -1045,7 +1045,7 @@ static func check(d: Dictionary) -> Dictionary:
 				var what := ", ".join(nl.slice(0, 3)) + (" and more" if nl.size() > 3 else "")
 				add.call("no_door", STOP, "NO DOOR", "Crew can't walk to the hatched area%s: it needs doors. %s" % [
 					(" (" + what + ")") if what != "" else "",
-					("Fix adds the %d door(s) of the shortest walk." % wanted.size()) if not wanted.is_empty() else "Press D and click a wall to build one."],
+					("Fix adds the %s of the shortest walk." % ("door" if wanted.size() == 1 else "%d doors" % wanted.size())) if not wanted.is_empty() else "Press D and click a wall to build one."],
 					shut, {"doors": wanted} if not wanted.is_empty() else {})
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
