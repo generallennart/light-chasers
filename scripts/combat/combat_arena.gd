@@ -5126,6 +5126,11 @@ func _take_screenshots(prefix: String) -> void:
 										ShipSystems.ion(sh, k, 120.0)
 									"fire":
 										sh.fires[sh.cells[k]] = 1.0
+									"fireall":
+										# every tile of the room burns (roll-out sheet: all its doors)
+										for t in lay:
+											if k in (lay[t] as Array):
+												sh.fires[t] = 1.0
 									"breach":
 										sh.breaches[sh.cells[k]] = 0.15
 									"air", "air0":

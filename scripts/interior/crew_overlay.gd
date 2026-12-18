@@ -40,6 +40,8 @@ const RIGHT_COLUMN := 350.0   # px kept clear on the right (OUTSIDE inset)
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d9a8")
 const WANT := Color("f0e442")
+const FIRE_SPREAD_LABELS := 2   # vision: at most two on screen, nearest first
+const FIRE_SPREAD_UP := 0.9     # m above the doorway floor: reads as "this door", not the far wall
 const DIM := Color(0.06, 0.07, 0.09, 0.85)
 const EDGE := Color(0, 0, 0, 0.9)
 
@@ -98,20 +100,34 @@ func _draw() -> void:
 ## above room jobs, below the head tag and the action bar). Only doors on your
 ## deck, only while the real spread rule allows it (Interior.fire_jumps).
 func _fire_spread(s: Node, cam: Camera3D) -> void:
-	var deck: int = Interior.tile_of(controller._walk_pos).y
-	var seen := {}
+	var here: Vector3 = controller._walk_pos
+	var deck: int = Interior.tile_of(here).y
+	var doors := {}   # door key -> [distance, fire tile, other tile]
 	for pr in Interior.fire_jumps(s):
 		var a: Vector3i = pr[0]
 		if a.y != deck:
 			continue
 		var k: Vector4i = Interior.door_key(a, pr[1])
-		if seen.has(k):
-			continue
-		seen[k] = true
-		var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + Vector3(0, 2.2, 0))
+		var d: float = Interior.door_mid(k).distance_to(here)
+		if not doors.has(k) or d < float(doors[k][0]):
+			doors[k] = [d, a, pr[1]]
+	# Nearest first, at most two on screen (vision roll-out); the floor
+	# tongues always show, the words only for the doors you are near.
+	var keys: Array = doors.keys()
+	keys.sort_custom(func(x, y): return float(doors[x][0]) < float(doors[y][0]))
+	var shown := 0
+	for k: Vector4i in keys:
+		if shown >= FIRE_SPREAD_LABELS:
+			break
+		# At the doorway it speaks of: just above the opening, a step toward
+		# the room it would spread into, so two open doors in one room never
+		# share a label spot.
+		var into := Vector3(Vector3i(doors[k][2]) - Vector3i(doors[k][1])) * 0.25
+		var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + into + Vector3(0, FIRE_SPREAD_UP, 0))
 		if cam.is_position_behind(w):
 			continue
 		_label(cam.unproject_position(w), "FIRE CAN SPREAD: close this door", 15, WANT, 4)
+		shown += 1
 
 
 ## Screen point of part i's machine, `up` metres above its floor; null if behind.
