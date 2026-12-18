@@ -268,12 +268,17 @@ func aim_step(p: Variant) -> void:
 		var sens: float = c.AIM_SENS
 		e.relative = Vector2(clampf(wrapf(c._head_yaw - want_yaw, -PI, PI) / sens, -40, 40), clampf((c._head_pitch - want_pitch) / sens, -40, 40))
 		Input.parse_input_event(e)
+		Input.flush_buffered_events()
 		return
 	var rel: Vector2 = c.stick_toward(s, p as Vector3)
 	if rel.length() < 0.5:
 		return
 	e.relative = rel.limit_length(120.0)
 	Input.parse_input_event(e)
+	# Hand it to the controller now: the game reads buffered motion once per
+	# drawn frame, and at a low frame rate several physics steps' pushes would
+	# pile up and swing the stick from full left to full right.
+	Input.flush_buffered_events()
 
 
 ## Keep a family's batteries full (chapters before POWER teaches refuelling).

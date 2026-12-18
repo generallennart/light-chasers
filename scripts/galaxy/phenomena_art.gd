@@ -1937,6 +1937,8 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var w := outer - inner
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
+	# Shattered belt (QA r11): the band only on variety's arcs, each shifted.
+	var arcs: Array = f.get("arcs", [])
 	# Always warm grit (a grey variant read as a white band in matches; vision 1c).
 	var tint: Vector3 = [Vector3(0.74, 0.64, 0.52), Vector3(0.7, 0.6, 0.5), Vector3(0.78, 0.64, 0.48)][rng.randi() % 3]
 	var pm := PlaneMesh.new()
@@ -1953,6 +1955,14 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 		m.set_shader_parameter("opacity", 0.48 if ly == 0.0 else 0.18)
 		m.set_shader_parameter("seed", float(seed % 1000) * 0.013)
 		m.set_shader_parameter("layer", ly)
+		if not arcs.is_empty():
+			var av := PackedVector4Array()
+			for a in arcs:
+				av.append(Vector4(float(a[0]), float(a[1]), float(a[2]), 0.0))
+			while av.size() < 4:
+				av.append(Vector4.ZERO)
+			m.set_shader_parameter("arc_n", mini(arcs.size(), 4))
+			m.set_shader_parameter("arc_data", av)
 		mi.material_override = m
 		mi.position.y = ly * w * 0.035
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1968,13 +1978,44 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	var pockets: Array = []
 	for k in 9:
 		pockets.append(rng.randf() * TAU)
+	var spray: Array = []      # shattered: debris flung out of the torn ends (own layer, never dimmed far)
+	var spray_sz: Array = []
+	var arc_len := 0.0
+	for a in arcs:
+		arc_len += float(a[1])
 	for i in count:
 		var a := rng.randf() * TAU
-		if rng.randf() < 0.55:
-			a = float(pockets[rng.randi() % pockets.size()]) + rng.randfn(0.0, 0.08)
+		var shift := 0.0
 		var r := inner + w * clampf(0.5 + rng.randfn(0.0, 0.22), 0.04, 0.96)
+		var sz := rng.randf_range(15.0, 70.0)
+		if not arcs.is_empty():
+			# On an arc, weighted by length; a third spray out of the torn
+			# ends into the gap, thinning and fanning outward: the break has a
+			# direction (the pieces flew apart), not a clean cut.
+			var pick := rng.randf() * arc_len
+			var arc: Array = arcs[0]
+			for ac in arcs:
+				arc = ac
+				pick -= float(ac[1])
+				if pick <= 0.0:
+					break
+			shift = float(arc[2])
+			if rng.randf() < 0.33:
+				var at_end := rng.randf() < 0.5
+				var out := absf(rng.randfn(0.0, 0.07)) + 0.004
+				a = float(arc[0]) + (float(arc[1]) + out if at_end else -out)
+				r += rng.randfn(0.0, w * 0.12) * (1.0 + out * 8.0)   # fans out with distance from the end
+				spray.append(Vector3(cos(a) * (r + shift), rng.randfn(0.0, w * 0.03), sin(a) * (r + shift)))
+				spray_sz.append(sz * 1.6)
+				mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3.ZERO))
+				continue
+			else:
+				a = float(arc[0]) + rng.randf() * float(arc[1])
+		elif rng.randf() < 0.55:
+			a = float(pockets[rng.randi() % pockets.size()]) + rng.randfn(0.0, 0.08)
+		r += shift
 		var p := Vector3(cos(a) * r, rng.randfn(0.0, w * 0.025), sin(a) * r)
-		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(15.0, 70.0)), p))
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * sz), p))
 	var gi := MultiMeshInstance3D.new()
 	gi.name = "BeltSpecks"
 	gi.multimesh = mm
@@ -1992,7 +2033,77 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi.extra_cull_margin = w
 	n.add_child(gi)
+	if not spray.is_empty():
+		# Fixed-pixel points (always >= 2-3 px from the gate, no far dimming).
+		n.add_child(_far_points("BeltSpray", spray, Color(0.84, 0.74, 0.60), 4.0))
 	# Up close: real lit rocks round the camera (vision r5: beside or in the
 	# band you must see you are at a belt).
 	n.add_child(BeltRocks.make(f, seed, n))
+	# Shards (QA r11): the shattered belt's big bodies (120-450 m, variety's
+	# BeltField bodies, exact position + radius) drawn at every range so they
+	# read from the gate; BeltBoulders skips them up close.
+	if not (f.get("shards", []) as Array).is_empty():
+		n.add_child(_belt_shards(f.shards, seed))
 	return n
+
+
+## The shattered belt's shards: jagged rock meshes fitted inside their bodies,
+## lit stone a touch paler than the boulders, plus a small glint so a 300 m
+## shard still marks from tens of km.
+static func _belt_shards(shards: Array, seed: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "BeltShards"
+	WorldArt._load_rocks()
+	var mat := WorldArt.rock_material(Color(0.5, 0.47, 0.44))
+	var marks: Array = []
+	for k in shards.size():
+		var sh: Array = shards[k]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed * 131 + k
+		var v := rng.randi() % WorldArt._rock_meshes.size()
+		var mesh: Mesh = WorldArt._rock_meshes[v][0]
+		var far := 0.0
+		for s in mesh.get_surface_count():
+			for p in (mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				far = maxf(far, p.length())
+		var kf: float = float(sh[1]) / maxf(far, 1e-3)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var axis := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+		# Shards are long broken slabs: stretched along one axis, thin on another (inside the sphere).
+		mi.basis = Basis(axis, rng.randf() * TAU).scaled(Vector3(kf, kf * rng.randf_range(0.35, 0.55), kf * rng.randf_range(0.55, 0.8)))
+		mi.position = sh[0]
+		mi.visibility_range_end = 0.0
+		root.add_child(mi)
+		marks.append(sh[0])
+	# a bright point on each shard so a 300 m shard still marks from the gate
+	root.add_child(_far_points("ShardMarks", marks, Color(0.88, 0.78, 0.64), 6.0))
+	return root
+
+
+## Additive fixed-size points (pixels), for far reads of small things.
+static func _far_points(name: String, pts: Array, col: Color, px: float) -> MeshInstance3D:
+	# Far debris as rock chips (belt_chip.gdshader): fixed-pixel GL points with
+	# an irregular lit outline, mixed sizes, belt colour (vision: never squares,
+	# never brighter than the star rim or a HUD mark).
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = PackedVector3Array(pts)
+	var cols := PackedColorArray()
+	for i in pts.size():
+		cols.append(Color(1, 1, 1, fposmod(float(i) * 0.6180339 + 0.137, 1.0)))
+	arr[Mesh.ARRAY_COLOR] = cols
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arr)
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://assets/shaders/belt_chip.gdshader")
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("px", px)
+	var mi := MeshInstance3D.new()
+	mi.name = name
+	mi.mesh = am
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
