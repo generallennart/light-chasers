@@ -867,6 +867,7 @@ func _ready() -> void:
 	RoomLook.ao_flush()
 	RoomLook.conduit_flush()
 	_build_doors()
+	_build_windows()
 	RoomLook.scuff_flush()
 
 
@@ -1842,7 +1843,14 @@ func _warm_state_shaders() -> void:
 		if t.y == lo and walkable(ship, t):
 			at = tile_center(t) - Vector3(0, BODY_Y + 0.05, 0)
 			break
-	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0)]:
+	var air_warm := ShaderMaterial.new()
+	air_warm.shader = preload("res://assets/shaders/air_hatch.gdshader")
+	air_warm.render_priority = 1
+	var soot_warm := StandardMaterial3D.new()   # the flat soot sprite's kind
+	soot_warm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	soot_warm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	soot_warm.albedo_texture = _scar_texture()
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm, soot_warm] + _scar_mats():
 		var mi := MeshInstance3D.new()
 		mi.name = "WarmState"
 		mi.mesh = q
@@ -2010,6 +2018,7 @@ func _process(delta: float) -> void:
 	var layout := tiles(ship)
 	var mood := _ship_mood(now, delta)
 	_update_emergency()
+	_update_windows()
 	# Room lights: a fresh hit flashes; a BROKEN system's room flickers cold
 	# white (never orange: orange means fire); thin air tints the room blue.
 	for t in _tile_nodes:
@@ -2035,7 +2044,7 @@ func _process(delta: float) -> void:
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + (OFF_FLOOR_DIM if off else 0.0)))
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, AIR_FLOOR_DIM * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + (OFF_FLOOR_DIM if off else 0.0)))
 		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood * (OFF_LAMP if off else 1.0) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
@@ -2046,7 +2055,8 @@ func _process(delta: float) -> void:
 		if n.has("hatch"):
 			var hm: MeshInstance3D = n.hatch
 			hm.visible = hatch_a > 0.0 and detail >= 2
-			(hm.material_override as StandardMaterial3D).albedo_color = Color(0.03, 0.04, 0.06, hatch_a)
+			# Dark wash + pale cold stripes (r2): dark stripes alone vanished.
+			(hm.material_override as ShaderMaterial).set_shader_parameter("amount", 1.0 if hatch_a >= AIR_HATCH_OUT else 0.0)
 		# Less air: fewer, emptier bubbles on the floor; struck through at 0.
 		var lvl := air_badge(a)
 		var low: bool = lvl != "" and detail >= 2
@@ -2070,12 +2080,12 @@ func _process(delta: float) -> void:
 			if not n.has("tint"):
 				var main: int = layout[t][0]
 				n["tint"] = Color(1.0, 0.96, 0.9) if is_structure(ship.types[main]) else Color(1.0, 0.96, 0.9).lerp(RoomArt.accent(ship.types[main]), 0.06)
-			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
+			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk * 0.7)
 			# Rooms: a dimmer work lamp, the hero's key light does the rest
 			# (pools of light, darker corners; vision r1).
 			if not n.has("lamp"):
 				n["lamp"] = 0.9 if is_structure(ship.types[layout[t][0]]) else 0.55
-			light.light_energy = (float(n.lamp) + flash) * (1.0 - 0.85 * dk) * breathe * mood * (OFF_LAMP if off else 1.0)
+			light.light_energy = (float(n.lamp) + flash) * (1.0 - AIR_LAMP_DIM * dk) * breathe * mood * (OFF_LAMP if off else 1.0)
 	_update_hazard_fx(now)
 	_update_plan(now)
 	_fade_badges()
@@ -2088,6 +2098,16 @@ func _process(delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		RoomArt.set_working(m.machine, frac, online, now)
+		# No air (r2): the hero's key light and floor glow dim with the room,
+		# so an airless room is one clear step darker than its neighbours.
+		var mk: Dictionary = m.machine
+		if mk.has("key"):
+			var adk := air_dark(float(ship.air.get(ship.cells[i], 100.0)))
+			if adk > 0.0:
+				var kd: Dictionary = mk.key
+				(kd.light as OmniLight3D).light_energy *= 1.0 - AIR_LAMP_DIM * adk
+				var km := kd.mat as StandardMaterial3D
+				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
 		var was_on: bool = m.get("on", true)
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2:
@@ -2096,6 +2116,8 @@ func _process(delta: float) -> void:
 		# The three FTL states stay apart: broken = wrench + sparks.
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
 		RoomArt.set_icon_state(m.icon, state, now)
+		_fade_marks_under_hud(m.icon)
+		_update_scars(i, frac)
 		var sp: Node3D = m.sparks
 		sp.visible = frac <= 0.0 or (frac < 0.5 and fmod(now * 0.7 + i * 0.37, 1.0) < 0.25)
 		if sp.visible:
@@ -2320,6 +2342,11 @@ func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
 ## Low-air look in steps: 0 at >= 70 %, 1 below 15 %.
 const AIR_STEPS := [70.0, 50.0, 30.0, 15.0]
 const AIR_PULSE := 30.0
+# QA r11 (vision): an airless room was murky (lamp -85 %, floor -80 %,
+# plus the screen grey). Dim it a clear step, keep it readable; the
+# stripes, chip and breathing say NO AIR.
+const AIR_LAMP_DIM := 0.55
+const AIR_FLOOR_DIM := 0.55
 static func air_dark(a: float) -> float:
 	var k := 0
 	for v: float in AIR_STEPS:
@@ -2328,8 +2355,9 @@ static func air_dark(a: float) -> float:
 	return k / float(AIR_STEPS.size())
 
 
-const AIR_HATCH_LOW := 0.22
-const AIR_HATCH_OUT := 0.45
+const AIR_PLANE_Y := 0.1
+const AIR_HATCH_LOW := 0.3
+const AIR_HATCH_OUT := 0.55
 
 
 ## Diagonal stripes over one tile's floor (art may redraw air_hatch.png).
@@ -2338,16 +2366,29 @@ func _air_hatch(t: Vector3i) -> MeshInstance3D:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(TILE, TILE) * 0.98
 	m.mesh = pm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_texture = RoomArt.tex("air_hatch")
-	mat.uv1_scale = Vector3(2, 2, 1)   # 4 stripes per metre-ish
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/air_hatch.gdshader")
 	mat.render_priority = 1
 	m.material_override = mat
-	m.position = tile_center(t) - Vector3(0, BODY_Y - 0.02, 0)
+	# Above the room's floor plating rims (cockpit plates stood over it).
+	m.position = tile_center(t) - Vector3(0, BODY_Y - AIR_PLANE_Y, 0)
 	_deck(t.y).add_child(m)
 	return m
+
+
+## Lowest air (%) over a part's tiles, for the ship bar's row word (HUD):
+## < AIR_PULSE (30) = LOW AIR, < 5 = NO AIR, same words as the room chip.
+static func room_air(s: Node, part: int) -> float:
+	var lo := 100.0
+	for c: Vector3i in s.cells_of(part):
+		lo = minf(lo, float(s.air.get(c, 100.0)))
+	return lo
+
+
+static func air_word(a: float) -> String:
+	if a >= AIR_PULSE:
+		return ""
+	return "NO AIR" if a < 5.0 else "LOW AIR"
 
 
 ## Floor badge for a room's air: "" (fine), two, one, or a struck bubble.
@@ -2594,6 +2635,369 @@ func _root_cam() -> Camera3D:
 	return _rc
 
 
+# --- Rooms keep the fight (lift 1) ------------------------------------------------
+# A hurt room carries scars: a soot splat on the floor with scattered chips,
+# and where the tile has a plain wall, a sprung panel.
+# Count follows the damage (SCARS_MAX at broken), so a repair clears them:
+# what you see is what's still wrong. Never fire (no orange, no glow, no
+# flicker), never breach (no blue, no hole), never broken (no wrench, no
+# sparks): dark, matte, still. A fresh scar puffs grey dust once.
+const SCARS_MAX := 2
+const SCAR_INK := Color(0.16, 0.13, 0.11)   # burnt brown-grey, not a hole's black
+const SCAR_PANEL := Color(0.7, 0.7, 0.71)   # bare bent metal: lighter than floor and walls
+static var _scar_tex: ImageTexture = null
+var _scars := {}        # part -> Array[Node3D]
+var _scar_chip_mat: StandardMaterial3D = null
+var _scar_panel_mat: StandardMaterial3D = null
+var _scar_dust_mat: StandardMaterial3D = null
+var _scar_geo_mat: StandardMaterial3D = null
+
+
+static func scar_count(frac: float) -> int:
+	if frac >= 0.999:
+		return 0
+	return clampi(ceili((1.0 - frac) * SCARS_MAX), 1, SCARS_MAX)
+
+
+static func _scar_texture() -> ImageTexture:
+	if _scar_tex != null:
+		return _scar_tex
+	var n := 96
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7311
+	# Irregular splat: a few overlapping lobes, ragged edge, darker core.
+	var lobes := []
+	for k in 6:
+		var ang := rng.randf() * TAU
+		var r := rng.randf_range(0.2, 0.5)
+		lobes.append([Vector2(cos(ang), sin(ang)) * r, rng.randf_range(0.25, 0.42)])
+	for y in n:
+		for x in n:
+			var p := Vector2(x, y) / float(n - 1) * 2.0 - Vector2.ONE
+			var v := maxf(0.0, 1.0 - p.length() / 0.7)
+			for l in lobes:
+				v = maxf(v, 1.0 - (p - (l[0] as Vector2)).length() / float(l[1]))
+			var grain := 0.75 + 0.25 * sin(x * 1.7 + y * 2.3) * sin(x * 0.9 - y * 1.3)
+			var a := clampf(smoothstep(0.0, 0.5, v) * grain, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	_scar_tex = ImageTexture.create_from_image(img)
+	return _scar_tex
+
+
+static var _burst_tex: ImageTexture = null
+static var _no_scars := "--no-scars" in OS.get_cmdline_user_args()
+
+## Impact scorch (scars r2, vision): a small near-black core, short ragged
+## rays outward (a burst, not a round shadow), burnt brown-grey between
+## the rays. Colour is in the texture; the sprite stays white-modulated.
+static func _burst_texture() -> ImageTexture:
+	if _burst_tex != null:
+		return _burst_tex
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4421
+	var rays := []
+	for k in 11:
+		rays.append([rng.randf() * TAU, rng.randf_range(0.5, 1.0), rng.randf_range(0.07, 0.16)])
+	for y in n:
+		for x in n:
+			var p := Vector2(x, y) / float(n - 1) * 2.0 - Vector2.ONE
+			var r := p.length()
+			var th := atan2(p.y, p.x)
+			# Ray reach at this angle: the strongest ray near it.
+			var reach := 0.34 + 0.06 * sin(th * 7.0 + 1.3) + 0.04 * sin(th * 13.0)
+			for ry in rays:
+				var dth := absf(wrapf(th - float(ry[0]), -PI, PI))
+				var w: float = ry[2]
+				reach = maxf(reach, float(ry[1]) * (1.0 - smoothstep(0.0, w, dth)))
+			var body := 1.0 - smoothstep(reach * 0.75, reach, r)
+			var core := 1.0 - smoothstep(0.08, 0.14, r)
+			var grain := 0.8 + 0.2 * sin(x * 2.1 + y * 1.4) * sin(x * 0.7 - y * 2.6)
+			var col := Color(0.24, 0.2, 0.16).lerp(Color(0.13, 0.1, 0.08), maxf(core, 0.35 * (1.0 - r / maxf(reach, 0.01))))
+			# a pale scraped rim round the core: bare metal where it blew out
+			var rim := smoothstep(0.12, 0.15, r) * (1.0 - smoothstep(0.17, 0.22, r))
+			col = col.lerp(Color(0.62, 0.6, 0.57), rim * 0.7)
+			img.set_pixel(x, y, Color(col.r, col.g, col.b, clampf(maxf(body * 0.9 * grain, core), 0.0, 1.0)))
+	_burst_tex = ImageTexture.create_from_image(img)
+	return _burst_tex
+
+
+func _update_scars(i: int, frac: float) -> void:
+	# Graphics Low: broken rooms only, one scar each.
+	var want := scar_count(frac) if (detail >= 2 and not _fake_light) or frac <= 0.0 else 0
+	if ship.cells_of(i).size() == 1:
+		want = mini(want, 1)   # one-cell rooms: one small scar at most (vision)
+	if detail < 2 or _fake_light:
+		want = mini(want, 1)
+	if _no_scars:
+		want = 0   # dev: cost compare
+	var have: Array = _scars.get(i, [])
+	if have.size() == want:
+		_fade_scars_under_hud(have)
+		return
+	while have.size() > want:
+		var nd: Node3D = have.pop_back()
+		if is_instance_valid(nd):
+			nd.queue_free()
+	while have.size() < want:
+		var sc := _make_scar(i, have.size(), _clock > 1.0)
+		if sc == null:
+			break
+		have.append(sc)
+	_scars[i] = have
+
+
+## A scar under a prompt row or panel drops to a quarter, like the floor
+## marks (vision: never under a prompt row).
+func _fade_scars_under_hud(list: Array) -> void:
+	if list.is_empty() or Engine.get_process_frames() % 4 != 0:
+		return
+	var cam := _root_cam()
+	if cam == null:
+		return
+	for r in list:
+		if not (r is Node3D and is_instance_valid(r) and r.has_meta("soot")):
+			continue
+		var sp: Sprite3D = r.get_meta("soot")
+		var c := sp.global_position
+		var a := 0.95
+		if not cam.is_position_behind(c):
+			var p0 := cam.unproject_position(c)
+			var rad := maxf(10.0, p0.distance_to(cam.unproject_position(c + cam.global_basis.x * sp.pixel_size * 64.0)))
+			if Clarity.under_hud(Rect2(p0 - Vector2(rad, rad), Vector2(rad, rad) * 2.0)):
+				a = 0.95 * MARK_UNDER_HUD
+		sp.modulate.a = a
+
+
+## Scar materials, made once (and drawn at load by _warm_state_shaders).
+func _scar_mats() -> Array:
+	if _scar_chip_mat == null:
+		_scar_chip_mat = StandardMaterial3D.new()
+		_scar_chip_mat.albedo_color = SCAR_INK.lightened(0.08)
+		_scar_chip_mat.roughness = 0.95
+		_scar_panel_mat = StandardMaterial3D.new()
+		_scar_panel_mat.albedo_color = SCAR_PANEL
+		_scar_panel_mat.roughness = 0.6
+		_scar_panel_mat.metallic = 0.4
+		_scar_geo_mat = StandardMaterial3D.new()
+		_scar_geo_mat.vertex_color_use_as_albedo = true
+		_scar_geo_mat.roughness = 0.7
+		_scar_geo_mat.metallic = 0.3
+		_scar_dust_mat = StandardMaterial3D.new()
+		_scar_dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_scar_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_scar_dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		_scar_dust_mat.billboard_keep_scale = true
+		_scar_dust_mat.vertex_color_use_as_albedo = true
+		_scar_dust_mat.albedo_texture = _scar_texture()
+	return [_scar_chip_mat, _scar_panel_mat, _scar_dust_mat, _scar_geo_mat]
+
+
+## A box of SIZE at XFORM into ST, one colour (scar geometry, one mesh).
+static func _box_into(st: SurfaceTool, size: Vector3, xform: Transform3D, col: Color) -> void:
+	var bm := BoxMesh.new()
+	bm.size = size
+	var arr := bm.get_mesh_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var nrm: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	for j in idx:
+		st.set_color(col)
+		st.set_normal((xform.basis * nrm[j]).normalized())
+		st.add_vertex(xform * v[j])
+
+
+## World points scars keep off, with radii: floor symbols' centres, seats,
+## machines and doorways of this room's tiles.
+func _scar_keepout(i: int) -> Array:
+	var out := []
+	var m = _machines[i] if i < _machines.size() else null
+	if m != null:
+		var icon: Dictionary = m.icon
+		for key in ["mark", "mark2"]:
+			var mk = icon.get(key)
+			if mk is Node3D and is_instance_valid(mk) and mk.is_inside_tree():
+				out.append([(mk as Node3D).global_position, TILE * 0.45])
+		if m.sitter is Node3D and is_instance_valid(m.sitter) and (m.sitter as Node3D).is_inside_tree():
+			out.append([(m.sitter as Node3D).global_position, TILE * 0.45])
+		var node = m.node
+		if node is Node3D and is_instance_valid(node) and (node as Node3D).is_inside_tree():
+			out.append([(node as Node3D).global_position, TILE * 0.35])
+	var mine := {}
+	for c: Vector3i in ship.cells_of(i):
+		mine[c] = true
+	for kd: Vector4i in door_edges(ship):
+		var dt: Array = door_tiles(kd)
+		if mine.has(dt[0]) or (dt.size() > 1 and mine.has(dt[1])):
+			out.append([_deck(kd.y).transform * door_mid(kd), TILE * 0.45])
+	return out
+
+
+func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
+	var cells: Array = ship.cells_of(i)
+	if cells.is_empty():
+		return null
+	var h := absi(hash([ship.types[i], i, k]))
+	# Roll-out rules (vision): never on a floor symbol's centre, a seat, a
+	# ladder or a door tile, nor on a machine; one-cell rooms one small scar.
+	var keep := _scar_keepout(i)
+	var t := Vector3i.ZERO
+	var ang := 0.0
+	var spot := Vector3.ZERO
+	var found := false
+	for attempt in 16:
+		var tt: Vector3i = cells[(h + attempt + k) % cells.size()]
+		if not walkable(ship, tt) or has_ladder(ship, tt, 1) or has_ladder(ship, tt, -1):
+			continue
+		var aa := float(h % 628) / 100.0 + PI * 0.8 * float(k) + 1.1 * float(attempt)
+		var sp := tile_center(tt) - Vector3(0, BODY_Y, 0) + Vector3(cos(aa), 0, sin(aa)) * TILE * 0.28
+		var w := _deck(tt.y).transform * sp
+		var clear := true
+		for kp in keep:
+			if w.distance_to(kp[0]) < float(kp[1]):
+				clear = false
+				break
+		for other in _scars.get(i, []):
+			if other is Node3D and is_instance_valid(other) and other.has_meta("w") and w.distance_to(other.get_meta("w")) < TILE * 0.7:
+				clear = false
+		if clear:
+			t = tt
+			ang = aa
+			spot = sp
+			found = true
+			break
+	if not found:
+		var none := Node3D.new()   # counted, so the search is not retried every frame
+		none.name = "ScarNone"
+		add_child(none)
+		return none
+	_scar_mats()
+	var root := Node3D.new()
+	root.name = "Scar"
+	root.set_meta("w", _deck(t.y).transform * spot)
+	var c := tile_center(t) - Vector3(0, BODY_Y, 0)
+	var off := spot - c
+	var one_cell := cells.size() == 1
+	var big := (0.75 if one_cell else 1.0) + 0.3 * float(k)   # the second scar of a broken room is worse
+	var soot := RoomArt._flat_sprite(_burst_texture(), TILE * (0.6 + 0.06 * float(h % 3)) * big)
+	soot.modulate = Color(1, 1, 1, 0.95)
+	soot.position = spot + Vector3(0, 0.035, 0)
+	soot.rotation.y = ang
+	soot.render_priority = 0
+	root.add_child(soot)
+	root.set_meta("soot", soot)
+	# One mesh per scar (draw cost): chips, buckled petals, the wall gap and
+	# the hanging panel, coloured per vertex.
+	var geo := SurfaceTool.new()
+	geo.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var chip_col := SCAR_INK.lightened(0.08)
+	# Chips: small dark plates thrown round the core.
+	for q in 4 + 2 * k:
+		var a2 := ang + q * 1.7
+		var p := spot + Vector3(cos(a2), 0, sin(a2)) * (0.5 + 0.1 * q) * big + Vector3(0, 0.03, 0)
+		_box_into(geo, Vector3(0.09 + 0.03 * (q % 2), 0.025, 0.06), Transform3D(Basis(Vector3.UP, a2 * 2.3), p), chip_col)
+	# Buckled floor plate edges round the core: pale petals bent up and
+	# outward, catching the room light (r2: an impact, not a stain).
+	var petals := 4 + k
+	for q in petals:
+		var a3 := ang + q * TAU / float(petals) + 0.3 * sin(float(h % 97) + q)
+		var out := Vector3(cos(a3), 0, sin(a3))
+		# long side across the radius, lifted on its outer edge
+		var basis := Basis(Vector3.UP, -a3 + PI / 2.0) * Basis(Vector3.RIGHT, -0.5 - 0.15 * float(q % 2))
+		_box_into(geo, Vector3(0.26 * big, 0.022, 0.12 * big), Transform3D(basis, spot + out * 0.2 * big + Vector3(0, 0.07, 0)), SCAR_PANEL)
+	# Wall: the nearest side of this tile with a plain wall (not a door,
+	# not the same room): a sprung panel (soot on the dark walls did not read).
+	var best := Vector3i.ZERO
+	var best_d := -2.0
+	for d: Vector3i in FLAT:
+		var nb: Vector3i = t + d
+		if cells.has(nb) or edge_open(ship, t, nb) or door_edges(ship).has(door_key(t, nb)):
+			continue
+		# Prefer a wall the play camera faces (far walls show, near ones are cut).
+		var dd := Vector3(d.x, 0, d.z).dot(off.normalized()) * 0.3
+		var cam := _root_cam()
+		if cam:
+			dd += (global_basis * Vector3(d.x, 0, d.z)).normalized().dot(-cam.global_basis.z)
+		if dd > best_d:
+			best_d = dd
+			best = d
+	if best != Vector3i.ZERO and (not one_cell or best_d > 0.3):
+		var n := Vector3(best.x, 0, best.z)
+		var along := Vector3(absf(n.z), 0, absf(n.x)) * (1.0 if h % 2 == 0 else -1.0)
+		var wall_at := c + n * (TILE / 2.0 - 0.06 - WALL_HALF_T - 0.01) + along * TILE * 0.18
+		var yaw := atan2(-n.x, -n.z)
+		# The opening it fell from: a dark gap flush on the wall.
+		_box_into(geo, Vector3(0.5, 0.36, 0.01), Transform3D(Basis(Vector3.UP, yaw), wall_at - n * 0.005 + Vector3(0, 0.78, 0)), Color(0.03, 0.03, 0.035))
+		# The panel hangs from its top corner: one corner dropped, swung out.
+		var side := 1.0 if h % 2 == 0 else -1.0
+		var hinge := wall_at - n * 0.03 + Vector3(0, 0.96, 0) + along * side * 0.25
+		var pbasis := Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, side * 0.75) * Basis(Vector3.RIGHT, -0.25)
+		_box_into(geo, Vector3(0.5, 0.36, 0.03), Transform3D(pbasis, hinge + pbasis * Vector3(-side * 0.25, -0.18, 0)), SCAR_PANEL)
+	var bits := MeshInstance3D.new()
+	bits.mesh = geo.commit()
+	bits.material_override = _scar_geo_mat
+	bits.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(bits)
+	if fresh and detail >= 2:
+		var dust := CPUParticles3D.new()
+		dust.one_shot = true
+		dust.emitting = true
+		dust.amount = 14
+		dust.lifetime = 1.6
+		dust.explosiveness = 0.9
+		dust.direction = Vector3.UP
+		dust.spread = 60.0
+		dust.initial_velocity_min = 0.4
+		dust.initial_velocity_max = 1.1
+		dust.gravity = Vector3(0, -0.4, 0)
+		dust.scale_amount_min = 0.12
+		dust.scale_amount_max = 0.22
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1, 1)
+		qm.material = _scar_dust_mat
+		dust.mesh = qm
+		var gr := Gradient.new()
+		gr.set_color(0, Color(0.55, 0.55, 0.56, 0.55))
+		gr.set_color(1, Color(0.55, 0.55, 0.56, 0.0))
+		dust.color_ramp = gr
+		dust.position = spot + Vector3(0, 0.2, 0)
+		root.add_child(dust)
+		get_tree().create_timer(2.5).timeout.connect(func(): if is_instance_valid(dust): dust.queue_free())
+	_deck(t.y).add_child(root)
+	return root
+
+
+## Big floor marks under a HUD block (prompt rows, panels) drop to a
+## quarter (QA r11 + HUD thread: a half-cut wrench beside a plate reads
+## worse than a faint one). Runs after set_icon_state, which resets colour.
+const MARK_UNDER_HUD := 0.25
+func _fade_marks_under_hud(icon: Dictionary) -> void:
+	var cam := _root_cam()
+	if cam == null:
+		return
+	for key in ["mark", "mark2"]:
+		var mk = icon.get(key)
+		if not (mk is Sprite3D and is_instance_valid(mk) and (mk as Sprite3D).is_visible_in_tree()):
+			continue
+		var sp := mk as Sprite3D
+		var c := sp.global_position
+		if cam.is_position_behind(c):
+			continue
+		var half := sp.pixel_size * (sp.texture.get_width() if sp.texture else 128) * 0.5 * sp.global_basis.get_scale().x
+		var p0 := cam.unproject_position(c)
+		var r := maxf(8.0, p0.distance_to(cam.unproject_position(c + cam.global_basis.x * half)))
+		var k := MARK_UNDER_HUD if Clarity.under_hud(Rect2(p0 - Vector2(r, r), Vector2(r, r) * 2.0)) else 1.0
+		# The mark and its state sprite (a sibling, edges as its children:
+		# modulate carries down) get their colour reset every frame by
+		# set_icon_state, so a plain multiply does not build up.
+		sp.modulate.a *= k
+		var st = sp.get_meta("state_node") if sp.has_meta("state_node") else null
+		if st is Sprite3D and is_instance_valid(st):
+			(st as Sprite3D).modulate.a *= k
+
+
 func _fade_badges() -> void:
 	var cam := _root_cam()
 	if cam == null:
@@ -2612,6 +3016,14 @@ func _fade_badges() -> void:
 			var bp := cam.unproject_position(sp.global_position)
 			if Clarity.under_hud(Rect2(bp - Vector2(26, 26), Vector2(52, 52))):
 				a = 0.0
+			# Over your own head (and your BURNING / air tag): you are on it,
+			# the prompt and the tag already say it; the badge would cover you.
+			var lab = sp.get_parent().get_node_or_null("Label")
+			var lr := Rect2(bp - Vector2(40, 70), Vector2(80, 96))   # icon + its word above
+			if Clarity.head_tag_on() and Clarity.head_rect.intersects(lr):
+				a = 0.0
+			if lab is Label3D:
+				(lab as Label3D).visible = a > 0.0
 		(sp as Sprite3D).modulate = Color(col, a)
 
 
@@ -2668,6 +3080,213 @@ func _top_of_biggest(node: Node3D) -> Dictionary:
 				best_a = a
 				best = {"pos": Vector3(bb.get_center().x, bb.end.y, bb.get_center().z), "size": minf(bb.size.x, bb.size.z) * 0.8}
 	return best
+
+
+# --- Windows (rooms-alive item 3; art owns the outside slot, WindowSlots) ----
+## Rooms that may have a window: calm crew rooms only (never armour, guns,
+## thrusters, shields, reactors; art + vision 18 Dec).
+const WINDOW_ROOMS := ["helm", "bridge", "command", "control", "control_l", "medbay", "o2", "storage", "storage_l", "cargo", "extinguisher"]
+## Parts that keep windows a cell away (mounts and nozzles on the hull).
+const WINDOW_KEEP_OFF := ["thruster", "booster", "laser", "cannon", "rocket", "pd", "shield", "scanner", "deep_scanner", "hook", "tractor", "collector", "stunner", "halberd", "emitter", "teleporter", "spike", "reactor"]
+## Slot centre above the cell centre, in cells (inside: 1.05 m above the
+## floor, under the cut-down wall top WALL_H; art centres the outside slot).
+const WINDOW_EYE := 0.025
+const WINDOW_H := 0.35
+const WINDOW_HULL_MAX := 3   # plain hull cells a window may look through
+const WALL_HALF_T := 0.06    # InteriorSkin.wall thickness / 2
+## At most one per room; side faces only. Index into HullSkin.DIRS.
+const _WIN_DIRS := [0, 1, 4, 5]   # +x, -x, +z, -z (never top/bottom)
+
+## [[cell, dir (HullSkin.DIRS index), powered, room_cell, part], ...] for
+## this ship: cell/dir = the outer hull face (art's slot), room_cell = the
+## room tile whose wall shows it inside. Pure; WindowSlots rebuilds when
+## window_version(ship) changes.
+static func window_faces(s: Node) -> Array:
+	var occ := {}
+	for i in s.cells.size():
+		for c: Vector3i in s.cells_of(i):
+			occ[c] = i
+	var hatch_faces := {}
+	for k: Vector4i in door_edges(s):
+		if is_hatch(k):
+			hatch_faces[[Vector3i(k.x, k.y, k.z), hatch_dir(k)]] = true
+	var out := []
+	var done := {}
+	for i in s.types.size():
+		if done.has(i) or not Defs.family(s.types[i]) in WINDOW_ROOMS and not s.types[i] in WINDOW_ROOMS:
+			continue
+		if s.hp[i] <= 0.0 and s.has_method("part_gone") and s.part_gone(i):
+			continue
+		var best: Array = []
+		for di in _WIN_DIRS:
+			var d: Vector3i = HullSkin.DIRS[di]
+			for c: Vector3i in s.cells_of(i):
+				# The face is the room's own outer face, or the outer face of
+				# up to WINDOW_HULL_MAX plain hull cells in front of it (never armour).
+				var f: Vector3i = c
+				var steps := 0
+				while occ.has(f + d) and steps < WINDOW_HULL_MAX and Defs.family(s.types[occ[f + d]]) == "hull":
+					f += d
+					steps += 1
+				if occ.has(f + d):
+					continue
+				if hatch_faces.has([c, d]) or hatch_faces.has([f, d]):
+					continue
+				var clear := true
+				var along := Vector3i(abs(d.z), 0, abs(d.x))
+				for a in [-1, 0, 1]:
+					for b in [0, 1]:
+						var q: Vector3i = f + along * a + d * b
+						if occ.has(q) and (Defs.family(s.types[occ[q]]) in WINDOW_KEEP_OFF or s.types[occ[q]] in WINDOW_KEEP_OFF or Defs.family(s.types[occ[q]]) == "armor"):
+							clear = false
+				if clear:
+					best = [f, di, c]
+					break
+			if not best.is_empty():
+				break
+		if best.is_empty():
+			continue
+		done[i] = true
+		var powered: bool = s.hp[i] > 0.0 and (s.is_online(i) if s.has_method("is_online") else true)
+		out.append([best[0], best[1], powered, best[2], i])
+	return out
+
+
+var _win_mat: ShaderMaterial = null
+var _win_top: ShaderMaterial = null     # wall-top strip: lighter glass
+var _win_light: ShaderMaterial = null   # floor patch from the window
+var _win_t := 0.0
+var _win_n := Vector3.ZERO              # dev --win-sun: first window's outward normal
+
+## Inside half of each window: a pane in the room's outer wall at
+## WINDOW_EYE, a glass strip in the wall top (what the play camera sees),
+## both with a pale frame drawn in the shader (no lip boxes = 3 draws a
+## window), and a patch of light on the floor on the real side of the star.
+func _build_windows() -> void:
+	var wf: Array = window_faces(ship)
+	if wf.is_empty() or "--no-windows" in OS.get_cmdline_user_args():   # dev: cost compare
+		return
+	var sh: Shader = load("res://assets/shaders/window_view.gdshader")
+	_win_mat = ShaderMaterial.new()
+	_win_mat.shader = sh
+	_win_mat.set_shader_parameter("frame_w", Vector2(0.025, 0.08))
+	_win_top = ShaderMaterial.new()
+	_win_top.shader = sh
+	_win_top.set_shader_parameter("glass", 1.0)
+	_win_top.set_shader_parameter("frame_w", Vector2(0.035, 0.22))
+	_win_light = ShaderMaterial.new()
+	_win_light.shader = load("res://assets/shaders/window_light.gdshader")
+	for w in wf:
+		var t: Vector3i = w[3]
+		var d: Vector3i = HullSkin.DIRS[int(w[1])]
+		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
+		var n := Vector3(d.x, 0, d.z)
+		if _win_n == Vector3.ZERO:
+			_win_n = n
+		var y := TILE / 2.0 + WINDOW_EYE * TILE
+		var wall_in := n * (TILE / 2.0 - 0.06 - WALL_HALF_T - 0.012)   # just proud of the inner wall face
+		var root := _deck(t.y)
+		var face := atan2(-n.x, -n.z)   # QuadMesh faces +Z; turn it to face into the room (-n)
+		var pane := MeshInstance3D.new()
+		pane.name = "WindowPane"
+		var q := QuadMesh.new()
+		q.size = Vector2(1.1, WINDOW_H)
+		pane.mesh = q
+		pane.material_override = _win_mat
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pane.position = c + wall_in + n * 0.01 + Vector3(0, y, 0)
+		pane.rotation.y = face
+		pane.add_to_group("window_pane")
+		root.add_child(pane)
+		# From the play camera (high, behind) a wall pane is near edge-on,
+		# so the window also cuts through the wall top: a strip of glass
+		# in the dark cap, lighter than the cap, in a pale frame.
+		var top := MeshInstance3D.new()
+		top.name = "WindowPane"
+		var tq := QuadMesh.new()
+		tq.size = Vector2(1.2, 0.16)
+		top.mesh = tq
+		top.material_override = _win_top
+		top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		top.position = c + n * (TILE / 2.0 - 0.06) + Vector3(0, WALL_H + 0.054, 0)
+		# Lying flat, face up, long side along the wall.
+		top.basis = Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP) if n.x == 0 else Basis(Vector3.BACK, Vector3.RIGHT, Vector3.UP)
+		top.add_to_group("window_pane")
+		root.add_child(top)
+		# Floor light: local +Z into the room, origin at the wall face.
+		var lp := MeshInstance3D.new()
+		lp.name = "WindowLight"
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(2.0 - 0.14, 1.85)
+		pm.center_offset = Vector3(0, 0, 1.85 / 2.0)
+		lp.mesh = pm
+		lp.material_override = _win_light
+		lp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lp.position = c + n * (TILE / 2.0 - 0.06 - WALL_HALF_T) + Vector3(0, 0.025, 0)
+		lp.rotation.y = atan2(-n.x, -n.z)
+		lp.add_to_group("window_light")
+		root.add_child(lp)
+	_update_windows(true)
+
+
+## The star's side, twice a second: the galaxy's system star, else the
+## scene's sun light (what lights the hull outside).
+func _update_windows(force := false) -> void:
+	if _win_mat == null:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if not force and now < _win_t:
+		return
+	_win_t = now + 0.5
+	var arena := _arena()
+	var g = arena.get("galaxy") if arena else null
+	var dir := Vector3.ZERO
+	if g != null and is_instance_valid(g) and g.has_method("ship_system"):
+		var sd: Dictionary = g.system(g.ship_system(ship))
+		if not str(sd.get("type", "")).is_empty():
+			dir = (sd.get("offset", Vector3.ZERO) as Vector3) - ship.global_position
+	if dir == Vector3.ZERO and is_inside_tree():
+		for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+			if (l as DirectionalLight3D).visible:
+				dir = (l as DirectionalLight3D).global_basis.z
+				break
+	if _win_dev_sun(dir) != Vector3.ZERO:
+		dir = _win_dev_sun(dir)
+	for m: ShaderMaterial in [_win_mat, _win_top, _win_light]:
+		m.set_shader_parameter("sun_on", 1.0 if dir != Vector3.ZERO else 0.0)
+		if dir != Vector3.ZERO:
+			m.set_shader_parameter("sun_dir", dir.normalized())
+
+
+## Dev (review stills): --win-sun=near|far turns the scene's sun light to
+## the first window's side or away from it, so the hull outside and the
+## window light agree. Returns the world direction to the sun, or ZERO.
+func _win_dev_sun(_dir: Vector3) -> Vector3:
+	var want := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--win-sun="):
+			want = a.get_slice("=", 1)
+	if want.is_empty() or _win_n == Vector3.ZERO or ship == null:
+		return Vector3.ZERO
+	var out: Vector3 = (ship.global_basis * _win_n).normalized()
+	if want == "far":
+		out = -out
+	out = (out + Vector3(0, 0.6, 0)).normalized()
+	for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+		if (l as DirectionalLight3D).visible:
+			(l as DirectionalLight3D).look_at_from_position(Vector3.ZERO, -out, Vector3.FORWARD if abs(out.y) > 0.99 else Vector3.UP)
+			break
+	return out
+
+
+## Bumps when the window list or any window's power changes (art rebuilds
+## its batched slot mesh on a change, not every frame).
+static func window_version(s: Node) -> int:
+	var key := str(window_faces(s).hash())
+	if str(s.get_meta("win_key", "")) != key:
+		s.set_meta("win_key", key)
+		s.set_meta("win_ver", int(s.get_meta("win_ver", 0)) + 1)
+	return int(s.get_meta("win_ver", 0))
 
 
 ## Each doorway: wall stubs either side and a DoorArt door in the middle.

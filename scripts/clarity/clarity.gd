@@ -377,8 +377,47 @@ static var stick_ring_frame := -10
 static var fighting := false
 ## Marker health bars always, or only on Tab (vision default: Tab only).
 static var knob_health_always := false
+## The locked target's "TARGET name N m" line as drawn last frame (split
+## view): other marks on the same thing say it once, never twice (vision).
+static var target_label_rect := Rect2()
+static var target_at := Vector2.INF
+static var target_frame := -10
+static var target_text := ""
+
+
+## True when the TARGET line was drawn in the last two frames.
+static func target_label_on() -> bool:
+	return Engine.get_process_frames() - target_frame <= 2
+
+
+## The ship you are on, seated or walking (set by the player controller).
+static var me_ship: Node3D = null
+
+
+## ONE distance for every mark and label (vision, QA r11): from the centre of
+## the ship you are on to the point, the same number TARGET and HOLDING show.
+## Never from the camera, which sits far behind in the lock view (a part mark
+## said 254 m while TARGET said 140 m). No ship (dead, menu): the camera.
+static func range_to(p: Vector3, cam: Node3D = null) -> float:
+	if me_ship != null and is_instance_valid(me_ship) and me_ship.is_inside_tree():
+		return me_ship.global_position.distance_to(p)
+	if cam != null and is_instance_valid(cam):
+		return cam.global_position.distance_to(p)
+	return 0.0
+
+
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## Your head tag on foot (BURNING / LOW AIR / NO AIR plate and health bar),
+## as drawn last frame by crew_overlay: room trouble badges keep off it.
+static var head_rect := Rect2()
+static var head_frame := -10
+
+
+static func head_tag_on() -> bool:
+	return Engine.get_process_frames() - head_frame <= 2
+
+
 ## G 2026-12-09: focused HUD by default; while Tab is held the extra info
 ## (store, cargo, fuel, system, clock, sensor keys) shows small in corners.
 static var informed := false

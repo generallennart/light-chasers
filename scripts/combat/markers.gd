@@ -73,16 +73,17 @@ func _draw() -> void:
 		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
-		var dist := cam.global_position.distance_to(s.global_position)
+		var dist := cam.global_position.distance_to(s.global_position)   # sizes marks
+		var shown := Clarity.range_to(s.global_position, cam)   # the number (one source)
 		if lost > 0.0:
 			col.a = 1.0 - lost / Clarity.lost_fade
 			var where := "TANGLED SPACE" if Clarity.fog_kind == "TANGLED SPACE" else "THE NEBULA"
 			_mark(cam, s.global_position, col, "LOST IN %s" % where, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), false, font, false, s.team == my_team)
 			continue
 		# Short labels for everyone, full numbers for the locked target.
-		var label := "%s %dm" % [s.design.name, roundi(dist)]
+		var label := "%s %dm" % [s.design.name, roundi(shown)]
 		if id == locked:
-			label = "TARGET %s  %dm" % [s.design.name, roundi(dist)]
+			label = "TARGET %s  %dm" % [s.design.name, roundi(shown)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
