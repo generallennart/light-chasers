@@ -21,7 +21,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
   - Into a lone black hole: `[SPACE] jump to X: LONE BLACK HOLE, certain death` in orange; its gate mark reads `JUMP > X · LONE BLACK HOLE, NO WAY OUT` (red-orange)
   - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s, can be stopped)`
   - Grey: `[SPACE] no jump: reason`
-  - Flight School: grey `[SPACE] jumps between systems, at a jump gate`
+  - Flight School: grey `[SPACE] jump at a gate` (one line, never wrapped)
 - Seat line (text form, top left): `Ship  PILOT  F leave seat  Tab info  F1 help`
 - First gate notice: `JUMP GATE: tap SPACE to jump to X. It charges a few seconds; tap again to cancel`
 
@@ -30,7 +30,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - `T: lock the nearest enemy (shows where to lead)`
 - Seat line: `Ship  GUNNER 1  F leave seat  Z window (or Z gun view)  Tab info  F1 help`
 - Sight: `OUT OF ARC   PILOT: TURN LEFT`, `BLOCKED BY OUR HULL   PILOT: NOSE UP`, `2 OF 3 GUNS BEAR`, `GUNS BROKEN`
-- Volley title: `VOLLEY READY - CLICK TO FIRE` / `CHARGING 82%` / `HOLDING FIRE`
+- Volley title: `VOLLEY READY - CLICK TO FIRE` / `GUNS READY - CLICK FIRES AHEAD` (pilot, enemy near, no lock) / `GUNS READY` (nothing to shoot) / `CHARGING 82%` / `HOLDING FIRE`
 - Nothing to shoot at (no target, no fight, no other team's ship in fight range): the title is `GUNS READY`, never a call to click.
 - A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
 - An unmanned pilot seat is `NO PILOT`; `EMPTY` is only ever a supply that ran out.

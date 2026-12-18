@@ -612,7 +612,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
 				# Flight School: no emergency jumps; SPACE only says what it is for.
-				greys.append([space, "jumps between systems, at a jump gate"])
+				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
