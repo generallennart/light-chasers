@@ -193,7 +193,12 @@ func _process(delta: float) -> void:
 	for r in _rows:
 		low = low or row_low(r[2]) > 0
 	# G 2026-12-09: energy bars always visible, but not obstructive.
-	var h := ROW_H * (_rows.size() + (1 if not _full.is_empty() else 0)) + 22.0 + (36.0 if low else 0.0)
+	var heat_row := 0
+	if Clarity.sun_heat_state(ship) > 0:
+		for r in _rows:
+			if r[0] == "SHIELDS":
+				heat_row = 1
+	var h := ROW_H * (_rows.size() + heat_row + (1 if not _full.is_empty() else 0)) + 22.0 + (36.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
 	if controller.my().get("walk", 0) != 0:
@@ -224,6 +229,7 @@ func _draw() -> void:
 	var y := 22.0
 	var any_low := 0
 	var low_names := []
+	var hs: int = Clarity.sun_heat_state(ship)
 	for r in _rows:
 		var lv := row_low(r[2])
 		any_low = maxi(any_low, lv)
@@ -231,6 +237,11 @@ func _draw() -> void:
 			low_names.append(r[0])
 		_row(Rect2(8, y, W - 16, ROW_H - 4), r, lv)
 		y += ROW_H
+		if r[0] == "SHIELDS" and hs > 0:
+			# Star heat on a shield (vision 12-18): one line under its row.
+			var hc := Color("f0c080") if hs == 1 else Color(Color("ff8a3d"), 0.8 + 0.2 * sin(_t * 6.0))
+			_text(Vector2(24, y + 11), "HOLDING SUN HEAT" if hs == 1 else "SUN HEAT: shield failing", 13, hc)
+			y += ROW_H
 	if not _full.is_empty():
 		var names := []
 		for n in _full:

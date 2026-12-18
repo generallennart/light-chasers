@@ -946,6 +946,34 @@ func _sun_sit() -> void:
 			shot_pre = a.trim_prefix("--sun-shot=")
 	var mine = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)))
 	var mine_pos := Vector3.ZERO
+	# --sun-own (clarity): you sit at the first test ship's helm instead, so
+	# its own HUD (supply rows, shield heat line) is in the frames.
+	if shot_pre != "" and mine != null and "--sun-own" in OS.get_cmdline_user_args():
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		me["ship"] = ships[0][1].ship_id
+		me["seat"] = "helm"
+		mine.visible = false
+		g.place(mine, sys, ships[0][3] + Vector3(0, 4000, 0))
+		mine.set_meta("tutorial_safe", true)
+		mine = null
+		var t2 := 0.0
+		var nx := 2.0
+		while t2 < secs:
+			await _frames(1)
+			t2 += 1.0 / float(Engine.physics_ticks_per_second)
+			var s0 = ships[0][1]
+			if is_instance_valid(s0):
+				s0.global_position = ships[0][3]
+				s0.velocity = Vector3.ZERO
+				for i in s0.shield_mods:
+					s0.online[i] = 1
+			if t2 >= nx:
+				nx += 1.0
+				if is_instance_valid(s0):
+					var a0: int = int(s0.shield_heat_arc)
+					print("SUN OWN t %d heat %.2f arc %d arc fill %s state %d" % [int(t2), float(s0.shield_heat), a0, str(snappedf(s0.shield_arc_hp[a0] / s0.arc_max(a0), 0.01)) if a0 >= 0 else "-", Clarity.sun_heat_state(s0)])
+				get_viewport().get_texture().get_image().save_png("%s_%03d.png" % [shot_pre, int(t2)])
+		return
 	if shot_pre != "" and mine != null:
 		var p0: Vector3 = ships[0][3]
 		var out: Vector3 = (p0 - centre).normalized()
