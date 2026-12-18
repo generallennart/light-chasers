@@ -793,6 +793,9 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 	var fan: Node3D = (m.root as Node3D).get_node_or_null("Fan")
 	if fan and frac > 0.0 and online:
 		fan.rotate_object_local(Vector3.UP, 0.25)
+	var fz: Node3D = (m.root as Node3D).get_node_or_null("FanZ")
+	if fz and frac > 0.0 and online:
+		fz.rotate_object_local(Vector3.BACK, 0.3)
 	var dish: Node3D = (m.root as Node3D).get_node_or_null("Dish")
 	if dish and frac > 0.0 and online:
 		dish.rotation.y = now * 0.8
@@ -811,7 +814,54 @@ const SCREEN_SHIELD := Color(0.42, 0.95, 0.95)
 static var _key_tex: GradientTexture2D
 
 
+## Roll-out (vision r3): every other room family by the reactor standard:
+## [screen/glow colour, wall dressing, one-spot hero, cluster hero, spin part].
+const ROOM_KIT := {
+	"o2": [Color(0.55, 0.85, 1.0), "coolant", "o2_unit", "o2_unit", "o2_fan"],
+	"scanner": [Color(0.3, 1.0, 0.72), "cabinet", "scope", "scope", ""],
+	"deep_scanner": [Color(0.3, 1.0, 0.72), "cabinet", "scope", "scope", ""],
+	"pd": [Color(1.0, 0.5, 0.32), "ammo", "pd_mount", "pd_mount", ""],
+	"rocket": [Color(1.0, 0.62, 0.25), "ammo", "breech", "rocket_rack", ""],
+	"clone": [Color(1.0, 0.62, 0.86), "medcab", "clone_vat", "clone_vat", ""],
+	"pod": [Color(0.45, 0.95, 0.85), "cabinet", "pod_tube", "pod_tube", ""],
+	"teleporter": [Color(0.78, 0.6, 1.0), "capbank", "telepad", "telepad", ""],
+	"tractor": [Color(1.0, 0.85, 0.32), "cabinet", "winch", "winch", ""],
+	"hook": [Color(1.0, 0.85, 0.32), "cabinet", "winch", "winch", ""],
+	"mining": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
+	"collector": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
+	"refinery": [Color(1.0, 0.62, 0.28), "coolant", "refinery", "refinery", ""],
+	"drones": [Color(0.45, 0.95, 0.85), "cabinet", "drone_bay", "drone_bay", ""],
+	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
+	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
+	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
+	"jump": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
+	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
+	"strange_seeder": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
+	"ward": [Color(0.42, 0.95, 0.95), "capbank", "emitter", "emitter", "emitter_ring"],
+	"charge": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
+	"ram": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
+	"booster": [Color(1.0, 0.64, 0.24), "coolant", "capbank", "capbank", ""],
+	"prism": [Color(1.0, 0.5, 0.32), "ammo", "breech", "gun_laser", ""],
+	"emitter": [Color(1.0, 0.5, 0.32), "ammo", "breech", "gun_laser", ""],
+	"control": [Color(0.45, 0.78, 1.0), "cabinet", "", "holo_table", ""],
+	"cargo": [Color(1.0, 0.78, 0.45), "cabinet", "crates", "crates", ""],
+	"hatch": [Color(1.0, 0.85, 0.32), "", "locker", "", ""],
+	"thruster": [Color(1.0, 0.62, 0.25), "coolant", "", "engine_block", ""],
+	"extinguisher": [Color(1.0, 0.5, 0.35), "", "foam_tank", "", ""],
+}
+
+
 static func _room_mood(b: Dictionary, f: String) -> void:
+	if ROOM_KIT.has(f):
+		var kit: Array = ROOM_KIT[f]
+		b["screen"] = kit[0]
+		b["glow"] = kit[0]
+		b["dress"] = kit[1]
+		if kit[2] != "":
+			b["hero_model"] = kit[2]
+		b["kit"] = kit
+		if f in ["helm", "bridge", "command", "control"]:
+			return
 	match f:
 		"helm", "bridge", "command", "control":
 			b["screen"] = SCREEN_COOL
@@ -879,12 +929,20 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 			pulse = 0.15
 			glow_mul = 0.4
 		_:
-			if not (DesignLib.is_weapon(b.get("type", "")) and b.has("hero_pos")):
+			if b.has("kit") and b.has("hero_pos"):
+				# Roll-out rooms: a soft key in the room's own hue.
+				pos = (b.hero_pos as Vector3) + Vector3(0, 1.15, 0.3)
+				col = (b.kit[0] as Color).lerp(Color.WHITE, 0.25)
+				energy = 1.0
+				rng = maxf(w, h) * 0.8
+				glow_mul = 0.6
+			elif DesignLib.is_weapon(b.get("type", "")) and b.has("hero_pos"):
+				pos = (b.hero_pos as Vector3) + Vector3(0, 1.1, 0.3)
+				col = SCREEN_GUN.lerp(Color.WHITE, 0.45)
+				energy = 1.3
+				rng = maxf(w, h) * 0.85
+			else:
 				return
-			pos = (b.hero_pos as Vector3) + Vector3(0, 1.1, 0.3)
-			col = SCREEN_GUN.lerp(Color.WHITE, 0.45)
-			energy = 1.3
-			rng = maxf(w, h) * 0.85
 	var light := OmniLight3D.new()
 	light.name = "Key"
 	light.position = pos
@@ -1179,6 +1237,8 @@ static func _wall_unit(b: Dictionary, pos: Vector3, wall: Vector2i) -> void:
 	var out := Vector3(wall.x, 0, wall.y)
 	if RoomModels.has("cabinet"):
 		var dress: String = b.get("dress", "cabinet")
+		if dress == "":
+			dress = "cabinet"
 		if not RoomModels.has(dress):
 			dress = "cabinet"
 		_model(b, dress, b.get("paint2", b.team), b.acc, pos + out * 0.27, atan2(-out.x, -out.z)).set_meta("solid", true)
@@ -1248,6 +1308,15 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			_extinguisher(b, Vector2(w, h) * SPOT)
 		else:
 			_hatch(b, Vector2(w, h) * SPOT)
+		# Roll-out: one dressing hero in a corner (corners never hold a
+		# door), back to the -Z wall: suit locker by the hatch, foam tank
+		# at the fire station.
+		if b.has("hero_model") and RoomModels.has(b.hero_model):
+			var corner := Vector2i(0, 0) if f == "hatch" else Vector2i(w - 1, 0)
+			var hp: Vector3 = at.call(corner)
+			b["hero_pos"] = hp
+			_model(b, b.hero_model, b.acc, b.acc, hp, 0.0).set_meta("solid", true)
+		_key_light(b, f, w, h)
 		return b
 	# Station consoles: on the machine spot next to the station (front
 	# first), facing the crew member who stands on it. Seat parts get a chair
@@ -1384,10 +1453,13 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 					yaw2 = atan2(-float(wall2.x), -float(wall2.y))
 				var hp: Vector3 = at.call(c)
 				b["hero_pos"] = hp
-				_model(b, b.hero_model, b.team, b.acc, hp, yaw2).set_meta("solid", true)
-				if b.hero_model == "emitter" and RoomModels.has("emitter_ring"):
-					var ring := _model(b, "emitter_ring", b.team, b.acc, hp, 0.0)
-					ring.name = "Fan"   # set_working spins it while the shield works
+				# 2 x 2 m heroes (crates) shrink onto one spot.
+				var kh: float = 0.62 if b.hero_model in ["crates", "rocket_rack", "holo_table"] else 1.0
+				var paint_h: Color = b.acc if b.has("kit") else b.team
+				_model(b, b.hero_model, paint_h, b.acc, hp, yaw2, kh).set_meta("solid", true)
+				var spin: String = "emitter_ring" if b.hero_model == "emitter" else (b.kit[4] if b.has("kit") else "")
+				if spin != "" and RoomModels.has(spin):
+					_spin_part(b, spin, hp, yaw2, 1.0)
 			else:
 				_unit(b, f, type, at.call(c), _face_open(plan, c, at))
 	_key_light(b, f, w, h)
@@ -1450,6 +1522,24 @@ static func _cockpit(b: Dictionary, plan: Dictionary, s: Vector2i, sp3: Vector3,
 	return true
 
 
+## A spinning part of a hero (rings, fans): named "Fan" so set_working
+## turns it while the system works. The O2 fan spins round its own hub (z).
+static func _spin_part(b: Dictionary, name: String, pos: Vector3, yaw: float, k: float) -> void:
+	if name == "o2_fan":
+		var hub := Vector3(0, 0.5, 0.33)
+		var pivot := Node3D.new()
+		pivot.name = "FanZ"
+		pivot.position = pos + (hub * k).rotated(Vector3.UP, yaw)
+		pivot.rotation.y = yaw
+		(b.root as Node3D).add_child(pivot)
+		var fan := _model(b, name, b.team, b.acc, Vector3.ZERO, 0.0, k)
+		fan.reparent(pivot, false)
+		fan.position = -hub * k
+		return
+	var ring := _model(b, name, b.team, b.acc, pos, yaw, k)
+	ring.name = "Fan"
+
+
 ## Yaw that turns a unit on spot c to face its nearest open neighbour (its
 ## front = +z toward the walkway).
 static func _face_open(plan: Dictionary, c: Vector2i, _at: Callable) -> float:
@@ -1462,6 +1552,22 @@ static func _face_open(plan: Dictionary, c: Vector2i, _at: Callable) -> float:
 ## The big machine of a part, filling its main machine cluster (span in m,
 ## centred on b.root).
 static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Array, origin: Vector2i, at: Callable) -> void:
+	if b.has("kit") and RoomModels.has(b.kit[3]):
+		# Roll-out heroes: models built for 2 x 2 m stand at k = span / 2;
+		# one-spot models (about 1 m) grow with the cluster.
+		var big2: bool = b.kit[3] in ["crates", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
+		var k := clampf(minf(span.x, span.y) / (2.0 if big2 else 1.0), 0.6, 1.6)
+		var yaw := float(b.get("wall_yaw", 0.0))
+		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
+		hm.set_meta("solid", true)
+		if b.kit[3] == "engine_block":
+			# The engine fills its nozzle cluster (stretched, not scaled).
+			var across := span.x if absf(sin(yaw)) < 0.5 else span.y
+			var along := span.y if absf(sin(yaw)) < 0.5 else span.x
+			hm.scale = Vector3((across - 0.1) / 2.0, 1.0, (along - 0.1) / 2.0)
+		if b.kit[4] != "" and RoomModels.has(b.kit[4]):
+			_spin_part(b, b.kit[4], Vector3.ZERO, yaw, k)
+		return
 	match f:
 		"reactor", "vault", "core_s":
 			_hero_reactor(b, span)
