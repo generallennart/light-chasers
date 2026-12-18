@@ -361,6 +361,9 @@ func _draw() -> void:
 	_draw_home()
 	if _w.is_empty() or Clarity.map_open:
 		return
+	# Dead: no ship of yours to warn (QA r11: "TURN AWAY" on the killcam).
+	if float(controller.my().get("dead", 0.0)) > 0.0:
+		return
 	var f := ThemeDB.fallback_font
 	var lvl: int = _w.level
 	# On foot it is only a warning (vision v15): no standing "surface 2 km"

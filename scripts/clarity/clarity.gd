@@ -252,6 +252,16 @@ static func pointed(ship_id: int) -> bool:
 	return point_ship == ship_id and Engine.get_process_frames() - point_frame <= 2
 
 
+## A dialog stands in the middle of the screen (drill done, lesson menu):
+## key rows and prompts step aside while it shows (QA r11: pieces of the key
+## row stuck out at its sides). Its owner calls dialog_up() every frame.
+static var _dialog_frame := -10
+static func dialog_up() -> void:
+	_dialog_frame = Engine.get_process_frames()
+static func dialog_open() -> bool:
+	return Engine.get_process_frames() - _dialog_frame <= 2
+
+
 static func card_rect() -> Rect2:
 	return top_card if Engine.get_process_frames() - top_card_frame <= 2 else Rect2()
 

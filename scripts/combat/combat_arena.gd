@@ -295,6 +295,13 @@ func _watch_frame_rate() -> void:
 		if slow[0] < 6:
 			return
 		t.queue_free()
+		var slow_words := "Running slow (%d FPS). Main menu > Graphics: Low makes the game smoother." % Engine.get_frames_per_second()
+		if controller != null and is_instance_valid(controller) and controller.has_method("_show_notice"):
+			# In play it is a notice like any other: on its plate, under a
+			# lesson card, clear of the other lines (QA r11: it lay across
+			# the card's header).
+			controller._show_notice(slow_words)
+			return
 		var layer := CanvasLayer.new()
 		layer.layer = 119
 		add_child(layer)

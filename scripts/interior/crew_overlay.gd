@@ -338,6 +338,11 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				best_d = d
 				pick = i
 				word = ("FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+	# Standing at that station already: its bracket carries the key and the
+	# prompt row says the words; an arrow on your own head only stacks on
+	# your health tag (vision, no-air still: three things on one figure).
+	if pick >= 0 and word.begins_with("F") and int(keys.get("man", -1)) == pick:
+		pick = -1
 	if pick >= 0:
 		_arrow_to(s, cam, pick, word, pulse)
 
@@ -367,6 +372,10 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 	for k in ["man", "use", "fix"]:
 		var i: int = keys.get(k, -1)
 		if i < 0 or i >= s.types.size():
+			continue
+		# A part lost in battle cannot be rebuilt until it is calm: no
+		# bracket and no key on a hole (QA r11: an empty [R] over nothing).
+		if k == "fix" and s.part_gone(i) and s.battle_left > 0.0:
 			continue
 		var p = _anchor(s, cam, i, 0.8)
 		if p == null:

@@ -1807,7 +1807,11 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if friendly and ship.part_gone(target) and ship.battle_left > 0.0:
 			# G: lost parts are not rebuilt mid battle.
 			lines.append("The %s is LOST: rebuild it after the battle (calm in %d s)" % [Interior.part_name(ship.types[target]), ceili(ship.battle_left)])
-		else: lines.append("Hold {fix}: %s the %s (%d%%)%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), floori(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0)),
+		else:
+			# One value, said once (QA r11: 2% over the head, 1% here): while
+			# the key is held the bar over your head carries the number.
+			var pct := "" if key_down(Keybinds.key("fix")) else " (%d%%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
+			lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	if not brief: lines.append("WASD walk  Mouse look  {man} man a station  {use} use / pick up  Hold {fix} fix  {ladder_up}/{ladder_down} ladder up/down  Hold {peek_deck}/{peek_up} deck below/above  {use} at a door opens it  Click pistol  Wheel zoom")
 	if friendly:
@@ -2073,6 +2077,9 @@ var _watch_i := 0
 func _update_dead_view(me: Dictionary) -> void:
 	if _headless:
 		return
+	# Nothing is incoming at a ship that is gone (QA r11: a stale line).
+	if _incoming:
+		_incoming.text = ""
 	var pod: Node3D = arena.pod_node(multiplayer.get_unique_id())
 	if pod and me.has("pod"):
 		# Riding a boarding pod: look where you want it to go; it turns that
@@ -2908,6 +2915,13 @@ func _publish_hud_blocks() -> void:
 		var th := nf.get_height(nfs) * lines.size()
 		_notice_block = Rect2(nr.position.x + (nr.size.x - tw) / 2.0 - 12.0, nr.position.y - 6.0, tw + 24.0, th + 12.0)
 		out.append(_notice_block)
+	# The red INCOMING line: the target's name and other marks step off it
+	# (QA r11: it touched the TARGET line).
+	if _incoming and _incoming.is_visible_in_tree() and _incoming.text != "":
+		var inf: Font = _incoming.get_theme_font("font")
+		var iw: float = inf.get_string_size(_incoming.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		var ir := _incoming.get_global_rect()
+		out.append(Rect2(ir.position.x + (ir.size.x - iw) / 2.0 - 8.0, ir.position.y - 2.0, iw + 16.0, 40.0))
 	# The helm status lines (jump charging, cruise, "SPACE: fly to a jump
 	# point"): the pilot's SHIFT/SPACE key row moves up out of them.
 	if _volley_label and _volley_label.is_visible_in_tree() and _volley_label.text.strip_edges() != "":

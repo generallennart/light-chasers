@@ -91,3 +91,16 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Hook and tractor lines are drawn only in the OUTSIDE window while you walk inside either ship they join.
 - Colour, one meaning each: your target (bracket, TARGET name, target window frame, declared-tile square, globe lock ring) is warm white `fffbe8` with a dark edge (`Clarity.TARGET`), in every match. Yellow on screen is only team YELLOW on hulls and the health ramp's "damaged". The ship card's `YOUR SHIP` title is in your team's glow.
 - System map: range rings step 5 / 10 / 25 / 50 km so there are never more than about twelve; labels take the first free place beside their thing.
+
+## Ship bar urgency (QA round 11, vision)
+
+Trouble on a ship bar row reads by fill and shape, never by hue alone, so it holds in grey:
+
+- FIRE and BREACH: the whole row is filled, thick solid frame, white word.
+- BROKEN: thick solid frame and a filled icon cell; the row stays dark.
+- EMPTY, NO CREW, NO PILOT, sun heat: a thin dashed frame, no fill.
+- LOW and GONE: no frame.
+
+A new trouble (a new word, or one more part broken under the same word) gives its row one soft pulse: a pale ring that opens and fades in 1.4 s, once. It never repeats while the trouble stands.
+
+A number is said once: while R is held the bar over your head shows the percent and the prompt drops its own. A dialog in the middle of the screen (drill done, lesson menu) hides key rows and prompts (`Clarity.dialog_up()`).
