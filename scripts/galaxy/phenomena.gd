@@ -1016,7 +1016,7 @@ func _hurt_crew(ship: Node, amount: float, why: String) -> void:
 	var changed := false
 	for peer in arena.crew.keys():
 		var c = arena.crew[peer]
-		if c.get("walk", 0) != ship.ship_id or c.get("dead", 0.0) > 0.0:
+		if c.get("walk", 0) != ship.ship_id or c.get("dead", 0.0) > 0.0 or c.get("covered", false):
 			continue
 		c.hp -= amount
 		changed = true
