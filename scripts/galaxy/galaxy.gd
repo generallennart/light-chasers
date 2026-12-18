@@ -1897,11 +1897,10 @@ func _draw_flat_labels() -> void:
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
 		var box := Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3))
-		if it[4] != null and box.grow(4.0).has_point(it[4]):
-			# The thing sits right under its label: lift the label clear of it.
-			var lift: float = box.end.y + 10.0 - (it[4] as Vector2).y
-			at.y -= lift
-			box.position.y -= lift
+		# (No lift here any more: a label is lifted off its own dot BEFORE
+		# the overlap test, and a step that lands on the dot is refused, so
+		# a draw-time lift can never push it onto another label: QA r11,
+		# HEAT BAND drawn over STAR.)
 		# Tie to the thing it names (vision): a dot on it, a thin leader to
 		# the label when they sit apart. Far things get the dot as their mark.
 		var bp = it[4]
@@ -1948,6 +1947,10 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
+
+
+## Hazard world labels ("NAME · effect") shown at once, nearest first.
+const HAZARD_LINES_MAX := 3
 
 
 func _declutter_labels() -> void:
@@ -2037,6 +2040,7 @@ func _declutter_labels() -> void:
 	var kept: Array[Rect2] = []
 	var flat: Array = []
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
+	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
 	_flat_layer()
 	for it in items:
 		var r0: Rect2 = it[2]
@@ -2044,7 +2048,10 @@ func _declutter_labels() -> void:
 		# nearest (vision on QA r10: six stacked world labels). The others
 		# keep their look in space and get their label as you come closer.
 		var kind := str(it[1].text).get_slice(" · ", 0) if " · " in str(it[1].text) else ""
-		if kind != "" and kinds.has(kind):
+		# At most three hazard lines at once (vision, QA r11: five piled on
+		# the star at arrival). The nearest three show; the rest join as you
+		# come closer and they become the nearest.
+		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -2068,6 +2075,9 @@ func _declutter_labels() -> void:
 		for dv in steps:
 			r = Rect2(r0.position + dv, r0.size)
 			clash = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+			# A step that lands on its own dot hides what it names.
+			if it[5] != null and r.grow(4.0).has_point(it[5]):
+				clash = true
 			# Never on your own ship (vision r5).
 			if Clarity.travel_row_on() and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
 				clash = true
@@ -2093,6 +2103,7 @@ func _declutter_labels() -> void:
 			kept.append(r)
 			if kind != "":
 				kinds[kind] = true
+				hazards_shown += 1
 			var lc: Color = it[1].modulate
 			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5]])
 	_flat_labels = flat

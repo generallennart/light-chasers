@@ -34,6 +34,14 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
           tools/firstdraw_check.sh godot
 
+      - name: Loading cover guard (the match clock never moves under the cover; xvfb)
+        run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --play --offline --bots=1 --loading-guard
+
+      - name: Flight School autoplay, all 5 acts (xvfb)
+        run: |
+          timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=0 --tutorial-stop=2 | tee /tmp/t0.log; grep -q "AUTOPLAY PASS" /tmp/t0.log
+          timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=2 --tutorial-stop=5 | tee /tmp/t2.log; grep -q "AUTOPLAY PASS" /tmp/t2.log
+
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 

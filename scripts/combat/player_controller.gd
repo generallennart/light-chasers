@@ -1035,6 +1035,8 @@ func _process(delta: float) -> void:
 	_notice.offset_left = lo
 	_notice.offset_right = hi - nvs.x
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
+	var me_id: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
+	Clarity.me_ship = arena.ships.get(me_id) if me_id != 0 and float(_my().get("dead", 0.0)) <= 0.0 else null
 	var team: int = _my().get("team", -1)
 	if team >= 0:
 		for id in arena.ships:

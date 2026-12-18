@@ -49,6 +49,11 @@ var _projectiles: Dictionary = {}   # id -> {pos, vel, weapon, team, owner, life
 var _proj_nodes: Dictionary = {}    # id -> MeshInstance3D (all peers)
 var _rebuild_queue: Array = []      # [{team, design, slot, at}]
 var _time := 0.0
+## Loading cover (LoadingScreen): peers whose cover is off. The host's cover
+## (and the paused match) waits until every connected player is in.
+var _covers_off := {}
+var _joined_at := {}   # peer -> match time it joined (a cover never protects past COVER_MAX)
+const COVER_MAX := 75.0
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
@@ -81,6 +86,8 @@ func _ready() -> void:
 		ml.arena = self
 		add_child(ml)
 	GameSettings.load_settings()   # camera shake on/off for CameraShake
+	if DisplayServer.get_name() == "headless" or "--no-loading" in OS.get_cmdline_user_args():
+		_report_no_cover.call_deferred()
 	if DisplayServer.get_name() != "headless":
 		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
 		var gm: Node = GameMenu.new()
@@ -218,6 +225,28 @@ func _ready() -> void:
 			add_child(vb)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--window-report" in OS.get_cmdline_user_args():
+		# Dev (rooms-alive viewports): which hull faces get a window.
+		get_tree().create_timer(2.0).timeout.connect(func():
+			for id in ships:
+				var ws = ships[id]
+				var wf: Array = Interior.window_faces(ws)
+				var names := []
+				for w in wf:
+					names.append("%s %s d%d %s" % [ws.types[ws.cells.find(w[0])] if ws.cells.find(w[0]) >= 0 else "?", str(w[0]), int(w[1]), "on" if w[2] else "off"])
+				print("WINDOWS ", ws.display_name(), " v", Interior.window_version(ws), ": ", ", ".join(names))
+				var occ := {}
+				for i in ws.cells.size():
+					for c: Vector3i in ws.cells_of(i):
+						occ[c] = ws.types[i]
+				for i in ws.types.size():
+					if Defs.family(ws.types[i]) in Interior.WINDOW_ROOMS or ws.types[i] in Interior.WINDOW_ROOMS:
+						for c: Vector3i in ws.cells_of(i):
+							var nb := []
+							for d in [Vector3i(1,0,0), Vector3i(-1,0,0), Vector3i(0,0,1), Vector3i(0,0,-1)]:
+								nb.append("%s>%s" % [occ.get(c + d, "-"), occ.get(c + d * 2, "-")])
+							print("   ", ws.types[i], " ", c, " ", nb)
+			get_tree().quit())
 	if "--eva-guard-test" in OS.get_cmdline_user_args():
 		var egt: Node = load("res://scripts/dev/eva_guard_test.gd").new()
 		egt.arena = self
@@ -705,6 +734,7 @@ func team_count() -> int:
 
 
 func _add_crew(peer: int) -> void:
+	_joined_at[peer] = _time
 	var counts := []
 	counts.resize(team_count())
 	counts.fill(0)
@@ -2165,6 +2195,7 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_time += delta
+	_step_covers()
 	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
@@ -3748,6 +3779,43 @@ func _crew_test_light(own: Node, fails: Array) -> void:
 		inn.dev_off.erase(part)
 
 
+## Windows (vision passed r2, 18 Dec): a room with a window keeps its pane,
+## wall-top glass and floor light; an unpowered room keeps the floor light
+## (it is sunlight). Fails if the window build is lost in a merge.
+func _crew_test_window(fails: Array) -> void:
+	var seen := false
+	for id in ships:
+		var s = ships[id]
+		var inn = s.get("interior")
+		if inn == null or not is_instance_valid(inn):
+			continue
+		var wf: Array = Interior.window_faces(s)
+		if wf.is_empty():
+			continue
+		seen = true
+		var mine := func(g: String) -> Array:
+			return get_tree().get_nodes_in_group(g).filter(func(nd): return inn.is_ancestor_of(nd))
+		if DisplayServer.get_name() == "headless" and mine.call("window_pane").is_empty():
+			inn._build_windows()   # headless interiors skip visuals; build them here to check
+		var panes: int = mine.call("window_pane").size()
+		var lights: Array = mine.call("window_light")
+		if panes != 2 * wf.size() or lights.size() != wf.size():
+			fails.append("window guard: %s has %d windows but %d panes / %d floor lights" % [s.display_name(), wf.size(), panes, lights.size()])
+			return
+		var part: int = int(wf[0][4])
+		inn.dev_off[part] = true
+		inn._update_windows(true)
+		var lit := true
+		for l: MeshInstance3D in lights:
+			lit = lit and l.visible and l.material_override != null
+		inn.dev_off.erase(part)
+		if not lit:
+			fails.append("window guard: an unpowered room loses its window light")
+		return
+	if not seen:
+		fails.append("window guard: no ship in the crew test has a window")
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
@@ -3762,6 +3830,7 @@ func _run_crew_test() -> void:
 	# Ship-state light (vision passed 18 Dec; once lost in a merge): the
 	# fight dims the lamps, a hit dips them, an unpowered room goes dark.
 	_crew_test_light(own, fails)
+	_crew_test_window(fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
@@ -3784,6 +3853,16 @@ func _run_crew_test() -> void:
 		work(own.ship_id, hull, 1.0 / 60.0)
 	if own.hp[hull] <= 10.0:
 		fails.append("repair did nothing")
+	# Loading cover guard (vision): a ship with a crew member still under the
+	# cover takes no hull or shield damage.
+	own.set_meta("covered", true)
+	var hp_before: float = own.hp[hull]
+	own.damage_module(hull, 50.0, 0.0, self)
+	var sh_before: float = own.shield_arc_hp[0] if own.shield_arc_hp.size() > 0 else 0.0
+	own.damage_shield(50.0, 0)
+	own.remove_meta("covered")
+	if own.hp[hull] != hp_before or (own.shield_arc_hp.size() > 0 and own.shield_arc_hp[0] != sh_before):
+		fails.append("a covered ship took damage")
 	# Fire and breach in the hull tile: R puts out the fire, then seals the breach.
 	var ht := Vector3i(hc)
 	own.fires = {ht: 1.0}
@@ -4576,8 +4655,15 @@ func _take_screenshots(prefix: String) -> void:
 												mid10 += Vector3(float(o11[0]), 0, float(o11[1]))
 										var t10 := Interior.nearest_walkable(sh, Vector3i(roundi(mid10.x), roundi(mid10.y), roundi(mid10.z)))
 										var at10: Vector3 = Interior.open_spot(sh, t10, Interior.tile_center(t10))
+										# --stand-window: in the first room with a window, a
+										# step back from it (rooms-alive viewports review).
 										# --stand-shift=X,Z: metres off that spot (clips of a
 										# seated crewmate, so you don't stand in front of them).
+										if "--stand-window" in OS.get_cmdline_user_args():
+											var wf10: Array = Interior.window_faces(sh)
+											if not wf10.is_empty():
+												var dn: Vector3i = HullSkin.DIRS[int(wf10[0][1])]
+												at10 = Interior.tile_center(wf10[0][3]) - Vector3(dn.x, 0, dn.z) * 0.4
 										for a13 in OS.get_cmdline_user_args():
 											if a13.begins_with("--stand-shift="):
 												var o13 := a13.trim_prefix("--stand-shift=").split(",")
@@ -4766,3 +4852,54 @@ func _take_screenshots(prefix: String) -> void:
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 		print("SHOT %d draws %d prims %d objects %d" % [i + 1, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	get_tree().quit(0)
+
+
+@rpc("any_peer", "reliable")
+func _peer_cover_off() -> void:
+	_covers_off[multiplayer.get_remote_sender_id()] = true
+
+
+func peers_ready() -> bool:
+	return covered_peers().is_empty()
+
+
+## Players still under their loading cover (connected, no _peer_cover_off
+## yet, joined less than COVER_MAX s ago).
+func covered_peers() -> Array:
+	var out := []
+	for p in multiplayer.get_peers():
+		if not _covers_off.has(p) and _time - float(_joined_at.get(p, _time)) < COVER_MAX:
+			out.append(p)
+	return out
+
+
+func covered_names() -> String:
+	var names := []
+	for p in covered_peers():
+		names.append(str(Net.players.get(p, "player %d" % p)))
+	return ", ".join(names)
+
+
+## Host: a ship whose crew includes a player still under the cover cannot be
+## hit (vision: nobody is ever shot under a cover; the match may start
+## without a slow client only after the cap).
+func _step_covers() -> void:
+	var cov := {}
+	for p in covered_peers():
+		var c: Dictionary = crew.get(p, {})
+		for k in ["ship", "walk", "home"]:
+			var sid := int(c.get(k, 0))
+			if sid != 0:
+				cov[sid] = true
+	for id in ships:
+		var s = ships[id]
+		if cov.has(id):
+			s.set_meta("covered", true)
+		elif s.has_meta("covered"):
+			s.remove_meta("covered")
+
+
+## A client with no cover (headless, --no-loading) says so at once.
+func _report_no_cover() -> void:
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		_peer_cover_off.rpc_id(1)

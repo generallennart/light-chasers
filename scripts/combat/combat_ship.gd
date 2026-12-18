@@ -372,6 +372,9 @@ func control_link_range(kind: String) -> int:
 
 # --- Visuals ------------------------------------------------------------------
 
+var _win: Node3D = null
+
+
 func _build_visuals() -> void:
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
@@ -397,6 +400,10 @@ func _build_visuals() -> void:
 		_barrels.append(part.barrel)
 		add_child(node)
 		_meshes.append(node)
+
+	# Room windows seen from outside (art; crew decides where they are).
+	_win = WindowSlots.make(self)
+	add_child(_win)
 
 	var sfx: Node3D = load("res://scripts/combat/systems_fx.gd").new()
 	sfx.ship = self
@@ -471,6 +478,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		var node: Node3D = _meshes[i]
 		node.visible = true
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	if _win:
+		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 
 
 static func _set_layers(n: Node, mask: int) -> void:
@@ -1830,7 +1839,7 @@ func damage_module(i: int, amount: float, splash: float, arena: Node) -> void:
 func damage_shield(amount: float, arc := -1) -> void:
 	if arc < 0:
 		arc = 0
-	if arc >= shield_arc_hp.size():
+	if arc >= shield_arc_hp.size() or has_meta("covered"):
 		return
 	var was: float = shield_arc_hp[arc]
 	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
@@ -2015,8 +2024,8 @@ func _shield_hit() -> void:
 
 
 func _hurt(i: int, amount: float, arena: Node) -> void:
-	if ghost[i]:
-		return
+	if ghost[i] or has_meta("covered"):
+		return   # covered: a crew member is still under the loading cover (nobody is shot under it)
 	if hp[i] <= 0.0:
 		_ruin(i, amount, arena)
 		return
