@@ -372,6 +372,9 @@ func control_link_range(kind: String) -> int:
 
 # --- Visuals ------------------------------------------------------------------
 
+var _win: Node3D = null
+
+
 func _build_visuals() -> void:
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
@@ -397,6 +400,10 @@ func _build_visuals() -> void:
 		_barrels.append(part.barrel)
 		add_child(node)
 		_meshes.append(node)
+
+	# Room windows seen from outside (art; crew decides where they are).
+	_win = WindowSlots.make(self)
+	add_child(_win)
 
 	var sfx: Node3D = load("res://scripts/combat/systems_fx.gd").new()
 	sfx.ship = self
@@ -471,6 +478,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		var node: Node3D = _meshes[i]
 		node.visible = true
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	if _win:
+		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 
 
 static func _set_layers(n: Node, mask: int) -> void:
