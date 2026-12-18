@@ -220,6 +220,8 @@ var _part_buttons: Dictionary = {}
 var _icons: Dictionary = {}
 var _right_panel: Control
 var _sys_flow: HFlowContainer
+var _sys_title: Control
+var _about: Label   # the ship's description, in full
 var _sys_key := ""   # which systems the chips show (rebuilt on change)
 var _find_type := ""   # hovered chip: these parts light up on the grid
 var _seat_buttons: Dictionary = {}
@@ -1628,7 +1630,7 @@ func _draw_side() -> void:
 			match col_of[k][0]:
 				0: c = Color(0.32, 0.38, 0.48)
 				1: c = Color(0.58, 0.63, 0.7)
-				_: c = Defs.MODULES[t].color
+				_: c = _hue(t)
 			if col_of[k][2]:
 				sd.draw_rect(r, Color(c, 0.6), false, 1.0)
 			else:
@@ -1645,7 +1647,7 @@ func _draw_side() -> void:
 		var c2 := r.get_center()
 		var dir := -1.0 if i == 0 else 1.0
 		sd.draw_colored_polygon(PackedVector2Array([c2 + Vector2(0, 8 * dir), c2 + Vector2(-8, -5 * dir), c2 + Vector2(8, -5 * dir)]), Color(1, 1, 1, 0.85))
-	sd.draw_string(font, Vector2(bx, g.top + 76), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
+	sd.draw_string(font, Vector2(bx - 30.0, g.top + 33.0), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
 
 
 func _side_input(event: InputEvent) -> void:
@@ -1981,14 +1983,16 @@ func _build_ui() -> void:
 	left.offset_top = 10
 	left.offset_right = 340
 	left.offset_bottom = -62
-	# Scrolls on short screens so the part description is never cut off.
-	var lscroll := ScrollContainer.new()
-	lscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	left.add_child(lscroll)
+	# Catalogue on top, the parts list scrolls by itself; the part you hold
+	# (card, who fires it, which way it faces) is pinned at the bottom so it
+	# is always on screen, even at 1280 x 720 (vision 2026-12-18).
+	var lroot := VBoxContainer.new()
+	lroot.add_theme_constant_override("separation", 6)
+	left.add_child(lroot)
 	var lbox := VBoxContainer.new()
 	lbox.add_theme_constant_override("separation", 6)
 	lbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lscroll.add_child(lbox)
+	lroot.add_child(lbox)
 	_title(lbox, "PARTS   [ ] category   1-0 pick")
 	_cat_tabs = HBoxContainer.new()
 	var flow := HFlowContainer.new()
@@ -2003,13 +2007,23 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_category.bind(i))
 		flow.add_child(b)
 		_cat_tabs.set_meta("b%d" % i, b)
+	var pscroll := ScrollContainer.new()
+	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pscroll.custom_minimum_size = Vector2(0, 120)
+	lroot.add_child(pscroll)
 	_part_grid = GridContainer.new()
 	_part_grid.columns = 3
 	_part_grid.add_theme_constant_override("h_separation", 6)
 	_part_grid.add_theme_constant_override("v_separation", 6)
-	lbox.add_child(_part_grid)
+	pscroll.add_child(_part_grid)
+	var held := VBoxContainer.new()
+	held.add_theme_constant_override("separation", 4)
+	lroot.add_child(held)
+	lbox = held   # seat and facing rows below go into the pinned part
+	_title(held, "YOU HOLD")
 	var card := HBoxContainer.new()
-	lbox.add_child(card)
+	held.add_child(card)
 	_tool_icon = TextureRect.new()
 	_tool_icon.custom_minimum_size = Vector2(64, 64)
 	_tool_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -2019,6 +2033,8 @@ func _build_ui() -> void:
 	_tool_card.bbcode_enabled = true
 	_tool_card.fit_content = true
 	_tool_card.custom_minimum_size = Vector2(240, 0)
+	_tool_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tool_card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tool_card.add_theme_font_size_override("normal_font_size", 13)
 	_tool_card.add_theme_font_size_override("bold_font_size", 15)
 	card.add_child(_tool_card)
@@ -2053,10 +2069,8 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_facing.bind(f))
 		frow.add_child(b)
 		_facing_buttons[f] = b
-	# The part card goes under the seat and facing rows: on a 1366x768
-	# laptop the rows the guide asks you to click must stay on screen; the
-	# description can scroll (QA builder-learn #1).
-	lbox.move_child(card, lbox.get_child_count() - 1)
+	# The rows the guide asks you to click sit right under the card.
+	lbox.move_child(card, 1)
 	# Top: deck switcher and build toggles, over the grid.
 	var top := _panel(Vector2.ZERO, Vector2.ZERO)
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -2257,7 +2271,7 @@ func _build_ui() -> void:
 	rbox.add_child(_class_note)
 	for b in [["speed", "Speed", ACCENT], ["turn", "Turn", ACCENT], ["shield", "Shields", Color("9a86ff")], ["hull", "Hull", Color("c8ccd4")], ["power", "Power", WARN]]:
 		_bars[b[0]] = _bar(rbox, b[1], b[2])
-	_title(rbox, "ON THIS SHIP  (hover to find, click to go)")
+	_sys_title = _title(rbox, "ON THIS SHIP  (hover to find, click to go)")
 	_sys_flow = HFlowContainer.new()
 	_sys_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sys_flow.add_theme_constant_override("h_separation", 4)
@@ -2340,6 +2354,17 @@ func _build_ui() -> void:
 	rbox.move_child(checks_title, at_checks)
 	rbox.move_child(_must, at_checks + 1)
 	rbox.move_child(_checks, at_checks + 2)
+	# What the ship is, at a glance: its systems, then its description in
+	# full (it used to run out of the status line, vision 2026-12-18).
+	rbox.move_child(_sys_title, at_checks + 3)
+	rbox.move_child(_sys_flow, at_checks + 4)
+	_about = Label.new()
+	_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_about.custom_minimum_size = Vector2(300, 0)
+	_about.add_theme_font_size_override("font_size", 12)
+	_about.modulate = Color(1, 1, 1, 0.75)
+	rbox.add_child(_about)
+	rbox.move_child(_about, at_checks + 5)
 
 	# Bottom bar.
 	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -2502,7 +2527,7 @@ func _set_category(i: int) -> void:
 		var t: String = parts[j]
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(98, 84)
+		b.custom_minimum_size = Vector2(98, 84 if get_viewport().get_visible_rect().size.y >= 850.0 else 62)
 		b.icon = _icons.get(t)
 		b.expand_icon = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2734,6 +2759,9 @@ func _refresh_info_now() -> void:
 	_cp_bar.value = st.cp_cost
 	_cp_bar.modulate = WARN if st.cp_cost <= st.cp_supply else BAD_COLOR
 	_fill_systems()
+	if _about:
+		_about.text = note.strip_edges()
+		_about.visible = _about.text != ""
 	_issues = ck.issues
 	_musts = DesignLib.must_haves(d.cells, _issues)
 	if _focus_issue >= _issues.size():
@@ -3474,6 +3502,40 @@ func _draw_door_mark(k: Vector4i, c: Color, hover: bool) -> void:
 		_ed.draw_circle(mid, cs * 0.3, Color(c, 0.25))
 
 
+## One hue per JOB, so families part at a glance (vision 2026-12-18: guns,
+## drives and rockets all read amber). Okabe-Ito based; the icon always
+## carries the meaning alone (grey / colour-blind). Shared on purpose:
+## thrusters + boosters + jump drives (moving), every gun + boarding parts
+## (hurting the enemy), shields + point defence (defence), medbay + clone +
+## O2 + extinguisher (keeping the crew alive).
+const HUES := {
+	"command": Color("56b4e9"),   # sky blue: cockpit, bridge, command deck, control room
+	"power": Color("f0e442"),     # yellow: reactors, cores, batteries
+	"drive": Color("e69f00"),     # orange: thrusters, boosters, jump drives
+	"defence": Color("a58cff"),   # violet: shields, point defence
+	"weapon": Color("ff6f9c"),    # reddish pink: guns, boarding
+	"crew": Color("2ec4a0"),      # bluish green: medbay, clone, O2, extinguisher
+	"sensor": Color("e8eef5"),    # white: scanners
+	"cargo": Color("c49a6c"),     # tan: storage, mining, industry
+	"other": Color("9aa6b8"),
+}
+
+static func job_of(t: String) -> String:
+	var f := Defs.family(t)
+	if f in ["helm", "bridge", "command", "control"]: return "command"
+	if f in ["reactor", "core_s", "battery"] or t in ["core_s", "vault"]: return "power"
+	if f in ["thruster", "booster", "jump"] or t in ["jump", "jump_l"]: return "drive"
+	if f in ["shield", "pd", "ward"]: return "defence"
+	if DesignLib.is_weapon(t) or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
+	if f in ["medbay", "clone", "o2", "extinguisher"] or t in ["medbay", "clone", "o2", "extinguisher"]: return "crew"
+	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
+	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "factory", "yard", "dock"] or t == "cargo": return "cargo"
+	return "other"
+
+static func _hue(t: String) -> Color:
+	return HUES[job_of(t)]
+
+
 ## FTL-like system list (G 2026-12-18): one chip per kind of system on the
 ## ship, with its icon and count. Hover lights those parts up on the grid
 ## (other decks named), click goes to the deck of the first one.
@@ -3510,7 +3572,7 @@ func _fill_systems() -> void:
 		b.expand_icon = false
 		b.add_theme_constant_override("icon_max_width", 18)
 		b.add_theme_font_size_override("font_size", 12)
-		var acc: Color = RoomArt.accent(t)
+		var acc: Color = _hue(t)
 		b.add_theme_color_override("icon_normal_color", acc.lightened(0.2))
 		b.add_theme_color_override("icon_hover_color", Color.WHITE)
 		var sb := StyleBoxFlat.new()
@@ -3615,7 +3677,7 @@ func _draw_room_tags() -> void:
 		if not (layer >= a.y and layer < a.y + sz.y):
 			continue
 		var r := _cell_rect(a, sz).grow(-1.0)
-		var acc: Color = RoomArt.accent(t)
+		var acc: Color = _hue(t)
 		ed.draw_rect(r, Color(acc, 0.16 if interior_view else 0.0))
 		ed.draw_rect(r, Color(acc, 0.8), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.5)
 		if not interior_view or t == "cargo":
@@ -3634,13 +3696,21 @@ func _draw_room_tags() -> void:
 func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> void:
 		var ed := _ed
 		var font := ThemeDB.fallback_font
-		var acc: Color = RoomArt.accent(t)
+		var acc: Color = _hue(t)
 		var side := clampf(minf(r.size.x, r.size.y) * 0.55, 12.0, 40.0)
 		if side > minf(r.size.x, r.size.y) - 2.0:
 			side = maxf(8.0, minf(r.size.x, r.size.y) - 2.0)
+		# Every room 2+ cells wide both ways is named; smaller ones show the
+		# icon only and name themselves on hover (one rule, vision 2026-12-18).
 		var fs := int(clampf(_ed_cs * 0.32, 9.0, 13.0))
 		var tw := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var show_name := tw + 6.0 <= r.size.x and r.size.y >= side + fs + 8.0
+		while tw + 6.0 > r.size.x and fs > 8:
+			fs -= 1
+			tw = font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var big := minf(r.size.x, r.size.y) >= _ed_cs * 1.8
+		if big and r.size.y < side + fs + 8.0:
+			side = maxf(10.0, r.size.y - fs - 10.0)
+		var show_name := big and tw + 4.0 <= r.size.x
 		var c := r.get_center() - Vector2(0, (fs * 0.6) if show_name else 0.0)
 		var br := Rect2(c - Vector2(side, side) * 0.5, Vector2(side, side))
 		ed.draw_rect(br.grow(2.0), Color(0.02, 0.03, 0.05, 0.85))
@@ -3853,7 +3923,7 @@ func _load(n: String) -> void:
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
 	_rebuild()
-	_say("Loaded %s. %s" % [n, note])
+	_say("Loaded %s. What it is and does: right, under ON THIS SHIP." % n)
 
 
 ## The design list shows the new, unsaved ship instead of the last preset

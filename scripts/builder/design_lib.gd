@@ -1002,7 +1002,7 @@ static func check(d: Dictionary) -> Dictionary:
 				add.call("gun_buried", ADVICE, "GUN BURIED", "Gunner %s is buried: it needs an open side to shoot." % c[0], covered(c))
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
-		add.call("no_clone", ADVICE, "NO CLONE BAY", "No clone bay: crew who die cannot respawn aboard. Add a Clone bay (Crew & sensors).")
+		add.call("no_clone", ADVICE, "RESPAWN", "No respawn aboard: crew come back at the base.")
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0
