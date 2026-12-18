@@ -114,9 +114,13 @@ func _draw() -> void:
 				var tp := cam.unproject_position(aim_point)
 				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
 				draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
+				# The name goes beside the marker, never across it: the 3D tile
+				# box grows on screen as the target comes close (vision r4).
+				var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
+				var lab_x: float = maxf(pr, box_px) + 10.0
 				Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28.0 + 9.0 * Clarity.part_name(tgt.types[my_ship.target_module]).length(), 28.0)))
-				draw_string_outline(font, tp + Vector2(pr + 12, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
-				draw_string(font, tp + Vector2(pr + 12, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+				draw_string_outline(font, tp + Vector2(lab_x, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+				draw_string(font, tp + Vector2(lab_x, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 		var seat: String = me.get("seat", "")
 		var speed := _seat_speed(my_ship, seat)
 		if speed > 0.0:
@@ -199,6 +203,13 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	# Every mark is drawn twice: a dark under-stroke, then the colour, so it
 	# reads on a white or orange star disc as well as on black space.
 	var dark := Color(0, 0, 0, 0.75 * col.a)
+	if not diamond:
+		# A bracket is four corners round the target or it is not a bracket
+		# (vision r4): it closes in until all four are on screen. A corner
+		# that lies under a HUD panel or text line is drawn faint, so the
+		# words over it stay readable.
+		r = minf(r, minf(minf(p.x, size.x - p.x), minf(p.y, size.y - p.y)) - 6.0)
+		r = maxf(r, 14.0)
 	if diamond:
 		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
 		draw_polyline(dia, dark, 4.5)
@@ -217,14 +228,13 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
-				# A corner that would cut through a HUD panel or text line is
-				# left out (QA r10: bracket strokes ran through the seat line).
-				if Clarity.under_hud(Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k))):
-					continue
-				draw_line(corner, corner - Vector2(cx * k, 0), dark, 4.5 if not locked else 6.0)
-				draw_line(corner, corner - Vector2(0, cy * k), dark, 4.5 if not locked else 6.0)
-				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
-				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
+				var faint: bool = Clarity.under_hud(Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k)))
+				var cdark := Color(dark, dark.a * 0.3) if faint else dark
+				var ccol := Color(col, col.a * 0.3) if faint else col
+				draw_line(corner, corner - Vector2(cx * k, 0), cdark, 4.5 if not locked else 6.0)
+				draw_line(corner, corner - Vector2(0, cy * k), cdark, 4.5 if not locked else 6.0)
+				draw_line(corner, corner - Vector2(cx * k, 0), ccol, 2.0 if not locked else 3.5)
+				draw_line(corner, corner - Vector2(0, cy * k), ccol, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
 	# The name sits above the bracket; where a HUD panel or text line is in

@@ -120,7 +120,7 @@ func _draw() -> void:
 		_cross(p, SIGHT)
 		if ok < alive:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
-		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
+		elif _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
 			# Until you have fired once (or 10 s): what to do here.
 			# Never on the target, its bracket or the declared tile (QA r10):
 			# the row takes the first free place under or over the sight.
