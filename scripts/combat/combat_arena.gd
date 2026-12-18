@@ -3856,6 +3856,42 @@ func _crew_test_scars(own: Node, fails: Array) -> void:
 		fails.append("scar guard: repair leaves %d scars" % left)
 
 
+## Fire-spread guard (lift 1): the creep shows exactly where the real spread
+## rule can carry fire through an open door, and goes when the door shuts.
+func _crew_test_fire_creep(own: Node, fails: Array) -> void:
+	var inn = own.get("interior")
+	if inn == null or not is_instance_valid(inn) or own.door_set.is_empty():
+		fails.append("fire creep guard: own ship has no interior doors")
+		return
+	var k: Vector4i = own.door_set.keys()[0]
+	var tt: Array = Interior.door_tiles(k)
+	var a: Vector3i = tt[0]
+	var fires0: Dictionary = own.fires
+	var doors0: Dictionary = own.doors
+	var f: Dictionary = {}
+	f[a] = 1.0
+	own.fires = f
+	var dd: Dictionary = doors0.duplicate()
+	dd[k] = Interior.DOOR_OPEN
+	own.doors = dd
+	inn._update_spread_warn(1.0)
+	if Interior.fire_jumps(own).is_empty() or inn._creep.is_empty():
+		fails.append("fire creep guard: no creep at an open door next to a fire")
+	dd = dd.duplicate()
+	dd[k] = Interior.DOOR_CLOSED
+	own.doors = dd
+	inn._update_spread_warn(2.0)
+	for pr in Interior.fire_jumps(own):
+		if Interior.door_key(pr[0], pr[1]) == k:
+			fails.append("fire creep guard: the spread rule says fire passes a shut door")
+	for key in inn._creep:
+		if str(key) == "%s>%s" % [a, tt[1]]:
+			fails.append("fire creep guard: the creep stays after the door shuts")
+	own.fires = fires0
+	own.doors = doors0
+	inn._update_spread_warn(3.0)
+
+
 ## Hatch guard (vision passed r2, 18 Dec): the hatch plate tells the three
 ## states by shape and the air rush stops after VENT_RUSH game seconds.
 func _crew_test_hatch(fails: Array) -> void:
@@ -3924,6 +3960,7 @@ func _run_crew_test() -> void:
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
+	_crew_test_fire_creep(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
@@ -4669,6 +4706,22 @@ func _take_screenshots(prefix: String) -> void:
 				# --hits-repair: the third beat repairs it fully (scars must clear).
 				if "--hits-repair" in OS.get_cmdline_user_args() and i == 6:
 					hs.set_module_hp(hk, hs.max_hp[hk])
+		# Dev (fire spread warning): --fire-doors-open opens every door next to a
+		# fire from shot 1; --fire-doors-shut=N shuts them again at shot N.
+		for a15 in OS.get_cmdline_user_args():
+			var fd_open := a15 == "--fire-doors-open" and i == 1
+			var fd_shut := a15.begins_with("--fire-doors-shut=") and i == int(a15.get_slice("=", 1))
+			if not (fd_open or fd_shut):
+				continue
+			for id15 in ships:
+				var s15: Node = ships[id15]
+				var dd15: Dictionary = s15.doors.duplicate()
+				for t15: Vector3i in s15.fires.keys():
+					for d15: Vector3i in Interior.FLAT:
+						var k15: Vector4i = Interior.door_key(t15, t15 + d15)
+						if s15.door_set.has(k15):
+							dd15[k15] = Interior.DOOR_OPEN if fd_open else Interior.DOOR_CLOSED
+				s15.doors = dd15
 		# Dev (lift 3): --hatch-cycle-at=N = you come in through the first
 		# hatch at shot N (the real crew path); --hatch-open[=N] = it stands
 		# open to space from shot N on (bare --hatch-open: at once, above).

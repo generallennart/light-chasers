@@ -1850,7 +1850,9 @@ func _warm_state_shaders() -> void:
 	soot_warm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	soot_warm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	soot_warm.albedo_texture = _scar_texture()
-	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm, soot_warm] + _scar_mats():
+	var creep_warm := ShaderMaterial.new()
+	creep_warm.shader = FIRE_CREEP
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm, soot_warm, creep_warm] + _scar_mats():
 		var mi := MeshInstance3D.new()
 		mi.name = "WarmState"
 		mi.mesh = q
@@ -2422,6 +2424,72 @@ func _set_status(label: Label3D, status: String) -> void:
 
 # --- Fire and breach effects --------------------------------------------------------
 
+# --- Fire can jump here (lift 1, vision 18 Dec) ---------------------------------
+# Hazards.step lets a fire jump through any open edge to a tile not burning.
+# Where that edge is a built door, a slow pale-warm creep runs along the floor
+# from the burning tile through the doorway: shut the door and it is gone the
+# same frame (closed doors hold fire back). Not fire-coloured, no flame, no
+# flicker. Only doors: a fire spreading inside its own room has no door to shut.
+const FIRE_CREEP := preload("res://assets/shaders/fire_creep.gdshader")
+const CREEP_Y := 0.1          # over the floor plates and the door strip
+const CREEP_LEN := 2.0        # m along the spread, centred a little past the door
+const CREEP_W := 1.1          # m across (the doorway is 1.3)
+const CREEP_SPEED := 0.3      # creep length per game second (0.6 m/s): slow, steady
+var _creep := {}              # "t>n" -> MeshInstance3D
+var _creep_mat: ShaderMaterial = null
+
+
+## [fire tile, neighbour tile] pairs where the real spread rule can carry fire
+## through a built, open door. Static so tests and HUD can ask too.
+static func fire_jumps(s: Node) -> Array:
+	var out := []
+	for t: Vector3i in s.fires.keys():
+		for d: Vector3i in FLAT:
+			var n := t + d
+			if s.fires.has(n) or not s.door_set.has(door_key(t, n)):
+				continue
+			if edge_open(s, t, n):
+				out.append([t, n])
+	return out
+
+
+func _update_spread_warn(clock: float) -> void:
+	if _creep_mat != null:
+		_creep_mat.set_shader_parameter("phase", clock * CREEP_SPEED)
+	var want := {}
+	for pr in fire_jumps(ship):
+		want["%s>%s" % [pr[0], pr[1]]] = pr
+	for key in _creep.keys():
+		if not want.has(key):
+			(_creep[key] as Node).queue_free()
+			_creep.erase(key)
+	for key in want:
+		if _creep.has(key):
+			continue
+		if _creep_mat == null:
+			_creep_mat = ShaderMaterial.new()
+			_creep_mat.shader = FIRE_CREEP
+		var t: Vector3i = want[key][0]
+		var n: Vector3i = want[key][1]
+		var dir := Vector3(n - t)
+		var mi := MeshInstance3D.new()
+		mi.name = "FireCreep"
+		var q := PlaneMesh.new()
+		q.size = Vector2(CREEP_W, CREEP_LEN)   # local X across, local Z along
+		mi.mesh = q
+		mi.material_override = _creep_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mid := door_mid(door_key(t, n))
+		mi.position = mid + dir * 0.15 + Vector3(0, CREEP_Y, 0)
+		# PlaneMesh UV.y grows toward local +Z: local +Z along the spread, so
+		# UV.y = 0 on the fire side.
+		mi.basis = Basis.looking_at(-dir, Vector3.UP)
+		mi.visible = detail >= 2
+		_deck(t.y).add_child(mi)
+		_creep[key] = mi
+
+
+
 func _update_hazard_fx(now: float) -> void:
 	for t in _fire_fx.keys():
 		if not ship.fires.has(t):
@@ -2438,6 +2506,7 @@ func _update_hazard_fx(now: float) -> void:
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
 		var light: OmniLight3D = f.get_node("Light")
 		light.light_energy = (1.5 + 0.8 * sin(now * 13.0 + t.x) + 0.5 * sin(now * 7.0 + t.z)) * k
+	_update_spread_warn(_clock)
 	# Destroyed corridors (pathways are targets): the deck is torn open onto
 	# space until the cell is repaired above 0 hp.
 	var cut := {}
