@@ -593,8 +593,17 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	draw_rect(r.grow(2.0), Color(col, 0.5 + 0.5 * pulse) if (fire or thin) else EDGE, false, 2.0)
 	_placed.append(r.grow(2.0))
 	if fire or thin:
-		var word := "BURNING" if fire else "NO AIR"
-		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col, 5)
+		# Same word as the room chip: NO AIR only below 5 %, else LOW AIR.
+		# On its own dark plate (vision QA r11: it lay on console screens).
+		var word := "BURNING" if fire else ("NO AIR" if float(s.air.get(t, 100.0)) < 5.0 else "LOW AIR")
+		var txt := "%s  health %d%%" % [word, roundi(hp * 100.0)]
+		var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var base := Vector2(p.x, r.position.y - 7.0)
+		var plate := Rect2(base.x - tw / 2.0 - 6.0, base.y - 15.0, tw + 12.0, 20.0)
+		draw_rect(plate, Color(0.02, 0.025, 0.035, 0.86))
+		draw_rect(plate, Color(col, 0.35 + 0.35 * pulse), false, 1.0)
+		_placed.append(plate)
+		_label(base, txt, 15, col, 5, true)
 	else:
 		# Hurt but safe: still say what the bar is (G: reads without being told).
 		_label(Vector2(p.x, r.position.y - 6.0), "health %d%%" % roundi(hp * 100.0), 13, Color(col, 0.8), 5)

@@ -1843,7 +1843,10 @@ func _warm_state_shaders() -> void:
 		if t.y == lo and walkable(ship, t):
 			at = tile_center(t) - Vector3(0, BODY_Y + 0.05, 0)
 			break
-	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0)]:
+	var air_warm := ShaderMaterial.new()
+	air_warm.shader = preload("res://assets/shaders/air_hatch.gdshader")
+	air_warm.render_priority = 1
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm]:
 		var mi := MeshInstance3D.new()
 		mi.name = "WarmState"
 		mi.mesh = q
@@ -2048,7 +2051,8 @@ func _process(delta: float) -> void:
 		if n.has("hatch"):
 			var hm: MeshInstance3D = n.hatch
 			hm.visible = hatch_a > 0.0 and detail >= 2
-			(hm.material_override as StandardMaterial3D).albedo_color = Color(0.03, 0.04, 0.06, hatch_a)
+			# Dark wash + pale cold stripes (r2): dark stripes alone vanished.
+			(hm.material_override as ShaderMaterial).set_shader_parameter("amount", 1.0 if hatch_a >= AIR_HATCH_OUT else 0.0)
 		# Less air: fewer, emptier bubbles on the floor; struck through at 0.
 		var lvl := air_badge(a)
 		var low: bool = lvl != "" and detail >= 2
@@ -2090,6 +2094,16 @@ func _process(delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		RoomArt.set_working(m.machine, frac, online, now)
+		# No air (r2): the hero's key light and floor glow dim with the room,
+		# so an airless room is one clear step darker than its neighbours.
+		var mk: Dictionary = m.machine
+		if mk.has("key"):
+			var adk := air_dark(float(ship.air.get(ship.cells[i], 100.0)))
+			if adk > 0.0:
+				var kd: Dictionary = mk.key
+				(kd.light as OmniLight3D).light_energy *= 1.0 - AIR_LAMP_DIM * adk
+				var km := kd.mat as StandardMaterial3D
+				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
 		var was_on: bool = m.get("on", true)
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2:
@@ -2098,6 +2112,7 @@ func _process(delta: float) -> void:
 		# The three FTL states stay apart: broken = wrench + sparks.
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
 		RoomArt.set_icon_state(m.icon, state, now)
+		_fade_marks_under_hud(m.icon)
 		var sp: Node3D = m.sparks
 		sp.visible = frac <= 0.0 or (frac < 0.5 and fmod(now * 0.7 + i * 0.37, 1.0) < 0.25)
 		if sp.visible:
@@ -2325,8 +2340,8 @@ const AIR_PULSE := 30.0
 # QA r11 (vision): an airless room was murky (lamp -85 %, floor -80 %,
 # plus the screen grey). Dim it a clear step, keep it readable; the
 # stripes, chip and breathing say NO AIR.
-const AIR_LAMP_DIM := 0.45
-const AIR_FLOOR_DIM := 0.4
+const AIR_LAMP_DIM := 0.55
+const AIR_FLOOR_DIM := 0.55
 static func air_dark(a: float) -> float:
 	var k := 0
 	for v: float in AIR_STEPS:
@@ -2335,8 +2350,9 @@ static func air_dark(a: float) -> float:
 	return k / float(AIR_STEPS.size())
 
 
-const AIR_HATCH_LOW := 0.22
-const AIR_HATCH_OUT := 0.45
+const AIR_PLANE_Y := 0.1
+const AIR_HATCH_LOW := 0.3
+const AIR_HATCH_OUT := 0.55
 
 
 ## Diagonal stripes over one tile's floor (art may redraw air_hatch.png).
@@ -2345,14 +2361,12 @@ func _air_hatch(t: Vector3i) -> MeshInstance3D:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(TILE, TILE) * 0.98
 	m.mesh = pm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_texture = RoomArt.tex("air_hatch")
-	mat.uv1_scale = Vector3(2, 2, 1)   # 4 stripes per metre-ish
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/air_hatch.gdshader")
 	mat.render_priority = 1
 	m.material_override = mat
-	m.position = tile_center(t) - Vector3(0, BODY_Y - 0.02, 0)
+	# Above the room's floor plating rims (cockpit plates stood over it).
+	m.position = tile_center(t) - Vector3(0, BODY_Y - AIR_PLANE_Y, 0)
 	_deck(t.y).add_child(m)
 	return m
 
@@ -2599,6 +2613,35 @@ func _root_cam() -> Camera3D:
 				if c0.current and c0.get_viewport() == get_tree().root:
 					_rc = c0
 	return _rc
+
+
+## Big floor marks under a HUD block (prompt rows, panels) drop to a
+## quarter (QA r11 + HUD thread: a half-cut wrench beside a plate reads
+## worse than a faint one). Runs after set_icon_state, which resets colour.
+const MARK_UNDER_HUD := 0.25
+func _fade_marks_under_hud(icon: Dictionary) -> void:
+	var cam := _root_cam()
+	if cam == null:
+		return
+	for key in ["mark", "mark2"]:
+		var mk = icon.get(key)
+		if not (mk is Sprite3D and is_instance_valid(mk) and (mk as Sprite3D).is_visible_in_tree()):
+			continue
+		var sp := mk as Sprite3D
+		var c := sp.global_position
+		if cam.is_position_behind(c):
+			continue
+		var half := sp.pixel_size * (sp.texture.get_width() if sp.texture else 128) * 0.5 * sp.global_basis.get_scale().x
+		var p0 := cam.unproject_position(c)
+		var r := maxf(8.0, p0.distance_to(cam.unproject_position(c + cam.global_basis.x * half)))
+		var k := MARK_UNDER_HUD if Clarity.under_hud(Rect2(p0 - Vector2(r, r), Vector2(r, r) * 2.0)) else 1.0
+		# The mark and its state sprite (a sibling, edges as its children:
+		# modulate carries down) get their colour reset every frame by
+		# set_icon_state, so a plain multiply does not build up.
+		sp.modulate.a *= k
+		var st = sp.get_meta("state_node") if sp.has_meta("state_node") else null
+		if st is Sprite3D and is_instance_valid(st):
+			(st as Sprite3D).modulate.a *= k
 
 
 func _fade_badges() -> void:
