@@ -22,7 +22,8 @@ const W_DESIGNS := {
 	"SunShieldL": {"name": "SunShieldL", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h h H h h ", "T R + R T ", "+ + + + + "]}},
 	# Purpose-built sun harvester: big nose shield, two reactors for it,
 	# four collectors and a hold.
-	"SunHarvester": {"name": "SunHarvester", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "& & H & & ", "c c c c c ", "c c c c c ", "T R + R T ", "+ + + + + "]}},
+	"SunHarvester": {"name": "SunHarvester", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "& & H & & ", "QaQah QbQb", "QaQah QbQb", "T R + R T ", "+ + + + + "]}},
+	"SunHarvesterL": {"name": "SunHarvesterL", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "& & H & & ", "QaQah QbQb", "QaQah QbQb", "T r r r T ", "+ r r r + ", "+ r r r + "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -938,6 +939,11 @@ func _sun_sit() -> void:
 		g.place(e[1], sys, e[3])
 		if face:
 			e[1].look_at(centre, Vector3.UP)   # nose (and front shields) to the star
+		# Arrive stocked: full shield/gun stores and a full reactor bank.
+		for i in e[1].types.size():
+			if e[1].store_max[i] > 0.0:
+				e[1].store[i] = e[1].store_max[i]
+		e[1].reactor_store = 4.0
 	# --sun-shot=PREFIX (xvfb, no --spectate): park my own ship beside the
 	# first test ship, looking at it, and save a frame each second.
 	var shot_pre := ""
@@ -986,6 +992,15 @@ func _sun_sit() -> void:
 		g.place(mine, sys, mine_pos)
 		mine.set_meta("tutorial_safe", true)
 		mine.visible = false   # only the camera rides here
+	for e in ships:
+		var on := 0
+		var all := 0
+		for i in e[1].types.size():
+			if e[1].types[i] == "collector":
+				all += 1
+				on += int(e[1].is_online(i))
+		if all > 0:
+			print("SUN %s collectors %d/%d online, economy %s, cp %d/%d" % [e[0], on, all, arena.economy != null, e[1].cp_used, e[1].cp_supply()])
 	var t := 0.0
 	var dt := 1.0 / float(Engine.physics_ticks_per_second)
 	var next_print := 0.0
