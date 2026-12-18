@@ -846,7 +846,7 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_TAB) and not _tab_freed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and ship_bar != null and ship_bar.visible:
 		_tab_freed = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		Input.warp_mouse(ship_bar.get_global_rect().get_center() + Vector2(0, -ship_bar.size.y * 0.5 - 30.0))
+		get_viewport().warp_mouse(ship_bar.get_global_rect().position + Vector2(ship_bar.size.x * 0.5, 10.0))   # onto the bar's top edge
 	elif _tab_freed and not Input.is_key_pressed(KEY_TAB):
 		_tab_freed = false
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:

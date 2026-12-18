@@ -22,7 +22,10 @@ const SYS_W := 142.0
 const SYS_H := 30.0
 const CREW_W := 142.0
 const CREW_H := 38.0
+const MINI := 31.0
 const GAP := 4.0
+## Rows with a name: stations and what keeps the ship flying and alive.
+const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield"]
 const PAD := 6.0
 const HEAD_H := 15.0
 const REFRESH := 0.12
@@ -51,6 +54,9 @@ var _base := Vector2(320, 100)
 var _tip_rect := Rect2()
 ## Dev screenshots: --bar-hover=sys:2 or crew:0 points at a chip without a mouse.
 var _fake := ""
+var _tab_test := ""
+var _tab_t := 0.0
+var _tab_done := false
 
 
 func _ready() -> void:
@@ -58,6 +64,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bar-hover="):
 			_fake = a.trim_prefix("--bar-hover=")
+		if a.begins_with("--bar-tab="):
+			_tab_test = a.trim_prefix("--bar-tab=")   # dev: really hold Tab and move the mouse there
 
 
 func _my_ship() -> Node:
@@ -87,6 +95,24 @@ func _process(delta: float) -> void:
 		_clock = REFRESH
 		_collect()
 	_layout()
+	if _tab_test != "":
+		_tab_t += delta
+		if _tab_t > 3.0 and _tab_t < 3.2:
+			var ev := InputEventKey.new()
+			ev.keycode = KEY_TAB
+			ev.physical_keycode = KEY_TAB
+			ev.pressed = true
+			Input.parse_input_event(ev)
+		elif _tab_t > 3.6:
+			var bits := _tab_test.split(":")
+			for r in _rects:
+				if r[1] == bits[0] and r[2] == int(bits[1]):
+					if not _tab_done and _tab_t > 4.2:
+						_tab_done = true
+						get_viewport().warp_mouse(position + (r[0] as Rect2).get_center() * _scale)
+						print("[bar] warp to ", position + (r[0] as Rect2).get_center() * _scale)
+			if Engine.get_process_frames() % 20 == 0:
+				print("[bar] mouse mode %d, tab %s, hover %s %d, at %s" % [Input.mouse_mode, Input.is_key_pressed(KEY_TAB), _hover_kind, _hover_i, get_local_mouse_position()])
 	_hover()
 	queue_redraw()
 
@@ -106,7 +132,7 @@ func _group_key(i: int) -> String:
 
 func _group_name(key: String, t: String) -> String:
 	if key == "helm":
-		return Clarity.brain_word(_ship)
+		return Clarity.brain_word(_ship).replace("COMMAND DECK", "COMMAND")
 	if key == "helm_guns":
 		return "PILOT GUNS"
 	if key.begins_with("gun"):
@@ -224,11 +250,7 @@ func _collect() -> void:
 		if foe:
 			e.name = "BOARDER"
 		_crew.append(e)
-	if arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s) and s.team == me.get("team", -1):
-		for seat in s.seats():
-			if Clarity.seat_player(arena, s.ship_id, seat) == "":
-				_crew.append({"peer": 0, "name": "BOT", "you": false, "hp": 1.0, "where": _seat_room(seat), "tile": Interior.seat_tile(s, seat),
-					"job": _seat_job(seat), "kind": "", "bot": true, "foe": false, "seat": seat, "carry": 0})
+	# (Bots keep no chip of their own: the station's row says BOT.)
 	_crew.sort_custom(func(a, b):
 		if a.you != b.you:
 			return a.you
@@ -274,6 +296,10 @@ func _state(g: Dictionary) -> int:
 	return 0
 
 
+func _is_main(g: Dictionary) -> bool:
+	return g.has("seat") or g.key in MAIN or str(g.key).begins_with("gun") or g.state >= 2 or (g.off > 0 and g.state != 5)
+
+
 # --- Layout ----------------------------------------------------------------------
 
 func _layout() -> void:
@@ -298,14 +324,32 @@ func _layout() -> void:
 	if not _sys.is_empty():
 		var x := PAD
 		y += HEAD_H
+		# Named rows first; the quiet rest as small icons on one line (FTL's
+		# subsystems). Anything in trouble gets a named row until it is fixed.
+		var minis := []
+		var n_main := 0
 		for i in _sys.size():
+			var g: Dictionary = _sys[i]
+			if not _is_main(g):
+				minis.append(i)
+				continue
 			if x + SYS_W > max_w - PAD and x > PAD:
 				x = PAD
 				y += SYS_H + GAP
 			_rects.append([Rect2(x, y, SYS_W, SYS_H), "sys", i])
 			x += SYS_W + GAP
-			w_used = maxf(w_used, x)
-		y += SYS_H + GAP
+			n_main += 1
+		if n_main > 0:
+			y += SYS_H + GAP
+		x = PAD
+		for i in minis:
+			if x + MINI > max_w - PAD and x > PAD:
+				x = PAD
+				y += MINI + GAP
+			_rects.append([Rect2(x, y, MINI, MINI), "sys", i])
+			x += MINI + GAP
+		if not minis.is_empty():
+			y += MINI + GAP
 	_base = Vector2(BAR_W, y + PAD - GAP)
 	size = _base * _scale
 	position = Vector2(16.0, vs.y - size.y - 12.0)
@@ -427,7 +471,31 @@ func _draw() -> void:
 		_draw_tip()
 
 
+func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
+	var worst := 1.0
+	for f in g.pips:
+		worst = minf(worst, maxf(f, 0.0))
+	var col := OK if g.state == 0 else _ramp(worst)
+	if g.state == 5:
+		col = Color(0.6, 0.6, 0.65)
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
+	draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+	if hot:
+		draw_rect(r.grow(2.0), PALE, false, 2.0)
+	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
+	var br := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
+	draw_rect(br, Color(0, 0, 0, 0.9))
+	if g.state == 5:
+		draw_line(r.position + Vector2(5, 5), r.end - Vector2(5, 5), Color.WHITE, 2.0)
+		draw_line(Vector2(r.position.x + 5, r.end.y - 5), Vector2(r.end.x - 5, r.position.y + 5), Color.WHITE, 2.0)
+	else:
+		draw_rect(Rect2(br.position, Vector2(br.size.x * maxf(worst, 0.08), 3.0)), col)
+
+
 func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float) -> void:
+	if r.size.x < SYS_W:
+		_draw_mini(r, g, hot)
+		return
 	var st: int = g.state
 	var worst := 1.0
 	for f in g.pips:
@@ -483,10 +551,12 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float) -> void:
 		right -= tw + 3.0
 	elif g.has("seat"):
 		# A station with nobody at it: a hollow badge, as on the ship card.
-		var tr := Rect2(right - 18.0, r.position.y + 4.0, 18.0, 13.0)
+		var ew := f.get_string_size("EMPTY", HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 6.0
+		var tr := Rect2(right - ew, r.position.y + 4.0, ew, 13.0)
 		draw_rect(tr, Color(0, 0, 0, 0.7))
-		draw_rect(tr, Color(1, 1, 1, 0.5), false, 1.0)
-		right -= 21.0
+		draw_rect(tr, Color(1, 1, 1, 0.45), false, 1.0)
+		draw_string(f, tr.position + Vector2(3.0, 10.0), "EMPTY", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.7))
+		right -= ew + 3.0
 	var tx := r.position.x + 30.0
 	var word: String = g.name
 	if st == 4:
@@ -590,7 +660,7 @@ func _sys_lines(g: Dictionary) -> Array:
 	var names := []
 	for k in g.types:
 		names.append("%d x %s" % [g.types[k], k] if g.types[k] > 1 else str(k))
-	if not names.is_empty():
+	if not names.is_empty() and not (names.size() == 1 and str(names[0]).to_upper() == str(g.name)):
 		out.append([", ".join(names), Color(1, 1, 1, 0.8)])
 	if n > 0:
 		var dk := _deck_word(_ship.cells[g.parts[0]])
