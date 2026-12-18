@@ -1990,14 +1990,24 @@ func _declutter_labels() -> void:
 		var sc: float = (l.pixel_size * px_per) if l.fixed_size else k
 		var fnt: Font = l.font if l.font else ThemeDB.fallback_font
 		p += Vector2(l.offset.x, -l.offset.y) * sc   # a label set under its point (sky beacons)
-		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * sc + l.outline_size * sc * 2.0 + 10.0
-		var h: float = fnt.get_height(l.font_size) * sc + 6.0
+		# Measured at the size it is DRAWN (flat labels clamp to 11-22 px):
+		# a far label's scaled box was smaller than its text and two hazard
+		# labels overlapped (vision sun-shield r2: dust over meteor field).
+		var dfs: int = clampi(int(round(l.font_size * sc)), 11, 22)
+		var w: float = fnt.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, dfs).x + 14.0
+		var h: float = fnt.get_height(dfs) + 6.0
 		# What it names: the parent node (feature, star) or an explicit spot.
 		var par: Node3D = l.get_parent() as Node3D
 		var body: Vector3 = par.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and par else (par.global_position if par and par != _roots[view_system] else l.global_position)
 		var bp = null
 		if body != l.global_position and not l.has_meta("no_leader") and not cam.is_position_behind(body):
 			bp = split._project(0, body) if split else cam.unproject_position(body)
+		# The thing sits right under its label: lift it clear HERE, before the
+		# overlap test (the draw used to lift it later, onto another label).
+		var rr := Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
+		if bp != null and rr.grow(4.0).has_point(bp):
+			var lift: float = rr.end.y + 10.0 - (bp as Vector2).y
+			p.y -= lift
 		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
@@ -2011,11 +2021,15 @@ func _declutter_labels() -> void:
 		var hazard: bool = " · " in str(it[1].text)
 		var steps: Array = [Vector2.ZERO]
 		if hazard:
-			for fx in [0.25, -0.25, 0.5, -0.5]:
-				steps.append(Vector2(r0.size.x * fx, 0.0))
-			for kk in range(1, 5):
-				steps.append(Vector2(0.0, -r0.size.y * 1.1 * kk))
-				steps.append(Vector2(0.0, r0.size.y * 1.1 * kk))
+			# Nearest first: sideways, then up/down, then both (a crowded
+			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
+			for kk in range(0, 7):
+				for fx in [0.0, 0.25, -0.25, 0.5, -0.5, 1.0, -1.0]:
+					if kk == 0 and fx == 0.0:
+						continue
+					steps.append(Vector2(r0.size.x * fx, -r0.size.y * 1.1 * kk))
+					if kk > 0:
+						steps.append(Vector2(r0.size.x * fx, r0.size.y * 1.1 * kk))
 		var r: Rect2 = r0
 		var clash := true
 		for dv in steps:

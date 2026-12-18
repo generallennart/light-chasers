@@ -967,6 +967,8 @@ func _sun_sit() -> void:
 				s0.velocity = Vector3.ZERO
 				for i in s0.shield_mods:
 					s0.online[i] = 1
+					if "--sun-own-full" in OS.get_cmdline_user_args():
+						s0.store[i] = s0.store_max[i]   # crew kept its battery fed
 			if t2 >= nx:
 				nx += 1.0
 				if is_instance_valid(s0):

@@ -257,14 +257,7 @@ func _update_arcs() -> void:
 			# Calm: a faint veil (many arcs together must not read as one big
 			# purple balloon); strength shows on the panels and on each hit.
 			mat.albedo_color = Color(0.55, 0.5, 1.0, 0.012 + 0.035 * frac).lerp(Color(0.8, 0.78, 1.0, 0.12), flash * 0.5)
-			# Star heat on this arc (weapons' shield_heat, vision 12-18): a
-			# warm veil, amber while it holds, burnt orange while it fails.
-			# Never colour alone: the supply row says HOLDING / failing.
-			var hs: int = Clarity.sun_heat_state(s, a)
-			if hs > 0:
-				var warm := Color("f0c080") if hs == 1 else Color("d55e00")
-				var pulse := 1.0 if hs == 1 else 0.75 + 0.25 * sin(now * 7.0)
-				mat.albedo_color = Color(warm, (0.05 + 0.05 * frac) * pulse).lerp(Color(1.0, 0.9, 0.75, 0.14), flash * 0.5)
+			# Star heat on this arc: art's ShieldHeat pass owns the look (vision r2).
 			ShieldHeat.update(mat, s, a, frac)   # art: star-heat sheen
 
 
