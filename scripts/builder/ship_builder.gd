@@ -384,6 +384,14 @@ var _fitted := false
 
 
 func _process(delta: float) -> void:
+	if _more_below and _rscroll:
+		var vb := _rscroll.get_v_scroll_bar()
+		var more: bool = _right_panel.visible and vb.max_value - vb.page > _rscroll.scroll_vertical + 2.0
+		_more_below.visible = more
+		if more:
+			var r := _rscroll.get_global_rect()
+			_more_below.global_position = Vector2(r.position.x, r.end.y - 24.0)
+			_more_below.size = Vector2(r.size.x, 24.0)
 	if _ed:
 		if not _fitted and _ed.size.x > 10.0:
 			_fitted = true
@@ -1010,6 +1018,12 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 	return ""
 
 
+## The neighbour deck you build on: the one toward the crew deck (deck 0
+## shows deck -1 under it).
+func _base_deck() -> int:
+	return layer + 1 if layer < 0 else layer - 1
+
+
 ## THE CURSOR CARD (vision 2026-12-18): the one thing drawn at the cursor.
 ## Line 1, largest: the verdict, with a tick or a cross (readable without
 ## colour): "CLICK: place Laser S" or why not. Then what you hold (seat,
@@ -1017,6 +1031,8 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 ## sits beside the ghost and the part under the cursor, never on them, and
 ## flips side at the grid's edge. No delay, no fade.
 var _card_docked := false   # the cursor card sits in the key-hint strip
+var _rscroll: ScrollContainer
+var _more_below: Label
 
 
 func _cursor_card(ed: Control, font: Font) -> void:
@@ -1038,6 +1054,16 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			rows.append(["It would float free: join it to the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
 		else:
 			rows.append(["CLICK: place %s" % nm, OK_COLOR.lightened(0.25), 15, "ok"])
+		if layer != 0 and why == "" and _touches_ship(_hover, sz):
+			var under := 0
+			for dx in sz.x:
+				for dz in sz.z:
+					if _owner.has(Vector3i(_hover.x + dx, _base_deck(), _hover.z + dz)):
+						under += 1
+			if under == 0:
+				rows.append(["Over open space: allowed, it only has to touch the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
+			elif under < sz.x * sz.z:
+				rows.append(["Partly over open space: allowed.", Color(1, 1, 1, 0.8), 13, ""])
 		var held := []
 		if DesignLib.is_weapon(tool):
 			held.append("fired by " + DesignLib.SEAT_NAMES.get(seat, "").to_lower())
@@ -2400,6 +2426,23 @@ func _build_ui() -> void:
 	rbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rscroll.add_child(rbox)
 	_right_box = rbox
+	# A sheet taller than the screen ends on a clear mark, never on a line
+	# cut in half (vision 2026-12-18).
+	_rscroll = rscroll
+	_more_below = Label.new()
+	_more_below.text = "MORE BELOW  (scroll)"
+	_more_below.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_more_below.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_more_below.add_theme_font_size_override("font_size", 12)
+	_more_below.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
+	var mb := StyleBoxFlat.new()
+	mb.bg_color = Color(0.03, 0.045, 0.075, 1.0)
+	mb.border_color = Color(0.45, 0.65, 1.0, 0.5)
+	mb.border_width_top = 1
+	_more_below.add_theme_stylebox_override("normal", mb)
+	_more_below.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_more_below.visible = false
+	_ui.add_child(_more_below)   # placed over the sheet's foot in _process
 	_vp3d_box.reparent(rbox)
 	_vp3d_box.custom_minimum_size = Vector2(360, 250)
 	_vp3d_box.gui_input.connect(_preview_input)
@@ -2882,6 +2925,18 @@ func _fit_status(t: String) -> String:
 	if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x <= sw:
 		return t
 	var out := ""
+	var first: String = t.get_slice(". ", 0)
+	if font.get_string_size(first, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > sw:
+		# One sentence too long for the line: end it at the last comma or
+		# colon that fits (no ellipsis), so the line still says something whole.
+		var best := ""
+		for i in first.length():
+			if first[i] in [",", ":"]:
+				var w := font.get_string_size(first.substr(0, i) + ".", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				if w <= sw and w > sw * 0.5:
+					best = first.substr(0, i) + "."
+		if best != "":
+			return best
 	for part in t.split(". "):
 		var sentence: String = part if part.ends_with(".") or part.ends_with("!") or part.ends_with("?") else part + "."
 		var cand: String = sentence if out == "" else out + " " + sentence
@@ -3213,21 +3268,39 @@ func _draw_editor_now() -> void:
 	ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.7))
 	ed.draw_colored_polygon(PackedVector2Array([Vector2(o.x, 28), Vector2(o.x - 7, 38), Vector2(o.x + 7, 38)]), Color(0.95, 0.9, 0.5, 0.7))
 
-	# Ghosts of the neighbour decks, so decks line up: the deck BELOW is a
-	# shaded floor plan with dim icons, the deck ABOVE a dashed outline.
-	var below_col := Color(0.55, 0.7, 1.0, 0.16)
+	# Ghosts of the neighbour decks, so decks line up. The deck toward the
+	# crew deck (below when you build up, above when you build down) is the
+	# hull you build on: shaded floor, a clear outline round its hull and
+	# its room icons dimmed but readable (vision 2026-12-18). The deck the
+	# other way is a dashed outline.
+	var base_y := _base_deck()
+	var other_y := layer + 1 if base_y == layer - 1 else layer - 1
+	var below_col := Color(0.55, 0.7, 1.0, 0.22)
 	var above_col := Color(0.95, 0.85, 0.45, 0.5)
+	var base_cells := {}
+	for p in _owner:
+		if p.y == base_y:
+			base_cells[p] = true
 	for a in cells:
 		var e: Array = cells[a]
 		var sz := DesignLib.footprint(e[0], e[3])
-		if a.y + sz.y - 1 == layer - 1:
+		if base_y >= a.y and base_y < a.y + sz.y:
 			var r := _cell_rect(a, sz).grow(-1)
 			ed.draw_rect(r, below_col)
-			var ic: Texture2D = _icons.get(e[0])
-			if ic and not e[0] in ["hull", "armor"] and _ed_cs >= 14.0:
-				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.16))
+			# The same flat room icon the deck itself uses, in its job colour.
+			if not e[0] in TAG_SKIP and Defs.family(e[0]) != "cargo" and _ed_cs >= 12.0:
+				var ic: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(e[0]))
+				if ic:
+					var side := minf(minf(r.size.x, r.size.y) * 0.6, 34.0)
+					ed.draw_texture_rect(ic, Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), false, Color(_hue(e[0]), 0.55))
+	for p in base_cells:
+		var r := _cell_rect(Vector3i(p.x, layer, p.z))
+		for side in [[r.position, r.position + Vector2(r.size.x, 0), Vector3i(0, 0, -1)], [r.position + Vector2(0, r.size.y), r.end, Vector3i(0, 0, 1)],
+				[r.position, r.position + Vector2(0, r.size.y), Vector3i(-1, 0, 0)], [r.position + Vector2(r.size.x, 0), r.end, Vector3i(1, 0, 0)]]:
+			if not base_cells.has(p + side[2]):
+				ed.draw_line(side[0], side[1], Color(0.7, 0.82, 1.0, 0.75), 2.0)
 	for p in _owner:
-		if p.y == layer + 1:
+		if p.y == other_y:
 			var r := _cell_rect(p).grow(-3)
 			for side in [[r.position, r.position + Vector2(r.size.x, 0), Vector3i(0, 0, -1)], [r.position + Vector2(0, r.size.y), r.end, Vector3i(0, 0, 1)],
 					[r.position, r.position + Vector2(0, r.size.y), Vector3i(-1, 0, 0)], [r.position + Vector2(r.size.x, 0), r.end, Vector3i(1, 0, 0)]]:
@@ -3372,8 +3445,8 @@ func _draw_editor_now() -> void:
 		return
 	# Legend: what every kind of line and mark on the grid means.
 	var rows := [
-		["below", "deck %d below, shaded  (Q)" % (layer - 1)],
-		["above", "deck %d above, dashed  (E)" % (layer + 1)],
+		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
+		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["stop", "must fix: hatched"],
@@ -3387,8 +3460,8 @@ func _draw_editor_now() -> void:
 	# top left, else a small KEY tab that opens while the mouse is on it.
 	var ship := Rect2()
 	for p in _owner:
-		if p.y == layer:
-			var r := _cell_rect(p)
+		if absi(p.y - layer) <= 1:   # the decks shown through count too
+			var r := _cell_rect(Vector3i(p.x, layer, p.z))
 			ship = r if ship.size == Vector2.ZERO else ship.merge(r)
 	ship = ship.grow_individual(24, 34, 70, 10)   # mark labels sit above-right
 	var spots := [Rect2(ed.size.x - kw - 14.0, 8, kw, kh), Rect2(8, 8, kw, kh)]

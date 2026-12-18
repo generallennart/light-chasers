@@ -128,7 +128,7 @@ func begin() -> void:
 	b._rebuild()
 	b._refresh_info_now()
 	visible = true
-	b._say("Build School: you are building a new ship, \"My first ship\", from a cockpit and a corridor.")
+	b._say("Build School: build \"My first ship\" from a cockpit and a corridor.")
 	_go(0)
 
 
