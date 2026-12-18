@@ -6,7 +6,11 @@
 set -e
 GODOT=${GODOT:-godot}
 TMP=$(mktemp -d)
-shot() { xvfb-run -a -s "-screen 0 1600x900x24" "$GODOT" --rendering-driver opengl3 --path . --resolution 1600x900 -- --builder "$@" >/dev/null 2>&1; }
+run() { xvfb-run -a -s "-screen 0 1600x900x24" "$GODOT" --rendering-driver opengl3 --path . --resolution 1600x900 -- "$@" >/dev/null 2>&1; }
+shot() { run --builder "$@"; }
+shot --builder=Vanguard --layer=1 --shot="$TMP/van1.png"
+run --offline --bots=1 --scenario=1 --my-ship=Lancer --enemy-ship=Ranger --shot="$TMP/fly.png"
+mv "$TMP/fly.png_2.png" "$TMP/fly.png"
 shot --builder=Ranger --tool=laser --mouse=600,470 --shot="$TMP/place.png"
 shot --builder=Vanguard --shot="$TMP/van.png"
 shot --builder-cold --shot="$TMP/cold.png"

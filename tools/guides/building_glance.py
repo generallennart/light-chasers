@@ -1,57 +1,148 @@
-"""Crops builder screenshots (1600x900) into the six BUILDING AT A GLANCE
-pictures. Usage: building_glance.py SHOTDIR OUTDIR"""
+"""Makes the six BUILDING AT A GLANCE pictures from builder and flight
+screenshots (1600x900): crops that fill the frame, plus one or two callout
+marks each (vision 2026-12-18: pictures fill their frame, no small print to
+read, callouts point at what the caption names).
+Usage: building_glance.py SHOTDIR OUTDIR"""
 import sys, os
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 src, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
-W, H = 640, 340          # every picture: same size, letterboxed on dark
-BG = (5, 8, 13)
+W, H = 640, 340
+MARK = (240, 228, 66)        # hud yellow (callouts)
+STOP = (230, 120, 20)        # must-fix orange
+DARK = (5, 8, 13)
+FONT = None
+for f in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"]:
+    if os.path.exists(f):
+        FONT = f
+        break
 
 
-def fit(im):
-    im = im.copy()
-    im.thumbnail((W, H), Image.LANCZOS)
-    c = Image.new("RGB", (W, H), BG)
-    c.paste(im, ((W - im.width) // 2, (H - im.height) // 2))
-    return c
+def font(size):
+    return ImageFont.truetype(FONT, size) if FONT else ImageFont.load_default()
 
 
-def crop(name, box):
-    return Image.open(os.path.join(src, name)).convert("RGB").crop(box)
+def shot(name):
+    return Image.open(os.path.join(src, name)).convert("RGB")
 
 
-def side_by_side(a, b, gap=10):
-    h = max(a.height, b.height)
-    c = Image.new("RGB", (a.width + b.width + gap, h), BG)
-    c.paste(a, (0, (h - a.height) // 2))
-    c.paste(b, (a.width + gap, (h - b.height) // 2))
-    return c
+def cover(im, box):
+    """Crop box, widened or narrowed to the frame's shape round its centre, scaled to fill."""
+    x0, y0, x1, y1 = box
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    w, h = x1 - x0, y1 - y0
+    if w / h > W / H:
+        h = w * H / W
+    else:
+        w = h * W / H
+    return im.crop((int(cx - w / 2), int(cy - h / 2), int(cx + w / 2), int(cy + h / 2))).resize((W, H), Image.LANCZOS)
 
 
-def stack(a, b, gap=8):
-    w = max(a.width, b.width)
-    c = Image.new("RGB", (w, a.height + b.height + gap), BG)
-    c.paste(a, ((w - a.width) // 2, 0))
-    c.paste(b, ((w - b.width) // 2, a.height + gap))
-    return c
+def ring(d, x, y, r, col=MARK):
+    d.ellipse((x - r - 2, y - r - 2, x + r + 2, y + r + 2), outline=(0, 0, 0), width=6)
+    d.ellipse((x - r, y - r, x + r, y + r), outline=col, width=3)
 
 
-pics = [
-    # 1 place parts: the catalogue next to the grid with a part held
-    side_by_side(crop("place.png", (10, 140, 335, 560)), crop("place.png", (560, 170, 1020, 590))),
-    # 2 decks: deck buttons over the side view
-    stack(crop("van.png", (355, 15, 1000, 55)), crop("van.png", (352, 690, 975, 845))),
-    # 3 doors, hatches and walk routes
-    crop("van.png", (560, 150, 1010, 590)),
-    # 4 checks: the mark on the grid and the list on the right
-    side_by_side(crop("cold.png", (700, 210, 930, 580)), crop("cold.png", (1205, 350, 1580, 610))),
-    # 5 who fires it + Command Points
-    side_by_side(crop("lancer.png", (10, 715, 335, 830)),
-                 stack(crop("lancer.png", (565, 180, 985, 380)), crop("lancer.png", (1205, 700, 1580, 738)))),
-    # 6 test flight: the live 3D preview and the fly button
-    stack(crop("lancer.png", (1210, 18, 1572, 272)), crop("lancer.png", (930, 852, 1590, 898))),
-]
+def label(d, x, y, text, col=MARK, size=20, anchor="la"):
+    f = font(size)
+    d.text((x, y), text, font=f, fill=col, stroke_width=4, stroke_fill=(0, 0, 0), anchor=anchor)
+
+
+def arrow(d, x0, y0, x1, y1, col=MARK):
+    d.line((x0, y0, x1, y1), fill=(0, 0, 0), width=7)
+    d.line((x0, y0, x1, y1), fill=col, width=3)
+    import math
+    a = math.atan2(y1 - y0, x1 - x0)
+    pts = [(x1, y1), (x1 - 14 * math.cos(a - 0.45), y1 - 14 * math.sin(a - 0.45)), (x1 - 14 * math.cos(a + 0.45), y1 - 14 * math.sin(a + 0.45))]
+    d.polygon(pts, fill=col, outline=(0, 0, 0))
+
+
+def octagon(d, x, y, r, col):
+    import math
+    pts = [(x + r * math.cos(math.pi / 8 + k * math.pi / 4), y + r * math.sin(math.pi / 8 + k * math.pi / 4)) for k in range(8)]
+    d.polygon(pts, fill=col, outline=(0, 0, 0))
+
+
+def triangle(d, x, y, r, col):
+    d.polygon([(x, y - r), (x + r, y + r * 0.8), (x - r, y + r * 0.8)], fill=col, outline=(0, 0, 0))
+
+
+def inset(base, im, x, y, scale=1.0, border=MARK):
+    if scale != 1.0:
+        im = im.resize((int(im.width * scale), int(im.height * scale)), Image.LANCZOS)
+    d = ImageDraw.Draw(base)
+    d.rectangle((x - 4, y - 4, x + im.width + 3, y + im.height + 3), fill=DARK, outline=border, width=2)
+    base.paste(im, (x, y))
+    return im.size
+
+
+pics = []
+
+# 1 PLACE PARTS: the held part's ghost on the grid, mirrored on both sides.
+p = cover(shot("place.png"), (420, 250, 1020, 569))
+d = ImageDraw.Draw(p)
+ring(d, 195, 248, 50)
+ring(d, 565, 248, 50)
+label(d, 20, 296, "the part you hold, on both sides (Mirror)")
+arrow(d, 110, 292, 150, 262)
+pics.append(p)
+
+# 2 DECKS: building on deck +1, deck 0 shaded under it.
+p = cover(shot("van1.png"), (595, 100, 1195, 419))
+d = ImageDraw.Draw(p)
+ring(d, 120, 250, 34)
+label(d, 16, 296, "deck 0, shaded below")
+arrow(d, 80, 292, 104, 278)
+label(d, 330, 20, "you build on deck +1")
+arrow(d, 360, 50, 210, 120)
+pics.append(p)
+
+# 3 ROOMS, DOORS, ROUTES: a door and a walk route called out.
+p = cover(shot("van.png"), (560, 170, 1010, 409))
+d = ImageDraw.Draw(p)
+ring(d, 150, 210, 18)
+label(d, 18, 300, "door")
+arrow(d, 60, 292, 132, 222)
+ring(d, 265, 405 - 230, 18)
+label(d, 300, 300, "crew walk route")
+arrow(d, 330, 292, 275, 192)
+pics.append(p)
+
+# 4 CHECKS: the mark on the grid, and what the two shapes mean.
+p = cover(shot("cold.png"), (620, 215, 1080, 460))
+d = ImageDraw.Draw(p)
+d.rectangle((440, 0, W, H), fill=DARK)
+octagon(d, 468, 110, 20, STOP)
+label(d, 468, 110, "1", (255, 255, 255), 20, "mm")
+label(d, 498, 86, "won't work")
+label(d, 498, 112, "well: fix it", MARK, 18)
+triangle(d, 468, 220, 20, MARK)
+label(d, 498, 198, "advice:")
+label(d, 498, 224, "could be", MARK, 18)
+label(d, 498, 246, "better", MARK, 18)
+pics.append(p)
+
+# 5 CREW AND COMMAND POINTS: a pilot gun, a gunner's gun, the CP bar.
+p = cover(shot("lancer.png"), (560, 170, 1000, 404))
+d = ImageDraw.Draw(p)
+ring(d, 228, 40, 18)
+label(d, 252, 30, "P: the pilot fires it")
+ring(d, 492, 172, 18)
+label(d, 466, 160, "1: gunner 1 fires it", MARK, 20, "ra")
+cp = shot("lancer.png").crop((1205, 700, 1580, 738))
+inset(p, cp, 12, H - cp.height - 14, 1.0)
+label(d, 16, H - cp.height - 46, "Command Points: crew run your systems")
+pics.append(p)
+
+# 6 TEST FLIGHT: a frame of the flight, and the button that starts it.
+p = cover(shot("fly.png"), (330, 330, 1130, 755))
+d = ImageDraw.Draw(p)
+btn = shot("lancer.png").crop((1378, 856, 1522, 895))
+bw, bh = inset(p, btn, 14, 14, 1.4)
+label(d, 14, 26 + bh, "T: fly it now, like this")
+pics.append(p)
+
 for i, p in enumerate(pics):
-    fit(p).save(os.path.join(out, "%d.png" % (i + 1)))
+    p.save(os.path.join(out, "%d.png" % (i + 1)))
 print("wrote", len(pics), "pictures to", out)
