@@ -233,7 +233,10 @@ func _draw() -> void:
 		# the panel never changes size. With the store empty the arc lives
 		# on its last charge: one honest line, SHIELDS leaves EMPTY (r2).
 		var hc := Color("f0c080") if hs == 1 and not shield_last else Color(Color("ff8a3d"), 0.8 + 0.2 * sin(_t * 6.0))
-		var hw := "SUN HEAT: shield on its last charge" if shield_last else ("SHIELDS HOLDING SUN HEAT" if hs == 1 else "SUN HEAT: shield failing")
+		# Name the arc's own strength (the gauge below is the battery store:
+		# "failing" over a full gauge read as a contradiction, vision r3).
+		var pct: int = roundi(Clarity.sun_heat_arc_frac(ship) * 100.0)
+		var hw := ("SUN HEAT: arc at %d %%, last charge" % pct) if shield_last else (("SUN HEAT: arc at %d %%, holding" % pct) if hs == 1 else ("SUN HEAT: arc at %d %%, failing" % pct))
 		_text(Vector2(8, 15), hw, 13, hc)
 	else:
 		_text(Vector2(8, 15), "SUPPLY  (one block = one shot)", 12, Color(1, 1, 1, 0.7))

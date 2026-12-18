@@ -525,3 +525,11 @@ static func sun_heat_state(ship: Node, arc := -1) -> int:
 	if a < ship.shield_arc_hp.size():
 		frac = ship.shield_arc_hp[a] / maxf(ship.arc_max(a), 0.001)
 	return 2 if float(h) >= 1.0 or frac < 0.3 else 1
+
+
+## The heated arc's strength, 0..1 (1 when no arc takes heat).
+static func sun_heat_arc_frac(ship: Node) -> float:
+	var ha = ship.get("shield_heat_arc")
+	if ha == null or int(ha) < 0 or int(ha) >= ship.shield_arc_hp.size():
+		return 1.0
+	return clampf(ship.shield_arc_hp[int(ha)] / maxf(ship.arc_max(int(ha)), 0.001), 0.0, 1.0)

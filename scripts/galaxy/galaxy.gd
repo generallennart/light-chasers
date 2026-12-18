@@ -1908,11 +1908,17 @@ func _draw_flat_labels() -> void:
 		if bp != null:
 			var b2: Vector2 = bp
 			var tip := Vector2(clampf(b2.x, box.position.x, box.end.x), box.end.y if b2.y > box.end.y else box.position.y)
-			if b2.distance_to(tip) > 10.0 and not box.has_point(b2):
+			# Leaders and dots keep off HUD text like labels do (vision
+			# sun-shield r3: a dot sat on the travel row's words). A dot under
+			# the HUD is dropped with its leader; a leader that would cross
+			# the HUD is dropped, the dot stays.
+			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12)))
+			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
-			_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
-			_flat_ctl.draw_circle(b2, 2.8, it[2])
+			if dot_ok:
+				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
+				_flat_ctl.draw_circle(b2, 2.8, it[2])
 		placed.append([it, at, box])
 	for pl in placed:
 		var it: Array = pl[0]
@@ -1924,6 +1930,16 @@ func _draw_flat_labels() -> void:
 		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
 		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
 		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
+
+
+## True when the screen segment a-b passes under a HUD block (sampled).
+func _line_under_hud(a: Vector2, b: Vector2) -> bool:
+	var n := maxi(1, int(a.distance_to(b) / 6.0))
+	for i in n + 1:
+		var q := a.lerp(b, float(i) / n)
+		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
+			return true
+	return false
 
 
 func _declutter_labels() -> void:
