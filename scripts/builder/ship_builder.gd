@@ -46,7 +46,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "ram": "Ram spike",
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Repair drone bay",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
-	"core_s": "Small core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
+	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
 	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
@@ -152,7 +152,7 @@ const PART_HELP := {
 	"reactor": "The heart: makes power cells for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"reactor_l": "Big reactor (2x2): 640 HP, cheaper than four small ones. A bigger blast when it dies.",
 	"thruster": "9 thrust. More thrust per cell = faster and turns better. Needs 2 clear cells behind.",
-	"core_s": "Small energy core: half a reactor, cheap. Wants to explode when hit. Crew carry its batteries to the cockpit and thrusters.",
+	"core_s": "Power core: half a reactor, cheap. Wants to explode when hit. Crew carry its batteries to the cockpit and thrusters.",
 	"thruster_s": "Small 2-way thruster: nozzles back and outward (F: left/right/up/down), counts 1.5 for turning. Needs 1 clear cell per nozzle. Pops when it dies.",
 	"wedge": "Armour wedge: a triangular half-cell for corners (F turns it). Soaks a hit like armour.",
 	"nose": "Armour nose: a pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",

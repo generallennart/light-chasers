@@ -742,7 +742,8 @@ func _draw() -> void:
 		for i in [0, _aim_view]:
 			var ap = _project(i, aim_point)
 			if ap != null and _rects[i].has_point(ap):
-				draw_arc(ap, 7.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
+				draw_arc(ap, 7.0, 0, TAU, 16, Color(0, 0, 0, 0.7), 4.0)
+				draw_arc(ap, 7.0, 0, TAU, 16, Clarity.TARGET, 2.0)
 	# Aiming at a friendly ship: say so at the cursor (friendly fire is real).
 	if hover_ship and mine and hover_ship.team == mine.team:
 		var mp := get_viewport().get_mouse_position()
@@ -883,7 +884,7 @@ func _brackets(font: Font) -> void:
 			continue
 		var col := Clarity.glow(s.team)
 		if s == locked:
-			col = Color("ffd740")
+			col = Clarity.TARGET
 		var r := maxf(12.0, _tile_px(0, s) * s.radius * 0.8)
 		var kk := r * 0.4
 		for cx in [-1, 1]:
@@ -907,7 +908,7 @@ func _brackets(font: Font) -> void:
 # Other ships in sight get small brackets in their team colour (or a small
 # edge arrow). Ships beyond the sight radius are not shown at all.
 
-const TARGET_COL := Color("f0e442")
+const TARGET_COL := Clarity.TARGET
 
 
 ## Where a world point lies for view 0: [screen point, on_screen].
@@ -1201,9 +1202,9 @@ func _card(c: int, font: Font) -> void:
 	if hover_card == c:
 		bg = bg.lightened(0.15)
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
-	draw_rect(hr, Color("ffd740") if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
+	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
 	var title: String = "%d  %s%s" % [c + 1, "TARGET  " if locked else "", s.display_name()]
-	_label(font, hr.position + Vector2(14, 24), title, Color("ffd740") if locked else Clarity.glow(s.team), 20)
+	_label(font, hr.position + Vector2(14, 24), title, Clarity.TARGET if locked else Clarity.glow(s.team), 20)
 	if not locked:
 		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
 	var dist: float = mine.global_position.distance_to(s.global_position)
@@ -1512,7 +1513,7 @@ func _radar(font: Font) -> void:
 			if n >= 0:
 				_label(font, top + Vector2(sz + 2, -sz), str(n + 1), col, 12)
 		if s.ship_id == mine.target_id:
-			draw_arc(top, sz + 4.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
+			draw_arc(top, sz + 4.0, 0, TAU, 16, Clarity.TARGET, 2.0)
 		if controller._fx.shooters.has(s.ship_id):
 			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 			draw_arc(top, sz + 8.0, 0, TAU, 16, Color(1.0, 0.2, 0.1, 0.4 + 0.6 * pulse), 2.5)

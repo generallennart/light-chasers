@@ -118,6 +118,11 @@ const SPEED_NAMES := ["normal", "slower", "fast (v0.5 speeds)"]
 ## they also hold for red-green colour blindness without looking "special".
 const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b7280")]
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
+## Everything that marks YOUR TARGET: bracket, name, window frame, declared
+## tile, lock ring. Warm white with a dark edge, in every match (vision 18
+## Dec: gold was team yellow's glow and the health ramp's "damaged"; one
+## meaning per colour). Same family as your own shots.
+const TARGET := Color("fffbe8")
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
@@ -341,15 +346,26 @@ static var under_globe := 352.0
 static var under_globe_next := 352.0
 static var under_globe_x := 20.0
 
+## Dev (--team-shift=N): draw team t in team t+N's colours, to stage
+## red-vs-yellow or yellow-vs-grey stills in a two-team skirmish.
+static var dev_team_shift := -1
+static func _shift() -> int:
+	if dev_team_shift < 0:
+		dev_team_shift = 0
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--team-shift="):
+				dev_team_shift = int(a.trim_prefix("--team-shift="))
+	return dev_team_shift
+
 static func hull(team: int) -> Color:
 	if team >= 4:
 		return NPC_HULL
-	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
+	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
 	if team >= 4:
 		return NPC_GLOW
-	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
+	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
@@ -501,7 +517,7 @@ static func part_name(type: String) -> String:
 		var cut := n.find(" (")
 		return n.substr(0, cut) if cut > 0 else n
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Cockpit",
-		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
+		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Power core",
 		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}
 	if special.has(type):

@@ -22,7 +22,7 @@ const SCOUT := {
 ## Stationary (no thrusters, so it never turns): one shield guards its front.
 const BUOY := {
 	"name": "Pirate buoy", "category": "Pirates", "size": "S",
-	"note": "Flight School: a pirate signal buoy, shield on its front, its core at the back, no guns.",
+	"note": "Flight School: a pirate signal buoy, shield on its front, its power core at the back, no guns.",
 	"layers": {0: [
 		". Sf. ",
 		"h H h ",
@@ -176,7 +176,7 @@ func steps() -> Array:
 			"check": func(): return _dead("scout"),
 			"progress": func(): return clampf((1.0 - _health("scout")) / 0.5, 0.0, 1.0) if not _dead("scout") else 1.0,
 			"marker": func(): return _part_mark("scout"), "label": "COCKPIT",
-			"hint": "Keep the button held and the pirate in front of you. A ship is out when its cockpit or core breaks.",
+			"hint": "Keep the button held and the pirate in front of you. A ship is out when its cockpit or power core breaks.",
 			"solve": func(): _shot_watch("scout", "fire"); await _hold_fire_until(func(): return _dead("scout"), 120.0),
 			"limit": 130.0},
 		{"id": "buoy", "text": "It came from a pirate **buoy**. Lock on to it: {RMB}.",
@@ -191,11 +191,11 @@ func steps() -> Array:
 			"hint": "Locked on, A and D fly you around the target. The coloured shell shows where its shield is.",
 			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("buoy") > 115.0, 45.0); key(KEY_D, false),
 			"limit": 55.0},
-		{"id": "kill", "text": "Its **core** sits at the back. Hold {LMB} and break it.",
+		{"id": "kill", "text": "Its **power core** sits at the back. Hold {LMB} and break it.",
 			"enter": _arm_buoy,
 			"check": func(): return _dead("buoy"),
 			"progress": func(): return clampf((1.0 - _health("buoy")) / 0.5, 0.0, 1.0) if not _dead("buoy") else 1.0,
-			"marker": func(): return _part_mark("buoy"), "label": "CORE",
+			"marker": func(): return _part_mark("buoy"), "label": "POWER CORE",
 			"hint": "If your shots splash on the shield, fly further round with A or D.",
 			"solve": _solve_kill,
 			"limit": 100.0},

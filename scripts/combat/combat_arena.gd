@@ -4313,6 +4313,25 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				# --shot-backdrop=star|nebula: a bright wall far behind your
+				# target (do white marks hold against a bright sky?).
+				for bd in OS.get_cmdline_user_args():
+					if bd.begins_with("--shot-backdrop="):
+						var bme = ships[crew[me].ship]
+						var bt = ships.get(bme.target_id)
+						if bt != null:
+							var wall := MeshInstance3D.new()
+							var qm := SphereMesh.new()
+							qm.radius = 900.0
+							qm.height = 1800.0
+							wall.mesh = qm
+							var wm := StandardMaterial3D.new()
+							wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+							wm.albedo_color = Color("ffc46a") if bd.ends_with("star") else Color("ff9aa6")
+							wall.material_override = wm
+							add_child(wall)
+							var away: Vector3 = (bt.global_position - bme.global_position).normalized()
+							wall.global_position = bt.global_position + away * 1500.0
 				# --shot-aim-yaw=DEG: turn your aim away (target off screen).
 				for ay in OS.get_cmdline_user_args():
 					if ay.begins_with("--shot-aim-yaw=") and controller:
@@ -4435,7 +4454,13 @@ func _take_screenshots(prefix: String) -> void:
 					if "--shot-eva" in OS.get_cmdline_user_args():
 						for k5 in sh.doors:
 							if Interior.is_hatch(k5):
-								eva_start(me, Eva.hatch_outside(sh, k5) + Vector3(0, 0.5, 0), sh.velocity, sh)
+								# --shot-eva-far=M: that many metres out (way-home mark).
+								var far := Vector3(0, 0.5, 0)
+								for fa in OS.get_cmdline_user_args():
+									if fa.begins_with("--shot-eva-far="):
+										var ho: Vector3 = Eva.hatch_outside(sh, k5)
+										far = (ho - sh.global_position).normalized() * float(fa.trim_prefix("--shot-eva-far="))
+								eva_start(me, Eva.hatch_outside(sh, k5) + far, sh.velocity, sh)
 								break
 					# --shot-sever: every corridor cell destroyed (cut-off view).
 					if "--shot-sever" in OS.get_cmdline_user_args():

@@ -5,7 +5,7 @@ extends RefCounted
 
 const DUMMY := {
 	"name": "Target dummy", "category": "Training", "size": "S",
-	"note": "Flight School target: an open cockpit, a core, two small thrusters.",
+	"note": "Flight School target: an open cockpit, a power core, two small thrusters.",
 	"layers": {0: [
 		". H . ",
 		"h * h ",

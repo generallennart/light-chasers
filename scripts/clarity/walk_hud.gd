@@ -120,10 +120,17 @@ func _draw() -> void:
 	if x + tw > limit:
 		fs = 15
 		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if x + tw > limit and room != "":
+		# Still under the card: the room goes (your chip on the ship bar
+		# names it); a title is never cut by a panel.
+		title = title.substr(0, title.length() - room.length() - 5)
+		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
 	var hw := _font.get_string_size("F1 help", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var help_here := x + tw + 16.0 + hw <= limit
-	if help_here:
+	# The ship bar's top line carries the F1 cap: said once.
+	var bar_up: bool = Clarity.bar_h > 0.0
+	if help_here and not bar_up:
 		_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	y += 26.0
 	var stack := x + 190.0 + 168.0 > limit
@@ -131,7 +138,7 @@ func _draw() -> void:
 	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
 	# Not beside the title: after the last bar on its row, never on the AIR
 	# label (tutorial review: "FAIRelp").
-	if not help_here:
+	if not help_here and not bar_up:
 		var hx := x + 182.0 if stack else x + 190.0 + 176.0
 		if hx + hw <= limit:
 			_text(Vector2(hx, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
