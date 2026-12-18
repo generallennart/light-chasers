@@ -3813,6 +3813,31 @@ func _crew_test_window(fails: Array) -> void:
 		fails.append("window guard: no ship in the crew test has a window")
 
 
+## Rooms keep the fight (lift 1): a hurt room carries scars, as many as
+## its damage says, and a full repair clears every one.
+func _crew_test_scars(own: Node, fails: Array) -> void:
+	if ShipInterior.scar_count(1.0) != 0 or ShipInterior.scar_count(0.5) < 1 or ShipInterior.scar_count(0.0) != ShipInterior.SCARS_MAX:
+		fails.append("scar guard: scar count does not follow damage")
+		return
+	var inn = own.get("interior")
+	var part := -1
+	for i in own.types.size():
+		if inn and not Interior.is_structure(own.types[i]) and Interior.walkable(own, own.cells[i]):
+			part = i
+			break
+	if part < 0:
+		fails.append("scar guard: no walkable room on the own ship")
+		return
+	inn._update_scars(part, 0.0)
+	var n: int = (inn._scars.get(part, []) as Array).size()
+	inn._update_scars(part, 1.0)
+	var left: int = (inn._scars.get(part, []) as Array).size()
+	if n < 1:
+		fails.append("scar guard: a broken room shows no scars")
+	if left != 0:
+		fails.append("scar guard: repair leaves %d scars" % left)
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
@@ -3828,6 +3853,7 @@ func _run_crew_test() -> void:
 	# fight dims the lamps, a hit dips them, an unpowered room goes dark.
 	_crew_test_light(own, fails)
 	_crew_test_window(fails)
+	_crew_test_scars(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
@@ -4533,8 +4559,11 @@ func _take_screenshots(prefix: String) -> void:
 		if "--hits" in OS.get_cmdline_user_args() and i >= 4 and i <= 6:
 			# Dev (rooms-alive): three hits in a row on your ship (flash check).
 			var mh := multiplayer.get_unique_id()
-			if crew.has(mh) and ships.has(crew[mh].ship):
-				var hs: Node = ships[crew[mh].ship]
+			var hid = crew[mh].get("ship", 0) if crew.has(mh) else 0
+			if not ships.has(hid) and not ships.is_empty():
+				hid = _sorted_ship_ids()[0]   # on foot before the crew entry names a ship
+			if ships.has(hid):
+				var hs: Node = ships[hid]
 				var hk: int = (i * 7) % hs.types.size()
 				for a12 in OS.get_cmdline_user_args():
 					if a12.begins_with("--stand-room="):
@@ -4543,6 +4572,12 @@ func _take_screenshots(prefix: String) -> void:
 								hk = k12
 								break
 				hs.hit_time[hk] = Time.get_ticks_msec() / 1000.0
+				# --hits-damage: the hits really hurt (lasting scars appear fresh).
+				if "--hits-damage" in OS.get_cmdline_user_args() and i <= 5:
+					hs.set_module_hp(hk, maxf(0.0, hs.hp[hk] - hs.max_hp[hk] * 0.45))
+				# --hits-repair: the third beat repairs it fully (scars must clear).
+				if "--hits-repair" in OS.get_cmdline_user_args() and i == 6:
+					hs.set_module_hp(hk, hs.max_hp[hk])
 		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
 			# Killcam test: die after the fight has been running a while.
 			var me1 := multiplayer.get_unique_id()
@@ -4847,8 +4882,21 @@ func _take_screenshots(prefix: String) -> void:
 								var tc := Interior.tile_center(sh.cells[k])
 								var po: Vector3 = sh.interior.push_out(tc)
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
+						if arg.begins_with("--fight-damage=") and not sh.has_meta("dev_fight"):
+							# Dev (scars roll-out): the ship after a real fight. "all0" =
+							# every room broken (cost check), else a seed: rooms hurt at random.
+							sh.set_meta("dev_fight", true)
+							var fv := arg.trim_prefix("--fight-damage=")
+							var rng := RandomNumberGenerator.new()
+							rng.seed = 0 if fv == "all0" else int(fv)
+							for k in sh.types.size():
+								if Interior.is_structure(sh.types[k]):
+									continue
+								var fr: float = 0.0 if fv == "all0" else [1.0, 1.0, 0.6, 0.3, 0.0][rng.randi() % 5]
+								if fr < 1.0:
+									sh.set_module_hp(k, sh.max_hp[k] * fr)
 						if arg.begins_with("--room-state=") and sh.interior:
-							# Dev (rooms-alive): FAMILY:off|broken|air for state stills.
+							# Dev (rooms-alive): FAMILY:off|broken|damaged|ion|air|air0|fire|breach for state stills.
 							var rv := arg.trim_prefix("--room-state=").split(":")
 							var lay := Interior.tiles(sh)
 							for k in sh.types.size():
@@ -4864,6 +4912,10 @@ func _take_screenshots(prefix: String) -> void:
 									"ion":
 										# A real off state (ion hit): ship bar and room switch together.
 										ShipSystems.ion(sh, k, 120.0)
+									"fire":
+										sh.fires[sh.cells[k]] = 1.0
+									"breach":
+										sh.breaches[sh.cells[k]] = 0.15
 									"air", "air0":
 										for t in lay:
 											if k in (lay[t] as Array):

@@ -408,6 +408,16 @@ static func range_to(p: Vector3, cam: Node3D = null) -> float:
 
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## Your head tag on foot (BURNING / LOW AIR / NO AIR plate and health bar),
+## as drawn last frame by crew_overlay: room trouble badges keep off it.
+static var head_rect := Rect2()
+static var head_frame := -10
+
+
+static func head_tag_on() -> bool:
+	return Engine.get_process_frames() - head_frame <= 2
+
+
 ## G 2026-12-09: focused HUD by default; while Tab is held the extra info
 ## (store, cargo, fuel, system, clock, sensor keys) shows small in corners.
 static var informed := false
