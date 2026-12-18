@@ -1246,8 +1246,11 @@ func _cursor_card(ed: Control, font: Font) -> void:
 	# are (they hide meanwhile; they are in KEY too). Vision 2026-12-18.
 	var bottom := ed.size.y - 66.0
 	var solid: Array[Rect2] = [keep.grow(4.0)]
+	# Off deck 0 the deck below shows through, shaded: that is what you build
+	# on, so the card keeps off it too (vision cold run 2026-12-18).
+	var under := _base_deck() if layer != 0 else layer
 	for q: Vector3i in _owner:
-		if q.y == layer:
+		if q.y == layer or q.y == under:
 			solid.append(_cell_rect(q))
 	var cands := [Vector2(keep.end.x + 12.0, keep.position.y), Vector2(keep.position.x - 12.0 - cw, keep.position.y),
 		Vector2(keep.get_center().x - cw * 0.5, keep.end.y + 10.0), Vector2(keep.get_center().x - cw * 0.5, keep.position.y - th - 10.0),
@@ -2795,8 +2798,13 @@ func _build_ui() -> void:
 	_refresh_lists()
 	_no_focus(_ui)
 	_set_category(0)
+	# First open: Structure with Hull (corridor) in hand, so the first click
+	# grows the frame. Returning players get the part they last held.
+	var last_tool := str(_cfg_get("last_tool", ""))
+	if last_tool != "" and Defs.MODULES.has(last_tool) and str(_cfg_get("last_saved", "")) != "" and not "--builder-cold" in OS.get_cmdline_user_args():
+		tool = last_tool
 	_set_tool(tool)
-	_set_seat(seat)
+	_set_seat(seat, false)
 	_set_facing(facing)
 	_set_layer(0)
 	_set_paint("shade", 0)
@@ -3022,10 +3030,12 @@ func _set_tool(t: String) -> void:
 	_say(_pname(t) + ": " + Keybinds.fmt(PART_HELP.get(t, "")))
 
 
-func _set_seat(s: String) -> void:
+func _set_seat(s: String, pick := true) -> void:
 	seat = s
 	for k in _seat_buttons:
 		_seat_buttons[k].button_pressed = k == s
+	if not pick:
+		return
 	if not DesignLib.is_weapon(tool):
 		_set_tool("laser")
 	_say("New weapons go to: " + DesignLib.SEAT_NAMES[s])
@@ -3197,7 +3207,20 @@ func _refresh_info_now() -> void:
 	var d := _design()
 	var st := DesignLib.stats(d)
 	var ck := DesignLib.check(d)
-	_class_badge.text = str(st["class"]).to_upper() + "  "
+	# A frame without cockpit, reactor or thrusters is not a ship: the line says
+	# what is missing instead of a class (vision cold run 2026-12-18).
+	var lacks: Array[String] = []
+	for m in DesignLib.must_haves(d.cells, ck.issues).slice(0, 3):
+		if not m[1]:
+			lacks.append(str(m[0]).to_lower())
+	if lacks.is_empty():
+		_class_badge.text = str(st["class"]).to_upper() + "  "
+		_class_badge.add_theme_font_size_override("font_size", 22)
+		_class_bar.visible = true
+	else:
+		_class_badge.text = "NOT A SHIP YET: needs " + ", ".join(lacks)
+		_class_badge.add_theme_font_size_override("font_size", 15)
+		_class_bar.visible = false
 	var next_at := 0.0
 	var prev_at := 0.0
 	for k in DesignLib.CLASSES:
@@ -3387,9 +3410,9 @@ func _refresh_decks() -> void:
 		for it in _issues:
 			if it.cells.any(func(q): return q is Vector3i and q.y == y):
 				probs += 1
-		# Plain words, not a bare "!1" (QA builder-learn recheck).
-		b.text = (("+%d" % y) if y > 0 else ("0" if y == 0 else str(y))) + (": %s" % _count(probs, "mark") if probs > 0 and y != layer else "")
-		b.tooltip_text = "Deck %d%s%s" % [y, " (the crew deck)" if y == 0 else "", ("\n%d problem(s) marked on this deck" % probs) if probs > 0 else ""]
+		# Warning sign + count on other decks (vision cold run 2026-12-18).
+		b.text = (("+%d" % y) if y > 0 else ("0" if y == 0 else str(y))) + (" ⚠%d" % probs if probs > 0 and y != layer else "")
+		b.tooltip_text = "Deck %d%s%s" % [y, " (the crew deck)" if y == 0 else "", ("\n%d %s marked on this deck" % [probs, "problem" if probs == 1 else "problems"]) if probs > 0 else ""]
 
 
 func _editor_input(event: InputEvent) -> void:
@@ -5062,7 +5085,7 @@ func _draw_issues() -> void:
 			_badge(bc, stop, i + 1, br)
 			if cs >= 12.0 and not labelled:
 				labelled = true
-				tags.append({"tp": bc + Vector2(br + 4, 12 * 0.38), "tag": it.tag, "col": col.lightened(0.25)})
+				tags.append({"tp": bc + Vector2(br + 8, 12 * 0.38), "tag": it.tag, "col": col.lightened(0.25)})
 			blocks.append(Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0))
 	# Tags last, so no badge covers one and none prints over another.
 	# Mirror twins share a tag: the badge number is enough for the second.
@@ -5106,6 +5129,12 @@ func _cfg_get(k: String, def):
 	var cf := ConfigFile.new()
 	cf.load(BuildGuide.SEEN_FILE)
 	return cf.get_value("builder", k, def)
+
+
+func _exit_tree() -> void:
+	var dev := Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--shot") or x.begins_with("--builder-selftest") or x.ends_with("-autoplay"))
+	if not dev and not _pin_busy and Defs.MODULES.has(tool):
+		_cfg_set("last_tool", tool)
 
 
 func _cfg_set(k: String, v) -> void:
