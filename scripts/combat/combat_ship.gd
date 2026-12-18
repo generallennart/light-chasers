@@ -1839,7 +1839,7 @@ func damage_module(i: int, amount: float, splash: float, arena: Node) -> void:
 func damage_shield(amount: float, arc := -1) -> void:
 	if arc < 0:
 		arc = 0
-	if arc >= shield_arc_hp.size():
+	if arc >= shield_arc_hp.size() or has_meta("covered"):
 		return
 	var was: float = shield_arc_hp[arc]
 	shield_arc_hp[arc] = maxf(0.0, shield_arc_hp[arc] - amount)
@@ -2024,8 +2024,8 @@ func _shield_hit() -> void:
 
 
 func _hurt(i: int, amount: float, arena: Node) -> void:
-	if ghost[i]:
-		return
+	if ghost[i] or has_meta("covered"):
+		return   # covered: a crew member is still under the loading cover (nobody is shot under it)
 	if hp[i] <= 0.0:
 		_ruin(i, amount, arena)
 		return

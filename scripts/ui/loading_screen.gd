@@ -165,7 +165,8 @@ func _process(delta: float) -> void:
 		var sc := get_tree().current_scene
 		if _t <= max_secs and multiplayer.has_multiplayer_peer() and multiplayer.is_server() \
 				and sc != null and sc.has_method("peers_ready") and not sc.peers_ready():
-			_label.text = "Waiting for the other players..."
+			var who: String = sc.covered_names() if sc.has_method("covered_names") else ""
+			_label.text = "Waiting for %s..." % (who if who != "" else "the other players")
 			return
 		_finish()
 

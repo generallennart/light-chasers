@@ -52,6 +52,8 @@ var _time := 0.0
 ## Loading cover (LoadingScreen): peers whose cover is off. The host's cover
 ## (and the paused match) waits until every connected player is in.
 var _covers_off := {}
+var _joined_at := {}   # peer -> match time it joined (a cover never protects past COVER_MAX)
+const COVER_MAX := 75.0
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
@@ -84,6 +86,8 @@ func _ready() -> void:
 		ml.arena = self
 		add_child(ml)
 	GameSettings.load_settings()   # camera shake on/off for CameraShake
+	if DisplayServer.get_name() == "headless" or "--no-loading" in OS.get_cmdline_user_args():
+		_report_no_cover.call_deferred()
 	if DisplayServer.get_name() != "headless":
 		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
 		var gm: Node = GameMenu.new()
@@ -723,6 +727,7 @@ func team_count() -> int:
 
 
 func _add_crew(peer: int) -> void:
+	_joined_at[peer] = _time
 	var counts := []
 	counts.resize(team_count())
 	counts.fill(0)
@@ -2183,6 +2188,7 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_time += delta
+	_step_covers()
 	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
@@ -3840,6 +3846,16 @@ func _run_crew_test() -> void:
 		work(own.ship_id, hull, 1.0 / 60.0)
 	if own.hp[hull] <= 10.0:
 		fails.append("repair did nothing")
+	# Loading cover guard (vision): a ship with a crew member still under the
+	# cover takes no hull or shield damage.
+	own.set_meta("covered", true)
+	var hp_before: float = own.hp[hull]
+	own.damage_module(hull, 50.0, 0.0, self)
+	var sh_before: float = own.shield_arc_hp[0] if own.shield_arc_hp.size() > 0 else 0.0
+	own.damage_shield(50.0, 0)
+	own.remove_meta("covered")
+	if own.hp[hull] != hp_before or (own.shield_arc_hp.size() > 0 and own.shield_arc_hp[0] != sh_before):
+		fails.append("a covered ship took damage")
 	# Fire and breach in the hull tile: R puts out the fire, then seals the breach.
 	var ht := Vector3i(hc)
 	own.fires = {ht: 1.0}
@@ -4837,7 +4853,46 @@ func _peer_cover_off() -> void:
 
 
 func peers_ready() -> bool:
+	return covered_peers().is_empty()
+
+
+## Players still under their loading cover (connected, no _peer_cover_off
+## yet, joined less than COVER_MAX s ago).
+func covered_peers() -> Array:
+	var out := []
 	for p in multiplayer.get_peers():
-		if not _covers_off.has(p):
-			return false
-	return true
+		if not _covers_off.has(p) and _time - float(_joined_at.get(p, _time)) < COVER_MAX:
+			out.append(p)
+	return out
+
+
+func covered_names() -> String:
+	var names := []
+	for p in covered_peers():
+		names.append(str(Net.players.get(p, "player %d" % p)))
+	return ", ".join(names)
+
+
+## Host: a ship whose crew includes a player still under the cover cannot be
+## hit (vision: nobody is ever shot under a cover; the match may start
+## without a slow client only after the cap).
+func _step_covers() -> void:
+	var cov := {}
+	for p in covered_peers():
+		var c: Dictionary = crew.get(p, {})
+		for k in ["ship", "walk", "home"]:
+			var sid := int(c.get(k, 0))
+			if sid != 0:
+				cov[sid] = true
+	for id in ships:
+		var s = ships[id]
+		if cov.has(id):
+			s.set_meta("covered", true)
+		elif s.has_meta("covered"):
+			s.remove_meta("covered")
+
+
+## A client with no cover (headless, --no-loading) says so at once.
+func _report_no_cover() -> void:
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		_peer_cover_off.rpc_id(1)
