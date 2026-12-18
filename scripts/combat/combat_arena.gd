@@ -4390,7 +4390,7 @@ func _take_screenshots(prefix: String) -> void:
 					if not "--calm" in OS.get_cmdline_user_args():
 						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 						sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
-						if _dev_work == "breach" and controller:
+						if _dev_work in ["breach", "fire"] and controller:
 							# Dev (review): one breach in the pilot room, you beside it
 							# in the same room, facing it, really holding R (no fire,
 							# so the prompt can only name the breach).
@@ -4403,7 +4403,11 @@ func _take_screenshots(prefix: String) -> void:
 									var n14: Vector3i = b14 + d14
 									if n14 == st or not Interior.walkable(sh, n14) or not Interior.edge_open(sh, n14, b14):
 										continue
-									sh.breaches = {b14: 0.15}
+									if _dev_work == "fire":
+										sh.breaches = {}
+										sh.fires = {b14: 1.0}
+									else:
+										sh.breaches = {b14: 0.15}
 									var to14 := Interior.tile_center(b14) - Interior.tile_center(n14)
 									var at14 := Interior.tile_center(n14) + to14 * 0.4   # at the hole's edge, in reach
 									get_tree().create_timer(1.0).timeout.connect(func():
