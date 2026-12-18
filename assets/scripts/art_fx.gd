@@ -1072,8 +1072,28 @@ static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, li
 	mi.global_position = pos
 	mi.scale = Vector3.ONE * size
 	var tw := mi.create_tween()
-	tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, life)
+	tw.tween_method(func(v: float):
+		m.set_shader_parameter("t", v)
+		var dim := _flash_dim(mi, size)
+		# a screen-filling burst also swells in gently (no one-frame jump)
+		dim *= lerpf(smoothstep(0.0, 0.4, v), 1.0, clampf((dim - 0.12) / 0.88, 0.0, 1.0))
+		m.set_shader_parameter("near_dim", dim), 0.0, 1.0, life)
 	tw.tween_callback(mi.queue_free)
+
+
+## 1 normally; down to 0.05 when a burst of radius `size` would cover most of
+## the view of the camera that draws the match (never a white-out).
+static func _flash_dim(mi: Node3D, size: float) -> float:
+	if not is_instance_valid(mi) or not mi.is_inside_tree():
+		return 1.0
+	var cam: Camera3D = PhenomenaArt.main_view(mi).get("cam")
+	if cam == null:
+		cam = mi.get_viewport().get_camera_3d()
+	if cam == null:
+		return 1.0
+	var d := maxf(cam.global_position.distance_to(mi.global_position), 0.1)
+	var cover := size / (d * tan(deg_to_rad(cam.fov) * 0.5))
+	return lerpf(1.0, 0.12, smoothstep(0.25, 0.9, cover))
 
 
 const BEAM_IN_SHADER := preload("res://assets/shaders/beam_in.gdshader")

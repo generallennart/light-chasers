@@ -12,6 +12,10 @@ uniform float seed = 0.0;
 uniform float energy = 2.2;
 uniform float spikes = 1.0;     // 0 = soft bloom only (shield, miss)
 uniform float min_px = 15.0;    // smallest on-screen radius, pixels
+// Never a white-out (QA r11, flash rule): ArtFx.impact_flash sets this from
+// how much of the view the burst covers (own ship's jump arrival, a hit at the
+// camera): a burst filling the screen becomes a soft glow, not white.
+uniform float near_dim = 1.0;
 
 varying float grow;
 
@@ -58,5 +62,5 @@ void fragment() {
 	vec3 col = hot * core * 1.4 + tint * (bloom + sp * 0.9);
 	// Keep the far-away version (grown to min_px) softer: it marks, not blinds.
 	col /= mix(1.0, grow, 0.35);
-	ALBEDO = min(col * energy * rise * fade, vec3(3.0));
+	ALBEDO = min(col * energy * rise * fade, vec3(3.0)) * near_dim;
 }
