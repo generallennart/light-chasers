@@ -1369,6 +1369,7 @@ func eva_exit() -> void:
 	# E held while coming in must not throw you straight back out.
 	if _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
+	c["hatch_at"] = [s.ship_id, k, _time]   # interiors show the airlock cycle
 	eva_start(peer, Eva.hatch_outside(s, k), s.velocity, s)
 
 
@@ -1413,6 +1414,8 @@ func eva_enter_as(peer: int) -> void:
 	var land := Interior.tile_center(w.tile)
 	if not Interior.can_stand(w.ship, land):
 		land = Interior.open_spot(w.ship, w.tile, land)
+	if w.hatch and w.ship.team == e.team:
+		crew[peer]["hatch_at"] = [w.ship.ship_id, w.key, _time]   # airlock cycle in
 	_put_on_foot(peer, w.ship.ship_id, land)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if w.ship.team != e.team:
@@ -4447,6 +4450,20 @@ func _run_crew_test() -> void:
 
 ## Dev aid: saves screenshots of a running game so changes can be looked at
 ## without a person at the screen. --shot=prefix  (writes prefix_1.png ...)
+## Dev (lift 3): the ship's first hatch. PEER >= 0: that crew member just came
+## through it (airlock cycle); -1: it stands open to space.
+func _dev_hatch(sh: Node, peer: int) -> void:
+	for kh: Vector4i in Interior.door_edges(sh):
+		if Interior.is_hatch(kh) and Interior.walkable(sh, Vector3i(kh.x, kh.y, kh.z)):
+			if peer >= 0:
+				crew[peer]["hatch_at"] = [sh.ship_id, kh, _time]
+			else:
+				var dd: Dictionary = sh.doors.duplicate()
+				dd[kh] = Interior.DOOR_OPEN
+				sh.doors = dd
+			return
+
+
 func _take_screenshots(prefix: String) -> void:
 	# Optional: --view=N (Clarity view), --seat=gun1, --mouse=x,y, --f=F3F4 toggles.
 	for a in OS.get_cmdline_user_args():
@@ -4518,6 +4535,23 @@ func _take_screenshots(prefix: String) -> void:
 				# --hits-repair: the third beat repairs it fully (scars must clear).
 				if "--hits-repair" in OS.get_cmdline_user_args() and i == 6:
 					hs.set_module_hp(hk, hs.max_hp[hk])
+		# Dev (lift 3): --hatch-cycle-at=N = you come in through the first
+		# hatch at shot N (the real crew path); --hatch-open[=N] = it stands
+		# open to space from shot N on (bare --hatch-open: at once, above).
+		for a14 in OS.get_cmdline_user_args():
+			if not (a14.begins_with("--hatch-cycle-at=") or a14.begins_with("--hatch-open=")):
+				continue
+			var me14 := multiplayer.get_unique_id()
+			var id14 = crew[me14].get("ship", 0) if crew.has(me14) else 0
+			if not ships.has(id14) and not ships.is_empty():
+				id14 = _sorted_ship_ids()[0]   # on foot before the crew entry names a ship
+			if not ships.has(id14) or not crew.has(me14):
+				continue
+			var sh14: Node = ships[id14]
+			if a14.begins_with("--hatch-cycle-at=") and i == int(a14.get_slice("=", 1)):
+				_dev_hatch(sh14, me14)
+			if a14.begins_with("--hatch-open=") and i == int(a14.get_slice("=", 1)):
+				_dev_hatch(sh14, -1)
 		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
 			# Killcam test: die after the fight has been running a while.
 			var me1 := multiplayer.get_unique_id()
@@ -4668,6 +4702,14 @@ func _take_screenshots(prefix: String) -> void:
 										# step back from it (rooms-alive viewports review).
 										# --stand-shift=X,Z: metres off that spot (clips of a
 										# seated crewmate, so you don't stand in front of them).
+										# --stand-hatch: in front of the ship's first hatch (lift 3 review).
+										if "--stand-hatch" in OS.get_cmdline_user_args():
+											for kh: Vector4i in Interior.door_edges(sh):
+												if Interior.is_hatch(kh) and Interior.walkable(sh, Vector3i(kh.x, kh.y, kh.z)):
+													var dh := Vector3(Interior.hatch_dir(kh))
+													# in the next room in, looking at the hatch: the floor gauge stays in view
+													at10 = Interior.tile_center(Interior.nearest_walkable(sh, Vector3i(kh.x, kh.y, kh.z) - Vector3i(dh))) - Vector3(0, 0, 0)
+													break
 										if "--stand-window" in OS.get_cmdline_user_args():
 											var wf10: Array = Interior.window_faces(sh)
 											if not wf10.is_empty():
@@ -4822,6 +4864,8 @@ func _take_screenshots(prefix: String) -> void:
 								var tc := Interior.tile_center(sh.cells[k])
 								var po: Vector3 = sh.interior.push_out(tc)
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
+						if arg == "--hatch-open":
+							_dev_hatch(sh, -1)
 						if arg.begins_with("--fight-damage=") and not sh.has_meta("dev_fight"):
 							# Dev (scars roll-out): the ship after a real fight. "all0" =
 							# every room broken (cost check), else a seed: rooms hurt at random.
