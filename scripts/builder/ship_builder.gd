@@ -88,6 +88,37 @@ static func size_letter(t: String, pname: String) -> String:
 	return "S" if n <= 2 else ("M" if n <= 6 else "L")
 
 
+## YOU HOLD starts at one height on every tab (vision 2026-12-18): its
+## box is as tall as it gets for a gun (card, who fires it, facing).
+func _pin_held() -> void:
+	if _held_box == null:
+		return
+	var keep_tool := tool
+	var keep_cat := _cat
+	var keep_say: String = _status.tooltip_text if _status else ""
+	var keep_txt: String = _status.text if _status else ""
+	_set_tool("laser_m" if Defs.MODULES.has("laser_m") else "laser")
+	await get_tree().process_frame
+	var h := _held_box.get_combined_minimum_size().y
+	_set_tool(keep_tool)
+	_set_category(keep_cat)
+	if _status:
+		_status.text = keep_txt
+		_status.tooltip_text = keep_say
+	_held_box.custom_minimum_size.y = h + 4.0
+
+
+## How many size letters a part's family comes in (parts on the catalogue).
+func _family_sizes(t: String) -> int:
+	var fam := Defs.family(t)
+	var seen := {}
+	for c in _categories():
+		for u in c[1]:
+			if Defs.family(u) == fam:
+				seen[size_letter(u, _pname(u))] = true
+	return seen.size()
+
+
 func _best_for(t: String) -> String:
 	if BEST_FOR.has(t):
 		return BEST_FOR[t]
@@ -385,6 +416,7 @@ func _ready() -> void:
 			_undo.clear()
 			_say("A new ship: cockpit, reactor and a thruster. Pick parts on the left and click the grid to build around them.")
 	_render_icons()
+	_pin_held.call_deferred()
 	# Dev: break the loaded ship to show the check marks (screenshots, QA).
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--builder-add="):
@@ -438,6 +470,27 @@ var _fitted := false
 
 
 func _process(delta: float) -> void:
+	if _parts_more and _pscroll:
+		if _parts_more.get_parent() == null:
+			_ui.add_child(_parts_more)
+		var r := _pscroll.get_global_rect()
+		var top := r.end.y - 24.0
+		var vb := _pscroll.get_v_scroll_bar()
+		var more: bool = vb.max_value - vb.page > _pscroll.scroll_vertical + 2.0
+		var hidden := 0
+		if more:
+			for c in _part_grid.get_children():
+				var cr: Rect2 = c.get_global_rect()
+				if cr.position.y < top and cr.end.y > top:
+					top = minf(top, cr.position.y - 2.0)
+			for c in _part_grid.get_children():
+				if c.visible and c.get_global_rect().end.y > top + 1.0:
+					hidden += 1
+		_parts_more.visible = more and hidden > 0
+		if _parts_more.visible:
+			_parts_more.text = "MORE BELOW (%d)  scroll" % hidden
+			_parts_more.global_position = Vector2(r.position.x, top)
+			_parts_more.size = Vector2(r.size.x, r.end.y - top)
 	if _more_below and _rscroll:
 		var vb := _rscroll.get_v_scroll_bar()
 		var more: bool = _right_panel.visible and vb.max_value - vb.page > _rscroll.scroll_vertical + 2.0
@@ -1094,6 +1147,9 @@ func _base_deck() -> int:
 ## flips side at the grid's edge. No delay, no fade.
 var _card_docked := false   # the cursor card sits in the key-hint strip
 var _rscroll: ScrollContainer
+var _held_box: VBoxContainer
+var _pscroll: ScrollContainer
+var _parts_more: Label
 var _more_below: Label
 
 
@@ -2273,6 +2329,21 @@ func _build_ui() -> void:
 	var held := VBoxContainer.new()
 	held.add_theme_constant_override("separation", 4)
 	lroot.add_child(held)
+	_held_box = held
+	_pscroll = pscroll
+	# Parts that don't fit: a bar at the list's foot says how many.
+	_parts_more = Label.new()
+	_parts_more.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_parts_more.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_parts_more.add_theme_font_size_override("font_size", 12)
+	_parts_more.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
+	var pmb := StyleBoxFlat.new()
+	pmb.bg_color = Color(0.03, 0.045, 0.075, 1.0)
+	pmb.border_color = Color(0.45, 0.65, 1.0, 0.5)
+	pmb.border_width_top = 1
+	_parts_more.add_theme_stylebox_override("normal", pmb)
+	_parts_more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_parts_more.visible = false
 	lbox = held   # seat and facing rows below go into the pinned part
 	_title(held, "YOU HOLD")
 	var card := HBoxContainer.new()
@@ -2839,6 +2910,7 @@ func _set_category(i: int) -> void:
 		b.set_meta("icon_rect", ic)   # the thumbnail arrives later (_render_icons)
 		var sl := Label.new()
 		sl.text = size_letter(t, _pname(t))
+		sl.visible = _family_sizes(t) > 1   # one size only: the letter says nothing
 		sl.add_theme_font_size_override("font_size", 11)
 		sl.add_theme_color_override("font_color", Color(0.02, 0.03, 0.05))
 		var sst := StyleBoxFlat.new()
