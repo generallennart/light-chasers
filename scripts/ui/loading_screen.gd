@@ -149,6 +149,7 @@ func _process(delta: float) -> void:
 		if _scene_ready():
 			_world_t = _t
 			_label.text = "Preparing effects..."
+			_hold_match(true)
 		elif _t > max_secs:
 			_finish()
 		return
@@ -159,6 +160,13 @@ func _process(delta: float) -> void:
 	var since := _t - _world_t
 	_bar.value = 0.5 + 0.5 * clampf(minf(since / MIN_SECS, float(_frames) / MIN_FRAMES), 0.0, 1.0) * (1.0 if _warm_done else 0.6)
 	if (_warm_done and since >= MIN_SECS and _frames >= MIN_FRAMES) or _t > max_secs:
+		# LAN: the host's cover stays until every player's cover is off (the
+		# match is held for all), never past max_secs.
+		var sc := get_tree().current_scene
+		if _t <= max_secs and multiplayer.has_multiplayer_peer() and multiplayer.is_server() \
+				and sc != null and sc.has_method("peers_ready") and not sc.peers_ready():
+			_label.text = "Waiting for the other players..."
+			return
 		_finish()
 
 
@@ -168,6 +176,8 @@ func _warm(scene: Node) -> void:
 	_label.text = "Preparing effects (the first match takes longest)..."
 	Sfx.preload_combat()
 	var w := ArtFx.warm(scene)
+	if w != null and is_instance_valid(w):
+		w.process_mode = Node.PROCESS_MODE_ALWAYS   # the match is held (paused) under the cover
 	if w == null or not is_instance_valid(w):
 		_warm_done = true
 		return
@@ -175,8 +185,39 @@ func _warm(scene: Node) -> void:
 	_warm_done = true
 
 
+## Nothing in the match advances under the cover (QA r10/r11: a duel laser
+## was destroyed before the cover lifted). The host (or an offline game)
+## pauses its tree from the moment the world exists until its cover lifts,
+## and on LAN until every player's cover is off (arena.peers_ready). A
+## client never pauses its own tree: the host's hold stops the match.
+func _hold_match(on: bool) -> void:
+	var sc := get_tree().current_scene
+	if on:
+		var net := get_tree().root.get_node_or_null("Net")
+		if net:
+			net.process_mode = Node.PROCESS_MODE_ALWAYS
+		if not multiplayer.has_multiplayer_peer() or multiplayer.is_server():
+			get_tree().paused = true
+			if sc:
+				sc.set_meta("held_at", sc.get("_time"))
+		return
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		if sc and sc.has_method("_peer_cover_off"):
+			sc._peer_cover_off.rpc_id(1)
+	else:
+		if sc:
+			var moved := float(sc.get("_time")) - float(sc.get_meta("held_at", 0.0))
+			print("[loading] match held: time %.2f -> %.2f under the cover" % [float(sc.get_meta("held_at", 0.0)), float(sc.get("_time"))])
+			if "--loading-guard" in OS.get_cmdline_user_args():
+				# Guard test (xvfb): the match clock must not move under the cover.
+				print("LOADING GUARD %s (match moved %.3f s under the cover)" % ["PASS" if moved < 0.02 else "FAIL", moved])
+				get_tree().quit(0 if moved < 0.02 else 1)
+		get_tree().paused = false
+
+
 func _finish() -> void:
 	_fading = true
+	_hold_match(false)
 	print("[loading] cover off after %.1f s (world %s, warm %s)" % [_t, _world_t >= 0.0, _warm_done])
 	var tw := create_tween()
 	tw.tween_property(_root, "modulate:a", 0.0, 0.35)

@@ -14,6 +14,7 @@ var shots := []
 var ripple: ShaderMaterial = null   # --ripple: the shield-hit ripple
 var jump := false   # --jump: ramp the jump charge instead of hits
 var wave := false   # --wave: the breakup energy wave, seen from above
+var arrive := false # --arrive: the jump-arrival flash on your own ship (QA r11 white-out); record with --write-movie
 
 
 func _ready() -> void:
@@ -29,6 +30,9 @@ func _ready() -> void:
 			ripple.set_shader_parameter("seed", 7.0)
 		elif a == "--wave":
 			wave = true
+			plan = []
+		elif a == "--arrive":
+			arrive = true
 			plan = []
 		elif a == "--jump":
 			jump = true
@@ -85,6 +89,15 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 	if wave and t > 2.3:
 		get_tree().quit()
+	if arrive:
+		if t - delta < 1.0 and t >= 1.0:
+			# galaxy._jump_flash at the arrival point = your ship's centre
+			ArtFx.impact_flash(self, Vector3.ZERO, Color("9fd8ff"), 40.0 * 1.3, 0.8, 0.0)
+		for f in [1.05, 1.2, 1.4, 1.7]:
+			if t - delta < f and t >= f:
+				get_viewport().get_texture().get_image().save_png("%s_arrive_%d.png" % [out, int(f * 100)])
+		if t > 2.5:
+			get_tree().quit()
 	if jump:
 		ship.set("jump_charge", clampf((t - 0.5) / 6.0, 0.0, 0.999))
 		if t > 6.6:

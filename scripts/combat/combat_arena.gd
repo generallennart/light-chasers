@@ -49,6 +49,9 @@ var _projectiles: Dictionary = {}   # id -> {pos, vel, weapon, team, owner, life
 var _proj_nodes: Dictionary = {}    # id -> MeshInstance3D (all peers)
 var _rebuild_queue: Array = []      # [{team, design, slot, at}]
 var _time := 0.0
+## Loading cover (LoadingScreen): peers whose cover is off. The host's cover
+## (and the paused match) waits until every connected player is in.
+var _covers_off := {}
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
@@ -218,6 +221,32 @@ func _ready() -> void:
 			add_child(vb)
 	if "--crew-test" in OS.get_cmdline_user_args():
 		_run_crew_test()
+	if "--window-report" in OS.get_cmdline_user_args():
+		# Dev (rooms-alive viewports): which hull faces get a window.
+		get_tree().create_timer(2.0).timeout.connect(func():
+			for id in ships:
+				var ws = ships[id]
+				var wf: Array = Interior.window_faces(ws)
+				var names := []
+				for w in wf:
+					names.append("%s %s d%d %s" % [ws.types[ws.cells.find(w[0])] if ws.cells.find(w[0]) >= 0 else "?", str(w[0]), int(w[1]), "on" if w[2] else "off"])
+				print("WINDOWS ", ws.display_name(), " v", Interior.window_version(ws), ": ", ", ".join(names))
+				var occ := {}
+				for i in ws.cells.size():
+					for c: Vector3i in ws.cells_of(i):
+						occ[c] = ws.types[i]
+				for i in ws.types.size():
+					if Defs.family(ws.types[i]) in Interior.WINDOW_ROOMS or ws.types[i] in Interior.WINDOW_ROOMS:
+						for c: Vector3i in ws.cells_of(i):
+							var nb := []
+							for d in [Vector3i(1,0,0), Vector3i(-1,0,0), Vector3i(0,0,1), Vector3i(0,0,-1)]:
+								nb.append("%s>%s" % [occ.get(c + d, "-"), occ.get(c + d * 2, "-")])
+							print("   ", ws.types[i], " ", c, " ", nb)
+			get_tree().quit())
+	if "--eva-guard-test" in OS.get_cmdline_user_args():
+		var egt: Node = load("res://scripts/dev/eva_guard_test.gd").new()
+		egt.arena = self
+		add_child(egt)
 	if "--shake-test" in OS.get_cmdline_user_args():
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
@@ -580,7 +609,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1321,7 +1350,8 @@ func eva_start(peer: int, pos: Vector3, vel: Vector3, from: Node = null) -> void
 	var sys := -1
 	if galaxy:
 		sys = galaxy.ship_system(from) if from != null else galaxy.system_of(pos)
-	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team, "sys": sys}
+	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team, "sys": sys,
+		"from": from.ship_id if from != null and from.team == c.team else 0}
 	log_event("eva_out", {"peer": peer})
 	_sync_crew.rpc(crew)
 
@@ -2164,6 +2194,11 @@ func _physics_process(delta: float) -> void:
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
+				elif seat == "helm" and crew_outside(id) and not _has_human(id):
+					# Vision 18 Dec (provisional, for G): while any of the ship's
+					# own crew is out on a spacewalk, bots never fly it away;
+					# the helm brakes to a stop and holds. Other seats work on.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
@@ -2348,6 +2383,15 @@ func _collide_rocks(s: Node) -> void:
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
 					log_event("rock_impact", {"ship": s.display_name(), "team": s.team, "speed": snappedf(into, 0.1)})
+
+
+## A human of this ship is outside on a spacewalk (left through its hatch
+## or was blown out of it), and still out there.
+func crew_outside(ship_id: int) -> bool:
+	for p in evas:
+		if int(evas[p].get("from", 0)) == ship_id and crew.has(p) and bool(crew[p].get("eva", false)):
+			return true
+	return false
 
 
 func _has_human(ship_id: int) -> bool:
@@ -3674,6 +3718,91 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 			fails.append("%s: auto doors leave %s unreachable" % [design_name, d.cells[lost[0]][0]])
 
 
+func _crew_test_light(own: Node, fails: Array) -> void:
+	var inn = own.get("interior")
+	if inn == null or not is_instance_valid(inn):
+		fails.append("light guard: own ship has no interior")
+		return
+	for fn in ["_ship_mood", "room_off", "_update_emergency", "_alert_lamp"]:
+		if not inn.has_method(fn):
+			fails.append("ship-state light is gone (Interior.%s missing)" % fn)
+			return
+	var was_alert: bool = Interior.DEV_ALERT
+	Interior.DEV_ALERT = true
+	inn._alert_check = 0.0
+	var mood := 1.0
+	for k in 80:
+		mood = inn._ship_mood(5000.0 + k * 0.05, 0.05)
+	if mood > 0.85:
+		fails.append("light guard: alert does not dim the lamps (%.2f)" % mood)
+	Interior.DEV_ALERT = was_alert
+	inn._alert_check = 0.0
+	for k in 80:
+		mood = inn._ship_mood(6000.0 + k * 0.05, 0.05)
+	var calm: float = mood
+	var hi: int = 0
+	var keep: float = float(own.hit_time[hi])
+	own.hit_time[hi] = 6004.0 + 1000.0
+	var dipped := calm
+	for k in 6:
+		dipped = minf(dipped, inn._ship_mood(7004.0 + k * 0.05, 0.05))
+	own.hit_time[hi] = keep
+	if dipped > calm - 0.05:
+		fails.append("light guard: a hit does not dip the lamps (%.2f -> %.2f)" % [calm, dipped])
+	var part := -1
+	for i in own.types.size():
+		if own.hp[i] > 0.0 and own.is_online(i):
+			part = i
+			break
+	# Fight light stays an accent at every ship size (vision, small ships):
+	# lines only on room sides, at most ALERT_PER_ROOM per room.
+	for room in inn._alert_count:
+		if int(inn._alert_count[room]) > Interior.ALERT_PER_ROOM:
+			fails.append("light guard: %d fight lines in one room" % int(inn._alert_count[room]))
+	if part >= 0:
+		inn.dev_off[part] = true
+		if not inn.room_off(part):
+			fails.append("light guard: an unpowered room does not go dark")
+		inn.dev_off.erase(part)
+
+
+## Windows (vision passed r2, 18 Dec): a room with a window keeps its pane,
+## wall-top glass and floor light; an unpowered room keeps the floor light
+## (it is sunlight). Fails if the window build is lost in a merge.
+func _crew_test_window(fails: Array) -> void:
+	var seen := false
+	for id in ships:
+		var s = ships[id]
+		var inn = s.get("interior")
+		if inn == null or not is_instance_valid(inn):
+			continue
+		var wf: Array = Interior.window_faces(s)
+		if wf.is_empty():
+			continue
+		seen = true
+		var mine := func(g: String) -> Array:
+			return get_tree().get_nodes_in_group(g).filter(func(nd): return inn.is_ancestor_of(nd))
+		if DisplayServer.get_name() == "headless" and mine.call("window_pane").is_empty():
+			inn._build_windows()   # headless interiors skip visuals; build them here to check
+		var panes: int = mine.call("window_pane").size()
+		var lights: Array = mine.call("window_light")
+		if panes != 2 * wf.size() or lights.size() != wf.size():
+			fails.append("window guard: %s has %d windows but %d panes / %d floor lights" % [s.display_name(), wf.size(), panes, lights.size()])
+			return
+		var part: int = int(wf[0][4])
+		inn.dev_off[part] = true
+		inn._update_windows(true)
+		var lit := true
+		for l: MeshInstance3D in lights:
+			lit = lit and l.visible and l.material_override != null
+		inn.dev_off.erase(part)
+		if not lit:
+			fails.append("window guard: an unpowered room loses its window light")
+		return
+	if not seen:
+		fails.append("window guard: no ship in the crew test has a window")
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
@@ -3685,6 +3814,10 @@ func _run_crew_test() -> void:
 		if ships[id].team != own.team:
 			enemy = ships[id]
 			break
+	# Ship-state light (vision passed 18 Dec; once lost in a merge): the
+	# fight dims the lamps, a hit dips them, an unpowered room goes dark.
+	_crew_test_light(own, fails)
+	_crew_test_window(fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
@@ -4499,8 +4632,15 @@ func _take_screenshots(prefix: String) -> void:
 												mid10 += Vector3(float(o11[0]), 0, float(o11[1]))
 										var t10 := Interior.nearest_walkable(sh, Vector3i(roundi(mid10.x), roundi(mid10.y), roundi(mid10.z)))
 										var at10: Vector3 = Interior.open_spot(sh, t10, Interior.tile_center(t10))
+										# --stand-window: in the first room with a window, a
+										# step back from it (rooms-alive viewports review).
 										# --stand-shift=X,Z: metres off that spot (clips of a
 										# seated crewmate, so you don't stand in front of them).
+										if "--stand-window" in OS.get_cmdline_user_args():
+											var wf10: Array = Interior.window_faces(sh)
+											if not wf10.is_empty():
+												var dn: Vector3i = HullSkin.DIRS[int(wf10[0][1])]
+												at10 = Interior.tile_center(wf10[0][3]) - Vector3(dn.x, 0, dn.z) * 0.4
 										for a13 in OS.get_cmdline_user_args():
 											if a13.begins_with("--stand-shift="):
 												var o13 := a13.trim_prefix("--stand-shift=").split(",")
@@ -4689,3 +4829,15 @@ func _take_screenshots(prefix: String) -> void:
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 		print("SHOT %d draws %d prims %d objects %d" % [i + 1, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	get_tree().quit(0)
+
+
+@rpc("any_peer", "reliable")
+func _peer_cover_off() -> void:
+	_covers_off[multiplayer.get_remote_sender_id()] = true
+
+
+func peers_ready() -> bool:
+	for p in multiplayer.get_peers():
+		if not _covers_off.has(p):
+			return false
+	return true
