@@ -1846,7 +1846,11 @@ func _warm_state_shaders() -> void:
 	var air_warm := ShaderMaterial.new()
 	air_warm.shader = preload("res://assets/shaders/air_hatch.gdshader")
 	air_warm.render_priority = 1
-	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm]:
+	var soot_warm := StandardMaterial3D.new()   # the flat soot sprite's kind
+	soot_warm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	soot_warm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	soot_warm.albedo_texture = _scar_texture()
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm, soot_warm] + _scar_mats():
 		var mi := MeshInstance3D.new()
 		mi.name = "WarmState"
 		mi.mesh = q
@@ -2113,6 +2117,7 @@ func _process(delta: float) -> void:
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
 		RoomArt.set_icon_state(m.icon, state, now)
 		_fade_marks_under_hud(m.icon)
+		_update_scars(i, frac)
 		var sp: Node3D = m.sparks
 		sp.visible = frac <= 0.0 or (frac < 0.5 and fmod(now * 0.7 + i * 0.37, 1.0) < 0.25)
 		if sp.visible:
@@ -2628,6 +2633,189 @@ func _root_cam() -> Camera3D:
 				if c0.current and c0.get_viewport() == get_tree().root:
 					_rc = c0
 	return _rc
+
+
+# --- Rooms keep the fight (lift 1) ------------------------------------------------
+# A hurt room carries scars: a soot splat on the floor with scattered chips,
+# and where the tile has a plain wall, a sprung panel.
+# Count follows the damage (SCARS_MAX at broken), so a repair clears them:
+# what you see is what's still wrong. Never fire (no orange, no glow, no
+# flicker), never breach (no blue, no hole), never broken (no wrench, no
+# sparks): dark, matte, still. A fresh scar puffs grey dust once.
+const SCARS_MAX := 2
+const SCAR_INK := Color(0.16, 0.13, 0.11)   # burnt brown-grey, not a hole's black
+const SCAR_PANEL := Color(0.5, 0.51, 0.53)
+static var _scar_tex: ImageTexture = null
+var _scars := {}        # part -> Array[Node3D]
+var _scar_chip_mat: StandardMaterial3D = null
+var _scar_panel_mat: StandardMaterial3D = null
+var _scar_dust_mat: StandardMaterial3D = null
+
+
+static func scar_count(frac: float) -> int:
+	if frac >= 0.999:
+		return 0
+	return clampi(ceili((1.0 - frac) * SCARS_MAX), 1, SCARS_MAX)
+
+
+static func _scar_texture() -> ImageTexture:
+	if _scar_tex != null:
+		return _scar_tex
+	var n := 96
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7311
+	# Irregular splat: a few overlapping lobes, ragged edge, darker core.
+	var lobes := []
+	for k in 6:
+		var ang := rng.randf() * TAU
+		var r := rng.randf_range(0.2, 0.5)
+		lobes.append([Vector2(cos(ang), sin(ang)) * r, rng.randf_range(0.25, 0.42)])
+	for y in n:
+		for x in n:
+			var p := Vector2(x, y) / float(n - 1) * 2.0 - Vector2.ONE
+			var v := maxf(0.0, 1.0 - p.length() / 0.7)
+			for l in lobes:
+				v = maxf(v, 1.0 - (p - (l[0] as Vector2)).length() / float(l[1]))
+			var grain := 0.75 + 0.25 * sin(x * 1.7 + y * 2.3) * sin(x * 0.9 - y * 1.3)
+			var a := clampf(smoothstep(0.0, 0.5, v) * grain, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	_scar_tex = ImageTexture.create_from_image(img)
+	return _scar_tex
+
+
+func _update_scars(i: int, frac: float) -> void:
+	var want := scar_count(frac) if detail >= 2 or frac <= 0.0 else 0
+	var have: Array = _scars.get(i, [])
+	if have.size() == want:
+		return
+	while have.size() > want:
+		var nd: Node3D = have.pop_back()
+		if is_instance_valid(nd):
+			nd.queue_free()
+	while have.size() < want:
+		var sc := _make_scar(i, have.size(), _clock > 1.0)
+		if sc == null:
+			break
+		have.append(sc)
+	_scars[i] = have
+
+
+## Scar materials, made once (and drawn at load by _warm_state_shaders).
+func _scar_mats() -> Array:
+	if _scar_chip_mat == null:
+		_scar_chip_mat = StandardMaterial3D.new()
+		_scar_chip_mat.albedo_color = SCAR_INK.lightened(0.08)
+		_scar_chip_mat.roughness = 0.95
+		_scar_panel_mat = StandardMaterial3D.new()
+		_scar_panel_mat.albedo_color = SCAR_PANEL
+		_scar_panel_mat.roughness = 0.6
+		_scar_panel_mat.metallic = 0.4
+		_scar_dust_mat = StandardMaterial3D.new()
+		_scar_dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_scar_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_scar_dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		_scar_dust_mat.billboard_keep_scale = true
+		_scar_dust_mat.vertex_color_use_as_albedo = true
+		_scar_dust_mat.albedo_texture = _scar_texture()
+	return [_scar_chip_mat, _scar_panel_mat, _scar_dust_mat]
+
+
+func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
+	var cells: Array = ship.cells_of(i)
+	if cells.is_empty():
+		return null
+	var h := absi(hash([ship.types[i], i, k]))
+	var t: Vector3i = cells[h % cells.size()]
+	if not walkable(ship, t):
+		return null
+	_scar_mats()
+	var root := Node3D.new()
+	root.name = "Scar"
+	var c := tile_center(t) - Vector3(0, BODY_Y, 0)
+	# Off the room's middle (machines stand there), toward a wall.
+	var ang := float(h % 628) / 100.0
+	var off := Vector3(cos(ang), 0, sin(ang)) * TILE * 0.24
+	var spot := c + off
+	var soot := RoomArt._flat_sprite(_scar_texture(), TILE * (0.62 + 0.1 * float(h % 3)))
+	soot.modulate = Color(SCAR_INK, 0.85)
+	soot.position = spot + Vector3(0, 0.035, 0)
+	soot.rotation.y = ang
+	soot.render_priority = 0
+	root.add_child(soot)
+	# Chips: one mesh of a few small dark plates round the splat.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in 4:
+		var a2 := ang + q * 1.7
+		var p := spot + Vector3(cos(a2), 0, sin(a2)) * (0.32 + 0.09 * q) + Vector3(0, 0.03, 0)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.09 + 0.03 * (q % 2), 0.025, 0.06)
+		st.append_from(bm, 0, Transform3D(Basis(Vector3.UP, a2 * 2.3), p))
+	var chips := MeshInstance3D.new()
+	chips.mesh = st.commit()
+	chips.material_override = _scar_chip_mat
+	chips.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(chips)
+	# Wall: the nearest side of this tile with a plain wall (not a door,
+	# not the same room): a sprung panel (soot on the dark walls did not read).
+	var best := Vector3i.ZERO
+	var best_d := -2.0
+	for d: Vector3i in FLAT:
+		var nb: Vector3i = t + d
+		if cells.has(nb) or edge_open(ship, t, nb) or door_edges(ship).has(door_key(t, nb)):
+			continue
+		# Prefer a wall the play camera faces (far walls show, near ones are cut).
+		var dd := Vector3(d.x, 0, d.z).dot(off.normalized()) * 0.3
+		var cam := _root_cam()
+		if cam:
+			dd += (global_basis * Vector3(d.x, 0, d.z)).normalized().dot(-cam.global_basis.z)
+
+		if dd > best_d:
+			best_d = dd
+			best = d
+	if best != Vector3i.ZERO:
+		var n := Vector3(best.x, 0, best.z)
+		var along := Vector3(absf(n.z), 0, absf(n.x)) * (1.0 if h % 2 == 0 else -1.0)
+		var wall_at := c + n * (TILE / 2.0 - 0.06 - WALL_HALF_T - 0.01) + along * TILE * 0.18
+		var panel := MeshInstance3D.new()
+		var pb := BoxMesh.new()
+		pb.size = Vector3(0.55, 0.38, 0.03)
+		panel.mesh = pb
+		panel.material_override = _scar_panel_mat
+		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Sprung at the bottom edge: hinged at the top, kicked out from the wall.
+		var yaw := atan2(-n.x, -n.z)
+		panel.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -0.5) * Basis(Vector3.FORWARD, 0.12 * (1.0 if h % 2 == 0 else -1.0))
+		panel.position = wall_at - n * 0.07 + Vector3(0, 0.62, 0) - along * 0.05
+		root.add_child(panel)
+	if fresh and detail >= 2:
+		var dust := CPUParticles3D.new()
+		dust.one_shot = true
+		dust.emitting = true
+		dust.amount = 14
+		dust.lifetime = 1.6
+		dust.explosiveness = 0.9
+		dust.direction = Vector3.UP
+		dust.spread = 60.0
+		dust.initial_velocity_min = 0.4
+		dust.initial_velocity_max = 1.1
+		dust.gravity = Vector3(0, -0.4, 0)
+		dust.scale_amount_min = 0.12
+		dust.scale_amount_max = 0.22
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1, 1)
+		qm.material = _scar_dust_mat
+		dust.mesh = qm
+		var gr := Gradient.new()
+		gr.set_color(0, Color(0.55, 0.55, 0.56, 0.55))
+		gr.set_color(1, Color(0.55, 0.55, 0.56, 0.0))
+		dust.color_ramp = gr
+		dust.position = spot + Vector3(0, 0.2, 0)
+		root.add_child(dust)
+		get_tree().create_timer(2.5).timeout.connect(func(): if is_instance_valid(dust): dust.queue_free())
+	_deck(t.y).add_child(root)
+	return root
 
 
 ## Big floor marks under a HUD block (prompt rows, panels) drop to a
