@@ -272,10 +272,10 @@ func _callouts(vs: Vector2, role: String) -> void:
 		var t := "YOUR TARGET up close. Click its title to make it the crew's target." if role != "gunner" else \
 			"YOUR TARGET up close: point at a part, click to fire at it."
 		_callout(Vector2(r.position.x - 12.0, r.get_center().y + 30.0), Vector2(r.position.x + 30.0, r.get_center().y), t, true)
-	var own: Control = controller.own_panel
-	if own and own.visible:
-		var p := own.position + Vector2(own.size.x, own.size.y * 0.35)
-		_callout(p + Vector2(40, -60), p, "YOUR SHIP from above: damaged parts turn yellow, then dark; your crew are the dots.", false)
+	var bar: Control = controller.get("ship_bar")
+	if bar and bar.visible:
+		var p := bar.position + Vector2(bar.size.x, bar.size.y * 0.3)
+		_callout(p + Vector2(40, -60), p, "YOUR SHIP: who is aboard and every system. Trouble gets a bright frame. Hold TAB and point at one for details.", false)
 	var g: Control = controller._globe
 	if g and g.visible:
 		_callout(g.position + Vector2(g.size.x + 40.0, g.size.y * 0.5), g.position + Vector2(g.size.x - 10.0, g.size.y * 0.5),

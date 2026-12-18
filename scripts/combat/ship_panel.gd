@@ -5,6 +5,7 @@ extends Control
 ## it as the crew's target tile (FTL / Cosmoteer style).
 
 const Interior := preload("res://scripts/interior/interior.gd")
+const RoomArt := preload("res://scripts/interior/room_art.gd")
 const CELL_PX := 22.0
 ## Actual tile size: CELL_PX, smaller for big ships so the map always fits.
 var _cell := CELL_PX
@@ -27,6 +28,9 @@ var _alpha := 1.0
 var _hatch_seen := -1.0   # when a cut-off room first showed (legend then)
 var _scale := 1.0
 var _grow := 1.0   # > 1 while a deck peek is held
+## 1 = the card stands on the ship bar; 0 = folded away (its top edge sits on
+## the bar, so the seat line and supply bars stack straight onto the bar).
+var fold := 1.0
 
 
 func _ready() -> void:
@@ -60,9 +64,13 @@ func _process(_delta: float) -> void:
 				_pulse_until = now + PULSE_S
 			_sig = sig
 		var seated: bool = me.get("seat", "") != "" and me.get("walk", 0) == 0
-		var want := 1.0 if (not seated or Clarity.informed or now < _pulse_until) else 0.0
-		_alpha = move_toward(_alpha, want, _delta * (4.0 if want > _alpha else 1.5))
-		modulate.a = _alpha
+		# Seated, the ship bar under this card says what changed (its chip
+		# breathes), so the card only comes when asked for: Tab, or pointing
+		# at the bar. Folded away it gives its height to the column above.
+		var want := 1.0 if (not seated or Clarity.informed or Clarity.pointed(_ship.ship_id)) else 0.0
+		fold = move_toward(fold, want, _delta * 9.0)
+		_alpha = move_toward(_alpha, want, _delta * (14.0 if want > _alpha else 3.0))
+		modulate.a = _alpha * fold
 		mouse_filter = Control.MOUSE_FILTER_STOP if _alpha > 0.5 else Control.MOUSE_FILTER_IGNORE
 	# SIMPLE view: the panel is only as tall as the ship map needs.
 	var want := Vector2(300, 290)
@@ -73,6 +81,10 @@ func _process(_delta: float) -> void:
 			z0 = mini(z0, c.z)
 			z1 = maxi(z1, c.z)
 		want.y = clampf(72.0 + 44.0 + (z1 - z0 + 1) * CELL_PX, 170.0, 290.0)
+	# Never taller than the room between the top lines and the ship bar.
+	if not show_target and Clarity.bar_h > 0.0:
+		var room := (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - 190.0) / maxf(Clarity.panel_scale(), 0.1)
+		want.y = clampf(want.y, 150.0, maxf(150.0, room))
 	# Vision v15: while a deck peek is held the card grows to about a third of
 	# the screen (same corner) so the other deck's rooms read; back on release.
 	var vs := get_viewport().get_visible_rect().size
@@ -88,7 +100,10 @@ func _process(_delta: float) -> void:
 		custom_minimum_size = _base * _scale
 		size = custom_minimum_size
 		if not show_target:
-			position.y = vs.y - size.y - 16.0   # keep the bottom-left corner
+			position.y = vs.y - size.y * fold - 16.0 - Clarity.bar_h
+	if not show_target:
+		# Bottom-left corner, standing on the ship bar.
+		position.y = vs.y - size.y * fold - (16.0 if Clarity.bar_h <= 0.0 else 12.0) - Clarity.bar_h
 	queue_redraw()
 
 
@@ -110,6 +125,8 @@ func view_deck() -> int:
 	var pk := _peek()
 	if pk != -999:
 		return pk
+	if not show_target and _ship != null and Clarity.pointed(_ship.ship_id) and not Clarity.point_tiles.is_empty():
+		return (Clarity.point_tiles[0] as Vector3i).y   # the deck of what the ship bar points at
 	var m := _my_deck()
 	return m if m != -999 else 0
 
@@ -136,6 +153,9 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
+	if not show_target and _ship.team != controller.my().get("team", -1):
+		title = "ENEMY SHIP  " + _ship.display_name()   # boarding: never "your ship"
+		title_col = Clarity.glow(_ship.team)
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var dk := deck_words()
 	if dk != "":
@@ -216,7 +236,13 @@ func _draw() -> void:
 			else:
 				draw_rect(r, col.darkened(0.35))
 				draw_rect(r, col, false, 1.5)
-			draw_string(font, r.position + Vector2(3, r.size.y - 6), _abbr(_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(_cell * 0.46, 7.0, 10.0)), Color.WHITE)
+			# The same symbol as the room's row on the ship bar (no letter codes).
+			if not Interior.is_structure(_ship.types[i]) and not Defs.family(_ship.types[i]) in ["hull", "armor", "hatch", "extinguisher"]:
+				var isz := minf(minf(r.size.x, r.size.y) * 0.86, 26.0)
+				if isz >= 9.0:
+					var tx: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(_ship.types[i]))
+					if tx != null:
+						draw_texture_rect(tx, Rect2(r.get_center() - Vector2.ONE * isz * 0.5, Vector2.ONE * isz), false, Color(1, 1, 1, 0.95) if not off else Color(1, 1, 1, 0.5))
 			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
 			var age: float = now - (_ship.hit_time[i] if i < _ship.hit_time.size() else -10.0)
 			if age < 0.6:
@@ -234,11 +260,15 @@ func _draw() -> void:
 		_draw_cut_off(font)
 	# Hazards inside: fire (orange, flickering) and hull breaches (blue ring).
 	for t in _ship.fires:
-		var fr := _cell_rect(Vector3i(t.x, 0, t.y)).grow(-3)
+		if t is Vector3i and t.y != vd:
+			continue   # another deck's fire: the deck stack and ship bar say so
+		var fr := _cell_rect(t if t is Vector3i else Vector3i(t.x, 0, t.y)).grow(-3)
 		draw_rect(fr, Color(1.0, 0.5, 0.05, 0.55 + 0.3 * sin(now * 12.0 + t.x)))
 		draw_string(font, fr.position + Vector2(2, fr.size.y - 4), "F", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 	for t in _ship.breaches:
-		var br := _cell_rect(Vector3i(t.x, 0, t.y))
+		if t is Vector3i and t.y != vd:
+			continue
+		var br := _cell_rect(t if t is Vector3i else Vector3i(t.x, 0, t.y))
 		draw_arc(br.get_center(), _cell * 0.35, 0, TAU, 12, Color(0.4, 0.8, 1.0), 2.5)
 
 	if not show_target:
@@ -258,6 +288,35 @@ func _draw() -> void:
 		_draw_doors(font)
 	if not show_target:
 		_draw_deck_marks()
+		_draw_pointed()
+
+
+## What the ship bar points at: a pale breathing frame round the parts, or a
+## ring where that crew member is. Always on top, so it is found at once.
+func _draw_pointed() -> void:
+	if not Clarity.pointed(_ship.ship_id):
+		return
+	var k := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+	var col := Color("fffbe8")
+	if Clarity.point_crew:
+		for t: Vector3i in Clarity.point_tiles:
+			var c := _cell_rect(t).get_center()
+			var rr := maxf(_cell * 0.5, 6.0) + 3.0 * k
+			draw_arc(c, rr + 1.5, 0, TAU, 24, Color(0, 0, 0, 0.9), 4.5)
+			draw_arc(c, rr, 0, TAU, 24, col, 2.5)
+			draw_circle(c, 2.5, col)
+		return
+	for i: int in Clarity.point_parts:
+		if i < 0 or i >= _ship.cells.size():
+			continue
+		var r := _part_rect(i).grow(2.0 + 2.0 * k)
+		draw_rect(r, Color(0, 0, 0, 0.9), false, 5.0)
+		draw_rect(r, col, false, 2.5)
+	if Clarity.point_parts.is_empty():
+		for t: Vector3i in Clarity.point_tiles:
+			var r := _cell_rect(t).grow(2.0 + 2.0 * k)
+			draw_rect(r, Color(0, 0, 0, 0.9), false, 5.0)
+			draw_rect(r, col, false, 2.5)
 
 
 ## Who mans what: a name badge on each station (initials; hollow when
@@ -266,6 +325,13 @@ func _draw() -> void:
 func _draw_crew(font: Font) -> void:
 	var me_seat: String = controller.my().get("seat", "") if controller.my().get("ship", 0) == _ship.ship_id else ""
 	var roster := []
+	var placed: Array[Rect2] = []
+	var keep_out := Rect2()
+	if _my_deck() != -999:
+		var wp: Vector3 = controller._walk_pos
+		var c := _origin + (Vector2(wp.x, wp.z) / Interior.TILE + Vector2(0.5, 0.5)) * _cell
+		var rr := maxf(_cell * 0.5 + 5.0, 9.0)
+		keep_out = Rect2(c - Vector2(rr, rr), Vector2(rr * 2.0 + 48.0, rr * 2.0))   # the ring and "YOU" to its right
 	for seat in _ship.seats():
 		var parts: Array = Clarity.station_parts(_ship, seat)
 		var who: String = Clarity.seat_player(arena, _ship.ship_id, seat)
@@ -277,7 +343,16 @@ func _draw_crew(font: Font) -> void:
 		var r := _part_rect(parts[0])
 		var tag: String = "YOU" if seat == me_seat else (Clarity.initials(who) if who != "" else "")
 		var tw := maxf(16.0, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 6.0)
-		var br := Rect2(Vector2(r.end.x - tw * 0.5, r.position.y - 7.0), Vector2(tw, 13.0))
+		# Beside the room, never on it: plates of one room stack, and all keep
+		# clear of your own position ring and its YOU word (vision r3).
+		var br := Rect2(Vector2(r.end.x + 2.0, r.position.y), Vector2(tw, 13.0))
+		var tries := 0
+		while tries < 12 and _plate_taken(br, placed, keep_out):
+			tries += 1
+			br.position.y += 14.0
+			if tries == 5:
+				br.position = Vector2(r.position.x - tw - 2.0, r.position.y)   # other side of the room
+		placed.append(br)
 		if broken:
 			draw_rect(br, Color.BLACK)
 			draw_line(br.position, br.end, Color.WHITE, 1.5)
@@ -291,21 +366,16 @@ func _draw_crew(font: Font) -> void:
 			draw_rect(br, Color("fffbe8") if mine else Color(0.05, 0.06, 0.09))
 			draw_rect(br, Color.WHITE, false, 1.0)
 			draw_string(font, br.position + Vector2(3, 10.5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if mine else Color.WHITE)
-	# Roster: "PILOT Anna   GUN 1 empty   GUN 2 BROKEN (Bo)".
-	var x := 10.0
-	var y := _base.y - 8.0
-	for e in roster:
-		var txt: String = "%s %s" % [e[0], ("YOU" if e[3] else (e[1] if e[1] != "" else "empty"))]
-		if e[2]:
-			txt = "%s BROKEN%s" % [e[0], (" (%s)" % ("YOU" if e[3] else e[1])) if (e[1] != "" or e[3]) else ""]
-		var col := Color(1, 1, 1, 0.85) if (e[1] != "" or e[3]) else Color(1, 1, 1, 0.45)
-		if e[2]:
-			col = Color("f0e442")
-		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		if x + w > _base.x - 6.0:
-			break
-		draw_string(font, Vector2(x, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
-		x += w + 12.0
+	# (The roster line moved to the ship bar under this card: clarity/ship_bar.gd.)
+
+
+func _plate_taken(br: Rect2, placed: Array[Rect2], keep_out: Rect2) -> bool:
+	if keep_out.size.x > 0.0 and keep_out.intersects(br):
+		return true
+	for o in placed:
+		if o.grow(1.0).intersects(br):
+			return true
+	return false
 
 
 ## A part's footprint on the map (big parts are one big tile).
@@ -345,7 +415,8 @@ func _draw_deck_marks() -> void:
 		draw_arc(p, rr, 0, TAU, 20, Color.WHITE, 2.0)
 	var f := ThemeDB.fallback_font
 	var w := "YOU" if here else ("YOU (above)" if m > vd else "YOU (below)")
-	var tp := p + Vector2(rr + 4.0, 4.0)
+	var tp := p + Vector2(maxf(rr, _cell * 0.5 + 5.0) + 9.0, 4.0)   # clear of the position ring and the pointing ring
+	draw_rect(Rect2(tp + Vector2(-2, -10), Vector2(f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 4.0, 13.0)), Color(0, 0, 0, 0.85))
 	draw_string_outline(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.95))
 	draw_string(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 

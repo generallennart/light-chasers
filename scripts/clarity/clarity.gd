@@ -220,12 +220,43 @@ static var modal_rect := Rect2()
 static var card_windows: Array[Rect2] = []
 
 
+## Height the ship bar (clarity/ship_bar.gd) holds at the bottom-left this
+## frame; the ship card and everything stacked on it sit above.
+static var bar_h := 0.0
+## The ship bar carries battery and ammunition blocks on its rows; the old
+## SUPPLY panel then only runs its alerts (vision 2026-12-18: one place per system).
+static var supply_in_bar := true
+## What the player points at on the ship bar: the ship card marks it, and the
+## 3D rooms may too. Valid while pointed() is true.
+static var point_ship := 0
+static var point_parts: Array = []
+static var point_tiles: Array = []
+static var point_crew := false
+static var point_frame := -10
+
+
+static func point_at(ship_id: int, parts: Array, tiles: Array, is_crew: bool) -> void:
+	point_ship = ship_id
+	point_parts = parts
+	point_tiles = tiles
+	point_crew = is_crew
+	point_frame = Engine.get_process_frames()
+
+
+static func pointed(ship_id: int) -> bool:
+	return point_ship == ship_id and Engine.get_process_frames() - point_frame <= 2
+
+
 static func card_rect() -> Rect2:
 	return top_card if Engine.get_process_frames() - top_card_frame <= 2 else Rect2()
 
 
 static var _extra: Array[Rect2] = []
 static var _extra_frame := -10
+## Last frame's marks: a drawer that runs before this frame's marks are all
+## in still sees where they were (prompt rows versus station key caps).
+static var _extra_prev: Array[Rect2] = []
+static var _extra_prev_frame := -10
 
 
 ## Other screen marks (e.g. the tutorial's marker ring and its words) call
@@ -233,9 +264,24 @@ static var _extra_frame := -10
 static func add_block(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _extra_frame:
-		_extra.clear()
+		_extra_prev = _extra
+		_extra_prev_frame = _extra_frame
+		_extra = []
 		_extra_frame = f
 	_extra.append(r)
+
+
+static func _in_extra(r: Rect2, skip := Rect2()) -> bool:
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		for b in _extra:
+			if b != skip and b.intersects(r):
+				return true
+	if f - _extra_prev_frame <= 2:
+		for b in _extra_prev:
+			if b != skip and b.intersects(r):
+				return true
+	return false
 
 
 ## True if a label at r would sit under a HUD panel or another screen mark.
@@ -243,11 +289,7 @@ static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
-	if Engine.get_process_frames() - _extra_frame <= 1:
-		for b in _extra:
-			if b.intersects(r):
-				return true
-	return false
+	return _in_extra(r)
 
 ## under_hud, ignoring one rect (your own block from the last frame, so a
 ## row that steps clear of the HUD does not keep stepping away from itself).
@@ -255,11 +297,7 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
-	if Engine.get_process_frames() - _extra_frame <= 1:
-		for b in _extra:
-			if b != skip and b.intersects(r):
-				return true
-	return false
+	return _in_extra(r, skip)
 
 
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
@@ -508,3 +546,28 @@ static func cracks(ci: CanvasItem, p: Vector2, k: float, seed: int, n: int, col 
 			pts.append(p + d * u * k + o * rng.randf_range(-0.28, 0.28) * k)
 		ci.draw_polyline(pts, Color(0, 0, 0, 0.9), 3.5)
 		ci.draw_polyline(pts, col, 1.5)
+
+
+## Star heat on a shield (weapons' synced ship.shield_heat = heat / the held
+## arc's regen, ship.shield_heat_arc): 0 none, 1 holding, 2 failing (losing,
+## or the arc under 30 %). arc -1 = whichever arc takes the heat.
+static func sun_heat_state(ship: Node, arc := -1) -> int:
+	var h = ship.get("shield_heat")
+	var ha = ship.get("shield_heat_arc")
+	if h == null or ha == null or float(h) <= 0.0 or int(ha) < 0:
+		return 0
+	if arc >= 0 and arc != int(ha):
+		return 0
+	var a := int(ha)
+	var frac := 1.0
+	if a < ship.shield_arc_hp.size():
+		frac = ship.shield_arc_hp[a] / maxf(ship.arc_max(a), 0.001)
+	return 2 if float(h) >= 1.0 or frac < 0.3 else 1
+
+
+## The heated arc's strength, 0..1 (1 when no arc takes heat).
+static func sun_heat_arc_frac(ship: Node) -> float:
+	var ha = ship.get("shield_heat_arc")
+	if ha == null or int(ha) < 0 or int(ha) >= ship.shield_arc_hp.size():
+		return 1.0
+	return clampf(ship.shield_arc_hp[int(ha)] / maxf(ship.arc_max(int(ha)), 0.001), 0.0, 1.0)

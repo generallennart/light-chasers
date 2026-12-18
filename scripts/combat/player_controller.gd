@@ -233,7 +233,7 @@ func _ready() -> void:
 	layer.add_child(pod_hud)
 	_place_panels = func():
 		var vs := get_viewport().get_visible_rect().size
-		own.position = Vector2(16, vs.y - own.size.y - 16)
+		own.position = Vector2(16, vs.y - own.size.y * own.fold - 16 - Clarity.bar_h)
 		if _split_on():
 			tgt.position = Vector2(vs.x - tgt.size.x - 16, vs.y - tgt.size.y - 16)
 		else:
@@ -255,6 +255,10 @@ func _ready() -> void:
 	wh.controller = self
 	wh.arena = arena
 	layer.add_child(wh)
+	ship_bar = preload("res://scripts/clarity/ship_bar.gd").new()
+	ship_bar.controller = self
+	ship_bar.arena = arena
+	layer.add_child(ship_bar)
 	var sb := preload("res://scripts/clarity/supply_bars.gd").new()
 	sb.controller = self
 	sb.arena = arena
@@ -584,6 +588,8 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
+	if _tab_freed and event is InputEventMouseButton:
+		return   # pointing at the ship bar: a click never fires, locks or takes the mouse back
 	if Defs.PREFERRED_SPOT and event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":
 		var was := spot_edit
 		spot_edit = event.pressed and pilot_locked()
@@ -785,6 +791,9 @@ func _switch_seat(index: int) -> void:
 
 
 var supply_bars: Control
+var ship_bar: Control
+## Tab held gives the cursor for the ship bar; released, the game takes it back.
+var _tab_freed := false
 ## Walking in a compact view: what walk_hud.gd draws (status + actions).
 var walk_info := {}
 
@@ -834,6 +843,18 @@ func _process(delta: float) -> void:
 	_station_alerts()
 	_publish_hud_blocks()
 	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
+	# Hold Tab = the cursor too (G 2026-12-18: point at the ship bar for info);
+	# let go and the game has the mouse back. Alt still toggles it for good.
+	if Input.is_key_pressed(KEY_TAB) and not _tab_freed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and ship_bar != null and ship_bar.visible:
+		_tab_freed = true
+		_stick_px = Vector2.ZERO   # pointing never steers: the stick lets go, the ship holds its course
+		stick = Vector2.ZERO
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_viewport().warp_mouse(ship_bar.get_global_rect().position + Vector2(ship_bar.size.x * 0.5, 10.0))   # onto the bar's top edge
+	elif _tab_freed and not Input.is_key_pressed(KEY_TAB):
+		_tab_freed = false
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	Clarity.at_gun = _my().get("seat", "") not in ["", "helm"]
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
 		_kc_record(delta)
@@ -969,6 +990,9 @@ func _process(delta: float) -> void:
 	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
+	# The seat line never lies on the globe (small windows with the ship card
+	# up): the ship bar names your ship and seat as well.
+	_hud.modulate.a = 0.0 if (col_layout and _globe.visible and _globe.get_global_rect().grow(-20.0).intersects(_hud.get_global_rect())) else 1.0
 	# The tutorial card in the top band: the status text wraps short of it
 	# instead of running under it ("F1 help" was hidden, QA r6).
 	var hc := Clarity.card_rect()
@@ -2697,7 +2721,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
+	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
 			out.append(c.get_global_rect())
 	# The seat line / status panel (vision r5: the travel row covered "F1 help").

@@ -1,6 +1,6 @@
 #!/bin/bash
 # HUD audit: one screenshot set per screen state.
-cd /home/claude/light-chasers
+cd "$(dirname "$0")/.."
 O=${1:-/tmp/audit/out}; mkdir -p $O
 G="xvfb-run -a -s \"-screen 0 1600x900x24\" godot --rendering-driver opengl3 --path . --resolution 1600x900"
 run() { name=$1; shift; eval timeout 200 $G -- "$@" 2>&1 | grep -E "SCRIPT ERROR" | sort | uniq -c | head -3; }
