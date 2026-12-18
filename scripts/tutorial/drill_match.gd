@@ -6,7 +6,7 @@ extends "res://scripts/tutorial/drill_flying.gd"
 ## home to the vault. Vision: no respawn detail and no capture rules beyond
 ## one neutral line ("you come back at your base or a ship").
 
-const LOOSE_AT := 260.0     # metres ahead where the Core is knocked loose
+const LOOSE_AT := 420.0     # metres behind you where the Core is knocked loose
 
 var _base: Node = null
 var _dropped := false
@@ -37,6 +37,25 @@ func _outpost_pos() -> Variant:
 	return b.global_position if b else null
 
 
+## Start 380 m out from your Outpost (outside its 300 m delivery reach),
+## so it reads on screen; the Core is knocked loose behind you.
+func setup_host() -> void:
+	var s := my_ship()
+	var p = _outpost_pos()
+	if s == null or p == null:
+		return
+	var d: Vector3 = s.global_position - (p as Vector3)
+	d.y = 0.0
+	place(s, (p as Vector3) + d.normalized() * 380.0)
+	s.velocity = Vector3.ZERO
+
+
+func _vault_pos() -> Variant:
+	var r := _rules()
+	var b := _outpost()
+	return r.vault_world(b) if r and b else null
+
+
 func _to_outpost() -> float:
 	var p = _outpost_pos()
 	return my_ship().global_position.distance_to(p) if p != null else 0.0
@@ -58,7 +77,7 @@ func _knock_loose() -> void:
 	var c := _core()
 	if r == null or c.is_empty() or c.state != "home":
 		return
-	r._drop_core(_team(), _clear_spot(LOOSE_AT, 0.0), "knocked loose for practice")
+	r._drop_core(_team(), _clear_spot(LOOSE_AT, PI), "knocked loose for practice")
 	# A loose Core reveals its team every minute; not in practice (the
 	# notice would sit on the Core's own marker).
 	r._next_reveal[_team()] = r.clock + 9999.0
@@ -86,14 +105,14 @@ func tick(_delta: float) -> void:
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "THE MATCH",
-			"text": "Every team has an **Outpost**, and in its vault the team's **Core**. If the enemy takes your Core home and keeps it, or you have no ships and no bases left, your team is out. The last team standing wins."},
+			"text": "Every team has an **Outpost**, and in its vault the team's **Core**. If the enemy takes your Core home and keeps it, or you have no ships, no spares and no hangar left, your team is out. The last team standing wins."},
 		{"id": "outpost", "sheet": 2.5, "text": "Turn to your **Outpost**: it repairs ships close by, keeps spare ships, and holds your Core.",
 			"sheet_focus": func(): return [[_outpost_pos(), 90.0]],
 			"marker": _outpost_pos, "label": "YOUR OUTPOST",
-			"check": func(): return _nose_to(_outpost_pos()) < 0.25 and tut._t_step > 3.5,
-			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15, 25.0)},
+			"check": func(): return _nose_to(_outpost_pos()) < 0.25, "min_time": 3.5,
+			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15 and tut._t_step > 4.0, 25.0)},
 		{"id": "loose", "sheet": 1.5, "enter": _knock_loose,
-			"text": "Your Core was knocked **loose**! Its marker shows where. Fly into it to take it aboard.",
+			"text": "Your Core was knocked **loose**, somewhere behind you! Find its marker and fly into it to take it aboard.",
 			"sheet_focus": func(): return [[_core_pos(), 40.0]],
 			"check": _carrying,
 			"hint": "A loose Core shows on every map, for every team. Whoever touches it first takes it.",
@@ -106,7 +125,7 @@ func steps() -> Array:
 					return _carrying(), 90.0)
 				key(KEY_W, false),
 			"limit": 120.0},
-		{"id": "home", "sheet": 2.0, "text": "Carry it home: fly back to your **Outpost**. Hold {CRUISE} for the long way. A Core is heavy: it slows you.",
+		{"id": "home", "sheet": 2.0, "text": "Carry it home: fly back to your **Outpost**. A Core is heavy: it slows you.",
 			"marker": _outpost_pos, "label": "YOUR OUTPOST",
 			"sheet_focus": func(): return [Clarity.own_ship_rect],
 			"check": func(): return _core().get("state", "") == "home",
@@ -120,6 +139,12 @@ func steps() -> Array:
 				key(Keybinds.key("cruise"), false)
 				key(KEY_W, false),
 			"limit": 240.0},
-		{"id": "steal", "card": true, "title": "TAKING THEIRS", "enter": _core_home,
-			"text": "An enemy Core works the same way: break their vault, grab the Core, bring it to your Outpost. Then they have 5 minutes to take it back, or they're out. If you're shot down, you come back at your base or a ship."},
+		{"id": "vault", "sheet": 2.5, "enter": _core_home,
+			"solve": func(): await until(func(): aim_step(_vault_pos()); return tut._t_step > 4.5, 10.0),
+			"text": "Home: your Core is back in the **vault**. An enemy Outpost has one just like it.",
+			"sheet_focus": func(): return [[_vault_pos(), 40.0]],
+			"marker": _vault_pos, "label": "VAULT",
+			"check": func(): return true, "min_time": 4.0},
+		{"id": "steal", "card": true, "title": "TAKING THEIRS",
+			"text": "A Core is taken by breaking its vault, or by a boarder holding {FIX} at it. Bring it to your Outpost: they have 5 minutes to take it back, or they're out. If you're shot down, you come back at your base or a ship."},
 	]

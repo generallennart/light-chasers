@@ -462,7 +462,7 @@ func _open_training() -> void:
 	# Two columns of compact tiles: all 13 rows fit one 1280x720 screen.
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(1180, minf(get_viewport_rect().size.y - 100.0, 620.0))
+	scroll.custom_minimum_size = Vector2(1180, minf(get_viewport_rect().size.y - 150.0, 580.0))
 	v.add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -491,8 +491,8 @@ func _open_training() -> void:
 		var sh := _big_button(r, "AT A GLANCE", Color("8ccbff"), 14)
 		sh.custom_minimum_size = Vector2(124, 34)
 		sh.tooltip_text = "Everything about %s on one screen: pictures and short notes." % str(c.title).to_lower()
-		var b := _big_button(r, "PLAY", Color("f0e442") if not done.has(c.id) else Color("8ccbff"), 16)
-		b.custom_minimum_size = Vector2(84, 34)
+		var b := _big_button(r, "PLAY" if not c.has("builder") else "PLAY  in builder", Color("8ccbff"), 16 if not c.has("builder") else 14)
+		b.custom_minimum_size = Vector2(84 if not c.has("builder") else 140, 34)
 		b.tooltip_text = "Play the drill (%s, alone and offline)." % str(c.get("length", "3 min"))
 		var bl := Label.new()
 		bl.text = str(c.blurb)
@@ -514,6 +514,12 @@ func _open_training() -> void:
 			_open_sheet(c, play))
 		if k == 0:
 			b.grab_focus.call_deferred()
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(foot)
+	var back := _big_button(foot, "Back  (Esc)", Color("8ccbff"), 16)
+	back.custom_minimum_size = Vector2(130, 34)
+	back.pressed.connect(func(): pp.hide())
 	add_child(pp)
 	pp.popup_centered(Vector2i(1220, 0))
 
