@@ -174,7 +174,7 @@ static func step(arena: Node, delta: float) -> void:
 			e.vel = (e.vel as Vector3).move_toward((e.vel as Vector3) + (e.want as Vector3).limit_length(1.0) * SPEED, ACCEL * delta)
 			e.pos = (e.pos as Vector3) + (e.vel as Vector3) * delta
 		e.air = maxf(0.0, float(e.air) - delta)
-		if e.air <= 0.0:
+		if e.air <= 0.0 and not c.get("covered", false):
 			c.hp -= CHOKE_DAMAGE * delta
 			if c.hp <= 0.0:
 				arena.log_event("crew_killed", {"by": "suit_air", "target": peer})
