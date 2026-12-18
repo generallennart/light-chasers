@@ -57,6 +57,10 @@ var _help_overlay: Control
 var _volley_bar: Control
 var _show_help := false
 var _place_panels: Callable
+var eva_air := 0.0
+var eva_frame := -10
+var eva_home = null
+var eva_home_d := 0.0
 var _notice_block := Rect2()
 var _freed_once := false
 var _tgt_panel: Control
@@ -1519,7 +1523,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	_camera.look_at(at + up * 0.6, up)
 	var ev: Array = arena._eva_view[multiplayer.get_unique_id()]
 	var air: float = float(ev[2])
-	var lines := ["OUTSIDE   suit air %d s%s" % [ceili(air), "   (any shot close by kills)" if air > 20.0 else "   GET BACK IN!"]]
+	var lines := ["OUTSIDE   suit air %d s%s" % [ceili(air), "   ·   any shot close by kills" if air > 20.0 else "   ·   GET BACK IN!"]]
 	var way := _eva_entry()
 	var force: float = float(ev[3]) if ev.size() > 3 else -1.0
 	if force >= 0.0:
@@ -1531,14 +1535,14 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		var held: Dictionary = me.get("item", {})
 		lines.append(Keybinds.fmt("hold {use}: gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")))
 	else:
-		lines.append(Keybinds.fmt("WASD fly   {ladder_up}/{ladder_down} up/down   fly to a hatch or a wreck"))
+		lines.append("WASD fly   %s / %s up, down   fly to a hatch or a wreck" % [Keybinds.label("ladder_up").to_upper(), Keybinds.label("ladder_down").to_upper()])
 	# The way home: your nearest own hatch, distance and which way.
 	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, arena.my_outside_system()).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
-	if not home.is_empty() and way.is_empty():
-		var to: Vector3 = (home[0].pos as Vector3) - at
-		var rel := _camera.global_basis.inverse() * to
-		var dir := ("ahead" if rel.z < -absf(rel.x) else ("behind" if rel.z > absf(rel.x) else ("right" if rel.x > 0 else "left"))) + (" up" if rel.y > 2.0 else (" down" if rel.y < -2.0 else ""))
-		lines.append("YOUR HATCH %d m %s" % [roundi(to.length()), dir])
+	# For markers.gd: the suit-air bar and the mark on your way home.
+	eva_air = air
+	eva_frame = Engine.get_process_frames()
+	eva_home = home[0].pos if (not home.is_empty() and way.is_empty()) else null   # in reach: the USE line says it
+	eva_home_d = ((home[0].pos as Vector3) - at).length() if not home.is_empty() else 0.0
 	_hud.text = "\n".join(lines)
 
 

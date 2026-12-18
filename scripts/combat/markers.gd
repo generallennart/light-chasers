@@ -39,6 +39,8 @@ func _draw() -> void:
 	var me: Dictionary = controller.my()
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
+	if Engine.get_process_frames() - controller.eva_frame <= 2:
+		_draw_eva(cam, font)
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var locked: int = my_ship.target_id if my_ship else 0
@@ -292,3 +294,73 @@ func _seat_speed(ship: Node, seat: String) -> float:
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
 			return Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon])
 	return 0.0
+
+
+## Spacewalk (vision: people are most lost there): suit air as a bar under
+## the status lines, and your own nearest hatch marked in the world, with an
+## edge arrow when it is off screen. Pale blue = yours, like the health ramp.
+func _draw_eva(cam: Camera3D, font: Font) -> void:
+	var own := Color("8ccbff")
+	var hud: Control = controller.get("_hud")
+	var top := 100.0
+	if hud != null and hud.visible:
+		top = hud.get_global_rect().end.y + 8.0
+	var frac := clampf(controller.eva_air / Eva.AIR_SECS, 0.0, 1.0)
+	var low: bool = controller.eva_air <= 20.0
+	var bar := Rect2(24.0, top, 220.0, 12.0)
+	var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+	draw_rect(bar.grow(3.0), Color(0.02, 0.03, 0.06, 0.82))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), Color("d55e00").lerp(Color("f0e442"), pulse) if low else own)
+	draw_rect(bar, Color(1, 1, 1, 0.8), false, 1.0)
+	draw_string_outline(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
+	draw_string(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0e442") if low else Color.WHITE)
+	Clarity.add_block(bar.grow(4.0).expand(Vector2(bar.end.x + 80.0, bar.end.y)))
+	if controller.eva_home == null:
+		return
+	var w: Vector3 = controller.eva_home
+	var label := "YOUR HATCH  %d m" % roundi(controller.eva_home_d)
+	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var inner := Rect2(Vector2(60, 60), size - Vector2(120, 120))
+	var behind := cam.is_position_behind(w)
+	var p := cam.unproject_position(w)
+	if behind:
+		label += "  ·  behind you"
+		lw = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	if not behind and inner.has_point(p) and not Clarity.under_hud(Rect2(p - Vector2(18, 18), Vector2(36, 36))):
+		# A ring with four ticks: "come in here".
+		var r := 15.0 + 2.0 * pulse
+		draw_arc(p, r, 0.0, TAU, 32, Color(0, 0, 0, 0.8), 5.0)
+		draw_arc(p, r, 0.0, TAU, 32, own, 2.5)
+		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			draw_line(p + d * (r - 7.0), p + d * (r - 2.0), own, 2.5)
+		var lp := p + Vector2(r + 8.0, 5.0)
+		if lp.x + lw > size.x - 8.0 or Clarity.under_hud(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))):
+			lp = p + Vector2(-r - 8.0 - lw, 5.0)
+		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
+		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
+		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
+		return
+	# Off screen (or under a panel): an arrow on a ring round the centre,
+	# stepping inward until arrow and words stand free.
+	var c := size * 0.5
+	var sp := p
+	if behind:
+		sp = size - sp
+	var d := (sp - c).normalized() if sp.distance_to(c) > 1.0 else Vector2.DOWN
+	var at := c + d * minf(size.x, size.y) * 0.4
+	for rad: float in [0.42, 0.34, 0.26, 0.18]:
+		var a2 := c + d * minf(size.x, size.y) * rad
+		var lr := Rect2(a2.x - lw * 0.5 - 4.0, a2.y - d.y * 30.0 - 14.0, lw + 8.0, 20.0).merge(Rect2(a2 - Vector2(18, 18), Vector2(36, 36)))
+		if not Clarity.under_hud(lr) and Rect2(Vector2.ZERO, size).encloses(lr):
+			at = a2
+			break
+	var o := d.orthogonal()
+	var tri := PackedVector2Array([at + d * 28.0, at + o * 15.0, at - o * 15.0])
+	var rim := tri.duplicate()
+	rim.append(tri[0])
+	draw_polyline(rim, Color(0, 0, 0, 0.9), 5.0)
+	draw_colored_polygon(tri, own)
+	var tp := Vector2(at.x - lw * 0.5, at.y - d.y * 30.0 + (4.0 if absf(d.y) > 0.3 else 26.0))
+	draw_string_outline(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
+	draw_string(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
+

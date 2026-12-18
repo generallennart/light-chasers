@@ -4429,7 +4429,13 @@ func _take_screenshots(prefix: String) -> void:
 					if "--shot-eva" in OS.get_cmdline_user_args():
 						for k5 in sh.doors:
 							if Interior.is_hatch(k5):
-								eva_start(me, Eva.hatch_outside(sh, k5) + Vector3(0, 0.5, 0), sh.velocity, sh)
+								# --shot-eva-far=M: that many metres out (way-home mark).
+								var far := Vector3(0, 0.5, 0)
+								for fa in OS.get_cmdline_user_args():
+									if fa.begins_with("--shot-eva-far="):
+										var ho: Vector3 = Eva.hatch_outside(sh, k5)
+										far = (ho - sh.global_position).normalized() * float(fa.trim_prefix("--shot-eva-far="))
+								eva_start(me, Eva.hatch_outside(sh, k5) + far, sh.velocity, sh)
 								break
 					# --shot-sever: every corridor cell destroyed (cut-off view).
 					if "--shot-sever" in OS.get_cmdline_user_args():
