@@ -3763,6 +3763,43 @@ func _crew_test_light(own: Node, fails: Array) -> void:
 		inn.dev_off.erase(part)
 
 
+## Windows (vision passed r2, 18 Dec): a room with a window keeps its pane,
+## wall-top glass and floor light; an unpowered room keeps the floor light
+## (it is sunlight). Fails if the window build is lost in a merge.
+func _crew_test_window(fails: Array) -> void:
+	var seen := false
+	for id in ships:
+		var s = ships[id]
+		var inn = s.get("interior")
+		if inn == null or not is_instance_valid(inn):
+			continue
+		var wf: Array = Interior.window_faces(s)
+		if wf.is_empty():
+			continue
+		seen = true
+		var mine := func(g: String) -> Array:
+			return get_tree().get_nodes_in_group(g).filter(func(nd): return inn.is_ancestor_of(nd))
+		if DisplayServer.get_name() == "headless" and mine.call("window_pane").is_empty():
+			inn._build_windows()   # headless interiors skip visuals; build them here to check
+		var panes: int = mine.call("window_pane").size()
+		var lights: Array = mine.call("window_light")
+		if panes != 2 * wf.size() or lights.size() != wf.size():
+			fails.append("window guard: %s has %d windows but %d panes / %d floor lights" % [s.display_name(), wf.size(), panes, lights.size()])
+			return
+		var part: int = int(wf[0][4])
+		inn.dev_off[part] = true
+		inn._update_windows(true)
+		var lit := true
+		for l: MeshInstance3D in lights:
+			lit = lit and l.visible and l.material_override != null
+		inn.dev_off.erase(part)
+		if not lit:
+			fails.append("window guard: an unpowered room loses its window light")
+		return
+	if not seen:
+		fails.append("window guard: no ship in the crew test has a window")
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
@@ -3777,6 +3814,7 @@ func _run_crew_test() -> void:
 	# Ship-state light (vision passed 18 Dec; once lost in a merge): the
 	# fight dims the lamps, a hit dips them, an unpowered room goes dark.
 	_crew_test_light(own, fails)
+	_crew_test_window(fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")

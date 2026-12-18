@@ -2786,6 +2786,7 @@ func _build_windows() -> void:
 		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pane.position = c + wall_in + n * 0.01 + Vector3(0, y, 0)
 		pane.rotation.y = face
+		pane.add_to_group("window_pane")
 		root.add_child(pane)
 		# From the play camera (high, behind) a wall pane is near edge-on,
 		# so the window also cuts through the wall top: a strip of glass
@@ -2800,6 +2801,7 @@ func _build_windows() -> void:
 		top.position = c + n * (TILE / 2.0 - 0.06) + Vector3(0, WALL_H + 0.054, 0)
 		# Lying flat, face up, long side along the wall.
 		top.basis = Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP) if n.x == 0 else Basis(Vector3.BACK, Vector3.RIGHT, Vector3.UP)
+		top.add_to_group("window_pane")
 		root.add_child(top)
 		# Floor light: local +Z into the room, origin at the wall face.
 		var lp := MeshInstance3D.new()
@@ -2812,6 +2814,7 @@ func _build_windows() -> void:
 		lp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		lp.position = c + n * (TILE / 2.0 - 0.06 - WALL_HALF_T) + Vector3(0, 0.025, 0)
 		lp.rotation.y = atan2(-n.x, -n.z)
+		lp.add_to_group("window_light")
 		root.add_child(lp)
 	_update_windows(true)
 
