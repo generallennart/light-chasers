@@ -53,6 +53,25 @@ func _run() -> void:
 	for k in 60:
 		await get_tree().process_frame
 	var galaxy = arena.galaxy
+	if "--scale-map" in OS.get_cmdline_user_args():
+		# Only the dominant-region map still of the middle system.
+		var sm: Dictionary = galaxy.data.systems[0]
+		for s2 in galaxy.data.systems:
+			if s2.has("lane"):
+				sm = s2
+				break
+		var Rm: float = GalaxyGen.radius_of(sm)
+		print("SCALE SHOTS lane: %s %s, cover %.0f%% of the play disc" % [str(sm.lane.kind), str(sm.lane.get("shape", "")), 100.0 * float(sm.lane.cover)] if sm.has("lane") else "SCALE SHOTS no lane")
+		galaxy.set_meta("view_sys", int(sm.id))
+		_cam = Camera3D.new()
+		_cam.far = Space.FAR
+		_cam.fov = 70.0
+		arena.add_child(_cam)
+		_cam.current = true
+		Clarity.shot_cam = _cam
+		await _shot("map", sm.offset + Vector3(0, Rm * 0.95, Rm * 0.75), sm.offset, [], 40)
+		get_tree().quit(0)
+		return
 	if "--scale-prom-ride" in OS.get_cmdline_user_args():
 		await _prom_ride(galaxy)
 		get_tree().quit(0)
@@ -243,7 +262,7 @@ func _run() -> void:
 	# 4. Dominant region (G 2026-12-18): the system from above, and a fight inside the lane.
 	if sy.has("lane"):
 		var R: float = GalaxyGen.radius_of(sy)
-		print("SCALE SHOTS lane: %s, cover %.0f%% of the play disc" % [str(sy.lane.kind), 100.0 * float(sy.lane.cover)])
+		print("SCALE SHOTS lane: %s %s, cover %.0f%% of the play disc" % [str(sy.lane.kind), str(sy.lane.get("shape", "")), 100.0 * float(sy.lane.cover)])
 		_cam.far = maxf(_cam.far, R * 4.0)
 		await _shot("map", c + Vector3(0, R * 0.95, R * 0.75), c, [], 40)
 		var lc: Array = sy.features.filter(func(f): return f.get("region", "") == "lane")

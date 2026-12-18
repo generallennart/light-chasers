@@ -13,12 +13,17 @@ func _init() -> void:
 	var homes := {}
 	var cloud_notes := {}
 	var cover_stats := {}
+	var cool_count := {}
 	for seed in 200:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
 		if seed < ST.T.size():
 			var k: String = ST.T.keys()[seed]
 			settings["system_types"] = [k, k, k, k, k]
 		var g := Gen.generate(seed, settings, 6)
+		if g.systems.size() >= 3 and g.get("cool", []).is_empty():
+			print("FAIL seed %d no cool thing in a %d-system galaxy" % [seed, g.systems.size()]); fails += 1
+		var cool_t: String = g.systems[g.cool[0]].cool if not g.get("cool", []).is_empty() else ""
+		cool_count[cool_t] = int(cool_count.get(cool_t, 0)) + 1
 		if not g.wormholes.is_empty():
 			worm += 1
 		for w in g.wormholes:
@@ -63,8 +68,12 @@ func _init() -> void:
 					print("FAIL seed %d %s %s" % [seed, s.type, arr]); fails += 1
 			if s.type in Gen.DOMINANT_TYPES:
 				var cov := Gen.region_coverage(s, 48)
-				var cv: Array = cover_stats.get(s.type, [0, 0.0, 1.0, 0])
+				var cv: Array = cover_stats.get(s.type, [0, 0.0, 1.0, 0, {}])
 				cv[0] += 1; cv[1] += cov; cv[2] = minf(cv[2], cov); cv[3] += 1 if s.has("lane") else 0
+				if s.has("lane"):
+					cv[4][s.lane.shape] = int(cv[4].get(s.lane.shape, 0)) + 1
+				if cov < 0.4:
+					print("FAIL seed %d %s region covers only %.0f%% (%s; vision: >= 40)" % [seed, s.name, cov * 100.0, s.lane.get("shape", "") if s.has("lane") else "-"]); fails += 1
 				cover_stats[s.type] = cv
 				if not s.has("lane"):
 					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1
@@ -200,9 +209,10 @@ func _init() -> void:
 		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
 	for k in sizes:
 		print("SIZE %-14s %s" % [k, sizes[k]])
+	print("COOL first standouts over 200 galaxies: %s" % str(cool_count))
 	for t in cover_stats:
 		var cv: Array = cover_stats[t]
-		print("COVERAGE %s: %d systems, lane in %d, regions cover %.0f%% of the play disc on average (least %.0f%%)" % [t, cv[0], cv[3], 100.0 * cv[1] / cv[0], 100.0 * cv[2]])
+		print("COVERAGE %s: %d systems, lane in %d, regions cover %.0f%% of the play disc on average (least %.0f%%), shapes %s" % [t, cv[0], cv[3], 100.0 * cv[1] / cv[0], 100.0 * cv[2], str(cv[4])])
 	if not cloud_notes.is_empty():
 		print("NOTE cloud over an arrival or cruise line (non-ordinary types): %s" % str(cloud_notes))
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
