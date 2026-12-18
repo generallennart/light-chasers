@@ -4804,10 +4804,10 @@ func _take_screenshots(prefix: String) -> void:
 									"ion":
 										# A real off state (ion hit): ship bar and room switch together.
 										ShipSystems.ion(sh, k, 120.0)
-									"air":
+									"air", "air0":
 										for t in lay:
 											if k in (lay[t] as Array):
-												sh.air[t] = 15.0
+												sh.air[t] = 15.0 if rv[1] == "air" else 0.0
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
 						if arg.begins_with("--stand-at=") and controller:

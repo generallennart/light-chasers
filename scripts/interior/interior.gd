@@ -2037,7 +2037,7 @@ func _process(delta: float) -> void:
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + (OFF_FLOOR_DIM if off else 0.0)))
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, AIR_FLOOR_DIM * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + (OFF_FLOOR_DIM if off else 0.0)))
 		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood * (OFF_LAMP if off else 1.0) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
@@ -2072,12 +2072,12 @@ func _process(delta: float) -> void:
 			if not n.has("tint"):
 				var main: int = layout[t][0]
 				n["tint"] = Color(1.0, 0.96, 0.9) if is_structure(ship.types[main]) else Color(1.0, 0.96, 0.9).lerp(RoomArt.accent(ship.types[main]), 0.06)
-			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
+			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk * 0.7)
 			# Rooms: a dimmer work lamp, the hero's key light does the rest
 			# (pools of light, darker corners; vision r1).
 			if not n.has("lamp"):
 				n["lamp"] = 0.9 if is_structure(ship.types[layout[t][0]]) else 0.55
-			light.light_energy = (float(n.lamp) + flash) * (1.0 - 0.85 * dk) * breathe * mood * (OFF_LAMP if off else 1.0)
+			light.light_energy = (float(n.lamp) + flash) * (1.0 - AIR_LAMP_DIM * dk) * breathe * mood * (OFF_LAMP if off else 1.0)
 	_update_hazard_fx(now)
 	_update_plan(now)
 	_fade_badges()
@@ -2322,6 +2322,11 @@ func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
 ## Low-air look in steps: 0 at >= 70 %, 1 below 15 %.
 const AIR_STEPS := [70.0, 50.0, 30.0, 15.0]
 const AIR_PULSE := 30.0
+# QA r11 (vision): an airless room was murky (lamp -85 %, floor -80 %,
+# plus the screen grey). Dim it a clear step, keep it readable; the
+# stripes, chip and breathing say NO AIR.
+const AIR_LAMP_DIM := 0.45
+const AIR_FLOOR_DIM := 0.4
 static func air_dark(a: float) -> float:
 	var k := 0
 	for v: float in AIR_STEPS:
