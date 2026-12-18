@@ -33,7 +33,51 @@ const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
 		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire and boost.",
 		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL (cruise and jumps) or GUNNERY.",
-		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}]},
+		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
+			"cards": [
+				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed", [0.17, 0.33, 0.67, 0.67], [[0.405, 0.951, 0.04]]],
+				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. {Q} {E} up / down.", "turn", [0.17, 0.33, 0.67, 0.67], [[0.28, 0.951, 0.04], [0.5, 0.405, 0.08]]],
+				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go.", "lock"],
+				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
+				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
+				["FIRE", "Hold {LMB}: your guns fire where your nose points. The ring shows when the next volley is ready.", "fire", [0, 0, 1, 1], [[0.5, 0.76, 0.06]]],
+			]}},
+	{"id": "travel", "title": "TRAVEL", "prefix": 4,
+		"blurb": "Cruise across a system, slow down at a jump gate, jump to the next system, start and cancel an emergency jump.",
+		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump.",
+		"acts": [{"id": "drill_travel", "title": "TRAVEL", "script": "res://scripts/tutorial/drill_travel.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "getting across a system and on to the next",
+			"cards": [
+				["CRUISE", "Point your nose first, then hold {W} and {cruise}: fast travel inside a system. Cruise turns wide and won't start in a fight.", "cruise"],
+				["SLOW DOWN", "Let go of {cruise} early: cruise ends a few seconds later. {S} brakes.", "arrive"],
+				["JUMP GATES", "Near a gate, tap {jump} to jump to the next system. It charges a few seconds; tap again to cancel.", "jump"],
+				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it takes 25 s and goes toward the gate your nose points at. A hit on your jump drive stops it.", "ejump"],
+			]}},
+	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
+		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
+		"done": "You can aim a turret, fire, lock a target and lead it. Next: CREW AND REPAIRS.",
+		"acts": [{"id": "drill_gunnery", "title": "GUNNERY", "script": "res://scripts/tutorial/drill_gunnery.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "manning a gun station: everything the gunner does",
+			"cards": [
+				["AIM", "Move the {MOUSE}: the gun turns with it. The dashed edge is as far as it turns; past it the sight says OUT OF ARC and which way the pilot should turn.", "aim"],
+				["FIRE", "Click {LMB}, or hold it to fire each volley as soon as it's charged. The bar shows the charge.", "fire"],
+				["LEAD", "{T} locks the nearest enemy and marks where to aim: shells take time to fly.", "lock"],
+				["ZOOM", "Hold {RMB} to zoom in on far targets.", "zoom"],
+				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close).", "view"],
+				["BREAK IT", "Hold {LMB} with the crosshair on the lead mark until the drone breaks apart.", "kill"],
+			]}},
+	# BUILDING is the builder's own: Build School (guided) and its sheet
+	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
+	{"id": "building", "title": "BUILDING", "builder": "school",
+		"blurb": "Build School: parts, decks, rooms and doors, checks, crew and Command Points, then a test flight. Plays in the builder.",
+		"length": "3 min"},
+	{"id": "fixship", "title": "FIX THIS SHIP", "builder": "fix",
+		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
+		"length": "3 min"},
 ]
 
 ## Kept for the menu card (one entry: the scenario).
@@ -48,6 +92,9 @@ var arena: Node
 ## (prefix acts skipped silently, then the drill).
 var acts: Array = ACTS
 var course: Dictionary = {}
+## A drill that teaches the emergency jump sets this (Flight School never
+## lets SPACE throw you out of the lesson).
+var ejump_ok := false
 var act := -1
 var lesson: Node
 var lessons: Array = []
@@ -60,6 +107,9 @@ var autoplay := false
 ## test for G's v0.15 "can't extinguish the fire sometimes".
 var clumsy := false
 var shots := ""
+## --sheet-shots=DIR: clean stills (no tutor card) for the one-screen sheet,
+## taken `sheet` game seconds into every step that has a "sheet" key.
+var sheet_shots := ""
 var free_play := false
 ## Shared by the acts: role -> ship id ("me" = the player's ship).
 var ids := {}
@@ -101,7 +151,7 @@ static func next_chapter() -> int:
 ## Before the world is built: an offline galaxy match shaped for the lesson.
 func configure(settings: Dictionary) -> void:
 	var c := int(settings.get("tutorial", 0)) - 1
-	if c >= 0 and c < COURSES.size():
+	if c >= 0 and c < COURSES.size() and COURSES[c].has("acts"):
 		course = COURSES[c]
 		acts = ACTS.slice(0, int(course.prefix)) + (course.acts as Array)
 		_start_act = int(course.prefix)
@@ -112,6 +162,8 @@ func configure(settings: Dictionary) -> void:
 			clumsy = true
 		elif a.begins_with("--tutorial-shots="):
 			shots = a.trim_prefix("--tutorial-shots=")
+		elif a.begins_with("--sheet-shots="):
+			sheet_shots = a.trim_prefix("--sheet-shots=")
 		elif a.begins_with("--tutorial-stop="):
 			_stop_act = int(a.trim_prefix("--tutorial-stop="))
 		elif a.begins_with("--tutorial-act="):
@@ -385,6 +437,8 @@ func _autoplay() -> void:
 		var st := step()
 		await get_tree().create_timer(0.5).timeout
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
+		if sheet_shots != "" and st.has("sheet"):
+			_sheet_shot(a, i, st)
 		if st.get("card", false):
 			card_continue()
 		elif st.has("solve"):
@@ -407,6 +461,20 @@ func _autoplay() -> void:
 	print("[tutorial] AUTOPLAY %s in %.0f s: %s" % ["PASS" if fails.is_empty() else "FAIL",
 		Time.get_ticks_msec() / 1000.0 - _t0, ", ".join(fails)])
 	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+## A clean still for the step's sheet picture: the tutor card is hidden for
+## that one frame so the picture shows only the game's own screen.
+func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
+	await get_tree().create_timer(float(st.sheet)).timeout
+	if act != a or step_i != i or DisplayServer.get_name() == "headless":
+		print("[tutorial] sheet shot missed: %s" % st.get("id", "?"))
+		return
+	hud.visible = false
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [sheet_shots, st.get("id", "step")])
+	hud.visible = true
 
 
 func _shot(tag: String) -> void:

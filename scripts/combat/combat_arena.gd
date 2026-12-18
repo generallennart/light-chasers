@@ -275,8 +275,9 @@ func _add_fps_label() -> void:
 ## that Graphics: Low exists, so friends on laptops find it.
 func _watch_frame_rate() -> void:
 	var test := "--slow-hint-test" in OS.get_cmdline_user_args()   # screenshots
-	if Engine.get_write_movie_path() != "" and not test:
-		return   # recordings run slow on purpose; the hint would sit in every clip
+	var still: bool = Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--sheet-shots="))
+	if (Engine.get_write_movie_path() != "" or still) and not test:
+		return   # recordings and sheet stills run slow on purpose; the hint would sit in every one
 	var slow := [99 if test else 0]
 	var t := Timer.new()
 	t.wait_time = 5.0

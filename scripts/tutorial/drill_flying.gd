@@ -11,8 +11,9 @@ const DRONE := {
 	"name": "Practice drone", "category": "Pirates", "size": "S",
 	"note": "Training: a target with no guns and no engines.",
 	"layers": {0: [
-		"h H h ",
-		"h * h ",
+		"# h H h # ",
+		"# h * h # ",
+		"# h h h # ",
 	]},
 }
 
@@ -20,8 +21,27 @@ var _y0 := 0.0
 var _turn_to := Vector3.ZERO
 
 
+## Out into open space first: 1.2 km past the Exchange, away from the star,
+## so the station doesn't fill the view while you practise.
 func setup_host() -> void:
-	pass
+	var s := my_ship()
+	if s == null:
+		return
+	var star: Vector3 = tut.world(Vector3.ZERO)
+	var out: Vector3 = s.global_position - star
+	out.y = 0.0
+	var p: Vector3 = s.global_position + out.normalized() * 1200.0
+	for k in 8:
+		var clear := true
+		for r in arena.rocks:
+			if (r[0] as Vector3).distance_to(p) < float(r[1]) + 300.0:
+				clear = false
+				break
+		if clear:
+			break
+		p += out.normalized().rotated(Vector3.UP, 1.2) * 400.0
+	place(s, p)
+	s.velocity = Vector3.ZERO
 
 
 func skip_to_here() -> void:
@@ -72,7 +92,7 @@ func _set_turn_out(angle: float) -> void:
 
 
 func _spawn_drone() -> void:
-	var p := _clear_spot(260.0, 0.0)
+	var p := _clear_spot(140.0, 0.0)
 	var d := _spawn_pirate("drone", DRONE, p, _face_me(p), 0.5)
 	if d:
 		d.set_meta("tutorial_safe", true)   # whole until you've circled it
@@ -83,7 +103,7 @@ func _open_drone() -> void:
 	if d:
 		d.remove_meta("tutorial_safe")
 		for i in d.types.size():
-			d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.25))
+			d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.45))
 	_aim_at_part("drone", "reactor")
 
 
@@ -96,7 +116,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "FLYING AND FIGHTING",
 			"text": "Three minutes in your own cockpit: speed, steering, stopping, then a practice drone to lock on to, circle and break. Nothing here can hurt you."},
-		{"id": "speed", "text": "Hold {W} to speed up.",
+		{"id": "speed", "sheet": 2.5, "text": "Hold {W} to speed up.",
 			"check": func(): return _speed() > _top() * 0.6,
 			"progress": func(): return _speed() / (_top() * 0.6),
 			"hint": "W pushes you forward, S slows you down. Ships keep drifting when you let go.",
@@ -106,7 +126,7 @@ func steps() -> Array:
 			"progress": func(): return clampf(1.0 - _speed() / _top(), 0.0, 1.0),
 			"hint": "In space nothing slows you for you: S brakes.",
 			"solve": func(): key(KEY_W, false); key(KEY_S, true); await until(func(): return _speed() < 2.0, 25.0); key(KEY_S, false)},
-		{"id": "turn", "text": "Drag the {MOUSE} to turn: point your nose at the marker.",
+		{"id": "turn", "sheet": 0.1, "text": "Drag the {MOUSE} to turn: point your nose at the marker.",
 			"enter": func(): _set_turn_out(1.0),
 			"check": func(): return _nose_to(_turn_to) < 0.15,
 			"marker": func(): return _turn_to, "label": "TURN HERE",
@@ -123,24 +143,24 @@ func steps() -> Array:
 			"check": func(): return my_ship().global_position.y - _y0 > 20.0,
 			"progress": func(): return (my_ship().global_position.y - _y0) / 20.0,
 			"solve": func(): key(KEY_Q, true); await until(func(): return my_ship().global_position.y - _y0 > 20.0, 30.0); key(KEY_Q, false)},
-		{"id": "lock", "text": "A practice drone. {RMB} locks on to it: your nose then stays on it.",
+		{"id": "lock", "sheet": 0.3, "text": "A practice drone. {RMB} locks on to it: your nose then stays on it.",
 			"enter": _spawn_drone,
 			"check": func(): return _locked_on("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "Point roughly at it with the mouse and right-click. Right-click again lets go.",
 			"solve": func(): await _lock_solve("drone"), "limit": 40.0},
-		{"id": "circle", "text": "Locked on, {A} and {D} fly you round it. Circle round to its side.",
+		{"id": "circle", "sheet": 3.0, "text": "Locked on, {A} and {D} fly you round it. Circle round to its side.",
 			"check": func(): return _off_nose("drone") > 95.0,
 			"progress": func(): return _off_nose("drone") / 95.0,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "Hold A or D. Shields and guns often face one way: their back is the weak side.",
 			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("drone") > 100.0, 40.0); key(KEY_D, false),
 			"limit": 50.0},
-		{"id": "boost", "text": "In a fight {CRUISE} boosts: hold it for a burst of speed.",
+		{"id": "boost", "sheet": 0.8, "text": "In a fight {CRUISE} boosts: hold it for a burst of speed.",
 			"check": _boosting,
 			"hint": "Boost dodges and closes in fast, but burns thruster power. Outside a fight the same key cruises.",
 			"solve": func(): key(Keybinds.key("cruise"), true); await until(_boosting, 8.0); await wait(1.0); key(Keybinds.key("cruise"), false)},
-		{"id": "fire", "text": "Hold {LMB} to fire. Break the drone.",
+		{"id": "fire", "sheet": 0.8, "text": "Hold {LMB} to fire. Break the drone.",
 			"enter": _open_drone,
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
