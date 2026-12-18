@@ -44,9 +44,14 @@ def ring(d, x, y, r, col=MARK):
     d.ellipse((x - r, y - r, x + r, y + r), outline=col, width=3)
 
 
-def label(d, x, y, text, col=MARK, size=20, anchor="la"):
+def label(d, x, y, text, col=MARK, size=20, anchor="la", plate=True):
+    """Callout words on a dark backing plate, so they never mix with the
+    picture's own labels (vision 2026-12-18)."""
     f = font(size)
-    d.text((x, y), text, font=f, fill=col, stroke_width=4, stroke_fill=(0, 0, 0), anchor=anchor)
+    if plate:
+        b = d.textbbox((x, y), text, font=f, anchor=anchor)
+        d.rounded_rectangle((b[0] - 6, b[1] - 4, b[2] + 6, b[3] + 5), radius=5, fill=(4, 6, 10), outline=(70, 70, 40), width=1)
+    d.text((x, y), text, font=f, fill=col, stroke_width=0 if plate else 4, stroke_fill=(0, 0, 0), anchor=anchor)
 
 
 def arrow(d, x0, y0, x1, y1, col=MARK):
@@ -84,8 +89,9 @@ p = cover(shot("place.png"), (420, 250, 1020, 569))
 d = ImageDraw.Draw(p)
 ring(d, 195, 248, 50)
 ring(d, 565, 248, 50)
-label(d, 20, 296, "the part you hold, on both sides (Mirror)")
-arrow(d, 110, 292, 150, 262)
+label(d, 14, 34, "the part you hold,")
+label(d, 14, 62, "on both sides (Mirror)")
+arrow(d, 120, 90, 178, 202)
 pics.append(p)
 
 # 2 DECKS: building on deck +1, deck 0 shaded under it.
@@ -103,10 +109,10 @@ p = cover(shot("van.png"), (560, 170, 1010, 409))
 d = ImageDraw.Draw(p)
 ring(d, 150, 210, 18)
 label(d, 18, 300, "door")
-arrow(d, 60, 292, 132, 222)
+arrow(d, 50, 292, 132, 222)
 ring(d, 265, 405 - 230, 18)
-label(d, 300, 300, "crew walk route")
-arrow(d, 330, 292, 275, 192)
+label(d, 420, 300, "crew walk route")
+arrow(d, 440, 292, 280, 190)
 pics.append(p)
 
 # 4 CHECKS: the mark on the grid, and what the two shapes mean.
@@ -114,7 +120,7 @@ p = cover(shot("cold.png"), (620, 215, 1080, 460))
 d = ImageDraw.Draw(p)
 d.rectangle((440, 0, W, H), fill=DARK)
 octagon(d, 468, 110, 20, STOP)
-label(d, 468, 110, "1", (255, 255, 255), 20, "mm")
+label(d, 468, 110, "1", (255, 255, 255), 20, "mm", plate=False)
 label(d, 498, 86, "won't work")
 label(d, 498, 112, "well: fix it", MARK, 18)
 triangle(d, 468, 220, 20, MARK)
@@ -124,15 +130,18 @@ label(d, 498, 246, "better", MARK, 18)
 pics.append(p)
 
 # 5 CREW AND COMMAND POINTS: a pilot gun, a gunner's gun, the CP bar.
-p = cover(shot("lancer.png"), (560, 170, 1000, 404))
+# Cropped with the quiet space above the bow, so callouts sit on nothing.
+p = cover(shot("lancer.png"), (560, 112, 1000, 346))
 d = ImageDraw.Draw(p)
-ring(d, 228, 40, 18)
-label(d, 252, 30, "P: the pilot fires it")
-ring(d, 492, 172, 18)
-label(d, 466, 160, "1: gunner 1 fires it", MARK, 20, "ra")
+ring(d, 228, 124, 18)
+label(d, 14, 30, "P: the pilot fires it")
+arrow(d, 120, 54, 214, 112)
+ring(d, 490, 249, 18)
+label(d, 626, 30, "1: gunner 1 fires it", MARK, 20, "ra")
+arrow(d, 560, 54, 496, 228)
 cp = shot("lancer.png").crop((1205, 700, 1580, 738))
-inset(p, cp, 12, H - cp.height - 14, 1.0)
-label(d, 16, H - cp.height - 46, "Command Points: crew run your systems")
+inset(p, cp, 12, H - cp.height - 26, 1.0)
+label(d, 396, H - 54, "< Command Points")
 pics.append(p)
 
 # 6 TEST FLIGHT: a frame of the flight, and the button that starts it.
