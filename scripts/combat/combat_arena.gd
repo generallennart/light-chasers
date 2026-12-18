@@ -3728,6 +3728,11 @@ func _crew_test_light(own: Node, fails: Array) -> void:
 		if own.hp[i] > 0.0 and own.is_online(i):
 			part = i
 			break
+	# Fight light stays an accent at every ship size (vision, small ships):
+	# lines only on room sides, at most ALERT_PER_ROOM per room.
+	for room in inn._alert_count:
+		if int(inn._alert_count[room]) > Interior.ALERT_PER_ROOM:
+			fails.append("light guard: %d fight lines in one room" % int(inn._alert_count[room]))
 	if part >= 0:
 		inn.dev_off[part] = true
 		if not inn.room_off(part):

@@ -1654,6 +1654,10 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 ## the ship bar's "off") go dark with low emergency strips round their
 ## floor edge. PROVISIONAL knobs.
 const ALERT_DIM := 0.3
+const ALERT_PER_ROOM := 2          # lit door lines per room (a 1-cell cockpit has 4 doors)
+const ALERT_BAR_HALF := 0.3        # half length of the door line, m
+const ALERT_COL := Color("c46a00") # a step darker and more orange than prompt yellow
+var _alert_count := {}             # room part -> lines placed
 const ALERT_PERIOD := 3.2
 const HIT_DIP := 0.3
 const HIT_DIP_T := 0.6
@@ -1697,8 +1701,8 @@ func _ship_mood(now: float, delta: float) -> float:
 	_alert = move_toward(_alert, 1.0 if _alert_on else 0.0, delta / 1.5)
 	if _alert_mat != null:
 		var breath := 0.9 + 0.6 * sin(_clock * TAU / ALERT_PERIOD)
-		_alert_mat.emission_energy_multiplier = _alert * breath * 1.6
-		_alert_glow.albedo_color.a = _alert * (0.8 + 0.15 * sin(_clock * TAU / ALERT_PERIOD))
+		_alert_mat.emission_energy_multiplier = _alert * breath * 1.1
+		_alert_glow.albedo_color.a = _alert * (0.35 + 0.08 * sin(_clock * TAU / ALERT_PERIOD))
 		for nd: Node3D in _alert_nodes:
 			nd.visible = _alert > 0.01
 	var last := -100.0
@@ -1714,7 +1718,7 @@ func _ship_mood(now: float, delta: float) -> float:
 
 
 ## A small amber lamp over the doorway on both faces (batched per deck).
-func _alert_lamp(mid: Vector3, along_x: bool, root: Node3D) -> void:
+func _alert_lamp(mid: Vector3, along_x: bool, root: Node3D, k: Vector4i = Vector4i.ZERO) -> void:
 	if not _alert_st.has(root):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1725,11 +1729,21 @@ func _alert_lamp(mid: Vector3, along_x: bool, root: Node3D) -> void:
 		_alert_glow_st[root] = sg
 	var nrm := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
 	var ax := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+	var dt: Array = door_tiles(k)
 	for side in [-1.0, 1.0]:
-		# A lit bar the width of the door head, and amber on the floor in
-		# front of it (vision r2: a real fitting, not two dots).
-		RoomLook._box_tris(_alert_st[root], mid + Vector3(0, WALL_H - 0.12, 0) + nrm * side * 0.14, ax * 0.68, Vector3(0, 0.05, 0), nrm * 0.03, Color.WHITE)
-		_glow_quad(_alert_glow_st[root], mid + nrm * side * 0.2 + Vector3(0, 0.024, 0), ax * 0.9, nrm * side * 1.1)
+		# Vision (small ships): an accent at every ship size. A thin lit
+		# line over the door, on the ROOM side only (corridors stay plain),
+		# at most ALERT_PER_ROOM per room, and a faint pool in front of it.
+		var t: Vector3i = dt[0] if side < 0.0 else dt[1]
+		if not is_room(ship, t):
+			continue
+		var room: int = tiles(ship)[t][0]
+		var n: int = _alert_count.get(room, 0)
+		if n >= ALERT_PER_ROOM:
+			continue
+		_alert_count[room] = n + 1
+		RoomLook._box_tris(_alert_st[root], mid + Vector3(0, WALL_H - 0.1, 0) + nrm * side * 0.13, ax * ALERT_BAR_HALF, Vector3(0, 0.022, 0), nrm * 0.015, Color.WHITE)
+		_glow_quad(_alert_glow_st[root], mid + nrm * side * 0.16 + Vector3(0, 0.024, 0), ax * 0.55, nrm * side * 0.7)
 
 
 func _alert_flush() -> void:
@@ -1738,9 +1752,9 @@ func _alert_flush() -> void:
 	_alert_mat = StandardMaterial3D.new()
 	_alert_mat.albedo_color = Color(0.35, 0.22, 0.05)
 	_alert_mat.emission_enabled = true
-	_alert_mat.emission = Color("e69f00")
+	_alert_mat.emission = ALERT_COL
 	_alert_mat.emission_energy_multiplier = 0.0
-	_alert_glow = _glow_mat("alert", Color("e69f00"), 0.0)
+	_alert_glow = _glow_mat("alert", ALERT_COL, 0.0)
 	for root: Node3D in _alert_glow_st:
 		var gm := MeshInstance3D.new()
 		gm.name = "AlertGlow"
@@ -2707,7 +2721,7 @@ func _build_doors() -> void:
 		DoorArt.set_state(d, ship.doors.get(k, DOOR_OPEN), 1.0)
 		_door_nodes[k] = d
 		if not hatch:
-			_alert_lamp(mid, along_x, root)
+			_alert_lamp(mid, along_x, root, k)
 	_alert_flush()
 	_warm_state_shaders()
 
