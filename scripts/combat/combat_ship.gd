@@ -173,6 +173,9 @@ var jump_kind := 0                      # synced: what is charging (sound): 0 no
 var cruise := false                     # synced: cruise boost is on (state 2)
 ## synced: 0 off, 1 charging (key held, no boost yet), 2 on, 3 cooling
 ## (released: speed above normal top bleeds off). systems.gd _step_cruise.
+## True while every human aboard is still under the loading cover (host sets
+## it, synced): cannot be hit, flown or fired. HUD: "LOADING IN" line.
+var loading_in := false
 var cruise_state := 0
 var cruise_cap := -1.0                  # host: <0 = no excess noted yet
 var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
@@ -659,7 +662,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":system"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0

@@ -387,6 +387,19 @@ static var stick_ring_frame := -10
 static var fighting := false
 ## Marker health bars always, or only on Tab (vision default: Tab only).
 static var knob_health_always := false
+## The locked target's "TARGET name N m" line as drawn last frame (split
+## view): other marks on the same thing say it once, never twice (vision).
+static var target_label_rect := Rect2()
+static var target_at := Vector2.INF
+static var target_frame := -10
+static var target_text := ""
+
+
+## True when the TARGET line was drawn in the last two frames.
+static func target_label_on() -> bool:
+	return Engine.get_process_frames() - target_frame <= 2
+
+
 ## The ship you are on, seated or walking (set by the player controller).
 static var me_ship: Node3D = null
 
