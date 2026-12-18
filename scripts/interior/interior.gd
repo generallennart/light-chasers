@@ -748,6 +748,7 @@ func _ready() -> void:
 	armor_top.emission_energy_multiplier = 0.12   # reads from the close camera even in a dark corner
 	RoomLook.lid(armor_top, TILE)
 	var layout := tiles(ship)
+	var corridor_tiles := []
 	_machines.resize(ship.types.size())
 	for t: Vector3i in layout:
 		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
@@ -793,7 +794,15 @@ func _ready() -> void:
 		floor_mat.emission = Color.BLACK
 		RoomLook.deck(floor_mat, TILE)
 		var fl := MeshInstance3D.new()
-		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if room else InteriorSkin.floor_grate(TILE)
+		# Corridors (vision r5): solid deck plating along the walls, grating
+		# down the walk, so wide corridor fields get a border and a lane.
+		var edge := false
+		if not room:
+			for d0: Vector3i in FLAT:
+				if not walkable(ship, t + d0):
+					edge = true
+					break
+		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if (room or edge) else InteriorSkin.floor_grate(TILE)
 		fl.material_override = floor_mat
 		fl.position = c
 		root.add_child(fl)
@@ -816,6 +825,8 @@ func _ready() -> void:
 		light.visible = not _fake_light
 		root.add_child(light)
 		_tile_nodes[t] = {"floor": floor_mat, "light": light, "floor_mi": fl, "stripe": stripe_mi}
+		if not room:
+			corridor_tiles.append([t, c, root])
 		# Calm pool of the room's system colour on the deck (FTL room tint),
 		# there even when nothing happens; corridors stay neutral.
 		if room:
@@ -856,7 +867,9 @@ func _ready() -> void:
 			if t == ship.cells[i]:
 				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
 				_build_machine(i, Vector3(mid.x, c.y, mid.z))
+	_dress_corridors(corridor_tiles)
 	RoomLook.ao_flush()
+	RoomLook.conduit_flush()
 	_build_doors()
 	RoomLook.scuff_flush()
 
@@ -893,6 +906,81 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 		lab.rotation = Vector3(PI / 2.0, atan2(-into.x, -into.z), 0)
 		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		root.add_child(lab)
+
+
+## Corridors (vision r5): worn walk paths between corridor tiles, wall
+## conduits along hull-side walls, and at junctions a stencilled deck number
+## with arrows naming the first room down each branch. Walk lines stay.
+func _dress_corridors(list: Array) -> void:
+	var layout := tiles(ship)
+	var hue := Clarity.glow(ship.team).darkened(0.35)
+	var marked := []
+	for e in list:
+		var t: Vector3i = e[0]
+		var c: Vector3 = e[1]
+		var root: Node3D = e[2]
+		var open := []
+		for d: Vector3i in FLAT:
+			var n := t + d
+			if walkable(ship, n) and connected(ship, t, n):
+				open.append(d)
+				var nm: int = layout[n][0]
+				if is_structure(ship.types[nm]) and (d.x > 0 or d.z > 0):
+					RoomLook.scuff(root, c, Vector3(n.x * TILE, c.y, n.z * TILE))
+			elif not walkable(ship, n):
+				RoomLook.conduit(root, c, d, TILE, hue)
+		# Junction marks only where a corridor really forks, and spaced out
+		# (open corridor fields would otherwise stencil every tile).
+		if open.size() >= 3 and open.size() < 4 and Quality.level != Quality.LOW and _far_from_marks(t, marked):
+			marked.append(t)
+			_junction_marks(t, c, open, root, layout)
+
+
+func _far_from_marks(t: Vector3i, marked: Array) -> bool:
+	for m: Vector3i in marked:
+		if m.y == t.y and absi(m.x - t.x) + absi(m.z - t.z) < 4:
+			return false
+	return true
+
+
+func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
+	var ink := Color(0.08, 0.08, 0.1, 0.55)
+	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), 0.0, 34, ink, root)
+	for d: Vector3i in open:
+		# Walk the branch to the first room tile; name it.
+		var p := t + d
+		var name := ""
+		for step in 12:
+			if not layout.has(p):
+				break
+			var m: int = layout[p][0]
+			if not is_structure(ship.types[m]):
+				name = Clarity.part_name(ship.types[m]).to_upper()
+				break
+			var nxt := p + d
+			if not (walkable(ship, nxt) and connected(ship, p, nxt)):
+				break
+			p = nxt
+		if name == "":
+			continue
+		var dv := Vector3(d.x, 0, d.z)
+		var yaw := atan2(-dv.x, -dv.z)
+		_stencil("> " + name, c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), yaw + PI / 2.0, 24, ink, root)
+
+
+func _stencil(text: String, pos: Vector3, yaw: float, size: int, ink: Color, root: Node3D) -> void:
+	var lab := Label3D.new()
+	lab.text = text
+	lab.font_size = size
+	lab.pixel_size = 0.0045
+	lab.outline_size = 0
+	lab.modulate = ink
+	lab.double_sided = true
+	lab.shaded = false
+	lab.position = pos
+	lab.rotation = Vector3(PI / 2.0, yaw, 0)
+	lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(lab)
 
 
 ## A full wall on the edge between two parts that have no door between them.

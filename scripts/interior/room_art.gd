@@ -24,7 +24,13 @@ const ICON_DIR := "res://assets/icons/rooms/"
 const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": "reactor", "thruster": "engine",
 	"shield": "shield", "laser": "laser", "cannon": "cannon", "rocket": "rocket", "pd": "pd", "medbay": "medbay",
 	"clone": "clone", "pod": "pod", "o2": "o2", "scanner": "scanner", "deep_scanner": "scanner", "extinguisher": "extinguisher",
-	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control"}
+	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
+	# r5 (vision passed): every room type its own symbol.
+	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
+	"yard": "yard", "drones": "drones", "charge": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"collector": "collector", "refinery": "refinery", "mining": "mining", "strange_seeder": "seeder",
+	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
+	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
 ## Cosmoteer-like room colours (floor accent + icon): warm reactor, orange
 ## drives, violet shields, steel-red guns, sky-blue air, pink medical.
 ## Picked from the Okabe-Ito set where it matters; icons carry the meaning.
@@ -70,6 +76,15 @@ static func icon_name(type: String) -> String:
 	if DesignLib.is_weapon(type):
 		return "laser"
 	return "gear"
+
+
+## Bar / card icon (vision r5): the room's glyph without its floor ring,
+## filling the tile. Falls back to the ringed icon if no bare copy exists.
+static func bar_icon(type: String) -> Texture2D:
+	var path := ICON_DIR + "bare_" + icon_name(type) + ".png"
+	if ResourceLoader.exists(path):
+		return load(path)
+	return load(ICON_DIR + "icon_" + icon_name(type) + ".png")
 
 
 static func accent(type: String) -> Color:
@@ -841,8 +856,18 @@ const ROOM_KIT := {
 	"charge": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"ram": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"booster": [Color(1.0, 0.64, 0.24), "coolant", "capbank", "capbank", ""],
-	"prism": [Color(1.0, 0.5, 0.32), "ammo", "breech", "gun_laser", ""],
-	"emitter": [Color(1.0, 0.5, 0.32), "ammo", "breech", "gun_laser", ""],
+	"prism": [Color(1.0, 0.5, 0.32), "prism_stand", "breech", "gun_laser", ""],
+	"emitter": [Color(1.0, 0.5, 0.32), "capbank", "breech", "gun_laser", ""],
+	# r5: small gun rooms carry their identity on the wall pieces (the
+	# gunner hides the breech): coil, fork, cradle, tube, lens, spark gap.
+	"ion": [Color(0.45, 0.75, 1.0), "ion_coil", "breech", "gun_laser", ""],
+	"emp": [Color(0.85, 1.0, 0.5), "emp_fork", "breech", "gun_laser", ""],
+	"stunner": [Color(1.0, 0.6, 0.9), "stun_coil", "breech", "gun_laser", ""],
+	"aperture": [Color(1.0, 0.88, 0.65), "lens_wall", "breech", "gun_laser", ""],
+	"firebomb": [Color(1.0, 0.5, 0.22), "bomb_cradle", "breech", "rocket_rack", ""],
+	"breachbomb": [Color(0.7, 0.82, 0.95), "bomb_cradle", "breech", "rocket_rack", ""],
+	"probe": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
+	"probe2": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
 	"control": [Color(0.45, 0.78, 1.0), "cabinet", "", "holo_table", ""],
 	"cargo": [Color(1.0, 0.78, 0.45), "cabinet", "crates", "crates", ""],
 	"hatch": [Color(1.0, 0.85, 0.32), "", "locker", "", ""],
@@ -860,8 +885,7 @@ static func _room_mood(b: Dictionary, f: String) -> void:
 		if kit[2] != "":
 			b["hero_model"] = kit[2]
 		b["kit"] = kit
-		if f in ["helm", "bridge", "command", "control"]:
-			return
+		return   # the kit is the whole mood (weapons must keep their own dressing)
 	match f:
 		"helm", "bridge", "command", "control":
 			b["screen"] = SCREEN_COOL

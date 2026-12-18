@@ -700,6 +700,100 @@ def engine_block(b, p, g, s, k):
         box(g, (0.05, 0.02, 0.02), (x, 0.46, 0.97), 1.0)
 
 
+# --- r5: wall identity pieces for the 1-cell gun rooms (vision: a boarder
+# must know which gun room they stand in). Back to the wall (-Z), 1.0 wide.
+
+def ion_coil(b, p, g, s, k):
+    """Ion: a tall coil stack, lit windings, insulator caps."""
+    box(b, (0.9, 0.08, 0.42), (0, 0.04, -0.02), DARK)
+    for x in (-0.24, 0.24):
+        cyl(b, 0.1, 0.1, 1.0, (x, 0.58, -0.04), "y", 10, SEAM)
+        for i in range(6):
+            torus(g if i % 2 == 0 else b, 0.15, 0.03, (x, 0.25 + i * 0.13, -0.04), "y", 14, 4, 1.0 if i % 2 == 0 else M)
+        cyl(p, 0.13, 0.08, 0.12, (x, 1.14, -0.04), "y", 10, 1.0)
+    box(b, (0.6, 0.06, 0.08), (0, 1.0, -0.04), DARK)
+
+
+def emp_fork(b, p, g, s, k):
+    """EMP: a capacitor bank with a two-prong discharge fork on top."""
+    box(b, (0.9, 0.62, 0.4), (0, 0.31, -0.02), M, bevel=0.02, inset=0.03)
+    for i in range(3):
+        box(g, (0.2, 0.03, 0.01), (-0.28 + i * 0.28, 0.45, 0.185), 1.0)
+    box(p, (0.92, 0.05, 0.42), (0, 0.6, -0.02), 1.0)
+    for x in (-0.2, 0.2):
+        cyl(b, 0.035, 0.035, 0.5, (x, 0.88, -0.02), "y", 8, SEAM)
+        sphere(g, 0.06, (x, 1.15, -0.02), 1, 1.0)
+    box(b, (0.46, 0.05, 0.05), (0, 0.68, -0.02), DARK)
+
+
+def bomb_cradle(b, p, g, s, k):
+    """Bomb bays: three fat bombs lying in a cradle, painted bands."""
+    box(b, (0.94, 0.1, 0.44), (0, 0.05, -0.02), DARK)
+    for x in (-0.42, 0.42):
+        box(b, (0.06, 0.9, 0.44), (x, 0.45, -0.02), SEAM)
+    for y in (0.28, 0.66):
+        box(b, (0.84, 0.04, 0.4), (0, y - 0.13, -0.02), SEAM)
+        for x in ((-0.2, 0.2) if y < 0.5 else (0.0,)):
+            sphere(b, 0.15, (x, y, -0.02), 2, 0.4, squash=(1, 1, 1.25))
+            torus(p, 0.15, 0.025, (x, y, -0.02), "z", 14, 4, 1.0)
+            cyl(b, 0.05, 0.05, 0.1, (x, y + 0.16, -0.02), "y", 8, DARK)
+    box(g, (0.3, 0.03, 0.02), (0, 0.98, 0.19), 1.0)
+
+
+def probe_tube(b, p, g, s, k):
+    """Probe launcher: a probe standing in a glass launch tube."""
+    box(b, (0.9, 0.1, 0.44), (0, 0.05, -0.02), DARK)
+    cyl(b, 0.24, 0.24, 0.08, (0, 0.14, -0.02), "y", 16, M)
+    cyl(b, 0.24, 0.24, 0.08, (0, 1.16, -0.02), "y", 16, M)
+    for a in range(4):
+        ang = a * math.tau / 4 + math.pi / 4
+        box(b, (0.03, 1.0, 0.03), (math.cos(ang) * 0.22, 0.65, -0.02 + math.sin(ang) * 0.22), SEAM)
+    cyl(b, 0.09, 0.09, 0.5, (0, 0.55, -0.02), "y", 12, 0.9)                            # probe body
+    cyl(p, 0.09, 0.0, 0.16, (0, 0.88, -0.02), "y", 12, 1.0)
+    for a in range(3):
+        ang = a * math.tau / 3
+        box(b, (0.02, 0.12, 0.1), (math.cos(ang) * 0.1, 0.36, -0.02 + math.sin(ang) * 0.1), DARK, rot=ry(-ang))
+    cyl(b, 0.006, 0.006, 0.18, (0.05, 1.02, -0.02), "y", 4, DARK)                      # antenna
+    sphere(g, 0.025, (0.05, 1.11, -0.02), 1, 1.0)
+    torus(g, 0.24, 0.015, (0, 0.2, -0.02), "y", 16, 4, 1.0)
+    box(k, (0.3, 0.16, 0.02), (0.32, 0.7, 0.19), 1.0)
+    box(s, (0.26, 0.12, 0.01), (0.32, 0.7, 0.2), 1.0)
+
+
+def prism_stand(b, p, g, s, k):
+    """Prism: a lit triangular crystal on a clamp stand."""
+    box(b, (0.9, 0.5, 0.4), (0, 0.25, -0.02), M, bevel=0.02)
+    box(p, (0.92, 0.05, 0.42), (0, 0.48, -0.02), 1.0)
+    cyl(b, 0.05, 0.05, 0.2, (0, 0.6, -0.02), "y", 8, SEAM)
+    cyl(g, 0.15, 0.15, 0.36, (0, 0.88, -0.02), "y", 3, 1.0)                           # triangular crystal
+    for y in (0.7, 1.06):
+        cyl(b, 0.17, 0.17, 0.04, (0, y, -0.02), "y", 3, DARK)
+
+
+def lens_wall(b, p, g, s, k):
+    """Aperture: an iris lens set in a wall frame."""
+    box(b, (0.9, 1.1, 0.2), (0, 0.6, -0.12), M, bevel=0.02)
+    cyl(b, 0.36, 0.36, 0.12, (0, 0.65, 0.0), "z", 24, DARK)
+    cyl(g, 0.16, 0.16, 0.02, (0, 0.65, 0.065), "z", 24, 1.0)
+    for a in range(6):
+        ang = a * math.tau / 6
+        box(b, (0.2, 0.05, 0.02), (math.cos(ang) * 0.24, 0.65 + math.sin(ang) * 0.24, 0.07), SEAM,
+            rot=Matrix.Rotation(ang + 1.2, 3, "Z"))
+    torus(p, 0.36, 0.025, (0, 0.65, 0.06), "z", 24, 4, 1.0)
+
+
+def stun_coil(b, p, g, s, k):
+    """Stunner: a spark gap between two ball electrodes on a box."""
+    box(b, (0.9, 0.6, 0.4), (0, 0.3, -0.02), M, bevel=0.02, inset=0.03)
+    box(p, (0.92, 0.05, 0.42), (0, 0.58, -0.02), 1.0)
+    for x in (-0.24, 0.24):
+        cyl(b, 0.04, 0.04, 0.4, (x, 0.8, -0.02), "y", 8, SEAM)
+        sphere(b, 0.09, (x, 1.04, -0.02), 1, M)
+    box(g, (0.32, 0.02, 0.02), (0, 1.04, -0.02), 1.0)                                  # the spark
+    for y in (0.2, 0.4):
+        box(g, (0.08, 0.04, 0.01), (0.3, y, 0.185), 1.0)
+
+
 MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
           "canopy": canopy, "canopy_split": canopy_split, "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport,
           "breech": breech, "ammo": ammo, "emitter": emitter, "emitter_ring": emitter_ring, "capbank": capbank,
@@ -707,7 +801,9 @@ MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cab
           "o2_unit": o2_unit, "o2_fan": o2_fan, "scope": scope, "pd_mount": pd_mount, "clone_vat": clone_vat,
           "pod_tube": pod_tube, "telepad": telepad, "winch": winch, "refinery": refinery, "drone_bay": drone_bay,
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
-          "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block}
+          "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
+          "ion_coil": ion_coil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
+          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil}
 
 
 def build(name, fn):

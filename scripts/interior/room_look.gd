@@ -216,3 +216,66 @@ static func hazard_ring(r0: float, r1: float, segs := 32) -> MeshInstance3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position.y = 0.012
 	return mi
+
+
+# --- Corridors (vision r5: "most of what a crew member sees"; quiet care) ---
+static var _conduits: Dictionary = {}
+static var _conduit_mat: StandardMaterial3D
+
+
+## Wall conduits along one corridor wall edge (tile centre c, outward d):
+## two pipes and brackets, one coloured service line. Batched per deck.
+static func conduit(parent: Node3D, c: Vector3, d: Vector3i, tile: float, hue: Color) -> void:
+	var key := parent.get_instance_id()
+	if not _conduits.has(key):
+		_conduits[key] = [parent, SurfaceTool.new()]
+		(_conduits[key][1] as SurfaceTool).begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st: SurfaceTool = _conduits[key][1]
+	var out := Vector3(d.x, 0, d.z)
+	var along := Vector3(-d.z, 0, d.x)
+	var wall := c + out * (tile / 2.0 - 0.1)
+	var grey := Color(0.42, 0.44, 0.48)
+	# Pipes run the whole edge; a bracket every half tile.
+	_box_tris(st, wall + Vector3(0, 0.42, 0) - out * 0.04, along * tile * 0.5, Vector3(0, 0.035, 0), out * 0.035, grey)
+	_box_tris(st, wall + Vector3(0, 0.55, 0) - out * 0.05, along * tile * 0.5, Vector3(0, 0.045, 0), out * 0.045, hue)
+	for k in [-0.25, 0.25]:
+		_box_tris(st, wall + along * tile * k + Vector3(0, 0.5, 0), along * 0.03, Vector3(0, 0.12, 0), out * 0.08, Color(0.22, 0.23, 0.26))
+
+
+## An oriented box: centre p, half-axes a, b, n (any orthogonal set).
+static func _box_tris(st: SurfaceTool, p: Vector3, a: Vector3, b: Vector3, n: Vector3, col: Color) -> void:
+	var faces := [[n, a, b], [-n, b, a], [a, b, n], [-a, n, b], [b, n, a], [-b, a, n]]
+	for f in faces:
+		var fn: Vector3 = f[0]
+		var u: Vector3 = f[1]
+		var v: Vector3 = f[2]
+		var o := p + fn
+		var q := [o - u - v, o + u - v, o + u + v, o - u + v]
+		var nn := fn.normalized()
+		for i in [0, 1, 2, 0, 2, 3]:
+			st.set_color(col)
+			st.set_normal(nn)
+			st.add_vertex(q[i])
+
+
+static func conduit_flush() -> void:
+	if _conduit_mat == null:
+		_conduit_mat = StandardMaterial3D.new()
+		_conduit_mat.vertex_color_use_as_albedo = true
+		_conduit_mat.roughness = 0.5
+		_conduit_mat.metallic = 0.35
+		_conduit_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for key in _conduits:
+		var e: Array = _conduits[key]
+		if not is_instance_valid(e[0]):
+			continue
+		var mesh := (e[1] as SurfaceTool).commit()
+		if mesh == null or mesh.get_surface_count() == 0:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "Conduits"
+		mi.mesh = mesh
+		mi.material_override = _conduit_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(e[0] as Node3D).add_child(mi)
+	_conduits.clear()
