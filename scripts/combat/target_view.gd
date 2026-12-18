@@ -85,6 +85,9 @@ func _process(delta: float) -> void:
 	var offset := Vector3(cos(_angle), 0.55, sin(_angle)).normalized() * r * 3.4
 	_cam.global_position = t.global_position + t.global_basis * offset
 	_cam.look_at(t.global_position, t.global_basis.y)
+	# A panel: dark ground, only what is near the target.
+	_cam.far = r * 3.4 + maxf(r * 6.0, 300.0)
+	_cam.environment = Clarity.panel_env(get_viewport().world_3d)
 	var dist := 0.0
 	if mine:
 		dist = mine.global_position.distance_to(t.global_position)

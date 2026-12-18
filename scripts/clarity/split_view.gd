@@ -483,7 +483,10 @@ func _place_cameras(delta: float, seat: String) -> void:
 				crowded = true
 				break
 		_cams[i].near = maxf(0.05, cd - s.radius * (1.15 if crowded else 1.6))
-		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else Clarity.far()
+		# The window is a panel: only what is near the target is drawn, on
+		# a dark ground (no star, world or bright cloud behind it).
+		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else minf(Clarity.far(), cd + maxf(s.radius * 6.0, 300.0))
+		_cams[i].environment = Clarity.panel_env(get_viewport().world_3d)
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
