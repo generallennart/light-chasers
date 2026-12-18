@@ -992,7 +992,12 @@ func _process(delta: float) -> void:
 	var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
 	var lo := 16.0
 	var hi := nvs.x - 16.0
-	for b: Rect2 in Clarity.hud_blocks + Clarity.card_windows:
+	var nblocks: Array[Rect2] = Clarity.hud_blocks + Clarity.card_windows
+	# The gun seat's target window too (QA r11: a long notice ran out over
+	# it and covered "YOU 141 m").
+	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
+		nblocks.append(_target_view.get_global_rect())
+	for b: Rect2 in nblocks:
 		if b == _notice_block:
 			continue   # its own plate: it pushed itself from side to side
 		if b.intersects(band) and b.size.x < nvs.x * 0.6:

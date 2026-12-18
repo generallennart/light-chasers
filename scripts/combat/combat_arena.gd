@@ -320,7 +320,7 @@ func _watch_frame_rate() -> void:
 		return   # recordings and sheet stills run slow on purpose; the hint would sit in every one
 	var slow := [test_from if test else 0]
 	var t := Timer.new()
-	t.wait_time = 5.0
+	t.wait_time = 5.0 if test_from == 99 else 2.0
 	t.autostart = true
 	add_child(t)
 	t.timeout.connect(func():
@@ -330,7 +330,8 @@ func _watch_frame_rate() -> void:
 		slow[0] = slow[0] + 1 if Engine.get_frames_per_second() < 28 or test else 0
 		if slow[0] < 6:
 			return
-		t.queue_free()
+		if test_from == 99 or not test:
+			t.queue_free()   # (--slow-hint-test=N keeps saying it, for stills)
 		var slow_words := "Running slow (%d FPS). Main menu > Graphics: Low makes the game smoother." % Engine.get_frames_per_second()
 		if controller != null and is_instance_valid(controller) and controller.has_method("_show_notice"):
 			# In play it is a notice like any other: on its plate, under a
@@ -4590,6 +4591,11 @@ func _take_screenshots(prefix: String) -> void:
 							add_child(wall)
 							var away: Vector3 = (bt.global_position - bme.global_position).normalized()
 							wall.global_position = bt.global_position + away * 1500.0
+				# --shot-loading-in: every other ship reads as still loading in.
+				if "--shot-loading-in" in OS.get_cmdline_user_args():
+					for lid in ships:
+						if lid != crew[me].ship:
+							ships[lid].loading_in = true
 				# --shot-aim-yaw=DEG: turn your aim away (target off screen).
 				for ay in OS.get_cmdline_user_args():
 					if ay.begins_with("--shot-aim-yaw=") and controller:

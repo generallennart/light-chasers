@@ -31,6 +31,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Seat line: `Ship  GUNNER 1  F leave seat  Z window (or Z gun view)  Tab info  F1 help`
 - Sight: `OUT OF ARC   PILOT: TURN LEFT`, `BLOCKED BY OUR HULL   PILOT: NOSE UP`, `2 OF 3 GUNS BEAR`, `GUNS BROKEN`
 - Volley title: `VOLLEY READY - CLICK TO FIRE` / `GUNS READY - CLICK FIRES AHEAD` (pilot, enemy near, no lock) / `GUNS READY` (nothing to shoot) / `CHARGING 82%` / `HOLDING FIRE`
+- Target window, while the target is still under its loading cover (`ship.loading_in`): `LOADING IN: takes no damage, can't fire yet` in the window's plain text colour, under the title (lock window) or under the picture (gun seat window). Shown only while true, dropped the same frame it clears.
 - Nothing to shoot at (no target, no fight, no other team's ship in fight range): the title is `GUNS READY`, never a call to click.
 - A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
 - An unmanned pilot seat is `NO PILOT`; `EMPTY` is only ever a supply that ran out.
