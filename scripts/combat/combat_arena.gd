@@ -49,6 +49,9 @@ var _projectiles: Dictionary = {}   # id -> {pos, vel, weapon, team, owner, life
 var _proj_nodes: Dictionary = {}    # id -> MeshInstance3D (all peers)
 var _rebuild_queue: Array = []      # [{team, design, slot, at}]
 var _time := 0.0
+## Loading cover (LoadingScreen): peers whose cover is off. The host's cover
+## (and the paused match) waits until every connected player is in.
+var _covers_off := {}
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
@@ -4759,3 +4762,15 @@ func _take_screenshots(prefix: String) -> void:
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 		print("SHOT %d draws %d prims %d objects %d" % [i + 1, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	get_tree().quit(0)
+
+
+@rpc("any_peer", "reliable")
+func _peer_cover_off() -> void:
+	_covers_off[multiplayer.get_remote_sender_id()] = true
+
+
+func peers_ready() -> bool:
+	for p in multiplayer.get_peers():
+		if not _covers_off.has(p):
+			return false
+	return true
