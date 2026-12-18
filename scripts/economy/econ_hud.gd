@@ -483,7 +483,10 @@ func _draw() -> void:
 			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing", DIM, 13)
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
-	if bool(Net.settings.get("tutorial", false)):
+	# While a lesson card is up the card is the guide (and the line would sit
+	# on the map titles): only the tutorial's free play gets this line.
+	var tut = econ().arena.get("tutorial")
+	if bool(Net.settings.get("tutorial", false)) and (tut == null or tut.free_play) and not map_open:
 		_draw_guidance(snap, me, sid, mine_e, is_docked)
 	_draw_jobs_and_notices(snap, team)
 

@@ -81,9 +81,10 @@ func setup_host() -> void:
 			big = size
 			_lobe = l.c
 	var mid: Vector3 = (c as Vector3) + _lobe
+	# Side-on to the star, so the star isn't right behind the cloud.
 	var out: Vector3 = mid - _star_c
 	out.y = 0.0
-	out = out.normalized()
+	out = out.normalized().rotated(Vector3.UP, PI * 0.5)
 	# March out from the lobe's middle to where the cloud really ends.
 	var edge := 0.0
 	while edge < float(_cloud.radius) * 2.0 and CloudShape.inside(_cloud, _lobe + out * edge):
@@ -118,6 +119,12 @@ func _warn_level() -> int:
 	return int(w.get("level", -1)) if not w.is_empty() else -1
 
 
+## The warning plate (body_warn draws it top centre, under the tutor card).
+func _plate_rect() -> Array:
+	var vs: Vector2 = get_viewport().get_visible_rect().size
+	return [Rect2(vs.x * 0.5 - 190.0, vs.y * 0.27, 380.0, 44.0)]
+
+
 func _fly_to(p: Variant, cond: Callable, limit: float, speed_cap := INF) -> void:
 	await until(func():
 		if p != null:
@@ -131,33 +138,32 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "SPACE AND HAZARDS",
 			"text": "Space isn't empty: clouds slow and blind you, belts and fields throw rocks, stars burn. Every hazard has a label that says what it does. Your parts can't break in this drill."},
-		{"id": "label", "sheet": 1.0, "text": "Turn to the cloud and read its label: **NAME · what it does**.",
-			"sheet_focus": func(): return [[_cloud_aim(), 60.0]],
+		{"id": "label", "sheet": 1.5, "text": "Turn to the cloud and read its label: **NAME · what it does**.",
+			"sheet_focus": func(): return [[_cloud_aim(), -1.0]],
 			"check": func(): return _cloud_aim() == null or _nose_to(_cloud_aim()) < 0.2,
 			"marker": func(): return _cloud_aim(), "label": "",
 			"hint": "Labels outrank names on screen: a hazard's line always shows.",
 			"solve": func(): await until(func(): aim_step(_cloud_aim()); return _nose_to(_cloud_aim()) < 0.12, 20.0)},
-		{"id": "into", "sheet": 2.0, "text": "Fly in **slowly** ({W}, tap it): in dust, grit hurts at speed.",
-			"sheet_focus": func(): return [Clarity.own_ship_rect],
+		{"id": "into", "text": "Fly in **slowly** ({W}, tap it): in dust, grit hurts at speed.",
 			"check": _in_cloud,
 			"hint": "Inside a cloud you see less, scanners reach less, and cruise won't build up.",
 			"solve": func(): await _fly_to(_cloud_aim(), _in_cloud, 120.0, SLOW), "limit": 140.0},
-		{"id": "out", "text": "Now back out the way you came.",
+		{"id": "out", "sheet": 1.0, "text": "Now back out the way you came.",
+			"sheet_focus": func(): return [[Clarity.own_ship_rect, -1]],
 			"check": func(): return not _in_cloud(),
 			"solve": func():
 				var back: Vector3 = my_ship().global_position * 2.0 - (_cloud_aim() as Vector3)
 				await _fly_to(back, func(): return not _in_cloud(), 120.0, SLOW * 2.0),
 			"limit": 140.0},
-		{"id": "star", "sheet": 1.0, "text": "The star. Fly toward it and watch the plate at the top: it warns **CAUTION**, then **DANGER**.",
+		{"id": "star", "text": "The star. Fly toward it and watch the plate at the top: it warns **CAUTION**, then **DANGER**.",
 			"enter": _star_leg,
-			"sheet_focus": func(): return [[_star_c, 60.0]],
 			# Flown some first: the jump here reads as a huge closing speed
 			# for a frame, which would trip the plate at once.
 			"check": func(): return _warn_level() >= 1 and _to_star() < STAR_OFF - 150.0,
 			"marker": func(): return _star_c, "label": "STAR",
 			"hint": "Stars burn what comes close and kill on touch. The plate counts the distance down.",
 			"solve": func(): await _fly_to(_star_c, func(): return _warn_level() >= 1 and _to_star() < STAR_OFF - 150.0, 120.0), "limit": 140.0},
-		{"id": "away", "text": "Close enough. Turn round and fly until the warning is gone.",
+		{"id": "away", "sheet": 0.3, "sheet_focus": _plate_rect, "text": "Close enough. Turn round and fly until the warning is gone.",
 			"check": func(): return _warn_level() < 1 and _to_star() > 1300.0,
 			"solve": func():
 				var away: Vector3 = my_ship().global_position * 2.0 - _star_c

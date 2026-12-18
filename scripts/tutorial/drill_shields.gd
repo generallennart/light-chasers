@@ -135,7 +135,7 @@ func steps() -> Array:
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"hint": "Cracked parts are close to breaking. Your own ship shows its damage the same way.",
 			"solve": func(): await _fire_at_target(_cracked, 60.0), "limit": 80.0},
-		{"id": "break", "sheet": 1.0, "text": "Break its **cockpit**: a ship is out when its cockpit or core breaks.",
+		{"id": "break", "sheet": 1.0, "text": "Break its **cockpit**: a ship is out when its cockpit or its power core breaks.",
 			"enter": func(): _aim_at_part("target", "helm"),
 			"sheet_focus": func(): return [[_part_mark("target"), 40.0]],
 			"check": func(): return _dead("target"),

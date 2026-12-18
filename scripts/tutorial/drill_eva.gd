@@ -43,6 +43,12 @@ func _place_wreck() -> void:
 	_wreck_id = Economy.current.add_wreck(_wreck_pos, WRECK_R, {"ferrite": 40.0}, -1, null, true, [], Basis.IDENTITY, tut.home_sys)
 
 
+## The wreck where the economy keeps it now (positions can be re-based).
+func _wreck_at() -> Vector3:
+	var w = Economy.current.wrecks.get(_wreck_id) if Economy.current else null
+	return w.pos if w != null else _wreck_pos
+
+
 func _suit_pos() -> Variant:
 	var e = arena.evas.get(1)
 	return e.pos if e != null else null
@@ -50,7 +56,7 @@ func _suit_pos() -> Variant:
 
 func _near_wreck() -> bool:
 	var p = _suit_pos()
-	return p != null and (p as Vector3).distance_to(_wreck_pos) - WRECK_R <= Eva.SCRAP_RANGE * 0.8
+	return p != null and (p as Vector3).distance_to(_wreck_at()) - WRECK_R <= Eva.SCRAP_RANGE * 0.8
 
 
 func _holding_scrap() -> bool:
@@ -61,20 +67,53 @@ func _back_in() -> bool:
 	return not _outside() and int(me().get("walk", 0)) == my_ship().ship_id
 
 
-## Autoplay: look at p (the suit flies where you look) and hold W.
+## Autoplay: look at p (the suit flies where you look).
+func _look_suit(p: Vector3) -> void:
+	var at = _suit_pos()
+	if at == null:
+		return
+	var c := ctl()
+	var fs: Node = Eva.frame_ship(arena, at, arena.my_outside_system())
+	var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
+	var l: Vector3 = (frame.inverse() * (p - (at as Vector3))).normalized()
+	c._walk_yaw = atan2(-l.x, -l.z)
+	c._look_pitch = asin(clampf(l.y, -1.0, 1.0))
+
+
+## Autoplay: look at p and hold W until done.
 func _suit_to(p: Vector3, done: Callable, limit: float) -> void:
 	key(KEY_W, true)
 	await until(func():
-		var at = _suit_pos()
-		if at != null:
-			var c := ctl()
-			var fs: Node = Eva.frame_ship(arena, at, arena.my_outside_system())
-			var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
-			var l: Vector3 = (frame.inverse() * (p - (at as Vector3))).normalized()
-			c._walk_yaw = atan2(-l.x, -l.z)
-			c._look_pitch = asin(clampf(l.y, -1.0, 1.0))
+		_look_suit(p)
 		return done.call(), limit)
 	key(KEY_W, false)
+
+
+func _wreck_gap() -> float:
+	var p = _suit_pos()
+	return (p as Vector3).distance_to(_wreck_at()) - WRECK_R if p != null else INF
+
+
+## Autoplay: hold USE by the wreck, nudging back in when the suit drifts.
+func _solve_scrap() -> void:
+	key(Keybinds.key("use"), true)
+	await until(func():
+		_look_suit(_wreck_at())
+		key(KEY_W, _wreck_gap() > 2.5)
+		return _holding_scrap(), 20.0)
+	key(KEY_W, false)
+	await wait(1.0)
+	key(Keybinds.key("use"), false)
+
+
+## Your Ranger waits for you: with nobody of yours aboard, the bot crew
+## would take the helm and fly off (cruise), leaving the suit behind.
+func before_simulate(s: Node) -> void:
+	super.before_simulate(s)
+	if s == my_ship() and not tut.free_play and not seated():
+		s.inputs["helm"] = {}
+		s.cruise_state = 0
+		s.cruise = false
 
 
 func steps() -> Array:
@@ -96,16 +135,16 @@ func steps() -> Array:
 				await until(_outside, 5.0),
 			"limit": 50.0},
 		{"id": "fly", "sheet": 2.0, "text": "The suit flies where you look: {W}{A}{S}{D}, {UP} and {DOWN}. Fly to the **wreck**.",
-			"sheet_focus": func(): return [[_wreck_pos, 40.0]],
+			"sheet_focus": func(): return [[_wreck_at(), 40.0]],
 			"check": _near_wreck,
-			"marker": func(): return _wreck_pos, "label": "WRECK",
+			"marker": func(): return _wreck_at(), "label": "WRECK",
 			"hint": "Watch the AIR bar: 90 s, then you choke. Never go out near a fight.",
-			"solve": func(): await _suit_to(_wreck_pos, _near_wreck, 60.0), "limit": 80.0},
-		{"id": "scrap", "sheet": 1.0, "text": "Hold {USE} by the wreck: scrap goes into your hands.",
+			"solve": func(): await _suit_to(_wreck_at(), _near_wreck, 60.0), "limit": 80.0},
+		{"id": "scrap", "sheet": 1.0, "sheet_focus": func(): return [[Vector2(0.17, 0.12), -1.0]], "text": "Hold {USE} by the wreck: scrap goes into your hands.",
 			"check": _holding_scrap,
-			"marker": func(): return _wreck_pos, "label": "WRECK",
+			"marker": func(): return _wreck_at(), "label": "WRECK",
 			"hint": "Wrecks hold materials: carry them home to rebuild and build.",
-			"solve": func(): key(Keybinds.key("use"), true); await until(_holding_scrap, 8.0); await wait(1.0); key(Keybinds.key("use"), false)},
+			"solve": _solve_scrap, "limit": 40.0},
 		{"id": "back", "sheet": 2.0, "text": "Fly back to the hatch and press {USE} to get in.",
 			"sheet_focus": func(): return [[_hatch_out(), 30.0]],
 			"check": _back_in,
