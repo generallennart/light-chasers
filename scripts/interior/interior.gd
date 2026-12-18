@@ -3291,27 +3291,31 @@ static func window_version(s: Node) -> int:
 
 
 # --- Hatches and venting you can read (lift 3) --------------------------------------
-# Each hatch carries an air gauge flat on the floor inside: a pale frame with a
-# fill for the air in the room behind it. Three states, apart at a glance
-# and in grey: CLOSED = gauge full, door shut; CYCLING (own crew through the
-# airlock, HATCH_CYCLE s) = the fill runs down and back up, a pale bar
-# sweeps across the floor strip; OPEN TO SPACE = door open, gauge empty
-# (dark with a pale frame) and the room's air streams toward it for the
-# first VENT_RUSH s. A new breach pulls the room's air into the hole the
-# same way, then stops. Streaks are pale and cold, thin and fast: never smoke or fire.
-# Nothing blinks.
+# The hatch itself tells its state (vision r1: no meter, no new symbol). The
+# wall door is hard to see from the crew camera above, so a flat hatch PLATE
+# lies just inside the striped strip and mirrors it by SHAPE, in grey too:
+# CLOSED = a solid slab with a pale edge, strip calm; CYCLING (own crew through
+# the airlock, HATCH_CYCLE s) = the slab slides aside and back while a pale
+# bar sweeps the strip (floor shows under it, never space); OPEN TO SPACE = no
+# slab, a dark cut-out with stars through it, and the room's air streams into
+# the opening for the first VENT_RUSH s. A new breach pulls the room's air
+# into the hole the same way, then stops. Streaks are pale and cold, thin and
+# fast: never smoke or fire. Nothing blinks.
 const HATCH_CYCLE := 3.0
 const VENT_RUSH := 4.0
 const VENT_MIN_AIR := 5.0
-const GAUGE_COL := Color(0.78, 0.86, 0.95)
-const GAUGE_FRAME := Color(0.86, 0.86, 0.84)
-const GAUGE_W := 1.2
-const GAUGE_Y := 0.09
-var _hatch_fx := {}     # door key -> {"fill", "sweep", "flow", "cycle_at", "air"}
-var _vent_flow := {}    # breach tile -> {"flow", "seen"}
+const PLATE_W := 1.2      # m along the doorway
+const PLATE_D := 0.5      # m into the room
+const PLATE_Y := 0.08     # m above the deck (floor plates sit under ~0.05)
+const PLATE_SLIDE := 0.6  # m the slab slides aside at the middle of a cycle (half its length)
+const PLATE_COL := Color(0.46, 0.47, 0.49)
+const PLATE_EDGE := Color(0.86, 0.84, 0.78)
+const PLATE_RIM := Color(0.16, 0.17, 0.19)
+var _hatch_fx := {}     # door key -> {"slab", "space", "sweep", "flow", "cycle_at", ...}
+var _vent_flow := {}    # breach tile -> {"flow", "seen", "had_air"}
 var _cycle_seen := {}   # peer -> last hatch_at value seen
-var _gauge_mat: StandardMaterial3D = null
-var _gauge_dark: StandardMaterial3D = null
+var _plate_mat: StandardMaterial3D = null
+var _hatch_space_mat: ShaderMaterial = null
 
 
 ## Room-side air of a hatch: the tile it belongs to.
@@ -3319,70 +3323,76 @@ func _hatch_air(k: Vector4i) -> float:
 	return float(ship.air.get(Vector3i(k.x, k.y, k.z), 100.0))
 
 
-func _gauge_mats() -> void:
-	if _gauge_mat != null:
+func _plate_mats() -> void:
+	if _plate_mat != null:
 		return
-	_gauge_mat = StandardMaterial3D.new()
-	_gauge_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_gauge_mat.vertex_color_use_as_albedo = true
-	_gauge_dark = StandardMaterial3D.new()
-	_gauge_dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_gauge_dark.albedo_color = Color(0.03, 0.035, 0.045)
+	_plate_mat = StandardMaterial3D.new()
+	_plate_mat.vertex_color_use_as_albedo = true
+	_plate_mat.roughness = 0.55
+	_plate_mat.metallic = 0.35
+	# Bigger, fewer stars than a severed corridor's: the cut-out is small and
+	# must read as "space" from the crew camera.
+	_hatch_space_mat = ShaderMaterial.new()
+	_hatch_space_mat.shader = SPACE_WINDOW
+	_hatch_space_mat.set_shader_parameter("density", 48.0)
 
 
 func _make_hatch_fx(k: Vector4i) -> Dictionary:
-	_gauge_mats()
+	_plate_mats()
 	var root := _deck(k.y)
 	var n := Vector3(hatch_dir(k))
 	var mid := door_mid(k)
 	var inner := mid - n * (DoorArt.POST_D * 0.5 + 0.02)
 	var g := Node3D.new()
-	g.name = "HatchGauge"
-	# Flat on the floor just inside the striped strip: the camera looks
-	# down, so a wall dial would be foreshortened to nothing.
-	g.position = inner - n * (DoorArt.STRIP_D + 0.2) + Vector3(0, GAUGE_Y, 0)
+	g.name = "HatchPlate"
+	g.position = inner - n * (DoorArt.STRIP_D + PLATE_D / 2.0 + 0.04) + Vector3(0, PLATE_Y, 0)
 	g.rotation.y = atan2(-n.x, -n.z)   # local +Z = into the room, X = along the doorway
 	root.add_child(g)
+	# Dark rim (always): the opening's frame, heavy like the hatch posts.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var gw := GAUGE_W
-	var gd := 0.22
-	var rim := 0.05
-	# dark ticks over the fill: three, so it reads as a gauge, not a lamp
-	for q in [-0.25, 0.0, 0.25]:
-		_box_into(st, Vector3(0.035, 0.05, gd), Transform3D(Basis(), Vector3(gw * q, 0.005, 0)), Color(0.05, 0.055, 0.065))
-	for e in [[Vector3(gw + rim * 2.0, 0.03, rim), Vector3(0, 0, -gd / 2.0 - rim / 2.0)], [Vector3(gw + rim * 2.0, 0.03, rim), Vector3(0, 0, gd / 2.0 + rim / 2.0)],
-			[Vector3(rim, 0.03, gd), Vector3(-gw / 2.0 - rim / 2.0, 0, 0)], [Vector3(rim, 0.03, gd), Vector3(gw / 2.0 + rim / 2.0, 0, 0)]]:
-		_box_into(st, e[0], Transform3D(Basis(), e[1]), GAUGE_FRAME)
+	var rim := 0.07
+	for e in [[Vector3(PLATE_W + rim * 2.0, 0.05, rim), Vector3(0, 0, -PLATE_D / 2.0 - rim / 2.0)], [Vector3(PLATE_W + rim * 2.0, 0.05, rim), Vector3(0, 0, PLATE_D / 2.0 + rim / 2.0)],
+			[Vector3(rim, 0.05, PLATE_D), Vector3(-PLATE_W / 2.0 - rim / 2.0, 0, 0)], [Vector3(rim, 0.05, PLATE_D), Vector3(PLATE_W / 2.0 + rim / 2.0, 0, 0)]]:
+		_box_into(st, e[0], Transform3D(Basis(), e[1]), PLATE_RIM)
 	var frame := MeshInstance3D.new()
 	frame.mesh = st.commit()
-	frame.material_override = _gauge_mat
+	frame.material_override = _plate_mat
 	g.add_child(frame)
-	var well := MeshInstance3D.new()
-	var wb := BoxMesh.new()
-	wb.size = Vector3(gw, 0.02, gd)
-	well.mesh = wb
-	well.material_override = _gauge_dark
-	g.add_child(well)
-	var fill := MeshInstance3D.new()
-	var fb := BoxMesh.new()
-	fb.size = Vector3(gw, 0.03, gd - 0.04)
-	fill.mesh = fb
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color = GAUGE_COL
-	fill.material_override = fm
-	g.add_child(fill)
+	# Space under the opening: an open-topped box, stars at any camera angle.
+	var space := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	bx.size = Vector3(PLATE_W, 0.8, PLATE_D)
+	bx.flip_faces = true
+	space.mesh = bx
+	space.material_override = _hatch_space_mat
+	space.position.y = -0.42
+	space.visible = false
+	g.add_child(space)
+	# The slab: mid-grey, a pale edge all round and a raised bar across it
+	# (the door's own look, so the floor plate reads as the hatch).
+	var st2 := SurfaceTool.new()
+	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_into(st2, Vector3(PLATE_W, 0.04, PLATE_D), Transform3D(), PLATE_EDGE)
+	_box_into(st2, Vector3(PLATE_W - 0.08, 0.02, PLATE_D - 0.08), Transform3D(Basis(), Vector3(0, 0.02, 0)), PLATE_COL)
+	_box_into(st2, Vector3(PLATE_W - 0.24, 0.025, 0.1), Transform3D(Basis(), Vector3(0, 0.035, 0)), PLATE_COL.darkened(0.25))
+	var slab := MeshInstance3D.new()
+	slab.mesh = st2.commit()
+	slab.material_override = _plate_mat
+	g.add_child(slab)
 	# Cycling: a pale bar sweeping across the floor strip, inside.
 	var sweep := MeshInstance3D.new()
 	var sb := BoxMesh.new()
 	sb.size = Vector3(1.3, 0.02, 0.1)
 	sweep.mesh = sb
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = PLATE_EDGE
 	sweep.material_override = fm
 	sweep.visible = false
 	sweep.rotation.y = atan2(-n.x, -n.z)
 	root.add_child(sweep)
-	return {"gauge": g, "fill": fill, "sweep": sweep, "inner": inner, "n": n, "cycle_at": -100.0, "flow": null, "open_at": -1.0, "air_last": 100.0}
+	return {"plate": g, "slab": slab, "space": space, "sweep": sweep, "inner": inner, "n": n, "cycle_at": -100.0, "flow": null, "open_at": -1.0, "air_last": 100.0}
 
 
 ## Pale cold streaks pulled from the room toward TARGET (deck-local): the
@@ -3487,24 +3497,19 @@ func _update_vents(now: float) -> void:
 			fx.cycle_at = now
 		var open: bool = ship.doors.get(k, DOOR_CLOSED) != DOOR_CLOSED
 		var air := _hatch_air(k)
-		var level := air / 100.0
 		var cyc := now - float(fx.cycle_at)
 		var cycling := cyc >= 0.0 and cyc < HATCH_CYCLE and not open
-		if cycling:
-			# down to empty and back up: the airlock pumps out, then in
-			var u := cyc / HATCH_CYCLE
-			level *= absf(1.0 - 2.0 * u)
-		if open:
-			level = 0.0
-		var fill: MeshInstance3D = fx.fill
-		fill.visible = level > 0.02
-		fill.scale.x = maxf(0.02, level)
-		fill.position.x = -GAUGE_W * (1.0 - level) / 2.0
+		var slab: MeshInstance3D = fx.slab
+		slab.visible = not open
+		(fx.space as MeshInstance3D).visible = open
+		# aside and back: a smooth hump, held a moment at the far end
+		var u := clampf(cyc / HATCH_CYCLE, 0.0, 1.0) if cycling else 0.0
+		slab.position.x = -PLATE_SLIDE * clampf(sin(u * PI) * 1.25, 0.0, 1.0)
 		var sweep: MeshInstance3D = fx.sweep
 		sweep.visible = cycling
 		if cycling:
 			var n: Vector3 = fx.n
-			sweep.position = (fx.inner as Vector3) - n * (0.05 + DoorArt.STRIP_D * fmod(cyc, 1.0)) + Vector3(0, GAUGE_Y, 0)
+			sweep.position = (fx.inner as Vector3) - n * (0.05 + DoorArt.STRIP_D * fmod(cyc, 1.0)) + Vector3(0, PLATE_Y, 0)
 		# The room's air rushes out for the first seconds after the hatch opens
 		# (if there was air to lose), then stops: the room is empty.
 		if open and float(fx.get("open_at", -1.0)) < 0.0:
