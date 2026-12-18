@@ -9,7 +9,7 @@ const DIR := "res://assets/models/rooms/"
 const SCREEN := preload("res://assets/shaders/room_screen.gdshader")
 const CORE := preload("res://assets/shaders/room_core.gdshader")
 const SCREEN_COL := Color(0.35, 0.68, 0.86)
-const GLOW_LEVEL := 1.5
+const GLOW_LEVEL := 1.1
 
 static var _meshes: Dictionary = {}   # name -> {suffix: Mesh}
 static var _body: StandardMaterial3D

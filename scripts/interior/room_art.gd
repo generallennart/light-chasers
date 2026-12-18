@@ -266,7 +266,7 @@ static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 ## the team's gunmetal, team_col = team colour for small panels. Returns
 ## {"root", "lights": [materials that glow while the part works], "metal": [...]}.
 static func machine(type: String, foot: Vector2i, metal: Material, team_col: Color) -> Dictionary:
-	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type)}
+	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
 	_room_mood(b, f)
@@ -806,6 +806,8 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 const SCREEN_COOL := Color(0.45, 0.78, 1.0)
 const SCREEN_AMBER := Color(1.0, 0.64, 0.24)
 const SCREEN_MED := Color(0.72, 1.0, 0.86)
+const SCREEN_GUN := Color(1.0, 0.5, 0.32)
+const SCREEN_SHIELD := Color(0.42, 0.95, 0.95)
 static var _key_tex: GradientTexture2D
 
 
@@ -824,6 +826,18 @@ static func _room_mood(b: Dictionary, f: String) -> void:
 			b["glow"] = SCREEN_MED
 			b["dress"] = "medcab"
 			b["paint2"] = Color(0.86, 0.55, 0.66)
+		"shield":
+			b["screen"] = SCREEN_SHIELD
+			b["glow"] = SCREEN_SHIELD
+			b["dress"] = "capbank"
+			b["hero_model"] = "emitter"
+		_:
+			if DesignLib.is_weapon(b.get("type", "")):
+				b["screen"] = SCREEN_GUN
+				b["glow"] = SCREEN_GUN
+				b["dress"] = "ammo"
+				b["paint2"] = Color(0.8, 0.3, 0.2)
+				b["hero_model"] = "breech"
 
 
 ## The room's key light (+ a soft floor glow that also stands in for it on
@@ -852,8 +866,21 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 			col = SCREEN_MED.lerp(Color.WHITE, 0.3)
 			energy = 1.7
 			rng = maxf(w, h) * 0.9
+		"shield":
+			if not b.has("hero_pos"):
+				return
+			pos = (b.hero_pos as Vector3) + Vector3(0, 1.2, 0)
+			col = SCREEN_SHIELD.lerp(Color.WHITE, 0.35)
+			energy = 1.4
+			rng = maxf(w, h) * 0.8
+			pulse = 0.15
 		_:
-			return
+			if not (DesignLib.is_weapon(b.get("type", "")) and b.has("hero_pos")):
+				return
+			pos = (b.hero_pos as Vector3) + Vector3(0, 1.1, 0.3)
+			col = SCREEN_GUN.lerp(Color.WHITE, 0.45)
+			energy = 1.3
+			rng = maxf(w, h) * 0.85
 	var light := OmniLight3D.new()
 	light.name = "Key"
 	light.position = pos
@@ -1127,7 +1154,7 @@ static func _largest(clusters: Array) -> int:
 	return best
 
 
-const MEDBED_SHEET := Color(0.86, 0.88, 0.92)
+const MEDBED_SHEET := Color(0.6, 0.64, 0.68)   # not blown out under the key light (vision r2)
 static var _kerb_mat: StandardMaterial3D
 static var _kerb_top: StandardMaterial3D
 static var _wall_mat: StandardMaterial3D
@@ -1179,7 +1206,7 @@ static func _kerb(b: Dictionary, pos: Vector3) -> void:
 
 
 static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
-	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type)}
+	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
 	_room_mood(b, f)
@@ -1222,6 +1249,11 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 	# first), facing the crew member who stands on it. Seat parts get a chair
 	# on the station spot itself.
 	var seat_part: bool = f in ["helm", "bridge", "command", "control"] or DesignLib.is_weapon(type)
+	# Only the bow row of a bridge is the flight deck (one canopy each);
+	# stations further back get standing terminals (vision r2: no desk piles).
+	var front_row := 1 << 20
+	for s0: Vector2i in stations:
+		front_row = mini(front_row, s0.y)
 	var used := {}
 	var socket_spot := Vector2i(-1, -1)
 	for s: Vector2i in stations:
@@ -1241,7 +1273,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			_console(b, sp3 + d3 * 0.62, yaw, seat_part and b.get("seat", null) == null)
 			if seat_part and b.has("seat"):
 				b.seat = [sp3 + d3 * 0.12, yaw]
-		elif f in ["helm", "bridge", "command"] and RoomModels.has("console") and _cockpit(b, plan, s, sp3, at, used, is_x):
+		elif f in ["helm", "bridge", "command"] and s.y == front_row and RoomModels.has("console") and _cockpit(b, plan, s, sp3, at, used, is_x, f != "helm", w):
 			pass
 		elif RoomModels.has("terminal"):
 			# No machine beside it: a standing terminal at the spot's front edge.
@@ -1321,6 +1353,23 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 						wall = d
 						break
 				_wall_unit(b, at.call(c), wall)
+			elif b.has("hero_model") and RoomModels.has(b.hero_model):
+				# Rooms without a big machine cluster (small guns, shields):
+				# the family's hero model on this spot, back to the wall.
+				var wall2 := Vector2i.ZERO
+				for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+					if not plan.has(c + d):
+						wall2 = d
+						break
+				var yaw2 := _face_open(plan, c, at)
+				if wall2 != Vector2i.ZERO:
+					yaw2 = atan2(-float(wall2.x), -float(wall2.y))
+				var hp: Vector3 = at.call(c)
+				b["hero_pos"] = hp
+				_model(b, b.hero_model, b.team, b.acc, hp, yaw2).set_meta("solid", true)
+				if b.hero_model == "emitter" and RoomModels.has("emitter_ring"):
+					var ring := _model(b, "emitter_ring", b.team, b.acc, hp, 0.0)
+					ring.name = "Fan"   # set_working spins it while the shield works
 			else:
 				_unit(b, f, type, at.call(c), _face_open(plan, c, at))
 	_key_light(b, f, w, h)
@@ -1348,7 +1397,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 ## A seat station with machine spots at its front corners (the helm's
 ## "x.x / .s."): two angled consoles wrap round a chair facing the bow,
 ## the middle stays open for a door. False when the corners are not free.
-static func _cockpit(b: Dictionary, plan: Dictionary, s: Vector2i, sp3: Vector3, at: Callable, used: Dictionary, is_x: Callable) -> bool:
+static func _cockpit(b: Dictionary, plan: Dictionary, s: Vector2i, sp3: Vector3, at: Callable, used: Dictionary, is_x: Callable, outer_only := false, w := 3) -> bool:
 	var corners := []
 	for c in [s + Vector2i(-1, -1), s + Vector2i(1, -1)]:
 		if is_x.call(c) and not used.has(c):
@@ -1357,6 +1406,10 @@ static func _cockpit(b: Dictionary, plan: Dictionary, s: Vector2i, sp3: Vector3,
 		return false
 	for c: Vector2i in corners:
 		used[c] = true
+		# Wide bridges: a desk only on the outer side of each seat, the
+		# inner corners stay open between the canopies.
+		if outer_only and absf(c.x - (w - 1) * 0.5) < absf(s.x - (w - 1) * 0.5):
+			continue
 		var cp: Vector3 = at.call(c)
 		var to := (sp3 - cp)
 		to.y = 0.0
@@ -1365,13 +1418,17 @@ static func _cockpit(b: Dictionary, plan: Dictionary, s: Vector2i, sp3: Vector3,
 		_model(b, "console", b.team, b.acc, pos, atan2(to.x, to.z)).set_meta("solid", true)
 	if not b.has("seat"):
 		b["seat"] = [sp3 + Vector3(0, 0, 0.05), 0.0]
-		_model(b, "chair", b.team, b.acc, sp3 + Vector3(0, 0, 0.05), 0.0).set_meta("soft", true)
-	if RoomModels.has("viewport") and not (b.root as Node3D).has_node("Viewport"):
-		# The view ahead on the bow wall, between the desks (interior drops
-		# it where a door opens there).
-		var wall_z: float = (at.call(s + Vector2i(0, -1)) as Vector3).z - 0.5
-		var vp := _model(b, "viewport", b.team, b.acc, Vector3(sp3.x, 0, wall_z + 0.05), 0.0)
-		vp.name = "Viewport"
+	_model(b, "chair", b.team, b.acc, sp3 + Vector3(0, 0, 0.05), 0.0).set_meta("soft", true)
+	if RoomModels.has("canopy"):
+		# Vision r2: a tall curved, lit front screen round the pilot on the
+		# bow side, readable from the play camera. Interior keeps the full
+		# arc, or the split one where a door opens in the bow wall.
+		var o := sp3 + Vector3(0, 0, -0.5)
+		var full := _model(b, "canopy", b.team, b.acc, o, 0.0)
+		var split := _model(b, "canopy_split", b.team, b.acc, o, 0.0)
+		split.visible = false
+		full.set_meta("canopy_split", split)
+		full.set_meta("cell_x", s.x / FloorPlan.SPOTS)
 	return true
 
 
@@ -1415,6 +1472,7 @@ static func _hero_reactor(b: Dictionary, span: Vector2) -> void:
 	var k := clampf(minf(span.x, span.y) / 2.0, 0.6, 1.6)
 	if RoomModels.has("reactor"):
 		_model(b, "reactor", b.acc, b.acc, Vector3.ZERO, 0.0, k).set_meta("solid", true)
+		(b.root as Node3D).add_child(RoomLook.hazard_ring(0.9 * k, 1.06 * k))
 		return
 	_cyl(b, Vector3(0, 0.1, 0), 0.75 * k, 0.2, null, Vector3.ZERO, 0.65 * k, 8)
 	_cyl(b, Vector3(0, 0.72, 0), 0.36 * k, 1.05, _light(b, b.acc, 3.0), Vector3.ZERO, -1.0, 16)

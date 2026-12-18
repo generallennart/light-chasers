@@ -11,6 +11,7 @@ All original, made from noise here. Writes assets/textures/rooms/:
 Run: python3 assets/src/textures/make_room_textures.py
 """
 import os
+import sys
 import numpy as np
 from PIL import Image
 
@@ -175,3 +176,37 @@ if __name__ == "__main__":
     lid()
     ao_edge()
     print("wrote", OUT)
+
+
+def wear_textures(out):
+    """scuff.png: a worn walking path (white, alpha = wear; tinted dark in
+    game), hazard.png: diagonal yellow / black stripes (tiles along u)."""
+    import numpy as np
+    from PIL import Image
+    rng = np.random.default_rng(7)
+    w, h = 256, 64
+    v = np.linspace(-1, 1, h)[:, None]
+    across = np.clip(1 - np.abs(v) ** 1.6, 0, 1)
+    streak = rng.random((h, w))
+    for _ in range(3):   # smear along the path
+        streak = (streak + np.roll(streak, 1, 1) + np.roll(streak, -1, 1) + np.roll(streak, 2, 1)) / 4
+    blot = rng.random((h // 8, w // 16))
+    blot = np.kron(blot, np.ones((8, 16)))
+    a = across * (0.35 + 0.65 * streak) * (0.55 + 0.45 * blot)
+    a = np.clip(a * 1.2, 0, 1)
+    img = np.zeros((h, w, 4), np.uint8)
+    img[..., :3] = 255
+    img[..., 3] = (a * 255).astype(np.uint8)
+    Image.fromarray(img, "RGBA").save(f"{out}/scuff.png")
+    hw, hh = 64, 16
+    x = np.arange(hw)[None, :]
+    y = np.arange(hh)[:, None]
+    band = ((x + y) // 8) % 2
+    col = np.where(band[..., None] == 0, np.array([216, 168, 26]), np.array([26, 26, 30]))
+    wear = rng.random((hh, hw))[..., None]
+    col = (col * (0.85 + 0.15 * wear)).astype(np.uint8)
+    Image.fromarray(col.astype(np.uint8), "RGB").save(f"{out}/hazard.png")
+
+
+if __name__ == "__main__" and "--wear" in sys.argv:
+    wear_textures(os.path.join(os.path.dirname(__file__), "../../textures/rooms"))

@@ -162,7 +162,7 @@ def medbed(b, p, g, s, k):
     a curtain rail on posts; a head monitor. p = sheet."""
     box(k, (1.70, 0.12, 0.66), (0, 0.06, -0.02), 1.0)                                  # kick
     box(b, (1.84, 0.34, 0.80), (0, 0.29, 0), M, bevel=0.02, inset=0.03)                # base
-    box(g, (1.76, 0.025, 0.025), (0, 0.47, 0.405), 1.0)                                # lit rim, crew side
+    box(k, (1.76, 0.025, 0.025), (0, 0.47, 0.405), 1.0)                                # rim seam
     box(b, (1.80, 0.06, 0.76), (0, 0.49, 0), SEAM, bevel=0.01)                         # frame
     box(p, (1.66, 0.10, 0.66), (0.04, 0.56, 0), 1.0, bevel=0.03)                       # mattress / sheet
     box(p, (0.30, 0.08, 0.50), (-0.68, 0.64, 0), 0.92, bevel=0.03)                     # pillow
@@ -174,6 +174,11 @@ def medbed(b, p, g, s, k):
         box(g, (0.20, 0.50, 0.02), (0.15, 0.84, z * 0.86), 1.0)
     box(b, (0.30, 0.12, 1.00), (0.15, 1.20, 0), M, bevel=0.02)
     box(g, (0.20, 0.02, 0.78), (0.15, 1.135, 0), 1.0)
+    box(g, (0.14, 0.02, 0.92), (0.15, 1.265, 0), 1.0)                                   # lit top: reads from above
+    for z in (-0.44, 0.44):
+        box(g, (0.14, 0.02, 0.10), (0.15, 1.265, z), 1.0)
+        box(g, (0.02, 0.62, 0.06), (0.15 + 0.16, 0.82, z), 1.0)                          # lit outer edge
+        box(g, (0.02, 0.62, 0.06), (0.15 - 0.16, 0.82, z), 1.0)
     # Curtain rail on two posts at the foot, a gathered curtain at the head end.
     for x in (-0.86, 0.86):
         cyl(b, 0.025, 0.025, 1.5, (x, 0.75, 0.48), "y", 6, SEAM)
@@ -240,8 +245,118 @@ def viewport(b, p, g, s, k):
     box(g, (0.05, 0.02, 0.02), (0.72, 0.92, 0.05), 1.0)
 
 
+def _canopy(b, p, g, s, k, segs, ring):
+    """Curved forward screen wall for the pilot: panels on an arc round the
+    bow side (-Z), leaning back so the play camera (above, behind) sees the
+    lit faces. segs = list of segment indices out of -2..2."""
+    R = 1.55                      # arc radius round the pilot spot (0, 0, 0.6)
+    cz = 0.55
+    lean = rx(-0.42)
+    for i in segs:
+        a = i * 0.36
+        x = math.sin(a) * R
+        z = cz - math.cos(a) * R
+        rot = ry(-a) @ lean
+        c = (x, 1.18, z)
+        box(b, (0.58, 0.92, 0.07), c, M, bevel=0.015, rot=rot)                     # panel
+        box(k, (0.54, 0.86, 0.02), tilt(c, rot, (0, 0, 0.045)), 1.0, rot=rot)      # bezel
+        box(s, (0.50, 0.80, 0.01), tilt(c, rot, (0, 0, 0.058)), 1.0, rot=rot)      # screen
+        box(b, (0.6, 0.08, 0.12), tilt(c, rot, (0, 0.5, -0.01)), DARK, rot=rot)    # top rail
+        box(g, (0.5, 0.02, 0.02), tilt(c, rot, (0, 0.47, 0.07)), 1.0, rot=rot)     # lit lip
+        # strut to the floor
+        box(b, (0.08, 0.75, 0.08), (x * 1.02, 0.37, z - 0.04), DARK)
+    if ring:
+        rot = lean
+        c = (0, 1.18, cz - R)
+        torus(g, 0.2, 0.018, tilt(c, rot, (0, 0, 0.075)), (0, math.sin(0.42), math.cos(0.42)), 20, 4, 1.0)  # helm ring
+        for a in range(6):
+            ang = a * math.tau / 6
+            d = (math.cos(ang) * 0.1, math.sin(ang) * 0.1, 0.075)
+            box(g, (0.02, 0.18, 0.01), tilt(c, rot, d), 1.0, rot=rot @ Matrix.Rotation(ang + math.pi / 2, 3, "Z"))
+
+
+def canopy(b, p, g, s, k):
+    _canopy(b, p, g, s, k, [-1, 0, 1], True)
+
+
+def canopy_split(b, p, g, s, k):
+    """For a bow door in the middle: the arc without its centre panel."""
+    _canopy(b, p, g, s, k, [-1, 1], False)
+
+
+def breech(b, p, g, s, k):
+    """Small-gun hero on one machine spot: the gun's breech coming through
+    the floor mount toward the outer wall (-Z), a glowing charge coil, a
+    loading tray toward the crew (+Z). About 0.95 x 0.95 spot, 1.1 m tall."""
+    box(k, (0.86, 0.08, 0.86), (0, 0.04, 0), 1.0)                                      # mount plate
+    cyl(b, 0.40, 0.36, 0.30, (0, 0.19, 0), "y", 10, M, cap_shade=SEAM)                 # turntable
+    box(b, (0.50, 0.40, 0.66), (0, 0.55, -0.05), M, bevel=0.02, inset=0.03)            # breech block
+    box(p, (0.52, 0.05, 0.68), (0, 0.78, -0.05), 1.0)                                   # paint band
+    cyl(b, 0.16, 0.16, 0.55, (0, 0.62, -0.55), "z", 12, M, cap_shade=SEAM)             # barrel root into the wall
+    for z in (-0.38, -0.5, -0.62):
+        torus(g, 0.19, 0.025, (0, 0.62, z), "z", 14, 4, 1.0)                           # charge coils
+    for x in (-0.2, 0.2):
+        box(b, (0.05, 0.05, 0.6), (x, 0.84, -0.1), DARK)                               # recoil rails
+    box(b, (0.36, 0.08, 0.34), (0, 0.36, 0.38), SEAM, bevel=0.01)                      # loading tray
+    box(k, (0.30, 0.03, 0.26), (0, 0.41, 0.38), 1.0)
+    box(g, (0.06, 0.03, 0.02), (0.18, 0.7, 0.28), 1.0)                                 # ready lamp
+    box(k, (0.2, 0.12, 0.02), (-0.12, 0.62, 0.28), 1.0)
+    box(s, (0.17, 0.09, 0.01), (-0.12, 0.62, 0.29), 1.0)                               # ammo readout
+
+
+def ammo(b, p, g, s, k):
+    """Gun-room wall dressing: a rack of shells / cells, painted tips, a lit
+    count strip. Back to the wall (-Z), 1.0 wide."""
+    box(b, (0.96, 0.08, 0.40), (0, 0.04, 0), DARK)
+    for y in (0.3, 0.62):
+        box(b, (0.96, 0.04, 0.40), (0, y - 0.04, 0), SEAM)                             # shelf
+        for i in range(5):
+            x = -0.38 + i * 0.19
+            cyl(b, 0.07, 0.07, 0.22, (x, y + 0.08, 0.05), "y", 10, 0.42)               # shell body
+            cyl(p, 0.07, 0.03, 0.08, (x, y + 0.23, 0.05), "y", 10, 1.0)                # painted tip
+    for x in (-0.48, 0.48):
+        box(b, (0.04, 0.95, 0.40), (x, 0.48, 0), M)                                    # uprights
+    box(b, (0.96, 0.06, 0.40), (0, 0.95, 0), M)
+    box(g, (0.7, 0.025, 0.012), (0, 0.9, 0.205), 1.0)                                   # count strip
+
+
+def emitter(b, p, g, s, k):
+    """Shield generator hero (one spot): a pedestal with a glowing core
+    sphere; the spinning ring is its own model (emitter_ring)."""
+    cyl(b, 0.42, 0.46, 0.12, (0, 0.06, 0), "y", 12, DARK)
+    cyl(b, 0.30, 0.38, 0.40, (0, 0.32, 0), "y", 12, M, cap_shade=SEAM)
+    torus(p, 0.36, 0.025, (0, 0.5, 0), "y", 12, 4, 1.0)
+    cyl(b, 0.08, 0.1, 0.5, (0, 0.75, 0), "y", 8, SEAM)
+    sphere(g, 0.13, (0, 1.08, 0), 2, 1.0)                                              # core
+    for a in range(3):
+        ang = a * math.tau / 3
+        box(b, (0.04, 0.5, 0.04), (math.cos(ang) * 0.2, 0.85, math.sin(ang) * 0.2), DARK)
+
+
+def emitter_ring(b, p, g, s, k):
+    """The shield emitter's ring: spins round the core (y axis); three lit
+    beads show the motion."""
+    torus(b, 0.36, 0.035, (0, 1.08, 0), "y", 24, 6, M)
+    for a in range(3):
+        ang = a * math.tau / 3
+        sphere(g, 0.06, (math.cos(ang) * 0.36, 1.08, math.sin(ang) * 0.36), 1, 1.0)
+
+
+def capbank(b, p, g, s, k):
+    """Shield-room wall dressing: capacitor stack with charge bars."""
+    box(b, (0.96, 0.08, 0.42), (0, 0.04, 0), DARK)
+    for i in range(3):
+        x = -0.31 + i * 0.31
+        box(b, (0.26, 0.86, 0.34), (x, 0.51, -0.02), M, bevel=0.015, inset=0.02)
+        for j in range(2):
+            box(g, (0.12, 0.04, 0.012), (x, 0.36 + j * 0.2, 0.155), 1.0)               # charge bars
+        cyl(b, 0.035, 0.035, 0.3, (x, 1.06, -0.1), "y", 6, SEAM)
+    box(p, (0.92, 0.04, 0.02), (0, 0.97, 0.16), 1.0)
+
+
 MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
-          "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport}
+          "canopy": canopy, "canopy_split": canopy_split, "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport,
+          "breech": breech, "ammo": ammo, "emitter": emitter, "emitter_ring": emitter_ring, "capbank": capbank}
 
 
 def build(name, fn):

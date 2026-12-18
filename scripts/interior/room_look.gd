@@ -109,3 +109,100 @@ static func ao_flush() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(parent as Node3D).add_child(mi)
 	_ao_batches.clear()
+
+
+# --- Wear (vision r2: surfaces that tell use; flat, batched, cheap) ---------------
+const SCUFF_W := 0.62
+const SCUFF_ALPHA := 0.2
+static var _scuffs: Dictionary = {}
+static var _scuff_mat: StandardMaterial3D
+static var _hazard_mat: StandardMaterial3D
+
+
+## A worn walking path on the floor from a to b (same deck). Collected;
+## scuff_flush() makes one mesh per deck.
+static func scuff(parent: Node3D, a: Vector3, b: Vector3) -> void:
+	var d := b - a
+	d.y = 0.0
+	if d.length() < 0.05:
+		return
+	var key := parent.get_instance_id()
+	if not _scuffs.has(key):
+		_scuffs[key] = [parent, PackedVector3Array(), PackedVector2Array()]
+	var batch: Array = _scuffs[key]
+	var side := Vector3(-d.z, 0, d.x).normalized() * SCUFF_W * 0.5
+	var y := Vector3(0, 0.009, 0)
+	var u := d.length() / 1.6
+	var q := [[a - side, Vector2(0, 0)], [b - side, Vector2(u, 0)], [b + side, Vector2(u, 1)], [a - side, Vector2(0, 0)], [b + side, Vector2(u, 1)], [a + side, Vector2(0, 1)]]
+	for e in q:
+		(batch[1] as PackedVector3Array).append((e[0] as Vector3) + y)
+		(batch[2] as PackedVector2Array).append(e[1])
+
+
+static func scuff_flush() -> void:
+	if _scuff_mat == null:
+		_scuff_mat = StandardMaterial3D.new()
+		_scuff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_scuff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_scuff_mat.albedo_color = Color(0.05, 0.05, 0.06, SCUFF_ALPHA)
+		_scuff_mat.albedo_texture = tex("scuff")
+		_scuff_mat.texture_repeat = true
+		_scuff_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_scuff_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_scuff_mat.render_priority = -1
+	for key in _scuffs:
+		var batch: Array = _scuffs[key]
+		if not is_instance_valid(batch[0]):
+			continue
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = batch[1]
+		arr[Mesh.ARRAY_TEX_UV] = batch[2]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.name = "Scuffs"
+		mi.mesh = mesh
+		mi.material_override = _scuff_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(batch[0] as Node3D).add_child(mi)
+	_scuffs.clear()
+
+
+## A flat hazard-striped ring on the floor (r0..r1), e.g. round a reactor.
+static func hazard_ring(r0: float, r1: float, segs := 32) -> MeshInstance3D:
+	if _hazard_mat == null:
+		_hazard_mat = StandardMaterial3D.new()
+		_hazard_mat.albedo_texture = tex("hazard")
+		_hazard_mat.texture_repeat = true
+		_hazard_mat.roughness = 0.75
+		_hazard_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var nrm := PackedVector3Array()
+	var reps := maxf(4.0, roundf(TAU * r1 / ((r1 - r0) * 4.0)))
+	for i in segs:
+		var a0 := TAU * i / segs
+		var a1 := TAU * (i + 1) / segs
+		var p := [Vector3(cos(a0) * r0, 0, sin(a0) * r0), Vector3(cos(a0) * r1, 0, sin(a0) * r1), Vector3(cos(a1) * r1, 0, sin(a1) * r1), Vector3(cos(a1) * r0, 0, sin(a1) * r0)]
+		var u0 := reps * i / segs
+		var u1 := reps * (i + 1) / segs
+		var t := [Vector2(u0, 0), Vector2(u0, 1), Vector2(u1, 1), Vector2(u1, 0)]
+		for k in [0, 2, 1, 0, 3, 2]:
+			v.append(p[k])
+			uv.append(t[k])
+			nrm.append(Vector3.UP)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.name = "Hazard"
+	mi.mesh = mesh
+	mi.material_override = _hazard_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position.y = 0.012
+	return mi

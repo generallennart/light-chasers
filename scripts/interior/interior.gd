@@ -858,6 +858,41 @@ func _ready() -> void:
 				_build_machine(i, Vector3(mid.x, c.y, mid.z))
 	RoomLook.ao_flush()
 	_build_doors()
+	RoomLook.scuff_flush()
+
+
+## Wear at a door (vision r2): a scuffed path from the doorway into each
+## side's tile middle, and the room's name stencilled on the floor beside
+## the door, inside the room. Paths are batched (RoomLook.scuff_flush).
+func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
+	var layout := tiles(ship)
+	for t: Vector3i in door_tiles(k):
+		if not layout.has(t):
+			continue
+		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
+		RoomLook.scuff(root, mid, c)
+		var main: int = layout[t][0]
+		if is_structure(ship.types[main]) or Quality.level == Quality.LOW:
+			continue
+		var into := (c - mid)
+		into.y = 0.0
+		into = into.normalized()
+		var side := Vector3(into.z, 0, -into.x)
+		var lab := Label3D.new()
+		lab.text = Clarity.part_name(ship.types[main]).to_upper()
+		lab.font_size = 30
+		lab.pixel_size = 0.0045
+		lab.outline_size = 0
+		lab.modulate = Color(0.08, 0.08, 0.1, 0.5)
+		lab.double_sided = true
+		lab.shaded = false
+		lab.no_depth_test = false
+		# Flat on the floor, reading along the wall, a step in from the door
+		# and to its side (clear of the doorway and of the room symbol).
+		lab.position = mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0)
+		lab.rotation = Vector3(PI / 2.0, atan2(-into.x, -into.z), 0)
+		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		root.add_child(lab)
 
 
 ## A full wall on the edge between two parts that have no door between them.
@@ -1294,13 +1329,21 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
 	# Cockpit forward screen: only where the bow wall is a wall (no door).
-	var vp: Node3D = node.get_node_or_null("Viewport")
-	if vp != null:
-		var t0: Vector3i = ship.cells[i]
-		vp.visible = not walkable(ship, t0 + Vector3i(0, 0, -1)) or not connected(ship, t0, t0 + Vector3i(0, 0, -1))
-		if not vp.visible:
-			(machine.get("models", []) as Array).erase(vp)
-			vp.queue_free()
+	# Cockpit canopies: the full arc, or the split one where a door opens
+	# in the bow wall in front of that seat.
+	for cf in node.get_children():
+		if not cf.has_meta("canopy_split"):
+			continue
+		var cs: Node3D = cf.get_meta("canopy_split")
+		var lo: Vector3i = ship.cells[i]
+		for c: Vector3i in ship.cells_of(i):
+			lo = Vector3i(mini(lo.x, c.x), lo.y, mini(lo.z, c.z))
+		var t0 := lo + Vector3i(int(cf.get_meta("cell_x", 0)), 0, 0)
+		var door := walkable(ship, t0 + Vector3i(0, 0, -1)) and connected(ship, t0, t0 + Vector3i(0, 0, -1))
+		var drop: Node3D = cf if door else cs
+		(cs if door else cf as Node3D).visible = true
+		(machine.get("models", []) as Array).erase(drop)
+		drop.queue_free()
 	node.position = floor_center
 	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
@@ -2108,6 +2151,8 @@ func _build_doors() -> void:
 			else:
 				placed.append(pp)
 		posts[k.y] = placed
+		if not hatch:
+			_door_wear(k, mid, along_x, root)
 		var d := DoorArt.make(opening, WALL_H, hatch, skip)
 		d.position = mid
 		if not along_x:

@@ -4358,7 +4358,17 @@ func _take_screenshots(prefix: String) -> void:
 							get_tree().create_timer(7.0).timeout.connect(func():
 								for i10 in sh.types.size():
 									if Defs.family(sh.types[i10]) == fam10:
-										var t10 := Interior.nearest_walkable(sh, sh.cells[i10])
+										# The part's middle cell, so the room is framed whole.
+										var cs10: Array = sh.cells_of(i10)
+										var mid10 := Vector3.ZERO
+										for c10: Vector3i in cs10:
+											mid10 += Vector3(c10)
+										mid10 /= maxf(1.0, cs10.size())
+										for a11 in OS.get_cmdline_user_args():
+											if a11.begins_with("--stand-off="):
+												var o11 := a11.trim_prefix("--stand-off=").split(",")
+												mid10 += Vector3(float(o11[0]), 0, float(o11[1]))
+										var t10 := Interior.nearest_walkable(sh, Vector3i(roundi(mid10.x), roundi(mid10.y), roundi(mid10.z)))
 										_put_on_foot(me, sh.ship_id, Interior.open_spot(sh, t10, Interior.tile_center(t10)))
 										_sync_crew.rpc(crew)
 										break)
