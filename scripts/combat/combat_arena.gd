@@ -4822,6 +4822,19 @@ func _take_screenshots(prefix: String) -> void:
 								var tc := Interior.tile_center(sh.cells[k])
 								var po: Vector3 = sh.interior.push_out(tc)
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
+						if arg.begins_with("--fight-damage=") and not sh.has_meta("dev_fight"):
+							# Dev (scars roll-out): the ship after a real fight. "all0" =
+							# every room broken (cost check), else a seed: rooms hurt at random.
+							sh.set_meta("dev_fight", true)
+							var fv := arg.trim_prefix("--fight-damage=")
+							var rng := RandomNumberGenerator.new()
+							rng.seed = 0 if fv == "all0" else int(fv)
+							for k in sh.types.size():
+								if Interior.is_structure(sh.types[k]):
+									continue
+								var fr: float = 0.0 if fv == "all0" else [1.0, 1.0, 0.6, 0.3, 0.0][rng.randi() % 5]
+								if fr < 1.0:
+									sh.set_module_hp(k, sh.max_hp[k] * fr)
 						if arg.begins_with("--room-state=") and sh.interior:
 							# Dev (rooms-alive): FAMILY:off|broken|damaged|ion|air|air0|fire|breach for state stills.
 							var rv := arg.trim_prefix("--room-state=").split(":")
