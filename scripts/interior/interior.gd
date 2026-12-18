@@ -1649,6 +1649,263 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		"seat": "helm" if type in Defs.BRAINS else seat}
 
 
+## Light as ship state (rooms-alive, vision 18 Dec). In a fight the work
+## lamps drop ALERT_DIM and small amber lamps over every door breathe
+## slowly; a hit anywhere on the ship is one soft dip of all lamps (no
+## strobe: G's comfort rule). Unpowered rooms (not online, not broken =
+## the ship bar's "off") go dark with low emergency strips round their
+## floor edge. PROVISIONAL knobs.
+const ALERT_DIM := 0.3
+const ALERT_PERIOD := 3.2
+const HIT_DIP := 0.3
+const HIT_DIP_T := 0.6
+const OFF_LAMP := 0.0
+const OFF_FLOOR_DIM := 0.82
+const EMERGENCY_COL := Color(1.0, 0.9, 0.72)   # cold white-amber: never the alert amber
+var _alert := 0.0
+var _alert_on := false
+var _alert_check := 0.0
+var _clock := 0.0
+static var DEV_ALERT := "--alert" in OS.get_cmdline_user_args()   # dev stills/clips
+var _hit_seen := -100.0
+var _dip_t := 99.0
+var _alert_mat: StandardMaterial3D
+var _alert_st := {}      # deck root -> SurfaceTool (while building)
+var _alert_glow_st := {}
+var _alert_glow: StandardMaterial3D
+var _alert_nodes: Array = []
+var _emerg := {}         # part -> [MeshInstance3D per deck]
+var _emerg_mat: StandardMaterial3D
+
+
+## Dev (--room-state=FAMILY:off): parts drawn as unpowered.
+var dev_off := {}
+
+
+## A room without power: built, not broken, not online (ship bar "off").
+func room_off(i: int) -> bool:
+	return ship.hp[i] > 0.0 and (not ship.is_online(i) or dev_off.has(i))
+
+
+## The lamp multiplier for this frame (fight dimming x hit dip); drives the
+## door alert lamps.
+func _ship_mood(now: float, delta: float) -> float:
+	if now >= _alert_check:
+		_alert_check = now + 0.5
+		var arena := _arena()
+		_alert_on = arena != null and ship.alive and (ShipSystems.in_fight(ship, arena) or DEV_ALERT)
+	# Game time (delta), so recordings and slow frames keep the same feel.
+	_clock += delta
+	_alert = move_toward(_alert, 1.0 if _alert_on else 0.0, delta / 1.5)
+	if _alert_mat != null:
+		var breath := 0.9 + 0.6 * sin(_clock * TAU / ALERT_PERIOD)
+		_alert_mat.emission_energy_multiplier = _alert * breath * 1.6
+		_alert_glow.albedo_color.a = _alert * (0.8 + 0.15 * sin(_clock * TAU / ALERT_PERIOD))
+		for nd: Node3D in _alert_nodes:
+			nd.visible = _alert > 0.01
+	var last := -100.0
+	for h in ship.hit_time:
+		last = maxf(last, float(h))
+	if last > _hit_seen:
+		if _hit_seen > -50.0 or now - last < 1.0:
+			_dip_t = 0.0
+		_hit_seen = last
+	_dip_t += delta
+	var dip := sin(PI * _dip_t / HIT_DIP_T) * HIT_DIP if _dip_t < HIT_DIP_T else 0.0
+	return (1.0 - ALERT_DIM * _alert) * (1.0 - dip)
+
+
+## A small amber lamp over the doorway on both faces (batched per deck).
+func _alert_lamp(mid: Vector3, along_x: bool, root: Node3D) -> void:
+	if not _alert_st.has(root):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_alert_st[root] = st
+	if not _alert_glow_st.has(root):
+		var sg := SurfaceTool.new()
+		sg.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_alert_glow_st[root] = sg
+	var nrm := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
+	var ax := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+	for side in [-1.0, 1.0]:
+		# A lit bar the width of the door head, and amber on the floor in
+		# front of it (vision r2: a real fitting, not two dots).
+		RoomLook._box_tris(_alert_st[root], mid + Vector3(0, WALL_H - 0.12, 0) + nrm * side * 0.14, ax * 0.68, Vector3(0, 0.05, 0), nrm * 0.03, Color.WHITE)
+		_glow_quad(_alert_glow_st[root], mid + nrm * side * 0.2 + Vector3(0, 0.024, 0), ax * 0.9, nrm * side * 1.1)
+
+
+func _alert_flush() -> void:
+	if _alert_st.is_empty():
+		return
+	_alert_mat = StandardMaterial3D.new()
+	_alert_mat.albedo_color = Color(0.35, 0.22, 0.05)
+	_alert_mat.emission_enabled = true
+	_alert_mat.emission = Color("e69f00")
+	_alert_mat.emission_energy_multiplier = 0.0
+	_alert_glow = _glow_mat("alert", Color("e69f00"), 0.0)
+	for root: Node3D in _alert_glow_st:
+		var gm := MeshInstance3D.new()
+		gm.name = "AlertGlow"
+		gm.mesh = (_alert_glow_st[root] as SurfaceTool).commit()
+		gm.material_override = _alert_glow
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gm.visible = false
+		root.add_child(gm)
+		_alert_nodes.append(gm)
+	_alert_glow_st.clear()
+	for root: Node3D in _alert_st:
+		var mi := MeshInstance3D.new()
+		mi.name = "AlertLamps"
+		mi.mesh = (_alert_st[root] as SurfaceTool).commit()
+		mi.material_override = _alert_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		root.add_child(mi)
+		_alert_nodes.append(mi)
+	_alert_st.clear()
+
+
+static var _glow_tex: GradientTexture2D
+
+
+## Additive soft wash: one shared material per kind (fades along v).
+static func _glow_mat(kind: String, col: Color, a: float) -> StandardMaterial3D:
+	if _glow_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		_glow_tex = GradientTexture2D.new()
+		_glow_tex.gradient = g
+		_glow_tex.fill_from = Vector2(0, 0)
+		_glow_tex.fill_to = Vector2(0, 1)
+		_glow_tex.width = 8
+		_glow_tex.height = 64
+	var m := StandardMaterial3D.new()
+	m.resource_name = kind
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = _glow_tex
+	m.albedo_color = Color(col.r, col.g, col.b, a)
+	m.disable_receive_shadows = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+## A flat quad on the floor: edge centre p, half-width along `half`,
+## reaching `reach` inward (UV v 0 at the edge -> 1 at the far side).
+static func _glow_quad(st: SurfaceTool, p: Vector3, half: Vector3, reach: Vector3) -> void:
+	var q := [p - half, p + half, p + half + reach, p - half + reach]
+	var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	for k in [0, 2, 1, 0, 3, 2]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(uv[k])
+		st.add_vertex(q[k])
+
+
+func _emerg_glow_st(y: int, by_glow: Dictionary) -> SurfaceTool:
+	if not by_glow.has(y):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		by_glow[y] = st
+	return by_glow[y]
+
+
+## The fight / no-power looks appear mid-match: draw their two material
+## kinds once from the start (a tiny quad under the deck) so their shaders
+## compile while loading, not on the first alarm (first-draw rule).
+func _warm_state_shaders() -> void:
+	if _emerg_mat == null:
+		_emerg_mat = StandardMaterial3D.new()
+		_emerg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_emerg_mat.albedo_color = EMERGENCY_COL
+	var q := QuadMesh.new()
+	q.size = Vector2(0.01, 0.01)
+	q.orientation = PlaneMesh.FACE_Y
+	# Inside the floor slab of a real tile of the lowest deck (always shown,
+	# in view whenever the ship is): drawn, never seen.
+	var lo := deck_range(ship).x
+	var at := Vector3.ZERO
+	for t: Vector3i in tiles(ship):
+		if t.y == lo and walkable(ship, t):
+			at = tile_center(t) - Vector3(0, BODY_Y + 0.05, 0)
+			break
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0)]:
+		var mi := MeshInstance3D.new()
+		mi.name = "WarmState"
+		mi.mesh = q
+		mi.material_override = m
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(lo).add_child(mi)
+
+
+## Emergency strips of unpowered rooms: built the first time a room goes
+## off, then only shown/hidden.
+func _update_emergency() -> void:
+	for i in _machines.size():
+		if _machines[i] == null:
+			continue
+		var off := room_off(i)
+		if off and not _emerg.has(i):
+			_emerg[i] = _emergency_strips(i)
+		if _emerg.has(i):
+			for mi: Node3D in _emerg[i]:
+				mi.visible = off
+
+
+func _emergency_strips(i: int) -> Array:
+	if _emerg_mat == null:
+		_emerg_mat = StandardMaterial3D.new()
+		_emerg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_emerg_mat.albedo_color = EMERGENCY_COL
+	var own := {}
+	var layout := tiles(ship)
+	for t: Vector3i in layout:
+		if i in (layout[t] as Array):
+			own[t] = true
+	var by_deck := {}
+	var by_glow := {}
+	for t: Vector3i in own:
+		if not by_deck.has(t.y):
+			var st0 := SurfaceTool.new()
+			st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+			by_deck[t.y] = st0
+		var st: SurfaceTool = by_deck[t.y]
+		var c := Vector3(t.x * TILE, floor_y(t.y) + 0.02, t.z * TILE)
+		for d: Vector3i in FLAT:
+			if own.has(t + d):
+				continue
+			# Long dashes (3 per edge, short gaps): bright, nearly continuous,
+			# still never mistaken for a walk line; a soft amber wash spills
+			# inward from them (the room's only light).
+			var dn := Vector3(d.x, 0, d.z)
+			var off := dn * (TILE / 2.0 - 0.1)
+			var ax := Vector3(0, 0, 1) if d.x != 0 else Vector3(1, 0, 0)
+			for k in 3:
+				var at := ((k + 0.5) / 3.0 - 0.5) * (TILE - 0.2)
+				RoomLook._box_tris(st, c + off + ax * at, ax * 0.27, Vector3(0, 0.012, 0), dn * 0.045, EMERGENCY_COL)
+			_glow_quad(_emerg_glow_st(t.y, by_glow), c + dn * (TILE / 2.0 - 0.14) + Vector3(0, 0.006, 0), ax * (TILE / 2.0), -dn * 0.5)
+	var out := []
+	for y in by_glow:
+		var gm := MeshInstance3D.new()
+		gm.name = "EmergencyGlow"
+		gm.mesh = (by_glow[y] as SurfaceTool).commit()
+		gm.material_override = _glow_mat("emerg", EMERGENCY_COL, 0.22)
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(y).add_child(gm)
+		out.append(gm)
+	for y in by_deck:
+		var mi := MeshInstance3D.new()
+		mi.name = "Emergency"
+		mi.mesh = (by_deck[y] as SurfaceTool).commit()
+		mi.material_override = _emerg_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(y).add_child(mi)
+		out.append(mi)
+	return out
+
+
 ## HUD hook (room bar hover): outline one part's room on the floor, -1
 ## clears. A soft white frame that breathes, over every tile of the part
 ## (all decks), so it reads in grey and on any floor colour.
@@ -1727,7 +1984,7 @@ func _follow_bar_pointer() -> void:
 		_crew_ring.visible = false
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _hl_mat != null and _hl_node != null:
 		_hl_mat.albedo_color.a = 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.006)
 	if _machines.is_empty() or not is_instance_valid(ship):
@@ -1739,6 +1996,8 @@ func _process(_delta: float) -> void:
 	_follow_bar_pointer()
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)
+	var mood := _ship_mood(now, delta)
+	_update_emergency()
 	# Room lights: a fresh hit flashes; a BROKEN system's room flickers cold
 	# white (never orange: orange means fire); thin air tints the room blue.
 	for t in _tile_nodes:
@@ -1755,11 +2014,17 @@ func _process(_delta: float) -> void:
 		# prefers darken; vision r1: blue tint read as pretty, not danger).
 		# Below 30 % the light breathes slowly. Colour never carries it alone.
 		var dk := air_dark(a)
+		# Unpowered room (same test as the ship bar's "off"): lamps nearly
+		# out, the floor a step darker; emergency strips (_update_emergency)
+		# keep its outline. Symbols, marks, crew and doors are unshaded or
+		# lit apart, so they keep reading.
+		var main0: int = layout[t][0]
+		var off: bool = not is_structure(ship.types[main0]) and room_off(main0)
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0)))
-		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) if _fake_light else Color.BLACK)
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + (OFF_FLOOR_DIM if off else 0.0)))
+		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood * (OFF_LAMP if off else 1.0) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
 		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
@@ -1787,7 +2052,7 @@ func _process(_delta: float) -> void:
 		var light: OmniLight3D = n.light
 		if broken:
 			light.light_color = Color(0.75, 0.85, 1.0)
-			light.light_energy = (0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8) * (1.0 - 0.6 * dk)
+			light.light_energy = (0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8) * (1.0 - 0.6 * dk) * mood
 		else:
 			# Warm light, spilled with the room's system colour (Cosmoteer/FTL).
 			if not n.has("tint"):
@@ -1798,7 +2063,7 @@ func _process(_delta: float) -> void:
 			# (pools of light, darker corners; vision r1).
 			if not n.has("lamp"):
 				n["lamp"] = 0.9 if is_structure(ship.types[layout[t][0]]) else 0.55
-			light.light_energy = (float(n.lamp) + flash) * (1.0 - 0.85 * dk) * breathe
+			light.light_energy = (float(n.lamp) + flash) * (1.0 - 0.85 * dk) * breathe * mood * (OFF_LAMP if off else 1.0)
 	_update_hazard_fx(now)
 	_update_plan(now)
 	_fade_badges()
@@ -1809,7 +2074,7 @@ func _process(_delta: float) -> void:
 		if m == null:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
-		var online: bool = ship.is_online(i) if ship.has_method("is_online") else true
+		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		RoomArt.set_working(m.machine, frac, online, now)
 		var was_on: bool = m.get("on", true)
 		var on_now: bool = online and frac > 0.0
@@ -2419,6 +2684,10 @@ func _build_doors() -> void:
 		root.add_child(d)
 		DoorArt.set_state(d, ship.doors.get(k, DOOR_OPEN), 1.0)
 		_door_nodes[k] = d
+		if not hatch:
+			_alert_lamp(mid, along_x, root)
+	_alert_flush()
+	_warm_state_shaders()
 
 
 var _hatch_m: StandardMaterial3D

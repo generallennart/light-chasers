@@ -786,7 +786,7 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 		if frac <= 0.0:
 			p = 0.0
 		elif not online:
-			p = 0.15
+			p = 0.0   # rooms-alive r2: no power = screens off
 		elif frac < 0.5:
 			# Damaged: screens show static and drop out now and then.
 			p = 0.05 if fmod(now * 3.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.18 else 0.5
@@ -798,7 +798,7 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 		if frac <= 0.0:
 			mat.emission_energy_multiplier = 0.0
 		elif not online:
-			mat.emission_energy_multiplier = e * 0.15
+			mat.emission_energy_multiplier = 0.0
 		elif frac < 0.5:
 			# Damaged: the lights stutter.
 			mat.emission_energy_multiplier = e * (0.35 if fmod(now * 5.3 + mat.get_instance_id() * 0.01, 1.0) < 0.2 else 1.0)
@@ -1021,7 +1021,7 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 	if frac <= 0.0:
 		p = 0.0
 	elif not online:
-		p = 0.15
+		p = 0.0   # rooms-alive r2: a room without power is dark
 	elif frac < 0.5:
 		var r := fmod(now * 6.7 + light.get_instance_id() * 0.37, 1.0)
 		p = 0.08 if r < 0.25 else (0.35 if r < 0.4 else 0.6)

@@ -4293,6 +4293,12 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
+		if "--hits" in OS.get_cmdline_user_args() and i >= 8 and i <= 10:
+			# Dev (rooms-alive): three hits in a row on your ship (flash check).
+			var mh := multiplayer.get_unique_id()
+			if crew.has(mh) and ships.has(crew[mh].ship):
+				var hs: Node = ships[crew[mh].ship]
+				hs.hit_time[(i * 7) % hs.types.size()] = Time.get_ticks_msec() / 1000.0
 		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
 			# Killcam test: die after the fight has been running a while.
 			var me1 := multiplayer.get_unique_id()
@@ -4512,6 +4518,25 @@ func _take_screenshots(prefix: String) -> void:
 								var tc := Interior.tile_center(sh.cells[k])
 								var po: Vector3 = sh.interior.push_out(tc)
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
+						if arg.begins_with("--room-state=") and sh.interior:
+							# Dev (rooms-alive): FAMILY:off|broken|air for state stills.
+							var rv := arg.trim_prefix("--room-state=").split(":")
+							var lay := Interior.tiles(sh)
+							for k in sh.types.size():
+								if Defs.family(sh.types[k]) != rv[0]:
+									continue
+								match rv[1]:
+									"broken":
+										sh.hp[k] = 0.0
+									"off":
+										sh.interior.dev_off[k] = true
+									"ion":
+										# A real off state (ion hit): ship bar and room switch together.
+										ShipSystems.ion(sh, k, 120.0)
+									"air":
+										for t in lay:
+											if k in (lay[t] as Array):
+												sh.air[t] = 15.0
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
 						if arg.begins_with("--stand-at=") and controller:
