@@ -506,11 +506,13 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		# Thick dark rim first: it must hold against flames (vision v15).
 		var rim := pts.duplicate()
 		rim.append(tip)
-		draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
-		draw_colored_polygon(pts, WANT)
-		draw_polyline(rim, Color.BLACK, 1.5, true)
 		_placed.append(Rect2(tip + Vector2(-16, -37), Vector2(32, 40)))   # words keep off arrows too
-		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3)
+		# The arrow is drawn only with its words: a mark whose label was
+		# dropped (no free spot) goes with it (vision, scars rollout).
+		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3, false, func():
+			draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
+			draw_colored_polygon(pts, WANT)
+			draw_polyline(rim, Color.BLACK, 1.5, true))
 		# Name tags over seated figures give way to this prompt (vision r3).
 		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
 		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
@@ -549,10 +551,10 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		var tri := PackedVector2Array([at + d * 22.0, at + o * 12.0, at - o * 12.0])
 		var trim := tri.duplicate()
 		trim.append(at + d * 22.0)
-		draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
-		draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
-		draw_polyline(trim, Color.BLACK, 1.5, true)
-		_label(at - d * 22.0 + Vector2(0, 5), word, 14, WANT, 3)
+		_label(at - d * 22.0 + Vector2(0, 5), word, 14, WANT, 3, false, func():
+			draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
+			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
+			draw_polyline(trim, Color.BLACK, 1.5, true))
 
 
 ## Over your head: the bar of what you are holding a key for.
@@ -672,12 +674,16 @@ func _cross(c: Vector2, r: float) -> void:
 	draw_line(c + Vector2(-r, r), c + Vector2(r, -r), Color.WHITE, 2.0)
 
 
-func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false) -> void:
+## `art`: the mark this label belongs to, drawn only if the label finds a
+## place (never a mark without its words).
+func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false, art := Callable()) -> void:
 	if fixed:   # text inside a box drawn already (key caps): exactly here
 		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		_text_at(Vector2(c.x - w / 2.0, c.y), txt, sz, col)
+		if art.is_valid():
+			art.call()
 		return
-	_q.append([prio, _q.size(), c, txt, sz, col])
+	_q.append([prio, _q.size(), c, txt, sz, col, art])
 
 
 func _flush() -> void:
@@ -709,6 +715,8 @@ func _flush() -> void:
 				# Dark backing: yellow prompts over pale FTL floors (vision).
 				draw_rect(rect.grow(3.0), Color(0, 0, 0, 0.55))
 				_text_at(at, e[3], sz, e[5])
+				if (e[6] as Callable).is_valid():
+					(e[6] as Callable).call()
 				break
 	_q.clear()
 
