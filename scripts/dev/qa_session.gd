@@ -472,6 +472,7 @@ func phase_pilot(secs: float) -> void:
 	var t0 := now_s()
 	var locked := false
 	var volleys := 0
+	_tab_done_phase = false
 	key(KEY_D, true)
 	while now_s() - t0 < secs and alive_on_ship():
 		var s = ship()
@@ -492,6 +493,11 @@ func phase_pilot(secs: float) -> void:
 		if s.seat_full_charge("helm") >= 1.0 and target() != null and nose_error() < 15.0:
 			await click(MOUSE_BUTTON_LEFT)
 			volleys += 1
+		# Mid-fight a person holds Tab and points at the worst room on the
+		# ship bar to read it (vision R12: Tab pointing used in a fight).
+		if not _tab_done_phase and now_s() - t0 > 12.0:
+			_tab_done_phase = true
+			await tab_point_worst()
 		# A person wiggles W/S and Q/E now and then.
 		if int(now_s()) % 9 == 0:
 			key(KEY_Q, true)
@@ -701,6 +707,45 @@ func steer_to(p: Vector3) -> float:
 
 ## Galaxy: fly lane by lane toward the enemy home system, jumping with Space.
 var _visited := {}
+var _tab_done_phase := false
+var _no_clicks := "--qa-no-clicks" in OS.get_cmdline_user_args()
+
+
+## Hold Tab, move the mouse onto the worst system chip of the ship bar, read
+## it for 2 s (shots), let go. Logs what the bar showed.
+func tab_point_worst() -> void:
+	var bar = ctl().get("ship_bar")
+	if bar == null or not bar.visible:
+		qa("tab_point", {"note": "no ship bar"})
+		return
+	key(KEY_TAB, true)
+	await wait(0.4)
+	var best = null
+	var best_state := -1
+	for r in bar._rects:
+		if r[1] == "sys" and int(r[2]) < bar._sys.size():
+			var st: int = int(bar._sys[int(r[2])].get("state", 0))
+			if st > best_state:
+				best_state = st
+				best = r
+	if best == null:
+		key(KEY_TAB, false)
+		qa("tab_point", {"note": "no system chips"})
+		return
+	var at: Vector2 = bar.position + (best[0] as Rect2).get_center() * bar._scale
+	get_viewport().warp_mouse(at)
+	var ev := InputEventMouseMotion.new()
+	ev.position = at
+	ev.relative = Vector2(1, 0)
+	Input.parse_input_event(ev)
+	await wait(1.0)
+	qa("tab_point", {"mouse_mode": Input.mouse_mode, "chip": str(bar._sys[int(best[2])].get("key", "")), "state": best_state, "hover": [bar._hover_kind, bar._hover_i]})
+	await shot("tab_point")
+	await wait(1.0)
+	await shot("tab_point2")
+	key(KEY_TAB, false)
+	await wait(0.4)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 var _steer_t := 0.0
 
 
@@ -974,6 +1019,15 @@ func _run() -> void:
 		return
 	var start_ship: String = ship().display_name()
 	qa("start", {"ship": start_ship, "seat": me().get("seat", ""), "secs": qa_secs})
+	if "--qa-idle" in OS.get_cmdline_user_args():
+		# Sit at the helm, lock the enemy (right click only), never click to
+		# fire or skip: the death, killcam and breakup run untouched.
+		await click(MOUSE_BUTTON_RIGHT)
+		while now_s() < qa_secs:
+			await get_tree().physics_frame
+		print("QA DONE {\"idle\": true}")
+		get_tree().quit(0)
+		return
 	var my_kills_before := 0
 	var round_n := 0
 	while now_s() < qa_secs:
