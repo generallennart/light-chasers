@@ -145,7 +145,11 @@ label(d, 396, H - 54, "< Command Points")
 pics.append(p)
 
 # 6 TEST FLIGHT: a frame of the flight, and the button that starts it.
-p = cover(shot("fly.png"), (330, 330, 1130, 755))
+# The flight frame is a fixed, checked still (tools/guides/src/fly.png): a live
+# shot frames differently each run and can cut HUD words in half. The crop keeps
+# the ship and its key row, and stops above the volley bar and right of the
+# left HUD column.
+p = cover(Image.open(os.path.join(os.path.dirname(__file__), "src", "fly.png")).convert("RGB"), (440, 330, 1180, 723))
 d = ImageDraw.Draw(p)
 btn = shot("lancer.png").crop((1378, 856, 1522, 895))
 bw, bh = inset(p, btn, 14, 14, 1.4)
