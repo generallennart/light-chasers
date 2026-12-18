@@ -108,29 +108,43 @@ func _draw() -> void:
 	var tgt = arena.ships.get(locked) if my_ship else null
 	if tgt and tgt.alive and tgt_seen:
 		var aim_point: Vector3 = tgt.global_position
-		if my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size():
+		var has_tile: bool = my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size()
+		if has_tile:
 			aim_point = tgt.global_transform * tgt.cell_pos(my_ship.target_module)
-			if not cam.is_position_behind(aim_point):
-				var tp := cam.unproject_position(aim_point)
-				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
-				draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
-				# The name goes beside the marker, never across it: the 3D tile
-				# box grows on screen as the target comes close (vision r4).
-				var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
-				var lab_x: float = maxf(pr, box_px) + 10.0
-				Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28.0 + 9.0 * Clarity.part_name(tgt.types[my_ship.target_module]).length(), 28.0)))
-				draw_string_outline(font, tp + Vector2(lab_x, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
-				draw_string(font, tp + Vector2(lab_x, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+		# Lead circle: where to point so a shot meets the tile.
 		var seat: String = me.get("seat", "")
 		var speed := _seat_speed(my_ship, seat)
+		var lead_p := Vector2(-1.0e6, -1.0e6)
 		if speed > 0.0:
 			var dist: float = my_ship.global_position.distance_to(aim_point)
 			var lead: Vector3 = aim_point + (tgt.velocity - my_ship.velocity) * (dist / speed)
 			if not cam.is_position_behind(lead):
-				var lp := cam.unproject_position(lead)
-				draw_arc(lp, 7.0, 0, TAU, 16, TARGET, 2.0)
-				draw_line(lp + Vector2(-11, 0), lp + Vector2(-4, 0), TARGET, 2.0)
-				draw_line(lp + Vector2(11, 0), lp + Vector2(4, 0), TARGET, 2.0)
+				lead_p = cam.unproject_position(lead)
+				draw_arc(lead_p, 7.0, 0, TAU, 16, Color(0, 0, 0, 0.7), 4.5)
+				draw_arc(lead_p, 7.0, 0, TAU, 16, TARGET, 2.0)
+				draw_line(lead_p + Vector2(-11, 0), lead_p + Vector2(-4, 0), TARGET, 2.0)
+				draw_line(lead_p + Vector2(11, 0), lead_p + Vector2(4, 0), TARGET, 2.0)
+		if has_tile and not cam.is_position_behind(aim_point):
+			var tp := cam.unproject_position(aim_point)
+			var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+			draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
+			# The name goes beside the marker, never across it (the 3D tile
+			# box grows on screen as the target comes close) and never under
+			# the lead circle: right of the marker, else left, else below.
+			var tn: String = Clarity.part_name(tgt.types[my_ship.target_module]).to_upper()
+			var tw: float = font.get_string_size(tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
+			var off: float = maxf(pr, box_px) + 10.0
+			var at := tp + Vector2(off, 4)
+			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0)]:
+				var cr := Rect2(cand + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
+				if not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
+					at = cand
+					break
+			Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28, 28)))
+			Clarity.add_mark(Rect2(at + Vector2(-2, -13), Vector2(tw + 4.0, 17.0)))
+			draw_string_outline(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+			draw_string(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 
 	# Team pings.
 	var now := Time.get_ticks_msec() / 1000.0
@@ -159,7 +173,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	var rect := Rect2(Vector2.ZERO, size).grow(-24)
 	var behind := cam.is_position_behind(world)
 	var p := cam.unproject_position(world)
-	if behind or not rect.has_point(p):
+	# On screen but behind a HUD panel (the ship bar, a card): an arrow at the
+	# panel's edge points to it, like a thing off screen.
+	var covered: bool = not behind and rect.has_point(p) and Clarity.under_hud(Rect2(p - Vector2(4, 4), Vector2(8, 8)))
+	if behind or covered or not rect.has_point(p):
 		# Edge arrow pointing toward it.
 		var center := size / 2.0
 		var dir := (p - center).normalized()
@@ -169,6 +186,15 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			dir = Vector2.DOWN
 		var t := minf(absf((rect.size.x / 2.0) / dir.x) if dir.x != 0.0 else INF, absf((rect.size.y / 2.0) / dir.y) if dir.y != 0.0 else INF)
 		var e := center + dir * t
+		if covered:
+			e = p
+		# An edge arrow hidden under a HUD panel points at nothing (vision
+		# r4: the locked target sat behind the ship bar): it steps in toward
+		# the middle until it is in the clear.
+		for _s in 40:
+			if not Clarity.under_hud(Rect2(e - Vector2(12, 12), Vector2(24, 24))):
+				break
+			e -= dir * 12.0
 		var side := dir.orthogonal() * 7.0
 		var tri := PackedVector2Array([e + dir * 10.0, e + side, e - side])
 		if friendly:
@@ -185,7 +211,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var box := Rect2(lp - Vector2(0, 12), Vector2(w, 15))
 		var free := false
 		for _i in 8:
-			var hit := false
+			var hit := Clarity.under_hud(box)
 			for u in _edge_used:
 				if u.intersects(box):
 					hit = true

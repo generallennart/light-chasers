@@ -4301,6 +4301,10 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				# --shot-aim-yaw=DEG: turn your aim away (target off screen).
+				for ay in OS.get_cmdline_user_args():
+					if ay.begins_with("--shot-aim-yaw=") and controller:
+						controller._aim_yaw += deg_to_rad(float(ay.trim_prefix("--shot-aim-yaw=")))
 				# --shot-damage: a spread of damage on you and your target
 				# (rings, cracks, broken X) for clarity screenshots.
 				if "--shot-damage" in OS.get_cmdline_user_args():

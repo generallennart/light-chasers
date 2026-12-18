@@ -2802,7 +2802,9 @@ func scanned_target() -> Array:
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
 	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
-		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
+		# A panel faded out to nothing blocks nothing (the hidden target card
+		# in the gun seat swallowed the target's name and bracket corners).
+		if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:
 			out.append(c.get_global_rect())
 	# The seat line / status panel (vision r5: the travel row covered "F1 help").
 	if _hud and _hud.is_visible_in_tree() and _hud.text.strip_edges() != "":

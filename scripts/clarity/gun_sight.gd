@@ -96,6 +96,8 @@ func _draw() -> void:
 			ok += 1
 		elif b == "blocked":
 			why = "blocked"
+	Clarity.gun_bears = ok > 0
+	Clarity.gun_bears_frame = Engine.get_process_frames()
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return

@@ -132,7 +132,9 @@ func _draw() -> void:
 	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
 	# Nothing to shoot at (cruise, empty space): ready guns are just ready.
 	var quiet: bool = ready and controller.nothing_to_shoot(ship)
-	var head := ("GUNS READY" if quiet else "VOLLEY READY - CLICK TO FIRE") if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	# Gun view, pointing where no gun of the seat can fire: no call to click.
+	var no_arc: bool = ready and not quiet and Clarity.gun_blocked()
+	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else "VOLLEY READY - CLICK TO FIRE")) if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		head = "ALL GUNS AT THIS SEAT DESTROYED"
