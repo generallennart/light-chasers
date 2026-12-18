@@ -1029,7 +1029,8 @@ func _process(delta: float) -> void:
 		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
 			_notice.offset_top = hr.end.y + 4.0
 	_notice.add_theme_font_size_override("font_size", nfs)
-	_notice.add_theme_stylebox_override("normal", _notice_plate if plate else _notice_none)
+	# No words, no plate (a squeezed span on Tab left an empty dark band).
+	_notice.add_theme_stylebox_override("normal", _notice_plate if plate and _notice.text != "" else _notice_none)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.offset_left = lo
 	_notice.offset_right = hi - nvs.x

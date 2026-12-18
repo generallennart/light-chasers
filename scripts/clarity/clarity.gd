@@ -603,3 +603,28 @@ static func sun_heat_arc_frac(ship: Node) -> float:
 	if ha == null or int(ha) < 0 or int(ha) >= ship.shield_arc_hp.size():
 		return 1.0
 	return clampf(ship.shield_arc_hp[int(ha)] / maxf(ship.arc_max(int(ha)), 0.001), 0.0, 1.0)
+
+
+## A panel's picture stands on a dark ground of its own (vision 18 Dec: over
+## a white sky the target window's frame, cone and lead ring vanished). The
+## world's environment with the sky drawn near black; light on the ships
+## stays the sky's. Cached per world environment.
+static var _panel_env: Environment
+static var _panel_env_src := 0
+static func panel_env(world: World3D) -> Environment:
+	var src: Environment = world.environment if world != null else null
+	if src == null:
+		return null
+	if _panel_env == null or _panel_env_src != src.get_instance_id():
+		_panel_env_src = src.get_instance_id()
+		_panel_env = src.duplicate()
+		if src.background_mode == Environment.BG_SKY:
+			if _panel_env.ambient_light_source == Environment.AMBIENT_SOURCE_BG:
+				_panel_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			if _panel_env.reflected_light_source == Environment.REFLECTION_SOURCE_BG:
+				_panel_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		_panel_env.background_mode = Environment.BG_COLOR
+		_panel_env.background_color = Color(0.008, 0.01, 0.018)
+		_panel_env.fog_enabled = false
+		_panel_env.volumetric_fog_enabled = false
+	return _panel_env
