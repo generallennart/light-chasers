@@ -285,7 +285,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 		# at the same distance.
 		var d: float = Interior.tile_center(t).distance_to(here) + absf(t.y - my_deck) * 12.0 + rank
 		if not found.has(i) or d < found[i][0]:
-			found[i] = [d, kind, t.y]
+			found[i] = [d, kind, t.y, t]
 	if not "job_fire" in quiet:
 		for t: Vector3i in s.fires:
 			var col: Array = layout.get(t, [])
@@ -326,7 +326,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) ->
 					if ld < best_d:
 						best_d = ld
 						via = t
-		_arrow_to(s, cam, i, word, pulse, via, true)
+		# Fire and breach: the arrow points at the burning tile or the hole
+		# itself, not the room's machine (vision: it pointed ~200 px off).
+		_arrow_to(s, cam, i, word, pulse, via, true, found[i][3] if kind != "BROKEN" else null)
 		n += 1
 	return n
 
@@ -339,6 +341,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# time): tokens job_fire, job_broken, job_battery, job_seat.
 	var quiet: Array = arena.tutorial.step().get("quiet", []) if arena.get("tutorial") != null else []
 	var pick := -1
+	var pick_spot = null   # a fire's own tile (the arrow points at it)
 	var word := ""
 	var best_d := INF
 	# 1. Fires (2. broken): skipped when the trouble arrows already show them.
@@ -350,6 +353,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 		if not col.is_empty() and d < best_d and (reach.is_empty() or reach.has(t)):
 			best_d = d
 			pick = col[0]
+			pick_spot = t
 			word = "FIRE: hold %s" % fix
 	# 2. Broken systems you can fix now.
 	if pick < 0 and not "job_broken" in quiet:
@@ -386,10 +390,10 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# Standing at that station already: its bracket carries the key and the
 	# prompt row says the words; an arrow on your own head only stacks on
 	# your health tag (vision, no-air still: three things on one figure).
-	if pick >= 0 and word.begins_with("F") and int(keys.get("man", -1)) == pick:
+	if pick >= 0 and (word.begins_with("FLY") or word.begins_with("FREE")) and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
-		_arrow_to(s, cam, pick, word, pulse)
+		_arrow_to(s, cam, pick, word, pulse, null, false, pick_spot)
 
 
 ## A job the tutorial's current step keeps quiet (one instruction at a time).
@@ -532,9 +536,18 @@ func _want_frame(r: Rect2, pulse: float) -> void:
 
 
 ## Bouncing arrow over part i (or at the screen edge toward it).
-func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false) -> void:
+func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false, spot = null) -> void:
 	var p = _anchor(s, cam, i, 2.6)
 	var wpos: Vector3 = s.global_transform * s.cell_pos(i)
+	if spot != null:
+		# Standing on it: your HOLD R row and head tag say it already; an
+		# arrow here would land on your own body (vision: one thing, once).
+		if Interior.tile_of(controller._walk_pos) == spot:
+			return
+		# A tile trouble (fire, hull breach): the tip sits just above the
+		# tile's floor, on the flames or the hole.
+		wpos = s.interior.global_transform * (Interior.tile_center(spot) + Vector3(0, 0.9 - Interior.BODY_Y, 0))
+		p = null if cam.is_position_behind(wpos) else cam.unproject_position(wpos)
 	if via != null:
 		# Trouble on another deck: point at the ladder that leads there.
 		wpos = s.interior.global_transform * (Interior.tile_center(via) + Vector3(0, 2.6 - Interior.BODY_Y, 0))
@@ -595,10 +608,18 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 			if done:
 				break
 		var o := d.orthogonal()
-		var tri := PackedVector2Array([at + d * 22.0, at + o * 12.0, at - o * 12.0])
+		# Long and narrow, base set back: a squat triangle read as pointing
+		# down when it pointed up-left (stills, 18 Dec).
+		var tri := PackedVector2Array([at + d * 24.0, at - d * 6.0 + o * 9.0, at - d * 6.0 - o * 9.0])
 		var trim := tri.duplicate()
-		trim.append(at + d * 22.0)
-		_label(at - d * 22.0 + Vector2(0, 5), word, 14, WANT, 3, false, func():
+		trim.append(at + d * 24.0)
+		# The word sits behind the arrow, clear of it (it overlapped the
+		# triangle once the arrow drew after its word).
+		var back: float = 22.0 + absf(d.x) * (lw * 0.5 + 8.0) + absf(d.y) * 10.0
+		# The arrow's own box is taken first: no word (its own included, when
+		# it steps aside) is ever drawn under an arrow (vision, fire-spread r1).
+		_placed.append(Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0))
+		_label(at - d * back + Vector2(0, 5), word, 14, WANT, 3, false, func():
 			draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
 			draw_polyline(trim, Color.BLACK, 1.5, true))
