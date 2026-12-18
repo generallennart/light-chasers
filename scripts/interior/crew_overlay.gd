@@ -215,7 +215,9 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 			continue
 		# Name, then what matters now: the state if it has one, else its job.
 		var txt: String = lines[0]
-		if lines.size() > 1:
+		# Standing in the room, its prompt row says what to do: name only
+		# (vision: the broken bridge was said three times side by side).
+		if lines.size() > 1 and not (e[3] == "room" and e[4]):
 			txt += "  ·  " + lines[lines.size() - 1]
 		if e[3] == "ladder":
 			txt = txt.to_upper()   # key names in capitals (docs/hud-voice.md)

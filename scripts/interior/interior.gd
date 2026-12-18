@@ -53,7 +53,7 @@ var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck
 ## Text shows only for the room you stand in (FTL: icons carry the meaning,
 ## words appear up close): [Label3D, [tiles it belongs to]].
 var _near_labels: Array = []
-## Tab room names for the flat overlay: [world position, text, colour, kind].
+## Tab room names for the flat overlay: [world position, text, colour, kind, you stand in it].
 var near_flat: Array = []
 
 
@@ -1936,16 +1936,19 @@ func _update_near_labels() -> void:
 	for e in _near_labels:
 		var lab: Label3D = e[0]
 		var show := false
+		var in_it := false
 		if tab:
 			for t: Vector3i in e[1]:
 				if t.y == here.y and absi(t.x - here.x) <= NEAR_LABEL_TILES and absi(t.z - here.z) <= NEAR_LABEL_TILES:
 					show = true
+				if t == here:
+					in_it = true
 		# The words are drawn flat by crew_overlay (vision batch 3: a world-
 		# size label grew huge near the camera, ran over panels and was cut;
 		# Tab must be the tidiest screen). The 3D label only keeps the text.
 		lab.visible = false
 		if show and e[2] != "badge" and lab.text.strip_edges() != "":
-			near_flat.append([lab.global_position, lab.text, lab.modulate, e[2]])
+			near_flat.append([lab.global_position, lab.text, lab.modulate, e[2], in_it])
 
 
 const NEAR_LABEL_TILES := 3
