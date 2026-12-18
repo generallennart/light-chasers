@@ -253,6 +253,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
 			if s.type in BELT_TYPES and not s.has("tangle"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
+			if s.type in DOMINANT_TYPES:
+				_dominant_region(s, Basis(), star_reach(s))
 	# Strange stars shed strangelet clouds into their neighbours (doc).
 	for s in g.systems:
 		if s.type != "strange":
@@ -754,6 +756,8 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	# (Neutral systems: after their exchange is placed, in generate().)
 	if home and s.type in BELT_TYPES and not s.has("tangle"):
 		_clouds_by_gates(s, unturn, reach)
+	if home and s.type in DOMINANT_TYPES:
+		_dominant_region(s, unturn, reach)
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
 	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
@@ -1018,7 +1022,7 @@ static func _clear_arrivals(s: Dictionary) -> void:
 			var a := a0 + 0.25 * float((k + 1) / 2) * (1.0 if k % 2 else -1.0)
 			var np := Vector3(cos(a) * d, p0.y, sin(a) * d)
 			var ok := not _on_arrival(np, r, spots)
-			if ok and ordinary:
+			if ok and ordinary and not f.has("region"):   # a lane keeps its own clear route (_dominant_region)
 				f.pos = np
 				ok = not _blocks_lines(f, gates, targets)
 			if ok:
@@ -1035,6 +1039,138 @@ static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
 		if p.distance_to(sp) < r + ARRIVE_CLEAR:
 			return true
 	return false
+
+
+## G 2026-12-18: "varied system bits way too small ... not massive bits of a
+## map that make it up". Vision: one DOMINANT region per system, 40-60 % of
+## the disc, lying where play happens; one clear route from each gate to the
+## exchange/Outpost, usually the long way round, so cutting through and paying
+## against going round is a real choice. Pattern (common first): a lane of
+## overlapping clouds of one kind sweeping 220-280 deg round the star between
+## the gates and the exchange, with one gap. Lane clouds carry region "lane".
+const DOMINANT_TYPES := ["common"]
+const LANE_COVER := 0.42   # tries until regions cover this share of the play disc (vision: 40-60 %)
+const LANE_KINDS := {"dust": 0.35, "nebula_emission": 0.35, "nebula_dark": 0.15, "nebula_ion": 0.15}
+
+static func _dominant_region(s: Dictionary, unturn: Basis, reach: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([str(s.name), str(s.type), "dominant"])
+	var R := radius_of(s)
+	var gates: Array = []
+	for to in s.get("links", []):
+		if s.get("jumps", {}).has(to):
+			gates.append(unturn * (s.jumps[to] as Vector3))
+	var hubs: Array = []
+	if s.has("station"):
+		hubs.append(unturn * (s.station as Vector3))
+	if not s.homes.is_empty():
+		hubs.append(Vector3(outpost_r(s), 0, 0))
+		hubs.append(Vector3(-outpost_r(s), 0, 0))
+	var kind := _pick_weighted(rng, LANE_KINDS)
+	var lo := maxf(reach, inner_orbit(s) * 0.6)
+	var best_cov := -1.0
+	var best: Array = []
+	for attempt in 24:
+		var cr := R * rng.randf_range(0.25, 0.3) * (1.0 + 0.15 * float(attempt / 8))   # later tries: fatter                 # each lane cloud
+		var rr := clampf(R * rng.randf_range(0.5, 0.6), lo + cr * 0.9, R * 0.9 - cr)
+		var span := rng.randf_range(deg_to_rad(230.0), deg_to_rad(280.0))
+		var gap_mid := rng.randf_range(0.0, TAU)
+		var a0 := gap_mid + (TAU - span) * 0.5
+		var step := cr * 1.25 / rr                                 # neighbours overlap
+		var n := int(ceil(span / step)) + 1
+		var lane: Array = []
+		for i in n:
+			var a := a0 + span * float(i) / float(n - 1)
+			var p := Vector3(cos(a), 0.0, sin(a)) * (rr + rng.randf_range(-0.12, 0.12) * cr)
+			p.y = rng.randf_range(-0.05, 0.05) * cr
+			var r := cr * rng.randf_range(0.85, 1.15)
+			var ok := true
+			for h in hubs:
+				if Vector2(p.x - h.x, p.z - h.z).length() < r + 2500.0:
+					ok = false
+			for g in gates:
+				if p.distance_to(g) < r + 4000.0:
+					ok = false
+			if ok:
+				lane.append({"kind": kind, "radius": r, "pos": p, "region": "lane"})
+		if lane.size() < n * 0.6:
+			continue
+		# One clear route from each gate to every hub: round the outside to
+		# the gap, through it, in to the hub.
+		var gap_out := Vector3(cos(gap_mid), 0, sin(gap_mid)) * minf(R * 0.97, rr + cr * 2.2)
+		var gap_in := Vector3(cos(gap_mid), 0, sin(gap_mid)) * maxf(lo, rr - cr * 2.0)
+		var clear := true
+		for g in gates:
+			var gf := Vector3(g.x, 0, g.z)
+			for h in hubs:
+				var hf := Vector3(h.x, 0, h.z)
+				var direct := true
+				for c in lane:
+					if _seg_dist(gf, hf, Vector3(c.pos.x, 0, c.pos.z)) < float(c.radius) + 1500.0:
+						direct = false
+				if direct:
+					continue
+				var arc_ok := true
+				for c in lane:
+					var cf := Vector3(c.pos.x, 0, c.pos.z)
+					var need := float(c.radius) + 1500.0
+					if _seg_dist(gap_out, gap_in, cf) < need or _seg_dist(gap_in, hf, cf) < need:
+						arc_ok = false
+				if not arc_ok:
+					clear = false
+		if not clear:
+			continue
+		# Older clouds swallowed by the lane go.
+		var keep: Array = []
+		var before: Array = s.features.duplicate()
+		for f in s.features:
+			var swallowed := false
+			if CloudShape.is_cloud(f) and f.has("pos") and str(f.kind) != "ion_storm":
+				for c in lane:
+					if (f.pos as Vector3).distance_to(c.pos) < float(c.radius):
+						swallowed = true
+			if not swallowed:
+				keep.append(f)
+		s.features = keep
+		s.features.append_array(lane)
+		var cov := region_coverage(s)
+		if cov > best_cov:
+			best_cov = cov
+			best = [s.features.duplicate(), {"kind": kind, "rr": rr, "cloud_r": cr, "gap": gap_mid, "span": span, "cover": cov}]
+		s.features = before
+		if cov >= LANE_COVER:
+			break
+	if not best.is_empty():
+		s.features = best[0]
+		s["lane"] = best[1]
+
+
+## Share of the play disc (inner orbit .. system radius, seen from above)
+## inside a cloud region or a belt band.
+static func region_coverage(s: Dictionary, grid := 32) -> float:
+	var R := radius_of(s)
+	var lo := inner_orbit(s)
+	var n := 0
+	var hit := 0
+	for ix in grid:
+		for iz in grid:
+			var p := Vector3((ix + 0.5) / float(grid) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(grid) * 2.0 - 1.0) * R
+			var d := Vector2(p.x, p.z).length()
+			if d > R or d < lo:
+				continue
+			n += 1
+			for f in s.features:
+				if f.kind == "belt" and d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
+					hit += 1
+					break
+				if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+					var q: Vector3 = p
+					q.y = (f.pos as Vector3).y
+					if CloudShape.inside(f, q - (f.pos as Vector3)):
+						hit += 1
+						break
+	return float(hit) / maxf(n, 1)
+
 
 
 static func _blocks_lines(f: Dictionary, gates: Array, targets: Array) -> bool:
@@ -1472,6 +1608,8 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 			arc[0] = fposmod(float(arc[0]) - a, TAU)
 		for sh in f.get("shards", []):
 			sh[0] = b * sh[0]
+	if s.has("lane"):
+		s.lane.gap = fposmod(float(s.lane.gap) - a, TAU)
 	s["outpost_dir"] = b * Vector3(1, 0, 0)
 
 

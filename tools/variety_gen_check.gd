@@ -12,6 +12,7 @@ func _init() -> void:
 	var worm := 0
 	var homes := {}
 	var cloud_notes := {}
+	var cover_stats := {}
 	for seed in 200:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
 		if seed < ST.T.size():
@@ -60,6 +61,13 @@ func _init() -> void:
 				var arr := _arrival_block(s)
 				if arr != "":
 					print("FAIL seed %d %s %s" % [seed, s.type, arr]); fails += 1
+			if s.type in Gen.DOMINANT_TYPES:
+				var cov := Gen.region_coverage(s, 48)
+				var cv: Array = cover_stats.get(s.type, [0, 0.0, 1.0, 0])
+				cv[0] += 1; cv[1] += cov; cv[2] = minf(cv[2], cov); cv[3] += 1 if s.has("lane") else 0
+				cover_stats[s.type] = cv
+				if not s.has("lane"):
+					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1
 			if not s.has("tangle"):
 				var why := _cloud_block(s, reach)
 				if why != "":
@@ -192,6 +200,9 @@ func _init() -> void:
 		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
 	for k in sizes:
 		print("SIZE %-14s %s" % [k, sizes[k]])
+	for t in cover_stats:
+		var cv: Array = cover_stats[t]
+		print("COVERAGE %s: %d systems, lane in %d, regions cover %.0f%% of the play disc on average (least %.0f%%)" % [t, cv[0], cv[3], 100.0 * cv[1] / cv[0], 100.0 * cv[2]])
 	if not cloud_notes.is_empty():
 		print("NOTE cloud over an arrival or cruise line (non-ordinary types): %s" % str(cloud_notes))
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
@@ -199,7 +210,7 @@ func _init() -> void:
 
 
 func _cloud_block(s: Dictionary, reach: float) -> String:
-	var clouds: Array = s.features.filter(func(f): return CloudShape.is_cloud(f) and not f.has("orbit") and not f.has("motion"))
+	var clouds: Array = s.features.filter(func(f): return CloudShape.is_cloud(f) and not f.has("orbit") and not f.has("motion") and not f.has("region"))
 	if clouds.is_empty():
 		return ""
 	var targets: Array = [["star", Vector3.ZERO]]

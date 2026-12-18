@@ -240,6 +240,17 @@ func _run() -> void:
 	var p3: Vector3 = c + side * (float(st.heat) * 1.8 + 2000.0)
 	var b := await _spawn("Lancer", p3 - side * 400.0, 2)
 	await _shot("duel", p3 + side * 110.0 + Vector3(0, 30, 0), c, [[a, p3, c], [b, p3 - side * 400.0, p3]])
+	# 4. Dominant region (G 2026-12-18): the system from above, and a fight inside the lane.
+	if sy.has("lane"):
+		var R: float = GalaxyGen.radius_of(sy)
+		print("SCALE SHOTS lane: %s, cover %.0f%% of the play disc" % [str(sy.lane.kind), 100.0 * float(sy.lane.cover)])
+		_cam.far = maxf(_cam.far, R * 4.0)
+		await _shot("map", c + Vector3(0, R * 0.95, R * 0.75), c, [], 40)
+		var lc: Array = sy.features.filter(func(f): return f.get("region", "") == "lane")
+		var mid_c: Dictionary = lc[lc.size() / 2]
+		var p4: Vector3 = sy.offset + (mid_c.pos as Vector3)
+		var t4: Vector3 = (mid_c.pos as Vector3).normalized().cross(Vector3.UP)
+		await _shot("lane_fight", p4 - t4 * 140.0 + Vector3(0, 35, 0), p4 + t4 * 400.0, [[a, p4, p4 + t4 * 400.0], [b, p4 + t4 * 400.0, p4]], 40)
 	get_tree().quit(0)
 
 
