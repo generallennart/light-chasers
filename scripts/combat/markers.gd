@@ -352,7 +352,10 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	var at := c + d * minf(size.x, size.y) * 0.4
 	for rad: float in [0.42, 0.34, 0.26, 0.18]:
 		var a2 := c + d * minf(size.x, size.y) * rad
-		var lr := Rect2(a2.x - lw * 0.5 - 4.0, a2.y - d.y * 30.0 - 14.0, lw + 8.0, 20.0).merge(Rect2(a2 - Vector2(18, 18), Vector2(36, 36)))
+		var lx := a2.x - lw * 0.5
+		if absf(d.x) > absf(d.y):
+			lx = a2.x - 22.0 - lw if d.x > 0.0 else a2.x + 22.0
+		var lr := Rect2(lx - 4.0, a2.y - (signf(d.y) * 34.0 if absf(d.x) <= absf(d.y) else 0.0) - 10.0, lw + 8.0, 20.0).merge(Rect2(a2 - Vector2(30, 30), Vector2(60, 60)))
 		if not Clarity.under_hud(lr) and Rect2(Vector2.ZERO, size).encloses(lr):
 			at = a2
 			break
@@ -362,7 +365,10 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	rim.append(tri[0])
 	draw_polyline(rim, Color(0, 0, 0, 0.9), 5.0)
 	draw_colored_polygon(tri, own)
-	var tp := Vector2(at.x - lw * 0.5, at.y - d.y * 30.0 + (4.0 if absf(d.y) > 0.3 else 26.0))
+	# Words beside the arrow, on the side it does not point to.
+	var tp := Vector2(at.x - lw * 0.5, at.y - signf(d.y) * 34.0 + 5.0)
+	if absf(d.x) > absf(d.y):
+		tp = Vector2(at.x - 22.0 - lw if d.x > 0.0 else at.x + 22.0, at.y + 5.0)
 	draw_string_outline(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
 	draw_string(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
 

@@ -340,7 +340,22 @@ var _ml_used: Array[Rect2] = []
 var _ml_rings: Array = []
 
 
+var _ml_q: Array = []
+
+
+## Labels wait until every marker of the map is drawn (and known as taken),
+## then take their places: a name never lies on a marker either.
 func _ml(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
+	_ml_q.append([anchor, off, t, size, col, must])
+
+
+func _ml_flush() -> void:
+	for e in _ml_q:
+		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5])
+	_ml_q.clear()
+
+
+func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true) -> void:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var cands := [anchor + Vector2(off, 4), anchor + Vector2(-off - w, 4), anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0),
 		anchor + Vector2(off, 4 + size + 2), anchor + Vector2(off, 4 - size - 2), anchor + Vector2(-off - w, 4 + size + 2), anchor + Vector2(-off - w, 4 - size - 2)]
@@ -392,6 +407,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var sys: Dictionary = galaxy.system(sys_id)
 	_ml_used.clear()
 	_ml_rings.clear()
+	_ml_q.clear()
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
 	if area.size.x > 0.0:
@@ -400,25 +416,31 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var R: float = Gen.radius_of(sys)
 	var scale := size * 0.5 / (R * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.97))
-	var title := "%s · %s   (system map, M: galaxy map)" % [sys.name, galaxy.type_name(sys_id, team)]
+	var title := "%s · %s   SYSTEM MAP" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
 	# Small windows: the store panel reaches under a 16 px title's first letters.
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), title, 16 if vs.x >= 1500.0 else 14, Color(0.85, 0.9, 1.0))
 	var to_map := func(local: Vector3) -> Vector2:
 		return centre + Vector2(local.x, local.z) * scale
-	# Range rings: every 5 km in a small system, a rounder step in a big one
-	# so there are never more than about twelve (640 km = 64 hairlines).
+	# Range rings (with clarity, vision 18 Dec): at most six, on a round
+	# step; no label per ring, one legend in the frame's corner.
 	var ring_step := 5000.0
-	for st: float in [5000.0, 10000.0, 25000.0, 50000.0, 100000.0, 250000.0]:
+	for st: float in [5000.0, 10000.0, 20000.0, 25000.0, 50000.0, 100000.0, 200000.0, 500000.0]:
 		ring_step = st
-		if R / st <= 12.0:
+		if R / st <= 6.0:
 			break
 	var ring := ring_step
 	while ring < R * 1.01:
 		draw_arc(centre, ring * scale, 0, TAU, 64, Color(0.45, 0.6, 1.0, 0.12), 1.0)
-		_ml_rings.append([centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0)])
 		ring += ring_step
+	var frame := Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46))
+	if area.size.x <= 0.0:
+		_text_l(Vector2(frame.position.x + 10.0, frame.end.y - 8.0), "rings %d km apart" % int(ring_step / 1000.0), 12, Color(0.6, 0.7, 0.95, 0.8))
+		var mw := _font.get_string_size("M: galaxy map", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		_text_l(Vector2(frame.end.x - 10.0 - mw, frame.end.y - 8.0), "M: galaxy map", 12, Color(0.6, 0.7, 0.95, 0.8))
+		_ml_used.append(Rect2(frame.position.x, frame.end.y - 24.0, 150.0, 24.0))
+		_ml_used.append(Rect2(frame.end.x - mw - 20.0, frame.end.y - 24.0, mw + 20.0, 24.0))
 	for d in [["N", Vector2(0, -1)], ["E", Vector2(1, 0)], ["S", Vector2(0, 1)], ["W", Vector2(-1, 0)]]:
 		_text_c(centre + d[1] * (R * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
 		_ml_used.append(Rect2(centre + d[1] * (R * 1.04 * scale) + Vector2(-10, -10), Vector2(20, 20)))
@@ -508,17 +530,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_ml(p, 11, "> %s" % galaxy.system(to).name, 12, Color("9fd8ff"))
 	if area.size.x <= 0.0 and galaxy.type_known(team, sys_id):
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
-	for rl in _ml_rings:
-		var rw := _font.get_string_size(rl[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		var rr2 := Rect2(rl[0].x - 2.0, rl[0].y - 11.0, rw + 4.0, 14.0)
-		var hit := false
-		for u in _ml_used:
-			if u.intersects(rr2):
-				hit = true
-				break
-		if not hit:
-			_ml_used.append(rr2.grow(3.0))   # big systems: every 2nd or 3rd ring is named
-			draw_string(_font, rl[0], rl[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.65, 0.9, 0.5))
+	_ml_flush()
+
 
 
 ## Ore left per pocket of a system: pocket index -> [left, total].
@@ -658,6 +671,7 @@ func _height_tick(p: Vector2, y: float, col: Color) -> void:
 ## Material shapes (bible): square, diamond, droplet, hexagon, star. Shape
 ## always carries the meaning; colour never alone.
 func _icon(p: Vector2, shape: String, r: float, col: Color) -> void:
+	_ml_used.append(Rect2(p - Vector2(r, r * 1.3), Vector2(r * 2.0, r * 2.6)))
 	var pts := PackedVector2Array()
 	match shape:
 		"square":
@@ -874,11 +888,11 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
 		if s.id == galaxy.view_system:
 			_you_mark(p, 26.0)
-		_text_c(p + Vector2(0, 38), s.name, 15, Color(0.9, 0.92, 1.0))
+		_text_c(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
-		_text_c(p + Vector2(0, 54), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
+		_text_c(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_c(p + Vector2(0, 68), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
+			_text_c(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if known:

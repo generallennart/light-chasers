@@ -4307,6 +4307,25 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				# --shot-backdrop=star|nebula: a bright wall far behind your
+				# target (do white marks hold against a bright sky?).
+				for bd in OS.get_cmdline_user_args():
+					if bd.begins_with("--shot-backdrop="):
+						var bme = ships[crew[me].ship]
+						var bt = ships.get(bme.target_id)
+						if bt != null:
+							var wall := MeshInstance3D.new()
+							var qm := SphereMesh.new()
+							qm.radius = 900.0
+							qm.height = 1800.0
+							wall.mesh = qm
+							var wm := StandardMaterial3D.new()
+							wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+							wm.albedo_color = Color("ffc46a") if bd.ends_with("star") else Color("ff9aa6")
+							wall.material_override = wm
+							add_child(wall)
+							var away: Vector3 = (bt.global_position - bme.global_position).normalized()
+							wall.global_position = bt.global_position + away * 1500.0
 				# --shot-aim-yaw=DEG: turn your aim away (target off screen).
 				for ay in OS.get_cmdline_user_args():
 					if ay.begins_with("--shot-aim-yaw=") and controller:
