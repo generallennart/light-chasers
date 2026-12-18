@@ -578,6 +578,9 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		# The word sits behind the arrow, clear of it (it overlapped the
 		# triangle once the arrow drew after its word).
 		var back: float = 22.0 + absf(d.x) * (lw * 0.5 + 8.0) + absf(d.y) * 10.0
+		# The arrow's own box is taken first: no word (its own included, when
+		# it steps aside) is ever drawn under an arrow (vision, fire-spread r1).
+		_placed.append(Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0))
 		_label(at - d * back + Vector2(0, 5), word, 14, WANT, 3, false, func():
 			draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
