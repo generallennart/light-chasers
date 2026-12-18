@@ -1182,7 +1182,7 @@ func _armed_value(t: int) -> float:
 			var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
 			# Shuttles barely scratch an Outpost (galaxy's vault bench):
 			# they count half towards a raid fleet.
-			if DesignLib.class_of(o.design.cells) in ["Shuttle", "Drone"]:
+			if DesignLib.class_of(o.design.cells) in ["Shuttle", DesignLib.CLASS_BELOW]:
 				w *= 0.5
 			v += w
 	return v

@@ -25,6 +25,13 @@ var _text: RichTextLabel
 var _flash := 0.0
 var _hover_held := 0.0
 var _t := 0.0
+## "school" = Build School (a new ship from a cockpit), "fix" = Fix this ship
+## (a broken Ranger: read the checks list, Fix, right-click, refit, fly).
+var lesson := "school"
+var _ex_blocks: Array = []     # fix lesson: blocks behind the back thrusters
+var _line_blocks: Array = []   # fix lesson: armour in front of the pilot lasers
+var _rev_spots: Array = []
+var _side_h := 0.0             # card height the side slot was last laid out for     # fix lesson: where the reverse thrusters were
 
 
 ## Has this player been through Build School (or skipped it)?
@@ -77,11 +84,14 @@ func _ready() -> void:
 	_text.add_theme_font_size_override("bold_font_size", 16)
 	_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_text)
-	steps = _steps()
 
 
 ## Starts from a fresh frame: a cockpit and a corridor, nothing else.
 func begin() -> void:
+	if lesson == "fix":
+		_begin_fix()
+		return
+	steps = _steps()
 	mark_seen()
 	b._snapshot()
 	b.cells.clear()
@@ -118,14 +128,16 @@ func begin() -> void:
 	b._rebuild()
 	b._refresh_info_now()
 	visible = true
-	b._say("Build School: you are building a new ship, \"My first ship\", from a cockpit and a corridor.")
+	b._say("Build School: build \"My first ship\" from a cockpit and a corridor.")
 	_go(0)
 
 
 func stop() -> void:
 	index = -1
 	visible = false
-	b._say("Guide ended. LEARN (top bar) starts it again.")
+	if b._side:
+		b._side.visible = true
+	b._say("Lesson ended. LEARN (top bar) starts it again." if lesson == "fix" else "Guide ended. LEARN (top bar) starts it again.")
 
 
 func active() -> bool:
@@ -142,7 +154,7 @@ func _go(i: int) -> void:
 	var st: Dictionary = steps[i]
 	if st.has("enter"):
 		st.enter.call()
-	_head.text = "BUILD SCHOOL   %d / %d" % [i + 1, steps.size()]
+	_head.text = "%s   %d / %d" % ["FIX THIS SHIP" if lesson == "fix" else "BUILD SCHOOL", i + 1, steps.size()]
 	_text.text = st.text
 	if i > 0:
 		b._sfx("build_place")
@@ -169,12 +181,37 @@ func _process(delta: float) -> void:
 		_text.text = "[color=#8ccbff]Done.[/color]  " + st.text
 	else:
 		(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = MARK
-	# The card sits over the top of the grid, centred.
-	var ed: Control = b._ed
-	var w := minf(560.0, ed.size.x - 40.0)
-	_card.size = Vector2(w, 0)
-	_card.position = Vector2(ed.global_position.x + (ed.size.x - w) * 0.5, ed.global_position.y + 8.0)
+		# One action at a time: the line under the text names the next click.
+		if st.has("next"):
+			var t: String = st.text + "\n[color=#f0e442]>  " + str(st.next.call()) + "[/color]"
+			if _text.text != t:
+				_text.text = t
+	if _in_side():
+		# Fix this ship: the card takes the side view's place, so the whole
+		# ship and its marks keep the grid (vision 2026-12-18).
+		var sr: Rect2 = b._side.get_global_rect()
+		b._side.visible = false
+		_text.custom_minimum_size.x = sr.size.x - 24.0
+		_card.size = Vector2(sr.size.x, 0)
+		_card.position = Vector2(sr.position.x, sr.end.y - _card.size.y)
+		if absf(_card.size.y - _side_h) > 1.0:
+			_side_h = _card.size.y
+			b._relayout()   # the side slot follows the card's height
+	else:
+		# The card sits over the top of the grid, centred.
+		var ed: Control = b._ed
+		var w := minf(560.0, ed.size.x - 40.0)
+		_card.size = Vector2(w, 0)
+		_card.position = Vector2(ed.global_position.x + (ed.size.x - w) * 0.5, ed.global_position.y + 8.0)
 	queue_redraw()
+
+
+func side_card_height() -> float:
+	return _card.size.y if _in_side() else 0.0
+
+
+func _in_side() -> bool:
+	return b._side != null   # both lessons (vision 2026-12-18: grid room at 1280)
 
 
 ## Pulsing outline round the button to press.
@@ -185,7 +222,14 @@ func _draw() -> void:
 	if st.has("ui"):
 		var c = st.ui.call()
 		if c is Control and c.is_visible_in_tree():
-			var r: Rect2 = c.get_global_rect().grow(3.0 + 3.0 * (0.5 + 0.5 * sin(_t * 6.0)))
+			var r: Rect2 = c.get_global_rect()
+			# A long list inside a scroll box: outline only the part on screen.
+			var par: Node = c.get_parent()
+			while par is Control:
+				if par is ScrollContainer:
+					r = r.intersection((par as Control).get_global_rect())
+				par = par.get_parent()
+			r = r.grow(3.0 + 3.0 * (0.5 + 0.5 * sin(_t * 6.0)))
 			draw_rect(r, MARK, false, 3.0)
 			draw_rect(r.grow(2.0), Color(0, 0, 0, 0.7), false, 1.5)
 
@@ -193,7 +237,7 @@ func _draw() -> void:
 ## Bottom of the card in the grid's own coordinates (the builder draws its
 ## hover line below it).
 func card_bottom() -> float:
-	if not active():
+	if not active() or _in_side():
 		return 0.0
 	return _card.position.y + _card.size.y - b._ed.global_position.y
 
@@ -218,7 +262,22 @@ func draw_grid(ed: Control) -> void:
 	ed.draw_rect(box, Color(MARK, 0.12 + 0.12 * pulse))
 	ed.draw_rect(box.grow(2.0 + 3.0 * pulse), MARK, false, 3.0)
 	var label := str(st.get("here", "HERE"))
-	var p := box.position + Vector2(0, -8)
+	# Left of the spot, where the builder's own tags (right of their
+	# badges) never are; above it when there is no room.
+	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	# Left of the ship (this deck and the hull shown under it), with a
+	# leader to the spot, so the label never sits on hull lines or tags.
+	var ship := box
+	for q: Vector3i in b._owner:
+		if q.y == b.layer or q.y == b._base_deck():
+			ship = ship.merge(b._cell_rect(Vector3i(q.x, b.layer, q.z)))
+	var p := Vector2(ship.position.x - 12.0 - lw, box.get_center().y + 5.0)
+	if p.x >= 4.0:
+		ed.draw_dashed_line(Vector2(p.x + lw + 4.0, box.get_center().y), Vector2(box.position.x - 3.0, box.get_center().y), MARK, 1.5, 4.0)
+	else:
+		p = Vector2(box.position.x - 10.0 - lw, box.get_center().y + 5.0)
+		if p.x < 4.0:
+			p = box.position + Vector2(0, -8)
 	ed.draw_string_outline(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.95))
 	ed.draw_string(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MARK)
 
@@ -282,7 +341,7 @@ func _steps() -> Array:
 		{"text": "See the marks on the ship and the list on the right: [b]NO HATCH[/b]. Crew need a way on and off. Click [b]Fix[/b] in the list, or place a Hatch on the dashed spot.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Door tool (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
+		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"check": func(): return _issue("no_door") >= 0},
 		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
@@ -351,16 +410,21 @@ func run_autoplay() -> void:
 		if index == i:
 			fails.append("step %d stuck: %s" % [i + 1, _plain(steps[i].text)])
 			break
-	print("BUILD GUIDE %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+	print("%s %s %s" % ["FIX LESSON" if lesson == "fix" else "BUILD GUIDE", "PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 	get_tree().quit(0 if fails.is_empty() else 1)
 
 
 func _click_cell(p: Vector3i, button: MouseButton) -> void:
 	b._click(b._ed_screen(p), button)
 	await get_tree().process_frame
+	b._hover_ok = false   # stills: no cursor ghost left where the robot clicked
+	b._ed.queue_redraw()
 
 
 func _solve(i: int) -> void:
+	if lesson == "fix":
+		await _solve_fix(i)
+		return
 	match i:
 		0:
 			b._set_tool("reactor")
@@ -398,3 +462,167 @@ func _solve(i: int) -> void:
 				if b._issues[j].sev == DesignLib.ADVICE:
 					b._on_check_meta("go:%d" % j)
 					break
+
+
+# --- Fix this ship: a Ranger back from a fight, five problems ----------------------------
+# Vision 2026-12-18: teach the checks list by using it. Every problem is
+# solved with what the builder already shows: the list, Fix, right-click,
+# the facing row. Ends in a test flight.
+
+## The design-cell form (type, x, y, z, seat, facing, rot, ghost) of a part.
+func _dc(p: Vector3i) -> Array:
+	var e: Array = b.cells[p]
+	return [e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]]
+
+
+func _begin_fix() -> void:
+	steps = _fix_steps()
+	b._load("Ranger")
+	# 1 no hatch, 2 no reverse thrust: shot off.
+	_rev_spots.clear()
+	for p in b.cells.keys():
+		var e: Array = b.cells[p]
+		if e[0] == "hatch":
+			b.cells.erase(p)
+		elif Defs.family(e[0]) == "thruster" and DesignLib.thruster_push(_dc(p)) == Vector3i(0, 0, 1):
+			if p.x < 0:
+				_rev_spots = DesignLib.covered(_dc(p))
+			b.cells.erase(p)
+	b._rebuild_owner()
+	# 3 a block behind the back thrusters, 4 armour in front of the pilot lasers.
+	_ex_blocks.clear()
+	_line_blocks.clear()
+	for p in b.cells.keys():
+		var e: Array = b.cells[p]
+		if Defs.family(e[0]) == "thruster" and DesignLib.thruster_push(_dc(p)) == Vector3i(0, 0, -1):
+			for q: Vector3i in DesignLib.exhaust_cells(_dc(p)):
+				if not b._owner.has(q):
+					_ex_blocks.append(q)
+					break
+		elif DesignLib.is_weapon(e[0]) and e[1] == "helm" and not b._owner.has(p + Vector3i(0, 0, -1)):
+			_line_blocks.append(p + Vector3i(0, 0, -1))
+	for q in _ex_blocks + _line_blocks:
+		b.cells[q] = ["armor", "", "", 0, false]
+	# 5 the doors were blown out and nobody turned auto doors back on.
+	b.auto_doors = false
+	b._auto_door_box.set_pressed_no_signal(false)
+	b.doors.clear()
+	b._door_off.clear()
+	b.design_name = "Broken Ranger"
+	if b._name_edit:
+		b._name_edit.text = b.design_name
+	b._unsaved_pick()
+	b.mirror = true
+	b._mirror_box.set_pressed_no_signal(true)
+	b.door_mode = false
+	b._door_box.set_pressed_no_signal(false)
+	if b.view_axis != 0:
+		b._set_view(0)
+	if b.build3d:
+		b._b3_box.button_pressed = false
+	b._rebuild_owner()
+	b._reskin()
+	b._set_layer(0)
+	b._fitted = false
+	b._rebuild()
+	b._refresh_info_now()
+	visible = true
+	b._say("Fix this ship: a Ranger back from a fight. The checks list on the right names everything that is wrong.")
+	_go(0)
+	_pan_later(b.cells.keys())
+
+
+## Centre the grid on these cells (the lesson's marks must be on screen).
+func _pan_to(spots: Array) -> void:
+	if spots.is_empty():
+		return
+	var mid := Vector2.ZERO
+	for q in spots:
+		mid += b._view_xy(q)
+	mid /= spots.size()
+	# Centre them in the part of the grid the card leaves free.
+	b._ed_pan = -mid * b._ed_cs + Vector2(0, card_bottom() * 0.5)
+	b._ed.queue_redraw()
+
+
+func _pan_later(spots: Array) -> void:
+	for f in 2:
+		await get_tree().process_frame   # the card has its size now
+	_pan_to(spots)
+
+
+func _left(a: Array) -> Array:
+	return a.filter(func(q): return q.x < 0)
+
+
+func _fix_steps() -> Array:
+	return [
+		{"text": "This Ranger came back from a fight. The [b]CHECKS[/b] list on the right names what is wrong: an [b]octagon[/b] means it won't work well, a [b]triangle[/b] is advice. Click [b]NO HATCH[/b] in the list to see where.",
+			"ui": func(): return b._checks,
+			"check": func(): return _has("hatch") or (b._focus_t > 0.0 and b._focus_issue >= 0 and b._focus_issue == _issue("no_hatch"))},
+		{"text": "Crew can't get on or off. Click [b]Fix[/b] next to NO HATCH: the first hatch is free, and Fix puts it where crew can reach it.",
+			"ui": func(): return b._checks,
+			"check": func(): return _has("hatch")},
+		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the hatched rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
+			"enter": func(): _pan_later(b.cells.keys()),
+			"ui": func(): return b._checks,
+			"check": func(): return _issue("no_door") < 0 and _issue("sealed") < 0},
+		{"text": "[b]EXHAUST BLOCKED[/b]: a block sits behind the back thrusters, so they push into it. [b]Right-click[/b] the marked block to take it off. Mirror is on: its twin goes too.",
+			"enter": func():
+				# Doors are back: from here on new rooms get theirs by themselves.
+				b._auto_door_box.button_pressed = true
+				_pan_later(b.cells.keys()),
+			"cells": func(): return _left(_ex_blocks), "here": "RIGHT-CLICK",
+			"check": func(): return _issue("exhaust") < 0},
+		{"text": "Triangles next: the ship works, but could be better. [b]LINE BLOCKED[/b] and [b]GUN BLOCKED[/b]: the pilot's lasers fire straight ahead, into armour. Right-click the marked block.",
+			"enter": func(): _pan_later(b.cells.keys()),
+			"cells": func(): return _left(_line_blocks), "here": "RIGHT-CLICK",
+			"check": func(): return _issue("pilot_gun_blocked") < 0 and _issue("gun_into_hull") < 0},
+		{"text": "[b]NO REVERSE[/b]: the thrusters that pushed backwards were shot off, so it brakes slowly. Put a new one where they were, pushing back.",
+			"next": func(): return _rev_next(),
+			"ui": func(): return _part_button("thruster") if b.tool != "thruster" else (b._facing_buttons.get("back") if b.facing != "back" else null),
+			"enter": func(): _pan_later(b.cells.keys()),
+			"cells": func(): return _rev_spots if b.tool == "thruster" and b.facing == "back" else [], "here": "THRUSTER HERE",
+			"check": func(): return _issue("thrust_back") < 0 and not b._issues.any(func(it): return it.sev == DesignLib.STOP)},
+		{"text": "No octagons left: the ship works again. Press [b]TEST FLIGHT[/b] to fly it against a target that holds still.",
+			"ui": func(): return b._test_btn,
+			"enter": func(): b._mode_pick.select(1),
+			"check": func(): return false},
+	]
+
+
+func _rev_next() -> String:
+	if b.tool != "thruster":
+		var pb: Control = b._part_buttons.get("thruster")
+		if pb == null or not pb.is_visible_in_tree():
+			return "Open the [b]Power & drive[/b] tab (outlined)."
+		return "Pick [b]Thruster[/b] (outlined)."
+	if b.facing != "back":
+		return "Click [b]v[/b] (back) under WHICH WAY IT FACES (outlined)."
+	return "Click the marked spot."
+
+
+func _solve_fix(i: int) -> void:
+	match i:
+		0:
+			var k := _issue("no_hatch")
+			if k >= 0:
+				b._on_check_meta("go:%d" % k)
+		1:
+			var k := _issue("no_hatch")
+			if k >= 0:
+				b._on_check_meta("fix:%d" % k)
+		2:
+			var k := _issue("no_door")
+			if k >= 0:
+				b._on_check_meta("fix:%d" % k)
+		3:
+			for q in _left(_ex_blocks):
+				await _click_cell(q, MOUSE_BUTTON_RIGHT)
+		4:
+			for q in _left(_line_blocks):
+				await _click_cell(q, MOUSE_BUTTON_RIGHT)
+		5:
+			b._set_tool("thruster")
+			b._set_facing("back")
+			await _click_cell(_rev_spots[0], MOUSE_BUTTON_LEFT)

@@ -118,6 +118,11 @@ const SPEED_NAMES := ["normal", "slower", "fast (v0.5 speeds)"]
 ## they also hold for red-green colour blindness without looking "special".
 const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b7280")]
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
+## Everything that marks YOUR TARGET: bracket, name, window frame, declared
+## tile, lock ring. Warm white with a dark edge, in every match (vision 18
+## Dec: gold was team yellow's glow and the health ramp's "damaged"; one
+## meaning per colour). Same family as your own shots.
+const TARGET := Color("fffbe8")
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
@@ -220,12 +225,43 @@ static var modal_rect := Rect2()
 static var card_windows: Array[Rect2] = []
 
 
+## Height the ship bar (clarity/ship_bar.gd) holds at the bottom-left this
+## frame; the ship card and everything stacked on it sit above.
+static var bar_h := 0.0
+## The ship bar carries battery and ammunition blocks on its rows; the old
+## SUPPLY panel then only runs its alerts (vision 2026-12-18: one place per system).
+static var supply_in_bar := true
+## What the player points at on the ship bar: the ship card marks it, and the
+## 3D rooms may too. Valid while pointed() is true.
+static var point_ship := 0
+static var point_parts: Array = []
+static var point_tiles: Array = []
+static var point_crew := false
+static var point_frame := -10
+
+
+static func point_at(ship_id: int, parts: Array, tiles: Array, is_crew: bool) -> void:
+	point_ship = ship_id
+	point_parts = parts
+	point_tiles = tiles
+	point_crew = is_crew
+	point_frame = Engine.get_process_frames()
+
+
+static func pointed(ship_id: int) -> bool:
+	return point_ship == ship_id and Engine.get_process_frames() - point_frame <= 2
+
+
 static func card_rect() -> Rect2:
 	return top_card if Engine.get_process_frames() - top_card_frame <= 2 else Rect2()
 
 
 static var _extra: Array[Rect2] = []
 static var _extra_frame := -10
+## Last frame's marks: a drawer that runs before this frame's marks are all
+## in still sees where they were (prompt rows versus station key caps).
+static var _extra_prev: Array[Rect2] = []
+static var _extra_prev_frame := -10
 
 
 ## Other screen marks (e.g. the tutorial's marker ring and its words) call
@@ -233,9 +269,24 @@ static var _extra_frame := -10
 static func add_block(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _extra_frame:
-		_extra.clear()
+		_extra_prev = _extra
+		_extra_prev_frame = _extra_frame
+		_extra = []
 		_extra_frame = f
 	_extra.append(r)
+
+
+static func _in_extra(r: Rect2, skip := Rect2()) -> bool:
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		for b in _extra:
+			if b != skip and b.intersects(r):
+				return true
+	if f - _extra_prev_frame <= 2:
+		for b in _extra_prev:
+			if b != skip and b.intersects(r):
+				return true
+	return false
 
 
 ## True if a label at r would sit under a HUD panel or another screen mark.
@@ -243,11 +294,7 @@ static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
-	if Engine.get_process_frames() - _extra_frame <= 1:
-		for b in _extra:
-			if b.intersects(r):
-				return true
-	return false
+	return _in_extra(r)
 
 ## under_hud, ignoring one rect (your own block from the last frame, so a
 ## row that steps clear of the HUD does not keep stepping away from itself).
@@ -255,11 +302,23 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
-	if Engine.get_process_frames() - _extra_frame <= 1:
-		for b in _extra:
-			if b != skip and b.intersects(r):
-				return true
-	return false
+	return _in_extra(r, skip)
+
+
+## Gun view: can any gun of your seat fire where you point right now?
+## Written by gun_sight each frame; the weapon bar reads it so it never says
+## "CLICK TO FIRE" over an OUT OF ARC cross.
+static var gun_bears := true
+## Where the gun sight's crosshair is drawn (labels keep off it).
+static var gun_sight_at := Vector2(-999, -999)
+## The locked target's bracket on screen (markers.gd, each frame it draws).
+static var target_bracket := Rect2()
+static var target_bracket_frame := -10
+static func bracket_now() -> Rect2:
+	return target_bracket if Engine.get_process_frames() - target_bracket_frame <= 2 else Rect2()
+static var gun_bears_frame := -10
+static func gun_blocked() -> bool:
+	return not gun_bears and Engine.get_process_frames() - gun_bears_frame <= 2
 
 
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
@@ -287,15 +346,26 @@ static var under_globe := 352.0
 static var under_globe_next := 352.0
 static var under_globe_x := 20.0
 
+## Dev (--team-shift=N): draw team t in team t+N's colours, to stage
+## red-vs-yellow or yellow-vs-grey stills in a two-team skirmish.
+static var dev_team_shift := -1
+static func _shift() -> int:
+	if dev_team_shift < 0:
+		dev_team_shift = 0
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--team-shift="):
+				dev_team_shift = int(a.trim_prefix("--team-shift="))
+	return dev_team_shift
+
 static func hull(team: int) -> Color:
 	if team >= 4:
 		return NPC_HULL
-	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
+	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
 	if team >= 4:
 		return NPC_GLOW
-	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
+	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
@@ -447,7 +517,7 @@ static func part_name(type: String) -> String:
 		var cut := n.find(" (")
 		return n.substr(0, cut) if cut > 0 else n
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Cockpit",
-		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
+		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Power core",
 		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}
 	if special.has(type):
@@ -508,3 +578,28 @@ static func cracks(ci: CanvasItem, p: Vector2, k: float, seed: int, n: int, col 
 			pts.append(p + d * u * k + o * rng.randf_range(-0.28, 0.28) * k)
 		ci.draw_polyline(pts, Color(0, 0, 0, 0.9), 3.5)
 		ci.draw_polyline(pts, col, 1.5)
+
+
+## Star heat on a shield (weapons' synced ship.shield_heat = heat / the held
+## arc's regen, ship.shield_heat_arc): 0 none, 1 holding, 2 failing (losing,
+## or the arc under 30 %). arc -1 = whichever arc takes the heat.
+static func sun_heat_state(ship: Node, arc := -1) -> int:
+	var h = ship.get("shield_heat")
+	var ha = ship.get("shield_heat_arc")
+	if h == null or ha == null or float(h) <= 0.0 or int(ha) < 0:
+		return 0
+	if arc >= 0 and arc != int(ha):
+		return 0
+	var a := int(ha)
+	var frac := 1.0
+	if a < ship.shield_arc_hp.size():
+		frac = ship.shield_arc_hp[a] / maxf(ship.arc_max(a), 0.001)
+	return 2 if float(h) >= 1.0 or frac < 0.3 else 1
+
+
+## The heated arc's strength, 0..1 (1 when no arc takes heat).
+static func sun_heat_arc_frac(ship: Node) -> float:
+	var ha = ship.get("shield_heat_arc")
+	if ha == null or int(ha) < 0 or int(ha) >= ship.shield_arc_hp.size():
+		return 1.0
+	return clampf(ship.shield_arc_hp[int(ha)] / maxf(ship.arc_max(int(ha)), 0.001), 0.0, 1.0)

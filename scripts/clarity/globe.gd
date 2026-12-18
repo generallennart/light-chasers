@@ -22,7 +22,7 @@ const SENSOR_RANGE := 1500.0  # what our ship detects (scanners/nebulae later)
 const ELEV := 0.68            # radians the globe is seen from above
 const ALLY := Color("56b4e9")
 const ENEMY := Color("e66a00")
-const LOCK := Color("f0e442")
+const LOCK := Clarity.TARGET
 const WARN := Color("ffffff")
 const BEADS := 600
 

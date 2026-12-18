@@ -3552,6 +3552,12 @@ func _run_smoke_test() -> void:
 	var stood_up := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		if multiplayer.multiplayer_peer == null:
+			# The host passed and quit first (the client lost its peer): end
+			# instead of hanging on a null peer.
+			print("SMOKE FAIL: lost the connection before passing")
+			get_tree().quit(1)
+			return
 		var me := multiplayer.get_unique_id()
 		if multiplayer.is_server():
 			destroyed_modules = 0
@@ -4287,6 +4293,12 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
+		if "--hits" in OS.get_cmdline_user_args() and i >= 8 and i <= 10:
+			# Dev (rooms-alive): three hits in a row on your ship (flash check).
+			var mh := multiplayer.get_unique_id()
+			if crew.has(mh) and ships.has(crew[mh].ship):
+				var hs: Node = ships[crew[mh].ship]
+				hs.hit_time[(i * 7) % hs.types.size()] = Time.get_ticks_msec() / 1000.0
 		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
 			# Killcam test: die after the fight has been running a while.
 			var me1 := multiplayer.get_unique_id()
@@ -4299,8 +4311,31 @@ func _take_screenshots(prefix: String) -> void:
 			if crew.has(me) and ships.has(crew[me].ship):
 				ships[crew[me].ship].target_id = _nearest_enemy(crew[me].team, ships[crew[me].ship].global_position)
 				ships[crew[me].ship].target_module = 0
-				if controller:
+				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				# --shot-backdrop=star|nebula: a bright wall far behind your
+				# target (do white marks hold against a bright sky?).
+				for bd in OS.get_cmdline_user_args():
+					if bd.begins_with("--shot-backdrop="):
+						var bme = ships[crew[me].ship]
+						var bt = ships.get(bme.target_id)
+						if bt != null:
+							var wall := MeshInstance3D.new()
+							var qm := SphereMesh.new()
+							qm.radius = 900.0
+							qm.height = 1800.0
+							wall.mesh = qm
+							var wm := StandardMaterial3D.new()
+							wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+							wm.albedo_color = Color("ffc46a") if bd.ends_with("star") else Color("ff9aa6")
+							wall.material_override = wm
+							add_child(wall)
+							var away: Vector3 = (bt.global_position - bme.global_position).normalized()
+							wall.global_position = bt.global_position + away * 1500.0
+				# --shot-aim-yaw=DEG: turn your aim away (target off screen).
+				for ay in OS.get_cmdline_user_args():
+					if ay.begins_with("--shot-aim-yaw=") and controller:
+						controller._aim_yaw += deg_to_rad(float(ay.trim_prefix("--shot-aim-yaw=")))
 				# --shot-damage: a spread of damage on you and your target
 				# (rings, cracks, broken X) for clarity screenshots.
 				if "--shot-damage" in OS.get_cmdline_user_args():
@@ -4347,8 +4382,31 @@ func _take_screenshots(prefix: String) -> void:
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 					var st := Interior.seat_tile(sh, "helm")
-					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
-					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					if not "--calm" in OS.get_cmdline_user_args():
+						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
+						sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					for a10 in OS.get_cmdline_user_args():
+						if a10.begins_with("--stand-room="):
+							# Dev (room look rounds): stand in the first room of that
+							# family, at its walkable spot nearest the middle.
+							var fam10 := a10.trim_prefix("--stand-room=")
+							get_tree().create_timer(7.0).timeout.connect(func():
+								for i10 in sh.types.size():
+									if Defs.family(sh.types[i10]) == fam10:
+										# The part's middle cell, so the room is framed whole.
+										var cs10: Array = sh.cells_of(i10)
+										var mid10 := Vector3.ZERO
+										for c10: Vector3i in cs10:
+											mid10 += Vector3(c10)
+										mid10 /= maxf(1.0, cs10.size())
+										for a11 in OS.get_cmdline_user_args():
+											if a11.begins_with("--stand-off="):
+												var o11 := a11.trim_prefix("--stand-off=").split(",")
+												mid10 += Vector3(float(o11[0]), 0, float(o11[1]))
+										var t10 := Interior.nearest_walkable(sh, Vector3i(roundi(mid10.x), roundi(mid10.y), roundi(mid10.z)))
+										_put_on_foot(me, sh.ship_id, Interior.open_spot(sh, t10, Interior.tile_center(t10)))
+										_sync_crew.rpc(crew)
+										break)
 					# --shot-doom=FAMILY: break that part and wear it 3/4 of the way to
 					# destruction (G: parts about to go must look it).
 					for a6 in OS.get_cmdline_user_args():
@@ -4396,7 +4454,13 @@ func _take_screenshots(prefix: String) -> void:
 					if "--shot-eva" in OS.get_cmdline_user_args():
 						for k5 in sh.doors:
 							if Interior.is_hatch(k5):
-								eva_start(me, Eva.hatch_outside(sh, k5) + Vector3(0, 0.5, 0), sh.velocity, sh)
+								# --shot-eva-far=M: that many metres out (way-home mark).
+								var far := Vector3(0, 0.5, 0)
+								for fa in OS.get_cmdline_user_args():
+									if fa.begins_with("--shot-eva-far="):
+										var ho: Vector3 = Eva.hatch_outside(sh, k5)
+										far = (ho - sh.global_position).normalized() * float(fa.trim_prefix("--shot-eva-far="))
+								eva_start(me, Eva.hatch_outside(sh, k5) + far, sh.velocity, sh)
 								break
 					# --shot-sever: every corridor cell destroyed (cut-off view).
 					if "--shot-sever" in OS.get_cmdline_user_args():
@@ -4419,6 +4483,15 @@ func _take_screenshots(prefix: String) -> void:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
 						crew[me].hp = 60.0
 					for arg in OS.get_cmdline_user_args():
+						# --shot-fire-part=TYPE: a fire in that room (trouble on
+						# another deck, for the arrows).
+						if arg.begins_with("--shot-fire-part="):
+							var fi: int = sh.types.find(arg.trim_prefix("--shot-fire-part="))
+							var ft: Dictionary = Interior.tiles(sh)
+							for tk in ft:
+								if not ft[tk].is_empty() and ft[tk][0] == fi:
+									sh.fires[tk] = 1.0
+									break
 						# --shot-broken=TYPE breaks the first part of that family (FTL state test).
 						if arg.begins_with("--shot-broken="):
 							for k in sh.types.size():
@@ -4470,6 +4543,25 @@ func _take_screenshots(prefix: String) -> void:
 								var tc := Interior.tile_center(sh.cells[k])
 								var po: Vector3 = sh.interior.push_out(tc)
 								print("[solids] %s %s -> moved %.2f m, standable %s" % [sh.types[k], sh.cells[k], po.distance_to(tc), Interior.can_stand(sh, po)])
+						if arg.begins_with("--room-state=") and sh.interior:
+							# Dev (rooms-alive): FAMILY:off|broken|air for state stills.
+							var rv := arg.trim_prefix("--room-state=").split(":")
+							var lay := Interior.tiles(sh)
+							for k in sh.types.size():
+								if Defs.family(sh.types[k]) != rv[0]:
+									continue
+								match rv[1]:
+									"broken":
+										sh.hp[k] = 0.0
+									"off":
+										sh.interior.dev_off[k] = true
+									"ion":
+										# A real off state (ion hit): ship bar and room switch together.
+										ShipSystems.ion(sh, k, 120.0)
+									"air":
+										for t in lay:
+											if k in (lay[t] as Array):
+												sh.air[t] = 15.0
 						if arg.begins_with("--shot-bar=") and controller:
 							controller._dev_action = {"frac": float(arg.trim_prefix("--shot-bar=")), "label": "CHARGING THE LASER", "kind": "energy"}
 						if arg.begins_with("--stand-at=") and controller:
@@ -4486,4 +4578,5 @@ func _take_screenshots(prefix: String) -> void:
 						sh.fuel = 8.0
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
+		print("SHOT %d draws %d prims %d objects %d" % [i + 1, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	get_tree().quit(0)

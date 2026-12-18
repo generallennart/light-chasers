@@ -152,6 +152,10 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		var p = _anchor(s, cam, i, 1.95)
 		if p == null:
 			continue
+		# A gauge under a panel or a notice yields (it cut "BRIDGE BROKEN"
+		# in two); wanted ones stay: you are carrying something for them.
+		if not wants.has(i) and Clarity.under_hud(Rect2(p.x - 46.0, p.y - 12.0, 92.0, 56.0)):
+			continue
 		var y: float = p.y
 		if cut:
 			# Behind a destroyed corridor: no battery or ammo reaches it on foot.
@@ -178,17 +182,111 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			y += 18.0
 		if dmg < 1.0:
 			_health(Vector2(p.x, y), dmg)
+	# Every trouble aboard is findable from the world alone (vision batch 3
+	# C: no chip row, no card): up to three arrows, nearest first, with deck
+	# and direction when it is not on your deck.
+	var troubles := _trouble_arrows(s, cam, pulse, reach) if s.team == me.get("team", -1) else 0
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
 	elif not carrying and holding == "" and action.is_empty():
-		_next_job(s, cam, low_any, pulse, reach)
+		_next_job(s, cam, low_any, pulse, reach, troubles > 0)
 	_key_brackets(s, cam)
+	_room_names(s, cam)
 
 
 ## G's ninth belief: a first-timer on foot sees one useful thing to do from
 ## the screen alone. Empty-handed and idle: one arrow to the most useful
 ## job on board: a fire, a broken system, a battery run, a free station.
-func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
+var _edge_used: Array[Rect2] = []
+
+
+## Tab: the rooms near you by name and state, flat, one line each, at one
+## size. They yield to panels, prompts and each other and are never cut.
+func _room_names(s: Node, cam: Camera3D) -> void:
+	if not Clarity.informed or s.interior == null:
+		return
+	var vs := get_viewport_rect().size
+	for e in s.interior.near_flat:
+		if cam.is_position_behind(e[0]):
+			continue
+		var p := cam.unproject_position(e[0])
+		var lines: PackedStringArray = (e[1] as String).split("\n", false)
+		if lines.is_empty():
+			continue
+		# Name, then what matters now: the state if it has one, else its job.
+		var txt: String = lines[0]
+		# Standing in the room, its prompt row says what to do: name only
+		# (vision: the broken bridge was said three times side by side).
+		if lines.size() > 1 and not (e[3] == "room" and e[4]):
+			txt += "  ·  " + lines[lines.size() - 1]
+		if e[3] == "ladder":
+			txt = txt.to_upper()   # key names in capitals (docs/hud-voice.md)
+		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		if not Rect2(Vector2(8, 24), vs - Vector2(16, 32)).encloses(Rect2(p.x - w / 2.0 - 4.0, p.y - 16.0, w + 8.0, 20.0)):
+			continue
+		_label(p, txt, 14, Color(0.95, 0.97, 1.0) if e[3] == "room" else Color(0.75, 0.85, 1.0), 0)
+
+
+func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) -> int:
+	_edge_used.clear()
+	var here: Vector3 = controller._walk_pos
+	var my_deck: int = Interior.tile_of(here).y
+	var fix := Keybinds.label("fix")
+	var layout: Dictionary = Interior.tiles(s)
+	var quiet: Array = arena.tutorial.step().get("quiet", []) if arena.get("tutorial") != null else []
+	var found := {}   # part index -> [cost, kind, deck]
+	var add := func(i: int, t: Vector3i, kind: String, rank: float) -> void:
+		# Another deck costs a ladder trip; fire before breach before broken
+		# at the same distance.
+		var d: float = Interior.tile_center(t).distance_to(here) + absf(t.y - my_deck) * 12.0 + rank
+		if not found.has(i) or d < found[i][0]:
+			found[i] = [d, kind, t.y]
+	if not "job_fire" in quiet:
+		for t: Vector3i in s.fires:
+			var col: Array = layout.get(t, [])
+			if not col.is_empty() and (reach.is_empty() or reach.has(t)):
+				add.call(col[0], t, "FIRE", 0.0)
+		for t: Vector3i in s.breaches:
+			var col2: Array = layout.get(t, [])
+			if not col2.is_empty() and (reach.is_empty() or reach.has(t)) and not found.has(col2[0]):
+				add.call(col2[0], t, "HULL BREACH", 0.5)
+	if not "job_broken" in quiet:
+		for i in s.types.size():
+			if s.hp[i] > 0.0 or s.ghost[i] or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) in ["hull", "armor"] or not _can_reach(s, i, reach):
+				continue
+			if s.part_gone(i):
+				continue   # destroyed: nothing to fix by hand
+			if not found.has(i):
+				add.call(i, s.cells[i], "BROKEN", 1.0)
+	var order: Array = found.keys()
+	order.sort_custom(func(a, b): return found[a][0] < found[b][0])
+	var r := Interior.deck_range(s)
+	var n := 0
+	for i in order:
+		if n >= 3:
+			break
+		var kind: String = found[i][1]
+		var deck: int = found[i][2]
+		var word := "%s: hold %s" % [kind, fix]
+		if deck != my_deck:
+			word = "%s: deck %d, %s" % [kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
+		var via = null
+		if deck != my_deck:
+			# The arrow shows the way: the nearest ladder going there.
+			var dir := 1 if deck > my_deck else -1
+			var best_d := INF
+			for t: Vector3i in layout:
+				if t.y == my_deck and Interior.has_ladder(s, t, dir):
+					var ld: float = Interior.tile_center(t).distance_to(here)
+					if ld < best_d:
+						best_d = ld
+						via = t
+		_arrow_to(s, cam, i, word, pulse, via, true)
+		n += 1
+	return n
+
+
+func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
 	var layout: Dictionary = Interior.tiles(s)
@@ -198,7 +296,9 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	var pick := -1
 	var word := ""
 	var best_d := INF
-	# 1. Fires.
+	# 1. Fires (2. broken): skipped when the trouble arrows already show them.
+	if troubles_shown:
+		quiet = quiet + ["job_fire", "job_broken"]
 	for t: Vector3i in ({} if "job_fire" in quiet else s.fires):
 		var col: Array = layout.get(t, [])
 		var d := Interior.tile_center(t).distance_to(here)
@@ -378,13 +478,21 @@ func _want_frame(r: Rect2, pulse: float) -> void:
 
 
 ## Bouncing arrow over part i (or at the screen edge toward it).
-func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> void:
+func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false) -> void:
 	var p = _anchor(s, cam, i, 2.6)
+	var wpos: Vector3 = s.global_transform * s.cell_pos(i)
+	if via != null:
+		# Trouble on another deck: point at the ladder that leads there.
+		wpos = s.interior.global_transform * (Interior.tile_center(via) + Vector3(0, 2.6 - Interior.BODY_Y, 0))
+		p = null if cam.is_position_behind(wpos) else cam.unproject_position(wpos)
 	var vs := get_viewport_rect().size
 	# The right column (OUTSIDE inset, status lines) covers the screen edge
 	# there: arrows and their words stay left of it (QA r2).
 	var free := Rect2(Vector2(40, 40), Vector2(vs.x - 40.0 - RIGHT_COLUMN, vs.y - 80.0))
 	var inside := p != null and free.has_point(p)
+	# On screen but under a panel is not on screen: it gets an edge arrow.
+	if inside and via_strict and Clarity.under_hud(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
+		inside = false
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
@@ -395,8 +503,11 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		draw_colored_polygon(pts, WANT)
 		draw_polyline(rim, Color.BLACK, 1.5, true)
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3)
+		# Name tags over seated figures give way to this prompt (vision r3).
+		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
+		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
 	else:
-		var w: Vector3 = s.global_transform * s.cell_pos(i)
+		var w: Vector3 = wpos
 		var sp := cam.unproject_position(w)
 		if cam.is_position_behind(w):
 			sp = vs - sp
@@ -404,6 +515,28 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		var d := (sp - c).normalized()
 		var at := c + d * minf(vs.x, vs.y) * 0.42
 		at.x = minf(at.x, free.end.x - 60.0)
+		# An edge arrow whose word lies under a panel or a key row says
+		# nothing: it steps inward and sideways until arrow and word stand
+		# free, also of the other edge arrows. It keeps its true direction.
+		var lw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var side := d.orthogonal()
+		var done := false
+		for rad: float in [0.42, 0.34, 0.26, 0.18]:
+			for slip: float in [0.0, 70.0, -70.0, 140.0, -140.0]:
+				var a2 := c + d * minf(vs.x, vs.y) * rad + side * slip
+				a2.x = minf(a2.x, free.end.x - 60.0)
+				var lp := a2 - d * 22.0 + Vector2(0, 5)
+				var rr := Rect2(lp.x - lw / 2.0 - 6.0, lp.y - 16.0, lw + 12.0, 22.0).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
+				var bad: bool = Clarity.under_hud(rr) or not Rect2(Vector2.ZERO, vs).encloses(rr)
+				for u: Rect2 in _edge_used:
+					bad = bad or u.intersects(rr)
+				if not bad:
+					at = a2
+					_edge_used.append(rr)
+					done = true
+					break
+			if done:
+				break
 		var o := d.orthogonal()
 		var tri := PackedVector2Array([at + d * 22.0, at + o * 12.0, at - o * 12.0])
 		var trim := tri.duplicate()

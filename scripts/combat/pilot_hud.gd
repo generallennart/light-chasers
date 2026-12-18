@@ -301,7 +301,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false) -> vo
 				if placed:
 					break
 		Clarity.travel_row_rect = back
-	draw_rect(back, Color(0.0, 0.0, 0.0, 0.62 * fa))
+	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
 	if big:
 		Clarity.add_block(back)
 		_row_back = back
@@ -366,6 +366,30 @@ func _wrap2(t: String) -> String:
 	if best < 0:
 		return t
 	return t.left(best).strip_edges() + "\n" + t.substr(best + 1).strip_edges()
+
+
+## Screen box of shield arc a (a cap of radius reach round its generator,
+## half-angle either side of its facing), or null when off screen.
+func _arc_rect(ship: Node, a: int, v: Array):
+	if a < 0 or a >= ship.shield_mods.size():
+		return null
+	var r: float = ship.shield_reach(a)
+	var half := deg_to_rad(ship.shield_half(a))
+	var c: Vector3 = ship.global_transform * ship.cell_pos(ship.shield_mods[a])
+	var dir: Vector3 = (ship.global_basis * ship.arc_dir(a)).normalized()
+	var u := dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
+	var w := dir.cross(u)
+	var pts := [c + dir * r]
+	for k in 8:
+		var ang := TAU * k / 8.0
+		pts.append(c + (dir * cos(half) + (u * cos(ang) + w * sin(ang)) * sin(half)) * r)
+	var out = null
+	for q in pts:
+		var p = _project(v, q)
+		if p == null:
+			continue
+		out = Rect2(p, Vector2.ZERO) if out == null else (out as Rect2).expand(p)
+	return out
 
 
 ## Same test as systems._step_edge, from synced positions (clients too).
@@ -483,6 +507,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			break
 		y -= 30.0
 	var sr = _ship_rect(ship, v) if not v.is_empty() else null
+	# Holding sun heat: the heated shield arc is what the pilot watches
+	# (vision sun-shield r2), so the row keeps off it like off the hull.
+	if sr != null and Clarity.sun_heat_state(ship) > 0:
+		var ar = _arc_rect(ship, int(ship.get("shield_heat_arc")), v)
+		if ar != null:
+			sr = (sr as Rect2).merge(ar)
 	Clarity.own_ship_rect = sr if sr != null else Rect2()
 	if sr != null:
 		y = minf(y, maxf(sr.end.y + 8.0 + 17.0 + 8.0, sr.get_center().y))

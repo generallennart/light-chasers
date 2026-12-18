@@ -120,10 +120,17 @@ func _draw() -> void:
 	if x + tw > limit:
 		fs = 15
 		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if x + tw > limit and room != "":
+		# Still under the card: the room goes (your chip on the ship bar
+		# names it); a title is never cut by a panel.
+		title = title.substr(0, title.length() - room.length() - 5)
+		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
 	var hw := _font.get_string_size("F1 help", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var help_here := x + tw + 16.0 + hw <= limit
-	if help_here:
+	# The ship bar's top line carries the F1 cap: said once.
+	var bar_up: bool = Clarity.bar_h > 0.0
+	if help_here and not bar_up:
 		_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	y += 26.0
 	var stack := x + 190.0 + 168.0 > limit
@@ -131,7 +138,7 @@ func _draw() -> void:
 	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
 	# Not beside the title: after the last bar on its row, never on the AIR
 	# label (tutorial review: "FAIRelp").
-	if not help_here:
+	if not help_here and not bar_up:
 		var hx := x + 182.0 if stack else x + 190.0 + 176.0
 		if hx + hw <= limit:
 			_text(Vector2(hx, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
@@ -143,8 +150,17 @@ func _draw() -> void:
 	var here_t := ShipInterior.tile_of(controller._walk_pos)
 	_room_air = float(ship.air.get(here_t, 100.0)) if info.friendly else 100.0
 	var cx := x
-	for c in _chips(ship):
+	# With the ship bar up, fire / breach / broken are its rows and the
+	# arrows in the world: only what they do not say stays a chip here (your
+	# room's air, hooks). No chips, no empty row.
+	var chips := _chips(ship)
+	var bar0: Control = controller.get("ship_bar")
+	if Clarity.supply_in_bar and bar0 != null and bar0.visible:
+		chips = chips.filter(func(c): return c[0] in ["air", "held", "holding"])
+	for c in chips:
 		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	if chips.is_empty():
+		y -= 30.0
 	# Why the air goes, once per episode: armed again once the room recovers.
 	if _room_air >= 60.0:
 		_air_armed = true
@@ -192,10 +208,19 @@ func _draw_seated() -> void:
 	if ship == null:
 		return
 	var chips := _chips(ship)
+	# The ship bar's rows already say FIRE / BREACH / BROKEN and where, and
+	# its foot line says what to do: only what the bar does not show stays
+	# a chip here (hooks, tractor).
+	var bar: Control = controller.get("ship_bar")
+	var barred: bool = Clarity.supply_in_bar and bar != null and bar.visible
+	if barred:
+		chips = chips.filter(func(c): return c[0] in ["held", "holding"])
 	if chips.is_empty():
 		return
 	var sb: Control = controller.supply_bars
 	var y: float = (sb.position.y if sb and sb.visible else controller.own_panel.position.y - 60.0) - 32.0
+	if barred:
+		y = minf(y, bar.position.y - 34.0)
 	var x := 16.0
 	# Above the globe too when it sits in this corner (vision v15: the HOOKED
 	# chip lay on the globe).
@@ -210,6 +235,8 @@ func _draw_seated() -> void:
 	# the big line instead ("break that part or out-pull the line").
 	if fixable:
 		_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
+		x += 160.0
+	Clarity.add_block(Rect2(global_position + Vector2(12.0, y - 2.0), Vector2(x - 8.0, 30.0)))
 
 
 func _chips(ship: Node) -> Array:
@@ -226,9 +253,9 @@ func _chips(ship: Node) -> Array:
 	if broken > 0:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
 	if _room_air < ShipInterior.AIR_PULSE:
-		chips.append(["air", "LOW AIR %d%%" % roundi(_room_air)])
+		chips.append(["air", ("THIS ROOM: LOW AIR %d%%" % roundi(_room_air)) if _room_air >= 1.0 else "THIS ROOM: NO AIR"])
 	elif ship.oxygen < Hazards.O2_DANGER:
-		chips.append(["air", "LOW AIR"])
+		chips.append(["air", "SHIP AIR LOW"])
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
 	for id in arena.ships:
@@ -283,7 +310,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 			trouble[t.y] = "breach"
 	var card: Control = controller.own_panel
 	var at := p
-	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree()
+	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree() and card.modulate.a > 0.5
 	if beside:
 		var cr := card.get_global_rect()
 		at = Vector2(cr.end.x + 8.0, cr.position.y + 6.0)

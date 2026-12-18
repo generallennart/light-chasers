@@ -805,7 +805,8 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		if st.kind == "hole":
 			# QA r9x: the disc has its own warning and its own death.
 			_tell_ship_once(ship, "disc", "ACCRETION DISC", "Superheated plasma: it gets hotter toward the hole. Climb out of the disc plane or turn back.")
-			_heat(ship, sp[0], dps * dt, frac, "was torn apart in a black hole's accretion disc")
+			# Tidal, not heat: no shield holds the inner disc (variety 12-18).
+			_heat(ship, sp[0], dps * dt, frac, "was torn apart in a black hole's accretion disc", false, HEAT_PARTS, false)
 		else:
 			_heat(ship, sp[0], dps * dt, frac)
 		if frac > harvest_frac:
@@ -928,16 +929,27 @@ func _destroy(ship: Node, why: String, event: String) -> void:
 
 ## Heat from a point: shields facing it soak first, then the parts that face
 ## it burn, and their rooms may catch fire.
-func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned up near a star", overflow := false, parts := HEAT_PARTS) -> void:
+func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned up near a star", overflow := false, parts := HEAT_PARTS, shieldable := true) -> void:
 	var to_ship: Vector3 = ship.global_position - from
-	var face_point: Vector3 = ship.global_position - to_ship.normalized() * ship.radius
-	var arc: int = ship.shield_arc_for(face_point, 0.0) if ship.has_method("shield_arc_for") else -1
+	# G 2026-12-18: shields protect the hull and the people behind them. Look
+	# from a point well outside every bubble toward the ship: the first arc
+	# that faces the heat takes it.
+	var src: Vector3 = ship.global_position - to_ship.normalized() * (ship.radius * 2.0 + 30.0)
+	var arc: int = ship.shield_arc_for(src, 0.0) if shieldable and ship.has_method("shield_arc_for") else -1
 	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
-		var held: float = ship.shield_arc_hp[arc]
-		ship.damage_shield(amount, arc)
-		if not overflow or amount <= held:
-			return
-		amount -= held   # plasma: what the shield cannot hold goes through
+		if overflow:
+			var held: float = ship.shield_arc_hp[arc]
+			ship.damage_shield(amount, arc)
+			if amount <= held:
+				return
+			amount -= held   # plasma: what the shield cannot hold goes through
+		else:
+			# Steady heat drains the arc while it keeps regrowing on its
+			# batteries: it holds where recharge beats the heat. A collapse
+			# reboots it (8 s) and the rest of the tick burns the hull.
+			amount = ship.drain_shield(amount, arc)
+			if amount <= 0.0:
+				return
 	ship.set_meta("last_harm", why)
 	ship.set_meta("heat_t", arena._time)   # economy: died burning = no wreck (sun denial)
 	var hit := _hit_facing(ship, from, parts, amount / parts)

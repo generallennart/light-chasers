@@ -5,7 +5,7 @@ extends Control
 
 const ENEMY := Color("ff5a4f")
 const FRIEND := Color("4fc3f7")
-const TARGET := Color("ffd740")
+const TARGET := Clarity.TARGET
 const PING := Color("ffffff")
 
 var arena: Node
@@ -39,6 +39,8 @@ func _draw() -> void:
 	var me: Dictionary = controller.my()
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
+	if Engine.get_process_frames() - controller.eva_frame <= 2:
+		_draw_eva(cam, font)
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var locked: int = my_ship.target_id if my_ship else 0
@@ -108,23 +110,47 @@ func _draw() -> void:
 	var tgt = arena.ships.get(locked) if my_ship else null
 	if tgt and tgt.alive and tgt_seen:
 		var aim_point: Vector3 = tgt.global_position
-		if my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size():
+		var has_tile: bool = my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size()
+		if has_tile:
 			aim_point = tgt.global_transform * tgt.cell_pos(my_ship.target_module)
-			if not cam.is_position_behind(aim_point):
-				var tp := cam.unproject_position(aim_point)
-				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
-				draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
-				draw_string(font, tp + Vector2(pr + 4, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+		# Lead circle: where to point so a shot meets the tile.
 		var seat: String = me.get("seat", "")
 		var speed := _seat_speed(my_ship, seat)
+		var lead_p := Vector2(-1.0e6, -1.0e6)
 		if speed > 0.0:
 			var dist: float = my_ship.global_position.distance_to(aim_point)
 			var lead: Vector3 = aim_point + (tgt.velocity - my_ship.velocity) * (dist / speed)
 			if not cam.is_position_behind(lead):
-				var lp := cam.unproject_position(lead)
-				draw_arc(lp, 7.0, 0, TAU, 16, TARGET, 2.0)
-				draw_line(lp + Vector2(-11, 0), lp + Vector2(-4, 0), TARGET, 2.0)
-				draw_line(lp + Vector2(11, 0), lp + Vector2(4, 0), TARGET, 2.0)
+				lead_p = cam.unproject_position(lead)
+				draw_arc(lead_p, 7.0, 0, TAU, 16, Color(0, 0, 0, 0.7), 4.5)
+				draw_arc(lead_p, 7.0, 0, TAU, 16, TARGET, 2.0)
+				draw_line(lead_p + Vector2(-11, 0), lead_p + Vector2(-4, 0), TARGET, 2.0)
+				draw_line(lead_p + Vector2(11, 0), lead_p + Vector2(4, 0), TARGET, 2.0)
+		if has_tile and not cam.is_position_behind(aim_point):
+			var tp := cam.unproject_position(aim_point)
+			var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+			# Dark edge first: the white square must read on pale hulls too.
+			draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), Color(0, 0, 0, 0.85), false, 6.0)
+			draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
+			# The name goes beside the marker, never across it (the 3D tile
+			# box grows on screen as the target comes close) and never under
+			# the lead circle: right of the marker, else left, else below.
+			var tn: String = Clarity.part_name(tgt.types[my_ship.target_module]).to_upper()
+			var tw: float = font.get_string_size(tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
+			var off: float = maxf(pr, box_px) + 10.0
+			var at := tp + Vector2(off, 4)
+			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4)]:
+				var cr := Rect2(cand + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
+				# Gun view: the sight sits at screen centre; keep the name off it.
+				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(22.0).has_point(Clarity.gun_sight_at)
+				if not sight and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
+					at = cand
+					break
+			Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28, 28)))
+			Clarity.add_mark(Rect2(at + Vector2(-2, -13), Vector2(tw + 4.0, 17.0)))
+			draw_string_outline(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+			draw_string(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 
 	# Team pings.
 	var now := Time.get_ticks_msec() / 1000.0
@@ -153,7 +179,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	var rect := Rect2(Vector2.ZERO, size).grow(-24)
 	var behind := cam.is_position_behind(world)
 	var p := cam.unproject_position(world)
-	if behind or not rect.has_point(p):
+	# On screen but behind a HUD panel (the ship bar, a card): an arrow at the
+	# panel's edge points to it, like a thing off screen.
+	var covered: bool = not behind and rect.has_point(p) and Clarity.under_hud(Rect2(p - Vector2(4, 4), Vector2(8, 8)))
+	if behind or covered or not rect.has_point(p):
 		# Edge arrow pointing toward it.
 		var center := size / 2.0
 		var dir := (p - center).normalized()
@@ -163,6 +192,15 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			dir = Vector2.DOWN
 		var t := minf(absf((rect.size.x / 2.0) / dir.x) if dir.x != 0.0 else INF, absf((rect.size.y / 2.0) / dir.y) if dir.y != 0.0 else INF)
 		var e := center + dir * t
+		if covered:
+			e = p
+		# An edge arrow hidden under a HUD panel points at nothing (vision
+		# r4: the locked target sat behind the ship bar): it steps in toward
+		# the middle until it is in the clear.
+		for _s in 40:
+			if not Clarity.under_hud(Rect2(e - Vector2(12, 12), Vector2(24, 24))):
+				break
+			e -= dir * 12.0
 		var side := dir.orthogonal() * 7.0
 		var tri := PackedVector2Array([e + dir * 10.0, e + side, e - side])
 		if friendly:
@@ -179,7 +217,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var box := Rect2(lp - Vector2(0, 12), Vector2(w, 15))
 		var free := false
 		for _i in 8:
-			var hit := false
+			var hit := Clarity.under_hud(box)
 			for u in _edge_used:
 				if u.intersects(box):
 					hit = true
@@ -197,6 +235,13 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	# Every mark is drawn twice: a dark under-stroke, then the colour, so it
 	# reads on a white or orange star disc as well as on black space.
 	var dark := Color(0, 0, 0, 0.75 * col.a)
+	if not diamond:
+		# A bracket is four corners round the target or it is not a bracket
+		# (vision r4): it closes in until all four are on screen. A corner
+		# that lies under a HUD panel or text line is drawn faint, so the
+		# words over it stay readable.
+		r = minf(r, minf(minf(p.x, size.x - p.x), minf(p.y, size.y - p.y)) - 6.0)
+		r = maxf(r, 14.0)
 	if diamond:
 		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
 		draw_polyline(dia, dark, 4.5)
@@ -215,15 +260,30 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
-				draw_line(corner, corner - Vector2(cx * k, 0), dark, 4.5 if not locked else 6.0)
-				draw_line(corner, corner - Vector2(0, cy * k), dark, 4.5 if not locked else 6.0)
-				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
-				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
+				var faint: bool = Clarity.under_hud(Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k)))
+				var cdark := Color(dark, dark.a * 0.3) if faint else dark
+				var ccol := Color(col, col.a * 0.3) if faint else col
+				draw_line(corner, corner - Vector2(cx * k, 0), cdark, 4.5 if not locked else 6.0)
+				draw_line(corner, corner - Vector2(0, cy * k), cdark, 4.5 if not locked else 6.0)
+				draw_line(corner, corner - Vector2(cx * k, 0), ccol, 2.0 if not locked else 3.5)
+				draw_line(corner, corner - Vector2(0, cy * k), ccol, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	if locked:
+		# The target window reads this to keep a clear gap to the bracket.
+		Clarity.target_bracket = Rect2(p - Vector2(r, r + 20.0), Vector2(r * 2.0, r * 2.0 + 20.0))
+		Clarity.target_bracket_frame = Engine.get_process_frames()
 	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
-	if not Clarity.under_hud(Rect2(p + Vector2(-r, -r - 19), Vector2(lw, 16))):
-		draw_string_outline(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
-		draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+	# The name sits above the bracket; where a HUD panel or text line is in
+	# the way it goes under the bracket, then inside its top edge. It is
+	# never drawn across other text.
+	# (Under the bracket it steps below the Tab health bar, never across it.)
+	for lp: Vector2 in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + (30 if health >= 0.0 else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -r - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]:
+		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
+		if Clarity.under_hud(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+			continue
+		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
+		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		break
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
 
@@ -236,3 +296,79 @@ func _seat_speed(ship: Node, seat: String) -> float:
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
 			return Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon])
 	return 0.0
+
+
+## Spacewalk (vision: people are most lost there): suit air as a bar under
+## the status lines, and your own nearest hatch marked in the world, with an
+## edge arrow when it is off screen. Pale blue = yours, like the health ramp.
+func _draw_eva(cam: Camera3D, font: Font) -> void:
+	var own := Color("8ccbff")
+	var hud: Control = controller.get("_hud")
+	var top := 100.0
+	if hud != null and hud.visible:
+		top = hud.get_global_rect().end.y + 8.0
+	var frac := clampf(controller.eva_air / Eva.AIR_SECS, 0.0, 1.0)
+	var low: bool = controller.eva_air <= 20.0
+	var bar := Rect2(24.0, top, 220.0, 12.0)
+	var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+	draw_rect(bar.grow(3.0), Color(0.02, 0.03, 0.06, 0.82))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), Color("d55e00").lerp(Color("f0e442"), pulse) if low else own)
+	draw_rect(bar, Color(1, 1, 1, 0.8), false, 1.0)
+	draw_string_outline(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
+	draw_string(font, Vector2(bar.end.x + 10.0, bar.end.y - 1.0), "SUIT AIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0e442") if low else Color.WHITE)
+	Clarity.add_block(bar.grow(4.0).expand(Vector2(bar.end.x + 80.0, bar.end.y)))
+	if controller.eva_home == null:
+		return
+	var w: Vector3 = controller.eva_home
+	var label := "YOUR HATCH  %d m" % roundi(controller.eva_home_d)
+	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var inner := Rect2(Vector2(60, 60), size - Vector2(120, 120))
+	var behind := cam.is_position_behind(w)
+	var p := cam.unproject_position(w)
+	if behind:
+		label += "  ·  behind you"
+		lw = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	if not behind and inner.has_point(p) and not Clarity.under_hud(Rect2(p - Vector2(18, 18), Vector2(36, 36))):
+		# A ring with four ticks: "come in here".
+		var r := 15.0 + 2.0 * pulse
+		draw_arc(p, r, 0.0, TAU, 32, Color(0, 0, 0, 0.8), 5.0)
+		draw_arc(p, r, 0.0, TAU, 32, own, 2.5)
+		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			draw_line(p + d * (r - 7.0), p + d * (r - 2.0), own, 2.5)
+		var lp := p + Vector2(r + 8.0, 5.0)
+		if lp.x + lw > size.x - 8.0 or Clarity.under_hud(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))):
+			lp = p + Vector2(-r - 8.0 - lw, 5.0)
+		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
+		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
+		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
+		return
+	# Off screen (or under a panel): an arrow on a ring round the centre,
+	# stepping inward until arrow and words stand free.
+	var c := size * 0.5
+	var sp := p
+	if behind:
+		sp = size - sp
+	var d := (sp - c).normalized() if sp.distance_to(c) > 1.0 else Vector2.DOWN
+	var at := c + d * minf(size.x, size.y) * 0.4
+	for rad: float in [0.42, 0.34, 0.26, 0.18]:
+		var a2 := c + d * minf(size.x, size.y) * rad
+		var lx := a2.x - lw * 0.5
+		if absf(d.x) > absf(d.y):
+			lx = a2.x - 22.0 - lw if d.x > 0.0 else a2.x + 22.0
+		var lr := Rect2(lx - 4.0, a2.y - (signf(d.y) * 34.0 if absf(d.x) <= absf(d.y) else 0.0) - 10.0, lw + 8.0, 20.0).merge(Rect2(a2 - Vector2(30, 30), Vector2(60, 60)))
+		if not Clarity.under_hud(lr) and Rect2(Vector2.ZERO, size).encloses(lr):
+			at = a2
+			break
+	var o := d.orthogonal()
+	var tri := PackedVector2Array([at + d * 28.0, at + o * 15.0, at - o * 15.0])
+	var rim := tri.duplicate()
+	rim.append(tri[0])
+	draw_polyline(rim, Color(0, 0, 0, 0.9), 5.0)
+	draw_colored_polygon(tri, own)
+	# Words beside the arrow, on the side it does not point to.
+	var tp := Vector2(at.x - lw * 0.5, at.y - signf(d.y) * 34.0 + 5.0)
+	if absf(d.x) > absf(d.y):
+		tp = Vector2(at.x - 22.0 - lw if d.x > 0.0 else at.x + 22.0, at.y + 5.0)
+	draw_string_outline(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
+	draw_string(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
+

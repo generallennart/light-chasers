@@ -34,6 +34,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--trade-panel="):
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
+		if a.begins_with("--yard-shots="):
+			_yard_shots(a.trim_prefix("--yard-shots="))
 
 
 ## Dev: park my ship at the first Exchange, open the trade panel, save a
@@ -57,6 +59,54 @@ func _trade_panel_shot(path: String) -> void:
 	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(path)
 	print("trade panel shot: ", path)
+	get_tree().quit(0)
+
+
+## Dev: open the shipyard on the Wayfarer and save one shot per
+## print-button state: PREFIX_full.png, PREFIX_partial.png, PREFIX_short.png.
+func _yard_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me := _me()
+	var yard = e.yard_of(int(me.get("team", 0))) if not me.is_empty() else null
+	if yard == null:
+		push_warning("yard shots: no yard")
+		get_tree().quit(1)
+		return
+	var design := "Wayfarer"
+	_yard.open()
+	_yard.category = "Allrounder"
+	_yard.selected = design
+	_yard._user_picked = true
+	var cost: Dictionary = e.quote(int(me.team), design).cost
+	var states := {"full": 1.02, "short": 0.0}
+	for f in [1.02, 1.1, 1.25, 1.5, 2.0]:
+		var all := {}
+		for m in cost:
+			all[m] = cost[m] * f
+		e.set_materials(yard, all)
+		if e.quote(int(me.team), design).full:
+			states["full"] = f
+			break
+	for f in [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2]:
+		var part := {}
+		for m in cost:
+			part[m] = cost[m] * f
+		e.set_materials(yard, part)
+		var q: Dictionary = e.quote(int(me.team), design)
+		if q.ok and not q.full:
+			states["partial"] = f
+			break
+	for st in ["full", "partial", "short"]:
+		var f: float = states.get(st, 0.0)
+		var have := {}
+		for m in cost:
+			have[m] = cost[m] * f
+		e.set_materials(yard, have)
+		await get_tree().create_timer(0.8).timeout
+		var path := "%s_%s.png" % [prefix, st]
+		get_viewport().get_texture().get_image().save_png(path)
+		print("yard shot: ", path, " ", e.quote(int(me.team), design))
 	get_tree().quit(0)
 
 
@@ -336,6 +386,10 @@ func _docked_station(s) -> Array:
 ## A world marker: diamond + label + distance on screen; an arrow on a ring
 ## around the crosshair when it is behind you or off screen.
 func _marker(world: Vector3, label: String, dist: float, col: Color, strong := false) -> void:
+	# A map (M) has its own labels: world markers over it were unreadable
+	# text-over-text (tutorial thread, system map at 1280x720).
+	if Clarity.map_open:   # set by galaxy_hud for both maps
+		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return

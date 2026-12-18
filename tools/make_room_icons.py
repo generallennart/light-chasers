@@ -37,10 +37,11 @@ def line(d, pts, w):
     d.line([(x * S, y * S) for x, y in pts], fill=W, width=int(w * S), joint="curve")
 
 
-def glyph(name):
+def glyph(name, ringed=True):
     img = canvas()
     d = ImageDraw.Draw(img)
-    ring(d)
+    if ringed:
+        ring(d)
     if name == "helm":            # steering wheel
         circ(d, .5, .5, .24, fill=None, outline=W, width=int(.06 * S))
         circ(d, .5, .5, .06)
@@ -129,6 +130,124 @@ def glyph(name):
         circ(d, .5, .5, .22, fill=None, outline=W, width=int(.06 * S))
         circ(d, .5, .5, .1, fill=None, outline=W, width=int(.035 * S))
         circ(d, .5, .5, .03)
+    # --- rooms-allin r5: every room type its own symbol (vision) ---
+    elif name == "teleporter":    # figure between thick dashed columns
+        circ(d, .5, .32, .08)
+        poly(d, [(.4, .44), (.6, .44), (.58, .68), (.42, .68)])
+        rect(d, .28, .72, .72, .78, r=.02)
+        for x in (.24, .76):
+            for y in (.26, .48):
+                rect(d, x - .05, y, x + .05, y + .14, r=.01)
+    elif name == "emitter":       # beam emitter: block firing a straight beam
+        rect(d, .24, .38, .44, .62, r=.03)
+        rect(d, .44, .46, .78, .54)
+        for y in (.36, .64):
+            line(d, [(.5, y), (.74, y)], .02)
+    elif name == "prism":         # solid triangle: one thick ray in, two out
+        poly(d, [(.46, .24), (.68, .68), (.24, .68)])
+        line(d, [(.12, .5), (.36, .5)], .07)
+        line(d, [(.6, .46), (.86, .32)], .07)
+        line(d, [(.62, .58), (.86, .7)], .07)
+    elif name == "ward":          # plain hexagon outline (barrier)
+        pts = [(.5 + .27 * math.cos(math.radians(a)), .5 + .27 * math.sin(math.radians(a))) for a in range(30, 390, 60)]
+        hole = [(.5 + .19 * math.cos(math.radians(a)), .5 + .19 * math.sin(math.radians(a))) for a in range(30, 390, 60)]
+        poly(d, pts)
+        poly(d, hole, fill=(0, 0, 0, 0))
+    elif name == "dock":          # docking ring: round, open in the middle
+        circ(d, .5, .5, .2, fill=None, outline=W, width=int(.09 * S))
+        for a in range(45, 360, 90):   # diagonal lugs: never the laser's cardinal ticks
+            r = math.radians(a)
+            rect(d, .5 + .27 * math.cos(r) - .04, .5 + .27 * math.sin(r) - .04, .5 + .27 * math.cos(r) + .04, .5 + .27 * math.sin(r) + .04)
+    elif name == "yard":          # crane hook over a hull outline
+        line(d, [(.3, .2), (.62, .2), (.62, .32)], .04)
+        d.arc([.55 * S, .3 * S, .69 * S, .44 * S], 330, 210, fill=W, width=int(.035 * S))
+        line(d, [(.24, .58), (.66, .58), (.78, .66), (.66, .74), (.24, .74), (.24, .58)], .045)
+    elif name == "drones":        # one drone, front view: body, two arms, an eye
+        d.ellipse([.3 * S, .36 * S, .7 * S, .62 * S], fill=W)
+        circ(d, .5, .49, .06, fill=(0, 0, 0, 0))
+        line(d, [(.34, .58), (.24, .74)], .05)
+        line(d, [(.66, .58), (.76, .74)], .05)
+        rect(d, .46, .26, .54, .36)
+        rect(d, .36, .23, .64, .28, r=.02)
+    elif name == "charge":        # battery with a bolt
+        d.rounded_rectangle([.3 * S, .3 * S, .66 * S, .7 * S], radius=.03 * S, outline=W, width=int(.04 * S))
+        rect(d, .66, .43, .72, .57)
+        poly(d, [(.5, .34), (.4, .52), (.48, .52), (.44, .66), (.56, .46), (.48, .46)])
+    elif name == "ram":           # the blow: a sharp solid prow, impact lines fanning
+        poly(d, [(.16, .3), (.46, .3), (.66, .5), (.46, .7), (.16, .7)])
+        for a in (-55, 0, 55):
+            r = math.radians(a)
+            line(d, [(.72 + .02 * math.cos(r), .5 + .02 * math.sin(r)), (.72 + .16 * math.cos(r), .5 + .16 * math.sin(r))], .055)
+    elif name == "dock_spike":    # long diagonal spike through a small ring
+        line(d, [(.18, .82), (.7, .3)], .07)
+        poly(d, [(.62, .22), (.84, .16), (.78, .38)])
+        circ(d, .42, .58, .12, fill=None, outline=W, width=int(.05 * S))
+    elif name == "collector":     # bucket catching falling rocks
+        poly(d, [(.28, .48), (.72, .48), (.64, .76), (.36, .76)])
+        poly(d, [(.35, .53), (.65, .53), (.6, .71), (.4, .71)], fill=(0, 0, 0, 0))
+        for x, y, r in ((.42, .3, .05), (.58, .24, .045), (.54, .4, .04)):
+            circ(d, x, y, r)
+    elif name == "refinery":      # funnel over a bar
+        poly(d, [(.26, .26), (.74, .26), (.56, .5), (.56, .6), (.44, .6), (.44, .5)])
+        rect(d, .3, .66, .7, .76, r=.02)
+    elif name == "mining":        # a clear drill cone, two grooves, pointing sideways
+        rect(d, .14, .36, .28, .64)
+        poly(d, [(.28, .26), (.28, .74), (.84, .5)])
+        for x in (.38, .52):
+            d.line([(x * S, .3 * S), ((x + .07) * S, .7 * S)], fill=(0, 0, 0, 0), width=int(.035 * S))
+    elif name == "seeder":        # spiral seed
+        pts = [(.5 + (.02 + .012 * t) * math.cos(t * .5), .5 + (.02 + .012 * t) * math.sin(t * .5)) for t in range(0, 22)]
+        line(d, pts, .04)
+        circ(d, .5, .5, .04)
+    elif name == "tractor":       # U magnet with pull lines
+        d.arc([.24 * S, .24 * S, .6 * S, .6 * S], 90, 270, fill=W, width=int(.08 * S))
+        rect(d, .42, .24, .56, .32)
+        rect(d, .42, .52, .56, .6)
+        for y in (.32, .42, .52):
+            line(d, [(.62, y + .02), (.78, y + .02)], .025)
+    elif name == "hook":          # grapple hook on a line
+        line(d, [(.5, .2), (.5, .55)], .04)
+        d.arc([.32 * S, .4 * S, .68 * S, .76 * S], 0, 180, fill=W, width=int(.06 * S))
+        poly(d, [(.3, .58), (.38, .5), (.4, .6)])
+        poly(d, [(.7, .58), (.62, .5), (.6, .6)])
+    elif name == "ion":           # bolt cut out of a filled disc (never a naked bolt)
+        circ(d, .5, .5, .27)
+        poly(d, [(.56, .26), (.38, .54), (.49, .54), (.43, .76), (.64, .46), (.53, .46), (.6, .26)], fill=(0, 0, 0, 0))
+    elif name == "emp":           # broken ring with a fat bolt in the middle
+        d.arc([.22 * S, .22 * S, .78 * S, .78 * S], 40, 320, fill=W, width=int(.07 * S))
+        poly(d, [(.56, .28), (.38, .54), (.49, .54), (.43, .74), (.64, .46), (.53, .46), (.6, .28)])
+    elif name == "stunner":       # 8 thin equal rays round a small dot
+        for a in range(0, 360, 45):
+            r = math.radians(a + 22.5)
+            line(d, [(.5 + .1 * math.cos(r), .5 + .1 * math.sin(r)), (.5 + .27 * math.cos(r), .5 + .27 * math.sin(r))], .03)
+        circ(d, .5, .5, .05)
+    elif name == "aperture":      # iris blades
+        circ(d, .5, .5, .24, fill=None, outline=W, width=int(.04 * S))
+        for a in range(0, 360, 60):
+            r = math.radians(a)
+            line(d, [(.5 + .22 * math.cos(r), .5 + .22 * math.sin(r)), (.5 + .1 * math.cos(r + 1.6), .5 + .1 * math.sin(r + 1.6))], .035)
+    elif name == "firebomb":      # bomb with a flame
+        circ(d, .46, .56, .17)
+        rect(d, .52, .32, .6, .42)
+        poly(d, [(.62, .2), (.7, .3), (.66, .36), (.6, .34), (.6, .28)])
+    elif name == "breachbomb":    # the crack itself: a plate split apart
+        poly(d, [(.22, .26), (.5, .26), (.44, .4), (.52, .5), (.42, .62), (.48, .74), (.22, .74)])
+        poly(d, [(.58, .26), (.78, .26), (.78, .74), (.56, .74), (.5, .62), (.6, .5), (.52, .4)])
+    elif name == "probe":         # probe body with one antenna
+        rect(d, .36, .44, .64, .66, r=.04)
+        line(d, [(.5, .44), (.5, .24)], .03)
+        circ(d, .5, .23, .04)
+        rect(d, .26, .5, .36, .6)
+        rect(d, .64, .5, .74, .6)
+    elif name == "probe2":        # probe with two antennae
+        rect(d, .36, .44, .64, .66, r=.04)
+        line(d, [(.44, .44), (.36, .24)], .03)
+        line(d, [(.56, .44), (.64, .24)], .03)
+        circ(d, .36, .23, .04)
+        circ(d, .64, .23, .04)
+    elif name == "booster":       # one chevron with a flame under it
+        poly(d, [(.26, .26), (.5, .4), (.74, .26), (.74, .36), (.5, .5), (.26, .36)])
+        poly(d, [(.5, .52), (.62, .66), (.58, .8), (.5, .74), (.42, .8), (.38, .66)])
     elif name == "gear":          # generic system
         for a in range(0, 360, 45):
             r = math.radians(a)
@@ -151,6 +270,21 @@ def glyph(name):
         line(d, [(.56, .62), (.72, .58)], .04)
         line(d, [(.38, .5), (.26, .56)], .035)
     return img
+
+
+def bare(name, pad=0.06):
+    """Bar / card size (vision r5): the glyph without its ring, filling the
+    tile (the tile frames it)."""
+    img = glyph(name, ringed=False)
+    box = img.getbbox()
+    g = img.crop(box)
+    side = max(g.size)
+    sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    sq.paste(g, ((side - g.size[0]) // 2, (side - g.size[1]) // 2))
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    inner = int(S * (1 - 2 * pad))
+    out.paste(sq.resize((inner, inner), Image.LANCZOS), (int(S * pad), int(S * pad)))
+    return out
 
 
 def disc():
@@ -184,10 +318,25 @@ def soft(name, noise=0.0, seed=1):
     img.save(os.path.join(OUT, name + ".png"))
 
 
+OLD_ROOMS = ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
+             "o2", "scanner", "control", "extinguisher", "hatch", "cargo", "jump"]
+NEW_R5 = ["teleporter", "emitter", "prism", "ward", "dock", "yard", "drones", "charge", "ram", "dock_spike",
+          "collector", "refinery", "mining", "seeder", "tractor", "hook", "ion", "emp", "stunner", "aperture",
+          "firebomb", "breachbomb", "probe", "probe2", "booster"]
+ALL_ROOMS = OLD_ROOMS + NEW_R5
+
 if __name__ == "__main__":
+    import sys
     os.makedirs(OUT, exist_ok=True)
+    if "--r5" in sys.argv:   # only the r5 symbols (keeps the other icons and textures untouched)
+        for g in NEW_R5:
+            save(glyph(g), "icon_" + g)
+        for g in ALL_ROOMS:
+            save(bare(g), "bare_" + g)
+        print("ok r5")
+        sys.exit(0)
     for g in ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
-              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear", "wrench", "flame", "crack"]:
+              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear"] + NEW_R5 + ["wrench", "flame", "crack"]:
         save(glyph(g), "icon_" + g)
     save(disc(), "disc")
     soft("soft_glow")
