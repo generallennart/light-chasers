@@ -2371,6 +2371,21 @@ func _air_hatch(t: Vector3i) -> MeshInstance3D:
 	return m
 
 
+## Lowest air (%) over a part's tiles, for the ship bar's row word (HUD):
+## < AIR_PULSE (30) = LOW AIR, < 5 = NO AIR, same words as the room chip.
+static func room_air(s: Node, part: int) -> float:
+	var lo := 100.0
+	for c: Vector3i in s.cells_of(part):
+		lo = minf(lo, float(s.air.get(c, 100.0)))
+	return lo
+
+
+static func air_word(a: float) -> String:
+	if a >= AIR_PULSE:
+		return ""
+	return "NO AIR" if a < 5.0 else "LOW AIR"
+
+
 ## Floor badge for a room's air: "" (fine), two, one, or a struck bubble.
 static func air_badge(a: float) -> String:
 	if a >= AIR_PULSE:
