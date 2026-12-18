@@ -371,18 +371,32 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var R: float = Gen.radius_of(sys)
 	var scale := size * 0.5 / (R * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.97))
-	var title := "%s · %s   (system map, M: galaxy map)" % [sys.name, galaxy.type_name(sys_id, team)]
+	# Short title (the econ panel at top left cut its first letter at
+	# 1280x720); the key hint sits in the frame's bottom-right corner.
+	var title := "%s · %s   SYSTEM MAP" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), title, 16, Color(0.85, 0.9, 1.0))
 	var to_map := func(local: Vector3) -> Vector2:
 		return centre + Vector2(local.x, local.z) * scale
-	# Range rings every 5 km.
-	var ring := 5000.0
+	# Range rings at a round step, at most ~6 of them; ONE legend in the
+	# corner instead of a label per ring (a ladder of "5 km ... 135 km" ran
+	# through YOU, the base and the star's HEAT: tutorial thread's still).
+	var step := 5000.0
+	for st_km in [5, 10, 20, 25, 50, 100, 200, 500]:
+		step = st_km * 1000.0
+		if R / step <= 6.0:
+			break
+	var ring := step
 	while ring < R * 1.01:
 		draw_arc(centre, ring * scale, 0, TAU, 64, Color(0.45, 0.6, 1.0, 0.12), 1.0)
-		draw_string(_font, centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.65, 0.9, 0.5))
-		ring += 5000.0
+		ring += step
+	var frame_bl := centre + Vector2(-size * 0.5, size * 0.5)
+	draw_string(_font, frame_bl + Vector2(4, 8), "rings %d km apart" % int(step / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.6, 0.7, 0.95, 0.75))
+	if area.size.x <= 0.0:
+		var hint := "M: galaxy map"
+		var hw := _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(_font, centre + Vector2(size * 0.5 - hw - 4, size * 0.5 + 8), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.6, 0.7, 0.95, 0.75))
 	for d in [["N", Vector2(0, -1)], ["E", Vector2(1, 0)], ["S", Vector2(0, 1)], ["W", Vector2(-1, 0)]]:
 		_text_c(centre + d[1] * (R * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
 	var known: bool = galaxy.is_known(team, sys_id)
