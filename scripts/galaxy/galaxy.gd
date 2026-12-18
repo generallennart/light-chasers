@@ -256,6 +256,19 @@ func outpost_pos(team: int) -> Vector3:
 	return s.offset + s.outposts.get(team, Vector3.ZERO)
 
 
+## The scouting line: names the standout (s.cool) the map hinted at as
+## SOMETHING UNUSUAL (vision 2026-12-18; voice in docs/hud-voice.md).
+static func discovery_line(s: Dictionary) -> String:
+	var tname := str(Gen.TYPES[s.type].name)
+	var line := "Discovered %s: %s" % [s.name, tname]
+	var cool := str(s.get("cool", ""))
+	if cool == "":
+		return line
+	if cool.to_lower() == tname.to_lower():
+		return line   # the type itself is the standout: its name says it
+	return line + " · unusual: " + cool
+
+
 func is_known(team: int, sys: int) -> bool:
 	var k = known.get(team)
 	return k != null and sys < k.size() and k[sys] == 1
@@ -1003,7 +1016,7 @@ func step(delta: float) -> void:
 				survey_data[team] += SURVEY_VISIT
 				changed = true
 				arena.log_event("system_discovered", {"team": team, "system": system(sys).name, "type": system(sys).type})
-				_announce_team(team, "Discovered %s: %s" % [system(sys).name, Gen.TYPES[system(sys).type].name])
+				_announce_team(team, discovery_line(system(sys)))
 			var before: float = surveyed[team][sys]
 			if before < SURVEY_TIME:
 				surveyed[team][sys] = before + delta

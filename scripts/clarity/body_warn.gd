@@ -206,8 +206,22 @@ func _dist(m: float) -> String:
 ## ships and labels past the murk are gone).
 var _in_storm := false
 var _in_heat := false
+## The cloud region your own ship sits in (fight effect line on the plate).
+var _region := ""
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
+
+
+## One line per cloud region's fight effect: the cloud's world label words
+## plus a number where it has one (voice: docs/hud-voice.md,
+## numbers from phenomena.gd: ion 20 shield HP/s, dust thrust 0.6 and grit
+## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
+const REGION_LINES := {
+	"nebula_ion": "ION NEBULA · drains shields",
+	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
+	"ion_storm": "ION STORM · switches parts off",
+	"radiation": "RADIATION · cover your crew with shields",
+}
 
 
 func _fog() -> void:
@@ -233,6 +247,11 @@ func _fog() -> void:
 					continue
 				if ms.global_position.distance_to(sp[0]) < float(st.get("heat", 0.0)):
 					_in_heat = true
+	# Inside a region cloud: its fight effect, from your own ship (the fog
+	# line above is about sight, from the camera).
+	_region = ""
+	if ms and ms.alive and not ms.get("stowed"):
+		_region = _region_at(g, ms.global_position, g.ship_system(ms))
 	# System edge (galaxy-variety's rule): say so on the plate and point home.
 	_edge_name = ""
 	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
@@ -259,6 +278,18 @@ func _fog() -> void:
 				Clarity.fog_kind = "GLOWING NEBULA"
 	if Clarity.fog_kind != "":
 		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
+	# No ship of your own (dead, spectating): the region where the view is.
+	if _region == "" and not (ms and ms.alive):
+		_region = _region_at(g, at, sys)
+
+
+func _region_at(g, pos: Vector3, sys: int) -> String:
+	var rs: Dictionary = g.system(sys)
+	var local: Vector3 = pos - rs.get("offset", Vector3.ZERO)
+	for f in rs.get("features", []):
+		if REGION_LINES.has(str(f.kind)) and CloudShape.inside(f, local - GalaxyGen.feature_pos(f, g.phenomena.clock())):
+			return str(f.kind)
+	return ""
 
 
 ## Past the edge warning: the way back. A ring on the star when it is in
@@ -324,6 +355,8 @@ func _draw_fog() -> void:
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
+	if _region != "":
+		lines.append(str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED))))
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_name != "":
