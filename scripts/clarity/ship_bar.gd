@@ -1319,21 +1319,33 @@ func _draw_tip() -> void:
 	p.y = clampf(p.y, 8.0 - position.y, size.y - sz.y)
 	p.x = minf(p.x, vs.x - position.x - sz.x - 8.0)
 	var y0 := p.y
-	# First choice: a spot that also leaves your own ship and the locked
-	# target uncovered (vision r12); else any spot free of panels.
-	var keep: Array[Rect2] = []
+	# The plate's spot, in vision's order (r12): never cut and never under a
+	# panel; never over the target's bracket or its TARGET line; then, if
+	# possible, not over your own ship. When both cannot be had it covers
+	# your own ship, not the target.
+	var hard: Array[Rect2] = []
+	var soft: Array[Rect2] = []
 	var me: Dictionary = controller.my()
 	if me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.own_ship_rect.size.x > 0.0:
-		keep.append(Clarity.own_ship_rect)
+		soft.append(Clarity.own_ship_rect)
 	if Clarity.bracket_now().size.x > 0.0:
-		keep.append(Clarity.bracket_now())
+		hard.append(Clarity.bracket_now().grow(4.0))
+	if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.target_label_rect.size.x > 0.0:
+		hard.append(Clarity.target_label_rect)
 	var found := false
-	for strict in ([true, false] if not keep.is_empty() else [false]):
+	for pass_i in 3:
+		var keep: Array[Rect2] = []
+		if pass_i <= 1:
+			keep.append_array(hard)
+		if pass_i == 0:
+			keep.append_array(soft)
+		if pass_i > 0 and keep.size() == (hard.size() + soft.size() if pass_i == 1 else -1):
+			continue   # nothing dropped since the last pass
 		p.y = y0
 		while p.y >= 8.0 - position.y:
 			var rr := Rect2(p + position, sz).grow(3.0)
 			var hit := Clarity.under_hud_but(rr, _tip_last)
-			if strict and not hit:
+			if not hit:
 				for k in keep:
 					if k.intersects(rr):
 						hit = true
