@@ -1070,6 +1070,10 @@ func _simple_marks(font: Font) -> void:
 				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 				_label(font, lp, tt, TARGET_COL, 20)
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
+				Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
+				Clarity.target_at = p
+				Clarity.target_frame = Engine.get_process_frames()
+				Clarity.target_text = tt
 			elif s.team != mine.team:
 				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14)
 			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))

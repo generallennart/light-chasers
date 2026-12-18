@@ -49,6 +49,11 @@ var _projectiles: Dictionary = {}   # id -> {pos, vel, weapon, team, owner, life
 var _proj_nodes: Dictionary = {}    # id -> MeshInstance3D (all peers)
 var _rebuild_queue: Array = []      # [{team, design, slot, at}]
 var _time := 0.0
+## Loading cover (LoadingScreen): peers whose cover is off. The host's cover
+## (and the paused match) waits until every connected player is in.
+var _covers_off := {}
+var _joined_at := {}   # peer -> match time it joined (a cover never protects past COVER_MAX)
+const COVER_MAX := 75.0
 var _log_file: FileAccess
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args()
 var _smoke_hits := 0
@@ -81,6 +86,8 @@ func _ready() -> void:
 		ml.arena = self
 		add_child(ml)
 	GameSettings.load_settings()   # camera shake on/off for CameraShake
+	if DisplayServer.get_name() == "headless" or "--no-loading" in OS.get_cmdline_user_args():
+		_report_no_cover.call_deferred()
 	if DisplayServer.get_name() != "headless":
 		# First child on purpose: it sees Esc after every other panel (game_menu.gd).
 		var gm: Node = GameMenu.new()
@@ -720,6 +727,7 @@ func team_count() -> int:
 
 
 func _add_crew(peer: int) -> void:
+	_joined_at[peer] = _time
 	var counts := []
 	counts.resize(team_count())
 	counts.fill(0)
@@ -1147,6 +1155,8 @@ func shoot_crew(target: int) -> void:
 	if (avatar_pos[peer][1] as Vector3).distance_to(avatar_pos[target][1]) > Defs.PISTOL_RANGE:
 		return
 	_pistol_cd[peer] = _time + Defs.PISTOL_COOLDOWN
+	if t.get("covered", false):
+		return   # still under the loading cover: cannot be hurt
 	t.hp -= Defs.PISTOL_DAMAGE
 	log_event("crew_shot", {"by": peer, "target": target, "hp": t.hp})
 	if t.hp <= 0.0:
@@ -1266,7 +1276,7 @@ func crew_impact(s: Node, module: int) -> void:
 		var c = crew[peer]
 		if c.get("walk", 0) != s.ship_id or not avatar_pos.has(peer) or c.get("dead", 0.0) > 0.0:
 			continue
-		if Interior.tile_of(avatar_pos[peer][1]) in cells:
+		if Interior.tile_of(avatar_pos[peer][1]) in cells and not c.get("covered", false):
 			c.hp -= Defs.CREW_IMPACT_DAMAGE
 			if c.hp <= 0.0:
 				log_event("crew_killed", {"by": "impact", "target": peer})
@@ -1297,7 +1307,7 @@ func _hurt_crew_inside(delta: float) -> void:
 		if med and ships[c.walk].team == c.team and c.hp < Defs.CREW_HP:
 			c.hp = minf(Defs.CREW_HP, c.hp + Defs.MEDBAY_HEAL * delta)
 			changed = true
-		if dmg > 0.0:
+		if dmg > 0.0 and not c.get("covered", false):
 			c.hp -= dmg * delta
 			if tutorial and tutorial.safe():
 				c.hp = maxf(c.hp, Defs.CREW_HP * 0.25)   # Flight School: you can't die before the exam
@@ -2180,9 +2190,12 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_time += delta
+	_step_covers()
 	_step_lab_drill(delta)
 	for id in ships:
 		var s = ships[id]
+		if s.has_meta("covered"):
+			continue   # loading in: nobody flies or fires it yet
 		if not _has_human(id) and lab_crew(s) != "empty":
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
@@ -3863,6 +3876,53 @@ func _run_crew_test() -> void:
 		work(own.ship_id, hull, 1.0 / 60.0)
 	if own.hp[hull] <= 10.0:
 		fails.append("repair did nothing")
+	# Loading cover guard (vision): a ship with a crew member still under the
+	# cover takes no hull or shield damage.
+	own.set_meta("covered", true)
+	var hp_before: float = own.hp[hull]
+	own.damage_module(hull, 50.0, 0.0, self)
+	var sh_before: float = own.shield_arc_hp[0] if own.shield_arc_hp.size() > 0 else 0.0
+	own.damage_shield(50.0, 0)
+	own.remove_meta("covered")
+	if own.hp[hull] != hp_before or (own.shield_arc_hp.size() > 0 and own.shield_arc_hp[0] != sh_before):
+		fails.append("a covered ship took damage")
+	# Mixed case: one human aboard covered, one not -> the ship fights as
+	# normal (takes damage) and only the covered body is protected.
+	crew[777] = {"team": own.team, "ship": 0, "seat": "", "walk": own.ship_id, "home": own.ship_id, "hp": Defs.CREW_HP, "dead": 0.0}
+	_covers_off.erase(777)
+	_joined_at[777] = _time
+	_covers_off[1] = true
+	_test_covered = [777]
+	_step_covers()
+	if own.has_meta("covered"):
+		fails.append("a ship with an uncovered human aboard is protected")
+	if not crew[777].get("covered", false):
+		fails.append("the covered body is not marked")
+	var hp2: float = own.hp[hull]
+	var lh = own.last_hit
+	var ht_saved = (own.hit_time as Array).duplicate() if "hit_time" in own else []
+	own.damage_module(hull, 5.0, 0.0, self)
+	if own.hp[hull] == hp2:
+		fails.append("mixed ship took no damage")
+	own.set_module_hp(hull, hp2)
+	own.last_hit = lh   # a test hit must not block the calm-rebuild check below
+	if "hit_time" in own:
+		own.hit_time = ht_saved
+	var save_walk = crew[1].get("walk", 0)
+	var save_ship = crew[1].get("ship", 0)
+	crew[1]["walk"] = 0
+	crew[1]["ship"] = 0
+	var save_home = crew[1].get("home", 0)
+	crew[1]["home"] = 0
+	_step_covers()
+	if not own.has_meta("covered"):
+		fails.append("a ship with only covered humans aboard is not protected")
+	crew[1]["home"] = save_home
+	crew[1]["walk"] = save_walk
+	crew[1]["ship"] = save_ship
+	_test_covered = []
+	crew.erase(777)
+	_step_covers()
 	# Fire and breach in the hull tile: R puts out the fire, then seals the breach.
 	var ht := Vector3i(hc)
 	own.fires = {ht: 1.0}
@@ -4878,3 +4938,88 @@ func _take_screenshots(prefix: String) -> void:
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
 		print("SHOT %d draws %d prims %d objects %d" % [i + 1, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	get_tree().quit(0)
+
+
+@rpc("any_peer", "reliable")
+func _peer_cover_off() -> void:
+	_covers_off[multiplayer.get_remote_sender_id()] = true
+
+
+func peers_ready() -> bool:
+	return covered_peers().is_empty()
+
+
+## Players still under their loading cover (connected, no _peer_cover_off
+## yet, joined less than COVER_MAX s ago).
+var _test_covered := []   # crew test only: peers treated as covered
+
+
+func covered_peers() -> Array:
+	if not _test_covered.is_empty():
+		return _test_covered
+	var out := []
+	for p in multiplayer.get_peers():
+		if not _covers_off.has(p) and _time - float(_joined_at.get(p, _time)) < COVER_MAX:
+			out.append(p)
+	return out
+
+
+func covered_names() -> String:
+	var names := []
+	for p in covered_peers():
+		names.append(str(Net.players.get(p, "player %d" % p)))
+	return ", ".join(names)
+
+
+## Host: a ship whose crew includes a player still under the cover cannot be
+## hit (vision: nobody is ever shot under a cover; the match may start
+## without a slow client only after the cap).
+func _step_covers() -> void:
+	var covered := {}
+	for p in covered_peers():
+		covered[p] = true
+	# Humans aboard each ship (seated or walking inside); a lone joiner who is
+	# not aboard anything yet counts on their home ship.
+	var aboard := {}
+	for p in crew:
+		var c: Dictionary = crew[p]
+		c["covered"] = covered.has(p)
+		var sid := int(c.get("ship", 0))
+		if sid == 0:
+			sid = int(c.get("walk", 0))
+		if sid == 0 and covered.has(p):
+			sid = int(c.get("home", 0))
+		if sid != 0:
+			if not aboard.has(sid):
+				aboard[sid] = []
+			aboard[sid].append(p)
+	for id in ships:
+		var s = ships[id]
+		var on: bool = aboard.has(id) and not covered.is_empty()
+		if on:
+			for p in aboard[id]:
+				if not covered.has(p):
+					on = false
+					break
+		if on:
+			# Protected only while EVERY human aboard is covered (vision): it
+			# cannot be hit, fly or fire, so protection is never an advantage.
+			s.set_meta("covered", true)
+			s.loading_in = true
+			for seat in s.seats():
+				s.inputs[seat] = {}
+		elif s.has_meta("covered"):
+			s.remove_meta("covered")
+			s.loading_in = false
+	# A covered player aboard a fighting ship cannot act from a seat.
+	for p in covered:
+		var c: Dictionary = crew.get(p, {})
+		var sid := int(c.get("ship", 0))
+		if sid != 0 and ships.has(sid) and str(c.get("seat", "")) != "":
+			ships[sid].inputs[c.seat] = {}
+
+
+## A client with no cover (headless, --no-loading) says so at once.
+func _report_no_cover() -> void:
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		_peer_cover_off.rpc_id(1)
