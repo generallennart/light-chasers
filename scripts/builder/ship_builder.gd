@@ -1587,7 +1587,7 @@ func _side_geom() -> Dictionary:
 		z0 = mini(z0, p.z)
 		z1 = maxi(z1, p.z)
 	var rows := span.y - span.x + 1
-	var left := 82.0
+	var left := 150.0
 	var right := 44.0
 	var cw := clampf((_side.size.x - left - right) / float(z1 - z0 + 1), 4.0, 22.0)
 	return {"lo": span.x, "hi": span.y, "z0": z0, "z1": z1, "cw": cw, "left": left, "top": 30.0, "rows": rows}
@@ -1619,7 +1619,7 @@ func _draw_side() -> void:
 		if on:
 			sd.draw_rect(row, Color(OK_COLOR, 0.22))
 			sd.draw_rect(row, Color(OK_COLOR, 1.0), false, 2.5)
-		sd.draw_string(font, Vector2(10, ry + 19), ("+%d" % y) if y > 0 else ("0 crew" if y == 0 else str(y)), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 1.0 if on else 0.75))
+		sd.draw_string(font, Vector2(10, ry + 19), _deck_label(y), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 1.0 if on else 0.75))
 		for z in range(g.z0, g.z1 + 1):
 			var k := Vector2i(y, z)
 			if not col_of.has(k):
@@ -2364,7 +2364,18 @@ func _build_ui() -> void:
 	_about.add_theme_font_size_override("font_size", 12)
 	_about.modulate = Color(1, 1, 1, 0.75)
 	rbox.add_child(_about)
-	rbox.move_child(_about, at_checks + 5)
+	# The numbers change with every part: bars and Command Points right
+	# under the systems; the size note, stats and the prose after them
+	# (vision 2026-12-18: all five bars + CP in view at 1280 x 720).
+	var at := at_checks + 5
+	for k in ["speed", "turn", "shield", "hull", "power"]:
+		rbox.move_child(_bars[k][0].get_parent(), at)
+		at += 1
+	rbox.move_child(_cp_label, at)
+	rbox.move_child(_cp_bar, at + 1)
+	rbox.move_child(_class_note, at + 2)
+	rbox.move_child(_stats, at + 3)
+	rbox.move_child(_about, at + 4)
 
 	# Bottom bar.
 	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -3619,6 +3630,13 @@ func _say_find(t: String) -> void:
 	_say("%s: %s. Click the chip to go there." % [_pname(t), ", ".join(parts)])
 
 
+## Side view row name: what the deck is, never a bare number next to a word.
+static func _deck_label(y: int) -> String:
+	if y == 0:
+		return "DECK 0 · crew deck"
+	return "DECK %s · %s" % [_deck_word(y), "above" if y > 0 else "below"]
+
+
 static func _deck_word(y: int) -> String:
 	return "0" if y == 0 else ("%+d" % y)
 
@@ -3923,7 +3941,7 @@ func _load(n: String) -> void:
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
 	_rebuild()
-	_say("Loaded %s. What it is and does: right, under ON THIS SHIP." % n)
+	_say("Loaded %s." % n)
 
 
 ## The design list shows the new, unsaved ship instead of the last preset
