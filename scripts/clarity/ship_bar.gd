@@ -582,7 +582,7 @@ func _layout() -> void:
 			y += MINI + GAP
 	_foot = _foot_line()
 	if _foot != "":
-		y += 16.0
+		y += 16.0 * _foot.split("\n").size()
 	_base = Vector2(BAR_W, y + PAD - GAP)
 	size = _base * _scale
 	position = Vector2(16.0, vs.y - size.y - 12.0)
@@ -594,13 +594,25 @@ func _layout() -> void:
 func _foot_line() -> String:
 	if _ship.team != controller.my().get("team", -1):
 		return ""
+	var out := PackedStringArray()
+	# Seated with a fire, breach or broken system aboard: the one thing to
+	# do about it (the rows say what and where; QA r10: the old chip row
+	# said it a second time and lay under the target label).
+	var me: Dictionary = controller.my()
+	if me.get("seat", "") != "" and me.get("walk", 0) == 0:
+		var hands := false
+		for g in _sys:
+			if g.fires > 0 or g.breaches > 0 or g.broken > 0:
+				hands = true
+		if hands:
+			out.append(Keybinds.fmt("{man}: stand up and fix"))
 	var low := 0
 	for g in _sys:
 		low = maxi(low, int(g.low))
-	if low == 0:
-		return ""
-	var ready = _ship.get("reactor_store")
-	return "Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""]
+	if low > 0:
+		var ready = _ship.get("reactor_store")
+		out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""])
+	return "\n".join(out)
 
 
 func _hover() -> void:
@@ -722,7 +734,9 @@ func _draw() -> void:
 				_draw_sys(r[0], _sys[r[2]], hot, pulse, foreign)
 	if _foot != "":
 		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
-		_txt(Vector2(PAD, _base.y - PAD - 1.0), _foot, 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
+		var fl := _foot.split("\n")
+		for k in fl.size():
+			_txt(Vector2(PAD, _base.y - PAD - 1.0 - 16.0 * (fl.size() - 1 - k)), fl[k], 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
 	# How to get the cursor, said small while it is away.
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _fake == "":
 		var hint := "HOLD TAB  point at these"

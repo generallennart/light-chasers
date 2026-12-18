@@ -31,6 +31,11 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Seat line: `Ship  GUNNER 1  F leave seat  Z window (or Z gun view)  Tab info  F1 help`
 - Sight: `OUT OF ARC   PILOT: TURN LEFT`, `BLOCKED BY OUR HULL   PILOT: NOSE UP`, `2 OF 3 GUNS BEAR`, `GUNS BROKEN`
 - Volley title: `VOLLEY READY - CLICK TO FIRE` / `CHARGING 82%` / `HOLDING FIRE`
+- Nothing to shoot at (no target, no fight, no other team's ship in fight range): the title is `GUNS READY`, never a call to click.
+- A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
+- An unmanned pilot seat is `NO PILOT`; `EMPTY` is only ever a supply that ran out.
+- Jump charge: `JUMP CHARGING 37%  ·  38 s left`, the reason on its own second line.
+- Seated with fire, breach or a broken system aboard: the ship bar's foot line says `F: stand up and fix` (no chip row repeats the rows).
 
 ## On foot (walk_hud, crew_overlay, interior)
 - `[F] fly the ship (COCKPIT)`, `[F] MAN the GUNNER 1 station`, `[E] open this door`

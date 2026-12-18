@@ -114,7 +114,9 @@ func _draw() -> void:
 				var tp := cam.unproject_position(aim_point)
 				var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
 				draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
-				draw_string(font, tp + Vector2(pr + 4, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+				Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28.0 + 9.0 * Clarity.part_name(tgt.types[my_ship.target_module]).length(), 28.0)))
+				draw_string_outline(font, tp + Vector2(pr + 12, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+				draw_string(font, tp + Vector2(pr + 12, 4), Clarity.part_name(tgt.types[my_ship.target_module]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 		var seat: String = me.get("seat", "")
 		var speed := _seat_speed(my_ship, seat)
 		if speed > 0.0:
@@ -215,15 +217,26 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
+				# A corner that would cut through a HUD panel or text line is
+				# left out (QA r10: bracket strokes ran through the seat line).
+				if Clarity.under_hud(Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k))):
+					continue
 				draw_line(corner, corner - Vector2(cx * k, 0), dark, 4.5 if not locked else 6.0)
 				draw_line(corner, corner - Vector2(0, cy * k), dark, 4.5 if not locked else 6.0)
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
-	if not Clarity.under_hud(Rect2(p + Vector2(-r, -r - 19), Vector2(lw, 16))):
-		draw_string_outline(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
-		draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+	# The name sits above the bracket; where a HUD panel or text line is in
+	# the way it goes under the bracket, then inside its top edge. It is
+	# never drawn across other text.
+	for lp: Vector2 in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + 16), p + Vector2(-r + 6, -r + 18)]:
+		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
+		if Clarity.under_hud(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+			continue
+		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
+		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		break
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
 

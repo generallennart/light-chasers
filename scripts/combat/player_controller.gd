@@ -402,6 +402,14 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
+		if _volley_bar and _volley_bar.visible:
+			# Above the weapon bar and its head word, never across it (QA
+			# r10: "PILOT LOCKED ON ..." covered the bar in the gun seat).
+			_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_volley_label.custom_minimum_size = Vector2(_volley_bar.size.x, 0)
+			_volley_label.size = Vector2(_volley_bar.size.x, 0)
+			_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_volley_label.position = Vector2(_volley_bar.position.x, _volley_bar.position.y - 30.0 - _volley_label.get_combined_minimum_size().y)
 	if _split and _split_on() and Clarity.simple() and _volley_label.text.strip_edges() != "":
 		# Never on your own ship (vision edge r2): the plate is cut to its
 		# text; if it lands on the hull, it goes next to the travel row
@@ -803,6 +811,37 @@ var _broken_seen := {}
 var _broken_ship := 0
 
 
+## Nothing here to shoot at: no locked target, no fight, no other team's
+## ship in fight range. Fire prompts stay quiet then (QA r10: "VOLLEY READY -
+## CLICK TO FIRE" stood there all through a cruise; a line that is not true
+## right now is worse than no line).
+var _quiet_at := -1.0
+var _quiet := false
+func nothing_to_shoot(ship: Node) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _quiet_at < 0.25:
+		return _quiet
+	_quiet_at = now
+	_quiet = true
+	if ship == null:
+		return true
+	var t = arena.ships.get(ship.target_id)
+	if (t and t.alive) or ShipSystems.in_fight(ship, arena):
+		_quiet = false
+		return false
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != ship and o.alive and o.team != ship.team and arena.same_system(ship, o) \
+				and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_RANGE:
+			_quiet = false
+			break
+	return _quiet
+
+
+## Notices that belong to a seat: gone the moment you stand up.
+const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED"]
+
+
 ## Who mans what, when it breaks: one loud line for the whole crew.
 func _station_alerts() -> void:
 	var on: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
@@ -859,6 +898,12 @@ func _process(delta: float) -> void:
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
 		_kc_record(delta)
 	var seat_snd: String = _my().get("seat", "")
+	if seat_snd != _seat_sound and _notice and _notice.text != "":
+		for pre in SEAT_NOTICES:
+			if _notice.text.begins_with(pre):
+				_notice.text = ""
+				_notice.modulate.a = 0.0
+				break
 	if seat_snd != _seat_sound and _camera:
 		if _my().get("walk", 0) != 0 or _seat_sound != "":
 			Sfx.play("man_station", _camera.global_position)
@@ -908,6 +953,13 @@ func _process(delta: float) -> void:
 	# over a star the outline alone was thin (first-timer audit 2).
 	if _hud:
 		_hud.add_theme_stylebox_override("normal", _hud_plate if _hud.text.strip_edges() != "" else _notice_none)
+	# Never across the top-left status lines (seat line, death banner): the
+	# notice steps below them instead (QA r10: "...bac GUN 1 BROKEN").
+	if _hud and _hud.visible and _hud.modulate.a > 0.05 and _hud.text.strip_edges() != "" and _notice.text != "":
+		var hr := _hud.get_global_rect().grow(6.0)
+		var nr := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
+		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
+			_notice.offset_top = hr.end.y + 4.0
 	_notice.add_theme_font_size_override("font_size", nfs)
 	_notice.add_theme_stylebox_override("normal", _notice_plate if plate else _notice_none)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -992,17 +1044,32 @@ func _process(delta: float) -> void:
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
 	# The seat line never lies on the globe (small windows with the ship card
 	# up): the ship bar names your ship and seat as well.
-	_hud.modulate.a = 0.0 if (col_layout and _globe.visible and _globe.get_global_rect().grow(-20.0).intersects(_hud.get_global_rect())) else 1.0
+	_hud.modulate.a = 0.0 if (col_layout and _globe.visible and _globe.size.x > 40.0 and _globe.size.y > 40.0 and _globe.get_global_rect().grow(-20.0).intersects(_hud.get_global_rect())) else 1.0
 	# The tutorial card in the top band: the status text wraps short of it
 	# instead of running under it ("F1 help" was hidden, QA r6).
 	var hc := Clarity.card_rect()
 	if hc.size.x > 0.0 and hc.position.y < _hud.position.y + 40.0 and hc.end.y > _hud.position.y and hc.position.x > _hud.position.x + 120.0:
-		_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_hud.custom_minimum_size.x = hc.position.x - _hud.position.x - 14.0
-		_hud.size.x = _hud.custom_minimum_size.x
-	elif _hud.autowrap_mode != TextServer.AUTOWRAP_OFF:
-		_hud.autowrap_mode = TextServer.AUTOWRAP_OFF
-		_hud.custom_minimum_size.x = 0.0
+		# Wrapped only when a line is really too long; the plate stays cut to
+		# the text (QA r10: an empty dark box hung under the seat line).
+		var lim: float = hc.position.x - _hud.position.x - 14.0
+		var hf: Font = _hud.get_theme_font("font")
+		var hfs: int = _hud.get_theme_font_size("font_size")
+		var hw := 0.0
+		for ln in _hud.text.split("\n"):
+			hw = maxf(hw, hf.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x)
+		if hw + 16.0 > lim:
+			_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_hud.custom_minimum_size.x = lim
+			_hud.size = Vector2(lim, 0.0)
+		elif _hud.autowrap_mode != TextServer.AUTOWRAP_OFF or _hud.custom_minimum_size.x != 0.0:
+			_hud.autowrap_mode = TextServer.AUTOWRAP_OFF
+			_hud.custom_minimum_size.x = 0.0
+			_hud.size = Vector2.ZERO
+	else:
+		# The plate shrinks with the text (a shorter text kept the old width).
+		if _hud.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			_hud.autowrap_mode = TextServer.AUTOWRAP_OFF
+			_hud.custom_minimum_size.x = 0.0
 		_hud.size = Vector2.ZERO
 	_fit_left_column()
 	if _show_help:
@@ -1054,7 +1121,7 @@ func _update_volley_label() -> void:
 		for k in 10:
 			bar += "|" if k < floori(full * 10.0) else "."
 		if full >= 1.0:
-			lines.append("VOLLEY READY  click to fire")
+			lines.append("VOLLEY READY  click to fire" if not nothing_to_shoot(ship) else "GUNS READY")
 		elif first >= 1.0:
 			lines.append("[%s] %d%%   some guns ready" % [bar, roundi(full * 100)])
 		else:
@@ -1080,7 +1147,7 @@ func _update_volley_label() -> void:
 			lines.append(sys_line)
 			extra.append(sys_line)
 		# Gunners see what the pilot is doing: their firing arcs depend on it.
-		if seat != "helm" and ship.helm_mode == "lock":
+		if seat != "helm" and ship.helm_mode == "lock" and ship.helm_manned:   # no pilot, no "PILOT LOCKED ON" (QA r10)
 			var lt = arena.ships.get(ship.target_id)
 			if lt:
 				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
@@ -1951,6 +2018,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_since = now
 		_watch_i = 0
 		_kc_start(now)
+		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
+		# it lay across the death banner (QA r10).
+		if _notice:
+			_notice.text = ""
+			_notice.modulate.a = 0.0
 	var wait: float = me.get("dead", 0.0)
 	var watch: Node = null
 	var label := ""
@@ -1992,7 +2064,7 @@ func _update_dead_view(me: Dictionary) -> void:
 	if ship_lives:
 		var cause: String = str(me.get("cause", ""))
 		head = "YOU DIED" + (("  (" + cause + ")") if cause != "" else "") + "   " + home.display_name() + " flies on"
-		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else how
+		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else ("Back aboard in %d s" if not arena.economy else how)
 	_hud.text = (head + "\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
 	# A big panel (shipyard) over the screen: the header moves below it.
 	# A big panel (shipyard) over the screen: one short line in the strip
@@ -2215,7 +2287,15 @@ func _systems_line(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		if ship.jump_charge > 0.0:
 			# The travel row already says "SPACE cancel the jump".
-			out.append("JUMP CHARGING %d%%%s" % [roundi(ship.jump_charge * 100), ("   " + ship.jump_note) if ship.jump_note != "" else ""])
+			# Two whole lines, never one that wraps mid-thought (QA r10 read
+			# "...slow charge," as cut): how far and how long, then why.
+			var jnote: String = ship.jump_note
+			var left := ""
+			var cut := jnote.rfind(", ")
+			if cut >= 0 and jnote.ends_with("s left"):
+				left = "  ·  " + jnote.substr(cut + 2)
+				jnote = jnote.substr(0, cut)
+			out.append("JUMP CHARGING %d%%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
@@ -2285,7 +2365,7 @@ func _control_line(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		line += " (P to change)"
 	elif not ship.helm_manned:
-		line += "   COCKPIT EMPTY: systems switch off soon unless someone sits"
+		line += "   NO PILOT: systems switch off soon unless someone sits"
 	var off: String = ship.offline_summary()
 	if off != "":
 		line += "   " + ship.offline_note()
@@ -2465,7 +2545,7 @@ func spot_name() -> String:
 
 func _pilot_toggle_lock() -> void:
 	var ship = arena.ships.get(_my().get("ship", 0))
-	if ship == null:
+	if ship == null or _my().get("walk", 0) != 0:
 		return
 	if pilot_locked():
 		_lock_on = false
