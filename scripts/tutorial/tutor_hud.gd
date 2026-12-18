@@ -560,9 +560,10 @@ func _draw_marker() -> void:
 			var lp := s + Vector2(-tw * 0.5, r + 26.0)
 			_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(0, 0, 0, 0.85))
 			_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
-		var dist := cam.global_position.distance_to(p)
+		# Same number as TARGET and HOLDING: from your ship, not the camera.
+		var dist := Clarity.range_to(p, cam)
 		if dist > 60.0:
-			var dt := "%d m" % int(dist)
+			var dt := "%d m" % roundi(dist)
 			var f2 := get_theme_default_font()
 			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 			_marker.draw_string_outline(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
