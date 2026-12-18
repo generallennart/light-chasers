@@ -262,7 +262,7 @@ static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 		# Vision: the room's own symbol stays (dimmed) so the crew still
 		# reads WHICH room is burning; the state mark sits over its lower
 		# corner, louder.
-		var ident := mark_color(icon.type, top)
+		var ident: Color = mk.get_meta("ink") if mk.has_meta("ink") else mark_color(icon.type, top)
 		mk.modulate = Color(ident.r, ident.g, ident.b, 0.4) if trouble else ident
 		var st := _state_sprite(mk)
 		st.visible = trouble
@@ -865,7 +865,7 @@ const ROOM_KIT := {
 	"stunner": [Color(1.0, 0.6, 0.9), "stun_coil", "breech", "gun_laser", ""],
 	"aperture": [Color(1.0, 0.88, 0.65), "lens_wall", "breech", "gun_laser", ""],
 	"firebomb": [Color(1.0, 0.5, 0.22), "bomb_cradle", "breech", "rocket_rack", ""],
-	"breachbomb": [Color(0.7, 0.82, 0.95), "bomb_cradle", "breech", "rocket_rack", ""],
+	"breachbomb": [Color(0.7, 0.82, 0.95), "clamp", "breech", "rocket_rack", ""],
 	"probe": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
 	"probe2": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
 	"control": [Color(0.45, 0.78, 1.0), "cabinet", "", "holo_table", ""],
@@ -1259,7 +1259,8 @@ static func _wall_unit(b: Dictionary, pos: Vector3, wall: Vector2i) -> void:
 		_wall_mat = _mat_flat(Color(0.46, 0.48, 0.52), 0.55)
 		_plate_mat = _mat_flat(Color(0.3, 0.31, 0.34), 0.8)
 	if wall == Vector2i.ZERO:
-		_box(b, pos + Vector3(0, 0.015, 0), Vector3(0.98, 0.03, 0.98), _plate_mat)
+		# Open-floor spots stay bare deck (vision r6: the flat grey plate
+		# read as a missing texture next to the symbol).
 		return
 	var out := Vector3(wall.x, 0, wall.y)
 	if RoomModels.has("cabinet"):
@@ -1660,8 +1661,12 @@ static func _hero_gun(b: Dictionary, span: Vector2, f: String) -> void:
 	# Cannon = shells and a breech, laser family = lens and coolant (vision r3).
 	var big := "gun_cannon" if f in ["cannon", "pd"] else ("" if f in ["rocket", "firebomb", "breachbomb", "mining"] else "gun_laser")
 	if big != "" and RoomModels.has(big) and minf(span.x, span.y) >= 1.5:
-		var k := clampf(minf(span.x, span.y) / 2.0, 0.75, 1.3)
-		_model(b, big, b.acc, b.acc, Vector3.ZERO, float(b.get("wall_yaw", 0.0)), k).set_meta("solid", true)
+		# Vision r6: a bit smaller and pushed toward the hull it fires
+		# through, so the painted floor symbol shows beside it.
+		var k := clampf(minf(span.x, span.y) / 2.0, 0.75, 1.3) * 0.82
+		var wy := float(b.get("wall_yaw", 0.0))
+		var toward := Vector3(-sin(wy), 0, -cos(wy)) * minf(span.x, span.y) * 0.3
+		_model(b, big, b.acc, b.acc, toward, wy, k).set_meta("solid", true)
 		return
 	if f in ["rocket", "firebomb", "breachbomb"]:
 		# A rack of upright launch tubes, open at the top, hazard-striped.

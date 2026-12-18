@@ -808,13 +808,9 @@ func _ready() -> void:
 		root.add_child(fl)
 		fl.add_to_group("interior_floor")
 		# Corridor guide strip so corridors read as corridors.
+		# Walk lines are drawn by _walk_lines along door-to-door routes
+		# (vision r6: a line on every cell row reads as a car park).
 		var stripe_mi: MeshInstance3D = null
-		if not room:
-			var stripe := StandardMaterial3D.new()
-			stripe.albedo_color = Color(0.9, 0.75, 0.2)
-			stripe.emission_enabled = true
-			stripe.emission = Color(0.9, 0.75, 0.2) * 0.5
-			stripe_mi = _box(c + Vector3(0, 0.005, 0), Vector3(0.08, 0.02, TILE * 0.9), stripe, root)
 		var light := OmniLight3D.new()
 		light.position = c + Vector3(0, WALL_H - 0.2, 0)
 		light.omni_range = TILE * 1.7
@@ -874,6 +870,7 @@ func _ready() -> void:
 	RoomLook.scuff_flush()
 
 
+
 ## Wear at a door (vision r2): a scuffed path from the doorway into each
 ## side's tile middle, and the room's name stencilled on the floor beside
 ## the door, inside the room. Paths are batched (RoomLook.scuff_flush).
@@ -913,6 +910,7 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 ## with arrows naming the first room down each branch. Walk lines stay.
 func _dress_corridors(list: Array) -> void:
 	var layout := tiles(ship)
+	_walk_lines(list, layout)
 	var hue := Clarity.glow(ship.team).darkened(0.35)
 	var marked := []
 	for e in list:
@@ -936,6 +934,118 @@ func _dress_corridors(list: Array) -> void:
 			_junction_marks(t, c, open, root, layout)
 
 
+## Walk lines: per corridor area, one network that joins every doorway and
+## ladder by shared lanes (greedy Steiner tree); only its edges get the
+## yellow line, so wide corridor fields show routes, not rows.
+func _walk_lines(list: Array, layout: Dictionary) -> void:
+	var corr := {}
+	for e in list:
+		corr[e[0]] = e
+	var by_deck := {}
+	for t: Vector3i in corr:
+		var entry := has_ladder(ship, t, 1) or has_ladder(ship, t, -1)
+		for d: Vector3i in FLAT:
+			var n := t + d
+			if layout.has(n) and not corr.has(n) and walkable(ship, n) and connected(ship, t, n):
+				entry = true
+		if entry:
+			if not by_deck.has(t.y):
+				by_deck[t.y] = []
+			by_deck[t.y].append(t)
+	var edges := []
+	var seen := {}
+	for y in by_deck:
+		var entries: Array = by_deck[y]
+		entries.sort()
+		# Root each area's tree at a ladder if there is one (the spine runs
+		# from the ladder to the doors).
+		for k in entries.size():
+			var lt: Vector3i = entries[k]
+			if has_ladder(ship, lt, 1) or has_ladder(ship, lt, -1):
+				entries.remove_at(k)
+				entries.push_front(lt)
+				break
+		for start: Vector3i in entries:
+			if seen.has(start):
+				continue
+			# Greedy Steiner tree (vision r6 "car park"): grow one network
+			# from the start, each time adding the shortest path from the
+			# network to the nearest door not yet reached, so lines share
+			# lanes instead of fanning out in parallel.
+			var tree := {start: true}
+			var area := {start: true}
+			var used := {}
+			while true:
+				var parent := {}
+				var q: Array = tree.keys()
+				for t0: Vector3i in q:
+					parent[t0] = t0
+				var qi := 0
+				var goal := Vector3i(0, -999, 0)
+				while qi < q.size():
+					var t: Vector3i = q[qi]
+					qi += 1
+					if not tree.has(t) and entries.has(t):
+						goal = t
+						break
+					for d: Vector3i in FLAT:
+						var n := t + d
+						if corr.has(n) and not parent.has(n) and connected(ship, t, n):
+							parent[n] = t
+							q.append(n)
+				for t1: Vector3i in parent:
+					area[t1] = true
+				if goal.y == -999:
+					break
+				var t2 := goal
+				while not tree.has(t2):
+					tree[t2] = true
+					var p2: Vector3i = parent[t2]
+					edges.append([t2, p2])
+					used[t2] = true
+					t2 = p2
+			for t: Vector3i in area:
+				seen[t] = true
+			# A lone doorway area with no second entry: a stub line at the door.
+			if used.is_empty():
+				edges.append([start, start])
+	if edges.is_empty():
+		return
+	var col := Color(0.9, 0.75, 0.2)
+	var tools := {}   # deck root -> SurfaceTool (lines hide with their deck)
+	for ed in edges:
+		var a: Vector3i = ed[0]
+		var b: Vector3i = ed[1]
+		var root: Node3D = corr[a][2]
+		if not tools.has(root):
+			var st0 := SurfaceTool.new()
+			st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+			tools[root] = st0
+		var st: SurfaceTool = tools[root]
+		var pa: Vector3 = corr[a][1] + Vector3(0, 0.016, 0)
+		var pb: Vector3 = corr[b][1] + Vector3(0, 0.016, 0)
+		var dir := pb - pa
+		if dir.length() < 0.01:
+			dir = Vector3(0, 0, TILE * 0.45)
+			pa -= dir * 0.5
+			pb = pa + dir
+		var mid := (pa + pb) * 0.5
+		var along := dir * 0.5 + dir.normalized() * 0.04
+		var side := Vector3(-dir.z, 0, dir.x).normalized() * 0.04
+		RoomLook._box_tris(st, mid, along, Vector3(0, 0.004, 0), side, col)
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.emission_enabled = true
+	m.emission = col * 0.5
+	for root: Node3D in tools:
+		var mi := MeshInstance3D.new()
+		mi.name = "WalkLines"
+		mi.mesh = (tools[root] as SurfaceTool).commit()
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+
+
 func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 	for m: Vector3i in marked:
 		if m.y == t.y and absi(m.x - t.x) + absi(m.z - t.z) < 4:
@@ -945,7 +1055,7 @@ func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 
 func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
 	var ink := Color(0.08, 0.08, 0.1, 0.55)
-	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), 0.0, 34, ink, root)
+	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), Vector3(1, 0, 0), 34, ink, root)
 	for d: Vector3i in open:
 		# Walk the branch to the first room tile; name it.
 		var p := t + d
@@ -964,11 +1074,14 @@ func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout:
 		if name == "":
 			continue
 		var dv := Vector3(d.x, 0, d.z)
-		var yaw := atan2(-dv.x, -dv.z)
-		_stencil("> " + name, c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), yaw + PI / 2.0, 24, ink, root)
+		# Text always reads from the camera (left to right, or bottom to top
+		# along z); the chevron points down the branch.
+		var right := Vector3(1, 0, 0) if d.x != 0 else Vector3(0, 0, -1)
+		var fwd: bool = dv.dot(right) > 0.0
+		_stencil(("> " + name) if fwd else (name + " <"), c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), right, 24, ink, root)
 
 
-func _stencil(text: String, pos: Vector3, yaw: float, size: int, ink: Color, root: Node3D) -> void:
+func _stencil(text: String, pos: Vector3, right: Vector3, size: int, ink: Color, root: Node3D) -> void:
 	var lab := Label3D.new()
 	lab.text = text
 	lab.font_size = size
@@ -977,8 +1090,8 @@ func _stencil(text: String, pos: Vector3, yaw: float, size: int, ink: Color, roo
 	lab.modulate = ink
 	lab.double_sided = true
 	lab.shaded = false
-	lab.position = pos
-	lab.rotation = Vector3(PI / 2.0, yaw, 0)
+	# Flat on the floor, facing up, readable from the high camera.
+	lab.transform = Transform3D(Basis(right, Vector3.UP.cross(right), Vector3.UP), pos)
 	lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(lab)
 
@@ -1345,8 +1458,14 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 	pos = Vector3.ZERO
 	root = holder
 	if up:
-		# Dark backing plate on the wall: the ladder reads as mounted.
-		_box(pos + Vector3(0, h / 2.0, 0.1), Vector3(0.74, h, 0.03), dark, root)
+		# Dark backing plate on the wall: the ladder reads as mounted. Not
+		# when it stands free in a corridor field (vision r6: from behind it
+		# was a tall black slab).
+		var back := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
+		var behind := tile_of(label_pos + back * (TILE * 0.5) + Vector3(0, BODY_Y, 0))
+		var here := tile_of(label_pos + Vector3(0, BODY_Y, 0))
+		if behind == here or not walkable(ship, behind) or not connected(ship, here, behind):
+			_box(pos + Vector3(0, h / 2.0, 0.1), Vector3(0.74, h, 0.03), dark, root)
 		for side in [-0.28, 0.28]:
 			_box(pos + Vector3(side, h / 2.0, 0), Vector3(0.06, h, 0.08), steel, root)
 		for k in 4:
@@ -1469,13 +1588,17 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
 	var fam := Defs.family(type)
-	if fam in ["thruster", "helm", "bridge", "command", "clone", "control"] or mini(foot.x, foot.y) <= 1:
+	if fam in ["thruster", "helm", "bridge", "command", "clone", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1:
 		var top := _top_of_biggest(node)
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
 			m2.position = top.pos + Vector3(0, 0.02, 0)
 			m2.set_meta("on_top", true)
-			m2.modulate = RoomArt.mark_color(type, true)   # light ink on the dark machine
+			# Light ink on the dark machines; dark ink on the pale gun heroes.
+			m2.modulate = RoomArt.mark_color(type, true)
+			if fam in ["cannon", "pd", "laser", "beam"]:
+				m2.set_meta("ink", Color(0.1, 0.11, 0.13, 0.9))
+				m2.modulate = m2.get_meta("ink")
 			root.add_child(m2)
 			icon["mark2"] = m2
 	icon.root.visible = false   # speaks only when the room is in trouble
@@ -1773,7 +1896,11 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam := get_viewport().get_camera_3d()
+	for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
+		print("CAM ", c0.get_path(), " ", c0.current, " ", c0.global_position, " ", c0.get_viewport())
+		if c0.current and c0.get_viewport() == get_tree().root:
+			cam = c0 if is_inside_tree() else null
 	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
 		var sp := cam.unproject_position(tag.global_position)
 		var w := 14.0 * who.length() + 10.0
@@ -2166,7 +2293,11 @@ var _badges: Array = []
 
 
 func _fade_badges() -> void:
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam := get_viewport().get_camera_3d()
+	for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
+		print("CAM ", c0.get_path(), " ", c0.current, " ", c0.global_position, " ", c0.get_viewport())
+		if c0.current and c0.get_viewport() == get_tree().root:
+			cam = c0 if is_inside_tree() else null
 	if cam == null:
 		return
 	for k in range(_badges.size() - 1, -1, -1):
