@@ -43,6 +43,9 @@ var _games: Dictionary = {}
 
 
 func _ready() -> void:
+	if DisplayServer.get_name() != "headless":
+		get_tree().root.size_changed.connect(_fit_ui)
+		_fit_ui()
 	player_name = _default_name()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -246,3 +249,24 @@ func _default_name() -> String:
 		if v != "":
 			return v.left(24)
 	return "Pilot"
+
+
+## Big screens (G 2026-12-18: responsive): every HUD and menu is laid out for
+## a 900-line window, so on taller windows the whole 2D layer scales up to
+## match (1080p = 1.2x, 1440p = 1.6x) and text stays the same share of the
+## screen. Smaller windows keep real pixels (panels shrink themselves there).
+## The 3D view always renders at the window's own resolution.
+static var ui_scale := 1.0
+
+
+func _fit_ui() -> void:
+	var root := get_tree().root
+	var sz := Vector2(root.size)
+	var k := clampf(minf(sz.y / 900.0, sz.x / 1280.0), 1.0, 4.0)
+	k = snappedf(k, 0.05)
+	ui_scale = k
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	root.content_scale_size = Vector2i.ZERO
+	if not is_equal_approx(root.content_scale_factor, k):
+		root.content_scale_factor = k

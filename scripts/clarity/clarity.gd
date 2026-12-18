@@ -220,6 +220,30 @@ static var modal_rect := Rect2()
 static var card_windows: Array[Rect2] = []
 
 
+## Height the ship bar (clarity/ship_bar.gd) holds at the bottom-left this
+## frame; the ship card and everything stacked on it sit above.
+static var bar_h := 0.0
+## What the player points at on the ship bar: the ship card marks it, and the
+## 3D rooms may too. Valid while pointed() is true.
+static var point_ship := 0
+static var point_parts: Array = []
+static var point_tiles: Array = []
+static var point_crew := false
+static var point_frame := -10
+
+
+static func point_at(ship_id: int, parts: Array, tiles: Array, is_crew: bool) -> void:
+	point_ship = ship_id
+	point_parts = parts
+	point_tiles = tiles
+	point_crew = is_crew
+	point_frame = Engine.get_process_frames()
+
+
+static func pointed(ship_id: int) -> bool:
+	return point_ship == ship_id and Engine.get_process_frames() - point_frame <= 2
+
+
 static func card_rect() -> Rect2:
 	return top_card if Engine.get_process_frames() - top_card_frame <= 2 else Rect2()
 
