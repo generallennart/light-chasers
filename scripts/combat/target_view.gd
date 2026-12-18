@@ -21,7 +21,7 @@ var low := false
 func _ready() -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.02, 0.03, 0.06, 0.85)
-	style.border_color = Color("ffd740")
+	style.border_color = Clarity.TARGET
 	style.set_border_width_all(2)
 	style.set_content_margin_all(6)
 	add_theme_stylebox_override("panel", style)
@@ -29,7 +29,7 @@ func _ready() -> void:
 	add_child(box)
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", 16)
-	_title.add_theme_color_override("font_color", Color("ffd740"))
+	_title.add_theme_color_override("font_color", Clarity.TARGET)
 	box.add_child(_title)
 	var holder := SubViewportContainer.new()
 	holder.stretch = true

@@ -171,7 +171,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
-	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
+	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
 	if not show_target and _ship.team != controller.my().get("team", -1):
 		title = "ENEMY SHIP  " + _ship.display_name()   # boarding: never "your ship"
@@ -304,8 +304,9 @@ func _draw() -> void:
 	if show_target and mine and mine.target_id == _ship.ship_id and mine.target_module >= 0 and mine.target_module < _ship.cells.size():
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
 		var r := _part_rect(mine.target_module).grow(3.0 + 2.0 * pulse)
-		draw_rect(r, Color(1.0, 0.85, 0.1, 0.35 + 0.3 * pulse))
-		draw_rect(r, Color(1.0, 0.85, 0.1), false, 3.5)
+		draw_rect(r, Color(Clarity.TARGET, 0.3 + 0.25 * pulse))
+		draw_rect(r.grow(1.5), Color(0, 0, 0, 0.9), false, 5.0)
+		draw_rect(r, Clarity.TARGET, false, 3.0)
 		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % Clarity.part_name(_ship.types[mine.target_module]).to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))

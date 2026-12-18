@@ -5,7 +5,7 @@ extends Control
 
 const ENEMY := Color("ff5a4f")
 const FRIEND := Color("4fc3f7")
-const TARGET := Color("ffd740")
+const TARGET := Clarity.TARGET
 const PING := Color("ffffff")
 
 var arena: Node
@@ -129,6 +129,8 @@ func _draw() -> void:
 		if has_tile and not cam.is_position_behind(aim_point):
 			var tp := cam.unproject_position(aim_point)
 			var pr := 9.0 + 3.0 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+			# Dark edge first: the white square must read on pale hulls too.
+			draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), Color(0, 0, 0, 0.85), false, 6.0)
 			draw_rect(Rect2(tp - Vector2(pr, pr), Vector2(pr, pr) * 2.0), TARGET, false, 3.0)
 			# The name goes beside the marker, never across it (the 3D tile
 			# box grows on screen as the target comes close) and never under

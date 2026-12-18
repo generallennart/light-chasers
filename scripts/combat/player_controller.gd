@@ -330,7 +330,7 @@ func _ready() -> void:
 	_tile_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_tile_mat.no_depth_test = true
 	_tile_mat.render_priority = 5
-	_tile_mat.albedo_color = Color(1.0, 0.85, 0.1, 0.5)
+	_tile_mat.albedo_color = Color(Clarity.TARGET, 0.55)
 	_tile_box.material_override = _tile_mat
 	_tile_box.visible = false
 	add_child(_tile_box)

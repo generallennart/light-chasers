@@ -118,6 +118,11 @@ const SPEED_NAMES := ["normal", "slower", "fast (v0.5 speeds)"]
 ## they also hold for red-green colour blindness without looking "special".
 const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b7280")]
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
+## Everything that marks YOUR TARGET: bracket, name, window frame, declared
+## tile, lock ring. Warm white with a dark edge, in every match (vision 18
+## Dec: gold was team yellow's glow and the health ramp's "damaged"; one
+## meaning per colour). Same family as your own shots.
+const TARGET := Color("fffbe8")
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
