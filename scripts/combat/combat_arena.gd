@@ -1320,7 +1320,8 @@ func eva_start(peer: int, pos: Vector3, vel: Vector3, from: Node = null) -> void
 	var sys := -1
 	if galaxy:
 		sys = galaxy.ship_system(from) if from != null else galaxy.system_of(pos)
-	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team, "sys": sys}
+	evas[peer] = {"pos": pos, "vel": vel, "want": Vector3.ZERO, "air": Eva.AIR_SECS, "team": c.team, "sys": sys,
+		"from": from.ship_id if from != null and from.team == c.team else 0}
 	log_event("eva_out", {"peer": peer})
 	_sync_crew.rpc(crew)
 
@@ -2163,6 +2164,11 @@ func _physics_process(delta: float) -> void:
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
+				elif seat == "helm" and crew_outside(id) and not _has_human(id):
+					# Vision 18 Dec (provisional, for G): while any of the ship's
+					# own crew is out on a spacewalk, bots never fly it away;
+					# the helm brakes to a stop and holds. Other seats work on.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
@@ -2347,6 +2353,15 @@ func _collide_rocks(s: Node) -> void:
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false)
 					log_event("rock_impact", {"ship": s.display_name(), "team": s.team, "speed": snappedf(into, 0.1)})
+
+
+## A human of this ship is outside on a spacewalk (left through its hatch
+## or was blown out of it), and still out there.
+func crew_outside(ship_id: int) -> bool:
+	for p in evas:
+		if int(evas[p].get("from", 0)) == ship_id and crew.has(p) and bool(crew[p].get("eva", false)):
+			return true
+	return false
 
 
 func _has_human(ship_id: int) -> bool:
@@ -3673,6 +3688,49 @@ func _crew_test_walls(own: Node, fails: Array) -> void:
 			fails.append("%s: auto doors leave %s unreachable" % [design_name, d.cells[lost[0]][0]])
 
 
+func _crew_test_light(own: Node, fails: Array) -> void:
+	var inn = own.get("interior")
+	if inn == null or not is_instance_valid(inn):
+		fails.append("light guard: own ship has no interior")
+		return
+	for fn in ["_ship_mood", "room_off", "_update_emergency", "_alert_lamp"]:
+		if not inn.has_method(fn):
+			fails.append("ship-state light is gone (Interior.%s missing)" % fn)
+			return
+	var was_alert: bool = Interior.DEV_ALERT
+	Interior.DEV_ALERT = true
+	inn._alert_check = 0.0
+	var mood := 1.0
+	for k in 80:
+		mood = inn._ship_mood(5000.0 + k * 0.05, 0.05)
+	if mood > 0.85:
+		fails.append("light guard: alert does not dim the lamps (%.2f)" % mood)
+	Interior.DEV_ALERT = was_alert
+	inn._alert_check = 0.0
+	for k in 80:
+		mood = inn._ship_mood(6000.0 + k * 0.05, 0.05)
+	var calm: float = mood
+	var hi: int = 0
+	var keep: float = float(own.hit_time[hi])
+	own.hit_time[hi] = 6004.0 + 1000.0
+	var dipped := calm
+	for k in 6:
+		dipped = minf(dipped, inn._ship_mood(7004.0 + k * 0.05, 0.05))
+	own.hit_time[hi] = keep
+	if dipped > calm - 0.05:
+		fails.append("light guard: a hit does not dip the lamps (%.2f -> %.2f)" % [calm, dipped])
+	var part := -1
+	for i in own.types.size():
+		if own.hp[i] > 0.0 and own.is_online(i):
+			part = i
+			break
+	if part >= 0:
+		inn.dev_off[part] = true
+		if not inn.room_off(part):
+			fails.append("light guard: an unpowered room does not go dark")
+		inn.dev_off.erase(part)
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
@@ -3684,6 +3742,9 @@ func _run_crew_test() -> void:
 		if ships[id].team != own.team:
 			enemy = ships[id]
 			break
+	# Ship-state light (vision passed 18 Dec; once lost in a merge): the
+	# fight dims the lamps, a hit dips them, an unpowered room goes dark.
+	_crew_test_light(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
