@@ -2035,7 +2035,7 @@ static func belt(f: Dictionary, seed := 0) -> Node3D:
 	n.add_child(gi)
 	if not spray.is_empty():
 		# Fixed-pixel points (always >= 2-3 px from the gate, no far dimming).
-		n.add_child(_far_points("BeltSpray", spray, Color(1.0, 0.86, 0.68), 2.5))
+		n.add_child(_far_points("BeltSpray", spray, Color(0.84, 0.74, 0.60), 4.0))
 	# Up close: real lit rocks round the camera (vision r5: beside or in the
 	# band you must see you are at a belt).
 	n.add_child(BeltRocks.make(f, seed, n))
@@ -2079,26 +2079,28 @@ static func _belt_shards(shards: Array, seed: int) -> Node3D:
 		root.add_child(mi)
 		marks.append(sh[0])
 	# a bright point on each shard so a 300 m shard still marks from the gate
-	root.add_child(_far_points("ShardMarks", marks, Color(1.0, 0.93, 0.82), 4.0))
+	root.add_child(_far_points("ShardMarks", marks, Color(0.88, 0.78, 0.64), 6.0))
 	return root
 
 
 ## Additive fixed-size points (pixels), for far reads of small things.
 static func _far_points(name: String, pts: Array, col: Color, px: float) -> MeshInstance3D:
+	# Far debris as rock chips (belt_chip.gdshader): fixed-pixel GL points with
+	# an irregular lit outline, mixed sizes, belt colour (vision: never squares,
+	# never brighter than the star rim or a HUD mark).
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = PackedVector3Array(pts)
+	var cols := PackedColorArray()
+	for i in pts.size():
+		cols.append(Color(1, 1, 1, fposmod(float(i) * 0.6180339 + 0.137, 1.0)))
+	arr[Mesh.ARRAY_COLOR] = cols
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arr)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	m.use_point_size = true
-	m.point_size = px
-	m.albedo_color = col
-	m.disable_fog = true
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://assets/shaders/belt_chip.gdshader")
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("px", px)
 	var mi := MeshInstance3D.new()
 	mi.name = name
 	mi.mesh = am
