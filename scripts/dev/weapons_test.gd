@@ -20,6 +20,9 @@ const W_DESIGNS := {
 	# of the cockpit; L = the big generator with two reactors.
 	"SunShield": {"name": "SunShield", "layers": {0: ["h SfSfh ", "h SfSfh ", "h SfSfh ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"SunShieldL": {"name": "SunShieldL", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h h H h h ", "T R + R T ", "+ + + + + "]}},
+	# Purpose-built sun harvester: big nose shield, two reactors for it,
+	# four collectors and a hold.
+	"SunHarvester": {"name": "SunHarvester", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "& & H & & ", "c c c c c ", "c c c c c ", "T R + R T ", "+ + + + + "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -1002,12 +1005,14 @@ func _sun_sit() -> void:
 				if not is_instance_valid(s) or not s.alive:
 					line += "  %s DEAD" % e[0]
 					continue
-				line += "  %s hp %.0f%% shield %.0f" % [e[0], 100.0 * _hp(s) / e[2], s.shield_hp]
+				var ore: float = Storage.current.count(s, "volatiles_ore") if Storage.current != null else 0.0
+				line += "  %s hp %.0f%% shield %.0f ore %.0f heat %.2f" % [e[0], 100.0 * _hp(s) / e[2], s.shield_hp, ore, s.shield_heat]
 			print(line)
 	var out := "SUN DONE frac %.2f reps %d:" % [frac, reps]
 	for e in ships:
 		if is_instance_valid(e[1]) and e[1].alive:
-			out += "  %s SURVIVED (%.0f%%)" % [e[0], 100.0 * _hp(e[1]) / e[2]]
+			var ore2: float = Storage.current.count(e[1], "volatiles_ore") if Storage.current != null else 0.0
+			out += "  %s SURVIVED (%.0f%%, ore %.0f)" % [e[0], 100.0 * _hp(e[1]) / e[2], ore2]
 		else:
 			out += "  %s died at %d s" % [e[0], int(e[4]) if e.size() > 4 else -1]
 	print(out)
