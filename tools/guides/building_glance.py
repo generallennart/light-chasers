@@ -144,16 +144,16 @@ inset(p, cp, 12, H - cp.height - 26, 1.0)
 label(d, 396, H - 54, "< Command Points")
 pics.append(p)
 
-# 6 TEST FLIGHT: a frame of the flight, and the button that starts it.
-# The flight frame is a fixed, checked still (tools/guides/src/fly.png): a live
-# shot frames differently each run and can cut HUD words in half. The crop keeps
-# the ship and its key row, and stops above the volley bar and right of the
-# left HUD column.
-p = cover(Image.open(os.path.join(os.path.dirname(__file__), "src", "fly.png")).convert("RGB"), (440, 330, 1180, 723))
+# 6 TEST FLIGHT: your own ship in flight, its keys, and the button that starts it.
+# The flight frame is a fixed, checked still (tools/guides/src/fly.png, shot at
+# 1600x850 with no enemies so no target window or brackets cross the ship). The
+# crop keeps the ship, the SHIFT/SPACE row, the volley bar and the key row; the
+# TEST FLIGHT inset and its words sit in one row on the empty sky above the ship.
+p = cover(Image.open(os.path.join(os.path.dirname(__file__), "src", "fly.png")).convert("RGB"), (440, 402, 1283, 850))
 d = ImageDraw.Draw(p)
 btn = shot("lancer.png").crop((1378, 856, 1522, 895))
-bw, bh = inset(p, btn, 14, 14, 1.4)
-label(d, 14, 26 + bh, "T: fly it now, like this")
+bw, bh = inset(p, btn, 14, 10, 1.1)
+label(d, 14 + bw + 18, 10 + bh // 2, "T: fly it now, like this", anchor="lm")
 pics.append(p)
 
 for i, p in enumerate(pics):

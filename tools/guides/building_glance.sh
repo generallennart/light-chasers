@@ -10,7 +10,7 @@ run() { xvfb-run -a -s "-screen 0 1600x900x24" "$GODOT" --rendering-driver openg
 shot() { run --builder "$@"; }
 shot --builder=Vanguard --layer=1 --shot="$TMP/van1.png"
 # Flight frame: tools/guides/src/fly.png (fixed still). To re-shoot it:
-#   run --offline --bots=1 --scenario=1 --my-ship=Lancer --enemy-ship=Ranger --shot=/tmp/fly.png  (use /tmp/fly.png_2.png)
+#   run --offline --no-enemies --scenario=1 --my-ship=Lancer --shot=/tmp/fly.png at --resolution 1600x850 (use /tmp/fly.png_2.png)
 shot --builder=Ranger --tool=laser --mouse=600,470 --shot="$TMP/place.png"
 shot --builder=Vanguard --shot="$TMP/van.png"
 shot --builder-cold --shot="$TMP/cold.png"
