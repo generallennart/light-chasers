@@ -4452,6 +4452,15 @@ func _take_screenshots(prefix: String) -> void:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
 						crew[me].hp = 60.0
 					for arg in OS.get_cmdline_user_args():
+						# --shot-fire-part=TYPE: a fire in that room (trouble on
+						# another deck, for the arrows).
+						if arg.begins_with("--shot-fire-part="):
+							var fi: int = sh.types.find(arg.trim_prefix("--shot-fire-part="))
+							var ft: Dictionary = Interior.tiles(sh)
+							for tk in ft:
+								if not ft[tk].is_empty() and ft[tk][0] == fi:
+									sh.fires[tk] = 1.0
+									break
 						# --shot-broken=TYPE breaks the first part of that family (FTL state test).
 						if arg.begins_with("--shot-broken="):
 							for k in sh.types.size():

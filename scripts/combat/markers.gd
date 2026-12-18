@@ -136,9 +136,11 @@ func _draw() -> void:
 			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
 			var off: float = maxf(pr, box_px) + 10.0
 			var at := tp + Vector2(off, 4)
-			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0)]:
+			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4)]:
 				var cr := Rect2(cand + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
-				if not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
+				# Gun view: the sight sits at screen centre; keep the name off it.
+				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(22.0).has_point(Clarity.gun_sight_at)
+				if not sight and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
 					at = cand
 					break
 			Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28, 28)))
@@ -262,11 +264,16 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				draw_line(corner, corner - Vector2(cx * k, 0), ccol, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), ccol, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	if locked:
+		# The target window reads this to keep a clear gap to the bracket.
+		Clarity.target_bracket = Rect2(p - Vector2(r, r + 20.0), Vector2(r * 2.0, r * 2.0 + 20.0))
+		Clarity.target_bracket_frame = Engine.get_process_frames()
 	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
 	# The name sits above the bracket; where a HUD panel or text line is in
 	# the way it goes under the bracket, then inside its top edge. It is
 	# never drawn across other text.
-	for lp: Vector2 in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + 16), p + Vector2(-r + 6, -r + 18)]:
+	# (Under the bracket it steps below the Tab health bar, never across it.)
+	for lp: Vector2 in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + (30 if health >= 0.0 else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -r - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if Clarity.under_hud(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue

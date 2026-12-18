@@ -117,6 +117,15 @@ func _process(_delta: float) -> void:
 	if ship == null or _arena == null:
 		return
 	var alive: bool = ship.alive
+	# Walking inside this ship (cutaway on): its tether and hook line start
+	# on a deck above your head and crossed the whole interior view as a
+	# wide bright band. Like the hull they then show only in the OUTSIDE
+	# window (clarity, vision 18 Dec).
+	var lay: int = Clarity.LAYER_OUTSIDE if ship.get("_cutaway") != null and ship._cutaway != -999 else 1
+	if _tether.layers != lay:
+		_tether.layers = lay
+		_hook_line.layers = lay
+		_hook_claw.layers = lay
 	# Tractor: a pale cyan tether, pulsing toward the side it pulls.
 	var end = ShipSystems.tractor_end_pos(ship, _arena) if alive and ship.tractor_on != "" else null
 	if end != null and ship.tractor_mod >= 0:

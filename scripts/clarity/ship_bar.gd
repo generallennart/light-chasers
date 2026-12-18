@@ -534,6 +534,11 @@ func _layout() -> void:
 	_rects = []
 	var full := BAR_W - PAD * 2.0
 	var y := PAD
+	# The keys that are always yours here, as caps on the bar's top line
+	# (they were a floating seat line mid-left; vision batch 3 B).
+	_keys = _key_row()
+	if not _keys.is_empty():
+		y += KEYS_H
 	if not _crew.is_empty() or not _bots.is_empty():
 		var x := PAD
 		y += HEAD_H
@@ -614,6 +619,41 @@ func _layout() -> void:
 
 
 ## Where batteries come from, said once under the rows while a supply is low.
+const KEYS_H := 21.0
+var _keys: Array = []   # [[CAP, words], ...]
+
+## Key caps of the bar's top line: leaving your seat, the gun view switch,
+## the control room's doors, pointing, help.
+func _key_row() -> Array:
+	var me: Dictionary = controller.my()
+	var out: Array = []
+	var seat: String = me.get("seat", "")
+	if seat != "" and me.get("walk", 0) == 0:
+		out.append([Keybinds.fmt("{man}").to_upper(), "leave seat"])
+		if seat != "helm" and seat != "control":
+			out.append(["Z", "window" if Clarity.gun_pov else "gun view"])
+		if seat == "control" and _ship.has_method("control_manned") and _ship.control_manned("doors"):
+			out.append([Keybinds.fmt("{lockdown}").to_upper(), "doors"])
+	out.append(["HOLD TAB", "point"])
+	out.append(["F1", "help"])
+	return out
+
+
+func _draw_keys() -> void:
+	var f := ThemeDB.fallback_font
+	var x := PAD
+	var y := PAD
+	for kc in _keys:
+		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 8.0)
+		var cr := Rect2(x, y, cw, 14.0)
+		draw_rect(cr, Color(0.05, 0.07, 0.12, 0.95))
+		draw_rect(cr, Color(1, 1, 1, 0.85), false, 1.0)
+		draw_string(f, Vector2(x + (cw - f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x) * 0.5, y + 10.5), kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color.WHITE)
+		x += cw + 4.0
+		_txt(Vector2(x, y + 11.0), kc[1], 10, Color(1, 1, 1, 0.85))
+		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 9.0
+
+
 func _foot_line() -> String:
 	if _ship.team != controller.my().get("team", -1):
 		return ""
@@ -763,13 +803,8 @@ func _draw() -> void:
 		var fl := _foot.split("\n")
 		for k in fl.size():
 			_txt(Vector2(PAD, _base.y - PAD - 1.0 - 16.0 * (fl.size() - 1 - k)), fl[k], 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
-	# How to get the cursor, said small while it is away.
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _fake == "":
-		var hint := "HOLD TAB  point at these"
-		var hw := f.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-		var hy := crew_y if crew_y >= 0.0 else sys_y
-		if hy >= 0.0 and (crew_y >= 0.0 or (not foreign and _ship.oxygen >= 99.5)):
-			_txt(Vector2(_base.x - PAD - hw, hy - 4.0), hint, 10, Color(1, 1, 1, 0.8))
+	if not _keys.is_empty():
+		_draw_keys()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_tip_rect = Rect2()
 	if _hover_kind != "":
@@ -831,7 +866,11 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		# Fresh trouble flashes the whole row for a moment (seen from the corner of the eye).
 		var age: float = Time.get_ticks_msec() / 1000.0 - float(_since.get(g.key, -100.0))
 		if age < 1.2:
-			draw_rect(r, Color(1, 1, 1, 0.5 * (1.0 - age / 1.2)))
+			# A flash round the row, not a pale fill over its words (vision
+			# r4: "SUN: ARC DOWN" was orange on grey mid-flash).
+			var fa := 1.0 - age / 1.2
+			draw_rect(r.grow(3.0 + 3.0 * fa), Color(1, 1, 1, 0.9 * fa), false, 3.0)
+			draw_rect(r, Color(1, 1, 1, 0.1 * fa))
 	elif g.you:
 		draw_rect(r, PALE, false, 1.5)
 	else:

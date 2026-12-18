@@ -53,6 +53,8 @@ var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck
 ## Text shows only for the room you stand in (FTL: icons carry the meaning,
 ## words appear up close): [Label3D, [tiles it belongs to]].
 var _near_labels: Array = []
+## Tab room names for the flat overlay: [world position, text, colour, kind, you stand in it].
+var near_flat: Array = []
 
 
 # --- Layout (host and clients) ----------------------------------------------------
@@ -1491,7 +1493,7 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 	label.outline_size = 6
 	label.position = label_pos + Vector3(0, 1.0 if up else 0.4, 0)
 	holder.get_parent().add_child(label)
-	_near_labels.append([label, [tile_of(label_pos + Vector3(0, BODY_Y, 0))]])
+	_near_labels.append([label, [tile_of(label_pos + Vector3(0, BODY_Y, 0))], "ladder"])
 
 
 func _box(pos: Vector3, size: Vector3, mat: Material, root: Node3D = null) -> MeshInstance3D:
@@ -1619,7 +1621,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	var own_tiles := []
 	for c: Vector3i in ship.cells_of(i):
 		own_tiles.append(c)
-	_near_labels.append([label, own_tiles])
+	_near_labels.append([label, own_tiles, "room"])
 	var spark := RoomArt.sparks()
 	spark.position = floor_center + Vector3(0, 0, -TILE * 0.2)
 	spark.visible = false
@@ -1926,14 +1928,23 @@ func _update_near_labels() -> void:
 		here = tile_of(at)
 	var tab: bool = Clarity.informed
 	_near_labels = _near_labels.filter(func(e): return is_instance_valid(e[0]))
+	near_flat.clear()
 	for e in _near_labels:
 		var lab: Label3D = e[0]
 		var show := false
+		var in_it := false
 		if tab:
 			for t: Vector3i in e[1]:
 				if t.y == here.y and absi(t.x - here.x) <= NEAR_LABEL_TILES and absi(t.z - here.z) <= NEAR_LABEL_TILES:
 					show = true
-		lab.visible = show
+				if t == here:
+					in_it = true
+		# The words are drawn flat by crew_overlay (vision batch 3: a world-
+		# size label grew huge near the camera, ran over panels and was cut;
+		# Tab must be the tidiest screen). The 3D label only keeps the text.
+		lab.visible = false
+		if show and e[2] != "badge" and lab.text.strip_edges() != "":
+			near_flat.append([lab.global_position, lab.text, lab.modulate, e[2], in_it])
 
 
 const NEAR_LABEL_TILES := 3
@@ -2329,7 +2340,7 @@ func _badge(icon: String, col: Color, word: String, t: Vector3i) -> Node3D:
 	label.render_priority = 3
 	label.position = Vector3(0, 0.62, 0)
 	n.add_child(label)
-	_near_labels.append([label, [t]])
+	_near_labels.append([label, [t], "badge"])
 	return n
 
 
