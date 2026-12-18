@@ -475,6 +475,10 @@ const SHIELD_ARC_DEG := 80.0
 ## A collapsed shield arc stays down this long before it regrows (Cosmoteer
 ## collapse; knob, vision 2026-12-09).
 const SHIELD_REBOOT_TIME := 8.0
+## Star heat held on a shield costs this many times its HP in shield energy
+## (vision 12-18, provisional): at the working distance a big shield needs a
+## reactor given over to it; deep in the band, a big reactor or a battery chain.
+const SUN_SHIELD_COST := 4.0
 ## A broken part is destroyed (flies off, leaves a hole) after taking this
 ## share of its max HP more while broken (G 2026-12-10: two stages).
 ## 0.6 let worn tiles hang on too long (G 2026-12-10: "some hit tiles should

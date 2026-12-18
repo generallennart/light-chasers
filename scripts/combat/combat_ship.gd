@@ -188,6 +188,13 @@ var boost_cd := {}
 var boost_rest := 0.0
 ## Holder side: how close a boosting runner is to tearing the hook out (0-1), synced for looks.
 var hook_strain := 0.0
+## Star heat on the shields (synced, for the sheen and the HUD word):
+## shield_heat = heat rate / the held arc's regen (1+ = the arc is losing),
+## shield_heat_arc = the arc taking it, -1 = none.
+var shield_heat := 0.0
+var shield_heat_arc := -1
+var _heat_acc := 0.0
+var _heat_rate := 0.0
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
@@ -642,7 +649,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":array_on", ":array_mod",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1001,6 +1008,14 @@ func simulate(delta: float, arena: Node) -> void:
 			shield_arc_hp[a] = minf(amax, shield_arc_hp[a] + regen)
 		total += shield_arc_hp[a]
 	shield_hp = total
+	# Star heat level for the sheen/HUD (heat arrives in 0.25 s chunks).
+	_heat_rate = lerpf(_heat_rate, _heat_acc / maxf(delta, 0.001), 1.0 - exp(-delta * 1.5))
+	_heat_acc = 0.0
+	if _heat_rate < 0.5:
+		shield_heat = 0.0
+		shield_heat_arc = -1
+	elif shield_heat_arc >= 0 and shield_heat_arc < shield_mods.size():
+		shield_heat = snappedf(_heat_rate / maxf(float(Defs.MODULES[types[shield_mods[shield_heat_arc]]].regen), 1.0), 0.02)
 
 	# Aim and weapons.
 	control_guns = control_manned("guns")
@@ -1829,6 +1844,42 @@ func damage_shield(amount: float, arc := -1) -> void:
 	for v in shield_arc_hp:
 		shield_hp += v
 	_shield_hit.rpc()
+
+
+## Steady drain (star heat): unlike a hit it does not hold back regrowth, so
+## an arc holds while its recharge beats the drain. Returns what it could not
+## hold (only when the arc collapses; then it reboots like a broken shield).
+var _drain_glow := 0.0
+func drain_shield(amount: float, arc: int) -> float:
+	if arc < 0 or arc >= shield_arc_hp.size():
+		return amount
+	var was: float = shield_arc_hp[arc]
+	if was <= 0.0:
+		return amount
+	_heat_acc += amount
+	shield_heat_arc = arc
+	# Holding heat costs extra shield energy from the generator's store; what
+	# the store cannot pay comes off the arc itself.
+	var extra := amount * maxf(0.0, Defs.SUN_SHIELD_COST - 1.0)
+	var g: int = shield_mods[arc] if arc < shield_mods.size() else -1
+	if g >= 0 and extra > 0.0 and store_max[g] > 0.0:
+		var per: float = Defs.MODULES[types[g]].get("seg_hp", 100.0)
+		var pay := minf(extra, store[g] * per)
+		store[g] = maxf(0.0, store[g] - pay / per)
+		extra -= pay
+	shield_arc_hp[arc] = maxf(0.0, was - amount - extra)
+	var left := 0.0
+	if shield_arc_hp[arc] <= 0.0:
+		_arc_delay[arc] = maxf(_arc_delay[arc], Defs.SHIELD_REBOOT_TIME)
+		left = maxf(0.0, amount + extra - was)
+	shield_hp = 0.0
+	for v in shield_arc_hp:
+		shield_hp += v
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _drain_glow > 0.35 or left > 0.0:
+		_drain_glow = now
+		_shield_hit.rpc()   # the bubble glows where it takes the heat
+	return left
 
 
 ## Pilot stances (Cosmoteer-style "attack with this side"). Each entry:

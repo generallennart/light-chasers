@@ -546,3 +546,28 @@ static func cracks(ci: CanvasItem, p: Vector2, k: float, seed: int, n: int, col 
 			pts.append(p + d * u * k + o * rng.randf_range(-0.28, 0.28) * k)
 		ci.draw_polyline(pts, Color(0, 0, 0, 0.9), 3.5)
 		ci.draw_polyline(pts, col, 1.5)
+
+
+## Star heat on a shield (weapons' synced ship.shield_heat = heat / the held
+## arc's regen, ship.shield_heat_arc): 0 none, 1 holding, 2 failing (losing,
+## or the arc under 30 %). arc -1 = whichever arc takes the heat.
+static func sun_heat_state(ship: Node, arc := -1) -> int:
+	var h = ship.get("shield_heat")
+	var ha = ship.get("shield_heat_arc")
+	if h == null or ha == null or float(h) <= 0.0 or int(ha) < 0:
+		return 0
+	if arc >= 0 and arc != int(ha):
+		return 0
+	var a := int(ha)
+	var frac := 1.0
+	if a < ship.shield_arc_hp.size():
+		frac = ship.shield_arc_hp[a] / maxf(ship.arc_max(a), 0.001)
+	return 2 if float(h) >= 1.0 or frac < 0.3 else 1
+
+
+## The heated arc's strength, 0..1 (1 when no arc takes heat).
+static func sun_heat_arc_frac(ship: Node) -> float:
+	var ha = ship.get("shield_heat_arc")
+	if ha == null or int(ha) < 0 or int(ha) >= ship.shield_arc_hp.size():
+		return 1.0
+	return clampf(ship.shield_arc_hp[int(ha)] / maxf(ship.arc_max(int(ha)), 0.001), 0.0, 1.0)
