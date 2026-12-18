@@ -219,6 +219,7 @@ var _part_grid: GridContainer
 var _part_buttons: Dictionary = {}
 var _icons: Dictionary = {}
 var _right_panel: Control
+var _glance: BuildGlance
 var _sys_flow: HFlowContainer
 var _sys_title: Control
 var _about: Label   # the ship's description, in full
@@ -1407,6 +1408,8 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	_ed_dirty = true
+	if is_instance_valid(_glance):
+		return   # BUILDING AT A GLANCE is open: it takes the keys
 	if event is InputEventKey:
 		if event.keycode == KEY_SPACE:
 			_space = event.pressed
@@ -1743,6 +1746,8 @@ func _key(event: InputEventKey) -> void:
 			_set_facing(fl[(fl.find(facing) + 1) % fl.size()])
 	elif k == KEY_T:
 		_test()
+	elif k == KEY_F1:
+		_open_glance()
 	elif k == KEY_HOME:
 		_focus()
 	elif event.ctrl_pressed and k in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
@@ -2141,9 +2146,10 @@ func _build_ui() -> void:
 	tbox.add_child(_more_btn)
 	var learn := Button.new()
 	learn.text = "Learn"
-	learn.tooltip_text = "A 3-minute guided build: the parts every ship needs, step by step."
+	learn.text = "Learn (F1)"
+	learn.tooltip_text = "Everything the builder shows on one screen, and the 3-minute guided build (Build School)."
 	learn.add_theme_color_override("font_color", Color("8ccbff"))
-	learn.pressed.connect(func(): _start_guide())
+	learn.pressed.connect(_open_glance)
 	tbox.add_child(learn)
 	for i in 3:
 		var vb := Button.new()
@@ -2754,7 +2760,7 @@ func _refresh_info_now() -> void:
 	_class_note.mouse_filter = Control.MOUSE_FILTER_PASS
 	_set_bar("speed", st.top_speed, 50.0, ("%.0f m/s, boost %.0f%s" % [st.top_speed, st.boost_speed, (" for %.1f s" % st.boost_burst) if st.boost_burst > 0.0 else ""]) if st.get("boost_speed", 0.0) > st.top_speed else "%.0f m/s, no boost" % st.top_speed)
 	_set_bar("turn", st.turn_deg, 100.0, "%.0f deg/s" % st.turn_deg)
-	_set_bar("shield", st.shield, 3000.0, "%d HP, %d arcs" % [st.shield, st.count.get("shield", 0)])
+	_set_bar("shield", st.shield, 3000.0, "%d HP, %s" % [st.shield, _count(st.count.get("shield", 0), "arc")])
 	_set_bar("hull", st.hp, 30000.0, "%d HP" % st.hp)
 	_set_bar("power", st.power_used, 600.0, "%d /min" % st.power_used)
 	var guns := []
@@ -3547,6 +3553,14 @@ static func _hue(t: String) -> Color:
 	return HUES[job_of(t)]
 
 
+## Learn / F1: BUILDING AT A GLANCE, with Build School one click away.
+func _open_glance() -> void:
+	if is_instance_valid(_glance):
+		return
+	_glance = BuildGlance.open(self)
+	_glance.play_school.connect(func(): _start_guide())
+
+
 ## FTL-like system list (G 2026-12-18): one chip per kind of system on the
 ## ship, with its icon and count. Hover lights those parts up on the grid
 ## (other decks named), click goes to the deck of the first one.
@@ -4087,6 +4101,8 @@ func _screenshot(path: String) -> void:
 			_set_view(int(a.trim_prefix("--view=")))
 		elif a.begins_with("--zoom="):
 			_cam_goal_dist *= float(a.trim_prefix("--zoom="))
+		elif a == "--builder-glance":
+			_open_glance()
 		elif a.begins_with("--builder-find="):
 			_find_type = a.trim_prefix("--builder-find=")
 			_say_find(_find_type)
