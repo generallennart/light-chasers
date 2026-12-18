@@ -134,7 +134,10 @@ func before_simulate(s: Node) -> void:
 	if tut.act < 4 and not s.fires.is_empty():
 		s.fires = {}
 	# Safety floor while you learn: nothing of yours runs dry by surprise
-	# (the one thruster this act empties on purpose stays empty).
+	# (the one thruster this act empties on purpose stays empty). A drill
+	# that teaches running dry (TRAINING: power) turns it off.
+	if tut.lesson != null and tut.lesson.get("lets_run_dry") == true:
+		return
 	for i in s.types.size():
 		var f: String = Defs.family(s.types[i])
 		if f in ["helm", "thruster"] and s.store_max[i] > 0.0 and not (_dry and i == thruster()):

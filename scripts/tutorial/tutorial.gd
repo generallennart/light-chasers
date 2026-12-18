@@ -37,12 +37,12 @@ const COURSES := [
 		"length": "3 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
 			"cards": [
-				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed", [0.17, 0.33, 0.67, 0.67], [[0.405, 0.951, 0.04]]],
-				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. {Q} {E} up / down.", "turn", [0.17, 0.33, 0.67, 0.67], [[0.28, 0.951, 0.04], [0.5, 0.405, 0.08]]],
+				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
+				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. {Q} {E} up / down.", "turn"],
 				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go.", "lock"],
 				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
 				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
-				["FIRE", "Hold {LMB}: your guns fire where your nose points. The ring shows when the next volley is ready.", "fire", [0, 0, 1, 1], [[0.5, 0.76, 0.06]]],
+				["FIRE", "Hold {LMB}: your guns fire where your nose points. The ring shows when the next volley is ready.", "fire"],
 			]}},
 	{"id": "travel", "title": "TRAVEL", "prefix": 4,
 		"blurb": "Cruise across a system, slow down at a jump gate, jump to the next system, start and cancel an emergency jump.",
@@ -55,6 +55,42 @@ const COURSES := [
 				["SLOW DOWN", "Let go of {cruise} early: cruise ends a few seconds later. {S} brakes.", "arrive"],
 				["JUMP GATES", "Near a gate, tap {jump} to jump to the next system. It charges a few seconds; tap again to cancel.", "jump"],
 				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it takes 25 s and goes toward the gate your nose points at. Tap {jump} to cancel; a hit on your jump drive stops it too.", "cancel"],
+			]}},
+	{"id": "power", "title": "POWER AND SUPPLY", "prefix": 4,
+		"blurb": "Run a battery flat, fetch a new one from the reactor, plug it in, carry shells from storage to the cannon.",
+		"done": "You can keep a ship fed: batteries from the reactor, shells from storage. Next: SHIELDS AND DAMAGE.",
+		"acts": [{"id": "drill_power", "title": "POWER AND SUPPLY", "script": "res://scripts/tutorial/drill_power.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "batteries, magazines and who carries them",
+			"cards": [
+				["BATTERY BARS", "Every gun, shield and thruster has its own battery: each block is one shot. Nothing refills by itself.", "drain"],
+				["TAKE A BATTERY", "At the reactor, hold {use}: you pick up a battery. It makes a new one every few seconds.", "take"],
+				["PLUG IT IN", "Carry it to the empty system and hold {use}. One battery fills it completely.", "plug"],
+				["SHELLS", "Cannons and rocket launchers fire rounds from storage. Hold {use} in the storage room to pick some up.", "shells"],
+				["LOAD", "Carry them to the gun and hold {use} to load its magazine.", "load"],
+			]}},
+	{"id": "shields", "title": "SHIELDS AND DAMAGE", "prefix": 4,
+		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or gone.",
+		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, gone. Next: GUNNERY.",
+		"acts": [{"id": "drill_shields", "title": "SHIELDS AND DAMAGE", "script": "res://scripts/tutorial/drill_shields.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "how ships take hits, and how to read the damage",
+			"cards": [
+				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
+				["RED, SMOKE, CRACKS", "Hurt parts glow red, then smoke, then crack. Cracked means close to breaking.", "hull"],
+				["THE COCKPIT", "A ship is out of the fight when its cockpit or core breaks. Aim there.", "break"],
+				["BROKEN OR GONE", "BROKEN: stops working, stays, the crew fixes it with {fix}. GONE: breaks off, a hole, rebuilt with materials after the fight.", "hull"],
+			]}},
+	{"id": "hazards", "title": "SPACE AND HAZARDS", "prefix": 4,
+		"blurb": "Read a hazard's label, fly slowly through a cloud, approach a star until it warns you, and get away.",
+		"done": "You can read space: labels, clouds, the star warning. Next: GUNNERY or CREW AND REPAIRS.",
+		"acts": [{"id": "drill_hazards", "title": "SPACE AND HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "what's out there, and how the game tells you",
+			"cards": [
+				["LABELS", "Every hazard has a label: NAME · what it does. Hazard labels always show, even in a crowd.", "label"],
+				["CLOUDS", "Dust slows you and its grit hurts at speed; nebulae blind you. Inside, cruise won't build up: go in slowly.", "into"],
+				["STARS", "The plate at the top warns CAUTION, then DANGER, and counts the distance. Stars burn close and kill on touch.", "star"],
 			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
@@ -487,8 +523,62 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	hud.visible = false
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [sheet_shots, st.get("id", "step")])
+	var base := "%s/%s" % [sheet_shots, st.get("id", "step")]
+	get_viewport().get_texture().get_image().save_png(base + ".png")
 	hud.visible = true
+	# What the picture is about (vision: crop tight on it, ring it): the
+	# step's "sheet_focus" gives points; the first is the crop centre, each
+	# one gets a callout ring. tools/guides/sheet_shots.sh reads the json.
+	if st.has("sheet_focus"):
+		var pts: Array = (st.sheet_focus as Callable).call()
+		var out := []
+		for p in pts:
+			var px = _screen_px(p)
+			if px != null:
+				out.append(px)
+		var f := FileAccess.open(base + ".json", FileAccess.WRITE)
+		if f:
+			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out}))
+
+
+## A sheet focus point in screen pixels [x, y, radius] (or [x, y, 0, w, h]
+## for a box): a world Vector3 (radius 30), a screen Vector2 in pixels or in fractions (<= 1), a Rect2
+## (its centre, radius from its size), or [point, radius].
+func _screen_px(p: Variant) -> Variant:
+	var r := 30.0
+	if p is Array and (p as Array).size() == 2:
+		r = float(p[1])
+		p = p[0]
+	var vs := get_viewport().get_visible_rect().size
+	if p is Vector3:
+		# The main view may be a split-view sub-viewport (pilot_hud._view).
+		var c = lessons[0].ctl() if not lessons.is_empty() else null
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		var rect := Rect2(Vector2.ZERO, vs)
+		var sub := vs
+		if c and c._split_on() and c._split and not c._split._cams.is_empty():
+			cam = c._split._cams[0]
+			rect = c._split._rects[0]
+			sub = Vector2(c._split._subs[0].size)
+		elif c and c._camera:
+			cam = c._camera
+		if cam == null or cam.is_position_behind(p):
+			return null
+		var v: Vector2 = rect.position + cam.unproject_position(p) * (rect.size / sub)
+		return [v.x, v.y, r]
+	if p is Rect2:
+		# A panel: [centre x, centre y, 0, w, h] -> a box, not a ring.
+		var rr: Rect2 = (p as Rect2).grow(5.0)
+		if rr.size.x < 12.0:
+			return null
+		var c: Vector2 = rr.get_center()
+		return [c.x, c.y, 0.0, rr.size.x, rr.size.y]
+	if p is Vector2:
+		var v: Vector2 = p
+		if v.x <= 1.0 and v.y <= 1.0:
+			v *= vs
+		return [v.x, v.y, r]
+	return null
 
 
 func _shot(tag: String) -> void:
