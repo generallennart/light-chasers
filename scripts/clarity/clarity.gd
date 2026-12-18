@@ -118,6 +118,11 @@ const SPEED_NAMES := ["normal", "slower", "fast (v0.5 speeds)"]
 ## they also hold for red-green colour blindness without looking "special".
 const TEAM_HULL := [Color("2f6fe0"), Color("c8281c"), Color("c99a10"), Color("6b7280")]
 const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3c8d0")]
+## Everything that marks YOUR TARGET: bracket, name, window frame, declared
+## tile, lock ring. Warm white with a dark edge, in every match (vision 18
+## Dec: gold was team yellow's glow and the health ramp's "damaged"; one
+## meaning per colour). Same family as your own shots.
+const TARGET := Color("fffbe8")
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
@@ -304,6 +309,13 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
 static var gun_bears := true
+## Where the gun sight's crosshair is drawn (labels keep off it).
+static var gun_sight_at := Vector2(-999, -999)
+## The locked target's bracket on screen (markers.gd, each frame it draws).
+static var target_bracket := Rect2()
+static var target_bracket_frame := -10
+static func bracket_now() -> Rect2:
+	return target_bracket if Engine.get_process_frames() - target_bracket_frame <= 2 else Rect2()
 static var gun_bears_frame := -10
 static func gun_blocked() -> bool:
 	return not gun_bears and Engine.get_process_frames() - gun_bears_frame <= 2
@@ -334,15 +346,26 @@ static var under_globe := 352.0
 static var under_globe_next := 352.0
 static var under_globe_x := 20.0
 
+## Dev (--team-shift=N): draw team t in team t+N's colours, to stage
+## red-vs-yellow or yellow-vs-grey stills in a two-team skirmish.
+static var dev_team_shift := -1
+static func _shift() -> int:
+	if dev_team_shift < 0:
+		dev_team_shift = 0
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--team-shift="):
+				dev_team_shift = int(a.trim_prefix("--team-shift="))
+	return dev_team_shift
+
 static func hull(team: int) -> Color:
 	if team >= 4:
 		return NPC_HULL
-	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
+	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
 	if team >= 4:
 		return NPC_GLOW
-	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
+	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
@@ -494,7 +517,7 @@ static func part_name(type: String) -> String:
 		var cut := n.find(" (")
 		return n.substr(0, cut) if cut > 0 else n
 	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Cockpit",
-		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
+		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Power core",
 		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}
 	if special.has(type):
@@ -580,3 +603,28 @@ static func sun_heat_arc_frac(ship: Node) -> float:
 	if ha == null or int(ha) < 0 or int(ha) >= ship.shield_arc_hp.size():
 		return 1.0
 	return clampf(ship.shield_arc_hp[int(ha)] / maxf(ship.arc_max(int(ha)), 0.001), 0.0, 1.0)
+
+
+## A panel's picture stands on a dark ground of its own (vision 18 Dec: over
+## a white sky the target window's frame, cone and lead ring vanished). The
+## world's environment with the sky drawn near black; light on the ships
+## stays the sky's. Cached per world environment.
+static var _panel_env: Environment
+static var _panel_env_src := 0
+static func panel_env(world: World3D) -> Environment:
+	var src: Environment = world.environment if world != null else null
+	if src == null:
+		return null
+	if _panel_env == null or _panel_env_src != src.get_instance_id():
+		_panel_env_src = src.get_instance_id()
+		_panel_env = src.duplicate()
+		if src.background_mode == Environment.BG_SKY:
+			if _panel_env.ambient_light_source == Environment.AMBIENT_SOURCE_BG:
+				_panel_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			if _panel_env.reflected_light_source == Environment.REFLECTION_SOURCE_BG:
+				_panel_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		_panel_env.background_mode = Environment.BG_COLOR
+		_panel_env.background_color = Color(0.008, 0.01, 0.018)
+		_panel_env.fog_enabled = false
+		_panel_env.volumetric_fog_enabled = false
+	return _panel_env

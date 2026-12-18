@@ -120,10 +120,30 @@ func _draw() -> void:
 	if x + tw > limit:
 		fs = 15
 		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
+	if x + tw > limit and room != "":
+		# Still under the card: the room goes (your chip on the ship bar
+		# names it); a title is never cut by a panel.
+		title = title.substr(0, title.length() - room.length() - 5)
+		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var hw := _font.get_string_size("F1 help", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var help_here := x + tw + 16.0 + hw <= limit
-	if help_here:
+	# The ship bar's top line carries the F1 cap: said once.
+	var bar_up: bool = Clarity.bar_h > 0.0
+	# One dark plate behind the title and the two bars, cut to them (vision:
+	# over a lit room the bare letters were hard to read; same plate as the
+	# ship bar).
+	var stack0 := x + 190.0 + 168.0 > limit
+	var pw := maxf(tw + ((16.0 + hw) if help_here and not bar_up else 0.0), 168.0 if stack0 else 358.0)
+	if not help_here and not bar_up:
+		var hx0 := x + 182.0 if stack0 else x + 190.0 + 176.0
+		if hx0 + hw <= limit:
+			pw = maxf(pw, hx0 + hw - x)
+	var plate := Rect2(x - 8.0, y - 4.0, pw + 16.0, 26.0 + (40.0 if stack0 else 20.0) + 8.0)
+	draw_style_box(_plate_box(), plate)
+	_plate_end = plate.end.y
+	Clarity.add_block(plate)
+	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
+	if help_here and not bar_up:
 		_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	y += 26.0
 	var stack := x + 190.0 + 168.0 > limit
@@ -131,7 +151,7 @@ func _draw() -> void:
 	_bar(Vector2(x, y), "HEALTH", hp / Defs.CREW_HP, Color("8ccbff"), hp < Defs.CREW_HP * 0.35)
 	# Not beside the title: after the last bar on its row, never on the AIR
 	# label (tutorial review: "FAIRelp").
-	if not help_here:
+	if not help_here and not bar_up:
 		var hx := x + 182.0 if stack else x + 190.0 + 176.0
 		if hx + hw <= limit:
 			_text(Vector2(hx, y + 13.0), "F1 help", 13, Color(1, 1, 1, 0.55))
@@ -143,8 +163,17 @@ func _draw() -> void:
 	var here_t := ShipInterior.tile_of(controller._walk_pos)
 	_room_air = float(ship.air.get(here_t, 100.0)) if info.friendly else 100.0
 	var cx := x
-	for c in _chips(ship):
+	# With the ship bar up, fire / breach / broken are its rows and the
+	# arrows in the world: only what they do not say stays a chip here (your
+	# room's air, hooks). No chips, no empty row.
+	var chips := _chips(ship)
+	var bar0: Control = controller.get("ship_bar")
+	if Clarity.supply_in_bar and bar0 != null and bar0.visible:
+		chips = chips.filter(func(c): return c[0] in ["air", "held", "holding"])
+	for c in chips:
 		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	if chips.is_empty():
+		y -= 30.0
 	# Why the air goes, once per episode: armed again once the room recovers.
 	if _room_air >= 60.0:
 		_air_armed = true
@@ -294,14 +323,20 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 			trouble[t.y] = "breach"
 	var card: Control = controller.own_panel
 	var at := p
-	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree()
+	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree() and card.modulate.a > 0.5
 	if beside:
 		var cr := card.get_global_rect()
 		at = Vector2(cr.end.x + 8.0, cr.position.y + 6.0)
 	var w := 118.0
 	var h := 22.0
 	var box := Rect2(at - Vector2(4, 4), Vector2(w + 34.0, n * (h + 4.0) + 26.0))
-	draw_rect(box, Color(0.02, 0.03, 0.06, 0.78))
+	if not beside and _plate_end > 0.0 and _plate_end <= box.position.y + 1.0:
+		# One plate with the title and bars above (vision): same left edge,
+		# same colour, no gap of bright room between the two.
+		box = Rect2(Vector2(at.x - 8.0, _plate_end - 4.0), Vector2(w + 42.0, box.end.y - _plate_end + 4.0))
+		draw_style_box(_plate_box(), box)
+	else:
+		draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
 	_text(at + Vector2(0, 12), "DECKS", 12, Color(1, 1, 1, 0.7))
 	var y := at.y + 18.0
 	for d in range(r.y, r.x - 1, -1):
@@ -395,3 +430,13 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 func _text(p: Vector2, s: String, sz: int, col: Color) -> void:
 	draw_string_outline(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, Color(0, 0, 0, 0.9))
 	draw_string(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+
+var _plate_sb: StyleBoxFlat
+var _plate_end := 0.0
+func _plate_box() -> StyleBoxFlat:
+	if _plate_sb == null:
+		_plate_sb = StyleBoxFlat.new()
+		_plate_sb.bg_color = Color(0.02, 0.03, 0.06, 0.82)
+		_plate_sb.set_corner_radius_all(4)
+	return _plate_sb

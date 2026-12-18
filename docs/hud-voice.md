@@ -9,7 +9,7 @@ Owned by the clarity thread. Anyone adding a key line, prompt, label or notice f
 4. **Key that does nothing right now:** greyed, with the reason: `[SPACE] no jump: reason`.
 5. **Notice:** sentences: `TITLE: what happens. What to do`.
 
-Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "pilot" is only the person. A ship's energy source is the REACTOR, or the CORE on shuttles (SupplyBars.source_name).
+Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "pilot" is only the person. A ship's energy source is the REACTOR, or the POWER CORE on shuttles (SupplyBars.source_name).
 
 ## Cockpit, flying (pilot_hud)
 - `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RMB] lock on`
@@ -54,7 +54,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`
 - Someone else's: `GUN 1 BROKEN: Anna's station`
 - Beam array: `BEAM ARRAY OVERHEATED: hold R at an array part to vent`
-- Supply: `EMPTY: Cockpit`, `Fetch a battery at the CORE (3 ready)`, `THRUSTERS EMPTY: the ship can't steer. Fetch a battery at the CORE (3 ready)`
+- Supply: `EMPTY: Cockpit`, `Fetch a battery at the POWER CORE (3 ready)`, `THRUSTERS EMPTY: the ship can't steer. Fetch a battery at the POWER CORE (3 ready)`
 - Battery return: `2 batteries back in the core`
 
 ## Space (body_warn, phenomena labels, galaxy)
@@ -74,8 +74,20 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Crew chip: name, then `ROOM` or `ROOM · job`. Tags: `YOU`, initials, `BOARDER` (dashed frame). Bots: small chips `BOT  GUN 1`, more than four fold to `BOTS  5 at their stations`.
 - System row: line 1 is the name alone and never changes (`THRUSTERS`), with the station tag: `YOU`, initials, `BOT`, `NO ONE`. Line 2 leads with the trouble word, always one of: `FIRE`, `BREACH`, `BROKEN` (`BROKEN 1/6`), `GONE`, `EMPTY`, `LOW`, `NO CREW`, `NO PILOT`, `ION HIT`, `HACKED`; then health pips and the battery or ammunition blocks. `EMPTY` and `LOW` are only ever about supply.
 - Under the rows while a supply is low: `Fetch a battery at the REACTOR  (4 ready)`.
-- Hint while the cursor is away: `HOLD TAB  point at these`.
+- Key caps on the bar's top line, always these and in this order (the seat line is gone; the bar's chips and rows say ship, seat and room): `F leave seat`, `Z window` / `Z gun view` (gunners), `L doors` (control room), `HOLD TAB point`, `F1 help`. On foot only the last two.
 - Plate when pointing: title, then plain lines: `You are at this station`, `NO ONE here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough crew aboard (Command Points)`, `Batteries: 3 of 6 shots`, `Batteries EMPTY: fetch a battery at the REACTOR`, `Health 40%: the MEDBAY heals`.
 - Volley bar seat strip: seat names only, the same at every size: `PILOT  GUN 1  GUN 2  CONTROL`.
 - World labels on a crowded arrival: one label per kind of hazard in view, the nearest; a label whose dot and leader are hidden by the HUD carries a small tick toward its thing.
 - The pilot's own guns are a fixed row of the ship bar (`PILOT GUNS`), like every manned gun.
+- Volley bar seat strip title: `CREW VOLLEYS`. It lists only seats with guns and shows only while another gun seat is manned (bots count).
+- Gun sight when the aim leaves the arc: `OUT OF ARC: AIM RIGHT   or the pilot turns left` (the arrow and the first words always agree: both say where YOU move the aim).
+- Trouble arrows on foot (no chip row; at most three, nearest first, fire before breach before broken): `FIRE: hold R`, `HULL BREACH: hold R`, `BROKEN: hold R` at the spot; on another deck `FIRE: deck 3, up` with the arrow on the ladder that leads there. An arrow that would lie under a panel or a key row steps inward or sideways and keeps its true direction.
+- Target window: about half its area while you fight, full on Tab (as big as fits beside the target), never over the target itself: it drops to the lower right instead.
+- Ship card: only on Tab or while pointing at the bar, seated and on foot. Where the bar leaves no room under the globe (big ships, small windows) it stands beside the globe.
+- Tab on foot: rooms near you by name and state, flat, one line each at one size: `BRIDGE  ·  BROKEN: hold R to repair`, `REACTOR  ·  40%`, `LADDER UP: SPACE`. They yield to panels, prompts and each other and are never cut by the screen edge. No world-size words inside ships.
+- In-world gauges yield to panels and notices; the target name and the tile name step to a free place (never across the crosshair, the Tab health bar or the volley title). The target window keeps a clear gap to the target's bracket: where the full Tab window would not fit beside it, it stays small.
+- A shuttle's energy source is the `POWER CORE` everywhere (bar row, foot line, arrows, lessons, builder part name). `CORE` alone always means the team's Core. Bigger ships say `REACTOR`.
+- Spacewalk: top lines `OUTSIDE   suit air 84 s   ·   any shot close by kills` (under 20 s: `GET BACK IN!`), a SUIT AIR bar under them, and your nearest own hatch marked in the world in pale blue: `YOUR HATCH  30 m`, off screen an arrow with `YOUR HATCH  30 m  ·  behind you`. In reach the mark goes and the USE line says `E: go in (hatch of Frigate Vanguard)`.
+- Hook and tractor lines are drawn only in the OUTSIDE window while you walk inside either ship they join.
+- Colour, one meaning each: your target (bracket, TARGET name, target window frame, declared-tile square, globe lock ring) is warm white `fffbe8` with a dark edge (`Clarity.TARGET`), in every match. Yellow on screen is only team YELLOW on hulls and the health ramp's "damaged". The ship card's `YOUR SHIP` title is in your team's glow.
+- System map: range rings step 5 / 10 / 25 / 50 km so there are never more than about twelve; labels take the first free place beside their thing.

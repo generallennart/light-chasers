@@ -2171,7 +2171,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam := _root_cam()
 	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
 		var sp := cam.unproject_position(tag.global_position)
 		var w := 14.0 * who.length() + 10.0
@@ -2563,8 +2563,25 @@ func _make_sever(t: Vector3i) -> Node3D:
 var _badges: Array = []
 
 
+## The main window's current camera, looked up once per frame for all ships
+## (a whole-tree search with a debug print ran here per seated figure, per
+## frame: HUD audit 18 Dec).
+static var _rc_frame := -1
+static var _rc: Camera3D = null
+func _root_cam() -> Camera3D:
+	var f := Engine.get_process_frames()
+	if f != _rc_frame or not is_instance_valid(_rc):
+		_rc_frame = f
+		_rc = get_viewport().get_camera_3d() if is_inside_tree() else null
+		if is_inside_tree():
+			for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
+				if c0.current and c0.get_viewport() == get_tree().root:
+					_rc = c0
+	return _rc
+
+
 func _fade_badges() -> void:
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam := _root_cam()
 	if cam == null:
 		return
 	for k in range(_badges.size() - 1, -1, -1):
@@ -2575,6 +2592,12 @@ func _fade_badges() -> void:
 		var d: float = (sp as Sprite3D).global_position.distance_to(cam.global_position)
 		var a := clampf((d - 2.5) / 3.0, 0.12, 1.0)
 		var col: Color = sp.get_meta("col")
+		# In-world marks keep off the top lines and panels, like notices
+		# and gauges (vision: a fire ring lay over the title and HEALTH).
+		if not cam.is_position_behind(sp.global_position):
+			var bp := cam.unproject_position(sp.global_position)
+			if Clarity.under_hud(Rect2(bp - Vector2(26, 26), Vector2(52, 52))):
+				a = 0.0
 		(sp as Sprite3D).modulate = Color(col, a)
 
 

@@ -31,6 +31,7 @@ PLATE = 1.0
 
 PIVOTS = {
     "torso": (0, 0, 0),
+    "frame": (0, 0, 0),
     "arm_l": (-0.29, 0.42, 0), "arm_r": (0.29, 0.42, 0),
     "fore_l": (-0.29, 0.13, 0), "fore_r": (0.29, 0.13, 0),
     "leg_l": (-0.1, -0.2, 0), "leg_r": (0.1, -0.2, 0),
@@ -53,13 +54,6 @@ def torso(s, p, g, v):
     for x in (-0.22, 0.22):
         cyl(s, 0.06, 0.06, 0.3, (x, 0.16, 0.24), "y", 10, DARKS, cap_shade=SEAM)
     box(g, (0.16, 0.025, 0.01), (0, 0.1, 0.335), 1.0)
-    # carry frame behind the pack (G: crew carry up to 4 loads): a shelf and
-    # two rails; Art "pile" socket sits on the shelf
-    box(s, (0.42, 0.035, 0.26), (0, -0.12, 0.47), DARKS, bevel=0.01)
-    for x in (-0.2, 0.2):
-        box(s, (0.035, 0.62, 0.035), (x, 0.18, 0.59), DARKS)
-        box(s, (0.035, 0.035, 0.26), (x, -0.12, 0.47), DARKS)
-        box(s, (0.035, 0.035, 0.26), (x, 0.47, 0.47), DARKS)
     # helmet: big round dome, wide visor, small lamp, neck ring
     torus(s, 0.13, 0.04, (0, 0.44, 0), "y", 14, 4, DARKS)                     # neck ring
     sphere(s, 0.23, (0, 0.66, 0.01), 3, SUIT)
@@ -102,10 +96,21 @@ def shin(s, p, g, side):
     box(p, (0.12, 0.04, 0.06), (0, -0.25, -0.16), PLATE, bevel=0.015)         # toe cap
 
 
+def frame(s, p, g, v):
+    # carry frame behind the pack (G: crew carry up to 4 loads): a shelf and
+    # two rails; Art "pile" socket sits on the shelf. Separate object: shown
+    # only while a load is carried (vision 12-18: the frame IS the carry cue).
+    box(s, (0.42, 0.035, 0.26), (0, -0.12, 0.47), DARKS, bevel=0.01)
+    for x in (-0.2, 0.2):
+        box(s, (0.035, 0.62, 0.035), (x, 0.18, 0.59), DARKS)
+        box(s, (0.035, 0.035, 0.26), (x, -0.12, 0.47), DARKS)
+        box(s, (0.035, 0.035, 0.26), (x, 0.47, 0.47), DARKS)
+
+
 def build():
     reset_scene()
     obs = []
-    parts = [("torso", lambda s, p, g, v: torso(s, p, g, v))]
+    parts = [("torso", lambda s, p, g, v: torso(s, p, g, v)), ("frame", frame)]
     for side in ("l", "r"):
         parts += [("arm_" + side, lambda s, p, g, v, sd=side: arm(s, p, g, sd)),
                   ("fore_" + side, lambda s, p, g, v, sd=side: fore(s, p, g, sd)),

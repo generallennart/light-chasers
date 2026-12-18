@@ -4303,6 +4303,15 @@ func _take_screenshots(prefix: String) -> void:
 			Clarity.panel_size = int(a.trim_prefix("--panel="))
 		if a == "--help" and controller:
 			controller._show_help = true
+		if a.begins_with("--bright-sky"):
+			# Worst-case backdrop for label stills (clarity): a flat bright
+			# sky like a star disc or glowing nebula filling the view.
+			var bright := Color(a.trim_prefix("--bright-sky=")) if "=" in a else Color("ffc0cb")
+			for we in find_children("*", "WorldEnvironment", true, false):
+				if we.environment:
+					we.environment.background_mode = Environment.BG_COLOR
+					we.environment.background_color = bright
+					we.environment.background_energy_multiplier = 1.0
 	for a in OS.get_cmdline_user_args():
 		if a == "--gun-pov":
 			Clarity.gun_pov = true   # dev screenshots of the over-the-gun view
@@ -4357,6 +4366,25 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				# --shot-backdrop=star|nebula: a bright wall far behind your
+				# target (do white marks hold against a bright sky?).
+				for bd in OS.get_cmdline_user_args():
+					if bd.begins_with("--shot-backdrop="):
+						var bme = ships[crew[me].ship]
+						var bt = ships.get(bme.target_id)
+						if bt != null:
+							var wall := MeshInstance3D.new()
+							var qm := SphereMesh.new()
+							qm.radius = 900.0
+							qm.height = 1800.0
+							wall.mesh = qm
+							var wm := StandardMaterial3D.new()
+							wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+							wm.albedo_color = Color("ffc46a") if bd.ends_with("star") else Color("ff9aa6")
+							wall.material_override = wm
+							add_child(wall)
+							var away: Vector3 = (bt.global_position - bme.global_position).normalized()
+							wall.global_position = bt.global_position + away * 1500.0
 				# --shot-aim-yaw=DEG: turn your aim away (target off screen).
 				for ay in OS.get_cmdline_user_args():
 					if ay.begins_with("--shot-aim-yaw=") and controller:
@@ -4406,6 +4434,19 @@ func _take_screenshots(prefix: String) -> void:
 							var fake := 9001 + k
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+					if "--shot-carry" in OS.get_cmdline_user_args():
+						# Dev (art carry frame): two teammates on foot beside you,
+						# one empty-handed, one carrying 3 batteries on the frame.
+						get_tree().create_timer(8.0).timeout.connect(func():
+							var mp: Array = avatar_pos.get(me, [sh.ship_id, Vector3.ZERO, 0.0])
+							for k in 2:
+								var fake := 9101 + k
+								Net.players[fake] = ["Ana", "Ben"][k]
+								crew[fake] = {"team": crew[me].team, "ship": 0, "seat": "", "walk": sh.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 3 * k, "item": {}}
+								var off: Vector3 = [Vector3(0.0, 0, 1.1), Vector3(1.3, 0, 0.3)][k]
+								_put_on_foot(fake, sh.ship_id, Interior.open_spot(sh, Interior.tile_of(mp[1] + off), mp[1] + off))
+								avatar_pos[fake][2] = 0.7 - 1.4 * k   # three-quarter back to the camera: the frame shows
+							_sync_crew.rpc(crew))
 					var st := Interior.seat_tile(sh, "helm")
 					if not "--calm" in OS.get_cmdline_user_args():
 						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
@@ -4519,7 +4560,13 @@ func _take_screenshots(prefix: String) -> void:
 					if "--shot-eva" in OS.get_cmdline_user_args():
 						for k5 in sh.doors:
 							if Interior.is_hatch(k5):
-								eva_start(me, Eva.hatch_outside(sh, k5) + Vector3(0, 0.5, 0), sh.velocity, sh)
+								# --shot-eva-far=M: that many metres out (way-home mark).
+								var far := Vector3(0, 0.5, 0)
+								for fa in OS.get_cmdline_user_args():
+									if fa.begins_with("--shot-eva-far="):
+										var ho: Vector3 = Eva.hatch_outside(sh, k5)
+										far = (ho - sh.global_position).normalized() * float(fa.trim_prefix("--shot-eva-far="))
+								eva_start(me, Eva.hatch_outside(sh, k5) + far, sh.velocity, sh)
 								break
 					# --shot-sever: every corridor cell destroyed (cut-off view).
 					if "--shot-sever" in OS.get_cmdline_user_args():
@@ -4542,6 +4589,15 @@ func _take_screenshots(prefix: String) -> void:
 						sh.fires[Interior.tile_of(controller._walk_pos)] = 1.0
 						crew[me].hp = 60.0
 					for arg in OS.get_cmdline_user_args():
+						# --shot-fire-part=TYPE: a fire in that room (trouble on
+						# another deck, for the arrows).
+						if arg.begins_with("--shot-fire-part="):
+							var fi: int = sh.types.find(arg.trim_prefix("--shot-fire-part="))
+							var ft: Dictionary = Interior.tiles(sh)
+							for tk in ft:
+								if not ft[tk].is_empty() and ft[tk][0] == fi:
+									sh.fires[tk] = 1.0
+									break
 						# --shot-broken=TYPE breaks the first part of that family (FTL state test).
 						if arg.begins_with("--shot-broken="):
 							for k in sh.types.size():

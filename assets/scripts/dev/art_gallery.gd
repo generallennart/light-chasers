@@ -337,6 +337,7 @@ func _poses() -> void:
 				var c := Art.prop("cell")
 				c.position = Vector3(-0.09 + 0.18 * (k % 2), 0.17 + 0.37 * (k / 2), 0.0)
 				(av.pile as Node3D).add_child(c)
+			(av.frame as Node3D).visible = true
 			continue
 		if r[2] != "":
 			var pr := Art.prop(r[2])
