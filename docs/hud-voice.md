@@ -77,3 +77,5 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Hint while the cursor is away: `HOLD TAB  point at these`.
 - Plate when pointing: title, then plain lines: `You are at this station`, `NO ONE here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough crew aboard (Command Points)`, `Batteries: 3 of 6 shots`, `Batteries EMPTY: fetch a battery at the REACTOR`, `Health 40%: the MEDBAY heals`.
 - Volley bar seat strip: seat names only, the same at every size: `PILOT  GUN 1  GUN 2  CONTROL`.
+- World labels on a crowded arrival: one label per kind of hazard in view, the nearest; a label whose dot and leader are hidden by the HUD carries a small tick toward its thing.
+- The pilot's own guns are a fixed row of the ship bar (`PILOT GUNS`), like every manned gun.

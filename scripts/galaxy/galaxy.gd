@@ -1919,6 +1919,14 @@ func _draw_flat_labels() -> void:
 			if dot_ok:
 				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
 				_flat_ctl.draw_circle(b2, 2.8, it[2])
+			elif b2.distance_to(tip) > 10.0:
+				# Dot and leader both lost under the HUD: a small tick on the
+				# label's own edge still says which way its thing lies (vision).
+				var d := (b2 - tip).normalized()
+				var side := d.orthogonal() * 5.0
+				var tri := PackedVector2Array([tip + d * 11.0, tip + d * 2.0 + side, tip + d * 2.0 - side])
+				_flat_ctl.draw_colored_polygon(tri, Color(0, 0, 0, 0.85))
+				_flat_ctl.draw_colored_polygon(PackedVector2Array([tip + d * 9.0, tip + d * 3.0 + side * 0.6, tip + d * 3.0 - side * 0.6]), it[2])
 		placed.append([it, at, box])
 	for pl in placed:
 		var it: Array = pl[0]
@@ -2028,9 +2036,18 @@ func _declutter_labels() -> void:
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []
 	var flat: Array = []
+	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	_flat_layer()
 	for it in items:
 		var r0: Rect2 = it[2]
+		# A crowded arrival: one label per kind of hazard in view, the
+		# nearest (vision on QA r10: six stacked world labels). The others
+		# keep their look in space and get their label as you come closer.
+		var kind := str(it[1].text).get_slice(" · ", 0) if " · " in str(it[1].text) else ""
+		if kind != "" and kinds.has(kind):
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			continue
 		# Hazard labels ("NAME · effect") may never vanish because a mark or
 		# a small window crowds them (vision, 1280x720): they step up or down
 		# with a leader line back to their spot. Plain names just yield.
@@ -2074,6 +2091,8 @@ func _declutter_labels() -> void:
 		it[1].set_meta("declutter_hidden", true)
 		if not clash:
 			kept.append(r)
+			if kind != "":
+				kinds[kind] = true
 			var lc: Color = it[1].modulate
 			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5]])
 	_flat_labels = flat
