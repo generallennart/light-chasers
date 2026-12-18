@@ -2306,7 +2306,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 	if Clarity.compact() and (_split_on() or Clarity.gun_pov):
 		# The ship bar names ship and seat and carries these keys as caps on
 		# its top line: no floating seat line (vision batch 3 B).
-		if Clarity.supply_in_bar and ship_bar and ship_bar.visible:
+		if Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open):
 			return ""
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
 		return Keybinds.fmt("%s   %s   {man} leave seat   %sTab info   F1 help%s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   "),
