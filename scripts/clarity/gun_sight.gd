@@ -96,6 +96,8 @@ func _draw() -> void:
 			ok += 1
 		elif b == "blocked":
 			why = "blocked"
+	Clarity.gun_bears = ok > 0
+	Clarity.gun_bears_frame = Engine.get_process_frames()
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return
@@ -120,9 +122,17 @@ func _draw() -> void:
 		_cross(p, SIGHT)
 		if ok < alive:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
-		elif _seat_t < 10.0 or int(controller._volley) == _shots_seen:
+		elif _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
 			# Until you have fired once (or 10 s): what to do here.
-			_caps(font, p + Vector2(0, 110.0), [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RMB", "zoom"]], SIGHT)
+			# Never on the target, its bracket or the declared tile (QA r10):
+			# the row takes the first free place under or over the sight.
+			var at := p + Vector2(0, 110.0)
+			for off: Vector2 in [Vector2(0, 110), Vector2(0, -96), Vector2(0, 170), Vector2(0, -156), Vector2(-260, 40), Vector2(260, 40)]:
+				var rr := Rect2(p + off + Vector2(-170.0, -24.0), Vector2(340.0, 36.0))
+				if not Clarity.under_marks(rr) and not Clarity.under_hud(rr) and get_viewport_rect().grow(-8.0).encloses(rr):
+					at = p + off
+					break
+			_caps(font, at, [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RMB", "zoom"]], SIGHT)
 
 
 ## Which way the ship must turn so gun g faces dir (vision r3: the pilot is

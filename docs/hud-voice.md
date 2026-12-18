@@ -31,6 +31,11 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Seat line: `Ship  GUNNER 1  F leave seat  Z window (or Z gun view)  Tab info  F1 help`
 - Sight: `OUT OF ARC   PILOT: TURN LEFT`, `BLOCKED BY OUR HULL   PILOT: NOSE UP`, `2 OF 3 GUNS BEAR`, `GUNS BROKEN`
 - Volley title: `VOLLEY READY - CLICK TO FIRE` / `CHARGING 82%` / `HOLDING FIRE`
+- Nothing to shoot at (no target, no fight, no other team's ship in fight range): the title is `GUNS READY`, never a call to click.
+- A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
+- An unmanned pilot seat is `NO PILOT`; `EMPTY` is only ever a supply that ran out.
+- Jump charge: `JUMP CHARGING 37%  ·  38 s left`, the reason on its own second line.
+- Seated with fire, breach or a broken system aboard: the ship bar's foot line says `F: stand up and fix` (no chip row repeats the rows).
 
 ## On foot (walk_hud, crew_overlay, interior)
 - `[F] fly the ship (COCKPIT)`, `[F] MAN the GUNNER 1 station`, `[E] open this door`
@@ -59,7 +64,8 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Label rank (vision): hazard labels (`NAME · effect`) outrank plain names and never drop for a smaller window or a crowding mark; they step aside with a leader to their spot. Names yield. Far-system sky names yield to everything in the system. The Core / goal mark wins its spot over all world labels.
 - Where you are (one plate, top centre, body_warn._draw_fog): `GLOWING NEBULA · you see only 600 m`, `DARK NEBULA · you see only 300 m`, `TANGLED SPACE · you see only 600 m`, `METEOR FIELD · rocks hit you, shields and point defence stop them`. A ship lost in murk fades with `LOST IN THE NEBULA` on a plate. Off-screen arrows name the ship: `Lancer 300 m`, `TARGET Lancer 300 m`.
 - System edge (past Galaxy.EDGE_WARN): plate line `LEAVING ZANDRA · nothing out here, turn back to its star`; a ring on the star, or an edge arrow when it is off screen, labelled `STAR · the way back`; outward cruise refused shows greyed `HOLD SHIFT  no cruise: leaving ZANDRA, turn back to its star` (lit for 1.5 s when pressed). The LEAVING note never joins the CRUISE OFF status line.
-- Star heat on a shield (SUPPLY panel title line, so the panel never changes size; moves to the SHIELDS row of the ship bar when that lands): `SUN HEAT: arc at 55 %, holding` (amber) while the arc holds, `SUN HEAT: arc at 25 %, failing` (orange, pulsing) when losing or under 30 %, `SUN HEAT: arc at 40 %, last charge` when the shield store is empty (the percentage is the arc, never the battery gauge below it) (SHIELDS then leaves the EMPTY line). Inside a star's heat band the where-you-are plate says `STAR HEAT · hull burns, facing shields hold it`. While holding heat the travel row keeps off the heated arc. Label leaders and dots never cross HUD text: a dot under the HUD is dropped with its leader.
+- Star heat on the ship bar's SHIELDS row (line 2, the row's own short form, the row never grows): `SUN 55% HOLDING` (amber), `SUN 25% FAILING` (orange, pulsing), `SUN 40% LAST CHARGE` when the shield store is empty (takes the place of EMPTY). Fire, breach or a broken generator outrank it. The pointing plate gives the whole sentence below.
+- Star heat, whole sentence (pointing plate; the old SUPPLY panel title line): `SUN HEAT: arc at 55 %, holding` (amber) while the arc holds, `SUN HEAT: arc at 25 %, failing` (orange, pulsing) when losing or under 30 %, `SUN HEAT: arc at 40 %, last charge` when the shield store is empty (the percentage is the arc, never the battery gauge below it) (SHIELDS then leaves the EMPTY line). Inside a star's heat band the where-you-are plate says `STAR HEAT · hull burns, facing shields hold it`. While holding heat the travel row keeps off the heated arc. Label leaders and dots never cross HUD text: a dot under the HUD is dropped with its leader.
 - Travel row: keys always in the same order (SHIFT, then SPACE) and the row keeps its place when words change: a long reason shortens (no brackets) or wraps onto two lines under its own key. The cruise state is said once, on the SHIFT entry (`CRUISING`, `cruise starting, keep holding`, `cruise off, slowing down`), never again in the status line. The status line plate never sits on your own ship: it moves under or above the travel row, or above the ship.
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr`
 
@@ -71,3 +77,5 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Hint while the cursor is away: `HOLD TAB  point at these`.
 - Plate when pointing: title, then plain lines: `You are at this station`, `NO ONE here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough crew aboard (Command Points)`, `Batteries: 3 of 6 shots`, `Batteries EMPTY: fetch a battery at the REACTOR`, `Health 40%: the MEDBAY heals`.
 - Volley bar seat strip: seat names only, the same at every size: `PILOT  GUN 1  GUN 2  CONTROL`.
+- World labels on a crowded arrival: one label per kind of hazard in view, the nearest; a label whose dot and leader are hidden by the HUD carries a small tick toward its thing.
+- The pilot's own guns are a fixed row of the ship bar (`PILOT GUNS`), like every manned gun.
