@@ -17,6 +17,7 @@ const TARGET := {
 }
 
 var _shield0 := 0.0
+var _shield_store := {}
 
 
 func _spawn_target() -> void:
@@ -40,7 +41,17 @@ func _arm_target() -> void:
 	var d := ship_of("target")
 	if d:
 		d.remove_meta("tutorial_safe")
+		# A shield out-regenerates one cheap laser (40/s): this one is low
+		# on power, so its battery runs flat and the shield stays down.
+		for k in d.shield_arc_hp.size():
+			d.shield_arc_hp[k] = minf(d.shield_arc_hp[k], 80.0)
+		for i in d.types.size():
+			if Defs.family(d.types[i]) == "shield" and i < d.store.size():
+				d.store[i] = minf(d.store[i], 0.3)
+			elif d.max_hp[i] > 0.0:
+				d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.5))
 	_shield0 = maxf(1.0, _shield_left())
+	_aim_at_part("target", "helm")   # its middle: the front row is the shield and air
 
 
 ## A part of the target is badly hurt (cracked: under 30%) but still there.
@@ -52,6 +63,47 @@ func _cracked() -> bool:
 		if Defs.family(d.types[i]) != "shield" and d.max_hp[i] > 0.0 and d.hp[i] < d.max_hp[i] * 0.3:
 			return true
 	return false
+
+
+## The target's shield stays starved (its bot crew would haul it a battery)
+## and your cockpit stays fed (this drill is about the target, not supply).
+func before_simulate(s: Node) -> void:
+	super.before_simulate(s)
+	if tut.free_play:
+		return
+	var d := ship_of("target")
+	if s == d and _shield0 > 0.0:
+		# Its battery only ever goes down: what the shield spends is gone.
+		for i in s.types.size():
+			if Defs.family(s.types[i]) == "shield" and i < s.store.size():
+				var cap: float = float(_shield_store.get(i, 0.3))
+				s.store[i] = minf(s.store[i], cap)
+				_shield_store[i] = s.store[i]
+	elif s == my_ship():
+		# Every battery of yours (cockpit, laser) stays full here.
+		for i in mini(s.types.size(), s.store.size()):
+			if Supply.kind(s.types[i]) == "energy" and s.store_max[i] > 0.0:
+				s.store[i] = s.store_max[i]
+
+
+var _dbg_t := 0.0
+
+func tick(_delta: float) -> void:
+	var d := ship_of("target")
+	if not tut.autoplay or d == null:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < _dbg_t:
+		return
+	_dbg_t = now + 20.0
+	var si := first_part(d, "shield")
+	print("[shields] step %d  shield %.0f/%.0f arcs %s  store %.2f  health %.2f  volleys %d" % [tut.step_i, d.shield_hp, d.shield_max, str(d.shield_arc_hp),
+		d.store[si] if si >= 0 and si < d.store.size() else -1.0, d.health_fraction(), ctl()._volley])
+
+
+## The target window (top right): the target big enough to read.
+func _card() -> Variant:
+	return Clarity.card_windows[0] if not Clarity.card_windows.is_empty() else _mark("target")
 
 
 func _fire_at_target(cond: Callable, limit: float) -> void:
@@ -71,14 +123,14 @@ func steps() -> Array:
 			"solve": func(): await wait(0.8); await _lock_solve("target")},
 		{"id": "shield", "sheet": 1.5, "text": "Its **shield** catches your shots first. Hold {LMB} until the shield breaks.",
 			"enter": _arm_target,
-			"sheet_focus": func(): return [[_mark("target"), 60.0]],
+			"sheet_focus": func(): return [[_card(), -1.0]],
 			"check": _shield_down,
 			"progress": func(): return 1.0 - _shield_left() / _shield0,
 			"marker": func(): return _mark("target"), "label": "SHIELD",
-			"hint": "The bubble flashes where it's hit. A shield draws on its own battery, so it fails sooner when that runs low.",
+			"hint": "The bubble flashes where it's hit. A shield refills from its own battery; with power, a broken one comes back after a few seconds.",
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
-		{"id": "hull", "sheet": 2.0, "text": "Down: a broken shield comes back after a few seconds. Keep firing: watch its parts turn **red**, smoke and **crack**.",
-			"sheet_focus": func(): return [[_mark("target"), 60.0]],
+		{"id": "hull", "sheet": 2.0, "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
+			"sheet_focus": func(): return [[_card(), -1.0]],
 			"check": _cracked,
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"hint": "Cracked parts are close to breaking. Your own ship shows its damage the same way.",

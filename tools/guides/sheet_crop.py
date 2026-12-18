@@ -20,6 +20,8 @@ def ring(d, p, x0, y0):
     """A callout: a ring round a point, or a box round a panel, yellow on a
     dark plate (a wider black stroke under it)."""
     x, y = p[0] - x0, p[1] - y0
+    if len(p) >= 3 and p[2] < 0:
+        return   # crop target only, no callout
     if len(p) >= 5 and p[2] == 0:
         w, h = p[3] / 2, p[4] / 2
         for wd, col in ((8, PLATE), (3, RING)):

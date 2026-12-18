@@ -92,6 +92,18 @@ const COURSES := [
 				["CLOUDS", "Dust slows you and its grit hurts at speed; nebulae blind you. Inside, cruise won't build up: go in slowly.", "into"],
 				["STARS", "The plate at the top warns CAUTION, then DANGER, and counts the distance. Stars burn close and kill on touch.", "star"],
 			]}},
+	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
+		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
+		"done": "You can go outside, gather scrap and get back in. Next: GUNNERY.",
+		"acts": [{"id": "drill_eva", "title": "BOARDING AND EVA", "script": "res://scripts/tutorial/drill_eva.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "going outside, and getting into other ships",
+			"cards": [
+				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
+				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} {ladder_down}. 90 s of air, and one shot kills.", "fly"],
+				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
+				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
+			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
 		"done": "You can aim a turret, fire, lock a target and lead it. Next: CREW AND REPAIRS.",
@@ -572,7 +584,8 @@ func _screen_px(p: Variant) -> Variant:
 		if rr.size.x < 12.0:
 			return null
 		var c: Vector2 = rr.get_center()
-		return [c.x, c.y, 0.0, rr.size.x, rr.size.y]
+		# [Rect2, -1]: crop on it, no box (a target window is its own frame).
+		return [c.x, c.y, -1.0 if r < 0.0 else 0.0, rr.size.x, rr.size.y]
 	if p is Vector2:
 		var v: Vector2 = p
 		if v.x <= 1.0 and v.y <= 1.0:
