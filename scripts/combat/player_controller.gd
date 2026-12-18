@@ -1089,6 +1089,8 @@ func _process(delta: float) -> void:
 		_globe.position = Vector2(12, 12 + Clarity.top_reserved)
 	else:
 		_globe.position = Vector2(16 + 300.0 * Clarity.panel_scale() + 12.0, get_viewport().get_visible_rect().size.y - _globe.size.y - 12.0)
+	# The ship card takes the globe's place while asked for on a big ship.
+	_globe.modulate.a = 1.0 - (own_panel.over_globe() if own_panel != null else 0.0)
 	if (_split_on() or (Clarity.gun_pov and Clarity.at_gun)) and _globe.visible:
 		Clarity.under_globe = _globe.position.y + _globe.size.y + 10.0
 		Clarity.under_globe_x = 20.0
