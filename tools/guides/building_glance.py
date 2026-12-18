@@ -146,10 +146,10 @@ pics.append(p)
 
 # 6 TEST FLIGHT: a frame of the flight, and the button that starts it.
 # The flight frame is a fixed, checked still (tools/guides/src/fly.png): a live
-# shot frames differently each run and can cut HUD words in half. The crop keeps
-# the ship and its key row, and stops above the volley bar and right of the
-# left HUD column.
-p = cover(Image.open(os.path.join(os.path.dirname(__file__), "src", "fly.png")).convert("RGB"), (440, 330, 1180, 723))
+# shot frames differently each run and can cut HUD words in half. It is shot at
+# 1600x850, the tile's own shape, so the whole screen fits with nothing cut:
+# ship bar, target window, own ship and every key row.
+p = cover(Image.open(os.path.join(os.path.dirname(__file__), "src", "fly.png")).convert("RGB"), (0, 0, 1600, 850))
 d = ImageDraw.Draw(p)
 btn = shot("lancer.png").crop((1378, 856, 1522, 895))
 bw, bh = inset(p, btn, 14, 14, 1.4)
