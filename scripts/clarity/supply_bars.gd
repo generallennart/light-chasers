@@ -187,6 +187,9 @@ func _process(delta: float) -> void:
 		return
 	_rows = rows_for(ship)
 	_critical_alert(ship, delta)
+	if Clarity.supply_in_bar:
+		visible = false   # the ship bar draws the blocks; the alert above still runs
+		return
 	# G 2026-12-09: energy bars always visible (no folding), kept small.
 	_full = []
 	var low := false

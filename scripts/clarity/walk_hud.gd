@@ -226,9 +226,9 @@ func _chips(ship: Node) -> Array:
 	if broken > 0:
 		chips.append(["broken", plural(broken, "SYSTEM BROKEN", "SYSTEMS BROKEN")])
 	if _room_air < ShipInterior.AIR_PULSE:
-		chips.append(["air", "LOW AIR %d%%" % roundi(_room_air)])
+		chips.append(["air", ("THIS ROOM: LOW AIR %d%%" % roundi(_room_air)) if _room_air >= 1.0 else "THIS ROOM: NO AIR"])
 	elif ship.oxygen < Hazards.O2_DANGER:
-		chips.append(["air", "LOW AIR"])
+		chips.append(["air", "SHIP AIR LOW"])
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
 	for id in arena.ships:

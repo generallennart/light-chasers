@@ -1,0 +1,1090 @@
+extends Control
+## The ship bar (G 2026-12-18: "like in FTL where rooms/persons have locations
+## on the side or bottom of the screen which you can hover over for info or
+## locations; only the ship you're on").
+##
+## Bottom-left, two strips for the ship you are aboard and no other:
+##   CREW     one chip per body aboard: name, health, where they are, what
+##            they are doing.
+##   SYSTEMS  one chip per station or kind of room: icon, a pip per part
+##            (health ramp), trouble badge (fire / breach / broken), who mans it.
+## Point at a chip (hold Tab or tap Alt for the cursor): a plate says what it
+## is and what to do, and the ship card above marks where it is.
+## State reads by shape and brightness, never hue alone (deutan/protan).
+
+const Interior := preload("res://scripts/interior/interior.gd")
+const RoomArt := preload("res://scripts/interior/room_art.gd")
+const SupplyBars := preload("res://scripts/clarity/supply_bars.gd")
+
+## The bar is as wide as the ship card above it: two columns of each.
+const BAR_W := 300.0
+const SYS_W := 142.0
+const SYS_H := 32.0
+const CREW_W := 142.0
+const CREW_H := 38.0
+const BOT_H := 20.0
+const ENERGY := Color("8ccbff")
+const AMMO := Color("e8d8a0")
+## Enemy boarders aboard your ship always get a chip (vision 2026-12-18,
+## provisional, noted for G: it rules out sneaking). false = only while a
+## crew member of yours shares their room.
+const BOARDERS_ALWAYS := true
+## More bots than this fold into one "BOTS n" chip.
+const BOT_CHIPS := 4
+const MINI := 31.0
+const GAP := 4.0
+## Rows with a name: stations and what keeps the ship flying and alive.
+const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield"]
+const PAD := 6.0
+const HEAD_H := 15.0
+const REFRESH := 0.12
+const OK := Color("8ccbff")
+const WARN := Color("f0e442")
+const BAD := Color("d55e00")
+const PALE := Color("fffbe8")
+const PLATE := Color(0.02, 0.03, 0.06, 0.84)
+const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield",
+	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "clone", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
+## Parts that are furniture or structure, not a system worth a chip.
+const SKIP := ["hull", "armor", "hatch", "extinguisher", "door", "wedge", "nose"]
+
+var arena: Node
+var controller: Node
+
+var _ship: Node
+var _sys: Array = []      # [{key, name, icon, parts, pips, state, by, you, fires, breaches, lines}]
+var _bots: Array = []     # bots at seats (compact chips, or one BOTS n chip)
+var _crew: Array = []     # [{peer, name, you, hp, where, tile, job, kind, bot, foe, seat}]
+var _rects: Array = []    # [[Rect2 (unscaled), "sys"|"crew", index]]
+var _hover_kind := ""
+var _hover_i := -1
+var _clock := 0.0
+var _scale := 1.0
+var _base := Vector2(320, 100)
+var _tip_rect := Rect2()
+var _foot := ""
+var _since: Dictionary = {}   # group key -> when its trouble word last changed
+var _words: Dictionary = {}
+## Dev screenshots: --bar-hover=sys:2 or crew:0 points at a chip without a mouse.
+var _fake := ""
+var _tab_test := ""
+var _tab_t := 0.0
+var _tab_done := false
+var _clip := false
+var _boarder := false
+var _enemy_test := false
+var _enemy_t := 0.0
+var _clip_t := 0.0
+var _clip_step := 0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bar-hover="):
+			_fake = a.trim_prefix("--bar-hover=")
+		if a == "--bar-enemy":
+			_enemy_test = true   # dev: put you on foot aboard the nearest enemy ship, for stills
+		if a == "--bar-boarder":
+			_boarder = true   # dev: an enemy body walking aboard, for stills
+		if a == "--bar-clip":
+			_clip = true   # dev: the review clip (Tab-point at crew and a system, then hit, fire, breach)
+		if a.begins_with("--bar-tab="):
+			_tab_test = a.trim_prefix("--bar-tab=")   # dev: really hold Tab and move the mouse there
+
+
+func _my_ship() -> Node:
+	if arena == null or controller == null:
+		return null
+	var me: Dictionary = controller.my()
+	if me.is_empty() or me.get("dead", 0.0) > 0.0:
+		return null
+	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return null
+	return s
+
+
+func _process(delta: float) -> void:
+	_ship = _my_ship()
+	var show := _ship != null and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
+	if show and controller.my().get("eva", false):
+		show = false
+	visible = show
+	if not show:
+		Clarity.bar_h = 0.0
+		_hover_kind = ""
+		return
+	_clock -= delta
+	if _clock <= 0.0:
+		_clock = REFRESH
+		_collect()
+	if _enemy_test:
+		_enemy_t += delta
+		if _enemy_t > 7.0:
+			_enemy_test = false
+			var me_id: int = multiplayer.get_unique_id()
+			for sid in arena.ships:
+				var o = arena.ships[sid]
+				if o.alive and o.team != controller.my().get("team", -1) and o.team < 4:
+					var st := Interior.nearest_walkable(o, Interior.seat_tile(o, "helm"))
+					arena.crew[me_id].ship = 0
+					arena.crew[me_id].seat = ""
+					arena.crew[me_id].walk = sid
+					arena._place_avatar(me_id, sid, Interior.tile_center(st))
+					break
+	if _boarder and not arena.crew.has(9100) and _ship.team == controller.my().get("team", -1):
+		var st := Interior.nearest_walkable(_ship, Interior.seat_tile(_ship, "helm") + Vector3i(1, 0, 2))
+		Net.players[9100] = "Raider"
+		arena.crew[9100] = {"team": 1 - int(_ship.team), "ship": 0, "seat": "", "walk": _ship.ship_id, "hp": Defs.CREW_HP * 0.7, "dead": 0.0, "carry": 0, "item": {}}
+		arena.avatar_pos[9100] = [_ship.ship_id, Interior.tile_center(st), 0.0]
+	_layout()
+	if _clip:
+		_run_clip(delta)
+	if _tab_test != "":
+		_tab_t += delta
+		if _tab_t > 3.0 and _tab_t < 3.2:
+			var ev := InputEventKey.new()
+			ev.keycode = KEY_TAB
+			ev.physical_keycode = KEY_TAB
+			ev.pressed = true
+			Input.parse_input_event(ev)
+		elif _tab_t > 3.6:
+			var bits := _tab_test.split(":")
+			if bits[0] == "bot":
+				bits[0] = "bot"
+			for r in _rects:
+				if r[1] == bits[0] and r[2] == int(bits[1]):
+					if not _tab_done and _tab_t > 4.2:
+						_tab_done = true
+						get_viewport().warp_mouse(position + (r[0] as Rect2).get_center() * _scale)
+						print("[bar] warp to ", position + (r[0] as Rect2).get_center() * _scale)
+			if Engine.get_process_frames() % 20 == 0:
+				print("[bar] mouse mode %d, tab %s, hover %s %d, at %s" % [Input.mouse_mode, Input.is_key_pressed(KEY_TAB), _hover_kind, _hover_i, get_local_mouse_position()])
+	_hover()
+	queue_redraw()
+
+
+func _clip_key(down: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_TAB
+	ev.physical_keycode = KEY_TAB
+	ev.pressed = down
+	Input.parse_input_event(ev)
+
+
+func _clip_point(kind: String, key: String) -> void:
+	for r in _rects:
+		var hit: bool = r[1] == kind and (kind == "crew" or str(_sys[r[2]].key) == key)
+		if hit:
+			get_viewport().warp_mouse(position + (r[0] as Rect2).get_center() * _scale)
+			return
+
+
+func _clip_part(fam: String) -> int:
+	for i in _ship.types.size():
+		if Defs.family(_ship.types[i]) == fam and not _ship.ghost[i]:
+			return i
+	return -1
+
+
+func _run_clip(delta: float) -> void:
+	_clip_t += delta
+	var steps := [3.0, 3.6, 6.0, 8.5, 10.0, 12.5, 15.0]
+	if _clip_step >= steps.size() or _clip_t < steps[_clip_step]:
+		return
+	match _clip_step:
+		0:
+			_clip_key(true)
+		1:
+			_clip_point("crew", "")
+		2:
+			_clip_point("sys", "thruster")
+		3:
+			_clip_key(false)
+		4:
+			var i := _clip_part("thruster")
+			if i >= 0:
+				_ship.hp[i] = 0.0
+				_ship.hit_time[i] = Time.get_ticks_msec() / 1000.0
+		5:
+			var i := _clip_part("reactor")
+			if i >= 0:
+				_ship.fires[_ship.cells[i]] = 1.0
+		6:
+			var i := _clip_part("shield")
+			if i < 0:
+				i = _clip_part("laser")
+			if i >= 0:
+				_ship.breaches[_ship.cells[i]] = 0.5
+	_clip_step += 1
+
+
+# --- Data ------------------------------------------------------------------------
+
+func _group_key(i: int) -> String:
+	var t: String = _ship.types[i]
+	var f := Defs.family(t)
+	if t in Defs.BRAINS:
+		return "helm"
+	if Defs.MODULES.get(t, {}).has("weapon") and f != "pd":
+		var seat: String = _ship.seat_of[i]
+		return seat if seat.begins_with("gun") else ("helm_guns" if seat == "helm" else "guns")
+	return f
+
+
+func _group_name(key: String, t: String) -> String:
+	if key == "helm":
+		return Clarity.brain_word(_ship).replace("COMMAND DECK", "COMMAND")
+	if key == "helm_guns":
+		return "PILOT GUNS"
+	if key.begins_with("gun"):
+		return str(DesignLib.SEAT_NAMES.get(key, "GUNS")).replace("GUNNER", "GUN")
+	var n := Interior.part_name(Defs.family(t))
+	return {"THRUSTER": "THRUSTERS", "SHIELD GEN": "SHIELDS", "MISSILES": "MISSILES"}.get(n, n)
+
+
+func _tile_parts(t: Vector3i) -> Array:
+	return Interior.tiles(_ship).get(t, [])
+
+
+func _collect() -> void:
+	var s := _ship
+	var groups := {}
+	var keys := []
+	var foreign: bool = s.team != controller.my().get("team", -1)
+	for i in s.types.size():
+		var t: String = s.types[i]
+		var f := Defs.family(t)
+		if f in SKIP or Interior.is_structure(t):
+			continue
+		if s.ghost[i] and not (s.has_method("part_gone") and s.part_gone(i)):
+			continue   # planned, never built
+		var key := _group_key(i)
+		if not groups.has(key):
+			groups[key] = {"key": key, "name": _group_name(key, t), "icon": RoomArt.icon_name(t), "parts": [], "pips": [],
+				"fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}
+			keys.append(key)
+		var g: Dictionary = groups[key]
+		g.parts.append(i)
+		g.types[Clarity.part_name(t)] = int(g.types.get(Clarity.part_name(t), 0)) + 1
+		var gone: bool = s.ghost[i]
+		var frac: float = 0.0 if gone else clampf(s.hp[i] / maxf(s.max_hp[i], 1.0), 0.0, 1.0)
+		g.pips.append(-1.0 if gone else frac)
+		if gone:
+			g.gone += 1
+		elif frac <= 0.0:
+			g.broken += 1
+		elif not s.is_online(i):
+			g.off += 1
+			g.why = _why_off(i)
+		if not foreign and not gone and SupplyBars.has_api():
+			var kind: String = SupplyBars._systems.call("supply_kind", s, i)
+			if kind != "":
+				var v: Vector2i = SupplyBars._systems.call("shots_left", s, i)
+				g.supply.append([v.x if frac > 0.0 else -1, v.y])
+				g.kind = kind
+	# Fires and breaches: to the system whose room they are in, else CORRIDORS.
+	var loose := {"key": "hull", "name": "CORRIDORS", "icon": "hatch", "parts": [], "pips": [], "fires": 0, "breaches": 0,
+		"by": "", "you": false, "off": 0, "broken": 0, "gone": 0, "types": {}, "tiles": [], "supply": [], "kind": "", "why": ""}
+	for kind in ["fires", "breaches"]:
+		var d: Dictionary = s.fires if kind == "fires" else s.breaches
+		for t in d:
+			var hit := false
+			if t is Vector3i:
+				for i in _tile_parts(t):
+					var key := _group_key(i)
+					if groups.has(key) and i in groups[key].parts:
+						groups[key][kind] += 1
+						hit = true
+						break
+			if not hit:
+				loose[kind] += 1
+				if t is Vector3i:
+					loose.tiles.append(t)
+	# Who mans what.
+	var me_id: int = multiplayer.get_unique_id()
+	var me: Dictionary = controller.my()
+	for seat in s.seats():
+		var key: String = "helm" if seat == "helm" else seat
+		if not groups.has(key) or foreign:
+			continue
+		var who := Clarity.seat_player(arena, s.ship_id, seat)
+		if who == "" and arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s):
+			who = "bot"
+		groups[key].by = who
+		groups[key].you = me.get("ship", 0) == s.ship_id and me.get("seat", "") == seat
+		groups[key]["seat"] = seat
+	keys.sort_custom(func(a, b):
+		var ia := ORDER.find(a)
+		var ib := ORDER.find(b)
+		return (ia if ia >= 0 else 99) < (ib if ib >= 0 else 99) if ia != ib else a < b)
+	_sys = []
+	for k in keys:
+		_sys.append(groups[k])
+	if loose.fires + loose.breaches > 0:
+		_sys.append(loose)
+	# Air as a chip of its own when the ship has no O2 room to carry it.
+	for g in _sys:
+		g["low"] = SupplyBars.row_low(g.supply) if not g.supply.is_empty() else 0
+		g["state"] = _state(g)
+		g["word"] = _trouble_word(g)
+		if str(_words.get(g.key, "")) != str(g.word):
+			_words[g.key] = g.word
+			if g.word != "":
+				_since[g.key] = Time.get_ticks_msec() / 1000.0
+	# Crew aboard: your team's bodies, bots in seats, boarders you can see.
+	_crew = []
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.get("dead", 0.0) > 0.0:
+			continue
+		var seated: bool = c.get("ship", 0) == s.ship_id and c.get("seat", "") != ""
+		var afoot: bool = c.get("walk", 0) == s.ship_id
+		if not seated and not afoot:
+			continue
+		var foe: bool = c.team != me.get("team", -1)
+		if foreign and foe:
+			continue   # aboard an enemy ship you see your own people only
+		var e := {"peer": p, "name": str(Net.players.get(p, "Crew")), "you": p == me_id, "hp": clampf(float(c.get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
+			"where": "", "tile": null, "job": "", "kind": "", "bot": false, "foe": foe, "seat": "", "carry": int(c.get("carry", 0))}
+		if seated and not afoot:
+			e.seat = c.seat
+			e.where = _seat_room(c.seat)
+			e.tile = Interior.seat_tile(s, c.seat)
+			e.job = _seat_job(c.seat)
+		else:
+			var local = controller._walk_pos if p == me_id else (arena.avatar_pos[p][1] if arena.avatar_pos.has(p) else null)
+			if local != null:
+				e.where = Interior.room_here(s, local)
+				e.tile = Interior.tile_of(local)
+			var job: Dictionary = arena.avatar_job(p) if arena.has_method("avatar_job") else {}
+			if p == me_id and controller.has_method("my_job"):
+				job = controller.my_job()
+			if not job.is_empty():
+				e.job = str(job.get("label", ""))
+				e.kind = str(job.get("kind", ""))
+			elif e.carry > 0:
+				e.job = "carrying %d" % e.carry
+		if foe:
+			e.name = "BOARDER"
+		_crew.append(e)
+	if not BOARDERS_ALWAYS:
+		var seen := {}
+		for e in _crew:
+			if not e.foe and e.tile != null:
+				seen[e.tile] = true
+		_crew = _crew.filter(func(e): return not e.foe or seen.has(e.tile))
+	# Bots at the seats nobody took: compact chips after the players.
+	_bots = []
+	if not foreign and arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s):
+		for seat in s.seats():
+			if Clarity.seat_player(arena, s.ship_id, seat) == "":
+				_bots.append({"peer": 0, "name": "BOT", "you": false, "hp": 1.0, "where": _seat_room(seat), "tile": Interior.seat_tile(s, seat),
+					"job": _seat_job(seat), "kind": "", "bot": true, "foe": false, "seat": seat, "carry": 0})
+	_crew.sort_custom(func(a, b):
+		if a.you != b.you:
+			return a.you
+		if a.foe != b.foe:
+			return b.foe
+		if a.bot != b.bot:
+			return b.bot
+		return str(a.name) < str(b.name))
+
+
+func _seat_room(seat: String) -> String:
+	if seat == "helm":
+		return Clarity.brain_word(_ship)
+	return str(DesignLib.SEAT_NAMES.get(seat, seat.to_upper())).replace("GUNNER", "GUN").replace("CONTROL ROOM", "CONTROL")
+
+
+func _seat_job(seat: String) -> String:
+	if seat == "helm":
+		return "flying"
+	if seat.begins_with("gun"):
+		return "on the guns"
+	if seat == "control":
+		return "at the controls"
+	return ""
+
+
+## 5 gone, 4 fire, 3 breach, 2 broken or supply empty, 1 hurt, low or off, 0 fine.
+func _state(g: Dictionary) -> int:
+	var n: int = g.parts.size()
+	if n > 0 and g.gone == n:
+		return 5
+	if g.fires > 0:
+		return 4
+	if g.breaches > 0:
+		return 3
+	if g.broken > 0 or g.gone > 0 or g.low == 2:
+		return 2
+	if g.off > 0 or g.low == 1:
+		return 1
+	for f in g.pips:
+		if f >= 0.0 and f < 0.6:
+			return 1
+	return 0
+
+
+## Why a working part is switched off, in a word or two.
+func _why_off(i: int) -> String:
+	if i < _ship.ion_t.size() and _ship.ion_t[i] > 0.0:
+		return "ION HIT"
+	if not _ship.hacks.is_empty() and ShipSystems.hacked(_ship, i):
+		return "HACKED"
+	return "NO PILOT" if not _ship.helm_manned else "NO CREW"
+
+
+## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
+## "BREACH: CORRIDORS", "BROKEN: GUN 2", "EMPTY: THRUSTERS", "NO CREW: GUN 4".
+func _trouble_word(g: Dictionary) -> String:
+	var n: int = g.parts.size()
+	match int(g.state):
+		5:
+			return "GONE"
+		4:
+			return "FIRE"
+		3:
+			return "BREACH"
+	if g.broken > 0 or g.gone > 0:
+		return "BROKEN"
+	if g.low == 2:
+		return "EMPTY"
+	if g.off > 0 and g.off == n - g.broken - g.gone:
+		return g.why
+	if g.low == 1:
+		return "LOW"
+	return ""
+
+
+## The title is the name alone, always: a row never changes width or place
+## when trouble starts. The trouble word leads the line under it.
+func _row_text(g: Dictionary) -> String:
+	return str(g.name)
+
+
+func _is_core(g: Dictionary) -> bool:
+	return g.has("seat") or g.key in MAIN or str(g.key).begins_with("gun")
+
+
+func _row_tag(g: Dictionary) -> String:
+	if g.you:
+		return "YOU"
+	if g.by == "bot":
+		return "BOT"
+	if g.by != "":
+		return Clarity.initials(g.by)
+	return "NO ONE" if g.has("seat") else ""
+
+
+func _badge(g: Dictionary) -> String:
+	match int(g.state):
+		4:
+			return "flame"
+		3:
+			return "crack"
+		5:
+			return "wrench"
+	return "wrench" if (g.broken > 0 or g.gone > 0) else ""
+
+
+## Width a named row needs so that nothing on it is cut.
+func _row_need(g: Dictionary) -> float:
+	var f := ThemeDB.fallback_font
+	var w := 30.0 + f.get_string_size(_row_text(g), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 6.0
+	var tag := _row_tag(g)
+	if tag != "":
+		w += f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9 if tag == "NO ONE" else 10).x + 9.0
+	return w
+
+
+func _is_main(g: Dictionary) -> bool:
+	return _is_core(g) or g.word != ""
+
+
+# --- Layout ----------------------------------------------------------------------
+
+func _layout() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	_scale = Clarity.panel_scale()
+	_rects = []
+	var full := BAR_W - PAD * 2.0
+	var y := PAD
+	if not _crew.is_empty() or not _bots.is_empty():
+		var x := PAD
+		y += HEAD_H
+		for i in _crew.size():
+			if x + CREW_W > BAR_W - PAD + 1.0 and x > PAD:
+				x = PAD
+				y += CREW_H + GAP
+			_rects.append([Rect2(x, y, CREW_W, CREW_H), "crew", i])
+			x += CREW_W + GAP
+		if not _crew.is_empty():
+			y += CREW_H + GAP
+		x = PAD
+		if _bots.size() > BOT_CHIPS:
+			_rects.append([Rect2(x, y, CREW_W, BOT_H), "bots", 0])
+			y += BOT_H + GAP
+		elif not _bots.is_empty():
+			for i in _bots.size():
+				if x + CREW_W > BAR_W - PAD + 1.0 and x > PAD:
+					x = PAD
+					y += BOT_H + GAP
+				_rects.append([Rect2(x, y, CREW_W, BOT_H), "bot", i])
+				x += CREW_W + GAP
+			y += BOT_H + GAP
+		y += 2.0
+	if not _sys.is_empty():
+		var x := PAD
+		y += HEAD_H
+		# Named rows first; the quiet rest as small icons on one line (FTL's
+		# subsystems). Anything in trouble gets a named row until it is fixed.
+		# A row whose words do not fit half the bar takes the whole width:
+		# nothing is ever cut.
+		var minis := []
+		var open := false
+		var order := []
+		for i in _sys.size():
+			if _is_core(_sys[i]):
+				order.append(i)
+		for i in _sys.size():
+			if not _is_core(_sys[i]):
+				if _is_main(_sys[i]):
+					order.append(i)   # promoted by trouble: after the fixed rows, so those never move
+				else:
+					minis.append(i)
+		for i in order:
+			var g: Dictionary = _sys[i]
+			var wide := _row_need(g) > SYS_W
+			if open and (wide or x + SYS_W > BAR_W - PAD + 1.0):
+				x = PAD
+				y += SYS_H + GAP
+				open = false
+			_rects.append([Rect2(x, y, full if wide else SYS_W, SYS_H), "sys", i])
+			open = true
+			if wide:
+				x = PAD
+				y += SYS_H + GAP
+				open = false
+			else:
+				x += SYS_W + GAP
+		if open:
+			y += SYS_H + GAP
+		x = PAD
+		for i in minis:
+			if x + MINI > BAR_W - PAD + 1.0 and x > PAD:
+				x = PAD
+				y += MINI + GAP
+			_rects.append([Rect2(x, y, MINI, MINI), "sys", i])
+			x += MINI + GAP
+		if not minis.is_empty():
+			y += MINI + GAP
+	_foot = _foot_line()
+	if _foot != "":
+		y += 16.0
+	_base = Vector2(BAR_W, y + PAD - GAP)
+	size = _base * _scale
+	position = Vector2(16.0, vs.y - size.y - 12.0)
+	Clarity.bar_h = size.y + 4.0
+	Clarity.add_block(get_global_rect())
+
+
+## Where batteries come from, said once under the rows while a supply is low.
+func _foot_line() -> String:
+	if _ship.team != controller.my().get("team", -1):
+		return ""
+	var low := 0
+	for g in _sys:
+		low = maxi(low, int(g.low))
+	if low == 0:
+		return ""
+	var ready = _ship.get("reactor_store")
+	return "Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""]
+
+
+func _hover() -> void:
+	var was := "%s%d" % [_hover_kind, _hover_i]
+	_hover_kind = ""
+	_hover_i = -1
+	if _fake != "":
+		var bits := _fake.split(":")
+		if bits.size() == 2:
+			var n := int(bits[1])
+			if (bits[0] == "sys" and n < _sys.size()) or (bits[0] == "crew" and n < _crew.size()) or (bits[0] == "bot" and n < _bots.size()) or bits[0] == "bots":
+				_hover_kind = bits[0]
+				_hover_i = n
+	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		var m := get_local_mouse_position() / _scale
+		for r in _rects:
+			if (r[0] as Rect2).grow(GAP * 0.5).has_point(m):
+				_hover_kind = r[1]
+				_hover_i = r[2]
+				break
+	# What the ship card and the 3D rooms should point out this frame.
+	if _hover_kind == "":
+		return
+	var tiles: Array = []
+	var parts: Array = []
+	if _hover_kind == "sys":
+		var g: Dictionary = _sys[_hover_i]
+		parts = g.parts
+		for i in g.parts:
+			for c in _ship.cells_of(i):
+				tiles.append(c)
+		for t in g.get("tiles", []):
+			tiles.append(t)
+	elif _hover_kind == "bots":
+		for e in _bots:
+			if e.tile != null:
+				tiles.append(e.tile)
+	else:
+		var e: Dictionary = _crew[_hover_i] if _hover_kind == "crew" else _bots[_hover_i]
+		if e.tile != null:
+			tiles.append(e.tile)
+	Clarity.point_at(_ship.ship_id, parts, tiles, _hover_kind != "sys")
+
+
+# --- Drawing ---------------------------------------------------------------------
+
+func _ramp(f: float) -> Color:
+	if f <= 0.0:
+		return Color(0.15, 0.12, 0.12)
+	var col := OK.lerp(WARN, clampf((1.0 - f) * 2.0, 0.0, 1.0))
+	if f < 0.5:
+		col = WARN.lerp(BAD, clampf((0.5 - f) * 2.0, 0.0, 1.0))
+	return col
+
+
+func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
+	var f := ThemeDB.fallback_font
+	draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 3, Color(0, 0, 0, 0.9))
+	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
+
+
+func _fit(s: String, sz: int, w: float) -> String:
+	var f := ThemeDB.fallback_font
+	if f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x <= w:
+		return s
+	while s.length() > 2 and f.get_string_size(s + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > w:
+		s = s.left(s.length() - 1)
+	return s.strip_edges() + "…"
+
+
+func _icon(name: String, r: Rect2, col: Color) -> void:
+	var tx: Texture2D = RoomArt.tex("icon_" + name)
+	if tx != null:
+		draw_texture_rect(tx, r, false, col)
+
+
+func _draw() -> void:
+	if _ship == null:
+		return
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
+	var now := Time.get_ticks_msec() / 1000.0
+	var pulse := 0.5 + 0.5 * sin(now * 6.0)
+	# Dark enough to read over a lit room or a sun.
+	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.9))
+	var me: Dictionary = controller.my()
+	var foreign: bool = _ship.team != me.get("team", -1)
+	var crew_y := -1.0
+	var sys_y := -1.0
+	for r in _rects:
+		if r[1] != "sys" and crew_y < 0.0:
+			crew_y = (r[0] as Rect2).position.y
+		if r[1] == "sys" and sys_y < 0.0:
+			sys_y = (r[0] as Rect2).position.y
+	var f := ThemeDB.fallback_font
+	if crew_y >= 0.0:
+		_txt(Vector2(PAD, crew_y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
+	if sys_y >= 0.0:
+		if foreign:
+			# Not yours: said at once, in the enemy's colour.
+			_txt(Vector2(PAD, sys_y - 4.0), "ENEMY SHIP  " + _ship.design.name.to_upper(), 11, Clarity.glow(_ship.team))
+		else:
+			_txt(Vector2(PAD, sys_y - 4.0), _ship.design.name.to_upper(), 10, Color(1, 1, 1, 0.8))
+		if _ship.oxygen < 99.5 and not foreign:
+			# Air for the whole ship, said once, on the systems line.
+			var a := "SHIP AIR %d%%" % roundi(_ship.oxygen)
+			var ac := WARN if _ship.oxygen < 50.0 else Color(1, 1, 1, 0.8)
+			var aw := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			_txt(Vector2(_base.x - PAD - aw, sys_y - 4.0), a, 10, ac)
+	for r in _rects:
+		var hot: bool = r[1] == _hover_kind and r[2] == _hover_i
+		match str(r[1]):
+			"crew":
+				_draw_crew(r[0], _crew[r[2]], hot, pulse)
+			"bot":
+				_draw_bot(r[0], "BOT", str(_bots[r[2]].where), hot)
+			"bots":
+				_draw_bot(r[0], "BOTS", "%d at their stations" % _bots.size(), hot)
+			_:
+				_draw_sys(r[0], _sys[r[2]], hot, pulse, foreign)
+	if _foot != "":
+		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
+		_txt(Vector2(PAD, _base.y - PAD - 1.0), _foot, 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
+	# How to get the cursor, said small while it is away.
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _fake == "":
+		var hint := "HOLD TAB  point at these"
+		var hw := f.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var hy := crew_y if crew_y >= 0.0 else sys_y
+		if hy >= 0.0 and (crew_y >= 0.0 or (not foreign and _ship.oxygen >= 99.5)):
+			_txt(Vector2(_base.x - PAD - hw, hy - 4.0), hint, 10, Color(1, 1, 1, 0.8))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_tip_rect = Rect2()
+	if _hover_kind != "":
+		_draw_tip()
+
+
+func _draw_bot(r: Rect2, tag: String, words: String, hot: bool) -> void:
+	var f := ThemeDB.fallback_font
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
+	draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+	if hot:
+		draw_rect(r.grow(2.0), PALE, false, 2.0)
+	var tw := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 6.0
+	var br := Rect2(r.position + Vector2(4, 3.5), Vector2(tw, 13))
+	draw_rect(br, Color(0.1, 0.1, 0.12))
+	draw_rect(br, Color(1, 1, 1, 0.6), false, 1.0)
+	draw_string(f, br.position + Vector2(3.0, 10.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.9))
+	var tx := br.end.x + 5.0
+	_txt(Vector2(tx, r.position.y + 14.0), _fit(words, 11, r.end.x - 4.0 - tx), 11, Color(0.75, 0.86, 1.0))
+
+
+func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
+	var worst := 1.0
+	for f in g.pips:
+		worst = minf(worst, maxf(f, 0.0))
+	var col := OK if g.state == 0 else _ramp(worst)
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
+	draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+	if hot:
+		draw_rect(r.grow(2.0), PALE, false, 2.0)
+	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
+	var br := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
+	draw_rect(br, Color(0, 0, 0, 0.9))
+	draw_rect(Rect2(br.position, Vector2(br.size.x * maxf(worst, 0.08), 3.0)), col)
+
+
+func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := false) -> void:
+	if r.size.x < SYS_W:
+		_draw_mini(r, g, hot)
+		return
+	var st: int = g.state
+	var n: int = g.parts.size()
+	var worst := 1.0
+	for fr in g.pips:
+		worst = minf(worst, maxf(fr, 0.0))
+	var dead: bool = st == 5 or (n > 0 and g.broken + g.gone == n)
+	var live := 1.0   # the weakest part still working
+	for fr in g.pips:
+		if fr > 0.0:
+			live = minf(live, fr)
+	var col := OK if live >= 0.6 else _ramp(live)
+	if dead:
+		col = Color(0.6, 0.6, 0.65)
+	var loud := st >= 2 and st != 5
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
+	if loud:
+		# Trouble: a bright frame that breathes, so the eye lands here first.
+		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
+		# Fresh trouble flashes the whole row for a moment (seen from the corner of the eye).
+		var age: float = Time.get_ticks_msec() / 1000.0 - float(_since.get(g.key, -100.0))
+		if age < 1.2:
+			draw_rect(r, Color(1, 1, 1, 0.5 * (1.0 - age / 1.2)))
+	elif g.you:
+		draw_rect(r, PALE, false, 1.5)
+	else:
+		draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+	if hot:
+		draw_rect(r.grow(2.0), PALE, false, 2.0)
+	var ir := Rect2(r.position + Vector2(4.0, 4.0), Vector2(22, 22))
+	var badge := _badge(g)
+	var all_off: bool = g.off > 0 and g.off == n - g.broken - g.gone
+	var right := r.end.x - 4.0
+	var f := ThemeDB.fallback_font
+	if badge != "":
+		# While trouble lasts its mark takes the icon's place: flame, crack
+		# or wrench on a dark disc (the name beside it says which system).
+		var bc := ir.get_center()
+		draw_circle(bc, 10.5 + pulse * 0.8, Color(0, 0, 0, 0.95))
+		draw_arc(bc, 10.5 + pulse * 0.8, 0, TAU, 20, WARN if st != 4 else BAD.lightened(0.25), 1.5)
+		_icon(badge, Rect2(bc - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
+	else:
+		_icon(g.icon, ir, col)
+		if all_off:
+			# Switched off: hatched, like the ship card.
+			for o in [5.0, 11.0, 17.0]:
+				draw_line(ir.position + Vector2(o - 5.0, 22.0), ir.position + Vector2(o + 5.0, 0.0), Color(0.8, 0.82, 0.88, 0.85), 1.5)
+		if dead:
+			draw_line(ir.position + Vector2(2, 2), ir.end - Vector2(2, 2), Color.WHITE, 2.0)
+			draw_line(Vector2(ir.position.x + 2, ir.end.y - 2), Vector2(ir.end.x - 2, ir.position.y + 2), Color.WHITE, 2.0)
+	var tag := _row_tag(g)
+	var none := tag == "NO ONE"
+	var line2_right := r.end.x - 5.0
+	if tag != "":
+		var ts := 9 if none else 10
+		var tw := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x + 6.0
+		var tr := Rect2(right - tw, r.position.y + 3.0, tw, 13.0)
+		draw_rect(tr, PALE if g.you else Color(0.05, 0.06, 0.09))
+		draw_rect(tr, Color(1, 1, 1, 0.45) if none else Color.WHITE, false, 1.0)
+		draw_string(f, tr.position + Vector2(3.0, 10.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, Color.BLACK if g.you else (Color(1, 1, 1, 0.75) if none else Color.WHITE))
+	var tx := r.position.x + 30.0
+	_txt(Vector2(tx, r.position.y + 13.0), _row_text(g), 11, Color.WHITE if not dead else Color(1, 1, 1, 0.7))
+	# Line 2: health first (a pip per part; hollow = broken, faint = gone;
+	# many parts = one small gauge), then the supply blocks.
+	var py := r.position.y + 19.0
+	var hx := tx
+	if g.word != "":
+		# Trouble, always in this spot and this form: FIRE, BREACH, BROKEN,
+		# GONE, EMPTY, LOW, NO CREW, NO PILOT, ION HIT, HACKED.
+		var word: String = g.word
+		if word == "BROKEN" and n > 1:
+			word = "BROKEN %d/%d" % [g.broken + g.gone, n]
+		var wc := BAD.lightened(0.35) if st >= 4 else WARN
+		_txt(Vector2(hx, py + 9.0), word, 10, wc)
+		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
+	elif n > 0 and n <= 4:
+		for k in n:
+			var pr := Rect2(hx, py, 9.0, 8.0)   # a block, like the supply blocks
+			draw_rect(pr, Color(0, 0, 0, 0.9))
+			draw_rect(pr, _ramp(g.pips[k]))
+			hx += 11.0
+	elif n > 4:
+		var br := Rect2(hx, py, 30.0, 8.0)
+		draw_rect(br, Color(0, 0, 0, 0.9))
+		draw_rect(br, _ramp(live))
+		draw_rect(br, Color(1, 1, 1, 0.5), false, 1.0)
+		hx = br.end.x + 2.0
+	if not g.supply.is_empty() and line2_right - hx > 30.0:
+		_draw_supply(Rect2(hx + 5.0, py - 1.0, line2_right - hx - 5.0, 10.0), g, pulse)
+
+
+func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
+	var col := ENERGY if g.kind == "energy" else AMMO
+	var m := r.position + Vector2(3.0, r.size.y * 0.5)
+	if g.kind == "energy":
+		draw_polyline(PackedVector2Array([m + Vector2(2, -5), m + Vector2(-2, 0), m + Vector2(2, 0), m + Vector2(-2, 5)]), col, 1.5)
+	else:
+		draw_rect(Rect2(m + Vector2(-2, -1), Vector2(5, 6)), col)
+		draw_colored_polygon(PackedVector2Array([m + Vector2(-2, -1), m + Vector2(3, -1), m + Vector2(0.5, -5)]), col)
+	var x0 := r.position.x + 10.0
+	var left := 0
+	var total := 0
+	for p in g.supply:
+		total += maxi(p[1], 1)
+		left += maxi(p[0], 0)
+	var avail := r.end.x - x0
+	var bw := floorf((avail - 3.0 * (g.supply.size() - 1)) / maxf(total, 1.0)) - 1.0
+	var x := x0
+	if bw >= 3.0:
+		bw = minf(bw, 9.0)
+		for p in g.supply:
+			for k in maxi(p[1], 1):
+				var b := Rect2(x, r.position.y + 1.0, bw, r.size.y - 2.0)
+				if p[0] < 0:
+					draw_rect(b, Color(0.1, 0.1, 0.1))
+					draw_line(b.position, b.end, Color(1, 1, 1, 0.8), 1.0)
+				elif k < p[0]:
+					draw_rect(b, col)
+				else:
+					draw_rect(b, Color(0.12, 0.14, 0.2))
+					draw_rect(b, Color(col, 0.4), false, 1.0)
+				x += bw + 1.0
+			x += 3.0
+	else:
+		# Too many shots for blocks: one gauge (the plate has the number).
+		var br := Rect2(x0, r.position.y + 1.0, minf(avail, 60.0), r.size.y - 2.0)
+		draw_rect(br, Color(0.12, 0.14, 0.2))
+		draw_rect(Rect2(br.position, Vector2(br.size.x * float(left) / maxf(total, 1.0), br.size.y)), col)
+		draw_rect(br, Color(col, 0.5), false, 1.0)
+		x = br.end.x
+	if g.low > 0:
+		draw_rect(Rect2(x0 - 2.0, r.position.y - 1.0, x - x0 + 2.0, r.size.y + 2.0), Color(1, 1, 1, 0.4 + 0.6 * pulse), false, 1.5)
+
+
+func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
+	var team_col: Color = Clarity.glow(_ship.team if not e.foe else (1 - _ship.team if _ship.team < 2 else 0))
+	var hurt: bool = e.hp < 0.4
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
+	if e.foe:
+		# Boarder: dashed frame (enemy = dashed everywhere in this HUD).
+		_dashed(r, BAD.lightened(0.2))
+	elif hurt:
+		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
+	else:
+		draw_rect(r, Color(1, 1, 1, 0.3) if not e.you else PALE, false, 1.0 if not e.you else 1.5)
+	if hot:
+		draw_rect(r.grow(2.0), PALE, false, 2.0)
+	# Badge: initials on the team colour; YOU pale.
+	var br := Rect2(r.position + Vector2(4, 4), Vector2(26, 20))
+	draw_rect(br, PALE if e.you else (Color(0.1, 0.1, 0.12) if e.bot else team_col.darkened(0.35)))
+	draw_rect(br, Color.WHITE if not e.bot else Color(1, 1, 1, 0.5), false, 1.0)
+	var tag: String = "YOU" if e.you else ("BOT" if e.bot else ("!" if e.foe else Clarity.initials(e.name)))
+	var f := ThemeDB.fallback_font
+	var tw := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	draw_string(f, br.position + Vector2((26.0 - tw) * 0.5, 14.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if e.you else Color.WHITE)
+	# Health under the badge: the clarity ramp with a dark edge.
+	var hr := Rect2(r.position + Vector2(4, 28), Vector2(26, 5))
+	draw_rect(hr.grow(1.0), Color(0, 0, 0, 0.9))
+	if not e.bot:
+		draw_rect(Rect2(hr.position, Vector2(26.0 * e.hp, 5.0)), _ramp(e.hp))
+	else:
+		draw_rect(hr, Color(1, 1, 1, 0.25))
+	var tx := r.position.x + 35.0
+	var tw2 := r.size.x - 39.0
+	var top: String = e.name if not e.you else str(Net.players.get(e.peer, "You"))
+	_txt(Vector2(tx, r.position.y + 14.0), _fit(top, 12, tw2), 12, Color.WHITE if not e.bot else Color(1, 1, 1, 0.65))
+	var where: String = e.where if e.where != "" else "?"
+	var low: String = where
+	var lc := Color(0.75, 0.86, 1.0)
+	if e.job != "" and e.seat == "":
+		low = "%s · %s" % [where, e.job.to_lower()]
+		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
+	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
+
+
+func _dashed(r: Rect2, col: Color) -> void:
+	var pts := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]
+	for e in 4:
+		var a: Vector2 = pts[e]
+		var b: Vector2 = pts[e + 1]
+		var n := maxi(2, int(a.distance_to(b) / 5.0))
+		for k in n:
+			if k % 2 == 0:
+				draw_line(a.lerp(b, float(k) / n), a.lerp(b, float(k + 1) / n), col, 1.5)
+
+
+# --- The plate you get when you point at a chip ----------------------------------
+
+func _deck_word(t) -> String:
+	if t == null or not (t is Vector3i):
+		return ""
+	var r := Interior.deck_range(_ship)
+	if r.y <= r.x:
+		return ""
+	return "DECK %d of %d" % [t.y - r.x + 1, r.y - r.x + 1]
+
+
+func _sys_lines(g: Dictionary) -> Array:
+	var out := []   # [text, colour]
+	var n: int = g.parts.size()
+	var names := []
+	for k in g.types:
+		names.append("%d x %s" % [g.types[k], k] if g.types[k] > 1 else str(k))
+	if not names.is_empty() and not (names.size() == 1 and str(names[0]).to_upper() == str(g.name)):
+		out.append([", ".join(names), Color(1, 1, 1, 0.8)])
+	if n > 0:
+		var dk := _deck_word(_ship.cells[g.parts[0]])
+		var same := true
+		for i in g.parts:
+			if _ship.cells[i].y != _ship.cells[g.parts[0]].y:
+				same = false
+		if dk != "":
+			out.append([dk if same else "on several decks", Color(1, 1, 1, 0.8)])
+	if g.has("seat"):
+		if g.you:
+			out.append(["You are at this station", PALE])
+		elif g.by == "bot":
+			out.append(["A bot is at this station", Color(1, 1, 1, 0.8)])
+		elif g.by != "":
+			out.append(["%s is at this station" % g.by, Color(1, 1, 1, 0.8)])
+		else:
+			out.append([Keybinds.fmt("NO ONE here: walk to it, {man} to man it"), WARN])
+	var fix := Keybinds.fmt("{fix}").to_upper()
+	if g.gone > 0:
+		out.append(["%d of %d DESTROYED: rebuild at a yard" % [g.gone, n] if n > 1 else "DESTROYED: rebuild at a yard", BAD.lightened(0.3)])
+	if g.fires > 0:
+		out.append(["FIRE: go there, hold %s" % fix, BAD.lightened(0.3)])
+	if g.breaches > 0:
+		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
+	if g.broken > 0:
+		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if g.off > 0:
+		var cure: String = {"ION HIT": "an ion hit, it comes back by itself", "HACKED": "hacked, it comes back by itself",
+			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get(g.why, "not enough crew aboard (Command Points)")
+		out.append([("%d switched off: %s" % [g.off, cure]) if n > 1 else "Switched off: %s" % cure, Color(0.8, 0.82, 0.88)])
+	if g.state <= 1 and g.off == 0:
+		var worst := 1.0
+		for f in g.pips:
+			worst = minf(worst, maxf(f, 0.0))
+		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d%%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
+	if not g.supply.is_empty():
+		var left := 0
+		var cap := 0
+		for p in g.supply:
+			left += maxi(p[0], 0)
+			cap += p[1]
+		var what := "Batteries" if g.kind == "energy" else "Ammunition"
+		var src := SupplyBars.source_name(_ship)
+		if left <= 0:
+			out.append(["%s EMPTY: fetch a battery at the %s" % [what, src], BAD.lightened(0.3)])
+		else:
+			out.append(["%s: %d of %d shots%s" % [what, left, cap, (", low: fetch a battery at the %s" % src) if g.low > 0 else ""], WARN if g.low > 0 else Color(1, 1, 1, 0.8)])
+	return out
+
+
+func _crew_lines(e: Dictionary) -> Array:
+	var out := []
+	var where: String = e.where if e.where != "" else "somewhere aboard"
+	var dk := _deck_word(e.tile)
+	if e.seat != "":
+		out.append(["%s, %s" % [str(DesignLib.SEAT_NAMES.get(e.seat, e.seat.to_upper())), e.job], Color(1, 1, 1, 0.85)])
+	else:
+		out.append(["In the %s%s" % [where, ("  " + dk) if dk != "" else ""], Color(1, 1, 1, 0.85)])
+		if e.job != "":
+			out.append([e.job, WARN])
+	if e.bot:
+		out.append(["A bot: it keeps this seat until a player takes it", Color(1, 1, 1, 0.7)])
+	elif e.foe:
+		out.append(["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)])
+	else:
+		var hc := OK if e.hp >= 0.6 else (WARN if e.hp >= 0.3 else BAD.lightened(0.3))
+		out.append(["Health %d%%%s" % [roundi(e.hp * 100), "" if e.hp >= 0.6 else ": the MEDBAY heals"], hc])
+	return out
+
+
+func _draw_tip() -> void:
+	var f := ThemeDB.fallback_font
+	var title := ""
+	var lines: Array = []
+	var chip := Rect2()
+	for r in _rects:
+		if r[1] == _hover_kind and r[2] == _hover_i:
+			chip = r[0]
+	if _hover_kind == "sys":
+		var g: Dictionary = _sys[_hover_i]
+		title = g.name
+		lines = _sys_lines(g)
+	elif _hover_kind == "bots":
+		title = "BOTS"
+		for e in _bots:
+			lines.append(["%s, %s" % [e.where, e.job], Color(1, 1, 1, 0.85)])
+		lines.append(["Bots keep a seat until a player takes it", Color(1, 1, 1, 0.7)])
+	else:
+		var e: Dictionary = _crew[_hover_i] if _hover_kind == "crew" else _bots[_hover_i]
+		title = "%s (you)" % e.name if e.you else str(e.name)
+		lines = _crew_lines(e)
+	var ts := int(15 * _scale)
+	var ls := int(maxf(12 * _scale, 11.0))
+	var w := f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x
+	for l in lines:
+		w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x)
+	var lh := ls + 5.0
+	var sz := Vector2(w + 20.0, ts + 12.0 + lines.size() * lh + 6.0)
+	# Beside the bar, level with the chip, kept on screen: the bar and the
+	# ship card above it stay readable while you point.
+	var vs := get_viewport().get_visible_rect().size
+	var p := Vector2(size.x + 8.0, chip.position.y * _scale + (chip.size.y * _scale - sz.y) * 0.5)
+	p.y = clampf(p.y, 8.0 - position.y, size.y - sz.y)
+	p.x = minf(p.x, vs.x - position.x - sz.x - 8.0)
+	var box := Rect2(p, sz)
+	_tip_rect = Rect2(box.position + position, box.size)
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.95))
+	draw_rect(box, PALE, false, 1.5)
+	draw_string(f, p + Vector2(10, ts + 5.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, PALE)
+	var y := p.y + ts + 10.0 + ls
+	for l in lines:
+		draw_string(f, Vector2(p.x + 10.0, y), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls, l[1])
+		y += lh
+	Clarity.add_block(_tip_rect)
