@@ -968,6 +968,18 @@ var _dev_work: String:
 		return _dev_work_v
 
 
+## The body's work pose for the R job the HUD names (vision rule: the job
+## the HUD names is the job the body shows; one pose, one job).
+static func work_pose(job: String) -> String:
+	return {"repair": "reach", "breach": "seal"}.get(job, "work")
+
+
+## A fire or breach one tile away counts as work once it is in reach (the
+## HUD's R job), not only the tile under your feet.
+static func fixing_here(s: Node, tile: Vector3i, part: int, hud_kind: String) -> bool:
+	return s.fires.has(tile) or s.breaches.has(tile) or part >= 0 or hud_kind in ["fire", "breach", "repair"]
+
+
 func avatar_job(peer: int) -> Dictionary:
 	var e = avatar_pos.get(peer)
 	if e == null or e.size() < 4 or str(e[3]) == "":
@@ -1840,7 +1852,7 @@ func _update_avatars() -> void:
 			# (A fire or breach on the next tile counts once it is in reach:
 			# the R job the HUD names is the one the body shows.)
 			var ov_kind: String = str(controller._crew_overlay.action.get("kind", "")) if controller._crew_overlay else ""
-			fixing = s.fires.has(tl) or s.breaches.has(tl) or Interior.work_target(s, target, s.team == c.team) >= 0 or ov_kind in ["fire", "breach", "repair"]
+			fixing = fixing_here(s, tl, Interior.work_target(s, target, s.team == c.team), ov_kind)
 		# Footsteps: one take per ~0.75 m walked; the repair tool loops while R works.
 		var walked: float = a.get_meta("walked", 0.0) + step
 		if walked > 0.75:
@@ -1903,7 +1915,7 @@ func _update_avatars() -> void:
 		if show == "repair_tool":
 			# Hands-on (rooms-alive r2): into the panel at a part, low over
 			# a breach; the plain tool pose otherwise (fire without a bottle).
-			pose = {"repair": "reach", "breach": "seal"}.get(job, "work")
+			pose = work_pose(job)
 			socket = "hand_r"
 		elif show == "extinguisher":
 			pose = "spray" if fixing else pose
@@ -3672,6 +3684,14 @@ func _run_crew_test() -> void:
 		if ships[id].team != own.team:
 			enemy = ships[id]
 			break
+	# Vision rule: the job the HUD names is the job the body shows.
+	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
+		fails.append("work pose does not follow the HUD's R job")
+	var nowhere := Vector3i(99, 0, 99)
+	if not fixing_here(own, nowhere, -1, "breach") or not fixing_here(own, nowhere, -1, "fire"):
+		fails.append("sealing/fighting a hazard on the next tile shows no work pose")
+	if fixing_here(own, nowhere, -1, ""):
+		fails.append("work pose with no R job")
 	# Stand up next to a hull module, break it, repair it.
 	request_stand()
 	var m: int = own.types.find("reactor")
