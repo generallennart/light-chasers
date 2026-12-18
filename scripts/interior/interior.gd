@@ -1809,6 +1809,35 @@ func _emerg_glow_st(y: int, by_glow: Dictionary) -> SurfaceTool:
 	return by_glow[y]
 
 
+## The fight / no-power looks appear mid-match: draw their two material
+## kinds once from the start (a tiny quad under the deck) so their shaders
+## compile while loading, not on the first alarm (first-draw rule).
+func _warm_state_shaders() -> void:
+	if _emerg_mat == null:
+		_emerg_mat = StandardMaterial3D.new()
+		_emerg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_emerg_mat.albedo_color = EMERGENCY_COL
+	var q := QuadMesh.new()
+	q.size = Vector2(0.01, 0.01)
+	q.orientation = PlaneMesh.FACE_Y
+	# Inside the floor slab of a real tile of the lowest deck (always shown,
+	# in view whenever the ship is): drawn, never seen.
+	var lo := deck_range(ship).x
+	var at := Vector3.ZERO
+	for t: Vector3i in tiles(ship):
+		if t.y == lo and walkable(ship, t):
+			at = tile_center(t) - Vector3(0, BODY_Y + 0.05, 0)
+			break
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0)]:
+		var mi := MeshInstance3D.new()
+		mi.name = "WarmState"
+		mi.mesh = q
+		mi.material_override = m
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(lo).add_child(mi)
+
+
 ## Emergency strips of unpowered rooms: built the first time a room goes
 ## off, then only shown/hidden.
 func _update_emergency() -> void:
@@ -2647,6 +2676,7 @@ func _build_doors() -> void:
 		if not hatch:
 			_alert_lamp(mid, along_x, root)
 	_alert_flush()
+	_warm_state_shaders()
 
 
 var _hatch_m: StandardMaterial3D
