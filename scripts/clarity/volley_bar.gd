@@ -155,7 +155,7 @@ func _draw() -> void:
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).
-	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0, 0, 0, 0.55))
+	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
 	# The title stands above the bar's own rect: marks keep off it too.
 	Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
@@ -179,6 +179,9 @@ func _draw() -> void:
 	if seats.size() > 1 and others:
 		var title := "CREW VOLLEYS"
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
+		# The strip and its captions on one dark plate (vision: edge-only
+		# captions were thin over a star or a bright cloud).
+		draw_rect(Rect2(-6.0, 43.0, W + 12.0, 33.0), Color(0.02, 0.03, 0.06, 0.82))
 		draw_string_outline(_font, Vector2(0, 56), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 4, Color(0, 0, 0, 0.9))
 		draw_string(_font, Vector2(0, 56), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.75))
 		var cw := (W - tw - 6.0 * (seats.size() - 1)) / seats.size()
