@@ -57,6 +57,10 @@ func _run() -> void:
 		await _prom_ride(galaxy)
 		get_tree().quit(0)
 		return
+	if "--scale-belt-label" in OS.get_cmdline_user_args():
+		await _belt_label_shot(galaxy)
+		get_tree().quit(0)
+		return
 	if "--scale-prom" in OS.get_cmdline_user_args():
 		await _prom_shot(galaxy)
 		get_tree().quit(0)
@@ -745,3 +749,30 @@ func _edge_clip(sy: Dictionary, secs: float) -> void:
 		await get_tree().process_frame
 	_key(Keybinds.key("cruise"), false)
 	_key(KEY_W, false)
+
+
+## The asteroid belt's own world label (clarity, belt words): looks at the
+## spot the label hangs on (galaxy.gd: x = f.mid, y = width * 0.15) from
+## outside the band, so the words can be checked in a still.
+func _belt_label_shot(galaxy) -> void:
+	for sy in galaxy.data.systems:
+		for f in sy.features:
+			if f.kind != "belt":
+				continue
+			galaxy.set_meta("view_sys", int(sy.id))
+			var w: float = float(f.width)
+			var spot: Vector3 = sy.offset + Vector3(float(f.mid), w * 0.15, 0.0)
+			print("SCALE BELT LABEL system %s (%s) mid %d m width %d m shattered %s" % [sy.name, sy.type, int(f.mid), int(w), str(f.has("arcs") or f.has("shards"))])
+			_cam = Camera3D.new()
+			_cam.far = Space.FAR
+			_cam.near = 0.5
+			_cam.fov = 70.0
+			arena.add_child(_cam)
+			_cam.current = true
+			Clarity.shot_cam = _cam
+			for n in get_tree().get_nodes_in_group("hud"):
+				if n is CanvasItem:
+					n.visible = false
+			await _shot("belt_label", spot + Vector3(w * 1.2, w * 0.5, w * 0.9), spot, [], 60)
+			return
+	print("SCALE BELT LABEL none in this galaxy")
