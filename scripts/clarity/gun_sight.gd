@@ -177,6 +177,8 @@ func _x(p: Vector2, c: Color) -> void:
 ## A key-cap row in the HUD's one voice ("[MOUSE] aim  [CLICK] fire"),
 ## centred on p's x with its baseline at p.y, on a dark backing.
 func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
+	if Clarity.dialog_open():
+		return
 	var fs := 14
 	var total := 0.0
 	var parts := []

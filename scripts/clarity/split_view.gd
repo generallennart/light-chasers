@@ -1070,6 +1070,10 @@ func _simple_marks(font: Font) -> void:
 				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 				_label(font, lp, tt, TARGET_COL, 20)
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
+				Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
+				Clarity.target_at = p
+				Clarity.target_frame = Engine.get_process_frames()
+				Clarity.target_text = tt
 			elif s.team != mine.team:
 				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14)
 			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
@@ -1106,10 +1110,26 @@ func _simple_card(font: Font) -> void:
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
 	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
-	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), 18)
+	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
+	# the class word goes first, then the type shrinks; the distance stays.
+	var tfs := 18
+	var room := hr.size.x - 22.0
+	if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > room:
+		title = title.replace(s.display_name(), str(s.design.name))
+	while tfs > 12 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > room:
+		tfs -= 1
+	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), tfs)
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
-	if s.shield_max > 0.0 and s.shield_hp <= 1.0:
+	if s.get("loading_in") == true:
+		# Still under its loading cover (clarity's words, plain colour):
+		# said while true, gone the frame it clears. Shields are moot then.
+		var lw := "LOADING IN: takes no damage, can't fire yet"
+		var lfs := 15
+		while lfs > 11 and font.get_string_size(lw, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs).x > hr.size.x - 22.0:
+			lfs -= 1
+		_label(font, hr.position + Vector2(12, 54), lw, Color(1, 1, 1, 0.9), lfs)
+	elif s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	_ship_parts(1, s, font)
 	_you_marker(1, s, font)

@@ -79,6 +79,13 @@ func _draw() -> void:
 	_placed.clear()
 	if s.team == me.get("team", -1):
 		_systems(s, cam, me)
+	# Your head on screen, every frame: a room's flame / crack badge never
+	# sits on you (vision on rooms-scars r1); _danger widens it by its tag.
+	var hw: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
+	if not cam.is_position_behind(hw):
+		var hp2 := cam.unproject_position(hw)
+		Clarity.head_rect = Rect2(hp2 - Vector2(40, 60), Vector2(80, 110))
+		Clarity.head_frame = Engine.get_process_frames()
 	_action_bar(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
@@ -338,6 +345,11 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				best_d = d
 				pick = i
 				word = ("FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+	# Standing at that station already: its bracket carries the key and the
+	# prompt row says the words; an arrow on your own head only stacks on
+	# your health tag (vision, no-air still: three things on one figure).
+	if pick >= 0 and word.begins_with("F") and int(keys.get("man", -1)) == pick:
+		pick = -1
 	if pick >= 0:
 		_arrow_to(s, cam, pick, word, pulse)
 
@@ -367,6 +379,10 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 	for k in ["man", "use", "fix"]:
 		var i: int = keys.get(k, -1)
 		if i < 0 or i >= s.types.size():
+			continue
+		# A part lost in battle cannot be rebuilt until it is calm: no
+		# bracket and no key on a hole (QA r11: an empty [R] over nothing).
+		if k == "fix" and s.part_gone(i) and s.battle_left > 0.0:
 			continue
 		var p = _anchor(s, cam, i, 0.8)
 		if p == null:
@@ -502,6 +518,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 		draw_colored_polygon(pts, WANT)
 		draw_polyline(rim, Color.BLACK, 1.5, true)
+		_placed.append(Rect2(tip + Vector2(-16, -37), Vector2(32, 40)))   # words keep off arrows too
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3)
 		# Name tags over seated figures give way to this prompt (vision r3).
 		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
@@ -593,8 +610,21 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	draw_rect(r.grow(2.0), Color(col, 0.5 + 0.5 * pulse) if (fire or thin) else EDGE, false, 2.0)
 	_placed.append(r.grow(2.0))
 	if fire or thin:
-		var word := "BURNING" if fire else "NO AIR"
-		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col, 5)
+		# Same word as the room chip: NO AIR only below 5 %, else LOW AIR.
+		# On its own dark plate (vision QA r11: it lay on console screens).
+		var word := "BURNING" if fire else ("NO AIR" if float(s.air.get(t, 100.0)) < 5.0 else "LOW AIR")
+		var txt := "%s  health %d%%" % [word, roundi(hp * 100.0)]
+		var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var base := Vector2(p.x, r.position.y - 7.0)
+		var plate := Rect2(base.x - tw / 2.0 - 6.0, base.y - 15.0, tw + 12.0, 20.0)
+		draw_rect(plate, Color(0.02, 0.025, 0.035, 0.86))
+		# The room's own flame / crack badge hides while it would sit on
+		# your head and this tag says the same (vision on rooms-scars r1).
+		Clarity.head_rect = Clarity.head_rect.merge(plate.merge(r.grow(2.0)).grow(30.0))
+		Clarity.head_frame = Engine.get_process_frames()
+		draw_rect(plate, Color(col, 0.35 + 0.35 * pulse), false, 1.0)
+		_placed.append(plate)
+		_label(base, txt, 15, col, 5, true)
 	else:
 		# Hurt but safe: still say what the bar is (G: reads without being told).
 		_label(Vector2(p.x, r.position.y - 6.0), "health %d%%" % roundi(hp * 100.0), 13, Color(col, 0.8), 5)
@@ -664,19 +694,27 @@ func _flush() -> void:
 	for e in _q:
 		var sz: int = e[4]
 		var w := _font.get_string_size(e[3], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+		# Up first, then a little to either side: never on another label
+		# or its dark backing (vision on rooms-scars r1: FIRE: hold R lay
+		# on FREE STATION: F). No free spot: the label is dropped, never
+		# drawn over another one.
+		var tries: Array = []
 		for k in 3:
-			var at := Vector2(e[2].x - w / 2.0, e[2].y - k * (sz + 5.0))
+			for sx in [0.0, 1.0, -1.0]:
+				tries.append(Vector2(sx * (w * 0.5 + 18.0), -k * (sz + 9.0)))
+		for dv: Vector2 in tries:
+			var at := Vector2(e[2].x - w / 2.0, e[2].y) + dv
 			var rect := Rect2(at.x - 2.0, at.y - sz + 2.0, w + 4.0, sz + 1.0)   # cap height to baseline+3, clear of its own bar
 			# Room prompts give way to HUD panels and the top card (hud-tut7).
-			if Clarity.under_hud(rect):
-				break
+			if Clarity.under_hud(rect) or not get_viewport_rect().encloses(rect):
+				continue
 			var clash := false
 			for o in _placed:
-				if o.intersects(rect):
+				if o.intersects(rect.grow(4.0)):   # backings (grow 3) never touch
 					clash = true
 					break
 			if not clash:
-				_placed.append(rect)
+				_placed.append(rect.grow(3.0))
 				# Dark backing: yellow prompts over pale FTL floors (vision).
 				draw_rect(rect.grow(3.0), Color(0, 0, 0, 0.55))
 				_text_at(at, e[3], sz, e[5])

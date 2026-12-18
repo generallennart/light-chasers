@@ -66,6 +66,7 @@ var _tip_rect := Rect2()
 var _foot := ""
 var _since: Dictionary = {}   # group key -> when its trouble word last changed
 var _words: Dictionary = {}
+var _nbroke: Dictionary = {}
 ## Dev screenshots: --bar-hover=sys:2 or crew:0 points at a chip without a mouse.
 var _fake := ""
 var _tab_test := ""
@@ -330,8 +331,22 @@ func _collect() -> void:
 	if loose.fires + loose.breaches > 0:
 		_sys.append(loose)
 	# Air as a chip of its own when the ship has no O2 room to carry it.
+	# Thin air in a room people work in (crew's words: LOW AIR under 30 %,
+	# NO AIR under 5 %; the same as the room chip and the head tag).
+	var thin := {}   # part -> lowest air % over its tiles
+	if not foreign:
+		var tmap: Dictionary = Interior.tiles(s)
+		for t in s.air:
+			var a: float = float(s.air[t])
+			if a < 30.0:
+				for i in tmap.get(t, []):
+					thin[i] = minf(float(thin.get(i, 100.0)), a)
 	for g in _sys:
 		g["low"] = SupplyBars.row_low(g.supply) if not g.supply.is_empty() else 0
+		g["air"] = 100.0
+		if g.has("seat"):
+			for i in g.parts:
+				g["air"] = minf(float(g.air), float(thin.get(i, 100.0)))
 		g["state"] = _state(g)
 		g["word"] = _trouble_word(g)
 		# Star heat on a shield arc (weapons' sun shield; clarity's words):
@@ -349,9 +364,14 @@ func _collect() -> void:
 					g["sun"] = 4
 				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge", "SUN HEAT down"][g.sun]
 				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
-		if str(_words.get(g.key, "")) != str(g.word):
-			_words[g.key] = g.word
-			if g.word != "":
+		# A new trouble pulses its row once: a new word, or one more part
+		# broken under the same word (QA r11: a hit must catch the eye).
+		var nb: int = int(g.broken) + int(g.gone)
+		var worse: bool = g.word != "" and (str(_words.get(g.key, "")) != str(g.word) or nb > int(_nbroke.get(g.key, 0)))
+		_words[g.key] = g.word
+		_nbroke[g.key] = nb
+		if worse:
+			if true:
 				_since[g.key] = Time.get_ticks_msec() / 1000.0
 	# Crew aboard: your team's bodies, bots in seats, boarders you can see.
 	_crew = []
@@ -439,7 +459,9 @@ func _state(g: Dictionary) -> int:
 		return 3
 	if g.broken > 0 or g.gone > 0 or g.low == 2:
 		return 2
-	if g.off > 0 or g.low == 1:
+	if float(g.get("air", 100.0)) < 5.0:
+		return 2
+	if g.off > 0 or g.low == 1 or float(g.get("air", 100.0)) < 30.0:
 		return 1
 	for f in g.pips:
 		if f >= 0.0 and f < 0.6:
@@ -469,8 +491,12 @@ func _trouble_word(g: Dictionary) -> String:
 			return "BREACH"
 	if g.broken > 0 or g.gone > 0:
 		return "BROKEN"
+	if float(g.get("air", 100.0)) < 5.0:
+		return "NO AIR"
 	if g.low == 2:
 		return "EMPTY"
+	if float(g.get("air", 100.0)) < 30.0:
+		return "LOW AIR"
 	if g.off > 0 and g.off == n - g.broken - g.gone:
 		return g.why
 	if g.low == 1:
@@ -803,6 +829,18 @@ func _draw() -> void:
 				_draw_bot(r[0], "BOTS", "%d at their stations" % _bots.size(), hot)
 			_:
 				_draw_sys(r[0], _sys[r[2]], hot, pulse, foreign)
+	# A new trouble: one soft pulse of its row, once (a pale ring that opens
+	# and fades over the neighbours; small and slow, it passes the flash check).
+	for r in _rects:
+		if str(r[1]) == "sys":
+			var g: Dictionary = _sys[r[2]]
+			var age: float = now - float(_since.get(g.key, -100.0))
+			if age < 1.4 and int(g.state) >= 2 and int(g.state) != 5:
+				var fa := 1.0 - age / 1.4
+				var ease := fa * fa
+				var rr: Rect2 = r[0]
+				draw_rect(rr.grow(2.0 + 9.0 * (1.0 - fa)), Color(1, 1, 1, 0.75 * ease), false, 2.0 + 3.0 * fa)
+				draw_rect(rr, Color(1, 1, 1, 0.16 * ease))
 	if _foot != "":
 		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
 		var fl := _foot.split("\n")
@@ -864,18 +902,25 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if dead:
 		col = Color(0.6, 0.6, 0.65)
 	var loud := st >= 2 and st != 5
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
+	# Urgency reads by fill and shape, not hue alone (QA r11, vision):
+	# 3 = fire / breach: the whole row filled, thick frame;
+	# 2 = broken: thick frame and a filled icon cell;
+	# 1 = empty, off, sun heat: a thin dashed frame, no fill.
+	var urg := 0
 	if loud:
-		# Trouble: a bright frame that breathes, so the eye lands here first.
-		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
-		# Fresh trouble flashes the whole row for a moment (seen from the corner of the eye).
-		var age: float = Time.get_ticks_msec() / 1000.0 - float(_since.get(g.key, -100.0))
-		if age < 1.2:
-			# A flash round the row, not a pale fill over its words (vision
-			# r4: "SUN: ARC DOWN" was orange on grey mid-flash).
-			var fa := 1.0 - age / 1.2
-			draw_rect(r.grow(3.0 + 3.0 * fa), Color(1, 1, 1, 0.9 * fa), false, 3.0)
-			draw_rect(r, Color(1, 1, 1, 0.1 * fa))
+		urg = 3 if st >= 3 else (2 if (g.broken > 0 or g.gone > 0) else 1)
+	if urg == 3:
+		draw_rect(r, Color(0.64, 0.25, 0.0, 0.97))
+	else:
+		draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
+	if loud:
+		if urg == 3:
+			draw_rect(r.grow(1.0), Color(Color("ffb070"), 0.8 + 0.2 * pulse), false, 3.5)
+		elif urg == 2:
+			draw_rect(Rect2(r.position, Vector2(30.0, r.size.y)), Color(0.42, 0.16, 0.0, 0.96))
+			draw_rect(r.grow(1.0), Color(BAD, 0.75 + 0.25 * pulse), false, 2.5)
+		else:
+			_dashed(r.grow(1.0), Color(WARN, 0.85))
 	elif g.you:
 		draw_rect(r, PALE, false, 1.5)
 	else:
@@ -925,7 +970,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		var word: String = g.word
 		if word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken + g.gone, n]
-		var wc := BAD.lightened(0.35) if st >= 4 else WARN
+		var wc := Color.WHITE if st >= 3 else WARN
 		if int(g.get("sun", 0)) > 0:
 			# The arc's own strength, then how it fares: one fixed short form
 			# in the row's own voice (the row never grows); the whole

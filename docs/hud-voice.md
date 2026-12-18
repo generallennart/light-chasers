@@ -21,7 +21,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
   - Into a lone black hole: `[SPACE] jump to X: LONE BLACK HOLE, certain death` in orange; its gate mark reads `JUMP > X · LONE BLACK HOLE, NO WAY OUT` (red-orange)
   - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s, can be stopped)`
   - Grey: `[SPACE] no jump: reason`
-  - Flight School: grey `[SPACE] jumps between systems, at a jump gate`
+  - Flight School: grey `[SPACE] jump at a gate` (one line, never wrapped)
 - Seat line (text form, top left): `Ship  PILOT  F leave seat  Tab info  F1 help`
 - First gate notice: `JUMP GATE: tap SPACE to jump to X. It charges a few seconds; tap again to cancel`
 
@@ -30,7 +30,8 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - `T: lock the nearest enemy (shows where to lead)`
 - Seat line: `Ship  GUNNER 1  F leave seat  Z window (or Z gun view)  Tab info  F1 help`
 - Sight: `OUT OF ARC   PILOT: TURN LEFT`, `BLOCKED BY OUR HULL   PILOT: NOSE UP`, `2 OF 3 GUNS BEAR`, `GUNS BROKEN`
-- Volley title: `VOLLEY READY - CLICK TO FIRE` / `CHARGING 82%` / `HOLDING FIRE`
+- Volley title: `VOLLEY READY - CLICK TO FIRE` / `GUNS READY - CLICK FIRES AHEAD` (pilot, enemy near, no lock) / `GUNS READY` (nothing to shoot) / `CHARGING 82%` / `HOLDING FIRE`
+- Target window, while the target is still under its loading cover (`ship.loading_in`): `LOADING IN: takes no damage, can't fire yet` in the window's plain text colour, under the title (lock window) or under the picture (gun seat window). Shown only while true, dropped the same frame it clears.
 - Nothing to shoot at (no target, no fight, no other team's ship in fight range): the title is `GUNS READY`, never a call to click.
 - A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, `PILOT LOCKED ON` needs a pilot in the seat.
 - An unmanned pilot seat is `NO PILOT`; `EMPTY` is only ever a supply that ran out.
@@ -91,3 +92,16 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Hook and tractor lines are drawn only in the OUTSIDE window while you walk inside either ship they join.
 - Colour, one meaning each: your target (bracket, TARGET name, target window frame, declared-tile square, globe lock ring) is warm white `fffbe8` with a dark edge (`Clarity.TARGET`), in every match. Yellow on screen is only team YELLOW on hulls and the health ramp's "damaged". The ship card's `YOUR SHIP` title is in your team's glow.
 - System map: range rings step 5 / 10 / 25 / 50 km so there are never more than about twelve; labels take the first free place beside their thing.
+
+## Ship bar urgency (QA round 11, vision)
+
+Trouble on a ship bar row reads by fill and shape, never by hue alone, so it holds in grey:
+
+- FIRE and BREACH: the whole row is filled, thick solid frame, white word.
+- BROKEN: thick solid frame and a filled icon cell; the row stays dark.
+- EMPTY, NO CREW, NO PILOT, sun heat: a thin dashed frame, no fill.
+- LOW and GONE: no frame.
+
+A new trouble (a new word, or one more part broken under the same word) gives its row one soft pulse: a pale ring that opens and fades in 1.4 s, once. It never repeats while the trouble stands.
+
+A number is said once: while R is held the bar over your head shows the percent and the prompt drops its own. A dialog in the middle of the screen (drill done, lesson menu) hides key rows and prompts (`Clarity.dialog_up()`).

@@ -102,3 +102,8 @@ func _process(delta: float) -> void:
 			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
 	else:
 		_stats.text = tile.strip_edges()
+	# Still under its loading cover (clarity's words): said while true,
+	# gone the frame it clears. It takes the line under the picture.
+	if t.get("loading_in") == true:
+		_stats.text = "LOADING IN: takes no damage, can't fire yet"
+
