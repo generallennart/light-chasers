@@ -61,3 +61,10 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - System edge (past Galaxy.EDGE_WARN): plate line `LEAVING ZANDRA · nothing out here, turn back to its star`; a ring on the star, or an edge arrow when it is off screen, labelled `STAR · the way back`; outward cruise refused shows greyed `HOLD SHIFT  no cruise: leaving ZANDRA, turn back to its star` (lit for 1.5 s when pressed). The LEAVING note never joins the CRUISE OFF status line.
 - Travel row: keys always in the same order (SHIFT, then SPACE) and the row keeps its place when words change: a long reason shortens (no brackets) or wraps onto two lines under its own key. The cruise state is said once, on the SHIFT entry (`CRUISING`, `cruise starting, keep holding`, `cruise off, slowing down`), never again in the status line. The status line plate never sits on your own ship: it moves under or above the travel row, or above the ship.
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr`
+
+## Ship bar (ship_bar, bottom left, only the ship you are aboard)
+- Headers: `CREW ABOARD`, then the ship's name (`ENEMY SHIP  NAME` when boarding). Air once, on the systems line: `AIR 43%`.
+- Crew chip: name, then `ROOM` or `ROOM · job`. Tags: `YOU`, initials, `BOARDER` (dashed frame).
+- System row: `NAME`, a pip per part; trouble in front of the name: `FIRE: CARGO`, `OFF: GUN 4`. Station tags: `YOU`, initials, `BOT`, `EMPTY`.
+- Hint while the cursor is away: `HOLD TAB  point at these`.
+- Plate when pointing: title, then plain lines: `You are at this station`, `Nobody is here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough Command Points`, `Supply 3 of 6`, `Health 40%: the MEDBAY heals`.
