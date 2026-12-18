@@ -10,6 +10,9 @@ const SCREEN := preload("res://assets/shaders/room_screen.gdshader")
 const CORE := preload("res://assets/shaders/room_core.gdshader")
 const SCREEN_COL := Color(0.35, 0.68, 0.86)
 const GLOW_LEVEL := 1.1
+## Per-model lamp level: the shield emitter's core stays a coloured glow
+## so the spinning ring is what the eye takes (vision r3).
+const LAMP_LEVEL := {"emitter": 0.42}
 
 static var _meshes: Dictionary = {}   # name -> {suffix: Mesh}
 static var _body: StandardMaterial3D
@@ -89,8 +92,9 @@ static func make(name: String, paint: Color, accent: Color, screen := SCREEN_COL
 					screens.append(cm)
 				else:
 					# Own lamp material: it goes dark when the part breaks.
-					var gm := CrewArt.glow_mat(accent, GLOW_LEVEL)
-					gm.set_meta("lamp", true)
+					var lv: float = LAMP_LEVEL.get(name, GLOW_LEVEL)
+					var gm := CrewArt.glow_mat(accent, lv)
+					gm.set_meta("lamp", lv)
 					mi.material_override = gm
 					screens.append(gm)
 			"__s":
@@ -158,6 +162,6 @@ static func _solid(name: String, d: Dictionary, paint: Color) -> Mesh:
 static func set_power(node: Node, p: float) -> void:
 	for m in node.get_meta("screens", []):
 		if (m as ShaderMaterial).has_meta("lamp"):
-			(m as ShaderMaterial).set_shader_parameter("level", GLOW_LEVEL * (0.08 + 0.92 * p))
+			(m as ShaderMaterial).set_shader_parameter("level", float((m as ShaderMaterial).get_meta("lamp")) * (0.08 + 0.92 * p))
 		else:
 			(m as ShaderMaterial).set_shader_parameter("power", p)

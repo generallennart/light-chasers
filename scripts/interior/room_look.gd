@@ -75,9 +75,15 @@ static func ao_strip(parent: Node3D, c: Vector3, d: Vector3i, tile: float) -> vo
 	var batch: Array = _ao_batches[key]
 	# Quad: width along the wall (tile), depth AO_W; v=0 edge toward the wall (-z before the turn).
 	var corners := [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]
+	# Packed arrays held in an Array are copied on write: append to locals,
+	# then store them back.
+	var vs: PackedVector3Array = batch[1]
+	var uvs: PackedVector2Array = batch[2]
 	for q: Vector2 in corners:
-		(batch[1] as PackedVector3Array).append(at + b * Vector3(q.x * tile, 0, q.y * AO_W))
-		(batch[2] as PackedVector2Array).append(Vector2(q.x + 0.5, q.y + 0.5))
+		vs.append(at + b * Vector3(q.x * tile, 0, q.y * AO_W))
+		uvs.append(Vector2(q.x + 0.5, q.y + 0.5))
+	batch[1] = vs
+	batch[2] = uvs
 
 
 ## Build the collected contact-shadow strips (see ao_strip).
@@ -94,7 +100,7 @@ static func ao_flush() -> void:
 	for key in _ao_batches:
 		var batch: Array = _ao_batches[key]
 		var parent = batch[0]
-		if not is_instance_valid(parent):
+		if not is_instance_valid(parent) or (batch[1] as PackedVector3Array).is_empty():
 			continue
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
@@ -134,9 +140,13 @@ static func scuff(parent: Node3D, a: Vector3, b: Vector3) -> void:
 	var y := Vector3(0, 0.009, 0)
 	var u := d.length() / 1.6
 	var q := [[a - side, Vector2(0, 0)], [b - side, Vector2(u, 0)], [b + side, Vector2(u, 1)], [a - side, Vector2(0, 0)], [b + side, Vector2(u, 1)], [a + side, Vector2(0, 1)]]
+	var vs: PackedVector3Array = batch[1]
+	var uvs: PackedVector2Array = batch[2]
 	for e in q:
-		(batch[1] as PackedVector3Array).append((e[0] as Vector3) + y)
-		(batch[2] as PackedVector2Array).append(e[1])
+		vs.append((e[0] as Vector3) + y)
+		uvs.append(e[1])
+	batch[1] = vs
+	batch[2] = uvs
 
 
 static func scuff_flush() -> void:
@@ -152,7 +162,7 @@ static func scuff_flush() -> void:
 		_scuff_mat.render_priority = -1
 	for key in _scuffs:
 		var batch: Array = _scuffs[key]
-		if not is_instance_valid(batch[0]):
+		if not is_instance_valid(batch[0]) or (batch[1] as PackedVector3Array).is_empty():
 			continue
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)

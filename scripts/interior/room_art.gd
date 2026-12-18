@@ -848,6 +848,7 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	var energy := 1.0
 	var rng := 3.0
 	var pulse := 0.0
+	var glow_mul := 1.0
 	match f:
 		"reactor", "vault", "core_s":
 			pos = b.get("hero_pos", Vector3.ZERO) + Vector3(0, 1.05, 0)
@@ -870,10 +871,13 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 			if not b.has("hero_pos"):
 				return
 			pos = (b.hero_pos as Vector3) + Vector3(0, 1.2, 0)
-			col = SCREEN_SHIELD.lerp(Color.WHITE, 0.35)
-			energy = 1.4
-			rng = maxf(w, h) * 0.8
+			# Soft and coloured: a white key bleached the small shield rooms'
+			# floor symbol (vision r3).
+			col = SCREEN_SHIELD.lerp(Color.WHITE, 0.08)
+			energy = 0.7
+			rng = maxf(w, h) * 0.7
 			pulse = 0.15
+			glow_mul = 0.4
 		_:
 			if not (DesignLib.is_weapon(b.get("type", "")) and b.has("hero_pos")):
 				return
@@ -918,7 +922,7 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	decal.position = Vector3(pos.x, 0.02, pos.z)
 	(b.root as Node3D).add_child(decal)
-	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": 0.22 if Quality.level != Quality.LOW else 0.34}
+	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": (0.22 if Quality.level != Quality.LOW else 0.34) * glow_mul}
 
 
 ## Key light by state: steady (reactor breathes), damaged = stuttering and
@@ -1329,9 +1333,23 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			sub.position = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
 			b.root.add_child(sub)
 			b["hero_pos"] = sub.position
+			if not b.has("models"):
+				b["models"] = []   # shared with b2 (shallow copy), so states reach hero models
 			var b2 := b.duplicate()
 			b2.root = sub
 			b2.erase("seat")
+			# Which side of the cluster faces the hull (most cells with no
+			# room tile beyond): big-gun heroes point their barrel there.
+			var votes := {}
+			for c: Vector2i in cl3:
+				for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+					if not plan.has(c + d):
+						votes[d] = int(votes.get(d, 0)) + 1
+			var best_d := Vector2i(0, -1)
+			for d: Vector2i in votes:
+				if int(votes[d]) > int(votes.get(best_d, 0)):
+					best_d = d
+			b2["wall_yaw"] = atan2(-float(best_d.x), -float(best_d.y))
 			_hero(b2, f, type, Vector2((i1 - i0 + 1) * SPOT, (k1 - k0 + 1) * SPOT), cl3, Vector2i(i0, k0), at)
 			continue
 		for c: Vector2i in cl3:
@@ -1505,6 +1523,13 @@ static func _hero_gun(b: Dictionary, span: Vector2, f: String) -> void:
 	var axis := Vector3(0, 0, PI / 2.0) if long_x else Vector3(PI / 2.0, 0, 0)
 	var dirv := Vector3(1, 0, 0) if long_x else Vector3(0, 0, 1)
 	var sidev := Vector3(0, 0, 1) if long_x else Vector3(1, 0, 0)
+	# Rooms-allin roll-out: big guns get a modelled hero, barrel to the hull.
+	# Cannon = shells and a breech, laser family = lens and coolant (vision r3).
+	var big := "gun_cannon" if f in ["cannon", "pd"] else ("" if f in ["rocket", "firebomb", "breachbomb", "mining"] else "gun_laser")
+	if big != "" and RoomModels.has(big) and minf(span.x, span.y) >= 1.5:
+		var k := clampf(minf(span.x, span.y) / 2.0, 0.75, 1.3)
+		_model(b, big, b.acc, b.acc, Vector3.ZERO, float(b.get("wall_yaw", 0.0)), k).set_meta("solid", true)
+		return
 	if f in ["rocket", "firebomb", "breachbomb"]:
 		# A rack of upright launch tubes, open at the top, hazard-striped.
 		_box(b, Vector3(0, 0.12, 0), Vector3(span.x - 0.15, 0.24, span.y - 0.15))
@@ -1547,8 +1572,23 @@ static func _hero_shield(b: Dictionary, span: Vector2) -> void:
 	tm.ring_segments = 8
 	var yaw := 0.0 if span.x >= span.y else PI / 2.0
 	_mesh(b, tm, Vector3(0, r + 0.25, 0), b.metal, Vector3(PI / 2.0, yaw, 0))
-	_mesh(b, tm, Vector3(0, r + 0.25, 0), _light(b, b.acc, 0.9), Vector3(PI / 2.0, yaw, 0)).scale = Vector3(0.82, 0.5, 0.82)
-	_sphere(b, Vector3(0, r + 0.25, 0), r * 0.32, _light(b, b.acc.lightened(0.2), 2.6))
+	# The lit inner ring spins (set_working turns "Fan") and carries three
+	# beads so the motion reads; the core stays a small, coloured glow so
+	# the ring is what the eye takes (vision r3: no blank white egg).
+	var fan := Node3D.new()
+	fan.name = "Fan"
+	fan.position = Vector3(0, r + 0.25, 0)
+	(b.root as Node3D).add_child(fan)
+	var lit := _mesh(b, tm, Vector3.ZERO, _light(b, b.acc, 1.1), Vector3(PI / 2.0, 0, 0))
+	lit.reparent(fan, false)
+	lit.scale = Vector3(0.82, 0.5, 0.82)
+	var bead_m := _light(b, SCREEN_SHIELD, 1.6)
+	for a in 3:
+		var ang := a * TAU / 3.0
+		var bead := _sphere(b, Vector3(cos(ang), sin(ang), 0) * r * 0.71, 0.06, bead_m)
+		bead.reparent(fan, false)
+	fan.rotation.y = yaw
+	_sphere(b, Vector3(0, r + 0.25, 0), r * 0.2, _light(b, SCREEN_SHIELD.darkened(0.25), 0.8))
 	for e in [-1.0, 1.0]:
 		_box(b, Vector3(e * r * 0.9, r * 0.5 + 0.1, 0).rotated(Vector3.UP, yaw), Vector3(0.1, r + 0.2, 0.14))
 

@@ -395,6 +395,9 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		draw_colored_polygon(pts, WANT)
 		draw_polyline(rim, Color.BLACK, 1.5, true)
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3)
+		# Name tags over seated figures give way to this prompt (vision r3).
+		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0
+		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
 	else:
 		var w: Vector3 = s.global_transform * s.cell_pos(i)
 		var sp := cam.unproject_position(w)

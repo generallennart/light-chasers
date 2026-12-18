@@ -1653,7 +1653,8 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
 		var sp := cam.unproject_position(tag.global_position)
 		var w := 14.0 * who.length() + 10.0
-		tag.visible = not Clarity.under_hud(Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0)))
+		var tr := Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0))
+		tag.visible = not (Clarity.under_hud(tr) or Clarity.under_marks(tr))
 	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "BOT" else Clarity.glow(ship.team).lightened(0.5)
 
 
