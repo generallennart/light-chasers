@@ -31,6 +31,7 @@ var _grow := 1.0   # > 1 while a deck peek is held
 ## 1 = the card stands on the ship bar; 0 = folded away (its top edge sits on
 ## the bar, so the seat line and supply bars stack straight onto the bar).
 var fold := 1.0
+var _beside := false
 
 
 func _ready() -> void:
@@ -67,7 +68,9 @@ func _process(_delta: float) -> void:
 		# Seated, the ship bar under this card says what changed (its chip
 		# breathes), so the card only comes when asked for: Tab, or pointing
 		# at the bar. Folded away it gives its height to the column above.
-		var want := 1.0 if (not seated or Clarity.informed or Clarity.pointed(_ship.ship_id)) else 0.0
+		# On foot the same (vision batch 3 C): the in-world arrows name every
+		# trouble with its deck, the bar says what and where.
+		var want := 1.0 if (Clarity.informed or Clarity.pointed(_ship.ship_id)) else 0.0
 		fold = move_toward(fold, want, _delta * 9.0)
 		_alpha = move_toward(_alpha, want, _delta * (14.0 if want > _alpha else 3.0))
 		modulate.a = _alpha * fold
@@ -83,8 +86,14 @@ func _process(_delta: float) -> void:
 		want.y = clampf(72.0 + 44.0 + (z1 - z0 + 1) * CELL_PX, 170.0, 290.0)
 	# Never taller than the room between the top lines and the ship bar.
 	if not show_target and Clarity.bar_h > 0.0:
-		var room := (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - 190.0) / maxf(Clarity.panel_scale(), 0.1)
-		want.y = clampf(want.y, 150.0, maxf(150.0, room))
+		# Seated the globe stands above it; on foot only the two top lines.
+		var above := 70.0 if Clarity.walking else 190.0
+		var room := (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - above) / maxf(Clarity.panel_scale(), 0.1)
+		# Seated on a big ship the bar leaves no room under the globe: the
+		# card then stands beside the globe, at its full height.
+		_beside = not Clarity.walking and room < minf(want.y, 200.0)
+		if not _beside:
+			want.y = clampf(want.y, 150.0, maxf(150.0, room))
 	# Vision v15: while a deck peek is held the card grows to about a third of
 	# the screen (same corner) so the other deck's rooms read; back on release.
 	var vs := get_viewport().get_visible_rect().size
@@ -104,6 +113,12 @@ func _process(_delta: float) -> void:
 	if not show_target:
 		# Bottom-left corner, standing on the ship bar.
 		position.y = vs.y - size.y * fold - (16.0 if Clarity.bar_h <= 0.0 else 12.0) - Clarity.bar_h
+		position.x = 16.0
+		if _beside and Clarity.bar_h > 0.0:
+			var gx := 256.0
+			if controller and controller.get("_globe") != null and controller._globe.visible:
+				gx = controller._globe.get_global_rect().end.x + 8.0
+			position = Vector2(gx, 16.0)
 	queue_redraw()
 
 

@@ -107,7 +107,17 @@ func _draw() -> void:
 		_label(font, p, "GUNS BROKEN", BAD)
 	elif ok == 0:
 		_x(p, BAD)
-		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + "   PILOT: " + _turn_word(ship, g, dir), BAD)
+		# Said from the gunner's seat first: which way to move the sight (the
+		# arrow shows the same way), then what the pilot could do instead.
+		# ("PILOT: TURN LEFT" beside an arrow pointing right read as a
+		# contradiction, vision r4.)
+		var aim_word := ""
+		if why == "arc" and not cam.is_position_behind(from + face * reach):
+			var av := cam.unproject_position(from + face * reach) - p
+			if av.length() > 40.0:
+				aim_word = ("AIM RIGHT" if av.x > 0.0 else "AIM LEFT") if absf(av.x) >= absf(av.y) else ("AIM DOWN" if av.y > 0.0 else "AIM UP")
+		var turn := _turn_word(ship, g, dir).to_lower().replace("turn ", "turns ").replace("nose ", "noses ")
+		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + ((": " + aim_word) if aim_word != "" else "") + "   or the pilot " + turn, BAD)
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.
 			var c := cam.unproject_position(from + face * reach)

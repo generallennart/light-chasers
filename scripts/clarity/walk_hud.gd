@@ -143,8 +143,17 @@ func _draw() -> void:
 	var here_t := ShipInterior.tile_of(controller._walk_pos)
 	_room_air = float(ship.air.get(here_t, 100.0)) if info.friendly else 100.0
 	var cx := x
-	for c in _chips(ship):
+	# With the ship bar up, fire / breach / broken are its rows and the
+	# arrows in the world: only what they do not say stays a chip here (your
+	# room's air, hooks). No chips, no empty row.
+	var chips := _chips(ship)
+	var bar0: Control = controller.get("ship_bar")
+	if Clarity.supply_in_bar and bar0 != null and bar0.visible:
+		chips = chips.filter(func(c): return c[0] in ["air", "held", "holding"])
+	for c in chips:
 		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	if chips.is_empty():
+		y -= 30.0
 	# Why the air goes, once per episode: armed again once the room recovers.
 	if _room_air >= 60.0:
 		_air_armed = true
@@ -294,7 +303,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 			trouble[t.y] = "breach"
 	var card: Control = controller.own_panel
 	var at := p
-	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree()
+	var beside := card != null and is_instance_valid(card) and card.is_visible_in_tree() and card.modulate.a > 0.5
 	if beside:
 		var cr := card.get_global_rect()
 		at = Vector2(cr.end.x + 8.0, cr.position.y + 6.0)

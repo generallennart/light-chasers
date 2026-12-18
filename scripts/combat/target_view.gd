@@ -13,6 +13,9 @@ var _title: Label
 var _stats: Label
 var _empty: Label
 var _angle := 0.0
+var _grow := 0.0
+## True while the target itself would sit under the window: it then stands lower right.
+var low := false
 
 
 func _ready() -> void:
@@ -55,7 +58,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	var want := Vector2(VIEW_SIZE) * Clarity.panel_scale()
+	# In a fight the window is about half its area; hold Tab for the full one.
+	_grow = move_toward(_grow, 1.0 if Clarity.informed else 0.0, delta * 6.0)
+	var want := (Vector2(VIEW_SIZE) * Clarity.panel_scale() * lerpf(0.7, 1.0, _grow)).round()
 	if _sub.get_parent().custom_minimum_size != want:
 		_sub.get_parent().custom_minimum_size = want
 		reset_size()
