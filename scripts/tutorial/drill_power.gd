@@ -147,6 +147,7 @@ func steps() -> Array:
 			"solve": func(): await _use_at(_store_part(), _holding_shells), "limit": 50.0},
 		{"id": "load", "sheet": 1.5, "text": "Carry them up to the **cannon** and hold {USE} to load it.",
 			"sheet_focus": func(): return [_at(_gun())],
+			"quiet": ["econ_put@cargo"],   # QA r11: the storage's own "into the CARGO" contradicted the card
 			"check": _cannon_loaded,
 			"marker": func(): return _at(_gun()), "label": "CANNON",
 			"hint": "{UP} climbs the ladder to the deck above.",

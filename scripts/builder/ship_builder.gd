@@ -430,7 +430,11 @@ func _ready() -> void:
 		else:
 			_new()
 			_undo.clear()
-			_say("A new ship: cockpit, reactor and a thruster. Pick parts on the left and click the grid to build around them.")
+			# Fix this ship loads its broken Ranger next and says its own line
+			# (QA r11: this one contradicted the lesson card).
+			var fixing: bool = cli.has("--builder-fix") or cli.has("--builder-fix-autoplay") or Net.settings.get("builder_lesson", "") == "fix"
+			if not fixing:
+				_say("A new ship: cockpit, reactor and a thruster. Pick parts on the left and click the grid to build around them.")
 	_render_icons()
 	_pin_held.call_deferred()
 	# Dev: break the loaded ship to show the check marks (screenshots, QA).

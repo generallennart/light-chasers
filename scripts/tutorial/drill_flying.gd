@@ -107,6 +107,26 @@ func _open_drone() -> void:
 	_aim_at_part("drone", "reactor")
 
 
+## The circle round the drone you fly with A/D, for the sheet picture:
+## from your ship onward in the way you are moving, about 3/4 of a turn.
+func _orbit_path() -> Array:
+	var d := ship_of("drone")
+	var s := my_ship()
+	if d == null or s == null:
+		return []
+	var c: Vector3 = d.global_position
+	var rel: Vector3 = s.global_position - c
+	var r := Vector2(rel.x, rel.z).length()
+	var a0 := atan2(rel.z, rel.x)
+	var side := Vector3(-sin(a0), 0.0, cos(a0))   # + angle direction
+	var dir := 1.0 if s.velocity.dot(side) >= 0.0 else -1.0
+	var out := []
+	for k in 25:
+		var a := a0 + dir * (0.15 + k * 0.19)
+		out.append(c + Vector3(cos(a) * r, rel.y, sin(a) * r))
+	return out
+
+
 func _boosting() -> bool:
 	var s := my_ship()
 	return s != null and bool(s.get("boosting"))
@@ -149,7 +169,7 @@ func steps() -> Array:
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "Point roughly at it with the mouse and right-click. Right-click again lets go.",
 			"solve": func(): await _lock_solve("drone"), "limit": 40.0},
-		{"id": "circle", "sheet": 3.0, "sheet_focus": func(): return [[_mark("drone"), 48.0], Clarity.own_ship_rect], "text": "Locked on, {A} and {D} fly you round it. Circle round to its side.",
+		{"id": "circle", "sheet": 3.0, "sheet_scale": 1.5, "sheet_focus": func(): return [[_mark("drone"), 40.0], {"path": _orbit_path()}], "text": "Locked on, {A} and {D} fly you round it. Circle round to its side.",
 			"check": func(): return _off_nose("drone") > 95.0,
 			"progress": func(): return _off_nose("drone") / 95.0,
 			"marker": func(): return _mark("drone"), "label": "DRONE",

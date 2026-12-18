@@ -36,7 +36,7 @@ const RESPAWN_LINE := "Shot down? You come back at your base or a ship."
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
 		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire and boost.",
-		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL (cruise and jumps) or GUNNERY.",
+		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL.",
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
@@ -50,7 +50,7 @@ const COURSES := [
 			]}},
 	{"id": "travel", "title": "TRAVEL", "prefix": 4,
 		"blurb": "Cruise across a system, slow down at a jump gate, jump to the next system, start and cancel an emergency jump.",
-		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump.",
+		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump. Next: POWER AND SUPPLY.",
 		"acts": [{"id": "drill_travel", "title": "TRAVEL", "script": "res://scripts/tutorial/drill_travel.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "getting across a system and on to the next",
@@ -75,7 +75,7 @@ const COURSES := [
 			]}},
 	{"id": "shields", "title": "SHIELDS AND DAMAGE", "prefix": 4,
 		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or gone.",
-		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, gone. Next: GUNNERY.",
+		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, gone. Next: SPACE AND HAZARDS.",
 		"acts": [{"id": "drill_shields", "title": "SHIELDS AND DAMAGE", "script": "res://scripts/tutorial/drill_shields.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "how ships take hits, and how to read the damage",
@@ -166,7 +166,7 @@ const COURSES := [
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
-		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: GUNNERY.",
+		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: BUILDING.",
 		"acts": [{"id": "drill_crew", "title": "CREW AND REPAIRS", "script": "res://scripts/tutorial/drill_crew.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "walking your ship and keeping it running",
@@ -596,13 +596,23 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 				out.append(px)
 		var f := FileAccess.open(base + ".json", FileAccess.WRITE)
 		if f:
-			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out}))
+			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out,
+				"scale": float(st.get("sheet_scale", 1.0))}))
 
 
 ## A sheet focus point in screen pixels [x, y, radius] (or [x, y, 0, w, h]
 ## for a box): a world Vector3 (radius 30), a screen Vector2 in pixels or in fractions (<= 1), a Rect2
 ## (its centre, radius from its size), or [point, radius].
 func _screen_px(p: Variant) -> Variant:
+	# {"path": [Vector3, ...]}: a drawn path (an orbit round a target), as
+	# screen points; the crop tool draws it dashed with an arrow at its end.
+	if p is Dictionary and (p as Dictionary).has("path"):
+		var line := []
+		for q in p.path:
+			var v = _screen_px([q, 1.0])
+			if v != null:
+				line.append([v[0], v[1]])
+		return {"path": line} if line.size() >= 2 else null
 	var r := 30.0
 	if p is Array and (p as Array).size() == 2:
 		r = float(p[1])

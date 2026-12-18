@@ -55,6 +55,16 @@ func _arm_target() -> void:
 
 
 ## A part of the target is badly hurt (cracked: under 30%) but still there.
+## Its parts are worn already (one cheap laser alone takes minutes to crack
+## a part from half health, and its crew patches it meanwhile).
+func _wear_target() -> void:
+	var d := ship_of("target")
+	if d:
+		for i in d.types.size():
+			if Defs.family(d.types[i]) != "shield" and d.max_hp[i] > 0.0:
+				d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.34))
+
+
 func _cracked() -> bool:
 	var d := ship_of("target")
 	if d == null or not d.alive:
@@ -131,6 +141,7 @@ func steps() -> Array:
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
 		{"id": "hull", "sheet": 2.0, "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
 			"sheet_focus": func(): return [[_card(), -1.0]],
+			"enter": _wear_target,
 			"check": _cracked,
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"hint": "Cracked parts are close to breaking. Your own ship shows its damage the same way.",
