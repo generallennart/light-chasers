@@ -240,6 +240,10 @@ func _group_name(key: String, t: String) -> String:
 		return "PILOT GUNS"
 	if key.begins_with("gun"):
 		return str(DesignLib.SEAT_NAMES.get(key, "GUNS")).replace("GUNNER", "GUN")
+	if Defs.family(t) == "reactor":
+		# A shuttle's source is its CORE everywhere else on screen (foot
+		# line, arrows, tutorial): the row says the same word.
+		return preload("res://scripts/clarity/supply_bars.gd").source_name(_ship)
 	var n := Interior.part_name(Defs.family(t))
 	return {"THRUSTER": "THRUSTERS", "SHIELD GEN": "SHIELDS", "MISSILES": "MISSILES"}.get(n, n)
 
@@ -644,14 +648,14 @@ func _draw_keys() -> void:
 	var x := PAD
 	var y := PAD
 	for kc in _keys:
-		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 8.0)
+		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0)
 		var cr := Rect2(x, y, cw, 14.0)
 		draw_rect(cr, Color(0.05, 0.07, 0.12, 0.95))
 		draw_rect(cr, Color(1, 1, 1, 0.85), false, 1.0)
 		draw_string(f, Vector2(x + (cw - f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x) * 0.5, y + 10.5), kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color.WHITE)
 		x += cw + 4.0
 		_txt(Vector2(x, y + 11.0), kc[1], 10, Color(1, 1, 1, 0.85))
-		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 9.0
+		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 7.0
 
 
 func _foot_line() -> String:
@@ -1035,6 +1039,11 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var lc := Color(0.75, 0.86, 1.0)
 	if e.job != "" and e.seat == "":
 		low = "%s · %s" % [where, e.job.to_lower()]
+		# Never an ellipsis ("COCKPIT · carryin…"): when both do not fit,
+		# your own chip keeps the job (the top line says where you are),
+		# a crewmate's keeps the place (pointing gives the rest).
+		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
+			low = e.job.to_lower() if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 
