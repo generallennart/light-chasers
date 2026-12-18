@@ -38,6 +38,13 @@ var _tile_nodes: Dictionary = {}     # Vector3i -> {"floor": mat, "light": OmniL
 var _machines: Array = []            # per module: {"mat", "node", "label"} or null
 var _wall_mat: StandardMaterial3D
 var _trim_mat: StandardMaterial3D
+var _hl_part := -1
+var _cap_mat: StandardMaterial3D
+var _hl_node: Node3D
+var _hl_mat: StandardMaterial3D
+## Graphics Low fakes the room lamps (see _ready / the floor update).
+var _fake_light := Quality.level == Quality.LOW
+const FAKE_LIGHT := Color(0.2, 0.19, 0.17)
 var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
@@ -717,14 +724,17 @@ func _ready() -> void:
 	# thin trim along their tops.
 	_wall_mat = StandardMaterial3D.new()
 	_wall_mat.vertex_color_use_as_albedo = true
-	_wall_mat.albedo_color = Color(0.36, 0.37, 0.4)
+	_wall_mat.albedo_color = Color(0.4, 0.41, 0.44)
 	_wall_mat.roughness = 0.65
 	_wall_mat.metallic = 0.2
+	RoomLook.wall(_wall_mat, TILE, WALL_H)
 	_trim_mat = StandardMaterial3D.new()
-	_trim_mat.albedo_color = Clarity.hull(ship.team)
+	# rooms-allin: a quiet, thin team line (vision: people stand out more
+	# than texture); it says whose ship, it doesn't frame every room.
+	_trim_mat.albedo_color = Clarity.hull(ship.team).darkened(0.2)
 	_trim_mat.emission_enabled = true
 	_trim_mat.emission = Clarity.hull(ship.team)
-	_trim_mat.emission_energy_multiplier = 0.6
+	_trim_mat.emission_energy_multiplier = 0.25
 	var armor_mat := StandardMaterial3D.new()
 	armor_mat.vertex_color_use_as_albedo = true
 	armor_mat.albedo_color = Color(0.46, 0.47, 0.5)   # lit steel: solid plating, not a void (QA r3)
@@ -736,6 +746,7 @@ func _ready() -> void:
 	armor_top.emission_enabled = true
 	armor_top.emission = Color(0.56, 0.57, 0.6)
 	armor_top.emission_energy_multiplier = 0.12   # reads from the close camera even in a dark corner
+	RoomLook.lid(armor_top, TILE)
 	var layout := tiles(ship)
 	_machines.resize(ship.types.size())
 	for t: Vector3i in layout:
@@ -763,7 +774,7 @@ func _ready() -> void:
 			for sx in [-1.0, 1.0]:
 				var tr := MeshInstance3D.new()
 				var tb := BoxMesh.new()
-				tb.size = Vector3(0.12, 0.07, TILE * 0.86)
+				tb.size = Vector3(0.05, 0.07, TILE * 0.86)
 				tr.mesh = tb
 				tr.material_override = _trim_mat
 				tr.position = c + Vector3(sx * TILE * 0.36, WALL_H + 0.04, 0)
@@ -780,6 +791,7 @@ func _ready() -> void:
 		floor_mat.metallic = 0.3
 		floor_mat.emission_enabled = true
 		floor_mat.emission = Color.BLACK
+		RoomLook.deck(floor_mat, TILE)
 		var fl := MeshInstance3D.new()
 		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if room else InteriorSkin.floor_grate(TILE)
 		fl.material_override = floor_mat
@@ -798,7 +810,10 @@ func _ready() -> void:
 		light.position = c + Vector3(0, WALL_H - 0.2, 0)
 		light.omni_range = TILE * 1.7
 		light.light_energy = 1.0
-		light.light_color = Color(1.0, 0.86, 0.68)   # warm work light
+		light.light_color = Color(1.0, 0.96, 0.9)   # work light, a touch warm
+		# Graphics Low: no per-tile lamps (each one is an extra pass in GL
+		# Compatibility); the floor glows a little instead (_fake_light).
+		light.visible = not _fake_light
 		root.add_child(light)
 		_tile_nodes[t] = {"floor": floor_mat, "light": light, "floor_mi": fl, "stripe": stripe_mi}
 		# Calm pool of the room's system colour on the deck (FTL room tint),
@@ -816,7 +831,10 @@ func _ready() -> void:
 				continue
 			if walkable(ship, t + d):
 				_partition(c, d, root)
+				RoomLook.ao_strip(root, c, d, TILE)
+				RoomLook.ao_strip(root, c + Vector3(d.x, 0, d.z) * TILE, -d, TILE)
 				continue
+			RoomLook.ao_strip(root, c, d, TILE)
 			var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.06)
 			var wl := MeshInstance3D.new()
 			wl.mesh = InteriorSkin.wall(TILE, WALL_H)
@@ -825,8 +843,7 @@ func _ready() -> void:
 			if d.x != 0:
 				wl.rotation.y = PI / 2.0
 			root.add_child(wl)
-			var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
-			_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
+			_wall_cap(c + off, d, root, true)
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
 			var sp := _ladder_spot(t)
@@ -852,8 +869,23 @@ func _partition(c: Vector3, d: Vector3i, root: Node3D) -> void:
 	if d.x != 0:
 		wl.rotation.y = PI / 2.0
 	root.add_child(wl)
-	var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
-	_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
+	_wall_cap(c + off, d, root, false)
+
+
+## Wall top (rooms-allin, FTL read): a dark cap the full wall width, so rooms
+## read as crisp dark outlines from above, in grey too. Outer walls also
+## carry a thin, quiet team line (whose ship this is).
+func _wall_cap(at: Vector3, d: Vector3i, root: Node3D, outer: bool) -> void:
+	if _cap_mat == null:
+		_cap_mat = StandardMaterial3D.new()
+		_cap_mat.albedo_color = Color(0.11, 0.12, 0.14)
+		_cap_mat.roughness = 0.8
+	var along_z := d.x != 0
+	var size := Vector3(0.2, 0.05, TILE + 0.2) if along_z else Vector3(TILE + 0.2, 0.05, 0.2)
+	_box(at + Vector3(0, WALL_H + 0.025, 0), size, _cap_mat, root)
+	if outer:
+		var line := Vector3(0.045, 0.02, TILE) if along_z else Vector3(TILE, 0.02, 0.045)
+		_box(at + Vector3(d.x, 0, d.z) * 0.06 + Vector3(0, WALL_H + 0.055, 0), line, _trim_mat, root)
 
 
 ## All geometry of one deck hangs under one node, so viewers can cut away
@@ -1352,7 +1384,52 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		"seat": "helm" if type in Defs.BRAINS else seat}
 
 
+## HUD hook (room bar hover): outline one part's room on the floor, -1
+## clears. A soft white frame that breathes, over every tile of the part
+## (all decks), so it reads in grey and on any floor colour.
+func highlight_part(i: int) -> void:
+	if i == _hl_part:
+		return
+	_hl_part = i
+	if _hl_node != null:
+		_hl_node.queue_free()
+		_hl_node = null
+	if i < 0 or i >= ship.types.size() or DisplayServer.get_name() == "headless":
+		return
+	var own := {}
+	var layout := tiles(ship)
+	for t: Vector3i in layout:
+		if i in (layout[t] as Array):
+			own[t] = true
+	if own.is_empty():
+		return
+	_hl_node = Node3D.new()
+	_hl_node.name = "Highlight"
+	add_child(_hl_node)
+	if _hl_mat == null:
+		_hl_mat = StandardMaterial3D.new()
+		_hl_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hl_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_hl_mat.no_depth_test = false
+		_hl_mat.albedo_color = Color(1, 1, 1, 0.85)
+	for t: Vector3i in own:
+		var c := Vector3(t.x * TILE, floor_y(t.y) + 0.035, t.z * TILE)
+		for d: Vector3i in FLAT:
+			if own.has(t + d):
+				continue
+			var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.18)
+			var size := Vector3(0.09, 0.02, TILE - 0.27) if d.x != 0 else Vector3(TILE - 0.27, 0.02, 0.09)
+			_box(c + off, size, _hl_mat, _hl_node)
+
+
+## The part highlighted by highlight_part (-1 none).
+func highlighted_part() -> int:
+	return _hl_part
+
+
 func _process(_delta: float) -> void:
+	if _hl_mat != null and _hl_node != null:
+		_hl_mat.albedo_color.a = 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.006)
 	if _machines.is_empty() or not is_instance_valid(ship):
 		return
 	# Perf: a closed ship's interior is hidden (cutaway off); its lights,
@@ -1381,7 +1458,7 @@ func _process(_delta: float) -> void:
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
 		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0)))
-		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35
+		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
 		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
@@ -1414,7 +1491,7 @@ func _process(_delta: float) -> void:
 			# Warm light, spilled with the room's system colour (Cosmoteer/FTL).
 			if not n.has("tint"):
 				var main: int = layout[t][0]
-				n["tint"] = Color(1.0, 0.93, 0.82) if is_structure(ship.types[main]) else Color(1.0, 0.93, 0.82).lerp(RoomArt.accent(ship.types[main]), 0.4)
+				n["tint"] = Color(1.0, 0.96, 0.9) if is_structure(ship.types[main]) else Color(1.0, 0.96, 0.9).lerp(RoomArt.accent(ship.types[main]), 0.15)
 			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
 			light.light_energy = (0.9 + flash) * (1.0 - 0.85 * dk) * breathe
 	_update_hazard_fx(now)
@@ -1806,7 +1883,7 @@ static func _pool_mat(col: Color) -> Material:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.albedo_texture = _pool_tex
-	m.albedo_color = Color(col.r, col.g, col.b, 0.16)
+	m.albedo_color = Color(col.r, col.g, col.b, 0.09)
 	m.disable_receive_shadows = true
 	_pool_mats[key] = m
 	return m

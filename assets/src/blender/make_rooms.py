@@ -1,0 +1,205 @@
+"""Hero machines and station furniture for ship rooms (crew thread,
+rooms-allin, G 18 Dec 2026: "go way more all in on the rooms").
+
+Writes assets/models/rooms/<name>.glb. Interior units are metres (one ship
+cell = 2 m tile), origin on the floor at the footprint centre, Godot axes.
+Objects per model share the origin (RoomModels picks materials by suffix):
+  <name>       neutral machinery (vertex colour = shade)
+  <name>__p    paint: the ship's team colour (consoles) or the room accent
+  <name>__g    glow: room accent emission (status lamps, core)
+  <name>__s    screen: animated display shader (uses local position, no UVs)
+  <name>__k    dark rubber / glass (fixed dark material)
+Run: /tmp/bvenv/bin/python assets/src/blender/make_rooms.py
+"""
+import math, os, sys
+sys.path.insert(0, os.path.dirname(__file__))
+import bpy  # noqa: F401
+from mathutils import Matrix
+from lc_mesh import new_bm, box, cyl, sphere, torus, tube, ring, to_object, reset_scene, export_glb
+
+OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../models/rooms"))
+M = 0.85      # main panel shade
+SEAM = 0.55
+DARK = 0.34
+BLACK = 0.12
+
+
+def rx(a):
+    return Matrix.Rotation(a, 3, "X")
+
+
+def ry(a):
+    return Matrix.Rotation(a, 3, "Y")
+
+
+def tilt(c, rot, local):
+    """A point `local` in a tilted part's own frame (centre c, rotation rot):
+    stacks bezel and screen along the tilted face normal, not world up."""
+    from mathutils import Vector
+    return tuple(Vector(c) + rot @ Vector(local))
+
+
+def console(b, p, g, s, k):
+    """Station console: front (crew side) +Z. 1.1 wide, 0.55 deep, 1.25 tall."""
+    box(k, (0.96, 0.10, 0.40), (0, 0.05, -0.02), 1.0)                                   # recessed kick
+    box(b, (1.06, 0.70, 0.48), (0, 0.45, -0.03), M, bevel=0.02, inset=0.035)             # body
+    for sx in (-1, 1):
+        box(b, (0.06, 0.86, 0.56), (sx * 0.55, 0.47, -0.01), DARK, bevel=0.012)          # side cheeks
+    # Sloped desk toward the crew, with a recessed screen.
+    t = rx(0.52)
+    desk = (0, 0.86, 0.08)
+    box(b, (1.08, 0.06, 0.50), desk, M, bevel=0.012, rot=t)
+    box(k, (0.84, 0.02, 0.34), tilt(desk, t, (0, 0.035, -0.005)), 1.0, rot=t)          # bezel
+    box(s, (0.78, 0.01, 0.29), tilt(desk, t, (0, 0.047, -0.005)), 1.0, rot=t)          # screen
+    # Front edge: a row of keys and a paint stripe.
+    for i in range(7):
+        box(b, (0.08, 0.025, 0.05), (-0.33 + i * 0.11, 0.76, 0.27), 0.95, rot=t)
+    box(g, (0.05, 0.02, 0.03), (0.42, 0.77, 0.27), 1.0, rot=t)                          # status lamp
+    box(p, (0.98, 0.045, 0.02), (0, 0.62, 0.215), 1.0)                                  # team stripe
+    # Upright rear display on a neck, leaning back a little.
+    box(b, (0.10, 0.22, 0.08), (0, 1.0, -0.2), DARK)
+    u = rx(-0.2)
+    box(b, (0.92, 0.38, 0.06), (0, 1.17, -0.2), M, bevel=0.015, rot=u)
+    box(k, (0.84, 0.31, 0.01), (0, 1.17, -0.168), 1.0, rot=u)
+    box(s, (0.80, 0.27, 0.01), (0, 1.17, -0.162), 1.0, rot=u)
+    # Cable bundle down the back into the floor.
+    for x in (-0.3, -0.24, 0.26):
+        cyl(k, 0.022, 0.022, 0.75, (x, 0.38, -0.29), "y", 6, 1.0)
+
+
+def chair(b, p, g, s, k):
+    """Crew chair, facing -Z (toward its console). Seat top at 0.5 m."""
+    cyl(b, 0.22, 0.26, 0.05, (0, 0.025, 0), "y", 10, DARK)                             # foot
+    cyl(b, 0.05, 0.05, 0.36, (0, 0.23, 0), "y", 8, M)                                  # post
+    box(k, (0.52, 0.09, 0.48), (0, 0.46, 0.02), 1.0, bevel=0.025)                      # seat pad
+    box(b, (0.56, 0.05, 0.52), (0, 0.4, 0.02), M, bevel=0.01)                          # seat pan
+    box(k, (0.50, 0.58, 0.08), (0, 0.8, 0.26), 1.0, bevel=0.025, rot=rx(-0.12))        # back pad
+    box(b, (0.54, 0.62, 0.04), (0, 0.8, 0.31), M, bevel=0.01, rot=rx(-0.12))           # back shell
+    box(p, (0.08, 0.5, 0.012), (0, 0.82, 0.335), 1.0, rot=rx(-0.12))                    # team stripe
+    for sx in (-1, 1):
+        box(b, (0.06, 0.05, 0.36), (sx * 0.3, 0.62, 0.04), M, bevel=0.01)               # arm rests
+        box(b, (0.04, 0.18, 0.04), (sx * 0.3, 0.52, 0.18), DARK)
+
+
+def reactor(b, p, g, s, k):
+    """Reactor core, 2 x 2 m footprint, 1.45 m tall. Glowing core behind a
+    caged window; four coolant pipes to the floor; a hazard collar."""
+    # Plinth: octagon steps.
+    cyl(b, 0.86, 0.82, 0.10, (0, 0.05, 0), "y", 8, DARK)
+    cyl(b, 0.74, 0.70, 0.14, (0, 0.17, 0), "y", 8, M, cap_shade=SEAM)
+    torus(p, 0.72, 0.035, (0, 0.24, 0), "y", 8, 4)                                    # hazard collar (paint)
+    # Lower housing with vents.
+    cyl(b, 0.5, 0.48, 0.28, (0, 0.38, 0), "y", 12, M)
+    for a in range(12):
+        ang = a * math.tau / 12
+        box(k, (0.05, 0.18, 0.02), (math.cos(ang) * 0.49, 0.38, math.sin(ang) * 0.49), 1.0, rot=ry(-ang + math.pi / 2))
+    # Core: glow column inside a cage of ribs, between two rings.
+    cyl(g, 0.27, 0.27, 0.62, (0, 0.83, 0), "y", 16, 1.0)                               # the core
+    for y in (0.62, 0.83, 1.04):
+        torus(k, 0.285, 0.012, (0, y, 0), "y", 16, 4, 1.0)                           # dark bands on the core
+    for a in range(8):
+        ang = a * math.tau / 8 + math.pi / 8
+        box(b, (0.06, 0.66, 0.07), (math.cos(ang) * 0.34, 0.83, math.sin(ang) * 0.34), M, rot=ry(-ang))
+    for y in (0.53, 1.13):
+        cyl(b, 0.44, 0.44, 0.08, (0, y, 0), "y", 16, M, cap_shade=SEAM)
+        torus(b, 0.44, 0.02, (0, y, 0), "y", 16, 4, SEAM)
+    # Open top: the core glows up through a ring (the crew camera looks
+    # down), crossed by a dark spider holding the conduit stub.
+    tube(b, 0.44, 0.27, 0.10, (0, 1.22, 0), "y", 16, M, SEAM)
+    sphere(g, 0.25, (0, 1.12, 0), 2, 1.0, squash=(1, 0.55, 1), hemi=True)             # core dome
+    for a in range(3):
+        ang = a * math.tau / 3
+        box(k, (0.04, 0.04, 0.54), (0, 1.25, 0), 1.0, rot=ry(ang))
+    cyl(b, 0.09, 0.09, 0.12, (0, 1.30, 0), "y", 10, DARK)
+    for a in range(4):                                                                   # plinth lamps
+        ang = a * math.tau / 4
+        box(g, (0.12, 0.02, 0.04), (math.cos(ang) * 0.6, 0.245, math.sin(ang) * 0.6), 1.0, rot=ry(-ang + math.pi / 2))
+    # Four coolant pipes: out of the lower ring, down to floor boxes.
+    for a in range(4):
+        ang = a * math.tau / 4 + math.pi / 4
+        cx, cz = math.cos(ang), math.sin(ang)
+        tube(b, 0.06, 0.035, 0.34, (cx * 0.62, 0.62, cz * 0.62), (cx, 0, cz), 8, SEAM)  # elbow out
+        cyl(b, 0.06, 0.06, 0.48, (cx * 0.78, 0.38, cz * 0.78), "y", 8, SEAM)
+        box(b, (0.22, 0.14, 0.22), (cx * 0.78, 0.07, cz * 0.78), DARK, bevel=0.015)
+        box(g, (0.05, 0.02, 0.05), (cx * 0.78, 0.145, cz * 0.78), 1.0)                 # flow lamp
+
+
+def cabinet(b, p, g, s, k):
+    """Wall bank: back against the wall (-Z), front +Z. 1.0 wide, 0.46 deep,
+    0.82 tall. Neighbouring cabinets line up into one long bank."""
+    box(k, (0.94, 0.08, 0.38), (0, 0.04, -0.02), 1.0)                                   # kick
+    box(b, (1.0, 0.70, 0.46), (0, 0.43, 0), M, bevel=0.015)                             # body
+    for sx in (-1, 1):                                                                  # two doors
+        box(b, (0.44, 0.56, 0.02), (sx * 0.235, 0.40, 0.235), 0.92, bevel=0.008, inset=0.03)
+        box(k, (0.03, 0.14, 0.02), (sx * 0.05, 0.42, 0.25), 1.0)                       # handles
+    for i in range(6):                                                                  # vent slots
+        box(k, (0.30, 0.012, 0.02), (0.235, 0.60 - i * 0.03, 0.25), 1.0)
+    box(k, (0.30, 0.16, 0.012), (-0.235, 0.56, 0.25), 1.0)                              # readout bezel
+    box(s, (0.27, 0.13, 0.01), (-0.235, 0.56, 0.255), 1.0)                              # readout
+    box(b, (1.0, 0.06, 0.46), (0, 0.81, 0), SEAM, bevel=0.01)                           # top lip
+    box(b, (0.96, 0.04, 0.40), (0, 0.85, -0.02), M)                                     # top
+    for x in (-0.38, -0.30):
+        box(g, (0.04, 0.02, 0.012), (x, 0.73, 0.247), 1.0)                              # status lamps
+    for x in (-0.3, 0.1, 0.32):                                                        # pipes up the wall
+        cyl(b, 0.03, 0.03, 0.6, (x, 1.12, -0.19), "y", 6, SEAM)
+
+
+def terminal(b, p, g, s, k):
+    """Standing terminal post at a station: front +Z, 0.5 wide, 1.08 tall."""
+    box(k, (0.46, 0.04, 0.32), (0, 0.02, -0.02), 1.0, bevel=0.01)                      # foot
+    box(b, (0.24, 0.80, 0.18), (0, 0.44, -0.06), M, bevel=0.015, inset=0.02)           # column
+    box(p, (0.03, 0.62, 0.012), (0, 0.44, 0.032), 1.0)                                  # team stripe
+    t = rx(0.75)
+    head = (0, 0.94, 0.0)
+    box(b, (0.52, 0.05, 0.34), head, M, bevel=0.012, rot=t)                             # head
+    box(k, (0.44, 0.02, 0.26), tilt(head, t, (0, 0.03, 0)), 1.0, rot=t)
+    box(s, (0.40, 0.01, 0.22), tilt(head, t, (0, 0.042, 0)), 1.0, rot=t)               # screen
+    box(g, (0.04, 0.02, 0.02), (0.2, 0.86, 0.12), 1.0, rot=t)                           # lamp
+    cyl(k, 0.02, 0.02, 0.85, (0.08, 0.43, -0.16), "y", 6, 1.0)                          # cable
+
+
+def medbed(b, p, g, s, k):
+    """Medbay bed along X (2 spots long), back to the wall (-Z), crew side +Z.
+    A scanner arch rides over it; a head monitor on a post. p = sheet."""
+    box(k, (1.70, 0.12, 0.66), (0, 0.06, -0.02), 1.0)                                  # kick
+    box(b, (1.84, 0.34, 0.80), (0, 0.29, 0), M, bevel=0.02, inset=0.03)                # base
+    box(b, (1.80, 0.06, 0.76), (0, 0.49, 0), SEAM, bevel=0.01)                         # frame
+    box(p, (1.66, 0.10, 0.66), (0.04, 0.56, 0), 1.0, bevel=0.03)                       # mattress / sheet
+    box(p, (0.30, 0.08, 0.50), (-0.68, 0.64, 0), 0.92, bevel=0.03)                     # pillow
+    box(b, (0.08, 0.36, 0.80), (-0.90, 0.66, 0), M, bevel=0.015)                       # headboard
+    # Scanner arch over the chest, glow strip under it.
+    for z in (-0.40, 0.40):
+        box(b, (0.16, 0.62, 0.08), (0.1, 0.80, z), M, bevel=0.012)
+    box(b, (0.16, 0.08, 0.88), (0.1, 1.12, 0), M, bevel=0.012)
+    box(g, (0.05, 0.02, 0.70), (0.1, 1.075, 0), 1.0)
+    for z in (-0.36, 0.36):
+        box(g, (0.05, 0.40, 0.02), (0.1, 0.84, z * 1.02), 1.0)
+    # Head monitor on a post against the wall.
+    cyl(b, 0.03, 0.03, 0.9, (-0.62, 0.92, -0.36), "y", 6, SEAM)
+    u = rx(-0.25)
+    box(b, (0.42, 0.28, 0.05), (-0.62, 1.32, -0.33), M, bevel=0.012, rot=u)
+    box(s, (0.36, 0.22, 0.01), tilt((-0.62, 1.32, -0.33), u, (0, 0, 0.03)), 1.0, rot=u)
+
+
+MODELS = {"medbed": medbed, "console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal}
+
+
+def build(name, fn):
+    reset_scene()
+    parts = {"": new_bm(), "__p": new_bm(), "__g": new_bm(), "__s": new_bm(), "__k": new_bm()}
+    fn(parts[""], parts["__p"], parts["__g"], parts["__s"], parts["__k"])
+    objs = []
+    for suf, bm in parts.items():
+        if len(bm.faces) == 0:
+            bm.free()
+            continue
+        objs.append(to_object(bm, name + suf))
+    export_glb(os.path.join(OUT, name + ".glb"), objs)
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    only = sys.argv[1:] or list(MODELS)
+    for n in only:
+        build(n, MODELS[n])
+        print("wrote", n)

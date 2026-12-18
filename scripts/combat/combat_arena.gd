@@ -4347,8 +4347,21 @@ func _take_screenshots(prefix: String) -> void:
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 					var st := Interior.seat_tile(sh, "helm")
-					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
-					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					if not "--calm" in OS.get_cmdline_user_args():
+						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
+						sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					for a10 in OS.get_cmdline_user_args():
+						if a10.begins_with("--stand-room="):
+							# Dev (room look rounds): stand in the first room of that
+							# family, at its walkable spot nearest the middle.
+							var fam10 := a10.trim_prefix("--stand-room=")
+							get_tree().create_timer(7.0).timeout.connect(func():
+								for i10 in sh.types.size():
+									if Defs.family(sh.types[i10]) == fam10:
+										var t10 := Interior.nearest_walkable(sh, sh.cells[i10])
+										_put_on_foot(me, sh.ship_id, Interior.open_spot(sh, t10, Interior.tile_center(t10)))
+										_sync_crew.rpc(crew)
+										break)
 					# --shot-doom=FAMILY: break that part and wear it 3/4 of the way to
 					# destruction (G: parts about to go must look it).
 					for a6 in OS.get_cmdline_user_args():

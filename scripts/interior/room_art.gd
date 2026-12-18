@@ -123,7 +123,7 @@ static var pale_floors := not "--dark-floors" in OS.get_cmdline_user_args()
 
 static func floor_color(type: String, room := true) -> Color:
 	if pale_floors:
-		return Color(0.66, 0.65, 0.62).lerp(accent(type), 0.06) if room else Color(0.46, 0.47, 0.49)
+		return Color(0.56, 0.55, 0.53).lerp(accent(type), 0.06) if room else Color(0.4, 0.41, 0.43)
 	return Color(0.36, 0.35, 0.33).lerp(accent(type), 0.14) if room else Color(0.38, 0.39, 0.41)
 
 
@@ -140,7 +140,7 @@ static func mark_color(type: String, on_top := false) -> Color:
 static func _state_sprite(mk: Sprite3D) -> Sprite3D:
 	# A SIBLING, not a child: Sprite3D modulate carries down to children,
 	# and the dimmed room symbol would dim its own trouble mark.
-	var st0 = mk.get_meta("state_node", null)
+	var st0 = mk.get_meta("state_node") if mk.has_meta("state_node") else null
 	if st0 is Sprite3D and is_instance_valid(st0):
 		return st0
 	var size_m := mk.pixel_size * 128.0
@@ -264,7 +264,7 @@ static func _mark_state(icon: Dictionary, mk, state: String) -> void:
 ## the team's gunmetal, team_col = team colour for small panels. Returns
 ## {"root", "lights": [materials that glow while the part works], "metal": [...]}.
 static func machine(type: String, foot: Vector2i, metal: Material, team_col: Color) -> Dictionary:
-	var b := {"root": Node3D.new(), "lights": [], "metal": metal, "team": team_col, "acc": accent(type)}
+	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type)}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
 	var span := Vector2(foot.x, foot.y) * ShipInterior.TILE
@@ -334,6 +334,17 @@ static func machine(type: String, foot: Vector2i, metal: Material, team_col: Col
 static func solids(root: Node3D) -> Array:
 	var out := []
 	for c in root.get_children():
+		if c.get_meta("solid", false) and c is Node3D:
+			# A model: its meshes' box on the floor, in root space.
+			var mb := AABB()
+			var first := true
+			for mi in c.find_children("*", "MeshInstance3D", true, false):
+				var ab: AABB = (mi as MeshInstance3D).mesh.get_aabb()
+				mb = ab if first else mb.merge(ab)
+				first = false
+			var bb2: AABB = (c as Node3D).transform * mb
+			out.append(Rect2(bb2.position.x, bb2.position.z, bb2.size.x, bb2.size.z).grow(-0.04))
+			continue
 		var m := c as MeshInstance3D
 		if m == null or m.mesh == null or m.get_meta("soft", false):
 			continue
@@ -410,6 +421,9 @@ static func _light(b: Dictionary, col: Color, energy := 1.4) -> StandardMaterial
 
 ## A crew console: angled desk with a glowing screen and a team-colour strip.
 static func _console(b: Dictionary, pos: Vector3, yaw: float, with_chair := false) -> void:
+	if RoomModels.has("console"):
+		_console_model(b, pos, yaw, with_chair)
+		return
 	var rot := Vector3(0, yaw, 0)
 	var basis := Basis(Vector3.UP, yaw)
 	_box(b, pos + basis * Vector3(0, 0.45, 0), Vector3(1.1, 0.9, 0.5), null, rot)
@@ -424,6 +438,34 @@ static func _console(b: Dictionary, pos: Vector3, yaw: float, with_chair := fals
 		_cyl(b, c + Vector3(0, 0.22, 0), 0.06, 0.44).set_meta("soft", true)
 		_box(b, c + Vector3(0, 0.48, 0), Vector3(0.55, 0.1, 0.5), _mat_flat(Color(0.18, 0.2, 0.24))).set_meta("soft", true)
 		_box(b, c + basis * Vector3(0, 0.82, 0.24), Vector3(0.55, 0.62, 0.08), _mat_flat(Color(0.18, 0.2, 0.24)), rot).set_meta("soft", true)
+
+
+## Blender console + chair (rooms-allin): same footprint and seat spot as
+## the box console it replaces.
+static func _console_model(b: Dictionary, pos: Vector3, yaw: float, with_chair: bool) -> void:
+	var con := _model(b, "console", b.team, b.acc, pos, yaw)
+	con.set_meta("solid", true)
+	if with_chair:
+		var basis := Basis(Vector3.UP, yaw)
+		var c := pos + basis * Vector3(0, 0, 0.95)
+		if not b.has("seat"):
+			b["seat"] = [c, yaw]
+		# Chairs are walk-through (you sit in them); see solids().
+		_model(b, "chair", b.team, b.acc, c, yaw).set_meta("soft", true)
+
+
+## Place a RoomModels model under the machine root; its screens follow the
+## part's state (set_working).
+static func _model(b: Dictionary, name: String, paint: Color, accent: Color, pos: Vector3, yaw := 0.0, scale := 1.0) -> Node3D:
+	var n := RoomModels.make(name, paint, accent)
+	n.position = pos
+	n.rotation.y = yaw
+	n.scale = Vector3.ONE * scale
+	(b.root as Node3D).add_child(n)
+	if not b.has("models"):
+		b["models"] = []
+	(b.models as Array).append(n)
+	return n
 
 
 static func _pipe(b: Dictionary, a: Vector3, c: Vector3, r := 0.07, mat: Material = null) -> void:
@@ -720,6 +762,15 @@ static func _jump(b: Dictionary, span: Vector2) -> void:
 
 ## Lights on while the part works; off and dark when it is broken.
 static func set_working(m: Dictionary, frac: float, online: bool, now: float) -> void:
+	for n in m.get("models", []):
+		var p := 1.0
+		if frac <= 0.0:
+			p = 0.0
+		elif not online:
+			p = 0.15
+		elif frac < 0.5 and fmod(now * 4.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.22:
+			p = 0.3   # damaged: the screens stutter
+		RoomModels.set_power(n, p)
 	for mat: StandardMaterial3D in m.lights:
 		var e: float = mat.get_meta("energy", 1.4)
 		var c: Color = mat.get_meta("col", Color.WHITE)
@@ -913,6 +964,7 @@ static func _largest(clusters: Array) -> int:
 	return best
 
 
+const MEDBED_SHEET := Color(0.86, 0.88, 0.92)
 static var _kerb_mat: StandardMaterial3D
 static var _kerb_top: StandardMaterial3D
 static var _wall_mat: StandardMaterial3D
@@ -931,6 +983,9 @@ static func _wall_unit(b: Dictionary, pos: Vector3, wall: Vector2i) -> void:
 		_box(b, pos + Vector3(0, 0.015, 0), Vector3(0.98, 0.03, 0.98), _plate_mat)
 		return
 	var out := Vector3(wall.x, 0, wall.y)
+	if RoomModels.has("cabinet"):
+		_model(b, "cabinet", b.team, b.acc, pos + out * 0.27, atan2(-out.x, -out.z)).set_meta("solid", true)
+		return
 	var along_x := wall.y != 0
 	var size := Vector3(1.0, 0.62, 0.46) if along_x else Vector3(0.46, 0.62, 1.0)
 	var c := pos + out * 0.27
@@ -958,7 +1013,7 @@ static func _kerb(b: Dictionary, pos: Vector3) -> void:
 
 
 static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color) -> Dictionary:
-	var b := {"root": Node3D.new(), "lights": [], "metal": metal, "team": team_col, "acc": accent(type)}
+	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type)}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
 	var at := func(sp: Vector2i) -> Vector3:
@@ -1019,6 +1074,13 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			_console(b, sp3 + d3 * 0.62, yaw, seat_part and b.get("seat", null) == null)
 			if seat_part and b.has("seat"):
 				b.seat = [sp3 + d3 * 0.12, yaw]
+		elif seat_part and RoomModels.has("console") and _cockpit(b, plan, s, sp3, at, used, is_x):
+			pass
+		elif RoomModels.has("terminal"):
+			# No machine beside it: a standing terminal at the spot's front edge.
+			_model(b, "terminal", b.team, b.acc, sp3 + Vector3(0, 0, -0.42), 0.0).set_meta("solid", true)
+			if seat_part and not b.has("seat"):
+				b["seat"] = [sp3, 0.0]
 		else:
 			# No machine beside it: a slim terminal post at the spot's edge.
 			_box(b, sp3 + Vector3(0, 0.55, -0.42), Vector3(0.5, 1.1, 0.1))
@@ -1044,6 +1106,25 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			k0 = mini(k0, c.y)
 			i1 = maxi(i1, c.x)
 			k1 = maxi(k1, c.y)
+		if f == "medbay" and cl3.size() == 2 and RoomModels.has("medbed"):
+			# Medbay hero (rooms-allin): a bed with a scanner arch on each
+			# two-spot bank, along the wall, crew side to the room.
+			var a0: Vector3 = at.call(cl3[0])
+			var a1: Vector3 = at.call(cl3[1])
+			var mid := (a0 + a1) * 0.5
+			var along := (a1 - a0).normalized()
+			var wall := Vector2i.ZERO
+			for c: Vector2i in cl3:
+				for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+					if not plan.has(c + d):
+						wall = d
+			var out := Vector3(wall.x, 0, wall.y)
+			if out == Vector3.ZERO:
+				out = Vector3(along.z, 0, -along.x)
+			# Model: length on x, crew side +z -> +z points away from the wall.
+			var yaw := atan2(-out.x, -out.z)
+			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
+			continue
 		if k == hero:
 			var sub := Node3D.new()
 			sub.position = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
@@ -1095,6 +1176,30 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 	return b
 
 
+## A seat station with machine spots at its front corners (the helm's
+## "x.x / .s."): two angled consoles wrap round a chair facing the bow,
+## the middle stays open for a door. False when the corners are not free.
+static func _cockpit(b: Dictionary, plan: Dictionary, s: Vector2i, sp3: Vector3, at: Callable, used: Dictionary, is_x: Callable) -> bool:
+	var corners := []
+	for c in [s + Vector2i(-1, -1), s + Vector2i(1, -1)]:
+		if is_x.call(c) and not used.has(c):
+			corners.append(c)
+	if corners.size() < 2:
+		return false
+	for c: Vector2i in corners:
+		used[c] = true
+		var cp: Vector3 = at.call(c)
+		var to := (sp3 - cp)
+		to.y = 0.0
+		# Pulled toward the station so the pair reads as one wrap-round desk.
+		var pos := cp + to.normalized() * 0.12
+		_model(b, "console", b.team, b.acc, pos, atan2(to.x, to.z)).set_meta("solid", true)
+	if not b.has("seat"):
+		b["seat"] = [sp3 + Vector3(0, 0, 0.05), 0.0]
+		_model(b, "chair", b.team, b.acc, sp3 + Vector3(0, 0, 0.05), 0.0).set_meta("soft", true)
+	return true
+
+
 ## Yaw that turns a unit on spot c to face its nearest open neighbour (its
 ## front = +z toward the walkway).
 static func _face_open(plan: Dictionary, c: Vector2i, _at: Callable) -> float:
@@ -1133,6 +1238,9 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 
 static func _hero_reactor(b: Dictionary, span: Vector2) -> void:
 	var k := clampf(minf(span.x, span.y) / 2.0, 0.6, 1.6)
+	if RoomModels.has("reactor"):
+		_model(b, "reactor", b.acc, b.acc, Vector3.ZERO, 0.0, k).set_meta("solid", true)
+		return
 	_cyl(b, Vector3(0, 0.1, 0), 0.75 * k, 0.2, null, Vector3.ZERO, 0.65 * k, 8)
 	_cyl(b, Vector3(0, 0.72, 0), 0.36 * k, 1.05, _light(b, b.acc, 3.0), Vector3.ZERO, -1.0, 16)
 	_sphere(b, Vector3(0, 1.3, 0), 0.22 * k, _light(b, b.acc.lightened(0.3), 3.2))
