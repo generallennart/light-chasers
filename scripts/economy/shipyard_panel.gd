@@ -292,9 +292,18 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var can: bool = q.ok
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
-	var label := "PRINT" if q.full else ("PRINT (core now, rest as paid)" if q.ok else "NOT ENOUGH FOR THE FLYING CORE")
-	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	_t(b.position + Vector2((b.size.x - tw) * 0.5, 25), label, TEXT if can else DIM, 15)
+	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NOT ENOUGH TO LAUNCH IT")
+	if not can:
+		# What "launch" needs, above the button (vision 2026-12-18: never "core"
+		# for this; CORE is the team's prize).
+		_wrap(Vector2(b.position.x, b.position.y - 22), "Pay at least its cockpit, power and a thruster", b.size.x, WARN, 12)
+	# Fit the button (vision: no clipped words); shrink, never cut.
+	var fs := 15
+	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	while tw > b.size.x - 12.0 and fs > 10:
+		fs -= 1
+		tw = _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_t(b.position + Vector2((b.size.x - tw) * 0.5, 25), label, TEXT if can else DIM, fs)
 	if can:
 		var nn := selected
 		_hits.append([b, func(): econ().request_print.rpc_id(1, nn)])
