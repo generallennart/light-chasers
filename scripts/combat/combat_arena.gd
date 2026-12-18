@@ -4512,6 +4512,26 @@ func _run_crew_test() -> void:
 					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
 		ships.erase(lid)
 		ls.queue_free()
+	# Guard (HUD thread): on Tab the room names are flat words drawn by
+	# crew_overlay from interior.near_flat, and no world-size room label
+	# shows (vision batch 3; lost once in a merge).
+	if own.interior != null:
+		var was_tab: bool = Clarity.informed
+		Clarity.informed = true
+		own.interior._update_near_labels()
+		Clarity.informed = was_tab
+		if not ("near_flat" in own.interior):
+			fails.append("Tab room names: interior.near_flat is missing (flat room names lost)")
+		else:
+			if own.interior.near_flat.is_empty() and own.interior._viewer_local() != null:
+				fails.append("Tab room names: no flat room name near the player on Tab")
+			for e in own.interior._near_labels:
+				if is_instance_valid(e[0]) and e[0].visible:
+					fails.append("Tab room names: a world-size room label shows on Tab")
+					break
+		own.interior._update_near_labels()
+	else:
+		print("[crew-test] no interior built: Tab room name guard skipped")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)

@@ -1204,6 +1204,13 @@ func _sys_lines(g: Dictionary) -> Array:
 		var fixk := Keybinds.fmt("{fix}").to_upper()
 		var calm: float = float(_ship.get("battle_left")) if _ship.get("battle_left") != null else 0.0
 		var how: String = ("rebuild after the fight (calm in %d s)" % ceili(calm)) if calm > 0.0 else ("hold %s to rebuild after the fight (costs parts), or dock at your base" % fixk)
+		# Economy's read-only check: the hold (or the base, when docked) can
+		# pay the recipe of every lost part of this row.
+		if Economy.current != null and Economy.current.has_method("can_rebuild"):
+			for i in g.parts:
+				if _ship.part_gone(i) and not Economy.current.can_rebuild(_ship, i):
+					how = "not enough parts to rebuild"
+					break
 		out.append([("%d of %d LOST: %s" % [g.gone, n, how]) if n > 1 else "LOST: " + how, BAD.lightened(0.3)])
 	if g.fires > 0:
 		out.append(["FIRE: go there, hold %s" % fix, BAD.lightened(0.3)])
