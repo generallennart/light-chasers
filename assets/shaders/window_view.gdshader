@@ -9,6 +9,11 @@ uniform vec3 sun_dir = vec3(0.0, 0.3, -1.0);
 uniform vec4 sun_col : source_color = vec4(1.0, 0.86, 0.62, 1.0);
 uniform float sun_on = 0.0;
 uniform vec4 deep : source_color = vec4(0.03, 0.05, 0.11, 1.0);
+// r2: the strip in the wall cap must read in grey from the play camera:
+// lit glass clearly lighter than the dark cap, inside a pale frame.
+uniform float glass = 0.0;      // 0 = wall pane, 1 = wall-top strip
+uniform vec4 frame_col : source_color = vec4(0.8, 0.82, 0.84, 1.0);
+uniform vec2 frame_w = vec2(0.03, 0.12);   // frame width in UV (x, y)
 
 varying vec3 wpos;
 
@@ -52,5 +57,14 @@ void fragment() {
 	// Glass: a faint cool sheen along one edge, so the pane reads as glass
 	// and not as a hole.
 	col += vec3(0.25, 0.32, 0.4) * smoothstep(0.12, 0.0, abs(UV.y - 0.12)) * 0.35;
+	// Glass you can find from above: a pale cool tint over the view (stars
+	// still show through it); the sun's side is told by the floor light.
+	col = mix(col, vec3(0.38, 0.47, 0.57), glass * 0.55);
+	// Pale frame (both kinds): the window's outline in colour and grey.
+	float fr = max(step(min(UV.x, 1.0 - UV.x), frame_w.x), step(min(UV.y, 1.0 - UV.y), frame_w.y));
+	col = mix(col, frame_col.rgb, fr);
+	// centre mullion (art-windows has one outside): dark, so pane and
+	// floor patch read as one window
+	col *= 1.0 - 0.8 * step(abs(UV.x - 0.5), 0.012);
 	ALBEDO = col;
 }

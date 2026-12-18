@@ -2743,28 +2743,40 @@ static func window_faces(s: Node) -> Array:
 
 
 var _win_mat: ShaderMaterial = null
+var _win_top: ShaderMaterial = null     # wall-top strip: lighter glass
+var _win_light: ShaderMaterial = null   # floor patch from the window
 var _win_t := 0.0
+var _win_n := Vector3.ZERO              # dev --win-sun: first window's outward normal
 
-## Inside half of each window: a recessed pane in the room's outer wall at
-## WINDOW_EYE, with a dark lip; the pane shows the true outside view.
+## Inside half of each window: a pane in the room's outer wall at
+## WINDOW_EYE, a glass strip in the wall top (what the play camera sees),
+## both with a pale frame drawn in the shader (no lip boxes = 3 draws a
+## window), and a patch of light on the floor on the real side of the star.
 func _build_windows() -> void:
 	var wf: Array = window_faces(ship)
 	if wf.is_empty() or "--no-windows" in OS.get_cmdline_user_args():   # dev: cost compare
 		return
+	var sh: Shader = load("res://assets/shaders/window_view.gdshader")
 	_win_mat = ShaderMaterial.new()
-	_win_mat.shader = load("res://assets/shaders/window_view.gdshader")
-	if _cap_mat == null:
-		_cap_mat = StandardMaterial3D.new()
-		_cap_mat.albedo_color = Color(0.11, 0.12, 0.14)
-		_cap_mat.roughness = 0.8
+	_win_mat.shader = sh
+	_win_mat.set_shader_parameter("frame_w", Vector2(0.025, 0.08))
+	_win_top = ShaderMaterial.new()
+	_win_top.shader = sh
+	_win_top.set_shader_parameter("glass", 1.0)
+	_win_top.set_shader_parameter("frame_w", Vector2(0.035, 0.22))
+	_win_light = ShaderMaterial.new()
+	_win_light.shader = load("res://assets/shaders/window_light.gdshader")
 	for w in wf:
 		var t: Vector3i = w[3]
 		var d: Vector3i = HullSkin.DIRS[int(w[1])]
 		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
 		var n := Vector3(d.x, 0, d.z)
+		if _win_n == Vector3.ZERO:
+			_win_n = n
 		var y := TILE / 2.0 + WINDOW_EYE * TILE
 		var wall_in := n * (TILE / 2.0 - 0.06 - WALL_HALF_T - 0.012)   # just proud of the inner wall face
 		var root := _deck(t.y)
+		var face := atan2(-n.x, -n.z)   # QuadMesh faces +Z; turn it to face into the room (-n)
 		var pane := MeshInstance3D.new()
 		pane.name = "WindowPane"
 		var q := QuadMesh.new()
@@ -2773,29 +2785,34 @@ func _build_windows() -> void:
 		pane.material_override = _win_mat
 		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pane.position = c + wall_in + n * 0.01 + Vector3(0, y, 0)
-		# QuadMesh faces +Z; turn it to face into the room (-n).
-		pane.rotation.y = atan2(-n.x, -n.z)
+		pane.rotation.y = face
 		root.add_child(pane)
 		# From the play camera (high, behind) a wall pane is near edge-on,
-		# so the window also cuts through the wall top: a strip of real
-		# space in the dark cap that reads from above.
+		# so the window also cuts through the wall top: a strip of glass
+		# in the dark cap, lighter than the cap, in a pale frame.
 		var top := MeshInstance3D.new()
 		top.name = "WindowPane"
 		var tq := QuadMesh.new()
-		tq.size = Vector2(1.1, 0.13)
+		tq.size = Vector2(1.2, 0.16)
 		top.mesh = tq
-		top.material_override = _win_mat
+		top.material_override = _win_top
 		top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		top.position = c + n * (TILE / 2.0 - 0.06) + Vector3(0, WALL_H + 0.052, 0)
+		top.position = c + n * (TILE / 2.0 - 0.06) + Vector3(0, WALL_H + 0.054, 0)
 		# Lying flat, face up, long side along the wall.
 		top.basis = Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP) if n.x == 0 else Basis(Vector3.BACK, Vector3.RIGHT, Vector3.UP)
 		root.add_child(top)
-		# Dark lip round the pane (reads as a recess from above, in grey too).
-		var along := Vector3(abs(n.z), 0, abs(n.x))
-		var lip := 0.06
-		for side in [-1.0, 1.0]:
-			_box(c + wall_in - n * 0.02 + Vector3(0, y + side * (WINDOW_H / 2.0 + lip / 2.0), 0), along * (1.1 + 2.0 * lip) + Vector3(0, lip, 0) + n.abs() * 0.08, _cap_mat, root)
-			_box(c + wall_in - n * 0.02 + along * side * (0.55 + lip / 2.0) + Vector3(0, y, 0), along * lip + Vector3(0, WINDOW_H, 0) + n.abs() * 0.08, _cap_mat, root)
+		# Floor light: local +Z into the room, origin at the wall face.
+		var lp := MeshInstance3D.new()
+		lp.name = "WindowLight"
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(2.0 - 0.14, 1.85)
+		pm.center_offset = Vector3(0, 0, 1.85 / 2.0)
+		lp.mesh = pm
+		lp.material_override = _win_light
+		lp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lp.position = c + n * (TILE / 2.0 - 0.06 - WALL_HALF_T) + Vector3(0, 0.025, 0)
+		lp.rotation.y = atan2(-n.x, -n.z)
+		root.add_child(lp)
 	_update_windows(true)
 
 
@@ -2820,9 +2837,33 @@ func _update_windows(force := false) -> void:
 			if (l as DirectionalLight3D).visible:
 				dir = (l as DirectionalLight3D).global_basis.z
 				break
-	_win_mat.set_shader_parameter("sun_on", 1.0 if dir != Vector3.ZERO else 0.0)
-	if dir != Vector3.ZERO:
-		_win_mat.set_shader_parameter("sun_dir", dir.normalized())
+	if _win_dev_sun(dir) != Vector3.ZERO:
+		dir = _win_dev_sun(dir)
+	for m: ShaderMaterial in [_win_mat, _win_top, _win_light]:
+		m.set_shader_parameter("sun_on", 1.0 if dir != Vector3.ZERO else 0.0)
+		if dir != Vector3.ZERO:
+			m.set_shader_parameter("sun_dir", dir.normalized())
+
+
+## Dev (review stills): --win-sun=near|far turns the scene's sun light to
+## the first window's side or away from it, so the hull outside and the
+## window light agree. Returns the world direction to the sun, or ZERO.
+func _win_dev_sun(_dir: Vector3) -> Vector3:
+	var want := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--win-sun="):
+			want = a.get_slice("=", 1)
+	if want.is_empty() or _win_n == Vector3.ZERO or ship == null:
+		return Vector3.ZERO
+	var out: Vector3 = (ship.global_basis * _win_n).normalized()
+	if want == "far":
+		out = -out
+	out = (out + Vector3(0, 0.6, 0)).normalized()
+	for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+		if (l as DirectionalLight3D).visible:
+			(l as DirectionalLight3D).look_at_from_position(Vector3.ZERO, -out, Vector3.FORWARD if abs(out.y) > 0.99 else Vector3.UP)
+			break
+	return out
 
 
 ## Bumps when the window list or any window's power changes (art rebuilds

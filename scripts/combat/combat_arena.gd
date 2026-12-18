@@ -4591,19 +4591,19 @@ func _take_screenshots(prefix: String) -> void:
 												mid10 += Vector3(float(o11[0]), 0, float(o11[1]))
 										var t10 := Interior.nearest_walkable(sh, Vector3i(roundi(mid10.x), roundi(mid10.y), roundi(mid10.z)))
 										var at10: Vector3 = Interior.open_spot(sh, t10, Interior.tile_center(t10))
-										# --stand-shift=X,Z: metres off that spot (clips of a
-										# seated crewmate, so you don't stand in front of them).
-										for a13 in OS.get_cmdline_user_args():
-											if a13.begins_with("--stand-shift="):
-												var o13 := a13.trim_prefix("--stand-shift=").split(",")
-												at10 += Vector3(float(o13[0]), 0, float(o13[1]))
 										# --stand-window: in the first room with a window, a
 										# step back from it (rooms-alive viewports review).
+										# --stand-shift=X,Z: metres off that spot (clips of a
+										# seated crewmate, so you don't stand in front of them).
 										if "--stand-window" in OS.get_cmdline_user_args():
 											var wf10: Array = Interior.window_faces(sh)
 											if not wf10.is_empty():
 												var dn: Vector3i = HullSkin.DIRS[int(wf10[0][1])]
 												at10 = Interior.tile_center(wf10[0][3]) - Vector3(dn.x, 0, dn.z) * 0.4
+										for a13 in OS.get_cmdline_user_args():
+											if a13.begins_with("--stand-shift="):
+												var o13 := a13.trim_prefix("--stand-shift=").split(",")
+												at10 += Vector3(float(o13[0]), 0, float(o13[1]))
 										_put_on_foot(me, sh.ship_id, at10)
 										if controller and controller.has_method("teleport"):
 											controller.teleport(at10)
