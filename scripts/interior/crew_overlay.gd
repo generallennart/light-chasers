@@ -79,6 +79,7 @@ func _draw() -> void:
 	_placed.clear()
 	if s.team == me.get("team", -1):
 		_systems(s, cam, me)
+		_fire_spread(s, cam)
 	# Your head on screen, every frame: a room's flame / crack badge never
 	# sits on you (vision on rooms-scars r1); _danger widens it by its tag.
 	var hw: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
@@ -90,6 +91,27 @@ func _draw() -> void:
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	_flush()
+
+
+## Fire can jump through this open door (crew lift 1; wording clarity's):
+## one plate per door, over the doorway, through the label queue (priority 4:
+## above room jobs, below the head tag and the action bar). Only doors on your
+## deck, only while the real spread rule allows it (Interior.fire_jumps).
+func _fire_spread(s: Node, cam: Camera3D) -> void:
+	var deck: int = Interior.tile_of(controller._walk_pos).y
+	var seen := {}
+	for pr in Interior.fire_jumps(s):
+		var a: Vector3i = pr[0]
+		if a.y != deck:
+			continue
+		var k: Vector4i = Interior.door_key(a, pr[1])
+		if seen.has(k):
+			continue
+		seen[k] = true
+		var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + Vector3(0, 2.2, 0))
+		if cam.is_position_behind(w):
+			continue
+		_label(cam.unproject_position(w), "FIRE CAN SPREAD: close this door", 15, WANT, 4)
 
 
 ## Screen point of part i's machine, `up` metres above its floor; null if behind.

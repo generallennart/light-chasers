@@ -2440,14 +2440,15 @@ func _set_status(label: Label3D, status: String) -> void:
 # --- Fire can jump here (lift 1, vision 18 Dec) ---------------------------------
 # Hazards.step lets a fire jump through any open edge to a tile not burning.
 # Where that edge is a built door, a slow pale-warm creep runs along the floor
-# from the burning tile through the doorway: shut the door and it is gone the
-# same frame (closed doors hold fire back). Not fire-coloured, no flame, no
-# flicker. Only doors: a fire spreading inside its own room has no door to shut.
+# from the burning tile through the doorway: a dark ragged soot tongue with a
+# pale-warm moving lip (r2: the fire's front, not an abstract arrow). Shut the
+# door and it is gone the same frame (closed doors hold fire back). Not
+# fire-coloured, no flame, no flicker. Only doors: a fire spreading inside its
+# own room has no door to shut.
 const FIRE_CREEP := preload("res://assets/shaders/fire_creep.gdshader")
 const CREEP_Y := 0.1          # over the floor plates and the door strip
-const CREEP_LEN := 2.0        # m along the spread, centred a little past the door
-const CREEP_W := 1.1          # m across (the doorway is 1.3)
-const CREEP_SPEED := 0.3      # creep length per game second (0.6 m/s): slow, steady
+const CREEP_LEN := 2.4        # m along the spread: from inside the fire room to past the door
+const CREEP_W := 1.4          # m across (the doorway is 1.3; the ragged sides stay inside)
 var _creep := {}              # "t>n" -> MeshInstance3D
 var _creep_mat: ShaderMaterial = null
 
@@ -2468,7 +2469,7 @@ static func fire_jumps(s: Node) -> Array:
 
 func _update_spread_warn(clock: float) -> void:
 	if _creep_mat != null:
-		_creep_mat.set_shader_parameter("phase", clock * CREEP_SPEED)
+		_creep_mat.set_shader_parameter("phase", clock)
 	var want := {}
 	for pr in fire_jumps(ship):
 		want["%s>%s" % [pr[0], pr[1]]] = pr
