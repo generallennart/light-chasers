@@ -4298,7 +4298,14 @@ func _take_screenshots(prefix: String) -> void:
 			var mh := multiplayer.get_unique_id()
 			if crew.has(mh) and ships.has(crew[mh].ship):
 				var hs: Node = ships[crew[mh].ship]
-				hs.hit_time[(i * 7) % hs.types.size()] = Time.get_ticks_msec() / 1000.0
+				var hk: int = (i * 7) % hs.types.size()
+				for a12 in OS.get_cmdline_user_args():
+					if a12.begins_with("--stand-room="):
+						for k12 in hs.types.size():
+							if Defs.family(hs.types[k12]) == a12.trim_prefix("--stand-room="):
+								hk = k12
+								break
+				hs.hit_time[hk] = Time.get_ticks_msec() / 1000.0
 		if i == 1 and "--shot-dead-late" in OS.get_cmdline_user_args():
 			# Killcam test: die after the fight has been running a while.
 			var me1 := multiplayer.get_unique_id()
@@ -4519,6 +4526,8 @@ func _take_screenshots(prefix: String) -> void:
 								match rv[1]:
 									"broken":
 										sh.hp[k] = 0.0
+									"damaged":
+										sh.hp[k] = sh.max_hp[k] * 0.3
 									"off":
 										sh.interior.dev_off[k] = true
 									"ion":

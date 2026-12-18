@@ -196,6 +196,15 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 		fig.rotation.y = m.seat[1]
 		add_child(fig)
 		RoomArt.crew_pose(fig, "sit", 0.0, 0.0)
+		# Dev (rooms-alive): --pose=sit_work|sit_fix|flinch [--pose-t=S]
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--pose="):
+				var pz := a.trim_prefix("--pose=")
+				var pt := 0.0
+				for b in OS.get_cmdline_user_args():
+					if b.begins_with("--pose-t="):
+						pt = float(b.trim_prefix("--pose-t="))
+				RoomArt.crew_pose(fig, "sit_work" if pz == "flinch" else pz, 0.0, pt, 1.0 if pz == "flinch" else 0.0)
 	if look:
 		return
 	var lab := Label3D.new()

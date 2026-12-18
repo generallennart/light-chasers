@@ -1205,9 +1205,47 @@ static func crew_pose(fig: Node3D, pose: String, speed: float, t: float, amount 
 	var av: Dictionary = fig.get_meta("av", {})
 	if av.is_empty():
 		return
+	if pose in ["sit_work", "sit_fix"]:
+		_sit_work(fig, av, pose == "sit_fix", t, maxf(amount, 0.0))
+		return
 	var walk := clampf(speed / 4.0, 0.0, 1.0)
 	var mode: String = {"walk": "", "idle": "", "work": "repair"}.get(pose, pose)
 	Art.avatar_pose(av, t * 9.0, amount if amount >= 0.0 else (walk if mode in ["", "carry"] else 0.0), mode)
+
+
+## Crew at work (rooms-alive, vision): a seated figure works its station.
+## Hands on the desk typing, a slow glance about, now and then a lean in to
+## the screen; fix = leaning deep with one arm in the open panel (broken
+## station); flinch 0..1 = thrown back by a hit on the room. Only the upper
+## body and arms move: the figure never leaves its seat or its tile.
+static func _sit_work(fig: Node3D, av: Dictionary, fix: bool, t: float, flinch: float) -> void:
+	Art.avatar_pose(av, 0.0, 0.0, "sit")
+	var o := float(fig.get_instance_id() % 997) * 0.37
+	var up: Node3D = av.upper
+	var lean := pow(maxf(0.0, sin(t * 0.55 + o)), 8.0)   # a lean in every ~11 s
+	var ax_l := 1.05
+	var ax_r := 1.05
+	var fl := 0.38 + 0.09 * sin(t * 7.3 + o)
+	var fr := 0.38 + 0.09 * sin(t * 7.3 + o + 2.1)
+	up.rotation = Vector3(-0.08 - 0.16 * lean, 0.2 * sin(t * 0.37 + o) * (1.0 - lean), 0)
+	if fix:
+		# A short lean only (deeper hides the head behind the seat back),
+		# the right arm reaching low and far into the panel.
+		up.rotation = Vector3(-0.18, 0.22 + 0.1 * sin(t * 0.9 + o), 0)
+		ax_r = 1.55 + 0.12 * sin(t * 4.1 + o)
+		fr = 0.05
+		ax_l = 0.75
+		fl = 0.9
+	if flinch > 0.0:
+		up.rotation.x += 0.32 * flinch
+		ax_l = lerpf(ax_l, 1.3, flinch)
+		ax_r = lerpf(ax_r, 1.3, flinch)
+		fl = lerpf(fl, 1.3, flinch)
+		fr = lerpf(fr, 1.3, flinch)
+	for k in [["arm_l", ax_l], ["arm_r", ax_r], ["fore_l", fl], ["fore_r", fr]]:
+		var n: Node3D = av.get(k[0])
+		if n:
+			n.rotation.x = k[1]
 
 
 ## Puts prop (or null) in the figure's hands: socket "carry" (both hands,
