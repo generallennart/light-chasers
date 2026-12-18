@@ -1296,7 +1296,7 @@ func _physics_process(delta: float) -> void:
 			_space_held += minf(delta, 0.1)
 		if _space_down_at >= 0.0 and not _space_hold_fired and space_hold_frac() >= 1.0:
 			_space_hold_fired = true
-			if in_lesson():
+			if lesson_blocks_ejump():
 				pass   # Flight School: holding SPACE never jumps you out of the lesson
 			elif arena.get("galaxy") != null:
 				_ejump_presses += 1
@@ -1576,8 +1576,13 @@ func in_lesson() -> bool:
 	return t != null and is_instance_valid(t) and not bool(t.get("free_play"))
 
 
+## In a lesson that doesn't teach it, holding SPACE never jumps you out.
+func lesson_blocks_ejump() -> bool:
+	return in_lesson() and not bool(arena.tutorial.get("ejump_ok"))
+
+
 func space_hold_frac() -> float:
-	if _space_down_at < 0.0 or _space_hold_fired or in_lesson():
+	if _space_down_at < 0.0 or _space_hold_fired or lesson_blocks_ejump():
 		return 0.0
 	return clampf(_space_held / SPACE_HOLD, 0.0, 1.0)
 
