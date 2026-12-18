@@ -257,6 +257,7 @@ func _update_arcs() -> void:
 			# Calm: a faint veil (many arcs together must not read as one big
 			# purple balloon); strength shows on the panels and on each hit.
 			mat.albedo_color = Color(0.55, 0.5, 1.0, 0.012 + 0.035 * frac).lerp(Color(0.8, 0.78, 1.0, 0.12), flash * 0.5)
+			ShieldHeat.update(mat, s, a, frac)   # art: star-heat sheen
 
 
 func _make_arc(s: Node, a: int) -> Array:
@@ -286,6 +287,7 @@ func _make_arc(s: Node, a: int) -> Array:
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = mat
+	ShieldHeat.attach(mat, half, float(s.get_instance_id() % 1000) + a)   # art: star-heat sheen
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var dir: Vector3 = s.arc_dir(a)
 	mi.basis = Basis.looking_at(-dir, Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT)  # +Z = facing
