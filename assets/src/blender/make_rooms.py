@@ -794,6 +794,22 @@ def stun_coil(b, p, g, s, k):
         box(g, (0.08, 0.04, 0.01), (0.3, y, 0.185), 1.0)
 
 
+def rack_shelves(b, p, g, s, k):
+    """Storage hero (2 x 2 m): two tall pallet racks with boxes on three
+    shelves and a lit aisle tag; reads as shelving, not loose crates."""
+    for z in (-0.5, 0.5):
+        for x in (-0.82, 0.0, 0.82):
+            box(p if x == 0.0 else b, (0.07, 1.5, 0.07), (x, 0.75, z - 0.25), 1.0 if x == 0.0 else SEAM)
+            box(p if x == 0.0 else b, (0.07, 1.5, 0.07), (x, 0.75, z + 0.25), 1.0 if x == 0.0 else SEAM)
+        for y in (0.1, 0.62, 1.14):
+            box(b, (1.72, 0.05, 0.56), (0, y, z), DARK)
+            for i, x in enumerate((-0.6, -0.2, 0.22, 0.6)):
+                h = 0.28 + 0.12 * ((i + int(y * 10)) % 3)
+                if (i + int(y * 10)) % 4 != 3:
+                    box(b, (0.34, h, 0.44), (x, y + 0.025 + h / 2, z), 0.72, bevel=0.015)
+        box(g, (0.16, 0.06, 0.02), (0, 1.38, z + 0.29), 1.0)
+
+
 MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
           "canopy": canopy, "canopy_split": canopy_split, "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport,
           "breech": breech, "ammo": ammo, "emitter": emitter, "emitter_ring": emitter_ring, "capbank": capbank,
@@ -803,7 +819,7 @@ MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cab
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
           "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
           "ion_coil": ion_coil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
-          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil}
+          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves}
 
 
 def build(name, fn):

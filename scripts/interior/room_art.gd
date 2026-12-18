@@ -884,6 +884,9 @@ static func _room_mood(b: Dictionary, f: String) -> void:
 		b["dress"] = kit[1]
 		if kit[2] != "":
 			b["hero_model"] = kit[2]
+		if b.get("type", "") == "storage_l":
+			kit = kit.duplicate()
+			kit[3] = "rack_shelves"   # storage reads as shelving, cargo as loose crates
 		b["kit"] = kit
 		return   # the kit is the whole mood (weapons must keep their own dressing)
 	match f:
@@ -1579,7 +1582,7 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 	if b.has("kit") and RoomModels.has(b.kit[3]):
 		# Roll-out heroes: models built for 2 x 2 m stand at k = span / 2;
 		# one-spot models (about 1 m) grow with the cluster.
-		var big2: bool = b.kit[3] in ["crates", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
+		var big2: bool = b.kit[3] in ["crates", "rack_shelves", "rocket_rack", "holo_table", "gun_laser", "gun_cannon"]
 		var k := clampf(minf(span.x, span.y) / (2.0 if big2 else 1.0), 0.6, 1.6)
 		var yaw := float(b.get("wall_yaw", 0.0))
 		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
