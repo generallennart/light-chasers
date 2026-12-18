@@ -459,29 +459,48 @@ func _open_training() -> void:
 	head.text = "TRAINING  ·  one short drill per part of the game"
 	head.add_theme_font_size_override("font_size", 24)
 	v.add_child(head)
+	# Two columns of compact tiles: all 13 rows fit one 1280x720 screen.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(1180, minf(get_viewport_rect().size.y - 100.0, 620.0))
+	v.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 6)
+	scroll.add_child(grid)
 	var courses: Array = Tut.COURSES
 	for k in courses.size():
 		var c: Dictionary = courses[k]
-		var r := HBoxContainer.new()
-		r.add_theme_constant_override("separation", 14)
-		v.add_child(r)
 		var tx := VBoxContainer.new()
 		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		r.add_child(tx)
+		tx.custom_minimum_size = Vector2(570, 0)
+		tx.add_theme_constant_override("separation", 2)
+		grid.add_child(tx)
+		var r := HBoxContainer.new()
+		r.add_theme_constant_override("separation", 8)
+		tx.add_child(r)
 		var t := Label.new()
-		t.text = str(c.title) + ("   ✓ done" if done.has(c.id) else "")
-		t.add_theme_font_size_override("font_size", 20)
-		tx.add_child(t)
-		_card_text(tx, str(c.blurb))
+		t.text = str(c.title) + ("   ✓" if done.has(c.id) else "")
+		t.add_theme_font_size_override("font_size", 18)
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.clip_text = true
+		r.add_child(t)
 		# AT A GLANCE: the one-screen picture sheet of this aspect.
-		var sh := _big_button(r, "AT A GLANCE", Color("8ccbff"), 16)
-		sh.custom_minimum_size = Vector2(150, 56)
-		sh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var sh := _big_button(r, "AT A GLANCE", Color("8ccbff"), 14)
+		sh.custom_minimum_size = Vector2(124, 34)
 		sh.tooltip_text = "Everything about %s on one screen: pictures and short notes." % str(c.title).to_lower()
-		var b := _big_button(r, "PLAY", Color("f0e442") if not done.has(c.id) else Color("8ccbff"), 20)
-		b.custom_minimum_size = Vector2(120, 56)
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var b := _big_button(r, "PLAY", Color("f0e442") if not done.has(c.id) else Color("8ccbff"), 16)
+		b.custom_minimum_size = Vector2(84, 34)
 		b.tooltip_text = "Play the drill (%s, alone and offline)." % str(c.get("length", "3 min"))
+		var bl := Label.new()
+		bl.text = str(c.blurb)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		bl.custom_minimum_size = Vector2(560, 0)
+		bl.add_theme_font_size_override("font_size", 14)
+		bl.modulate = Color(1, 1, 1, 0.78)
+		tx.add_child(bl)
 		var idx := k
 		var play := func():
 			pp.hide()
@@ -496,7 +515,7 @@ func _open_training() -> void:
 		if k == 0:
 			b.grab_focus.call_deferred()
 	add_child(pp)
-	pp.popup_centered(Vector2i(900, 0))
+	pp.popup_centered(Vector2i(1220, 0))
 
 
 ## One aspect's AT A GLANCE sheet; building uses the builder's own

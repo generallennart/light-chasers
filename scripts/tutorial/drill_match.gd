@@ -59,6 +59,9 @@ func _knock_loose() -> void:
 	if r == null or c.is_empty() or c.state != "home":
 		return
 	r._drop_core(_team(), _clear_spot(LOOSE_AT, 0.0), "knocked loose for practice")
+	# A loose Core reveals its team every minute; not in practice (the
+	# notice would sit on the Core's own marker).
+	r._next_reveal[_team()] = r.clock + 9999.0
 	_dropped = true
 
 
@@ -67,13 +70,15 @@ func _knock_loose() -> void:
 func _core_home() -> void:
 	var r := _rules()
 	var b := _outpost()
+	if r:
+		r._next_reveal[_team()] = 0.0   # the real rule again
 	if r and b and _core().get("state", "") != "home":
 		r._core_home(_team(), b)
 
 
 ## Skipped or left early: the Core still goes home once the drill is over.
 func tick(_delta: float) -> void:
-	if _dropped and tut.free_play and not _carrying():
+	if _dropped and tut.free_play:
 		_dropped = false
 		_core_home()
 
@@ -82,10 +87,10 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "THE MATCH",
 			"text": "Every team has an **Outpost**, and in its vault the team's **Core**. If the enemy takes your Core home and keeps it, or you have no ships and no bases left, your team is out. The last team standing wins."},
-		{"id": "outpost", "sheet": 1.0, "text": "Turn to your **Outpost**: it repairs ships close by, keeps spare ships, and holds your Core.",
+		{"id": "outpost", "sheet": 2.5, "text": "Turn to your **Outpost**: it repairs ships close by, keeps spare ships, and holds your Core.",
 			"sheet_focus": func(): return [[_outpost_pos(), 90.0]],
 			"marker": _outpost_pos, "label": "YOUR OUTPOST",
-			"check": func(): return _nose_to(_outpost_pos()) < 0.25,
+			"check": func(): return _nose_to(_outpost_pos()) < 0.25 and tut._t_step > 3.5,
 			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15, 25.0)},
 		{"id": "loose", "sheet": 1.5, "enter": _knock_loose,
 			"text": "Your Core was knocked **loose**! Its marker shows where. Fly into it to take it aboard.",
