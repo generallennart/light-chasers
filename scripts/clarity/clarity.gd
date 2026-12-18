@@ -377,6 +377,22 @@ static var stick_ring_frame := -10
 static var fighting := false
 ## Marker health bars always, or only on Tab (vision default: Tab only).
 static var knob_health_always := false
+## The ship you are on, seated or walking (set by the player controller).
+static var me_ship: Node3D = null
+
+
+## ONE distance for every mark and label (vision, QA r11): from the centre of
+## the ship you are on to the point, the same number TARGET and HOLDING show.
+## Never from the camera, which sits far behind in the lock view (a part mark
+## said 254 m while TARGET said 140 m). No ship (dead, menu): the camera.
+static func range_to(p: Vector3, cam: Node3D = null) -> float:
+	if me_ship != null and is_instance_valid(me_ship) and me_ship.is_inside_tree():
+		return me_ship.global_position.distance_to(p)
+	if cam != null and is_instance_valid(cam):
+		return cam.global_position.distance_to(p)
+	return 0.0
+
+
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
 ## G 2026-12-09: focused HUD by default; while Tab is held the extra info
