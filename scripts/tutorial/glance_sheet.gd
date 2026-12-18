@@ -1,0 +1,196 @@
+class_name GlanceSheet
+extends Control
+## AT A GLANCE sheets (G 2026-12-18: "for each aspect also one visual only
+## tutorial that is images and texts on one single screen that explains
+## all"). One screen per TRAINING course, no scrolling, readable at
+## 1280 x 720: up to six real game pictures with one short caption each.
+## Same look as the builder's BuildGlance (scripts/builder/build_glance.gd).
+##
+## The data lives in the course (tutorial.gd COURSES, key "sheet"):
+##   {"sub": "...", "cards": [[TITLE, TEXT, PIC], ...]}
+## PIC is a file name in res://assets/guides/<course id>/, shot by the drill
+## itself: tools/guides/sheet_shots.sh <course id> (the drill's autoplay with
+## --sheet-shots, so the pictures never show an old screen).
+## Keys in TEXT are written {W} {RMB} {cruise} ...: bound actions go through
+## Keybinds.fmt, the rest show as written, all as yellow key caps.
+
+signal closed
+signal play_drill
+
+const HUE := Color("8ccbff")
+const KEY_HUE := "f0e442"
+
+var course: Dictionary = {}
+var _with_play := true
+
+
+static func open(parent: Node, c: Dictionary, with_play := true) -> GlanceSheet:
+	var g := GlanceSheet.new()
+	g.course = c
+	g._with_play = with_play
+	var cl := CanvasLayer.new()
+	cl.layer = 90
+	parent.add_child(cl)
+	cl.add_child(g)
+	return g
+
+
+## {cruise} -> SHIFT, {W} -> W, both as yellow caps ("HOLD" stays a word).
+static func caps(t: String) -> String:
+	for a in Keybinds.ACTIONS:
+		t = t.replace("{%s}" % a[0], "{%s}" % Keybinds.label(a[0]))
+	var re := RegEx.new()
+	re.compile("\\{([^}]+)\\}")
+	var out := ""
+	var at := 0
+	for m in re.search_all(t):
+		out += t.substr(at, m.get_start() - at)
+		out += "[b][color=#%s]%s[/color][/b]" % [KEY_HUE, m.get_string(1).to_upper()]
+		at = m.get_end()
+	return out + t.substr(at)
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.03, 0.05, 1.0)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+	var m := MarginContainer.new()
+	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 18)
+	add_child(m)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	m.add_child(v)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var t := Label.new()
+	t.text = "%s AT A GLANCE" % str(course.get("title", ""))
+	t.add_theme_font_size_override("font_size", 24)
+	t.add_theme_color_override("font_color", HUE)
+	head.add_child(t)
+	var sh: Dictionary = course.get("sheet", {})
+	var sub := Label.new()
+	sub.text = "   " + str(sh.get("sub", ""))
+	sub.add_theme_font_size_override("font_size", 14)
+	sub.modulate = Color(1, 1, 1, 0.6)
+	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sub)
+	var cards: Array = sh.get("cards", [])
+	var grid := GridContainer.new()
+	grid.columns = 3 if cards.size() > 4 else 2
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	v.add_child(grid)
+	for i in cards.size():
+		grid.add_child(_card(i, cards[i]))
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.add_theme_constant_override("separation", 10)
+	v.add_child(foot)
+	if _with_play and course.has("acts"):
+		var play := Button.new()
+		play.name = "PlayDrill"
+		play.text = "Play the drill  (%s)" % str(course.get("length", "3 min"))
+		play.add_theme_font_size_override("font_size", 15)
+		play.pressed.connect(func(): play_drill.emit(); _close())
+		foot.add_child(play)
+	var back := Button.new()
+	back.name = "Back"
+	back.text = "Back  (Esc)"
+	back.add_theme_font_size_override("font_size", 15)
+	back.pressed.connect(_close)
+	foot.add_child(back)
+	back.grab_focus.call_deferred()
+
+
+func _card(i: int, c: Array) -> Control:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.08, 0.12)
+	sb.border_color = Color(HUE, 0.35)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(8)
+	p.add_theme_stylebox_override("panel", sb)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 5)
+	p.add_child(v)
+	var img := Pic.new()
+	var path := "res://assets/guides/%s/%s.png" % [course.get("id", ""), c[2] if c.size() > 2 else str(i + 1)]
+	if ResourceLoader.exists(path):
+		img.tex = load(path)
+	elif FileAccess.file_exists(path):
+		img.tex = ImageTexture.create_from_image(Image.load_from_file(path))
+	if c.size() > 3 and c[3] is Array and (c[3] as Array).size() == 4:
+		img.crop = Rect2(c[3][0], c[3][1], c[3][2], c[3][3])
+	if c.size() > 4:
+		img.marks = c[4]
+	img.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	img.custom_minimum_size = Vector2(0, 150)
+	v.add_child(img)
+	var h := Label.new()
+	h.text = "%d  %s" % [i + 1, c[0]]
+	h.add_theme_font_size_override("font_size", 15)
+	h.add_theme_color_override("font_color", HUE)
+	v.add_child(h)
+	var tx := RichTextLabel.new()
+	tx.bbcode_enabled = true
+	tx.fit_content = true
+	tx.scroll_active = false
+	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tx.add_theme_font_size_override("normal_font_size", 13)
+	tx.add_theme_font_size_override("bold_font_size", 13)
+	tx.custom_minimum_size = Vector2(200, 0)
+	tx.text = caps(str(c[1]))
+	v.add_child(tx)
+	return p
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE, KEY_F1]:
+		get_viewport().set_input_as_handled()
+		_close()
+
+
+func _close() -> void:
+	closed.emit()
+	var cl := get_parent()
+	if cl is CanvasLayer:
+		cl.queue_free()
+	else:
+		queue_free()
+
+
+## One card picture: a crop of the still (fractions of the full frame,
+## keeps 16:9 when given so), centred, with yellow callout rings on what the
+## card talks about. marks: [[x, y, r], ...] in fractions of the full frame
+## (r of the frame height).
+class Pic extends Control:
+	var tex: Texture2D
+	var crop := Rect2(0, 0, 1, 1)
+	var marks: Array = []
+
+	func _draw() -> void:
+		if tex == null:
+			return
+		var ts := tex.get_size()
+		var src := Rect2(crop.position * ts, crop.size * ts)
+		var k := minf(size.x / src.size.x, size.y / src.size.y)
+		var dst := Rect2((size - src.size * k) * 0.5, src.size * k)
+		draw_texture_rect_region(tex, dst, src)
+		draw_rect(dst, Color(1, 1, 1, 0.12), false, 1.0)
+		for m in marks:
+			var p := Vector2(float(m[0]), float(m[1])) * ts
+			var c := dst.position + (p - src.position) * k
+			var r := float(m[2]) * ts.y * k
+			if not dst.grow(r).has_point(c):
+				continue
+			draw_arc(c, r + 2.0, 0.0, TAU, 40, Color(0, 0, 0, 0.8), 5.0)
+			draw_arc(c, r, 0.0, TAU, 40, Color("f0e442"), 2.5)

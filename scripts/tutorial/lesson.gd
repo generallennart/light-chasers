@@ -87,6 +87,15 @@ func ship_of(role: String) -> Node:
 
 # --- The player ------------------------------------------------------------------
 
+## A HUD panel's screen rect for a sheet focus (controller member name,
+## e.g. "_volley_bar", "own_panel"), or null when it isn't showing.
+func hud_rect(member: String) -> Variant:
+	var c = ctl().get(member) if ctl() else null
+	if c is Control and is_instance_valid(c) and (c as Control).is_visible_in_tree():
+		return (c as Control).get_global_rect()
+	return null
+
+
 func ctl() -> Node:
 	return arena.controller
 

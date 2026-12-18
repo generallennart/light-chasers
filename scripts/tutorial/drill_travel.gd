@@ -1,0 +1,210 @@
+extends "res://scripts/tutorial/lesson.gd"
+## TRAINING: TRAVEL (G 2026-12-18, aspect list with vision).
+## You start seated in your Gleaner by the Exchange (Flight School's acts set
+## it up silently). Cruise to a jump gate, slow down there, jump to the next
+## system, then start an emergency jump away from any gate and cancel it.
+## About three minutes.
+
+const FLOOR := 0.35
+
+var _gate := Vector3.ZERO
+var _to := -1
+var _from_sys := -1
+
+
+## Gates sit far out (space-big: ~100 km from the Exchange). The drill
+## starts you 12 km short of the nearest one, on its open star side, so the
+## cruise leg takes seconds, not minutes.
+const START_OUT := 12000.0
+
+
+func setup_host() -> void:
+	tut.ejump_ok = true   # this drill teaches the emergency jump
+	var s := my_ship()
+	if s == null or _gal() == null:
+		return
+	_pick_gate()
+	var star: Vector3 = tut.world(Vector3.ZERO)
+	var back: Vector3 = star - _gate
+	back.y = 0.0
+	var p: Vector3 = _gate + back.normalized() * START_OUT
+	for k in 8:
+		var clear := true
+		for r in arena.rocks:
+			if (r[0] as Vector3).distance_to(p) < float(r[1]) + 400.0:
+				clear = false
+				break
+		if clear:
+			break
+		p = _gate + back.normalized().rotated(Vector3.UP, 0.15 * (k + 1)) * START_OUT
+	place(s, p)
+	s.velocity = Vector3.ZERO
+
+
+func before_simulate(s: Node) -> void:
+	if s != my_ship() or tut.free_play:
+		return
+	for i in s.types.size():
+		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * FLOOR:
+			s.set_module_hp.rpc(i, s.max_hp[i] * FLOOR)
+
+
+func _gal() -> Node:
+	return arena.get("galaxy")
+
+
+func _sys() -> int:
+	var g := _gal()
+	return g.ship_system(my_ship()) if g else -1
+
+
+## The jump gate the drill flies to: the nearest one out of this system.
+func _pick_gate() -> void:
+	var g := _gal()
+	_from_sys = _sys()
+	var nj: Array = g.nearest_jump(my_ship().global_position, _from_sys)
+	_to = int(nj[0])
+	_gate = g.jump_point(_from_sys, _to)
+
+
+func _ensure_gate() -> void:
+	if _to < 0:
+		_pick_gate()
+
+
+func _gate_name() -> String:
+	var g := _gal()
+	return str(g.system(_to).name) if g and _to >= 0 else "the next system"
+
+
+func _to_gate() -> float:
+	var s := my_ship()
+	return s.global_position.distance_to(_gate) if s else INF
+
+
+func _nose_off(p: Vector3) -> float:
+	var s := my_ship()
+	return PI if s == null else (-s.global_basis.z).angle_to(p - s.global_position)
+
+
+func _speed() -> float:
+	var s := my_ship()
+	return s.velocity.length() if s else 0.0
+
+
+func _cruising() -> bool:
+	var s := my_ship()
+	return s != null and bool(s.cruise)
+
+
+func _charging(kind: int) -> bool:
+	var s := my_ship()
+	return s != null and int(s.jump_kind) == kind and float(s.jump_charge) > 0.0
+
+
+func _in_range() -> bool:
+	return _to_gate() < 600.0   # Galaxy.JUMP_RANGE
+
+
+## The arrival gate is behind you after a jump; the emergency jump step
+## wants you clear of every gate.
+func _clear_of_gates() -> bool:
+	var g := _gal()
+	if g == null or my_ship() == null:
+		return false
+	return float(g.nearest_jump(my_ship().global_position, _sys())[1]) > 900.0
+
+
+func _away_point() -> Vector3:
+	var g := _gal()
+	var s := my_ship()
+	var nj: Array = g.nearest_jump(s.global_position, _sys())
+	var gate: Vector3 = g.jump_point(_sys(), int(nj[0]))
+	var out: Vector3 = s.global_position - gate
+	out.y = 0.0
+	return s.global_position + out.normalized() * 1500.0
+
+
+var _dbg_t := 0.0
+
+func tick(_delta: float) -> void:
+	if not tut.autoplay or my_ship() == null or _to < 0:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < _dbg_t:
+		return
+	_dbg_t = now + 20.0
+	var s := my_ship()
+	print("[travel] step %d  gate %.0f m  speed %.0f  nose %.2f  vel-off %.2f  cruise %s" % [tut.step_i, _to_gate(), _speed(),
+		_nose_off(_gate), s.velocity.angle_to(_gate - s.global_position) if _speed() > 1.0 else 0.0, _cruising()])
+
+
+func steps() -> Array:
+	return [
+		{"id": "intro", "card": true, "title": "TRAVEL",
+			"text": "Systems are big. Cruise gets you across one fast; jump gates take you to the next system; an emergency jump gets you out from anywhere, slowly. Nothing here can hurt you."},
+		{"id": "aim", "text": "The marker is a **jump gate**. Drag the {MOUSE} to point your nose at it.",
+			"enter": _ensure_gate,
+			"check": func(): return _nose_off(_gate) < 0.12,
+			"marker": func(): return _gate, "label": "JUMP GATE",
+			"solve": func(): await until(func(): aim_step(_gate); return _nose_off(_gate) < 0.08, 20.0)},
+		{"id": "cruise", "sheet": 0.8, "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
+			"check": _cruising,
+			"marker": func(): return _gate, "label": "JUMP GATE",
+			"hint": "Cruise takes a moment to build up. It turns wide, so point first. It won't start in a fight.",
+			"solve": func():
+				key(KEY_W, true)
+				key(Keybinds.key("cruise"), true)
+				await until(func(): aim_step(_gate); return _cruising(), 15.0)},
+		{"id": "arrive", "sheet": 2.0, "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
+			"check": func(): return _in_range() and not _cruising() and _speed() < 40.0,
+			"progress": func(): return clampf(1.0 - (_to_gate() - 600.0) / 6000.0, 0.0, 1.0),
+			"marker": func(): return _gate, "label": "JUMP GATE",
+			"hint": "Cruise ends a few seconds after you let go. Brake with {S}.",
+			"solve": func():
+				# Cruise while far and on course; let go ~1.6 s of speed out
+				# (cruise bleeds off in ~1.25 v metres; normal speed is slow), fly in, brake at 450 m.
+				key(KEY_W, true)
+				await until(func():
+					aim_step(_gate)
+					key(Keybinds.key("cruise"), _nose_off(_gate) < 0.25 and _to_gate() > maxf(1200.0, _speed() * 1.6))
+					return _to_gate() < 450.0, 180.0)
+				key(Keybinds.key("cruise"), false)
+				key(KEY_W, false)
+				key(KEY_S, true)
+				await until(func(): aim_step(_gate); return _speed() < 20.0, 20.0)
+				key(KEY_S, false),
+			"limit": 240.0},
+		{"id": "jump", "sheet": 2.0, "text": "Tap {JUMP} to jump through the gate. It charges a few seconds.",
+			"check": func(): return _sys() >= 0 and _sys() != _from_sys,
+			"progress": func(): return float(my_ship().jump_charge) if my_ship() else 0.0,
+			"marker": func(): return _gate, "label": "JUMP GATE",
+			"hint": "Tap, don't hold. Tap again while it charges to cancel. Jumps burn a little Volatiles fuel.",
+			"solve": func():
+				await tap(Keybinds.key("jump"))
+				await until(func(): return _sys() != _from_sys, 80.0),
+			"limit": 100.0},
+		{"id": "away", "text": "A new system. Fly away from the gate behind you.",
+			"check": _clear_of_gates,
+			"progress": func(): return clampf(float(_gal().nearest_jump(my_ship().global_position, _sys())[1]) / 900.0, 0.0, 1.0),
+			"solve": func():
+				var p := _away_point()
+				key(KEY_W, true)
+				await until(func(): aim_step(p); return _clear_of_gates(), 60.0)
+				key(KEY_W, false),
+			"limit": 80.0},
+		{"id": "ejump", "text": "Far from any gate, hold {JUMP} to start an **emergency jump**.",
+			"check": func(): return _charging(2),
+			"hint": "It jumps toward the gate your nose points at, but takes 25 s, and anyone who hits your jump drive stops it.",
+			"solve": func():
+				key(Keybinds.key("jump"), true)
+				await until(func(): return _charging(2), 8.0)
+				key(Keybinds.key("jump"), false),
+			"limit": 20.0},
+		{"id": "cancel", "sheet": 0.4, "text": "Tap {JUMP} again to cancel it: you stay here.",
+			"check": func(): return not _charging(2) and int(my_ship().jump_kind) == 0,
+			"solve": func():
+				await wait(1.5)
+				await tap(Keybinds.key("jump"))
+				await until(func(): return int(my_ship().jump_kind) == 0, 6.0)},
+	]

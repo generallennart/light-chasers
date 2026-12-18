@@ -429,6 +429,161 @@ func _tutorial_card(box: Container) -> void:
 	go.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
 	if fresh:
 		go.grab_focus.call_deferred()
+	# TRAINING (G 2026-12-18): one short drill per aspect of the game.
+	var tr := _big_button(row, "TRAINING", Color("8ccbff"), 24)
+	tr.name = "Training"
+	tr.custom_minimum_size = Vector2(200, 84)
+	tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tr.tooltip_text = "Short drills, one per part of the game: flying, travel, guns, crew work and more."
+	tr.pressed.connect(_open_training)
+
+
+## The TRAINING list: one row per drill (scripts/tutorial/tutorial.gd
+## COURSES), with what it teaches and whether you've done it.
+func _open_training() -> void:
+	var Tut = load("res://scripts/tutorial/tutorial.gd")
+	var done: Array = Tut.done_chapters()
+	var pp := PopupPanel.new()
+	pp.name = "TrainingList"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("0d1322")
+	sb.border_color = Color("8ccbff")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(18)
+	pp.add_theme_stylebox_override("panel", sb)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	pp.add_child(v)
+	var head := Label.new()
+	head.text = "TRAINING  ·  one short drill per part of the game"
+	head.add_theme_font_size_override("font_size", 24)
+	v.add_child(head)
+	# Two columns of compact tiles: all 13 rows fit one 1280x720 screen.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(1180, minf(get_viewport_rect().size.y - 150.0, 580.0))
+	v.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 6)
+	scroll.add_child(grid)
+	var courses: Array = Tut.COURSES
+	for k in courses.size():
+		var c: Dictionary = courses[k]
+		var tx := VBoxContainer.new()
+		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tx.custom_minimum_size = Vector2(570, 0)
+		tx.add_theme_constant_override("separation", 2)
+		grid.add_child(tx)
+		var r := HBoxContainer.new()
+		r.add_theme_constant_override("separation", 8)
+		tx.add_child(r)
+		var t := Label.new()
+		t.text = str(c.title) + ("   ✓" if done.has(c.id) else "")
+		t.add_theme_font_size_override("font_size", 18)
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.clip_text = true
+		r.add_child(t)
+		# AT A GLANCE: the one-screen picture sheet of this aspect.
+		var sh := _big_button(r, "AT A GLANCE", Color("8ccbff"), 14)
+		sh.custom_minimum_size = Vector2(124, 34)
+		sh.tooltip_text = "Everything about %s on one screen: pictures and short notes." % str(c.title).to_lower()
+		var b := _big_button(r, "PLAY" if not c.has("builder") else "PLAY  in builder", Color("8ccbff"), 16 if not c.has("builder") else 14)
+		b.custom_minimum_size = Vector2(84 if not c.has("builder") else 140, 34)
+		b.tooltip_text = "Play the drill (%s, alone and offline)." % str(c.get("length", "3 min"))
+		var bl := Label.new()
+		bl.text = str(c.blurb)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		bl.custom_minimum_size = Vector2(560, 0)
+		bl.add_theme_font_size_override("font_size", 14)
+		bl.modulate = Color(1, 1, 1, 0.78)
+		tx.add_child(bl)
+		var idx := k
+		var play := func():
+			pp.hide()
+			if c.has("builder"):
+				_start_build_school(str(c.builder))
+			else:
+				_start_tutorial(1 + idx)
+		b.pressed.connect(play)
+		sh.pressed.connect(func():
+			pp.hide()
+			_open_sheet(c, play))
+		if k == 0:
+			b.grab_focus.call_deferred()
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(foot)
+	var back := _big_button(foot, "Back  (Esc)", Color("8ccbff"), 16)
+	back.custom_minimum_size = Vector2(130, 34)
+	back.pressed.connect(func(): pp.hide())
+	add_child(pp)
+	pp.popup_centered(Vector2i(1220, 0))
+
+
+## One aspect's AT A GLANCE sheet; building uses the builder's own
+## (BuildGlance), the rest GlanceSheet from the course data.
+func _open_sheet(c: Dictionary, play: Callable) -> void:
+	var sheet: Node
+	var leaving := [false]
+	var go := func():
+		leaving[0] = true
+		play.call()
+	if c.has("builder"):
+		var path := "res://scripts/builder/build_glance.gd"
+		if not ResourceLoader.exists(path):
+			_open_training()
+			return
+		sheet = load(path).open(self, true)
+		sheet.play_school.connect(func():
+			leaving[0] = true
+			_start_build_school("school"))
+		if sheet.has_signal("play_fix"):
+			sheet.connect("play_fix", func():
+				leaving[0] = true
+				_start_build_school("fix"))
+	else:
+		sheet = GlanceSheet.open(self, c, true)
+		sheet.play_drill.connect(go)
+	# Back from the sheet = back to the TRAINING list.
+	sheet.closed.connect(func():
+		if not leaving[0]:
+			_open_training())
+
+
+func _glance_dev(id: String, args: PackedStringArray) -> void:
+	if id == "training":
+		_open_training()
+	else:
+		for c in load("res://scripts/tutorial/tutorial.gd").COURSES:
+			if c.id == id:
+				_open_sheet(c, func(): pass)
+	var out := ""
+	for a in args:
+		if a.begins_with("--glance-shot="):
+			out = a.trim_prefix("--glance-shot=")
+	if out == "":
+		return
+	await get_tree().create_timer(1.5).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out)
+	print("[glance] saved ", out)
+	get_tree().quit()
+
+
+## The builder's lessons: "school" = Build School (the guide, as Flight
+## School's ending), "fix" = Fix this ship (builder thread).
+func _start_build_school(which := "school") -> void:
+	Net.settings.erase("tutorial")
+	Net.settings.erase("builder_design")
+	if which == "fix":
+		Net.settings["builder_lesson"] = "fix"
+	else:
+		Net.settings["builder_guide"] = true
+	get_tree().change_scene_to_file("res://scenes/ship_builder.tscn")
 
 
 func _start_tutorial(chapter: int) -> void:
@@ -710,6 +865,12 @@ func _handle_command_line() -> void:
 	if "--settings-test" in args:
 		add_child(load("res://scripts/dev/settings_test.gd").new())
 		return
+	# --glance=ID [--glance-shot=PNG]: open a TRAINING sheet (review stills);
+	# --glance=training shows the TRAINING list itself.
+	for a in args:
+		if a.begins_with("--glance="):
+			_glance_dev(a.trim_prefix("--glance="), args)
+			return
 	# Offline from the command line = galaxy alone: bot teams on, unless
 	# --no-bot-teams. Hosting keeps the lobby default (off); --bot-teams on.
 	if "--offline" in args:
