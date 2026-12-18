@@ -16,6 +16,10 @@ const W_DESIGNS := {
 	"BoostTest": {"name": "BoostTest", "layers": {0: ["h H h h ", "T R + T ", "+ + + + ", "] h h ] "]}},
 	# Sun sitter (heat finding): three rows of armour ahead of the cockpit.
 	"SunBow": {"name": "SunBow", "layers": {0: ["# # # # ", "# # # # ", "# # # # ", "h H h h ", "T R + T ", "+ + + + "]}},
+	# Sun hideout tests (G 12-18 shields take the heat): a nose shield ahead
+	# of the cockpit; L = the big generator with two reactors.
+	"SunShield": {"name": "SunShield", "layers": {0: ["h SfSfh ", "h SfSfh ", "h SfSfh ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"SunShieldL": {"name": "SunShieldL", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h h H h h ", "T R + R T ", "+ + + + + "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -931,12 +935,43 @@ func _sun_sit() -> void:
 		g.place(e[1], sys, e[3])
 		if face:
 			e[1].look_at(centre, Vector3.UP)   # nose (and front shields) to the star
+	# --sun-shot=PREFIX (xvfb, no --spectate): park my own ship beside the
+	# first test ship, looking at it, and save a frame each second.
+	var shot_pre := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sun-shot="):
+			shot_pre = a.trim_prefix("--sun-shot=")
+	var mine = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)))
+	var mine_pos := Vector3.ZERO
+	if shot_pre != "" and mine != null:
+		var p0: Vector3 = ships[0][3]
+		var out: Vector3 = (p0 - centre).normalized()
+		var side: Vector3 = out.cross(Vector3.UP).normalized()
+		mine_pos = p0 + side * 26.0 + out * 22.0 + Vector3.UP * 4.0
+		g.place(mine, sys, mine_pos)
+		mine.set_meta("tutorial_safe", true)
+		mine.visible = false   # only the camera rides here
 	var t := 0.0
 	var dt := 1.0 / float(Engine.physics_ticks_per_second)
 	var next_print := 0.0
+	var next_shot := 2.0
 	while t < secs:
 		await _frames(1)
 		t += dt
+		if shot_pre != "" and mine != null and is_instance_valid(mine):
+			mine.global_position = mine_pos
+			mine.velocity = Vector3.ZERO
+			mine.ang_velocity = Vector3.ZERO
+			mine.look_at(ships[0][3], Vector3.UP)
+			for i in mine.shield_arc_hp.size():
+				mine.shield_arc_hp[i] = 0.0   # keep my own bubble out of the picture
+			var s0 = ships[0][1]
+			if is_instance_valid(s0):
+				for i in s0.shield_mods:
+					s0.online[i] = 1   # no crew in this mode: keep the generator on as a crewed ship would
+			if t >= next_shot:
+				next_shot += 1.0
+				get_viewport().get_texture().get_image().save_png("%s_%03d.png" % [shot_pre, int(t)])
 		for e in ships:
 			var s = e[1]
 			if not is_instance_valid(s) or not s.alive:

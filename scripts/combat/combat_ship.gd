@@ -1831,6 +1831,31 @@ func damage_shield(amount: float, arc := -1) -> void:
 	_shield_hit.rpc()
 
 
+## Steady drain (star heat): unlike a hit it does not hold back regrowth, so
+## an arc holds while its recharge beats the drain. Returns what it could not
+## hold (only when the arc collapses; then it reboots like a broken shield).
+var _drain_glow := 0.0
+func drain_shield(amount: float, arc: int) -> float:
+	if arc < 0 or arc >= shield_arc_hp.size():
+		return amount
+	var was: float = shield_arc_hp[arc]
+	if was <= 0.0:
+		return amount
+	shield_arc_hp[arc] = maxf(0.0, was - amount)
+	var left := 0.0
+	if shield_arc_hp[arc] <= 0.0:
+		_arc_delay[arc] = maxf(_arc_delay[arc], Defs.SHIELD_REBOOT_TIME)
+		left = amount - was
+	shield_hp = 0.0
+	for v in shield_arc_hp:
+		shield_hp += v
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _drain_glow > 0.35 or left > 0.0:
+		_drain_glow = now
+		_shield_hit.rpc()   # the bubble glows where it takes the heat
+	return left
+
+
 ## Pilot stances (Cosmoteer-style "attack with this side"). Each entry:
 ## name, ship-local direction that points at the target, lock-on pose.
 const STANCE_FACES := [
