@@ -386,6 +386,10 @@ func _docked_station(s) -> Array:
 ## A world marker: diamond + label + distance on screen; an arrow on a ring
 ## around the crosshair when it is behind you or off screen.
 func _marker(world: Vector3, label: String, dist: float, col: Color, strong := false) -> void:
+	# A map (M) has its own labels: world markers over it were unreadable
+	# text-over-text (tutorial thread, system map at 1280x720).
+	if Clarity.map_open:   # set by galaxy_hud for both maps
+		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
