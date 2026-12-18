@@ -564,7 +564,11 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				root.add_child(belt)
 				if belts:
 					belt.add_child(BeltBoulders.make(belts, int(s.id)))   # art: the real boulders, on their bodies
-				var bl := PhenomenaArt.label("ASTEROID BELT · mining fields, crowded flying", Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
+				# A shattered belt (broken arcs, shards) says so: name plus what
+				# it does to you, from the system's own tl;dr (vision, art r1).
+				var shattered: bool = f.has("arcs") or f.has("shards")
+				var btxt := "SHATTERED BELT · rich ore, tight lanes" if shattered else "ASTEROID BELT · mining fields, crowded flying"
+				var bl := PhenomenaArt.label(btxt, Vector3(float(f.mid), float(f.width) * 0.15, 0), Color(0.8, 0.75, 0.65))
 				root.add_child(bl)
 			continue
 		var fnode := PhenomenaArt.feature(f, s.id)

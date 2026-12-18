@@ -155,7 +155,12 @@ func _build(ty: String, d: float) -> void:
 		sroot.add_child(mf)
 	if with_belt:
 		var br := Gen.radius_of(s)
-		sroot.add_child(PhenomenaArt.belt({"inner": br * 0.42, "radius": br * 0.6}, int(s.id) + 7))
+		var bf := {"inner": br * 0.42, "radius": br * 0.6}
+		for f0 in s.features:
+			if f0.kind == "belt":
+				bf = f0   # the system's real belt (arcs + shards on a shattered one)
+		var bn := PhenomenaArt.belt(bf, int(s.id) + 7)
+		sroot.add_child(bn)
 	var reach: float = maxf(Gen.star_reach(s), 600.0)
 	if look == "belt":
 		reach = Gen.radius_of(s)

@@ -80,6 +80,8 @@ func _fill(list: Array) -> void:
 	for v in VARIANTS:
 		per.append([])
 	for b in list:
+		if str(b[3]).begins_with("shard:"):
+			continue   # drawn at every range by PhenomenaArt._belt_shards
 		var sd: int = int(b[2])
 		per[posmod(sd, VARIANTS)].append(b)
 	for v in VARIANTS:

@@ -1357,19 +1357,61 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 				ok = false
 		if not ok:
 			continue
-		s.features.append({"kind": "belt", "pos": Vector3.ZERO, "radius": mid + w, "inner": mid - w, "mid": mid, "width": w * 2.0})
+		var bf := {"kind": "belt", "pos": Vector3.ZERO, "radius": mid + w, "inner": mid - w, "mid": mid, "width": w * 2.0}
+		if s.type == "shattered":
+			_shatter(s, bf, rng)
+		s.features.append(bf)
 		# Mining pockets strung along the band.
 		for k in rng.randi_range(5, 9):
 			var a := rng.randf_range(0, TAU)
 			var rr := mid + rng.randf_range(-0.7, 0.7) * w
 			var c := Vector3(cos(a) * rr, rng.randf_range(-0.02, 0.02) * w, sin(a) * rr)
-			if not is_free(s, c, 600.0):
+			if not is_free(s, c, 600.0) or BeltField.arc_k(bf, c) < 0.5:
 				continue
 			var mat := _pick_mat(rng, mats, settings)
 			if mat == "":
 				continue
 			_add_pocket(s, rng, c, mat, rng.randf() < 0.25, rng.randi_range(3, 8), settings, TYPES[s.type])
 		return
+
+
+## A shattered belt (vision QA r11: a named exotic reads as its name from
+## the gate): the band breaks into 3-4 arcs with wide empty gaps, each arc
+## pushed a little in or out (the planet's pieces never settled into one
+## ring), and big shards (120-450 m bodies) sit near the broken ends.
+## bf.arcs = [[start angle, length, radial shift m]], bf.shards = [[local pos, r]].
+static func _shatter(s: Dictionary, bf: Dictionary, rng: RandomNumberGenerator) -> void:
+	var n := rng.randi_range(3, 4)
+	var gap_total := rng.randf_range(0.32, 0.45) * TAU
+	var cuts: Array = []
+	for k in n:
+		cuts.append(rng.randf_range(0.6, 1.4))
+	var cut_sum: float = cuts.reduce(func(a, b): return a + b, 0.0)
+	var gaps: Array = []
+	var g_sum := 0.0
+	for k in n:
+		gaps.append(rng.randf_range(0.6, 1.4))
+		g_sum += gaps[k]
+	var a := rng.randf_range(0, TAU)
+	var w: float = float(bf.width) * 0.5
+	var arcs: Array = []
+	for k in n:
+		var ln: float = (TAU - gap_total) * cuts[k] / cut_sum
+		arcs.append([fposmod(a, TAU), ln, rng.randf_range(-0.45, 0.45) * w])
+		a += ln + gap_total * gaps[k] / g_sum
+	bf.arcs = arcs
+	var shards: Array = []
+	for arc in arcs:
+		for k in rng.randi_range(2, 4):
+			# Near a broken end, else anywhere along the arc.
+			var t := rng.randf_range(0.0, 0.18) if k == 0 else (1.0 - rng.randf_range(0.0, 0.18) if k == 1 else rng.randf())
+			var ang: float = arc[0] + arc[1] * t
+			var rr: float = float(bf.mid) + float(arc[2]) + rng.randf_range(-0.5, 0.5) * w
+			var r := rng.randf_range(120.0, 450.0)
+			var c := Vector3(cos(ang) * rr, rng.randf_range(-0.02, 0.02) * w, sin(ang) * rr)
+			if is_free(s, c, r + 800.0):
+				shards.append([c, r])
+	bf.shards = shards
 
 
 static func _pick_mat(rng: RandomNumberGenerator, mats: Dictionary, settings: Dictionary) -> String:
@@ -1426,6 +1468,10 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 		for pl in f.get("plates", []):
 			pl.pos = b * pl.pos
 			pl.yaw -= a
+		for arc in f.get("arcs", []):
+			arc[0] = fposmod(float(arc[0]) - a, TAU)
+		for sh in f.get("shards", []):
+			sh[0] = b * sh[0]
 	s["outpost_dir"] = b * Vector3(1, 0, 0)
 
 

@@ -64,7 +64,8 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 	for f in _belts.get(sys, []):
 		var w: float = float(f.radius) - float(f.inner)
 		var rho := Vector2(local.x, local.z).length()
-		if rho > float(f.inner) - margin and rho < float(f.radius) + margin and absf(local.y) < w * THICK_OUT + margin:
+		var sh := arc_shift(f, local)
+		if rho - sh > float(f.inner) - margin and rho - sh < float(f.radius) + margin and absf(local.y) < w * THICK_OUT + margin and arc_k(f, local, margin) > 0.0:
 			return true
 	return false
 
@@ -82,7 +83,12 @@ func near(sys: int, local: Vector3, reach: float) -> Array:
 		var f: Dictionary = belts[fi]
 		var w: float = float(f.radius) - float(f.inner)
 		var rho := Vector2(local.x, local.z).length()
-		if rho < float(f.inner) - reach - CELL or rho > float(f.radius) + reach + CELL or absf(local.y) > w * THICK_OUT + reach + R_MAX:
+		var shards: Array = f.get("shards", [])
+		for k in shards.size():
+			if (shards[k][0] as Vector3).distance_to(local) < reach + float(shards[k][1]):
+				out.append([shards[k][0], shards[k][1], fi * 1000 + k, "shard:%d:%d:%d" % [sys, fi, k], [galaxy.system(sys).offset + shards[k][0], shards[k][1]]])
+		var wide := w * 0.5   # a shattered arc may sit up to ~0.45 half-widths in or out
+		if rho < float(f.inner) - wide - reach - CELL or rho > float(f.radius) + wide + reach + CELL or absf(local.y) > w * THICK_OUT + reach + R_MAX:
 			continue
 		var lo := ((local - Vector3.ONE * (reach + R_MAX)) / CELL).floor()
 		var hi := ((local + Vector3.ONE * (reach + R_MAX)) / CELL).floor()
@@ -122,15 +128,43 @@ func rocks_near(pos: Vector3, sys: int, reach := 250.0) -> Array:
 	return out
 
 
-## Density 0..1 at a local point (band profile x thickness x clumps).
-static func keep_at(f: Dictionary, local: Vector3, salt: int) -> float:
+## A shattered belt's arcs (GalaxyGen._shatter): 1 on an arc, 0 in a gap,
+## soft over ~3 degrees at the broken ends; belts without arcs are 1.
+## margin (m) widens the arcs (cruise band test).
+static func arc_k(f: Dictionary, local: Vector3, margin := 0.0) -> float:
+	var arcs: Array = f.get("arcs", [])
+	if arcs.is_empty():
+		return 1.0
+	var ang := fposmod(atan2(local.z, local.x), TAU)
+	var rho := maxf(Vector2(local.x, local.z).length(), 1.0)
+	var m := margin / rho
+	var best := 0.0
+	for arc in arcs:
+		var ln: float = float(arc[1]) + 2.0 * m
+		var into := fposmod(ang - float(arc[0]) + m, TAU)   # radians past the (widened) arc's start
+		if into <= ln:
+			best = maxf(best, minf(smoothstep(0.0, 0.05, into), smoothstep(0.0, 0.05, ln - into)))
+	return best
+
+
+## The arc a local angle falls on: its radial shift (m), 0 without arcs.
+static func arc_shift(f: Dictionary, local: Vector3) -> float:
+	var ang := fposmod(atan2(local.z, local.x), TAU)
+	for arc in f.get("arcs", []):
+		if fposmod(ang - float(arc[0]), TAU) <= float(arc[1]) + 0.1:
+			return float(arc[2])
+	return 0.0
+
+
+## Density 0..1 at a local point (band profile x thickness x clumps x arcs).
+static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -> float:
 	var w: float = float(f.radius) - float(f.inner)
-	var u := (Vector2(local.x, local.z).length() - float(f.inner)) / w
+	var u := (Vector2(local.x, local.z).length() - (0.0 if not f.has("arcs") else arc_shift(f, local)) - float(f.inner)) / w
 	var prof := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u))
 	var thick := 1.0 - smoothstep(w * THICK_IN, w * THICK_OUT, absf(local.y))
 	var q := Vector2(local.x, local.z) / w
 	var cl := smoothstep(0.3, 0.75, _vnoise(q * 1.4, salt) * 0.7 + _vnoise(q * 5.0, salt + 1) * 0.3)
-	return prof * thick * lerpf(0.25, 1.0, cl)
+	return prof * thick * lerpf(0.25, 1.0, cl) * (1.0 if on_arc else arc_k(f, local))
 
 
 func _cell(sys: int, fi: int, f: Dictionary, cx: int, cy: int, cz: int) -> Array:
@@ -153,18 +187,20 @@ func _cell(sys: int, fi: int, f: Dictionary, cx: int, cy: int, cz: int) -> Array
 	var c0 := Vector3(cx, cy, cz) * CELL
 	var mid := c0 + Vector3.ONE * CELL * 0.5
 	var rho := Vector2(mid.x, mid.z).length()
-	if rho > float(f.inner) - CELL and rho < float(f.radius) + CELL and absf(mid.y) < w * THICK_OUT + CELL:
+	if rho > float(f.inner) - w * 0.5 - CELL and rho < float(f.radius) + w * 0.5 + CELL and absf(mid.y) < w * THICK_OUT + CELL and arc_k(f, mid, CELL) > 0.0:
 		var salt := int(f.mid) + sys * 7919
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash([salt, cx, cy, cz])
 		# Candidates at the full-clump density, each kept by the local density.
 		var n := int(density * pow(CELL / 1000.0, 3.0) + rng.randf())
 		var keep: Array = _keep.get(sys, [])
+		# Whole cell on one arc, clear of its ends: no per-rock arc test.
+		var inside := f.has("arcs") and arc_k(f, mid, -CELL) >= 1.0
 		for i in n:
 			var p := c0 + Vector3(rng.randf(), rng.randf(), rng.randf()) * CELL
 			var r := lerpf(R_MIN, R_MAX, pow(rng.randf(), 3.0))
 			var sd := rng.randi()
-			if rng.randf() >= keep_at(f, p, salt):
+			if rng.randf() >= keep_at(f, p, salt, inside):
 				continue
 			var free := true
 			for k in keep:
