@@ -483,6 +483,7 @@ func phase_pilot(secs: float) -> void:
 			await wait(0.3)
 		# Close in to ~200 m while orbiting (D held) to get round its front shield.
 		var tg = target()
+		locked = locked or ctl().pilot_locked()
 		if ctl().pilot_locked() and tg != null:
 			var far: bool = s.global_position.distance_to(tg.global_position) > 220.0
 			if far != _closing:
@@ -958,6 +959,15 @@ func _run() -> void:
 	_t0 = Time.get_ticks_msec()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await wait(0.5)
+	# The match runs under the loading cover: note what happened before it
+	# lifted, and if we already died there, wait for the respawn.
+	var cover_t := now_s()
+	while LoadingScreen.active != null and is_instance_valid(LoadingScreen.active) and now_s() - cover_t < 90.0:
+		await get_tree().physics_frame
+	qa("cover_lifted", {"game_t": snappedf(now_s(), 0.1), "have_ship": ship() != null})
+	var w0 := now_s()
+	while ship() == null and now_s() - w0 < 40.0:
+		await get_tree().physics_frame
 	if ship() == null:
 		print("QA FAIL: no ship")
 		get_tree().quit(1)
