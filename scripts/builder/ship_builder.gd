@@ -3131,12 +3131,18 @@ func _fit_status(t: String) -> String:
 	if font.get_string_size(first, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > sw:
 		# One sentence too long for the line: end it at the last comma or
 		# colon that fits (no ellipsis), so the line still says something whole.
+		# Prefer a cut past half the line; else the longest cut that fits.
 		var best := ""
+		var any := ""
 		for i in first.length():
 			if first[i] in [",", ":"]:
 				var w := font.get_string_size(first.substr(0, i) + ".", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-				if w <= sw and w > sw * 0.5:
-					best = first.substr(0, i) + "."
+				if w <= sw:
+					any = first.substr(0, i) + "."
+					if w > sw * 0.5:
+						best = any
+		if best == "":
+			best = any
 		if best != "":
 			return best
 	for part in t.split(". "):
