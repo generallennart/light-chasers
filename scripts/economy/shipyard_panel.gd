@@ -18,7 +18,7 @@ var _font: Font
 const W := 1040.0
 const H := 640.0
 const CARD := Vector2(278, 150)
-const BG := Color(0.035, 0.045, 0.07, 0.96)
+const BG := Color(0.035, 0.045, 0.07, 1.0)
 const LINE := Color("5e7b8c")
 const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
@@ -264,8 +264,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var q: Dictionary = econ().quote(team, selected)
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
 	_t(r.position + Vector2(12, 46), "%s · %s" % [DesignLib.class_of(d.cells), _crew_text(st.seats.size())], ACCENT, 13)
-	_silhouette(Rect2(r.position + Vector2(55, 56), Vector2(160, 130)), d)
-	var y := r.position.y + 206
+	_silhouette(Rect2(r.position + Vector2(75, 54), Vector2(120, 92)), d)
+	var y := r.position.y + 164
 	var lines := [
 		"Value %d  ·  prints in %ds" % [int(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
@@ -296,7 +296,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if not can:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
-		_wrap(Vector2(b.position.x, b.position.y - 22), "Pay at least its cockpit, power and a thruster", b.size.x, WARN, 12)
+		_wrap(Vector2(b.position.x, b.position.y - 22), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
 	# Fit the button (vision: no clipped words); shrink, never cut.
 	var fs := 15
 	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
