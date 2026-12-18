@@ -4499,4 +4499,5 @@ func _take_screenshots(prefix: String) -> void:
 						sh.fuel = 8.0
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
+		print("SHOT %d draws %d prims %d objects %d" % [i + 1, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	get_tree().quit(0)

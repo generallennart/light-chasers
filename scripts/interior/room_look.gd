@@ -11,8 +11,8 @@ const AO_W := 0.42          # contact shadow strip width (m, interior units)
 const AO_ALPHA := 0.42      # how dark it gets right at the wall
 
 static var _tex: Dictionary = {}
+static var _ao_batches: Dictionary = {}
 static var _ao_mat: StandardMaterial3D
-static var _ao_mesh: QuadMesh
 
 
 static func tex(name: String) -> Texture2D:
@@ -57,7 +57,31 @@ static func lid(m: StandardMaterial3D, tile: float) -> void:
 
 ## A contact-shadow strip on the floor along a wall: dark at the wall,
 ## clear AO_W in. `c` = tile centre, `d` = direction to the wall.
-static func ao_strip(parent: Node3D, c: Vector3, d: Vector3i, tile: float) -> MeshInstance3D:
+static func ao_strip(parent: Node3D, c: Vector3, d: Vector3i, tile: float) -> void:
+	# Perf: strips are only collected here; ao_flush() turns each parent's
+	# strips into ONE mesh (one draw call per deck, not one per wall).
+	var yaw := 0.0
+	if d.x > 0:
+		yaw = -PI / 2.0
+	elif d.x < 0:
+		yaw = PI / 2.0
+	elif d.z > 0:
+		yaw = PI
+	var b := Basis(Vector3.UP, yaw)
+	var at := c + Vector3(d.x, 0, d.z) * (tile / 2.0 - 0.06 - AO_W / 2.0) + Vector3(0, 0.006, 0)
+	var key := parent.get_instance_id()
+	if not _ao_batches.has(key):
+		_ao_batches[key] = [parent, PackedVector3Array(), PackedVector2Array()]
+	var batch: Array = _ao_batches[key]
+	# Quad: width along the wall (tile), depth AO_W; v=0 edge toward the wall (-z before the turn).
+	var corners := [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]
+	for q: Vector2 in corners:
+		(batch[1] as PackedVector3Array).append(at + b * Vector3(q.x * tile, 0, q.y * AO_W))
+		(batch[2] as PackedVector2Array).append(Vector2(q.x + 0.5, q.y + 0.5))
+
+
+## Build the collected contact-shadow strips (see ao_strip).
+static func ao_flush() -> void:
 	if _ao_mat == null:
 		_ao_mat = StandardMaterial3D.new()
 		_ao_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -67,22 +91,21 @@ static func ao_strip(parent: Node3D, c: Vector3, d: Vector3i, tile: float) -> Me
 		_ao_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_ao_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		_ao_mat.render_priority = -1
-		_ao_mesh = QuadMesh.new()
-		_ao_mesh.orientation = PlaneMesh.FACE_Y
-	var mi := MeshInstance3D.new()
-	mi.mesh = _ao_mesh
-	mi.material_override = _ao_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Quad: width along the wall (tile), depth AO_W; v=0 edge toward the wall.
-	mi.scale = Vector3(tile, 1.0, AO_W)
-	var yaw := 0.0
-	if d.x > 0:
-		yaw = -PI / 2.0
-	elif d.x < 0:
-		yaw = PI / 2.0
-	elif d.z > 0:
-		yaw = PI
-	mi.rotation.y = yaw
-	mi.position = c + Vector3(d.x, 0, d.z) * (tile / 2.0 - 0.06 - AO_W / 2.0) + Vector3(0, 0.006, 0)
-	parent.add_child(mi)
-	return mi
+	for key in _ao_batches:
+		var batch: Array = _ao_batches[key]
+		var parent = batch[0]
+		if not is_instance_valid(parent):
+			continue
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = batch[1]
+		arr[Mesh.ARRAY_TEX_UV] = batch[2]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.name = "WallShade"
+		mi.mesh = mesh
+		mi.material_override = _ao_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(parent as Node3D).add_child(mi)
+	_ao_batches.clear()

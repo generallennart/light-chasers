@@ -1074,7 +1074,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			_console(b, sp3 + d3 * 0.62, yaw, seat_part and b.get("seat", null) == null)
 			if seat_part and b.has("seat"):
 				b.seat = [sp3 + d3 * 0.12, yaw]
-		elif seat_part and RoomModels.has("console") and _cockpit(b, plan, s, sp3, at, used, is_x):
+		elif f in ["helm", "bridge", "command"] and RoomModels.has("console") and _cockpit(b, plan, s, sp3, at, used, is_x):
 			pass
 		elif RoomModels.has("terminal"):
 			# No machine beside it: a standing terminal at the spot's front edge.

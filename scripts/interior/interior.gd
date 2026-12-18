@@ -856,6 +856,7 @@ func _ready() -> void:
 			if t == ship.cells[i]:
 				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
 				_build_machine(i, Vector3(mid.x, c.y, mid.z))
+	RoomLook.ao_flush()
 	_build_doors()
 
 
@@ -1491,7 +1492,7 @@ func _process(_delta: float) -> void:
 			# Warm light, spilled with the room's system colour (Cosmoteer/FTL).
 			if not n.has("tint"):
 				var main: int = layout[t][0]
-				n["tint"] = Color(1.0, 0.96, 0.9) if is_structure(ship.types[main]) else Color(1.0, 0.96, 0.9).lerp(RoomArt.accent(ship.types[main]), 0.15)
+				n["tint"] = Color(1.0, 0.96, 0.9) if is_structure(ship.types[main]) else Color(1.0, 0.96, 0.9).lerp(RoomArt.accent(ship.types[main]), 0.06)
 			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
 			light.light_energy = (0.9 + flash) * (1.0 - 0.85 * dk) * breathe
 	_update_hazard_fx(now)

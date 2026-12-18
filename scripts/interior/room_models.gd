@@ -64,16 +64,21 @@ static func make(name: String, paint: Color, accent: Color) -> Node3D:
 	var root := Node3D.new()
 	root.name = name.capitalize()
 	var screens: Array = []
+	# Perf (GL Compatibility, one draw per surface): body, paint and dark
+	# parts are baked into ONE vertex-coloured mesh per (model, paint).
+	var solid := _solid(name, d, paint)
+	if solid != null:
+		var smi := MeshInstance3D.new()
+		smi.mesh = solid
+		smi.material_override = _solid_mat()
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(smi)
 	for suf in d:
+		if suf in ["", "__p", "__k"]:
+			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = d[suf]
 		match suf:
-			"":
-				mi.material_override = _body
-			"__p":
-				mi.material_override = _paint_mat(paint)
-			"__k":
-				mi.material_override = _dark
 			"__g":
 				if name == "reactor":
 					var cm := ShaderMaterial.new()
@@ -95,6 +100,53 @@ static func make(name: String, paint: Color, accent: Color) -> Node3D:
 		root.add_child(mi)
 	root.set_meta("screens", screens)
 	return root
+
+
+static var _solids: Dictionary = {}
+static var _solid_m: StandardMaterial3D
+
+
+static func _solid_mat() -> StandardMaterial3D:
+	if _solid_m == null:
+		_solid_m = StandardMaterial3D.new()
+		_solid_m.vertex_color_use_as_albedo = true
+		_solid_m.metallic = 0.4
+		_solid_m.roughness = 0.5
+	return _solid_m
+
+
+## Body (steel), paint (team / accent) and dark parts of a model in one
+## mesh: their shade vertex colours times the part's colour.
+static func _solid(name: String, d: Dictionary, paint: Color) -> Mesh:
+	var key := name + ":" + paint.to_html()
+	if _solids.has(key):
+		return _solids[key]
+	var tints := {"": Color(0.6, 0.62, 0.66), "__p": paint, "__k": Color(0.07, 0.08, 0.1)}
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	for suf in tints:
+		if not d.has(suf):
+			continue
+		var m: Mesh = d[suf]
+		for si in m.get_surface_count():
+			var arr := m.surface_get_arrays(si)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var cols = arr[Mesh.ARRAY_COLOR]
+			var idx = arr[Mesh.ARRAY_INDEX]
+			var tint: Color = tints[suf]
+			var order: PackedInt32Array = idx if idx != null else PackedInt32Array(range(verts.size()))
+			for vi in order:
+				var c: Color = (cols[vi] as Color) if cols != null and cols.size() > vi else Color.WHITE
+				st.set_color(Color(c.r * tint.r, c.g * tint.g, c.b * tint.b))
+				if norms.size() > vi:
+					st.set_normal(norms[vi])
+				st.add_vertex(verts[vi])
+				any = true
+	var mesh: Mesh = st.commit() if any else null
+	_solids[key] = mesh
+	return mesh
 
 
 ## Screens and cores: 1 on, 0 dark (broken / no power), in between dim.
