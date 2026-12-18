@@ -130,7 +130,9 @@ static func floor_color(type: String, room := true) -> Color:
 static func mark_color(type: String, on_top := false) -> Color:
 	var c := accent(type).lightened(0.12)
 	if pale_floors and not on_top:
-		c = accent(type).darkened(0.74)
+		# Medbay (respawn station, vision r1: most inviting room) keeps a
+		# clear rose cross instead of a near-maroon one.
+		c = accent(type).darkened(0.45 if Defs.family(type) == "medbay" else 0.74)
 	return Color(c.r, c.g, c.b, 0.95)
 
 
@@ -267,6 +269,7 @@ static func machine(type: String, foot: Vector2i, metal: Material, team_col: Col
 	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type)}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
+	_room_mood(b, f)
 	var span := Vector2(foot.x, foot.y) * ShipInterior.TILE
 	match f:
 		"helm", "bridge", "command":
@@ -457,7 +460,8 @@ static func _console_model(b: Dictionary, pos: Vector3, yaw: float, with_chair: 
 ## Place a RoomModels model under the machine root; its screens follow the
 ## part's state (set_working).
 static func _model(b: Dictionary, name: String, paint: Color, accent: Color, pos: Vector3, yaw := 0.0, scale := 1.0) -> Node3D:
-	var n := RoomModels.make(name, paint, accent)
+	var glow: Color = accent if name == "reactor" else b.get("glow", accent)
+	var n := RoomModels.make(name, paint, glow, b.get("screen", RoomModels.SCREEN_COL))
 	n.position = pos
 	n.rotation.y = yaw
 	n.scale = Vector3.ONE * scale
@@ -768,8 +772,9 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 			p = 0.0
 		elif not online:
 			p = 0.15
-		elif frac < 0.5 and fmod(now * 4.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.22:
-			p = 0.3   # damaged: the screens stutter
+		elif frac < 0.5:
+			# Damaged: screens show static and drop out now and then.
+			p = 0.05 if fmod(now * 3.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.18 else 0.5
 		RoomModels.set_power(n, p)
 	for mat: StandardMaterial3D in m.lights:
 		var e: float = mat.get_meta("energy", 1.4)
@@ -784,12 +789,166 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 			mat.emission_energy_multiplier = e * (0.35 if fmod(now * 5.3 + mat.get_instance_id() * 0.01, 1.0) < 0.2 else 1.0)
 		else:
 			mat.emission_energy_multiplier = e
+	_drive_key(m, frac, online, now)
 	var fan: Node3D = (m.root as Node3D).get_node_or_null("Fan")
 	if fan and frac > 0.0 and online:
 		fan.rotate_object_local(Vector3.UP, 0.25)
 	var dish: Node3D = (m.root as Node3D).get_node_or_null("Dish")
 	if dish and frac > 0.0 and online:
 		dish.rotation.y = now * 0.8
+
+
+# --- Room mood (rooms-allin r2) ---------------------------------------------------------
+# Each room has its own screen colour, lamp colour, wall dressing and ONE
+# key light from its hero (vision r1: lit screens are the room's light
+# sources; dark corners allowed). Graphics Low keeps only the floor glow.
+
+const SCREEN_COOL := Color(0.45, 0.78, 1.0)
+const SCREEN_AMBER := Color(1.0, 0.64, 0.24)
+const SCREEN_MED := Color(0.72, 1.0, 0.86)
+static var _key_tex: GradientTexture2D
+
+
+static func _room_mood(b: Dictionary, f: String) -> void:
+	match f:
+		"helm", "bridge", "command", "control":
+			b["screen"] = SCREEN_COOL
+			b["glow"] = SCREEN_COOL
+		"reactor", "vault", "core_s":
+			b["screen"] = SCREEN_AMBER
+			b["glow"] = SCREEN_AMBER
+			b["dress"] = "coolant"
+			b["paint2"] = Color(0.85, 0.66, 0.18)
+		"medbay":
+			b["screen"] = SCREEN_MED
+			b["glow"] = SCREEN_MED
+			b["dress"] = "medcab"
+			b["paint2"] = Color(0.86, 0.55, 0.66)
+
+
+## The room's key light (+ a soft floor glow that also stands in for it on
+## Graphics Low). Positions in the machine root's spot units.
+static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
+	var pos := Vector3.ZERO
+	var col := Color.WHITE
+	var energy := 1.0
+	var rng := 3.0
+	var pulse := 0.0
+	match f:
+		"reactor", "vault", "core_s":
+			pos = b.get("hero_pos", Vector3.ZERO) + Vector3(0, 1.05, 0)
+			col = Color(1.0, 0.86, 0.6).lerp(b.acc, 0.2)
+			energy = 1.5
+			rng = maxf(w, h) * 0.72
+			pulse = 0.3
+		"helm", "bridge", "command", "control":
+			var seat: Array = b.get("seat", [Vector3.ZERO, 0.0])
+			pos = (seat[0] as Vector3) + Vector3(0, 1.25, -0.55)
+			col = SCREEN_COOL.lerp(Color.WHITE, 0.35)
+			energy = 1.3
+			rng = maxf(w, h) * 0.85
+		"medbay":
+			pos = Vector3(0, 1.35, 0)
+			col = SCREEN_MED.lerp(Color.WHITE, 0.3)
+			energy = 1.7
+			rng = maxf(w, h) * 0.9
+		_:
+			return
+	var light := OmniLight3D.new()
+	light.name = "Key"
+	light.position = pos
+	light.light_color = col
+	light.light_energy = energy
+	light.omni_range = rng
+	light.omni_attenuation = 1.4
+	light.visible = Quality.level != Quality.LOW
+	(b.root as Node3D).add_child(light)
+	if _key_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.add_point(0.45, Color(1, 1, 1, 0.45))
+		g.set_color(1, Color(1, 1, 1, 0))
+		_key_tex = GradientTexture2D.new()
+		_key_tex.gradient = g
+		_key_tex.fill = GradientTexture2D.FILL_RADIAL
+		_key_tex.fill_from = Vector2(0.5, 0.5)
+		_key_tex.fill_to = Vector2(1.0, 0.5)
+		_key_tex.width = 64
+		_key_tex.height = 64
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	dm.albedo_texture = _key_tex
+	dm.disable_receive_shadows = true
+	var q := QuadMesh.new()
+	q.orientation = PlaneMesh.FACE_Y
+	q.size = Vector2.ONE * rng * 1.1
+	var decal := MeshInstance3D.new()
+	decal.name = "KeyGlow"
+	decal.mesh = q
+	decal.material_override = dm
+	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	decal.position = Vector3(pos.x, 0.02, pos.z)
+	(b.root as Node3D).add_child(decal)
+	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": 0.22 if Quality.level != Quality.LOW else 0.34}
+
+
+## Key light by state: steady (reactor breathes), damaged = stuttering and
+## dimmer with a smoke wisp, broken = dead dark with smoke, offline = low.
+static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> void:
+	if not m.has("key"):
+		return
+	var k: Dictionary = m.key
+	var light: OmniLight3D = k.light
+	var p := 1.0
+	if frac <= 0.0:
+		p = 0.0
+	elif not online:
+		p = 0.15
+	elif frac < 0.5:
+		var r := fmod(now * 6.7 + light.get_instance_id() * 0.37, 1.0)
+		p = 0.08 if r < 0.25 else (0.35 if r < 0.4 else 0.6)
+	else:
+		p = 1.0 + float(k.pulse) * sin(now * 1.6)
+	light.light_energy = float(k.energy) * p
+	var c: Color = k.col
+	(k.mat as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, float(k.glow_a) * clampf(p, 0.0, 1.3))
+	# Smoke wisp over the hero while damaged or broken.
+	var hurt := frac < 0.5
+	var wisp: Node3D = (m.root as Node3D).get_node_or_null("Wisp")
+	if hurt and wisp == null:
+		wisp = _wisp(frac <= 0.0)
+		wisp.name = "Wisp"
+		wisp.position = Vector3(light.position.x, 0.9, light.position.z)
+		(m.root as Node3D).add_child(wisp)
+	if wisp != null:
+		wisp.visible = hurt
+
+
+## A thin grey smoke thread rising from a hurt machine (thicker when broken).
+static func _wisp(heavy: bool) -> Node3D:
+	var w := CPUParticles3D.new()
+	w.local_coords = true
+	w.amount = 10 if heavy else 6
+	w.lifetime = 2.6
+	w.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	w.emission_sphere_radius = 0.15
+	w.direction = Vector3.UP
+	w.spread = 12.0
+	w.gravity = Vector3(0, 0.35, 0)
+	w.initial_velocity_min = 0.25
+	w.initial_velocity_max = 0.45
+	w.scale_amount_min = 0.35
+	w.scale_amount_max = 0.7 if heavy else 0.5
+	w.mesh = _quad(_soft_mat("smoke_puff", false), 1.0)
+	var wg := Gradient.new()
+	wg.set_color(0, Color(0.5, 0.52, 0.55, 0.0))
+	wg.add_point(0.2, Color(0.5, 0.52, 0.55, 0.32 if heavy else 0.22))
+	wg.set_color(1, Color(0.6, 0.62, 0.66, 0.0))
+	w.color_ramp = wg
+	w.preprocess = 2.0
+	return w
 
 
 # --- Trouble effects ------------------------------------------------------------------
@@ -801,6 +960,9 @@ static func _soft_mat(texname: String, additive: bool) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if additive else BaseMaterial3D.BLEND_MODE_MIX
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	# Without this the particle scale is ignored and every spark drew a
+	# full metre wide (rooms-allin r2: the "powered-up" white bloom).
+	m.billboard_keep_scale = true
 	m.albedo_texture = tex(texname)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
@@ -835,8 +997,9 @@ static func sparks() -> Node3D:
 	p.scale_amount_max = 0.06
 	p.mesh = _quad(_soft_mat("soft_glow", true), 1.0)
 	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(0.4, 0.7, 1.0, 0))
+	# Hot orange-white sparks fading to ember (a failure, not power).
+	g.set_color(0, Color(1.0, 0.85, 0.55, 1))
+	g.set_color(1, Color(1.0, 0.35, 0.1, 0))
 	p.color_ramp = g
 	p.position.y = 0.9
 	root.add_child(p)
@@ -862,7 +1025,7 @@ static func sparks() -> Node3D:
 	root.add_child(w)
 	var light := OmniLight3D.new()
 	light.name = "Flash"
-	light.light_color = Color(0.7, 0.85, 1.0)
+	light.light_color = Color(1.0, 0.6, 0.3)
 	light.omni_range = 1.8
 	light.light_energy = 0.0
 	light.position.y = 1.0
@@ -984,7 +1147,10 @@ static func _wall_unit(b: Dictionary, pos: Vector3, wall: Vector2i) -> void:
 		return
 	var out := Vector3(wall.x, 0, wall.y)
 	if RoomModels.has("cabinet"):
-		_model(b, "cabinet", b.team, b.acc, pos + out * 0.27, atan2(-out.x, -out.z)).set_meta("solid", true)
+		var dress: String = b.get("dress", "cabinet")
+		if not RoomModels.has(dress):
+			dress = "cabinet"
+		_model(b, dress, b.get("paint2", b.team), b.acc, pos + out * 0.27, atan2(-out.x, -out.z)).set_meta("solid", true)
 		return
 	var along_x := wall.y != 0
 	var size := Vector3(1.0, 0.62, 0.46) if along_x else Vector3(0.46, 0.62, 1.0)
@@ -1016,6 +1182,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type)}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
+	_room_mood(b, f)
 	var at := func(sp: Vector2i) -> Vector3:
 		return Vector3((sp.x - (w - 1) * 0.5) * SPOT, 0.0, (sp.y - (h - 1) * 0.5) * SPOT)
 	var is_x := func(sp: Vector2i) -> bool:
@@ -1129,6 +1296,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			var sub := Node3D.new()
 			sub.position = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
 			b.root.add_child(sub)
+			b["hero_pos"] = sub.position
 			var b2 := b.duplicate()
 			b2.root = sub
 			b2.erase("seat")
@@ -1155,6 +1323,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				_wall_unit(b, at.call(c), wall)
 			else:
 				_unit(b, f, type, at.call(c), _face_open(plan, c, at))
+	_key_light(b, f, w, h)
 	# Energy you can see: the reactor's battery rack on a machine spot,
 	# the system's socket on the console beside its station.
 	if power:
@@ -1197,6 +1366,12 @@ static func _cockpit(b: Dictionary, plan: Dictionary, s: Vector2i, sp3: Vector3,
 	if not b.has("seat"):
 		b["seat"] = [sp3 + Vector3(0, 0, 0.05), 0.0]
 		_model(b, "chair", b.team, b.acc, sp3 + Vector3(0, 0, 0.05), 0.0).set_meta("soft", true)
+	if RoomModels.has("viewport") and not (b.root as Node3D).has_node("Viewport"):
+		# The view ahead on the bow wall, between the desks (interior drops
+		# it where a door opens there).
+		var wall_z: float = (at.call(s + Vector2i(0, -1)) as Vector3).z - 0.5
+		var vp := _model(b, "viewport", b.team, b.acc, Vector3(sp3.x, 0, wall_z + 0.05), 0.0)
+		vp.name = "Viewport"
 	return true
 
 

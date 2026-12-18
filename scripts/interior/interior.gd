@@ -1293,6 +1293,14 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
+	# Cockpit forward screen: only where the bow wall is a wall (no door).
+	var vp: Node3D = node.get_node_or_null("Viewport")
+	if vp != null:
+		var t0: Vector3i = ship.cells[i]
+		vp.visible = not walkable(ship, t0 + Vector3i(0, 0, -1)) or not connected(ship, t0, t0 + Vector3i(0, 0, -1))
+		if not vp.visible:
+			(machine.get("models", []) as Array).erase(vp)
+			vp.queue_free()
 	node.position = floor_center
 	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
@@ -1494,7 +1502,11 @@ func _process(_delta: float) -> void:
 				var main: int = layout[t][0]
 				n["tint"] = Color(1.0, 0.96, 0.9) if is_structure(ship.types[main]) else Color(1.0, 0.96, 0.9).lerp(RoomArt.accent(ship.types[main]), 0.06)
 			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
-			light.light_energy = (0.9 + flash) * (1.0 - 0.85 * dk) * breathe
+			# Rooms: a dimmer work lamp, the hero's key light does the rest
+			# (pools of light, darker corners; vision r1).
+			if not n.has("lamp"):
+				n["lamp"] = 0.9 if is_structure(ship.types[layout[t][0]]) else 0.55
+			light.light_energy = (float(n.lamp) + flash) * (1.0 - 0.85 * dk) * breathe
 	_update_hazard_fx(now)
 	_update_plan(now)
 	_fade_badges()

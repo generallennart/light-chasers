@@ -140,8 +140,6 @@ def cabinet(b, p, g, s, k):
     box(b, (0.96, 0.04, 0.40), (0, 0.85, -0.02), M)                                     # top
     for x in (-0.38, -0.30):
         box(g, (0.04, 0.02, 0.012), (x, 0.73, 0.247), 1.0)                              # status lamps
-    for x in (-0.3, 0.1, 0.32):                                                        # pipes up the wall
-        cyl(b, 0.03, 0.03, 0.6, (x, 1.12, -0.19), "y", 6, SEAM)
 
 
 def terminal(b, p, g, s, k):
@@ -160,20 +158,28 @@ def terminal(b, p, g, s, k):
 
 def medbed(b, p, g, s, k):
     """Medbay bed along X (2 spots long), back to the wall (-Z), crew side +Z.
-    A scanner arch rides over it; a head monitor on a post. p = sheet."""
+    A solid scanner arch glows over it; a lit rim runs round the mattress;
+    a curtain rail on posts; a head monitor. p = sheet."""
     box(k, (1.70, 0.12, 0.66), (0, 0.06, -0.02), 1.0)                                  # kick
     box(b, (1.84, 0.34, 0.80), (0, 0.29, 0), M, bevel=0.02, inset=0.03)                # base
+    box(g, (1.76, 0.025, 0.025), (0, 0.47, 0.405), 1.0)                                # lit rim, crew side
     box(b, (1.80, 0.06, 0.76), (0, 0.49, 0), SEAM, bevel=0.01)                         # frame
     box(p, (1.66, 0.10, 0.66), (0.04, 0.56, 0), 1.0, bevel=0.03)                       # mattress / sheet
     box(p, (0.30, 0.08, 0.50), (-0.68, 0.64, 0), 0.92, bevel=0.03)                     # pillow
-    box(b, (0.08, 0.36, 0.80), (-0.90, 0.66, 0), M, bevel=0.015)                       # headboard
-    # Scanner arch over the chest, glow strip under it.
-    for z in (-0.40, 0.40):
-        box(b, (0.16, 0.62, 0.08), (0.1, 0.80, z), M, bevel=0.012)
-    box(b, (0.16, 0.08, 0.88), (0.1, 1.12, 0), M, bevel=0.012)
-    box(g, (0.05, 0.02, 0.70), (0.1, 1.075, 0), 1.0)
-    for z in (-0.36, 0.36):
-        box(g, (0.05, 0.40, 0.02), (0.1, 0.84, z * 1.02), 1.0)
+    box(b, (0.10, 0.50, 0.84), (-0.90, 0.72, 0), M, bevel=0.02, inset=0.025)           # headboard
+    box(g, (0.02, 0.06, 0.60), (-0.84, 0.90, 0), 1.0)                                   # headboard lamp
+    # Scanner arch: a solid hoop over the chest, glowing underside.
+    for z in (-0.44, 0.44):
+        box(b, (0.30, 0.70, 0.12), (0.15, 0.82, z), M, bevel=0.02)
+        box(g, (0.20, 0.50, 0.02), (0.15, 0.84, z * 0.86), 1.0)
+    box(b, (0.30, 0.12, 1.00), (0.15, 1.20, 0), M, bevel=0.02)
+    box(g, (0.20, 0.02, 0.78), (0.15, 1.135, 0), 1.0)
+    # Curtain rail on two posts at the foot, a gathered curtain at the head end.
+    for x in (-0.86, 0.86):
+        cyl(b, 0.025, 0.025, 1.5, (x, 0.75, 0.48), "y", 6, SEAM)
+    cyl(b, 0.02, 0.02, 1.72, (0, 1.5, 0.48), "x", 6, SEAM)
+    for i in range(5):
+        box(b, (0.05, 1.0, 0.06), (-0.80 + i * 0.05, 1.0, 0.48 + (0.02 if i % 2 else -0.02)), 0.95)
     # Head monitor on a post against the wall.
     cyl(b, 0.03, 0.03, 0.9, (-0.62, 0.92, -0.36), "y", 6, SEAM)
     u = rx(-0.25)
@@ -181,7 +187,61 @@ def medbed(b, p, g, s, k):
     box(s, (0.36, 0.22, 0.01), tilt((-0.62, 1.32, -0.33), u, (0, 0, 0.03)), 1.0, rot=u)
 
 
-MODELS = {"medbed": medbed, "console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal}
+def coolant(b, p, g, s, k):
+    """Reactor wall dressing: two coolant tanks with glowing level windows,
+    pipes into the wall, a valve wheel. Back to the wall (-Z), 1.0 wide."""
+    box(k, (0.96, 0.06, 0.44), (0, 0.03, -0.01), 1.0)                                  # drip tray
+    for x in (-0.24, 0.24):
+        cyl(b, 0.2, 0.2, 1.05, (x, 0.58, -0.02), "y", 14, M, cap_shade=SEAM)          # tank
+        for y in (0.2, 0.96):
+            torus(b, 0.2, 0.018, (x, y, -0.02), "y", 14, 4, SEAM)                     # bands
+        box(k, (0.09, 0.62, 0.02), (x, 0.58, 0.18), 1.0)                               # window slot
+        box(g, (0.06, 0.56, 0.02), (x, 0.58, 0.185), 1.0)                              # coolant level
+        cyl(b, 0.05, 0.05, 0.3, (x, 1.22, -0.08), "y", 8, SEAM)                        # neck
+        tube(b, 0.05, 0.03, 0.2, (x, 1.36, -0.15), (0, 0, -1), 8, SEAM)                 # into the wall
+    box(p, (0.92, 0.05, 0.03), (0, 0.32, 0.2), 1.0)                                     # hazard band
+    torus(b, 0.1, 0.015, (0, 0.82, 0.12), "z", 10, 4, DARK)                            # valve wheel
+    cyl(b, 0.025, 0.025, 0.12, (0, 0.82, 0.06), "z", 6, DARK)
+    box(b, (0.12, 0.7, 0.1), (0, 0.5, -0.12), DARK)                                    # manifold
+
+
+def medcab(b, p, g, s, k):
+    """Medbay wall dressing: a lit supply fridge, a drip stand and a small
+    readout. Back to the wall (-Z), 1.0 wide."""
+    box(b, (0.62, 1.10, 0.42), (-0.18, 0.55, 0), M, bevel=0.015)                       # fridge
+    box(k, (0.54, 0.92, 0.02), (-0.18, 0.58, -0.17), 1.0)                              # dark back (open front)
+    box(g, (0.50, 0.03, 0.012), (-0.18, 0.15, 0.222), 1.0)                              # lit sill
+    box(g, (0.03, 0.80, 0.012), (-0.43, 0.58, 0.222), 1.0)                              # lit door edge
+    for y in (0.36, 0.62, 0.88):
+        box(b, (0.50, 0.02, 0.30), (-0.18, y, 0.03), SEAM)                             # shelves
+        for i in range(3):
+            cyl(p, 0.04, 0.04, 0.12, (-0.33 + i * 0.15, y + 0.07, 0.06), "y", 8, 1.0)  # vials
+    box(p, (0.62, 0.05, 0.43), (-0.18, 1.12, 0), 1.0)                                  # rose cap band
+    box(k, (0.22, 0.12, 0.012), (-0.18, 1.02, 0.215), 1.0)
+    box(s, (0.19, 0.09, 0.01), (-0.18, 1.02, 0.22), 1.0)                               # readout
+    # Drip stand.
+    cyl(b, 0.16, 0.16, 0.03, (0.3, 0.015, 0.05), "y", 5, DARK)
+    cyl(b, 0.015, 0.015, 1.45, (0.3, 0.74, 0.05), "y", 6, SEAM)
+    box(b, (0.26, 0.015, 0.015), (0.3, 1.42, 0.05), SEAM)
+    for x in (0.2, 0.4):
+        box(p, (0.07, 0.14, 0.04), (x, 1.32, 0.05), 1.0, bevel=0.01)                   # bags
+        cyl(k, 0.006, 0.006, 0.5, (x, 1.0, 0.05), "y", 4, 1.0)                         # lines
+
+
+def viewport(b, p, g, s, k):
+    """Cockpit forward screen on the bow wall: wide, low frame, the view
+    ahead (screen). Back flat on the wall (-Z), 1.7 wide, 0.95..1.45 high."""
+    box(b, (1.74, 0.56, 0.08), (0, 1.18, 0), M, bevel=0.02)
+    box(k, (1.62, 0.46, 0.02), (0, 1.18, 0.045), 1.0)
+    box(s, (1.56, 0.40, 0.01), (0, 1.18, 0.057), 1.0)
+    for x in (-0.82, 0.82):
+        box(b, (0.08, 0.66, 0.12), (x, 1.15, 0.01), DARK, bevel=0.01)
+    box(p, (1.6, 0.025, 0.02), (0, 0.885, 0.04), 1.0)                                  # team strip under it
+    box(g, (0.05, 0.02, 0.02), (0.72, 0.92, 0.05), 1.0)
+
+
+MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
+          "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport}
 
 
 def build(name, fn):

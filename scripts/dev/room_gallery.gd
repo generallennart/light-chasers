@@ -165,7 +165,7 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 	var light := OmniLight3D.new()
 	light.position = pos + Vector3(0, 1.2, 0)
 	light.omni_range = T * 1.6
-	light.light_energy = 0.9
+	light.light_energy = 0.55
 	light.light_color = Color(1.0, 0.95, 0.85)
 	add_child(light)
 	var frac: float = {"ok": 1.0, "damaged": 0.4, "broken": 0.0}.get(state, 1.0)
@@ -175,14 +175,14 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 		var sp := RoomArt.sparks()
 		sp.position = pos + Vector3(0, 0, -T * 0.2)
 		add_child(sp)
-		(sp.get_node("Flash") as OmniLight3D).light_energy = 2.0
+		(sp.get_node("Flash") as OmniLight3D).light_energy = 0.0   # between bursts, the usual frame
 		light.light_color = Color(0.75, 0.85, 1.0)
 	if state == "fire":
 		var fx := ArtFx.room_fire(T, 1.0)
-		fx.position = pos
+		fx.position = pos + Vector3(0, T / 2.0, 0)   # as in game: it expects the cell middle
 		add_child(fx)
 		var sm := ArtFx.room_smoke(T, 0.6)
-		sm.position = pos
+		sm.position = pos + Vector3(0, T / 2.0, 0)
 		add_child(sm)
 	if state == "breach":
 		var bx := RoomArt.breach(T)

@@ -9,6 +9,7 @@ const DIR := "res://assets/models/rooms/"
 const SCREEN := preload("res://assets/shaders/room_screen.gdshader")
 const CORE := preload("res://assets/shaders/room_core.gdshader")
 const SCREEN_COL := Color(0.35, 0.68, 0.86)
+const GLOW_LEVEL := 1.5
 
 static var _meshes: Dictionary = {}   # name -> {suffix: Mesh}
 static var _body: StandardMaterial3D
@@ -51,7 +52,7 @@ static func _paint_mat(col: Color) -> StandardMaterial3D:
 
 ## A model: paint = team colour (consoles, chairs) or room accent; accent =
 ## glow colour; core = the reactor's glow uses the animated core shader.
-static func make(name: String, paint: Color, accent: Color) -> Node3D:
+static func make(name: String, paint: Color, accent: Color, screen := SCREEN_COL) -> Node3D:
 	var d := _load(name)
 	if _body == null:
 		_body = Art.body_material(Color(0.6, 0.62, 0.66))
@@ -87,11 +88,15 @@ static func make(name: String, paint: Color, accent: Color) -> Node3D:
 					mi.material_override = cm
 					screens.append(cm)
 				else:
-					mi.material_override = CrewArt.glow_mat(accent, 1.2)
+					# Own lamp material: it goes dark when the part breaks.
+					var gm := CrewArt.glow_mat(accent, GLOW_LEVEL)
+					gm.set_meta("lamp", true)
+					mi.material_override = gm
+					screens.append(gm)
 			"__s":
 				var sm := ShaderMaterial.new()
 				sm.shader = SCREEN
-				sm.set_shader_parameter("color", SCREEN_COL)
+				sm.set_shader_parameter("color", screen)
 				_seed += 1.37
 				sm.set_shader_parameter("seed", fmod(_seed, 17.0))
 				mi.material_override = sm
@@ -152,4 +157,7 @@ static func _solid(name: String, d: Dictionary, paint: Color) -> Mesh:
 ## Screens and cores: 1 on, 0 dark (broken / no power), in between dim.
 static func set_power(node: Node, p: float) -> void:
 	for m in node.get_meta("screens", []):
-		(m as ShaderMaterial).set_shader_parameter("power", p)
+		if (m as ShaderMaterial).has_meta("lamp"):
+			(m as ShaderMaterial).set_shader_parameter("level", GLOW_LEVEL * (0.08 + 0.92 * p))
+		else:
+			(m as ShaderMaterial).set_shader_parameter("power", p)
