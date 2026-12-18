@@ -54,6 +54,7 @@ var controller: Node
 var _ship: Node
 var _sys: Array = []      # [{key, name, icon, parts, pips, state, by, you, fires, breaches, lines}]
 var _bots: Array = []     # bots at seats (compact chips, or one BOTS n chip)
+const JOB_WORD := {"breach": "SEALING", "repair": "REPAIRING", "fix": "REPAIRING", "fire": "FIRE"}
 var _crew: Array = []     # [{peer, name, you, hp, where, tile, job, kind, bot, foe, seat}]
 var _rects: Array = []    # [[Rect2 (unscaled), "sys"|"crew", index]]
 var _hover_kind := ""
@@ -1038,12 +1039,14 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0)
 	if e.job != "" and e.seat == "":
-		low = "%s · %s" % [where, e.job.to_lower()]
+		# R jobs say one short word (vision: nothing cut at 1280x720).
+		var word: String = JOB_WORD.get(e.kind, e.job.to_lower())
+		low = "%s · %s" % [where, word]
 		# Never an ellipsis ("COCKPIT · carryin…"): when both do not fit,
 		# your own chip keeps the job (the top line says where you are),
 		# a crewmate's keeps the place (pointing gives the rest).
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
-			low = e.job.to_lower() if e.you else where
+			low = word if e.you else where
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
 	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
 

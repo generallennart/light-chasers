@@ -1,0 +1,194 @@
+extends "res://scripts/tutorial/act_fight.gd"
+## TRAINING: GUNNERY (G 2026-12-18, aspect list with vision).
+## You sit at the cannon turret of a Ranger (the Gleaner has no gunner
+## station); nobody flies, so the ship holds still. A practice drone: aim
+## with the mouse, fire, then it starts to move: T locks it and shows where
+## to lead, hold RMB to zoom, Z swaps gun view and target window, and when it
+## goes behind the hull or out of the turret's arc the sight says so.
+## About three minutes.
+
+const SHIP := "Ranger"
+const SEAT := "gun1"
+const DRONE := {
+	"name": "Practice drone", "category": "Pirates", "size": "S",
+	"note": "Training: a target with no guns and no engines.",
+	"layers": {0: [
+		"# h H h # ",
+		"# h * h # ",
+		"# h h h # ",
+	]},
+}
+const DRONE_DIST := 160.0
+const DRONE_SPEED := 14.0   # m/s sideways once it moves (the drill moves it)
+
+var _moving := false
+var _drift := Vector3.ZERO
+var _z0 := false
+
+
+## Your own Ranger by the Exchange, you at its cannon (gun1). The Gleaner
+## from Flight School's acts is parked out of the way.
+func setup_host() -> void:
+	var old := my_ship()
+	if old == null:
+		return
+	# 150 m ahead of the Gleaner: the drone goes further ahead, so the
+	# parked Gleaner never sits in the line of fire.
+	var p: Vector3 = old.global_position + Vector3(0, 0, -150).rotated(Vector3.UP, old.rotation.y)
+	var yaw: float = old.rotation.y
+	var s := spawn("me", old.team, SHIP, tut.world(Vector3.ZERO), yaw, true)
+	if s == null:
+		return
+	place(s, p)
+	s.velocity = Vector3.ZERO
+	arena.request_seat(s.ship_id, SEAT)
+
+
+func before_simulate(s: Node) -> void:
+	super.before_simulate(s)
+	var d := ship_of("drone")
+	if s == d and _moving and d != null:
+		# Slides side to side across the cannon's front so leading matters.
+		var t := Time.get_ticks_msec() / 1000.0
+		d.velocity = _drift * DRONE_SPEED * signf(sin(t * 0.35))
+	elif s == my_ship():
+		s.velocity = s.velocity.move_toward(Vector3.ZERO, 2.0)   # nobody flies: hold still
+
+
+func _turret() -> Vector3:
+	var s := my_ship()
+	var i := first_part(s, "cannon") if s else -1
+	var p = part_world(s, i) if i >= 0 else null
+	return p if p != null else (s.global_position if s else Vector3.ZERO)
+
+
+func _aim() -> Vector3:
+	var s := my_ship()
+	if s == null:
+		return Vector3.FORWARD
+	var inp: Dictionary = s.inputs.get(SEAT, {})
+	return inp.get("aim", -s.global_basis.z)
+
+
+func _on_drone() -> float:
+	var d := ship_of("drone")
+	if d == null:
+		return PI
+	return _aim().angle_to(d.global_position - _turret())
+
+
+func _target_locked() -> bool:
+	var d := ship_of("drone")
+	var s := my_ship()
+	return d != null and s != null and int(s.target_id) == d.ship_id
+
+
+## The drone where you can see it: ahead of the Ranger, a little up, so the
+## turret on top has a clear line.
+func _spawn_drone() -> void:
+	var s := my_ship()
+	var f: Vector3 = -s.global_basis.z
+	f.y = 0.0
+	var p: Vector3 = s.global_position + f.normalized() * DRONE_DIST + Vector3.UP * 25.0
+	var d := _spawn_pirate("drone", DRONE, p, _face_me(p), 1.0)
+	if d:
+		d.set_meta("tutorial_safe", true)
+	_drift = f.normalized().cross(Vector3.UP).normalized()
+
+
+func _start_moving() -> void:
+	var d := ship_of("drone")
+	if d:
+		d.remove_meta("tutorial_safe")
+		for i in d.types.size():   # whole again: the moving part is the practice
+			if d.max_hp[i] > 0.0:
+				d.set_module_hp.rpc(i, d.max_hp[i])
+	_moving = true
+
+
+## Autoplay: turn the gun onto `p` (the cursor when it aims, else the
+## gun's view angles, as mouse motion sets them).
+func _aim_at(p: Vector3) -> void:
+	var c := ctl()
+	var s := my_ship()
+	if c == null or s == null:
+		return
+	if c._cursor_aims():
+		# No mouse capture (a free cursor, or xvfb in tests): the gun aims
+		# where the cursor points, so put the cursor on the target.
+		var cam := get_viewport().get_camera_3d()
+		if cam and not cam.is_position_behind(p):
+			get_viewport().warp_mouse(cam.unproject_position(p))
+		return
+	var local_d: Vector3 = (s.global_basis.inverse() * (p - _turret())).normalized()
+	var yaw := atan2(-local_d.x, -local_d.z)
+	var pitch := asin(clampf(local_d.y, -1.0, 1.0))
+	# Synthetic mouse motion stacks up between frames under a slow test
+	# display and overshoots; the test turns the gun the way the mouse would.
+	c._aim_yaw = yaw
+	c._aim_pitch = pitch
+
+
+func _lead_point() -> Vector3:
+	var d := ship_of("drone")
+	if d == null:
+		return Vector3.ZERO
+	var t: float = _turret().distance_to(d.global_position) / 300.0   # rough shell flight time
+	return d.global_position + d.velocity * t
+
+
+func _fire_until(cond: Callable, aim: Callable, limit: float) -> void:
+	button(MOUSE_BUTTON_LEFT, true)
+	var v0: int = ctl()._volley
+	await until(func(): _aim_at(aim.call()); return cond.call() or ctl()._volley > v0, 4.0)
+	if not cond.call() and ctl()._volley == v0:
+		ctl()._autofire[SEAT] = true   # xvfb may never capture the mouse
+	await until(func(): _aim_at(aim.call()); return cond.call(), limit)
+	ctl()._autofire.erase(SEAT)
+	button(MOUSE_BUTTON_LEFT, false)
+
+
+func steps() -> Array:
+	return [
+		{"id": "intro", "card": true, "title": "GUNNERY",
+			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
+		{"id": "aim", "sheet": 0.2, "text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
+			"enter": _spawn_drone,
+			"check": func(): return _on_drone() < 0.06,
+			"marker": func(): return _mark("drone"), "label": "DRONE",
+			"hint": "The dashed edge is how far the turret can turn.",
+			"solve": func(): await until(func(): _aim_at(ship_of("drone").global_position); return _on_drone() < 0.03, 20.0)},
+		{"id": "fire", "sheet": 1.5, "text": "Click {LMB} to fire. Hit the drone.",
+			"check": func(): return _health("drone") < 0.97,
+			"marker": func(): return _mark("drone"), "label": "DRONE",
+			"hint": "The bar at the bottom fills while the gun charges: it fires when full.",
+			"solve": func(): await _fire_until(func(): return _health("drone") < 0.97, func(): return ship_of("drone").global_position, 20.0)},
+		{"id": "lock", "sheet": 0.2, "text": "Now it moves. {T} locks the nearest enemy and marks where to lead; {T} again picks the next one.",
+			"enter": func(): _start_moving(); my_ship().target_id = 0,
+			"check": _target_locked,
+			"marker": func(): return _mark("drone"), "label": "DRONE",
+			"hint": "Shells take time to fly: aim at the lead mark, not the ship.",
+			"solve": func():
+				for _k in 6:
+					await tap(KEY_T)
+					if await until(_target_locked, 2.0):
+						break},
+		{"id": "zoom", "sheet": 0.8, "text": "Hold {RMB} to zoom in.",
+			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
+			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
+		{"id": "view", "sheet": 0.2, "text": "{Z} swaps the gun view and the target window. Try it.",
+			"enter": func(): _z0 = Clarity.gun_pov,
+			"check": func(): return Clarity.gun_pov != _z0,
+			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
+			"solve": func(): await tap(KEY_Z)},
+		{"id": "kill", "sheet": 2.0, "text": "Lead it and break the drone.",
+			"check": func(): return _dead("drone"),
+			"progress": func(): return 1.0 - _health("drone"),
+			"marker": func(): return _mark("drone"), "label": "DRONE",
+			"hint": "Put the crosshair on the lead mark ahead of the drone and hold {LMB}.",
+			"solve": func():
+				if Clarity.gun_pov != _z0:
+					await tap(KEY_Z)   # back to the view you started in
+				await _fire_until(func(): return _dead("drone"), _lead_point, 80.0),
+			"limit": 100.0},
+	]

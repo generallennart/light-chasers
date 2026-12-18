@@ -100,7 +100,7 @@ func steps() -> Array:
 			"marker": _station_pos, "label": "EXCHANGE",
 			"hint": "Get within 250 m of the station. Merchants buy and sell; contracts pay extra.",
 			"solve": _solve_fly, "limit": 90.0},
-		{"id": "open", "text": "Contract paid: %d Scrip for your team! Press {Y} to trade." % int(tut.lessons[1].REWARD),
+		{"id": "open", "sheet": 0.5, "text": "Contract paid: %d Scrip for your team! Press {Y} to trade." % int(tut.lessons[1].REWARD),
 			"check": _panel_open, "dodge": _panel_rect,
 			"solve": func(): await tap(KEY_Y)},
 		{"id": "sell", "text": "Each storage room holds one kind of goods. Make room: **Sell all** your leftover Ferrite ore.",
@@ -108,7 +108,7 @@ func steps() -> Array:
 			"dodge": _panel_rect,
 			"hint": "Press Sell all on the Ferrite ore row.",
 			"solve": func(): _press(Items.label(ORE), "Sell"); await wait(1.0)},
-		{"id": "trade", "text": "Rebuilding your **laser** needs %d Volatiles. **Buy** them on the Volatiles row." % int(needed(NEED)),
+		{"id": "trade", "sheet": 0.8, "text": ("Rebuilding your **laser** needs %d Volatiles. **Buy** them on the Volatiles row." if tut.course.is_empty() else "Volatiles are cheap here: **buy** %d on the Volatiles row.") % int(needed(NEED)),
 			"dodge": _panel_rect,
 			"check": func(): return have(NEED) >= needed(NEED),
 			"progress": func(): return have(NEED) / maxf(needed(NEED), 1.0),
@@ -153,7 +153,9 @@ func _solve_fly() -> void:
 		key(Keybinds.key("cruise"), _nose_off() < 0.25)
 		return _near_station(maxf(650.0, my_ship().velocity.length() * 4.0)), 90.0)
 	key(Keybinds.key("cruise"), false)
-	await until(func(): aim_step(_station_pos()); return _near_station(290.0), 90.0)
+	# Fly in until docked (260 m): letting go at 290 m and coasting in stalls
+	# when the ship has already bled its speed off.
+	await until(func(): aim_step(_station_pos()); return _docked() or _near_station(200.0), 90.0)
 	key(KEY_W, false)
 	await until(_docked, 15.0)
 

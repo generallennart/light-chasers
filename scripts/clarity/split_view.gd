@@ -483,7 +483,10 @@ func _place_cameras(delta: float, seat: String) -> void:
 				crowded = true
 				break
 		_cams[i].near = maxf(0.05, cd - s.radius * (1.15 if crowded else 1.6))
-		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else Clarity.far()
+		# The window is a panel: only what is near the target is drawn, on
+		# a dark ground (no star, world or bright cloud behind it).
+		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else minf(Clarity.far(), cd + maxf(s.radius * 6.0, 300.0))
+		_cams[i].environment = Clarity.panel_env(get_viewport().world_3d)
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
@@ -832,12 +835,45 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 
 ## A ship's name over its bracket; under it when something else is drawn
 ## there (HUD panel, tutorial marker); left out if both places are taken.
+## Ship names placed this frame (reset in _simple_marks): plates never pile up.
+var _names_placed: Array[Rect2] = []
+var _names_frame := -1
+
+
+## An unlocked ship's name: on a near-black plate cut to the text
+## (vision r11: edge-only names were weak over a star or bright nebula; the
+## locked TARGET plate stays darker so it still stands out). Free place:
+## above, below, right, left of the bracket; never over the HUD, a mark or
+## another ship's name.
 func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int) -> void:
+	if Engine.get_process_frames() != _names_frame:
+		_names_frame = Engine.get_process_frames()
+		_names_placed.clear()
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	for at in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18)]:
-		if not Clarity.under_hud(Rect2(at - Vector2(0, size), Vector2(w, size + 4))):
-			_label(font, at, text, col, size)
-			return
+	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
+		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
+	for at in tries:
+		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
+		if Clarity.under_hud(plate) or not Rect2(Vector2.ZERO, get_viewport_rect().size).encloses(plate):
+			continue
+		var clash := false
+		for c: Rect2 in Clarity.card_windows:
+			if c.intersects(plate):
+				clash = true
+		for q in _names_placed:
+			if q.intersects(plate):
+				clash = true
+				break
+		if clash:
+			continue
+		_names_placed.append(plate)
+		# Near-black at 0.86: on dark sky it melts into the sky (no clutter),
+		# on a bright star or nebula it is the dark ground the red name needs
+		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
+		# white, its heavier bracket and the word TARGET, not plate strength.
+		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+		_label(font, at, text, col, size)
+		return
 
 
 ## A part label that is skipped when it would overlap one already drawn.
@@ -965,6 +1001,8 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 
 
 func _simple_marks(font: Font) -> void:
+	_names_frame = Engine.get_process_frames()
+	_names_placed.clear()
 	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters: Dictionary = controller._fx.shooters
@@ -1027,6 +1065,9 @@ func _simple_marks(font: Font) -> void:
 						for b: Rect2 in Clarity.hud_blocks:
 							if b.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
 								lp.x = b.end.x + 8.0
+				# On a dark plate: an edge alone is weak over a bright sky.
+				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
+				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 				_label(font, lp, tt, TARGET_COL, 20)
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 			elif s.team != mine.team:
@@ -1061,7 +1102,7 @@ func _simple_card(font: Font) -> void:
 	var s: Node = cards[0]
 	var hr := _rects[1]
 	var locked: bool = mine.target_id == s.ship_id
-	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.0, 0.0, 0.0, 0.6))
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))   # title strip: red name on dark, not grey (vision r11b)
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
 	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]

@@ -190,12 +190,39 @@ func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 		add_child(bx)
 		floor_m.emission_enabled = true
 		floor_m.emission = Color(0.15, 0.3, 1.0) * 0.5
+	# Dev (rooms-alive r2): --stand=reach|seal|spray [--pose-t=S]: a crewmate
+	# at work on foot in front of the room's machine (R held).
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--stand="):
+			var sp2 := a.trim_prefix("--stand=")
+			var pt2 := 0.0
+			for b in OS.get_cmdline_user_args():
+				if b.begins_with("--pose-t="):
+					pt2 = float(b.trim_prefix("--pose-t="))
+			var sf := RoomArt.crew_figure(0)
+			sf.position = pos + Vector3(T * 0.05, 0.0, T * 0.34)
+			add_child(sf)
+			var prop: Node3D = CrewProps.make_stack("extinguisher" if sp2 == "spray" else "repair_tool", 1)
+			RoomArt.crew_hold(sf, prop, "carry" if sp2 == "spray" else "hand_r")
+			RoomArt.crew_pose(sf, sp2, 0.0, pt2)
 	if m.has("seat") and state == "ok" and not "--empty" in OS.get_cmdline_user_args():
 		var fig := RoomArt.crew_figure(0)
 		fig.position = pos + m.seat[0] + Vector3(0, 0.58, 0)
 		fig.rotation.y = m.seat[1]
 		add_child(fig)
 		RoomArt.crew_pose(fig, "sit", 0.0, 0.0)
+		# Dev (rooms-alive): --pose=sit_work|flinch [--pose-t=S] [--hit-t=S since the hit]
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--pose="):
+				var pz := a.trim_prefix("--pose=")
+				var pt := 0.0
+				var hit := 0.1 if pz == "flinch" else -1.0
+				for b in OS.get_cmdline_user_args():
+					if b.begins_with("--pose-t="):
+						pt = float(b.trim_prefix("--pose-t="))
+					if b.begins_with("--hit-t="):
+						hit = float(b.trim_prefix("--hit-t="))
+				RoomArt.crew_pose(fig, "sit_work", 0.0, pt, hit)
 	if look:
 		return
 	var lab := Label3D.new()
