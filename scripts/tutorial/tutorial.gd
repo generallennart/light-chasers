@@ -29,6 +29,10 @@ const ACTS := [
 ## skip_to_here sets the world up: your Gleaner, seated, laser built), then
 ## its own drill acts. Net.settings.tutorial = 1 + course index (0 = Flight
 ## School). Aspects agreed with vision 2026-12-18.
+## The one respawn sentence every lesson uses (vision: it changes when the
+## respawn stations / medbay are built; keep it only here).
+const RESPAWN_LINE := "Shot down? You come back at your base or a ship."
+
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
 		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire and boost.",
@@ -143,7 +147,7 @@ const COURSES := [
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
 				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off.", "vault"],
-				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. Shot down? You come back at your base or a ship."],
+				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
 			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
