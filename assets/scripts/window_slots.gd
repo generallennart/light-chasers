@@ -112,7 +112,9 @@ static func _quad(st: SurfaceTool, c: Vector3, hu: Vector3, hv: Vector3, n: Vect
 	# wind so the face looks along n
 	var flip := (hu.cross(hv)).dot(n) < 0.0
 	var order := [0, 2, 1, 0, 3, 2] if not flip else [0, 1, 2, 0, 2, 3]
+	var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
 	for k in order:
 		st.set_normal(n)
 		st.set_color(col)
+		st.set_uv(uvs[k])
 		st.add_vertex(p[k])
