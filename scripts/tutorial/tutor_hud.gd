@@ -466,8 +466,8 @@ func _process(delta: float) -> void:
 	_why.position = (vp - _why.size) * 0.5 - Vector2(0, 60)
 	_menu.reset_size()
 	_menu.position = (vp - _menu.size) * 0.5
-	if _done_panel.visible or _menu.visible:
-		Clarity.dialog_up()   # key rows and prompts step aside
+	if _done_panel.visible or _menu.visible or _why.visible:
+		Clarity.dialog_up()   # key rows and prompts step aside (every centre card with Continue)
 	_done_panel.reset_size()
 	_done_panel.position = (vp - _done_panel.size) * 0.5
 	_ring.queue_redraw()

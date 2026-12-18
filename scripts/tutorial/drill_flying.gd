@@ -107,6 +107,14 @@ func _open_drone() -> void:
 	_aim_at_part("drone", "reactor")
 
 
+## The boost picture: the flare on your ship and the SHIFT line that names it.
+func _boost_focus() -> Array:
+	var out: Array = [[Clarity.own_ship_rect, -1.0]]
+	if Clarity.travel_row_on() and Clarity.travel_row_rect.size.x > 0.0:
+		out.append(Clarity.travel_row_rect)
+	return out
+
+
 ## The circle round the drone you fly with A/D, for the sheet picture:
 ## from your ship onward in the way you are moving, about 3/4 of a turn.
 func _orbit_path() -> Array:
@@ -176,7 +184,7 @@ func steps() -> Array:
 			"hint": "Hold A or D. Shields and guns often face one way: their back is the weak side.",
 			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("drone") > 100.0, 40.0); key(KEY_D, false),
 			"limit": 50.0},
-		{"id": "boost", "sheet": 0.8, "sheet_focus": func(): return [Clarity.own_ship_rect], "text": "In a fight {CRUISE} boosts: hold it for a burst of speed.",
+		{"id": "boost", "sheet": 0.8, "sheet_focus": _boost_focus, "text": "In a fight {CRUISE} boosts: hold it for a burst of speed.",
 			"check": _boosting,
 			"hint": "Boost dodges and closes in fast, but burns thruster power. Outside a fight the same key cruises.",
 			"solve": func(): key(Keybinds.key("cruise"), true); await until(_boosting, 8.0); await wait(1.0); key(Keybinds.key("cruise"), false)},
