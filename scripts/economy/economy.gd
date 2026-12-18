@@ -13,6 +13,7 @@ extends Node
 ##   on_ship_destroyed(ship)  wreck instead of the free 20 s rebuild
 ##   Guns' ammo lives in Supply (weapons); docks refill it, paid per round
 ##   allow_rebuild(ship, i)   rebuilding a destroyed or ghost part costs its recipe
+##   can_rebuild(ship, i)     same check without paying (for LOST labels)
 ##   on_mined(ship, kind, index, value)   the mining laser (or any later tool)
 
 const ShipScript := preload("res://scripts/combat/combat_ship.gd")
@@ -565,6 +566,22 @@ func allow_rebuild(s: Node, i: int) -> bool:
 	if paid:
 		_rebuild_paid[key] = true
 	return paid
+
+
+## Read-only twin of allow_rebuild for labels ("LOST: not enough parts to
+## rebuild"): true when the part is already paid for or the ship (or, docked,
+## its team's base) holds the recipe. Pays nothing; safe on every peer.
+func can_rebuild(s: Node, i: int) -> bool:
+	if i < 0 or i >= s.types.size():
+		return false
+	if _rebuild_paid.has(Vector2i(s.ship_id, i)):
+		return true
+	var cost := EconDefs.part_cost(s.types[i])
+	if is_base(s):
+		return team_can_pay(s.team, cost)
+	if can_pay(hold(s.ship_id).ref, cost):
+		return true
+	return docked_base(s) != null and team_can_pay(s.team, cost)
 
 
 func _clear_paid() -> void:

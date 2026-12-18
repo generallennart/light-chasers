@@ -2090,6 +2090,7 @@ func _process(delta: float) -> void:
 	_update_plan(now)
 	_fade_badges()
 	_update_doors()
+	_update_vents(_clock)   # game clock: the rush lasts game seconds (clips run slower than real time)
 	_update_near_labels()
 	for i in _machines.size():
 		var m = _machines[i]
@@ -3287,6 +3288,261 @@ static func window_version(s: Node) -> int:
 		s.set_meta("win_key", key)
 		s.set_meta("win_ver", int(s.get_meta("win_ver", 0)) + 1)
 	return int(s.get_meta("win_ver", 0))
+
+
+# --- Hatches and venting you can read (lift 3) --------------------------------------
+# The hatch itself tells its state (vision r1: no meter, no new symbol). The
+# wall door is hard to see from the crew camera above, so a flat hatch PLATE
+# lies just inside the striped strip and mirrors it by SHAPE, in grey too:
+# CLOSED = a solid slab with a pale edge, strip calm; CYCLING (own crew through
+# the airlock, HATCH_CYCLE s) = the slab slides aside and back while a pale
+# bar sweeps the strip (floor shows under it, never space); OPEN TO SPACE = no
+# slab, a dark cut-out with stars through it, and the room's air streams into
+# the opening for the first VENT_RUSH s. A new breach pulls the room's air
+# into the hole the same way, then stops. Streaks are pale and cold, thin and
+# fast: never smoke or fire. Nothing blinks.
+const HATCH_CYCLE := 3.0
+const VENT_RUSH := 4.0
+const VENT_MIN_AIR := 5.0
+const PLATE_W := 1.2      # m along the doorway
+const PLATE_D := 0.5      # m into the room
+const PLATE_Y := 0.08     # m above the deck (floor plates sit under ~0.05)
+const PLATE_SLIDE := 0.6  # m the slab slides aside at the middle of a cycle (half its length)
+const PLATE_COL := Color(0.46, 0.47, 0.49)
+const PLATE_EDGE := Color(0.86, 0.84, 0.78)
+const PLATE_RIM := Color(0.16, 0.17, 0.19)
+var _hatch_fx := {}     # door key -> {"slab", "space", "sweep", "flow", "cycle_at", ...}
+var _vent_flow := {}    # breach tile -> {"flow", "seen", "had_air"}
+var _cycle_seen := {}   # peer -> last hatch_at value seen
+var _plate_mat: StandardMaterial3D = null
+var _hatch_space_mat: ShaderMaterial = null
+
+
+## Room-side air of a hatch: the tile it belongs to.
+func _hatch_air(k: Vector4i) -> float:
+	return float(ship.air.get(Vector3i(k.x, k.y, k.z), 100.0))
+
+
+func _plate_mats() -> void:
+	if _plate_mat != null:
+		return
+	_plate_mat = StandardMaterial3D.new()
+	_plate_mat.vertex_color_use_as_albedo = true
+	_plate_mat.roughness = 0.55
+	_plate_mat.metallic = 0.35
+	# Bigger, fewer stars than a severed corridor's: the cut-out is small and
+	# must read as "space" from the crew camera.
+	_hatch_space_mat = ShaderMaterial.new()
+	_hatch_space_mat.shader = SPACE_WINDOW
+	_hatch_space_mat.set_shader_parameter("density", 48.0)
+
+
+func _make_hatch_fx(k: Vector4i) -> Dictionary:
+	_plate_mats()
+	var root := _deck(k.y)
+	var n := Vector3(hatch_dir(k))
+	var mid := door_mid(k)
+	var inner := mid - n * (DoorArt.POST_D * 0.5 + 0.02)
+	var g := Node3D.new()
+	g.name = "HatchPlate"
+	g.position = inner - n * (DoorArt.STRIP_D + PLATE_D / 2.0 + 0.04) + Vector3(0, PLATE_Y, 0)
+	g.rotation.y = atan2(-n.x, -n.z)   # local +Z = into the room, X = along the doorway
+	root.add_child(g)
+	# Dark rim (always): the opening's frame, heavy like the hatch posts.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rim := 0.07
+	for e in [[Vector3(PLATE_W + rim * 2.0, 0.05, rim), Vector3(0, 0, -PLATE_D / 2.0 - rim / 2.0)], [Vector3(PLATE_W + rim * 2.0, 0.05, rim), Vector3(0, 0, PLATE_D / 2.0 + rim / 2.0)],
+			[Vector3(rim, 0.05, PLATE_D), Vector3(-PLATE_W / 2.0 - rim / 2.0, 0, 0)], [Vector3(rim, 0.05, PLATE_D), Vector3(PLATE_W / 2.0 + rim / 2.0, 0, 0)]]:
+		_box_into(st, e[0], Transform3D(Basis(), e[1]), PLATE_RIM)
+	var frame := MeshInstance3D.new()
+	frame.mesh = st.commit()
+	frame.material_override = _plate_mat
+	g.add_child(frame)
+	# Space under the opening: an open-topped box, stars at any camera angle.
+	var space := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	bx.size = Vector3(PLATE_W, 0.8, PLATE_D)
+	bx.flip_faces = true
+	space.mesh = bx
+	space.material_override = _hatch_space_mat
+	space.position.y = -0.42
+	space.visible = false
+	g.add_child(space)
+	# The slab: mid-grey, a pale edge all round and a raised bar across it
+	# (the door's own look, so the floor plate reads as the hatch).
+	var st2 := SurfaceTool.new()
+	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_into(st2, Vector3(PLATE_W, 0.04, PLATE_D), Transform3D(), PLATE_EDGE)
+	_box_into(st2, Vector3(PLATE_W - 0.08, 0.02, PLATE_D - 0.08), Transform3D(Basis(), Vector3(0, 0.02, 0)), PLATE_COL)
+	_box_into(st2, Vector3(PLATE_W - 0.24, 0.025, 0.1), Transform3D(Basis(), Vector3(0, 0.035, 0)), PLATE_COL.darkened(0.25))
+	var slab := MeshInstance3D.new()
+	slab.mesh = st2.commit()
+	slab.material_override = _plate_mat
+	g.add_child(slab)
+	# Cycling: a pale bar sweeping across the floor strip, inside.
+	var sweep := MeshInstance3D.new()
+	var sb := BoxMesh.new()
+	sb.size = Vector3(1.3, 0.02, 0.1)
+	sweep.mesh = sb
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = PLATE_EDGE
+	sweep.material_override = fm
+	sweep.visible = false
+	sweep.rotation.y = atan2(-n.x, -n.z)
+	root.add_child(sweep)
+	return {"plate": g, "slab": slab, "space": space, "sweep": sweep, "inner": inner, "n": n, "cycle_at": -100.0, "flow": null, "open_at": -1.0, "air_last": 100.0}
+
+
+## Pale cold streaks pulled from the room toward TARGET (deck-local): the
+## emitter sits at the target, the streaks start over the room's tiles
+## (EMISSION_SHAPE_POINTS) and a radial pull draws them in.
+func _make_flow(target: Vector3, deck: int, from_tiles: Array) -> CPUParticles3D:
+	var p: CPUParticles3D = ArtFx.air_streaks(TILE)
+	p.name = "VentFlow"
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
+	var pts := PackedVector3Array()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi(hash(target))
+	for k in 48:
+		var t: Vector3i = from_tiles[k % from_tiles.size()]
+		var q := tile_center(t) - Vector3(0, BODY_Y, 0) + Vector3(rng.randf_range(-0.42, 0.42), 0, rng.randf_range(-0.42, 0.42)) * TILE
+		if q.distance_to(target) < 0.5:
+			continue
+		pts.append(q - target + Vector3(0, 0.25 + rng.randf() * 0.5, 0))
+	p.emission_points = pts
+	p.mesh = _flow_mesh()
+	p.amount = 40
+	p.lifetime = 0.55   # long enough to reach the opening, then gone: no clump there
+	p.radial_accel_min = -12.0
+	p.radial_accel_max = -8.0
+	p.position = target
+	p.local_coords = true
+	_deck(deck).add_child(p)
+	return p
+
+
+## A vent streak that reads on a pale floor and in grey: a pale core with dark
+## cold edges, drawn mixed (not added), thin and long: wind, never smoke.
+static var _flow_streak: ArrayMesh = null
+static func _flow_mesh() -> ArrayMesh:
+	if _flow_streak != null:
+		return _flow_streak
+	# Texture across the streak: dark cold edge | pale core | dark cold edge.
+	# (Particle colour only fades it; a mesh's own vertex colours are lost.)
+	var img := Image.create(16, 4, false, Image.FORMAT_RGBA8)
+	for x in 16:
+		var u := absf(x - 7.5) / 8.0
+		var c := Color(0.92, 0.96, 1.0, 0.95) if u < 0.4 else (Color(0.1, 0.14, 0.22, 0.75) if u < 0.85 else Color(0.1, 0.14, 0.22, 0.0))
+		for y in 4:
+			img.set_pixel(x, y, c)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	# Two crossed strips, long along the flight (align_y): read from any side.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ax in [Vector3.RIGHT, Vector3.BACK]:
+		var hw: Vector3 = ax * 0.05
+		for e in [[-hw, -0.3, 0.0], [hw, -0.3, 1.0], [hw, 0.3, 1.0], [-hw, -0.3, 0.0], [hw, 0.3, 1.0], [-hw, 0.3, 0.0]]:
+			st.set_color(Color.WHITE)
+			st.set_uv(Vector2(e[2], 0.5))
+			st.add_vertex(e[0] + Vector3(0, e[1], 0))
+	_flow_streak = st.commit()
+	_flow_streak.surface_set_material(0, m)
+	return _flow_streak
+
+
+## Only on a change: setting emitting again each tick can restart the stream.
+static func _set_emit(p: CPUParticles3D, on: bool) -> void:
+	if p.emitting != on:
+		p.emitting = on
+
+
+## The tiles a vent draws from: the target tile and its open neighbours.
+func _vent_tiles(t: Vector3i) -> Array:
+	var out := [t]
+	for d: Vector3i in FLAT:
+		if walkable(ship, t + d) and edge_open(ship, t, t + d):
+			out.append(t + d)
+	return out
+
+
+func _update_vents(now: float, force := false) -> void:
+	if detail < 2 and not force:
+		return
+	# Own crew through an airlock: crew[peer].hatch_at = [ship_id, key, time].
+	var arena := _arena()
+	var cycled := {}
+	if arena and "crew" in arena:
+		for peer in arena.crew:
+			var ha = arena.crew[peer].get("hatch_at")
+			if ha is Array and ha.size() == 3 and int(ha[0]) == ship.ship_id:
+				if _cycle_seen.get(peer) != ha:
+					_cycle_seen[peer] = ha
+					cycled[ha[1]] = true
+	var dev_cycle := "--hatch-cycle" in OS.get_cmdline_user_args()
+	for k: Vector4i in door_edges(ship):
+		if not is_hatch(k) or not walkable(ship, Vector3i(k.x, k.y, k.z)):
+			continue
+		if not _hatch_fx.has(k):
+			_hatch_fx[k] = _make_hatch_fx(k)
+		var fx: Dictionary = _hatch_fx[k]
+		if cycled.has(k) or (dev_cycle and now - float(fx.cycle_at) > HATCH_CYCLE + 1.0):
+			fx.cycle_at = now
+		var open: bool = ship.doors.get(k, DOOR_CLOSED) != DOOR_CLOSED
+		var air := _hatch_air(k)
+		var cyc := now - float(fx.cycle_at)
+		var cycling := cyc >= 0.0 and cyc < HATCH_CYCLE and not open
+		var slab: MeshInstance3D = fx.slab
+		slab.visible = not open
+		(fx.space as MeshInstance3D).visible = open
+		# aside and back: a smooth hump, held a moment at the far end
+		var u := clampf(cyc / HATCH_CYCLE, 0.0, 1.0) if cycling else 0.0
+		slab.position.x = -PLATE_SLIDE * clampf(sin(u * PI) * 1.25, 0.0, 1.0)
+		var sweep: MeshInstance3D = fx.sweep
+		sweep.visible = cycling
+		if cycling:
+			var n: Vector3 = fx.n
+			sweep.position = (fx.inner as Vector3) - n * (0.05 + DoorArt.STRIP_D * fmod(cyc, 1.0)) + Vector3(0, PLATE_Y, 0)
+		# The room's air rushes out for the first seconds after the hatch opens
+		# (if there was air to lose), then stops: the room is empty.
+		if open and float(fx.get("open_at", -1.0)) < 0.0:
+			fx.open_at = now if float(fx.get("air_last", 100.0)) > VENT_MIN_AIR else 1.0e9
+		elif not open:
+			fx.open_at = -1.0
+		fx.air_last = air
+		var venting := open and now - float(fx.open_at) < VENT_RUSH and now >= float(fx.open_at)
+		if venting and fx.flow == null:
+			var tt := Vector3i(k.x, k.y, k.z)
+			fx.flow = _make_flow(door_mid(k) - (fx.n as Vector3) * 0.3, k.y, _vent_tiles(tt))
+		if fx.flow != null:
+			_set_emit(fx.flow, venting)
+	# Breaches: the room's air rushes into a new hole, then stops.
+	for t in ship.breaches:
+		if not _vent_flow.has(t):
+			var target := tile_center(t) - Vector3(0, BODY_Y, 0) + Vector3(TILE * 0.08, 0.1, TILE * 0.05)
+			_vent_flow[t] = {"flow": _make_flow(target, t.y, _vent_tiles(t)), "seen": now,
+					"had_air": float(ship.air.get(t, 100.0)) > VENT_MIN_AIR}
+		var vf: Dictionary = _vent_flow[t]
+		var rush: bool = vf.had_air and now - float(vf.seen) < VENT_RUSH
+		_set_emit(vf.flow, rush)
+		# the hole's own streaks stop too once there is no air left to pull
+		if _breach_fx.has(t):
+			var own_streaks := (_breach_fx[t] as Node3D).get_node_or_null("AirStreaks") as CPUParticles3D
+			if own_streaks:
+				_set_emit(own_streaks, float(ship.air.get(t, 100.0)) > VENT_MIN_AIR)
+	for t in _vent_flow.keys():
+		if not ship.breaches.has(t):
+			var f = _vent_flow[t].flow
+			if is_instance_valid(f):
+				f.queue_free()
+			_vent_flow.erase(t)
 
 
 ## Each doorway: wall stubs either side and a DoorArt door in the middle.
