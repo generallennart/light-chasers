@@ -786,7 +786,7 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 		if frac <= 0.0:
 			p = 0.0
 		elif not online:
-			p = 0.15
+			p = 0.04   # rooms-alive: no power = screens on standby, near dark
 		elif frac < 0.5:
 			# Damaged: screens show static and drop out now and then.
 			p = 0.05 if fmod(now * 3.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.18 else 0.5
