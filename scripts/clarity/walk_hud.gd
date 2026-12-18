@@ -125,11 +125,23 @@ func _draw() -> void:
 		# names it); a title is never cut by a panel.
 		title = title.substr(0, title.length() - room.length() - 5)
 		tw = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
 	var hw := _font.get_string_size("F1 help", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var help_here := x + tw + 16.0 + hw <= limit
 	# The ship bar's top line carries the F1 cap: said once.
 	var bar_up: bool = Clarity.bar_h > 0.0
+	# One dark plate behind the title and the two bars, cut to them (vision:
+	# over a lit room the bare letters were hard to read; same plate as the
+	# ship bar).
+	var stack0 := x + 190.0 + 168.0 > limit
+	var pw := maxf(tw + ((16.0 + hw) if help_here and not bar_up else 0.0), 168.0 if stack0 else 358.0)
+	if not help_here and not bar_up:
+		var hx0 := x + 182.0 if stack0 else x + 190.0 + 176.0
+		if hx0 + hw <= limit:
+			pw = maxf(pw, hx0 + hw - x)
+	var plate := Rect2(x - 8.0, y - 4.0, pw + 16.0, 26.0 + (40.0 if stack0 else 20.0) + 8.0)
+	draw_style_box(_plate_box(), plate)
+	Clarity.add_block(plate)
+	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
 	if help_here and not bar_up:
 		_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))
 	y += 26.0
@@ -411,3 +423,12 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 func _text(p: Vector2, s: String, sz: int, col: Color) -> void:
 	draw_string_outline(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, Color(0, 0, 0, 0.9))
 	draw_string(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+
+var _plate_sb: StyleBoxFlat
+func _plate_box() -> StyleBoxFlat:
+	if _plate_sb == null:
+		_plate_sb = StyleBoxFlat.new()
+		_plate_sb.bg_color = Color(0.02, 0.03, 0.06, 0.82)
+		_plate_sb.set_corner_radius_all(4)
+	return _plate_sb

@@ -281,6 +281,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if Clarity.under_hud(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
+		if locked:
+			# The target's name stands on a dark plate: an edge alone is
+			# weak over a star or a bright cloud (vision).
+			draw_rect(lr.grow_individual(5.0, 2.0, 5.0, 1.0), Color(0.02, 0.03, 0.06, 0.78 * col.a))
 		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
 		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 		break

@@ -1027,6 +1027,8 @@ func _simple_marks(font: Font) -> void:
 						for b: Rect2 in Clarity.hud_blocks:
 							if b.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
 								lp.x = b.end.x + 8.0
+				# On a dark plate: an edge alone is weak over a bright sky.
+				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
 				_label(font, lp, tt, TARGET_COL, 20)
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 			elif s.team != mine.team:
