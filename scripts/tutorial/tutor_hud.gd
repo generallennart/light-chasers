@@ -317,7 +317,7 @@ static func cap_text(k: String) -> String:
 		return CAPS[k]
 	# The game's job keys, wherever they are bound (G: rebindable).
 	var job := {"MAN": "man", "USE": "use", "FIX": "fix", "UP": "ladder_up", "DOWN": "ladder_down", "DOOR": "door",
-		"CRUISE": "cruise", "JUMP": "jump"}
+		"CRUISE": "cruise", "JUMP": "jump", "PEEK": "peek_deck", "PEEK_UP": "peek_up"}
 	if job.has(k):
 		return Keybinds.label(job[k])
 	if k.length() == 1:

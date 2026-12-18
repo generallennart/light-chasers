@@ -90,7 +90,7 @@ func _spawn_drone() -> void:
 	var f: Vector3 = -s.global_basis.z
 	f.y = 0.0
 	var p: Vector3 = s.global_position + f.normalized() * DRONE_DIST + Vector3.UP * 25.0
-	var d := _spawn_pirate("drone", DRONE, p, _face_me(p), 0.5)
+	var d := _spawn_pirate("drone", DRONE, p, _face_me(p), 1.0)
 	if d:
 		d.set_meta("tutorial_safe", true)
 	_drift = f.normalized().cross(Vector3.UP).normalized()
@@ -100,25 +100,33 @@ func _start_moving() -> void:
 	var d := ship_of("drone")
 	if d:
 		d.remove_meta("tutorial_safe")
-		for i in d.types.size():
-			d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.6))
+		for i in d.types.size():   # whole again: the moving part is the practice
+			if d.max_hp[i] > 0.0:
+				d.set_module_hp.rpc(i, d.max_hp[i])
 	_moving = true
 
 
-## Autoplay: turn the gun with real mouse motion until the aim is on `p`.
+## Autoplay: turn the gun onto `p` (the cursor when it aims, else the
+## gun's view angles, as mouse motion sets them).
 func _aim_at(p: Vector3) -> void:
 	var c := ctl()
 	var s := my_ship()
 	if c == null or s == null:
 		return
+	if c._cursor_aims():
+		# No mouse capture (a free cursor, or xvfb in tests): the gun aims
+		# where the cursor points, so put the cursor on the target.
+		var cam := get_viewport().get_camera_3d()
+		if cam and not cam.is_position_behind(p):
+			get_viewport().warp_mouse(cam.unproject_position(p))
+		return
 	var local_d: Vector3 = (s.global_basis.inverse() * (p - _turret())).normalized()
 	var yaw := atan2(-local_d.x, -local_d.z)
 	var pitch := asin(clampf(local_d.y, -1.0, 1.0))
-	var dy := wrapf(yaw - float(c._aim_yaw), -PI, PI)
-	var dp := pitch - float(c._aim_pitch)
-	var e := InputEventMouseMotion.new()
-	e.relative = Vector2(-dy, -dp) / c.AIM_SENS * 0.5
-	Input.parse_input_event(e)
+	# Synthetic mouse motion stacks up between frames under a slow test
+	# display and overshoots; the test turns the gun the way the mouse would.
+	c._aim_yaw = yaw
+	c._aim_pitch = pitch
 
 
 func _lead_point() -> Vector3:
@@ -144,7 +152,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "GUNNERY",
 			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
-		{"id": "aim", "sheet": 1.0, "text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
+		{"id": "aim", "sheet": 0.2, "text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
 			"enter": _spawn_drone,
 			"check": func(): return _on_drone() < 0.06,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
@@ -155,21 +163,25 @@ func steps() -> Array:
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The bar at the bottom fills while the gun charges: it fires when full.",
 			"solve": func(): await _fire_until(func(): return _health("drone") < 0.97, func(): return ship_of("drone").global_position, 20.0)},
-		{"id": "lock", "sheet": 2.5, "text": "Now it moves. {T} locks the nearest enemy and marks where to lead.",
-			"enter": _start_moving,
+		{"id": "lock", "sheet": 0.2, "text": "Now it moves. {T} locks the nearest enemy and marks where to lead; {T} again picks the next one.",
+			"enter": func(): _start_moving(); my_ship().target_id = 0,
 			"check": _target_locked,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "Shells take time to fly: aim at the lead mark, not the ship.",
-			"solve": func(): await tap(KEY_T); await until(_target_locked, 6.0)},
+			"solve": func():
+				for _k in 6:
+					await tap(KEY_T)
+					if await until(_target_locked, 2.0):
+						break},
 		{"id": "zoom", "sheet": 0.8, "text": "Hold {RMB} to zoom in.",
 			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
 			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
-		{"id": "view", "sheet": 1.0, "text": "{Z} swaps the gun view and the target window. Try it.",
+		{"id": "view", "sheet": 0.2, "text": "{Z} swaps the gun view and the target window. Try it.",
 			"enter": func(): _z0 = Clarity.gun_pov,
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
 			"solve": func(): await tap(KEY_Z)},
-		{"id": "kill", "sheet": 3.0, "text": "Lead it and break the drone.",
+		{"id": "kill", "sheet": 2.0, "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",

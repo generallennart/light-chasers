@@ -162,12 +162,12 @@ func steps() -> Array:
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"hint": "Cruise ends a few seconds after you let go. Brake with {S}.",
 			"solve": func():
-				# Cruise while far and on course; let go 3 km out (cruise
-				# bleeds off in ~1.25 v metres), fly in, brake at 450 m.
+				# Cruise while far and on course; let go ~1.6 s of speed out
+				# (cruise bleeds off in ~1.25 v metres; normal speed is slow), fly in, brake at 450 m.
 				key(KEY_W, true)
 				await until(func():
 					aim_step(_gate)
-					key(Keybinds.key("cruise"), _nose_off(_gate) < 0.25 and _to_gate() > maxf(3000.0, _speed() * 2.5))
+					key(Keybinds.key("cruise"), _nose_off(_gate) < 0.25 and _to_gate() > maxf(1200.0, _speed() * 1.6))
 					return _to_gate() < 450.0, 180.0)
 				key(Keybinds.key("cruise"), false)
 				key(KEY_W, false)
@@ -193,7 +193,7 @@ func steps() -> Array:
 				await until(func(): aim_step(p); return _clear_of_gates(), 60.0)
 				key(KEY_W, false),
 			"limit": 80.0},
-		{"id": "ejump", "sheet": 3.0, "text": "Far from any gate, hold {JUMP} to start an **emergency jump**.",
+		{"id": "ejump", "text": "Far from any gate, hold {JUMP} to start an **emergency jump**.",
 			"check": func(): return _charging(2),
 			"hint": "It jumps toward the gate your nose points at, but takes 25 s, and anyone who hits your jump drive stops it.",
 			"solve": func():
@@ -201,7 +201,7 @@ func steps() -> Array:
 				await until(func(): return _charging(2), 8.0)
 				key(Keybinds.key("jump"), false),
 			"limit": 20.0},
-		{"id": "cancel", "text": "Tap {JUMP} again to cancel it: you stay here.",
+		{"id": "cancel", "sheet": 0.4, "text": "Tap {JUMP} again to cancel it: you stay here.",
 			"check": func(): return not _charging(2) and int(my_ship().jump_kind) == 0,
 			"solve": func():
 				await wait(1.5)
