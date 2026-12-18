@@ -4390,6 +4390,19 @@ func _take_screenshots(prefix: String) -> void:
 							var fake := 9001 + k
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+					if "--shot-carry" in OS.get_cmdline_user_args():
+						# Dev (art carry frame): two teammates on foot beside you,
+						# one empty-handed, one carrying 3 batteries on the frame.
+						get_tree().create_timer(8.0).timeout.connect(func():
+							var mp: Array = avatar_pos.get(me, [sh.ship_id, Vector3.ZERO, 0.0])
+							for k in 2:
+								var fake := 9101 + k
+								Net.players[fake] = ["Ana", "Ben"][k]
+								crew[fake] = {"team": crew[me].team, "ship": 0, "seat": "", "walk": sh.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 3 * k, "item": {}}
+								var off: Vector3 = [Vector3(0.0, 0, 1.1), Vector3(1.3, 0, 0.3)][k]
+								_put_on_foot(fake, sh.ship_id, Interior.open_spot(sh, Interior.tile_of(mp[1] + off), mp[1] + off))
+								avatar_pos[fake][2] = 0.7 - 1.4 * k   # three-quarter back to the camera: the frame shows
+							_sync_crew.rpc(crew))
 					var st := Interior.seat_tile(sh, "helm")
 					if not "--calm" in OS.get_cmdline_user_args():
 						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
