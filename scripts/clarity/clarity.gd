@@ -300,6 +300,15 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 	return _in_extra(r, skip)
 
 
+## Gun view: can any gun of your seat fire where you point right now?
+## Written by gun_sight each frame; the weapon bar reads it so it never says
+## "CLICK TO FIRE" over an OUT OF ARC cross.
+static var gun_bears := true
+static var gun_bears_frame := -10
+static func gun_blocked() -> bool:
+	return not gun_bears and Engine.get_process_frames() - gun_bears_frame <= 2
+
+
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
 static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,

@@ -192,10 +192,19 @@ func _draw_seated() -> void:
 	if ship == null:
 		return
 	var chips := _chips(ship)
+	# The ship bar's rows already say FIRE / BREACH / BROKEN and where, and
+	# its foot line says what to do: only what the bar does not show stays
+	# a chip here (hooks, tractor).
+	var bar: Control = controller.get("ship_bar")
+	var barred: bool = Clarity.supply_in_bar and bar != null and bar.visible
+	if barred:
+		chips = chips.filter(func(c): return c[0] in ["held", "holding"])
 	if chips.is_empty():
 		return
 	var sb: Control = controller.supply_bars
 	var y: float = (sb.position.y if sb and sb.visible else controller.own_panel.position.y - 60.0) - 32.0
+	if barred:
+		y = minf(y, bar.position.y - 34.0)
 	var x := 16.0
 	# Above the globe too when it sits in this corner (vision v15: the HOOKED
 	# chip lay on the globe).
@@ -210,6 +219,8 @@ func _draw_seated() -> void:
 	# the big line instead ("break that part or out-pull the line").
 	if fixable:
 		_text(Vector2(x + 4.0, y + 18.0), Keybinds.fmt("{man}: stand up and fix"), 13, Color(1, 1, 1, 0.8))
+		x += 160.0
+	Clarity.add_block(Rect2(global_position + Vector2(12.0, y - 2.0), Vector2(x - 8.0, 30.0)))
 
 
 func _chips(ship: Node) -> Array:

@@ -34,7 +34,7 @@ const BOT_CHIPS := 4
 const MINI := 31.0
 const GAP := 4.0
 ## Rows with a name: stations and what keeps the ship flying and alive.
-const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield"]
+const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield", "helm_guns", "guns"]
 const PAD := 6.0
 const HEAD_H := 15.0
 const REFRESH := 0.12
@@ -329,6 +329,21 @@ func _collect() -> void:
 		g["low"] = SupplyBars.row_low(g.supply) if not g.supply.is_empty() else 0
 		g["state"] = _state(g)
 		g["word"] = _trouble_word(g)
+		# Star heat on a shield arc (weapons' sun shield; clarity's words):
+		# the SHIELDS row carries it unless fire, breach or a broken
+		# generator has the line. An empty store reads "last charge", so
+		# EMPTY gives way to it.
+		g["sun"] = 0
+		if g.key == "shield" and _ship.team == controller.my().get("team", -1):
+			var hs: int = Clarity.sun_heat_state(_ship)
+			if hs > 0 and g.fires == 0 and g.breaches == 0 and g.broken == 0 and g.gone == 0:
+				g["sun"] = 3 if g.low == 2 else hs
+				# The arc is gone: say so (vision r4: "0% FAILING" with no arc
+				# drawn was not true), with its reboot countdown.
+				if Clarity.sun_heat_arc_frac(_ship) <= 0.005:
+					g["sun"] = 4
+				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge", "SUN HEAT down"][g.sun]
+				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
 		if str(_words.get(g.key, "")) != str(g.word):
 			_words[g.key] = g.word
 			if g.word != "":
@@ -458,6 +473,14 @@ func _trouble_word(g: Dictionary) -> String:
 	return ""
 
 
+## Whole seconds until the sun-heated shield arc reboots (0 = none running).
+func _sun_reboot() -> int:
+	var ha = _ship.get("shield_heat_arc")
+	if ha == null or int(ha) < 0 or not _ship.has_method("shield_reboot_left"):
+		return 0
+	return ceili(_ship.shield_reboot_left(int(ha)))
+
+
 ## The title is the name alone, always: a row never changes width or place
 ## when trouble starts. The trouble word leads the line under it.
 func _row_text(g: Dictionary) -> String:
@@ -582,7 +605,7 @@ func _layout() -> void:
 			y += MINI + GAP
 	_foot = _foot_line()
 	if _foot != "":
-		y += 16.0
+		y += 16.0 * _foot.split("\n").size()
 	_base = Vector2(BAR_W, y + PAD - GAP)
 	size = _base * _scale
 	position = Vector2(16.0, vs.y - size.y - 12.0)
@@ -594,13 +617,25 @@ func _layout() -> void:
 func _foot_line() -> String:
 	if _ship.team != controller.my().get("team", -1):
 		return ""
+	var out := PackedStringArray()
+	# Seated with a fire, breach or broken system aboard: the one thing to
+	# do about it (the rows say what and where; QA r10: the old chip row
+	# said it a second time and lay under the target label).
+	var me: Dictionary = controller.my()
+	if me.get("seat", "") != "" and me.get("walk", 0) == 0:
+		var hands := false
+		for g in _sys:
+			if g.fires > 0 or g.breaches > 0 or g.broken > 0:
+				hands = true
+		if hands:
+			out.append(Keybinds.fmt("{man}: stand up and fix"))
 	var low := 0
 	for g in _sys:
 		low = maxi(low, int(g.low))
-	if low == 0:
-		return ""
-	var ready = _ship.get("reactor_store")
-	return "Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""]
+	if low > 0:
+		var ready = _ship.get("reactor_store")
+		out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""])
+	return "\n".join(out)
 
 
 func _hover() -> void:
@@ -722,7 +757,9 @@ func _draw() -> void:
 				_draw_sys(r[0], _sys[r[2]], hot, pulse, foreign)
 	if _foot != "":
 		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
-		_txt(Vector2(PAD, _base.y - PAD - 1.0), _foot, 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
+		var fl := _foot.split("\n")
+		for k in fl.size():
+			_txt(Vector2(PAD, _base.y - PAD - 1.0 - 16.0 * (fl.size() - 1 - k)), fl[k], 11, Color(WARN, 0.4 if hush else 0.8 + 0.2 * pulse))
 	# How to get the cursor, said small while it is away.
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _fake == "":
 		var hint := "HOLD TAB  point at these"
@@ -842,8 +879,17 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		if word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken + g.gone, n]
 		var wc := BAD.lightened(0.35) if st >= 4 else WARN
-		_txt(Vector2(hx, py + 9.0), word, 10, wc)
-		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
+		if int(g.get("sun", 0)) > 0:
+			# The arc's own strength, then how it fares: one fixed short form
+			# in the row's own voice (the row never grows); the whole
+			# sentence is on the pointing plate.
+			word = "SUN %d%% %s" % [roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0), ["", "HOLDING", "FAILING", "LAST CHARGE", ""][g.sun]]
+			if g.sun == 4:
+				word = "SUN: ARC DOWN"   # short, so the battery gauge stays beside it; the countdown is on the plate
+			wc = Color("f0c080") if g.sun == 1 else Color(Color("ff8a3d"), 0.8 + 0.2 * pulse)
+		var wfs := 10 if f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= line2_right - hx - 2.0 else 9
+		_txt(Vector2(hx, py + 9.0), word, wfs, wc)
+		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, wfs).x + 4.0
 	elif n > 0 and n <= 4:
 		for k in n:
 			var pr := Rect2(hx, py, 9.0, 8.0)   # a block, like the supply blocks
@@ -858,6 +904,13 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		hx = br.end.x + 2.0
 	if not g.supply.is_empty() and line2_right - hx > 30.0:
 		_draw_supply(Rect2(hx + 5.0, py - 1.0, line2_right - hx - 5.0, 10.0), g, pulse)
+	elif not g.supply.is_empty() and int(g.get("sun", 0)) > 0 and _row_tag(g) == "":
+		# Sun heat fills line 2: the battery gauge moves up beside the name
+		# instead of vanishing (vision r4), it is what keeps the arc alive.
+		var nw: float = f.get_string_size(_row_text(g), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		var gx: float = maxf(tx + nw + 8.0, r.end.x - 60.0)
+		if r.end.x - 5.0 - gx > 30.0:
+			_draw_supply(Rect2(gx, r.position.y + 4.0, r.end.x - 5.0 - gx, 10.0), g, pulse)
 
 
 func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
@@ -1000,6 +1053,14 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
 	if g.broken > 0:
 		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if int(g.get("sun", 0)) > 0:
+		var spct: int = roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0)
+		if g.sun == 4:
+			var srb := _sun_reboot()
+			out.append(["SUN HEAT: arc down, hull burning" + ((", back in %d s" % srb) if srb > 0 else ""), Color("ff8a3d")])
+		else:
+			out.append(["SUN HEAT: arc at %d %%, %s" % [spct, ["", "holding", "failing", "last charge"][g.sun]],
+				Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
 	if g.off > 0:
 		var cure: String = {"ION HIT": "an ion hit, it comes back by itself", "HACKED": "hacked, it comes back by itself",
 			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get(g.why, "not enough crew aboard (Command Points)")

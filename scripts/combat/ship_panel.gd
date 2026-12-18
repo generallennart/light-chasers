@@ -301,10 +301,11 @@ func _draw_pointed() -> void:
 	if Clarity.point_crew:
 		for t: Vector3i in Clarity.point_tiles:
 			var c := _cell_rect(t).get_center()
-			var rr := maxf(_cell * 0.5, 6.0) + 3.0 * k
-			draw_arc(c, rr + 1.5, 0, TAU, 24, Color(0, 0, 0, 0.9), 4.5)
-			draw_arc(c, rr, 0, TAU, 24, col, 2.5)
-			draw_circle(c, 2.5, col)
+			# A thin ring round the whole tile: a trouble mark in that room
+			# (white X, fire) stays readable inside it (vision r3 note).
+			var rr := maxf(_cell * 0.72, 8.0) + 3.0 * k
+			draw_arc(c, rr, 0, TAU, 28, Color(0, 0, 0, 0.85), 3.5)
+			draw_arc(c, rr, 0, TAU, 28, col, 1.5)
 		return
 	for i: int in Clarity.point_parts:
 		if i < 0 or i >= _ship.cells.size():
@@ -405,9 +406,11 @@ func _draw_deck_marks() -> void:
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, a * 1.4), c + Vector2(a, a * 0.2), c + Vector2(-a, a * 0.2)]), lad)
 	var wp: Vector3 = controller._walk_pos
 	var p := _origin + (Vector2(wp.x, wp.z) / Interior.TILE + Vector2(0.5, 0.5)) * _cell
-	var rr := maxf(_cell * 0.42, 4.0)
+	# A small dot, not a disc the size of the tile: the room's own marks
+	# (broken X, fire, ladder) show around it.
+	var rr := maxf(_cell * 0.24, 3.5)
 	var here := vd == m
-	draw_circle(p, rr + 2.0, Color(0, 0, 0, 0.9))
+	draw_circle(p, rr + 1.5, Color(0, 0, 0, 0.9))
 	if here:
 		draw_circle(p, rr, Color.WHITE)
 	else:
