@@ -134,7 +134,10 @@ func before_simulate(s: Node) -> void:
 	if tut.act < 4 and not s.fires.is_empty():
 		s.fires = {}
 	# Safety floor while you learn: nothing of yours runs dry by surprise
-	# (the one thruster this act empties on purpose stays empty).
+	# (the one thruster this act empties on purpose stays empty). A drill
+	# that teaches running dry (TRAINING: power) turns it off.
+	if tut.lesson != null and tut.lesson.get("lets_run_dry") == true:
+		return
 	for i in s.types.size():
 		var f: String = Defs.family(s.types[i])
 		if f in ["helm", "thruster"] and s.store_max[i] > 0.0 and not (_dry and i == thruster()):
@@ -179,18 +182,18 @@ func steps() -> Array:
 			"marker": rock_pos, "label": "FERRITE ROCK",
 			"hint": "The nose follows the mouse. W pushes you forward, S backward, Q and E up and down.",
 			"solve": _solve_fly, "limit": 30.0},
-		{"id": "stop", "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
+		{"id": "stop", "sheet": 0.8, "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
 			"check": func(): return _speed() < STOP_SPEED and _rock_gap() < 115.0,
 			"progress": func(): return clampf(1.0 - (_speed() - STOP_SPEED) / 60.0, 0.0, 1.0),
 			"marker": rock_pos, "label": "FERRITE ROCK",
 			"hint": "Stop within about 100 m of the rock: the mining laser reaches 150 m.",
 			"solve": _solve_stop, "limit": 30.0},
-		{"id": "laser", "text": "Point your nose at the rock and switch the **mining laser** on: {N}.",
+		{"id": "laser", "sheet": 1.0, "text": "Point your nose at the rock and switch the **mining laser** on: {N}.",
 			"check": _cutting,
 			"marker": rock_pos, "label": "POINT HERE",
 			"hint": "The laser reaches 150 m. Steer the nose at the rock; N switches the laser on and off.",
 			"solve": _solve_laser},
-		{"id": "collect", "text": "Loose **ore** floats free and your collector pulls it into the hold. Get %d." % int(ORE_NEEDED),
+		{"id": "collect", "sheet": 2.0, "text": "Loose **ore** floats free and your collector pulls it into the hold. Get %d." % int(ORE_NEEDED),
 			"check": func(): return ore() >= ORE_NEEDED,
 			"progress": func(): return ore() / ORE_NEEDED,
 			"marker": rock_pos, "label": "KEEP THE NOSE ON IT",

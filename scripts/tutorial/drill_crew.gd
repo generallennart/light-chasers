@@ -1,0 +1,160 @@
+extends "res://scripts/tutorial/act_fight.gd"
+## TRAINING: CREW AND REPAIRS (G 2026-12-18, aspect list with vision).
+## Aboard a Ranger (two decks; the Gleaner has one): stand up, mend a broken
+## thruster, put out a fire, seal a hull breach, climb a ladder, peek at the
+## deck below, man the cannon. Trouble starts one job at a time, so each
+## job reads alone. About four minutes.
+
+const SHIP := "Ranger"
+
+var _thr := -1
+var _fire_tile := Vector3i.ZERO
+var _breach_tile := Vector3i.ZERO
+
+
+func setup_host() -> void:
+	var old := my_ship()
+	if old == null:
+		return
+	var p: Vector3 = old.global_position + Vector3(0, 0, -150).rotated(Vector3.UP, old.rotation.y)
+	var s := spawn("me", old.team, SHIP, tut.world(Vector3.ZERO), old.rotation.y, true)
+	if s == null:
+		return
+	place(s, p)
+	s.velocity = Vector3.ZERO
+	arena.request_seat(s.ship_id, "helm")
+
+
+func before_simulate(s: Node) -> void:
+	super.before_simulate(s)
+	if s == my_ship():
+		s.velocity = s.velocity.move_toward(Vector3.ZERO, 2.0)   # nobody flies: hold still
+
+
+func tick(_delta: float) -> void:
+	# The fire waits for you: it never spreads and its room keeps some air.
+	var me := my_ship()
+	if me == null or tut.free_play or tut.lesson != self:
+		return
+	if not me.fires.is_empty():
+		me.fire_clock = 0.0
+		for t in me.fires.keys():
+			if float(me.air.get(t, 100.0)) < 25.0:
+				var a: Dictionary = me.air.duplicate()
+				a[t] = 25.0
+				me.air = a
+
+
+func _part_tile(family: String, deck := 0) -> int:
+	var me := my_ship()
+	for i in parts(me, family):
+		if int(Vector3i(me.cells[i]).y) == deck:
+			return i
+	return -1
+
+
+func _break_thruster() -> void:
+	var me := my_ship()
+	_thr = _part_tile("thruster")
+	if _thr >= 0:
+		me.set_module_hp.rpc(_thr, 0.0)
+
+
+func _thr_fixed() -> bool:
+	var me := my_ship()
+	return me != null and _thr >= 0 and me.hp[_thr] >= me.max_hp[_thr] * 0.99
+
+
+func _light_fire() -> void:
+	var me := my_ship()
+	var i := _part_tile("cargo")
+	_fire_tile = Vector3i(me.cells[i]) if i >= 0 else Vector3i.ZERO
+	me.fires = {_fire_tile: 1.0}
+
+
+func _fire_out() -> bool:
+	var me := my_ship()
+	return me != null and me.fires.is_empty()
+
+
+func _open_breach() -> void:
+	var me := my_ship()
+	var i := _part_tile("hull")
+	_breach_tile = Vector3i(me.cells[i]) if i >= 0 else Vector3i.ZERO
+	me.breaches = {_breach_tile: 0.0}
+
+
+func _sealed() -> bool:
+	var me := my_ship()
+	if me == null:
+		return false
+	for t in me.breaches:
+		if float(me.breaches[t]) < 1.0:
+			return false
+	return true
+
+
+func _tile_world(t: Vector3i) -> Vector3:
+	return my_ship().to_global(Interior.tile_center(t))
+
+
+func _deck() -> int:
+	var t = my_tile()
+	return int((t as Vector3i).y) if t != null else -1
+
+
+func _hold_fix_at(i: int, done: Callable, limit: float) -> void:
+	await walk_to(my_ship(), i)
+	key(Keybinds.key("fix"), true)
+	await until(done, limit)
+	key(Keybinds.key("fix"), false)
+
+
+func _tile_part(t: Vector3i) -> int:
+	var col: Array = Interior.tiles(my_ship()).get(t, [])
+	return int(col[0]) if not col.is_empty() else -1
+
+
+func steps() -> Array:
+	return [
+		{"id": "intro", "card": true, "title": "CREW AND REPAIRS",
+			"text": "Ships break, burn and leak. The crew walks in and fixes them. One job at a time here; nothing can hurt you."},
+		{"id": "stand", "text": "{man} stands you up from the cockpit.",
+			"check": walking,
+			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
+		{"id": "broken", "sheet": 1.0, "text": "A thruster is **BROKEN**. Walk to it ({W}{A}{S}{D}) and hold {FIX}.",
+			"enter": _break_thruster,
+			"check": _thr_fixed,
+			"progress": func(): return my_ship().hp[_thr] / my_ship().max_hp[_thr] if _thr >= 0 else 0.0,
+			"marker": func(): return part_world(my_ship(), _thr) if _thr >= 0 else null, "label": "BROKEN",
+			"hint": "Broken parts stop working but stay in place: hold {FIX} beside them until the bar is full.",
+			"solve": func(): await _hold_fix_at(_thr, _thr_fixed, 30.0), "limit": 60.0},
+		{"id": "fire", "sheet": 1.5, "text": "**FIRE** in the storage room. Walk in and hold {FIX} to beat it out.",
+			"enter": _light_fire,
+			"check": _fire_out,
+			"marker": func(): return _tile_world(_fire_tile) if not _fire_out() else null, "label": "FIRE",
+			"hint": "Fire burns the parts in its room and whoever stands in it. An extinguisher ({USE} at its red cabinet) puts it out three times faster.",
+			"solve": func(): await _hold_fix_at(_tile_part(_fire_tile), _fire_out, 30.0), "limit": 60.0},
+		{"id": "breach", "sheet": 1.5, "text": "A **HULL BREACH**: air leaks out. Hold {FIX} at the hole to seal it.",
+			"enter": _open_breach,
+			"check": _sealed,
+			"marker": func(): return _tile_world(_breach_tile) if not _sealed() else null, "label": "BREACH",
+			"hint": "A room without air hurts the crew in it. Seal breaches first in a fight.",
+			"solve": func(): await _hold_fix_at(_tile_part(_breach_tile), _sealed, 30.0), "limit": 60.0},
+		{"id": "ladder", "sheet": 1.0, "text": "The cannon is on the deck above. Walk to the ladder and press {UP} to climb.",
+			"check": func(): return _deck() >= 1,
+			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
+			"hint": "{DOWN} climbs back down. The deck stack on the left shows where you are.",
+			"solve": func(): await walk_to(my_ship(), first_part(my_ship(), "cannon"), 25.0), "limit": 40.0},
+		{"id": "peek", "sheet": 0.8, "text": "Hold {PEEK} to see the deck below without climbing down.",
+			"check": func(): return Input.is_physical_key_pressed(Keybinds.key("peek_deck")),
+			"hint": "Hold {PEEK_UP} for the deck above.",
+			"solve": func(): key(Keybinds.key("peek_deck"), true); await wait(1.5); key(Keybinds.key("peek_deck"), false)},
+		{"id": "man", "sheet": 0.2, "text": "Stand at the cannon and press {MAN} to man it.",
+			"check": func(): return seated("gun1"),
+			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
+			"solve": func():
+				await walk_to(my_ship(), first_part(my_ship(), "cannon"), 10.0)
+				await tap(Keybinds.key("man"))
+				await until(func(): return seated("gun1"), 5.0)},
+	]

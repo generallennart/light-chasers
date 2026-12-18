@@ -30,6 +30,8 @@ var _done_panel: PanelContainer
 var _done_title: Label
 var _done_text: Label
 var _done_next: Button
+var _done_builder: Button
+var _done_again: Button
 var _marker: Control
 var _toast: Label
 
@@ -195,14 +197,16 @@ func _build_done() -> void:
 	_done_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_done_text)
 	_done_next = _menu_button(v, "Keep playing", func(): tut.keep_playing())
-	_menu_button(v, "Build your own ship", func(): tut.to_builder())
+	_done_builder = _menu_button(v, "Build your own ship", func(): tut.to_builder())
+	_done_again = _menu_button(v, "Play this drill again", func(): tut.restart_chapter())
+	_done_again.visible = false
 	_menu_button(v, "Back to the menu", func(): tut.to_menu())
 
 
 # --- Called by the director -------------------------------------------------------------
 
 func set_chapter(i: int, title: String, steps: int) -> void:
-	_header.text = "FLIGHT SCHOOL  ·  %s" % title
+	_header.text = ("TRAINING  ·  %s" if not tut.course.is_empty() else "FLIGHT SCHOOL  ·  %s") % title
 	_steps = maxi(1, steps)
 
 
@@ -263,6 +267,21 @@ func show_free_play() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## A training drill is done: say what you can do now, then replay, keep
+## flying or back to the menu.
+func show_drill_done(c: Dictionary) -> void:
+	_card.visible = false
+	_why.visible = false
+	_where = null
+	_done_panel.visible = true
+	_done_title.text = "Drill done: %s" % str(c.get("title", "")).capitalize()
+	_done_text.text = _plain(str(c.get("done", "Well flown. Play it again any time from TRAINING in the menu.")))
+	_done_builder.visible = false
+	_done_again.visible = true
+	_done_next.grab_focus.call_deferred()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
 func hide_all() -> void:
 	_done_panel.visible = false
 	_card.visible = false
@@ -298,7 +317,7 @@ static func cap_text(k: String) -> String:
 		return CAPS[k]
 	# The game's job keys, wherever they are bound (G: rebindable).
 	var job := {"MAN": "man", "USE": "use", "FIX": "fix", "UP": "ladder_up", "DOWN": "ladder_down", "DOOR": "door",
-		"CRUISE": "cruise", "JUMP": "jump"}
+		"CRUISE": "cruise", "JUMP": "jump", "PEEK": "peek_deck", "PEEK_UP": "peek_up"}
 	if job.has(k):
 		return Keybinds.label(job[k])
 	if k.length() == 1:

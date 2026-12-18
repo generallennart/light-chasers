@@ -596,7 +596,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		else:
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
-			if controller.in_lesson():
+			if controller.lesson_blocks_ejump():
 				# Flight School: no emergency jumps; SPACE only says what it is for.
 				greys.append([space, "jumps between systems, at a jump gate"])
 			elif _ejump_why == "":
