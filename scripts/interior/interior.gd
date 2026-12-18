@@ -1896,11 +1896,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
-	var cam := get_viewport().get_camera_3d()
-	for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
-		print("CAM ", c0.get_path(), " ", c0.current, " ", c0.global_position, " ", c0.get_viewport())
-		if c0.current and c0.get_viewport() == get_tree().root:
-			cam = c0 if is_inside_tree() else null
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
 		var sp := cam.unproject_position(tag.global_position)
 		var w := 14.0 * who.length() + 10.0
@@ -2293,11 +2289,7 @@ var _badges: Array = []
 
 
 func _fade_badges() -> void:
-	var cam := get_viewport().get_camera_3d()
-	for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
-		print("CAM ", c0.get_path(), " ", c0.current, " ", c0.global_position, " ", c0.get_viewport())
-		if c0.current and c0.get_viewport() == get_tree().root:
-			cam = c0 if is_inside_tree() else null
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam == null:
 		return
 	for k in range(_badges.size() - 1, -1, -1):
