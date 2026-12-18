@@ -554,6 +554,7 @@ func _fix_steps() -> Array:
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
 		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the hatched rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
+			"enter": func(): _pan_later(b.cells.keys()),
 			"ui": func(): return b._checks,
 			"check": func(): return _issue("no_door") < 0 and _issue("sealed") < 0},
 		{"text": "[b]EXHAUST BLOCKED[/b]: a block sits behind the back thrusters, so they push into it. [b]Right-click[/b] the marked block to take it off. Mirror is on: its twin goes too.",

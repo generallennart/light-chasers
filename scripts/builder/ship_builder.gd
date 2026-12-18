@@ -4881,7 +4881,8 @@ func _fix_issue(i: int) -> void:
 		for q in spots:
 			_do_op({"op": "place", "at": q, "e": [str(it.fix.part), "", "", 0, false]})
 		if it.fix.part == "hatch":
-			_say("Added a %s on the hull, where crew can reach it." % _pname(str(it.fix.part)).to_lower())
+			var pn := _pname(str(it.fix.part)).to_lower()
+			_say("Added %s %s on the hull, where crew can reach it." % ["an" if pn.substr(0, 1) in ["a", "e", "i", "o", "u"] else "a", pn])
 		else:
 			_say("Added %s at the marked spot%s." % [_count(spots.size(), _pname(str(it.fix.part)).to_lower()), "s" if spots.size() > 1 else ""])
 	_sfx("build_place")
