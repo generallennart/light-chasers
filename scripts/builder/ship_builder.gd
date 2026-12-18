@@ -50,6 +50,52 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "helm": "Cock
 	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "dock": "Dock", "yard": "Ship yard"}
+## One line per part tile: what it is best for (vision 2026-12-18: tiles
+## that tell parts apart at a glance). Missing ones show the first words
+## of PART_HELP.
+const BEST_FOR := {
+	"hull": "crew corridor", "armor": "cheap protection", "wedge": "angled corners", "nose": "pointed ends",
+	"helm": "small ships, 10 CP", "bridge": "corvettes, 24 CP", "command": "big ships, 50 CP",
+	"control": "doors from a seat", "control_l": "links nearby guns",
+	"core_s": "cheap power", "reactor": "steady power", "reactor_l": "big ships' power",
+	"thruster_s": "shuttles, two ways", "thruster": "speed, any size", "thruster_l": "heavy ships",
+	"booster_s": "short boosts", "booster": "strong boosts", "jump": "jumps, small ships", "jump_l": "jumps, any size",
+	"shield": "guards one side", "shield_l": "wide arc guard", "pd": "stops rockets", "pd_l": "stops swarms", "ward": "stops fire bombs",
+	"laser_lite": "cheap first gun", "laser": "accurate, quick", "laser_rapid": "many weak bolts", "laser_m": "damage per cell",
+	"laser_l": "pierces a part", "cannon_lite": "cheap and punchy", "cannon": "punch and splash", "cannon_m": "through two parts",
+	"cannon_l": "top-deck turret", "rocket_lite": "cheap volley", "rocket": "homing, big blast", "rocket_m": "beats point defence",
+	"rocket_l": "one huge hit", "ion": "strips shields", "emp": "switches parts off", "stunner": "stuns gun crews",
+	"halberd": "sweeps a line", "hook": "stops runaways", "tractor": "grabs ships, rocks",
+	"emitter": "beam array: source", "prism": "beam array: power", "aperture": "beam array: muzzle",
+	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
+	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts fires", "breachbomb": "tears breaches",
+	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "goes off with a bang", "ram": "ramming",
+	"clone": "respawn aboard", "medbay": "heals crew", "o2": "air for all rooms", "extinguisher": "fights fires",
+	"hatch": "a way on and off", "drones": "repairs by itself", "scanner": "sees farther", "deep_scanner": "sees much farther",
+	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
+	"refinery": "refines cargo", "dock": "rearm and repair", "yard": "prints ships",
+}
+
+
+## S / M / L on a tile: the name's own size word if it has one, else by
+## footprint (small parts 1-2 cells, medium up to 6, large above).
+static func size_letter(t: String, pname: String) -> String:
+	for l in ["S", "M", "L"]:
+		if pname.ends_with(" " + l):
+			return l
+	var f := DesignLib.footprint(t)
+	var n := f.x * f.y * f.z
+	return "S" if n <= 2 else ("M" if n <= 6 else "L")
+
+
+func _best_for(t: String) -> String:
+	if BEST_FOR.has(t):
+		return BEST_FOR[t]
+	var h: String = Keybinds.fmt(PART_HELP.get(t, "")).get_slice(".", 0).get_slice(":", 0).to_lower()
+	var words := h.split(" ")
+	return " ".join(words.slice(0, 3))
+
+
 const PART_HELP := {
 	"hull": "Corridor cell: crew walk here. Cheap, 85 HP.",
 	"armor": "Solid wall, 120 HP. Crew can't walk through it. The auto skin lays it for you.",
@@ -1159,6 +1205,15 @@ func _cursor_card(ed: Control, font: Font) -> void:
 				elif r[1] == ERR or r[1] == WARN:
 					t = t.get_slice(": ", 0)
 				rest.append(t)
+			# One line, broken only between phrases: drop "Here:" first, then
+			# from the end, until it fits (vision 2026-12-18).
+			var lim := ed.size.x - 44.0
+			while rest.size() > 1 and font.get_string_size("   ".join(rest), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > lim:
+				var hi_i := -1
+				for k in rest.size():
+					if str(rest[k]).begins_with("Here: "):
+						hi_i = k
+				rest.remove_at(hi_i if hi_i >= 0 else rest.size() - 1)
 			rows = [rows[0], ["   ".join(rest), Color(1, 1, 1, 0.8), 13, ""]]
 		tw = ed.size.x - 30.0
 		cw = tw + 14.0
@@ -2211,9 +2266,9 @@ func _build_ui() -> void:
 	pscroll.custom_minimum_size = Vector2(0, 120)
 	lroot.add_child(pscroll)
 	_part_grid = GridContainer.new()
-	_part_grid.columns = 3
+	_part_grid.columns = 2
 	_part_grid.add_theme_constant_override("h_separation", 6)
-	_part_grid.add_theme_constant_override("v_separation", 6)
+	_part_grid.add_theme_constant_override("v_separation", 4)
 	pscroll.add_child(_part_grid)
 	var held := VBoxContainer.new()
 	held.add_theme_constant_override("separation", 4)
@@ -2753,21 +2808,73 @@ func _set_category(i: int) -> void:
 	var parts := _cat_parts(i)
 	for j in parts.size():
 		var t: String = parts[j]
+		# A row tile: icon with its size letter, the name, and what it is
+		# best for. Two columns: a whole tab fits at 1280 x 720.
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(98, 84 if get_viewport().get_visible_rect().size.y >= 850.0 else 62)
-		b.icon = _icons.get(t)
-		b.expand_icon = true
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.text = ("%s %s" % [str((j + 1) % 10) if j < 10 else "", _pname(t)]).strip_edges()
-		b.clip_text = true
-		b.add_theme_font_size_override("font_size", 11)
-		b.add_theme_color_override("font_color", Color(0.88, 0.91, 0.96))
+		b.custom_minimum_size = Vector2(150, 40)
 		b.tooltip_text = "%s\n%s" % [_pname(t), Keybinds.fmt(PART_HELP.get(t, ""))]
 		b.pressed.connect(_set_tool.bind(t))
 		b.focus_mode = Control.FOCUS_NONE
 		b.button_pressed = t == tool
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 3
+		row.offset_right = -3
+		row.add_theme_constant_override("separation", 4)
+		b.add_child(row)
+		var ib := Control.new()
+		ib.custom_minimum_size = Vector2(38, 38)
+		ib.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ib)
+		var ic := TextureRect.new()
+		ic.texture = _icons.get(t)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ib.add_child(ic)
+		b.set_meta("icon_rect", ic)   # the thumbnail arrives later (_render_icons)
+		var sl := Label.new()
+		sl.text = size_letter(t, _pname(t))
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", Color(0.02, 0.03, 0.05))
+		var sst := StyleBoxFlat.new()
+		sst.bg_color = Color(0.85, 0.9, 1.0)
+		sst.set_corner_radius_all(3)
+		sst.content_margin_left = 3
+		sst.content_margin_right = 3
+		sl.add_theme_stylebox_override("normal", sst)
+		sl.position = Vector2(0, 24)
+		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ib.add_child(sl)
+		var tv := VBoxContainer.new()
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.add_theme_constant_override("separation", -2)
+		row.add_child(tv)
+		var nl := Label.new()
+		# The tile drops the name's "(...)" part: the line under it says it.
+		nl.text = ("%s %s" % [str((j + 1) % 10) if j < 10 else "", _pname(t).get_slice(" (", 0)]).strip_edges()
+		nl.add_theme_font_size_override("font_size", 12)
+		nl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98))
+		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(nl)
+		var bl := Label.new()
+		bl.text = _best_for(t)
+		bl.add_theme_font_size_override("font_size", 11)
+		bl.add_theme_color_override("font_color", Color(0.62, 0.7, 0.8))
+		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(bl)
+		# Never cut: a long name or line steps its font down to fit.
+		for lab: Label in [nl, bl]:
+			var fs := lab.get_theme_font_size("font_size")
+			while fs > 9 and ThemeDB.fallback_font.get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 100.0:
+				fs -= 1
+			lab.add_theme_font_size_override("font_size", fs)
 		_part_grid.add_child(b)
 		_part_buttons[t] = b
 
@@ -2805,7 +2912,14 @@ func _set_tool(t: String) -> void:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
 		facts.append("power %.0f/min" % DesignLib.power_draw(t))
-	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), Keybinds.fmt(PART_HELP.get(t, ""))]
+	# Short screens: the help text's first sentence only (the tile says what
+	# it is best for, the tooltip has the rest), so a whole tab of tiles fits.
+	var help := Keybinds.fmt(PART_HELP.get(t, ""))
+	if get_viewport().get_visible_rect().size.y < 850.0 and _weapon_facts(t) != "":
+		help = ""
+	elif get_viewport().get_visible_rect().size.y < 850.0:
+		help = help.get_slice(". ", 0).trim_suffix(".") + "."
+	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t), help]
 	_tool_icon.texture = _icons.get(t)
 	_preview_sig = ""
 	# Seat and facing rows only for the parts that use them.
@@ -4114,8 +4228,8 @@ func _render_icons() -> void:
 		await RenderingServer.frame_post_draw
 		var img := vp.get_texture().get_image()
 		_icons[t] = ImageTexture.create_from_image(img)
-		if _part_buttons.has(t):
-			_part_buttons[t].icon = _icons[t]
+		if _part_buttons.has(t) and is_instance_valid(_part_buttons[t]):
+			(_part_buttons[t].get_meta("icon_rect") as TextureRect).texture = _icons[t]
 		if t == tool:
 			_tool_icon.texture = _icons[t]
 	vp.queue_free()
