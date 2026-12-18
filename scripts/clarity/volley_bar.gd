@@ -140,7 +140,12 @@ func _draw() -> void:
 	var quiet: bool = ready and controller.nothing_to_shoot(ship)
 	# Gun view, pointing where no gun of the seat can fire: no call to click.
 	var no_arc: bool = ready and not quiet and Clarity.gun_blocked()
-	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else "VOLLEY READY - CLICK TO FIRE")) if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	# A pilot with no lock: a click does fire, straight ahead (pilot guns
+	# are fixed forward), so the line says exactly that and makes no
+	# promise of a hit (vision, QA r11: "CLICK TO FIRE" before the lock).
+	var t_now = arena.ships.get(ship.target_id)
+	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
+	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		head = "ALL GUNS AT THIS SEAT DESTROYED"
@@ -151,7 +156,7 @@ func _draw() -> void:
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:
 		# Narrow pane: short words, same facts.
-		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace(" GUNS CAN HIT IT", " CAN HIT").replace("HOLDING FIRE", "FIRING").replace("    ", "   ")
+		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace("GUNS READY - CLICK FIRES AHEAD", "READY - FIRES AHEAD").replace(" GUNS CAN HIT IT", " CAN HIT").replace("HOLDING FIRE", "FIRING").replace("    ", "   ")
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).

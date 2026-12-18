@@ -411,6 +411,13 @@ func _process(delta: float) -> void:
 		var r1: Rect2 = ctl._split.half_rect(1)
 		if r1.size.x > 0.0 and r1.position.y < 220.0 and r1.position.x > left:
 			right = minf(right, r1.position.x - 12.0)
+	# The gun seat's target window (top right) stays readable too (QA r11:
+	# the Gunnery card covered its title).
+	var tp = ctl.get("_target_view") if ctl else null
+	if tp and is_instance_valid(tp) and (tp as Control).is_visible_in_tree() and (tp as Control).modulate.a > 0.05:
+		var tr: Rect2 = (tp as Control).get_global_rect()
+		if tr.position.y < 220.0 and tr.position.x > left:
+			right = minf(right, tr.position.x - 12.0)
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)
@@ -459,6 +466,8 @@ func _process(delta: float) -> void:
 	_why.position = (vp - _why.size) * 0.5 - Vector2(0, 60)
 	_menu.reset_size()
 	_menu.position = (vp - _menu.size) * 0.5
+	if _done_panel.visible or _menu.visible:
+		Clarity.dialog_up()   # key rows and prompts step aside
 	_done_panel.reset_size()
 	_done_panel.position = (vp - _done_panel.size) * 0.5
 	_ring.queue_redraw()

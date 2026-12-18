@@ -307,13 +307,20 @@ func _add_fps_label() -> void:
 ## Running slow (under 28 FPS for 30 s in a row) on Medium or High: say once
 ## that Graphics: Low exists, so friends on laptops find it.
 func _watch_frame_rate() -> void:
-	var test := "--slow-hint-test" in OS.get_cmdline_user_args()   # screenshots
+	# --slow-hint-test shows it at the first 5 s tick, --slow-hint-test=N at tick N (stills).
+	var test := false
+	var test_from := 99
+	for sa in OS.get_cmdline_user_args():
+		if str(sa).begins_with("--slow-hint-test"):
+			test = true
+			if str(sa).contains("="):
+				test_from = 6 - int(str(sa).get_slice("=", 1))
 	var still: bool = Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--sheet-shots="))
 	if (Engine.get_write_movie_path() != "" or still) and not test:
 		return   # recordings and sheet stills run slow on purpose; the hint would sit in every one
-	var slow := [99 if test else 0]
+	var slow := [test_from if test else 0]
 	var t := Timer.new()
-	t.wait_time = 5.0
+	t.wait_time = 5.0 if test_from == 99 else 2.0
 	t.autostart = true
 	add_child(t)
 	t.timeout.connect(func():
@@ -323,7 +330,15 @@ func _watch_frame_rate() -> void:
 		slow[0] = slow[0] + 1 if Engine.get_frames_per_second() < 28 or test else 0
 		if slow[0] < 6:
 			return
-		t.queue_free()
+		if test_from == 99 or not test:
+			t.queue_free()   # (--slow-hint-test=N keeps saying it, for stills)
+		var slow_words := "Running slow (%d FPS). Main menu > Graphics: Low makes the game smoother." % Engine.get_frames_per_second()
+		if controller != null and is_instance_valid(controller) and controller.has_method("_show_notice"):
+			# In play it is a notice like any other: on its plate, under a
+			# lesson card, clear of the other lines (QA r11: it lay across
+			# the card's header).
+			controller._show_notice(slow_words)
+			return
 		var layer := CanvasLayer.new()
 		layer.layer = 119
 		add_child(layer)
@@ -4611,6 +4626,11 @@ func _take_screenshots(prefix: String) -> void:
 							add_child(wall)
 							var away: Vector3 = (bt.global_position - bme.global_position).normalized()
 							wall.global_position = bt.global_position + away * 1500.0
+				# --shot-loading-in: every other ship reads as still loading in.
+				if "--shot-loading-in" in OS.get_cmdline_user_args():
+					for lid in ships:
+						if lid != crew[me].ship:
+							ships[lid].loading_in = true
 				# --shot-aim-yaw=DEG: turn your aim away (target off screen).
 				for ay in OS.get_cmdline_user_args():
 					if ay.begins_with("--shot-aim-yaw=") and controller:

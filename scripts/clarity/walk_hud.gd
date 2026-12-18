@@ -330,7 +330,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 	var w := 118.0
 	var h := 22.0
 	var box := Rect2(at - Vector2(4, 4), Vector2(w + 34.0, n * (h + 4.0) + 26.0))
-	if not beside and _plate_end > 0.0 and _plate_end <= box.position.y + 1.0:
+	if not beside and _plate_end > 0.0 and _plate_end <= box.position.y + 1.0 and box.position.y - _plate_end < 12.0:   # a chip row between the two stays clear
 		# One plate with the title and bars above (vision): same left edge,
 		# same colour, no gap of bright room between the two.
 		box = Rect2(Vector2(at.x - 8.0, _plate_end - 4.0), Vector2(w + 42.0, box.end.y - _plate_end + 4.0))
@@ -381,6 +381,8 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 
 ## One action: [key] what it does, centred; the first one is brightest.
 func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 0.0, hi := 1.0e9) -> void:
+	if Clarity.dialog_open():
+		return
 	# One row may hold several keys: "text\tKEY2\ttext2" (the ladder row:
 	# "[SPACE] up to DECK 3   [C] down to DECK 1").
 	var bits := what.split("\t")
@@ -409,8 +411,10 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 			break
 		fs -= 1
 	var x := clampf(cx - w / 2.0, lo + 8.0, maxf(lo + 8.0, hi - 8.0 - w))
-	var bg := Rect2(x - 8.0, y - 20.0, w + 16.0, 28.0)
-	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.7))
+	# A solid plate, rows closed up (QA r11: big floor icons showed through
+	# the prompts and between them).
+	var bg := Rect2(x - 8.0, y - 21.0, w + 16.0, 31.0)
+	draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
 	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
 	for i in segs.size():
