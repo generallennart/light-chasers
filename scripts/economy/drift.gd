@@ -50,18 +50,22 @@ func _ready() -> void:
 
 # --- Host -----------------------------------------------------------------------------
 
-func spawn(kind: String, n: float, pos: Vector3, vel: Vector3) -> int:
+## sys = the system it floats in (space-local); -1 = read off the position
+## (stage-A fallback for old callers).
+func spawn(kind: String, n: float, pos: Vector3, vel: Vector3, sys := -1) -> int:
 	if not multiplayer.is_server() or n <= 0.001:
 		return 0
+	if sys < 0:
+		sys = econ.sys_at(pos)
 	var id := _next
 	_next += 1
-	_add(id, kind, n, pos, vel)
-	_spawned.rpc(id, kind, n, pos, vel)
+	_add(id, kind, n, pos, vel, sys)
+	_spawned.rpc(id, kind, n, pos, vel, sys)
 	return id
 
 
-func _add(id: int, kind: String, n: float, pos: Vector3, vel: Vector3) -> void:
-	items[id] = {"kind": kind, "n": n, "pos": pos, "vel": vel, "born": econ.time, "by": 0}
+func _add(id: int, kind: String, n: float, pos: Vector3, vel: Vector3, sys := -1) -> void:
+	items[id] = {"kind": kind, "n": n, "pos": pos, "vel": vel, "born": econ.time, "by": 0, "sys": sys}
 	if not _headless:
 		_make_node(id)
 
@@ -108,7 +112,10 @@ func step(delta: float) -> void:
 			continue
 		var best = null
 		var best_d := INF
+		var isys: int = int(it.get("sys", -1))
 		for s in ships:
+			if not Economy.same_sys(isys, econ.sys_of(s)):
+				continue
 			var d: float = s.global_position.distance_to(it.pos) - s.radius
 			if d < EconDefs.COLLECT_RANGE and d < best_d and pulling.get(s.ship_id, 0) < _beams_of(s):
 				best_d = d
@@ -134,7 +141,7 @@ func step(delta: float) -> void:
 			it.vel *= pow(0.9, delta)
 			# Hull scoop: a ship with no collector touching a pickup slowly.
 			for s in ships:
-				if _beams_of(s) == 0 and s.global_position.distance_to(it.pos) < s.radius * 0.85 \
+				if _beams_of(s) == 0 and Economy.same_sys(isys, econ.sys_of(s)) and s.global_position.distance_to(it.pos) < s.radius * 0.85 \
 						and (s.velocity - it.vel).length() < EconDefs.SCOOP_SPEED:
 					if _try_store(s, id):
 						break
@@ -174,14 +181,14 @@ func _try_store(s: Node, id: int) -> bool:
 func send_state(peer: int) -> void:
 	for id in items:
 		var it: Dictionary = items[id]
-		_spawned.rpc_id(peer, id, it.kind, it.n, it.pos, it.vel)
+		_spawned.rpc_id(peer, id, it.kind, it.n, it.pos, it.vel, int(it.get("sys", -1)))
 
 
 # --- Network (clients) -----------------------------------------------------------------
 
 @rpc("authority", "call_remote", "reliable")
-func _spawned(id: int, kind: String, n: float, pos: Vector3, vel: Vector3) -> void:
-	_add(id, kind, n, pos, vel)
+func _spawned(id: int, kind: String, n: float, pos: Vector3, vel: Vector3, sys := -1) -> void:
+	_add(id, kind, n, pos, vel, sys)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -224,6 +231,31 @@ func _make_node(id: int) -> void:
 	var it: Dictionary = items[id]
 	var m := Items.material(it.kind)
 	var mi := MeshInstance3D.new()
+	if Items.is_rare(it.kind):
+		# Rare matter: a sealed containment canister glowing in its own
+		# colour (caches, strange finds), never mistaken for scrap or ore.
+		if not _mats.has("rare_" + it.kind):
+			var rm := StandardMaterial3D.new()
+			var rc: Color = Items.KINDS[it.kind].color
+			rm.albedo_color = Color(0.25, 0.26, 0.3).lerp(rc, 0.35)
+			rm.metallic = 0.7
+			rm.roughness = 0.35
+			rm.emission_enabled = true
+			rm.emission = rc
+			rm.emission_energy_multiplier = 1.4
+			_mats["rare_" + it.kind] = rm
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.45
+		cap.height = 1.6
+		mi.mesh = cap
+		mi.material_override = _mats["rare_" + it.kind]
+		mi.scale = Vector3.ONE * 1.4
+		mi.position = it.pos
+		mi.rotation = Vector3(randf() * TAU, randf() * TAU, 0)
+		mi.set_meta("spin", Vector3(randf_range(-0.6, 0.6), randf_range(-0.6, 0.6), randf_range(-0.6, 0.6)))
+		add_child(mi)
+		_nodes[id] = mi
+		return
 	var scrap := not Items.is_ore(it.kind)
 	mi.mesh = _scrap_mesh() if scrap else (Asteroids.ore_mesh(m) if m != "" else Asteroids.chunk_mesh())
 	if scrap and not _mats.has("scrap_" + m):

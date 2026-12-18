@@ -8,6 +8,7 @@ class_name PhenomenaArt
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const ST := preload("res://scripts/galaxy/system_types.gd")
 const CLOUD := preload("res://assets/shaders/phenomenon_cloud.gdshader")
+const CLOUD_VOLUME := preload("res://assets/shaders/cloud_volume.gdshader")
 const VORTEX := preload("res://assets/shaders/jump_vortex.gdshader")
 
 ## Sphere mesh shared by every volume.
@@ -78,28 +79,37 @@ static func centre(s: Dictionary) -> Node3D:
 		"star":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, int(s.id) * 7 + k)
+					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, disc_seed(s) * 7 + k, s, k)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
-				root.add_child(_star_body(st, col, s.type, int(s.id) * 7))
+				root.add_child(_star_body(st, col, s.type, disc_seed(s) * 7, s, 0))
 		"gas":
-			var pl := WorldArt.planet(st.r, int(s.id) * 977 + 13, Vector3.UP, 0)
+			var pl := WorldArt.planet(st.r, disc_seed(s) * 977 + 13, Vector3.UP, 0)
 			root.add_child(pl)
 			root.add_child(volume(st.r * 1.08, Color(0.6, 0.35, 0.2), 0.25, {"edge": 3.0, "seed": 3.0}))
 		"hole":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id) * 2 + k, false, s.type)
+					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
 				var orbit := 0.0
 				for f in s.features:
 					if f.kind == "companion":
-						orbit = float(f.orbit) * 0.6
-				root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), false, s.type, orbit))
-			root.add_child(label("POINT OF NO RETURN", Vector3(0, st.kill * 0.3 + 120.0, 0), Color(0.95, 0.95, 1.0)))
+						orbit = float(f.orbit) * 0.85
+				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s), false, s.type, orbit)
+				(bh.get_node("HoleWatch") as HoleWatch).sys = s   # devourers grow (HoleWatch.growth_fn)
+				root.add_child(bh)
+			# Sits on the rim of the point of no return and only shows when
+			# you are near enough for it to matter (galaxy QA: it floated
+			# over the hole from everywhere).
+			var pnr := label("POINT OF NO RETURN", Vector3(0, float(st.kill) * 1.08, 0), Color(0.95, 0.95, 1.0))
+			pnr.visibility_range_end = float(st.kill) * 9.0
+			pnr.visibility_range_end_margin = float(st.kill) * 2.0
+			pnr.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			root.add_child(pnr)
 			if "jets" in t.effects:
 				# Relativistic jets out of the disc's poles (set_jets aims them
 				# and the disc every frame from the precession).
@@ -113,9 +123,16 @@ static func centre(s: Dictionary) -> Node3D:
 						jm.set_shader_parameter("sgn", 1.0 if k == 0 else -1.0)
 						jm.set_shader_parameter("sheath", sh)
 						jm.set_shader_parameter("radius", Phenomena.JET_RADIUS)
-						jm.set_shader_parameter("seed", float(k * 7 + int(s.id) % 11))
+						jm.set_shader_parameter("seed", float(k * 7 + disc_seed(s) % 11))
 						jm.set_shader_parameter("hole_rs", 2.0 * float(st.kill) / (1.0 + sqrt(1.0 - pow(float(Phenomena.HOLE_SPIN.get(s.type, 0.6)), 2.0))))
 						jm.render_priority = 1   # after the hole, so its shadow shows through
+						if not sh:
+							# Sound: a thud as each bullet leaves (jet.gdshader bullets).
+							var js := float(k * 7 + disc_seed(s) % 11)
+							var bl := []
+							for bi in 5:
+								bl.append([0.045, bi * 0.2 + js * 0.07])
+							jet.add_child(CueClock.make("sp_jet_knot", Phenomena.JET_RADIUS * Phenomena.JET_SHEATH * 1.8, bl, -4.0))
 						jet.material_override = jm
 						jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						root.add_child(jet)
@@ -130,7 +147,7 @@ static func centre(s: Dictionary) -> Node3D:
 					lobe.mesh = lq
 					var lm := ShaderMaterial.new()
 					lm.shader = JET_LOBE
-					lm.set_shader_parameter("seed", float(k * 13 + int(s.id) % 17))
+					lm.set_shader_parameter("seed", float(k * 13 + disc_seed(s) % 17))
 					lobe.material_override = lm
 					lobe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					lobe.scale = Vector3.ONE * Phenomena.JET_LOBE_R * 2.2
@@ -138,7 +155,7 @@ static func centre(s: Dictionary) -> Node3D:
 					root.add_child(lobe)
 				set_jets(root, s, 0.0, Gen.radius_of(s))
 		"white_hole":
-			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), int(s.id), true, s.type))
+			root.add_child(black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s), true, s.type))
 			# A soft blue-white bloom; the outflow itself is in the shader
 			# (no straight streamers: G 13:15 "so euclidean and organized").
 			var wg := glow(float(st.r) * 0.3, float(st.kill) * 2.6, Color(0.8, 0.88, 1.0), 0.3)
@@ -150,7 +167,7 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.mesh = _sphere_mesh()
 		var bm := ShaderMaterial.new()
 		bm.shader = BOSON
-		bm.set_shader_parameter("seed", float(int(s.id) % 17))
+		bm.set_shader_parameter("seed", float(disc_seed(s) % 17))
 		bs.material_override = bm
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -164,15 +181,23 @@ static func centre(s: Dictionary) -> Node3D:
 		sp.mesh = pq
 		var dm := ShaderMaterial.new()
 		dm.shader = DUST_SPIRAL
-		dm.set_shader_parameter("seed", float(int(s.id) % 23))
+		dm.set_shader_parameter("seed", float(disc_seed(s) % 23))
 		sp.material_override = dm
 		var big := maxf(float(st.binary), float(st.heat)) * 6.0
 		sp.scale = Vector3.ONE * big
 		sp.extra_cull_margin = big
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(sp)
+	if st.kind == "star":
+		# Under the star (the heat band's label sits above): what it does.
+		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
+		stl.set_meta("no_leader", true)   # sits on the disc it names
+		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
+		root.add_child(stl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
-		root.add_child(label("HEAT BAND · harvestable", Vector3(0, st.heat * 0.6, 0), Color(1.0, 0.75, 0.45)))
+		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * 1.5), 0), Color(1.0, 0.75, 0.45))
+		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
+		root.add_child(hbl)
 	return root
 
 
@@ -190,7 +215,8 @@ const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 ## Disc outer edge by type, in units of the gameplay heat band: a well-fed
 ## devourer has a big bright disc, a starved lone hole only a faint hot
 ## ring. Never past ~0.6 of a companion's orbit (its Roche lobe would cut it).
-const DISC_HEAT := {"blackhole": 2.6, "devourer": 3.0, "microquasar": 2.0, "lone_bh": 0.0, "binary_bh": 1.3}
+# G 16:48: "the discs feel small": wide, Interstellar-style discs.
+const DISC_HEAT := {"blackhole": 6.0, "devourer": 7.0, "microquasar": 4.5, "lone_bh": 0.0, "binary_bh": 2.6}
 const DISC_GLOW := {"lone_bh": 0.55, "binary_bh": 0.85}
 
 
@@ -198,6 +224,59 @@ static func isco(chi: float) -> float:
 	var z1 := 1.0 + pow(1.0 - chi * chi, 1.0 / 3.0) * (pow(1.0 + chi, 1.0 / 3.0) + pow(maxf(1.0 - chi, 0.0), 1.0 / 3.0))
 	var z2 := sqrt(3.0 * chi * chi + z1 * z1)
 	return 3.0 + z2 - sqrt(maxf((3.0 - z1) * (3.0 + z1 + 2.0 * z2), 0.0))
+
+
+## Outer edge of a hole's drawn disc in metres (galaxy-variety: the disc's
+## gameplay zone uses the same number, so what you see is what heats you).
+static func disc_radius(heat: float, seed: int, type: String, max_r := 0.0) -> float:
+	var d_out: float = heat * float(DISC_HEAT.get(type, 2.6)) * float(disc_feed(seed, type)[0])
+	if max_r > 0.0:
+		d_out = minf(d_out, max_r)
+	return d_out
+
+
+## How well fed this hole is (G 19:03: discs "all too small and too samey;
+## some should have basically no disc"): [size factor, brightness factor].
+## Starved holes keep only a faint hot ring at the ISCO; gluttons spread
+## their gas far out. Each type leans its own way, the seed picks.
+const FEED := {
+	# weights for starved / slim / fed / glutton
+	"blackhole": [0.18, 0.27, 0.35, 0.20],
+	"devourer": [0.0, 0.1, 0.4, 0.5],
+	"microquasar": [0.05, 0.45, 0.4, 0.1],
+	"binary_bh": [0.25, 0.4, 0.3, 0.05],
+	"lone_bh": [1.0, 0.0, 0.0, 0.0],
+}
+static func disc_feed(seed: int, type: String) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 31 + 7
+	var w: Array = FEED.get(type, [0.2, 0.3, 0.35, 0.15])
+	var x := rng.randf()
+	var k := 0
+	while k < 3 and x > float(w[k]):
+		x -= float(w[k])
+		k += 1
+	match k:
+		0: return [rng.randf_range(0.0, 0.06), rng.randf_range(0.35, 0.55)]
+		1: return [rng.randf_range(0.3, 0.6), rng.randf_range(0.7, 0.9)]
+		2: return [rng.randf_range(0.85, 1.5), 1.0]
+		_: return [rng.randf_range(1.9, 3.2), rng.randf_range(1.05, 1.25)]
+
+
+## Same, for a system (k = which hole of a binary).
+## Look seed of a system's disc (GalaxyGen sets disc_seed; old data: the id).
+static func disc_seed(s: Dictionary) -> int:
+	return int(s.get("disc_seed", s.id))
+
+
+static func disc_radius_of(s: Dictionary, st: Dictionary, k := 0) -> float:
+	if float(st.binary) > 0.0:
+		return disc_radius(float(st.heat), disc_seed(s) * 2 + k, s.type)
+	var orbit := 0.0
+	for f in s.features:
+		if f.kind == "companion":
+			orbit = float(f.orbit) * 0.85
+	return disc_radius(float(st.heat), disc_seed(s), s.type, orbit)
 
 
 static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false, type := "", max_r := 0.0) -> Node3D:
@@ -212,12 +291,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	var mass := kill / (1.0 + root1)
 	var pro := 2.0 * (1.0 + cos(2.0 / 3.0 * acos(-chi)))
 	var retro := 2.0 * (1.0 + cos(2.0 / 3.0 * acos(chi)))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed * 31 + 7
-	var d_out: float = heat * float(DISC_HEAT.get(type, 1.3)) * rng.randf_range(0.8, 1.2)
-	if max_r > 0.0:
-		d_out = minf(d_out, max_r)
-	d_out = maxf(d_out / mass, isco(chi) * 1.7)
+	var d_out: float = maxf(disc_radius(heat, seed, type, max_r) / mass, isco(chi) * 1.7)
 	if white:
 		d_out = heat * 1.6 / mass   # how far the outflow carries before it fades
 	var reach := maxf(d_out * 1.35, 30.0)   # wide enough for the lens to fade out gently
@@ -233,7 +307,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	m.set_shader_parameter("disc_out", d_out)
 	m.set_shader_parameter("reach", reach)
 	m.set_shader_parameter("seed", float(seed % 97))
-	m.set_shader_parameter("brightness", 2.2 * float(DISC_GLOW.get(type, 1.0)))
+	m.set_shader_parameter("brightness", 2.2 * float(DISC_GLOW.get(type, 1.0)) * (1.0 if white else float(disc_feed(seed, type)[1])))
 	if white:
 		# White hole: matter streams OUT, blue-white, spinning the other way.
 		m.set_shader_parameter("white", true)
@@ -245,6 +319,20 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	mi.scale = Vector3.ONE * reach * mass
 	mi.extra_cull_margin = reach * mass
 	n.add_child(mi)
+	if not white:
+		# Rubble falling in (one MultiMesh, orbits in its shader): child of
+		# the quad so it shares the disc's spin axis and size.
+		mi.add_child(hole_debris(isco(chi) / reach, d_out / reach, reach * mass, seed))
+	if not white:
+		var hw := HoleWatch.make(kill, chi)
+		hw.look = mi
+		hw.mass0 = mass
+		hw.reach = reach
+		n.add_child(hw)
+	if white:
+		# Sound cues in step with the shader's two burst clocks (black_hole.gdshader outflow()).
+		var sd := float(seed % 97)
+		n.add_child(CueClock.make("sp_white_burst", kill * 8.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
 	return n
 
 
@@ -463,18 +551,22 @@ static var _glow_quad: QuadMesh
 const GIANTS := ["red_giant", "carbon_star", "lbv", "cepheid", "blue_giant", "wolf_rayet"]
 
 
-static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3D:
+static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {}, star_index := 0) -> Node3D:
 	var n := Node3D.new()
 	var r := float(st.r)
 	var body := MeshInstance3D.new()
 	body.mesh = _fine_sphere()
+	if ty == "strange":
+		return _strange_star(n, body, st, col, seed, sys, star_index)
 	var m := ShaderMaterial.new()
 	m.shader = STAR_SURFACE
 	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
 	# Cooler (redder) stars are spottier; hot ones burn brighter.
 	var warmth := clampf(col.r - col.b, 0.0, 1.0)
 	m.set_shader_parameter("spots", 0.25 + 0.6 * warmth)
-	m.set_shader_parameter("brightness", 1.2 + 0.3 * (1.0 - warmth))
+	# Lower than before (space-scale: a white wall of star washed ships and
+	# markers out); the lanes carry the contrast.
+	m.set_shader_parameter("brightness", 1.0 + 0.2 * (1.0 - warmth))
 	m.set_shader_parameter("seed", fmod(r * 0.013, 17.0))
 	var giant := ty in GIANTS
 	var cool := warmth > 0.45
@@ -495,12 +587,28 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 	n.add_child(lens_warp(r, r * 3.2, r * 0.4))   # slight: shots there fly straight (vision rule)
 	# Weather: prominence loops that hang, drain and erupt (deep red plasma,
 	# hotter stars a paler orange).
-	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else col.lerp(Color(1.0, 0.55, 0.4), 0.35)
-	var act := StarActivity.make(14 if giant else 9, plasma, 1.5 if giant else 1.0, seed)
-	act.scale = Vector3.ONE * r
-	n.add_child(act)
+	# Hot stars stay salmon-red, never white: a loop is a hazard and must read
+	# apart from the pale disc behind it (v0.15 look pass).
+	var plasma := Color(1.0, 0.3, 0.1).lerp(col, 0.25) if cool else Color(1.0, 0.4, 0.24).lerp(col, 0.2)
+	# The loops are gameplay (Phenomena.prominences burns ships in them), so
+	# only stars of a system get them, drawn from exactly that list.
+	if not sys.is_empty():
+		var act := StarActivity.make_for(sys, star_index, plasma)
+		act.scale = Vector3.ONE * r
+		n.add_child(act)
 	# Glow: reaches past the corona (the kill zone reads as blinding light).
-	n.add_child(glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7))
+	var halo := glow(r, maxf(float(st.kill), r) * 2.6, col, 0.7)
+	# Up at the heat band the halo would lay a flat white veil over the
+	# whole surface (vision): it fades as you close in, the surface stays.
+	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
+	n.add_child(halo)
+	# Scale cues (vision rule 1): drifting rubble round the star, from
+	# ship-sized to hill-sized. Seen against the disc they slide past with
+	# parallax as you move, so the star reads as huge and far, not a
+	# lamp next to the ship.
+	if r > 4000.0 and not sys.is_empty():   # system stars only, not small companions
+		n.add_child(scale_specks(r, seed_of(r)))
+		n.add_child(star_traffic(r, seed_of(r)))
 	if float(st.heat) > float(st.kill):
 		# The heat band: a faint camera-facing warmth out to its edge. Never a
 		# sphere mesh: seen from outside its silhouette reads as a big flat
@@ -512,7 +620,254 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0) -> Node3
 	return n
 
 
+## Glittering grains of strange matter filling radius r: they wink as they
+## tumble, drift and swirl slowly round the swarm's centre.
+static func strangelet_swarm(r: float, seed := 0) -> Node3D:
+	var p := CPUParticles3D.new()
+	p.name = "Strangelets"
+	p.amount = 650
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.randomness = 1.0
+	p.local_coords = true
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = r * 0.85
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 180.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = r * 0.004
+	p.initial_velocity_max = r * 0.012
+	p.tangential_accel_min = r * 0.002
+	p.tangential_accel_max = r * 0.006
+	p.scale_amount_min = r * 0.01
+	p.scale_amount_max = r * 0.03
+	p.seed = seed
+	p.use_fixed_seed = true
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	p.mesh = q
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.disable_fog = true
+	m.no_depth_test = false
+	m.albedo_texture = _spark_tex()
+	p.material_override = m
+	# Wink: dark -> sharp flash -> dark, a few times in a life.
+	var gr := Gradient.new()
+	gr.offsets = PackedFloat32Array([0.0, 0.2, 0.26, 0.32, 0.6, 0.66, 0.72, 1.0])
+	gr.colors = PackedColorArray([Color(0, 0, 0), Color(0.25, 0.2, 0.35), Color(1.0, 0.92, 1.0), Color(0.2, 0.16, 0.3),
+		Color(0.25, 0.2, 0.35), Color(0.85, 0.95, 1.0), Color(0.2, 0.18, 0.3), Color(0, 0, 0)])
+	p.color_ramp = gr
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3.ONE * -r * 1.2, Vector3.ONE * r * 2.4)
+	return p
+
+
+static var _spark: ImageTexture
+## A four-point glint (a hard core with thin spikes), white on black.
+static func _spark_tex() -> ImageTexture:
+	if _spark:
+		return _spark
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var u := (x + 0.5) / n * 2.0 - 1.0
+			var v := (y + 0.5) / n * 2.0 - 1.0
+			var d := sqrt(u * u + v * v)
+			var core := exp(-d * d / 0.012)
+			var spikes := exp(-absf(u) * 40.0) * exp(-absf(v) * 3.0) + exp(-absf(v) * 40.0) * exp(-absf(u) * 3.0)
+			var a := clampf(core + spikes * 0.6, 0.0, 1.0) * clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(a, a, a, a))
+	_spark = ImageTexture.create_from_image(img)
+	return _spark
+
+
+const STRANGE_SURFACE := preload("res://assets/shaders/strange_surface.gdshader")
+
+
+## A strange quark star: a blazing crystal, not a ball of gas (no corona
+## rays, no boiling, a hard limb); a tight cold-white glow; the space round
+## it bends like round any star.
+static func _strange_star(n: Node3D, body: MeshInstance3D, st: Dictionary, col: Color, seed: int, sys: Dictionary, star_index: int) -> Node3D:
+	var r := float(st.r)
+	var m := ShaderMaterial.new()
+	m.shader = STRANGE_SURFACE
+	m.set_shader_parameter("tint", Vector3(0.92, 0.88, 1.0))
+	m.set_shader_parameter("seed", float(seed % 37))
+	body.material_override = m
+	body.scale = Vector3.ONE * r
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(body)
+	n.add_child(lens_warp(r, r * 3.2, r * 0.4))
+	if not sys.is_empty():
+		var act := StarActivity.make_for(sys, star_index, Color(0.85, 0.75, 1.0))
+		act.scale = Vector3.ONE * r
+		n.add_child(act)
+	var g := glow(r, maxf(float(st.kill), r) * 1.4, Color(0.9, 0.88, 1.0), 0.22)
+	(g.material_override as ShaderMaterial).set_shader_parameter("rays", 0.0)
+	n.add_child(g)
+	if float(st.heat) > float(st.kill):
+		var hb := glow(r, float(st.heat) * 1.15, Color(0.8, 0.75, 1.0), 0.12)
+		hb.name = "HeatHaze"
+		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.0)
+		n.add_child(hb)
+	return n
+
+
 const LENS := preload("res://assets/shaders/lens_warp.gdshader")
+static var _speck_mesh: Mesh
+static var _speck_mat: ShaderMaterial
+static var _hauler_mesh: ArrayMesh
+const SPACE_LUMP := preload("res://assets/shaders/space_lump.gdshader")
+
+
+const HOLE_DEBRIS := preload("res://assets/shaders/hole_debris.gdshader")
+
+
+## Lumps 10-90 m spiralling from the disc edge (r_out) to its inner edge
+## (r_in), in the hole quad's local units (unit = `metres` m).
+static func hole_debris(r_in: float, r_out: float, metres: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 77
+	var count := 70 if Quality.low() else 170
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _speck_mesh
+	mm.instance_count = count
+	for i in count:
+		mm.set_instance_transform(i, Transform3D.IDENTITY)   # the shader places it
+		var size := lerpf(10.0, 90.0, pow(rng.randf(), 2.5)) / metres
+		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randfn() * 0.025, size))
+	mm.custom_aabb = AABB(Vector3.ONE * -r_out * 1.1, Vector3.ONE * r_out * 2.2)
+	var m := ShaderMaterial.new()
+	m.shader = HOLE_DEBRIS
+	m.set_shader_parameter("r_in", r_in)
+	m.set_shader_parameter("r_out", r_out)
+	m.set_shader_parameter("spin_k", 1.1)
+	m.set_shader_parameter("rate", 1.0 / 240.0)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Debris"
+	mmi.multimesh = mm
+	mmi.material_override = m
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mmi
+
+
+static func seed_of(r: float) -> int:
+	return int(fmod(r * 7.31, 100000.0))
+
+
+## Rubble drifting round a body of radius r (scale cue): dark lumps 6-70 m
+## in a shell from just off the surface to 2.6 r, densest near the heat band.
+## One MultiMesh, one draw call; unshaded so they read as silhouettes on the
+## disc and vanish into black space.
+static func _lump_mesh() -> void:
+	if _speck_mesh == null:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 1.6
+		sm.radial_segments = 7
+		sm.rings = 4
+		_speck_mesh = sm
+		_speck_mat = ShaderMaterial.new()
+		_speck_mat.shader = SPACE_LUMP
+
+
+## A few haulers on slow orbits round a star, 80-160 m long: recognisable
+## ship silhouettes against the disc, so its size reads (vision v2).
+## Visual only, between 1.25 and 2.2 r, engines glowing at the back.
+static func star_traffic(r: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
+	if _hauler_mesh == null:
+		_hauler_mesh = _make_hauler()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 5
+	var count := 7
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.use_colors = false
+	mm.mesh = _hauler_mesh
+	mm.instance_count = count
+	for i in count:
+		mm.set_instance_transform(i, Transform3D.IDENTITY)
+		var rr := r * rng.randf_range(1.25, 2.2)
+		mm.set_instance_custom_data(i, Color(rr, rng.randf(), rng.randfn() * r * 0.15, rng.randf_range(80.0, 160.0)))
+	mm.custom_aabb = AABB(Vector3.ONE * -r * 2.5, Vector3.ONE * r * 5.0)
+	var m := ShaderMaterial.new()
+	m.shader = SPACE_LUMP
+	m.set_shader_parameter("mode", 1)
+	m.set_shader_parameter("orbit_w", 220.0 / (r * 1.6))   # ~220 m/s along the path
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "StarTraffic"
+	mi.multimesh = mm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Hauler silhouette, 1 unit long (nose -Z): spine, cargo pods, bridge,
+## engine block; vertex colour alpha 1 = engine glow.
+static func _make_hauler() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hull := Color(0.06, 0.055, 0.05, 0.0)
+	var boxes := [
+		[Vector3(0, 0, 0), Vector3(0.07, 0.06, 0.9), hull],          # spine
+		[Vector3(0, 0.02, -0.46), Vector3(0.12, 0.1, 0.1), hull],    # bridge
+		[Vector3(0, 0, 0.44), Vector3(0.16, 0.12, 0.12), hull],      # engine block
+		[Vector3(0, 0, 0.505), Vector3(0.12, 0.08, 0.01), Color(1, 1, 1, 1.0)],   # engine glow
+	]
+	for k in 5:
+		var z := -0.3 + k * 0.15
+		boxes.append([Vector3(0.09, 0, z), Vector3(0.1, 0.1, 0.12), hull])
+		boxes.append([Vector3(-0.09, 0, z), Vector3(0.1, 0.1, 0.12), hull])
+	for b in boxes:
+		var bm := BoxMesh.new()
+		bm.size = b[1]
+		var arr := bm.get_mesh_arrays()
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for i in ix:
+			st.set_color(b[2])
+			st.set_normal(ns[i])
+			st.add_vertex(vs[i] + b[0])
+	return st.commit()
+
+
+static func scale_specks(r: float, seed := 0) -> MultiMeshInstance3D:
+	_lump_mesh()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var count := 110 if Quality.low() else 240
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _speck_mesh
+	mm.instance_count = count
+	for i in count:
+		# Tumble: axis + speed (rad/s), so a near rock visibly turns.
+		mm.set_instance_custom_data(i, Color(rng.randfn(), rng.randfn(), rng.randfn(), rng.randf_range(0.05, 0.4)))
+		var dir := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
+		var dist := r * (1.08 + 1.5 * pow(rng.randf(), 1.8))
+		var size := lerpf(14.0, 110.0, pow(rng.randf(), 2.2))
+		var b := Basis(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf() * TAU)
+		b = b.scaled(Vector3(size * rng.randf_range(0.6, 1.4), size * rng.randf_range(0.5, 1.0), size))
+		mm.set_instance_transform(i, Transform3D(b, dir * dist))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "ScaleSpecks"
+	mi.multimesh = mm
+	mi.material_override = _speck_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## Space bending round a massive body of radius r: background stars and
@@ -533,6 +888,7 @@ static func lens_warp(r: float, reach: float, einstein: float) -> MeshInstance3D
 	mi.scale = Vector3.ONE * reach
 	mi.extra_cull_margin = reach
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = not Quality.low()   # perf: a screen copy every frame; Low skips the bend
 	return mi
 
 
@@ -683,6 +1039,126 @@ static func derelict_hulk(size: Vector3, seed: int, plate := false) -> Node3D:
 	return root
 
 
+## A cloud drawn as CloudShape's lobes (the same ones the game tests), so it
+## is ragged and lobed, never a perfect ball (G v0.15). Wisps are thinner.
+static var _cloud_noise: ImageTexture3D
+## The shared tiling noise volume for cloud_volume (32^3, 4 random channels).
+static func cloud_noise() -> ImageTexture3D:
+	if _cloud_noise == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7741
+		var imgs: Array[Image] = []
+		for z in 32:
+			var b := PackedByteArray()
+			b.resize(32 * 32 * 4)
+			for i in b.size():
+				b[i] = rng.randi() & 255
+			imgs.append(Image.create_from_data(32, 32, false, Image.FORMAT_RGBA8, b))
+		_cloud_noise = ImageTexture3D.new()
+		_cloud_noise.create(Image.FORMAT_RGBA8, 32, 32, 32, false, imgs)
+	return _cloud_noise
+
+
+static var force_shells := false   # dev bench: the old shell clouds
+static var _rim_mat: ShaderMaterial
+## Dev aid (vision: is the edge honest?): the effect boundary of a cloud, each
+## lobe at CloudShape.SOFT, drawn as bright rims over everything.
+static func debug_effect_rims(f: Dictionary) -> Node3D:
+	if _rim_mat == null:
+		var sh := Shader.new()
+		sh.code = "shader_type spatial;\nrender_mode unshaded, depth_test_disabled, depth_draw_never, cull_back, blend_mix, fog_disabled;\nvoid fragment() { float e = 1.0 - abs(dot(NORMAL, VIEW)); ALBEDO = vec3(1.0, 0.15, 1.0); ALPHA = smoothstep(0.9, 0.985, e); }\n"
+		_rim_mat = ShaderMaterial.new()
+		_rim_mat.shader = sh
+		_rim_mat.render_priority = 100
+	var n := Node3D.new()
+	n.name = "EffectRims"
+	for l in CloudShape.lobes(f):
+		var mi := MeshInstance3D.new()
+		mi.mesh = _sphere_mesh()
+		mi.material_override = _rim_mat
+		mi.transform = Transform3D((l.b as Basis) * CloudShape.SOFT, l.c)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(mi)
+	return n
+
+
+static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Cloud"
+	var k := 0
+	var lobes: Array = CloudShape.lobes(f)
+	if Quality.low() and (force_shells or opts.has("cells") or opts.has("rings")):
+		# Graphics Low: main body + the two largest lobes (fill cost inside
+		# a cloud); the game still tests every lobe (art 2026-12-16).
+		var side := lobes.slice(1).filter(func(l): return not l.wisp)
+		side.sort_custom(func(x, y): return absf((x.b as Basis).determinant()) > absf((y.b as Basis).determinant()))
+		lobes = [lobes[0]] + side.slice(0, 2)
+	if force_shells or opts.has("cells") or opts.has("rings"):
+		# Strange matter / radiation keep their shell looks (cells, rings).
+		for l in lobes:
+			var o := opts.duplicate()
+			o["seed"] = float(opts.get("seed", 0.0)) + k * 3.7
+			o["fill"] = 1.0
+			var vi := volume(1.0, tint, density * (0.55 if l.wisp else 1.0), o)
+			vi.transform = Transform3D(l.b, l.c)
+			root.add_child(vi)
+			k += 1
+		return root
+	# One form per cloud (vision r2: each cloud its own overall form). ONE
+	# march per cloud through its bounding sphere, all lobes tested inside
+	# the shader (vision r3: cost).
+	var r: float = maxf(float(f.radius), 1.0)
+	var form := float(absi(CloudShape._seed(f)) % 4)
+	var lcs := PackedVector3Array()
+	var ixs := PackedVector3Array()
+	var iys := PackedVector3Array()
+	var izs := PackedVector3Array()
+	var lws := PackedFloat32Array()
+	for l in lobes.slice(0, 12):
+		var inv: Basis = l.inv
+		lcs.append((l.c as Vector3) / r)
+		ixs.append(inv.x * r)
+		iys.append(inv.y * r)
+		izs.append(inv.z * r)
+		lws.append(1.0 if l.wisp else 0.0)
+	while lcs.size() < 12:
+		lcs.append(Vector3.ZERO)
+		ixs.append(Vector3.ZERO)
+		iys.append(Vector3.ZERO)
+		izs.append(Vector3.ZERO)
+		lws.append(0.0)
+	var mi := MeshInstance3D.new()
+	mi.name = "CloudVolume"
+	mi.mesh = _sphere_mesh()
+	var m := ShaderMaterial.new()
+	m.shader = CLOUD_VOLUME
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("density", density * 1.8)
+	m.set_shader_parameter("seed", float(opts.get("seed", 0.0)))
+	m.set_shader_parameter("speed", float(opts.get("speed", 0.004)) * 0.3)
+	m.set_shader_parameter("flicker", float(opts.get("flicker", 0.0)))
+	m.set_shader_parameter("lit", float(opts.get("lit", 0.0)))
+	m.set_shader_parameter("dull", float(opts.get("dull", 0.0)))
+	# The star sits at the system root: in cloud space (sphere of radius r*1.03).
+	m.set_shader_parameter("star_obj", -(f.pos as Vector3) / (float(f.radius) * 1.03))
+	m.set_shader_parameter("form", float(opts.get("form", form)))
+	m.set_shader_parameter("crisp", float(opts.get("crisp", 0.0)))
+	m.set_shader_parameter("noise_tex", cloud_noise())
+	m.set_shader_parameter("steps", [5, 6, 7][clampi(Quality.level, 0, 2)])
+	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
+	m.set_shader_parameter("lc", lcs)
+	m.set_shader_parameter("ix", ixs)
+	m.set_shader_parameter("iy", iys)
+	m.set_shader_parameter("iz", izs)
+	m.set_shader_parameter("lw", lws)
+	mi.material_override = m
+	mi.scale = Vector3.ONE * r * 1.03
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_to_group("cloud_volumes")
+	root.add_child(mi)
+	return root
+
+
 ## A feature's look (nebulae, storms, comets...). Moving ones are moved by
 ## the galaxy from the clock (meta "feature").
 static func feature(f: Dictionary, sys_id: int) -> Node3D:
@@ -691,45 +1167,46 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	var seed := float(hash([sys_id, int(f.pos.x), int(f.pos.z)]) % 1000) * 0.1
 	match f.kind:
 		"nebula_emission":
-			n.add_child(volume(f.radius, Color(0.55, 0.42, 0.3), 0.32, {"seed": seed, "noise_scale": 2.5}))
-			n.add_child(label("GLOWING NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.85, 0.75, 0.6)))
+			# Lit from within, rose-salmon (hydrogen glow): brighter than any dust and
+			# its own hue; for deutan/protan eyes it reads light warm, apart from
+			# dust's dark dull brown and ion blue by lightness too (vision r5).
+			n.add_child(cloud(f, Color(0.78, 0.42, 0.4), 0.32, {"seed": seed, "noise_scale": 2.5, "crisp": 1.0, "lit": 1.0}))
+			n.add_child(NebulaFog.make(f, 600.0, Color(0.5, 0.28, 0.27)))
+			n.add_child(label("GLOWING NEBULA · you see only 600 m", Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
-			n.add_child(volume(f.radius, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
-			n.add_child(label("DARK NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0}))
+			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
+			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
-			n.add_child(volume(f.radius, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4}))
-			n.add_child(label("ION NEBULA", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0}))
+			n.add_child(label("ION NEBULA · shields regrow slowly", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust":
-			n.add_child(volume(f.radius, Color(0.42, 0.36, 0.3), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01}))
-			n.add_child(label("DUST CLOUD", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
-		"radiation", "radiation_belt":
-			n.add_child(volume(f.radius, Color(0.75, 0.8, 0.5), 0.18, {"seed": seed, "rings": 5.0}))
-			n.add_child(label("RADIATION" if f.kind == "radiation" else "RADIATION BELT", Vector3(0, f.radius * 0.35, 0), Color(0.9, 0.95, 0.6)))
+			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
+			n.add_child(cloud(f, Color(0.38, 0.32, 0.26), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01, "dull": 1.0}))
+			n.add_child(label("DUST CLOUD · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
 		"ion_storm":
-			n.add_child(volume(f.radius, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
-			n.add_child(label("ION STORM", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
+			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
+			n.add_child(label("ION STORM · switches parts off", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
 		"comet":
 			var nucleus := WorldArt.rock(f.radius, int(seed * 10.0), Color(0.85, 0.9, 0.95), false)
 			n.add_child(nucleus)
 			n.add_child(volume(f.radius * 3.0, Color(0.8, 0.9, 1.0), 0.45, {"edge": 1.5}))
-			var tail := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 10.0
-			cm.bottom_radius = 160.0
-			cm.height = f.tail
-			tail.mesh = cm
-			var tm := ShaderMaterial.new()
-			tm.shader = CLOUD
-			tm.set_shader_parameter("tint", Color(0.75, 0.85, 1.0))
-			tm.set_shader_parameter("density", 0.4)
-			tm.set_shader_parameter("noise_scale", 5.0)
-			tm.set_shader_parameter("speed", 0.2)
-			tail.material_override = tm
-			var back: Vector3 = -(f.motion.dir as Vector3)
-			tail.position = back * f.tail * 0.5
-			tail.basis = Basis(Quaternion(Vector3.UP, -back))
-			n.add_child(tail)
-			n.add_child(label("COMET", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+			# Far read (vision, space-big): one bright head and one long
+			# tail away from the star (CometTail turns it as the comet moves).
+			n.add_child(CometTail.make(f))
+			var head := MeshInstance3D.new()
+			var hq := QuadMesh.new()
+			hq.size = Vector2.ONE
+			head.mesh = hq
+			var hm := ShaderMaterial.new()
+			hm.shader = preload("res://assets/shaders/comet_head.gdshader")
+			hm.set_shader_parameter("near_from", f.radius * 15.0)
+			hm.set_shader_parameter("near_to", f.radius * 50.0)
+			head.material_override = hm
+			head.extra_cull_margin = 100.0
+			head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			n.add_child(head)
+			n.add_child(label("COMET · the core kills on touch", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
 		"antimatter":
 			n.add_child(volume(f.radius, Color(0.95, 0.85, 1.0), 0.8, {"cells": 6.0, "speed": 0.2}))
 			n.add_child(volume(f.radius * 2.5, Color(0.8, 0.7, 1.0), 0.25, {"edge": 2.0}))
@@ -750,7 +1227,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			lm.albedo_color = Color(1.0, 0.98, 0.9)
 			line.material_override = lm
 			n.add_child(line)
-			n.add_child(label("COSMIC STRING", Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
+			n.add_child(label("COSMIC STRING · cuts through ships", Vector3(0, 150, 0), Color(1.0, 0.95, 0.85)))
 		"derelict":
 			var rng := RandomNumberGenerator.new()
 			rng.seed = int(seed * 100.0)
@@ -760,10 +1237,13 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				hulk.position = Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * f.radius * 0.8
 				hulk.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))
 				n.add_child(hulk)
-			n.add_child(label("DERELICTS" + (" · drones?" if f.get("drones", false) else ""), Vector3(0, f.radius * 0.6 + 60.0, 0), Color(0.8, 0.78, 0.72)))
+			n.add_child(label("DERELICTS · salvage" + (", may be guarded" if f.get("drones", false) else ""), Vector3(0, f.radius * 0.6 + 60.0, 0), Color(0.8, 0.78, 0.72)))
 		"strangelet":
-			n.add_child(volume(f.radius, Color(0.85, 0.55, 0.8), 0.45, {"cells": 9.0, "speed": 0.05, "seed": seed}))
-			n.add_child(label("STRANGELETS", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
+			# Not a gas cloud (G: "way too normal"): a swarm of glittering
+			# grains of strange matter, winking as they turn, over a thin haze.
+			n.add_child(cloud(f, Color(0.75, 0.6, 0.85), 0.14, {"cells": 9.0, "speed": 0.05, "seed": seed}))
+			n.add_child(strangelet_swarm(float(f.radius), int(seed * 100.0)))
+			n.add_child(label("STRANGELETS · convert unshielded parts", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:
@@ -772,7 +1252,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				plate.rotation.y = -float(pl.yaw)
 				n.add_child(plate)
 		"lagrange":
-			n.add_child(label("LAGRANGE POCKET", Vector3(0, 200, 0), Color(0.8, 0.85, 0.9)))
+			n.add_child(label("LAGRANGE POCKET · rich, calm field", Vector3(0, 200, 0), Color(0.8, 0.85, 0.9)))
 		"companion":
 			# A star losing gas to its compact partner: the gas stream points
 			# at the centre (the galaxy turns it each frame).
@@ -816,7 +1296,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(volume(float(f.radius), Color(0.4, 0.45, 0.6), 0.08, {"edge": 6.0}))
 			n.add_child(label(("PRIMORDIAL" if f.kind == "primordial_bh" else "WANDERING") + " BLACK HOLE · pulls you in", Vector3(0, float(f.kill) + 220.0, 0), Color(0.85, 0.88, 1.0)))
 		"radiation":
-			n.add_child(volume(f.radius, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
+			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · cover your crew with shields", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
 		"radiation_belt":
 			var belt := MeshInstance3D.new()
@@ -826,7 +1306,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			tm.rings = 64
 			tm.ring_segments = 12
 			belt.mesh = tm
-			belt.scale = Vector3(1, 0.35, 1)
+			belt.scale = Vector3(1, CloudShape.BELT_FLAT, 1)   # the game tests this torus (CloudShape.belt_inside)
 			var bmat := ShaderMaterial.new()
 			bmat.shader = CLOUD
 			bmat.set_shader_parameter("tint", Color(0.7, 0.9, 0.6))
@@ -834,9 +1314,39 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			bmat.set_shader_parameter("flicker", 0.5)
 			belt.material_override = bmat
 			n.add_child(belt)
-			n.add_child(label("RADIATION BELT", Vector3(0, float(f.radius) * 0.4, 0), Color(0.85, 1.0, 0.7)))
+			# Under the belt, off the planet from any side (v0.15 review: the label
+			# sat across the world it circles).
+			n.add_child(label("RADIATION BELT · hurts crew, drains shields", Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
+
+
+const RING_BAND := preload("res://assets/shaders/planet_ring_band.gdshader")
+
+
+## A gas giant's ring band in the planet's XZ plane, where the galaxy puts
+## the ring's ice rocks (feature "rings", radius = outer edge). Shadowed by
+## the planet on the side away from the star. Add at the planet's centre.
+static func planet_rings(f: Dictionary, planet_r: float, to_star: Vector3, seed := 0) -> MeshInstance3D:
+	var outer := float(f.radius) / planet_r
+	var mi := MeshInstance3D.new()
+	mi.name = "Rings"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2.ONE * outer * 2.0
+	mi.mesh = pm
+	mi.scale = Vector3.ONE * planet_r
+	var m := ShaderMaterial.new()
+	m.shader = RING_BAND
+	m.set_shader_parameter("inner", 1.35)
+	m.set_shader_parameter("outer", outer)
+	m.set_shader_parameter("to_star", to_star.normalized())
+	m.set_shader_parameter("seed", float(seed % 1000) * 0.01)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	m.set_shader_parameter("tint", [Vector3(0.82, 0.78, 0.7), Vector3(0.78, 0.8, 0.84), Vector3(0.84, 0.74, 0.62)][rng.randi() % 3])
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## A wormhole mouth (shown while open).
@@ -897,15 +1407,27 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 		3:  # antimatter blast
 			arena._flash(a, Color(1.0, 0.95, 1.0, 0.85), b.x * 0.6, 1.2)
 			ArtFx.blast_wave(arena, a, b.x, 1.4)
-		4:  # flare (b.z 1 = strangelet burst): the star blazes
+		4:  # flare (b.z 1 = strangelet burst): the star blazes, and the pulse leaves it
+			var sr := _star_r(ph, int(b.x))
 			if b.z > 0.5:
 				arena._flash(a, Color(0.95, 0.6, 0.9, 0.55), 4000.0 * b.y, 2.5)
+				star_pulse(arena, a, sr, maxf(4000.0 * b.y, sr * 6.0), Color(0.95, 0.6, 0.95), 3.2, 2, 1.2)
 			else:
 				arena._flash(a, Color(1.0, 0.7, 0.5, 0.5), 3000.0 * maxf(b.y, 1.0), 2.0)
-		5:  # quake
+				star_pulse(arena, a, sr, maxf(3000.0 * maxf(b.y, 1.0), sr * 6.0), Color(1.0, 0.72, 0.5), 3.0, 2, 1.0)
+		5:  # quake: the crust cracks and a ringing shell goes out (magnetar starquake)
+			var sr := _star_r(ph, int(b.x))
 			arena._flash(a, Color(0.85, 0.8, 1.0, 0.4), 1500.0, 1.0)
+			star_pulse(arena, a, sr, maxf(1500.0, sr * 8.0), Color(0.8, 0.82, 1.0), 2.4, 3, 0.9)
+			# One thump if you are in the quake's reach (systems drop out:
+			# the shake says it happened to you).
+			var qcam: Camera3D = arena.get_viewport().get_camera_3d()
+			if qcam and qcam.global_position.distance_to(a) < maxf(1500.0, sr * 8.0):
+				CameraShake.request(a, 0.45, sr * 8.0, "quake")
 		6:  # eruption
+			var sr := _star_r(ph, int(b.x))
 			arena._flash(a, Color(0.95, 0.97, 1.0, 0.7), 1200.0, 1.5)
+			star_pulse(arena, a, sr, maxf(1200.0 * 2.0, sr * 6.0), Color(0.95, 0.97, 1.0), 2.6, 1, 1.1)
 		7:  # gas flash
 			arena._flash(a, Color(1.0, 0.75, 0.4, 0.6), b.x, 1.0)
 		8:  # a ship crossing a horizon (b.x = ship id, b.y = hole radius)
@@ -918,11 +1440,35 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			if mine == int(b.x) and sh != null and is_instance_valid(sh):
 				var chi := 0.7
 				var axis := Vector3.UP
-				for h in ph.holes_cached(ph.galaxy.system_of(a)) if ph.has_method("holes_cached") else []:
+				for h in ph.holes_cached(ph.galaxy.ship_system(sh)) if ph.has_method("holes_cached") else []:
 					if (h.pos as Vector3).distance_to(a) < 1.0:
 						chi = float(h.chi)
 						axis = h.axis
-				InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
+				var view := InfallView.start(arena, sh, a, b.z, b.y, chi, axis)
+				var sys: Dictionary = ph.galaxy.system(ph.galaxy.ship_system(sh))   # space-local: the ship's id, not its position
+				view.outside = func() -> Dictionary: return outside_of(sys, ph.clock(), a)
+
+
+static func _star_r(ph: Node, sys_id: int) -> float:
+	if ph == null or ph.get("galaxy") == null:
+		return 200.0
+	var st: Dictionary = Gen.star_of(ph.galaxy.system(sys_id))
+	return maxf(float(st.get("r", 200.0)), 30.0)
+
+
+## For the inside-the-hole view: where the bright outside things are (jets
+## of a microquasar, its lobes, a companion star), from the hole at `at`.
+static func outside_of(s: Dictionary, clock: float, at: Vector3) -> Dictionary:
+	var out := {"jet": Vector3.ZERO, "points": []}
+	if "jets" in ST.T[s.type].effects:
+		out.jet = jet_dir_at(s, clock, 0.0, 0)
+		var R := Gen.radius_of(s)
+		for k in 2:
+			out.points.append([at + jet_dir_at(s, clock, 0.92, k) * R * 0.92, Color(0.55, 0.5, 1.0) * 0.6, 0.06])
+	for f in s.features:
+		if f.kind == "companion" and out.points.size() < 4:
+			out.points.append([at + Gen.feature_pos(f, clock), Color(1.0, 0.8, 0.55), 0.05])
+	return out
 
 
 ## Easter egg (G): seen from outside, a ship falling into a black hole never
@@ -1122,11 +1668,16 @@ static func anomaly_portal(radius: float, seed := 0, beacon := false, kind := ""
 			root.add_child(echo)
 	# Beacon throats (shortest way to a jump gate) burn warm gold.
 	var lc := Color(1.0, 0.85, 0.55) if beacon else Color(0.92, 0.96, 1.0)
-	root.add_child(glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9))
+	# Both lights fade as you close in, so the mouth and its tunnel show
+	# instead of a white-out (the halo is for steering from far away).
+	var core := glow(radius * 0.4, radius * 2.2, lc, 1.1 if beacon else 0.9)
+	(core.material_override as ShaderMaterial).set_shader_parameter("near_fade", radius * 3.5)
+	root.add_child(core)
 	# A wide soft halo that carries through kilometres of fog: the throats
 	# are the lights you steer by.
 	var halo := glow(radius * 0.2, radius * (9.0 if beacon else 6.0), lc, 0.5 if beacon else 0.3)
 	(halo.material_override as ShaderMaterial).set_shader_parameter("rays", 1.6)
+	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", radius * 8.0)
 	root.add_child(halo)
 	var disc := MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -1164,7 +1715,7 @@ static func anomaly_beacon(height := 1500.0) -> Node3D:
 ## Thick fog for while the camera is inside an anomaly pocket (call with
 ## density 0 to clear). Lights (glows, portals, beacons) ignore fog, so they
 ## shine through the murk the way Dark Bramble's do.
-static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
+static func anomaly_fog(parent: Node, tint: Color, density := 0.0007) -> void:
 	for n in parent.get_children():
 		if n is WorldEnvironment:
 			var e: Environment = n.environment
@@ -1172,11 +1723,108 @@ static func anomaly_fog(parent: Node, tint: Color, density := 0.0011) -> void:
 			e.fog_light_color = tint.darkened(0.55)
 			e.fog_light_energy = 0.8
 			e.fog_density = density
-			e.fog_sky_affect = 1.0
+			e.fog_sky_affect = 0.75   # the strange sky still shows through: never one flat fill
 			# The fog takes the murky sky's colours with depth, so it is never
 			# one flat fill.
 			e.fog_aerial_perspective = 0.0
 			return
+
+
+## The game's own picture: in a match the world is drawn by the clarity
+## split view's view 0 (a SubViewport), not by the root viewport, so a
+## full-screen remap (inside a hole, Tangled space) must sit right on top of
+## that view and use its camera. Returns {"parent": Control, "cam": Camera3D,
+## "rect": Rect2}, or {} where the root viewport draws the world (tools).
+static var _split_ref: WeakRef = null
+static var _split_retry := 0
+## Wormhole transit around the game's camera (galaxy times it): add the
+## returned node, call set_progress(0..1) each frame; it frees itself at 1.
+static func wormhole_tunnel(host: Node) -> WormholeTunnel:
+	var w := WormholeTunnel.new()
+	w.name = "WormholeTunnel"
+	host.add_child(w)
+	return w
+
+
+static func main_view(node: Node) -> Dictionary:
+	var sv: Node = _split_ref.get_ref() if _split_ref else null
+	if sv == null or not is_instance_valid(sv) or not sv.is_inside_tree():
+		sv = null
+		if Engine.get_process_frames() < _split_retry:
+			return {}
+		_split_retry = Engine.get_process_frames() + 30   # tools without a split view: look again later
+		var sc := load("res://scripts/clarity/split_view.gd")
+		for n in node.get_tree().root.find_children("*", "Control", true, false):
+			if n.get_script() == sc:
+				sv = n
+				break
+		_split_ref = weakref(sv) if sv else null
+	if sv == null or not sv.is_visible_in_tree():
+		return {}
+	var holders: Array = sv.get("_holders")
+	if holders.is_empty() or not (holders[0] as Control).visible:
+		return {}
+	return {"parent": sv, "cam": (sv.get("_cams") as Array)[0], "rect": (sv.get("_rects") as Array)[0]}
+
+
+## Put a full-screen effect rect over the game's picture (see main_view):
+## drawn after the views, before the split view's own markers. Call every
+## frame; returns the camera that makes the picture.
+static func place_over_view(rect: Control, home: Node) -> Camera3D:
+	var mv := main_view(home)
+	if mv.is_empty():
+		if rect.get_parent() != home:
+			rect.reparent(home, false)
+			rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+			rect.position = Vector2.ZERO
+		return home.get_viewport().get_camera_3d()
+	var p: Control = mv.parent
+	if rect.get_parent() != p:
+		rect.reparent(p, false)
+		rect.show_behind_parent = true
+		rect.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	p.move_child(rect, p.get_child_count() - 1)
+	var r: Rect2 = mv.rect
+	rect.position = r.position
+	rect.size = r.size
+	return mv.cam
+
+
+const STAR_PULSE := preload("res://assets/shaders/star_pulse.gdshader")
+
+
+## A pulse leaving a star: `waves` ragged shells of its light racing out
+## from radius r to `reach` (flares, quakes, eruptions, magnetar outbursts),
+## and the star's own flash. Cosmetic, any peer.
+static func star_pulse(host: Node, at: Vector3, r: float, reach: float, tint: Color, life := 3.0, waves := 1, strength := 1.0) -> void:
+	if host == null or not host.is_inside_tree() or DisplayServer.get_name() == "headless":
+		return
+	if _glow_quad == null:
+		_glow_quad = QuadMesh.new()
+		_glow_quad.size = Vector2(2, 2)
+	for k in waves:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _glow_quad
+		var m := ShaderMaterial.new()
+		m.shader = STAR_PULSE
+		m.set_shader_parameter("body", r / reach)
+		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+		m.set_shader_parameter("strength", strength * (1.0 - 0.25 * k))
+		m.set_shader_parameter("seed", randf() * 50.0)
+		m.set_shader_parameter("phase", 0.0)
+		mi.material_override = m
+		mi.scale = Vector3.ONE * reach
+		mi.extra_cull_margin = reach
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = at
+		host.add_child(mi)
+		var tw := mi.create_tween()
+		if k > 0:
+			mi.visible = false
+			tw.tween_interval(life * 0.22 * k)
+			tw.tween_callback(func(): mi.visible = true)
+		tw.tween_method(func(v: float): m.set_shader_parameter("phase", v), 0.0, 1.0, life)
+		tw.tween_callback(mi.queue_free)
 
 
 const WRAP_FLASH := preload("res://assets/shaders/wrap_flash.gdshader")
@@ -1205,8 +1853,12 @@ static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6
 		rect.material = m
 		layer.add_child(rect)
 		layer.set_meta("amount", 0.0)
+		layer.set_meta("rect", rect)
+		layer.tree_exiting.connect(func(): if is_instance_valid(rect): rect.queue_free())
 		host.add_child(layer)
-	var m := (layer.get_node("R") as ColorRect).material as ShaderMaterial
+	var lrect: ColorRect = layer.get_meta("rect")
+	place_over_view(lrect, layer)
+	var m := lrect.material as ShaderMaterial
 	var amt: float = layer.get_meta("amount", 0.0)
 	var dt := host.get_process_delta_time()
 	if want == 0:
@@ -1218,7 +1870,7 @@ static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6
 	if want == 0 and amt <= 0.0:
 		layer.queue_free()
 		return
-	var vp := host.get_viewport().get_visible_rect().size
+	var vp := lrect.size
 	m.set_shader_parameter("rho", clampf(rho, 0.0, 1.0))
 	m.set_shader_parameter("amount", amt)
 	m.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
@@ -1231,7 +1883,8 @@ static func tangle_lens(host: Node, curve: String, rho: float, tint := Color(0.6
 static func anomaly_wrap_flash(host: Node, from_world: Vector3, to_world: Vector3, through_throat := true) -> void:
 	if host == null or not host.is_inside_tree():
 		return
-	var cam := host.get_viewport().get_camera_3d()
+	var mv := main_view(host)
+	var cam: Camera3D = mv.cam if not mv.is_empty() else host.get_viewport().get_camera_3d()
 	var col := Color(1.0, 0.9, 0.65) if through_throat else Color(0.8, 0.9, 1.0)
 	var near := cam != null and (cam.global_position.distance_to(from_world) < 700.0 or cam.global_position.distance_to(to_world) < 700.0)
 	if near:
@@ -1246,14 +1899,100 @@ static func anomaly_wrap_flash(host: Node, from_world: Vector3, to_world: Vector
 		rect.material = m
 		layer.add_child(rect)
 		host.add_child(layer)
+		# Over the game's picture only (the HUD stays readable on top).
+		place_over_view(rect, layer)
+		var step := func(v: float) -> void:
+			if is_instance_valid(rect):
+				place_over_view(rect, layer)
+			m.set_shader_parameter("t", v)
+		var done := func() -> void:
+			if is_instance_valid(rect):
+				rect.queue_free()
+			layer.queue_free()
 		var tw := layer.create_tween()
-		tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, 0.8)
-		tw.tween_callback(layer.queue_free)
+		tw.tween_method(step, 0.0, 1.0, 0.8)
+		tw.tween_callback(done)
 	for p in [from_world, to_world]:
 		var g := glow(30.0, 600.0, col, 1.4)
+		# Seen from far away; the screen flash covers the ship's own end.
+		(g.material_override as ShaderMaterial).set_shader_parameter("near_fade", 900.0)
 		host.add_child(g)
 		g.global_position = p
 		var tw2 := g.create_tween()
 		tw2.tween_property(g, "scale", Vector3.ONE * 1400.0, 1.2).set_ease(Tween.EASE_OUT)
 		tw2.parallel().tween_method(func(v: float): (g.material_override as ShaderMaterial).set_shader_parameter("strength", v), 1.4, 0.0, 1.2)
 		tw2.tween_callback(g.queue_free)
+
+
+const BELT_BAND := preload("res://assets/shaders/belt_band.gdshader")
+## A system asteroid belt (galaxy "belt": pos 0, inner, radius = outer, mid,
+## width). Reads as a wide band from arrival: three thin stacked dust sheets
+## (some thickness when seen low) plus far rock specks with a pixel floor,
+## denser in clumps. The specks fade up close, where the real rocks are.
+static func belt(f: Dictionary, seed := 0) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Belt"
+	var inner := float(f.inner)
+	var outer := float(f.radius)
+	var w := outer - inner
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	# Always warm grit (a grey variant read as a white band in matches; vision 1c).
+	var tint: Vector3 = [Vector3(0.74, 0.64, 0.52), Vector3(0.7, 0.6, 0.5), Vector3(0.78, 0.64, 0.48)][rng.randi() % 3]
+	var pm := PlaneMesh.new()
+	pm.size = Vector2.ONE * outer * 2.1
+	var layers := [0.0] if Quality.low() else [-1.0, 0.0, 1.0]
+	for ly in layers:
+		var mi := MeshInstance3D.new()
+		mi.mesh = pm
+		var m := ShaderMaterial.new()
+		m.shader = BELT_BAND
+		m.set_shader_parameter("inner", inner + w * 0.04 * ly)
+		m.set_shader_parameter("outer", outer - w * 0.05 * ly)
+		m.set_shader_parameter("tint", tint * (1.0 - absf(ly) * 0.08))
+		m.set_shader_parameter("opacity", 0.48 if ly == 0.0 else 0.18)
+		m.set_shader_parameter("seed", float(seed % 1000) * 0.013)
+		m.set_shader_parameter("layer", ly)
+		mi.material_override = m
+		mi.position.y = ly * w * 0.035
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(mi)
+	# Far rocks: specks in clumps round the ring.
+	var count := 700 if Quality.low() else 2200
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = q
+	mm.instance_count = count
+	var pockets: Array = []
+	for k in 9:
+		pockets.append(rng.randf() * TAU)
+	for i in count:
+		var a := rng.randf() * TAU
+		if rng.randf() < 0.55:
+			a = float(pockets[rng.randi() % pockets.size()]) + rng.randfn(0.0, 0.08)
+		var r := inner + w * clampf(0.5 + rng.randfn(0.0, 0.22), 0.04, 0.96)
+		var p := Vector3(cos(a) * r, rng.randfn(0.0, w * 0.025), sin(a) * r)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(15.0, 70.0)), p))
+	var gi := MultiMeshInstance3D.new()
+	gi.name = "BeltSpecks"
+	gi.multimesh = mm
+	var gm := ShaderMaterial.new()
+	gm.shader = preload("res://assets/shaders/field_glint.gdshader")
+	gm.set_shader_parameter("tint", Vector3(1.0, 0.9, 0.76))
+	gm.set_shader_parameter("energy", 1.0)
+	gm.set_shader_parameter("min_px", 2.2)
+	gm.set_shader_parameter("near_fade", 400.0)
+	# Far specks shrink and dim from 2.5 band widths out: seen along the ring
+	# (match gates look across it) thousands of far specks must not pile up
+	# into a white smear (vision step 1c).
+	gm.set_shader_parameter("field_r", w)
+	gi.material_override = gm
+	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gi.extra_cull_margin = w
+	n.add_child(gi)
+	# Up close: real lit rocks round the camera (vision r5: beside or in the
+	# band you must see you are at a belt).
+	n.add_child(BeltRocks.make(f, seed, n))
+	return n

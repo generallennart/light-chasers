@@ -26,7 +26,7 @@ const FACING_DIRS := {"front": Vector3(0, 0, -1), "back": Vector3(0, 0, 1), "lef
 const WEAPON_FACINGS := ["", "front", "right", "back", "left", "up", "down"]
 const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_rapid", "laser_m", "laser_l", "cannon_lite", "cannon_m",
 	"cannon_l", "rocket_lite", "rocket_m", "rocket_l", "ion", "emp", "stunner", "halberd", "aperture", "tractor",
-	"firebomb", "breachbomb", "probe", "probe2", "strange_launcher"]
+	"firebomb", "breachbomb", "probe", "probe2", "strange_launcher", "hook"]
 
 
 ## A part a crew seat fires: listed above or any Defs entry with "weapon".
@@ -59,7 +59,7 @@ const BIBLE := {
 	"mining": {"value": 50, "cp": 1}, "cargo": {"value": 15, "cp": 0}, "collector": {"value": 40, "cp": 1}, "scanner": {"value": 50, "cp": 2}, "control": {"value": 60, "cp": 2}, "control_l": {"value": 160, "cp": 4}, "deep_scanner": {"value": 90, "cp": 4},
 	"ion": {"value": 75, "cp": 4}, "emp": {"value": 75, "cp": 4}, "stunner": {"value": 85, "cp": 4},
 	"halberd": {"value": 130, "cp": 6}, "strange_launcher": {"value": 520, "cp": 12}, "strange_seeder": {"value": 1000, "cp": 6}, "emitter": {"value": 75, "cp": 2}, "prism": {"value": 85, "cp": 0},
-	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6},
+	"aperture": {"value": 60, "cp": 0}, "tractor": {"value": 140, "cp": 6}, "hook": {"value": 45, "cp": 2},
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
 	"charge": {"value": 10, "cp": 0}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
 	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2},
@@ -74,7 +74,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"@": "control", "$": "control_l",
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
-	"G": "tractor", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
+	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
 	"f": "refinery", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
@@ -86,7 +86,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"l": "laser_lite", "w": "laser_m", "x": "laser_l", "c": "cannon_lite", "g": "cannon_m", "n": "cannon_l",
 	"u": "rocket_lite", "v": "rocket_m", "z": "rocket_l", "a": "pd_l",
 	# Mining loop: collector (tractor beams for drifting ore).
-	"&": "collector"}
+	"&": "collector",
+	# Boost (v0.15): small and large booster (builder owns the catalogue).
+	"]": "booster_s", ")": "booster"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
@@ -100,7 +102,7 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture", "tractor",
+const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture",
 	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "ward", "drones"]
 
 
@@ -118,13 +120,18 @@ static func prototype_ok(d: Dictionary) -> bool:
 	return true
 
 
+static var _names: Array = []   # perf: names() is asked every bot think; rebuilt when the saves reload
+
+
 static func names() -> Array:
 	_load_saved()
-	var out: Array = Designs.ORDER.filter(func(n): return prototype_ok(get_design(n)))
-	for n in _saved:
-		if not n in out:
-			out.append(n)
-	return out
+	if _names.is_empty():
+		var out: Array = Designs.ORDER.filter(func(n): return prototype_ok(get_design(n)))
+		for n in _saved:
+			if not n in out:
+				out.append(n)
+		_names = out
+	return _names.duplicate()
 
 
 static func is_preset(design_name: String) -> bool:
@@ -277,6 +284,45 @@ static func owners(cells: Array) -> Dictionary:
 		for p in covered(cells[i]):
 			at[p] = i
 	return at
+
+
+## One line for a solo pick (vision 2026-12-16): a ship built for more crew,
+## flown by its pilot alone, names what stays off. "" when the pilot alone
+## runs everything. Mirrors CombatShip.assign_control's BALANCED order.
+static func solo_note(design_name: String) -> String:
+	var d := get_design(design_name)
+	var cells: Array = d.get("cells", [])
+	var crew_n := seats_of(cells).size()
+	var brain := 0
+	var groups := {"guns": [], "defence": [], "pod": []}
+	for c in cells:
+		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+		if Defs.MODULES[c[0]].has("cp") and not (c.size() > 7 and c[7]):
+			groups["guns" if Defs.MODULES[c[0]].has("weapon") else ("pod" if c[0] == "pod" else "defence")].append(c[0])
+	groups.defence.sort_custom(func(a, b): return Defs.family(a) == "shield" and Defs.family(b) != "shield")
+	var order := []
+	var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
+	while not lists[0].is_empty() or not lists[1].is_empty():
+		for l in lists:
+			if not l.is_empty():
+				order.append(l.pop_front())
+	order.append_array(groups.pod)
+	var budget := brain + Defs.CP_PER_PLAYER
+	var used := 0
+	var off := {}
+	for t in order:
+		var cp := int(Defs.MODULES[t].cp)
+		if used + cp <= budget:
+			used += cp
+		else:
+			off[t] = int(off.get(t, 0)) + 1
+	if off.is_empty():
+		return ""
+	var names := []
+	for t in off:
+		names.append(("%dx %s" % [off[t], Clarity.part_name(t)]) if off[t] > 1 else Clarity.part_name(t))
+	return "%s is built for %d crew. Flown alone, %s stay%s off (Command Points)." % [
+		design_name, crew_n, ", ".join(names), "s" if names.size() == 1 and off.values()[0] == 1 else ""]
 
 
 static func seats_of(cells: Array) -> Array:
@@ -435,6 +481,27 @@ static func stats(d: Dictionary) -> Dictionary:
 		elif Defs.family(c[0]) == "shield":
 			shield += float(Defs.MODULES[c[0]].shield_hp)
 	var accel := thrust / mass * 6.0
+	# Boost (v0.15, Shift in a fight): forward push while boosting.
+	var fwd := 0.0
+	var fwd_boost := 0.0
+	var burst := 0.0
+	for c in cells:
+		if c.size() > 7 and c[7]:
+			continue
+		var fam := Defs.family(c[0])
+		if fam != "thruster" and fam != "booster":
+			continue
+		if thruster_push(c) != Vector3i(0, 0, -1):
+			continue
+		var m: Dictionary = Defs.MODULES[c[0]]
+		if fam == "thruster":
+			fwd += float(m.thrust)
+			fwd_boost += float(m.thrust) * maxf(1.0, float(m.get("boost", 0.0)))
+		else:
+			fwd_boost += float(m.boost_thrust)
+			burst = maxf(burst, float(m.burst))
+	# Same scale as top_speed (all thrust), plus what boosting adds forward.
+	var boost_speed := (accel + (fwd_boost - fwd) / mass * 6.0) / Defs.DAMPING if fwd_boost > fwd else 0.0
 	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
 	var hp := 0.0
 	for c in cells:
@@ -449,6 +516,7 @@ static func stats(d: Dictionary) -> Dictionary:
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
 		"shield": shield,
+		"boost_speed": boost_speed, "boost_burst": burst,
 		"hp": hp, "guns": guns, "class": class_of(cells), "cp_used": power_command(cells).y,
 		"power_used": power_command(cells).x, "class_score": class_score(power_command(cells)),
 		"class_hint": next_class_hint(power_command(cells)),
@@ -510,7 +578,7 @@ static func facings_for(t: String) -> Array:
 		return FACINGS
 	if Defs.MODULES.get(t, {}).get("side_nozzle", false):
 		return ["", "left", "right", "up", "down"]
-	if Defs.family(t) == "thruster":
+	if has_nozzle(t):
 		return ["", "back", "left", "right", "up", "down"]   # the way it pushes
 	if Defs.MODULES.get(t, {}).get("shape", "") != "":
 		return ["front", "right", "back", "left"]
@@ -571,8 +639,15 @@ static func gun_blocked(cells: Array, at: Dictionary, i: int) -> bool:
 
 ## Nozzle directions of a thruster entry: back for all, plus outward for the
 ## small 2-direction one (its facing "left"/"right", else away from the centre).
+## Parts with a nozzle and an exhaust: thrusters, and boosters (v0.15
+## boost: they push only while the helm boosts, but their exhaust is real).
+static func has_nozzle(t: String) -> bool:
+	var fam := Defs.family(t)
+	return fam == "thruster" or fam == "booster"
+
+
 static func nozzles(c: Array) -> Array:
-	if Defs.family(c[0]) != "thruster":
+	if not has_nozzle(c[0]):
 		return []
 	if not Defs.MODULES[c[0]].get("side_nozzle", false):
 		return [-thruster_push(c)]
@@ -742,26 +817,42 @@ static func brick_arc(cells: Array, at: Dictionary) -> String:
 	return "all-round"
 
 
+## G 2026-12-10: "warn only. players can build nonsensical things. but do
+## warn them." Nothing blocks test flight or printing; the builder shows
+## the open warnings once more with "fly anyway". Kept as a knob (empty).
+const BLOCKING := []
+## Severity: STOP = the ship misses something it needs (stop mark),
+## ADVICE = it works but badly (triangle mark).
+const STOP := 2
+const ADVICE := 1
+
+
+## The design's rule checks. errors (STOP texts) and warnings (ADVICE texts)
+## as before, plus issues: one per problem with WHERE it is, for the
+## builder's marks: {kind, sev, tag (two words on the grid), text (what is
+## wrong and what fixes it), cells (Vector3i to mark), fix ({} or
+## {"doors": [Vector4i]} / {"part": type, "at": Vector3i})}, STOP first.
 static func check(d: Dictionary) -> Dictionary:
 	var cells: Array = d.cells
-	var errors := []
-	var warnings := []
+	var issues := []
+	var add := func(kind: String, sev: int, tag: String, text: String, where := [], fix := {}) -> void:
+		issues.append({"kind": kind, "sev": sev, "tag": tag, "text": text, "cells": where, "fix": fix})
 	var at := {}
-	var overlaps := 0
+	var overlaps := []
 	for i in cells.size():
 		for p in covered(cells[i]):
 			if at.has(p):
-				overlaps += 1
+				overlaps.append(p)
 			at[p] = i
-	if overlaps > 0:
-		errors.append("%d cell(s) hold two parts at once." % overlaps)
+	if overlaps.size() > 0:
+		add.call("overlap", STOP, "OVERLAP", "%d cell(s) hold two parts at once: remove one of them." % overlaps.size(), overlaps)
 	var n := {}
 	for c in cells:
 		n[Defs.family(c[0])] = n.get(Defs.family(c[0]), 0) + 1
 	if n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) == 0:
-		errors.append("No helm, bridge or command deck: nobody can fly it.")
+		add.call("no_brain", STOP, "NO COCKPIT", "No cockpit, bridge or command deck: nobody can fly it. Add a Cockpit (Command tab).")
 	if n.get("reactor", 0) == 0:
-		errors.append("No reactor: no power, and the ship counts as dead.")
+		add.call("no_reactor", STOP, "NO REACTOR", "No reactor: no power, and the ship counts as dead. Add a Reactor (Power & drive).")
 	for c in cells:
 		var cf := Defs.family(c[0])
 		if c[7] and (cf in Defs.BRAINS or cf == "reactor"):
@@ -770,14 +861,21 @@ static func check(d: Dictionary) -> Dictionary:
 				if not o[7] and ((cf == "reactor" and Defs.family(o[0]) == "reactor") or (cf != "reactor" and o[0] in Defs.BRAINS)):
 					built += 1
 			if built == 0:
-				errors.append("The only %s is a ghost: build at least one for real." % ("reactor" if cf == "reactor" else "helm"))
+				add.call("ghost_core", STOP, "ONLY A GHOST", "The only %s is a ghost: build at least one for real (Ghost off, place it again)." % ("reactor" if cf == "reactor" else "helm"), covered(c))
 				break
 	if n.get("thruster", 0) == 0:
 		if n.get("dock", 0) > 0:
-			warnings.append("No thrusters: this is a base (it has a dock), it stays where it is.")
+			add.call("base", ADVICE, "BASE", "No thrusters: this is a base (it has a dock), it stays where it is.")
 		else:
-			errors.append("No thrusters: it cannot move.")
-	elif d.get("category", "") != "Base":
+			var spots := thrust_spots(cells)
+			var marked := []
+			for q in spots:
+				marked.append_array([q, q + Vector3i(0, 0, 1)])
+			add.call("no_thrust", STOP, "NO THRUSTERS", "No thrusters: it cannot move (it drifts). Add Thrusters (Power & drive) at the back, nozzles out%s." % (": the marked spots are a good place (Fix adds them)" if not spots.is_empty() else ""),
+				marked, {"part": "thruster", "at": spots[0], "also": spots.slice(1)} if not spots.is_empty() else {})
+	elif d.get("category", "") != "Base" and not cells.any(func(c): return (c.size() <= 7 or not c[7]) and (Defs.family(c[0]) == "booster" or (Defs.family(c[0]) == "thruster" and float(Defs.MODULES[c[0]].get("boost", 0.0)) > 1.0))):
+		add.call("no_boost", ADVICE, "NO BOOST", "Nothing boosts: large thrusters never do, so Shift does nothing in a fight. Thrusters, small thrusters and boosters (Power & drive) do.")
+	if n.get("thruster", 0) > 0 and d.get("category", "") != "Base":
 		# Cosmoteer: the ship moves only the ways its thrusters push.
 		var dirs := {}
 		for c in cells:
@@ -787,19 +885,22 @@ static func check(d: Dictionary) -> Dictionary:
 			for nz in nozzles(c):
 				dirs[-nz] = true
 		if not dirs.has(Vector3i(0, 0, 1)):
-			warnings.append("Nothing pushes backwards: it brakes and backs off slowly. Add a thruster facing back, nozzle forward.")
+			add.call("thrust_back", ADVICE, "NO REVERSE", "Nothing pushes backwards: it brakes and backs off slowly. Add a thruster facing back, nozzle forward.")
 		if not (dirs.has(Vector3i(1, 0, 0)) and dirs.has(Vector3i(-1, 0, 0))):
-			warnings.append("Nothing pushes %s: it strafes slowly that way. Add a thruster on the other flank." % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")))
+			add.call("thrust_side", ADVICE, "NO STRAFE", "Nothing pushes %s: it strafes slowly that way. Add a thruster on the other flank." % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")))
 	for g in storage_zones(cells):
 		if not zone_ok(cells, g):
-			var c0: Array = cells[g[0]]
-			warnings.append("Storage at %d,%d,%d is %d cell(s): a storage room needs at least 2 x 2 cells." % [c0[1], c0[2], c0[3], g.size()])
+			var zc := []
+			for gi in g:
+				zc.append_array(covered(cells[gi]))
+			add.call("storage_small", ADVICE, "STORAGE TOO SMALL", "This storage is %d cell(s): a storage room needs at least 2 x 2 cells. Drag it bigger (Shift+drag)." % g.size(), zc)
 	# Armour must sit on the ship, not hang off it by one face.
 	var occ := {}
 	for i in cells.size():
 		if not cells[i][7]:
 			for q in covered(cells[i]):
 				occ[q] = i
+	var loose_armour := []
 	for i in cells.size():
 		var c: Array = cells[i]
 		if Defs.family(c[0]) != "armor" or c[7]:
@@ -807,19 +908,21 @@ static func check(d: Dictionary) -> Dictionary:
 		var p := Vector3i(c[1], c[2], c[3])
 		var touch := 0
 		var holds := false
-		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+		for dv in Doorways.SIX:
 			if occ.has(p + dv):
 				touch += 1
 				if Defs.family(cells[occ[p + dv]][0]) != "armor":
 					holds = true
 		if touch == 0 or (c[0] == "armor" and not holds and touch <= 1):
-			warnings.append("Armour at %d,%d,%d barely touches the ship: it should cover something." % [p.x, p.y, p.z])
+			loose_armour.append(p)
+	if not loose_armour.is_empty():
+		add.call("armour_loose", ADVICE, "LOOSE ARMOUR", "%d armour cell(s) barely touch the ship: armour should cover something." % loose_armour.size(), loose_armour)
 	var deck := 0
 	for c in cells:
 		if c[2] == 0 and c[0] != "armor":
 			deck += 1
 	if deck == 0 and not cells.is_empty():
-		errors.append("Nothing on the crew deck (layer 0): crew have nowhere to stand.")
+		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the crew deck (deck 0): crew have nowhere to stand.")
 	# Connected to the helm, face to face.
 	var start := -1
 	for i in cells.size():
@@ -832,19 +935,22 @@ static func check(d: Dictionary) -> Dictionary:
 		while not todo.is_empty():
 			var i: int = todo.pop_back()
 			for p in covered(cells[i]):
-				for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+				for dv in Doorways.SIX:
 					var j: int = at.get(p + dv, -1)
 					if j >= 0 and not seen.has(j):
 						seen[j] = true
 						todo.append(j)
-		var loose := cells.size() - seen.size()
-		if loose > 0:
-			errors.append("%d part(s) not connected to the helm (they would break off)." % loose)
+		var loose := []
+		for i in cells.size():
+			if not seen.has(i):
+				loose.append_array(covered(cells[i]))
+		if not loose.is_empty():
+			add.call("loose", STOP, "NOT ATTACHED", "%d part(s) not connected to the cockpit: they would break off. Join them to the ship face to face." % (cells.size() - seen.size()), loose)
 	# Guns that face into their own hull cannot fire straight ahead.
 	for i in cells.size():
 		var c: Array = cells[i]
 		if is_weapon(c[0]) and gun_arc_deg(c[0]) < 180.0 and not (c.size() > 7 and c[7]) and gun_blocked(cells, at, i):
-			warnings.append("%s at %d,%d,%d faces into its own hull: turn it (F) or move it to the edge." % [c[0].capitalize(), c[1], c[2], c[3]])
+			add.call("gun_into_hull", ADVICE, "GUN BLOCKED", "%s faces into its own hull: turn it (F) or move it to the edge." % c[0].capitalize(), covered(c))
 	# The heart and the brain: warn when exposed on the outer hull.
 	for c in cells:
 		if Defs.family(c[0]) in ["helm", "bridge", "command", "reactor"]:
@@ -854,29 +960,28 @@ static func check(d: Dictionary) -> Dictionary:
 					if not at.has(p + dv):
 						open += 1
 			if open > 0:
-				warnings.append("%s at %d,%d,%d is on the outer hull: one volley there ends the ship." % [c[0].capitalize(), c[1], c[2], c[3]])
+				add.call("exposed", ADVICE, "EXPOSED", "%s is on the outer hull: one volley there ends the ship. Wrap it in hull or armour." % c[0].capitalize(), covered(c))
 	# Bricks (vision + weapons sims): one shield arc that guards every gun,
 	# the brain and the reactor leaves no weak side to flank, so fights
 	# stall. A hint, not a block: presets should teach better.
-	var brick := brick_arc(cells, at)
-	if brick != "":
-		warnings.append("Shield bubbles guard every side a gun, the cockpit or the reactor shows: enemies have no weak spot to go for. Leave a flank, the stern or a system outside the bubbles.")
+	if brick_arc(cells, at) != "":
+		add.call("brick", ADVICE, "NO WEAK SIDE", "Shield bubbles guard every side a gun, the cockpit or the reactor shows: enemies have no weak spot to go for. Leave a flank, the stern or a system outside the bubbles.")
 	# Pilot guns shoot straight ahead: warn when a part sits in front.
 	for c in cells:
 		if is_weapon(c[0]) and c[4] == "helm":
 			var p := Vector3i(c[1], c[2], c[3])
 			for k in range(1, 30):
 				if at.has(p + Vector3i(0, 0, -k)):
-					warnings.append("Pilot %s at %d,%d,%d is blocked by a part in front of it." % [c[0], c[1], c[2], c[3]])
+					add.call("pilot_gun_blocked", ADVICE, "LINE BLOCKED", "Pilot %s is blocked by a part in front of it: pilot guns fire straight ahead." % c[0], covered(c) + [p + Vector3i(0, 0, -k)])
 					break
 	# Cosmoteer: thrusters need clear space behind the nozzle, guns need a
 	# way out of the hull.
 	for c in cells:
 		var p := Vector3i(c[1], c[2], c[3])
-		if Defs.family(c[0]) == "thruster":
+		if has_nozzle(c[0]):
 			if exhaust_blocked(c, at, at[Vector3i(c[1], c[2], c[3])]):
-				errors.append("%s at %d,%d,%d points its exhaust into the ship: every nozzle needs a clear line out to space." % [
-					"Small thruster" if Defs.MODULES[c[0]].get("side_nozzle", false) else "Thruster", p.x, p.y, p.z])
+				add.call("exhaust", STOP, "EXHAUST BLOCKED", "%s points its exhaust into the ship: every nozzle needs a clear line out to space." % [
+					"Small thruster" if Defs.MODULES[c[0]].get("side_nozzle", false) else ("Booster" if Defs.family(c[0]) == "booster" else "Thruster")], covered(c) + exhaust_cells(c).filter(func(q): return at.has(q)))
 		# Big shields project from the skin: no part outward of their facing.
 		if Defs.MODULES[c[0]].get("outside", false):
 			var out := Vector3i(arc_dir_of(c).round())
@@ -887,17 +992,17 @@ static func check(d: Dictionary) -> Dictionary:
 					if j >= 0 and j != at[q]:
 						blocked = true
 			if blocked:
-				errors.append("Big shield at %d,%d,%d must sit on the outer hull, nothing in front of its face (small shields work through hull)." % [p.x, p.y, p.z])
+				add.call("big_shield", STOP, "SHIELD COVERED", "Big shield must sit on the outer hull, nothing in front of its face (small shields work through hull).", covered(c))
 		if is_weapon(c[0]) and c[4] != "helm":
 			var free := 0
-			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+			for dv in Doorways.SIX:
 				if not at.has(p + dv):
 					free += 1
 			if free == 0:
-				warnings.append("Gunner %s at %d,%d,%d is buried: it needs an open side to shoot." % [c[0], p.x, p.y, p.z])
+				add.call("gun_buried", ADVICE, "GUN BURIED", "Gunner %s is buried: it needs an open side to shoot." % c[0], covered(c))
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	if n.get("clone", 0) == 0 and class_of(cells) != "Shuttle" and cells.size() > 12:
-		warnings.append("No clone bay: crew who die cannot respawn aboard.")
+		add.call("no_clone", ADVICE, "NO CLONE BAY", "No clone bay: crew who die cannot respawn aboard. Add a Clone bay (Crew & sensors).")
 	# Outer hatches (G 2026-12-09): mandatory, on the outside of the hull;
 	# the only way crew get on and off (boarders can't use them).
 	var hatches := 0
@@ -907,33 +1012,154 @@ static func check(d: Dictionary) -> Dictionary:
 		hatches += 1
 		var hp := Vector3i(c[1], c[2], c[3])
 		var outside := false
-		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+		for dv in Doorways.SIX:
 			if not at.has(hp + dv):
 				outside = true
 		if not outside:
-			warnings.append("Outer hatch at %d,%d,%d is buried: put it on the outside of the hull." % [hp.x, hp.y, hp.z])
-	if hatches == 0 and not cells.is_empty() and n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) + n.get("core_s", 0) > 0:
-		warnings.append("No outer hatch: crew can't get on or off the ship. The first hatch is free.")
+			add.call("hatch_buried", ADVICE, "HATCH BURIED", "This outer hatch is buried: put it on the outside of the hull.", [hp])
+	var has_brain: bool = n.get("helm", 0) + n.get("bridge", 0) + n.get("command", 0) + n.get("core_s", 0) > 0
+	if hatches == 0 and not cells.is_empty() and has_brain and overlaps.is_empty():
+		var spot = hatch_spot(cells, d)
+		add.call("no_hatch", STOP, "NO HATCH", "No outer hatch: crew can't get on or off the ship. The first hatch is free%s." % (": the marked spot is a good place (Fix adds it)" if spot != null else ""),
+			[spot] if spot != null else [], {"part": "hatch", "at": spot} if spot != null else {})
 	# Doors (Cosmoteer): every room crew must reach needs a way in. Rooms
 	# boxed in by armour on all sides can never get a door: say that too.
-	if overlaps == 0 and not cells.is_empty():
-		var lost: Array = Doorways.unreachable(cells, Doorways.of_design(d))
-		var sealed: Array = Doorways.unreachable(cells, Doorways.every_spot(cells))
-		var shown := 0
-		for i in lost:
-			if shown >= 3:
-				warnings.append("... and %d more rooms nobody can reach." % (lost.size() - shown))
-				break
-			var p := Vector3i(cells[i][1], cells[i][2], cells[i][3])
-			if i in sealed:
-				warnings.append("%s at %d,%d,%d is boxed in: no door can reach it." % [str(cells[i][0]).capitalize(), p.x, p.y, p.z])
-			else:
-				warnings.append("%s at %d,%d,%d can't be reached: build a door to it." % [str(cells[i][0]).capitalize(), p.x, p.y, p.z])
-			shown += 1
+	if overlaps.is_empty() and not cells.is_empty():
+		var have: Array = Doorways.of_design(d)
+		var lost: Array = Doorways.unreachable(cells, have)
+		if not lost.is_empty():
+			var sealed: Array = Doorways.unreachable(cells, Doorways.every_spot(cells))
+			var wanted: Array = Doorways.complete(cells, have).filter(func(k): return not have.has(k))
+			var shut := []
+			var names := {}
+			for i in lost:
+				var nm := str(cells[i][0]).capitalize().replace("_", " ")
+				if i in sealed:
+					add.call("sealed", STOP, "BOXED IN", "%s is boxed in: no door can reach it. Make room for a corridor (hull) next to it, or move it." % nm, covered(cells[i]))
+				else:
+					shut.append_array(covered(cells[i]))
+					if Defs.family(cells[i][0]) != "hull":
+						names[nm.to_lower()] = true
+			if not shut.is_empty():
+				var nl: Array = names.keys()
+				var what := ", ".join(nl.slice(0, 3)) + (" and more" if nl.size() > 3 else "")
+				add.call("no_door", STOP, "NO DOOR", "Crew can't walk to the hatched area%s: it needs doors. %s" % [
+					(" (" + what + ")") if what != "" else "",
+					("Fix adds the %d door(s) of the shortest walk." % wanted.size()) if not wanted.is_empty() else "Press D and click a wall to build one."],
+					shut, {"doors": wanted} if not wanted.is_empty() else {})
 	var s := stats(d)
 	if s.cp_cost > s.cp_supply:
-		warnings.append("Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a helm (10)." % [s.cp_cost, s.cp_supply])
-	return {"errors": errors, "warnings": warnings}
+		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a cockpit (10)." % [s.cp_cost, s.cp_supply])
+	issues.sort_custom(func(a, b): return a.sev > b.sev)
+	var errors := []
+	var warnings := []
+	for it in issues:
+		(errors if it.sev == STOP else warnings).append(it.text)
+	return {"errors": errors, "warnings": warnings, "issues": issues}
+
+
+## Must-haves for the builder's top strip: name -> true when the ship has it.
+static func must_haves(cells: Array, issues: Array) -> Array:
+	var kinds := {}
+	for it in issues:
+		kinds[it.kind] = true
+	return [
+		["Cockpit", not kinds.has("no_brain") and not cells.is_empty()],
+		["Reactor", not kinds.has("no_reactor") and not cells.is_empty()],
+		["Thrusters", not kinds.has("no_thrust") and not cells.is_empty()],
+		["Hatch", not kinds.has("no_hatch") and not cells.is_empty()],
+		["Doors", not (kinds.has("no_door") or kinds.has("sealed")) and not cells.is_empty()],
+		["Attached", not kinds.has("loose") and not cells.is_empty()],
+	]
+
+
+## A good free cell for the first outer hatch: outside the hull, beside a
+## walkable cell crew can reach, nearest the helm by walking, on the side
+## rather than the bow, never in a nozzle's exhaust or a pilot gun's line.
+## null when there is none.
+## Where a first pair of thrusters fits (QA builder-learn #11): right behind
+## the outermost cells of the stern row on the cockpit's deck, one each side,
+## with the cells behind them clear for the exhaust.
+static func thrust_spots(cells: Array) -> Array:
+	var at := owners(cells)
+	if at.is_empty():
+		return []
+	var y := 0
+	for c in cells:
+		if c[0] in Defs.BRAINS:
+			y = c[2]
+			break
+	var zmax := -(1 << 20)
+	for p: Vector3i in at:
+		if p.y == y:
+			zmax = maxi(zmax, p.z)
+	if zmax == -(1 << 20):
+		return []
+	var xs := []
+	for p: Vector3i in at:
+		if p.y == y and p.z == zmax:
+			xs.append(p.x)
+	xs.sort()
+	var cand := [Vector3i(xs[0], y, zmax + 1)]
+	if xs[-1] != xs[0]:
+		cand.append(Vector3i(xs[-1], y, zmax + 1))
+	var out := []
+	for q: Vector3i in cand:
+		var free := true
+		for k in range(0, 4):
+			if at.has(q + Vector3i(0, 0, k)):
+				free = false
+		if free:
+			out.append(q)
+	return out
+
+
+static func hatch_spot(cells: Array, _d := {}):
+	var lay := Doorways._layout(cells)
+	var at: Dictionary = lay[0]
+	var types: Array = lay[1]
+	var plan: Dictionary = lay[2]
+	if at.is_empty():
+		return null
+	var keep := {}
+	for c in cells:
+		if has_nozzle(c[0]):
+			for q in exhaust_cells(c):
+				keep[q] = true
+		if is_weapon(c[0]):
+			for k in range(1, 30):
+				keep[Vector3i(c[1], c[2], c[3] - k)] = true
+	var src := Doorways._start(at, types, cells, plan)
+	var dist := {src: 0}
+	var todo := [src]
+	var best = null
+	var best_score := INF
+	# Doors come by themselves (auto doors, or the Fix): walk through any
+	# wall a door could stand in.
+	while not todo.is_empty():
+		var t: Vector3i = todo.pop_front()
+		for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+			var q: Vector3i = t + dv
+			if keep.has(q):
+				continue
+			var cand := not at.has(q)
+			if not cand and Defs.family(types[at[q]]) == "armor" and footprint(types[at[q]]) == Vector3i.ONE:
+				# Skin armour with open space behind it: the hatch replaces it.
+				cand = not at.has(q + dv) and not keep.has(q + dv)
+			if not cand:
+				continue
+			var score: float = dist[t] + (0.5 if dv.z != 0 else 0.0) + absf(t.y) * 2.0 + (0.25 if at.has(q) else 0.0)
+			if score < best_score:
+				best_score = score
+				best = q
+		for dv in Doorways.SIX:
+			var q: Vector3i = t + dv
+			if dist.has(q) or not Doorways.open_cell(at, types, q, plan):
+				continue
+			if Doorways.free_pass(at, types, t, q, plan) or Doorways.can_hold(at, types, Doorways.key(t, q), plan):
+				dist[q] = dist[t] + 1
+				todo.append(q)
+	return best
 
 
 # --- Saving and sharing -------------------------------------------------------------
@@ -943,6 +1169,7 @@ static func _load_saved() -> void:
 		return
 	_loaded = true
 	_saved.clear()
+	_names = []
 	var dir := DirAccess.open(SAVE_DIR)
 	if dir == null:
 		return

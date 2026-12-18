@@ -29,6 +29,11 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import || true
 
+      - name: First-draw guard (no shader compiles mid-game; software GL under xvfb)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          tools/firstdraw_check.sh godot
+
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 
@@ -41,11 +46,32 @@ jobs:
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
         run: timeout 150 godot --headless --path . -- --offline --spectate --weapons-test
 
+      - name: Emergency jump test, offline (gravity-well refusal, 25 s charge, drive hit and spike cancel, Core thrown clear of a sun)
+        run: |
+          timeout 150 godot --headless --path . -- --offline --spectate --ejump-test
+          timeout 150 godot --headless --path . -- --offline --spectate --ejump-test --seed=1 --system-pick=tangle
+
+      - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
+        run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test
+
+      - name: Weapons test in a galaxy (cross-system missiles come out of the far gate)
+        run: timeout 300 godot --headless --path . -- --offline --spectate --weapons-test --galaxy --seed=3
+
+      - name: Shake test (camera shake only through one gate, never from fires, off switch works)
+        run: timeout 150 godot --headless --path . -- --offline --shake-test
+
+      - name: Settings test (Settings page, Esc menu, loading cover never traps the player)
+        run: timeout 150 godot --headless --path . -- --settings-test
+
       - name: Design audit (every preset passes the builder checks; no gun faces or fires into its own hull)
         run: timeout 150 godot --headless --path . -- --offline --spectate --design-audit
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         run: timeout 120 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+      - name: Core safety test (hazards never destroy the Core, devourer pushes it out, sun-hugger keeps it)
+        run: |
+          timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=blackhole,devourer --core-need=plain,horizon,devourer,lone,edge
+          timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=binary,cepheid --core-need=binary,cepheid,edge
 
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         run: bash tools/econ_test.sh godot

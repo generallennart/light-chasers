@@ -1,0 +1,164 @@
+extends "res://scripts/dev/systems_test.gd"
+## Dev clip (-- --offline --spectate --boost-clip, with --write-movie): a
+## Lancer flies, boosts (plumes stretch, boosters light), lets go, then a
+## Wasp hooks it and the boost is refused with the reason on screen.
+
+var _cam: Camera3D
+var _label: Label
+var _ship: Node
+var _hooker: Node
+
+
+func _ready() -> void:
+	Net.settings.bots = Net.BOTS_DUMMIES
+	if "--boost-report" in OS.get_cmdline_user_args():
+		await _frames(3)
+		await _clear()
+		for n in DesignLib.names():
+			var d := DesignLib.get_design(n)
+			if d.get("category", "") == "Test":
+				continue
+			var sh := _spawn(0, n, Vector3(0, 400, 0), 0.0)
+			await _frames(2)
+			var f0: float = sh.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0)
+			sh.boosting = true
+			var f1: float = sh.thrust_by_dir().get(Vector3i(0, 0, -1), 0.0)
+			print("BOOSTREP %-12s cells %4d  fwd %6.0f  boosted %6.0f  per-cell %.2f" % [n, sh.total_cells, f0, f1, f1 / maxf(1.0, sh.total_cells)])
+			await _clear()
+		get_tree().quit(0)
+		return
+	_cam = Camera3D.new()
+	_cam.far = 20000.0
+	get_tree().root.add_child(_cam)
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	_label = Label.new()
+	_label.position = Vector2(40, 130)
+	_label.add_theme_font_size_override("font_size", 30)
+	_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_label.add_theme_constant_override("outline_size", 8)
+	layer.add_child(_label)
+	get_tree().root.add_child(layer)
+	await _frames(3)
+	await _clear()
+	if _mode() == "flee":
+		await _flee_clip()
+		return
+	_ship = _spawn(0, "Lancer", Vector3(0, 400, 0), 0.0)
+	_spawn(1, "Ranger", Vector3(60, 400, -900), PI)
+	_occupy(_ship, "helm")
+	arena.set_meta("snd_mine", _ship.ship_id)   # sounds as if it were your own ship (spectating)
+	await _frames(3)
+	if _mode() == "sound":
+		# Sound check: burst, boosters resting (cooling ticks fade), ready relight, burst again.
+		# Level references (vision): one volley of this ship's own guns, as the
+		# arena plays them (Sfx.weapon, +2 dB for your own), and one part loss.
+		await _phase("plain thrust", {"move": Vector3(0, 0, -1)}, 1.0)
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+		print("SOUNDMARK volley %.2f" % (Time.get_ticks_msec() / 1000.0))
+		await _phase("own volley (level reference)", {"move": Vector3(0, 0, -1)}, 2.5)
+		await _phase("SHIFT: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
+		await _phase("boosters resting", {"move": Vector3(0, 0, -1)}, 11.5)
+		await _phase("SHIFT: BOOST again", {"move": Vector3(0, 0, -1), "boost": true}, 3.5)
+		Sfx.part_break("armor", _ship.to_global(_ship.cell_pos(0)))
+		await _phase("part loss (level reference)", {"move": Vector3(0, 0, -1)}, 2.5)
+		print("BOOST CLIP DONE")
+		get_tree().quit(0)
+		return
+	await _phase("Lancer: plain thrust", {"move": Vector3(0, 0, -1)}, 3.0)
+	await _phase("SHIFT held: BOOST", {"move": Vector3(0, 0, -1), "boost": true}, 4.0)
+	await _phase("Shift let go: boosters rest", {"move": Vector3(0, 0, -1)}, 2.0)
+	_hooker = _spawn(1, "Wasp", _ship.global_position + _ship.global_basis.z * 70.0 + Vector3(8, 0, 0), 0.0)
+	await _frames(3)
+	# Bite the hull part nearest the hooker, as a harpoon shot would.
+	var bite := 0
+	var best := INF
+	for i in _ship.types.size():
+		if Defs.family(_ship.types[i]) == "hull":
+			var dd: float = (_ship.global_transform * _ship.cell_pos(i)).distance_to(_hooker.global_position)
+			if dd < best:
+				best = dd
+				bite = i
+	ShipSystems.hook_latch(_hooker, "", _ship, bite, arena)
+	await _phase("", {"move": Vector3(0, 0, -1), "boost": true}, 12.0)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+func _phase(text: String, helm: Dictionary, secs: float) -> void:
+	var n := int(secs * Engine.physics_ticks_per_second)
+	for k in n:
+		_ship.inputs["helm"] = helm
+		var held := ShipSystems.held_by(_ship, arena)
+		var strain: float = _hooker.hook_strain if _hooker and is_instance_valid(_hooker) else 0.0
+		if text != "":
+			_label.text = text + "   (%d m/s)" % int(_ship.velocity.length())
+		elif held != "":
+			_label.text = "SHIFT held against the hook: straining %d%%" % int(strain * 100.0)
+		else:
+			_label.text = "Boost tore the hook out (bitten part and launcher hurt)   (%d m/s)" % int(_ship.velocity.length())
+		_label.text += "\n" + ShipSystems.shift_line(_ship, arena)
+		if _mode().begins_with("enemy"):
+			_label.text = ""   # the enemy's view must read without text
+		await _frames(1)
+
+
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee
+static func _mode() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--boost-clip="):
+			return a.trim_prefix("--boost-clip=")
+	return "chase"
+
+
+## A damaged, gunless Ranger runs (boosting); a bot Wasp chases and hooks it.
+func _flee_clip() -> void:
+	Net.settings.bots = 1
+	_ship = _spawn(0, "Ranger", Vector3(0, 400, 0), PI)
+	_hooker = _spawn(1, "Wasp", Vector3(20, 400, -120), PI)
+	await _frames(3)
+	for i in _ship.types.size():
+		if Defs.MODULES[_ship.types[i]].has("weapon"):
+			_ship._hurt(i, _ship.hp[i] + 1.0, arena)
+	var t := 0
+	while t < 60 * 40:
+		var held := ShipSystems.held_by(_ship, arena)
+		var flee: bool = _ship.get_meta("bot_flee", false)
+		_label.text = ("RANGER (no guns): RUNNING, BOOST %s" % ("ON" if _ship.boosting else "off")) if flee else "Ranger hurt, deciding"
+		if held != "":
+			_label.text = "CAUGHT: %s   (runner straining, boost %s)" % [held, "ON" if _ship.boosting else "off"]
+		_label.text += "   gap %d m, %d m/s" % [int(_ship.global_position.distance_to(_hooker.global_position)), int(_ship.velocity.length())]
+		t += 1
+		await _frames(1)
+		if not _ship.alive:
+			break
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+func _process(_delta: float) -> void:
+	if _ship == null or not is_instance_valid(_ship):
+		return
+	_cam.current = true
+	var b: Basis = _ship.global_basis
+	var m := _mode()
+	if m.begins_with("enemy"):
+		# The chasing crew's view: from behind-side at fight distance.
+		var dist := float(m.trim_prefix("enemy"))
+		var want2: Vector3 = _ship.global_position + (b.z * 0.85 + b.x * 0.35 + b.y * 0.25).normalized() * dist
+		_cam.global_position = _cam.global_position.lerp(want2, 0.2) if _cam.global_position.length() > 1.0 else want2
+		_cam.fov = 40.0
+		_cam.look_at(_ship.global_position, Vector3.UP)
+		return
+	if m == "flee" and _hooker and is_instance_valid(_hooker):
+		var mid: Vector3 = (_ship.global_position + _hooker.global_position) * 0.5
+		var gap: float = _ship.global_position.distance_to(_hooker.global_position)
+		var side: Vector3 = (_ship.global_position - _hooker.global_position).cross(Vector3.UP).normalized()
+		_cam.global_position = mid + side * (gap * 0.9 + 40.0) + Vector3.UP * (gap * 0.3 + 15.0)
+		_cam.look_at(mid, Vector3.UP)
+		return
+	var want: Vector3 = _ship.global_position + b.z * 34.0 + b.x * 22.0 + b.y * 12.0
+	_cam.global_position = want
+	_cam.look_at(_ship.global_position - b.z * 10.0, Vector3.UP)

@@ -13,6 +13,7 @@ var controller: Node
 var _hit_until := 0.0
 var _hit_kind := 0
 var _edge_used: Array[Rect2] = []
+var _seen := {}   # ship id -> last time its mark showed (lost in murk fades, vision)
 
 
 func _ready() -> void:
@@ -41,6 +42,8 @@ func _draw() -> void:
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var locked: int = my_ship.target_id if my_ship else 0
+	var t_now := Time.get_ticks_msec() / 1000.0
+	var tgt_seen := false
 
 	for id in arena.ships:
 		var s = arena.ships[id]
@@ -49,16 +52,33 @@ func _draw() -> void:
 		# Sight radius (G): ships beyond it are not there for you, also
 		# when you float outside (QA r5: 35-75 km markers piled up).
 		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
-		if s.global_position.distance_to(eye) - s.radius > Clarity.SIGHT_RADIUS:
-			continue
+		var lost := 0.0
+		if not Clarity.fog_sees(eye, s):   # sight radius and nebula cover
+			# Seen a moment ago and swallowed by the murk: fade out with a note,
+			# never blink out (vision).
+			lost = t_now - float(_seen.get(id, -99.0))
+			if Clarity.fog_kind == "" or lost > Clarity.lost_fade:
+				_seen.erase(id)
+				continue
+		else:
+			_seen[id] = t_now
+			if id == locked:
+				tgt_seen = true
 		var col := Clarity.glow(s.team)
 		if id == locked:
 			col = TARGET
 		var dist := cam.global_position.distance_to(s.global_position)
+		if lost > 0.0:
+			col.a = 1.0 - lost / Clarity.lost_fade
+			var where := "TANGLED SPACE" if Clarity.fog_kind == "TANGLED SPACE" else "THE NEBULA"
+			_mark(cam, s.global_position, col, "LOST IN %s" % where, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), false, font, false, s.team == my_team)
+			continue
 		# Short labels for everyone, full numbers for the locked target.
 		var label := "%s %dm" % [s.design.name, roundi(dist)]
 		if id == locked:
-			label = "TARGET %s  %dm  hull %d%%" % [s.design.name, roundi(dist), roundi(s.health_fraction() * 100)]
+			label = "TARGET %s  %dm" % [s.design.name, roundi(dist)]
+			if Clarity.informed:   # health numbers only on Tab (G)
+				label += "  hull %d%%" % roundi(s.health_fraction() * 100)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s))
 
 	# Damaged parts of your own ship: yellow under 60%, red under 25%, X when broken.
@@ -86,7 +106,7 @@ func _draw() -> void:
 	# Declared target tile: pulsing gold square on screen, and a lead circle
 	# showing where to point so a shot meets it.
 	var tgt = arena.ships.get(locked) if my_ship else null
-	if tgt and tgt.alive:
+	if tgt and tgt.alive and tgt_seen:
 		var aim_point: Vector3 = tgt.global_position
 		if my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size():
 			aim_point = tgt.global_transform * tgt.cell_pos(my_ship.target_module)
@@ -171,10 +191,16 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if not free:
 			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)
+		draw_string_outline(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * col.a))
 		draw_string(font, box.position + Vector2(0, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		return
+	# Every mark is drawn twice: a dark under-stroke, then the colour, so it
+	# reads on a white or orange star disc as well as on black space.
+	var dark := Color(0, 0, 0, 0.75 * col.a)
 	if diamond:
-		draw_polyline(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)]), col, 2.0)
+		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
+		draw_polyline(dia, dark, 4.5)
+		draw_polyline(dia, col, 2.0)
 	elif friendly and not locked:
 		# Rounded corners, same footprint as the square brackets.
 		var k := r * 0.4
@@ -182,16 +208,21 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			for cy in [-1, 1]:
 				var cc := p + Vector2(cx * (r - k), cy * (r - k))
 				var a := Vector2(cx, cy).angle()
+				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, dark, 4.5)
 				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, col, 2.0)
 	else:
 		var k := r * 0.4
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
+				draw_line(corner, corner - Vector2(cx * k, 0), dark, 4.5 if not locked else 6.0)
+				draw_line(corner, corner - Vector2(0, cy * k), dark, 4.5 if not locked else 6.0)
 				draw_line(corner, corner - Vector2(cx * k, 0), col, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), col, 2.0 if not locked else 3.5)
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	Clarity.add_mark(Rect2(p - Vector2(r, r + 20.0), Vector2(maxf(r * 2.0, lw), r * 2.0 + 20.0)))
 	if not Clarity.under_hud(Rect2(p + Vector2(-r, -r - 19), Vector2(lw, 16))):
+		draw_string_outline(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
 		draw_string(font, p + Vector2(-r, -r - 6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)

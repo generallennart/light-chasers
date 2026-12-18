@@ -61,7 +61,7 @@ func step(_delta: float, now: float) -> void:
 func _launch(k: int) -> void:
 	var st: Dictionary = merchants.stations[k]
 	var pos: Vector3 = st.pos + Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)).normalized() * 140.0
-	var id: int = econ.arena.spawn_ship_at(TRADER_TEAM, DESIGN, {}, pos, randf() * TAU)
+	var id: int = econ.arena.spawn_ship_at(TRADER_TEAM, DESIGN, {}, pos, randf() * TAU, int(st.sys))
 	trips[id] = _plan(k)
 	trips[id]["born"] = econ.time
 
@@ -87,7 +87,10 @@ func _plan(k: int) -> Dictionary:
 		if not links.is_empty() and randf() < 0.5:
 			sys = links[randi() % links.size()]
 		trip.sys = sys
-		trip.dest = g.to_world(sys, GalaxyGen._disc_point(_rng(), 1200.0, 4500.0))
+		# Open space between the star's orbit and the system's edge (big systems).
+		var sy: Dictionary = g.system(sys)
+		var r0: float = maxf(1200.0, GalaxyGen.inner_orbit(sy) * 1.1)
+		trip.dest = g.inside(sys, g.to_world(sys, GalaxyGen._disc_point(_rng(), r0, maxf(r0 + 1000.0, minf(r0 + 3300.0, GalaxyGen.radius_of(sy) * 0.9)))))
 	return trip
 
 
@@ -106,23 +109,30 @@ func navigate(s: Node) -> void:
 		return
 	var arena: Node = econ.arena
 	var g = arena.galaxy
-	var here: int = g.system_of(s.global_position)
+	var here: int = g.ship_system(s)
 	var dest: Vector3 = t.dest
-	var there: int = g.system_of(dest)
+	var there: int = int(t.get("sys", -1))
+	if there < 0:
+		there = g.system_of(dest)   # stage-A fallback for trips without sys
 	if here != there:
 		var path: Array = g.route(here, there)
 		if path.is_empty():
 			return
 		var jp: Vector3 = g.jump_point(here, path[0])
 		if s.global_position.distance_to(jp) < JUMP_REACH:
-			g.on_jump(s, path[0])
+			# Slow, line up out through the lane, then hop (G: no odd turns).
+			var dep: Array = g.depart_helm(s, path[0])
+			if dep[1]:
+				g.on_jump(s, path[0])
+			else:
+				s.inputs["helm"] = dep[0]
 			return
 		dest = jp
 	elif s.global_position.distance_to(dest) < ARRIVE:
 		_arrive(s, t)
 		return
 	s.inputs["helm"] = FarmBot.steer(s, arena, dest, 20.0)
-	s.inputs["helm"]["cruise"] = s.global_position.distance_to(dest) > 1500.0
+	s.inputs["helm"]["cruise"] = s.global_position.distance_to(dest) > maxf(1500.0, s.velocity.length() * 3.0)
 
 
 func _arrive(s: Node, t: Dictionary) -> void:

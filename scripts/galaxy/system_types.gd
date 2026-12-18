@@ -179,7 +179,7 @@ const T := {
 		"features": {"companion": [1, 1]}, "effects": ["pull", "dilation"], "traders": 0.1, "haulers": 1, "pirates": 0.6},
 	"white_hole": {"name": "White hole", "group": "hostile", "real": "theoretical: the time-reverse of a black hole, allowed by general relativity", "weight": 2, "home": false, "mood": "pulsar", "rare": true,
 		"tldr": "Spews matter, pushes out",
-		"desc": "Theoretical: the time-reverse of a black hole. It pushes everything away and nothing gets in. At random moments it erupts, throwing rocks outward through the system and scattering free material pickups for whoever grabs them first. Scavengers gather here.",
+		"desc": "Theoretical: the time-reverse of a black hole. It pushes everything away and nothing gets in: fly at its horizon and you are thrown back out, tumbling and scorched (matter piles up there as blinding blueshifted light), and shots bounce back the same way. At random moments it erupts, throwing rocks outward through the system and scattering free material pickups for whoever grabs them first. Scavengers gather here.",
 		"star": Color("f0f6ff"), "light": 1.3,
 		"body": {"r": 300.0, "kill": 2.0, "heat": 6.0, "dps": 70.0, "harvest": {}, "kind": "white_hole"},
 		"pockets": [12, 18], "mats": {"ferrite": 3, "volatiles": 3, "lumen": 2, "exotics": 1},
@@ -342,12 +342,12 @@ const T := {
 		"features": {"companion": [1, 1]}, "effects": ["wind", "radiation"], "traders": 0.0, "haulers": 0, "pirates": 0.8},
 	"devourer": {"name": "Devouring black hole", "group": "hostile", "real": "a black hole tearing apart the stars and worlds around it (tidal disruption, e.g. AT2019qiz)", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
 		"tldr": "Eats its whole system this match",
-		"desc": "A black hole that is eating its system right now. Its companion star, worlds and moons spiral inward during the match and are torn apart (tidal disruption): about half of each falls in, half is flung outward as rock and free material. When nothing is left, only the hole remains and the system becomes a lone black hole (level 5). Near the hole time runs slow.",
+		"desc": "A black hole that is eating its system right now. Its companion star, worlds and moons spiral inward during the match and are torn apart (tidal disruption): about half of each falls in, half is flung outward as rock and free material. The hole grows with every meal. When nothing is left, only the hole remains and the system becomes a lone black hole (level 5); it keeps growing until it swallows the system's jump points. Near the hole time runs slow.",
 		"star": Color("ffc890"), "light": 0.8,
 		"body": {"r": 180.0, "kill": 3.9, "heat": 12.0, "dps": 90.0, "harvest": {"volatiles_ore": 0.6, "ferrite_ore": 0.6}, "kind": "hole"},
 		"pockets": [14, 20], "mats": {"exotics": 1, "ferrite": 3, "volatiles": 1},
 		"rocks": {"plain": 2, "iron": 2, "geode": 2},
-		"planets": [1, 3], "pkinds": {"rock": 2, "moon": 2, "gas": 1},
+		"planets": [4, 7], "pkinds": {"rock": 2, "moon": 2, "gas": 1},
 		"features": {}, "effects": ["pull", "dilation"], "traders": 0.0, "haulers": 0, "pirates": 0.5},
 	"binary_bh": {"name": "Binary black hole", "group": "hostile", "real": "two black holes orbiting each other, like the pairs LIGO saw merge (GW150914)", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
 		"tldr": "Two holes: flares, slingshots",
@@ -407,9 +407,9 @@ const META := {
 	"flare": [3, "common", 14], "wolf_rayet": [3, "uncommon", 24], "nebula": [3, "uncommon", 22],
 	"planetary_nebula": [3, "uncommon", 22], "blue_giant": [3, "uncommon", 34], "tzo": [3, "very_rare", 55],
 	"boson": [3, "very_rare", 18], "cataclysmic": [3, "uncommon", 18], "tangle": [3, "uncommon", 22],
-	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [3, "uncommon", 20],
-	"white_hole": [4, "legendary", 18], "lbv": [4, "rare", 45], "microquasar": [4, "rare", 22],
-	"black_widow": [4, "rare", 18], "devourer": [4, "rare", 20], "binary_bh": [4, "very_rare", 22],
+	"pulsar": [4, "uncommon", 18], "magnetar": [4, "uncommon", 18], "blackhole": [3, "uncommon", 34],
+	"white_hole": [4, "legendary", 18], "lbv": [4, "rare", 45], "microquasar": [4, "rare", 34],
+	"black_widow": [4, "rare", 18], "devourer": [4, "rare", 30], "binary_bh": [4, "very_rare", 22],
 	"strange": [5, "very_rare", 14], "merging_bh": [5, "very_rare", 22], "colliding_wind": [5, "rare", 30],
 	"lone_bh": [5, "never", 16],
 }
@@ -479,7 +479,7 @@ static func roll_weight(type: String) -> float:
 
 ## Typical system radius in metres (each system varies +-20% around it).
 static func radius_m(type: String) -> float:
-	return float(META.get(type, [2, "common", 20])[2]) * 1000.0
+	return float(META.get(type, [2, "common", 20])[2]) * 1000.0 * Space.of(type)
 
 
 ## May a team start here? Levels 1-3, not the rarest kinds, not the ruins.
@@ -542,6 +542,7 @@ const FEATURES := {
 	"meteor_field":    {"name": "Meteor field", "line": "Constant bombardment: light ships die here."},
 	"radiation_belt":  {"name": "Radiation belt", "line": "Around a gas giant: crew hurt, shields drain; Lumen inside."},
 	"rings":           {"name": "Planet rings", "line": "Icy ring belt: Volatiles, crowded flying."},
+	"belt":            {"name": "Asteroid belt", "line": "A wide band of rock round the star: mining fields along it."},
 }
 
 ## Planet kinds: solid ones are crashed into (catastrophic), gas ones are
@@ -555,7 +556,7 @@ const PLANETS := {
 	"moon":  {"name": "Moon", "solid": true, "r": [250.0, 520.0], "art": 1},
 	"ice_giant": {"name": "Ice giant", "solid": false, "r": [1800.0, 2800.0], "art": 0},
 	"iron":  {"name": "Iron world", "solid": true, "r": [700.0, 1500.0], "art": 1},
-	"strange_planet": {"name": "Strange planet", "solid": true, "r": [150.0, 320.0], "art": 3, "strange": true},
+	"strange_planet": {"name": "Strange planet", "solid": true, "r": [150.0, 320.0], "art": 4, "strange": true},
 	"carbon": {"name": "Carbon world", "solid": true, "r": [900.0, 1900.0], "art": 3},
 }
 

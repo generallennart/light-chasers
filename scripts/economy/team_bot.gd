@@ -121,24 +121,31 @@ static func _balance_stock(econ: Node, t: int, design: String) -> void:
 		return
 	var need: Dictionary = econ.quote(t, design).cost
 	var have: Dictionary = econ.team_refined(t)
-	var short_v: float = need.get("volatiles", 0.0) - have.get("volatiles", 0.0)
-	var spare_f: float = have.get("ferrite", 0.0) - need.get("ferrite", 0.0)
-	if short_v <= 0.0 or spare_f < 60.0:
+	# Trade whichever way the next design is short (soak 2026-12-10: a team
+	# sat on 700 Volatiles with no Ferrite for 30 min and never rebuilt).
+	for pair in [["ferrite", "volatiles"], ["volatiles", "ferrite"]]:
+		var sell: String = pair[0]
+		var want: String = pair[1]
+		var short: float = need.get(want, 0.0) - have.get(want, 0.0)
+		var spare: float = have.get(sell, 0.0) - need.get(sell, 0.0)
+		if short <= 0.0 or spare < 30.0:
+			continue
+		var base = null
+		for b in econ.team_bases(t):
+			if econ.store().count(b, sell) > 30.0:
+				base = b
+				break
+		if base == null:
+			continue
+		last[t] = econ.time
+		econ.set_meta("team_bot_trade", last)
+		# Value ratio (Volatiles 2, Ferrite 1) plus the haul loss and margins.
+		var ratio: float = float(EconDefs.MATERIALS[want].value) / float(EconDefs.MATERIALS[sell].value) * 1.6
+		var n: float = minf(spare, short * ratio)
+		var got: float = econ.merchants.bot_trade(base, sell, n, want)
+		if got > 0.0:
+			_note(econ, t, "traded %d %s for %d %s" % [int(n), sell, int(got), want])
 		return
-	var base = null
-	for b in econ.team_bases(t):
-		if econ.store().count(b, "ferrite") > 60.0:
-			base = b
-			break
-	if base == null:
-		return
-	last[t] = econ.time
-	econ.set_meta("team_bot_trade", last)
-	# About 3 Ferrite buy one Volatile after the haul; sell what covers the gap.
-	var n: float = minf(spare_f, short_v * 3.2)
-	var got: float = econ.merchants.bot_trade(base, "ferrite", n, "volatiles")
-	if got > 0.0:
-		_note(econ, t, "traded %d Ferrite for %d Volatiles" % [int(n), int(got)])
 
 
 ## Farming: the biggest farmer the team can pay in full, else the smallest

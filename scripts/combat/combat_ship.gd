@@ -11,6 +11,10 @@ const CELL := Unit.CELL   # metres per grid cell: see unit.gd (the only place th
 
 var ship_id := 0
 var team := 0
+## The galaxy system this ship is in (space-local: positions only mean
+## something with it). -1 outside galaxy matches. Host sets it through
+## Galaxy.place(); synced.
+var system := -1
 var design_name := ""
 var design: Dictionary
 
@@ -34,6 +38,8 @@ var facing_of: PackedStringArray = []
 ## Storage zone id per module ("" = none); see storage_zones().
 var zone_of: PackedStringArray = []
 var hp: PackedFloat32Array = []
+## Hazards: air time not yet simulated (air steps at 20 Hz).
+var air_dt := 0.0
 var max_hp: PackedFloat32Array = []
 var cooldown: PackedFloat32Array = []
 
@@ -113,6 +119,10 @@ var air: Dictionary = {}
 var pod_loaded := false
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
+## Doors shut by a control-room lockdown {Vector4i: true}: the same rules as
+## any shut door (crew pass, enemies break it), only drawn with a bolt so
+## everyone sees the lockdown. Synced inside door_bytes (+3).
+var locked_doors: Dictionary = {}
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -159,9 +169,33 @@ var stun: Dictionary = {}               # host: seat -> seconds without control
 var jump_charge := 0.0                  # synced 0..1 while a jump charges
 var jump_target := -1                   # system index (-1 = lane of this jump point)
 var jump_note := ""                     # synced: why Space did not start a jump
-var cruise := false                     # synced: Space held away from a jump point
+var jump_kind := 0                      # synced: what is charging (sound): 0 none, 1 gate jump, 2 emergency jump
+var cruise := false                     # synced: cruise boost is on (state 2)
+## synced: 0 off, 1 charging (key held, no boost yet), 2 on, 3 cooling
+## (released: speed above normal top bleeds off). systems.gd _step_cruise.
+var cruise_state := 0
+var cruise_cap := -1.0                  # host: <0 = no excess noted yet
+var _cruise_excess := Vector3.ZERO       # host: cruise speed still to take away
+var normal_top := 0.0                   # host: top speed without cruise
+## Boost (v0.15, Shift in a fight): synced while the helm boosts; host keeps
+## each booster's burst left and rest time (part index -> seconds).
+var boosting := false
+var shift_boost := false                 # synced: Shift boosts now (a fight), not cruise
+var boost_t := {}
+var boost_cd := {}
+## Synced 0..1: how much of the boosters' rest is left (1 = just burnt out),
+## so every crew can see "its boosters are resting" (plumes show embers).
+var boost_rest := 0.0
+## Holder side: how close a boosting runner is to tearing the hook out (0-1), synced for looks.
+var hook_strain := 0.0
+var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
-var tractor_mod := -1
+var tractor_mod := -1                   # synced: the tractor part holding
+## Grapple hook (ShipSystems hook_*): synced "ship:ID:PART" (what our
+## harpoon bit), the launcher part, and the line length (host).
+var hook_on := ""
+var hook_mod := -1
+var hook_len := 0.0
 var tractor_time := 0.0
 var array_on := false                   # synced: beam array burning
 var array_mod := -1                     # synced: its aperture
@@ -169,6 +203,10 @@ var array_heat := 0.0                   # synced 0..100
 var array_locked := false               # synced: overheated until vented
 var array_end := Vector3.ZERO           # synced: where the array beam ends
 var last_hit := -100.0                  # host: arena time of the last hit taken
+var last_fired := -100.0                # host: when this ship last fired a weapon
+## Seconds until the ship counts as out of battle (synced; 0 = calm). G
+## 2026-12-10: "you can't repair lost parts mid battle".
+var battle_left := 0.0
 var _jump_seen := 0
 var _det_seen := 0
 
@@ -184,6 +222,9 @@ var inputs: Dictionary = {}
 var _meshes: Array[Node3D] = []
 var _mats: Array[StandardMaterial3D] = []
 var _outline: StandardMaterial3D
+## The ink line pass in use: _outline, or none on Graphics Low (it doubles
+## every hull draw call, and draw calls are what laptops choke on).
+var _ink: StandardMaterial3D
 var _tag: Label3D
 var _view_team := -1
 var _barrels: Array = []           # Node3D or null per module (turret that aims)
@@ -242,6 +283,8 @@ func setup(data: Dictionary) -> void:
 		door_set[k] = true
 	Supply.init(self)
 	_build_visuals()
+	JumpSpinup.attach(self)   # art: the drive spinning up shows on the ship
+	RcsPuffs.attach(self)     # art: manoeuvring jets puff when strafing/braking/turning
 	_build_sync()
 
 
@@ -275,7 +318,15 @@ func cell_source_take(i: int) -> bool:
 	return Supply.take_battery(self, i) > 0
 
 
+## Host: a crew member's carried battery goes back to the reactor store
+## (crew calls this when someone sits down holding one). True if taken.
+func cell_return() -> bool:
+	return Supply.return_battery(self) > 0
+
+
 func display_name() -> String:
+	if team == Finds.TEAM:
+		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -333,6 +384,7 @@ func _build_visuals() -> void:
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
 			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
+		_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)
@@ -371,8 +423,22 @@ func _build_visuals() -> void:
 	_outline.cull_mode = BaseMaterial3D.CULL_FRONT
 	_outline.grow = true
 	_outline.grow_amount = 0.035
+	_ink = null if Quality.low() else _outline
 	for m in _mats:
-		m.next_pass = _outline
+		m.next_pass = _ink
+
+
+## Graphics Medium/Low: a part's small extras (trim metal, skirts, lights,
+## barrel details) stop drawing beyond `reach` metres from the camera that
+## looks (target cards zoom in, so they keep them). The body, its ink line
+## and thruster plumes always draw.
+static func _detail_range(n: Node, body: Node, reach: float) -> void:
+	if reach <= 0.0 or n is ThrusterPlume:
+		return
+	if n is GeometryInstance3D and n != body:
+		(n as GeometryInstance3D).visibility_range_end = reach
+	for c in n.get_children():
+		_detail_range(c, body, reach)
 
 
 ## Someone looks inside this ship (their own, or a scanned enemy): the hull
@@ -468,7 +534,7 @@ func _paint(i: int) -> void:
 		node.scale = Vector3.ONE * 0.8
 		if _barrels[i]:
 			_barrels[i].visible = true
-		m.next_pass = _outline
+		m.next_pass = _ink
 		m.albedo_color = Color(0.12, 0.14, 0.2)
 		m.emission_enabled = true
 		m.emission = Color("d9a6e6") if ShipSystems.hacked(self, i) else Color("6fb6ff")
@@ -481,14 +547,14 @@ func _paint(i: int) -> void:
 		Art.set_wrecked(_parts[i], false)
 		if _parts[i].glow:
 			_parts[i].glow.visible = false   # lights out
-		m.next_pass = _outline
+		m.next_pass = _ink
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	Art.set_damage(node, frac, -1.0, self)
-	m.next_pass = _outline
+	m.next_pass = _ink
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
 	m.emission = hull
@@ -510,7 +576,7 @@ func _flash_module(i: int) -> void:
 
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
-	var groups := {"Helm": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
+	var groups := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
 		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Clone bay": ["clone"]}
 	var out := []
 	for g in groups:
@@ -548,12 +614,36 @@ func seat_full_charge(seat: String) -> float:
 	return low if any else 0.0
 
 
+## Synced in place of :position / :quaternion. The host sends the tick
+## transform (Smooth.tick_xf, never a drawn in-between); a client keeps the
+## arrival in net_p / net_q and Smooth draws the ship between arrivals.
+var net_p := Vector3.ZERO
+var net_q := Quaternion.IDENTITY
+var net_dirty := false
+var net_pos: Vector3:
+	get:
+		return Smooth.tick_xf(self).origin
+	set(v):
+		net_p = v
+		net_dirty = true
+		if not Smooth.on or not Smooth.has_trail(self):
+			position = v
+var net_quat: Quaternion:
+	get:
+		return Smooth.tick_xf(self).basis.get_rotation_quaternion()
+	set(v):
+		net_q = v
+		net_dirty = true
+		if not Smooth.on or not Smooth.has_trail(self):
+			quaternion = v
+
+
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":position", ":quaternion", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
-			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":cruise", ":tractor_on", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end"]:
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":array_on", ":array_mod",
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -561,6 +651,19 @@ func _build_sync() -> void:
 
 
 var _prev_pos := Vector3.ZERO
+## Space-local stage C (specs/system-local-coords.md): positions are float32,
+## so far from a system's centre a slow ship's step rounds away (a 1.5 m/s
+## creep froze at 1,000 km). The rounding left over each tick is kept and
+## added to the next step (GDScript floats are 64-bit), so a ship's average
+## speed is exact at any distance on the stock signed runtime.
+var _carry := Vector3.ZERO
+
+func _move_carry(step: Vector3) -> void:
+	var wx: float = position.x + step.x + _carry.x
+	var wy: float = position.y + step.y + _carry.y
+	var wz: float = position.z + step.z + _carry.z
+	position = Vector3(wx, wy, wz)
+	_carry = Vector3(wx - position.x, wy - position.y, wz - position.z)
 
 
 ## Per seat: [guns that can fire at the seat's aim now, guns of the seat]
@@ -681,19 +784,54 @@ func module_alive(i: int) -> bool:
 
 
 func count_alive(type: String) -> int:
-	var n := 0
-	for i in types.size():
-		if hp[i] > 0.0 and (types[i] == type or Defs.family(types[i]) == type):
-			n += 1
-	return n
+	return _alive_counts().get(type, 0)
+
+
+## Perf: living parts per type and family, rebuilt only when hp or types
+## change (hashes are native and cheap; this is called many times a tick).
+var _alive_key := 0
+var _alive_memo := {}
+var _family_key := 0
+var _family_memo := {}
+
+func _alive_counts() -> Dictionary:
+	var key := hash(hp) ^ (hash(types) * 31) ^ types.size()
+	if key != _alive_key or _alive_memo.is_empty() and not types.is_empty():
+		_alive_key = key
+		_alive_memo = {}
+		var mask := PackedByteArray()
+		mask.resize(types.size())
+		for i in mini(types.size(), hp.size()):
+			if hp[i] > 0.0:
+				mask[i] = 1
+				var t := types[i]
+				_alive_memo[t] = _alive_memo.get(t, 0) + 1
+				var f := Defs.family(t)
+				if f != t:
+					_alive_memo[f] = _alive_memo.get(f, 0) + 1
+		_alive_sig = hash(mask) ^ (hash(types) * 31)
+	return _alive_memo
+
+
+## Changes whenever a part dies, comes back or the part list changes (not on
+## mere damage): a cache key for layouts that only care what is alive.
+var _alive_sig := 0
+
+func alive_sig() -> int:
+	_alive_counts()
+	return _alive_sig
 
 
 ## True if the ship has any part of this family, alive or not.
 func has_family(type: String) -> bool:
-	for t in types:
-		if t == type or Defs.family(t) == type:
-			return true
-	return false
+	var key := hash(types) ^ types.size()
+	if key != _family_key or _family_memo.is_empty() and not types.is_empty():
+		_family_key = key
+		_family_memo = {}
+		for t in types:
+			_family_memo[t] = true
+			_family_memo[Defs.family(t)] = true
+	return _family_memo.has(type)
 
 
 ## Full strength of shield arc a (its generator's size).
@@ -720,6 +858,9 @@ func nearest_module(local_pos: Vector3, max_dist: float) -> int:
 
 
 func heal_module(i: int, amount: float) -> void:
+	# Lost (destroyed, broken-off) parts are not rebuilt mid battle (G).
+	if part_gone(i) and battle_left > 0.0:
+		return
 	# Economy: rebuilding a destroyed or ghost part costs its recipe once.
 	# Broken parts are fixed by hand for free; destroyed ones need materials.
 	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i):
@@ -768,20 +909,23 @@ func simulate(delta: float, arena: Node) -> void:
 	var helm: Dictionary = inputs.get("helm", {})
 	if ShipSystems.stunned(self, "helm"):
 		helm = {}
+	_step_boost(helm, delta, arena)
 	var mass := float(total_cells)
 	var thrusters := turn_thrusters()
 	var can_steer := ShipSystems.brains_working(self) > 0
 	var thrust := 0.0
-	for i in types.size():
-		if Defs.family(types[i]) == "thruster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
-			thrust += float(Defs.MODULES[types[i]].thrust)
-	var accel := thrust / mass * 6.0 * ShipSystems.speed_mult(self, arena)
+	for e in _thruster_list():
+		var i: int = e[0]
+		if hp[i] > 0.0 and not ShipSystems.disabled(self, i) and Supply.has_charge(self, i):
+			thrust += e[1]
+	var smult: float = ShipSystems.speed_mult(self, arena)
+	var accel := thrust / mass * 6.0 * smult
 	# Cosmoteer: each thruster pushes one way. Forward acceleration comes from
 	# the thrusters pushing forward; other directions from theirs, never less
 	# than Defs.RCS_FLOOR of forward (manoeuvring jets).
 	var by_dir := thrust_by_dir()
 	var fwd: float = by_dir.get(Vector3i(0, 0, -1), 0.0)
-	var scale := 6.0 * ShipSystems.speed_mult(self, arena) / mass
+	var scale := 6.0 * smult / mass
 	_acc_dir.clear()
 	for d in DesignLib.FACING_DIRS.values():
 		var di := Vector3i(d)
@@ -820,11 +964,14 @@ func simulate(delta: float, arena: Node) -> void:
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
 		# Pilot away on autopilot: "demands slightly more energy" (G).
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0), delta)
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta)
 	if not piloted:
-		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+		# Near a black hole nothing slows a falling ship (galaxy sets "free_fall").
+		if not has_meta("free_fall"):
+			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
-	position += velocity * delta
+	_cruise_bleed(accel / smult if smult > 0.001 else accel, arena, delta)
+	_move_carry(velocity * delta)
 	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
 	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
 	rotate_object_local(Vector3.FORWARD, ang_velocity.z * delta)
@@ -915,6 +1062,12 @@ func simulate(delta: float, arena: Node) -> void:
 			# A probe of ours is already on the enemy: this click switches it on.
 			cooldown[i] = w.charge
 			continue
+		# A hook already biting: a player's next shot lets go (bots hold on).
+		if w.get("effect", "") == "hook" and hook_on != "":
+			if arena._has_human(ship_id):
+				ShipSystems.hook_release(self, arena, "let go")
+				cooldown[i] = 1.0
+			continue
 		# Empty battery or magazine: the gun keeps its charge until refilled.
 		if not Supply.can_fire(self, i):
 			continue
@@ -926,6 +1079,7 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		Supply.use(self, i)
+		last_fired = Time.get_ticks_msec() / 1000.0
 		for b in int(w.burst):
 			_queued.append([b * w.burst_gap, i, dir])
 	# Fire queued burst shots.
@@ -938,9 +1092,19 @@ func simulate(delta: float, arena: Node) -> void:
 				continue
 			var wd: Dictionary = Defs.WEAPONS[Defs.MODULES[types[m]].weapon]
 			var qdir: Vector3 = q[2]
-			var sp: float = wd.get("spread", 0.0)
+			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
+			# standing far off misses more and closing in is rewarded.
+			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD
 			if sp > 0.0:
 				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
+			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
+			if not has_meta("base"):
+				# Bigger guns kick harder (recoil): scaled by shot weight
+				# against a 100-damage gun, 0.3x-3x.
+				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
+				velocity *= 1.0 - Defs.FIRE_SLOW * kick
+			set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
@@ -972,18 +1136,113 @@ var _acc_dir: Dictionary = {}
 ## pushes half its thrust inward, away from its side nozzle.
 func thrust_by_dir() -> Dictionary:
 	var out := {}
-	for i in types.size():
-		if hp[i] <= 0.0 or Defs.family(types[i]) != "thruster" or ShipSystems.disabled(self, i) \
-				or not Supply.has_charge(self, i):
+	for e in _thruster_list():
+		var i: int = e[0]
+		if hp[i] <= 0.0 or ShipSystems.disabled(self, i) or not Supply.has_charge(self, i):
 			continue
-		var t: float = float(Defs.MODULES[types[i]].thrust)
+		var t: float = e[1]
+		if boosting:
+			t *= maxf(1.0, float(Defs.MODULES[types[i]].get("boost", 0.0)))
+		out[e[2]] = out.get(e[2], 0.0) + t
+		for n in e[3]:
+			out[-n] = out.get(-n, 0.0) + t * 0.5
+	if boosting:
+		for i in types.size():
+			if _booster_ready(i):
+				var e := [types[i], cells[i].x, cells[i].y, cells[i].z, "", facing_of[i] if i < facing_of.size() else "", 0]
+				var push := DesignLib.thruster_push(e)
+				out[push] = out.get(push, 0.0) + float(Defs.MODULES[types[i]].boost_thrust)
+	return out
+
+
+# --- Boost (v0.15: Shift in a fight) ---------------------------------------------------
+# Thrusters with a "boost" stat push harder while the helm boosts; boosters
+# (family "booster") push only then, for "burst" s, then rest "recharge" s.
+# Refused while cruising, charging a jump or held by a hook / tractor beam.
+
+func _booster_ready(i: int) -> bool:
+	return Defs.family(types[i]) == "booster" and hp[i] > 0.0 and not ShipSystems.disabled(self, i) \
+		and Supply.has_charge(self, i) and float(boost_cd.get(i, 0.0)) <= 0.0 and float(boost_t.get(i, 1.0)) > 0.0
+
+
+## Can any part of this ship boost right now (ignoring holds)?
+func can_boost() -> bool:
+	for i in types.size():
+		if hp[i] <= 0.0:
+			continue
+		if Defs.family(types[i]) == "thruster" and float(Defs.MODULES[types[i]].get("boost", 0.0)) > 1.0 and Supply.has_charge(self, i):
+			return true
+		if _booster_ready(i):
+			return true
+	return false
+
+
+func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
+	# dev_boost: clip tools hold boost from a real pilot seat.
+	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false)) or bool(get_meta("dev_boost", false))
+	var why := ""
+	if want:
+		why = ShipSystems.boost_blocked(self, arena)
+		if why == "" and not can_boost():
+			why = "no thruster or booster can boost now"
+	if want and why != "" and not bool(get_meta("boost_told", false)):
+		ShipSystems._label_to_crew(arena, self, "BOOST: " + why)
+		set_meta("boost_told", true)
+	if not want:
+		set_meta("boost_told", false)
+	boosting = want and why == ""
+	for i in types.size():
+		if Defs.family(types[i]) != "booster":
+			continue
+		var d: Dictionary = Defs.MODULES[types[i]]
+		if not boost_t.has(i):
+			boost_t[i] = float(d.burst)
+		if float(boost_cd.get(i, 0.0)) > 0.0:
+			boost_cd[i] = float(boost_cd[i]) - delta
+			if boost_cd[i] <= 0.0:
+				boost_cd[i] = 0.0
+				boost_t[i] = float(d.burst)
+			continue
+		if boosting and _booster_ready(i):
+			boost_t[i] = float(boost_t[i]) - delta
+			# One battery segment per full burst.
+			if i < store_max.size() and store_max[i] > 0.0:
+				store[i] = maxf(0.0, store[i] - delta / float(d.burst))
+			if boost_t[i] <= 0.0:
+				boost_cd[i] = float(d.recharge)
+	var rest := 0.0
+	for i in boost_cd:
+		if float(boost_cd[i]) > 0.0 and i < types.size():
+			rest = maxf(rest, float(boost_cd[i]) / float(Defs.MODULES[types[i]].get("recharge", 1.0)))
+	boost_rest = rest
+	if boosting and not can_boost():
+		boosting = false
+
+
+## Perf: the ship's thrusters with what never changes in a match (thrust,
+## push direction, side nozzles, turn weight), rebuilt if the part list does.
+## Rows: [module, thrust, push, side nozzles, turn weight].
+var _thr_key := 0
+var _thr: Array = []
+var _ctl_key := []
+
+func _thruster_list() -> Array:
+	var key: int = hash(types) ^ (hash(facing_of) * 3) ^ (hash(cells) * 5)
+	if key == _thr_key and (not _thr.is_empty() or types.is_empty()):
+		return _thr
+	_thr_key = key
+	_thr = []
+	for i in types.size():
+		if Defs.family(types[i]) != "thruster":
+			continue
 		var e := [types[i], cells[i].x, cells[i].y, cells[i].z, "", facing_of[i] if i < facing_of.size() else "", 0]
 		var push := DesignLib.thruster_push(e)
-		out[push] = out.get(push, 0.0) + t
+		var side := []
 		for n in DesignLib.nozzles(e):
 			if n != -push:
-				out[-n] = out.get(-n, 0.0) + t * 0.5
-	return out
+				side.append(n)
+		_thr.append([i, float(Defs.MODULES[types[i]].thrust), push, side, Defs.turn_weight(types[i])])
+	return _thr
 
 
 ## Change velocity toward v_goal as fast as the thrusters allow along each
@@ -1018,9 +1277,9 @@ func _thrust_toward(v_goal: Vector3, delta: float, accel: float) -> void:
 ## Live thrusters weighted for turning (small 2-direction ones count 1.5).
 func turn_thrusters() -> float:
 	var n := 0.0
-	for i in types.size():
-		if hp[i] > 0.0 and Defs.family(types[i]) == "thruster":
-			n += Defs.turn_weight(types[i])
+	for e in _thruster_list():
+		if hp[e[0]] > 0.0:
+			n += e[4]
 	return n
 
 
@@ -1044,7 +1303,7 @@ static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
 
 func lock_ok(arena: Node) -> bool:
 	var t = arena.ships.get(target_id)
-	return t != null and t.alive and t.team != team
+	return t != null and t.alive and t.team != team and arena.same_system(self, t)
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
@@ -1052,7 +1311,7 @@ func lock_ok(arena: Node) -> bool:
 func _rock_avoid(arena: Node, top: float, v_want: Vector3) -> Vector3:
 	var push := Vector3.ZERO
 	var ahead := global_position + velocity * 3.0
-	for rk in arena.rocks_near(global_position):
+	for rk in arena.rocks_near(global_position, system):
 		var c: Vector3 = rk[0]
 		var clear: float = rk[1] + radius + 3.0 * CELL
 		# Closest point of the path (now -> 3 s ahead) to the rock.
@@ -1123,6 +1382,35 @@ static func spot_of(t: Node, pos: Vector3) -> Vector3:
 var autopilot := {}
 ## Host: seats players sit in right now.
 var manned_seats := PackedStringArray()
+
+
+## After cruise ends, nothing kept a ship at cruise speed except slow damping,
+## so tapping cruise banked speed (G v0.15: "you can spam click space to gain
+## endless speed"). On release the speed above the normal top is noted as an
+## excess vector and only that is taken away over a few seconds. Speed gained
+## afterwards (a star's or hole's pull) is never braked: a pilot who lets go
+## beside a sun still falls in (vision, rule 3).
+func _cruise_bleed(base_accel: float, arena: Node, delta: float) -> void:
+	var env: float = float(arena.env_thrust_mult(self)) if arena.has_method("env_thrust_mult") else 1.0
+	normal_top = base_accel * env / Defs.DAMPING
+	if cruise_state == 2 or cruise_state == 0:
+		cruise_cap = -1.0
+		return
+	if cruise_cap < 0.0:
+		var sp := velocity.length()
+		_cruise_excess = velocity * (1.0 - normal_top / sp) if sp > normal_top else Vector3.ZERO
+		cruise_cap = 0.0
+	var ex := _cruise_excess.length()
+	if ex > 0.001:
+		var dir := _cruise_excess / ex
+		# Damping, a turn or a crash take some of it too: never more than
+		# what is still above the normal top along that way.
+		ex = minf(ex, maxf(velocity.dot(dir) - normal_top, 0.0))
+		var take := minf(ex, maxf(ex * Defs.CRUISE_BLEED, Defs.CRUISE_BLEED_MIN) * delta)
+		velocity -= dir * take
+		_cruise_excess = dir * (ex - take)
+	if _cruise_excess.length() <= 0.001 and cruise_state == 3:
+		cruise_state = 0
 
 
 ## Returns true when it handled both turning and movement (no plain damping).
@@ -1200,6 +1488,11 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			# Free roll (pilot pressed U): any attitude, loops allowed.
 			want = Basis(helm.acro as Quaternion)
 		var thrust_dir := want * Vector3(move.x, move.y, move.z)
+		# Cruise is bending round a star or giant (systems.gd _cruise_hazards):
+		# the engines push along the clear heading instead of into it (QA r9).
+		var detour: Array = get_meta("cruise_detour", [])
+		if cruise and not detour.is_empty() and Engine.get_physics_frames() - int(detour[1]) <= 2 and thrust_dir.dot(detour[0]) < 0.95 * thrust_dir.length():
+			thrust_dir = (detour[0] as Vector3) * thrust_dir.length()
 		_thrust_toward(velocity + thrust_dir.limit_length(1.0) * 1000.0, delta, accel)
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
@@ -1224,7 +1517,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node) -> Vector3:
 	var t = arena.ships.get(target_id)
-	if t == null or not t.alive:
+	if t == null or not t.alive or not arena.same_system(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
@@ -1263,7 +1556,10 @@ func pack_interior() -> void:
 		air_bytes = a
 	var d := PackedByteArray()
 	for k in _Interior.door_edges(self):
-		d.append(doors.get(k, 0) + 1)
+		var st: int = doors.get(k, 0)
+		if st != 1 and locked_doors.has(k):
+			locked_doors.erase(k)   # opened or broken since: no longer locked
+		d.append(st + 1 + (3 if locked_doors.has(k) else 0))
 	if d != door_bytes:
 		door_bytes = d
 
@@ -1281,7 +1577,12 @@ func _unpack_charges() -> void:
 # --- Control (command points) ------------------------------------------------
 
 func is_online(i: int) -> bool:
-	return (i >= online.size() or online[i] == 1) and not ShipSystems.disabled(self, i)
+	# Same as ShipSystems.disabled(), inlined: this runs thousands of times a second.
+	if i < online.size() and online[i] != 1:
+		return false
+	if i < ion_t.size() and ion_t[i] > 0.0:
+		return false
+	return hacks.is_empty() or not ShipSystems.hacked(self, i)
 
 
 func _hack_on_key() -> String:
@@ -1342,11 +1643,17 @@ static func cp_group(type: String) -> String:
 ## Host: switch systems on in the pilot's priority order until the budget
 ## runs out. Broken parts cost nothing (Cosmoteer).
 func assign_control() -> void:
+	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Time.get_ticks_msec() / 1000.0 - maxf(last_hit, last_fired)))
 	if helm_manned:
 		helm_empty_for = 0.0
 	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
 		helm_empty_for += get_physics_process_delta_time()
 		return   # nobody at the helm: what was on runs on stored power for a bit
+	# Perf: same parts alive, same crew, same mode as last tick: same answer.
+	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size()]
+	if key == _ctl_key and online.size() == types.size():
+		return
+	_ctl_key = key
 	online.resize(types.size())
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():
@@ -1409,6 +1716,22 @@ func offline_summary() -> String:
 	return ", ".join(out)
 
 
+## Player line for parts switched off by Command Points: names the parts and
+## the cause a solo player can act on (vision 2026-12-16: a crewed preset
+## flown alone must not read as a fault). "" when everything runs.
+func offline_note(seat: String = "") -> String:
+	var off := offline_summary()
+	if off == "":
+		return ""
+	var many := off.contains(",") or off.contains("x ")
+	var short := cp_needed() - cp_supply()
+	var need := "need" if many else "needs"
+	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
+	if helm_manned and short > 0:
+		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
+	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
+
+
 func _unpack_air() -> void:
 	var out := {}
 	var n := 0
@@ -1421,10 +1744,21 @@ func _unpack_air() -> void:
 
 func _unpack_doors() -> void:
 	var out := {}
+	var lk := {}
 	var edges: Array = _Interior.door_edges(self)
 	for n in mini(edges.size(), door_bytes.size()):
-		out[edges[n]] = door_bytes[n] - 1
+		var b: int = door_bytes[n]
+		if b >= 3:
+			lk[edges[n]] = true
+			b -= 3
+		out[edges[n]] = b - 1
 	doors = out
+	locked_doors = lk
+
+
+## True when door k is shut by a lockdown (drawn with a bolt).
+func door_locked(k: Vector4i) -> bool:
+	return locked_doors.has(k) and doors.get(k, 0) == 1
 
 
 func shield_radius() -> float:
@@ -1640,6 +1974,9 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	if hp[i] <= 0.0:
 		return   # the hit blew its beam array
 	var v := maxf(0.0, hp[i] - amount)
+	# Overkill carries on (Cosmoteer): a hit far bigger than what the part had
+	# left wears it through at once, so heavy hits break tiles off early.
+	var overkill := maxf(0.0, amount - hp[i])
 	if v <= 0.0 and has_meta("tutorial_safe") and Defs.family(types[i]) in ["reactor", "helm", "bridge", "command"]:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
 	set_module_hp.rpc(i, v)
@@ -1651,7 +1988,25 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 			# Small parts that pop (G: thrusters "mildly prone to popping").
 			_blast(i, 1.1, Defs.MODULES[types[i]].pop_damage, arena)
 		ShipSystems.on_part_destroyed(self, i, arena)
-		break_off_loose(arena, i)
+		if overkill > 0.0 and not ghost[i] and hp[i] <= 0.0:
+			_ruin(i, overkill, arena)
+
+
+## Host: a hit shoves and twists the ship by its weight (Cosmoteer-like), so
+## a heavy volley visibly rocks it; the pilot (and autopilot) steady it again.
+## world_point: where it struck; dir: the shot's travel; power: raw damage.
+func take_impulse(world_point: Vector3, dir: Vector3, power: float) -> void:
+	if not alive or not has_family("thruster"):
+		return   # bases are anchored
+	var mass := maxf(float(total_cells), 4.0)
+	var dv: Vector3 = dir.normalized() * minf(power * Defs.KNOCK_LINEAR / mass, Defs.KNOCK_MAX_DV)
+	velocity += dv
+	var r: Vector3 = global_transform.affine_inverse() * world_point
+	var f: Vector3 = (global_basis.inverse() * dir).normalized()
+	var arm := maxf(radius * 0.5, CELL)
+	var tq: Vector3 = r.cross(f) * power * Defs.KNOCK_ANGULAR / (mass * arm * arm)
+	# ang_velocity is (about +X, about +Y, about -Z).
+	ang_velocity += Vector3(tq.x, tq.y, -tq.z).limit_length(Defs.KNOCK_MAX_SPIN)
 
 
 # --- Breaking apart (Cosmoteer) --------------------------------------------------
@@ -1689,6 +2044,8 @@ var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction
 
 ## Damage that lands on a broken part wears it toward destruction.
 func _ruin(i: int, amount: float, arena: Node) -> void:
+	if has_meta("tutorial_safe"):
+		return   # Flight School: your ship's parts break but never fly off
 	if ruin.size() != types.size():
 		ruin.resize(types.size())
 	ruin[i] += amount
@@ -1849,7 +2206,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))
-			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false)
+			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false, [], Basis.IDENTITY, system)
 			arena.drifting_wrecks.append({"id": wid, "p0": world_c, "vel": vel, "t": 0.0})
 		arena.log_event("broke_off", {"ship": display_name(), "parts": g.size()})
 		_break_away.rpc(PackedInt32Array(g), wid, vel, spin)
@@ -1919,6 +2276,34 @@ func _reactor_blast(i: int, arena: Node) -> void:
 	arena.reactor_exploded(self, i)
 	var d0: Dictionary = Defs.MODULES[types[i]]
 	_blast(i, d0.get("blast_radius", Defs.REACTOR_BLAST_RADIUS), d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE), arena)
+	_blast_outward(i, arena)
+
+
+## The blast also reaches out of the hull (vision 2026-12-10: a ship that
+## sits on top of the one it kills gets hurt). Parts of other ships within
+## Defs.DEATH_BLAST_REACH metres of the reactor take falling-off damage;
+## bigger reactors (blast_damage) throw harder. Shields don't stop it.
+func _blast_outward(i: int, arena: Node) -> void:
+	var center: Vector3 = global_transform * cell_pos(i)
+	var d0: Dictionary = Defs.MODULES[types[i]]
+	var power: float = float(d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE)) / Defs.REACTOR_BLAST_DAMAGE
+	var reach: float = Defs.DEATH_BLAST_REACH * sqrt(maxf(power, 0.2))
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == self or not o.alive or not arena.same_system(self, o) or o.global_position.distance_to(center) > o.radius + reach:
+			continue
+		var hit := false
+		for k in o.cells.size():
+			if o.hp[k] <= 0.0 or o.ghost[k]:
+				continue
+			var d: float = (o.global_transform * o.cell_pos(k)).distance_to(center)
+			if d < reach:
+				o._hurt(k, Defs.DEATH_BLAST_DAMAGE * power * (1.0 - d / reach), arena)
+				hit = true
+		if hit:
+			o.take_impulse(o.global_position, o.global_position - center, Defs.DEATH_BLAST_DAMAGE * power * 3.0)
+			arena.log_event("death_blast", {"from": display_name(), "hit": o.display_name()})
+			o._check_destroyed(arena)
 
 
 ## Damage around part i, falling off with distance (cells).

@@ -31,7 +31,7 @@ func _input(e: InputEvent) -> void:
 		if e.keycode == KEY_M:
 			map_mode = (map_mode + 1) % 3
 			queue_redraw()
-		elif e.keycode == KEY_SPACE:
+		elif e.physical_keycode == Keybinds.key("jump"):
 			_try_jump()
 
 
@@ -120,7 +120,16 @@ func _draw_goals(vs: Vector2) -> void:
 		_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text, 22, g0.col)
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
-		_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
+		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
+		var there: int = int(g0.get("sys", -1))
+		if there >= 0 and here >= 0 and there != here:
+			# In another system: point to the gate that leads there instead
+			# (its position here means nothing in this system).
+			var path: Array = galaxy.route(here, there)
+			if not path.is_empty():
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [g0.kind.to_upper(), galaxy.system(path[0]).name], g0.col)
+		else:
+			_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
@@ -148,9 +157,24 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
 		if area.has_point(p):
 			var d := 9.0
+			# The goal wins its spot (vision, Core clip): text on a plate, kept
+			# off the reticle, and claimed as a mark so world labels yield.
+			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var tp := p + Vector2(0, 30 + nudge)
+			var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+			# Off the pilot's stick ring (it sits on the nose, often right on
+			# the goal): drop the words under the ring, with a short leader.
+			var ring: Rect2 = Clarity.stick_ring
+			if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and ring.grow(6.0).intersects(tr):
+				tp.y = ring.end.y + 24.0
+				tr.position.y = tp.y - 15.0
+				draw_line(p + Vector2(0, 14), Vector2(p.x, tr.position.y), Color(col, 0.6), 1.2)
+			draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
+			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_text_c(p + Vector2(0, 30 + nudge), text, 13, col)
+			_text_c(tp, text, 14, col)
+			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -168,7 +192,15 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_colored_polygon(tri, col)
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
-	_text_c(e - dir * 40.0 + Vector2(0, 5 + nudge), text, 13, col)
+	# Words inside the screen, clear of the arrow, on a plate (vision, Core
+	# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var tp := e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
+	tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
+	var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
+	_text_c(tp, text, 14, col)
+	Clarity.add_mark(tr)
 
 
 # --- Compass and status --------------------------------------------------------
@@ -239,7 +271,7 @@ func _draw_status(vs: Vector2) -> void:
 				if int(t) == team and Clarity.informed:
 					txt = "Your Core is safe in its vault"
 			"dropped":
-				txt = "%s CORE is loose in %s" % [tn, galaxy.system(galaxy.system_of(c.pos)).name]
+				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
 				var cs = arena.ships.get(c.carrier)
 				txt = "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
@@ -252,13 +284,10 @@ func _draw_status(vs: Vector2) -> void:
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
 			txt += "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
 		if txt != "":
-			_text_l(Vector2(Clarity.under_globe_x, y), txt, 14, Clarity.glow(int(t)))
-			y += 18
-	# Inside a meteor field: say so, and what protects you.
-	var ms := _my_ship()
-	if ms and not galaxy.storm_at(ms.global_position).is_empty():
-		_text_l(Vector2(Clarity.under_globe_x, y), "METEOR FIELD: rocks hit you constantly. Shields and point defence take them.", 14, Color("f0c080"))
-		y += 18
+			# A Core line is match news, not a caption: draw it on a dark plate
+			# with a team-colour stripe so it reads over any planet or star.
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
+	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
 	if arena.get("tutorial") and not arena.tutorial.free_play:
@@ -289,7 +318,7 @@ func _draw_status(vs: Vector2) -> void:
 		if charge >= 0.0:
 			hint = "JUMP CHARGING  %.0f s" % charge
 		else:
-			var nj: Array = galaxy.nearest_jump(s.global_position)
+			var nj: Array = galaxy.nearest_jump(s.global_position, galaxy.ship_system(s))
 			if nj[0] >= 0 and nj[1] <= Galaxy.JUMP_RANGE:
 				hint = "SPACE: jump to %s" % galaxy.system(nj[0]).name
 			elif nj[0] >= 0 and nj[1] < 2500.0:
@@ -307,6 +336,20 @@ func _cx(vs: Vector2) -> float:
 func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
 	draw_string(_font, p + Vector2(1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
 	draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+## Core status as a plate: dark backing, team stripe, larger text when the
+## Core is out of a vault. Returns the height used.
+func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
+	var size := 16 if loud else 14
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var h := float(size) + 10.0
+	var top := p.y - float(size) - 2.0
+	draw_rect(Rect2(p.x - 6.0, top, w + 18.0, h), Color(0.02, 0.03, 0.06, 0.78))
+	draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
+	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
+	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
+	return h + 4.0
 
 
 func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
@@ -327,7 +370,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		centre = area.get_center() + Vector2(0, 30)
 	var R: float = Gen.radius_of(sys)
 	var scale := size * 0.5 / (R * 1.08)
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.88))
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.97))
 	var title := "%s · %s   (system map, M: galaxy map)" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
@@ -338,7 +381,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var ring := 5000.0
 	while ring < R * 1.01:
 		draw_arc(centre, ring * scale, 0, TAU, 64, Color(0.45, 0.6, 1.0, 0.12), 1.0)
-		draw_string(_font, centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.55, 0.65, 0.9, 0.5))
+		draw_string(_font, centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.65, 0.9, 0.5))
 		ring += 5000.0
 	for d in [["N", Vector2(0, -1)], ["E", Vector2(1, 0)], ["S", Vector2(0, 1)], ["W", Vector2(-1, 0)]]:
 		_text_c(centre + d[1] * (R * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
@@ -366,7 +409,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			draw_circle(c, maxf(3.0, st.r * scale), t.star)
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
-		draw_string(_font, centre + Vector2(st0.heat * scale + 4, -4), "heat" if st0.kind != "hole" else "disc", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(t.star, 0.8))
+		draw_string(_font, centre + Vector2(st0.heat * scale + 4, -4), "HEAT" if st0.kind != "hole" else "DISC", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(t.star, 0.8))
 	# Jets sweep: draw them where they point now.
 	if ph and "jets" in t.effects:
 		for k in 2:
@@ -401,7 +444,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				var o := Vector2(k * rr * 0.35, 0)
 				var hh := sqrt(maxf(0.0, rr * rr - o.x * o.x)) * 0.8
 				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
-			draw_string(_font, c + Vector2(rr + 4, 4), "meteor field", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
+			draw_string(_font, c + Vector2(rr + 4, 4), "METEOR FIELD", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, mc)
 		if sys.has("tangle"):
 			# Hollows only: where throats lead cannot be drawn on a flat map.
 			for h in sys.tangle.hollows:
@@ -409,13 +452,15 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				draw_circle(hc, float(h.r) * scale, Color(Galaxy.tangle_tint(h), 0.35))
 				draw_arc(hc, float(h.r) * scale, 0, TAU, 32, Color(0.85, 0.8, 0.6, 0.5), 1.0)
 			_text_c(centre + Vector2(0, size * 0.5 - 6), "Tangled space: the hollows do not touch. Follow the gold beacons.", 13, Color("f0c060"))
-		_draw_pockets(sys, to_map)
+		var low := _draw_pockets(sys, to_map)
+		if low != "":
+			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
 		for n in sys.get("nests", []):
 			_icon(to_map.call(n), "star", 7.0, Clarity.NPC_GLOW)
-			draw_string(_font, to_map.call(n) + Vector2(9, 4), "pirate nest", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Clarity.NPC_GLOW)
+			draw_string(_font, to_map.call(n) + Vector2(9, 4), "PIRATE NEST", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.NPC_GLOW)
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
-			draw_string(_font, to_map.call(sys.station) + Vector2(9, 4), "merchant", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("d8d4c8"))
+			draw_string(_font, to_map.call(sys.station) + Vector2(9, 4), "MERCHANT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("d8d4c8"))
 	else:
 		_text_c(centre, "UNKNOWN: visit or scan to reveal", 18, Color(0.7, 0.7, 0.8))
 	for to in sys.links:
@@ -428,27 +473,60 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 
 
-func _draw_pockets(sys: Dictionary, to_map: Callable) -> void:
-	var seen := {}
-	for i in arena.rock_info.size():
-		var info: Dictionary = arena.rock_info[i]
-		if info.system != sys.id or info.kind != "rock" or info.pocket < 0 or seen.has(info.pocket):
+## Ore left per pocket of a system: pocket index -> [left, total].
+func _pocket_ore(sys_id: int) -> Dictionary:
+	var out := {}
+	for info in arena.rock_info:
+		if info.system != sys_id or info.kind != "rock" or info.pocket < 0:
 			continue
-		seen[info.pocket] = true
-		var pk: Dictionary = sys.pockets[info.pocket]
-		var left := 0.0
-		var total := 0.0
-		for j in arena.rock_info.size():
-			var o: Dictionary = arena.rock_info[j]
-			if o.system == sys.id and o.pocket == info.pocket:
-				left += float(o.amount)
-				total += float(o.max_amount)
+		var e: Array = out.get(info.pocket, [0.0, 0.0])
+		e[0] += float(info.amount)
+		e[1] += float(info.max_amount)
+		out[info.pocket] = e
+	return out
+
+
+## Draws the pockets; returns a "home fields running low" line or "".
+func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
+	var ore := _pocket_ore(sys.id)
+	var sum_left := 0.0
+	var sum_total := 0.0
+	for pi in ore:
+		var pk: Dictionary = sys.pockets[pi]
+		var left: float = ore[pi][0]
+		var total: float = ore[pi][1]
+		sum_left += left
+		sum_total += total
 		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
-		if total > 0.0 and left / total < 0.1:
+		var frac := left / total if total > 0.0 else 0.0
+		if frac < 0.1:
 			col = col.darkened(0.6)
 		var p: Vector2 = to_map.call(pk.pos)
 		_icon(p, ICONS.get(pk.material, "square"), 6.0 if pk.rich else 4.5, col)
 		_height_tick(p, pk.pos.y, col)
+		# How much is left, so a team sees its field running dry (vision).
+		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
+			draw_string(_font, p + Vector2(8, 4), "%d%%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
+	# Home running low: point at the richest field this team knows of.
+	if sum_total > 0.0 and sum_left / sum_total < 0.4 and _my_team() in sys.get("homes", []):
+		var best := -1
+		var best_left := sum_left
+		for other in galaxy.data.systems:
+			if other.id == sys.id or not galaxy.is_known(_my_team(), other.id) or galaxy.no_entry(other.id):
+				continue
+			var l := 0.0
+			for e in _pocket_ore(other.id).values():
+				l += float(e[0])
+			if l > best_left * 1.5:
+				best_left = l
+				best = other.id
+		var line := "Home fields %d%% left" % roundi(sum_left / sum_total * 100.0)
+		if best >= 0:
+			line += "   richer field: %s" % galaxy.system(best).name
+		else:
+			line += "   scout other systems for richer fields"
+		return line
+	return ""
 
 
 func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> void:
@@ -460,7 +538,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			revealed[int(e[0])] = true
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or galaxy.system_of(s.global_position) != sys_id:
+		if not s.alive or galaxy.ship_system(s) != sys_id:
 			continue
 		var mine: bool = s.team == team
 		if not mine and not (id in contacts) and not revealed.has(id):
@@ -470,7 +548,12 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var col: Color = Clarity.glow(s.team)
 		if s.design.get("base", false):
 			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
-			draw_string(_font, p + Vector2(9, -6), s.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+			# Clear of the parked ships and Core drawn around it (audit 2), on a
+			# dark backing.
+			var bn: String = s.display_name()
+			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			draw_rect(Rect2(p + Vector2(20, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
+			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 			continue
 		var f: Vector3 = -s.global_basis.z
 		var dir := Vector2(f.x, f.z).normalized()
@@ -487,7 +570,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		var pts := PackedVector2Array([p + dir * 7.0, p - dir * 4.0 + side * 4.0, p - dir * 4.0 - side * 4.0])
 		draw_colored_polygon(pts, col)
 		if s == me:
-			draw_arc(p, 10.0, 0, TAU, 20, Color.WHITE, 1.5)
+			_you_mark(p, 11.0, true)
 		_height_tick(p, local.y, col)
 
 
@@ -499,11 +582,16 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		# Your own Core always; a stolen Core is visible to everyone.
 		if int(t) != team and c.state == "home":
 			continue
-		if galaxy.system_of(c.pos) != sys_id:
+		if Galaxy.core_system(galaxy, c) != sys_id:
 			continue
-		var p: Vector2 = to_map.call(galaxy.local_of(c.pos))
+		var p: Vector2 = to_map.call((c.pos - galaxy.system(sys_id).offset))
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
-		draw_string(_font, p + Vector2(11, 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+		# At home it sits on the Outpost, whose name is drawn just above:
+		# both pushed right of the parked ships, on backings (audit 2).
+		if c.state == "home":
+			var cw: float = _font.get_string_size("%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			draw_rect(Rect2(p + Vector2(20, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+		draw_string(_font, p + Vector2(23 if c.state == "home" else 11, 14), "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
 
 
 func _height_tick(p: Vector2, y: float, col: Color) -> void:
@@ -561,7 +649,7 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 	var inf: Dictionary = galaxy.notes(sys_id, _my_team())
 	if inf.is_empty():
 		return
-	var full := Input.is_key_pressed(KEY_SHIFT)
+	var full := Input.is_key_pressed(KEY_CTRL)   # Shift is cruise now
 	var w := 380.0 if not full else 460.0
 	if at.x + w > vs.x - 10.0:
 		at.x = vs.x - w - 10.0
@@ -579,7 +667,7 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		help.append("+%d spare ship" % int(sysd.home_spares))
 	if sysd.get("home_scout", false):
 		help.append("neighbours scouted")
-	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 11, Color(0.7, 0.75, 0.85)])
+	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 12, Color(0.7, 0.75, 0.85)])
 	var ph = galaxy.get("phenomena")
 	if ph and sysd.has("devour_at"):
 		if ph.devoured(sysd):
@@ -595,9 +683,14 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		lines.append(["Turning to STRANGE MATTER: %d%%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
-	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 12, Color(0.85, 0.88, 0.95)])
+	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 13, Color(0.85, 0.88, 0.95)])
 	if not inf.uncommon.is_empty() or not inf.rare.is_empty():
-		lines.append(["   uncommon %s · rare %s" % [_mat_names(inf.uncommon), _mat_names(inf.rare)], 12, Color(0.75, 0.8, 0.9)])
+		var parts: Array = []   # only the lists that have something (clarity audit: no "rare -")
+		if not inf.uncommon.is_empty():
+			parts.append("uncommon " + _mat_names(inf.uncommon))
+		if not inf.rare.is_empty():
+			parts.append("rare " + _mat_names(inf.rare))
+		lines.append(["   " + " · ".join(parts), 13, Color(0.75, 0.8, 0.9)])
 	lines.append(["Traders: %s" % inf.traders, 12, Color(0.85, 0.88, 0.95)])
 	lines.append(["Pirates: %s" % inf.pirates, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []
@@ -612,11 +705,11 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 		if str(inf.real) != "":
 			lines.append(["Real: " + str(inf.real), 11, Color(0.65, 0.72, 0.85)])
 		for h in inf.hazards:
-			lines.append(["• %s: %s" % [h[0], h[1]], 12, Color(1.0, 0.82, 0.65)])
+			lines.append(["• %s: %s" % [h[0], h[1]], 13, Color(1.0, 0.82, 0.65)])
 		for f in inf.features:
-			lines.append(["• %s: %s" % [f[0], f[1]], 12, Color(0.8, 0.85, 1.0)])
+			lines.append(["• %s: %s" % [f[0], f[1]], 13, Color(0.8, 0.85, 1.0)])
 		for r in inf.rare_matter:
-			lines.append(["• %s: %s" % [r[0], r[1]], 12, Color(0.95, 0.85, 1.0)])
+			lines.append(["• %s: %s" % [r[0], r[1]], 13, Color(0.95, 0.85, 1.0)])
 		if not inf.planets.is_empty():
 			lines.append(["Worlds: %s" % ", ".join(inf.planets), 12, Color(0.8, 0.82, 0.88)])
 	# Measure (wrapped) and draw.
@@ -674,7 +767,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float)
 		var name: String = fd.get("name", f.kind)
 		if not seen.has(name):
 			seen[name] = true
-			draw_string(_font, c + Vector2(rr * 0.7 + 4, -rr * 0.7), name.to_lower(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.8, 0.82, 0.95, 0.8))
+			draw_string(_font, c + Vector2(rr * 0.7 + 4, -rr * 0.7), name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.87, 0.98, 0.9))
 	# Wormholes, when open.
 	var ws: Array = galaxy.data.get("wormholes", [])
 	for w in ws:
@@ -694,7 +787,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float)
 					draw_arc(c2, 3.0, 0, TAU, 8, wc, 1.0)
 				var dest: String = "far side" if w.a == w.b else galaxy.system(int(w[end[2]])).name
 				var label := ("wormhole forming (%d s)" % int(float(w.open) - now)) if forming else "wormhole > " + dest
-				draw_string(_font, c2 + Vector2(10, 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, wc)
+				draw_string(_font, c2 + Vector2(10, 4), label.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, wc)
 
 
 # --- Galaxy map -----------------------------------------------------------------
@@ -703,7 +796,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var team := _my_team()
 	var size := minf(vs.x, vs.y) * 0.8
 	var centre := vs * 0.5 + Vector2(0, 20)
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.9))
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 62)), Color(0.02, 0.03, 0.06, 0.97))
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0
 	for s in galaxy.data.systems:
@@ -730,12 +823,12 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_circle(p, 20.0, Color(col, 0.25))
 		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
 		if s.id == galaxy.view_system:
-			draw_arc(p, 26.0, 0, TAU, 32, Color.WHITE, 1.5)
+			_you_mark(p, 26.0)
 		_text_c(p + Vector2(0, 38), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
 		_text_c(p + Vector2(0, 54), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_c(p + Vector2(0, 68), str(galaxy.notes(s.id, team).get("tldr", "")), 11, _level_col(int(galaxy.info(s.id).get("level", 0))))
+			_text_c(p + Vector2(0, 68), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if known:
@@ -750,7 +843,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var seen := 0
 		for id in arena.ships:
 			var sh = arena.ships[id]
-			if not sh.alive or sh.design.get("base", false) or galaxy.system_of(sh.global_position) != s.id:
+			if not sh.alive or sh.design.get("base", false) or galaxy.ship_system(sh) != s.id:
 				continue
 			if sh.team == team:
 				mine += 1
@@ -765,13 +858,14 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var c: Dictionary = rules.cores[t]
 		if c.state == "broken" or (int(t) != team and c.state == "home"):
 			continue
-		var p: Vector2 = pos.call(galaxy.system(galaxy.system_of(c.pos)))
+		var p: Vector2 = pos.call(galaxy.system(Galaxy.core_system(galaxy, c)))
 		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
-	draw_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
+	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
+	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
 		"Point at a system for its notes (Alt frees the mouse, Shift: full detail). Numbers: your ships (team colour), enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
-		HORIZONTAL_ALIGNMENT_LEFT, size, 11, Color(0.7, 0.75, 0.85))
+		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 2, Color(0.75, 0.8, 0.9))
 
 
 # --- End of match --------------------------------------------------------------
@@ -846,7 +940,7 @@ func _draw_tangle_beacons(vs: Vector2) -> void:
 	if s == null:
 		return
 	var merged := {}
-	for b in galaxy.tangle_beacons(s.global_position):
+	for b in galaxy.tangle_beacons(s.global_position, galaxy.ship_system(s)):
 		var k := "%d,%d,%d" % [roundi(b[0].x), roundi(b[0].y), roundi(b[0].z)]
 		var nm: String = galaxy.system(b[1]).name
 		if merged.has(k):
@@ -858,3 +952,16 @@ func _draw_tangle_beacons(vs: Vector2) -> void:
 		_waypoint(vs, merged[k][0], merged[k][1], Color("f0c060"), row)
 		row -= 18.0   # arrows behind you share a screen edge: stack the names
 
+
+## The same YOU mark the ship card uses: a white ring with a dark edge and a
+## "YOU" chip, the brightest thing on the map (vision, audit 2).
+func _you_mark(p: Vector2, r: float, left := false) -> void:
+	draw_arc(p, r + 1.0, 0, TAU, 32, Color(0, 0, 0, 0.9), 5.0)
+	draw_arc(p, r + 1.0, 0, TAU, 32, Color("fffbe8"), 2.5)
+	var tw: float = _font.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var chip := Rect2(p + Vector2(r * 0.72 + 2.0, -r * 0.72 - 17.0), Vector2(tw + 8.0, 17.0))
+	if left:   # system map: names (Outpost, Core) are drawn to the right
+		chip.position.x = p.x - r * 0.72 - 2.0 - chip.size.x
+	draw_rect(chip.grow(1.0), Color(0, 0, 0, 0.9))
+	draw_rect(chip, Color("fffbe8"))
+	draw_string(_font, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)

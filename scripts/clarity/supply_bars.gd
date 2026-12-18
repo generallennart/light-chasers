@@ -67,7 +67,7 @@ static func rows_for(ship: Node) -> Array:
 		var t: String = ship.types[i]
 		var label := Defs.family(t).to_upper()
 		if t in Defs.BRAINS:
-			label = "COCKPIT"
+			label = Clarity.brain_word(ship)
 		elif Defs.MODULES[t].has("weapon"):
 			if ship.seat_of[i] == "helm":
 				continue   # pilot guns fire from the cockpit's battery
@@ -77,6 +77,8 @@ static func rows_for(ship: Node) -> Array:
 			label = "THRUSTERS"
 		elif Defs.family(t) == "shield":
 			label = "SHIELDS"
+		elif Defs.family(t) == "booster":
+			label = "BOOSTERS"
 		var key := label + "/" + kind
 		if not groups.has(key):
 			groups[key] = [label, kind, []]
@@ -117,6 +119,54 @@ static func row_low(parts: Array) -> int:
 
 ## Where batteries come from on this ship: "CORE" on shuttles (core_s),
 ## "REACTOR" otherwise.
+## Vision r5: a supply that stops the ship flying (cockpit, thrusters) going
+## empty is as loud as a broken station: a big notice, again every
+## CRIT_REPEAT s while it stays empty.
+const CRIT_REPEAT := 15.0
+var _crit_was := ""
+var _crit_up := false
+
+## Flight School hush: before its first step, and in steps whose quiet list
+## has "supply_alert" (notice and panel line both).
+func hushed() -> bool:
+	var tut = arena.get("tutorial")
+	if tut == null:
+		return false
+	var st: Dictionary = tut.step()
+	return st.is_empty() or "supply_alert" in st.get("quiet", [])
+var _crit_t := 0.0
+
+func _critical_alert(ship: Node, delta: float) -> void:
+	var empty := []
+	for r in _rows:
+		var n := String(r[0]).to_upper()
+		if (n == Clarity.brain_word(ship) or "THRUST" in n) and row_low(r[2]) == 2:
+			empty.append(n)
+	var key := ",".join(empty)
+	_crit_t -= delta
+	# Flight School can hush it while a step teaches something else; before
+	# its first step it is hushed too, and a notice already up is taken down.
+	if hushed():
+		_crit_was = key
+		if _crit_up and controller._notice and controller._notice.text.contains("Fetch a battery"):
+			controller._notice.modulate.a = 0.0
+		_crit_up = false
+		return
+	# Only when it matters now: you are seated on this ship and it is flown
+	# by you or in a fight. On foot the panel line says it (tutorial start).
+	var seat: String = controller.my().get("seat", "")
+	var mine: bool = controller.my().get("ship", 0) == ship.ship_id
+	var flying: bool = seat == "helm" and mine
+	if key != "" and (flying or (Clarity.fighting and seat != "" and mine)) and (key != _crit_was or _crit_t <= 0.0):
+		_crit_up = true
+		var ready = ship.get("reactor_store")
+		var what := " AND ".join(empty) + (" EMPTY: the ship can't fly" if Clarity.brain_word(ship) in key else " EMPTY: the ship can't steer")
+		controller._show_notice("%s. Fetch a battery at the %s%s" % [what, source_name(ship),
+			("  (%d ready)" % int(ready)) if ready != null else ""])
+		_crit_t = CRIT_REPEAT
+	_crit_was = key
+
+
 static func source_name(ship: Node) -> String:
 	for t in ship.types:
 		if Defs.family(t) == "reactor" and t.begins_with("core"):
@@ -136,6 +186,7 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_rows = rows_for(ship)
+	_critical_alert(ship, delta)
 	# G 2026-12-09: energy bars always visible (no folding), kept small.
 	_full = []
 	var low := false
@@ -199,9 +250,9 @@ func _draw() -> void:
 		var where := "Fetch a battery at the %s" % source_name(ship)
 		if ready != null:
 			where += "  (%d ready)" % int(ready)
-		var pulse := 0.6 + 0.4 * sin(_t * 6.0)
-		_text(Vector2(8, y + 12), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 12, Color(LOW, pulse))
-		_text(Vector2(8, y + 30), where, 12, Color(LOW, pulse))
+		var pulse := (0.8 + 0.2 * sin(_t * 6.0)) if not hushed() else 0.35
+		_text(Vector2(8, y + 13), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 14, Color(LOW, pulse))
+		_text(Vector2(8, y + 31), where, 13, Color(LOW, pulse))
 		# The crew overlay (crew thread) marks the battery rack in the room
 		# itself; this older screen bracket only stays as a fallback.
 		if not ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):

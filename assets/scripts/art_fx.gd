@@ -33,6 +33,13 @@ static var _spark_mat: StandardMaterial3D
 static var _char_mats: Dictionary = {}
 
 
+## Loading-screen shader warm-up: draws one of every runtime material in
+## front of `camera` for a few frames (see FxWarm). await the returned
+## node's `done` signal.
+static func warm(parent: Node, camera: Camera3D = null, keep_frames := 6) -> Node:
+	return FxWarm.run(parent, camera, keep_frames)
+
+
 static func _headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
@@ -134,8 +141,8 @@ static var _shock_sphere: SphereMesh
 
 
 ## Blast wave: a sphere expanding to `radius` that bends the view behind its
-## rim (heat refraction) with a faint hot edge, plus camera shake for anyone
-## near (G 2026-12-10: ship deaths lacked oomph).
+## rim (heat refraction) with a faint hot edge, and a reported jolt (no
+## camera shake: G 2026-12-11).
 static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, shake_amount := 1.0) -> void:
 	if _headless() or parent == null:
 		return
@@ -169,31 +176,37 @@ static func blast_wave(parent: Node, pos: Vector3, radius: float, life: float, d
 	tw.tween_callback(m.queue_free)
 
 
-# --- camera shake -------------------------------------------------------------
-## Blasts add "trauma" with a position; any camera asks shake_offset(cam_pos,
-## delta) each frame and adds the result to its transform. Falls off with
-## distance (reach ~ 4x the blast radius), decays in about a second.
-static var _trauma := 0.0
-static var _trauma_pos := Vector3.ZERO
-static var _trauma_reach := 50.0
-static var _shake_t := 0.0
+# --- camera shake and jolts ---------------------------------------------------
+## All shake goes through CameraShake (scripts/combat/camera_shake.gd): one
+## gate with a low ceiling, a pause between shakes and a player setting
+## (G 2026-12-16: "some is fine", never frequent or heavy, can be turned off).
+## Every blast also REPORTS a jolt (where, how hard, how far it reaches) for
+## screen-edge cues and rumble, which work with the shake setting off too.
+static var last_jolt := {"pos": Vector3.ZERO, "amount": 0.0, "reach": 0.0, "t": -100.0}
 
 
-static func shake(pos: Vector3, amount: float, radius := 10.0) -> void:
-	_trauma = clampf(maxf(_trauma, amount), 0.0, 1.5)
-	_trauma_pos = pos
-	_trauma_reach = maxf(radius * 4.0, 20.0)
+static func shake(pos: Vector3, amount: float, radius := 10.0, why := "blast") -> void:
+	jolt(pos, amount, radius)
+	CameraShake.request(pos, amount, radius, why)
 
 
 static func shake_offset(cam_pos: Vector3, delta: float) -> Vector3:
-	if _trauma <= 0.001:
-		return Vector3.ZERO
-	_shake_t += delta
-	var fall := clampf(1.0 - cam_pos.distance_to(_trauma_pos) / (_trauma_reach * 3.0), 0.0, 1.0)
-	var k := _trauma * _trauma * fall
-	_trauma = maxf(0.0, _trauma - delta * 1.2)
-	var t := _shake_t * 23.0
-	return Vector3(sin(t * 1.0) + sin(t * 2.3) * 0.5, sin(t * 1.7 + 1.0) + sin(t * 3.1) * 0.4, sin(t * 1.3 + 2.0)) * k * 0.35
+	return CameraShake.offset(cam_pos, delta)
+
+
+static func jolt(pos: Vector3, amount: float, radius := 10.0) -> void:
+	last_jolt = {"pos": pos, "amount": clampf(amount, 0.0, 1.5), "reach": maxf(radius * 4.0, 20.0),
+		"t": Time.get_ticks_msec() / 1000.0}
+
+
+## A blast's strength felt at pos (0..1), fading over `fade` s: for screen-edge
+## cues and rumble, never for moving a camera.
+static func jolt_at(pos: Vector3, fade := 0.6) -> float:
+	var age: float = Time.get_ticks_msec() / 1000.0 - float(last_jolt.t)
+	if age > fade:
+		return 0.0
+	var fall := clampf(1.0 - pos.distance_to(last_jolt.pos) / (float(last_jolt.reach) * 3.0), 0.0, 1.0)
+	return float(last_jolt.amount) * fall * (1.0 - age / fade)
 
 
 ## A burst of hot sparks flying out from pos.
@@ -207,8 +220,10 @@ static func sparks(parent: Node, pos: Vector3, count: int, speed: float, life: f
 		_spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		_spark_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
-		_spark_mat.distance_fade_min_distance = 1.0
-		_spark_mat.distance_fade_max_distance = 5.0
+		# Sparks near the lens (gun seat: your own gun breaking) read as big
+		# yellow bars across the view (vision r4): gone inside 3 m, full at 14.
+		_spark_mat.distance_fade_min_distance = 3.0
+		_spark_mat.distance_fade_max_distance = 14.0
 	var p := CPUParticles3D.new()
 	p.mesh = _spark_mesh
 	p.material_override = _spark_mat
@@ -638,10 +653,17 @@ static func burn_piece(root: Node3D, size := 2.0, salvage := false) -> void:
 		em.direction = Vector3.UP
 		em.spread = 180.0
 		var q := BoxMesh.new()
-		q.size = Vector3.ONE * 0.06 * size
+		q.size = Vector3.ONE * minf(0.06 * size, 0.25)
 		var emat := StandardMaterial3D.new()
 		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		emat.albedo_color = Color(1.0, 0.55, 0.2)
+		# Embers: glowing specks, never solid orange blocks in front of the
+		# lens (vision r4 gun seat).
+		emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		emat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		emat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		emat.distance_fade_min_distance = 3.0
+		emat.distance_fade_max_distance = 14.0
 		q.material = emat
 		em.mesh = q
 		em.scale_amount_min = 0.5
@@ -974,6 +996,84 @@ static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
 	fireball(parent, pos, 1.6 * size, 0.22, 1.2)
 	sparks(parent, pos, 14, 28.0 * size, 0.3, Vector3.ZERO, 180.0, 0.7 * size)
 	light_pulse(parent, pos, 25.0 * size, 1.2, 0.25)
+
+
+## A shot landing on a hull, so the weapon family reads at a glance at
+## 200 m (weapons thread / G "combat ok-ish"):
+##   laser   = hot scorch: a sharp flash in the shooter's colour, a fan of
+##             fast sparks and a molten glint that cools on the plate;
+##   cannon  = a punch: short white flash, chips of plating thrown out of
+##             the hole along the normal, a puff of dust;
+##   missile = a blast: a fireball (rendered flipbook), sparks all round,
+##             a light pulse and lingering smoke.
+## Bigger for heavier hits; `big` for your own shots. Hull soot/dents are
+## HullDamage (the arena adds them).
+static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String, dmg: float, col: Color, big := 1.0, broke := false) -> void:
+	if _headless() or parent == null:
+		return
+	var wc := weapon_class(weapon) if weapon != "" else ["laser", 1.0]
+	var fam: String = wc[0]
+	# Sized to the weapon too (vision r4: "a volley should be the biggest
+	# thing on screen for its moment"): S 0.8x, M 1x, L 1.3x.
+	var k: float = clampf(0.8 + dmg / 150.0, 0.8, 2.6) * big * (1.3 if broke else 1.0) * sqrt(float(wc[1]))
+	var n := normal.normalized() if normal.length() > 0.01 else Vector3.UP
+	var fx := Clarity.damage_fx
+	match fam:
+		"cannon":
+			# Punch: a short white flash, then plating thrown out of the hole
+			# and a dark dust cloud that hangs a moment.
+			impact_flash(parent, pos + n * 0.6, Color(1.0, 0.93, 0.82), 3.2 * k, 0.16, 0.0)
+			if fx:
+				chunks(parent, pos + n * 0.5, 4 + int(k * 3.0), 12.0 * k, 0.8 * k, 2.4, _shards())
+				sparks(parent, pos, 16, 22.0, 0.55, n, 45.0, 1.6)
+				fireball(parent, pos + n * 1.5, minf(2.0 * k, 4.0), 1.3, 0.0, 0.05, n * 3.0, 0.45)
+		"missile":
+			# Blast: rendered fireball, sparks all round, light, smoke after.
+			impact_flash(parent, pos + n * 0.8, col.lerp(Color(1.0, 0.6, 0.25), 0.6), 4.5 * k, 0.3, 0.6)
+			flip(parent, pos + n * 1.4, 3.6 * k, 0.8, 0.0, 2.2, n * 4.0)
+			light_pulse(parent, pos + n * 3.0, 45.0 * k, 1.8, 0.4)
+			if fx:
+				sparks(parent, pos, 26, 38.0 * k, 0.5, n, 120.0, 1.4)
+				fireball(parent, pos + n * 2.0, minf(2.6 * k, 5.0), 1.8, 0.1, 0.3, n * 3.0, 0.4)
+		_:
+			# Scorch: a sharp flash in the shooter's colour with spikes, a
+			# fan of fast sparks, and a molten glint that cools on the plate.
+			impact_flash(parent, pos + n * 0.5, col, 3.0 * k, 0.24, 1.0)
+			fireball(parent, pos + n * 0.2, 0.55 * k, 1.2, 1.6, 0.05)
+			if fx:
+				sparks(parent, pos, 18, 42.0, 0.32, n, 60.0, 1.0)
+
+
+const IMPACT_FLASH := preload("res://assets/shaders/impact_flash.gdshader")
+static var _flash_quad: QuadMesh
+
+
+## A hit's flash of light (replaces the old flat fading spheres): white-hot
+## core, the shooter's colour round it, short spikes for hull hits. size =
+## radius in metres; it stays at least ~10 px wide far away.
+static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, life := 0.3, spikes := 1.0) -> void:
+	if _headless() or parent == null:
+		return
+	if _flash_quad == null:
+		_flash_quad = QuadMesh.new()
+		_flash_quad.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _flash_quad
+	var m := ShaderMaterial.new()
+	m.shader = IMPACT_FLASH
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("seed", randf() * 50.0)
+	m.set_shader_parameter("spikes", spikes)
+	m.set_shader_parameter("energy", 2.2 * clampf(col.a, 0.3, 1.0))
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = size * 4.0
+	parent.add_child(mi)
+	mi.global_position = pos
+	mi.scale = Vector3.ONE * size
+	var tw := mi.create_tween()
+	tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, life)
+	tw.tween_callback(mi.queue_free)
 
 
 const BEAM_IN_SHADER := preload("res://assets/shaders/beam_in.gdshader")

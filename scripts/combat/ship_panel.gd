@@ -16,7 +16,17 @@ var _ship: Node
 var _origin := Vector2.ZERO
 ## Drawn at this base size, then scaled by the panel-size option (F6).
 var _base := Vector2(300, 290)
+## Focused view (vision r4, G's belief 9: two ships and one prompt): seated,
+## your ship's plan stays away until something on it changes (a part breaks,
+## a fire, a breach, a cut-off room), pulses in for PULSE_S and fades back.
+## Tab and walking always show it.
+const PULSE_S := 6.0
+var _sig := ""
+var _pulse_until := 0.0
+var _alpha := 1.0
+var _hatch_seen := -1.0   # when a cut-off room first showed (legend then)
 var _scale := 1.0
+var _grow := 1.0   # > 1 while a deck peek is held
 
 
 func _ready() -> void:
@@ -38,6 +48,22 @@ func _process(_delta: float) -> void:
 	else:
 		_ship = mine
 	visible = _ship != null
+	if _ship != null and not show_target:
+		var now := Time.get_ticks_msec() / 1000.0
+		var broken := 0
+		for i in _ship.types.size():
+			if _ship.hp[i] <= 0.0 and not _ship.ghost[i]:
+				broken += 1
+		var sig := "%d/%d/%d/%d" % [broken, _ship.fires.size(), _ship.breaches.size(), _ship.ghost.count(1)]
+		if sig != _sig:
+			if _sig != "":
+				_pulse_until = now + PULSE_S
+			_sig = sig
+		var seated: bool = me.get("seat", "") != "" and me.get("walk", 0) == 0
+		var want := 1.0 if (not seated or Clarity.informed or now < _pulse_until) else 0.0
+		_alpha = move_toward(_alpha, want, _delta * (4.0 if want > _alpha else 1.5))
+		modulate.a = _alpha
+		mouse_filter = Control.MOUSE_FILTER_STOP if _alpha > 0.5 else Control.MOUSE_FILTER_IGNORE
 	# SIMPLE view: the panel is only as tall as the ship map needs.
 	var want := Vector2(300, 290)
 	if _ship != null and (Clarity.simple() or (Clarity.walking and not show_target)):
@@ -47,12 +73,59 @@ func _process(_delta: float) -> void:
 			z0 = mini(z0, c.z)
 			z1 = maxi(z1, c.z)
 		want.y = clampf(72.0 + 44.0 + (z1 - z0 + 1) * CELL_PX, 170.0, 290.0)
-	if _scale != Clarity.panel_scale() or want != _base:
+	# Vision v15: while a deck peek is held the card grows to about a third of
+	# the screen (same corner) so the other deck's rooms read; back on release.
+	var vs := get_viewport().get_visible_rect().size
+	var grow_to := 1.0
+	# (crew's deck_card is the big peek view now; the card keeps its size)
+	if false and _peek() != -999:
+		grow_to = maxf(1.0, (vs.y * 0.6) / maxf(want.y * Clarity.panel_scale(), 1.0))
+	_grow = move_toward(_grow, grow_to, _delta * 6.0)
+	var sc := Clarity.panel_scale() * _grow
+	if absf(_scale - sc) > 0.001 or want != _base:
 		_base = want
-		_scale = Clarity.panel_scale()
+		_scale = sc
 		custom_minimum_size = _base * _scale
 		size = custom_minimum_size
+		if not show_target:
+			position.y = vs.y - size.y - 16.0   # keep the bottom-left corner
 	queue_redraw()
+
+
+## Walking aboard this ship: the deck you stand on; -999 otherwise.
+func _my_deck() -> int:
+	if show_target or controller == null or _ship == null or controller.my().get("walk", 0) != _ship.ship_id:
+		return -999
+	return ShipInterior.tile_of(controller._walk_pos).y
+
+
+func _peek() -> int:
+	if _my_deck() == -999 or _ship.interior == null or not _ship.interior.has_method("peek_target"):
+		return -999
+	return _ship.interior.peek_target()
+
+
+## Deck the plan shows full size: the peeked one, else yours, else the main deck.
+func view_deck() -> int:
+	var pk := _peek()
+	if pk != -999:
+		return pk
+	var m := _my_deck()
+	return m if m != -999 else 0
+
+
+## "DECK 2 of 3", or "SEEING DECK 1 (below)" while peeking; "" on one deck.
+func deck_words() -> String:
+	var m := _my_deck()
+	if m == -999:
+		return ""
+	var r := ShipInterior.deck_range(_ship)
+	if r.y <= r.x:
+		return ""
+	var pk := _peek()
+	if pk != -999:
+		return "SHOWING DECK %d (%s)" % [pk - r.x + 1, "above" if pk > m else "below"]
+	return "DECK %d of %d" % [m - r.x + 1, r.y - r.x + 1]
 
 
 func _draw() -> void:
@@ -64,11 +137,19 @@ func _draw() -> void:
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
+	var dk := deck_words()
+	if dk != "":
+		# Second line, right edge: which deck the plan below shows.
+		var tx := _base.x - 10.0 - font.get_string_size(dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(font, Vector2(tx, 38), dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f0e442") if _peek() != -999 else Color(1, 1, 1, 0.8))
 	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
 	var o2_on: bool = not show_target and _ship.oxygen < 100.0
-	var line2: String = ("Hull %d%%   %s %d%%   %s %s" % [roundi(_ship.health_fraction() * 100), "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
+	# Hull % only on Tab (G: no winning bar; read damage from the tiles).
+	var line2: String = "" if not Clarity.informed else ("%s%s %d%%   %s %s" % [("Hull %d%%   " % roundi(_ship.health_fraction() * 100)) if Clarity.informed else "", "Guns" if o2_on else "Gun power", roundi(_ship.fuel), src, "OK" if _ship.has_power() else "DOWN"])
+	if not Clarity.informed and not _ship.has_power():
+		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
-	if o2_on:
+	if o2_on and (Clarity.informed or _ship.oxygen < 50.0):
 		# O2 follows the line it belongs to, so it can never sit on top of it.
 		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		var ox := 10.0 + font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
@@ -93,11 +174,13 @@ func _draw() -> void:
 	_cell = minf(CELL_PX, minf((_base.x - 44.0) / (b.size.x + 1.0), (_base.y - 72.0 - 44.0) / (b.size.y + 1.0)))
 	var grid_size := (b.size + Vector2.ONE) * _cell
 	_origin = Vector2((_base.x - grid_size.x) / 2.0, 62.0 + (_base.y - 72.0 - grid_size.y) / 2.0) - b.position * _cell
-	# Main deck first, then upper and lower parts as smaller tiles on top.
+	# The deck you stand on (or peek at, G/H) first, full size; other decks'
+	# parts as smaller tiles on top (vision v15: the card shows the peeked deck).
+	var vd := view_deck()
 	for pass_layer in [0, 1]:
 		for i in _ship.cells.size():
 			var c: Vector3i = _ship.cells[i]
-			if (c.y == 0) != (pass_layer == 0):
+			if (c.y == vd) != (pass_layer == 0):
 				continue
 			var r := _part_rect(i)
 			if _ship.ghost[i]:
@@ -173,6 +256,8 @@ func _draw() -> void:
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
 		_draw_doors(font)
+	if not show_target:
+		_draw_deck_marks()
 
 
 ## Who mans what: a name badge on each station (initials; hollow when
@@ -224,6 +309,47 @@ func _draw_crew(font: Font) -> void:
 
 
 ## A part's footprint on the map (big parts are one big tile).
+## Deck view marks (vision v15): ladders on the shown deck brightest, with
+## up/down arrows, and YOU at your spot projected onto the shown deck.
+func _draw_deck_marks() -> void:
+	var m := _my_deck()
+	if m == -999:
+		return
+	var vd := view_deck()
+	var lad := Color("f0e442")
+	for t: Vector3i in Interior.tiles(_ship):
+		if t.y != vd:
+			continue
+		var up := Interior.has_ladder(_ship, t, 1)
+		var dn := Interior.has_ladder(_ship, t, -1)
+		if not up and not dn:
+			continue
+		var r := _cell_rect(t)
+		draw_rect(r.grow(1.0), Color(0, 0, 0, 0.9), false, 3.5)
+		draw_rect(r.grow(1.0), lad, false, 2.0)
+		var c := r.get_center()
+		var a := maxf(r.size.x * 0.28, 3.0)
+		if up:
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -a * 1.4), c + Vector2(a, -a * 0.2), c + Vector2(-a, -a * 0.2)]), lad)
+		if dn:
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, a * 1.4), c + Vector2(a, a * 0.2), c + Vector2(-a, a * 0.2)]), lad)
+	var wp: Vector3 = controller._walk_pos
+	var p := _origin + (Vector2(wp.x, wp.z) / Interior.TILE + Vector2(0.5, 0.5)) * _cell
+	var rr := maxf(_cell * 0.42, 4.0)
+	var here := vd == m
+	draw_circle(p, rr + 2.0, Color(0, 0, 0, 0.9))
+	if here:
+		draw_circle(p, rr, Color.WHITE)
+	else:
+		# Not on this deck: a ring where you stand, "YOU" above/below.
+		draw_arc(p, rr, 0, TAU, 20, Color.WHITE, 2.0)
+	var f := ThemeDB.fallback_font
+	var w := "YOU" if here else ("YOU (above)" if m > vd else "YOU (below)")
+	var tp := p + Vector2(rr + 4.0, 4.0)
+	draw_string_outline(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.95))
+	draw_string(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+
+
 func _part_rect(i: int) -> Rect2:
 	var c: Vector3i = _ship.cells[i]
 	var sz: Vector3i = _ship.sizes[i]
@@ -414,7 +540,10 @@ func _draw_cut_off(font: Font) -> void:
 			var x1 := minf(x + r.size.y, r.end.x)
 			draw_line(Vector2(x0, r.end.y - (x0 - x)), Vector2(x1, r.end.y - (x1 - x)), Color(1, 1, 1, 0.35), 1.0)
 			x += 4.0
-	if cut > 0:
+	if cut > 0 and _hatch_seen < 0.0:
+		_hatch_seen = Time.get_ticks_msec() / 1000.0
+	# The legend once, for 10 s when it first happens; after that on Tab.
+	if cut > 0 and (Clarity.informed or Time.get_ticks_msec() / 1000.0 - _hatch_seen < 10.0):
 		var hy := 54.0 if _ship.shield_max <= 0.0 else _base.y - 40.0
 		var txt := "HATCHED = cut off, you can't walk there"
 		draw_rect(Rect2(6, hy - 11, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 15), Color(0, 0, 0, 0.7))

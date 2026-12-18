@@ -6,8 +6,15 @@ enum Dmg { LASER, BALLISTIC, ROCKET }
 
 
 ## The part family a type behaves as ("reactor_l" -> "reactor").
+static var _family_of := {}
+
 static func family(t: String) -> String:
-	return MODULES.get(t, {}).get("family", t)
+	var f = _family_of.get(t)
+	if f == null:
+		var m = MODULES.get(t)
+		f = m.get("family", t) if m != null else t
+		_family_of[t] = f
+	return f
 
 ## Module types. size = cells (1 m each). hp = hit points.
 ## CONTROL (Cosmoteer command points): an OCCUPIED pilot seat supplies the
@@ -94,21 +101,28 @@ const MODULES := {
 	# crew carry to systems; blast_* when it dies.
 	"reactor": {"hp": 480.0,  "color": Color("ffd54f"), "power_out": 0.15, "power_store": 4, "size": Vector3i(2, 1, 2)},
 	# Thrusters burn their battery while thrusting (Supply.THRUST_DRAIN).
-	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
+	"thruster":{"hp": 90.0,  "color": Color("ff8a65"), "thrust": 16.0, "boost": 1.6, "battery": 6, "pop_damage": 15.0, "size": Vector3i(1, 1, 2)},
 	"shield":  {"hp": 110.0,  "color": Color("7e57c2"), "battery": 4, "seg_hp": 100.0, "shield_hp": 200.0, "regen": 40.0, "regen_delay": 1.5, "cp": 2, "size": Vector3i(2, 1, 3),
 		"reach": 6.0, "arc_half": 45.0},
 	# Size variants ("family" = the part they behave as; bigger is better per
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
 	"reactor_l":  {"hp": 1200.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(3, 1, 3)},
-	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "battery": 10, "size": Vector3i(2, 1, 3)},
+	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "boost": 0.0, "battery": 10, "size": Vector3i(2, 1, 3)},
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
 	"core_s":     {"hp": 30.0, "fragile": true, "color": Color("ffe082"), "family": "reactor", "power_out": 0.12, "power_store": 3,
 		"blast_radius": 1.5, "blast_damage": 90.0},
-	"thruster_s": {"hp": 28.0, "fragile": true, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "turn_weight": 1.5, "side_nozzle": true,
+	"thruster_s": {"hp": 28.0, "fragile": true, "color": Color("ffab91"), "family": "thruster", "thrust": 12.0, "boost": 1.4, "turn_weight": 1.5, "side_nozzle": true,
 		"battery": 4, "pop_damage": 15.0},
+	# Boosters (G 2026-12-16, v0.15: Shift in a fight boosts; "some actually
+	# specialize on it"). One-way nozzles that push only while boosting, for
+	# "burst" s, then recharge; each burst drains their own battery.
+	"booster_s": {"hp": 40.0, "fragile": true, "color": Color("ffcc80"), "family": "booster", "boost_thrust": 30.0,
+		"burst": 2.5, "recharge": 8.0, "battery": 4, "pop_damage": 10.0},
+	"booster":   {"hp": 80.0, "color": Color("ffb74d"), "family": "booster", "boost_thrust": 70.0,
+		"burst": 3.5, "recharge": 10.0, "battery": 6, "size": Vector3i(1, 1, 2)},
 	# Armour wedges: triangular half-cells (hits treat them as a full cell).
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
 	# front-left, right = front-right, back = back-right, left = back-left);
@@ -210,7 +224,10 @@ const MODULES := {
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true, "hidden": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0, "hidden": true},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0, "hidden": true},
-	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(5, 1, 5), "hidden": true},
+	"tractor": {"hp": 250.0, "color": Color("80deea"), "weapon": "tractor", "cp": 6, "size": Vector3i(3, 1, 3)},
+	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
+	# fires a harpoon on a line; it bites the tile it hits and holds.
+	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
 	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
 	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
@@ -299,11 +316,11 @@ const WEAPONS := {
 		"hp": 6.0, "mag": 3, "arc": 70.0, "pierce": 0, "launch": 0.3, "ignite": 0.18, "accel": 150.0, "look": "missile", "color": Color("ffab40")},
 	"rocket": {"type": Dmg.ROCKET, "damage": 180.0, "burst": 1, "burst_gap": 0.0, "speed": 110.0,
 		"charge": 12.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 3.0,
-		"homing": 1.4, "hp": 10.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.25, "ignite": 0.28, "accel": 110.0, "look": "missile", "color": Color("ffab40")},
+		"homing": 1.4, "hp": 20.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.25, "ignite": 0.28, "accel": 110.0, "look": "missile", "color": Color("ffab40")},
 	# Missile rack: a salvo of three that saturates point defence.
 	"rocket_m": {"type": Dmg.ROCKET, "damage": 100.0, "burst": 3, "burst_gap": 0.22, "speed": 120.0,
 		"charge": 8.0, "range": 900.0, "fuel": 3.0, "dmg_vs_shield": 1.0, "splash": 2.0,
-		"homing": 1.8, "hp": 6.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.3, "ignite": 0.22, "accel": 130.0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
+		"homing": 1.8, "hp": 14.0, "mag": 2, "arc": 90.0, "pierce": 0, "launch": 0.3, "ignite": 0.22, "accel": 130.0, "look": "missile", "size": [0.2, 1.4], "color": Color("ffab40")},
 	# Heavy HE missile (Cosmoteer HE: 15000 dmg, 4 m blast): slow and tough.
 	"rocket_l": {"type": Dmg.ROCKET, "damage": 1000.0, "burst": 1, "burst_gap": 0.0, "speed": 80.0,
 		"charge": 11.0, "range": 1000.0, "fuel": 4.0, "dmg_vs_shield": 1.0, "splash": 3.0,
@@ -339,6 +356,9 @@ const WEAPONS := {
 		"charge": 1.0, "range": 600.0, "fuel": 0.0, "dmg_vs_shield": 0.6, "splash": 0.0},
 	# Tractor: click grabs what you aim at (ships, small rocks); Q pushes,
 	# E pulls, click again lets go.
+	"hook": {"type": Dmg.BALLISTIC, "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 220.0,
+		"charge": 6.0, "range": 260.0, "fuel": 0.5, "dmg_vs_shield": 0.2, "splash": 0.0,
+		"effect": "hook", "arc": 60.0, "look": "shell", "color": Color("ffcc80")},
 	"tractor": {"type": Dmg.LASER, "kind": "tractor", "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
@@ -378,6 +398,37 @@ const ARRAY_VENT_RATE := 40.0    # heat per s a crew member vents (hold R at a p
 const ARRAY_BLAST_DAMAGE := 90.0
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
+## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
+## harpoon bit; it never stretches past HOOK_SNAP x that, then it snaps.
+## The gunner reels in (E / pull) or pays out (Q / push) at HOOK_REEL m/s.
+## It lets go when the bitten tile or the launcher breaks, or on a 2nd shot.
+const HOOK_STIFF := 2.0
+const HOOK_REEL := 8.0
+const HOOK_SNAP := 1.6
+const HOOK_MIN_LEN := 25.0
+## Boosting against a hold (vision 2026-12-16): strain builds at
+## (pull / hold - 1) x HOOK_TEAR_RATE per s; at 1 the harpoon tears out.
+## hold = HOOK_HOLD_BASE + the holder's forward thrust. A booster corvette
+## tears off a corvette's hook in ~2-3 s; plain thrusters mostly can't.
+const HOOK_HOLD_BASE := 60.0
+## Shift rule: a fight is an enemy within FIGHT_RANGE m or a hit / shot of
+## ours in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
+const FIGHT_RANGE := 480.0
+const FIGHT_MEMORY := 8.0
+## Cruise can't be started inside a fight (vision 2026-12-16, provisional;
+## settle with galaxy + controls). Running cruise continues while held.
+const CRUISE_FIGHT_LOCK := true
+## Cross-system missiles (space-local): a homing missile this close to a
+## jump point goes through it; it comes out this far past the far gate.
+const MISSILE_GATE_REACH := 120.0
+## Aim lines sample belt boulders / bodies every this many metres along the shot.
+const AIM_ROCK_STEP := 300.0
+const MISSILE_GATE_OUT := 40.0
+const MISSILE_GATE_COOL := 3.0   # s after a crossing before a gate can take it again
+const HOOK_TEAR_RATE := 0.4
+const HOOK_TEAR_DAMAGE := 60.0
+const HOOK_TEAR_LAUNCHER_DAMAGE := 40.0
+const TRACTOR_STRAIN := 2.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
 const HACK_BOT_CLEAR := 15.0     # ships without humans clear a hack in this long
@@ -396,6 +447,18 @@ const RAM_SPIKE_TAKES := 0.2
 const JUMP_CHARGE := 10.0
 const JUMP_CHARGE_UNDER_FIRE := 20.0
 const JUMP_CHARGE_NO_FUEL := 60.0
+## Emergency jump (disengage, G 2026-12-10 "a note off FTL's book"): from
+## anywhere, clearly slower and dearer than a gate jump, easily stopped.
+## Provisional knobs (vision D1-D3); Net.settings "emergency_jump" turns it off.
+const EMERGENCY_CHARGE := 25.0
+## Cruise (v0.15, G: Space spam gave endless speed): Shift held starts it.
+## CHARGE s of holding before the boost; after release the speed above the
+## ship's normal top bleeds off (BLEED of the excess per second, at least
+## BLEED_MIN m/s/s) and a new cruise starts from charging again.
+const CRUISE_CHARGE := 0.6
+const CRUISE_BLEED := 0.8
+const CRUISE_BLEED_MIN := 40.0
+const EMERGENCY_FUEL_MULT := 2
 const JUMP_FAKE_DISTANCE := 2000.0   # stand-in hop when no galaxy is loaded
 
 ## Shields are split into layers (FTL pips). A layer refills in about 2.5 s,
@@ -414,7 +477,21 @@ const SHIELD_ARC_DEG := 80.0
 const SHIELD_REBOOT_TIME := 8.0
 ## A broken part is destroyed (flies off, leaves a hole) after taking this
 ## share of its max HP more while broken (G 2026-12-10: two stages).
-const RUIN_SHARE := 0.6
+## 0.6 let worn tiles hang on too long (G 2026-12-10: "some hit tiles should
+## have broken off"); overkill also carries into it (combat_ship._hurt).
+const RUIN_SHARE := 0.4
+## Hits push ships (combat_ship.take_impulse): m/s per damage per cell of
+## mass, spin per damage, and caps per hit.
+## Boost (Shift in a fight, v0.15). Thrusters with "boost" > 0 push that
+## many times harder while boosting and burn battery that much faster; boosters
+## add "boost_thrust" for "burst" s, then rest "recharge" s. PROVISIONAL.
+const BOOST_DRAIN_MULT := 1.6   # thrusters burn battery this much faster while boosting
+const KNOCK_LINEAR := 0.13
+## No spin from hits (G 2026-12-11, no shake ever: spin swung every
+## ship-attached camera). Only a small straight shove remains.
+const KNOCK_ANGULAR := 0.0
+const KNOCK_MAX_DV := 1.5
+const KNOCK_MAX_SPIN := 0.0
 ## Strangelet cloud a strange warhead leaves (m, s).
 const STRANGE_CLOUD_RADIUS := 140.0
 const STRANGE_CLOUD_TIME := 150.0
@@ -429,6 +506,17 @@ const HELM_AIM_ASSIST := 0.14
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.
 const HELM_SPREAD_PER_MODULE := 0.0006
+## Base scatter of every gun (radians, on top of the weapon's own "spread"):
+## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
+## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
+## OFF (0.0) since 2026-12-10 22:30: 0.006 made the Flight School buoy
+## kill fail every autoplay run (shots missed a nearly still target).
+## Re-enable only with the tutorial act 4 autoplay passing.
+const GUN_SPREAD := 0.0
+## Each gun fired takes this share off the ship's speed (G 2026-12-10 21:37:
+## "as shooting slows you slightly fleeing is favored", only very slightly).
+## PROVISIONAL: a 6-gun broadside costs ~2.4 % speed.
+const FIRE_SLOW := 0.004
 const HELM_COOLDOWN_MULT := 1.0   # no seat penalty: control points decide what runs
 
 const FUEL_PER_SHIELD_HP := 0.02
@@ -451,6 +539,9 @@ const BOT_REFUEL_RATE := 1.5     # ships with no human crew refuel on their own
 const CREW_HP := 100.0
 ## Damage to each crew member standing in a part that is hit (G 2026-12-10, FTL). PROVISIONAL.
 const CREW_IMPACT_DAMAGE := 15.0
+## G 2026-12-10: lost parts cannot be repaired mid battle. "Mid battle" =
+## hit or fired within this many seconds. PROVISIONAL number.
+const REBUILD_CALM_SECS := 20.0
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships
@@ -482,10 +573,16 @@ const POD_HOMING_RANGE := 120.0  # an enemy hull this close ahead pulls the pod 
 const POD_HOMING_CONE := 30.0    # degrees either side of the nose
 const POD_HOMING := 0.5          # how strongly (0..1) the hull pulls the aim
 const PD_RANGE := 90.0
+## Sensor range multiplier by best working scanner (none / scanner / deep).
+const SCAN_SENSOR_MULT := [1.0, 1.3, 1.8]
 const SCAN_RANGE := 700.0      # metres: scanners see inside targets this close
 ## Losing the reactor kills the ship and blows up its surroundings.
 const REACTOR_BLAST_RADIUS := 2.5
 const REACTOR_BLAST_DAMAGE := 150.0
+## A dying reactor's blast outside the hull (PROVISIONAL): metres of reach
+## and damage at the centre, both scaled by the reactor's blast_damage.
+const DEATH_BLAST_REACH := 22.0
+const DEATH_BLAST_DAMAGE := 120.0
 const PD_COOLDOWN := 0.35
 const PD_DAMAGE := 4.0
 ## Piercing: armour uses up this many of a shot's pierce; a shot never deals

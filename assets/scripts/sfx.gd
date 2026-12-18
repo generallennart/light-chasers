@@ -14,10 +14,10 @@ const MAX_VOICES := 6
 ## Per sound: base volume (dB) and how far it carries (unit size, metres).
 const MIX := {
 	"laser_fire": [-6.0, 60.0], "cannon_fire": [-2.0, 90.0], "rocket_launch": [-4.0, 80.0],
-	"laser_fire_s": [-8.0, 45.0], "laser_fire_m": [-6.0, 60.0], "laser_fire_l": [-3.0, 110.0],
-	"cannon_fire_s": [-5.0, 60.0], "cannon_fire_m": [-2.0, 90.0], "cannon_fire_l": [1.0, 160.0],
+	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
+	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "pod_launch": [-4.0, 60.0], "hit_hull": [-3.0, 70.0],
+	"pd_fire": [-10.0, 40.0], "pod_launch": [-4.0, 60.0], "hit_hull": [-7.0, 70.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -33,6 +33,14 @@ const MIX := {
 	"break_shield": [-2.0, 100.0], "break_storage": [-2.0, 90.0], "break_machine": [-3.0, 90.0],
 	"death_crumble": [-2.0, 250.0], "death_bam_s": [0.0, 250.0], "death_bam_m": [3.0, 400.0], "death_bam_l": [7.0, 700.0],
 	"death_wave": [0.0, 400.0],
+	# v0.15 fight boost: ignition + afterburner roar; resting boosters tick as they cool; a soft relight when ready.
+	"boost_burst": [-14.0, 60.0], "boost_rest_loop": [-7.0, 24.0], "boost_ready": [-9.0, 30.0],
+	# Boosting against a hook: your own hull groans (level/pitch by hook_strain); a clear crack when it tears.
+	"hook_strain_loop": [-2.0, 20.0], "hook_tear": [-4.0, 60.0],
+	# Cruise (own ship only): charge spool while Shift charges, engage catch, wind-down on release.
+	"cruise_charge": [-4.0, 40.0], "cruise_engage": [-6.0, 40.0], "cruise_wind": [-7.0, 40.0],
+	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
+	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 }
 ## Master switch (e.g. for screenshots and bots).
 static var enabled := true
@@ -49,7 +57,29 @@ const BUS_BIG := "SfxBig"
 static var _inside := false
 static var _rumble_ms := 0
 static var _alert_ms: Dictionary = {}
+## Last time (ms) a combat sound or an alert played: SpaceSound ducks its beds under them.
+static var combat_ms := -100000
+static var alert_last_ms := -100000
 static var _streams: Dictionary = {}
+## Volume categories for the Settings page: [id, label]. Each has a child bus
+## under every main bus it can play on (CAT_BUSES), so its slider sits BEFORE
+## the inside muffle and the ducks: those keep working whatever the sliders say.
+## "master" is the Master bus.
+const CATEGORIES := [["combat", "Weapons & impacts"], ["space", "Space"], ["alerts", "Alerts"], ["crew", "Crew & inside"]]
+const SETTINGS_PATH := "user://sound.cfg"
+## Slider range (dB); at MUTE_DB or below a category is muted.
+const MIN_DB := -40.0
+const MAX_DB := 6.0
+const MUTE_DB := -40.0
+## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
+const ALERTS := ["alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
+## UI clicks and building sounds count as crew & interface.
+const CREW_EXTRA := ["ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+## A short sound per category for the Settings test button.
+const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
+static var _vol: Dictionary = {}       # category or "master" -> dB
+static var _vol_loaded := false
+static var _preloaded := false
 static var _voices: Dictionary = {}   # name -> Array of players
 
 
@@ -83,6 +113,15 @@ static func _buses() -> void:
 	lim.ceiling_db = -0.5
 	lim.release = 0.12
 	AudioServer.add_bus_effect(0, lim)
+	# Category child buses (after their parents: Godot only sends to buses
+	# on its left). Each sends into its main bus, so muffle + ducks still apply.
+	for parent in [BUS_OUT, BUS_IN, BUS_BIG]:
+		for c in CATEGORIES:
+			var i := AudioServer.bus_count
+			AudioServer.add_bus(i)
+			AudioServer.set_bus_name(i, cat_bus(c[0], parent))
+			AudioServer.set_bus_send(i, parent)
+	_apply_volumes()
 
 
 ## Call every frame or on change: true while the local player is on foot
@@ -90,6 +129,10 @@ static func _buses() -> void:
 static func set_inside(on: bool) -> void:
 	if on == _inside or DisplayServer.get_name() == "headless":
 		return
+	_apply_inside(on)
+
+
+static func _apply_inside(on: bool) -> void:
 	_inside = on
 	_buses()
 	for bus in [BUS_OUT, BUS_BIG]:
@@ -130,7 +173,7 @@ static func stream(name: String) -> AudioStream:
 			if not ResourceLoader.exists(path):
 				break
 			var s: AudioStream = load(path)
-			if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space"):
+			if s is AudioStreamWAV and (name.ends_with("_loop") or name == "ambient_space" or name.begins_with("sp_infall")):
 				s = s.duplicate()
 				s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 				s.loop_begin = 0
@@ -177,16 +220,21 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing).size()
 	p.volume_db = m[0] + volume_db - 2.5 * log(1.0 + busy) / log(2.0)   # same-sound pile-up ducks
 	p.unit_size = m[1]
-	p.max_db = 3.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap; the BAMs keep their size steps
+	p.max_db = -2.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap: however close a fight gets, ordinary shots and hits stop growing here, so the ship death stays clearly the biggest event (vision); the BAMs keep their size steps
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
-	p.bus = BUS_IN if name in INSIDE else (BUS_BIG if name.begins_with("death_bam") else BUS_OUT)
+	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE else (BUS_BIG if name.begins_with("death_bam") else BUS_OUT))
 	root.add_child(p)
 	p.global_position = pos
 	p.finished.connect(p.queue_free)
 	p.play()
+	if OS.has_environment("SFX_LOG"):
+		var cam := p.get_viewport().get_camera_3d() if p.get_viewport() else null
+		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int(cam.global_position.distance_to(pos)) if cam else -1])
 	_track(name, p)
+	if not name.begins_with("sp_"):
+		combat_ms = Time.get_ticks_msec()
 	return p
 
 
@@ -201,6 +249,7 @@ static func ui(name: String, volume_db := 0.0) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = volume_db - 4.0
+	p.bus = cat_bus(category(name), BUS_IN)
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
@@ -221,7 +270,7 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 	p.volume_db = m[0] + volume_db
 	p.unit_size = m[1]
 	p.autoplay = true
-	p.bus = BUS_IN if name in INSIDE else BUS_OUT
+	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE else BUS_OUT)
 	node.add_child(p)
 	return p
 
@@ -331,7 +380,7 @@ static func inside_rumble(volume_db := 0.0) -> void:
 	p.stream = s
 	p.volume_db = volume_db - 2.0
 	p.pitch_scale = randf_range(0.92, 1.06)
-	p.bus = BUS_IN
+	p.bus = cat_bus("combat", BUS_IN)   # a hit on your ship, felt through the hull
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
@@ -347,6 +396,7 @@ static func alert(name: String, volume_db := 0.0) -> void:
 	if now - int(_alert_ms.get(name, -100000)) < 6000:
 		return
 	_alert_ms[name] = now
+	alert_last_ms = now
 	var s := stream(name)
 	var root := _root()
 	if s == null or root == null:
@@ -354,7 +404,112 @@ static func alert(name: String, volume_db := 0.0) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = volume_db - 4.0
-	p.bus = BUS_IN
+	p.bus = cat_bus("alerts", BUS_IN)
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+
+
+# --- Settings: category volumes, test sounds, loading ------------------------
+
+## Which volume category a sound belongs to.
+static func category(name: String) -> String:
+	if name.begins_with("sp_") or name == "ambient_space":
+		return "space"
+	if name in ALERTS or name.begins_with("alert_"):
+		return "alerts"
+	if name in INSIDE or name in CREW_EXTRA:
+		return "crew"
+	return "combat"
+
+
+## The bus a category plays on under one of the main buses (BUS_OUT/IN/BIG).
+static func cat_bus(cat: String, parent: String) -> String:
+	_buses()   # SpaceSound may make its players before the first Sfx sound
+	return parent + "." + cat
+
+
+## Volume of a category ("combat", "space", "alerts", "crew") or "master", dB.
+## 0 = as mixed; MUTE_DB or below = silent.
+static func get_volume(cat: String) -> float:
+	_load_volumes()
+	return float(_vol.get(cat, 0.0))
+
+
+## Set and save a category's (or "master") volume. Takes effect at once.
+static func set_volume(cat: String, db: float) -> void:
+	_load_volumes()
+	_vol[cat] = clampf(db, MIN_DB, MAX_DB)
+	var cf := ConfigFile.new()
+	for k in _vol:
+		cf.set_value("volume", k, _vol[k])
+	cf.save(SETTINGS_PATH)
+	_apply_volumes()
+
+
+## The Settings page's test button: a short typical sound of the category,
+## played flat (no position) through that category's bus.
+static func test_sound(cat: String) -> void:
+	if not _ok():
+		return
+	var name: String = TEST_SOUND.get(cat, "ui_click")
+	var s := stream(name)
+	var root := _root()
+	if s == null or root == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = float(MIX.get(name, [-6.0])[0]) - 4.0
+	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE or category(name) == "alerts" else BUS_OUT)
+	root.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	_track("test:" + cat, p)
+
+
+static func _load_volumes() -> void:
+	if _vol_loaded:
+		return
+	_vol_loaded = true
+	var cf := ConfigFile.new()
+	if cf.load(SETTINGS_PATH) == OK:
+		for k in cf.get_section_keys("volume") if cf.has_section("volume") else []:
+			_vol[k] = clampf(float(cf.get_value("volume", k, 0.0)), MIN_DB, MAX_DB)
+
+
+static func _apply_volumes() -> void:
+	_load_volumes()
+	if AudioServer.get_bus_index(BUS_OUT) == -1:
+		return   # applied when the buses are made
+	var mdb := get_volume("master")
+	AudioServer.set_bus_volume_db(0, mdb)
+	AudioServer.set_bus_mute(0, mdb <= MUTE_DB)
+	for c in CATEGORIES:
+		var db := get_volume(c[0])
+		for parent in [BUS_OUT, BUS_IN, BUS_BIG]:
+			var b := AudioServer.get_bus_index(cat_bus(c[0], parent))
+			if b != -1:
+				AudioServer.set_bus_volume_db(b, db)
+				AudioServer.set_bus_mute(b, db <= MUTE_DB)
+
+
+## For the loading screen: load every take of the combat and alert sounds
+## now, so the first volley never stalls on a disk read. Space and crew
+## sounds stay lazy (they come in slowly). Returns how many takes loaded.
+static func preload_combat() -> int:
+	if _preloaded:
+		return 0
+	_preloaded = true
+	var n := 0
+	var names := {}
+	for f in ResourceLoader.list_directory(DIR):   # works in exported builds too (remapped files)
+		var f2 := String(f)
+		if not f2.ends_with(".wav"):
+			continue
+		var base := f2.get_basename().get_slice("~", 0)
+		if category(base) in ["combat", "alerts"]:
+			names[base] = true
+	for base in names:
+		stream(base)
+		n += (_streams[base] as Array).size()
+	return n

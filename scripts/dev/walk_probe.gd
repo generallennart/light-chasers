@@ -11,6 +11,9 @@ var _t := 0.0
 var _last := Vector3.ZERO
 var _taps := []
 var _placed := false
+## --probe-delay=S: wait S s (game time) before placing and walking (recordings:
+## --shot-inside stands you up a few seconds in).
+var delay := 0.0
 
 
 func _ready() -> void:
@@ -22,6 +25,9 @@ func _ready() -> void:
 	ctl._walk_yaw = atan2(-dir.x, -dir.y)
 	ctl.bot_move = Vector2(0, -1) if dir.length() > 0.01 else Vector2.ZERO
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--probe-delay="):
+			delay = float(a.trim_prefix("--probe-delay="))
+			ctl.bot_move = Vector2.ZERO
 		# --probe-tap=ACTION@SECS presses a bound key through real input.
 		if a.begins_with("--probe-tap="):
 			_taps.append([a.trim_prefix("--probe-tap=").get_slice("@", 0), float(a.get_slice("@", 1))])
@@ -37,8 +43,11 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	var ctl: Node = arena.controller
 	# Re-place once after the scene's own placement (--shot-inside stands you up).
-	if not _placed and _t > 0.3:
+	if not _placed and _t > 0.3 + delay:
 		_placed = true
+		ctl.bot_drive = true
+		ctl._walk_yaw = atan2(-dir.x, -dir.y)
+		ctl.bot_move = Vector2(0, -1) if dir.length() > 0.01 else Vector2.ZERO
 		ctl._walk_pos = Vector3(start.x, Interior_y(arena.ships[arena.crew[multiplayer.get_unique_id()].walk]), start.z)
 		print("[probe] placed %s" % ctl._walk_pos)
 	for tp in _taps.duplicate():

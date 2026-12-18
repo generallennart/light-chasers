@@ -80,14 +80,17 @@ func _build_ui() -> void:
 	_name_edit.max_length = 24
 	_name_edit.custom_minimum_size = Vector2(320, 0)
 	name_row.add_child(_name_edit)
-	# Settings: rebindable crew keys (G answer 25).
-	var keys_btn := Button.new()
-	keys_btn.text = "CONTROLS"
-	keys_btn.pressed.connect(func():
-		var kp := KeybindPanel.new()
-		add_child(kp)
-		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
-	name_row.add_child(keys_btn)
+	# The one Settings page: graphics, camera shake, sound, keys (G 2026-12-16).
+	Quality.load_settings()
+	GameSettings.load_settings()
+	var set_btn := Button.new()
+	set_btn.name = "Settings"
+	set_btn.text = "SETTINGS"
+	set_btn.tooltip_text = "Graphics, camera shake, sound volume and keys."
+	set_btn.pressed.connect(func():
+		var sp := SettingsPanel.new()
+		add_child(sp))
+	name_row.add_child(set_btn)
 	box.add_child(name_row)
 
 	_tutorial_card(box)
@@ -200,6 +203,7 @@ func _build_ui() -> void:
 	var ff := _ff_box()
 	ff.text = "On"
 	opts.add_child(ff)
+	_system_pick_row(opts)
 
 	var bd := _card(cards, Color("9aa4b8"), 0.8)
 	var builder := _big_button(bd, "BUILDER", Color("9aa4b8"), 28)
@@ -248,8 +252,18 @@ func _build_ui() -> void:
 	_lab_enemies = _lab_pick(grid, "Enemies", LAB_ENEMIES)
 	_lab_my = _lab_ships(grid, "Your ships", "my_ship", 1, 4)
 	_lab_en = _lab_ships(grid, "Enemy ships", "enemy_ship", 0, 4)
+	_lab_solo = Label.new()
+	_lab_solo.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_lab_solo.modulate = Color(1, 1, 1, 0.75)
+	var lab_names := DesignLib.names()
+	var show_solo := func(i: int) -> void:
+		_lab_solo.text = DesignLib.solo_note(lab_names[i])
+		_lab_solo.visible = _lab_solo.text != ""
+	_lab_my[0].item_selected.connect(show_solo)
+	show_solo.call(_lab_my[0].selected)
 	_lab_seat = _lab_pick(grid, "Start as", LAB_SEATS.map(func(x): return x[0]))
 	_lab_drill = _lab_pick(grid, "Drill", LAB_DRILLS.map(func(x): return x[0]))
+	pr.add_child(_lab_solo)
 	var go_row := HBoxContainer.new()
 	go_row.add_theme_constant_override("separation", 12)
 	pr.add_child(go_row)
@@ -286,6 +300,109 @@ func _build_ui() -> void:
 	row.add_child(host_btn)
 	net.add_child(row)
 	_refresh_fleet()
+
+
+## Testing option (G 2026-12-16): choose which kinds of systems a galaxy
+## generates. Off = random (the baseline); also used by Test Lab galaxies.
+## Settings: system_pick (bool), system_pick_types (type keys).
+var _pick_btn: Button
+var _pick_opt: OptionButton
+
+func _system_pick_row(opts: GridContainer) -> void:
+	var l := Label.new()
+	l.text = "System types (test):"
+	opts.add_child(l)
+	var row := HBoxContainer.new()
+	opts.add_child(row)
+	var o := OptionButton.new()
+	for k in ["Random", "Pick (testing)"]:
+		o.add_item(k)
+	o.selected = 1 if bool(Net.settings.get("system_pick", false)) else 0
+	_pick_opt = o
+	o.tooltip_text = "Random: every galaxy rolls its own mix of systems (normal play).\nPick: only the system types you tick are generated, for testing."
+	row.add_child(o)
+	_pick_btn = Button.new()
+	_pick_btn.text = "Choose..."
+	_pick_btn.visible = o.selected == 1
+	_pick_btn.pressed.connect(_open_system_pick)
+	row.add_child(_pick_btn)
+	o.item_selected.connect(func(i):
+		Net.settings.system_pick = i == 1
+		_pick_btn.visible = i == 1
+		if i == 1:
+			_open_system_pick())
+	_update_pick_text()
+
+
+func _update_pick_text() -> void:
+	if _pick_btn == null:
+		return
+	var n: int = Array(Net.settings.get("system_pick_types", [])).size()
+	_pick_btn.text = "Choose... (%d)" % n if n > 0 else "Choose... (none: random)"
+
+
+func _open_system_pick() -> void:
+	var ST = load("res://scripts/galaxy/system_types.gd")
+	var dlg := AcceptDialog.new()
+	dlg.title = "System types for test galaxies"
+	dlg.ok_button_text = "Done"
+	var v := VBoxContainer.new()
+	dlg.add_child(v)
+	var note := Label.new()
+	note.text = "Only ticked types are generated. Homes use a ticked type that can be a home (calm, no black hole), else a calm star. A ticked deadly type on the only route between homes is swapped for a calm one, so homes stay connected. Nothing ticked = random."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	note.custom_minimum_size = Vector2(1000, 0)
+	v.add_child(note)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(1030, 430)
+	v.add_child(sc)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 18)
+	sc.add_child(grid)
+	var picked: Array = Array(Net.settings.get("system_pick_types", []))
+	var boxes := {}
+	var keys: Array = ST.T.keys()
+	keys.sort_custom(func(a, b): return [ST.hostility(a), str(ST.T[a].name)] < [ST.hostility(b), str(ST.T[b].name)])
+	for k in keys:
+		var b := CheckBox.new()
+		b.text = "%s  (level %d)" % [str(ST.T[k].name), ST.hostility(k)]
+		b.tooltip_text = str(ST.T[k].get("real", ""))
+		b.button_pressed = k in picked
+		if ST.roll_weight(k) <= 0.0:
+			# Never rolled at match start (a lone hole is made by a devouring
+			# hole): shown greyed with the reason, not hidden (vision).
+			b.text = "%s  (never at start)" % str(ST.T[k].name)
+			b.tooltip_text = "Never exists at match start: a devouring black hole turns into one during a match." if k == "lone_bh" else "Never exists at match start."
+			b.button_pressed = false
+			b.disabled = true
+		grid.add_child(b)
+		boxes[k] = b
+	var save := func():
+		var out := []
+		for k in keys:
+			if boxes[k].button_pressed:
+				out.append(k)
+		Net.settings.system_pick_types = out
+		_update_pick_text()
+	for k in boxes:
+		boxes[k].toggled.connect(func(_on): save.call())
+	var all_row := HBoxContainer.new()
+	v.add_child(all_row)
+	for pair in [["Tick all", true], ["Clear", false]]:
+		var bb := Button.new()
+		bb.text = pair[0]
+		var on: bool = pair[1]
+		bb.pressed.connect(func():
+			for k in boxes:
+				if not boxes[k].disabled:
+					boxes[k].set_pressed_no_signal(on)
+			save.call())
+		all_row.add_child(bb)
+	dlg.confirmed.connect(dlg.queue_free)
+	dlg.canceled.connect(dlg.queue_free)
+	add_child(dlg)
+	dlg.popup_centered()
 
 
 ## FLIGHT SCHOOL (scripts/tutorial): offline, one chapter at a time. On first
@@ -404,6 +521,7 @@ var _lab_enemies: OptionButton
 var _lab_seat: OptionButton
 var _lab_drill: OptionButton
 var _lab_my: Array   # [OptionButton, SpinBox]
+var _lab_solo: Label   # "built for N crew" note for the picked ship
 var _lab_en: Array
 var _lab_rich: CheckBox
 
@@ -512,6 +630,10 @@ func _refresh_fleet() -> void:
 	if not shown.has("scenario"):
 		shown.scenario = Scenarios.DUEL
 	_fleet_info.text = Scenarios.describe(shown)
+	if _duel_row.visible:
+		var solo := DesignLib.solo_note(str(Net.settings.get("my_ship", "")))
+		if solo != "":
+			_fleet_info.text += "\n" + solo
 
 
 func _refresh_games(games: Array) -> void:
@@ -565,7 +687,7 @@ func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
 
 
 func _on_session_started() -> void:
-	get_tree().change_scene_to_file.call_deferred(ARENA)
+	LoadingScreen.go(get_tree(), ARENA)
 
 
 func _apply_name() -> void:
@@ -585,10 +707,17 @@ func _set_buttons(enabled: bool) -> void:
 ## Supports: --name=X  --bots=0|1|2|3|4  --play  --offline  --host  --join=IP  (after "--" on the command line)
 func _handle_command_line() -> void:
 	var args := OS.get_cmdline_user_args()
+	if "--settings-test" in args:
+		add_child(load("res://scripts/dev/settings_test.gd").new())
+		return
 	# Offline from the command line = galaxy alone: bot teams on, unless
 	# --no-bot-teams. Hosting keeps the lobby default (off); --bot-teams on.
 	if "--offline" in args:
 		Net.settings.galaxy_bots = true
+	if "--sun-test" in args:
+		# The sun test needs a plain single star: ordinary systems unless the
+		# command line names types (a random galaxy may have none).
+		Net.settings.system_types = ["common", "common", "common"]
 	for a in args:
 		if a == "--bot-teams":
 			Net.settings.galaxy_bots = true
@@ -623,10 +752,16 @@ func _handle_command_line() -> void:
 		elif a.begins_with("--system-types="):
 			# Galaxy variety: force system types by index, e.g. common,blue_giant,common
 			Net.settings.system_types = Array(a.trim_prefix("--system-types=").split(","))
+		elif a.begins_with("--system-pick="):
+			# Testing option from the command line: only these types roll.
+			Net.settings.system_pick = true
+			Net.settings.system_pick_types = Array(a.trim_prefix("--system-pick=").split(","))
 		elif a.begins_with("--home-type="):
 			Net.settings.home_type = a.trim_prefix("--home-type=")
 		elif a.begins_with("--wormholes="):
 			Net.settings.wormholes = float(a.trim_prefix("--wormholes="))
+		elif a.begins_with("--wormhole-kind="):
+			Net.settings.wormhole_kind = a.trim_prefix("--wormhole-kind=")   # permanent | announced | random (tests)
 		elif a.begins_with("--hostility="):
 			Net.settings.hostility = float(a.trim_prefix("--hostility="))
 		elif a == "--no-economy":
@@ -638,6 +773,9 @@ func _handle_command_line() -> void:
 			Net.settings.core_countdown = float(a.trim_prefix("--core-countdown="))
 		elif a.begins_with("--raid-minute="):
 			Net.settings.bot_raid_minute = float(a.trim_prefix("--raid-minute="))
+		elif a == "--no-hangar":
+			Net.settings.spares_in_hangar = false
+			Net.settings.spare_launch_away = false
 		elif a.begins_with("--raid-value="):
 			Net.settings.bot_raid_value = float(a.trim_prefix("--raid-value="))
 		elif a.begins_with("--scenario="):

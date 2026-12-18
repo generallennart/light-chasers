@@ -75,7 +75,7 @@ func skip_to_here() -> void:
 	var s := my_ship()
 	var p = _station_pos()
 	if s and p != null:
-		s.global_position = (p as Vector3) + ((s.global_position - (p as Vector3)).normalized()) * 150.0
+		place(s, (p as Vector3) + ((s.global_position - (p as Vector3)).normalized()) * 150.0)
 		s.velocity = Vector3.ZERO
 	await get_tree().create_timer(0.5).timeout
 	var m = _merchants()
@@ -87,7 +87,13 @@ func skip_to_here() -> void:
 
 func steps() -> Array:
 	return [
-		{"id": "fly", "text": "Fly the ore to the **Exchange**. Docking there hands in the contract.",
+		{"id": "cruise", "text": "The **Exchange** is far. Point your nose at it, then hold {CRUISE} to **cruise**: fast travel inside a system.",
+			"check": func(): var s := my_ship(); return s != null and (s.cruise or _near_station(700.0)),
+			"progress": func(): var s := my_ship(); return 0.0 if s == null else (1.0 if s.cruise else (0.5 if s.cruise_state == 1 else 0.0)),
+			"marker": _station_pos, "label": "EXCHANGE",
+			"hint": "Hold {CRUISE} for a moment while flying: the ship winds up, then races ahead. Cruise doesn't work in a fight.",
+			"solve": _solve_cruise, "limit": 30.0},
+		{"id": "fly", "text": "Let go of {CRUISE} near the station to slow down, then fly in. Docking hands in the contract.",
 			"enter": func(): _scrip0 = _merchants().team_scrip(0) if _merchants() else 0.0,
 			"check": func(): return _docked() and _contract_done(),
 			"progress": func(): var s := my_ship(); var p = _station_pos(); return 0.0 if s == null or p == null else clampf(1.0 - (s.global_position.distance_to(p) - 200.0) / 900.0, 0.0, 1.0),
@@ -116,20 +122,74 @@ func steps() -> Array:
 	]
 
 
-func _solve_fly() -> void:
-	await steer_to(_station_pos(), 1.5)
+func _near_station(d: float) -> bool:
+	var s := my_ship()
+	var p = _station_pos()
+	return s != null and p != null and s.global_position.distance_to(p) < d
+
+
+func _nose_off() -> float:
+	var s := my_ship()
+	var p = _station_pos()
+	return PI if s == null or p == null else (-s.global_basis.z).angle_to((p as Vector3) - s.global_position)
+
+
+func _solve_cruise() -> void:
+	# Nose on the station first: at cruise speed the ship turns wide.
+	await until(func(): aim_step(_station_pos()); return _nose_off() < 0.08, 12.0)
 	key(KEY_W, true)
-	await until(func(): aim_step(_station_pos()); var s := my_ship(); return s.global_position.distance_to(_station_pos()) < 290.0, 90.0)
+	key(Keybinds.key("cruise"), true)
+	await until(func(): aim_step(_station_pos()); return my_ship().cruise or _near_station(700.0), 10.0)
+
+
+func _solve_fly() -> void:
+	key(KEY_W, true)
+	# Cruise until the station is close, then let go and fly in.
+	# Let go early enough: cruise is fast, and the ship needs a few seconds
+	# to bleed the extra speed off (as a player learns to).
+	await until(func():
+		aim_step(_station_pos())
+		# Off course: let go, turn, go again (cruise turns wide).
+		key(Keybinds.key("cruise"), _nose_off() < 0.25)
+		return _near_station(maxf(650.0, my_ship().velocity.length() * 4.0)), 90.0)
+	key(Keybinds.key("cruise"), false)
+	await until(func(): aim_step(_station_pos()); return _near_station(290.0), 90.0)
 	key(KEY_W, false)
 	await until(_docked, 15.0)
 
 
 func _solve_buy() -> void:
-	if not _panel_open():
-		await tap(KEY_Y)
-	await wait(1.0)
-	_press(Items.label(NEED), "Buy")
-	await wait(1.0)
+	for attempt in 6:
+		if have(NEED) >= needed(NEED):
+			return
+		if not _docked():
+			await _solve_fly()
+		if not _panel_open():
+			await tap(KEY_Y)
+		await wait(1.0)
+		_press(Items.label(NEED), "Buy")
+		await wait(1.5)
+
+
+## The lesson's market holds still: haulers and bot traders keep moving the
+## home Exchange's prices, so while you trade here its demand stays neutral,
+## your ship stays moored while the panel is open, and the contract's Scrip
+## always covers the Volatiles the laser needs.
+func before_simulate(s: Node) -> void:
+	if tut.free_play or tut.act != 2 or s != my_ship():
+		return
+	var st: Dictionary = tut.lessons[1].station()
+	if not st.is_empty():
+		for g in st.demand:
+			st.demand[g] = 1.0
+	if _panel_open() and _docked():
+		s.velocity *= 0.8
+	var m = _merchants()
+	if m and tut.step().get("id", "") == "trade" and _docked():
+		var k: int = m.docked(s)
+		var cost: float = maxf(0.0, needed(NEED) - have(NEED)) * m.buy_price(k, NEED)
+		if m.team_scrip(0) < cost:
+			m.add_scrip(0, cost - m.team_scrip(0) + 1.0)
 
 
 ## The trade panel's button on the row of `row_label` whose text begins with `what`.

@@ -18,8 +18,11 @@ const FOUR := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3
 ## entries: design entries [type, x, y, z, seat, facing, rot, ghost];
 ## doors: Doorways keys built (Dictionary or Array); cell_rect: Callable(
 ## Vector3i cell, Vector3i size) -> Rect2 on the editor.
-static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, doors = {}) -> void:
-	var lay := analyse(entries, doors)
+## lay: a cached analyse() result (the builder keeps one per edit); times:
+## walk seconds beside each station.
+static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, doors = {}, lay := {}, times := true) -> void:
+	if lay.is_empty():
+		lay = analyse(entries, doors)
 	var plan: Dictionary = lay.plan
 	var at: Dictionary = lay.at
 	var types: Array = lay.types
@@ -100,7 +103,7 @@ static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, d
 				q = n
 				guard += 1
 			ed.draw_circle(r.get_center(), maxf(2.5, sp * 0.3), STATION_COL)
-			if cs >= 26.0:
+			if times and cs >= 26.0:
 				ed.draw_string(font, r.get_center() + Vector2(sp * 0.4, -sp * 0.25), "%.0fs" % lay.time[s], HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(cs * 0.26, 9, 15)), Color(1, 1, 1, 0.85))
 		else:
 			var g := r.grow(-sp * 0.1)

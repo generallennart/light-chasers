@@ -1,0 +1,386 @@
+extends Control
+## Nearest big body warning (vision 2026-12-11, space rescale: stars and
+## holes now fill the sky, so "how close am I to the thing that kills me"
+## must be readable at a glance). One line under the top of the screen:
+## the body's kind and name and the distance to the line that matters
+## (a star's corona, a hole's horizon, a world's surface). It only shows when
+## that line is near or you are closing on it, and it grows more urgent as
+## you get closer: CAUTION (yellow, dashed frame) then DANGER (orange, solid
+## frame, pulsing, "TURN AWAY"). Shape and words carry it, not colour alone.
+## A warning, not a goal: no waypoint, no arrow to follow.
+
+const SHOW_M := 3000.0       # show inside this many metres of the line
+const SHOW_S := 30.0         # ... or this many seconds at the closing speed
+const CAUTION_M := 1200.0
+const CAUTION_S := 15.0
+const DANGER_M := 300.0
+const DANGER_S := 6.0
+const HOLE_CAUTION := 1.0   # x horizon radius above the horizon (inside 2 horizons)
+const HOLE_DANGER := 0.5    # inside 1.5 horizons (photon sphere)
+const ST := preload("res://scripts/galaxy/system_types.gd")
+
+var arena: Node
+var controller: Node
+var _t := 0.0
+var _scan := 0.0
+var _w := {}          # the current warning (see _pick), or empty
+var _prev_d := {}     # body key -> last distance (closing speed)
+var _prev_t := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	_scan -= delta
+	if _scan <= 0.0:
+		_scan = 0.2
+		_w = _pick()
+		_fog()
+	queue_redraw()
+
+
+func _eye() -> Node:
+	var me: Dictionary = controller.my()
+	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	if s == null:
+		# Watching (dead or spectating): the ship nearest the camera.
+		var cam := get_viewport().get_camera_3d()
+		var bd := 400.0
+		if cam:
+			for id in arena.ships:
+				var o = arena.ships[id]
+				if not Clarity.here(o):
+					continue
+				var dd: float = cam.global_position.distance_to(o.global_position)
+				if o.alive and dd < bd:
+					bd = dd
+					s = o
+	return s
+
+
+## The most urgent body near you: {kind, name, line, d, close, level, pos}.
+func _pick() -> Dictionary:
+	if arena == null or controller == null or arena.get("galaxy") == null or arena.galaxy.phenomena == null:
+		Clarity.prominence_in = 0.0
+		return {}
+	var ship = _eye()
+	if ship == null or not ship.alive:
+		Clarity.prominence_in = 0.0
+		return {}
+	var g = arena.galaxy
+	var pos: Vector3 = ship.global_position
+	var si: int = g.system_of(pos)
+	if si < 0:
+		return {}
+	var s: Dictionary = g.system(si)
+	var dt := maxf(_t - _prev_t, 0.05)   # game time: closing speed stays right when the frame rate drops
+	_prev_t = _t
+	var found: Array = []   # [key, kind, name, line word, distance, world pos, deadly]
+	var k := 0
+	for sp in g.phenomena.stars(s):
+		var st: Dictionary = sp[1]
+		var c: Vector3 = sp[0]
+		var d := pos.distance_to(c)
+		match str(st.kind):
+			"hole":
+				found.append(["h%d" % k, "BLACK HOLE", s.name, "horizon", d - float(st.kill), c, true, float(st.kill)])
+			"white_hole":
+				found.append(["w%d" % k, "WHITE HOLE", s.name, "edge", d - float(st.kill), c, true])
+			"gas":
+				found.append(["g%d" % k, "GAS GIANT", s.name, "clouds", d - float(st.r), c, false])
+			_:
+				# The corona kills; the heat band burns before it.
+				found.append(["s%d" % k, "STAR", s.name, "corona", d - float(st.kill), c, true])
+				# Plasma loops burn ships inside (G flew into one): warn when one
+				# is near you or across your next few seconds of flight.
+				if d < float(st.r) * 4.0:
+					var pd := _prominence_gap(g, s, k, c, float(st.r), pos, ship.velocity)
+					if pd < INF:
+						found.append(["pr%d" % k, "SOLAR PROMINENCE · burns ships inside", s.name, "plasma loop", pd, c, true])
+		k += 1
+	for h in g.phenomena.holes_cached(si):
+		var hp: Vector3 = h.pos
+		var dup := false
+		for e in found:
+			if (e[5] as Vector3).distance_to(hp) < 1.0:
+				dup = true
+		if not dup:
+			found.append(["b%d" % k, "BLACK HOLE", "small", "horizon", pos.distance_to(hp) - float(h.horizon), hp, true, float(h.horizon)])
+			k += 1
+	var letter := 0
+	for p in s.planets:
+		letter += 1
+		var c: Vector3 = s.offset + (p[0] as Vector3)
+		var info: Dictionary = ST.PLANETS.get(str(p[3]), {})
+		var solid: bool = info.get("solid", true)
+		var nm: String = "%s %s" % [s.name, char(96 + mini(letter, 26))]
+		found.append(["p%d" % letter, str(info.get("name", "World")).to_upper(), nm, "surface" if solid else "clouds",
+			pos.distance_to(c) - float(p[1]), c, solid])
+	# Cruising (Space held): the cruise already steers round bodies and pulls
+	# out of danger, so closing speed alone must not cry wolf (vision r4);
+	# only real nearness counts then.
+	var cruising: bool = ship.get("cruise") == true
+	var best := {}
+	var best_score := INF
+	var seen := {}
+	for e in found:
+		var key: String = e[0]
+		var d: float = e[4]
+		seen[key] = d
+		var close := 0.0
+		if _prev_d.has(key):
+			close = (float(_prev_d[key]) - d) / dt   # m/s toward the line
+		var secs := d / close if close > 1.0 and not cruising else INF
+		var hole_rs: float = float(e[7]) if e.size() > 7 else 0.0
+		if d > SHOW_M and secs > SHOW_S and d > hole_rs * HOLE_CAUTION * 1.5:
+			continue
+		if not e[6] and d > CAUTION_M:
+			continue   # gas: only mention it close by (you can fly in)
+		var score := minf(d / CAUTION_M, secs / CAUTION_S)
+		if e.size() > 7 and float(e[7]) > 0.0:
+			score = minf(score, d / (float(e[7]) * HOLE_CAUTION))
+		if score < best_score:
+			best_score = score
+			var level := 0
+			# Holes: the pull grows with the horizon's size, so the bands scale
+			# with it too (inside 1.5 horizons, the photon sphere, is DANGER even
+			# when parked; inside 2 horizons CAUTION).
+			var rs: float = float(e[7]) if e.size() > 7 else 0.0
+			if e[6] and (d < DANGER_M or secs < DANGER_S or d < rs * HOLE_DANGER):
+				level = 2
+			elif d < CAUTION_M or secs < CAUTION_S or d < rs * HOLE_CAUTION:
+				level = 1 if e[6] else 0
+			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6]}
+	_prev_d = seen
+	# Art's edge heat shimmer: the nearest prominence's gap right now.
+	var pin := 0.0
+	for e in found:
+		if str(e[1]).begins_with("SOLAR PROMINENCE"):
+			pin = maxf(pin, clampf(1.0 - float(e[4]) / Clarity.PROM_NEAR, 0.0, 1.0))
+	Clarity.prominence_in = pin
+	return best
+
+
+## Metres from you (now or over the next 4 s of flight) to the nearest live
+## prominence tube of star k; INF when none is near. Same tube as the
+## burn check (Phenomena._touch_prominences).
+func _prominence_gap(g, s: Dictionary, k: int, c: Vector3, rr: float, pos: Vector3, vel: Vector3) -> float:
+	var now: float = g.phenomena.clock()
+	var best := INF
+	for lp in g.phenomena.prominences(s, now, k):
+		var ps: Dictionary = g.phenomena.prominence_state(lp)
+		if float(ps.life) < 0.2:
+			continue
+		var mid: Vector3 = ((lp.a as Vector3) + (lp.b as Vector3)).normalized()
+		for ahead in [0.0, 2.0, 4.0]:
+			var rel: Vector3 = (pos + vel * ahead - c) / rr
+			if rel.normalized().dot(mid) < 0.5:
+				continue
+			var prev: Vector3 = g.phenomena.prominence_point(lp, ps, 0.0, now)
+			for j in range(1, 17):
+				var sv := j / 16.0
+				var q: Vector3 = g.phenomena.prominence_point(lp, ps, sv, now)
+				var w: float = g.phenomena.prominence_width(lp, ps, sv - 1.0 / 32.0)
+				var seg := q - prev
+				var t := clampf((rel - prev).dot(seg) / maxf(seg.length_squared(), 1e-9), 0.0, 1.0)
+				var gap: float = (rel.distance_to(prev + seg * t) - w) * rr
+				# A point ahead counts as that close only if you keep flying.
+				best = minf(best, maxf(gap, 0.0) if ahead == 0.0 else maxf(gap, 0.0) + ahead * 50.0)
+				prev = q
+	return best if best < CAUTION_M else INF
+
+
+func _dist(m: float) -> String:
+	if m < 0.0:
+		return "INSIDE"
+	if m >= 1000.0:
+		return "%.1f km" % (m / 1000.0)
+	return "%d m" % roundi(m)
+
+
+## Inside nebula cover: how far you can see (vision: the HUD says why the
+## ships and labels past the murk are gone).
+var _in_storm := false
+var _edge_name := ""
+var _edge_home := Vector3.ZERO
+
+
+func _fog() -> void:
+	Clarity.fog_limit = INF
+	Clarity.fog_kind = ""
+	var g = arena.get("galaxy") if arena else null
+	Clarity.fog_phen = g.phenomena if g != null else null
+	_in_storm = false
+	if g == null or g.phenomena == null:
+		return
+	var ms = arena.ships.get(int(controller.my().get("ship", 0))) if controller else null
+	if ms and ms.alive and not g.storm_at(ms.global_position).is_empty():
+		_in_storm = true
+	# System edge (galaxy-variety's rule): say so on the plate and point home.
+	_edge_name = ""
+	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
+		var e: Array = g.edge_state(ms)
+		if float(e[0]) > g.EDGE_WARN:
+			var sid: int = g.ship_system(ms)
+			_edge_name = str(g.system(sid).get("name", "the system")).to_upper()
+			_edge_home = g.to_world(sid, Vector3.ZERO)
+	# From the camera, like art's fog: what the view can see.
+	var cam: Camera3D = Clarity.shot_cam
+	if cam == null or not is_instance_valid(cam):
+		cam = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var at: Vector3 = cam.global_position
+	var sys: int = Clarity.view_sys if Clarity.view_sys >= 0 else g.system_of(at)
+	if g.system(sys).has("tangle"):
+		Clarity.fog_kind = "TANGLED SPACE"
+	else:
+		match g.phenomena.nebula_at(at, sys):
+			"nebula_dark":
+				Clarity.fog_kind = "DARK NEBULA"
+			"nebula_emission":
+				Clarity.fog_kind = "GLOWING NEBULA"
+	if Clarity.fog_kind != "":
+		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
+
+
+## Past the edge warning: the way back. A ring on the star when it is in
+## view, else an arrow on the screen edge toward it (vision: no turning blind).
+func _draw_home() -> void:
+	if _edge_name == "" or Clarity.map_open or Clarity.walking:
+		return
+	var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var f := ThemeDB.fallback_font
+	var col := Color("f0c080")
+	var area := Rect2(Vector2.ZERO, size).grow(-60.0)
+	var behind := cam.is_position_behind(_edge_home)
+	var p := cam.unproject_position(_edge_home)
+	var txt := "STAR · the way back"
+	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var tp: Vector2
+	if not behind and area.has_point(p):
+		draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
+		draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
+		tp = p + Vector2(-tw * 0.5, 40.0)
+	else:
+		var local: Vector3 = cam.global_transform.affine_inverse() * _edge_home
+		var dir := Vector2(local.x, -local.y)
+		if dir.length() < 0.001:
+			dir = Vector2(0, 1)
+		dir = dir.normalized()
+		var c := area.get_center()
+		var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
+		var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
+		var e := c + dir * minf(tx, ty)
+		var side := dir.orthogonal()
+		# A real arrow (shaft + narrow head) so its direction reads at a
+		# glance; a squat triangle reads as "up" whatever way it points.
+		var tail := e - dir * 30.0
+		draw_line(tail, e - dir * 6.0, Color(0, 0, 0, 0.85), 8.0)
+		draw_line(tail, e - dir * 6.0, col, 4.0)
+		var tri := PackedVector2Array([e + dir * 14.0, e - dir * 10.0 + side * 10.0, e - dir * 10.0 - side * 10.0])
+		draw_colored_polygon(tri, col)
+		tri.append(tri[0])
+		draw_polyline(tri, Color(0, 0, 0, 0.85), 2.0)
+		e = tail
+		# Label sits just inside the arrow, its near edge just behind the shaft.
+		var half := absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0
+		var lc := e - dir * (8.0 + half)
+		tp = lc + Vector2(-tw * 0.5, 5.0)
+	tp.x = clampf(tp.x, 8.0, size.x - tw - 8.0)
+	var r := Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))
+	draw_rect(r, Color(0, 0, 0, 0.7))
+	draw_rect(r, Color(col, 0.55), false, 1.0)
+	draw_string(f, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	Clarity.add_mark(r)
+
+
+func _draw_fog() -> void:
+	if Clarity.map_open or Clarity.walking:
+		return
+	# "Where you are" lines share one plate at the top (vision: never two
+	# places speaking about the space around you).
+	var lines: Array = []
+	if Clarity.fog_kind != "":
+		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
+	if _in_storm:
+		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
+	if _edge_name != "":
+		lines.append("LEAVING %s · nothing out here, turn back to its star" % _edge_name)
+	if lines.is_empty():
+		return
+	var f := ThemeDB.fallback_font
+	var fs := 15
+	var w := 0.0
+	for t in lines:
+		w = maxf(w, f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	var lh := fs + 8.0
+	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, size.y * 0.13 - fs - 6.0, w + 24.0, lh * lines.size() + 6.0)
+	for _i in 10:
+		if not Clarity.under_hud(box):
+			break
+		box.position.y += 30.0
+	Clarity.add_block(box)   # the body line steps below it
+	draw_rect(box, Color(0, 0, 0, 0.62))
+	# Dotted frame: a soft volume, like the map draws nebulae.
+	var x := box.position.x
+	while x < box.end.x:
+		draw_line(Vector2(x, box.position.y), Vector2(minf(x + 4.0, box.end.x), box.position.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
+		draw_line(Vector2(x, box.end.y), Vector2(minf(x + 4.0, box.end.x), box.end.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
+		x += 8.0
+	for i in lines.size():
+		var t: String = lines[i]
+		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") else Color(0.92, 0.94, 1.0)
+		draw_string(f, Vector2(size.x / 2.0 - tw / 2.0, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _draw() -> void:
+	_draw_fog()
+	_draw_home()
+	if _w.is_empty() or Clarity.map_open:
+		return
+	var f := ThemeDB.fallback_font
+	var lvl: int = _w.level
+	# On foot it is only a warning (vision v15): no standing "surface 2 km"
+	# line over the rooms unless something is closing or deadly.
+	if lvl == 0 and controller.my().get("walk", 0) != 0 and not Clarity.informed and float(_w.d) >= 0.0:
+		return
+	var col: Color = [Color(1, 1, 1, 0.85), Color("f0e442"), Color("ff9a1f")][lvl]
+	var d: float = _w.d
+	var text: String
+	if d < 0.0:
+		text = "%s: INSIDE THE %s" % [_w.kind, str(_w.line).to_upper()]
+	else:
+		text = "%s · %s · %s %s" % [_w.kind, _w.name, str(_w.line), _dist(d)]
+		if str(_w.kind).begins_with("SOLAR PROMINENCE"):
+			text = "%s · %s" % [_w.kind, "YOU ARE IN IT" if d <= 0.0 else _dist(d)]
+	if lvl == 2 and d >= 0.0:
+		text += "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
+	var fs := 16 if lvl > 0 else 14
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var y := size.y * 0.13
+	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, y - fs - 6.0, w + 24.0, fs + 14.0)
+	for _i in 10:
+		if not Clarity.under_hud(box):
+			break
+		box.position.y += 30.0
+	Clarity.add_mark(box)
+	var pulse := 0.6 + 0.4 * sin(_t * 9.0) if lvl == 2 else 1.0
+	draw_rect(box, Color(0, 0, 0, 0.62 if lvl == 0 else 0.86))   # warnings stay readable on a white-hot star
+	if lvl == 1:
+		# Dashed frame: caution.
+		var x := box.position.x
+		while x < box.end.x:
+			draw_line(Vector2(x, box.position.y), Vector2(minf(x + 8.0, box.end.x), box.position.y), col, 2.0)
+			draw_line(Vector2(x, box.end.y), Vector2(minf(x + 8.0, box.end.x), box.end.y), col, 2.0)
+			x += 14.0
+	elif lvl == 2:
+		draw_rect(box, Color(col, pulse), false, 3.0)
+	draw_string(f, Vector2(box.position.x + 12.0, box.end.y - 9.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, maxf(pulse, 0.75)))

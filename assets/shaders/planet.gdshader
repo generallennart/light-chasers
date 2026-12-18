@@ -9,7 +9,7 @@ shader_type spatial;
 // day/night terminator that makes it read as a world.
 render_mode cull_back, unshaded, fog_disabled;
 
-uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava
+uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter
 uniform vec3 col_a : source_color = vec3(0.6, 0.5, 0.4);
 uniform vec3 col_b : source_color = vec3(0.3, 0.25, 0.2);
 uniform vec3 col_c : source_color = vec3(0.15, 0.2, 0.3);
@@ -28,6 +28,21 @@ float n3(vec3 p) {
 		mix(mix(h(i + vec3(0, 0, 1)), h(i + vec3(1, 0, 1)), f.x), mix(h(i + vec3(0, 1, 1)), h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * n3(p); p = p * 2.02 + 7.3; a *= 0.5; } return s; }
+
+// Cellular noise: x = distance to the nearest cell centre, y = to the
+// second nearest, z = the nearest cell's id hash (strange-matter facets).
+vec3 cells(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	float d1 = 8.0, d2 = 8.0, id = 0.0;
+	for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+		vec3 g = vec3(float(x), float(y), float(z));
+		vec3 o = vec3(h(i + g), h(i + g + 17.1), h(i + g + 31.7));
+		float d = length(g + o - f);
+		if (d < d1) { d2 = d1; d1 = d; id = h(i + g + 5.3); } else if (d < d2) { d2 = d; }
+	}
+	return vec3(d1, d2, id);
+}
 
 void vertex() { on = normalize(VERTEX); wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
 
@@ -92,6 +107,19 @@ void fragment() {
 		alb = mix(col_a, col_b, f) * (1.0 - cracks * 0.5);
 		alb = mix(alb, col_c, cracks);
 		rough = 0.5;
+	} else if (kind == 4) {
+		// Strange matter (G 19:03: "way too normal, full redo"): no rock, no
+		// air. A dense crystal of quark matter: dark mirror facets, each
+		// tilted its own way, seams where the conversion still crawls,
+		// glowing pale and creeping.
+		vec3 c = cells(sp * 3.2);
+		float seam = smoothstep(0.07, 0.0, c.y - c.x);
+		vec3 c2 = cells(sp * 9.0 + 3.0);
+		float fine = smoothstep(0.05, 0.0, c2.y - c2.x);
+		float creep = 0.5 + 0.5 * sin(TIME * 0.9 + c.z * 30.0 + fbm(sp * 4.0) * 6.0);
+		alb = mix(col_b * 0.25, col_a * 0.55, c.z) * (1.0 - fine * 0.3);
+		rough = 0.08 + 0.2 * c.z;
+		emit = col_c * (seam * (0.5 + 1.1 * creep) + fine * 0.25 * creep);
 	} else {
 		float f = fbm(sp * 2.0);
 		float fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5) - 0.5));

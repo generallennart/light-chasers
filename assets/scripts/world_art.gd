@@ -50,7 +50,7 @@ const MOODS := {
 		"neb_a": Color(0.25, 0.25, 0.27), "neb_b": Color(0.12, 0.12, 0.14), "neb_k": 0.3,
 		"rock": Color("63646a"), "light": Color(0.95, 0.97, 1.0), "energy": 1.0, "ambient": Color("20232c"),
 		"planets": 1, "crystals": 0.6},
-	"black_hole": {"sun": Color(1.0, 0.85, 0.6), "sun_size": 0.05, "band": Color(0.25, 0.23, 0.2), "band_k": 0.45,
+	"black_hole": {"sun": Color(1.0, 0.85, 0.6), "sun_size": 0.05, "band": Color(0.3, 0.28, 0.27), "band_k": 0.7,
 		"neb_a": Color(0.3, 0.24, 0.16), "neb_b": Color(0.12, 0.11, 0.1), "neb_k": 0.3,
 		"rock": Color("5d5852"), "light": Color(1.0, 0.85, 0.65), "energy": 0.8, "ambient": Color("221f1c"),
 		"planets": 0, "crystals": 0.2, "accretion": 1.0},
@@ -73,7 +73,7 @@ const TYPE_SKY := {
 	"pulsar": [Color(0.2, 0.35, 0.6), Color(0.1, 0.1, 0.25), Color(0.6, 0.8, 1.0), 0.7, 3.0],
 	"magnetar": [Color(0.3, 0.25, 0.6), Color(0.08, 0.08, 0.2), Color(0.75, 0.7, 1.0), 0.7, 3.0],
 	"black_widow": [Color(0.4, 0.2, 0.45), Color(0.1, 0.08, 0.18), Color(0.9, 0.6, 0.9), 0.7, 3.0],
-	"blackhole": [Color(0.35, 0.18, 0.08), Color(0.05, 0.04, 0.06), Color(0.8, 0.45, 0.2), 0.5, 2.0],
+	"blackhole": [Color(0.14, 0.2, 0.42), Color(0.32, 0.13, 0.06), Color(0.75, 0.8, 1.0), 1.0, 0.0],
 	"microquasar": [Color(0.3, 0.2, 0.35), Color(0.05, 0.04, 0.08), Color(0.7, 0.6, 1.0), 0.6, 2.0],
 	"devourer": [Color(0.45, 0.15, 0.08), Color(0.06, 0.03, 0.04), Color(0.95, 0.5, 0.25), 0.6, 2.0],
 	"binary_bh": [Color(0.3, 0.2, 0.12), Color(0.04, 0.04, 0.07), Color(0.8, 0.6, 0.4), 0.5, 2.0],
@@ -83,7 +83,7 @@ const TYPE_SKY := {
 	"red_giant": [Color(0.45, 0.12, 0.08), Color(0.12, 0.05, 0.05), Color(0.9, 0.4, 0.2), 0.6, 0.0],
 	"carbon_star": [Color(0.5, 0.1, 0.06), Color(0.1, 0.04, 0.03), Color(0.95, 0.35, 0.15), 0.7, 1.5],
 	"tzo": [Color(0.5, 0.2, 0.08), Color(0.1, 0.06, 0.1), Color(0.9, 0.5, 0.3), 0.6, 0.0],
-	"strange": [Color(0.45, 0.15, 0.4), Color(0.1, 0.05, 0.15), Color(0.9, 0.5, 0.9), 0.8, 0.0],
+	"strange": [Color(0.16, 0.17, 0.2), Color(0.06, 0.05, 0.08), Color(0.85, 0.82, 0.95), 0.45, 3.0],   # drained, near-colourless: nothing ordinary left
 	"boson": [Color(0.1, 0.3, 0.25), Color(0.05, 0.08, 0.12), Color(0.4, 0.9, 0.7), 0.5, 0.0],
 	"lbv": [Color(0.4, 0.3, 0.55), Color(0.1, 0.12, 0.25), Color(0.9, 0.85, 1.0), 1.0, 2.5],
 	"cataclysmic": [Color(0.3, 0.2, 0.4), Color(0.1, 0.1, 0.15), Color(0.8, 0.7, 1.0), 0.6, 0.0],
@@ -169,7 +169,7 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = mood.ambient
-	e.ambient_light_energy = 1.2
+	e.ambient_light_energy = 0.6
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.6
@@ -206,7 +206,7 @@ static func _fills(parent: Node, sun_dir: Vector3) -> void:
 	var rim := DirectionalLight3D.new()
 	rim.name = "RimLight"
 	rim.light_color = Color(0.55, 0.6, 0.7)
-	rim.light_energy = 0.5   # shadow sides keep their panels at range (art review 2026-12-09)
+	rim.light_energy = 0.8   # shadow sides keep their panels at range (art review 2026-12-09)
 	parent.add_child(rim)
 	rim.look_at_from_position(Vector3.ZERO, sun_dir + Vector3(0, 0.3, 0), Vector3.UP)
 	# Two weak side fills across the star light: a ship's faces that look
@@ -220,7 +220,7 @@ static func _fills(parent: Node, sun_dir: Vector3) -> void:
 		var fill := DirectionalLight3D.new()
 		fill.name = "FillLight"
 		fill.light_color = Color(0.62, 0.64, 0.7)
-		fill.light_energy = 1.1
+		fill.light_energy = 0.42
 		fill.light_specular = 0.0
 		parent.add_child(fill)
 		fill.look_at_from_position(Vector3.ZERO, -side * sgn + Vector3(0, -0.25, 0), Vector3.UP)
@@ -421,7 +421,8 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	var kinds := [0, 0, 1, 1, 2, 3]
 	var kind: int = kinds[rng.randi() % kinds.size()]
 	# The galaxy decides what a world is (gas giants are flown into, solid
-	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava.
+	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava,
+	# 4 strange matter (dark crystal, crawling seams, no air).
 	if force_kind >= 0:
 		kind = force_kind
 	var palettes := {
@@ -429,6 +430,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 		1: [[Color("8a7a5c"), Color("5c5444"), Color("2a4a66")], [Color("7a6650"), Color("4f4438"), Color("3a5a4a")], [Color("9a6a48"), Color("5a3e2c"), Color("2e3e52")]],
 		2: [[Color("d8e2ea"), Color("9fb2c2"), Color("5a7a98")]],
 		3: [[Color("5a4a40"), Color("2a201c"), Color("ff6a20")]],
+		4: [[Color("8f8aa8"), Color("2c2838"), Color("e8d6ff")], [Color("9aa8b0"), Color("283038"), Color("d8f0ff")]],
 	}
 	var pal: Array = palettes[kind][rng.randi() % palettes[kind].size()]
 	var sm := SphereMesh.new()
@@ -450,7 +452,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	body.material_override = mat
 	body.scale = Vector3.ONE * radius
 	root.add_child(body)
-	if kind != 3 or rng.randf() < 0.5:
+	if kind != 4 and (kind != 3 or rng.randf() < 0.5):
 		var atmo := MeshInstance3D.new()
 		atmo.mesh = sm
 		var am := ShaderMaterial.new()
@@ -483,60 +485,270 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 ## sculpted rocks of every size (MultiMesh per rock model, cheap), a brown
 ## dust haze so the zone reads from afar, and tumbling motion for the caller
 ## to spin (rotate the returned node slowly). radius in metres.
-static func meteor_field(radius: float, seed: int, count := 320) -> Node3D:
+## lobes (CloudShape.lobes, optional): rocks and dust fill those lobes
+## instead of one flattened disc, so the field is as ragged as its harm.
+static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = []) -> Node3D:
 	_load_rocks()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var root := Node3D.new()
 	root.name = "MeteorField"
+	if Quality.low():
+		count = count / 2   # Graphics: Low (fewer, same spread)
 	var per := {}
 	for v in 4:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
 		mm.mesh = _rock_meshes[v][0]
-		per[v] = [mm, []]
+		per[v] = [mm, [], []]
+	# Lobes weighted by volume (wisps get a thin share of stones).
+	var weights: Array = []
+	var total := 0.0
+	for l in lobes:
+		var bb: Basis = l.b
+		var v: float = bb.x.length() * bb.y.length() * bb.z.length() * (0.3 if l.wisp else 1.0)
+		total += v
+		weights.append(total)
 	for k in count:
 		var p := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.28, 0.28), rng.randf_range(-1, 1))
 		if p.length() > 1.0:
 			p = p.normalized() * sqrt(rng.randf())
-		# Mostly small stones, a few big ones: size spread reads as a field.
-		var sc := lerpf(1.2, 14.0, pow(rng.randf(), 3.0))
-		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3(1.0, rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1)) * sc)
-		per[rng.randi() % 4][1].append(Transform3D(b, p * radius))
-	var mat := rock_material(Color("6a6159"))
+		if not lobes.is_empty():
+			p = _in_lobe(lobes[_pick_lobe(rng, weights, total)], rng, 0.9) / radius
+		# Mostly small stones, a few big ones; flat, round and long ones
+		# (vision pass 2: "big and small, flat and round").
+		var sc := lerpf(1.0, 16.0, pow(rng.randf(), 3.2))
+		var form := rng.randf()
+		var axes := Vector3(1.0, rng.randf_range(0.75, 1.0), rng.randf_range(0.8, 1.1))
+		if form < 0.25:
+			axes = Vector3(rng.randf_range(1.0, 1.25), rng.randf_range(0.62, 0.78), rng.randf_range(0.85, 1.1))   # blocky (vision: no pancakes)
+		elif form < 0.45:
+			axes = Vector3(rng.randf_range(1.4, 1.75), rng.randf_range(0.78, 0.95), rng.randf_range(0.8, 1.0))   # long chunk (vision: no saucers)
+		var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(axes * sc)
+		var vi := rng.randi() % 4
+		per[vi][1].append(Transform3D(b, p * radius))
+		per[vi][2].append(_field_stone(rng))
+	# Lighter stone than loose rocks: a field must read lit from afar (galaxy:
+	# "faint and dark"). The colour is per stone (instance colour).
+	var mat := rock_material(Color(1, 1, 1))
 	for v in per:
 		var mm: MultiMesh = per[v][0]
 		var xs: Array = per[v][1]
 		mm.instance_count = xs.size()
 		for i in xs.size():
 			mm.set_instance_transform(i, xs[i])
+			mm.set_instance_color(i, per[v][2][i])
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.material_override = mat
 		root.add_child(mi)
-	# Dust: a few huge soft flipbook smoke cards, brown, very thin.
-	var dust_tex: Texture2D = load("res://assets/textures/fx/smoke_8x8.png")
-	var fb: Shader = load("res://assets/shaders/flipbook.gdshader")
+	# A few big slow boulders that catch the light: the field has landmarks
+	# from afar. Inside the lobe bodies, well clear of the edges.
+	var bodies: Array = []
+	for l in lobes:
+		if not l.wisp:
+			bodies.append(l)
+	for k in (2 if Quality.low() else rng.randi_range(3, 5)):
+		var at := Vector3.ZERO
+		if not bodies.is_empty():
+			at = _in_lobe(bodies[k % bodies.size()], rng, 0.55)
+		var bo := rock(rng.randf_range(30.0, 70.0), rng.randi() % 4, _field_stone(rng).lightened(0.05), false)
+		bo.name = "Boulder"
+		bo.position = at
+		var sp := SlowSpin.new()
+		sp.axis = Vector3(rng.randf_range(-1, 1), 1.0, rng.randf_range(-1, 1)).normalized()
+		sp.speed = rng.randf_range(0.02, 0.06) * (1.0 if rng.randf() < 0.5 else -1.0)
+		bo.add_child(sp)
+		root.add_child(bo)
+	_field_dust(root, radius, rng, lobes)
+	root.add_child(_field_streaks(radius, rng, lobes, 32 if Quality.low() else 90))
+	root.add_child(_field_glints(radius, rng, lobes, 500 if Quality.low() else 1600))
+	return root
+
+
+## Stone colours in a field: grey-brown mostly, some rust, dark basalt and
+## pale chalk (brightness spread, not hue, does most of the work).
+static func _field_stone(rng: RandomNumberGenerator) -> Color:
+	var r := rng.randf()
+	var c := Color("8c8072")
+	if r < 0.18:
+		c = Color("9a6f55")   # rust
+	elif r < 0.32:
+		c = Color("5d5853")   # basalt
+	elif r < 0.42:
+		c = Color("b2aa9c")   # chalk
+	return c.lightened(rng.randf_range(-0.08, 0.1))
+
+
+static func _pick_lobe(rng: RandomNumberGenerator, weights: Array, total: float) -> int:
+	var pick := rng.randf() * total
+	var li := 0
+	while li < weights.size() - 1 and weights[li] < pick:
+		li += 1
+	return li
+
+
+## A random point inside a lobe (fill 0..1 of its body).
+static func _in_lobe(l: Dictionary, rng: RandomNumberGenerator, fill: float) -> Vector3:
+	var u := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+	while u.length() > 1.0:
+		u = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+	return (l.c as Vector3) + (l.b as Basis) * (u * fill)
+
+
+static var _streak_mat: ShaderMaterial
+## The bombardment, drawn (vision: "constant bombardment" must read as moving
+## danger from far, not a calm cloud): meteors fly chords through the lobe
+## bodies, mostly one way (the field's long streak lobe, else its main body's
+## long axis), looping on the shader clock. Chords stay inside their lobe
+## (ellipsoids are convex), so drawn = harmful.
+static func _field_streaks(radius: float, rng: RandomNumberGenerator, lobes: Array, count: int) -> MultiMeshInstance3D:
+	if _streak_mat == null:
+		_streak_mat = ShaderMaterial.new()
+		_streak_mat.shader = load("res://assets/shaders/field_streak.gdshader")
+	var bodies: Array = []
+	var flow := Vector3(1, 0, 0)
+	var best := 0.0
+	for l in lobes:
+		if l.wisp:
+			continue
+		bodies.append(l)
+		var bb: Basis = l.b
+		var ratio := bb.x.length() / maxf(minf(bb.y.length(), bb.z.length()), 1.0)
+		if ratio > best:
+			best = ratio
+			flow = bb.x.normalized()
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = count
+	for i in count:
+		var a := Vector3.ZERO
+		var b := Vector3.ZERO
+		# Every 12th: a long bright one, a cue that reads from far.
+		var hero := i % 12 == 0
+		if bodies.is_empty():
+			a = Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5)) * radius
+			b = a + flow * radius * 0.6
+		else:
+			var l: Dictionary = bodies[0 if hero else rng.randi() % bodies.size()]
+			var inv: Basis = l.inv
+			# A chord of the unit sphere in the lobe's frame, near the flow.
+			var d := (inv * (flow + Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.35, 0.35)))).normalized()
+			if rng.randf() < 0.15:
+				d = -d   # a few against the stream
+			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			off = (off - d * off.dot(d)).limit_length(0.7) * rng.randf()
+			var half := sqrt(maxf(1.0 - off.length_squared(), 0.0)) * 0.82   # ends stay inside CloudShape.SOFT (0.92)
+			var bb: Basis = l.b
+			a = (l.c as Vector3) + bb * (off - d * half)
+			b = (l.c as Vector3) + bb * (off + d * half)
+		var chord := b - a
+		var clen := chord.length()
+		var x := Transform3D(Basis(chord, Vector3.UP, chord.cross(Vector3.UP).normalized() if absf(chord.normalized().y) < 0.99 else Vector3.RIGHT), a)
+		mm.set_instance_transform(i, x)
+		var speed := rng.randf_range(90.0, 220.0)   # m/s, like the real meteors
+		mm.set_instance_custom_data(i, Color(rng.randf(), maxf(clen / speed, 1.5) + rng.randf_range(0.0, 2.5), clampf(120.0 / maxf(clen, 1.0), 0.08, 0.4) * (1.8 if hero else 1.0), 1.5 if hero else rng.randf_range(0.6, 1.0)))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "FieldStreaks"
+	mi.multimesh = mm
+	var sm := _streak_mat.duplicate() as ShaderMaterial
+	sm.set_shader_parameter("field_r", radius)
+	mi.material_override = sm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = radius
+	return mi
+
+
+static var _dust_shader: Shader
+## Field dust as a volume (vision pass 2): several overlapping clump cards
+## inside each lobe body (densest where they overlap), a few faint long wisps
+## at the edges and along the streamers. No card shows a rim.
+static func _field_dust(root: Node3D, radius: float, rng: RandomNumberGenerator, lobes: Array) -> void:
+	if _dust_shader == null:
+		_dust_shader = load("res://assets/shaders/field_dust.gdshader")
 	var q := QuadMesh.new()
 	q.size = Vector2(2.0, 2.0)
-	for k in 14:
+	var cards: Array = []   # [pos, scale, opacity, stretch]
+	if lobes.is_empty():
+		for k in 10:
+			cards.append([Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.12, 0.12), rng.randf_range(-0.6, 0.6)) * radius, radius * rng.randf_range(0.3, 0.5), 0.22, Vector2.ONE])
+	for l in lobes:
+		var bb: Basis = l.b
+		var big := maxf(bb.x.length(), bb.z.length())
+		if l.wisp:
+			# Streamer: a row of small faint puffs along its long axis.
+			var thick := maxf(bb.y.length(), bb.z.length())
+			for t in [-0.7, -0.25, 0.2, 0.65]:
+				cards.append([(l.c as Vector3) + bb.x * t, thick * rng.randf_range(2.2, 3.2), 0.12, Vector2.ONE])
+			continue
+		# Clumps: 2-4 per lobe, off centre, so the density is uneven.
+		var n := 2 + int(big / radius * 4.0)
+		if Quality.low():
+			n = maxi(1, n / 2)
+		for k in mini(n, 4):
+			cards.append([_in_lobe(l, rng, 0.45), big * rng.randf_range(0.5, 0.8), rng.randf_range(0.2, 0.3), Vector2(1.0, rng.randf_range(0.7, 1.0))])
+		# Edge wisp: big, faint, thinning out past the body.
+		if not Quality.low():
+			cards.append([l.c, big * 1.25, 0.08, Vector2(1.0, rng.randf_range(0.45, 0.7))])
+	for cd in cards:
 		var d := MeshInstance3D.new()
+		d.name = "Dust"
 		d.mesh = q
 		var m := ShaderMaterial.new()
-		m.shader = fb
-		m.set_shader_parameter("sheet", dust_tex)
-		m.set_shader_parameter("frame", rng.randf_range(0.35, 0.6))
-		m.set_shader_parameter("opacity", 0.16)
-		m.set_shader_parameter("tint", Vector3(0.75, 0.6, 0.45))
+		m.shader = _dust_shader
+		m.set_shader_parameter("seed", rng.randf() * 100.0)
+		m.set_shader_parameter("opacity", cd[2])
+		m.set_shader_parameter("field_r", radius)
+		m.set_shader_parameter("stretch", cd[3])
 		m.set_shader_parameter("spin", rng.randf() * TAU)
-		m.set_shader_parameter("near_from", 20.0)
-		m.set_shader_parameter("near_to", 120.0)
+		m.set_shader_parameter("tint", Vector3(0.95, 0.76, 0.56) * rng.randf_range(0.9, 1.05))
 		d.material_override = m
-		var p := Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.15, 0.15), rng.randf_range(-0.8, 0.8)) * radius
-		d.position = p
-		d.scale = Vector3.ONE * radius * rng.randf_range(0.35, 0.6)
+		d.position = cd[0]
+		d.scale = Vector3.ONE * float(cd[1])
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(d)
-	return root
+
+
+static var _glint_mat: ShaderMaterial
+## Sunlit grit through the field's lobes (steady specks with a pixel floor):
+## from afar the ragged lobes show as glittering places, not empty sky.
+static func _field_glints(radius: float, rng: RandomNumberGenerator, lobes: Array, count: int) -> MultiMeshInstance3D:
+	if _glint_mat == null:
+		_glint_mat = ShaderMaterial.new()
+		_glint_mat.shader = load("res://assets/shaders/field_glint.gdshader")
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = q
+	mm.instance_count = count
+	for i in count:
+		var p: Vector3
+		if lobes.is_empty():
+			p = Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.28, 0.28), rng.randf_range(-1, 1)) * radius * 0.95
+		else:
+			var l: Dictionary = lobes[rng.randi() % lobes.size()]
+			var u := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			while u.length() > 1.0:
+				u = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			# Denser toward each lobe's edge band: the ragged outline shows.
+			u = u.normalized() * pow(u.length(), 0.6)
+			p = (l.c as Vector3) + (l.b as Basis) * (u * 0.9)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.6, 2.4)), p))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "FieldGlints"
+	mi.multimesh = mm
+	var gm := _glint_mat.duplicate() as ShaderMaterial
+	gm.set_shader_parameter("field_r", radius)
+	mi.material_override = gm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = radius
+	return mi
 
 
 ## One flying meteor (field bombardment): a sculpted rock, glowing hot on its

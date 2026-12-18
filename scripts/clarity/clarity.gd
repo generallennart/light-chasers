@@ -17,12 +17,93 @@ const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the rig
 const SIGHT_RADIUS := 1100.0
 
 ## True if a ship is close enough to your ship to be seen (sight radius).
+## System on screen (galaxy matches): set every frame by the galaxy from the
+## VIEWED ship (seat, walk, killcam, ally view, spectate), -1 = no galaxy.
+## Space-local: every system sits at the origin, so a ship of another
+## system can share coordinates with yours; nothing of it may show.
+static var view_sys := -1
+## Camera far plane for the system on screen (set with view_sys): its whole
+## width plus its sun's glow, never past Space.FAR. Space-local: a far plane
+## sized to the galaxy would reach into nothing (other systems are hidden).
+static var view_far := 0.0
+
+
+static func far() -> float:
+	return view_far if view_far > 0.0 else Space.FAR
+
+
+## True when s is in the system on screen (always outside galaxy matches).
+static func here(s: Node) -> bool:
+	if view_sys < 0 or s == null:
+		return true
+	var sy = s.get("system")
+	return sy == null or int(sy) < 0 or int(sy) == view_sys
+
+
+## The pilot room's one name on this ship, everywhere on the HUD (vision:
+## a Frigate's header, prompt, supply row and notices all say BRIDGE).
+static func brain_word(ship: Node) -> String:
+	if ship != null:
+		for b in ["command", "bridge"]:
+			if b in ship.types:
+				return ShipInterior.module_label(b)
+	return "COCKPIT"
+
+
+## 0..1: how deep the viewed ship is in a solar prominence (1 = inside the
+## tube, burning; eases to 0 within PROM_NEAR m outside). Set by body_warn
+## from the same tube test as the burn; art's screen-edge heat shimmer
+## reads it (the tube itself fades near the camera).
+static var prominence_in := 0.0
+const PROM_NEAR := 60.0
+
+
 static func in_sight(mine: Node, s: Node) -> bool:
+	if s.get("stowed") == true:
+		return false   # a spare in its Outpost's hangar (galaxy): not out in space
+	if not here(s):
+		return false   # another system (space-local: same coordinates, other space)
 	if mine == null or s == mine:
 		return true
+	return fog_sees(mine.global_position, s)
+
+
+## Nebula sight (art r3 / vision): set every 0.2 s by body_warn from the ship
+## you view. Inside a glowing nebula you see 600 m, in a dark one 300 m
+## (Phenomena sight constants); a ship inside cover is unseen past its own
+## limit too. fog_phen = the galaxy's Phenomena, or null outside the galaxy.
+static var fog_limit := INF
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE" or ""
+static var fog_phen = null
+## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
+static var shot_cam: Camera3D = null
+## Seconds a ship mark fades after nebula cover swallows it (vision: never blink out).
+static var lost_fade := 1.6
+## When the pilot's SHIFT/SPACE travel row last drew (other lines skip what it says).
+static var travel_row_at := -10.0
+## Your own ship's box on screen while piloting (world labels keep off it).
+static var own_ship_rect := Rect2()
+static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
+static var travel_row_frame := -10
+
+
+## The pilot's travel row was drawn last frame or this one (by frames, not
+## seconds: at low frame rates a 0.3 s window misses every other frame).
+static func travel_row_on() -> bool:
+	return Engine.get_process_frames() - travel_row_frame <= 2
+
+
+## Can a viewer at eye see ship s? Sight radius, your cover and theirs.
+static func fog_sees(eye: Vector3, s: Node) -> bool:
 	# Measured to the hull's edge, so a huge ship shows up when its bow does.
 	var r: float = s.radius if "radius" in s else 0.0
-	return s.global_position.distance_to(mine.global_position) - r <= SIGHT_RADIUS
+	var d: float = s.global_position.distance_to(eye) - r
+	if d > SIGHT_RADIUS:
+		return false
+	var lim: float = fog_limit
+	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
+		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
 ## the v0.5 speeds, so volleys can be read and answered by turning; "fast"
@@ -45,6 +126,64 @@ const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-che
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
+## Render layer only the main view draws (target cards leave it out): shot
+## tracer ribbons, which the cards don't need since bolts streak there.
+const LAYER_FAR := 1 << 11
+## Hit confirm / got-hit cues on/off (provisional knob).
+static var knob_range_fx := true
+## Seconds left on the hit confirm (your volley landed) and on the "you were
+## hit" cue; markers / pilot camera read them.
+static var hit_confirm := 0.0
+static var hit_confirm_broke := false
+static var got_hit := 0.0
+static var got_hit_dir := Vector3.ZERO
+## Your ship's misses: [ship_id, local point of the closest pass, seconds left].
+static var misses: Array = []
+## Screen rects of this frame's combat marks (target bracket + its label,
+## enemy marks). World labels (phenomena, fields) give way to them: in a
+## fight "TARGET Ranger" must never sit under "COMPANION STAR" (G r10 clip).
+static var _marks: Array[Rect2] = []
+static var _marks_prev: Array[Rect2] = []   # last frame's: whoever draws first still sees them
+static var _marks_frame := -10
+
+
+static func add_mark(r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _marks_frame:
+		_marks_prev.clear()
+		if f - _marks_frame == 1:
+			_marks_prev.append_array(_marks)
+		_marks.clear()
+		_marks_frame = f
+	_marks.append(r)
+
+
+static func under_marks(r: Rect2) -> bool:
+	var age := Engine.get_process_frames() - _marks_frame
+	if age > 2:
+		return false
+	for b in _marks:
+		if b.intersects(r):
+			return true
+	for b in _marks_prev:
+		if b.intersects(r):
+			return true
+	return false
+
+
+## World labels (Label3D: gates, fields, stations) get a dark outline so
+## they read on a white or orange star disc (space rescale: stars fill the
+## view now). Called once per label.
+static func style_world_label(l: Label3D) -> void:
+	if l.outline_size < 8:
+		l.outline_size = 10
+		l.outline_modulate = Color(0, 0, 0, 0.85)
+	# Never cut by the body it names or washed out behind a nebula's glow
+	# (arrival stills: "GAS GIA", "HEAT B", faded ION NEBULA): drawn on top,
+	# the declutter keeps them off each other.
+	l.no_depth_test = true
+	l.render_priority = 10
+	l.outline_render_priority = 9
 ## Size of shots and hit effects in metres per "unit": ships grew 3x with
 ## the 3 m grid, so effects grow with them and keep their on-screen size.
 const FX := 3.0
@@ -109,13 +248,27 @@ static func under_hud(r: Rect2) -> bool:
 			if b.intersects(r):
 				return true
 	return false
+
+## under_hud, ignoring one rect (your own block from the last frame, so a
+## row that steps clear of the HUD does not keep stepping away from itself).
+static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
+	for b in hud_blocks:
+		if b.intersects(r):
+			return true
+	if Engine.get_process_frames() - _extra_frame <= 1:
+		for b in _extra:
+			if b != skip and b.intersects(r):
+				return true
+	return false
+
+
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.
 static var map_open := false
 ## Seconds the basic key hints have been on screen (G/vision: minimal HUD,
 ## hints fade once learned). F1 brings them back (reset to 0).
 static var hint_t := 0.0
-const HINT_SHOW := 75.0
-const HINT_FADE := 20.0
+const HINT_SHOW := 12.0   # s of actually flying (keys held) before the rows fade
+const HINT_FADE := 4.0
 
 
 ## HUD knobs. G answered 2026-12-09: focused HUD with Tab for extra info
@@ -145,6 +298,9 @@ static func glow(team: int) -> Color:
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
+## The pilot's stick ring on screen this frame (goal text keeps off it).
+static var stick_ring := Rect2()
+static var stick_ring_frame := -10
 ## AUTO view state, set every frame by the split view: a fight is on (enemy
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
@@ -177,7 +333,11 @@ static func speed(w: Dictionary) -> float:
 ## The layout in use: AUTO resolves to SIMPLE or BATTLE.
 ## Gunner view (G 2026-12-09, Q30 prototype): Z at a gun swaps the big
 ## target window for a view from just over the gun, looking where it points.
-static var gun_pov := false
+## G 2026-12-10 asked for exactly this as a free-aim mode ("see from the pov
+## of the gun and just aim freely and shoot"); it is the default at a gun
+## (provisional, our call: a newcomer moves the mouse and the gun turns),
+## Z still swaps to the window. gun_sight.gd draws its crosshair and cone.
+static var gun_pov := true
 ## Set by the controller: you sit at a gun (any seat but the helm).
 static var at_gun := false
 
@@ -271,8 +431,22 @@ static func initials(name: String) -> String:
 
 
 ## Player-facing part name: "laser_m" -> "Laser M", "pd" -> "Point defence".
+static var _builder_names = null
+
+
 static func part_name(type: String) -> String:
-	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Helm",
+	# The builder's catalogue names are the player-facing ones (one name per
+	# part everywhere); qualifiers like "(corridor)" are dropped.
+	if _builder_names == null:
+		var bs = load("res://scripts/builder/ship_builder.gd")
+		_builder_names = bs.get_script_constant_map().get("PART_NAMES", {}) if bs else {}
+	if type == "helm":
+		return "Cockpit"   # player text says COCKPIT (vision naming call, 2026-12-10 21:00)
+	if type in _builder_names:
+		var n: String = _builder_names[type]
+		var cut := n.find(" (")
+		return n.substr(0, cut) if cut > 0 else n
+	var special := {"pd": "Point defence", "pd_l": "Point defence L", "pod": "Boarding pod", "helm": "Cockpit",
 		"deep_scanner": "Deep scanner", "shield": "Shield", "clone": "Clone bay", "core_s": "Core",
 		"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "rocket_lite": "Cheap rocket", "thruster_s": "Small thruster",
 		"thruster_l": "Big thruster", "reactor_l": "Big reactor", "shield_l": "Big shield", "storage_l": "Big storage"}

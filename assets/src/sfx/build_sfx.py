@@ -20,7 +20,7 @@ def L(rel, **kw):
     """One layer, loaded lazily (only sounds being built need their library)."""
     return lambda: _layer(rel, **kw)
 
-def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False):
+def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False, notch=()):
     """pitch < 1 = lower and longer (tape style). at = offset in the mix (s). sat = drive (dB) into a soft clip."""
     if rel not in _cache:
         _cache[rel] = load(rel)
@@ -35,6 +35,9 @@ def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=No
         y = signal.sosfilt(signal.butter(2, hp, 'hp', fs=SR, output='sos'), y)
     if lp:
         y = signal.sosfilt(signal.butter(2, lp, 'lp', fs=SR, output='sos'), y)
+    for fq in notch:   # take out a held pitch (vision: no ringing/singing metal)
+        b_, a_ = signal.iirnotch(fq, 6.0, fs=SR)
+        y = signal.filtfilt(b_, a_, y)
     if snap and len(y) > 0:   # transient first: start 4 ms before the loudest moment of the first 0.8 s
         w = int(0.004 * SR)
         k = int(np.argmax(np.abs(y[:int(0.8 * SR)])))
@@ -104,9 +107,24 @@ def laptop(m, sub_cut=0.55, presence=0.6):
     mid = signal.sosfiltfilt(signal.butter(2, [900, 4000], 'bp', fs=SR, output='sos'), m)
     return m - sub_cut * lo + presence * mid
 
+def limit(m, ceiling, release=0.08):
+    """Peak limiter: 2 ms look-ahead hold, smooth release. Brings a quiet take up without clipping its transient."""
+    h = int(0.002 * SR)
+    env = np.abs(m)
+    from scipy.ndimage import maximum_filter1d
+    env = maximum_filter1d(env, size=2 * h + 1)
+    g = np.minimum(1.0, ceiling / (env + 1e-9))
+    a = np.exp(-1.0 / (release * SR))
+    out = np.empty_like(g); cur = 1.0
+    for k in range(len(g)):   # instant attack (look-ahead covers it), slow release
+        cur = g[k] if g[k] < cur else a * cur + (1 - a) * g[k]
+        out[k] = cur
+    return m * out
+
 def out(name, variants, loop=False, peak=-1.0, tilt=None):
     if ONLY and name not in ONLY:
         return
+    takes = []
     for i, v in enumerate(variants):
         m = mix(v, peak)
         if tilt:
@@ -117,6 +135,27 @@ def out(name, variants, loop=False, peak=-1.0, tilt=None):
         if name in TARGET:   # same loudness as the mix was tuned for (game balance stays)
             g = 10 ** ((TARGET[name] + LIFT.get(name, 0.0) - loud(m)) / 20)
             m = m * min(g, 10 ** (peak / 20) / (np.abs(m).max() + 1e-9))
+        takes.append(m)
+    # Takes within ~2 dB of each other (vision 2026-12-16: the same gun must not sound like two guns; variation is
+    # character and onset, not level). Loud takes come down to the median + 0.75 dB; quiet ones go up to median - 0.75 dB
+    # through the peak limiter (they were held back by the peak cap, not by the recipe).
+    if len(takes) > 1:
+        lv = [loud(m) for m in takes]
+        med = float(np.median(lv))
+        cap = 10 ** (peak / 20)
+        for i, m in enumerate(takes):
+            if lv[i] > med + 0.75:
+                takes[i] = m * 10 ** ((med + 0.75 - lv[i]) / 20)
+            elif lv[i] < med - 0.75:
+                want = med - 0.75 - lv[i]
+                for _ in range(4):   # the limiter eats a little of the gain: aim again
+                    t = limit(m * 10 ** (want / 20), cap)
+                    short = med - 0.75 - loud(t)
+                    if short <= 0.2:
+                        break
+                    want += short
+                takes[i] = t
+    for i, m in enumerate(takes):
         write(name if i == 0 else "%s~%d" % (name, i + 1), m)
     print(name, len(variants))
 
@@ -377,3 +416,137 @@ out("death_wave", [[L(w, start=ws, dur=2.2, hp=150, fin=0.01, fout=1.1, snap=Tru
         L(S("Distant Blast %d" % b), at=0.25, dur=1.8, gain=-9, lp=900, fout=0.9)]
     for (w, ws), (e, es), b in zip([(S("sonic_boom_002"), 0.0), (F("x", 366091), 0.1), (S("Power Whoosh Large 05"), 0.84)],
                                    [(S("Electric_Energy_Bit_Erosion_Blast"), 0.8), (S("electricity_surge_discharge_electrical_arc_crackling_002"), 1.7), (S("High Voltage Electric Arcs 2"), 0.0)], (17, 26, 38))], tilt=(0.45, 0.6))
+
+# ==== v5 space phenomena (G 2026-12-10 15:17: "have some sound accompany those all even if unrealistic") ====
+# Real recordings, each phenomenon its own sound family (vision: recognisable by ear, identity in the mids):
+#   stars = burning fire + lava crackle, black holes = deep storm rumble + howling wind, white holes = geyser
+#   bursts, jets = hurricane + roaring hiss, nebulae = soft tonal wind, ion storms = electrical crackle +
+#   thunder, strange matter = singing bowl + ice cracks, Tangled space = creaking wood, pulsars = a steam
+#   engine's rhythm, rock fields = tumbling rubble. Beds loop (Sfx/SpaceSound sets their level by distance).
+BED = dict(fin=0.01, fout=0.01)
+# G 19:03: suns too metallic -> only fire, lava and wind; no saturation, no metal, no high-passed crackle carpet
+out("sp_star_loop", [[L(S("Lava Lava Gets Close"), start=17.0, dur=12.0, hp=150, gain=0, **BED), L(F("f", 234550), start=0.5, dur=12.0, pitch=0.7, hp=150, lp=5000, gain=-4, **BED),
+        L(S("Designed Fire - Winds - Binaural"), start=1.0, dur=12.0, pitch=0.7, lp=3000, gain=-9, **BED), L(S("Lava Lava Short Windy Crackles"), start=1.0, dur=12.0, hp=400, lp=6000, gain=-13, **BED)]], loop=True, tilt=(0.4, 0.5))
+out("sp_hole_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=1.0, dur=14.0, hp=35, gain=-5, **BED), L(S("strong_hurricane blast 3"), start=10.0, dur=14.0, pitch=0.6, hp=350, gain=-11, **BED),
+        L(S("SOS 085"), start=2.0, dur=14.0, pitch=0.5, hp=200, gain=-12, **BED)]
+    # the disc swirls past: slow airy passes, a deep growl once a loop (G 16:31: beds were a flat wash)
+    + [L(S("Shudder,Very Slow,Aftershock"), at=a, dur=4.2, pitch=0.55, hp=180, gain=g, fin=0.6, fout=1.6) for a, g in ((0.4, 0), (5.0, -1), (9.3, 0))]
+    + [L(S("Thunder_Rumble_Mid_Fienup_024"), at=6.8, dur=4.0, pitch=0.7, hp=60, gain=-5, fin=0.6, fout=1.5)]], loop=True, tilt=(0.3, 0.7))
+out("sp_white_loop", [[L(S("166000 - Steam Blasts"), start=0.0, dur=6.9, hp=700, **BED), L(S("166000 - Steam Blasts"), start=0.3, at=5.5, dur=6.5, pitch=0.8, hp=700, gain=-2, **BED),
+        L(S("Steam Blast,Tube or Pipe"), start=0.5, dur=3.0, at=4.0, hp=1200, gain=-10, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.7))
+# the jet: a thin plasma hiss with knots shooting outward every 1.4 s (countable, unlike fire)
+# G 19:03: 05 sounded bad -> a plain deep wind roar; the knots come from art's CueClock in step with the visible bullets (sp_jet_knot)
+out("sp_jet_loop", [[L(S("strong_hurricane blast 3"), start=55.0, dur=14.0, pitch=0.75, hp=120, lp=2500, gain=0, **BED), L(S("strong_hurricane blast 3"), start=20.0, dur=14.0, pitch=0.6, hp=100, lp=1500, gain=-5, **BED)]], loop=True, tilt=(0.3, 0.4))
+out("sp_jet_knot", [[L(S("Whoosh,Sound Design,Airy,Full,Forceful,Soft"), dur=1.4, pitch=p, hp=150, lp=4000, fout=0.6)] for p in (0.75, 0.85)], tilt=(0.3, 0.4))
+out("sp_nebula_loop", [[L(S("Wind,Int,Howl,Forceful,Tonal"), start=0.2, dur=8.6, pitch=0.8, lp=3000, **BED), L(S("strong_hurricane blast 3"), start=20.0, dur=10.7, lp=1500, hp=150, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.5))
+# Round 3 (vision: wash -> discrete events with space between them)
+out("sp_storm_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=15.0, dur=14.0, hp=60, gain=-16, **BED),
+        L(S("Electric_Arc_Reverberant_Shock_Long_05"), at=0.5, dur=2.5, gain=0, fout=1.0, snap=True),
+        L(F("e", 415962), start=2.0, at=3.8, dur=1.4, gain=-3, fout=0.5, snap=True),
+        L(S("thunder_mountainous_big_crack_02"), at=4.2, dur=3.0, pitch=1.2, hp=400, gain=-7, fout=1.5, snap=True),
+        L(S("Electric,Arc,Buzz,Resonant,Fizzle"), at=8.2, dur=1.8, gain=-4, fin=0.02, fout=0.6),
+        L(F("e", 512471), at=11.0, gain=-2, snap=True), L(F("e", 210878), at=11.35, dur=0.3, gain=-5, hp=800, fout=0.1, snap=True)]], loop=True, tilt=(0.4, 0.6))
+out("sp_strange_loop", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=20.0, dur=14.0, hp=80, gain=-20, **BED), L(S("Steam Blast,Tube or Pipe"), start=0.5, at=8.5, dur=3.0, hp=3000, gain=-16, fin=0.6, fout=1.2),
+        L(S("Ice,Block,Crack,Distant"), start=0.4, at=1.2, dur=1.6, hp=500, gain=0, snap=True), L(S("Ice,Block,Crack,Distant"), start=0.4, at=1.75, dur=1.2, pitch=1.4, hp=500, gain=-4, snap=True),
+        L(S("shatter_ice_001"), at=4.4, dur=0.5, pitch=0.8, hp=900, gain=-8, snap=True),
+        L(S("Ice,Block,Crack,Distant"), start=0.4, at=7.3, dur=2.0, pitch=0.8, hp=400, gain=-1, snap=True),
+        L(S("Ice,Block,Crack,Distant"), start=0.4, at=10.9, dur=1.2, pitch=1.6, hp=700, gain=-5, snap=True),
+        L(S("shatter_ice_001"), at=12.2, dur=0.8, hp=800, gain=-6, snap=True)]], loop=True, tilt=(0.5, 0.6))
+out("sp_tangle_loop", [[L(F("w", 397620), start=4.0, dur=14.0, hp=200, env=[(0, 1), (3, 1), (4, 0.2), (7.5, 0.2), (8.5, 1), (11, 1), (12, 0.35), (13.5, 1), (14, 1)], **BED),
+        L(F("w", 335891), start=30.0, dur=14.0, hp=300, gain=-8, **BED),
+        L(S("Whale Call Low (echo) 9"), start=0.3, at=4.3, dur=4.0, pitch=0.8, lp=1500, gain=0, fin=0.3, fout=1.0)]], loop=True, tilt=(0.5, 0.6))
+# the count-in pulse before a pulsar sweep: a short dry electric tick
+out("sp_pulsar_tick", [[L(F("e", 512471), dur=0.2, pitch=0.5, hp=300, fout=0.08, snap=True)]], tilt=(0.5, 0.7))
+# a radio pulsar's beat (~1.4 Hz, like PSR B0329+54): dry ice ticks over a faint wind; never 5-10 Hz
+out("sp_pulsar_loop", [[L(S("strong_hurricane blast 3"), start=70.0, dur=6.11, pitch=0.8, hp=200, lp=2500, gain=-17, **BED)]
+    + [L(S("Ice,Block,Crack,Distant"), start=0.4, at=k * 0.714, dur=0.09, pitch=0.9, hp=600, gain=-1 if k % 2 == 0 else -3, fout=0.05, snap=True) for k in range(8)]], loop=True, tilt=(0.5, 0.7))
+out("sp_field_loop", [[L(S("rock tumble down debris long 06"), start=0.1, dur=5.0, hp=250, **BED), L(S("rock tumble down debris long 06"), start=0.5, at=4.6, dur=5.0, pitch=0.85, hp=250, gain=-2, **BED),
+        L(S("Thunder_Rumble_Mid_Fienup_024"), start=0.0, dur=9.5, hp=60, gain=-6, **BED)]], loop=True, tilt=(0.5, 0.7))
+# events
+out("sp_thunder", [[L(S("thunder_mountainous_big_crack_02"), dur=4.0, fout=1.5, snap=True), L(F("e", 210878), start=0.3, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)],
+    [L(S("Thunder_Extremely-Close_03"), start=0.8, dur=5.0, fout=2.0, snap=True), L(F("e", 264779), dur=0.2, gain=-6, hp=1200, fout=0.08)],
+    [L(S("Thunder_Crack_Fienup_016"), start=6.4, dur=5.0, fout=2.0, snap=True), L(F("e", 210878), start=1.6, dur=0.25, gain=-6, hp=1200, fout=0.1, snap=True)]], tilt=(0.4, 0.6))
+out("sp_flare", [[L(S("Burst, evolving 34"), start=s, dur=2.5, gain=0, lp=5000, fout=1.0, snap=True), L(S("ignition 03"), start=0.5, dur=3.5, fin=0.01, fout=1.6, hp=300, lp=5000, gain=-7),
+        L(S("Designed Fire - Winds - Binaural"), start=w, dur=3.0, hp=400, lp=5000, gain=-7, fin=0.01, fout=1.4), L(F("f", 234550), start=c, dur=3.0, hp=200, gain=-9, fout=1.2)] for s, w, c in ((1.5, 4.0, 2.0), (5.2, 12.0, 8.0))], tilt=(0.4, 0.5))
+out("sp_prominence", [[L(S("Distant Blast %d" % b), dur=1.6, pitch=1.1, gain=-3, lp=4000, fout=0.8, snap=True), L(S("Lava Gets Close"), start=g, dur=2.6, hp=150, gain=-2, fin=0.01, fout=1.2),
+        L(S("Burst, evolving 34"), start=s, dur=2.4, hp=150, lp=5000, gain=-5, fout=1.0, snap=True)] for b, g, s in ((26, 60.0, 1.4), (38, 75.0, 5.0))], tilt=(0.4, 0.5))
+out("sp_quake", [[L(S("Iceberg,Designed,Impact,Crack"), start=c, dur=2.5, pitch=0.7, gain=0, hp=200, fout=1.2, snap=True), L(S("Thunder_Rumble_Deep_Fienup_003"), start=s, dur=5.0, hp=80, gain=-3, fin=0.01, fout=2.0, env=[(0, 1), (1.2, 0.7), (5, 0.35)]),
+        L(S("Thunder_Rumble_Mid_Fienup_024"), start=1.8, at=0.6, dur=3.0, gain=-6, fout=1.2)] for s, c in ((3.0, 0.0), (8.0, 3.0))], tilt=(0.7, 0.9))
+out("sp_eruption", [[L(S("Geyser Errupt Breathy"), start=s, dur=3.2, fout=1.2, snap=True), L(S("Distant Blast %d" % b), dur=2.0, gain=-4, fout=1.0, snap=True),
+        L(S("thunder_mountainous_big_crack_02"), dur=2.5, gain=-7, fout=1.2, snap=True)] for s, b in ((0.9, 26), (4.8, 38))], tilt=(0.4, 0.7))
+out("sp_gasflash", [[L(S("Burst, evolving 34"), start=1.6, dur=2.0, hp=220, fout=0.9, snap=True), L(S("ignition 03"), start=1.0, dur=1.2, gain=-4, fin=0.02, fout=0.6)]], tilt=(0.5, 0.7))
+out("sp_white_burst", [[L(S("Geyser Errupt Breathy"), start=s, dur=2.6, pitch=0.85, fin=0.05, fout=1.0), L(S("Steam Blast,Tube or Pipe"), start=h, dur=1.6, hp=1000, gain=-6, fout=0.8)]
+    for s, h in ((0.9, 1.4), (4.8, 1.9), (8.8, 2.4))], tilt=(0.5, 0.7))
+out("sp_pulsar_sweep", [[L(S("Whoosh,Sound Design,Airy,Full,Soft,Buffet,Medium"), dur=2.4, pitch=0.8, hp=120, fout=0.8), L(S("thunder_mountainous_big_crack_02"), at=0.9, dur=1.8, hp=300, lp=4000, gain=-6, fout=0.9, snap=True)]], tilt=(0.5, 0.7))
+out("sp_horizon", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=4.0, dur=3.5, rev=True, hp=60, fin=0.8, fout=0.02), L(S("strong_hurricane blast 3"), start=30.0, dur=3.5, rev=True, pitch=0.7, hp=200, lp=3000, gain=-3, fin=1.0, fout=0.02),
+        L(S("Iceberg,Designed,Impact,Crack"), at=3.45, dur=0.6, pitch=0.6, hp=150, gain=-8, fout=0.4, snap=True)]], tilt=(0.5, 0.6))
+out("sp_infall_pressure", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=10.0, hp=35, **BED), L(S("heavy sheet metal low groan 13"), start=0.5, dur=7.0, gain=-5, hp=120, **BED),
+        L(S("strong_hurricane blast 3"), start=60.0, dur=10.0, pitch=0.7, lp=1200, gain=-6, **BED)]], loop=True, tilt=(0.4, 0.6))
+out("sp_infall_whine", [[L(S("METLFric_Metal Squeal 02"), start=0.3, dur=5.0, pitch=1.4, gain=-3, **BED), L(S("Signpost,Distinct clanking"), start=10.0, dur=5.5, hp=600, gain=-6, **BED),
+        L(S("Bowed Alien Metals 02"), start=0.5, dur=5.5, pitch=0.45, gain=-11, **BED), L(S("Piano_MetalMallet_Scrape_FullString_Damp_Long_18"), dur=3.0, at=1.2, gain=-8, fin=0.4, fout=1.0)]], loop=True, tilt=(0.6, 0.6))
+out("sp_warn_rise", [[L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=50, fin=0.8, fout=0.03), L(S("strong_hurricane blast 3"), start=40.0, dur=4.0, rev=True, hp=250, gain=0, fin=1.0, fout=0.03)]], tilt=(0.6, 0.8))
+# ---- Boost (v0.15 fight boost; vision 2026-12-16) -------------------------------------------
+# Burst when Shift kicks in: an ignition, then a real afterburner / rocket roar that falls away. Four takes from
+# four roar sources, different lengths and onsets (vision: must survive ten bursts in a row). Freesound CC0:
+# 829068 + 413312 + 104883 afterburners, 182794 rocket launch, 260555 fire whoosh, 453408 blowtorch light.
+out("boost_burst", [
+    [L(F("b", 260555), dur=0.9, gain=-3, hp=120, fout=0.5, snap=True), L(F("b", 829068), start=1.6, dur=2.6, hp=90, fin=0.03, fout=1.5)],
+    [L(F("b", 453408), start=3.6, dur=0.55, gain=-4, hp=200, fout=0.3), L(F("b", 413312), at=0.04, dur=2.1, pitch=0.88, hp=90, lp=7000, fin=0.04, fout=1.1)],
+    [L(F("b", 182794), start=0.45, dur=2.0, hp=80, lp=6000, fin=0.005, fout=1.2, snap=True), L(F("b", 260555), dur=0.8, pitch=0.8, gain=-6, hp=120, fout=0.4, snap=True)],
+    [L(F("b", 260555), dur=0.7, pitch=1.15, gain=-5, hp=150, fout=0.4, snap=True), L(F("b", 104883), start=7.1, at=0.05, dur=3.0, pitch=1.05, hp=90, fin=0.25, fout=1.4)]],
+    tilt=(0.4, 0.5))
+# Resting boosters (own ship only): a hot nozzle cooling off - sparse dry ticks (real car engine cooling, 613135) at
+# irregular gaps over an 11.5 s loop (longer than any rest, started at a random point) over a faint pilot flame.
+TICKS = (0.66, 1.75, 1.98, 2.12, 0.85, 0.39)
+_rng = np.random.default_rng(7)
+# hand-placed: gaps .7 1.7 .4 2.1 .5 2.3 1.5 .4 1.2 .8 (wrap) - no two alike in a row, never a beat
+_tk = [(t, float(_rng.uniform(-7, 0)), float(_rng.uniform(0.85, 1.15))) for t in (0.2, 0.9, 2.6, 3.0, 5.1, 5.6, 7.9, 9.4, 9.8, 11.0)]
+out("boost_rest_loop", [[L(F("b", 453408), start=12.0, dur=12.0, hp=150, lp=1600, gain=-16, **BED)]
+    + [L(F("b", 613135), start=TICKS[k % 6] - 0.01, at=at, dur=0.06, pitch=pt, hp=1500, gain=g, fout=0.03) for k, (at, g, pt) in enumerate(_tk)]],
+    loop=True, tilt=(0.5, 0.6))
+# Boosters ready again (own ship only): a pilot light catching - one igniter click (791952) and a small gas puff
+# (260448, a hob lit by a lighter). Short and soft, no whoosh tail: never like the burst.
+out("boost_ready", [[L(F("b", 791952), start=1.72, dur=0.08, hp=800, gain=-2, fout=0.03, snap=True),
+    L(F("b", 260448), start=2.95, at=0.07, dur=0.3, hp=250, lp=3500, gain=-4, fin=0.01, fout=0.2)]], tilt=(0.5, 0.6))
+# ---- Hook strain (boosting against a hook; vision 2026-12-16) --------------------------------
+# Your own hull groaning under the line (metal allowed: own hull strain, like the infall layers): Sonniss sheet-metal
+# groan + an old spring creaking; the game raises level and pitch with hook_strain.
+# Held pitches notched out (the groan's 59-72 Hz hum lines at pitch 0.8, the spring's 565 Hz squeal) and a deep
+# thunder rumble underneath so the load reads as noise, not a note (vision: no ringing or singing metal).
+out("hook_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=6.0, pitch=0.8, hp=110, lp=2500, gain=-3, notch=(47.0, 48.0, 55.0, 57.0), **BED),
+    L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), at=0.9, dur=4.4, hp=300, lp=6000, gain=-5, fin=0.2, fout=0.6, notch=(565.0, 1130.0, 123.0, 153.0, 2496.0, 2634.0, 5195.0)),
+    L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=6.0, hp=60, lp=900, gain=-4, **BED)]], loop=True, tilt=(0.5, 0.6))
+# The tear: a rope breaking (443833), a wire-fence snap (185927), a can tearing (35279) and a heavy metal thud (640204) - one clear crack.
+out("hook_tear", [[L(F("h", 443833), dur=0.2, pitch=p, hp=150, fout=0.05, snap=True), L(F("h", 185927), start=1.48, dur=0.6, pitch=p, hp=400, gain=-5, fout=0.3, snap=True),
+    L(F("h", 35279), at=0.02, dur=0.6, pitch=p * 0.8, hp=200, gain=-5, fout=0.3, snap=True),
+    L(F("m", 640204), start=0.15, at=0.03, dur=0.9, pitch=p, gain=-6, fout=0.5, snap=True)] for p in (1.0, 0.85)], tilt=(0.4, 0.6))
+# ---- Cruise (v0.15 flight keys; vision 2026-12-16) ------------------------------------------
+# Own ship only, short and quiet; never like the boost burst (afterburner roar) or a warning rise.
+# Charge (0.6 s, held Shift): an air rush building (Freesound 457294, a board deflating, raw take), a big intake
+# vent breathing in (26904) and the F-16 spool (322178) only as a low-passed motion under them - no whine on top
+# (vision: the most used key, so no tonal whine; held pitches <= +9 dB).
+out("cruise_charge", [[L(F("c", 457294), start=8.2, dur=0.62, pitch=1.5, hp=300, lp=8000, fin=0.25, fout=0.06, notch=(7315.0,)),
+    L(F("c", 26904), start=3.0, dur=0.62, hp=150, lp=4000, gain=-4, fin=0.3, fout=0.06, notch=(1302.0, 611.0)),
+    L(F("c", 322178), start=1.0, dur=0.62, pitch=1.6, hp=120, lp=900, gain=-12, fin=0.12, fout=0.06, notch=(266.0,))]], tilt=(0.5, 0.6))
+# Engage: a soft low catch - a trailer-boom sub thump and the valve's air release; no roar.
+out("cruise_engage", [[SUB(k, dur=0.9, gain=0, fout=0.6, snap=True), L(F("c", 185515), dur=0.4, hp=500, lp=6000, gain=-5, fout=0.2, snap=True),
+    L(F("c", 322178), start=6.0, at=0.02, dur=0.5, hp=300, lp=4000, gain=-10, fin=0.01, fout=0.4)] for k in (40, 36)], tilt=(0.4, 0.6))
+# Wind-down (cruise released): the same engine spool played backwards (pitch falls), fading out.
+out("cruise_wind", [[L(F("c", 322178), start=2.0, dur=1.4, pitch=1.3, rev=True, hp=200, lp=5000, fin=0.03, fout=0.02, env=[(0, 1), (0.5, 0.8), (1.4, 0.0)])]], tilt=(0.5, 0.6))
+# ---- Jump (Space: gate jump, emergency jump, hop; vision 2026-12-16) --------------------------
+# Electric, never air: cruise is air and engine, so a jump can't be mistaken for it. Freesound CC0:
+# 522690 arcs and sparks (long), 438494 massive electrical discharges (Flash Gordon stock), 644035 contactors,
+# 457294 air rush (raw deflate). Held pitches: the arc recordings are noise-like (<= +6 dB over the median).
+# Gate charge bed (own ship; level and pitch follow jump_charge): crackling arcs over a low discharge rumble.
+out("jump_charge_loop", [[L(F("j", 522690), start=10.0, dur=8.0, hp=150, lp=9000, **BED), L(F("j", 438494), start=3.0, dur=8.0, hp=40, lp=400, gain=-8, notch=(400.0, 300.0), **BED)]], loop=True, tilt=(0.5, 0.6))
+# Count-in for the last 3 s: a contactor clunking shut (one per tick, quickening).
+out("jump_tick", [[L(F("j", 644035), start=s - 0.02, dur=0.3, hp=200, fout=0.15, notch=(1590.0, 1633.0, 1678.0))] for s in (1.1, 1.64, 2.16)], tilt=(0.5, 0.7))
+# Go (heard near, at the ship leaving): a massive discharge crack with a sub punch and air rushing into the gap.
+out("jump_go", [[L(F("j", 438494), start=2.45, dur=2.2, hp=60, fout=1.2, snap=True), SUB(36, dur=1.0, gain=-3, fout=0.6, snap=True),
+    L(F("c", 457294), start=9.0, at=0.15, dur=1.0, pitch=0.7, hp=200, lp=5000, gain=-8, fin=0.2, fout=0.5)]], tilt=(0.4, 0.6))
+# Arrival (heard near, where the ship appears): a different discharge, the air pushed out.
+out("jump_arrive", [[L(F("j", 438494), start=14.4, dur=2.0, hp=60, fout=1.0, snap=True), SUB(40, dur=0.8, gain=-4, fout=0.5, snap=True),
+    L(F("c", 457294), start=0.0, dur=1.2, pitch=0.8, hp=200, lp=6000, gain=-8, fout=0.6)]], tilt=(0.4, 0.6))
+# Emergency spin-up pulse (own ship and every crew within ~600 m; the game quickens them over the 25 s):
+# a short heavy discharge with a sub thump - a rhythm of throbs, unlike the gate charge's steady crackle.
+out("jump_pulse", [[L(F("j", 438494), start=s, dur=0.5, hp=80, fout=0.3, snap=True, notch=(150.0, 298.0, 450.0)), SUB(36, dur=0.45, gain=-6, fout=0.3, snap=True)] for s in (0.35, 1.5)], tilt=(0.4, 0.6))   # 0.95 dropped: 4 dB louder than the others and humming (vision: takes within ~2 dB)

@@ -157,7 +157,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			# Behind a destroyed corridor: no battery or ammo reaches it on foot.
 			_label(Vector2(p.x, y - 14.0), "CUT OFF", 14, Color("8ccbff"))
 		if is_src:
-			_rack(Vector2(p.x, y), s, i, (not carrying and low_any and holding == ""), pulse)
+			_rack(Vector2(p.x, y), s, i, (not carrying and low_any and holding == "" and not _hushed("job_battery")), pulse)
 			y += 30.0
 		var relevant: bool = wants.has(i) or dmg < 1.0 or (has_store and s.store[i] < s.store_max[i] * 0.5)
 		if has_store and (SHOW_BARS == "always" or relevant):
@@ -180,7 +180,71 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			_health(Vector2(p.x, y), dmg)
 	if best >= 0:
 		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
+	elif not carrying and holding == "" and action.is_empty():
+		_next_job(s, cam, low_any, pulse, reach)
 	_key_brackets(s, cam)
+
+
+## G's ninth belief: a first-timer on foot sees one useful thing to do from
+## the screen alone. Empty-handed and idle: one arrow to the most useful
+## job on board: a fire, a broken system, a battery run, a free station.
+func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
+	var here: Vector3 = controller._walk_pos
+	var fix := Keybinds.label("fix")
+	var layout: Dictionary = Interior.tiles(s)
+	# The tutorial hushes jobs its card is not on yet (one instruction at a
+	# time): tokens job_fire, job_broken, job_battery, job_seat.
+	var quiet: Array = arena.tutorial.step().get("quiet", []) if arena.get("tutorial") != null else []
+	var pick := -1
+	var word := ""
+	var best_d := INF
+	# 1. Fires.
+	for t: Vector3i in ({} if "job_fire" in quiet else s.fires):
+		var col: Array = layout.get(t, [])
+		var d := Interior.tile_center(t).distance_to(here)
+		if not col.is_empty() and d < best_d and (reach.is_empty() or reach.has(t)):
+			best_d = d
+			pick = col[0]
+			word = "FIRE: hold %s" % fix
+	# 2. Broken systems you can fix now.
+	if pick < 0 and not "job_broken" in quiet:
+		for i in s.types.size():
+			if s.hp[i] > 0.0 or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) == "hull" or not _can_reach(s, i, reach):
+				continue
+			if s.part_gone(i) and s.battle_left > 0.0:
+				continue
+			var d := Interior.tile_center(s.cells[i]).distance_to(here)
+			if d < best_d:
+				best_d = d
+				pick = i
+				word = "BROKEN: hold %s" % fix
+	# 3. Systems running low: fetch a battery at the reactor.
+	if pick < 0 and low_any and not "job_battery" in quiet:
+		for i in s.types.size():
+			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach):
+				var d := Interior.tile_center(s.cells[i]).distance_to(here)
+				if d < best_d:
+					best_d = d
+					pick = i
+					word = Keybinds.fmt("TAKE A BATTERY: hold {use}")
+	# 4. A free station.
+	if pick < 0 and not "job_seat" in quiet:
+		for i in s.types.size():
+			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
+			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach):
+				continue
+			var d := Interior.tile_center(s.cells[i]).distance_to(here)
+			if d < best_d:
+				best_d = d
+				pick = i
+				word = ("FLY THE SHIP: %s" if st == "helm" else "FREE STATION: %s") % Keybinds.label("man")
+	if pick >= 0:
+		_arrow_to(s, cam, pick, word, pulse)
+
+
+## A job the tutorial's current step keeps quiet (one instruction at a time).
+func _hushed(token: String) -> bool:
+	return arena.get("tutorial") != null and token in arena.tutorial.step().get("quiet", [])
 
 
 func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
@@ -227,6 +291,9 @@ func _key_brackets(s: Node, cam: Camera3D) -> void:
 		var cap: Vector2 = p + Vector2(-r - 4.0 + done[i] * 26.0, r * 0.7 + 6.0)
 		done[i] = done[i] + 1
 		var box := Rect2(cap, Vector2(22, 22))
+		# Under the prompt panel the cap only clutters: the prompt names the key.
+		if Clarity.under_hud(box):
+			continue
 		draw_rect(box, Color(0.05, 0.06, 0.08, 0.9))
 		draw_rect(box, col, false, 2.0)
 		_placed.append(box)
@@ -257,7 +324,7 @@ func _rack(c: Vector2, s: Node, i: int, call_out: bool, pulse: float) -> void:
 	if s.hp[i] <= 0.0:
 		_cross(Vector2(c.x, c.y), 12.0)
 	if call_out:
-		_label(Vector2(c.x, box.position.y - 6.0), Keybinds.fmt("TAKE A BATTERY (hold {use})"), 15, Color(WANT, 0.7 + 0.3 * pulse), 2)
+		_label(Vector2(c.x, box.position.y - 6.0), Keybinds.fmt("TAKE A BATTERY: hold {use}"), 15, Color(WANT, 0.7 + 0.3 * pulse), 2)
 
 
 ## A system's battery (bolt) or magazine (shell): one segment per shot.
@@ -321,9 +388,12 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 	if inside:
 		var tip: Vector2 = p + Vector2(0, -18.0 + 6.0 * sin(_t * 7.0))
 		var pts := PackedVector2Array([tip, tip + Vector2(-13, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(13, -18)])
+		# Thick dark rim first: it must hold against flames (vision v15).
+		var rim := pts.duplicate()
+		rim.append(tip)
+		draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 		draw_colored_polygon(pts, WANT)
-		pts.append(tip)
-		draw_polyline(pts, Color.BLACK, 2.0)
+		draw_polyline(rim, Color.BLACK, 1.5, true)
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3)
 	else:
 		var w: Vector3 = s.global_transform * s.cell_pos(i)
@@ -336,9 +406,11 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float) -> vo
 		at.x = minf(at.x, free.end.x - 60.0)
 		var o := d.orthogonal()
 		var tri := PackedVector2Array([at + d * 22.0, at + o * 12.0, at - o * 12.0])
+		var trim := tri.duplicate()
+		trim.append(at + d * 22.0)
+		draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 		draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
-		tri.append(at + d * 22.0)
-		draw_polyline(tri, Color.BLACK, 2.0)
+		draw_polyline(trim, Color.BLACK, 1.5, true)
 		_label(at - d * 22.0 + Vector2(0, 5), word, 14, WANT, 3)
 
 
@@ -390,6 +462,9 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if fire or thin:
 		var word := "BURNING" if fire else "NO AIR"
 		_label(Vector2(p.x, r.position.y - 6.0), "%s  health %d%%" % [word, roundi(hp * 100.0)], 15, col, 5)
+	else:
+		# Hurt but safe: still say what the bar is (G: reads without being told).
+		_label(Vector2(p.x, r.position.y - 6.0), "health %d%%" % roundi(hp * 100.0), 13, Color(col, 0.8), 5)
 
 
 ## Teammates at work: a small bar over their heads (FTL shows who is doing
@@ -469,6 +544,8 @@ func _flush() -> void:
 					break
 			if not clash:
 				_placed.append(rect)
+				# Dark backing: yellow prompts over pale FTL floors (vision).
+				draw_rect(rect.grow(3.0), Color(0, 0, 0, 0.55))
 				_text_at(at, e[3], sz, e[5])
 				break
 	_q.clear()

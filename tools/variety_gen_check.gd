@@ -11,6 +11,7 @@ func _init() -> void:
 	var feats := {}
 	var worm := 0
 	var homes := {}
+	var cloud_notes := {}
 	for seed in 200:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
 		if seed < ST.T.size():
@@ -19,15 +20,27 @@ func _init() -> void:
 		var g := Gen.generate(seed, settings, 6)
 		if not g.wormholes.is_empty():
 			worm += 1
-		for i in range(1, g.systems.size()):
-			var a: Dictionary = g.systems[i - 1]
-			var b: Dictionary = g.systems[i]
-			if b.offset.x - a.offset.x < a.radius + b.radius + Gen.GAP - 1.0:
-				print("FAIL seed %d systems %d/%d overlap" % [seed, i - 1, i]); fails += 1
+		for w in g.wormholes:
+			for end in [["a", "pos_a"], ["b", "pos_b"]]:
+				var ws: Dictionary = g.systems[int(w[end[0]])]
+				if ws.has("tangle"):
+					continue
+				var wp: Vector3 = w[end[1]]
+				if wp.length() < Gen.inner_orbit(ws) - 1.0:
+					print("FAIL seed %d %s wormhole mouth at %d m, inside the nearest orbit %d" % [seed, ws.type, int(wp.length()), int(Gen.inner_orbit(ws))]); fails += 1
+				for p in ws.planets:
+					if wp.distance_to(p[0]) < float(p[1]) + 3000.0:
+						print("FAIL seed %d %s wormhole mouth %d m from a world" % [seed, ws.type, int(wp.distance_to(p[0]) - float(p[1]))]); fails += 1
+		for i in g.systems.size():
+			for j in range(i + 1, g.systems.size()):
+				var a: Dictionary = g.systems[i]
+				var b: Dictionary = g.systems[j]
+				if not Space.STACKED and (b.offset as Vector3).distance_to(a.offset) < a.radius + b.radius + Gen.GAP - 1.0:
+					print("FAIL seed %d systems %d/%d overlap" % [seed, i, j]); fails += 1
 		for s in g.systems:
 			if not s.homes.is_empty() and not settings.has("system_types") and not ST.home_ok(s.type):
 				print("FAIL seed %d home in %s (level %d)" % [seed, s.type, ST.hostility(s.type)]); fails += 1
-			if s.radius < 5000.0 or s.radius > 80000.0:
+			if s.radius < 5000.0 or s.radius > 1200000.0:
 				print("FAIL seed %d %s radius %d" % [seed, s.type, s.radius]); fails += 1
 			if not s.homes.is_empty():
 				homes[s.type] = int(homes.get(s.type, 0)) + 1
@@ -37,6 +50,23 @@ func _init() -> void:
 				feats[f.kind] = int(feats.get(f.kind, 0)) + 1
 			var st := Gen.star_of(s)
 			var reach := Gen.star_reach(s)
+			# Vision (step 1e): no cloud covers an arrival spot or the straight
+			# cruise line from a gate to the star, the exchange or an Outpost.
+			# Vision (edge rule): arrivals never outside the system's edge.
+			for to in s.jumps:
+				if (s.jumps[to] as Vector3).length() > Gen.radius_of(s) * 1.0 and not s.has("tangle"):
+					print("FAIL seed %d %s gate at %.2f system radii" % [seed, s.type, (s.jumps[to] as Vector3).length() / Gen.radius_of(s)]); fails += 1
+			if not s.has("tangle") and s.type != "quiet_nebula":
+				var arr := _arrival_block(s)
+				if arr != "":
+					print("FAIL seed %d %s %s" % [seed, s.type, arr]); fails += 1
+			if not s.has("tangle"):
+				var why := _cloud_block(s, reach)
+				if why != "":
+					if s.type in Gen.BELT_TYPES:
+						print("FAIL seed %d %s %s" % [seed, s.type, why]); fails += 1
+					else:
+						cloud_notes[s.type] = int(cloud_notes.get(s.type, 0)) + 1
 			for p in s.planets:
 				if (p[0] as Vector3).length() - p[1] < reach:
 					print("FAIL seed %d %s planet inside star reach" % [seed, s.type]); fails += 1
@@ -50,6 +80,28 @@ func _init() -> void:
 				for p in s.planets:
 					if o.distance_to(p[0]) < p[1] + 800.0:
 						print("FAIL seed %d %s outpost near planet" % [seed, s.type]); fails += 1
+			# Places (vision 2026-12-16): no Exchange, Outpost, gate or world
+			# within a prominence's reach or the star's glare: every place sits
+			# at Gen.inner_orbit or farther, and a loop at full reach looks
+			# smaller from there than a station seen while docking.
+			if st.kind in ["star", "gas"] and s.type != "tangle":
+				var inner := Gen.inner_orbit(s)
+				var prom := float(st.r) * (1.0 + Space.PROM_REACH) + float(st.binary)
+				var places: Array = []
+				for t in s.get("outposts", {}):
+					places.append(["Outpost", (s.outposts[t] as Vector3).length()])
+				if s.has("station"):
+					places.append(["Exchange", (s.station as Vector3).length()])
+				for to in s.jumps:
+					places.append(["gate", (s.jumps[to] as Vector3).length()])
+				for p in s.planets:
+					places.append(["world", (p[0] as Vector3).length() - float(p[1])])
+				for pl in places:
+					var loop_angle := float(st.r) * (Space.PROM_REACH + 0.5) / maxf(float(pl[1]) - prom, 1.0)
+					if float(pl[1]) < inner - 1.0 or float(pl[1]) < prom + 2000.0 or loop_angle > 0.5:
+						print("FAIL seed %d %s %s at %d m (inner orbit %d, prominence reach %d, loop %.2f rad)" % [seed, s.type, pl[0], int(pl[1]), int(inner), int(prom), loop_angle]); fails += 1
+				if inner < float(st.r) * Space.INNER_ORBIT + float(st.binary) - 1.0:
+					print("FAIL seed %d %s inner orbit capped at %.1f star radii" % [seed, s.type, inner / float(st.r)]); fails += 1
 			for r in s.rocks:
 				if (r[0] as Vector3).length() < st.kill + 200.0:
 					print("FAIL seed %d %s rock in corona" % [seed, s.type]); fails += 1
@@ -129,5 +181,61 @@ func _init() -> void:
 					print("FAIL seed %d tangle rock outside hollows" % seed); fails += 1
 					break
 	print("tangle: %d systems, %.1f hollows each, longest way to a gate %d throats" % [tangles, float(hollow_n) / maxi(tangles, 1), steps_max])
+	var sizes := {}
+	for k in ST.T.keys():
+		var g1 := Gen.generate(7, {"teams": 2, "systems": 3, "system_types": [k, k, k]}, 6)
+		var s1: Dictionary = g1.systems[0]
+		for sx in g1.systems:
+			if sx.type == k:
+				s1 = sx
+		var st1 := Gen.star_of(s1)
+		sizes[k] = "R %d km, body %d km, inner %d km" % [int(s1.radius / 1000.0), int(float(st1.r) / 1000.0), int(Gen.inner_orbit(s1) / 1000.0)]
+	for k in sizes:
+		print("SIZE %-14s %s" % [k, sizes[k]])
+	if not cloud_notes.is_empty():
+		print("NOTE cloud over an arrival or cruise line (non-ordinary types): %s" % str(cloud_notes))
 	print("VARIETY GEN %s (%d fails)" % ["PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)
+
+
+func _cloud_block(s: Dictionary, reach: float) -> String:
+	var clouds: Array = s.features.filter(func(f): return CloudShape.is_cloud(f) and not f.has("orbit") and not f.has("motion"))
+	if clouds.is_empty():
+		return ""
+	var targets: Array = [["star", Vector3.ZERO]]
+	if s.has("station"):
+		targets.append(["exchange", s.station])
+	for t in s.get("outposts", {}):
+		targets.append(["outpost", s.outposts[t]])
+	for to in s.jumps:
+		var gp: Vector3 = s.jumps[to]
+		var arrive: Vector3 = gp - gp.normalized() * 850.0
+		for tg in targets:
+			var end: Vector3 = tg[1]
+			if tg[0] == "star":
+				end = gp.normalized() * (reach + 2000.0)
+			for k in 41:
+				var p: Vector3 = arrive.lerp(end, k / 40.0)
+				for f in clouds:
+					if CloudShape.inside(f, p - (f.pos as Vector3)):
+						return "%s covers the line gate %s -> %s at %d%%" % [f.kind, str(to), tg[0], k * 100 / 40]
+	return ""
+
+
+## Vision: no arrival spot inside a cloud that harms or blinds (any type but quiet nebula).
+func _arrival_block(s: Dictionary) -> String:
+	for sp in Gen.arrival_spots(s):
+		for f in s.features:
+			if not CloudShape.is_cloud(f):
+				continue
+			if f.has("orbit"):
+				for k in 24:
+					var c := Gen.feature_pos(f, k * TAU / 24.0 / maxf(absf(float(f.w)), 1e-6))
+					if CloudShape.inside(f, sp - c):
+						return "%s storm cell drifts over an arrival spot" % f.kind
+			elif not f.has("motion") and CloudShape.inside(f, sp - (f.pos as Vector3)):
+				return "%s covers an arrival spot" % f.kind
+		for m in s.get("storms", []):
+			if sp.distance_to(m.pos) < float(m.radius):
+				return "meteor field covers an arrival spot"
+	return ""

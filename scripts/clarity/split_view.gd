@@ -28,6 +28,8 @@ const TITLE_H := 64.0       # card title bar (click to lock)
 const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
+## Target this wide (px) in the pilot's lock view = readable there, no window.
+const LOCK_READ_PX := 70.0
 var arena: Node
 var controller: Node
 
@@ -88,11 +90,14 @@ func _ready() -> void:
 		sub.world_3d = get_viewport().world_3d
 		sub.msaa_3d = Viewport.MSAA_2X
 		holder.add_child(sub)
+		Quality.apply_viewport(sub)
 		var cam := Camera3D.new()
 		cam.fov = FOV
-		cam.far = 100000   # galaxy scale: stars and worlds 20-40 km away must draw
+		cam.far = Space.FAR   # galaxy scale: stars and worlds 20-40 km away must draw
 		# Opened ships (scanned targets) show their inside, not their hull.
 		cam.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
+		if not _holders.is_empty():   # target cards: true size, no range cues
+			cam.cull_mask &= ~Clarity.LAYER_FAR
 		sub.add_child(cam)
 		cam.current = true
 		_holders.append(holder)
@@ -121,7 +126,18 @@ func _layout(n_cards: int) -> void:
 			var big := Clarity.view == Clarity.View.AUTO and Clarity.fighting
 			var cw := floorf(vs.x * (0.42 if big else 0.34))
 			var ch := floorf(vs.y * (0.54 if big else 0.44))
-			_rects[1] = Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
+			# Vision r3: when the pilot's lock framing shows the fight in the
+			# main view, the card shrinks to a small inset; Tab brings it back
+			# big. Gunners keep the big card (it is their aiming window).
+			# Vision r5: when the main view shows the target big enough to
+			# read, the window has no job: it goes (Tab brings it back).
+			var hide := false
+			if controller and controller._tele > 0.5 and not Clarity.informed \
+					and controller.my().get("seat", "") == "helm":
+				hide = controller.lock_target_px >= LOCK_READ_PX
+				cw = floorf(vs.x * 0.2)
+				ch = floorf(vs.y * 0.26)
+			_rects[1] = Rect2() if hide else Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
 		for i in VIEWS:
 			var on := _rects[i].size.x > 0.0 and visible
 			_holders[i].visible = on
@@ -165,19 +181,68 @@ func _process(delta: float) -> void:
 	var me0: Dictionary = controller.my()
 	mine = arena.ships.get(me0.get("ship", 0), arena.ships.get(me0.get("walk", 0)))
 	_auto_state(me0.get("seat", ""))
+	_watch_target_leave()
 	# Only while seated: walking inside, the main camera is in the interior.
 	visible = Clarity.split() and controller.my().get("seat", "") != ""
 	if not visible:
 		for s in _subs:
 			s.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_cover_main(false)
 		return
 	var me: Dictionary = controller.my()
 	_pick_cards()
 	target = cards[0] if not cards.is_empty() else null
 	_layout(cards.size())
+	# Perf: when our views cover the whole screen the main 3D view behind
+	# them is never seen; rendering it anyway cost a full extra frame.
+	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
+
+
+var _main_off := false
+
+## Space-local: a target that leaves the system vanishes from every view
+## (other systems are not drawn). Say where it went instead of a blank
+## (galaxy-variety's ask): through a wormhole if it was at an open mouth.
+var _tw_id := 0
+var _tw_sys := -1
+var _tw_pos := Vector3.ZERO
+
+func _watch_target_leave() -> void:
+	var g = arena.get("galaxy")
+	if g == null or mine == null or not is_instance_valid(mine):
+		_tw_id = 0
+		return
+	var t = arena.ships.get(mine.target_id)
+	if t == null or not is_instance_valid(t) or not t.alive:
+		_tw_id = 0
+		return
+	var sy: int = g.ship_system(t)
+	if t.ship_id == _tw_id and sy != _tw_sys and _tw_sys >= 0 and sy >= 0:
+		var worm := false
+		for w in g.open_wormholes():
+			for k in [["a", "pos_a"], ["b", "pos_b"]]:
+				if int(w[k[0]]) == _tw_sys and (w[k[1]] as Vector3).distance_to(g.local_of(_tw_pos)) < 900.0:
+					worm = true
+		var where: String = g.system(sy).name
+		controller._show_notice("TARGET %s %s   (it is out of reach here)" % ["ENTERED A WORMHOLE TO" if worm else "JUMPED TO", where.to_upper()])
+	_tw_id = t.ship_id
+	_tw_sys = sy
+	_tw_pos = t.global_position
+
+func _cover_main(off: bool) -> void:
+	if off == _main_off:
+		return
+	_main_off = off
+	get_viewport().disable_3d = off
+	if off:
+		RenderingServer.set_default_clear_color(Color.BLACK)   # the thin gaps between views
+
+
+func _exit_tree() -> void:
+	_cover_main(false)
 
 
 ## AUTO view: a fight is on while an enemy is within weapon range or shots
@@ -193,6 +258,8 @@ func _auto_state(seat: String) -> void:
 		else:
 			for id in arena.ships:
 				var s = arena.ships[id]
+				if not Clarity.here(s):
+					continue
 				if s.alive and s.team != mine.team and s.visible \
 						and s.global_position.distance_to(mine.global_position) - s.radius <= Defs.LOCK_MAX_RANGE:
 					_fight_until = now + FIGHT_HOLD
@@ -226,6 +293,8 @@ func _pick_cards() -> void:
 	var scored := []
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if not s.alive or s.team == mine.team:
 			continue
 		# Galaxy match: never a card for what your sensors don't see (a lock
@@ -251,6 +320,8 @@ func _pick_cards() -> void:
 		var bd := INF
 		for id in arena.ships:
 			var s = arena.ships[id]
+			if not Clarity.here(s):
+				continue
 			if s.alive and s.team != mine.team and Clarity.in_sight(mine, s) and s.global_position.distance_to(mine.global_position) < bd:
 				# Galaxy match: only what your team's sensors see in this system.
 				if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
@@ -348,6 +419,8 @@ func _fit_dist(i: int, r: float) -> float:
 
 
 func _place_cameras(delta: float, seat: String) -> void:
+	if not _cams.is_empty() and _cams[0]:
+		_cams[0].far = Clarity.far()   # space-local: sized to the viewed system (perf, stage B)
 	if mine == null:
 		# Dead: every view watches the middle of the arena.
 		var t := Time.get_ticks_msec() / 6000.0
@@ -362,7 +435,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		var i := c + 1
 		if _rects[i].size.x <= 0.0:
 			continue
-		var line: Vector3 = (s.global_position - mine.global_position).normalized()
+		var line: Vector3 = (Smooth.pos(s) - Smooth.pos(mine)).normalized()
 		var b := _side_basis(i, line, delta)
 		if _cship[i] != s.ship_id:
 			_reset_inspect(i)
@@ -371,7 +444,7 @@ func _place_cameras(delta: float, seat: String) -> void:
 		b = b.rotated(Vector3.UP, _cyaw[i]).orthonormalized()
 		b = b.rotated(b.x.normalized(), _cpitch[i]).orthonormalized()
 		_cfocus[i] = _cfocus[i].lerp(_cfocus_want[i], clampf(delta * 6.0, 0.0, 1.0))
-		var centre: Vector3 = s.global_transform * _cfocus[i]
+		var centre: Vector3 = Smooth.xf(s) * _cfocus[i]
 		_cams[i].fov = FOV
 		var cd: float = _fit_dist(i, s.radius) / _cz[i]
 		_cams[i].global_transform = Transform3D(b, centre + b.z * cd)
@@ -382,45 +455,47 @@ func _place_cameras(delta: float, seat: String) -> void:
 		var crowded := false
 		for oid in arena.ships:
 			var o = arena.ships[oid]
-			if o != s and o.alive and o.global_position.distance_to(s.global_position) < o.radius + s.radius * 3.0 + 20.0:
+			if not Clarity.here(o):
+				continue
+			if o != s and o.alive and Smooth.pos(o).distance_to(Smooth.pos(s)) < o.radius + s.radius * 3.0 + 20.0:
 				crowded = true
 				break
 		_cams[i].near = maxf(0.05, cd - s.radius * (1.15 if crowded else 1.6))
-		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else 100000.0
+		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else Clarity.far()
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
-		var line0: Vector3 = (target.global_position - mine.global_position).normalized() if target else -mine.global_basis.z
+		var line0: Vector3 = (Smooth.pos(target) - Smooth.pos(mine)).normalized() if target else -Smooth.xf(mine).basis.z
 		var b0 := _side_basis(0, line0, delta)
 		_cams[0].fov = FOV
 		_cams[0].h_offset = 0.0
 		_cams[0].v_offset = 0.0
 		var rr: float = maxf(r, target.radius) if target else r
-		_cams[0].global_transform = Transform3D(b0, mine.global_position + b0.z * _fit_dist(0, rr) * controller._zoom)
+		_cams[0].global_transform = Transform3D(b0, Smooth.pos(mine) + b0.z * _fit_dist(0, rr) * controller._zoom)
 	elif seat == "helm":
 		# Behind and above, tipped down a little, so the ship sits just
 		# below the middle and clear of the panels.
 		# Pilot camera (controls thread): level horizon, see player_controller.pilot_cam.
 		_cams[0].global_transform = controller.pilot_cam(mine, delta)
-		_cams[0].fov = 70.0
+		_cams[0].fov = controller.pilot_fov(70.0)
 		# Slide your ship right, clear of the ship map bottom left; far things
 		# (the aim point, the target) barely move.
-		_cams[0].h_offset = 0.0 if Clarity.simple() else -r * 0.45 * controller._zoom
+		_cams[0].h_offset = 0.0 if Clarity.simple() or controller._tele > 0.0 else -r * 0.45 * controller._zoom
 		_cams[0].v_offset = 0.0
 	else:
 		# Gunner deck: behind and above your ship, looking at the enemies on
 		# the cards, so the whole fight is in front of you.
-		var focus: Vector3 = mine.global_position - mine.global_basis.z * 120.0
+		var focus: Vector3 = Smooth.pos(mine) - Smooth.xf(mine).basis.z * 120.0
 		if not cards.is_empty():
 			focus = Vector3.ZERO
 			for s in cards:
-				focus += s.global_position
+				focus += Smooth.pos(s)
 			focus /= cards.size()
-			focus = focus.lerp(cards[0].global_position, 0.5)
-		var to: Vector3 = focus - mine.global_position
-		var dir: Vector3 = to.normalized() if to.length() > 1.0 else -mine.global_basis.z
-		var up: Vector3 = Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else mine.global_basis.y
-		var pos: Vector3 = mine.global_position - dir * r * 4.6 * controller._zoom + up * r * 1.7 * controller._zoom
+			focus = focus.lerp(Smooth.pos(cards[0]), 0.5)
+		var to: Vector3 = focus - Smooth.pos(mine)
+		var dir: Vector3 = to.normalized() if to.length() > 1.0 else -Smooth.xf(mine).basis.z
+		var up: Vector3 = Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Smooth.xf(mine).basis.y
+		var pos: Vector3 = Smooth.pos(mine) - dir * r * 4.6 * controller._zoom + up * r * 1.7 * controller._zoom
 		var want := Transform3D(Basis.IDENTITY, pos).looking_at(focus, up)
 		_deck_xform = Transform3D(_deck_xform.basis.slerp(want.basis, k).orthonormalized(), pos)
 		_cams[0].global_transform = _deck_xform
@@ -478,6 +553,8 @@ func _update_hover(me: Dictionary) -> void:
 		# Friendly fire is real: allies can be aimed at too (with a warning).
 		for id in arena.ships:
 			var s = arena.ships[id]
+			if not Clarity.here(s):
+				continue
 			if s.alive and s != mine and s.visible:
 				candidates.append(s)
 	var best_t := INF
@@ -616,15 +693,15 @@ func _draw() -> void:
 				var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
 				var note := "click: fire   right click: declare for crew"
 				if covered:
-					note = "COVERED from where you are: hits %s first" % hover_ship.types[hit_tile].to_upper()
+					note = "COVERED from where you are: hits %s first" % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()
 				if hit_shield:
-					note = ("SHIELD facing you takes it first.  " if not covered else "SHIELD first, then %s.  " % hover_ship.types[hit_tile].to_upper()) + "Move around it or break the arc"
+					note = ("SHIELD facing you takes it first.  " if not covered else "SHIELD first, then %s.  " % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()) + "Move around it or break the arc"
 				# Keep the text inside the view: flip to the left side if needed.
 				var nw := font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 				var lx: float = p.x + r + 6.0
 				if lx + nw > _rects[i].end.x - 6.0:
 					lx = maxf(_rects[i].position.x + 6.0, p.x - r - 6.0 - nw)
-				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [hover_ship.types[hover_tile].to_upper(), roundi(frac * 100)], Color.WHITE, 18)
+				_label(font, Vector2(lx, p.y - r), "%s  %d%%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
 				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
 	if controller.my().get("seat", "") == "helm":
@@ -709,7 +786,11 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			draw_polyline(dia, cc, 2.0)
 			if not small and frac < 0.999:
 				# Only once it is hurt: a healthy helm/core needs no words.
-				_part_label(font, placed, p + Vector2(-d, -d - 4), "%s %d%%" % [Clarity.part_name(ship.types[m]).to_upper(), roundi(frac * 100)], cc, 12)
+				# Percent only on Tab (G: no numbers in the default view).
+				var pl := Clarity.part_name(ship.types[m]).to_upper()
+				if Clarity.informed:
+					pl += " %d%%" % roundi(frac * 100)
+				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12)
 			if frac >= NEAR_BREAK:
 				continue
 		if frac <= 0.0:
@@ -771,6 +852,8 @@ func _brackets(font: Font) -> void:
 	var locked = arena.ships.get(mine.target_id)
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if not s.alive or s == mine:
 			continue
 		var p = _project(0, s.global_position)
@@ -834,14 +917,51 @@ func _edge_arrow(at: Vector2, dir: Vector2, col: Color, size: float) -> void:
 	draw_polyline(PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8, at + dir * size]), Color(0, 0, 0, 0.8), 2.0)
 
 
+## A ship that slipped past nebula cover: faded brackets and a short note.
+func _lost_mark(font: Font, s: Node, a: float) -> void:
+	var se := _screen_or_edge(s.global_position, 28.0)
+	if not se[1]:
+		return
+	var p: Vector2 = se[0]
+	var col: Color = Clarity.glow(s.team)
+	col.a = a
+	var r := maxf(14.0, _tile_px(0, s) * s.radius * 0.8)
+	var kk := r * 0.45
+	for cx in [-1, 1]:
+		for cy in [-1, 1]:
+			var corner: Vector2 = p + Vector2(cx * r, cy * r)
+			draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
+			draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
+	# On a dark plate in near-white: it must read mid-fade on any murk (vision).
+	var where := "TANGLED SPACE" if Clarity.fog_kind == "TANGLED SPACE" else "THE NEBULA"
+	var txt := "LOST IN %s" % where
+	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var lp := p + Vector2(-tw * 0.5, -r - 12)
+	draw_rect(Rect2(lp + Vector2(-6, -16), Vector2(tw + 12, 22)), Color(0, 0, 0, 0.7 * a))
+	_label(font, lp, txt, Color(0.95, 0.96, 1.0, a), 15)
+
+
 func _simple_marks(font: Font) -> void:
+	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters: Dictionary = controller._fx.shooters
 	var me_p = _project(0, mine.global_position)
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == mine or not Clarity.in_sight(mine, s):
+		if not Clarity.here(s):
 			continue
+		if not s.alive or s == mine:
+			continue
+		if not Clarity.in_sight(mine, s):
+			# Swallowed by nebula murk a moment ago: fade out with a note,
+			# never blink out (vision). Plain sight radius: gone at once.
+			var lost: float = now_s - float(_fog_seen.get(id, -99.0))
+			if Clarity.fog_kind != "" and lost < Clarity.lost_fade and s.team != mine.team:
+				_lost_mark(font, s, 1.0 - lost / Clarity.lost_fade)
+			else:
+				_fog_seen.erase(id)
+			continue
+		_fog_seen[id] = now_s
 		if s.team == mine.team:
 			continue   # friends wear their team colour; no marks needed
 		var is_t: bool = s == locked
@@ -874,10 +994,22 @@ func _simple_marks(font: Font) -> void:
 				# Never under the target window: flip to the other side.
 				if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
 					lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
+				# Never under a HUD panel (supply, ship card): below the
+				# bracket, else pushed right of the panel (vision v15).
+				if Clarity.under_hud(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
+					var below := p + Vector2(-r, r + 30.0)
+					if not Clarity.under_hud(Rect2(below - Vector2(0, 20), Vector2(tw, 26))):
+						lp = below
+					else:
+						for b: Rect2 in Clarity.hud_blocks:
+							if b.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
+								lp.x = b.end.x + 8.0
 				_label(font, lp, tt, TARGET_COL, 20)
+				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 			elif s.team != mine.team:
 				_mark_label(font, p, r, "%s %d m" % [s.design.name, dist], col, 14)
 			Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
+			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing:
 				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 				_label(font, p + Vector2(r + 6, 6), "FIRING AT YOU", Color(1, 1, 1, 0.5 + 0.5 * pulse), 15)
@@ -886,11 +1018,16 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			_edge_arrow(p, dir, col, 22.0 if is_t else 12.0)
-			var txt := ("TARGET %d m" % dist) if is_t else ("%d m" % dist)
+			# Name it too: off screen (and in murk) you cannot look and check.
+			var txt := ("TARGET %s %d m" % [s.design.name, dist]) if is_t else ("%s %d m" % [s.design.name, dist])
 			if is_t or s.team != mine.team:
 				var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if is_t else 13).x
 				var lp := p - dir * (36.0 if is_t else 24.0) - Vector2(tw / 2.0, -6.0)
-				_label(font, lp, txt, col, 18 if is_t else 13)
+				# Whole on screen, on a plate (vision: read on bright murk too).
+				var fsz := 18 if is_t else 13
+				lp.x = clampf(lp.x, _rects[0].position.x + 44.0, _rects[0].end.x - tw - 44.0)
+				draw_rect(Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8)), Color(0, 0, 0, 0.6))
+				_label(font, lp, txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 
@@ -903,9 +1040,10 @@ func _simple_card(font: Font) -> void:
 	var locked: bool = mine.target_id == s.ship_id
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.0, 0.0, 0.0, 0.6))
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
-	var title := "%s%s   %d m   hull %d%%" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), roundi(s.health_fraction() * 100)]
+	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
+	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	_label(font, hr.position + Vector2(12, 24), title, TARGET_COL if locked else Clarity.glow(s.team), 18)
-	if not locked:
+	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
 	if s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
@@ -930,7 +1068,7 @@ func _own_header(font: Font) -> void:
 
 
 const PART_ICONS := [
-	["HULL", ""], ["Helm", "icon_helm"], ["Reactor", "icon_reactor"], ["Thrusters", "icon_engine"], ["Guns", "icon_laser"],
+	["HULL", ""], ["Cockpit", "icon_helm"], ["Reactor", "icon_reactor"], ["Thrusters", "icon_engine"], ["Guns", "icon_laser"],
 	["Shield", "icon_shield"], ["PD", "icon_pd"], ["Jump", "icon_jump"], ["Clone bay", "icon_clone"]]
 var _icon_tex := {}
 
@@ -952,7 +1090,8 @@ func _part_groups(ship: Node) -> Array:
 	var out := []
 	for e in PART_ICONS:
 		if e[0] == "HULL":
-			out.append(["HULL", "", roundi(ship.health_fraction() * 100), 100])
+			if Clarity.informed:   # hull bar only on Tab (G: no winning bar)
+				out.append(["HULL", "", roundi(ship.health_fraction() * 100), 100])
 		elif counts.has(e[0]):
 			out.append([e[0], e[1], counts[e[0]][0], counts[e[0]][1]])
 	return out
@@ -973,6 +1112,7 @@ func _parts_icons_width(ship: Node) -> float:
 
 const CHIP_FLASH_S := 1.6
 var _chip_seen := {}   # "ship:group" -> last count seen
+var _fog_seen := {}    # ship id -> last time its mark showed (nebula fade)
 var _chip_lost := {}   # "ship:group" -> time a part of it was lost
 
 
@@ -1325,6 +1465,8 @@ func _radar(font: Font) -> void:
 	var right := fwd.cross(Vector3.UP)
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not Clarity.here(s):
+			continue
 		if not s.alive:
 			continue
 		var rel: Vector3 = s.global_position - mine.global_position
@@ -1355,5 +1497,5 @@ func _radar(font: Font) -> void:
 
 
 func _label(font: Font, pos: Vector2, text: String, col: Color, fs: int) -> void:
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.85))
+	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.85 * col.a))
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

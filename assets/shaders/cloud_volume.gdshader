@@ -1,0 +1,227 @@
+shader_type spatial;
+// Clouds as real volumes (space-big; vision r2/r3). ONE short ray march per
+// cloud through its bounding sphere (f.radius), testing all of its lobes
+// (CloudShape.lobes, the same ellipsoids the game tests) at each step, so a
+// pixel is marched once however many lobes overlap (cost: vision r3).
+// Density lives in cloud space: no seams, no traceable outline; it falls off
+// into wisps and filaments, with holes and dark lanes you see stars through
+// and bright knots off centre. A veil of haze holds out to the effect edge
+// (CloudShape.SOFT) so drawn = real. A clear pocket round the camera keeps
+// ships readable inside. form: 0 clumped, 1 torn, 2 sheet, 3 streaked;
+// crisp (ion/glowing nebulae): sharper lanes and a fine octave. Brightness =
+// density (never hue alone, G). Back faces only: works from inside too.
+render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled;
+
+const int MAX_LOBES = 12;
+
+uniform vec4 tint : source_color = vec4(0.5, 0.4, 0.3, 1.0);
+uniform float density = 0.35;
+uniform float speed = 0.01;
+uniform float flicker = 0.0;
+uniform float seed = 0.0;
+uniform float form = 0.0;
+uniform float crisp = 0.0;
+// 1 = lit from within (glowing nebula: gas that shines, brightest in its
+// dense cores); 0 = dull matter (dust) that only scatters a little light.
+uniform float lit = 0.0;
+uniform float dull = 0.0;
+uniform float inside_k = 0.0;   // camera inside this cloud (NebulaFog), 0..1
+uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
+uniform int steps = 8;
+uniform float ns = 3.4;                  // noise scale in cloud radii
+uniform int lobe_n = 1;
+uniform vec3 lc[12];                     // lobe centres / cloud radius
+uniform vec3 ix[12];                     // inverse lobe basis columns * cloud radius
+uniform vec3 iy[12];
+uniform vec3 iz[12];
+uniform float lw[12];                    // 1 = wisp lobe
+// Value noise from a tiling 32^3 RGBA texture (4 channels, one fetch each).
+uniform sampler3D noise_tex : repeat_enable, filter_linear;
+// Inside: a clear pocket round the camera.
+uniform float near_from = 1200.0;
+uniform float near_to = 6000.0;
+uniform float fade = 1.0;                // entry ease (NebulaFog / galaxy), 0..1
+
+varying vec3 obj;
+varying vec3 cam_obj;
+void vertex() {
+	obj = VERTEX;
+	cam_obj = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+}
+
+// Smooth (not linear) interpolation from one fetch: snap to the texel and
+// move by a smoothstep of the fraction, so the noise has no blocky diamonds.
+vec4 tn(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return texture(noise_tex, (i + f + 0.5) * (1.0 / 32.0));
+}
+
+// Nearest lobe among those this ray passes through at t: normalised radius
+// (1 = lobe surface), its local point, wisp. Lobes the ray misses are never
+// evaluated (per-ray intervals, cost: vision r3).
+float lobes_at(vec3 c, float t, float ta[MAX_LOBES], float tb[MAX_LOBES], out vec3 lq, out float wisp) {
+	float best = 99.0;
+	lq = vec3(0.0);
+	wisp = 0.0;
+	for (int i = 0; i < MAX_LOBES; i++) {
+		if (i >= lobe_n) break;
+		if (t < ta[i] || t > tb[i]) continue;
+		vec3 v = c - lc[i];
+		vec3 l = ix[i] * v.x + iy[i] * v.y + iz[i] * v.z;
+		float r = length(l);
+		if (r < best) { best = r; lq = l; wisp = lw[i]; }
+	}
+	return best;
+}
+
+float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, out float haze) {
+	vec3 p = c * ns * (1.0 + 0.25 * crisp) + vec3(seed, seed * 0.61, seed * 0.37) + vec3(TIME * speed);
+	if (form > 2.5) p *= vec3(0.45, 1.3, 1.3);                       // streaked
+	vec4 lo = tn(p * 0.5 + 3.1);
+	vec3 w = lo.rgb - 0.5;
+	vec3 pw = p + w * 1.6;
+	float n1 = tn(pw).r;
+	vec4 mid = tn(pw * 2.1 + 5.0);
+	float n2 = mid.g;
+	vec4 hi = tn(pw * 4.3 + 9.0);
+	float n3 = hi.b;
+	// Fine octave (crisp types): breaks the soft blobs into lanes and knots.
+	// Faded out from afar, where it would only alias into a dot print (vision r4).
+	float n4 = crisp * (1.0 - far_k) > 0.0 ? mix(tn(pw * 9.1 + 2.0).r, 0.5, far_k) : 0.5;
+	float d = n1 * 0.5 + n2 * 0.28 + n3 * 0.14 + n4 * 0.08 * (1.0 + crisp);
+	float ridge = 1.0 - abs(2.0 * n2 - 1.0);                         // filaments
+	float r = rq + (w.x + w.y) * 0.45;
+	float base = 1.0 - smoothstep(0.4, 1.08, r);
+	if (form > 1.5 && form < 2.5) base *= 1.0 - smoothstep(0.35, 0.95, abs(lq.y) + w.z * 0.4);   // sheet
+	float torn = max(step(0.5, form) * step(form, 1.5), crisp * 0.6);
+	float th = mix(0.5, 0.58, torn * (1.0 - 0.5 * far_k)) - base * 0.12;
+	// Softer edges from afar (fewer hard steps for the jitter to catch).
+	float win = mix(0.36, 0.1, crisp * (1.0 - 0.75 * far_k));
+	float v = smoothstep(th - 0.06, th - 0.06 + win, d + ridge * mix(0.1, 0.24, torn) * (1.0 - base * 0.5));
+	knot = smoothstep(0.62, 0.8, lo.a) * base;
+	// Haze: holds out to SOFT (0.92), then frays unevenly.
+	float hz = 1.0 - smoothstep(0.7, 1.0, rq + (w.x - w.z) * 0.4 - (n3 - 0.5) * 0.2);
+	// Dark lanes cut the veil too (vision r3: no cotton), never to nothing,
+	// so the region still reads out to its edge.
+	float lanes = smoothstep(0.34, 0.62, n1 * 0.6 + n3 * 0.4);
+	haze = hz * (0.18 + 0.32 * ridge * n2) * mix(0.1, 1.0, lanes) * mix(1.0, 0.6, wisp);
+	float f2 = 1.0 - abs(2.0 * mid.a - 1.0);
+	float fil = pow(f2, mix(7.0, 5.0, crisp)) * (1.0 - smoothstep(0.75, 1.15, r)) * (1.0 - base * 0.6);
+	return max(v * mix(base, sqrt(base), 0.5), fil * 0.75) * mix(1.0, 0.5, wisp);
+}
+
+float h1(float x) { return fract(sin(x * 91.7) * 43758.5453); }
+
+void fragment() {
+	vec3 ro = cam_obj;
+	vec3 rd = normalize(obj - cam_obj);
+	float b = dot(ro, rd);
+	float cc = dot(ro, ro) - 1.0;
+	float h = b * b - cc;
+	if (h <= 0.0) discard;
+	h = sqrt(h);
+	float t0 = max(-b - h, 0.0);
+	float t1 = -b + h;
+	float wscale = length(mat3(MODEL_MATRIX) * rd);
+	float tnear = max(t0, near_from / max(wscale, 1e-3));
+	// Where the ray is inside each lobe (grown to 1.15 for the frayed edge);
+	// the march covers only the span of the lobes it meets.
+	float ta[MAX_LOBES];
+	float tb[MAX_LOBES];
+	float lo_t = 1e9;
+	float hi_t = -1e9;
+	for (int i = 0; i < MAX_LOBES; i++) {
+		ta[i] = 1.0;
+		tb[i] = -1.0;
+		if (i >= lobe_n) continue;
+		vec3 v = ro - lc[i];
+		vec3 o = ix[i] * v.x + iy[i] * v.y + iz[i] * v.z;
+		vec3 dd = ix[i] * rd.x + iy[i] * rd.y + iz[i] * rd.z;
+		float A = dot(dd, dd);
+		float B = dot(o, dd);
+		float C = dot(o, o) - 1.3225;   // 1.15^2
+		float D = B * B - A * C;
+		if (D <= 0.0) continue;
+		D = sqrt(D);
+		float u0 = max((-B - D) / A, tnear);
+		float u1 = (-B + D) / A;
+		if (u1 <= u0) continue;
+		ta[i] = u0;
+		tb[i] = u1;
+		lo_t = min(lo_t, u0);
+		hi_t = max(hi_t, u1);
+	}
+	if (hi_t <= lo_t) discard;
+	t0 = lo_t;
+	t1 = hi_t;
+	// From afar the cloud covers few pixels, so it can take more steps for the
+	// same cost; more steps = no visible step dither (vision r4: no dot print).
+	float cdist = length(ro);
+	float far_k = smoothstep(1.4, 3.2, cdist);
+	int n = int(clamp(float(steps) * max(cdist, 1.0) * 0.6, float(steps), 10.0));
+	float dt = (t1 - t0) / float(n);
+	// Jitter from the ray direction (white, not a screen-space lattice): no
+	// regular dot pattern, and it stays put on the cloud as the view turns.
+	// Smooth in the view direction: neighbouring pixels share their step
+	// offsets, so no grain and no dot print; slices bend softly instead.
+	float jit = tn(rd * 140.0 + seed).g * 0.6 + tn(rd * 37.0 - seed).b * 0.4;
+	// Less jitter from afar, where soft features hide the step slices and
+	// full jitter would only show as grain (vision r4).
+	float jamp = mix(0.35, 0.1, far_k);
+	float acc = 0.0;
+	float kacc = 0.0;
+	vec3 col = vec3(0.0);
+	for (int i = 0; i < 16; i++) {
+		if (i >= n) break;
+		float tq = t0 + (float(i) + 0.5 + (jit - 0.5) * jamp) * dt;
+		vec3 q = ro + rd * tq;
+		vec3 lq;
+		float wisp;
+		float rq = lobes_at(q, tq, ta, tb, lq, wisp);
+		if (rq > 1.15) continue;                                     // between lobes: nothing
+		float wd = length((MODEL_MATRIX * vec4(q, 1.0)).xyz - CAMERA_POSITION_WORLD);
+		float pocket = smoothstep(near_from, near_to, wd);
+		float knot;
+		float hz;
+		float d = dens(q, rq, lq, wisp, far_k, knot, hz);
+		// From afar (gates: 100+ km) thin wisps and the veil fall below a pixel's
+		// worth: lift them so the region reads at its true size (vision 1c).
+		float a = clamp(((d * d * 2.1 + d * 0.4) * density * dt * 0.7 * (1.0 + 0.8 * far_k) * (1.0 + 1.4 * dull) + hz * density * 1.1 * (1.0 + 1.6 * far_k) / float(n)) * pocket, 0.0, 1.0);
+		d = max(d, hz * 0.6);
+		// Brightness = density, strongly (emission-like): knots and strands
+		// glow, thin parts stay dim, so the structure reads even where the
+		// veil is continuous.
+		vec3 c = tint.rgb * (mix(0.22, 0.42, lit) + mix(1.5, 2.4, lit) * d * sqrt(d) + mix(1.0, 1.9, lit) * knot) * mix(1.0, 0.75, dull);
+		// Lit gas: hot cores run toward white (emission), never dust's flat brown.
+		// Lit cores run toward pale rose (saturated, not white).
+		c += vec3(1.0, 0.82, 0.78) * lit * knot * d * 0.6;
+		// Dust: a dark body that blocks the stars, lit only on its rim toward
+		// the star (vision r6: seen from arrival, never glowing).
+		if (dull > 0.0) {
+			vec3 sd = normalize(star_obj - q);
+			float rim = smoothstep(0.45, 1.05, rq) * max(dot(normalize(q), sd) + 0.15, 0.0);
+			c = tint.rgb * (0.24 + 0.75 * d) * 0.6 + tint.rgb * 2.4 * rim * rim;
+		}
+		// Brightest cores capped inside: HUD text with dark outlines never sits on
+		// near-white (clarity).
+		// Cap by LUMINANCE, not by the brightest channel: rose cores stay
+		// bright and saturated (red may reach 1), only near-white is held back.
+		// Only while the camera is INSIDE (HUD text sits on the cloud there;
+		// NebulaFog sets inside_k): from outside the cores glow full (vision r8).
+		float lum = dot(c, vec3(0.3, 0.59, 0.11));
+		c *= mix(1.0, min(1.0, 0.7 / max(lum, 1e-3)), inside_k);
+		col += (1.0 - acc) * a * c;
+		kacc += (1.0 - acc) * a * knot;
+		acc += (1.0 - acc) * a;
+		if (acc > 0.97) break;
+	}
+	if (acc < 0.004) discard;
+	if (flicker > 0.0) {
+		float f = step(0.93, h1(floor(TIME * 7.0) + seed));
+		col += vec3(0.75, 0.85, 1.0) * f * flicker * kacc;
+	}
+	ALBEDO = col / max(acc, 1e-3);
+	ALPHA = clamp(acc, 0.0, 0.82) * fade;
+}

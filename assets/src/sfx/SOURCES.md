@@ -115,6 +115,37 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Bluezone Corporation - BATTLECRUISER - SPACESHIP | Bluezone_BC0240_spaceship_passby_017.wav |
 | GDC 2016 | Alexander Kopeikin - Sci-Fi Metal Elements HD | sci-fi metal impact, steel bulkhead hit, low 01.wav |
 | GDC 2017 | Alexander Kopeikin - Black Metal | steel frame dragged long 03.wav |
+| GDC 2018 | Gregor Quendel – Designed Fire | Designed Fire - Swooshes - Burst, evolving 34.wav |
+| GDC 2024 | Jake Fielding - Haunted Metal Vol.2 - Cinematic Creaks & Risers | DSGNRise_Cinematic Metallic Riser, Trailer, Designed Eerie Wail_JF_Haunted Metal Vol 2_02.wav |
+| GDC 2018 | Gregor Quendel – Designed Fire | Designed Fire - Winds - Binaural, swoosh, waves 02.wav |
+| GDC 2024 | Jake Fielding - Haunted Metal Vol.2 - Cinematic Creaks & Risers | DSGNRise_Cinematic Metallic Riser, Trailer, Designed Groan_JF_Haunted Metal Vol 2_08.wav |
+| GDC 2018 | Glitchedtones - Noise Elements Electrical & Interference | Electrical Interference Crackle Drone 03.wav |
+| GDC 2018 | Glitchedtones - Noise Elements Electrical & Interference | Electrical Interference Drone 03.wav |
+| GDC 2018 | Glitchedtones - Noise Elements Electrical & Interference | Electrical Interference High Frequency Crackle 04.wav |
+| GDC 2016 | Game Audio Factory - GAFSFX07 - Yellowstone Geysers | G4F SFX07-YNP-DESIGNED-Geyser Errupt Breathy.wav |
+| GDC 2017 | Mattia Cellotto - Glacier Ice | Ice,Block,Crack,Distant,Medium_03.wav |
+| GDC 2017 | Mattia Cellotto - Glacier Ice | Iceberg,Designed,Impact,Crack,Shatter,Huge_08.wav |
+| GDC 2018 | Discover Oregon - Lava from the Kilauea Volcano in Hawaii | Lava Lava Gets Close.WAV |
+| GDC 2018 | Discover Oregon - Lava from the Kilauea Volcano in Hawaii | Lava Lava Short Windy Crackles.WAV |
+| GDC 2024 | The Soundcatcher - Seismic Activities | Metal_Rails_Pack_Rumble_Rattle_Shake_Vibrate_Debris_Mkh8040_Seismic_Activities_03.Wav |
+| GDC 2018 | Gregor Quendel – Designed Fire | Designed Fire - Textures - Rumbling, glitch.wav |
+| GDC 2019 | Prismo Sound - Singing Bowls | SINGING_BOWL_Strike_Sustain_D_02.wav |
+| GDC 2015 | Julian Ray - Space - The Finest FX_Sounds of Space | SOS 085.wav |
+| GDC 2020 | On The Fly Audio - Steam Engines Real & Foley | Steamengine FREERUN coal accelerations and decelarations 02 airy thuds and aggressive pufs-OTFA.wav |
+| GDC 2015 | Soundopolis - Natures Fury_Thunder | Thunder_Crack_Fienup_016.wav |
+| GDC 2023 | InspectorJ - Essentials 01 Thunder | THUN_InsJ_Thunder_Extremely-Close_03.wav |
+| GDC 2015 | Soundopolis - Natures Fury_Thunder | Thunder_Rumble_Deep_Fienup_003.wav |
+| GDC 2015 | Soundopolis - Natures Fury_Thunder | Thunder_Rumble_Mid_Fienup_024.wav |
+| GDC 2015 | Varazuvi - Underwater Whale | Whale Call Low (echo) 9.wav |
+| GDC 2016 | Hzandbits - Howling Winds - Interior | Wind,Int,Howl,Forceful,Tonal,Vocal,Gust.wav |
+| GDC 2018 | Gregor Quendel – Designed Fire | Designed Fire - Impacts - Large, ignition 03.wav |
+| GDC 2018 | Ivo Vicic - Bora wind - European local wind | 03 Wind_grass_ strong_hurricane blast 3.wav |
+| GDC 2018 | Soundrangers – Thunder | thunder_mountainous_big_crack_02.wav |
+| GDC 2019 | InspectorJ - Piano Mallet Strikes and FX | Piano_MetalMallet_Scrape_FullString_Damp_Long_18.wav |
+| GDC 2019 | Matt Script - Squeaks & Creaks | Grinding_old_spring_breaking_alien_break_door_hinge_hits_impact_metal_creak_creaking_coil_eerie_back and forth_03.wav |
+| GDC 2023 | 344 Audio - Cymbals From Hell | Bowed Alien Metals 02.wav |
+| GDC 2016 | Hzandbits - Urban Winds | Wind,Ext,Urban,Metal,Signpost,Distinct clanking,Howling,Nervous.Mono.wav |
+| GDC 2023 | Justsoundeffects - Metal Movements | METLFric_Metal Squeal 02_JSE_MM_Stereo.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -158,3 +189,25 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | [592572](https://freesound.org/s/592572/) | magnuswaker | Flame Burst | explosion |
 | [640204](https://freesound.org/s/640204/) | 7of9Designs | Heavy Metal Thud on Ground | metal |
 | [675760](https://freesound.org/s/675760/) | craigsmith | S16-18 Tesla coil sparking and humming.wav | electric |
+| [335891](https://freesound.org/s/335891/) | Yoyodaman234 | Bamboo Creaking in Wind | wood creak |
+| [397620](https://freesound.org/s/397620/) | laft2k | Wood Creaking.wav | wood creak |
+| [234550](https://freesound.org/s/234550/) | Electroviolence | Bonfire 2 | fire |
+| [829068](https://freesound.org/s/829068/) | JSK_Productions | Afterburner (Close, Screamer, Quick Onset) | boost |
+| [413312](https://freesound.org/s/413312/) | TiesWijnen | Afterburner | boost |
+| [260555](https://freesound.org/s/260555/) | LookIMadeAThing | Basic Fire Whoosh 2 | boost |
+| [453408](https://freesound.org/s/453408/) | kyles | blowtorch light and run flame good detail on off2 | boost |
+| [613135](https://freesound.org/s/613135/) | martian | metal contraction rattle click (car engine cooling) | boost rest |
+| [104883](https://freesound.org/s/104883/) | StoneyJ | Afterburner sound (F-4 take-off) | boost |
+| [182794](https://freesound.org/s/182794/) | qubodup | Rocket Launch (public domain) | boost |
+| [791952](https://freesound.org/s/791952/) | behindthemasonjar | Pilot light on a gas stove | boost ready |
+| [260448](https://freesound.org/s/260448/) | tompallant | Kitchen hob burner gas ignition | boost ready |
+| [443833](https://freesound.org/s/443833/) | checholio | 43 Romper cuerda (rope breaking) | hook tear |
+| [185927](https://freesound.org/s/185927/) | thecityrings | Sonic snaps, wire fence | hook tear |
+| [35279](https://freesound.org/s/35279/) | StevenJMUK | CanTear1 | hook tear |
+| [322178](https://freesound.org/s/322178/) | ikbenraar | F16 fighter jet start up | cruise |
+| [185515](https://freesound.org/s/185515/) | soneproject | Air compressor valve | cruise |
+| [457294](https://freesound.org/s/457294/) | brunoboselli | Air (or steam) pressure release (raw take) | cruise, jump |
+| [26904](https://freesound.org/s/26904/) | thedapperdan | air intake | cruise |
+| [522690](https://freesound.org/s/522690/) | julianmateo_ | Electricity, Arcs, Sparks, long | jump |
+| [438494](https://freesound.org/s/438494/) | craigsmith | G32-10-Massive Electrical Discharges | jump |
+| [644035](https://freesound.org/s/644035/) | Szntndr | kontaktorok (contactors) | jump |

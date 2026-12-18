@@ -16,6 +16,11 @@ func _ready() -> void:
 	var cam := Camera3D.new()
 	cam.position = Vector3(0, 0, 95)
 	cam.fov = 50
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dist="):
+			cam.position.z = float(a.trim_prefix("--dist="))
+		elif a.begins_with("--fov="):
+			cam.fov = float(a.trim_prefix("--fov="))
 	root.add_child(cam)
 	var cols := [Color("fffbe8"), Clarity.glow(0).lightened(0.55), Clarity.glow(0), Clarity.glow(1)]
 	var weapons := ["laser_lite", "laser_l", "cannon_m", "cannon_l", "rocket_m", "rocket_l"]

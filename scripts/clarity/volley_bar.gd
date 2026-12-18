@@ -131,6 +131,9 @@ func _draw() -> void:
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
 	var head := "VOLLEY READY - CLICK TO FIRE" if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
+	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
+		head = "ALL GUNS AT THIS SEAT DESTROYED"
 	if not why.is_empty():
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
@@ -140,6 +143,9 @@ func _draw() -> void:
 		# Narrow pane: short words, same facts.
 		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace(" GUNS CAN HIT IT", " CAN HIT").replace("HOLDING FIRE", "FIRING").replace("    ", "   ")
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	# Dark plate under the title (over a white-hot star the outline alone
+	# was thin; first-timer audit).
+	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0, 0, 0, 0.55))
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
 	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
 	# Crew strip: everyone's charge, so you can fire together.
@@ -173,11 +179,11 @@ func _draw() -> void:
 	# One small line: last volley, or what's wrong.
 	var note: String = controller._fx.volley_text()
 	if Clarity.station_broken(ship, seat):
-		note = Keybinds.fmt("YOUR STATION IS BROKEN: {man} stand up, walk to it, hold {fix} to repair (or man another seat)")
+		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
 	elif note == "" and ship.offline_summary() != "":
-		note = "OFF, not enough Command Points: " + ship.offline_summary() + ("   (P: what stays on)" if seat == "helm" else "")
+		note = ship.offline_note(seat)
 	elif note == "" and seat != "helm" and not ship.helm_manned:
-		note = "PILOT SEAT EMPTY: systems switch off soon"
+		note = "%s EMPTY: systems switch off soon" % Clarity.brain_word(ship)
 	if note != "":
 		var room: float = W if W < W_MAX else W + 200.0
 		var nw := minf(_font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, room)
@@ -185,3 +191,4 @@ func _draw() -> void:
 		# Wraps to a second line instead of running into the next pane.
 		draw_multiline_string_outline(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, Color(1.0, 0.93, 0.6))
+		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74), Vector2(nw, 40)))

@@ -37,7 +37,11 @@ uniform vec4 gal0_shape = vec4(0.4, 0.0, 2.0, 1.0);
 uniform vec4 gal1_shape = vec4(0.4, 0.0, 2.0, 1.0);
 uniform vec4 gal2_shape = vec4(0.4, 0.0, 2.0, 1.0);
 uniform float planet_ring = 0.0;               // planet0 gets a ring when > 0
-uniform float accretion = 0.0;                 // black hole: sun becomes black disc + bright ring
+uniform float accretion = 0.0;
+// Graphics Medium/Low (scripts/ui/sky_baker.gd) bakes the painted sky into
+// cubemaps: 1 = everything but the stars, 2 = the star-field controls
+// (cluster, nebula cover). 0 = the live sky (High).
+uniform int bake_mode = 0;                 // black hole: sun becomes black disc + bright ring
 
 float hash13(vec3 p) {
 	p = fract(p * 0.1031);
@@ -179,7 +183,9 @@ void sky() {
 	float s = stars(d, 120.0, 0.18 + 0.25 * band + cl * 0.4) + stars(d, 260.0, 0.12 + 0.2 * band + cl * 0.5) * 0.7 + stars(d, 520.0, 0.08 + 0.3 * band + cl) * 0.45;
 	float s3 = stars(d, 45.0, 0.05);
 	vec3 tint = mix(vec3(1.0, 0.92, 0.8), vec3(0.85, 0.9, 1.0), hash13(floor(d * 120.0 + seed)));
-	col += tint * (s * 1.3 + s3 * 1.6) * (1.0 - neb * 0.5);
+	if (bake_mode == 0) {
+		col += tint * (s * 1.3 + s3 * 1.6) * (1.0 - neb * 0.5);
+	}
 
 	// planets in front of stars
 	float cover = 0.0;
@@ -212,5 +218,5 @@ void sky() {
 		col += sun_color * exp(-a / (sun_size * 3.0)) * 0.6 * sun_glow;
 		col += sun_color * exp(-a / 0.35) * 0.08 * sun_glow;
 	}
-	COLOR = col;
+	COLOR = bake_mode == 2 ? vec3(cl, neb, 0.0) : col;
 }
