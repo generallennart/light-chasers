@@ -359,7 +359,12 @@ func _ready() -> void:
 	# time anyone opens the builder.
 	var args := Array(OS.get_cmdline_user_args())
 	var dev: bool = args.any(func(x): return x.begins_with("--shot=") or x == "--builder-selftest")
-	if args.has("--builder-guide") or args.has("--builder-guide-autoplay") or Net.settings.get("builder_guide", false) or (not dev and not Net.settings.has("builder_design") and not BuildGuide.seen()):
+	if args.has("--builder-fix") or args.has("--builder-fix-autoplay") or Net.settings.get("builder_lesson", "") == "fix":
+		Net.settings.erase("builder_lesson")
+		_start_guide.call_deferred("fix")
+		if args.has("--builder-fix-autoplay"):
+			(func(): await get_tree().create_timer(1.0).timeout; _guide.run_autoplay()).call_deferred()
+	elif args.has("--builder-guide") or args.has("--builder-guide-autoplay") or Net.settings.get("builder_guide", false) or (not dev and not Net.settings.has("builder_design") and not BuildGuide.seen()):
 		Net.settings.erase("builder_guide")
 		_start_guide.call_deferred()
 		if args.has("--builder-guide-autoplay"):
@@ -3559,6 +3564,7 @@ func _open_glance() -> void:
 		return
 	_glance = BuildGlance.open(self)
 	_glance.play_school.connect(func(): _start_guide())
+	_glance.play_fix.connect(func(): _start_guide("fix"))
 
 
 ## FTL-like system list (G 2026-12-18): one chip per kind of system on the
@@ -4575,6 +4581,8 @@ func _badge(c: Vector2, stop: bool, num: int, r: float) -> void:
 func _draw_issues() -> void:
 	var font := ThemeDB.fallback_font
 	var cs := _ed_cs
+	var tags := []                    # drawn after every badge (below)
+	var blocks: Array[Rect2] = []     # badges and tags already on the grid
 	for i in _issues.size():
 		var it: Dictionary = _issues[i]
 		var on: Array = it.cells.filter(func(q): return q is Vector3i and q.y == layer)
@@ -4645,10 +4653,33 @@ func _draw_issues() -> void:
 			_badge(bc, stop, i + 1, br)
 			if cs >= 12.0 and not labelled:
 				labelled = true
-				var fs := 12
-				var tp := bc + Vector2(br + 4, fs * 0.38)
-				_ed.draw_string_outline(font, tp, it.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
-				_ed.draw_string(font, tp, it.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.25))
+				tags.append({"tp": bc + Vector2(br + 4, 12 * 0.38), "tag": it.tag, "col": col.lightened(0.25)})
+			blocks.append(Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0))
+	# Tags last, so no badge covers one and none prints over another.
+	# Mirror twins share a tag: the badge number is enough for the second.
+	# Pass 1 places every tag that fits where it is; pass 2 moves the rest one
+	# line down, unless the same tag already shows.
+	var fs := 12
+	var drawn := {}
+	var later := []
+	for pass_n in 2:
+		for tg in (tags if pass_n == 0 else later):
+			var tp: Vector2 = tg.tp
+			var tw := font.get_string_size(tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var tr := Rect2(tp - Vector2(0, fs), Vector2(tw, fs + 3))
+			if pass_n == 1:
+				if drawn.has(tg.tag):
+					continue
+				tr.position.y += fs + 4
+				tp.y += fs + 4
+			if blocks.any(func(o): return o.intersects(tr)):
+				if pass_n == 0:
+					later.append(tg)
+				continue
+			blocks.append(tr)
+			drawn[tg.tag] = true
+			_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
+			_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
 
 
 ## First steps: a small card over the grid that says what to do first,
@@ -4865,11 +4896,12 @@ func _hover_y() -> float:
 	return maxf(_guide.card_bottom() if _guide else 0.0, _first_steps_bottom)
 
 
-func _start_guide() -> void:
+func _start_guide(lesson := "school") -> void:
 	if _guide == null:
 		_guide = load("res://scripts/builder/build_guide.gd").new()
 		_guide.b = self
 		_ui.add_child(_guide)
+	_guide.lesson = lesson
 	_guide.begin()
 
 

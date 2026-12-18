@@ -9,6 +9,7 @@ extends Control
 
 signal closed
 signal play_school   # "Play Build School" pressed (the builder starts the guide)
+signal play_fix      # "Fix this ship" pressed (the builder starts that lesson)
 
 const PICS := "res://assets/guides/building/%d.png"
 const CARDS := [
@@ -81,6 +82,11 @@ func _ready() -> void:
 		school.add_theme_font_size_override("font_size", 15)
 		school.pressed.connect(func(): play_school.emit(); _close())
 		foot.add_child(school)
+		var fix := Button.new()
+		fix.text = "Play Fix this ship  (guided, 3 min)"
+		fix.add_theme_font_size_override("font_size", 15)
+		fix.pressed.connect(func(): play_fix.emit(); _close())
+		foot.add_child(fix)
 	var back := Button.new()
 	back.text = "Back  (Esc)"
 	back.add_theme_font_size_override("font_size", 15)
