@@ -341,15 +341,26 @@ static var under_globe := 352.0
 static var under_globe_next := 352.0
 static var under_globe_x := 20.0
 
+## Dev (--team-shift=N): draw team t in team t+N's colours, to stage
+## red-vs-yellow or yellow-vs-grey stills in a two-team skirmish.
+static var dev_team_shift := -1
+static func _shift() -> int:
+	if dev_team_shift < 0:
+		dev_team_shift = 0
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--team-shift="):
+				dev_team_shift = int(a.trim_prefix("--team-shift="))
+	return dev_team_shift
+
 static func hull(team: int) -> Color:
 	if team >= 4:
 		return NPC_HULL
-	return TEAM_HULL[posmod(team, 4)] if team >= 0 else Color("6b7280")
+	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
 	if team >= 4:
 		return NPC_GLOW
-	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
+	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
