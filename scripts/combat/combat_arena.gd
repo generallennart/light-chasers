@@ -1837,7 +1837,10 @@ func _update_avatars() -> void:
 		if fixing:
 			# Only when there is really something to fix where we stand.
 			var tl := Interior.tile_of(target)
-			fixing = s.fires.has(tl) or s.breaches.has(tl) or Interior.work_target(s, target, s.team == c.team) >= 0
+			# (A fire or breach on the next tile counts once it is in reach:
+			# the R job the HUD names is the one the body shows.)
+			var ov_kind: String = str(controller._crew_overlay.action.get("kind", "")) if controller._crew_overlay else ""
+			fixing = s.fires.has(tl) or s.breaches.has(tl) or Interior.work_target(s, target, s.team == c.team) >= 0 or ov_kind in ["fire", "breach", "repair"]
 		# Footsteps: one take per ~0.75 m walked; the repair tool loops while R works.
 		var walked: float = a.get_meta("walked", 0.0) + step
 		if walked > 0.75:
@@ -1880,10 +1883,6 @@ func _update_avatars() -> void:
 		var act: Dictionary = controller._crew_overlay.action if local and controller and controller._crew_overlay else avatar_job(peer)
 		if not local and not act.is_empty():
 			fixing = act.get("kind", "") in ["repair", "fire", "breach"]
-		if local and _dev_work != "":
-			# Dev (rooms-alive review): --shot-work=repair|breach|fire holds R.
-			fixing = true
-			act = {"kind": _dev_work, "label": ""}
 		var plugging: bool = held == "cell" and str(act.get("label", "")).begins_with("CHARGING")
 		var show := held
 		if show == "" and fixing:
@@ -4392,16 +4391,27 @@ func _take_screenshots(prefix: String) -> void:
 						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
 						sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
 						if _dev_work == "breach" and controller:
-							# Dev (review): stand beside the breach, facing it.
-							var bt: Vector3i = sh.breaches.keys()[0]
-							for d14 in Interior.FLAT:
-								if Interior.walkable(sh, bt + d14) and not sh.fires.has(bt + d14):
-									var at14 := Interior.tile_center(bt + d14)
-									var to14 := Interior.tile_center(bt) - at14
+							# Dev (review): one breach in the pilot room, you beside it
+							# in the same room, facing it, really holding R (no fire,
+							# so the prompt can only name the breach).
+							sh.fires = {}
+							var done14 := false
+							for b14 in [st + Vector3i(0, 0, 1), st + Vector3i(-1, 0, 1), st + Vector3i(1, 0, 1), st + Vector3i(0, 0, 2), st + Vector3i(-1, 0, 0), st + Vector3i(1, 0, 0)]:
+								if done14 or not Interior.walkable(sh, b14):
+									continue
+								for d14 in Interior.FLAT:
+									var n14: Vector3i = b14 + d14
+									if n14 == st or not Interior.walkable(sh, n14) or not Interior.edge_open(sh, n14, b14):
+										continue
+									sh.breaches = {b14: 0.15}
+									var to14 := Interior.tile_center(b14) - Interior.tile_center(n14)
+									var at14 := Interior.tile_center(n14) + to14 * 0.4   # at the hole's edge, in reach
 									get_tree().create_timer(1.0).timeout.connect(func():
 										_put_on_foot(me, sh.ship_id, at14)
 										controller.teleport(at14)
-										controller._face_yaw = atan2(-to14.x, -to14.z))
+										controller._face_yaw = atan2(-to14.x, -to14.z)
+										controller.bot_keys[Keybinds.key("fix")] = true)   # really hold R
+									done14 = true
 									break
 					for a10 in OS.get_cmdline_user_args():
 						if a10.begins_with("--stand-room="):
@@ -4455,6 +4465,8 @@ func _take_screenshots(prefix: String) -> void:
 										controller.teleport(at6)
 										var to6 := Interior.tile_center(sh.cells_of(k6)[0]) - at6
 										controller._face_yaw = atan2(-to6.x, -to6.z)
+										if _dev_work == "repair":
+											controller.bot_keys[Keybinds.key("fix")] = true   # really hold R
 										avatar_pos[me] = [sh.ship_id, at6, 0.0, ""]
 									break
 					# --shot-ladder: stand at the foot of a ladder whose deck also has
