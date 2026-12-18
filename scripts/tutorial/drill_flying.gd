@@ -1,0 +1,150 @@
+extends "res://scripts/tutorial/act_fight.gd"
+## TRAINING: FLYING AND FIGHTING (G 2026-12-18, aspect list with vision).
+## You start seated in your Gleaner (Flight School's acts set it up silently,
+## laser built). Speed up, steer with the stick, stop, climb, then a practice
+## drone: lock on, circle it, boost, break it. About three minutes.
+##
+## The drone is a pirate (team 8) so the game treats it as a real foe (lock,
+## boost, aim help), but it has no guns and no thrusters: it can't hurt you.
+
+const DRONE := {
+	"name": "Practice drone", "category": "Pirates", "size": "S",
+	"note": "Training: a target with no guns and no engines.",
+	"layers": {0: [
+		"h H h ",
+		"h * h ",
+	]},
+}
+
+var _y0 := 0.0
+var _turn_to := Vector3.ZERO
+
+
+func setup_host() -> void:
+	pass
+
+
+func skip_to_here() -> void:
+	pass
+
+
+func before_simulate(s: Node) -> void:
+	if s != my_ship() or tut.free_play:
+		return
+	# Nothing of yours breaks or runs dry while you practise.
+	for i in s.types.size():
+		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * FLOOR:
+			s.set_module_hp.rpc(i, s.max_hp[i] * FLOOR)
+
+
+func _speed() -> float:
+	var s := my_ship()
+	return s.velocity.length() if s else 0.0
+
+
+func _top() -> float:
+	var s := my_ship()
+	var t: float = float(s.get("normal_top")) if s and s.get("normal_top") != null else 0.0
+	return t if t > 1.0 else 30.0
+
+
+func _nose_to(p: Variant) -> float:
+	var s := my_ship()
+	if s == null or p == null:
+		return PI
+	return (-s.global_basis.z).angle_to((p as Vector3) - s.global_position)
+
+
+## A point to turn to: `angle` off your nose, level, 500 m out.
+func _set_turn(angle: float) -> void:
+	_turn_to = _ahead(500.0, angle)
+
+
+## A point to turn to, 500 m out, `angle` off the direction AWAY from the
+## star (never toward it; the drill stays in calm space).
+func _set_turn_out(angle: float) -> void:
+	var s := my_ship()
+	var star: Vector3 = tut.world(Vector3.ZERO)
+	var out: Vector3 = s.global_position - star
+	out.y = 0.0
+	out = out.normalized().rotated(Vector3.UP, angle)
+	_turn_to = s.global_position + out * 500.0
+
+
+func _spawn_drone() -> void:
+	var p := _clear_spot(260.0, 0.0)
+	var d := _spawn_pirate("drone", DRONE, p, _face_me(p), 0.5)
+	if d:
+		d.set_meta("tutorial_safe", true)   # whole until you've circled it
+
+
+func _open_drone() -> void:
+	var d := ship_of("drone")
+	if d:
+		d.remove_meta("tutorial_safe")
+		for i in d.types.size():
+			d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.25))
+	_aim_at_part("drone", "reactor")
+
+
+func _boosting() -> bool:
+	var s := my_ship()
+	return s != null and bool(s.get("boosting"))
+
+
+func steps() -> Array:
+	return [
+		{"id": "intro", "card": true, "title": "FLYING AND FIGHTING",
+			"text": "Three minutes in your own cockpit: speed, steering, stopping, then a practice drone to lock on to, circle and break. Nothing here can hurt you."},
+		{"id": "speed", "text": "Hold {W} to speed up.",
+			"check": func(): return _speed() > _top() * 0.6,
+			"progress": func(): return _speed() / (_top() * 0.6),
+			"hint": "W pushes you forward, S slows you down. Ships keep drifting when you let go.",
+			"solve": func(): key(KEY_W, true); await until(func(): return _speed() > _top() * 0.6, 20.0)},
+		{"id": "stop", "text": "Let go of {W} and hold {S} until you stop.",
+			"check": func(): return _speed() < 3.0,
+			"progress": func(): return clampf(1.0 - _speed() / _top(), 0.0, 1.0),
+			"hint": "In space nothing slows you for you: S brakes.",
+			"solve": func(): key(KEY_W, false); key(KEY_S, true); await until(func(): return _speed() < 2.0, 25.0); key(KEY_S, false)},
+		{"id": "turn", "text": "Drag the {MOUSE} to turn: point your nose at the marker.",
+			"enter": func(): _set_turn_out(1.0),
+			"check": func(): return _nose_to(_turn_to) < 0.15,
+			"marker": func(): return _turn_to, "label": "TURN HERE",
+			"hint": "Move the mouse the way you want to turn and hold it there. Bring it back to the middle to stop turning.",
+			"solve": func(): await until(func(): aim_step(_turn_to); return _nose_to(_turn_to) < 0.1, 20.0)},
+		{"id": "turn2", "text": "Now the other way: nose on the new marker.",
+			"enter": func(): _set_turn_out(-1.0),
+			"check": func(): return _nose_to(_turn_to) < 0.15,
+			"marker": func(): return _turn_to, "label": "TURN HERE",
+			"hint": "The further you drag, the harder you turn. The pull eases off by itself.",
+			"solve": func(): await until(func(): aim_step(_turn_to); return _nose_to(_turn_to) < 0.1, 20.0)},
+		{"id": "climb", "text": "{Q} climbs, {E} sinks. Climb 20 m.",
+			"enter": func(): _y0 = my_ship().global_position.y,
+			"check": func(): return my_ship().global_position.y - _y0 > 20.0,
+			"progress": func(): return (my_ship().global_position.y - _y0) / 20.0,
+			"solve": func(): key(KEY_Q, true); await until(func(): return my_ship().global_position.y - _y0 > 20.0, 30.0); key(KEY_Q, false)},
+		{"id": "lock", "text": "A practice drone. {RMB} locks on to it: your nose then stays on it.",
+			"enter": _spawn_drone,
+			"check": func(): return _locked_on("drone"),
+			"marker": func(): return _mark("drone"), "label": "DRONE",
+			"hint": "Point roughly at it with the mouse and right-click. Right-click again lets go.",
+			"solve": func(): await _lock_solve("drone"), "limit": 40.0},
+		{"id": "circle", "text": "Locked on, {A} and {D} fly you round it. Circle round to its side.",
+			"check": func(): return _off_nose("drone") > 95.0,
+			"progress": func(): return _off_nose("drone") / 95.0,
+			"marker": func(): return _mark("drone"), "label": "DRONE",
+			"hint": "Hold A or D. Shields and guns often face one way: their back is the weak side.",
+			"solve": func(): key(KEY_D, true); await until(func(): return _off_nose("drone") > 100.0, 40.0); key(KEY_D, false),
+			"limit": 50.0},
+		{"id": "boost", "text": "In a fight {CRUISE} boosts: hold it for a burst of speed.",
+			"check": _boosting,
+			"hint": "Boost dodges and closes in fast, but burns thruster power. Outside a fight the same key cruises.",
+			"solve": func(): key(Keybinds.key("cruise"), true); await until(_boosting, 8.0); await wait(1.0); key(Keybinds.key("cruise"), false)},
+		{"id": "fire", "text": "Hold {LMB} to fire. Break the drone.",
+			"enter": _open_drone,
+			"check": func(): return _dead("drone"),
+			"progress": func(): return 1.0 - _health("drone"),
+			"marker": func(): return _part_mark("drone"), "label": "DRONE",
+			"hint": "Your guns fire where your nose points. The ring shows when the next volley is ready.",
+			"solve": func(): await _hold_fire_until(func(): return _dead("drone"), 50.0), "limit": 60.0},
+	]

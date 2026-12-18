@@ -23,6 +23,19 @@ const ACTS := [
 	{"id": "build", "title": "A GUN", "script": "res://scripts/tutorial/act_build.gd"},
 	{"id": "fight", "title": "PIRATES", "script": "res://scripts/tutorial/act_fight.gd"},
 ]
+## TRAINING (G 2026-12-18: "extra tutorials specifically catered to certain
+## aspects of the game which people can then play"): one short drill per
+## aspect. A course runs Flight School's acts silently up to `prefix` (their
+## skip_to_here sets the world up: your Gleaner, seated, laser built), then
+## its own drill acts. Net.settings.tutorial = 1 + course index (0 = Flight
+## School). Aspects agreed with vision 2026-12-18.
+const COURSES := [
+	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
+		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire and boost.",
+		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL (cruise and jumps) or GUNNERY.",
+		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}]},
+]
+
 ## Kept for the menu card (one entry: the scenario).
 const CHAPTERS := [{"id": "school", "title": "FLIGHT SCHOOL", "script": "res://scripts/tutorial/tutorial.gd",
 	"blurb": "Fix your ship, do a job, trade, build a gun, beat a pirate. Then keep playing."}]
@@ -31,6 +44,10 @@ const STUCK_HINT := 12.0     # seconds before the hint grows
 const DONE_PAUSE := 0.9      # the green tick stays this long
 
 var arena: Node
+## The acts this run plays: Flight School's, or a training course's
+## (prefix acts skipped silently, then the drill).
+var acts: Array = ACTS
+var course: Dictionary = {}
 var act := -1
 var lesson: Node
 var lessons: Array = []
@@ -83,6 +100,11 @@ static func next_chapter() -> int:
 
 ## Before the world is built: an offline galaxy match shaped for the lesson.
 func configure(settings: Dictionary) -> void:
+	var c := int(settings.get("tutorial", 0)) - 1
+	if c >= 0 and c < COURSES.size():
+		course = COURSES[c]
+		acts = ACTS.slice(0, int(course.prefix)) + (course.acts as Array)
+		_start_act = int(course.prefix)
 	for a in OS.get_cmdline_user_args():
 		if a == "--tutorial-autoplay":
 			autoplay = true
@@ -93,7 +115,7 @@ func configure(settings: Dictionary) -> void:
 		elif a.begins_with("--tutorial-stop="):
 			_stop_act = int(a.trim_prefix("--tutorial-stop="))
 		elif a.begins_with("--tutorial-act="):
-			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, ACTS.size() - 1)
+			_start_act = clampi(int(a.trim_prefix("--tutorial-act=")), 0, acts.size() - 1)
 	settings.mode = "galaxy"
 	settings.teams = 2
 	settings.systems = 3
@@ -176,7 +198,7 @@ func world(local: Vector3) -> Vector3:
 
 ## After the match spawned its fleets: the acts set up their ships.
 func setup_host() -> void:
-	for a in ACTS:
+	for a in acts:
 		var l: Node = load(a.script).new()
 		l.name = "Act_" + a.id
 		l.arena = arena
@@ -214,7 +236,7 @@ func _begin() -> void:
 
 func _next_act(i: int) -> void:
 	act = i
-	if act >= ACTS.size() or act >= _stop_act:
+	if act >= acts.size() or act >= _stop_act:
 		_finish()
 		return
 	lesson = lessons[act]
@@ -223,7 +245,7 @@ func _next_act(i: int) -> void:
 	lesson.set_meta("set_up", true)
 	steps = lesson.steps()
 	step_i = -1
-	hud.set_chapter(act, ACTS[act].title, steps.size())
+	hud.set_chapter(act, acts[act].title, steps.size())
 	_next()
 
 
@@ -284,7 +306,7 @@ func skip_step() -> void:
 
 
 func restart_chapter() -> void:
-	Net.settings.tutorial = 0
+	Net.settings.tutorial = 0 if course.is_empty() else 1 + COURSES.find(course)
 	get_tree().reload_current_scene()
 
 
@@ -340,9 +362,12 @@ func _process(delta: float) -> void:
 
 func _finish() -> void:
 	free_play = true
-	mark_done("school")
+	mark_done(str(course.get("id", "school")))
 	var total := Time.get_ticks_msec() / 1000.0 - _t0
-	hud.show_free_play()
+	if course.is_empty():
+		hud.show_free_play()
+	else:
+		hud.show_drill_done(course)
 	print("[tutorial] done in %.0f s: %s" % [total, JSON.stringify(_log)])
 
 
@@ -370,13 +395,13 @@ func _autoplay() -> void:
 			await get_tree().process_frame
 			t += get_process_delta_time()
 		if act == a and step_i == i and not free_play:
-			fails.append("%s/%s" % [ACTS[a].id, st.get("id", "?")])
-			print("[tutorial] FAIL %s %s" % [ACTS[a].id, st.get("id", "?")])
+			fails.append("%s/%s" % [acts[a].id, st.get("id", "?")])
+			print("[tutorial] FAIL %s %s" % [acts[a].id, st.get("id", "?")])
 			await _shot("%d_%02d_FAIL" % [a, i])
 			skip_step()
 			await get_tree().create_timer(DONE_PAUSE + 0.3).timeout
 		else:
-			print("[tutorial] ok %s %s (%.1f s after solve)" % [ACTS[a].id, st.get("id", "?"), t])
+			print("[tutorial] ok %s %s (%.1f s after solve)" % [acts[a].id, st.get("id", "?"), t])
 	await get_tree().create_timer(1.0).timeout
 	await _shot("9_free_play")
 	print("[tutorial] AUTOPLAY %s in %.0f s: %s" % ["PASS" if fails.is_empty() else "FAIL",

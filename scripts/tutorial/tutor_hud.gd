@@ -30,6 +30,8 @@ var _done_panel: PanelContainer
 var _done_title: Label
 var _done_text: Label
 var _done_next: Button
+var _done_builder: Button
+var _done_again: Button
 var _marker: Control
 var _toast: Label
 
@@ -195,14 +197,16 @@ func _build_done() -> void:
 	_done_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_done_text)
 	_done_next = _menu_button(v, "Keep playing", func(): tut.keep_playing())
-	_menu_button(v, "Build your own ship", func(): tut.to_builder())
+	_done_builder = _menu_button(v, "Build your own ship", func(): tut.to_builder())
+	_done_again = _menu_button(v, "Play this drill again", func(): tut.restart_chapter())
+	_done_again.visible = false
 	_menu_button(v, "Back to the menu", func(): tut.to_menu())
 
 
 # --- Called by the director -------------------------------------------------------------
 
 func set_chapter(i: int, title: String, steps: int) -> void:
-	_header.text = "FLIGHT SCHOOL  ·  %s" % title
+	_header.text = ("TRAINING  ·  %s" if not tut.course.is_empty() else "FLIGHT SCHOOL  ·  %s") % title
 	_steps = maxi(1, steps)
 
 
@@ -259,6 +263,21 @@ func show_free_play() -> void:
 	_done_panel.visible = true
 	_done_title.text = "You're ready"
 	_done_text.text = "This is a real match now: your team's Outpost, the Exchange, rocks to mine and pirates out there. The other team starts on the far side of the galaxy. To reach other systems, fly to a jump gate and press %s: the line under your ship always says what %s does right now. Keep playing, build your own ship (a 3-minute guided build), or leave." % [Keybinds.label("jump"), Keybinds.label("jump")]
+	_done_next.grab_focus.call_deferred()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## A training drill is done: say what you can do now, then replay, keep
+## flying or back to the menu.
+func show_drill_done(c: Dictionary) -> void:
+	_card.visible = false
+	_why.visible = false
+	_where = null
+	_done_panel.visible = true
+	_done_title.text = "Drill done: %s" % str(c.get("title", "")).capitalize()
+	_done_text.text = _plain(str(c.get("done", "Well flown. Play it again any time from TRAINING in the menu.")))
+	_done_builder.visible = false
+	_done_again.visible = true
 	_done_next.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 

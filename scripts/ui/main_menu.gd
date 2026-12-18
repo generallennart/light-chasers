@@ -429,6 +429,61 @@ func _tutorial_card(box: Container) -> void:
 	go.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
 	if fresh:
 		go.grab_focus.call_deferred()
+	# TRAINING (G 2026-12-18): one short drill per aspect of the game.
+	var tr := _big_button(row, "TRAINING", Color("8ccbff"), 24)
+	tr.name = "Training"
+	tr.custom_minimum_size = Vector2(200, 84)
+	tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tr.tooltip_text = "Short drills, one per part of the game: flying, travel, guns, crew work and more."
+	tr.pressed.connect(_open_training)
+
+
+## The TRAINING list: one row per drill (scripts/tutorial/tutorial.gd
+## COURSES), with what it teaches and whether you've done it.
+func _open_training() -> void:
+	var Tut = load("res://scripts/tutorial/tutorial.gd")
+	var done: Array = Tut.done_chapters()
+	var pp := PopupPanel.new()
+	pp.name = "TrainingList"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("0d1322")
+	sb.border_color = Color("8ccbff")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(18)
+	pp.add_theme_stylebox_override("panel", sb)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	pp.add_child(v)
+	var head := Label.new()
+	head.text = "TRAINING  ·  one short drill per part of the game"
+	head.add_theme_font_size_override("font_size", 24)
+	v.add_child(head)
+	var courses: Array = Tut.COURSES
+	for k in courses.size():
+		var c: Dictionary = courses[k]
+		var r := HBoxContainer.new()
+		r.add_theme_constant_override("separation", 14)
+		v.add_child(r)
+		var tx := VBoxContainer.new()
+		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r.add_child(tx)
+		var t := Label.new()
+		t.text = str(c.title) + ("   ✓ done" if done.has(c.id) else "")
+		t.add_theme_font_size_override("font_size", 20)
+		tx.add_child(t)
+		_card_text(tx, str(c.blurb))
+		var b := _big_button(r, "START", Color("8ccbff"), 20)
+		b.custom_minimum_size = Vector2(140, 56)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var idx := k
+		b.pressed.connect(func():
+			pp.hide()
+			_start_tutorial(1 + idx))
+		if k == 0:
+			b.grab_focus.call_deferred()
+	add_child(pp)
+	pp.popup_centered(Vector2i(820, 0))
 
 
 func _start_tutorial(chapter: int) -> void:
