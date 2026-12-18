@@ -4761,6 +4761,22 @@ func _take_screenshots(prefix: String) -> void:
 							if k % 11 == 3 and ds.has_method("part_gone"):
 								ds.ghost[k] = 1   # destroyed: a hole (weapons' impact branch)
 								ds._mark_lost(k)
+				# --shot-lost=FAMILY: every part of that family on your ship is
+				# lost (a hole); --shot-empty=FAMILY: their stores are empty
+				# (HUD stills of the LOST and NO MISSILES words).
+				for larg in OS.get_cmdline_user_args():
+					if larg.begins_with("--shot-lost=") or larg.begins_with("--shot-empty="):
+						var lme = ships[crew[me].ship]
+						for k in lme.types.size():
+							if Defs.family(lme.types[k]) != larg.get_slice("=", 1):
+								continue
+							if larg.begins_with("--shot-empty="):
+								if k < lme.store.size():
+									lme.store[k] = 0.0
+							else:
+								lme.set_module_hp(k, 0.0)
+								lme.ghost[k] = 1
+								lme._mark_lost(k)
 				if "--shot-scan" in OS.get_cmdline_user_args():
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]
