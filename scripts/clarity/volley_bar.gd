@@ -181,9 +181,19 @@ func _draw() -> void:
 		note = ship.offline_note(seat)
 	elif note == "" and seat != "helm" and not ship.helm_manned:
 		note = "%s EMPTY: systems switch off soon" % Clarity.brain_word(ship)
+	if note.begins_with("OFF:") and note.contains(" need"):
+		# Clean two lines: what is off, then the cure and the key.
+		var cut := note.find(" need")
+		var what := note.substr(0, cut)
+		if _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > (W if W < W_MAX else W + 200.0):
+			what = "OFF: %d systems" % (what.count(",") + 1)
+		note = what + "\n" + note.substr(cut + 1).replace("   (P: what stays on)", "  ·  P: choose what stays on")
 	if note != "":
 		var room: float = W if W < W_MAX else W + 200.0
-		var nw := minf(_font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, room)
+		var nw := 0.0
+		for ln in note.split("\n"):
+			nw = maxf(nw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
+		nw = minf(nw, room)
 		var nx := (W - nw) / 2.0
 		# Wraps to a second line instead of running into the next pane.
 		draw_multiline_string_outline(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))

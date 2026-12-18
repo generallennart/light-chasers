@@ -390,7 +390,7 @@ func _draw_deck_marks() -> void:
 		draw_arc(p, rr, 0, TAU, 20, Color.WHITE, 2.0)
 	var f := ThemeDB.fallback_font
 	var w := "YOU" if here else ("YOU (above)" if m > vd else "YOU (below)")
-	var tp := p + Vector2(rr + 4.0, 4.0)
+	var tp := p + Vector2(maxf(rr, _cell * 0.5 + 5.0) + 9.0, 4.0)   # clear of the position ring and the pointing ring
 	draw_rect(Rect2(tp + Vector2(-2, -10), Vector2(f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 4.0, 13.0)), Color(0, 0, 0, 0.85))
 	draw_string_outline(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.95))
 	draw_string(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)

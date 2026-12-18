@@ -705,7 +705,7 @@ func _draw() -> void:
 			_txt(Vector2(PAD, sys_y - 4.0), _ship.design.name.to_upper(), 10, Color(1, 1, 1, 0.8))
 		if _ship.oxygen < 99.5 and not foreign:
 			# Air for the whole ship, said once, on the systems line.
-			var a := "AIR %d%%" % roundi(_ship.oxygen)
+			var a := "SHIP AIR %d%%" % roundi(_ship.oxygen)
 			var ac := WARN if _ship.oxygen < 50.0 else Color(1, 1, 1, 0.8)
 			var aw := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 			_txt(Vector2(_base.x - PAD - aw, sys_y - 4.0), a, 10, ac)
@@ -799,25 +799,26 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	var ir := Rect2(r.position + Vector2(4.0, 4.0), Vector2(22, 22))
-	_icon(g.icon, ir, col)
-	var all_off: bool = g.off > 0 and g.off == n - g.broken - g.gone
-	if all_off:
-		# Switched off: hatched, like the ship card.
-		for o in [5.0, 11.0, 17.0]:
-			draw_line(ir.position + Vector2(o - 5.0, 22.0), ir.position + Vector2(o + 5.0, 0.0), Color(0.8, 0.82, 0.88, 0.85), 1.5)
-	if dead:
-		draw_line(ir.position + Vector2(2, 2), ir.end - Vector2(2, 2), Color.WHITE, 2.0)
-		draw_line(Vector2(ir.position.x + 2, ir.end.y - 2), Vector2(ir.end.x - 2, ir.position.y + 2), Color.WHITE, 2.0)
-	# Right end: the trouble badge (flame, crack, wrench), and who mans it.
-	var right := r.end.x - 4.0
 	var badge := _badge(g)
+	var all_off: bool = g.off > 0 and g.off == n - g.broken - g.gone
+	var right := r.end.x - 4.0
 	var f := ThemeDB.fallback_font
 	if badge != "":
-		# On the icon's corner: flame, crack or wrench on a dark disc.
-		var bc := Vector2(ir.position.x + 5.0, ir.end.y - 3.0)
-		draw_circle(bc, 8.0 + pulse, Color(0, 0, 0, 0.95))
-		draw_arc(bc, 8.0 + pulse, 0, TAU, 18, WARN if st != 4 else BAD.lightened(0.25), 1.5)
-		_icon(badge, Rect2(bc - Vector2(6.5, 6.5), Vector2(13, 13)), Color.WHITE)
+		# While trouble lasts its mark takes the icon's place: flame, crack
+		# or wrench on a dark disc (the name beside it says which system).
+		var bc := ir.get_center()
+		draw_circle(bc, 10.5 + pulse * 0.8, Color(0, 0, 0, 0.95))
+		draw_arc(bc, 10.5 + pulse * 0.8, 0, TAU, 20, WARN if st != 4 else BAD.lightened(0.25), 1.5)
+		_icon(badge, Rect2(bc - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
+	else:
+		_icon(g.icon, ir, col)
+		if all_off:
+			# Switched off: hatched, like the ship card.
+			for o in [5.0, 11.0, 17.0]:
+				draw_line(ir.position + Vector2(o - 5.0, 22.0), ir.position + Vector2(o + 5.0, 0.0), Color(0.8, 0.82, 0.88, 0.85), 1.5)
+		if dead:
+			draw_line(ir.position + Vector2(2, 2), ir.end - Vector2(2, 2), Color.WHITE, 2.0)
+			draw_line(Vector2(ir.position.x + 2, ir.end.y - 2), Vector2(ir.end.x - 2, ir.position.y + 2), Color.WHITE, 2.0)
 	var tag := _row_tag(g)
 	var none := tag == "NO ONE"
 	var line2_right := r.end.x - 5.0
@@ -845,12 +846,12 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
 	elif n > 0 and n <= 4:
 		for k in n:
-			var pr := Rect2(hx, py + 1.0, 8.0, 6.0)
+			var pr := Rect2(hx, py, 9.0, 8.0)   # a block, like the supply blocks
 			draw_rect(pr, Color(0, 0, 0, 0.9))
 			draw_rect(pr, _ramp(g.pips[k]))
-			hx += 10.0
+			hx += 11.0
 	elif n > 4:
-		var br := Rect2(hx, py + 1.0, 30.0, 6.0)
+		var br := Rect2(hx, py, 30.0, 8.0)
 		draw_rect(br, Color(0, 0, 0, 0.9))
 		draw_rect(br, _ramp(live))
 		draw_rect(br, Color(1, 1, 1, 0.5), false, 1.0)
@@ -892,14 +893,11 @@ func _draw_supply(r: Rect2, g: Dictionary, pulse: float) -> void:
 				x += bw + 1.0
 			x += 3.0
 	else:
-		var f := ThemeDB.fallback_font
-		var num := "%d/%d" % [left, total]
-		var nw := f.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-		var br := Rect2(x0, r.position.y + 1.0, avail - nw - 5.0, r.size.y - 2.0)
+		# Too many shots for blocks: one gauge (the plate has the number).
+		var br := Rect2(x0, r.position.y + 1.0, minf(avail, 60.0), r.size.y - 2.0)
 		draw_rect(br, Color(0.12, 0.14, 0.2))
 		draw_rect(Rect2(br.position, Vector2(br.size.x * float(left) / maxf(total, 1.0), br.size.y)), col)
 		draw_rect(br, Color(col, 0.5), false, 1.0)
-		_txt(Vector2(br.end.x + 5.0, r.end.y - 1.0), num, 9, Color(1, 1, 1, 0.85))
 		x = br.end.x
 	if g.low > 0:
 		draw_rect(Rect2(x0 - 2.0, r.position.y - 1.0, x - x0 + 2.0, r.size.y + 2.0), Color(1, 1, 1, 0.4 + 0.6 * pulse), false, 1.5)
