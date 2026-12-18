@@ -63,8 +63,10 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Maps: names in capitals (`HEAT`, `METEOR FIELD`, `DUST CLOUD`, `PIRATE NEST`, `MERCHANT`), your place marked with the YOU ring and chip, tooltip `Name · Type` then `HOSTILITY 2 · AVERAGE  tl;dr`
 
 ## Ship bar (ship_bar, bottom left, only the ship you are aboard)
-- Headers: `CREW ABOARD`, then the ship's name (`ENEMY SHIP  NAME` when boarding). Air once, on the systems line: `AIR 43%`.
-- Crew chip: name, then `ROOM` or `ROOM · job`. Tags: `YOU`, initials, `BOARDER` (dashed frame).
-- System row: `NAME`, a pip per part; trouble in front of the name: `FIRE: CARGO`, `OFF: GUN 4`. Station tags: `YOU`, initials, `BOT`, `EMPTY`.
+- Headers: `CREW ABOARD`, then the ship's name (`ENEMY SHIP  NAME` in the enemy colour when boarding). Air once, on the systems line: `AIR 43%`.
+- Crew chip: name, then `ROOM` or `ROOM · job`. Tags: `YOU`, initials, `BOARDER` (dashed frame). Bots: small chips `BOT  GUN 1`, more than four fold to `BOTS  5 at their stations`.
+- System row: line 1 is the name alone and never changes (`THRUSTERS`), with the station tag: `YOU`, initials, `BOT`, `NO ONE`. Line 2 leads with the trouble word, always one of: `FIRE`, `BREACH`, `BROKEN` (`BROKEN 1/6`), `GONE`, `EMPTY`, `LOW`, `NO CREW`, `NO PILOT`, `ION HIT`, `HACKED`; then health pips and the battery or ammunition blocks. `EMPTY` and `LOW` are only ever about supply.
+- Under the rows while a supply is low: `Fetch a battery at the REACTOR  (4 ready)`.
 - Hint while the cursor is away: `HOLD TAB  point at these`.
-- Plate when pointing: title, then plain lines: `You are at this station`, `Nobody is here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough Command Points`, `Supply 3 of 6`, `Health 40%: the MEDBAY heals`.
+- Plate when pointing: title, then plain lines: `You are at this station`, `NO ONE here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough crew aboard (Command Points)`, `Batteries: 3 of 6 shots`, `Batteries EMPTY: fetch a battery at the REACTOR`, `Health 40%: the MEDBAY heals`.
+- Volley bar seat strip: seat names only, the same at every size: `PILOT  GUN 1  GUN 2  CONTROL`.

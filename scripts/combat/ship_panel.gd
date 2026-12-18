@@ -5,6 +5,7 @@ extends Control
 ## it as the crew's target tile (FTL / Cosmoteer style).
 
 const Interior := preload("res://scripts/interior/interior.gd")
+const RoomArt := preload("res://scripts/interior/room_art.gd")
 const CELL_PX := 22.0
 ## Actual tile size: CELL_PX, smaller for big ships so the map always fits.
 var _cell := CELL_PX
@@ -68,7 +69,7 @@ func _process(_delta: float) -> void:
 		# at the bar. Folded away it gives its height to the column above.
 		var want := 1.0 if (not seated or Clarity.informed or Clarity.pointed(_ship.ship_id)) else 0.0
 		fold = move_toward(fold, want, _delta * 9.0)
-		_alpha = move_toward(_alpha, want, _delta * (4.0 if want > _alpha else 1.5))
+		_alpha = move_toward(_alpha, want, _delta * (14.0 if want > _alpha else 3.0))
 		modulate.a = _alpha * fold
 		mouse_filter = Control.MOUSE_FILTER_STOP if _alpha > 0.5 else Control.MOUSE_FILTER_IGNORE
 	# SIMPLE view: the panel is only as tall as the ship map needs.
@@ -80,6 +81,10 @@ func _process(_delta: float) -> void:
 			z0 = mini(z0, c.z)
 			z1 = maxi(z1, c.z)
 		want.y = clampf(72.0 + 44.0 + (z1 - z0 + 1) * CELL_PX, 170.0, 290.0)
+	# Never taller than the room between the top lines and the ship bar.
+	if not show_target and Clarity.bar_h > 0.0:
+		var room := (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - 190.0) / maxf(Clarity.panel_scale(), 0.1)
+		want.y = clampf(want.y, 150.0, maxf(150.0, room))
 	# Vision v15: while a deck peek is held the card grows to about a third of
 	# the screen (same corner) so the other deck's rooms read; back on release.
 	var vs := get_viewport().get_visible_rect().size
@@ -148,6 +153,9 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Color("ffd740") if show_target else Color("4fc3f7")
 	var title: String = ("TARGET  " if show_target else "YOUR SHIP  ") + _ship.display_name()
+	if not show_target and _ship.team != controller.my().get("team", -1):
+		title = "ENEMY SHIP  " + _ship.display_name()   # boarding: never "your ship"
+		title_col = Clarity.glow(_ship.team)
 	draw_string(font, Vector2(10, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
 	var dk := deck_words()
 	if dk != "":
@@ -228,7 +236,13 @@ func _draw() -> void:
 			else:
 				draw_rect(r, col.darkened(0.35))
 				draw_rect(r, col, false, 1.5)
-			draw_string(font, r.position + Vector2(3, r.size.y - 6), _abbr(_ship.types[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(_cell * 0.46, 7.0, 10.0)), Color.WHITE)
+			# The same symbol as the room's row on the ship bar (no letter codes).
+			if not Interior.is_structure(_ship.types[i]) and not Defs.family(_ship.types[i]) in ["hull", "armor", "hatch", "extinguisher"]:
+				var isz := minf(minf(r.size.x, r.size.y) * 0.86, 26.0)
+				if isz >= 9.0:
+					var tx: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(_ship.types[i]))
+					if tx != null:
+						draw_texture_rect(tx, Rect2(r.get_center() - Vector2.ONE * isz * 0.5, Vector2.ONE * isz), false, Color(1, 1, 1, 0.95) if not off else Color(1, 1, 1, 0.5))
 			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
 			var age: float = now - (_ship.hit_time[i] if i < _ship.hit_time.size() else -10.0)
 			if age < 0.6:
@@ -377,6 +391,7 @@ func _draw_deck_marks() -> void:
 	var f := ThemeDB.fallback_font
 	var w := "YOU" if here else ("YOU (above)" if m > vd else "YOU (below)")
 	var tp := p + Vector2(rr + 4.0, 4.0)
+	draw_rect(Rect2(tp + Vector2(-2, -10), Vector2(f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 4.0, 13.0)), Color(0, 0, 0, 0.85))
 	draw_string_outline(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.95))
 	draw_string(f, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 

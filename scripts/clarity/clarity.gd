@@ -223,6 +223,9 @@ static var card_windows: Array[Rect2] = []
 ## Height the ship bar (clarity/ship_bar.gd) holds at the bottom-left this
 ## frame; the ship card and everything stacked on it sit above.
 static var bar_h := 0.0
+## The ship bar carries battery and ammunition blocks on its rows; the old
+## SUPPLY panel then only runs its alerts (vision 2026-12-18: one place per system).
+static var supply_in_bar := true
 ## What the player points at on the ship bar: the ship card marks it, and the
 ## 3D rooms may too. Valid while pointed() is true.
 static var point_ship := 0
@@ -250,6 +253,10 @@ static func card_rect() -> Rect2:
 
 static var _extra: Array[Rect2] = []
 static var _extra_frame := -10
+## Last frame's marks: a drawer that runs before this frame's marks are all
+## in still sees where they were (prompt rows versus station key caps).
+static var _extra_prev: Array[Rect2] = []
+static var _extra_prev_frame := -10
 
 
 ## Other screen marks (e.g. the tutorial's marker ring and its words) call
@@ -257,9 +264,24 @@ static var _extra_frame := -10
 static func add_block(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _extra_frame:
-		_extra.clear()
+		_extra_prev = _extra
+		_extra_prev_frame = _extra_frame
+		_extra = []
 		_extra_frame = f
 	_extra.append(r)
+
+
+static func _in_extra(r: Rect2, skip := Rect2()) -> bool:
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		for b in _extra:
+			if b != skip and b.intersects(r):
+				return true
+	if f - _extra_prev_frame <= 2:
+		for b in _extra_prev:
+			if b != skip and b.intersects(r):
+				return true
+	return false
 
 
 ## True if a label at r would sit under a HUD panel or another screen mark.
@@ -267,11 +289,7 @@ static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
-	if Engine.get_process_frames() - _extra_frame <= 1:
-		for b in _extra:
-			if b.intersects(r):
-				return true
-	return false
+	return _in_extra(r)
 
 ## under_hud, ignoring one rect (your own block from the last frame, so a
 ## row that steps clear of the HUD does not keep stepping away from itself).
@@ -279,11 +297,7 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 	for b in hud_blocks:
 		if b.intersects(r):
 			return true
-	if Engine.get_process_frames() - _extra_frame <= 1:
-		for b in _extra:
-			if b != skip and b.intersects(r):
-				return true
-	return false
+	return _in_extra(r, skip)
 
 
 ## A full-screen overlay (system / galaxy map) is open: combat HUD hides.

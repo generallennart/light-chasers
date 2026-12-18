@@ -588,6 +588,8 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
+	if _tab_freed and event is InputEventMouseButton:
+		return   # pointing at the ship bar: a click never fires, locks or takes the mouse back
 	if Defs.PREFERRED_SPOT and event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":
 		var was := spot_edit
 		spot_edit = event.pressed and pilot_locked()
@@ -845,6 +847,8 @@ func _process(delta: float) -> void:
 	# let go and the game has the mouse back. Alt still toggles it for good.
 	if Input.is_key_pressed(KEY_TAB) and not _tab_freed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and ship_bar != null and ship_bar.visible:
 		_tab_freed = true
+		_stick_px = Vector2.ZERO   # pointing never steers: the stick lets go, the ship holds its course
+		stick = Vector2.ZERO
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		get_viewport().warp_mouse(ship_bar.get_global_rect().position + Vector2(ship_bar.size.x * 0.5, 10.0))   # onto the bar's top edge
 	elif _tab_freed and not Input.is_key_pressed(KEY_TAB):

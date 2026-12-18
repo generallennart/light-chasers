@@ -160,20 +160,17 @@ func _draw() -> void:
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 else FILL.darkened(0.4))
 			if st == seat:
 				draw_rect(r.grow(1.5), Color(1, 1, 1, 0.6), false, 1.0)
-			var who: String = "YOU" if st == seat else Clarity.seat_player(arena, ship.ship_id, st)
 			var broke: bool = Clarity.station_broken(ship, st)
-			var short: bool = cw < 120.0
-			var nm: String = SEAT_NAMES.get(st, st)
-			if short:
-				nm = nm.replace("PILOT", "P").replace("GUN ", "G")
-				who = "YOU" if who == "YOU" else Clarity.initials(who)
-			var lab: String = nm + " " + (who if who != "" else ("-" if short else "empty")) + ("  READY" if cc >= 1.0 and not broke and not short else "")
+			# Seat names only, the same at every size (who sits where is on
+			# the ship bar): "PILOT", "GUN 1"; a full bar and bright words = ready.
+			var nm: String = str(SEAT_NAMES.get(st, st.to_upper()))
+			var lab: String = nm
 			if broke:
 				# Broken station: black bar with a white X, says so in words.
 				draw_rect(r, Color.BLACK)
 				draw_line(r.position, r.end, Color.WHITE, 1.5)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 1.5)
-				lab = nm + (" X" if short else " BROKEN") + (("  " + who) if who != "" and not short else "")
+				lab = nm + " BROKEN"
 			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
