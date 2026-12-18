@@ -10,6 +10,7 @@ uniform float heat = 0.0;     // ship.shield_heat: 0 none, 1+ the arc is losing
 uniform float fill = 1.0;     // arc hp / arc max
 uniform float half_ang = 1.0; // cap half angle (rad)
 uniform float seed = 0.0;
+uniform float on = 0.0;      // the arc takes star heat now
 uniform float failing = 0.0; // Clarity.sun_heat_state == 2
 
 varying vec3 v_d;
@@ -37,30 +38,36 @@ vec2 hex(vec2 p) {
 }
 
 void fragment() {
-	float k = smoothstep(0.03, 1.15, heat);           // brighter as the drain rises
-	if (k <= 0.001) discard;
+	if (on < 0.5) discard;
+	// strong as soon as the arc takes heat, stronger as the drain rises
+	float k = mix(0.7, 1.0, smoothstep(0.0, 1.0, heat));
 	float th = acos(clamp(v_d.z, -1.0, 1.0)) / max(half_ang, 0.01);  // 0 facing .. 1 rim
+	float ph = atan(v_d.y, v_d.x);
 	vec2 p = v_d.xy / max(sin(min(half_ang, 1.5)), 0.2);
-	// failing (clarity's one definition) -> stutter, harder as it empties; cells drop out
-	float danger = failing * (0.55 + 0.45 * smoothstep(0.5, 0.1, fill));
+	// failing (clarity's one definition): stutter, rim breaks into dashes,
+	// cells drop out as the arc empties
+	float danger = failing * (0.6 + 0.4 * smoothstep(0.5, 0.1, fill));
 	vec2 hx = hex(p * 5.0);
 	float shim = vnoise(p * 3.2 + vec2(0.0, -TIME * 0.55)) * 0.6 + vnoise(p * 7.0 + vec2(TIME * 0.2, -TIME * 1.1)) * 0.4;
-	float seam = 1.0 - smoothstep(0.025, 0.085, hx.x);
-	float rim = smoothstep(0.80, 0.97, th);
-	float rim_dark = smoothstep(0.9, 0.97, th);
-	float fres = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
-	// hot sheen: strongest facing the heat (centre), shimmering upward
-	// a slow bright band sweeps up the cap (heat rising off it), ~3 s per pass
+	// cells under ~8 px alias into speckle: fade seams/drop-outs out, the
+	// rim + stutter carry the read from far
+	float cell_px = 1.0 / max(length(fwidth(p * 5.0)), 1e-4);
+	float near_k = smoothstep(5.0, 11.0, cell_px);
+	float seam = (1.0 - smoothstep(0.025, 0.085, hx.x)) * near_k;
+	// thick dark cool rim band (stands off the orange star), thin pale line inside it
+	float rim_band = smoothstep(0.84, 0.88, th);
+	float rim_line = smoothstep(0.78, 0.81, th) * (1.0 - smoothstep(0.82, 0.85, th));
+	float dash = mix(1.0, step(0.5, fract(ph * 18.0 / 6.2831853 + TIME * 0.6)), failing);
+	float gone = near_k * danger * step(hx.y, clamp(1.0 - fill / 0.5, 0.0, 1.0) * 0.9);
+	float flick = mix(1.0, 0.2 + step(0.4, h21(vec2(floor(TIME * 11.0), seed))), danger);
+	// pale sheen: calm when holding; a slow band sweeps up the cap
 	float by = p.y - (fract(TIME * 0.32 + seed * 0.13) * 2.8 - 1.4);
 	float band = exp(-by * by * 9.0);
-	float hot = (0.16 + 0.34 * shim) * (1.0 - 0.45 * th) + 0.32 * band * (1.0 - th) + 0.3 * rim * (1.0 - rim_dark) + 0.15 * fres;
-	// failing: cells go dark one by one as fill drops, whole arc stutters
-	float gone = danger * step(hx.y, clamp(1.0 - fill / 0.5, 0.0, 1.0) * 0.9);
-	float flick = mix(1.0, 0.25 + 1.0 * step(0.45, h21(vec2(floor(TIME * 11.0), seed))), danger);
-	vec3 hot_c = vec3(1.0, 0.92, 0.76);
-	vec3 dark_c = vec3(0.14, 0.06, 0.03);
-	float a_hot = clamp(hot * k * flick * (1.0 - gone), 0.0, 0.78);
-	float a_dark = clamp((seam * (0.4 + 0.25 * danger) + rim_dark * 0.7 + gone * 0.35) * k, 0.0, 0.75);
+	float hot = (0.05 + 0.13 * shim + 0.2 * band) * (1.0 - rim_band) * (1.0 - 0.4 * th) + 0.75 * rim_line;
+	vec3 hot_c = vec3(1.0, 0.95, 0.86);
+	vec3 dark_c = vec3(0.04, 0.06, 0.11);   // cool near-black
+	float a_hot = clamp(hot * k * flick * (1.0 - gone), 0.0, 0.8);
+	float a_dark = clamp(((seam * (0.3 + 0.3 * danger) + gone * 0.4) * (1.0 - rim_band) + rim_band * 0.88 * dash) * k * mix(1.0, flick, 0.6), 0.0, 0.9);
 	ALBEDO = mix(hot_c, dark_c, a_dark / max(a_hot + a_dark, 0.001));
-	ALPHA = clamp(a_hot + a_dark, 0.0, 0.85);
+	ALPHA = clamp(a_hot + a_dark, 0.0, 0.92);
 }

@@ -29,9 +29,8 @@ static func update(mat: Material, s: Node, a: int, frac: float) -> void:
 		state = int((Clarity as GDScript).call("sun_heat_state", s, a))
 	elif heat > 0.0:
 		state = 2 if heat >= 1.0 or frac < 0.3 else 1
-	if state > 0:
-		heat = maxf(heat, 0.25)   # a held arc still shows it takes the heat
-	sm.set_shader_parameter("heat", heat if state > 0 else 0.0)
+	sm.set_shader_parameter("on", 1.0 if state > 0 else 0.0)
+	sm.set_shader_parameter("heat", heat)
 	sm.set_shader_parameter("fill", frac)
 	sm.set_shader_parameter("failing", 1.0 if state == 2 else 0.0)
 

@@ -979,6 +979,10 @@ func _sun_sit() -> void:
 		var out: Vector3 = (p0 - centre).normalized()
 		var side: Vector3 = out.cross(Vector3.UP).normalized()
 		mine_pos = p0 + side * 26.0 + out * 22.0 + Vector3.UP * 4.0
+		# --sun-far=M (art): watch from M metres on the same line (enemy's view)
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--sun-far="):
+				mine_pos = p0 + (mine_pos - p0).normalized() * float(a.trim_prefix("--sun-far="))
 		g.place(mine, sys, mine_pos)
 		mine.set_meta("tutorial_safe", true)
 		mine.visible = false   # only the camera rides here
