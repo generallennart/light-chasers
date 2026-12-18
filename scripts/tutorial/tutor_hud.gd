@@ -553,8 +553,23 @@ func _draw_marker() -> void:
 		var tip := s + Vector2(0, -r - 8.0 - 6.0 * pulse)
 		# Ship labels from the HUD keep clear of the ring and its words.
 		Clarity.add_block(Rect2(s - Vector2(maxf(r, 70.0), r + 34.0), Vector2(maxf(r, 70.0) * 2.0, r * 2.0 + 90.0)))
-		_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -16), tip + Vector2(11, -16)]), C_LOOK)
-		if _label != "":
+		# The marked thing is also the locked target: its TARGET line already
+		# names it with the distance, so say it once (vision, QA r11), and the
+		# triangle never sits on that line's letters: it points up from below.
+		var tl_on := Clarity.target_label_on()
+		var on_target := tl_on and Clarity.target_at.distance_to(s) < r + 40.0
+		var tri_box := Rect2(tip - Vector2(12, 17), Vector2(24, 18))
+		var under := 0.0
+		if tl_on and Clarity.target_label_rect.intersects(tri_box):
+			tip = s + Vector2(0, r + 8.0 + 6.0 * pulse)
+			_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, 16), tip + Vector2(11, 16)]), C_LOOK)
+			under = 22.0
+		else:
+			_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -16), tip + Vector2(11, -16)]), C_LOOK)
+		r += under
+		# A step word ("KEEP THE NOSE ON IT") stays; the thing's own name does not.
+		var same_name := on_target and _label != "" and Clarity.target_text.to_lower().contains(_label.to_lower())
+		if _label != "" and not same_name:
 			var f := get_theme_default_font()
 			var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 			var lp := s + Vector2(-tw * 0.5, r + 26.0)
@@ -562,7 +577,7 @@ func _draw_marker() -> void:
 			_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
 		# Same number as TARGET and HOLDING: from your ship, not the camera.
 		var dist := Clarity.range_to(p, cam)
-		if dist > 60.0:
+		if dist > 60.0 and not on_target:
 			var dt := "%d m" % roundi(dist)
 			var f2 := get_theme_default_font()
 			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
