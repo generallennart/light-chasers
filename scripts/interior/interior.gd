@@ -2644,7 +2644,7 @@ func _root_cam() -> Camera3D:
 # sparks): dark, matte, still. A fresh scar puffs grey dust once.
 const SCARS_MAX := 2
 const SCAR_INK := Color(0.16, 0.13, 0.11)   # burnt brown-grey, not a hole's black
-const SCAR_PANEL := Color(0.5, 0.51, 0.53)
+const SCAR_PANEL := Color(0.7, 0.7, 0.71)   # bare bent metal: lighter than floor and walls
 static var _scar_tex: ImageTexture = null
 var _scars := {}        # part -> Array[Node3D]
 var _scar_chip_mat: StandardMaterial3D = null
@@ -2682,6 +2682,44 @@ static func _scar_texture() -> ImageTexture:
 			img.set_pixel(x, y, Color(1, 1, 1, a))
 	_scar_tex = ImageTexture.create_from_image(img)
 	return _scar_tex
+
+
+static var _burst_tex: ImageTexture = null
+
+## Impact scorch (scars r2, vision): a small near-black core, short ragged
+## rays outward (a burst, not a round shadow), burnt brown-grey between
+## the rays. Colour is in the texture; the sprite stays white-modulated.
+static func _burst_texture() -> ImageTexture:
+	if _burst_tex != null:
+		return _burst_tex
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4421
+	var rays := []
+	for k in 11:
+		rays.append([rng.randf() * TAU, rng.randf_range(0.5, 1.0), rng.randf_range(0.07, 0.16)])
+	for y in n:
+		for x in n:
+			var p := Vector2(x, y) / float(n - 1) * 2.0 - Vector2.ONE
+			var r := p.length()
+			var th := atan2(p.y, p.x)
+			# Ray reach at this angle: the strongest ray near it.
+			var reach := 0.34 + 0.06 * sin(th * 7.0 + 1.3) + 0.04 * sin(th * 13.0)
+			for ry in rays:
+				var dth := absf(wrapf(th - float(ry[0]), -PI, PI))
+				var w: float = ry[2]
+				reach = maxf(reach, float(ry[1]) * (1.0 - smoothstep(0.0, w, dth)))
+			var body := 1.0 - smoothstep(reach * 0.75, reach, r)
+			var core := 1.0 - smoothstep(0.08, 0.14, r)
+			var grain := 0.8 + 0.2 * sin(x * 2.1 + y * 1.4) * sin(x * 0.7 - y * 2.6)
+			var col := Color(0.24, 0.2, 0.16).lerp(Color(0.13, 0.1, 0.08), maxf(core, 0.35 * (1.0 - r / maxf(reach, 0.01))))
+			# a pale scraped rim round the core: bare metal where it blew out
+			var rim := smoothstep(0.12, 0.15, r) * (1.0 - smoothstep(0.17, 0.22, r))
+			col = col.lerp(Color(0.62, 0.6, 0.57), rim * 0.7)
+			img.set_pixel(x, y, Color(col.r, col.g, col.b, clampf(maxf(body * 0.9 * grain, core), 0.0, 1.0)))
+	_burst_tex = ImageTexture.create_from_image(img)
+	return _burst_tex
 
 
 func _update_scars(i: int, frac: float) -> void:
@@ -2727,6 +2765,11 @@ func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
 		return null
 	var h := absi(hash([ship.types[i], i, k]))
 	var t: Vector3i = cells[h % cells.size()]
+	# The second scar takes another tile of the room when there is one.
+	if k > 0 and cells.size() > 1:
+		var first := absi(hash([ship.types[i], i, 0])) % cells.size()
+		if cells[first] == t:
+			t = cells[(first + 1 + h % (cells.size() - 1)) % cells.size()]
 	if not walkable(ship, t):
 		return null
 	_scar_mats()
@@ -2734,11 +2777,12 @@ func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
 	root.name = "Scar"
 	var c := tile_center(t) - Vector3(0, BODY_Y, 0)
 	# Off the room's middle (machines stand there), toward a wall.
-	var ang := float(h % 628) / 100.0
+	var ang := float(h % 628) / 100.0 + PI * 0.8 * float(k)
 	var off := Vector3(cos(ang), 0, sin(ang)) * TILE * 0.24
 	var spot := c + off
-	var soot := RoomArt._flat_sprite(_scar_texture(), TILE * (0.62 + 0.1 * float(h % 3)))
-	soot.modulate = Color(SCAR_INK, 0.85)
+	var big := 1.0 + 0.3 * float(k)   # the second scar of a broken room is worse
+	var soot := RoomArt._flat_sprite(_burst_texture(), TILE * (0.6 + 0.06 * float(h % 3)) * big)
+	soot.modulate = Color(1, 1, 1, 0.95)
 	soot.position = spot + Vector3(0, 0.035, 0)
 	soot.rotation.y = ang
 	soot.render_priority = 0
@@ -2746,14 +2790,32 @@ func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
 	# Chips: one mesh of a few small dark plates round the splat.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for q in 4:
+	for q in 4 + 2 * k:
 		var a2 := ang + q * 1.7
-		var p := spot + Vector3(cos(a2), 0, sin(a2)) * (0.32 + 0.09 * q) + Vector3(0, 0.03, 0)
+		var p := spot + Vector3(cos(a2), 0, sin(a2)) * (0.5 + 0.1 * q) * big + Vector3(0, 0.03, 0)
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.09 + 0.03 * (q % 2), 0.025, 0.06)
 		st.append_from(bm, 0, Transform3D(Basis(Vector3.UP, a2 * 2.3), p))
 	var chips := MeshInstance3D.new()
 	chips.mesh = st.commit()
+	# Buckled floor plate edges round the core: pale petals bent up and
+	# outward, catching the room light (r2: an impact, not a stain).
+	var bt := SurfaceTool.new()
+	bt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var petals := 4 + k
+	for q in petals:
+		var a3 := ang + q * TAU / float(petals) + 0.3 * sin(float(h % 97) + q)
+		var out := Vector3(cos(a3), 0, sin(a3))
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.26 * big, 0.022, 0.12 * big)
+		# long side across the radius, lifted on its outer edge
+		var basis := Basis(Vector3.UP, -a3 + PI / 2.0) * Basis(Vector3.RIGHT, -0.5 - 0.15 * float(q % 2))
+		bt.append_from(pm, 0, Transform3D(basis, spot + out * 0.2 * big + Vector3(0, 0.07, 0)))
+	var buckle := MeshInstance3D.new()
+	buckle.mesh = bt.commit()
+	buckle.material_override = _scar_panel_mat
+	buckle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(buckle)
 	chips.material_override = _scar_chip_mat
 	chips.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(chips)
@@ -2778,16 +2840,29 @@ func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
 		var n := Vector3(best.x, 0, best.z)
 		var along := Vector3(absf(n.z), 0, absf(n.x)) * (1.0 if h % 2 == 0 else -1.0)
 		var wall_at := c + n * (TILE / 2.0 - 0.06 - WALL_HALF_T - 0.01) + along * TILE * 0.18
+		# The opening it fell from: a dark gap flush on the wall.
+		var gap := MeshInstance3D.new()
+		var gb := BoxMesh.new()
+		gb.size = Vector3(0.5, 0.36, 0.01)
+		gap.mesh = gb
+		gap.material_override = _scar_chip_mat
+		gap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var yaw := atan2(-n.x, -n.z)
+		gap.basis = Basis(Vector3.UP, yaw)
+		gap.position = wall_at - n * 0.005 + Vector3(0, 0.78, 0)
+		root.add_child(gap)
+		# The panel hangs from its top corner: one corner dropped, swung out.
+		var side := 1.0 if h % 2 == 0 else -1.0
 		var panel := MeshInstance3D.new()
 		var pb := BoxMesh.new()
-		pb.size = Vector3(0.55, 0.38, 0.03)
+		pb.size = Vector3(0.5, 0.36, 0.03)
 		panel.mesh = pb
 		panel.material_override = _scar_panel_mat
 		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Sprung at the bottom edge: hinged at the top, kicked out from the wall.
-		var yaw := atan2(-n.x, -n.z)
-		panel.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -0.5) * Basis(Vector3.FORWARD, 0.12 * (1.0 if h % 2 == 0 else -1.0))
-		panel.position = wall_at - n * 0.07 + Vector3(0, 0.62, 0) - along * 0.05
+		var hinge := wall_at - n * 0.03 + Vector3(0, 0.96, 0) + along * side * 0.25
+		var pbasis := Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, side * 0.75) * Basis(Vector3.RIGHT, -0.25)
+		panel.basis = pbasis
+		panel.position = hinge + pbasis * Vector3(-side * 0.25, -0.18, 0)
 		root.add_child(panel)
 	if fresh and detail >= 2:
 		var dust := CPUParticles3D.new()
