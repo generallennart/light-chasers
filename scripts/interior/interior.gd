@@ -2159,13 +2159,15 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		who = ""
 	fig.visible = who != "" and detail >= 2
 	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):
-		# Crew at work (rooms-alive): the seated figure works its station;
-		# a hit on the room makes it flinch; a damaged station gets fixed
-		# from the seat. Game clock, so clips keep the real feel.
-		var since: float = Time.get_ticks_msec() / 1000.0 - float(ship.hit_time[i])
-		var flinch: float = clampf(1.0 - since / 0.45, 0.0, 1.0) if since >= 0.0 else 0.0
-		var fixing: bool = ship.hp[i] < ship.max_hp[i] * 0.5
-		RoomArt.crew_pose(fig, "sit_fix" if fixing else "sit_work", 0.0, _clock, flinch)
+		# Crew at work (rooms-alive r2): the seated figure works its
+		# station; a new hit on the room starts a flinch on the game clock,
+		# so clips keep the real feel.
+		var ht := float(ship.hit_time[i])
+		if ht != float(m.get("hit_seen", ht)):
+			m["flinch_at"] = _clock
+		m["hit_seen"] = ht
+		var since: float = _clock - float(m.get("flinch_at", -100.0))
+		RoomArt.crew_pose(fig, "sit_work", 0.0, _clock, since)
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.

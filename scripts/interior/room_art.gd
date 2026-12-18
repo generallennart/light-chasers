@@ -1205,47 +1205,129 @@ static func crew_pose(fig: Node3D, pose: String, speed: float, t: float, amount 
 	var av: Dictionary = fig.get_meta("av", {})
 	if av.is_empty():
 		return
-	if pose in ["sit_work", "sit_fix"]:
-		_sit_work(fig, av, pose == "sit_fix", t, maxf(amount, 0.0))
+	if pose == "sit_work":
+		_sit_work(fig, av, t, maxf(amount, -1.0))
+		return
+	if pose in ["reach", "seal", "spray"]:
+		_stand_work(fig, av, pose, t)
 		return
 	var walk := clampf(speed / 4.0, 0.0, 1.0)
 	var mode: String = {"walk": "", "idle": "", "work": "repair"}.get(pose, pose)
 	Art.avatar_pose(av, t * 9.0, amount if amount >= 0.0 else (walk if mode in ["", "carry"] else 0.0), mode)
 
 
-## Crew at work (rooms-alive, vision): a seated figure works its station.
-## Hands on the desk typing, a slow glance about, now and then a lean in to
-## the screen; fix = leaning deep with one arm in the open panel (broken
-## station); flinch 0..1 = thrown back by a hit on the room. Only the upper
+## Crew at work (rooms-alive r2, vision: "readable from the play camera,
+## still calm"). A seated figure runs a slow loop of big, held beats, each
+## one readable at play distance: hands sweep the desk, one arm reaches up to
+## the screen, then the whole upper body turns to a crewmate and holds.
+## since_hit = game seconds since a hit on the room (<0 none): the whole
+## upper body is thrown back and settles over SIT_FLINCH_T. Only the upper
 ## body and arms move: the figure never leaves its seat or its tile.
-static func _sit_work(fig: Node3D, av: Dictionary, fix: bool, t: float, flinch: float) -> void:
+const SIT_LOOP := 9.0
+const SIT_FLINCH_T := 0.8
+
+static func _beat(u: float, a: float, b: float, ramp := 0.08) -> float:
+	return smoothstep(a, a + ramp, u) * (1.0 - smoothstep(b - ramp, b, u))
+
+static func _sit_work(fig: Node3D, av: Dictionary, t: float, since_hit: float) -> void:
 	Art.avatar_pose(av, 0.0, 0.0, "sit")
+	var id := fig.get_instance_id()
+	var o := float(id % 997) * 0.37
+	var side := 1.0 if (id / 7) % 2 == 0 else -1.0     # which crewmate it turns to
+	var u := fposmod(t / SIT_LOOP + o * 0.13, 1.0)
+	var type_k := _beat(u, 0.0, 0.36) + _beat(u, 0.94, 1.1)
+	var reach := _beat(u, 0.36, 0.6, 0.07)
+	var turn := _beat(u, 0.62, 0.94, 0.06)
+	var up: Node3D = av.upper
+	# Typing: both hands sweep side to side over the desk, the body follows.
+	var sweep := sin(t * 1.4 + o)
+	var ax_l := 1.0 + 0.14 * sin(t * 2.8 + o)
+	var ax_r := 1.0 + 0.14 * sin(t * 2.8 + o + 2.4)
+	var fl := 0.45
+	var fr := 0.45
+	var z_l := 0.1 + 0.32 * sweep * type_k
+	var z_r := -0.1 + 0.32 * sweep * type_k
+	var rx := -0.12
+	var ry := 0.2 * sweep * type_k
+	var rz := -0.08 * sweep * type_k
+	# Reach: right arm up and out to the screen, the body leans in after it.
+	ax_r = lerpf(ax_r, 1.95, reach)
+	fr = lerpf(fr, 0.0, reach)
+	z_r = lerpf(z_r, -0.25, reach)
+	rx = lerpf(rx, -0.36, reach)
+	ry = lerpf(ry, -0.3, reach)
+	rz = lerpf(rz, -0.16, reach)
+	# Turn: the whole upper body swings round to a crewmate and holds, the
+	# near hand open towards them; the other rests on the desk.
+	ry = lerpf(ry, 0.85 * side, turn)
+	rx = lerpf(rx, 0.04, turn)
+	rz = lerpf(rz, 0.14 * side, turn)
+	var near_ax := 1.2
+	var near_f := 0.55
+	if side > 0.0:
+		ax_l = lerpf(ax_l, near_ax, turn); fl = lerpf(fl, near_f, turn); z_l = lerpf(z_l, 0.35, turn)
+		ax_r = lerpf(ax_r, 0.8, turn); fr = lerpf(fr, 0.9, turn); z_r = lerpf(z_r, -0.1, turn)
+	else:
+		ax_r = lerpf(ax_r, near_ax, turn); fr = lerpf(fr, near_f, turn); z_r = lerpf(z_r, -0.35, turn)
+		ax_l = lerpf(ax_l, 0.8, turn); fl = lerpf(fl, 0.9, turn); z_l = lerpf(z_l, 0.1, turn)
+	# Flinch: thrown back fast, arms up to the face, a small overshoot, settle.
+	if since_hit >= 0.0 and since_hit < SIT_FLINCH_T:
+		var s := since_hit
+		var k := s / 0.1 if s < 0.1 else exp(-(s - 0.1) * 5.5) * cos((s - 0.1) * 7.0)
+		rx += 0.6 * k
+		rz += 0.2 * side * maxf(k, 0.0)
+		var arms := clampf(k, 0.0, 1.0)
+		ax_l = lerpf(ax_l, 1.35, arms)
+		ax_r = lerpf(ax_r, 1.35, arms)
+		fl = lerpf(fl, 1.5, arms)
+		fr = lerpf(fr, 1.5, arms)
+		z_l = lerpf(z_l, 0.3, arms)
+		z_r = lerpf(z_r, -0.3, arms)
+	up.rotation = Vector3(rx, ry, rz)
+	for k2 in [["arm_l", ax_l, z_l], ["arm_r", ax_r, z_r], ["fore_l", fl, 0.0], ["fore_r", fr, 0.0]]:
+		var n: Node3D = av.get(k2[0])
+		if n:
+			n.rotation.x = k2[1]
+			if k2[0].begins_with("arm"):
+				n.rotation.z = k2[2]
+
+
+## Hands-on work while R is held (rooms-alive r2, vision: "put the reach
+## where it is true"). reach = leaning into the open panel of the part being
+## repaired, the tool hand deep inside, the other hand braced on the casing;
+## seal = bent low over a breach, both hands smearing the patch side to side;
+## spray = the extinguisher stance, the nozzle swept across the fire. Upper
+## body and arms only: the feet stay on their tile, the helmet stays in view.
+static func _stand_work(fig: Node3D, av: Dictionary, pose: String, t: float) -> void:
 	var o := float(fig.get_instance_id() % 997) * 0.37
 	var up: Node3D = av.upper
-	var lean := pow(maxf(0.0, sin(t * 0.55 + o)), 8.0)   # a lean in every ~11 s
-	var ax_l := 1.05
-	var ax_r := 1.05
-	var fl := 0.38 + 0.09 * sin(t * 7.3 + o)
-	var fr := 0.38 + 0.09 * sin(t * 7.3 + o + 2.1)
-	up.rotation = Vector3(-0.08 - 0.16 * lean, 0.2 * sin(t * 0.37 + o) * (1.0 - lean), 0)
-	if fix:
-		# A short lean only (deeper hides the head behind the seat back),
-		# the right arm reaching low and far into the panel.
-		up.rotation = Vector3(-0.18, 0.22 + 0.1 * sin(t * 0.9 + o), 0)
-		ax_r = 1.55 + 0.12 * sin(t * 4.1 + o)
-		fr = 0.05
-		ax_l = 0.75
-		fl = 0.9
-	if flinch > 0.0:
-		up.rotation.x += 0.32 * flinch
-		ax_l = lerpf(ax_l, 1.3, flinch)
-		ax_r = lerpf(ax_r, 1.3, flinch)
-		fl = lerpf(fl, 1.3, flinch)
-		fr = lerpf(fr, 1.3, flinch)
-	for k in [["arm_l", ax_l], ["arm_r", ax_r], ["fore_l", fl], ["fore_r", fr]]:
-		var n: Node3D = av.get(k[0])
-		if n:
-			n.rotation.x = k[1]
+	match pose:
+		"reach":
+			Art.avatar_pose(av, t * 9.0, 0.0, "repair")
+			up.rotation = Vector3(-0.42, 0.18 + 0.06 * sin(t * 0.8 + o), 0)
+			_arm(av, "r", 1.75 + 0.14 * sin(t * 3.4 + o), 0.05 + 0.1 * maxf(0.0, sin(t * 3.4 + o)), -0.12)
+			_arm(av, "l", 1.15, 0.85, 0.3)
+		"seal":
+			Art.avatar_pose(av, t * 9.0, 0.0, "repair")
+			var sw := sin(t * 1.9 + o)
+			up.rotation = Vector3(-0.78, 0.22 * sw, 0)
+			up.position.y -= 0.1   # crouched over the hole
+			_arm(av, "r", 1.3 + 0.08 * sw, 0.5, -0.12 + 0.3 * sw)
+			_arm(av, "l", 1.3 - 0.08 * sw, 0.5, 0.12 + 0.3 * sw)
+		"spray":
+			Art.avatar_pose(av, t * 9.0, 0.0, "extinguish")
+			up.rotation.y = 0.28 * sin(t * 1.5 + o)
+			up.rotation.x = -0.12
+
+
+static func _arm(av: Dictionary, side: String, ax: float, fore: float, z: float) -> void:
+	var a: Node3D = av.get("arm_" + side)
+	var f: Node3D = av.get("fore_" + side)
+	if a:
+		a.rotation.x = ax
+		a.rotation.z = z
+	if f:
+		f.rotation.x = fore
 
 
 ## Puts prop (or null) in the figure's hands: socket "carry" (both hands,

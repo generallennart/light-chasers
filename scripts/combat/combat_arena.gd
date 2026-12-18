@@ -1885,11 +1885,14 @@ func _update_avatars() -> void:
 		var pose := "walk" if spd > 0.3 else "idle"
 		var socket := "carry"
 		var amount := -1.0
+		var job: String = str(act.get("kind", "")) if fixing else ""
 		if show == "repair_tool":
-			pose = "work"
+			# Hands-on (rooms-alive r2): into the panel at a part, low over
+			# a breach; the plain tool pose otherwise (fire without a bottle).
+			pose = {"repair": "reach", "breach": "seal"}.get(job, "work")
 			socket = "hand_r"
 		elif show == "extinguisher":
-			pose = "extinguish" if fixing else pose
+			pose = "spray" if fixing else pose
 			socket = "carry" if fixing else "hand_r"
 		elif plugging:
 			pose = "plug"
@@ -4293,7 +4296,7 @@ func _take_screenshots(prefix: String) -> void:
 			Net.settings["shot_speed"] = float(a.trim_prefix("--speed="))
 	for i in count:
 		await get_tree().create_timer(6.0 if i == 0 else gap).timeout
-		if "--hits" in OS.get_cmdline_user_args() and i >= 8 and i <= 10:
+		if "--hits" in OS.get_cmdline_user_args() and i >= 4 and i <= 6:
 			# Dev (rooms-alive): three hits in a row on your ship (flash check).
 			var mh := multiplayer.get_unique_id()
 			if crew.has(mh) and ships.has(crew[mh].ship):
@@ -4380,7 +4383,7 @@ func _take_screenshots(prefix: String) -> void:
 							var fam10 := a10.trim_prefix("--stand-room=")
 							get_tree().create_timer(7.0).timeout.connect(func():
 								for i10 in sh.types.size():
-									if Defs.family(sh.types[i10]) == fam10:
+									if Defs.family(sh.types[i10]) == fam10 or sh.types[i10] == fam10:
 										# The part's middle cell, so the room is framed whole.
 										var cs10: Array = sh.cells_of(i10)
 										var mid10 := Vector3.ZERO
@@ -4392,7 +4395,16 @@ func _take_screenshots(prefix: String) -> void:
 												var o11 := a11.trim_prefix("--stand-off=").split(",")
 												mid10 += Vector3(float(o11[0]), 0, float(o11[1]))
 										var t10 := Interior.nearest_walkable(sh, Vector3i(roundi(mid10.x), roundi(mid10.y), roundi(mid10.z)))
-										_put_on_foot(me, sh.ship_id, Interior.open_spot(sh, t10, Interior.tile_center(t10)))
+										var at10: Vector3 = Interior.open_spot(sh, t10, Interior.tile_center(t10))
+										# --stand-shift=X,Z: metres off that spot (clips of a
+										# seated crewmate, so you don't stand in front of them).
+										for a13 in OS.get_cmdline_user_args():
+											if a13.begins_with("--stand-shift="):
+												var o13 := a13.trim_prefix("--stand-shift=").split(",")
+												at10 += Vector3(float(o13[0]), 0, float(o13[1]))
+										_put_on_foot(me, sh.ship_id, at10)
+										if controller and controller.has_method("teleport"):
+											controller.teleport(at10)
 										_sync_crew.rpc(crew)
 										break)
 					# --shot-doom=FAMILY: break that part and wear it 3/4 of the way to
