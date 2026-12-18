@@ -1010,6 +1010,116 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 	return ""
 
 
+## THE CURSOR CARD (vision 2026-12-18): the one thing drawn at the cursor.
+## Line 1, largest: the verdict, with a tick or a cross (readable without
+## colour): "CLICK: place Laser S" or why not. Then what you hold (seat,
+## ghost), then what is under the cursor and any problem marked there. It
+## sits beside the ghost and the part under the cursor, never on them, and
+## flips side at the grid's edge. No delay, no fade.
+func _cursor_card(ed: Control, font: Font) -> void:
+	var rows := []   # [text, colour, size, mark] mark: "ok" | "no" | "warn" | ""
+	var keep := Rect2()   # what the card must not cover
+	if not door_mode:
+		var sz := DesignLib.footprint(tool, rot)
+		var f := facing if _faces(tool) else ""
+		keep = _cell_rect(_hover, sz)
+		for k in _sym(_hover, sz, f):   # mirror copies are part of the ghost
+			keep = keep.merge(_cell_rect(k[0], sz))
+		var why := _why_not(_hover, sz, f).trim_prefix("X  ")
+		var nm := _pname(tool)
+		if why != "":
+			rows.append([why[0].to_upper() + why.substr(1), BAD_COLOR.lightened(0.35), 15, "no"])
+		elif not _touches_ship(_hover, sz):
+			rows.append(["CLICK: place %s, not attached" % nm, WARN, 15, "warn"])
+			rows.append(["It would float free: join it to the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
+		else:
+			rows.append(["CLICK: place %s" % nm, OK_COLOR.lightened(0.25), 15, "ok"])
+		var held := []
+		if DesignLib.is_weapon(tool):
+			held.append("fired by " + DesignLib.SEAT_NAMES.get(seat, "").to_lower())
+		if ghost_brush:
+			held.append("as a ghost (planned, not built)")
+		if mirror or mirror_fb:
+			held.append("mirror on")
+		if not held.is_empty():
+			rows.append([", ".join(held).capitalize().substr(0, 1) + ", ".join(held).substr(1), Color(1, 1, 1, 0.75), 13, ""])
+	if _owner.has(_hover):
+		var ho: Vector3i = _owner[_hover]
+		var he: Array = cells[ho]
+		keep = keep.merge(_cell_rect(ho, DesignLib.footprint(he[0], he[3]))) if keep.size != Vector2.ZERO else _cell_rect(ho, DesignLib.footprint(he[0], he[3]))
+		var txt := "Here: " + _pname(he[0])
+		if DesignLib.is_weapon(he[0]):
+			txt += " (" + DesignLib.SEAT_NAMES.get(he[1], "").to_lower() + ")"
+		if he[4]:
+			txt += ", ghost"
+		elif _auto.has(ho):
+			txt += " (auto skin)"
+		var help: String = Keybinds.fmt(PART_HELP.get(he[0], "")).get_slice(". ", 0).trim_suffix(".")
+		if help != "":
+			txt += ": " + help + "."
+		rows.append([txt, Color(1, 1, 1, 0.92), 13, ""])
+	elif keep.size == Vector2.ZERO:
+		keep = _cell_rect(_hover)
+	var hi := _issue_at(_hover)
+	if hi >= 0:
+		var it: Dictionary = _issues[hi]
+		rows.append(["%d %s: %s" % [_issue_number(hi), it.tag, it.text], ERR if it.sev == DesignLib.STOP else WARN, 13, ""])
+	if rows.is_empty():
+		return
+	var tw := minf(300.0, ed.size.x - 40.0)
+	var mark_w := 22.0
+	var hs := []
+	var th := 10.0
+	for r in rows:
+		var w: float = tw - (mark_w if r[3] != "" else 0.0)
+		var h := font.get_multiline_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, w, r[2]).y
+		hs.append(h)
+		th += h + 3.0
+	var cw := tw + 14.0
+	var bottom := ed.size.y - 66.0   # the key legend lives below this
+	# Right of what it describes, else left, below, above: the first spot
+	# that keeps the card whole on the grid. Never over the ghost.
+	var cands := [Vector2(keep.end.x + 12.0, keep.position.y), Vector2(keep.position.x - 12.0 - cw, keep.position.y),
+		Vector2(keep.get_center().x - cw * 0.5, keep.end.y + 10.0), Vector2(keep.get_center().x - cw * 0.5, keep.position.y - th - 10.0)]
+	var pos: Vector2 = cands[0]
+	for ci in cands.size():
+		var c: Vector2 = cands[ci]
+		if ci >= 2:
+			c.x = clampf(c.x, 4.0, maxf(4.0, ed.size.x - cw - 4.0))
+		else:
+			c.y = clampf(c.y, 4.0, maxf(4.0, bottom - th))
+		if c.x >= 4.0 and c.x + cw <= ed.size.x - 4.0 and c.y >= 4.0 and c.y + th <= bottom:
+			pos = c
+			break
+	pos = pos.clamp(Vector2(4, 4), Vector2(maxf(4.0, ed.size.x - cw - 4.0), maxf(4.0, bottom - th)))
+	var box := Rect2(pos, Vector2(cw, th))
+	ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.94))
+	ed.draw_rect(box, Color(rows[0][1], 0.7) if rows[0][3] != "" else Color(0.45, 0.65, 1.0, 0.5), false, 1.5)
+	var y := pos.y + 6.0
+	for i in rows.size():
+		var r: Array = rows[i]
+		var x := pos.x + 7.0
+		if r[3] != "":
+			_verdict_mark(ed, Vector2(x + 8.0, y + font.get_ascent(r[2]) * 0.55), r[3], r[1])
+			x += mark_w
+		ed.draw_multiline_string(font, Vector2(x, y + font.get_ascent(r[2])), r[0], HORIZONTAL_ALIGNMENT_LEFT, tw - (x - pos.x - 7.0), r[2], -1, r[1])
+		y += hs[i] + 3.0
+
+
+## Tick, cross or "!" drawn as shapes: the verdict reads without colour.
+func _verdict_mark(ed: Control, c: Vector2, kind: String, col: Color) -> void:
+	match kind:
+		"ok":
+			ed.draw_polyline(PackedVector2Array([c + Vector2(-6, 0), c + Vector2(-2, 5), c + Vector2(7, -6)]), col, 3.0)
+		"no":
+			ed.draw_line(c + Vector2(-6, -6), c + Vector2(6, 6), col, 3.0)
+			ed.draw_line(c + Vector2(-6, 6), c + Vector2(6, -6), col, 3.0)
+		"warn":
+			ed.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(8, 6), c + Vector2(-8, 6)]), col)
+			ed.draw_line(c + Vector2(0, -3), c + Vector2(0, 2), Color.BLACK, 2.0)
+			ed.draw_circle(c + Vector2(0, 4.2), 1.1, Color.BLACK)
+
+
 ## Short reason a part can't go here ("" when it can), for the cursor.
 func _why_not(p: Vector3i, sz: Vector3i, f: String) -> String:
 	if not _fits(p, sz):
@@ -3189,29 +3299,8 @@ func _draw_editor_now() -> void:
 				var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
 				for ci in 4:
 					ed.draw_dashed_line(cn[ci], cn[(ci + 1) % 4], hc, 2.0, 5.0)
-				var fnt := ThemeDB.fallback_font
-				ed.draw_string_outline(fnt, r.position + Vector2(0, -4), "not attached", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.85))
-				ed.draw_string(fnt, r.position + Vector2(0, -4), "not attached", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hc)
 			else:
 				ed.draw_rect(r, hc, false, 2.0)
-		# What you hold, at the cursor (G: "knowing what is going on").
-		if not _owner.has(_hover) or _why_not(_hover, sz, f) != "":
-			var hr := _cell_rect(_hover, sz)
-			var hn: String = _pname(tool) + ("  (ghost)" if ghost_brush else "") + (("  -  " + DesignLib.SEAT_NAMES.get(seat, "").to_lower()) if DesignLib.is_weapon(tool) else "")
-			var hp := hr.position + Vector2(hr.size.x + 6, 12)
-			var hw := ThemeDB.fallback_font.get_string_size(hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			if hp.x + hw > ed.size.x - 6.0:
-				hp.x = hr.position.x - hw - 6.0
-			ed.draw_string_outline(ThemeDB.fallback_font, hp, hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
-			ed.draw_string(ThemeDB.fallback_font, hp, hn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
-		var why := _why_not(_hover, sz, f)
-		if why != "":
-			var r0 := _cell_rect(_hover, sz)
-			var wfont := ThemeDB.fallback_font
-			var wp := r0.position + Vector2(0, r0.size.y + 15)
-			wp.x = clampf(wp.x, 6.0, maxf(6.0, ed.size.x - wfont.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x - 8.0))
-			ed.draw_string_outline(wfont, wp, why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
-			ed.draw_string(wfont, wp, why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BAD_COLOR.lightened(0.35))
 		if _owner.has(_hover):
 			ed.draw_rect(_cell_rect(_owner[_hover], DesignLib.footprint(cells[_owner[_hover]][0], cells[_owner[_hover]][3])), Color(1, 1, 1, 0.5), false, 1.0)
 	if _rect_from != null and _hover_ok:
@@ -3220,60 +3309,8 @@ func _draw_editor_now() -> void:
 		var rr := r0.merge(r1)
 		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
-	# What is under the cursor: a boxed tooltip beside the cursor, wrapped,
-	# so it never covers the marks' own labels at the top of the grid and
-	# is never cut mid-sentence (QA builder-learn #7, #10).
 	if _hover_ok:
-		var tips := []
-		if _owner.has(_hover):
-			var he: Array = cells[_owner[_hover]]
-			var txt := _pname(he[0])
-			if DesignLib.is_weapon(he[0]):
-				txt += "  (" + DesignLib.SEAT_NAMES.get(he[1], "") + ")"
-			if he[4]:
-				txt += "  ghost"
-			elif _auto.has(_owner[_hover]):
-				txt += "  (auto skin)"
-			var help: String = Keybinds.fmt(PART_HELP.get(he[0], "")).get_slice(". ", 0).trim_suffix(".")
-			if help != "":
-				txt += ": " + help + "."
-			tips.append([txt, Color(1, 1, 1, 0.92)])
-		var hi := _issue_at(_hover)
-		if hi >= 0:
-			var it: Dictionary = _issues[hi]
-			tips.append(["%d %s: %s" % [_issue_number(hi), it.tag, it.text], ERR if it.sev == DesignLib.STOP else WARN])
-		if not tips.is_empty():
-			var tw := minf(280.0, ed.size.x - 30.0)
-			var hs := []
-			var th := 8.0
-			for tp in tips:
-				var sz := font.get_multiline_string_size(tp[0], HORIZONTAL_ALIGNMENT_LEFT, tw, 13)
-				hs.append(sz.y)
-				th += sz.y + 4.0
-			# Beside the hovered part (or cell), never on top of it, so arrows
-			# and nozzles it describes stay visible (QA recheck).
-			var m := ed.get_local_mouse_position()
-			var pr := Rect2(m, Vector2.ONE)
-			if _owner.has(_hover):
-				var ho: Vector3i = _owner[_hover]
-				pr = _cell_rect(ho, DesignLib.footprint(cells[ho][0], cells[ho][3]))
-			else:
-				pr = _cell_rect(_hover)
-			# Left of the part: the held part's own label sits to its right.
-			var pos := Vector2(pr.position.x - tw - 22.0, pr.position.y)
-			if pos.x < 4.0:
-				pos.x = pr.end.x + 10.0
-			if pos.x + tw + 16.0 > ed.size.x:
-				pos = Vector2(m.x - (tw + 12.0) * 0.5, pr.end.y + 8.0)
-				if pos.y + th > ed.size.y - 40.0:
-					pos.y = pr.position.y - th - 8.0
-			pos = pos.clamp(Vector2(4, 4), ed.size - Vector2(tw + 16.0, th + 4.0))
-			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.02, 0.03, 0.05, 0.92))
-			ed.draw_rect(Rect2(pos, Vector2(tw + 12.0, th)), Color(0.45, 0.65, 1.0, 0.5), false, 1.0)
-			var y := pos.y + 4.0 + font.get_ascent(13)
-			for ti in tips.size():
-				ed.draw_multiline_string(font, Vector2(pos.x + 6.0, y), tips[ti][0], HORIZONTAL_ALIGNMENT_LEFT, tw, 13, -1, tips[ti][1])
-				y += hs[ti] + 4.0
+		_cursor_card(ed, font)
 	if _guide:
 		_guide.draw_grid(ed)
 	_first_steps_bottom = _draw_first_steps(ed, font)
