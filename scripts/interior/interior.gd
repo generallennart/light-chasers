@@ -1567,6 +1567,41 @@ func highlighted_part() -> int:
 	return _hl_part
 
 
+## Ship bar hover (HUD thread): the pointed room lights up in 3D, a pointed
+## crew member gets a ring on their tile.
+var _crew_ring: MeshInstance3D = null
+
+
+func _follow_bar_pointer() -> void:
+	var on := Clarity.pointed(ship.ship_id)
+	if on and not Clarity.point_crew and not Clarity.point_parts.is_empty():
+		highlight_part(int(Clarity.point_parts[0]))
+	else:
+		highlight_part(-1)
+	var ring_at = null
+	if on and Clarity.point_crew and not Clarity.point_tiles.is_empty():
+		ring_at = Clarity.point_tiles[0]
+	if ring_at is Vector3i:
+		if _crew_ring == null:
+			var tm := TorusMesh.new()
+			tm.inner_radius = 0.42
+			tm.outer_radius = 0.52
+			_crew_ring = MeshInstance3D.new()
+			_crew_ring.name = "CrewPointer"
+			_crew_ring.mesh = tm
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = Color(1, 1, 1, 0.9)
+			_crew_ring.material_override = m
+			_crew_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(_crew_ring)
+		var t: Vector3i = ring_at
+		_crew_ring.position = Vector3(t.x * TILE, floor_y(t.y) + 0.05, t.z * TILE)
+		_crew_ring.visible = true
+	elif _crew_ring != null:
+		_crew_ring.visible = false
+
+
 func _process(_delta: float) -> void:
 	if _hl_mat != null and _hl_node != null:
 		_hl_mat.albedo_color.a = 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.006)
@@ -1576,6 +1611,7 @@ func _process(_delta: float) -> void:
 	# icons and labels catch up the frame it is shown again.
 	if not is_visible_in_tree():
 		return
+	_follow_bar_pointer()
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)
 	# Room lights: a fresh hit flashes; a BROKEN system's room flickers cold

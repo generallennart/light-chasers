@@ -131,13 +131,13 @@ def glyph(name, ringed=True):
         circ(d, .5, .5, .1, fill=None, outline=W, width=int(.035 * S))
         circ(d, .5, .5, .03)
     # --- rooms-allin r5: every room type its own symbol (vision) ---
-    elif name == "teleporter":    # figure in a beam, dashes rising
-        circ(d, .5, .33, .07)
-        poly(d, [(.41, .43), (.59, .43), (.57, .66), (.43, .66)])
-        rect(d, .3, .7, .7, .75, r=.02)
-        for x in (.3, .7):
-            for y in (.28, .42, .56):
-                rect(d, x - .025, y, x + .025, y + .08)
+    elif name == "teleporter":    # figure between thick dashed columns
+        circ(d, .5, .32, .08)
+        poly(d, [(.4, .44), (.6, .44), (.58, .68), (.42, .68)])
+        rect(d, .28, .72, .72, .78, r=.02)
+        for x in (.24, .76):
+            for y in (.26, .48):
+                rect(d, x - .05, y, x + .05, y + .14, r=.01)
     elif name == "emitter":       # beam emitter: block firing a straight beam
         rect(d, .24, .38, .44, .62, r=.03)
         rect(d, .44, .46, .78, .54)
@@ -190,11 +190,11 @@ def glyph(name, ringed=True):
     elif name == "refinery":      # funnel over a bar
         poly(d, [(.26, .26), (.74, .26), (.56, .5), (.56, .6), (.44, .6), (.44, .5)])
         rect(d, .3, .66, .7, .76, r=.02)
-    elif name == "mining":        # solid drill cone, two grooves, sideways into rock
-        poly(d, [(.14, .32), (.3, .32), (.62, .5), (.3, .68), (.14, .68)])
-        for x in (.3, .42):
-            d.line([(x * S, .36 * S), ((x + .06) * S, .64 * S)], fill=(0, 0, 0, 0), width=int(.04 * S))
-        poly(d, [(.66, .22), (.86, .3), (.88, .7), (.68, .8), (.62, .5)])
+    elif name == "mining":        # a clear drill cone, two grooves, pointing sideways
+        rect(d, .14, .36, .28, .64)
+        poly(d, [(.28, .26), (.28, .74), (.84, .5)])
+        for x in (.38, .52):
+            d.line([(x * S, .3 * S), ((x + .07) * S, .7 * S)], fill=(0, 0, 0, 0), width=int(.035 * S))
     elif name == "seeder":        # spiral seed
         pts = [(.5 + (.02 + .012 * t) * math.cos(t * .5), .5 + (.02 + .012 * t) * math.sin(t * .5)) for t in range(0, 22)]
         line(d, pts, .04)
@@ -213,9 +213,9 @@ def glyph(name, ringed=True):
     elif name == "ion":           # bolt cut out of a filled disc (never a naked bolt)
         circ(d, .5, .5, .27)
         poly(d, [(.56, .26), (.38, .54), (.49, .54), (.43, .76), (.64, .46), (.53, .46), (.6, .26)], fill=(0, 0, 0, 0))
-    elif name == "emp":           # broken ring with a spark in the gap
-        d.arc([.24 * S, .24 * S, .76 * S, .76 * S], 30, 330, fill=W, width=int(.08 * S))
-        poly(d, [(.68, .36), (.6, .5), (.7, .5), (.64, .64), (.8, .46), (.7, .46), (.76, .36)])
+    elif name == "emp":           # broken ring with a fat bolt in the middle
+        d.arc([.22 * S, .22 * S, .78 * S, .78 * S], 40, 320, fill=W, width=int(.07 * S))
+        poly(d, [(.56, .28), (.38, .54), (.49, .54), (.43, .74), (.64, .46), (.53, .46), (.6, .28)])
     elif name == "stunner":       # 8 thin equal rays round a small dot
         for a in range(0, 360, 45):
             r = math.radians(a + 22.5)

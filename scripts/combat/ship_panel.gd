@@ -240,7 +240,7 @@ func _draw() -> void:
 			if not Interior.is_structure(_ship.types[i]) and not Defs.family(_ship.types[i]) in ["hull", "armor", "hatch", "extinguisher"]:
 				var isz := minf(minf(r.size.x, r.size.y) * 0.86, 26.0)
 				if isz >= 9.0:
-					var tx: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(_ship.types[i]))
+					var tx: Texture2D = RoomArt.bar_icon(_ship.types[i])
 					if tx != null:
 						draw_texture_rect(tx, Rect2(r.get_center() - Vector2.ONE * isz * 0.5, Vector2.ONE * isz), false, Color(1, 1, 1, 0.95) if not off else Color(1, 1, 1, 0.5))
 			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
