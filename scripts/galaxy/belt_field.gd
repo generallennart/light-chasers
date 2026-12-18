@@ -1,0 +1,215 @@
+class_name BeltField
+extends RefCounted
+## Solid asteroid belts (vision 2026-12-17, provisional knobs): every big
+## rock drawn in a belt has a body. Boulders are not stored: each 1 km cell
+## of a belt makes its own from the seed, so host and clients get the same
+## rocks with no sync. Plain rock, never mineable (mining clusters are the
+## pockets GalaxyGen strings along the band). Physics reaches them through
+## Phenomena.bodies_near -> arena.rocks_near (bounce, speed damage, shots,
+## pods, lock-on avoidance); art draws boulders of 3 m and up from near().
+
+const CELL := 1000.0             # m, cell edge
+const R_MIN := 3.0              # m, smallest boulder (art draws gravel below)
+const R_MAX := 60.0
+static var density := 30.0      # candidate boulders per km^3 in a full clump (~12 per km^3 on the band on average; knob, --belt-density=)
+const THICK_IN := 0.03          # of the band width: full thickness ...
+const THICK_OUT := 0.07         # ... fading out by here (matches the drawn band)
+const CACHE_MAX := 6000
+
+var galaxy: Node
+var _belts := {}                # sys id -> [belt feature dicts]
+var _keep := {}                 # sys id -> [[local pos, clear radius]]
+var _cells := {}                # sys*16+fi -> {Vector3i: [[local pos, r, seed, id, rock entry]]}
+var _n_cells := 0
+var _memo := {}                 # (250 m cell, sys) -> rock entries within reach + 250 m
+const MEMO := 125.0           # m: memo cell; callers get boulders within reach + MEMO
+
+
+func _init(g: Node) -> void:
+	galaxy = g
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--belt-density="):
+			density = float(a.trim_prefix("--belt-density="))
+	for s in g.data.systems:
+		var list: Array = []
+		for f in s.features:
+			if str(f.kind) == "belt":
+				list.append(f)
+		if list.is_empty():
+			continue
+		_belts[int(s.id)] = list
+		_keep[int(s.id)] = _keepouts(s)
+	if "--belt-dump" in OS.get_cmdline_user_args():
+		_dump.call_deferred()
+
+
+## LAN check (vision rule 4): host and client print the same boulders.
+func _dump() -> void:
+	for sid in _belts:
+		var f: Dictionary = _belts[sid][0]
+		var bs: Array = near(sid, Vector3(float(f.mid), 0, 0), 1500.0)
+		bs.sort_custom(func(x, y): return str(x[3]) < str(y[3]))
+		var txt := ""
+		for b in bs:
+			txt += "%s@%s r%.2f;" % [b[3], str((b[0] as Vector3).snapped(Vector3.ONE * 0.01)), float(b[1])]
+		print("BELT DUMP sys %d: %d boulders, hash %d, first %s" % [sid, bs.size(), hash(txt), txt.substr(0, 140)])
+
+
+func has_belt(sys: int) -> bool:
+	return _belts.has(sys)
+
+
+## Inside a belt's band (local point, with a margin in m)?
+func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
+	for f in _belts.get(sys, []):
+		var w: float = float(f.radius) - float(f.inner)
+		var rho := Vector2(local.x, local.z).length()
+		if rho > float(f.inner) - margin and rho < float(f.radius) + margin and absf(local.y) < w * THICK_OUT + margin:
+			return true
+	return false
+
+
+## Boulders within `reach` of a system-local point: [[local pos, r, seed, id, rock entry]].
+static var prof_us := 0
+static var prof_n := 0
+static var prof_cells := 0
+func near(sys: int, local: Vector3, reach: float) -> Array:
+	var _t0 := Time.get_ticks_usec()
+	prof_n += 1
+	var out: Array = []
+	var belts: Array = _belts.get(sys, [])
+	for fi in belts.size():
+		var f: Dictionary = belts[fi]
+		var w: float = float(f.radius) - float(f.inner)
+		var rho := Vector2(local.x, local.z).length()
+		if rho < float(f.inner) - reach - CELL or rho > float(f.radius) + reach + CELL or absf(local.y) > w * THICK_OUT + reach + R_MAX:
+			continue
+		var lo := ((local - Vector3.ONE * (reach + R_MAX)) / CELL).floor()
+		var hi := ((local + Vector3.ONE * (reach + R_MAX)) / CELL).floor()
+		var slab := w * THICK_OUT + R_MAX
+		lo.y = maxf(lo.y, floorf(-slab / CELL))
+		hi.y = minf(hi.y, floorf(slab / CELL))
+		for cx in range(int(lo.x), int(hi.x) + 1):
+			for cy in range(int(lo.y), int(hi.y) + 1):
+				for cz in range(int(lo.z), int(hi.z) + 1):
+					for b in _cell(sys, fi, f, cx, cy, cz):
+						if (b[0] as Vector3).distance_to(local) < reach + float(b[1]):
+							out.append(b)
+	prof_us += Time.get_ticks_usec() - _t0
+	return out
+
+
+## Rock entries for arena.rocks_near ([world pos, radius]: plain asteroids).
+## A superset per 250 m cell, kept (boulders never move) and shared by
+## every caller (ships, shots, pods): callers test the distance themselves.
+func rocks_near(pos: Vector3, sys: int, reach := 250.0) -> Array:
+	if not _belts.has(sys):
+		return []
+	var off: Vector3 = galaxy.system(sys).offset
+	var local := pos - off
+	if not in_band(sys, local, reach + R_MAX + MEMO):
+		return []
+	if _memo.size() > 20000:
+		_memo.clear()   # boulders never move: the memo only needs a size cap
+	var mc := Vector3i((local / MEMO).floor())
+	var key := Vector4i(mc.x, mc.y, mc.z, sys)
+	if _memo.has(key):
+		return _memo[key]
+	var out: Array = []
+	for b in near(sys, (Vector3(mc) + Vector3.ONE * 0.5) * MEMO, reach + MEMO):
+		out.append(b[4])
+	_memo[key] = out
+	return out
+
+
+## Density 0..1 at a local point (band profile x thickness x clumps).
+static func keep_at(f: Dictionary, local: Vector3, salt: int) -> float:
+	var w: float = float(f.radius) - float(f.inner)
+	var u := (Vector2(local.x, local.z).length() - float(f.inner)) / w
+	var prof := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u))
+	var thick := 1.0 - smoothstep(w * THICK_IN, w * THICK_OUT, absf(local.y))
+	var q := Vector2(local.x, local.z) / w
+	var cl := smoothstep(0.3, 0.75, _vnoise(q * 1.4, salt) * 0.7 + _vnoise(q * 5.0, salt + 1) * 0.3)
+	return prof * thick * lerpf(0.25, 1.0, cl)
+
+
+func _cell(sys: int, fi: int, f: Dictionary, cx: int, cy: int, cz: int) -> Array:
+	var sk := sys * 16 + fi
+	var ck := Vector3i(cx, cy, cz)
+	var per: Dictionary = _cells.get(sk, {})
+	if per.has(ck):
+		return per[ck]
+	if _n_cells > CACHE_MAX:
+		_cells.clear()
+		_n_cells = 0
+		per = {}
+	if per.is_empty():
+		_cells[sk] = per
+	prof_cells += 1
+	var key := "%d:%d:%d:%d:%d" % [sys, fi, cx, cy, cz]
+	var off: Vector3 = galaxy.system(sys).offset
+	var out: Array = []
+	var w: float = float(f.radius) - float(f.inner)
+	var c0 := Vector3(cx, cy, cz) * CELL
+	var mid := c0 + Vector3.ONE * CELL * 0.5
+	var rho := Vector2(mid.x, mid.z).length()
+	if rho > float(f.inner) - CELL and rho < float(f.radius) + CELL and absf(mid.y) < w * THICK_OUT + CELL:
+		var salt := int(f.mid) + sys * 7919
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([salt, cx, cy, cz])
+		# Candidates at the full-clump density, each kept by the local density.
+		var n := int(density * pow(CELL / 1000.0, 3.0) + rng.randf())
+		var keep: Array = _keep.get(sys, [])
+		for i in n:
+			var p := c0 + Vector3(rng.randf(), rng.randf(), rng.randf()) * CELL
+			var r := lerpf(R_MIN, R_MAX, pow(rng.randf(), 3.0))
+			var sd := rng.randi()
+			if rng.randf() >= keep_at(f, p, salt):
+				continue
+			var free := true
+			for k in keep:
+				if p.distance_to(k[0]) < float(k[1]) + r:
+					free = false
+					break
+			if free:
+				out.append([p, r, sd, "%s:%d" % [key, i], [off + p, r]])
+	per[ck] = out
+	_n_cells += 1
+	return out
+
+
+## Places no boulder may sit (vision rule 6): worlds and gates (s.keep),
+## mining clusters, the exchange, Outposts, arrival spots, nests.
+static func _keepouts(s: Dictionary) -> Array:
+	var out: Array = []
+	for k in s.get("keep", []):
+		out.append([k[0], float(k[1]) + 100.0])
+	for p in s.get("pockets", []):
+		out.append([p.pos, 600.0])
+	for r in s.get("rocks", []):
+		out.append([r[0], float(r[1]) + 80.0])
+	if s.has("station"):
+		out.append([s.station, 1500.0])
+	for t in s.get("outposts", {}):
+		out.append([s.outposts[t], 2600.0])
+	for sp in GalaxyGen.arrival_spots(s):
+		out.append([sp, 1500.0])
+	for to in s.get("jumps", {}):
+		out.append([s.jumps[to], 1300.0])
+	for n in s.get("nests", []):
+		out.append([n, 500.0])
+	return out
+
+
+static func _hash01(ix: int, iy: int, salt: int) -> float:
+	return float(hash([ix, iy, salt]) & 0xFFFFFF) / float(0xFFFFFF)
+
+
+static func _vnoise(p: Vector2, salt: int) -> float:
+	var i := p.floor()
+	var fr := p - i
+	fr = fr * fr * (Vector2(3, 3) - 2.0 * fr)
+	var ix := int(i.x)
+	var iy := int(i.y)
+	return lerpf(lerpf(_hash01(ix, iy, salt), _hash01(ix + 1, iy, salt), fr.x),
+		lerpf(_hash01(ix, iy + 1, salt), _hash01(ix + 1, iy + 1, salt), fr.x), fr.y)

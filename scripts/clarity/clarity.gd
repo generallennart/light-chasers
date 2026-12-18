@@ -17,6 +17,29 @@ const VIEW_NAMES := ["BATTLE: your ship on the left, a card per enemy on the rig
 const SIGHT_RADIUS := 1100.0
 
 ## True if a ship is close enough to your ship to be seen (sight radius).
+## System on screen (galaxy matches): set every frame by the galaxy from the
+## VIEWED ship (seat, walk, killcam, ally view, spectate), -1 = no galaxy.
+## Space-local: every system sits at the origin, so a ship of another
+## system can share coordinates with yours; nothing of it may show.
+static var view_sys := -1
+## Camera far plane for the system on screen (set with view_sys): its whole
+## width plus its sun's glow, never past Space.FAR. Space-local: a far plane
+## sized to the galaxy would reach into nothing (other systems are hidden).
+static var view_far := 0.0
+
+
+static func far() -> float:
+	return view_far if view_far > 0.0 else Space.FAR
+
+
+## True when s is in the system on screen (always outside galaxy matches).
+static func here(s: Node) -> bool:
+	if view_sys < 0 or s == null:
+		return true
+	var sy = s.get("system")
+	return sy == null or int(sy) < 0 or int(sy) == view_sys
+
+
 ## The pilot room's one name on this ship, everywhere on the HUD (vision:
 ## a Frigate's header, prompt, supply row and notices all say BRIDGE).
 static func brain_word(ship: Node) -> String:
@@ -38,11 +61,49 @@ const PROM_NEAR := 60.0
 static func in_sight(mine: Node, s: Node) -> bool:
 	if s.get("stowed") == true:
 		return false   # a spare in its Outpost's hangar (galaxy): not out in space
+	if not here(s):
+		return false   # another system (space-local: same coordinates, other space)
 	if mine == null or s == mine:
 		return true
+	return fog_sees(mine.global_position, s)
+
+
+## Nebula sight (art r3 / vision): set every 0.2 s by body_warn from the ship
+## you view. Inside a glowing nebula you see 600 m, in a dark one 300 m
+## (Phenomena sight constants); a ship inside cover is unseen past its own
+## limit too. fog_phen = the galaxy's Phenomena, or null outside the galaxy.
+static var fog_limit := INF
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE" or ""
+static var fog_phen = null
+## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
+static var shot_cam: Camera3D = null
+## Seconds a ship mark fades after nebula cover swallows it (vision: never blink out).
+static var lost_fade := 1.6
+## When the pilot's SHIFT/SPACE travel row last drew (other lines skip what it says).
+static var travel_row_at := -10.0
+## Your own ship's box on screen while piloting (world labels keep off it).
+static var own_ship_rect := Rect2()
+static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
+static var travel_row_frame := -10
+
+
+## The pilot's travel row was drawn last frame or this one (by frames, not
+## seconds: at low frame rates a 0.3 s window misses every other frame).
+static func travel_row_on() -> bool:
+	return Engine.get_process_frames() - travel_row_frame <= 2
+
+
+## Can a viewer at eye see ship s? Sight radius, your cover and theirs.
+static func fog_sees(eye: Vector3, s: Node) -> bool:
 	# Measured to the hull's edge, so a huge ship shows up when its bow does.
 	var r: float = s.radius if "radius" in s else 0.0
-	return s.global_position.distance_to(mine.global_position) - r <= SIGHT_RADIUS
+	var d: float = s.global_position.distance_to(eye) - r
+	if d > SIGHT_RADIUS:
+		return false
+	var lim: float = fog_limit
+	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
+		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
 ## the v0.5 speeds, so volleys can be read and answered by turning; "fast"
@@ -237,6 +298,9 @@ static func glow(team: int) -> Color:
 	return TEAM_GLOW[posmod(team, 4)] if team >= 0 else Color("c3c8d0")
 
 static var view := View.AUTO
+## The pilot's stick ring on screen this frame (goal text keeps off it).
+static var stick_ring := Rect2()
+static var stick_ring_frame := -10
 ## AUTO view state, set every frame by the split view: a fight is on (enemy
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.

@@ -14,6 +14,8 @@ const W_DESIGNS := {
 	"LaserTest": {"name": "LaserTest", "layers": {0: ["h L1h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"PilotTest": {"name": "PilotTest", "layers": {0: ["Lph Lph ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"BoostTest": {"name": "BoostTest", "layers": {0: ["h H h h ", "T R + T ", "+ + + + ", "] h h ] "]}},
+	# Sun sitter (heat finding): three rows of armour ahead of the cockpit.
+	"SunBow": {"name": "SunBow", "layers": {0: ["# # # # ", "# # # # ", "# # # # ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -21,7 +23,16 @@ const W_DESIGNS := {
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES
 	await _frames(3)
-	await _run()
+	if arena.galaxy != null and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--sun-sit")):
+		await _sun_sit()
+	elif arena.galaxy != null and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--belt-fight")):
+		await _belt_fight()
+	elif arena.galaxy != null:
+		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
+		# system-local cases only (space-local guard "missile_cross").
+		await _galaxy_cases()
+	else:
+		await _run()
 	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	for f in fails:
 		print("  FAIL: ", f)
@@ -660,6 +671,136 @@ func _boost_checks() -> void:
 	b.queue_free()
 
 
+## Space-local guards (needs a galaxy): shots stay in their system, and a
+## missile whose target jumped follows it through the gate ("missile_cross").
+func _galaxy_cases() -> void:
+	var g = arena.galaxy
+	await _frames(20)
+	var a := 0
+	var links: Array = g.system(a).get("links", [])
+	_check(not links.is_empty(), "system 0 has a link")
+	if links.is_empty():
+		return
+	var b: int = int(links[0])
+	var gate: Vector3 = g.jump_point(a, b)
+	var inward: Vector3 = (g.to_world(a, Vector3.ZERO) - gate).normalized()
+	var tpos: Vector3 = gate + inward * 300.0 + Vector3(0, 60, 0)
+	var spos: Vector3 = tpos + inward * 250.0
+	var shooter := _spawn(0, "Ranger", spos, 0.0)
+	var target := _spawn(1, "Ranger", tpos, 0.0)
+	await _frames(3)
+	g.place(shooter, a, spos)
+	g.place(target, a, tpos)
+	shooter.look_at(tpos, Vector3.UP)
+	shooter.target_id = target.ship_id
+	shooter.target_module = -1
+	var hp0 := _hp(target)
+	# A ship of another system never counts: same_system, fight test, lock.
+	var other := _spawn(1, "Ranger", spos + Vector3(30, 0, 0), 0.0)
+	await _frames(2)
+	g.place(other, b, spos + Vector3(30, 0, 0))
+	_check(not arena.same_system(shooter, other), "ships in two systems are not in the same system")
+	other.alive = false
+	arena.ships.erase(other.ship_id)
+	other.queue_free()
+	# Fire a homing missile, then the target jumps away.
+	var dir: Vector3 = (tpos - spos).normalized()
+	var before: Array = arena._projectiles.keys()
+	arena.fire(shooter, "rocket", spos + dir * 12.0, dir * 40.0, "")
+	var pid := -1
+	for k in arena._projectiles:
+		if not k in before:
+			pid = k
+	_check(pid >= 0 and int(arena._projectiles[pid].sys) == a, "a missile carries its system")
+	await _frames(10)
+	g.on_jump(target, b)
+	_check(int(target.system) == b, "the target jumped to system %d" % b)
+	var crossed := false
+	var hit := false
+	for n in 60 * 20:
+		await _frames(1)
+		if arena._projectiles.has(pid):
+			if int(arena._projectiles[pid].sys) == b:
+				crossed = true
+		elif crossed:
+			break
+		else:
+			break
+		if _hp(target) < hp0:
+			hit = true
+	hit = hit or _hp(target) < hp0
+	_check(crossed, "missile_cross: a missile whose target jumped follows it to its system")
+	_check(hit, "missile_cross: it can hit the target there (hp %.0f -> %.0f)" % [hp0, _hp(target)])
+	# A shot in one system never hits a ship of another at the same spot.
+	var ghost_pos: Vector3 = target.global_position + target.global_basis.z * 0.0
+	var foe := _spawn(1, "Ranger", ghost_pos + Vector3(0, 0, -200), 0.0)
+	await _frames(2)
+	g.place(foe, a, target.global_position)   # same coordinates, system a
+	var hpo := _hp(foe)
+	var before2: Array = arena._projectiles.keys()
+	arena.fire(foe, "laser", target.global_position + Vector3(0, 0, 40), Vector3(0, 0, -400), "")
+	var lid := -1
+	for k in arena._projectiles:
+		if not k in before2:
+			lid = k
+	# 40 m at 400 m/s: past the target's spot after ~6 frames. A shot that hit
+	# would be gone; ambient damage in the target's system can't fool this.
+	await _frames(15)
+	_check(lid >= 0 and arena._projectiles.has(lid) and (arena._projectiles[lid].pos as Vector3).z < target.global_position.z - target.radius,
+		"a shot in system %d flies through the spot of a ship in system %d" % [a, b])
+	_check(_hp(foe) == hpo, "the firing ship is never hit by its own shot")
+	await _nebula_cases()
+
+
+## Bots see by their ship's sensors (vision 2026-12-17): a bot inside a
+## glowing nebula does not target a ship 800 m away; a bot outside does not
+## target a ship inside a nebula past its sight limit.
+func _nebula_cases() -> void:
+	var g = arena.galaxy
+	var ph = g.phenomena
+	var sys := -1
+	var nf: Dictionary = {}
+	for s in g.data.systems:
+		for f in s.features:
+			if str(f.kind) == "nebula_emission":
+				sys = int(s.id)
+				nf = f
+				break
+		if sys >= 0:
+			break
+	if sys < 0 or ph == null:
+		print("  (no emission nebula in this galaxy: nebula cases skipped)")
+		return
+	var centre: Vector3 = g.to_world(sys, GalaxyGen.feature_pos(nf, ph.clock()))
+	_check(ph.nebula_at(centre, sys) == "nebula_emission", "the nebula's centre is inside it")
+	# Find the cloud's edge along +x, then points 200 m and 1000 m inside it.
+	var dir := Vector3.RIGHT
+	var edge := centre
+	var n := 0
+	while ph.nebula_at(edge, sys) != "" and n < 400:
+		edge += dir * 100.0
+		n += 1
+	var in1: Vector3 = edge - dir * 300.0
+	var in2: Vector3 = in1 - dir * 800.0
+	var out1: Vector3 = edge + dir * 500.0
+	_check(ph.nebula_at(in1, sys) == "nebula_emission" and ph.nebula_at(in2, sys) == "nebula_emission" and ph.nebula_at(out1, sys) == "",
+		"test spots: two inside the nebula, one outside")
+	var a := _spawn(0, "Ranger", in1, 0.0)
+	var b := _spawn(1, "Ranger", in2, 0.0)
+	await _frames(2)
+	g.place(a, sys, in1)
+	g.place(b, sys, in2)
+	await _frames(60)   # contacts refresh every 0.5 s
+	_check(not BotBrain.sees(a, b, arena) and not BotBrain.sees(b, a, arena), "two bots 800 m apart inside a glowing nebula do not see each other")
+	g.place(b, sys, out1)
+	await _frames(60)
+	var d: float = a.global_position.distance_to(b.global_position)
+	_check(not BotBrain.sees(b, a, arena), "a bot outside does not see a ship inside the nebula %d m away" % int(d))
+	g.place(a, sys, out1 + dir * 900.0)
+	await _frames(60)
+	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
+
+
 ## A crewed preset flown alone says WHY parts are off and what turns them on
 ## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
 func _crew_note_check() -> void:
@@ -679,3 +820,165 @@ func _crew_note_check() -> void:
 	l.alive = false
 	arena.ships.erase(lid)
 	l.queue_free()
+
+
+## Dev check (space-big): two bot ships fight inside a solid asteroid belt.
+## -- --offline --spectate --weapons-test --galaxy --seed=N --belt-fight[=A:B:SECS]
+## Prints BELT lines: distance, rock hits vs ship hits, stuck/dead.
+func _belt_fight() -> void:
+	var g = arena.galaxy
+	await _frames(20)
+	var spec := "Lancer:Ranger:90"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--belt-fight="):
+			spec = a.trim_prefix("--belt-fight=")
+	var sp := spec.split(":")
+	var sys := -1
+	var f: Dictionary = {}
+	for s in g.data.systems:
+		for ft in s.features:
+			if str(ft.kind) == "belt":
+				sys = int(s.id)
+				f = ft
+				break
+		if sys >= 0:
+			break
+	if sys < 0:
+		print("BELT no belt in this galaxy")
+		return
+	Net.settings.bots = 1
+	var mid: float = float(f.get("mid", (float(f.radius) + float(f.inner)) * 0.5))
+	var base: Vector3 = g.to_world(sys, Vector3(mid, 0, 0))
+	var a := _spawn(0, sp[0], base, 0.0)
+	var gap := float(sp[3]) if sp.size() > 3 else 400.0
+	var b := _spawn(1, sp[1], base + Vector3(0, 0, -gap), PI)
+	await _frames(2)
+	g.place(a, sys, base)
+	g.place(b, sys, base + Vector3(0, 0, -gap))
+	var n_near: int = g.belts.near(sys, Vector3(mid, 0, -200), 400.0).size() if g.belts else -1
+	print("BELT sys %d mid %d m, boulders within 400 m of the fight: %d" % [sys, int(mid), n_near])
+	var rock0: int = arena.sim_rock_hits
+	var hp_a0 := _hp(a)
+	var hp_b0 := _hp(b)
+	var secs := float(sp[2]) if sp.size() > 2 else 90.0
+	var t := 0.0
+	var dmin := INF
+	var dsum := 0.0
+	var dn := 0
+	while t < secs and a.alive and b.alive:
+		await _frames(30)
+		t += 0.5
+		var d: float = a.global_position.distance_to(b.global_position)
+		dmin = minf(dmin, d)
+		if t > 20.0:
+			dsum += d
+			dn += 1
+		if int(t * 2.0) % 20 == 0:
+			print("BELT t %d s: gap %d m, cruise %s/%s, speeds %.0f/%.0f, hp %.0f%%/%.0f%%, rock hits %d" % [int(t), int(d), a.cruise, b.cruise, a.velocity.length(), b.velocity.length(), 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, arena.sim_rock_hits - rock0])
+	print("BELT DONE %s vs %s: %d s, min gap %d m, mean gap after 20 s %d m, rock hits %d, ship hp %.0f%% / %.0f%%, alive %s/%s, fired %s" % [sp[0], sp[1], int(t), int(dmin), int(dsum / maxf(1, dn)), arena.sim_rock_hits - rock0, 100.0 * _hp(a) / hp_a0, 100.0 * _hp(b) / hp_b0, a.alive, b.alive, str(arena.sim_fired)])
+
+
+## Honest finding for vision/galaxy (G: "a sun-surviving ship" may hide the
+## Core): park ships in a star's heat band with nothing healing them except
+## modelled crew. -- --offline --spectate --weapons-test --galaxy --seed=N
+## --sun-sit=DESIGN[,DESIGN..]:FRAC:SECS:REPAIRERS
+## FRAC 0 = heat edge, 1 = kill line. Station keeping: velocity zeroed each
+## tick (a pilot holding position). REPAIRERS crew each heal the most damaged
+## part at Defs.REPAIR_RATE (optimistic: no walking, no reach limit). Bot
+## crews resupply shield batteries (Supply._bot_haul). Fires run as normal.
+func _sun_sit() -> void:
+	var g = arena.galaxy
+	var ph = g.phenomena
+	await _frames(20)
+	var spec := "Ranger:0.5:120:0"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sun-sit="):
+			spec = a.trim_prefix("--sun-sit=")
+	var sp := spec.split(":")
+	var designs := sp[0].split(",")
+	var frac := float(sp[1])
+	var secs := float(sp[2])
+	var reps := int(sp[3])
+	var sys := -1
+	var star: Array = []
+	for s in g.data.systems:
+		for e in ph.stars(s):
+			if e[1].kind == "star" and float(e[1].dps) > 0.0:
+				sys = int(s.id)
+				star = e
+				break
+		if sys >= 0:
+			break
+	if sys < 0:
+		print("SUN no star in this galaxy")
+		return
+	var st: Dictionary = star[1]
+	var centre: Vector3 = star[0]
+	var dd: float = float(st.kill) + (1.0 - frac) * (float(st.heat) - float(st.kill))
+	var dps: float = float(st.dps) * (0.05 + 1.6 * frac * frac)
+	print("SUN sys %d type %s: star dps %.0f, kill %d m, heat %d m; parked at %d m (frac %.2f) = %.1f HP/s on %d facing parts; repairers %d" % [sys, g.system(sys).type, float(st.dps), int(st.kill), int(st.heat), int(dd), frac, dps, Phenomena.HEAT_PARTS, reps])
+	var ships: Array = []
+	var k := 0
+	for dn in designs:
+		var dir := Vector3(cos(k * 0.9), 0.0, sin(k * 0.9))
+		var pos: Vector3 = centre + dir * dd
+		var s: Node = _spawn_w(0, dn, pos, 0.0) if W_DESIGNS.has(dn) else _spawn(0, dn, pos, 0.0)
+		ships.append([dn, s, _hp(s), pos])
+		k += 1
+	await _frames(2)
+	var face := sp.size() > 4 and sp[4] == "face"
+	for e in ships:
+		g.place(e[1], sys, e[3])
+		if face:
+			e[1].look_at(centre, Vector3.UP)   # nose (and front shields) to the star
+	var t := 0.0
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var next_print := 0.0
+	while t < secs:
+		await _frames(1)
+		t += dt
+		for e in ships:
+			var s = e[1]
+			if not is_instance_valid(s) or not s.alive:
+				if e.size() < 5:
+					e.append(t)   # time of death
+				continue
+			s.global_position = e[3]
+			s.velocity = Vector3.ZERO
+			s.ang_velocity = Vector3.ZERO
+			for r in reps:
+				var worst := -1
+				var wf := 1.0
+				for i in s.types.size():
+					if s.ghost[i] or s.part_gone(i):
+						continue
+					var mx: float = Defs.part_hp(s.types[i])
+					var f: float = s.hp[i] / maxf(mx, 1.0)
+					if f < wf:
+						wf = f
+						worst = i
+				if worst >= 0:
+					s.heal_module(worst, Defs.REPAIR_RATE * dt)
+		if t >= next_print:
+			next_print += 15.0
+			var line := "SUN t %d s:" % int(t)
+			for e in ships:
+				var s = e[1]
+				if not is_instance_valid(s) or not s.alive:
+					line += "  %s DEAD" % e[0]
+					continue
+				line += "  %s hp %.0f%% shield %.0f" % [e[0], 100.0 * _hp(s) / e[2], s.shield_hp]
+			print(line)
+	var out := "SUN DONE frac %.2f reps %d:" % [frac, reps]
+	for e in ships:
+		if is_instance_valid(e[1]) and e[1].alive:
+			out += "  %s SURVIVED (%.0f%%)" % [e[0], 100.0 * _hp(e[1]) / e[2]]
+		else:
+			out += "  %s died at %d s" % [e[0], int(e[4]) if e.size() > 4 else -1]
+	print(out)
+	var vals := ""
+	for dn in designs:
+		var dd2: Dictionary = DesignLib.normalize(W_DESIGNS[dn]) if W_DESIGNS.has(dn) else DesignLib.get_design(dn)
+		vals += "%s %d; " % [dn, int(DesignLib.stats(dd2).value)]
+	out = "SUN VALUES " + vals
+	print(out)

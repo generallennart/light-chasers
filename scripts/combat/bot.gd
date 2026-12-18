@@ -30,7 +30,7 @@ const STICK_EASE := 3.0
 const SIDE_STICKY := 1.6
 ## Galaxy matches: bots only notice enemies this close (a test arena has no
 ## limit). Their strategy (scripts/match) moves them between fights.
-const NOTICE_RANGE := 1500.0
+const NOTICE_RANGE := 1500.0   # unused in galaxies now: Bot.sees (contacts) decides
 ## Kinds of fights (G 2026-12-10 21:37): the side that sees it is losing
 ## tries to flee; the chaser then shoots for thrusters (and jump drives).
 ## PROVISIONAL knobs. A bot flees when its hull is below FLEE_HEALTH and the
@@ -51,7 +51,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)
-	if target != null and arena.get("galaxy") and target.global_position.distance_to(ship.global_position) > NOTICE_RANGE * 1.3:
+	if target != null and not arena.same_system(ship, target):
+		target = null
+	if target != null and not sees(ship, target, arena):
 		target = null
 	if target == null or not target.alive or target.team == ship.team:
 		target = _target(ship, arena)
@@ -122,7 +124,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		move += round_dir * orbit * (ORBIT_DODGE if dodging else (ORBIT_SHIELDED if shielded else ORBIT_STEADY))
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
 		# Steer around asteroids ahead.
-		for rk in arena.rocks_near(ship.global_position):
+		for rk in arena.rocks_near(ship.global_position, int(ship.system)):
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -233,21 +235,38 @@ static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "
 	return options.pick_random() if options else -1
 
 
+## What a bot may know about an enemy ship is what a player in its seat
+## could (vision 2026-12-17): in a galaxy, its team's contacts (sensors,
+## scanner parts, nebula sight limits, shared like a player's map), or, for
+## sides without a shared map (pirates), its own sensors. Test fights: all.
+static func sees(ship: Node, s: Node, arena: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null:
+		return true
+	if not arena.same_system(ship, s):
+		return false
+	var c = g.contacts.get(ship.team)
+	if c != null:
+		return s.ship_id in c
+	var d: float = s.global_position.distance_to(ship.global_position)
+	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s)))
+
+
 static func _target(ship: Node, arena: Node):
 	var best = null
 	var best_d := INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and not s.stowed:
+		if s.team != ship.team and s.alive and not s.stowed and arena.same_system(s, ship):
 			# NPC haulers are fair game for pirates only; team bots leave
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
 				continue
 			if s.team == Finds.TEAM:
 				continue   # abandoned ships: nobody is aboard to fight
-			var d: float = s.global_position.distance_squared_to(ship.global_position)
-			if arena.get("galaxy") and d > NOTICE_RANGE * NOTICE_RANGE:
+			if not sees(ship, s, arena):
 				continue
+			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if d < best_d:
 				best_d = d
 				best = s
@@ -316,12 +335,21 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 		var best_d := 2000.0
 		for id in arena.ships:
 			var a = arena.ships[id]
-			if a == ship or not a.alive or a.team != ship.team:
+			if a == ship or not a.alive or a.team != ship.team or not arena.same_system(a, ship):
 				continue
 			var rel: Vector3 = a.global_position - ship.global_position
 			if rel.length() < best_d and rel.normalized().dot(to.normalized()) < 0.3:
 				best_d = rel.length()
 				run_dir = rel.normalized()
+	# Never run out past the system's edge (vision): near it, run along it
+	# and back inward instead.
+	var gx = arena.get("galaxy") if arena else null
+	if gx:
+		var sys: int = gx.ship_system(ship)
+		var rel_c: Vector3 = ship.global_position - gx.to_world(sys, Vector3.ZERO)
+		var r_sys: float = GalaxyGen.radius_of(gx.system(sys))
+		if rel_c.length() > r_sys * 0.85 and run_dir.dot(rel_c.normalized()) > 0.0:
+			run_dir = (run_dir - rel_c.normalized() * (run_dir.dot(rel_c.normalized()) + 0.5)).normalized()
 	var away: Vector3 = (ship.global_basis.inverse() * run_dir).normalized()
 	var turn := Vector3(clampf(away.y * 1.6, -1, 1), clampf(-away.x * 1.6, -1, 1), 0.0)
 	if away.z > 0.0:

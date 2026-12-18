@@ -111,7 +111,7 @@ func _spawn_world() -> void:
 			continue
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
-			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU)
+			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU, s.id)
 			_info[id] = {"mode": "nest", "home": pos, "dest": pos}
 			var guards := 2 + (1 if level() >= 2 else 0)
 			for k in guards:
@@ -125,7 +125,7 @@ func _spawn_world() -> void:
 
 func _spawn(sys: int, pos: Vector3, mode: String) -> int:
 	var design: String = SHIPS[randi() % SHIPS.size()]
-	var id: int = arena.spawn_ship_at(PIRATE_TEAM, design, {}, pos, randf() * TAU)
+	var id: int = arena.spawn_ship_at(PIRATE_TEAM, design, {}, pos, randf() * TAU, sys)
 	_info[id] = {"mode": mode, "home": pos, "dest": pos, "system": sys}
 	return id
 
@@ -170,17 +170,21 @@ func _pick_roam_dests() -> void:
 		var g: Dictionary = _groups.get(i.get("group", 0), {})
 		if s == null or g.is_empty():
 			continue
-		var here: int = galaxy.system_of(s.global_position)
+		var here: int = galaxy.ship_system(s)
 		if here != g.sys:
 			# On the way: the jump point toward the next system of the route.
 			var path: Array = galaxy.route(here, g.sys)
 			i.dest = galaxy.jump_point(here, path[0]) if not path.is_empty() else s.global_position
+			i.dest_sys = here
 			i.hop = path[0] if not path.is_empty() else -1
 		else:
 			i.hop = -1
-			if s.global_position.distance_to(i.dest) < 200.0 or galaxy.system_of(i.dest) != here or randf() < 0.05:
+			# dest_sys: stacked systems share coordinates, so a destination
+			# names its system (a gate in the last system is stale here).
+			if s.global_position.distance_to(i.dest) < 200.0 or int(i.get("dest_sys", -1)) != here or randf() < 0.05:
 				# Drift around the goal: a pocket nearby is where farmers are.
 				i.dest = g.goal + Vector3(randf_range(-400, 400), randf_range(-60, 60), randf_range(-400, 400))
+				i.dest_sys = here
 
 
 ## A new place to go: any system (homes too unless "pirates_in_homes" is
@@ -208,15 +212,19 @@ func _new_plan(g: Dictionary) -> void:
 	elif roll < 0.85 and not sy.homes.is_empty():
 		var t: int = sy.homes[randi() % sy.homes.size()]
 		local = galaxy.local_of(galaxy.outpost_pos(t)) + GalaxyGen._disc_point(_rng(), 900.0, 2500.0)
+	elif roll < 0.92 and sy.get("merchant", false) and sy.has("station"):
+		local = sy.station + GalaxyGen._disc_point(_rng(), 600.0, 1500.0)   # prey on traffic at the Exchange
 	else:
-		local = GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(sy) * 0.17, GalaxyGen.radius_of(sy) * 0.83)
+		# Open space, but never inside the star's own orbit (big systems).
+		var r0: float = maxf(GalaxyGen.radius_of(sy) * 0.17, GalaxyGen.inner_orbit(sy) * 1.1)
+		local = GalaxyGen._disc_point(_rng(), r0, maxf(r0 + 1000.0, GalaxyGen.radius_of(sy) * 0.83))
 	g.sys = sy.id
-	g.goal = galaxy.to_world(sy.id, local)
+	g.goal = galaxy.inside(sy.id, galaxy.to_world(sy.id, local))   # never past the system's edge
 
 
 ## A roaming pirate at its jump point: through the lane, like anyone else.
 func _hop(s: Node, i: Dictionary) -> void:
-	var from: int = galaxy.system_of(s.global_position)
+	var from: int = galaxy.ship_system(s)
 	var to: int = i.get("hop", -1)
 	if to < 0:
 		return
@@ -282,7 +290,7 @@ func navigate(s: Node) -> void:
 		var best_d := CHASE_RANGE
 		for id in arena.ships:
 			var e = arena.ships[id]
-			if e.team == PIRATE_TEAM or not e.alive or e.stowed or MatchRules.is_base(e):
+			if e.team == PIRATE_TEAM or not e.alive or e.stowed or MatchRules.is_base(e) or not arena.same_system(e, s):
 				continue
 			var d: float = e.global_position.distance_to(s.global_position)
 			if d < best_d:

@@ -714,6 +714,10 @@ func _handle_command_line() -> void:
 	# --no-bot-teams. Hosting keeps the lobby default (off); --bot-teams on.
 	if "--offline" in args:
 		Net.settings.galaxy_bots = true
+	if "--sun-test" in args:
+		# The sun test needs a plain single star: ordinary systems unless the
+		# command line names types (a random galaxy may have none).
+		Net.settings.system_types = ["common", "common", "common"]
 	for a in args:
 		if a == "--bot-teams":
 			Net.settings.galaxy_bots = true

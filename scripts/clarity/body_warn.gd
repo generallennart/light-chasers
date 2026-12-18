@@ -39,6 +39,7 @@ func _process(delta: float) -> void:
 	if _scan <= 0.0:
 		_scan = 0.2
 		_w = _pick()
+		_fog()
 	queue_redraw()
 
 
@@ -52,6 +53,8 @@ func _eye() -> Node:
 		if cam:
 			for id in arena.ships:
 				var o = arena.ships[id]
+				if not Clarity.here(o):
+					continue
 				var dd: float = cam.global_position.distance_to(o.global_position)
 				if o.alive and dd < bd:
 					bd = dd
@@ -199,7 +202,148 @@ func _dist(m: float) -> String:
 	return "%d m" % roundi(m)
 
 
+## Inside nebula cover: how far you can see (vision: the HUD says why the
+## ships and labels past the murk are gone).
+var _in_storm := false
+var _edge_name := ""
+var _edge_home := Vector3.ZERO
+
+
+func _fog() -> void:
+	Clarity.fog_limit = INF
+	Clarity.fog_kind = ""
+	var g = arena.get("galaxy") if arena else null
+	Clarity.fog_phen = g.phenomena if g != null else null
+	_in_storm = false
+	if g == null or g.phenomena == null:
+		return
+	var ms = arena.ships.get(int(controller.my().get("ship", 0))) if controller else null
+	if ms and ms.alive and not g.storm_at(ms.global_position).is_empty():
+		_in_storm = true
+	# System edge (galaxy-variety's rule): say so on the plate and point home.
+	_edge_name = ""
+	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
+		var e: Array = g.edge_state(ms)
+		if float(e[0]) > g.EDGE_WARN:
+			var sid: int = g.ship_system(ms)
+			_edge_name = str(g.system(sid).get("name", "the system")).to_upper()
+			_edge_home = g.to_world(sid, Vector3.ZERO)
+	# From the camera, like art's fog: what the view can see.
+	var cam: Camera3D = Clarity.shot_cam
+	if cam == null or not is_instance_valid(cam):
+		cam = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var at: Vector3 = cam.global_position
+	var sys: int = Clarity.view_sys if Clarity.view_sys >= 0 else g.system_of(at)
+	if g.system(sys).has("tangle"):
+		Clarity.fog_kind = "TANGLED SPACE"
+	else:
+		match g.phenomena.nebula_at(at, sys):
+			"nebula_dark":
+				Clarity.fog_kind = "DARK NEBULA"
+			"nebula_emission":
+				Clarity.fog_kind = "GLOWING NEBULA"
+	if Clarity.fog_kind != "":
+		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
+
+
+## Past the edge warning: the way back. A ring on the star when it is in
+## view, else an arrow on the screen edge toward it (vision: no turning blind).
+func _draw_home() -> void:
+	if _edge_name == "" or Clarity.map_open or Clarity.walking:
+		return
+	var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var f := ThemeDB.fallback_font
+	var col := Color("f0c080")
+	var area := Rect2(Vector2.ZERO, size).grow(-60.0)
+	var behind := cam.is_position_behind(_edge_home)
+	var p := cam.unproject_position(_edge_home)
+	var txt := "STAR · the way back"
+	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var tp: Vector2
+	if not behind and area.has_point(p):
+		draw_arc(p, 18.0, 0, TAU, 28, Color(0, 0, 0, 0.8), 5.0)
+		draw_arc(p, 18.0, 0, TAU, 28, col, 2.0)
+		tp = p + Vector2(-tw * 0.5, 40.0)
+	else:
+		var local: Vector3 = cam.global_transform.affine_inverse() * _edge_home
+		var dir := Vector2(local.x, -local.y)
+		if dir.length() < 0.001:
+			dir = Vector2(0, 1)
+		dir = dir.normalized()
+		var c := area.get_center()
+		var tx: float = (area.size.x * 0.5) / maxf(absf(dir.x), 0.001)
+		var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
+		var e := c + dir * minf(tx, ty)
+		var side := dir.orthogonal()
+		# A real arrow (shaft + narrow head) so its direction reads at a
+		# glance; a squat triangle reads as "up" whatever way it points.
+		var tail := e - dir * 30.0
+		draw_line(tail, e - dir * 6.0, Color(0, 0, 0, 0.85), 8.0)
+		draw_line(tail, e - dir * 6.0, col, 4.0)
+		var tri := PackedVector2Array([e + dir * 14.0, e - dir * 10.0 + side * 10.0, e - dir * 10.0 - side * 10.0])
+		draw_colored_polygon(tri, col)
+		tri.append(tri[0])
+		draw_polyline(tri, Color(0, 0, 0, 0.85), 2.0)
+		e = tail
+		# Label sits just inside the arrow, its near edge just behind the shaft.
+		var half := absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0
+		var lc := e - dir * (8.0 + half)
+		tp = lc + Vector2(-tw * 0.5, 5.0)
+	tp.x = clampf(tp.x, 8.0, size.x - tw - 8.0)
+	var r := Rect2(tp + Vector2(-6, -16), Vector2(tw + 12, 22))
+	draw_rect(r, Color(0, 0, 0, 0.7))
+	draw_rect(r, Color(col, 0.55), false, 1.0)
+	draw_string(f, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	Clarity.add_mark(r)
+
+
+func _draw_fog() -> void:
+	if Clarity.map_open or Clarity.walking:
+		return
+	# "Where you are" lines share one plate at the top (vision: never two
+	# places speaking about the space around you).
+	var lines: Array = []
+	if Clarity.fog_kind != "":
+		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
+	if _in_storm:
+		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
+	if _edge_name != "":
+		lines.append("LEAVING %s · nothing out here, turn back to its star" % _edge_name)
+	if lines.is_empty():
+		return
+	var f := ThemeDB.fallback_font
+	var fs := 15
+	var w := 0.0
+	for t in lines:
+		w = maxf(w, f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	var lh := fs + 8.0
+	var box := Rect2(size.x / 2.0 - w / 2.0 - 12.0, size.y * 0.13 - fs - 6.0, w + 24.0, lh * lines.size() + 6.0)
+	for _i in 10:
+		if not Clarity.under_hud(box):
+			break
+		box.position.y += 30.0
+	Clarity.add_block(box)   # the body line steps below it
+	draw_rect(box, Color(0, 0, 0, 0.62))
+	# Dotted frame: a soft volume, like the map draws nebulae.
+	var x := box.position.x
+	while x < box.end.x:
+		draw_line(Vector2(x, box.position.y), Vector2(minf(x + 4.0, box.end.x), box.position.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
+		draw_line(Vector2(x, box.end.y), Vector2(minf(x + 4.0, box.end.x), box.end.y), Color(0.85, 0.87, 0.98, 0.8), 1.5)
+		x += 8.0
+	for i in lines.size():
+		var t: String = lines[i]
+		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") else Color(0.92, 0.94, 1.0)
+		draw_string(f, Vector2(size.x / 2.0 - tw / 2.0, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
 func _draw() -> void:
+	_draw_fog()
+	_draw_home()
 	if _w.is_empty() or Clarity.map_open:
 		return
 	var f := ThemeDB.fallback_font

@@ -242,7 +242,7 @@ static func strange_erase(arena: Node, s: Node, at: Vector3) -> void:
 	s.set_meta("erased", true)
 	s.set_meta("last_harm", "a strange warhead")
 	arena.log_event("strange_erased", {"ship": s.display_name(), "team": s.team})
-	arena.add_strange_cloud(at)
+	arena.add_strange_cloud(at, int(s.system))
 	s._strange_erase.rpc()
 	s._check_destroyed(arena)
 
@@ -358,7 +358,7 @@ static func hack_pulse(owner: Node, arena: Node) -> bool:
 	var any := false
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == owner.team or not s.alive or s.hacks.is_empty():
+		if s.team == owner.team or not s.alive or s.hacks.is_empty() or not arena.same_system(s, owner):
 			continue
 		var h: Dictionary = s.hacks.duplicate()
 		for k in h:
@@ -383,7 +383,7 @@ static func _step_hacks(s: Node, delta: float, arena: Node) -> void:
 		h[k][6] = maxf(0.0, h[k][6] - delta)
 		var m: int = h[k][3]
 		var owner = arena.ships.get(h[k][4])
-		if s.hp[m] <= 0.0 or owner == null or not owner.alive or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
+		if s.hp[m] <= 0.0 or owner == null or not owner.alive or not arena.same_system(s, owner) or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
 			h.erase(k)
 	s.hacks = h
 
@@ -464,7 +464,7 @@ static func _first_ship_on_ray(s: Node, from: Vector3, dir: Vector3, length: flo
 	var best_p := Vector3.ZERO
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == s or not o.alive:
+		if o == s or not o.alive or not arena.same_system(s, o):
 			continue
 		var to: Vector3 = o.global_position - from
 		var t: float = to.dot(dir)
@@ -605,7 +605,10 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at an array part to vent"))
 	var end: Vector3 = muzzle + dir * w.range
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
-	for rk in arena.rocks:
+	for rki in arena.rocks.size():
+		if not rock_in_system(arena, rki, s):
+			continue
+		var rk: Array = arena.rocks[rki]
 		var c := Geometry3D.get_closest_point_to_segment(rk[0], muzzle, end)
 		if c.distance_to(rk[0]) <= rk[1] and (hit.is_empty() or muzzle.distance_to(c) < muzzle.distance_to(hit[1])):
 			hit = []
@@ -657,6 +660,14 @@ static func array_explode(s: Node, i: int, arena: Node) -> void:
 				s._hurt(k, Defs.ARRAY_BLAST_DAMAGE, arena)
 
 
+## Whether rock k is in ship s's system (system-local coordinates: every
+## system sits at the origin, so a rock of another system shares positions).
+static func rock_in_system(arena: Node, k: int, s: Node) -> bool:
+	if arena.get("galaxy") == null or k >= arena.rock_info.size():
+		return true
+	return int(arena.rock_info[k].get("system", -1)) in [-1, int(s.system)]
+
+
 # --- Tractor beam -----------------------------------------------------------------------
 
 static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> bool:
@@ -670,7 +681,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	# A small rock in the beam's way (forgiving 8 m beam).
 	for k in arena.rocks.size():
 		var rk: Array = arena.rocks[k]
-		if rk[1] > Defs.TRACTOR_ROCK_MAX:
+		if rk[1] > Defs.TRACTOR_ROCK_MAX or not rock_in_system(arena, k, s):
 			continue
 		var t: float = (rk[0] - muzzle).dot(dir)
 		if t < 0.0 or t > w.range:
@@ -682,7 +693,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	if best == "":
 		# Fall back to the declared target if it is in range.
 		var tgt = arena.ships.get(s.target_id)
-		if tgt and tgt.alive and tgt.global_position.distance_to(muzzle) <= w.range:
+		if tgt and tgt.alive and arena.same_system(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
 			best = "ship:%d" % tgt.ship_id
 	if best == "":
 		_label_to_crew(arena, s, "TRACTOR: nothing in reach (%d m)" % int(w.range))
@@ -702,7 +713,7 @@ static func _tractor_end(s: Node, arena: Node) -> Array:
 	var k := int(parts[1])
 	if parts[0] == "ship":
 		var o = arena.ships.get(k)
-		if o == null or not o.alive:
+		if o == null or not o.alive or not arena.same_system(s, o):
 			return []
 		return [o.global_position, float(o.types.size()), o]
 	if parts[0] == "rock" and k < arena.rocks.size():
@@ -821,7 +832,7 @@ static func hook_target(s: Node, arena: Node):
 	if parts.size() != 3:
 		return null
 	var o = arena.ships.get(int(parts[1]))
-	return o if o and o.alive else null
+	return o if o and o.alive and arena.same_system(s, o) else null
 
 
 static func hook_part(s: Node) -> int:
@@ -884,7 +895,7 @@ static func in_fight(s: Node, arena: Node) -> bool:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if o.alive and fight_foe(s, o) and arena.same_system(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
 			return true
 	return false
 
@@ -896,6 +907,8 @@ static func in_fight(s: Node, arena: Node) -> bool:
 static func mark_foe_hit(s: Node, team: int) -> void:
 	if is_instance_valid(s) and team != s.team and team >= 0 and team != Haulers.TRADER_TEAM and team != Finds.TEAM:
 		s.set_meta("foe_hit_t", Time.get_ticks_msec() / 1000.0)
+		s.set_meta("foe_hit_team", team)
+		s.set_meta("foe_hit_n", int(s.get_meta("foe_hit_n", 0)) + 1)
 
 
 static func fight_foe(s: Node, o: Node) -> bool:
@@ -960,7 +973,7 @@ static func held_by(ship: Node, arena: Node) -> String:
 	var key := "ship:%d" % ship.ship_id
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == ship or not o.alive:
+		if o == ship or not o.alive or not arena.same_system(o, ship):
 			continue
 		if o.tractor_on == key:
 			return "a tractor beam holds the ship"
@@ -1059,7 +1072,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
+		if not o.alive or not arena.same_system(s, o) or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
 			continue
 		var local: Vector3 = (o.global_transform.affine_inverse() * center) / o.CELL
 		for k in o.cells.size():
@@ -1102,6 +1115,8 @@ static func collide_ships(arena: Node) -> void:
 
 
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
+	if not arena.same_system(a, b):
+		return
 	var d: float = a.global_position.distance_to(b.global_position)
 	if d > a.radius + b.radius:
 		return
@@ -1181,7 +1196,7 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = spd * CRUISE_LOOKAHEAD
 	var dt: float = s.get_physics_process_delta_time()
-	for rk in arena.rocks_near(s.global_position):
+	for rk in arena.rocks_near(s.global_position, int(s.system)):
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(dir)
 		if ahead <= 0.0 or ahead > reach + rk[1]:
@@ -1206,19 +1221,46 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 ## heading, brakes if none is close, and pushes out if already inside.
 const CRUISE_DANGER_LOOK := 4.0     # seconds ahead
 const CRUISE_DANGER_MIN := 600.0    # metres ahead at least
+const BELT_LOOK_MAX := 6000.0       # metres of belt looked at ahead (perf)
+const BELT_LOOK_STEP := 500.0       # spacing of the spheres strung along the path
 const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
 
 
 static func _cruise_hazards(s: Node, arena: Node) -> void:
-	if not arena.has_method("keep_out"):
-		return
-	var zones: Array = arena.keep_out(s.global_position)
-	var ph = arena.galaxy
+	var ph = arena.get("galaxy")
 	if ph == null:
 		return
+	# The ship's own system (space-local: positions alone no longer say which).
+	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
 	var dt: float = s.get_physics_process_delta_time()
 	var spd: float = s.velocity.length()
-	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius)
+	if ph.belts and ph.belts.has_belt(ph.ship_system(s)):
+		# Belt boulders ahead join the zones (cruise only; hand flight pays).
+		var sys: int = ph.ship_system(s)
+		var off: Vector3 = ph.system(sys).offset
+		# Perf (space-big): one sphere round the whole look-ahead reached 25 km
+		# at 12 km/s and made thousands of 1 km cells every tick (1-7 s
+		# frames). Only boulders along the path matter: small spheres strung
+		# along it, at most BELT_LOOK_MAX ahead (the path is checked again
+		# each tick as the ship moves).
+		var look: float = minf(maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN), BELT_LOOK_MAX)
+		var near: Array = []
+		if spd > 1.0:
+			var fwd: Vector3 = s.velocity / spd
+			var step: float = BELT_LOOK_STEP
+			var seen := {}
+			var d := 0.0
+			while d <= look:
+				for b in ph.belts.near(sys, s.global_position - off + fwd * d, step * 0.75 + s.radius):
+					if not seen.has(b[3]):
+						seen[b[3]] = true
+						near.append(b)
+				d += step
+		if not near.is_empty():
+			zones = zones.duplicate()
+			for b in near:
+				zones.append([off + b[0], float(b[1]) + s.radius * 0.5, "an asteroid"])
+	var here: Array = ph.cruise_danger_at(s.global_position, zones, s.radius, ph.ship_system(s))
 	if not here.is_empty():
 		# Inside: kill the inward motion and shove out.
 		var out_dir: Vector3 = here[1]
@@ -1232,10 +1274,10 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		return
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = maxf(spd * CRUISE_DANGER_LOOK, CRUISE_DANGER_MIN)
-	var hit := _path_hit(ph, zones, s.global_position, dir, reach, s.radius)
+	var hit := _path_hit(ph, zones, s.global_position, dir, reach, s.radius, ph.ship_system(s))
 	if hit < 0.0:
 		return
-	var what: Array = ph.cruise_danger_at(s.global_position + dir * hit, zones, s.radius + 60.0)
+	var what: Array = ph.cruise_danger_at(s.global_position + dir * hit, zones, s.radius + 60.0, ph.ship_system(s))
 	var label: String = what[0] if not what.is_empty() else "danger"
 	# Nearest clear heading: rings of 15..90 degrees round the current one.
 	var side: Vector3 = dir.cross(Vector3.UP)
@@ -1249,7 +1291,7 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			var a := TAU * k / 8.0
 			var off: Vector3 = (side * cos(a) + up * sin(a) * 0.6).normalized()
 			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + off * sin(deg_to_rad(deg))).normalized()
-			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius) < 0.0:
+			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius, ph.ship_system(s)) < 0.0:
 				best = cand
 				break
 		if best != Vector3.ZERO:
@@ -1274,11 +1316,11 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 
 
 ## Distance along dir to the first dangerous point (sampled), or -1.
-static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: float, r: float) -> float:
+static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: float, r: float, sys := -1) -> float:
 	var n := 8
 	for i in range(1, n + 1):
 		var d := reach * i / n
-		if not ph.cruise_danger_at(from + dir * d, zones, r + 60.0).is_empty():
+		if not ph.cruise_danger_at(from + dir * d, zones, r + 60.0, sys).is_empty():
 			return d
 	return -1.0
 
@@ -1441,6 +1483,31 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 	s.cruise = st == 2
 
 
+## System edge (vision, provisional): open space, but told past
+## Galaxy.EDGE_WARN radii and no outward cruise past EDGE_STOP (inward works).
+const EDGE_NOTE := "LEAVING %s: nothing out here. Turn back toward the star"   # notice voice (clarity)
+static func _step_edge(s: Node, arena: Node) -> void:
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("edge_state"):
+		return
+	var e: Array = g.edge_state(s)
+	var k: float = e[0]
+	var out: Vector3 = e[1]
+	var name: String = str(g.system(g.ship_system(s)).get("name", "the system")).to_upper()
+	var note := EDGE_NOTE % name
+	if k > g.EDGE_WARN:
+		if s.jump_note == "" or s.jump_note == note:
+			s.jump_note = note
+	elif s.jump_note == note and k < g.EDGE_WARN - 0.05:
+		s.jump_note = ""
+	var nose: Vector3 = -s.global_basis.z
+	var outward: bool = nose.dot(out) > 0.0 or s.velocity.dot(out) > 0.0 and nose.dot(out) > -0.2
+	if k > g.EDGE_STOP and outward:
+		s.set_meta("edge_block", true)
+	elif s.has_meta("edge_block"):
+		s.remove_meta("edge_block")
+
+
 static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	if stunned(s, "helm"):
@@ -1477,6 +1544,9 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+	_step_edge(s, arena)
+	if held and s.has_meta("edge_block"):
+		held = false   # past the edge: cruise will not carry you further out
 	_step_cruise(s, held and s.jump_charge <= 0.0, delta, arena)
 	if s.jump_charge <= 0.0 and s.jump_kind != 0:
 		s.jump_kind = 0   # cancelled, lost or jumped (sound)

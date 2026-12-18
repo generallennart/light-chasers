@@ -16,6 +16,7 @@ uniform float rings = 0.0;       // radiation: concentric bands
 uniform float cells = 0.0;       // strange matter: cellular shimmer
 uniform float edge = 0.0;        // >0: only a rim (heat band / corona edge)
 uniform float seed = 0.0;
+uniform float fill = 0.0;        // clouds (1): dense out to the lobe's effect edge (CloudShape.SOFT 0.92), ragged
 
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float noise(vec3 p) {
@@ -41,7 +42,16 @@ void fragment() {
 	if (edge > 0.0) body = pow(1.0 - mu, edge) * 0.8;
 	vec3 p = normalize(obj) * noise_scale + vec3(seed, seed * 0.7, 0.0) + vec3(TIME * speed);
 	float n = fbm(p);
+	if (fill > 0.0) {
+		// Drawn = real (vision, bigger systems): the effect reaches 0.92 of
+		// the lobe, so the look must too. mu 0.39 is 0.92 out on the sphere;
+		// a noisy threshold keeps the outline ragged, never a disc edge.
+		float lo = 0.05 + 0.3 * fbm(p * 1.7 + 11.0);
+		body = mix(body, smoothstep(lo, lo + 0.4, mu), fill);
+	}
 	float a = density * body * smoothstep(0.25, 0.85, n + 0.2);
+	// Filled clouds: thicker knots and thin lanes inside, not a cotton ball.
+	if (fill > 0.0) a *= mix(1.0, 0.35 + 1.1 * smoothstep(0.3, 0.75, fbm(p * 2.6 + 5.0)), fill);
 	vec3 col = tint.rgb * (0.7 + 0.6 * n);
 	if (rings > 0.0) {
 		float band = 0.5 + 0.5 * sin((1.0 - mu) * rings * 6.2831 - TIME * 0.6);

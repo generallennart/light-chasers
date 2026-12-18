@@ -11,6 +11,10 @@ const CELL := Unit.CELL   # metres per grid cell: see unit.gd (the only place th
 
 var ship_id := 0
 var team := 0
+## The galaxy system this ship is in (space-local: positions only mean
+## something with it). -1 outside galaxy matches. Host sets it through
+## Galaxy.place(); synced.
+var system := -1
 var design_name := ""
 var design: Dictionary
 
@@ -639,7 +643,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":system"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -647,6 +651,19 @@ func _build_sync() -> void:
 
 
 var _prev_pos := Vector3.ZERO
+## Space-local stage C (specs/system-local-coords.md): positions are float32,
+## so far from a system's centre a slow ship's step rounds away (a 1.5 m/s
+## creep froze at 1,000 km). The rounding left over each tick is kept and
+## added to the next step (GDScript floats are 64-bit), so a ship's average
+## speed is exact at any distance on the stock signed runtime.
+var _carry := Vector3.ZERO
+
+func _move_carry(step: Vector3) -> void:
+	var wx: float = position.x + step.x + _carry.x
+	var wy: float = position.y + step.y + _carry.y
+	var wz: float = position.z + step.z + _carry.z
+	position = Vector3(wx, wy, wz)
+	_carry = Vector3(wx - position.x, wy - position.y, wz - position.z)
 
 
 ## Per seat: [guns that can fire at the seat's aim now, guns of the seat]
@@ -954,7 +971,7 @@ func simulate(delta: float, arena: Node) -> void:
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
 	_cruise_bleed(accel / smult if smult > 0.001 else accel, arena, delta)
-	position += velocity * delta
+	_move_carry(velocity * delta)
 	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
 	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
 	rotate_object_local(Vector3.FORWARD, ang_velocity.z * delta)
@@ -1286,7 +1303,7 @@ static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
 
 func lock_ok(arena: Node) -> bool:
 	var t = arena.ships.get(target_id)
-	return t != null and t.alive and t.team != team
+	return t != null and t.alive and t.team != team and arena.same_system(self, t)
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
@@ -1294,7 +1311,7 @@ func lock_ok(arena: Node) -> bool:
 func _rock_avoid(arena: Node, top: float, v_want: Vector3) -> Vector3:
 	var push := Vector3.ZERO
 	var ahead := global_position + velocity * 3.0
-	for rk in arena.rocks_near(global_position):
+	for rk in arena.rocks_near(global_position, system):
 		var c: Vector3 = rk[0]
 		var clear: float = rk[1] + radius + 3.0 * CELL
 		# Closest point of the path (now -> 3 s ahead) to the rock.
@@ -1500,7 +1517,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node) -> Vector3:
 	var t = arena.ships.get(target_id)
-	if t == null or not t.alive:
+	if t == null or not t.alive or not arena.same_system(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
@@ -2189,7 +2206,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))
-			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false)
+			wid = Economy.current.add_wreck(world_c, ext + CELL, pool, team, null, false, [], Basis.IDENTITY, system)
 			arena.drifting_wrecks.append({"id": wid, "p0": world_c, "vel": vel, "t": 0.0})
 		arena.log_event("broke_off", {"ship": display_name(), "parts": g.size()})
 		_break_away.rpc(PackedInt32Array(g), wid, vel, spin)
@@ -2273,7 +2290,7 @@ func _blast_outward(i: int, arena: Node) -> void:
 	var reach: float = Defs.DEATH_BLAST_REACH * sqrt(maxf(power, 0.2))
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == self or not o.alive or o.global_position.distance_to(center) > o.radius + reach:
+		if o == self or not o.alive or not arena.same_system(self, o) or o.global_position.distance_to(center) > o.radius + reach:
 			continue
 		var hit := false
 		for k in o.cells.size():

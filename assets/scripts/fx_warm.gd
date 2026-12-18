@@ -143,6 +143,28 @@ func _build() -> void:
 				pr.position = _slot()
 				pr.scale = Vector3.ONE * 0.12
 				add_child(pr)
+	# 6. Shaders made in code (not .gdshader files, so step 1 misses them):
+	#    nebula fog shells (first nebula you fly into), shield hit ripple
+	#    (first shield hit). Perf: each was a multi-second first draw on the
+	#    software renderer.
+	var inline: Array = [NebulaFog.shell_shader()]
+	var cfx: Script = load("res://scripts/clarity/clarity_fx.gd")
+	if cfx and cfx.get_script_constant_map().has("RIPPLE_SHADER"):
+		var rs: Shader = cfx.get("_ripple_shader")
+		if rs == null:
+			rs = Shader.new()
+			rs.code = cfx.get_script_constant_map()["RIPPLE_SHADER"]
+			cfx.set("_ripple_shader", rs)   # the same Shader object the game then uses
+		inline.append(rs)
+	for sh in inline:
+		var im := ShaderMaterial.new()
+		im.shader = sh
+		var imi := MeshInstance3D.new()
+		imi.mesh = quad
+		imi.material_override = im
+		imi.position = _slot()
+		imi.extra_cull_margin = 16384.0
+		add_child(imi)
 	# One whole ship per team: hull skin, paint, ink outline, plumes, damage.
 	for team in [0, 1]:
 		var sh := CombatShip.new()

@@ -52,10 +52,13 @@ static func hatch_here(s: Node, local: Vector3) -> Variant:
 ## Ways in for someone of `team`: [{ship, tile, pos, hatch}]. Hatches are
 ## always open to the ship's own team; to enemies per ENEMY_HATCH_ENTRY.
 ## Holes in an enemy ship: yes (G), a horrible idea. Own ship: any hatch or hole.
-static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Array:
+## `sys` (space-local): only ships in that system; -1 = any.
+static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: int = -1) -> Array:
 	var out := []
 	for id in arena.ships:
 		var s = arena.ships[id]
+		if not _in_sys(arena, s, sys):
+			continue
 		if not s.alive or s.interior == null or s.global_position.distance_to(near) > s.radius + max_d + 4.0:
 			continue
 		for k in s.doors:
@@ -85,12 +88,12 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float) -> Arra
 
 
 ## The ship whose motion you share (speed is relative to it).
-static func frame_ship(arena: Node, pos: Vector3) -> Node:
+static func frame_ship(arena: Node, pos: Vector3, sys: int = -1) -> Node:
 	var best: Node = null
 	var best_d := FRAME_RANGE
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive:
+		if not s.alive or not _in_sys(arena, s, sys):
 			continue
 		var d: float = s.global_position.distance_to(pos) - s.radius
 		if d < best_d:
@@ -99,13 +102,22 @@ static func frame_ship(arena: Node, pos: Vector3) -> Node:
 	return best
 
 
-## Wreck in reach for gathering: {id, pool} or {}.
-static func wreck_near(pos: Vector3) -> Dictionary:
+## Space-local: ship `s` is in system `sys` (always true for sys < 0 or
+## outside galaxy matches).
+static func _in_sys(arena: Node, s: Node, sys: int) -> bool:
+	return sys < 0 or arena.galaxy == null or int(s.system) < 0 or int(s.system) == sys
+
+
+## Wreck in reach for gathering: {id, pool} or {}. Wrecks that carry a "sys"
+## count only in that system.
+static func wreck_near(pos: Vector3, sys: int = -1) -> Dictionary:
 	var econ: Economy = Economy.current
 	if econ == null:
 		return {}
 	for id in econ.wrecks:
 		var w: Dictionary = econ.wrecks[id]
+		if sys >= 0 and int(w.get("sys", -1)) >= 0 and int(w.get("sys", -1)) != sys:
+			continue
 		if pos.distance_to(w.pos) - float(w.radius) <= SCRAP_RANGE and EconDefs.value_of(w.pool) > 0.5:
 			return {"id": id, "pool": w.pool}
 	return {}
@@ -132,14 +144,14 @@ static func step(arena: Node, delta: float) -> void:
 				if float(e.forcing.t) >= float(e.forcing.need):
 					arena.eva_enter_as(peer)
 					continue
-				if _shot_near(arena, e.pos, delta):
+				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 					arena.eva_dies(peer)
 				continue
 		# Near a ship you move in ITS frame (QA r5: a ship turning or under
 		# autopilot left you behind at once): you keep your place beside the
 		# hull as it flies and turns, and the suit moves you relative to it.
-		var fs: Node = frame_ship(arena, e.pos)
+		var fs: Node = frame_ship(arena, e.pos, int(e.get("sys", -1)))
 		if fs != null:
 			var xf: Transform3D = fs.global_transform
 			if int(e.get("frame", -1)) != int(fs.ship_id):
@@ -169,14 +181,16 @@ static func step(arena: Node, delta: float) -> void:
 				arena.eva_dies(peer)
 				continue
 		# Any shot passing close kills (G: outside, one hit is death).
-		if _shot_near(arena, e.pos, delta):
+		if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
 			arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 			arena.eva_dies(peer)
 
 
-static func _shot_near(arena: Node, at: Vector3, delta: float) -> bool:
+static func _shot_near(arena: Node, at: Vector3, delta: float, sys: int = -1) -> bool:
 	for id in arena._projectiles:
 		var p: Dictionary = arena._projectiles[id]
+		if sys >= 0 and int(p.get("sys", -1)) >= 0 and int(p.get("sys", -1)) != sys:
+			continue   # space-local: shots of another system pass through
 		var prev: Vector3 = (p.pos as Vector3) - (p.vel as Vector3) * delta
 		if Geometry3D.get_closest_point_to_segment(at, prev, p.pos).distance_to(at) <= HIT_RADIUS:
 			return true

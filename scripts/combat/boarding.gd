@@ -56,7 +56,7 @@ static func covering_arcs(t: Node, world: Vector3, to = null) -> Array:
 ## "" if part i on ship s may beam into t now, else why not.
 static func teleport_block(s: Node, i: int, t: Node) -> String:
 	var tp: Dictionary = Defs.MODULES[s.types[i]].teleport
-	if t == null or not t.alive or t.team == s.team:
+	if t == null or not t.alive or t.team == s.team or (Gunnery.arena and not Gunnery.arena.same_system(s, t)):
 		return "No enemy locked: the pilot must lock a target"
 	var origin: Vector3 = s.global_transform * s.cell_pos(i)
 	if origin.distance_to(t.global_position) > float(tp.range):
@@ -132,7 +132,7 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	if arena._time < s.get_meta("spike_ready_at", 0.0):
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "Reloading the spike")
 		return
-	if t == null or not t.alive or t.team == s.team:
+	if t == null or not t.alive or t.team == s.team or not arena.same_system(s, t):
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "No enemy locked: the pilot must lock a target")
 		return
 	for d in arena.docks:
@@ -212,7 +212,7 @@ static func _step_seeders(arena: Node) -> void:
 			continue
 		s.remove_meta("seed_arm")
 		var g = arena.galaxy
-		var sys: int = g.system_of(s.global_position)
+		var sys: int = g.ship_system(s)
 		if sys < 0:
 			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
 			continue
@@ -229,7 +229,7 @@ static func step(arena: Node, _delta: float) -> void:
 	for d in arena.docks:
 		var a = arena.ships.get(d.a)
 		var b = arena.ships.get(d.b)
-		if a == null or b == null or not a.alive or not b.alive:
+		if a == null or b == null or not a.alive or not b.alive or not arena.same_system(a, b):
 			continue
 		if arena._time >= d.until:
 			var away: Vector3 = (b.global_position - a.global_position).normalized()

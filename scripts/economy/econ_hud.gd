@@ -312,11 +312,11 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 	# Merchant stations in the system you are in.
 	var g = arena.get("galaxy")
 	if s and g != null:
-		var here: int = g.system_of(s.global_position)
+		var here: int = g.ship_system(s)
 		for st in snap.get("merchants", {}).get("stations", []):
 			if int(st[6]) == here and st != station:
 				_marker(st[1], "MERCHANT · buys %s" % Items.label(st[2]), s.global_position.distance_to(st[1]), Color("d8d4c8"))
-	if home and s and s != home and is_instance_valid(home):
+	if home and s and s != home and is_instance_valid(home) and (g == null or g.ship_system(home) == g.ship_system(s)):
 		_marker(home.global_position + Vector3(0, home.radius + 8.0, 0), "HOME OUTPOST · dock",
 			s.global_position.distance_to(home.global_position), Clarity.glow(team), to_home)
 
@@ -325,8 +325,10 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 func _docked_station(s) -> Array:
 	if s == null:
 		return []
+	var g = econ().arena.get("galaxy")
+	var here: int = g.ship_system(s) if g != null else -1
 	for st in view.snap.get("merchants", {}).get("stations", []):
-		if s.global_position.distance_to(st[1]) <= Merchants.DOCK_RANGE:
+		if (here < 0 or int(st[6]) == here) and s.global_position.distance_to(st[1]) <= Merchants.DOCK_RANGE:
 			return st
 	return []
 

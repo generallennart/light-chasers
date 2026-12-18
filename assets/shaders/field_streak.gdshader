@@ -12,6 +12,7 @@ uniform float width_m = 3.0;
 uniform vec3 head_col = vec3(1.0, 0.86, 0.62);
 uniform vec3 tail_col = vec3(0.85, 0.55, 0.32);
 uniform float near_fade = 80.0;   // m: no streaks smeared over the close camera
+uniform float field_r = 3000.0;   // far read: thinner, shorter, dimmer streaks
 
 varying float v_along;
 varying float v_k;
@@ -35,12 +36,13 @@ void vertex() {
 	float len = length(d);
 	vec2 dir = len > 1e-3 ? d / len : vec2(1.0, 0.0);
 	// Length: at least a readable dash from far, at most a short stroke.
-	float lmin = mix(10.0, 34.0, hero) * smoothstep(0.0, 0.1, t);
-	float lmax = VIEWPORT_SIZE.y * mix(0.09, 0.2, hero);
+	float far = smoothstep(field_r * 2.5, field_r * 7.0, -hp.z);
+	float lmin = mix(10.0, 34.0, hero) * smoothstep(0.0, 0.1, t) * mix(1.0, 0.45, far);
+	float lmax = VIEWPORT_SIZE.y * mix(0.09, 0.2, hero) * mix(1.0, 0.5, far);
 	len = clamp(len, lmin, lmax);
 	sb = sh - dir * len;
 	float mpp = 2.0 * max(-hp.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-	float wpx = clamp(width_m / mpp, min_px + hero * 1.5, 7.0) * mix(0.45, 1.0, VERTEX.x + 0.5);
+	float wpx = clamp(width_m / mpp, (min_px + hero * 1.5) * mix(1.0, 0.6, far), 7.0) * mix(0.45, 1.0, VERTEX.x + 0.5);
 	vec2 sp = mix(sb, sh, VERTEX.x + 0.5) + vec2(-dir.y, dir.x) * VERTEX.y * wpx;
 	POSITION = vec4(sp / half_vp * ch.w, ch.z, ch.w);
 	// Ends near or behind the camera: drop it (never smeared over the view).
@@ -49,7 +51,7 @@ void vertex() {
 	}
 	v_along = VERTEX.x + 0.5;
 	// Fade in and out at the chord ends (it enters and leaves the dust).
-	v_k = min(INSTANCE_CUSTOM.w, 1.6) * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.85, 1.0, t)) * smoothstep(near_fade * 0.5, near_fade, -hp.z);
+	v_k = min(INSTANCE_CUSTOM.w, 1.6) * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.85, 1.0, t)) * smoothstep(near_fade * 0.5, near_fade, -hp.z) * mix(1.0, 0.5, far);
 }
 
 void fragment() {

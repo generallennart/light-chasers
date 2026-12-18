@@ -162,7 +162,7 @@ func skip_to_here() -> void:
 	if s and rock_pos() != null:
 		var p: Vector3 = rock_pos()
 		var away: Vector3 = (s.global_position - p).normalized()
-		s.global_position = p + away * (float(arena.rocks[_rock][1]) + 90.0)
+		place(s, p + away * (float(arena.rocks[_rock][1]) + 90.0))
 		s.velocity = Vector3.ZERO
 		s.look_at(p)
 		Storage.current.put(s, ORE, ORE_NEEDED + 8.0)
