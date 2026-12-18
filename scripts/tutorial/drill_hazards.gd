@@ -16,6 +16,7 @@ var _cloud: Dictionary = {}
 var _star_c := Vector3.ZERO
 var _star_r := 0.0
 var _warn: Node = null
+var _calm := false   # after the burn card: fires stay out until free play
 var _lobe := Vector3.ZERO   # the biggest lobe's centre, relative to the cloud
 
 
@@ -153,10 +154,21 @@ func _put_out() -> void:
 	var s := my_ship()
 	if s == null:
 		return
+	_calm = true
 	s.fires = {}
 	for i in s.types.size():
 		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.set_module_hp.rpc(i, s.max_hp[i])
+
+
+## The star's heat can relight a fire after the clear: keep them out while
+## the closing cards read, hand the ship back as it is in free play.
+func tick(_delta: float) -> void:
+	if not _calm or tut == null or tut.free_play:
+		return
+	var s := my_ship()
+	if s and not s.fires.is_empty():
+		s.fires = {}
 
 
 func _fly_to(p: Variant, cond: Callable, limit: float, speed_cap := INF) -> void:

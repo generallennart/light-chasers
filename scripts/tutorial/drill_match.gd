@@ -133,7 +133,12 @@ func steps() -> Array:
 			"solve": func():
 				key(KEY_W, true)
 				await until(func():
-					aim_step(_outpost_pos())
+					# Straight behind, the stick has no side to turn to: turn
+					# off to one side first.
+					if _nose_to(_outpost_pos()) > 2.4:
+						aim_step(my_ship().global_position + my_ship().global_basis.x * 200.0)
+					else:
+						aim_step(_outpost_pos())
 					key(Keybinds.key("cruise"), _nose_to(_outpost_pos()) < 0.25 and _to_outpost() > maxf(1000.0, _speed() * 1.6))
 					return _core().get("state", "") == "home", 180.0)
 				key(Keybinds.key("cruise"), false)
