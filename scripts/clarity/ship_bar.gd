@@ -510,6 +510,10 @@ func _trouble_word(g: Dictionary) -> String:
 	if g.off > 0 and g.off == n - g.broken - g.gone:
 		return g.why
 	if g.low == 1:
+		# LOW what (vision r12): the same noun as the NO ... word.
+		for p in g.supply:
+			if p[0] > 0 and p[1] > 1 and p[0] <= maxi(1, p[1] / 5):
+				return "LOW " + str(p[2]).to_upper()
 		return "LOW"
 	return ""
 
@@ -1315,9 +1319,31 @@ func _draw_tip() -> void:
 	p.y = clampf(p.y, 8.0 - position.y, size.y - sz.y)
 	p.x = minf(p.x, vs.x - position.x - sz.x - 8.0)
 	var y0 := p.y
-	while p.y > 8.0 - position.y and Clarity.under_hud_but(Rect2(p + position, sz).grow(3.0), _tip_last):
-		p.y -= 8.0
-	if Clarity.under_hud_but(Rect2(p + position, sz).grow(3.0), _tip_last):
+	# First choice: a spot that also leaves your own ship and the locked
+	# target uncovered (vision r12); else any spot free of panels.
+	var keep: Array[Rect2] = []
+	var me: Dictionary = controller.my()
+	if me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.own_ship_rect.size.x > 0.0:
+		keep.append(Clarity.own_ship_rect)
+	if Clarity.bracket_now().size.x > 0.0:
+		keep.append(Clarity.bracket_now())
+	var found := false
+	for strict in ([true, false] if not keep.is_empty() else [false]):
+		p.y = y0
+		while p.y >= 8.0 - position.y:
+			var rr := Rect2(p + position, sz).grow(3.0)
+			var hit := Clarity.under_hud_but(rr, _tip_last)
+			if strict and not hit:
+				for k in keep:
+					if k.intersects(rr):
+						hit = true
+			if not hit:
+				found = true
+				break
+			p.y -= 8.0
+		if found:
+			break
+	if not found:
 		p.y = y0
 	var box := Rect2(p, sz)
 	_tip_rect = Rect2(box.position + position, box.size)
