@@ -245,7 +245,12 @@ func _ready() -> void:
 			var on_it := false
 			if view.visible and tg != null and tg.alive and tgt.modulate.a < 0.05 and not _camera.is_position_behind(tg.global_position):
 				var sp := _camera.unproject_position(tg.global_position)
-				on_it = Rect2(view.position, view.size).grow(110.0 if view.low else 40.0).has_point(sp)
+				var top_r := Rect2(Vector2(vs.x - view.size.x - 16, 16), view.size)
+				on_it = top_r.grow(110.0 if view.low else 40.0).has_point(sp)
+				var br := Clarity.bracket_now()
+				if br.size.x > 0.0 and top_r.grow(40.0 if view.low else 12.0).intersects(br):
+					# Lower right only if that is clear of the bracket; else it stays.
+					on_it = on_it or not Rect2(Vector2(top_r.position.x, vs.y - view.size.y - 96.0), view.size).grow(12.0).intersects(br)
 			view.low = on_it
 			if view.low:
 				view.position.y = vs.y - view.size.y - 96.0

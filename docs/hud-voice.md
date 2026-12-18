@@ -84,3 +84,6 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Trouble arrows on foot (no chip row; at most three, nearest first, fire before breach before broken): `FIRE: hold R`, `HULL BREACH: hold R`, `BROKEN: hold R` at the spot; on another deck `FIRE: deck 3, up` with the arrow on the ladder that leads there. An arrow that would lie under a panel or a key row steps inward or sideways and keeps its true direction.
 - Target window: about half its area while you fight, full on Tab (as big as fits beside the target), never over the target itself: it drops to the lower right instead.
 - Ship card: only on Tab or while pointing at the bar, seated and on foot. Where the bar leaves no room under the globe (big ships, small windows) it stands beside the globe.
+- Tab on foot: rooms near you by name and state, flat, one line each at one size: `BRIDGE  ·  BROKEN: hold R to repair`, `REACTOR  ·  40%`, `LADDER UP: SPACE`. They yield to panels, prompts and each other and are never cut by the screen edge. No world-size words inside ships.
+- In-world gauges yield to panels and notices; the target name and the tile name step to a free place (never across the crosshair, the Tab health bar or the volley title). The target window keeps a clear gap to the target's bracket: where the full Tab window would not fit beside it, it stays small.
+

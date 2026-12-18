@@ -59,7 +59,12 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	# In a fight the window is about half its area; hold Tab for the full one.
-	_grow = move_toward(_grow, 1.0 if Clarity.informed else 0.0, delta * 6.0)
+	# The full window only where it keeps a clear gap to the target's bracket.
+	var vs := get_viewport().get_visible_rect().size
+	var fullsz := Vector2(VIEW_SIZE) * Clarity.panel_scale() + Vector2(16, 76)
+	var br := Clarity.bracket_now()
+	var room: bool = br.size.x <= 0.0 or not Rect2(vs.x - fullsz.x - 16.0, 16.0, fullsz.x, fullsz.y).grow(24.0).intersects(br)
+	_grow = move_toward(_grow, 1.0 if (Clarity.informed and room) else 0.0, delta * 6.0)
 	var want := (Vector2(VIEW_SIZE) * Clarity.panel_scale() * lerpf(0.7, 1.0, _grow)).round()
 	if _sub.get_parent().custom_minimum_size != want:
 		_sub.get_parent().custom_minimum_size = want
@@ -88,7 +93,7 @@ func _process(delta: float) -> void:
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
 		tile = "   Declared tile: %s" % Clarity.part_name(t.types[mine.target_module]).to_upper()
 	# Numbers only on Tab (G: no winning bar; damage reads from the tiles).
-	if Clarity.informed:
+	if Clarity.informed and _grow > 0.5:   # the numbers need the full window's width
 		_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [
 			roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
 			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]

@@ -152,6 +152,10 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		var p = _anchor(s, cam, i, 1.95)
 		if p == null:
 			continue
+		# A gauge under a panel or a notice yields (it cut "BRIDGE BROKEN"
+		# in two); wanted ones stay: you are carrying something for them.
+		if not wants.has(i) and Clarity.under_hud(Rect2(p.x - 46.0, p.y - 12.0, 92.0, 56.0)):
+			continue
 		var y: float = p.y
 		if cut:
 			# Behind a destroyed corridor: no battery or ammo reaches it on foot.
@@ -187,12 +191,38 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	elif not carrying and holding == "" and action.is_empty():
 		_next_job(s, cam, low_any, pulse, reach, troubles > 0)
 	_key_brackets(s, cam)
+	_room_names(s, cam)
 
 
 ## G's ninth belief: a first-timer on foot sees one useful thing to do from
 ## the screen alone. Empty-handed and idle: one arrow to the most useful
 ## job on board: a fire, a broken system, a battery run, a free station.
 var _edge_used: Array[Rect2] = []
+
+
+## Tab: the rooms near you by name and state, flat, one line each, at one
+## size. They yield to panels, prompts and each other and are never cut.
+func _room_names(s: Node, cam: Camera3D) -> void:
+	if not Clarity.informed or s.interior == null:
+		return
+	var vs := get_viewport_rect().size
+	for e in s.interior.near_flat:
+		if cam.is_position_behind(e[0]):
+			continue
+		var p := cam.unproject_position(e[0])
+		var lines: PackedStringArray = (e[1] as String).split("\n", false)
+		if lines.is_empty():
+			continue
+		# Name, then what matters now: the state if it has one, else its job.
+		var txt: String = lines[0]
+		if lines.size() > 1:
+			txt += "  ·  " + lines[lines.size() - 1]
+		if e[3] == "ladder":
+			txt = txt.to_upper()   # key names in capitals (docs/hud-voice.md)
+		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		if not Rect2(Vector2(8, 24), vs - Vector2(16, 32)).encloses(Rect2(p.x - w / 2.0 - 4.0, p.y - 16.0, w + 8.0, 20.0)):
+			continue
+		_label(p, txt, 14, Color(0.95, 0.97, 1.0) if e[3] == "room" else Color(0.75, 0.85, 1.0), 0)
 
 
 func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) -> int:

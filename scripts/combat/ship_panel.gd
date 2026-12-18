@@ -32,6 +32,7 @@ var _grow := 1.0   # > 1 while a deck peek is held
 ## the bar, so the seat line and supply bars stack straight onto the bar).
 var fold := 1.0
 var _beside := false
+var _dk_line2 := false
 
 
 func _ready() -> void:
@@ -88,6 +89,10 @@ func _process(_delta: float) -> void:
 	if not show_target and Clarity.bar_h > 0.0:
 		# Seated the globe stands above it; on foot only the two top lines.
 		var above := 70.0 if Clarity.walking else 190.0
+		if not Clarity.walking and controller and controller.get("_globe") != null and controller._globe.visible:
+			# Under the globe AND its caption line (the caption showed
+			# through behind the card: one thing in one place).
+			above = controller._globe.get_global_rect().end.y + 6.0
 		var room := (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - above) / maxf(Clarity.panel_scale(), 0.1)
 		# Seated on a big ship the bar leaves no room under the globe: the
 		# card then stands beside the globe, at its full height.
@@ -176,7 +181,10 @@ func _draw() -> void:
 	if dk != "":
 		# Second line, right edge: which deck the plan below shows.
 		var tx := _base.x - 10.0 - font.get_string_size(dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		draw_string(font, Vector2(tx, 38), dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f0e442") if _peek() != -999 else Color(1, 1, 1, 0.8))
+		# On the title line when it fits there (line 2 belongs to the numbers).
+		var dk_top: bool = 10.0 + font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 14.0 < tx
+		_dk_line2 = not dk_top
+		draw_string(font, Vector2(tx, 20 if dk_top else 38), dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f0e442") if _peek() != -999 else Color(1, 1, 1, 0.8))
 	var src: String = preload("res://scripts/clarity/supply_bars.gd").source_name(_ship).capitalize()
 	var o2_on: bool = not show_target and _ship.oxygen < 100.0
 	# Hull % only on Tab (G: no winning bar; read damage from the tiles).
@@ -184,7 +192,9 @@ func _draw() -> void:
 	if not Clarity.informed and not _ship.has_power():
 		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
-	if o2_on and (Clarity.informed or _ship.oxygen < 50.0):
+	# The ship bar says SHIP AIR already; the card says it only without a bar
+	# and never under the deck words.
+	if o2_on and Clarity.bar_h <= 0.0 and not _dk_line2 and (Clarity.informed or _ship.oxygen < 50.0):
 		# O2 follows the line it belongs to, so it can never sit on top of it.
 		var oc := Color("f0e442") if _ship.oxygen < 20.0 else Color(0.6, 0.85, 1.0)
 		var ox := 10.0 + font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
@@ -633,10 +643,15 @@ func _draw_cut_off(font: Font) -> void:
 		_hatch_seen = Time.get_ticks_msec() / 1000.0
 	# The legend once, for 10 s when it first happens; after that on Tab.
 	if cut > 0 and (Clarity.informed or Time.get_ticks_msec() / 1000.0 - _hatch_seen < 10.0):
-		var hy := 54.0 if _ship.shield_max <= 0.0 else _base.y - 40.0
+		# On the third line, right of the shield pips; never across the plan.
 		var txt := "HATCHED = cut off, you can't walk there"
-		draw_rect(Rect2(6, hy - 11, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 15), Color(0, 0, 0, 0.7))
-		draw_string(font, Vector2(10, hy), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f0e442"))
+		var hx := 10.0
+		if _ship.shield_max > 0.0:
+			var hl := ceili(_ship.shield_max / Defs.SHIELD_LAYER)
+			hx = 10.0 + hl * (minf(46.0, (_base.x - 20.0) / hl - 4.0) + 4.0) + 8.0
+			txt = "HATCHED = cut off"
+		if hx + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x <= _base.x - 6.0:
+			draw_string(font, Vector2(hx, 54.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f0e442"))
 
 
 func _dashed_rect(r: Rect2, col: Color) -> void:

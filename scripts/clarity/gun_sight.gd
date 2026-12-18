@@ -102,6 +102,7 @@ func _draw() -> void:
 	if cam.is_position_behind(aim_w):
 		return
 	var p := cam.unproject_position(aim_w)
+	Clarity.gun_sight_at = p
 	if alive == 0:
 		_x(p, BAD)
 		_label(font, p, "GUNS BROKEN", BAD)
@@ -137,7 +138,7 @@ func _draw() -> void:
 			# Never on the target, its bracket or the declared tile (QA r10):
 			# the row takes the first free place under or over the sight.
 			var at := p + Vector2(0, 110.0)
-			for off: Vector2 in [Vector2(0, 110), Vector2(0, -96), Vector2(0, 170), Vector2(0, -156), Vector2(-260, 40), Vector2(260, 40)]:
+			for off: Vector2 in [Vector2(0, 110), Vector2(0, -96), Vector2(0, 170), Vector2(0, -156), Vector2(-260, 40), Vector2(260, 40), Vector2(350, 40), Vector2(-350, 40), Vector2(430, 40), Vector2(-430, 40), Vector2(0, -230), Vector2(0, 230), Vector2(350, 150), Vector2(-350, -130), Vector2(350, -130)]:
 				var rr := Rect2(p + off + Vector2(-170.0, -24.0), Vector2(340.0, 36.0))
 				if not Clarity.under_marks(rr) and not Clarity.under_hud(rr) and get_viewport_rect().grow(-8.0).encloses(rr):
 					at = p + off

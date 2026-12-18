@@ -146,8 +146,9 @@ func _layout(n_cards: int) -> void:
 			var tp = _project(0, target.global_position) if target != null and is_instance_valid(target) else null
 			# The full (Tab) window is as big as fits beside the target, in
 			# steps so it does not breathe as the target drifts.
-			if full and not aiming_window and tp != null and tp.y < 12.0 + ch + 60.0:
-				var fit: float = clampf(floorf((vs.x - 12.0 - tp.x - 70.0) / (vs.x * 0.04)) * 0.04, 0.30, 0.42)
+			if full and not aiming_window and tp != null and tp.y < 12.0 + ch + 120.0:
+				# 150 px: the target's bracket and name plus a clear gap.
+				var fit: float = clampf(floorf((vs.x - 12.0 - tp.x - 150.0) / (vs.x * 0.04)) * 0.04, 0.30, 0.42)
 				ch = floorf(ch * fit / 0.42)
 				cw = floorf(vs.x * fit)
 			var top := Rect2(vs.x - cw - 12.0, 12.0, cw, ch)

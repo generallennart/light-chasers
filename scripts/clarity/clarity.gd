@@ -304,6 +304,13 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
 static var gun_bears := true
+## Where the gun sight's crosshair is drawn (labels keep off it).
+static var gun_sight_at := Vector2(-999, -999)
+## The locked target's bracket on screen (markers.gd, each frame it draws).
+static var target_bracket := Rect2()
+static var target_bracket_frame := -10
+static func bracket_now() -> Rect2:
+	return target_bracket if Engine.get_process_frames() - target_bracket_frame <= 2 else Rect2()
 static var gun_bears_frame := -10
 static func gun_blocked() -> bool:
 	return not gun_bears and Engine.get_process_frames() - gun_bears_frame <= 2
