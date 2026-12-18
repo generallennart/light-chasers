@@ -3552,6 +3552,12 @@ func _run_smoke_test() -> void:
 	var stood_up := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		if multiplayer.multiplayer_peer == null:
+			# The host passed and quit first (the client lost its peer): end
+			# instead of hanging on a null peer.
+			print("SMOKE FAIL: lost the connection before passing")
+			get_tree().quit(1)
+			return
 		var me := multiplayer.get_unique_id()
 		if multiplayer.is_server():
 			destroyed_modules = 0
