@@ -1205,6 +1205,10 @@ static func crew_pose(fig: Node3D, pose: String, speed: float, t: float, amount 
 	var av: Dictionary = fig.get_meta("av", {})
 	if av.is_empty():
 		return
+	if fig.has_meta("kneel_y"):
+		# Back up from a kneel (seal) before any other pose.
+		fig.position.y = float(fig.get_meta("kneel_y"))
+		fig.remove_meta("kneel_y")
 	if pose == "sit_work":
 		_sit_work(fig, av, t, maxf(amount, -1.0))
 		return
@@ -1298,6 +1302,8 @@ static func _sit_work(fig: Node3D, av: Dictionary, t: float, since_hit: float) -
 ## seal = bent low over a breach, both hands smearing the patch side to side;
 ## spray = the extinguisher stance, the nozzle swept across the fire. Upper
 ## body and arms only: the feet stay on their tile, the helmet stays in view.
+const KNEEL_DROP := 0.3
+
 static func _stand_work(fig: Node3D, av: Dictionary, pose: String, t: float) -> void:
 	var o := float(fig.get_instance_id() % 997) * 0.37
 	var up: Node3D = av.upper
@@ -1310,8 +1316,15 @@ static func _stand_work(fig: Node3D, av: Dictionary, pose: String, t: float) -> 
 		"seal":
 			Art.avatar_pose(av, t * 9.0, 0.0, "repair")
 			var sw := sin(t * 1.9 + o)
-			up.rotation = Vector3(-0.78, 0.22 * sw, 0)
-			up.position.y -= 0.1   # crouched over the hole
+			# Down on one knee at the hole (reads from above: the figure
+			# drops low and the legs fold), body bent over the patch.
+			up.rotation = Vector3(-0.55, 0.22 * sw, 0)
+			fig.set_meta("kneel_y", fig.position.y)
+			fig.position.y -= KNEEL_DROP * fig.scale.y
+			for k3 in [["leg_r", PI / 2.0], ["shin_r", -PI / 2.0], ["leg_l", 0.15], ["shin_l", -1.45]]:
+				var n3: Node3D = av.get(k3[0])
+				if n3:
+					n3.rotation.x = k3[1]
 			_arm(av, "r", 1.3 + 0.08 * sw, 0.5, -0.12 + 0.3 * sw)
 			_arm(av, "l", 1.3 - 0.08 * sw, 0.5, 0.12 + 0.3 * sw)
 		"spray":

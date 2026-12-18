@@ -1304,8 +1304,13 @@ func _walk(ship: Node, delta: float) -> void:
 	# Working (R) or using (G) turns you to face the machine.
 	if (not _headless or bot_drive) and (key_down(Keybinds.key("fix")) or key_down(Keybinds.key("use"))):
 		var job_part: int = target if key_down(Keybinds.key("fix")) else (_crew_overlay.keys.get("use", -1) if _crew_overlay else -1)
-		if job_part >= 0 and job_part < ship.cells.size():
-			var at := Interior.tile_center(ship.cells[job_part]) - _walk_pos
+		var face_at: Variant = null
+		if a.has("tile") and key_down(Keybinds.key("fix")):
+			face_at = Interior.tile_center(a.tile)   # the fire or breach you work on
+		elif job_part >= 0 and job_part < ship.cells.size():
+			face_at = Interior.tile_center(ship.cells[job_part])
+		if face_at != null:
+			var at: Vector3 = face_at - _walk_pos
 			if Vector2(at.x, at.z).length() > 0.3:
 				_face_yaw = lerp_angle(_face_yaw, atan2(-at.x, -at.z), clampf(delta * 10.0, 0.0, 1.0))
 	if (not _headless or bot_drive) and key_down(Keybinds.key("fix")):
@@ -1595,10 +1600,10 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 		var t := Interior.tile_of(_walk_pos)
 		for d in [Vector3i.ZERO] + Interior.FLAT:
 			if ship.fires.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
-				return {"frac": 1.0 - float(ship.fires[t + d]), "label": "PUTTING OUT THE FIRE", "kind": "fire"}
+				return {"frac": 1.0 - float(ship.fires[t + d]), "label": "PUTTING OUT THE FIRE", "kind": "fire", "tile": t + d}
 		for d in [Vector3i.ZERO] + Interior.FLAT:
 			if ship.breaches.has(t + d) and (d == Vector3i.ZERO or _in_reach(t + d)):
-				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach"}
+				return {"frac": float(ship.breaches[t + d]), "label": "SEALING THE BREACH", "kind": "breach", "tile": t + d}
 	if target >= 0:
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
