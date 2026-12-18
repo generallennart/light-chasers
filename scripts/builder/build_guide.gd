@@ -265,9 +265,19 @@ func draw_grid(ed: Control) -> void:
 	# Left of the spot, where the builder's own tags (right of their
 	# badges) never are; above it when there is no room.
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var p := Vector2(box.position.x - 10.0 - lw, box.get_center().y + 5.0)
-	if p.x < 4.0:
-		p = box.position + Vector2(0, -8)
+	# Left of the ship (this deck and the hull shown under it), with a
+	# leader to the spot, so the label never sits on hull lines or tags.
+	var ship := box
+	for q: Vector3i in b._owner:
+		if q.y == b.layer or q.y == b._base_deck():
+			ship = ship.merge(b._cell_rect(Vector3i(q.x, b.layer, q.z)))
+	var p := Vector2(ship.position.x - 12.0 - lw, box.get_center().y + 5.0)
+	if p.x >= 4.0:
+		ed.draw_dashed_line(Vector2(p.x + lw + 4.0, box.get_center().y), Vector2(box.position.x - 3.0, box.get_center().y), MARK, 1.5, 4.0)
+	else:
+		p = Vector2(box.position.x - 10.0 - lw, box.get_center().y + 5.0)
+		if p.x < 4.0:
+			p = box.position + Vector2(0, -8)
 	ed.draw_string_outline(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.95))
 	ed.draw_string(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MARK)
 

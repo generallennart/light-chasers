@@ -341,7 +341,15 @@ func _ready() -> void:
 	_render_icons()
 	# Dev: break the loaded ship to show the check marks (screenshots, QA).
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--builder-drop="):
+		if a.begins_with("--builder-add="):
+			# Dev shots: TYPE@x,y,z;TYPE@x,y,z ... placed as they are.
+			for item in a.trim_prefix("--builder-add=").split(";"):
+				var xyz := item.get_slice("@", 1).split(",")
+				cells[Vector3i(int(xyz[0]), int(xyz[1]), int(xyz[2]))] = [item.get_slice("@", 0), "", "", 0, false]
+			_rebuild_owner()
+			_reskin()
+			_rebuild()
+		elif a.begins_with("--builder-drop="):
 			for t in a.trim_prefix("--builder-drop=").split(","):
 				for p in cells.keys():
 					if cells[p][0] == t:
@@ -390,8 +398,16 @@ func _process(delta: float) -> void:
 		_more_below.visible = more
 		if more:
 			var r := _rscroll.get_global_rect()
-			_more_below.global_position = Vector2(r.position.x, r.end.y - 24.0)
-			_more_below.size = Vector2(r.size.x, 24.0)
+			var top := r.end.y - 24.0
+			# Grow up over the row the edge would cut, so the sheet ends on
+			# a whole row.
+			for c in _right_box.get_children():
+				if c is Control and c.visible:
+					var cr: Rect2 = c.get_global_rect()
+					if cr.position.y < top and cr.end.y > top and top - cr.position.y < 60.0:
+						top = cr.position.y - 2.0
+			_more_below.global_position = Vector2(r.position.x, top)
+			_more_below.size = Vector2(r.size.x, r.end.y - top)
 	if _ed:
 		if not _fitted and _ed.size.x > 10.0:
 			_fitted = true
@@ -3115,8 +3131,10 @@ func _ed_fit() -> void:
 	var span := hi - lo + Vector2.ONE
 	# Room at the top for a guide card (Build School or START HERE).
 	var top := maxf(_hover_y(), 112.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)
-	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top) / span.y), 6.0, 56.0)
-	_ed_pan = -(lo + hi) * 0.5 * _ed_cs + Vector2(0, top * 0.5)
+	# And at the foot for the key hints, where the cursor card docks.
+	var foot := 66.0
+	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top - foot) / span.y), 6.0, 56.0)
+	_ed_pan = -(lo + hi) * 0.5 * _ed_cs + Vector2(0, (top - foot) * 0.5)
 
 
 ## Deck buttons: every deck the ship uses, plus one free deck above and below.
@@ -4300,6 +4318,13 @@ func _screenshot(path: String) -> void:
 		await get_tree().process_frame
 	# Only show a cursor ghost when the shot asks for one (--mouse=): a
 	# default ghost beside the hull read as a detached part (QA round 4).
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--hover-cell="):
+			var xyz := a.trim_prefix("--hover-cell=").split(",")
+			for i in 3:
+				await get_tree().process_frame
+			mouse = _ed_screen(Vector3i(int(xyz[0]), int(xyz[1]), int(xyz[2])))
+			has_mouse = true
 	if has_mouse and build3d:
 		for i in 3:
 			await get_tree().process_frame
