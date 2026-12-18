@@ -4521,6 +4521,9 @@ func _take_screenshots(prefix: String) -> void:
 										sh.hp[k] = 0.0
 									"off":
 										sh.interior.dev_off[k] = true
+									"ion":
+										# A real off state (ion hit): ship bar and room switch together.
+										ShipSystems.ion(sh, k, 120.0)
 									"air":
 										for t in lay:
 											if k in (lay[t] as Array):

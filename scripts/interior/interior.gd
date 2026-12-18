@@ -1657,9 +1657,9 @@ const ALERT_DIM := 0.3
 const ALERT_PERIOD := 3.2
 const HIT_DIP := 0.3
 const HIT_DIP_T := 0.6
-const OFF_LAMP := 0.12
-const OFF_FLOOR_DIM := 0.45
-const EMERGENCY_COL := Color(1.0, 0.8, 0.5)
+const OFF_LAMP := 0.0
+const OFF_FLOOR_DIM := 0.6
+const EMERGENCY_COL := Color(1.0, 0.72, 0.32)
 var _alert := 0.0
 var _alert_on := false
 var _alert_check := 0.0
@@ -1669,6 +1669,8 @@ var _hit_seen := -100.0
 var _dip_t := 99.0
 var _alert_mat: StandardMaterial3D
 var _alert_st := {}      # deck root -> SurfaceTool (while building)
+var _alert_glow_st := {}
+var _alert_glow: StandardMaterial3D
 var _alert_nodes: Array = []
 var _emerg := {}         # part -> [MeshInstance3D per deck]
 var _emerg_mat: StandardMaterial3D
@@ -1694,7 +1696,9 @@ func _ship_mood(now: float, delta: float) -> float:
 	_clock += delta
 	_alert = move_toward(_alert, 1.0 if _alert_on else 0.0, delta / 1.5)
 	if _alert_mat != null:
-		_alert_mat.emission_energy_multiplier = _alert * (0.9 + 0.6 * sin(_clock * TAU / ALERT_PERIOD))
+		var breath := 0.9 + 0.6 * sin(_clock * TAU / ALERT_PERIOD)
+		_alert_mat.emission_energy_multiplier = _alert * breath * 1.6
+		_alert_glow.albedo_color.a = _alert * (0.8 + 0.15 * sin(_clock * TAU / ALERT_PERIOD))
 		for nd: Node3D in _alert_nodes:
 			nd.visible = _alert > 0.01
 	var last := -100.0
@@ -1715,10 +1719,17 @@ func _alert_lamp(mid: Vector3, along_x: bool, root: Node3D) -> void:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_alert_st[root] = st
+	if not _alert_glow_st.has(root):
+		var sg := SurfaceTool.new()
+		sg.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_alert_glow_st[root] = sg
 	var nrm := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
 	var ax := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
 	for side in [-1.0, 1.0]:
-		RoomLook._box_tris(_alert_st[root], mid + Vector3(0, WALL_H - 0.14, 0) + nrm * side * 0.13, ax * 0.16, Vector3(0, 0.035, 0), nrm * 0.025, Color.WHITE)
+		# A lit bar the width of the door head, and amber on the floor in
+		# front of it (vision r2: a real fitting, not two dots).
+		RoomLook._box_tris(_alert_st[root], mid + Vector3(0, WALL_H - 0.12, 0) + nrm * side * 0.14, ax * 0.68, Vector3(0, 0.05, 0), nrm * 0.03, Color.WHITE)
+		_glow_quad(_alert_glow_st[root], mid + nrm * side * 0.2 + Vector3(0, 0.024, 0), ax * 0.9, nrm * side * 1.1)
 
 
 func _alert_flush() -> void:
@@ -1729,6 +1740,17 @@ func _alert_flush() -> void:
 	_alert_mat.emission_enabled = true
 	_alert_mat.emission = Color("e69f00")
 	_alert_mat.emission_energy_multiplier = 0.0
+	_alert_glow = _glow_mat("alert", Color("e69f00"), 0.0)
+	for root: Node3D in _alert_glow_st:
+		var gm := MeshInstance3D.new()
+		gm.name = "AlertGlow"
+		gm.mesh = (_alert_glow_st[root] as SurfaceTool).commit()
+		gm.material_override = _alert_glow
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gm.visible = false
+		root.add_child(gm)
+		_alert_nodes.append(gm)
+	_alert_glow_st.clear()
 	for root: Node3D in _alert_st:
 		var mi := MeshInstance3D.new()
 		mi.name = "AlertLamps"
@@ -1739,6 +1761,52 @@ func _alert_flush() -> void:
 		root.add_child(mi)
 		_alert_nodes.append(mi)
 	_alert_st.clear()
+
+
+static var _glow_tex: GradientTexture2D
+
+
+## Additive soft wash: one shared material per kind (fades along v).
+static func _glow_mat(kind: String, col: Color, a: float) -> StandardMaterial3D:
+	if _glow_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		_glow_tex = GradientTexture2D.new()
+		_glow_tex.gradient = g
+		_glow_tex.fill_from = Vector2(0, 0)
+		_glow_tex.fill_to = Vector2(0, 1)
+		_glow_tex.width = 8
+		_glow_tex.height = 64
+	var m := StandardMaterial3D.new()
+	m.resource_name = kind
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = _glow_tex
+	m.albedo_color = Color(col.r, col.g, col.b, a)
+	m.disable_receive_shadows = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+## A flat quad on the floor: edge centre p, half-width along `half`,
+## reaching `reach` inward (UV v 0 at the edge -> 1 at the far side).
+static func _glow_quad(st: SurfaceTool, p: Vector3, half: Vector3, reach: Vector3) -> void:
+	var q := [p - half, p + half, p + half + reach, p - half + reach]
+	var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	for k in [0, 2, 1, 0, 3, 2]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(uv[k])
+		st.add_vertex(q[k])
+
+
+func _emerg_glow_st(y: int, by_glow: Dictionary) -> SurfaceTool:
+	if not by_glow.has(y):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		by_glow[y] = st
+	return by_glow[y]
 
 
 ## Emergency strips of unpowered rooms: built the first time a room goes
@@ -1766,6 +1834,7 @@ func _emergency_strips(i: int) -> Array:
 		if i in (layout[t] as Array):
 			own[t] = true
 	var by_deck := {}
+	var by_glow := {}
 	for t: Vector3i in own:
 		if not by_deck.has(t.y):
 			var st0 := SurfaceTool.new()
@@ -1776,13 +1845,25 @@ func _emergency_strips(i: int) -> Array:
 		for d: Vector3i in FLAT:
 			if own.has(t + d):
 				continue
-			# Dashed (4 per edge): never mistaken for a walk line.
-			var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.1)
+			# Long dashes (3 per edge, short gaps): bright, nearly continuous,
+			# still never mistaken for a walk line; a soft amber wash spills
+			# inward from them (the room's only light).
+			var dn := Vector3(d.x, 0, d.z)
+			var off := dn * (TILE / 2.0 - 0.1)
 			var ax := Vector3(0, 0, 1) if d.x != 0 else Vector3(1, 0, 0)
-			for k in 4:
-				var at := ((k + 0.5) / 4.0 - 0.5) * (TILE - 0.2)
-				RoomLook._box_tris(st, c + off + ax * at, ax * 0.14, Vector3(0, 0.012, 0), Vector3(d.x, 0, d.z) * 0.035, EMERGENCY_COL)
+			for k in 3:
+				var at := ((k + 0.5) / 3.0 - 0.5) * (TILE - 0.2)
+				RoomLook._box_tris(st, c + off + ax * at, ax * 0.27, Vector3(0, 0.012, 0), dn * 0.045, EMERGENCY_COL)
+			_glow_quad(_emerg_glow_st(t.y, by_glow), c + dn * (TILE / 2.0 - 0.14) + Vector3(0, 0.006, 0), ax * (TILE / 2.0), -dn * 0.5)
 	var out := []
+	for y in by_glow:
+		var gm := MeshInstance3D.new()
+		gm.name = "EmergencyGlow"
+		gm.mesh = (by_glow[y] as SurfaceTool).commit()
+		gm.material_override = _glow_mat("emerg", EMERGENCY_COL, 0.22)
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(y).add_child(gm)
+		out.append(gm)
 	for y in by_deck:
 		var mi := MeshInstance3D.new()
 		mi.name = "Emergency"
@@ -2051,11 +2132,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
-	var cam := get_viewport().get_camera_3d()
-	for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
-		print("CAM ", c0.get_path(), " ", c0.current, " ", c0.global_position, " ", c0.get_viewport())
-		if c0.current and c0.get_viewport() == get_tree().root:
-			cam = c0 if is_inside_tree() else null
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
 		var sp := cam.unproject_position(tag.global_position)
 		var w := 14.0 * who.length() + 10.0
@@ -2448,11 +2525,7 @@ var _badges: Array = []
 
 
 func _fade_badges() -> void:
-	var cam := get_viewport().get_camera_3d()
-	for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
-		print("CAM ", c0.get_path(), " ", c0.current, " ", c0.global_position, " ", c0.get_viewport())
-		if c0.current and c0.get_viewport() == get_tree().root:
-			cam = c0 if is_inside_tree() else null
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam == null:
 		return
 	for k in range(_badges.size() - 1, -1, -1):
