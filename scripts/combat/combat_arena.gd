@@ -4611,6 +4611,26 @@ func _run_crew_test() -> void:
 					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
 		ships.erase(lid)
 		ls.queue_free()
+	# Guard (HUD thread): on Tab the room names are flat words drawn by
+	# crew_overlay from interior.near_flat, and no world-size room label
+	# shows (vision batch 3; lost once in a merge).
+	if own.interior != null:
+		var was_tab: bool = Clarity.informed
+		Clarity.informed = true
+		own.interior._update_near_labels()
+		Clarity.informed = was_tab
+		if not ("near_flat" in own.interior):
+			fails.append("Tab room names: interior.near_flat is missing (flat room names lost)")
+		else:
+			if own.interior.near_flat.is_empty() and own.interior._viewer_local() != null:
+				fails.append("Tab room names: no flat room name near the player on Tab")
+			for e in own.interior._near_labels:
+				if is_instance_valid(e[0]) and e[0].visible:
+					fails.append("Tab room names: a world-size room label shows on Tab")
+					break
+		own.interior._update_near_labels()
+	else:
+		print("[crew-test] no interior built: Tab room name guard skipped")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -4794,6 +4814,22 @@ func _take_screenshots(prefix: String) -> void:
 							if k % 11 == 3 and ds.has_method("part_gone"):
 								ds.ghost[k] = 1   # destroyed: a hole (weapons' impact branch)
 								ds._mark_lost(k)
+				# --shot-lost=FAMILY: every part of that family on your ship is
+				# lost (a hole); --shot-empty=FAMILY: their stores are empty
+				# (HUD stills of the LOST and NO MISSILES words).
+				for larg in OS.get_cmdline_user_args():
+					if larg.begins_with("--shot-lost=") or larg.begins_with("--shot-empty="):
+						var lme = ships[crew[me].ship]
+						for k in lme.types.size():
+							if Defs.family(lme.types[k]) != larg.get_slice("=", 1):
+								continue
+							if larg.begins_with("--shot-empty="):
+								if k < lme.store.size():
+									lme.store[k] = 0.0
+							else:
+								lme.set_module_hp(k, 0.0)
+								lme.ghost[k] = 1
+								lme._mark_lost(k)
 				if "--shot-scan" in OS.get_cmdline_user_args():
 					# Turn one hull block into a deep scanner to show the view.
 					var sc = ships[crew[me].ship]

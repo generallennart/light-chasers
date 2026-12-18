@@ -94,11 +94,15 @@ func _process(_delta: float) -> void:
 			# through behind the card: one thing in one place).
 			above = controller._globe.get_global_rect().end.y + 6.0
 		var room := (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - above) / maxf(Clarity.panel_scale(), 0.1)
-		# Seated on a big ship the bar leaves no room under the globe: the
-		# card then stands beside the globe, at its full height.
+		# Seated on a big ship the bar leaves no room under the globe. The
+		# card never stands out in the view over the fight (vision r12:
+		# "dock it in the left column with the ship bar"): it takes the
+		# globe's place at the top of the column while you ask for it (Tab
+		# or pointing), and the globe is back the moment you let go.
 		_beside = not Clarity.walking and room < minf(want.y, 200.0)
-		if not _beside:
-			want.y = clampf(want.y, 150.0, maxf(150.0, room))
+		if _beside:
+			room = (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - 12.0 - Clarity.top_reserved) / maxf(Clarity.panel_scale(), 0.1)
+		want.y = clampf(want.y, 150.0, maxf(150.0, room))
 	# Vision v15: while a deck peek is held the card grows to about a third of
 	# the screen (same corner) so the other deck's rooms read; back on release.
 	var vs := get_viewport().get_visible_rect().size
@@ -120,14 +124,17 @@ func _process(_delta: float) -> void:
 		position.y = vs.y - size.y * fold - (16.0 if Clarity.bar_h <= 0.0 else 12.0) - Clarity.bar_h
 		position.x = 16.0
 		if _beside and Clarity.bar_h > 0.0:
-			var gx := 256.0
-			if controller and controller.get("_globe") != null and controller._globe.visible:
-				gx = controller._globe.get_global_rect().end.x + 8.0
-			position = Vector2(gx, 16.0)
+			position = Vector2(16.0, 12.0 + Clarity.top_reserved)
 	queue_redraw()
 
 
 ## Walking aboard this ship: the deck you stand on; -999 otherwise.
+## 0..1: how much of the globe's place the card holds right now (the
+## controller fades the globe by it).
+func over_globe() -> float:
+	return _alpha * fold if (_beside and visible and not show_target and Clarity.bar_h > 0.0) else 0.0
+
+
 func _my_deck() -> int:
 	if show_target or controller == null or _ship == null or controller.my().get("walk", 0) != _ship.ship_id:
 		return -999
