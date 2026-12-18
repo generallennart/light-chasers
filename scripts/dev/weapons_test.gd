@@ -16,6 +16,14 @@ const W_DESIGNS := {
 	"BoostTest": {"name": "BoostTest", "layers": {0: ["h H h h ", "T R + T ", "+ + + + ", "] h h ] "]}},
 	# Sun sitter (heat finding): three rows of armour ahead of the cockpit.
 	"SunBow": {"name": "SunBow", "layers": {0: ["# # # # ", "# # # # ", "# # # # ", "h H h h ", "T R + T ", "+ + + + "]}},
+	# Sun hideout tests (G 12-18 shields take the heat): a nose shield ahead
+	# of the cockpit; L = the big generator with two reactors.
+	"SunShield": {"name": "SunShield", "layers": {0: ["h SfSfh ", "h SfSfh ", "h SfSfh ", "h H h h ", "T R + T ", "+ + + + "]}},
+	"SunShieldL": {"name": "SunShieldL", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h h H h h ", "T R + R T ", "+ + + + + "]}},
+	# Purpose-built sun harvester: big nose shield, two reactors for it,
+	# four collectors and a hold.
+	"SunHarvester": {"name": "SunHarvester", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "& & H & & ", "QaQah QbQb", "QaQah QbQb", "T R + R T ", "+ + + + + "]}},
+	"SunHarvesterL": {"name": "SunHarvesterL", "layers": {0: ["h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "h sfsfsfh ", "& & H & & ", "QaQah QbQb", "QaQah QbQb", "T r r r T ", "+ r r r + ", "+ r r r + "]}},
 	"Flak": {"name": "Flak", "layers": {0: ["h a h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
 
@@ -931,12 +939,91 @@ func _sun_sit() -> void:
 		g.place(e[1], sys, e[3])
 		if face:
 			e[1].look_at(centre, Vector3.UP)   # nose (and front shields) to the star
+		# Arrive stocked: full shield/gun stores and a full reactor bank.
+		for i in e[1].types.size():
+			if e[1].store_max[i] > 0.0:
+				e[1].store[i] = e[1].store_max[i]
+		e[1].reactor_store = 4.0
+	# --sun-shot=PREFIX (xvfb, no --spectate): park my own ship beside the
+	# first test ship, looking at it, and save a frame each second.
+	var shot_pre := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sun-shot="):
+			shot_pre = a.trim_prefix("--sun-shot=")
+	var mine = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)))
+	var mine_pos := Vector3.ZERO
+	# --sun-own (clarity): you sit at the first test ship's helm instead, so
+	# its own HUD (supply rows, shield heat line) is in the frames.
+	if shot_pre != "" and mine != null and "--sun-own" in OS.get_cmdline_user_args():
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		me["ship"] = ships[0][1].ship_id
+		me["seat"] = "helm"
+		mine.visible = false
+		g.place(mine, sys, ships[0][3] + Vector3(0, 4000, 0))
+		mine.set_meta("tutorial_safe", true)
+		mine = null
+		var t2 := 0.0
+		var nx := 2.0
+		while t2 < secs:
+			await _frames(1)
+			t2 += 1.0 / float(Engine.physics_ticks_per_second)
+			var s0 = ships[0][1]
+			if is_instance_valid(s0):
+				s0.global_position = ships[0][3]
+				s0.velocity = Vector3.ZERO
+				for i in s0.shield_mods:
+					s0.online[i] = 1
+					if "--sun-own-full" in OS.get_cmdline_user_args():
+						s0.store[i] = s0.store_max[i]   # crew kept its battery fed
+			if t2 >= nx:
+				nx += 1.0
+				if is_instance_valid(s0):
+					var a0: int = int(s0.shield_heat_arc)
+					print("SUN OWN t %d heat %.2f arc %d arc fill %s state %d" % [int(t2), float(s0.shield_heat), a0, str(snappedf(s0.shield_arc_hp[a0] / s0.arc_max(a0), 0.01)) if a0 >= 0 else "-", Clarity.sun_heat_state(s0)])
+				get_viewport().get_texture().get_image().save_png("%s_%03d.png" % [shot_pre, int(t2)])
+		return
+	if shot_pre != "" and mine != null:
+		var p0: Vector3 = ships[0][3]
+		var out: Vector3 = (p0 - centre).normalized()
+		var side: Vector3 = out.cross(Vector3.UP).normalized()
+		mine_pos = p0 + side * 26.0 + out * 22.0 + Vector3.UP * 4.0
+		# --sun-far=M (art): watch from M metres on the same line (enemy's view)
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--sun-far="):
+				mine_pos = p0 + (mine_pos - p0).normalized() * float(a.trim_prefix("--sun-far="))
+		g.place(mine, sys, mine_pos)
+		mine.set_meta("tutorial_safe", true)
+		mine.visible = false   # only the camera rides here
+	for e in ships:
+		var on := 0
+		var all := 0
+		for i in e[1].types.size():
+			if e[1].types[i] == "collector":
+				all += 1
+				on += int(e[1].is_online(i))
+		if all > 0:
+			print("SUN %s collectors %d/%d online, economy %s, cp %d/%d" % [e[0], on, all, arena.economy != null, e[1].cp_used, e[1].cp_supply()])
 	var t := 0.0
 	var dt := 1.0 / float(Engine.physics_ticks_per_second)
 	var next_print := 0.0
+	var next_shot := 2.0
 	while t < secs:
 		await _frames(1)
 		t += dt
+		if shot_pre != "" and mine != null and is_instance_valid(mine):
+			mine.global_position = mine_pos
+			mine.velocity = Vector3.ZERO
+			mine.ang_velocity = Vector3.ZERO
+			mine.look_at(ships[0][3], Vector3.UP)
+			for i in mine.shield_arc_hp.size():
+				mine.shield_arc_hp[i] = 0.0   # keep my own bubble out of the picture
+			var s0 = ships[0][1]
+			if is_instance_valid(s0):
+				for i in s0.shield_mods:
+					s0.online[i] = 1   # no crew in this mode: keep the generator on as a crewed ship would
+			if t >= next_shot:
+				next_shot += 1.0
+				get_viewport().get_texture().get_image().save_png("%s_%03d.png" % [shot_pre, int(t)])
 		for e in ships:
 			var s = e[1]
 			if not is_instance_valid(s) or not s.alive:
@@ -967,12 +1054,14 @@ func _sun_sit() -> void:
 				if not is_instance_valid(s) or not s.alive:
 					line += "  %s DEAD" % e[0]
 					continue
-				line += "  %s hp %.0f%% shield %.0f" % [e[0], 100.0 * _hp(s) / e[2], s.shield_hp]
+				var ore: float = Storage.current.count(s, "volatiles_ore") if Storage.current != null else 0.0
+				line += "  %s hp %.0f%% shield %.0f ore %.0f heat %.2f" % [e[0], 100.0 * _hp(s) / e[2], s.shield_hp, ore, s.shield_heat]
 			print(line)
 	var out := "SUN DONE frac %.2f reps %d:" % [frac, reps]
 	for e in ships:
 		if is_instance_valid(e[1]) and e[1].alive:
-			out += "  %s SURVIVED (%.0f%%)" % [e[0], 100.0 * _hp(e[1]) / e[2]]
+			var ore2: float = Storage.current.count(e[1], "volatiles_ore") if Storage.current != null else 0.0
+			out += "  %s SURVIVED (%.0f%%, ore %.0f)" % [e[0], 100.0 * _hp(e[1]) / e[2], ore2]
 		else:
 			out += "  %s died at %d s" % [e[0], int(e[4]) if e.size() > 4 else -1]
 	print(out)

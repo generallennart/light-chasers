@@ -170,7 +170,7 @@ func _critical_alert(ship: Node, delta: float) -> void:
 static func source_name(ship: Node) -> String:
 	for t in ship.types:
 		if Defs.family(t) == "reactor" and t.begins_with("core"):
-			return "CORE"
+			return "POWER CORE"   # vision 18 Dec: CORE alone is always the team's Core
 	return "REACTOR"
 
 
@@ -187,12 +187,17 @@ func _process(delta: float) -> void:
 		return
 	_rows = rows_for(ship)
 	_critical_alert(ship, delta)
+	if Clarity.supply_in_bar:
+		visible = false   # the ship bar draws the blocks; the alert above still runs
+		return
 	# G 2026-12-09: energy bars always visible (no folding), kept small.
 	_full = []
 	var low := false
 	for r in _rows:
 		low = low or row_low(r[2]) > 0
 	# G 2026-12-09: energy bars always visible, but not obstructive.
+	# The sun-heat word takes the title line (no extra row): a taller panel
+	# re-laid out and jumped across the screen (art's flash check, vision).
 	var h := ROW_H * (_rows.size() + (1 if not _full.is_empty() else 0)) + 22.0 + (36.0 if low else 0.0)
 	size = Vector2(W, h)
 	var p: Control = controller.own_panel
@@ -220,7 +225,24 @@ func _draw() -> void:
 	if ship == null:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.78))
-	_text(Vector2(8, 15), "SUPPLY  (one block = one shot)", 12, Color(1, 1, 1, 0.7))
+	var hs: int = Clarity.sun_heat_state(ship)
+	var shield_last := false
+	if hs > 0:
+		for r in _rows:
+			if r[0] == "SHIELDS" and row_low(r[2]) == 2:
+				shield_last = true
+	if hs > 0:
+		# Star heat on a shield (vision 12-18): said on the title line, so
+		# the panel never changes size. With the store empty the arc lives
+		# on its last charge: one honest line, SHIELDS leaves EMPTY (r2).
+		var hc := Color("f0c080") if hs == 1 and not shield_last else Color(Color("ff8a3d"), 0.8 + 0.2 * sin(_t * 6.0))
+		# Name the arc's own strength (the gauge below is the battery store:
+		# "failing" over a full gauge read as a contradiction, vision r3).
+		var pct: int = roundi(Clarity.sun_heat_arc_frac(ship) * 100.0)
+		var hw := ("SUN HEAT: arc at %d %%, last charge" % pct) if shield_last else (("SUN HEAT: arc at %d %%, holding" % pct) if hs == 1 else ("SUN HEAT: arc at %d %%, failing" % pct))
+		_text(Vector2(8, 15), hw, 13, hc)
+	else:
+		_text(Vector2(8, 15), "SUPPLY  (one block = one shot)", 12, Color(1, 1, 1, 0.7))
 	var y := 22.0
 	var any_low := 0
 	var low_names := []
@@ -231,6 +253,8 @@ func _draw() -> void:
 			low_names.append(r[0])
 		_row(Rect2(8, y, W - 16, ROW_H - 4), r, lv)
 		y += ROW_H
+		if r[0] == "SHIELDS" and shield_last:
+			low_names.erase(r[0])   # said on the title line instead
 	if not _full.is_empty():
 		var names := []
 		for n in _full:
@@ -251,8 +275,12 @@ func _draw() -> void:
 		if ready != null:
 			where += "  (%d ready)" % int(ready)
 		var pulse := (0.8 + 0.2 * sin(_t * 6.0)) if not hushed() else 0.35
-		_text(Vector2(8, y + 13), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 14, Color(LOW, pulse))
-		_text(Vector2(8, y + 31), where, 13, Color(LOW, pulse))
+		if shown.is_empty():
+			# Only the shield on its last charge (said on its own line): where.
+			_text(Vector2(8, y + 13), where, 13, Color(LOW, pulse))
+		else:
+			_text(Vector2(8, y + 13), ("EMPTY: " if any_low == 2 else "LOW: ") + what, 14, Color(LOW, pulse))
+			_text(Vector2(8, y + 31), where, 13, Color(LOW, pulse))
 		# The crew overlay (crew thread) marks the battery rack in the room
 		# itself; this older screen bracket only stays as a fallback.
 		if not ResourceLoader.exists("res://scripts/interior/crew_overlay.gd"):

@@ -22,7 +22,7 @@ const SENSOR_RANGE := 1500.0  # what our ship detects (scanners/nebulae later)
 const ELEV := 0.68            # radians the globe is seen from above
 const ALLY := Color("56b4e9")
 const ENEMY := Color("e66a00")
-const LOCK := Color("f0e442")
+const LOCK := Clarity.TARGET
 const WARN := Color("ffffff")
 const BEADS := 600
 
@@ -127,9 +127,18 @@ func _ready() -> void:
 	_ball.height = 2.0
 	_caption = Label.new()
 	_caption.add_theme_font_size_override("font_size", 12)
-	_caption.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
+	_caption.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	_caption.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_caption.add_theme_constant_override("outline_size", 4)
+	# On a dark plate: over a star the outline alone was thin.
+	var cap_plate := StyleBoxFlat.new()
+	cap_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
+	cap_plate.content_margin_left = 5
+	cap_plate.content_margin_right = 5
+	cap_plate.content_margin_top = 1
+	cap_plate.content_margin_bottom = 2
+	cap_plate.set_corner_radius_all(3)
+	_caption.add_theme_stylebox_override("normal", cap_plate)
 	add_child(_caption)
 
 
@@ -320,7 +329,7 @@ func _process(_delta: float) -> void:
 	size = Vector2(d, d + 20.0)
 	_box.position = Vector2.ZERO
 	_box.size = Vector2(d, d)
-	_caption.position = Vector2(6, d)
+	_caption.position = Vector2(1, d)
 	_caption.visible = Clarity.informed   # focused HUD: key hints on Tab
 	_caption.text = "SENSORS %d m   F8 %s   F9 %s" % [int(RANGE), "smaller" if big else "bigger", "heading-up" if north_up else "north-up"]
 	_update_scene()

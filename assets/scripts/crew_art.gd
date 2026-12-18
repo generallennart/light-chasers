@@ -137,6 +137,18 @@ static func avatar(team: int) -> Dictionary:
 	pile.position = Vector3(0, 0.045, 0.47)   # abs y -0.105: two battery layers end below the helmet
 	upper.add_child(pile)
 	out["pile"] = pile
+	# The carry frame shows only while a load rides on it (vision 12-18):
+	# empty-handed = slim pack, no tubes off the silhouette; the frame itself
+	# is the "is carrying" cue at play distance. avatar_hold toggles it.
+	if _crew.has("frame"):
+		var fr := MeshInstance3D.new()
+		fr.name = "frame"
+		fr.mesh = _crew["frame"]
+		fr.material_override = suit
+		_outline(fr, ink)
+		fr.visible = false
+		(out.torso as Node3D).add_child(fr)
+		out["frame"] = fr
 	return out
 
 
@@ -216,6 +228,9 @@ static func avatar_hold(av: Dictionary, prop: Node3D, socket := "carry") -> void
 		for ch in m.get_children():
 			if ch != prop:
 				ch.queue_free()
+	var fr: Node3D = av.get("frame")
+	if fr:
+		fr.visible = prop != null and socket == "pile"
 	if prop == null:
 		return
 	var m: Node3D = av.get(socket, av.get("carry"))

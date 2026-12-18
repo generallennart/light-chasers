@@ -107,6 +107,8 @@ func _ready() -> void:
 		_bases.append(Basis.IDENTITY)
 
 
+var _card_low := false
+
 func half_rect(i: int) -> Rect2:
 	return _rects[i]
 
@@ -123,21 +125,41 @@ func _layout(n_cards: int) -> void:
 			_rects[i] = Rect2()
 		idle_rect = Rect2()
 		if n_cards > 0:
-			var big := Clarity.view == Clarity.View.AUTO and Clarity.fighting
-			var cw := floorf(vs.x * (0.42 if big else 0.34))
-			var ch := floorf(vs.y * (0.54 if big else 0.44))
-			# Vision r3: when the pilot's lock framing shows the fight in the
-			# main view, the card shrinks to a small inset; Tab brings it back
-			# big. Gunners keep the big card (it is their aiming window).
-			# Vision r5: when the main view shows the target big enough to
-			# read, the window has no job: it goes (Tab brings it back).
-			var hide := false
-			if controller and controller._tele > 0.5 and not Clarity.informed \
+			# Vision batch 3 D: the window shows the target's facing and the
+			# declared tile, which the bracket cannot, so it never hides by
+			# size. It is small while you fight (about half the old area) and
+			# full size on Tab. A gunner aiming THROUGH the window (Z, no gun
+			# view) keeps it big: it is their sight.
+			var aiming_window: bool = controller != null and controller.my().get("seat", "") not in ["", "helm"] and not Clarity.gun_pov
+			var full := Clarity.informed or aiming_window
+			var cw := floorf(vs.x * (0.42 if full else 0.30))
+			var ch := floorf(vs.y * (0.54 if full else 0.38))
+			# The pilot's lock framing shows the fight in the main view: a
+			# small inset is enough there.
+			if controller and controller._tele > 0.5 and not full \
 					and controller.my().get("seat", "") == "helm":
-				hide = controller.lock_target_px >= LOCK_READ_PX
 				cw = floorf(vs.x * 0.2)
 				ch = floorf(vs.y * 0.26)
-			_rects[1] = Rect2() if hide else Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
+			# Never over the target itself: when the target's place on screen
+			# lies under the window's corner, the window drops to the lower
+			# right (and stays there until the upper corner is well clear).
+			var tp = _project(0, target.global_position) if target != null and is_instance_valid(target) else null
+			# The full (Tab) window is as big as fits beside the target, in
+			# steps so it does not breathe as the target drifts.
+			if full and not aiming_window and tp != null and tp.y < 12.0 + ch + 120.0:
+				# 150 px: the target's bracket and name plus a clear gap.
+				var fit: float = clampf(floorf((vs.x - 12.0 - tp.x - 150.0) / (vs.x * 0.04)) * 0.04, 0.30, 0.42)
+				ch = floorf(ch * fit / 0.42)
+				cw = floorf(vs.x * fit)
+			var top := Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
+			if tp != null:
+				if top.grow(40.0).has_point(tp):
+					_card_low = true
+				elif not top.grow(110.0).has_point(tp):
+					_card_low = false
+			else:
+				_card_low = false
+			_rects[1] = Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch) if _card_low else top
 		for i in VIEWS:
 			var on := _rects[i].size.x > 0.0 and visible
 			_holders[i].visible = on
@@ -461,7 +483,10 @@ func _place_cameras(delta: float, seat: String) -> void:
 				crowded = true
 				break
 		_cams[i].near = maxf(0.05, cd - s.radius * (1.15 if crowded else 1.6))
-		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else Clarity.far()
+		# The window is a panel: only what is near the target is drawn, on
+		# a dark ground (no star, world or bright cloud behind it).
+		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else minf(Clarity.far(), cd + maxf(s.radius * 6.0, 300.0))
+		_cams[i].environment = Clarity.panel_env(get_viewport().world_3d)
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
@@ -720,7 +745,8 @@ func _draw() -> void:
 		for i in [0, _aim_view]:
 			var ap = _project(i, aim_point)
 			if ap != null and _rects[i].has_point(ap):
-				draw_arc(ap, 7.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
+				draw_arc(ap, 7.0, 0, TAU, 16, Color(0, 0, 0, 0.7), 4.0)
+				draw_arc(ap, 7.0, 0, TAU, 16, Clarity.TARGET, 2.0)
 	# Aiming at a friendly ship: say so at the cursor (friendly fire is real).
 	if hover_ship and mine and hover_ship.team == mine.team:
 		var mp := get_viewport().get_mouse_position()
@@ -809,12 +835,45 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 
 ## A ship's name over its bracket; under it when something else is drawn
 ## there (HUD panel, tutorial marker); left out if both places are taken.
+## Ship names placed this frame (reset in _simple_marks): plates never pile up.
+var _names_placed: Array[Rect2] = []
+var _names_frame := -1
+
+
+## An unlocked ship's name: on a near-black plate cut to the text
+## (vision r11: edge-only names were weak over a star or bright nebula; the
+## locked TARGET plate stays darker so it still stands out). Free place:
+## above, below, right, left of the bracket; never over the HUD, a mark or
+## another ship's name.
 func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, size: int) -> void:
+	if Engine.get_process_frames() != _names_frame:
+		_names_frame = Engine.get_process_frames()
+		_names_placed.clear()
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	for at in [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18)]:
-		if not Clarity.under_hud(Rect2(at - Vector2(0, size), Vector2(w, size + 4))):
-			_label(font, at, text, col, size)
-			return
+	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
+		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
+	for at in tries:
+		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
+		if Clarity.under_hud(plate) or not Rect2(Vector2.ZERO, get_viewport_rect().size).encloses(plate):
+			continue
+		var clash := false
+		for c: Rect2 in Clarity.card_windows:
+			if c.intersects(plate):
+				clash = true
+		for q in _names_placed:
+			if q.intersects(plate):
+				clash = true
+				break
+		if clash:
+			continue
+		_names_placed.append(plate)
+		# Near-black at 0.86: on dark sky it melts into the sky (no clutter),
+		# on a bright star or nebula it is the dark ground the red name needs
+		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
+		# white, its heavier bracket and the word TARGET, not plate strength.
+		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+		_label(font, at, text, col, size)
+		return
 
 
 ## A part label that is skipped when it would overlap one already drawn.
@@ -861,7 +920,7 @@ func _brackets(font: Font) -> void:
 			continue
 		var col := Clarity.glow(s.team)
 		if s == locked:
-			col = Color("ffd740")
+			col = Clarity.TARGET
 		var r := maxf(12.0, _tile_px(0, s) * s.radius * 0.8)
 		var kk := r * 0.4
 		for cx in [-1, 1]:
@@ -885,7 +944,7 @@ func _brackets(font: Font) -> void:
 # Other ships in sight get small brackets in their team colour (or a small
 # edge arrow). Ships beyond the sight radius are not shown at all.
 
-const TARGET_COL := Color("f0e442")
+const TARGET_COL := Clarity.TARGET
 
 
 ## Where a world point lies for view 0: [screen point, on_screen].
@@ -942,6 +1001,8 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 
 
 func _simple_marks(font: Font) -> void:
+	_names_frame = Engine.get_process_frames()
+	_names_placed.clear()
 	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters: Dictionary = controller._fx.shooters
@@ -1004,6 +1065,9 @@ func _simple_marks(font: Font) -> void:
 						for b: Rect2 in Clarity.hud_blocks:
 							if b.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
 								lp.x = b.end.x + 8.0
+				# On a dark plate: an edge alone is weak over a bright sky.
+				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
+				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 				_label(font, lp, tt, TARGET_COL, 20)
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 			elif s.team != mine.team:
@@ -1038,7 +1102,7 @@ func _simple_card(font: Font) -> void:
 	var s: Node = cards[0]
 	var hr := _rects[1]
 	var locked: bool = mine.target_id == s.ship_id
-	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.0, 0.0, 0.0, 0.6))
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))   # title strip: red name on dark, not grey (vision r11b)
 	draw_rect(hr, TARGET_COL if locked else Color(1, 1, 1, 0.35), false, 3.0 if locked else 1.5)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
 	var title := "%s%s   %d m%s" % ["TARGET  " if locked else "", s.display_name(), roundi(s.global_position.distance_to(mine.global_position)), ("   hull %d%%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
@@ -1179,9 +1243,9 @@ func _card(c: int, font: Font) -> void:
 	if hover_card == c:
 		bg = bg.lightened(0.15)
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
-	draw_rect(hr, Color("ffd740") if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
+	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
 	var title: String = "%d  %s%s" % [c + 1, "TARGET  " if locked else "", s.display_name()]
-	_label(font, hr.position + Vector2(14, 24), title, Color("ffd740") if locked else Clarity.glow(s.team), 20)
+	_label(font, hr.position + Vector2(14, 24), title, Clarity.TARGET if locked else Clarity.glow(s.team), 20)
 	if not locked:
 		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
 	var dist: float = mine.global_position.distance_to(s.global_position)
@@ -1490,7 +1554,7 @@ func _radar(font: Font) -> void:
 			if n >= 0:
 				_label(font, top + Vector2(sz + 2, -sz), str(n + 1), col, 12)
 		if s.ship_id == mine.target_id:
-			draw_arc(top, sz + 4.0, 0, TAU, 16, Color(1.0, 0.85, 0.1), 2.0)
+			draw_arc(top, sz + 4.0, 0, TAU, 16, Clarity.TARGET, 2.0)
 		if controller._fx.shooters.has(s.ship_id):
 			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
 			draw_arc(top, sz + 8.0, 0, TAU, 16, Color(1.0, 0.2, 0.1, 0.4 + 0.6 * pulse), 2.5)

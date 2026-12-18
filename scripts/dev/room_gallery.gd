@@ -23,6 +23,13 @@ func _ready() -> void:
 	sun.rotation = Vector3(-1.0, 0.6, 0)
 	sun.light_energy = 0.5
 	add_child(sun)
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			only = a.trim_prefix("--only=")
+	if only != "":
+		await _portraits(only.split(","), "--close" in OS.get_cmdline_user_args())
+		return
 	var list := []
 	if states:
 		for s in ["ok", "damaged", "broken", "fire", "breach"]:
@@ -56,9 +63,47 @@ func _ready() -> void:
 	get_tree().quit(0)
 
 
-func _room(type: String, state: String, pos: Vector3) -> void:
+## One picture per room: --only=helm,reactor [--close] [--state=X] -> OUT_helm.png ...
+## Default = the play camera angle (high, behind); --close = a low 3/4 portrait.
+func _portraits(types: PackedStringArray, close: bool) -> void:
+	var out := "/tmp/room"
+	var state := "ok"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			out = a.trim_prefix("--out=").trim_suffix(".png")
+		if a.begins_with("--state="):
+			state = a.trim_prefix("--state=")
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.fov = 50.0
+	for k in types.size():
+		var type := types[k]
+		var pos := Vector3(k * T * 8.0, 0, 0)
+		_room(type, state, pos, true)
+		var size: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
+		var span := maxf(size.x, size.z) * T
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--zoom="):
+				span /= float(a.trim_prefix("--zoom="))
+		if close:
+			cam.position = pos + Vector3(span * 0.55, span * 0.75, span * 0.95)
+			cam.look_at(pos + Vector3(0, 0.45, 0), Vector3.UP)
+		else:
+			cam.position = pos + Vector3(0, span * 1.5, span * 0.95)
+			cam.look_at(pos, Vector3.UP)
+		for i in 30:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [out, type])
+		print("saved %s_%s.png" % [out, type])
+	get_tree().quit(0)
+
+
+func _room(type: String, state: String, pos: Vector3, look := false) -> void:
 	var floor_m := StandardMaterial3D.new()
 	floor_m.albedo_color = RoomArt.floor_color(type) if RoomArt.pale_floors else Color("3a3f4a").lerp(RoomArt.accent(type), 0.16)
+	if look:
+		RoomLook.deck(floor_m, T)
 	var size: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
 	var span := Vector2(size.x, size.z) * T
 	var f := MeshInstance3D.new()
@@ -70,6 +115,9 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 	add_child(f)
 	var wall := StandardMaterial3D.new()
 	wall.albedo_color = Color(0.22, 0.24, 0.28)
+	if look:
+		wall.albedo_color = Color(0.4, 0.41, 0.44)
+		RoomLook.wall(wall, T, 1.5)
 	for side in [Vector3(0, 0, -1), Vector3(-1, 0, 0)]:
 		var w := MeshInstance3D.new()
 		var wm := BoxMesh.new()
@@ -81,6 +129,12 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 	var m: Dictionary
 	if RoomArt.PLAN_ART and Doorways.walkable_type(type):
 		var plan := FloorPlan.of_part(type, size, 0, "")
+		if look:
+			for zz in size.z * 3:
+				var row := ""
+				for xx in size.x * 3:
+					row += str(plan.get(Vector2i(xx, zz), "?"))
+				print(type, " plan ", row)
 		m = RoomArt.plan_machine(type, plan, size.x * 3, size.z * 3, RoomArt.metal(0), Clarity.hull(0))
 		(m.root as Node3D).scale = Vector3(FloorPlan.SPOT, 1.0, FloorPlan.SPOT)
 		# Debug: machine spots as dark squares, the station as a ring.
@@ -111,7 +165,7 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 	var light := OmniLight3D.new()
 	light.position = pos + Vector3(0, 1.2, 0)
 	light.omni_range = T * 1.6
-	light.light_energy = 0.9
+	light.light_energy = 0.55
 	light.light_color = Color(1.0, 0.95, 0.85)
 	add_child(light)
 	var frac: float = {"ok": 1.0, "damaged": 0.4, "broken": 0.0}.get(state, 1.0)
@@ -121,14 +175,14 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 		var sp := RoomArt.sparks()
 		sp.position = pos + Vector3(0, 0, -T * 0.2)
 		add_child(sp)
-		(sp.get_node("Flash") as OmniLight3D).light_energy = 2.0
+		(sp.get_node("Flash") as OmniLight3D).light_energy = 0.0   # between bursts, the usual frame
 		light.light_color = Color(0.75, 0.85, 1.0)
 	if state == "fire":
 		var fx := ArtFx.room_fire(T, 1.0)
-		fx.position = pos
+		fx.position = pos + Vector3(0, T / 2.0, 0)   # as in game: it expects the cell middle
 		add_child(fx)
 		var sm := ArtFx.room_smoke(T, 0.6)
-		sm.position = pos
+		sm.position = pos + Vector3(0, T / 2.0, 0)
 		add_child(sm)
 	if state == "breach":
 		var bx := RoomArt.breach(T)
@@ -136,12 +190,41 @@ func _room(type: String, state: String, pos: Vector3) -> void:
 		add_child(bx)
 		floor_m.emission_enabled = true
 		floor_m.emission = Color(0.15, 0.3, 1.0) * 0.5
-	if m.has("seat") and state == "ok":
+	# Dev (rooms-alive r2): --stand=reach|seal|spray [--pose-t=S]: a crewmate
+	# at work on foot in front of the room's machine (R held).
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--stand="):
+			var sp2 := a.trim_prefix("--stand=")
+			var pt2 := 0.0
+			for b in OS.get_cmdline_user_args():
+				if b.begins_with("--pose-t="):
+					pt2 = float(b.trim_prefix("--pose-t="))
+			var sf := RoomArt.crew_figure(0)
+			sf.position = pos + Vector3(T * 0.05, 0.0, T * 0.34)
+			add_child(sf)
+			var prop: Node3D = CrewProps.make_stack("extinguisher" if sp2 == "spray" else "repair_tool", 1)
+			RoomArt.crew_hold(sf, prop, "carry" if sp2 == "spray" else "hand_r")
+			RoomArt.crew_pose(sf, sp2, 0.0, pt2)
+	if m.has("seat") and state == "ok" and not "--empty" in OS.get_cmdline_user_args():
 		var fig := RoomArt.crew_figure(0)
 		fig.position = pos + m.seat[0] + Vector3(0, 0.58, 0)
 		fig.rotation.y = m.seat[1]
 		add_child(fig)
 		RoomArt.crew_pose(fig, "sit", 0.0, 0.0)
+		# Dev (rooms-alive): --pose=sit_work|flinch [--pose-t=S] [--hit-t=S since the hit]
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--pose="):
+				var pz := a.trim_prefix("--pose=")
+				var pt := 0.0
+				var hit := 0.1 if pz == "flinch" else -1.0
+				for b in OS.get_cmdline_user_args():
+					if b.begins_with("--pose-t="):
+						pt = float(b.trim_prefix("--pose-t="))
+					if b.begins_with("--hit-t="):
+						hit = float(b.trim_prefix("--hit-t="))
+				RoomArt.crew_pose(fig, "sit_work", 0.0, pt, hit)
+	if look:
+		return
 	var lab := Label3D.new()
 	lab.text = Clarity.part_name(type).to_upper() + ("" if state == "ok" else "  " + state.to_upper())
 	lab.font_size = 40

@@ -205,6 +205,7 @@ func _dist(m: float) -> String:
 ## Inside nebula cover: how far you can see (vision: the HUD says why the
 ## ships and labels past the murk are gone).
 var _in_storm := false
+var _in_heat := false
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
 
@@ -220,6 +221,18 @@ func _fog() -> void:
 	var ms = arena.ships.get(int(controller.my().get("ship", 0))) if controller else null
 	if ms and ms.alive and not g.storm_at(ms.global_position).is_empty():
 		_in_storm = true
+	# Inside a star's heat band (vision sun-shield r2): the hull burns there
+	# and a sun-facing shield holds it; nothing else on screen says so.
+	_in_heat = false
+	if ms and ms.alive and not ms.get("stowed"):
+		var hs: Dictionary = g.system(g.ship_system(ms)) if g.has_method("ship_system") else {}
+		if not hs.is_empty():
+			for sp in g.phenomena.stars(hs):
+				var st: Dictionary = sp[1]
+				if str(st.kind) in ["hole", "white_hole", "gas"]:
+					continue
+				if ms.global_position.distance_to(sp[0]) < float(st.get("heat", 0.0)):
+					_in_heat = true
 	# System edge (galaxy-variety's rule): say so on the plate and point home.
 	_edge_name = ""
 	if ms and ms.alive and g.has_method("edge_state") and not ms.get("stowed"):
@@ -309,6 +322,8 @@ func _draw_fog() -> void:
 	var lines: Array = []
 	if Clarity.fog_kind != "":
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
+	if _in_heat:
+		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _in_storm:
 		lines.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_name != "":
@@ -337,7 +352,7 @@ func _draw_fog() -> void:
 	for i in lines.size():
 		var t: String = lines[i]
 		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") else Color(0.92, 0.94, 1.0)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("STAR HEAT") else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(size.x / 2.0 - tw / 2.0, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 

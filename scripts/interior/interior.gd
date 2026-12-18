@@ -38,6 +38,13 @@ var _tile_nodes: Dictionary = {}     # Vector3i -> {"floor": mat, "light": OmniL
 var _machines: Array = []            # per module: {"mat", "node", "label"} or null
 var _wall_mat: StandardMaterial3D
 var _trim_mat: StandardMaterial3D
+var _hl_part := -1
+var _cap_mat: StandardMaterial3D
+var _hl_node: Node3D
+var _hl_mat: StandardMaterial3D
+## Graphics Low fakes the room lamps (see _ready / the floor update).
+var _fake_light := Quality.level == Quality.LOW
+const FAKE_LIGHT := Color(0.2, 0.19, 0.17)
 var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
@@ -717,14 +724,17 @@ func _ready() -> void:
 	# thin trim along their tops.
 	_wall_mat = StandardMaterial3D.new()
 	_wall_mat.vertex_color_use_as_albedo = true
-	_wall_mat.albedo_color = Color(0.36, 0.37, 0.4)
+	_wall_mat.albedo_color = Color(0.4, 0.41, 0.44)
 	_wall_mat.roughness = 0.65
 	_wall_mat.metallic = 0.2
+	RoomLook.wall(_wall_mat, TILE, WALL_H)
 	_trim_mat = StandardMaterial3D.new()
-	_trim_mat.albedo_color = Clarity.hull(ship.team)
+	# rooms-allin: a quiet, thin team line (vision: people stand out more
+	# than texture); it says whose ship, it doesn't frame every room.
+	_trim_mat.albedo_color = Clarity.hull(ship.team).darkened(0.2)
 	_trim_mat.emission_enabled = true
 	_trim_mat.emission = Clarity.hull(ship.team)
-	_trim_mat.emission_energy_multiplier = 0.6
+	_trim_mat.emission_energy_multiplier = 0.25
 	var armor_mat := StandardMaterial3D.new()
 	armor_mat.vertex_color_use_as_albedo = true
 	armor_mat.albedo_color = Color(0.46, 0.47, 0.5)   # lit steel: solid plating, not a void (QA r3)
@@ -736,7 +746,9 @@ func _ready() -> void:
 	armor_top.emission_enabled = true
 	armor_top.emission = Color(0.56, 0.57, 0.6)
 	armor_top.emission_energy_multiplier = 0.12   # reads from the close camera even in a dark corner
+	RoomLook.lid(armor_top, TILE)
 	var layout := tiles(ship)
+	var corridor_tiles := []
 	_machines.resize(ship.types.size())
 	for t: Vector3i in layout:
 		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
@@ -763,7 +775,7 @@ func _ready() -> void:
 			for sx in [-1.0, 1.0]:
 				var tr := MeshInstance3D.new()
 				var tb := BoxMesh.new()
-				tb.size = Vector3(0.12, 0.07, TILE * 0.86)
+				tb.size = Vector3(0.05, 0.07, TILE * 0.86)
 				tr.mesh = tb
 				tr.material_override = _trim_mat
 				tr.position = c + Vector3(sx * TILE * 0.36, WALL_H + 0.04, 0)
@@ -780,27 +792,37 @@ func _ready() -> void:
 		floor_mat.metallic = 0.3
 		floor_mat.emission_enabled = true
 		floor_mat.emission = Color.BLACK
+		RoomLook.deck(floor_mat, TILE)
 		var fl := MeshInstance3D.new()
-		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if room else InteriorSkin.floor_grate(TILE)
+		# Corridors (vision r5): solid deck plating along the walls, grating
+		# down the walk, so wide corridor fields get a border and a lane.
+		var edge := false
+		if not room:
+			for d0: Vector3i in FLAT:
+				if not walkable(ship, t + d0):
+					edge = true
+					break
+		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if (room or edge) else InteriorSkin.floor_grate(TILE)
 		fl.material_override = floor_mat
 		fl.position = c
 		root.add_child(fl)
 		fl.add_to_group("interior_floor")
 		# Corridor guide strip so corridors read as corridors.
+		# Walk lines are drawn by _walk_lines along door-to-door routes
+		# (vision r6: a line on every cell row reads as a car park).
 		var stripe_mi: MeshInstance3D = null
-		if not room:
-			var stripe := StandardMaterial3D.new()
-			stripe.albedo_color = Color(0.9, 0.75, 0.2)
-			stripe.emission_enabled = true
-			stripe.emission = Color(0.9, 0.75, 0.2) * 0.5
-			stripe_mi = _box(c + Vector3(0, 0.005, 0), Vector3(0.08, 0.02, TILE * 0.9), stripe, root)
 		var light := OmniLight3D.new()
 		light.position = c + Vector3(0, WALL_H - 0.2, 0)
 		light.omni_range = TILE * 1.7
 		light.light_energy = 1.0
-		light.light_color = Color(1.0, 0.86, 0.68)   # warm work light
+		light.light_color = Color(1.0, 0.96, 0.9)   # work light, a touch warm
+		# Graphics Low: no per-tile lamps (each one is an extra pass in GL
+		# Compatibility); the floor glows a little instead (_fake_light).
+		light.visible = not _fake_light
 		root.add_child(light)
 		_tile_nodes[t] = {"floor": floor_mat, "light": light, "floor_mi": fl, "stripe": stripe_mi}
+		if not room:
+			corridor_tiles.append([t, c, root])
 		# Calm pool of the room's system colour on the deck (FTL room tint),
 		# there even when nothing happens; corridors stay neutral.
 		if room:
@@ -816,7 +838,10 @@ func _ready() -> void:
 				continue
 			if walkable(ship, t + d):
 				_partition(c, d, root)
+				RoomLook.ao_strip(root, c, d, TILE)
+				RoomLook.ao_strip(root, c + Vector3(d.x, 0, d.z) * TILE, -d, TILE)
 				continue
+			RoomLook.ao_strip(root, c, d, TILE)
 			var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.06)
 			var wl := MeshInstance3D.new()
 			wl.mesh = InteriorSkin.wall(TILE, WALL_H)
@@ -825,8 +850,7 @@ func _ready() -> void:
 			if d.x != 0:
 				wl.rotation.y = PI / 2.0
 			root.add_child(wl)
-			var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
-			_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
+			_wall_cap(c + off, d, root, true)
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
 			var sp := _ladder_spot(t)
@@ -839,7 +863,237 @@ func _ready() -> void:
 			if t == ship.cells[i]:
 				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
 				_build_machine(i, Vector3(mid.x, c.y, mid.z))
+	_dress_corridors(corridor_tiles)
+	RoomLook.ao_flush()
+	RoomLook.conduit_flush()
 	_build_doors()
+	RoomLook.scuff_flush()
+
+
+
+## Wear at a door (vision r2): a scuffed path from the doorway into each
+## side's tile middle, and the room's name stencilled on the floor beside
+## the door, inside the room. Paths are batched (RoomLook.scuff_flush).
+func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
+	var layout := tiles(ship)
+	for t: Vector3i in door_tiles(k):
+		if not layout.has(t):
+			continue
+		var c := Vector3(t.x * TILE, floor_y(t.y), t.z * TILE)
+		RoomLook.scuff(root, mid, c)
+		var main: int = layout[t][0]
+		if is_structure(ship.types[main]) or Quality.level == Quality.LOW:
+			continue
+		var into := (c - mid)
+		into.y = 0.0
+		into = into.normalized()
+		var side := Vector3(into.z, 0, -into.x)
+		var lab := Label3D.new()
+		lab.text = Clarity.part_name(ship.types[main]).to_upper()
+		lab.font_size = 30
+		lab.pixel_size = 0.0045
+		lab.outline_size = 0
+		lab.modulate = Color(0.08, 0.08, 0.1, 0.5)
+		lab.double_sided = true
+		lab.shaded = false
+		lab.no_depth_test = false
+		# Flat on the floor, reading along the wall, a step in from the door
+		# and to its side (clear of the doorway and of the room symbol).
+		lab.position = mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0)
+		lab.rotation = Vector3(PI / 2.0, atan2(-into.x, -into.z), 0)
+		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		root.add_child(lab)
+
+
+## Corridors (vision r5): worn walk paths between corridor tiles, wall
+## conduits along hull-side walls, and at junctions a stencilled deck number
+## with arrows naming the first room down each branch. Walk lines stay.
+func _dress_corridors(list: Array) -> void:
+	var layout := tiles(ship)
+	_walk_lines(list, layout)
+	var hue := Clarity.glow(ship.team).darkened(0.35)
+	var marked := []
+	for e in list:
+		var t: Vector3i = e[0]
+		var c: Vector3 = e[1]
+		var root: Node3D = e[2]
+		var open := []
+		for d: Vector3i in FLAT:
+			var n := t + d
+			if walkable(ship, n) and connected(ship, t, n):
+				open.append(d)
+				var nm: int = layout[n][0]
+				if is_structure(ship.types[nm]) and (d.x > 0 or d.z > 0):
+					RoomLook.scuff(root, c, Vector3(n.x * TILE, c.y, n.z * TILE))
+			elif not walkable(ship, n):
+				RoomLook.conduit(root, c, d, TILE, hue)
+		# Junction marks only where a corridor really forks, and spaced out
+		# (open corridor fields would otherwise stencil every tile).
+		if open.size() >= 3 and open.size() < 4 and Quality.level != Quality.LOW and _far_from_marks(t, marked):
+			marked.append(t)
+			_junction_marks(t, c, open, root, layout)
+
+
+## Walk lines: per corridor area, one network that joins every doorway and
+## ladder by shared lanes (greedy Steiner tree); only its edges get the
+## yellow line, so wide corridor fields show routes, not rows.
+func _walk_lines(list: Array, layout: Dictionary) -> void:
+	var corr := {}
+	for e in list:
+		corr[e[0]] = e
+	var by_deck := {}
+	for t: Vector3i in corr:
+		var entry := has_ladder(ship, t, 1) or has_ladder(ship, t, -1)
+		for d: Vector3i in FLAT:
+			var n := t + d
+			if layout.has(n) and not corr.has(n) and walkable(ship, n) and connected(ship, t, n):
+				entry = true
+		if entry:
+			if not by_deck.has(t.y):
+				by_deck[t.y] = []
+			by_deck[t.y].append(t)
+	var edges := []
+	var seen := {}
+	for y in by_deck:
+		var entries: Array = by_deck[y]
+		entries.sort()
+		# Root each area's tree at a ladder if there is one (the spine runs
+		# from the ladder to the doors).
+		for k in entries.size():
+			var lt: Vector3i = entries[k]
+			if has_ladder(ship, lt, 1) or has_ladder(ship, lt, -1):
+				entries.remove_at(k)
+				entries.push_front(lt)
+				break
+		for start: Vector3i in entries:
+			if seen.has(start):
+				continue
+			# Greedy Steiner tree (vision r6 "car park"): grow one network
+			# from the start, each time adding the shortest path from the
+			# network to the nearest door not yet reached, so lines share
+			# lanes instead of fanning out in parallel.
+			var tree := {start: true}
+			var area := {start: true}
+			var used := {}
+			while true:
+				var parent := {}
+				var q: Array = tree.keys()
+				for t0: Vector3i in q:
+					parent[t0] = t0
+				var qi := 0
+				var goal := Vector3i(0, -999, 0)
+				while qi < q.size():
+					var t: Vector3i = q[qi]
+					qi += 1
+					if not tree.has(t) and entries.has(t):
+						goal = t
+						break
+					for d: Vector3i in FLAT:
+						var n := t + d
+						if corr.has(n) and not parent.has(n) and connected(ship, t, n):
+							parent[n] = t
+							q.append(n)
+				for t1: Vector3i in parent:
+					area[t1] = true
+				if goal.y == -999:
+					break
+				var t2 := goal
+				while not tree.has(t2):
+					tree[t2] = true
+					var p2: Vector3i = parent[t2]
+					edges.append([t2, p2])
+					used[t2] = true
+					t2 = p2
+			for t: Vector3i in area:
+				seen[t] = true
+			# A lone doorway area with no second entry: a stub line at the door.
+			if used.is_empty():
+				edges.append([start, start])
+	if edges.is_empty():
+		return
+	var col := Color(0.9, 0.75, 0.2)
+	var tools := {}   # deck root -> SurfaceTool (lines hide with their deck)
+	for ed in edges:
+		var a: Vector3i = ed[0]
+		var b: Vector3i = ed[1]
+		var root: Node3D = corr[a][2]
+		if not tools.has(root):
+			var st0 := SurfaceTool.new()
+			st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+			tools[root] = st0
+		var st: SurfaceTool = tools[root]
+		var pa: Vector3 = corr[a][1] + Vector3(0, 0.016, 0)
+		var pb: Vector3 = corr[b][1] + Vector3(0, 0.016, 0)
+		var dir := pb - pa
+		if dir.length() < 0.01:
+			dir = Vector3(0, 0, TILE * 0.45)
+			pa -= dir * 0.5
+			pb = pa + dir
+		var mid := (pa + pb) * 0.5
+		var along := dir * 0.5 + dir.normalized() * 0.04
+		var side := Vector3(-dir.z, 0, dir.x).normalized() * 0.04
+		RoomLook._box_tris(st, mid, along, Vector3(0, 0.004, 0), side, col)
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.emission_enabled = true
+	m.emission = col * 0.5
+	for root: Node3D in tools:
+		var mi := MeshInstance3D.new()
+		mi.name = "WalkLines"
+		mi.mesh = (tools[root] as SurfaceTool).commit()
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+
+
+func _far_from_marks(t: Vector3i, marked: Array) -> bool:
+	for m: Vector3i in marked:
+		if m.y == t.y and absi(m.x - t.x) + absi(m.z - t.z) < 4:
+			return false
+	return true
+
+
+func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
+	var ink := Color(0.08, 0.08, 0.1, 0.55)
+	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), Vector3(1, 0, 0), 34, ink, root)
+	for d: Vector3i in open:
+		# Walk the branch to the first room tile; name it.
+		var p := t + d
+		var name := ""
+		for step in 12:
+			if not layout.has(p):
+				break
+			var m: int = layout[p][0]
+			if not is_structure(ship.types[m]):
+				name = Clarity.part_name(ship.types[m]).to_upper()
+				break
+			var nxt := p + d
+			if not (walkable(ship, nxt) and connected(ship, p, nxt)):
+				break
+			p = nxt
+		if name == "":
+			continue
+		var dv := Vector3(d.x, 0, d.z)
+		# Text always reads from the camera (left to right, or bottom to top
+		# along z); the chevron points down the branch.
+		var right := Vector3(1, 0, 0) if d.x != 0 else Vector3(0, 0, -1)
+		var fwd: bool = dv.dot(right) > 0.0
+		_stencil(("> " + name) if fwd else (name + " <"), c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), right, 24, ink, root)
+
+
+func _stencil(text: String, pos: Vector3, right: Vector3, size: int, ink: Color, root: Node3D) -> void:
+	var lab := Label3D.new()
+	lab.text = text
+	lab.font_size = size
+	lab.pixel_size = 0.0045
+	lab.outline_size = 0
+	lab.modulate = ink
+	lab.double_sided = true
+	lab.shaded = false
+	# Flat on the floor, facing up, readable from the high camera.
+	lab.transform = Transform3D(Basis(right, Vector3.UP.cross(right), Vector3.UP), pos)
+	lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(lab)
 
 
 ## A full wall on the edge between two parts that have no door between them.
@@ -852,8 +1106,23 @@ func _partition(c: Vector3, d: Vector3i, root: Node3D) -> void:
 	if d.x != 0:
 		wl.rotation.y = PI / 2.0
 	root.add_child(wl)
-	var size := Vector3(0.14, 0.04, TILE) if d.x != 0 else Vector3(TILE, 0.04, 0.14)
-	_box(c + off + Vector3(0, WALL_H + 0.02, 0), size, _trim_mat, root)
+	_wall_cap(c + off, d, root, false)
+
+
+## Wall top (rooms-allin, FTL read): a dark cap the full wall width, so rooms
+## read as crisp dark outlines from above, in grey too. Outer walls also
+## carry a thin, quiet team line (whose ship this is).
+func _wall_cap(at: Vector3, d: Vector3i, root: Node3D, outer: bool) -> void:
+	if _cap_mat == null:
+		_cap_mat = StandardMaterial3D.new()
+		_cap_mat.albedo_color = Color(0.11, 0.12, 0.14)
+		_cap_mat.roughness = 0.8
+	var along_z := d.x != 0
+	var size := Vector3(0.2, 0.05, TILE + 0.2) if along_z else Vector3(TILE + 0.2, 0.05, 0.2)
+	_box(at + Vector3(0, WALL_H + 0.025, 0), size, _cap_mat, root)
+	if outer:
+		var line := Vector3(0.045, 0.02, TILE) if along_z else Vector3(TILE, 0.02, 0.045)
+		_box(at + Vector3(d.x, 0, d.z) * 0.06 + Vector3(0, WALL_H + 0.055, 0), line, _trim_mat, root)
 
 
 ## All geometry of one deck hangs under one node, so viewers can cut away
@@ -1189,8 +1458,14 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 	pos = Vector3.ZERO
 	root = holder
 	if up:
-		# Dark backing plate on the wall: the ladder reads as mounted.
-		_box(pos + Vector3(0, h / 2.0, 0.1), Vector3(0.74, h, 0.03), dark, root)
+		# Dark backing plate on the wall: the ladder reads as mounted. Not
+		# when it stands free in a corridor field (vision r6: from behind it
+		# was a tall black slab).
+		var back := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
+		var behind := tile_of(label_pos + back * (TILE * 0.5) + Vector3(0, BODY_Y, 0))
+		var here := tile_of(label_pos + Vector3(0, BODY_Y, 0))
+		if behind == here or not walkable(ship, behind) or not connected(ship, here, behind):
+			_box(pos + Vector3(0, h / 2.0, 0.1), Vector3(0.74, h, 0.03), dark, root)
 		for side in [-0.28, 0.28]:
 			_box(pos + Vector3(side, h / 2.0, 0), Vector3(0.06, h, 0.08), steel, root)
 		for k in 4:
@@ -1260,6 +1535,22 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
+	# Cockpit forward screen: only where the bow wall is a wall (no door).
+	# Cockpit canopies: the full arc, or the split one where a door opens
+	# in the bow wall in front of that seat.
+	for cf in node.get_children():
+		if not cf.has_meta("canopy_split"):
+			continue
+		var cs: Node3D = cf.get_meta("canopy_split")
+		var lo: Vector3i = ship.cells[i]
+		for c: Vector3i in ship.cells_of(i):
+			lo = Vector3i(mini(lo.x, c.x), lo.y, mini(lo.z, c.z))
+		var t0 := lo + Vector3i(int(cf.get_meta("cell_x", 0)), 0, 0)
+		var door := walkable(ship, t0 + Vector3i(0, 0, -1)) and connected(ship, t0, t0 + Vector3i(0, 0, -1))
+		var drop: Node3D = cf if door else cs
+		(cs if door else cf as Node3D).visible = true
+		(machine.get("models", []) as Array).erase(drop)
+		drop.queue_free()
 	node.position = floor_center
 	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
@@ -1297,13 +1588,17 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
 	var fam := Defs.family(type)
-	if fam in ["thruster", "helm", "bridge", "command", "clone", "control"] or mini(foot.x, foot.y) <= 1:
+	if fam in ["thruster", "helm", "bridge", "command", "clone", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1:
 		var top := _top_of_biggest(node)
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
 			m2.position = top.pos + Vector3(0, 0.02, 0)
 			m2.set_meta("on_top", true)
-			m2.modulate = RoomArt.mark_color(type, true)   # light ink on the dark machine
+			# Light ink on the dark machines; dark ink on the pale gun heroes.
+			m2.modulate = RoomArt.mark_color(type, true)
+			if fam in ["cannon", "pd", "laser", "beam"]:
+				m2.set_meta("ink", Color(0.1, 0.11, 0.13, 0.9))
+				m2.modulate = m2.get_meta("ink")
 			root.add_child(m2)
 			icon["mark2"] = m2
 	icon.root.visible = false   # speaks only when the room is in trouble
@@ -1352,15 +1647,355 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		"seat": "helm" if type in Defs.BRAINS else seat}
 
 
-func _process(_delta: float) -> void:
+## Light as ship state (rooms-alive, vision 18 Dec). In a fight the work
+## lamps drop ALERT_DIM and small amber lamps over every door breathe
+## slowly; a hit anywhere on the ship is one soft dip of all lamps (no
+## strobe: G's comfort rule). Unpowered rooms (not online, not broken =
+## the ship bar's "off") go dark with low emergency strips round their
+## floor edge. PROVISIONAL knobs.
+const ALERT_DIM := 0.3
+const ALERT_PERIOD := 3.2
+const HIT_DIP := 0.3
+const HIT_DIP_T := 0.6
+const OFF_LAMP := 0.0
+const OFF_FLOOR_DIM := 0.82
+const EMERGENCY_COL := Color(1.0, 0.9, 0.72)   # cold white-amber: never the alert amber
+var _alert := 0.0
+var _alert_on := false
+var _alert_check := 0.0
+var _clock := 0.0
+static var DEV_ALERT := "--alert" in OS.get_cmdline_user_args()   # dev stills/clips
+var _hit_seen := -100.0
+var _dip_t := 99.0
+var _alert_mat: StandardMaterial3D
+var _alert_st := {}      # deck root -> SurfaceTool (while building)
+var _alert_glow_st := {}
+var _alert_glow: StandardMaterial3D
+var _alert_nodes: Array = []
+var _emerg := {}         # part -> [MeshInstance3D per deck]
+var _emerg_mat: StandardMaterial3D
+
+
+## Dev (--room-state=FAMILY:off): parts drawn as unpowered.
+var dev_off := {}
+
+
+## A room without power: built, not broken, not online (ship bar "off").
+func room_off(i: int) -> bool:
+	return ship.hp[i] > 0.0 and (not ship.is_online(i) or dev_off.has(i))
+
+
+## The lamp multiplier for this frame (fight dimming x hit dip); drives the
+## door alert lamps.
+func _ship_mood(now: float, delta: float) -> float:
+	if now >= _alert_check:
+		_alert_check = now + 0.5
+		var arena := _arena()
+		_alert_on = arena != null and ship.alive and (ShipSystems.in_fight(ship, arena) or DEV_ALERT)
+	# Game time (delta), so recordings and slow frames keep the same feel.
+	_clock += delta
+	_alert = move_toward(_alert, 1.0 if _alert_on else 0.0, delta / 1.5)
+	if _alert_mat != null:
+		var breath := 0.9 + 0.6 * sin(_clock * TAU / ALERT_PERIOD)
+		_alert_mat.emission_energy_multiplier = _alert * breath * 1.6
+		_alert_glow.albedo_color.a = _alert * (0.8 + 0.15 * sin(_clock * TAU / ALERT_PERIOD))
+		for nd: Node3D in _alert_nodes:
+			nd.visible = _alert > 0.01
+	var last := -100.0
+	for h in ship.hit_time:
+		last = maxf(last, float(h))
+	if last > _hit_seen:
+		if _hit_seen > -50.0 or now - last < 1.0:
+			_dip_t = 0.0
+		_hit_seen = last
+	_dip_t += delta
+	var dip := sin(PI * _dip_t / HIT_DIP_T) * HIT_DIP if _dip_t < HIT_DIP_T else 0.0
+	return (1.0 - ALERT_DIM * _alert) * (1.0 - dip)
+
+
+## A small amber lamp over the doorway on both faces (batched per deck).
+func _alert_lamp(mid: Vector3, along_x: bool, root: Node3D) -> void:
+	if not _alert_st.has(root):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_alert_st[root] = st
+	if not _alert_glow_st.has(root):
+		var sg := SurfaceTool.new()
+		sg.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_alert_glow_st[root] = sg
+	var nrm := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
+	var ax := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+	for side in [-1.0, 1.0]:
+		# A lit bar the width of the door head, and amber on the floor in
+		# front of it (vision r2: a real fitting, not two dots).
+		RoomLook._box_tris(_alert_st[root], mid + Vector3(0, WALL_H - 0.12, 0) + nrm * side * 0.14, ax * 0.68, Vector3(0, 0.05, 0), nrm * 0.03, Color.WHITE)
+		_glow_quad(_alert_glow_st[root], mid + nrm * side * 0.2 + Vector3(0, 0.024, 0), ax * 0.9, nrm * side * 1.1)
+
+
+func _alert_flush() -> void:
+	if _alert_st.is_empty():
+		return
+	_alert_mat = StandardMaterial3D.new()
+	_alert_mat.albedo_color = Color(0.35, 0.22, 0.05)
+	_alert_mat.emission_enabled = true
+	_alert_mat.emission = Color("e69f00")
+	_alert_mat.emission_energy_multiplier = 0.0
+	_alert_glow = _glow_mat("alert", Color("e69f00"), 0.0)
+	for root: Node3D in _alert_glow_st:
+		var gm := MeshInstance3D.new()
+		gm.name = "AlertGlow"
+		gm.mesh = (_alert_glow_st[root] as SurfaceTool).commit()
+		gm.material_override = _alert_glow
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gm.visible = false
+		root.add_child(gm)
+		_alert_nodes.append(gm)
+	_alert_glow_st.clear()
+	for root: Node3D in _alert_st:
+		var mi := MeshInstance3D.new()
+		mi.name = "AlertLamps"
+		mi.mesh = (_alert_st[root] as SurfaceTool).commit()
+		mi.material_override = _alert_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		root.add_child(mi)
+		_alert_nodes.append(mi)
+	_alert_st.clear()
+
+
+static var _glow_tex: GradientTexture2D
+
+
+## Additive soft wash: one shared material per kind (fades along v).
+static func _glow_mat(kind: String, col: Color, a: float) -> StandardMaterial3D:
+	if _glow_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		_glow_tex = GradientTexture2D.new()
+		_glow_tex.gradient = g
+		_glow_tex.fill_from = Vector2(0, 0)
+		_glow_tex.fill_to = Vector2(0, 1)
+		_glow_tex.width = 8
+		_glow_tex.height = 64
+	var m := StandardMaterial3D.new()
+	m.resource_name = kind
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = _glow_tex
+	m.albedo_color = Color(col.r, col.g, col.b, a)
+	m.disable_receive_shadows = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+## A flat quad on the floor: edge centre p, half-width along `half`,
+## reaching `reach` inward (UV v 0 at the edge -> 1 at the far side).
+static func _glow_quad(st: SurfaceTool, p: Vector3, half: Vector3, reach: Vector3) -> void:
+	var q := [p - half, p + half, p + half + reach, p - half + reach]
+	var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	for k in [0, 2, 1, 0, 3, 2]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(uv[k])
+		st.add_vertex(q[k])
+
+
+func _emerg_glow_st(y: int, by_glow: Dictionary) -> SurfaceTool:
+	if not by_glow.has(y):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		by_glow[y] = st
+	return by_glow[y]
+
+
+## The fight / no-power looks appear mid-match: draw their two material
+## kinds once from the start (a tiny quad under the deck) so their shaders
+## compile while loading, not on the first alarm (first-draw rule).
+func _warm_state_shaders() -> void:
+	if _emerg_mat == null:
+		_emerg_mat = StandardMaterial3D.new()
+		_emerg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_emerg_mat.albedo_color = EMERGENCY_COL
+	var q := QuadMesh.new()
+	q.size = Vector2(0.01, 0.01)
+	q.orientation = PlaneMesh.FACE_Y
+	# Inside the floor slab of a real tile of the lowest deck (always shown,
+	# in view whenever the ship is): drawn, never seen.
+	var lo := deck_range(ship).x
+	var at := Vector3.ZERO
+	for t: Vector3i in tiles(ship):
+		if t.y == lo and walkable(ship, t):
+			at = tile_center(t) - Vector3(0, BODY_Y + 0.05, 0)
+			break
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0)]:
+		var mi := MeshInstance3D.new()
+		mi.name = "WarmState"
+		mi.mesh = q
+		mi.material_override = m
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(lo).add_child(mi)
+
+
+## Emergency strips of unpowered rooms: built the first time a room goes
+## off, then only shown/hidden.
+func _update_emergency() -> void:
+	for i in _machines.size():
+		if _machines[i] == null:
+			continue
+		var off := room_off(i)
+		if off and not _emerg.has(i):
+			_emerg[i] = _emergency_strips(i)
+		if _emerg.has(i):
+			for mi: Node3D in _emerg[i]:
+				mi.visible = off
+
+
+func _emergency_strips(i: int) -> Array:
+	if _emerg_mat == null:
+		_emerg_mat = StandardMaterial3D.new()
+		_emerg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_emerg_mat.albedo_color = EMERGENCY_COL
+	var own := {}
+	var layout := tiles(ship)
+	for t: Vector3i in layout:
+		if i in (layout[t] as Array):
+			own[t] = true
+	var by_deck := {}
+	var by_glow := {}
+	for t: Vector3i in own:
+		if not by_deck.has(t.y):
+			var st0 := SurfaceTool.new()
+			st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+			by_deck[t.y] = st0
+		var st: SurfaceTool = by_deck[t.y]
+		var c := Vector3(t.x * TILE, floor_y(t.y) + 0.02, t.z * TILE)
+		for d: Vector3i in FLAT:
+			if own.has(t + d):
+				continue
+			# Long dashes (3 per edge, short gaps): bright, nearly continuous,
+			# still never mistaken for a walk line; a soft amber wash spills
+			# inward from them (the room's only light).
+			var dn := Vector3(d.x, 0, d.z)
+			var off := dn * (TILE / 2.0 - 0.1)
+			var ax := Vector3(0, 0, 1) if d.x != 0 else Vector3(1, 0, 0)
+			for k in 3:
+				var at := ((k + 0.5) / 3.0 - 0.5) * (TILE - 0.2)
+				RoomLook._box_tris(st, c + off + ax * at, ax * 0.27, Vector3(0, 0.012, 0), dn * 0.045, EMERGENCY_COL)
+			_glow_quad(_emerg_glow_st(t.y, by_glow), c + dn * (TILE / 2.0 - 0.14) + Vector3(0, 0.006, 0), ax * (TILE / 2.0), -dn * 0.5)
+	var out := []
+	for y in by_glow:
+		var gm := MeshInstance3D.new()
+		gm.name = "EmergencyGlow"
+		gm.mesh = (by_glow[y] as SurfaceTool).commit()
+		gm.material_override = _glow_mat("emerg", EMERGENCY_COL, 0.22)
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(y).add_child(gm)
+		out.append(gm)
+	for y in by_deck:
+		var mi := MeshInstance3D.new()
+		mi.name = "Emergency"
+		mi.mesh = (by_deck[y] as SurfaceTool).commit()
+		mi.material_override = _emerg_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_deck(y).add_child(mi)
+		out.append(mi)
+	return out
+
+
+## HUD hook (room bar hover): outline one part's room on the floor, -1
+## clears. A soft white frame that breathes, over every tile of the part
+## (all decks), so it reads in grey and on any floor colour.
+func highlight_part(i: int) -> void:
+	if i == _hl_part:
+		return
+	_hl_part = i
+	if _hl_node != null:
+		_hl_node.queue_free()
+		_hl_node = null
+	if i < 0 or i >= ship.types.size() or DisplayServer.get_name() == "headless":
+		return
+	var own := {}
+	var layout := tiles(ship)
+	for t: Vector3i in layout:
+		if i in (layout[t] as Array):
+			own[t] = true
+	if own.is_empty():
+		return
+	_hl_node = Node3D.new()
+	_hl_node.name = "Highlight"
+	add_child(_hl_node)
+	if _hl_mat == null:
+		_hl_mat = StandardMaterial3D.new()
+		_hl_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hl_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_hl_mat.no_depth_test = false
+		_hl_mat.albedo_color = Color(1, 1, 1, 0.85)
+	for t: Vector3i in own:
+		var c := Vector3(t.x * TILE, floor_y(t.y) + 0.035, t.z * TILE)
+		for d: Vector3i in FLAT:
+			if own.has(t + d):
+				continue
+			var off := Vector3(d.x, 0, d.z) * (TILE / 2.0 - 0.18)
+			var size := Vector3(0.09, 0.02, TILE - 0.27) if d.x != 0 else Vector3(TILE - 0.27, 0.02, 0.09)
+			_box(c + off, size, _hl_mat, _hl_node)
+
+
+## The part highlighted by highlight_part (-1 none).
+func highlighted_part() -> int:
+	return _hl_part
+
+
+## Ship bar hover (HUD thread): the pointed room lights up in 3D, a pointed
+## crew member gets a ring on their tile.
+var _crew_ring: MeshInstance3D = null
+
+
+func _follow_bar_pointer() -> void:
+	var on := Clarity.pointed(ship.ship_id)
+	if on and not Clarity.point_crew and not Clarity.point_parts.is_empty():
+		highlight_part(int(Clarity.point_parts[0]))
+	else:
+		highlight_part(-1)
+	var ring_at = null
+	if on and Clarity.point_crew and not Clarity.point_tiles.is_empty():
+		ring_at = Clarity.point_tiles[0]
+	if ring_at is Vector3i:
+		if _crew_ring == null:
+			var tm := TorusMesh.new()
+			tm.inner_radius = 0.42
+			tm.outer_radius = 0.52
+			_crew_ring = MeshInstance3D.new()
+			_crew_ring.name = "CrewPointer"
+			_crew_ring.mesh = tm
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = Color(1, 1, 1, 0.9)
+			_crew_ring.material_override = m
+			_crew_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(_crew_ring)
+		var t: Vector3i = ring_at
+		_crew_ring.position = Vector3(t.x * TILE, floor_y(t.y) + 0.05, t.z * TILE)
+		_crew_ring.visible = true
+	elif _crew_ring != null:
+		_crew_ring.visible = false
+
+
+func _process(delta: float) -> void:
+	if _hl_mat != null and _hl_node != null:
+		_hl_mat.albedo_color.a = 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.006)
 	if _machines.is_empty() or not is_instance_valid(ship):
 		return
 	# Perf: a closed ship's interior is hidden (cutaway off); its lights,
 	# icons and labels catch up the frame it is shown again.
 	if not is_visible_in_tree():
 		return
+	_follow_bar_pointer()
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)
+	var mood := _ship_mood(now, delta)
+	_update_emergency()
 	# Room lights: a fresh hit flashes; a BROKEN system's room flickers cold
 	# white (never orange: orange means fire); thin air tints the room blue.
 	for t in _tile_nodes:
@@ -1377,11 +2012,17 @@ func _process(_delta: float) -> void:
 		# prefers darken; vision r1: blue tint read as pretty, not danger).
 		# Below 30 % the light breathes slowly. Colour never carries it alone.
 		var dk := air_dark(a)
+		# Unpowered room (same test as the ship bar's "off"): lamps nearly
+		# out, the floor a step darker; emergency strips (_update_emergency)
+		# keep its outline. Symbols, marks, crew and doors are unshaded or
+		# lit apart, so they keep reading.
+		var main0: int = layout[t][0]
+		var off: bool = not is_structure(ship.types[main0]) and room_off(main0)
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0)))
-		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, 0.8 * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + (OFF_FLOOR_DIM if off else 0.0)))
+		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood * (OFF_LAMP if off else 1.0) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
 		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
@@ -1409,14 +2050,18 @@ func _process(_delta: float) -> void:
 		var light: OmniLight3D = n.light
 		if broken:
 			light.light_color = Color(0.75, 0.85, 1.0)
-			light.light_energy = (0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8) * (1.0 - 0.6 * dk)
+			light.light_energy = (0.25 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 0.8) * (1.0 - 0.6 * dk) * mood
 		else:
 			# Warm light, spilled with the room's system colour (Cosmoteer/FTL).
 			if not n.has("tint"):
 				var main: int = layout[t][0]
-				n["tint"] = Color(1.0, 0.93, 0.82) if is_structure(ship.types[main]) else Color(1.0, 0.93, 0.82).lerp(RoomArt.accent(ship.types[main]), 0.4)
+				n["tint"] = Color(1.0, 0.96, 0.9) if is_structure(ship.types[main]) else Color(1.0, 0.96, 0.9).lerp(RoomArt.accent(ship.types[main]), 0.06)
 			light.light_color = (n.tint as Color).lerp(Color(0.62, 0.62, 0.64), dk)
-			light.light_energy = (0.9 + flash) * (1.0 - 0.85 * dk) * breathe
+			# Rooms: a dimmer work lamp, the hero's key light does the rest
+			# (pools of light, darker corners; vision r1).
+			if not n.has("lamp"):
+				n["lamp"] = 0.9 if is_structure(ship.types[layout[t][0]]) else 0.55
+			light.light_energy = (float(n.lamp) + flash) * (1.0 - 0.85 * dk) * breathe * mood * (OFF_LAMP if off else 1.0)
 	_update_hazard_fx(now)
 	_update_plan(now)
 	_fade_badges()
@@ -1427,7 +2072,7 @@ func _process(_delta: float) -> void:
 		if m == null:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
-		var online: bool = ship.is_online(i) if ship.has_method("is_online") else true
+		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		RoomArt.set_working(m.machine, frac, online, now)
 		var was_on: bool = m.get("on", true)
 		var on_now: bool = online and frac > 0.0
@@ -1513,14 +2158,25 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
 		who = ""
 	fig.visible = who != "" and detail >= 2
+	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):
+		# Crew at work (rooms-alive r2): the seated figure works its
+		# station; a new hit on the room starts a flinch on the game clock,
+		# so clips keep the real feel.
+		var ht := float(ship.hit_time[i])
+		if ht != float(m.get("hit_seen", ht)):
+			m["flinch_at"] = _clock
+		m["hit_seen"] = ht
+		var since: float = _clock - float(m.get("flinch_at", -100.0))
+		RoomArt.crew_pose(fig, "sit_work", 0.0, _clock, since)
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam := _root_cam()
 	if fig.visible and cam and not cam.is_position_behind(tag.global_position):
 		var sp := cam.unproject_position(tag.global_position)
 		var w := 14.0 * who.length() + 10.0
-		tag.visible = not Clarity.under_hud(Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0)))
+		var tr := Rect2(sp - Vector2(w / 2.0, 14.0), Vector2(w, 28.0))
+		tag.visible = not (Clarity.under_hud(tr) or Clarity.under_marks(tr))
 	(fig.get_node("Tag") as Label3D).modulate = Color(0.75, 0.78, 0.82) if who == "BOT" else Clarity.glow(ship.team).lightened(0.5)
 
 
@@ -1806,7 +2462,7 @@ static func _pool_mat(col: Color) -> Material:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.albedo_texture = _pool_tex
-	m.albedo_color = Color(col.r, col.g, col.b, 0.16)
+	m.albedo_color = Color(col.r, col.g, col.b, 0.09)
 	m.disable_receive_shadows = true
 	_pool_mats[key] = m
 	return m
@@ -1907,8 +2563,25 @@ func _make_sever(t: Vector3i) -> Node3D:
 var _badges: Array = []
 
 
+## The main window's current camera, looked up once per frame for all ships
+## (a whole-tree search with a debug print ran here per seated figure, per
+## frame: HUD audit 18 Dec).
+static var _rc_frame := -1
+static var _rc: Camera3D = null
+func _root_cam() -> Camera3D:
+	var f := Engine.get_process_frames()
+	if f != _rc_frame or not is_instance_valid(_rc):
+		_rc_frame = f
+		_rc = get_viewport().get_camera_3d() if is_inside_tree() else null
+		if is_inside_tree():
+			for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
+				if c0.current and c0.get_viewport() == get_tree().root:
+					_rc = c0
+	return _rc
+
+
 func _fade_badges() -> void:
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam := _root_cam()
 	if cam == null:
 		return
 	for k in range(_badges.size() - 1, -1, -1):
@@ -1919,6 +2592,12 @@ func _fade_badges() -> void:
 		var d: float = (sp as Sprite3D).global_position.distance_to(cam.global_position)
 		var a := clampf((d - 2.5) / 3.0, 0.12, 1.0)
 		var col: Color = sp.get_meta("col")
+		# In-world marks keep off the top lines and panels, like notices
+		# and gauges (vision: a fire ring lay over the title and HEALTH).
+		if not cam.is_position_behind(sp.global_position):
+			var bp := cam.unproject_position(sp.global_position)
+			if Clarity.under_hud(Rect2(bp - Vector2(26, 26), Vector2(52, 52))):
+				a = 0.0
 		(sp as Sprite3D).modulate = Color(col, a)
 
 
@@ -2018,6 +2697,8 @@ func _build_doors() -> void:
 			else:
 				placed.append(pp)
 		posts[k.y] = placed
+		if not hatch:
+			_door_wear(k, mid, along_x, root)
 		var d := DoorArt.make(opening, WALL_H, hatch, skip)
 		d.position = mid
 		if not along_x:
@@ -2025,6 +2706,10 @@ func _build_doors() -> void:
 		root.add_child(d)
 		DoorArt.set_state(d, ship.doors.get(k, DOOR_OPEN), 1.0)
 		_door_nodes[k] = d
+		if not hatch:
+			_alert_lamp(mid, along_x, root)
+	_alert_flush()
+	_warm_state_shaders()
 
 
 var _hatch_m: StandardMaterial3D

@@ -40,6 +40,9 @@ func _process(delta: float) -> void:
 	var vs := get_viewport_rect().size
 	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
 	W = W_MAX
+	# Gun view: a narrower bar keeps the lower middle clear for the target.
+	if Clarity.gun_pov and Clarity.at_gun:
+		W = 320.0
 	var cx := vs.x / 2.0
 	var sv = controller._split
 	if Clarity.eff() != Clarity.View.SIMPLE and sv and sv.visible:
@@ -75,6 +78,9 @@ func _draw() -> void:
 			var d: Vector3 = (t.global_position - m).normalized()
 			if seat == "helm":
 				d = Gunnery.fire_dir(ship, g, d)
+			elif Clarity.gun_pov and Clarity.at_gun:
+				# Gun view aims by hand: the bar says what the sight says.
+				d = controller._aim_dir(ship)
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
@@ -130,7 +136,11 @@ func _draw() -> void:
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
-	var head := "VOLLEY READY - CLICK TO FIRE" if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	# Nothing to shoot at (cruise, empty space): ready guns are just ready.
+	var quiet: bool = ready and controller.nothing_to_shoot(ship)
+	# Gun view, pointing where no gun of the seat can fire: no call to click.
+	var no_arc: bool = ready and not quiet and Clarity.gun_blocked()
+	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else "VOLLEY READY - CLICK TO FIRE")) if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		head = "ALL GUNS AT THIS SEAT DESTROYED"
@@ -145,35 +155,55 @@ func _draw() -> void:
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).
-	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0, 0, 0, 0.55))
+	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
+	# The title stands above the bar's own rect: marks keep off it too.
+	Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
 	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
 	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
-	# Crew strip: everyone's charge, so you can fire together.
-	var seats: Array = ship.seats()
-	if seats.size() > 1:
-		var cw := (W - 6.0 * (seats.size() - 1)) / seats.size()
+	# Crew strip: the other gun seats' charge, so you can fire together.
+	# Titled, only seats that have guns, and only while someone else (a bot
+	# counts) mans one of them (vision batch 3 D: three bare bars said nothing).
+	var seats: Array = []
+	var others := false
+	for st0 in ship.seats():
+		var has_gun := false
+		for i in ship.types.size():
+			if Defs.MODULES[ship.types[i]].has("weapon") and ControlLinks.gun_seat(ship, i, ship.control_guns) == st0:
+				has_gun = true
+				break
+		if not has_gun:
+			continue
+		seats.append(st0)
+		if st0 != seat and (Clarity.seat_player(arena, ship.ship_id, st0) != "" or (arena.has_method("_bots_allowed") and arena._bots_allowed(ship.team, ship))):
+			others = true
+	if seats.size() > 1 and others:
+		var title := "CREW VOLLEYS"
+		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
+		# The strip and its captions on one dark plate (vision: edge-only
+		# captions were thin over a star or a bright cloud).
+		draw_rect(Rect2(-6.0, 43.0, W + 12.0, 33.0), Color(0.02, 0.03, 0.06, 0.82))
+		draw_string_outline(_font, Vector2(0, 56), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 4, Color(0, 0, 0, 0.9))
+		draw_string(_font, Vector2(0, 56), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.75))
+		var cw := (W - tw - 6.0 * (seats.size() - 1)) / seats.size()
 		for k in seats.size():
 			var st: String = seats[k]
 			var cc: float = ship.seat_full_charge(st)
-			var r := Rect2(k * (cw + 6.0), 48, cw, 8)
+			var r := Rect2(tw + k * (cw + 6.0), 48, cw, 8)
 			draw_rect(r, Color(0.1, 0.12, 0.17, 0.9))
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 else FILL.darkened(0.4))
 			if st == seat:
 				draw_rect(r.grow(1.5), Color(1, 1, 1, 0.6), false, 1.0)
-			var who: String = "YOU" if st == seat else Clarity.seat_player(arena, ship.ship_id, st)
 			var broke: bool = Clarity.station_broken(ship, st)
-			var short: bool = cw < 120.0
-			var nm: String = SEAT_NAMES.get(st, st)
-			if short:
-				nm = nm.replace("PILOT", "P").replace("GUN ", "G")
-				who = "YOU" if who == "YOU" else Clarity.initials(who)
-			var lab: String = nm + " " + (who if who != "" else ("-" if short else "empty")) + ("  READY" if cc >= 1.0 and not broke and not short else "")
+			# Seat names only, the same at every size (who sits where is on
+			# the ship bar): "PILOT", "GUN 1"; a full bar and bright words = ready.
+			var nm: String = str(SEAT_NAMES.get(st, st.to_upper()))
+			var lab: String = nm
 			if broke:
 				# Broken station: black bar with a white X, says so in words.
 				draw_rect(r, Color.BLACK)
 				draw_line(r.position, r.end, Color.WHITE, 1.5)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 1.5)
-				lab = nm + (" X" if short else " BROKEN") + (("  " + who) if who != "" and not short else "")
+				lab = nm + " BROKEN"
 			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
@@ -183,10 +213,20 @@ func _draw() -> void:
 	elif note == "" and ship.offline_summary() != "":
 		note = ship.offline_note(seat)
 	elif note == "" and seat != "helm" and not ship.helm_manned:
-		note = "%s EMPTY: systems switch off soon" % Clarity.brain_word(ship)
+		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
+	if note.begins_with("OFF:") and note.contains(" need"):
+		# Clean two lines: what is off, then the cure and the key.
+		var cut := note.find(" need")
+		var what := note.substr(0, cut)
+		if _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > (W if W < W_MAX else W + 200.0):
+			what = "OFF: %d systems" % (what.count(",") + 1)
+		note = what + "\n" + note.substr(cut + 1).replace("   (P: what stays on)", "  ·  P: choose what stays on")
 	if note != "":
 		var room: float = W if W < W_MAX else W + 200.0
-		var nw := minf(_font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, room)
+		var nw := 0.0
+		for ln in note.split("\n"):
+			nw = maxf(nw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
+		nw = minf(nw, room)
 		var nx := (W - nw) / 2.0
 		# Wraps to a second line instead of running into the next pane.
 		draw_multiline_string_outline(_font, Vector2(nx, 90), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
