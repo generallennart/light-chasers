@@ -45,6 +45,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Deck stack (left, under the ship card): `DECKS` list, `DECK 2  YOU`, trouble icon per deck.
 - Tab on foot: room names and part health on the ship card; the help line: `WASD walk  Mouse look  F man a station  E use / pick up  Hold R fix  SPACE/C ladder up/down  Hold G/H deck below/above ...`
 - Room marks: `FIRE: hold R`, `BROKEN: hold R`, `TAKE A BATTERY: hold E`
+- Destroyed parts (vision rebuild ruling, 18 Dec; one word LOST everywhere, DESTROYED only for whole ships): full line `LOST: hold R to rebuild after the fight (costs parts), or dock at your base`; short `LOST: rebuild after the fight` + countdown `(calm in 12 s)`; cannot pay `LOST: not enough parts to rebuild`. On foot: `COCKPIT LOST: rebuild after the fight (calm in 12 s)`, then `COCKPIT LOST: hold R to rebuild (costs parts)`; room mark `LOST: hold R`.
 - Part labels: `BROKEN: hold R to repair`, `BREAKING UP: hold R before it goes`
 - Breach label: `HULL BREACH: hold R  43%`; progress `Hold R: SEAL THE HULL BREACH (43% done)`
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`

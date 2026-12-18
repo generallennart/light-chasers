@@ -1813,7 +1813,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var doom: float = ship.part_doom(target) if ship.has_method("part_doom") else 0.0
 		if friendly and ship.part_gone(target) and ship.battle_left > 0.0:
 			# G: lost parts are not rebuilt mid battle.
-			lines.append("The %s is LOST: rebuild it after the battle (calm in %d s)" % [Interior.part_name(ship.types[target]), ceili(ship.battle_left)])
+			# One rule, one wording (vision 18 Dec rebuild-line ruling).
+			lines.append("%s LOST: rebuild after the fight (calm in %d s)" % [Interior.part_name(ship.types[target]).to_upper(), ceili(ship.battle_left)])
+		elif friendly and ship.part_gone(target) and Economy.current and not Economy.current.can_rebuild(ship, target):
+			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
+		elif friendly and ship.part_gone(target):
+			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
 		else:
 			# One value, said once (QA r11: 2% over the head, 1% here): while
 			# the key is held the bar over your head carries the number.
@@ -2422,7 +2427,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
-		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Time.get_ticks_msec() / 1000.0 - float(ship.last_hit) < 10.0:
+		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
 		if ship.count_alive("charge") > 0:
 			var nc: int = ship.count_alive("charge")

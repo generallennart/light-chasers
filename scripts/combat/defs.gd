@@ -546,6 +546,14 @@ const CREW_IMPACT_DAMAGE := 15.0
 ## G 2026-12-10: lost parts cannot be repaired mid battle. "Mid battle" =
 ## hit or fired within this many seconds. PROVISIONAL number.
 const REBUILD_CALM_SECS := 20.0
+
+
+## Game time in seconds (vision 18 Dec: no game rule runs on the wall clock;
+## a slow frame or a recording must not shorten a fight's calm). Counts
+## physics steps, so it follows Engine.time_scale and --fixed-fps.
+static func game_time() -> float:
+	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
+
 const WALK_SPEED := 5.0
 const REPAIR_RATE := 25.0        # module HP per second
 const SABOTAGE_RATE := 18.0      # module HP per second on enemy ships

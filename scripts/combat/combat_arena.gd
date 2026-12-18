@@ -4523,7 +4523,7 @@ func _run_crew_test() -> void:
 		own.ghost[lost_i] = 1
 		own.lost[lost_i] = 1
 		own.set_module_hp(lost_i, 0.0)
-		own.last_hit = Time.get_ticks_msec() / 1000.0
+		own.last_hit = Defs.game_time()
 		own.assign_control()
 		own.heal_module(lost_i, 1000.0)
 		if own.hp[lost_i] > 0.0:
@@ -4537,6 +4537,13 @@ func _run_crew_test() -> void:
 		own.ghost[lost_i] = 0
 		own.lost[lost_i] = 0
 		own.set_module_hp(lost_i, own.max_hp[lost_i])
+		# Calm runs on GAME time (vision 18 Dec: no rule on the wall clock).
+		own.last_hit = Defs.game_time() - 5.0
+		own.assign_control()
+		if absf(own.battle_left - (Defs.REBUILD_CALM_SECS - 5.0)) > 0.5:
+			fails.append("calm timer is not on game time (%.1f s left, expected %.1f)" % [own.battle_left, Defs.REBUILD_CALM_SECS - 5.0])
+		own.last_hit = -100.0
+		own.assign_control()
 	# G: an extra player is never a downside: with every seat taken they
 	# still come aboard on foot.
 	var was_seat: String = crew[1].seat

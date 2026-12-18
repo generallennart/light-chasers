@@ -324,7 +324,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			if d < best_d:
 				best_d = d
 				pick = i
-				word = "BROKEN: hold %s" % fix
+				word = ("LOST: hold %s" if s.part_gone(i) else "BROKEN: hold %s") % fix   # one word per state (vision rebuild ruling)
 	# 3. Systems running low: fetch a battery at the reactor.
 	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
