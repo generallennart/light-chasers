@@ -407,14 +407,21 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), title, 16 if vs.x >= 1500.0 else 14, Color(0.85, 0.9, 1.0))
 	var to_map := func(local: Vector3) -> Vector2:
 		return centre + Vector2(local.x, local.z) * scale
-	# Range rings every 5 km.
-	var ring := 5000.0
+	# Range rings: every 5 km in a small system, a rounder step in a big one
+	# so there are never more than about twelve (640 km = 64 hairlines).
+	var ring_step := 5000.0
+	for st: float in [5000.0, 10000.0, 25000.0, 50000.0, 100000.0, 250000.0]:
+		ring_step = st
+		if R / st <= 12.0:
+			break
+	var ring := ring_step
 	while ring < R * 1.01:
 		draw_arc(centre, ring * scale, 0, TAU, 64, Color(0.45, 0.6, 1.0, 0.12), 1.0)
 		_ml_rings.append([centre + Vector2(ring * scale * 0.707 + 3, -ring * scale * 0.707), "%d km" % int(ring / 1000.0)])
-		ring += 5000.0
+		ring += ring_step
 	for d in [["N", Vector2(0, -1)], ["E", Vector2(1, 0)], ["S", Vector2(0, 1)], ["W", Vector2(-1, 0)]]:
 		_text_c(centre + d[1] * (R * 1.04 * scale) + Vector2(0, 6), d[0], 16, Color(0.6, 0.75, 1.0))
+		_ml_used.append(Rect2(centre + d[1] * (R * 1.04 * scale) + Vector2(-10, -10), Vector2(20, 20)))
 	var known: bool = galaxy.is_known(team, sys_id)
 	var t: Dictionary = Gen.TYPES[sys.type]
 	var now: float = rules.clock if rules else 0.0
