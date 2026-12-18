@@ -329,6 +329,17 @@ func _collect() -> void:
 		g["low"] = SupplyBars.row_low(g.supply) if not g.supply.is_empty() else 0
 		g["state"] = _state(g)
 		g["word"] = _trouble_word(g)
+		# Star heat on a shield arc (weapons' sun shield; clarity's words):
+		# the SHIELDS row carries it unless fire, breach or a broken
+		# generator has the line. An empty store reads "last charge", so
+		# EMPTY gives way to it.
+		g["sun"] = 0
+		if g.key == "shield" and _ship.team == controller.my().get("team", -1):
+			var hs: int = Clarity.sun_heat_state(_ship)
+			if hs > 0 and g.fires == 0 and g.breaches == 0 and g.broken == 0 and g.gone == 0:
+				g["sun"] = 3 if g.low == 2 else hs
+				g["word"] = ["", "SUN HEAT holding", "SUN HEAT failing", "SUN HEAT last charge"][g.sun]
+				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
 		if str(_words.get(g.key, "")) != str(g.word):
 			_words[g.key] = g.word
 			if g.word != "":
@@ -856,8 +867,15 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		if word == "BROKEN" and n > 1:
 			word = "BROKEN %d/%d" % [g.broken + g.gone, n]
 		var wc := BAD.lightened(0.35) if st >= 4 else WARN
-		_txt(Vector2(hx, py + 9.0), word, 10, wc)
-		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
+		if int(g.get("sun", 0)) > 0:
+			# The arc's own strength, then how it fares: one fixed short form
+			# in the row's own voice (the row never grows); the whole
+			# sentence is on the pointing plate.
+			word = "SUN %d%% %s" % [roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0), ["", "HOLDING", "FAILING", "LAST CHARGE"][g.sun]]
+			wc = Color("f0c080") if g.sun == 1 else Color(Color("ff8a3d"), 0.8 + 0.2 * pulse)
+		var wfs := 10 if f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= line2_right - hx - 2.0 else 9
+		_txt(Vector2(hx, py + 9.0), word, wfs, wc)
+		hx += f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, wfs).x + 4.0
 	elif n > 0 and n <= 4:
 		for k in n:
 			var pr := Rect2(hx, py, 9.0, 8.0)   # a block, like the supply blocks
@@ -1014,6 +1032,10 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
 	if g.broken > 0:
 		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if int(g.get("sun", 0)) > 0:
+		var spct: int = roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0)
+		out.append(["SUN HEAT: arc at %d %%, %s" % [spct, ["", "holding", "failing", "last charge"][g.sun]],
+			Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
 	if g.off > 0:
 		var cure: String = {"ION HIT": "an ion hit, it comes back by itself", "HACKED": "hacked, it comes back by itself",
 			"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get(g.why, "not enough crew aboard (Command Points)")
