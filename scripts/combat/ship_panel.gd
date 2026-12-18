@@ -325,6 +325,13 @@ func _draw_pointed() -> void:
 func _draw_crew(font: Font) -> void:
 	var me_seat: String = controller.my().get("seat", "") if controller.my().get("ship", 0) == _ship.ship_id else ""
 	var roster := []
+	var placed: Array[Rect2] = []
+	var keep_out := Rect2()
+	if _my_deck() != -999:
+		var wp: Vector3 = controller._walk_pos
+		var c := _origin + (Vector2(wp.x, wp.z) / Interior.TILE + Vector2(0.5, 0.5)) * _cell
+		var rr := maxf(_cell * 0.5 + 5.0, 9.0)
+		keep_out = Rect2(c - Vector2(rr, rr), Vector2(rr * 2.0 + 48.0, rr * 2.0))   # the ring and "YOU" to its right
 	for seat in _ship.seats():
 		var parts: Array = Clarity.station_parts(_ship, seat)
 		var who: String = Clarity.seat_player(arena, _ship.ship_id, seat)
@@ -336,7 +343,16 @@ func _draw_crew(font: Font) -> void:
 		var r := _part_rect(parts[0])
 		var tag: String = "YOU" if seat == me_seat else (Clarity.initials(who) if who != "" else "")
 		var tw := maxf(16.0, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 6.0)
-		var br := Rect2(Vector2(r.end.x - tw * 0.5, r.position.y - 7.0), Vector2(tw, 13.0))
+		# Beside the room, never on it: plates of one room stack, and all keep
+		# clear of your own position ring and its YOU word (vision r3).
+		var br := Rect2(Vector2(r.end.x + 2.0, r.position.y), Vector2(tw, 13.0))
+		var tries := 0
+		while tries < 12 and _plate_taken(br, placed, keep_out):
+			tries += 1
+			br.position.y += 14.0
+			if tries == 5:
+				br.position = Vector2(r.position.x - tw - 2.0, r.position.y)   # other side of the room
+		placed.append(br)
 		if broken:
 			draw_rect(br, Color.BLACK)
 			draw_line(br.position, br.end, Color.WHITE, 1.5)
@@ -351,6 +367,15 @@ func _draw_crew(font: Font) -> void:
 			draw_rect(br, Color.WHITE, false, 1.0)
 			draw_string(font, br.position + Vector2(3, 10.5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if mine else Color.WHITE)
 	# (The roster line moved to the ship bar under this card: clarity/ship_bar.gd.)
+
+
+func _plate_taken(br: Rect2, placed: Array[Rect2], keep_out: Rect2) -> bool:
+	if keep_out.size.x > 0.0 and keep_out.intersects(br):
+		return true
+	for o in placed:
+		if o.grow(1.0).intersects(br):
+			return true
+	return false
 
 
 ## A part's footprint on the map (big parts are one big tile).
