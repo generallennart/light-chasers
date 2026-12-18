@@ -307,7 +307,7 @@ func _draw() -> void:
 		draw_rect(r, Color(Clarity.TARGET, 0.3 + 0.25 * pulse))
 		draw_rect(r.grow(1.5), Color(0, 0, 0, 0.9), false, 5.0)
 		draw_rect(r, Clarity.TARGET, false, 3.0)
-		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % Clarity.part_name(_ship.types[mine.target_module]).to_upper()) if _ship.hp[mine.target_module] > 0.0 else "Declared tile DESTROYED: click another", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
+		draw_string(font, Vector2(10, _base.y - 22), ("Declared tile: %s  (all guns aim here)" % Clarity.part_name(_ship.types[mine.target_module]).to_upper()) if _ship.hp[mine.target_module] > 0.0 else ("Declared tile %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.1))
 	if show_target:
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a tile to declare it", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
