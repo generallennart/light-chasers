@@ -2724,8 +2724,11 @@ static func _burst_texture() -> ImageTexture:
 
 func _update_scars(i: int, frac: float) -> void:
 	var want := scar_count(frac) if detail >= 2 or frac <= 0.0 else 0
+	if ship.cells_of(i).size() == 1:
+		want = mini(want, 1)   # one-cell rooms: one small scar at most (vision)
 	var have: Array = _scars.get(i, [])
 	if have.size() == want:
+		_fade_scars_under_hud(have)
 		return
 	while have.size() > want:
 		var nd: Node3D = have.pop_back()
@@ -2737,6 +2740,28 @@ func _update_scars(i: int, frac: float) -> void:
 			break
 		have.append(sc)
 	_scars[i] = have
+
+
+## A scar under a prompt row or panel drops to a quarter, like the floor
+## marks (vision: never under a prompt row).
+func _fade_scars_under_hud(list: Array) -> void:
+	if list.is_empty() or Engine.get_process_frames() % 4 != 0:
+		return
+	var cam := _root_cam()
+	if cam == null:
+		return
+	for r in list:
+		if not (r is Node3D and is_instance_valid(r) and r.has_meta("soot")):
+			continue
+		var sp: Sprite3D = r.get_meta("soot")
+		var c := sp.global_position
+		var a := 0.95
+		if not cam.is_position_behind(c):
+			var p0 := cam.unproject_position(c)
+			var rad := maxf(10.0, p0.distance_to(cam.unproject_position(c + cam.global_basis.x * sp.pixel_size * 64.0)))
+			if Clarity.under_hud(Rect2(p0 - Vector2(rad, rad), Vector2(rad, rad) * 2.0)):
+				a = 0.95 * MARK_UNDER_HUD
+		sp.modulate.a = a
 
 
 ## Scar materials, made once (and drawn at load by _warm_state_shaders).
@@ -2759,34 +2784,85 @@ func _scar_mats() -> Array:
 	return [_scar_chip_mat, _scar_panel_mat, _scar_dust_mat]
 
 
+## World points scars keep off, with radii: floor symbols' centres, seats,
+## machines and doorways of this room's tiles.
+func _scar_keepout(i: int) -> Array:
+	var out := []
+	var m = _machines[i] if i < _machines.size() else null
+	if m != null:
+		var icon: Dictionary = m.icon
+		for key in ["mark", "mark2"]:
+			var mk = icon.get(key)
+			if mk is Node3D and is_instance_valid(mk) and mk.is_inside_tree():
+				out.append([(mk as Node3D).global_position, TILE * 0.45])
+		if m.sitter is Node3D and is_instance_valid(m.sitter) and (m.sitter as Node3D).is_inside_tree():
+			out.append([(m.sitter as Node3D).global_position, TILE * 0.45])
+		var node = m.node
+		if node is Node3D and is_instance_valid(node) and (node as Node3D).is_inside_tree():
+			out.append([(node as Node3D).global_position, TILE * 0.35])
+	var mine := {}
+	for c: Vector3i in ship.cells_of(i):
+		mine[c] = true
+	for kd: Vector4i in door_edges(ship):
+		var dt: Array = door_tiles(kd)
+		if mine.has(dt[0]) or (dt.size() > 1 and mine.has(dt[1])):
+			out.append([_deck(kd.y).transform * door_mid(kd), TILE * 0.45])
+	return out
+
+
 func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
 	var cells: Array = ship.cells_of(i)
 	if cells.is_empty():
 		return null
 	var h := absi(hash([ship.types[i], i, k]))
-	var t: Vector3i = cells[h % cells.size()]
-	# The second scar takes another tile of the room when there is one.
-	if k > 0 and cells.size() > 1:
-		var first := absi(hash([ship.types[i], i, 0])) % cells.size()
-		if cells[first] == t:
-			t = cells[(first + 1 + h % (cells.size() - 1)) % cells.size()]
-	if not walkable(ship, t):
-		return null
+	# Roll-out rules (vision): never on a floor symbol's centre, a seat, a
+	# ladder or a door tile, nor on a machine; one-cell rooms one small scar.
+	var keep := _scar_keepout(i)
+	var t := Vector3i.ZERO
+	var ang := 0.0
+	var spot := Vector3.ZERO
+	var found := false
+	for attempt in 16:
+		var tt: Vector3i = cells[(h + attempt + k) % cells.size()]
+		if not walkable(ship, tt) or has_ladder(ship, tt, 1) or has_ladder(ship, tt, -1):
+			continue
+		var aa := float(h % 628) / 100.0 + PI * 0.8 * float(k) + 1.1 * float(attempt)
+		var sp := tile_center(tt) - Vector3(0, BODY_Y, 0) + Vector3(cos(aa), 0, sin(aa)) * TILE * 0.28
+		var w := _deck(tt.y).transform * sp
+		var clear := true
+		for kp in keep:
+			if w.distance_to(kp[0]) < float(kp[1]):
+				clear = false
+				break
+		for other in _scars.get(i, []):
+			if other is Node3D and is_instance_valid(other) and other.has_meta("w") and w.distance_to(other.get_meta("w")) < TILE * 0.7:
+				clear = false
+		if clear:
+			t = tt
+			ang = aa
+			spot = sp
+			found = true
+			break
+	if not found:
+		var none := Node3D.new()   # counted, so the search is not retried every frame
+		none.name = "ScarNone"
+		add_child(none)
+		return none
 	_scar_mats()
 	var root := Node3D.new()
 	root.name = "Scar"
+	root.set_meta("w", _deck(t.y).transform * spot)
 	var c := tile_center(t) - Vector3(0, BODY_Y, 0)
-	# Off the room's middle (machines stand there), toward a wall.
-	var ang := float(h % 628) / 100.0 + PI * 0.8 * float(k)
-	var off := Vector3(cos(ang), 0, sin(ang)) * TILE * 0.24
-	var spot := c + off
-	var big := 1.0 + 0.3 * float(k)   # the second scar of a broken room is worse
+	var off := spot - c
+	var one_cell := cells.size() == 1
+	var big := (0.75 if one_cell else 1.0) + 0.3 * float(k)   # the second scar of a broken room is worse
 	var soot := RoomArt._flat_sprite(_burst_texture(), TILE * (0.6 + 0.06 * float(h % 3)) * big)
 	soot.modulate = Color(1, 1, 1, 0.95)
 	soot.position = spot + Vector3(0, 0.035, 0)
 	soot.rotation.y = ang
 	soot.render_priority = 0
 	root.add_child(soot)
+	root.set_meta("soot", soot)
 	# Chips: one mesh of a few small dark plates round the splat.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2836,7 +2912,7 @@ func _make_scar(i: int, k: int, fresh: bool) -> Node3D:
 		if dd > best_d:
 			best_d = dd
 			best = d
-	if best != Vector3i.ZERO:
+	if best != Vector3i.ZERO and (not one_cell or best_d > 0.3):
 		var n := Vector3(best.x, 0, best.z)
 		var along := Vector3(absf(n.z), 0, absf(n.x)) * (1.0 if h % 2 == 0 else -1.0)
 		var wall_at := c + n * (TILE / 2.0 - 0.06 - WALL_HALF_T - 0.01) + along * TILE * 0.18
