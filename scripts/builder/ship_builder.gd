@@ -90,9 +90,22 @@ static func size_letter(t: String, pname: String) -> String:
 
 ## YOU HOLD starts at one height on every tab (vision 2026-12-18): its
 ## box is as tall as it gets for a gun (card, who fires it, facing).
+var _pin_busy := false
+var _pin_h := 0.0
+
+
 func _pin_held() -> void:
 	if _held_box == null:
 		return
+	if _pin_h > 0.0:
+		_held_box.custom_minimum_size.y = _pin_h
+		return
+	# Measured once, with a weapon held (the tallest card). Runs one at a time:
+	# a second call during the wait would take laser_m as the tool to restore.
+	if _pin_busy:
+		return
+	_pin_busy = true
+	_held_box.modulate.a = 0.0  # no one-frame flash of the measuring weapon
 	var keep_tool := tool
 	var keep_cat := _cat
 	var keep_say: String = _status.tooltip_text if _status else ""
@@ -105,7 +118,10 @@ func _pin_held() -> void:
 	if _status:
 		_status.text = keep_txt
 		_status.tooltip_text = keep_say
-	_held_box.custom_minimum_size.y = h + 4.0
+	_pin_h = h + 4.0
+	_held_box.custom_minimum_size.y = _pin_h
+	_pin_busy = false
+	_held_box.modulate.a = 1.0
 
 
 ## How many size letters a part's family comes in (parts on the catalogue).
@@ -4470,6 +4486,8 @@ func _ask_fly(stops: Array) -> void:
 
 
 func _screenshot(path: String) -> void:
+	while _pin_busy:
+		await get_tree().process_frame
 	var mouse := Vector2(800, 430)
 	var has_mouse := false
 	for a in OS.get_cmdline_user_args():
