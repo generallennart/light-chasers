@@ -3473,8 +3473,8 @@ func _vent_tiles(t: Vector3i) -> Array:
 	return out
 
 
-func _update_vents(now: float) -> void:
-	if detail < 2:
+func _update_vents(now: float, force := false) -> void:
+	if detail < 2 and not force:
 		return
 	# Own crew through an airlock: crew[peer].hatch_at = [ship_id, key, time].
 	var arena := _arena()

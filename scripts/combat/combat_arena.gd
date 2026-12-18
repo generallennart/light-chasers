@@ -3828,6 +3828,57 @@ func _crew_test_scars(own: Node, fails: Array) -> void:
 		fails.append("scar guard: repair leaves %d scars" % left)
 
 
+## Hatch guard (vision passed r2, 18 Dec): the hatch plate tells the three
+## states by shape and the air rush stops after VENT_RUSH game seconds.
+func _crew_test_hatch(fails: Array) -> void:
+	for id in ships:
+		var s = ships[id]
+		var inn = s.get("interior")
+		if inn == null or not is_instance_valid(inn):
+			continue
+		var hk = null
+		for k: Vector4i in Interior.door_edges(s):
+			if Interior.is_hatch(k) and Interior.walkable(s, Vector3i(k.x, k.y, k.z)):
+				hk = k
+				break
+		if hk == null:
+			continue
+		var doors0: Dictionary = s.doors
+		var dd: Dictionary = doors0.duplicate()
+		dd[hk] = Interior.DOOR_CLOSED
+		s.doors = dd
+		inn._update_vents(100.0, true)
+		var fx: Dictionary = inn._hatch_fx.get(hk, {})
+		if fx.is_empty():
+			fails.append("hatch guard: %s's hatch has no plate" % s.display_name())
+			s.doors = doors0
+			return
+		var slab: Node3D = fx.slab
+		var space: Node3D = fx.space
+		if not slab.visible or space.visible or absf(slab.position.x) > 0.01:
+			fails.append("hatch guard: a closed hatch does not show a solid slab")
+		fx.cycle_at = 100.0
+		inn._update_vents(100.0 + ShipInterior.HATCH_CYCLE * 0.5, true)
+		if slab.position.x > -0.2 or not (fx.sweep as Node3D).visible:
+			fails.append("hatch guard: a cycling hatch's slab does not slide")
+		dd = dd.duplicate()
+		dd[hk] = Interior.DOOR_OPEN
+		s.doors = dd
+		inn._update_vents(110.0, true)
+		var flow = fx.flow
+		if slab.visible or not space.visible:
+			fails.append("hatch guard: an open hatch does not show the cut-out to space")
+		if flow == null or not flow.emitting:
+			fails.append("hatch guard: an opened hatch does not vent the room")
+		inn._update_vents(110.0 + ShipInterior.VENT_RUSH + 0.5, true)
+		if flow != null and flow.emitting:
+			fails.append("hatch guard: venting does not stop after %d s" % int(ShipInterior.VENT_RUSH))
+		s.doors = doors0
+		inn._update_vents(200.0, true)
+		return
+	fails.append("hatch guard: no ship with a hatch to check")
+
+
 func _run_crew_test() -> void:
 	Net.settings.bots = 0
 	await get_tree().process_frame
@@ -3844,6 +3895,7 @@ func _run_crew_test() -> void:
 	_crew_test_light(own, fails)
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
+	_crew_test_hatch(fails)
 	# Vision rule: the job the HUD names is the job the body shows.
 	if work_pose("breach") != "seal" or work_pose("repair") != "reach" or work_pose("fire") != "work":
 		fails.append("work pose does not follow the HUD's R job")
