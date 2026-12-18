@@ -1016,7 +1016,11 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 ## ghost), then what is under the cursor and any problem marked there. It
 ## sits beside the ghost and the part under the cursor, never on them, and
 ## flips side at the grid's edge. No delay, no fade.
+var _card_docked := false   # the cursor card sits in the key-hint strip
+
+
 func _cursor_card(ed: Control, font: Font) -> void:
+	_card_docked = false
 	var rows := []   # [text, colour, size, mark] mark: "ok" | "no" | "warn" | ""
 	var keep := Rect2()   # what the card must not cover
 	if not door_mode:
@@ -1076,33 +1080,65 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		hs.append(h)
 		th += h + 3.0
 	var cw := tw + 14.0
-	var bottom := ed.size.y - 66.0   # the key legend lives below this
-	# Right of what it describes, else left, below, above: the first spot
-	# that keeps the card whole on the grid. Never over the ghost.
+	# Beside what it describes (right, left, below, above), on free grid
+	# only: never over a ship part or a ghost. No free spot: it docks in
+	# its fixed home, the strip at the foot of the grid where the key hints
+	# are (they hide meanwhile; they are in KEY too). Vision 2026-12-18.
+	var bottom := ed.size.y - 66.0
+	var solid: Array[Rect2] = [keep.grow(4.0)]
+	for q: Vector3i in _owner:
+		if q.y == layer:
+			solid.append(_cell_rect(q))
 	var cands := [Vector2(keep.end.x + 12.0, keep.position.y), Vector2(keep.position.x - 12.0 - cw, keep.position.y),
-		Vector2(keep.get_center().x - cw * 0.5, keep.end.y + 10.0), Vector2(keep.get_center().x - cw * 0.5, keep.position.y - th - 10.0)]
-	var pos: Vector2 = cands[0]
+		Vector2(keep.get_center().x - cw * 0.5, keep.end.y + 10.0), Vector2(keep.get_center().x - cw * 0.5, keep.position.y - th - 10.0),
+		Vector2(4.0, keep.position.y), Vector2(ed.size.x - cw - 4.0, keep.position.y)]   # free grid at either edge
+	var pos = null
 	for ci in cands.size():
 		var c: Vector2 = cands[ci]
-		if ci >= 2:
+		if ci == 2 or ci == 3:
 			c.x = clampf(c.x, 4.0, maxf(4.0, ed.size.x - cw - 4.0))
 		else:
 			c.y = clampf(c.y, 4.0, maxf(4.0, bottom - th))
-		if c.x >= 4.0 and c.x + cw <= ed.size.x - 4.0 and c.y >= 4.0 and c.y + th <= bottom:
+		var r := Rect2(c, Vector2(cw, th))
+		if c.x >= 4.0 and c.x + cw <= ed.size.x - 4.0 and c.y >= 4.0 and c.y + th <= bottom and not solid.any(func(o): return o.intersects(r)):
 			pos = c
 			break
-	pos = pos.clamp(Vector2(4, 4), Vector2(maxf(4.0, ed.size.x - cw - 4.0), maxf(4.0, bottom - th)))
-	var box := Rect2(pos, Vector2(cw, th))
+	_card_docked = pos == null
+	if _card_docked:
+		# Docked: grid-wide and short, the verdict then the rest on one
+		# line, inside the strip the hints and the deck line leave free.
+		if rows.size() > 2:
+			var rest := []
+			for r in rows.slice(1):
+				var t: String = r[0]
+				# Short forms: the part's name, the problem's tag.
+				if t.begins_with("Here: "):
+					t = "Here: " + t.get_slice(": ", 1)
+				elif r[1] == ERR or r[1] == WARN:
+					t = t.get_slice(": ", 0)
+				rest.append(t)
+			rows = [rows[0], ["   ".join(rest), Color(1, 1, 1, 0.8), 13, ""]]
+		tw = ed.size.x - 30.0
+		cw = tw + 14.0
+		hs.clear()
+		th = 10.0
+		for r in rows:
+			var h := font.get_multiline_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, tw - (mark_w if r[3] != "" else 0.0), r[2]).y
+			hs.append(h)
+			th += h + 3.0
+		pos = Vector2(8.0, ed.size.y - th - 4.0)
+	var cpos: Vector2 = pos
+	var box := Rect2(cpos, Vector2(cw, th))
 	ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.94))
 	ed.draw_rect(box, Color(rows[0][1], 0.7) if rows[0][3] != "" else Color(0.45, 0.65, 1.0, 0.5), false, 1.5)
-	var y := pos.y + 6.0
+	var y := cpos.y + 6.0
 	for i in rows.size():
 		var r: Array = rows[i]
-		var x := pos.x + 7.0
+		var x := cpos.x + 7.0
 		if r[3] != "":
 			_verdict_mark(ed, Vector2(x + 8.0, y + font.get_ascent(r[2]) * 0.55), r[3], r[1])
 			x += mark_w
-		ed.draw_multiline_string(font, Vector2(x, y + font.get_ascent(r[2])), r[0], HORIZONTAL_ALIGNMENT_LEFT, tw - (x - pos.x - 7.0), r[2], -1, r[1])
+		ed.draw_multiline_string(font, Vector2(x, y + font.get_ascent(r[2])), r[0], HORIZONTAL_ALIGNMENT_LEFT, tw - (x - cpos.x - 7.0), r[2], -1, r[1])
 		y += hs[i] + 3.0
 
 
@@ -2206,8 +2242,12 @@ func _build_ui() -> void:
 	var tcol := VBoxContainer.new()
 	tcol.add_theme_constant_override("separation", 4)
 	top.add_child(tcol)
+	# Row 1: where you build (deck buttons, deck chips, the deck's name).
+	# Row 2: the everyday tools. Two rows at 1280 x 720 (vision 2026-12-18).
 	var tbox := HFlowContainer.new()
 	tcol.add_child(tbox)
+	var tbox2 := HFlowContainer.new()
+	tcol.add_child(tbox2)
 	_more_row = HFlowContainer.new()
 	_more_row.visible = more_tools
 	tcol.add_child(_more_row)
@@ -2217,27 +2257,24 @@ func _build_ui() -> void:
 	dn.tooltip_text = "Build one deck lower."
 	dn.pressed.connect(func(): _set_layer(layer - 1); _say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck you see below shows through, shaded."]))
 	tbox.add_child(dn)
+	_deck_buttons = HBoxContainer.new()
+	tbox.add_child(_deck_buttons)
 	_deck_title = Label.new()
 	_deck_title.add_theme_color_override("font_color", Color(0.95, 0.9, 0.5))
 	_deck_title.tooltip_text = "The deck you are building on. Deck 0 is the crew deck; ships can grow up and down."
-	tbox.add_child(_deck_title)
 	var up := Button.new()
 	up.text = "Deck up (E)"
 	up.tooltip_text = "Build one deck higher: stack parts on top of the ship."
 	_deck_up_btn = up
 	up.pressed.connect(func(): _set_layer(layer + 1); _say("Deck %d: %s" % [layer, "the crew deck." if layer == 0 else "the deck below shows through, shaded: build on top of it. Ladders join decks by themselves."]))
 	tbox.add_child(up)
-	_deck_buttons = HBoxContainer.new()
-	tbox.add_child(_deck_buttons)
+	tbox.add_child(_deck_title)
 	_layer_label = Label.new()
 	_layer_label.visible = false
 	tbox.add_child(_layer_label)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(8, 0)
-	tbox.add_child(gap)
-	_mirror_box = _check(tbox, "Mirror (M)", mirror, func(on): mirror = on; _rebuild(); _say("Mirror on: everything you place gets a copy on the other side." if on else "Mirror off: parts go only where you click."))
+	_mirror_box = _check(tbox2, "Mirror (M)", mirror, func(on): mirror = on; _rebuild(); _say("Mirror on: everything you place gets a copy on the other side." if on else "Mirror off: parts go only where you click."))
 	_mirror_box.tooltip_text = "Mirror left / right: everything you place gets a copy on the other side."
-	_door_box = _check(tbox, "Door tool (D)", door_mode, func(on):
+	_door_box = _check(tbox2, "Doors (D)", door_mode, func(on):
 		door_mode = on
 		_hover_door = null
 		_say("Door tool: click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
@@ -2246,26 +2283,26 @@ func _build_ui() -> void:
 	ub.text = "Undo"
 	ub.tooltip_text = "Undo (Ctrl+Z)"
 	ub.pressed.connect(_do_undo)
-	tbox.add_child(ub)
+	tbox2.add_child(ub)
 	var rb := Button.new()
 	rb.text = "Redo"
 	rb.tooltip_text = "Redo (Ctrl+Y)"
 	rb.pressed.connect(_do_redo)
-	tbox.add_child(rb)
+	tbox2.add_child(rb)
 	_more_btn = Button.new()
 	_more_btn.toggle_mode = true
 	_more_btn.button_pressed = more_tools
 	_more_btn.text = "More tools"
 	_more_btn.tooltip_text = "Front and side sheets, 3D building, ghosts, skin, front/back mirror, walk times."
 	_more_btn.toggled.connect(func(on): more_tools = on; _more_row.visible = on; _relayout.call_deferred())
-	tbox.add_child(_more_btn)
+	tbox2.add_child(_more_btn)
 	var learn := Button.new()
 	learn.text = "Learn"
 	learn.text = "Learn (F1)"
 	learn.tooltip_text = "Everything the builder shows on one screen, and the 3-minute guided build (Build School)."
 	learn.add_theme_color_override("font_color", Color("8ccbff"))
 	learn.pressed.connect(_open_glance)
-	tbox.add_child(learn)
+	tbox2.add_child(learn)
 	for i in 3:
 		var vb := Button.new()
 		vb.text = VIEW_NAMES[i]
@@ -2744,7 +2781,7 @@ func _set_layer(l: int) -> void:
 	layer = clampi(l, -MAX_BOUNDS.y, MAX_BOUNDS.y)
 	_layer_label.text = "Deck %d%s" % [layer, "  (crew)" if layer == 0 else ""]
 	if _deck_title:
-		_deck_title.text = "  Building on DECK %s%s  " % [("+%d" % layer) if layer > 0 else str(layer), " (crew deck)" if layer == 0 else (" (above)" if layer > 0 else " (below)")]
+		_deck_title.text = " " + _deck_label(layer)
 	_place_camera()
 	_rebuild()
 	if _side:
@@ -3324,10 +3361,11 @@ func _draw_editor_now() -> void:
 			lines.append(part)
 		else:
 			lines[-1] = cand
-	for li in lines.size():
+	for li in (lines.size() if not (_hover_ok and _card_docked) else 0):
 		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4))
 	# Deck label.
-	ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
+	if not (_hover_ok and _card_docked):
+		ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are (hidden under the
 	# Build School card).
 	if _hover_y() > 0.0:

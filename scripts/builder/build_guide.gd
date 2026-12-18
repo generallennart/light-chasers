@@ -211,7 +211,7 @@ func side_card_height() -> float:
 
 
 func _in_side() -> bool:
-	return lesson == "fix" and b._side != null
+	return b._side != null   # both lessons (vision 2026-12-18: grid room at 1280)
 
 
 ## Pulsing outline round the button to press.
@@ -331,7 +331,7 @@ func _steps() -> Array:
 		{"text": "See the marks on the ship and the list on the right: [b]NO HATCH[/b]. Crew need a way on and off. Click [b]Fix[/b] in the list, or place a Hatch on the dashed spot.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Door tool (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
+		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"check": func(): return _issue("no_door") >= 0},
 		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",

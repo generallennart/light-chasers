@@ -15,7 +15,7 @@ const PICS := "res://assets/guides/building/%d.png"
 const CARDS := [
 	["PLACE PARTS", "Pick a part on the left (keys 1-0) and click the grid to place it. Right-click removes, R turns it, Mirror (M) builds both sides at once."],
 	["DECKS", "Ships are 3D: you build one deck at a time. Q / E (or the side view) change deck. The deck below shows through, shaded, so decks line up."],
-	["ROOMS, DOORS, ROUTES", "Every room shows its icon and colour. Blue lines are the crew's walk routes; a room needs a door to be reached (Door tool D). Hover anything to read it."],
+	["ROOMS, DOORS, ROUTES", "Every room shows its icon and colour. Blue lines are the crew's walk routes; a room needs a door to be reached (Doors, D). Hover anything to read it."],
 	["CHECKS", "Octagon: the ship won't work well until you fix it. Triangle: advice, it could be better. Click a check to see where; Fix does it for you."],
 	["CREW AND COMMAND POINTS", "P guns fire with the pilot, numbered guns need a gunner (Tab picks who). Every crew member aboard adds Command Points; short of them, some systems stay off."],
 	["TEST FLIGHT", "TEST FLIGHT (T) flies your ship right now against the ship you pick. Save keeps it, Copy code shares it."],
