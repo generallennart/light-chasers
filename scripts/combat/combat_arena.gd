@@ -3552,6 +3552,12 @@ func _run_smoke_test() -> void:
 	var stood_up := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		if multiplayer.multiplayer_peer == null:
+			# The host passed and quit first (the client lost its peer): end
+			# instead of hanging on a null peer.
+			print("SMOKE FAIL: lost the connection before passing")
+			get_tree().quit(1)
+			return
 		var me := multiplayer.get_unique_id()
 		if multiplayer.is_server():
 			destroyed_modules = 0
@@ -4351,8 +4357,31 @@ func _take_screenshots(prefix: String) -> void:
 							Net.players[fake] = names[k]
 							crew[fake] = {"team": crew[me].team, "ship": sh.ship_id, "seat": seats[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 					var st := Interior.seat_tile(sh, "helm")
-					sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
-					sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					if not "--calm" in OS.get_cmdline_user_args():
+						sh.fires = {Interior.nearest_walkable(sh, st + Vector3i(1, 0, 1)): 1.0}
+						sh.breaches = {Interior.nearest_walkable(sh, st + Vector3i(-1, 0, 1)): 0.3}
+					for a10 in OS.get_cmdline_user_args():
+						if a10.begins_with("--stand-room="):
+							# Dev (room look rounds): stand in the first room of that
+							# family, at its walkable spot nearest the middle.
+							var fam10 := a10.trim_prefix("--stand-room=")
+							get_tree().create_timer(7.0).timeout.connect(func():
+								for i10 in sh.types.size():
+									if Defs.family(sh.types[i10]) == fam10:
+										# The part's middle cell, so the room is framed whole.
+										var cs10: Array = sh.cells_of(i10)
+										var mid10 := Vector3.ZERO
+										for c10: Vector3i in cs10:
+											mid10 += Vector3(c10)
+										mid10 /= maxf(1.0, cs10.size())
+										for a11 in OS.get_cmdline_user_args():
+											if a11.begins_with("--stand-off="):
+												var o11 := a11.trim_prefix("--stand-off=").split(",")
+												mid10 += Vector3(float(o11[0]), 0, float(o11[1]))
+										var t10 := Interior.nearest_walkable(sh, Vector3i(roundi(mid10.x), roundi(mid10.y), roundi(mid10.z)))
+										_put_on_foot(me, sh.ship_id, Interior.open_spot(sh, t10, Interior.tile_center(t10)))
+										_sync_crew.rpc(crew)
+										break)
 					# --shot-doom=FAMILY: break that part and wear it 3/4 of the way to
 					# destruction (G: parts about to go must look it).
 					for a6 in OS.get_cmdline_user_args():
@@ -4499,4 +4528,5 @@ func _take_screenshots(prefix: String) -> void:
 						sh.fuel = 8.0
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [prefix, i + 1])
+		print("SHOT %d draws %d prims %d objects %d" % [i + 1, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	get_tree().quit(0)

@@ -354,7 +354,7 @@ const CLASSES := [
 	["Corvette", 11],
 	["Shuttle", 3],
 ]
-const CLASS_BELOW := "Drone"
+const CLASS_BELOW := "Pod"   # vision 2026-12-18 (provisional): drones are NPC crew
 const CLASS_POWER_WEIGHT := 0.1   # per bank unit per minute
 const CLASS_CP_WEIGHT := 1.0
 

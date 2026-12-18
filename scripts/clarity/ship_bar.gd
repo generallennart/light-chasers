@@ -747,7 +747,10 @@ func _fit(s: String, sz: int, w: float) -> String:
 
 
 func _icon(name: String, r: Rect2, col: Color) -> void:
-	var tx: Texture2D = RoomArt.tex("icon_" + name)
+	# Room glyphs ringless at bar size (vision r5); status marks keep icon_.
+	var tx: Texture2D = RoomArt.tex("bare_" + name)
+	if tx == null:
+		tx = RoomArt.tex("icon_" + name)
 	if tx != null:
 		draw_texture_rect(tx, r, false, col)
 
