@@ -14,6 +14,7 @@ var _font: Font
 var _pulse_t := 0.0
 var _was_ready := false
 
+const SupplyBars := preload("res://scripts/clarity/supply_bars.gd")
 const W_MAX := 460.0
 ## Width this frame: shrinks to fit your ship's pane on small screens.
 var W := 460.0
@@ -84,7 +85,17 @@ func _draw() -> void:
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
-	var ready := full >= 1.0 and not guns.is_empty()
+	# A gun with nothing to fire is not ready, whatever its charge (QA r13:
+	# "GUNS READY" over a bright rocket tile while the ship bar said NO
+	# MISSILES). Its tile goes dark and says what is out, in the bar's words.
+	var dry := {}
+	for g in guns:
+		if ship.hp[g] > 0.0 and Supply.kind(ship.types[g]) != "":
+			var sl: Vector2i = Supply.shots_left(ship, g)
+			if sl.y > 0 and sl.x <= 0:
+				dry[g] = "NO BATTERY" if Supply.kind(ship.types[g]) == "energy" else ("NO MISSILES" if Supply.ammo_kind(ship.types[g]) == "rocket" else "NO SHELLS")
+	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi))
+	var ready := full >= 1.0 and not can_fire.is_empty()
 	if ready and not _was_ready:
 		_pulse_t = 0.0
 	_was_ready = ready
@@ -101,6 +112,8 @@ func _draw() -> void:
 		var on: bool = alive and ship.is_online(g)
 		var c: float = ship.charges[g] if g < ship.charges.size() else 0.0
 		draw_rect(r, Color(0.1, 0.12, 0.17))
+		if dry.has(g):
+			c = 0.0   # empty: a dark tile, its word beside the name
 		if on:
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(c, 0, 1), r.size.y)), READY if c >= 1.0 else FILL.darkened(0.25))
 		elif alive:
@@ -127,7 +140,8 @@ func _draw() -> void:
 			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		var full_nm: String = Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
-		for cand in [full_nm + ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN")), full_nm, Defs.family(ship.types[g]).to_upper()]:
+		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
+		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break
@@ -145,12 +159,23 @@ func _draw() -> void:
 	# promise of a hit (vision, QA r11: "CLICK TO FIRE" before the lock).
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
-	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d%%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
 		# one word per meaning, 18 Dec).
 		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
+	elif can_fire.is_empty() and not dry.is_empty():
+		# Nothing loaded anywhere at this seat: the head says what is out and
+		# where it comes from, in the ship bar's words.
+		var words := {}
+		for gi in dry:
+			words[dry[gi]] = true
+		if words.size() == 1:
+			var w0: String = words.keys()[0]
+			head = w0 + (": fetch a battery at the %s" % SupplyBars.source_name(ship) if w0 == "NO BATTERY" else ": carry %s from a storage room" % w0.trim_prefix("NO ").to_lower())
+		else:
+			head = "NOTHING LOADED AT THIS SEAT"
 	if not why.is_empty():
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):

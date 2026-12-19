@@ -151,6 +151,16 @@ func _layout(n_cards: int) -> void:
 				var fit: float = clampf(floorf((vs.x - 12.0 - tp.x - 150.0) / (vs.x * 0.04)) * 0.04, 0.30, 0.42)
 				ch = floorf(ch * fit / 0.42)
 				cw = floorf(vs.x * fit)
+			# Nor over your own ship (QA r13: the Tab window's bottom edge cut
+			# into the top of your own Ranger): it shrinks, in steps, to end
+			# above it.
+			var own: Rect2 = Clarity.own_ship_rect
+			if full and not aiming_window and own.size.x > 0.0 and own.end.x > vs.x - cw - 12.0 and own.position.y < 12.0 + ch + 10.0:
+				var step := vs.y * 0.04
+				var ch2 := floorf((own.position.y - 22.0) / step) * step
+				if ch2 >= vs.y * 0.26:
+					cw = floorf(cw * ch2 / ch)
+					ch = floorf(ch2)
 			var top := Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
 			if tp != null:
 				if top.grow(40.0).has_point(tp):

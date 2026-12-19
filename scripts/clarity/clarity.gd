@@ -83,6 +83,10 @@ static var lost_fade := 1.6
 static var travel_row_at := -10.0
 ## Your own ship's box on screen while piloting (world labels keep off it).
 static var own_ship_rect := Rect2()
+## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
+## notice line, which must not slide under it (QA r13).
+static var top_plate := Rect2()
+static var top_plate_frame := -10
 static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
 static var travel_row_frame := -10
 
