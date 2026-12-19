@@ -22,6 +22,18 @@ func _hp(s: Node) -> float:
 	return t
 
 
+## Harm or a first effect landing (ion, hack, fire, breach): weapons that
+## disable instead of damage count when their effect lands (vision 12-19).
+func _harm(s: Node) -> float:
+	var e := _hp(s) + float(s.shield_hp)
+	var fx := 0
+	for v in s.ion_t:
+		if v > 0.0:
+			fx += 1
+	fx += s.hacks.size() + s.fires.size() + s.breaches.size()
+	return e - 1000.0 * fx
+
+
 func _ready() -> void:
 	for k in 3:
 		await get_tree().physics_frame
@@ -71,6 +83,36 @@ func _ready() -> void:
 			hurt = true
 	_check(not hurt, "no damage to either ship in the first 3 s")
 	_check(held == "", "no tractor or hook hold in the first 3 s" + ("" if held == "" else " (" + held + ")"))
+	# Passive opponent (vision 19 Dec, QA r14): the player locks on and holds,
+	# touching nothing. A bot that chose the fight must still reach them:
+	# first contact within Defs.FIRST_CONTACT_SECS of the start.
+	var ctl0 = arena.controller
+	if ctl0 != null and ctl0.has_method("_pilot_toggle_lock") and not "--duel-open-no-lock" in OS.get_cmdline_user_args():
+		ctl0._pilot_toggle_lock()
+		var contact := -1.0
+		var hp_a: float = _harm(a)
+		var hp_b: float = _harm(b)
+		while Defs.game_time() - t0 < Defs.FIRST_CONTACT_SECS + 15.0 and is_instance_valid(a) and is_instance_valid(b):
+			await get_tree().physics_frame
+			if _harm(a) < hp_a - 0.5 or _harm(b) < hp_b - 0.5:
+				contact = Defs.game_time() - t0
+				break
+		var locked: bool = ctl0.pilot_locked()
+		print("[duel-open] passive player (locked %s): first contact %s, gap then %d m" % [str(locked), ("%.1f s" % contact) if contact >= 0.0 else "none", int(a.global_position.distance_to(b.global_position)) if is_instance_valid(a) and is_instance_valid(b) else -1])
+		_check(locked, "the player's lock held through the wait")
+		# The narrowed hold rule (vision 19 Dec): yields beyond own reach or
+		# with no distance set; a distance set by hand inside reach is kept.
+		if is_instance_valid(a):
+			var rch: float = a.weapon_reach()
+			var keep: bool = a.hold_set
+			a.hold_set = false
+			var y1: bool = a.hold_yields(rch * 0.5)
+			a.hold_set = true
+			var y2: bool = a.hold_yields(rch * 0.5)
+			var y3: bool = a.hold_yields(rch + 50.0)
+			a.hold_set = keep
+			_check(y1 and not y2 and y3, "lock hold: no distance set yields (%s), a set distance inside reach holds (%s), beyond reach yields (%s)" % [str(y1), str(not y2), str(y3)])
+		_check(contact >= 0.0 and contact <= Defs.FIRST_CONTACT_SECS, "first contact on a locked, holding player within %d s" % int(Defs.FIRST_CONTACT_SECS))
 	# --duel-open-watch=SECS: then report the gap each second (do they close?).
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--duel-open-watch="):
@@ -93,7 +135,7 @@ func _ready() -> void:
 					print("[duel-open] t %.1f hit arrow shown at %d m (dir %s)" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), str(Clarity.got_hit_dir.snapped(Vector3.ONE * 0.01))])
 				if Defs.game_time() >= next:
 					next = Defs.game_time() + 2.0
-					print("[duel-open] t %.0f gap %d m  speed A %.1f B %.1f  B helm %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), a.velocity.length(), b.velocity.length(), str(b.inputs.get("helm", {}).get("move", "-"))] + "  vol A %s B %s" % [a.get_meta("bot_volley_helm", -1), b.get_meta("bot_volley_helm", -1)])
+					print("[duel-open] t %.0f gap %d m  speed A %.1f B %.1f  B helm %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), a.velocity.length(), b.velocity.length(), str(b.inputs.get("helm", {}).get("move", "-"))] + "  vol A %s B %s  B guns %s" % [a.get_meta("bot_volley_helm", -1), b.get_meta("bot_volley_helm", -1), str([b.get_meta("bot_volley_gun1", -1), b.get_meta("bot_volley_gun2", -1), b.get_meta("bot_volley_gun3", -1)])])
 	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(0 if _fails == 0 else 1)
 
@@ -105,8 +147,13 @@ func _ready() -> void:
 ## either way; target 10-20 s. FSM line per pair, FSM SLOWEST at the end.
 func _matrix(spec: String) -> void:
 	var names: Array = []
-	if spec == "" or spec == "all":
-		for n in Designs.ORDER:
+	var offered_only := spec == "" or spec == "offered"
+	if spec == "" or spec == "all" or spec == "offered":
+		var pool: Array = Designs.ORDER
+		if offered_only:
+			# What players can pick: presets without hidden "later" parts.
+			pool = DesignLib.names().filter(func(n): return DesignLib.is_preset(n))
+		for n in pool:
 			var d: Dictionary = DesignLib.get_design(n)
 			var guns := 0
 			var thr := 0
@@ -121,12 +168,24 @@ func _matrix(spec: String) -> void:
 	else:
 		names = Array(spec.split(","))
 	var pairs: Array = []
+	var mirrors: bool = "--fsm-mirrors" in OS.get_cmdline_user_args()
+	# --fsm-passive: side B locks on and holds like an idle player (vision 19 Dec);
+	# the limit is then Defs.FIRST_CONTACT_SECS unless --fsm-secs is given.
+	var passive: bool = "--fsm-passive" in OS.get_cmdline_user_args()
 	for i in names.size():
 		for j in range(i, names.size()):
-			pairs.append([names[i], names[j]])
+			if not mirrors or i == j:
+				pairs.append([names[i], names[j]])
 	var batch := 24
 	var secs := 40.0
 	var from := 0
+	# Seeded so a CI result repeats (vision 19 Dec); --fsm-seed=N for other draws.
+	var rng_seed := 1
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fsm-seed="):
+			rng_seed = int(arg.trim_prefix("--fsm-seed="))
+	seed(rng_seed)
+	print("FSM seed %d" % rng_seed)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--fsm-batch="):
 			batch = int(arg.trim_prefix("--fsm-batch="))
@@ -159,7 +218,9 @@ func _matrix(spec: String) -> void:
 		for r in run:
 			r.sa = arena.ships.get(r.a)
 			r.sb = arena.ships.get(r.b)
-			r.hp = [_hp(r.sa) + float(r.sa.shield_hp), _hp(r.sb) + float(r.sb.shield_hp)]
+			if passive and r.sb != null:
+				r.sb.set_meta("dev_hold_lock", true)   # B: a player who locks on and holds
+			r.hp = [_harm(r.sa), _harm(r.sb)]
 			r.pref = BotBrain.preferred_range(r.sa, r.sb)
 		var t0: float = Defs.game_time()
 		var dist_mode: bool = "--fsm-dist" in OS.get_cmdline_user_args()
@@ -185,17 +246,19 @@ func _matrix(spec: String) -> void:
 			for r in run:
 				if r.t >= 0.0:
 					continue
+				if not r.has("fire") and is_instance_valid(r.sa) and is_instance_valid(r.sb) and (r.sa.last_fired > t0 or r.sb.last_fired > t0):
+					r.fire = [Defs.game_time() - t0, r.sa.global_position.distance_to(r.sb.global_position)]
 				left += 1
 				if not is_instance_valid(r.sa) or not is_instance_valid(r.sb):
 					r.t = Defs.game_time() - t0
 					continue
-				if _hp(r.sa) + float(r.sa.shield_hp) < r.hp[0] - 0.5 or _hp(r.sb) + float(r.sb.shield_hp) < r.hp[1] - 0.5:
+				if _harm(r.sa) < r.hp[0] - 0.5 or _harm(r.sb) < r.hp[1] - 0.5:
 					r.t = Defs.game_time() - t0
 			if left == 0 and not dist_mode:
 				break
 		for r in run:
 			var tt: float = r.t if r.t >= 0.0 else 999.0
-			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), "  EARLY (<3 s)" if tt < 3.0 else ""])
+			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), ("  EARLY (<3 s)" if tt < 3.0 else "") + (("  (first shot %.1f s at %d m)" % [r.fire[0], int(r.fire[1])]) if r.has("fire") else "")])
 			slowest.append([tt, "%s vs %s" % r.pair])
 			if dist_mode:
 				var ds: Array = r.get("ds", [])
@@ -217,6 +280,13 @@ func _matrix(spec: String) -> void:
 		k += batch
 	slowest.sort_custom(func(x, y): return x[0] > y[0])
 	print("FSM SLOWEST " + str(slowest.slice(0, 8)))
+	if mirrors:
+		# Preset duel audit (vision 12-19): every offered preset lands harm
+		# (or its effect) on its own mirror inside --fsm-secs (20 s).
+		var bad: Array = slowest.filter(func(e): return e[0] > secs)
+		print("PRESET DUEL AUDIT%s %s" % [" (passive mirror)" if passive else "", ("PASS (%d presets)" % slowest.size()) if bad.is_empty() else "FAIL: " + str(bad)])
+		get_tree().quit(0 if bad.is_empty() else 1)
+		return
 	if "--fsm-dist" in OS.get_cmdline_user_args():
 		print("FIGHT DISTANCE GUARD %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 		get_tree().quit(0 if _fails == 0 else 1)

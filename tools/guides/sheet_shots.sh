@@ -21,6 +21,5 @@ PY
 TMP=$(mktemp -d)
 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --rendering-driver opengl3 --path . --resolution 1280x720 -- \
 	--offline --tutorial="$N" --tutorial-autoplay --sheet-shots="$TMP" | grep "\[tutorial\]" || true
-mkdir -p "assets/guides/$ID"
-python3 tools/guides/sheet_crop.py "$TMP" "assets/guides/$ID"
+python3 tools/guides/sheet_crop.py "$TMP" assets/guides "$ID"
 rm -rf "$TMP"

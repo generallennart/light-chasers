@@ -660,7 +660,7 @@ var net_quat: Quaternion:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range",
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system"]:
 		cfg.add_property(NodePath("." + p))
@@ -1147,6 +1147,15 @@ func simulate(delta: float, arena: Node) -> void:
 
 ## Pilot lock: the range the ship holds to its target (W/S change it).
 var hold_range := 0.0
+## True once the pilot chose the distance by hand (W/S while locked).
+var hold_set := false
+
+
+## Vision 19 Dec (QA r14): does the lock hold let a closing enemy come in?
+## Yes beyond our own longest reach, and whenever the pilot set no distance;
+## inside reach a distance set by hand is held, backing off if need be.
+func hold_yields(dist: float) -> bool:
+	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
 ## What the helm is doing, for the crew's HUD: "" free, "lock" orbiting.
 var helm_mode := ""
 var helm_face := Vector3.ZERO
@@ -1469,9 +1478,16 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			# W closes in, S backs off; when let go, the ship stops where its
 			# speed carries it (the pilot's spot is re-recorded there).
 			radial = move.z * top
+			hold_set = true
 			var stop := closing * absf(closing) / (2.0 * maxf(accel, 0.1))
 			hold_range = clampf(dist - stop, min_range, Defs.LOCK_MAX_RANGE)
 		elif manual:
+			# An enemy that closes in on a holding ship gets closer unless the
+			# pilot set this distance inside their own reach (hold_yields; QA
+			# r14: a locked, idle player ran from a closing Vanguard at its own
+			# speed and no duel ever began).
+			if hold_yields(dist) and t.velocity.dot(f.z) > 0.0:
+				hold_range = minf(hold_range, dist)
 			hold_range = maxf(hold_range, min_range)
 			var err := hold_range - dist
 			radial = signf(err) * minf(top, minf(sqrt(2.0 * accel * absf(err)) * 0.8, absf(err) * 2.0))
@@ -1495,13 +1511,17 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 			side = Vector3.ZERO
 		if manual:
-			var v_want: Vector3 = t.velocity + f.x * side.x + f.y * side.y + f.z * radial
+			var t_vel: Vector3 = t.velocity
+			if absf(move.z) <= 0.1 and hold_yields(dist):
+				t_vel -= f.z * maxf(t_vel.dot(f.z), 0.0)   # don't match its approach
+			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
 			v_want = _rock_avoid(arena, top, v_want)
 			_thrust_toward(v_want, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	else:
 		hold_range = 0.0
+		hold_set = false
 		var h: Vector3 = helm.get("heading", -global_basis.z)
 		if h.length() < 0.1:
 			h = -global_basis.z

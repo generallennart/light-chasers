@@ -144,7 +144,11 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 			_draw_spot(ship, v)
 		# Locked on: the ship holds the current distance until you fly.
 		var hr: float = ship.hold_range if ship.hold_range > 0.0 else 0.0
-		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["", "HOLDING %d m" % roundi(hr)]], Color("f0e442"))
+		# Which hold (vision 19 Dec): a ship that backs off by itself says so.
+		var tt = arena.ships.get(ship.target_id) if arena else null
+		var dd: float = ship.global_position.distance_to(tt.global_position) if tt else hr
+		var how := "LETS IT CLOSE IN" if ship.hold_yields(dd) else "BACKS OFF IF IT CLOSES"
+		_keycaps(cx, y - 34.0, [["H", "SIDE  " + controller.stance_face_name()], ["", "HOLDING %d m, %s" % [roundi(hr), how]]], Color("f0e442"))
 		_keycaps(cx, y, [["A D  Q E", "fly around it"], ["W S", "closer / farther"], ["R", "nose"], ["RMB", "let go"]], Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
@@ -581,7 +585,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif size_why == "":
-			whites.append([space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])
+			whites.append([space, "jump clear of the fight (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # vision r14: says what the key is for
 		else:
 			greys.append([space, "no jump: " + _no_jump_words(size_why)])
 	else:
@@ -597,7 +601,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif _jump_why == "":
 			# At a gate the normal jump is the only SPACE line (vision: never
 			# two equal-looking choices); it names where it goes.
-			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
+			var nj: Array = arena.galaxy.nearest_jump(ship.global_position, arena.galaxy.ship_system(ship))
 			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
 			if nj[0] >= 0 and arena.galaxy.no_entry(nj[0]):
 				# Works, but kills you: the key's own words say so, in the danger

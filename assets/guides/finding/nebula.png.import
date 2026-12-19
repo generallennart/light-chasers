@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://chan45437finb"
-path="res://.godot/imported/vault.png-6a9ac7b317dd67704f9e9af61bfe8bc8.ctex"
+uid="uid://dm6vt8nop7ccy"
+path="res://.godot/imported/nebula.png-46fb9c53e69c3a93bb8f4368f3569c7b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/match/vault.png"
-dest_files=["res://.godot/imported/vault.png-6a9ac7b317dd67704f9e9af61bfe8bc8.ctex"]
+source_file="res://assets/guides/finding/nebula.png"
+dest_files=["res://.godot/imported/nebula.png-46fb9c53e69c3a93bb8f4368f3569c7b.ctex"]
 
 [params]
 

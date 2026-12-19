@@ -2,11 +2,11 @@ name: Prospector
 const: PROSPECTOR
 category: Farming
 size: M
-note: Solo miner: two mining lasers, a collector, four cargo bays, one laser to argue with.
+note: Solo miner: two mining lasers, a collector, four cargo bays. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns.
 deck 1:
 . . . . . . . . . 
-. . . . Lp. . . . 
-. . . . Lp. . . . 
+. . . . L1. . . . 
+. . . . L1. . . . 
 . . . . . . . . . 
 . . . . . . . . . 
 . . . . . . . . . 

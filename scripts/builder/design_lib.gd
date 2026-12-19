@@ -1034,7 +1034,12 @@ static func check(d: Dictionary) -> Dictionary:
 			var names := {}
 			for i in lost:
 				var nm := str(cells[i][0]).capitalize().replace("_", " ")
-				if i in sealed:
+				if i in sealed and Defs.family(cells[i][0]) == "hull":
+					# A corridor nobody can walk into harms nothing aboard: advice,
+					# in plain words (vision 2026-12-19: "make room for a corridor"
+					# told about a corridor was circular).
+					add.call("cut_off", ADVICE, "CUT OFF", "Corridor nobody can walk into: no door spot joins it to the ship. Join it to another corridor or room, or remove it.", covered(cells[i]))
+				elif i in sealed:
 					add.call("sealed", STOP, "BOXED IN", "%s is boxed in: no door can reach it. Make room for a corridor (hull) next to it, or move it." % nm, covered(cells[i]))
 				else:
 					shut.append_array(covered(cells[i]))

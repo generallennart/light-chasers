@@ -227,6 +227,79 @@ func wait(s: float) -> void:
 	await get_tree().create_timer(s).timeout
 
 
+# --- Sheet stills: a beat (the autoplay stops at the moment the picture is
+# about: at the ladder, at the hatch, before pressing the key) -------------
+var _beat_here := false
+var _beat_go := false
+var ladder_beat := false   # walk_to stops at the next ladder for a beat
+
+
+func beat_arm() -> void:
+	_beat_here = false
+	_beat_go = false
+
+
+## In a solve: wait here while the sheet still is taken (only with --sheet-shots).
+func beat() -> void:
+	if tut.sheet_shots == "" or _beat_go:
+		return
+	_beat_here = true
+	await until(func(): return _beat_go, 40.0)
+
+
+func beat_pre() -> void:
+	await until(func(): return _beat_here, 40.0)
+	await wait(0.6)
+
+
+func beat_post() -> void:
+	_beat_go = true
+	ladder_beat = false
+
+
+# --- Sheet stills: a close camera (vision: a hurt ship close up) ------------
+var _sheet_pin: Node
+
+
+## Puts the view camera `dist` metres from `at`, on the side `from` lies on
+## and a bit above, until sheet_cam_off(); the HUD marks follow it. A node
+## that runs after the controller and the split view re-pins the camera
+## every frame (in lock view the main view is the split's first camera).
+func sheet_cam(at: Vector3, from: Vector3, dist: float) -> void:
+	sheet_cam_off()
+	var d := from - at
+	d.y = 0.0
+	d = d.normalized() if d.length() > 0.1 else Vector3.BACK
+	var pos := at + d * dist * 0.8 + Vector3.UP * dist * 0.6
+	var pin := SheetPin.new()
+	pin.xf = Transform3D(Basis.IDENTITY, pos).looking_at(at, Vector3.UP)
+	pin.ctl = ctl()
+	pin.process_priority = 100000
+	get_tree().root.add_child(pin)
+	_sheet_pin = pin
+	await frames(4)
+
+
+func sheet_cam_off() -> void:
+	if _sheet_pin and is_instance_valid(_sheet_pin):
+		_sheet_pin.queue_free()
+	_sheet_pin = null
+
+
+class SheetPin extends Node:
+	var xf: Transform3D
+	var ctl: Node
+
+	func _process(_d: float) -> void:
+		var cam: Camera3D = null
+		if ctl and is_instance_valid(ctl) and ctl.has_method("_split_on") and ctl._split_on() and not ctl._split._cams.is_empty():
+			cam = ctl._split._cams[0]
+		else:
+			cam = get_viewport().get_camera_3d()
+		if cam:
+			cam.global_transform = xf
+
+
 ## Waits (game time, so slow test machines don't time out) until cond is true.
 func until(cond: Callable, limit: float) -> bool:
 	var t := 0.0
@@ -344,6 +417,9 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		var nxt: Vector3i = path[k]
 		if nxt.y != here.y:
 			key(KEY_W, false)
+			if ladder_beat:
+				await wait(0.4)
+				await beat()
 			await tap(Keybinds.key("ladder_up") if nxt.y > here.y else Keybinds.key("ladder_down"))
 			await wait(0.7)
 			key(KEY_W, true)
@@ -365,3 +441,25 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		print("[tutorial] (autoplay could not walk to the %s, stepped there: at %s, goal %s, path %s)" % [s.types[i], str(Interior.tile_of(l2)) if l2 != null else "?", str(goal_tile), str(path)])
 		ctl().teleport(Interior.tile_center(goal_tile))
 		await wait(0.4)
+
+
+## A sheet picture box of w x h screen px centred on p (a world point or a
+## screen Vector2), kept on screen; ring_r > 0 adds a callout ring there.
+## For "sheet_out" Callables: boxes that follow what moves.
+func screen_box(p: Variant, w: float, h: float, ring_r := 0.0, to := "") -> Dictionary:
+	var vs: Vector2 = tut.get_viewport().get_visible_rect().size
+	var c := vs * 0.5
+	if p is Vector3:
+		var v = tut._screen_px([p, 1.0])
+		if v != null:
+			c = Vector2(v[0], v[1])
+	elif p is Vector2:
+		c = p
+	var x0 := clampf(c.x - w * 0.5, 0.0, maxf(0.0, vs.x - w))
+	var y0 := clampf(c.y - h * 0.5, 0.0, maxf(0.0, vs.y - h))
+	var d := {"box": [int(x0), int(y0), int(x0 + w), int(y0 + h)]}
+	if ring_r > 0.0:
+		d["ring"] = [int(c.x), int(c.y), int(ring_r)]
+	if to != "":
+		d["to"] = to
+	return d

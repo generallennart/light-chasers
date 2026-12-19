@@ -2340,7 +2340,15 @@ func _physics_process(delta: float) -> void:
 					# QA r13: this comes before the autopilot (a pilot who stood
 					# up mid-travel left "hold movement" on, and the ship drifted
 					# 80 m from the suit in 15 s) and holds with humans aboard too.
-					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
+					# QA r14 (vision): no cruise and no jump either; a charge
+					# under way is called off.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
+					if s.jump_charge > 0.0:
+						s.jump_charge = 0.0
+						s.jump_note = "JUMP CANCELLED"
+						s.set_meta("note_cancel_t", _time)
+						s.remove_meta("lone_warn")
+						s.remove_meta("jump_emergency")
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
@@ -4829,6 +4837,15 @@ func _run_crew_test() -> void:
 	var sb_src: String = FileAccess.get_file_as_string("res://scripts/clarity/ship_bar.gd")
 	if not sb_src.contains("var loud := st >= 2\n") or not sb_src.contains("\"NO STATION\" if _seat_lost(s, seat)"):
 		fails.append("ship bar: a fully LOST row must be loud, and a bot without a station says NO STATION")
+	# Guard (HUD thread, QA r14): beyond every gun's reach the weapon bar is
+	# never ready and says OUT OF RANGE; the spacewalk view names your ship
+	# when no hatch is near; notices step below the Tab info lines.
+	var vb14: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	if not vb14.contains("and not far") or not vb14.contains("OUT OF RANGE: %d m, reach %d m"):
+		fails.append("weapon bar: a target beyond reach must read OUT OF RANGE, never ready")
+	var pc14: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not pc14.contains("eva_home_word = \"YOUR SHIP\"") or not pc14.contains("Clarity.tab_info_rect.grow"):
+		fails.append("HUD: the spacewalk must point to YOUR SHIP at any distance, and notices must step below the Tab info lines")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)

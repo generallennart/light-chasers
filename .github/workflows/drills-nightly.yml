@@ -1,0 +1,60 @@
+name: TRAINING drills (nightly)
+
+# Every TRAINING drill autoplays under xvfb (vision 19 Dec): a HUD or control
+# change that breaks a drill shows up the next morning, not weeks later. The
+# same run shoots the AT A GLANCE stills and flags any picture whose HUD
+# changed since the committed signatures (tools/guides/hud): such a sheet is
+# rebuilt with tools/guides/sheet_all.sh and looked at again.
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.7.1
+
+jobs:
+  drills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}, xvfb, Pillow
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          pip install -q pillow
+
+      - name: Import project
+        run: godot --headless --path . --import || true
+
+      - name: All drills autoplay + sheet stills
+        run: |
+          fail=0
+          for n in 1 2 3 4 5 6 7 8 9 10 11; do
+            mkdir -p /tmp/sh/$n
+            if timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay --sheet-shots=/tmp/sh/$n > /tmp/sh/$n.log 2>&1 && grep -q "AUTOPLAY PASS" /tmp/sh/$n.log; then
+              echo "drill $n PASS"
+            else
+              echo "::error::TRAINING drill $n failed"; grep -a "\[tutorial\]" /tmp/sh/$n.log | tail -15; fail=1
+            fi
+          done
+          exit $fail
+
+      - name: Fix this ship (builder drill)
+        run: |
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --scene res://scenes/ship_builder.tscn -- --builder-fix-autoplay | tee /tmp/fix.log
+          grep -q "FIX LESSON PASS" /tmp/fix.log
+
+      - name: AT A GLANCE HUD check (flags pictures whose HUD changed)
+        if: always()
+        run: |
+          ids=(flying travel power shields hazards eva finding mining match gunnery crew)
+          for n in $(seq 1 11); do
+            [ -d /tmp/sh/$n ] || continue
+            python3 tools/guides/sheet_crop.py /tmp/sh/$n /tmp/guides ${ids[$((n-1))]} | grep "HUD CHANGED" | sed 's/^ */::warning::/' || true
+          done

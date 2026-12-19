@@ -14,6 +14,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 ## Cockpit, flying (pilot_hud)
 - `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RMB] lock on`
 - Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RMB] let go`
+  - Hold line on the locked row (CombatShip.hold_yields): `HOLDING 640 m, LETS IT CLOSE IN` (no distance set, or beyond your reach: a closing enemy may come nearer) / `HOLDING 640 m, BACKS OFF IF IT CLOSES` (you set it with W/S inside your reach: the ship keeps it)
 - Travel row (one line, just under your ship):
   - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`
   - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)` / `BOOSTING` / grey `no boost: reason`
@@ -51,6 +52,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Breach label: `HULL BREACH: hold R  43%`; progress `Hold R: SEAL THE HULL BREACH (43% done)`
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`
 - Lockdown door: `LOCKDOWN · your crew pass, boarders must break it` then `[E] open this door`
+- Standing on your own hatch: `[E] step outside (airlock, no air lost)` replaces the door line (E takes you out there, not through the door).
 - Enemy ship: `Hold R: BREAK THIS DOOR`, `You are boarding: sabotage (hold R), shoot crew (click). There is no way back.`
 
 ## Stations and alerts
@@ -120,3 +122,17 @@ A number is said once: while R is held the bar over your head shows the percent 
 - QA r13 (vision's rulings): loudest first on a bar row: FIRE / BREACH (whole row filled), then LOST (heavy frame, black icon cell, the icon under a white X; never a wrench, no hand can fix it), then BROKEN, then NO x / LOW x. A lost station carries no BOT tag; its bot's chip reads `BOT  NO STATION`.
 - Weapon bar: a gun with nothing loaded is never called ready. Its tile goes dark with `CHEAP ROCKETS  NO MISSILES` (or `NO SHELLS`, `NO BATTERY`) and the head line speaks only for the guns that can fire. With nothing loaded at the whole seat the head says `NO MISSILES: carry missiles from a storage room`, `NO BATTERY: fetch a battery at the REACTOR`, or `NOTHING LOADED AT THIS SEAT` when kinds are mixed. `CHARGING` stops at 99 %; at 100 it reads READY.
 - Every pilot key row and the on-foot title plate are HUD blocks: the big notice line starts beside the title plate, never under it.
+
+## Builder (ship_builder, Build School)
+- Who fires a gun: picking P says `New weapons go to: PILOT. Big ships want gunner seats.` (one status line); the P button's tooltip says it in full: `Pilot guns scatter more the bigger the ship. Big ships want gunner seats.` Gunner seats say `New weapons go to: GUNNER 1.`
+- The status line under the grid is one line, never a line about a ship that is not there: a lesson's opening line replaces the builder's "new ship" line.
+- Door mode is `Doors (D)` everywhere (button, status, grid legend `DOORS (D): ...`).
+- Grid marks (standing tag rules): badges never stack, they step outward from the midline; a tag sits on its badge's side (midline badges: away from the nearest badge), nearer its own badge than any other, off the hull first, and only when no such spot exists it moves with a leader that stays clear of every other badge. Tags keep off FRONT, room and door symbols and the key legend; in a lesson the step's tag is placed first.
+- Identical faults merge into one list line, `TAG x2`, whose marks cover both parts.
+- Builder text: the status line only reports what just happened (placed, removed, why not) and lesson lines; picking a part leaves it empty (YOU HOLD says what the part is). The cursor card gives the verdict for the spot and names what is there, without its description; on auto skin it adds `Grey skin wraps the ship by itself: build over it freely.` No cut inside brackets, no doubled part name, nothing ending on an open bracket or comma.
+- CHECKS: while any must-fix line is open, advice folds to one `N tips  (click to open)` line; with nothing to fix, tips show in full.
+- QA r14 (vision's rulings): the weapon bar never says ready for a locked target beyond every gun's reach: `OUT OF RANGE: 996 m, reach 720 m` (distance from Clarity.range_to, reach = the longest gun that can fire, Defs.part_reach). Spacewalk: with no hatch of yours near, the pointer reads `YOUR SHIP  614 m` (`2.6 km` from 2 km on) at any distance; near a hatch it is `YOUR HATCH  4 m`. Death lines name the side first: `WATCHING ally: Shuttle Mosquito`, `killed by pirate Shuttle Mosquito`, `killed by RED Corvette Ranger`. The big notice steps below the Tab info lines (clock, heading, Core), which are one HUD block; no world label is drawn over a notice, even on the frame it appears.
+- Skirmish / Test Lab escape hop reads `SPACE  jump clear of the fight (2 km)` (vision r14: it says what the key is for; "2 km away" did not).
+- Cursor card verdicts (builder-truth): the card says what the click really does. "CLICK: place X", "CLICK: swap X for Y" (warn colour, same kind only; corridor and armour count as one kind), "X is already here", or the refusal "X is in the way (right-click removes it)". Mirror copies: "Mirror copy left out (X is in the way)" / "Mirror copy swaps too." Thrusters add "Pushes the ship forward" ("Auto picked: ..." on Auto). Exhaust faults lead with the tag: "EXHAUST BLOCKED: ..." / "IN AN EXHAUST: ...".
+- Edge offer: "SHIP PAST THE EDGE     click or HOME: fit the view" (the grid never refits by itself while building).
+- Side view fold: "SIDE VIEW   one deck so far  ·  E: build on the deck above  ·  click to open" while the ship has one deck; opens on a click, a deck visit or a part on a 2nd deck, folds again only on New/Load.

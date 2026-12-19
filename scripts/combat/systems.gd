@@ -1402,6 +1402,16 @@ static func _drive_hp(s: Node) -> float:
 	return t
 
 
+## "Fly to a jump point (X, N km)" is set when Space is pressed far from a
+## gate: keep its gate and distance live until it no longer applies (QA r14:
+## it still said 201.5 km with the gate 4.4 km ahead; one value, one source).
+static func refresh_jump_note(s: Node, arena: Node) -> void:
+	if not str(s.jump_note).begins_with("Fly to a jump point") or not arena.has_method("jump_allowed"):
+		return
+	var why: String = arena.jump_allowed(s)
+	s.jump_note = why if why.begins_with("Fly to a jump point") else ""
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():
@@ -1456,6 +1466,11 @@ static func shift_fight(s: Node, arena: Node) -> bool:
 ## press made outside a fight.
 static func shift_boosts(s: Node, arena: Node, held: bool) -> bool:
 	if held and s.get_meta("shift_was_held", false):
+		# A held boost ends with the fight (QA r14: a Shift held from a fight
+		# into calm space boosted for 150 s and cruise never came; bots hold
+		# their cruise input the same way). A held cruise stays a cruise.
+		if s.shift_boost and not shift_fight(s, arena):
+			return false
 		return s.shift_boost
 	s.set_meta("shift_was_held", held)
 	return shift_fight(s, arena) if (Defs.CRUISE_FIGHT_LOCK or arena.get("galaxy") == null) else false
@@ -1544,6 +1559,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+	refresh_jump_note(s, arena)
 	_step_edge(s, arena)
 	if held and s.has_meta("edge_block"):
 		held = false   # past the edge: cruise will not carry you further out

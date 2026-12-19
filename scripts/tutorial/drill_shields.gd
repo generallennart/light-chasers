@@ -17,6 +17,7 @@ const TARGET := {
 }
 
 var _shield0 := 0.0
+var _posing := false   # sheet still: parts posed at every damage stage
 var _shield_store := {}
 
 
@@ -65,7 +66,22 @@ func _wear_target() -> void:
 				d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.34))
 
 
+## The RED, SMOKE, CRACKS picture: the parts spread over the stages.
+func _pose_damage() -> void:
+	_posing = true
+	var d := ship_of("target")
+	if d == null:
+		return
+	var k := 0
+	for i in d.types.size():
+		if Defs.family(d.types[i]) != "shield" and d.max_hp[i] > 0.0:
+			d.set_module_hp.rpc(i, d.max_hp[i] * [0.62, 0.42, 0.2, 0.5, 0.12][k % 5])
+			k += 1
+
+
 func _cracked() -> bool:
+	if _posing:
+		return false
 	var d := ship_of("target")
 	if d == null or not d.alive:
 		return true
@@ -139,16 +155,20 @@ func steps() -> Array:
 			"marker": func(): return _mark("target"), "label": "SHIELD",
 			"hint": "The bubble flashes where it's hit. A shield refills from its own battery; with power, a broken one comes back after a few seconds.",
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
-		{"id": "hull", "sheet": 2.0, "sheet_keep": ["window"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
-			"sheet_focus": func(): return [[_card(), -1.0]],
+		{"id": "hull", "sheet_out": [{"box": [400, 100, 880, 460]}], "sheet": 1.0, "sheet_keep": ["labels"], "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
+			"sheet_pre": func(): _pose_damage(); await sheet_cam(_mark("target"), my_ship().global_position, 30.0); await wait(0.6),
+			"sheet_post": func(): sheet_cam_off(); _posing = false,
+			"sheet_focus": func(): return [[_mark("target"), -1.0]], "sheet_scale": 1.3,
 			"enter": _wear_target,
 			"check": _cracked,
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"hint": "Cracked parts are close to breaking. Your own ship shows its damage the same way.",
 			"solve": func(): await _fire_at_target(_cracked, 60.0), "limit": 80.0},
-		{"id": "break", "sheet": 1.0, "sheet_keep": ["window"], "text": "Break its **cockpit**: a ship is out when its cockpit or its power core breaks.",
+		{"id": "break", "sheet_out": [{"box": [380, 100, 845, 460], "ring": [640, 362, 34]}], "sheet": 1.0, "text": "Break its **cockpit**: a ship is out when its cockpit or its power core breaks.",
 			"enter": func(): _aim_at_part("target", "helm"),
-			"sheet_focus": func(): return [[_part_mark("target"), 40.0]],
+			"sheet_pre": func(): await sheet_cam(_mark("target"), my_ship().global_position, 30.0),
+			"sheet_post": sheet_cam_off,
+			"sheet_focus": func(): return [[_part_mark("target"), 30.0], [_mark("target"), -1.0]], "sheet_scale": 1.3,
 			"check": func(): return _dead("target"),
 			"progress": func(): return 1.0 - _health("target"),
 			"marker": func(): return _part_mark("target"), "label": "COCKPIT",

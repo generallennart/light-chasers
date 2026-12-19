@@ -100,15 +100,15 @@ func steps() -> Array:
 			"marker": _station_pos, "label": "EXCHANGE",
 			"hint": "Get within 250 m of the station. Merchants buy and sell; contracts pay extra.",
 			"solve": _solve_fly, "limit": 90.0},
-		{"id": "open", "sheet": 0.5, "text": "Contract paid: %d Scrip for your team! Press {Y} to trade." % int(tut.lessons[1].REWARD),
+		{"id": "open", "sheet_out": [{"to": "mining/dock", "box": [470, 205, 810, 545]}], "sheet": 0.1, "sheet_keep": ["notice", "labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm, "text": "Contract paid: %d Scrip for your team! Press {Y} to trade." % int(tut.lessons[1].REWARD),
 			"check": _panel_open, "dodge": _panel_rect,
-			"solve": func(): await tap(KEY_Y)},
+			"solve": func(): await beat(); await tap(KEY_Y)},
 		{"id": "sell", "text": "Each storage room holds one kind of goods. Make room: **Sell all** your leftover Ferrite ore.",
 			"check": func(): return have(ORE) < 0.5,
 			"dodge": _panel_rect,
 			"hint": "Press Sell all on the Ferrite ore row.",
 			"solve": func(): _press(Items.label(ORE), "Sell"); await wait(1.0)},
-		{"id": "trade", "sheet": 0.8, "sheet_scale": 1.4, "sheet_focus": func(): return [Rect2(20.0, 250.0, 580.0, 215.0)], "text": ("Rebuilding your **laser** needs %d Volatiles. **Buy** them on the Volatiles row." if tut.course.is_empty() else "Volatiles are cheap here: **buy** %d on the Volatiles row.") % int(needed(NEED)),
+		{"id": "trade", "sheet_out": func(): return [_trade_box()], "sheet": 0.8, "sheet_scale": 1.4, "sheet_focus": func(): return [Rect2(20.0, 250.0, 580.0, 215.0)], "text": ("Rebuilding your **laser** needs %d Volatiles. **Buy** them on the Volatiles row." if tut.course.is_empty() else "Volatiles are cheap here: **buy** %d on the Volatiles row.") % int(needed(NEED)),
 			"dodge": _panel_rect,
 			"check": func(): return have(NEED) >= needed(NEED),
 			"progress": func(): return have(NEED) / maxf(needed(NEED), 1.0),
@@ -227,3 +227,14 @@ func _panel_rect() -> Variant:
 	var vp := get_viewport().get_visible_rect().size
 	h._panel.position = Vector2(12.0, clampf((vp.y - h._panel.size.y) * 0.5, 12.0, 120.0))
 	return Rect2(h._panel.position, h._panel.size)
+
+
+## The trade picture: the goods table from its header row down three rows.
+func _trade_box() -> Dictionary:
+	var h := econ_hud()
+	if h:
+		for n in h.find_children("*", "Label", true, false):
+			if (n as Label).text == "Goods" and (n as Label).is_visible_in_tree():
+				var p: Vector2 = (n as Label).get_global_rect().position
+				return {"to": "mining/trade", "box": [int(p.x - 12.0), int(p.y - 6.0), int(p.x + 568.0), int(p.y + 126.0)]}
+	return {"to": "mining/trade", "box": [20, 222, 600, 354]}

@@ -274,6 +274,14 @@ func _draw_status(vs: Vector2) -> void:
 	if Clarity.informed:
 		_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
 		y = y0 + 42.0
+		# The Tab info lines (this one and the heading line under it) as one
+		# rect: the big notice steps below them (QA r14).
+		var iw: float = maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 380.0)
+		Clarity.tab_info_rect = Rect2(global_position + Vector2(Clarity.under_globe_x - 4.0, y0 - 16.0), Vector2(iw + 8.0, 66.0))
+		Clarity.tab_info_frame = Engine.get_process_frames()
+		# And a HUD block, so world labels step clear of the clock line and
+		# the Core line too (stills: HEAT BAND lay over "Survey Data").
+		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, 66.0)))
 	for t in rules.cores:
 		var c: Dictionary = rules.cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
