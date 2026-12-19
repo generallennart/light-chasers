@@ -5,6 +5,8 @@ extends Node
 ## Run: xvfb-run ... godot --write-movie X.avi --fixed-fps 30 --path . --
 ##   --builder --builder-coldrun   (fresh builder.cfg: "[builder] guided=true")
 ## Prints COLDRUN lines: game time + what the player does or reads.
+## --coldrun-big: cold run 3, a first-timer who wants a bigger ship (second
+## deck, shield, gunner gun, medbay, Doors once, a target that fights back).
 
 var b: Node   # the builder
 var _cur: Node2D
@@ -141,6 +143,9 @@ func _status() -> String:
 
 func _run() -> void:
 	b = get_meta("builder")
+	if "--coldrun-big" in OS.get_cmdline_user_args():
+		await _run_big()
+		return
 	await _wait(1.0)
 	_log("cold open: START HERE, Pod, %s" % DesignLib.class_of(b._design().cells))
 	await _wait(2.5)   # reads START HERE
@@ -214,6 +219,8 @@ func _run() -> void:
 
 func _fly() -> void:
 	await _wait(2.5)
+	if "--coldrun-nan" in OS.get_cmdline_user_args():
+		_nan_scan(get_tree().root)
 	_log("reads the flight screen")
 	var w := InputEventKey.new()
 	w.physical_keycode = KEY_W
@@ -293,3 +300,162 @@ func _door_probe() -> void:
 				print("DOORPROBE %s %s -> %s %s: open here %s, open there %s, edge %s, can_hold %s" % [t, c, nt, n,
 					Doorways.open_cell(at, types, c, plan), Doorways.open_cell(at, types, n, plan) if j >= 0 else false,
 					FloorPlan.edge_open(plan, c, n) if j >= 0 else false, Doorways.can_hold(at, types, Doorways.key(c, n), plan) if j >= 0 else false])
+
+
+## Hover where a first-timer would try first; if the card refuses, look for
+## the nearest spot that works (as a player trying again) and place there.
+func _place_try(what: String, naive: Vector3i) -> bool:
+	await _move(_cell(naive))
+	await _wait(1.2)
+	var hint := _card_hint()
+	_log("%s: hovers %s, card '%s'" % [what, naive, hint])
+	var at := naive
+	if hint != "CLICK: place" or b._boxed_after(naive, DesignLib.footprint(b.tool, b.rot), b.facing if b._faces(b.tool) else "") != "":
+		if hint == "CLICK: place":
+			_log("   card warns: BOXED IN after")
+		await _wait(1.5)   # reads the refusal
+		var best = null
+		var bd := 1e9
+		for dx in range(-5, 6):
+			for dz in range(-6, 7):
+				var q := naive + Vector3i(dx, 0, dz)
+				var sz := DesignLib.footprint(b.tool, b.rot)
+				if b._why_not(q, sz, b.facing if b._faces(b.tool) else "") != "" or not b._touches_ship(q, sz):
+					continue
+				if b._boxed_after(q, sz, b.facing if b._faces(b.tool) else "") != "":
+					continue
+				var d := float(dx * dx + dz * dz)
+				if d < bd:
+					bd = d
+					best = q
+		if best == null:
+			_log("   !! found no spot for %s" % what)
+			return false
+		at = best
+		await _move(_cell(at))
+		await _wait(1.0)
+		_log("   tries %s instead: card '%s'" % [at, _card_hint()])
+	await _click(_cell(at))
+	await _wait(0.9)
+	_log("   placed: status '%s'" % _status())
+	return true
+
+
+func _run_big() -> void:
+	await _wait(1.0)
+	_log("cold open (big): class %s, CHECKS %s" % [DesignLib.class_of(b._design().cells), _issue_tags()])
+	await _wait(2.5)
+	# A shield beside the cockpit.
+	await _press("Defence")
+	await _wait(0.6)
+	await _tile("shield")
+	_log("picked Shield; reads IN YOUR HAND")
+	await _wait(1.8)
+	await _place_try("shield", Vector3i(2, 0, -1))
+	# A medbay-sized room at the back.
+	await _press("Crew & sensors")
+	await _wait(0.6)
+	await _tile("medbay")
+	_log("picked Medbay")
+	await _wait(1.5)
+	await _place_try("medbay", Vector3i(0, 0, 2))
+	# Second deck: a gunner gun on top.
+	await _press("Deck up")
+	await _wait(1.2)
+	_log("deck up: layer %d, side view folded %s" % [b.layer, b._side_folded()])
+	await _press("Weapons")
+	await _wait(0.6)
+	await _tile("laser")
+	await _wait(1.0)
+	var gb: Control = b._seat_buttons.get("gun1")
+	if gb:
+		await _click(gb.get_global_rect().get_center())
+		_log("WHO FIRES IT: gunner 1; status '%s'" % _status())
+	await _wait(1.2)
+	await _place_try("gunner laser on deck 1", Vector3i(0, 1, 0))
+	await _wait(1.0)
+	_log("CHECKS after deck 1: %s" % _issue_tags())
+	await _press("Deck down")
+	await _wait(1.0)
+	# Doors once: between the medbay and the corridor beside it.
+	await _press("Doors")
+	await _wait(1.5)
+	_log("Doors on: status '%s'" % _status())
+	var med := Vector3i(999, 0, 0)
+	var cells: Array = b._design().cells
+	for c in cells:
+		if c[0] == "medbay":
+			med = Vector3i(c[1], c[2], c[3])
+	if med.x != 999:
+		var a: Vector2 = _cell(med)
+		var n: Vector2 = _cell(med + Vector3i(0, 0, -1))
+		await _move(a.lerp(n, 0.5))
+		await _wait(1.5)
+		_log("hovers the medbay's front edge: door spot %s" % (b._hover_door != null))
+		await _click(a.lerp(n, 0.5))
+		await _wait(1.0)
+		_log("clicked: status '%s'" % _status())
+	await _press("Doors")
+	await _wait(1.0)
+	# CHECKS: Fix what offers a Fix (up to three).
+	var ck: Control = b._checks
+	await _move(ck.get_global_rect().position + Vector2(130, 12))
+	await _wait(2.0)
+	_log("reads CHECKS: %s" % _issue_tags())
+	for k in 3:
+		var hit := -1
+		for i in b._issues.size():
+			if b._issues[i].sev == DesignLib.STOP and not b._issues[i].fix.is_empty():
+				hit = i
+				break
+		if hit < 0:
+			break
+		_log("Fix: %s" % b._issues[hit].text)
+		b._fix_issue(hit)
+		await _wait(1.2)
+	_log("CHECKS now %s, class %s" % [_issue_tags(), DesignLib.class_of(b._design().cells)])
+	# Target that fights back.
+	var mp: OptionButton = b._mode_pick
+	await _move(mp.get_global_rect().get_center())
+	await _wait(0.8)
+	mp.select(0)
+	mp.item_selected.emit(0)
+	_log("Test flight vs: fights back")
+	await _wait(1.0)
+	await _press("TEST FLIGHT")
+	_log("pressed TEST FLIGHT")
+	await _wait(1.0)
+	var dlg = b._fly_dlg if is_instance_valid(b) else null
+	if dlg and dlg.visible:
+		_log("!! problems dialog: " + dlg.dialog_text.replace("\n", " / "))
+		await _wait(3.0)
+		var ok: Button = dlg.get_ok_button()
+		await _move(ok.get_global_rect().get_center())
+		await _wait(0.3)
+		_log("presses Fly anyway")
+		ok.pressed.emit()
+	var t := 0.0
+	while t < 20.0 and get_tree().current_scene and get_tree().current_scene.scene_file_path.contains("builder"):
+		await _wait(0.25)
+		t += 0.25
+	await _wait(3.0)
+	_log("in the test flight (%s)" % (get_tree().current_scene.scene_file_path if get_tree().current_scene else "?"))
+	await _fly()
+	await _wait(6.0)
+	_log("end")
+	get_tree().quit(0)
+
+
+## Dev: print every 3D node whose transform is not finite.
+func _nan_scan(n: Node) -> void:
+	if n is Node3D:
+		var t: Transform3D = (n as Node3D).transform
+		if not (t.origin.is_finite() and t.basis.x.is_finite() and t.basis.y.is_finite() and t.basis.z.is_finite()):
+			var sh: Node = n
+			while sh and not ("types" in sh):
+				sh = sh.get_parent()
+			print("NAN %s (%s) t=%s kids=%s ship=%s" % [n.get_path(), n.get_class(), t, n.get_children().map(func(k): return k.name), sh.display_name() if sh else "?"])
+			if sh:
+				print("NAN ship types ", sh.types)
+	for c in n.get_children():
+		_nan_scan(c)
