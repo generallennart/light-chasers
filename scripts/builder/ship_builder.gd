@@ -501,7 +501,8 @@ func _process(delta: float) -> void:
 		if ob != _on_badge:
 			_on_badge = ob
 			_ed_dirty = true
-		var hand := _on_badge >= 0 or (_fs_close.has_point(_ed.get_local_mouse_position()) and _first_steps_left() > 0)
+		var lm := _ed.get_local_mouse_position()
+		var hand := _on_badge >= 0 or (_fs_close.has_point(lm) and _first_steps_left() > 0) or (view_axis == 0 and _fit_btn.has_point(lm))
 		_ed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hand else Control.CURSOR_ARROW
 	if _check_hi_t > 0.0:
 		_check_hi_t -= delta
@@ -1109,18 +1110,64 @@ func _sym(p: Vector3i, sz: Vector3i, f: String) -> Array:
 	return uniq
 
 
-## True if a part of footprint sz fits at anchor p (cells free, held by the
-## auto skin, or held by the part at p itself, which gets replaced).
+## ONE RULE FOR EVERY CELL (vision 2026-12-19): a click never removes a part
+## of another kind. A part of footprint sz fits at anchor p when every cell
+## is in bounds and free, auto skin, or held by ONE part of the held part's
+## own family (a swap: the card names it, undo brings the old part back).
 func _fits(p: Vector3i, sz: Vector3i) -> bool:
+	var b = _blockers(p, sz)
+	return b != null and (b.is_empty() or (b.size() == 1 and _swappable(b[0])))
+
+
+## The real (not auto skin) parts under a footprint at p, by anchor; null if
+## any cell is off the building area.
+func _blockers(p: Vector3i, sz: Vector3i):
+	var out: Array[Vector3i] = []
 	for dx in sz.x:
 		for dy in sz.y:
 			for dz in sz.z:
 				var c := p + Vector3i(dx, dy, dz)
 				if not _in_bounds(c):
-					return false
-				if _owner.has(c) and _owner[c] != p and not _auto.has(_owner[c]):
-					return false
-	return true
+					return null
+				if _owner.has(c) and not _auto.has(_owner[c]) and not out.has(_owner[c]):
+					out.append(_owner[c])
+	return out
+
+
+## Swap groups: the held part may replace a part of its own family. Corridor
+## and armour are one group (both plain structure).
+const SWAP_GROUP := {"hull": "structure", "armor": "structure"}
+
+
+func _swap_group(t: String) -> String:
+	var f := Defs.family(t)
+	return SWAP_GROUP.get(f, f)
+
+
+func _swappable(a: Vector3i) -> bool:
+	return cells.has(a) and _swap_group(cells[a][0]) == _swap_group(tool)
+
+
+## The very same part already sits at p (a click changes nothing).
+func _same_here(p: Vector3i, sz: Vector3i) -> bool:
+	var b = _blockers(p, sz)
+	if b == null or b.size() != 1 or b[0] != p:
+		return false
+	var e: Array = cells[p]
+	return e[0] == tool and e[3] == rot and e[2] == (facing if _faces(tool) else "") and e[4] == ghost_brush
+
+
+## The part a placement at p would swap out (its anchor), or null.
+func _swap_at(p: Vector3i, sz: Vector3i):
+	var b = _blockers(p, sz)
+	if b == null or b.size() != 1 or not _swappable(b[0]):
+		return null
+	var a: Vector3i = b[0]
+	var e: Array = cells[a]
+	var f := facing if _faces(tool) else ""
+	if a == p and e[0] == tool and e[3] == rot and e[2] == f and e[4] == ghost_brush:
+		return null   # the very same part: nothing changes
+	return a
 
 
 ## True when a part at p would touch the ship (or the ship is empty).
@@ -1154,10 +1201,13 @@ func _clear_auto_under(p: Vector3i, sz: Vector3i) -> void:
 
 ## Why a part may not go at p (thruster exhaust rule), or "" if it may.
 ## G: thrusters never point into the ship, and nothing sits in an exhaust.
-func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
+func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int, gone = null) -> String:
 	var mine := {}
 	for q in DesignLib.covered([t, p.x, p.y, p.z, "", f, r]):
 		mine[q] = true
+	if gone != null:   # a swap: the old part's cells leave with it
+		for q in DesignLib.covered([cells[gone][0], gone.x, gone.y, gone.z, "", "", cells[gone][3]]):
+			mine[q] = true
 	if DesignLib.has_nozzle(t):
 		var solid := {}
 		for q in _owner:
@@ -1165,14 +1215,14 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int) -> String:
 				solid[q] = true
 		for q in DesignLib.exhaust_ray([t, p.x, p.y, p.z, "", f, r]):
 			if solid.has(q) and not mine.has(q):
-				return "Its exhaust would blow into the ship: point it out to space (F turns small thrusters)."
+				return "EXHAUST BLOCKED: it would blow into the ship. Face it so the exhaust points out to space (F turns it)."
 	for a in cells:
 		var e: Array = cells[a]
-		if not DesignLib.has_nozzle(e[0]) or mine.has(a):
+		if not DesignLib.has_nozzle(e[0]) or mine.has(a) or (gone != null and a == gone):
 			continue
 		for q in DesignLib.exhaust_ray(_entry(a, e)):
 			if mine.has(q):
-				return "That spot is in a thruster's exhaust (hatched): keep it clear."
+				return "IN AN EXHAUST: that spot is in a thruster's exhaust (hatched). Keep it clear."
 	return ""
 
 
@@ -1209,12 +1259,39 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		var why := _why_not(_hover, sz, f).trim_prefix("X  ")
 		var nm := _pname(tool)
 		if why != "":
-			rows.append([why[0].to_upper() + why.substr(1), BAD_COLOR.lightened(0.35), 15, "no"])
+			var head := why.get_slice(": ", 0) if why.contains(": ") else why
+			rows.append([head[0].to_upper() + head.substr(1), BAD_COLOR.lightened(0.35), 15, "no"])
+			if why.contains(": "):
+				var rest := why.substr(head.length() + 2)
+				rows.append([rest[0].to_upper() + rest.substr(1), Color(1, 1, 1, 0.85), 13, ""])
 		elif not _touches_ship(_hover, sz):
 			rows.append(["CLICK: place %s, not attached" % nm, WARN, 15, "warn"])
 			rows.append(["It would float free: join it to the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
 		else:
-			rows.append(["CLICK: place %s" % nm, OK_COLOR.lightened(0.25), 15, "ok"])
+			var gone = _swap_at(_hover, sz)
+			if _same_here(_hover, sz):
+				rows.append(["%s is already here" % nm, Color(1, 1, 1, 0.8), 15, ""])
+			elif gone != null:
+				var was := _pname(cells[gone][0])
+				rows.append([("CLICK: swap %s for %s" % [was, nm]) if was != nm else ("CLICK: turn this %s" % nm), WARN, 15, "warn"])
+			else:
+				rows.append(["CLICK: place %s" % nm, OK_COLOR.lightened(0.25), 15, "ok"])
+		# Mirror copies: say what each one will really do.
+		if why == "":
+			var cp_no := ""
+			var cp_swap := 0
+			for k in _sym(_hover, sz, f):
+				if k[0] == _hover:
+					continue
+				var w2 := _why_not(k[0], sz, k[1]).trim_prefix("X  ")
+				if w2 != "":
+					cp_no = w2
+				elif _swap_at(k[0], sz) != null:
+					cp_swap += 1
+			if cp_no != "":
+				rows.append(["Mirror copy left out (%s)" % cp_no.get_slice(" (", 0).get_slice(": ", 0), WARN, 13, ""])
+			elif cp_swap > 0:
+				rows.append(["Mirror copy swaps too.", WARN, 13, ""])
 		if layer != 0 and why == "" and _touches_ship(_hover, sz):
 			var under := 0
 			for dx in sz.x:
@@ -1225,6 +1302,9 @@ func _cursor_card(ed: Control, font: Font) -> void:
 				rows.append(["Over open space: allowed, it only has to touch the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
 			elif under < sz.x * sz.z:
 				rows.append(["Partly over open space: allowed.", Color(1, 1, 1, 0.8), 13, ""])
+		if DesignLib.has_nozzle(tool):
+			var pw := push_word([tool, _hover.x, _hover.y, _hover.z, "", f, rot, false])
+			rows.append([("Auto picked: pushes the ship %s" if f == "" else "Pushes the ship %s") % pw, Color(1, 1, 1, 0.92), 13, ""])
 		var held := []
 		if DesignLib.is_weapon(tool):
 			held.append("fired by " + DesignLib.SEAT_NAMES.get(seat, "").to_lower())
@@ -1239,7 +1319,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		var he: Array = cells[ho]
 		keep = keep.merge(_cell_rect(ho, DesignLib.footprint(he[0], he[3]))) if keep.size != Vector2.ZERO else _cell_rect(ho, DesignLib.footprint(he[0], he[3]))
 		var txt := "Here: " + _pname(he[0])
-		if DesignLib.is_weapon(he[0]):
+		if DesignLib.is_weapon(he[0]) and DesignLib.SEAT_NAMES.get(he[1], "") != "":
 			txt += " (" + DesignLib.SEAT_NAMES.get(he[1], "").to_lower() + ")"
 		if he[4]:
 			txt += ", ghost"
@@ -1273,6 +1353,8 @@ func _cursor_card(ed: Control, font: Font) -> void:
 	# are (they hide meanwhile; they are in KEY too). Vision 2026-12-18.
 	var bottom := ed.size.y - 66.0
 	var solid: Array[Rect2] = [keep.grow(4.0)]
+	if _first_steps_left() > 0 and _first_steps_bottom > 0.0:
+		solid.append(Rect2(0, 0, ed.size.x, _first_steps_bottom + 4.0))   # START HERE stays readable
 	# Off deck 0 the deck below shows through, shaded: that is what you build
 	# on, so the card keeps off it too (vision cold run 2026-12-18).
 	var under := _base_deck() if layer != 0 else layer
@@ -1358,30 +1440,26 @@ func _verdict_mark(ed: Control, c: Vector2, kind: String, col: Color) -> void:
 ## Short reason a part can't go here ("" when it can), for the cursor.
 func _why_not(p: Vector3i, sz: Vector3i, f: String) -> String:
 	if not _fits(p, sz):
-		for dx in sz.x:
-			for dy in sz.y:
-				for dz in sz.z:
-					var c := p + Vector3i(dx, dy, dz)
-					if not _in_bounds(c):
-						return "X  off the building area"
-					if _owner.has(c) and _owner[c] != p and not _auto.has(_owner[c]):
-						return "X  %s is in the way (right-click removes it)" % _pname(cells[_owner[c]][0])
-	var ex := _exhaust_conflict(p, tool, f, rot)
+		var b = _blockers(p, sz)
+		if b == null:
+			return "X  off the building area"
+		for a in b:
+			if not _swappable(a):
+				return "X  %s is in the way (right-click removes it)" % _pname(cells[a][0])
+		return "X  %s and %s are in the way (right-click removes them)" % [_pname(cells[b[0]][0]), _pname(cells[b[1]][0])]
+	var ex := _exhaust_conflict(p, tool, f, rot, _swap_at(p, sz))
 	if ex != "":
-		return "X  " + ex.get_slice(":", 0)
+		return "X  " + ex
 	return ""
 
 
 func _place(p: Vector3i) -> void:
 	var sz := DesignLib.footprint(tool, rot)
-	if not _fits(p, sz):
-		_say("No room: a %s needs %d x %d x %d free cells there (R turns it)." % [_pname(tool), sz.x, sz.z, sz.y])
-		_sfx("build_invalid")
-		return
 	var f := facing if _faces(tool) else ""
-	var why := _exhaust_conflict(p, tool, f, rot)
+	var why := _why_not(p, sz, f)
 	if why != "":
-		_say(why)
+		var w := why.trim_prefix("X  ")
+		_say(w[0].to_upper() + w.substr(1) + ("" if w.ends_with(".") else "."))
 		_sfx("build_invalid")
 		return
 	_sfx("build_place")
@@ -1389,19 +1467,32 @@ func _place(p: Vector3i) -> void:
 	if tool == "cargo":
 		s = _zone_for(p)
 	var placed := 0
+	var swapped := []
 	for k in _sym(p, sz, f):
-		if k[0] != p and (not _fits(k[0], sz) or _exhaust_conflict(k[0], tool, k[1], rot) != ""):
+		# Mirror copies obey the same rule: a refused copy is left out (the
+		# card said so), it never swaps out a part of another kind.
+		var gone = _swap_at(k[0], sz)
+		if k[0] != p and (not _fits(k[0], sz) or _exhaust_conflict(k[0], tool, k[1], rot, gone) != ""):
 			continue
-		_do_op({"op": "place", "at": k[0], "e": [tool, s, k[1], rot, ghost_brush]})
+		_put(k[0], [tool, s, k[1], rot, ghost_brush], gone)
+		if gone != null:
+			swapped.append(k[0])
 		placed += 1
 	_reskin()
 	if tool != "hull" and tool != "armor":
-		_say("Placed %s%s on deck %d%s.%s" % [("a ghost " if ghost_brush else ""), _pname(tool), layer,
+		_say("%s %s%s on deck %d%s.%s" % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool), layer,
 			(" and %d mirror cop%s" % [placed - 1, "y" if placed == 2 else "ies"]) if placed > 1 else "",
 			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""])
 		if auto_skin and not _skin_told:
 			_skin_told = true
 			_say(_status.tooltip_text + " The grey armour around it is laid by itself (Skin, under More tools).")
+
+
+## Place one part, first taking out the part it swaps (gone: its anchor).
+func _put(at: Vector3i, e: Array, gone = null) -> void:
+	if gone != null and cells.has(gone):
+		_do_op({"op": "remove", "at": gone})
+	_do_op({"op": "place", "at": at, "e": e})
 
 
 func _remove(p: Vector3i) -> void:
@@ -1493,9 +1584,10 @@ func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 		while z + sz.z - 1 <= hi.z:
 			var x := lo.x
 			while x + sz.x - 1 <= hi.x:
-				if _fits(Vector3i(x, layer, z), sz):
-					var f := facing if _faces(tool) else ""
-					_do_op({"op": "place", "at": Vector3i(x, layer, z), "e": [tool, _rect_zone if tool == "cargo" else (seat if DesignLib.is_weapon(tool) else ""), f, rot, ghost_brush]})
+				var at := Vector3i(x, layer, z)
+				var f := facing if _faces(tool) else ""
+				if _fits(at, sz) and _exhaust_conflict(at, tool, f, rot, _swap_at(at, sz)) == "":
+					_put(at, [tool, _rect_zone if tool == "cargo" else (seat if DesignLib.is_weapon(tool) else ""), f, rot, ghost_brush], _swap_at(at, sz))
 				x += sz.x
 			z += sz.z
 	else:
@@ -1926,6 +2018,25 @@ func _deck_span() -> Vector2i:
 	return Vector2i(maxi(lo - 1, -MAX_BOUNDS.y), mini(hi + 1, MAX_BOUNDS.y))
 
 
+## SIDE VIEW FOLD (vision 2026-12-19): while the ship has one deck the side
+## strip is a one-line header and its height goes to the grid. It opens on a
+## click, by itself once a second deck has a part or you go to another deck,
+## and never folds again by itself until New or Load (a deck visit or a
+## click keeps it open).
+const SIDE_FOLD_H := 30.0
+var _side_open := false
+
+
+func _side_folded() -> bool:
+	if _side_open or layer != 0 or (_guide != null and _guide.active()):
+		return false
+	for p in _owner:
+		if p.y != 0 and not _auto.has(_owner[p]):
+			_side_open = true   # a second deck has a part: stays open
+			return false
+	return true
+
+
 func _side_geom() -> Dictionary:
 	var span := _deck_span()
 	var z0 := -4
@@ -1948,6 +2059,10 @@ func _draw_side() -> void:
 	var font := ThemeDB.fallback_font
 	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.02, 0.03, 0.05, 0.97))
 	sd.draw_rect(Rect2(Vector2.ZERO, sd.size), Color(0.45, 0.65, 1.0, 0.8), false, 2.0)
+	if _side_folded():
+		sd.draw_string(font, Vector2(10, 20), "SIDE VIEW", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
+		sd.draw_string(font, Vector2(96, 20), "one deck so far  ·  E: build on the deck above  ·  click to open", HORIZONTAL_ALIGNMENT_LEFT, sd.size.x - 106.0, 13, Color(0.85, 0.9, 1.0, 0.8))
+		return
 	sd.draw_string(font, Vector2(10, 21), "SIDE VIEW  (click a deck)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
 	sd.draw_string(font, Vector2(250, 21), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5, 0.95))
 	# What each (deck, column) holds, seen from the side: the most important part wins.
@@ -2009,6 +2124,10 @@ func _side_input(event: InputEvent) -> void:
 		_set_layer(layer - 1)
 		return
 	if b != MOUSE_BUTTON_LEFT:
+		return
+	if _side_folded():
+		_side_open = true
+		_relayout()
 		return
 	var g := _side_geom()
 	var pos: Vector2 = event.position
@@ -3088,6 +3207,9 @@ func _set_facing(f: String) -> void:
 
 func _set_layer(l: int) -> void:
 	layer = clampi(l, -MAX_BOUNDS.y, MAX_BOUNDS.y)
+	if layer != 0 and not _side_open:
+		_side_open = true   # another deck: the side view opens and stays
+		_relayout.call_deferred()
 	_layer_label.text = "Deck %d%s" % [layer, "  (crew)" if layer == 0 else ""]
 	if _deck_title:
 		_deck_title.text = " " + _deck_label(layer)
@@ -3113,6 +3235,8 @@ func _set_paint(key: String, v: int) -> void:
 
 ## Side strip height for the decks it shows.
 func _side_height() -> float:
+	if _side_folded():
+		return SIDE_FOLD_H
 	var g := _side_geom()
 	var h: float = g.top + g.rows * _side_row + 8.0
 	# A lesson card in the side view's place gets the room it needs.
@@ -3372,6 +3496,7 @@ func _step_slice(d: int) -> void:
 
 func _set_view(v: int) -> void:
 	view_axis = v
+	_fit_btn = Rect2()
 	for i in _view_buttons.size():
 		_view_buttons[i].button_pressed = i == v
 	match v:
@@ -3393,15 +3518,21 @@ func _set_view(v: int) -> void:
 
 
 ## Zoom and pan so the whole ship fits the grid.
+const FIT_RING := 2.0
+
+
 func _ed_fit() -> void:
 	if _ed == null or _ed.size.x < 10.0:
 		return
-	var lo := Vector2(-3, -4) if view_axis == 0 else Vector2(-3, -3)
-	var hi := Vector2(3, 4) if view_axis == 0 else Vector2(3, 3)
+	# Fit to the ship plus FIT_RING free cells to build into (vision
+	# 2026-12-19: start closer). Never refits by itself while you build:
+	# only on open, load, sheet change and Home / the edge offer.
+	var lo := Vector2(-2, -3) if view_axis == 0 else Vector2(-2, -2)
+	var hi := Vector2(2, 3) if view_axis == 0 else Vector2(2, 2)
 	for p in _owner:
 		var v := _view_xy(p)
-		lo = Vector2(minf(lo.x, v.x - 2), minf(lo.y, v.y - 2))
-		hi = Vector2(maxf(hi.x, v.x + 2), maxf(hi.y, v.y + 2))
+		lo = Vector2(minf(lo.x, v.x - FIT_RING), minf(lo.y, v.y - FIT_RING))
+		hi = Vector2(maxf(hi.x, v.x + FIT_RING), maxf(hi.y, v.y + FIT_RING))
 	var span := hi - lo + Vector2.ONE
 	# Room at the top for a guide card (Build School or START HERE).
 	var top := maxf(_hover_y(), 132.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)
@@ -3501,6 +3632,9 @@ func _editor_input(event: InputEvent) -> void:
 			if _hover_door != null:
 				_snapshot()
 				_toggle_door(b == MOUSE_BUTTON_LEFT)
+		elif b == MOUSE_BUTTON_LEFT and view_axis == 0 and _fit_btn.has_point(event.position):
+			_ed_fit()
+			_ed_dirty = true
 		elif b == MOUSE_BUTTON_LEFT and _fs_close.has_point(event.position) and _first_steps_left() > 0:
 			_cfg_set("first_steps_done", true)   # closed by hand: stays closed
 			_ed_dirty = true
@@ -3650,23 +3784,7 @@ func _draw_editor_now() -> void:
 			for q in DesignLib.exhaust_cells(_entry(a, e)):
 				var blocked: bool = _owner.has(q) and _owner[q] != a
 				_hatch(_cell_rect(q).grow(-2), Color(BAD_COLOR, 0.55) if blocked else Color(1.0, 0.6, 0.3, 0.18))
-			# Which way it pushes the ship: a bold arrow over the part.
-			var push: Vector3 = Vector3(DesignLib.thruster_push(_entry(a, e)))
-			var pr := _cell_rect(a, sz)
-			var pv := Vector2(push.x, push.z)
-			if pv.length() > 0.1 and _ed_cs >= 10.0:
-				var c := pr.get_center()
-				var hl := minf(pr.size.x, pr.size.y) * 0.34
-				var tip := c + pv * hl
-				var side := Vector2(-pv.y, pv.x) * hl * 0.45
-				ed.draw_line(c - pv * hl, tip, Color(1, 1, 1, 0.85), 2.5)
-				ed.draw_colored_polygon(PackedVector2Array([tip + pv * 4.0, tip - pv * hl * 0.5 + side, tip - pv * hl * 0.5 - side]), Color(1, 1, 1, 0.85))
-			elif _ed_cs >= 10.0:
-				var c := pr.get_center()
-				if push.y > 0.0:
-					ed.draw_arc(c, minf(pr.size.x, pr.size.y) * 0.22, 0, TAU, 16, Color(1, 1, 1, 0.85), 2.0)
-				else:
-					ed.draw_circle(c, 3.5, Color(1, 1, 1, 0.85))
+			_draw_push(ed, _entry(a, e), _cell_rect(a, sz))
 		if DesignLib.is_weapon(e[0]) and e[1] == "helm" and e[2] in ["", "front"]:
 			var c := _cell_rect(a, sz).get_center()
 			var blocked := false
@@ -3689,18 +3807,37 @@ func _draw_editor_now() -> void:
 		for p in _owner:
 			gun_reach = maxf(gun_reach, Vector2(p.x, p.z).length() + 3.0)
 		for k in _sym(_hover, sz, f):
-			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot) == ""
+			var gone = _swap_at(k[0], sz)
+			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot, gone) == ""
 			var loose := ok and not _touches_ship(k[0], sz)
+			var swap := ok and gone != null
 			var r := _cell_rect(k[0], sz)
 			if DesignLib.is_weapon(tool):
 				_gun_fan(k[0], [tool, seat, k[1], rot, false], gun_reach * cs * 0.75, Color(WARN, 0.1))
 			elif Defs.family(tool) == "shield":
 				_cap_2d(DesignLib.shield_cap([tool, k[0].x, k[0].y, k[0].z, "", k[1], rot, false]), cs, true)
-			var hc: Color = (WARN if loose else OK_COLOR) if ok else BAD_COLOR
+			var hc: Color = (WARN if loose or swap else OK_COLOR) if ok else BAD_COLOR
 			ed.draw_rect(r, Color(hc, 0.14 if loose else 0.22))
+			var gent := [tool, k[0].x, k[0].y, k[0].z, "", k[1], rot, false]
+			if DesignLib.has_nozzle(tool):
+				# The exhaust lane it will need, before the click: hatched,
+				# in the fault colour where the ship is in the way.
+				var mine := {}
+				for q in DesignLib.covered(gent):
+					mine[q] = true
+				var blow := _exhaust_conflict(k[0], tool, k[1], rot, gone).begins_with("EXHAUST BLOCKED")
+				for q in DesignLib.exhaust_cells(gent):
+					if q.y != layer:
+						continue
+					var hit: bool = _owner.has(q) and not _auto.has(_owner[q]) and not mine.has(q) and (gone == null or _owner[q] != gone)
+					_hatch(_cell_rect(q).grow(-2), Color(BAD_COLOR, 0.75) if hit or blow else Color(1.0, 0.6, 0.3, 0.35))
+					if hit or blow:
+						ed.draw_rect(_cell_rect(q).grow(-2), BAD_COLOR, false, 2.0)
 			var ic: Texture2D = _icons.get(tool)
 			if ic:
 				ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.45 if loose else 0.75))
+			if DesignLib.has_nozzle(tool):
+				_draw_push(ed, gent, r, 0.95)
 			if loose:
 				# Dashed outline: a free-floating cursor, not a part of the ship.
 				var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
@@ -3724,6 +3861,7 @@ func _draw_editor_now() -> void:
 	if _guide:
 		_guide.draw_grid(ed)
 	_first_steps_bottom = _draw_first_steps(ed, font)
+	_draw_fit_offer(ed, font)
 	# Key legend.
 	var legend := ("DOORS (D): left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else "Left-click place   Right-click remove   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it")
 	# Wrapped at the key groups so narrow screens never cut a word.
@@ -3883,13 +4021,48 @@ func _draw_sheet() -> void:
 		var sz := DesignLib.footprint(tool, rot)
 		var f := facing if _faces(tool) else ""
 		for k in _sym(_hover, sz, f):
-			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot) == ""
+			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot, _swap_at(k[0], sz)) == ""
 			var r := _view_rect(k[0], sz)
 			ed.draw_rect(r, Color(OK_COLOR if ok else BAD_COLOR, 0.22))
 			ed.draw_rect(r, OK_COLOR if ok else BAD_COLOR, false, 2.0)
 		if _owner.has(_hover):
 			ed.draw_string(font, Vector2(10, 58), _pname(cells[_owner[_hover]][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.85))
 	ed.draw_string(font, Vector2(10, ed.size.y - 12), "LMB place   RMB remove   E / Q move the slice   V next sheet (Top / Front / Side)   Wheel zoom   R turn   F facing", HORIZONTAL_ALIGNMENT_LEFT, ed.size.x - 20, 11, Color(1, 1, 1, 0.4))
+
+
+## Which way a thruster pushes the ship: a bold arrow over the part (up: a
+## ring, down: a dot). The SAME mark on placed thrusters and on the cursor
+## ghost, dark-edged so it reads on any fill and in grey.
+func _draw_push(ed: Control, c: Array, pr: Rect2, a := 0.85) -> void:
+	if _ed_cs < 10.0:
+		return
+	var push := Vector3(DesignLib.thruster_push(c))
+	var pv := Vector2(push.x, push.z)
+	var ctr := pr.get_center()
+	var w := Color(1, 1, 1, a)
+	var k := Color(0, 0, 0, a * 0.7)
+	if pv.length() > 0.1:
+		var hl := minf(pr.size.x, pr.size.y) * 0.34
+		var tip := ctr + pv * hl
+		var side := Vector2(-pv.y, pv.x) * hl * 0.45
+		var head := PackedVector2Array([tip + pv * 4.0, tip - pv * hl * 0.5 + side, tip - pv * hl * 0.5 - side])
+		ed.draw_line(ctr - pv * hl, tip, k, 5.0)
+		ed.draw_polyline(PackedVector2Array([head[0], head[1], head[2], head[0]]), k, 3.0)
+		ed.draw_line(ctr - pv * hl, tip, w, 2.5)
+		ed.draw_colored_polygon(head, w)
+	elif push.y > 0.0:
+		ed.draw_arc(ctr, minf(pr.size.x, pr.size.y) * 0.22, 0, TAU, 16, k, 4.0)
+		ed.draw_arc(ctr, minf(pr.size.x, pr.size.y) * 0.22, 0, TAU, 16, w, 2.0)
+	else:
+		ed.draw_circle(ctr, 5.0, k)
+		ed.draw_circle(ctr, 3.5, w)
+
+
+## Plain words for a thruster's push: "forward", "left", ...
+static func push_word(c: Array) -> String:
+	var v := DesignLib.thruster_push(c)
+	return {Vector3i(0, 0, -1): "forward", Vector3i(0, 0, 1): "backward", Vector3i(-1, 0, 0): "left",
+		Vector3i(1, 0, 0): "right", Vector3i(0, 1, 0): "up", Vector3i(0, -1, 0): "down"}.get(v, "forward")
 
 
 ## Storage rooms: one outline around each zone's cells, its size and what
@@ -4436,6 +4609,7 @@ func _apply_design(d: Dictionary) -> void:
 
 func _load(n: String) -> void:
 	var d := DesignLib.get_design(n)
+	_side_open = false
 	_apply_design(d)
 	_undo.clear()
 	_redo.clear()
@@ -4458,6 +4632,7 @@ func _unsaved_pick() -> void:
 
 func _new() -> void:
 	_snapshot()
+	_side_open = false
 	cells.clear()
 	_auto.clear()
 	_suppressed.clear()
@@ -4845,8 +5020,63 @@ func _selftest() -> void:
 	ship2.free()
 	ship3.free()
 	await _selftest_decks(fails)
+	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+
+
+## ONE RULE FOR EVERY CELL: a click (mirror on) never takes out a part of
+## another kind, a same-kind click swaps, and undo brings the old part back
+## exactly. Fails if the rule is removed.
+func _selftest_swap(fails: Array) -> void:
+	_apply_design(DesignLib.get_design("Ranger"))
+	_set_layer(0)
+	mirror = true
+	mirror_fb = false
+	var tools := ["laser", "laser_m", "hull", "armor", "reactor", "thruster", "thruster_s", "shield", "cargo", "medbay", "wedge"]
+	var spots := {}
+	for q in _owner:
+		if q.y == 0 and not _auto.has(_owner[q]):
+			spots[q] = true
+	var groups_before := {}
+	for a in cells:
+		if not _auto.has(a):
+			groups_before[a] = _swap_group(cells[a][0])
+	var bad := 0
+	for t in tools:
+		if not Defs.MODULES.has(t):
+			continue
+		_set_tool(t)
+		for q in spots:
+			_snapshot()
+			_place(q)
+			for a in groups_before:
+				if not cells.has(a) and groups_before[a] != _swap_group(t):
+					if bad < 3:
+						fails.append("a click with %s at %s took out %s at %s" % [t, q, groups_before[a], a])
+					bad += 1
+					break
+			_do_undo()
+	# A same-kind click swaps, and undo restores the old part exactly.
+	var gun := Vector3i.ZERO
+	var found := false
+	for a in cells:
+		if a.y == 0 and cells[a][0] == "laser" and not _auto.has(a):
+			gun = a
+			found = true
+			break
+	if found:
+		var was: Array = cells[gun].duplicate()
+		_set_tool("laser_m")
+		_snapshot()
+		_place(gun)
+		if not cells.has(gun) or cells[gun][0] != "laser_m":
+			if _fits(gun, DesignLib.footprint("laser_m", rot)):
+				fails.append("same-kind click did not swap laser for laser_m at %s" % gun)
+		_do_undo()
+		if not cells.has(gun) or cells[gun] != was:
+			fails.append("undo did not restore the swapped laser exactly")
+	mirror = true
 
 
 ## 3D building: the side view switches decks with a real click, and the
@@ -4856,6 +5086,17 @@ func _selftest_decks(fails: Array) -> void:
 	_set_layer(0)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# One-deck ship: the side view is a folded header; a click opens it.
+	if not _side_folded() or absf(_side.size.y - SIDE_FOLD_H) > 1.0:
+		fails.append("side view not folded for a one-deck ship (h %.0f)" % _side.size.y)
+	var ev0 := InputEventMouseButton.new()
+	ev0.button_index = MOUSE_BUTTON_LEFT
+	ev0.pressed = true
+	ev0.position = Vector2(120, 15)
+	_side_input(ev0)
+	await get_tree().process_frame
+	if _side_folded():
+		fails.append("a click on the folded side view did not open it")
 	var g := _side_geom()
 	var row_y: float = g.top + (g.hi - 1) * _side_row + _side_row * 0.5
 	var ev := InputEventMouseButton.new()
@@ -4926,7 +5167,7 @@ func _selftest_decks(fails: Array) -> void:
 	_click(sp, MOUSE_BUTTON_LEFT)
 	await get_tree().process_frame
 	if not cells.has(up):
-		fails.append("front sheet click did not place at %s (hover %s)" % [up, _hover])
+		fails.append("front sheet click did not place at %s (hover %s, why %s, tool %s, last %s, status %s, owner %s)" % [up, _hover, _why_not(up, DesignLib.footprint(tool, rot), ""), tool, _last_painted, _status.text, _owner.get(up)])
 	_set_view(2)
 	await get_tree().process_frame
 	var side := Vector3i(0, -1, 3)
@@ -5105,6 +5346,31 @@ func _draw_front_plate() -> void:
 	var font := ThemeDB.fallback_font
 	_ed.draw_rect(Rect2(o.x - 26.0, 9.0, 52.0, 17.0), Color(0.03, 0.05, 0.08, 0.85))
 	_ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.85))
+
+
+## THE EDGE OFFER (vision 2026-12-19): the grid never moves by itself while
+## you build; when the ship runs past the view, a plate offers the fit.
+var _fit_btn := Rect2()
+
+
+func _draw_fit_offer(ed: Control, font: Font) -> void:
+	_fit_btn = Rect2()
+	if _owner.is_empty() or (_guide and _guide.active()):
+		return
+	var box := Rect2()
+	for q: Vector3i in _owner:
+		var r := _cell_rect(Vector3i(q.x, layer, q.z))
+		box = r if box.size == Vector2.ZERO else box.merge(r)
+	var view := Rect2(0, 0, ed.size.x, ed.size.y - 66.0)
+	if view.encloses(box):
+		return
+	var txt := "SHIP PAST THE EDGE     click or HOME: fit the view"
+	var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.0
+	var y := maxf(8.0, _first_steps_bottom + 6.0) if _first_steps_left() > 0 else 8.0
+	_fit_btn = Rect2(8.0, y, w, 24.0)
+	ed.draw_rect(_fit_btn, Color(0.03, 0.05, 0.08, 0.94))
+	ed.draw_rect(_fit_btn, Color(0.55, 0.75, 1.0, 0.9), false, 1.5)
+	ed.draw_string(font, _fit_btn.position + Vector2(10, 17), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.9, 1.0))
 
 
 ## Where the FRONT label and its arrow sit on the grid.
@@ -5548,6 +5814,8 @@ func _cfg_get_cached(k: String):
 
 
 func _badge_under(pos: Vector2) -> int:
+	if view_axis != 0 or build3d or door_mode:
+		return -1   # marks are drawn on the top grid only: no stale hits
 	for h in _badge_hits:
 		if (h[0] as Rect2).has_point(pos):
 			return int(h[1])
