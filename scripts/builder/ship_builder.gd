@@ -111,13 +111,19 @@ func _pin_held() -> void:
 	var keep_say: String = _status.tooltip_text if _status else ""
 	var keep_txt: String = _status.text if _status else ""
 	_set_tool("laser_m" if Defs.MODULES.has("laser_m") else "laser")
+	var mid_say: String = _status.tooltip_text if _status else ""
 	await get_tree().process_frame
 	var h := _held_box.get_combined_minimum_size().y
+	# Someone (a lesson's opening line) spoke during the wait: keep theirs.
+	var newer: String = _status.tooltip_text if _status and _status.tooltip_text != mid_say else ""
 	_set_tool(keep_tool)
 	_set_category(keep_cat)
 	if _status:
-		_status.text = keep_txt
-		_status.tooltip_text = keep_say
+		if newer != "":
+			_say(newer)
+		else:
+			_status.text = keep_txt
+			_status.tooltip_text = keep_say
 	_pin_h = h + 4.0
 	_held_box.custom_minimum_size.y = _pin_h
 	_pin_busy = false
@@ -2399,7 +2405,7 @@ func _build_ui() -> void:
 		b.custom_minimum_size = Vector2(44, 0)
 		b.add_theme_color_override("font_color", SEAT_COLORS[s])
 		b.add_theme_color_override("font_pressed_color", SEAT_COLORS[s])
-		b.tooltip_text = DesignLib.SEAT_NAMES[s] + (" (fires straight ahead)" if s == "helm" else " (aims freely)")
+		b.tooltip_text = DesignLib.SEAT_NAMES[s] + (" (fires straight ahead)\nPilot guns scatter more the bigger the ship. Big ships want gunner seats." if s == "helm" else " (aims freely)")
 		b.pressed.connect(_set_seat.bind(s))
 		srow.add_child(b)
 		_seat_buttons[s] = b
@@ -2468,7 +2474,7 @@ func _build_ui() -> void:
 	_door_box = _check(tbox2, "Doors (D)", door_mode, func(on):
 		door_mode = on
 		_hover_door = null
-		_say("Door tool: click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
+		_say("Doors (D): click the wall between two rooms for a door, the middle of a room for a ladder hatch up; right-click removes. Each costs 4 Ferrite + 1 Lumen. D again: back to parts." if on else "Back to placing parts."))
 	_door_box.tooltip_text = "Doors are built and paid, as in Cosmoteer: crew, air and fire pass between rooms only through a door. Corridor cells join each other freely. Auto doors add them for you."
 	var ub := Button.new()
 	ub.text = "Undo"
@@ -3042,7 +3048,7 @@ func _set_seat(s: String, pick := true) -> void:
 		return
 	if not DesignLib.is_weapon(tool):
 		_set_tool("laser")
-	_say("New weapons go to: " + DesignLib.SEAT_NAMES[s])
+	_say("New weapons go to: " + DesignLib.SEAT_NAMES[s] + (". Big ships want gunner seats." if s == "helm" else "."))
 
 
 func _set_facing(f: String) -> void:
@@ -3262,7 +3268,7 @@ func _refresh_info_now() -> void:
 	if _about:
 		_about.text = note.strip_edges()
 		_about.visible = _about.text != ""
-	_issues = ck.issues
+	_issues = _merge_twins(ck.issues)
 	_musts = DesignLib.must_haves(d.cells, _issues)
 	if _focus_issue >= _issues.size():
 		_focus_issue = -1
@@ -3672,13 +3678,14 @@ func _draw_editor_now() -> void:
 		var rr := r0.merge(r1)
 		ed.draw_rect(rr, Color(OK_COLOR if _ed_drag == 4 else BAD_COLOR, 0.15))
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
+	_draw_front_plate()
 	if _hover_ok:
 		_cursor_card(ed, font)
 	if _guide:
 		_guide.draw_grid(ed)
 	_first_steps_bottom = _draw_first_steps(ed, font)
 	# Key legend.
-	var legend := ("DOOR TOOL: left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else "Left-click place   Right-click remove   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it")
+	var legend := ("DOORS (D): left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else "Left-click place   Right-click remove   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it")
 	# Wrapped at the key groups so narrow screens never cut a word.
 	var lines := [""]
 	for part in legend.split("   "):
@@ -4472,7 +4479,7 @@ func _test(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
-		_issues = ck.issues
+		_issues = _merge_twins(ck.issues)
 		_ask_fly(stops)
 		return
 	if not _save():
@@ -5014,11 +5021,52 @@ func _badge(c: Vector2, stop: bool, num: int, r: float) -> void:
 ## Every problem on the deck you edit: the cells darkened and hatched (must
 ## fix) or outlined (advice), a numbered badge in the shape of its kind and
 ## two words saying what it is. The suggested hatch spot is a dashed hatch.
+## FRONT again on a dark plate, over gun lines and marks, so nothing crosses it.
+func _draw_front_plate() -> void:
+	var o := _ed_origin()
+	var font := ThemeDB.fallback_font
+	_ed.draw_rect(Rect2(o.x - 26.0, 9.0, 52.0, 17.0), Color(0.03, 0.05, 0.08, 0.85))
+	_ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.85))
+
+
+## Where the FRONT label and its arrow sit on the grid.
+func _front_rect() -> Rect2:
+	var o := _ed_origin()
+	return Rect2(o.x - 30.0, 8.0, 60.0, 32.0)
+
+
+## The room and door symbols on the deck being edited: tags keep off them.
+func _symbol_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for a in cells:
+		var e: Array = cells[a]
+		var fam := Defs.family(e[0])
+		if fam in ["hull", "armor"]:
+			continue
+		var sz := DesignLib.footprint(e[0], e[3])
+		if layer >= a.y and layer < a.y + sz.y:
+			# The room symbol is the middle of the room (BuilderInterior):
+			# tags may still run along a room's edge.
+			var r := _cell_rect(Vector3i(a.x, layer, a.z), sz)
+			var side := minf(r.size.x, r.size.y) * 0.55
+			out.append(Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)))
+	for k: Vector4i in doors:
+		if Doorways.is_deck_hatch(k):
+			continue
+		var ab := Doorways.cells_of(k)
+		if ab[0].y != layer:
+			continue
+		var c := (_cell_rect(ab[0]).get_center() + _cell_rect(ab[1]).get_center()) * 0.5
+		out.append(Rect2(c - Vector2(_ed_cs, _ed_cs) * 0.3, Vector2(_ed_cs, _ed_cs) * 0.6))
+	return out
+
+
 func _draw_issues() -> void:
 	var font := ThemeDB.fallback_font
 	var cs := _ed_cs
 	var tags := []                    # drawn after every badge (below)
 	var blocks: Array[Rect2] = []     # badges and tags already on the grid
+	var mid_x := _cell_rect(Vector3i(0, layer, 0)).get_center().x
 	for i in _issues.size():
 		var it: Dictionary = _issues[i]
 		var on: Array = it.cells.filter(func(q): return q is Vector3i and q.y == layer)
@@ -5086,40 +5134,112 @@ func _draw_issues() -> void:
 			if bc.y - br < _hover_y() + 2.0:
 				var rb := _cell_rect(bottom)
 				bc = Vector2(rb.position.x + br * 0.3, rb.end.y + br + 3.0)
+			# Badges never stack: one that lands on another steps outward,
+			# away from the ship's midline, a cell at a time (vision 2026-12-19).
+			var side := -1.0 if bc.x < mid_x - 1.0 else 1.0
+			for step in 6:
+				var me := Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0).grow(9.0)
+				if not blocks.any(func(o): return o.intersects(me)):
+					break
+				bc.x += side * maxf(cs, br * 2.0 + 10.0)
 			_badge(bc, stop, i + 1, br)
 			if cs >= 12.0 and not labelled:
 				labelled = true
-				tags.append({"tp": bc + Vector2(br + 8, 12 * 0.38), "tag": it.tag, "col": col.lightened(0.25)})
+				tags.append({"bc": bc, "br": br, "side": side, "tag": it.tag, "col": col.lightened(0.25)})
 			blocks.append(Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0))
 	# Tags last, so no badge covers one and none prints over another.
-	# Mirror twins share a tag: the badge number is enough for the second.
 	# One tag per kind (mirror twins share it: the badge numbers say how many).
-	# Pass 1 places every tag that fits where it is; pass 2 tries one line
-	# below, then above. Tags keep off the key legend at the grid's foot.
+	# The tag a lesson step is about is placed first, so it gets the best spot.
+	# Each tag tries its badge's side (from the midline) then the other side,
+	# on the badge's line, then a line below or above; a spot is taken only if
+	# it is clear and nearer its own badge than any other (vision 2026-12-19).
+	# Tags keep off the key legend, the FRONT label and room/door symbols.
 	var fs := 12
 	var drawn := {}
-	var later := []
+	var badges: Array[Vector2] = []
+	for r: Rect2 in blocks:
+		badges.append(r.get_center())
 	blocks.append(Rect2(0, _ed.size.y - 66.0, _ed.size.x, 66.0))
-	for pass_n in 2:
-		for tg in (tags if pass_n == 0 else later):
-			if drawn.has(tg.tag):
-				continue
-			var tw := font.get_string_size(tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var spot = null
-			for dy in ([0.0] if pass_n == 0 else [fs + 4.0, -(fs + 4.0)]):
-				var tr := Rect2(tg.tp + Vector2(0, dy - fs), Vector2(tw, fs + 3))
-				if not blocks.any(func(o): return o.intersects(tr)):
-					spot = tr
+	blocks.append(_front_rect())
+	blocks.append_array(_symbol_rects())
+	var hull: Array[Rect2] = []
+	for q: Vector3i in _owner:
+		if q.y == layer:
+			hull.append(_cell_rect(q).grow(-1.0))
+	var step_text := ""
+	if _guide != null and _guide.active():
+		step_text = str(_guide._text.text)
+	var order := tags.duplicate()
+	order.sort_custom(func(x, y): return step_text.contains(x.tag) and not step_text.contains(y.tag))
+	for tg in order:
+		if drawn.has(tg.tag):
+			continue
+		var tw := font.get_string_size(tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var own_side: float = -1.0 if tg.bc.x < mid_x - 1.0 else 1.0
+		if absf(tg.bc.x - mid_x) < _ed_cs:
+			# On the midline: away from the nearest other badge.
+			var best := INF
+			for c: Vector2 in badges:
+				var d := c.distance_to(tg.bc)
+				if d > 1.0 and d < best:
+					best = d
+					own_side = 1.0 if c.x < tg.bc.x else -1.0
+		var spot = null
+		var moved := false
+		var ln := fs + 4.0
+		# Strict first: the tag is nearer its own badge than any other.
+		# Then, in a crowded spot: with a leader, kept 16 px clear of every
+		# other badge, and the leader passing no other badge.
+		for lvl in 4:
+			var strict := lvl % 2 == 0
+			var off_ship := lvl < 2   # 0 strict off the hull, 1 leader off the hull, then on it
+			for dy in [0.0, -ln, ln, -2.0 * ln, 2.0 * ln, -3.0 * ln, 3.0 * ln]:
+				for sx in [own_side, -own_side]:
+					for slide in [0.0, 12.0, 24.0, 40.0, 60.0, 80.0, 100.0]:
+						var x0: float = tg.bc.x + tg.br + 8.0 + slide if sx > 0.0 else tg.bc.x - tg.br - 8.0 - tw - slide
+						var tr := Rect2(Vector2(x0, tg.bc.y + fs * 0.38 + dy - fs), Vector2(tw, fs + 3))
+						if blocks.any(func(o): return o.intersects(tr)):
+							continue
+						if off_ship and hull.any(func(o): return o.intersects(tr)):
+							continue
+						var near_own := _rect_dist(tr, tg.bc)
+						var others := badges.filter(func(c): return c.distance_to(tg.bc) > 1.0)
+						if strict:
+							if others.any(func(c): return _rect_dist(tr, c) < near_own):
+								continue
+						else:
+							if others.any(func(c): return _rect_dist(tr, c) < 16.0):
+								continue
+							var near := Vector2(clampf(tg.bc.x, tr.position.x, tr.end.x), clampf(tg.bc.y, tr.position.y, tr.end.y))
+							if others.any(func(c): return Geometry2D.get_closest_point_to_segment(c, tg.bc, near).distance_to(c) < tg.br + 2.0):
+								continue
+						spot = tr
+						moved = dy != 0.0 or slide > 0.0 or not strict
+						break
+					if spot != null:
+						break
+				if spot != null:
 					break
-			if spot == null:
-				if pass_n == 0:
-					later.append(tg)
-				continue
-			blocks.append(spot)
-			drawn[tg.tag] = true
-			var tp: Vector2 = spot.position + Vector2(0, fs)
-			_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
-			_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
+			if spot != null:
+				break
+		if spot == null:
+			continue
+		blocks.append(spot)
+		drawn[tg.tag] = true
+		var tp: Vector2 = spot.position + Vector2(0, fs)
+		if moved:
+			# Off its badge's line: a short leader says whose it is.
+			var sr: Rect2 = spot
+			var near := Vector2(clampf(tg.bc.x, sr.position.x, sr.end.x), clampf(tg.bc.y, sr.position.y, sr.end.y))
+			var from: Vector2 = tg.bc + (near - tg.bc).normalized() * (tg.br + 1.0)
+			_ed.draw_line(from, near, Color(0, 0, 0, 0.9), 3.5)
+			_ed.draw_line(from, near, tg.col, 1.5)
+		_ed.draw_string_outline(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
+		_ed.draw_string(font, tp, tg.tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tg.col)
+
+
+static func _rect_dist(r: Rect2, p: Vector2) -> float:
+	return p.distance_to(Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y)))
 
 
 ## First steps: a small card over the grid that says what to do first,
@@ -5193,6 +5313,26 @@ func _issue_at(p: Vector3i) -> int:
 
 ## The CHECKS list: badge shape + number + two words, the sentence, and a
 ## Fix link where one click solves it. Click a line to see the spot.
+## Identical faults (same kind and words, no Fix of their own), such as a
+## mirrored pair, become one line "TAG x2" whose marks cover both parts: a
+## repeat in the list reads as a mistake (vision 2026-12-19).
+static func _merge_twins(list: Array) -> Array:
+	var out: Array = []
+	var at := {}
+	for it in list:
+		var key := "%s|%s|%s|%d" % [it.kind, it.tag, it.text, it.sev]
+		if it.fix.is_empty() and at.has(key):
+			var m: Dictionary = out[at[key]]
+			m.cells = m.cells + it.cells
+			m["count"] = int(m.get("count", 1)) + 1
+			continue
+		var c: Dictionary = it.duplicate()
+		if c.fix.is_empty():
+			at[key] = out.size()
+		out.append(c)
+	return out
+
+
 func _fill_checks() -> void:
 	_checks.clear()
 	var shown := 0
@@ -5211,7 +5351,7 @@ func _fill_checks() -> void:
 		_checks.push_meta("go:%d" % i)
 		_checks.push_color(ERR if stop else WARN)
 		_checks.push_bold()
-		_checks.add_text(" %d %s" % [i + 1, it.tag])
+		_checks.add_text(" %d %s%s" % [i + 1, it.tag, (" x%d" % it.count) if int(it.get("count", 1)) > 1 else ""])
 		_checks.pop()
 		_checks.pop()
 		_checks.pop()   # leaves the "go" link: Fix gets its own
