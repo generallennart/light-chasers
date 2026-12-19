@@ -101,13 +101,65 @@ var _banner_text := ""        # a new main goal waiting for the notice line to b
 const BANNER_WAIT := 10.0     # s it may wait; after that it is old news (the Core chip still says the state)
 
 
+## Dev stills (--shot-core=carry-own|carry-enemy|escort-own|escort-enemy|thief):
+## the goal line and mark for one carry case, without playing a match to it.
+var _shot_core := ""
+var _shot_core_read := false
+var _shot_rules_node: ShotRules = null
+class ShotRules extends Node:
+	var winner := -2
+	var out := {}
+	var cores := {}
+	var real: Node
+	func home_base(team: int) -> Node:
+		return real.home_base(team)
+
+
+func _shot_rules() -> ShotRules:
+	if _shot_rules_node == null:
+		_shot_rules_node = ShotRules.new()
+		add_child(_shot_rules_node)
+	var sr := _shot_rules_node
+	sr.real = rules
+	sr.cores = {}
+	var team := _my_team()
+	var me := _my_ship()
+	var mate: Node = null
+	var foe: Node = null
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s == me:
+			continue
+		if s.team == team and (mate == null or not rules.is_base(s)):
+			mate = s
+		elif s.team != team and foe == null:
+			foe = s
+	var other := -1
+	for t in rules.cores:
+		sr.cores[t] = (rules.cores[t] as Dictionary).duplicate()
+		if int(t) != team and other < 0:
+			other = int(t)
+	var who: Node = me if _shot_core.begins_with("carry") else (foe if _shot_core == "thief" else mate)
+	var which: int = other if _shot_core.ends_with("enemy") else team
+	if who != null and sr.cores.has(which):
+		sr.cores[which].state = "carried"
+		sr.cores[which].carrier = who.ship_id
+		sr.cores[which].pos = who.global_position
+	return sr
+
+
 func _draw_goals(vs: Vector2) -> void:
+	if not _shot_core_read:
+		_shot_core_read = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--shot-core="):
+				_shot_core = a.trim_prefix("--shot-core=")
 	if not Net.settings.get("objectives", true):
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now >= _goal_clock:
 		_goal_clock = now + 0.5
-		_goals = Objectives.compute(arena, galaxy, rules, _my_team(), _my_ship())
+		_goals = Objectives.compute(arena, galaxy, _shot_rules() if _shot_core != "" else rules, _my_team(), _my_ship())
 		var main_text: String = _goals[0].text if not _goals.is_empty() else ""
 		if main_text.get_slice(":", 0) != _last_main.get_slice(":", 0):
 			_banner_until = now + BANNER_WAIT if main_text != "" else 0.0
@@ -124,6 +176,8 @@ func _draw_goals(vs: Vector2) -> void:
 	# banner, printed across the match's own Core notice (QA r15, The Match
 	# drill: "RETAKE YOUR CORE..." over "CORE: BLUE Core is loose..."). Now
 	# the news reads first, then what to do about it; never both at once.
+	if _shot_core != "" and arena.controller != null and arena.controller.notice_idle():
+		arena.controller._show_notice(g0.text)   # dev still: keep the goal words up
 	if _banner_text != "" and map_mode == 0:
 		var ctl = arena.controller
 		if now >= _banner_until or ctl == null:
@@ -140,9 +194,9 @@ func _draw_goals(vs: Vector2) -> void:
 			# (its position here means nothing in this system).
 			var path: Array = galaxy.route(here, there)
 			if not path.is_empty():
-				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [g0.kind.to_upper(), galaxy.system(path[0]).name], g0.col)
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col)
 		else:
-			_waypoint(vs, g0.pos, g0.kind.to_upper(), g0.col)
+			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col)
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.

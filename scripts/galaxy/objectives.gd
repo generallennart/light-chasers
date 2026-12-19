@@ -4,7 +4,10 @@ class_name Objectives
 ## or waypoints otherwise, "this game should play too dynamically for that".
 ## Lobby knob "objectives" (true) turns even this off.
 ##
-## A goal: {"kind", "text", "pos" (world Vector3, or null), "col"}.
+## A goal: {"kind", "text", "pos" (world Vector3, or null), "col", "mark"}.
+## Each line is written for the person reading it: CARRY when your own ship
+## has the Core (mark = where it must go), ESCORT when a teammate's has it
+## (mark = the carrier), STOP THE THIEF when an enemy has yours.
 
 const RAID := Color("ffd21f")
 const DEFEND := Color("ff8a4a")
@@ -22,7 +25,13 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 			out.append(_g("core", "RETAKE YOUR CORE: it is loose in %s" % _sys(galaxy, mine), mine.pos, Clarity.glow(team), Galaxy.core_system(galaxy, mine)))
 		"carried":
 			var cs = arena.ships.get(mine.carrier)
-			if cs and cs.team == team:
+			if cs and cs == me:
+				# You are the one carrying it (HUD thread, vision 19 Dec: the line
+				# said "ESCORT ... (carried by <your own ship>)" with the mark on
+				# yourself). The words say what YOU do, the mark is where it goes.
+				var hb = rules.home_base(team)
+				out.append(_g("core", "CARRY YOUR CORE home to your Outpost" if hb else "CARRY YOUR CORE home", hb.global_position if hb else null, Clarity.glow(team), galaxy.ship_system(hb) if hb else -1, "YOUR OUTPOST"))
+			elif cs and cs.team == team:
 				out.append(_g("core", "ESCORT YOUR CORE home (carried by %s)" % cs.display_name(), cs.global_position, Clarity.glow(team), galaxy.ship_system(cs)))
 			else:
 				out.append(_g("core", "STOP THE THIEF: %s carries your Core" % (tn.call(cs.team) if cs else "?"), mine.pos, DEFEND, Galaxy.core_system(galaxy, mine)))
@@ -39,9 +48,12 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 			out.append(_g("core", "GRAB THE %s CORE: loose in %s" % [tn.call(int(t)), _sys(galaxy, c)], c.pos, Clarity.glow(int(t)), Galaxy.core_system(galaxy, c)))
 		elif c.state == "carried":
 			var cs = arena.ships.get(c.carrier)
-			if cs and cs.team == team:
+			if cs and cs == me:
 				var b = rules.home_base(team)
-				out.append(_g("core", "DELIVER THE %s CORE to your Outpost" % tn.call(int(t)), b.global_position if b else null, RAID, galaxy.ship_system(b) if b else -1))
+				out.append(_g("core", "CARRY THE %s CORE to your Outpost" % tn.call(int(t)), b.global_position if b else null, RAID, galaxy.ship_system(b) if b else -1, "YOUR OUTPOST"))
+			elif cs and cs.team == team:
+				# A teammate has it: you guard the carrier, the mark is on them.
+				out.append(_g("core", "ESCORT THE %s CORE to your Outpost (carried by %s)" % [tn.call(int(t)), cs.display_name()], cs.global_position, RAID, galaxy.ship_system(cs)))
 		elif c.state == "captured" and int(c.get("holder", -1)) == team:
 			out.append(_g("core", "HOLD THE %s CORE in your vault: %d:%02d to win" % [tn.call(int(t)), int(c.countdown) / 60, int(c.countdown) % 60], c.pos, RAID, Galaxy.core_system(galaxy, c)))
 	return out
@@ -49,8 +61,9 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 
 ## sys: the system pos lies in (stacked systems share coordinates; the HUD
 ## points to the gate toward it when it is elsewhere).
-static func _g(kind: String, text: String, pos, col: Color, sys := -1) -> Dictionary:
-	return {"kind": kind, "text": text, "pos": pos, "col": col, "sys": sys}
+## mark: the word on the goal's mark in space ("CORE" when empty).
+static func _g(kind: String, text: String, pos, col: Color, sys := -1, mark := "") -> Dictionary:
+	return {"kind": kind, "text": text, "pos": pos, "col": col, "sys": sys, "mark": mark if mark != "" else kind.to_upper()}
 
 
 ## The system a Core is in: its own id (stacked systems share coordinates).

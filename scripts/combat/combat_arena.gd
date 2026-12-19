@@ -4946,6 +4946,13 @@ func _run_crew_test() -> void:
 		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
 	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
 		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
+	# Guard (HUD thread, vision 19 Dec): a Core goal is written for the person
+	# reading it. CARRY when your own ship has it (mark on your Outpost),
+	# ESCORT only when a teammate's ship has it.
+	var ob19: String = FileAccess.get_file_as_string("res://scripts/galaxy/objectives.gd")
+	if not ob19.contains("if cs and cs == me:") or not ob19.contains("CARRY YOUR CORE home to your Outpost") or not ob19.contains("CARRY THE %s CORE to your Outpost") \
+			or ob19.count("\"YOUR OUTPOST\"") < 2 or not gh15.contains("g0.get(\"mark\""):
+		fails.append("Core goals: your own carry reads CARRY ... with the mark on YOUR OUTPOST, never ESCORT (carried by your own ship)")
 	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
 		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
