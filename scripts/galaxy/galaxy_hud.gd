@@ -96,6 +96,7 @@ var _goals: Array = []
 var _goal_clock := 0.0
 var _last_main := ""
 var _banner_until := 0.0
+const GOAL_MARGIN := 8.0      # goal words keep this far from panels, like labels do
 var _banner_text := ""        # a new main goal waiting for the notice line to be free
 const BANNER_WAIT := 10.0     # s it may wait; after that it is old news (the Core chip still says the state)
 
@@ -214,7 +215,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	# right end): the words step inward, away from the edge the arrow is on.
 	var inward := -1.0 if dir.y > 0.0 else 1.0
 	for st in 10:
-		if not Clarity.under_hud(tr):
+		if not Clarity.under_hud(tr.grow(GOAL_MARGIN)):
 			break
 		tp.y += 24.0 * inward
 		tr.position.y += 24.0 * inward
