@@ -1333,7 +1333,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			txt += ", ghost"
 		elif _auto.has(ho):
 			txt += " (auto skin)"
-		# What sits here, by name only: what a part does is YOU HOLD's job.
+		# What sits here, by name only: what a part does is IN YOUR HAND's job.
 		rows.append([txt, Color(1, 1, 1, 0.92), 13, ""])
 		if _auto.has(ho) and not he[4]:
 			rows.append(["Grey skin wraps the ship by itself: build over it freely.", Color(0.8, 0.84, 0.9), 13, ""])
@@ -2693,7 +2693,7 @@ func _build_ui() -> void:
 	_parts_more.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_parts_more.visible = false
 	lbox = held   # seat and facing rows below go into the pinned part
-	_title(held, "YOU HOLD")
+	_title(held, "IN YOUR HAND")
 	var card := HBoxContainer.new()
 	held.add_child(card)
 	_tool_icon = TextureRect.new()
@@ -3613,7 +3613,7 @@ func _refresh_info_now() -> void:
 	if _about:
 		_about.text = note.strip_edges()
 		_about.visible = _about.text != ""
-	_issues = _merge_twins(ck.issues)
+	_issues = _merge_twins(_name_skin(ck.issues))
 	_musts = DesignLib.must_haves(d.cells, _issues)
 	if _focus_issue >= _issues.size():
 		_focus_issue = -1
@@ -4074,15 +4074,16 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
 		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
-		["skin", "grey: auto skin, build over it"],
+		["skin", "grey hatched: auto skin, build over it"],
+		["plate", "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["stop", "must fix: hatched"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
-		rows.remove_at(3)
-	var kw := 232.0
+		rows.remove_at(4)
+	var kw := 266.0
 	var kh := 12.0 + rows.size() * 21.0
 	# Never over the ship or its marks (QA builder-learn #5): top right, else
 	# top left, else a small KEY tab that opens while the mouse is on it.
@@ -4123,9 +4124,9 @@ func _draw_editor_now() -> void:
 				ed.draw_dashed_line(Vector2(kx, y + 4), Vector2(kx + 22, y + 4), above_col, 2.5, 4.0)
 				ed.draw_dashed_line(Vector2(kx, y + 10), Vector2(kx + 22, y + 10), above_col, 2.5, 4.0)
 			"skin":
-				ed.draw_rect(sw, Color(0.38, 0.43, 0.51))
-				_hatch(sw, Color(0.2, 0.23, 0.29, 0.6))
-				ed.draw_rect(sw, Color(0.62, 0.68, 0.76, 0.6), false, 1.0)
+				_draw_plate(sw, 1.0, false)
+			"plate":
+				_draw_plate(sw, 1.0, true)
 			"walk":
 				ed.draw_line(Vector2(kx, y + 7), Vector2(kx + 22, y + 7), BuilderInterior.ROUTE_COL, 3.0)
 				ed.draw_circle(Vector2(kx + 22, y + 7), 3.5, BuilderInterior.STATION_COL)
@@ -4613,6 +4614,24 @@ func _icon_rect(r: Rect2) -> Rect2:
 	return Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side))
 
 
+## Armour on the grid. Auto skin = grey hatched tile, thin edge. Armour the
+## player placed = brighter plate, thick edge and a bolt in each corner, so
+## the two read apart by shape, not only shade (vision 2026-12-19).
+func _draw_plate(r: Rect2, alpha: float, hand: bool) -> void:
+	var ed := _ed
+	if not hand:
+		ed.draw_rect(r, Color(0.38, 0.43, 0.51, alpha))
+		_hatch(r, Color(0.2, 0.23, 0.29, 0.6 * alpha))
+		ed.draw_rect(r, Color(0.62, 0.68, 0.76, 0.6 * alpha), false, 1.0)
+		return
+	ed.draw_rect(r, Color(0.56, 0.6, 0.67, alpha))
+	ed.draw_rect(r, Color(0.86, 0.9, 0.95, 0.9 * alpha), false, 2.0)
+	var b := maxf(1.5, minf(r.size.x, r.size.y) * 0.09)
+	var ins := b + 2.5
+	for cn: Vector2 in [r.position + Vector2(ins, ins), Vector2(r.end.x - ins, r.position.y + ins), r.end - Vector2(ins, ins), Vector2(r.position.x + ins, r.end.y - ins)]:
+		ed.draw_circle(cn, b, Color(0.12, 0.14, 0.18, alpha))
+
+
 ## One part in the grid. Hull = dark corridor floor, armour = bright hatched
 ## plate (reads apart at a glance), systems = their model's icon on a tile in
 ## the part colour, weapons tagged with the seat that fires them.
@@ -4641,9 +4660,7 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 			pts.append(pts[0])
 			ed.draw_polyline(pts, Color(0.62, 0.68, 0.76, 0.8 * alpha), 1.5)
 		"armor":
-			ed.draw_rect(r, Color(0.44, 0.49, 0.57, alpha) if not is_auto else Color(0.38, 0.43, 0.51, alpha))
-			_hatch(r, Color(0.2, 0.23, 0.29, 0.6 * alpha))
-			ed.draw_rect(r, Color(0.62, 0.68, 0.76, 0.6 * alpha), false, 1.0)
+			_draw_plate(r, alpha, not is_auto)
 		_:
 			ed.draw_rect(r, Color(col.darkened(0.62), alpha))
 			ed.draw_rect(r, Color(col.lightened(0.1), 0.85 * alpha), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.0)
@@ -4906,7 +4923,7 @@ func _test(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
-		_issues = _merge_twins(ck.issues)
+		_issues = _merge_twins(_name_skin(ck.issues))
 		_ask_fly(stops)
 		return
 	if not _save():
@@ -5253,6 +5270,7 @@ func _selftest() -> void:
 	ship2.free()
 	ship3.free()
 	await _selftest_decks(fails)
+	_selftest_twins(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
@@ -5261,6 +5279,45 @@ func _selftest() -> void:
 ## ONE RULE FOR EVERY CELL: a click (mirror on) never takes out a part of
 ## another kind, a same-kind click swaps, and undo brings the old part back
 ## exactly. Fails if the rule is removed.
+## Armour placed by hand that boxes in a mirrored pair: one "BOXED IN x2"
+## line, its one Fix mends both, and the line names the player's armour.
+func _selftest_twins(fails: Array) -> void:
+	_new()
+	mirror = true
+	mirror_fb = false
+	_set_layer(0)
+	for q in _auto.keys():
+		if cells.has(q) and cells[q][0] != "armor":
+			cells.erase(q)
+	_auto.clear()
+	auto_skin = false
+	_rebuild_owner()
+	_set_tool("laser")
+	_place(Vector3i(2, 0, -1))
+	_refresh_info_now()
+	var hit := -1
+	for i in _issues.size():
+		if _issues[i].kind == "sealed":
+			if hit >= 0:
+				fails.append("twin BOXED IN lines were not merged")
+			hit = i
+	if hit < 0:
+		fails.append("hand armour round a mirrored laser pair gave no BOXED IN")
+	else:
+		var it: Dictionary = _issues[hit]
+		if int(it.get("count", 1)) != 2:
+			fails.append("BOXED IN twin count is %s, want 2" % it.get("count", 1))
+		if not str(it.text).contains("armour you placed") or not str(it.text).begins_with("Laser S"):
+			fails.append("BOXED IN line does not name the player's armour: " + str(it.text))
+		_fix_issue(hit)
+		_refresh_info_now()
+		for j in _issues:
+			if j.kind == "sealed":
+				fails.append("one Fix did not mend both BOXED IN parts: " + str(j.text))
+				break
+	auto_skin = true
+
+
 func _selftest_swap(fails: Array) -> void:
 	_apply_design(DesignLib.get_design("Ranger"))
 	_set_layer(0)
@@ -6003,21 +6060,62 @@ func _issue_at(p: Vector3i) -> int:
 
 ## The CHECKS list: badge shape + number + two words, the sentence, and a
 ## Fix link where one click solves it. Click a line to see the spot.
-## Identical faults (same kind and words, no Fix of their own), such as a
-## mirrored pair, become one line "TAG x2" whose marks cover both parts: a
-## repeat in the list reads as a mistake (vision 2026-12-19).
+## Identical faults (same kind and words), such as a mirrored pair, become
+## one line "TAG x2" whose marks cover both parts and whose one Fix mends
+## both: a repeat in the list reads as a mistake (vision 2026-12-19).
+## BOXED IN behind the AUTO skin (it could not open, or auto skin is off):
+## the line names the skin, not "armour you placed".
+func _name_skin(list: Array) -> Array:
+	for it in list:
+		if it.kind != "sealed" or not it.fix.has("part"):
+			continue
+		# The builder's own part name ("Laser S"), as the tiles and card say.
+		if not it.cells.is_empty() and _owner.has(it.cells[0]):
+			var pt: String = cells[_owner[it.cells[0]]][0]
+			var dn: String = DesignLib._plain(pt)
+			if dn != "" and str(it.text).begins_with(dn + " is "):
+				it.text = _pname(pt) + str(it.text).substr(dn.length())
+		var all_auto := true
+		for q in [it.fix.at] + it.fix.get("also", []):
+			if not (_owner.has(q) and _auto.has(_owner[q])):
+				all_auto = false
+		if all_auto:
+			it.text = str(it.text).replace("is behind armour you placed:", "is behind the grey auto skin, which could not open a way:")
+	return list
+
+
 static func _merge_twins(list: Array) -> Array:
 	var out: Array = []
 	var at := {}
 	for it in list:
-		var key := "%s|%s|%s|%d" % [it.kind, it.tag, it.text, it.sev]
-		if it.fix.is_empty() and at.has(key):
+		var fk := ""
+		if it.fix.has("part"):
+			fk = "part:" + str(it.fix.part)
+		elif it.fix.has("doors"):
+			fk = "doors"
+		elif not it.fix.is_empty():
+			fk = "other"
+		var key := "%s|%s|%s|%d|%s" % [it.kind, it.tag, it.text, it.sev, fk]
+		if fk != "other" and at.has(key):
 			var m: Dictionary = out[at[key]]
 			m.cells = m.cells + it.cells
 			m["count"] = int(m.get("count", 1)) + 1
+			# One Fix mends every twin: their spots join the first one's.
+			if fk == "doors":
+				var ds: Array = m.fix.doors.duplicate()
+				for d in it.fix.doors:
+					if not d in ds:
+						ds.append(d)
+				m.fix["doors"] = ds
+			elif fk != "":
+				var also: Array = m.fix.get("also", []).duplicate()
+				for q in [it.fix.at] + it.fix.get("also", []):
+					if q != m.fix.at and not q in also:
+						also.append(q)
+				m.fix["also"] = also
 			continue
-		var c: Dictionary = it.duplicate()
-		if c.fix.is_empty():
+		var c: Dictionary = it.duplicate(true)
+		if fk != "other":
 			at[key] = out.size()
 		out.append(c)
 	return out

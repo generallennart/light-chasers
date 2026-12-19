@@ -1044,7 +1044,7 @@ static func check(d: Dictionary) -> Dictionary:
 					if way != null:
 						# Cold run 1 (2026-12-19): built against the grey skin,
 						# which is armour: one skin cell turned corridor joins it.
-						add.call("sealed", STOP, "BOXED IN", "%s is outside the grey armour skin: crew can't get through armour. Fix opens a corridor through it." % _plain(cells[i][0]), covered(cells[i]), {"part": "hull", "at": way[0], "also": way.slice(1)})
+						add.call("sealed", STOP, "BOXED IN", "%s is behind armour you placed: crew can't get through armour. Fix opens a corridor through it." % _plain(cells[i][0]), covered(cells[i]), {"part": "hull", "at": way[0], "also": way.slice(1)})
 					else:
 						add.call("sealed", STOP, "BOXED IN", "%s is boxed in: no door can reach it. Make room for a corridor (hull) next to it, or move it." % nm, covered(cells[i]))
 				else:

@@ -149,7 +149,7 @@ func _run() -> void:
 	await _press("Weapons")
 	await _wait(0.6)
 	await _tile("laser")
-	_log("picked Laser S; reads YOU HOLD")
+	_log("picked Laser S; reads IN YOUR HAND")
 	await _wait(1.6)
 	await _move(_cell(Vector3i(1, 0, -2)))
 	await _wait(1.2)
