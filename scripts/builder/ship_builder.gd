@@ -440,7 +440,7 @@ func _ready() -> void:
 			# (QA r11: this one contradicted the lesson card).
 			var fixing: bool = cli.has("--builder-fix") or cli.has("--builder-fix-autoplay") or Net.settings.get("builder_lesson", "") == "fix"
 			if not fixing:
-				_say("A new ship: cockpit, reactor and a thruster. Pick parts on the left and click the grid to build around them.")
+				_say("")   # START HERE says what to do; the status line waits for a click
 	_render_icons()
 	_pin_held.call_deferred()
 	# Dev: break the loaded ship to show the check marks (screenshots, QA).
@@ -1228,10 +1228,10 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			txt += ", ghost"
 		elif _auto.has(ho):
 			txt += " (auto skin)"
-		var help: String = Keybinds.fmt(PART_HELP.get(he[0], "")).get_slice(". ", 0).trim_suffix(".")
-		if help != "":
-			txt += ": " + help + "."
+		# What sits here, by name only: what a part does is YOU HOLD's job.
 		rows.append([txt, Color(1, 1, 1, 0.92), 13, ""])
+		if _auto.has(ho) and not he[4]:
+			rows.append(["Grey skin wraps the ship by itself: build over it freely.", Color(0.8, 0.84, 0.9), 13, ""])
 	elif keep.size == Vector2.ZERO:
 		keep = _cell_rect(_hover)
 	var hi := _issue_at(_hover)
@@ -3037,7 +3037,9 @@ func _set_tool(t: String) -> void:
 		_facing_row.visible = _faces(t)
 	if _arcs:
 		_draw_arcs()
-	_say(_pname(t) + ": " + Keybinds.fmt(PART_HELP.get(t, "")))
+	# Picking a part changes nothing on the ship: YOU HOLD says what it is,
+	# the status line stays for what happens (vision 2026-12-19).
+	_say("")
 
 
 func _set_seat(s: String, pick := true) -> void:
@@ -3170,8 +3172,13 @@ func _fit_status(t: String) -> String:
 		# Prefer a cut past half the line; else the longest cut that fits.
 		var best := ""
 		var any := ""
+		var depth := 0   # never cut inside brackets (vision 2026-12-19)
 		for i in first.length():
-			if first[i] in [",", ":"]:
+			if first[i] == "(":
+				depth += 1
+			elif first[i] == ")":
+				depth = maxi(0, depth - 1)
+			if depth == 0 and first[i] in [",", ":"]:
 				var w := font.get_string_size(first.substr(0, i) + ".", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 				if w <= sw:
 					any = first.substr(0, i) + "."
@@ -3707,13 +3714,14 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
 		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
+		["skin", "grey: auto skin, build over it"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["stop", "must fix: hatched"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
-		rows.remove_at(2)
+		rows.remove_at(3)
 	var kw := 232.0
 	var kh := 12.0 + rows.size() * 21.0
 	# Never over the ship or its marks (QA builder-learn #5): top right, else
@@ -3732,7 +3740,7 @@ func _draw_editor_now() -> void:
 			break
 	if key_r.size == Vector2.ZERO:
 		var tab := Rect2(ed.size.x - 74.0, 8, 66, 24)
-		if not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and spots[0].has_point(ed.get_local_mouse_position())):
+		if not _key_force and not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and spots[0].has_point(ed.get_local_mouse_position())):
 			_key_open = false
 			ed.draw_rect(tab, Color(0.02, 0.03, 0.05, 0.85))
 			ed.draw_rect(tab, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
@@ -3753,6 +3761,10 @@ func _draw_editor_now() -> void:
 			"above":
 				ed.draw_dashed_line(Vector2(kx, y + 4), Vector2(kx + 22, y + 4), above_col, 2.5, 4.0)
 				ed.draw_dashed_line(Vector2(kx, y + 10), Vector2(kx + 22, y + 10), above_col, 2.5, 4.0)
+			"skin":
+				ed.draw_rect(sw, Color(0.38, 0.43, 0.51))
+				_hatch(sw, Color(0.2, 0.23, 0.29, 0.6))
+				ed.draw_rect(sw, Color(0.62, 0.68, 0.76, 0.6), false, 1.0)
 			"walk":
 				ed.draw_line(Vector2(kx, y + 7), Vector2(kx + 22, y + 7), BuilderInterior.ROUTE_COL, 3.0)
 				ed.draw_circle(Vector2(kx + 22, y + 7), 3.5, BuilderInterior.STATION_COL)
@@ -4563,6 +4575,23 @@ func _screenshot(path: String) -> void:
 	# Only show a cursor ghost when the shot asks for one (--mouse=): a
 	# default ghost beside the hull read as a detached part (QA round 4).
 	for a in OS.get_cmdline_user_args():
+		if a == "--fix-stops":
+			# Dev shots: press Fix on every must-fix line that has one.
+			for n in 6:
+				_refresh_info_now()
+				var k := -1
+				for j in _issues.size():
+					if _issues[j].sev == DesignLib.STOP and not _issues[j].fix.is_empty():
+						k = j
+						break
+				if k < 0:
+					break
+				_fix_issue(k)
+			_refresh_info_now()
+		if a.begins_with("--click-cell="):
+			# Dev shots: place the held part as a click would.
+			var cx := a.trim_prefix("--click-cell=").split(",")
+			_place(Vector3i(int(cx[0]), int(cx[1]), int(cx[2])))
 		if a.begins_with("--hover-cell="):
 			var xyz := a.trim_prefix("--hover-cell=").split(",")
 			for i in 3:
@@ -5333,13 +5362,25 @@ static func _merge_twins(list: Array) -> Array:
 	return out
 
 
+var _tips_open := false
+var _key_force := "--key-open" in OS.get_cmdline_user_args()   # dev shots
+
+
 func _fill_checks() -> void:
 	_checks.clear()
 	var shown := 0
+	# While anything must be fixed, advice folds to one "N tips" line, so the
+	# must-fix lines stand alone (vision 2026-12-19). Nothing to fix: in full.
+	var must := _issues.any(func(x): return x.sev == DesignLib.STOP)
+	var fold := must and not _tips_open
+	var tips := 0
 	for i in _issues.size():
 		var it: Dictionary = _issues[i]
 		if it.kind == "cp":
 			continue   # the Command Points bar already says it
+		if fold and it.sev != DesignLib.STOP:
+			tips += 1
+			continue
 		if shown >= 8:
 			_checks.push_color(Color("9aa6b8"))
 			_checks.add_text("... and %d more\n" % (_issues.size() - i))
@@ -5378,7 +5419,25 @@ func _fill_checks() -> void:
 			_checks.add_text("  (show)" if it.fix.is_empty() else "")
 			_checks.pop()
 		_checks.add_text("\n")
-	if shown == 0:
+	if tips > 0:
+		_checks.add_image(_shape_texture(false), 15, 15)
+		_checks.push_meta("tips:1")
+		_checks.push_color(WARN)
+		_checks.push_bold()
+		_checks.add_text(" %s" % _count(tips, "tip"))
+		_checks.pop()
+		_checks.pop()
+		_checks.push_color(Color(0.6, 0.66, 0.75))
+		_checks.add_text("  (click to open)\n")
+		_checks.pop()
+		_checks.pop()
+	elif must and _tips_open:
+		_checks.push_meta("tips:0")
+		_checks.push_color(Color(0.6, 0.66, 0.75))
+		_checks.add_text("(fold the tips)\n")
+		_checks.pop()
+		_checks.pop()
+	if shown == 0 and tips == 0:
 		_checks.push_color(Color("8ccbff"))
 		_checks.add_text("Ready to fly: nothing missing.")
 		_checks.pop()
@@ -5387,6 +5446,10 @@ func _fill_checks() -> void:
 func _on_check_meta(meta) -> void:
 	var m := str(meta)
 	var i := int(m.get_slice(":", 1))
+	if m.begins_with("tips:"):
+		_tips_open = i == 1
+		_fill_checks()
+		return
 	if i < 0 or i >= _issues.size():
 		return
 	if m.begins_with("fix:"):
