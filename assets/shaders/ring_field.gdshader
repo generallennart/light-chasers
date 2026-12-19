@@ -110,7 +110,7 @@ void fragment() {
 		float hv = h1(cpos);
 		if (hv < occ) {
 			vec3 j = h3(cpos + 7.0);
-			float r = mix(r_min, r_max, pow(fract(hv * 13.7 + j.x), 3.0));
+			float r = mix(r_min, r_max, pow(fract(hv * 13.7 + j.x), 2.4));
 			vec3 c = (cpos + 0.15 + 0.7 * j) * cell;
 			if (in_ring_fast(c) > 0.5) {
 				// A squashed boulder (ellipsoid, own proportions): ray in its
@@ -173,11 +173,16 @@ void fragment() {
 		vec3 nb = normalize(hit_n + 0.38 * (vec3(vn3(q / 14.0 + hit_id * 40.0), vn3(q / 14.0 + 11.0), vn3(q / 14.0 + 23.0)) - 0.5));
 		vec3 L = normalize(-hit_c);
 		float dif = max(dot(nb, L), 0.0);
-		float tone = 0.75 + 0.4 * hit_id;
+		float tone = 0.55 + 0.65 * hit_id * hit_id;   // mostly darker stones, a few pale ones
 		// Backlit (outer side): the dust round it lights its face a little and
 		// a thin rim catches the star, so it is a rock, not a hole.
 		float rim = pow(1.0 - max(dot(nb, -d), 0.0), 3.0) * max(dot(d, L), 0.0);
-		vec3 rock = tint * tone * (0.1 + 0.5 * dif) + dust_col * (0.55 + 0.3 * tone) + tint * rim * 0.3;
+		// Bodies, not pebbles: the limb turns away (rounded), and a side light
+		// from the disc's dust gives even star-facing rocks a shaded side.
+		float limb = mix(0.45, 1.0, pow(max(dot(nb, -d), 0.0), 0.6));
+		float side = 0.75 + 0.25 * dot(nb, normalize(cross(L, vec3(0.0, 1.0, 0.0)) + vec3(0.0, 0.6, 0.0)));
+		dif *= side;
+		vec3 rock = tint * tone * (0.1 + 0.75 * dif) * limb + dust_col * (0.55 + 0.3 * tone) + tint * rim * 0.3;
 		// Fade in past `start` (dust takes it in, no pop at the seam).
 		float fin = smoothstep(start, start + 700.0, hit_t);
 		col = dsum + trans * rock;
