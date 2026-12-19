@@ -2866,15 +2866,116 @@ func _npc_travel_check() -> String:
 ## nose on the core, full forward thrust without cruise; logs its distance,
 ## inward speed and whether it is in the shell, then prints the crossing
 ## time (or STUCK after 240 s). --wind-out flies outward instead.
+## --ring-cross (variety disc pattern): a ship cruising from outside the rock
+## ring to the clear lane, straight through the boulders (--wind-gap: round
+## to the nearest opening), time + hull lost. --wind-out: lane to outside.
+func _ring_cross(sy: Dictionary, R: float, args: PackedStringArray) -> void:
+	var ring: Dictionary = {}
+	for f in sy.features:
+		if f.get("disc_ring", false):
+			ring = f
+	var rl: float = float(sy.lane.ring) * R
+	var out := "--wind-out" in args
+	var via_gap := "--wind-gap" in args
+	var cruise := not ("--wind-no-cruise" in args)
+	var opens: Array = []
+	for sg in sy.lane.gap_segs:
+		if (sg[1] as Vector3).length() > rl * 1.05:
+			opens.append(atan2((sg[1] as Vector3).z, (sg[1] as Vector3).x))
+	opens.sort()
+	var a: float = float(opens[0]) + fposmod(float(opens[1 % opens.size()]) - float(opens[0]), TAU) * 0.5
+	var u := Vector3(cos(a), 0.0, sin(a))
+	var g: float = opens[0]
+	for gg in opens:
+		if absf(angle_difference(a, float(gg))) < absf(angle_difference(a, g)):
+			g = float(gg)
+	var r_out: float = float(ring.radius) + 4000.0
+	var wps: Array = []
+	var r_arc := rl if out else r_out
+	var n := int(ceil(absf(angle_difference(a, g)) / 0.12))
+	if via_gap:
+		for k in range(1, n + 1):
+			var b2 := a + angle_difference(a, g) * k / n
+			wps.append(Vector3(cos(b2), 0, sin(b2)) * r_arc)
+		var gu := Vector3(cos(g), 0, sin(g))
+		wps.append(gu * (r_out if out else rl))
+		if not out:
+			for k in range(1, n + 1):   # along the lane back to the wall bearing
+				var b3 := g + angle_difference(g, a) * k / n
+				wps.append(Vector3(cos(b3), 0, sin(b3)) * rl)
+	else:
+		wps.append(u * (r_out if out else rl))
+	var start: Vector3 = u * r_arc
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	var ctl = arena.get_node("Controller")
+	var direct := false
+	for x in args:
+		if x.begins_with("--wind-design="):
+			var id: int = arena.spawn_ship_at(0, x.trim_prefix("--wind-design="), {}, sy.offset + start, 0.0, int(sy.id))
+			await get_tree().physics_frame
+			await get_tree().physics_frame
+			s = arena.ships.get(id)
+			direct = true
+	galaxy.place(s, sy.id, sy.offset + start)
+	s.velocity = Vector3.ZERO
+	s.look_at(sy.offset + (wps[0] as Vector3), Vector3.UP)
+	var hp0: float = _hp_sum(s)
+	print("RING %s %s ring %.0f-%.0f m (half height %.0f m), lane %.0f m, %s %s, ship %s, cruise %s" % [sy.name, sy.type, float(ring.inner), float(ring.radius), BeltField.half_h(ring), rl, "out" if out else "in", "via opening" if via_gap else "straight", s.design_name, str(cruise)])
+	var t0 := clock
+	var t_band := 0.0
+	var next_log := 0.0
+	var wi := 0
+	while clock - t0 < 1800.0:
+		if not is_instance_valid(s) or not s.alive:
+			print("RING SHIP LOST after %.0f s (%.0f s in the ring)" % [clock - t0, t_band])
+			get_tree().quit(0)
+			return
+		var loc: Vector3 = s.global_position - sy.offset
+		var wp: Vector3 = wps[wi]
+		var to: Vector3 = wp - loc
+		to.y = 0.0
+		var v: float = s.velocity.length()
+		if wi < wps.size() - 1 and to.length() < maxf(2500.0, v * 2.0):
+			wi += 1
+			continue
+		var inp := {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": cruise}
+		if direct:
+			s.set_meta("dev_helm", inp)
+		else:
+			ctl.dev_input = inp
+		await get_tree().physics_frame
+		if galaxy.belts and galaxy.belts.in_band(int(sy.id), loc):
+			t_band += get_physics_process_delta_time()
+		if clock - t0 >= next_log:
+			next_log += 20.0
+			print("RING t %5.0f s  rho %7.0f m  speed %6.0f m/s  hull %.0f%%  wp %d/%d" % [clock - t0, Vector2(loc.x, loc.z).length(), v, 100.0 * _hp_sum(s) / hp0, wi + 1, wps.size()])
+		if wi == wps.size() - 1 and to.length() < 1500.0:
+			var hp1: float = _hp_sum(s)
+			print("RING DONE %s %s in %.0f s (%.0f s in the ring), hull lost %.0f%%, ship %s" % ["out" if out else "in", "via opening" if via_gap else "straight", clock - t0, t_band, 100.0 * (1.0 - hp1 / hp0), s.design_name])
+			get_tree().quit(0)
+			return
+	print("RING END after 1800 s")
+	get_tree().quit(1)
+
+
+static func _hp_sum(s: Node) -> float:
+	var t := 0.0
+	for h in s.hp:
+		t += maxf(float(h), 0.0)
+	return t
+
+
 func run_wind_cross() -> void:
 	# Wolf-Rayet shell crossing times (vision): cruise held, straight through
 	# the wall vs round to a gap. --wind-out = from inside to outside.
 	# --wind-gap = the gap route. --wind-design=NAME = fly that preset.
 	await get_tree().create_timer(6.0).timeout
 	var args := OS.get_cmdline_user_args()
+	var ring_mode := "--ring-cross" in args
 	var sy: Dictionary = {}
 	for x in galaxy.data.systems:
-		if x.homes.is_empty() and x.has("lane") and str(x.lane.get("shape", "")) == "shell":
+		if x.homes.is_empty() and x.has("lane") and str(x.lane.get("shape", "")) == ("disc" if ring_mode else "shell"):
 			sy = x
 			break
 	if sy.is_empty():
@@ -2884,6 +2985,9 @@ func run_wind_cross() -> void:
 	var R: float = GalaxyGen.radius_of(sy)
 	var lo: float = float(sy.lane.band[0]) * R
 	var hi: float = float(sy.lane.band[1]) * R
+	if ring_mode:
+		await _ring_cross(sy, R, args)
+		return
 	var out := "--wind-out" in args
 	var via_gap := "--wind-gap" in args
 	var cruise := not ("--wind-no-cruise" in args)
@@ -3061,6 +3165,52 @@ func take_galaxy_shots(prefix: String) -> void:
 				s.look_at(sy.offset + fp, Vector3.UP)
 				s.velocity = Vector3.ZERO
 				print("[shot] wall of %s (%s, %s) cloud r %.2f R" % [sy.name, sy.type, wall, float(f0.radius) / Rs])
+			if _hud:
+				_hud.shot_sys = int(sy.id)
+			break
+		await get_tree().create_timer(5.0).timeout
+	var ring_view := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-ring="):
+			ring_view = a.trim_prefix("--shot-ring=")   # lane | open | outside
+	if ring_view != "":
+		# Disc pattern (vision): the rock ring as met in play.
+		for sy in galaxy.data.systems:
+			if str(sy.get("lane", {}).get("shape", "")) != "disc":
+				continue
+			var ring: Dictionary = {}
+			for f in sy.features:
+				if f.get("disc_ring", false):
+					ring = f
+			var Rr: float = GalaxyGen.radius_of(sy)
+			var rl: float = float(sy.lane.ring) * Rr
+			var opens: Array = []
+			for sg in sy.lane.gap_segs:
+				if (sg[1] as Vector3).length() > rl * 1.05:
+					opens.append(atan2((sg[1] as Vector3).z, (sg[1] as Vector3).x))
+			opens.sort()
+			var g0: float = opens[0]
+			var aw: float = g0 + fposmod(float(opens[1 % opens.size()]) - g0, TAU) * 0.5
+			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+			var s = arena.ships.get(me.get("ship", 0))
+			var at := Vector3.ZERO
+			var look := Vector3.ZERO
+			match ring_view:
+				"lane":   # in the lane, nose on the ring's inner face
+					at = Vector3(cos(aw), 0, sin(aw)) * (rl + 600.0)
+					look = Vector3(cos(aw), 0, sin(aw)) * float(ring.radius)
+				"open":   # outside the ring at an opening, looking in through it
+					var u := Vector3(cos(g0), 0, sin(g0))
+					at = u * (float(ring.radius) + 2500.0) + Vector3(0, 150, 0)
+					look = u * rl
+				"outside":   # outside the ring off the openings, nose on its outer face
+					at = Vector3(cos(aw), 0, sin(aw)) * (float(ring.radius) + 2500.0)
+					look = Vector3(cos(aw), 0, sin(aw)) * rl
+			if s:
+				galaxy.place(s, sy.id, sy.offset + at)
+				s.look_at(sy.offset + look, Vector3.UP)
+				s.velocity = Vector3.ZERO
+				print("[shot] rock ring %s in %s (ring %.0f-%.0f m, lane %.0f m)" % [ring_view, sy.name, float(ring.inner), float(ring.radius), rl])
 			if _hud:
 				_hud.shot_sys = int(sy.id)
 			break

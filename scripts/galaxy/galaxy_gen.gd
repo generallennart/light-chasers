@@ -375,6 +375,12 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		for st in s.storms:
 			if p.distance_to(st.pos) < st.radius + r + 600.0:
 				ok = false
+		for f in s.features:
+			# A disc's rock ring is the region: no meteor field sits in it.
+			if f.get("disc_ring", false):
+				var pr := Vector2(p.x, p.z).length()
+				if pr > float(f.inner) - r - 1000.0 and pr < float(f.radius) + r + 1000.0:
+					ok = false
 		if ok:
 			var rate := STORM_RATE * rng.randf_range(0.7, 1.4) * float(settings.get("meteor_rate", 1.0))
 			s.storms.append({"pos": p, "radius": r, "rate": rate, "drift": rng.randf_range(0.0, TAU)})
@@ -1986,7 +1992,7 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 		if sorted_g.size() == 1:
 			ln = TAU - 2.0 * half_open
 		arcs.append([fposmod(a0, TAU), ln, 0.0])
-	var belt := {"kind": "belt", "pos": Vector3.ZERO, "radius": hi_b, "inner": b_in, "mid": b_mid, "width": hi_b - b_in, "arcs": arcs, "disc_ring": true}
+	var belt := {"kind": "belt", "pos": Vector3.ZERO, "radius": hi_b, "inner": b_in, "mid": b_mid, "width": hi_b - b_in, "arcs": arcs, "disc_ring": true, "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25}   # stands past the plane limit (vision: no way over)
 	# The exchange in the lane, well off every opening.
 	var hub := Vector3(cos(out_g[0] + PI), 0, sin(out_g[0] + PI)) * rl
 	var best_off := -1.0

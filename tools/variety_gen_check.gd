@@ -16,6 +16,7 @@ func _init() -> void:
 	var cover_stats := {}
 	var cool_count := {}
 	var home_ratio: Array = []
+	var disc_arr: Array = []   # disc systems: arrival distance outside the rock ring (m)
 	var n_seeds := int(OS.get_environment("GEN_SEEDS")) if OS.has_environment("GEN_SEEDS") else 200
 	for seed in n_seeds:
 		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
@@ -130,6 +131,21 @@ func _init() -> void:
 					var scd: float = Gen.shell_score(s)
 					if scd < 0.95:
 						print("FAIL seed %d %s disc: score %.2f (gate to the ring lane through a gap, detour >= 1.2x, cover, no leak)" % [seed, s.type, scd]); fails += 1
+					# Arrivals clear of the rock ring and meteor fields (vision).
+					for to in s.jumps:
+						var gp: Vector3 = s.jumps[to]
+						var ar: Vector3 = gp - gp.normalized() * Gen.ARRIVE_IN
+						var arho := Vector2(ar.x, ar.z).length()
+						for f in s.features:
+							if f.get("disc_ring", false):
+								var dring := minf(absf(arho - float(f.radius)), absf(arho - float(f.inner)))
+								if (arho > float(f.inner) - 1500.0 and arho < float(f.radius) + 1500.0):
+									print("FAIL seed %d %s disc: arrival %.0f m from the rock ring" % [seed, s.type, dring]); fails += 1
+								disc_arr.append(arho - float(f.radius))
+						for stm in s.get("storms", []):
+							var dst: float = ar.distance_to(stm.pos) - float(stm.radius)
+							if dst < 1500.0:
+								print("FAIL seed %d %s disc: arrival %.0f m from a meteor field" % [seed, s.type, dst]); fails += 1
 					var st_d: Vector3 = s.get("station", Vector3.ZERO)
 					if s.has("station") and absf(Vector2(st_d.x, st_d.z).length() / Gen.radius_of(s) - float(s.lane.ring)) > float(s.lane.ring_w):
 						print("FAIL seed %d %s disc: exchange not in the ring lane" % [seed, s.type]); fails += 1
@@ -191,6 +207,9 @@ func _init() -> void:
 	print("galaxies with a wormhole: %d / 200" % worm)
 	if OS.has_environment("GEN_TYPE"):
 		print("cover: ", cover_stats)
+		if not disc_arr.is_empty():
+			disc_arr.sort()
+			print("disc arrivals outside the rock ring: least %.0f m, median %.0f m" % [disc_arr[0], disc_arr[disc_arr.size() / 2]])
 		print("GEN CHECK %s: %d fails" % [OS.get_environment("GEN_TYPE"), fails])
 		quit(1 if fails > 0 else 0)
 		return

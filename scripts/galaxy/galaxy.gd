@@ -1307,6 +1307,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
+	if belts and belts.in_disc_ring(ship_system(ship), ship.global_position - sd.offset):
+		m *= BeltField.RING_CRUISE
 	return m * env
 
 
