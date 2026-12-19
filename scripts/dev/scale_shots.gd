@@ -60,6 +60,8 @@ func _run() -> void:
 			if s2.has("lane"):
 				sm = s2
 				break
+		if OS.has_environment("MAP_SYS"):
+			sm = galaxy.data.systems[int(OS.get_environment("MAP_SYS"))]
 		var Rm: float = GalaxyGen.radius_of(sm)
 		print("SCALE SHOTS lane: %s %s, cover %.0f%% of the play disc" % [str(sm.lane.kind), str(sm.lane.get("shape", "")), 100.0 * float(sm.lane.cover)] if sm.has("lane") else "SCALE SHOTS no lane")
 		galaxy.set_meta("view_sys", int(sm.id))
