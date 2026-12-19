@@ -443,6 +443,11 @@ func _bot_flies(s: Node) -> bool:
 		return false   # pirates.gd flies them
 	if arena.economy and FarmBot.wants(s, arena.economy):
 		return false   # farmers fly their own trips (farm_bot.gd)
+	# QA r14: a crew member out on a spacewalk is not "aboard", so the galaxy
+	# bot took the helm and cruised/jumped away (200 km in 60 s). While any
+	# of its crew is outside the arena's spacewalk hold flies it instead.
+	if arena.has_method("crew_outside") and arena.crew_outside(s.ship_id):
+		return false
 	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 
@@ -2570,7 +2575,18 @@ func run_galaxy_test() -> void:
 		if not galaxy.no_entry(l):
 			to = l
 			break
+	# Guard (QA r14): a stale "Fly to a jump point" note follows the ship's
+	# real distance, and clears at the gate.
+	galaxy.place(ship, here, galaxy.jump_point(here, to) + Vector3(0, 0, galaxy.JUMP_RANGE + 3000.0))
+	ship.jump_note = "Fly to a jump point (nowhere, 999.9 km)"
+	ShipSystems.refresh_jump_note(ship, arena)
+	var nj0: Array = galaxy.nearest_jump(ship.global_position, here)
+	if ship.jump_note != "Fly to a jump point (%s, %.1f km)" % [galaxy.system(nj0[0]).name, nj0[1] / 1000.0]:
+		return fail.call("jump note not live: " + ship.jump_note)
 	galaxy.place(ship, here, galaxy.jump_point(here, to) + Vector3(50, 0, 0))
+	ShipSystems.refresh_jump_note(ship, arena)
+	if ship.jump_note != "":
+		return fail.call("jump note kept at the gate: " + ship.jump_note)
 	ship.velocity = Vector3.ZERO
 	var why: String = galaxy.jump_allowed(ship)
 	if why != "":

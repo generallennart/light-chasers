@@ -3,18 +3,29 @@
 its card is about, at near-real size (a third of the screen at most), and
 bake in one or two callout rings on a dark plate.
 
-Usage: sheet_crop.py SRC_DIR DST_DIR
+Usage: sheet_crop.py SRC_DIR GUIDES_ROOT COURSE_ID
+A step with "sheet_out" (stored in its json as "out") gives its pictures
+itself: [{"to": "course/name", "box": [x0, y0, x1, y1], "ring": [x, y, r],
+"pair": [left step id, left box], "height": h, "captions": [a, b]}];
+"sheet_out": [] = the still only feeds another picture.
 SRC_DIR holds <step>.png from --sheet-shots and, for steps with a
 sheet_focus, <step>.json: {"size": [w, h], "points": [[x, y, r], ...]}.
 The first point is the crop centre; every point gets a ring. Without a json
 the whole frame is kept (scaled to 800x450)."""
 import json
 import math, os, sys
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 CROP_FRAC = 1.0 / 3.0      # crop width as a share of the frame width
 RING = (240, 228, 66)      # f0e442, the look-here yellow
 PLATE = (0, 0, 0)
+try:
+    FONT = ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-Medium.otf", 18)
+except OSError:
+    try:
+        FONT = ImageFont.truetype("DejaVuSans.ttf", 18)
+    except OSError:
+        FONT = ImageFont.load_default()
 
 
 def ring(d, p, x0, y0):
@@ -148,19 +159,100 @@ def place(pts, avoid, W, H, cw, ch):
     return x, y, w, h, int(c)
 
 
-def main(src, dst):
-    os.makedirs(dst, exist_ok=True)
+def ring_at(d, x, y, r):
+    for wd, col in ((8, PLATE), (3, RING)):
+        d.ellipse((x - r, y - r, x + r, y + r), outline=col, width=wd)
+
+
+def hud_sig(avoid, box):
+    """The HUD elements inside a picture, rounded to 16 px: when this
+    changes between rebuilds the HUD itself changed (not a pixel shift)."""
+    x0, y0, x1, y1 = box
+    out = []
+    for a in avoid:
+        if a[0] + a[2] <= x0 or a[0] >= x1 or a[1] + a[3] <= y0 or a[1] >= y1:
+            continue
+        out.append([round((a[0] - x0) / 16), round((a[1] - y0) / 16), round(a[2] / 16), round(a[3] / 16)])
+    return sorted(out)
+
+
+def check_hud(root, to, sig):
+    """tools/guides/hud/<course>_<name>.json keeps each picture's HUD; a
+    change is printed as HUD CHANGED (vision: that sheet goes back to it)."""
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hud")
+    os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, to.replace("/", "_") + ".json")
+    old = json.load(open(f)) if os.path.exists(f) else None
+    if old is not None and old != sig:
+        print("  HUD CHANGED in %s: look at it, and show vision if what it shows changed" % to)
+    json.dump(sig, open(f, "w"))
+
+
+def boxed(src, f, js, o):
+    """One picture from a stored box (the drill step's "sheet_out"): a
+    native-size crop, an optional ring, or a pair of stills side by side."""
+    im = Image.open(os.path.join(src, f)).convert("RGB")
+    x0, y0, x1, y1 = o["box"]
+    if o.get("slide"):
+        # A box round something that moves: slide (and grow up to 1.4x) so
+        # no HUD element is cut, keeping its middle third on the subject.
+        W, H = im.size
+        avoid = [a for a in js.get("avoid", []) if drawn(im, a)]
+        cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+        x0, y0, w, h, _ = place([[cx, cy, 0, w / 3, h / 3]], avoid, W, H, w, h)
+        x1, y1 = x0 + w, y0 + h
+        o = dict(o, box=[x0, y0, x1, y1])
+    crop = im.crop((x0, y0, x1, y1))
+    if "ring" in o:
+        ring_at(ImageDraw.Draw(crop), o["ring"][0] - x0, o["ring"][1] - y0, o["ring"][2])
+    if "pair" in o:
+        # [left still's step id, its box]: left half from that still.
+        lf, lb = o["pair"]
+        left = Image.open(os.path.join(src, lf + ".png")).convert("RGB").crop(tuple(lb))
+        h = int(o.get("height", left.height))
+        if left.height != h:
+            left = left.resize((round(left.width * h / left.height), h), Image.LANCZOS)
+        if crop.height != h:
+            crop = crop.resize((round(crop.width * h / crop.height), h), Image.LANCZOS)
+        cap = o.get("captions")
+        g = Image.new("RGB", (left.width + 6 + crop.width, h + (32 if cap else 0)), (14, 17, 24))
+        g.paste(left, (0, 0))
+        g.paste(crop, (left.width + 6, 0))
+        if cap:
+            d = ImageDraw.Draw(g)
+            for cx, t in ((left.width / 2, cap[0]), (left.width + 6 + crop.width / 2, cap[1])):
+                w = d.textlength(t, font=FONT)
+                d.text((cx - w / 2, h + 6), t, font=FONT, fill=(220, 228, 240))
+        crop = g
+    avoid = [a for a in js.get("avoid", []) if drawn(im, a)]
+    cut = cut_area(x0, y0, x1 - x0, y1 - y0, avoid)
+    return crop, hud_sig(avoid, (x0, y0, x1, y1)), cut
+
+
+def main(src, root, course):
     for f in sorted(os.listdir(src)):
         if not f.endswith(".png"):
             continue
+        meta = os.path.join(src, f[:-4] + ".json")
+        js = json.load(open(meta)) if os.path.exists(meta) else {}
+        if "out" in js:
+            for o in js["out"]:
+                to = o.get("to", course + "/" + f[:-4])
+                pic, sig, cut = boxed(src, f, js, o)
+                os.makedirs(os.path.join(root, os.path.dirname(to)), exist_ok=True)
+                pic.save(os.path.join(root, to + ".png"), optimize=True)
+                check_hud(root, to, sig)
+                print("sheet picture %s from %s: box %s%s" % (to, f, o["box"], "" if cut == 0 else "  CUTS HUD (%d px2): check it" % cut))
+            continue
+        to = course + "/" + f[:-4]
+        dst = os.path.join(root, course)
+        os.makedirs(dst, exist_ok=True)
         im = Image.open(os.path.join(src, f)).convert("RGB")
         W, H = im.size
-        meta = os.path.join(src, f[:-4] + ".json")
-        if not os.path.exists(meta):
+        if not js:
             im.resize((800, 450), Image.LANCZOS).save(os.path.join(dst, f), optimize=True)
             print("sheet picture (whole frame, no focus)", f)
             continue
-        js = json.load(open(meta))
         pts = js.get("points", [])
         scale = float(js.get("scale", 1.0))
         out_w = round(W * CROP_FRAC)
@@ -183,9 +275,10 @@ def main(src, dst):
         if scale != 1.0:
             crop = crop.resize((out_w, out_h), Image.LANCZOS)
         crop.save(os.path.join(dst, f), optimize=True)
-        print("sheet picture %s: crop %dx%d at %d,%d, %d ring(s)%s" % (f, cw, ch, x0, y0, min(len(pts), 2),
+        check_hud(root, to, hud_sig(avoid, (x0, y0, x0 + cw, y0 + ch)))
+        print("sheet picture %s: crop %dx%d at %d,%d, %d ring(s)%s" % (to, cw, ch, x0, y0, min(len(pts), 2),
               "" if cut == 0 else "  CUTS HUD (%d px2): check it" % cut))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3])

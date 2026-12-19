@@ -111,7 +111,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "POWER AND SUPPLY",
 			"text": "Guns, shields and thrusters run on batteries and magazines. Nothing refills by itself: the crew carries batteries from the reactor and shells from storage. Nothing here can hurt you."},
-		{"id": "drain", "sheet": 1.5, "text": "Your lasers fire from the **cockpit's** battery. Lock on to the target ({RMB}) and hold {LMB} until the battery runs out.",
+		{"id": "drain", "sheet_out": [{"box": [10, 540, 300, 660]}], "sheet": 1.5, "text": "Your lasers fire from the **cockpit's** battery. Lock on to the target ({RMB}) and hold {LMB} until the battery runs out.",
 			"enter": _cockpit_low,
 			"sheet_focus": func(): return [hud_rect("ship_bar")],
 			"check": _cockpit_empty,
@@ -126,7 +126,7 @@ func steps() -> Array:
 			"quiet": ["job_battery"],
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "take", "sheet": 1.0, "sheet_keep": ["keys"], "text": "Walk to the **reactor** and hold {USE} to take a battery.",
+		{"id": "take", "sheet_out": [{"box": [460, 140, 1100, 500]}], "sheet": 1.0, "sheet_keep": ["keys"], "text": "Walk to the **reactor** and hold {USE} to take a battery.",
 			"sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0], [_at(first_part(my_ship(), "reactor")), -1.0]],
 			"check": _carrying_battery,
 			"marker": func(): return _at(first_part(my_ship(), "reactor")), "label": "REACTOR: BATTERIES",
@@ -145,7 +145,7 @@ func steps() -> Array:
 			"marker": func(): return _at(_store_part()), "label": "STORAGE: SHELLS",
 			"hint": "Cannons and rocket launchers fire rounds from storage, not batteries. Shells are bought or made from ore.",
 			"solve": func(): await _use_at(_store_part(), _holding_shells), "limit": 50.0},
-		{"id": "load", "sheet": 1.5, "sheet_keep": ["keys"], "text": "Carry them up to the **cannon** and hold {USE} to load it.",
+		{"id": "load", "sheet_out": [{"box": [455, 240, 965, 475]}], "sheet": 1.5, "sheet_keep": ["keys"], "text": "Carry them up to the **cannon** and hold {USE} to load it.",
 			"sheet_focus": func(): return [_at(_gun())],
 			"quiet": ["econ_put@cargo"],   # QA r11: the storage's own "into the CARGO" contradicted the card
 			"check": _cannon_loaded,

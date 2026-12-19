@@ -141,7 +141,7 @@ func steps() -> Array:
 			"marker": func(): return _tile_world(_breach_tile) if not _sealed() else null, "label": "BREACH",
 			"hint": "A room without air hurts the crew in it. Seal breaches first in a fight.",
 			"solve": func(): await _hold_fix_at(_tile_part(_breach_tile), _sealed, 30.0), "limit": 60.0},
-		{"id": "ladder", "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post,
+		{"id": "ladder", "sheet_out": [{"box": [360, 150, 900, 712]}], "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post,
 			"enter": func(): beat_arm(); ladder_beat = true, "text": "The cannon is on the deck above. Walk to the ladder and press {UP} to climb.",
 			"check": func(): return _deck() >= 1,
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
@@ -151,7 +151,7 @@ func steps() -> Array:
 			"check": func(): return Input.is_physical_key_pressed(Keybinds.key("peek_deck")),
 			"hint": "Hold {PEEK_UP} for the deck above.",
 			"solve": func(): key(Keybinds.key("peek_deck"), true); await wait(1.5); key(Keybinds.key("peek_deck"), false)},
-		{"id": "man", "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm, "text": "Stand at the cannon and press {MAN} to man it.",
+		{"id": "man", "sheet_out": [{"box": [430, 250, 870, 705]}], "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm, "text": "Stand at the cannon and press {MAN} to man it.",
 			"check": func(): return seated("gun1"),
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
 			"solve": func():

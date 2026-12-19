@@ -42,6 +42,13 @@ jobs:
           timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=0 --tutorial-stop=2 | tee /tmp/t0.log; grep -q "AUTOPLAY PASS" /tmp/t0.log
           timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=0 --tutorial-autoplay --tutorial-act=2 --tutorial-stop=5 | tee /tmp/t2.log; grep -q "AUTOPLAY PASS" /tmp/t2.log
 
+      - name: TRAINING quick check, Flying and Gunnery drills (xvfb; all drills run nightly in drills-nightly.yml)
+        run: |
+          for n in 1 10; do
+            timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay | tee /tmp/d$n.log
+            grep -q "AUTOPLAY PASS" /tmp/d$n.log
+          done
+
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 
@@ -73,6 +80,9 @@ jobs:
 
       - name: EVA guard test (bots never fly a ship away while its own crew is outside)
         run: timeout 200 godot --headless --path . -- --offline --bots=1 --scenario=1 --eva-guard-test
+
+      - name: EVA guard test, galaxy (QA r14 - the galaxy bot never cruises or jumps away from a spacewalk)
+        run: timeout 300 godot --headless --path . -- --offline --galaxy --seed=21 --bots=1 --eva-guard-test
 
       - name: Settings test (Settings page, Esc menu, loading cover never traps the player)
         run: timeout 150 godot --headless --path . -- --settings-test

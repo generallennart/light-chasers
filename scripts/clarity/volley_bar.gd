@@ -95,7 +95,15 @@ func _draw() -> void:
 			if sl.y > 0 and sl.x <= 0:
 				dry[g] = "NO BATTERY" if Supply.kind(ship.types[g]) == "energy" else ("NO MISSILES" if Supply.ammo_kind(ship.types[g]) == "rocket" else "NO SHELLS")
 	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi))
-	var ready := full >= 1.0 and not can_fire.is_empty()
+	# The locked target beyond every gun's reach: nothing here is "ready to
+	# fire" (QA r14: "VOLLEY READY - CLICK TO FIRE" at 996 m). Distance from
+	# the one range source, reach = the longest gun that can fire.
+	var reach := 0.0
+	for gi in can_fire:
+		reach = maxf(reach, Defs.part_reach(ship.types[gi]))
+	var t_dist: float = Clarity.range_to(t.global_position) if (t != null and t.alive) else 0.0
+	var far: bool = t != null and t.alive and reach > 0.0 and t_dist > reach
+	var ready := full >= 1.0 and not can_fire.is_empty() and not far
 	if ready and not _was_ready:
 		_pulse_t = 0.0
 	_was_ready = ready
@@ -182,7 +190,9 @@ func _draw() -> void:
 			head = w0 + (": fetch a battery at the %s" % SupplyBars.source_name(ship) if w0 == "NO BATTERY" else ": carry %s from a storage room" % w0.trim_prefix("NO ").to_lower())
 		else:
 			head = "NOTHING LOADED AT THIS SEAT"
-	if not why.is_empty():
+	elif far:
+		head = "OUT OF RANGE: %d m, reach %d m" % [roundi(t_dist), roundi(reach)]
+	if not why.is_empty() and not far:
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		head += "    HOLDING FIRE"

@@ -585,7 +585,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif size_why == "":
-			whites.append([space, "jump %d km away" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])
+			whites.append([space, "jump clear of the fight (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # vision r14: says what the key is for
 		else:
 			greys.append([space, "no jump: " + _no_jump_words(size_why)])
 	else:
@@ -601,7 +601,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif _jump_why == "":
 			# At a gate the normal jump is the only SPACE line (vision: never
 			# two equal-looking choices); it names where it goes.
-			var nj: Array = arena.galaxy.nearest_jump(ship.global_position)
+			var nj: Array = arena.galaxy.nearest_jump(ship.global_position, arena.galaxy.ship_system(ship))
 			var dest: String = arena.galaxy.system(nj[0]).name if nj[0] >= 0 else "the next system"
 			if nj[0] >= 0 and arena.galaxy.no_entry(nj[0]):
 				# Works, but kills you: the key's own words say so, in the danger
