@@ -5077,6 +5077,18 @@ func _run_crew_test() -> void:
 		fails.append("Core goals: your own carry reads CARRY ... with the mark on YOUR OUTPOST, never ESCORT (carried by your own ship)")
 	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
 		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
+	# Guard (HUD thread, QA r16).
+	var pcs16 = load("res://scripts/combat/player_controller.gd")
+	if pcs16.spawn_line(false, "Pilot", "Shuttle Dart") != "YOU ARE: PILOT of Shuttle Dart" or not pcs16.spawn_line(true, "Pilot", "X").begins_with("BACK IN THE FIGHT") \
+			or not pc15.contains("_show_notice(spawn_line(_was_dead,"):
+		fails.append("spawn line: a first seat says YOU ARE: ..., BACK IN THE FIGHT only after a death")
+	var vbs16 = load("res://scripts/clarity/volley_bar.gd")
+	var w16: String = vbs16.wrap_items(ThemeDB.fallback_font, "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST", 330.0, 13)
+	if not w16.contains("\n") or w16.contains("POWER\n") or not w16.contains("POWER CORE LOST"):
+		fails.append("LAST VOLLEY: a wrapped line must break between items, never inside a name")
+	var eh16: String = FileAccess.get_file_as_string("res://scripts/economy/econ_hud.gd")
+	if eh16.contains("label, DIM, 13)") or not eh16.contains("PRINT_SIZE + 10.0"):
+		fails.append("print line: on a plate at the weight of the other own-side lines, not small grey text")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
