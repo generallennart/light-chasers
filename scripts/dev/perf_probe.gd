@@ -750,6 +750,9 @@ func _lanetest() -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_lane_%s%d.png" % [spot[0], lv])
 			_say(_fmt("LANE %s %s" % [spot[0], Quality.NAMES[lv]], await _measure(win)))
+		if OS.get_environment("LANE_STOP") == spot[0]:
+			# Stay at this spot (paused world) for the baseline + --perf-ablate.
+			return
 	get_tree().paused = false
 	# Cruise along the lane (starts at the cloud's back edge, nose along it).
 	for lv in ([Quality.LOW] if OS.has_environment("LANE_LOW_ONLY") else [Quality.LOW, Quality.HIGH]):

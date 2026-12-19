@@ -558,6 +558,17 @@ func string_boost(ship: Node) -> float:
 	return 1.0
 
 
+## Inside a Wolf-Rayet dust shell, where the stellar wind shoves outward
+## (system-local position)? Host physics and the HUD's drift cue (clarity) share it.
+static func in_shell_wind(s: Dictionary, local: Vector3) -> bool:
+	if s.get("lane", {}).get("shape", "") != "shell" or not ("wind" in ST.T.get(str(s.type), {}).get("effects", [])):
+		return false
+	for f in s.features:
+		if f.get("shell", false) and CloudShape.inside(f, local - (f.pos as Vector3)):
+			return true
+	return false
+
+
 ## Thrust multiplier from the environment (cold, dust, slow time).
 func thrust_mult(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
@@ -700,16 +711,13 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		ship.velocity += local.normalized() * WIND_ACCEL * clampf((14000.0 - d) / 10000.0, 0.15, 1.0) * delta
 		# Wolf-Rayet shell (vision: its own felt effect): inside the wind-blown
 		# dust shell the wind is caught in the dust and shoves you outward.
-		if s.get("lane", {}).get("shape", "") == "shell":
-			for f in s.features:
-				if f.get("shell", false) and CloudShape.inside(f, local - (f.pos as Vector3)):
-					# A share of the ship's own thrust (vision: never a locked door):
-					# every hull still flies in at about half speed; a hull with no
-					# thrust (wreck, Core carrier adrift) drifts slowly out to the
-					# shell's outer edge and stops there.
-					var acc_w: float = float(ship.get("fwd_accel")) * SHELL_WIND_SHARE if ship.get("fwd_accel") != null else 0.0
-					ship.velocity += Vector3(local.x, 0.0, local.z).normalized() * maxf(acc_w, SHELL_WIND_DRIFT) * delta
-					break
+		if in_shell_wind(s, local):
+			# A share of the ship's own thrust (vision: never a locked door):
+			# every hull still flies in at about half speed; a hull with no
+			# thrust (wreck, Core carrier adrift) drifts slowly out to the
+			# shell's outer edge and stops there.
+			var acc_w: float = float(ship.get("fwd_accel")) * SHELL_WIND_SHARE if ship.get("fwd_accel") != null else 0.0
+			ship.velocity += Vector3(local.x, 0.0, local.z).normalized() * maxf(acc_w, SHELL_WIND_DRIFT) * delta
 	# Gravity (G: every star, world and moon pulls). Parked spares at a base
 	# are anchored and do not drift.
 	if not _anchored(ship):
