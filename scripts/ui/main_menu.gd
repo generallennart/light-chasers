@@ -975,6 +975,10 @@ func _handle_command_line() -> void:
 			Net.settings.bots = clampi(int(a.trim_prefix("--bots=")), 0, Net.BOT_MODES.size() - 1)
 			_bots.selected = Net.settings.bots
 	_refresh_fleet()
+	# Dev: the builder cold run walks through the menu itself; the launch
+	# flags (--builder ...) must not send it back.
+	if Net.settings.get("coldrun_menu", false):
+		return
 	for a in args:
 		if a == "--builder" or a.begins_with("--builder="):
 			get_tree().change_scene_to_file.call_deferred(BUILDER)
