@@ -287,6 +287,12 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					# Never in a prominence's reach or the star's glare (vision): from the nearest orbit out.
 					var r0 := maxf(4000.0, inner_orbit(s))
 					s["station"] = _free_point(s, srng, r0, maxf(12000.0 * _k(s), r0 + 8000.0), 800.0, 1.0)
+				if SHELL_TYPES.has(s.type) and Vector2(s.station.x, s.station.z).length() > radius_of(s) * 0.3:
+					# Shell types: the exchange sits inside the shell (vision: what
+					# players want lies on both sides of it).
+					var r1 := maxf(4000.0, inner_orbit(s))
+					s["station"] = _free_point(s, srng, r1, maxf(r1 + 8000.0, radius_of(s) * 0.25), 800.0, 1.0)
+					s.erase("station_planet")
 				if s.has("tangle"):
 					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
@@ -1148,7 +1154,7 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula"]
 ## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
@@ -1193,6 +1199,9 @@ static func _dominant_region(s: Dictionary, unturn: Basis, reach: float, seed :=
 		return
 	if FILL_TYPES.has(s.type):
 		_fill_type_region(s, gates, hubs, reach, rng)
+		return
+	if SHELL_TYPES.has(s.type):
+		_shell_type_region(s, gates, hubs, reach, rng)
 		return
 	var gclear := 4000.0
 	var mg := 1.0
@@ -1520,6 +1529,357 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 ## (or dropped) so it keeps clear of the tunnels: straight from every gate to
 ## the middle, gate to exchange and exchange to the middle, so every straight
 ## cruise line the map promises stays open and the tunnels read as the gaps.
+## Shell types: the star's shed shell as a band of standing clouds round the
+## core (exchange inside, gates outside), crossed only through a few gaps set
+## away from the gates' own bearings (vision: a shell matters only if what
+## players want lies on both sides; the gaps make going in a choice of route).
+const SHELL_TYPES := {"planetary_nebula": "nebula_emission"}
+const SHELL_MAX := 11        # volumes (vision's fill cap)
+const SHELL_PLUGS := 2       # of them kept for closing leaks in the wall
+const SHELL_GAP := 0.06      # gap half-width, system radii
+const SHELL_GAP_OFF := 0.6   # gaps at least this far (radians) from any gate's bearing
+const SHELL_COVER_MIN := 0.42   # gen check fails under 0.40 (vision: 40-60% where play happens)
+const SHELL_TRIES := 8
+
+static func _shell_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
+	var feats0: Array = s.features.duplicate()
+	var best_score := -1.0
+	var best_state: Array = []
+	for t in SHELL_TRIES:
+		s.features = feats0.duplicate()
+		_shell_try(s, gates, hubs, reach, rng)
+		var sc := shell_score(s)
+		if OS.has_environment("FILL_DEBUG"):
+			print("SHELLTRY %s try %d score %.2f cover %.2f clouds %d band %s gaps %s seed %d" % [s.name, t, sc, float(s.lane.cover), int(s.lane.clouds), str(s.lane.band), str(s.lane.gaps.map(func(a): return int(rad_to_deg(a)))), s.get("seed", -1)])
+		if sc > best_score:
+			best_score = sc
+			best_state = [s.features, s.lane, s.get("fill_tunnels", []), s.get("fill_hub", Vector3.ZERO)]
+		if sc >= 1.0:
+			break
+	s.features = best_state[0]
+	s["lane"] = best_state[1]
+	s["fill_tunnels"] = best_state[2]
+	s["fill_hub"] = best_state[3]
+
+
+## 1.0 or more when the shell does its job: every gate reaches the inside
+## (exchange) by a clear way, that way is a real detour (>= 1.2x the line
+## through cloud) for at least one gate, and the band covers enough.
+static func shell_score(s: Dictionary) -> float:
+	var R := radius_of(s)
+	var lo := star_reach(s) / R
+	var hub: Vector3 = s.get("fill_hub", Vector3.ZERO)
+	var best := 0.0
+	for to in s.jumps:
+		var gp: Vector3 = s.jumps[to]
+		var a: Vector3 = gp - gp.normalized() * ARRIVE_IN
+		var w := route_len(s, a, hub, true, lo, 0.012 * R)
+		if w == INF:
+			return 0.0
+		var wo := route_len(s, a, hub, false, lo, 0.012 * R)
+		if wo > 0.0:
+			best = maxf(best, w / wo)
+	var cov: float = float(s.lane.cover)
+	if shell_leak(s) != Vector3.INF:
+		return minf(0.5, minf(best / 1.2, cov / SHELL_COVER_MIN))   # the wall leaks off the gaps
+	return minf(best / 1.2, cov / SHELL_COVER_MIN)
+
+
+## Shell wall thickness: along every bearing outside the gaps, the share of
+## the band (lo..hi) that is inside cloud. Returns [lowest share, bearing deg].
+## A wall thinner than this lets a pilot slip through in a breath (vision:
+## the map must show exactly the real gaps, and a thin wall is a gap).
+static func shell_thickness(s: Dictionary) -> Array:
+	var R := radius_of(s)
+	var lo: float = float(s.lane.band[0]) * R
+	var hi: float = float(s.lane.band[1]) * R
+	var lane: Array = s.features.filter(func(f): return CloudShape.is_cloud(f) and str(f.get("region", "")) == "lane")
+	var worst := 1.0
+	var worst_d := 0
+	for d in range(0, 360, 3):
+		var a := deg_to_rad(float(d))
+		var in_gap := false
+		for ga in s.lane.gaps:
+			if absf(wrapf(a - float(ga), -PI, PI)) * (lo + hi) * 0.5 < R * (SHELL_GAP + 0.03):
+				in_gap = true
+		if in_gap:
+			continue
+		var n := 0
+		var hit := 0
+		var rr := lo
+		while rr <= hi:
+			var p := Vector3(cos(a), 0.0, sin(a)) * rr
+			n += 1
+			for f in lane:
+				if Vector2(p.x - f.pos.x, p.z - f.pos.z).length() > float(f.radius):
+					continue
+				var q := p
+				q.y = (f.pos as Vector3).y
+				if CloudShape.inside(f, q - (f.pos as Vector3)):
+					hit += 1
+					break
+			rr += R * 0.01
+		var sh := float(hit) / maxf(n, 1)
+		if sh < worst:
+			worst = sh
+			worst_d = d
+	return [worst, worst_d]
+
+
+## A way through the wall that is not one of the laid gaps: flood the plane
+## at SHELL_LEAK_N cells (the map draws the same cells) with cloud and the
+## gap corridors shut; returns the leak's cell nearest the band's middle, or
+## Vector3.INF when the wall holds.
+const SHELL_LEAK_N := 160
+static func shell_leak(s: Dictionary) -> Vector3:
+	var R := radius_of(s)
+	var N := SHELL_LEAK_N
+	var cell := 2.0 * R / float(N)
+	var lo: float = float(s.lane.band[0]) * R
+	var hi: float = float(s.lane.band[1]) * R
+	var mid := (lo + hi) * 0.5
+	var lane: Array = s.features.filter(func(f): return CloudShape.is_cloud(f) and str(f.get("region", "")) == "lane")
+	var free := PackedByteArray()
+	free.resize(N * N)
+	for iz in N:
+		for ix in N:
+			var p := Vector3((float(ix) + 0.5) * cell - R, 0.0, (float(iz) + 0.5) * cell - R)
+			var rho := Vector2(p.x, p.z).length()
+			var fr := 1 if rho < R else 0
+			if fr == 1 and rho > lo * 0.9 and rho < hi * 1.1:
+				for ga in s.lane.gaps:
+					var u := Vector3(cos(float(ga)), 0.0, sin(float(ga)))
+					if p.dot(u) > 0.0 and absf(p.dot(Vector3(-u.z, 0.0, u.x))) < R * (SHELL_GAP + 0.02):
+						fr = 0
+			free[iz * N + ix] = fr
+	# Clouds stamp their cells (cloud by cloud, lobes fetched once: the same
+	# test as CloudShape.inside at the cloud's own height).
+	for f in lane:
+		var fp: Vector3 = f.pos
+		var fr2: float = float(f.radius)
+		var lbs: Array = CloudShape.lobes(f)
+		var x0 := clampi(int((fp.x - fr2 + R) / cell), 0, N - 1)
+		var x1 := clampi(int((fp.x + fr2 + R) / cell), 0, N - 1)
+		var z0 := clampi(int((fp.z - fr2 + R) / cell), 0, N - 1)
+		var z1 := clampi(int((fp.z + fr2 + R) / cell), 0, N - 1)
+		for iz in range(z0, z1 + 1):
+			for ix in range(x0, x1 + 1):
+				var i := iz * N + ix
+				if free[i] == 0:
+					continue
+				var rel := Vector3((float(ix) + 0.5) * cell - R - fp.x, 0.0, (float(iz) + 0.5) * cell - R - fp.z)
+				if rel.length() > fr2:
+					continue
+				for l in lbs:
+					if ((l.inv as Basis) * (rel - (l.c as Vector3))).length() < CloudShape.SOFT:
+						free[i] = 0
+						break
+	# BFS from every free cell outside the band.
+	var prev := PackedInt32Array()
+	prev.resize(N * N)
+	prev.fill(-2)
+	var queue := PackedInt32Array()
+	for i in N * N:
+		if free[i] == 1:
+			var px := (float(i % N) + 0.5) * cell - R
+			var pz := (float(i / N) + 0.5) * cell - R
+			if sqrt(px * px + pz * pz) > hi * 1.02:
+				prev[i] = -1
+				queue.append(i)
+	var head := 0
+	while head < queue.size():
+		var c := queue[head]
+		head += 1
+		var cx := c % N
+		var cz := c / N
+		var px := (float(cx) + 0.5) * cell - R
+		var pz := (float(cz) + 0.5) * cell - R
+		if sqrt(px * px + pz * pz) < lo * 0.98:
+			# Walk back to the cell nearest the band's middle.
+			var best := Vector3.INF
+			var bd := INF
+			var k := c
+			while k >= 0:
+				var qx := (float(k % N) + 0.5) * cell - R
+				var qz := (float(k / N) + 0.5) * cell - R
+				var dd := absf(sqrt(qx * qx + qz * qz) - mid)
+				if dd < bd:
+					bd = dd
+					best = Vector3(qx, 0.0, qz)
+				k = prev[k]
+			return best
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = cx + d.x
+			var nz: int = cz + d.y
+			if nx < 0 or nz < 0 or nx >= N or nz >= N:
+				continue
+			var j := nz * N + nx
+			if free[j] == 1 and prev[j] == -2:
+				prev[j] = c
+				queue.append(j)
+	return Vector3.INF
+
+
+## One shell segment: an "arc" form turned so its chain runs along the
+## shell's tangent at its bearing (CloudShape yaw: local x -> tangent).
+static func _shell_cloud(kind: String, r: float, q: Vector3, ls: int) -> Dictionary:
+	var a := atan2(q.z, q.x)
+	return {"kind": kind, "radius": r, "pos": q, "region": "lane", "shape": "fill", "lobe_seed": ls, "shell": true, "form": "arc", "yaw": -(a + PI * 0.5)}
+
+
+static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
+	var R := radius_of(s)
+	var kind: String = SHELL_TYPES[s.type]
+	var st: Vector3 = s.get("station", Vector3.ZERO)
+	var st_r := Vector2(st.x, st.z).length()
+	var gate_r := INF
+	for g in gates:
+		gate_r = minf(gate_r, Vector2(g.x, g.z).length())
+	var lo_b := maxf(maxf(reach * 1.15 + 3000.0, st_r + 2500.0 + R * 0.04), R * rng.randf_range(0.32, 0.38))
+	var hi_b := gate_r - (ARRIVE_IN + ARRIVE_CLEAR + 400.0) - R * 0.04
+	var W := R * SHELL_GAP
+	# Gaps: 2 (3 with 3+ gates), each well off every gate's bearing.
+	var n_gap := 2 if gates.size() <= 2 else 3
+	var gaps: Array = []
+	for tries in 200:
+		if gaps.size() >= n_gap:
+			break
+		var a := rng.randf_range(0.0, TAU)
+		var ok := true
+		for g in gates:
+			if absf(wrapf(a - atan2(g.z, g.x), -PI, PI)) < SHELL_GAP_OFF:
+				ok = false
+		for b in gaps:
+			if absf(wrapf(a - b, -PI, PI)) < TAU / float(n_gap) * 0.6:
+				ok = false
+		if ok:
+			gaps.append(a)
+	var segs: Array = []
+	for a in gaps:
+		var u := Vector3(cos(a), 0.0, sin(a))
+		segs.append([u * (lo_b - R * 0.08), u * (hi_b + R * 0.08)])
+	var hub: Vector3 = st if s.has("station") else Vector3(cos(gaps[0]), 0, sin(gaps[0])) * lo_b * 0.7
+	s["fill_tunnels"] = segs.map(func(sg): return [sg[0], sg[1]])
+	s["fill_hub"] = hub
+	# Greedy cover of the band, clouds fitted by their drawn lobes clear of
+	# the gaps, of hubs/gates as whole discs, and inside the band's edges.
+	var mid := (lo_b + hi_b) * 0.5
+	var half := (hi_b - lo_b) * 0.5
+	var G := 40
+	var cell := R * 2.0 / float(G)
+	var want := PackedByteArray()
+	want.resize(G * G)
+	for iz in G:
+		for ix in G:
+			var px := (float(ix) + 0.5) * cell - R
+			var pz := (float(iz) + 0.5) * cell - R
+			var rho0 := sqrt(px * px + pz * pz)
+			want[iz * G + ix] = 1 if (rho0 > lo_b and rho0 < hi_b) else 0
+	var cands: Array = []
+	for k in 600:
+		var a := rng.randf_range(0.0, TAU)
+		var rho := mid + rng.randf_range(-0.6, 0.6) * half
+		var q := Vector3(cos(a) * rho, 0.0, sin(a) * rho)
+		var room := INF
+		for sg in segs:
+			room = minf(room, _seg_dist(sg[0], sg[1], q) - W)
+		var room_o := INF
+		for h in hubs:
+			room_o = minf(room_o, Vector2(q.x - h.x, q.z - h.z).length() - 2500.0)
+		for g in gates:
+			room_o = minf(room_o, Vector2(q.x - g.x, q.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+		room_o = minf(room_o, minf(rho - (reach * 1.15 + 3000.0), R - rho))
+		var r := minf(half * rng.randf_range(1.15, 1.45), minf(room / 0.45, room_o / 0.9))
+		var ls := hash([rng.seed, "shell", k]) % 1000000007
+		var okc := false
+		while r >= R * 0.06:
+			if room >= r * 0.9 or _fill_clear_of(_shell_cloud(kind, r, q, ls), segs, W):
+				okc = true
+				break
+			r *= 0.88
+		if okc:
+			cands.append([q, r, ls])
+	var lane: Array = []
+	for n in SHELL_MAX - SHELL_PLUGS:
+		var best_g := 0
+		var best_c: Array = []
+		for c in cands:
+			var q: Vector3 = c[0]
+			var rr: float = float(c[1]) * 0.8
+			var gain := 0
+			var x0 := clampi(int((q.x - rr + R) / cell), 0, G - 1)
+			var x1 := clampi(int((q.x + rr + R) / cell), 0, G - 1)
+			var z0 := clampi(int((q.z - rr + R) / cell), 0, G - 1)
+			var z1 := clampi(int((q.z + rr + R) / cell), 0, G - 1)
+			for iz in range(z0, z1 + 1):
+				var dz := (float(iz) + 0.5) * cell - R - q.z
+				for ix in range(x0, x1 + 1):
+					var dx := (float(ix) + 0.5) * cell - R - q.x
+					if dx * dx + dz * dz < rr * rr:
+						gain += want[iz * G + ix]
+			if gain > best_g:
+				best_g = gain
+				best_c = c
+		if best_g < 4:
+			break
+		var q2: Vector3 = best_c[0]
+		var rr2: float = float(best_c[1]) * 0.8
+		for iz in G:
+			for ix in G:
+				var dx := (float(ix) + 0.5) * cell - R - q2.x
+				var dz := (float(iz) + 0.5) * cell - R - q2.z
+				if dx * dx + dz * dz < rr2 * rr2:
+					want[iz * G + ix] = 0
+		q2.y = rng.randf_range(-0.05, 0.05) * float(best_c[1])
+		lane.append(_shell_cloud(kind, best_c[1], q2, best_c[2]))
+	var keep: Array = []
+	for f in s.features:
+		var swallowed := false
+		if CloudShape.is_cloud(f) and f.has("pos") and str(f.kind) != "ion_storm":
+			# The shell owns its band (vision: a stray cloud beside a gap
+			# would plug or widen a way in): any other static cloud reaching
+			# into the band goes.
+			var frho := Vector2(f.pos.x, f.pos.z).length()
+			if not f.has("orbit") and not f.has("motion") and frho + float(f.radius) > lo_b and frho - float(f.radius) < hi_b:
+				swallowed = true
+			for c in lane:
+				if (f.pos as Vector3).distance_to(c.pos) < float(c.radius):
+					swallowed = true
+					break
+		if not swallowed:
+			keep.append(f)
+	s.features = keep
+	s.features.append_array(lane)
+	s["lane"] = {"kind": kind, "shape": "shell", "band": [lo_b / R, hi_b / R], "gaps": gaps}
+	# Close leaks: a way through the wall that is not a laid gap gets a plug.
+	var pl := 0
+	while lane.size() < SHELL_MAX:
+		var lk := shell_leak(s)
+		if lk == Vector3.INF:
+			break
+		var room := INF
+		for sg in segs:
+			room = minf(room, _seg_dist(sg[0], sg[1], lk) - W)
+		var room_o := INF
+		for h in hubs:
+			room_o = minf(room_o, Vector2(lk.x - h.x, lk.z - h.z).length() - 2500.0)
+		for g in gates:
+			room_o = minf(room_o, Vector2(lk.x - g.x, lk.z - g.z).length() - (ARRIVE_IN + ARRIVE_CLEAR + 400.0))
+		var r := minf(half * 0.8, minf(room / 0.45, room_o / 0.9))
+		var ls := hash([rng.seed, "shellplug", pl]) % 1000000007
+		while r >= R * 0.04:
+			if room >= r * 0.9 or _fill_clear_of(_shell_cloud(kind, r, lk, ls), segs, W):
+				break
+			r *= 0.88
+		if r < R * 0.04:
+			break
+		var plug := _shell_cloud(kind, r, lk, ls)
+		lane.append(plug)
+		s.features.append(plug)
+		pl += 1
+	s["lane"] = {"kind": kind, "shape": "shell", "cloud_r": half, "cover": region_coverage(s), "clouds": lane.size(), "band": [snappedf(lo_b / R, 0.01), snappedf(hi_b / R, 0.01)], "gaps": gaps}
+
+
 static func _fill_type_region(s: Dictionary, gates: Array, hubs: Array, reach: float, rng: RandomNumberGenerator) -> void:
 	# Re-roll a layout that misses the rule (vision: mended by the generator,
 	# never waved through); keep the best if every try misses.

@@ -91,7 +91,7 @@ static func _lobes0(f: Dictionary) -> Array:
 	# Vision (space-big r4): a nebula's union read as one egg. Each cloud
 	# kind gets its own irregular form (art's four): clumped dust, torn
 	# glowing nebulae, sheet-like dark nebulae, streaked ion clouds/storms.
-	var form: String = FORMS.get(str(f.kind), "")
+	var form: String = str(f.get("form", FORMS.get(str(f.kind), "")))
 	if form != "":
 		out = _yawed(f, _form_lobes(rng, r, form))
 		_cache[key] = out
@@ -182,6 +182,18 @@ static func _form_lobes(rng: RandomNumberGenerator, r: float, form: String) -> A
 			for k in rng.randi_range(2, 3):
 				var sz := rng.randf_range(0.26, 0.36)
 				out.append(_lobe(rng, _away_from_notch(rng, notch, notch_w, 0.5, 0.8) * r, Vector3(sz * 1.3, sz * 0.6, sz) * r, PI, false))
+		"arc":
+			# A shed-shell segment (planetary nebula wall): a closed chain of
+			# thick lobes along local x (the shell's tangent, set by yaw), no
+			# bay, so neighbouring segments seal against each other.
+			var nk := 7
+			for k in nk:
+				var x := lerpf(-0.62, 0.62, float(k) / float(nk - 1)) + rng.randf_range(-0.04, 0.04)
+				var c := Vector3(x, rng.randf_range(-0.05, 0.05), rng.randf_range(-0.08, 0.08) + 0.12 * x * x)
+				out.append(_oriented(c * r, Vector3(1, 0, 0).rotated(Vector3.UP, rng.randf_range(-0.2, 0.2)), Vector3(rng.randf_range(0.3, 0.36), rng.randf_range(0.4, 0.46), rng.randf_range(0.56, 0.64)) * r, rng.randf_range(-0.2, 0.2)))
+			for k in 3:
+				var sz := rng.randf_range(0.2, 0.28)
+				out.append(_lobe(rng, Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.2, 0.2), rng.randf_range(-0.4, 0.4)) * r, Vector3(sz * 1.3, sz * 0.8, sz) * r, PI, false))
 		"streaked":
 			# Long thick streaks along one grain, offset across it, of uneven length.
 			var across := grain.cross(Vector3.UP).normalized()

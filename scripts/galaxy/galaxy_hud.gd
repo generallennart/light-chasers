@@ -1004,6 +1004,35 @@ func _cloud_mask(sys: Dictionary) -> Array:
 	return _cloud_masks[key]
 
 
+## The centre of the drawn map cell of `kind` nearest `near` (system-local),
+## so a map label sits on its region, never in a hole or a shell's core.
+var _anchor_cache := {}
+func _region_anchor(sys: Dictionary, kind: String, near: Vector3) -> Vector3:
+	var ck := "%d:%s:%d:%d" % [int(sys.id), kind, roundi(near.x), roundi(near.z)]
+	if _anchor_cache.has(ck):
+		return _anchor_cache[ck]
+	var mk: Array = _cloud_mask(sys)
+	var k: int = (mk[1] as Array).find(kind)
+	if k < 0:
+		return near
+	var m: PackedInt32Array = mk[0]
+	var G := CLOUD_MAP_GRID
+	var R := Gen.radius_of(sys)
+	var best := near
+	var bd := INF
+	for iz in G:
+		for ix in G:
+			if m[iz * G + ix] != k:
+				continue
+			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
+			var d := Vector2(p.x - near.x, p.z - near.z).length_squared()
+			if d < bd:
+				bd = d
+				best = p
+	_anchor_cache[ck] = best
+	return best
+
+
 func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 	var mk: Array = _cloud_mask(sys)
 	var m: PackedInt32Array = mk[0]
@@ -1119,8 +1148,13 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 					if _static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
 						big = g2
 				seen[nm] = true
-				var word: String = "SOOT CLOUD" if str(f.kind) == "dust" and str(sys.type) == "carbon_star" else nm.to_upper()
-				_ml(to_map.call(big.pos), 6, word, 12, Color(0.85, 0.87, 0.98, 0.9))
+				# The world's word for it (one name, vision), on the region itself:
+				# the drawn cell of this kind nearest its biggest piece (a shell's
+				# centre is empty space).
+				var word: String = PhenomenaArt.region_name(str(f.kind), str(sys.type))
+				if word == "":
+					word = nm.to_upper()
+				_ml(to_map.call(_region_anchor(sys, str(f.kind), big.pos)), 6, word, 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
 		if not known and str(f.kind) != "companion":
 			continue   # small or unusual things wait for a visit (a companion star is seen from afar)

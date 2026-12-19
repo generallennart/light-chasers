@@ -114,6 +114,13 @@ func _init() -> void:
 				cover_stats[s.type if s.homes.is_empty() else "home"] = cv
 				if not s.has("lane"):
 					print("FAIL seed %d %s no dominant region" % [seed, s.type]); fails += 1
+				elif str(s.lane.get("shape", "")) == "shell":
+					var sc: float = Gen.shell_score(s)
+					if sc < 0.95:
+						print("FAIL seed %d %s shell: score %.2f (gate to inside through a gap, detour >= 1.2x, cover)" % [seed, s.type, sc]); fails += 1
+					var st_sh: Vector3 = s.get("station", Vector3.ZERO)
+					if s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
+						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
 				elif str(s.lane.get("shape", "")) == "fill":
 					var why := fill_why(s)
 					if why != "":
@@ -170,6 +177,24 @@ func _init() -> void:
 	print("features: ", feats)
 	print("home types: ", homes)
 	print("galaxies with a wormhole: %d / 200" % worm)
+	# avoid_cool guard (integration): the next match never marks the last
+	# match's standout again, and still has one.
+	var avoid_bad := 0
+	for seed in 30:
+		var st0 := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
+		var g1 := Gen.generate(seed, st0, 6)
+		if g1.get("cool", []).is_empty():
+			continue
+		var c1: String = str(g1.systems[g1.cool[0]].cool)
+		var st1 := st0.duplicate()
+		st1["avoid_cool"] = c1
+		var g2 := Gen.generate(seed, st1, 6)
+		for s2 in g2.systems:
+			if str(s2.get("cool", "")) == c1:
+				print("FAIL seed %d avoid_cool: '%s' marked again" % [seed, c1]); fails += 1; avoid_bad += 1
+		if g2.systems.size() >= 3 and g2.get("cool", []).is_empty():
+			print("FAIL seed %d avoid_cool: no standout left after avoiding '%s'" % [seed, c1]); fails += 1; avoid_bad += 1
+	print("avoid_cool guard: %d faults in 30 seeds" % avoid_bad)
 	# Tangled space: 300 galaxies with one forced in. Hollows apart, throats
 	# inside their hollow and off the vines, every hollow reaches every gate,
 	# the heart has exactly one (seed) way in, rocks inside hollows.
