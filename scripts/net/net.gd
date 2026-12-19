@@ -34,6 +34,11 @@ signal settings_changed(note: String)
 ## Clients: true once the host's settings arrived (the arena waits for them
 ## to know whether to build a galaxy match or a test fight).
 var settings_received := false
+## Skirmish on a network (vision 2026-12-19): the ship this player picked
+## before joining (the host's settings replace settings.my_ship on join), and
+## whether they bring it as a ship of their own ("Bring my own ship").
+var my_pick := ""
+var bring_own := false
 
 var _listener := PacketPeerUDP.new()
 var _announcer: PacketPeerUDP

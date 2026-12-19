@@ -14,6 +14,15 @@ class_name DesignLib
 ## can build with R (repair), and does not count toward the ship's health.
 
 const SAVE_DIR := "user://designs"
+
+
+## Where saved designs live: SAVE_DIR, or --designs-dir=PATH (dev: two game
+## instances on one machine with their own saved ships, LAN guard tests).
+static func save_dir() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--designs-dir="):
+			return a.trim_prefix("--designs-dir=")
+	return SAVE_DIR
 const CODE_PREFIX := "LC1:"
 ## Metres per grid cell (Unit.CELL).
 const CELL_M := Unit.CELL
@@ -140,7 +149,7 @@ static func is_preset(design_name: String) -> bool:
 
 static func has(design_name: String) -> bool:
 	_load_saved()
-	return _saved.has(design_name) or Designs.ALL.has(design_name)
+	return _saved.has(design_name) or Designs.ALL.has(design_name) or _remote.has(design_name)
 
 
 ## The design as cells, ready to spawn. Saved designs win over presets of the
@@ -149,6 +158,8 @@ static func get_design(design_name: String) -> Dictionary:
 	_load_saved()
 	if _saved.has(design_name):
 		return normalize(_saved[design_name])
+	if _remote.has(design_name):
+		return normalize(_remote[design_name])
 	if Designs.ALL.has(design_name):
 		return normalize(Designs.ALL[design_name])
 	return normalize(Designs.ALL[Designs.ORDER[0]])
@@ -1252,23 +1263,23 @@ static func _load_saved() -> void:
 	_loaded = true
 	_saved.clear()
 	_names = []
-	var dir := DirAccess.open(SAVE_DIR)
+	var dir := DirAccess.open(save_dir())
 	if dir == null:
 		return
 	for f in dir.get_files():
 		if f.ends_with(".json"):
-			var txt := FileAccess.get_file_as_string(SAVE_DIR + "/" + f)
+			var txt := FileAccess.get_file_as_string(save_dir() + "/" + f)
 			var d = JSON.parse_string(txt)
 			if d is Dictionary and d.has("cells"):
 				_saved[str(d.get("name", f.get_basename()))] = d
 
 
 static func save(d: Dictionary) -> String:
-	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	DirAccess.make_dir_recursive_absolute(save_dir())
 	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells, "paint": d.get("paint", {})}
 	if d.has("doors"):
 		clean["doors"] = d.doors
-	var path := "%s/%s.json" % [SAVE_DIR, _file_name(d.name)]
+	var path := "%s/%s.json" % [save_dir(), _file_name(d.name)]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return "Could not save to %s" % path
@@ -1279,7 +1290,7 @@ static func save(d: Dictionary) -> String:
 
 
 static func delete(design_name: String) -> void:
-	DirAccess.remove_absolute("%s/%s.json" % [SAVE_DIR, _file_name(design_name)])
+	DirAccess.remove_absolute("%s/%s.json" % [save_dir(), _file_name(design_name)])
 	_loaded = false
 
 
@@ -1298,6 +1309,70 @@ static func to_code(d: Dictionary) -> String:
 	var raw := JSON.stringify(out).to_utf8_buffer()
 	var packed := raw.compress(FileAccess.COMPRESSION_DEFLATE)
 	return "%s%d:%s" % [CODE_PREFIX, raw.size(), Marshalls.raw_to_base64(packed)]
+
+
+## Ship codes a host takes from a player (vision 2026-12-19): limits.
+const CODE_MAX_CHARS := 200000
+const CODE_MAX_RAW := 2000000
+const CODE_MAX_PARTS := 4000
+
+
+## A ship code sent by another player, checked as the builder checks a ship.
+## Returns [design, ""] or [{}, reason in plain words]. Never trusts the
+## sender: size limits, shape of every entry, known parts, bounds, and no
+## must-fix (STOP) fault.
+static func from_code_checked(code: String) -> Array:
+	code = code.strip_edges()
+	if code.length() > CODE_MAX_CHARS:
+		return [{}, "the ship code is too big to send"]
+	if not code.begins_with(CODE_PREFIX):
+		return [{}, "that is not a ship code"]
+	var parts := code.trim_prefix(CODE_PREFIX).split(":", false, 1)
+	if parts.size() != 2 or not parts[0].is_valid_int() or int(parts[0]) <= 0 or int(parts[0]) > CODE_MAX_RAW:
+		return [{}, "the ship code is damaged"]
+	var raw := Marshalls.base64_to_raw(parts[1]).decompress(int(parts[0]), FileAccess.COMPRESSION_DEFLATE)
+	var d = JSON.parse_string(raw.get_string_from_utf8())
+	if not (d is Dictionary) or not (d.get("cells") is Array):
+		return [{}, "the ship code is damaged"]
+	if d.cells.size() == 0 or d.cells.size() > CODE_MAX_PARTS:
+		return [{}, "the ship has no parts" if d.cells.is_empty() else "the ship has too many parts"]
+	for c in d.cells:
+		if not (c is Array) or c.size() < 4 or not (c[0] is String) or not Defs.MODULES.has(c[0]):
+			return [{}, "the ship has a part this game does not know"]
+		for k in [1, 2, 3]:
+			if not (c[k] is float or c[k] is int) or absf(float(c[k])) > 64.0:
+				return [{}, "the ship is bigger than the build area"]
+	if d.has("doors") and not (d.doors is Array):
+		d.erase("doors")
+	d["name"] = str(d.get("name", "Unnamed")).strip_edges().left(40)
+	var out := normalize(d)
+	for it in check(out).issues:
+		if it.sev == STOP:
+			return [{}, "%s: %s" % [it.tag, it.text]]
+	return [out, ""]
+
+
+## Ships other players sent this host (name -> design), for this session
+## only: get_design / has find them like saved ones.
+static var _remote := {}
+
+
+static func add_remote(d: Dictionary) -> void:
+	_remote[str(d.name)] = d
+	_names = []
+
+
+## Host: keep a checked ship another player sent; returns the name it goes
+## by here. Same name as a different ship here: the builder's name goes
+## with it ("Hornet (Dana)").
+static func take_remote(d: Dictionary, sender: String) -> String:
+	var key := str(d.name)
+	if has(key) and to_code(get_design(key)) != to_code(d):
+		key = "%s (%s)" % [d.name, sender]
+		d.name = key
+	if not is_preset(key):
+		add_remote(d)
+	return key
 
 
 static func from_code(code: String) -> Dictionary:

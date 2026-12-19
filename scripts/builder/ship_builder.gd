@@ -4984,7 +4984,9 @@ func _save() -> bool:
 	if d.name == "" or d.name == "Unnamed":
 		_say("Give the ship a name first.")
 		return false
+	var copied := ""
 	if DesignLib.is_preset(d.name):
+		copied = d.name
 		d.name = d.name + " mk2"
 		design_name = d.name
 		_name_edit.text = d.name
@@ -4994,7 +4996,13 @@ func _save() -> bool:
 		return false
 	_refresh_lists()
 	_load_pick.selected = DesignLib.names().find(d.name)
-	_say("Saved %s (presets are never overwritten; a copy gets \"mk2\")." % d.name)
+	# Where the ship can be used now (cold run 4); the preset line only when
+	# a copy was really made.
+	var use := "Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match."
+	if copied != "":
+		_say("Presets are never overwritten: saved your copy as %s. %s" % [d.name, use])
+	else:
+		_say("Saved %s. %s" % [d.name, use])
 	_cfg_set("last_saved", d.name)
 	return true
 

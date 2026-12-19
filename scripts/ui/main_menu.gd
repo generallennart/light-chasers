@@ -14,6 +14,7 @@ var _play: Button
 var _bots: OptionButton
 var _scenario: OptionButton
 var _my_ship: OptionButton
+var _bring_box: CheckBox
 var _enemy_ship: OptionButton
 var _duel_row: HBoxContainer
 var _swap: CheckBox
@@ -119,6 +120,13 @@ func _build_ui() -> void:
 	_duel_row.add_child(vs)
 	_duel_row.add_child(_enemy_ship)
 	sk.add_child(_duel_row)
+	# Network Skirmish: you crew the team's ship unless you bring yours.
+	_bring_box = CheckBox.new()
+	_bring_box.text = "Bring my own ship (network game)"
+	_bring_box.tooltip_text = "Joining a game on your network: your pick joins your team's fleet and you fly it.\nOff: you crew your team's ship, and offer yours to the host."
+	_bring_box.button_pressed = Net.bring_own
+	_bring_box.toggled.connect(func(on): Net.bring_own = on; _refresh_fleet())
+	sk.add_child(_bring_box)
 	var bots_row := HBoxContainer.new()
 	var bots_label := Label.new()
 	bots_label.text = "Bots:"
@@ -771,17 +779,40 @@ func _on_galaxy() -> void:
 	_on_play()
 
 
+## Ship list: your own saved ships first (YOUR SHIPS), then the presets.
+## Your side opens on the ship you saved last in the builder (cold run 4:
+## the picker still showed Ranger, the new ship was item 28 of 28).
 func _ship_picker(key: String) -> OptionButton:
 	var o := OptionButton.new()
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var names := DesignLib.names()
-	for n in names:
-		o.add_item(n)
+	var all := DesignLib.names()
+	var own: Array = all.filter(func(n): return not DesignLib.is_preset(n))
+	var names: Array = []
+	if not own.is_empty():
+		o.add_separator("YOUR SHIPS")
+		for n in own:
+			o.add_item(n, names.size())
+			names.append(n)
+		o.add_separator("PRESETS")
+	for n in all:
+		if DesignLib.is_preset(n):
+			o.add_item(n, names.size())
+			names.append(n)
 	var cur := str(Net.settings.get(key, "Ranger"))
-	o.selected = maxi(0, names.find(cur))
-	Net.settings[key] = names[o.selected]
-	o.item_selected.connect(func(i): Net.settings[key] = names[i]; _refresh_fleet())
+	if key == "my_ship":
+		var cfg := ConfigFile.new()
+		var last := str(cfg.get_value("builder", "last_saved", "")) if cfg.load("user://builder.cfg") == OK else ""
+		if last != "" and last in own and last != _last_offered:
+			cur = last   # once per new save: a later pick in the menu stays
+			_last_offered = last
+	var at := maxi(0, names.find(cur))
+	o.select(o.get_item_index(at))
+	Net.settings[key] = names[at]
+	o.item_selected.connect(func(i): Net.settings[key] = names[o.get_item_id(i)]; _refresh_fleet())
 	return o
+
+
+static var _last_offered := ""
 
 
 func _refresh_fleet() -> void:
@@ -794,9 +825,17 @@ func _refresh_fleet() -> void:
 		var solo := DesignLib.solo_note(str(Net.settings.get("my_ship", "")))
 		if solo != "":
 			_fleet_info.text += "\n" + solo
+	# The picker never pretends (vision): with a game on the network,
+	# SKIRMISH joins it, and the host's ships are the fleet.
+	if not Net.games().is_empty():
+		var mine := str(Net.settings.get("my_ship", ""))
+		_fleet_info.text = "Network game found: SKIRMISH joins it. The host picks the ships; you crew your team's ship. " + \
+			("You bring %s and fly it." % mine if Net.bring_own else ("%s is offered to the host." % mine if not DesignLib.is_preset(mine) else "Tick Bring my own ship to fly %s." % mine))
 
 
 func _refresh_games(games: Array) -> void:
+	if _fleet_info and _duel_row:
+		_refresh_fleet()
 	for c in _game_list.get_children():
 		c.queue_free()
 	if games.is_empty():
@@ -841,6 +880,7 @@ func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
 		_set_status("Type an address first.")
 		return
 	_apply_name()
+	Net.my_pick = str(Net.settings.get("my_ship", ""))   # the host's settings replace it on join
 	_set_buttons(false)
 	_set_status("Joining %s..." % ip)
 	Net.join(ip, port)
@@ -893,6 +933,8 @@ func _handle_command_line() -> void:
 			_name_edit.text = a.trim_prefix("--name=")
 		elif a == "--galaxy":
 			Net.settings.mode = "galaxy"
+		elif a == "--bring-own":
+			Net.bring_own = true
 		elif a == "--no-ff":
 			Net.settings.friendly_fire = false
 			for o in _ff_boxes:

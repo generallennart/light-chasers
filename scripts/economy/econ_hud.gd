@@ -31,11 +31,26 @@ func _ready() -> void:
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
+	get_tree().create_timer(6.0).timeout.connect(_yard_hint_once)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--trade-panel="):
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
+
+
+## Once per player: a galaxy match with saved ships of their own says where
+## they print. The lasting places are the docked line and F1 (vision).
+func _yard_hint_once() -> void:
+	if not is_inside_tree() or bool(Net.settings.get("tutorial", false)):
+		return
+	if FirstTime.seen("yard_saved"):
+		return
+	var own := DesignLib.names().filter(func(n): return not DesignLib.is_preset(n))
+	if own.is_empty():
+		return
+	notice("Your saved ships print at the shipyard: Y (also in F1).")
+	FirstTime.mark("yard_saved")
 
 
 ## Dev: park my ship at the first Exchange, open the trade panel, save a
@@ -535,7 +550,7 @@ func _draw() -> void:
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
-			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing", DIM, 13)
+			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: shipyard", DIM, 13)
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit
@@ -683,7 +698,7 @@ func _refresh_panel() -> void:
 		b.tooltip_text = DesignLib.get_design(n).get("note", "")
 		if not q.ok:
 			b.modulate = Color(0.75, 0.75, 0.75)
-		b.pressed.connect(func(): econ().request_print.rpc_id(1, n))
+		b.pressed.connect(func(): econ().ask_print(n))
 		_list.add_child(b)
 	var jobs: Array = view.snap.get("jobs", [])
 	for k in jobs.size():

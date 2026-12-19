@@ -617,7 +617,7 @@ func _run_match() -> void:
 				await _wait(3.0)
 				_log("Hornet in the yard: lacks %s; jump note '%s'" % [y.lacks(DesignLib.get_design("Hornet")), y.jump_note(DesignLib.get_design("Hornet"))])
 				await _wait(2.0)
-				y.econ().request_print.rpc_id(1, "Hornet")
+				y.econ().ask_print("Hornet")
 				_log("presses PRINT on Hornet")
 				for k in 6:
 					await _wait(5.0)
