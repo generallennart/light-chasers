@@ -739,13 +739,23 @@ func _mat_names(list: Array) -> String:
 
 
 func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
-	var inf: Dictionary = galaxy.notes(sys_id, _my_team())
-	if inf.is_empty():
-		return
 	var full := Input.is_key_pressed(KEY_CTRL)   # Shift is cruise now
+	var lines := card_lines(sys_id, _my_team(), full)
+	if lines.is_empty():
+		return
 	var w := 380.0 if not full else 460.0
 	if at.x + w > vs.x - 10.0:
 		at.x = vs.x - w - 10.0
+	var gc: Color = lines[1][2]
+	_draw_card_lines(lines, at, w, vs, gc)
+
+
+## The system card's lines ([text, size, colour]) as `team` sees them: one
+## source for the card and its guard test (no enemy home shows before a visit).
+func card_lines(sys_id: int, my_t: int, full := false) -> Array:
+	var inf: Dictionary = galaxy.notes(sys_id, my_t)
+	if inf.is_empty():
+		return []
 	var lines: Array = []    # [text, size, colour]
 	var ph0 = galaxy.get("phenomena")
 	var lvl: int = 5 if galaxy.is_lone_hole(sys_id) or (ph0 and ph0.seed_progress(galaxy.system(sys_id)) >= 1.0) else int(inf.level)
@@ -753,45 +763,68 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
 	lines.append(["HOSTILITY %d · %s   %s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], inf.tldr if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
 	var sysd: Dictionary = galaxy.system(sys_id)
+	# From afar (vision 19 Dec): name, type, size, hostility, the type's
+	# hazards and what it tends to hold. Traders, pirates, homes and finds
+	# read "not scouted", the same on every system, until your team goes
+	# there (a home must never show through what is missing).
+	var seen: bool = galaxy.is_known(my_t, sys_id)       # visited, or scouted by your home's help
+	var went: bool = galaxy.visited(my_t, sys_id)        # someone of yours was there
+	var own_home: bool = my_t in sysd.homes
 	var help: Array = []
-	if float(inf.home_boost) > 0.0:
+	if own_home and float(inf.home_boost) > 0.0:
 		help.append("+%d%% starting money" % int(float(inf.home_boost) * 100.0))
-	if int(sysd.get("home_spares", 0)) > 0:
+	if own_home and int(sysd.get("home_spares", 0)) > 0:
 		help.append("+%d spare ship" % int(sysd.home_spares))
-	if sysd.get("home_scout", false):
+	if own_home and sysd.get("home_scout", false):
 		help.append("neighbours scouted")
 	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 12, Color(0.7, 0.75, 0.85)])
 	var ph = galaxy.get("phenomena")
 	if ph and sysd.has("devour_at"):
 		if ph.devoured(sysd):
 			lines.append(["EATEN: now a lone black hole. No ship gets out.", 13, _level_col(5)])
-		elif galaxy.is_known(_my_team(), sys_id):
+		elif galaxy.is_known(my_t, sys_id):
 			var left: float = ph.meal_left(sysd)
 			var bar := "#".repeat(int(round(left * 20.0))) + "-".repeat(20 - int(round(left * 20.0)))
 			lines.append(["Left to eat: %d%%  [%s]" % [int(left * 100.0), bar], 13, _level_col(4)])
 		else:
 			lines.append(["Left to eat: scout it to know", 12, _level_col(4)])
-	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [_my_team(), sys_id]):
+	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [my_t, sys_id]):
 		var sp: float = ph.seed_progress(sysd)
 		lines.append(["Turning to STRANGE MATTER: %d%%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
-	lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 13, Color(0.85, 0.88, 0.95)])
-	if not inf.uncommon.is_empty() or not inf.rare.is_empty():
+	if not seen:
+		lines.append(["Minerals: tends to hold %s" % _mat_names(inf.common), 13, Color(0.85, 0.88, 0.95)])
+	else:
+		lines.append(["Minerals (%s): %s" % [inf.amount, _mat_names(inf.common)], 13, Color(0.85, 0.88, 0.95)])
+	if seen and (not inf.uncommon.is_empty() or not inf.rare.is_empty()):
 		var parts: Array = []   # only the lists that have something (clarity audit: no "rare -")
 		if not inf.uncommon.is_empty():
 			parts.append("uncommon " + _mat_names(inf.uncommon))
 		if not inf.rare.is_empty():
 			parts.append("rare " + _mat_names(inf.rare))
 		lines.append(["   " + " · ".join(parts), 13, Color(0.75, 0.8, 0.9)])
-	lines.append(["Traders: %s" % inf.traders, 12, Color(0.85, 0.88, 0.95)])
-	lines.append(["Pirates: %s" % inf.pirates, 12, Color(0.85, 0.88, 0.95)])
+	var home_word := "your home" if own_home else "enemy home"
+	var is_home: bool = not sysd.homes.is_empty()
+	var tr_line: String = "not scouted"
+	if seen:
+		if sysd.get("merchant", false):
+			tr_line = str(inf.traders)
+		elif is_home and (went or own_home):
+			tr_line = "none here (%s)" % home_word
+		else:
+			tr_line = "none here"
+	var pi_line: String = "not scouted"
+	if went or own_home:
+		pi_line = ("raids possible (%s)" % home_word) if is_home else str(inf.pirates)
+	lines.append(["Traders: %s" % tr_line, 12, Color(0.85, 0.88, 0.95)])
+	lines.append(["Pirates: %s" % pi_line, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []
 	for h in inf.hazards:
 		hz.append(h[0])
 	lines.append(["Hazards: %s" % (", ".join(hz) if not hz.is_empty() else "none"), 12, Color(1.0, 0.8, 0.6) if not hz.is_empty() else Color(0.75, 0.9, 0.8)])
 	if not full:
-		lines.append(["Hold Shift for details", 11, Color(0.6, 0.65, 0.75)])
+		lines.append(["Hold CTRL for details", 11, Color(0.6, 0.65, 0.75)])
 	else:
 		lines.append(["", 6, Color.WHITE])
 		lines.append([str(inf.desc), 12, Color(0.85, 0.88, 0.95)])
@@ -799,12 +832,18 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 			lines.append(["Real: " + str(inf.real), 11, Color(0.65, 0.72, 0.85)])
 		for h in inf.hazards:
 			lines.append(["• %s: %s" % [h[0], h[1]], 13, Color(1.0, 0.82, 0.65)])
-		for f in inf.features:
+		for f in (inf.features if seen else []):
 			lines.append(["• %s: %s" % [f[0], f[1]], 13, Color(0.8, 0.85, 1.0)])
-		for r in inf.rare_matter:
+		if not seen:
+			lines.append(["• Finds, traders, pirates: not scouted (visit it)", 13, Color(0.8, 0.85, 1.0)])
+		for r in (inf.rare_matter if seen else []):
 			lines.append(["• %s: %s" % [r[0], r[1]], 13, Color(0.95, 0.85, 1.0)])
 		if not inf.planets.is_empty():
 			lines.append(["Worlds: %s" % ", ".join(inf.planets), 12, Color(0.8, 0.82, 0.88)])
+	return lines
+
+
+func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Color) -> void:
 	# Measure (wrapped) and draw.
 	var h := 12.0
 	var heights: Array = []
@@ -1077,13 +1116,14 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			_text_c(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
 		# The standout is hinted, never named, until someone of yours goes
 		# there (the scouting line names it).
-		if s.has("cool") and not known:
+		if s.has("cool") and not galaxy.visited(team, s.id):
 			_text_c(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Color("f0e442"))
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
-		if known:
+		if galaxy.visited(team, s.id):   # homes only where you have been (vision 19 Dec)
 			for h in s.homes:
 				draw_rect(Rect2(p + Vector2(-30 + 12 * h, -36), Vector2(10, 10)), Clarity.glow(h))
+		if known:
 			if not s.get("nests", []).is_empty():
 				_icon(p + Vector2(26, -18), "star", 6.0, Clarity.NPC_GLOW)
 			if s.get("merchant", false):
@@ -1114,7 +1154,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		"Point at a system for its notes (hold SHIFT: full detail). Numbers: your ships in your colour, red: enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
+		"Point at a system for its notes (hold CTRL: full detail). Numbers: your ships in your colour, red: enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant.",
 		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 3, Color(0.75, 0.8, 0.9))
 
 

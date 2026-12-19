@@ -2544,6 +2544,26 @@ func run_galaxy_test() -> void:
 			break
 	if ship == null:
 		return fail.call("no team ship")
+	# Guard (vision 19 Dec): before team 0 leaves home, no card or map
+	# names or marks another team's home; an enemy home's card reads like
+	# any unvisited system ("not scouted" rows).
+	var gh = preload("res://scripts/galaxy/galaxy_hud.gd").new()
+	gh.arena = arena
+	gh.galaxy = galaxy
+	gh.rules = self
+	for sy in galaxy.data.systems:
+		if 0 in sy.homes or galaxy.visited(0, int(sy.id)):
+			continue
+		var txt := ""
+		for l in gh.card_lines(int(sy.id), 0, true):
+			txt += str(l[0]) + "\n"
+		if "home" in txt.to_lower() and ("rough home" in txt or "(enemy home)" in txt or "Home:" in txt):
+			gh.free()
+			return fail.call("card names a home before a visit: %s" % sy.name)
+		if not "Pirates: not scouted" in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
+			gh.free()
+			return fail.call("unvisited card shows traders/pirates: %s" % sy.name)
+	gh.free()
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
@@ -2797,6 +2817,11 @@ func take_galaxy_shots(prefix: String) -> void:
 			for sy in galaxy.data.systems:
 				if str(sy.name) == a.trim_prefix("--shot-map-sys="):
 					_hud.shot_sys = int(sy.id)
+					# --shot-map-visit: as if your team had been there (card after a visit).
+					if "--shot-map-visit" in OS.get_cmdline_user_args():
+						var mt: int = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
+						galaxy.known[mt][int(sy.id)] = 1
+				print("[map] %s homes %s%s" % [sy.name, str(sy.homes), " cool" if sy.has("cool") else ""])
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode

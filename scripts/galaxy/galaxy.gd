@@ -129,7 +129,11 @@ func _init_team_state() -> void:
 				k[s.id] = 1   # you know your own home
 				if s.get("home_scout", false):
 					for n in s.links:
-						k[n] = 1   # rough home help: the neighbours come scouted
+						# Rough home help: the neighbours come scouted (2 = known
+						# from the gift, not visited: whose home it is stays
+						# unknown until someone goes there, vision 19 Dec).
+						if k[n] == 0:
+							k[n] = 2
 		known[t] = k
 		surveyed[t] = sv
 		survey_data[t] = 0
@@ -270,6 +274,14 @@ static func discovery_line(s: Dictionary) -> String:
 
 
 func is_known(team: int, sys: int) -> bool:
+	var k = known.get(team)
+	return k != null and sys < k.size() and k[sys] >= 1
+
+
+## Your team has been there (or it is your home): only then do homes,
+## traders and pirates show on its card and map (vision 19 Dec: no enemy
+## home is named or marked before you go).
+func visited(team: int, sys: int) -> bool:
 	var k = known.get(team)
 	return k != null and sys < k.size() and k[sys] == 1
 
@@ -1018,6 +1030,9 @@ func step(delta: float) -> void:
 		present[s.team][sys] = true
 	for team in present:
 		for sys in present[team]:
+			if known[team][sys] == 2:
+				known[team][sys] = 1   # gift-scouted, now visited
+				changed = true
 			if known[team][sys] == 0:
 				known[team][sys] = 1
 				survey_data[team] += SURVEY_VISIT
