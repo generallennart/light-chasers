@@ -963,6 +963,15 @@ func _process(delta: float) -> void:
 	_gun_turn(delta)
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
 		_kc_record(delta)
+	if _my().get("seat", "") != "" and arena.ships.has(_my().get("ship", 0)):
+		# Where you looked from, for the breakup hold after a death.
+		var vc: Camera3D = _split._cams[0] if (_split and _split_on() and not _split._cams.is_empty()) else get_viewport().get_camera_3d()
+		if vc:
+			_last_view_xf = vc.global_transform
+			_last_view_fov = vc.fov
+			_last_ship_id = int(_my().ship)
+			_last_ship_pos = arena.ships[_my().ship].global_position
+			_last_ship_r = float(arena.ships[_my().ship].radius)
 	var seat_snd: String = _my().get("seat", "")
 	if seat_snd != _seat_sound and _notice and _notice.text != "":
 		for pre in SEAT_NOTICES:
@@ -1292,6 +1301,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null or me.get("seat", "") == "":
+		_dead_clock += delta   # game time, never the wall clock (vision r12)
 		_update_dead_view(me)
 		return
 	var seat: String = me.seat
@@ -2069,6 +2079,13 @@ func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 var _pod_steer_t := 0.0
 ## Death view: when it started (-1 = alive), which team ship you watch.
 var _dead_since := -1.0
+var _dead_clock := 0.0   # game seconds spent dead/spectating (physics ticks)
+var _last_view_xf := Transform3D()
+var _last_view_fov := 70.0
+var _last_ship_id := 0
+var _dead_hold := false
+var _last_ship_pos := Vector3.ZERO
+var _last_ship_r := 10.0
 ## Killcam (G Q32): the last 3 s of the screen, recorded small while you are
 ## in a fight, played back when you die. Clarity.knob_killcam turns it off.
 const KC_SECONDS := 3.0
@@ -2113,11 +2130,15 @@ func _update_dead_view(me: Dictionary) -> void:
 	# Death (G 2026-12-09, Q32): a killcam replays the last 3 s of how you
 	# died; when it ends or you click, you watch allies from their point of
 	# view and Q/E jump between them.
-	var now := Time.get_ticks_msec() / 1000.0
+	# Game time (vision r12: no game rule on the wall clock). Phases:
+	# HOLD on your own ship's breakup, then the killcam, then allies.
+	var now := _dead_clock
 	if _dead_since < 0.0:
 		_dead_since = now
 		_watch_i = 0
-		_kc_start(now)
+		# Your ship went (not only you): hold on its breakup first.
+		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive)
+		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
 		# it lay across the death banner (QA r10).
 		if _notice:
@@ -2126,6 +2147,16 @@ func _update_dead_view(me: Dictionary) -> void:
 	var wait: float = me.get("dead", 0.0)
 	var watch: Node = null
 	var label := ""
+	if _dead_hold and dead_phase(now - _dead_since, _kc_at >= 0.0) == "hold" and _hud:
+		# The camera stays where it was, on your own ship, while it breaks
+		# up (vision r12); only then the replay and your allies.
+		dead_watch = null
+		_dead_cam_at = ["hold", weakref(null), Vector3.ZERO, Engine.get_physics_frames()]
+		if not Smooth.on:
+			_dead_camera_place()
+		_kc_hide()
+		_hud.text = "YOUR SHIP WAS DESTROYED"
+		return
 	if _kc_play(now):
 		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
 		var cause: String = str(me.get("cause", ""))
@@ -2203,6 +2234,16 @@ func _dead_camera_place() -> void:
 		_camera.global_position = _camera.global_position.lerp(want, clampf(get_process_delta_time() * 6.0, 0.0, 1.0)) \
 			if _camera.global_position.distance_to(want) < r * 6.0 + 60.0 else want
 		_camera.look_at(node.global_position + fwd * (r * 6.0 + 60.0), up)
+	elif kind == "hold":
+		# Exactly the view you had when your ship died: you watch it break up.
+		# From the side you looked from, close: the hull fills the middle.
+		_camera.current = true
+		var from: Vector3 = _last_view_xf.origin - _last_ship_pos
+		if from.length() < 1.0:
+			from = Vector3(0, 0.4, 1)
+		_camera.global_position = _last_ship_pos + from.normalized() * (_last_ship_r * 1.5 + 6.0)
+		_camera.look_at(_last_ship_pos, _last_view_xf.basis.y)
+		_camera.fov = _last_view_fov
 	elif kind == "orbit":
 		var t := Time.get_ticks_msec() / 6000.0
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
@@ -2255,6 +2296,21 @@ func _kc_record(delta: float) -> void:
 		_kc_frames.pop_front()
 
 
+## Seconds the camera stays on your own ship as it breaks up, before the
+## killcam (vision r12, QA clip-death-no-clicks).
+const BREAKUP_HOLD := 3.0
+
+
+## Which part of the death view runs `t` game seconds after death:
+## "hold" (own ship breaking up), "replay" (killcam) or "watch" (allies).
+static func dead_phase(t: float, has_replay: bool) -> String:
+	if t < BREAKUP_HOLD:
+		return "hold"
+	if has_replay and t < BREAKUP_HOLD + KC_SECONDS:
+		return "replay"
+	return "watch"
+
+
 func _kc_start(now: float) -> void:
 	_kc_skip = false
 	_kc_at = now if not _kc_frames.is_empty() else -1.0
@@ -2264,6 +2320,9 @@ func _kc_start(now: float) -> void:
 func _kc_play(now: float) -> bool:
 	if _kc_at < 0.0:
 		_kc_hide()
+		return false
+	if now < _kc_at:
+		_kc_hide()   # not started yet (breakup hold)
 		return false
 	var k := int((now - _kc_at) * KC_FPS)
 	if _kc_skip or k >= _kc_frames.size():

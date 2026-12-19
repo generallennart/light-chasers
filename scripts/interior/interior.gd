@@ -1680,6 +1680,16 @@ var _alert_glow_st := {}
 var _alert_glow: StandardMaterial3D
 var _alert_nodes: Array = []
 var _emerg := {}         # part -> [MeshInstance3D per deck]
+# Power coming back (lift 3, vision 18 Dec): a room switched back on does not
+# snap lit. Its lamps rise once, in a short sweep from its door, and its
+# screens boot once (dark, a dim first light, then content). One soft rise,
+# never a blink. In a fight it goes straight to the (passed) fight light.
+const POWER_RISE_T := 0.7      # s for one tile's lamps to come up
+const POWER_SWEEP := 0.22      # s later per tile further from the door
+const POWER_BOOT_T := 1.1      # s for the screens: dark -> dim -> on
+var _power_on_at := {}   # part -> game clock when it came back on (rise in progress)
+var _power_was_off := {} # part -> was it off last frame
+var _power_door := {}    # part -> deck-local point of its door (sweep origin)
 var _emerg_mat: StandardMaterial3D
 
 
@@ -1852,7 +1862,9 @@ func _warm_state_shaders() -> void:
 	soot_warm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	soot_warm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	soot_warm.albedo_texture = _scar_texture()
-	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm, soot_warm] + _scar_mats():
+	var creep_warm := ShaderMaterial.new()
+	creep_warm.shader = FIRE_CREEP
+	for m: Material in [_emerg_mat, _glow_mat("warm", Color.BLACK, 0.0), air_warm, soot_warm, creep_warm] + _scar_mats():
 		var mi := MeshInstance3D.new()
 		mi.name = "WarmState"
 		mi.mesh = q
@@ -1869,11 +1881,68 @@ func _update_emergency() -> void:
 		if _machines[i] == null:
 			continue
 		var off := room_off(i)
+		_track_power(i, off)
 		if off and not _emerg.has(i):
 			_emerg[i] = _emergency_strips(i)
 		if _emerg.has(i):
+			# The strips stay until the lamps are up: no dark gap between them.
+			var rising := _power_on_at.has(i)
 			for mi: Node3D in _emerg[i]:
-				mi.visible = off
+				mi.visible = off or rising
+
+
+## Off -> on: start the rise (not in a fight: there the room goes straight to
+## the fight light). The rise ends POWER_RISE_T after the furthest tile starts.
+func _track_power(i: int, off: bool) -> void:
+	var was: bool = _power_was_off.get(i, off)
+	_power_was_off[i] = off
+	if off:
+		_power_on_at.erase(i)
+		return
+	if was and not _alert_on:
+		_power_on_at[i] = _clock
+	elif _power_on_at.has(i) and _clock - float(_power_on_at[i]) > POWER_RISE_T + POWER_SWEEP * 6.0 + POWER_BOOT_T:
+		_power_on_at.erase(i)
+	if _alert_on:
+		_power_on_at.erase(i)
+
+
+## 0..1: how far tile T of part I has come back on (1 = fully lit, no rise).
+func power_rise(i: int, t: Vector3i) -> float:
+	if not _power_on_at.has(i):
+		return 1.0
+	if not _power_door.has(i):
+		_power_door[i] = _room_door_point(i)
+	var d: Vector3 = _power_door[i]
+	var steps := Vector2(tile_center(t).x - d.x, tile_center(t).z - d.z).length() / TILE
+	var u := clampf((_clock - float(_power_on_at[i]) - steps * POWER_SWEEP) / POWER_RISE_T, 0.0, 1.0)
+	return u * u * (3.0 - 2.0 * u)
+
+
+## The screens' boot: dark, a dim first light, then content (monotonic: no blink).
+func power_boot(i: int) -> float:
+	if not _power_on_at.has(i):
+		return 1.0
+	var u := (_clock - float(_power_on_at[i])) / POWER_BOOT_T
+	return 0.0 if u < 0.3 else (0.25 if u < 0.65 else 1.0)
+
+
+## The sweep's origin: the middle of the room's first built door, else its first tile.
+func _room_door_point(i: int) -> Vector3:
+	var own := {}
+	var layout := tiles(ship)
+	for t: Vector3i in layout:
+		if i in (layout[t] as Array):
+			own[t] = true
+	for k: Vector4i in door_edges(ship):
+		if is_hatch(k):
+			continue
+		for t in door_tiles(k):
+			if own.has(t):
+				return door_mid(k)
+	for t in own:
+		return tile_center(t)
+	return Vector3.ZERO
 
 
 func _emergency_strips(i: int) -> Array:
@@ -2043,11 +2112,13 @@ func _process(delta: float) -> void:
 		# lit apart, so they keep reading.
 		var main0: int = layout[t][0]
 		var off: bool = not is_structure(ship.types[main0]) and room_off(main0)
+		# Power coming back: 0 = still dark (off look), 1 = fully on.
+		var pw := 0.0 if off else (power_rise(main0, t) if not is_structure(ship.types[main0]) else 1.0)
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, AIR_FLOOR_DIM * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + (OFF_FLOOR_DIM if off else 0.0)))
-		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood * (OFF_LAMP if off else 1.0) if _fake_light else Color.BLACK)
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, AIR_FLOOR_DIM * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
+		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
 		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
@@ -2087,7 +2158,7 @@ func _process(delta: float) -> void:
 			# (pools of light, darker corners; vision r1).
 			if not n.has("lamp"):
 				n["lamp"] = 0.9 if is_structure(ship.types[layout[t][0]]) else 0.55
-			light.light_energy = (float(n.lamp) + flash) * (1.0 - AIR_LAMP_DIM * dk) * breathe * mood * (OFF_LAMP if off else 1.0)
+			light.light_energy = (float(n.lamp) + flash) * (1.0 - AIR_LAMP_DIM * dk) * breathe * mood * lerpf(OFF_LAMP, 1.0, pw)
 	_update_hazard_fx(now)
 	_update_plan(now)
 	_fade_badges()
@@ -2101,6 +2172,19 @@ func _process(delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		RoomArt.set_working(m.machine, frac, online, now)
+		# Power coming back: screens boot once (dark, dim, on), the glow
+		# strips and key light come up with the room's lamps.
+		if online and frac > 0.0 and _power_on_at.has(i):
+			var boot := power_boot(i)
+			for md in (m.machine as Dictionary).get("models", []):
+				RoomModels.set_power(md, boot * (1.0 if frac >= 0.5 else 0.5))
+			var rise := power_rise(i, ship.cells[i])
+			for gm: StandardMaterial3D in (m.machine as Dictionary).get("lights", []):
+				gm.emission_energy_multiplier *= rise
+			if (m.machine as Dictionary).has("key"):
+				var kd0: Dictionary = (m.machine as Dictionary).key
+				(kd0.light as OmniLight3D).light_energy *= rise
+				(kd0.mat as StandardMaterial3D).albedo_color.a *= rise
 		# No air (r2): the hero's key light and floor glow dim with the room,
 		# so an airless room is one clear step darker than its neighbours.
 		var mk: Dictionary = m.machine
@@ -2435,6 +2519,73 @@ func _set_status(label: Label3D, status: String) -> void:
 
 # --- Fire and breach effects --------------------------------------------------------
 
+# --- Fire can jump here (lift 1, vision 18 Dec) ---------------------------------
+# Hazards.step lets a fire jump through any open edge to a tile not burning.
+# Where that edge is a built door, a slow pale-warm creep runs along the floor
+# from the burning tile through the doorway: a dark ragged soot tongue with a
+# pale-warm moving lip (r2: the fire's front, not an abstract arrow). Shut the
+# door and it is gone the same frame (closed doors hold fire back). Not
+# fire-coloured, no flame, no flicker. Only doors: a fire spreading inside its
+# own room has no door to shut.
+const FIRE_CREEP := preload("res://assets/shaders/fire_creep.gdshader")
+const CREEP_Y := 0.1          # over the floor plates and the door strip
+const CREEP_LEN := 2.4        # m along the spread: from inside the fire room to past the door
+const CREEP_W := 1.4          # m across (the doorway is 1.3; the ragged sides stay inside)
+var _creep := {}              # "t>n" -> MeshInstance3D
+var _creep_mat: ShaderMaterial = null
+
+
+## [fire tile, neighbour tile] pairs where the real spread rule can carry fire
+## through a built, open door. Static so tests and HUD can ask too.
+static func fire_jumps(s: Node) -> Array:
+	var out := []
+	for t: Vector3i in s.fires.keys():
+		for d: Vector3i in FLAT:
+			var n := t + d
+			if s.fires.has(n) or not s.door_set.has(door_key(t, n)):
+				continue
+			if edge_open(s, t, n):
+				out.append([t, n])
+	return out
+
+
+func _update_spread_warn(clock: float) -> void:
+	if _creep_mat != null:
+		_creep_mat.set_shader_parameter("phase", clock)
+	var want := {}
+	for pr in fire_jumps(ship):
+		want["%s>%s" % [pr[0], pr[1]]] = pr
+	for key in _creep.keys():
+		if not want.has(key):
+			(_creep[key] as Node).queue_free()
+			_creep.erase(key)
+	for key in want:
+		if _creep.has(key):
+			continue
+		if _creep_mat == null:
+			_creep_mat = ShaderMaterial.new()
+			_creep_mat.shader = FIRE_CREEP
+		var t: Vector3i = want[key][0]
+		var n: Vector3i = want[key][1]
+		var dir := Vector3(n - t)
+		var mi := MeshInstance3D.new()
+		mi.name = "FireCreep"
+		var q := PlaneMesh.new()
+		q.size = Vector2(CREEP_W, CREEP_LEN)   # local X across, local Z along
+		mi.mesh = q
+		mi.material_override = _creep_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mid := door_mid(door_key(t, n))
+		mi.position = mid + dir * 0.15 + Vector3(0, CREEP_Y, 0)
+		# PlaneMesh UV.y grows toward local +Z: local +Z along the spread, so
+		# UV.y = 0 on the fire side.
+		mi.basis = Basis.looking_at(-dir, Vector3.UP)
+		mi.visible = detail >= 2
+		_deck(t.y).add_child(mi)
+		_creep[key] = mi
+
+
+
 func _update_hazard_fx(now: float) -> void:
 	for t in _fire_fx.keys():
 		if not ship.fires.has(t):
@@ -2451,6 +2602,7 @@ func _update_hazard_fx(now: float) -> void:
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
 		var light: OmniLight3D = f.get_node("Light")
 		light.light_energy = (1.5 + 0.8 * sin(now * 13.0 + t.x) + 0.5 * sin(now * 7.0 + t.z)) * k
+	_update_spread_warn(_clock)
 	# Destroyed corridors (pathways are targets): the deck is torn open onto
 	# space until the cell is repaired above 0 hp.
 	var cut := {}
