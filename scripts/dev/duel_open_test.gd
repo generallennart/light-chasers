@@ -146,6 +146,13 @@ func _matrix(spec: String) -> void:
 	var batch := 24
 	var secs := 40.0
 	var from := 0
+	# Seeded so a CI result repeats (vision 19 Dec); --fsm-seed=N for other draws.
+	var rng_seed := 1
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fsm-seed="):
+			rng_seed = int(arg.trim_prefix("--fsm-seed="))
+	seed(rng_seed)
+	print("FSM seed %d" % rng_seed)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--fsm-batch="):
 			batch = int(arg.trim_prefix("--fsm-batch="))
@@ -204,6 +211,8 @@ func _matrix(spec: String) -> void:
 			for r in run:
 				if r.t >= 0.0:
 					continue
+				if not r.has("fire") and is_instance_valid(r.sa) and is_instance_valid(r.sb) and (r.sa.last_fired > t0 or r.sb.last_fired > t0):
+					r.fire = [Defs.game_time() - t0, r.sa.global_position.distance_to(r.sb.global_position)]
 				left += 1
 				if not is_instance_valid(r.sa) or not is_instance_valid(r.sb):
 					r.t = Defs.game_time() - t0
@@ -214,7 +223,7 @@ func _matrix(spec: String) -> void:
 				break
 		for r in run:
 			var tt: float = r.t if r.t >= 0.0 else 999.0
-			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), "  EARLY (<3 s)" if tt < 3.0 else ""])
+			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), ("  EARLY (<3 s)" if tt < 3.0 else "") + (("  (first shot %.1f s at %d m)" % [r.fire[0], int(r.fire[1])]) if r.has("fire") else "")])
 			slowest.append([tt, "%s vs %s" % r.pair])
 			if dist_mode:
 				var ds: Array = r.get("ds", [])
