@@ -1402,6 +1402,16 @@ static func _drive_hp(s: Node) -> float:
 	return t
 
 
+## "Fly to a jump point (X, N km)" is set when Space is pressed far from a
+## gate: keep its gate and distance live until it no longer applies (QA r14:
+## it still said 201.5 km with the gate 4.4 km ahead; one value, one source).
+static func refresh_jump_note(s: Node, arena: Node) -> void:
+	if not str(s.jump_note).begins_with("Fly to a jump point") or not arena.has_method("jump_allowed"):
+		return
+	var why: String = arena.jump_allowed(s)
+	s.jump_note = why if why.begins_with("Fly to a jump point") else ""
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():
@@ -1549,6 +1559,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+	refresh_jump_note(s, arena)
 	_step_edge(s, arena)
 	if held and s.has_meta("edge_block"):
 		held = false   # past the edge: cruise will not carry you further out

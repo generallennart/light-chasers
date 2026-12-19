@@ -779,10 +779,10 @@ func sky_mood_args(sys: int) -> Array:
 func ahead_system(ship: Node, reach: float) -> int:
 	if data.is_empty():
 		return -1
-	var nj := nearest_jump(ship.global_position)
+	var nj := nearest_jump(ship.global_position, ship_system(ship))
 	if int(nj[0]) >= 0 and float(nj[1]) < reach:
 		return int(nj[0])
-	var sys := system_of(ship.global_position)
+	var sys := ship_system(ship)
 	var local: Vector3 = ship.global_position - system(sys).offset
 	var now: float = arena.match_rules.clock if arena and arena.match_rules else 0.0
 	for w in data.get("wormholes", []):
