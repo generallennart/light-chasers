@@ -4035,6 +4035,35 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
+## QA r15 guard: a breach a step away (not in reach) outranks a part repair
+## in the R row; in reach the progress row speaks; none far away.
+func _crew_test_near_hazard(own: Node, fails: Array) -> void:
+	var saved_b: Dictionary = own.breaches
+	var saved_f: Dictionary = own.fires
+	own.fires = {}
+	var t0: Vector3i = Vector3i(-999, 0, 0)
+	var t2: Vector3i
+	for t: Vector3i in Interior.tiles(own):
+		var far := t + Vector3i(2, 0, 0)
+		if Interior.walkable(own, t) and Interior.walkable(own, far):
+			t0 = t
+			t2 = far
+			break
+	if t0.x != -999:
+		var here := Interior.tile_center(t0)
+		own.breaches = {t2: 0.3}
+		if not Hazards.near_label(own, here).contains("SEAL THE HULL BREACH"):
+			fails.append("R row: a breach two tiles away did not outrank the part repair")
+		own.breaches = {t0: 0.3}
+		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
+			fails.append("R row: a breach in reach must show its progress row, not the step-to-it row")
+		own.breaches = {t0 + Vector3i(40, 0, 0): 0.3}
+		if Hazards.near_label(own, here) != "":
+			fails.append("R row: a far breach took over the R row")
+	own.breaches = saved_b
+	own.fires = saved_f
+
+
 ## Lift 2 guard: the repair cue runs only while the job moves forward.
 func _crew_test_work_cue(fails: Array) -> void:
 	var a := Node.new()
@@ -4173,6 +4202,7 @@ func _run_crew_test() -> void:
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_work_cue(fails)
+	_crew_test_near_hazard(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.

@@ -1869,6 +1869,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var hz: String = Hazards.work_label(ship, _walk_pos, ext) if friendly else ""
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
+	if hz == "" and friendly and not key_down(Keybinds.key("fix")):
+		# A fire or breach a step away outranks a part repair here (QA r15);
+		# while R is held the row says what R is really doing.
+		hz = Hazards.near_label(ship, _walk_pos)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if friendly:

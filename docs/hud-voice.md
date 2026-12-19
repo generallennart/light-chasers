@@ -50,6 +50,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Destroyed parts (vision rebuild ruling, 18 Dec; one word LOST everywhere, DESTROYED only for whole ships): full line `LOST: hold R to rebuild after the fight (costs parts), or dock at your base`; short `LOST: rebuild after the fight` + countdown `(calm in 12 s)`; cannot pay `LOST: not enough parts to rebuild`. On foot: `COCKPIT LOST: rebuild after the fight (calm in 12 s)`, then `COCKPIT LOST: hold R to rebuild (costs parts)`; room mark `LOST: hold R`.
 - Part labels: `BROKEN: hold R to repair`, `BREAKING UP: hold R before it goes`
 - Breach label: `HULL BREACH: hold R  43%`; progress `Hold R: SEAL THE HULL BREACH (43% done)`
+- A fire or breach within 6 m on your deck but not yet in reach outranks a part repair in the R row: `Hold R: SEAL THE HULL BREACH (step to it first)` / `Hold R: PUT OUT THE FIRE (step to it first)` (QA r15). While R is held the row names what R really does.
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`
 - Lockdown door: `LOCKDOWN · your crew pass, boarders must break it` then `[E] open this door`
 - Standing on your own hatch: `[E] step outside (airlock, no air lost)` replaces the door line (E takes you out there, not through the door).
