@@ -617,7 +617,10 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool) ->
 		arena.IMPACT_HULL:
 			_batch.hits += 1
 			var part: String = Clarity.part_name(s.types[module]).to_upper() if s and module >= 0 else "HULL"
-			_batch.notes.append(("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part]))
+			# One word, one meaning (vision): a part at zero is BROKEN, one
+			# blown off is LOST; DESTROYED is only for whole ships.
+			var gone: bool = s != null and module >= 0 and s.part_gone(module)
+			_batch.notes.append(("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part]))
 		arena.IMPACT_SHIELD:
 			_batch.hits += 1
 			_batch.notes.append("SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg))
@@ -625,7 +628,7 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool) ->
 			_batch.notes.append("ROCK")
 
 
-## "VOLLEY 3/4 HIT   -90 REACTOR  LASER DESTROYED", shown for a few seconds.
+## "VOLLEY 3/4 HIT   -90 REACTOR  LASER BROKEN", shown for a few seconds.
 func volley_text() -> String:
 	if _batch.is_empty() or Time.get_ticks_msec() / 1000.0 - _batch.last > 3.5:
 		return ""
@@ -652,7 +655,7 @@ func volley_text() -> String:
 			# Vision r5: damage numbers only on Tab; the tiles show damage.
 			out.append("-%d %s" % [dmg[k], k])
 	# Big news first.
-	out.sort_custom(func(a, b): return ("DESTROYED" in a or "DOWN" in a) and not ("DESTROYED" in b or "DOWN" in b))
+	out.sort_custom(func(a, b): return (" LOST" in a or " BROKEN" in a or "DOWN" in a) and not (" LOST" in b or " BROKEN" in b or "DOWN" in b))
 	return ("LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
 
 

@@ -3196,7 +3196,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	match kind:
 		IMPACT_HULL:
 			var part: String = Clarity.part_name(s.types[module]).to_upper() if s and module >= 0 else "HULL"
-			text = ("%s DESTROYED" % part) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
+			var gone: bool = s != null and module >= 0 and s.part_gone(module)   # LOST = blown off, BROKEN = at zero (vision)
+			text = ("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
 			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
@@ -3912,6 +3913,16 @@ func _run_crew_test() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var fails := []
+	# Death view guard (vision r12): own ship's breakup held first, then the
+	# killcam, then allies, all on game seconds (the clock is physics delta).
+	var PC = load("res://scripts/combat/player_controller.gd")
+	if PC.dead_phase(1.0, true) != "hold" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, true) != "replay" \
+			or PC.dead_phase(PC.BREAKUP_HOLD + PC.KC_SECONDS + 0.1, true) != "watch" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, false) != "watch":
+		fails.append("death view phases wrong (hold, replay, watch)")
+	var pc_src: String = PC.source_code
+	var dv := pc_src.substr(pc_src.find("func _update_dead_view"), 1600)
+	if "Time.get_ticks" in dv.substr(0, dv.find("_kc_start")):
+		fails.append("death view clock runs on wall time")
 	var own = ships[_sorted_ship_ids()[0]]
 	var enemy = null
 	for id in ships:
@@ -4689,6 +4700,17 @@ func _take_screenshots(prefix: String) -> void:
 				# --hits-repair: the third beat repairs it fully (scars must clear).
 				if "--hits-repair" in OS.get_cmdline_user_args() and i == 6:
 					hs.set_module_hp(hk, hs.max_hp[hk])
+		if i == 1 and "--shot-ship-dies" in OS.get_cmdline_user_args():
+			# Death view test (vision r12): your own ship is destroyed (its
+			# reactor goes), so the view holds on the breakup first.
+			var me2 := multiplayer.get_unique_id()
+			if crew.has(me2) and ships.has(crew[me2].ship):
+				var os2 = ships[crew[me2].ship]
+				if controller and controller._fx:
+					controller._fx.last_shooter = _nearest_enemy(crew[me2].team, os2.global_position)
+				for k2 in os2.types.size():
+					if Defs.family(os2.types[k2]) == "reactor":
+						os2.damage_module(k2, os2.max_hp[k2] * 5.0, 0.0, self)
 		# Dev (lift 3): --hatch-cycle-at=N = you come in through the first
 		# hatch at shot N (the real crew path); --hatch-open[=N] = it stands
 		# open to space from shot N on (bare --hatch-open: at once, above).
