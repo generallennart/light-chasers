@@ -976,6 +976,14 @@ func _lane_shots(a: Node, b: Node, sy: Dictionary, c: Vector3, with_map := true)
 	var cam_e: Vector3 = pe - dout * 120.0 + Vector3(0, 40, 0)
 	await _shot("lane_edge", cam_e, pe + dout * 900.0, [[a, pe + dout * 120.0, pe + dout * 600.0], [b, pe + dout * 420.0, pe]], 70)
 	# Just out, looking back: the region's edge as a wall behind the ship.
-	var po: Vector3 = pe + dout * 900.0
+	var po: Vector3 = pe
+	for i in 400:
+		var dep2 := 0.0
+		for f in lc:
+			dep2 = maxf(dep2, CloudShape.depth(f, po - sy.offset - (f.pos as Vector3)))
+		if dep2 <= 0.0:
+			break
+		po += dout * 100.0
+	po += dout * 300.0   # really out: past the measured rim
 	var back: Vector3 = (-dout + t4 * 0.7).normalized()
 	await _shot("lane_edge_out", po - back * 200.0 + Vector3(0, 50, 0), po + back * 1500.0, [[a, po + back * 120.0, po + dout * 600.0], [b, po + back * 380.0, po]], 70)
