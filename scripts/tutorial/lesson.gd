@@ -441,3 +441,25 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		print("[tutorial] (autoplay could not walk to the %s, stepped there: at %s, goal %s, path %s)" % [s.types[i], str(Interior.tile_of(l2)) if l2 != null else "?", str(goal_tile), str(path)])
 		ctl().teleport(Interior.tile_center(goal_tile))
 		await wait(0.4)
+
+
+## A sheet picture box of w x h screen px centred on p (a world point or a
+## screen Vector2), kept on screen; ring_r > 0 adds a callout ring there.
+## For "sheet_out" Callables: boxes that follow what moves.
+func screen_box(p: Variant, w: float, h: float, ring_r := 0.0, to := "") -> Dictionary:
+	var vs: Vector2 = tut.get_viewport().get_visible_rect().size
+	var c := vs * 0.5
+	if p is Vector3:
+		var v = tut._screen_px([p, 1.0])
+		if v != null:
+			c = Vector2(v[0], v[1])
+	elif p is Vector2:
+		c = p
+	var x0 := clampf(c.x - w * 0.5, 0.0, maxf(0.0, vs.x - w))
+	var y0 := clampf(c.y - h * 0.5, 0.0, maxf(0.0, vs.y - h))
+	var d := {"box": [int(x0), int(y0), int(x0 + w), int(y0 + h)]}
+	if ring_r > 0.0:
+		d["ring"] = [int(c.x), int(c.y), int(ring_r)]
+	if to != "":
+		d["to"] = to
+	return d

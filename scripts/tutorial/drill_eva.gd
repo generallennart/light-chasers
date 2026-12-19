@@ -124,7 +124,7 @@ func steps() -> Array:
 			"enter": _place_wreck,
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "hatch", "sheet": 0.1, "sheet_keep": ["keys"], "enter": beat_arm,
+		{"id": "hatch", "sheet_out": [{"box": [390, 468, 880, 712], "ring": [610, 566, 62]}], "sheet": 0.1, "sheet_keep": ["keys"], "enter": beat_arm,
 			"sheet_pre": func():
 				await beat_pre()
 				# Close over the hatch, the crewman low in the frame, right
@@ -145,7 +145,7 @@ func steps() -> Array:
 				await tap(Keybinds.key("use"))
 				await until(_outside, 5.0),
 			"limit": 50.0},
-		{"id": "fly", "sheet": 2.0, "text": "The suit flies where you look: {W}{A}{S}{D}, {UP} and {DOWN}. Fly to the **wreck**.",
+		{"id": "fly", "sheet_out": [{"box": [427, 188, 854, 428]}], "sheet": 2.0, "text": "The suit flies where you look: {W}{A}{S}{D}, {UP} and {DOWN}. Fly to the **wreck**.",
 			"sheet_focus": func(): return [[_wreck_at(), 40.0]],
 			"check": _near_wreck,
 			"marker": func(): return _wreck_at(), "label": "WRECK",

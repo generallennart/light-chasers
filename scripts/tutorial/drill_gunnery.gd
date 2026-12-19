@@ -169,11 +169,49 @@ func steps() -> Array:
 	return _steps_all().filter(func(st): return not st.get("sheet_only", false) or tut.sheet_shots != "")
 
 
+## Sheet still only (finding's SCANNERS card): you take the helm of a
+## Pathfinder (a scout with a real scanner) and lock a fresh drone; the
+## target window then shows its inside.
+var _scan_ready := false
+
+
+func _scan_pose() -> void:
+	_scan_ready = false
+	var old := my_ship()
+	if old == null:
+		_scan_ready = true
+		return
+	var f: Vector3 = -old.global_basis.z
+	f.y = 0.0
+	f = f.normalized()
+	var at: Vector3 = old.global_position + f.cross(Vector3.UP) * 90.0
+	var sc := spawn("me", old.team, "Pathfinder", tut.world(Vector3.ZERO), old.rotation.y, true)
+	if sc == null:
+		_scan_ready = true
+		return
+	place(sc, at)
+	sc.velocity = Vector3.ZERO
+	# A crewed ship with rooms: the scan opens its roof (rooms, crew, damage).
+	var dp: Vector3 = at + f * 70.0
+	var d := spawn("drone2", PIRATE, "Ranger", dp, _face_me(dp), true)
+	if d:
+		d.velocity = Vector3.ZERO
+		for i in parts(d, "thruster").slice(0, 1):
+			d.hp[i] *= 0.3   # one cracked part, so "damage" shows too
+	arena.request_seat(sc.ship_id, "helm")
+	await wait(1.5)
+	if d:
+		sc.target_id = d.ship_id
+		sheet_cam(d.global_position, sc.global_position, 34.0)
+	await wait(2.0)
+	_scan_ready = true
+
+
 func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "GUNNERY",
 			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
-		{"id": "aim", "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
+		{"id": "aim", "sheet_out": [{"box": [430, 300, 850, 440]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
 			"sheet_post": func():
 				_aside = false
 				# back toward the drone: a gun POV swung past its arc can leave
@@ -197,7 +235,7 @@ func _steps_all() -> Array:
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The bar at the bottom fills while the gun charges: it fires when full.",
 			"solve": func(): await _fire_until(func(): return _health("drone") < 0.97, func(): return ship_of("drone").global_position, 20.0)},
-		{"id": "lock", "sheet": 0.2, "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Now it moves. {T} locks the nearest enemy and marks where to lead; {T} again picks the next one.",
+		{"id": "lock", "sheet_out": [], "sheet": 0.2, "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Now it moves. {T} locks the nearest enemy and marks where to lead; {T} again picks the next one.",
 			"enter": func(): _start_moving(); my_ship().target_id = 0,
 			"check": _target_locked,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
@@ -207,21 +245,22 @@ func _steps_all() -> Array:
 					await tap(KEY_T)
 					if await until(_target_locked, 2.0):
 						break},
-		{"id": "zoom", "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
+		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [530, 300, 800, 460]}, {"to": "gunnery/zoom", "box": [490, 270, 790, 470], "pair": ["view", [490, 270, 790, 470]], "captions": ["normal", "holding RMB"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
 			"sheet_pre": func(): await beat_pre(); await wait(1.2), "sheet_post": beat_post,
 			"text": "Hold {RMB} to zoom in.",
 			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (tut.sheet_shots == "" or _beat_go),
 			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await beat(); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
-		{"id": "view", "sheet": 0.1, "sheet_keep": ["window"], "enter": func(): _z0 = Clarity.gun_pov; beat_arm(),
+		{"id": "view", "sheet_out": [], "sheet": 0.1, "sheet_keep": ["window"], "enter": func(): _z0 = Clarity.gun_pov; beat_arm(),
 			"sheet_pre": beat_pre, "sheet_post": beat_post,
 			"text": "{Z} swaps the gun view and the target window. Try it.",
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
 			"solve": func(): await beat(); await tap(KEY_Z)},
-		{"id": "view2", "sheet_only": true, "sheet": 1.5, "sheet_keep": ["window"], "text": "",
+		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [744, 0, 1280, 720], "pair": ["view", [420, 250, 860, 520]], "height": 270}], "sheet_only": true, "sheet": 1.5, "sheet_keep": ["window"], "text": "",
 			"check": func(): return tut._t_step > 2.5,
 			"solve": func(): await until(func(): return tut._t_step > 2.5, 10.0)},
-		{"id": "kill", "sheet": 2.0, "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
+		{"id": "kill", "sheet_out": [{"box": [470, 270, 810, 460], "ring": [640, 366, 44]}], "sheet": 0.3,
+			"sheet_pre": func(): await until(func(): return _health("drone") < 0.55 or _dead("drone"), 30.0), "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",
@@ -231,4 +270,20 @@ func _steps_all() -> Array:
 					await tap(KEY_Z)   # back to the view you started in
 				await _fire_until(func(): return _dead("drone"), _lead_point, 80.0),
 			"limit": 100.0},
+		{"id": "scan", "sheet_only": true, "sheet": 0.1, "sheet_keep": ["window"], "text": "",
+			"sheet_out": _scan_box,
+			"sheet_pre": func(): await until(func(): return _scan_ready, 30.0); await wait(0.5),
+			"sheet_post": sheet_cam_off,
+			"enter": _scan_pose,
+			"check": func(): return _scan_ready and tut._t_step > 6.0,
+			"solve": func(): await until(func(): return _scan_ready and tut._t_step > 6.0, 40.0), "limit": 50.0},
 	]
+
+
+## The SCANNERS picture: the scanned ship, its roof off, kept clear of the
+## ship panel at the left (vision: no cut HUD).
+func _scan_box() -> Array:
+	var d := ship_of("drone2")
+	var b := screen_box(d.global_position if d else null, 520.0, 380.0, 0.0, "finding/scanners")
+	b["slide"] = true
+	return [b]
