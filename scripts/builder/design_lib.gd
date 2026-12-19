@@ -1040,7 +1040,13 @@ static func check(d: Dictionary) -> Dictionary:
 					# told about a corridor was circular).
 					add.call("cut_off", ADVICE, "CUT OFF", "Corridor nobody can walk into: no door spot joins it to the ship. Join it to another corridor or room, or remove it.", covered(cells[i]))
 				elif i in sealed:
-					add.call("sealed", STOP, "BOXED IN", "%s is boxed in: no door can reach it. Make room for a corridor (hull) next to it, or move it." % nm, covered(cells[i]))
+					var way = skin_path(cells, i)
+					if way != null:
+						# Cold run 1 (2026-12-19): built against the grey skin,
+						# which is armour: one skin cell turned corridor joins it.
+						add.call("sealed", STOP, "BOXED IN", "%s is behind armour you placed: crew can't get through armour. Fix opens a corridor through it." % _plain(cells[i][0]), covered(cells[i]), {"part": "hull", "at": way[0], "also": way.slice(1)})
+					else:
+						add.call("sealed", STOP, "BOXED IN", "%s is boxed in: no door can reach it. Make room for a corridor (hull) next to it, or move it." % nm, covered(cells[i]))
 				else:
 					shut.append_array(covered(cells[i]))
 					if Defs.family(cells[i][0]) != "hull":
@@ -1052,7 +1058,29 @@ static func check(d: Dictionary) -> Dictionary:
 					(" (" + what + ")") if what != "" else "",
 					("Fix adds the %s of the shortest walk." % ("door" if wanted.size() == 1 else "%d doors" % wanted.size())) if not wanted.is_empty() else "Press D and click a wall to build one."],
 					shut, {"doors": wanted} if not wanted.is_empty() else {})
+	# Pilot guns and the cockpit battery (vision 2026-12-19 (f), cold run 1:
+	# LOW BATTERY 35 s into a first flight came out of the blue).
+	var pilot_guns := cells.filter(func(c): return is_weapon(c[0]) and str(c[4]) == "helm" and not (c.size() > 7 and c[7]))
+	if not pilot_guns.is_empty():
+		var bat := 0
+		var src := "reactor"
+		for c in cells:
+			bat = maxi(bat, int(Defs.MODULES[c[0]].get("battery", 0)) if int(Defs.MODULES[c[0]].get("cp_supply", 0)) > 0 else 0)
+			if str(c[0]).begins_with("core"):
+				src = "power core"
+		if bat > 0:
+			var vol := int(floor(bat / Supply.PILOT_VOLLEY_COST))
+			add.call("pilot_battery", ADVICE, "PILOT GUNS", "Your pilot guns fire from the cockpit's battery: %d volleys, then someone carries a fresh battery from the %s. Flying alone, that someone is you." % [vol, src])
+	# Every gun a gunner's: LMB at the helm fires nothing (cold run 3).
+	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
+	if not real_guns.is_empty() and pilot_guns.is_empty():
+		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "No gun is the pilot's: bots or crewmates fire these. LMB fires only pilot guns.")
 	var s := stats(d)
+	# Slow for its size, with the number (cold run 3: a corvette on one
+	# thruster crawled at 5 m/s and nothing said so).
+	var pushers := cells.filter(func(c): return has_nozzle(c[0]) and not (c.size() > 7 and c[7]))
+	if not pushers.is_empty() and float(s.top_speed) < Defs.SLOW_TIP_SPEED:
+		add.call("slow", ADVICE, "SLOW", "%d m/s. %s for a ship this size: add thrusters at the back." % [roundi(s.top_speed), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
 	if s.cp_cost > s.cp_supply:
 		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a cockpit (10)." % [s.cp_cost, s.cp_supply])
 	issues.sort_custom(func(a, b): return a.sev > b.sev)
@@ -1117,6 +1145,55 @@ static func thrust_spots(cells: Array) -> Array:
 		if free:
 			out.append(q)
 	return out
+
+
+## A plain part name for check lines ("Laser S", "Small thruster").
+static func _plain(t: String) -> String:
+	var n: String = Defs.MODULES.get(t, {}).get("name", "")
+	return n if n != "" else t.capitalize().replace("_", " ")
+
+
+## For a part nobody can reach: the 1x1 armour cell(s) touching it that,
+## turned corridor, let crew walk to it (tried for real, shortest first:
+## one cell, then a pair). Returns the first cell; "also" cells via
+## skin_path. null when no armour opening helps.
+static func skin_way(cells: Array, i: int, _lost: Array, only := {}):
+	var p = skin_path(cells, i, only)
+	return null if p == null else p[0]
+
+
+static func skin_path(cells: Array, i: int, only := {}):
+	var at := owners(cells)
+	var mine := {}
+	for q in covered(cells[i]):
+		mine[q] = true
+	var flat := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+	var ok := func(n: Vector3i) -> bool:
+		if mine.has(n) or not at.has(n):
+			return false
+		var j: int = at[n]
+		return Defs.family(cells[j][0]) == "armor" and footprint(cells[j][0]) == Vector3i.ONE and (only.is_empty() or only.has(n))
+	var firsts := []
+	for q in mine:
+		for dv in flat:
+			if ok.call(q + dv) and not firsts.has(q + dv):
+				firsts.append(q + dv)
+	var paths := []
+	for n in firsts:
+		paths.append([n])
+	for n in firsts:
+		for dv in flat:
+			var n2: Vector3i = n + dv
+			if ok.call(n2) and not firsts.has(n2):
+				paths.append([n, n2])
+	for path in paths.slice(0, 30):
+		var trial := cells.duplicate()
+		for c in path:
+			trial[at[c]] = ["hull", c.x, c.y, c.z, "", "", 0, false]
+		var lost := Doorways.unreachable(trial, Doorways.every_spot(trial))
+		if not (i in lost):
+			return path
+	return null
 
 
 static func hatch_spot(cells: Array, _d := {}):

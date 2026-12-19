@@ -170,10 +170,36 @@ def hud_sig(avoid, box):
     x0, y0, x1, y1 = box
     out = []
     for a in avoid:
-        if a[0] + a[2] <= x0 or a[0] >= x1 or a[1] + a[3] <= y0 or a[1] >= y1:
-            continue
-        out.append([round((a[0] - x0) / 16), round((a[1] - y0) / 16), round(a[2] / 16), round(a[3] / 16)])
+        ix = min(a[0] + a[2], x1) - max(a[0], x0)
+        iy = min(a[1] + a[3], y1) - max(a[1], y0)
+        if ix <= 0 or iy <= 0 or ix * iy < 0.25 * a[2] * a[3]:
+            continue   # mostly outside the picture: not part of what it shows
+        e = [round((a[0] - x0) / 16), round((a[1] - y0) / 16), round(a[2] / 16), round(a[3] / 16)]
+        if e not in out:   # a mark is recorded this frame and last frame
+            out.append(e)
     return sorted(out)
+
+
+def fixed(im, js, avoid):
+    """The rects the HUD signature is built from: the screen-fixed HUD when
+    the still records it (marks that follow ships are left out), else all."""
+    if "fixed" in js:
+        return [a for a in js["fixed"] if drawn(im, a)]
+    return avoid
+
+
+def same_hud(a, b):
+    """Same elements, each within one 16 px step (a mark that follows a
+    moving ship is not a HUD change)."""
+    if len(a) != len(b):
+        return False
+    left = list(b)
+    for e in a:
+        m = next((q for q in left if all(abs(e[k] - q[k]) <= 1 for k in range(4))), None)
+        if m is None:
+            return False
+        left.remove(m)
+    return True
 
 
 def check_hud(root, to, sig):
@@ -183,7 +209,7 @@ def check_hud(root, to, sig):
     os.makedirs(d, exist_ok=True)
     f = os.path.join(d, to.replace("/", "_") + ".json")
     old = json.load(open(f)) if os.path.exists(f) else None
-    if old is not None and old != sig:
+    if old is not None and not same_hud(old, sig):
         print("  HUD CHANGED in %s: look at it, and show vision if what it shows changed" % to)
     json.dump(sig, open(f, "w"))
 
@@ -205,6 +231,12 @@ def boxed(src, f, js, o):
     crop = im.crop((x0, y0, x1, y1))
     if "ring" in o:
         ring_at(ImageDraw.Draw(crop), o["ring"][0] - x0, o["ring"][1] - y0, o["ring"][2])
+    if "mark" in o:
+        # One row ringed: a rounded box round it (a table row is wide).
+        m = o["mark"]
+        d = ImageDraw.Draw(crop)
+        for wd, col in ((8, PLATE), (3, RING)):
+            d.rounded_rectangle((m[0] - x0, m[1] - y0, m[2] - x0, m[3] - y0), radius=10, outline=col, width=wd)
     if "pair" in o:
         # [left still's step id, its box]: left half from that still.
         lf, lb = o["pair"]
@@ -226,7 +258,7 @@ def boxed(src, f, js, o):
         crop = g
     avoid = [a for a in js.get("avoid", []) if drawn(im, a)]
     cut = cut_area(x0, y0, x1 - x0, y1 - y0, avoid)
-    return crop, hud_sig(avoid, (x0, y0, x1, y1)), cut
+    return crop, hud_sig(fixed(im, js, avoid), (x0, y0, x1, y1)), cut
 
 
 def main(src, root, course):
@@ -275,7 +307,7 @@ def main(src, root, course):
         if scale != 1.0:
             crop = crop.resize((out_w, out_h), Image.LANCZOS)
         crop.save(os.path.join(dst, f), optimize=True)
-        check_hud(root, to, hud_sig(avoid, (x0, y0, x0 + cw, y0 + ch)))
+        check_hud(root, to, hud_sig(fixed(im, js, avoid), (x0, y0, x0 + cw, y0 + ch)))
         print("sheet picture %s: crop %dx%d at %d,%d, %d ring(s)%s" % (to, cw, ch, x0, y0, min(len(pts), 2),
               "" if cut == 0 else "  CUTS HUD (%d px2): check it" % cut))
 

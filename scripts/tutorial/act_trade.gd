@@ -236,5 +236,11 @@ func _trade_box() -> Dictionary:
 		for n in h.find_children("*", "Label", true, false):
 			if (n as Label).text == "Goods" and (n as Label).is_visible_in_tree():
 				var p: Vector2 = (n as Label).get_global_rect().position
-				return {"to": "mining/trade", "box": [int(p.x - 12.0), int(p.y - 6.0), int(p.x + 568.0), int(p.y + 126.0)]}
+				var box := [int(p.x - 12.0), int(p.y - 6.0), int(p.x + 568.0), int(p.y + 126.0)]
+				# QA r15: one ringed row (Volatiles, the row this step uses).
+				for m in h.find_children("*", "Label", true, false):
+					if (m as Label).text == "Volatiles" and (m as Label).is_visible_in_tree():
+						var r: Rect2 = (m as Label).get_global_rect()
+						return {"to": "mining/trade", "box": box, "mark": [int(p.x - 8.0), int(r.position.y - 6.0), int(p.x + 564.0), int(r.end.y + 6.0)]}
+				return {"to": "mining/trade", "box": box}
 	return {"to": "mining/trade", "box": [20, 222, 600, 354]}

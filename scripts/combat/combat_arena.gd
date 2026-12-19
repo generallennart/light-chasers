@@ -332,6 +332,11 @@ func _watch_frame_rate() -> void:
 		if not test and (Quality.low() or _time < 20.0 and multiplayer.is_server()):
 			slow[0] = 0
 			return
+		# Not while a lesson card is up (QA r15: it lay over the card in
+		# drills); said once free play starts if it is still slow.
+		if not test and tutorial != null and is_instance_valid(tutorial) and not bool(tutorial.get("free_play")):
+			slow[0] = mini(slow[0], 5)
+			return
 		slow[0] = slow[0] + 1 if Engine.get_frames_per_second() < 28 or test else 0
 		if slow[0] < 6:
 			return
@@ -390,6 +395,9 @@ var _spawned_once := false   # set once the opening fleets are placed
 
 ## Metres between the two fleets at a duel/test-fight start (see Defs).
 func duel_gap() -> float:
+	var tf := first_flight_gap()
+	if tf > 0.0:
+		return tf
 	var reach := 0.0
 	for t in fleets.size():
 		for dn in fleets[t]:
@@ -397,6 +405,20 @@ func duel_gap() -> float:
 	var gap := maxf(Defs.DUEL_MIN_GAP, reach + Defs.DUEL_GAP_EXTRA)
 	gap = minf(gap, Clarity.SIGHT_RADIUS - Defs.DUEL_SIGHT_MARGIN)   # the enemy is in sight from the start
 	return maxf(gap, reach + Defs.SPAWN_CLEAR_MARGIN)               # ...but never inside anyone's reach
+
+
+## Builder test flight, "holds still": the target starts inside your own
+## shortest gun reach (Defs.TEST_FLIGHT_REACH_FRAC), so the first flight is
+## aiming, not half a minute of travel. 0 when it does not apply.
+func first_flight_gap() -> float:
+	if not Net.settings.get("test_flight", false) or int(Net.settings.get("bots", 1)) != Net.BOTS_DUMMIES:
+		return 0.0
+	var reach := INF
+	for c in DesignLib.get_design(str(Net.settings.get("my_ship", ""))).get("cells", []):
+		var t := str(c[0])
+		if DesignLib.is_weapon(t) and Defs.part_reach(t) > 0.0:
+			reach = minf(reach, Defs.part_reach(t))
+	return 0.0 if reach == INF else reach * Defs.TEST_FLIGHT_REACH_FRAC
 
 
 ## The longest reach of a live ship's working-or-not parts (cached per layout).
@@ -3352,7 +3374,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
-		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke)
+		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon)
 	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
@@ -4018,6 +4040,35 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
+## QA r15 guard: a breach a step away (not in reach) outranks a part repair
+## in the R row; in reach the progress row speaks; none far away.
+func _crew_test_near_hazard(own: Node, fails: Array) -> void:
+	var saved_b: Dictionary = own.breaches
+	var saved_f: Dictionary = own.fires
+	own.fires = {}
+	var t0: Vector3i = Vector3i(-999, 0, 0)
+	var t2: Vector3i
+	for t: Vector3i in Interior.tiles(own):
+		var far := t + Vector3i(2, 0, 0)
+		if Interior.walkable(own, t) and Interior.walkable(own, far):
+			t0 = t
+			t2 = far
+			break
+	if t0.x != -999:
+		var here := Interior.tile_center(t0)
+		own.breaches = {t2: 0.3}
+		if not Hazards.near_label(own, here).contains("SEAL THE HULL BREACH"):
+			fails.append("R row: a breach two tiles away did not outrank the part repair")
+		own.breaches = {t0: 0.3}
+		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
+			fails.append("R row: a breach in reach must show its progress row, not the step-to-it row")
+		own.breaches = {t0 + Vector3i(40, 0, 0): 0.3}
+		if Hazards.near_label(own, here) != "":
+			fails.append("R row: a far breach took over the R row")
+	own.breaches = saved_b
+	own.fires = saved_f
+
+
 ## Lift 2 guard: the repair cue runs only while the job moves forward.
 func _crew_test_work_cue(fails: Array) -> void:
 	var a := Node.new()
@@ -4156,6 +4207,7 @@ func _run_crew_test() -> void:
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_work_cue(fails)
+	_crew_test_near_hazard(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
@@ -4846,6 +4898,59 @@ func _run_crew_test() -> void:
 	var pc14: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
 	if not pc14.contains("eva_home_word = \"YOUR SHIP\"") or not pc14.contains("Clarity.tab_info_rect.grow"):
 		fails.append("HUD: the spacewalk must point to YOUR SHIP at any distance, and notices must step below the Tab info lines")
+	# Guard (HUD thread, vision 19 Dec): 1280x720 is the smallest layout. The
+	# window cannot go below it, and a smaller picture is that layout scaled.
+	var net19: String = FileAccess.get_file_as_string("res://scripts/net/net.gd")
+	if Net.MIN_UI != Vector2i(1280, 720) or not net19.contains("root.min_size = MIN_UI") or not net19.contains("sz.x / float(MIN_UI.x)"):
+		fails.append("window: nothing is laid out below 1280x720 (minimum window size, smaller pictures scale down whole)")
+	# Guard (HUD thread, vision 19 Dec, a first test flight): a held fire
+	# button never reads HOLDING FIRE; a ship that cannot jump shows no SPACE
+	# line until the key is pressed; the lock keeps the same five keys in place.
+	var vb19: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	var ph19: String = FileAccess.get_file_as_string("res://scripts/combat/pilot_hud.gd")
+	if vb19.contains("+= \"    HOLDING FIRE\"") or not vb19.contains("FIRES WHEN CHARGED"):
+		fails.append("weapon bar: a held fire button says FIRES WHEN CHARGED, never HOLDING FIRE")
+	if not ph19.contains("elif now - _space_flash < 4.0:"):
+		fails.append("pilot keys: no SPACE line on a ship that cannot jump, until the key is pressed")
+	if not ph19.contains("Clarity.under_hud_row(r, _row_back)") or not ph19.contains("cx = _fly_cx(cx, y)"):
+		fails.append("pilot keys: the travel row is placed first (the status line steps clear of it), and the bottom row starts clear of the ship bar")
+	var pc19: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not vb19.contains("var shows := false") or not pc19.contains("_volley_bar.visible and _volley_bar.shows"):
+		fails.append("status line: on a seat without guns it takes the weapon bar's place (bottom centre), not a place above an empty bar")
+	# Guard (weapons, cold run 2): a volley's misses are reported a full
+	# flight after firing; they join the line their hits opened ("4/6 HIT",
+	# never "4/4 HIT" then "0/2 HIT"), and never a later volley's line.
+	var fx19 = load("res://scripts/clarity/clarity_fx.gd")
+	var lw19 := ""
+	for wn in Defs.WEAPONS:
+		if Defs.WEAPONS[wn].has("range") and not Defs.WEAPONS[wn].has("homing"):
+			lw19 = wn
+			break
+	var fly19: float = fx19.miss_delay(lw19)
+	# fired at t=0, hits land at 0.4..0.5 s, the miss is reported at fly19.
+	if lw19 == "" or not fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19, lw19):
+		fails.append("LAST VOLLEY: a miss reported after its volley's hits must join that volley's line")
+	if lw19 != "" and fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19 + 4.0, lw19):
+		fails.append("LAST VOLLEY: a miss from a later volley must not join an old line")
+	# Guard (HUD thread, QA r15 + builder cold run 3).
+	var gs15: String = FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd")
+	var gx15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd")
+	var gh15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy_hud.gd")
+	var pc15: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not gs15.contains("Clarity.add_block(to_global_rect(back))") or not gx15.contains("is_compass_letter(str(it[0])) and Clarity.under_hud(box.grow(COMPASS_MARGIN))") \
+			or not Galaxy.is_compass_letter("W") or Galaxy.is_compass_letter("STAR"):
+		fails.append("compass: a compass letter is never drawn over HUD words (the gun key row is a HUD block)")
+	if gh15.contains("_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text") or not gh15.contains("ctl.notice_idle()"):
+		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
+	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
+		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
+	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
+		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
+	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
+		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
+	var ph19s = load("res://scripts/combat/pilot_hud.gd")
+	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
+		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -5008,6 +5113,8 @@ func _take_screenshots(prefix: String) -> void:
 				ships[crew[me].ship].target_module = 0
 				if controller and not "--shot-no-fire" in OS.get_cmdline_user_args():
 					controller._autofire[crew[me].seat] = true
+				if controller and "--shot-lock" in OS.get_cmdline_user_args():
+					controller._lock_on = true   # dev still: the pilot's lock key row
 				# --shot-backdrop=star|nebula: a bright wall far behind your
 				# target (do white marks hold against a bright sky?).
 				for bd in OS.get_cmdline_user_args():

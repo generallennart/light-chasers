@@ -221,6 +221,33 @@ static func work_label(s: Node, local: Vector3, extinguisher := false) -> String
 	return ""
 
 
+## A fire or breach close by but not yet in reach (QA r15: the R row offered
+## "REPAIR the CARGO" a step from the breach the card and arrow named). The
+## urgent job outranks a part repair in the R row: "Hold R: SEAL THE HULL
+## BREACH (step to it first)". "" when none within NEAR_M on your deck, or one is in reach
+## (work_label speaks then).
+const NEAR_M := 6.0
+
+static func near_label(s: Node, local: Vector3) -> String:
+	if work_label(s, local) != "":
+		return ""
+	var deck := Interior.tile_of(local).y
+	var best := ""
+	var best_d := NEAR_M
+	for kind in ["fires", "breaches"]:
+		var d: Dictionary = s.fires if kind == "fires" else s.breaches
+		for t in d:
+			if not (t is Vector3i) or t.y != deck:
+				continue
+			var c := Interior.tile_center(t)
+			var dist := Vector2(c.x - local.x, c.z - local.z).length()
+			# Fire first at equal distance (same order as the arrows).
+			if dist < best_d - (0.01 if kind == "breaches" else 0.0):
+				best_d = dist
+				best = "Hold {fix}: PUT OUT THE FIRE (step to it first)" if kind == "fires" else "Hold {fix}: SEAL THE HULL BREACH (step to it first)"
+	return Keybinds.fmt(best) if best != "" else ""
+
+
 ## Damage per second to a crew member standing at local on ship s.
 ## Fire hurts by how big it still is, and half as much while you fight it
 ## (QA r4: one bare-handed fire killed the crew member about half the time;

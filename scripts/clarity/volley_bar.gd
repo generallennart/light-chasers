@@ -56,7 +56,14 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## False while the bar draws nothing (a seat without guns): the status line
+## then takes the bar's place, so a gunless ship's action line ("HOLD K:
+## detonate") sits where every other ship has its weapons (vision 19 Dec).
+var shows := false
+
+
 func _draw() -> void:
+	shows = false
 	var ship := _ship()
 	if ship == null:
 		return
@@ -68,6 +75,7 @@ func _draw() -> void:
 			guns.append(i)
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar
+	shows = true
 	var full: float = ship.seat_full_charge(seat)
 	# Which guns can actually fire at the target right now (weapons thread:
 	# firing arcs, own parts in the way).
@@ -195,11 +203,18 @@ func _draw() -> void:
 	if not why.is_empty() and not far:
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		head += "    HOLDING FIRE"
+		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
+		# was held. The held button fires each volley the moment it is
+		# charged, so the line says that; heads that say why nothing fires
+		# (out of range, nothing loaded, lost) get no promise added.
+		if head.begins_with("CHARGING"):
+			head += "    FIRES WHEN CHARGED"
+		elif ready:
+			head += "    FIRING"
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:
 		# Narrow pane: short words, same facts.
-		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace("GUNS READY - CLICK FIRES AHEAD", "READY - FIRES AHEAD").replace(" GUNS CAN HIT IT", " CAN HIT").replace("HOLDING FIRE", "FIRING").replace("    ", "   ")
+		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace("GUNS READY - CLICK FIRES AHEAD", "READY - FIRES AHEAD").replace(" GUNS CAN HIT IT", " CAN HIT").replace("FIRES WHEN CHARGED", "WILL FIRE").replace("    ", "   ")
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).

@@ -182,6 +182,17 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				move.z = 0.3
 				break
 		var far_in: bool = dist > pref * FAR_CLOSE_MULT
+		# Broadside close (vision 19 Dec):
+		# once a side's guns reach, close in showing that side instead of the
+		# nose, thrusting toward the target in the ship's own frame.
+		var reach_side := _reach_side(ship, target, dist) if far_in and broadside_in_reach else Vector3.ZERO
+		if far_in and reach_side != Vector3.ZERO and reach_side != Vector3(0, 0, -1):
+			var face2: Vector3 = Basis(Vector3.UP, atan2(-reach_side.x, -reach_side.z)).inverse() * local
+			turn = Vector3(clampf(face2.y * 1.6, -1, 1), clampf(-face2.x * 1.6, -1, 1), 0.0)
+			if face2.z > 0.0:
+				turn.y = 1.0 if face2.x <= 0.0 else -1.0
+			move = flat
+			far_in = false   # boost below still closes a long gap (BOOST_GAP)
 		if far_in:
 			# Nose on, full burn (the main thrusters push forward).
 			turn = Vector3(clampf(local.y * 2.0, -1, 1), clampf(-local.x * 2.0, -1, 1), 0.0)
@@ -278,6 +289,40 @@ static func _best_side(ship: Node) -> Vector3:
 			best = k
 	ship.set_meta(key, best)
 	ship.set_meta(key + "_f", Engine.get_physics_frames())
+	return best
+
+
+## Vision 19 Dec: on by default; --bot-no-broadside = the old nose-on close.
+static var broadside_in_reach: bool = not "--bot-no-broadside" in OS.get_cmdline_user_args()
+
+
+## The side (ship-local, level) with the most firepower whose guns reach
+## dist; ZERO when nothing reaches yet.
+static func _reach_side(ship: Node, target: Node, dist: float) -> Vector3:
+	var score := {}
+	for i in ship.types.size():
+		var md: Dictionary = Defs.MODULES[ship.types[i]]
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or not Defs.WEAPONS.has(md.weapon):
+			continue
+		var w: Dictionary = Defs.WEAPONS[md.weapon]
+		if w.has("kind"):
+			continue   # tractors and beams are not the opening shot
+		var f: Vector3 = Gunnery.gun_dir(ship, i)
+		if absf(f.y) > 0.5:
+			continue
+		var fly: float = FIRE_FLIGHT_MAX if w.has("homing") else FIRE_FLIGHT_UNGUIDED
+		if target != null and "velocity" in target and target.velocity.length() < STILL_SPEED:
+			fly = INF
+		if minf(float(w.get("range", 0.0)), Clarity.speed(w) * fly) < dist:
+			continue
+		var k := Vector3(roundf(f.x), 0.0, roundf(f.z))
+		score[k] = score.get(k, 0.0) + float(w.damage) * float(w.get("burst", 1)) * float(w.get("barrels", 1)) / maxf(0.5, float(w.charge))
+	var best := Vector3.ZERO
+	var bv := 0.0
+	for k in score:
+		if score[k] > bv * (1.0 if best != Vector3(0, 0, -1) else SIDE_STICKY):
+			bv = score[k]
+			best = k
 	return best
 
 

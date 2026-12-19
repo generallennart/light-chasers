@@ -259,11 +259,25 @@ func _default_name() -> String:
 static var ui_scale := 1.0
 
 
+const MIN_UI := Vector2i(1280, 720)
+
+
 func _fit_ui() -> void:
 	var root := get_tree().root
 	var sz := Vector2(root.size)
 	var k := clampf(minf(sz.y / 900.0, sz.x / 1280.0), 1.0, 4.0)
 	k = snappedf(k, 0.05)
+	# 1280x720 is the smallest size the game is laid out for (vision, 19 Dec:
+	# every screen is reviewed there; at 960x540 the ship bar covered the
+	# weapon bar). The window cannot be dragged smaller, and a picture that
+	# is smaller anyway (a tiny display, a forced size) is the 1280x720
+	# layout scaled down as a whole, never laid out at fewer pixels.
+	if root.min_size == Vector2i.ZERO and DisplayServer.get_name() != "headless":
+		var usable: Vector2i = DisplayServer.screen_get_usable_rect(root.current_screen).size
+		if usable.x >= MIN_UI.x and usable.y >= MIN_UI.y:
+			root.min_size = MIN_UI
+	if sz.x < MIN_UI.x - 0.5 or sz.y < MIN_UI.y - 0.5:
+		k = maxf(0.3, minf(sz.x / float(MIN_UI.x), sz.y / float(MIN_UI.y)))
 	ui_scale = k
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND

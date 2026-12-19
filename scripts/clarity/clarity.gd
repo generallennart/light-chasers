@@ -335,6 +335,17 @@ static func under_hud_but(r: Rect2, skip: Rect2) -> bool:
 			return true
 	return _in_extra(r, skip)
 
+## The helm status line's block (also in hud_blocks). The pilot's travel row
+## does NOT step away from it: the row is placed first (under your ship) and
+## the status line then finds a place clear of the row. With each stepping
+## away from the other they swapped places every frame (gunless Bomber).
+static var status_block := Rect2()
+static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
+	for b in hud_blocks:
+		if b != status_block and b.intersects(r):
+			return true
+	return _in_extra(r, skip)
+
 
 ## Gun view: can any gun of your seat fire where you point right now?
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
@@ -439,6 +450,9 @@ static func range_to(p: Vector3, cam: Node3D = null) -> float:
 
 ## True while you walk inside a ship (set by the player controller).
 static var walking := false
+## True while the killcam replay covers the screen: the live space labels
+## belong to another camera, so they hide (QA r15).
+static var replay_on := false
 ## Your head tag on foot (BURNING / LOW AIR / NO AIR plate and health bar),
 ## as drawn last frame by crew_overlay: room trouble badges keep off it.
 static var head_rect := Rect2()

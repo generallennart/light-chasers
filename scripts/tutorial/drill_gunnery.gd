@@ -5,7 +5,7 @@ extends "res://scripts/tutorial/act_fight.gd"
 ## with the mouse, fire, then it starts to move: T locks it and shows where
 ## to lead, hold RMB to zoom, Z swaps gun view and target window, and when it
 ## goes behind the hull or out of the turret's arc the sight says so.
-## About three minutes.
+## About one minute (reading pace).
 
 const SHIP := "Ranger"
 const SEAT := "gun1"
@@ -256,9 +256,14 @@ func _steps_all() -> Array:
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
 			"solve": func(): await beat(); await tap(KEY_Z)},
-		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [744, 0, 1280, 720], "pair": ["view", [420, 250, 860, 520]], "height": 270}], "sheet_only": true, "sheet": 1.5, "sheet_keep": ["window"], "text": "",
-			"check": func(): return tut._t_step > 2.5,
-			"solve": func(): await until(func(): return tut._t_step > 2.5, 10.0)},
+		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [744, 0, 1280, 720], "pair": ["view", [420, 250, 860, 520]], "height": 270}], "sheet_only": true, "sheet": 0.5, "sheet_keep": ["window"], "text": "",
+			# The still waits for the target window to be fully up (a still
+			# taken while it fades in left the HUD flag flickering).
+			"sheet_pre": func():
+				await until(func(): return Clarity.card_windows.any(func(r): return r.position.x >= 700.0), 3.0)
+				await wait(0.6),
+			"check": func(): return tut._t_step > 5.0,
+			"solve": func(): await until(func(): return tut._t_step > 5.0, 10.0)},
 		{"id": "kill", "sheet_out": [{"box": [470, 270, 810, 460], "ring": [640, 366, 44]}], "sheet": 0.3,
 			"sheet_pre": func(): await until(func(): return _health("drone") < 0.55 or _dead("drone"), 30.0), "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),
@@ -270,9 +275,16 @@ func _steps_all() -> Array:
 					await tap(KEY_Z)   # back to the view you started in
 				await _fire_until(func(): return _dead("drone"), _lead_point, 80.0),
 			"limit": 100.0},
-		{"id": "scan", "sheet_only": true, "sheet": 0.1, "sheet_keep": ["window"], "text": "",
+		{"id": "scan", "sheet_only": true, "sheet": 0.1, "text": "",
 			"sheet_out": _scan_box,
-			"sheet_pre": func(): await until(func(): return _scan_ready, 30.0); await wait(0.5),
+			"sheet_pre": func():
+				await until(func(): return _scan_ready, 30.0)
+				# Pin the view on the scanned ship right before the still (it
+				# drifts meanwhile; a still taken anywhere else moved the crop).
+				var d := ship_of("drone2")
+				if d and my_ship():
+					sheet_cam(d.global_position, my_ship().global_position, 34.0)
+				await wait(0.4),
 			"sheet_post": sheet_cam_off,
 			"enter": _scan_pose,
 			"check": func(): return _scan_ready and tut._t_step > 6.0,

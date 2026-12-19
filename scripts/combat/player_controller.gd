@@ -302,7 +302,7 @@ func _ready() -> void:
 	# Over a white-hot star the status lines (JUMP CHARGING, CRUISING) must
 	# still read (vision): a dark backing behind the text.
 	vbg = StyleBoxFlat.new()
-	vbg.bg_color = Color(0, 0, 0, 0.7)
+	vbg.bg_color = Color(0.02, 0.03, 0.06, 0.82)   # the weapon bar caption's plate (vision 19 Dec)
 	vbg.content_margin_left = 10
 	vbg.content_margin_right = 10
 	vbg.content_margin_top = 2
@@ -393,10 +393,10 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(640, 0)
 		_volley_label.size = Vector2(640, 0)
 		var lift := 100.0 if (pilot_locked() or acro) else (64.0 if _my().get("seat", "") == "helm" else 20.0)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			lift += 104.0
 		var bottom := vs.y - lift
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# The bar draws its head word ("VOLLEY READY") just above its own
 			# rect: stay clear of it (QA r3: SPACE note sat on that line).
 			bottom = minf(bottom, _volley_bar.global_position.y - 24.0)
@@ -411,7 +411,7 @@ func _place_volley_label() -> void:
 		_volley_label.custom_minimum_size = Vector2(w, 0)
 		_volley_label.size = Vector2(w, 0)
 		_volley_label.position = Vector2(x0, vs.y - 20.0 - _volley_label.get_combined_minimum_size().y)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# Above the volley bar, never on top of its lines.
 			_volley_label.custom_minimum_size = Vector2(_volley_bar.size.x, 0)
 			_volley_label.size = Vector2(_volley_bar.size.x, 0)
@@ -423,7 +423,7 @@ func _place_volley_label() -> void:
 		_volley_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_volley_label.custom_minimum_size = Vector2(520, 0)
 		_volley_label.position = Vector2(vs.x / 2.0 - 260, vs.y - 110)
-		if _volley_bar and _volley_bar.visible:
+		if _volley_bar and _volley_bar.visible and _volley_bar.shows:
 			# Above the weapon bar and its head word, never across it (QA
 			# r10: "PILOT LOCKED ON ..." covered the bar in the gun seat).
 			_volley_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -444,23 +444,41 @@ func _place_volley_label() -> void:
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
 		var sr: Rect2 = Clarity.own_ship_rect
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		# own_ship_rect is written with the travel row: while that row is not
+		# drawn (locked on) it is stale and would push the line off for nothing.
+		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 and Clarity.travel_row_on() else Rect2()
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
+		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
+		var tl: Rect2 = Clarity.target_label_rect.grow(3.0) if Engine.get_process_frames() - Clarity.target_frame <= 2 else Rect2()
+		var tb: Rect2 = Clarity.bracket_now().grow(3.0)
 		var hits := func(r: Rect2) -> bool:
-			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r))
+			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r)) \
+				or (tl.size.x > 0.0 and tl.intersects(r)) or (tb.size.x > 6.0 and tb.intersects(r))
 		if hits.call(plate):
 			var tries := []
 			if row.size.x > 0.0:
 				tries.append(row.end.y + 4.0)
 				tries.append(row.position.y - 4.0 - lsz.y)
 			if hull.size.x > 0.0:
+				tries.append(hull.end.y + 8.0)
 				tries.append(hull.position.y - 6.0 - lsz.y)
 				if row.size.x > 0.0:
 					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
-			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible else vs.y
+			# Any free height: down from where it stood first, then up.
+			for st in 12:
+				tries.append(plate.position.y + 26.0 * (st + 1))
+			for st in 16:
+				tries.append(plate.position.y - 26.0 * (st + 1))
+			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible and _volley_bar.shows else vs.y
 			for ty in tries:
 				var cand := Rect2(Vector2(plate.position.x, ty), plate.size)
-				if ty > 8.0 and cand.end.y <= vb_top and not hits.call(cand):
+				var blocked := false
+				for hb: Rect2 in Clarity.hud_blocks:
+					if hb != Clarity.status_block and hb.intersects(cand):
+						blocked = true
+						break
+				if ty > 8.0 and cand.end.y <= vb_top and not blocked and not hits.call(cand):
 					_volley_label.position.y = ty
 					break
 		# Plate cut to the text (a 640 px plate reads as a bar over the ship).
@@ -604,6 +622,28 @@ func _show_notice(text: String) -> void:
 	_notice_tw = create_tween()
 	_notice_tw.tween_interval(4.0)
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
+
+
+const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
+const NO_GUN_REPEAT := 8.0
+var _fire_was := false
+var _no_gun_said := -100.0
+
+
+## The ship has guns, but none belongs to the pilot's seat.
+static func no_pilot_gun(ship: Node) -> bool:
+	var any := false
+	for i in ship.types.size():
+		if Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
+			if ship.seat_of[i] == "helm":
+				return false
+			any = true
+	return any
+
+
+## True when the big notice line shows nothing (a queued line may use it).
+func notice_idle() -> bool:
+	return _notice != null and (_notice.modulate.a <= 0.05 or _notice.text.strip_edges() == "")
 
 
 func my() -> Dictionary:
@@ -982,6 +1022,7 @@ func _process(delta: float) -> void:
 			_last_view_xf = vc.global_transform
 			_last_view_fov = vc.fov
 			_last_ship_id = int(_my().ship)
+			_last_ship_at = Defs.game_time()
 			_last_ship_pos = arena.ships[_my().ship].global_position
 			_last_ship_r = float(arena.ships[_my().ship].radius)
 	var seat_snd: String = _my().get("seat", "")
@@ -1154,6 +1195,8 @@ func _process(delta: float) -> void:
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
 	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
+	if _dead_since >= 0.0:
+		col_layout = false   # dead: the death lines always sit top left at full size (QA r15, s_85)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
 	# The seat line never lies on the globe (small windows with the ship card
@@ -1241,7 +1284,7 @@ func _update_volley_label() -> void:
 		else:
 			lines.append("[%s] %d%% charging" % [bar, roundi(full * 100)])
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			lines[0] += "   HOLDING FIRE"
+			lines[0] += "   FIRES WHEN CHARGED" if full < 1.0 else "   FIRING"
 		var simple := Clarity.compact()
 		# Crew-wide strip so the crew can call "fire together".
 		var strip := []
@@ -1333,7 +1376,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var seat: String = me.seat
 	var input := {}
-	if _headless:
+	if _headless and not dev_pilot:
 		input = dev_input   # dev tools (perf_probe) fly a headless run
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
@@ -1372,6 +1415,14 @@ func _physics_process(delta: float) -> void:
 	# G: nothing shoots by itself. Holding the fire button while seated fires
 	# each volley the moment it is ready (_autofire is only the dev shot tool).
 	var holding := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	# A pilot whose ship has guns, none of them the pilot's: the fire button
+	# must not do nothing silently (builder cold run 3, vision). Said on the
+	# press, in the builder's CHECKS words, at most once every few seconds.
+	var fire_dev: bool = "--shot-fire-press" in OS.get_cmdline_user_args()
+	if seat == "helm" and ((holding and not _fire_was and no_pilot_gun(ship) and Defs.game_time() - _no_gun_said > NO_GUN_REPEAT) or (fire_dev and Defs.game_time() - _no_gun_said > 3.0)):
+		_no_gun_said = Defs.game_time()
+		_show_notice(NO_PILOT_GUN_LINE)
+	_fire_was = holding
 	if (holding or _autofire.get(seat, false)) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
@@ -1851,6 +1902,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var hz: String = Hazards.work_label(ship, _walk_pos, ext) if friendly else ""
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
+	if hz == "" and friendly and not key_down(Keybinds.key("fix")):
+		# A fire or breach a step away outranks a part repair here (QA r15);
+		# while R is held the row says what R is really doing.
+		hz = Hazards.near_label(ship, _walk_pos)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if friendly:
@@ -2161,6 +2216,7 @@ var _dead_clock := 0.0   # game seconds spent dead/spectating (physics ticks)
 var _last_view_xf := Transform3D()
 var _last_view_fov := 70.0
 var _last_ship_id := 0
+var _last_ship_at := -100.0   # game time you last sat in it (a pod or suit death is not its breakup)
 var _dead_hold := false
 var _last_ship_pos := Vector3.ZERO
 var _last_ship_r := 10.0
@@ -2215,7 +2271,10 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_since = now
 		_watch_i = 0
 		# Your ship went (not only you): hold on its breakup first.
-		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive)
+		# Only when you were in it as it went: after a death in a boarding pod
+		# or a suit the hold showed empty space under one small line (QA r15).
+		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive) \
+			and Defs.game_time() - _last_ship_at < DEAD_HOLD_FRESH
 		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
 		# it lay across the death banner (QA r10).
@@ -2233,7 +2292,9 @@ func _update_dead_view(me: Dictionary) -> void:
 		if not Smooth.on:
 			_dead_camera_place()
 		_kc_hide()
-		_hud.text = "YOUR SHIP WAS DESTROYED"
+		# The same place and size as every death line (top left), and the
+		# next thing that happens, so the 3 s are never one stray line.
+		_hud.text = "YOUR SHIP WAS DESTROYED\n" + _respawn_line(me, wait, false)
 		return
 	if _kc_play(now):
 		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
@@ -2271,7 +2332,7 @@ func _update_dead_view(me: Dictionary) -> void:
 			home = hs
 			break
 	var ship_lives: bool = home != null
-	var how := "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+	var how := _respawn_how(false, null)
 	var head := "YOUR SHIP WAS DESTROYED"
 	if ship_lives:
 		var cause: String = str(me.get("cause", ""))
@@ -2287,8 +2348,22 @@ func _update_dead_view(me: Dictionary) -> void:
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
 
 
+const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
+
+
+func _respawn_how(_ship_lives: bool, _home) -> String:
+	return "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+
+
+func _respawn_line(_me: Dictionary, wait: float, ship_lives: bool) -> String:
+	return (_respawn_how(ship_lives, null) % ceili(wait)) if wait > 0.0 else "Waiting for a free seat..."
+
+
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
 var dev_input := {}
+## Dev: a headless guard flies the real pilot input (lock, hold, fire button)
+## instead of dev_input (duel_open_test's passive and lock-fire checks).
+var dev_pilot := false
 
 
 ## The dead / spectator / pod camera, set each tick by _update_dead_view
@@ -2339,8 +2414,10 @@ func _kc_record(delta: float) -> void:
 	if _kc_clock < 1.0 / KC_FPS:
 		return
 	_kc_clock = 0.0
-	if not Clarity.fighting:
-		_kc_frames.clear()   # only fights are worth replaying
+	if not Clarity.fighting or Clarity.walking:
+		# Only fights are worth replaying, and only what you saw of space: a
+		# death just after stepping out must not replay the rooms (QA r15).
+		_kc_frames.clear()
 		_kc_armed = false
 		return
 	# A small 3D-only view of the same world: the replay must not carry the
@@ -2444,10 +2521,12 @@ func _kc_play(now: float) -> bool:
 		_kc_tex.set_image(_kc_frames[k])
 	_kc_rect.texture = _kc_tex
 	_kc_rect.visible = true
+	Clarity.replay_on = true
 	return true
 
 
 func _kc_hide() -> void:
+	Clarity.replay_on = false
 	if _kc_rect:
 		_kc_rect.visible = false
 
@@ -3092,7 +3171,10 @@ func _publish_hud_blocks() -> void:
 			vy = vr.end.y - vh
 		elif _volley_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER:
 			vy = vr.position.y + (vr.size.y - vh) / 2.0
-		out.append(Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0))
+		Clarity.status_block = Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0)
+		out.append(Clarity.status_block)
+	else:
+		Clarity.status_block = Rect2()
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.

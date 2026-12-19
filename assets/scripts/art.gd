@@ -255,7 +255,9 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		if Vector3(turned.z, turned.y, turned.x).is_equal_approx(fp):
 			b = b * Basis(Vector3.UP, PI / 2.0)
 		else:
-			b = Basis.from_scale(fp / turned) * b   # stretch along the ship's axes
+			# Stretch along the ship's axes (never by 1/0: a diagonal facing
+			# rounds an axis to 0).
+			b = Basis.from_scale(fp / turned.max(Vector3.ONE)) * b
 	holder.basis = b * Basis(Vector3.BACK, nozzle_roll) if nozzle_roll != 0.0 else b
 	root.add_child(holder)
 	var out := {"root": root, "body": null, "glow": null, "barrel": null, "wreck": null, "holder": holder}
@@ -421,9 +423,12 @@ static func part_facing(ship: Node, i: int) -> Vector3:
 		return DesignLib.FACING_DIRS.get(f, Vector3.ZERO)
 	if DesignLib.FACING_DIRS.has(f):
 		return DesignLib.FACING_DIRS[f]
-	var c := Vector3(ship.cells[i])
+	# Unset shield = outward along the main axis (ship.arc_dir, builder arc).
+	var c: Vector3 = ship.cell_pos(i) / Unit.CELL if ship.has_method("cell_pos") else Vector3(ship.cells[i])
 	c.y = 0.0
-	return c.normalized() if c.length() > 0.1 else Vector3.FORWARD
+	if c.length() < 0.1:
+		return Vector3.FORWARD
+	return Vector3(signf(c.x), 0, 0) if absf(c.x) > absf(c.z) else Vector3(0, 0, signf(c.z))
 
 
 # --- crew avatar and props (implementation in CrewArt) -------------------------

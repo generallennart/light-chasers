@@ -2,7 +2,7 @@ extends "res://scripts/tutorial/drill_crew.gd"
 ## TRAINING: BOARDING AND EVA (G 2026-12-18, aspect list with vision).
 ## Aboard a Ranger (drill_crew's start): stand up, out through the hatch,
 ## fly the suit to a small wreck, gather scrap, back in by the hatch. A last
-## card: the same works on enemy ships. About three minutes.
+## card: the same works on enemy ships. About two minutes (reading pace).
 
 const WRECK_OFF := 30.0   # m from the hatch
 const WRECK_R := 5.0
@@ -151,10 +151,14 @@ func steps() -> Array:
 			"marker": func(): return _wreck_at(), "label": "WRECK",
 			"hint": "Watch the AIR bar: 90 s, then you choke. Never go out near a fight.",
 			"solve": func(): await _suit_to(_wreck_at(), _near_wreck, 60.0), "limit": 80.0},
-		{"id": "scrap", "sheet": 1.0, "sheet_focus": func(): return [[Vector2(0.17, 0.12), -1.0]], "text": "Hold {USE} by the wreck: scrap goes into your hands.",
+		{"id": "scrap", "sheet": 0.2, "text": "Hold {USE} by the wreck: scrap goes into your hands.",
 			"check": _holding_scrap,
 			"marker": func(): return _wreck_at(), "label": "WRECK",
 			"hint": "Wrecks hold materials: carry them home to rebuild and build.",
+			# QA r15: the picture shows the act (suit at the wreck, hands
+			# on it), not the HUD line.
+			"sheet_pre": _scrap_pose, "sheet_post": sheet_cam_off,
+			"sheet_out": func(): return [screen_box(_suit_pos(), 460.0, 320.0, 0.0)].map(func(b): b["slide"] = true; return b),
 			"solve": _solve_scrap, "limit": 40.0},
 		{"id": "back", "sheet": 2.0, "text": "Fly back to the hatch and press {USE} to get in.",
 			"sheet_focus": func(): return [[_hatch_out(), -50.0]],
@@ -168,3 +172,16 @@ func steps() -> Array:
 		{"id": "board", "card": true, "title": "BOARDING",
 			"text": "Enemy ships work the same way: a hole lets you straight in, a hatch takes 10 s to force and everyone sees you coming. Inside, hold {FIX} to sabotage and click to shoot their crew. There is no way back."},
 	]
+
+
+## The SCRAP still: once the suit is at the wreck with {USE} held, a close
+## view from beside it.
+func _scrap_pose() -> void:
+	await until(func(): return _near_wreck() and Input.is_physical_key_pressed(Keybinds.key("use")), 25.0)
+	var p = _suit_pos()
+	if p == null:
+		return
+	var w := _wreck_at()
+	var side: Vector3 = (p as Vector3) + ((p as Vector3) - w).cross(Vector3.UP).normalized() * 10.0
+	sheet_cam(((p as Vector3) + w) * 0.5, side, 9.0)
+	await wait(0.3)
