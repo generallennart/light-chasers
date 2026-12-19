@@ -297,9 +297,9 @@ func _fog() -> void:
 	else:
 		match g.phenomena.nebula_at(at, sys):
 			"nebula_dark":
-				Clarity.fog_kind = "DARK NEBULA"
+				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_dark"]
 			"nebula_emission":
-				Clarity.fog_kind = "GLOWING NEBULA"
+				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_emission"]
 		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
 			Clarity.fog_kind = "SOOT CLOUD"
 	if Clarity.fog_kind != "":

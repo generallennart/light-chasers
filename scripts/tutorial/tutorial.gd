@@ -84,7 +84,7 @@ const COURSES := [
 		"sheet": {"sub": "how ships take hits, and how to read the damage",
 			"cards": [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
-				["RED, SMOKE, CRACKS", "Hurt parts glow red, then smoke, then crack. Cracked means close to breaking.", "hull"],
+				["RED, SMOKE, FIRE", "Hurt parts glow red, then smoke, then crack and burn. Burning means close to breaking.", "hull"],
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
 				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
 			]}},
@@ -653,6 +653,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	if not keep.has("labels") and gal:
 		hide.append(gal.get("_flat_ctl"))
 	Clarity.sheet_bare = not keep.has("window")
+	Clarity.sheet_no_aim = "aim" in st.get("sheet_hide", [])
 	for k in 5:
 		if not keep.has("keys"):
 			Clarity.dialog_up()
@@ -682,6 +683,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 			(n as CanvasItem).modulate.a = 1.0
 			(n as CanvasItem).self_modulate.a = 1.0
 	Clarity.sheet_bare = false
+	Clarity.sheet_no_aim = false
 	hud.visible = true
 	# What the picture is about (vision: crop tight on it, ring it): the
 	# step's "sheet_focus" gives points; the first is the crop centre, each

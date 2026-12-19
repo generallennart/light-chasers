@@ -38,6 +38,9 @@ func _ready() -> void:
 	Net.session_started.connect(_on_session_started)
 	Net.session_failed.connect(func(r): _set_status(r); _set_buttons(true))
 	_refresh_games(Net.games())
+	if Net.last_fail != "":
+		_set_status(Net.last_fail)
+		Net.last_fail = ""
 	_handle_command_line()
 
 
@@ -930,6 +933,9 @@ func _set_buttons(enabled: bool) -> void:
 
 
 ## Supports: --name=X  --bots=0|1|2|3|4  --play  --offline  --host  --join=IP  (after "--" on the command line)
+static var _launched := false
+
+
 func _handle_command_line() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--settings-test" in args:
@@ -1046,6 +1052,11 @@ func _handle_command_line() -> void:
 	# flags (--builder ...) must not send it back.
 	if Net.settings.get("coldrun_menu", false):
 		return
+	# Launch flags act once per run: a client sent back to the menu (host
+	# ended the game) must read why, not be sent off again by --play.
+	if _launched:
+		return
+	_launched = true
 	for a in args:
 		if a == "--builder" or a.begins_with("--builder="):
 			get_tree().change_scene_to_file.call_deferred(BUILDER)

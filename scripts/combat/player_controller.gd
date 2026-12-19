@@ -641,6 +641,15 @@ static func no_pilot_gun(ship: Node) -> bool:
 	return any
 
 
+var _was_dead := false   # the spectator view you are in began with a death (not a fresh join)
+
+
+## The line that greets you in a seat: who you are on a first spawn, "back"
+## only after a death.
+static func spawn_line(after_death: bool, seat_name: String, ship_name: String) -> String:
+	return ("BACK IN THE FIGHT: %s of %s" if after_death else "YOU ARE: %s of %s") % [seat_name.to_upper(), ship_name]
+
+
 ## True when the big notice line shows nothing (a queued line may use it).
 func notice_idle() -> bool:
 	return _notice != null and (_notice.modulate.a <= 0.05 or _notice.text.strip_edges() == "")
@@ -1352,7 +1361,9 @@ func _physics_process(delta: float) -> void:
 	if me.get("walk", 0) != 0 or me.get("seat", "") != "":
 		if _dead_since >= 0.0 and me.get("seat", "") != "" and arena.ships.has(me.get("ship", 0)):
 			# Respawned: say where you came back, so the new view makes sense.
-			_show_notice("BACK IN THE FIGHT: %s of %s" % [DesignLib.SEAT_NAMES.get(me.seat, me.seat).to_upper(), arena.ships[me.ship].display_name()])
+			# "BACK" only after a death (QA r16: a friend who had just joined
+			# over LAN was greeted with it); a first seat says who you are.
+			_show_notice(spawn_line(_was_dead, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
 			Clarity.hint_t = 0.0   # key hints show again for the new seat
 		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
 			var rs = arena.ships[me.walk]
@@ -1362,6 +1373,7 @@ func _physics_process(delta: float) -> void:
 				_show_notice(("RESPAWNED at %s. Press Y to take a spare ship or join a teammate" if rs.design.get("base", false)
 					else "RESPAWNED in the clone bay of %s") % rs.display_name())
 		_dead_since = -1.0
+		_was_dead = false
 		dead_watch = null
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
@@ -1905,9 +1917,19 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if hz == "" and friendly:
 		hz = ShipSystems.work_label(ship, _walk_pos)
 	if hz == "" and friendly and not key_down(Keybinds.key("fix")):
-		# A fire or breach a step away outranks a part repair here (QA r15);
+		# A fire or breach on your deck outranks a part repair here (QA r15/16);
 		# while R is held the row says what R is really doing.
-		hz = Hazards.near_label(ship, _walk_pos)
+		# Vision R16: any fire or breach on your deck names the R row; a part
+		# job wins only when you are nearer to it than to the hole AND face it.
+		var other_d := INF
+		var facing := false
+		if target >= 0:
+			var pt: Vector3 = Interior.near_cell_point(ship, target, _walk_pos)
+			var to := pt - _walk_pos
+			other_d = Vector2(to.x, to.z).length()
+			var nose := Vector3(-sin(_face_yaw), 0, -cos(_face_yaw))
+			facing = other_d < 0.5 or nose.dot(Vector3(to.x, 0, to.z).normalized()) > Hazards.FACING_DOT
+		hz = Hazards.near_label(ship, _walk_pos, other_d, facing)
 	if friendly and not brief:
 		lines.append("Gun power %d%%   Shield power %d%%" % [roundi(ship.fuel), roundi(ship.shield_power)])
 	if friendly:
@@ -2269,6 +2291,8 @@ func _update_dead_view(me: Dictionary) -> void:
 	# Game time (vision r12: no game rule on the wall clock). Phases:
 	# HOLD on your own ship's breakup, then the killcam, then allies.
 	var now := _dead_clock
+	if float(me.get("dead", 0.0)) > 0.0:
+		_was_dead = true   # a respawn timer runs: this is a death, not a first join
 	if _dead_since < 0.0:
 		_dead_since = now
 		_watch_i = 0

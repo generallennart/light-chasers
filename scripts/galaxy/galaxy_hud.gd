@@ -407,11 +407,13 @@ func _draw_status(vs: Vector2) -> void:
 			var trial: String = (line_t + " " + w).strip_edges()
 			if line_t != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
 				_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+				Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 				y += 18
 				line_t = w
 			else:
 				line_t = trial
 		_text_l(Vector2(Clarity.under_globe_x, y), line_t, 14, Color("f0e442"))
+		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
 	if rules.out.has(team) and rules.winner == -2:
@@ -496,6 +498,9 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
 	var top := p.y - float(size) - 2.0
 	draw_rect(Rect2(p.x - 6.0, top, w + 18.0, h), Color(0.02, 0.03, 0.06, 0.78))
 	draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
+	# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
+	# touched "BLUE CORE is loose").
+	Clarity.add_block(Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0, h)))
 	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
 	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
 	return h + 4.0
@@ -1004,6 +1009,35 @@ func _cloud_mask(sys: Dictionary) -> Array:
 	return _cloud_masks[key]
 
 
+## The centre of the drawn map cell of `kind` nearest `near` (system-local),
+## so a map label sits on its region, never in a hole or a shell's core.
+var _anchor_cache := {}
+func _region_anchor(sys: Dictionary, kind: String, near: Vector3) -> Vector3:
+	var ck := "%d:%s:%d:%d" % [int(sys.id), kind, roundi(near.x), roundi(near.z)]
+	if _anchor_cache.has(ck):
+		return _anchor_cache[ck]
+	var mk: Array = _cloud_mask(sys)
+	var k: int = (mk[1] as Array).find(kind)
+	if k < 0:
+		return near
+	var m: PackedInt32Array = mk[0]
+	var G := CLOUD_MAP_GRID
+	var R := Gen.radius_of(sys)
+	var best := near
+	var bd := INF
+	for iz in G:
+		for ix in G:
+			if m[iz * G + ix] != k:
+				continue
+			var p := Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1
+			var d := Vector2(p.x - near.x, p.z - near.z).length_squared()
+			if d < bd:
+				bd = d
+				best = p
+	_anchor_cache[ck] = best
+	return best
+
+
 func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 	var mk: Array = _cloud_mask(sys)
 	var m: PackedInt32Array = mk[0]
@@ -1119,8 +1153,13 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 					if _static_cloud(g2) and str(g2.kind) == str(f.kind) and float(g2.radius) > float(big.radius):
 						big = g2
 				seen[nm] = true
-				var word: String = "SOOT CLOUD" if str(f.kind) == "dust" and str(sys.type) == "carbon_star" else nm.to_upper()
-				_ml(to_map.call(big.pos), 6, word, 12, Color(0.85, 0.87, 0.98, 0.9))
+				# The world's word for it (one name, vision), on the region itself:
+				# the drawn cell of this kind nearest its biggest piece (a shell's
+				# centre is empty space).
+				var word: String = PhenomenaArt.region_name(str(f.kind), str(sys.type))
+				if word == "":
+					word = nm.to_upper()
+				_ml(to_map.call(_region_anchor(sys, str(f.kind), big.pos)), 6, word, 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
 		if not known and str(f.kind) != "companion":
 			continue   # small or unusual things wait for a visit (a companion star is seen from afar)
