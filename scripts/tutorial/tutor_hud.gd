@@ -572,6 +572,7 @@ func _draw_marker() -> void:
 			_marker.draw_line(tip, tip - Vector2(0, tri_lift), Color(0, 0, 0, 0.6), 4.0, true)
 			_marker.draw_line(tip, tip - Vector2(0, tri_lift), C_LOOK, 2.0, true)
 			tip.y -= tri_lift
+		_mark_at(Rect2(tip - Vector2(12, 17), Vector2(24, 18)), skip)
 		# The marked thing is also the locked target: its TARGET line already
 		# names it with the distance, so say it once (vision, QA r11), and the
 		# triangle never sits on that line's letters: it points up from below.
@@ -636,11 +637,12 @@ func _draw_marker() -> void:
 	# The arrow steps back towards the middle (still pointing the same way)
 	# while it sits on a key row or HUD block (clarity, crew breach step).
 	var steps := 0
-	while steps < 12 and _blocked(Rect2(at - Vector2(22, 22), Vector2(44, 44)), Rect2()):
+	while steps < 40 and _blocked(Rect2(at - Vector2(22, 22), Vector2(44, 44)), Rect2()):
 		at -= dir * LIFT_STEP
 		steps += 1
-	if steps >= 12:
+	if steps >= 40:
 		at += dir * LIFT_STEP * steps
+	_mark_at(Rect2(at - Vector2(22, 22), Vector2(44, 44)), Rect2())
 	var n := dir.orthogonal()
 	var a := at + dir * (14.0 + 6.0 * pulse)
 	var poly := PackedVector2Array([a, at - dir * 16.0 + n * 16.0, at - dir * 16.0 - n * 16.0])
@@ -664,6 +666,19 @@ func _draw_marker() -> void:
 
 const LIFT_STEP := 8.0
 const LIFT_MAX := 96.0
+
+## Guard (autoplay): where the marker's triangle/arrow was last drawn.
+var _mark_rect := Rect2()
+var _mark_skip := Rect2()
+var _mark_frame := -10
+func _mark_at(r: Rect2, skip: Rect2) -> void:
+	_mark_rect = r
+	_mark_skip = skip
+	_mark_frame = Engine.get_process_frames()
+
+## True when the marker drawn this frame sits on a key row / HUD block.
+func marker_on_hud() -> bool:
+	return Engine.get_process_frames() - _mark_frame <= 2 and _blocked(_mark_rect, _mark_skip)
 
 func _blocked(r: Rect2, skip: Rect2) -> bool:
 	var g := r.grow(3.0)

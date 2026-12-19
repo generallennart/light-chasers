@@ -558,6 +558,11 @@ func _autoplay() -> void:
 		var i := step_i
 		var st := step()
 		await get_tree().create_timer(0.5).timeout
+		# Guard (clarity): the tutor marker steps off key rows and HUD blocks.
+		if hud and hud.has_method("marker_on_hud") and hud.marker_on_hud():
+			print("[tutorial] marker on HUD at %s %s" % [acts[a].id, st.get("id", "?")])
+			if str(course.get("id", "")) == "crew":
+				fails.append("%s/%s marker on HUD" % [acts[a].id, st.get("id", "?")])
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
 		if sheet_shots != "" and st.has("sheet"):
 			_sheet_shot(a, i, st)
