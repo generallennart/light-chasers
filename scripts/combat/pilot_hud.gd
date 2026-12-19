@@ -139,6 +139,8 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
+	var tcx := cx   # the travel row keeps the screen's centre (under your ship)
+	cx = _fly_cx(cx, y)
 	if controller.pilot_locked():
 		if Defs.PREFERRED_SPOT:
 			_draw_spot(ship, v)
@@ -168,7 +170,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
-		_draw_travel_keys(ship, cx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
+		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
 		_keycaps(cx, y, FLY_ROW, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()), false, LOCK_ROW)
 
 
@@ -230,6 +232,22 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 ## same five places (each slot as wide as the longer of its two wordings).
 const FLY_ROW := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]]
 const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RMB", "let go"]]
+
+
+## Centre for the bottom key row and its state line: the screen's centre,
+## or right of it when the row would run under a left panel (vision 19 Dec:
+## at 1280x720 the MOUSE cap was cut by the ship bar).
+func _fly_cx(cx: float, y: float) -> float:
+	var total := 0.0
+	var a: Array = _row_parts(FLY_ROW, 14)[0]
+	var b: Array = _row_parts(LOCK_ROW, 14)[0]
+	for k in a.size():
+		total += a[k][0] + 6.0 + maxf(a[k][1], b[k][1]) + 22.0
+	var left_end := 0.0
+	for bk: Rect2 in Clarity.hud_blocks:
+		if bk.position.x < 60.0 and bk.end.x < get_viewport_rect().size.x * 0.5 and bk.position.y < y + 8.0 and bk.end.y > y - 24.0:
+			left_end = maxf(left_end, bk.end.x)
+	return maxf(cx, left_end + 22.0 + total / 2.0)
 
 
 func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like := []) -> void:
@@ -453,7 +471,7 @@ var _row_last_t := -10.0
 
 
 func _row_free(r: Rect2) -> bool:
-	if Clarity.under_hud_but(r, _row_back):
+	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:
 		if c.intersects(r):
@@ -548,7 +566,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	# reason, placed just UNDER your ship on screen and above the status
 	# line / volley bar. Without a ship rect it rises above the HUD blocks.
 	for i in 6:   # lowest slot: clear of the status line / volley bar
-		if not Clarity.under_hud_but(Rect2(cx - 300.0, y - 30.0, 600.0, 46.0), _row_back):
+		if not Clarity.under_hud_row(Rect2(cx - 300.0, y - 30.0, 600.0, 46.0), _row_back):
 			break
 		y -= 30.0
 	var sr = _ship_rect(ship, v) if not v.is_empty() else null

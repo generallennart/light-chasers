@@ -446,21 +446,37 @@ func _place_volley_label() -> void:
 		var sr: Rect2 = Clarity.own_ship_rect
 		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
+		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
+		var tl: Rect2 = Clarity.target_label_rect.grow(3.0) if Engine.get_process_frames() - Clarity.target_frame <= 2 else Rect2()
+		var tb: Rect2 = Clarity.bracket_now().grow(3.0)
 		var hits := func(r: Rect2) -> bool:
-			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r))
+			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r)) \
+				or (tl.size.x > 0.0 and tl.intersects(r)) or (tb.size.x > 6.0 and tb.intersects(r))
 		if hits.call(plate):
 			var tries := []
 			if row.size.x > 0.0:
 				tries.append(row.end.y + 4.0)
 				tries.append(row.position.y - 4.0 - lsz.y)
 			if hull.size.x > 0.0:
+				tries.append(hull.end.y + 8.0)
 				tries.append(hull.position.y - 6.0 - lsz.y)
 				if row.size.x > 0.0:
 					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
+			# Any free height: down from where it stood first, then up.
+			for st in 12:
+				tries.append(plate.position.y + 26.0 * (st + 1))
+			for st in 16:
+				tries.append(plate.position.y - 26.0 * (st + 1))
 			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible else vs.y
 			for ty in tries:
 				var cand := Rect2(Vector2(plate.position.x, ty), plate.size)
-				if ty > 8.0 and cand.end.y <= vb_top and not hits.call(cand):
+				var blocked := false
+				for hb: Rect2 in Clarity.hud_blocks:
+					if hb != Clarity.status_block and hb.intersects(cand):
+						blocked = true
+						break
+				if ty > 8.0 and cand.end.y <= vb_top and not blocked and not hits.call(cand):
 					_volley_label.position.y = ty
 					break
 		# Plate cut to the text (a 640 px plate reads as a bar over the ship).
@@ -3092,7 +3108,10 @@ func _publish_hud_blocks() -> void:
 			vy = vr.end.y - vh
 		elif _volley_label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER:
 			vy = vr.position.y + (vr.size.y - vh) / 2.0
-		out.append(Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0))
+		Clarity.status_block = Rect2(vr.position.x + (vr.size.x - vw) / 2.0 - 8.0, vy - 4.0, vw + 16.0, vh + 8.0)
+		out.append(Clarity.status_block)
+	else:
+		Clarity.status_block = Rect2()
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.
