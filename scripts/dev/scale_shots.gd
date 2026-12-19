@@ -449,6 +449,12 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 		_cam.current = false
 		Clarity.shot_cam = null
 	await _shot("inside_hud", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep)
+	# --inside-hold=S: hold the play view S s more (record with --write-movie
+	# --fixed-fps 30, keep the last S s): the gas moving past (vision clips).
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--inside-hold="):
+			print("SCALE SHOTS inside hold start frame %d" % Engine.get_frames_drawn())
+			await _shot("inside_hold", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep, int(float(arg.trim_prefix("--inside-hold=")) * 30.0))
 	# The 400 m ship drifts out past the murk: its mark fades with a note.
 	keep[2] = [b1, q + fwd * 720.0 - side * 60.0, q]
 	Clarity.lost_fade = 6.0   # xvfb runs ~1 fps: hold the fade long enough to catch it
