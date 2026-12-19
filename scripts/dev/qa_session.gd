@@ -852,9 +852,11 @@ func phase_travel(secs: float) -> void:
 			key(KEY_W, false)
 			await tap(KEY_SPACE)
 			var tj := now_s()
-			while now_s() - tj < 90.0 and gx.system_of(ship().global_position) == here and alive_on_ship():
+			while now_s() - tj < 90.0 and ship() != null and gx.system_of(ship().global_position) == here and alive_on_ship():
 				await get_tree().physics_frame
 				await tick("jump_charge")
+			if ship() == null:
+				return
 			if gx.system_of(ship().global_position) != here:
 				jumps += 1
 				_last_pilot_locked = true
