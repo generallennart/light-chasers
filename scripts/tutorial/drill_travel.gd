@@ -148,7 +148,7 @@ func steps() -> Array:
 			"check": func(): return _nose_off(_gate) < 0.12,
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"solve": func(): await until(func(): aim_step(_gate); return _nose_off(_gate) < 0.08, 20.0)},
-		{"id": "cruise", "sheet": 0.8, "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
+		{"id": "cruise", "sheet": 0.05, "sheet_scale": 1.4, "sheet_keep": ["keys"], "sheet_focus": func(): return [Clarity.travel_row_rect, [my_ship().global_position, -60.0]], "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
 			"check": _cruising,
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"hint": "Cruise takes a moment to build up. It turns wide, so point first. It won't start in a fight.",
@@ -156,7 +156,7 @@ func steps() -> Array:
 				key(KEY_W, true)
 				key(Keybinds.key("cruise"), true)
 				await until(func(): aim_step(_gate); return _cruising(), 15.0)},
-		{"id": "arrive", "sheet": 2.0, "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
+		{"id": "arrive", "sheet": 2.0, "sheet_focus": func(): return [[_gate, 70.0], [my_ship().global_position, -60.0]], "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
 			"check": func(): return _in_range() and not _cruising() and _speed() < 40.0,
 			"progress": func(): return clampf(1.0 - (_to_gate() - 600.0) / 6000.0, 0.0, 1.0),
 			"marker": func(): return _gate, "label": "JUMP GATE",
@@ -175,7 +175,7 @@ func steps() -> Array:
 				await until(func(): aim_step(_gate); return _speed() < 20.0, 20.0)
 				key(KEY_S, false),
 			"limit": 240.0},
-		{"id": "jump", "sheet": 2.0, "text": "Tap {JUMP} to jump through the gate. It charges a few seconds.",
+		{"id": "jump", "sheet": 2.0, "sheet_keep": ["volley"], "sheet_focus": func(): return [[_gate, 70.0], [hud_rect("_volley_label"), -1.0]], "text": "Tap {JUMP} to jump through the gate. It charges a few seconds.",
 			"check": func(): return _sys() >= 0 and _sys() != _from_sys,
 			"progress": func(): return float(my_ship().jump_charge) if my_ship() else 0.0,
 			"marker": func(): return _gate, "label": "JUMP GATE",
@@ -201,7 +201,7 @@ func steps() -> Array:
 				await until(func(): return _charging(2), 8.0)
 				key(Keybinds.key("jump"), false),
 			"limit": 20.0},
-		{"id": "cancel", "sheet": 0.4, "text": "Tap {JUMP} again to cancel it: you stay here.",
+		{"id": "cancel", "sheet": 0.4, "sheet_keep": ["keys", "volley"], "sheet_focus": func(): return [hud_rect("_volley_label"), [Clarity.travel_row_rect, -1.0]], "text": "Tap {JUMP} again to cancel it: you stay here.",
 			"check": func(): return not _charging(2) and int(my_ship().jump_kind) == 0,
 			"solve": func():
 				await wait(1.5)

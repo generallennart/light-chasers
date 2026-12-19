@@ -142,6 +142,8 @@ func _draw() -> void:
 	draw_style_box(_plate_box(), plate)
 	_plate_end = plate.end.y
 	Clarity.add_block(plate)
+	Clarity.top_plate = plate
+	Clarity.top_plate_frame = Engine.get_process_frames()
 	_text(Vector2(x, y + 16.0), title, fs, Color(0.85, 0.93, 1.0) if info.friendly else Color(1, 1, 1))
 	if help_here and not bar_up:
 		_text(Vector2(x + tw + 16.0, y + 16.0), "F1 help", 13, Color(1, 1, 1, 0.55))

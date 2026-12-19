@@ -1,19 +1,22 @@
 class_name GameMenu
 extends CanvasLayer
-## Esc in a match: a small menu with Resume, Settings and Leave match.
+## Esc in a match: a small menu with Resume, the AT A GLANCE sheet for
+## what you are doing, all sheets, Settings and Leave match.
 ## The arena adds it as its FIRST child, so it sees Esc last: any open panel
 ## (shipyard, trade, tutorial cards) closes on Esc first and keeps the key.
 ## The match keeps running behind it (it is a LAN game: nothing pauses).
 
 var _panel: PanelContainer
 var _settings: SettingsPanel
+var _glance_btn: Button
+var _list: PanelContainer
 
 
 func _ready() -> void:
 	layer = 90
 	_panel = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.09, 0.95)
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = Color("8ccbff")
 	sb.set_border_width_all(2)
 	sb.set_content_margin_all(18)
@@ -24,27 +27,139 @@ func _ready() -> void:
 	var t := Label.new()
 	t.text = "MENU (the match keeps running)"
 	box.add_child(t)
-	for b in [["Resume", close], ["Settings", open_settings], ["Leave match", _leave]]:
+	for b in [["Resume", close], ["At a glance", _open_mine], ["All AT A GLANCE sheets", _open_list],
+			["Settings", open_settings], ["Leave match", _leave]]:
 		var btn := Button.new()
 		btn.name = b[0].replace(" ", "")
 		btn.text = b[0]
-		btn.custom_minimum_size = Vector2(260, 40)
+		btn.custom_minimum_size = Vector2(300, 40)
 		btn.pressed.connect(b[1])
 		box.add_child(btn)
+		if b[0] == "At a glance":
+			_glance_btn = btn
 	_panel.visible = false
 	add_child(_panel)
+	_build_list(sb)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--glance-menu-shot="):
+			_shot_run.call_deferred(a.trim_prefix("--glance-menu-shot="))
+
+
+## Dev: stills of the in-match path (Esc menu, sheet list, the sheet for your
+## job, F1 help and Enter from it) into PREFIX_*.png, then quit.
+func _shot_run(prefix: String) -> void:
+	await get_tree().create_timer(14.0).timeout
+	var snap := func(n: String):
+		await get_tree().create_timer(1.0).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, n])
+		print("[glance-menu] ", n)
+	open()
+	await snap.call("1_menu")
+	_open_list()
+	await snap.call("2_list")
+	_list.visible = false
+	_panel.visible = true
+	_open_mine()
+	await snap.call("3_mine")
+	for g in get_tree().get_nodes_in_group("glance_sheet"):
+		g._close()
+	close()
+	var ctl = get_parent().get("controller")
+	ctl._show_help = true
+	await snap.call("4_help")
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_ENTER
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await snap.call("5_enter")
+	print("[glance-menu] sheets open: ", get_tree().get_nodes_in_group("glance_sheet").size())
+	get_tree().quit()
+
+
+## Every sheet, two columns, Back at the foot.
+func _build_list(sb: StyleBox) -> void:
+	_list = PanelContainer.new()
+	_list.add_theme_stylebox_override("panel", sb)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	_list.add_child(box)
+	var t := Label.new()
+	t.text = "AT A GLANCE (the match keeps running)"
+	box.add_child(t)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
+	for c in GlanceSheet.courses():
+		if not c.has("sheet") and not c.has("builder"):
+			continue
+		if c.has("builder") and str(c.get("builder", "")) != "school":
+			continue   # one builder sheet (Build School and Fix this ship share it)
+		var btn := Button.new()
+		btn.text = str(c.get("title", c.get("id", "")))
+		btn.custom_minimum_size = Vector2(280, 36)
+		var id := str(c.get("id", ""))
+		btn.pressed.connect(func(): _show_sheet(id))
+		grid.add_child(btn)
+	var back := Button.new()
+	back.name = "Back"
+	back.text = "Back  (Esc)"
+	back.custom_minimum_size = Vector2(160, 36)
+	back.pressed.connect(func():
+		_list.visible = false
+		_panel.visible = true)
+	box.add_child(back)
+	_list.visible = false
+	add_child(_list)
+
+
+func _my_sheet() -> String:
+	return GlanceSheet.id_for(get_parent().get("controller") if get_parent() else null)
+
+
+func _open_mine() -> void:
+	_show_sheet(_my_sheet())
+
+
+func _open_list() -> void:
+	_panel.visible = false
+	_list.visible = true
+	await get_tree().process_frame
+	_list.position = (_list.get_viewport_rect().size - _list.size) * 0.5
+
+
+func _show_sheet(id: String) -> void:
+	var from_list := _list.visible
+	var g := GlanceSheet.open_in_match(self, id)
+	if g == null:
+		return
+	_panel.visible = false
+	_list.visible = false
+	g.closed.connect(func():
+		if from_list:
+			_list.visible = true
+		else:
+			_panel.visible = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
 
 
 func is_open() -> bool:
-	return _panel.visible or (_settings != null and is_instance_valid(_settings))
+	return _panel.visible or _list.visible or (_settings != null and is_instance_valid(_settings))
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo or k.keycode != KEY_ESCAPE:
 		return
+	if GlanceSheet.any_open(get_tree()):
+		return   # the sheet closes on Esc itself
 	get_viewport().set_input_as_handled()
-	if _settings != null and is_instance_valid(_settings):
+	if _list.visible:
+		_list.visible = false
+		_panel.visible = true
+	elif _settings != null and is_instance_valid(_settings):
 		_settings.close()
 	elif _panel.visible:
 		close()
@@ -54,6 +169,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func open() -> void:
 	_panel.visible = true
+	var c := GlanceSheet.course_by_id(_my_sheet())
+	_glance_btn.text = "At a glance: %s" % str(c.get("title", "THE MATCH")) if not c.is_empty() else "At a glance"
+	_glance_btn.visible = not c.is_empty()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await get_tree().process_frame
 	_panel.position = (_panel.get_viewport_rect().size - _panel.size) * 0.5
@@ -61,6 +179,7 @@ func open() -> void:
 
 func close() -> void:
 	_panel.visible = false
+	_list.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 

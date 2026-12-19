@@ -146,7 +146,7 @@ func steps() -> Array:
 			"hint": "Wrecks hold materials: carry them home to rebuild and build.",
 			"solve": _solve_scrap, "limit": 40.0},
 		{"id": "back", "sheet": 2.0, "text": "Fly back to the hatch and press {USE} to get in.",
-			"sheet_focus": func(): return [[_hatch_out(), 30.0]],
+			"sheet_focus": func(): return [[_hatch_out(), -50.0]],
 			"check": _back_in,
 			"marker": func(): return _hatch_out(), "label": "HATCH",
 			"solve": func():

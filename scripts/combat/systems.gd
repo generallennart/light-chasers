@@ -887,7 +887,7 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 ## it cruises. A fight = an enemy ship (not a hauler) within FIGHT_RANGE, or
 ## this ship hit / fired in the last FIGHT_MEMORY s. Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Defs.game_time()
 	# Only harm from a real foe counts: a rock bump, a fire aboard, a
 	# meteor field or a sun is no fight (tutorial: a scraped asteroid
 	# latched Shift to boost for the whole trip to the Exchange).
@@ -906,7 +906,7 @@ static func in_fight(s: Node, arena: Node) -> bool:
 ## A shot, beam, ram or boarder from a team we can fight lands on s.
 static func mark_foe_hit(s: Node, team: int) -> void:
 	if is_instance_valid(s) and team != s.team and team >= 0 and team != Haulers.TRADER_TEAM and team != Finds.TEAM:
-		s.set_meta("foe_hit_t", Time.get_ticks_msec() / 1000.0)
+		s.set_meta("foe_hit_t", Defs.game_time())
 		s.set_meta("foe_hit_team", team)
 		s.set_meta("foe_hit_n", int(s.get_meta("foe_hit_n", 0)) + 1)
 
@@ -1426,7 +1426,7 @@ static func can_jump_size(s: Node) -> String:
 ## 3 s) says so, plus FIGHT_LINGER s so the line does not flicker.
 const FIGHT_LINGER := 2.0
 static func _fight_why(s: Node, arena: Node) -> String:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Defs.game_time()
 	var out := ""
 	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY: out += "foe_hit "
 	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY: out += "last_fire "
@@ -1443,7 +1443,7 @@ static func shift_fight(s: Node, arena: Node) -> bool:
 	var g = arena.get("galaxy")
 	if g == null:
 		return true
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Defs.game_time()
 	if in_fight(s, arena) or (g.has_method("in_fight") and g.in_fight(s)):
 		s.set_meta("fight_until", now + FIGHT_LINGER)
 	return now < float(s.get_meta("fight_until", -1.0))

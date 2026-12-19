@@ -1091,6 +1091,34 @@ static func _quad(mat: Material, size := 1.0) -> QuadMesh:
 	return q
 
 
+## Real work at the tool tip (lift 2, vision: only real work shows): a few
+## small pale grey flecks, emitting only while the job really moves forward
+## (part HP rising). Short, cool and few: never the hot burst of a BROKEN
+## part, never fire orange. Same material kind as sparks() (no new shader).
+static func work_sparks() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.name = "WorkSparks"
+	p.local_coords = false   # flecks stay where they flew while the hand moves
+	p.emitting = false
+	p.amount = 12
+	p.lifetime = 0.3
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.03
+	p.direction = Vector3.UP
+	p.spread = 75.0
+	p.gravity = Vector3(0, -7.0, 0)
+	p.initial_velocity_min = 0.8
+	p.initial_velocity_max = 1.8
+	p.scale_amount_min = 0.04
+	p.scale_amount_max = 0.07
+	p.mesh = _quad(_soft_mat("soft_glow", true), 1.0)
+	var g := Gradient.new()
+	g.set_color(0, Color(0.92, 0.94, 0.96, 1.0))
+	g.set_color(1, Color(0.55, 0.58, 0.62, 0.0))
+	p.color_ramp = g
+	return p
+
+
 ## BROKEN: blue-white electric sparks spitting from the machine in bursts and
 ## thin grey wisps. Never orange (that's fire).
 static func sparks() -> Node3D:

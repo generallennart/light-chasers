@@ -520,6 +520,26 @@ const EDGE_REACH := 1.1
 ## What R (fix) works on from here. Friendly ship: the most damaged part in
 ## reach. Enemy ship: the nearest working part, systems before hull
 ## (sabotage). Picking up and plugging in is USE (use_action), not R.
+## Where a crew member working part i faces: the middle of its cells on
+## their deck (the hero machine stands there; one-cell parts: the cell).
+static func near_cell_point(s: Node, i: int, local: Vector3) -> Vector3:
+	var deck := tile_of(local).y
+	var sum := Vector3.ZERO
+	var n := 0
+	for c: Vector3i in s.cells_of(i):
+		if c.y == deck:
+			sum += tile_center(c)
+			n += 1
+	if n == 0:
+		return tile_center(s.cells[i])
+	return sum / float(n)
+
+
+## A part at or above this share of its HP is repaired: R stops offering it
+## and its scars clear (one number for both, vision lift 2: a part R had
+## finished kept its scar between 99.5 and 99.9 %).
+const REPAIRED_FRAC := 0.995
+
 static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := false) -> int:
 	var best := -1
 	var best_score := INF
@@ -530,7 +550,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 		var d := _reach_dist(s, local, i)
 		var score := INF
 		if friendly:
-			if frac < 0.995:   # (85 / 85 after rounding is not a job)
+			if frac < REPAIRED_FRAC:   # (85 / 85 after rounding is not a job)
 				score = frac * 10.0 + d * 0.1
 		elif s.hp[i] > 0.0:
 			score = d + (5.0 if is_structure(s.types[i]) else 0.0)
@@ -2820,7 +2840,7 @@ var _scar_geo_mat: StandardMaterial3D = null
 
 
 static func scar_count(frac: float) -> int:
-	if frac >= 0.999:
+	if frac >= REPAIRED_FRAC:
 		return 0
 	return clampi(ceili((1.0 - frac) * SCARS_MAX), 1, SCARS_MAX)
 

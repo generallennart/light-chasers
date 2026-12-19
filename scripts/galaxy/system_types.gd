@@ -520,7 +520,7 @@ const KINDS_FOR := {"ferrite": ["iron", "veined"], "volatiles": ["carbon", "ice"
 const FEATURES := {
 	"nebula_emission": {"name": "Emission nebula", "line": "Sensors 600 m inside; hides fleets from afar."},
 	"nebula_dark":     {"name": "Dark nebula (Bok globule)", "line": "Ships inside can't be seen past 300 m: ambush or escape."},
-	"nebula_ion":      {"name": "H II region", "line": "Ionised hydrogen: shields regrow at half speed inside."},
+	"nebula_ion":      {"name": "H II region", "line": "Ionised hydrogen: drains shields inside."},
 	"ion_storm":       {"name": "Plasma storm", "line": "Drifting magnetised plasma: discharges switch parts off, drain shields."},
 	"dust":            {"name": "Dust cloud", "line": "Drag: top speed -40%; grit hurts above 40 m/s."},
 	"comet":           {"name": "Comet", "line": "Fast icy body: the nucleus kills, the tail gives Volatiles."},

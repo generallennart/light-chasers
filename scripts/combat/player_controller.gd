@@ -157,8 +157,8 @@ func _ready() -> void:
 	_notice_none = StyleBoxEmpty.new()
 	_hud_plate = StyleBoxFlat.new()
 	_hud_plate.bg_color = Color(0.0, 0.0, 0.0, 0.5)
-	_hud_plate.content_margin_left = 8
-	_hud_plate.content_margin_right = 8
+	_hud_plate.content_margin_left = 10
+	_hud_plate.content_margin_right = 14   # the outline needs air (QA r13: "wreck" touched the edge)
 	_hud_plate.content_margin_top = 2
 	_hud_plate.content_margin_bottom = 4
 	_hud_plate.set_corner_radius_all(3)
@@ -616,6 +616,17 @@ func _my() -> Dictionary:
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless:
 		return
+	if GlanceSheet.any_open(get_tree()):
+		return   # an AT A GLANCE sheet is up: it takes its own keys
+	if _show_help and event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+		# F1 help -> the AT A GLANCE sheet for what you are doing.
+		get_viewport().set_input_as_handled()
+		_show_help = false
+		var g := GlanceSheet.open_in_match(arena, GlanceSheet.id_for(self))
+		if g:
+			g.closed.connect(func(): Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+		return
 	if _tab_freed and event is InputEventMouseButton:
 		return   # pointing at the ship bar: a click never fires, locks or takes the mouse back
 	if Defs.PREFERRED_SPOT and event is InputEventKey and event.keycode == KEY_N and not event.echo and _my().get("seat", "") == "helm":
@@ -1006,6 +1017,10 @@ func _process(delta: float) -> void:
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		nblocks.append(_target_view.get_global_rect())
+	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
+	# INSIDE title and the AIR bar).
+	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
+		nblocks.append(Clarity.top_plate)
 	for b: Rect2 in nblocks:
 		if b == _notice_block:
 			continue   # its own plate: it pushed itself from side to side
@@ -1396,7 +1411,9 @@ func _walk(ship: Node, delta: float) -> void:
 		if a.has("tile") and key_down(Keybinds.key("fix")):
 			face_at = Interior.tile_center(a.tile)   # the fire or breach you work on
 		elif job_part >= 0 and job_part < ship.cells.size():
-			face_at = Interior.tile_center(ship.cells[job_part])
+			# The machine itself: for a multi-cell part its nearest cell on
+			# your deck (vision lift 2: the body shows the job the HUD names).
+			face_at = Interior.near_cell_point(ship, job_part, _walk_pos)
 		if face_at != null:
 			var at: Vector3 = face_at - _walk_pos
 			if Vector2(at.x, at.z).length() > 0.3:
@@ -1814,8 +1831,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
 	# Flight School: a step may hush prompts that would contradict its card.
-	if not use.is_empty() and arena.tutorial and str(use.get("do", "")) in arena.tutorial.step().get("quiet", []):
-		use = {}
+	# "do@family" hushes it only at that kind of part ("econ_put@cargo").
+	if not use.is_empty() and arena.tutorial:
+		var q: Array = arena.tutorial.step().get("quiet", [])
+		var m: int = int(use.get("module", -1))
+		var at: String = str(use.get("do", "")) + "@" + (Defs.family(ship.types[m]) if m >= 0 and m < ship.types.size() else "")
+		if str(use.get("do", "")) in q or at in q:
+			use = {}
 	if not use.is_empty():
 		lines.append(use.text)
 	if hz != "":

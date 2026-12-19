@@ -26,6 +26,10 @@ uniform float crisp = 0.0;
 uniform float lit = 0.0;
 uniform float dull = 0.0;
 uniform float inside_k = 0.0;   // camera inside this cloud (NebulaFog), 0..1
+// Inside a cloud with no sight limit (ion regions): the cloud steps back so
+// ships, shots and marks stay the clearest things on screen (vision, regions).
+uniform float inside_cap = 0.7;    // max luminance of a step while inside
+uniform float inside_alpha = 1.0;  // cover while inside
 uniform vec3 star_obj = vec3(0.0, 0.0, 0.0);   // the star, in cloud space (radii)
 uniform int steps = 8;
 uniform float ns = 3.4;                  // noise scale in cloud radii
@@ -47,6 +51,19 @@ varying vec3 cam_obj;
 void vertex() {
 	obj = VERTEX;
 	cam_obj = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+	// The far side of a big cloud (a 33 km region cloud seen from a map height
+	// or across the system) can lie past the camera's far plane: clipped there,
+	// rows of sphere triangles dropped out as hard, stepped holes (vision
+	// regions r2). The march works from obj (the ray), not from the face, so
+	// slide such a vertex along its own view ray to just inside the far plane.
+	float pa = PROJECTION_MATRIX[2][2];
+	float pb = PROJECTION_MATRIX[3][2];
+	float zfar = max(abs(pb / (pa + 1.0)), abs(pb / (pa - 1.0)));
+	vec3 vv = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float lim = zfar * 0.97;
+	if (-vv.z > lim) {
+		VERTEX = cam_obj + (VERTEX - cam_obj) * (lim / -vv.z);
+	}
 }
 
 // Smooth (not linear) interpolation from one fetch: snap to the texel and
@@ -202,7 +219,10 @@ void fragment() {
 		if (dull > 0.0) {
 			vec3 sd = normalize(star_obj - q);
 			float rim = smoothstep(0.45, 1.05, rq) * max(dot(normalize(q), sd) + 0.15, 0.0);
-			c = tint.rgb * (0.24 + 0.75 * d) * 0.6 + tint.rgb * 2.4 * rim * rim;
+			// From afar (map, gates) the body takes more light so a dust region reads
+			// as strongly as an ion or glowing one, in grey too (vision regions r2):
+			// light, not more cover. Up close it stays a dark, dull body.
+			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * 2.4 * rim * rim;
 		}
 		// Brightest cores capped inside: HUD text with dark outlines never sits on
 		// near-white (clarity).
@@ -211,7 +231,7 @@ void fragment() {
 		// Only while the camera is INSIDE (HUD text sits on the cloud there;
 		// NebulaFog sets inside_k): from outside the cores glow full (vision r8).
 		float lum = dot(c, vec3(0.3, 0.59, 0.11));
-		c *= mix(1.0, min(1.0, 0.7 / max(lum, 1e-3)), inside_k);
+		c *= mix(1.0, min(1.0, inside_cap / max(lum, 1e-3)), inside_k);
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
 		acc += (1.0 - acc) * a;
@@ -220,8 +240,8 @@ void fragment() {
 	if (acc < 0.004) discard;
 	if (flicker > 0.0) {
 		float f = step(0.93, h1(floor(TIME * 7.0) + seed));
-		col += vec3(0.75, 0.85, 1.0) * f * flicker * kacc;
+		col += vec3(0.75, 0.85, 1.0) * f * flicker * kacc * (1.0 - 0.85 * inside_k);
 	}
 	ALBEDO = col / max(acc, 1e-3);
-	ALPHA = clamp(acc, 0.0, 0.82) * fade;
+	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
 }

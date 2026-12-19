@@ -145,6 +145,7 @@ func _ready() -> void:
 			for t in 2:
 				for k in fleets[t].size():
 					_spawn_ship(t, fleets[t][k], k)
+			_spawned_once = true
 		# --spectate: the host takes no seat, so bot-vs-bot sims are fair.
 		if not "--spectate" in OS.get_cmdline_user_args():
 			_add_crew(1)
@@ -271,6 +272,10 @@ func _ready() -> void:
 		var bc: Node = load("res://scripts/dev/boost_clip.gd").new()
 		bc.arena = self
 		add_child(bc)
+	if "--duel-open-test" in OS.get_cmdline_user_args():
+		var dt: Node = load("res://scripts/dev/duel_open_test.gd").new()
+		dt.arena = self
+		add_child(dt)
 	if "--weapons-test" in OS.get_cmdline_user_args():
 		var wt: Node = load("res://scripts/dev/weapons_test.gd").new()
 		wt.arena = self
@@ -370,15 +375,71 @@ func _spawn_ship(team: int, design: String, slot: int) -> void:
 		# Dev flag --start-gap=M (weapons sims): fleets exactly M metres apart.
 		pos = TEAM_SPAWNS[team].normalized() * sg * 0.5 + Vector3((slot - (n - 1) * 0.5) * gap, 0, 0)
 	else:
-		# Fights open a few ship lengths apart (vision 2026-12-10, knob
-		# "duel_half_gap", m from the centre): ships read as ships, not dots.
-		# 35 = ~70 m, where BotBrain.preferred_range holds corvettes (vision
-		# r4: 2-2.5 lengths). Fleets of several keep room for their spacing.
-		var half: float = float(Net.settings.get("duel_half_gap", 35.0))
-		if n > 1:
-			half = maxf(half, gap * 0.6)
-		pos.z = signf(TEAM_SPAWNS[team].z) * minf(absf(TEAM_SPAWNS[team].z), half)
+		# Fair start (vision 2026-12-19, replaces the 70 m "duel_half_gap"
+		# opening): the fleets face each other beyond every weapon, tractor
+		# and boarding reach aboard, the longest + Defs.DUEL_GAP_EXTRA, never
+		# under Defs.DUEL_MIN_GAP. Nobody is hit before they can act.
+		pos.z = signf(TEAM_SPAWNS[team].z) * duel_gap() * 0.5
+	if _spawned_once:
+		pos = clear_spawn(team, d, pos)   # a rebuilt ship never pops up in an enemy's reach
 	spawn_design(team, design, pos, TEAM_YAW[team], slot, d)
+
+
+var _spawned_once := false   # set once the opening fleets are placed
+
+
+## Metres between the two fleets at a duel/test-fight start (see Defs).
+func duel_gap() -> float:
+	var reach := 0.0
+	for t in fleets.size():
+		for dn in fleets[t]:
+			reach = maxf(reach, Defs.design_reach(DesignLib.get_design(dn)))
+	var gap := maxf(Defs.DUEL_MIN_GAP, reach + Defs.DUEL_GAP_EXTRA)
+	gap = minf(gap, Clarity.SIGHT_RADIUS - Defs.DUEL_SIGHT_MARGIN)   # the enemy is in sight from the start
+	return maxf(gap, reach + Defs.SPAWN_CLEAR_MARGIN)               # ...but never inside anyone's reach
+
+
+## The longest reach of a live ship's working-or-not parts (cached per layout).
+static func ship_reach(o: Node) -> float:
+	var key: int = o.types.size()
+	if int(o.get_meta("reach_key", -1)) == key:
+		return float(o.get_meta("reach", 0.0))
+	var r := 0.0
+	for i in o.types.size():
+		if not o.ghost[i]:
+			r = maxf(r, Defs.part_reach(o.types[i]))
+	o.set_meta("reach_key", key)
+	o.set_meta("reach", r)
+	return r
+
+
+## Vision 2026-12-19: nothing spawns inside an enemy's weapon or tractor
+## reach, nor with an enemy inside its own. Moves pos straight away from the
+## ship it is too close to until it is clear (same system only). Haulers,
+## finds and teamless ships neither count nor get moved.
+func clear_spawn(team: int, data: Dictionary, pos: Vector3, sys := -1) -> Vector3:
+	if team < 0 or team == Haulers.TRADER_TEAM or team == Finds.TEAM:
+		return pos
+	var mine := Defs.design_reach(data)
+	for _pass in 12:
+		var moved := false
+		for id in ships:
+			var o = ships[id]
+			if not is_instance_valid(o) or not o.alive or o.team == team or o.team < 0 or o.team == Haulers.TRADER_TEAM or o.team == Finds.TEAM:
+				continue
+			if sys >= 0 and int(o.system) != sys:
+				continue
+			var need: float = maxf(ship_reach(o), mine) + Defs.SPAWN_CLEAR_MARGIN
+			var away: Vector3 = pos - o.global_position
+			if away.length() >= need:
+				continue
+			if away.length() < 1.0:
+				away = Vector3(1, 0, 0)
+			pos = o.global_position + away.normalized() * (need + 1.0)
+			moved = true
+		if not moved:
+			break
+	return pos
 
 
 ## Dev/look checks: --start-gap=M starts the two fleets M metres apart
@@ -628,7 +689,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1968,13 +2029,21 @@ func _update_avatars() -> void:
 		var socket := "carry"
 		var amount := -1.0
 		var job: String = str(act.get("kind", "")) if fixing else ""
+		var working := false
 		if show == "repair_tool":
 			# Hands-on (rooms-alive r2): into the panel at a part, low over
 			# a breach; the plain tool pose otherwise (fire without a bottle).
-			pose = work_pose(job)
+			# Lift 2 (vision: only real work shows): the hands move (and at
+			# a part the tip sparks) only while the job really moves forward:
+			# HP rising, the fire shrinking, the patch closing. No parts,
+			# done, blocked or a fire growing faster = the tool held still.
+			working = work_moving(a, act)
+			pose = work_pose(job) if working else "idle"
 			socket = "hand_r"
 		elif show == "extinguisher":
-			pose = "spray" if fixing else pose
+			# Spraying only while the fire really shrinks (same rule).
+			working = fixing and work_moving(a, act)
+			pose = "spray" if working else pose
 			socket = "carry" if fixing else "hand_r"
 		elif plugging:
 			pose = "plug"
@@ -2006,8 +2075,52 @@ func _update_avatars() -> void:
 			a.set_meta("socket", socket)
 			a.set_meta("held_node", prop)
 		RoomArt.crew_pose(body, pose, spd, now, amount)
+		_tool_sparks(prop if show == "repair_tool" else null, working and job == "repair")
 		# Basic scanners show rooms, not people.
 		a.visible = inside.detail >= 2
+
+
+## Lift 2: does the job in `act` really move forward? True while its
+## progress (act.frac: part HP share, or sabotage share) rose within the last
+## WORK_CUE_HOLD game seconds for the same job. Remote crew report frac in
+## steps of 0.01, so the hold bridges the gaps between steps.
+const WORK_CUE_HOLD := 0.35
+
+static func work_moving(a: Node, act: Dictionary, now := -1.0) -> bool:
+	if now < 0.0:
+		now = Defs.game_time()
+	var key := "%s|%s" % [act.get("kind", ""), act.get("label", "")]
+	var f := float(act.get("frac", -1.0))
+	var last: Array = a.get_meta("work_seen", ["", -1.0])
+	if str(last[0]) != key:
+		a.set_meta("work_moved", -99.0)
+	elif f > float(last[1]) + 0.00001:
+		a.set_meta("work_moved", now)
+	a.set_meta("work_seen", [key, f])
+	return now - float(a.get_meta("work_moved", -99.0)) < WORK_CUE_HOLD
+
+
+## Pale flecks at the repair tool's tip while the work moves (made once per
+## tool, emitting toggled only on change).
+func _tool_sparks(prop: Node3D, on: bool) -> void:
+	if prop == null:
+		return
+	var sp: CPUParticles3D = prop.get_meta("work_sparks") if prop.has_meta("work_sparks") else null
+	if sp == null:
+		if not on:
+			return
+		sp = RoomArt.work_sparks()
+		var box := CrewProps._aabb(prop, Transform3D())
+		# The grip is the prop's origin: the tip is the far end of its
+		# longest side.
+		var ax := box.get_longest_axis_index()
+		var tip := box.get_center()
+		tip[ax] = box.end[ax] if absf(box.end[ax]) >= absf(box.position[ax]) else box.position[ax]
+		sp.position = tip
+		prop.add_child(sp)
+		prop.set_meta("work_sparks", sp)
+	if sp.emitting != on:
+		sp.emitting = on
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -2220,13 +2333,16 @@ func _physics_process(delta: float) -> void:
 			if not seat_taken(id, seat):
 				if tutorial and tutorial.seat_input(s, seat):
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif seat == "helm" and crew_outside(id):
+					# Vision 18 Dec (provisional, for G): while any of the ship's
+					# own crew is out on a spacewalk, an empty helm never flies it
+					# away; it brakes to a stop and holds. Other seats work on.
+					# QA r13: this comes before the autopilot (a pilot who stood
+					# up mid-travel left "hold movement" on, and the ship drifted
+					# 80 m from the suit in 15 s) and holds with humans aboard too.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
-				elif seat == "helm" and crew_outside(id) and not _has_human(id):
-					# Vision 18 Dec (provisional, for G): while any of the ship's
-					# own crew is out on a spacewalk, bots never fly it away;
-					# the helm brakes to a stop and holds. Other seats work on.
-					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if _bots_allowed(s.team, s) else {}
@@ -3894,6 +4010,30 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
+## Lift 2 guard: the repair cue runs only while the job moves forward.
+func _crew_test_work_cue(fails: Array) -> void:
+	var a := Node.new()
+	var job := {"kind": "repair", "label": "REPAIRING THE REACTOR", "frac": 0.5}
+	work_moving(a, job, 10.0)
+	if work_moving(a, job, 10.1):
+		fails.append("repair cue ran while HP stood still (no parts / blocked)")
+	job.frac = 0.52
+	if not work_moving(a, job, 10.2):
+		fails.append("repair cue did not run while HP rose")
+	if not work_moving(a, job, 10.3):
+		fails.append("repair cue dropped between HP steps")
+	if work_moving(a, job, 10.2 + WORK_CUE_HOLD + 0.05):
+		fails.append("repair cue kept running after HP stopped rising (done)")
+	job.frac = 0.6
+	job.label = "REPAIRING THE THRUSTER"
+	if work_moving(a, job, 11.0):
+		fails.append("repair cue carried over to another job")
+	a.free()
+	# Repaired = no scars, at the same share where R stops offering the job.
+	if Interior.scar_count(Interior.REPAIRED_FRAC) != 0 or Interior.scar_count(Interior.REPAIRED_FRAC - 0.01) == 0:
+		fails.append("scars and the R job disagree on when a part is repaired")
+
+
 func _crew_test_power(own: Node, fails: Array) -> void:
 	var inn = own.get("interior")
 	if inn == null or not is_instance_valid(inn):
@@ -4007,6 +4147,7 @@ func _run_crew_test() -> void:
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
+	_crew_test_work_cue(fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
@@ -4679,6 +4820,15 @@ func _run_crew_test() -> void:
 		own.interior._update_near_labels()
 	else:
 		print("[crew-test] no interior built: Tab room name guard skipped")
+	# Guard (HUD thread, QA r13): a gun with an empty magazine is never
+	# called ready, and a fully lost row is drawn loud. Both are read from
+	# the scripts' own rules so the guard fails if a rule is removed.
+	var vb_src: String = FileAccess.get_file_as_string("res://scripts/clarity/volley_bar.gd")
+	if not vb_src.contains("not can_fire.is_empty()") or not vb_src.contains("mini(99,"):
+		fails.append("weapon bar: READY must ignore guns with nothing loaded, and CHARGING must stop at 99%")
+	var sb_src: String = FileAccess.get_file_as_string("res://scripts/clarity/ship_bar.gd")
+	if not sb_src.contains("var loud := st >= 2\n") or not sb_src.contains("\"NO STATION\" if _seat_lost(s, seat)"):
+		fails.append("ship bar: a fully LOST row must be loud, and a bot without a station says NO STATION")
 	if fails.is_empty():
 		print("CREW TEST PASS")
 		get_tree().quit(0)
@@ -5026,10 +5176,17 @@ func _take_screenshots(prefix: String) -> void:
 						if a6.begins_with("--shot-doom="):
 							for k6 in sh.types.size():
 								if Defs.family(sh.types[k6]) == a6.trim_prefix("--shot-doom="):
-									sh.set_module_hp(k6, 0.0)
+									# --doom-hp=F: worn to F of max instead of broken
+									# (lift 2 clip: the repair finishes on screen).
+									var hp6 := 0.0
+									for a14 in OS.get_cmdline_user_args():
+										if a14.begins_with("--doom-hp="):
+											hp6 = sh.max_hp[k6] * float(a14.trim_prefix("--doom-hp="))
+									sh.set_module_hp(k6, hp6)
 									if sh.ruin_shown.size() != sh.types.size():
 										sh.ruin_shown.resize(sh.types.size())
-									sh.ruin_shown[k6] = 3
+									if hp6 <= 0.0:
+										sh.ruin_shown[k6] = 3
 									# Stand beside it so the shot shows it.
 									if controller:
 										var near6: Vector3i = sh.cells_of(k6)[0]
@@ -5039,7 +5196,11 @@ func _take_screenshots(prefix: String) -> void:
 												break
 										var at6 := Interior.tile_center(near6)
 										controller.teleport(at6)
-										var to6 := Interior.tile_center(sh.cells_of(k6)[0]) - at6
+										var mid6 := Vector3.ZERO
+										for c6 in sh.cells_of(k6):
+											mid6 += Interior.tile_center(Vector3i(c6))
+										mid6 /= float(sh.cells_of(k6).size())
+										var to6 := mid6 - at6
 										controller._face_yaw = atan2(-to6.x, -to6.z)
 										if _dev_work == "repair":
 											controller.bot_keys[Keybinds.key("fix")] = true   # really hold R

@@ -95,6 +95,21 @@ func _core_home() -> void:
 		r._core_home(_team(), b)
 
 
+## Your team's bot ships hold still while you practise: they fetch a loose
+## Core themselves and would carry yours home before you reach it.
+func seat_input(s: Node, seat: String) -> bool:
+	var me := my_ship()
+	if tut.free_play or me == null or s == me or s.team != me.team or s.design.get("base", false):
+		return false
+	# The match's bot strategy picks goals of its own (fetch a loose Core):
+	# keep it guarding where it is.
+	var r := _rules()
+	if r and r.get("_bot_state") != null:
+		r._bot_state[s.ship_id] = {"goal": "guard", "at": r.clock + 5.0, "dest": s.global_position, "sys": arena.galaxy.ship_system(s) if arena.galaxy else 0}
+	s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO} if seat == "helm" else {}
+	return true
+
+
 ## Skipped or left early: the Core still goes home once the drill is over.
 func tick(_delta: float) -> void:
 	if _dropped and tut.free_play:
@@ -113,14 +128,18 @@ func steps() -> Array:
 			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15 and tut._t_step > 4.0, 25.0)},
 		{"id": "loose", "sheet": 1.5, "enter": _knock_loose,
 			"text": "Your Core was knocked **loose**, somewhere behind you! Find its marker and fly into it to take it aboard.",
-			"sheet_focus": func(): return [[_core_pos(), 40.0]],
+			"sheet_focus": func(): return [[hud_rect("_globe"), -1.0]],
 			"check": _carrying,
 			"hint": "A loose Core shows on every map, for every team. Whoever touches it first takes it.",
 			"solve": func():
 				await until(func():
 					var p = _core_pos()
 					if p != null:
-						aim_step(p)
+						# Straight behind, the stick has no side to turn to.
+						if _nose_to(p) > 2.4:
+							aim_step(my_ship().global_position + my_ship().global_basis.x * 200.0)
+						else:
+							aim_step(p)
 						key(KEY_W, _speed() < 25.0 or my_ship().global_position.distance_to(p) > 120.0)
 					return _carrying(), 90.0)
 				key(KEY_W, false),
@@ -133,7 +152,12 @@ func steps() -> Array:
 			"solve": func():
 				key(KEY_W, true)
 				await until(func():
-					aim_step(_outpost_pos())
+					# Straight behind, the stick has no side to turn to: turn
+					# off to one side first.
+					if _nose_to(_outpost_pos()) > 2.4:
+						aim_step(my_ship().global_position + my_ship().global_basis.x * 200.0)
+					else:
+						aim_step(_outpost_pos())
 					key(Keybinds.key("cruise"), _nose_to(_outpost_pos()) < 0.25 and _to_outpost() > maxf(1000.0, _speed() * 1.6))
 					return _core().get("state", "") == "home", 180.0)
 				key(Keybinds.key("cruise"), false)
@@ -145,6 +169,8 @@ func steps() -> Array:
 			"sheet_focus": func(): return [[_vault_pos(), 40.0]],
 			"marker": _vault_pos, "label": "VAULT",
 			"check": func(): return true, "min_time": 4.0},
+		# Re-check "a boarder holding {FIX} at it" against the capture rules
+		# once capture lands (vision).
 		{"id": "steal", "card": true, "title": "TAKING THEIRS",
-			"text": "A Core is taken by breaking its vault, or by a boarder holding {FIX} at it. Bring it to your Outpost: they have 5 minutes to take it back, or they're out. If you're shot down, you come back at your base or a ship."},
+			"text": "A Core is taken by breaking its vault, or by a boarder holding {FIX} at it. Bring it to your Outpost: they have 5 minutes to take it back, or they're out. " + tut.RESPAWN_LINE},
 	]

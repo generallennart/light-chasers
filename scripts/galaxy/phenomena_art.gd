@@ -1178,11 +1178,18 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
 			n.add_child(label("DARK NEBULA · ships inside unseen past 300 m", Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
-			n.add_child(cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0}))
-			n.add_child(label("ION NEBULA · shields regrow slowly", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
+			var ion := cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0})
+			n.add_child(ion)
+			# Inside an ion region the gas steps back (bright from outside, restrained
+			# inside): shots, hits and target marks stay clearest (vision, regions).
+			_inside_look(ion, 0.26, 0.55)
+			n.add_child(NebulaFog.make_cap(f, Color(0.2, 0.3, 0.6), 0.62))
+			n.add_child(label("ION NEBULA · drains shields", Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.85, 1.0)))
 		"dust":
 			# Dull matter: dark brown, unlit (never confused with a glowing nebula).
 			n.add_child(cloud(f, Color(0.38, 0.32, 0.26), 0.3, {"seed": seed, "noise_scale": 6.0, "speed": 0.01, "dull": 1.0}))
+			# Inside: a tan cast + darker grit sheets (regions are felt, vision r2).
+			n.add_child(NebulaFog.make_cap(f, Color(0.36, 0.28, 0.19), 0.62))
 			n.add_child(label("DUST CLOUD · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
 		"ion_storm":
 			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
@@ -2084,6 +2091,14 @@ static func _belt_shards(shards: Array, seed: int) -> Node3D:
 
 
 ## Additive fixed-size points (pixels), for far reads of small things.
+static func _inside_look(node: Node, cap: float, cover: float) -> void:
+	for c in [node] + node.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if mi and mi.material_override is ShaderMaterial and mi.is_in_group("cloud_volumes"):
+			(mi.material_override as ShaderMaterial).set_shader_parameter("inside_cap", cap)
+			(mi.material_override as ShaderMaterial).set_shader_parameter("inside_alpha", cover)
+
+
 static func _far_points(name: String, pts: Array, col: Color, px: float) -> MeshInstance3D:
 	# Far debris as rock chips (belt_chip.gdshader): fixed-pixel GL points with
 	# an irregular lit outline, mixed sizes, belt colour (vision: never squares,
