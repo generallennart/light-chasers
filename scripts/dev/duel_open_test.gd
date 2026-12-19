@@ -22,6 +22,18 @@ func _hp(s: Node) -> float:
 	return t
 
 
+## Harm or a first effect landing (ion, hack, fire, breach): weapons that
+## disable instead of damage count when their effect lands (vision 12-19).
+func _harm(s: Node) -> float:
+	var e := _hp(s) + float(s.shield_hp)
+	var fx := 0
+	for v in s.ion_t:
+		if v > 0.0:
+			fx += 1
+	fx += s.hacks.size() + s.fires.size() + s.breaches.size()
+	return e - 1000.0 * fx
+
+
 func _ready() -> void:
 	for k in 3:
 		await get_tree().physics_frame
@@ -105,8 +117,13 @@ func _ready() -> void:
 ## either way; target 10-20 s. FSM line per pair, FSM SLOWEST at the end.
 func _matrix(spec: String) -> void:
 	var names: Array = []
-	if spec == "" or spec == "all":
-		for n in Designs.ORDER:
+	var offered_only := spec == "" or spec == "offered"
+	if spec == "" or spec == "all" or spec == "offered":
+		var pool: Array = Designs.ORDER
+		if offered_only:
+			# What players can pick: presets without hidden "later" parts.
+			pool = DesignLib.names().filter(func(n): return DesignLib.is_preset(n))
+		for n in pool:
 			var d: Dictionary = DesignLib.get_design(n)
 			var guns := 0
 			var thr := 0
@@ -121,9 +138,11 @@ func _matrix(spec: String) -> void:
 	else:
 		names = Array(spec.split(","))
 	var pairs: Array = []
+	var mirrors: bool = "--fsm-mirrors" in OS.get_cmdline_user_args()
 	for i in names.size():
 		for j in range(i, names.size()):
-			pairs.append([names[i], names[j]])
+			if not mirrors or i == j:
+				pairs.append([names[i], names[j]])
 	var batch := 24
 	var secs := 40.0
 	var from := 0
@@ -159,7 +178,7 @@ func _matrix(spec: String) -> void:
 		for r in run:
 			r.sa = arena.ships.get(r.a)
 			r.sb = arena.ships.get(r.b)
-			r.hp = [_hp(r.sa) + float(r.sa.shield_hp), _hp(r.sb) + float(r.sb.shield_hp)]
+			r.hp = [_harm(r.sa), _harm(r.sb)]
 			r.pref = BotBrain.preferred_range(r.sa, r.sb)
 		var t0: float = Defs.game_time()
 		var dist_mode: bool = "--fsm-dist" in OS.get_cmdline_user_args()
@@ -189,7 +208,7 @@ func _matrix(spec: String) -> void:
 				if not is_instance_valid(r.sa) or not is_instance_valid(r.sb):
 					r.t = Defs.game_time() - t0
 					continue
-				if _hp(r.sa) + float(r.sa.shield_hp) < r.hp[0] - 0.5 or _hp(r.sb) + float(r.sb.shield_hp) < r.hp[1] - 0.5:
+				if _harm(r.sa) < r.hp[0] - 0.5 or _harm(r.sb) < r.hp[1] - 0.5:
 					r.t = Defs.game_time() - t0
 			if left == 0 and not dist_mode:
 				break
@@ -217,6 +236,13 @@ func _matrix(spec: String) -> void:
 		k += batch
 	slowest.sort_custom(func(x, y): return x[0] > y[0])
 	print("FSM SLOWEST " + str(slowest.slice(0, 8)))
+	if mirrors:
+		# Preset duel audit (vision 12-19): every offered preset lands harm
+		# (or its effect) on its own mirror inside --fsm-secs (20 s).
+		var bad: Array = slowest.filter(func(e): return e[0] > secs)
+		print("PRESET DUEL AUDIT %s" % ("PASS (%d presets)" % slowest.size() if bad.is_empty() else "FAIL: " + str(bad)))
+		get_tree().quit(0 if bad.is_empty() else 1)
+		return
 	if "--fsm-dist" in OS.get_cmdline_user_args():
 		print("FIGHT DISTANCE GUARD %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 		get_tree().quit(0 if _fails == 0 else 1)
