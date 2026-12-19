@@ -25,7 +25,7 @@ func _ready() -> void:
 	elif role == "host":
 		_host.call_deferred()
 	else:   # client-skirmish: the arena sends the pick by itself
-		get_tree().create_timer(95.0).timeout.connect(get_tree().quit)
+		_client_skirmish.call_deferred()
 
 
 func _wait(s: float) -> void:
@@ -46,8 +46,71 @@ func _client() -> void:
 	var bad := {"name": "Broken Test", "cells": [["armor", 0, 0, 0, "", "", 0, false], ["armor", 1, 0, 0, "", "", 0, false]]}
 	arena.economy.request_print_code.rpc_id(1, DesignLib.to_code(bad))
 	print("CARRY client: sent a broken ship")
-	await _wait(80.0)
-	get_tree().quit(0)
+	# Client side too (net review): this client really sees the ship, with
+	# every cell (plus the jump drive the yard fits), not a fallback design.
+	var want: int = MatchRules.with_jump_drive(DesignLib.get_design(SHIP)).cells.size()
+	t = 0.0
+	while t < 100.0:
+		await _wait(1.0)
+		t += 1.0
+		var id := _seen_id(want)
+		if id >= 0:
+			print("CARRY CLIENT PASS: sees %s with %d cells after %.0f s" % [SHIP, want, t])
+			await _wait(14.0)
+			get_tree().quit(0)
+			return
+	print("CARRY CLIENT FAIL: no %s with %d cells here (ships %s)" % [SHIP, want, _names()])
+	get_tree().quit(1)
+
+
+## Client, Skirmish: its own ship is in the match with the right cells and
+## this player at its helm. Then it asks for a 2nd ship: the host must
+## refuse (one brought ship each; the host counts).
+func _client_skirmish() -> void:
+	var want: int = DesignLib.get_design(SHIP).cells.size()
+	var me := multiplayer.get_unique_id()
+	print("CARRY client: waiting for my %s (%d cells)" % [SHIP, want])
+	var t := 0.0
+	while t < 90.0:
+		await _wait(1.0)
+		t += 1.0
+		if int(t) % 10 == 0:
+			print("CARRY client: %.0f s ships %s me %s" % [t, _names(), arena.crew.get(me)])
+		var id := _seen_id(want)
+		var c = arena.crew.get(me)
+		if id >= 0 and c != null and c.ship == id and c.seat == "helm":
+			print("CARRY CLIENT PASS: flies its own %s (%d cells) after %.0f s" % [SHIP, want, t])
+			arena.offer_ship.rpc_id(1, DesignLib.to_code(DesignLib.get_design(SHIP)), true)
+			print("CARRY client: asked for a second ship")
+			await _wait(14.0)
+			get_tree().quit(0)
+			return
+	print("CARRY CLIENT FAIL: not at the helm of a %d-cell %s (ships %s, me %s)" % [want, SHIP, _names(), arena.crew.get(me)])
+	get_tree().quit(1)
+
+
+func _seen_id(cells: int) -> int:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s and str(s.design.get("name", "")).begins_with(SHIP) and s.design.cells.size() == cells:
+			return id
+	return -1
+
+
+func _names() -> Array:
+	var out := []
+	for id in arena.ships:
+		if arena.ships[id]:
+			out.append("%s/%d" % [arena.ships[id].design.get("name", "?"), arena.ships[id].design.cells.size()])
+	return out
+
+
+func _count_own() -> int:
+	var n := 0
+	for id in arena.ships:
+		if arena.ships[id] and str(arena.ships[id].design.get("name", "")).begins_with(SHIP):
+			n += 1
+	return n
 
 
 func _host() -> void:
@@ -60,6 +123,7 @@ func _host() -> void:
 			var s = arena.ships[id]
 			if s and str(s.design.get("name", "")) == SHIP and arena.economy.last_refused != "":
 				print("CARRY PASS: %s afloat for team %d after %.0f s; broken ship refused: %s" % [SHIP, s.team, t, arena.economy.last_refused])
+				await _wait(10.0)   # the client checks its side
 				get_tree().quit(0)
 				return
 	print("CARRY FAIL: %s afloat? prints %s; refusal '%s' after %.0f s" % [SHIP, arena.economy.prints.map(func(j): return j.design) if arena.economy else "no economy", arena.economy.last_refused if arena.economy else "", t])
@@ -83,7 +147,10 @@ func _host_skirmish() -> void:
 				for p in arena.crew:
 					if p != 1 and arena.crew[p].ship == id and arena.crew[p].seat == "helm":
 						print("CARRY PASS skirmish: %s afloat for team %d, its builder flies it, after %.0f s" % [SHIP, s.team, t])
-						get_tree().quit(0)
+						await _wait(10.0)   # the client checks, then asks for a 2nd ship
+						var n := _count_own()
+						print("CARRY %s skirmish: %d %s in the match after a 2nd request (one each)" % ["PASS" if n == 1 else "FAIL", n, SHIP])
+						get_tree().quit(0 if n == 1 else 1)
 						return
 	print("CARRY FAIL skirmish: no %s with its builder at the helm after %.0f s (offers %s)" % [SHIP, t, arena.offers])
 	get_tree().quit(1)

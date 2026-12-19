@@ -157,9 +157,7 @@ func _ready() -> void:
 				add_child(sp)
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
-	else:
-		# Skirmish on a network: offer or bring the ship picked before joining.
-		get_tree().create_timer(2.0).timeout.connect(_send_my_pick)
+	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
 	if _smoke:
 		_run_smoke_test()
 	for a in OS.get_cmdline_user_args():
@@ -814,7 +812,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		pass
 	elif economy:
 		economy.on_ship_destroyed(ship)  # A wreck to salvage, no free rebuild.
-	elif not match_rules and not tutorial:
+	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if is_instance_valid(ship):
@@ -847,6 +845,8 @@ func _add_crew(peer: int) -> void:
 
 
 func _remove_crew(peer: int) -> void:
+	_drop_brought(peer)
+	offers.erase(peer)
 	crew.erase(peer)
 	_sync_crew.rpc(crew)
 
@@ -1000,6 +1000,11 @@ func request_seat(ship_id: int, seat: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _sync_crew(data: Dictionary) -> void:
 	crew = data
+	# A client offers its own ship once the host has it as crew (net review:
+	# a timer could fire before a slow load got its crew entry).
+	if not _pick_sent and not multiplayer.is_server() and crew.has(multiplayer.get_unique_id()):
+		_pick_sent = true
+		_send_my_pick()
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -2477,6 +2482,30 @@ func cycle_cp_mode() -> void:
 ## own ship" in the menu): then it joins their team's fleet with them as pilot.
 
 var offers := {}   # host: peer -> [design name here, player name]
+var brought := {}  # host: peer -> {team, slot, key}: one brought ship per player
+var _left := {}    # host: "team:slot" of brought ships whose builder left: never rebuilt
+var _pick_sent := false
+
+
+func _slot_left(team: int, slot: int) -> bool:
+	return _left.has("%d:%d" % [team, slot])
+
+
+## Host: a player who brought a ship left. The ship flies on (bots take the
+## helm where bots are allowed) until it is destroyed; it is not rebuilt.
+func _drop_brought(peer: int) -> void:
+	if not brought.has(peer):
+		return
+	var b: Dictionary = brought[peer]
+	brought.erase(peer)
+	_left["%d:%d" % [b.team, b.slot]] = true
+	for r in _rebuild_queue.duplicate():
+		if r.team == b.team and r.slot == b.slot:
+			_rebuild_queue.erase(r)
+	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	for p in crew:
+		if p != peer:
+			notify_peer(p, "%s left: their %s flies on, but it is not rebuilt." % [who, b.key])
 
 
 ## Client, once in a Skirmish: what it picked before joining.
@@ -2503,6 +2532,9 @@ func offer_ship(code: String, own: bool) -> void:
 		last_offer_refused = "The host can't use your ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		notify_peer(peer, last_offer_refused)
 		return
+	if brought.has(peer):
+		notify_peer(peer, "You already brought %s: one ship each." % brought[peer].key)
+		return
 	var key := DesignLib.take_remote(d, who)
 	if own:
 		bring_ship(peer, key)
@@ -2519,6 +2551,9 @@ var last_offer_refused := ""   # guard tests
 func bring_ship(peer: int, key: String) -> int:
 	if not crew.has(peer) or not DesignLib.has(key):
 		return -1
+	if brought.has(peer):
+		notify_peer(peer, "You already brought %s: one ship each." % brought[peer].key)
+		return -1
 	var team: int = crew[peer].team
 	while fleets.size() <= team:
 		fleets.append([])
@@ -2526,12 +2561,19 @@ func bring_ship(peer: int, key: String) -> int:
 	var slot: int = fleets[team].size() - 1
 	var id := _spawn_ship(team, key, slot)
 	crew[peer]["home"] = slot
-	_put_in_seat.call_deferred(peer, id, "helm")
+	brought[peer] = {"team": team, "slot": slot, "key": key}
+	_seat_brought.call_deferred(peer, id)
 	offers.erase(peer)
 	var who := str(Net.players.get(peer, "Pilot %d" % peer))
 	for p in crew:
 		notify_peer(p, "%s brought %s: they fly it." % [who, key] if p != peer else "Your %s is in the match: you fly it." % key)
 	return id
+
+
+func _seat_brought(peer: int, id: int) -> void:
+	if crew.has(peer) and ships.has(id):
+		_put_in_seat(peer, id, "helm")
+		_sync_crew.rpc(crew)   # the player's own screen must follow (carry guard)
 
 
 ## A short line on one player's screen (controller notice).

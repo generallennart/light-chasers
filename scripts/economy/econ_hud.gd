@@ -44,7 +44,7 @@ func _ready() -> void:
 func _yard_hint_once() -> void:
 	if not is_inside_tree() or bool(Net.settings.get("tutorial", false)):
 		return
-	if FirstTime.seen("yard_saved"):
+	if FirstTime.seen("yard_saved") or not _yard._galaxy():
 		return
 	var own := DesignLib.names().filter(func(n): return not DesignLib.is_preset(n))
 	if own.is_empty():

@@ -1366,13 +1366,24 @@ static func add_remote(d: Dictionary) -> void:
 ## by here. Same name as a different ship here: the builder's name goes
 ## with it ("Hornet (Dana)").
 static func take_remote(d: Dictionary, sender: String) -> String:
-	var key := str(d.name)
-	if has(key) and to_code(get_design(key)) != to_code(d):
-		key = "%s (%s)" % [d.name, sender]
-		d.name = key
+	# A changed ship never overwrites one already here (net review: it would
+	# change rebuilds of the ship already flying): "Hornet (Dana) mk2", ...
+	var base := str(d.name)
+	var key := base
+	var n := 1
+	while has(key) and to_code(get_design(key)) != to_code(_named(d, key)):
+		key = "%s (%s)" % [base, sender] if n == 1 else "%s (%s) mk%d" % [base, sender, n]
+		n += 1
+	d.name = key
 	if not is_preset(key):
 		add_remote(d)
 	return key
+
+
+static func _named(d: Dictionary, n: String) -> Dictionary:
+	var c := d.duplicate()
+	c.name = n
+	return c
 
 
 static func from_code(code: String) -> Dictionary:
