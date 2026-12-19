@@ -174,6 +174,13 @@ func tick(_delta: float) -> void:
 	var s := my_ship()
 	if s and not s.fires.is_empty():
 		s.fires = {}
+	# QA r16: behind the done panel rocks kept chipping the hull (CARGO went
+	# orange): the drill hands the ship back whole, parked, until it closes.
+	if s:
+		s.velocity = Vector3.ZERO
+		for i in s.types.size():
+			if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
+				s.set_module_hp.rpc(i, s.max_hp[i])
 
 
 func _fly_to(p: Variant, cond: Callable, limit: float, speed_cap := INF) -> void:

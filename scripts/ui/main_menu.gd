@@ -40,6 +40,7 @@ func _ready() -> void:
 	_refresh_games(Net.games())
 	if Net.last_fail != "":
 		_set_status(Net.last_fail)
+		show_notice(Net.last_fail)
 		Net.last_fail = ""
 	_handle_command_line()
 
@@ -922,6 +923,37 @@ func _apply_name() -> void:
 	var n := _name_edit.text.strip_edges()
 	if n != "":
 		Net.player_name = n
+
+
+## A notice in view at the top of the menu (QA r17: "The host ended the
+## game." sat in the status line below the fold at 1280x720). Click or any
+## menu action hides it.
+var notice: PanelContainer
+
+
+func show_notice(t: String) -> void:
+	if notice == null:
+		notice = PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.07, 0.12, 0.94)
+		sb.border_color = Color("f2c14e")
+		sb.set_border_width_all(2)
+		sb.set_content_margin_all(14)
+		notice.add_theme_stylebox_override("panel", sb)
+		var l := Label.new()
+		l.name = "Text"
+		l.add_theme_font_size_override("font_size", 24)
+		l.add_theme_color_override("font_color", Color("ffe6a8"))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		notice.add_child(l)
+		notice.mouse_filter = Control.MOUSE_FILTER_STOP
+		notice.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: notice.visible = false)
+		add_child(notice)
+	notice.get_node("Text").text = t
+	notice.visible = true
+	notice.reset_size()
+	var vw := get_viewport_rect().size
+	notice.position = Vector2(clampf(vw.x * 0.31 - notice.size.x / 2.0, 12.0, vw.x - notice.size.x - 12.0), 18.0)
 
 
 func _set_status(t: String) -> void:

@@ -688,7 +688,7 @@ func _update_incoming() -> void:
 	incoming.clear()
 	shooters.clear()
 	var mine := _my_ship()
-	if mine == null or not Clarity.incoming:
+	if mine == null or not mine.alive or not Clarity.incoming:
 		return
 	var started := false
 	for id in arena._proj_nodes:

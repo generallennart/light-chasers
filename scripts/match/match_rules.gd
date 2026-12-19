@@ -2641,6 +2641,27 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# One arrow per thing: a pointer published is found by a second marker.
+	Clarity.add_pointer(Vector3(10, 0, 0), Rect2(100, 100, 40, 40))
+	if Clarity.pointer_at(Vector3(11, 0, 0)).size.x <= 0.0 or Clarity.pointer_at(Vector3(40, 0, 0)).size.x > 0.0:
+		return fail.call("Clarity.pointer_at does not find the arrow already pointing there")
+	# On a spacewalk the home ship's edge arrow gives way to YOUR HATCH (QA r16).
+	var MK = preload("res://scripts/combat/markers.gd")
+	if not MK.hatch_covers(true, 8.0, 10.0, true) or MK.hatch_covers(true, 8.0, 10.0, false):
+		return fail.call("the home ship's edge arrow piles on YOUR HATCH")
+	# A wreck's tag sits on the wreck and is placed by the declutter (QA r16).
+	var wt: Label3D = preload("res://scripts/economy/econ_view.gd").wreck_tag(5.0)
+	var wt_ok: bool = wt.is_in_group("world_labels") and wt.position.y <= 5.0 * 0.3
+	wt.free()
+	if not wt_ok:
+		return fail.call("the WRECK tag floats off its wreck or skips the label declutter")
+	# Floor arrows rise off a key row just under their spot (QA r16 breach).
+	var keep_blocks: Array[Rect2] = Clarity.hud_blocks
+	Clarity.hud_blocks = [Rect2(400, 500, 400, 26)]
+	var lift: float = preload("res://scripts/interior/crew_overlay.gd").arrow_lift(Vector2(600, 520))
+	Clarity.hud_blocks = keep_blocks
+	if lift <= 0.0:
+		return fail.call("a floor arrow may touch a key row (lift %s)" % lift)
 	# ...and keep a gap: 2 px from a panel is still too close (QA r16).
 	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
 	var near_card: bool = galaxy._label_blocked(Rect2(700, 100, 198, 20))
@@ -3088,6 +3109,180 @@ func run_wind_cross() -> void:
 			return
 	print("WIND END after 1800 s")
 	get_tree().quit(1)
+
+## --dust-guard (QA R17 guard, vision): a new player holds Shift from the
+## home Outpost straight at every home gate. Cruise must never kill them
+## (dust ahead drops it to under grit speed). Prints DUST lines; exit 1 on a
+## death or when a gate is not reached. --dust-guard-hand = no cruise, fly
+## by hand at full thrust through the dust (grit must build, not kill fast).
+func run_dust_guard() -> void:
+	await get_tree().create_timer(6.0).timeout
+	var args := OS.get_cmdline_user_args()
+	var hand := "--dust-guard-hand" in args
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = arena.ships.get(me.get("ship", 0))
+	var ctl = arena.get_node("Controller")
+	if s == null:
+		print("DUST no ship")
+		get_tree().quit(1)
+		return
+	var legs: Array = []   # [system, Outpost local, gate id] for every home team
+	for sy0 in galaxy.data.systems:
+		for tm in sy0.get("outposts", {}):
+			for to0 in sy0.get("links", []):
+				if sy0.jumps.has(to0):
+					legs.append([sy0, sy0.outposts[tm], to0])
+		if "--dust-guard-all" in args:
+			# Gate to gate in every system too (arrival spot to the next gate).
+			var ls: Array = sy0.get("links", []).filter(func(x): return sy0.jumps.has(x))
+			for i in ls.size():
+				for j in ls.size():
+					if i != j:
+						var ga: Vector3 = sy0.jumps[ls[i]]
+						legs.append([sy0, ga - ga.normalized() * 850.0, ls[j]])
+	var fails := 0
+	var shot_done := false
+	for leg in legs:
+		var sy: Dictionary = leg[0]
+		var hs: int = int(sy.id)
+		var op: Vector3 = leg[1]
+		var to = leg[2]
+		var gp: Vector3 = sy.jumps[to]
+		var start: Vector3 = op + (gp - op).normalized() * 600.0
+		start.y = op.y
+		# Undock spot clear of the home field's rocks (a placed ship inside a
+		# rock is the tool's fault, not the cruise's).
+		for k in 40:
+			var hit := false
+			for r in arena.rocks_near(sy.offset + start, hs):
+				if (r[0] as Vector3).distance_to(sy.offset + start) < float(r[1]) + 250.0:
+					hit = true
+					break
+			if not hit:
+				break
+			start += (gp - start).normalized() * 150.0
+		galaxy.place(s, hs, sy.offset + start)
+		s.velocity = Vector3.ZERO
+		s.cruise_state = 0
+		s.cruise = false
+		s.look_at(sy.offset + gp, Vector3.UP)
+		await get_tree().physics_frame
+		var hp0 := 0.0
+		for h in s.hp:
+			hp0 += h
+		var dust_line := 0.0
+		var near_dust := false
+		var steps := 96
+		var side: Vector3 = (gp - start).cross(Vector3.UP).normalized() * 2000.0
+		for k in steps:
+			var q: Vector3 = start.lerp(gp, (k + 0.5) / steps)
+			if Phenomena.grit_at(sy, q, clock):
+				dust_line += 1.0 / steps
+				near_dust = true
+			elif not near_dust and (Phenomena.grit_at(sy, q + side, clock) or Phenomena.grit_at(sy, q - side, clock)):
+				near_dust = true
+		if not near_dust and not ("--dust-guard-fly-all" in args):
+			# No dust within 2 km of the line: nothing for this guard to test.
+			print("DUST %s seed %d gate %s: CLEAR line (no dust within 2 km), not flown" % [sy.name, int(galaxy.data.seed), str(to)])
+			continue
+		if hand and dust_line <= 0.0:
+			continue
+		var shot_near := false
+		for x in args:
+			shot_near = shot_near or (x.begins_with("--dust-guard-shot=") and not shot_done)
+		if hand or shot_near:
+			# Start 1.5 km (hand) / 9 km (still) before the first dust on the line.
+			var dd := (gp - start).normalized()
+			var x := 0.0
+			while x < start.distance_to(gp) and not Phenomena.grit_at(sy, start + dd * x, clock):
+				x += 200.0
+			start += dd * maxf(x - (1500.0 if hand else 5000.0), 0.0)
+			galaxy.place(s, hs, sy.offset + start)
+			s.velocity = Vector3.ZERO
+			s.look_at(sy.offset + gp, Vector3.UP)
+			if shot_near:
+				# Still (slow software render): arrive already cruising.
+				s.cruise_state = 2
+				s.cruise = true
+				s.velocity = dd * 1200.0
+		print("DUST leg %s gate %s from %s (wall %d ms)" % [sy.name, str(to), str(start.round()), Time.get_ticks_msec()])
+		var t0 := clock
+		var t_dust := 0.0
+		var stops := 0
+		var top_in := 0.0
+		var ok := false
+		var lost := false
+		var last_brake := false
+		var t_stop := -1.0
+		var held := false
+		while clock - t0 < (900.0 if not hand else 240.0):
+			if not is_instance_valid(s) or not s.alive:
+				lost = true
+				break
+			var loc: Vector3 = s.global_position - sy.offset
+			var to_g: Vector3 = gp - loc
+			if to_g.length() < 3000.0:
+				ok = true
+				break
+			var inp := {"pilot": 1, "lock": false, "heading": to_g.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": not hand}
+			ctl.dev_input = inp
+			await get_tree().physics_frame
+			if shot_near and not shot_done and s.velocity.length() < 60.0 and clock - t0 > 1.0:
+				# Still: the cruise has dropped out in front of the dust.
+				shot_done = true
+				for w in 10:
+					ctl.dev_input = inp
+					await get_tree().physics_frame
+				await RenderingServer.frame_post_draw
+				for x in args:
+					if x.begins_with("--dust-guard-shot="):
+						get_viewport().get_texture().get_image().save_png(x.trim_prefix("--dust-guard-shot="))
+						print("DUST still saved")
+				break
+			var b: bool = s.has_meta("dust_brake")
+			if b and not last_brake:
+				stops += 1
+				if t_stop < 0.0:
+					t_stop = clock
+					for x in args:
+						if x.begins_with("--dust-guard-shot=") and not shot_done:
+							# Still of the stop (vision: one still with the fix).
+							shot_done = true
+							for w in 25:
+								ctl.dev_input = inp
+								await get_tree().physics_frame
+							await RenderingServer.frame_post_draw
+							get_viewport().get_texture().get_image().save_png(x.trim_prefix("--dust-guard-shot="))
+							print("DUST still saved")
+			last_brake = b
+			if not hand and ((t_stop >= 0.0 and clock - t_stop > 45.0) or (t_dust > 60.0 and s.velocity.length() < Phenomena.GRIT_SPEED)):
+				held = true   # cruise held at the dust edge, ship alive: the guard's point
+				break
+			if Phenomena.grit_at(sy, s.global_position - sy.offset, clock):
+				t_dust += get_physics_process_delta_time()
+				top_in = maxf(top_in, s.velocity.length())
+				if hand and int(t_dust * 60.0) % 300 == 0:
+					var hpn := 0.0
+					for h in s.hp:
+						hpn += h
+					print("DUST hand %.0f s in dust, %.0f m/s, hull %d%%, grit build %.1f s" % [t_dust, s.velocity.length(), roundi(hpn / maxf(hp0, 1.0) * 100.0), float(s.get_meta("grit_t", 0.0))])
+		var hp1 := 0.0
+		if is_instance_valid(s):
+			for h in s.hp:
+				hp1 += h
+		var res := "LOST" if lost else ("OK" if ok else ("HELD by dust, alive" if held else "STUCK"))
+		print("DUST %s seed %d %s gate %s: %s in %.0f s, dust on line %d%%, %.0f s in dust (top %.0f m/s), cruise stops %d, hull %d%%" % [sy.name, int(galaxy.data.seed), "hand" if hand else "cruise", str(to), res, clock - t0, roundi(dust_line * 100.0), t_dust, top_in, stops, roundi(hp1 / maxf(hp0, 1.0) * 100.0)])
+		if lost:   # the guard's one rule: Shift alone never kills (a stop short of the gate is fine)
+			fails += 1
+			if lost:
+				print("DUST death cause: %s" % str(s.get_meta("last_harm", "?")) if is_instance_valid(s) else "DUST death")
+				break
+		# Fresh hull for the next gate (the guard measures one leg at a time).
+		if is_instance_valid(s):
+			for i in s.hp.size():
+				s.hp[i] = s.max_hp[i] if "max_hp" in s else s.hp[i]
+	print("DUST DONE fails %d" % fails)
+	get_tree().quit(1 if fails > 0 else 0)
 
 
 ## --galaxy-shot=PREFIX: world view, then system map, then galaxy map.

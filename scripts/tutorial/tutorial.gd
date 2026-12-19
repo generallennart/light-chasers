@@ -80,7 +80,7 @@ const COURSES := [
 		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or lost.",
 		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, lost. Next: SPACE AND HAZARDS.",
 		"acts": [{"id": "drill_shields", "title": "SHIELDS AND DAMAGE", "script": "res://scripts/tutorial/drill_shields.gd"}],
-		"length": "2 min",
+		"length": "3 min",
 		"sheet": {"sub": "how ships take hits, and how to read the damage",
 			"cards": [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
@@ -558,6 +558,15 @@ func _autoplay() -> void:
 		var i := step_i
 		var st := step()
 		await get_tree().create_timer(0.5).timeout
+		# Guard (clarity): the tutor marker steps off key rows and HUD blocks.
+		if hud and hud.has_method("marker_on_hud") and hud.marker_on_hud():
+			print("[tutorial] marker on HUD at %s %s" % [acts[a].id, st.get("id", "?")])
+			if str(course.get("id", "")) == "crew":
+				fails.append("%s/%s marker on HUD" % [acts[a].id, st.get("id", "?")])
+		if hud and hud.has_method("marker_doubled") and hud.marker_doubled():
+			print("[tutorial] two arrows at %s %s" % [acts[a].id, st.get("id", "?")])
+			if str(course.get("id", "")) in ["crew", "eva"]:
+				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
 		await _shot("%d_%02d_%s" % [a, i, str(st.get("id", "step"))])
 		if sheet_shots != "" and st.has("sheet"):
 			_sheet_shot(a, i, st)
@@ -590,10 +599,19 @@ func _autoplay() -> void:
 			fails.append("end/ship on fire")
 		elif str(course.get("id", "")) == "hazards" and not me.cells.is_empty():
 			me.fires = {me.cells[0]: 1.0}   # what the star's heat does
+			var hit := -1
+			for i in me.types.size():
+				if not me.ghost[i] and me.max_hp[i] > 0.0:
+					hit = i
+					break
+			if hit >= 0:
+				me.set_module_hp(hit, me.max_hp[hit] * 0.5)   # what a rock does
 			await get_tree().create_timer(0.5).timeout
 			if not me.fires.is_empty():
 				fails.append("end/fire relit under the done panel")
-		print("[tutorial] end state: fires %d" % me.fires.size())
+			if hit >= 0 and me.hp[hit] < me.max_hp[hit]:
+				fails.append("end/damage under the done panel")
+		print("[tutorial] end state: fires %d, hurt parts %d" % [me.fires.size(), range(me.types.size()).filter(func(i): return not me.ghost[i] and me.max_hp[i] > 0.0 and me.hp[i] < me.max_hp[i]).size()])
 	if reading and not course.is_empty():
 		var gt := Defs.game_time() - _gt0
 		print("[tutorial] READING PACE %s: %.0f s game time = %d min (rounded up); the list says %s" % [str(course.get("id", "")), gt, ceili(gt / 60.0), str(course.get("length", "?"))])
@@ -654,6 +672,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 		hide.append(gal.get("_flat_ctl"))
 	Clarity.sheet_bare = not keep.has("window")
 	Clarity.sheet_no_aim = "aim" in st.get("sheet_hide", [])
+	Clarity.sheet_no_marks = "marks" in st.get("sheet_hide", [])
 	for k in 5:
 		if not keep.has("keys"):
 			Clarity.dialog_up()
@@ -684,6 +703,7 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 			(n as CanvasItem).self_modulate.a = 1.0
 	Clarity.sheet_bare = false
 	Clarity.sheet_no_aim = false
+	Clarity.sheet_no_marks = false
 	hud.visible = true
 	# What the picture is about (vision: crop tight on it, ring it): the
 	# step's "sheet_focus" gives points; the first is the crop centre, each

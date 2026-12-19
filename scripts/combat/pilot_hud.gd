@@ -456,6 +456,15 @@ func _arc_rect(ship: Node, a: int, v: Array):
 	return out
 
 
+## Same test as systems._step_dust (inside), from synced positions.
+func _in_dust(ship: Node) -> bool:
+	var g = arena.get("galaxy")
+	if g == null or not g.has_method("ship_system"):
+		return false
+	var sys: Dictionary = g.system(g.ship_system(ship))
+	return Phenomena.grit_at(sys, ship.global_position - sys.offset, g.phenomena.clock() if g.get("phenomena") else 0.0)
+
+
 ## Same test as systems._step_edge, from synced positions (clients too).
 func _edge_blocked(ship: Node) -> bool:
 	var g = arena.get("galaxy")
@@ -607,6 +616,9 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			greys.append([shift, bwhy.substr(0, 52)])
 	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
 		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
+	elif _in_dust(ship):
+		# Inside dust a cruise will not start (QA R17, vision): say so, greyed.
+		greys.append([shift, "no cruise in dust: grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)])
 	elif _edge_blocked(ship):
 		# Past the system's edge, nose outward: cruise will not carry you
 		# farther (galaxy-variety's edge rule); say so, greyed (vision).

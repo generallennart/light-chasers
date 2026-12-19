@@ -242,37 +242,139 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 	add_child(root)
 	root.global_position = pos
 	root.global_basis = basis
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.11, 0.1, 0.1)
-	mat.emission_enabled = true
-	mat.emission = Color("d8d4c8")
-	mat.emission_energy_multiplier = 0.05
+	# Broken ship parts, not crates (vision): real part models, half of them
+	# the charred, bitten wreck stub and half a scorched grey body (its paint
+	# burnt off), plus a torn plate or spar here and there. Silhouettes say
+	# "ship": nozzles, gun drums, plating.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = id
-	if cells.is_empty():
-		# Spilled cargo: a few loose crates.
+	var loose := cells.is_empty()
+	if loose:
+		# No hull given (spilled cargo, drill scrap): a small knot of torn parts.
+		cells.append(Vector3i.ZERO)
 		for k in 4:
 			cells.append(Vector3i(rng.randi_range(-1, 1), rng.randi_range(-1, 1), rng.randi_range(-1, 1)))
+	var n_c := 0
 	for c in cells:
-		if rng.randf() < 0.3:
+		n_c += 1
+		if n_c > 2 and rng.randf() < 0.3:
 			continue  # Bits of the ship are simply gone.
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3.ONE * ShipScript.CELL * 0.75
-		mi.mesh = bm
-		mi.material_override = mat
-		mi.position = (Vector3(c) * 1.15 + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3))) * ShipScript.CELL
-		mi.rotation = Vector3(rng.randf() * 0.6, rng.randf() * 0.6, rng.randf() * 0.6)
-		root.add_child(mi)
+		var at: Vector3 = (Vector3(c) * 1.15 + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3))) * ShipScript.CELL
+		var rot := Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)
+		# Every wreck shows at least one engine and one gun: the shapes that say
+		# "this was a ship" at a glance.
+		var type: String = "thruster" if n_c == 1 else ("cannon" if n_c == 2 else _scrap_type(rng))
+		# The real part (body, bare metal, gun barrel), team paint gone: what is
+		# left of a ship. Past the first two, half are the charred wreck stub.
+		# Big wrecks (finds): past 20 pieces each one is a single charred stub
+		# mesh (draw calls), the first 20 already say what it was.
+		var holder: Node3D
+		if n_c > 20:
+			var st := MeshInstance3D.new()
+			var ms: Dictionary = Art.meshes(type)
+			st.mesh = ms.wreck if ms.wreck else ms.body
+			st.material_override = _charred()
+			holder = st
+		else:
+			var part: Dictionary = Art.make_part(type, -1, _scorched_metal(), Vector3.ZERO, Art.native(type), false)
+			holder = part.root
+			if part.glow:
+				part.glow.visible = false   # dead: no lights
+			if part.get("wreck") and n_c > 2 and rng.randf() < 0.5:
+				Art.set_wrecked(part, true)
+				part.wreck.material_override = _charred()
+		holder.position = at
+		holder.rotation = rot
+		# One cell across at most, whatever the part's native size (a 2x2 hold
+		# would otherwise read as one huge blank box).
+		var nat: Vector3i = Art.native(type)
+		holder.scale = Vector3.ONE * ShipScript.CELL * rng.randf_range(0.85, 1.0) / float(maxi(nat.x, maxi(nat.y, nat.z)))
+		root.add_child(holder)
+		if n_c <= 20 and rng.randf() < 0.45:
+			# A torn hull plate or a bent frame spar hanging off it.
+			var pl := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			var spar := rng.randf() < 0.4
+			bm.size = (Vector3(0.12, 0.12, rng.randf_range(0.9, 1.5)) if spar else Vector3(rng.randf_range(0.6, 1.0), 0.06, rng.randf_range(0.5, 0.9))) * ShipScript.CELL
+			pl.mesh = bm
+			pl.material_override = _scorched_metal()
+			pl.position = at + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5)) * ShipScript.CELL
+			pl.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)
+			root.add_child(pl)
+	var tag := wreck_tag(radius)
+	root.add_child(tag)
+	# In a galaxy match the declutter shows it (flat, placed) from its next
+	# rescan; until then it waits hidden, never raw over another ship.
+	var gx = econ.arena.get("galaxy") if econ and econ.get("arena") else null
+	if gx and gx.get("_label_scan_t") != null:
+		tag.visible = false
+		tag.set_meta("declutter_hidden", true)
+		gx._label_scan_t = -10.0
+	_wreck_nodes[id] = root
+
+
+## The wreck's name tag: on the wreck itself (QA r16: high above it, it
+## stood over your own ship next to it), a world label the galaxy declutter
+## places clear of ship plates and the HUD like any other.
+static func wreck_tag(radius: float) -> Label3D:
 	var tag := Label3D.new()
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
+	tag.position = Vector3(0, radius * 0.25, 0)
 	tag.font_size = 48
 	tag.modulate = Color("d8d4c8", 0.8)
 	tag.name = "Tag"
 	tag.text = "WRECK"
-	root.add_child(tag)
-	_wreck_nodes[id] = root
+	tag.add_to_group("world_labels")   # galaxy declutter places it (clarity)
+	return tag
+
+
+const SCRAP_MACHINES := ["thruster", "reactor", "cannon", "laser", "rocket", "shield", "pd", "scanner"]
+
+
+func _scrap_type(rng: RandomNumberGenerator) -> String:
+	# Machines first: nozzles, gun drums and shield rings say "ship" from any
+	# side; plain hull and armour blocks read as crates on their own.
+	var r := rng.randf()
+	if r < 0.22:
+		return "hull"
+	if r < 0.32:
+		return "armor"
+	return SCRAP_MACHINES[rng.randi() % SCRAP_MACHINES.size()]
+
+
+static var _char_mat: StandardMaterial3D
+## The wreck stub's char, grey (not brown), a faint ember in its bite.
+static func _charred() -> StandardMaterial3D:
+	if _char_mat == null:
+		_char_mat = StandardMaterial3D.new()
+		_char_mat.vertex_color_use_as_albedo = true
+		_char_mat.albedo_color = Color(0.3, 0.3, 0.31)
+		_char_mat.roughness = 0.9
+		_char_mat.emission_enabled = true
+		_char_mat.emission = Color(1.0, 0.4, 0.12)
+		_char_mat.emission_energy_multiplier = 0.08
+	return _char_mat
+
+
+static var _scorch_mat: StandardMaterial3D
+## Bare grey metal, paint burnt off, sooty: reads as ship metal (not rock,
+## not crate brown) in colour and in grey.
+static func _scorched_metal() -> StandardMaterial3D:
+	if _scorch_mat == null:
+		_scorch_mat = StandardMaterial3D.new()
+		_scorch_mat.vertex_color_use_as_albedo = true
+		_scorch_mat.albedo_color = Color(0.42, 0.43, 0.45)
+		_scorch_mat.roughness = 0.6
+		_scorch_mat.metallic = 0.35
+		# A little self-light: the shadow side still shows its shape (space has
+		# one sun), like the old wreck boxes had.
+		_scorch_mat.emission_enabled = true
+		_scorch_mat.emission = Color("d8d4c8")
+		_scorch_mat.emission_energy_multiplier = 0.06
+		_scorch_mat.rim_enabled = true
+		_scorch_mat.rim = 0.4
+		Art.weather(_scorch_mat)
+	return _scorch_mat
 
 
 @rpc("authority", "call_local", "reliable")

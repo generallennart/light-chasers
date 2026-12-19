@@ -229,18 +229,36 @@ func _panel_rect() -> Variant:
 	return Rect2(h._panel.position, h._panel.size)
 
 
-## The trade picture: the goods table from its header row down three rows.
+## The trade picture (QA r17: one row was mostly an empty frame): the
+## panel's name and "Y or Esc closes" line stacked above the goods table
+## down to the ore rows (sell ore, buy what's cheap), the Volatiles Buy ringed.
 func _trade_box() -> Dictionary:
 	var h := econ_hud()
-	if h:
-		for n in h.find_children("*", "Label", true, false):
-			if (n as Label).text == "Goods" and (n as Label).is_visible_in_tree():
-				var p: Vector2 = (n as Label).get_global_rect().position
-				var box := [int(p.x - 12.0), int(p.y - 6.0), int(p.x + 568.0), int(p.y + 126.0)]
-				# QA r15: one ringed row (Volatiles, the row this step uses).
-				for m in h.find_children("*", "Label", true, false):
-					if (m as Label).text == "Volatiles" and (m as Label).is_visible_in_tree():
-						var r: Rect2 = (m as Label).get_global_rect()
-						return {"to": "mining/trade", "box": box, "mark": [int(p.x - 8.0), int(r.position.y - 6.0), int(p.x + 564.0), int(r.end.y + 6.0)]}
-				return {"to": "mining/trade", "box": box}
-	return {"to": "mining/trade", "box": [20, 222, 600, 354]}
+	if h == null:
+		return {"to": "mining/trade", "box": [20, 222, 600, 354]}
+	var labels := {}
+	for n in h.find_children("*", "Label", true, false):
+		var l := n as Label
+		if l.is_visible_in_tree():
+			for key in ["Goods", "Volatiles", "Ferrite ore", "Volatiles ice"]:
+				if l.text == key:
+					labels[key] = l.get_global_rect()
+			if l.text.contains("closes"):
+				labels["closes"] = l.get_global_rect()
+	if not labels.has("Goods"):
+		return {"to": "mining/trade", "box": [20, 222, 600, 354]}
+	var g: Rect2 = labels.Goods
+	var x0 := int(g.position.x - 12.0)
+	var x1 := int(g.position.x + 568.0)
+	var last: Rect2 = labels.get("Volatiles ice", labels.get("Ferrite ore", labels.get("Volatiles", g)))
+	var out := {"to": "mining/trade", "box": [x0, int(g.position.y - 6.0), x1, int(last.end.y + 10.0)]}
+	if labels.has("closes"):
+		var c: Rect2 = labels.closes
+		out["above"] = [x0, int(c.position.y - 36.0), x1, int(c.end.y + 6.0)]
+	if labels.has("Volatiles"):
+		var r: Rect2 = labels.Volatiles
+		for bn in h.find_children("*", "Button", true, false):
+			var br: Rect2 = (bn as Button).get_global_rect()
+			if (bn as Button).text.begins_with("Buy") and absf(br.get_center().y - r.get_center().y) < 12.0:
+				out["mark"] = [int(br.position.x - 6.0), int(br.position.y - 5.0), int(br.end.x + 6.0), int(br.end.y + 5.0)]
+	return out

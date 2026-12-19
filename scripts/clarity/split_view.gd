@@ -1089,7 +1089,7 @@ func _simple_marks(font: Font) -> void:
 				_fog_seen.erase(id)
 			continue
 		_fog_seen[id] = now_s
-		if s.team == mine.team:
+		if s.team == mine.team or Clarity.sheet_no_marks:
 			continue   # friends wear their team colour; no marks needed
 		var is_t: bool = s == locked
 		var col: Color = TARGET_COL if is_t else Clarity.glow(s.team)

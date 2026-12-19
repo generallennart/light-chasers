@@ -1327,7 +1327,12 @@ func _update_volley_label() -> void:
 		lines.append(vt)
 	_volley_label.text = "\n".join(extra if Clarity.compact() else lines)
 	_volley_label.add_theme_stylebox_override("normal", vbg if _volley_label.text.strip_edges() != "" else _vbg_none)
-	_incoming.text = _fx.incoming_text()
+	# Nothing is incoming at a ship that is gone: this runs after the dead
+	# view cleared the line and put it back (QA r17, stale "0.0 s").
+	_incoming.text = incoming_shown(_dead_since >= 0.0, _fx.incoming_text())
+	if _shot_incoming and _dead_since < 0.0:
+		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
+	_place_incoming()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
 	if ready and not _was_ready:
 		Clarity.sound("ui_volley_ready")
@@ -2320,12 +2325,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		_kc_hide()
 		# The same place and size as every death line (top left), and the
 		# next thing that happens, so the 3 s are never one stray line.
-		_hud.text = "YOUR SHIP WAS DESTROYED\n" + _respawn_line(me, wait, false)
+		_hud.text = death_head(false, _death_cause(me)) + "\n" + _respawn_line(me, wait, false)
 		return
 	if _kc_play(now):
-		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
-		var cause: String = str(me.get("cause", ""))
-		label = "KILLCAM%s   (click: skip)" % (("   killed by " + _side_name(killer, me)) if killer else (("   " + cause) if cause != "" else ""))
+		# The cause is on the head line (always, QA r17), not here too.
+		label = "KILLCAM   (click: skip)"
 	var team_ships := []
 	for id in arena.ships:
 		var s = arena.ships[id]
@@ -2359,10 +2363,9 @@ func _update_dead_view(me: Dictionary) -> void:
 			break
 	var ship_lives: bool = home != null
 	var how := _respawn_how(false, null)
-	var head := "YOUR SHIP WAS DESTROYED"
+	var head := death_head(false, _death_cause(me))
 	if ship_lives:
-		var cause: String = str(me.get("cause", ""))
-		head = "YOU DIED" + (("  (" + cause + ")") if cause != "" else "") + "   " + home.display_name() + " flies on"
+		head = death_head(true, _death_cause(me)) + "   " + home.display_name() + " flies on"
 		how = "Back aboard at its clone bay in %d s" if home.types.has("clone") else ("Back aboard in %d s" if not arena.economy else how)
 	_hud.text = (head + "\n" + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")) + ("\n" + label if label != "" else "")
 	# A big panel (shipyard) over the screen: the header moves below it.
@@ -2379,6 +2382,117 @@ const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its b
 
 func _respawn_how(_ship_lives: bool, _home) -> String:
 	return "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+
+
+## What killed you, in a few plain words, from the record the game keeps
+## (ship meta "last_harm" -> crew "cause"): "sandblasted by dust at 410 m/s",
+## "burned up near a star", "killed by pirate Dart". A weapon record
+## ("Laser S from Dart") names the shooter; `killer` is the shooter with its
+## side word when the view knows it. "" only when nothing is on record.
+static func death_cause(cause: String, killer := "") -> String:
+	var c := cause.strip_edges()
+	if c.begins_with("was "):
+		c = c.substr(4)
+	if c == "":
+		return ("killed by " + killer) if killer != "" else ""
+	var at := c.find(" from ")
+	if at >= 0:
+		return "killed by " + (killer if killer != "" else c.substr(at + 6))
+	if c.begins_with("a "):
+		return "killed by " + c
+	return c
+
+
+## The head line of every death screen: what happened and why.
+static func death_head(ship_lives: bool, why: String) -> String:
+	var head := "YOU DIED" if ship_lives else "YOUR SHIP WAS DESTROYED"
+	return head + ((": " + why) if why != "" else "")
+
+
+func _death_cause(me: Dictionary) -> String:
+	var cause := str(me.get("cause", ""))
+	var killer: Node = null
+	# The last shooter counts only for a weapon death (or none on record):
+	# after a fight, a star must not be blamed on the last pirate.
+	if _fx and (cause == "" or cause.contains(" from ")):
+		killer = arena.ships.get(_fx.last_shooter)
+	return death_cause(cause, _side_name(killer, me) if killer else "")
+
+
+static func incoming_shown(dead: bool, text: String) -> String:
+	return "" if dead else text
+
+
+## Where the INCOMING line goes: centred at its usual height; when a window
+## or line is there (target window, HOST NOT RESPONDING) it steps left clear
+## of it if that keeps it on the middle of the screen, else below it.
+## Returns the top-left of the words.
+static func incoming_place(w: float, h: float, view_w: float, base_y: float, blocks: Array) -> Vector2:
+	var r := Rect2((view_w - w) / 2.0, base_y, w, h)
+	for _i in 4:
+		var hit := Rect2()
+		for b: Rect2 in blocks:
+			if b.size.x > 0.0 and b.grow(8.0).intersects(r):
+				hit = b
+				break
+		if hit.size.x <= 0.0:
+			break
+		var left := hit.position.x - 12.0 - w
+		if hit.position.x > view_w * 0.5 and left >= view_w * 0.2 and r.position.y == base_y:
+			r.position.x = left
+		else:
+			r.position.x = (view_w - w) / 2.0
+			r.position.y = hit.end.y + 10.0
+	return r.position
+
+
+const INCOMING_Y := 150.0
+var _shot_incoming := "--shot-incoming" in OS.get_cmdline_user_args()
+
+## "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s" on two lines: the
+## warning and its time first, what is coming under it.
+static func incoming_two_lines(text: String) -> String:
+	var parts := text.split("  ", false)
+	if parts.size() < 3:
+		return text
+	var items := []
+	for i in range(1, parts.size() - 1):
+		items.append(parts[i].strip_edges())
+	return "%s   %s\n%s" % [parts[0].strip_edges(), parts[-1].strip_edges(), "  ".join(items)]
+
+
+var _incoming_rect := Rect2()
+
+func _place_incoming() -> void:
+	_incoming_rect = Rect2()
+	if _incoming == null or _incoming.text == "":
+		return
+	var f: Font = _incoming.get_theme_font("font")
+	var vw: float = _incoming.get_viewport_rect().size.x
+	var blocks: Array = []
+	blocks.append_array(Clarity.card_windows)
+	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
+		blocks.append(_target_view.get_global_rect())
+	blocks.append(Net.quiet_rect())
+	var w: float = f.get_string_size(_incoming.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+	var h := 40.0
+	var at := incoming_place(w, h, vw, INCOMING_Y, blocks)
+	if at != Vector2((vw - w) / 2.0, INCOMING_Y):
+		# No room on one line where it always is: two short lines there
+		# beat one long line somewhere else (it lay on the target mark).
+		var two := incoming_two_lines(_incoming.text)
+		var w2 := 0.0
+		for ln in two.split("\n"):
+			w2 = maxf(w2, f.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x)
+		var at2 := incoming_place(w2, 76.0, vw, INCOMING_Y, blocks)
+		if at2 == Vector2((vw - w2) / 2.0, INCOMING_Y):
+			_incoming.text = two
+			w = w2
+			h = 76.0
+			at = at2
+	# The label is 700 wide, its words centred in it.
+	_incoming.position = Vector2(at.x + w / 2.0 - 350.0, at.y)
+	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
 
 
 func _respawn_line(_me: Dictionary, wait: float, ship_lives: bool) -> String:
@@ -3196,11 +3310,8 @@ func _publish_hud_blocks() -> void:
 		out.append(_notice_block)
 	# The red INCOMING line: the target's name and other marks step off it
 	# (QA r11: it touched the TARGET line).
-	if _incoming and _incoming.is_visible_in_tree() and _incoming.text != "":
-		var inf: Font = _incoming.get_theme_font("font")
-		var iw: float = inf.get_string_size(_incoming.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
-		var ir := _incoming.get_global_rect()
-		out.append(Rect2(ir.position.x + (ir.size.x - iw) / 2.0 - 8.0, ir.position.y - 2.0, iw + 16.0, 40.0))
+	if _incoming and _incoming.is_visible_in_tree() and _incoming.text != "" and _incoming_rect.size.x > 0.0:
+		out.append(_incoming_rect)
 	# The helm status lines (jump charging, cruise, "SPACE: fly to a jump
 	# point"): the pilot's SHIFT/SPACE key row moves up out of them.
 	if _volley_label and _volley_label.is_visible_in_tree() and _volley_label.text.strip_edges() != "":
