@@ -186,6 +186,10 @@ static func style_world_label(l: Label3D) -> void:
 	# Never cut by the body it names or washed out behind a nebula's glow
 	# (arrival stills: "GAS GIA", "HEAT B", faded ION NEBULA): drawn on top,
 	# the declutter keeps them off each other.
+	# Dark sign text (the EXCHANGE station's hull lettering) is drawn flat on
+	# a dark plate like every name: give it a light ink (QA r13: unreadable).
+	if l.modulate.get_luminance() < 0.35:
+		l.modulate = Color(0.86, 0.88, 0.92, l.modulate.a)
 	l.no_depth_test = true
 	l.render_priority = 10
 	l.outline_render_priority = 9
