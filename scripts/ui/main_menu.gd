@@ -827,7 +827,9 @@ func _refresh_fleet() -> void:
 			_fleet_info.text += "\n" + solo
 	# The picker never pretends (vision): with a game on the network,
 	# SKIRMISH joins it, and the host's ships are the fleet.
-	if not Net.games().is_empty():
+	if not Net.games().is_empty() and str(Net.games()[0].get("mode", "test")) == "galaxy":
+		_fleet_info.text = "Galaxy match found: SKIRMISH joins it. Your own ships print at its shipyard (Y)."
+	elif not Net.games().is_empty():
 		var mine := str(Net.settings.get("my_ship", ""))
 		_fleet_info.text = "Network game found: SKIRMISH joins it. The host picks the ships; you crew your team's ship. " + \
 			("You bring %s and fly it." % mine if Net.bring_own else ("%s is offered to the host." % mine if not DesignLib.is_preset(mine) else "Tick Bring my own ship to fly %s." % mine))

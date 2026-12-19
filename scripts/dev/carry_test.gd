@@ -24,6 +24,8 @@ func _ready() -> void:
 		_host_skirmish.call_deferred()
 	elif role == "host":
 		_host.call_deferred()
+	elif role == "host-show":
+		_host_show.call_deferred()
 	else:   # client-skirmish: the arena sends the pick by itself
 		_client_skirmish.call_deferred()
 
@@ -154,3 +156,57 @@ func _host_skirmish() -> void:
 						return
 	print("CARRY FAIL skirmish: no %s with its builder at the helm after %.0f s (offers %s)" % [SHIP, t, arena.offers])
 	get_tree().quit(1)
+
+
+## Dev, for the LAN cold-run clip (tools/coldrun_lan.sh): a windowed host
+## that saves stills of what it sees (--carry-shots=DIR): the offer notice,
+## its Esc menu with the Use button (pressed like a host would), the ship
+## afloat. Runs until killed.
+func _host_show() -> void:
+	var dir := "/tmp/cr/lan"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--carry-shots="):
+			dir = a.trim_prefix("--carry-shots=")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var done_offer := false
+	var done_ship := false
+	var done_print := false
+	while true:
+		await _wait(0.5)
+		if not done_offer and not arena.offers.is_empty():
+			done_offer = true
+			var delay := 2.5   # --carry-pick-delay=S: a recorded client runs slower than this host
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--carry-pick-delay="):
+					delay = float(a.trim_prefix("--carry-pick-delay="))
+			await _wait(delay)
+			await _shot(dir + "/host-1-offer.png")
+			var gm: Node = arena.get_node_or_null("GameMenu")
+			if gm:
+				gm.open()
+				await _wait(1.5)
+				await _shot(dir + "/host-2-menu.png")
+				await _wait(1.5)
+				for btn in gm._offer_btns:
+					print("CARRY host: presses '%s'" % btn.text)
+					btn.pressed.emit()
+					break
+		if not done_ship:
+			for id in arena.ships:
+				var s = arena.ships[id]
+				if s and str(s.design.get("name", "")).begins_with("Hornet"):
+					done_ship = true
+					await _wait(3.0)
+					await _shot(dir + "/host-3-ship.png")
+					print("CARRY host: Hornet afloat for team %d" % s.team)
+		if not done_print and arena.economy and not arena.economy.prints.is_empty():
+			done_print = true
+			await _wait(1.0)
+			await _shot(dir + "/host-1-print.png")
+			print("CARRY host: print queued %s" % [arena.economy.prints.map(func(j): return j.design)])
+
+
+func _shot(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("CARRY host: still %s" % path)

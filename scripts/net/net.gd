@@ -209,6 +209,7 @@ func _announce() -> void:
 		"port": GAME_PORT,
 		"players": players.size(),
 		"bots": settings.bots,
+		"mode": str(settings.get("mode", "test")),   # the menu says what SKIRMISH really joins
 	})
 	_announcer.set_dest_address("255.255.255.255", DISCOVERY_PORT)
 	_announcer.put_packet(msg.to_utf8_buffer())
@@ -231,6 +232,7 @@ func _poll_discovery() -> void:
 			"port": int(msg.get("port", GAME_PORT)),
 			"name": str(msg.get("name", "Game")),
 			"players": int(msg.get("players", 0)),
+			"mode": str(msg.get("mode", "test")),
 			"seen": now,
 		}
 	for key in _games.keys():

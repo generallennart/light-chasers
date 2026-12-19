@@ -148,7 +148,10 @@ func _run() -> void:
 	if "--coldrun-big" in OS.get_cmdline_user_args():
 		await _run_big()
 		return
-	if "--coldrun-match" in OS.get_cmdline_user_args():
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--coldrun-lan="):
+			_lan = a.trim_prefix("--coldrun-lan=")   # offer | own | galaxy
+	if "--coldrun-match" in OS.get_cmdline_user_args() or _lan != "":
 		await _run_match()
 		return
 	await _wait(1.0)
@@ -520,6 +523,12 @@ func _find_type(root: Node, cls: String) -> Array:
 	return out
 
 
+## --coldrun-lan=offer|own|galaxy: cold run 4 on LAN, as the friend who
+## joins another PC's game (vision 19 Dec). A host runs beside it
+## (tools/coldrun_lan.sh); the run ends once the ship flies / is printed.
+var _lan := ""
+
+
 func _run_match() -> void:
 	await _wait(1.0)
 	_log("cold open (match): builds a quick ship, wants to fly it with friends")
@@ -549,26 +558,67 @@ func _run_match() -> void:
 	await _wait(2.5)
 	_log("main menu (%s): looks for the ship" % _scene())
 	var menu := get_tree().current_scene
+	if _lan != "":
+		menu._name_edit.text = "Dana"   # the friend's name, as the host sees it
+		var gt := 0.0
+		while Net.games().is_empty() and gt < 20.0:
+			await _wait(0.5)
+			gt += 0.5
+		_log("network games: %s" % [Net.games().map(func(g): return "%s (%s)" % [g.name, g.get("mode", "?")])])
+		await _wait(2.0)
 	var pick: OptionButton = menu._my_ship
-	var names := DesignLib.names()
-	_log("Skirmish picker shows '%s'; Hornet is item %d of %d" % [pick.get_item_text(pick.selected), names.find("Hornet") + 1, names.size()])
+	_log("Skirmish picker shows '%s' (row %d of %d, separators included)" % [pick.get_item_text(pick.selected), pick.selected + 1, pick.item_count])
 	await _click(pick.get_global_rect().get_center())
 	await _wait(2.0)
 	var pop := pick.get_popup()
 	_log("opened the picker: popup visible %s, %d items" % [pop.visible, pop.item_count])
 	await _wait(1.5)
 	pop.hide()
-	var idx := names.find("Hornet")
-	if idx >= 0:
-		pick.select(idx)
-		pick.item_selected.emit(idx)
+	# The picker has YOUR SHIPS / PRESETS separators: find Hornet by text.
+	for i in pick.item_count:
+		if pick.get_item_text(i) == "Hornet" and pick.selected != i:
+			pick.select(i)
+			pick.item_selected.emit(i)
 	await _wait(1.0)
 	_log("picked Hornet: picker '%s', fleet note '%s'" % [pick.get_item_text(pick.selected), str(menu._fleet_info.text).replace("\n", " / ")])
 	await _wait(1.5)
-	await _press("SKIRMISH")
-	_log("pressed SKIRMISH")
+	if _lan == "own":
+		await _click(menu._bring_box.get_global_rect().get_center())
+		await _wait(1.5)
+		_log("ticks Bring my own ship: %s; fleet note '%s'" % [menu._bring_box.button_pressed, str(menu._fleet_info.text).replace("\n", " / ")])
+		await _wait(2.5)
+	if _lan != "" and Net.games().is_empty():
+		_log("!! no LAN discovery here: joins 127.0.0.1 directly")
+		menu._start_join("127.0.0.1")
+	else:
+		await _press("SKIRMISH")
+		_log("pressed SKIRMISH")
 	var ok := await _wait_scene("combat_arena", 30.0)
 	await _wait(3.0)
+	if _lan == "galaxy":
+		await _wait(3.0)
+		await _yard_part()
+		return
+	if _lan != "":
+		var me := multiplayer.get_unique_id()
+		var lt := 0.0
+		var said := ""
+		while lt < 60.0:
+			var arl = get_tree().current_scene
+			var c = arl.crew.get(me) if "crew" in arl else null
+			var at: String = str(arl.ships[c.ship].design.get("name", "")) if c != null and arl.ships.has(c.ship) and arl.ships[c.ship] else ""
+			if at != said:
+				_log("aboard: %s, seat %s" % [at, c.seat if c != null else "-"])
+				said = at
+			if at.begins_with("Hornet") and c.seat == "helm":
+				break
+			await _wait(0.5)
+			lt += 0.5
+		await _wait(2.0)
+		await _fly()
+		_log("end")
+		get_tree().quit(0)
+		return
 	var ar := get_tree().current_scene
 	var mine := ""
 	if ok and "ships" in ar:
@@ -598,6 +648,15 @@ func _run_match() -> void:
 			if sh and sh.team == 0 and not sh.design.get("name", "") in ["Outpost"]:
 				mine += "%s (%s) " % [sh.display_name(), sh.design.get("name", "?")]
 	_log("in the galaxy: team ships %s" % mine)
+	await _yard_part()
+
+
+func _yard_part() -> void:
+	var me := multiplayer.get_unique_id()
+	var team := 0
+	var arg = get_tree().current_scene
+	if "crew" in arg and arg.crew.has(me):
+		team = int(arg.crew[me].team)
 	await _wait(2.0)
 	await _key(KEY_Y)
 	await _wait(2.0)
@@ -608,24 +667,26 @@ func _run_match() -> void:
 			yv = true
 			_log("shipyard open on '%s' / '%s'" % [y.category, y.selected])
 			await _wait(2.0)
-			y.category = "Your designs"
 			var l: Array = y._designs("Your designs")
 			_log("Your designs: %s" % [l])
 			if "Hornet" in l:
-				y.selected = "Hornet"
-				y.queue_redraw()
+				if y.category != "Your designs" or y.selected != "Hornet":
+					_log("!! yard did not open on Hornet: picks it")
+					y.category = "Your designs"
+					y.selected = "Hornet"
+					y.queue_redraw()
 				await _wait(3.0)
 				_log("Hornet in the yard: lacks %s; jump note '%s'" % [y.lacks(DesignLib.get_design("Hornet")), y.jump_note(DesignLib.get_design("Hornet"))])
 				await _wait(2.0)
 				y.econ().ask_print("Hornet")
 				_log("presses PRINT on Hornet")
-				for k in 6:
+				for k in 14:
 					await _wait(5.0)
 					var ships := ""
 					var arn := get_tree().current_scene
 					for id in arn.ships:
 						var sh = arn.ships[id]
-						if sh and sh.team == 0 and str(sh.design.get("name", "")) == "Hornet":
+						if sh and sh.team == team and str(sh.design.get("name", "")).begins_with("Hornet"):
 							ships += "%s " % sh.display_name()
 					_log("%2d s after PRINT: Hornet afloat: '%s'" % [(k + 1) * 5, ships])
 					if ships != "":
