@@ -86,7 +86,7 @@ func _knock_loose() -> void:
 	var c := _core()
 	if r == null or c.is_empty() or c.state != "home":
 		return
-	r._drop_core(_team(), _clear_spot(LOOSE_AT, PI), "knocked loose for practice")
+	r._drop_core(_team(), _clear_spot(LOOSE_AT, PI), "practice")
 	# A loose Core reveals its team every minute; not in practice (the
 	# notice would sit on the Core's own marker).
 	r._next_reveal[_team()] = r.clock + 9999.0

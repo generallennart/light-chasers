@@ -3369,7 +3369,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	if rel == REL_ME and controller:
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
-		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke)
+		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon)
 	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
@@ -4035,6 +4035,35 @@ func _crew_test_fire_creep(own: Node, fails: Array) -> void:
 
 ## Power-return guard (lift 3): a room switched back on rises (not a snap)
 ## and is fully lit after the rise; in a fight it goes straight on.
+## QA r15 guard: a breach a step away (not in reach) outranks a part repair
+## in the R row; in reach the progress row speaks; none far away.
+func _crew_test_near_hazard(own: Node, fails: Array) -> void:
+	var saved_b: Dictionary = own.breaches
+	var saved_f: Dictionary = own.fires
+	own.fires = {}
+	var t0: Vector3i = Vector3i(-999, 0, 0)
+	var t2: Vector3i
+	for t: Vector3i in Interior.tiles(own):
+		var far := t + Vector3i(2, 0, 0)
+		if Interior.walkable(own, t) and Interior.walkable(own, far):
+			t0 = t
+			t2 = far
+			break
+	if t0.x != -999:
+		var here := Interior.tile_center(t0)
+		own.breaches = {t2: 0.3}
+		if not Hazards.near_label(own, here).contains("SEAL THE HULL BREACH"):
+			fails.append("R row: a breach two tiles away did not outrank the part repair")
+		own.breaches = {t0: 0.3}
+		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
+			fails.append("R row: a breach in reach must show its progress row, not the step-to-it row")
+		own.breaches = {t0 + Vector3i(40, 0, 0): 0.3}
+		if Hazards.near_label(own, here) != "":
+			fails.append("R row: a far breach took over the R row")
+	own.breaches = saved_b
+	own.fires = saved_f
+
+
 ## Lift 2 guard: the repair cue runs only while the job moves forward.
 func _crew_test_work_cue(fails: Array) -> void:
 	var a := Node.new()
@@ -4173,6 +4202,7 @@ func _run_crew_test() -> void:
 	_crew_test_scars(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_work_cue(fails)
+	_crew_test_near_hazard(own, fails)
 	_crew_test_fire_creep(own, fails)
 	_crew_test_power(own, fails)
 	# Vision rule: the job the HUD names is the job the body shows.
@@ -4882,6 +4912,37 @@ func _run_crew_test() -> void:
 	var pc19: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
 	if not vb19.contains("var shows := false") or not pc19.contains("_volley_bar.visible and _volley_bar.shows"):
 		fails.append("status line: on a seat without guns it takes the weapon bar's place (bottom centre), not a place above an empty bar")
+	# Guard (weapons, cold run 2): a volley's misses are reported a full
+	# flight after firing; they join the line their hits opened ("4/6 HIT",
+	# never "4/4 HIT" then "0/2 HIT"), and never a later volley's line.
+	var fx19 = load("res://scripts/clarity/clarity_fx.gd")
+	var lw19 := ""
+	for wn in Defs.WEAPONS:
+		if Defs.WEAPONS[wn].has("range") and not Defs.WEAPONS[wn].has("homing"):
+			lw19 = wn
+			break
+	var fly19: float = fx19.miss_delay(lw19)
+	# fired at t=0, hits land at 0.4..0.5 s, the miss is reported at fly19.
+	if lw19 == "" or not fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19, lw19):
+		fails.append("LAST VOLLEY: a miss reported after its volley's hits must join that volley's line")
+	if lw19 != "" and fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19 + 4.0, lw19):
+		fails.append("LAST VOLLEY: a miss from a later volley must not join an old line")
+	# Guard (HUD thread, QA r15 + builder cold run 3).
+	var gs15: String = FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd")
+	var gx15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd")
+	var gh15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy_hud.gd")
+	var pc15: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not gs15.contains("Clarity.add_block(to_global_rect(back))") or not gx15.contains("is_compass_letter(str(it[0])) and Clarity.under_hud(box.grow(COMPASS_MARGIN))") \
+			or not Galaxy.is_compass_letter("W") or Galaxy.is_compass_letter("STAR"):
+		fails.append("compass: a compass letter is never drawn over HUD words (the gun key row is a HUD block)")
+	if gh15.contains("_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text") or not gh15.contains("ctl.notice_idle()"):
+		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
+	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
+		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
+	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
+		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
+	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
+		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")

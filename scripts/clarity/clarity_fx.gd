@@ -446,10 +446,10 @@ func _tri(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -
 
 
 ## Called by the arena for every impact, on every screen.
-func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool) -> void:
+func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, module: int, dmg: float, broke: bool, weapon := "") -> void:
 	var s = arena.ships.get(target_ship)
 	if rel == arena.REL_ME:
-		_add_to_volley(kind, s, module, dmg, broke)
+		_add_to_volley(kind, s, module, dmg, broke, weapon)
 	if not Clarity.trails:
 		return
 	if kind == arena.IMPACT_SHIELD and s:
@@ -607,9 +607,31 @@ func _debris(pos: Vector3, ship: Node) -> void:
 
 # --- Volley summary ----------------------------------------------------------------------
 
-func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool) -> void:
-	var now := Time.get_ticks_msec() / 1000.0
-	if _batch.is_empty() or now - _batch.last > 1.0:
+## How long a shot of WEAPON flies before it is reported as a miss (the arena
+## reports a miss only when the bolt's life ends at full range).
+static func miss_delay(weapon: String) -> float:
+	var w: Dictionary = Defs.WEAPONS.get(weapon, {})
+	if not w.has("range"):
+		return 0.0
+	return float(w.range) / maxf(Clarity.speed(w), 1.0)
+
+
+## A miss belongs to the batch its volley's hits opened: the bolt left
+## miss_delay ago, which is before that batch's last hit and no earlier than
+## one flight before its first. (Cold run 2: two Laser S, 6 bolts, read
+## "4/4 HIT" and half a second later "0/2 HIT"; the true line is "4/6 HIT".)
+static func miss_joins(batch: Dictionary, now: float, weapon: String) -> bool:
+	if batch.is_empty() or weapon == "":
+		return false
+	var fly := miss_delay(weapon)
+	var fired := now - fly
+	return fly > 0.0 and fired <= float(batch.last) + 0.1 and float(batch.start) - fired <= fly + 0.3
+
+
+func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, weapon := "") -> void:
+	var now := Defs.game_time()   # shots fly in game time (a slow frame must not split a volley)
+	var late_miss: bool = kind == arena.IMPACT_MISS and miss_joins(_batch, now, weapon)
+	if _batch.is_empty() or (now - _batch.last > 1.0 and not late_miss):
 		_batch = {"start": now, "last": now, "hits": 0, "shots": 0, "notes": []}
 	_batch.last = now
 	_batch.shots += 1
@@ -630,7 +652,7 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool) ->
 
 ## "VOLLEY 3/4 HIT   -90 REACTOR  LASER BROKEN", shown for a few seconds.
 func volley_text() -> String:
-	if _batch.is_empty() or Time.get_ticks_msec() / 1000.0 - _batch.last > 3.5:
+	if _batch.is_empty() or Defs.game_time() - _batch.last > 3.5:
 		return ""
 	# Merge repeats: damage per part summed, events counted ("ROCK x3").
 	var dmg := {}

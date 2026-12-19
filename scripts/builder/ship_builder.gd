@@ -449,7 +449,8 @@ func _ready() -> void:
 			# Dev shots: TYPE@x,y,z;TYPE@x,y,z ... placed as they are.
 			for item in a.trim_prefix("--builder-add=").split(";"):
 				var xyz := item.get_slice("@", 1).split(",")
-				cells[Vector3i(int(xyz[0]), int(xyz[1]), int(xyz[2]))] = [item.get_slice("@", 0), "", "", 0, false]
+				var st := item.get_slice("@", 2) if item.get_slice_count("@") > 2 else ""   # optional seat: laser@0,1,0@gun1
+				cells[Vector3i(int(xyz[0]), int(xyz[1]), int(xyz[2]))] = [item.get_slice("@", 0), st, "", 0, false]
 			_rebuild_owner()
 			_reskin()
 			_rebuild()
@@ -499,7 +500,16 @@ func _ready() -> void:
 var _fitted := false
 
 
+var _fold_last = null   # null: take the current state without a refit (open, new, load)
+
+
 func _process(delta: float) -> void:
+	# Opening or closing the side view moves the grid: refit once, so the
+	# ship never slides past the edge by itself (vision cold run 3).
+	if _ed and _side_folded() != _fold_last:
+		if _fold_last != null:
+			_refit_after_layout.call_deferred()
+		_fold_last = _side_folded()
 	if _ed:
 		var ob := _badge_under(_ed.get_local_mouse_position()) if _ed.get_global_rect().has_point(get_viewport().get_mouse_position()) else -1
 		if ob != _on_badge:
@@ -1250,8 +1260,16 @@ var _parts_more: Label
 var _more_below: Label
 
 
+var _card_hold := false
+var _card_hold_at := Vector2.ZERO
+
+
 func _cursor_card(ed: Control, font: Font) -> void:
 	_card_docked = false
+	if _card_hold:
+		if ed.get_local_mouse_position().distance_to(_card_hold_at) < 4.0 and not door_mode:
+			return
+		_card_hold = false
 	var rows := []   # [text, colour, size, mark] mark: "ok" | "no" | "warn" | ""
 	var keep := Rect2()   # what the card must not cover
 	if not door_mode:
@@ -1323,7 +1341,14 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			held.append("mirror on")
 		if not held.is_empty():
 			rows.append([", ".join(held).capitalize().substr(0, 1) + ", ".join(held).substr(1), Color(1, 1, 1, 0.75), 13, ""])
-	if _owner.has(_hover):
+	if door_mode and not _door_v.is_empty():
+		keep = _cell_rect(_hover)
+		var dv := _door_v
+		rows.append([dv.head, OK_COLOR.lightened(0.25) if dv.ok and not dv.has else (Color(1, 1, 1, 0.92) if dv.ok else BAD_COLOR.lightened(0.35)), 15, ("ok" if not dv.has else "") if dv.ok else "no"])
+		rows.append([dv.why, Color(1, 1, 1, 0.85), 13, ""])
+	elif door_mode:
+		pass
+	elif _owner.has(_hover):
 		var ho: Vector3i = _owner[_hover]
 		var he: Array = cells[ho]
 		keep = keep.merge(_cell_rect(ho, DesignLib.footprint(he[0], he[3]))) if keep.size != Vector2.ZERO else _cell_rect(ho, DesignLib.footprint(he[0], he[3]))
@@ -1489,6 +1514,10 @@ func _place(p: Vector3i) -> void:
 			swapped.append(k[0])
 		placed += 1
 	_reskin()
+	# A good click is never followed by a warning about the next one: the
+	# card waits until the mouse moves (vision cold run 3).
+	_card_hold = true
+	_card_hold_at = _ed.get_local_mouse_position() if _ed else Vector2.ZERO
 	var newly := _skin_open_cells.keys().filter(func(q): return not open_before.has(q)).size()
 	if newly > 0 and tool != "hull" and tool != "armor":
 		_say("%s %s%s.%s Skin opened into a corridor to reach it." % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool),
@@ -2438,6 +2467,8 @@ func _update_hover(mouse: Vector2) -> void:
 			_hover = p
 			_hover_ok = true
 			_hover_door = _door_spot(p, g - Vector2(p.x, p.z)) if door_mode and view_axis == 0 else null
+			_door_frac = g - Vector2(p.x, p.z)
+			_door_v = _door_verdict(p, _door_frac) if door_mode and view_axis == 0 else {}
 	_update_preview()
 
 
@@ -2455,6 +2486,66 @@ func _door_spot(p: Vector3i, frac: Vector2):
 	if Doorways.can_hold(lay.at, lay.types, k, lay.plan):
 		return k
 	return null
+
+
+var _door_v: Dictionary = {}   # door mode: the wall under the cursor, its verdict
+var _door_frac := Vector2.ZERO
+
+
+## Door mode: what the wall under the cursor can take, and if not, why, in
+## plain words (vision cold run 3: the card never speaks building here, and
+## a refused click says why). {hatch, ok, has, head, why}
+func _door_verdict(p: Vector3i, frac: Vector2) -> Dictionary:
+	var n := p + Vector3i(0, 1, 0)
+	if absf(frac.x) > 0.22 or absf(frac.y) > 0.22:
+		if absf(frac.x) >= absf(frac.y):
+			n = p + Vector3i(1 if frac.x > 0 else -1, 0, 0)
+		else:
+			n = p + Vector3i(0, 0, 1 if frac.y > 0 else -1)
+	var hatch := n.y != p.y
+	var k := Doorways.key(p, n)
+	var lay := _layout()
+	var v := {"hatch": hatch, "ok": false, "has": doors.has(k), "head": "No ladder hatch here" if hatch else "No door here", "why": ""}
+	# What stands on each side, in words ("" = room or corridor floor).
+	var what := []
+	for c in [p, n]:
+		var w := ""
+		var i: int = lay.at.get(c, -1)
+		if i < 0:
+			w = "open space"
+		elif not Doorways.walkable_type(lay.types[i]):
+			w = "armour (auto skin)" if _owner.has(c) and _auto.has(_owner[c]) else "armour"
+		elif not lay.plan.is_empty() and not FloorPlan.cell_open(lay.plan, c):
+			w = "the %s's machinery" % _pname(lay.types[i])
+		what.append(w)
+	if what[0] != "" or what[1] != "":
+		var tail := " A ladder hatch joins two rooms on decks above each other." if hatch else " Doors join two rooms or corridors."
+		if what[0] != "" and what[1] != "":
+			v.why = "No room on either side: %s and %s." % [what[0], what[1]] if what[0] != what[1] else "No room on either side: %s." % what[0]
+		elif hatch:
+			v.why = ("Above this room: %s." % what[1]) if what[1] != "" else ("This cell is %s." % what[0])
+		else:
+			var here: String = _pname(lay.types[lay.at[p if what[0] == "" else n]])
+			v.why = "Across this %s wall: %s." % [here, what[1] if what[0] == "" else what[0]]
+		v.why += tail
+		return v
+	if not lay.plan.is_empty() and not FloorPlan.edge_open(lay.plan, p, n):
+		v.why = "Machinery stands against this wall: no room for a door."
+		return v
+	if Doorways.free_pass(lay.at, lay.types, p, n, lay.plan):
+		v.head = "No door needed"
+		v.why = "Same room, or two corridors: crew already walk through."
+		return v
+	v.ok = true
+	var a: String = _pname(lay.types[lay.at[p]])
+	var b: String = _pname(lay.types[lay.at[n]])
+	if v.has:
+		v.head = ("Ladder hatch here" if hatch else "Door here") + ": RIGHT-CLICK removes it"
+		v.why = "Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a
+	else:
+		v.head = "CLICK: ladder hatch up here" if hatch else "CLICK: door here"
+		v.why = ("Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a) + " Costs 4 Ferrite + 1 Lumen."
+	return v
 
 
 ## A door and its mirror copies.
@@ -2484,7 +2575,10 @@ func _toggle_door(on: bool) -> void:
 			_do_op({"op": "door", "k": k, "on": on})
 			changed = true
 	if changed:
+		var hatch := Doorways.is_deck_hatch(_hover_door)
+		_say(("Added %s." if on else "Removed %s.") % ("a ladder hatch" if hatch else "a door") + (" Mirror copy too." if _door_sym(_hover_door).size() > 1 else ""))
 		_rebuild()
+		_door_v = _door_verdict(_hover, _door_frac)
 
 
 ## The part you are about to place, as its real model, at the cursor and at
@@ -3710,12 +3804,21 @@ func _set_view(v: int) -> void:
 const FIT_RING := 2.0
 
 
+func _refit_after_layout() -> void:
+	_relayout()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ed_fit()
+	_ed_dirty = true
+
+
 func _ed_fit() -> void:
 	if _ed == null or _ed.size.x < 10.0:
 		return
 	# Fit to the ship plus FIT_RING free cells to build into (vision
 	# 2026-12-19: start closer). Never refits by itself while you build:
-	# only on open, load, sheet change and Home / the edge offer.
+	# only on open, load, sheet change, the side view opening or folding,
+	# and Home / the edge offer.
 	var lo := Vector2(-2, -3) if view_axis == 0 else Vector2(-2, -2)
 	var hi := Vector2(2, 3) if view_axis == 0 else Vector2(2, 2)
 	for p in _owner:
@@ -3821,6 +3924,8 @@ func _editor_input(event: InputEvent) -> void:
 			if _hover_door != null:
 				_snapshot()
 				_toggle_door(b == MOUSE_BUTTON_LEFT)
+			elif not _door_v.is_empty():
+				_say("%s: %s" % [_door_v.head, _door_v.why])
 		elif b == MOUSE_BUTTON_LEFT and view_axis == 0 and _fit_btn.has_point(event.position):
 			_ed_fit()
 			_ed_dirty = true
@@ -4818,6 +4923,7 @@ func _apply_design(d: Dictionary) -> void:
 func _load(n: String) -> void:
 	var d := DesignLib.get_design(n)
 	_side_open = false
+	_fold_last = null
 	_apply_design(d)
 	_undo.clear()
 	_redo.clear()
@@ -4841,6 +4947,7 @@ func _unsaved_pick() -> void:
 func _new() -> void:
 	_snapshot()
 	_side_open = false
+	_fold_last = null
 	cells.clear()
 	_auto.clear()
 	_suppressed.clear()
@@ -5073,6 +5180,15 @@ func _screenshot(path: String) -> void:
 				await get_tree().process_frame
 			mouse = _ed_screen(Vector3i(int(xyz[0]), int(xyz[1]), int(xyz[2])))
 			has_mouse = true
+		if a.begins_with("--hover-frac="):
+			# Dev shots: off the cell centre, toward a wall (door mode).
+			var fr := a.trim_prefix("--hover-frac=").split(",")
+			mouse += Vector2(float(fr[0]), float(fr[1])) * _ed_cs
+		if a == "--door-mode":
+			_door_box.button_pressed = true
+		if a == "--tips-open":
+			_tips_open = true
+			_fill_checks()
 	if has_mouse and build3d:
 		for i in 3:
 			await get_tree().process_frame
@@ -5272,6 +5388,7 @@ func _selftest() -> void:
 	ship3.free()
 	await _selftest_decks(fails)
 	_selftest_twins(fails)
+	_selftest_run3(fails)
 	_selftest_swap(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
@@ -5317,6 +5434,45 @@ func _selftest_twins(fails: Array) -> void:
 				fails.append("one Fix did not mend both BOXED IN parts: " + str(j.text))
 				break
 	auto_skin = true
+
+
+## Cold run 3 guards: Doors mode says why a wall can't take a door, a
+## gunner-only ship gets NO PILOT GUN, a crawler gets SLOW with its number.
+func _selftest_run3(fails: Array) -> void:
+	_new()
+	var no := _door_verdict(Vector3i(0, 0, -1), Vector2(0.45, 0.0))
+	if no.ok or not str(no.why).contains("armour"):
+		fails.append("door verdict on the cockpit's armour side: %s" % [no])
+	var yes := _door_verdict(Vector3i(0, 0, -1), Vector2(0.0, 0.45))
+	if not yes.ok:
+		fails.append("door verdict cockpit -> power core refused: %s" % [yes])
+	mirror = true
+	_set_layer(0)
+	_set_seat("gun1")
+	_set_tool("laser")
+	_place(Vector3i(2, 0, -1))
+	_set_seat("helm")
+	var ck := DesignLib.check(_design())
+	var tags: Array = ck.issues.map(func(it): return it.tag)
+	if not "NO PILOT GUN" in tags:
+		fails.append("gunner-only ship has no NO PILOT GUN tip: %s" % [tags])
+	_set_tool("medbay")
+	_place(Vector3i(1, 0, 2))
+	_set_tool("shield")
+	_place(Vector3i(2, 0, 1))
+	for z in [4, 6, 8]:
+		if float(DesignLib.stats(_design()).top_speed) < Defs.SLOW_TIP_SPEED:
+			break
+		_set_tool("medbay")
+		_place(Vector3i(1, 0, z))
+	var st := DesignLib.stats(_design())
+	tags = DesignLib.check(_design()).issues.map(func(it): return it.tag)
+	if float(st.top_speed) < Defs.SLOW_TIP_SPEED and not "SLOW" in tags:
+		fails.append("%.1f m/s ship has no SLOW tip: %s" % [st.top_speed, tags])
+	if float(st.top_speed) >= Defs.SLOW_TIP_SPEED:
+		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
+	if not _card_hold:
+		fails.append("cursor card not held after a placement")
 
 
 func _selftest_swap(fails: Array) -> void:
