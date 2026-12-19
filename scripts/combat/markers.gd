@@ -93,7 +93,7 @@ func _draw() -> void:
 		var shown := Clarity.range_to(s.global_position, cam)   # the number (one source)
 		if lost > 0.0:
 			col.a = 1.0 - lost / Clarity.lost_fade
-			var where := "TANGLED SPACE" if Clarity.fog_kind == "TANGLED SPACE" else "THE NEBULA"
+			var where := Clarity.lost_where()
 			_mark(cam, s.global_position, col, "LOST IN %s" % where, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), false, font, false, s.team == my_team)
 			continue
 		# Short labels for everyone, full numbers for the locked target.

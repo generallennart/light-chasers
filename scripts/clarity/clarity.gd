@@ -76,7 +76,19 @@ static var fog_limit := INF
 ## Names on the where-you-are plate (body_warn), e.g. "ION NEBULA": the
 ## same name's world labels hide while you are in it (vision r13).
 static var plate_names: Array = []
-static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE" or ""
+## Where a ship lost in the fog is lost ("LOST IN ..."), by fog_kind.
+static func lost_where() -> String:
+	match fog_kind:
+		"TANGLED SPACE":
+			return "TANGLED SPACE"
+		"STELLAR WIND":
+			return "THE DUST"
+		"SOOT CLOUD":
+			return "THE SOOT"
+	return "THE NEBULA"
+
+
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT CLOUD" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
 static var shot_cam: Camera3D = null

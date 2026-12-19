@@ -449,6 +449,19 @@ func _cloud_inside(a: Node, f: Dictionary, at: Vector3, p1: Vector3) -> void:
 		_cam.current = false
 		Clarity.shot_cam = null
 	await _shot("inside_hud", q - fwd * 110.0 + Vector3(0, 30, 0), q + fwd * 600.0, keep)
+	if "--wind-guard" in OS.get_cmdline_user_args() and own:
+		# Guard (variety's WR push): inside the shell's wind the pilot sees
+		# chevrons + WIND on the ship, from the host's own in_shell_wind.
+		var bw: Node = null
+		for n in get_tree().root.find_children("*", "Control", true, false):
+			var sc = n.get_script()
+			if sc and str(sc.resource_path).ends_with("body_warn.gd"):
+				bw = n
+				break
+		var lw: Vector3 = own.global_position - (_sys.get("offset", Vector3.ZERO) as Vector3)
+		var host_in: bool = Phenomena.in_shell_wind(_sys, lw)
+		var drawn: bool = bw != null and bool(bw.get("wind_push")) and (bw.get("wind_rect") as Rect2).size != Vector2.ZERO
+		print("WIND GUARD %s: host in wind %s, cue drawn %s" % ["PASS" if host_in and drawn else "FAIL", str(host_in), str(drawn)])
 	# The 400 m ship drifts out past the murk: its mark fades with a note.
 	keep[2] = [b1, q + fwd * 720.0 - side * 60.0, q]
 	Clarity.lost_fade = 6.0   # xvfb runs ~1 fps: hold the fade long enough to catch it

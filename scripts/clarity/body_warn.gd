@@ -209,6 +209,12 @@ var _in_heat := false
 ## The cloud region your own ship sits in (fight effect line on the plate).
 var _region := ""
 var _region_soot := false   # in a carbon star its dust is soot
+## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
+## host's own check): chevrons beside your ship show which way it shoves you.
+var wind_push := false
+var _wind_dir := Vector3.ZERO   # world, flat, outward from the star
+var _wind_ship: Node = null
+var wind_rect := Rect2()        # last drawn cue (guard + shots)
 var _region_wind := false   # a Wolf-Rayet's dust shell: its wind pushes you out
 var _edge_name := ""
 var _edge_home := Vector3.ZERO
@@ -257,6 +263,15 @@ func _fog() -> void:
 	if ms and ms.alive and not ms.get("stowed"):
 		_region = _region_at(g, ms.global_position, g.ship_system(ms))
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
+	wind_push = false
+	_wind_ship = null
+	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
+		var ws: Dictionary = g.system(g.ship_system(ms))
+		var wl: Vector3 = ms.global_position - ws.get("offset", Vector3.ZERO)
+		if Phenomena.in_shell_wind(ws, wl) and Vector2(wl.x, wl.z).length() > 1.0:
+			wind_push = true
+			_wind_dir = Vector3(wl.x, 0.0, wl.z).normalized()
+			_wind_ship = ms
 	# System edge (galaxy-variety's rule): say so on the plate and point home.
 	_edge_name = ""
 	_edge_plane = 0
@@ -301,6 +316,10 @@ func _fog() -> void:
 				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_dark"]
 			"nebula_emission":
 				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_emission"]
+		# Inside a Wolf-Rayet shell the dust walls sight too (variety, vision
+		# call C: Phenomena.wind_at / WIND_SIGHT feed sight_limit).
+		if Clarity.fog_kind == "" and g.phenomena.has_method("wind_at") and g.phenomena.wind_at(at, sys):
+			Clarity.fog_kind = "STELLAR WIND"
 		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
 			Clarity.fog_kind = "SOOT CLOUD"
 	if Clarity.fog_kind != "":
@@ -415,6 +434,83 @@ func _draw_home() -> void:
 	Clarity.add_mark(r)
 
 
+## The stellar wind's push, on your ship (variety: inside a Wolf-Rayet shell
+## the ship is shoved straight out from the star). Three chevrons step out
+## from your hull the way it shoves you, with WIND on a plate at their tip;
+## they creep outward slowly (no blinking). Seen end-on (the push points at
+## or away from the camera) the plate alone says it, under the ship.
+const WIND_COL := Color(0.86, 0.93, 1.0, 0.9)
+
+
+func _draw_wind() -> void:
+	wind_rect = Rect2()
+	if not wind_push or _wind_ship == null or not is_instance_valid(_wind_ship) or Clarity.map_open or Clarity.walking:
+		return
+	if float(controller.my().get("dead", 0.0)) > 0.0:
+		return
+	var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_behind(_wind_ship.global_position):
+		return
+	var p0 := cam.unproject_position(_wind_ship.global_position)
+	var reach := 40.0
+	var p1 := cam.unproject_position(_wind_ship.global_position + _wind_dir * reach) if not cam.is_position_behind(_wind_ship.global_position + _wind_dir * reach) else p0
+	var d := p1 - p0
+	var f := ThemeDB.fallback_font
+	var txt := "WIND"
+	var hull: Rect2 = Clarity.own_ship_rect
+	if hull.size == Vector2.ZERO:
+		hull = Rect2(p0 - Vector2(40, 40), Vector2(80, 80))
+	if d.length() < 6.0:
+		# End-on: no direction to draw on screen; say it under the hull.
+		txt = "WIND · pushing you out"
+		var tw0 := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var r0 := Rect2(Vector2(hull.get_center().x - tw0 * 0.5 - 6.0, hull.end.y + 10.0), Vector2(tw0 + 12.0, 22.0))
+		if Clarity.under_hud(r0):
+			return
+		_wind_plate(r0, txt)
+		wind_rect = r0
+		return
+	var dir := d.normalized()
+	var side := dir.orthogonal()
+	# Start just outside the hull along the push (ray to the hull's edge).
+	var c := hull.get_center()
+	var tx: float = (hull.size.x * 0.5) / maxf(absf(dir.x), 0.001)
+	var ty: float = (hull.size.y * 0.5) / maxf(absf(dir.y), 0.001)
+	var start := c + dir * (minf(tx, ty) + 14.0)
+	var gap := 20.0
+	var creep := fmod(_t * 0.5, 1.0) * gap   # slow outward creep, one gap per 2 s
+	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var tip := start + dir * (gap * 3.0 + 10.0)
+	var half := absf(dir.x) * (tw * 0.5 + 6.0) + absf(dir.y) * 11.0
+	var lc := tip + dir * (half + 4.0)
+	var lr := Rect2(lc + Vector2(-tw * 0.5 - 6.0, -11.0), Vector2(tw + 12.0, 22.0))
+	var area := Rect2(start, Vector2.ZERO).expand(tip).grow(10.0).merge(lr)
+	if Clarity.under_hud(area) or not Rect2(Vector2.ZERO, size).encloses(area):
+		return
+	for i in 3:
+		var k := float(i) * gap + creep
+		var a := 0.9 * clampf(1.0 - absf(k - gap * 1.5) / (gap * 2.0), 0.25, 1.0)
+		var m := start + dir * k
+		var arm := PackedVector2Array([m - dir * 8.0 + side * 10.0, m + dir * 4.0, m - dir * 8.0 - side * 10.0])
+		draw_polyline(arm, Color(0, 0, 0, 0.75 * a), 6.0)
+		draw_polyline(arm, Color(WIND_COL, a), 3.0)
+	_wind_plate(lr, txt)
+	wind_rect = area
+	Clarity.add_mark(area)
+
+
+func _wind_plate(r: Rect2, txt: String) -> void:
+	draw_rect(r, Color(0, 0, 0, 0.7))
+	draw_rect(r, Color(WIND_COL, 0.5), false, 1.0)
+	draw_string(ThemeDB.fallback_font, r.position + Vector2(6.0, 16.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, WIND_COL)
+	Clarity.add_mark(r)
+
+
+## The plate's one STELLAR WIND line inside the shell (push + sight wall).
+static func wind_plate_line(sight: float) -> String:
+	return "STELLAR WIND · pushes you outward, you see only %d m" % roundi(sight)
+
+
 ## Plate line past the plane's height (up = +1 above, -1 below).
 static func plane_line(up: int) -> String:
 	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
@@ -427,7 +523,10 @@ func _draw_fog() -> void:
 	# "Where you are" lines share one plate at the top (vision: never two
 	# places speaking about the space around you).
 	var lines: Array = []
-	if Clarity.fog_kind != "":
+	# One line per place (vision): the shell's wind and its sight wall share
+	# the STELLAR WIND line when both are here.
+	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
+	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
@@ -435,6 +534,8 @@ func _draw_fog() -> void:
 		var rl := str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED)))
 		if _region == "dust" and _region_wind:
 			rl = PhenomenaArt.WIND_LINE   # one line, same as its world label
+			if wind_fog:
+				rl = wind_plate_line(Clarity.fog_limit)
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		lines.append(rl)
@@ -486,6 +587,7 @@ func _draw_fog() -> void:
 func _draw() -> void:
 	_draw_fog()
 	_draw_home()
+	_draw_wind()
 	if _w.is_empty() or Clarity.map_open:
 		return
 	# Dead: no ship of yours to warn (QA r11: "TURN AWAY" on the killcam).
