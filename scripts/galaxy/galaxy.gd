@@ -2195,6 +2195,10 @@ func _hide_space_labels() -> void:
 			n.visible = false
 			n.set_meta("declutter_hidden", true)
 		stack.append_array(n.get_children())
+	for wl in get_tree().get_nodes_in_group("world_labels"):
+		if wl is Label3D and wl.visible:
+			wl.visible = false
+			wl.set_meta("declutter_hidden", true)
 
 
 func _declutter_labels() -> void:
@@ -2233,6 +2237,12 @@ func _declutter_labels() -> void:
 					n.set_meta("label_last", true)   # far systems yield to what is here
 				Clarity.style_world_label(n)   # readable on bright star discs
 			stack.append_array(n.get_children())
+		# World labels made elsewhere (wreck tags): same rules, so a WRECK
+		# never stands over another ship's plate (vision, QA r16 EVA drill).
+		for wl in get_tree().get_nodes_in_group("world_labels"):
+			if wl is Label3D:
+				found.append(wl)
+				Clarity.style_world_label(wl)
 		_label_cache[view_system] = found
 	var vs := get_viewport().get_visible_rect().size
 	var k := vs.y / 900.0

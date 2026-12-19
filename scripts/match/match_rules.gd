@@ -2636,6 +2636,12 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# A wreck's tag sits on the wreck and is placed by the declutter (QA r16).
+	var wt: Label3D = preload("res://scripts/economy/econ_view.gd").wreck_tag(5.0)
+	var wt_ok: bool = wt.is_in_group("world_labels") and wt.position.y <= 5.0 * 0.3
+	wt.free()
+	if not wt_ok:
+		return fail.call("the WRECK tag floats off its wreck or skips the label declutter")
 	# Floor arrows rise off a key row just under their spot (QA r16 breach).
 	var keep_blocks: Array[Rect2] = Clarity.hud_blocks
 	Clarity.hud_blocks = [Rect2(400, 500, 400, 26)]
