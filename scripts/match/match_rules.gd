@@ -707,7 +707,8 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	if moved != "":
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
-	_announce_all("CORE", "%s Core is loose: %s" % [Clarity.TEAM_NAMES[t % 4], why])
+	# One colon, "loose" once (vision, QA r15): "CORE: BLUE Core knocked loose (its carrier was destroyed)".
+	_announce_all("CORE", "%s Core knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
 
 ## G's Core rule (2026-12-16, G's decision, not a knob): no hazard ever

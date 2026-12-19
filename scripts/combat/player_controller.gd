@@ -624,6 +624,28 @@ func _show_notice(text: String) -> void:
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
 
 
+const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
+const NO_GUN_REPEAT := 8.0
+var _fire_was := false
+var _no_gun_said := -100.0
+
+
+## The ship has guns, but none belongs to the pilot's seat.
+static func no_pilot_gun(ship: Node) -> bool:
+	var any := false
+	for i in ship.types.size():
+		if Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
+			if ship.seat_of[i] == "helm":
+				return false
+			any = true
+	return any
+
+
+## True when the big notice line shows nothing (a queued line may use it).
+func notice_idle() -> bool:
+	return _notice != null and (_notice.modulate.a <= 0.05 or _notice.text.strip_edges() == "")
+
+
 func my() -> Dictionary:
 	return _my()
 
@@ -1000,6 +1022,7 @@ func _process(delta: float) -> void:
 			_last_view_xf = vc.global_transform
 			_last_view_fov = vc.fov
 			_last_ship_id = int(_my().ship)
+			_last_ship_at = Defs.game_time()
 			_last_ship_pos = arena.ships[_my().ship].global_position
 			_last_ship_r = float(arena.ships[_my().ship].radius)
 	var seat_snd: String = _my().get("seat", "")
@@ -1172,6 +1195,8 @@ func _process(delta: float) -> void:
 	# sits above your ship panel instead.
 	var vs := get_viewport().get_visible_rect().size
 	var col_layout: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)
+	if _dead_since >= 0.0:
+		col_layout = false   # dead: the death lines always sit top left at full size (QA r15, s_85)
 	_hud.position = Vector2(20, own_panel.position.y - 8.0 - _hud.size.y) if col_layout else Vector2(20, 16 + Clarity.top_reserved)
 	_hud.add_theme_font_size_override("font_size", 15 if col_layout else 18)
 	# The seat line never lies on the globe (small windows with the ship card
@@ -1390,6 +1415,14 @@ func _physics_process(delta: float) -> void:
 	# G: nothing shoots by itself. Holding the fire button while seated fires
 	# each volley the moment it is ready (_autofire is only the dev shot tool).
 	var holding := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	# A pilot whose ship has guns, none of them the pilot's: the fire button
+	# must not do nothing silently (builder cold run 3, vision). Said on the
+	# press, in the builder's CHECKS words, at most once every few seconds.
+	var fire_dev: bool = "--shot-fire-press" in OS.get_cmdline_user_args()
+	if seat == "helm" and ((holding and not _fire_was and no_pilot_gun(ship) and Defs.game_time() - _no_gun_said > NO_GUN_REPEAT) or (fire_dev and Defs.game_time() - _no_gun_said > 3.0)):
+		_no_gun_said = Defs.game_time()
+		_show_notice(NO_PILOT_GUN_LINE)
+	_fire_was = holding
 	if (holding or _autofire.get(seat, false)) and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
@@ -2183,6 +2216,7 @@ var _dead_clock := 0.0   # game seconds spent dead/spectating (physics ticks)
 var _last_view_xf := Transform3D()
 var _last_view_fov := 70.0
 var _last_ship_id := 0
+var _last_ship_at := -100.0   # game time you last sat in it (a pod or suit death is not its breakup)
 var _dead_hold := false
 var _last_ship_pos := Vector3.ZERO
 var _last_ship_r := 10.0
@@ -2237,7 +2271,10 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_since = now
 		_watch_i = 0
 		# Your ship went (not only you): hold on its breakup first.
-		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive)
+		# Only when you were in it as it went: after a death in a boarding pod
+		# or a suit the hold showed empty space under one small line (QA r15).
+		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive) \
+			and Defs.game_time() - _last_ship_at < DEAD_HOLD_FRESH
 		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
 		# it lay across the death banner (QA r10).
@@ -2255,7 +2292,9 @@ func _update_dead_view(me: Dictionary) -> void:
 		if not Smooth.on:
 			_dead_camera_place()
 		_kc_hide()
-		_hud.text = "YOUR SHIP WAS DESTROYED"
+		# The same place and size as every death line (top left), and the
+		# next thing that happens, so the 3 s are never one stray line.
+		_hud.text = "YOUR SHIP WAS DESTROYED\n" + _respawn_line(me, wait, false)
 		return
 	if _kc_play(now):
 		var killer = arena.ships.get(_fx.last_shooter) if _fx else null
@@ -2293,7 +2332,7 @@ func _update_dead_view(me: Dictionary) -> void:
 			home = hs
 			break
 	var ship_lives: bool = home != null
-	var how := "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+	var how := _respawn_how(false, null)
 	var head := "YOUR SHIP WAS DESTROYED"
 	if ship_lives:
 		var cause: String = str(me.get("cause", ""))
@@ -2307,6 +2346,17 @@ func _update_dead_view(me: Dictionary) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + (how % ceili(wait) if wait > 0.0 else "Waiting for a free seat...")
 		_hud.position = Vector2(20, maxf(4.0, mr.position.y - _hud.get_combined_minimum_size().y - 4.0))
+
+
+const DEAD_HOLD_FRESH := 1.5   # game s since you last sat in the ship for its breakup to be "yours"
+
+
+func _respawn_how(_ship_lives: bool, _home) -> String:
+	return "Respawn at your base in %d s" if arena.economy else "Rebuilding your ship: back aboard in %d s"
+
+
+func _respawn_line(_me: Dictionary, wait: float, ship_lives: bool) -> String:
+	return (_respawn_how(ship_lives, null) % ceili(wait)) if wait > 0.0 else "Waiting for a free seat..."
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
