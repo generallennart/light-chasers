@@ -40,6 +40,9 @@ const RIGHT_COLUMN := 350.0   # px kept clear on the right (OUTSIDE inset)
 const ENERGY := Color("8ccbff")
 const AMMO := Color("e8d9a8")
 const WANT := Color("f0e442")
+const FIRE_SPREAD_LABELS := 2   # vision: at most two on screen, nearest first
+const FIRE_SPREAD_UP := 0.9     # m above the doorway floor: reads as "this door", not the far wall
+const BODY_BELOW_HEAD := 70.0   # px: own figure below the head box, kept clear by off_body labels
 const DIM := Color(0.06, 0.07, 0.09, 0.85)
 const EDGE := Color(0, 0, 0, 0.9)
 
@@ -79,6 +82,7 @@ func _draw() -> void:
 	_placed.clear()
 	if s.team == me.get("team", -1):
 		_systems(s, cam, me)
+		_fire_spread(s, cam)
 	# Your head on screen, every frame: a room's flame / crack badge never
 	# sits on you (vision on rooms-scars r1); _danger widens it by its tag.
 	var hw: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
@@ -90,6 +94,41 @@ func _draw() -> void:
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	_flush()
+
+
+## Fire can jump through this open door (crew lift 1; wording clarity's):
+## one plate per door, over the doorway, through the label queue (priority 4:
+## above room jobs, below the head tag and the action bar). Only doors on your
+## deck, only while the real spread rule allows it (Interior.fire_jumps).
+func _fire_spread(s: Node, cam: Camera3D) -> void:
+	var here: Vector3 = controller._walk_pos
+	var deck: int = Interior.tile_of(here).y
+	var doors := {}   # door key -> [distance, fire tile, other tile]
+	for pr in Interior.fire_jumps(s):
+		var a: Vector3i = pr[0]
+		if a.y != deck:
+			continue
+		var k: Vector4i = Interior.door_key(a, pr[1])
+		var d: float = Interior.door_mid(k).distance_to(here)
+		if not doors.has(k) or d < float(doors[k][0]):
+			doors[k] = [d, a, pr[1]]
+	# Nearest first, at most two on screen (vision roll-out); the floor
+	# tongues always show, the words only for the doors you are near.
+	var keys: Array = doors.keys()
+	keys.sort_custom(func(x, y): return float(doors[x][0]) < float(doors[y][0]))
+	var shown := 0
+	for k: Vector4i in keys:
+		if shown >= FIRE_SPREAD_LABELS:
+			break
+		# At the doorway it speaks of: just above the opening, a step toward
+		# the room it would spread into, so two open doors in one room never
+		# share a label spot.
+		var into := Vector3(Vector3i(doors[k][2]) - Vector3i(doors[k][1])) * 0.25
+		var w: Vector3 = s.interior.global_transform * (Interior.door_mid(k) + into + Vector3(0, FIRE_SPREAD_UP, 0))
+		if cam.is_position_behind(w):
+			continue
+		_label(cam.unproject_position(w), "FIRE CAN SPREAD: close this door", 15, WANT, 4, false, Callable(), true)
+		shown += 1
 
 
 ## Screen point of part i's machine, `up` metres above its floor; null if behind.
@@ -706,14 +745,14 @@ func _cross(c: Vector2, r: float) -> void:
 
 ## `art`: the mark this label belongs to, drawn only if the label finds a
 ## place (never a mark without its words).
-func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false, art := Callable()) -> void:
+func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false, art := Callable(), off_body := false) -> void:
 	if fixed:   # text inside a box drawn already (key caps): exactly here
 		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		_text_at(Vector2(c.x - w / 2.0, c.y), txt, sz, col)
 		if art.is_valid():
 			art.call()
 		return
-	_q.append([prio, _q.size(), c, txt, sz, col, art])
+	_q.append([prio, _q.size(), c, txt, sz, col, art, off_body])
 
 
 func _flush() -> void:
@@ -725,17 +764,32 @@ func _flush() -> void:
 		# or its dark backing (vision on rooms-scars r1: FIRE: hold R lay
 		# on FREE STATION: F). No free spot: the label is dropped, never
 		# drawn over another one.
+		# off_body labels (fire spread) also step off your own figure: head
+		# box down to the boots (clarity on fire-spread r2).
+		var body := Rect2()
+		if e[7] and Clarity.head_frame == Engine.get_process_frames():
+			body = Clarity.head_rect
+			body.size.y += BODY_BELOW_HEAD
 		var tries: Array = []
 		for k in 3:
 			for sx in [0.0, 1.0, -1.0]:
 				tries.append(Vector2(sx * (w * 0.5 + 18.0), -k * (sz + 9.0)))
+		if body.has_area():
+			# Just clear of your figure: door side, below, then the far side.
+			var lx: float = e[2].x - w / 2.0
+			tries.append(Vector2(body.end.x + 8.0 - lx, 0.0))
+			for k in range(1, 4):
+				tries.append(Vector2(0.0, k * (sz + 9.0)))
+			tries.append(Vector2(body.position.x - 8.0 - (lx + w), 0.0))
 		for dv: Vector2 in tries:
 			var at := Vector2(e[2].x - w / 2.0, e[2].y) + dv
 			var rect := Rect2(at.x - 2.0, at.y - sz + 2.0, w + 4.0, sz + 1.0)   # cap height to baseline+3, clear of its own bar
 			# Room prompts give way to HUD panels and the top card (hud-tut7).
 			if Clarity.under_hud(rect) or not get_viewport_rect().encloses(rect):
 				continue
-			var clash := false
+			var clash := body.has_area() and body.intersects(rect)
+			for c: Rect2 in Clarity.card_windows:   # never under the OUTSIDE / target card
+				clash = clash or c.intersects(rect)
 			for o in _placed:
 				if o.intersects(rect.grow(4.0)):   # backings (grow 3) never touch
 					clash = true
