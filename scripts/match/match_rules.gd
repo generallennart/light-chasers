@@ -2636,6 +2636,13 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# Floor arrows rise off a key row just under their spot (QA r16 breach).
+	var keep_blocks: Array[Rect2] = Clarity.hud_blocks
+	Clarity.hud_blocks = [Rect2(400, 500, 400, 26)]
+	var lift: float = preload("res://scripts/interior/crew_overlay.gd").arrow_lift(Vector2(600, 520))
+	Clarity.hud_blocks = keep_blocks
+	if lift <= 0.0:
+		return fail.call("a floor arrow may touch a key row (lift %s)" % lift)
 	# ...and keep a gap: 2 px from a panel is still too close (QA r16).
 	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
 	var near_card: bool = galaxy._label_blocked(Rect2(700, 100, 198, 20))
