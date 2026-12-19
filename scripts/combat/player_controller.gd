@@ -157,8 +157,8 @@ func _ready() -> void:
 	_notice_none = StyleBoxEmpty.new()
 	_hud_plate = StyleBoxFlat.new()
 	_hud_plate.bg_color = Color(0.0, 0.0, 0.0, 0.5)
-	_hud_plate.content_margin_left = 8
-	_hud_plate.content_margin_right = 8
+	_hud_plate.content_margin_left = 10
+	_hud_plate.content_margin_right = 14   # the outline needs air (QA r13: "wreck" touched the edge)
 	_hud_plate.content_margin_top = 2
 	_hud_plate.content_margin_bottom = 4
 	_hud_plate.set_corner_radius_all(3)
@@ -1017,6 +1017,10 @@ func _process(delta: float) -> void:
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		nblocks.append(_target_view.get_global_rect())
+	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
+	# INSIDE title and the AIR bar).
+	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
+		nblocks.append(Clarity.top_plate)
 	for b: Rect2 in nblocks:
 		if b == _notice_block:
 			continue   # its own plate: it pushed itself from side to side

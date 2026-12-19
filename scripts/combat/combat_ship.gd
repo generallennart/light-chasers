@@ -1131,7 +1131,7 @@ func simulate(delta: float, arena: Node) -> void:
 				# against a 100-damage gun, 0.3x-3x.
 				var kick: float = clampf(float(wd.damage) * float(wd.get("burst", 1)) * float(wd.get("barrels", 1)) / 100.0, 0.3, 3.0)
 				velocity *= 1.0 - Defs.FIRE_SLOW * kick
-			set_meta("last_fire", Time.get_ticks_msec() / 1000.0)
+			set_meta("last_fire", Defs.game_time())
 			var muzzle: Vector3 = global_transform * cell_pos(m) + qdir * 1.2 * CELL
 			var barrels: int = wd.get("barrels", 1)
 			var side := qdir.cross(global_basis.y).normalized() * 0.7

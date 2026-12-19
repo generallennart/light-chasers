@@ -85,6 +85,10 @@ static var travel_row_at := -10.0
 static var own_ship_rect := Rect2()
 ## Training sheet stills (tutorial.gd _sheet_shot): no target window while set.
 static var sheet_bare := false
+## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
+## notice line, which must not slide under it (QA r13).
+static var top_plate := Rect2()
+static var top_plate_frame := -10
 static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
 static var travel_row_frame := -10
 
@@ -188,6 +192,10 @@ static func style_world_label(l: Label3D) -> void:
 	# Never cut by the body it names or washed out behind a nebula's glow
 	# (arrival stills: "GAS GIA", "HEAT B", faded ION NEBULA): drawn on top,
 	# the declutter keeps them off each other.
+	# Dark sign text (the EXCHANGE station's hull lettering) is drawn flat on
+	# a dark plate like every name: give it a light ink (QA r13: unreadable).
+	if l.modulate.get_luminance() < 0.35:
+		l.modulate = Color(0.86, 0.88, 0.92, l.modulate.a)
 	l.no_depth_test = true
 	l.render_priority = 10
 	l.outline_render_priority = 9
