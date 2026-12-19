@@ -1943,7 +1943,9 @@ func _draw_flat_labels() -> void:
 			# sun-shield r3: a dot sat on the travel row's words). A dot under
 			# the HUD is dropped with its leader; a leader that would cross
 			# the HUD is dropped, the dot stays.
-			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12)))
+			# Ship marks count like HUD here (vision r13: a leader ran through
+			# brackets and name plates).
+			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12)))
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
@@ -1976,7 +1978,7 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 	var n := maxi(1, int(a.distance_to(b) / 6.0))
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
-		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
+		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
 
@@ -2027,6 +2029,12 @@ func _declutter_labels() -> void:
 			l.visible = true
 			l.remove_meta("declutter_hidden")
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
+			continue
+		# The region you are in: the where-you-are plate says it, so its
+		# world labels hide (vision r13; other regions keep theirs).
+		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).
