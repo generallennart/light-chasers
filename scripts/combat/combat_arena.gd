@@ -4897,6 +4897,20 @@ func _run_crew_test() -> void:
 		fails.append("LAST VOLLEY: a miss reported after its volley's hits must join that volley's line")
 	if lw19 != "" and fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19 + 4.0, lw19):
 		fails.append("LAST VOLLEY: a miss from a later volley must not join an old line")
+	# Guard (HUD thread, QA r15 + builder cold run 3).
+	var gs15: String = FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd")
+	var gx15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd")
+	var gh15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy_hud.gd")
+	var pc15: String = FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd")
+	if not gs15.contains("Clarity.add_block(to_global_rect(back))") or not gx15.contains("is_compass_letter(str(it[0])) and Clarity.under_hud(box.grow(COMPASS_MARGIN))") \
+			or not Galaxy.is_compass_letter("W") or Galaxy.is_compass_letter("STAR"):
+		fails.append("compass: a compass letter is never drawn over HUD words (the gun key row is a HUD block)")
+	if gh15.contains("_text_c(Vector2(vs.x * 0.5, vs.y * 0.28), g0.text") or not gh15.contains("ctl.notice_idle()"):
+		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
+	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
+		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
+	if not pc15.contains("_show_notice(NO_PILOT_GUN_LINE)"):
+		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
 	var ph19s = load("res://scripts/combat/pilot_hud.gd")
 	if ph19s.FLY_ROW.map(func(e): return e[0]) != ph19s.LOCK_ROW.map(func(e): return e[0]):
 		fails.append("pilot keys: free and locked rows must hold the same keys in the same order")

@@ -1962,11 +1962,23 @@ func _draw_flat_labels() -> void:
 		# (HUD thread, QA r14: the compass "S" printed over SCOUTING).
 		if Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(box):
 			continue
+		# RULE (vision, QA r15, the second time): a compass letter never sits
+		# over HUD words. It is tested again here, at draw time and with a
+		# margin, against every block known this frame; a letter that would
+		# touch one is not drawn (it is never stepped aside: a moved "W"
+		# would point the wrong way).
+		if is_compass_letter(str(it[0])) and Clarity.under_hud(box.grow(COMPASS_MARGIN)):
+			continue
 		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
 		# enough to hide a leader passing behind.
 		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
 		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
 		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
+
+
+const COMPASS_MARGIN := 8.0
+static func is_compass_letter(t: String) -> bool:
+	return t in ["N", "E", "S", "W"]
 
 
 ## True when the screen segment a-b passes under a HUD block (sampled).

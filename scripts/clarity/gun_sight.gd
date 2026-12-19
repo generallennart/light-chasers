@@ -189,7 +189,11 @@ func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
 		total += kw + 6.0 + lw + 18.0
 	total -= 18.0
 	var x := p.x - total / 2.0
-	draw_rect(Rect2(x - 8.0, p.y - fs - 7.0, total + 16.0, fs + 16.0), Color(0, 0, 0, 0.55))
+	var back := Rect2(x - 8.0, p.y - fs - 7.0, total + 16.0, fs + 16.0)
+	draw_rect(back, Color(0, 0, 0, 0.55))
+	# A HUD block like every key row: world labels keep off it (QA r15: the
+	# compass "W" was printed over "zoom").
+	Clarity.add_block(to_global_rect(back))
 	for k in items.size():
 		var r := Rect2(x, p.y - fs - 3.0, parts[k][0], fs + 8.0)
 		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85))
@@ -202,7 +206,9 @@ func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
 func _label(font: Font, p: Vector2, text: String, c: Color, below := 40.0) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var at := p + Vector2(-w / 2.0, below)
-	draw_rect(Rect2(at + Vector2(-6, -15), Vector2(w + 12, 21)), Color(0, 0, 0, 0.55))
+	var lback := Rect2(at + Vector2(-6, -15), Vector2(w + 12, 21))
+	draw_rect(lback, Color(0, 0, 0, 0.55))
+	Clarity.add_block(to_global_rect(lback))
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, c)
 
 
@@ -232,3 +238,7 @@ func _draw_cone(cam: Camera3D, from: Vector3, face: Vector3, ship: Node, arc: fl
 		if prev != null and k % 2 == 0:
 			draw_line(prev, q, col, 2.0)
 		prev = q
+
+
+func to_global_rect(r: Rect2) -> Rect2:
+	return Rect2(get_global_transform() * r.position, r.size)
