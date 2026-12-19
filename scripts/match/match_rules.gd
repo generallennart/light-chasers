@@ -2591,6 +2591,23 @@ func run_galaxy_test() -> void:
 		if not "Pirates: not scouted" in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
 			gh.free()
 			return fail.call("unvisited card shows traders/pirates: %s" % sy.name)
+	# Guard (vision 19 Dec): a region's map word is its world word, and its
+	# map label stands on a drawn cell of that region.
+	for sy in galaxy.data.systems:
+		for f in sy.features:
+			if gh._static_cloud(f) and PhenomenaArt.REGION_NAME.has(str(f.kind)):
+				var a: Vector3 = gh._region_anchor(sy, str(f.kind), f.pos)
+				var mk: Array = gh._cloud_mask(sy)
+				var G: int = gh.CLOUD_MAP_GRID
+				var R: float = GalaxyGen.radius_of(sy)
+				var ix := clampi(int((a.x / (R * 1.1) + 1.0) * 0.5 * G), 0, G - 1)
+				var iz := clampi(int((a.z / (R * 1.1) + 1.0) * 0.5 * G), 0, G - 1)
+				if (mk[0] as PackedInt32Array)[iz * G + ix] != (mk[1] as Array).find(str(f.kind)):
+					gh.free()
+					return fail.call("map label of %s in %s is off its region" % [f.kind, sy.name])
+	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD":
+		gh.free()
+		return fail.call("region names differ between map and world")
 	gh.free()
 	# Guard (clarity 19 Dec): past the plane's height the words say the
 	# plane (not the rim) and which way back, and the plate line agrees.
@@ -2619,6 +2636,17 @@ func run_galaxy_test() -> void:
 	Clarity.card_windows = keep_cards
 	if not on_card:
 		return fail.call("world labels may sit on the target window")
+	# ...and keep a gap: 2 px from a panel is still too close (QA r16).
+	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
+	var near_card: bool = galaxy._label_blocked(Rect2(700, 100, 198, 20))
+	Clarity.card_windows = keep_cards
+	if not near_card:
+		return fail.call("world labels may touch a panel's edge")
+	# Guard (vision 19 Dec): compass letters give way to star discs and labels.
+	var no_k: Array[Rect2] = []
+	var disc: Array[Rect2] = [Rect2(600, 250, 100, 100)]
+	if Galaxy.compass_clear(Rect2(640, 280, 12, 16), no_k, disc) or not Galaxy.compass_clear(Rect2(100, 100, 12, 16), no_k, disc):
+		return fail.call("compass letters do not yield to a star disc")
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]
@@ -2852,6 +2880,29 @@ func take_galaxy_shots(prefix: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot-wall="):
 			wall = a.trim_prefix("--shot-wall=")   # home | lane
+	var from_gate := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-gate="):
+			from_gate = a.trim_prefix("--shot-gate=")   # NAME: arrive by the gate to system NAME, look at the core
+	if from_gate != "":
+		for sy in galaxy.data.systems:
+			if not sy.homes.is_empty() or not sy.has("lane") or str(sy.lane.get("shape", "")) != "shell":
+				continue
+			for to in sy.jumps:
+				if str(galaxy.data.systems[int(to)].name) != from_gate:
+					continue
+				var gp: Vector3 = sy.jumps[to]
+				var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+				var s = arena.ships.get(me.get("ship", 0))
+				if s:
+					galaxy.place(s, sy.id, sy.offset + gp - gp.normalized() * GalaxyGen.ARRIVE_IN)
+					s.look_at(sy.offset, Vector3.UP)
+					s.velocity = Vector3.ZERO
+					print("[shot] arrival from gate %s in %s" % [from_gate, sy.name])
+				if _hud:
+					_hud.shot_sys = int(sy.id)
+			break
+		await get_tree().create_timer(5.0).timeout
 	if wall != "":
 		# Play camera at a lane region's wall (variety: lanes and home collar
 		# re-shown standing): just off the biggest region cloud, nose on it.
@@ -2887,7 +2938,7 @@ func take_galaxy_shots(prefix: String) -> void:
 	if "--shot-tunnel" in OS.get_cmdline_user_args():
 		# Play camera inside a fill system's tunnel (variety: fill pattern).
 		for sy in galaxy.data.systems:
-			if not sy.homes.is_empty() or str(sy.get("lane", {}).get("shape", "")) != "fill" or sy.get("links", []).is_empty():
+			if not sy.homes.is_empty() or not (str(sy.get("lane", {}).get("shape", "")) in ["fill", "shell"]) or sy.get("links", []).is_empty():
 				continue
 			var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 			var s = arena.ships.get(me.get("ship", 0))
@@ -2896,7 +2947,7 @@ func take_galaxy_shots(prefix: String) -> void:
 				var at: Vector3 = sy.offset + g * 0.55
 				var aim: Vector3 = sy.offset
 				var tun: Array = sy.get("fill_tunnels", [])
-				if tun.size() >= 8:
+				if tun.size() >= 8 or str(sy.lane.shape) == "shell":
 					# Inside a real tunnel (vision): the segment with cloud on both
 					# sides nearest its middle, looking along it.
 					var Rt: float = GalaxyGen.radius_of(sy)
@@ -3025,4 +3076,12 @@ func take_galaxy_shots(prefix: String) -> void:
 		await get_tree().create_timer(1.0).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s-%d.png" % [prefix, mode])
+		if mode == 0 and "--label-guard" in OS.get_cmdline_user_args() and "--shot-notice" in OS.get_cmdline_user_args():
+			# Windowed guard (QA r16, clarity): the yard's notice is a HUD
+			# block, so world labels step clear of it.
+			var ok := false
+			if arena.economy and arena.economy.view and arena.economy.view.hud:
+				var nr: Array = arena.economy.view.hud._notice_rects
+				ok = not nr.is_empty() and Clarity.under_hud(nr[0])
+			print("NOTICE GUARD %s" % ("PASS" if ok else "FAIL: the yard notice is not a HUD block"))
 	get_tree().quit(0)

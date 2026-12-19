@@ -26,6 +26,11 @@ static var _shell_shader: Shader
 const SHELL_CODE := """shader_type spatial;
 render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled, shadows_disabled;
 uniform vec3 tint = vec3(0.3);
+// Planetary nebula shell: murk toward the core is pale teal, away rose
+// (inside, the gas itself says where the star is).
+uniform vec3 tint2 = vec3(0.3);
+uniform vec3 star_dir = vec3(0.0, 0.0, 1.0);
+uniform float two_tone = 0.0;
 uniform float alpha = 1.0;
 uniform float kind = 0.0;      // 0 bank, 1 wall
 uniform float glow = 1.0;
@@ -54,6 +59,11 @@ void fragment() {
 	float w = vn(p * 0.5 + 2.0);
 	float n = fbm(p + (w - 0.5) * 1.5);
 	float r = 1.0 - abs(2.0 * vn(p * 1.7 + 9.0) - 1.0);       // ridges
+	float tw = two_tone * smoothstep(-0.35, 0.65, dot(dir, star_dir));
+	vec3 T = mix(tint, tint2, tw);
+	// The teal side sits darker than the rose (vision: own-team cyan marks must
+	// stand apart from it by lightness too, not hue alone).
+	float mcap = murk_cap * (1.0 - 0.32 * tw);
 	if (kind > 1.5) {
 		// Region wisps (no sight limit: ion / dust regions): slow large sheets a
 		// little lighter and darker than the cast, held under cap so a shot or
@@ -70,16 +80,16 @@ void fragment() {
 		float b = smoothstep(0.5, 0.7, n + r * 0.16);
 		float strand = pow(r, 6.0) * smoothstep(0.35, 0.55, n);
 		float core = smoothstep(0.64, 0.82, n + r * 0.1);
-		ALBEDO = tint * (1.1 + (1.9 * core + 1.0 * strand) * (0.4 + glow)) + vec3(0.25, 0.2, 0.18) * glow * core;
+		ALBEDO = T * (1.1 + (1.9 * core + 1.0 * strand) * (0.4 + glow)) + vec3(0.25, 0.2, 0.18) * glow * core;
 		// never brighter than a shot (vision regions r2: shots stay the top)
-		ALBEDO *= min(1.0, murk_cap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
+		ALBEDO *= min(1.0, mcap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
 		ALPHA = alpha * max(b * (0.5 + 0.5 * core), strand * 0.7);
 	} else {
 		// Wall: glowing banks and darker (not black) lanes, never one flat fill.
 		float lane = smoothstep(0.28, 0.46, n);
 		float lit = smoothstep(0.52, 0.8, n + r * 0.15);
-		ALBEDO = tint * mix(mix(0.55, 0.78, glow), 0.95 + 1.4 * glow * lit, lane);
-		ALBEDO *= min(1.0, murk_cap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
+		ALBEDO = T * mix(mix(0.55, 0.78, glow), 0.95 + 1.4 * glow * lit, lane);
+		ALBEDO *= min(1.0, mcap / max(dot(ALBEDO, vec3(0.3, 0.59, 0.11)), 1e-3));
 		ALPHA = alpha;
 	}
 	float dk = 0.0;
@@ -92,7 +102,9 @@ void fragment() {
 		float rr = seg_a[i].w;
 		dk = max(dk, (1.0 - smoothstep(rr, rr * 2.4, ang)) * seg_b[i].w);
 	}
-	ALBEDO *= 1.0 - dk;
+	// Teal side scaled down after the cap (keeps its banks and gaps): own-team
+	// cyan marks hold >= 3:1 against its lightest murk (vision).
+	ALBEDO *= (1.0 - dk) * (1.0 - 0.3 * tw);
 }
 """
 var glow := 1.0           # emission nebula glows; dark nebula 0.2
@@ -139,6 +151,7 @@ static func make_cap(f: Dictionary, col: Color, cast_amount: float) -> NebulaFog
 # Region wisp sheets: [radius m, alpha]
 const REGION_SHELLS := [[700.0, 0.2], [1300.0, 0.26], [2100.0, 0.3], [3300.0, 0.34]]
 var cast := 0.0
+var tint2 := Color(0, 0, 0, 0)   # a = 0: one tone; else the core-facing murk tint
 var k_reg := 0.0
 var _arena: WeakRef = null
 var _prev_pos: Dictionary = {}
@@ -360,6 +373,12 @@ func _process(dt: float) -> void:
 		if mi.visible:
 			mi.global_position = cam.global_position
 			(sh[1] as ShaderMaterial).set_shader_parameter("alpha", float(sh[2]) * smoothstep(0.0, 1.0, k))
+			if tint2.a > 0.0 and parent.get_parent() is Node3D:
+				var sd: Vector3 = (parent.get_parent() as Node3D).global_position - cam.global_position
+				var smat := sh[1] as ShaderMaterial
+				smat.set_shader_parameter("two_tone", 1.0)
+				smat.set_shader_parameter("tint2", Vector3(tint2.r, tint2.g, tint2.b))
+				smat.set_shader_parameter("star_dir", sd.normalized() if sd.length() > 1.0 else Vector3.FORWARD)
 	if sight > 0.0 and glow >= 1.0 and k > 0.0:
 		_feed_shots(cam, dt)
 	if k <= 0.0 and _owner != self:

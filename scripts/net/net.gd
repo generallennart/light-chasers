@@ -67,10 +67,41 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(func(): _fail("Could not reach the host."))
-	multiplayer.server_disconnected.connect(func(): _fail("The host left the game."))
+	multiplayer.server_disconnected.connect(func(): _fail(HOST_ENDED if _host_ended else LOST_HOST))
 	start_listening()
 	if "--announce-test" in OS.get_cmdline_user_args():
 		run_announce_test.call_deferred()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--host-leave-test="):
+			_host_leave_test.call_deferred(a.trim_prefix("--host-leave-test="))
+
+
+## Guard (tools/host_leave_lan.sh): host role leaves 5 s after a client is in;
+## client role passes when the menu it lands on says why (want = ended|lost).
+func _host_leave_test(role: String) -> void:
+	var t0 := Time.get_ticks_msec()
+	if role == "host":
+		while players.size() < 2 and Time.get_ticks_msec() - t0 < 60000:
+			await get_tree().create_timer(0.5).timeout
+		await get_tree().create_timer(5.0).timeout
+		print("HOSTLEAVE host: leaving with %d players" % players.size())
+		leave()
+		await get_tree().create_timer(2.0).timeout
+		get_tree().quit(0)
+		return
+	var want := HOST_ENDED if role == "ended" else LOST_HOST
+	var was_in := false
+	while Time.get_ticks_msec() - t0 < 120000:
+		await get_tree().create_timer(0.5).timeout
+		was_in = was_in or players.size() >= 2
+		var sc := get_tree().current_scene
+		if was_in and players.is_empty() and sc and sc.scene_file_path.ends_with("main_menu.tscn") and sc.get("_status"):
+			var got := str(sc._status.text)
+			print("HOSTLEAVE %s: menu says '%s' (want '%s')" % ["PASS" if got == want else "FAIL", got, want])
+			get_tree().quit(0 if got == want else 1)
+			return
+	print("HOSTLEAVE FAIL: never back in the menu with a reason")
+	get_tree().quit(1)
 
 
 func _process(delta: float) -> void:
@@ -151,11 +182,47 @@ func join(ip: String, port: int = GAME_PORT) -> Error:
 	return OK
 
 
+## Menu lines when a session ends from the host's side (vision, QA r16).
+const HOST_ENDED := "The host ended the game."
+const LOST_HOST := "Lost connection to the host."
+var _host_ended := false   # client: the host said it is ending
+
+
+## Host -> clients, just before the host closes: the next disconnect is the
+## host ending the game, not a lost connection.
+@rpc("authority", "reliable")
+func _host_ending() -> void:
+	_host_ended = true
+
+
+## Host: tell every client the game is ending and push it out now (the peer
+## closes right after, which would drop a queued packet).
+func _tell_ending() -> void:
+	if multiplayer.is_server() and is_online() and players.size() > 1:
+		_host_ending.rpc()
+		multiplayer.multiplayer_peer.poll()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_tell_ending()
+		if multiplayer.multiplayer_peer:
+			OS.delay_msec(200)
+			multiplayer.multiplayer_peer.poll()
+
+
 func leave() -> void:
 	settings_received = false
-	if multiplayer.multiplayer_peer:
-		multiplayer.multiplayer_peer.close()
+	var telling := multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server() and players.size() > 1
+	_tell_ending()
+	_host_ended = false
+	var old := multiplayer.multiplayer_peer
 	multiplayer.multiplayer_peer = null
+	if old and telling:
+		# Let the goodbye leave before the peer closes (closing at once drops it).
+		get_tree().create_timer(0.4, true, false, true).timeout.connect(func(): old.poll(); old.close())
+	elif old:
+		old.close()
 	_announcer = null
 	_stop_announcing()
 	players.clear()
@@ -318,7 +385,13 @@ func _poll_discovery() -> void:
 
 # --- Helpers ------------------------------------------------------------------
 
+## Why the last session ended, for the menu a client lands on (QA r16: the
+## host quit and the client was back in the menu with no word).
+var last_fail := ""
+
+
 func _fail(reason: String) -> void:
+	last_fail = reason
 	leave()
 	session_failed.emit(reason)
 
