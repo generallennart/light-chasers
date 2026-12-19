@@ -968,12 +968,13 @@ func _draw_arcs() -> void:
 		var gd := DesignLib.gun_dir_of(_entry(p, e))
 		if arc >= 180.0 or absf(gd.y) > 0.5:
 			continue
-		if not guns:
-			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
-			guns = true
 		var bad := _gun_blocked(p)
 		if not bad and not show_guns:
 			continue
+		# Begin only once a cone is drawn: an empty surface logs engine errors.
+		if not guns:
+			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+			guns = true
 		var col := Color(BAD_COLOR, 0.22) if bad else Color(WARN, 0.09)
 		var sz := DesignLib.footprint(e[0], e[3])
 		var cen := Vector3(p) + Vector3(sz.x - 1, 0, sz.z - 1) * 0.5 + Vector3(0, 0.55, 0)
