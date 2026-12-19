@@ -1816,8 +1816,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
 	# Flight School: a step may hush prompts that would contradict its card.
-	if not use.is_empty() and arena.tutorial and str(use.get("do", "")) in arena.tutorial.step().get("quiet", []):
-		use = {}
+	# "do@family" hushes it only at that kind of part ("econ_put@cargo").
+	if not use.is_empty() and arena.tutorial:
+		var q: Array = arena.tutorial.step().get("quiet", [])
+		var m: int = int(use.get("module", -1))
+		var at: String = str(use.get("do", "")) + "@" + (Defs.family(ship.types[m]) if m >= 0 and m < ship.types.size() else "")
+		if str(use.get("do", "")) in q or at in q:
+			use = {}
 	if not use.is_empty():
 		lines.append(use.text)
 	if hz != "":

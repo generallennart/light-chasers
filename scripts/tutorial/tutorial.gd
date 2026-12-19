@@ -29,24 +29,28 @@ const ACTS := [
 ## skip_to_here sets the world up: your Gleaner, seated, laser built), then
 ## its own drill acts. Net.settings.tutorial = 1 + course index (0 = Flight
 ## School). Aspects agreed with vision 2026-12-18.
+## The one respawn sentence every lesson uses (vision: it changes when the
+## respawn stations / medbay are built; keep it only here).
+const RESPAWN_LINE := "Shot down? You come back at your base or a ship."
+
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
 		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire and boost.",
-		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL (cruise and jumps) or GUNNERY.",
+		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL.",
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
-				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. {Q} {E} up / down.", "turn"],
+				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
 				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go.", "lock"],
 				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
 				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
-				["FIRE", "Hold {LMB}: your guns fire where your nose points. The ring shows when the next volley is ready.", "fire"],
+				["FIRE", "Hold {LMB}: your guns fire where your nose points. The bar at the bottom fills until the next volley is ready.", "fire"],
 			]}},
 	{"id": "travel", "title": "TRAVEL", "prefix": 4,
 		"blurb": "Cruise across a system, slow down at a jump gate, jump to the next system, start and cancel an emergency jump.",
-		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump.",
+		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump. Next: POWER AND SUPPLY.",
 		"acts": [{"id": "drill_travel", "title": "TRAVEL", "script": "res://scripts/tutorial/drill_travel.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "getting across a system and on to the next",
@@ -70,8 +74,8 @@ const COURSES := [
 				["LOAD", "Carry them to the gun and hold {use} to load its magazine.", "load"],
 			]}},
 	{"id": "shields", "title": "SHIELDS AND DAMAGE", "prefix": 4,
-		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or gone.",
-		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, gone. Next: GUNNERY.",
+		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or lost.",
+		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, lost. Next: SPACE AND HAZARDS.",
 		"acts": [{"id": "drill_shields", "title": "SHIELDS AND DAMAGE", "script": "res://scripts/tutorial/drill_shields.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "how ships take hits, and how to read the damage",
@@ -79,7 +83,7 @@ const COURSES := [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
 				["RED, SMOKE, CRACKS", "Hurt parts glow red, then smoke, then crack. Cracked means close to breaking.", "hull"],
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
-				["BROKEN OR GONE", "BROKEN: stops working, stays, the crew fixes it with {fix}. GONE: breaks off, a hole, rebuilt with materials after the fight.", "hull"],
+				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base.", "hull"],
 			]}},
 	{"id": "hazards", "title": "SPACE AND HAZARDS", "prefix": 4,
 		"blurb": "Read a hazard's label, fly slowly through a cloud, approach a star until it warns you, and get away.",
@@ -114,9 +118,9 @@ const COURSES := [
 				["THE GLOBE", "Top left: you're the white dart. Ahead is the far side, behind the near side. Spiky = enemy, ball = friend.", "globe"],
 				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you, in this system.", "sysmap"],
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
-				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide."],
+				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
 				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage."],
-				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too. The only arrow in the game."],
+				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too. The only arrow in the game.", "core"],
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
 		"blurb": "Take a job at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
@@ -143,7 +147,7 @@ const COURSES := [
 				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
 				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {fix} at the vault for 5 s and carry it off.", "vault"],
-				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. Shot down? You come back at your base or a ship."],
+				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE],
 				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
 			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
@@ -162,7 +166,7 @@ const COURSES := [
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
-		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: GUNNERY.",
+		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: BUILDING.",
 		"acts": [{"id": "drill_crew", "title": "CREW AND REPAIRS", "script": "res://scripts/tutorial/drill_crew.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "walking your ship and keeping it running",
@@ -592,13 +596,23 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 				out.append(px)
 		var f := FileAccess.open(base + ".json", FileAccess.WRITE)
 		if f:
-			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out}))
+			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out,
+				"scale": float(st.get("sheet_scale", 1.0))}))
 
 
 ## A sheet focus point in screen pixels [x, y, radius] (or [x, y, 0, w, h]
 ## for a box): a world Vector3 (radius 30), a screen Vector2 in pixels or in fractions (<= 1), a Rect2
 ## (its centre, radius from its size), or [point, radius].
 func _screen_px(p: Variant) -> Variant:
+	# {"path": [Vector3, ...]}: a drawn path (an orbit round a target), as
+	# screen points; the crop tool draws it dashed with an arrow at its end.
+	if p is Dictionary and (p as Dictionary).has("path"):
+		var line := []
+		for q in p.path:
+			var v = _screen_px([q, 1.0])
+			if v != null:
+				line.append([v[0], v[1]])
+		return {"path": line} if line.size() >= 2 else null
 	var r := 30.0
 	if p is Array and (p as Array).size() == 2:
 		r = float(p[1])

@@ -3,7 +3,7 @@ extends "res://scripts/tutorial/drill_flying.gd"
 ## In your Gleaner, out in open space (drill_flying's start): a practice
 ## target with a shield on its front and no guns. Break the shield, see it
 ## come back, hit the hull until parts glow red, smoke and crack, then break
-## its cockpit. A last card: broken (crew can repair) vs gone (breaks off,
+## its cockpit. A last card: broken (crew can repair) vs lost (breaks off,
 ## rebuilt later). About three minutes.
 
 const TARGET := {
@@ -55,6 +55,16 @@ func _arm_target() -> void:
 
 
 ## A part of the target is badly hurt (cracked: under 30%) but still there.
+## Its parts are worn already (one cheap laser alone takes minutes to crack
+## a part from half health, and its crew patches it meanwhile).
+func _wear_target() -> void:
+	var d := ship_of("target")
+	if d:
+		for i in d.types.size():
+			if Defs.family(d.types[i]) != "shield" and d.max_hp[i] > 0.0:
+				d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.34))
+
+
 func _cracked() -> bool:
 	var d := ship_of("target")
 	if d == null or not d.alive:
@@ -131,6 +141,7 @@ func steps() -> Array:
 			"solve": func(): await _fire_at_target(_shield_down, 60.0), "limit": 80.0},
 		{"id": "hull", "sheet": 2.0, "text": "Down, and its battery is flat, so it stays down. Keep firing: watch its parts turn **red**, smoke and **crack**.",
 			"sheet_focus": func(): return [[_card(), -1.0]],
+			"enter": _wear_target,
 			"check": _cracked,
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"hint": "Cracked parts are close to breaking. Your own ship shows its damage the same way.",
@@ -142,6 +153,6 @@ func steps() -> Array:
 			"progress": func(): return 1.0 - _health("target"),
 			"marker": func(): return _part_mark("target"), "label": "COCKPIT",
 			"solve": func(): await _fire_at_target(func(): return _dead("target"), 80.0), "limit": 100.0},
-		{"id": "stages", "card": true, "title": "BROKEN OR GONE",
-			"text": "A part at zero is BROKEN: it stops working but stays, and the crew can fix it by hand. Hit it more and it is GONE: it breaks off and leaves a hole, rebuilt with materials once the fight is over."},
+		{"id": "stages", "card": true, "title": "BROKEN OR LOST",
+			"text": "A part at zero is BROKEN: it stops working but stays, and the crew can fix it by hand. Hit it more and it is LOST: it breaks off and leaves a hole. Rebuild it after the fight (costs parts) or dock at your base."},
 	]

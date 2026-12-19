@@ -119,7 +119,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "CREW AND REPAIRS",
 			"text": "Ships break, burn and leak. The crew walks in and fixes them. One job at a time here; nothing can hurt you."},
-		{"id": "stand", "text": "{man} stands you up from the cockpit.",
+		{"id": "stand", "text": "{MAN} stands you up from the cockpit.",
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
 		{"id": "broken", "sheet": 1.0, "text": "A thruster is **BROKEN**. Walk to it ({W}{A}{S}{D}) and hold {FIX}.",

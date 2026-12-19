@@ -16,6 +16,7 @@ var _cloud: Dictionary = {}
 var _star_c := Vector3.ZERO
 var _star_r := 0.0
 var _warn: Node = null
+var _calm := false   # after the burn card: fires stay out until free play
 var _lobe := Vector3.ZERO   # the biggest lobe's centre, relative to the cloud
 
 
@@ -125,6 +126,51 @@ func _plate_rect() -> Array:
 	return [Rect2(vs.x * 0.5 - 190.0, vs.y * 0.27, 380.0, 44.0)]
 
 
+## What the heat did, in words: the parts on fire, then the hurt ones.
+func _burn_report() -> void:
+	var s := my_ship()
+	var burning := {}
+	var hurt := {}
+	if s:
+		var tiles: Dictionary = Interior.tiles(s)
+		for t in s.fires:
+			for i in tiles.get(t, []):
+				burning[Interior.part_name(s.types[i])] = true
+		for i in s.types.size():
+			if s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * 0.98 and not s.ghost[i]:
+				hurt[Interior.part_name(s.types[i])] = true
+	var t := ""
+	if not burning.is_empty():
+		t = "The heat set your ship on fire: **%s**. " % ", ".join(burning.keys())
+	elif not hurt.is_empty():
+		t = "The heat hurt your **%s**. " % ", ".join(hurt.keys())
+	else:
+		t = "You kept clear: no harm done. "
+	t += "Fires spread and break parts: stand up and hold {FIX} at them (CREW AND REPAIRS). This time they're put out and fixed for you."
+	tut.step()["text"] = t
+
+
+func _put_out() -> void:
+	var s := my_ship()
+	if s == null:
+		return
+	_calm = true
+	s.fires = {}
+	for i in s.types.size():
+		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
+			s.set_module_hp.rpc(i, s.max_hp[i])
+
+
+## The star's heat can relight a fire after the clear: keep them out while
+## the closing cards read, hand the ship back as it is in free play.
+func tick(_delta: float) -> void:
+	if not _calm or tut == null or tut.free_play:
+		return
+	var s := my_ship()
+	if s and not s.fires.is_empty():
+		s.fires = {}
+
+
 func _fly_to(p: Variant, cond: Callable, limit: float, speed_cap := INF) -> void:
 	await until(func():
 		if p != null:
@@ -169,6 +215,10 @@ func steps() -> Array:
 				var away: Vector3 = my_ship().global_position * 2.0 - _star_c
 				await _fly_to(away, func(): return _warn_level() < 1 and _to_star() > 1300.0, 120.0),
 			"limit": 140.0},
-		{"id": "more", "card": true, "title": "AND THE REST",
+		# QA r11: the star sets parts on fire; the drill names them and puts
+		# them out instead of leaving the ship burning (vision).
+		{"id": "burn", "card": true, "title": "THE HEAT HURT YOU", "enter": _burn_report,
+			"text": "The star's heat reached your ship."},
+		{"id": "more", "card": true, "title": "AND THE REST", "enter": _put_out,
 			"text": "Asteroid belts and meteor fields throw rocks: shields and point defence stop them. Ion storms switch parts off. Radiation drains shields, then hurts crew. Black holes pull. Read the label, then decide."},
 	]
