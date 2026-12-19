@@ -120,7 +120,7 @@ const COURSES := [
 				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you, in this system.", "sysmap"],
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
 				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
-				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage."],
+				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage.", "scanners"],
 				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too. The only arrow in the game.", "core"],
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
@@ -627,8 +627,8 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 	# What the picture is about (vision: crop tight on it, ring it): the
 	# step's "sheet_focus" gives points; the first is the crop centre, each
 	# one gets a callout ring. tools/guides/sheet_shots.sh reads the json.
-	if st.has("sheet_focus"):
-		var pts: Array = (st.sheet_focus as Callable).call()
+	if st.has("sheet_focus") or st.has("sheet_out"):
+		var pts: Array = (st.sheet_focus as Callable).call() if st.has("sheet_focus") else []
 		var out := []
 		for p in pts:
 			var px = _screen_px(p)
@@ -637,9 +637,16 @@ func _sheet_shot(a: int, i: int, st: Dictionary) -> void:
 		var f := FileAccess.open(base + ".json", FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify({"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "points": out,
-				"scale": float(st.get("sheet_scale", 1.0)), "avoid": avoid}))
+				"scale": float(st.get("sheet_scale", 1.0)), "avoid": avoid}.merged({"out": _sheet_out(st)} if st.has("sheet_out") else {})))
 	if st.has("sheet_post"):
 		(st.sheet_post as Callable).call()
+
+
+## "sheet_out" is a list of picture boxes, or a Callable that returns one
+## at shot time (a box that follows a live HUD rect, such as the travel row).
+func _sheet_out(st: Dictionary) -> Array:
+	var o = st.sheet_out
+	return (o as Callable).call() if o is Callable else o
 
 
 ## Every HUD element on screen as [x, y, w, h]: the crop tool holds each

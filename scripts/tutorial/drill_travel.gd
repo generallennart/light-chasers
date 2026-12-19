@@ -148,7 +148,8 @@ func steps() -> Array:
 			"check": func(): return _nose_off(_gate) < 0.12,
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"solve": func(): await until(func(): aim_step(_gate); return _nose_off(_gate) < 0.08, 20.0)},
-		{"id": "cruise", "sheet": 0.05, "sheet_scale": 1.4, "sheet_keep": ["keys"], "sheet_focus": func(): return [Clarity.travel_row_rect, [my_ship().global_position, -60.0]], "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
+		{"id": "cruise", "sheet_out": func(): return _cruise_box(), "sheet": 0.05,
+			"sheet_pre": func(): await _row_up(), "sheet_scale": 1.4, "sheet_keep": ["keys"], "sheet_focus": func(): return [Clarity.travel_row_rect, [my_ship().global_position, -60.0]], "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
 			"check": _cruising,
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"hint": "Cruise takes a moment to build up. It turns wide, so point first. It won't start in a fight.",
@@ -208,3 +209,24 @@ func steps() -> Array:
 				await tap(Keybinds.key("jump"))
 				await until(func(): return int(my_ship().jump_kind) == 0, 6.0)},
 	]
+
+
+## The cruise picture: own ship and the travel row under it (vision: the key
+## row whole). The row is placed per frame, so the box follows it.
+func _cruise_box() -> Array:
+	var r: Rect2 = Clarity.travel_row_rect
+	if r.size.x < 1.0:
+		return [{"box": [250, 300, 1010, 560]}]
+	var w := maxf(760.0, r.size.x + 60.0)
+	var x0 := clampf(r.get_center().x - w * 0.5, 0.0, maxf(0.0, 1280.0 - w))
+	var y1 := clampf(r.end.y + 24.0, 260.0, 720.0)
+	var h := w * 260.0 / 760.0
+	return [{"box": [int(x0), int(maxf(0.0, y1 - h)), int(minf(1280.0, x0 + w)), int(y1)]}]
+
+
+## Wait (up to 3 s) until the travel row is on screen for the still.
+func _row_up() -> void:
+	for i in 180:
+		if Clarity.travel_row_on() and Clarity.travel_row_rect.size.x > 1.0:
+			return
+		await tut.get_tree().process_frame

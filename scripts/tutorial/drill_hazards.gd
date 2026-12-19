@@ -229,6 +229,13 @@ func _nebula_spot() -> Variant:
 	return null
 
 
+## Where the sheet-only stills go (boxes on the 1280x720 still).
+const SHEET_OUT := {
+	"meteor": [{"to": "hazards/out", "box": [250, 225, 665, 440]}, {"to": "hazards/meteor", "box": [380, 292, 800, 545]}],
+	"nebula": [{"to": "finding/nebula", "box": [470, 185, 810, 530]}],
+}
+
+
 var _posed := false
 
 
@@ -252,7 +259,7 @@ func _sheet_only() -> Array:
 	var out := []
 	for sp in [["meteor", _storm_spot], ["belt", _belt_spot], ["nebula", _nebula_spot]]:
 		var f: Callable = sp[1]
-		out.append({"id": sp[0], "sheet": 3.0, "sheet_keep": ["labels", "notice"], "text": "",
+		out.append({"id": sp[0], "sheet": 3.0, "sheet_keep": ["labels", "notice"], "text": "", "sheet_out": SHEET_OUT.get(sp[0], []),
 			"enter": func(): _pose_at(f.call()),
 			"check": func(): return _posed,
 			"solve": func(): await until(func(): return _posed, 30.0), "limit": 40.0})
@@ -267,7 +274,7 @@ func _steps_play() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "SPACE AND HAZARDS",
 			"text": "Space isn't empty: clouds slow and blind you, belts and fields throw rocks, stars burn. Every hazard has a label that says what it does. Your parts can't break in this drill."},
-		{"id": "label", "sheet": 1.5, "sheet_keep": ["labels"], "text": "Turn to the cloud and read its label: **NAME · what it does**.",
+		{"id": "label", "sheet_out": [{"box": [575, 180, 995, 285]}], "sheet": 1.5, "sheet_keep": ["labels"], "text": "Turn to the cloud and read its label: **NAME · what it does**.",
 			"sheet_focus": func(): return [[_cloud_aim(), -1.0]],
 			"check": func(): return _cloud_aim() == null or _nose_to(_cloud_aim()) < 0.2,
 			"marker": func(): return _cloud_aim(), "label": "",
@@ -277,7 +284,7 @@ func _steps_play() -> Array:
 			"check": _in_cloud,
 			"hint": "Inside a cloud you see less, scanners reach less, and cruise won't build up.",
 			"solve": func(): await _fly_to(_cloud_aim(), _in_cloud, 120.0, SLOW), "limit": 140.0},
-		{"id": "out", "sheet": 1.0, "text": "Now back out the way you came.",
+		{"id": "out", "sheet_out": [], "sheet": 1.0, "text": "Now back out the way you came.",
 			"sheet_focus": func(): return [[Clarity.own_ship_rect, -1]],
 			"check": func(): return not _in_cloud(),
 			"solve": func():
