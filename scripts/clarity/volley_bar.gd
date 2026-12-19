@@ -145,8 +145,14 @@ func _draw() -> void:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break
-		draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13,
-			Color(0.04, 0.05, 0.08) if on and c > 0.35 else Color(1, 1, 1, 0.75 if alive else 0.5))
+		# The name reads at every charge level (vision r13: "CHEAP CANN" on
+		# the fill, "ON" dark on dark): dark on the full pale tile, else
+		# white with a dark edge that holds on the fill and on the empty part.
+		if on and c >= 1.0:
+			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color(0.04, 0.05, 0.08))
+		else:
+			draw_string_outline(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, 4, Color(0.02, 0.03, 0.06, 0.95 if alive else 0.5))
+			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color(1, 1, 1, 0.95 if alive else 0.5))
 	var frame := READY if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 3.0 * flash)
