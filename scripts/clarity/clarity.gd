@@ -90,6 +90,8 @@ static var own_ship_rect := Rect2()
 static var sheet_bare := false
 ## A sheet still without the pilot's nose ring and stick dot (tutorial "sheet_hide": ["aim"]).
 static var sheet_no_aim := false
+## Dev sheet stills (training): no ship brackets or name plates.
+static var sheet_no_marks := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()
