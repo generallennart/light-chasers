@@ -203,6 +203,7 @@ void fragment() {
 	float jamp = mix(0.35, 0.1, far_k);
 	float acc = 0.0;
 	float kacc = 0.0;
+	float tacc = 0.0;
 	vec3 col = vec3(0.0);
 	for (int i = 0; i < 16; i++) {
 		if (i >= n) break;
@@ -252,6 +253,7 @@ void fragment() {
 		c *= mix(1.0, min(1.0, inside_cap / max(lum, 1e-3)), inside_k);
 		col += (1.0 - acc) * a * c;
 		kacc += (1.0 - acc) * a * knot;
+		tacc += (1.0 - acc) * a * tq;
 		acc += (1.0 - acc) * a;
 		if (acc > 0.97) break;
 	}
@@ -272,6 +274,14 @@ void fragment() {
 	float acap = mix(0.7, 0.95, far_k);
 	alb *= acap * (1.0 - exp(-alum / acap)) / max(alum, 1e-3);
 	alb /= max(1.0, max(alb.r, max(alb.g, alb.b)));
+	// Depth inside the cap (vision): near lit walls get dark lanes, never
+	// brighter knots. One extra fetch per pixel at the march's mean depth:
+	// thin ridged lines where the noise crosses its middle, two sizes.
+	if (lit > 0.0 && far_k < 1.0) {
+		vec4 ln = tn((ro + rd * (tacc / max(acc, 1e-3))) * ns * 0.9 + seed * 0.7);
+		float lane = smoothstep(0.0, 0.22, abs(ln.r - 0.5) * 2.0) * mix(0.55, 1.0, smoothstep(0.0, 0.3, abs(ln.b - 0.5) * 2.0));
+		alb *= mix(1.0, mix(0.5, 1.0, lane), lit * (1.0 - far_k) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
+	}
 	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
 }
