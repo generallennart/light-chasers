@@ -180,7 +180,14 @@ func _card(i: int, c: Array) -> Control:
 		img.marks = c[4]
 	img.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	img.custom_minimum_size = Vector2(0, 150)
-	v.add_child(img)
+	var text_only := img.tex == null
+	if text_only:
+		# vision: a text-only card never shows an empty picture box; its
+		# words sit in the middle, a size up.
+		img.free()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+	else:
+		v.add_child(img)
 	var h := Label.new()
 	h.text = "%d  %s" % [i + 1, c[0]]
 	h.add_theme_font_size_override("font_size", 15)
@@ -191,8 +198,9 @@ func _card(i: int, c: Array) -> Control:
 	tx.fit_content = true
 	tx.scroll_active = false
 	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tx.add_theme_font_size_override("normal_font_size", 13)
-	tx.add_theme_font_size_override("bold_font_size", 13)
+	var fs := 16 if text_only else 13
+	tx.add_theme_font_size_override("normal_font_size", fs)
+	tx.add_theme_font_size_override("bold_font_size", fs)
 	tx.custom_minimum_size = Vector2(200, 0)
 	tx.text = caps(str(c[1]))
 	v.add_child(tx)

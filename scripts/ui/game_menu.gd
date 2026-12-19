@@ -16,7 +16,7 @@ func _ready() -> void:
 	layer = 90
 	_panel = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.09, 0.95)
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = Color("8ccbff")
 	sb.set_border_width_all(2)
 	sb.set_content_margin_all(18)
