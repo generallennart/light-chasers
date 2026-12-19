@@ -1486,7 +1486,15 @@ func on_jump(ship: Node, to := -1) -> void:
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
 	var old_pos: Vector3 = ship.global_position
 	place(ship, to, arrive)
-	ship.look_at(arrive + inward, Vector3.UP)
+	# Face inward from where place() really put the ship (system-local
+	# coordinates); a gate at the centre or a straight-up lane has no usable
+	# inward/up pair (QA r16: look_at errors on hauler jumps).
+	var face: Vector3 = inward if inward.length() > 0.5 else -ship.global_basis.z
+	if face.length() > 0.5:
+		var up: Vector3 = Vector3.UP if absf(face.normalized().y) < 0.98 else Vector3.FORWARD
+		# A basis, not look_at: far-off system positions are too big for
+		# look_at's "same position" check at a 1 m step.
+		ship.global_basis = Basis.looking_at(face.normalized(), up)
 	ship.velocity = inward * 10.0
 	ship.ang_velocity = Vector3.ZERO
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})

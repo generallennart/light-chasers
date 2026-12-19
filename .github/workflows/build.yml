@@ -55,6 +55,9 @@ jobs:
       - name: LAN own ships (a client's saved ship prints in a galaxy, is offered and brought in a Skirmish; host and client both PASS)
         run: timeout 900 tools/carry_lan.sh godot
 
+      - name: LAN host leaves (client menu says the host ended the game / lost connection)
+        run: timeout 400 tools/host_leave_lan.sh godot
+
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         run: timeout 60 godot --headless --path . -- --announce-test
 
