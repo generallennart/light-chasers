@@ -1396,7 +1396,9 @@ func _walk(ship: Node, delta: float) -> void:
 		if a.has("tile") and key_down(Keybinds.key("fix")):
 			face_at = Interior.tile_center(a.tile)   # the fire or breach you work on
 		elif job_part >= 0 and job_part < ship.cells.size():
-			face_at = Interior.tile_center(ship.cells[job_part])
+			# The machine itself: for a multi-cell part its nearest cell on
+			# your deck (vision lift 2: the body shows the job the HUD names).
+			face_at = Interior.near_cell_point(ship, job_part, _walk_pos)
 		if face_at != null:
 			var at: Vector3 = face_at - _walk_pos
 			if Vector2(at.x, at.z).length() > 0.3:

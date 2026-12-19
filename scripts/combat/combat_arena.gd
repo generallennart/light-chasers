@@ -1972,14 +1972,17 @@ func _update_avatars() -> void:
 		if show == "repair_tool":
 			# Hands-on (rooms-alive r2): into the panel at a part, low over
 			# a breach; the plain tool pose otherwise (fire without a bottle).
-			# Lift 2 (vision: only real work shows): at a part the hands move
-			# and the tip sparks only while its HP really rises; no parts,
-			# done or blocked = the tool held still.
-			working = job != "repair" or work_moving(a, act)
+			# Lift 2 (vision: only real work shows): the hands move (and at
+			# a part the tip sparks) only while the job really moves forward:
+			# HP rising, the fire shrinking, the patch closing. No parts,
+			# done, blocked or a fire growing faster = the tool held still.
+			working = work_moving(a, act)
 			pose = work_pose(job) if working else "idle"
 			socket = "hand_r"
 		elif show == "extinguisher":
-			pose = "spray" if fixing else pose
+			# Spraying only while the fire really shrinks (same rule).
+			working = fixing and work_moving(a, act)
+			pose = "spray" if working else pose
 			socket = "carry" if fixing else "hand_r"
 		elif plugging:
 			pose = "plug"
@@ -3962,6 +3965,9 @@ func _crew_test_work_cue(fails: Array) -> void:
 	if work_moving(a, job, 11.0):
 		fails.append("repair cue carried over to another job")
 	a.free()
+	# Repaired = no scars, at the same share where R stops offering the job.
+	if Interior.scar_count(Interior.REPAIRED_FRAC) != 0 or Interior.scar_count(Interior.REPAIRED_FRAC - 0.01) == 0:
+		fails.append("scars and the R job disagree on when a part is repaired")
 
 
 func _crew_test_power(own: Node, fails: Array) -> void:
