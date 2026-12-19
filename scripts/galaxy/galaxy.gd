@@ -1156,6 +1156,17 @@ static func fight_foe(ship: Node, e: Node) -> bool:
 	return e != ship and e.alive and ShipSystems.fight_foe(ship, e)   # one list (weapons)
 
 
+## Inside a static cloud region (nebula, dust, lane) of the ship's system?
+func _in_cloud_region(ship: Node) -> bool:
+	var sy: Dictionary = system(ship_system(ship))
+	var local: Vector3 = ship.global_position - sy.offset
+	for f in sy.features:
+		if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+			if CloudShape.inside(f, local - (f.pos as Vector3)):
+				return true
+	return false
+
+
 func cruise_mult(ship: Node) -> float:
 	var env := phenomena.thrust_mult(ship) if phenomena else 1.0
 	if not ship.get("cruise"):
@@ -1179,6 +1190,10 @@ func cruise_mult(ship: Node) -> float:
 		pt = minf(pt, PULSE_SPOOL)
 		if OS.has_environment("SHADOW_DEBUG") and Engine.get_physics_frames() % 100 == 0:
 			print("[shadow] %s at %s" % [shadow, local_of(ship.global_position).round()])
+	elif _in_cloud_region(ship):
+		# G 2026-12-18 + vision: regions make up the map and cost travel; in a
+		# cloud the pulse drops to plain cruise (go round, or cut through slowly).
+		pt = minf(pt, PULSE_SPOOL)
 	elif belts and belts.in_band(ship_system(ship), ship.global_position - system(ship_system(ship)).offset, 1500.0):
 		# Vision (provisional): in a belt the pulse drops to plain cruise
 		# ("crowded flying"); cruise avoidance steers round the boulders.
