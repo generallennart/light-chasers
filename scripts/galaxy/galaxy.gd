@@ -86,13 +86,46 @@ var _tangle_route_cache: Dictionary = {}      # "<index>_<step>" -> told already
 
 
 func setup_host(seed_value: int, settings: Dictionary, players: int) -> void:
+	settings = settings.duplicate()
+	var keep := _keeps_last_cool()
+	if keep and not settings.has("avoid_cool"):
+		settings["avoid_cool"] = FileAccess.get_file_as_string(LAST_COOL_FILE).strip_edges() if FileAccess.file_exists(LAST_COOL_FILE) else ""
 	data = Gen.generate(seed_value, settings, players)
+	if keep:
+		_remember_cool()
 	if arena and arena.get("tutorial"):
 		arena.tutorial.shape_galaxy(data)   # Flight School: an Exchange next to home
 	data["settings"] = settings.duplicate()
 	data["players"] = players
 	_init_team_state()
 	_build()
+
+
+## Vision (features-big): never the same standout twice in a row. The host
+## remembers this match's standout and the next galaxy avoids it (settings
+## "avoid_cool", which travels to clients in data.settings so they build the
+## same map). Fixed-seed runs (--seed=, tutorial) stay reproducible.
+const LAST_COOL_FILE := "user://last_cool.txt"
+
+
+func _keeps_last_cool() -> bool:
+	if arena and arena.get("tutorial"):
+		return false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			return false
+	return true
+
+
+func _remember_cool() -> void:
+	var name := ""
+	for sid in data.get("cool", []):
+		name = str(data.systems[int(sid)].get("cool", ""))
+		if name != "":
+			break
+	var f := FileAccess.open(LAST_COOL_FILE, FileAccess.WRITE)
+	if f:
+		f.store_string(name)
 
 
 func _ready() -> void:
