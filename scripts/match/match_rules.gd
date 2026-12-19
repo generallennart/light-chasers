@@ -2587,6 +2587,13 @@ func run_galaxy_test() -> void:
 		if ship.has_meta("edge_block"):
 			ship.remove_meta("edge_block")
 		print("plane words ok")
+	# Guard (vision 19 Dec): world labels keep off the target/card windows.
+	var keep_cards: Array[Rect2] = Clarity.card_windows
+	Clarity.card_windows = [Rect2(900, 10, 380, 270)]
+	var on_card: bool = galaxy._label_blocked(Rect2(1000, 180, 200, 20))
+	Clarity.card_windows = keep_cards
+	if not on_card:
+		return fail.call("world labels may sit on the target window")
 	# 1) Jump: park at a jump point and charge.
 	var here: int = galaxy.ship_system(ship)
 	var to: int = galaxy.system(here).links[0]

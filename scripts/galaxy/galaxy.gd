@@ -1995,7 +1995,7 @@ func _draw_flat_labels() -> void:
 			# the HUD is dropped, the dot stays.
 			# Ship marks count like HUD here (vision r13: a leader ran through
 			# brackets and name plates).
-			var dot_ok: bool = not Clarity.under_hud(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
+			var dot_ok: bool = not _label_blocked(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
 				and Rect2(Vector2.ZERO, _flat_ctl.size).grow(-6.0).has_point(b2)   # a dot off screen: the edge tick points instead
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
@@ -2025,11 +2025,22 @@ func _draw_flat_labels() -> void:
 
 
 ## True when the screen segment a-b passes under a HUD block (sampled).
+## World labels, their leaders and dots keep off HUD blocks, combat marks
+## and the target/card windows (vision 19 Dec: one rule for all panels).
+func _label_blocked(r: Rect2) -> bool:
+	if Clarity.under_hud(r):
+		return true
+	for c: Rect2 in Clarity.card_windows:
+		if c.intersects(r):
+			return true
+	return false
+
+
 func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 	var n := maxi(1, int(a.distance_to(b) / 6.0))
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
-		if Clarity.under_hud(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
+		if _label_blocked(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
 
@@ -2230,7 +2241,7 @@ func _declutter_labels() -> void:
 		var clash := true
 		for dv in steps:
 			r = Rect2(r0.position + dv, r0.size)
-			clash = Clarity.under_hud(r) or Clarity.under_marks(r)   # combat marks win
+			clash = _label_blocked(r) or Clarity.under_marks(r)   # combat marks win
 			# A step that lands on its own dot hides what it names.
 			if it[5] != null and r.grow(4.0).has_point(it[5]):
 				clash = true
