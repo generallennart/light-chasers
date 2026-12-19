@@ -1040,7 +1040,13 @@ static func check(d: Dictionary) -> Dictionary:
 					# told about a corridor was circular).
 					add.call("cut_off", ADVICE, "CUT OFF", "Corridor nobody can walk into: no door spot joins it to the ship. Join it to another corridor or room, or remove it.", covered(cells[i]))
 				elif i in sealed:
-					add.call("sealed", STOP, "BOXED IN", "%s is boxed in: no door can reach it. Make room for a corridor (hull) next to it, or move it." % nm, covered(cells[i]))
+					var way = skin_path(cells, i)
+					if way != null:
+						# Cold run 1 (2026-12-19): built against the grey skin,
+						# which is armour: one skin cell turned corridor joins it.
+						add.call("sealed", STOP, "BOXED IN", "%s is outside the grey armour skin: crew can't get through armour. Fix opens a corridor through it." % _plain(cells[i][0]), covered(cells[i]), {"part": "hull", "at": way[0], "also": way.slice(1)})
+					else:
+						add.call("sealed", STOP, "BOXED IN", "%s is boxed in: no door can reach it. Make room for a corridor (hull) next to it, or move it." % nm, covered(cells[i]))
 				else:
 					shut.append_array(covered(cells[i]))
 					if Defs.family(cells[i][0]) != "hull":
@@ -1117,6 +1123,55 @@ static func thrust_spots(cells: Array) -> Array:
 		if free:
 			out.append(q)
 	return out
+
+
+## A plain part name for check lines ("Laser S", "Small thruster").
+static func _plain(t: String) -> String:
+	var n: String = Defs.MODULES.get(t, {}).get("name", "")
+	return n if n != "" else t.capitalize().replace("_", " ")
+
+
+## For a part nobody can reach: the 1x1 armour cell(s) touching it that,
+## turned corridor, let crew walk to it (tried for real, shortest first:
+## one cell, then a pair). Returns the first cell; "also" cells via
+## skin_path. null when no armour opening helps.
+static func skin_way(cells: Array, i: int, _lost: Array, only := {}):
+	var p = skin_path(cells, i, only)
+	return null if p == null else p[0]
+
+
+static func skin_path(cells: Array, i: int, only := {}):
+	var at := owners(cells)
+	var mine := {}
+	for q in covered(cells[i]):
+		mine[q] = true
+	var flat := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+	var ok := func(n: Vector3i) -> bool:
+		if mine.has(n) or not at.has(n):
+			return false
+		var j: int = at[n]
+		return Defs.family(cells[j][0]) == "armor" and footprint(cells[j][0]) == Vector3i.ONE and (only.is_empty() or only.has(n))
+	var firsts := []
+	for q in mine:
+		for dv in flat:
+			if ok.call(q + dv) and not firsts.has(q + dv):
+				firsts.append(q + dv)
+	var paths := []
+	for n in firsts:
+		paths.append([n])
+	for n in firsts:
+		for dv in flat:
+			var n2: Vector3i = n + dv
+			if ok.call(n2) and not firsts.has(n2):
+				paths.append([n, n2])
+	for path in paths.slice(0, 30):
+		var trial := cells.duplicate()
+		for c in path:
+			trial[at[c]] = ["hull", c.x, c.y, c.z, "", "", 0, false]
+		var lost := Doorways.unreachable(trial, Doorways.every_spot(trial))
+		if not (i in lost):
+			return path
+	return null
 
 
 static func hatch_spot(cells: Array, _d := {}):

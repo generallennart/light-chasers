@@ -169,6 +169,10 @@ func _run() -> void:
 	await _click(_cell(spot))
 	await _wait(0.8)
 	_log("placed: status '%s'" % _status())
+	if "--coldrun-doors" in OS.get_cmdline_user_args():
+		_door_probe()
+		get_tree().quit(0)
+		return
 	# The fault list: Fix the hatch.
 	var ck: Control = b._checks
 	await _move(ck.get_global_rect().position + Vector2(130, 12))
@@ -263,3 +267,26 @@ func _card_hint() -> String:
 
 func _issue_tags() -> String:
 	return ", ".join(b._issues.map(func(it): return "%s(%s)" % [it.tag, "STOP" if it.sev == DesignLib.STOP else "tip"]))
+
+
+## Why a part is boxed in: every edge around it, and what closes it.
+func _door_probe() -> void:
+	var cells: Array = b._design().cells
+	var lay: Array = Doorways._layout(cells)
+	var at: Dictionary = lay[0]
+	var types: Array = lay[1]
+	var plan: Dictionary = lay[2]
+	for i in cells.size():
+		var t: String = cells[i][0]
+		if not (t in ["laser", "thruster_s"]):
+			continue
+		for c in DesignLib.covered(cells[i]):
+			for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+				var n: Vector3i = c + dv
+				var j: int = at.get(n, -1)
+				var nt: String = types[j] if j >= 0 else "space"
+				if j == i:
+					continue
+				print("DOORPROBE %s %s -> %s %s: open here %s, open there %s, edge %s, can_hold %s" % [t, c, nt, n,
+					Doorways.open_cell(at, types, c, plan), Doorways.open_cell(at, types, n, plan) if j >= 0 else false,
+					FloorPlan.edge_open(plan, c, n) if j >= 0 else false, Doorways.can_hold(at, types, Doorways.key(c, n), plan) if j >= 0 else false])

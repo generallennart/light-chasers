@@ -1305,6 +1305,11 @@ func _cursor_card(ed: Control, font: Font) -> void:
 				rows.append(["Over open space: allowed, it only has to touch the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
 			elif under < sz.x * sz.z:
 				rows.append(["Partly over open space: allowed.", Color(1, 1, 1, 0.8), 13, ""])
+		if why == "" and _touches_ship(_hover, sz) and not _same_here(_hover, sz):
+			var bx := _boxed_after(_hover, sz, f)
+			if bx != "":
+				rows[0] = ["CLICK: place %s, BOXED IN after" % nm, WARN, 15, "warn"]
+				rows.append([bx, Color(1, 1, 1, 0.85), 13, ""])
 		if DesignLib.has_nozzle(tool):
 			var pw := push_word([tool, _hover.x, _hover.y, _hover.z, "", f, rot, false])
 			rows.append([("Auto picked: pushes the ship %s" if f == "" else "Pushes the ship %s") % pw, Color(1, 1, 1, 0.92), 13, ""])
@@ -1471,6 +1476,7 @@ func _place(p: Vector3i) -> void:
 		s = _zone_for(p)
 	var placed := 0
 	var swapped := []
+	var open_before := _skin_open_cells.duplicate()
 	for k in _sym(p, sz, f):
 		# Mirror copies obey the same rule: a refused copy is left out (the
 		# card said so), it never swaps out a part of another kind.
@@ -1482,7 +1488,11 @@ func _place(p: Vector3i) -> void:
 			swapped.append(k[0])
 		placed += 1
 	_reskin()
-	if tool != "hull" and tool != "armor":
+	var newly := _skin_open_cells.keys().filter(func(q): return not open_before.has(q)).size()
+	if newly > 0 and tool != "hull" and tool != "armor":
+		_say("%s %s%s.%s Skin opened into a corridor to reach it." % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool),
+			(" Mirror copy too." if placed > 1 else "")])
+	elif tool != "hull" and tool != "armor":
 		_say("%s %s%s on deck %d%s.%s" % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool), layer,
 			(" and %d mirror cop%s" % [placed - 1, "y" if placed == 2 else "ies"]) if placed > 1 else "",
 			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""])
@@ -1793,7 +1803,182 @@ func _reskin_cells() -> void:
 		cells[q] = [add[q], "", "", 0, false]
 		_auto[q] = true
 	_rebuild_owner()
+	_open_skin()
 
+
+## Before the click (vision 2026-12-19 (a)): would this part end up where
+## no crew can walk (hand-placed armour, a dead end)? The auto skin opens by
+## itself, so only what it cannot fix warns. "" when fine. Cached per spot.
+var _bx_key := ""
+var _bx_val := ""
+
+
+func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
+	if not Doorways.walkable_type(tool) or Defs.family(tool) in ["hull", "armor"] or _owner.is_empty():
+		return ""
+	var k := "%s|%s|%s|%d|%d" % [p, tool, f, rot, _rev]
+	if k == _bx_key:
+		return _bx_val
+	_bx_key = k
+	_bx_val = ""
+	var mine := {}
+	for q in DesignLib.covered([tool, p.x, p.y, p.z, "", f, rot]):
+		mine[q] = true
+	# Try it for real on a copy: place, lay the skin (which opens what it
+	# can), see if crew can walk to it; then put everything back.
+	var keep := [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), _skin_opened, _skin_open_cells.duplicate(), _rev]
+	var gone = _swap_at(p, sz)
+	if gone != null:
+		cells.erase(gone)
+	_rebuild_owner()
+	var st := seat if DesignLib.is_weapon(tool) else ""
+	for sk in _sym(p, sz, f):   # the mirror copies go in too, as a click would
+		if sk[0] != p and (not _fits(sk[0], sz) or _exhaust_conflict(sk[0], tool, sk[1], rot, _swap_at(sk[0], sz)) != ""):
+			continue
+		var g2 = _swap_at(sk[0], sz)
+		if g2 != null:
+			cells.erase(g2)
+		_rebuild_owner()
+		_clear_auto_under(sk[0], sz)
+		cells[sk[0]] = [tool, st, sk[1], rot, false]
+		_rebuild_owner()
+	_reskin_cells()
+	var list := _skin_list()
+	var me: int = list[1].find(p)
+	var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+	var boxed := me >= 0 and me in sealed
+	var by_hand := false
+	if boxed:
+		for q in mine:
+			for dv in _FLAT4:
+				var n: Vector3i = q + dv
+				if _owner.has(n) and not _auto.has(_owner[n]) and Defs.family(cells[_owner[n]][0]) == "armor":
+					by_hand = true
+	cells = keep[0]
+	_auto = keep[1]
+	_suppressed = keep[2]
+	_skin_opened = keep[3]
+	_skin_open_cells = keep[4]
+	_rebuild_owner()
+	_rev = keep[5]   # nothing really changed: caches stay valid
+	if boxed:
+		_bx_val = ("Your armour walls it off: crew can't get through armour." if by_hand else "No door can join it to a room or corridor here.")
+	return _bx_val
+
+
+## THE SKIN NEVER BOXES IN (vision 2026-12-19, cold run 1): an auto-skin
+## cell between a room or system and the walkable ship turns corridor in the
+## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
+var _skin_opened := 0   # skin cells opened into corridor by the last reskin
+var _skin_open_cells := {}
+
+
+func _open_skin() -> void:
+	_skin_opened = 0
+	_skin_open_cells = {}
+	if _auto.is_empty():
+		return
+	var tried := {}
+	for round in 16:
+		var list := _skin_list()
+		var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+		var target := -1
+		for i in sealed:
+			var fam := Defs.family(list[0][i][0])
+			if fam != "hull" and fam != "armor" and not tried.has(list[1][i]):
+				target = i
+				break
+		if target < 0:
+			return
+		var anchor: Vector3i = list[1][target]
+		tried[anchor] = true
+		# Shortest walk first: corridors of 1, then 2, then 3 skin or gap
+		# cells from the part toward the ship; keep the first that joins.
+		var mine := {}
+		for q in DesignLib.covered(list[0][target]):
+			mine[q] = true
+		var paths := []
+		var seen := {}
+		for q in mine:
+			for dv in _FLAT4:
+				var n: Vector3i = q + dv
+				if not mine.has(n) and _skin_free(n) and not seen.has(n):
+					seen[n] = true
+					paths.append([n])
+		var done := false
+		var depth := 1
+		while not paths.is_empty() and depth <= 3 and not done:
+			var next := []
+			for path in paths:
+				if _try_corridor(path, anchor):
+					done = true
+					break
+				if depth < 3:
+					var last: Vector3i = path[-1]
+					for dv in _FLAT4:
+						var n2: Vector3i = last + dv
+						if not mine.has(n2) and _skin_free(n2) and not seen.has(n2):
+							seen[n2] = true
+							next.append(path + [n2])
+			paths = next.slice(0, 40)
+			depth += 1
+
+
+const _FLAT4 := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+
+
+## A cell the skin may open: auto skin armour, or an open gap next to the
+## ship (never exhaust lanes or a hand-placed part).
+func _skin_free(c: Vector3i) -> bool:
+	if not _in_bounds(c):
+		return false
+	if _owner.has(c):
+		var a: Vector3i = _owner[c]
+		return _auto.has(a) and cells.has(a) and cells[a][0] == "armor"
+	for a in cells:
+		var e: Array = cells[a]
+		if DesignLib.has_nozzle(e[0]) and a.y == c.y:
+			if c in DesignLib.exhaust_cells(_entry(a, e)):
+				return false
+	return false if _suppressed.has(c) else true
+
+
+## Lay the path as auto corridor; keep it if the part at anchor is reachable
+## then, else put the cells back. True when kept.
+func _try_corridor(path: Array, anchor: Vector3i) -> bool:
+	var was := {}
+	for c in path:
+		was[c] = cells.get(c)
+		cells[c] = ["hull", "", "", 0, false]
+		_auto[c] = true
+	_rebuild_owner()
+	var list := _skin_list()
+	var idx: int = list[1].find(anchor)
+	var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+	if idx >= 0 and not (idx in sealed):
+		for c in path:
+			_skin_open_cells[c] = true
+			_skin_opened += 1
+		return true
+	for c in path:
+		if was[c] == null:
+			cells.erase(c)
+			_auto.erase(c)
+		else:
+			cells[c] = was[c]
+	_rebuild_owner()
+	return false
+
+
+## [entries, anchors] of the ship, in a fixed order.
+func _skin_list() -> Array:
+	var keys := cells.keys()
+	keys.sort_custom(func(a, b): return a.y < b.y or (a.y == b.y and (a.z < b.z or (a.z == b.z and a.x < b.x))))
+	var list := []
+	for p in keys:
+		var e: Array = cells[p]
+		list.append([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
+	return [list, keys]
 
 ## On load: armour that hugs a built part counts as skin, so the auto skin
 ## follows when you move things around.
@@ -4642,18 +4827,30 @@ func _new() -> void:
 	_suppressed.clear()
 	doors.clear()
 	_door_off.clear()
+	# Symmetric about the mirror line (vision 2026-12-19: with Mirror on both
+	# sides must behave the same from the first click). A 2x2 reactor can't
+	# sit on a cell-centred mirror line, so the frame runs on a power core:
+	# cockpit, power core, thruster 1x2 behind, all on x = 0.
 	cells[Vector3i(0, 0, -1)] = ["helm", "", "", 0, false]
-	# Reactor 2x2 (x -1..0, z 0..1), thruster 1x2 behind it (z 2..3).
-	cells[Vector3i(-1, 0, 0)] = ["reactor", "", "", 0, false]
-	cells[Vector3i(0, 0, 2)] = ["thruster", "", "", 0, false]
+	cells[Vector3i(0, 0, 0)] = ["core_s", "", "", 0, false]
+	cells[Vector3i(0, 0, 1)] = ["thruster", "", "", 0, false]
 	_rebuild_owner()
 	_reskin()
+	# And its hatch (vision (d)): a new player's first sight is all ticks,
+	# not a fault they did not cause.
+	# On the mirror line too: at the bow, in front of the cockpit.
+	var hs = Vector3i(0, 0, -2)
+	if hs != null:
+		cells[hs] = ["hatch", "", "", 0, false]
+		_auto.erase(hs)
+		_rebuild_owner()
+		_reskin()
 	design_name = "My ship"
 	note = ""
 	_name_edit.text = design_name
 	_unsaved_pick()
 	_set_layer(0)
-	_say("New ship: a cockpit, a reactor and a thruster. Build around them; the skin follows.")
+	_say("New ship: a cockpit, a power core, a thruster and a hatch. Build around them; the skin follows.")
 
 
 func _save() -> bool:
@@ -5066,6 +5263,53 @@ func _selftest_swap(fails: Array) -> void:
 					bad += 1
 					break
 			_do_undo()
+	# THE SKIN NEVER BOXES IN: any system placed against the auto skin of
+	# the starter frame or of three presets is never BOXED IN.
+	var boxed := 0
+	for dn in ["", "Ranger", "Sparrow", "Lancer"]:
+		if dn == "":
+			_new()
+		else:
+			_apply_design(DesignLib.get_design(dn))
+		_set_layer(0)
+		var skin: Array = _auto.keys().filter(func(q): return q.y == 0 and cells[q][0] == "armor")
+		for t in ["laser", "thruster_s", "cargo", "medbay", "shield"]:
+			if not Defs.MODULES.has(t) and t != "cargo":
+				continue
+			_set_tool(t)
+			var tries := 0
+			for q in skin:
+				if tries >= 6:
+					break
+				var out: Vector3i = q
+				for dv in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+					if not _owner.has(q + dv):
+						out = q + dv
+				if out == q:
+					continue
+				var sz := DesignLib.footprint(t, rot)
+				if _why_not(out, sz, facing if _faces(t) else "") != "" or not _touches_ship(out, sz):
+					continue
+				tries += 1
+				_hover = out
+				var warned := _boxed_after(out, sz, facing if _faces(t) else "") != ""
+				_snapshot()
+				_place(out)
+				var ck := DesignLib.check(_design())
+				# Only auto skin opens by itself; a preset's own drawn armour
+				# keeps BOXED IN, but then it must come with its Fix.
+				for it in ck.issues:
+					# Never a surprise: if it ends up BOXED IN, the card said
+					# so before the click (or it comes with its Fix).
+					if it.kind == "sealed" and not warned and (dn == "" or it.fix.is_empty()):
+						if boxed < 3:
+							var nb := []
+							for dv in _FLAT4:
+								nb.append("%s:%s%s" % [out + dv, cells[_owner[out + dv]][0] if _owner.has(out + dv) else "-", "(auto)" if _owner.has(out + dv) and _auto.has(_owner[out + dv]) else ""])
+							fails.append("%s against the skin of %s at %s came out BOXED IN%s: %s | auto_skin %s, nb %s" % [t, dn if dn != "" else "the new frame", out, "" if it.fix.is_empty() else " (has Fix)", it.text, auto_skin, nb])
+						boxed += 1
+						break
+				_do_undo()
 	# A same-kind click swaps, and undo restores the old part exactly.
 	var gun := Vector3i.ZERO
 	var found := false
@@ -5238,6 +5482,20 @@ func _selftest_doors(fails: Array) -> void:
 ## brings them back; every preset is free of blocking problems.
 func _selftest_checks(fails: Array) -> void:
 	_new()
+	_refresh_info_now()
+	# The cold-open frame: symmetric, with its hatch, nothing to fix.
+	if _issues.any(func(it): return it.sev == DesignLib.STOP):
+		fails.append("a new ship opens with a fault: %s" % [_issues.map(func(it): return it.kind)])
+	for a in cells:
+		if not _auto.has(a) and a.x != 0:
+			fails.append("a new ship is not on the mirror line: %s at %s" % [cells[a][0], a])
+	# Take the hatch away: NO HATCH with a Fix.
+	for a in cells.keys():
+		if cells[a][0] == "hatch":
+			cells.erase(a)
+	_rebuild_owner()
+	_reskin()
+	_rebuild()
 	_refresh_info_now()
 	var hi := _issues.map(func(it): return it.kind).find("no_hatch")
 	if hi < 0 or _issues[hi].fix.is_empty():
@@ -5858,10 +6116,9 @@ func _show_in_checks(i: int) -> void:
 func _fill_checks() -> void:
 	_checks.clear()
 	var shown := 0
-	# While anything must be fixed, advice folds to one "N tips" line, so the
-	# must-fix lines stand alone (vision 2026-12-19). Nothing to fix: in full.
-	var must := _issues.any(func(x): return x.sev == DesignLib.STOP)
-	var fold := must and not _tips_open
+	# Advice folds to one "N tips" line until opened, so must-fix lines stand
+	# alone and a fresh frame reads as all ticks (vision 2026-12-19 (d)).
+	var fold := not _tips_open
 	var tips := 0
 	for i in _issues.size():
 		var it: Dictionary = _issues[i]
@@ -5925,7 +6182,7 @@ func _fill_checks() -> void:
 		_checks.add_text("  (click to open)\n")
 		_checks.pop()
 		_checks.pop()
-	elif must and _tips_open:
+	elif _tips_open and _issues.any(func(x): return x.sev != DesignLib.STOP and x.kind != "cp"):
 		_checks.push_meta("tips:0")
 		_checks.push_color(Color(0.6, 0.66, 0.75))
 		_checks.add_text("(fold the tips)\n")
