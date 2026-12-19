@@ -2340,7 +2340,15 @@ func _physics_process(delta: float) -> void:
 					# QA r13: this comes before the autopilot (a pilot who stood
 					# up mid-travel left "hold movement" on, and the ship drifted
 					# 80 m from the suit in 15 s) and holds with humans aboard too.
-					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO}
+					# QA r14 (vision): no cruise and no jump either; a charge
+					# under way is called off.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
+					if s.jump_charge > 0.0:
+						s.jump_charge = 0.0
+						s.jump_note = "JUMP CANCELLED"
+						s.set_meta("note_cancel_t", _time)
+						s.remove_meta("lone_warn")
+						s.remove_meta("jump_emergency")
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):

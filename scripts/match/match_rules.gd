@@ -443,6 +443,11 @@ func _bot_flies(s: Node) -> bool:
 		return false   # pirates.gd flies them
 	if arena.economy and FarmBot.wants(s, arena.economy):
 		return false   # farmers fly their own trips (farm_bot.gd)
+	# QA r14: a crew member out on a spacewalk is not "aboard", so the galaxy
+	# bot took the helm and cruised/jumped away (200 km in 60 s). While any
+	# of its crew is outside the arena's spacewalk hold flies it instead.
+	if arena.has_method("crew_outside") and arena.crew_outside(s.ship_id):
+		return false
 	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 

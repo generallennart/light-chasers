@@ -74,6 +74,9 @@ jobs:
       - name: EVA guard test (bots never fly a ship away while its own crew is outside)
         run: timeout 200 godot --headless --path . -- --offline --bots=1 --scenario=1 --eva-guard-test
 
+      - name: EVA guard test, galaxy (QA r14 - the galaxy bot never cruises or jumps away from a spacewalk)
+        run: timeout 300 godot --headless --path . -- --offline --galaxy --seed=21 --bots=1 --eva-guard-test
+
       - name: Settings test (Settings page, Esc menu, loading cover never traps the player)
         run: timeout 150 godot --headless --path . -- --settings-test
 
