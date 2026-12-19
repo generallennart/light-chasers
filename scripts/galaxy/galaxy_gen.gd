@@ -287,7 +287,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					# Never in a prominence's reach or the star's glare (vision): from the nearest orbit out.
 					var r0 := maxf(4000.0, inner_orbit(s))
 					s["station"] = _free_point(s, srng, r0, maxf(12000.0 * _k(s), r0 + 8000.0), 800.0, 1.0)
-				if SHELL_TYPES.has(s.type) and Vector2(s.station.x, s.station.z).length() > radius_of(s) * 0.3:
+				if SHELL_TYPES.has(s.type) and not GIANT_HEAT.has(s.type) and Vector2(s.station.x, s.station.z).length() > radius_of(s) * 0.3:
 					# Shell types: the exchange sits inside the shell (vision: what
 					# players want lies on both sides of it).
 					var r1 := maxf(4000.0, inner_orbit(s))
@@ -656,6 +656,11 @@ static func star_of(s: Dictionary) -> Dictionary:
 		# The horizon is the body and grows; the disc's heat band keeps its
 		# old depth in metres beyond it.
 		heat = maxf(kill + r0 * maxf(float(b.heat) - float(b.kill), 0.0), kill)
+	if GIANT_HEAT.has(str(s.type)):
+		# Vision 19 Dec (disc group, option B): a giant fills its system; the
+		# graded heat band (mild outside, deadly near the surface) reaches
+		# out to GIANT_HEAT system radii and is the dominant region.
+		heat = maxf(heat, radius_of(s) * float(GIANT_HEAT[str(s.type)]))
 	return {"r": r, "kill": kill, "heat": heat, "dps": float(b.dps),
 		"kind": str(b.kind), "binary": float(b.get("binary", 0.0)) * sc, "harvest": b.harvest, "g": g}
 
@@ -1160,7 +1165,7 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 ## against going round is a real choice. Pattern (common first): a lane of
 ## overlapping clouds of one kind sweeping 220-280 deg round the star between
 ## the gates and the exchange, with one gap. Lane clouds carry region "lane".
-const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary"]
+const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_star", "planetary_nebula", "wolf_rayet", "cataclysmic", "protoplanetary", "red_giant"]
 ## Fill types (vision group 6): most of the disc in cloud, clear tunnels from
 ## every gate to the middle (and the exchange). Homes never get the fill (a
 ## home of these types takes the fair lane like every other home).
@@ -1539,7 +1544,11 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 ## core (exchange inside, gates outside), crossed only through a few gaps set
 ## away from the gates' own bearings (vision: a shell matters only if what
 ## players want lies on both sides; the gaps make going in a choice of route).
-const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust", "cataclysmic": "nebula_ion"}
+const SHELL_TYPES := {"planetary_nebula": "nebula_emission", "wolf_rayet": "dust", "cataclysmic": "nebula_ion", "red_giant": "dust"}
+## Giants (vision 19 Dec, option B): heat band out to this share of the
+## system radius; it counts as region cover, and the shell (shed dust arcs)
+## stands outside it with the exchange outside the shell.
+const GIANT_HEAT := {"red_giant": 0.45}
 const SHELL_MAX := 11        # volumes (vision's fill cap)
 const SHELL_PLUGS := 2       # of them kept for closing leaks in the wall
 const SHELL_GAP := 0.06      # gap half-width, system radii
@@ -1556,7 +1565,7 @@ static func _shell_type_region(s: Dictionary, gates: Array, hubs: Array, reach: 
 		if DISC_TYPES.has(s.type):
 			_disc_try(s, gates, hubs.duplicate(), reach, rng)
 		else:
-			_shell_try(s, gates, hubs, reach, rng)
+			_shell_try(s, gates, hubs.duplicate(), reach, rng)
 		var sc := shell_score(s)
 		if OS.has_environment("FILL_DEBUG"):
 			print("SHELLTRY %s try %d score %.2f cover %.2f clouds %d band %s gaps %s seed %d" % [s.name, t, sc, float(s.lane.cover), int(s.lane.clouds), str(s.lane.band), str(s.lane.gaps.map(func(a): return int(rad_to_deg(a)))), s.get("seed", -1)])
@@ -1591,8 +1600,10 @@ static func shell_score(s: Dictionary) -> float:
 		if wo > 0.0:
 			best = maxf(best, w / wo)
 	var cov: float = float(s.lane.cover)
-	if shell_leak(s) != Vector3.INF:
+	if not GIANT_HEAT.has(str(s.type)) and shell_leak(s) != Vector3.INF:
 		return minf(0.5, minf(best / 1.2, cov / SHELL_COVER_MIN))   # the wall leaks off the gaps
+	# A giant's shed shell is broken (vision's table): breaks are real, drawn
+	# at true size; it still makes every gate's way in a detour.
 	return minf(best / 1.2, cov / SHELL_COVER_MIN)
 
 
@@ -1772,8 +1783,12 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 	var gate_r := INF
 	for g in gates:
 		gate_r = minf(gate_r, Vector2(g.x, g.z).length())
+	var giant := GIANT_HEAT.has(s.type)
 	var lo_b := maxf(maxf(reach * 1.15 + 3000.0, st_r + 2500.0 + R * 0.04), R * (rng.randf_range(0.32, 0.38) if gates.size() <= 2 else rng.randf_range(0.29, 0.34)))
 	var hi_b := gate_r - (ARRIVE_IN + ARRIVE_CLEAR + 400.0) - R * 0.04
+	if giant:
+		# The shell hugs the heat band; the exchange lives outside the shell.
+		lo_b = reach * 1.06 + 2000.0
 	var W := R * SHELL_GAP
 	# Gaps: 2 (3 with 3+ gates), each well off every gate's bearing.
 	var n_gap := 2 if gates.size() <= 2 else 3
@@ -1795,7 +1810,28 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 	for a in gaps:
 		var u := Vector3(cos(a), 0.0, sin(a))
 		segs.append([u * (lo_b - R * 0.08), u * (hi_b + R * 0.08)])
-	var hub: Vector3 = st if s.has("station") else Vector3(cos(gaps[0]), 0, sin(gaps[0])) * lo_b * 0.7
+	var hub: Vector3 = st if (s.has("station") and not giant) else Vector3(cos(gaps[0]), 0, sin(gaps[0])) * (lo_b * 0.7 if not giant else reach * 0.97)
+	if giant and s.has("station"):
+		# Exchange outside the shell, between it and the gates, off every
+		# gate and gap bearing.
+		var best_a := 0.0
+		var best_off := -1.0
+		for k in 72:
+			var a := TAU * k / 72.0
+			var off := INF
+			for b in gaps:
+				off = minf(off, absf(wrapf(a - b, -PI, PI)))
+			for g in gates:
+				off = minf(off, absf(wrapf(a - atan2(g.z, g.x), -PI, PI)))
+			if off > best_off:
+				best_off = off
+				best_a = a
+		var nst := Vector3(cos(best_a), 0, sin(best_a)) * (hi_b + (gate_r - hi_b) * 0.35)
+		for hi_i in hubs.size():
+			if (hubs[hi_i] as Vector3).distance_to(st) < 1.0:
+				hubs[hi_i] = nst
+		s["station"] = nst
+		s.erase("station_planet")
 	s["fill_tunnels"] = segs.map(func(sg): return [sg[0], sg[1]])
 	s["fill_hub"] = hub
 	# Greedy cover of the band, clouds fitted by their drawn lobes clear of
@@ -2976,6 +3012,12 @@ static func _cover_quick(lane: Array, R: float, lo: float, grid: int) -> float:
 static func region_coverage(s: Dictionary, grid := 32, lo_frac := -1.0) -> float:
 	var R := radius_of(s)
 	var lo := inner_orbit(s) if lo_frac < 0.0 else R * lo_frac
+	var heat_r := 0.0
+	if GIANT_HEAT.has(str(s.get("type", ""))):
+		var stg := star_of(s)
+		heat_r = float(stg.heat)
+		if lo_frac < 0.0:
+			lo = float(stg.kill)   # the heat band is play (harvest behind a shield arc)
 	var n := 0
 	var hit := 0
 	for ix in grid:
@@ -2985,6 +3027,9 @@ static func region_coverage(s: Dictionary, grid := 32, lo_frac := -1.0) -> float
 			if d > R or d < lo:
 				continue
 			n += 1
+			if d < heat_r:
+				hit += 1
+				continue
 			for f in s.features:
 				if f.kind == "belt" and d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
 					hit += 1

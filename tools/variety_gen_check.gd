@@ -125,7 +125,10 @@ func _init() -> void:
 					if sc < 0.95:
 						print("FAIL seed %d %s shell: score %.2f (gate to inside through a gap, detour >= 1.2x, cover)" % [seed, s.type, sc]); fails += 1
 					var st_sh: Vector3 = s.get("station", Vector3.ZERO)
-					if s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
+					if Gen.GIANT_HEAT.has(s.type):
+						if s.has("station") and Vector2(st_sh.x, st_sh.z).length() <= float(s.lane.band[1]) * Gen.radius_of(s):
+							print("FAIL seed %d %s shell: giant's exchange not outside the shell" % [seed, s.type]); fails += 1
+					elif s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
 						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
 				elif str(s.lane.get("shape", "")) == "disc":
 					var scd: float = Gen.shell_score(s)
