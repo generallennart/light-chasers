@@ -2890,6 +2890,24 @@ func run_wind_cross() -> void:
 	var head: Vector3 = u if out else -u
 	s.look_at(s.global_position + head, Vector3.UP)
 	print("WIND %s %s band %.0f-%.0f m, start %.0f m, ship %s cells %d" % [sy.name, sy.type, lo, hi, start.length(), s.design_name, s.total_cells])
+	# Wall thickness along this bearing (dust runs inside shell clouds).
+	var runs: Array = []
+	var run_a := -1.0
+	var rr := hi * 1.15
+	while rr > lo * 0.8:
+		var p := u * rr
+		var ins := false
+		for f in sy.features:
+			if f.get("shell", false) and CloudShape.inside(f, p - (f.pos as Vector3)):
+				ins = true
+				break
+		if ins and run_a < 0.0:
+			run_a = rr
+		elif not ins and run_a >= 0.0:
+			runs.append("%.0f-%.0f m (%.1f km)" % [run_a, rr, (run_a - rr) / 1000.0])
+			run_a = -1.0
+		rr -= 50.0
+	print("WIND wall along bearing: ", runs)
 	var t0 := clock
 	var was_in := false
 	var t_in := -1.0

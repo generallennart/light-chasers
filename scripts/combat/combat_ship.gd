@@ -940,7 +940,6 @@ func simulate(delta: float, arena: Node) -> void:
 			thrust += e[1]
 	var smult: float = ShipSystems.speed_mult(self, arena)
 	var accel := thrust / mass * 6.0 * smult
-	fwd_accel = accel
 	# Cosmoteer: each thruster pushes one way. Forward acceleration comes from
 	# the thrusters pushing forward; other directions from theirs, never less
 	# than Defs.RCS_FLOOR of forward (manoeuvring jets).
@@ -953,6 +952,7 @@ func simulate(delta: float, arena: Node) -> void:
 		_acc_dir[di] = maxf(by_dir.get(di, 0.0), fwd * Defs.RCS_FLOOR) * scale
 	if Defs.DIRECTIONAL_THRUST:
 		accel = fwd * scale if fwd > 0.0 else Defs.DRIFT_ACCEL
+	fwd_accel = accel
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
