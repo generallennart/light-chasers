@@ -14,6 +14,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 ## Cockpit, flying (pilot_hud)
 - `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RMB] lock on`
 - Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RMB] let go`
+  - Hold line on the locked row (CombatShip.hold_yields): `HOLDING 640 m, LETS IT CLOSE IN` (no distance set, or beyond your reach: a closing enemy may come nearer) / `HOLDING 640 m, BACKS OFF IF IT CLOSES` (you set it with W/S inside your reach: the ship keeps it)
 - Travel row (one line, just under your ship):
   - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`
   - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)` / `BOOSTING` / grey `no boost: reason`
