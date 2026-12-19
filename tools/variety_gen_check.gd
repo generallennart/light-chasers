@@ -131,6 +131,16 @@ func _init() -> void:
 					elif s.has("station") and Vector2(st_sh.x, st_sh.z).length() >= float(s.lane.band[0]) * Gen.radius_of(s):
 						print("FAIL seed %d %s shell: exchange not inside the shell" % [seed, s.type]); fails += 1
 				if s.has("lane") and s.homes.is_empty() and (Gen.DISC_TYPES.has(s.type) or Gen.is_giant(s.type)):
+					# Vision: one time-only ore field at least; burn ore is rich.
+					var n_safe := 0
+					for pk in s.pockets.size():
+						var pp: Dictionary = s.pockets[pk]
+						if not Gen.pocket_hurts(s, pp.pos):
+							n_safe += 1
+						elif s.features.any(func(f): return f.get("burn", false)) and not pp.get("rich", false):
+							print("FAIL seed %d %s ore in the burn is not the rich kind" % [seed, s.type]); fails += 1
+					if n_safe == 0 and not s.pockets.is_empty():
+						print("FAIL seed %d %s no ore field that costs time only" % [seed, s.type]); fails += 1
 					# Disc group (vision): gates >= 100 deg apart round the star.
 					var gb: Array = s.jumps.values().map(func(v): return atan2((v as Vector3).z, (v as Vector3).x))
 					for i in gb.size():

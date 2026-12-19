@@ -306,6 +306,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				_clouds_by_gates(s, Basis(), star_reach(s))
 			if s.type in DOMINANT_TYPES:
 				_dominant_region(s, Basis(), star_reach(s))
+				if DISC_TYPES.has(s.type) or is_giant(s.type):
+					_group_ore(s)
 	# Strange stars shed strangelet clouds into their neighbours (doc).
 	for s in g.systems:
 		if s.type != "strange":
@@ -662,7 +664,8 @@ static func star_of(s: Dictionary) -> Dictionary:
 		# The horizon is the body and grows; the disc's heat band keeps its
 		# old depth in metres beyond it.
 		heat = maxf(kill + r0 * maxf(float(b.heat) - float(b.kill), 0.0), kill)
-	if GIANT_HEAT.has(str(s.type)):
+	if GIANT_HEAT.has(str(s.type)) and s.get("homes", []).is_empty():
+		# (A home keeps its plain star: homes stay fair, vision 19 Dec.)
 		# Vision 19 Dec (disc group, option B): a giant fills its system; the
 		# graded heat band (mild outside, deadly near the surface) reaches
 		# out to GIANT_HEAT system radii and is the dominant region.
@@ -681,7 +684,7 @@ static func star_reach(s: Dictionary) -> float:
 	var reach := maxf(st.heat, st.kill)
 	if st.kind == "gas":
 		reach = st.r * 1.25
-	if GIANT_RAD.has(str(s.get("type", ""))):
+	if GIANT_RAD.has(str(s.get("type", ""))) and s.get("homes", []).is_empty():
 		reach = maxf(reach, radius_of(s) * float(GIANT_RAD[str(s.type)]))
 	return reach + st.binary
 
@@ -1569,6 +1572,8 @@ static func is_giant(t: String) -> bool:
 ## The giant's own central zone radius (heat or radiation), 0 if none.
 static func giant_zone(s: Dictionary) -> float:
 	var t := str(s.get("type", ""))
+	if not s.get("homes", []).is_empty():
+		return 0.0   # a home keeps its plain star (fair homes)
 	if GIANT_RAD.has(t):
 		return radius_of(s) * float(GIANT_RAD[t])
 	if GIANT_HEAT.has(t):
@@ -1984,6 +1989,52 @@ static func _shell_try(s: Dictionary, gates: Array, hubs: Array, reach: float, r
 ## lane a rock belt (solid: cruise drops, boulders) opened only where the
 ## disc's gaps are laid, off the gates' bearings. Gate to gate the short way
 ## crosses the disc; in, out and across are routes through openings.
+## Disc group ore (vision 19 Dec): ore inside the burn is the richer kind
+## (the hull price buys something), and every system keeps at least one
+## field that costs time only (in a rock ring or the clear lane, never in
+## burn or a giant's zone). Returns how many pockets cost time only.
+const BURN_ORE_MULT := 1.6
+static func pocket_hurts(s: Dictionary, pos: Vector3) -> bool:
+	var rho := Vector2(pos.x, pos.z).length()
+	if rho < giant_zone(s):
+		return true
+	for f in s.features:
+		if f.get("burn", false) and rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, pos) > 0.0:
+			return true
+	return false
+static func _group_ore(s: Dictionary) -> int:
+	var safe: Array = []
+	for pk in s.pockets.size():
+		var p: Dictionary = s.pockets[pk]
+		if not pocket_hurts(s, p.pos):
+			safe.append(pk)
+			continue
+		var burn := false
+		for f in s.features:
+			if f.get("burn", false):
+				burn = true
+		if burn and not p.get("rich", false):
+			p.rich = true
+			for rk in s.rocks:
+				if int(rk[5]) == pk:
+					rk[3] = float(rk[3]) * BURN_ORE_MULT
+	if safe.is_empty() and not s.pockets.is_empty():
+		# Move the first pocket to a time-only spot: the ring lane (disc) or
+		# just outside the giant's zone, on its own bearing.
+		var p0: Dictionary = s.pockets[0]
+		var R := radius_of(s)
+		var to_r: float = float(s.lane.ring) * R if s.has("lane") and s.lane.has("ring") else giant_zone(s) * 1.12 + 2000.0
+		var b := atan2((p0.pos as Vector3).z, (p0.pos as Vector3).x)
+		var np := Vector3(cos(b) * to_r, (p0.pos as Vector3).y, sin(b) * to_r)
+		var d: Vector3 = np - (p0.pos as Vector3)
+		p0.pos = np
+		for rk in s.rocks:
+			if int(rk[5]) == 0:
+				rk[0] = (rk[0] as Vector3) + d
+		safe.append(0)
+	return safe.size()
+
+
 const DISC_GATE_SEP := deg_to_rad(100.0)
 static func _spread_gates(s: Dictionary) -> void:
 	var ids: Array = s.links.filter(func(t): return s.jumps.has(t))
@@ -3087,7 +3138,7 @@ static func region_coverage(s: Dictionary, grid := 32, lo_frac := -1.0) -> float
 	var R := radius_of(s)
 	var lo := inner_orbit(s) if lo_frac < 0.0 else R * lo_frac
 	var heat_r := 0.0
-	if is_giant(str(s.get("type", ""))):
+	if is_giant(str(s.get("type", ""))) and s.get("homes", []).is_empty():
 		heat_r = giant_zone(s)
 		if lo_frac < 0.0:
 			lo = float(star_of(s).kill)   # the giant's zone is play (harvest behind a shield arc)

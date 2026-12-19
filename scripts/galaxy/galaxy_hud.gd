@@ -1210,6 +1210,14 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))
 				draw_line(c, to_map.call(Vector3.ZERO), Color(1.0, 0.7, 0.45, 0.5), 1.0)
+			"radiation_belt":
+				# Its measured shape (vision 19 Dec): the torus's footprint round
+				# its world, filled like every other region, edges drawn.
+				var ri := float(f.get("inner", float(f.radius) * 0.5)) * scale
+				var ro := float(f.radius) * scale
+				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.28), maxf(ro - ri, 1.0))
+				draw_arc(c, ro, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.8), 1.0)
+				draw_arc(c, ri, 0, TAU, 40, Color(0.95, 0.85, 0.35, 0.5), 1.0)
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)
