@@ -14,7 +14,11 @@ const GAME_PORT := 47000
 const DISCOVERY_PORT := 47001
 const MAX_PLAYERS := 10
 const ANNOUNCE_INTERVAL := 1.0
-const GAME_TIMEOUT := 3.5
+## Clients drop a game they have not heard from for this long. The host
+## announces from its own thread (_announce_loop), so a slow or hitching host
+## (galaxy generation, a weak laptop) keeps announcing; the margin covers a
+## few lost broadcast packets.
+const GAME_TIMEOUT := 6.0
 const PROTOCOL := "light-chasers/0"
 
 var player_name := "Pilot"
@@ -43,6 +47,13 @@ var bring_own := false
 var _listener := PacketPeerUDP.new()
 var _announcer: PacketPeerUDP
 var _announce_timer := 0.0
+## The announce runs on its own thread, never on the frame (vision 19 Dec: a
+## host under 1 fps fell off the games list). The frame only refreshes the
+## message; the thread sends the latest one every ANNOUNCE_INTERVAL.
+var _ann_thread: Thread
+var _ann_mutex := Mutex.new()
+var _ann_msg := PackedByteArray()
+var _ann_run := false
 ## "ip:port" -> {ip, port, name, players, seen}
 var _games: Dictionary = {}
 
@@ -58,6 +69,8 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(func(): _fail("Could not reach the host."))
 	multiplayer.server_disconnected.connect(func(): _fail("The host left the game."))
 	start_listening()
+	if "--announce-test" in OS.get_cmdline_user_args():
+		run_announce_test.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -67,6 +80,8 @@ func _process(delta: float) -> void:
 		if _announce_timer <= 0.0:
 			_announce_timer = ANNOUNCE_INTERVAL
 			_announce()
+	elif _ann_run:
+		_stop_announcing()
 
 
 # --- Sessions -------------------------------------------------------------
@@ -84,6 +99,8 @@ func host(port: int = GAME_PORT) -> Error:
 	_announcer = PacketPeerUDP.new()
 	_announcer.set_broadcast_enabled(true)
 	_announce_timer = 0.0
+	_announce()
+	_start_announcing()
 	session_started.emit()
 	players_changed.emit()
 	return OK
@@ -94,6 +111,7 @@ func start_offline() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	players = {1: player_name}
 	_announcer = null
+	_stop_announcing()
 	session_started.emit()
 	players_changed.emit()
 
@@ -139,6 +157,7 @@ func leave() -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null
 	_announcer = null
+	_stop_announcing()
 	players.clear()
 	start_listening()
 	players_changed.emit()
@@ -211,8 +230,62 @@ func _announce() -> void:
 		"bots": settings.bots,
 		"mode": str(settings.get("mode", "test")),   # the menu says what SKIRMISH really joins
 	})
-	_announcer.set_dest_address("255.255.255.255", DISCOVERY_PORT)
-	_announcer.put_packet(msg.to_utf8_buffer())
+	_ann_mutex.lock()
+	_ann_msg = msg.to_utf8_buffer()
+	_ann_mutex.unlock()
+
+
+func _start_announcing() -> void:
+	_stop_announcing()
+	_ann_run = true
+	_ann_thread = Thread.new()
+	_ann_thread.start(_announce_loop.bind(_announcer))
+
+
+func _stop_announcing() -> void:
+	_ann_run = false
+	if _ann_thread and _ann_thread.is_started():
+		_ann_thread.wait_to_finish()
+	_ann_thread = null
+
+
+## Announce thread: sends the latest message every ANNOUNCE_INTERVAL, whatever
+## the frame rate. It owns its socket; the frame never touches it.
+func _announce_loop(sock: PacketPeerUDP) -> void:
+	sock.set_dest_address("255.255.255.255", DISCOVERY_PORT)
+	while _ann_run:
+		_ann_mutex.lock()
+		var msg := _ann_msg
+		_ann_mutex.unlock()
+		if not msg.is_empty():
+			sock.put_packet(msg)
+		for i in int(ANNOUNCE_INTERVAL * 10.0):
+			if not _ann_run:
+				break
+			OS.delay_msec(100)
+
+
+func _exit_tree() -> void:
+	_stop_announcing()
+
+
+## Guard (--announce-test, headless): host, then stall the main thread for
+## 5 s like a hitching galaxy host; a listener must still hear the game at
+## least 4 times. Fails if announcing ever goes back to the frame.
+func run_announce_test() -> void:
+	host()
+	var ear := PacketPeerUDP.new()
+	ear.bind(DISCOVERY_PORT)
+	OS.delay_msec(5000)   # one 5 s frame
+	var heard := 0
+	while ear.get_available_packet_count() > 0:
+		var m = JSON.parse_string(ear.get_packet().get_string_from_utf8())
+		if m is Dictionary and m.get("p") == PROTOCOL:
+			heard += 1
+	ear.close()
+	print("ANNOUNCE TEST %s: heard %d announces during a 5 s stall (need 4)" % ["PASS" if heard >= 4 else "FAIL", heard])
+	_stop_announcing()
+	get_tree().quit(0 if heard >= 4 else 1)
 
 
 func _poll_discovery() -> void:

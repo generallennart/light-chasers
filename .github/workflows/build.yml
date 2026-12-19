@@ -52,6 +52,12 @@ jobs:
       - name: LAN smoke test (Play finds host, bots fight, client takes a seat and walks)
         run: tools/smoke_lan.sh godot
 
+      - name: LAN own ships (a client's saved ship prints in a galaxy, is offered and brought in a Skirmish; host and client both PASS)
+        run: timeout 900 tools/carry_lan.sh godot
+
+      - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
+        run: timeout 60 godot --headless --path . -- --announce-test
+
       - name: Crew test, offline (repair, refuel, hook boarding, sabotage)
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
