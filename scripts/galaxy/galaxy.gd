@@ -2092,8 +2092,8 @@ static func is_compass_letter(t: String) -> bool:
 ## True when the screen segment a-b passes under a HUD block (sampled).
 ## World labels, their leaders and dots keep off HUD blocks, combat marks
 ## and the target/card windows (vision 19 Dec: one rule for all panels).
-func _label_blocked(r: Rect2) -> bool:
-	var g := r.grow(4.0)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
+func _label_blocked(r: Rect2, gy: float = 4.0) -> bool:
+	var g := r.grow_individual(4.0, gy, 4.0, gy)   # a clear gap, never touching a panel (QA r16: ship-bar edge)
 	if Clarity.under_hud(g):
 		return true
 	for c: Rect2 in Clarity.card_windows:
@@ -2205,6 +2205,8 @@ func _hide_space_labels() -> void:
 
 ## Sideways gap a hazard line keeps from labels on its row (px).
 const SAME_ROW_GAP := 56.0
+## Vertical gap a world label keeps from HUD rows (px).
+const LABEL_HUD_GAP_Y := 18.0
 
 
 func _declutter_labels() -> void:
@@ -2344,12 +2346,22 @@ func _declutter_labels() -> void:
 					steps.append(Vector2(r0.size.x * fx, -r0.size.y * 1.1 * kk))
 					if kk > 0:
 						steps.append(Vector2(r0.size.x * fx, r0.size.y * 1.1 * kk))
+			# Shortest move first (vision, WR stills: the belt line slid a
+			# quarter width sideways and its leader hung off one end, where
+			# a row up would have kept it over its spot). Stable: up before down.
+			steps.sort_custom(func(a: Vector2, b: Vector2): return a.length() < b.length() - 0.5 or (absf(a.length() - b.length()) <= 0.5 and a.y < b.y))
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
 		for dv in steps:
 			r = Rect2(r0.position + dv, r0.size)
-			clash = _label_blocked(r) or Clarity.under_marks(r)   # combat marks win
+			# A full row clear above/below HUD rows (vision, WR stills: the
+			# belt line sat 12 px over the key row and read as part of it).
+			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r)   # combat marks win
+			# Never on the aim ring (vision, WR gap still: the belt line's
+			# first word sat on the stick ring round the reticle).
+			if not clash and Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.grow(6.0).intersects(r):
+				clash = true
 			# A step that lands on its own dot hides what it names.
 			if it[5] != null and r.grow(4.0).has_point(it[5]):
 				clash = true

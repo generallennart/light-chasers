@@ -1049,7 +1049,7 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 			draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
 	# On a dark plate in near-white: it must read mid-fade on any murk (vision).
-	var where := "TANGLED SPACE" if Clarity.fog_kind == "TANGLED SPACE" else "THE NEBULA"
+	var where := Clarity.lost_where()
 	var txt := "LOST IN %s" % where
 	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var lp := p + Vector2(-tw * 0.5, -r - 12)

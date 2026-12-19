@@ -316,6 +316,10 @@ func _fog() -> void:
 				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_dark"]
 			"nebula_emission":
 				Clarity.fog_kind = PhenomenaArt.REGION_NAME["nebula_emission"]
+		# Inside a Wolf-Rayet shell the dust walls sight too (variety, vision
+		# call C: Phenomena.wind_at / WIND_SIGHT feed sight_limit).
+		if Clarity.fog_kind == "" and g.phenomena.has_method("wind_at") and g.phenomena.wind_at(at, sys):
+			Clarity.fog_kind = "STELLAR WIND"
 		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
 			Clarity.fog_kind = "SOOT CLOUD"
 	if Clarity.fog_kind != "":
@@ -502,6 +506,11 @@ func _wind_plate(r: Rect2, txt: String) -> void:
 	Clarity.add_mark(r)
 
 
+## The plate's one STELLAR WIND line inside the shell (push + sight wall).
+static func wind_plate_line(sight: float) -> String:
+	return "STELLAR WIND · pushes you outward, you see only %d m" % roundi(sight)
+
+
 ## Plate line past the plane's height (up = +1 above, -1 below).
 static func plane_line(up: int) -> String:
 	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
@@ -514,7 +523,10 @@ func _draw_fog() -> void:
 	# "Where you are" lines share one plate at the top (vision: never two
 	# places speaking about the space around you).
 	var lines: Array = []
-	if Clarity.fog_kind != "":
+	# One line per place (vision): the shell's wind and its sight wall share
+	# the STELLAR WIND line when both are here.
+	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
+	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
 		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
@@ -522,6 +534,8 @@ func _draw_fog() -> void:
 		var rl := str(REGION_LINES[_region]).replace("%d", str(roundi(Phenomena.GRIT_SPEED)))
 		if _region == "dust" and _region_wind:
 			rl = PhenomenaArt.WIND_LINE   # one line, same as its world label
+			if wind_fog:
+				rl = wind_plate_line(Clarity.fog_limit)
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		lines.append(rl)
