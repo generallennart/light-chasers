@@ -1,0 +1,265 @@
+extends Node
+## Dev: a scripted first-timer from the cold open to a flying ship, for a
+## real-speed clip (vision 2026-12-19). It lives on the root, so it carries
+## on into the test flight. Draws its own cursor (movie frames have none).
+## Run: xvfb-run ... godot --write-movie X.avi --fixed-fps 30 --path . --
+##   --builder --builder-coldrun   (fresh builder.cfg: "[builder] guided=true")
+## Prints COLDRUN lines: game time + what the player does or reads.
+
+var b: Node   # the builder
+var _cur: Node2D
+var _pos := Vector2(640, 360)
+var _t0 := 0.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var cl := CanvasLayer.new()
+	cl.layer = 128
+	add_child(cl)
+	_cur = Node2D.new()
+	_cur.draw.connect(_draw_cursor)
+	cl.add_child(_cur)
+	_t0 = Time.get_ticks_msec() / 1000.0
+	_run.call_deferred()
+
+
+func _draw_cursor() -> void:
+	var p := PackedVector2Array([Vector2(0, 0), Vector2(0, 19), Vector2(5, 14), Vector2(9, 22), Vector2(12, 21), Vector2(8, 13), Vector2(14, 13)])
+	_cur.draw_colored_polygon(p, Color.WHITE)
+	p.append(p[0])
+	_cur.draw_polyline(p, Color.BLACK, 1.5)
+
+
+var _game_t := 0.0
+
+
+func _process(delta: float) -> void:
+	_game_t += delta
+	_cur.position = _pos
+	_cur.queue_redraw()
+
+
+func _log(what: String) -> void:
+	print("COLDRUN %5.1f s  %s" % [_game_t, what])
+
+
+func _wait(s: float) -> void:
+	await get_tree().create_timer(s, true, false, false).timeout
+
+
+## Glide the cursor like a hand: ~0.35-0.7 s per move.
+func _move(to: Vector2) -> void:
+	var from := _pos
+	var d := from.distance_to(to)
+	var dur := clampf(d / 1100.0 + 0.25, 0.3, 0.8)
+	var t := 0.0
+	while t < dur:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		var k := clampf(t / dur, 0.0, 1.0)
+		k = k * k * (3.0 - 2.0 * k)
+		_pos = from.lerp(to, k)
+		_motion(_pos)
+	_pos = to
+	_motion(to)
+
+
+func _motion(p: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = p
+	m.global_position = p
+	get_viewport().warp_mouse(p)
+	get_viewport().push_input(m)
+
+
+func _click(p: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
+	await _move(p)
+	await _wait(0.12)
+	for pressed in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = button
+		e.pressed = pressed
+		e.position = p
+		e.global_position = p
+		get_viewport().push_input(e)
+		await _wait(0.08)
+
+
+func _find(text: String, root: Node = null) -> Control:
+	if root == null:
+		root = get_tree().root
+	for c in root.get_children():
+		if c is BaseButton and c is Control and (c as Control).is_visible_in_tree():
+			var t: String = c.text if "text" in c else ""
+			if t.begins_with(text) or (t.contains(text) and text.length() > 4):
+				return c
+		var f := _find(text, c)
+		if f:
+			return f
+	return null
+
+
+func _press(text: String) -> bool:
+	var c := _find(text)
+	if c == null:
+		_log("!! no button " + text)
+		return false
+	await _click(c.get_global_rect().get_center())
+	return true
+
+
+func _tile(t: String) -> void:
+	var c: Control = b._part_buttons.get(t)
+	if c == null:
+		_log("!! no tile " + t)
+		return
+	await _click(c.get_global_rect().get_center())
+
+
+func _cell(p: Vector3i) -> Vector2:
+	return b._ed_screen(p)
+
+
+func _key(code: Key, hold := 0.0) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = true
+	Input.parse_input_event(e)
+	await _wait(maxf(hold, 0.08))
+	var e2 := InputEventKey.new()
+	e2.keycode = code
+	e2.physical_keycode = code
+	e2.pressed = false
+	Input.parse_input_event(e2)
+
+
+func _status() -> String:
+	return str(b._status.text) if b and is_instance_valid(b) else ""
+
+
+func _run() -> void:
+	b = get_meta("builder")
+	await _wait(1.0)
+	_log("cold open: START HERE, Pod, %s" % DesignLib.class_of(b._design().cells))
+	await _wait(2.5)   # reads START HERE
+	_log("reads START HERE (3 lines) and CHECKS: 1 NO HATCH")
+	# A gun: Weapons, Laser S, beside the cockpit (mirror gives two).
+	await _press("Weapons")
+	await _wait(0.6)
+	await _tile("laser")
+	_log("picked Laser S; reads YOU HOLD")
+	await _wait(1.6)
+	await _move(_cell(Vector3i(1, 0, -3)))
+	await _wait(1.2)
+	_log("hovers beside the cockpit: card says '%s'" % _card_hint())
+	await _click(_cell(Vector3i(1, 0, -3)))
+	await _wait(0.8)
+	_log("placed: status '%s'" % _status())
+	# Side thrusters so it strafes (the tips said NO STRAFE).
+	await _press("Power & drive")
+	await _wait(0.6)
+	await _tile("thruster_s")
+	await _wait(1.2)
+	var spot := Vector3i(-2, 0, 1)
+	await _move(_cell(spot))
+	await _wait(1.0)
+	_log("hovers small thruster at the flank: '%s'" % _card_hint())
+	await _click(_cell(spot))
+	await _wait(0.8)
+	_log("placed: status '%s'" % _status())
+	# The fault list: Fix the hatch.
+	var ck: Control = b._checks
+	await _move(ck.get_global_rect().position + Vector2(130, 12))
+	await _wait(1.4)
+	_log("reads CHECKS: %s" % _issue_tags())
+	var fixed := false
+	for i in b._issues.size():
+		if b._issues[i].sev == DesignLib.STOP and not b._issues[i].fix.is_empty():
+			b._fix_issue(i)
+			fixed = true
+			break
+	await _wait(1.0)
+	_log("pressed Fix (%s): CHECKS now %s, class %s" % [fixed, _issue_tags(), DesignLib.class_of(b._design().cells)])
+	await _wait(1.5)
+	# Test flight.
+	await _press("TEST FLIGHT")
+	_log("pressed TEST FLIGHT")
+	await _wait(1.0)
+	var dlg = b._fly_dlg if is_instance_valid(b) else null
+	if dlg and dlg.visible:
+		_log("!! 'This ship has problems' dialog: " + dlg.dialog_text.replace("\n", " / "))
+		await _wait(3.0)   # reads the dialog
+		var ok: Button = dlg.get_ok_button()
+		await _move(Vector2(dlg.position) + ok.get_global_rect().get_center())
+		await _wait(0.3)
+		_log("presses Fly anyway")
+		ok.pressed.emit()
+	# Loading, then the arena.
+	var t := 0.0
+	while t < 20.0 and get_tree().current_scene and get_tree().current_scene.scene_file_path.contains("builder"):
+		await _wait(0.25)
+		t += 0.25
+	await _wait(3.0)
+	_log("in the test flight (%s)" % (get_tree().current_scene.scene_file_path if get_tree().current_scene else "?"))
+	await _fly()
+	_log("end")
+	get_tree().quit(0)
+
+
+func _fly() -> void:
+	await _wait(2.5)
+	_log("reads the flight screen")
+	var w := InputEventKey.new()
+	w.physical_keycode = KEY_W
+	w.keycode = KEY_W
+	w.pressed = true
+	Input.parse_input_event(w)
+	_log("holds W")
+	for i in 30:
+		var m := InputEventMouseMotion.new()
+		m.relative = Vector2(6, -1)
+		m.position = Vector2(640, 360)
+		Input.parse_input_event(m)
+		await _wait(0.1)
+	await _wait(3.0)
+	var rmb := InputEventMouseButton.new()
+	rmb.button_index = MOUSE_BUTTON_RIGHT
+	rmb.pressed = true
+	rmb.position = Vector2(640, 360)
+	Input.parse_input_event(rmb)
+	await _wait(0.1)
+	rmb = rmb.duplicate()
+	rmb.pressed = false
+	Input.parse_input_event(rmb)
+	_log("RMB lock on the target")
+	await _wait(1.5)
+	var lmb := InputEventMouseButton.new()
+	lmb.button_index = MOUSE_BUTTON_LEFT
+	lmb.pressed = true
+	lmb.position = Vector2(640, 360)
+	Input.parse_input_event(lmb)
+	_log("holds LMB: fires, keeps W held to close in")
+	for i in 22:
+		await _wait(1.0)
+		var ar = get_tree().current_scene
+		if ar and ar.has_method("get") and i % 5 == 0:
+			_log("closing in")
+	lmb = lmb.duplicate()
+	lmb.pressed = false
+	Input.parse_input_event(lmb)
+	w = w.duplicate()
+	w.pressed = false
+	Input.parse_input_event(w)
+	await _wait(4.0)
+
+
+func _card_hint() -> String:
+	var gone = b._swap_at(b._hover, DesignLib.footprint(b.tool, b.rot))
+	var why: String = b._why_not(b._hover, DesignLib.footprint(b.tool, b.rot), b.facing if b._faces(b.tool) else "")
+	return why if why != "" else ("swap" if gone != null else "CLICK: place")
+
+
+func _issue_tags() -> String:
+	return ", ".join(b._issues.map(func(it): return "%s(%s)" % [it.tag, "STOP" if it.sev == DesignLib.STOP else "tip"]))

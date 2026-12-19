@@ -488,6 +488,10 @@ func _ready() -> void:
 			interior_view = true
 		elif a == "--builder-selftest":
 			_selftest()
+		elif a == "--builder-coldrun":
+			var cr: Node = load("res://scripts/builder/cold_run.gd").new()
+			cr.set_meta("builder", self)
+			get_tree().root.add_child.call_deferred(cr)
 		elif a == "--builder-bench":
 			_bench()
 
@@ -3534,7 +3538,7 @@ func _ed_fit() -> void:
 		hi = Vector2(maxf(hi.x, v.x + FIT_RING), maxf(hi.y, v.y + FIT_RING))
 	var span := hi - lo + Vector2.ONE
 	# Room at the top for a guide card (Build School or START HERE).
-	var top := maxf(_hover_y(), 132.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)
+	var top := maxf(_hover_y(), 132.0 + 34.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)   # + FRONT under the card
 	# And at the foot for the key hints, where the cursor card docks.
 	var foot := 66.0
 	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top - foot) / span.y), 6.0, 56.0)
@@ -3695,8 +3699,9 @@ func _draw_editor_now() -> void:
 	if mirror_fb:
 		ed.draw_line(Vector2(0, o.y), Vector2(ed.size.x, o.y), Color(OK_COLOR, 0.35), 2.0)
 	var font := ThemeDB.fallback_font
-	ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.7))
-	ed.draw_colored_polygon(PackedVector2Array([Vector2(o.x, 28), Vector2(o.x - 7, 38), Vector2(o.x + 7, 38)]), Color(0.95, 0.9, 0.5, 0.7))
+	var ft := _front_top()
+	ed.draw_string(font, Vector2(o.x - 30, ft + 14.0), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.7))
+	ed.draw_colored_polygon(PackedVector2Array([Vector2(o.x, ft + 20.0), Vector2(o.x - 7, ft + 30.0), Vector2(o.x + 7, ft + 30.0)]), Color(0.95, 0.9, 0.5, 0.7))
 
 	# Ghosts of the neighbour decks, so decks line up. The deck toward the
 	# crew deck (below when you build up, above when you build down) is the
@@ -4709,6 +4714,11 @@ func _test(anyway := false) -> void:
 	if not _save():
 		return
 	Net.settings.scenario = Scenarios.DUEL
+	# A test flight is a duel, never a galaxy match, whatever the menu last
+	# played (cold run 2026-12-19: it launched a galaxy match in a Dart).
+	if not Net.settings.has("mode_before_test"):
+		Net.settings["mode_before_test"] = str(Net.settings.get("mode", "galaxy"))
+	Net.settings.mode = "test"
 	Net.settings.my_ship = design_name
 	Net.settings.enemy_ship = _enemy_pick.get_item_text(_enemy_pick.selected)
 	Net.settings.swap = false
@@ -5343,8 +5353,17 @@ func _badge(c: Vector2, stop: bool, num: int, r: float) -> void:
 func _draw_front_plate() -> void:
 	var o := _ed_origin()
 	var font := ThemeDB.fallback_font
-	_ed.draw_rect(Rect2(o.x - 26.0, 9.0, 52.0, 17.0), Color(0.03, 0.05, 0.08, 0.85))
-	_ed.draw_string(font, Vector2(o.x - 30, 22), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.85))
+	var ft := _front_top()
+	_ed.draw_rect(Rect2(o.x - 26.0, ft + 1.0, 52.0, 17.0), Color(0.03, 0.05, 0.08, 0.85))
+	_ed.draw_string(font, Vector2(o.x - 30, ft + 14.0), "FRONT", HORIZONTAL_ALIGNMENT_CENTER, 60, 13, Color(0.95, 0.9, 0.5, 0.85))
+
+
+## Top of the FRONT label: the grid's top edge, or just under START HERE
+## while it shows (vision 2026-12-19: a first-timer needs FRONT most then).
+func _front_top() -> float:
+	if _first_steps_left() > 0 and _first_steps_bottom > 0.0 and not (_guide and _guide.active()):
+		return _first_steps_bottom + 4.0
+	return 8.0
 
 
 ## THE EDGE OFFER (vision 2026-12-19): the grid never moves by itself while
@@ -5375,7 +5394,7 @@ func _draw_fit_offer(ed: Control, font: Font) -> void:
 ## Where the FRONT label and its arrow sit on the grid.
 func _front_rect() -> Rect2:
 	var o := _ed_origin()
-	return Rect2(o.x - 30.0, 8.0, 60.0, 32.0)
+	return Rect2(o.x - 30.0, _front_top(), 60.0, 32.0)
 
 
 ## The room and door symbols on the deck being edited: tags keep off them.
