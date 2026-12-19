@@ -1052,19 +1052,46 @@ func _simple_marks(font: Font) -> void:
 				var tt := "TARGET  %s  %d m" % [s.display_name(), dist]
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 				var lp := p + Vector2(-r, -r - 10)
-				# Never under the target window: flip to the other side.
-				if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
-					lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
-				# Never under a HUD panel (supply, ship card): below the
-				# bracket, else pushed right of the panel (vision v15).
-				if Clarity.under_hud(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
-					var below := p + Vector2(-r, r + 30.0)
-					if not Clarity.under_hud(Rect2(below - Vector2(0, 20), Vector2(tw, 26))):
-						lp = below
-					else:
-						for b: Rect2 in Clarity.hud_blocks:
-							if b.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
-								lp.x = b.end.x + 8.0
+				# The bracket and the place its name wants, for panels that
+				# must keep off the target (the ship bar's pointing plate).
+				Clarity.target_bracket = Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)).merge(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
+				Clarity.target_bracket_frame = Engine.get_process_frames()
+				# The name keeps to the bracket's far side from your own ship
+				# and is never drawn across it (vision r12): above the bracket
+				# when your ship is below the target, else below; then beside.
+				var own: Rect2 = Clarity.own_ship_rect
+				var above := lp
+				var below := p + Vector2(-r, r + 30.0)
+				var spots: Array[Vector2] = [above, below]
+				if own.size.x > 0.0 and own.get_center().y < p.y:
+					spots = [below, above]
+				spots.append(p + Vector2(r + 12.0, 7.0))
+				spots.append(p + Vector2(-r - 12.0 - tw, 7.0))
+				var placed := false
+				for sp in spots:
+					var sr := Rect2(sp - Vector2(6, 20), Vector2(tw + 12.0, 27))
+					if sr.position.x < 4.0 or sr.end.x > size.x - 4.0 or sr.position.y < 4.0 or sr.end.y > size.y - 4.0:
+						continue
+					if _rects.size() > 1 and _holders[1].visible and sr.intersects(_rects[1]):
+						continue
+					if Clarity.under_hud(sr) or (own.size.x > 0.0 and own.intersects(sr)):
+						continue
+					lp = sp
+					placed = true
+					break
+				if not placed:
+					# Never under the target window: flip to the other side.
+					if _rects.size() > 1 and _holders[1].visible and Rect2(lp - Vector2(0, 20), Vector2(tw, 26)).intersects(_rects[1]):
+						lp.x = minf(p.x + r, _rects[1].position.x - 8.0) - tw
+					# Never under a HUD panel (supply, ship card): below the
+					# bracket, else pushed right of the panel (vision v15).
+					if Clarity.under_hud(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
+						if not Clarity.under_hud(Rect2(below - Vector2(0, 20), Vector2(tw, 26))):
+							lp = below
+						else:
+							for bb: Rect2 in Clarity.hud_blocks:
+								if bb.intersects(Rect2(lp - Vector2(0, 20), Vector2(tw, 26))):
+									lp.x = bb.end.x + 8.0
 				# On a dark plate: an edge alone is weak over a bright sky.
 				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
 				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))

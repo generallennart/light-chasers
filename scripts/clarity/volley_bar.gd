@@ -127,7 +127,7 @@ func _draw() -> void:
 			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		var full_nm: String = Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
-		for cand in [full_nm + ("" if alive else "  DESTROYED"), full_nm, Defs.family(ship.types[g]).to_upper()]:
+		for cand in [full_nm + ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN")), full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break
@@ -148,7 +148,9 @@ func _draw() -> void:
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d%%" % roundi(full * 100.0) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
-		head = "ALL GUNS AT THIS SEAT DESTROYED"
+		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
+		# one word per meaning, 18 Dec).
+		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
 	if not why.is_empty():
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):

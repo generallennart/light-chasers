@@ -1577,7 +1577,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 			why_slow += " (NO JUMP FUEL: slow)"
 	elif need > Defs.JUMP_CHARGE:
 		why_slow = "NO JUMP FUEL (refined Volatiles): slow charge"
-	if s.last_hit > Time.get_ticks_msec() / 1000.0 - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
+	if s.last_hit > Defs.game_time() - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
 		need = Defs.JUMP_CHARGE_UNDER_FIRE
 		why_slow = "UNDER FIRE: slow charge"
 	s.jump_charge += delta / need
